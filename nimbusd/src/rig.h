@@ -828,6 +828,16 @@ class NimbusdRig {
   void captureEngine2Row(const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
     capture(chat, role, text, tags);
   }
+  // Lane E2-Z9 (G04): the owner's open questions for engine 2: the store (openq.edit), the band and the raise-once
+  // check after a delivered owner turn, under the same lock engine 1 takes.
+  orch::OpenQToolContext openQContext() { return openqCtx(); }
+  std::string openQBlock() { return openQBlockForRole(true); }
+  std::string observeOwnerOpenQ(const std::string& ownerText, const std::string& reply) {
+    std::lock_guard<std::mutex> g(prefsMu_);
+    return orch::observeOpenQ(openq_, ownerText, reply);
+  }
+  // Lane E2-Z9 (G30): engine 2's router ladder moved the owner's router pick ("" = the router default).
+  void setRouterPick(const std::string& model) { setModelPick(kCumuloSlug, model); }
   // search scope memories on engine 2: engine 1's memory.search, read only, as engine 1 dispatched it.
   bool searchMemoriesFor(const orch::Principal& who, const std::string& query, std::string& out) {
     const orch::ToolResult r = orch::searchMemories(memCtx_, query, who);

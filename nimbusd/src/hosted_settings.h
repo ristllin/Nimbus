@@ -14,6 +14,7 @@
 #include "nimbus/orch/caps.h"
 #include "nimbus/orch/day_start.h"   // RB-REC5: the day start setting (device parity)
 #include "nimbus/orch/provider_slots.h"
+#include "nimbus/orch/tx/budget.h"   // lane E2-Z9 (G12): engine 2's own settings
 #include "posix_fs.h"
 
 // hosted_settings - the owner's settings on a hosted instance (CUM-543), and the
@@ -41,6 +42,9 @@ struct HostedSettings {
   std::string devName;     // the instance's display name
   bool toolLoop = true;    // device orchLoop
   bool trace = true;       // device orchTrace: the tool and turn rows the chat discloses
+  // Lane E2-Z9 (G12): engine 2's settings (recent part, summary budget, max rounds, hard time limit), stored
+  // under their field names (tx::kSetting*), read through tx::clampSettings; unset reads as the defaults.
+  nimbus::orch::tx::EngineSettings e2;
 };
 
 // Thread-safe, durable store: the HTTP thread reads for GET /api/state and
@@ -64,6 +68,12 @@ class SettingsStore {
     readStr(d, "devName", s_.devName);
     if (d["toolLoop"].is<bool>()) s_.toolLoop = d["toolLoop"].as<bool>();
     if (d["trace"].is<bool>()) s_.trace = d["trace"].as<bool>();
+    namespace tx = nimbus::orch::tx;
+    if (d[tx::kSettingRecentTokens].is<uint32_t>()) s_.e2.recentTokens = d[tx::kSettingRecentTokens].as<uint32_t>();
+    if (d[tx::kSettingSummaryTokens].is<uint32_t>()) s_.e2.summaryTokens = d[tx::kSettingSummaryTokens].as<uint32_t>();
+    if (d[tx::kSettingMaxRounds].is<uint16_t>()) s_.e2.maxRounds = d[tx::kSettingMaxRounds].as<uint16_t>();
+    if (d[tx::kSettingHardTimeS].is<uint32_t>()) s_.e2.hardTimeS = d[tx::kSettingHardTimeS].as<uint32_t>();
+    s_.e2 = tx::clampSettings(s_.e2);
   }
   HostedSettings get() const {
     std::lock_guard<std::mutex> lk(mu_);
@@ -86,6 +96,7 @@ class SettingsStore {
     d["devName"] = next.devName;
     d["toolLoop"] = next.toolLoop;
     d["trace"] = next.trace;
+    writeE2(d, next.e2);
     std::string out;
     serializeJson(d, out);
     if (!fsutil::writeFileAtomic(path_, out)) return false;
@@ -94,6 +105,16 @@ class SettingsStore {
   }
 
  private:
+  // Only a figure the owner moved off its default is written, so an instance that never set one (every engine-1
+  // instance) keeps its settings file as it was.
+  static void writeE2(JsonDocument& d, const nimbus::orch::tx::EngineSettings& e) {
+    namespace tx = nimbus::orch::tx;
+    const tx::EngineSettings def;
+    if (e.recentTokens != def.recentTokens) d[tx::kSettingRecentTokens] = e.recentTokens;
+    if (e.summaryTokens != def.summaryTokens) d[tx::kSettingSummaryTokens] = e.summaryTokens;
+    if (e.maxRounds != def.maxRounds) d[tx::kSettingMaxRounds] = e.maxRounds;
+    if (e.hardTimeS != def.hardTimeS) d[tx::kSettingHardTimeS] = e.hardTimeS;
+  }
   static void readStr(const JsonDocument& d, const char* k, std::string& out) {
     if (d[k].is<const char*>()) out = d[k].as<const char*>();
   }
@@ -289,7 +310,10 @@ inline bool appliedOrchField(const std::string& f) {
   static const char* kApplied[] = {"orchHost", "provPrio", "subPrio", "sysPrompt", "clearConv",
                                    "clearMem", "convReset", "orchLoop", "orchTrace", "tgAllow",
                                    "spendCeil",    // lane DEF: the monthly spend ceiling
-                                   "tavKey", "clr_tavKey"};   // the web search key
+                                   "tavKey", "clr_tavKey",    // the web search key
+                                   // lane E2-Z9 (G12): engine 2's own settings
+                                   nimbus::orch::tx::kSettingRecentTokens, nimbus::orch::tx::kSettingSummaryTokens,
+                                   nimbus::orch::tx::kSettingMaxRounds, nimbus::orch::tx::kSettingHardTimeS};
   for (const char* a : kApplied)
     if (f == a) return true;
   for (const auto& slot : nimbus::orch::kProviderSlots) {

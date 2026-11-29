@@ -203,6 +203,8 @@ class HostedFileTools {
   HostedFileTools(const HostedFileTools&) = delete;
   HostedFileTools& operator=(const HostedFileTools&) = delete;
 
+  static constexpr size_t kEditMax = 1048576;   // engine 1's files.edit limit (files_subsystem.cpp)
+
   // A changing tool's path that collides with the store's own files or with an evicted project.
   static bool reservedPath(const std::string& path) {
     const size_t slash = path.find('/');
@@ -218,6 +220,7 @@ class HostedFileTools {
   void attach(orch::ToolRegistry& reg, bool shortHost = false) {
     orch::FileToolsConfig cfg;
     cfg.contentCap = shortHost ? agent::plain::kWriteContentMaxShort : agent::plain::kWriteContentMax;
+    cfg.editMax = kEditMax;   // lane E2-Z9 (G95): engine 1's files.edit size (1 MB); the host has the RAM
     tools_.reset(new orch::FileTools(io_, cfg));
     inner_.reset(new orch::ToolRegistry());
     const orch::FileToolDeclFn decl = [shortHost](const char* t) {

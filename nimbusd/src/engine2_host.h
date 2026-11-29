@@ -19,9 +19,11 @@
 #include "hosted_loops.h"   // the schedule tool and its fires (lane E2-SCHED)
 #include "hosted_notes.h"
 #include "hosted_send.h"   // lane E2-REP3: send over the daemon's delivery
+#include "hosted_truth.h"   // lane E2-Z9 (G35): the truth check's probe and state
 #include "hosted_tx.h"
 #include "hosted_web_search.h"   // web_search (lane E2-P-HOST1)
 #include <cstdlib>   // malloc, free - the web panel's render (lane E2-Z7)
+#include "nimbus/harness/conversation.h"   // kClearBoundaryText, kClearBoundaryTag (lane E2-Z9, G74)
 #include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the web panels
 #include "nimbus/harness/plain/chat_binding.h"   // the device's binding (lane E2-P-HOST1)
 #include "nimbus/harness/plain/chat_commands.h"   // /clear's generation
@@ -30,6 +32,7 @@
 #include "nimbus/harness/plain/chat_skills.h"
 #include "nimbus/harness/plain/head_gate.h"   // gateMessage, headHeld: the provider park (lane E2-REP3)
 #include "nimbus/harness/plain/history.h"   // search and view (lane E2-SRCH)
+#include "nimbus/harness/plain/openq.h"   // bindOpenQ (lane E2-Z9, G04)
 #include "nimbus/harness/plain/schedule_binding.h"   // heldFileOn, heldPathFor, drainHeld (lane E2-SCHED)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/providers.h"   // uploadsPhotosFor, photoFileId, the kept uploads (lane E2-Z2, G104)
@@ -192,6 +195,27 @@ struct Engine2Options {
   // deletes one queued upload a pass. Null: photos ride inline.
   std::function<int(nimbus::orch::TurnImages& set)> uploadPhotos;
   std::function<int()> deleteUploads;   // how many it settled (0: a failed delete, kept for later)
+  // Lane E2-Z9: the hosted halves of lane E2-Z6's binding deps, each read when the binding reads it.
+  std::function<std::string()> directive;   // G05: settings.json directive ("" = the shipped default); null: none
+  // G04: the owner's open questions (the rig's openq_ under its lock): the band, the raise-once check after each
+  // delivered owner turn, and openq.edit on engine 2's registry (withOpenQ unset: no tool).
+  std::function<std::string()> openQuestions;
+  std::function<void(const std::string& ownerText, const std::string& reply)> observeOpenQ;
+  nimbus::orch::OpenQToolContext openQ;
+  std::function<nimbus::orch::tx::EngineSettings()> e2Settings;   // G12: settings.json e2_* fields; null: defaults
+  // G35: the truth check's probe key for a head host (the probe goes through the ceiling gate); null or "": every
+  // head is receipt-only. The state is <data>/truth_state.json.
+  std::function<std::string(const std::string& host)> truthKey;
+  std::function<nimbus::orch::Principal(const std::string& chat)> principalFor;   // G60: the Members page's principal
+  // G30: the router default selector ("" = no ladder) and the owner's router pick moved to the model that answered.
+  std::string routerDefault;
+  std::function<void(const std::string& used)> routerPickMoved;
+  // G59: the zone name now (settings devTz, else the operator's TZ); null: timeZone. G58: the owner's history profile
+  // now (null: profile). A change reaches the next turn: the binding is booted again over its stored transcript.
+  std::function<std::string()> timeZoneNow;
+  std::function<nimbus::orch::tx::Profile()> profileNow;
+  // Addendum b: the approved members whose held notes the Rules page lists for the owner; null: the owner's only.
+  std::function<std::vector<plain::HeldMember>()> heldMembers;
 };
 
 // The owner's lines of /clear and of a skill left out of the pinned block (owner-facing only).
@@ -297,6 +321,15 @@ struct UploadDeleteBackoff {
   }
 };
 
+// Lane E2-Z9: FireBinding::inChat is lane E2-Z5's (not on this lane's base). These two overloads set it when the
+// binding has it and do nothing otherwise, so the hosted wake-up turn in its chat is wired the moment E2-Z5 lands.
+template <class B, class F>
+auto bindInChat(B& b, int, F run) -> decltype(b.inChat = nullptr, void()) {
+  b.inChat = [run](const auto& f) { return run(f.text, int(f.cls), f.hops); };
+}
+template <class B, class F>
+void bindInChat(B&, long, F) {}
+
 class Engine2Host {
  public:
   explicit Engine2Host(Engine2Options o)
@@ -350,6 +383,12 @@ class Engine2Host {
         if (o_.deliver) o_.deliver(o_.chatId, text);
       };
       plain::registerSkillTools(reg_, skillDeps_);
+    }
+    if (o_.openQ.withOpenQ) {   // lane E2-Z9 (G04): openq.edit behind more, owner only; its origin is engine 2's turn
+      nimbus::orch::OpenQToolContext q = o_.openQ;
+      q.inScheduledTurn = [this] { return inTurn_ && !attended_; };
+      q.externalContentSeen = [] { return HostedNotes::origin() == nimbus::orch::notes::Origin::Tainted; };
+      (void)plain::bindOpenQ(reg_, q);
     }
     installAccess();
   }
@@ -443,9 +482,10 @@ class Engine2Host {
   // one line) when it could not start.
   bool ownerOnModel(const std::string& chat) {
     const Engine2Head now = headNow();
-    if (now == head_) return true;
+    const bool sameHead = now == head_;
+    if (sameHead && !(binding_ && settingsStale(binding_->config()))) return true;   // E2-Z9 (G58, G59)
     if (heldOnOldHead()) {   // lane E2-REP3: never drop the turns held in RAM (ruling 81); the old head answers
-      if (o_.deliver) o_.deliver(chat, kHeadWaitsLine);
+      if (!sameHead && o_.deliver) o_.deliver(chat, kHeadWaitsLine);
       return true;
     }
     const std::string why = start();
@@ -507,6 +547,11 @@ class Engine2Host {
     const std::string why = start();
     std::fprintf(stderr, "[nimbusd] engine2: /clear: conversation %s%s%s\n", key.c_str(), why.empty() ? "" : ": ",
                  why.c_str());
+    // Lane E2-Z9 (G74): engine 1's boundary row in the day stream once the new conversation is stored and running:
+    // the web chat draws its divider, and engine 1 after the way back stops its history there. Tagged e2, so engine
+    // 2's own import never takes it as conversation.
+    if (why.empty() && o_.captureRow)
+      o_.captureRow(o_.chatId, "system", agent::kClearBoundaryText, std::string(agent::kClearBoundaryTag) + ",e2");
     return why.empty() ? kClearDoneLine : kNoStartLine;
   }
 
@@ -669,11 +714,46 @@ class Engine2Host {
       if (o_.spend) o_.spend(plain::turnSpendOf(out.outcome, head_.slot.provider, r.head.model), "routine");   // like a turn
       return st;
     };
+    const std::string fireChat = member ? req.chatId : o_.chatId;
+    bindInChat(b, 0, [this, target, fireChat, standIn](const std::string& text, int cls, uint8_t hops) {
+      return chatFireTurn(*target, fireChat, text, nimbus::orch::TurnClass(cls), hops, standIn);
+    });
     nimbus::orch::LoopFireRequest owner = req;
     if (!member) owner.chatId = o_.chatId;
     o = o_.loops->fireE2(owner, b);
     std::fprintf(stderr, "[nimbusd] engine2: fire %s ok=%d deferred=%d answered=%d\n", req.id.c_str(), int(o.ok),
                  int(o.deferred), int(o.answered));
+    return o;
+  }
+
+  // Lane E2-Z9 (the hosted half of lane E2-Z5's G07 and G50): a wake-up's, or an owner's reminder's, turn in its
+  // chat (engine 1 runs it there, with that chat's conversation): its device note under the fire's stamp, the chat's
+  // own head, the class of its fire (TurnClass::Wakeup or Reminder, the wake-up's hop) checked on every call by the
+  // one policy table, unattended under the action rules, and its spawns as a routine's (a run of its own only for a
+  // wake-up with the owner's switch on). The money gates and the park apply as to every turn.
+  nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const std::string& chat, const std::string& text,
+                                         nimbus::orch::TurnClass cls, uint8_t hops, bool standIn) {
+    nimbus::orch::FireOutcome o;
+    plain::ChatMessage msg;
+    msg.trigger = plain::Trigger::Routine;
+    msg.standIn = standIn;
+    msg.text = text;
+    msg.ch = chat == o_.chatId ? "web" : "tg";
+    msg.tzMinutes = tzNow();
+    fireFacts_ = nimbus::orch::UnattendedFacts{};
+    fireFacts_.cls = cls;
+    fireFacts_.hops = hops;
+    fireFacts_.routineGrants = o_.loops && o_.loops->routineGrants();
+    inChatFire_ = true;
+    routineSpawnOrigin(cls == nimbus::orch::TurnClass::Wakeup && fireFacts_.routineGrants);
+    const PlainTurn t = runTurn(b, chat, msg);
+    routineSpawnOrigin(false, /*clear=*/true);
+    inChatFire_ = false;
+    fireFacts_ = nimbus::orch::UnattendedFacts{};
+    o.ok = t.status.ok();
+    o.answered = t.out.delivered && !t.out.text.empty();
+    o.detail = std::to_string((unsigned long long)vclock::epoch());
+    if (!o.ok) o.error = std::string(nimbus::orch::tx::errSlug(t.status.err)) + ' ' + (t.status.where ? t.status.where : "");
     return o;
   }
 
@@ -701,17 +781,28 @@ class Engine2Host {
   nimbus::orch::ToolRegistry& registry() { return reg_; }
   // Lane E2-Z7 (E2-Z2 leftover a): the owner's held notes as Rules page rows ("note-<id>", the device's HeldNoteWeb
   // ids) and the owner's answer to one (approve, or remove: rejected). Run on the engine thread, the notes' writer.
+  // Lane E2-Z9 (addendum b): each approved member's held notes too ("note-<chat>/<id>", "Note from <name> ..."), as
+  // the device's Rules page lists them; the owner answers them there.
   std::vector<std::pair<std::string, std::string>> heldNoteRows() {
-    std::vector<nimbus::orch::notes::PendingNote> held;
+    const std::vector<plain::HeldMember> members = o_.heldMembers ? o_.heldMembers() : std::vector<plain::HeldMember>();
+    std::vector<plain::HeldRow> held;
+    notes_.withBook([&](nimbus::orch::notes::Notebook& nb) {
+      held = plain::HeldNoteWeb().rows(nb, ownerPrincipal(), members);
+      return true;
+    });
     std::vector<std::pair<std::string, std::string>> rows;
-    if (!notes_.pending(ownerPrincipal(), held)) return rows;
-    for (const auto& p : held) rows.emplace_back(std::string(plain::HeldNoteWeb::kPrefix) + p.id, "Note " + plain::heldNoteLine(p));
+    for (const plain::HeldRow& r : held) rows.emplace_back(r.id, r.text);
     return rows;
   }
   // "" when applied, else the notebook's own refusal.
   std::string answerHeldNote(bool approve, const std::string& rowId) {
-    const std::string id = rowId.substr(std::string(plain::HeldNoteWeb::kPrefix).size());
-    const nimbus::orch::ToolResult r = approve ? notes_.approve(ownerPrincipal(), id) : notes_.reject(ownerPrincipal(), id);
+    const std::string rest = rowId.substr(std::string(plain::HeldNoteWeb::kPrefix).size());
+    const size_t slash = rest.find('/');
+    const std::string chat = slash == std::string::npos ? std::string() : rest.substr(0, slash);
+    const std::string id = slash == std::string::npos ? rest : rest.substr(slash + 1);
+    const nimbus::orch::Principal who =
+        chat.empty() ? ownerPrincipal() : nimbus::orch::principalForRole(chat, nimbus::orch::Role::User);
+    const nimbus::orch::ToolResult r = approve ? notes_.approve(who, id) : notes_.reject(who, id);
     if (r.success) importRules();
     return r.success ? std::string() : r.error;
   }
@@ -894,7 +985,8 @@ class Engine2Host {
     reg_.setAccessResolver([this](const std::string& name, ArduinoJson::JsonObjectConst args,
                                   const nimbus::orch::Principal& who) {
       const nimbus::orch::ActionCaller c = nimbus::orch::actionCaller(who, !attended_);
-      const std::string why = nimbus::orch::actionRefusal(actionKey(name, args, curChat_, c), c);
+      std::string why = nimbus::orch::actionRefusal(actionKey(name, args, curChat_, c), c);
+      if (why.empty() && inChatFire_) why = nimbus::orch::unattendedRefusal(fireFacts_, name, args);   // E2-Z9 (G07)
       return why.empty() ? nimbus::orch::ToolRegistry::Verdict::allow() : nimbus::orch::ToolRegistry::Verdict::deny(why);
     });
   }
@@ -950,10 +1042,18 @@ class Engine2Host {
     c.summarizerModel = summarizerOn(head_);
     c.summarizers = summarizerLadder();   // G85: empty (one rung, the head's) when no other provider is keyed
     c.role = role;
-    c.timeZone = o_.timeZone;
+    c.timeZone = timeZoneNow();
     c.dayStartMin = dayStart();
-    c.profile = o_.profile;
+    c.profile = profileNow();
     return c;
+  }
+  // Lane E2-Z9 (G58, G59): the zone name and the owner's history profile now.
+  std::string timeZoneNow() const { return o_.timeZoneNow ? o_.timeZoneNow() : o_.timeZone; }
+  nimbus::orch::tx::Profile profileNow() const { return o_.profileNow ? o_.profileNow() : o_.profile; }
+  // A binding booted before the owner changed the zone, the day start or the history profile: the next turn boots
+  // it again over its stored transcript, so the change applies there (the device's residentFor keep rule).
+  bool settingsStale(const plain::ChatBindingConfig& c) const {
+    return c.timeZone != timeZoneNow() || c.dayStartMin != dayStart() || c.profile != profileNow();
   }
 
   // Lane E2-P-HOST2: a member's binding (the device's chatFor): the resident one when it serves this chat, role,
@@ -999,7 +1099,8 @@ class Engine2Host {
     if (!member_) return nullptr;
     const plain::ChatBindingConfig& c = member_->config();
     const bool same = c.chatId == chat && c.role == role;
-    keep = same && c.provider == head_.slot.provider && c.model == head_.slot.model && (key.empty() || c.chatKey == key);
+    keep = same && c.provider == head_.slot.provider && c.model == head_.slot.model && (key.empty() || c.chatKey == key) &&
+           !settingsStale(c);   // lane E2-Z9 (G58, G59)
     if (keep) return member_.get();
     if (member_->unloaded() && !member_->reload()) {
       keep = true;
@@ -1023,7 +1124,7 @@ class Engine2Host {
   // spawns are attended ones in it; a report turn keeps deliverReports' origin (one wave of the results' run);
   // any other turn (a resumed one) spawns unattended in no run, so runAdmits refuses it.
   void spawnOriginFor(const std::string& chat, plain::Trigger trigger) {
-    if (!o_.jobs || trigger == plain::Trigger::AgentResult) return;
+    if (!o_.jobs || trigger == plain::Trigger::AgentResult || inChatFire_) return;   // E2-Z9: a fire set its own
     if (trigger == plain::Trigger::Owner || trigger == plain::Trigger::Console) plain::beginPersonRun(*o_.jobs, chat);
     else o_.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, false, 0u});
   }
@@ -1171,11 +1272,35 @@ class Engine2Host {
     d.bearer = o_.bearer;
     d.moreSetup = [this](const plain::TurnCtx& t, plain::TurnSetup& s) {
       // PRD section 3: thinking as today (adaptive, effort medium), as engine 1 sends: the output table's
-      // head-round effort for the model, the same function the device's binding reads (E2-FIX14).
-      s.head.effort = plain::headEffortFor(head_.upstream, head_.slot.endpoint.routed ? nimbus::orch::resolveRouterRoute(t.model).model : t.model);
+      // head-round effort for the model, the same function the device's binding reads (E2-FIX14). Lane E2-Z9
+      // (G31): a routine or wake-up fire (Trigger::Routine) thinks low, as engine 1's background turns.
+      s.head.effort = plain::headEffortFor(
+          head_.upstream, head_.slot.endpoint.routed ? nimbus::orch::resolveRouterRoute(t.model).model : t.model,
+          agent::providers::RoundKind::ToolRound, t.trigger == plain::Trigger::Routine);
       s.bodyCapLimit = o_.bodyCapLimit;
     };
+    laneZ9Deps(d, owner);
     return d;
+  }
+
+  // Lane E2-Z9: the hosted halves of lane E2-Z6's binding deps. The directive, the open questions and the
+  // engine-2 settings are the owner's (the binding reads the band on the owner's person turns only); the truth
+  // check's probe and state are the instance's; a member's principal is the Members page's; the router ladder
+  // keeps one last good selector across the bindings and moves the owner's router pick.
+  void laneZ9Deps(plain::ChatBindingDeps& d, bool owner) {
+    d.directive = o_.directive;   // G05
+    if (owner) {   // G04: the owner's list, never a member's
+      d.openQuestions = o_.openQuestions;
+      d.observeOpenQ = o_.observeOpenQ;
+    }
+    d.e2Settings = o_.e2Settings;   // G12
+    d.truthProbe = truth_.probeFor(head_.slot.endpoint.host);   // G35: empty (receipt-only) with no key for the host
+    d.truthState = &truth_.mutableState();
+    d.truthSave = [this](const nimbus::orch::truth::State&) { truth_.persist(); };
+    d.principalFor = o_.principalFor;   // G60
+    d.routerDefault = o_.routerDefault;   // G30
+    d.routerLastGood = &routerLastGood_;
+    d.routerPickMoved = o_.routerPickMoved;
   }
 
   // Lane E2-Z2: the binding's parts this lane adds. G01: the heads a failed round moves to. G104: the photo with no
@@ -1377,6 +1502,11 @@ class Engine2Host {
   }
   CeilingGate gate_{[this] { return transport(); }, [this] { return paused(); },
                     [this](const agent::HttpResponse& r) { answered(r); }};   // every engine-2 request (E2-R8b)
+  // Lane E2-Z9 (G35): the truth check's probe over the ceiling gate (no probe past the ceiling) and its state file.
+  HostedTruth truth_{o_.dataDir, HostedTruth::Deps{&gate_, o_.truthKey, nullptr, false, [] { return (int64_t)vclock::epoch(); }, nullptr}, nullptr};
+  std::string routerLastGood_;   // G30: the last router selector that answered (the device's g_cumuloLastGood)
+  bool inChatFire_ = false;                  // E2-Z9 (G07): a wake-up's or reminder's turn in its chat runs
+  nimbus::orch::UnattendedFacts fireFacts_;  // its class and hop for the policy table
   bool inTurn_ = false;
   UploadDeleteBackoff deleteBackoff_;   // lane E2-Z7: a failed photo-upload delete waits before the next
   bool attended_ = false;     // a person's own message runs (lane E2-REP3: the action rules' attended turn)       // a person's turn runs (lane E2-REP3: its answers count as pending spend)

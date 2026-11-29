@@ -110,6 +110,10 @@ class HostedTruth : public nimbus::orch::truth::Binding {
   }
 
   const nimbus::orch::truth::State& state() const { return state_; }
+  // Lane E2-Z9 (G35): engine 2's binding keeps the same state in RAM (ChatBindingDeps::truthState) and saves it
+  // after a turn changed it.
+  nimbus::orch::truth::State& mutableState() { return state_; }
+  void persist() { save(); }
   const std::string& statePath() const { return path_; }
 
  private:

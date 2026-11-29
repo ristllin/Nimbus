@@ -45,11 +45,12 @@ ifneq ($(CURL_PREFIX),)
 CURL_LIBS   += -Wl,-rpath,$(CURL_PREFIX)/lib
 endif
 
+# -DNIMBUS_DOCS_SWITCHABLE (lane E2-Z9): one daemon serves either engine's docs pack (docs_pack_e2.h).
 # -MMD -MP is load-bearing (header-dep tracking): several composition headers are
 # header-only, so without it an edit to one rebuilds only the .cpp that changed
 # and the other TU keeps a stale inline definition (harness-lab paid for this).
 CXXFLAGS  := -std=gnu++17 -O1 -g -Wall -Wextra -Wno-unused-parameter \
-             -DNIMBUS_NATIVE $(CURL_CFLAGS) -MMD -MP $(INCLUDES)
+             -DNIMBUS_NATIVE -DNIMBUS_DOCS_SWITCHABLE $(CURL_CFLAGS) -MMD -MP $(INCLUDES)
 LDFLAGS   := $(CURL_LIBS) -lpthread
 
 # The portable engine + memory sources (identical to what harness-lab links).

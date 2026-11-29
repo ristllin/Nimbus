@@ -41,6 +41,7 @@
 
 #include "daemon_config.h"
 #include "daemon_http.h"
+#include "docs_pack_e2.h"   // lane E2-Z9: engine 2's docs pack on an engine-2 instance
 #include "engine2_host.h"
 #include "engine2_route.h"   // lane E2-P-HOST2: what engine 2 takes, the commands, the reports
 #include "engine_thread.h"
@@ -173,6 +174,32 @@ uint32_t testBodyCap(const nimbusd::Config& cfg) {
   return cap <= 0xFFFFFFFFull ? (uint32_t)cap : 0;
 }
 
+// Lane E2-Z9: the hosted halves of lane E2-Z6's binding deps: the owner's directive, open questions and engine-2
+// settings from the instance's stores, the truth check's probe key (the probe wire is the Anthropic Messages host
+// only), the Members page's principal, the router ladder's default and pick, and the members' held notes.
+void bindEngine2Z9(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
+  o.directive = [&rig] { return rig.settings().directive; };
+  o.openQuestions = [&rig] { return rig.openQBlock(); };
+  o.observeOpenQ = [&rig](const std::string& ownerText, const std::string& reply) {
+    const std::string line = rig.observeOwnerOpenQ(ownerText, reply);
+    if (!line.empty()) std::fprintf(stderr, "[nimbusd] engine2: open questions: %s\n", line.c_str());
+  };
+  o.openQ = rig.openQContext();
+  o.e2Settings = [&rig] { return rig.settings().e2; };
+  o.truthKey = [&rig](const std::string& host) {
+    return host == "api.anthropic.com" ? rig.engineKey("anthropic") : std::string();
+  };
+  o.principalFor = [&rig](const std::string& chat) { return rig.telegramAccess().principalFor(chat); };
+  o.routerDefault = nimbusd::kCumuloModel;
+  o.routerPickMoved = [&rig](const std::string& used) { rig.setRouterPick(used); };
+  o.heldMembers = [&rig] {
+    std::vector<agent::plain::HeldMember> out;
+    for (const auto& m : rig.telegramAccess().members())
+      if (!m.owner) out.push_back({m.id, m.name});
+    return out;
+  };
+}
+
 // Lane E2-P-HOST1: the earlier engine's owner conversation (the web chat and every owner Telegram chat,
 // never a member's) for the import, its fold record, web search and the device name.
 void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
@@ -250,6 +277,7 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
     rig.notePlainRefusal(slot, status, body);
   };
   o.headWorked = [&rig](const std::string& slot) { rig.notePlainWorked(slot); };
+  bindEngine2Z9(rig, o);
 }
 
 std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng,
@@ -292,10 +320,21 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
     return agent::utcOffsetAtUnix(t);
   };
   o.dayStartMin = [&rig] { return nimbus::orch::day::startOrDefault(rig.settings().dayStarts.c_str()); };
-  const std::string tz = rig.settings().devTz;
-  o.timeZone = tz.empty() ? cfg.get("TZ") : tz;
-  o.profile = cfg.get("NIMBUSD_E2_PROFILE").empty() ? nimbus::orch::tx::kDefaultProfile
-                                                      : nimbus::orch::tx::profileOf(cfg.get("NIMBUSD_E2_PROFILE"));
+  // Lane E2-Z9 (G59): the zone name read on every turn, so a change on the page reaches the next one.
+  const std::string envTz = cfg.get("TZ");
+  o.timeZoneNow = [&rig, envTz] {
+    const std::string tz = rig.settings().devTz;
+    return tz.empty() ? envTz : tz;
+  };
+  o.timeZone = o.timeZoneNow();
+  // Lane E2-Z9 (G58): NIMBUSD_E2_PROFILE (a test rig's) wins; else the owner's /budget profile (budget.json, the
+  // history profile the instance installed), mapped by figure.
+  const std::string envProfile = cfg.get("NIMBUSD_E2_PROFILE");
+  o.profileNow = [envProfile] {
+    return envProfile.empty() ? nimbusd::txProfileOf(nimbus::orch::installedHistoryProfile())
+                              : nimbus::orch::tx::profileOf(envProfile);
+  };
+  o.profile = o.profileNow();
   o.bodyCapLimit = testBodyCap(cfg);
   o.photoDir = rig.photoDir();   // E2-P-PHOTO: an earlier photo's stored copy (hosted_photos.h)
   o.deliver = std::move(deliver);
@@ -324,6 +363,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   out.reset(new nimbusd::Engine2Host(o));
   const std::string why = out->start();
   if (!why.empty()) return why;
+  nimbusd::useEngine2Docs();   // lane E2-Z9 (E2-Z3 leftover): engine 2 serves its own docs pack
   nimbusd::Engine2Host* host = out.get();
   rig.setEngine2Fire([host](const nimbus::orch::LoopFireRequest& r) { return host->fire(r); });
   eng.setEngine2(nimbusd::engine2Route(rig, *host, o.deliver));   // lane E2-P-HOST2: every approved chat, the commands

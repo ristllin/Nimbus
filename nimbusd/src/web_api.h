@@ -1105,6 +1105,16 @@ class WebApi {
       };
       add("orchTrace", "The new engine always keeps the record of each turn; this switch does nothing there.");
       add("orchLoop", "The new engine always works through its tools; this switch does nothing there.");
+      // Lane E2-Z9 (G12): engine 1's turn controls, each with the setting the new engine reads instead.
+      add("loopRounds", "Not used by the new engine: its round limit is Max rounds.");
+      add("loopDeadline", "Not used by the new engine: its time limit is Hard time limit.");
+      add("compactKB", "Not used by the new engine: it compacts by Recent part and Summary budget.");
+      namespace tx = nimbus::orch::tx;
+      const tx::EngineSettings e2 = tx::clampSettings(st.e2);
+      d[tx::kSettingRecentTokens] = e2.recentTokens;
+      d[tx::kSettingSummaryTokens] = e2.summaryTokens;
+      d[tx::kSettingMaxRounds] = e2.maxRounds;
+      d[tx::kSettingHardTimeS] = e2.hardTimeS;
     }
     d["directive"] = st.directive;   // "" = the shipped default (the page pre-fills it)
     d["directiveDefault"] = nimbus::orch::kOwnerDirectiveDefault;
@@ -1340,6 +1350,30 @@ class WebApi {
     if (present(names, "orchTrace")) {
       const bool on = hosted::normBool(formValue(body, "orchTrace")) == "1";
       w.settings.push_back([on](HostedSettings& s) { s.trace = on; });
+    }
+    return collectE2Settings(body, names, w);
+  }
+
+  // Lane E2-Z9 (G12): engine 2's four settings, each a whole number (blank: unchanged), kept inside its bounds
+  // (tx::clampSettings) as the device stores them.
+  static std::string collectE2Settings(const std::string& body, const std::vector<std::string>& names, OrchWrites& w) {
+    namespace tx = nimbus::orch::tx;
+    const char* fields[] = {tx::kSettingRecentTokens, tx::kSettingSummaryTokens, tx::kSettingMaxRounds,
+                            tx::kSettingHardTimeS};
+    for (int i = 0; i < 4; ++i) {
+      if (!present(names, fields[i])) continue;
+      const std::string v = hosted::trim(formValue(body, fields[i]));
+      if (v.empty()) continue;
+      if (v.size() > 9 || v.find_first_not_of("0123456789") != std::string::npos)
+        return "Enter a whole number for " + std::string(fields[i]) + ".";
+      const uint32_t n = (uint32_t)std::strtoul(v.c_str(), nullptr, 10);
+      w.settings.push_back([i, n](HostedSettings& s) {
+        if (i == 0) s.e2.recentTokens = n;
+        if (i == 1) s.e2.summaryTokens = n;
+        if (i == 2) s.e2.maxRounds = (uint16_t)std::min<uint32_t>(n, 0xFFFF);
+        if (i == 3) s.e2.hardTimeS = n;
+        s.e2 = tx::clampSettings(s.e2);
+      });
     }
     return std::string();
   }

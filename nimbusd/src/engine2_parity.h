@@ -156,8 +156,9 @@ inline agent::plain::FileHit fileHitOf(const nimbus::orch::FileStore& s, const n
 }
 
 // The words inside the person's readable text files, newest 512 read, best first (the device's scan).
+// Lane E2-Z9 (G95): `project` ("" = every project) narrows it to one project, as engine 1's files.search does.
 inline bool hostedFileSearch(PosixFiles& files, const nimbus::orch::Principal& who, const std::string& query,
-                             agent::plain::FileSearch& out) {
+                             agent::plain::FileSearch& out, const std::string& project = std::string()) {
   constexpr size_t kScanMax = 512, kReadMax = 64 * 1024;
   out = agent::plain::FileSearch();
   const nimbus::orch::LexQuery lex = nimbus::orch::lexParse(query);
@@ -165,14 +166,15 @@ inline bool hostedFileSearch(PosixFiles& files, const nimbus::orch::Principal& w
   nimbus::orch::FileStore& s = files.toolsIndex();
   std::vector<std::pair<int, agent::plain::FileHit>> hits;
   for (const nimbus::orch::FileEntry* e : readableTextDocs(s, who, kScanMax, out.candidates)) {
+    const std::string proj = nimbus::orch::plainCopy(e->project), name = nimbus::orch::plainCopy(e->name);
+    if (!project.empty() && proj != project) continue;
     ++out.scanned;
     out.oldestT = e->createdAt;
-    const std::string project = nimbus::orch::plainCopy(e->project), name = nimbus::orch::plainCopy(e->name);
     std::string body;
-    if (!files.fetch(project, name, body)) continue;
+    if (!files.fetch(proj, name, body)) continue;
     if (body.size() > kReadMax) body.resize(kReadMax);
     const int score = nimbus::orch::textMatchScore(body, query);
-    if (score > 0) hits.emplace_back(score, fileHitOf(s, *e, project + "/" + name, body, lex, who));
+    if (score > 0) hits.emplace_back(score, fileHitOf(s, *e, proj + "/" + name, body, lex, who));
   }
   std::stable_sort(hits.begin(), hits.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
   for (auto& h : hits) out.hits.push_back(std::move(h.second));
