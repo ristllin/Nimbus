@@ -27,6 +27,9 @@
 #include "nimbus/orch/scratchpad.h"
 #include "nimbus/orch/vector_memory.h"
 #include "nimbus/orch/rbac.h"              // Role/Quota - per-namespace usage vs quota (CUM-232)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/orch/mcp_alias.h"         // E2-Z7 G39: engine 1's tool names on the LAN /mcp endpoint
+#endif
 
 namespace nimbus::net {
 
@@ -1032,7 +1035,12 @@ void registerMemoryRoutes(AsyncWebServer& server) {
               // take re-enters (web_guard.h). Busy is the JSON-RPC client's retry.
               mem::WebLock card;
               if (!card) return net::admission::sendCardBusy(r);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+              std::string resp = nimbus::orch::mcpWithAliases(
+                  body, [&who](const std::string& b) { return mem::handleMcp(b, who); });
+#else
               std::string resp = mem::handleMcp(body, who);
+#endif
               AsyncWebServerResponse* res =
                   r->beginResponse(200, "application/json", resp.c_str());
               res->addHeader("Cache-Control", "no-store");

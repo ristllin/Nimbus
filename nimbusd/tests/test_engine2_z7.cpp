@@ -54,7 +54,7 @@ struct Host {
   }
 };
 
-// The last tool result the head was sent for `tool` (its body carries every earlier one).
+// The line a spawn the run's caps refuse carries (jobs.cpp runAdmits).
 const char kCapped[] = "this run reached its limit for automatic follow-ups";
 
 void caseRuns(ndtest::Ctx& c) {

@@ -1,0 +1,120 @@
+#include "nimbus/orch/mcp_alias.h"
+
+#include <ArduinoJson.h>
+
+#include <cctype>
+#include <cstring>
+
+namespace nimbus {
+namespace orch {
+
+namespace {
+
+// One alias: engine 1's name, engine 2's tool and engine 1's arguments (its schema as an outside client knows it).
+struct Alias {
+  const char* oldName;
+  const char* tool;
+  const char* schema;
+};
+
+const Alias kAliases[] = {
+    {"memory.write", "note", R"({"type":"object","properties":{"content":{"type":"string"}},"required":["content"]})"},
+    {"files.read", "read_file",
+     R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"offset":{"type":"integer"}},"required":["project","name"]})"},
+    {"files.list", "list_files", R"({"type":"object","properties":{"project":{"type":"string"}}})"},
+    {"skill.list", "skill_list", R"({"type":"object","properties":{}})"},
+};
+
+const Alias* aliasFor(const std::string& name) {
+  for (const Alias& a : kAliases)
+    if (name == a.oldName) return &a;
+  return nullptr;
+}
+
+// A note key from the content's first words: a-z0-9 runs joined by '-', at most 32 bytes ("note" when none).
+std::string keyOf(const std::string& content) {
+  std::string key;
+  bool gap = false;
+  for (char ch : content) {
+    const char c = char(std::tolower((unsigned char)ch));
+    const bool word = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    if (!word) {
+      gap = !key.empty();
+      continue;
+    }
+    if (gap && key.size() + 2 > 32) break;
+    if (gap) key += '-';
+    gap = false;
+    if (key.size() >= 32) break;
+    key += c;
+  }
+  return key.empty() ? std::string("note") : key;
+}
+
+std::string projectPath(const char* project, const char* name) {
+  return std::string(project) + "/" + name;
+}
+
+// engine 1's arguments as engine 2's tool takes them.
+void mapArgs(const std::string& oldName, ArduinoJson::JsonObjectConst in, ArduinoJson::JsonObject out) {
+  if (oldName == "memory.write") {
+    const std::string content = in["content"] | "";
+    out["op"] = "set";
+    out["key"] = keyOf(content);
+    out["value"] = content;
+  } else if (oldName == "files.read") {
+    out["path"] = projectPath(in["project"] | "", in["name"] | "");
+    if (in["offset"].is<int>()) out["offset"] = in["offset"].as<int>();
+  } else if (oldName == "files.list") {
+    const std::string project = in["project"] | "";
+    if (!project.empty()) out["prefix"] = project + "/";
+  }
+}
+
+// tools/list: each alias whose engine-2 tool is listed, under engine 1's name and arguments.
+std::string withAliasRows(const std::string& resp) {
+  ArduinoJson::JsonDocument d;
+  if (deserializeJson(d, resp) != ArduinoJson::DeserializationError::Ok) return resp;
+  ArduinoJson::JsonArray tools = d["result"]["tools"].as<ArduinoJson::JsonArray>();
+  if (tools.isNull()) return resp;
+  std::vector<std::pair<const Alias*, std::string>> add;
+  for (ArduinoJson::JsonObject t : tools)
+    for (const Alias& a : kAliases)
+      if (std::strcmp(t["name"] | "", a.tool) == 0) add.emplace_back(&a, std::string(t["description"] | ""));
+  for (const auto& r : add) {
+    ArduinoJson::JsonObject o = tools.add<ArduinoJson::JsonObject>();
+    o["name"] = r.first->oldName;
+    o["description"] = r.second;
+    ArduinoJson::JsonDocument sd;
+    deserializeJson(sd, r.first->schema);
+    o["inputSchema"] = sd;
+  }
+  std::string out;
+  serializeJson(d, out);
+  return out;
+}
+
+}  // namespace
+
+std::string mcpWithAliases(const std::string& body, const McpRpc& rpc) {
+  ArduinoJson::JsonDocument req;
+  if (deserializeJson(req, body) != ArduinoJson::DeserializationError::Ok) return rpc(body);
+  const std::string method = req["method"] | "";
+  if (method == "tools/list") return withAliasRows(rpc(body));
+  if (method != "tools/call") return rpc(body);
+  const Alias* a = aliasFor(req["params"]["name"] | "");
+  if (!a) return rpc(body);
+  ArduinoJson::JsonObjectConst args = req["params"]["arguments"].as<ArduinoJson::JsonObjectConst>();
+  ArduinoJson::JsonDocument call;
+  call["jsonrpc"] = "2.0";
+  call["id"] = req["id"];
+  call["method"] = "tools/call";
+  call["params"]["name"] = a->tool;
+  mapArgs(a->oldName, args, call["params"]["arguments"].to<ArduinoJson::JsonObject>());
+  std::string out;
+  serializeJson(call, out);
+  return rpc(out);
+}
+
+}  // namespace orch
+}  // namespace nimbus

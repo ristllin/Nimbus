@@ -26,6 +26,14 @@ that need a conversation or the owner (the speaker, device settings, routines,
 people, the owner's connected tool servers, network-bound tools) answer with a
 refusal there. See [Who may run each action](security.md#who-may-run-each-action).
 
+On the new engine the tools have new names: `read_file`, `write_file`, `append_file`, `edit_file`,
+`list_files`, `delete_file`, `file_stat`, `note`, `skill_list` and the rest. For one release the old names an
+existing client knows stay as aliases: `files.read` (`project`, `name`, `offset`), `files.list` (`project`),
+`skill.list` and `memory.write` (`content`) run the new tool with the same rules. The LAN endpoint loses some
+things on the new engine: notes are kept per person and the LAN connection is none, so a `note` or
+`memory.write` call is refused with the note tool's own line, and `memory.search`, `session.*`, `results.*`
+and the conversation search (`search`, `view`) are not offered to it.
+
 ## The device as a client
 
 A device-dialed MCP server is a connector entry with a URL that the device
