@@ -825,6 +825,14 @@ class NimbusdRig {
     return r.success;
   }
   int engineNumber() const { return opt_.engine; }
+  // Lane E2-Z2 (G33): engine 2 refused to start (before the engine thread starts): engine 1 runs this boot, and
+  // /api/state says why; the stored choice stays, so a fixed key and a restart bring engine 2 back.
+  void refuseEngine2(const std::string& why) {
+    opt_.engine = 1;
+    e2Refused_ = why;
+    e2Stats_ = nullptr;
+  }
+  const std::string& engine2Refusal() const { return e2Refused_; }
   // Lane E2-Z2 (G02): the rules store's context for engine 2's /prefs (the same store the Rules page writes).
   orch::PrefsToolContext prefsContext() { return prefsCtx(); }
   const std::string& dataDir() const { return opt_.dataDir; }
@@ -3738,6 +3746,7 @@ class NimbusdRig {
   std::function<orch::FireOutcome(const orch::LoopFireRequest&)> e2Fire_;   // lane E2-SCHED
   std::function<void(const std::string&)> e2Reports_;   // lane E2-P-HOST2: a chat's sub-agent reports on engine 2
   std::string e2ReportsFor_;                           // the chat the last pump named (engine thread)
+  std::string e2Refused_;   // lane E2-Z2 (G33): why engine 2 did not start this boot ("" = it did, or engine 1)
   const Engine2Stats* e2Stats_ = nullptr;              // lane E2-P-HOST2: engine 2's counters
   std::atomic<bool> tzMoved_{false};
   std::unique_ptr<HostedSkills> skills_;

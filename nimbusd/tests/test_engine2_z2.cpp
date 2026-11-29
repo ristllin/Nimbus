@@ -8,7 +8,9 @@
 //   (e) G03: the assistant saves a skill (it waits for the owner, who is told), the approved skill reaches the turn,
 //       the assistant deletes it, and a save after outside content stays waiting;
 //   (f) G26: /mcp on an engine-2 instance answers from engine 2's registry: tools/list names note, and a note set
-//       from an outside client is held for the owner's approval in engine 2's notes (ruling 130 item 7).
+//       from an outside client is held for the owner's approval in engine 2's notes (ruling 130 item 7);
+//   (g) G33: engine 2 chosen in mem/engine.json on a head it has no route for: engine 1 runs that boot, the control surface binds,
+//       /api/state says engine 1 and why, and POST /api/engine engine=1 switches back.
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -20,6 +22,8 @@
 #include "engine2_host.h"
 #include "engine2_route.h"
 #include "hosted_skills.h"
+#include "http_control.h"
+#include "reply_buffer.h"
 #include "nimbus/orch/provider_park.h"
 #include "test_util.h"
 
@@ -316,6 +320,71 @@ void caseMcp(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+struct Resp {
+  int status = 0;
+  std::string body;
+};
+Resp req(nimbusd::DaemonHttpTransport& cl, int port, const std::string& method, const std::string& path,
+         const std::string& body = "") {
+  agent::HttpRequest r;
+  r.method = method;
+  r.host = "127.0.0.1";
+  r.port = (uint16_t)port;
+  r.tls = false;
+  r.path = path;
+  r.headers.push_back({"X-Nimbus-Token", "e2z2-token"});
+  if (method != "GET") {
+    r.headers.push_back({"Content-Type", "application/x-www-form-urlencoded"});
+    r.body = body;
+  }
+  agent::HttpResponse out;
+  std::string err;
+  Resp o;
+  if (cl.exec(r, out, err)) {
+    o.status = out.status;
+    o.body = out.body;
+  }
+  return o;
+}
+
+void caseRefused(ndtest::Ctx& c) {
+  std::printf("  (g) G33: a refused engine-2 start runs engine 1\n");
+  const std::string dir = ndtest::scratchDir("e2z2refused");
+  c.ok(nimbusd::storeEngineFile(dir, 2), "engine 2 is the stored choice");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig::Options opt = rigOptions(dir);
+  opt.engine = nimbusd::engineChoice(cfg, dir).engine;
+  nimbusd::NimbusdRig rig(cfg, opt);
+  rig.updateSettings([](nimbusd::HostedSettings& st) { st.orchHost = "custom"; });   // no base: engine 2 has no route
+  c.ok(rig.engineNumber() == 2, "engine 2 is chosen");
+  nimbusd::PosixFiles files(dir + "/mem/files");
+  nimbusd::Engine2Options o;
+  o.dataDir = dir;
+  o.files = &files;
+  o.head = [&rig] { return rig.hostBadge(); };
+  o.model = [&rig] { return rig.modelFor(rig.hostBadge()); };   // as runDaemon reads them
+  nimbusd::Engine2Host host(o);
+  const std::string why = host.start();
+  c.ok(!why.empty(), "engine 2 refuses to start (" + why + ")");
+  rig.refuseEngine2(why);   // what runDaemon does with the refusal
+  nimbusd::EngineThread eng(&rig);
+  eng.start();
+  nimbusd::ReplyBuffer replies;
+  nimbusd::HttpControl http(&eng, "127.0.0.1", 0, "e2z2-token", &replies, &rig);
+  const int port = http.start();
+  c.ok(port > 0, "the control surface binds");
+  nimbusd::DaemonHttpTransport cl;
+  const Resp s = req(cl, port, "GET", "/api/state");
+  c.ok(s.status == 200 && has(s.body, "\"engine\":1") && has(s.body, "\"engineNext\":2") &&
+           has(s.body, "\"engine2Refused\":\"engine 2 has no route"),
+       "/api/state: engine 1 runs, engine 2 is next, and why it did not start");
+  const Resp p = req(cl, port, "POST", "/api/engine", "engine=1");
+  c.ok(p.status == 200 && has(p.body, "\"engineNext\":1"), "POST /api/engine engine=1 switches back");
+  http.stop();
+  eng.stop();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -330,6 +399,7 @@ int main() {
   caseRules(c);
   caseSkills(c);
   caseMcp(c);
+  caseRefused(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

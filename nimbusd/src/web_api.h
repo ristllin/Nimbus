@@ -840,6 +840,7 @@ class WebApi {
     d["engine"] = rig_->engineNumber();
     d["engineNext"] = next.engine;
     d["engineFrom"] = next.from;
+    if (!rig_->engine2Refusal().empty()) d["engine2Refused"] = rig_->engine2Refusal();   // lane E2-Z2 (G33)
     const Engine2Stats* e2 = rig_->engine2Stats();
     if (!e2) return;
     d["fw"] = NIMBUS_FW_VERSION_ENGINE2;

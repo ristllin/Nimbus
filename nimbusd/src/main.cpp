@@ -162,7 +162,7 @@ void installReplyDelivery(nimbusd::NimbusdRig& rig, nimbusd::ReplyBuffer& replie
 // (lanes E2-P-PHOTO, E2-P-HOST1); lane E2-P-HOST2: members, the slash commands and sub-agent reports too
 // (engine2_route.h); the engine comes from <data>/mem/engine.json, else NIMBUSD_ENGINE.
 // "" when engine 2 is off or started, else the
-// one plain line the daemon exits on.
+// one plain line why it did not (engine 1 then runs that boot, lane E2-Z2 G33).
 // Lane E2-FIX9: a smaller request body cap for test rigs only, behind the test clock's own gate (the flag, a web token
 // and a loopback bind), so a test reaches the overflow ladder at a small cost; 0 (none) otherwise.
 uint32_t testBodyCap(const nimbusd::Config& cfg) {
@@ -376,8 +376,10 @@ int runDaemon(nimbusd::Config& cfg) {
   std::unique_ptr<nimbusd::Engine2Host> engine2;
   const std::string e2Refused = startEngine2(cfg, rig, eng, replyDelivery(replies, eng, &sender), &sender, engine2);
   if (!e2Refused.empty()) {
-    logLine(e2Refused);
-    return 2;
+    // Lane E2-Z2 (G33): no crash loop: engine 1 runs this boot and the page says why (POST /api/engine engine=1 is
+    // there to switch back). The host stays, unrouted: the routines table holds its schedule registry.
+    logLine(e2Refused + " (engine 1 runs this start; the instance keeps its engine choice)");
+    rig.refuseEngine2(e2Refused);
   }
   eng.start();
   queueStartupChecks(rig, eng);

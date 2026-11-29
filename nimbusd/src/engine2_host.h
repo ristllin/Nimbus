@@ -237,7 +237,7 @@ inline Engine2Head engine2Head(const std::string& slot, const std::string& model
   return h;
 }
 
-// The one plain line a refused switch logs (and the daemon exits on).
+// The one plain line a refused switch logs (and /api/state shows while engine 1 runs that boot, lane E2-Z2 G33).
 inline std::string engine2HeadRefusal(const std::string& head, const std::string& model) {
   return "engine 2 has no route for this instance's head " + (head.empty() ? std::string("(none)") : head) +
          (model.empty() ? std::string() : " " + model) +
