@@ -18,6 +18,17 @@ namespace tx {
 inline constexpr char kScratchpadExportPath[] = "export-pre-v2/scratchpad.md";
 inline constexpr char kOpenQuestionsExportPath[] = "export-pre-v2/open-questions.md";
 
+// One-time across boots (lane E2-Z11): a marker on internal flash, outside /data/notes (which Erase
+// Storage wipes), records that the export is done. It is written only when both exports were saved,
+// already there or had nothing to export; a refused save leaves it unwritten, so the next boot tries
+// again. With the marker the export never runs again: not after Erase Storage, not after the owner
+// deleted the files.
+inline constexpr char kExportPreV2MarkerPath[] = "/data/export_pre_v2.done";
+enum class ExportOutcome { Empty, AlreadyThere, Saved, Refused };
+inline bool exportComplete(ExportOutcome scratchpad, ExportOutcome openQuestions) {
+  return scratchpad != ExportOutcome::Refused && openQuestions != ExportOutcome::Refused;
+}
+
 // "" for an empty scratchpad.
 inline std::string scratchpadExport(const Scratchpad& sp) {
   if (sp.empty()) return std::string();

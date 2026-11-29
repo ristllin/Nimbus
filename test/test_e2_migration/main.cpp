@@ -1193,6 +1193,38 @@ static void test_the_scratchpad_and_open_questions_export_into_export_pre_v2() {
   TEST_ASSERT_TRUE(oq.find("- which colour for the door (asked once)") != std::string::npos);
 }
 
+// Lane E2-Z11 (review of wave 1): the pre-v2 export is one-time across boots. A marker outside /data/notes
+// (which Erase Storage wipes) is written only when both exports were saved, already there or empty; a refused
+// save leaves it unwritten so the next boot tries again; with the marker, nothing is exported (after Erase
+// Storage, or after the owner deleted the files).
+static void test_the_pre_v2_export_is_once_across_boots() {
+  using nimbus::orch::tx::ExportOutcome;
+  using nimbus::orch::tx::exportComplete;
+  TEST_ASSERT_EQUAL_STRING("/data/export_pre_v2.done", nimbus::orch::tx::kExportPreV2MarkerPath);
+  for (ExportOutcome a : {ExportOutcome::Saved, ExportOutcome::AlreadyThere, ExportOutcome::Empty})
+    for (ExportOutcome b : {ExportOutcome::Saved, ExportOutcome::AlreadyThere, ExportOutcome::Empty})
+      TEST_ASSERT_TRUE(exportComplete(a, b));
+  TEST_ASSERT_FALSE(exportComplete(ExportOutcome::Refused, ExportOutcome::Saved));
+  TEST_ASSERT_FALSE(exportComplete(ExportOutcome::Empty, ExportOutcome::Refused));
+  // The device glue: the marker is read before any export and written only on a complete pair.
+  std::string src;
+  if (FILE* f = std::fopen("src/agent/migrate_device.cpp", "rb")) {
+    char buf[4096];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) src.append(buf, n);
+    std::fclose(f);
+  }
+  const size_t fn = src.find("void exportEarlierNotesOnce() {");
+  TEST_ASSERT_TRUE(fn != std::string::npos);
+  const std::string body = src.substr(fn, src.find("\n}\n", fn) - fn);
+  const size_t check = body.find("LittleFS.exists(tx::kExportPreV2MarkerPath)");
+  const size_t first = body.find("exportOne(");
+  const size_t write = body.find("if (tx::exportComplete(scratchDone, openqDone))");
+  TEST_ASSERT_TRUE(check != std::string::npos && first != std::string::npos && check < first);
+  TEST_ASSERT_TRUE(write != std::string::npos && write > first);
+  TEST_ASSERT_TRUE(body.find("writeFileAtomic(tx::kExportPreV2MarkerPath", write) != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_old_history_imports_once_and_an_early_row_is_answerable);
@@ -1220,5 +1252,6 @@ int main(int, char**) {
   RUN_TEST(test_an_active_rule_worded_as_a_retired_one_still_carries_the_changes);
   RUN_TEST(test_the_updater_leaves_an_engine_two_image_on_its_version);
   RUN_TEST(test_the_scratchpad_and_open_questions_export_into_export_pre_v2);
+  RUN_TEST(test_the_pre_v2_export_is_once_across_boots);
   return UNITY_END();
 }

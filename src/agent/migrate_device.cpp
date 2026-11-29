@@ -114,37 +114,46 @@ bool putBackFoldRecord(const std::string& chatId, const std::string& blob, size_
 
 // One export of the earlier engine's working notes (lane E2-Z3, G83; PRD section 9): its scratchpad
 // and its open questions, each into project export-pre-v2 when that file is absent and the store holds
-// something. Once per boot, with the first chat's import; a refused save is told in the log and tried
-// again at the next boot. The earlier engine's own files are only read.
-void exportOne(const char* path, const std::string& text) {
-  if (text.empty()) return;
+// something. Once, ever (lane E2-Z11): the marker tx::kExportPreV2MarkerPath is written when both are
+// done, so neither Erase Storage nor a deleted export brings them back; a refused save is told in the
+// log and tried again at the next boot. The earlier engine's own files are only read.
+tx::ExportOutcome exportOne(const char* path, const std::string& text) {
+  if (text.empty()) return tx::ExportOutcome::Empty;
   const std::string p(path);
   const size_t slash = p.find('/');
   const std::string project = p.substr(0, slash), name = p.substr(slash + 1);
   {
     memory::Lock lk;
-    if (memory::dataFs().exists(files::absPath(project, name).c_str())) return;
+    if (memory::dataFs().exists(files::absPath(project, name).c_str())) return tx::ExportOutcome::AlreadyThere;
   }
   std::string err;
-  if (files::saveText(project, name, text, err))
+  if (files::saveText(project, name, text, err)) {
     alogf("e2: import: the earlier engine's %s was exported (%u B)", path, (unsigned)text.size());
-  else
-    alogf("e2: import: the earlier engine's %s was not exported (%s)", path, err.c_str());
+    return tx::ExportOutcome::Saved;
+  }
+  alogf("e2: import: the earlier engine's %s was not exported (%s)", path, err.c_str());
+  return tx::ExportOutcome::Refused;
 }
 
 void exportEarlierNotesOnce() {
   static bool done = false;
-  if (done || !files::available()) return;
+  if (done || !files::available() || !flashMounted()) return;
   done = true;
+  if (LittleFS.exists(tx::kExportPreV2MarkerPath)) return;   // exported on an earlier boot
   std::string scratch;
   {
     memory::Lock lk;
     scratch = tx::scratchpadExport(memory::scratchpad());
   }
-  exportOne(tx::kScratchpadExportPath, scratch);
+  const tx::ExportOutcome scratchDone = exportOne(tx::kScratchpadExportPath, scratch);
   std::string openq;
   (void)prefs::withOpenQStore([&](nimbus::orch::OpenQuestions& q) { openq = tx::openQuestionsExport(q.entries()); });
-  exportOne(tx::kOpenQuestionsExportPath, openq);
+  const tx::ExportOutcome openqDone = exportOne(tx::kOpenQuestionsExportPath, openq);
+  if (tx::exportComplete(scratchDone, openqDone)) {
+    LittleFS.mkdir("/data");
+    if (!writeFileAtomic(tx::kExportPreV2MarkerPath, std::string("done\n"), "export_pre_v2"))
+      alog("e2: import: the pre-v2 export marker was not saved; the export is checked again next boot");
+  }
 }
 
 }  // namespace
