@@ -226,6 +226,15 @@ device. Notes saved on this firmware are kept, but <release> does not use them."
 conversation stay on the device.", which promised the notes to a release that never reads /data/notes. The same limit is
 in docs/changelog.md (Unreleased). Never sent to a model.
 
+PC-0343 (lane E2-Z3, gap G83; file data forms and one web line, outside the catalog): engine 2 exports the earlier
+engine's scratchpad once to export-pre-v2/scratchpad.md ("# Scratchpad of the earlier engine", "Active task: <task>",
+"## Short term", "## Mid term", "## Long term", one "- <item>" line each) and its open questions to
+export-pre-v2/open-questions.md ("# Open questions of the earlier engine", "- <text>", " (asked once)" for a raised
+one), from lib/core/include/nimbus/orch/tx/export_pre_v2.h through src/agent/migrate_device.cpp, each only when the file
+is absent and the store holds something. The words are headings over the owner's own items; no instruction. A model
+reads them only by opening the file. POST /api/mem/scratchpad on engine 2 answers 410 "The scratchpad is the earlier
+engine's only. It was exported to export-pre-v2/scratchpad.md." (src/net/web_memory.cpp; for the person at the page).
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d

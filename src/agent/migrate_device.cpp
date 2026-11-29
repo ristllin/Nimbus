@@ -15,6 +15,7 @@
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope
 #include "nimbus/orch/compact.h"          // FoldStore
 #include "nimbus/orch/rbac.h"
+#include "nimbus/orch/tx/export_pre_v2.h"   // the earlier engine's scratchpad and open questions (G83)
 #include "notes_device.h"        // notesdev::notebook
 #include "orchestrator.h"        // orchestrator::utcOffsetAt
 #include "nimbus/orch/owner_prefs.h"   // kPrefsPath - the earlier engine's rules file
@@ -111,9 +112,45 @@ bool putBackFoldRecord(const std::string& chatId, const std::string& blob, size_
   return ok;
 }
 
+// One export of the earlier engine's working notes (lane E2-Z3, G83; PRD section 9): its scratchpad
+// and its open questions, each into project export-pre-v2 when that file is absent and the store holds
+// something. Once per boot, with the first chat's import; a refused save is told in the log and tried
+// again at the next boot. The earlier engine's own files are only read.
+void exportOne(const char* path, const std::string& text) {
+  if (text.empty()) return;
+  const std::string p(path);
+  const size_t slash = p.find('/');
+  const std::string project = p.substr(0, slash), name = p.substr(slash + 1);
+  {
+    memory::Lock lk;
+    if (memory::dataFs().exists(files::absPath(project, name).c_str())) return;
+  }
+  std::string err;
+  if (files::saveText(project, name, text, err))
+    alogf("e2: import: the earlier engine's %s was exported (%u B)", path, (unsigned)text.size());
+  else
+    alogf("e2: import: the earlier engine's %s was not exported (%s)", path, err.c_str());
+}
+
+void exportEarlierNotesOnce() {
+  static bool done = false;
+  if (done || !files::available()) return;
+  done = true;
+  std::string scratch;
+  {
+    memory::Lock lk;
+    scratch = tx::scratchpadExport(memory::scratchpad());
+  }
+  exportOne(tx::kScratchpadExportPath, scratch);
+  std::string openq;
+  (void)prefs::withOpenQStore([&](nimbus::orch::OpenQuestions& q) { openq = tx::openQuestionsExport(q.entries()); });
+  exportOne(tx::kOpenQuestionsExportPath, openq);
+}
+
 }  // namespace
 
 bool fill(tx::MigrateDeps& m) {
+  exportEarlierNotesOnce();
   s_rows.reset(new (std::nothrow) tx::EpisodicRowSource(
       m.chatKey, [](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
         std::vector<nimbus::orch::EpisodicMessage> rows;

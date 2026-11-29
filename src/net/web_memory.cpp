@@ -396,6 +396,13 @@ void handleScratchGet(AsyncWebServerRequest* r) {
 // flash file, so a full NVS partition neither fails the save nor adds that note.
 void handleScratchPost(AsyncWebServerRequest* r) {
   if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Engine 2 has no scratchpad (PRD section 9): the earlier engine's is exported once to
+  // export-pre-v2/scratchpad.md and kept read-only here (lane E2-Z3, G83).
+  sendJson(r, 410, "{\"error\":\"The scratchpad is the earlier engine's only. It was exported to "
+                   "export-pre-v2/scratchpad.md.\"}");
+  return;
+#endif
   nimbus::sys::SaveScope save;
   mem::WebLock card;   // memory.scratchpad dispatch + persist mutate the shared Scratchpad
   if (!card) return net::admission::sendCardBusy(r);

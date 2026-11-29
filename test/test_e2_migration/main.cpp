@@ -34,6 +34,9 @@
 #include "nimbus/orch/tx/digest.h"
 #include "nimbus/orch/owner_prefs.h"
 #include "nimbus/orch/tx/old_engine.h"
+#include "nimbus/orch/tx/export_pre_v2.h"   // G83
+#include "nimbus/orch/scratchpad.h"
+#include "nimbus/orch/open_questions.h"
 #include "nimbus/orch/provider_park.h"   // E2-REP1
 #include "nimbus/ota/ota_logic.h"
 
@@ -1158,6 +1161,38 @@ static void test_the_updater_leaves_an_engine_two_image_on_its_version() {
   TEST_ASSERT_EQUAL((int)ota::Pick::Candidate, (int)ota::pickManifest(true, "v5.2.0", true, "v5.9.1"));
 }
 
+// Lane E2-Z3 (G83): the earlier engine's scratchpad (active task, short, mid and long items) and its open
+// questions are exported once into project export-pre-v2 (PRD section 9); an empty store exports nothing.
+static void test_the_scratchpad_and_open_questions_export_into_export_pre_v2() {
+  nimbus::orch::Scratchpad sp;
+  TEST_ASSERT_TRUE(nimbus::orch::tx::scratchpadExport(sp).empty());
+  TEST_ASSERT_TRUE(sp.setActiveTask("draft the quarterly letter"));
+  TEST_ASSERT_TRUE(sp.add(nimbus::orch::Tier::Short, "ask about the venue"));
+  TEST_ASSERT_TRUE(sp.add(nimbus::orch::Tier::Mid, "plan the trip in May"));
+  TEST_ASSERT_TRUE(sp.add(nimbus::orch::Tier::Long, "learn to sail"));
+  const std::string md = nimbus::orch::tx::scratchpadExport(sp);
+  TEST_ASSERT_EQUAL_STRING("export-pre-v2/scratchpad.md", nimbus::orch::tx::kScratchpadExportPath);
+  for (const char* want : {"Active task: draft the quarterly letter", "- ask about the venue", "- plan the trip in May",
+                           "- learn to sail", "Short term", "Mid term", "Long term"})
+    TEST_ASSERT_TRUE_MESSAGE(md.find(want) != std::string::npos, want);
+  TEST_ASSERT_TRUE(md.find("ask about the venue") < md.find("plan the trip") && md.find("plan the trip") < md.find("learn to sail"));
+
+  std::vector<nimbus::orch::OpenQEntry> qs;
+  TEST_ASSERT_TRUE(nimbus::orch::tx::openQuestionsExport(qs).empty());
+  nimbus::orch::OpenQEntry a;
+  a.id = 3;
+  a.text = "photograph the label next time";
+  nimbus::orch::OpenQEntry b;
+  b.id = 4;
+  b.raised = true;
+  b.text = "which colour for the door";
+  qs = {a, b};
+  const std::string oq = nimbus::orch::tx::openQuestionsExport(qs);
+  TEST_ASSERT_EQUAL_STRING("export-pre-v2/open-questions.md", nimbus::orch::tx::kOpenQuestionsExportPath);
+  TEST_ASSERT_TRUE(oq.find("- photograph the label next time") != std::string::npos);
+  TEST_ASSERT_TRUE(oq.find("- which colour for the door (asked once)") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_old_history_imports_once_and_an_early_row_is_answerable);
@@ -1184,5 +1219,6 @@ int main(int, char**) {
   RUN_TEST(test_every_mix_of_active_and_retired_rules_reads_whole);
   RUN_TEST(test_an_active_rule_worded_as_a_retired_one_still_carries_the_changes);
   RUN_TEST(test_the_updater_leaves_an_engine_two_image_on_its_version);
+  RUN_TEST(test_the_scratchpad_and_open_questions_export_into_export_pre_v2);
   return UNITY_END();
 }
