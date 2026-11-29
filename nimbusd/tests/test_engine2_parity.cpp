@@ -15,12 +15,15 @@
 //   (h) lane E2-P-SUB2: a routine for a member's chat runs on the member's binding and posts to the member's chat
 //       (lane E2-REP3: the owner sets it; a member's own schedule call is refused, as on engine 1);
 //   (g) /api/state says which engine answers, engine 2's version line and turn count; POST /api/engine stores
-//       the next start's choice; engine 1's state is as before.
+//       the next start's choice; engine 1's state is as before;
+//   (i) lane E2-Z2 (G25): on an engine-2 instance engine 1's summarizer never runs over the rows the rig writes
+//       itself (engine 1 folds the same rows), and POST /api/fold/run's queue answers 409.
 #include <sys/stat.h>
 
 #include <string>
 #include <vector>
 
+#include "../../test/support/fake_http.h"
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "daemon_http.h"
 #include "engine2_route.h"
@@ -429,6 +432,71 @@ void caseMemberRoutine(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// (i) Lane E2-Z2 (G25): engine 1's fold stays off on engine 2.
+std::string jsonEsc(const std::string& s) {
+  std::string o;
+  for (char ch : s) {
+    if (ch == '"' || ch == '\\') o += '\\';
+    if (ch == '\n') {
+      o += "\\n";
+      continue;
+    }
+    o += ch;
+  }
+  return o;
+}
+harness_test::Exchange responsesAnswer(const std::string& text) {
+  harness_test::Exchange e;
+  e.body = "{\"id\":\"r\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":"
+           "\"output_text\",\"text\":\"" + jsonEsc(text) + "\"}]}],\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}";
+  return e;
+}
+
+void caseNoEngine1Fold(ndtest::Ctx& c) {
+  std::printf("  (i) engine 1's fold on an engine-2 instance\n");
+  setenv("OPENAI_API_KEY", "sk-test-E2Z2FOLD", 1);   // a test value: the transport is scripted
+  const char kSummary[] =
+      "1. Decisions & preferences\n- Notes stay short.\n2. Pending items & next steps\n- Plan the week.\n"
+      "3. Facts worth remembering long-term\n- Walks to the market most days.";
+  for (int engine : {1, 2}) {
+    const std::string dir = ndtest::scratchDir("e2pfold" + std::to_string(engine));
+    harness_test::FakeHttpTransport tx;
+    nimbusd::Config cfg;
+    nimbusd::NimbusdRig::Options opt;
+    opt.dataDir = dir;
+    opt.embeddings = false;
+    opt.embedDims = 64;
+    opt.toolLoop = false;
+    opt.foldTriggerBytes = 24 * 1024;
+    opt.engine = engine;
+    nimbusd::NimbusdRig rig(cfg, opt, &tx);
+    const auto noBusy = [](bool) {};
+    size_t folds = 0;
+    for (int i = 0; i < 20; i++) {   // rows the rig itself writes, past the fold mark
+      tx.script.push_back(responsesAnswer("{\"reply\":\"noted\",\"memory\":\"\"}"));
+      std::string row = "note " + std::to_string(i) + " ";
+      row.append(3000, char('a' + i % 26));
+      rig.say("owner", row);
+      rig.noteFoldPumpEnd();
+      const size_t before = tx.seen.size();
+      tx.script.push_back(responsesAnswer(kSummary));
+      (void)rig.foldTick(noBusy);
+      if (tx.seen.size() > before) ++folds;
+      else tx.script.pop_back();
+    }
+    std::string chosen;
+    if (engine == 1) {
+      c.ok(folds > 0, "engine 1 folds these rows (" + std::to_string(folds) + " summarizer requests)");
+    } else {
+      c.ok(folds == 0, "engine 2: no summarizer request on engine 1's wire (" + std::to_string(folds) + ")");
+      c.ok(rig.foldState("owner").summary.empty(), "...and no engine-1 summary is stored");
+      c.ok(rig.requestManualFold("owner", chosen) == 409, "a manual engine-1 fold is refused on engine 2");
+    }
+    ndtest::rmTree(dir);
+  }
+  unsetenv("OPENAI_API_KEY");
+}
+
 }  // namespace
 
 int main() {
@@ -444,6 +512,7 @@ int main() {
   caseChoiceAndWayBack(c);
   caseState(c);
   caseMemberRoutine(c);
+  caseNoEngine1Fold(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

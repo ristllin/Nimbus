@@ -896,6 +896,12 @@ class NimbusdRig {
   // `busy` marks the thread in flight around each rung's request.
   agent::FoldTick foldTick(const std::function<void(bool)>& busy) {
     if (!eng_ || !foldDriver_) return agent::FoldTick::Idle;
+    // Lane E2-Z2 (G25): engine 2 compacts its own conversation; engine 1's summarizer and its cache fill stay off,
+    // and only the shared search index's background indexing runs.
+    if (opt_.engine == 2) {
+      if (epi_ && epi_->hydrateTruncated()) epi_->backfillStep();
+      return agent::FoldTick::Idle;
+    }
     foldBusy_ = &busy;
     const agent::FoldTick t = foldDriver_->tick(steadyMs(), vclock::epoch32());
     foldBusy_ = nullptr;
@@ -943,6 +949,7 @@ class NimbusdRig {
     if (chat.empty()) chat = foldDefaultChat();
     if (!foldChatKnown(chat)) return 404;
     chosen = chat;
+    if (opt_.engine == 2) return 409;   // lane E2-Z2 (G25): engine 2's own compaction, never engine 1's fold
     return foldDriver_->requestManual(chat) == agent::FoldDriver::Manual::Full ? 429 : 202;
   }
 
