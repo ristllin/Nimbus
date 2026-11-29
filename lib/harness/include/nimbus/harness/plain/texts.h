@@ -90,6 +90,7 @@ inline constexpr GroupWords kGroupWords[] = {
     {"files_admin", "delete, move, download and share files, file details, read and write PDFs"},
     {"media", "make images, speak aloud, play music"},
     {"skills", "save, list and delete skills (how-tos)"},
+    {"memory", "open questions; fix, pin, delete or restore an earlier memory"},   // E2-Z6 PC-0386
 };
 // The owner's tool servers that wait for his approval (E2-REP2; engine 1's "[DEVICE MCP SERVERS]" line): the
 // names follow, then the way to answer. Only the owner's turn carries it.
@@ -250,6 +251,12 @@ inline constexpr ToolDecl kBehindMore[] = {
      "Change the device now, one action: config (settings, e.g. volume sfxVol 0-100), led, lights, tts. reboot and "
      "orch_model (switch the main model) run after this reply.",
      R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol 0-100, ttsOn true|false (voice replies), ttsVoice, ledBrightness, sfxTheme, sfxLvlN, posture dark|calm|full, profile, theme, devName; led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
+     nullptr},
+    // E2-Z6 G38 (PC-0386): engine 1's memory.update, memory.pin, memory.delete and archive restore, one tool.
+    {"memory.edit",
+     "Change one earlier-engine memory by id (search scope memories shows ids): delete, pin, unpin, replace "
+     "with text, or restore from the archive.",
+     R"({"type":"object","properties":{"op":{"type":"string","enum":["delete","pin","unpin","replace","restore"]},"id":{"type":"string"},"text":{"type":"string"}},"required":["op","id"]})",
      nullptr},
     // E2-Z6 G04 (PC-0382): engine 1's openq.edit handler (orch::openQEdit) under this declaration.
     {"openq.edit", "The owner's open questions: add one he leaves open, remove one by id when resolved, or list.",
@@ -438,6 +445,9 @@ inline constexpr char kSearchEnd[] = "searched to the start";
 inline constexpr char kSearchUnread[] = " results unreadable";
 inline constexpr char kSearchNoWords[] = "query: no words";
 inline constexpr char kSearchBadArgs[] = "scope, before, from or to not valid";
+// E2-Z6 G38 (PC-0387): memory.edit's own refusals; every other answer is engine 1's handler's.
+inline constexpr char kMemOwnerOnly[] = "not changed: the earlier memories are the owner's";
+inline constexpr char kMemBadArgs[] = "not changed: op delete, pin, unpin, replace or restore, an id, text for replace";
 inline constexpr char kCardStopped[] = "card read failed; before=";
 inline constexpr char kNotInTurn[] = "not this conversation";
 inline constexpr char kViewNoItem[] = "not in this conversation";

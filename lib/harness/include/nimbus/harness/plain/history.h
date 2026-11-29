@@ -80,6 +80,14 @@ struct HistoryDeps {
   // Lane E2-P-MEM, scope memories: the earlier engine's long-term memories, read only, answered by its
   // memory.search (orch::searchMemories): its text, or false and its error line. Null: scope not valid.
   std::function<bool(const nimbus::orch::Principal& who, const std::string& query, std::string& out)> memories;
+  // Lane E2-Z6 G38: memory.edit, one earlier-engine memory changed by id through engine 1's own handlers
+  // (op delete: memory.delete; pin, unpin: memory.pin; replace: memory.update with text; restore:
+  // memory.archive restore), under the memory lock: true with the handler's answer, false with its error.
+  // Owner only; the rails hold it on a tainted turn (an effect), and a routine's registry never holds it.
+  // Null: memory.edit is not registered.
+  std::function<bool(const nimbus::orch::Principal& who, const std::string& op, const std::string& id,
+                     const std::string& text, std::string& out)>
+      memoryEdit;
   // Lane E2-SRCH: a test or a host may lower the card budget of one search call.
   nimbus::orch::tx::SearchLimits limits;
 };
@@ -89,7 +97,8 @@ class HistoryTools {
   explicit HistoryTools(HistoryDeps d) : d_(std::move(d)) {}
 
   // The declarations of search and view on `reg` (plain::toolDecl); their registry handlers refuse
-  // in one line: these tools run only through answer().
+  // in one line: these tools run only through answer(). With memoryEdit, memory.edit too (a registry tool,
+  // behind more, owner only).
   void registerInto(nimbus::orch::ToolRegistry& reg) const;
   // True when `call` is search or view: `out` is its answer. False: not one of these tools.
   bool answer(const ToolCall& call, const TurnCtx& turn, ToolOutput& out);

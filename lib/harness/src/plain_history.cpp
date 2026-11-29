@@ -296,6 +296,21 @@ std::string viewedPhoto(const std::string& toolName, const std::string& text) {
   return ref.size() > 1 && ref[0] == 'p' ? ref : std::string();
 }
 
+namespace {
+// G38: memory.edit's arguments checked, then engine 1's handler's answer as it gave it.
+nimbus::orch::ToolResult memoryEditCall(const decltype(HistoryDeps::memoryEdit)& edit, JsonObjectConst a,
+                                        const nimbus::orch::Principal& who) {
+  if (!who.owner || !who.perms().manageTenants) return nimbus::orch::ToolResult::fail(R::kMemOwnerOnly);
+  const std::string op = a["op"] | "", id = a["id"] | "", text = a["text"] | "";
+  static const char* const kOps[] = {"delete", "pin", "unpin", "replace", "restore"};
+  bool known = false;
+  for (const char* o : kOps) known = known || op == o;
+  if (!known || id.empty() || (op == "replace" && text.empty())) return nimbus::orch::ToolResult::fail(R::kMemBadArgs);
+  std::string out;
+  return edit(who, op, id, text, out) ? nimbus::orch::ToolResult::ok(out) : nimbus::orch::ToolResult::fail(out);
+}
+}  // namespace
+
 void HistoryTools::registerInto(nimbus::orch::ToolRegistry& reg) const {
   // Reached only through answer(): any other route (the LAN, a direct dispatch) has no turn.
   const auto refuse = [](JsonObjectConst, const nimbus::orch::Principal&) {
@@ -303,6 +318,13 @@ void HistoryTools::registerInto(nimbus::orch::ToolRegistry& reg) const {
   };
   if (const auto* d = toolDecl(kSearch)) reg.add("search", d->description, refuse, declSchema(*d, false));
   if (const auto* d = toolDecl(kView)) reg.add("view", d->description, refuse, declSchema(*d, false));
+  const auto* m = toolDecl("memory.edit");
+  if (!m || !d_.memoryEdit) return;
+  const auto edit = d_.memoryEdit;
+  reg.add(m->name, m->description, [edit](JsonObjectConst a, const nimbus::orch::Principal& who) {
+    return memoryEditCall(edit, a, who);
+  }, declSchema(*m, false));
+  reg.setAdminOnly(m->name);
 }
 
 bool HistoryTools::answer(const ToolCall& call, const TurnCtx& turn, ToolOutput& out) {

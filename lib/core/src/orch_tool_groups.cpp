@@ -138,6 +138,7 @@ const ToolClassRow kRows[] = {
     {"memory.archive", "memory", EC::Effect},
     {"memory.scratchpad", "memory", EC::Effect},
     {"openq.edit", "memory", EC::Effect},
+    {"memory.edit", "memory", EC::Effect},   // engine 2's one tool over memory.update/pin/delete/archive (E2-Z6)
     {"results.list", "memory", EC::Read},
 };
 

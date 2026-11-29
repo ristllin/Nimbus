@@ -32,6 +32,7 @@
 #include "nimbus/orch/tx/old_engine.h"
 #include "nimbus/orch/memory_tools.h"   // searchMemories (lane E2-P-MEM)
 #include "nimbus/orch/vector_memory.h"   // kMcpNs
+#include "nimbus/orch/tool_groups.h"   // registerMore (E2-Z6)
 #include "nimbus/harness/providers.h"   // photoFileId (E2-BFIX2)
 #include "nimbus/orch/turn_images.h"
 #include "../../lib/harness/src/providers/image_parts.h"   // dropFileRefs (E2-BFIX2)
@@ -1135,6 +1136,43 @@ static void test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it()
 static void test_album_view_whose_id_the_provider_no_longer_holds_goes_as_bytes() { albumThenView(true, true); }
 static void test_album_view_on_a_route_without_file_references_goes_as_bytes() { albumThenView(false, false); }
 
+// E2-Z6 G38: an earlier-engine memory is changed from chat through memory.edit behind more (engine 1's handlers
+// behind the memoryEdit seam): delete and replace reach them with the id and text; a replace with no text, a
+// member and an unknown op are refused before any handler runs.
+static void test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers() {
+  std::vector<std::string> ran;
+  plain::HistoryDeps base;
+  base.memoryEdit = [&ran](const orch::Principal&, const std::string& op, const std::string& id, const std::string& text,
+                           std::string& out) {
+    ran.push_back(op + " " + id + (text.empty() ? "" : " " + text));
+    out = op + "d " + id;
+    return true;
+  };
+  Device dev(true, base);
+  orch::registerMore(dev.reg);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::call("more", R"({"name":"memory.edit","args":{"op":"delete","id":"m12"}})"));
+  dev.model.push(sp::call("more", R"({"name":"memory.edit","args":{"op":"replace","id":"m13","text":"lives in Leeds"}})"));
+  dev.model.push(sp::call("more", R"({"name":"memory.edit","args":{"op":"replace","id":"m14"}})"));
+  dev.model.push(sp::say("Done."));
+  TEST_ASSERT_TRUE(dev.say("forget m12 and fix m13: I live in Leeds").ok());
+  TEST_ASSERT_EQUAL(2, (int)ran.size());
+  TEST_ASSERT_EQUAL_STRING("delete m12", ran[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("replace m13 lives in Leeds", ran[1].c_str());
+  TEST_ASSERT_TRUE(has(dev.model.requests()[3].body, plain::texts::tool_results::kMemBadArgs));
+  ArduinoJson::JsonDocument args;
+  args["op"] = "delete";
+  args["id"] = "m12";
+  const orch::ToolResult member =
+      dev.reg.dispatch("memory.edit", args.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole("2002", orch::Role::User));
+  TEST_ASSERT_FALSE(member.success);
+  args["op"] = "wipe";
+  const orch::ToolResult bad =
+      dev.reg.dispatch("memory.edit", args.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole("1001", orch::Role::Admin));
+  TEST_ASSERT_FALSE(bad.success);
+  TEST_ASSERT_EQUAL(2, (int)ran.size());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -1156,5 +1194,6 @@ int main(int, char**) {
   RUN_TEST(test_files_scope_finds_words_inside_stored_text_files);
   RUN_TEST(test_memories_scope_recalls_the_earlier_engines_memories_read_only);
   RUN_TEST(test_with_no_embedding_route_the_memories_scope_says_so_in_one_line);
+  RUN_TEST(test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers);
   return UNITY_END();
 }
