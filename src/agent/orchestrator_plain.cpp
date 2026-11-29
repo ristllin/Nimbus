@@ -715,6 +715,22 @@ void limitsInTurn(plain::ChatBindingDeps& d) {
   };
 }
 
+// A Telegram chat's turn hooks (the web chat shows its own spinner).
+void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
+  if (localChat(chatId)) return;
+  // E2-P-TOOLS: each step peeks for a message that arrived meanwhile and acknowledges it (turnAckQueued, 10 s apart).
+  // G55: and renews the typing indicator first on a turn a person started (engine 1's keepAlive; at most one
+  // send every 4 s, telegram.cpp maybeTyping).
+  d.onProgress = [chat = chatId](const plain::ProgressEvent&) {
+    if (!s_reportTurn.load(std::memory_order_relaxed)) telegram::turnTyping(chat);
+    (void)telegram::turnAckQueued();
+  };
+  d.progress.send = [](const std::string& chat, const std::string& text, int64_t& msgId) {   // the line (RB-E3)
+    msgId = 0;   // a new line each time: no edit on this path
+    return telegram::turnProgressLine(String(chat.c_str()), String(text.c_str()));
+  };
+}
+
 // The chat's binding for the configured head (its provider slot and model) and this role, booted
 // (null when it could not start).
 plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
@@ -783,19 +799,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
     spend.add(provider.c_str(), m.c_str(), u);
     store::recordProviderSpend(spend, "compact");
   };
-  // E2-P-TOOLS: each step peeks for a message that arrived meanwhile and acknowledges it (turnAckQueued, 10 s apart).
-  // G55: and renews the typing indicator first on a turn a person started (engine 1's keepAlive; at most one
-  // send every 4 s, telegram.cpp maybeTyping).
-  if (!localChat(chatId))
-    d.onProgress = [chat = chatId](const plain::ProgressEvent&) {
-      if (!s_reportTurn.load(std::memory_order_relaxed)) telegram::turnTyping(chat);
-      (void)telegram::turnAckQueued();
-    };
-  if (!localChat(chatId))   // the web chat shows its own spinner; Telegram gets the line (RB-E3)
-    d.progress.send = [](const std::string& chat, const std::string& text, int64_t& msgId) {
-      msgId = 0;   // a new line each time: no edit on this path
-      return telegram::turnProgressLine(String(chat.c_str()), String(text.c_str()));
-    };
+  progressHooks(d, chatId);
   d.oldEngine = migratedev::fill;   // E2-MIG: the earlier engine's conversation, before the log opens
   // No card fitted at all (none mounted at begin()): the chat runs from RAM by design. A card
   // that is lost, faulted or not answering is an outage: the binding reloads it (E2-STORE).

@@ -77,12 +77,8 @@ struct Tools {
   const orch::Journal* journal() const { return d.jobs ? d.jobs->journal() : nullptr; }
   std::string chat() const { return d.chat ? d.chat() : std::string(); }
 
-  // agent_start's arguments as a spawn; false when one is not valid.
-  bool spawnOf(ArduinoJson::JsonObjectConst a, orch::Spawn& s) const {
-    if (!onlyKeys(a, {"name", "task", "files", "provider", "model", "category", "skill", "connector"})) return false;
-    s.name = str(a, "name");
-    s.task = str(a, "task");
-    s.model = str(a, "model");
+  // G43, G46: the provider, the kind and the skill slot of agent_start; false when they conflict.
+  bool choicesOf(ArduinoJson::JsonObjectConst a, orch::Spawn& s) const {
     // A connector of the owner's the task needs: engine 1's spawn skill, so the JobEngine runs the job on
     // the connector's provider (a Mistral Studio connector: a Mistral sub on Conversations, which attaches
     // it) under engine 1's refusals (keyless, router, someone else's turn). Lane E2-REP5, PC-0275.
@@ -98,10 +94,13 @@ struct Tools {
     s.provider = d.backend.empty() ? provider : d.backend;
     const std::string category = str(a, "category");
     s.category = category == "code" || category == "ops" ? category : std::string("research");
-    s.project = kAgentsProject;
-    if (s.name.empty() || s.task.empty()) return false;
-    if (a["files"].isNull()) return true;
-    ArduinoJson::JsonArrayConst files = a["files"].as<ArduinoJson::JsonArrayConst>();
+    return true;
+  }
+
+  // The brief's files (project/name, at most kAgentMaxFiles); false when one is not valid.
+  static bool filesOf(ArduinoJson::JsonVariantConst v, orch::Spawn& s) {
+    if (v.isNull()) return true;
+    ArduinoJson::JsonArrayConst files = v.as<ArduinoJson::JsonArrayConst>();
     if (files.isNull() || files.size() > kAgentMaxFiles) return false;
     for (ArduinoJson::JsonVariantConst f : files) {
       const char* p = f.is<const char*>() ? f.as<const char*>() : nullptr;
@@ -109,6 +108,17 @@ struct Tools {
       s.attach.push_back(p);
     }
     return true;
+  }
+
+  // agent_start's arguments as a spawn; false when one is not valid.
+  bool spawnOf(ArduinoJson::JsonObjectConst a, orch::Spawn& s) const {
+    if (!onlyKeys(a, {"name", "task", "files", "provider", "model", "category", "skill", "connector"})) return false;
+    s.name = str(a, "name");
+    s.task = str(a, "task");
+    s.model = str(a, "model");
+    s.project = kAgentsProject;
+    if (s.name.empty() || s.task.empty() || !choicesOf(a, s)) return false;
+    return filesOf(a["files"], s);
   }
 
   orch::ToolResult start(ArduinoJson::JsonObjectConst a) {
@@ -202,6 +212,24 @@ std::string agentReportNote(const JobEngine::FreshResult& f) {
   return head + "\n" + fenceOutsideContent(f.text + f.hint + f.provenance);
 }
 
+namespace {
+
+// The chat a result reports to: the one that started it, else the arrival's.
+const std::string& reportChat(const JobEngine::FreshResult& f, const std::string& chatId) {
+  return f.chatId.empty() ? chatId : f.chatId;
+}
+
+// Every result of `chat`, its report notes one after another.
+std::string joinedNotes(const std::vector<JobEngine::FreshResult>& taken, const std::string& chatId,
+                        const std::string& chat) {
+  std::string note;
+  for (const JobEngine::FreshResult& f : taken)
+    if (reportChat(f, chatId) == chat) note += (note.empty() ? "" : "\n") + agentReportNote(f);
+  return note;
+}
+
+}  // namespace
+
 Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTurnFn& turn, int& ran) {
   ran = 0;
   if (!turn) return Status::fail(Err::InvalidArgument, "plain::deliverReports");
@@ -211,30 +239,21 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
   (void)jobs.takeFreshResultsFor(scope, nullptr, nullptr, nullptr);   // consumed here, put back below if not run
   // One turn per chat, in the order each chat's first result came (results kept in their order).
   std::vector<std::string> chats;
-  for (const JobEngine::FreshResult& f : taken) {
-    const std::string c = f.chatId.empty() ? chatId : f.chatId;
-    if (std::find(chats.begin(), chats.end(), c) == chats.end()) chats.push_back(c);
-  }
-  std::vector<bool> done(taken.size(), false);
-  for (const std::string& c : chats) {
-    std::string note;
-    for (size_t i = 0; i < taken.size(); ++i)
-      if ((taken[i].chatId.empty() ? chatId : taken[i].chatId) == c) note += (note.empty() ? "" : "\n") + agentReportNote(taken[i]);
+  for (const JobEngine::FreshResult& f : taken)
+    if (std::find(chats.begin(), chats.end(), reportChat(f, chatId)) == chats.end()) chats.push_back(reportChat(f, chatId));
+  for (size_t c = 0; c < chats.size(); ++c) {
     jobs.setSpawnOrigin(JobEngine::SpawnOrigin{true, true, false, jobs.takenRun()});   // one wave of the run
-    const Status st = turn(c, note);
+    const Status st = turn(chats[c], joinedNotes(taken, chatId, chats[c]));
     jobs.setSpawnOrigin(JobEngine::SpawnOrigin{});
-    if (st.err == Err::Busy) {
-      std::vector<JobEngine::FreshResult> back;
-      for (size_t i = 0; i < taken.size(); ++i)
-        if (!done[i]) back.push_back(taken[i]);
-      jobs.restoreFresh(std::move(back));
-      return st;
+    std::vector<JobEngine::FreshResult> rest;
+    for (const JobEngine::FreshResult& f : taken) {
+      const auto at = std::find(chats.begin(), chats.end(), reportChat(f, chatId)) - chats.begin();
+      if (at > (long)c || (at == (long)c && st.err == Err::Busy)) rest.push_back(f);
+      else if (at == (long)c) jobs.markReported(f.tag), ++ran;
     }
-    for (size_t i = 0; i < taken.size(); ++i) {
-      if (done[i] || (taken[i].chatId.empty() ? chatId : taken[i].chatId) != c) continue;
-      done[i] = true;
-      jobs.markReported(taken[i].tag);
-      ++ran;
+    if (st.err == Err::Busy) {
+      jobs.restoreFresh(std::move(rest));
+      return st;
     }
   }
   return Status::success();
