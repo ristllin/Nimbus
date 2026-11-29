@@ -1260,14 +1260,8 @@ class TurnRun {
       if (std::find(t_.tried.begin(), t_.tried.end(), id) != t_.tried.end()) continue;
       tx::HeadBudget b;
       if (!tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok()) continue;
-      const uint32_t cap = t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap;
-      // E2-CFIX3: by the cap's own measure (a photo's share, not its base64); the target's real limits hold when
-      // it renders its own request.
-      if (cap < ex.capBytes) {   // never to a smaller body
-        hlog::logf("plain(%s): fail-over skips %s: body %u B over its cap %u B", d_.chatKey.c_str(), id.c_str(),
-                   (unsigned)ex.capBytes, (unsigned)cap);
-        continue;
-      }
+      uint32_t cap = 0;
+      if (!holdsBody(b, id, cap)) continue;   // never to a smaller body
       dropRouterMove();   // E2-Z13 item 3: the ladder's selector failed too: it neither answered nor moves the pick
       moveTo(tg, cap, ask);
       return true;
@@ -1298,15 +1292,27 @@ class TurnRun {
       if (std::find(t_.tried.begin(), t_.tried.end(), tg.provider + "/" + tg.model) != t_.tried.end()) continue;
       tx::HeadBudget b;
       if (!tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok()) continue;
+      uint32_t cap = 0;   // E2-Z13 item 5: the ladder never moves to a smaller body either
+      if (!holdsBody(b, tg.provider + "/" + tg.model, cap)) continue;
       t_.routerPicked = ask.routerPicked;
       t_.routerUsed = tg.model;
       t_.routerMovesPick = tg.movesPick;
       t_.routerLineAt = t_.switchLines.size();
       t_.routerStoredAt = t_.switchStored.size();
       event("router:" + ex.routerReason + ">" + tg.model);
-      moveTo(tg, t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap, ask);
+      moveTo(tg, cap, ask);
       return true;
     }
+    return false;
+  }
+  // A target's body cap (the test rig's limit applied) holds the request it replaces (design 6 item 7). E2-CFIX3:
+  // by the cap's own measure (a photo's share, not its base64); the target's real limits hold when it renders its
+  // own request. Shared by fail-over and the router ladder (E2-Z13 item 5).
+  bool holdsBody(const tx::HeadBudget& b, const std::string& id, uint32_t& cap) const {
+    cap = t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap;
+    if (cap >= t_.ex.capBytes) return true;
+    hlog::logf("plain(%s): fail-over skips %s: body %u B over its cap %u B", d_.chatKey.c_str(), id.c_str(),
+               (unsigned)t_.ex.capBytes, (unsigned)cap);
     return false;
   }
   // E2-Z13 item 3: a round the ladder moved failed again and goes to another provider: its "... answered
