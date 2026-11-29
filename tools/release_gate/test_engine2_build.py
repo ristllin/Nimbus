@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -309,3 +310,28 @@ class StaticDramTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuildAllMatrixTests(unittest.TestCase):
+    """tools/build_all.sh (build-all.yml): lane E2-Z4 (audit G22, G108)."""
+
+    def setUp(self):
+        with open(os.path.join(REPO, "tools", "build_all.sh"), encoding="utf-8") as fh:
+            self.text = fh.read()
+        body = re.search(r"^MATRIX=\(\n(.*?)^\)", self.text, re.M | re.S).group(1)
+        self.rows = [tuple(ln.strip().strip('"').split("|")) for ln in body.splitlines() if ln.strip().startswith('"')]
+
+    def test_the_six_e1_way_back_envs_are_built(self):
+        envs = {env for _, env, flags in self.rows if not flags}
+        for env in E2_ENVS.values():
+            self.assertIn(env + "-e1", envs)
+
+    def test_the_fuel_gauge_row_exists_on_both_engines_before_the_plain_rows(self):
+        flagged = [i for i, (_, _, flags) in enumerate(self.rows) if flags]
+        plain = [i for i, (_, env, flags) in enumerate(self.rows) if not flags and env != "native"]
+        self.assertLess(max(flagged), min(plain))  # PlatformIO wipes every build dir when the flags change
+        gauge = {env for _, env, flags in self.rows if flags == "-DNIMBUS_HAS_FUEL_GAUGE"}
+        self.assertEqual(gauge, {"esp32s3", "esp32s3-e2"})
+
+    def test_the_projection_compares_the_pinned_engines(self):
+        self.assertIn(".pio/build/esp32s3-cyd-e1/firmware.map .pio/build/esp32s3-cyd-e2/firmware.map", self.text)

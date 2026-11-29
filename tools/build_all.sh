@@ -15,9 +15,13 @@
 #   notifierdbg                         esp32s3 + NIMBUS_NOTIFIER_DEBUG (status echo)
 #   provision                           serial provisioning / STA test tool
 #   esp32s3 + -DNIMBUS_HAS_FUEL_GAUGE   the src/hw/power_fuelgauge path (no gauge
-#                                       on the board yet, so it never builds by
-#                                       default - this is the ONLY thing that
-#                                       compiles it)
+#   esp32s3-e2 + the same               on the board yet, so it never builds by
+#                                       default - these are the ONLY things that
+#                                       compile it, on each engine; lane E2-Z4).
+#                                       No battery-ADC row on engine 2: every s3
+#                                       env's base flags carry it already (the
+#                                       esp32s3+battadc row is redundant too and
+#                                       stays only as the historical flag check)
 #   test  (esp32s3 + -DNIMBUS_TEST)     the HIL serial test-affordances layer
 #   esp32s3-cyd, esp32s3-cyd-35,        the Freenove CYD product images and the CYD test console
 #   esp32s3-cyd-40, test-cyd            (the plain names build the [engine_default] engine)
@@ -73,6 +77,7 @@ python3 tools/webui_concat_check.py    || { echo "== webui concat check FAILED =
 MATRIX=(
   "native|native|"
   "esp32s3+fuelgauge|esp32s3|-DNIMBUS_HAS_FUEL_GAUGE"
+  "esp32s3-e2+fuelgauge|esp32s3-e2|-DNIMBUS_HAS_FUEL_GAUGE"
   "esp32s3+battadc|esp32s3|-DNIMBUS_HAS_BATTERY_ADC"
   "esp32s3|esp32s3|"
   "notifierdbg|notifierdbg|"
