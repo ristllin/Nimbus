@@ -1,0 +1,111 @@
+# The assistant on the new engine
+
+This page describes the assistant as the new engine (engine 2) runs it: its tools, what it
+keeps, the owner's commands and the way back to the released engine. It is the reference the
+assistant itself reads with `docs.read` on an engine-2 image, so every tool is named as the
+model calls it.
+
+## Tools that are always on
+
+Every request carries these tools:
+
+| Tool | What it does |
+|---|---|
+| `read_file` | Reads a file by path (`project/name`) with exact paging: size, lines, sha8 and the bytes shown; `next_offset` when more remains. On a CSV, `column` with `from` and `to` keeps the matching rows. |
+| `write_file` | Creates or replaces a file. `if_exists` is `fail` (the default) or `replace`. |
+| `append_file` | Adds text to the end of a file, creating it if missing. |
+| `edit_file` | Exact find and replace. No match, or several matches without `all` or `line`, is an error that lists the match lines. |
+| `list_files` | Files newest first under a prefix (a project, or `project/` and the start of a name), up to 40, with a true count of the rest. |
+| `note` | Sets or removes one note (`key: value`). `kind` is `rule` or `fact`; `pin` true keeps it in every request, false keeps it for search. |
+| `search` | Searches by words: this chat's history (the default), the unpinned notes (`notes`), text files (`files`) or the earlier engine's memories (`memories`, by meaning). |
+| `web_search` | Searches the web. Results are outside content. |
+| `view` | Opens one stored item in full by id: `r...` (a message or a result), `m...` (the earlier engine's message), `p...` (a photo, shown again). |
+| `send` | Sends to this chat, or an allowed chat by id: `text`, `file` or `photo` (by path), or `voice`. |
+| `schedule` | Reminders, routines and wake-ups: create, update, delete and list. |
+| `calc` | Exact decimal arithmetic on one expression. |
+| `agent_start` | Starts a sub-agent job; its report arrives later as its own message. |
+| `more` | Lists a group's tools with their arguments, or calls one. |
+
+## Tools behind more
+
+`more` with a `group` lists that group's tools; `more` with `name` and `args` calls one.
+
+| Group | Tools |
+|---|---|
+| device | `device.status`, `device.control`, `ota.status`, `device.selftest`, `system.health`, `device.log` |
+| agents | `agent_list`, `agent_stop` |
+| files_admin | `delete_file`, `move_file`, `fetch_url`, `share_file`, `file_stat`, `read_pdf`, `pdf_write` |
+| media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
+| people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` (admins only) |
+| models | `models.list` |
+| docs | `docs.list`, `docs.search`, `docs.read` (this documentation) |
+| skills | `skill_list`, `skill_save`, `skill_delete` |
+| connectors | the tools of the connected tool servers |
+
+A tool server's tool runs as on the released engine: access, the server's approval and its
+breaker decide. `device.status` holds the live state (versions, clock, battery, Wi-Fi,
+storage, usage and spend against the ceilings, settings) and `system.health` the health of the
+ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.
+
+## What the assistant keeps
+
+- **The conversation.** Every message, reply and tool result is stored on the card in the
+  chat's transcript. Long results from earlier turns show as stubs in a request; `view` brings
+  one back in full, and `search` finds what was said. When the conversation grows, the device
+  writes a summary of the older part by itself; `/compact` asks for one now.
+- **Notes.** `note` keeps short facts and rules. A pinned note rides every request; an
+  unpinned one is found with `search` scope `notes`. The owner's notes live on the device's
+  internal flash (`/data/notes`), a member's on the card. The owner sees them with `/prefs` and
+  on the web page's Rules list, and removes one there or with `/prefs remove note <key>`. A
+  note written after outside content, or by a routine, waits for the owner's approval
+  (`/prefs approve note <id>`).
+- **Files.** Files are kept by project on the card (`project/name`). A sub-agent's report is
+  saved as `agents/<id>-<name>.md`.
+- **Skills.** A skill is a how-to in `skills/<id>.md`. `skill_save` saves or edits one; the
+  owner approves it first (or lets the assistant approve its own with `/skill auto on`). The
+  skills index rides every request; a skill marked `inject: context` rides the pinned block.
+- **The earlier engine's material.** Its standing rules are copied into pinned rule notes and
+  follow the Rules page. Its conversation is imported into the transcript once. Its memories
+  are searched with `search` scope `memories`. Its scratchpad and open questions are exported
+  once to `export-pre-v2/scratchpad.md` and `export-pre-v2/open-questions.md`.
+
+The new engine keeps no vector memory, no scratchpad and no nightly upkeep routine.
+
+## Routines, reminders and sub-agents
+
+- `schedule` makes a reminder (its text is sent as written at the time), a routine (a task
+  that runs on a cadence) or a wake-up (a task that runs once, able to read files, and sends
+  what it finds). A routine the assistant creates waits for the owner's approval.
+- A routine reads, sets its follow-up and replies. With `/loop grants on` it may also use the
+  owner's connectors and start sub-agents.
+- `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
+  `connector`. The brief carries the task and the files, never the conversation. Each report
+  arrives as its own turn. A run started from report turns may start at most 2 further waves,
+  16 sub-agents in all, and lasts at most 2 hours.
+
+## Owner commands
+
+Every command except `/help` is owner-only and runs before any model call.
+
+| Command | What it does |
+|---|---|
+| `/help` | Lists the owner commands. |
+| `/update` | Installs a pending firmware update. |
+| `/update back`, `/update back yes` | Goes back to the stable release: the first asks and names it, the second installs it. See [Going back to the released engine](../ota.md#going-back-to-the-released-engine). |
+| `/ota candidate\|stable` | Chooses the update channel; `/ota` shows it. |
+| `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop deny <id>`. |
+| `/loops`, `/loop approve\|deny\|off\|on <id>` | Lists and manages routines. |
+| `/loop grants on\|off` | Lets routines use your connectors and start sub-agents, or not. |
+| `/compact` | Summarizes this conversation now. |
+| `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
+| `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. |
+| `/prefs` | Lists your standing rules and your notes. `/prefs add <rule>`, `/prefs remove note <key>`, `/prefs approve\|deny note <id>`. |
+| `/fetch approve\|deny <id>`, `/mcp approve\|deny <name>` | A queued download; a tool server. |
+| `/play [track\|stop\|pause]` | Music from the card's `/music` folder. |
+| `/usage`, `/budget <provider\|all> <USD>`, `/model` | Spending and limits; the provider and model in use. |
+
+## The way back
+
+`/update back` installs the stable release of the released engine. Files, the standing rules
+and the conversation stay on the device and the released engine uses them. Notes saved on the
+new engine stay on the device too, but the released engine does not read them.

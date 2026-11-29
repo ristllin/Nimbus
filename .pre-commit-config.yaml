@@ -19,6 +19,7 @@ exclude: |
     docs/sfx-map\.md|
     src/sfx/sfx_basic_data\.h|
     lib/core/include/nimbus/docs_pack_data\.h|
+    lib/core/include/nimbus/docs_pack_e2_data\.h|
     include/web/ui_logo\.h|
     assets/.*
   )$|.*\.bin$

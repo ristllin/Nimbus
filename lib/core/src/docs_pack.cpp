@@ -2,7 +2,11 @@
 
 #include <cstring>
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/docs_pack_e2_data.h"   // GENERATED: engine 2's pages only (CURATED_E2, lane E2-Z3)
+#else
 #include "nimbus/docs_pack_data.h"   // GENERATED table (tools/gen_docs_pack.py)
+#endif
 #include "nimbus/orch/lexical.h"     // the shared word-match rule (CUM-515)
 
 namespace nimbus {

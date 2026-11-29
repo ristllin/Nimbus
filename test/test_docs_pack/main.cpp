@@ -187,6 +187,57 @@ static void test_every_body_and_title_valid_utf8() {
   }
 }
 
+// ---- the engine-2 pack (lane E2-Z3, gaps G66 and G78) ------------------------------------------
+// An engine-2 image links docs_pack_e2_data.h in place of docs_pack_data.h. The host build links the
+// engine-1 table, so the engine-2 table is read here inside its own namespace.
+namespace e2pack {
+namespace nimbus {
+namespace docs {
+using ::nimbus::docs::DocFile;
+using ::nimbus::docs::DocSection;
+}  // namespace docs
+}  // namespace nimbus
+#include "nimbus/docs_pack_e2_data.h"
+}  // namespace e2pack
+
+static const DocSection* e2find(const char* id) {
+  for (size_t i = 0; i < e2pack::nimbus::docs::kDocsSectionCount; i++)
+    if (std::strcmp(e2pack::nimbus::docs::kDocsSections[i].id, id) == 0) return &e2pack::nimbus::docs::kDocsSections[i];
+  return nullptr;
+}
+
+static void test_the_engine_2_pack_carries_engine_2s_docs_and_guides() {
+  using namespace e2pack::nimbus::docs;
+  // G66: the deep-research and deliver-pdf guides, for engine 2's tools.
+  const DocSection* dr = e2find("guides#deep-research");
+  const DocSection* pdf = e2find("guides#delivering-a-pdf");
+  TEST_ASSERT_NOT_NULL(dr);
+  TEST_ASSERT_NOT_NULL(pdf);
+  TEST_ASSERT_TRUE(std::strstr(dr->body, "agent_start") && std::strstr(dr->body, "16 sub-agents"));
+  TEST_ASSERT_TRUE(std::strstr(pdf->body, "pdf_write") && std::strstr(pdf->body, "send"));
+  // G78: engine 2's tools, notes and commands, the way back.
+  TEST_ASSERT_NOT_NULL(e2find("engine2#tools-that-are-always-on"));
+  TEST_ASSERT_NOT_NULL(e2find("engine2#owner-commands"));
+  TEST_ASSERT_NOT_NULL(e2find("ota#going-back-to-the-released-engine"));
+  // Every body under the clamp, every id unique, and no engine-1 tool or contract name anywhere.
+  std::set<std::string> ids;
+  bool hasUpdateBack = false;
+  for (size_t i = 0; i < kDocsSectionCount; i++) {
+    const DocSection& s = kDocsSections[i];
+    TEST_ASSERT_TRUE_MESSAGE(ids.insert(s.id).second, s.id);
+    TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(4096, (int)std::strlen(s.body), s.id);
+    for (const char* e1 : {"files.read", "files.append", "files.list", "files.send", "memory.write", "memory.search",
+                           "session.spawn", "skill.get", "CAPABILITIES", "mem_write", "orch_turn", "scratchpad.short"})
+      TEST_ASSERT_TRUE_MESSAGE(std::strstr(s.body, e1) == nullptr, s.id);
+    hasUpdateBack = hasUpdateBack || std::strstr(s.body, "/update back yes") != nullptr;
+  }
+  TEST_ASSERT_TRUE(hasUpdateBack);
+  // The engine-1 pages stay out of it.
+  for (size_t i = 0; i < kDocsFileCount; i++)
+    for (const char* e1 : {"orchestrator-world", "tool-catalog", "turn-contract", "memory", "turn-anatomy"})
+      TEST_ASSERT_TRUE_MESSAGE(std::strcmp(kDocsFiles[i].slug, e1) != 0, e1);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_pack_has_enough_sections);
@@ -203,5 +254,6 @@ int main(int, char**) {
   RUN_TEST(test_search_respects_max);
   RUN_TEST(test_snippet_is_bounded_and_relevant);
   RUN_TEST(test_every_body_and_title_valid_utf8);
+  RUN_TEST(test_the_engine_2_pack_carries_engine_2s_docs_and_guides);
   return UNITY_END();
 }

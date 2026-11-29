@@ -34,6 +34,7 @@ flowchart TD
 ```
 
 ## Trust model
+<!-- pack: exclude -->
 
 - **Signature** (the real gate): CI signs, per variant, the canonical message
   `nimbus-ota-v2\n<version>\n<type>\n<sha256-hex>\n` with ECDSA P-256. The
@@ -59,6 +60,7 @@ flowchart TD
   sign fixtures. Never flash `env:test` on a production unit.
 
 ## Typed manifests (v2)
+<!-- pack: exclude -->
 
 The manifest is **typed**: `schema: 2`, and each entry in `variants` is keyed on
 the device **type**, not the build tag. The four types are frozen:
@@ -104,6 +106,7 @@ The repo-layout decision (reuse `nimbus-fw-releases`, one manifest per release) 
 recorded in [`adr/0001-ota-releases-repo.md`](adr/0001-ota-releases-repo.md).
 
 ## Cutting a release
+<!-- pack: exclude -->
 
 Publishing a signed release (version bump and tag, the CI signing step, CI
 secrets, token and key rotation) is an operator task covered by the
@@ -111,6 +114,7 @@ maintainer-internal runbook. The sections below describe what a device does with
 a release once it is published.
 
 ## Release notes line
+<!-- pack: exclude -->
 
 Every OTA release carries one plain line for the people who own the devices, in
 `docs/release-notes/<tag>.txt` (a release candidate `vX.Y.Z-rcN` may use
@@ -131,6 +135,7 @@ one), in `run_gate.py`, and in the `tools/release_gate` tests on every push, so 
 version bump in `include/version.h` without its line fails CI before anyone tags it.
 
 ## The owner-regression gate
+<!-- pack: exclude -->
 
 Every owner-visible failure since 28 Oct 2026 is a row in
 `coverage/OWNER-ISSUES-REGISTER.md` with a deterministic guard
@@ -145,6 +150,7 @@ step), and its self-test runs in the `tools/release_gate` tests on every push, s
 register row that names a test which does not exist fails CI the day it is written.
 
 ## Release tags: firmware and Virtual Nimbus image
+<!-- pack: exclude -->
 
 One release workflow serves two channels, and the tag that is pushed picks the channel.
 They are controlled separately: a Virtual Nimbus image can ship without a firmware OTA
@@ -392,6 +398,20 @@ refuses rather than risk running out of memory during the TLS download and flash
 write. To update a Notifier-mode device, reflash it over USB or switch it to
 Orchestrator mode first.
 
+## Going back to the released engine
+
+On the new engine, `/update back` from the owner's chat is the way back to the stable release
+of the released engine (v5.2.0). The device first moves to the stable channel, so it reads only
+the stable release. `/update back` checks it and names it; when the check is still running it
+says so, and you send `/update back` again a minute later. `/update back yes` installs it, as a
+normal install does: the battery check applies, and the device restarts on the older release
+in about two minutes.
+
+What stays: files, your standing rules and the conversation stay on the device, and the
+released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and
+facts and the unpinned shelf) are kept on the device too, but the released engine does not read
+them. Going forward again later finds them as they were.
+
 ## Rollback
 
 Before the flip the device arms `otaPend/otaBoots/otaPrev` in NVS and reads them
@@ -450,6 +470,7 @@ easy to read amid ordinary log output.
   notifier-debug builds keep their own Serial readers.
 
 ## Testing
+<!-- pack: exclude -->
 
 - Host: `pio test -e native -f test_ota_logic` (version/manifest/policy core +
   the signed-message golden, cross-checked against `tools/make_manifest.py

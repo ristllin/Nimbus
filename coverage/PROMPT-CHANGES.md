@@ -244,6 +244,24 @@ row per note, "Note in every reply: <line>" or "Note kept for search: <line>", w
 "Sent. The device removes it on its next turn; the row shows its answer."; any other action: "A note can be removed here,
 or changed in chat."). /help adds "/prefs remove note <key> - remove one of your notes". Never sent to a model.
 
+PC-0345 (lane E2-Z3, gap G78; the docs pack a model reads with docs.read, outside the class catalog like the engine-1
+pack): an engine-2 image links lib/core/include/nimbus/docs_pack_e2_data.h (tools/gen_docs_pack.py CURATED_E2) in place
+of docs_pack_data.h. Its sources are engine 2's pages (docs/plain/engine2.md: the always-on tools and the groups behind
+more by their registered names, what is kept, routines and sub-agents, the owner commands with /update back, the way
+back; docs/plain/guides.md; docs/plain/tables.md without its engine-1 paragraph) and the pages true of both engines
+(hardware, ota with a new "Going back to the released engine" section and its maintainer sections marked pack:
+exclude, modes-and-signals, led-ux, spend-ceiling, notifier-status-language). 9 files, 87 sections, about 117 KB in
+place of 14 files, 242 sections, about 402 KB. The engine-1 pack is byte-identical (gen_docs_pack.py --check). The pages
+describe; they give no instruction beyond the playbooks of PC-0346.
+
+PC-0346 (lane E2-Z3, gap G66; docs pack sections guides#deep-research and guides#delivering-a-pdf of the engine-2 pack):
+engine 1's built-in deep-research and deliver-pdf skills (lib/harness/src/builtin_skills.cpp, not linked on engine 2)
+carried as engine-2 guides over engine 2's tools: agent_start waves with the run caps of ruling 76 (2 waves from report
+turns, 16 sub-agents, 2 hours), reports at agents/<id>-<name>.md, a report turn that writes no file or note, the report
+from list_files and read_file pages, pdf_write behind more, send kind file, Mistral's sandbox refusing PDF, and no silent
+Markdown in place of a PDF. The architecture, tools-guide and hardware skills are covered by docs/plain/engine2.md,
+docs/hardware.md, device.status and system.health (named at the head of guides.md).
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d
