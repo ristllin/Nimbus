@@ -1,0 +1,6 @@
+{
+  "lane": "E2-Z7",
+  "allowance_bytes": 0,
+  "envs": {"esp32s3-cyd-e2": 9216, "esp32s3-e2": 9216, "test-cyd-e2": 9216},
+  "why": "The 29 Nov parity audit, wave 2 (G08, G39 and the review of wave 1 on the device). Base rb-main 754f4ddb7 built in a base worktree against the lane tip, flash used: esp32s3-cyd-e2 6,284,678 -> 6,292,842 B (+8,164), esp32s3-e2 6,249,762 -> 6,258,134 B (+8,372). 3,560 B is nimbus::orch::mcpWithAliases (engine 1's tool names on engine 2's LAN /mcp, ruling 130 item 10: the call rewrite and the tools/list rows) and about 1 KB the ArduinoJson parse and serialize code it instantiates; the rest is the shared toolActionKey's engine-2 family rows (G08), agent_list's LAN filter, runAdmits' no-run lines (PC-0400) and the /mcp wrapper. Over the lane's 4 KB allowance; rounded up to 9 KB."
+}

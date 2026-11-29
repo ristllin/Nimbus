@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "nimbus/orch/health_rows.h"   // parksJson: the park in /api/orch
+#include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the engine-2 panels' asks
 #include "posix_platform.h"
 #include "embed_check.h"
 #include "engine_thread.h"

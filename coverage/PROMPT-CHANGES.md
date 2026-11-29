@@ -1776,8 +1776,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 9156 -> 9287
-- sha8: 056a1388 -> 57c8fe37
+- bytes: 9156 -> 9289
+- sha8: 056a1388 -> 928c9d79
 - lane: E2-Z7
 - prd: section 6 (sub-agents), rulings 76 and 80 (run caps), ruling 116 (every failure has a true line), ruling 131 (the ceiling, 10,240 B), AGENTS.md rule 9
-- why: review of wave 1 (analysis-2026-11-29/review-wave1-result.json, access, low). lib/harness/src/jobs.cpp runAdmits refused an unattended spawn in no open run (none after a restart, or a hosted report turn before any person's message) with the cap's words ("this run reached its limit for automatic follow-ups" and "a run starts at most 2 automatic follow-up waves (16 sub-agents, 2 hours)") when no wave had run. In engine 2's report mode (Deps::reportTurns) a spawn with no run now gets texts.h tool_results::kAgentNoRun "no run is open for automatic follow-ups" (39 B) as the head's reason and the owner once kAgentNoRunLine "The work stopped here: no run is open for automatic follow-ups. Send a message to start one." (92 B). Engine 1 keeps its lines (catalog e1 unchanged). Red scenario: nimbusd/tests/test_engine2_z7 (a) "a report wave with no run open says that no run is open".
+- why: review of wave 1 (analysis-2026-11-29/review-wave1-result.json, access, low). lib/harness/src/jobs.cpp runAdmits refused an unattended spawn in no open run (none after a restart, or a hosted report turn before any person's message) with the cap's words ("this run reached its limit for automatic follow-ups" and "a run starts at most 2 automatic follow-up waves (16 sub-agents, 2 hours)") when no wave had run. In engine 2's report mode (Deps::reportTurns) a spawn with no run now gets texts.h tool_results::kAgentNoRun "no run is open for automatic follow-ups" (39 B) as the head's reason and the owner once kAgentNoRunLine "The work stopped here: no run is open for automatic follow-ups; a message from you starts one." (94 B, stated as a fact: check_tool_result_imperatives). Engine 1 keeps its lines (catalog e1 unchanged). Red scenario: nimbusd/tests/test_engine2_z7 (a) "a report wave with no run open says that no run is open".
