@@ -483,7 +483,14 @@ bool eraseDurableStore() {
   g_scratch.clearAll();
   LittleFS.remove(kPendLfsPath);   // the cardless fallback copy outlives a /mem wipe otherwise
   const char* root = g_haveSd ? "/mem" : "/data";
-  const bool ok = !g_fs->exists(root) || rmTree(*g_fs, root);
+  bool ok = !g_fs->exists(root) || rmTree(*g_fs, root);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Engine 2 keeps the owner's notes on internal flash (notes_device.cpp kOwnerDir), which the
+  // card's /mem wipe does not reach; Erase Storage deletes them too, as the page says (lane E2-Z3,
+  // G37; ruling 130 item 8). Cardless, the /data wipe above already took them.
+  constexpr char kNotesRoot[] = "/data/notes";
+  if (g_haveSd) ok = (!LittleFS.exists(kNotesRoot) || rmTree(LittleFS, kNotesRoot)) && ok;
+#endif
   g_fs->mkdir(root);   // recreate the empty parent so post-reboot persists work
   alogf("memory: durable store erased (%s) ok=%d", root, (int)ok);
   // A partial wipe must not read as clean (2026-09-29 review): the caller

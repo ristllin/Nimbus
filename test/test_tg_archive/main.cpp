@@ -1561,6 +1561,18 @@ static void test_factory_sweep_covers_the_archive_root() {
   TEST_ASSERT_TRUE(nimbus::orch::isRetentionExempt(kRoot));
 }
 
+// Lane E2-Z3 (G37): with a card, Erase Storage wipes /mem on the card; engine 2 keeps the owner's notes
+// (pinned rules, facts, the unpinned shelf) on internal flash at /data/notes, so the erase wipes that
+// folder too, on engine 2 only, and a failure there fails the erase.
+static void test_erase_storage_wipes_engine_2s_notes() {
+  const std::string code = src::stripComments(src::readFile("src/agent/memory_subsystem.cpp"));
+  const auto erase = src::bodyOf(code, "bool eraseDurableStore() {");
+  TEST_ASSERT_TRUE(erase.second > erase.first);
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "ok = (!LittleFS.exists(kNotesRoot) || rmTree(LittleFS, kNotesRoot)) && ok;", erase));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "if (g_haveSd)", erase));
+  TEST_ASSERT_TRUE(code.find("constexpr char kNotesRoot[] = \"/data/notes\";") != std::string::npos);
+}
+
 // ---- replays cost no index scan ----------------------------------------------
 
 // A re-served update (an album held over several polls, a page re-served after a busy
@@ -1923,6 +1935,7 @@ int main(int, char**) {
   RUN_TEST(test_every_outbound_send_site_passes_an_archive_hook);
   RUN_TEST(test_spontaneous_owner_notices_reach_the_unarmed_channel);
   RUN_TEST(test_factory_sweep_covers_the_archive_root);
+  RUN_TEST(test_erase_storage_wipes_engine_2s_notes);
   RUN_TEST(test_tginject_media_is_test_build_only);
   RUN_TEST(test_replay_against_a_large_index_costs_no_scan);
   RUN_TEST(test_seen_ring_overflow_still_dedupes);
