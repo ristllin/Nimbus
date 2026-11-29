@@ -603,7 +603,15 @@ def lane_context(args, root: str, baseline: dict) -> dict:
     since.pop(lane or "", None)
     judge = lane is not None and not args.lane
     stale = git_baseline_problems(root, args.base_ref)(baseline["sha"]) if judge else []
-    return {"lane": lane, "budget": budget, "berrs": berrs, "since": since, "judge": judge, "stale": stale, "root": root}
+    return {
+        "lane": lane,
+        "budget": budget,
+        "berrs": berrs,
+        "since": since,
+        "judge": judge,
+        "stale": stale,
+        "root": root,
+    }
 
 
 def env_view(env: str, delta: int, base: "dict[str, int]", ctx: dict) -> "tuple[str, str | None, str | None]":

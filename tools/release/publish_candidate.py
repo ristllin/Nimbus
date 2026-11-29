@@ -292,7 +292,9 @@ def _resolve(spec: dict, stable: dict, ini, drams: dict) -> Row:
     except Exception as e:  # noqa: BLE001 - IniError or EngineFilterError, both a refusal
         raise Refused(f"{env}: engine unreadable: {e}") from e
     row = dram_row(drams, env, engine)
-    _need(row is not None, f"{env}: no static DRAM row of engine {engine} in tools/release_gate/static_dram_ceilings.json")
+    _need(
+        row is not None, f"{env}: no static DRAM row of engine {engine} in tools/release_gate/static_dram_ceilings.json"
+    )
     return Row(spec["type"], env, base["image"], row, engine, base["webflash"])
 
 

@@ -193,12 +193,16 @@ def test_a_stable_row_takes_the_dram_row_of_the_engine_its_env_resolves(tmp_path
     # Lane E2-Z4 (audit G22): with [engine_default] flipped to engine 2 the plain names build
     # engine 2, so the release DRAM gate reads the engine-2 rows and the engine-1-absent check runs.
     text = (ROOT / "platformio.ini").read_text(encoding="utf-8")
-    flipped, n = re.subn(r"^\[engine_default\]\nextends = engine[12]\n", "[engine_default]\nextends = engine2\n", text, flags=re.M)
+    flipped, n = re.subn(
+        r"^\[engine_default\]\nextends = engine[12]\n", "[engine_default]\nextends = engine2\n", text, flags=re.M
+    )
     assert n == 1
     ini = tmp_path / "platformio.ini"
     ini.write_text(flipped, encoding="utf-8")
     p = pc.make_plan(table(), "v5.9.0", SOURCE, ini_path=str(ini))
-    assert [(r.env, r.dram_row, r.engine) for r in p.rows] == [(e, t + "-e2", 2) for t, e in zip(TODAY_TYPES, TODAY_ENVS)]
+    assert [(r.env, r.dram_row, r.engine) for r in p.rows] == [
+        (e, t + "-e2", 2) for t, e in zip(TODAY_TYPES, TODAY_ENVS)
+    ]
     back = dict(CAND, tag="v5.2.1", variants=[{"type": "nimbus-tft", "env": "esp32s3-e1"}])
     p = pc.make_plan(table(back), "v5.2.1", SOURCE, ini_path=str(ini))
     assert [(r.env, r.dram_row, r.engine) for r in p.rows] == [("esp32s3-e1", "nimbus-tft", 1)]

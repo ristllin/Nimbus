@@ -628,5 +628,12 @@ def test_the_hardware_battery_flashes_engine_2_on_both_board_families():
     for env in ("test-e2", "test-cyd-e2"):
         assert f"pio run -e {env} " in text, env
     assert "NIMBUS_HIL_ENGINE=2" in text
-    for leg in ("test_l29_release_gate", "test_l36_voice_release", "test_l57_audio_inject", "test_l31", "test_l34_sleep_wake", "test_l70_sd_low_memory"):
+    for leg in (
+        "test_l29_release_gate",
+        "test_l36_voice_release",
+        "test_l57_audio_inject",
+        "test_l31",
+        "test_l34_sleep_wake",
+        "test_l70_sd_low_memory",
+    ):
         assert leg in text, leg

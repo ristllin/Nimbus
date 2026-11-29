@@ -318,9 +318,10 @@ def manifest_argv(version: str, key: str, out: str, url_base: str, images: Dict[
 FREENOVE_VARIANTS = ("test-cyd", "freenove-28")
 
 
-def serve(
-    image: str, version: str, key: str, device_ip: str, srv_dir: str, port: int = 8443, variants=FREENOVE_VARIANTS
-) -> str:
+SERVE_PORT = 8443
+
+
+def serve(image: str, version: str, key: str, device_ip: str, srv_dir: str, variants=FREENOVE_VARIANTS) -> str:
     """Sign a manifest for the test image and serve it over TLS from this host. Returns the manifest's URL."""
     srv = Path(srv_dir)
     srv.mkdir(parents=True, exist_ok=True)
@@ -334,10 +335,9 @@ def serve(
         capture_output=True,
     )
     host = host_ip_toward(device_ip)
+    port = SERVE_PORT
     base = f"https://{host}:{port}"
-    argv = manifest_argv(
-        version, key, str(srv / "manifest.json"), base, {v: str(served) for v in variants}
-    )
+    argv = manifest_argv(version, key, str(srv / "manifest.json"), base, {v: str(served) for v in variants})
     subprocess.run(argv, check=True, capture_output=True)
     handler = lambda *a, **kw: http.server.SimpleHTTPRequestHandler(*a, directory=str(srv), **kw)  # noqa: E731
     http.server.ThreadingHTTPServer.allow_reuse_address = True
@@ -355,15 +355,10 @@ STABLE_V, CANDIDATE_V = "v9.1.0", "v9.2.0"
 
 
 def sign_manifest(
-    srv: Path, out: str, version: str, base: str, image: Path, hold_line: str = "", variants=FREENOVE_VARIANTS
+    srv: Path, out: str, version: str, base: str, images: Dict[str, str], hold_line: str = ""
 ) -> Dict[str, Any]:
-    argv = manifest_argv(
-        version,
-        str(REPO / "test" / "ota_test_key.pem"),
-        str(srv / out),
-        base,
-        {v: str(image) for v in variants},
-    )
+    """images: {OTA variant tag: image path} (--variants)."""
+    argv = manifest_argv(version, str(REPO / "test" / "ota_test_key.pem"), str(srv / out), base, images)
     if hold_line:
         argv[-2:-2] = ["--hold-line", hold_line]
     subprocess.run(argv, check=True, capture_output=True)
@@ -411,9 +406,9 @@ class HoldCandidateLeg:
 
     def run(self) -> Dict[str, Any]:
         image = self.srv / "firmware.bin"
-        vs = self.a.variants
-        sign_manifest(self.srv, "manifest.json", STABLE_V, self.base, image, hold_line="e2", variants=vs)
-        cand = sign_manifest(self.srv, "manifest-candidate.json", CANDIDATE_V, self.base, image, variants=vs)
+        images = {v: str(image) for v in self.a.variants}
+        sign_manifest(self.srv, "manifest.json", STABLE_V, self.base, images, hold_line="e2")
+        cand = sign_manifest(self.srv, "manifest-candidate.json", CANDIDATE_V, self.base, images)
         cpath = self.srv / "manifest-candidate.json"
         slot0 = self.ota()
         self.api.post_form("/api/orch", {"tlsVerify": "0"})

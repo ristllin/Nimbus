@@ -106,7 +106,9 @@ class EngineDefaultTests(unittest.TestCase):
             for env in ini.device_envs():
                 self.assertEqual(check_image_size.is_engine2(env, root), ini.engine(env) == 2, (engine, env))
             for env in PLAIN[:4]:
-                self.assertEqual(check_image_size.release_floor(env, root) == check_image_size.RELEASE_FLOOR_BYTES, want == 2)
+                self.assertEqual(
+                    check_image_size.release_floor(env, root) == check_image_size.RELEASE_FLOOR_BYTES, want == 2
+                )
             plan = publish_candidate.make_plan(
                 publish_candidate.load_table(), "", "ristllin/Nimbus", ini_path=os.path.join(root, "platformio.ini")
             )

@@ -91,7 +91,10 @@ def release_engine(tag: str, root: Path = REPO) -> tuple[int | None, str]:
     except Exception as e:  # noqa: BLE001 - an unreadable table or ini refuses, never guesses
         return None, f"cannot tell the engine of this release: {type(e).__name__}: {e}"
     if len(engines) != 1:
-        return None, f"the release rows of {tag} build {len(engines)} engines ({sorted(engines)}): one release, one engine"
+        return (
+            None,
+            f"the release rows of {tag} build {len(engines)} engines ({sorted(engines)}): one release, one engine",
+        )
     return engines.pop(), ""
 
 
