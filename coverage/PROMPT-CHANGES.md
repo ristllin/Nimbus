@@ -1781,3 +1781,30 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z7
 - prd: section 6 (sub-agents), rulings 76 and 80 (run caps), ruling 116 (every failure has a true line), ruling 131 (the ceiling, 10,240 B), AGENTS.md rule 9
 - why: review of wave 1 (analysis-2026-11-29/review-wave1-result.json, access, low). lib/harness/src/jobs.cpp runAdmits refused an unattended spawn in no open run (none after a restart, or a hosted report turn before any person's message) with the cap's words ("this run reached its limit for automatic follow-ups" and "a run starts at most 2 automatic follow-up waves (16 sub-agents, 2 hours)") when no wave had run. In engine 2's report mode (Deps::reportTurns) a spawn with no run now gets texts.h tool_results::kAgentNoRun "no run is open for automatic follow-ups" (39 B) as the head's reason and the owner once kAgentNoRunLine "The work stopped here: no run is open for automatic follow-ups; a message from you starts one." (94 B, stated as a fact: check_tool_result_imperatives). Engine 1 keeps its lines (catalog e1 unchanged). Red scenario: nimbusd/tests/test_engine2_z7 (a) "a report wave with no run open says that no run is open".
+### PC-0380: the owner's directive, his open questions, the channel's reply form and the voice-replies rule reach engine 2's system text
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 2089 -> 2910
+- sha8: b5a5c3a7 -> 4c8eda04
+- lane: E2-Z6
+- prd: section 4 (request composition), ruling 130 items 1, 2 and 9 (parity with the released engine), AGENTS.md rule 9
+- why: the 29 Nov parity audit (analysis-2026-11-29/parity-audit-result.json), gaps G05, G04, G53, G52 and G38. lib/harness/include/nimbus/harness/plain/texts.h core gains kOwnerPrefs (the header of the owner's directive, engine 1's [OWNER PREFERENCES] band; the directive itself is the owner's own text on its own 1,500 B allowance, ruling 130 item 2), kOpenQ and kOpenQRemove (engine 1's [OPEN QUESTIONS] band, owner's turns only), kReplyWeb, kReplyVoice and kReplyConsole (the reply form of a web, hold-to-talk or console chat), kVoiceOn, kVoiceOff and kVoiceSwitch (engine 1's reply-channel rule from orch_world.cpp in short form, shown only when the host tells the setting), and the memory group's words in the tools index. The identities split at their channel (kIdentityOwner + kOwnerOverTelegram, kIdentityMember + kMemberOverTelegram, else kIdentityEnd), so a Telegram request's bytes are unchanged and its cached prefix holds. Every sentence naming a tool is left out for a caller who cannot call it. Red scenarios: test_plain_chat_binding test_z6_g05_the_directive_reaches_the_request_and_empty_is_the_shipped_default, test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_the_store; test_plain_request test_z6_g53_the_reply_form_follows_the_channel, test_z6_g52_the_voice_setting_and_its_switch_reach_the_core.
+### PC-0381: openq.edit and memory.edit are declared behind more, and device_control names its settings (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 10200 -> 10869
+- sha8: cea313ee -> 6c8f13b1
+- lane: E2-Z6
+- prd: section 4 (the tools behind more), ruling 130 items 1 and 9, ruling 131 (the ceiling is 12,288 B), AGENTS.md rule 9
+- why: the parity audit's gaps G04, G38 and G52. texts.h kBehindMore gains openq.edit (engine 1's handler, orch::openQEdit, under engine 2's words; owner only) and memory.edit (op delete, pin, unpin, replace or restore, an id, text: engine 1's memory.delete, memory.pin, memory.update and archive restore behind plain/history.h HistoryDeps::memoryEdit). device_control's action description names ttsOn (voice replies), ttsVoice, sfxLvlN, profile and devName beside the five settings it named, the knobs engine 1's apply already takes, so controlKeys() lists them too. Red scenarios: test_plain_history test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers, test_plain_chat_binding test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_the_store, test_plain_request test_z6_g52_the_voice_setting_and_its_switch_reach_the_core.
+### PC-0382: speak's refusals name their next step, memory.edit's own refusals, and the turn-open recall's header (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 9289 -> 9636
+- sha8: 928c9d79 -> 0a2c8e16
+- lane: E2-Z6
+- prd: section 4 (tool results), ruling 90 item 4, ruling 130 item 9, ruling 131 (the ceiling is 10,240 B), AGENTS.md rule 9
+- why: the parity audit's gaps G52, G38 and G09. kSpeakOff, kSendVoiceOff and kSpeakMuted say what turns voice replies on or raises the volume (device_control config ttsOn true, sfxVol), as engine 1's reply.speak refusals do, with no order; kMemOwnerOnly and kMemBadArgs are memory.edit's own refusals (every other answer is engine 1's handler's); kRecallOpen heads the result of the device's own search at a person's turn open (ruling 90 item 4: at most three lines of 320 B older than the request shows, with the search tool's speaker words), stored as one note after the message. device_notes is unchanged (2,046 of 2,048 B): a timeout's line keeps kUnreachable's words. Red scenarios: test_plain_history test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim, test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers.
