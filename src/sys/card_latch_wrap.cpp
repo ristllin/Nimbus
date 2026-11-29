@@ -1,0 +1,70 @@
+// The memory card's one gate (lane E2-Z10): FatFs reaches the card only through its five
+// disk entry points, so the linker wraps them (platformio.ini sd_wrap_flags) and each
+// passes nimbus::card::gate(). A closed latch answers at once without touching the bus
+// (nimbus/sys/card_latch.h). Both card backends (SPI SD on the Solide board, SD_MMC on
+// the Freenove board) and both engines come through here; the card is the only FATFS
+// volume on the device (LittleFS does not use ff_diskio).
+#include <Arduino.h>
+#include <ff.h>
+#include <diskio.h>
+
+#include "nimbus/sys/card_latch.h"
+
+extern "C" {
+DSTATUS __real_ff_disk_initialize(BYTE pdrv);
+DSTATUS __real_ff_disk_status(BYTE pdrv);
+DRESULT __real_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count);
+DRESULT __real_ff_disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count);
+DRESULT __real_ff_disk_ioctl(BYTE pdrv, BYTE cmd, void* buff);
+DSTATUS __wrap_ff_disk_initialize(BYTE pdrv);
+DSTATUS __wrap_ff_disk_status(BYTE pdrv);
+DRESULT __wrap_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count);
+DRESULT __wrap_ff_disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count);
+DRESULT __wrap_ff_disk_ioctl(BYTE pdrv, BYTE cmd, void* buff);
+}
+
+namespace {
+uint32_t nowMs() { return millis(); }
+void sleepMs(uint32_t ms) { delay(ms); }
+
+template <class F>
+bool run(F& f) {
+  return nimbus::card::gate([](void* c) { return (*static_cast<F*>(c))(); }, &f, nowMs, sleepMs);
+}
+}  // namespace
+
+extern "C" DSTATUS __wrap_ff_disk_initialize(BYTE pdrv) {
+  DSTATUS s = STA_NOINIT;
+  auto f = [&] { s = __real_ff_disk_initialize(pdrv); return !(s & STA_NOINIT); };
+  return run(f) ? s : DSTATUS(STA_NOINIT);
+}
+
+extern "C" DSTATUS __wrap_ff_disk_status(BYTE pdrv) {
+  DSTATUS s = STA_NOINIT;
+  auto f = [&] { s = __real_ff_disk_status(pdrv); return !(s & STA_NOINIT); };
+  return run(f) ? s : DSTATUS(STA_NOINIT);
+}
+
+extern "C" DRESULT __wrap_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count) {
+  DRESULT r = RES_NOTRDY;
+  auto f = [&] { r = __real_ff_disk_read(pdrv, buff, sector, count); return r == RES_OK; };
+  return run(f) ? r : RES_NOTRDY;
+}
+
+extern "C" DRESULT __wrap_ff_disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count) {
+  DRESULT r = RES_NOTRDY;
+  auto f = [&] { r = __real_ff_disk_write(pdrv, buff, sector, count); return r == RES_OK; };
+  return run(f) ? r : RES_NOTRDY;
+}
+
+extern "C" DRESULT __wrap_ff_disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
+  DRESULT r = RES_NOTRDY;
+  // RES_PARERR is a command the driver does not support (FatFs asks CTRL_TRIM on every
+  // delete, FF_USE_TRIM=1, and the SPI driver refuses it): the card answered, so it is no
+  // failure of the card.
+  auto f = [&] {
+    r = __real_ff_disk_ioctl(pdrv, cmd, buff);
+    return r == RES_OK || r == RES_PARERR;
+  };
+  return run(f) ? r : RES_NOTRDY;
+}
