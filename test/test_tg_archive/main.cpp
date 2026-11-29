@@ -1573,6 +1573,23 @@ static void test_erase_storage_wipes_engine_2s_notes() {
   TEST_ASSERT_TRUE(code.find("constexpr char kNotesRoot[] = \"/data/notes\";") != std::string::npos);
 }
 
+// Lane E2-Z11 (review of wave 1): every writer under /data/notes takes the memory lock the erase holds and
+// refuses once an erase runs, so nothing is written between the wipe and the restart.
+static void test_the_notes_writers_wait_for_and_refuse_an_erase() {
+  const std::string notes = src::stripComments(src::readFile("src/agent/notes_device.cpp"));
+  const size_t owner = notes.find("if (isOwner(person)) {\n      memory::Lock g;\n      if (memory::erasing()) return false;");
+  TEST_ASSERT_TRUE_MESSAGE(owner != std::string::npos, "the owner branch of DeviceNotesIo::write");
+  TEST_ASSERT_TRUE(notes.find("writeFileAtomic(p.c_str(), bytes, \"notes\")", owner) != std::string::npos);
+  const std::string mig = src::stripComments(src::readFile("src/agent/migrate_device.cpp"));
+  const size_t marker = mig.find("saved = writeFileAtomic(kRulesMarkerPath, next, \"rules_import\");");
+  TEST_ASSERT_TRUE(marker != std::string::npos);
+  const size_t guard = mig.rfind("if (memory::erasing())", marker);
+  const size_t lock = mig.rfind("memory::Lock", marker);
+  TEST_ASSERT_TRUE_MESSAGE(guard != std::string::npos && marker - guard < 400 && lock != std::string::npos &&
+                               marker - lock < 400,
+                           "the rules-import marker write");
+}
+
 // ---- replays cost no index scan ----------------------------------------------
 
 // A re-served update (an album held over several polls, a page re-served after a busy
@@ -1936,6 +1953,7 @@ int main(int, char**) {
   RUN_TEST(test_spontaneous_owner_notices_reach_the_unarmed_channel);
   RUN_TEST(test_factory_sweep_covers_the_archive_root);
   RUN_TEST(test_erase_storage_wipes_engine_2s_notes);
+  RUN_TEST(test_the_notes_writers_wait_for_and_refuse_an_erase);
   RUN_TEST(test_tginject_media_is_test_build_only);
   RUN_TEST(test_replay_against_a_large_index_costs_no_scan);
   RUN_TEST(test_seen_ring_overflow_still_dedupes);

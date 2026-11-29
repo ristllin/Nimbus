@@ -252,9 +252,14 @@ void importRulesOnce() {
   }
   bool saved = true;
   if (next != marker) {
-    LittleFS.mkdir("/data");
-    LittleFS.mkdir("/data/notes");
-    saved = writeFileAtomic(kRulesMarkerPath, next, "rules_import");
+    memory::Lock lk;   // serialized with Erase Storage's wipe of /data/notes (lane E2-Z11)
+    if (memory::erasing()) {
+      saved = false;
+    } else {
+      LittleFS.mkdir("/data");
+      LittleFS.mkdir("/data/notes");
+      saved = writeFileAtomic(kRulesMarkerPath, next, "rules_import");
+    }
   }
   alogf("e2: rules import: %u rules, added=%u updated=%u kept=%u removed=%u refused=%u marker=%s %u ms%s%s",
         (unsigned)read.rules.size(), (unsigned)out.added, (unsigned)out.updated, (unsigned)out.kept,

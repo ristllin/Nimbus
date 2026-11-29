@@ -74,6 +74,8 @@ class DeviceNotesIo : public notes::NotesIo {
     if (!available(person) || !xPortCanYield()) return false;
     const std::string p = path(person, s);
     if (isOwner(person)) {
+      memory::Lock g;
+      if (memory::erasing()) return false;   // Erase Storage holds this lock while it wipes /data/notes (E2-Z11)
       LittleFS.mkdir("/data");
       LittleFS.mkdir(kOwnerDir);
       return writeFileAtomic(p.c_str(), bytes, "notes");
