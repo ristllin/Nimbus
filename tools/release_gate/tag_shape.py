@@ -12,25 +12,40 @@ issued only to that workflow on a pushed refs/tags/v* tag, and "vn-..." starts w
 The registry never moves an existing tag, so a repeat virtual release for the same
 firmware version takes the next -N (vn-v4.5.7, vn-v4.5.7-1, vn-v4.5.7-2, ...).
 
-Either shape must name the CURRENT include/version.h NIMBUS_FW_VERSION (the image reports
-it as `fw`), and the tag becomes the image tag, so it must be a valid image tag. Anything
-else is refused, so no job runs on a tag it was not meant for.
+Either shape must name the CURRENT version of the engine it ships (the image reports it as
+`fw`), and the tag becomes the image tag, so it must be a valid image tag. Anything else is
+refused, so no job runs on a tag it was not meant for.
+
+Which version (lane E2-Z4, audit G20): include/version.h has two lines, the quoted
+NIMBUS_FW_VERSION (engine 1) and NIMBUS_FW_VERSION_ENGINE2 (what an engine-2 image reports).
+A firmware tag names the version of the engine its release builds: the rows of
+tools/release/variants.json it ships (candidate.variants when candidate.tag equals the tag,
+else the stable variants), each resolved through platformio.ini (check_engine_filter.PioIni,
+so the stable rows follow [engine_default]). Rows of two engines are refused. So before
+RB-FLIP a v5.9.0 tag passes only with a candidate entry of engine-2 envs, and after it the
+stable tag names the engine-2 line. A virtual tag always names the quoted line: nimbusd
+builds engine 1 (nimbusd/Makefile sets no NIMBUS_ENGINE).
 
 Usage:
     python3 tools/release_gate/tag_shape.py --tag "$GITHUB_REF_NAME"
-Prints `channel=<ota|virtual>` and appends that line to $GITHUB_OUTPUT when it is set.
+Prints and appends to $GITHUB_OUTPUT (when set) `channel=<ota|virtual>`, `fw=<the version the
+tag names>` and `nimbusd=<true|false>`: true when the nimbusd image would report that fw
+(the smoke compares against fw); false on an engine-2 firmware tag, where release.yml skips
+the nimbusd image (an engine-1 image tagged with an engine-2 version would be misleading).
 Exit 0 = accepted, 1 = refused (a ::error:: line says why).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
 from pathlib import Path
 
-VERSION_H = Path(__file__).resolve().parents[2] / "include" / "version.h"
+REPO = Path(__file__).resolve().parents[2]
+VERSION_H = REPO / "include" / "version.h"
 
 OTA = "ota"
 VIRTUAL = "virtual"
@@ -38,6 +53,7 @@ CHANNELS = (OTA, VIRTUAL)
 VIRTUAL_PREFIX = "vn-"
 
 _VERSION_RE = re.compile(r'^\s*#define\s+NIMBUS_FW_VERSION\s+"([^"]*)"', re.MULTILINE)
+_ENGINE2_RE = re.compile(r'^\s*#define\s+NIMBUS_FW_VERSION_ENGINE2\s+"([^"]*)"', re.MULTILINE)
 # What a container registry accepts as a tag (the git tag is pushed as nimbusd:<tag>).
 # Both patterns are used with fullmatch: a `$` anchor would also admit a trailing newline.
 _IMAGE_TAG_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
@@ -51,19 +67,56 @@ def read_version(text: str) -> str | None:
     return m.group(1) if m and m.group(1) else None
 
 
-def classify(tag: str, version: str | None) -> tuple[str | None, str]:
-    """(channel, reason) for `tag` against NIMBUS_FW_VERSION `version`; channel None = refused."""
+def read_engine2_version(text: str) -> str | None:
+    """NIMBUS_FW_VERSION_ENGINE2 from the text of include/version.h, or None if absent/empty."""
+    m = _ENGINE2_RE.search(text)
+    return m.group(1) if m and m.group(1) else None
+
+
+def release_engine(tag: str, root: Path = REPO) -> tuple[int | None, str]:
+    """(engine, reason): the engine every firmware row this tag would ship builds; None = refused.
+
+    The rows are tools/release/variants.json's candidate.variants when candidate.tag equals the tag
+    (publish_candidate.make_plan's rule), else its stable variants; each env resolves through
+    root/platformio.ini (so the stable rows follow [engine_default])."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import check_engine_filter  # noqa: E402  (pure python: the gate job has no PlatformIO)
+
+    try:
+        table = json.loads((root / "tools" / "release" / "variants.json").read_text(encoding="utf-8"))
+        cand = table.get("candidate") or {}
+        rows = cand.get("variants") if cand.get("tag") and cand.get("tag") == tag else table.get("variants")
+        ini = check_engine_filter.PioIni(str(root / "platformio.ini"))
+        engines = {ini.engine(r["env"]) for r in rows}
+    except Exception as e:  # noqa: BLE001 - an unreadable table or ini refuses, never guesses
+        return None, f"cannot tell the engine of this release: {type(e).__name__}: {e}"
+    if len(engines) != 1:
+        return None, f"the release rows of {tag} build {len(engines)} engines ({sorted(engines)}): one release, one engine"
+    return engines.pop(), ""
+
+
+def classify(
+    tag: str, version: str | None, engine2_version: str | None = None, engine: int = 1
+) -> tuple[str | None, str]:
+    """(channel, reason) for `tag` against NIMBUS_FW_VERSION `version`; channel None = refused.
+
+    A firmware tag of an engine-2 release (`engine` 2) names `engine2_version` instead."""
     if not version:
         return None, "include/version.h has no NIMBUS_FW_VERSION"
     if not _IMAGE_TAG_RE.fullmatch(tag):
         return None, f"tag {tag!r} is not a valid image tag (letters, digits, '_', '.', '-'; at most 128)"
     if tag.startswith(VIRTUAL_PREFIX):
         return _classify_virtual(tag, version)
+    name = "NIMBUS_FW_VERSION"
+    if engine == 2:
+        if not engine2_version:
+            return None, "an engine-2 release, but include/version.h has no NIMBUS_FW_VERSION_ENGINE2"
+        version, name = engine2_version, "NIMBUS_FW_VERSION_ENGINE2 (the rows build engine 2)"
     # Firmware tags: exactly the pre-existing gate, "$VER" or "$VER"-rc* (anything after -rc).
     if tag == version or tag.startswith(version + "-rc"):
         return OTA, f"firmware release {tag} of {version}"
     return None, (
-        f"tag {tag} != NIMBUS_FW_VERSION {version} (firmware: {version} or {version}-rcN; "
+        f"tag {tag} != {name} {version} (firmware: {version} or {version}-rcN; "
         f"virtual: {VIRTUAL_PREFIX}{version} or {VIRTUAL_PREFIX}{version}-N)"
     )
 
@@ -87,29 +140,40 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Decide the release channel of a pushed tag.")
     ap.add_argument("--tag", default=os.environ.get("GITHUB_REF_NAME", ""), help="default: $GITHUB_REF_NAME")
     ap.add_argument("--version-h", type=Path, default=VERSION_H, help="default: include/version.h")
+    ap.add_argument("--root", type=Path, default=REPO, help="repo root: variants.json and platformio.ini")
     args = ap.parse_args(argv)
 
     try:
-        version = read_version(args.version_h.read_text(encoding="utf-8"))
+        text = args.version_h.read_text(encoding="utf-8")
     except OSError as e:
         print(f"::error::cannot read {args.version_h}: {e}")
         return 1
-    print(f"tag={args.tag} version.h={version}")
-    channel, reason = classify(args.tag, version)
+    version, engine2_version = read_version(text), read_engine2_version(text)
+    print(f"tag={args.tag} version.h={version} engine2={engine2_version}")
+    engine = 1
+    if version and not args.tag.startswith(VIRTUAL_PREFIX):
+        engine, why = release_engine(args.tag, args.root)
+        if engine is None:
+            print(f"::error::{why}")
+            return 1
+    channel, reason = classify(args.tag, version, engine2_version, engine)
     if channel is None:
         print(f"::error::{reason}")
         return 1
+    fw = engine2_version if channel == OTA and engine == 2 else version
+    nimbusd = "true" if fw == version else "false"  # nimbusd builds engine 1 and reports the quoted line
+    lines = f"channel={channel}\nfw={fw}\nnimbusd={nimbusd}\n"
 
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:
-            f.write(f"channel={channel}\n")
+            f.write(lines)
     elif os.environ.get("GITHUB_ACTIONS") == "true":
         # In a workflow the jobs gate on this output; without it every job would skip
         # and the run would read green having shipped nothing. Fail closed instead.
         print("::error::GITHUB_OUTPUT is not set, so the channel cannot reach the jobs")
         return 1
-    print(f"channel={channel}")
+    print(lines, end="")
     print(reason)
     return 0
 

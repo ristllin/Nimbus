@@ -5,6 +5,7 @@ Run: python3 -m pytest tools/release_gate
 
 import fnmatch
 import itertools
+import json
 import re
 from pathlib import Path
 
@@ -129,7 +130,10 @@ def test_read_version_matches_the_smoke_steps_sed_on_the_real_header():
 
 # --- the CLI the workflow calls ---------------------------------------------
 @pytest.fixture
-def version_h(tmp_path):
+def version_h(tmp_path, monkeypatch):
+    # The release rows resolve on a copy in the engine-1 position, so these hold in either
+    # position of the real [engine_default] (lane E2-Z4).
+    monkeypatch.setattr(ts, "REPO", release_root(tmp_path / "e1"))
     p = tmp_path / "version.h"
     p.write_text(f'#define NIMBUS_FW_VERSION "{VER}"\n', encoding="utf-8")
     return p
@@ -147,7 +151,7 @@ def gh_output(tmp_path, monkeypatch):
 @pytest.mark.parametrize("tag,want", [("v4.5.7", "ota"), ("v4.5.7-rc1", "ota"), ("vn-v4.5.7-1", "virtual")])
 def test_cli_writes_the_channel_output(version_h, gh_output, capsys, tag, want):
     assert ts.main(["--tag", tag, "--version-h", str(version_h)]) == 0
-    assert gh_output.read_text(encoding="utf-8") == f"channel={want}\n"
+    assert gh_output.read_text(encoding="utf-8") == f"channel={want}\nfw={VER}\nnimbusd=true\n"
     assert f"channel={want}" in capsys.readouterr().out
 
 
@@ -160,7 +164,7 @@ def test_cli_refusal_exits_1_and_writes_no_channel(version_h, gh_output, capsys)
 def test_cli_tag_defaults_to_github_ref_name(version_h, gh_output, monkeypatch):
     monkeypatch.setenv("GITHUB_REF_NAME", "vn-v4.5.7")
     assert ts.main(["--version-h", str(version_h)]) == 0
-    assert gh_output.read_text(encoding="utf-8") == "channel=virtual\n"
+    assert gh_output.read_text(encoding="utf-8") == f"channel=virtual\nfw={VER}\nnimbusd=true\n"
 
 
 def test_cli_fails_closed_in_a_workflow_without_github_output(version_h, monkeypatch, capsys):
@@ -371,4 +375,101 @@ def test_version_h_engine_two_line_is_not_read_as_the_release_version():
     assert len(engine2) == 1
     # An engine-2 image is never offered an engine-1 release as newer.
     assert _semver(engine2[0]) > _semver(ts.read_version(text))
-    assert channel(engine2[0], ts.read_version(text)) is None
+    assert ts.read_engine2_version(text) == engine2[0]
+
+
+# --- an engine-2 release tag (lane E2-Z4, audit G20) -------------------------
+E1V, E2V = "v5.2.0", "v5.9.0"
+CAND_E2 = {"tag": E2V, "variants": [{"type": "freenove-28", "env": "esp32s3-cyd-e2"}], "hold_line": ""}
+
+
+def release_root(tmp_path, candidate=None, engine="engine1"):
+    """A copy root: version.h with both lines, the real variants.json with `candidate`, the real
+    platformio.ini with [engine_default] in `engine`'s position."""
+    root = tmp_path / "root"
+    (root / "include").mkdir(parents=True)
+    (root / "tools" / "release").mkdir(parents=True)
+    (root / "include" / "version.h").write_text(
+        f'#define NIMBUS_FW_VERSION_ENGINE2 "{E2V}"\n#define NIMBUS_FW_VERSION "{E1V}"\n', encoding="utf-8"
+    )
+    table = json.loads((REPO / "tools" / "release" / "variants.json").read_text(encoding="utf-8"))
+    if candidate is not None:
+        table["candidate"] = candidate
+    (root / "tools" / "release" / "variants.json").write_text(json.dumps(table), encoding="utf-8")
+    ini, n = re.subn(
+        r"^\[engine_default\]\nextends = engine[12]\n",
+        f"[engine_default]\nextends = {engine}\n",
+        (REPO / "platformio.ini").read_text(encoding="utf-8"),
+        flags=re.M,
+    )
+    assert n == 1
+    (root / "platformio.ini").write_text(ini, encoding="utf-8")
+    return root
+
+
+def run_cli(root, tag):
+    return ts.main(["--tag", tag, "--version-h", str(root / "include" / "version.h"), "--root", str(root)])
+
+
+@pytest.mark.parametrize("tag", [E2V, E2V + "-rc1"])
+def test_an_engine2_candidate_tag_with_its_entry_is_ota_and_skips_nimbusd(tmp_path, gh_output, tag):
+    root = release_root(tmp_path, dict(CAND_E2, tag=tag))
+    assert run_cli(root, tag) == 0
+    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=false\n"
+
+
+def test_an_engine2_tag_without_a_candidate_entry_is_refused(tmp_path, gh_output, capsys):
+    root = release_root(tmp_path)
+    assert run_cli(root, E2V) == 1
+    assert gh_output.read_text(encoding="utf-8") == ""
+    assert f"!= NIMBUS_FW_VERSION {E1V}" in capsys.readouterr().out
+    # The real tree ships no candidate entry: the same refusal.
+    assert ts.release_engine(E2V) == (1, "")
+
+
+def test_a_candidate_entry_of_engine1_envs_does_not_admit_the_engine2_version(tmp_path, gh_output):
+    root = release_root(tmp_path, dict(CAND_E2, variants=[{"type": "freenove-28", "env": "esp32s3-cyd-e1"}]))
+    assert run_cli(root, E2V) == 1
+    assert gh_output.read_text(encoding="utf-8") == ""
+
+
+def test_rows_of_two_engines_are_refused(tmp_path, gh_output, capsys):
+    two = [{"type": "freenove-28", "env": "esp32s3-cyd-e2"}, {"type": "nimbus-tft", "env": "esp32s3"}]
+    root = release_root(tmp_path, dict(CAND_E2, variants=two))
+    assert run_cli(root, E2V) == 1
+    assert "2 engines" in capsys.readouterr().out
+
+
+def test_after_the_flip_the_stable_tag_names_the_engine2_line(tmp_path, gh_output):
+    root = release_root(tmp_path, engine="engine2")
+    assert run_cli(root, E1V) == 1
+    assert run_cli(root, E2V) == 0
+    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=false\n"
+
+
+def test_a_virtual_tag_always_names_the_engine1_line_nimbusd_builds(tmp_path, gh_output):
+    root = release_root(tmp_path, engine="engine2")
+    assert run_cli(root, "vn-" + E2V) == 1
+    assert run_cli(root, "vn-" + E1V) == 0
+    assert gh_output.read_text(encoding="utf-8") == f"channel=virtual\nfw={E1V}\nnimbusd=true\n"
+
+
+def test_an_unreadable_table_refuses(tmp_path, gh_output):
+    root = release_root(tmp_path)
+    (root / "tools" / "release" / "variants.json").write_text("{", encoding="utf-8")
+    assert run_cli(root, E1V) == 1
+
+
+def test_release_yml_takes_fw_and_nimbusd_from_tag_shape():
+    # Lane E2-Z4 (audit G20): the smoke compares against the version tag-shape proved (no second
+    # reading of version.h by sed), and the nimbusd image is skipped on an engine-2 firmware tag.
+    text = release_yml()
+    shape = workflow_jobs(text)[CLASSIFIER]
+    lines = [line.strip() for line in shape["body"]]
+    assert "fw: ${{ steps.shape.outputs.fw }}" in lines
+    assert "nimbusd: ${{ steps.shape.outputs.nimbusd }}" in lines
+    nimbusd = "\n".join(workflow_jobs(text)["nimbusd-image"]["body"])
+    assert "NIMBUSD: ${{ needs.tag-shape.outputs.nimbusd }}" in nimbusd
+    assert 'if [ "$NIMBUSD" != "true" ]; then' in nimbusd
+    assert "FW: ${{ needs.tag-shape.outputs.fw }}" in nimbusd
+    assert "sed " not in nimbusd and "include/version.h" not in nimbusd.split("Smoke")[-1]

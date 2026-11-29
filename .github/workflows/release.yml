@@ -24,15 +24,20 @@ permissions:
   contents: write   # create the release + upload assets
 
 jobs:
-  # The ONE tag gate: which channel this tag drives, and does it name the current
-  # include/version.h NIMBUS_FW_VERSION? A refused tag fails here and every job below is
-  # skipped (they all need this job), so nothing builds or publishes.
+  # The ONE tag gate: which channel this tag drives, and does it name the current version of
+  # the engine it ships (include/version.h: NIMBUS_FW_VERSION, or NIMBUS_FW_VERSION_ENGINE2 when
+  # the release rows build engine 2, lane E2-Z4)? A refused tag fails here and every job below is
+  # skipped (they all need this job), so nothing builds or publishes. fw is the version the tag
+  # names (the nimbusd smoke compares against it); nimbusd is false on an engine-2 firmware tag
+  # (nimbusd builds engine 1, so its image would report another version: it is skipped).
   tag-shape:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       channel: ${{ steps.shape.outputs.channel }}
+      fw: ${{ steps.shape.outputs.fw }}
+      nimbusd: ${{ steps.shape.outputs.nimbusd }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)
         with:
@@ -398,11 +403,17 @@ jobs:
         id: preflight
         env:
           CHANNEL: ${{ needs.tag-shape.outputs.channel }}
+          NIMBUSD: ${{ needs.tag-shape.outputs.nimbusd }}
           # Via env, never pasted into the script text.
           GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
           GCP_DEPLOY_SA: ${{ secrets.GCP_DEPLOY_SA }}
         run: |
-          if [ -n "$GCP_WIF_PROVIDER" ] && [ -n "$GCP_DEPLOY_SA" ]; then
+          if [ "$NIMBUSD" != "true" ]; then
+            # An engine-2 firmware tag (lane E2-Z4): nimbusd builds engine 1 and would report the
+            # engine-1 version under this tag. Whether the hosted engine moves is the owner's call.
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::nimbusd image skipped: ${GITHUB_REF_NAME} is an engine-2 firmware release and nimbusd builds engine 1."
+          elif [ -n "$GCP_WIF_PROVIDER" ] && [ -n "$GCP_DEPLOY_SA" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           elif [ "$CHANNEL" = "virtual" ]; then
             echo "::error::virtual release ${GITHUB_REF_NAME} builds only nimbusd:${GITHUB_REF_NAME}, but repo secrets GCP_WIF_PROVIDER and GCP_DEPLOY_SA are not set, so nothing was built or pushed."
@@ -460,16 +471,20 @@ jobs:
           tags: ${{ env.IMAGE }}:${{ github.ref_name }}
 
       # Smoke: run the just-built image and prove it answers /api/state with the ENGINE
-      # version (fw == NIMBUS_FW_VERSION), the exact drift CUM-444 is about, and with the
+      # version (fw == the version tag-shape proved the tag names, read by the same
+      # function, tools/release_gate/tag_shape.py), the exact drift CUM-444 is about, and with the
       # image tag this run pushes (image == nimbusd:<tag>; on a virtual tag that is the
       # only thing telling vn-vX.Y.Z-1 from -2). Bind the control surface to 0.0.0.0 for
       # this run only so the published port is reachable from the runner (production
       # keeps the loopback default). /api/state is gated, so supply the web token.
       - name: Smoke - image answers /api/state with fw == NIMBUS_FW_VERSION
         if: steps.preflight.outputs.enabled == 'true'
+        env:
+          FW: ${{ needs.tag-shape.outputs.fw }}
         run: |
           set -e
-          VER=$(sed -n 's/#define NIMBUS_FW_VERSION "\(.*\)"/\1/p' include/version.h)
+          VER="$FW"
+          test -n "$VER" || { echo "::error::tag-shape gave no fw version"; exit 1; }
           docker run -d --name nimbusd-smoke -p 8787:8787 \
             -e NIMBUSD_WEB_TOKEN=smoke-token \
             -e NIMBUSD_CONTROL_ADDR=0.0.0.0 \
