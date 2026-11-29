@@ -35,6 +35,9 @@ inline constexpr uint32_t kWriteContentMax = 12000;  // write_file content on a 
 inline constexpr uint32_t kWriteContentMaxShort = 4096;  // on a 60 s host
 inline constexpr size_t kTimeZoneMax = 48;           // longer names are clipped
 inline constexpr size_t kModelNameMax = 64;
+// E2-Z6 G05: the owner's directive, at most nimbus::orch::kMemDirectiveMax bytes, on its own allowance beside
+// kSystemBytesCeiling (ruling 130 item 2: it never squeezes the pinned notes).
+inline constexpr size_t kDirectiveMax = 1500;
 
 // Everything composition reads. The same facts give the same bytes (byte-stable): no
 // clock, no turn number, no attempt, nothing random is read. No fact names a use case:
@@ -42,6 +45,7 @@ inline constexpr size_t kModelNameMax = 64;
 struct RequestFacts {
   const TurnCtx* turn = nullptr;   // reads turn->model and turn->who only
   const nimbus::orch::ToolRegistry* reg = nullptr;  // the registered tools (with `more`)
+  std::string directive;       // the owner's directive as shown (effectiveDirective); "" = none (G05)
   std::string pinnedNotes;     // the person's pinned notes, one 'key: value' per line
   std::string skillsIndex;     // one line per approved skill, newest used first
   std::string digestBlock;     // tx::digestBlock
@@ -53,7 +57,7 @@ struct RequestFacts {
 };
 
 // The three system blocks: core (identity ... tools index, at most kCoreCeiling), notes
-// (skills index, at most kSkillsIndexCeiling, then pinned notes, at most
+// (the owner's directive under kOwnerPrefs, at most kDirectiveMax on its own allowance, then the skills index, at most kSkillsIndexCeiling, then pinned notes, at most
 // kPinnedNotesCeiling, clipped at whole lines so core + notes <= kSystemBytesCeiling),
 // digests (digest block and recent files, as given). InvalidArgument without turn,
 // turn->who or reg; TooLarge if the core would pass its ceiling, or when an allocation is

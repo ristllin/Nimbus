@@ -26,6 +26,7 @@
 #include "nimbus/harness/plain/unattended.h"   // OwnerSink, RoutineDeps (lane E2-SCHED)
 #include "nimbus/harness/plain/rails.h"   // installRails - the safety rails (lane E2-FSAFE)
 #include "nimbus/harness/platform.h"
+#include "nimbus/orch/directive.h"        // effectiveDirective (E2-Z6 G05)
 #include "nimbus/orch/fallback_rules.h"   // the owner's fallback rule set (E2-P-FO)
 #include "nimbus/orch/model_catalog.h"    // modelSizeClass
 #include "nimbus/orch/model_price_defaults.h"
@@ -86,6 +87,9 @@ struct ChatBindingDeps {
   std::function<bool(const std::string& chatId, const std::string& part)> sendPart;
   std::function<std::string()> key;              // the head's key, read at render time, never stored
   std::function<std::string(const nimbus::orch::Principal&)> pinnedNotes;   // null: none
+  // E2-Z6 G05: the owner's stored directive (device store::sysPrompt, hosted settings directive), read each
+  // turn; "" renders the shipped default (effectiveDirective). Null: no directive (a host not wired yet).
+  std::function<std::string()> directive;
   // E2-REP2: the owner's tool servers waiting for his approval, named in his turn's tools index. Null: none.
   std::function<std::vector<std::string>()> toolServersWaiting;
   TextIO compactCtl;                             // unset: kept in RAM
@@ -1054,6 +1058,7 @@ class ChatBinding {
     out.facts.reg = d_.registry;
     out.facts.admin = who_.owner;
     out.facts.timeZone = cfg_.timeZone;
+    if (d_.directive) out.facts.directive = nimbus::orch::effectiveDirective(d_.directive());   // G05
     if (d_.pinnedNotes) out.facts.pinnedNotes = d_.pinnedNotes(who_);
     if (d_.toolServersWaiting) out.facts.toolServersWaiting = d_.toolServersWaiting();
     skillFacts(t, out.facts);

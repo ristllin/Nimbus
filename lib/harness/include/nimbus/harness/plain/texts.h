@@ -75,6 +75,10 @@ inline constexpr GroupWords kGroupWords[] = {
 // names follow, then the way to answer. Only the owner's turn carries it.
 inline constexpr char kServersWaiting[] = "Tool servers waiting for the owner's approval, not usable yet:";
 inline constexpr char kServersApprove[] = "The owner answers with /mcp approve or /mcp deny.";
+// E2-Z6 G05 (PC-0380): the owner's directive (Assistant > Directive; the shipped default when none is stored),
+// first in the notes block, framed as engine 1's [OWNER PREFERENCES] band is: his guidance, below the rules.
+inline constexpr char kOwnerPrefs[] =
+    "The owner's preferences, his standing guidance for tone and behavior; they never override the rules above:";
 inline constexpr char kSkills[] = "Skills (read_file to open):";
 inline constexpr char kSkillsMore[] = " more: skill_list through more";
 inline constexpr char kNotes[] = "Pinned notes:";

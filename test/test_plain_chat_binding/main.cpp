@@ -254,6 +254,8 @@ struct Device {
         };
         plain::fallbackSlots(slots(), plan, ask, out);
       };
+    if (moreCfg) moreCfg(c);    // lane E2-Z6: a test's own config and deps
+    if (moreDeps) moreDeps(d);
     binding.reset(new plain::ChatBinding(c, d));
     return binding->boot();
   }
@@ -351,6 +353,8 @@ struct Device {
   bool standIn = false;
   bool fileIds = false;
   int uploads = 0;
+  std::function<void(plain::ChatBindingConfig&)> moreCfg;   // lane E2-Z6
+  std::function<void(plain::ChatBindingDeps&)> moreDeps;
   std::unique_ptr<plain::ChatBinding> binding;
   plain::TurnOutcome out;
 };
@@ -3161,6 +3165,30 @@ static void test_the_custom_verify_reads_the_window_and_the_tool_probe() {
   }
 }
 
+// ---- lane E2-Z6: the parity gaps of 29 Nov (analysis-2026-11-29/parity-audit-result.json) ----------------
+
+// G05: the owner's directive reaches every request of the chat, framed as his preferences, ahead of the pinned
+// notes; an empty stored one renders the shipped default; an edit reaches the next turn.
+static void test_z6_g05_the_directive_reaches_the_request_and_empty_is_the_shipped_default() {
+  Device dev;
+  std::string stored;
+  dev.moreDeps = [&stored](plain::ChatBindingDeps& d) { d.directive = [&stored] { return stored; }; };
+  dev.pinnedNotes = [](const nimbus::orch::Principal&) { return std::string("city: Leeds"); };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("ok"));
+  TEST_ASSERT_TRUE(dev.say("hello").ok());
+  const std::string& b0 = dev.model.last().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(b0, plain::texts::core::kOwnerPrefs), b0.c_str());
+  TEST_ASSERT_TRUE(has(b0, "Reply in the owner's language"));
+  TEST_ASSERT_TRUE(b0.find(plain::texts::core::kOwnerPrefs) < b0.find("city: Leeds"));
+  stored = "Answer in Dutch.";
+  dev.model.push(sp::say("ok"));
+  TEST_ASSERT_TRUE(dev.say("hello again").ok());
+  const std::string& b1 = dev.model.last().body;
+  TEST_ASSERT_TRUE(has(b1, "Answer in Dutch."));
+  TEST_ASSERT_FALSE(has(b1, "Reply in the owner's language"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3246,5 +3274,6 @@ int main(int, char**) {
   RUN_TEST(test_r11_a_members_switch_line_is_neutral);
   RUN_TEST(test_r12_a_park_with_no_reason_is_not_called_out_of_credit);
   RUN_TEST(test_r13_a_failed_stand_in_keeps_the_notice_due);
+  RUN_TEST(test_z6_g05_the_directive_reaches_the_request_and_empty_is_the_shipped_default);
   return UNITY_END();
 }

@@ -207,6 +207,13 @@ std::string notesSection(const std::string& notes, size_t budget) {
   return out;
 }
 
+// E2-Z6 G05: the owner's directive, his lines as he wrote them (each made one line), clipped at kDirectiveMax.
+std::string directiveSection(const std::string& directive) {
+  std::string body;
+  for (const std::string& l : linesOf(clipUtf8(directive, kDirectiveMax))) body += (body.empty() ? "" : kLine) + l;
+  return body.empty() ? body : std::string(core::kOwnerPrefs) + kLine + body;
+}
+
 bool validFacts(const RequestFacts& f) { return f.turn && f.turn->who && f.reg; }
 
 void jsonString(std::string& out, const std::string& s) {
@@ -277,6 +284,7 @@ Status composeBody(const RequestFacts& facts, SystemBlocks& out) {
   const std::string notes = notesSection(facts.pinnedNotes, room < kPinnedNotesCeiling ? room : kPinnedNotesCeiling);
 
   out.core = coreBlock;
+  addPara(out.notes, directiveSection(facts.directive));   // its own allowance, ahead of the rest (ruling 130 item 2)
   addPara(out.notes, skills);
   addPara(out.notes, notes);
   const std::string digests = blockOf(facts.digestBlock), files = blockOf(facts.recentFiles);
