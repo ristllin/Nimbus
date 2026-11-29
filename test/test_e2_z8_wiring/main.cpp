@@ -43,9 +43,21 @@ void test_g05_the_directive_is_wired_on_the_device() {
   pins(kSeam, {"d.directive = [] { return std::string(store::sysPrompt().c_str()); };"});
 }
 
+// G12: engine 2's own settings are stored (tx::kNvs*), shown and taken on the web page, read each turn; the
+// controls engine 2 does not read are on the inert list with their replacement.
+void test_g12_the_engine2_settings_are_stored_shown_and_read() {
+  pins(kSeam, {"d.e2Settings = [] { return store::e2Settings(); };"});
+  pins("src/agent/store.cpp", {"solide::memory::getInt(tx::kNvsMaxRounds, 0)", "return tx::clampSettings(s);",
+                               "if (field == tx::kSettingHardTimeS) return putInt(tx::kNvsHardTimeS"});
+  pins("src/net/webui.cpp", {"add(\"orchLoop\",", "add(\"loopDeadline\",", "add(\"compactKB\",",
+                             "JsonArray rows = d[\"e2\"].to<JsonArray>();", "agent::store::setE2Setting(n, (int32_t)v.toInt())"});
+  pins("include/web/ui_js.h", {"if(d.e2)d.e2.forEach(r=>set(r[0],r[4]));", "document.querySelectorAll('[data-e2]')"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
   RUN_TEST(test_g05_the_directive_is_wired_on_the_device);
+  RUN_TEST(test_g12_the_engine2_settings_are_stored_shown_and_read);
   return UNITY_END();
 }

@@ -1394,6 +1394,25 @@ static void buildOrchState(String& out) {
     // Fail-over, both fallback orders, the connectors and the sandbox switch (OpenAI head) act on the new
     // engine since E2-P-FO and E2-P-CONN2, so none is hidden.
     add("orchTrace", "The new engine always keeps the record of each turn; this switch does nothing there.", 0);
+    // E2-Z8 G12 (ruling 130 item 5): engine 1's loop and compaction controls, each naming what replaces it.
+    add("orchLoop", "The new engine always uses its tools; Max rounds below bounds a turn.", 0);
+    add("loopDeadline", "Not used by the new engine: Hard time limit below bounds a turn.", 1);
+    add("compactKB", "Not used by the new engine: it compacts by the model's window, keeping Recent part below.", 2);
+    add("compactEff", "", 0);
+  }
+  {
+    // E2-Z8 G12: engine 2's own settings ([field, label, min, max, value]; the page draws one input each).
+    namespace tx = nimbus::orch::tx;
+    const tx::EngineSettings e = agent::store::e2Settings();
+    JsonArray rows = d["e2"].to<JsonArray>();
+    auto row = [&](const char* f, const char* label, uint32_t lo, uint32_t hi, uint32_t v) {
+      JsonArray a = rows.add<JsonArray>();
+      a.add(f); a.add(label); a.add(lo); a.add(hi); a.add(v);
+    };
+    row(tx::kSettingRecentTokens, "Recent part kept after a compaction, tokens", tx::kRecentTokensMin, tx::kRecentTokensMax, e.recentTokens);
+    row(tx::kSettingSummaryTokens, "Summary budget, tokens", tx::kSummaryTokensMin, tx::kSummaryTokensMax, e.summaryTokens);
+    row(tx::kSettingMaxRounds, "Max rounds per turn", tx::kMaxRoundsMin, tx::kMaxRoundsMax, e.maxRounds);
+    row(tx::kSettingHardTimeS, "Hard time limit, seconds", tx::kHardTimeMinS, tx::kHardTimeMaxS, e.hardTimeS);
   }
 #endif
   d["ttsOn"]    = agent::store::ttsEnabled();   // "Voice replies" toggle (P2.5)
@@ -1881,6 +1900,13 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   if (n == "orchTrace")    { agent::store::setOrchTrace(v == "1" || v == "true"); return true; }
   if (n == "ttsOn")        { agent::store::setTtsEnabled(v == "1" || v == "true"); return true; }
   if (n == "loopRounds")   { agent::store::setOrchLoopRounds(v.toInt()); return true; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-Z8 G12: engine 2's own settings (tx::kSetting*), clamped; read by the next turn and compaction.
+  if (n.startsWith("e2_")) {
+    if (!agent::store::setE2Setting(n, (int32_t)v.toInt())) err = "That setting could not be saved. Try again.";
+    return true;
+  }
+#endif
   // Lane DEF: the monthly spend ceiling in cents (1 to 100,000 USD; under 1 USD is
   // refused, over the top is held there), or "off" (lane DEF2: the owner's provider limits
   // alone apply). A write that did not land reports to the persist ledger, so the route

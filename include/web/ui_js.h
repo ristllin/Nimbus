@@ -3058,6 +3058,10 @@ R"=====(
   if(d.ttsOn!==undefined){const tv=$('ttsOn');
     if(tv){tv.checked=!!d.ttsOn; tv.onchange=()=>orchApply({ttsOn:tv.checked?1:0});}}
   if(d.loopRounds!==undefined)set('loopRounds',d.loopRounds);
+  if(d.e2&&!$('e2Set')){const w=document.createElement('div');w.id='e2Set';d.e2.forEach(r=>w.insertAdjacentHTML('beforeend',
+    '<label>'+r[1]+' <span class=hint>('+r[2]+'&ndash;'+r[3]+')</span></label><input id='+r[0]+' data-e2=1 type=number min='+r[2]+' max='+r[3]+'>'));
+    $('loopRounds').after(w);}
+  if(d.e2)d.e2.forEach(r=>set(r[0],r[4]));
   if(d.compactKB!==undefined)set('compactKB',d.compactKB);
   if(d.compactEffKB!==undefined)$('compactEff').textContent='In effect now: '+d.compactEffKB+' KB.';
   if(d.tlsSlots!==undefined)set('tlsSlots',d.tlsSlots);
@@ -4112,7 +4116,7 @@ function _orchSavePayload(){
 // The Tools "Save Changes" stores only the Tool use fields: never the Telegram
 // token or a provider field from another subtab.
 R"=====(
-function _toolUsePayload(){const a=_orchSavePayload();
+function _toolUsePayload(){const a=_orchSavePayload();document.querySelectorAll('[data-e2]').forEach(i=>a[i.id]=i.value);
   ['custBase','custKey','custConv','custModel','tgToken'].forEach(k=>delete a[k]);return a;}
 $('orchsave').onclick=()=>{
   $('orchmsg').textContent='Saving…';$('orchmsg').style.cssText='';

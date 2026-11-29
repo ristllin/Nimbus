@@ -741,6 +741,7 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
 // (lane E2-Z6's halves), each read when the turn needs it, never copied at boot.
 void parityDeps(plain::ChatBindingDeps& d) {
   d.directive = [] { return std::string(store::sysPrompt().c_str()); };   // G05: "" is the shipped default
+  d.e2Settings = [] { return store::e2Settings(); };   // G12: the person's turn ceiling and compaction
   // G04: the owner's open questions on his turns (the binding asks only then), and the raise-once check
   // after each delivered owner turn, as engine 1's observeOwnerTurn.
   d.openQuestions = [] { return prefs::openQBlockForRole(true); };

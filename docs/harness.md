@@ -1360,8 +1360,10 @@ summary budget (4,000 tokens, 1,000 to 8,000), max rounds (64, 8 to 64) and the 
 `e2_summary_tokens`, `e2_max_rounds`, `e2_hard_time_s`). The chat binding reads them each turn
 through `ChatBindingDeps::e2Settings` and `tx::clampSettings` and passes them to compaction
 (`CompactDeps::settings`) and to `tx::budgetFor(head, profile, settings, out)` for /budget; with no
-hook it uses the defaults. The device store and the web fields are wired by lane E2-Z8, the hosted
-settings by lane E2-Z9. The engine-1 round limit of 1 to 8 does not lower this ceiling (ruling 130
+hook it uses the defaults. The device store (`store::e2Settings`, `setE2Setting`) and the web fields are
+wired by lane E2-Z8: on an engine-2 image the Tool use panel draws one input each under Tool rounds
+(`/api/orch` field `e2`), and marks engine 1's tool loop switch, time limit and compact-after as not used,
+each naming its replacement. The hosted settings are lane E2-Z9's. The engine-1 round limit of 1 to 8 does not lower this ceiling (ruling 130
 item 5). A head whose due mark is too small for both keeps the
 summary and the recent part to half of what its due mark leaves beside the fixed part, the summary
 yielding first. Max rounds and the hard time reach an attended turn as `TurnSetup::ceiling =
