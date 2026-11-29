@@ -1813,11 +1813,11 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_descriptions
 - kind: build
-- bytes: 10869 -> 11057
-- sha8: 6c8f13b1 -> b0875513
+- bytes: 10869 -> 11055
+- sha8: 6c8f13b1 -> 1b2721f3
 - lane: E2-Z5
 - prd: section 4 (tools), rulings 130 items 14 and 131 (ceiling 12,288 B), AGENTS.md rule 9
-- why: the 29 Nov parity audit, gaps G42 and G97. Engine 1 raised the needs-you state from its reply's ask field (apply.cpp emitAsk, owner only); engine 2's reply is plain text, so the structured signal is send's new boolean "ask" ("ask true: it asks something and you wait for the answer."; the device raises the state after the turn for the owner only, Deferred::Ask, never by reading the text, ruling 129). Engine 1's image.generate took "model" and "describe" (files_subsystem.cpp); engine 2's image_generate schema and description name them again and pass them to the same handler. Person-facing text in the same lane, not in this catalog: plain/surface.h kFoldNote now says "Summarize now writes one at once" (G92, the button works on engine 2). Red scenarios: test_plain_files_tools test_a_send_that_asks_defers_the_needs_you_state and test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_and_model.
+- why: the 29 Nov parity audit, gaps G42 and G97. Engine 1 raised the needs-you state from its reply's ask field (apply.cpp emitAsk, owner only); engine 2's reply is plain text, so the structured signal is send's new boolean "ask" (its schema says "true: it asks; you wait for the answer"; the description stays within its 240 B; the device raises the state after the turn for the owner only, Deferred::Ask, never by reading the text, ruling 129). Engine 1's image.generate took "model" and "describe" (files_subsystem.cpp); engine 2's image_generate schema and description name them again and pass them to the same handler. Person-facing text in the same lane, not in this catalog: plain/surface.h kFoldNote now says "Summarize now writes one at once" (G92, the button works on engine 2). Red scenarios: test_plain_files_tools test_a_send_that_asks_defers_the_needs_you_state and test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_and_model.
 
 ### PC-0361: the gate lines of web_search, image_generate and pdf_write, and their argument names (engine 2)
 - catalog: e2

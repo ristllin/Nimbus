@@ -104,20 +104,24 @@ static void test_the_job_engine_gets_files_context_and_skills() {
   pinAll(bodyOf("void jobFileDeps(JobEngine::Deps& d) {"),
          {"agent::captureProviderFile(backend, fileId, fileName, project, name, tag,",
           "return note.rfind(kFileSaved, 0) == 0 ? \"[saved: \" + note.substr(sizeof(kFileSaved) - 1) : note;",
-          "rows = memory::episodic().query(q);",
-          "return plain::briefContext(rows, 6, 1200);"});
+          "const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId, 12);",
+          // review of wave 1 (lane E2-Z5): the brief stops at engine 2's /clear cutoff
+          "return plain::briefContext(rows, 6, 1200, clearedThru(chatId));"});
+  pinAll(bodyOf("std::vector<nimbus::orch::EpisodicMessage> briefRows("), {"return memory::episodic().query(q);"});
 }
 
-// G62: engine 1's floors, checked before a person's row, before a report turn and before a kept message.
+// G62: engine 1's floors, checked before a person's row, before a report turn and before a kept message;
+// review of wave 1 (lane E2-Z5): an automatic turn (a report, a routine, a wake-up) at engine 1's 14,000 B.
 static void test_no_turn_starts_below_the_heap_floors() {
-  pinAll(bodyOf("bool heapLow(const String& chatId) {"),
-         {"freeNow >= ORCH_TURN_HARD_FLOOR && largest >= ORCH_TURN_MIN_LARGEST_BLOCK", "alogf("});
+  pinAll(bodyOf("bool heapLow(const String& chatId, uint32_t floor = ORCH_TURN_HARD_FLOOR) {"),
+         {"freeNow >= floor && largest >= ORCH_TURN_MIN_LARGEST_BLOCK", "alogf("});
   const std::string run = bodyOf("bool runOne(const String& text, const String& fromName, const String& chatId) {");
   pinAll(run, {"if (heapLow(chatId)) {", "return sayInstead(chatId, kLowMemoryLine);"});
   TEST_ASSERT_TRUE_MESSAGE(run.find("heapLow(chatId)") < run.find("captureOwnerRow(text, fromName, chatId, true)"),
                            "deferred before its row, as engine 1");
-  pinAll(bodyOf("plain::Status reportTurnIn("), {"waitsForHistory(chat, true) || heapLow(chat))"});
-  pinAll(bodyOf("plain::WaitingAnswer answerKept("), {"if (heapLow(chatId)) return keptStalled(chatId, nullptr);"});
+  pinAll(bodyOf("plain::Status reportTurnIn("), {"waitsForHistory(chat, true) || heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP))"});
+  pinAll(bodyOf("bool autoHeapLow("), {"heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP)"});
+  pinAll(bodyOf("plain::WaitingAnswer answerKept("), {"if (heapLow(chatId)) {", "s_keptRetryAt = millis() | 1;"});
 }
 
 // G63: a failed turn is recorded (not a Busy one, which never started) and served as engine 1's object.

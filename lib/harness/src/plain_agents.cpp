@@ -260,6 +260,12 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
   return Status::success();
 }
 
+// Engine 1's /clear boundary row, or engine 2's /clear cutoff (the newest row of the closed conversation).
+static bool clearBoundary(const orch::EpisodicMessage& m, const std::string& clearedThru) {
+  if (("," + m.tags + ",").find(",ev:clear,") != std::string::npos) return true;
+  return !clearedThru.empty() && m.id == clearedThru;
+}
+
 std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes,
                          const std::string& clearedThru) {
   constexpr size_t kRowMax = 300;   // engine 1's preview row
@@ -267,8 +273,7 @@ std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, 
   size_t total = sizeof(tr::kBriefContext) - 1;
   for (const orch::EpisodicMessage& m : newestFirst) {
     if (lines.size() >= maxRows) break;
-    if (("," + m.tags + ",").find(",ev:clear,") != std::string::npos) break;   // engine 1's /clear boundary
-    if (!clearedThru.empty() && m.id == clearedThru) break;                      // engine 2's /clear (its cutoff)
+    if (clearBoundary(m, clearedThru)) break;
     if ((m.role != "user" && m.role != "assistant") || isJobDelivery(m.tags) || m.text.empty()) continue;
     std::string text = m.text.substr(0, (size_t)nimbus::utf8CapLen(m.text.data(), (int)m.text.size(), (int)kRowMax));
     for (char& c : text)

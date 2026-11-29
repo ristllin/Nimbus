@@ -496,20 +496,23 @@ struct Fire {
 
   std::string noteId() const { return fire.def.id + "-" + std::to_string(fire.fireAt); }
 
+  // A router call that reaches no tool of this fire (a listing, a name it does not hold) never runs: the
+  // router dispatched would be the device's whole one. The fire's own router answers it.
+  bool routerAnswer(const DispatchCtx& c, DispatchDecision& d) const {
+    if (c.target || !reg.isRouter(c.call->name) || !listedName(allowed, c.call->name)) return false;
+    JsonDocument a;
+    if (deserializeJson(a, c.call->argsJson) || !a.is<JsonObject>()) a.to<JsonObject>();
+    const orch::ToolResult r = reg.dispatch(c.call->name, a.as<JsonObjectConst>(), c.turn->who ? *c.turn->who : orch::Principal());
+    d.verdict = r.success ? DispatchVerdict::Answer : DispatchVerdict::Refuse;
+    d.text = r.success ? r.output : r.error;
+    return true;
+  }
+
   DispatchDecision policy(const DispatchCtx& c) const {
     DispatchDecision d;
     if (!c.call || !c.turn) return d;
     const ToolCall& tc = c.target ? *c.target : *c.call;
-    // A router call that reaches no tool of this fire (a listing, a name it does not hold) never
-    // runs: the router dispatched would be the device's whole one. The fire's own router answers it.
-    if (!c.target && reg.isRouter(c.call->name) && listedName(allowed, c.call->name)) {
-      JsonDocument a;
-      if (deserializeJson(a, c.call->argsJson) || !a.is<JsonObject>()) a.to<JsonObject>();
-      const orch::ToolResult r = reg.dispatch(c.call->name, a.as<JsonObjectConst>(), c.turn->who ? *c.turn->who : orch::Principal());
-      d.verdict = r.success ? DispatchVerdict::Answer : DispatchVerdict::Refuse;
-      d.text = r.success ? r.output : r.error;
-      return d;
-    }
+    if (routerAnswer(c, d)) return d;
     // Any other call is refused unless both it and the tool it reaches are this fire's.
     if (!listedName(allowed, c.call->name) || !listedName(allowed, tc.name)) {
       d.verdict = DispatchVerdict::Refuse;

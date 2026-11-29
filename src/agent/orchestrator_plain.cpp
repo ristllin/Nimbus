@@ -1130,6 +1130,32 @@ void noteLastFail(const String& chatId, uint64_t row, const plain::Status& st, c
   s_lastFailMs = millis() | 1u;
 }
 
+// Before a turn: G48, a person's message starts its chat's run, and the turn's spawns are attended ones in it
+// (engine 1's noteWrote and runTurn); a report turn's origin is deliverReports' (one wave of the results' run),
+// a wake-up's routineOrigin's. G41: a person's turn plays engine 1's turn-start cue.
+void turnBegins(const String& chatId, const plain::ChatMessage& msg) {
+  const bool person = msg.trigger != plain::Trigger::AgentResult && msg.trigger != plain::Trigger::Routine;
+  if (g_jobs && person) plain::beginPersonRun(*g_jobs, chatId.c_str());
+  if (plain::turnStartCue(msg.trigger, chatId.c_str())) ::sfx::fire(nimbus::sfx::Ev::TurnStart);   // G41: "Roger that."
+}
+
+// After a turn: its rows in the chat's history (G57: the summary row first, the chip and the Turn anatomy
+// button; then the answer, E2-FIX14, or its line, E2-FIX11) and G41's reply cue, once per turn.
+void turnRows(const plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg,
+              const plain::TurnOutcome& out, const plain::Status& st) {
+  if (msg.m)
+    memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Log,
+                           String(plain::surface::turnEndRow(out, b.config().provider, b.config().model, st.ok()).c_str()), "",
+                           String(plain::surface::turnEndTags(msg.m).c_str()));
+  if (out.delivered && !out.text.empty())   // the reply as it left (after the owner's output rules)
+    memory::captureMessage(chatId.c_str(), "assistant", nimbus::orch::MsgKind::Message, historyText(b, out), "",
+                           turnTags(msg.m));
+  else if (!out.statusStored.empty())   // the line without a provider's reason: a model may read this row
+    memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message,
+                           String(out.statusStored.c_str()), "", "e2");
+  if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);   // G41: once per turn
+}
+
 // One turn of `b` for `msg` (its day-stream row already written) and what follows it: the figures,
 // the answer's history row, the deferred effects, the skill lines. Returns whether a part went out;
 // `status` (optional) is the binding's answer (Busy: the turn did not start, nothing stored).
@@ -1142,11 +1168,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   // The crash journal (E2-FIX12): a restart inside this turn (a kept message's too) names its chat at the
   // next boot, where the engine resumes it once (bootLostChat).
   journalTurn(chatId, msg);
-  // G48: a person's message starts its chat's run, and the turn's spawns are attended ones in it (engine 1's
-  // noteWrote and runTurn); a report turn's origin is deliverReports' (one wave of the results' run).
-  const bool person = msg.trigger != plain::Trigger::AgentResult && msg.trigger != plain::Trigger::Routine;
-  if (g_jobs && person) plain::beginPersonRun(*g_jobs, chatId.c_str());
-  if (plain::turnStartCue(msg.trigger, chatId.c_str())) ::sfx::fire(nimbus::sfx::Ev::TurnStart);   // G41: "Roger that."
+  turnBegins(chatId, msg);
   engineSetHeadArc(true);   // E2-P-TOOLS: the ring shows the turn working, as engine 1's TurnGuard does
   s_turnArcSinceMs.store(millis() | 1u, std::memory_order_relaxed);   // G107: the reaper's clock
   // E2-REP4: photos by file id where the uploader serves the head (the route still checks the table).
@@ -1164,22 +1186,12 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   if (!st.ok() && st.err != nimbus::orch::tx::Err::Busy) noteLastFail(chatId, msg.m, st, out);   // G63
   afterTurn(msg.probe, st, out);   // E2-FIX14: a turn refused before its first request gives the re-check back
   logTurn(b, out, st, millis() - t0);
-  if (msg.m)   // G57: the turn's summary row: the chat's chip and its Turn anatomy button
-    memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Log,
-                           String(plain::surface::turnEndRow(out, b.config().provider, b.config().model, st.ok()).c_str()), "",
-                           String(plain::surface::turnEndTags(msg.m).c_str()));
   noteHeld(b);   // E2-BFIX1: items storage still holds in RAM are named at the next boot if a restart comes first
   if (!msg.parts.empty())
     alogf("e2: photos=%u bytes=%u psramFree=%u psramLargest=%u", (unsigned)msg.parts.size(),
           (unsigned)(s_photos ? s_photos->bytes() : 0), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
-  if (out.delivered && !out.text.empty())   // E2-FIX14: the reply as it left (after the owner's output rules)
-    memory::captureMessage(chatId.c_str(), "assistant", nimbus::orch::MsgKind::Message, historyText(b, out), "",
-                           turnTags(msg.m));
-  else if (!out.statusStored.empty())   // the line without a provider's reason (E2-FIX11): a model may read this row
-    memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message,
-                           String(out.statusStored.c_str()), "", "e2");
-  if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);   // G41: once per turn
+  turnRows(b, chatId, msg, out, st);
   runDeferred(out.deferred, chatId);
   const bool sent = b.sentParts() > 0;
   for (const std::string& line : s_skillTell) sayInstead(chatId, line.c_str());
@@ -1899,6 +1911,26 @@ nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat
   return o;
 }
 
+// Review of wave 1: a routine or wake-up waits below engine 1's automatic-turn floor (a reminder goes).
+bool autoHeapLow(sch::Kind kind, const String& chat, nimbus::orch::FireOutcome& out) {
+  if (kind == sch::Kind::Reminder || !heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP)) return false;
+  out.deferred = true;
+  out.retryAfterSec = 60;
+  return true;
+}
+
+// G07, G50: a wake-up, and an owner's reminder while its head can answer, is a turn in its chat; a reminder
+// whose head is held or refused sends its stored text (fire: no inChat answer).
+void bindChatTurns(sch::FireBinding& fb, plain::ChatBinding* b, const String& chat, sch::Kind kind, const String& host,
+                   bool standIn) {
+  bool si = standIn;
+  if (kind == sch::Kind::Reminder) {
+    nimbus::orch::FireOutcome probe;
+    if (refusalFor(host) || routineHeld(sch::Kind::Wakeup, host, probe, si)) return;
+  }
+  fb.inChat = [b, chat, si](const sch::ChatFire& f) { return chatFireTurn(*b, chat, f, si); };
+}
+
 // G48: engine 1's spawn origin of a routine (engine.cpp runTurn, ruling 76 item 7): unattended, no attach
 // and no owner project; with the owner's switch on it may start sub-agents in its own run (the caps of
 // ruling 80), otherwise in none (refused).
@@ -1925,12 +1957,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   const String host = store::resolvedOrchHost();
   bool standIn = false;
   if (routineHeld(kind, host, out, standIn)) return out;   // the money guard: a routine or wake-up waits, a reminder goes
-  // Review of wave 1: a routine or wake-up waits below engine 1's automatic-turn floor (a reminder goes).
-  if (kind != sch::Kind::Reminder && heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP)) {
-    out.deferred = true;
-    out.retryAfterSec = 60;
-    return out;
-  }
+  if (autoHeapLow(kind, chat, out)) return out;
   plain::ChatBinding* b = nullptr;
   if (chat.length() && !(kind != sch::Kind::Reminder && refusalFor(host)))
     b = chatFor(chat, roleOfChat(chat));
@@ -1966,15 +1993,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
                              (uint32_t)millis());
     };
     fb = plain::fireBindingFor(*b, &txdev::routineFilesNow(), d);   // G13: the flash tier with no card
-    // G07, G50: a wake-up, and an owner's reminder while its head can answer, is a turn in its chat; a
-    // reminder whose head is held sends its stored text (fire: no inChat answer).
-    nimbus::orch::FireOutcome probe;
-    bool reminderStandIn = false;
-    const bool turnOk = kind != sch::Kind::Reminder || (!refusalFor(host) && !routineHeld(sch::Kind::Wakeup, host, probe, reminderStandIn));
-    if (turnOk) {
-      const bool si = kind == sch::Kind::Reminder ? reminderStandIn : standIn;
-      fb.inChat = [b, chat, si](const sch::ChatFire& f) { return chatFireTurn(*b, chat, f, si); };
-    }
+    bindChatTurns(fb, b, chat, kind, host, standIn);
   } else {
     bareBinding(fb, chatId);
   }

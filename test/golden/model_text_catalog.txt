@@ -7,7 +7,7 @@
 # class tool_results bytes=9725 ceiling=10240 entries=670 sha8=0397224e
 # class probe bytes=1344 ceiling=1536 entries=6 sha8=f4dd133a
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=11057 ceiling=12288 entries=127 sha8=b0875513
+# class tool_descriptions bytes=11055 ceiling=12288 entries=127 sha8=1b2721f3
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -891,8 +891,8 @@ tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	2bcb43cb	4	"v
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	ae089ef6	156	"Open one stored item in full by id: r... (message or result), m... (earlier engine's message), p... (photo, shown again). offset and limit page a long text."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	c80f3f7b	128	"{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"id\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	27ce1d1b	4	"send"
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	5cf80dba	267	"Send to this chat, or an allowed chat by id: kind text (another message), file or photo (path; a photo also by ref), voice (text as a voice note). A voice note returns its message id; text and files are queued. ask true: it asks something and you wait for the answer."
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	d557a053	268	"{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"text\",\"file\",\"photo\",\"voice\"]},\"path\":{\"type\":\"string\"},\"ref\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"caption\":{\"type\":\"string\"},\"chat\":{\"type\":\"string\"},\"ask\":{\"type\":\"boolean\"}},\"required\":[\"kind\"]}"
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	31bc5a95	210	"Send to this chat, or an allowed chat by id: kind text (another message), file or photo (path; a photo also by ref), voice (text as a voice note). A voice note returns its message id; text and files are queued."
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	d94ba972	323	"{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"text\",\"file\",\"photo\",\"voice\"]},\"path\":{\"type\":\"string\"},\"ref\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"caption\":{\"type\":\"string\"},\"chat\":{\"type\":\"string\"},\"ask\":{\"type\":\"boolean\",\"description\":\"true: it asks; you wait for the answer\"}},\"required\":[\"kind\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	5f72005e	8	"schedule"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	fe1e6b80	228	"Reminders, routines, wakeups. A reminder sends its text as written at 'when' (YYYY-MM-DD HH:MM local): what the person asked to be told. A wakeup runs text then as your own task, able to read files, and sends what it finds here."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	b89a7ec5	329	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"create\",\"update\",\"delete\",\"list\"]},\"kind\":{\"type\":\"string\",\"enum\":[\"reminder\",\"routine\",\"wakeup\"]},\"id\":{\"type\":\"string\"},\"when\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"every\":{\"type\":\"string\",\"description\":\"routine cadence, e.g. daily 07:00\"}},\"required\":[\"op\"]}"

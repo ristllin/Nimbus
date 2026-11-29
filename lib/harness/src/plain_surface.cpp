@@ -227,6 +227,12 @@ std::string turnLogText(const PlainEngine& e, uint64_t row, bool& found) {
   return out;
 }
 
+// G92: Summarize now is open while the chat is held (no "why"); a chat not loaded keeps it closed with the note.
+static std::string runFields(bool held) {
+  if (held) return "\"canRun\":true,\"why\":\"\"";
+  return std::string("\"canRun\":false,\"why\":\"") + esc(kFoldNote) + "\"";
+}
+
 std::string foldStatusJson(const PlainEngine* e, const std::string& chat, bool held, uint64_t nowEpoch) {
   SummaryFound f;
   if (held && e) f = newestSummary(*e);
@@ -250,8 +256,7 @@ std::string foldStatusJson(const PlainEngine* e, const std::string& chat, bool h
                   state + "\",\"lastOk\":" + (has ? "true" : "false") + ",\"lastOkDate\":\"" + esc(date) +
                   "\",\"summaryAgeH\":" + ageBuf + ",\"thruDate\":\"" + esc(thruDate) +
                   "\",\"uncovered\":false,\"running\":false,\"queued\":false,\"cooldownS\":0,\"failedCycles\":0,"
-                  "\"nextTryInS\":0,\"paidToday\":0,\"cap\":0,\"canRun\":" + (held ? "true" : "false") +
-                  ",\"why\":\"" + (held ? std::string() : esc(kFoldNote)) + "\",\"lines\":[" + lines + "],\"summary\":\"" + esc(summary) + "\"}";
+                  "\"nextTryInS\":0,\"paidToday\":0,\"cap\":0," + runFields(held) + ",\"lines\":[" + lines + "],\"summary\":\"" + esc(summary) + "\"}";
   return j;
 }
 
