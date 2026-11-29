@@ -321,15 +321,6 @@ struct UploadDeleteBackoff {
   }
 };
 
-// Lane E2-Z9: FireBinding::inChat is lane E2-Z5's (not on this lane's base). These two overloads set it when the
-// binding has it and do nothing otherwise, so the hosted wake-up turn in its chat is wired the moment E2-Z5 lands.
-template <class B, class F>
-auto bindInChat(B& b, int, F run) -> decltype(b.inChat = nullptr, void()) {
-  b.inChat = [run](const auto& f) { return run(f.text, int(f.cls), f.hops); };
-}
-template <class B, class F>
-void bindInChat(B&, long, F) {}
-
 class Engine2Host {
  public:
   explicit Engine2Host(Engine2Options o)
@@ -715,9 +706,10 @@ class Engine2Host {
       return st;
     };
     const std::string fireChat = member ? req.chatId : o_.chatId;
-    bindInChat(b, 0, [this, target, fireChat, standIn](const std::string& text, int cls, uint8_t hops) {
-      return chatFireTurn(*target, fireChat, text, nimbus::orch::TurnClass(cls), hops, standIn);
-    });
+    // Lane E2-Z9 (E2-Z5 G07, G50): a wake-up, and an owner's reminder, is a turn in its chat.
+    b.inChat = [this, target, fireChat, standIn](const nimbus::orch::schedule::ChatFire& f) {
+      return chatFireTurn(*target, fireChat, f.text, f.cls, f.hops, standIn);
+    };
     nimbus::orch::LoopFireRequest owner = req;
     if (!member) owner.chatId = o_.chatId;
     o = o_.loops->fireE2(owner, b);

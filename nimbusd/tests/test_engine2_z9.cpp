@@ -361,11 +361,9 @@ void caseRoutineAgents(ndtest::Ctx& c) {
                                                  : "with the switch off the fire opened no run");
     const bool offered = has(h.model.requests().size() > 1 ? h.model.requests()[h.model.requests().size() - 2].body : "",
                              "\"agent_start\"");
-    if (!grants) c.ok(!offered, "with the switch off agent_start is not offered to the routine");
-    // With the switch on, agent_start is offered once lane E2-Z5's routineTools (every tool the policy row allows)
-    // is on the base; before it, the routine's default tools hold no agent_start (told, not failed).
-    if (grants && !offered) std::printf("    (agent_start is offered to a routine after lane E2-Z5 lands)\n");
-    if (grants && offered) c.ok(!has(h.model.last().body, "did not start"), "with the switch on the sub-agent starts");
+    c.ok(offered == grants, grants ? "with the switch on agent_start is offered to the routine (E2-Z5's policy-row tools)"
+                                   : "with the switch off agent_start is not offered to the routine");
+    if (grants) c.ok(!has(h.model.last().body, "did not start"), "with the switch on the sub-agent starts");
     h.host.reset();
     ndtest::rmTree(dir);
   }
