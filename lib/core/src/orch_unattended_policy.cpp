@@ -69,6 +69,7 @@ const UseRow kUses[] = {
     {"memory.pin", U::Memory},
     {"memory.scratchpad", U::Scratch},
     {"memory.archive", U::Memory},   // a restore writes
+    {"memory.edit", U::Memory},      // engine 2 (lane E2-Z6, G38)
     {"openq.edit.change", U::Memory},
     {"image.note", U::Memory},   // records what a photo showed
     {"turn.scratchpad", U::Scratch},
