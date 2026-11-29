@@ -26,7 +26,6 @@
 #include "nimbus/harness/plain/unattended.h"   // OwnerSink, RoutineDeps (lane E2-SCHED)
 #include "nimbus/harness/plain/rails.h"   // installRails - the safety rails (lane E2-FSAFE)
 #include "nimbus/harness/plain/truth.h"   // installTruth - the truth check (lane E2-Z6, G35)
-#include "nimbus/harness/router_refusal.h"   // fallbackFor, fallbackNotice: the router's refusal ladder (G30)
 #include "nimbus/harness/platform.h"
 #include "nimbus/orch/directive.h"        // effectiveDirective (E2-Z6 G05)
 #include "nimbus/orch/fallback_rules.h"   // the owner's fallback rule set (E2-P-FO)
@@ -1302,15 +1301,10 @@ class ChatBinding {
   // E2-Z6 G30: the router ladder's next selector on this slot (router_refusal::fallbackFor), with engine 1's
   // notice; a refusal of another kind (the account, the budget, a tool) names none.
   void routerTargets(const FailoverAsk& ask, std::vector<FailoverTarget>& out) {
-    namespace rr = router_refusal;
     namespace tx = nimbus::orch::tx;
-    rr::RouterRefusal rf;
-    rf.status = ask.httpStatus;
-    rf.reason = ask.routerReason;
-    rf.message = ask.routerMessage;
-    rf.firstRequest = true;   // a round is rendered again from what is stored: no tool runs twice
-    const rr::RefusalKind kind = rr::classifyRefusal(rf);
-    const std::string fb = rr::fallbackFor(ask.model, lastGood(), d_.routerDefault, kind);
+    const RouterStep step = routerLadderStep(ask.httpStatus, ask.routerReason, ask.routerMessage, ask.routerPicked,
+                                             ask.model, lastGood(), d_.routerDefault);
+    const std::string& fb = step.next;
     tx::HeadBudget b;
     HeadRates r;
     if (fb.empty() || !tx::budgetFor(tx::HeadKey{cfg_.provider, fb, true}, cfg_.profile, b).ok() ||
@@ -1325,8 +1319,8 @@ class ChatBinding {
     t.head.effort = headEffortFor(cfg_.provider, fb);
     t.cost = guardCostFor(b, r);
     t.seesPhotos = nimbus::orch::headTakesImages(cfg_.provider, fb);
-    t.notice = rr::fallbackNotice(kind, ask.routerPicked.empty() ? ask.model : ask.routerPicked, fb);
-    t.movesPick = kind == rr::RefusalKind::Selector;
+    t.notice = step.notice;
+    t.movesPick = step.movesPick;
     out.push_back(std::move(t));
   }
   std::string& lastGood() { return d_.routerLastGood ? *d_.routerLastGood : lastGood_; }
@@ -1340,7 +1334,7 @@ class ChatBinding {
     }
     lastGood() = out.routerUsed;
     if (out.routerMovesPick && d_.routerPickMoved && cfg_.model == out.routerPicked)
-      d_.routerPickMoved(router_refusal::sameRoute(out.routerUsed, d_.routerDefault) ? std::string() : out.routerUsed);
+      d_.routerPickMoved(sameRouterRoute(out.routerUsed, d_.routerDefault) ? std::string() : out.routerUsed);
   }
 
   // E2-FIX14: one delivery as engine 1's deliver() makes it: the owner's output rules on the model's

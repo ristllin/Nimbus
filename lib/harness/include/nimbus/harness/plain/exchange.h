@@ -191,6 +191,21 @@ struct ExchangeResult {
 
 Status runExchange(const ExchangeDeps& deps, const ExchangeRequest& req, ExchangeResult& out);
 
+// ---- E2-Z6 G30: the router's refusal ladder (engine 1's router_refusal.h, CUM-539) ----------------------
+// One routed refusal (its HTTP status, the router's reason and message) of the selector `current` in a turn
+// that started on `picked`: the selector to answer on next (a refused model: `lastGood` unless it is the same
+// route, else `routerDefault`; a paused upstream: `routerDefault`), "" when none would help (an account,
+// budget or tool refusal; the same route again). `notice` is engine 1's line for the person, `movesPick`
+// true when the router refused the model itself (the stored pick moves, settleFallback's rule).
+struct RouterStep {
+  std::string next, notice;
+  bool movesPick = false;
+};
+RouterStep routerLadderStep(int status, const std::string& reason, const std::string& message, const std::string& picked,
+                            const std::string& current, const std::string& lastGood, const std::string& routerDefault);
+// Two router selectors name the same route (router_refusal::sameRoute).
+bool sameRouterRoute(const std::string& a, const std::string& b);
+
 // ---- qualification: who may answer instead (PRD sections 7 and 9) ------------------------
 // One head a fallback order or the router ladder names.
 struct HeadTarget {

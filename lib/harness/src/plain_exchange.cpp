@@ -14,6 +14,7 @@
 #include "nimbus/harness/plain/route.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/providers.h"   // kRoutedDeadlineHeader, kRoutedDeadlineSlackMs
+#include "nimbus/harness/router_refusal.h"   // the router's refusal ladder (E2-Z6 G30)
 #include "providers/wire.h"                 // lastExchange: a hung read against a body cut short (E2-Z6 G34)
 #include "nimbus/orch/billing_refusal.h"
 #include "nimbus/orch/head_loop.h"   // classifyHttpStatus: engine 1's switch rule (E2-P-FO)
@@ -754,6 +755,25 @@ bool switchesHost(ExchangeErr err, int httpStatus, const std::string& body) {
     default: return false;
   }
 }
+
+RouterStep routerLadderStep(int status, const std::string& reason, const std::string& message, const std::string& picked,
+                            const std::string& current, const std::string& lastGood, const std::string& routerDefault) {
+  namespace rr = router_refusal;
+  rr::RouterRefusal rf;
+  rf.status = status;
+  rf.reason = reason;
+  rf.message = message;
+  rf.firstRequest = true;   // a round is rendered again from what is stored: no tool runs twice
+  const rr::RefusalKind kind = rr::classifyRefusal(rf);
+  RouterStep s;
+  s.next = rr::fallbackFor(current, lastGood, routerDefault, kind);
+  if (s.next.empty()) return s;
+  s.notice = rr::fallbackNotice(kind, picked.empty() ? current : picked, s.next);
+  s.movesPick = kind == rr::RefusalKind::Selector;
+  return s;
+}
+
+bool sameRouterRoute(const std::string& a, const std::string& b) { return router_refusal::sameRoute(a, b); }
 
 bool targetQualified(const HeadTarget& t, hq::Line line) {
   return hq::lookup(t.host.c_str(), t.model.c_str(), line, t.wire).state == hq::State::Qualified;
