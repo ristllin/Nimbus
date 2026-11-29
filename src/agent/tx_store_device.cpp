@@ -11,7 +11,11 @@
 #include <cstring>
 #include <new>
 
+#include <LittleFS.h>   // G13: the no-card routine tier
+
+#include "fs_atomic.h"          // flashMounted
 #include "memory_subsystem.h"   // the card lock, dataFs, haveSd
+#include "nimbus/orch/tx/capped_card.h"   // G13: the flash tier's byte cap
 #include "nimbus/fault.h"       // FAULT sd_io
 #include "nimbus/orch/schedule_tool.h"   // kStateDir - the routine files (lane E2-SCHED)
 
@@ -19,10 +23,12 @@ namespace agent::txdev {
 
 namespace {
 
-// The card as tx::CardTxFiles needs it (the effect ring's CardFxFiles calls, one per method).
+// The card as tx::CardTxFiles needs it (the effect ring's CardFxFiles calls, one per method). G13: the same
+// calls over internal flash (LittleFS) for the no-card routine tier.
 class SdCard : public nimbus::orch::tx::CardOps {
  public:
-  bool present() override { return memory::haveSd(); }
+  SdCard(fs::FS& (*fsOf)(), bool (*there)()) : fsOf_(fsOf), there_(there) {}
+  bool present() override { return there_(); }
   bool mayWrite() override { return xPortCanYield() && !nimbus::fault::active(nimbus::fault::SD_IO); }
   uint32_t largestInternal() override {
     return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -30,16 +36,16 @@ class SdCard : public nimbus::orch::tx::CardOps {
   uint32_t nowMs() override { return (uint32_t)millis(); }
   void lock() override { memory::lock(); }
   void unlock() override { memory::unlock(); }
-  bool exists(const std::string& path) override { return memory::dataFs().exists(path.c_str()); }
+  bool exists(const std::string& path) override { return fsOf_().exists(path.c_str()); }
   bool isDir(const std::string& path) override {
-    File f = memory::dataFs().open(path.c_str(), FILE_READ);
+    File f = fsOf_().open(path.c_str(), FILE_READ);
     const bool d = f && f.isDirectory();
     if (f) f.close();
     return d;
   }
-  bool mkdir(const std::string& path) override { return memory::dataFs().mkdir(path.c_str()); }
+  bool mkdir(const std::string& path) override { return fsOf_().mkdir(path.c_str()); }
   size_t append(const std::string& path, const char* data, size_t len) override {
-    File f = memory::dataFs().open(path.c_str(), FILE_APPEND);
+    File f = fsOf_().open(path.c_str(), FILE_APPEND);
     if (!f) return 0;
     const size_t n = f.write(reinterpret_cast<const uint8_t*>(data), len);
     f.close();
@@ -47,7 +53,7 @@ class SdCard : public nimbus::orch::tx::CardOps {
   }
   bool readAt(const std::string& path, size_t offset, char* buf, size_t want, size_t& got) override {
     got = 0;
-    File f = memory::dataFs().open(path.c_str(), FILE_READ);
+    File f = fsOf_().open(path.c_str(), FILE_READ);
     if (!f) return false;
     if (f.isDirectory()) {
       f.close();
@@ -66,7 +72,7 @@ class SdCard : public nimbus::orch::tx::CardOps {
     return true;
   }
   bool fileSize(const std::string& path, size_t& out) override {
-    File f = memory::dataFs().open(path.c_str(), FILE_READ);
+    File f = fsOf_().open(path.c_str(), FILE_READ);
     if (!f) return false;
     const bool dir = f.isDirectory();
     if (!dir) out = (size_t)f.size();
@@ -74,16 +80,16 @@ class SdCard : public nimbus::orch::tx::CardOps {
     return !dir;
   }
   size_t writeWhole(const std::string& path, const char* data, size_t len) override {
-    File f = memory::dataFs().open(path.c_str(), FILE_WRITE);
+    File f = fsOf_().open(path.c_str(), FILE_WRITE);
     if (!f) return 0;
     const size_t w = f.write(reinterpret_cast<const uint8_t*>(data), len);
     f.close();
     return w;
   }
   bool rename(const std::string& from, const std::string& to) override {
-    return memory::dataFs().rename(from.c_str(), to.c_str());
+    return fsOf_().rename(from.c_str(), to.c_str());
   }
-  bool remove(const std::string& path) override { return memory::dataFs().remove(path.c_str()); }
+  bool remove(const std::string& path) override { return fsOf_().remove(path.c_str()); }
   // Both listings walk the folder with POSIX readdir (lane E2-STORE): File::openNextFile ends
   // the walk on a refused allocation or a read error as if the folder ended, so a short
   // listing could not be told from a whole one. Here errno tells them apart.
@@ -95,11 +101,13 @@ class SdCard : public nimbus::orch::tx::CardOps {
   }
 
  private:
+  fs::FS& (*fsOf_)();
+  bool (*there_)();
   static constexpr size_t kVfsPathMax = 160;
   // The bare names of `dir`'s entries; false on any failure (no partial answer).
-  static bool walk(const std::string& dir, std::vector<std::string>& names, bool withFolders) {
+  bool walk(const std::string& dir, std::vector<std::string>& names, bool withFolders) {
     names.clear();
-    const char* mp = memory::dataFs().mountpoint();
+    const char* mp = fsOf_().mountpoint();
     char vp[kVfsPathMax];
     if (!mp) return false;
     const int n = snprintf(vp, sizeof(vp), "%s%s", mp, dir.c_str());
@@ -130,10 +138,16 @@ class SdCard : public nimbus::orch::tx::CardOps {
   }
 };
 
+fs::FS& cardFs() { return memory::dataFs(); }
+fs::FS& flashFs() { return LittleFS; }
+
 SdCard& sdCard() {
-  static SdCard card;
+  static SdCard card(cardFs, memory::haveSd);
   return card;
 }
+
+// Ruling 130 item 6: the no-card routine state is at most 64 KB of internal flash.
+constexpr size_t kFlashRoutineCap = 64 * 1024;
 
 }  // namespace
 
@@ -147,5 +161,18 @@ nimbus::orch::tx::CardTxFiles& cardRoutineFiles() {
                                              nimbus::orch::schedule::kStateDir);
   return files;
 }
+
+nimbus::orch::tx::CardTxFiles& flashRoutineFiles() {
+  static SdCard flash(flashFs, flashMounted);
+  static nimbus::orch::tx::CappedCard capped(flash, nimbus::orch::schedule::kStateDir, kFlashRoutineCap);
+  static nimbus::orch::tx::CardTxFiles files(capped, nimbus::orch::tx::kCardWriteInternalFloor,
+                                             nimbus::orch::schedule::kStateDir);
+  return files;
+}
+
+// The one question of the storage tier (E2-Z10 replaces memory::haveSd with "is the card usable now?").
+bool cardUsable() { return memory::haveSd(); }
+
+nimbus::orch::tx::CardTxFiles& routineFilesNow() { return cardUsable() ? cardRoutineFiles() : flashRoutineFiles(); }
 
 }  // namespace agent::txdev

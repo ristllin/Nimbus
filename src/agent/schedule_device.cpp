@@ -57,9 +57,8 @@ class DeviceHost : public sch::Host {
   uint32_t minIntervalSec() override { return loops::minIntervalSec(); }
   // The card's state file and its temp, under the card lock (no card: nothing to remove).
   void forgetState(const std::string& id) override {
-    if (!memory::haveSd()) return;
     memory::Lock g;
-    fs::FS& fs = memory::dataFs();
+    fs::FS& fs = memory::haveSd() ? memory::dataFs() : static_cast<fs::FS&>(LittleFS);   // G13: the flash tier
     const std::string path = sch::statePath(id);
     fs.remove(path.c_str());
     fs.remove((path + sch::store::kTmpExt).c_str());

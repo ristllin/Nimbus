@@ -12,5 +12,12 @@ nimbus::orch::tx::CardTxFiles& cardTxFiles();
 // Lane E2-SCHED: the same card's /mem/routines (each routine's state file, each chat's outbox of
 // routine notes), with the same guards.
 nimbus::orch::tx::CardTxFiles& cardRoutineFiles();
+// Lane E2-Z5 G13: with no card, the routine files on internal flash (LittleFS /mem/routines), at most 64 KB
+// in all (ruling 130 item 6); a write past it is refused whole.
+nimbus::orch::tx::CardTxFiles& flashRoutineFiles();
+// Is the card usable now (today memory::haveSd; lane E2-Z10's card question replaces this one line)?
+bool cardUsable();
+// The routine files of the tier in use now: the card's, else the flash tier's.
+nimbus::orch::tx::CardTxFiles& routineFilesNow();
 
 }  // namespace agent::txdev

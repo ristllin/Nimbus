@@ -1723,22 +1723,24 @@ namespace sch = nimbus::orch::schedule;
 // Engine 1's nightly upkeep record (lib/harness dream.h kLoopId, an engine-1 file): no model text.
 constexpr char kUpkeepId[] = "dream";
 
-// One outbox of routine notes per chat, on the card (/mem/routines/held-<chat>.json). tg_poll only.
+// One outbox of routine notes per chat, on the card (/mem/routines/held-<chat>.json); with no card on the
+// internal-flash tier (G13, txdev::routineFilesNow), one outbox per chat and tier. tg_poll only.
 struct HeldSlot {
   std::string chatId;
+  nimbus::orch::tx::TxFiles* tier;
   std::unique_ptr<plain::HeldStore> store;
 };
 std::vector<HeldSlot> s_held;
 
 plain::HeldStore* heldFor(const std::string& chatId) {
-  if (!memory::haveSd()) return nullptr;   // no card: no outbox, a routine is skipped as "no card"
+  nimbus::orch::tx::TxFiles* tier = &txdev::routineFilesNow();
   for (HeldSlot& h : s_held)
-    if (h.chatId == chatId) return h.store.get();
+    if (h.chatId == chatId && h.tier == tier) return h.store.get();
   std::unique_ptr<plain::HeldStore> st(
-      new (std::nothrow) plain::HeldStore(plain::heldFileOn(txdev::cardRoutineFiles(), plain::heldPathFor(chatId))));
+      new (std::nothrow) plain::HeldStore(plain::heldFileOn(*tier, plain::heldPathFor(chatId))));
   if (!st) return nullptr;
   (void)st->load();
-  s_held.push_back(HeldSlot{chatId, std::move(st)});
+  s_held.push_back(HeldSlot{chatId, tier, std::move(st)});
   return s_held.back().store.get();
 }
 
@@ -1773,7 +1775,7 @@ plain::OwnerSink bareSink(const std::string& chatId) {
 // routine waits as "chat could not start" (P15: the card is there, so not "no card").
 void bareBinding(sch::FireBinding& fb, const std::string& chatId) {
   fb.owner = bareSink(chatId);
-  if (memory::haveSd()) fb.files = &txdev::cardRoutineFiles();
+  fb.files = &txdev::routineFilesNow();   // G13: the flash tier with no card
   fb.tzMinutes = tzNow();
   fb.dayStartMin = store::dayStartMin();
 }
@@ -1904,7 +1906,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
       plain::noteHeadOutcome(provider, keyOf(provider), rep.outcome, /*probe=*/false, /*told=*/false,
                              (uint32_t)millis());
     };
-    fb = plain::fireBindingFor(*b, memory::haveSd() ? &txdev::cardRoutineFiles() : nullptr, d);
+    fb = plain::fireBindingFor(*b, &txdev::routineFilesNow(), d);   // G13: the flash tier with no card
     // G07, G50: a wake-up, and an owner's reminder while its head can answer, is a turn in its chat; a
     // reminder whose head is held sends its stored text (fire: no inChat answer).
     nimbus::orch::FireOutcome probe;
@@ -2037,13 +2039,15 @@ void loadOutboxes() {
   static bool done = false;
   static uint32_t lastTry = 0;
   static bool tried = false;
-  if (done || !memory::haveSd()) return;
+  if (done) return;
   if (tried && (uint32_t)(millis() - lastTry) < 30000) return;
   tried = true;
   lastTry = millis();
   std::vector<std::string> names;
-  if (!txdev::cardRoutineFiles().list(sch::kStateDir, names)) {
-    alog("e2: the outboxes on the card could not be listed: tried again in 30 s");
+  const bool listed = txdev::routineFilesNow().list(sch::kStateDir, names);   // G13: the tier in use (no card: flash)
+  if (!listed && !txdev::cardUsable()) done = true;   // the flash tier holds no folder yet: nothing to load
+  if (!listed) {
+    if (!done) alog("e2: the outboxes on the card could not be listed: tried again in 30 s");
     return;
   }
   done = true;

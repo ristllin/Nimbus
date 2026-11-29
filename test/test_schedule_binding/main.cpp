@@ -26,6 +26,7 @@
 #include "nimbus/harness/plain/schedule_binding.h"
 #include "nimbus/harness/schedule_fire.h"
 #include "nimbus/orch/schedule_tool.h"
+#include "nimbus/orch/tx/capped_card.h"
 #include "nimbus/orch/tx/card_files.h"
 #include "nimbus/orch/unattended_policy.h"
 
@@ -565,6 +566,37 @@ void test_an_owner_reminder_speaks_and_a_setting_is_refused() {
   TEST_ASSERT_EQUAL_STRING("web|feed the cat", dev.sent.back().c_str());
 }
 
+// Lane E2-Z5 G13: with no card, engine 1 still runs routines (from internal flash). Engine 2's no-card tier
+// is a capped store over flash (ruling 130 item 6: routine state at most 64 KB): a routine fires through it,
+// its state and outbox live there, and a write that would pass the cap is refused whole.
+void test_with_no_card_a_routine_runs_from_the_capped_flash_tier() {
+  Device dev;
+  dev.boot();
+  Card flash;
+  tx::CappedCard capped(flash, sch::kStateDir, 64 * 1024);
+  tx::CardTxFiles flashFiles(capped, tx::kCardWriteInternalFloor, sch::kStateDir);
+  plain::HeldStore held{plain::heldFileOn(flashFiles, plain::heldPathFor("web"))};
+  const orch::ToolResult r = call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"name one prime"})");
+  TEST_ASSERT_TRUE(r.success);
+  plain::ScheduleBindingDeps d;
+  d.held = &held;
+  d.routineModel = "claude-haiku-5-5";
+  const sch::FireBinding b = plain::fireBindingFor(*dev.binding, &flashFiles, d);
+  dev.model.push(sp::say("11"));
+  const orch::FireOutcome o = sch::fire(dev.host, orch::LoopFireRequest{idIn(r), std::string(), "web", std::string()}, b,
+                                        dev.platform.nowEpoch());
+  TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());
+  TEST_ASSERT_EQUAL_STRING("web|11", dev.sent.back().c_str());
+  TEST_ASSERT_TRUE(has(flash.files["/mem/routines/" + idIn(r) + ".state"], "11"));
+  TEST_ASSERT_EQUAL(0, (int)dev.card.files.count("/mem/routines/" + idIn(r) + ".state"));   // never the card
+  // The cap: a file that would take the folder past 64 KB is refused whole; one that fits is kept.
+  const std::string big(64 * 1024, 'x');
+  TEST_ASSERT_FALSE(flashFiles.writeWhole("/mem/routines/big.state", big));
+  TEST_ASSERT_EQUAL(0, (int)flash.files.count("/mem/routines/big.state"));
+  TEST_ASSERT_TRUE(flashFiles.writeWhole("/mem/routines/small.state", std::string(1024, 'y')));
+  TEST_ASSERT_TRUE(capped.used() <= 64 * 1024);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
@@ -576,5 +608,6 @@ int main(int, char**) {
   RUN_TEST(test_a_wakeup_runs_its_text_once_under_the_wakeup_row);
   RUN_TEST(test_a_wakeup_runs_in_its_chat_with_the_light_and_its_next_hop);
   RUN_TEST(test_an_owner_reminder_speaks_and_a_setting_is_refused);
+  RUN_TEST(test_with_no_card_a_routine_runs_from_the_capped_flash_tier);
   return UNITY_END();
 }
