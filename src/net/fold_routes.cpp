@@ -46,10 +46,23 @@ void handleStatus(AsyncWebServerRequest* r) {
 void handleRun(AsyncWebServerRequest* r) {
   if (authBlocked(r)) return;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  // Engine 2 summarizes by itself when the conversation grows; there is nothing to run by hand here.
-  r->send(409, "application/json",
-          "{\"error\":\"The new engine writes the summary by itself when the conversation grows.\"}");
-  return;
+  // G92: engine 2 stages the chat's compaction for the turn task (the arena is that task's), as /clear's
+  // handoff; the turn task runs it for a chat the device knows ("" = the conversation it holds).
+  {
+    const std::string chat = r->hasParam("chat") ? std::string(r->getParam("chat")->value().c_str()) : std::string();
+    if (!agent::orchestrator::stageManualFold(chat.c_str())) {
+      r->send(429, "application/json", "{\"error\":\"Other summaries are waiting. Try again in a few minutes.\"}");
+      return;
+    }
+    JsonDocument d;
+    d["ok"] = true;
+    d["queued"] = true;
+    d["chat"] = chat;
+    String body;
+    serializeJson(d, body);
+    r->send(202, "application/json", body);
+    return;
+  }
 #endif
   std::string status;
   // Only a conversation the device knows (it has a fold state, or it is the owner's or
