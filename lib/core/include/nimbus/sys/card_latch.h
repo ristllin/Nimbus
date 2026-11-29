@@ -10,13 +10,15 @@
 // A card that stopped answering made each call wait about 1.5 s for the driver's own
 // timeouts (three tries of 500 ms), so setup took 180 s and a loop pass outlived the
 // 8 s task watchdog on every boot. The latch bounds that:
-//   - after kFailsToClose consecutive calls that fail or take longer than kSlowMs, the
+//   - after kFailsToClose consecutive calls that fail or take longer than kSlowMs, or
+//     kFailsToClose such failures inside kWindowMs whatever succeeded between them, the
 //     latch CLOSES: every later call fails at once, without touching the bus;
 //   - a card that never answered this boot is absent, not faulted (the absent paths
 //     already handle it), so its failures do not count;
-//   - while closed, one probe at most every kProbeEveryMs (the memory system's remount
-//     on the Telegram task asks beginProbe(); the probe's calls pass, the first one that
-//     fails closes the latch again at once), and a probe that answers OPENS it;
+//   - while closed, probes back off: 5, 10, 20 and 40 s apart, then one every
+//     kProbeEveryMs (the memory system's remount on the Telegram task asks beginProbe();
+//     the Rescan SD button probes at once). The probe's calls pass, the first one that
+//     fails closes the latch again at once, and a probe that answers OPENS it;
 //   - holdUntilRestart(): the card faulted before the stores were open, so this boot
 //     runs without it and no probe is made (re-opening it live could write a partly
 //     loaded store over the card's own data).
@@ -33,6 +35,8 @@ class CardLatch {
   static constexpr uint8_t kFailsToClose = 3;
   static constexpr uint32_t kSlowMs = 1000;            // above the SD spec's 500 ms write busy
   static constexpr uint32_t kProbeEveryMs = 60u * 1000u;
+  static constexpr uint32_t kWindowMs = 10u * 1000u;   // longer than the 8 s watchdog
+  static constexpr uint8_t kBackoffSteps = 4;            // 5, 10, 20, 40 s, then kProbeEveryMs
 
   enum class State : uint8_t { Open, Closed, Probing };
 
@@ -53,16 +57,29 @@ class CardLatch {
     }
     if (state_ == State::Probing) { close(nowMs); return; }   // one failure ends a probe
     if (state_ != State::Open || !answered_) return;
-    if (++fails_ >= kFailsToClose) close(nowMs);
+    // The window: the oldest of the last kFailsToClose failures, successes ignored.
+    for (uint8_t i = kFailsToClose - 1; i > 0; i--) failAt_[i] = failAt_[i - 1];
+    failAt_[0] = nowMs;
+    if (windowFails_ < kFailsToClose) windowFails_++;
+    const bool windowFull =
+        windowFails_ >= kFailsToClose && nowMs - failAt_[kFailsToClose - 1] <= kWindowMs;
+    if (++fails_ >= kFailsToClose || windowFull) close(nowMs);
   }
 
-  bool probeDue(uint32_t nowMs) const {
-    return state_ == State::Closed && !held_ && nowMs - lastProbeMs_ >= kProbeEveryMs;
+  // The wait before the next probe: 5 s after the latch closed, doubling to 40 s, then
+  // kProbeEveryMs for a card that stays dead.
+  uint32_t probeGapMs() const {
+    return probes_ >= kBackoffSteps ? kProbeEveryMs : 5000u << probes_;
   }
-  bool beginProbe(uint32_t nowMs) {
-    if (!probeDue(nowMs)) return false;
+  bool probeDue(uint32_t nowMs) const {
+    return state_ == State::Closed && !held_ && nowMs - lastProbeMs_ >= probeGapMs();
+  }
+  // now: the owner's Rescan SD button, which probes at once whatever the schedule.
+  bool beginProbe(uint32_t nowMs, bool now = false) {
+    if (!(now ? state_ == State::Closed && !held_ : probeDue(nowMs))) return false;
     state_ = State::Probing;
     lastProbeMs_ = nowMs;
+    if (probes_ < kBackoffSteps) probes_++;
     return true;
   }
   // The probe's verdict (the remount mounted and a write read back): open, or closed again.
@@ -71,6 +88,7 @@ class CardLatch {
     if (!ok) { close(nowMs); return; }
     state_ = State::Open;
     fails_ = 0;
+    probes_ = 0;   // the next outage starts the schedule again at 5 s
   }
   void holdUntilRestart() { held_ = true; }
 
@@ -79,7 +97,8 @@ class CardLatch {
     if (state_ != State::Closed) closures_++;
     state_ = State::Closed;
     fails_ = 0;
-    lastProbeMs_ = nowMs;   // the first probe waits a full interval
+    windowFails_ = 0;
+    lastProbeMs_ = nowMs;   // the next probe waits its gap from here
   }
 
   State state_ = State::Open;
@@ -88,6 +107,9 @@ class CardLatch {
   uint8_t fails_ = 0;
   uint32_t closures_ = 0;
   uint32_t lastProbeMs_ = 0;
+  uint8_t probes_ = 0;        // probes since the latch last opened (the backoff step)
+  uint8_t windowFails_ = 0;   // failures recorded in failAt_ (up to kFailsToClose)
+  uint32_t failAt_[kFailsToClose] = {};   // newest first
 };
 
 // ---- the device's one latch (thread-safe: the wraps run on every task) -----------
@@ -104,7 +126,7 @@ bool usable();
 bool heldUntilRestart();
 uint32_t closures();
 bool probeDue(uint32_t nowMs);
-bool beginProbe(uint32_t nowMs);
+bool beginProbe(uint32_t nowMs, bool now = false);
 void endProbe(bool ok, uint32_t nowMs);
 void holdUntilRestart();
 CardLatch snapshot();

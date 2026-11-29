@@ -80,10 +80,11 @@ static void test_a_success_resets_the_count_and_a_slow_success_counts_as_failed(
   cardCall();
   g_card.answers = true;
   TEST_ASSERT_TRUE(cardCall());
+  g_now += CardLatch::kWindowMs;   // past the window: only the consecutive count could close it
   g_card.answers = false;
   cardCall();
   cardCall();
-  TEST_ASSERT_TRUE(card::usable());   // never three in a row
+  TEST_ASSERT_TRUE(card::usable());   // never three in a row, never three in the window
   g_card.answers = true;
   g_card.okMs = CardLatch::kSlowMs + 1;   // answers, but past the bound: timed out
   cardCall();
@@ -100,14 +101,14 @@ static void test_a_card_that_never_answered_is_absent_not_faulted() {
 }
 
 // ---- the probe ---------------------------------------------------------------
-static void test_probe_at_most_once_a_minute_and_one_failure_ends_it() {
+static void test_probe_not_before_its_slot_and_one_failure_ends_it() {
   freshCard();
   g_card.answers = false;
   for (int i = 0; i < 3; i++) cardCall();
   const uint32_t closedAt = g_now;
-  TEST_ASSERT_FALSE(card::probeDue(closedAt + CardLatch::kProbeEveryMs - 1));
-  TEST_ASSERT_FALSE(card::beginProbe(closedAt + 30000));
-  g_now = closedAt + CardLatch::kProbeEveryMs;
+  TEST_ASSERT_FALSE(card::probeDue(closedAt + 4999));
+  TEST_ASSERT_FALSE(card::beginProbe(closedAt + 4000));
+  g_now = closedAt + 5000;
   TEST_ASSERT_TRUE(card::beginProbe(g_now));
   TEST_ASSERT_FALSE(card::usable());   // probing is not usable
   const int bus = g_card.busCalls;
@@ -117,8 +118,8 @@ static void test_probe_at_most_once_a_minute_and_one_failure_ends_it() {
   TEST_ASSERT_EQUAL_INT(bus + 1, g_card.busCalls);
   TEST_ASSERT_EQUAL_UINT32(t0 + 1500, g_now);
   card::endProbe(false, g_now);
-  TEST_ASSERT_FALSE(card::probeDue(g_now + CardLatch::kProbeEveryMs - 1));
-  TEST_ASSERT_TRUE(card::probeDue(g_now + CardLatch::kProbeEveryMs));
+  TEST_ASSERT_FALSE(card::probeDue(g_now + 9999));
+  TEST_ASSERT_TRUE(card::probeDue(g_now + 10000));
 }
 
 static void test_a_probe_that_answers_opens_the_latch() {
@@ -262,17 +263,128 @@ static void test_held_rows_written_after_the_card_answers() {
   TEST_ASSERT_TRUE(day.find("row 0") < day.find("row 39"));   // arrival order kept
 }
 
+// ---- failures mixed with successes (coordinator follow-up 1) ----------------------
+// Six failures of 1.5 s with successes between them were 9 s in one pass: three failures
+// inside kWindowMs close the latch whatever lies between them.
+static void test_three_failures_in_the_window_close_even_with_successes_between() {
+  freshCard();
+  const uint32_t p0 = g_now;
+  for (int i = 0; i < 6; i++) {
+    g_card.answers = false;
+    cardCall();
+    g_card.answers = true;
+    cardCall();
+  }
+  TEST_ASSERT_FALSE(card::usable());
+  TEST_ASSERT_TRUE_MESSAGE(g_now - p0 <= 3 * 1500u + 3 * 2u, "a mixed pass spent more than 4.5 s");
+}
+
+// Failures spread wider than the window, each followed by a success, are a card that
+// works: the latch stays open (a slow day, not a dead card).
+static void test_failures_spread_past_the_window_keep_it_open() {
+  freshCard();
+  for (int i = 0; i < 10; i++) {
+    g_card.answers = false;
+    cardCall();
+    g_card.answers = true;
+    cardCall();
+    g_now += CardLatch::kWindowMs;   // the next failure is outside the window
+  }
+  TEST_ASSERT_TRUE(card::usable());
+}
+
+// ---- the probe backs off (coordinator follow-up 2) --------------------------------
+// A card pulled and put back is found again within seconds: probes 5, 10, 20, 40 s apart,
+// then once a minute for a card that stays dead.
+static void test_probe_backs_off_5_10_20_40_then_60() {
+  freshCard();
+  g_card.answers = false;
+  for (int i = 0; i < 3; i++) cardCall();
+  const uint32_t gaps[] = {5000, 10000, 20000, 40000, 60000, 60000, 60000};
+  for (uint32_t gap : gaps) {
+    const uint32_t from = g_now;
+    TEST_ASSERT_FALSE(card::probeDue(from + gap - 1));
+    TEST_ASSERT_TRUE(card::probeDue(from + gap));
+    g_now = from + gap;
+    TEST_ASSERT_TRUE(card::beginProbe(g_now));
+    cardCall();   // fails: closes again and costs one 1.5 s call
+    card::endProbe(false, g_now);
+  }
+}
+
+// A re-inserted card is back at the first probe, and the next outage starts the schedule
+// again at 5 s.
+static void test_reinserted_card_back_within_seconds_and_schedule_restarts() {
+  freshCard();
+  g_card.answers = false;
+  for (int i = 0; i < 3; i++) cardCall();
+  g_card.answers = true;
+  g_now += 5000;
+  TEST_ASSERT_TRUE(card::beginProbe(g_now));
+  TEST_ASSERT_TRUE(cardCall());
+  card::endProbe(true, g_now);
+  TEST_ASSERT_TRUE(card::usable());
+  g_card.answers = false;
+  for (int i = 0; i < 3; i++) cardCall();
+  TEST_ASSERT_FALSE(card::probeDue(g_now + 4999));
+  TEST_ASSERT_TRUE(card::probeDue(g_now + 5000));
+}
+
+// The Rescan SD button probes at once, whatever the schedule (never while held).
+static void test_rescan_probes_at_once() {
+  freshCard();
+  g_card.answers = false;
+  for (int i = 0; i < 3; i++) cardCall();
+  TEST_ASSERT_FALSE(card::probeDue(g_now));
+  TEST_ASSERT_TRUE(card::beginProbe(g_now, /*now=*/true));
+  card::endProbe(false, g_now);
+  card::holdUntilRestart();
+  TEST_ASSERT_FALSE(card::beginProbe(g_now, /*now=*/true));
+}
+
+// Dead-card cost: each gap runs from the end of the last failed probe (1.5 s each), so the
+// probes start about 5, 16.5 and 38 s after the latch closes (three 1.5 s calls in the first
+// minute), the fourth about 80 s, then one a minute (one 1.5 s call a minute, steady state).
+static void test_dead_card_cost_per_minute() {
+  freshCard();
+  g_card.answers = false;
+  for (int i = 0; i < 3; i++) cardCall();
+  const uint32_t closed = g_now;
+  std::vector<uint32_t> at;
+  for (uint32_t t = closed; t < closed + 10u * 60u * 1000u; t += 250) {
+    if (!card::probeDue(t)) continue;
+    g_now = t;
+    card::beginProbe(t);
+    cardCall();
+    card::endProbe(false, g_now);
+    at.push_back(t - closed);
+    t = g_now;
+  }
+  TEST_ASSERT_TRUE(at.size() >= 6);
+  TEST_ASSERT_EQUAL_UINT32(5000, at[0]);
+  TEST_ASSERT_TRUE(at[1] >= 15000 && at[1] < 17000);
+  TEST_ASSERT_TRUE(at[2] >= 35000 && at[2] < 40000);
+  TEST_ASSERT_TRUE(at[3] >= 75000);   // the fourth falls outside the first minute
+  for (size_t i = 5; i < at.size(); i++) TEST_ASSERT_TRUE(at[i] - at[i - 1] >= 60000);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_closes_after_three_failures_then_refuses_without_the_bus);
   RUN_TEST(test_a_success_resets_the_count_and_a_slow_success_counts_as_failed);
   RUN_TEST(test_a_card_that_never_answered_is_absent_not_faulted);
-  RUN_TEST(test_probe_at_most_once_a_minute_and_one_failure_ends_it);
+  RUN_TEST(test_probe_not_before_its_slot_and_one_failure_ends_it);
   RUN_TEST(test_a_probe_that_answers_opens_the_latch);
   RUN_TEST(test_held_until_restart_never_probes);
   RUN_TEST(test_time_bounds_setup_and_loop_pass);
   RUN_TEST(test_worst_loop_pass_under_the_watchdog);
   RUN_TEST(test_inject_fail_and_stall);
   RUN_TEST(test_held_rows_written_after_the_card_answers);
+  RUN_TEST(test_three_failures_in_the_window_close_even_with_successes_between);
+  RUN_TEST(test_failures_spread_past_the_window_keep_it_open);
+  RUN_TEST(test_probe_backs_off_5_10_20_40_then_60);
+  RUN_TEST(test_reinserted_card_back_within_seconds_and_schedule_restarts);
+  RUN_TEST(test_rescan_probes_at_once);
+  RUN_TEST(test_dead_card_cost_per_minute);
   return UNITY_END();
 }

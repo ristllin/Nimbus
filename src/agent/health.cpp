@@ -195,7 +195,7 @@ std::string reportJson(const Env& env) {
       rows[n++] = {"sd_card", "microSD card", kDegraded,
                    nimbus::card::heldUntilRestart()
                        ? String("not answering (memory runs on flash until a restart)")
-                       : String("not answering (checked again every minute)")};
+                       : String("not answering (checked again within a minute)")};
     else
       rows[n++] = {"sd_card", "microSD card",
                    mounted ? kOk : kAbsent,

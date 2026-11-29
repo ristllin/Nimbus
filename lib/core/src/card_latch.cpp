@@ -37,7 +37,7 @@ bool usable() { std::lock_guard<std::mutex> lk(g_mx); return g_latch.usable(); }
 bool heldUntilRestart() { std::lock_guard<std::mutex> lk(g_mx); return g_latch.heldUntilRestart(); }
 uint32_t closures() { std::lock_guard<std::mutex> lk(g_mx); return g_latch.closures(); }
 bool probeDue(uint32_t nowMs) { std::lock_guard<std::mutex> lk(g_mx); return g_latch.probeDue(nowMs); }
-bool beginProbe(uint32_t nowMs) { std::lock_guard<std::mutex> lk(g_mx); return g_latch.beginProbe(nowMs); }
+bool beginProbe(uint32_t nowMs, bool now) { std::lock_guard<std::mutex> lk(g_mx); return g_latch.beginProbe(nowMs, now); }
 void endProbe(bool ok, uint32_t nowMs) { std::lock_guard<std::mutex> lk(g_mx); g_latch.endProbe(ok, nowMs); }
 void holdUntilRestart() { std::lock_guard<std::mutex> lk(g_mx); g_latch.holdUntilRestart(); }
 CardLatch snapshot() { std::lock_guard<std::mutex> lk(g_mx); return g_latch; }

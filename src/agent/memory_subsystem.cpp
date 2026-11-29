@@ -1998,9 +1998,9 @@ bool promoteSd() {
   // loop) a busy lock answers "not promoted" instead of waiting (loop_guard.h).
   LoopLock g;
   if (!g) return false;
-  // E2-Z10: a closed card latch is tried at most once a minute (this is that probe).
+  // E2-Z10: the owner's Rescan SD probes a closed card latch at once (never while held).
   const bool probe = !nimbus::card::usable();
-  if (probe && !nimbus::card::beginProbe(millis())) return false;
+  if (probe && !nimbus::card::beginProbe(millis(), /*now=*/true)) return false;
   // Attempt a real re-mount first (a physical pull leaves stale handles); then a
   // write probe confirms the card answers before we clear the latch. end() clears
   // the driver's idempotent "already mounted" latch so begin() actually re-probes
@@ -2123,8 +2123,8 @@ static bool remountLostCard() {
 }
 
 // One remount attempt while the card is lost. With the card latch closed (E2-Z10) the
-// remount is the latch's once-a-minute probe: its first failing card call closes the
-// latch again at once, so it costs one driver timeout at most.
+// remount is the latch's probe (5, 10, 20, 40 s apart, then once a minute): its first
+// failing card call closes the latch again at once, so it costs one driver timeout at most.
 static void remountStep(uint32_t now) {
   if (!nimbus::card::usable()) {
     if (roomForDriverSetup() && nimbus::card::beginProbe(now))
