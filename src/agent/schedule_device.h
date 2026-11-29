@@ -19,7 +19,10 @@ using ChatFn = std::function<std::string()>;
 // Register `schedule` (the manifest's description and schema, plain::toolDecl) on the device's
 // registry. `origin` reads the running turn (RB-I2's engine binding); null reads as unattended: a
 // call may list and set a reminder, nothing else, until the engine binds it. `chat` null: "".
-void registerSchedule(nimbus::orch::ToolRegistry& reg, nimbus::orch::notes::OriginFn origin, ChatFn chat);
+// `hops` (G07): the hop of the wake-up turn in flight (0 outside one); null: 0.
+using HopsFn = std::function<uint8_t()>;
+void registerSchedule(nimbus::orch::ToolRegistry& reg, nimbus::orch::notes::OriginFn origin, ChatFn chat,
+                      HopsFn hops = nullptr);
 
 // The loops subsystem's fire hook on engine 2 (RB-I1 installs it in loops::begin): a reminder
 // delivers its text through `b.owner` with no model call; a routine runs through `b.run`

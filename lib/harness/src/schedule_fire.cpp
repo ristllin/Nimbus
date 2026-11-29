@@ -154,6 +154,19 @@ FireOutcome fireRoutine(Host& host, const LoopRecord& rec, const Extra* e, const
   return o;
 }
 
+// G07, G50: the turn of a wake-up or an owner's reminder in its chat.
+ChatFire chatFire(const LoopRecord& rec, const Extra* e, Kind kind, const std::string& chatId, const FireBinding& b,
+                  uint64_t now) {
+  ChatFire f;
+  f.id = rec.id;
+  f.chatId = chatId;
+  f.text = plain::routineInputText(routineFire(rec, e, {}, now, false), b.tzMinutes, b.dayStartMin);
+  f.cls = kind == Kind::Wakeup ? TurnClass::Wakeup : TurnClass::Reminder;
+  f.hops = kind == Kind::Wakeup ? (uint8_t)((e ? e->hops : 0) + 1) : 0;
+  f.at = now;
+  return f;
+}
+
 }  // namespace
 
 // ---- state --------------------------------------------------------------------------------------
@@ -247,7 +260,14 @@ FireOutcome fire(Host& host, const LoopFireRequest& req, const FireBinding& b, u
     return o;
   }
   const Extra* e = findExtra(extras, rec.id);
-  if (kindOf(rec, e) == Kind::Reminder) return fireReminder(b, rec, req.chatId.empty() ? rec.chatId : req.chatId, now);
+  const Kind kind = kindOf(rec, e);
+  const std::string chatId = req.chatId.empty() ? rec.chatId : req.chatId;
+  const bool ownerReminder = kind == Kind::Reminder && rec.createdBy == CreatedBy::Owner;
+  if (b.inChat && (kind == Kind::Wakeup || ownerReminder)) {
+    const FireOutcome o = b.inChat(chatFire(rec, e, kind, chatId, b, now));
+    if (kind == Kind::Wakeup || o.answered) return o;
+  }
+  if (kind == Kind::Reminder) return fireReminder(b, rec, chatId, now);
   return fireRoutine(host, rec, e, b, now);
 }
 

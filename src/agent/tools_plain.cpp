@@ -82,7 +82,9 @@ void registerWebSearch(orch::ToolRegistry& reg) {
 // unattended outside a turn.
 nimbus::orch::notes::Origin turnOrigin() {
   if (!orchestrator::turnInFlight()) return nimbus::orch::notes::Origin::Unattended;
-  return outsideThisTurn() ? nimbus::orch::notes::Origin::Tainted : nimbus::orch::notes::Origin::Attended;
+  if (outsideThisTurn()) return nimbus::orch::notes::Origin::Tainted;
+  // G07: a turn no person wrote (a wake-up, a reminder, a report) is never attended.
+  return orchestrator::inScheduledTurn() ? nimbus::orch::notes::Origin::Unattended : nimbus::orch::notes::Origin::Attended;
 }
 
 // The chat of the running turn (where an entry it makes delivers); "" outside a turn (the owner default).
@@ -115,7 +117,7 @@ bool takeOutsideCall() {
 // and an entry delivers to the chat of the turn that made it.
 void registerMemoryFamilies(nimbus::orch::ToolRegistry& reg, const nimbus::orch::MemoryContext& ctx) {
   notesdev::registerNote(reg, turnOrigin);
-  scheduledev::registerSchedule(reg, turnOrigin, turnChat);
+  scheduledev::registerSchedule(reg, turnOrigin, turnChat, [] { return orchestrator::unattendedFacts().hops; });
   filetoolsdev::registerFileTools(reg);
   nimbus::orch::registerCalcTool(reg);
   registerWebSearch(reg);

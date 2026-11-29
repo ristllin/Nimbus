@@ -27,6 +27,7 @@
 #include "nimbus/harness/schedule_fire.h"
 #include "nimbus/orch/schedule_tool.h"
 #include "nimbus/orch/tx/card_files.h"
+#include "nimbus/orch/unattended_policy.h"
 
 namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
@@ -197,7 +198,56 @@ struct Device {
     d.grants = grants;
     d.routineModel = "claude-haiku-5-5";
     d.fired = [this](const plain::FireReport&) { ++fires; };
-    return plain::fireBindingFor(*binding, &routineFiles, d);
+    sch::FireBinding b = plain::fireBindingFor(*binding, &routineFiles, d);
+    if (chatTurns) b.inChat = [this](const sch::ChatFire& f) { return chatTurn(f); };
+    return b;
+  }
+  // G07: the device's turn of a wake-up in its chat (orchestrator_plain.cpp wakeTurn): the chat's own
+  // binding, the fire's class for the turn (the access seam reads it), its reply an ordinary reply.
+  orch::FireOutcome chatTurn(const sch::ChatFire& f) {
+    facts = orch::UnattendedFacts{};
+    facts.cls = f.cls;
+    facts.hops = f.hops;
+    plain::ChatMessage msg;
+    msg.trigger = plain::Trigger::Routine;
+    msg.text = f.text;
+    plain::TurnOutcome out;
+    const plain::Status st = binding->turn(msg, out);
+    facts = orch::UnattendedFacts{};
+    orch::FireOutcome o;
+    o.ok = st.ok();
+    o.answered = out.delivered;
+    o.detail = out.text;
+    return o;
+  }
+  // The device's tools for the wake-up cases: each records its call; every call passes the policy
+  // row of the turn in flight with its arguments (memory_subsystem.cpp's seam, unattendedRefusal).
+  void wakeTools() {
+    const auto rec = [this](const char* name) {
+      return [this, name](ArduinoJson::JsonObjectConst a, const orch::Principal&) {
+        std::string args;
+        serializeJson(a, args);
+        ran.push_back(std::string(name) + " " + args);
+        return orch::ToolResult::ok("done");
+      };
+    };
+    const char* schema = R"({"type":"object"})";
+    for (const char* n : {"read_file", "write_file", "device_control", "speak", "skill_save"}) reg.add(n, "A tool.", rec(n), schema);
+    reg.add("schedule", "Schedule.",
+            [this](ArduinoJson::JsonObjectConst a, const orch::Principal&) {
+              sch::CallCtx ctx;
+              ctx.origin = facts.cls == orch::TurnClass::Attended ? orch::notes::Origin::Attended : orch::notes::Origin::Unattended;
+              ctx.hops = facts.hops;
+              ctx.chatId = "web";
+              return sch::call(host, a, ctx);
+            },
+            schema);
+    orch::registerMore(reg);
+    reg.setAccessResolver([this](const std::string& name, ArduinoJson::JsonObjectConst a, const orch::Principal&) {
+      const std::string r = orch::unattendedRefusal(facts, name, a);
+      return r.empty() ? orch::ToolRegistry::Verdict::allow() : orch::ToolRegistry::Verdict::deny(r);
+    });
+    chatTurns = true;
   }
   orch::FireOutcome fire(const std::string& id, bool withOutbox = true) {
     return sch::fire(host, orch::LoopFireRequest{id, std::string(), "web", std::string()}, fireBinding(withOutbox),
@@ -223,6 +273,9 @@ struct Device {
   std::vector<std::string> sent;
   int fires = 0;
   bool grants = false;   // the owner's "/loop grants on"
+  bool chatTurns = false;          // G07: wake-ups and owner reminders as turns in the chat
+  orch::UnattendedFacts facts;     // the turn in flight (attended outside a fire)
+  std::vector<std::string> ran;    // the wake-up tools' calls, "name args"
 };
 
 orch::ToolResult call(MemHost& h, const std::string& json, bool owner = false) {
@@ -429,6 +482,59 @@ void test_a_wakeup_runs_its_text_once_under_the_wakeup_row() {
   TEST_ASSERT_EQUAL_STRING("max 4 wakeups", fifth.error.c_str());
 }
 
+// Lane E2-Z5 G07: engine 1 runs a wake-up in the chat it was set from (its conversation, recall and
+// reply there) under the Wakeup policy row: reads, the light and speech, and its next hop. Red before
+// the lane: the wake-up ran isolated on read_file alone and could set no wake-up.
+void test_a_wakeup_runs_in_its_chat_with_the_light_and_its_next_hop() {
+  Device dev;
+  dev.wakeTools();
+  dev.boot();
+  // The owner, in chat: the assistant sets the wake-up.
+  dev.model.push(sp::call("schedule", R"({"op":"create","kind":"wakeup","when":"2026-11-17 12:30","text":"do what the owner asked for 12:30"})"));
+  dev.model.push(sp::say("Set for 12:30."));
+  plain::ChatMessage m;
+  m.text = "turn the lights off at 12:30, the code word is PELICAN";
+  plain::TurnOutcome out;
+  TEST_ASSERT_TRUE(dev.binding->turn(m, out).ok());
+  TEST_ASSERT_EQUAL(1, (int)dev.host.loops.size());
+  const std::string id = dev.host.loops[0].id;
+  // The fire: the chat's own turn; the light goes off, a write is refused, the next hop is set.
+  dev.model.push(sp::call("more", R"({"name":"device_control","args":{"action":{"type":"lights","value":"off"}}})"));
+  dev.model.push(sp::call("write_file", R"({"path":"x.md","content":"x"})"));
+  dev.model.push(sp::call("schedule", R"({"op":"create","kind":"wakeup","when":"2026-11-17 13:30","text":"check the lights"})"));
+  dev.model.push(sp::say("Lights are off. PELICAN noted."));
+  const size_t before = dev.model.requests().size();
+  const orch::FireOutcome o = dev.fire(id);
+  TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());
+  TEST_ASSERT_TRUE(o.answered);
+  TEST_ASSERT_TRUE(dev.model.requests().size() > before);
+  const std::string& body = dev.model.requests()[before].body;
+  TEST_ASSERT_TRUE_MESSAGE(has(body, "PELICAN"), "the wake-up's request carries the chat's conversation");
+  TEST_ASSERT_TRUE(has(body, "do what the owner asked for 12:30"));
+  TEST_ASSERT_TRUE(has(body, "claude-sonnet-5-5"));   // the chat's own head
+  TEST_ASSERT_EQUAL(1, (int)dev.ran.size());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.ran[0], "device_control") && has(dev.ran[0], "off"), dev.ran[0].c_str());
+  TEST_ASSERT_EQUAL(2, (int)dev.host.loops.size());   // the next hop
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.host.sidecarFile, "\"hops\":1"), dev.host.sidecarFile.c_str());
+  TEST_ASSERT_EQUAL_STRING("web|Lights are off. PELICAN noted.", dev.sent.back().c_str());
+  TEST_ASSERT_EQUAL(0, dev.fires);   // no isolated routine ran
+  // The chain: a wake-up's turn at hop 1 or 2 sets its next; at hop 3, after outside content or from a
+  // turn that is no wake-up's, none (the ruling's three hops without an attended message).
+  JsonDocument d;
+  deserializeJson(d, R"({"op":"create","kind":"wakeup","when":"2026-11-17 14:30","text":"again"})");
+  sch::CallCtx ctx;
+  ctx.origin = orch::notes::Origin::Unattended;
+  ctx.hops = 2;
+  TEST_ASSERT_TRUE(sch::call(dev.host, d.as<JsonObjectConst>(), ctx).success);
+  for (uint8_t hops : {0, 3}) {
+    ctx.hops = hops;
+    TEST_ASSERT_FALSE(sch::call(dev.host, d.as<JsonObjectConst>(), ctx).success);
+  }
+  ctx.hops = 1;
+  ctx.origin = orch::notes::Origin::Tainted;
+  TEST_ASSERT_FALSE(sch::call(dev.host, d.as<JsonObjectConst>(), ctx).success);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
@@ -438,5 +544,6 @@ int main(int, char**) {
   RUN_TEST(test_remind_makes_the_owners_record_approved_even_with_ask_first);
   RUN_TEST(test_with_no_outbox_a_routine_is_skipped_and_a_reminder_still_goes);
   RUN_TEST(test_a_wakeup_runs_its_text_once_under_the_wakeup_row);
+  RUN_TEST(test_a_wakeup_runs_in_its_chat_with_the_light_and_its_next_hop);
   return UNITY_END();
 }

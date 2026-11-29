@@ -77,18 +77,19 @@ sch::Host& host() { return deviceHost(); }
 
 void forget(const std::string& id) { deviceHost().forgetState(id); }
 
-void registerSchedule(orch::ToolRegistry& reg, orch::notes::OriginFn origin, ChatFn chat) {
+void registerSchedule(orch::ToolRegistry& reg, orch::notes::OriginFn origin, ChatFn chat, HopsFn hops) {
   const auto* decl = agent::plain::toolDecl("schedule");
   if (!decl) return;
   orch::notes::OriginFn from =
       origin ? std::move(origin) : orch::notes::OriginFn([] { return orch::notes::Origin::Unattended; });
   reg.add(
       "schedule", decl->description,
-      [from, chat](ArduinoJson::JsonObjectConst args, const orch::Principal&) {
+      [from, chat, hops](ArduinoJson::JsonObjectConst args, const orch::Principal&) {
         const PsramFirstScope psram;
         sch::CallCtx ctx;
         ctx.origin = from();
         ctx.chatId = chat ? chat() : std::string();
+        ctx.hops = hops ? hops() : 0;   // G07: a wake-up's turn sets its next hop
         return sch::call(deviceHost(), args, ctx);   // a refused allocation is its error result
       },
       agent::plain::declSchema(*decl, false));

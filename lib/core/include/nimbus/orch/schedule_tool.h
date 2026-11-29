@@ -18,7 +18,7 @@
 // fields engine 1 does not know live in the sidecar /data/loops2.json, keyed by loop id (the old
 // writer drops unknown fields). The sidecar format, version 1 ("loops2"):
 //   {"v":1,"loops":[{"id":"lp1a2b3c","kind":"reminder"|"routine"|"wakeup","tools":["..."],"paths":["..."],
-//                    "holdS":0,"outsideAt":[<epoch>,...]}]}
+//                    "holdS":0,"outsideAt":[<epoch>,...],"hops":0}]}
 // An id with no sidecar entry is an old record (kindOf). An entry whose id is not in loops.json
 // is an orphan: ignored on load, dropped on the next write. Write order: a create or update writes
 // the sidecar first and loops.json second; a delete writes loops.json first. A cut between the two
@@ -45,7 +45,7 @@ enum class Kind : uint8_t { Reminder = 0, Routine = 1, Wakeup = 2 };
 // content (plain_unattended.cpp). The tool's words and result lines live in orch_schedule_tool.cpp.
 namespace store {
 inline constexpr char kV[] = "v", kLoops[] = "loops", kTools[] = "tools", kPaths[] = "paths", kHoldS[] = "holdS",
-                      kOutsideAt[] = "outsideAt";
+                      kOutsideAt[] = "outsideAt", kHops[] = "hops";
 inline constexpr char kStateExt[] = ".state", kTmpExt[] = ".tmp";
 inline constexpr char kOutsideEvent[] = "change:outside";
 inline constexpr char kNoCard[] = "no card";   // a routine's lastErr when it could not run for want of a card
@@ -61,6 +61,7 @@ struct Extra {
   std::vector<std::string> paths;    // the files it may write (none by default)
   uint32_t holdS = 0;                // a held note's expiry; 0: plain::kHeldNoteExpiryS
   std::vector<uint64_t> outsideAt;   // fire times of state outputs from a fire that read outside content
+  uint8_t hops = 0;                  // a wake-up set by a wake-up's turn: that turn's hop (G07); 0 from an attended turn
 };
 
 std::string dumpSidecar(const std::vector<Extra>& extras);
@@ -123,10 +124,14 @@ struct CallCtx {
   // The owner's own command (/remind, lane E2-SCHED): the record is createdBy Owner and approved,
   // as engine 1's /remind makes it. Only an attended call may set it.
   bool owner = false;
+  // G07: the hop of the wake-up turn that calls (UnattendedFacts::hops; 0 outside one). An unattended
+  // turn may set a wake-up only from a wake-up's own turn, below kMaxWakeHops and with no outside content.
+  uint8_t hops = 0;
 };
 
 // One `schedule` call: op create | update | delete | list; kind reminder | routine | wakeup; id, when, text,
-// every. An attended turn may do all of it; any other origin may list and create a reminder only.
+// every. An attended turn may do all of it; any other origin may list and create a reminder, and a
+// wake-up's own turn its next wake-up (CallCtx::hops).
 ToolResult call(Host& host, ArduinoJson::JsonObjectConst args, const CallCtx& ctx);
 
 // ---- fires (nimbus/harness/schedule_fire.h) --------------------------------------------------------

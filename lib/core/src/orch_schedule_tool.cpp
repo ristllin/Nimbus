@@ -8,6 +8,7 @@
 #include <cstring>
 #include <new>
 
+#include "nimbus/orch/unattended_policy.h"   // kMaxWakeHops (G07)
 #include "nimbus/utf8.h"
 
 namespace nimbus {
@@ -170,6 +171,7 @@ bool readExtra(JsonObjectConst o, Extra& e) {
   e.tools = getStrings(o, kTools);
   e.paths = getStrings(o, kPaths);
   e.holdS = o[kHoldS] | 0u;
+  e.hops = (uint8_t)(o[kHops] | 0u);
   for (JsonVariantConst x : o[kOutsideAt].as<JsonArrayConst>()) e.outsideAt.push_back(x | 0ull);
   return true;
 }
@@ -308,6 +310,7 @@ struct Call {
     Extra e;
     e.id = l.id;
     e.kind = kind;
+    e.hops = ctx.origin == notes::Origin::Attended ? 0 : ctx.hops;   // G07: the chain the next hop continues
     extras.erase(std::remove_if(extras.begin(), extras.end(), [&](const Extra& x) { return x.id == e.id; }), extras.end());
     extras.push_back(e);
     std::vector<LoopRecord> next = *live;
@@ -392,11 +395,14 @@ struct Call {
   }
 };
 
-// A turn no person started may list and set a reminder, nothing else.
+// A turn no person started may list and set a reminder; a wake-up's own turn may set its next hop
+// (G07: at most kMaxWakeHops without an attended message, none after outside content).
 bool mayRun(JsonObjectConst a, const CallCtx& ctx) {
   if (ctx.origin == notes::Origin::Attended) return true;
   const Op op = opOf(a);
-  return op == Op::List || (op == Op::Create && kindArg(a) == 1);
+  if (op == Op::List || (op == Op::Create && kindArg(a) == 1)) return true;
+  return op == Op::Create && kindArg(a) == (int)Kind::Wakeup + 1 && ctx.origin == notes::Origin::Unattended &&
+         ctx.hops >= 1 && ctx.hops < kMaxWakeHops;
 }
 
 }  // namespace
@@ -413,6 +419,7 @@ std::string dumpSidecar(const std::vector<Extra>& extras) {
     putStrings(o, kTools, e.tools);
     putStrings(o, kPaths, e.paths);
     if (e.holdS) o[kHoldS] = e.holdS;
+    if (e.hops) o[kHops] = e.hops;
     if (!e.outsideAt.empty()) {
       JsonArray m = o[kOutsideAt].to<JsonArray>();
       for (uint64_t at : e.outsideAt) m.add(at);

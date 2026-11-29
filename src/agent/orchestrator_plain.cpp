@@ -192,6 +192,10 @@ String                s_turnChat;        // turn task only, as engine 1's curren
 // the action rules then refuse files, memory, schedules, the light and speech, settings and the owner's
 // tool servers (ruling 76), and a send carries only a file the results saved (s_reportArtifacts).
 std::atomic<bool>     s_reportTurn{false};
+// Lane E2-Z5 G07, G50: a wake-up's or an owner reminder's turn in its chat runs as engine 1's fire class
+// (TurnClass::Wakeup or Reminder, the wake-up's hop): the same seams as a report turn read it.
+std::atomic<bool>     s_fireTurn{false};
+nimbus::orch::UnattendedFacts s_fireFacts;   // turn task only
 std::atomic<uint32_t> s_turnArcSinceMs{0};   // G107: when this turn lit the head arc (0: no turn's arc)
 std::vector<std::string> s_reportArtifacts;   // turn task only
 
@@ -1001,7 +1005,8 @@ const char* channelOf(const String& chatId) {
 // is closed at the chat's next boot without a resume (plain/resume.h), its report already stored.
 void journalTurn(const String& chatId, const plain::ChatMessage& msg) {
   const char* head = !msg.parts.empty() ? "[image]" : !msg.stored.empty() ? "[file]" : "";
-  const int source = msg.trigger == plain::Trigger::AgentResult ? nimbus::orch::kTurnSourceSynthesis
+  const bool unattended = msg.trigger == plain::Trigger::AgentResult || msg.trigger == plain::Trigger::Routine;
+  const int source = unattended                                   ? nimbus::orch::kTurnSourceSynthesis
                      : chatId == "serial"                        ? nimbus::orch::kTurnSourceSerial
                                                                  : nimbus::orch::kTurnSourceOwner;
   nimbus::crash::turnStarted(source, chatId.c_str(), head);
@@ -1131,7 +1136,8 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   journalTurn(chatId, msg);
   // G48: a person's message starts its chat's run, and the turn's spawns are attended ones in it (engine 1's
   // noteWrote and runTurn); a report turn's origin is deliverReports' (one wave of the results' run).
-  if (g_jobs && msg.trigger != plain::Trigger::AgentResult) plain::beginPersonRun(*g_jobs, chatId.c_str());
+  const bool person = msg.trigger != plain::Trigger::AgentResult && msg.trigger != plain::Trigger::Routine;
+  if (g_jobs && person) plain::beginPersonRun(*g_jobs, chatId.c_str());
   engineSetHeadArc(true);   // E2-P-TOOLS: the ring shows the turn working, as engine 1's TurnGuard does
   s_turnArcSinceMs.store(millis() | 1u, std::memory_order_relaxed);   // G107: the reaper's clock
   // E2-REP4: photos by file id where the uploader serves the head (the route still checks the table).
@@ -1809,6 +1815,35 @@ bool routineHeld(sch::Kind kind, const String& host, nimbus::orch::FireOutcome& 
   return true;
 }
 
+// G07, G50: a wake-up's or an owner reminder's turn in its chat (engine 1 runs it there, with the chat's
+// conversation): its device note, the class of its fire for the seams, its reply an ordinary reply.
+nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat, const sch::ChatFire& f, bool standIn) {
+  nimbus::orch::FireOutcome o;
+  plain::ChatMessage msg;
+  msg.trigger = plain::Trigger::Routine;
+  msg.standIn = standIn;
+  msg.text = f.text;
+  msg.ch = channelOf(chat);
+  msg.tzMinutes = tzNow();
+  s_fireFacts = nimbus::orch::UnattendedFacts{};
+  s_fireFacts.cls = f.cls;
+  s_fireFacts.hops = f.hops;
+  plain::Status st = plain::Status::success();
+  s_inTurn.store(true, std::memory_order_relaxed);
+  s_turnChat = chat;
+  s_fireTurn.store(true, std::memory_order_relaxed);
+  o.answered = turnFor(b, chat, msg, &st);
+  s_fireTurn.store(false, std::memory_order_relaxed);
+  s_fireFacts = nimbus::orch::UnattendedFacts{};
+  s_turns.fetch_add(1, std::memory_order_relaxed);
+  s_turnChat = String();
+  s_inTurn.store(false, std::memory_order_relaxed);
+  o.ok = st.ok();
+  o.detail = std::to_string((unsigned long)time(nullptr));
+  if (!o.ok) o.error = std::string(nimbus::orch::tx::errSlug(st.err)) + ' ' + (st.where ? st.where : "");
+  return o;
+}
+
 // G48: engine 1's spawn origin of a routine (engine.cpp runTurn, ruling 76 item 7): unattended, no attach
 // and no owner project; with the owner's switch on it may start sub-agents in its own run (the caps of
 // ruling 80), otherwise in none (refused).
@@ -1870,6 +1905,15 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
                              (uint32_t)millis());
     };
     fb = plain::fireBindingFor(*b, memory::haveSd() ? &txdev::cardRoutineFiles() : nullptr, d);
+    // G07, G50: a wake-up, and an owner's reminder while its head can answer, is a turn in its chat; a
+    // reminder whose head is held sends its stored text (fire: no inChat answer).
+    nimbus::orch::FireOutcome probe;
+    bool reminderStandIn = false;
+    const bool turnOk = kind != sch::Kind::Reminder || (!refusalFor(host) && !routineHeld(sch::Kind::Wakeup, host, probe, reminderStandIn));
+    if (turnOk) {
+      const bool si = kind == sch::Kind::Reminder ? reminderStandIn : standIn;
+      fb.inChat = [b, chat, si](const sch::ChatFire& f) { return chatFireTurn(*b, chat, f, si); };
+    }
   } else {
     bareBinding(fb, chatId);
   }
@@ -2374,7 +2418,9 @@ String lastInstructions() { return String(); }
 
 // ---- the turn in flight -----------------------------------------------------
 
-bool inScheduledTurn() { return s_reportTurn.load(std::memory_order_relaxed); }
+bool inScheduledTurn() {
+  return s_reportTurn.load(std::memory_order_relaxed) || s_fireTurn.load(std::memory_order_relaxed);
+}
 bool turnReadOutsideContent() { return false; }
 bool telegramForTurn() { return false; }
 // G90: engine 1's rule (engine.cpp turnFileSend_): a file send can land in a chat on a turn whose answer
@@ -2386,8 +2432,8 @@ bool fileSendForTurn() {
          (localChat(s_turnChat) || telegramDeliverable(std::string()));
 }
 nimbus::orch::UnattendedFacts unattendedFacts() {
-  return s_reportTurn.load(std::memory_order_relaxed) ? plain::reportTurnFacts(&s_reportArtifacts)
-                                                      : nimbus::orch::UnattendedFacts{};
+  if (s_reportTurn.load(std::memory_order_relaxed)) return plain::reportTurnFacts(&s_reportArtifacts);
+  return s_fireTurn.load(std::memory_order_relaxed) ? s_fireFacts : nimbus::orch::UnattendedFacts{};
 }
 String currentChat() { return s_turnChat; }
 void noteTurnSpoke() {}
