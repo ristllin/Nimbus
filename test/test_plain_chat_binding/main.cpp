@@ -3241,6 +3241,43 @@ static void test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_
   TEST_ASSERT_EQUAL_STRING("remind me to check the bike tyre some time|Noted the tyre.", seen[0].c_str());
 }
 
+// G12: engine 2's own stored settings reach the attended turn (its round ceiling) and /budget (the recent part
+// and the summary budget compaction keeps); the engine-1 round limit of 1 to 8 does not lower it (ruling 130
+// item 5). Counter-test: with no settings a turn runs past 8 rounds.
+static int roundsRun(bool withSettings) {
+  Device dev;
+  dev.reg.add("calc", "Exact decimal arithmetic.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    return nimbus::orch::ToolResult::ok("4");
+  }, R"({"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"]})");
+  dev.moreCfg = [](plain::ChatBindingConfig& c) { c.storedRounds = 4; };
+  if (withSettings)
+    dev.moreDeps = [](plain::ChatBindingDeps& d) {
+      d.e2Settings = [] {
+        tx::EngineSettings s;
+        s.maxRounds = 8;
+        s.recentTokens = 3000;
+        s.summaryTokens = 2000;
+        return s;
+      };
+    };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (int i = 0; i < 12; ++i)
+    dev.model.push(sp::calls({{"calc", "{\"expression\":\"2+" + std::to_string(i) + "\"}", ""}}));
+  dev.model.push(sp::say("Done."));
+  (void)dev.say("add it up many times");
+  plain::BudgetView v;
+  TEST_ASSERT_TRUE(dev.binding->budgetView(v).ok());
+  TEST_ASSERT_EQUAL(withSettings ? 8 : 64, (int)v.maxRounds);
+  if (withSettings) TEST_ASSERT_EQUAL(3000u, v.recentPartTokens);
+  if (withSettings) TEST_ASSERT_EQUAL(2000u, v.summaryBudgetTokens);
+  return (int)dev.model.requests().size();
+}
+static void test_z6_g12_the_stored_e2_settings_reach_the_turn_ceiling_and_the_budget_view() {
+  const int bounded = roundsRun(true), open = roundsRun(false);
+  TEST_ASSERT_TRUE_MESSAGE(bounded <= 9, std::to_string(bounded).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(open > 9, std::to_string(open).c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3328,5 +3365,6 @@ int main(int, char**) {
   RUN_TEST(test_r13_a_failed_stand_in_keeps_the_notice_due);
   RUN_TEST(test_z6_g05_the_directive_reaches_the_request_and_empty_is_the_shipped_default);
   RUN_TEST(test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_the_store);
+  RUN_TEST(test_z6_g12_the_stored_e2_settings_reach_the_turn_ceiling_and_the_budget_view);
   return UNITY_END();
 }

@@ -1355,11 +1355,14 @@ hosted one is `hostedTextIO` in `nimbusd/src/hosted_fold.h`.
 
 `tx::EngineSettings` (`tx/budget.h`): the recent part (default 10,000 tokens, 2,000 to 80,000), the
 summary budget (4,000 tokens, 1,000 to 8,000), max rounds (64, 8 to 64) and the hard time limit
-(1,200 s, 120 to 1,200) of an attended turn. Per device: the binding stores them (NVS keys
-`e2RecentTok`, `e2SummaryTok`, `e2MaxRounds`, `e2HardTimeS`; web and hosted fields
-`e2_recent_tokens`, `e2_summary_tokens`, `e2_max_rounds`, `e2_hard_time_s`), reads them through
-`tx::clampSettings`, and passes them to compaction (`CompactDeps::settings`) and to
-`tx::budgetFor(head, profile, settings, out)`. A head whose due mark is too small for both keeps the
+(1,200 s, 120 to 1,200) of an attended turn. They are stored under the NVS keys `e2RecentTok`,
+`e2SummaryTok`, `e2MaxRounds`, `e2HardTimeS` (web and hosted fields `e2_recent_tokens`,
+`e2_summary_tokens`, `e2_max_rounds`, `e2_hard_time_s`). The chat binding reads them each turn
+through `ChatBindingDeps::e2Settings` and `tx::clampSettings` and passes them to compaction
+(`CompactDeps::settings`) and to `tx::budgetFor(head, profile, settings, out)` for /budget; with no
+hook it uses the defaults. The device store and the web fields are wired by lane E2-Z8, the hosted
+settings by lane E2-Z9. The engine-1 round limit of 1 to 8 does not lower this ceiling (ruling 130
+item 5). A head whose due mark is too small for both keeps the
 summary and the recent part to half of what its due mark leaves beside the fixed part, the summary
 yielding first. Max rounds and the hard time reach an attended turn as `TurnSetup::ceiling =
 plain::ownerCeiling(settings)` (it only lowers RB-X3's limits; at the defaults nothing changes);

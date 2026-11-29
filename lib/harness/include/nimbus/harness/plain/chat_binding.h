@@ -95,6 +95,12 @@ struct ChatBindingDeps {
   // reply as it left). Null: none.
   std::function<std::string()> openQuestions;
   std::function<void(const std::string& ownerText, const std::string& reply)> observeOpenQ;
+  // E2-Z6 G12: engine 2's own stored settings (tx::EngineSettings: recent part, summary budget, max rounds,
+  // hard time; device NVS tx::kNvs*, hosted settings tx::kSetting*), read each turn and each compaction step
+  // through tx::clampSettings. A person's turn runs to ownerCeiling of them (ruling 130 item 5: the engine-1
+  // round limit of 1 to 8 never lowers it); compaction keeps their recent part and summary budget. Null: the
+  // defaults (64 rounds, 1,200 s, 10,000 and 4,000 tokens).
+  std::function<nimbus::orch::tx::EngineSettings()> e2Settings;
   // E2-REP2: the owner's tool servers waiting for his approval, named in his turn's tools index. Null: none.
   std::function<std::vector<std::string>()> toolServersWaiting;
   TextIO compactCtl;                             // unset: kept in RAM
@@ -607,7 +613,8 @@ class ChatBinding {
     if (!engine_ || !engine_->head() || !engine_->digests())
       return Status::fail(tx::Err::InvalidArgument, "plain::ChatBinding::budgetView");
     tx::HeadBudget b;
-    Status st = tx::budgetFor(headKey(), cfg_.profile, b);
+    const tx::EngineSettings set = d_.e2Settings ? tx::clampSettings(d_.e2Settings()) : tx::EngineSettings{};
+    Status st = tx::budgetFor(headKey(), cfg_.profile, set, b);   // G12: the marks with the owner's settings
     if (!st.ok()) return st;
     const TurnCtx t = turnCtx();
     TurnSetup ts;
@@ -623,6 +630,7 @@ class ChatBinding {
     in.live = engine_->digests();
     in.arena = arena_.get();
     in.thru = engine_->head()->thru;
+    in.settings = set;
     return plain::budgetView(in, out);
   }
 
@@ -1080,6 +1088,7 @@ class ChatBinding {
     out.head.bearer = d_.bearer;
     out.wire = nullptr;   // wireFor(the head's dialect)
     out.storedRounds = cfg_.storedRounds;
+    if (d_.e2Settings && personTrigger(t.trigger)) out.ceiling = ownerCeiling(d_.e2Settings());   // G12
     out.cost = cost_;
     if (d_.moreSetup) d_.moreSetup(t, out);
     return Status::success();
@@ -1149,6 +1158,7 @@ class ChatBinding {
     c.headKey = headKey();
     c.dayStartMin = cfg_.dayStartMin;
     c.searchBound = boundTools().search;
+    c.settings = d_.e2Settings;   // G12: the recent part and the summary budget the owner set
     return c;
   }
 
