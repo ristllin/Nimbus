@@ -3316,7 +3316,7 @@ function applyOrch(d){
     if(n&&n.classList.contains('tip'))n.style.display='none';
     c.style.display='none';p.className='hint';p.textContent=x[1];c.parentNode.insertBefore(p,c);});
   if(d.orchTrace!==undefined){_orchSwitch('orchTrace',d.orchTrace);
-    GB.trace=!!d.orchTrace;_chatTraceHint();}   // glass-box honesty (no extra poll)
+    GB.trace=!!d.orchTrace||d.engine===2;_chatTraceHint();}   // glass-box honesty; engine 2 always keeps its turn log
   _sbxStatus(d);
 
   if(d.ttsOn!==undefined){const tv=$('ttsOn');
@@ -5326,7 +5326,10 @@ function _traceGroup(log,rows){
       det.appendChild(a);}
   });
 
-  const tid=rows.length?_turnId(rows[0]):'';
+  _anatomy(det,rows.length?_turnId(rows[0]):'');
+  log.appendChild(det);
+}
+function _anatomy(det,tid){
   if(tid){const b=document.createElement('button');
     b.type='button';b.className='qh';b.style.cssText='font-size:10px;margin:0 0 6px';
     b.textContent='Turn anatomy';
@@ -5337,7 +5340,14 @@ function _traceGroup(log,rows){
           p.textContent=t;det.appendChild(p);b.remove();})
         .catch(e=>{b.disabled=false;b.textContent=String(e&&e.message||e)||'Not available';});};
     det.appendChild(b);}
-  log.appendChild(det);
+}
+
+function _e2Turn(log,row,tid){let d={};try{d=JSON.parse(row.text)||{};}catch(e){}
+  const det=document.createElement('details'),sum=document.createElement('summary');
+  det.style.cssText='align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)';
+  sum.style.cssText='cursor:pointer;opacity:.75';
+  sum.textContent=d.tools?'⚙ '+d.tools+' tool call'+(d.tools>1?'s':''):'trace';
+  det.appendChild(sum);_anatomy(det,tid);log.appendChild(det);
 }
 
 let _chatOlder=[],_chatOlderMeta=null;
@@ -5410,6 +5420,7 @@ function loadChatHistory(){
       const tid=m.role==='user'?m.id:_turnId(m);
       if(m.role==='user')liveTid=m.id;   // newest user row wins: the turn that may still be in flight
       if(m.role!=='user'&&tid&&byTurn[tid]){_traceGroup(log,byTurn[tid]);delete byTurn[tid];}
+      else if(m.role!=='user'&&tid&&endByTurn[tid]&&/(^|,)e2(,|$)/.test(endByTurn[tid].tags||''))_e2Turn(log,endByTurn[tid],tid);
       const bub=_chatBubble(m.role==='user'?'u':'a',m.role==='user'?_chatSaid(m.text):m.text,m.role==='user'?_chatMeta(m):undefined);
       if(m.role!=='user'&&tid&&endByTurn[tid]){_turnChip(bub,endByTurn[tid]);delete endByTurn[tid];}
       any=true;
