@@ -535,6 +535,36 @@ void test_a_wakeup_runs_in_its_chat_with_the_light_and_its_next_hop() {
   TEST_ASSERT_FALSE(sch::call(dev.host, d.as<JsonObjectConst>(), ctx).success);
 }
 
+// Lane E2-Z5 G50: engine 1 runs an owner's /remind as a model turn of class Reminder ("say it aloud",
+// "turn the lights off"): it may speak and set the light, never a setting. Red before the lane: the
+// owner's reminder sent its fixed text and could not speak.
+void test_an_owner_reminder_speaks_and_a_setting_is_refused() {
+  Device dev;
+  dev.wakeTools();
+  dev.boot();
+  const orch::ToolResult r =
+      call(dev.host, R"({"op":"create","kind":"reminder","when":"2026-11-17 12:30","text":"say out loud: call the vet"})", true);
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  dev.model.push(sp::call("more", R"({"name":"speak","args":{"text":"Time to call the vet."}})"));
+  dev.model.push(sp::call("more", R"({"name":"skill_save","args":{"name":"x"}})"));
+  dev.model.push(sp::call("schedule", R"({"op":"create","kind":"wakeup","when":"2026-11-17 13:30","text":"again"})"));
+  dev.model.push(sp::say("Time to call the vet."));
+  const orch::FireOutcome o = dev.fire(idIn(r));
+  TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());
+  TEST_ASSERT_TRUE(o.answered);
+  TEST_ASSERT_EQUAL(1, (int)dev.ran.size());   // speak ran; the setting and the schedule were refused
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.ran[0], "speak"), dev.ran[0].c_str());
+  TEST_ASSERT_EQUAL(1, (int)dev.host.loops.size());
+  TEST_ASSERT_EQUAL_STRING("web|Time to call the vet.", dev.sent.back().c_str());
+  // A reminder whose turn did not answer still sends its stored text (never lost).
+  const orch::ToolResult r2 =
+      call(dev.host, R"({"op":"create","kind":"reminder","when":"2026-11-17 12:40","text":"feed the cat"})", true);
+  dev.model.push(sp::say(""));
+  const orch::FireOutcome o2 = dev.fire(idIn(r2));
+  TEST_ASSERT_TRUE(o2.answered);
+  TEST_ASSERT_EQUAL_STRING("web|feed the cat", dev.sent.back().c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
@@ -545,5 +575,6 @@ int main(int, char**) {
   RUN_TEST(test_with_no_outbox_a_routine_is_skipped_and_a_reminder_still_goes);
   RUN_TEST(test_a_wakeup_runs_its_text_once_under_the_wakeup_row);
   RUN_TEST(test_a_wakeup_runs_in_its_chat_with_the_light_and_its_next_hop);
+  RUN_TEST(test_an_owner_reminder_speaks_and_a_setting_is_refused);
   return UNITY_END();
 }
