@@ -220,6 +220,12 @@ place of the schedule tool's "when: 2 min to 7 days ahead"; a set reminder answe
 you: <note>  (cancel with /loop deny <id>)" in place of "Reminder set for <YYYY-MM-DD HH:MM>: <note>  (cancel with /loop
 delete <id>)". Never sent to a model.
 
+PC-0342 (lane E2-Z3, gap G75; owner-facing device copy, outside the catalog: lib/core/include/nimbus/ota/way_back.h is
+in NON_MODEL_FILES): the /update back offer and install lines say "Files, rules and the conversation stay on the
+device. Notes saved on this firmware are kept, but <release> does not use them." in place of "Files, notes and the
+conversation stay on the device.", which promised the notes to a release that never reads /data/notes. The same limit is
+in docs/changelog.md (Unreleased). Never sent to a model.
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d

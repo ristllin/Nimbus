@@ -10,6 +10,8 @@ installs it when you approve ([how updates work](ota.md)).
 
 A draft of the notes for the release after v5.2.0; the release lane completes it.
 
+- **Known limit when going back to v5.2.0 (`/update back`).** Files, your rules and the conversation stay on the device and v5.2.0 uses them. Notes the new engine saved (its pinned rules and facts and the unpinned shelf, in `/data/notes`) are kept on the device too, but v5.2.0 does not read them: what you or the assistant saved as a note while on the new engine is not in v5.2.0's memory. The `/update back` answer says so before you confirm.
+
 ## v5.2.0 (release candidate, not released) - Every log is a plain file, and unattended turns stay in their lane
 
 The release candidate (rb-main 5639d4dc9 and the version commit) with the Mistral wire fix (lane RB-Q4b) and the Large 4 default. Figures are in tokens as the provider counts them,

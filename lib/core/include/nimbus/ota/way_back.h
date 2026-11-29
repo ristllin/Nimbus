@@ -72,10 +72,12 @@ inline std::string backLine(BackStep s, const char* latest, const char* running)
     case BackStep::CheckFailed: return "Couldn't check the stable release. Send /update back to try again.";
     case BackStep::Offer:
       return "The stable release is " + l + ", older than this firmware (" + r +
-             "). Send /update back yes to install it. Files, notes and the conversation stay on the device.";
+             "). Send /update back yes to install it. Files, rules and the conversation stay on the device. Notes saved "
+             "on this firmware are kept, but " + l + " does not use them.";
     case BackStep::Install:
       return "Installing " + l + ". The device downloads, verifies and restarts in about two minutes. Keep it "
-             "powered on. Files, notes and the conversation stay on the device.";
+             "powered on. Files, rules and the conversation stay on the device. Notes saved on this firmware are kept, "
+             "but " + l + " does not use them.";
     case BackStep::NothingOlder:
       return "The stable release (" + (l.empty() ? std::string("none found") : l) + ") is not older than this firmware (" +
              r + "), so there is nothing to go back to.";

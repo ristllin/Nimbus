@@ -90,6 +90,17 @@ void test_every_line_is_plain_and_names_the_versions() {
   TEST_ASSERT_TRUE(backLine(BackStep::Install, "v5.2.1", "v5.9.0").find("stay") != std::string::npos);
 }
 
+// Lane E2-Z3 (G75): the way back keeps files, rules and the conversation, and says that the notes saved on
+// engine 2 stay on the device but the older release does not use them (it never reads /data/notes).
+void test_the_way_back_says_what_the_older_release_does_not_use() {
+  for (BackStep s : {BackStep::Offer, BackStep::Install}) {
+    const std::string line = backLine(s, "v5.2.1", "v5.9.0");
+    TEST_ASSERT_TRUE(line.find("Files, rules and the conversation stay on the device.") != std::string::npos);
+    TEST_ASSERT_TRUE(line.find("Notes saved on this firmware are kept, but v5.2.1 does not use them.") != std::string::npos);
+    TEST_ASSERT_TRUE(line.find("Files, notes and") == std::string::npos);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_owner_walks_back_to_an_engine1_release);
@@ -97,5 +108,6 @@ int main(int, char**) {
   RUN_TEST(test_no_install_without_a_fresh_settled_check);
   RUN_TEST(test_the_way_back_checks_the_battery_like_a_normal_install);
   RUN_TEST(test_every_line_is_plain_and_names_the_versions);
+  RUN_TEST(test_the_way_back_says_what_the_older_release_does_not_use);
   return UNITY_END();
 }
