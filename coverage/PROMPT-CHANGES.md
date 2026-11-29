@@ -1828,3 +1828,12 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z5
 - prd: section 4 (tools), rulings 130 item 14 and 131 (ceiling 10,240 B), AGENTS.md rule 9
 - why: the 29 Nov parity audit, gap G97. Engine 1 hid web.search with no search key, image.generate with no image key (tool_gates.h) and files.pdf with no card (pdf_tool.cpp), each listed again the moment it can work and refused with its line meanwhile. Engine 2 now gates web_search (texts.h kWebSearchNoKey, unchanged), image_generate (engine 1's own kGatedTools line) and pdf_write ("no SD card: the device cannot keep a PDF", engine 1's line byte for byte); the new literals are that line, the registry names the gates are keyed by and the argument names "model", "describe" and "ask". Red scenario: test_plain_files_tools test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_and_model.
+### PC-0457: a channel's reply form rides the message that changed channel, not the cached core (engine 2)
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 2910 -> 3037
+- sha8: 4c8eda04 -> 5e220600
+- lane: E2-Z13
+- prd: section 4 (request composition, the cached system part), ruling 130 item 9, AGENTS.md rule 9
+- why: the review of wave 2 (analysis-2026-11-29/review-wave2-result.json, prompt item 1): E2-Z6's per-channel identity and reply form (PC-0380) sat in the cached core, so the hosted owner's binding, which carries both his web chat and Telegram, re-rendered and re-wrote the whole cached system part on every switch. texts.h core: the identity and form are fixed (kIdentityOwner + kOwnerOverTelegram, kIdentityMember + kMemberOverTelegram, kReplyForm: the Telegram bytes as before; kIdentityEnd dropped), and kReplyWeb, kReplyVoice and kReplyConsole become kChannelWeb, kChannelVoice and kChannelConsole with kChannelTelegram: one "[device] This message came ..." note the engine stores after a person's message whose channel differs from the previous message's (none before: Telegram), past the cache point. A conversation on one channel adds nothing; a Telegram request is byte for byte as before. Red scenario: test_plain_chat_binding test_z13_1_a_channel_switch_keeps_the_cached_system_part.
