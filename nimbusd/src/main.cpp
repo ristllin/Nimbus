@@ -245,6 +245,11 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
   // G104: photos uploaded once on a direct head that takes file ids, and the kept uploads deleted between turns.
   o.uploadPhotos = [&rig](nimbus::orch::TurnImages& set) { return agent::providers::uploadTurnPhotos(rig.photoUploadDeps(), set); };
   o.deleteUploads = [&rig] { (void)agent::providers::deletePendingUploads(rig.photoUploadDeps(), 1); };
+  // G106: the Providers badge after an engine-2 head's refusal or answer, as engine 1's head turns record it.
+  o.headRefused = [&rig](const std::string& slot, int status, bool, const std::string& body) {
+    rig.notePlainRefusal(slot, status, body);
+  };
+  o.headWorked = [&rig](const std::string& slot) { rig.notePlainWorked(slot); };
 }
 
 std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng,

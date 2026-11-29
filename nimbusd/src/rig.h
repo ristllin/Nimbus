@@ -833,6 +833,25 @@ class NimbusdRig {
     e2Stats_ = nullptr;
   }
   const std::string& engine2Refusal() const { return e2Refused_; }
+  // Lane E2-Z2 (G106): engine 2's head refused its key or credit: on the Cumulo router the Providers badge learns
+  // what it means, by engine 1's classifier over the router's reply (the reason as the refusal tap reads it).
+  void notePlainRefusal(const std::string& slot, int status, const std::string& body) {
+    if (slot != kCumuloSlug) return;
+    agent::router_refusal::RouterRefusal r;
+    r.status = status;
+    JsonDocument d;
+    if (deserializeJson(d, body) == DeserializationError::Ok) {
+      const char* why = d["reason"] | "";
+      if (!why[0] && d["error"].is<const char*>()) why = d["error"].as<const char*>();
+      const char* msg = d["error"]["message"] | "";
+      if (!msg[0]) msg = d["message"] | "";
+      r.reason = std::string(why).substr(0, 48);
+      r.message = std::string(msg).substr(0, 160);
+    }
+    recordRouterBadge(agent::router_refusal::classifyRefusal(r));
+  }
+  // An engine-2 head answered: its badge is working (engine 1's onTurnEnd).
+  void notePlainWorked(const std::string& slot) { verify_.markWorking(slot); }
   // Lane E2-Z2 (G104): the head's provider deps over the instance's transport, for engine 2's photo uploads.
   agent::providers::ProviderDeps photoUploadDeps() { return headProviderDeps(); }
   // Lane E2-Z2 (G02): the rules store's context for engine 2's /prefs (the same store the Rules page writes).
@@ -2768,11 +2787,15 @@ class NimbusdRig {
   // A refusal no other model can answer: the badge learns what it means, and the
   // failure reply names the cause and the fix instead of "rejected this device's key".
   void noteRefusal(RefusalKind kind, const std::string& selector, HeadOut& o) {
+    recordRouterBadge(kind);
+    const std::string cause = refusalCause(kind, selector);
+    if (!cause.empty()) o.err = cause;
+  }
+  // The Providers badge for a router refusal no other model can answer (engine 1's and, lane E2-Z2 G106, engine 2's).
+  void recordRouterBadge(RefusalKind kind) {
     if (kind == RefusalKind::Auth) verify_.record(kCumuloSlug, 0, "");
     if (kind == RefusalKind::Account) verify_.record(kCumuloSlug, -1, "nocredits");
     if (kind == RefusalKind::Suspended) verify_.record(kCumuloSlug, -1, "suspended");
-    const std::string cause = refusalCause(kind, selector);
-    if (!cause.empty()) o.err = cause;
   }
 
   // The provider deps for the Z.ai direct-BYOK head (CUM-445): the base ProviderDeps

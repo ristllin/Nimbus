@@ -978,6 +978,11 @@ class Engine2Host {
       std::fprintf(stderr, "[nimbusd] engine2: turn ended %s: %s\n", plainEndingSlug(t.ending),
                    (t.stated == t.out.statusText ? t.out.statusStored : t.stated).c_str());   // no provider words in the log (E2-FIX11)
     if (t.out.parkHost) std::fprintf(stderr, "[nimbusd] engine2: the head's key or credit was refused\n");
+    // Lane E2-Z2 (G106): the Providers badge learns the refusal, or that the head answered (engine 1's onTurnEnd).
+    if (t.out.parkHost && o_.headRefused)
+      o_.headRefused(head_.slot.provider, t.out.parkStatus, t.out.parkBilling, t.out.parkText);
+    else if (t.out.rounds > 0 && !t.out.switches && o_.headWorked)
+      o_.headWorked(head_.slot.provider);
     std::fprintf(stderr,
                  "[nimbusd] engine2: turn rounds=%u calls=%u requests=%u in=%u cacheR=%u cacheW=%u cacheW1h=%u out=%u "
                  "uUSD=%u photos=%u\n",

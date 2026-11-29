@@ -12,7 +12,9 @@
 //   (g) G33: engine 2 chosen in mem/engine.json on a head it has no route for: engine 1 runs that boot, the control surface binds,
 //       /api/state says engine 1 and why, and POST /api/engine engine=1 switches back;
 //   (h) G104: on a direct head that takes file ids a photo is uploaded once and every round names it by id, no
-//       bytes; a routed head uploads nothing and sends the bytes.
+//       bytes; a routed head uploads nothing and sends the bytes;
+//   (i) G106: the Cumulo router refuses engine 2's head: a 401 marks the Providers badge rejected, a 402 for credits
+//       marks it "nocredits", and an answer marks it working again.
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -44,13 +46,15 @@ struct Out {
 struct Model : sp::ScriptedProvider {
   std::string down, refuse;
   std::string reply = "Answered.";
+  int refuseStatus = 401;
+  std::string refuseBody = R"({"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}})";
   Model() {
     respondWith([this](const sp::Recorded& r, size_t) {
       if (r.req.host == down) return sp::httpError(500);
       if (r.req.host == refuse) {
         sp::Step s;
-        s.status = 401;
-        s.errorBody = R"({"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}})";
+        s.status = refuseStatus;
+        s.errorBody = refuseBody;
         return s;
       }
       return sp::say(reply);
@@ -77,6 +81,8 @@ struct Host {
   std::function<agent::websearch::Result(const std::string&, int)> search;
   std::string head = "anthropic", headModel = "claude-haiku-5-5", photoDir;
   std::function<int(nimbus::orch::TurnImages&)> upload;
+  std::function<void(const std::string&, int, bool, const std::string&)> refused;
+  std::function<void(const std::string&)> worked;
   std::unique_ptr<nimbusd::Engine2Host> host;
 
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
@@ -90,6 +96,8 @@ struct Host {
     o.routerHost = "router.test";
     o.photoDir = photoDir;
     o.uploadPhotos = upload;
+    o.headRefused = refused;
+    o.headWorked = worked;
     o.summarizerModel = [] { return std::string("claude-haiku-5-5"); };
     o.keyFor = [](const std::string&) { return std::string("k-fake-e2z2"); };
     o.utcOffsetMin = [](uint32_t) { return 0; };
@@ -462,6 +470,41 @@ void casePhotoIds(ndtest::Ctx& c) {
   }
 }
 
+void caseRouterBadge(ndtest::Ctx& c) {
+  std::printf("  (i) G106: the router badge\n");
+  resetPark();
+  const std::string dir = ndtest::scratchDir("e2z2badge");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig rig(cfg, rigOptions(dir));
+  Host h(dir);
+  h.head = "cumulo";
+  h.headModel = "anthropic/claude-haiku-5-5";
+  h.priority.clear();   // no fall-back: the refusal is the turn's answer
+  h.refused = [&rig](const std::string& slot, int status, bool, const std::string& body) {
+    rig.notePlainRefusal(slot, status, body);
+  };
+  h.worked = [&rig](const std::string& slot) { rig.notePlainWorked(slot); };
+  h.model.refuse = "router.test";
+  h.model.refuseBody = R"({"error":"invalid_router_key","reason":"invalid_router_key"})";
+  c.eq(h.start(), "", "the host starts on the router");
+  (void)h.host->say("owner", "hello", "web");
+  c.ok(rig.verifyState("cumulo").verify == 0, "a 401 from the router marks the badge rejected (" +
+                                                   std::to_string(rig.verifyState("cumulo").verify) + ")");
+  resetPark();
+  h.model.refuseStatus = 402;
+  h.model.refuseBody = R"({"error":"insufficient_credits","reason":"insufficient_credits"})";
+  (void)h.host->say("owner", "hello again", "web");
+  c.ok(rig.verifyState("cumulo").verify == -1 && rig.verifyState("cumulo").reason == "nocredits",
+       "a 402 for credits marks it nocredits (" + rig.verifyState("cumulo").reason + ")");
+  resetPark();
+  h.model.refuse.clear();
+  (void)h.host->say("owner", "and now", "web");
+  c.ok(rig.verifyState("cumulo").verify == 1, "an answer marks it working");
+  h.host.reset();
+  resetPark();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -478,6 +521,7 @@ int main() {
   caseMcp(c);
   caseRefused(c);
   casePhotoIds(c);
+  caseRouterBadge(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
