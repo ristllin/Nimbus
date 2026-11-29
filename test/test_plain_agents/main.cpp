@@ -15,6 +15,7 @@
 //     a failed job is a report turn with its true line, never a bare line; a queued job stops.
 #include <unity.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -141,6 +142,9 @@ struct Kept {
   std::string priority = "anthropic";          // the owner's sub-agent order (store::subPriority)
   std::set<std::string> keys{"anthropic"};     // the providers with a key
   std::map<std::string, std::string> connectors;   // the owner's enabled connectors: name -> provider
+  std::string pdfRoute;                            // the provider of the PDF route ("" none)
+  std::vector<orch::EpisodicMessage> rows;         // the chat's day stream, newest first
+  std::map<std::string, std::string> skills;       // approved spawn skills: id -> capsule
 };
 
 // A restart inside a report turn's tail (after its answer was stored).
@@ -178,6 +182,18 @@ struct Device {
     };
     j.reportTurns = true;   // engine 2's wiring (orchestrator_plain.cpp buildJobDeps)
     j.reportProject = plain::kAgentsProject;
+    // G44, G45, G46: the device's file route, produced-file capture, brief context and skill resolver.
+    j.fileSpawnProvider = [this] { return kept.pdfRoute; };
+    j.fetchArtifact = [this](const std::string&, const std::string& id, const std::string& file, const std::string& prj,
+                             const std::string&, const std::string&, const std::string&) {
+      kept.saved[prj + "/" + file] = "bytes of " + id;
+      return "[saved: " + prj + "/" + file + "]";   // the device's capture line, as orchestrator_plain.cpp maps it
+    };
+    j.chatContext = [this](const std::string&) { return plain::briefContext(kept.rows, 6, 1200); };
+    j.resolveSkill = [this](const std::string& id) {
+      auto it = kept.skills.find(id);
+      return it == kept.skills.end() ? std::string() : it->second;
+    };
     j.subModel = [](const std::string&) { return std::string("claude-haiku-5-5"); };
     j.modelIsValid = [](const std::string&, const std::string& m) { return m == "claude-haiku-5-5"; };
     j.recordSpawnUsage = [this](const std::string& b, const std::string& m, const orch::TokenUsage& u) {
@@ -709,6 +725,103 @@ static void test_report_turns_start_two_waves_then_a_message_starts_a_new_run() 
   TEST_ASSERT_EQUAL_MESSAGE(5, (int)kept.adapter.dispatched.size(), "the new run's first wave");
 }
 
+// G43: agent_start names the provider and the kind; the job runs there with its model as named, and a
+// binding held to one backend refuses another.
+static void test_agent_start_names_the_provider_and_the_kind() {
+  Kept kept;
+  kept.priority = "anthropic,openai";
+  kept.keys = {"anthropic", "openai"};
+  kept.adapter.backend = "openai";
+  kept.adapter.pollScript = {agent::JobState::Running};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  const orch::ToolResult r = dev.call(
+      "agent_start", R"({"name":"code","task":"write the script","provider":"OpenAI","model":"claude-haiku-5-5","category":"code"})");
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(r.output, "job=openai:job-1"), r.output.c_str());
+  TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", kept.adapter.dispatched[0].model.c_str());
+  TEST_ASSERT_EQUAL_STRING("code", kept.adapter.dispatched[0].category.c_str());
+  TEST_ASSERT_FALSE(dev.call("agent_start", R"({"name":"x","task":"y","skill":"a","connector":"gmail"})").success);
+  orch::ToolRegistry held;
+  plain::AgentsDeps a;
+  a.jobs = dev.jobs.get();
+  a.backend = "anthropic";
+  a.chat = [] { return std::string(kChat); };
+  TEST_ASSERT_TRUE(plain::registerAgentTools(held, a).ok());
+  ArduinoJson::JsonDocument args;
+  (void)deserializeJson(args, R"({"name":"x","task":"y","provider":"openai"})");
+  const orch::ToolResult refused =
+      held.dispatch("agent_start", args.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole(kChat, orch::Role::Admin));
+  TEST_ASSERT_FALSE(refused.success);
+  TEST_ASSERT_EQUAL_STRING(plain::texts::tool_results::kAgentArgs, refused.error.c_str());
+}
+
+// G46: a saved spawn skill named in agent_start goes in front of the brief.
+static void test_agent_start_puts_a_saved_skill_in_front_of_the_brief() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running};
+  kept.skills = {{"trip-style", "Give every time in 24-hour form."}};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  const orch::ToolResult r = dev.call("agent_start", R"({"name":"trip","task":"plan the trip","skill":"trip-style"})");
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  const std::string& brief = kept.adapter.dispatched[0].instruction;
+  TEST_ASSERT_TRUE_MESSAGE(brief.rfind("[SKILL: trip-style]", 0) == 0, brief.c_str());
+  TEST_ASSERT_TRUE(has(brief, "Give every time in 24-hour form."));
+}
+
+// G44: a file task runs on the PDF route's provider, and the file the sub-agent produced is saved and
+// named in its report, so the report turn may send it.
+static void test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route() {
+  Kept kept;
+  kept.priority = "anthropic,openai";
+  kept.keys = {"anthropic", "openai"};
+  kept.pdfRoute = "openai";
+  kept.adapter.backend = "openai";
+  kept.adapter.pollScript = {agent::JobState::Done};
+  kept.adapter.doneReply = "The chart is ready.";
+  kept.adapter.doneFiles = {{"file-77", "chart.pdf"}};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  const orch::ToolResult r = dev.call("agent_start", R"({"name":"chart","task":"chart the sales","skill":"deliver-pdf"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(r.output, "job=openai:job-1"), (r.output + r.error).c_str());
+  dev.model.push(sp::say("Here is the chart."));
+  dev.pumps(3);
+  TEST_ASSERT_EQUAL(1, dev.reportTurns);
+  TEST_ASSERT_EQUAL_STRING("bytes of file-77", kept.saved["agents/chart.pdf"].c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "saved whole as agents/chart.pdf"), dev.model.last().body.c_str());
+  TEST_ASSERT_TRUE(std::find(dev.artifacts.begin(), dev.artifacts.end(), "agents/chart.pdf") != dev.artifacts.end());
+}
+
+// G45: an attended spawn's brief carries the chat's last person and assistant rows, oldest first.
+static void test_a_brief_carries_the_recent_conversation() {
+  auto row = [](const char* role, const char* text, const char* tags = "e2") {
+    orch::EpisodicMessage m;
+    m.role = role;
+    m.text = text;
+    m.tags = tags;
+    return m;
+  };
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running};
+  kept.rows = {row("assistant", "The Lake Inn has rooms."), row("tool", "job line", "src:jobs"),
+               row("user", "Find a place near the lake\nfor Friday."), row("system", "a device line")};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"book","task":"book the place we talked about"})").success);
+  const std::string& brief = kept.adapter.dispatched[0].instruction;
+  const std::string block = std::string(plain::texts::tool_results::kBriefContext) +
+                            "user: Find a place near the lake for Friday.\nassistant: The Lake Inn has rooms.\n";
+  TEST_ASSERT_TRUE_MESSAGE(has(brief, block), brief.c_str());
+  TEST_ASSERT_FALSE(has(brief, "job line"));
+  TEST_ASSERT_TRUE(plain::briefContext({}, 6, 1200).empty());
+  std::vector<orch::EpisodicMessage> many(10, row("user", "hello"));
+  many.insert(many.begin() + 2, row("system", "cleared", "ev:clear"));
+  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(many, 6, 1200), "user: hello"));   // nothing before /clear
+  TEST_ASSERT_TRUE(plain::briefContext(std::vector<orch::EpisodicMessage>(30, row("user", std::string(290, 'x').c_str())), 6,
+                                       1200).size() <= 1200);
+}
+
 // The device seam's text (src/agent/orchestrator_plain.cpp links only into an engine-2 image).
 std::string seamSource() {
   std::string text;
@@ -753,6 +866,10 @@ int main(int, char**) {
   RUN_TEST(test_two_finished_jobs_are_one_report_turn);
   RUN_TEST(test_a_report_turn_keeps_the_sub_agent_report_policy);
   RUN_TEST(test_report_turns_start_two_waves_then_a_message_starts_a_new_run);
+  RUN_TEST(test_agent_start_names_the_provider_and_the_kind);
+  RUN_TEST(test_agent_start_puts_a_saved_skill_in_front_of_the_brief);
+  RUN_TEST(test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route);
+  RUN_TEST(test_a_brief_carries_the_recent_conversation);
   RUN_TEST(test_the_device_seam_wires_the_report_class_and_the_runs);
   return UNITY_END();
 }

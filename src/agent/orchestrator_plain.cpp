@@ -76,6 +76,8 @@
 #include "nimbus/harness/plain/guards.h"   // kStuckArcMs - the stuck-turn reaper (G107)
 #include "adapters/adapter_factory.h"      // backendHue - a sub-agent's ring colour (G40)
 #include "../sfx/sound_fx.h"               // the spawn sound (G40)
+#include "adapters/provider_file_fetch.h"  // captureProviderFile - a sub-agent's produced file (G44)
+#include "skills.h"                        // skills::spawnCapsule - a skill in a sub-agent's brief (G46)
 #include "nimbus/orch/model_choices.h"     // effectiveModelChoices - a job's model (lane E2-P-SUB)
 #include "nimbus/orch/model_selectable.h"  // PickRole
 #include "adapters/image_vision.h"   // the photo set the Telegram intake keeps (R1)
@@ -2011,6 +2013,10 @@ void jobModelDeps(JobEngine::Deps& d) {
   d.subModel = [](const std::string& p) { return std::string(store::subModel(String(p.c_str())).c_str()); };
   // A job naming a connector runs on its provider (engine 1's spawn skill routing, E2-REP5 PC-0275).
   d.connectorProvider = [](const std::string& skill) { return connectors::providerForName(skill); };
+  // G44: a file task (deliver-pdf, code_interpreter) runs where its file can come back: the PDF route.
+  d.fileSpawnProvider = [] { return std::string(nimbus::orch::pdfRouteProvider(connectors::pdfRoute())); };
+  // G46: an approved spawn skill goes in front of the brief (engine 1's resolver).
+  d.resolveSkill = [](const std::string& id) { return skills::spawnCapsule(id); };
   d.modelIsValid = [](const std::string& p, const std::string& m) {
     return store::modelSelectable(String(p.c_str()), String(m.c_str()), nimbus::orch::PickRole::Any);
   };
@@ -2037,6 +2043,33 @@ void jobFileDeps(JobEngine::Deps& d) {
     if (!files::saveText(project, file, text, err, nimbus::orch::nsForChat(chatId, /*admin=*/false)))
       return "[persist FAILED: " + files::refusalForHead(err) + "]";
     return "[saved: " + path + "]";
+  };
+  // G44: a file the sub-agent produced (a code sandbox PDF, a chart) saved under the spawning chat's namespace,
+  // as engine 1 does; its line is the saved-file outcome, so the report turn may send it.
+  d.fetchArtifact = [](const std::string& backend, const std::string& fileId, const std::string& fileName,
+                       const std::string& project, const std::string& name, const std::string& tag,
+                       const std::string& chatId) {
+    const std::string note = agent::captureProviderFile(backend, fileId, fileName, project, name, tag,
+                                                        nimbus::orch::nsForChat(chatId, /*admin=*/false));
+    static const char kFileSaved[] = "[file saved: ";   // the JobEngine records "[saved: p/f]" among the saved files
+    return note.rfind(kFileSaved, 0) == 0 ? "[saved: " + note.substr(sizeof(kFileSaved) - 1) : note;
+  };
+  // G45: the brief carries the chat's recent conversation (engine 1's chatContext: 6 rows of 12 read, its
+  // 1,200 B), in an attended spawn only (jobs.cpp).
+  d.chatContext = [](const std::string& chatId) -> std::string {
+    if (chatId.empty() || chatId == "system") return std::string();
+    nimbus::orch::MsgQuery q;
+    q.sessionId = chatId;
+    q.haveKind = true;
+    q.kind = nimbus::orch::MsgKind::Message;
+    q.alsoKinds = {nimbus::orch::MsgKind::Image, nimbus::orch::MsgKind::File, nimbus::orch::MsgKind::Audio};
+    q.limit = 12;
+    std::vector<nimbus::orch::EpisodicMessage> rows;
+    {
+      memory::Lock lk;
+      rows = memory::episodic().query(q);
+    }
+    return plain::briefContext(rows, 6, 1200);
   };
   d.loadStopping = [] {
     std::string out;

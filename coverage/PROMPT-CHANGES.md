@@ -1693,3 +1693,21 @@ PC-0175, PC-0176: not used.
 - lane: E2-CFIX1
 - prd: section 7 (fail-over: one true line per switch), ruling 116, AGENTS.md rule 9
 - why: lib/harness/include/nimbus/harness/plain/texts.h kFailedOver (" failed (", 9 B) dropped, kAnswerFrom "); this answer came from " becomes "; this answer came from " (-1 B), kCutAnswer " cut its answer" (+15 B). failoverLine writes "<provider> had a server error (HTTP 500); this answer came from <model>." with device_notes' class words (PC-0286), and a refusal (Other, or a billing refusal by the marker table) as "<provider> refused the request (HTTP 400): <its reason>; ..." in the sent line only; the stored line (what a model may read) is "<provider> refused the key or the account has no credit (HTTP 400); ..." with no provider words (E2-FIX11's rule). Bench 24 Nov (lanes/E2-BENCH3/RESULT.md defect 1): "Anthropic failed (other); this answer came from gpt-6-luna." where the key had reached its usage limit until 1 December. Red scenario: test_plain_chat_binding test_a_usage_limit_refusal_fails_over_with_the_photos_and_the_true_reason.
+### PC-0300: agent_start names its provider, its kind and a saved skill, as engine 1's spawn op does (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 10116 -> 10200
+- sha8: 45cd801b -> cea313ee
+- lane: E2-Z1
+- prd: section 6 (sub-agents), ruling 130 (parity with the released engine), AGENTS.md rule 9
+- why: the 29 Nov parity audit, gaps G43 and G46 (analysis-2026-11-29/parity-audit-result.json). Engine 1's head names a spawn's provider (lib/core/src/orch_turn.cpp reads s["provider"] and s["category"]; jobs.cpp spawnProvider: the explicit hint wins) and a stored skill whose capsule goes in front of the brief (jobs.cpp composeSkillInjection through resolveSkill); engine 2's agent_start took only name, task, files, model and connector, so every job ran on the first sub-priority provider and a foreign model was coerced away, and skill_save's "inject: spawn" did nothing. lib/harness/include/nimbus/harness/plain/texts.h agent_start's schema gains "provider", "category" and "skill" (string properties, +84 B; the description is unchanged); lib/harness/src/plain_agents.cpp spawnOf reads them (provider lowercased and refused when a binding is held to another backend; category code, research or ops, else research; skill and connector share the JobEngine's one skill slot, so both at once is refused). Red scenarios: test_plain_agents test_agent_start_names_the_provider_and_the_kind, test_agent_start_puts_a_saved_skill_in_front_of_the_brief.
+### PC-0301: a sub-agent's brief carries the conversation it came from, as on engine 1 (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 9093 -> 9156
+- sha8: 38bc4ee7 -> 056a1388
+- lane: E2-Z1
+- prd: section 6 (sub-agents), ruling 130 (parity with the released engine), AGENTS.md rule 9
+- why: the 29 Nov parity audit, gap G45. Engine 1's job deps bind chatContext (orchestrator_e1.cpp: the chat's last 6 Message, Image, File and Audio rows of 12 read, job deliveries left out, within its 1,200 B brief share, after the "[CONTEXT]" header) and jobs.cpp appends it to an attended spawn's brief; engine 2 bound none, so a task like "book the place we talked about" reached the sub-agent with no conversation. texts.h tool_results::kBriefContext is engine 1's header byte for byte (63 B); plain::briefContext (lib/harness/src/plain_agents.cpp) renders the rows as "user: ..." and "assistant: ..." lines (300 B a row, the newest kept within the cap, nothing before engine 1's /clear boundary), and src/agent/orchestrator_plain.cpp binds it over the shared day stream. An unattended spawn gets none (jobs.cpp, RB-Q2a). Red scenario: test_plain_agents test_a_brief_carries_the_recent_conversation.

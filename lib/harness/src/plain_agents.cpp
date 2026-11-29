@@ -13,6 +13,7 @@
 
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/mem_cap.h"   // utf8CapLen - a brief row cut on a character boundary
 
 namespace agent {
 namespace plain {
@@ -76,18 +77,27 @@ struct Tools {
   const orch::Journal* journal() const { return d.jobs ? d.jobs->journal() : nullptr; }
   std::string chat() const { return d.chat ? d.chat() : std::string(); }
 
-  // agent_start's arguments as a spawn on this binding's backend; false when one is not valid.
+  // agent_start's arguments as a spawn; false when one is not valid.
   bool spawnOf(ArduinoJson::JsonObjectConst a, orch::Spawn& s) const {
-    if (!onlyKeys(a, {"name", "task", "files", "model", "connector"})) return false;
+    if (!onlyKeys(a, {"name", "task", "files", "provider", "model", "category", "skill", "connector"})) return false;
     s.name = str(a, "name");
     s.task = str(a, "task");
     s.model = str(a, "model");
     // A connector of the owner's the task needs: engine 1's spawn skill, so the JobEngine runs the job on
     // the connector's provider (a Mistral Studio connector: a Mistral sub on Conversations, which attaches
     // it) under engine 1's refusals (keyless, router, someone else's turn). Lane E2-REP5, PC-0275.
-    s.skill = str(a, "connector");
-    s.provider = d.backend;
-    s.category = "research";
+    // G46: or a saved skill the JobEngine puts in front of the brief (resolveSkill); one slot, so not both.
+    const std::string skill = str(a, "skill"), connector = str(a, "connector");
+    if (!skill.empty() && !connector.empty()) return false;
+    s.skill = skill.empty() ? connector : skill;
+    // G43: the head may name the provider (engine 1's spawn op: the explicit hint wins, lowercased); a
+    // binding held to one backend refuses another.
+    std::string provider = str(a, "provider");
+    for (char& c : provider) c = (char)std::tolower((unsigned char)c);
+    if (!d.backend.empty() && !provider.empty() && provider != d.backend) return false;
+    s.provider = d.backend.empty() ? provider : d.backend;
+    const std::string category = str(a, "category");
+    s.category = category == "code" || category == "ops" ? category : std::string("research");
     s.project = kAgentsProject;
     if (s.name.empty() || s.task.empty()) return false;
     if (a["files"].isNull()) return true;
@@ -228,6 +238,28 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
     }
   }
   return Status::success();
+}
+
+std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes) {
+  constexpr size_t kRowMax = 300;   // engine 1's preview row
+  std::vector<std::string> lines;   // newest first
+  size_t total = sizeof(tr::kBriefContext) - 1;
+  for (const orch::EpisodicMessage& m : newestFirst) {
+    if (lines.size() >= maxRows) break;
+    if (("," + m.tags + ",").find(",ev:clear,") != std::string::npos) break;   // engine 1's /clear boundary
+    if ((m.role != "user" && m.role != "assistant") || isJobDelivery(m.tags) || m.text.empty()) continue;
+    std::string text = m.text.substr(0, (size_t)nimbus::utf8CapLen(m.text.data(), (int)m.text.size(), (int)kRowMax));
+    for (char& c : text)
+      if (c == '\n' || c == '\r') c = ' ';
+    std::string line = m.role + ": " + text + "\n";
+    if (total + line.size() > capBytes) break;
+    total += line.size();
+    lines.push_back(std::move(line));
+  }
+  if (lines.empty()) return std::string();
+  std::string out = tr::kBriefContext;
+  for (auto it = lines.rbegin(); it != lines.rend(); ++it) out += *it;
+  return out;
 }
 
 void beginPersonRun(JobEngine& jobs, const std::string& chatId) {

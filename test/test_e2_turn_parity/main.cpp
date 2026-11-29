@@ -5,7 +5,9 @@
 //   - G11: a chat with no access (revoked, or a stranger on a public-mode device) gets engine 1's
 //     answer from the device, no turn and no paid request;
 //   - G40: the sub-agents' ring events, colours and spawn sound, and the head arc kept lit;
-//   - G107: a head arc lit past the attended hard wall plus 2 min is cleared once.
+//   - G107: a head arc lit past the attended hard wall plus 2 min is cleared once;
+//   - G44, G45, G46: the job engine's file route, produced-file capture, brief context and skill resolver
+//     (their behaviour over the real JobEngine is test_plain_agents').
 #include <unity.h>
 
 #include <cstdio>
@@ -91,10 +93,23 @@ static void test_a_stuck_head_arc_is_cleared_once() {
                 "s_turnArcSinceMs.store(0, std::memory_order_relaxed);"});
 }
 
+// G44, G45, G46: engine 1's four job settings on the device.
+static void test_the_job_engine_gets_files_context_and_skills() {
+  pinAll(bodyOf("void jobModelDeps(JobEngine::Deps& d) {"),
+         {"d.fileSpawnProvider = [] { return std::string(nimbus::orch::pdfRouteProvider(connectors::pdfRoute())); };",
+          "d.resolveSkill = [](const std::string& id) { return skills::spawnCapsule(id); };"});
+  pinAll(bodyOf("void jobFileDeps(JobEngine::Deps& d) {"),
+         {"agent::captureProviderFile(backend, fileId, fileName, project, name, tag,",
+          "return note.rfind(kFileSaved, 0) == 0 ? \"[saved: \" + note.substr(sizeof(kFileSaved) - 1) : note;",
+          "rows = memory::episodic().query(q);",
+          "return plain::briefContext(rows, 6, 1200);"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_chat_with_no_access_is_told_so_and_gets_no_turn);
   RUN_TEST(test_sub_agents_reach_the_ring_and_the_speaker);
   RUN_TEST(test_a_stuck_head_arc_is_cleared_once);
+  RUN_TEST(test_the_job_engine_gets_files_context_and_skills);
   return UNITY_END();
 }
