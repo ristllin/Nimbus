@@ -209,6 +209,10 @@ struct Device {
     };
     j.turnInFlight = [this] { return inTurn; };
     j.synthesize = [this](const std::string& chat) {
+      if (engine1) {   // E2-Z7: engine 1 runs (a refused engine-2 start): its synthesis, which marks nothing
+        ++synths;
+        return;
+      }
       if (inTurn) return;   // the device's gate: a report never boots a chat inside a turn
       int ran = 0;
       (void)plain::deliverReports(*jobs, chat, [this](const std::string&, const std::string& note) {
@@ -315,6 +319,8 @@ struct Device {
   std::unique_ptr<agent::JobEngine> jobs;
   std::unique_ptr<plain::ChatBinding> binding;
   bool inTurn = false;
+  bool engine1 = false;   // the hosted fall-back to engine 1 (E2-Z7): synthesize is engine 1's
+  int synths = 0;
   bool cutAfterReport = false;
   bool reportTurn = false;
   int reportTurns = 0;
@@ -639,6 +645,30 @@ static void test_a_restart_after_a_report_turn_does_not_report_it_twice() {
   TEST_ASSERT_EQUAL(0, (int)again.model.requests().size());
 }
 
+// E2-Z7 (review of wave 1, money): engine 2 was stored but its start was refused and engine 1 runs
+// (NimbusdRig::refuseEngine2 drops the job engine's report mode before the pump): a finished job is
+// synthesized once, and a restart parks it no second time (no paid synthesis, no report sent again).
+static void test_a_job_under_the_engine_1_fall_back_is_synthesized_once() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Done};
+  kept.adapter.doneReply = "The answer is 42.";
+  {
+    Device before(kept);
+    before.engine1 = true;
+    before.jobs->dropReportTurns();
+    TEST_ASSERT_TRUE(before.boot().ok());
+    TEST_ASSERT_TRUE(before.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+    before.pumps(3, 1000);
+    TEST_ASSERT_EQUAL(1, before.synths);
+  }
+  Device after(kept);
+  after.engine1 = true;
+  after.jobs->dropReportTurns();
+  TEST_ASSERT_TRUE(after.boot().ok());
+  after.pumps(3, 1000);
+  TEST_ASSERT_EQUAL_MESSAGE(0, after.synths, "the restart synthesized the same result again");
+}
+
 // E2-REP6 (review F7): a job that failed and was still unreported at a restart is reported as failed,
 // never as a result lost at the restart.
 static void test_a_failed_job_waiting_at_restart_is_reported_as_failed() {
@@ -888,6 +918,7 @@ int main(int, char**) {
   RUN_TEST(test_a_failed_job_is_a_report_turn);
   RUN_TEST(test_a_queued_job_stops);
   RUN_TEST(test_a_restart_after_a_report_turn_does_not_report_it_twice);
+  RUN_TEST(test_a_job_under_the_engine_1_fall_back_is_synthesized_once);
   RUN_TEST(test_a_failed_job_waiting_at_restart_is_reported_as_failed);
   RUN_TEST(test_two_finished_jobs_are_one_report_turn);
   RUN_TEST(test_a_report_turn_keeps_the_sub_agent_report_policy);

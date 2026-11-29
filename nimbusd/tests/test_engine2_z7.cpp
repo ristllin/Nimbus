@@ -5,7 +5,9 @@
 //       the next message starts a new run;
 //   (b) G85: the summarizer ladder: the head's rung, then each keyed provider of the owner's sub-agent order on
 //       its sub-agent model (the shared driver walks it after the head's tries, test_plain_compact); with no other
-//       keyed provider the ladder is the head's one rung.
+//       keyed provider the ladder is the head's one rung;
+//   (c) review of wave 1 (money): a failed photo-upload delete waits 60 s, then twice as long, at most 30 minutes,
+//       and a settled one lets the next go at once.
 #include <string>
 #include <vector>
 
@@ -140,6 +142,20 @@ void caseLadder(ndtest::Ctx& c) {
   }
 }
 
+void caseDeleteBackoff(ndtest::Ctx& c) {
+  std::printf("  (c) the photo-upload delete backs off\n");
+  nimbusd::UploadDeleteBackoff b;
+  c.ok(b.due(1000), "the first delete goes at once");
+  b.settled(0, 1000);
+  c.ok(!b.due(1000 + 59000) && b.due(1000 + 60000), "a failed one waits 60 s");
+  b.settled(0, 61000);
+  c.ok(!b.due(61000 + 119000) && b.due(61000 + 120000), "...then twice as long");
+  for (int i = 0; i < 12; ++i) b.settled(0, 200000);
+  c.ok(b.waitMs == 30u * 60000u, "...at most 30 minutes");
+  b.settled(1, 300000);
+  c.ok(b.due(300000), "a settled delete lets the next go at once");
+}
+
 }  // namespace
 
 int main() {
@@ -149,6 +165,7 @@ int main() {
     unsetenv(k);
   caseRuns(c);
   caseLadder(c);
+  caseDeleteBackoff(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

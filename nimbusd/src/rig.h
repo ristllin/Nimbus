@@ -831,6 +831,9 @@ class NimbusdRig {
     opt_.engine = 1;
     e2Refused_ = why;
     e2Stats_ = nullptr;
+    // Lane E2-Z7: the job engine was built for engine 2's reports; engine 1 files them its own way (no result
+    // re-parked at each boot, so no second paid synthesis). Called before the engine starts.
+    if (jobs_) jobs_->dropReportTurns();
   }
   const std::string& engine2Refusal() const { return e2Refused_; }
   // Lane E2-Z2 (G106): engine 2's head refused its key or credit: on the Cumulo router the Providers badge learns

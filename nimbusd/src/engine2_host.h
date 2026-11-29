@@ -189,7 +189,7 @@ struct Engine2Options {
   // (providers::uploadTurnPhotos over the instance's head deps) and names them by id in every round; the idle step
   // deletes one queued upload a pass. Null: photos ride inline.
   std::function<int(nimbus::orch::TurnImages& set)> uploadPhotos;
-  std::function<void()> deleteUploads;
+  std::function<int()> deleteUploads;   // how many it settled (0: a failed delete, kept for later)
 };
 
 // The owner's lines of /clear and of a skill left out of the pinned block (owner-facing only).
@@ -281,6 +281,18 @@ class CeilingGate : public agent::HttpTransport {
   std::function<bool()> paused_;
   std::function<void(const agent::HttpResponse&)> answered_;
   uint32_t refused_ = 0;
+};
+
+// Lane E2-Z7 (review of wave 1, money): a failed photo-upload DELETE (a 429, a 5xx, no network) is asked again
+// after 60 s, then twice as long each time it fails, at most 30 minutes; a settled one asks at once again.
+struct UploadDeleteBackoff {
+  static constexpr uint32_t kFirstMs = 60000, kMaxMs = 30 * 60000;
+  uint32_t atMs = 0, waitMs = 0;
+  bool due(uint32_t nowMs) const { return !waitMs || (int32_t)(nowMs - atMs) >= 0; }
+  void settled(int done, uint32_t nowMs) {
+    waitMs = done > 0 ? 0 : waitMs ? std::min<uint32_t>(waitMs * 2, kMaxMs) : kFirstMs;
+    atMs = nowMs + waitMs;
+  }
 };
 
 class Engine2Host {
@@ -1210,12 +1222,15 @@ class Engine2Host {
     return st;
   }
   // Kept uploads unused for an hour are queued for deletion; one queued deletion a pass. True when it worked.
+  // Lane E2-Z7 (review of wave 1): a failed delete waits (UploadDeleteBackoff) and the idle step goes on to the
+  // compaction meanwhile; true only when a delete was settled.
   bool tendUploads() {
     const uint32_t now = uint32_t(vclock::steadyMs());
     if (agent::providers::keptUploadsDue(now)) return agent::providers::tendKeptUploads(now) > 0;
-    if (!o_.deleteUploads || !agent::providers::pendingUploadDeletes()) return false;
-    o_.deleteUploads();
-    return true;
+    if (!o_.deleteUploads || !agent::providers::pendingUploadDeletes() || !deleteBackoff_.due(now)) return false;
+    const int done = o_.deleteUploads();
+    deleteBackoff_.settled(done, now);
+    return done > 0;
   }
   // The photo's bytes only: this message's photos, else an earlier one in view, read back from the volume (a
   // fall-back head's form: nothing uploaded to the head's provider).
@@ -1324,6 +1339,7 @@ class Engine2Host {
   CeilingGate gate_{[this] { return transport(); }, [this] { return paused(); },
                     [this](const agent::HttpResponse& r) { answered(r); }};   // every engine-2 request (E2-R8b)
   bool inTurn_ = false;
+  UploadDeleteBackoff deleteBackoff_;   // lane E2-Z7: a failed photo-upload delete waits before the next
   bool attended_ = false;     // a person's own message runs (lane E2-REP3: the action rules' attended turn)       // a person's turn runs (lane E2-REP3: its answers count as pending spend)
   uint32_t gateSeen_ = 0;     // the gate's refusals the person was told of
   bool pausedTold_ = false;   // the pause line went out in this turn
