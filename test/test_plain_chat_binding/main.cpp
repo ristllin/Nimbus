@@ -63,6 +63,8 @@
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/compact.h"   // ORCH_PARK_RECHECK_PROMPT (E2-PARK1)
 #include "nimbus/orch/tx/rules.h"
+#include "nimbus/harness/plain/openq.h"   // lane E2-Z6 G04
+#include "nimbus/orch/open_questions.h"
 
 namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
@@ -3189,6 +3191,56 @@ static void test_z6_g05_the_directive_reaches_the_request_and_empty_is_the_shipp
   TEST_ASSERT_FALSE(has(b1, "Reply in the owner's language"));
 }
 
+// G04: the owner's open questions ride his turn's notes block with engine 1's raise-once words, openq.edit is
+// behind more for him under engine 2's declaration and runs engine 1's store; after his turn the raise-once
+// check sees his message and the reply. A member's turn carries no band and cannot call the tool.
+struct MemIO : nimbus::orch::PrefsStoreIO {
+  std::string blob;
+  bool has = false;
+  bool load(std::string& out) override {
+    out = blob;
+    return has;
+  }
+  bool saveChecked(const std::string& b) override {
+    blob = b;
+    has = true;
+    return true;
+  }
+};
+static void test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_the_store() {
+  MemIO io;
+  nimbus::orch::OpenQuestions q;
+  q.begin(&io);
+  TEST_ASSERT_TRUE(q.add("photograph the pot label", 1, nullptr) == nimbus::orch::OpenQErr::Ok);
+  nimbus::orch::OpenQToolContext ctx;
+  ctx.withOpenQ = [&q](const std::function<void(nimbus::orch::OpenQuestions&)>& fn) {
+    fn(q);
+    return true;
+  };
+  std::vector<std::string> seen;
+  for (bool owner : {true, false}) {
+    Device dev;
+    if (!owner) dev.role = nimbus::orch::Role::User;
+    nimbus::orch::registerMore(dev.reg);
+    TEST_ASSERT_TRUE(plain::bindOpenQ(dev.reg, ctx));
+    dev.moreDeps = [&q, &seen](plain::ChatBindingDeps& d) {
+      d.openQuestions = [&q] { return q.renderBlock(); };
+      d.observeOpenQ = [&seen](const std::string& o, const std::string& r) { seen.push_back(o + "|" + r); };
+    };
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.model.push(sp::calls({{"more", R"({"name":"openq.edit","args":{"action":"add","text":"check the bike tyre"}})", ""}}));
+    dev.model.push(sp::say("Noted the tyre."));
+    TEST_ASSERT_TRUE(dev.say("remind me to check the bike tyre some time").ok());
+    const std::string& b = dev.model.requests()[0].body;
+    TEST_ASSERT_EQUAL_MESSAGE(owner, has(b, "[OPEN QUESTIONS]"), b.c_str());
+    TEST_ASSERT_EQUAL(owner, has(b, "(q1) photograph the pot label"));
+    TEST_ASSERT_EQUAL(owner, has(b, "openq_edit"));
+    TEST_ASSERT_EQUAL(2, (int)q.count());   // the member's call added nothing
+  }
+  TEST_ASSERT_EQUAL(1, (int)seen.size());
+  TEST_ASSERT_EQUAL_STRING("remind me to check the bike tyre some time|Noted the tyre.", seen[0].c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3275,5 +3327,6 @@ int main(int, char**) {
   RUN_TEST(test_r12_a_park_with_no_reason_is_not_called_out_of_credit);
   RUN_TEST(test_r13_a_failed_stand_in_keeps_the_notice_due);
   RUN_TEST(test_z6_g05_the_directive_reaches_the_request_and_empty_is_the_shipped_default);
+  RUN_TEST(test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_the_store);
   return UNITY_END();
 }

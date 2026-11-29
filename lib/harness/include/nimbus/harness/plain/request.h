@@ -38,6 +38,8 @@ inline constexpr size_t kModelNameMax = 64;
 // E2-Z6 G05: the owner's directive, at most nimbus::orch::kMemDirectiveMax bytes, on its own allowance beside
 // kSystemBytesCeiling (ruling 130 item 2: it never squeezes the pinned notes).
 inline constexpr size_t kDirectiveMax = 1500;
+// E2-Z6 G04: the open-questions band (5 items of 160 B with their marks), its own allowance as the directive's.
+inline constexpr size_t kOpenQuestionsMax = 1024;
 
 // Everything composition reads. The same facts give the same bytes (byte-stable): no
 // clock, no turn number, no attempt, nothing random is read. No fact names a use case:
@@ -47,6 +49,7 @@ struct RequestFacts {
   const nimbus::orch::ToolRegistry* reg = nullptr;  // the registered tools (with `more`)
   std::string directive;       // the owner's directive as shown (effectiveDirective); "" = none (G05)
   std::string pinnedNotes;     // the person's pinned notes, one 'key: value' per line
+  std::string openQuestions;   // the owner's open questions (OpenQuestions::renderBlock); "" = none (G04)
   std::string skillsIndex;     // one line per approved skill, newest used first
   std::string digestBlock;     // tx::digestBlock
   std::string recentFiles;     // tx::recentFilesList
@@ -58,7 +61,8 @@ struct RequestFacts {
 
 // The three system blocks: core (identity ... tools index, at most kCoreCeiling), notes
 // (the owner's directive under kOwnerPrefs, at most kDirectiveMax on its own allowance, then the skills index, at most kSkillsIndexCeiling, then pinned notes, at most
-// kPinnedNotesCeiling, clipped at whole lines so core + notes <= kSystemBytesCeiling),
+// kPinnedNotesCeiling, clipped at whole lines so core + notes <= kSystemBytesCeiling, then the owner's open
+// questions, at most kOpenQuestionsMax on their own allowance),
 // digests (digest block and recent files, as given). InvalidArgument without turn,
 // turn->who or reg; TooLarge if the core would pass its ceiling, or when an allocation is
 // refused (ruling 30: `out` is left empty, never part of a request).

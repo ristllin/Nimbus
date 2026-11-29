@@ -90,6 +90,11 @@ struct ChatBindingDeps {
   // E2-Z6 G05: the owner's stored directive (device store::sysPrompt, hosted settings directive), read each
   // turn; "" renders the shipped default (effectiveDirective). Null: no directive (a host not wired yet).
   std::function<std::string()> directive;
+  // E2-Z6 G04: the owner's open questions (OpenQuestions::renderBlock under its lock), read on his turns only,
+  // and the raise-once check after each completed owner turn (orch::observeOpenQ over his message and the
+  // reply as it left). Null: none.
+  std::function<std::string()> openQuestions;
+  std::function<void(const std::string& ownerText, const std::string& reply)> observeOpenQ;
   // E2-REP2: the owner's tool servers waiting for his approval, named in his turn's tools index. Null: none.
   std::function<std::vector<std::string>()> toolServersWaiting;
   TextIO compactCtl;                             // unset: kept in RAM
@@ -563,6 +568,9 @@ class ChatBinding {
     breaker_.spent(person, out.end.microUsd, d_.platform->nowMs());
     if (reporter_) reporter_->close(d_.platform->nowMs());
     if (d_.usage) d_.usage(out);
+    // G04: engine 1's raise-once check on the owner's own completed turn, over the reply as it left.
+    if (d_.observeOpenQ && who_.owner && personTrigger(msg.trigger) && out.delivered)
+      d_.observeOpenQ(msg.text, shown_.empty() ? out.text : shown_);
   }
 
   // A compaction of this chat now (/compact): the driver's manual run, stepped here until it has
@@ -1062,6 +1070,7 @@ class ChatBinding {
     if (d_.pinnedNotes) out.facts.pinnedNotes = d_.pinnedNotes(who_);
     if (d_.toolServersWaiting) out.facts.toolServersWaiting = d_.toolServersWaiting();
     skillFacts(t, out.facts);
+    if (d_.openQuestions && who_.owner && personTrigger(t.trigger)) out.facts.openQuestions = d_.openQuestions();
     out.photo = d_.photo;
     out.photoInline = d_.photoInline;   // E2-PARK1
     out.dayStartMin = cfg_.dayStartMin;

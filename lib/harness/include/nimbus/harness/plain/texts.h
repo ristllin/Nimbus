@@ -85,6 +85,12 @@ inline constexpr char kNotes[] = "Pinned notes:";
 // E2-BFIX4 (PC-0283): the pinned notes of kind rule, ahead of the other notes under their own header, so a
 // standing rule (/prefs, the Rules page, note kind rule) reads as one; under "Pinned notes:" Haiku took it as a fact.
 inline constexpr char kRules[] = "Standing rules, to follow in every reply:";
+// E2-Z6 G04 (PC-0381): the owner's open questions (engine 1's [OPEN QUESTIONS] band, openq.txt), last in the
+// notes block, on his turns only; the second sentence only when openq_edit is callable.
+inline constexpr char kOpenQ[] =
+    "[OPEN QUESTIONS] things the owner left open. Ask about each at most once, when it fits; one marked raised "
+    "was asked already.";
+inline constexpr char kOpenQRemove[] = "Remove one with openq_edit once it is resolved or withdrawn.";
 inline constexpr char kDigests[] = "Summary of the earlier conversation:";
 inline constexpr char kRecentFiles[] = "Recent files:";
 }  // namespace core
@@ -224,6 +230,10 @@ inline constexpr ToolDecl kBehindMore[] = {
      "Change the device now, one action: config (settings, e.g. volume sfxVol 0-100), led, lights, tts. reboot and "
      "orch_model (switch the main model) run after this reply.",
      R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol, ledBrightness, sfxTheme, posture dark|calm|full, theme; led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
+     nullptr},
+    // E2-Z6 G04 (PC-0382): engine 1's openq.edit handler (orch::openQEdit) under this declaration.
+    {"openq.edit", "The owner's open questions: add one he leaves open, remove one by id when resolved, or list.",
+     R"({"type":"object","properties":{"action":{"type":"string","enum":["add","remove","list"]},"id":{"type":"string"},"text":{"type":"string"}},"required":["action"]})",
      nullptr},
     {"tenant.list", "The people who may use the device: chat id, role and storage use against quota.",
      R"({"type":"object","properties":{}})", nullptr},

@@ -214,6 +214,18 @@ std::string directiveSection(const std::string& directive) {
   return body.empty() ? body : std::string(core::kOwnerPrefs) + kLine + body;
 }
 
+// E2-Z6 G04: the owner's open questions, whole lines while they fit kOpenQuestionsMax, after the band's words.
+std::string openQSection(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
+  std::string body;
+  for (const std::string& l : linesOf(f.openQuestions))
+    if (body.size() + 1 + l.size() <= kOpenQuestionsMax) body += (body.empty() ? "" : kLine) + l;
+  if (body.empty() || !f.turn->who->owner) return std::string();
+  Para p{f, tools, std::string()};
+  p.add(core::kOpenQ);
+  p.add(core::kOpenQRemove);
+  return p.text + kLine + body;
+}
+
 bool validFacts(const RequestFacts& f) { return f.turn && f.turn->who && f.reg; }
 
 void jsonString(std::string& out, const std::string& s) {
@@ -287,6 +299,7 @@ Status composeBody(const RequestFacts& facts, SystemBlocks& out) {
   addPara(out.notes, directiveSection(facts.directive));   // its own allowance, ahead of the rest (ruling 130 item 2)
   addPara(out.notes, skills);
   addPara(out.notes, notes);
+  addPara(out.notes, openQSection(facts, tools));   // G04: last, it moves when an item is raised
   const std::string digests = blockOf(facts.digestBlock), files = blockOf(facts.recentFiles);
   if (!digests.empty()) addPara(out.digests, std::string(core::kDigests) + kLine + digests);
   if (!files.empty()) addPara(out.digests, std::string(core::kRecentFiles) + kLine + files);
