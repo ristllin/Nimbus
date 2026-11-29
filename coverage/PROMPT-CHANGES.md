@@ -207,6 +207,12 @@ PC-0179 (lane E2-CHAT; model-facing data forms, no prose, catalog bytes unchange
 block after the notes as the line "skills/<id>.md:" followed by the owner's own body lines. The words are the owner's;
 the firmware adds only the path and the colon. No instruction was added.
 
+PC-0340 (lane E2-Z3, gap G51; owner-facing device copy, outside the catalog: lib/harness/include/nimbus/harness/plain/chat_commands.h
+routineGrantsLine): "/loop grants on" on engine 2 answers engine 1's line "Routines may now use your connectors and start
+sub-agents." in place of "Saved. Routines on the new engine have no connectors or sub-agents to use yet, ...", which was no
+longer true (a routine turn takes the owner's connectors and may start sub-agents when the switch is on). "off" keeps
+engine 1's line. Never sent to a model.
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d

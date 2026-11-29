@@ -58,12 +58,11 @@ inline ChatCommandRoute chatCommandRoute(const nimbus::orch::Command& c) {
 }
 
 // ---- lines engine 1's own would not make true on engine 2 (lane E2-FIX14) ---------------------------
-// Device copy for the owner, never model text. Engine 2 binds no connectors and no sub-agents, so the
-// switch "/loop grants on" is stored (it applies once they exist) and the reply says what routines can
-// do now; "off" is engine 1's line, true on both.
+// Device copy for the owner, never model text. "/loop grants on|off" answers engine 1's lines (lane E2-Z3,
+// G51): a routine turn takes the owner's connectors and may start sub-agents when the switch is on
+// (plain_unattended.cpp, lane E2-P-CONN2), so engine 1's words are true on engine 2.
 inline const char* routineGrantsLine(bool on) {
-  return on ? "Saved. Routines on the new engine have no connectors or sub-agents to use yet, so they still only "
-              "read, set their follow-up and reply."
+  return on ? "Routines may now use your connectors and start sub-agents."
             : "Routines now only read, set their follow-up and reply.";
 }
 // The web settings' "Erase memory": engine 2 keeps no separate assistant memory (engine 1's running

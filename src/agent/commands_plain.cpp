@@ -115,7 +115,7 @@ void loop(const String& chatId, const std::string& args) {
   }
   if (action == "grants" && (id == "on" || id == "off")) {
     loops::setRoutineGrants(id == "on");
-    say(chatId, selfTag() + plain::routineGrantsLine(id == "on"));   // E2-FIX14: true on engine 2
+    say(chatId, selfTag() + plain::routineGrantsLine(id == "on"));   // engine 1's lines (E2-Z3, G51)
     return;
   }
   const String msg = loopAction(action, id);
