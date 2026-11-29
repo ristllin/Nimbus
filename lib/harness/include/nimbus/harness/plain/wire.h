@@ -8,6 +8,8 @@
 #include "nimbus/harness/http.h"
 #include "nimbus/harness/output_caps.h"   // tableCap: the head's effort (E2-FIX14)
 #include "nimbus/harness/plain/turn.h"
+#include "nimbus/orch/model_catalog.h"   // gptGeneration: an OpenAI reasoning head (E2-Z6 G31)
+#include "nimbus/orch/model_defaults.h"  // BackgroundTurnScope: a routine's low effort (E2-Z6 G31)
 #include "nimbus/orch/router_route.h"   // resolveRouterRoute: a routed slot's effort (E2-REP1)
 #include "nimbus/orch/token_usage.h"
 #include "nimbus/orch/tx/rules.h"   // BoundTools (E2-FIX5)
@@ -71,11 +73,25 @@ struct HeadEndpoint {
 // E2-REP1: a routed slot ("cumulo") reads the row of its route's upstream and bare model (as nimbusd
 // does), so a routed head, fall-back or summarizer gets the effort its upstream takes. `kind`: the
 // summarizer's requests read the Fold row.
+// E2-Z6 G31: `background` (a routine or wake-up fire, no person waiting) reads the table under engine 1's
+// BackgroundTurnScope, so a Claude head gets "low" as on engine 1, and an OpenAI reasoning head gets the
+// "low" engine 1's openai.cpp sends for a background turn (gpt-5 and later except -chat, o<N>).
+inline bool openAiReasons(const std::string& model) {
+  if (nimbus::orch::gptGeneration(model) >= 5) return model.find("chat") == std::string::npos;
+  return model.size() >= 2 && model[0] == 'o' && model[1] >= '1' && model[1] <= '9';
+}
 inline std::string headEffortFor(const std::string& provider, const std::string& model,
-                                 providers::RoundKind kind = providers::RoundKind::ToolRound) {
-  if (provider != "cumulo") return providers::tableCap(provider, model, kind).effort;
-  const nimbus::orch::RouterRoute r = nimbus::orch::resolveRouterRoute(model);
-  return providers::tableCap(r.upstream, r.model, kind).effort;
+                                 providers::RoundKind kind = providers::RoundKind::ToolRound, bool background = false) {
+  std::string host = provider, bare = model;
+  if (provider == "cumulo") {
+    const nimbus::orch::RouterRoute r = nimbus::orch::resolveRouterRoute(model);
+    host = r.upstream;
+    bare = r.model;
+  }
+  if (!background) return providers::tableCap(host, bare, kind).effort;
+  nimbus::orch::BackgroundTurnScope scope;
+  const std::string e = providers::tableCap(host, bare, kind).effort;
+  return e.empty() && host == "openai" && openAiReasons(bare) ? "low" : e;
 }
 
 // A tier-2 payload shown whole, read back by the r item's handle at render time (lane E2-VERB:

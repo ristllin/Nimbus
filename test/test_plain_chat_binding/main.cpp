@@ -3314,6 +3314,36 @@ static void test_z6_g35_a_reply_claiming_a_failed_write_gets_the_receipt_or_is_h
   }
 }
 
+// G31: a routine or wake-up fire on a Claude head sends effort "low", as engine 1 pins background turns; the
+// owner's chat turn still sends "medium". An OpenAI reasoning head gets "low" in the background only.
+static void test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  std::string heldText;
+  plain::HeldStore held(plain::HeldFile{[&heldText] { return heldText; }, [&heldText](const std::string& t) {
+                                          heldText = t;
+                                          return true;
+                                        }});
+  plain::RoutineDeps rd = dev.binding->routineDeps("claude-haiku-5-5");
+  rd.held = &held;
+  plain::RoutineFire fire;
+  fire.def.id = "lpz6g31";
+  fire.def.name = "Morning";
+  fire.def.instruction = "Say good morning.";
+  fire.fireAt = kEpoch0 + dev.ms / 1000u;
+  dev.model.push(sp::say("Good morning."));
+  plain::FireReport rep;
+  TEST_ASSERT_TRUE(plain::runRoutine(rd, fire, rep).ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "\"effort\":\"low\""), dev.model.last().body.c_str());
+  dev.model.push(sp::say("Hi."));
+  TEST_ASSERT_TRUE(dev.say("hello").ok());
+  TEST_ASSERT_TRUE(has(dev.model.last().body, "\"effort\":\"medium\""));
+  namespace pr = agent::providers;
+  TEST_ASSERT_EQUAL_STRING("low", plain::headEffortFor("openai", "gpt-6-luna", pr::RoundKind::ToolRound, true).c_str());
+  TEST_ASSERT_EQUAL_STRING("", plain::headEffortFor("openai", "gpt-6-luna").c_str());
+  TEST_ASSERT_EQUAL_STRING("medium", plain::headEffortFor("anthropic", "claude-haiku-5-5").c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3403,5 +3433,6 @@ int main(int, char**) {
   RUN_TEST(test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_the_store);
   RUN_TEST(test_z6_g12_the_stored_e2_settings_reach_the_turn_ceiling_and_the_budget_view);
   RUN_TEST(test_z6_g35_a_reply_claiming_a_failed_write_gets_the_receipt_or_is_held);
+  RUN_TEST(test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium);
   return UNITY_END();
 }

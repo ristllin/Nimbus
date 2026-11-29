@@ -1113,7 +1113,8 @@ class ChatBinding {
     out.photoInline = d_.photoInline;   // E2-PARK1
     out.dayStartMin = cfg_.dayStartMin;
     out.head = endpoint();
-    out.head.effort = headEffortFor(cfg_.provider, t.model);   // E2-FIX14: as nimbusd sends for the same model
+    // E2-FIX14: as nimbusd sends for the same model; E2-Z6 G31: a routine or wake-up fire thinks low, as on engine 1.
+    out.head.effort = headEffortFor(cfg_.provider, t.model, providers::RoundKind::ToolRound, t.trigger == Trigger::Routine);
     out.head.connectors = d_.connectors;   // lane E2-P-CONN2: the turn's requests only, never the summarizer's
     out.head.bearer = d_.bearer;
     out.wire = nullptr;   // wireFor(the head's dialect)
