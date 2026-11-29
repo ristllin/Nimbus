@@ -474,7 +474,11 @@ bool eraseDurableStore() {
   // hardcoded-success no-op would tell the owner their data is wiped while every
   // memory, file and photo survives on the reseatable card. Returning false lets
   // the caller surface the failure and NOT reboot into a "clean" device that isn't.
-  if (g_haveSd && !effHaveSd()) { alog("memory: erase refused - storage not available"); return false; }
+  // Review of wave 2: also when the card latch held the card at boot (the wipe would clear flash only).
+  if (durableEraseMustRefuse(g_haveSd, effHaveSd(), g_cardFaultAtBoot)) {
+    alog("memory: erase refused - storage not available");
+    return false;
+  }
   // Arm the barrier BEFORE any delete so the Lock-free media lane and any raced
   // persist refuse for the rest of this boot (a reboot follows immediately).
   g_erasing = true;

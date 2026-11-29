@@ -9,6 +9,7 @@
 using agent::memory::TierInputs;
 using agent::memory::TierDecision;
 using agent::memory::decideStorageTier;
+using agent::memory::durableEraseMustRefuse;
 using agent::memory::factoryEraseMustRefuse;
 
 void setUp() {}
@@ -104,9 +105,20 @@ static void test_factory_erase_refusal_truth_table() {
       }
 }
 
+// Review of wave 2, item 6: Erase Storage on a boot where the card latch held the card before memory opened
+// wiped flash and left the card's memories: it refuses then, as it does for a store card lost since boot.
+static void test_durable_erase_refuses_when_the_card_was_held_at_boot() {
+  for (int onSd = 0; onSd <= 1; onSd++)
+    for (int alive = 0; alive <= 1; alive++)
+      for (int held = 0; held <= 1; held++)
+        TEST_ASSERT_EQUAL_MESSAGE(held == 1 || (onSd == 1 && alive == 0), durableEraseMustRefuse(onSd, alive, held),
+                                  "refuse == (storeOnSd && !storeSdAlive) || cardFaultAtBoot");
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_factory_erase_refusal_truth_table);
+  RUN_TEST(test_durable_erase_refuses_when_the_card_was_held_at_boot);
   RUN_TEST(test_haveSd_mirrors_mount);
   RUN_TEST(test_mounted_never_banners);
   RUN_TEST(test_prev_seen_banners);

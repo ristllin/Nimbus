@@ -51,5 +51,12 @@ inline bool factoryEraseMustRefuse(bool sdMissingWithData, bool storeOnSd,
   return sdMissingWithData || (storeOnSd && !storeSdAlive);
 }
 
+// Erase Storage refusal (review of wave 2): the durable store's wipe refuses when the card that holds it went
+// away since boot, and when the card latch held the card at boot (it never mounted, so the wipe would clear
+// internal flash and leave the card's memories in place). The caller shows its existing refusal line.
+inline bool durableEraseMustRefuse(bool storeOnSd, bool storeSdAlive, bool cardFaultAtBoot) {
+  return (storeOnSd && !storeSdAlive) || cardFaultAtBoot;
+}
+
 }  // namespace memory
 }  // namespace agent
