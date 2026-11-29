@@ -104,6 +104,13 @@ const Probe kProbes[] = {
     {"read_file", R"(["notes/a.md"])", R, -1},                           // not an object
 };
 
+// G48: in a sub-agent report turn, agent_start is the next wave (the JobEngine's run caps bound it);
+// any other call reads the same rows as in a tainted turn of a person.
+const Probe kReportProbes[] = {
+    {"agent_start", R"({"name":"trip","task":"compare fares"})", A, -1},
+    {"note", R"({"op":"set","key":"train","value":"07:15"})", P, -1},
+};
+
 plain::TurnCtx turnOf(bool tainted, plain::Trigger trigger = plain::Trigger::Owner) {
   plain::TurnCtx t;
   t.chatKey = t.chatId = "1001";
@@ -152,6 +159,12 @@ void test_the_exemption_table_decides_every_call_of_a_tainted_turn() {
     } else {
       TEST_ASSERT_EQUAL_MESSAGE((int)plain::RailVerdict::Refuse, (int)v, "a call no row names is not refused");
     }
+  }
+  for (const Probe& p : kReportProbes) {
+    size_t row = count + 1;
+    const plain::RailVerdict v = verdictOf(turnOf(false, plain::Trigger::AgentResult), p, &row);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(p.tainted), plain::railVerdictSlug(v), probeName(p).c_str());
+    if (row < count) decided.insert(row);
   }
   for (size_t i = 0; i < count; ++i) {
     const std::string m = "row " + std::to_string(i) + " decides no probe";

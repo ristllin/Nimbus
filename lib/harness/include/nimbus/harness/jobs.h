@@ -271,6 +271,9 @@ class JobEngine {
     // result unreported until markReported, and the first pump after a boot parks again the
     // results a restart left unreported (read from the file each was saved to, through readDoc).
     bool reportTurns = false;
+    // Engine 2 (G48): the project every report is saved in (plain::kAgentsProject), the engine's own
+    // store rather than an owner's project, so a spawn from a turn nobody is writing keeps it ("": none).
+    const char* reportProject = nullptr;
     // Reserved for parity with the device's ttsAnnounce helper; no job path
     // currently fires it (the device function is uncalled today). Nullable.
     std::function<void(const std::string& text)> ttsAnnounce;

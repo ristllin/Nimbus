@@ -369,9 +369,9 @@ void installActionRules(ToolRegistry& reg, std::function<bool()> unattended,
   reg.setAccessResolver([unattended, turnChat, extra](const std::string& name, ArduinoJson::JsonObjectConst args,
                                                       const Principal& who) -> ToolRegistry::Verdict {
     ActionCaller c = actionCaller(who, unattended && unattended());
-    // The owner's own chat matters only to the two tools that name a target, and the
+    // The owner's own chat matters only to the tools that name a target (engine 2's send too), and the
     // turn's chat is read only for them (never for the LAN, never ambiently on every call).
-    if (!c.lan && c.chat.empty() && turnChat && (name == "reply.telegram" || name == "files.send"))
+    if (!c.lan && c.chat.empty() && turnChat && (name == "reply.telegram" || name == "files.send" || name == "send"))
       c.chat = turnChat();
     const std::string key = toolActionKey(name, args, c);
     std::string why = actionRefusal(key, c);

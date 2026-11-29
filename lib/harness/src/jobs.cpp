@@ -1174,8 +1174,9 @@ bool JobEngine::enqueueSpawn(const orch::Spawn& s, const std::string& chatId, bo
   if (origin_.unattended) {   // ruling 76: none of the owner's documents, no owner project
     pp->unattended = true;
     pp->connectors = origin_.connectors;
-    if (pp->project[0] || !pp->attach.empty()) noteSpawnStripped(chatId, s);
-    pp->project[0] = 0;
+    const bool ownProject = d_.reportProject && std::strcmp(pp->project, d_.reportProject) == 0;
+    if ((pp->project[0] && !ownProject) || !pp->attach.empty()) noteSpawnStripped(chatId, s);
+    if (!ownProject) pp->project[0] = 0;
     pp->attach.clear();
   }
   ledgerQueued(*pp);

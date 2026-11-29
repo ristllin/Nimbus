@@ -72,6 +72,7 @@
 #include "fs_atomic.h"          // writeFileAtomic - the jobs' stop list (lane E2-P-SUB)
 #include "orch_persist.h"       // FlashJournalStore - the sub-agent journal (lane E2-P-SUB)
 #include "nimbus/harness/plain/agents.h"   // the agent tools and the report turn (lane E2-P-SUB)
+#include "nimbus/orch/connector_grant.h"   // ConnectorGrantScope - a report turn's built-ins only (G10)
 #include "nimbus/orch/model_choices.h"     // effectiveModelChoices - a job's model (lane E2-P-SUB)
 #include "nimbus/orch/model_selectable.h"  // PickRole
 #include "adapters/image_vision.h"   // the photo set the Telegram intake keeps (R1)
@@ -176,6 +177,11 @@ bool                  s_begun = false;   // tg_poll only (begin runs before the 
 std::atomic<bool>     s_inTurn{false};   // written on tg_poll, read by the web task (the spinner)
 std::atomic<uint32_t> s_turns{0};        // messages answered since boot (any task reads it)
 String                s_turnChat;        // turn task only, as engine 1's currentChat()
+// G10: a sub-agent's report turn runs as engine 1's SubagentReport class (inScheduledTurn, unattendedFacts):
+// the action rules then refuse files, memory, schedules, the light and speech, settings and the owner's
+// tool servers (ruling 76), and a send carries only a file the results saved (s_reportArtifacts).
+std::atomic<bool>     s_reportTurn{false};
+std::vector<std::string> s_reportArtifacts;   // turn task only
 
 String (*s_otaInstallHook)() = nullptr;
 
@@ -1064,6 +1070,9 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   // The crash journal (E2-FIX12): a restart inside this turn (a kept message's too) names its chat at the
   // next boot, where the engine resumes it once (bootLostChat).
   journalTurn(chatId, msg);
+  // G48: a person's message starts its chat's run, and the turn's spawns are attended ones in it (engine 1's
+  // noteWrote and runTurn); a report turn's origin is deliverReports' (one wave of the results' run).
+  if (g_jobs && msg.trigger != plain::Trigger::AgentResult) plain::beginPersonRun(*g_jobs, chatId.c_str());
   engineSetHeadArc(true);   // E2-P-TOOLS: the ring shows the turn working, as engine 1's TurnGuard does
   // E2-REP4: photos by file id where the uploader serves the head (the route still checks the table).
   s_fileIdChat = providers::uploadsPhotosFor(b.config().provider, b.config().routed) ? b.config().chatKey : std::string();
@@ -1706,6 +1715,15 @@ bool routineHeld(sch::Kind kind, const String& host, nimbus::orch::FireOutcome& 
   return true;
 }
 
+// G48: engine 1's spawn origin of a routine (engine.cpp runTurn, ruling 76 item 7): unattended, no attach
+// and no owner project; with the owner's switch on it may start sub-agents in its own run (the caps of
+// ruling 80), otherwise in none (refused).
+void routineOrigin(sch::Kind kind) {
+  if (!g_jobs) return;
+  const bool spends = kind != sch::Kind::Reminder && loops::routineGrants();
+  g_jobs->setSpawnOrigin(JobEngine::SpawnOrigin{true, false, spends, spends ? g_jobs->beginRun() : 0u});
+}
+
 // One schedule entry's fire (the loops tick, tg_poll, between turns).
 nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   nimbus::orch::FireOutcome out;
@@ -1764,10 +1782,12 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   txdev::cardTxFiles().resetHolds();
   s_transport.reset();
   const uint32_t t0 = millis(), parts0 = b ? b->sentParts() : 0;
+  routineOrigin(kind);   // G48: a routine's spawns are unattended (its own run with the owner's switch on)
   {
     PsramFirstScope psramFirst;
     out = scheduledev::fire(nimbus::orch::LoopFireRequest{sid, std::string(), chatId, std::string()}, fb);
   }
+  if (g_jobs) g_jobs->setSpawnOrigin(JobEngine::SpawnOrigin{});
   alogf("e2: fire %s %s chat=%s ok=%d deferred=%d answered=%d parts=%u reqs=%u ms=%u err=%s", sid.c_str(),
         kindWord(kind), chatId.c_str(), (int)out.ok, (int)out.deferred,
         (int)out.answered, (unsigned)(b ? b->sentParts() - parts0 : 0), (unsigned)s_transport.requests,
@@ -1930,7 +1950,16 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   plain::Status st = busy;
   s_inTurn.store(true, std::memory_order_relaxed);
   s_turnChat = chat;
-  (void)turnFor(*b, chat, msg, &st);   // the shared turn: journaled, figures, history row, deferred effects
+  s_reportArtifacts = g_jobs ? g_jobs->takenSaved() : std::vector<std::string>();
+  s_reportTurn.store(true, std::memory_order_relaxed);   // G10: the SubagentReport class for this turn
+  {
+    // Engine 1's grant for a report turn (engine.cpp runTurn): the provider's built-ins, never the owner's
+    // provider-side connectors.
+    const nimbus::orch::ConnectorGrantScope grant(nimbus::orch::ConnectorGrant::BuiltinsOnly);
+    (void)turnFor(*b, chat, msg, &st);   // the shared turn: journaled, figures, history row, deferred effects
+  }
+  s_reportTurn.store(false, std::memory_order_relaxed);
+  s_reportArtifacts.clear();
   s_turns.fetch_add(1, std::memory_order_relaxed);
   s_turnChat = String();
   s_inTurn.store(false, std::memory_order_relaxed);
@@ -2021,6 +2050,7 @@ JobEngine::Deps buildJobDeps() {
   // turn also calls, which the tg_poll stack gate would read as a turn inside a turn).
   d.synthesize = [](const std::string& chatId) { s_reportsFor = chatId; };
   d.reportTurns = true;   // E2-P-SUB2: a failure is a report turn; a report a restart left waiting comes after it
+  d.reportProject = plain::kAgentsProject;   // G48: a report wave's spawn keeps the agents project
   return d;
 }
 
@@ -2193,11 +2223,14 @@ String lastInstructions() { return String(); }
 
 // ---- the turn in flight -----------------------------------------------------
 
-bool inScheduledTurn() { return false; }
+bool inScheduledTurn() { return s_reportTurn.load(std::memory_order_relaxed); }
 bool turnReadOutsideContent() { return false; }
 bool telegramForTurn() { return false; }
 bool fileSendForTurn() { return false; }
-nimbus::orch::UnattendedFacts unattendedFacts() { return {}; }
+nimbus::orch::UnattendedFacts unattendedFacts() {
+  return s_reportTurn.load(std::memory_order_relaxed) ? plain::reportTurnFacts(&s_reportArtifacts)
+                                                      : nimbus::orch::UnattendedFacts{};
+}
 String currentChat() { return s_turnChat; }
 void noteTurnSpoke() {}
 

@@ -59,6 +59,8 @@ enum class RailArgs : uint8_t {
                        // text), to this chat
   Connector = 6,       // a remote tool server's tool (mcp.<server>.<tool>), whatever its class: the
                        // row's use is not read (lane E2-P-CONN1)
+  ReportTurn = 7,      // any call of a sub-agent report turn (Trigger::AgentResult): its spawns are a
+                       // wave the JobEngine bounds (runAdmits: 2 waves, 16 sub-agents, 2 hours; G48)
 };
 
 // One row of the table. `tool` null: every tool of `use`; else that tool only.

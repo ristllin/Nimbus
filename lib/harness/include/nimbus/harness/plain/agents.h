@@ -7,6 +7,7 @@
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/orch/tool_registry.h"
+#include "nimbus/orch/unattended_policy.h"
 
 // plain/agents.h - sub-agents on engine 2 (PRD section 6) over the kept job fabric (jobs.cpp,
 // fabric.cpp), lane E2-P-SUB. Nothing here is a second copy of the job machinery: the JobEngine
@@ -20,8 +21,8 @@
 //     dispatch waits for a free slot. Briefs carry the task and the files, never the transcript.
 //   - agent_list: the chat's jobs from the ledger, then any open journal job a restart left.
 //   - agent_stop({id}): JobEngine::cancel; a job still queued is stopped by its name.
-//   - arrival: the JobEngine's synthesis seam names a chat with parked results; each result of
-//     that chat's scope becomes one report turn (Trigger::AgentResult: its text is stored as one
+//   - arrival: the JobEngine's synthesis seam names a chat with parked results; the results of
+//     that chat's scope become one report turn per chat (Trigger::AgentResult: its text is stored as one
 //     agent device note, outside content, and the turn's writes go through the rails). A turn
 //     that could not start puts the rest back (JobEngine::restoreFresh): never lost; the
 //     JobEngine's stuck fallback still delivers them raw after its 60 s.
@@ -59,11 +60,22 @@ std::string agentReportNote(const JobEngine::FreshResult& f);
 // and the report is put back. Any other status: the turn ran.
 using ReportTurnFn = std::function<Status(const std::string& chatId, const std::string& note)>;
 
-// The arrival: every parked result of `chatId`'s scope, oldest first, one report turn each (in
-// the chat that started the job). `ran` counts the turns that ran; each one's job is marked
-// reported (JobEngine::markReported), so a restart never reports it again. A turn that did not start
-// stops the arrival and puts that result and the rest back, in order; its status is returned.
+// The arrival: every parked result of `chatId`'s scope, oldest first, as ONE report turn per chat
+// that started them (engine 1's one synthesis, the owner design of 2026-08-10: never a message per
+// result). That turn's note is each result's agentReportNote, one after another. Its spawns are one
+// wave of the results' run (JobEngine::setSpawnOrigin, report and unattended: runAdmits bounds them).
+// `ran` counts the results reported; each one's job is marked reported (JobEngine::markReported), so
+// a restart never reports it again. A turn that did not start stops the arrival and puts its results
+// and the rest back, in order; its status is returned.
 Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTurnFn& turn, int& ran);
+
+// Engine 1's spawn origin of a person's turn (engine.cpp noteWrote and runTurn, ruling 80 item 1): the
+// message starts a new run of its chat, and the turn's spawns are attended ones in it.
+void beginPersonRun(JobEngine& jobs, const std::string& chatId);
+
+// The unattended facts of a report turn (ruling 76, the SubagentReport row): outside content was seen,
+// so a send carries only a file the results saved (`artifacts`: JobEngine::takenSaved).
+nimbus::orch::UnattendedFacts reportTurnFacts(const std::vector<std::string>* artifacts);
 
 }  // namespace plain
 }  // namespace agent

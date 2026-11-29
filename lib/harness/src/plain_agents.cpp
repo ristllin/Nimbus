@@ -4,6 +4,7 @@
 
 #include <ArduinoJson.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <memory>
@@ -198,17 +199,47 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
   std::vector<JobEngine::FreshResult> taken = jobs.peekFreshFor(scope);
   if (taken.empty()) return Status::success();
   (void)jobs.takeFreshResultsFor(scope, nullptr, nullptr, nullptr);   // consumed here, put back below if not run
-  for (size_t i = 0; i < taken.size(); ++i) {
-    const JobEngine::FreshResult& f = taken[i];
-    const Status st = turn(f.chatId.empty() ? chatId : f.chatId, agentReportNote(f));
+  // One turn per chat, in the order each chat's first result came (results kept in their order).
+  std::vector<std::string> chats;
+  for (const JobEngine::FreshResult& f : taken) {
+    const std::string c = f.chatId.empty() ? chatId : f.chatId;
+    if (std::find(chats.begin(), chats.end(), c) == chats.end()) chats.push_back(c);
+  }
+  std::vector<bool> done(taken.size(), false);
+  for (const std::string& c : chats) {
+    std::string note;
+    for (size_t i = 0; i < taken.size(); ++i)
+      if ((taken[i].chatId.empty() ? chatId : taken[i].chatId) == c) note += (note.empty() ? "" : "\n") + agentReportNote(taken[i]);
+    jobs.setSpawnOrigin(JobEngine::SpawnOrigin{true, true, false, jobs.takenRun()});   // one wave of the run
+    const Status st = turn(c, note);
+    jobs.setSpawnOrigin(JobEngine::SpawnOrigin{});
     if (st.err == Err::Busy) {
-      jobs.restoreFresh(std::vector<JobEngine::FreshResult>(taken.begin() + (long)i, taken.end()));
+      std::vector<JobEngine::FreshResult> back;
+      for (size_t i = 0; i < taken.size(); ++i)
+        if (!done[i]) back.push_back(taken[i]);
+      jobs.restoreFresh(std::move(back));
       return st;
     }
-    jobs.markReported(f.tag);
-    ++ran;
+    for (size_t i = 0; i < taken.size(); ++i) {
+      if (done[i] || (taken[i].chatId.empty() ? chatId : taken[i].chatId) != c) continue;
+      done[i] = true;
+      jobs.markReported(taken[i].tag);
+      ++ran;
+    }
   }
   return Status::success();
+}
+
+void beginPersonRun(JobEngine& jobs, const std::string& chatId) {
+  jobs.setSpawnOrigin(JobEngine::SpawnOrigin{false, false, false, jobs.beginRun(chatId)});
+}
+
+orch::UnattendedFacts reportTurnFacts(const std::vector<std::string>* artifacts) {
+  orch::UnattendedFacts f;
+  f.cls = orch::TurnClass::SubagentReport;
+  f.outside = true;
+  f.artifacts = artifacts;
+  return f;
 }
 
 }  // namespace plain

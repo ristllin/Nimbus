@@ -37,6 +37,7 @@ const RailRow kTaintExemptions[] = {
     {Use::Read, orch::kMoreTool, Args::Any, Verdict::Refuse},       // a `more` call whose target is not known
     {Use::Read, nullptr, Args::Any, Verdict::Allow},                // reads change nothing
     {Use::Write, nullptr, Args::Any, Verdict::Allow},               // the owner's files; every write says what changed
+    {Use::Spend, "agent_start", Args::ReportTurn, Verdict::Allow},  // a report turn's next wave: the run's caps bound it
     {Use::Spend, "agent_start", Args::Any, Verdict::Pending},       // a task written after outside text, run with the owner's connectors
     {Use::Spend, nullptr, Args::Any, Verdict::Allow},               // web search, an image
     {Use::Ambient, nullptr, Args::Any, Verdict::Allow},             // the light and speech on the device
@@ -92,6 +93,7 @@ bool argsMatch(RailArgs rule, ArduinoJson::JsonObjectConst a, const TurnCtx& tur
     case Args::FixedReminder: return fixedReminder(a, turn);
     case Args::ScheduleChange: return changeOp(a) && thisChat(a, turn);
     case Args::Connector: return false;   // read by name in rowMatches
+    case Args::ReportTurn: return turn.trigger == Trigger::AgentResult;
   }
   return false;   // not a RailArgs value
 }
