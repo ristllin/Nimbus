@@ -1,6 +1,7 @@
 // plain_surface.cpp - lane E2-P-SURF: the web pages' text for an engine-2 chat (plain/surface.h).
 #include "nimbus/harness/plain/surface.h"
 
+
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -249,14 +250,37 @@ std::string foldStatusJson(const PlainEngine* e, const std::string& chat, bool h
                   state + "\",\"lastOk\":" + (has ? "true" : "false") + ",\"lastOkDate\":\"" + esc(date) +
                   "\",\"summaryAgeH\":" + ageBuf + ",\"thruDate\":\"" + esc(thruDate) +
                   "\",\"uncovered\":false,\"running\":false,\"queued\":false,\"cooldownS\":0,\"failedCycles\":0,"
-                  "\"nextTryInS\":0,\"paidToday\":0,\"cap\":0,\"canRun\":false,\"why\":\"" + esc(kFoldNote) +
-                  "\",\"lines\":[" + lines + "],\"summary\":\"" + esc(summary) + "\"}";
+                  "\"nextTryInS\":0,\"paidToday\":0,\"cap\":0,\"canRun\":" + (held ? "true" : "false") +
+                  ",\"why\":\"" + (held ? std::string() : esc(kFoldNote)) + "\",\"lines\":[" + lines + "],\"summary\":\"" + esc(summary) + "\"}";
   return j;
 }
 
 AskBox& askBox() {
   static AskBox box;
   return box;
+}
+
+std::string turnEndRow(const TurnOutcome& out, const std::string& host, const std::string& model, bool ok) {
+  // The keys and order of engine 1's row (orch::turnEndRowJson) that the chat's chip reads.
+  char nums[128];
+  std::snprintf(nums, sizeof nums, "\",%s\"src\":\"owner\",\"tools\":%u,\"ok\":%s,\"in\":%u,\"out\":%u,\"reply\":%u",
+                out.switches ? "\"fallback\":true," : "", (unsigned)out.toolCalls, ok ? "true" : "false",
+                (unsigned)out.end.promptTokens, (unsigned)out.end.outputTokens,
+                (unsigned)(out.delivered ? out.text.size() : 0));
+  std::string j = "{\"host\":\"" + esc(host) + "\",\"model\":\"" + esc(answeringModel(out, model)) + nums;
+  if (!ok) j += ",\"err\":\"" + esc(out.end.cause.empty() ? std::string("failed") : out.end.cause) + "\"";
+  return j + "}";
+}
+
+std::string turnEndTags(uint64_t row) {
+  char b[48];
+  std::snprintf(b, sizeof b, "e2,ev:turnend,turn:m%08x", static_cast<unsigned>(row));
+  return b;
+}
+
+FoldSlot& foldSlot() {
+  static FoldSlot slot;
+  return slot;
 }
 
 std::string answerAsk(const AskReq& q, const PlainEngine* e, const std::string& residentChat, uint64_t nowEpoch,

@@ -174,8 +174,9 @@ inline constexpr ToolDecl kTools[] = {
     // Lane E2-P-OUT1 binds it (src/agent/tools_plain_send.*; PC-0237): engine 1's files.send and reply.telegram.
     {"send",
      "Send to this chat, or an allowed chat by id: kind text (another message), file or photo (path; a photo "
-     "also by ref), voice (text as a voice note). A voice note returns its message id; text and files are queued.",
-     R"({"type":"object","properties":{"kind":{"type":"string","enum":["text","file","photo","voice"]},"path":{"type":"string"},"ref":{"type":"string"},"text":{"type":"string"},"caption":{"type":"string"},"chat":{"type":"string"}},"required":["kind"]})",
+     "also by ref), voice (text as a voice note). A voice note returns its message id; text and files are queued. "
+     "ask true: it asks something and you wait for the answer.",
+     R"({"type":"object","properties":{"kind":{"type":"string","enum":["text","file","photo","voice"]},"path":{"type":"string"},"ref":{"type":"string"},"text":{"type":"string"},"caption":{"type":"string"},"chat":{"type":"string"},"ask":{"type":"boolean"}},"required":["kind"]})",
      nullptr},
     {"schedule",
      // E2-BFIX4 (PC-0284): a fixed text the person asked to be told is a reminder (engine 1: /remind against

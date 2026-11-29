@@ -1808,3 +1808,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z6
 - prd: section 4 (tool results), ruling 90 item 4, ruling 130 item 9, ruling 131 (the ceiling is 10,240 B), AGENTS.md rule 9
 - why: the parity audit's gaps G52, G38 and G09. kSpeakOff, kSendVoiceOff and kSpeakMuted say what turns voice replies on or raises the volume (device_control config ttsOn true, sfxVol), as engine 1's reply.speak refusals do, with no order; kMemOwnerOnly and kMemBadArgs are memory.edit's own refusals (every other answer is engine 1's handler's); kRecallOpen heads the result of the device's own search at a person's turn open (ruling 90 item 4: at most three lines of 320 B older than the request shows, with the search tool's speaker words), stored as one note after the message. device_notes is unchanged (2,046 of 2,048 B): a timeout's line keeps kUnreachable's words. Red scenarios: test_plain_history test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim, test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers.
+
+### PC-0360: send takes ask, image_generate takes model and describe again (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 10869 -> 11057
+- sha8: 6c8f13b1 -> b0875513
+- lane: E2-Z5
+- prd: section 4 (tools), rulings 130 items 14 and 131 (ceiling 12,288 B), AGENTS.md rule 9
+- why: the 29 Nov parity audit, gaps G42 and G97. Engine 1 raised the needs-you state from its reply's ask field (apply.cpp emitAsk, owner only); engine 2's reply is plain text, so the structured signal is send's new boolean "ask" ("ask true: it asks something and you wait for the answer."; the device raises the state after the turn for the owner only, Deferred::Ask, never by reading the text, ruling 129). Engine 1's image.generate took "model" and "describe" (files_subsystem.cpp); engine 2's image_generate schema and description name them again and pass them to the same handler. Person-facing text in the same lane, not in this catalog: plain/surface.h kFoldNote now says "Summarize now writes one at once" (G92, the button works on engine 2). Red scenarios: test_plain_files_tools test_a_send_that_asks_defers_the_needs_you_state and test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_and_model.
+
+### PC-0361: the gate lines of web_search, image_generate and pdf_write, and their argument names (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 9636 -> 9725
+- sha8: 0a2c8e16 -> 0397224e
+- lane: E2-Z5
+- prd: section 4 (tools), rulings 130 item 14 and 131 (ceiling 10,240 B), AGENTS.md rule 9
+- why: the 29 Nov parity audit, gap G97. Engine 1 hid web.search with no search key, image.generate with no image key (tool_gates.h) and files.pdf with no card (pdf_tool.cpp), each listed again the moment it can work and refused with its line meanwhile. Engine 2 now gates web_search (texts.h kWebSearchNoKey, unchanged), image_generate (engine 1's own kGatedTools line) and pdf_write ("no SD card: the device cannot keep a PDF", engine 1's line byte for byte); the new literals are that line, the registry names the gates are keyed by and the argument names "model", "describe" and "ask". Red scenario: test_plain_files_tools test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_and_model.

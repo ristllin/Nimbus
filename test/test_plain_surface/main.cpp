@@ -317,7 +317,10 @@ static void test_fold_status_shows_the_current_summary_and_its_day() {
   const std::string none = plain::surface::foldStatusJson(dev.binding->engine(), "1001", true, kEpoch0);
   TEST_ASSERT_TRUE_MESSAGE(has(none, "\"state\":\"none\"") && has(none, "\"engine\":2"), none.c_str());
   TEST_ASSERT_TRUE(has(none, plain::surface::kFoldNote));
-  TEST_ASSERT_TRUE(has(none, "\"canRun\":false"));
+  // G92: Summarize now is open while the chat is held (engine 1's button), with no "why"; a chat that is
+  // not loaded keeps it closed with the note.
+  TEST_ASSERT_TRUE_MESSAGE(has(none, "\"canRun\":true,\"why\":\"\""), none.c_str());
+  TEST_ASSERT_TRUE(has(plain::surface::foldStatusJson(dev.binding->engine(), "2002", false, kEpoch0), "\"canRun\":false"));
   tx::DigestEntry s;
   s.day = "2026-11-16";
   s.text = "Facts and standing preferences:\nF1 the owner likes tea\n";
@@ -330,6 +333,52 @@ static void test_fold_status_shows_the_current_summary_and_its_day() {
   const std::string other = plain::surface::foldStatusJson(dev.binding->engine(), "2002", false, kEpoch0);
   TEST_ASSERT_TRUE(has(other, "not loaded"));
   TEST_ASSERT_FALSE(has(other, "F1 the owner likes tea"));
+}
+
+// G57: one summary row per turn, tagged with the turn as the answer row is, so the chat's chip and its Turn
+// anatomy button show for an engine-2 turn (red before the lane: engine 2 wrote no such row).
+static void test_a_turn_writes_one_turnend_row_with_its_turn_tag() {
+  plain::TurnOutcome out;
+  out.delivered = true;
+  out.text = "Done.";
+  out.toolCalls = 2;
+  out.end.promptTokens = 1200;
+  out.end.outputTokens = 40;
+  const std::string row = plain::surface::turnEndRow(out, "anthropic", "claude-sonnet-5-5", true);
+  TEST_ASSERT_TRUE_MESSAGE(has(row, "\"host\":\"anthropic\"") && has(row, "\"tools\":2") &&
+                               has(row, "\"in\":1200") && has(row, "\"ok\":true"), row.c_str());
+  TEST_ASSERT_EQUAL_STRING("e2,ev:turnend,turn:m00000abc", plain::surface::turnEndTags(0xabc).c_str());
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(has(src, "String(plain::surface::turnEndTags(msg.m).c_str())"));
+}
+
+// G92: the page stages one Summarize now; a second waits (429); the turn task takes it once.
+static void test_summarize_now_is_one_staged_slot() {
+  plain::surface::FoldSlot slot;
+  std::string chat;
+  TEST_ASSERT_FALSE(slot.take(chat));
+  TEST_ASSERT_TRUE(slot.stage("1001"));
+  TEST_ASSERT_FALSE(slot.stage("web"));
+  TEST_ASSERT_TRUE(slot.take(chat));
+  TEST_ASSERT_EQUAL_STRING("1001", chat.c_str());
+  TEST_ASSERT_FALSE(slot.take(chat));
+  TEST_ASSERT_TRUE(slot.stage(""));
+  // The device drains it into compactChat on the turn task (source pin: the seam is device-only).
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(has(src, "if (!plain::surface::foldSlot().take(chat)) return;"));
+  TEST_ASSERT_TRUE(has(src, "if (known) (void)compactChat(String(chat.c_str()));"));
 }
 
 // The ask box the three pages share: one ask at a time, answered once, a late answer dropped.
@@ -479,6 +528,8 @@ int main(int, char**) {
   RUN_TEST(test_lastturn_says_so_before_any_turn_and_when_a_turn_is_gone);
   RUN_TEST(test_trace_returns_the_turn_log_of_the_turn_a_row_started);
   RUN_TEST(test_fold_status_shows_the_current_summary_and_its_day);
+  RUN_TEST(test_summarize_now_is_one_staged_slot);
+  RUN_TEST(test_a_turn_writes_one_turnend_row_with_its_turn_tag);
   RUN_TEST(test_the_ask_box_holds_one_ask_and_answers_it_once);
   RUN_TEST(test_a_call_the_rails_refuse_is_told_for_the_safety_tab);
   RUN_TEST(test_usage_rows_carry_the_provider_and_the_served_model);

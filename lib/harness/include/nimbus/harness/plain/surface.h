@@ -34,7 +34,42 @@ std::string foldStatusJson(const PlainEngine* e, const std::string& chat, bool h
 
 // The one line a fold panel that has no meaning on engine 2 shows instead of nothing.
 inline constexpr char kFoldNote[] =
-    "Engine 2 writes this summary by itself when the conversation grows; it has no schedule to run by hand.";
+    "Engine 2 writes this summary by itself when the conversation grows; Summarize now writes one at once.";
+
+// ---- the chat's per-turn chip (lane E2-Z5 G57) -------------------------------------------------------
+// A turn's summary row (engine 1's ev:turnend keys, as orch::turnEndRowJson writes them): the host, the model that answered, a
+// fall-back, the tool calls, the tokens, ok or the cause. Its tags name the turn as the answer row does, so
+// the chat shows the chip and the Turn anatomy button (/api/trace?turn=m<row>, engine 2's own turn log).
+std::string turnEndRow(const TurnOutcome& out, const std::string& host, const std::string& model, bool ok);
+std::string turnEndTags(uint64_t row);
+
+// ---- Summarize now (lane E2-Z5 G92) ---------------------------------------------------------------
+// The page's "Summarize now" for one chat: one slot staged by the web task, taken by the turn task
+// between turns (orchestrator_plain.cpp pollJobs: compactChat), as /clear's handoff. "" = the resident chat.
+class FoldSlot {
+ public:
+  // False while a staged run waits (the page answers 429).
+  bool stage(const std::string& chat) {
+    std::lock_guard<std::mutex> lk(mx_);
+    if (full_) return false;
+    chat_ = chat;
+    full_ = true;
+    return true;
+  }
+  bool take(std::string& chat) {
+    std::lock_guard<std::mutex> lk(mx_);
+    if (!full_) return false;
+    chat = chat_;
+    full_ = false;
+    return true;
+  }
+
+ private:
+  std::mutex mx_;
+  std::string chat_;
+  bool full_ = false;
+};
+FoldSlot& foldSlot();
 
 // ---- the web page's ask, answered by the turn task ------------------------------------------------
 // The engine's arena and log belong to the task that runs the turns. A web page stages one ask here; that

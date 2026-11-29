@@ -72,10 +72,12 @@
 #include "fs_atomic.h"          // writeFileAtomic - the jobs' stop list (lane E2-P-SUB)
 #include "orch_persist.h"       // FlashJournalStore - the sub-agent journal (lane E2-P-SUB)
 #include "nimbus/harness/plain/agents.h"   // the agent tools and the report turn (lane E2-P-SUB)
+#include "nimbus/orch/action_rules.h"     // actionAllowed - the needs-you ask is the owner's (G42)
 #include "nimbus/orch/connector_grant.h"   // ConnectorGrantScope - a report turn's built-ins only (G10)
 #include "nimbus/harness/plain/guards.h"   // kStuckArcMs - the stuck-turn reaper (G107)
 #include "adapters/adapter_factory.h"      // backendHue - a sub-agent's ring colour (G40)
-#include "../sfx/sound_fx.h"               // the spawn sound (G40)
+#include "../sfx/sound_fx.h"               // the spawn sound (G40), the turn cues (G41)
+#include "nimbus/harness/plain/cues.h"     // G41: when a turn cue plays
 #include "adapters/provider_file_fetch.h"  // captureProviderFile - a sub-agent's produced file (G44)
 #include "skills.h"                        // skills::spawnCapsule - a skill in a sub-agent's brief (G46)
 #include "nimbus/orch/failure_chain.h"     // sanitizeFailText, FailureChain::kTextMax - device.status lastFail (G63)
@@ -861,6 +863,7 @@ uint64_t rowNumber(const String& id) {
 // Effects a turn's tools asked for, after the turn: a head switch device_control accepted (lane
 // E2-P-TOOLS: the head setting written by engine 1's executor, the chat told which model answers
 // now), an install through the hook the web route set, a restart.
+nimbus::orch::Principal chatPrincipal(const std::string& chatId);
 void runDeferred(const plain::DeferredEffects& d, const String& chatId) {
   if (!d.mask) return;
   if (d.has(plain::Deferred::HeadSwitch)) {
@@ -870,6 +873,10 @@ void runDeferred(const plain::DeferredEffects& d, const String& chatId) {
     if (ok) sayInstead(chatId, (String(kHeadSwitchedLine) + (to.c_str() + to.find('/') + 1) + ".").c_str());
     else sayInstead(chatId, kHeadNotSwitchedLine);   // E2-REP1: the truth, never a switch that did not happen
   }
+  // G42: a question the turn sent and waits on raises the needs-you state (engine 1's owner-only gate).
+  if (d.has(plain::Deferred::Ask) &&
+      nimbus::orch::actionAllowed("turn.ask", nimbus::orch::actionCaller(chatPrincipal(chatId.c_str()), inScheduledTurn())))
+    emitAsk();
   if (d.has(plain::Deferred::Install) && s_otaInstallHook) alogf("e2: install: %s", s_otaInstallHook().c_str());
   if (d.has(plain::Deferred::Restart)) {
     alog("e2: restart asked by the turn");
@@ -1139,6 +1146,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   // noteWrote and runTurn); a report turn's origin is deliverReports' (one wave of the results' run).
   const bool person = msg.trigger != plain::Trigger::AgentResult && msg.trigger != plain::Trigger::Routine;
   if (g_jobs && person) plain::beginPersonRun(*g_jobs, chatId.c_str());
+  if (plain::turnStartCue(msg.trigger, chatId.c_str())) ::sfx::fire(nimbus::sfx::Ev::TurnStart);   // G41: "Roger that."
   engineSetHeadArc(true);   // E2-P-TOOLS: the ring shows the turn working, as engine 1's TurnGuard does
   s_turnArcSinceMs.store(millis() | 1u, std::memory_order_relaxed);   // G107: the reaper's clock
   // E2-REP4: photos by file id where the uploader serves the head (the route still checks the table).
@@ -1156,6 +1164,10 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   if (!st.ok() && st.err != nimbus::orch::tx::Err::Busy) noteLastFail(chatId, msg.m, st, out);   // G63
   afterTurn(msg.probe, st, out);   // E2-FIX14: a turn refused before its first request gives the re-check back
   logTurn(b, out, st, millis() - t0);
+  if (msg.m)   // G57: the turn's summary row: the chat's chip and its Turn anatomy button
+    memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Log,
+                           String(plain::surface::turnEndRow(out, b.config().provider, b.config().model, st.ok()).c_str()), "",
+                           String(plain::surface::turnEndTags(msg.m).c_str()));
   noteHeld(b);   // E2-BFIX1: items storage still holds in RAM are named at the next boot if a restart comes first
   if (!msg.parts.empty())
     alogf("e2: photos=%u bytes=%u psramFree=%u psramLargest=%u", (unsigned)msg.parts.size(),
@@ -1167,6 +1179,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   else if (!out.statusStored.empty())   // the line without a provider's reason (E2-FIX11): a model may read this row
     memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message,
                            String(out.statusStored.c_str()), "", "e2");
+  if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);   // G41: once per turn
   runDeferred(out.deferred, chatId);
   const bool sent = b.sentParts() > 0;
   for (const std::string& line : s_skillTell) sayInstead(chatId, line.c_str());
@@ -2325,6 +2338,7 @@ void begin(HeavyFabric* fabric, const Sinks& sinks) {
 // ---- turn entry points ------------------------------------------------------
 
 void handleMessage(const String& text, const String& fromName, const String& chatId) {
+  clearAsk();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
   // Hold-to-talk (CUM-456): a voice message counts as finished once its reply went out.
   const bool voice = chatId == "voice";
   if (voice) {
@@ -2377,9 +2391,23 @@ void serveWebAsks() {
   plain::surface::askBox().answer(q.id, std::move(body));
 }
 
+// G92: a staged Summarize now runs here, on the turn task that owns the arena: the chat's compaction
+// (compactChat, /compact's), for the resident chat when the page named none.
+void drainManualFold() {
+  std::string chat;
+  if (!plain::surface::foldSlot().take(chat)) return;
+  const std::string resident = s_chat ? s_chat->config().chatId : std::string();
+  if (chat.empty()) chat = resident;
+  // Only a conversation the device knows (engine 1's rule): never a stranger's id.
+  const bool known = !chat.empty() && (chat == resident || chat == "web" || chat == telegram::ownerChat().c_str());
+  alogf("e2: Summarize now for %s: %s", chat.c_str(), known ? "runs" : "not a known chat");
+  if (known) (void)compactChat(String(chat.c_str()));
+}
+
 int pollJobs() {
   if (!s_begun) return 0;
   serveWebAsks();         // E2-P-SURF: the web pages' asks, between turns
+  drainManualFold();      // G92: the page's Summarize now
   migratedev::importRulesOnce();   // the earlier engine's standing rules as pinned notes, again after a change
   tools::skillsplain::pump();       // E2-P-SKILL: the Rules page's answers to held notes
   bootLostChat();         // once: a person's message a restart cut is resumed (E2-FIX12)
@@ -2480,7 +2508,8 @@ void noteTurnSpoke() {}
 
 // ---- fold status ------------------------------------------------------------
 
-bool stageManualFold(const char*) { return false; }
+// G92: the page's Summarize now, staged for the turn task (drainManualFold); "" = the resident chat.
+bool stageManualFold(const char* chat) { return plain::surface::foldSlot().stage(chat ? chat : ""); }
 bool foldStatusJsonFor(const std::string&, std::string&) { return false; }
 String foldStatusText(const char*) { return String("fold: engine 2 compacts on its own"); }
 #ifdef NIMBUS_TEST
