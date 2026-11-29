@@ -6,7 +6,9 @@
 //   (d) G02: a rule in engine 1's rules file reaches the engine-2 request; a /prefs add reaches the next turn; a note
 //       an agent report changed is held, listed by /prefs and approved there;
 //   (e) G03: the assistant saves a skill (it waits for the owner, who is told), the approved skill reaches the turn,
-//       the assistant deletes it, and a save after outside content stays waiting.
+//       the assistant deletes it, and a save after outside content stays waiting;
+//   (f) G26: /mcp on an engine-2 instance answers from engine 2's registry: tools/list names note, and a note set
+//       from an outside client is held for the owner's approval in engine 2's notes (ruling 130 item 7).
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -285,6 +287,35 @@ void caseSkills(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+void caseMcp(ndtest::Ctx& c) {
+  std::printf("  (f) G26: /mcp on engine 2's registry\n");
+  resetPark();
+  const std::string dir = ndtest::scratchDir("e2z2mcp");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig rig(cfg, rigOptions(dir));
+  Host h(dir);
+  h.chatId = nimbusd::kWebChatId;
+  c.eq(h.start(), "", "the host starts");
+  nimbusd::EngineThread eng(&rig);
+  eng.setEngine2(nimbusd::engine2Route(rig, *h.host, [&h](const std::string& chat, const std::string& t) {
+    h.sent.push_back({chat, t});
+  }));
+  eng.start();
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole(nimbusd::kWebChatId, nimbus::orch::Role::Admin);
+  const std::string list = eng.dispatchMcp(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", owner).get();
+  c.ok(has(list, "\"name\":\"note\"") && has(list, "\"name\":\"read_file\""), "tools/list names engine 2's tools");
+  c.ok(!has(list, "\"name\":\"memory.write\""), "...not engine 1's memory tools");
+  const std::string set = eng.dispatchMcp(
+      R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"note","arguments":{"op":"set","key":"door","value":"The door code is 4242.","pin":true}}})",
+      owner).get();
+  c.ok(has(set, "\"id\":2") && !has(set, "\"error\""), "the note call answers (" + set.substr(0, 160) + ")");
+  c.ok(!has(slurp(dir + "/mem/notes/owner.md"), "4242") && has(slurp(dir + "/mem/notes/owner.pending.md"), "4242"),
+       "the outside write lands in engine 2's notes, held for the owner's approval");
+  eng.stop();
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -298,6 +329,7 @@ int main() {
   caseStandInAndBack(c);
   caseRules(c);
   caseSkills(c);
+  caseMcp(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

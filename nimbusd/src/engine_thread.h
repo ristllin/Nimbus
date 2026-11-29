@@ -62,6 +62,8 @@ struct Engine2Route {
   // Lane E2-Z2 (G01): the park's re-check of a parked head and the "answering again" line, in place of engine
   // 1's recheckTick while engine 2 runs. True when it asked.
   std::function<bool()> recheck;
+  // Lane E2-Z2 (G26): POST /mcp on engine 2's own tool registry (its notes, routines and files); null: engine 1's.
+  std::function<std::string(const std::string& rpc, const nimbus::orch::Principal& who)> mcp;
 };
 
 class EngineThread {
@@ -121,7 +123,7 @@ class EngineThread {
     auto prom = std::make_shared<std::promise<std::string>>();
     auto fut = prom->get_future();
     post([this, jsonRpc, who, prom] {
-      prom->set_value(rig_->registry().handleRpc(jsonRpc, who));
+      prom->set_value(e2_.mcp ? e2_.mcp(jsonRpc, who) : rig_->registry().handleRpc(jsonRpc, who));
     });
     return fut;
   }

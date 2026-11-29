@@ -664,6 +664,17 @@ class Engine2Host {
     return out;
   }
   nimbus::orch::ToolRegistry& registry() { return reg_; }
+  // Lane E2-Z2 (G26): one call from an outside MCP client (the instance's /mcp, on the engine thread) on engine 2's
+  // own registry, under the owner's access rows. It runs in no turn, so its origin is unattended: a note change is
+  // kept for the owner's approval (ruling 130 item 7) and a skill change is refused, as for any unattended call.
+  std::string mcpCall(const std::string& rpc, const nimbus::orch::Principal& who) {
+    curChat_ = o_.chatId;
+    attended_ = true;
+    const std::string out = reg_.handleRpc(rpc, who);
+    attended_ = false;
+    curChat_.clear();
+    return out;
+  }
   HostedNotes& notes() { return notes_; }
   PosixTxFiles& txFiles() { return txFiles_; }
 
