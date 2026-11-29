@@ -17,9 +17,7 @@
 #include "../agent/orchestrator.h"        // toolRidesLoop - /api/tools rides_loop flag (P7)
 #include "../agent/connectors.h"          // provider connector catalog for /api/tools (P7)
 #include "nimbus/orch/connectors_wire.h"   // connectorScope - the orchestrator-direct/subsessions-only/unavailable badge (CUM-159)
-#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: the old skill store (tools/engine/guard_files.txt)
-#include "../agent/skills.h"              // skill capsules surfaced in /api/tools (P7)
-#endif
+#include "../agent/skills.h"              // skill capsules surfaced in /api/tools (P7); the store is shared (G93)
 #include "../agent/store.h"
 #include "nimbus/store/persist.h"          // storageFullJson - embedcfg answers 507 on a full NVS (CUM-479)
 #include "../sys/config_nvs.h"             // SaveScope - the scratchpad and memory-config routes answer 507
@@ -668,11 +666,15 @@ void handleToolsGet(AsyncWebServerRequest* r) {
   // string the model's schema carries, so this list can never drift from the wire
   // (the four rows below are just friendly headings).
   addTurnContractRows(grp, kDirect);
-#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   // Skill capsules (readable via skill.get; stored skills also inject at spawn).
-  // Rendered in their own panel, not the availability-badged tool table.
+  // Rendered in their own panel, not the availability-badged tool table. Both engines
+  // (lane E2-Z3, G93): engine 2 reads a stored skill with read_file skills/<id>.md.
   const auto skillTag = [](const agent::SkillMeta& c) {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
     std::string tag = c.builtin() ? "skill.get" : c.source + " skill.get";
+#else
+    std::string tag = "read_file skills/" + c.id + ".md";
+#endif
     if (!c.builtin() && c.origin == "agent")
       tag += c.approved ? " agent" : " agent pending";
     if (c.pendingEdit) tag += " edit pending";
@@ -680,7 +682,6 @@ void handleToolsGet(AsyncWebServerRequest* r) {
   };
   for (const auto& c : agent::skills::list())
     grp("skill", ("skill:" + c.id).c_str(), c.title.c_str(), skillTag(c).c_str(), false, nullptr);
-#endif
   addConnectorTail(arr, ps, kUnavail, grp);
   d["count"] = d["tools"].as<JsonArray>().size();
   String out; serializeJson(d, out); sendJson(r, 200, out);

@@ -433,6 +433,29 @@ static void test_tools_page_and_help_name_only_what_engine_2_has() {
   }
 }
 
+// Lane E2-Z3 (G93): the Tools page's skills panel lists the stored skills on engine 2 too (the skill store
+// is shared, skills.h guards its own engine-1 parts); an engine-2 row's tag names the file read_file opens.
+static void test_the_tools_page_lists_skills_on_engine_2() {
+  const std::string mem = readFile("src/net/web_memory.cpp");
+  TEST_ASSERT_FALSE(mem.empty());
+  const size_t loop = mem.find("for (const auto& c : agent::skills::list())");
+  TEST_ASSERT_TRUE(loop != std::string::npos);
+  const size_t fn = mem.rfind("void handleTools", loop);
+  TEST_ASSERT_TRUE(fn != std::string::npos);
+  const std::string before = mem.substr(fn, loop - fn);
+  // No engine-1-only block is open where the loop runs.
+  size_t opens = 0, closes = 0;
+  for (size_t p = before.find("#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1"); p != std::string::npos;
+       p = before.find("#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1", p + 1))
+    opens++;
+  for (size_t p = before.find("#endif"); p != std::string::npos; p = before.find("#endif", p + 1)) closes++;
+  TEST_ASSERT_TRUE_MESSAGE(opens <= closes, "the skills loop is outside every engine-1 block");
+  TEST_ASSERT_TRUE(has(mem, "std::string tag = \"read_file skills/\" + c.id + \".md\";"));
+  const size_t inc = mem.find("#include \"../agent/skills.h\"");
+  TEST_ASSERT_TRUE(inc != std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(mem.substr(inc - 80, 80).find("NIMBUS_ENGINE") == std::string::npos, "skills.h on both engines");
+}
+
 // E2-REP2: a setting that acts on engine 2 is not hidden as inert. Fail-over, the fallback orders and
 // /api/fallbacks reach the head (E2-P-FO); the page hides only what the engine still ignores.
 static void test_a_setting_the_engine_reads_is_not_hidden_as_inert() {
@@ -460,6 +483,7 @@ int main(int, char**) {
   RUN_TEST(test_a_call_the_rails_refuse_is_told_for_the_safety_tab);
   RUN_TEST(test_usage_rows_carry_the_provider_and_the_served_model);
   RUN_TEST(test_tools_page_and_help_name_only_what_engine_2_has);
+  RUN_TEST(test_the_tools_page_lists_skills_on_engine_2);
   RUN_TEST(test_a_setting_the_engine_reads_is_not_hidden_as_inert);
   return UNITY_END();
 }
