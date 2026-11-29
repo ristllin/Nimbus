@@ -1200,6 +1200,25 @@ static void test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim() {
   }
 }
 
+// E2-Z13 item 2: two messages on the same subject after a summary: the older line comes back once; the
+// second turn adds no second copy (the request already carries the first note).
+static void test_z13_2_the_same_older_line_is_recalled_once() {
+  Device dev(false);
+  dev.recallAtOpen = true;
+  Past past(dev.files, "1001");
+  past.weeks(40, kFact);
+  past.digest();
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("Plot 47B, tap code 2580."));
+  TEST_ASSERT_TRUE(dev.say("what was my allotment tap code?").ok());
+  dev.model.push(sp::say("Yes, 2580."));
+  TEST_ASSERT_TRUE(dev.say("the allotment tap code, are you sure?").ok());
+  const std::string& b2 = dev.model.requests()[1].body;
+  size_t notes = 0;
+  for (size_t at = b2.find("older lines of this chat"); at != std::string::npos; at = b2.find("older lines of this chat", at + 1)) ++notes;
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)notes, b2.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -1223,5 +1242,6 @@ int main(int, char**) {
   RUN_TEST(test_with_no_embedding_route_the_memories_scope_says_so_in_one_line);
   RUN_TEST(test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers);
   RUN_TEST(test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim);
+  RUN_TEST(test_z13_2_the_same_older_line_is_recalled_once);
   return UNITY_END();
 }

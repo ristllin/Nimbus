@@ -375,6 +375,20 @@ class TurnRun {
   void recallAtOpen(const std::string& text) {
     if (d_.recallAtOpen && (t_.ctx.trigger == Trigger::Owner || t_.ctx.trigger == Trigger::Console)) recallOlder(text);
   }
+  // E2-Z13 item 2: a line an earlier recall note the request still shows (resident, above the summary's
+  // thru) carries already is not added again.
+  bool recalledAlready(const std::string& line) const {
+    for (size_t i = d_.arena->count(); i-- > 0;) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.q <= c_.head.thru) break;
+      if (e.kind != tx::ItemKind::DeviceNote) continue;
+      tx::Item it;
+      if (d_.arena->get(i, it).ok() && it.x.rfind(texts::tool_results::kRecallOpen, 0) == 0 &&
+          it.x.find(line) != std::string::npos)
+        return true;
+    }
+    return false;
+  }
   void recallOlder(const std::string& text) {
     if (!d_.files || !c_.head.thru) return;   // nothing is summarised yet: the request shows it all
     const nimbus::orch::LexQuery lq = nimbus::orch::lexParse(text);   // stop words out, as engine 1's recall
@@ -399,7 +413,7 @@ class TurnRun {
       tx::SearchOutcome o;
       (void)tx::search(sd, ask, o);
       for (const tx::SearchHit& h : o.hits)
-        if (lines.size() < kRecallLines && recallable(h)) lines.push_back(recallLine(h));
+        if (lines.size() < kRecallLines && recallable(h) && !recalledAlready(recallLine(h))) lines.push_back(recallLine(h));
       if (n == 1) break;
     }
     if (lines.empty()) return;
