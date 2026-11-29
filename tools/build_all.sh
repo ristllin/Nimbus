@@ -19,9 +19,12 @@
 #                                       default - this is the ONLY thing that
 #                                       compiles it)
 #   test  (esp32s3 + -DNIMBUS_TEST)     the HIL serial test-affordances layer
-#   esp32s3-cyd, esp32s3-cyd-35,        the Freenove CYD product images (engine 1) and the CYD
-#   esp32s3-cyd-40, test-cyd            test console: gen_e1_symbols.py --check reads all six
-#                                       engine-1 envs and their -e2 twins
+#   esp32s3-cyd, esp32s3-cyd-35,        the Freenove CYD product images and the CYD test console
+#   esp32s3-cyd-40, test-cyd            (the plain names build the [engine_default] engine)
+#   esp32s3-e1, esp32s3-cyd-e1,         the engine-1 images by name (lane E2-Z4): the way back,
+#   esp32s3-cyd-35-e1, esp32s3-cyd-40-e1, still built when the plain names build engine 2 after
+#   test-e1, test-cyd-e1                RB-FLIP; gen_e1_symbols.py --check reads these six and
+#                                       their -e2 twins
 #   esp32s3-e2, esp32s3-cyd-e2,         the engine-2 images (lane RB-I0): each is its
 #   esp32s3-cyd-35-e2, esp32s3-cyd-40-e2, engine-1 twin built with custom_nimbus_engine = 2
 #   test-e2, test-cyd-e2                and -DNIMBUS_ENGINE=2 (never both engines in one image)
@@ -85,8 +88,15 @@ MATRIX=(
   "esp32s3-cyd-40-e2|esp32s3-cyd-40-e2|"
   "test-e2|test-e2|"
   "test-cyd-e2|test-cyd-e2|"
+  "esp32s3-e1|esp32s3-e1|"
+  "esp32s3-cyd-e1|esp32s3-cyd-e1|"
+  "esp32s3-cyd-35-e1|esp32s3-cyd-35-e1|"
+  "esp32s3-cyd-40-e1|esp32s3-cyd-40-e1|"
+  "test-e1|test-e1|"
+  "test-cyd-e1|test-cyd-e1|"
 )
 E2_ENVS=(esp32s3-e2 esp32s3-cyd-e2 esp32s3-cyd-35-e2 esp32s3-cyd-40-e2 test-e2 test-cyd-e2)
+E1_ENVS=(esp32s3-e1 esp32s3-cyd-e1 esp32s3-cyd-35-e1 esp32s3-cyd-40-e1 test-e1 test-cyd-e1)
 
 pass=0
 fail=0
@@ -184,7 +194,7 @@ echo "== image-size gate (every built env vs its app partition) =="
 gate "image size" python3 tools/release_gate/check_image_size.py
 echo "== engine gates (engine-1 and engine-2 images) =="
 gate "engine-filter maps" python3 tools/release_gate/check_engine_filter.py \
-  --require-maps esp32s3 esp32s3-cyd test "${E2_ENVS[@]}"
+  --require-maps esp32s3 esp32s3-cyd test "${E2_ENVS[@]}" "${E1_ENVS[@]}"
 gate "e2 tool registrations" python3 tools/engine/list_tool_registrations.py --check
 gate "e1_symbols.txt current" python3 tools/engine/gen_e1_symbols.py --check
 for env in "${E2_ENVS[@]}"; do
@@ -195,9 +205,10 @@ gate "tg_poll stack" python3 tools/release_gate/check_tg_poll_stack.py --quiet
 gate "static DRAM" python3 tools/release_gate/check_static_dram.py
 # Report only (exit 0 unless a map cannot be read): the engine-1 feature code not yet in the
 # engine-2 image, by group, and the engine-2 image with every returning group at engine-1 size.
+# Engine 1 by its pinned name, so the report still compares the two engines after RB-FLIP.
 echo "== image projection (engine 1 against engine 2, Freenove 2.8 inch) =="
 gate "image projection" python3 tools/release_gate/image_projection.py \
-  .pio/build/esp32s3-cyd/firmware.map .pio/build/esp32s3-cyd-e2/firmware.map \
+  .pio/build/esp32s3-cyd-e1/firmware.map .pio/build/esp32s3-cyd-e2/firmware.map \
   --bin .pio/build/esp32s3-cyd-e2/firmware.bin --top 15
 
 echo "== matrix: $pass passed, $fail failed =="

@@ -191,7 +191,7 @@ class StackEngineTests(unittest.TestCase):
 
     def test_the_engine_of_an_image_is_its_envs(self):
         self.assertEqual(check_tg_poll_stack.engine_of(os.path.join(REPO, ".pio/build/test-cyd-e2/firmware.elf")), 2)
-        self.assertEqual(check_tg_poll_stack.engine_of(os.path.join(REPO, ".pio/build/esp32s3-cyd/firmware.elf")), 1)
+        self.assertEqual(check_tg_poll_stack.engine_of(os.path.join(REPO, ".pio/build/esp32s3-cyd-e1/firmware.elf")), 1)
         self.assertEqual(check_tg_poll_stack.engine_of("/tmp/elsewhere/firmware.elf"), 1)
 
     def test_the_engine2_fragment_adds_only_engine2_rows_and_envs(self):
@@ -223,23 +223,34 @@ class IniTests(unittest.TestCase):
     def setUp(self):
         self.ini = check_engine_filter.PioIni(os.path.join(REPO, "platformio.ini"))
 
+    def default_engine(self) -> int:
+        """The engine [engine_default] gives the plain names (1 until RB-FLIP)."""
+        return int(self.ini.get("engine_default", "custom_nimbus_engine"))
+
     def test_the_six_e2_envs_build_engine_2_on_their_twins(self):
+        # The twin's own flags (custom_base_flags) plus the define: the same in either position of
+        # [engine_default] (lane E2-Z4: the plain twin's build_flags carry the define after RB-FLIP).
         for env, twin in E2_ENVS.items():
             self.assertEqual(self.ini.engine(env), 2, env)
             self.assertIn("-DNIMBUS_ENGINE=2", self.ini.get("env:" + env, "build_flags").split(), env)
             self.assertEqual(self.ini.get("env:" + env, "extends").strip(), "env:" + twin)
-            twin_flags = self.ini.get("env:" + twin, "build_flags").split()
+            twin_flags = self.ini.get("env:" + twin, "custom_base_flags").split()
             self.assertEqual(self.ini.get("env:" + env, "build_flags").split(), twin_flags + ["-DNIMBUS_ENGINE=2"])
+            self.assertEqual(self.ini.engine(twin), self.default_engine(), twin)
 
-    def test_every_other_device_env_is_engine_1_with_no_engine_define(self):
+    def test_every_other_device_env_is_engine_1_or_follows_the_switch(self):
+        # The *-e1 envs are engine 1 in either position; every other env builds engine 1 or, through
+        # the plain names, the [engine_default] engine, with the define exactly on engine 2.
         for env in self.ini.device_envs():
             flags = (self.ini.get("env:" + env, "build_flags") or "").split()
             defines = [f for f in flags if f.startswith("-DNIMBUS_ENGINE")]
             if env in E2_ENVS:
                 self.assertEqual(defines, ["-DNIMBUS_ENGINE=2"], env)
+            elif env.endswith("-e1"):
+                self.assertEqual((self.ini.engine(env), defines), (1, []), env)
             else:
-                self.assertEqual(self.ini.engine(env), 1, env)
-                self.assertEqual(defines, [], env)
+                self.assertIn(self.ini.engine(env), {1, self.default_engine()}, env)
+                self.assertEqual(defines, ["-DNIMBUS_ENGINE=2"] if self.ini.engine(env) == 2 else [], env)
 
     def test_an_engine_and_its_define_always_agree(self):
         # Counter-case of the class rule above: an e2 env without the define compiles the engine-1

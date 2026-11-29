@@ -4,7 +4,9 @@
 tools/release/variants.json, and the test console builds) follow it; the *-e1 and *-e2 envs pin
 their engine and never follow it. Each position is checked on a copy of the real file, through
 the gate's resolver (check_engine_filter.PioIni) and, where PlatformIO is importable, through
-PlatformIO's own ProjectConfig. The committed position is engine 1: the flip is RB-FLIP's.
+PlatformIO's own ProjectConfig. The committed position is engine 1: the flip is RB-FLIP's, and
+test_the_committed_switch_is_engine_1 is the one test the flip commit changes with the switch
+(lane E2-Z4: every other gate test passes in both positions).
 """
 
 from __future__ import annotations
@@ -20,8 +22,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "tools", "release"))
+sys.path.insert(0, os.path.join(REPO, "tools", "engine"))
 
 import check_engine_filter  # noqa: E402
+import check_image_size  # noqa: E402
+import gen_e1_symbols  # noqa: E402
 import publish_candidate  # noqa: E402
 
 PLAIN = ("esp32s3", "esp32s3-cyd", "esp32s3-cyd-35", "esp32s3-cyd-40", "test", "test-cyd")
@@ -78,6 +83,36 @@ class EngineDefaultTests(unittest.TestCase):
                 base = publish_candidate.build_options(ini, env)
                 for twin in (env + "-e1", env + "-e2"):
                     self.assertEqual(publish_candidate.build_options(ini, twin), base, (engine, twin))
+
+    def root(self, engine: str) -> str:
+        """A copy root whose platformio.ini is the real one in `engine`'s position."""
+        root = os.path.join(self.tmp, "root-" + engine)
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "platformio.ini"), "w", encoding="utf-8") as fh:
+            fh.write(flipped(self.text, engine))
+        return root
+
+    def test_the_gates_resolve_the_engine_from_the_ini_in_both_positions(self):
+        # Lane E2-Z4 (audit G22): every gate that judges by engine reads it from platformio.ini, so the
+        # flip moves the plain names and nothing else. gen_e1_symbols reads the pinned *-e1 envs and
+        # their -e2 twins; the image-size gate's engine (floor, grace) is the ini's; the release DRAM
+        # gate takes the row of the engine each stable env builds.
+        for want, engine in ((1, "engine1"), (2, "engine2")):
+            root = self.root(engine)
+            ini = check_engine_filter.PioIni(os.path.join(root, "platformio.ini"))
+            for env in gen_e1_symbols.DEFAULT_ENVS:
+                self.assertEqual(gen_e1_symbols._engine_of(root, env), 1, (engine, env))
+                self.assertEqual(ini.engine(gen_e1_symbols.e2_twin(env)), 2, (engine, env))
+            for env in ini.device_envs():
+                self.assertEqual(check_image_size.is_engine2(env, root), ini.engine(env) == 2, (engine, env))
+            for env in PLAIN[:4]:
+                self.assertEqual(check_image_size.release_floor(env, root) == check_image_size.RELEASE_FLOOR_BYTES, want == 2)
+            plan = publish_candidate.make_plan(
+                publish_candidate.load_table(), "", "ristllin/Nimbus", ini_path=os.path.join(root, "platformio.ini")
+            )
+            for row in plan.rows:
+                self.assertEqual(row.engine, want, (engine, row.env))
+                self.assertEqual(row.dram_row.endswith("-e2"), want == 2, (engine, row.env))
 
     def test_platformio_resolves_both_positions_the_same_way(self):
         try:

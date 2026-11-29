@@ -574,7 +574,11 @@ def test_real_tree_baseline_and_budget_files_are_well_formed():
 # RELEASE_WARN_BYTES; a lane that grows an engine-2 image by more than E2_GRACE_BYTES must
 # carry an allowance file. Each rule has its counter-test one byte past the line.
 
-PRODUCT_INI = INI + "".join(f"\n[env:{e}]\nextends = s3\n" for e in gate.PRODUCT_ENVS if e != "esp32s3")
+PRODUCT_INI = INI + "".join(
+    f"\n[env:{e}]\nextends = s3\n" + ("custom_nimbus_engine = 2\n" if e.endswith("-e2") else "")
+    for e in gate.PRODUCT_ENVS
+    if e != "esp32s3"
+)
 
 
 @pytest.mark.parametrize("env", gate.PRODUCT_ENVS)
@@ -601,6 +605,23 @@ def test_ruling_126_the_old_engine_floor_is_150000_and_the_new_one_200000(tmp_pa
     root, fw = make_root(tmp_path / "b", ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - 190_000})
     ok, _, fails, _ = run_gate(root, fw)
     assert not ok and any("under the release floor of 200000 B" in f for f in fails)
+
+
+def test_the_floor_follows_the_engine_the_ini_resolves_not_the_name(tmp_path):
+    # Lane E2-Z4 (audit G22): after RB-FLIP the plain esp32s3-cyd builds engine 2 and keeps the
+    # engine-2 floor; esp32s3-cyd-e1 is the way back and keeps the engine-1 floor.
+    flipped = PRODUCT_INI.replace(
+        "[env:esp32s3-cyd]\nextends = s3\n", "[env:esp32s3-cyd]\nextends = s3\ncustom_nimbus_engine = 2\n"
+    )
+    root, fw = make_root(tmp_path, ini=flipped, images={"esp32s3-cyd": SLOT - 190_000})
+    ok, _, fails, _ = run_gate(root, fw)
+    assert not ok and any("esp32s3-cyd:" in f and "under the release floor of 200000 B" in f for f in fails)
+    assert gate.is_engine2("esp32s3-cyd", str(root)) and not gate.is_engine2("esp32s3-cyd-e1", str(root))
+    assert gate.env_allowance("esp32s3-cyd", None, str(root)) == gate.E2_GRACE_BYTES
+    pinned = flipped + "\n[env:esp32s3-cyd-e1]\nextends = s3\ncustom_nimbus_engine = 1\n"
+    root, fw = make_root(tmp_path / "b", ini=pinned)
+    assert gate.release_floor("esp32s3-cyd-e1", str(root)) == gate.ENGINE1_FLOOR_BYTES
+    assert gate.release_floor("esp32s3-cyd", str(root)) == gate.RELEASE_FLOOR_BYTES
 
 
 def test_the_warn_line_ends_at_300000_free(tmp_path):

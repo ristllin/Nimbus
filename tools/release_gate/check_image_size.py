@@ -39,8 +39,9 @@ pack is read from firmware.elf (the pack's tables and every string they point at
 literals counted once) and counted apart; code bytes are firmware.bin minus the pack. The
 code delta against the baseline must be at most the lane's allowance in
 image_budget.d/<lane>.json (no file: 0 B, or E2_GRACE_BYTES, 8,192 B, on an engine-2 env
-(*-e2), so a lane that grows an engine-2 image by more than that names itself and its bytes
-in a file; a negative allowance is a promised deletion).
+(the engine platformio.ini resolves: the *-e2 twins, and the plain names once [engine_default]
+is engine 2), so a lane that grows an engine-2 image by more than that names itself and its
+bytes in a file; a negative allowance is a promised deletion).
 FAIL: over the allowance, a malformed budget file, a bin without its ELF, a required env
 (the baseline's required_envs; every baseline env when it names none) not built, or a
 baseline whose sha is not an ancestor of HEAD. Other baseline envs are judged when built. The baseline is
@@ -84,6 +85,7 @@ PRODUCT_ENVS = (
 E2_GRACE_BYTES = 8 * 1024
 DEFAULT_BUILD_DIR = os.path.join(".pio", "build")
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 BASELINE = os.path.join(HERE, "image_baseline.json")
 BUDGET_DIR = os.path.join(HERE, "image_budget.d")
 ATAG = "[gate:image-allowance]"
@@ -165,14 +167,14 @@ def app_rows(rows: "list[dict[str, object]]") -> "list[dict[str, object]]":
     return [r for r in rows if r["type"] == "app"]
 
 
-def release_floor(env: str) -> int:
+def release_floor(env: str, root: "str | None" = None) -> int:
     """The free bytes a product image keeps in its slot: 200,000 B on engine 2, 150,000 B on engine 1."""
-    return RELEASE_FLOOR_BYTES if is_engine2(env) else ENGINE1_FLOOR_BYTES
+    return RELEASE_FLOOR_BYTES if is_engine2(env, root) else ENGINE1_FLOOR_BYTES
 
 
-def headroom_verdict(env: str, headroom: int, warn_bytes: int) -> "tuple[str, str]":
+def headroom_verdict(env: str, headroom: int, warn_bytes: int, root: "str | None" = None) -> "tuple[str, str]":
     """(OK/WARN/FAIL, detail) for an image that fits: the release floor on a product env, else the WARN line."""
-    floor = release_floor(env)
+    floor = release_floor(env, root)
     if env in PRODUCT_ENVS and headroom < floor:
         return "FAIL", (
             f"{env}: {headroom} B free in the slot, under the release floor of {floor} B: "
@@ -217,7 +219,7 @@ def check_env(
             f"({slot} B, {os.path.basename(csv)}) - the ROM refuses to boot it"
         )
         return "FAIL", row + "FAIL", detail
-    status, detail = headroom_verdict(env, headroom, warn_bytes)
+    status, detail = headroom_verdict(env, headroom, warn_bytes, root)
     return status, row + status, detail
 
 
@@ -381,15 +383,32 @@ def load_budget(budget_dir: str, lane: str) -> "tuple[dict | None, list[str]]":
     return row, errs
 
 
-def is_engine2(env: str) -> bool:
-    """An engine-2 env: the *-e2 twins (test_image_size.py checks this against platformio.ini)."""
+_INI_CACHE: "dict[str, object]" = {}
+
+
+def is_engine2(env: str, root: "str | None" = None) -> bool:
+    """An engine-2 env: the engine root's platformio.ini resolves for it (custom_nimbus_engine, so
+    the plain names follow [engine_default]; lane E2-Z4, audit G22). An env the ini does not name
+    falls back to its name (*-e2). root None: this file's repo."""
+    path = os.path.join(root or REPO_ROOT, "platformio.ini")
+    try:
+        if path not in _INI_CACHE:
+            sys.path.insert(0, HERE)
+            import check_engine_filter  # noqa: E402  (platformio.ini resolved as PlatformIO does)
+
+            _INI_CACHE[path] = check_engine_filter.PioIni(path)
+        ini = _INI_CACHE[path]
+        if ini.cp.has_section("env:" + env):  # type: ignore[attr-defined]
+            return ini.engine(env) == 2  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - an unreadable ini: the name decides, as before
+        pass
     return env.endswith("-e2")
 
 
-def env_allowance(env: str, budget: "dict | None") -> int:
+def env_allowance(env: str, budget: "dict | None", root: "str | None" = None) -> int:
     """The lane's allowance on env: its file's figure; with no file 0 B, or E2_GRACE_BYTES on an engine-2 env."""
     if budget is None:
-        return E2_GRACE_BYTES if is_engine2(env) else 0
+        return E2_GRACE_BYTES if is_engine2(env, root) else 0
     return int(dict(budget.get("envs") or {}).get(env, budget["allowance_bytes"]))
 
 
@@ -581,20 +600,21 @@ def lane_context(args, root: str, baseline: dict) -> dict:
     since.pop(lane or "", None)
     judge = lane is not None and not args.lane
     stale = git_baseline_problems(root, args.base_ref)(baseline["sha"]) if judge else []
-    return {"lane": lane, "budget": budget, "berrs": berrs, "since": since, "judge": judge, "stale": stale}
+    return {"lane": lane, "budget": budget, "berrs": berrs, "since": since, "judge": judge, "stale": stale, "root": root}
 
 
 def env_view(env: str, delta: int, base: "dict[str, int]", ctx: dict) -> "tuple[str, str | None, str | None]":
     """(allowance column, fail, warn) for one built env with a baseline row."""
     lane, budget = ctx["lane"], ctx["budget"]
-    own = env_allowance(env, None if ctx["berrs"] else budget) if lane else 0
-    merged = sum(env_allowance(env, r) for r in ctx["since"].values())
+    root = ctx.get("root")
+    own = env_allowance(env, None if ctx["berrs"] else budget, root) if lane else 0
+    merged = sum(env_allowance(env, r, root) for r in ctx["since"].values())
     label = f"{lane} {own}" + (" (no file)" if budget is None else "") if lane else "none"
     label += f", since base {merged}" if merged else ""
     if ctx["judge"] and not ctx["stale"] and not ctx["berrs"] and delta > own:
         now = {**base, "code_bytes": base["code_bytes"] + delta}
         return label, judge_env(env, now, base, own, lane, budget is not None)[1], None
-    if not lane and delta > merged + (E2_GRACE_BYTES if is_engine2(env) else 0):
+    if not lane and delta > merged + (E2_GRACE_BYTES if is_engine2(env, root) else 0):
         return label, None, f"{env}: code {delta:+d} B against the baseline, {merged} B explained by allowance files"
     return label, None, None
 

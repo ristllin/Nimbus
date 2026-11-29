@@ -51,6 +51,12 @@ TODAY_IMAGES = [
 TODAY_REPO = "ristllin/nimbus-fw-releases"
 SOURCE = "ristllin/Nimbus"
 
+# The engine the plain names build ([engine_default] in platformio.ini): engine 1 until RB-FLIP. A
+# stable row takes the DRAM row of the engine it builds (lane E2-Z4, audit G22), so these literals
+# follow the switch: today's rows on engine 1, their -e2 rows after the flip.
+DEFAULT_ENGINE = pc.check_engine_filter.PioIni(str(ROOT / "platformio.ini")).engine("esp32s3")
+TODAY_DRAM = [t + ("-e2" if DEFAULT_ENGINE == 2 else "") for t in TODAY_TYPES]
+
 CAND_TAG = "v9.9.0"
 CAND = {"tag": CAND_TAG, "variants": [{"type": "freenove-28", "env": "esp32s3-cyd-e2"}], "hold_line": ""}
 
@@ -100,8 +106,11 @@ def test_stable_plan_reproduces_todays_literals(tag, pre, webflash_on):
     assert [r.image for r in p.rows] == TODAY_IMAGES
     assert e["REL_ENVS"] == " ".join(TODAY_ENVS)
     assert e["REL_COPIES"] == " ".join(f"{env}:{img}" for env, img in zip(TODAY_ENVS, TODAY_IMAGES))
-    # Today's gate loop passes the type as --variant to the ELF and DRAM gates; engine 1 throughout.
-    assert e["REL_GATES"] == " ".join(f"{t}:{env}:{t}:1" for t, env in zip(TODAY_TYPES, TODAY_ENVS))
+    # Today's gate loop passes the type as --variant to the ELF gate and the engine's DRAM row to the
+    # DRAM gate; the engine [engine_default] gives the plain names throughout.
+    assert e["REL_GATES"] == " ".join(
+        f"{t}:{env}:{d}:{DEFAULT_ENGINE}" for t, env, d in zip(TODAY_TYPES, TODAY_ENVS, TODAY_DRAM)
+    )
     assert e["REL_MANIFEST"] == "manifest.json"
     assert e["REL_MANIFEST_PAIRS"] == " ".join(f"{t}={img}" for t, img in zip(TODAY_TYPES, TODAY_IMAGES))
     assert e["REL_URL_BASE"] == f"https://github.com/{TODAY_REPO}/releases/download/{tag}"
@@ -176,8 +185,23 @@ def test_candidate_is_a_prerelease_without_manifest_json_or_webflash():
 def test_candidate_e2_gate_takes_the_engine2_dram_row():
     e = env_lines(plan(CAND_TAG, candidate=CAND))
     assert e["REL_GATES"] == "freenove-28:esp32s3-cyd-e2:freenove-28-e2:2"
-    e1 = env_lines(plan(CAND_TAG, candidate=dict(CAND, variants=[{"type": "freenove-28", "env": "esp32s3-cyd"}])))
-    assert e1["REL_GATES"] == "freenove-28:esp32s3-cyd:freenove-28:1"
+    e1 = env_lines(plan(CAND_TAG, candidate=dict(CAND, variants=[{"type": "freenove-28", "env": "esp32s3-cyd-e1"}])))
+    assert e1["REL_GATES"] == "freenove-28:esp32s3-cyd-e1:freenove-28:1"
+
+
+def test_a_stable_row_takes_the_dram_row_of_the_engine_its_env_resolves(tmp_path):
+    # Lane E2-Z4 (audit G22): with [engine_default] flipped to engine 2 the plain names build
+    # engine 2, so the release DRAM gate reads the engine-2 rows and the engine-1-absent check runs.
+    text = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+    flipped, n = re.subn(r"^\[engine_default\]\nextends = engine[12]\n", "[engine_default]\nextends = engine2\n", text, flags=re.M)
+    assert n == 1
+    ini = tmp_path / "platformio.ini"
+    ini.write_text(flipped, encoding="utf-8")
+    p = pc.make_plan(table(), "v5.9.0", SOURCE, ini_path=str(ini))
+    assert [(r.env, r.dram_row, r.engine) for r in p.rows] == [(e, t + "-e2", 2) for t, e in zip(TODAY_TYPES, TODAY_ENVS)]
+    back = dict(CAND, tag="v5.2.1", variants=[{"type": "nimbus-tft", "env": "esp32s3-e1"}])
+    p = pc.make_plan(table(back), "v5.2.1", SOURCE, ini_path=str(ini))
+    assert [(r.env, r.dram_row, r.engine) for r in p.rows] == [("esp32s3-e1", "nimbus-tft", 1)]
 
 
 def test_hold_heads_only_with_hold_line():
@@ -662,11 +686,15 @@ def test_the_stable_steps_run_todays_command_lines(tmp_path):
     ]
     gates = [ln for ln in run_step(GATE, p, tmp_path, tag) if ln.startswith("python3")]
     want = []
-    for t, e in zip(TODAY_TYPES, TODAY_ENVS):
+    for t, e, d in zip(TODAY_TYPES, TODAY_ENVS, TODAY_DRAM):
         elf = f".pio/build/{e}/firmware.elf"
         want += [
             f"python3 tools/release_gate/check_elf_symbols.py --elf {elf} --bin .pio/build/{e}/firmware.bin --variant {t} --sha-out elf-archive/elf-sha256.txt",
-            f"python3 tools/release_gate/check_static_dram.py --elf {elf} --variant {t}",
+        ]
+        if DEFAULT_ENGINE == 2:
+            want.append(f"python3 tools/release_gate/check_elf_symbols.py --engine1-absent --elf {elf}")
+        want += [
+            f"python3 tools/release_gate/check_static_dram.py --elf {elf} --variant {d}",
             f"python3 tools/release_gate/check_tg_poll_stack.py --elf {elf} --quiet",
         ]
     assert gates == want

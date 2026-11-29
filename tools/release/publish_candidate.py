@@ -165,15 +165,28 @@ def build_options(ini, env: str) -> dict:
 
 
 def dram_rows(path: str = CEILINGS) -> dict:
-    """{env: row name} over both tables of static_dram_ceilings.json."""
+    """{env: (row name, engine)} over both tables of static_dram_ceilings.json ("variants" holds the
+    engine-1 rows, "engine2" the engine-2 ones)."""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     rows = {}
-    for table in ("variants", "engine2"):
+    for table, engine in (("variants", 1), ("engine2", 2)):
         for name, row in data.get(table, {}).items():
             _need(row["env"] not in rows, f"static_dram_ceilings.json: env {row['env']} has two rows")
-            rows[row["env"]] = name
+            rows[row["env"]] = (name, engine)
     return rows
+
+
+def dram_row(drams: dict, env: str, engine: int) -> "str | None":
+    """The static DRAM row of the image `env` builds, keyed by the engine it resolves to (lane E2-Z4,
+    audit G22): the env's own row when it is of that engine, else its twin's (the engine-1 rows name
+    the plain envs, the engine-2 rows the *-e2 ones). So the plain esp32s3 takes nimbus-tft while
+    [engine_default] is engine 1 and nimbus-tft-e2 after RB-FLIP, and esp32s3-e1 takes nimbus-tft."""
+    base = env[:-3] if env.endswith(("-e1", "-e2")) else env
+    for key in (env, base + "-e2" if engine == 2 else base):
+        if key in drams and drams[key][1] == engine:
+            return drams[key][0]
+    return None
 
 
 # --- the plan ----------------------------------------------------------------------------------
@@ -274,12 +287,13 @@ def _resolve(spec: dict, stable: dict, ini, drams: dict) -> Row:
             f"{spec['type']}: env {env} builds for another board or another build than its stable env "
             f"{base['env']} (every platformio.ini option but the engine must be equal)",
         )
-    _need(env in drams, f"{env}: no static DRAM row in tools/release_gate/static_dram_ceilings.json")
     try:
         engine = ini.engine(env)
     except Exception as e:  # noqa: BLE001 - IniError or EngineFilterError, both a refusal
         raise Refused(f"{env}: engine unreadable: {e}") from e
-    return Row(spec["type"], env, base["image"], drams[env], engine, base["webflash"])
+    row = dram_row(drams, env, engine)
+    _need(row is not None, f"{env}: no static DRAM row of engine {engine} in tools/release_gate/static_dram_ceilings.json")
+    return Row(spec["type"], env, base["image"], row, engine, base["webflash"])
 
 
 def make_plan(table: dict, tag: str, repository: str, ini_path: str = "", ceilings: str = CEILINGS) -> Plan:
