@@ -57,7 +57,7 @@ inline constexpr char kNoChat[] = "chat could not start";
 struct Extra {
   std::string id;
   Kind kind = Kind::Routine;
-  std::vector<std::string> tools;    // a routine's tools; empty: plain::kDefaultRoutineTools
+  std::vector<std::string> tools;    // a routine's tools; empty: every tool its policy row allows (G06)
   std::vector<std::string> paths;    // the files it may write (none by default)
   uint32_t holdS = 0;                // a held note's expiry; 0: plain::kHeldNoteExpiryS
   std::vector<uint64_t> outsideAt;   // fire times of state outputs from a fire that read outside content

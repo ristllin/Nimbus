@@ -28,8 +28,6 @@ namespace plain {
 namespace tx = nimbus::orch::tx;
 namespace orch = nimbus::orch;
 
-const char* const kDefaultRoutineTools[3] = {"web_search", "read_file", "send"};
-
 namespace {
 
 constexpr char kKeyPrefix[] = "routine-";
@@ -117,9 +115,12 @@ orch::UnattendedFacts routineFacts(const RoutineFire& f, bool outside) {
   return facts;
 }
 
-std::vector<std::string> routineTools(const RoutineFire& f) {
+std::vector<std::string> routineTools(const RoutineFire& f, const orch::ToolRegistry& base) {
   std::vector<std::string> named = f.def.tools;
-  if (named.empty()) named.assign(std::begin(kDefaultRoutineTools), std::end(kDefaultRoutineTools));
+  // G06: none named is engine 1's rule: every tool of the device the policy row lets the class be offered.
+  if (named.empty())
+    for (const orch::ToolInfo& t : base.manifest())
+      if (!base.isRouter(t.name)) named.push_back(t.name);
   const orch::UnattendedFacts facts = routineFacts(f);
   std::vector<std::string> out;
   for (const std::string& n : named)
@@ -129,10 +130,10 @@ std::vector<std::string> routineTools(const RoutineFire& f) {
 
 Status routineRegistry(const orch::ToolRegistry& base, const RoutineFire& f, orch::ToolRegistry& out) {
   try {
-    const std::vector<std::string> allowed = routineTools(f);
+    const std::vector<std::string> allowed = routineTools(f, base);
     out = base;
     // `more` never stays: a copy's `more` still reaches the base registry (tool_groups.h
-    // registerMore), so a routine is offered only always-on tools it names.
+    // registerMore). The fire registers its own on its copy (Fire::build).
     for (const orch::ToolInfo& t : base.manifest())
       if (!listedName(allowed, t.name) || base.isRouter(t.name) || t.name == orch::kMoreTool) out.remove(t.name);
     return Status::success();
@@ -140,6 +141,12 @@ Status routineRegistry(const orch::ToolRegistry& base, const RoutineFire& f, orc
     out = orch::ToolRegistry();
     return Status::fail(Err::TooLarge, "plain::routineRegistry");
   }
+}
+
+bool behindMore(const orch::ToolRegistry& reg, const std::vector<std::string>& names) {
+  for (const std::string& n : names)
+    if (!reg.classOf(n).alwaysOn()) return true;
+  return false;
 }
 
 TurnCeiling routineCeiling() {
@@ -493,8 +500,17 @@ struct Fire {
     DispatchDecision d;
     if (!c.call || !c.turn) return d;
     const ToolCall& tc = c.target ? *c.target : *c.call;
-    // A router call is refused whatever it names: its target is resolved against this fire's
-    // registry, but the router itself would run against the device's whole one.
+    // A router call that reaches no tool of this fire (a listing, a name it does not hold) never
+    // runs: the router dispatched would be the device's whole one. The fire's own router answers it.
+    if (!c.target && reg.isRouter(c.call->name) && listedName(allowed, c.call->name)) {
+      JsonDocument a;
+      if (deserializeJson(a, c.call->argsJson) || !a.is<JsonObject>()) a.to<JsonObject>();
+      const orch::ToolResult r = reg.dispatch(c.call->name, a.as<JsonObjectConst>(), c.turn->who ? *c.turn->who : orch::Principal());
+      d.verdict = r.success ? DispatchVerdict::Answer : DispatchVerdict::Refuse;
+      d.text = r.success ? r.output : r.error;
+      return d;
+    }
+    // Any other call is refused unless both it and the tool it reaches are this fire's.
     if (!listedName(allowed, c.call->name) || !listedName(allowed, tc.name)) {
       d.verdict = DispatchVerdict::Refuse;
       d.text = reg.unknownToolText(tc.name, c.turn->who ? *c.turn->who : orch::Principal());
@@ -561,8 +577,14 @@ struct Fire {
   Status build() {
     Status st = routineChatKey(fire.def.id, key);
     if (!st.ok()) return st;
-    allowed = routineTools(fire);
+    allowed = routineTools(fire, *deps.reg);
     if (!(st = routineRegistry(*deps.reg, fire, reg)).ok()) return st;
+    // G06, G07: a tool behind more is reached through the fire's own router, which lists and
+    // resolves only this copy's tools (`reg` is never copied after this).
+    if (behindMore(reg, allowed)) {
+      orch::registerMore(reg);
+      allowed.push_back(orch::kMoreTool);
+    }
     tx::ArenaAllocFn alloc = deps.platform->allocLarge ? deps.platform->allocLarge : [](size_t n) { return std::malloc(n); };
     tx::ArenaFreeFn release = deps.platform->freeLarge ? deps.platform->freeLarge : [](void* p) { std::free(p); };
     if (!(st = arena.init(deps.arenaBytes, alloc, release)).ok()) return st;
