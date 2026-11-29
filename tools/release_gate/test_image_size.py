@@ -726,6 +726,12 @@ def test_real_tree_required_envs_are_baseline_envs():
         row = json.load(f)
     assert set(row["required_envs"]) <= set(row["envs"])
     assert {"esp32s3-cyd", "esp32s3-cyd-e2", "test-cyd-e2"} <= set(row["required_envs"])
+    # Lane E2-Z4 (audit G65): the classic board's engine-2 images are required too, as in run_gate.
+    assert {"esp32s3-e2", "test-e2"} <= set(row["required_envs"])
+    import run_gate
+
+    assert set(run_gate.E2_REQUIRED) == {"esp32s3-cyd-e2", "esp32s3-e2", "test-e2"}
+    assert set(run_gate.E2_REQUIRED) <= set(row["required_envs"])
     assert set(gate.PRODUCT_ENVS) <= set(row["envs"])
 
 

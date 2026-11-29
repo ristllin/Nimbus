@@ -1,5 +1,5 @@
 {
-  "about": "Image bytes per built env at sha, measured by check_image_size.py --record-baseline: image_bytes is firmware.bin, docs_pack_bytes is the docs pack read from firmware.elf (the tables named in docs_pack_tables plus every string they point at, merged literals once), code_bytes is the difference. A lane's code delta against this row must be at most its allowance in image_budget.d/<lane>.json. Re-recorded after each merge into the integration branch, on the merge commit, so the next lane is measured against the line it joins. required_envs: the envs every lane builds (the battery's six); check_image_size.py --lane needs them built and judges the other baseline envs when they are built. Re-recorded at dacf308ad (rb-main 5f8c2d739 plus lane E2-INT1) by lane E2-INT1 (24 Nov 2026); before that at rb-main 902391f7f by lane E2-GATE for the 13 device envs tools/build_all.sh builds that carry a build id (provision, a separate sketch, carries none and has no row).",
+  "about": "Image bytes per built env at sha, measured by check_image_size.py --record-baseline: image_bytes is firmware.bin, docs_pack_bytes is the docs pack read from firmware.elf (the tables named in docs_pack_tables plus every string they point at, merged literals once), code_bytes is the difference. A lane's code delta against this row must be at most its allowance in image_budget.d/<lane>.json. Re-recorded after each merge into the integration branch, on the merge commit, so the next lane is measured against the line it joins. required_envs: the envs every lane builds (the battery's eight: lane E2-Z4 added the classic board's esp32s3-e2 and test-e2); check_image_size.py --lane needs them built and judges the other baseline envs when they are built. Re-recorded at dacf308ad (rb-main 5f8c2d739 plus lane E2-INT1) by lane E2-INT1 (24 Nov 2026); before that at rb-main 902391f7f by lane E2-GATE for the 13 device envs tools/build_all.sh builds that carry a build id (provision, a separate sketch, carries none and has no row).",
   "sha": "dacf308adb23667ac730db63a3a0dad36f3b541a",
   "docs_pack_tables": [
     {
@@ -93,6 +93,8 @@
     "test",
     "test-cyd",
     "esp32s3-cyd-e2",
-    "test-cyd-e2"
+    "test-cyd-e2",
+    "esp32s3-e2",
+    "test-e2"
   ]
 }

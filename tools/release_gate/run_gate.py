@@ -53,9 +53,11 @@ import model_id_lint
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "engine"))
 import list_tool_registrations  # noqa: E402  (tools/engine)
 
-# The engine-2 image every gate run requires (lane RB-I0): the Freenove CYD product image on engine 2.
-# Build it with the engine-1 images: pio run -e esp32s3-cyd-e2 (the other e2 envs are checked when built).
-E2_REQUIRED = ("esp32s3-cyd-e2",)
+# The engine-2 images every gate run requires (lane RB-I0): the Freenove CYD product image on engine 2,
+# and (lane E2-Z4, audit G65) the classic board's product and test-console images on engine 2. Build
+# them with the engine-1 images: pio run -e esp32s3-cyd-e2 -e esp32s3-e2 -e test-e2 (the other e2 envs
+# are checked when built).
+E2_REQUIRED = ("esp32s3-cyd-e2", "esp32s3-e2", "test-e2")
 E2_ENVS = ("esp32s3-e2", "esp32s3-cyd-e2", "esp32s3-cyd-35-e2", "esp32s3-cyd-40-e2", "test-e2", "test-cyd-e2")
 
 
