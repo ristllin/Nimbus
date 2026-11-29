@@ -369,6 +369,7 @@ class Engine2Host {
     msg.ch = ch;
     msg.tzMinutes = tzNow();
     msg.probe = gate.probe;
+    msg.standIn = gate.verdict == plain::GateVerdict::StandIn;   // lane E2-Z2 (G01): start on the fall-back
     // The device's photo path (orchestrator_plain.cpp): parts for every photo, and for a head that cannot
     // see, each one's description and the text without the "attached" words.
     photoSet_ = nimbus::orch::takeTurnImages(chat, text);
@@ -377,8 +378,17 @@ class Engine2Host {
     msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare);
     // The way back: the person's message in engine 1's day stream (a photo message has its row already,
     // written by the channel's offer), tagged e2 so engine 2's own import never takes it.
-    if (!photoSet_ && o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true));
+    if (!photoSet_ && !msg.standIn && o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true));
     PlainTurn t = runTurn(*b, chat, msg);
+    if (msg.standIn) {   // G01: the fall-back closed before the turn: held after all (the device's heldAfterAll)
+      if (t.status.err == nimbus::orch::tx::Err::Busy) {
+        dropPhotos();
+        plain::MessageGateDeps g = gateDeps();
+        g.standIn = nullptr;
+        return heldByPark(chat, text, plain::gateMessage(g, chat, text, /*personWrote=*/true));
+      }
+      if (!photoSet_ && o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true));
+    }
     if (gate.probe && !t.status.ok() && t.out.headRequests == 0)   // the re-check sent nothing: it goes back
       nimbus::orch::providerPark().releaseProbe(head_.slot.provider.c_str());
     dropPhotos();
@@ -409,7 +419,8 @@ class Engine2Host {
     const nimbus::orch::Role role = roleOf(chat);
     std::string line;
     std::string held;
-    if (!paused() && headHeldNow(held)) {   // lane E2-REP3: the report waits while the park holds the head
+    const bool standIn = !paused() && headHeldNow(held) && standInNow();   // lane E2-Z2 (G01): on the stand-in
+    if (!paused() && !standIn && headHeldNow(held)) {   // lane E2-REP3: the report waits while the park holds the head
       std::fprintf(stderr, "[nimbusd] engine2: an agent report for %s waits: %s\n", chat.c_str(), held.c_str());
       return busy;
     }
@@ -417,6 +428,7 @@ class Engine2Host {
     if (!b) return busy;
     plain::ChatMessage msg;
     msg.trigger = plain::Trigger::AgentResult;
+    msg.standIn = standIn;
     msg.text = note;
     msg.ch = chat == o_.chatId ? "web" : "tg";
     msg.tzMinutes = tzNow();
@@ -493,6 +505,26 @@ class Engine2Host {
     return out.worked;
   }
 
+  // Lane E2-Z2 (G01): the park's own upkeep between turns (the device's parkUpkeep), at most every 30 s: one due
+  // re-check of a parked provider (its probe lease, so no person's message is the re-check while a fall-back
+  // answers), then a due "answering again" line to the owner's web chat and Telegram chat. True when it asked.
+  bool parkUpkeep() {
+    const uint32_t now = uint32_t(vclock::steadyMs());
+    if (upkeepAtMs_ && (uint32_t)(now - upkeepAtMs_) < 30000) return false;
+    upkeepAtMs_ = now | 1;
+    bool asked = false;
+    if (!paused()) {
+      plain::RecheckDeps d;
+      d.askable = [this](const std::string& p) { return !keyOf(p).empty(); };
+      d.key = [this](const std::string& p) { return keyOf(p); };
+      d.send = [this](const std::string& p) { return recheckSend(p); };
+      d.nowMs = now;
+      asked = !plain::recheckParked(d).empty();
+    }
+    tellBack(now);
+    return asked;
+  }
+
   // Lane E2-SCHED: the routines tick's fire hook while engine 2 runs (the engine thread, between
   // turns). The owner's entries deliver to the owner conversation, as the hosted owner chat is one; lane
   // E2-P-SUB2: an entry a member set runs in and posts to that member's chat (their binding), and waits
@@ -510,7 +542,8 @@ class Engine2Host {
       return o;
     }
     std::string held;
-    if (o_.loops->firesAsRoutine(req.id) && headHeldNow(held)) {   // lane E2-REP3: the park holds the head
+    const bool standIn = o_.loops->firesAsRoutine(req.id) && headHeldNow(held) && standInNow();   // E2-Z2 (G01)
+    if (!standIn && o_.loops->firesAsRoutine(req.id) && headHeldNow(held)) {   // lane E2-REP3: the park holds the head
       o.deferred = true;
       o.error = "paid requests are held: " + held;
       return o;
@@ -533,8 +566,9 @@ class Engine2Host {
     b.dayStartMin = dayStart();
     b.files = &routineFiles_;
     b.grants = o_.loops->routineGrants();
-    b.run = [this, target](const plain::RoutineFire& f, bool tainted, plain::FireReport& out) {
+    b.run = [this, target, standIn](const plain::RoutineFire& f, bool tainted, plain::FireReport& out) {
       plain::RoutineDeps r = target->routineDeps(target->config().summarizerModel);
+      if (standIn) target->standInRoutine(r);   // G01: the held head's routine starts on its fall-back
       r.head.tainted = tainted;
       r.tzMinutes = tzNow();
       r.held = &held_;
@@ -593,7 +627,95 @@ class Engine2Host {
     g.provider = head_.slot.provider;
     g.key = [this] { return keyOf(head_.slot.provider); };
     g.nowMs = [] { return uint32_t(vclock::steadyMs()); };
+    if (o_.priority) g.standIn = [this](nimbus::orch::ErrorClass cls) { return standInOpen(cls); };   // G01
     return g;   // no inbound screen (the instance has no classifier) and no per-provider limit
+  }
+
+  // ---- lane E2-Z2 (G01): fail-over, the stand-in and the park's re-check ---------------------------
+  plain::SlotSettings slotSettings() const {
+    plain::SlotSettings s;
+    s.key = [this](const std::string& p) { return keyOf(p); };
+    s.routerHost = o_.routerHost;
+    s.zaiHost = o_.zaiHost;
+    return s;
+  }
+  // The heads a failed round (or a held head) may move to: the shipped rules over the instance's priority (the
+  // device's fallbacksFor). Hosted engine 1 has no mid-turn switch and always fails over between attempts, so
+  // this is always on. Each provider keyed and not held, on its own head model.
+  void fallbacksFor(const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) const {
+    if (!o_.priority) return;
+    plain::FallbackPlan plan;
+    plan.priority = o_.priority();
+    plan.open = [this](const std::string& p) {
+      const std::string k = keyOf(p);
+      std::string held;
+      return !k.empty() && !plain::headHeld(p, k, false, uint32_t(vclock::steadyMs()), held);
+    };
+    plan.model = [this](const std::string& p) { return o_.modelFor ? o_.modelFor(p) : std::string(); };
+    plain::fallbackSlots(slotSettings(), plan, ask, out);
+  }
+  // A fall-back for a held head (`cls`, engine 1's class for the cause) is open, priced and sized.
+  bool standInOpen(nimbus::orch::ErrorClass cls) const {
+    plain::FailoverAsk ask;
+    ask.provider = head_.slot.provider;
+    ask.model = head_.slot.model;
+    ask.held = true;
+    ask.heldClass = cls;
+    std::vector<plain::HeadSlot> slots;
+    fallbacksFor(ask, slots);
+    for (const plain::HeadSlot& h : slots) {
+      nimbus::orch::tx::HeadBudget b;
+      plain::HeadRates r;
+      if (nimbus::orch::tx::budgetFor(nimbus::orch::tx::HeadKey{h.provider, h.model, h.endpoint.routed}, o_.profile, b).ok() &&
+          plain::slotRatesFor(h.provider, h.model, r))
+        return true;
+    }
+    return false;
+  }
+  bool standInNow() const {
+    nimbus::orch::ParkEntry e;
+    const bool parked = plain::parkEntryOf(head_.slot.provider, uint32_t(vclock::steadyMs()), e) &&
+                        e.kind != nimbus::orch::ParkKind::None;
+    return standInOpen(plain::heldClassOf(parked ? e.kind : nimbus::orch::ParkKind::None, !parked || e.paused != 0));
+  }
+  // One small request to a parked provider (engine 1's askParkedHost): its head model on its slot, its spend
+  // counted as a turn's.
+  plain::RecheckAnswer recheckSend(const std::string& p) {
+    plain::RecheckAnswer a;
+    const std::string model = p == head_.slot.provider ? head_.slot.model : o_.modelFor ? o_.modelFor(p) : std::string();
+    plain::HeadSlot slot;
+    if (model.empty() || !plain::headSlotFor(slotSettings(), p, model, slot).ok()) return a;
+    plain::ExchangeResult ex;
+    const plain::Status st = plain::recheckAsk(platform_, gate_, plain::rungOf(slot), ex);
+    a.sent = ex.requests > 0;
+    a.answered = st.ok() && ex.err == plain::ExchangeErr::None;
+    a.refused = ex.parkHost;
+    a.status = ex.httpStatus;
+    a.body = ex.parkBody;
+    a.billing = ex.billing;
+    if (ex.step.usage.responses && o_.spend) {
+      nimbus::orch::TurnSpend spend;
+      spend.add(p.c_str(), model.c_str(), plain::ledgerUsage(p, model, ex.step.usage));
+      o_.spend(spend, "recheck");
+    }
+    std::fprintf(stderr, "[nimbusd] engine2: park re-check %s/%s: sent=%d answered=%d refused=%d HTTP %d\n", p.c_str(),
+                 model.c_str(), int(a.sent), int(a.answered), int(a.refused), a.status);
+    return a;
+  }
+  // The owner's one line when a provider he was told about answers again: outside quiet hours, on his web chat
+  // and his Telegram chat.
+  void tellBack(uint32_t nowMs) {
+    if (plain::backLines().empty() || plain::inQuiet(quiet(), vclock::epoch(), tzNow())) return;
+    std::string p;
+    if (!plain::backLines().take(p)) return;
+    std::string held;
+    if (plain::headHeld(p, keyOf(p), false, nowMs, held)) return;   // held again since: no "back" line
+    const std::string line = plain::backLine(p, p == head_.slot.provider ? head_.slot.model : std::string());
+    std::fprintf(stderr, "[nimbusd] engine2: %s answers again: the owner is told\n", p.c_str());
+    if (!o_.deliver) return;
+    o_.deliver(o_.chatId, line);
+    const std::string tg = o_.send.ownerChat ? o_.send.ownerChat() : std::string();
+    if (!tg.empty() && tg != o_.chatId) o_.deliver(tg, line);
   }
   // A person's message the park holds: no request, engine 1's line (or nothing in that episode), and its row
   // in engine 1's day stream untagged, so the next import brings it into the conversation.
@@ -804,6 +926,8 @@ class Engine2Host {
     d.sendPart = [this, to](const std::string&, const std::string& part) { return deliverPart(part, to); };
     d.key = [this] { return keyOf(head_.slot.provider); };   // lane E2-REP3: the key of the head the chat runs on
     d.parkHead = true;   // lane E2-REP3: the shared park learns what the head answered (the device's E2-FIX14)
+    if (o_.priority)   // lane E2-Z2 (G01): the heads a failed round moves to
+      d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) { fallbacksFor(ask, out); };
     d.pinnedNotes = [this](const nimbus::orch::Principal& who) { return notes_.pinnedBlock(who); };
     d.compactCtl = hostedTextIO(o_.dataDir + "/mem/compact_ctl.txt");
     d.log = [](const std::string& line) { std::fprintf(stderr, "[nimbusd] engine2: %s\n", line.c_str()); };
@@ -1030,6 +1154,7 @@ class Engine2Host {
   uint32_t gateSeen_ = 0;     // the gate's refusals the person was told of
   bool pausedTold_ = false;   // the pause line went out in this turn
   uint64_t lastTurnEnd_ = 0;
+  uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
 };
 
 }  // namespace nimbusd

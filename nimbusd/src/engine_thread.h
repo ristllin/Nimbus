@@ -59,6 +59,9 @@ struct Engine2Route {
   // The message's photos ride the turn (lane E2-P-HOST1: engine 2 takes a photo message too).
   std::function<void(const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos)> say;
   std::function<bool(bool ownerWaiting)> idle;   // true when it did work
+  // Lane E2-Z2 (G01): the park's re-check of a parked head and the "answering again" line, in place of engine
+  // 1's recheckTick while engine 2 runs. True when it asked.
+  std::function<bool()> recheck;
 };
 
 class EngineThread {
@@ -251,7 +254,10 @@ class EngineThread {
     if (running_.load()) rig_->spendTick();   // lane DEF: the month rollover and owed notices
     // A parked provider nothing else is calling. It blocks this thread, so it waits for
     // a quiet moment: a client's next message comes first (device parity, owner_first.h).
-    if (running_.load() && ownerFirst_.parkRecheckMayStart(false, vclock::steadyMs())) rig_->recheckTick();
+    if (running_.load() && ownerFirst_.parkRecheckMayStart(false, vclock::steadyMs())) {
+      if (e2_.recheck) (void)e2_.recheck();
+      else rig_->recheckTick();
+    }
     if (running_.load()) releaseHeld();
   }
 

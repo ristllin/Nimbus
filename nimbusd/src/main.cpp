@@ -29,6 +29,7 @@
 //   ladder at a small cost).
 //   NIMBUSD_TG_CHAT_ID is LEGACY: an optional one-time seed of
 //   the Telegram allowlist, which the owner manages in the web app (CUM-459).
+#include <algorithm>
 #include <atomic>
 #include <csignal>
 #include <cstdlib>
@@ -222,6 +223,25 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
   o.pendingSpend = [&rig](const nimbus::orch::TurnSpend& s) {
     rig.spendCeiling().addPending(rig.spendCeiling().price(s));
   };
+  // Lane E2-Z2 (G01): fail-over and the stand-in over the instance's priority, then the router keys (engine 1's
+  // routerFallbackHost: Cumulo, then Z.ai), each on its head model.
+  o.priority = [&rig] {
+    std::vector<std::string> out;
+    const std::string pri = rig.settings().provPrio;
+    for (size_t at = 0; at <= pri.size();) {
+      size_t end = pri.find(',', at);
+      if (end == std::string::npos) end = pri.size();
+      std::string p = pri.substr(at, end - at);
+      p.erase(0, p.find_first_not_of(' '));
+      p.erase(p.find_last_not_of(' ') + 1);
+      if (!p.empty()) out.push_back(p);
+      at = end + 1;
+    }
+    for (const char* r : {nimbusd::kCumuloSlug, nimbusd::kZaiSlug})
+      if (std::find(out.begin(), out.end(), r) == out.end()) out.push_back(r);
+    return out;
+  };
+  o.modelFor = [&rig](const std::string& h) { return h == nimbusd::kCumuloSlug ? rig.cumuloModel() : rig.modelFor(h); };
 }
 
 std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng,

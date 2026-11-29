@@ -1,0 +1,172 @@
+// test_engine2_z2 - lane E2-Z2, offline: the hosted engine-2 gaps this lane closes, each through Engine2Host and a
+// scripted provider that answers every provider's format (no model call, no network):
+//   (a) G01: a head that answers 5xx moves to the next keyed provider of the instance's priority;
+//   (b) G01: a parked head's next message answers on the stand-in, with no request to the parked provider;
+//   (c) G01: the idle re-check asks the parked head once, clears the park, and the owner gets one back line.
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "../../test/support/scripted_provider/scripted_provider.h"
+#include "engine2_host.h"
+#include "nimbus/orch/provider_park.h"
+#include "test_util.h"
+
+namespace sp = harness_test::scripted;
+namespace orch = nimbus::orch;
+
+namespace {
+
+bool has(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
+
+struct Out {
+  std::string chat, text;
+};
+
+// A provider per host: `down` answers 500, `refuse` 401, anything else answers in its own format.
+struct Model : sp::ScriptedProvider {
+  std::string down, refuse;
+  std::string reply = "Answered.";
+  Model() {
+    respondWith([this](const sp::Recorded& r, size_t) {
+      if (r.req.host == down) return sp::httpError(500);
+      if (r.req.host == refuse) {
+        sp::Step s;
+        s.status = 401;
+        s.errorBody = R"({"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}})";
+        return s;
+      }
+      return sp::say(reply);
+    });
+  }
+  size_t to(const std::string& host, size_t from = 0) const {
+    size_t n = 0;
+    for (size_t i = from; i < requests().size(); ++i) n += requests()[i].req.host == host;
+    return n;
+  }
+};
+
+constexpr const char* kAnt = "api.anthropic.com";
+constexpr const char* kOai = "api.openai.com";
+
+struct Host {
+  std::string dir;
+  nimbusd::PosixFiles files;
+  Model model;
+  std::vector<Out> sent;
+  std::vector<std::string> priority = {"anthropic", "openai"};
+  std::unique_ptr<nimbusd::Engine2Host> host;
+
+  explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
+
+  std::string start() {
+    nimbusd::Engine2Options o;
+    o.dataDir = dir;
+    o.files = &files;
+    o.head = [] { return std::string("anthropic"); };
+    o.model = [] { return std::string("claude-haiku-5-5"); };
+    o.summarizerModel = [] { return std::string("claude-haiku-5-5"); };
+    o.keyFor = [](const std::string&) { return std::string("k-fake-e2z2"); };
+    o.utcOffsetMin = [](uint32_t) { return 0; };
+    o.dayStartMin = [] { return uint16_t(240); };
+    o.deliver = [this](const std::string& chat, const std::string& text) { sent.push_back({chat, text}); };
+    o.transport = &model;
+    o.priority = [this] { return priority; };
+    o.modelFor = [](const std::string& p) { return p == "openai" ? std::string("gpt-5.6") : std::string("claude-haiku-5-5"); };
+    o.send.ownerChat = [] { return std::string("1001"); };
+    host.reset(new nimbusd::Engine2Host(o));
+    return host->start();
+  }
+};
+
+void resetPark() {
+  orch::providerPark().clear();
+  agent::plain::backLines().clear();
+}
+
+// Noon UTC (the test offset is 0): outside quiet hours.
+void toNoon() {
+  const uint64_t have = nimbusd::vclock::epoch() % 86400;
+  nimbusd::vclock::advance(have <= 12 * 3600 ? 12 * 3600 - have : 86400 - (have - 12 * 3600));
+}
+
+void caseFailover(ndtest::Ctx& c) {
+  std::printf("  (a) G01: a 5xx head moves to the next keyed provider\n");
+  resetPark();
+  const std::string dir = ndtest::scratchDir("e2z2fo");
+  Host h(dir);
+  h.model.down = kAnt;
+  h.model.reply = "From the fall-back.";
+  c.eq(h.start(), "", "the host starts");
+  const nimbusd::PlainTurn t = h.host->say("owner", "hello", "web");
+  c.ok(h.model.to(kAnt) >= 1, "the head was asked");
+  c.ok(h.model.to(kOai) == 1, "the turn moved to the next keyed provider (" + std::to_string(h.model.to(kOai)) + ")");
+  c.ok(t.ending == nimbusd::PlainEnding::Reply && t.out.switches > 0, "...and replied there");
+  bool told = false;
+  for (const Out& o : h.sent) told = told || has(o.text, "From the fall-back.");
+  c.ok(told, "the fall-back's answer reached the owner");
+  h.host.reset();
+  resetPark();
+  ndtest::rmTree(dir);
+}
+
+void caseStandInAndBack(ndtest::Ctx& c) {
+  std::printf("  (b) G01: a parked head answers on the stand-in; (c) the idle re-check and the back line\n");
+  resetPark();
+  toNoon();
+  const std::string dir = ndtest::scratchDir("e2z2park");
+  Host h(dir);
+  h.model.refuse = kAnt;
+  c.eq(h.start(), "", "the host starts");
+  (void)h.host->say("owner", "hello", "web");   // the head refuses its key: parked (the turn may move on)
+  orch::ParkEntry e;
+  c.ok(agent::plain::parkEntryOf("anthropic", nimbusd::vclock::steadyMs(), e) && e.kind != orch::ParkKind::None,
+       "the refused key parks the head");
+  const size_t before = h.model.requests().size();
+  h.sent.clear();
+  const nimbusd::PlainTurn t = h.host->say("owner", "are you there", "web");
+  c.ok(h.model.to(kAnt, before) == 0, "the parked head gets no request");
+  c.ok(h.model.to(kOai, before) == 1 && t.ending == nimbusd::PlainEnding::Reply, "the message answers on the stand-in");
+  c.ok(t.stated != "plain-rig:held", "...it is not held");
+  // (c) the provider answers again: the idle re-check asks it once, after the park's wait.
+  h.model.refuse.clear();
+  h.sent.clear();
+  c.ok(!h.host->parkUpkeep() || h.model.to(kAnt, before) == 0, "no re-check before the park's wait");
+  const size_t asked = h.model.requests().size();
+  nimbusd::vclock::advance(orch::ProviderPark::kRecheckMs / 1000 + 60);
+  c.ok(h.host->parkUpkeep(), "the idle re-check runs once the wait is over");
+  c.ok(h.model.to(kAnt, asked) == 1, "...one request to the parked provider");
+  c.ok(!agent::plain::parkEntryOf("anthropic", nimbusd::vclock::steadyMs(), e) || e.kind == orch::ParkKind::None,
+       "the park is cleared");
+  const std::string back = agent::plain::backLine("anthropic", "claude-haiku-5-5");
+  size_t web = 0, tg = 0;
+  for (const Out& o : h.sent) {
+    web += o.chat == "owner" && o.text == back;
+    tg += o.chat == "1001" && o.text == back;
+  }
+  c.ok(web == 1 && tg == 1, "the owner is told once on the web chat and his Telegram chat (" + back + ")");
+  nimbusd::vclock::advance(60);
+  (void)h.host->parkUpkeep();
+  c.ok(h.sent.size() == 2, "...and not again");
+  h.host.reset();
+  resetPark();
+  ndtest::rmTree(dir);
+}
+
+}  // namespace
+
+int main() {
+  ndtest::Ctx c;
+  std::printf("test_engine2_z2\n");
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  for (const char* k : {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "TAVILY_API_KEY", "NIMBUSD_ENGINE",
+                        "CUMULO_API_KEY"})
+    unsetenv(k);
+  caseFailover(c);
+  caseStandInAndBack(c);
+  std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
+  return c.failures ? 1 : 0;
+}
