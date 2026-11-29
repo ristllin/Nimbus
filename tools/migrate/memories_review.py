@@ -127,11 +127,7 @@ def one_line(text: str, cap: int) -> str:
 
 def candidates(entries: list[dict], ns: str, include_dream: bool, limit: int) -> list[dict]:
     want = OWNER_NS if ns in OWNER_NS else (ns,)
-    keep = [
-        e
-        for e in entries
-        if e["ns"] in want and e["content"].strip() and (include_dream or not dream_written(e))
-    ]
+    keep = [e for e in entries if e["ns"] in want and e["content"].strip() and (include_dream or not dream_written(e))]
     keep.sort(key=lambda e: (not e["permanent"], -e["importance"], -e["created_hours"]))
     out, seen = [], set()
     for e in keep[:limit]:
@@ -142,7 +138,9 @@ def candidates(entries: list[dict], ns: str, include_dream: bool, limit: int) ->
             key = base[: KEY_MAX - len(suffix)] + suffix
             n += 1
         seen.add(key)
-        out.append({"memory": e["id"], "key": key, "value": one_line(e["content"], VALUE_MAX), "pinned": e["permanent"]})
+        out.append(
+            {"memory": e["id"], "key": key, "value": one_line(e["content"], VALUE_MAX), "pinned": e["permanent"]}
+        )
     return out
 
 

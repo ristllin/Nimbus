@@ -256,12 +256,15 @@ struct Device {
         };
         plain::fallbackSlots(slots(), plan, ask, out);
       };
-    if (moreCfg) moreCfg(c);    // lane E2-Z6: a test's own config and deps
-    if (moreDeps) moreDeps(d);
+    more(c, d);   // lane E2-Z6: a test's own config and deps
     binding.reset(new plain::ChatBinding(c, d));
     return binding->boot();
   }
   agent::HttpTransport& model_() { return model; }
+  void more(plain::ChatBindingConfig& c, plain::ChatBindingDeps& d) {
+    if (moreCfg) moreCfg(c);
+    if (moreDeps) moreDeps(d);
+  }
   void photoDeps(plain::ChatBindingDeps& d) {
     d.photo = [this](const std::string& ref, plain::PhotoBytes& o) {
       if (plain::photoBytesFrom(photos, ref, o).ok()) {

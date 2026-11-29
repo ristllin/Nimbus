@@ -335,6 +335,10 @@ class TurnRun {
     }
     return l;
   }
+  // A person's own message (never a routine, a report, a notice or a resumed run).
+  void recallAtOpen(const std::string& text) {
+    if (d_.recallAtOpen && (t_.ctx.trigger == Trigger::Owner || t_.ctx.trigger == Trigger::Console)) recallOlder(text);
+  }
   void recallOlder(const std::string& text) {
     if (!d_.files || !c_.head.thru) return;   // nothing is summarised yet: the request shows it all
     const nimbus::orch::LexQuery lq = nimbus::orch::lexParse(text);   // stop words out, as engine 1's recall
@@ -498,7 +502,7 @@ class TurnRun {
     t_.firstQ = own ? own : c_.nextQ;
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
-    if (d_.recallAtOpen && (t_.ctx.trigger == Trigger::Owner || t_.ctx.trigger == Trigger::Console)) recallOlder(in.text);
+    recallAtOpen(in.text);   // E2-Z6 G09
     if (!d_.setup) return fail(Status::fail(Err::InvalidArgument, "plain::PlainEngine::runTurn.setup"));
     if (!(st = d_.setup(t_.ctx, t_.setup)).ok() || !(st = sized()).ok()) return fail(st);
     t_.setup.facts.channel = in.ch;   // E2-Z6 G53: the reply form follows the channel
