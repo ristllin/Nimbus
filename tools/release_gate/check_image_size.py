@@ -18,7 +18,7 @@ printed with its partition table, app slot size, image size and headroom,
 production envs included.
 
 Release floor (lane E2-GATE, 24 Nov 2026): a product image (PRODUCT_ENVS: esp32s3,
-esp32s3-cyd, -35, -40 and their -e2 twins) with less than its floor free in its slot fails
+esp32s3-cyd, -35, -40, their -e2 twins and the way-back -e1 twins) with less than its floor free in its slot fails
 (release_floor(): RELEASE_FLOOR_BYTES, 200,000 B, on an engine-2 image; ENGINE1_FLOOR_BYTES,
 150,000 B, on an engine-1 image since ruling 126: the old engine is the way back and no longer
 developed), and one under RELEASE_WARN_BYTES (300,000 B) warns: engine 2 must carry every
@@ -81,6 +81,12 @@ PRODUCT_ENVS = (
     "esp32s3-cyd-e2",
     "esp32s3-cyd-35-e2",
     "esp32s3-cyd-40-e2",
+    # The way back (ruling 126; lane E2-Z11): the engine-1 twins keep the engine-1 floor, so a
+    # way-back image is judged after RB-FLIP too, not by slot fit alone.
+    "esp32s3-e1",
+    "esp32s3-cyd-e1",
+    "esp32s3-cyd-35-e1",
+    "esp32s3-cyd-40-e1",
 )
 E2_GRACE_BYTES = 8 * 1024
 DEFAULT_BUILD_DIR = os.path.join(".pio", "build")

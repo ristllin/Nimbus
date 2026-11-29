@@ -625,6 +625,16 @@ def test_the_floor_follows_the_engine_the_ini_resolves_not_the_name(tmp_path):
     assert gate.release_floor("esp32s3-cyd", str(root)) == gate.RELEASE_FLOOR_BYTES
 
 
+def test_counter_a_way_back_e1_image_with_140000_free_fails(tmp_path):
+    # Lane E2-Z11 (review of wave 1): the way-back images keep the engine-1 floor (ruling 126).
+    e1 = ("esp32s3-e1", "esp32s3-cyd-e1", "esp32s3-cyd-35-e1", "esp32s3-cyd-40-e1")
+    ini = INI + "".join(f"\n[env:{e}]\nextends = s3\ncustom_nimbus_engine = 1\n" for e in e1)
+    for e in e1:
+        root, fw = make_root(tmp_path / e, ini=ini, images={e: SLOT - 140_000})
+        ok, _, fails, _ = run_gate(root, fw)
+        assert not ok and any(e in f and "under the release floor of 150000 B" in f for f in fails), e
+
+
 def test_the_warn_line_ends_at_300000_free(tmp_path):
     root, fw = make_root(tmp_path, ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - gate.RELEASE_WARN_BYTES + 1})
     assert run_gate(root, fw)[3]
@@ -733,7 +743,8 @@ def test_real_tree_required_envs_are_baseline_envs():
 
     assert set(run_gate.E2_REQUIRED) == {"esp32s3-cyd-e2", "esp32s3-e2", "test-e2"}
     assert set(run_gate.E2_REQUIRED) <= set(row["required_envs"])
-    assert set(gate.PRODUCT_ENVS) <= set(row["envs"])
+    # The way-back -e1 rows are recorded at the orchestrator's next --record-baseline (lane E2-Z11).
+    assert {e for e in gate.PRODUCT_ENVS if not e.endswith("-e1")} <= set(row["envs"])
 
 
 # --- the table and the lane read from the branch ----------------------------------------
