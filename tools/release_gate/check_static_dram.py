@@ -257,8 +257,9 @@ def row_for(ceilings: dict, e2: "set[str]", env: str, engine: "int | None") -> "
     return None
 
 
-def check_built(ceilings: dict, declared, failed: "set[str]", e2: "set[str] | None" = None, root: str = REPO,
-                engine_of=None) -> int:
+def check_built(
+    ceilings: dict, declared, failed: "set[str]", e2: "set[str] | None" = None, root: str = REPO, engine_of=None
+) -> int:
     """Every variant whose image is built in this tree, by the row of the engine its env builds; `failed`:
     variants already failed (a bad declaration)."""
     e2 = e2 or set()

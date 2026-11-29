@@ -64,9 +64,10 @@ class EngineFlipTests(unittest.TestCase):
         return run
 
     def test_it_stores_the_engine_restarts_and_waits_for_it(self):
-        with mock.patch.dict(os.environ, {"NIMBUSD_WEB_TOKEN": "t-flip"}), mock.patch.object(
-            ef.subprocess, "run", side_effect=self.restart()
-        ) as run:
+        with (
+            mock.patch.dict(os.environ, {"NIMBUSD_WEB_TOKEN": "t-flip"}),
+            mock.patch.object(ef.subprocess, "run", side_effect=self.restart()) as run,
+        ):
             rc = ef.main(["--url", self.url, "--engine", "2", "--restart", "true restart", "--wait", "5"])
         self.assertEqual(rc, 0)
         self.assertEqual(Instance.posts, [2])
@@ -74,8 +75,9 @@ class EngineFlipTests(unittest.TestCase):
         run.assert_called_once_with(["true", "restart"], check=False)
 
     def test_a_refused_engine_2_start_fails_with_its_reason(self):
-        with mock.patch.dict(os.environ, {"NIMBUSD_WEB_TOKEN": "t-flip"}), mock.patch.object(
-            ef.subprocess, "run", side_effect=self.restart("no head engine 2 can run")
+        with (
+            mock.patch.dict(os.environ, {"NIMBUSD_WEB_TOKEN": "t-flip"}),
+            mock.patch.object(ef.subprocess, "run", side_effect=self.restart("no head engine 2 can run")),
         ):
             rc = ef.main(["--url", self.url, "--engine", "2", "--restart", "true", "--wait", "5"])
         self.assertEqual(rc, 1)

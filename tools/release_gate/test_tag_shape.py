@@ -151,7 +151,7 @@ def gh_output(tmp_path, monkeypatch):
 @pytest.mark.parametrize("tag,want", [("v4.5.7", "ota"), ("v4.5.7-rc1", "ota"), ("vn-v4.5.7-1", "virtual")])
 def test_cli_writes_the_channel_output(version_h, gh_output, capsys, tag, want):
     assert ts.main(["--tag", tag, "--version-h", str(version_h)]) == 0
-    assert gh_output.read_text(encoding="utf-8") .startswith(f"channel={want}\nfw={VER}\nnimbusd=true\nfw_e2=")
+    assert gh_output.read_text(encoding="utf-8").startswith(f"channel={want}\nfw={VER}\nnimbusd=true\nfw_e2=")
     assert f"channel={want}" in capsys.readouterr().out
 
 
@@ -164,7 +164,7 @@ def test_cli_refusal_exits_1_and_writes_no_channel(version_h, gh_output, capsys)
 def test_cli_tag_defaults_to_github_ref_name(version_h, gh_output, monkeypatch):
     monkeypatch.setenv("GITHUB_REF_NAME", "vn-v4.5.7")
     assert ts.main(["--version-h", str(version_h)]) == 0
-    assert gh_output.read_text(encoding="utf-8") .startswith(f"channel=virtual\nfw={VER}\nnimbusd=true\nfw_e2=")
+    assert gh_output.read_text(encoding="utf-8").startswith(f"channel=virtual\nfw={VER}\nnimbusd=true\nfw_e2=")
 
 
 def test_cli_fails_closed_in_a_workflow_without_github_output(version_h, monkeypatch, capsys):
