@@ -617,3 +617,16 @@ def test_lane_h_models_on_demand_leg_is_listed():
     assert "tests/hil/test_l50_model_refresh_h.py" in text
     assert "74_model_picker.spec.mjs" in text
     assert (Path(run_gate.__file__).resolve().parents[2] / "tests/hil/test_l50_model_refresh_h.py").is_file()
+
+
+def test_the_hardware_battery_flashes_engine_2_on_both_board_families():
+    # Lane E2-Z4 (audit G14): the battery names the engine-2 test consoles of the classic (solide_s3)
+    # and the Freenove board, and the legs that name an env read NIMBUS_HIL_ENGINE=2.
+    import run_gate
+
+    text = run_gate.HARDWARE_BATTERY
+    for env in ("test-e2", "test-cyd-e2"):
+        assert f"pio run -e {env} " in text, env
+    assert "NIMBUS_HIL_ENGINE=2" in text
+    for leg in ("test_l29_release_gate", "test_l36_voice_release", "test_l57_audio_inject", "test_l31", "test_l34_sleep_wake", "test_l70_sd_low_memory"):
+        assert leg in text, leg

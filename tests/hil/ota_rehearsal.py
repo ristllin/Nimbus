@@ -312,7 +312,15 @@ def manifest_argv(version: str, key: str, out: str, url_base: str, images: Dict[
     )
 
 
-def serve(image: str, version: str, key: str, device_ip: str, srv_dir: str, port: int = 8443) -> str:
+# The OTA variant tags the served manifest offers the image under (--variants): the Freenove CYD test
+# console and product types by default; the classic board's are "test,nimbus-tft" (lane E2-Z4). The
+# engine does not change the tag: an *-e2 image carries its twin's.
+FREENOVE_VARIANTS = ("test-cyd", "freenove-28")
+
+
+def serve(
+    image: str, version: str, key: str, device_ip: str, srv_dir: str, port: int = 8443, variants=FREENOVE_VARIANTS
+) -> str:
     """Sign a manifest for the test image and serve it over TLS from this host. Returns the manifest's URL."""
     srv = Path(srv_dir)
     srv.mkdir(parents=True, exist_ok=True)
@@ -328,7 +336,7 @@ def serve(image: str, version: str, key: str, device_ip: str, srv_dir: str, port
     host = host_ip_toward(device_ip)
     base = f"https://{host}:{port}"
     argv = manifest_argv(
-        version, key, str(srv / "manifest.json"), base, {"test-cyd": str(served), "freenove-28": str(served)}
+        version, key, str(srv / "manifest.json"), base, {v: str(served) for v in variants}
     )
     subprocess.run(argv, check=True, capture_output=True)
     handler = lambda *a, **kw: http.server.SimpleHTTPRequestHandler(*a, directory=str(srv), **kw)  # noqa: E731
@@ -346,13 +354,15 @@ def serve(image: str, version: str, key: str, device_ip: str, srv_dir: str, port
 STABLE_V, CANDIDATE_V = "v9.1.0", "v9.2.0"
 
 
-def sign_manifest(srv: Path, out: str, version: str, base: str, image: Path, hold_line: str = "") -> Dict[str, Any]:
+def sign_manifest(
+    srv: Path, out: str, version: str, base: str, image: Path, hold_line: str = "", variants=FREENOVE_VARIANTS
+) -> Dict[str, Any]:
     argv = manifest_argv(
         version,
         str(REPO / "test" / "ota_test_key.pem"),
         str(srv / out),
         base,
-        {"test-cyd": str(image), "freenove-28": str(image)},
+        {v: str(image) for v in variants},
     )
     if hold_line:
         argv[-2:-2] = ["--hold-line", hold_line]
@@ -401,8 +411,9 @@ class HoldCandidateLeg:
 
     def run(self) -> Dict[str, Any]:
         image = self.srv / "firmware.bin"
-        sign_manifest(self.srv, "manifest.json", STABLE_V, self.base, image, hold_line="e2")
-        cand = sign_manifest(self.srv, "manifest-candidate.json", CANDIDATE_V, self.base, image)
+        vs = self.a.variants
+        sign_manifest(self.srv, "manifest.json", STABLE_V, self.base, image, hold_line="e2", variants=vs)
+        cand = sign_manifest(self.srv, "manifest-candidate.json", CANDIDATE_V, self.base, image, variants=vs)
         cpath = self.srv / "manifest-candidate.json"
         slot0 = self.ota()
         self.api.post_form("/api/orch", {"tlsVerify": "0"})
@@ -444,7 +455,9 @@ class HoldCandidateLeg:
 
 
 def run_hold_candidate(args, api: bd.Api, ev: bd.Evidence) -> Dict[str, Any]:
-    url = serve(args.serve, STABLE_V, str(REPO / "test" / "ota_test_key.pem"), args.ip, ev.path("srv"))
+    url = serve(
+        args.serve, STABLE_V, str(REPO / "test" / "ota_test_key.pem"), args.ip, ev.path("srv"), variants=args.variants
+    )
     console = bd.Console(args.port, ev.path("console.log"), "ota_rehearsal")
     leg = HoldCandidateLeg(args, api, ev, console, url.rsplit("/", 1)[0])
     try:
@@ -471,6 +484,12 @@ def parse_args(argv=None) -> argparse.Namespace:
         metavar="FIRMWARE_BIN",
         help="sign and serve this image from here with the test key (hold-candidate: any image in the OTA size "
         "range, e.g. the esp32s3-cyd build; a test image is larger than one production slot and is never flipped to)",
+    )
+    ap.add_argument(
+        "--variants",
+        default=",".join(FREENOVE_VARIANTS),
+        type=lambda s: tuple(v for v in s.split(",") if v),
+        help="the OTA variant tags --serve offers the image under (classic board: test,nimbus-tft)",
     )
     ap.add_argument("--want-version", default="v5.0.0", help="the version the manifest offers")
     ap.add_argument(
@@ -516,7 +535,7 @@ def main(argv=None) -> int:
         return 0 if result.get("grade") == "PASS" else 1
     if args.serve:
         key = str(REPO / "test" / "ota_test_key.pem")
-        args.url = serve(args.serve, args.want_version, key, args.ip, ev.path("srv"))
+        args.url = serve(args.serve, args.want_version, key, args.ip, ev.path("srv"), variants=args.variants)
     result = Rehearsal(args, api, ev, lambda: bd.Console(args.port, ev.path("console.log"), "ota_rehearsal")).run()
     print(json.dumps({"grade": result.get("grade"), "reason": result.get("reason"), "checks": result.get("checks")}))
     return 0 if result.get("grade") == "PASS" else 1

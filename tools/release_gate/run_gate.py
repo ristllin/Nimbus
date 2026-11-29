@@ -94,6 +94,26 @@ HARDWARE (bench, --allow-hardware; paste the real output):
   # The fixture re-provisions Wi-Fi and clears the adversarial cal/flip, but the board is left
   # factory-fresh (re-onboard after):
   pytest tests/hil -m destructive --allow-hardware
+  # ENGINE 2 (lane E2-Z4, audit G14): the same battery on the engine-2 test consoles, on the classic
+  # (solide_s3) board and on the Freenove, sounds on and voice on. Until RB-FLIP the plain test and
+  # test-cyd build engine 1, so flash the -e2 envs by name; NIMBUS_HIL_ENGINE=2 makes the legs that
+  # name an env (test_ota.py, test_ota_freenove.py) read the -e2 build. After RB-FLIP the plain
+  # names above build engine 2 and this block repeats them.
+  pio run -e test-e2     -t upload --upload-port <port>   # engine 2, classic board
+  pio run -e test-cyd-e2 -t upload --upload-port <port>   # engine 2, freenove
+  export NIMBUS_HIL_ENGINE=2
+  pytest tests/hil/test_l29_release_gate.py -m hil --allow-hardware   # render to glass, touch, crash loop, OTA
+  pytest tests/hil/test_l36_voice_release.py -m hil --allow-hardware  # voice release (speaker volume above 0)
+  pytest tests/hil/test_l57_audio_inject.py -m "hil and agent" --allow-hardware   # hold-to-talk, spoken reply
+  pytest tests/hil/test_l31_ring_lights_out.py -m agent --allow-hardware   # the LED ring (a real turn)
+  pytest tests/hil/test_l34_sleep_wake.py -m hil --allow-hardware     # sleep and wake
+  pytest tests/hil/test_l70_sd_low_memory.py -m hil --allow-hardware  # SD low memory and no card
+  pytest tests/hil -m "hil and not manual and not destructive" --allow-hardware
+  pytest tests/hil -m "net and not manual" --allow-hardware          # test_ota*.py on the -e2 image
+  # Engine-2 bench holds on the classic board (record in the release record): import of the
+  # engine-1 state, a text turn, a tool turn, hold-to-talk with a spoken reply, LED states,
+  # sounds on, and /update back to the stable v5.2.x (the way back). OTA rehearsal on the
+  # classic board: tests/hil/ota_rehearsal.py --variants test,nimbus-tft ...
 """
 
 # program-2026-10-18 (v4.5.14) legs: each lands as a skeleton with lane N's
