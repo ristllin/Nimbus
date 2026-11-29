@@ -1092,15 +1092,16 @@ String turnTags(uint64_t row) {
   return String(b);
 }
 
-// G62: engine 1's turn floors (turnHeapOk: ORCH_TURN_HARD_FLOOR total free, ORCH_TURN_MIN_LARGEST_BLOCK the
+// G62: engine 1's turn floors (turnHeapOk: ORCH_TURN_HARD_FLOOR total free for a person's turn,
+// ORCH_AUTO_TURN_MIN_HEAP for an automatic one: a report, a routine, a wake-up; ORCH_TURN_MIN_LARGEST_BLOCK the
 // largest internal block): below either no turn starts; both readings are logged.
 constexpr const char* kLowMemoryLine =   // engine 1's line (engine.cpp, a person's turn deferred for memory)
     "One moment, I'm finishing some background work and low on working memory. Please resend in a few seconds.";
-bool heapLow(const String& chatId) {
+bool heapLow(const String& chatId, uint32_t floor = ORCH_TURN_HARD_FLOOR) {
   const uint32_t freeNow = ESP.getFreeHeap(), largest = internalLargest();
-  if (freeNow >= ORCH_TURN_HARD_FLOOR && largest >= ORCH_TURN_MIN_LARGEST_BLOCK) return false;
+  if (freeNow >= floor && largest >= ORCH_TURN_MIN_LARGEST_BLOCK) return false;
   alogf("e2: no turn for %s: free heap %u B (floor %u), largest internal block %u B (floor %u)", chatId.c_str(),
-        (unsigned)freeNow, (unsigned)ORCH_TURN_HARD_FLOOR, (unsigned)largest, (unsigned)ORCH_TURN_MIN_LARGEST_BLOCK);
+        (unsigned)freeNow, (unsigned)floor, (unsigned)largest, (unsigned)ORCH_TURN_MIN_LARGEST_BLOCK);
   return true;
 }
 
@@ -1309,7 +1310,10 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
   bool setting = false;
   plain::ChatBinding* b = keptBinding(chatId, line, setting);
   if (!b) return keptStalled(chatId, line);
-  if (heapLow(chatId)) return keptStalled(chatId, nullptr);   // G62: kept, tried again in a minute
+  if (heapLow(chatId)) {   // G62: kept, tried again in a minute; no line, so no told mark
+    s_keptRetryAt = millis() | 1;   // the held head's line still goes on a later try (review of wave 1)
+    return plain::WaitingAnswer::Later;
+  }
   // Told already and still held: the park is only read, so the retries spend none of its latches.
   const String host = store::resolvedOrchHost();
   std::string why;
@@ -1530,6 +1534,41 @@ bool advanceGeneration(const String& chatId) {
   return true;
 }
 
+// Review of wave 1: engine 2's /clear writes no boundary row, so a sub-agent's brief stops at the newest
+// episodic row of the chat when its /clear landed (RAM, tg_poll; a restart forgets it). Never the ev:clear
+// tag (history search reads it as cleared); a real boundary row (G74) still stops the brief on its own.
+std::vector<std::pair<std::string, std::string>> s_clearCut;   // chat, its newest row id at the clear
+
+// A chat's newest conversation rows as a sub-agent's brief reads them (G45: messages, images, files, audio).
+std::vector<nimbus::orch::EpisodicMessage> briefRows(const std::string& chatId, int limit) {
+  nimbus::orch::MsgQuery q;
+  q.sessionId = chatId;
+  q.haveKind = true;
+  q.kind = nimbus::orch::MsgKind::Message;
+  q.alsoKinds = {nimbus::orch::MsgKind::Image, nimbus::orch::MsgKind::File, nimbus::orch::MsgKind::Audio};
+  q.limit = limit;
+  memory::Lock lk;
+  return memory::episodic().query(q);
+}
+
+std::string newestRowOf(const String& chatId) {
+  const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId.c_str(), 1);
+  return rows.empty() ? std::string() : rows.front().id;
+}
+
+void noteClearCutoff(const String& chatId) {
+  const std::string id = newestRowOf(chatId);
+  for (auto& c : s_clearCut)
+    if (c.first == chatId.c_str()) return void(c.second = id);
+  s_clearCut.emplace_back(chatId.c_str(), id);
+}
+
+std::string clearedThru(const std::string& chatId) {
+  for (const auto& c : s_clearCut)
+    if (c.first == chatId) return c.second;
+  return std::string();
+}
+
 bool clearChat(const String& chatId, String& why) {
   why = String();
   // E2-STORE with E2-CHAT: a binding whose turns are held only in RAM is never dropped with them
@@ -1547,6 +1586,7 @@ bool clearChat(const String& chatId, String& why) {
     why = kClearNotStoredLine;
     return false;
   }
+  noteClearCutoff(chatId);   // the new conversation starts here, whatever the binding answers next
   const std::string key = txKeyFor(chatId);
   bool keepHeld = false;
   if (moveHeld) {
@@ -1872,6 +1912,12 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   const String host = store::resolvedOrchHost();
   bool standIn = false;
   if (routineHeld(kind, host, out, standIn)) return out;   // the money guard: a routine or wake-up waits, a reminder goes
+  // Review of wave 1: a routine or wake-up waits below engine 1's automatic-turn floor (a reminder goes).
+  if (kind != sch::Kind::Reminder && heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP)) {
+    out.deferred = true;
+    out.retryAfterSec = 60;
+    return out;
+  }
   plain::ChatBinding* b = nullptr;
   if (chat.length() && !(kind != sch::Kind::Reminder && refusalFor(host)))
     b = chatFor(chat, roleOfChat(chat));
@@ -2069,7 +2115,7 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   const String chat(chatId.c_str());
   const String host = store::resolvedOrchHost();
   if (s_inTurn.load(std::memory_order_relaxed) || chat.length() == 0 || hasKept(chat) || refusalFor(host) ||
-      waitsForHistory(chat, true) || heapLow(chat))   // G62: below the floors the report waits in the JobEngine
+      waitsForHistory(chat, true) || heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP))   // G62: below the floors the report waits
     return busy;
   // E2-FIX14: a report turn sends no request while the head is over its limit, parked or paused: the report
   // waits in the JobEngine (it never takes the park's re-check; a person's message does).
@@ -2167,18 +2213,8 @@ void jobFileDeps(JobEngine::Deps& d) {
   // 1,200 B), in an attended spawn only (jobs.cpp).
   d.chatContext = [](const std::string& chatId) -> std::string {
     if (chatId.empty() || chatId == "system") return std::string();
-    nimbus::orch::MsgQuery q;
-    q.sessionId = chatId;
-    q.haveKind = true;
-    q.kind = nimbus::orch::MsgKind::Message;
-    q.alsoKinds = {nimbus::orch::MsgKind::Image, nimbus::orch::MsgKind::File, nimbus::orch::MsgKind::Audio};
-    q.limit = 12;
-    std::vector<nimbus::orch::EpisodicMessage> rows;
-    {
-      memory::Lock lk;
-      rows = memory::episodic().query(q);
-    }
-    return plain::briefContext(rows, 6, 1200);
+    const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId, 12);
+    return plain::briefContext(rows, 6, 1200, clearedThru(chatId));
   };
   d.loadStopping = [] {
     std::string out;

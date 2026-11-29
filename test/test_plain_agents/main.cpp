@@ -873,6 +873,13 @@ static void test_a_brief_carries_the_recent_conversation() {
   std::vector<orch::EpisodicMessage> many(10, row("user", "hello"));
   many.insert(many.begin() + 2, row("system", "cleared", "ev:clear"));
   TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(many, 6, 1200), "user: hello"));   // nothing before /clear
+  // Engine 2's /clear writes no boundary row: its cutoff (the newest row it closed) stops the brief there.
+  std::vector<orch::EpisodicMessage> after(8, row("user", "hello"));
+  for (size_t i = 0; i < after.size(); ++i) after[i].id = "r" + std::to_string(100 - i);
+  after[0].text = after[1].text = "after the clear";
+  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(after, 6, 1200, "r98"), "user: "));
+  TEST_ASSERT_EQUAL(0, (int)count(plain::briefContext(after, 6, 1200, "r98"), "user: hello"));
+  TEST_ASSERT_EQUAL(6, (int)count(plain::briefContext(after, 6, 1200, "r1"), "user: "));   // a cutoff not in view: none
   TEST_ASSERT_TRUE(plain::briefContext(std::vector<orch::EpisodicMessage>(30, row("user", std::string(290, 'x').c_str())), 6,
                                        1200).size() <= 1200);
 }
@@ -894,14 +901,30 @@ std::string seamSource() {
 static void test_the_device_seam_wires_the_report_class_and_the_runs() {
   const std::string src = seamSource();
   TEST_ASSERT_FALSE_MESSAGE(src.empty(), "src/agent/orchestrator_plain.cpp not read");
-  for (const char* pin : {"bool inScheduledTurn() { return s_reportTurn.load(std::memory_order_relaxed); }",
+  for (const char* pin : {"return s_reportTurn.load(std::memory_order_relaxed) || s_fireTurn.load(std::memory_order_relaxed);",
                           "plain::reportTurnFacts(&s_reportArtifacts)",
                           "s_reportArtifacts = g_jobs ? g_jobs->takenSaved() : std::vector<std::string>();",
                           "const nimbus::orch::ConnectorGrantScope grant(nimbus::orch::ConnectorGrant::BuiltinsOnly);",
-                          "if (g_jobs && msg.trigger != plain::Trigger::AgentResult) plain::beginPersonRun(*g_jobs, chatId.c_str());",
+                          "if (g_jobs && person) plain::beginPersonRun(*g_jobs, chatId.c_str());",
                           "routineOrigin(kind);",
                           "d.reportProject = plain::kAgentsProject;"})
     TEST_ASSERT_TRUE_MESSAGE(has(src, pin), pin);
+}
+
+// Review of wave 1 (turns): a low-heap retry of a kept message spends no "told" mark; a report turn, a routine
+// and a wake-up wait below engine 1's automatic-turn floor (ORCH_AUTO_TURN_MIN_HEAP); a sub-agent's brief
+// after an engine-2 /clear stops at the clear's cutoff.
+static void test_the_device_seam_keeps_the_turn_floors_and_the_clear_cutoff() {
+  const std::string src = seamSource();
+  TEST_ASSERT_FALSE_MESSAGE(src.empty(), "src/agent/orchestrator_plain.cpp not read");
+  for (const char* pin : {"if (heapLow(chatId)) {   // G62: kept, tried again in a minute; no line, so no told mark",
+                          "bool heapLow(const String& chatId, uint32_t floor = ORCH_TURN_HARD_FLOOR)",
+                          "heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP)",
+                          "return plain::briefContext(rows, 6, 1200, clearedThru(chatId));",
+                          "noteClearCutoff(chatId);"})
+    TEST_ASSERT_TRUE_MESSAGE(has(src, pin), pin);
+  TEST_ASSERT_FALSE(has(src, "if (heapLow(chatId)) return keptStalled(chatId, nullptr);"));
+  TEST_ASSERT_EQUAL(2, (int)count(src, "heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP)"));   // report turns, then routines and wake-ups
 }
 
 int main(int, char**) {
@@ -928,5 +951,6 @@ int main(int, char**) {
   RUN_TEST(test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route);
   RUN_TEST(test_a_brief_carries_the_recent_conversation);
   RUN_TEST(test_the_device_seam_wires_the_report_class_and_the_runs);
+  RUN_TEST(test_the_device_seam_keeps_the_turn_floors_and_the_clear_cutoff);
   return UNITY_END();
 }

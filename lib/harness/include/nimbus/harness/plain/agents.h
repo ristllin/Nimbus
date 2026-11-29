@@ -74,9 +74,10 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
 // G45: the block of the spawning chat's recent conversation a sub-agent's brief carries (engine 1's
 // chatContext): texts::tool_results::kBriefContext, then the last `maxRows` person and assistant rows,
 // oldest first, one line each ("user: ..."), at most 300 B a row and `capBytes` in all (the newest kept);
-// job deliveries and system rows left out, nothing before engine 1's /clear boundary. "" when no row.
+// job deliveries and system rows left out, nothing before engine 1's /clear boundary, nor at or before
+// the row `clearedThru` (engine 2's /clear: the newest row of the conversation it closed; "" none). "" when no row.
 std::string briefContext(const std::vector<nimbus::orch::EpisodicMessage>& newestFirst, size_t maxRows,
-                         size_t capBytes);
+                         size_t capBytes, const std::string& clearedThru = std::string());
 
 // Engine 1's spawn origin of a person's turn (engine.cpp noteWrote and runTurn, ruling 80 item 1): the
 // message starts a new run of its chat, and the turn's spawns are attended ones in it.

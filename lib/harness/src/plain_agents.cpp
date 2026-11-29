@@ -260,13 +260,15 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
   return Status::success();
 }
 
-std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes) {
+std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes,
+                         const std::string& clearedThru) {
   constexpr size_t kRowMax = 300;   // engine 1's preview row
   std::vector<std::string> lines;   // newest first
   size_t total = sizeof(tr::kBriefContext) - 1;
   for (const orch::EpisodicMessage& m : newestFirst) {
     if (lines.size() >= maxRows) break;
     if (("," + m.tags + ",").find(",ev:clear,") != std::string::npos) break;   // engine 1's /clear boundary
+    if (!clearedThru.empty() && m.id == clearedThru) break;                      // engine 2's /clear (its cutoff)
     if ((m.role != "user" && m.role != "assistant") || isJobDelivery(m.tags) || m.text.empty()) continue;
     std::string text = m.text.substr(0, (size_t)nimbus::utf8CapLen(m.text.data(), (int)m.text.size(), (int)kRowMax));
     for (char& c : text)
