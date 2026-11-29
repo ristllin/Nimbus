@@ -255,6 +255,7 @@ struct Device {
     c.chatKey = chat;
     c.model = "claude-haiku-5-5";
     c.summarizerModel = "claude-haiku-5-5";
+    c.recallAtOpen = recallAtOpen;   // E2-Z6 G09
     plain::ChatBindingDeps d;
     d.platform = &platform;
     d.transport = &model;
@@ -286,6 +287,7 @@ struct Device {
   orch::ToolRegistry reg;
   plain::HistoryTools history;
   bool withTools = false;
+  bool recallAtOpen = false;   // E2-Z6 G09: these scenarios pin search and view alone
   std::vector<std::string> sent;
   std::unique_ptr<plain::ChatBinding> binding;
   plain::TurnOutcome out;
@@ -1173,6 +1175,31 @@ static void test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handl
   TEST_ASSERT_EQUAL(2, (int)ran.size());
 }
 
+// E2-Z6 G09 (ruling 90 item 4): the day-1 line comes back by itself. A fact said three weeks ago and summarised
+// away reaches the first request of the turn that asks about it, verbatim with its day and speaker, with no
+// tool call; an unrelated message recalls nothing. Red: with recall off the first request lacks it.
+static void test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim() {
+  for (bool on : {false, true}) {
+    Device dev(false);
+    dev.recallAtOpen = on;
+    Past past(dev.files, "1001");
+    past.weeks(40, kFact);
+    past.digest();
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.model.push(sp::say("Plot 47B, tap code 2580."));
+    TEST_ASSERT_TRUE(dev.say("what was my allotment tap code?").ok());
+    const std::string& b = dev.model.requests()[0].body;
+    TEST_ASSERT_EQUAL_MESSAGE(on, has(b, std::string("person: remember: ") + kFact), b.c_str());
+    TEST_ASSERT_EQUAL(on, has(b, "older lines of this chat"));
+    dev.model.push(sp::say("Sunny."));
+    TEST_ASSERT_TRUE(dev.say("how is the weather looking").ok());
+    const std::string& b2 = dev.model.requests()[1].body;   // the first turn's note is kept; no second one
+    size_t notes = 0;
+    for (size_t at = b2.find("older lines of this chat"); at != std::string::npos; at = b2.find("older lines of this chat", at + 1)) ++notes;
+    TEST_ASSERT_EQUAL(on ? 1 : 0, (int)notes);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -1195,5 +1222,6 @@ int main(int, char**) {
   RUN_TEST(test_memories_scope_recalls_the_earlier_engines_memories_read_only);
   RUN_TEST(test_with_no_embedding_route_the_memories_scope_says_so_in_one_line);
   RUN_TEST(test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers);
+  RUN_TEST(test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim);
   return UNITY_END();
 }

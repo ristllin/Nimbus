@@ -29,6 +29,9 @@
 #include "nimbus/orch/tx/budget.h"
 #include "nimbus/orch/tx/log.h"
 #include "nimbus/orch/tx/rules.h"
+#include "nimbus/orch/tx/search.h"   // the turn-open recall (E2-Z6 G09)
+#include "nimbus/orch/lexical.h"     // lexParse: the recall's counted words (engine 1's earlierQuery's)
+#include "nimbus/orch/model_catalog.h"   // isoDate: a recalled line's day
 #include "providers/image_parts.h"
 
 namespace agent {
@@ -293,6 +296,78 @@ class TurnRun {
   // The turn left an item off storage: one still held in RAM, or one given up this turn.
   bool turnUnstored() const { return d_.log->heldCount() || d_.log->lostCount() != t_.lostAtOpen || !d_.log->isOpen(); }
 
+  // ---- E2-Z6 G09: the turn-open recall of older lines (ruling 90 item 4) -------------------------
+  static constexpr size_t kRecallLines = 3, kRecallLineBytes = 320, kRecallWords = 3;
+  static constexpr size_t kRecallWindowBytes = 512 * 1024;
+  static constexpr uint32_t kRecallCardMs = 1500;
+  // The query: the message's longest `n` counted words (every one must match, tx::search's rule).
+  static std::string recallQuery(std::vector<std::string> words, size_t n) {
+    std::stable_sort(words.begin(), words.end(), [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
+    std::string q;
+    for (size_t i = 0; i < words.size() && i < n; ++i) q += (q.empty() ? "" : " ") + words[i];
+    return q;
+  }
+  // A hit the request does not show already: a person's or the assistant's line at or below the summary's
+  // thru, or an earlier-engine row; never outside content, a device line or a summary.
+  bool recallable(const tx::SearchHit& h) const {
+    if (h.outside) return false;
+    const bool old = h.source == tx::HitSource::OldPerson || h.source == tx::HitSource::OldAssistant;
+    if (!old && h.source != tx::HitSource::Person && h.source != tx::HitSource::Assistant) return false;
+    if (old) return true;
+    if (h.id.size() < 2 || h.id[0] != 'r') return false;
+    const uint64_t q = std::strtoull(h.id.c_str() + 1, nullptr, 10);
+    if (!q || q > c_.head.thru) return false;
+    for (const tx::DigestEntry& d : c_.live)
+      if (d.text.find(h.excerpt) != std::string::npos) return false;   // the summary has its words already
+    return true;
+  }
+  std::string recallLine(const tx::SearchHit& h) const {
+    namespace dn = texts::device_notes;
+    const bool person = h.source == tx::HitSource::Person || h.source == tx::HitSource::OldPerson;
+    const int64_t local = (int64_t)h.t + (int64_t)(h.hasTz ? h.tzMinutes : t_.tz) * 60;
+    std::string l = "- " + (h.t ? nimbus::orch::isoDate((uint32_t)local) : std::string("?")) +
+                    (person ? dn::kRecallPerson : dn::kRecallAssistant) + h.excerpt;
+    if (l.size() > kRecallLineBytes) {
+      size_t n = kRecallLineBytes;
+      while (n > 0 && (static_cast<unsigned char>(l[n]) & 0xC0) == 0x80) n--;
+      l.resize(n);
+    }
+    return l;
+  }
+  void recallOlder(const std::string& text) {
+    if (!d_.files || !c_.head.thru) return;   // nothing is summarised yet: the request shows it all
+    const nimbus::orch::LexQuery lq = nimbus::orch::lexParse(text);   // stop words out, as engine 1's recall
+    std::vector<std::string> words;
+    for (uint8_t i = 0; i < lq.count; ++i) words.emplace_back(lq.term[i], lq.len[i]);
+    if (words.empty()) return;
+    tx::SearchDeps sd;
+    sd.files = d_.files;
+    sd.chatKey = d_.chatKey;
+    sd.itemOutside = [](const tx::Item& it) { return itemOutside(it); };
+    sd.nowMs = d_.platform->nowMs;
+    sd.limits.maxHits = 8;
+    sd.limits.windowBytes = kRecallWindowBytes;
+    sd.limits.cardMs = kRecallCardMs;
+    sd.limits.excerptBytes = kRecallLineBytes - 32;
+    std::vector<std::string> lines;
+    const size_t n0 = std::min(kRecallWords, words.size());
+    for (size_t n = n0; n >= 1 && n + 1 >= n0 && lines.empty(); --n) {   // at most two searches
+      tx::SearchAsk ask;
+      ask.query = recallQuery(words, n);
+      ask.openTurn = t_.ctx.turn;
+      tx::SearchOutcome o;
+      (void)tx::search(sd, ask, o);
+      for (const tx::SearchHit& h : o.hits)
+        if (lines.size() < kRecallLines && recallable(h)) lines.push_back(recallLine(h));
+      if (n == 1) break;
+    }
+    if (lines.empty()) return;
+    std::string x = texts::device_notes::kRecallOpen;
+    for (const std::string& l : lines) x += "\n" + l;
+    event("recall:" + std::to_string(lines.size()));
+    (void)note(x, tx::NoteClass::Notice);
+  }
+
   Status note(const std::string& text, tx::NoteClass cls, bool* stored = nullptr) {
     tx::Item& h = blank(tx::ItemKind::DeviceNote);
     h.x = text;
@@ -422,6 +497,7 @@ class TurnRun {
     t_.firstQ = own ? own : c_.nextQ;
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
+    if (d_.recallAtOpen && (t_.ctx.trigger == Trigger::Owner || t_.ctx.trigger == Trigger::Console)) recallOlder(in.text);
     if (!d_.setup) return fail(Status::fail(Err::InvalidArgument, "plain::PlainEngine::runTurn.setup"));
     if (!(st = d_.setup(t_.ctx, t_.setup)).ok() || !(st = sized()).ok()) return fail(st);
     t_.setup.facts.channel = in.ch;   // E2-Z6 G53: the reply form follows the channel

@@ -204,6 +204,12 @@ struct EngineDeps {
   // and its stable cache points carry the 1-hour lifetime. False (a routine's own run, the battery by
   // default): the blocks are composed afresh at every turn open and every point has 5 minutes.
   bool stablePrefix = false;
+  // E2-Z6 G09 (ruling 90 item 4, ruling 105 item 2): at a person's turn open, one bounded lexical search of
+  // this chat's stored conversation older than what the request shows (at or below the summary's thru, and
+  // the earlier engine's imported rows) by the message's subject words; at most three lines of at most 320 B
+  // with their date and speaker, stored as one device note after the message (the turn's own part, after
+  // the cached prefix). No paid call. Off: nothing is searched.
+  bool recallAtOpen = false;
   // Lane E2-P-FO: the heads a failed round may move to (FailoverFn). Null: no fail-over.
   FailoverFn failover;
   // E2-Z6 G30 (engine 1's CUM-539 refusal ladder): a routed head ("cumulo") the router refused for the model

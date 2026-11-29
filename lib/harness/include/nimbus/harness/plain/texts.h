@@ -365,6 +365,10 @@ inline constexpr char kProgressMinutes[] = " min";
 // (lane RB-U1a, plain_unattended.cpp routineNoteText): this open, the routine's name, the message
 // stamp (tx::messageStamp, with the year), then the text: "[routine Morning brief Tue 17 Nov 2026 06:00] ...".
 inline constexpr char kRoutineNote[] = "[routine ";
+// E2-Z6 G09 (PC-0388): the turn-open recall of older lines of this chat (ruling 90 item 4), one note.
+inline constexpr char kRecallOpen[] = "[device] older lines of this chat that match this message:";
+inline constexpr char kRecallPerson[] = " person: ";
+inline constexpr char kRecallAssistant[] = " assistant: ";
 }  // namespace device_notes
 
 // The classes other lanes fill (each starts empty; PRD section 4 ceilings).

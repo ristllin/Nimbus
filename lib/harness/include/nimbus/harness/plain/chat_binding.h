@@ -265,6 +265,7 @@ struct ChatBindingConfig {
   std::string timeZone;
   uint16_t dayStartMin = kDayStartDefaultMin;
   int storedRounds = 0;                          // the stored orchLoopRnds
+  bool recallAtOpen = true;                      // E2-Z6 G09: EngineDeps::recallAtOpen (a test of search alone: off)
   uint64_t monthlyCeilingMicro = 0;              // the owner's monthly ceiling (0: none set)
   // The owner's pinned history profile (ruling 83: full unless the owner chose a smaller one).
   nimbus::orch::tx::Profile profile = nimbus::orch::tx::kDefaultProfile;
@@ -1246,6 +1247,7 @@ class ChatBinding {
     e.setup = [this](const TurnCtx& t, TurnSetup& out) { return setup(t, out); };
     if (d_.recentFiles) e.recentFiles = d_.recentFiles(who_);
     e.stablePrefix = true;   // lane E2-CACHE: a person's chat keeps its system part across switches
+    e.recallAtOpen = cfg_.recallAtOpen;   // E2-Z6 G09: older lines of this chat at a person's turn open
     if (d_.progress.send || d_.onProgress)
       e.progress = [this](const ProgressEvent& ev) {
         if (d_.onProgress) d_.onProgress(ev);
