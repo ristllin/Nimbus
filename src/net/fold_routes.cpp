@@ -7,6 +7,7 @@
 #include "errlog_routes.h"            // registerDeferredWebRoute (self-registration)
 #include "webui.h"                    // nimbus::net::webAuthOk (token gate)
 #include "../agent/orchestrator.h"    // stageManualFold, foldStatusJsonFor
+#include "../agent/telegram.h"        // ownerChat - the chats Summarize now may run for
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "web_engine2.h"            // lane E2-P-SURF: engine 2's summary card
 #endif
@@ -49,7 +50,13 @@ void handleRun(AsyncWebServerRequest* r) {
   // G92: engine 2 stages the chat's compaction for the turn task (the arena is that task's), as /clear's
   // handoff; the turn task runs it for a chat the device knows ("" = the conversation it holds).
   {
-    const std::string chat = r->hasParam("chat") ? std::string(r->getParam("chat")->value().c_str()) : std::string();
+    // Review of wave 2: the chat the page posts (the form field, else the query), the owner's when none; only the
+    // web chat or the owner's (engine 1's known chats): any other is refused, never replaced by the resident one.
+    std::string chat = chatParam(r, true);
+    if (chat.empty()) chat = chatParam(r, false);
+    const std::string owner = agent::telegram::ownerChat().c_str();
+    if (chat.empty()) chat = owner;
+    if (chat != "web" && (owner.empty() || chat != owner)) return sendNoChat(r);
     if (!agent::orchestrator::stageManualFold(chat.c_str())) {
       r->send(429, "application/json", "{\"error\":\"Other summaries are waiting. Try again in a few minutes.\"}");
       return;

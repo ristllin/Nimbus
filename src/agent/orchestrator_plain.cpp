@@ -2424,10 +2424,8 @@ void serveWebAsks() {
 void drainManualFold() {
   std::string chat;
   if (!plain::surface::foldSlot().take(chat)) return;
-  const std::string resident = s_chat ? s_chat->config().chatId : std::string();
-  if (chat.empty()) chat = resident;
-  // Only a conversation the device knows (engine 1's rule): never a stranger's id.
-  const bool known = !chat.empty() && (chat == resident || chat == "web" || chat == telegram::ownerChat().c_str());
+  // Only the web chat or the owner's (the route checked it; review of wave 2): never the resident one instead.
+  const bool known = !chat.empty() && (chat == "web" || chat == telegram::ownerChat().c_str());
   alogf("e2: Summarize now for %s: %s", chat.c_str(), known ? "runs" : "not a known chat");
   if (known) (void)compactChat(String(chat.c_str()));
 }
