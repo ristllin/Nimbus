@@ -56,6 +56,7 @@
 #include "agent/adapters/tts_voices.h"        // live TTS voice catalog (/api/voices)
 #include "sys/agent_log.h"                  // alogf -> /api/log ring (voice diag)
 #include "agent/memory_subsystem.h"           // setDataFs(SD) - route orch data to the card
+#include "nimbus/sys/card_latch.h"            // E2-Z10: the card fault latch (usable())
 #include "agent/files_subsystem.h"            // E1: /mem/files artifact store
 #include "agent/orchestrator.h"
 #include "agent/prefs_subsystem.h"   // lane J: standing rules (seed + store)
@@ -953,7 +954,7 @@ static bool orchSendSink(const String& chatId, const String& text) {
 // chat on Telegram and the web chat, as the other device notices go. Runs on the poll
 // task (stagedWorkRun): never silent, and never a card-lock wait on the main loop.
 static void sendSdOutageNotice() {
-  const std::string text = nimbus::sdOutageNotice();
+  const std::string text = agent::memory::sdOutageNoticeText();
   const String owner = agent::orchestrator::firstAllowedChat();
   const bool tg = owner.length() && agent::telegram::send(owner, String(text.c_str()), /*block=*/false);
   agent::memory::captureMessage("web", "assistant", nimbus::orch::MsgKind::Message, String(text.c_str()),
@@ -1237,7 +1238,7 @@ static void fillHeaderCtx(render::ScreenCtx& c) {
   c.sfxLevel  = g_orchMode ? agent::store::sfxLevelOrch() : agent::store::sfxLevelNotif();
   c.sfxVolume = agent::store::sfxVolume();
   // Header L1 SD token (owner ask): in/out at a glance on every screen.
-  c.sdShort = agent::memory::sdLost() ? "lost"
+  c.sdShort = (agent::memory::sdLost() || !nimbus::card::usable()) ? "lost"
             : (solide::storage::available() ? "ok" : "none");
   // Battery telemetry for the header (invalid -> glyph hidden). Show the
   // BatteryModel's corrected SoC + charge state, not the raw driver percent (the
@@ -2423,7 +2424,7 @@ static void renderMenu() {
       // Overlay the Re-probe SD row (index 3) with the live card state (mounted /
       // absent / lost) so the owner sees why memory demoted before re-probing.
       if (c.menuItems.size() > 3) {
-        const char* sd = agent::memory::sdLost() ? "lost"
+        const char* sd = (agent::memory::sdLost() || !nimbus::card::usable()) ? "lost"
                        : (agent::memory::haveSd() ? "mounted" : "absent");
         c.menuItems[3] = std::string("Rescan SD card (") + sd + ")";
       }
@@ -4785,7 +4786,7 @@ void setup() {
 // the transient active profile a battery T1 / VBUS event forced into g_cfg).
 // Live SD status for the Main menu row: mounted -> free/total, else why not.
 static String sdStatusLine() {
-  if (agent::memory::sdLost()) return "dropped - click to retry";
+  if (agent::memory::sdLost() || !nimbus::card::usable()) return "dropped - click to retry";
   if (!solide::storage::available()) return "none - click to retry";
   const uint64_t total = solide::storage::cardSizeMB(), free = solide::storage::freeMB();
   char b[28];

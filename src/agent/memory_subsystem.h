@@ -237,6 +237,9 @@ bool sdRecoveryDue();
 void sdRecoveryStep();
 bool sdOutageNoticeDue(uint32_t nowMs);
 void sdOutageNoticeSent(uint32_t nowMs);
+// The notice's words: the outage line, or (the card stopped answering before memory
+// opened, so this boot runs without it) the until-a-restart line (E2-Z10).
+std::string sdOutageNoticeText();
 
 // Append one battery telemetry row to the SD discharge log (/mem/battery/d<N>.jsonl,
 // day-partitioned). SD-gated (no-op with no card / while demoted). The caller logs

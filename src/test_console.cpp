@@ -34,6 +34,7 @@
 #include "agent/adapters/audio_tts.h"  // SPKSAY - TTS + speaker test
 #include "agent/adapters/audio_stt.h"  // MICREC - mic + STT test
 #include "nimbus/fault.h"              // FAULT - resilience capability injection
+#include "nimbus/sys/card_latch.h"     // FAULT sd stall, CARD? - the card fault latch (E2-Z10)
 #include "sfx/sound_fx.h"              // SFX - play a sound clip by slug
 #include "sfx/music.h"                 // PLAY - music player drill (CUM-40); SPKSAY MP3 play
 #include "nimbus/tts_catalog.h"        // SPKSAY - provider -> speaker format routing
@@ -1369,6 +1370,15 @@ void dispatch(String line) {
     //   FAULT embed_fail <on|off>  an embedding-only outage (lane P wires it).
     //   FAULT scratch_fail <on|off>  the scratchpad file write fails.
     String rest = line.substring(6); rest.trim();
+    // E2-Z10: FAULT sd stall - every card call blocks kStallMs (1.5 s) and then fails, at
+    // the one gate both engines' card calls pass (the bench incident; the latch closes
+    // after three). FAULT sd on fails each call at once there too; off/clear end both.
+    if (rest == "sd stall") {
+      nimbus::card::setInject(nimbus::card::Inject::Stall);
+      Serial.printf("FAULT sd=stall card=%s\n", nimbus::card::stateName());
+      Serial.flush();
+      return;
+    }
     if (rest.startsWith("sram_ballast")) {
       String a = rest.substring(12); a.trim();
       faultSramBallast((size_t)a.toInt());
@@ -1394,6 +1404,7 @@ void dispatch(String line) {
       // "FAULT embed_fail off" does, so the queue drains at once.
       const bool embedWas = nimbus::fault::active(nimbus::fault::EMBED_FAIL);
       nimbus::fault::clearAll();
+      nimbus::card::setInject(nimbus::card::Inject::Off);
       if (embedWas && s_h.embedFail) s_h.embedFail(false);
       faultSramBallast(0);   // release any ballast too
       s_ttsMuted = false;    // and the AUDIOINJECT speech mute
@@ -1416,7 +1427,10 @@ void dispatch(String line) {
       return;
     }
     nimbus::fault::set(c, on);
-    if (c == nimbus::fault::SD) agent::memory::applyConfig();   // re-apply degraded cap live
+    if (c == nimbus::fault::SD) {
+      nimbus::card::setInject(on ? nimbus::card::Inject::Fail : nimbus::card::Inject::Off);
+      agent::memory::applyConfig();   // re-apply degraded cap live
+    }
     Serial.printf("FAULT %s=%d mask=0x%02x\n", nimbus::fault::name(c), int(on),
                   unsigned(nimbus::fault::mask()));
     Serial.flush();
@@ -1957,6 +1971,16 @@ void dispatch(String line) {
     else if (a == "crash") { otaupd::simCrash(true); Serial.println("OTASIM crash-on-boot ARMED (while pending)"); }
     else if (a == "clear") { otaupd::simClear(); Serial.println("OTASIM cleared"); }
     else Serial.println("OTASIM arm <slot>|crash|clear");
+    return;
+  }
+  if (line == "CARD?") {
+    // E2-Z10: the card fault latch - state, consecutive failures, closures this boot.
+    const nimbus::card::CardLatch l = nimbus::card::snapshot();
+    Serial.printf("CARD state=%s fails=%u closures=%u answered=%d inject=%u sdlost=%d havesd=%d\n",
+                  nimbus::card::stateName(), unsigned(l.fails()), unsigned(l.closures()),
+                  int(l.answered()), unsigned(nimbus::card::inject()), int(agent::memory::sdLost()),
+                  int(agent::memory::haveSd()));
+    Serial.flush();
     return;
   }
   if (line == "SDCHECK") {

@@ -17,6 +17,7 @@
 #include "dream_subsystem.h"          // status() - did the last night save its state
 #endif
 #include "nimbus/fault.h"
+#include "nimbus/sys/card_latch.h"     // E2-Z10: the card fault latch (not answering)
 #include "nimbus/orch/provider_park.h"  // the one per-provider park - the Providers row (L19-8)
 #include "nimbus/orch/health_rows.h"     // the Settings storage and Providers rows (portable)
 #include "nimbus/store/nvs_reserve.h"    // kNvsReserveEntries
@@ -188,10 +189,18 @@ std::string reportJson(const Env& env) {
   // Storage: the SD reader/card + the memory tier it backs.
   {
     const bool mounted = solide::storage::available();
-    rows[n++] = {"sd_card", "microSD card",
-                 mounted ? kOk : kAbsent,
-                 mounted ? (String((double)solide::storage::cardSizeMB() / 1024.0, 1) + " GB")
-                         : String("not detected (memory runs degraded on flash)")};
+    // E2-Z10: a card that answered this boot and then stopped is not answering, never
+    // "ok" (still mounted) or "absent" (a failed remount unmounts it). PC-0446.
+    if (!nimbus::card::usable())
+      rows[n++] = {"sd_card", "microSD card", kDegraded,
+                   nimbus::card::heldUntilRestart()
+                       ? String("not answering (memory runs on flash until a restart)")
+                       : String("not answering (checked again every minute)")};
+    else
+      rows[n++] = {"sd_card", "microSD card",
+                   mounted ? kOk : kAbsent,
+                   mounted ? (String((double)solide::storage::cardSizeMB() / 1024.0, 1) + " GB")
+                           : String("not detected (memory runs degraded on flash)")};
   }
   {
     agent::memory::Stats ms = agent::memory::stats();

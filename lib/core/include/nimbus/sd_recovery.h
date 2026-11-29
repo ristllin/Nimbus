@@ -96,4 +96,12 @@ inline const char* sdOutageNotice() {
          "card as soon as it answers again.";
 }
 
+// The card stopped responding before memory opened (or while it loaded), so this boot runs
+// without it and nothing of it is written over the card's own data (E2-Z10, PC-0445).
+inline const char* sdHeldUntilRestartNotice() {
+  return "The memory card stopped responding while Nimbus was starting, so saved memories, "
+         "history and files are out of reach until Nimbus restarts with the card working. "
+         "Anything new until then is not stored on the card.";
+}
+
 }  // namespace nimbus

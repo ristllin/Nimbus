@@ -51,6 +51,7 @@
 #include "nimbus/sd_health.h"             // SD demote/promote debounce (graceful degradation)
 #include "nimbus/sd_recovery.h"           // SD outage: remount gate + the owner's one notice
 #include "storage_tier.h"                 // CUM-405: pure storage-tier decision (host-tested)
+#include "nimbus/sys/card_latch.h"       // E2-Z10: a card that stops answering fails at once
 #include "fs_atomic.h"                    // writeFileAtomic - the scratchpad file
 #include "nimbus/store/moved_store.h"     // the scratchpad's move out of NVS (load/persist/retire)
 #include "../sys/config_nvs.h"            // notePersist + the NVS reserve (nvsAdmit)
@@ -146,6 +147,10 @@ bool                  g_tierResolved = false;  // begin() has resolved g_haveSd
 // card. Resolved once in begin() and surfaced as the loud Memory-panel banner so a
 // flaky/undetected card never reads as a silent empty store (looks like data loss).
 bool                  g_sdMissing = false;
+// E2-Z10: the card latch closed before begin() opened the stores, so this boot runs on
+// flash and the card stays untouched until a restart (the owner is told once).
+bool                  g_cardFaultAtBoot = false;
+bool                  g_bootFaultTold = false;
 bool                  g_flashFull = false;// degraded LittleFS persist hit the free-space floor
 // Set true just before wiping the durable store (Erase Storage). EVERY SD writer
 // checks it and refuses, so the media lane and any raced persist can't write a
@@ -938,6 +943,17 @@ void begin() {
   // mounted) makes g_fs the SD card. On SD, bulk blobs live under /mem; with no
   // card they stay on the legacy LittleFS /data paths (also the migration source).
   g_haveSd = (g_fs != &LittleFS);
+  // E2-Z10: a card that stopped answering before the stores open is not read as an
+  // empty store (that would later write over its data): this boot runs on flash.
+  if (g_haveSd && !nimbus::card::usable()) {
+    nimbus::card::holdUntilRestart();
+    g_fs = &LittleFS;
+    g_haveSd = false;
+    g_cardFaultAtBoot = true;
+    alog("memory: the card stopped answering before memory opened - running on flash, the card is "
+         "left untouched until a restart");
+  }
+  const uint32_t closuresAtBegin = nimbus::card::closures();
   g_tierResolved = true;
   // No card: the durable log's storage is LittleFS, ready now (with a card, main.cpp
   // attached it at the SD mount). Flushes the boot's early backlog.
@@ -967,9 +983,9 @@ void begin() {
     TierInputs ti;
     ti.mountedSd = g_haveSd;
     ti.prevSdSeen = prevSdSeen;
-    ti.cardHoldsData = g_haveSd ? false : cardHoldsVectorData();
+    ti.cardHoldsData = g_cardFaultAtBoot || (g_haveSd ? false : cardHoldsVectorData());
     g_sdMissing = decideStorageTier(ti).sdMissingWithData;
-    if (g_haveSd != prevSdSeen) {   // only touch flash when the state actually flipped
+    if (g_haveSd != prevSdSeen && !g_cardFaultAtBoot) {   // only touch flash when the state actually flipped
       Preferences p;
       if (p.begin(kScratchNs, false)) {
         const bool admitted = nimbus::sys::nvsAdmit(kScratchNs, kSdSeenKey, nimbus::store::NvsValKind::Int, 0);
@@ -1127,6 +1143,12 @@ void begin() {
     g_epiActive = &g_epi;
     // Resume the id counter past the loaded history so new ids stay unique.
     g_epiSeq = (uint32_t)g_epi.messageCount();
+  }
+  // E2-Z10: the card stopped answering while the stores loaded: what they hold may be
+  // partial, so nothing of this boot is written over the card (held until a restart).
+  if (g_haveSd && nimbus::card::closures() != closuresAtBegin) {
+    nimbus::card::holdUntilRestart();
+    alog("memory: the card stopped answering while memory loaded - the card is left untouched until a restart");
   }
 
   MemoryContext ctx;
@@ -1840,7 +1862,8 @@ static void registerTenantTools() {
 // physical unplug. The begin-time PATH resolution (g_vecPath/g_epiPath) stays put
 // - blobs keep landing where they were mounted; only the safety limits tighten.
 static inline bool effHaveSd() {
-  return g_haveSd && !nimbus::fault::active(nimbus::fault::SD) && !g_sdHealth.lost();
+  return g_haveSd && !nimbus::fault::active(nimbus::fault::SD) && !g_sdHealth.lost() &&
+         nimbus::card::usable();
 }
 
 bool haveSd()    { return effHaveSd(); }
@@ -1975,6 +1998,9 @@ bool promoteSd() {
   // loop) a busy lock answers "not promoted" instead of waiting (loop_guard.h).
   LoopLock g;
   if (!g) return false;
+  // E2-Z10: a closed card latch is tried at most once a minute (this is that probe).
+  const bool probe = !nimbus::card::usable();
+  if (probe && !nimbus::card::beginProbe(millis())) return false;
   // Attempt a real re-mount first (a physical pull leaves stale handles); then a
   // write probe confirms the card answers before we clear the latch. end() clears
   // the driver's idempotent "already mounted" latch so begin() actually re-probes
@@ -1984,7 +2010,9 @@ bool promoteSd() {
     solide::storage::end();
     solide::storage::begin();
   }
-  if (!probeSdWrite()) return false;
+  const bool answered = probeSdWrite();
+  if (probe) nimbus::card::endProbe(answered, millis());
+  if (!answered) return false;
   applySdEdge(g_sdHealth.forcePromote());
   return !g_sdHealth.lost();
 }
@@ -2043,6 +2071,9 @@ void tickSdHealth(uint32_t nowMs) {
   drainParkedEvents();    // timeline events the loop parked while the lock was busy
   flushPendingEvents();   // pre-SNTP timeline rows flush once the clock syncs
   if (!g_haveSd) return;   // no card at boot: nothing to demote/promote
+  // E2-Z10: the card latch closed (a card that stopped answering): demote at once; the
+  // probe below then fails without touching the card until the latch opens again.
+  if (!nimbus::card::usable() && !g_sdHealth.lost()) applySdEdge(g_sdHealth.forceDemote());
   // Probe cadence: slow when healthy (idle detection of a pull), fast when lost
   // (responsive recovery). Live writes also feed noteSdIoResult() in real time.
   const uint32_t interval = sdLost() ? 4000u : 20000u;   // benign single-bool read
@@ -2074,11 +2105,12 @@ static bool rowsHeld() { return g_epiLog && g_epiLog->heldCount() > 0; }   // be
 bool sdRecoveryDue() {
   if (!g_begun || !g_haveSd || g_erasing) return false;
   const uint32_t now = millis();
+  if (sdLost() && !nimbus::card::usable()) return nimbus::card::probeDue(now) && roomForDriverSetup();
   if (sdLost()) return g_sdRecovery.remountDue(roomForDriverSetup(), now);
   return effHaveSd() && g_sdRecovery.flushDue(rowsHeld(), g_vecOwed, now);
 }
 
-static void remountLostCard() {
+static bool remountLostCard() {
   g_sdRecovery.noteRemount(millis());
   nimbus::errlog::releaseHandle();   // never keep the log file open across a remount
   solide::storage::end();
@@ -2087,12 +2119,22 @@ static void remountLostCard() {
   alogf("memory: lost card remounted (internal memory is fine): %s",
         ok ? "answering" : up ? "mounted, not answering" : "not mounted");
   applySdEdge(g_sdHealth.note(ok));
+  return ok;
 }
 
 void sdRecoveryStep() {
   Lock g;   // the Telegram task may wait for the card lock: it is between turns
   if (!g_begun || !g_haveSd || g_erasing) return;
   const uint32_t now = millis();
+  if (sdLost() && !nimbus::card::usable()) {
+    // E2-Z10: the latch's once-a-minute probe is this remount; its first failing card
+    // call closes the latch again at once, so it costs one driver timeout at most.
+    if (roomForDriverSetup() && nimbus::card::beginProbe(now)) {
+      g_sdRecovery.noteRemount(now);
+      nimbus::card::endProbe(remountLostCard(), millis());
+    }
+    return;
+  }
   if (sdLost()) {
     if (g_sdRecovery.remountDue(roomForDriverSetup(), now)) remountLostCard();
     return;
@@ -2112,8 +2154,17 @@ void sdRecoveryStep() {
   g_sdRecovery.noteFlush(now, false);
 }
 
-bool sdOutageNoticeDue(uint32_t nowMs) { return g_haveSd && g_sdRecovery.noticeDue(nowMs); }
-void sdOutageNoticeSent(uint32_t nowMs) { g_sdRecovery.noteNoticeSent(nowMs); }
+bool sdOutageNoticeDue(uint32_t nowMs) {
+  if (g_cardFaultAtBoot) return !g_bootFaultTold;   // once per boot, no grace: it is not a blip
+  return g_haveSd && g_sdRecovery.noticeDue(nowMs);
+}
+void sdOutageNoticeSent(uint32_t nowMs) {
+  g_bootFaultTold = true;
+  g_sdRecovery.noteNoticeSent(nowMs);
+}
+std::string sdOutageNoticeText() {
+  return nimbus::card::heldUntilRestart() ? nimbus::sdHeldUntilRestartNotice() : nimbus::sdOutageNotice();
+}
 
 // Write a blob to `path` atomically: to `<path>.tmp`, then rename over `path`, so a
 // crash mid-write leaves the previous good blob intact (single-writer; FAT + LittleFS
