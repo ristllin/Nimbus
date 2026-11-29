@@ -756,19 +756,18 @@ bool switchesHost(ExchangeErr err, int httpStatus, const std::string& body) {
   }
 }
 
-RouterStep routerLadderStep(int status, const std::string& reason, const std::string& message, const std::string& picked,
-                            const std::string& current, const std::string& lastGood, const std::string& routerDefault) {
+RouterStep routerLadderStep(const RouterAsk& ask, const std::string& lastGood, const std::string& routerDefault) {
   namespace rr = router_refusal;
   rr::RouterRefusal rf;
-  rf.status = status;
-  rf.reason = reason;
-  rf.message = message;
+  rf.status = ask.status;
+  rf.reason = ask.reason;
+  rf.message = ask.message;
   rf.firstRequest = true;   // a round is rendered again from what is stored: no tool runs twice
   const rr::RefusalKind kind = rr::classifyRefusal(rf);
   RouterStep s;
-  s.next = rr::fallbackFor(current, lastGood, routerDefault, kind);
+  s.next = rr::fallbackFor(ask.current, lastGood, routerDefault, kind);
   if (s.next.empty()) return s;
-  s.notice = rr::fallbackNotice(kind, picked.empty() ? current : picked, s.next);
+  s.notice = rr::fallbackNotice(kind, ask.picked.empty() ? ask.current : ask.picked, s.next);
   s.movesPick = kind == rr::RefusalKind::Selector;
   return s;
 }

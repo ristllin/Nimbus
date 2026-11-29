@@ -1302,8 +1302,9 @@ class ChatBinding {
   // notice; a refusal of another kind (the account, the budget, a tool) names none.
   void routerTargets(const FailoverAsk& ask, std::vector<FailoverTarget>& out) {
     namespace tx = nimbus::orch::tx;
-    const RouterStep step = routerLadderStep(ask.httpStatus, ask.routerReason, ask.routerMessage, ask.routerPicked,
-                                             ask.model, lastGood(), d_.routerDefault);
+    const RouterStep step =
+        routerLadderStep(RouterAsk{ask.httpStatus, ask.routerReason, ask.routerMessage, ask.routerPicked, ask.model},
+                         lastGood(), d_.routerDefault);
     const std::string& fb = step.next;
     tx::HeadBudget b;
     HeadRates r;

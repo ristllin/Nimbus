@@ -197,12 +197,15 @@ Status runExchange(const ExchangeDeps& deps, const ExchangeRequest& req, Exchang
 // route, else `routerDefault`; a paused upstream: `routerDefault`), "" when none would help (an account,
 // budget or tool refusal; the same route again). `notice` is engine 1's line for the person, `movesPick`
 // true when the router refused the model itself (the stored pick moves, settleFallback's rule).
+struct RouterAsk {
+  int status = 0;
+  std::string reason, message, picked, current;
+};
 struct RouterStep {
   std::string next, notice;
   bool movesPick = false;
 };
-RouterStep routerLadderStep(int status, const std::string& reason, const std::string& message, const std::string& picked,
-                            const std::string& current, const std::string& lastGood, const std::string& routerDefault);
+RouterStep routerLadderStep(const RouterAsk& ask, const std::string& lastGood, const std::string& routerDefault);
 // Two router selectors name the same route (router_refusal::sameRoute).
 bool sameRouterRoute(const std::string& a, const std::string& b);
 
