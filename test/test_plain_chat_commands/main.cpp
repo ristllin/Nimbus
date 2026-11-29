@@ -414,6 +414,26 @@ static void test_the_owner_lists_and_removes_his_notes() {
   std::vector<nimbus::orch::notes::Note> more;
   TEST_ASSERT_TRUE(nb.unpinned(owner, more));
   TEST_ASSERT_EQUAL(0, (int)more.size());
+  // Lane E2-Z11: the imported copy of a standing rule (rule-p<id>) belongs to the rules file. It is not
+  // listed as a removable note, and its removal is refused with the command that removes the rule.
+  {
+    ArduinoJson::JsonDocument a;
+    a["op"] = "set";
+    a["key"] = "rule-p3";
+    a["value"] = "never use em dashes";
+    a["kind"] = "rule";
+    a["pin"] = true;
+    TEST_ASSERT_TRUE(nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success);
+  }
+  TEST_ASSERT_TRUE(plain::ownerNotesText(nb, owner).find("rule-p3") == std::string::npos);
+  for (const auto& r : web.noteRows(nb, owner)) TEST_ASSERT_TRUE(r.id.find("rule-p3") == std::string::npos);
+  TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note rule-p3", reply));
+  TEST_ASSERT_EQUAL_STRING("Not changed: this note is your standing rule p3. Remove the rule with /prefs rm p3.",
+                           reply.c_str());
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("rule-p3") != std::string::npos);
+  TEST_ASSERT_TRUE(web.queue(false, "pin-rule-p3"));
+  TEST_ASSERT_EQUAL(1, (int)web.pump(nb, owner).size());   // the page's remove is refused too
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("rule-p3") != std::string::npos);
   // A refused page remove stays on the row and is returned (the owner is told).
   TEST_ASSERT_TRUE(web.queue(false, "pin-nosuch"));
   TEST_ASSERT_EQUAL(1, (int)web.pump(nb, owner).size());

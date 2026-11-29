@@ -250,6 +250,16 @@ inline bool heldNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch
 // ---- the owner's notes (lane E2-Z3, G36) ----------------------------------------------------------
 // The notes engine 2 keeps for the owner, as he reads them in /prefs and on the Rules page: the pinned
 // ones (in every reply) from the pinned block, then the unpinned shelf (found by search). Device copy.
+// The imported copy of a standing rule (tx::ruleNoteKey: "rule-p<id>") belongs to the rules file
+// (lane E2-Z11): the import keeps it in step with /prefs and the Rules page, so it is listed there as the
+// rule and never as a removable note. Its rule id ("p3"), or "" for any other key.
+inline std::string importedRuleId(const std::string& key) {
+  if (key.rfind("rule-p", 0) != 0 || key.size() == 6) return std::string();
+  for (size_t i = 6; i < key.size(); i++)
+    if (key[i] < '0' || key[i] > '9') return std::string();
+  return key.substr(5);
+}
+
 struct OwnerNote {
   bool pinned = false;
   nimbus::orch::notes::Note note;
@@ -262,12 +272,14 @@ inline std::vector<OwnerNote> ownerNotes(nimbus::orch::notes::Notebook& nb, cons
     if (e == std::string::npos) e = block.size();
     OwnerNote n;
     n.pinned = true;
-    if (nimbus::orch::notes::parseLine(block.substr(a, e - a), n.note)) out.push_back(n);
+    if (nimbus::orch::notes::parseLine(block.substr(a, e - a), n.note) && importedRuleId(n.note.key).empty())
+      out.push_back(n);
     a = e + 1;
   }
   std::vector<nimbus::orch::notes::Note> more;
   if (nb.unpinned(owner, more))
-    for (const auto& m : more) out.push_back({false, m});
+    for (const auto& m : more)
+      if (importedRuleId(m.key).empty()) out.push_back({false, m});
   return out;
 }
 
@@ -290,6 +302,11 @@ inline bool ownerNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orc
   if (args.rfind("remove note ", 0) != 0) return false;
   std::string key = args.substr(12);
   while (!key.empty() && key.back() == ' ') key.pop_back();
+  const std::string rule = importedRuleId(key);
+  if (!rule.empty()) {
+    reply = "Not changed: this note is your standing rule " + rule + ". Remove the rule with /prefs rm " + rule + ".";
+    return true;
+  }
   ArduinoJson::JsonDocument a;
   a["op"] = "remove";
   a["key"] = key;

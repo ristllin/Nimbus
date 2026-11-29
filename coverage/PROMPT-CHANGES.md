@@ -262,6 +262,12 @@ from list_files and read_file pages, pdf_write behind more, send kind file, Mist
 Markdown in place of a PDF. The architecture, tools-guide and hardware skills are covered by docs/plain/engine2.md,
 docs/hardware.md, device.status and system.health (named at the head of guides.md).
 
+PC-0450 (lane E2-Z11, review of wave 1; owner-facing device copy, outside the catalog: chat_commands.h
+ownerNoteAnswer): the imported copy of a standing rule (note key rule-p<id>) is no longer listed by /prefs or the Rules
+page as a note, and "/prefs remove note rule-p<id>" (or the page's Remove) answers "Not changed: this note is your
+standing rule p<id>. Remove the rule with /prefs rm p<id>." so the rule and what engine 2 applies never part. Never sent
+to a model.
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d
