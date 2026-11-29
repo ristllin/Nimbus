@@ -78,6 +78,8 @@
 #include "../sfx/sound_fx.h"               // the spawn sound (G40)
 #include "adapters/provider_file_fetch.h"  // captureProviderFile - a sub-agent's produced file (G44)
 #include "skills.h"                        // skills::spawnCapsule - a skill in a sub-agent's brief (G46)
+#include "nimbus/orch/failure_chain.h"     // sanitizeFailText, FailureChain::kTextMax - device.status lastFail (G63)
+#include "nimbus/orch/head_switch.h"       // parkPause - providerPause (G87)
 #include "nimbus/orch/model_choices.h"     // effectiveModelChoices - a job's model (lane E2-P-SUB)
 #include "nimbus/orch/model_selectable.h"  // PickRole
 #include "adapters/image_vision.h"   // the photo set the Telegram intake keeps (R1)
@@ -782,7 +784,13 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
     store::recordProviderSpend(spend, "compact");
   };
   // E2-P-TOOLS: each step peeks for a message that arrived meanwhile and acknowledges it (turnAckQueued, 10 s apart).
-  if (!localChat(chatId)) d.onProgress = [](const plain::ProgressEvent&) { (void)telegram::turnAckQueued(); };
+  // G55: and renews the typing indicator first on a turn a person started (engine 1's keepAlive; at most one
+  // send every 4 s, telegram.cpp maybeTyping).
+  if (!localChat(chatId))
+    d.onProgress = [chat = chatId](const plain::ProgressEvent&) {
+      if (!s_reportTurn.load(std::memory_order_relaxed)) telegram::turnTyping(chat);
+      (void)telegram::turnAckQueued();
+    };
   if (!localChat(chatId))   // the web chat shows its own spinner; Telegram gets the line (RB-E3)
     d.progress.send = [](const std::string& chat, const std::string& text, int64_t& msgId) {
       msgId = 0;   // a new line each time: no edit on this path
@@ -1075,6 +1083,36 @@ String turnTags(uint64_t row) {
   return String(b);
 }
 
+// G62: engine 1's turn floors (turnHeapOk: ORCH_TURN_HARD_FLOOR total free, ORCH_TURN_MIN_LARGEST_BLOCK the
+// largest internal block): below either no turn starts; both readings are logged.
+constexpr const char* kLowMemoryLine =   // engine 1's line (engine.cpp, a person's turn deferred for memory)
+    "One moment, I'm finishing some background work and low on working memory. Please resend in a few seconds.";
+bool heapLow(const String& chatId) {
+  const uint32_t freeNow = ESP.getFreeHeap(), largest = internalLargest();
+  if (freeNow >= ORCH_TURN_HARD_FLOOR && largest >= ORCH_TURN_MIN_LARGEST_BLOCK) return false;
+  alogf("e2: no turn for %s: free heap %u B (floor %u), largest internal block %u B (floor %u)", chatId.c_str(),
+        (unsigned)freeNow, (unsigned)ORCH_TURN_HARD_FLOOR, (unsigned)largest, (unsigned)ORCH_TURN_MIN_LARGEST_BLOCK);
+  return true;
+}
+
+// G63: the last failed turn for device.status lastFail (engine 1's record: RAM only, reset at boot).
+std::mutex  s_lastFailMx;
+std::string s_lastFailTurn, s_lastFailSrc, s_lastFailCause;
+uint32_t    s_lastFailMs = 0;
+
+void noteLastFail(const String& chatId, uint64_t row, const plain::Status& st, const plain::TurnOutcome& out) {
+  char turn[16];
+  snprintf(turn, sizeof turn, "m%08x", (unsigned)row);
+  std::string cause = std::string(nimbus::orch::tx::errSlug(st.err)) + "@" + (st.where ? st.where : "");
+  if (!out.end.cause.empty()) cause += " " + out.end.cause;
+  cause = nimbus::orch::sanitizeFailText(cause.data(), cause.size(), nimbus::orch::FailureChain::kTextMax);
+  std::lock_guard<std::mutex> lk(s_lastFailMx);
+  s_lastFailTurn = row ? turn : "";
+  s_lastFailSrc = chatId.c_str();
+  s_lastFailCause = std::move(cause);
+  s_lastFailMs = millis() | 1u;
+}
+
 // One turn of `b` for `msg` (its day-stream row already written) and what follows it: the figures,
 // the answer's history row, the deferred effects, the skill lines. Returns whether a part went out;
 // `status` (optional) is the binding's answer (Busy: the turn did not start, nothing stored).
@@ -1104,6 +1142,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   nimbus::crash::turnEnded();
   if (status) *status = st;
   if (out.modelUnusable) markUnusable(out.unusableProvider, out.unusableModel);   // R2: the head that said so
+  if (!st.ok() && st.err != nimbus::orch::tx::Err::Busy) noteLastFail(chatId, msg.m, st, out);   // G63
   afterTurn(msg.probe, st, out);   // E2-FIX14: a turn refused before its first request gives the re-check back
   logTurn(b, out, st, millis() - t0);
   noteHeld(b);   // E2-BFIX1: items storage still holds in RAM are named at the next boot if a restart comes first
@@ -1260,6 +1299,7 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
   bool setting = false;
   plain::ChatBinding* b = keptBinding(chatId, line, setting);
   if (!b) return keptStalled(chatId, line);
+  if (heapLow(chatId)) return keptStalled(chatId, nullptr);   // G62: kept, tried again in a minute
   // Told already and still held: the park is only read, so the retries spend none of its latches.
   const String host = store::resolvedOrchHost();
   std::string why;
@@ -1379,6 +1419,18 @@ bool heldAfterAll(const String& text, const String& chatId) {
   return !gate.line.empty() && sayInstead(chatId, gate.line.c_str());
 }
 
+// G101: engine 1's one-time notice that a refreshed model list dropped the owner's stored head or helper model
+// (store::takeModelNotice), taken only on the owner's own turn (the spend freeze's owner test) and delivered as
+// a device line into his chat and its history; any other turn leaves it pending.
+void takeModelNoticeFor(const String& chatId) {
+  if (!limitChatOf(std::string(chatId.c_str())).notice) return;
+  const std::string text = store::takeModelNotice();
+  if (text.empty()) return;
+  const String line(text.c_str());
+  sayInstead(chatId, line.c_str());
+  memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message, line);
+}
+
 // One person's message as one engine-2 turn (tg_poll). Returns whether a reply went out.
 bool runOne(const String& text, const String& fromName, const String& chatId) {
   if (noAccess(chatId)) {   // G11: engine 1's line, the message kept in the chat's history; no request
@@ -1417,6 +1469,11 @@ bool runOne(const String& text, const String& fromName, const String& chatId) {
     handBack(gate.probe);
     return true;
   }
+  if (heapLow(chatId)) {   // G62: as engine 1, the message is deferred before its row (the person resends)
+    handBack(gate.probe);
+    return sayInstead(chatId, kLowMemoryLine);
+  }
+  takeModelNoticeFor(chatId);   // G101: the owner's one-time notice of a dropped model, before his answer
   msg.probe = gate.probe;
   msg.standIn = gate.verdict == plain::GateVerdict::StandIn;   // E2-PARK1: start on the fall-back
   const String row = captureOwnerRow(text, fromName, chatId, true);
@@ -1960,7 +2017,7 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   const String chat(chatId.c_str());
   const String host = store::resolvedOrchHost();
   if (s_inTurn.load(std::memory_order_relaxed) || chat.length() == 0 || hasKept(chat) || refusalFor(host) ||
-      waitsForHistory(chat, true))
+      waitsForHistory(chat, true) || heapLow(chat))   // G62: below the floors the report waits in the JobEngine
     return busy;
   // E2-FIX14: a report turn sends no request while the head is over its limit, parked or paused: the report
   // waits in the JobEngine (it never takes the park's re-check; a person's message does).
@@ -2274,7 +2331,13 @@ void stageUpdateNotice(const String& text) {
 bool turnInFlight() { return s_inTurn.load(std::memory_order_relaxed); }
 bool answeringKept() { return s_answeringKept; }
 uint32_t turnCount() { return s_turns.load(std::memory_order_relaxed); }
-nimbus::orch::HeadPause providerPause(const std::string&, nimbus::orch::PaidSeam) { return {}; }
+// G87: engine 1's answer (orchestrator_e1.cpp providerPause): the park on that seam (a due re-check is open) and
+// the provider's monthly limit, so the web's PDF route skips a parked or over-limit sandbox provider.
+nimbus::orch::HeadPause providerPause(const std::string& p, nimbus::orch::PaidSeam seam) {
+  nimbus::orch::HeadPause hp = nimbus::orch::parkPause(p, seam, millis(), /*dueIsOpen=*/true);
+  hp.overBudget = store::providerOverBudget(String(p.c_str()));
+  return hp;
+}
 bool toolRidesLoop(const std::string&) { return false; }
 
 // ---- last-turn data ---------------------------------------------------------
@@ -2287,7 +2350,18 @@ nimbus::orch::TokenUsage sessionUsage() {
   std::lock_guard<std::mutex> lk(s_usageMx);
   return s_sessUsage;
 }
-String lastFailJson() { return String("null"); }
+String lastFailJson() {
+  std::lock_guard<std::mutex> lk(s_lastFailMx);
+  if (!s_lastFailMs) return String("null");
+  JsonDocument d;
+  d["turn"] = s_lastFailTurn;
+  d["src"] = s_lastFailSrc;
+  d["agoS"] = (uint32_t)((millis() - s_lastFailMs) / 1000u);
+  d["cause"] = s_lastFailCause;
+  String out;
+  serializeJson(d, out);
+  return out;
+}
 char* lastTurnDebugPs(size_t& outLen) {
   outLen = 0;
   return nullptr;
@@ -2299,7 +2373,14 @@ String lastInstructions() { return String(); }
 bool inScheduledTurn() { return s_reportTurn.load(std::memory_order_relaxed); }
 bool turnReadOutsideContent() { return false; }
 bool telegramForTurn() { return false; }
-bool fileSendForTurn() { return false; }
+// G90: engine 1's rule (engine.cpp turnFileSend_): a file send can land in a chat on a turn whose answer
+// Telegram delivers (a Telegram chat's turn also needs an allowlisted chat); outside a turn, an allowlisted
+// chat exists. image_generate's result then names send instead of the Files list.
+bool fileSendForTurn() {
+  if (!turnInFlight()) return telegramDeliverable(std::string());
+  return telegramDeliverable(std::string(s_turnChat.c_str())) &&
+         (localChat(s_turnChat) || telegramDeliverable(std::string()));
+}
 nimbus::orch::UnattendedFacts unattendedFacts() {
   return s_reportTurn.load(std::memory_order_relaxed) ? plain::reportTurnFacts(&s_reportArtifacts)
                                                       : nimbus::orch::UnattendedFacts{};

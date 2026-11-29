@@ -3005,8 +3005,11 @@ static void test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_
   TEST_ASSERT_TRUE(dev.say("what is 2+2").ok());
   TEST_ASSERT_TRUE_MESSAGE(steps >= 1, "a tool round reaches the hook");
   const std::string orch = sourceOf("src/agent/orchestrator_plain.cpp");
-  TEST_ASSERT_TRUE_MESSAGE(has(orch, "if (!localChat(chatId)) d.onProgress = [](const plain::ProgressEvent&) { (void)telegram::turnAckQueued(); };"),
-                           "Telegram chats peek, the web chat does not");
+  TEST_ASSERT_TRUE_MESSAGE(has(orch, "    d.onProgress = [chat = chatId](const plain::ProgressEvent&) {\n"
+                                     "      if (!s_reportTurn.load(std::memory_order_relaxed)) telegram::turnTyping(chat);\n"
+                                     "      (void)telegram::turnAckQueued();"),
+                           "Telegram chats renew typing (a person's turn) and peek, the web chat does neither (G55)");
+  TEST_ASSERT_TRUE(has(orch, "  if (!localChat(chatId))\n    d.onProgress = [chat = chatId]"));
 }
 
 // The custom endpoint (design section 3.3): a LAN base is plain HTTP on its port; without a verified tool

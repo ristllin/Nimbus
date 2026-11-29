@@ -7,7 +7,10 @@
 //   - G40: the sub-agents' ring events, colours and spawn sound, and the head arc kept lit;
 //   - G107: a head arc lit past the attended hard wall plus 2 min is cleared once;
 //   - G44, G45, G46: the job engine's file route, produced-file capture, brief context and skill resolver
-//     (their behaviour over the real JobEngine is test_plain_agents').
+//     (their behaviour over the real JobEngine is test_plain_agents');
+//   - G62: no turn below engine 1's heap floors; G63: device.status lastFail; G87: providerPause;
+//     G90: the image result's send hint; G101: the owner's dropped-model notice (G55 is pinned in
+//     test_plain_chat_binding beside the line it replaced).
 #include <unity.h>
 
 #include <cstdio>
@@ -105,11 +108,52 @@ static void test_the_job_engine_gets_files_context_and_skills() {
           "return plain::briefContext(rows, 6, 1200);"});
 }
 
+// G62: engine 1's floors, checked before a person's row, before a report turn and before a kept message.
+static void test_no_turn_starts_below_the_heap_floors() {
+  pinAll(bodyOf("bool heapLow(const String& chatId) {"),
+         {"freeNow >= ORCH_TURN_HARD_FLOOR && largest >= ORCH_TURN_MIN_LARGEST_BLOCK", "alogf("});
+  const std::string run = bodyOf("bool runOne(const String& text, const String& fromName, const String& chatId) {");
+  pinAll(run, {"if (heapLow(chatId)) {", "return sayInstead(chatId, kLowMemoryLine);"});
+  TEST_ASSERT_TRUE_MESSAGE(run.find("heapLow(chatId)") < run.find("captureOwnerRow(text, fromName, chatId, true)"),
+                           "deferred before its row, as engine 1");
+  pinAll(bodyOf("plain::Status reportTurnIn("), {"waitsForHistory(chat, true) || heapLow(chat))"});
+  pinAll(bodyOf("plain::WaitingAnswer answerKept("), {"if (heapLow(chatId)) return keptStalled(chatId, nullptr);"});
+}
+
+// G63: a failed turn is recorded (not a Busy one, which never started) and served as engine 1's object.
+static void test_a_failed_turn_is_device_status_last_fail() {
+  pinAll(bodyOf("bool turnFor(plain::ChatBinding& b, const String& chatId"),
+         {"if (!st.ok() && st.err != nimbus::orch::tx::Err::Busy) noteLastFail(chatId, msg.m, st, out);"});
+  pinAll(bodyOf("void noteLastFail("),
+         {"nimbus::orch::sanitizeFailText(cause.data(), cause.size(), nimbus::orch::FailureChain::kTextMax)",
+          "std::lock_guard<std::mutex> lk(s_lastFailMx);"});
+  pinAll(bodyOf("String lastFailJson() {"),
+         {"if (!s_lastFailMs) return String(\"null\");", "d[\"turn\"]", "d[\"src\"]", "d[\"agoS\"]", "d[\"cause\"]"});
+}
+
+// G87, G90, G101.
+static void test_pause_send_hint_and_model_notice() {
+  pinAll(bodyOf("nimbus::orch::HeadPause providerPause(const std::string& p, nimbus::orch::PaidSeam seam) {"),
+         {"nimbus::orch::parkPause(p, seam, millis(), /*dueIsOpen=*/true);",
+          "hp.overBudget = store::providerOverBudget(String(p.c_str()));"});
+  pinAll(bodyOf("bool fileSendForTurn() {"),
+         {"if (!turnInFlight()) return telegramDeliverable(std::string());",
+          "telegramDeliverable(std::string(s_turnChat.c_str())) &&"});
+  pinAll(bodyOf("void takeModelNoticeFor(const String& chatId) {"),
+         {"if (!limitChatOf(std::string(chatId.c_str())).notice) return;", "store::takeModelNotice();",
+          "memory::captureMessage(chatId.c_str(), \"system\""});
+  pinAll(bodyOf("bool runOne(const String& text, const String& fromName, const String& chatId) {"),
+         {"takeModelNoticeFor(chatId);"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_chat_with_no_access_is_told_so_and_gets_no_turn);
   RUN_TEST(test_sub_agents_reach_the_ring_and_the_speaker);
   RUN_TEST(test_a_stuck_head_arc_is_cleared_once);
   RUN_TEST(test_the_job_engine_gets_files_context_and_skills);
+  RUN_TEST(test_no_turn_starts_below_the_heap_floors);
+  RUN_TEST(test_a_failed_turn_is_device_status_last_fail);
+  RUN_TEST(test_pause_send_hint_and_model_notice);
   return UNITY_END();
 }
