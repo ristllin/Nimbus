@@ -398,15 +398,7 @@ class Engine2Host {
     msg.tzMinutes = tzNow();
     msg.probe = gate.probe;
     msg.standIn = gate.verdict == plain::GateVerdict::StandIn;   // lane E2-Z2 (G01): start on the fall-back
-    // The device's photo path (orchestrator_plain.cpp): parts for every photo, and for a head that cannot
-    // see, each one's description and the text without the "attached" words.
-    photoSet_ = nimbus::orch::takeTurnImages(chat, text);
-    msg.photosBlind = photoSet_ && !nimbus::orch::headTakesImages(head_.upstream, head_.bare);
-    msg.text = plain::photoText(photoSet_.get(), head_.upstream, head_.bare, text);
-    msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare);
-    // The way back: the person's message in engine 1's day stream (a photo message has its row already,
-    // written by the channel's offer), tagged e2 so engine 2's own import never takes it.
-    if (!photoSet_ && o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true));
+    takeMessage(chat, text, msg);
     PlainTurn t = runTurn(*b, chat, msg);
     if (msg.standIn && t.status.err == nimbus::orch::tx::Err::Busy) return heldAfterAll(chat, text);   // G01
     if (gate.probe && !t.status.ok() && t.out.headRequests == 0)   // the re-check sent nothing: it goes back
@@ -414,6 +406,18 @@ class Engine2Host {
     dropPhotos();
     tellSkillsLeftOut(chat);
     return t;
+  }
+
+  // The message's photos and its row (lane E2-Z2: out of say for its size). The device's photo path
+  // (orchestrator_plain.cpp): parts for every photo, and for a head that cannot see, each one's description and the
+  // text without the "attached" words. The way back: the person's message in engine 1's day stream (a photo
+  // message has its row already, written by the channel's offer), tagged e2 so engine 2's own import never takes it.
+  void takeMessage(const std::string& chat, const std::string& text, plain::ChatMessage& msg) {
+    photoSet_ = nimbus::orch::takeTurnImages(chat, text);
+    msg.photosBlind = photoSet_ && !nimbus::orch::headTakesImages(head_.upstream, head_.bare);
+    msg.text = plain::photoText(photoSet_.get(), head_.upstream, head_.bare, text);
+    msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare);
+    if (!photoSet_ && o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true));
   }
 
   // A head (slot or model) the owner changed since boot boots the owner's chat again; false (the owner told in
@@ -581,6 +585,19 @@ class Engine2Host {
     return asked;
   }
 
+  // A routine while the park holds the head (lane E2-REP3): it waits (true, `o` says why), unless a stand-in is
+  // open, when it starts there (`standIn`, lane E2-Z2 G01). A reminder never waits.
+  bool routineWaits(const std::string& id, nimbus::orch::FireOutcome& o, bool& standIn) {
+    std::string held;
+    standIn = false;
+    if (!o_.loops->firesAsRoutine(id) || !headHeldNow(held)) return false;
+    standIn = standInNow();
+    if (standIn) return false;
+    o.deferred = true;
+    o.error = "paid requests are held: " + held;
+    return true;
+  }
+
   // Lane E2-SCHED: the routines tick's fire hook while engine 2 runs (the engine thread, between
   // turns). The owner's entries deliver to the owner conversation, as the hosted owner chat is one; lane
   // E2-P-SUB2: an entry a member set runs in and posts to that member's chat (their binding), and waits
@@ -597,13 +614,8 @@ class Engine2Host {
       o.error = nimbus::orch::kSpendFrozenError;
       return o;
     }
-    std::string held;
-    const bool standIn = o_.loops->firesAsRoutine(req.id) && headHeldNow(held) && standInNow();   // E2-Z2 (G01)
-    if (!standIn && o_.loops->firesAsRoutine(req.id) && headHeldNow(held)) {   // lane E2-REP3: the park holds the head
-      o.deferred = true;
-      o.error = "paid requests are held: " + held;
-      return o;
-    }
+    bool standIn = false;
+    if (routineWaits(req.id, o, standIn)) return o;
     plain::ChatBinding* target = binding_.get();
     const nimbus::orch::Role role = roleOf(req.chatId);
     const bool member = !req.chatId.empty() && req.chatId != o_.chatId && role != nimbus::orch::Role::Admin;
@@ -824,14 +836,13 @@ class Engine2Host {
       if (op == "create") return kind == "wakeup" ? "wakeup.set" : "loop.create";
       return "loop.cancel";
     }
-    if (name == "agent_start") return "session.spawn";
-    if (name == "agent_list") return "session.list";
-    if (name == "agent_stop") return "session.terminate";
-    if (name == "note") return "memory.write";
-    if (name == "skill_list") return "skill.list";   // lane E2-Z2 (G03): engine 1's skill rows
-    if (name == "skill_save") return "skill.save";
-    if (name == "skill_delete") return "skill.delete";
-    if (name == "speak") return "reply.speak";
+    static const char* const kRows[][2] = {
+        {"agent_start", "session.spawn"}, {"agent_list", "session.list"}, {"agent_stop", "session.terminate"},
+        {"note", "memory.write"},         {"speak", "reply.speak"},
+        // lane E2-Z2 (G03): engine 1's skill rows
+        {"skill_list", "skill.list"},     {"skill_save", "skill.save"},   {"skill_delete", "skill.delete"}};
+    for (const auto& r : kRows)
+      if (name == r[0]) return r[1];
     if (name == "send") {
       const std::string base = kind == "file" || kind == "photo" ? "files.send" : "reply.telegram";
       return !chat.empty() && chat != turnChat ? base + ".other_chat" : base;
@@ -946,10 +957,7 @@ class Engine2Host {
     curChat_ = chat;
     inTurn_ = true;
     attended_ = msg.trigger == plain::Trigger::Owner;
-    // Lane E2-Z2 (G104): the chat key under which this turn's photo uploads are kept ("": inline).
-    fileIdChat_ = o_.uploadPhotos && agent::providers::uploadsPhotosFor(head_.slot.provider, head_.slot.endpoint.routed)
-                      ? b.config().chatKey
-                      : std::string();
+    fileIdChat_ = uploadKeyFor(b);
     sent_.clear();
     unsent_.clear();
     gateSeen_ = gate_.refused();
@@ -984,11 +992,7 @@ class Engine2Host {
       std::fprintf(stderr, "[nimbusd] engine2: turn ended %s: %s\n", plainEndingSlug(t.ending),
                    (t.stated == t.out.statusText ? t.out.statusStored : t.stated).c_str());   // no provider words in the log (E2-FIX11)
     if (t.out.parkHost) std::fprintf(stderr, "[nimbusd] engine2: the head's key or credit was refused\n");
-    // Lane E2-Z2 (G106): the Providers badge learns the refusal, or that the head answered (engine 1's onTurnEnd).
-    if (t.out.parkHost && o_.headRefused)
-      o_.headRefused(head_.slot.provider, t.out.parkStatus, t.out.parkBilling, t.out.parkText);
-    else if (t.out.rounds > 0 && !t.out.switches && o_.headWorked)
-      o_.headWorked(head_.slot.provider);
+    noteBadge(t.out);
     std::fprintf(stderr,
                  "[nimbusd] engine2: turn rounds=%u calls=%u requests=%u in=%u cacheR=%u cacheW=%u cacheW1h=%u out=%u "
                  "uUSD=%u photos=%u\n",
@@ -996,6 +1000,17 @@ class Engine2Host {
                  unsigned(e.cacheReadTokens), unsigned(e.cacheWriteTokens), unsigned(e.cacheWrite1hTokens),
                  unsigned(e.outputTokens), unsigned(e.microUsd), unsigned(msg.parts.size()));
     return t;
+  }
+
+  // Lane E2-Z2 (G104): the chat key under which this turn's photo uploads are kept ("": inline).
+  std::string uploadKeyFor(const plain::ChatBinding& b) const {
+    const bool ids = o_.uploadPhotos && agent::providers::uploadsPhotosFor(head_.slot.provider, head_.slot.endpoint.routed);
+    return ids ? b.config().chatKey : std::string();
+  }
+  // Lane E2-Z2 (G106): the Providers badge learns the refusal, or that the head answered (engine 1's onTurnEnd).
+  void noteBadge(const plain::TurnOutcome& out) {
+    if (out.parkHost && o_.headRefused) o_.headRefused(head_.slot.provider, out.parkStatus, out.parkBilling, out.parkText);
+    else if (out.rounds > 0 && !out.switches && o_.headWorked) o_.headWorked(head_.slot.provider);
   }
 
   // The turn's ending in engine 1's day stream: the answer, else its status line (the pause line when the ceiling
@@ -1020,14 +1035,12 @@ class Engine2Host {
     d.sendPart = [this, to](const std::string&, const std::string& part) { return deliverPart(part, to); };
     d.key = [this] { return keyOf(head_.slot.provider); };   // lane E2-REP3: the key of the head the chat runs on
     d.parkHead = true;   // lane E2-REP3: the shared park learns what the head answered (the device's E2-FIX14)
-    if (o_.priority)   // lane E2-Z2 (G01): the heads a failed round moves to
-      d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) { fallbacksFor(ask, out); };
+    laneZ2Deps(d);   // lane E2-Z2: fail-over, the inline photo form, the rails' held skill save
     d.pinnedNotes = [this](const nimbus::orch::Principal& who) { return notes_.pinnedBlock(who); };
     d.compactCtl = hostedTextIO(o_.dataDir + "/mem/compact_ctl.txt");
     d.log = [](const std::string& line) { std::fprintf(stderr, "[nimbusd] engine2: %s\n", line.c_str()); };
     d.recentFiles = [this](const nimbus::orch::Principal& who) { return fileTools_.recentFilesFor(who); };
     d.photo = [this](const std::string& ref, plain::PhotoBytes& out) { return photoFor(ref, out); };
-    d.photoInline = [this](const std::string& ref, plain::PhotoBytes& out) { return photoInlineFor(ref, out); };   // G104
     d.skills = [this](const nimbus::orch::Principal&) { return plain::chatSkillsOf(skillFiles()); };
     d.skillRefused = [this](const std::string& id, size_t bytes) {
       if (skillsTold_.insert(id).second) skillsLeftOut_.push_back({id, bytes});
@@ -1062,18 +1075,7 @@ class Engine2Host {
         m.tzMinutes = tzNow();
         return true;
       };
-    // Lane E2-Z2 (G03): a tainted turn's skill_save is kept waiting in the store itself (skillSaveHeld).
-    d.railPending = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) {
-      nimbus::orch::ToolResult r;
-      plain::SkillToolDeps held = skillDeps_;   // the rails call outside the notes' scope: the turn's own origin
-      const bool unattended = t.trigger != plain::Trigger::Owner && t.trigger != plain::Trigger::Console;
-      held.unattended = [unattended] { return unattended; };
-      if (!o_.skills || !t.who || !plain::skillSaveHeld(held, c.name, c.argsJson, *t.who, r))
-        return plain::Status::fail(nimbus::orch::tx::Err::InvalidArgument, "nimbusd::Engine2Host::railPending");
-      if (!r.success) std::fprintf(stderr, "[nimbusd] engine2: a held skill_save was not kept: %s\n", r.error.c_str());
-      return r.success ? plain::Status::success()
-                       : plain::Status::fail(nimbus::orch::tx::Err::InvalidArgument, "nimbusd::Engine2Host::skill");
-    });
+
     d.deviceName = o_.deviceName;
     // The notes' origin and the schedule's call context on every call; search and view read the turn's
     // own conversation. Lane E2-P-HOST2: a call that read outside content (web_search; a read of inbox/ or
@@ -1096,6 +1098,28 @@ class Engine2Host {
       s.bodyCapLimit = o_.bodyCapLimit;
     };
     return d;
+  }
+
+  // Lane E2-Z2: the binding's parts this lane adds. G01: the heads a failed round moves to. G104: the photo with no
+  // file id, for a fall-back head. G03: the rails keep a tainted turn's note on the pending shelf and its
+  // skill_save waiting in the store itself (skillSaveHeld).
+  void laneZ2Deps(plain::ChatBindingDeps& d) {
+    if (o_.priority)
+      d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) { fallbacksFor(ask, out); };
+    d.photoInline = [this](const std::string& ref, plain::PhotoBytes& out) { return photoInlineFor(ref, out); };
+    d.railPending = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) { return railSkill(t, c); });
+  }
+  plain::Status railSkill(const plain::TurnCtx& t, const plain::ToolCall& c) {
+    namespace tx = nimbus::orch::tx;
+    nimbus::orch::ToolResult r;
+    plain::SkillToolDeps held = skillDeps_;   // the rails call outside the notes' scope: the turn's own origin
+    const bool unattended = t.trigger != plain::Trigger::Owner && t.trigger != plain::Trigger::Console;
+    held.unattended = [unattended] { return unattended; };
+    if (!o_.skills || !t.who || !plain::skillSaveHeld(held, c.name, c.argsJson, *t.who, r))
+      return plain::Status::fail(tx::Err::InvalidArgument, "nimbusd::Engine2Host::railPending");
+    if (r.success) return plain::Status::success();
+    std::fprintf(stderr, "[nimbusd] engine2: a held skill_save was not kept: %s\n", r.error.c_str());
+    return plain::Status::fail(tx::Err::InvalidArgument, "nimbusd::Engine2Host::skill");
   }
 
   // One part of the running turn to the chat it came from (a boot's resume or a fire: the owner chat).
