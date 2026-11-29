@@ -321,10 +321,10 @@ void HistoryTools::registerInto(nimbus::orch::ToolRegistry& reg) const {
   const auto* m = toolDecl("memory.edit");
   if (!m || !d_.memoryEdit) return;
   const auto edit = d_.memoryEdit;
-  reg.add(m->name, m->description, [edit](JsonObjectConst a, const nimbus::orch::Principal& who) {
+  reg.add("memory.edit", m->description, [edit](JsonObjectConst a, const nimbus::orch::Principal& who) {
     return memoryEditCall(edit, a, who);
   }, declSchema(*m, false));
-  reg.setAdminOnly(m->name);
+  reg.setAdminOnly("memory.edit");
 }
 
 bool HistoryTools::answer(const ToolCall& call, const TurnCtx& turn, ToolOutput& out) {

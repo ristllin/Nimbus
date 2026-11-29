@@ -146,6 +146,7 @@ const Expect kExpect[] = {
     {"memory.archive", kOpen},
     {"memory.config", kOpen},
     {"memory.config.update", kOwnerNow},
+    {"memory.edit", kOwnerNow},   // lane E2-Z6 G38
     {"memory.scratchpad", kOwner},
     // standing rules
     {"prefs.edit", kOwner},

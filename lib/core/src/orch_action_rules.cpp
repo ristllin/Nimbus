@@ -57,6 +57,7 @@ const ActionRuleRow kRows[] = {
     {"memory.archive", R::Open, "search or restore archived memories"},
     {"memory.config", R::Open, "view the memory settings"},
     {"memory.config.update", R::OwnerAttended, "change how memory works"},
+    {"memory.edit", R::OwnerAttended, "change an earlier memory"},   // engine 2 (lane E2-Z6, G38)
     {"memory.scratchpad", R::Owner, "use the scratchpad"},   // the dream grooms it unattended
     // ---- standing rules (lib/core/src/orch_prefs_tools.cpp) ----
     {"prefs.edit", R::Owner, "see the standing rules"},
