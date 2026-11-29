@@ -27,6 +27,7 @@
 #include <memory>   // unique_ptr: the fire outcome off the poll task stack (lane STACK)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "nimbus/harness/plain/chat_commands.h"   // routineHidden: the upkeep record (G103)
+#include "schedule_device.h"                        // forget: a web-deleted routine's state (G81)
 #endif
 
 namespace agent {
@@ -1082,6 +1083,12 @@ void drainWebMutations() {
   work.swap(s_pending);
   portEXIT_CRITICAL(&s_mux);
   if (work.empty()) return;
+  // Routines a web delete removed (lane E2-Z3, G81): their state files are forgotten after the
+  // batch, outside the loops lock, as /loop delete does (cancelLoop, then scheduledev::forget).
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  std::vector<String> forgotten;
+#endif
+  {
   Lock lk;   // apply the batch atomically vs AsyncTCP readers (recursive: the
              // create/approve/… sub-calls re-take it harmlessly)
   for (const std::string& j : work) {
@@ -1095,7 +1102,12 @@ void drainWebMutations() {
     } else if (!strcmp(action, "approve")) { approveLoop(id);
     } else if (!strcmp(action, "pause"))   { setEnabled(id, false);
     } else if (!strcmp(action, "resume"))  { setEnabled(id, true);
-    } else if (!strcmp(action, "delete"))  { cancelLoop(id);
+    } else if (!strcmp(action, "delete"))  {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      if (cancelLoop(id)) forgotten.push_back(id);
+#else
+      cancelLoop(id);
+#endif
     } else if (!strcmp(action, "wakeup_mode")) {
       // "Wake-ups: ask me first" toggle from the web surface (CUM-27).
       const char* v = d["value"] | "";
@@ -1116,6 +1128,10 @@ void drainWebMutations() {
       s_sntpRequested.store(true);
     }
   }
+  }   // the loops lock is released here
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  for (const String& fid : forgotten) scheduledev::forget(std::string(fid.c_str()));
+#endif
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
