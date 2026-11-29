@@ -158,15 +158,14 @@ void remind(const String& chatId, const std::string& args) {
   ctx.owner = true;
   const nimbus::orch::ToolResult r = nimbus::orch::schedule::call(scheduledev::host(), a.as<JsonObjectConst>(), ctx);
   if (!r.success) {
-    say(chatId, selfTag() + "Couldn't set that reminder: " + String(r.error.c_str()));
+    say(chatId, selfTag() + "Couldn't set that reminder: " + String(plain::remindErrorLine(r.error).c_str()));
     return;
   }
   // "stored <id> reminder <when>: <text>"
   const std::string& o = r.output;
   const size_t idAt = o.find(' ') + 1, idEnd = o.find(' ', idAt);
   const std::string id = o.substr(idAt, idEnd - idAt);
-  say(chatId, selfTag() + "Reminder set for " + when + ": " + note + "  (cancel with /loop delete " + String(id.c_str()) +
-                  ")");
+  say(chatId, selfTag() + String(plain::remindSetLine(secs, note.c_str(), id).c_str()));   // engine 1's words (G99)
 }
 
 // /fetch, as engine 1 answers it.

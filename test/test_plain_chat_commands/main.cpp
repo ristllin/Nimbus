@@ -269,6 +269,22 @@ static void test_the_newest_whole_generation_wins_after_any_cut_of_the_next_clea
     }
 }
 
+// Lane E2-Z3 (G99): /remind answers in engine 1's words: the out-of-range sentence in place of the schedule
+// tool's terse error, and "Reminder set - in <span> I'll remind you: <note>  (cancel with /loop deny <id>)".
+static void test_remind_replies_are_engine_1s() {
+  TEST_ASSERT_EQUAL_STRING("that time is out of range - pick between 2 minutes and 7 days",
+                           agent::plain::remindErrorLine("when: 2 min to 7 days ahead").c_str());
+  TEST_ASSERT_EQUAL_STRING("text: empty", agent::plain::remindErrorLine("text: empty").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set - in 30 min I'll remind you: take the cake out  (cancel with /loop deny lp00ab12)",
+                           agent::plain::remindSetLine(1800, "take the cake out", "lp00ab12").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set - in 2h 5m I'll remind you: x  (cancel with /loop deny a)",
+                           agent::plain::remindSetLine(7500, "x", "a").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set - in 3h I'll remind you: x  (cancel with /loop deny a)",
+                           agent::plain::remindSetLine(10800, "x", "a").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set - in 2d I'll remind you: x  (cancel with /loop deny a)",
+                           agent::plain::remindSetLine(2 * 86400 + 60, "x", "a").c_str());
+}
+
 // Lane E2-FIX14 (D4), then E2-Z3 (G51): "/loop grants on" answers engine 1's line, true on engine 2 since
 // routines take the owner's connectors and may start sub-agents (plain_unattended.cpp, E2-P-CONN2); "off"
 // keeps engine 1's line. The web page's "Erase memory" says nothing was erased (engine 2 keeps no assistant
@@ -352,6 +368,7 @@ int main(int, char**) {
   RUN_TEST(test_a_refused_clear_write_keeps_the_number);
   RUN_TEST(test_the_newest_whole_generation_wins_after_any_cut_of_the_next_clear);
   RUN_TEST(test_the_grants_and_erase_memory_lines_are_true_on_engine_2);
+  RUN_TEST(test_remind_replies_are_engine_1s);
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
   return UNITY_END();
 }

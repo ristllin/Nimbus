@@ -65,6 +65,29 @@ inline const char* routineGrantsLine(bool on) {
   return on ? "Routines may now use your connectors and start sub-agents."
             : "Routines now only read, set their follow-up and reply.";
 }
+// /remind's replies in engine 1's words (lane E2-Z3, G99; orchestrator_e1.cpp /remind). Device copy.
+// The schedule tool's range error ("when: 2 min to 7 days ahead") becomes engine 1's sentence; any
+// other error is passed on as it is.
+inline std::string remindErrorLine(const std::string& toolError) {
+  if (toolError.find("2 min to 7 days") != std::string::npos)
+    return "that time is out of range - pick between 2 minutes and 7 days";
+  return toolError;
+}
+// "Reminder set - in <span> I'll remind you: <note>  (cancel with /loop deny <id>)", the span as engine 1
+// writes it from the asked seconds: "<m> min" under an hour, "<h>h[ <m>m]" under a day, else "<d>d".
+inline std::string remindSetLine(long secs, const std::string& note, const std::string& id) {
+  std::string when;
+  if (secs < 3600) {
+    when = std::to_string(secs / 60) + " min";
+  } else if (secs < 86400) {
+    when = std::to_string(secs / 3600) + "h";
+    if (secs % 3600) when += " " + std::to_string((secs % 3600) / 60) + "m";
+  } else {
+    when = std::to_string(secs / 86400) + "d";
+  }
+  return "Reminder set - in " + when + " I'll remind you: " + note + "  (cancel with /loop deny " + id + ")";
+}
+
 // The web settings' "Erase memory": engine 2 keeps no separate assistant memory (engine 1's running
 // notes), so nothing is erased; the owner's notes and files are his and stay.
 inline constexpr char kNoAssistantMemoryLine[] =

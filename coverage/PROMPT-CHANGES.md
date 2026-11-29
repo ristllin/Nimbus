@@ -213,6 +213,13 @@ sub-agents." in place of "Saved. Routines on the new engine have no connectors o
 longer true (a routine turn takes the owner's connectors and may start sub-agents when the switch is on). "off" keeps
 engine 1's line. Never sent to a model.
 
+PC-0341 (lane E2-Z3, gap G99; owner-facing device copy, outside the catalog: chat_commands.h remindErrorLine and
+remindSetLine, used by src/agent/commands_plain.cpp /remind): engine 2's /remind replies in engine 1's words. An
+out-of-range time answers "Couldn't set that reminder: that time is out of range - pick between 2 minutes and 7 days" in
+place of the schedule tool's "when: 2 min to 7 days ahead"; a set reminder answers "Reminder set - in <span> I'll remind
+you: <note>  (cancel with /loop deny <id>)" in place of "Reminder set for <YYYY-MM-DD HH:MM>: <note>  (cancel with /loop
+delete <id>)". Never sent to a model.
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d
