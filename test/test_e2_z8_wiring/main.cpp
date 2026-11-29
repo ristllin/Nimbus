@@ -1,0 +1,51 @@
+// test_e2_z8_wiring - lane E2-Z8 (CUM-1012, ruling 130): the device halves of the engine-2 parity gaps.
+// The library halves are tested in their own suites (test_plain_chat_binding test_z6_*, and the rest); the
+// device seam (src/agent/*.cpp, src/net/*.cpp) links Arduino and cannot run here, so each wiring is pinned in
+// its source: a pin missing means the device does not pass that dep, and the gap is open again.
+#include <unity.h>
+
+#include <cstdio>
+#include <string>
+
+namespace {
+
+std::string readFile(const char* path) {
+  std::string text;
+  FILE* fp = std::fopen(path, "rb");
+  if (!fp) return text;
+  char buf[4096];
+  for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) text.append(buf, n);
+  std::fclose(fp);
+  return text;
+}
+
+bool has(const std::string& src, const char* pin) { return src.find(pin) != std::string::npos; }
+
+void pins(const char* path, std::initializer_list<const char*> list) {
+  const std::string src = readFile(path);
+  TEST_ASSERT_FALSE_MESSAGE(src.empty(), path);
+  for (const char* p : list) TEST_ASSERT_TRUE_MESSAGE(has(src, p), p);
+}
+
+constexpr const char* kSeam = "src/agent/orchestrator_plain.cpp";
+
+}  // namespace
+
+// G04: the owner's open questions ride his turns, the raise-once check runs after each, openq.edit is bound.
+void test_g04_open_questions_are_wired_on_the_device() {
+  pins(kSeam, {"d.openQuestions = [] { return prefs::openQBlockForRole(true); };",
+               "d.observeOpenQ = [](const std::string& o, const std::string& r) {"});
+  pins("src/agent/tools_plain.cpp", {"plain::bindOpenQ(reg, prefs::openQContext());"});
+}
+
+// G05: the owner's directive (Assistant > Directive) reaches each engine-2 request.
+void test_g05_the_directive_is_wired_on_the_device() {
+  pins(kSeam, {"d.directive = [] { return std::string(store::sysPrompt().c_str()); };"});
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
+  RUN_TEST(test_g05_the_directive_is_wired_on_the_device);
+  return UNITY_END();
+}

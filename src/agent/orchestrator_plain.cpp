@@ -737,6 +737,19 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
   };
 }
 
+// Lane E2-Z8 (ruling 130): engine 1's per-turn facts the engine-2 library reads through ChatBindingDeps
+// (lane E2-Z6's halves), each read when the turn needs it, never copied at boot.
+void parityDeps(plain::ChatBindingDeps& d) {
+  d.directive = [] { return std::string(store::sysPrompt().c_str()); };   // G05: "" is the shipped default
+  // G04: the owner's open questions on his turns (the binding asks only then), and the raise-once check
+  // after each delivered owner turn, as engine 1's observeOwnerTurn.
+  d.openQuestions = [] { return prefs::openQBlockForRole(true); };
+  d.observeOpenQ = [](const std::string& o, const std::string& r) {
+    const std::string line = prefs::observeOwnerTurn(o, r);
+    if (!line.empty()) alogf("e2: open questions: %s", line.c_str());
+  };
+}
+
 // The chat's binding for the configured head (its provider slot and model) and this role, booted
 // (null when it could not start).
 plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
@@ -827,6 +840,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   };
   d.fallbacks = [set](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) { fallbacksFor(set, ask, out); };   // E2-P-FO
   limitsInTurn(d);   // E2-REP1 (review F)
+  parityDeps(d);     // E2-Z8
   const uint32_t spiFree0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   const uint32_t spiBig0 = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
   const uint32_t t0 = millis();

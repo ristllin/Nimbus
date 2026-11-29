@@ -15,7 +15,9 @@
 #include "nimbus/harness/websearch.h"       // registerWebSearchTool - the old engine's web.search handler
 #include "nimbus/orch/calc_tool.h"          // registerCalcTool (RB-REC8)
 #include "nimbus/orch/tool_groups.h"        // registerMore - delete_file is declared behind more
+#include "nimbus/harness/plain/openq.h"     // E2-Z8 G04: openq.edit under engine 2's declaration
 #include "notes_device.h"                   // lane RB-N1: note
+#include "prefs_subsystem.h"                // E2-Z8 G04: the open-question store
 #include "orchestrator.h"                   // turnInFlight, turnCount - the note tool's origin (lane E2-DEV)
 #include "schedule_device.h"                // lane RB-U1b, E2-SCHED: schedule
 #include "tools_plain_skills.h"             // lane E2-P-SKILL: skill_list, skill_save, skill_delete
@@ -128,6 +130,7 @@ void registerMemoryFamilies(nimbus::orch::ToolRegistry& reg, const nimbus::orch:
   plainfiles::registerDevice(reg);         // E2-P-OUT2: image, PDF, share, stat, fetch, music (behind more)
   skillsplain::registerSkills(reg, turnOrigin);   // E2-P-SKILL: the skills group behind more
   registerPlainDevice(reg);                // E2-P-TOOLS: device, people and docs behind more
+  (void)agent::plain::bindOpenQ(reg, prefs::openQContext());   // E2-Z8 G04: behind more, owner only
   nimbus::orch::registerMore(reg);
 }
 
