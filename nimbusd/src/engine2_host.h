@@ -176,6 +176,11 @@ struct Engine2Options {
   // fail-over, and a held head waits as before.
   std::function<std::vector<std::string>()> priority;
   std::function<std::string(const std::string& provider)> modelFor;
+  // Lane E2-Z7 (G85): the summarizer ladder (the device's summarizerLadder, engine 1's foldRungs): after the head,
+  // the providers the owner named for sub-agents (rig.subPriority) that have a key, each on its sub-agent model.
+  // Null: one rung, the head's.
+  std::function<std::vector<std::string>()> summarizerOrder;
+  std::function<std::string(const std::string& provider)> subModelFor;
   std::string zaiHost;   // G105: the Z.ai host (NIMBUSD_ZAI_BASE as a bare host); "": the table's
   // G106: the head refused its key or credit (the park's facts), and a head that answered; null: none.
   std::function<void(const std::string& slot, int status, bool billing, const std::string& body)> headRefused;
@@ -860,6 +865,24 @@ class Engine2Host {
     const std::string pick = o_.summarizerModel ? o_.summarizerModel() : std::string();
     return pick.empty() ? h.slot.model : pick;
   }
+  // Lane E2-Z7 (G85): the head's rung, then each keyed provider of the owner's sub-agent order, at most 3 rungs.
+  // A routed head keeps its router rung and adds only a provider the owner named that has its own key (engine 1's
+  // privacy rule, engine_fold.cpp foldRungs). Empty when only the head would run, so the binding's own rung stays.
+  std::vector<plain::SummarizerRung> summarizerLadder() const {
+    std::vector<std::string> order{head_.slot.provider};
+    if (o_.summarizerOrder)
+      for (const std::string& p : o_.summarizerOrder())
+        if (std::find(order.begin(), order.end(), p) == order.end() && !keyOf(p).empty()) order.push_back(p);
+    std::vector<plain::SummarizerRung> rungs;
+    if (order.size() < 2) return rungs;
+    for (const std::string& p : order) {
+      const std::string model = p == head_.slot.provider ? summarizerOn(head_) : o_.subModelFor ? o_.subModelFor(p) : std::string();
+      plain::HeadSlot slot;
+      if (rungs.size() < 3 && !model.empty() && plain::headSlotFor(slotSettings(), p, model, slot).ok())
+        rungs.push_back(plain::rungOf(slot));
+    }
+    return rungs.size() < 2 ? std::vector<plain::SummarizerRung>() : rungs;
+  }
   uint16_t dayStart() const { return o_.dayStartMin ? o_.dayStartMin() : plain::kDayStartDefaultMin; }
   std::string skillsDir() const { return o_.dataDir + "/mem/skills"; }   // engine 1's HostedSkills store
 
@@ -882,6 +905,7 @@ class Engine2Host {
     c.chatId = chat;
     plain::useSlot(head_.slot, c);   // a routed head's budget, price, spend and park key is the router's
     c.summarizerModel = summarizerOn(head_);
+    c.summarizers = summarizerLadder();   // G85: empty (one rung, the head's) when no other provider is keyed
     c.role = role;
     c.timeZone = o_.timeZone;
     c.dayStartMin = dayStart();

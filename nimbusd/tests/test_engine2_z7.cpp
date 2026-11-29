@@ -2,7 +2,10 @@
 // of wave 2 on an engine-2 Virtual Nimbus.
 //   (a) G48: a person's message starts its chat's run and the turn's spawn counts in it; a report turn's
 //       agent_start is a wave of that run, two waves pass and the third is refused with the one-line notice;
-//       the next message starts a new run.
+//       the next message starts a new run;
+//   (b) G85: the summarizer ladder: the head's rung, then each keyed provider of the owner's sub-agent order on
+//       its sub-agent model (the shared driver walks it after the head's tries, test_plain_compact); with no other
+//       keyed provider the ladder is the head's one rung.
 #include <string>
 #include <vector>
 
@@ -101,6 +104,33 @@ void caseRuns(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+void caseLadder(ndtest::Ctx& c) {
+  std::printf("  (b) G85: the summarizer ladder\n");
+  for (bool second : {true, false}) {
+    const std::string dir = ndtest::scratchDir(second ? "e2z7ladder2" : "e2z7ladder1");
+    Host h(dir);
+    nimbusd::Engine2Options o = h.options();
+    o.keyFor = [second](const std::string& p) {
+      return p == "anthropic" || (second && p == "openai") ? std::string("sk-fake-" + p) : std::string();
+    };
+    o.summarizerOrder = [] { return std::vector<std::string>{"mistral", "openai", "anthropic"}; };   // mistral: no key
+    o.subModelFor = [](const std::string& p) { return p == "openai" ? std::string("gpt-5.6") : std::string("claude-haiku-5-5"); };
+    c.eq(h.start(o), "", "the host starts");
+    const std::vector<agent::plain::SummarizerRung> rungs = h.host->binding()->config().summarizers;
+    if (second) {
+      c.ok(rungs.size() == 2, "two rungs: the head's, then the keyed provider of the sub-agent order (" +
+                                  std::to_string(rungs.size()) + ")");
+      c.ok(rungs.size() == 2 && rungs[0].host == "anthropic" && rungs[0].model == "claude-haiku-5-5", "...the head's first");
+      c.ok(rungs.size() == 2 && rungs[1].host == "openai" && rungs[1].model == "gpt-5.6",
+           "...then openai on its sub-agent model (mistral has no key)");
+    } else {
+      c.ok(rungs.empty(), "no other keyed provider: the binding's one rung, the head's");
+    }
+    h.host.reset();
+    ndtest::rmTree(dir);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -109,6 +139,7 @@ int main() {
   for (const char* k : {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "TAVILY_API_KEY", "NIMBUSD_ENGINE"})
     unsetenv(k);
   caseRuns(c);
+  caseLadder(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

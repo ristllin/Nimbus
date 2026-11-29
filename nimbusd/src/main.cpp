@@ -267,6 +267,22 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
     return h == nimbusd::kCumuloSlug ? rig.cumuloModel() : rig.modelFor(h);
   };
   o.summarizerModel = [&rig] { return rig.subModelFor(rig.hostBadge()); };
+  // Lane E2-Z7 (G85): the summarizer ladder over the owner's sub-agent order, each on its sub-agent model.
+  o.summarizerOrder = [&rig] {
+    std::vector<std::string> out;
+    const std::string pri = rig.subPriority();
+    for (size_t at = 0; at <= pri.size();) {
+      size_t end = pri.find(',', at);
+      if (end == std::string::npos) end = pri.size();
+      std::string p = pri.substr(at, end - at);
+      p.erase(0, p.find_first_not_of(' '));
+      p.erase(p.find_last_not_of(' ') + 1);
+      if (!p.empty()) out.push_back(p);
+      at = end + 1;
+    }
+    return out;
+  };
+  o.subModelFor = [&rig](const std::string& p) { return rig.subModelFor(p); };
   o.key = [&rig] { return rig.engineKey(rig.hostBadge()); };
   o.keyFor = [&rig](const std::string& slot) { return rig.engineKey(slot); };   // lane E2-REP3
   o.routerHost = nimbusd::kCumuloHost;
