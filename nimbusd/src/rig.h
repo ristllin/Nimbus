@@ -825,6 +825,8 @@ class NimbusdRig {
     return r.success;
   }
   int engineNumber() const { return opt_.engine; }
+  // Lane E2-Z2 (G02): the rules store's context for engine 2's /prefs (the same store the Rules page writes).
+  orch::PrefsToolContext prefsContext() { return prefsCtx(); }
   const std::string& dataDir() const { return opt_.dataDir; }
   // The engine-2 counters /api/state reads while engine 2 runs (null: engine 1).
   void setEngine2Stats(const Engine2Stats* s) { e2Stats_ = s; }

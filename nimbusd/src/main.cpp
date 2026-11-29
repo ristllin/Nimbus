@@ -276,6 +276,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   o.photoDir = rig.photoDir();   // E2-P-PHOTO: an earlier photo's stored copy (hosted_photos.h)
   o.deliver = std::move(deliver);
   o.chatId = nimbusd::kWebChatId;
+  o.prefsPath = rig.prefsPath();   // lane E2-Z2 (G02): the owner's standing rules
   o.loops = &rig.routines();   // lane E2-SCHED: the schedule tool and the routines' fires
   // Lane E2-CMP: engine 2's turns and its summarizer requests count toward the monthly ceiling, as engine 1's do.
   o.spend = [&rig](const nimbus::orch::TurnSpend& spend, const std::string& tag) {

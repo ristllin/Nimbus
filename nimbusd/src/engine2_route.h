@@ -63,6 +63,8 @@ inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deli
                agent::plain::chatCommandRouteSlug(route));
   if (owner && deliver && route == R::Clear) return deliver(chat, host.clearCommand(c.args));
   if (owner && deliver && route == R::Compact) return deliver(chat, host.compactCommand());
+  // Lane E2-Z2 (G02): /prefs as on the device: the rules and the held notes, answered on engine 2's notes.
+  if (owner && deliver && c.verb == "prefs") return deliver(chat, host.prefsCommand(rig.prefsContext(), c.args));
   if (owner && deliver && route == R::BudgetView) {
     const std::string view = host.budgetViewText(chat);
     return deliver(chat, view.empty() ? std::string(kNoStartLine) : view);

@@ -2,7 +2,9 @@
 // scripted provider that answers every provider's format (no model call, no network):
 //   (a) G01: a head that answers 5xx moves to the next keyed provider of the instance's priority;
 //   (b) G01: a parked head's next message answers on the stand-in, with no request to the parked provider;
-//   (c) G01: the idle re-check asks the parked head once, clears the park, and the owner gets one back line.
+//   (c) G01: the idle re-check asks the parked head once, clears the park, and the owner gets one back line;
+//   (d) G02: a rule in engine 1's rules file reaches the engine-2 request; a /prefs add reaches the next turn; a note
+//       an agent report changed is held, listed by /prefs and approved there.
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -12,6 +14,7 @@
 
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "engine2_host.h"
+#include "engine2_route.h"
 #include "nimbus/orch/provider_park.h"
 #include "test_util.h"
 
@@ -58,6 +61,7 @@ struct Host {
   Model model;
   std::vector<Out> sent;
   std::vector<std::string> priority = {"anthropic", "openai"};
+  std::string chatId = "owner", prefsPath;
   std::unique_ptr<nimbusd::Engine2Host> host;
 
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
@@ -77,6 +81,8 @@ struct Host {
     o.priority = [this] { return priority; };
     o.modelFor = [](const std::string& p) { return p == "openai" ? std::string("gpt-5.6") : std::string("claude-haiku-5-5"); };
     o.send.ownerChat = [] { return std::string("1001"); };
+    o.chatId = chatId;
+    o.prefsPath = prefsPath;
     host.reset(new nimbusd::Engine2Host(o));
     return host->start();
   }
@@ -156,6 +162,67 @@ void caseStandInAndBack(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+std::string slurp(const std::string& path) {
+  std::string s;
+  nimbusd::fsutil::readFile(path, s);
+  return s;
+}
+
+// A rig over the host's data directory (its rules store, its access table: the web chat is the owner's).
+nimbusd::NimbusdRig::Options rigOptions(const std::string& dir) {
+  nimbusd::NimbusdRig::Options opt;
+  opt.dataDir = dir;
+  opt.embeddings = false;
+  opt.embedDims = 64;
+  opt.engine = 2;
+  return opt;
+}
+
+void caseRules(ndtest::Ctx& c) {
+  std::printf("  (d) G02: the owner's standing rules and the held notes\n");
+  resetPark();
+  const std::string dir = ndtest::scratchDir("e2z2rules");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig rig(cfg, rigOptions(dir));
+  const std::string added = nimbus::orch::prefsCommand(rig.prefsContext(), "add Sign every answer with OTTER");
+  c.ok(has(added, "Saved"), "engine 1's rules file holds a rule (" + added + ")");
+  Host h(dir);
+  h.chatId = nimbusd::kWebChatId;
+  h.prefsPath = rig.prefsPath();
+  c.eq(h.start(), "", "the host starts");
+  (void)h.host->say(nimbusd::kWebChatId, "hello", "web");
+  c.ok(!h.model.requests().empty() && has(h.model.last().body, "Sign every answer with OTTER"),
+       "the rule from the rules file is in the engine-2 request");
+  h.sent.clear();
+  nimbusd::engine2Command(rig, *h.host, [&h](const std::string& chat, const std::string& t) { h.sent.push_back({chat, t}); },
+                          nimbusd::kWebChatId, "/prefs add Never mention the PELICAN");
+  c.ok(h.sent.size() == 1 && has(h.sent[0].text, "Saved"), "/prefs add answers on engine 2");
+  (void)h.host->say(nimbusd::kWebChatId, "and now", "web");
+  c.ok(has(h.model.last().body, "Never mention the PELICAN"), "...and the new rule reaches the next turn");
+  // A note an agent's report changed waits for the owner; /prefs lists it and approves it.
+  h.model.push(sp::call("note", R"({"op":"set","key":"tea","value":"Buy oolong.","pin":true})"));
+  h.model.push(sp::say("Noted."));
+  (void)h.host->reportTurn(nimbusd::kWebChatId, "Agent tea-shops finished: three shops sell oolong.");
+  c.ok(!has(slurp(dir + "/mem/notes/owner.md"), "oolong") && has(slurp(dir + "/mem/notes/owner.pending.md"), "oolong"),
+       "the report's note change is held");
+  std::vector<nimbus::orch::notes::PendingNote> held;
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole(nimbusd::kWebChatId, nimbus::orch::Role::Admin);
+  c.ok(h.host->notes().pending(owner, held) && held.size() == 1, "one note is held");
+  const std::string id = held.empty() ? std::string("none") : held[0].id;
+  h.sent.clear();
+  nimbusd::engine2Command(rig, *h.host, [&h](const std::string& chat, const std::string& t) { h.sent.push_back({chat, t}); },
+                          nimbusd::kWebChatId, "/prefs");
+  c.ok(h.sent.size() == 1 && has(h.sent[0].text, id) && has(h.sent[0].text, "oolong"), "/prefs lists the held note");
+  h.sent.clear();
+  nimbusd::engine2Command(rig, *h.host, [&h](const std::string& chat, const std::string& t) { h.sent.push_back({chat, t}); },
+                          nimbusd::kWebChatId, "/prefs approve note " + id);
+  c.ok(h.sent.size() == 1 && has(h.sent[0].text, "Approved"), "/prefs approve note answers (" +
+                                                                     (h.sent.empty() ? std::string() : h.sent[0].text) + ")");
+  c.ok(has(slurp(dir + "/mem/notes/owner.md"), "oolong"), "...and the note is set");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -167,6 +234,7 @@ int main() {
     unsetenv(k);
   caseFailover(c);
   caseStandInAndBack(c);
+  caseRules(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

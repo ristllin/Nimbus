@@ -123,6 +123,9 @@ struct Engine2Options {
   std::function<std::vector<nimbus::orch::EpisodicMessage>(const nimbus::orch::MsgQuery&, nimbus::orch::EpiQueryInfo&)>
       oldRows;
   std::function<nimbus::orch::ChatFold()> oldFold;
+  // Lane E2-Z2 (G02): engine 1's rules file (<data>/mem/prefs.txt), copied into the owner's notes at start and after
+  // each change (tx::importRules, the device's importRulesOnce); "": none.
+  std::string prefsPath;
   // web_search: the old engine's handler deps (search unset: no web_search), and whether a search key is there
   // now (null: always).
   agent::websearch::WebSearchToolDeps webSearch;
@@ -318,6 +321,7 @@ class Engine2Host {
     const Engine2Head head = headNow();
     if (!head.ok()) return engine2HeadRefusal(head.slot.provider, head.slot.model);
     head_ = head;
+    importRules();   // lane E2-Z2 (G02): the owner's standing rules ride the first request
     binding_.reset();   // a reboot: the old arena goes back before the new one is taken
     std::string key;
     if (!conversationKey(o_.chatKey, key))
@@ -341,6 +345,7 @@ class Engine2Host {
   // budget and the compaction marks are the new head's; a model engine 2 cannot run is said in one line.
   // Lane E2-P-HOST2: a chat whose person is not the owner (roleOf) runs in a conversation of its own.
   PlainTurn say(const std::string& chat, const std::string& text, const char* ch) {
+    importRules();   // lane E2-Z2 (G02): a rule saved since (the Rules page, /prefs, a rail) reaches this turn
     const nimbus::orch::Role role = roleOf(chat);
     if (role == nimbus::orch::Role::Admin && !ownerOnModel(chat)) {
       PlainTurn t;
@@ -465,6 +470,41 @@ class Engine2Host {
     std::fprintf(stderr, "[nimbusd] engine2: /clear: conversation %s%s%s\n", key.c_str(), why.empty() ? "" : ": ",
                  why.c_str());
     return why.empty() ? kClearDoneLine : kNoStartLine;
+  }
+
+  // Lane E2-Z2 (G02): engine 1's rules file into the owner's notes, when it changed since the last whole import
+  // (a sync by its record in <data>/mem/notes/rules.import: added, updated, removed; an owner's own edit stays).
+  void importRules() {
+    namespace tx = nimbus::orch::tx;
+    std::string blob;
+    if (o_.prefsPath.empty() || !fsutil::readFile(o_.prefsPath, blob) || (rulesTaken_ && blob == rulesBlob_)) return;
+    const tx::RulesRead read = tx::oldRulesFrom(blob, blob.size());
+    const std::string markerPath = o_.dataDir + "/mem/notes/rules.import";
+    std::string marker, next;
+    (void)fsutil::readFile(markerPath, marker);
+    tx::RulesImportOutcome out;
+    const nimbus::orch::Principal owner = nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
+    notes_.withBook([&](nimbus::orch::notes::Notebook& nb) {
+      tx::importRules(read, marker, nb, owner, next, out);
+      return true;
+    });
+    const bool saved = next == marker || fsutil::writeFileAtomic(markerPath, next);
+    rulesTaken_ = saved && read.whole && out.refused == 0;   // else the next turn tries again
+    rulesBlob_ = blob;
+    std::fprintf(stderr, "[nimbusd] engine2: rules import: %u rules, added=%u updated=%u kept=%u removed=%u refused=%u%s%s\n",
+                 unsigned(read.rules.size()), unsigned(out.added), unsigned(out.updated), unsigned(out.kept),
+                 unsigned(out.removed), unsigned(out.refused), saved ? "" : " (record NOT saved)",
+                 read.whole ? "" : " (file not read whole: no note changed)");
+  }
+  // Lane E2-Z2 (G02): the owner's /prefs (the device's): engine 1's rules command over its rules file, plus the
+  // notes held for his approval (listed, "approve note <id>", "deny note <id>"); a changed rule is in the notes
+  // before the next turn.
+  std::string prefsCommand(const nimbus::orch::PrefsToolContext& ctx, const std::string& args) {
+    const nimbus::orch::Principal owner = nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
+    const std::string reply = notes_.withBook(
+        [&](nimbus::orch::notes::Notebook& nb) { return plain::prefsCommandPlain(ctx, nb, owner, args); });
+    importRules();
+    return reply;
   }
 
   // The owner's /compact: queued on the binding's driver, answered by it on this chat.
@@ -1155,6 +1195,8 @@ class Engine2Host {
   bool pausedTold_ = false;   // the pause line went out in this turn
   uint64_t lastTurnEnd_ = 0;
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
+  bool rulesTaken_ = false;   // lane E2-Z2 (G02): rulesBlob_ was imported whole
+  std::string rulesBlob_;
 };
 
 }  // namespace nimbusd

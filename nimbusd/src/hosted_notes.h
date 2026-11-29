@@ -183,6 +183,12 @@ class HostedNotes {
     std::lock_guard<std::mutex> g(mu_);
     return book_.reject(who, id);
   }
+  // Lane E2-Z2 (G02): the notebook under the tool's lock (the rules import, /prefs and its held notes).
+  template <class F>
+  auto withBook(F&& f) {
+    std::lock_guard<std::mutex> g(mu_);
+    return f(book_);
+  }
 
  private:
   static const notes::Origin*& current() {
