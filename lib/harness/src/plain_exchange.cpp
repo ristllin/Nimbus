@@ -14,6 +14,7 @@
 #include "nimbus/harness/plain/route.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/providers.h"   // kRoutedDeadlineHeader, kRoutedDeadlineSlackMs
+#include "providers/wire.h"                 // lastExchange: a hung read against a body cut short (E2-Z6 G34)
 #include "nimbus/orch/billing_refusal.h"
 #include "nimbus/orch/head_loop.h"   // classifyHttpStatus: engine 1's switch rule (E2-P-FO)
 #include "nimbus/orch/compact.h"   // isContextOverflowError: each provider's words for a size refusal
@@ -302,9 +303,11 @@ class Exchange {
     out_.dropped = dropped_;
     recordRequest(in_, http_, out_.ref);   // the dossier keeps this request by reference (RB-E3)
     out_.ref.dropped = dropped_;
+    const uint32_t sentAt = deps_.platform->nowMs();
     const bool answered = deps_.transport->exec(http_, resp, err) && resp.status > 0;
     httpStatus_ = answered ? resp.status : 0;
     verdict_ = classify(httpStatus_, resp.body, routed_, capHost_);
+    if (!answered && hungRead(sentAt)) verdict_.err = ExchangeErr::Timeout;
     refusalAnswer_ = false;
     if (verdict_.err == ExchangeErr::Other) providerVerdict(resp.body);
     if (verdict_.err == ExchangeErr::None && !refusalAnswer_) read(resp);
@@ -318,6 +321,14 @@ class Exchange {
     // (A router's billing reason is read by the park itself, with its cause: not marked here.)
     billing_ = verdict_.err == ExchangeErr::KeyRefused && verdict_.cls == orch::caps::ErrClass::Billing;
     refusedReason_ = verdict_.err == ExchangeErr::Other || billing_ ? refusalReason(resp.body) : std::string();
+  }
+
+  // E2-Z6 G34 (engine 1's headTransportError, wire.h): no answer, and the wait used at least 90% of the read
+  // window. A body cut short, a body too large or a failed allocation is not a timeout.
+  bool hungRead(uint32_t sentAt) const {
+    const providers::wire::LastExchange& last = providers::wire::lastExchange();
+    if (last.partial || last.tooLarge || last.allocFailed || !http_.timeoutMs) return false;
+    return deps_.platform->nowMs() - sentAt >= http_.timeoutMs - http_.timeoutMs / 10;
   }
 
   // What the provider's class of an Other answer means (router design section 9): a refusal code is
@@ -681,6 +692,7 @@ std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatu
   switch (err) {
     case ExchangeErr::None: return "";
     case ExchangeErr::Transport: return who + n::kUnreachable + n::kSendAgain;
+    case ExchangeErr::Timeout: return who + n::kTimedOut + n::kSendAgain;
     case ExchangeErr::Server: return who + n::kServerError + code + n::kTryLater;
     case ExchangeErr::RateLimited: return who + n::kLimiting + code + n::kTryLater;
     case ExchangeErr::ContextRefused: return std::string(n::kNoReply) + n::kTooLarge;
@@ -702,6 +714,7 @@ std::string failoverLine(const std::string& fromSlug, ExchangeErr err, int httpS
   std::string s = providerName(fromSlug);
   switch (err) {
     case ExchangeErr::Transport: s += n::kUnreachable; break;
+    case ExchangeErr::Timeout: s += n::kTimedOut; break;
     case ExchangeErr::Server: s += n::kServerError + code; break;
     case ExchangeErr::RateLimited: s += n::kLimiting + code; break;
     case ExchangeErr::KeyRefused: s += (reason.empty() ? n::kKeyRefused : n::kRefused) + code; break;
@@ -720,6 +733,7 @@ std::string failoverLine(const std::string& fromSlug, ExchangeErr err, int httpS
 bool switchesHost(ExchangeErr err, int httpStatus, const std::string& body) {
   switch (err) {
     case ExchangeErr::Transport:
+    case ExchangeErr::Timeout:
     case ExchangeErr::Server:
     case ExchangeErr::RateLimited:
     case ExchangeErr::KeyRefused:

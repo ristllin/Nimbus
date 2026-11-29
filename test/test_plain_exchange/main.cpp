@@ -19,6 +19,7 @@
 #include "../../lib/harness/src/providers/plain_body.h"
 #include "../support/scripted_provider/scripted_provider.h"
 #include "nimbus/harness/platform.h"
+#include "nimbus/harness/plain/chat_binding.h"   // fallbackClassOf (E2-Z6 G34)
 #include "nimbus/harness/plain/exchange.h"
 #include "nimbus/harness/plain/route.h"
 #include "nimbus/orch/psram_alloc.h"
@@ -722,9 +723,27 @@ static void test_every_fault_ends_inside_the_wall_clock() {
       TEST_ASSERT_TRUE_MESSAGE(gClock - 1000 <= deadline, "the exchange outlived its deadline");
       TEST_ASSERT_TRUE(rig.out.err != ExchangeErr::None);
       TEST_ASSERT_TRUE(rig.out.requests >= 1 && rig.out.requests <= 3);
+      // E2-Z6 G34: a hung read that took the whole window is a timeout, sent once (engine 1 fails over at once).
+      if (kind == 0) TEST_ASSERT_EQUAL(1, (int)rig.out.requests);
+      if (kind == 0) TEST_ASSERT_TRUE(rig.out.err == ExchangeErr::Timeout);
       expectOnePlainLine(rig.out);
     }
   }
+}
+
+// E2-Z6 G34: a fast connect failure is still retried on the same host; a timeout's line says the provider did
+// not answer in time, it moves the round, and its fall-back class is engine 1's Timeout.
+static void test_z6_g34_a_fast_failure_retries_and_a_timeout_is_classed_timeout() {
+  Rig rig;
+  rig.model.respondWith([&](const sp::Recorded&, size_t) { return slow(sp::transportCut(), 50); });
+  expectOk(rig.run());
+  TEST_ASSERT_TRUE(rig.out.err == ExchangeErr::Transport);
+  TEST_ASSERT_EQUAL(3, (int)rig.out.requests);
+  const std::string line = agent::plain::exchangeLine(ExchangeErr::Timeout, "anthropic", 0, "");
+  TEST_ASSERT_TRUE_MESSAGE(line.find("did not answer in time") != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(agent::plain::switchesHost(ExchangeErr::Timeout, 0, ""));
+  TEST_ASSERT_TRUE(agent::plain::fallbackClassOf(ExchangeErr::Timeout) == nimbus::orch::ErrorClass::Timeout);
+  TEST_ASSERT_EQUAL_STRING("timeout", agent::plain::exchangeErrSlug(ExchangeErr::Timeout));
 }
 
 // A context refusal: the ladder climbs (rung 3 is the caller's) and the request is sent once
@@ -1676,6 +1695,7 @@ int main(int, char**) {
   RUN_TEST(test_the_output_cap_fits_the_body_and_the_time);
   RUN_TEST(test_retryable_classes_retry_twice_then_one_line);
   RUN_TEST(test_every_fault_ends_inside_the_wall_clock);
+  RUN_TEST(test_z6_g34_a_fast_failure_retries_and_a_timeout_is_classed_timeout);
   RUN_TEST(test_a_context_refusal_climbs_once_and_retries_once);
   RUN_TEST(test_a_key_or_billing_refusal_parks_and_is_never_retried);
   RUN_TEST(test_other_answers_are_one_plain_line);

@@ -316,7 +316,8 @@ inline nimbus::orch::ErrorClass fallbackClassOf(ExchangeErr e) {
     case ExchangeErr::Malformed: return ErrorClass::ServerError;
     case ExchangeErr::RateLimited: return ErrorClass::RateLimited;
     case ExchangeErr::KeyRefused: return ErrorClass::Auth;
-    case ExchangeErr::Cut: return ErrorClass::Timeout;
+    case ExchangeErr::Cut:
+    case ExchangeErr::Timeout: return ErrorClass::Timeout;   // E2-Z6 G34: an owner rule on "timeout" sees it
     case ExchangeErr::Other: return ErrorClass::BadRequest;
     default: return ErrorClass::None;
   }

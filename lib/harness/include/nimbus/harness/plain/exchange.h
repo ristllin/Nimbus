@@ -82,6 +82,7 @@ enum class ExchangeErr : uint8_t {
   Malformed = 7,       // the answer did not parse
   Other = 8,           // anything else: one plain line
   Blocked = 9,         // a moderation block (the router's): the moderation status line
+  Timeout = 10,        // sent, and no answer for (nearly) the whole read window: no same-host retry (E2-Z6 G34)
 };
 inline const char* exchangeErrSlug(ExchangeErr e) {
   switch (e) {
@@ -95,6 +96,7 @@ inline const char* exchangeErrSlug(ExchangeErr e) {
     case ExchangeErr::Malformed: return "malformed";
     case ExchangeErr::Other: return "other";
     case ExchangeErr::Blocked: return "blocked";
+    case ExchangeErr::Timeout: return "timeout";
   }
   return "other";
 }
