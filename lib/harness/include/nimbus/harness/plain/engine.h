@@ -134,6 +134,9 @@ struct FailoverAsk {
   // owner's rules are asked for `heldClass`, engine 1's class for that cause (startPastParkedHead).
   bool held = false;
   nimbus::orch::ErrorClass heldClass = nimbus::orch::ErrorClass::None;
+  // E2-Z6 G30: a routed refusal (EngineDeps::routerFallback): the router's reason and message, and the pick
+  // the turn started on (the notice names it).
+  std::string routerReason, routerMessage, routerPicked;
 };
 struct FailoverTarget {
   std::string provider;            // its slot: price, spend, park ("openai")
@@ -143,6 +146,8 @@ struct FailoverTarget {
   HeadEndpoint head;               // with its own key
   HeadCost cost;                   // its rates (a target with no price row is never named)
   bool seesPhotos = false;         // its row takes images: pixels (E2-CFIX1); else each photo's line
+  std::string notice;              // E2-Z6 G30: the person's line for this move ("": failoverLine's)
+  bool movesPick = false;          // E2-Z6 G30: the router refused the model itself: the stored pick moves
 };
 using FailoverFn = std::function<void(const FailoverAsk& ask, std::vector<FailoverTarget>& out)>;
 // What one head of a switched turn was billed (TurnOutcome::shares), booked to the model that answered.
@@ -201,6 +206,11 @@ struct EngineDeps {
   bool stablePrefix = false;
   // Lane E2-P-FO: the heads a failed round may move to (FailoverFn). Null: no fail-over.
   FailoverFn failover;
+  // E2-Z6 G30 (engine 1's CUM-539 refusal ladder): a routed head ("cumulo") the router refused for the model
+  // (Selector) or its upstream (Upstream) asks this for the same slot's next selector (the last good one,
+  // else the router default; then the default once more), before the cross-provider failover and whatever
+  // midTurnFailover says. Null: none.
+  FailoverFn routerFallback;
   // Lane E2-REP1 (review F): the monthly limits inside a turn, as engine 1's wire keeps them. pendingSpend:
   // each answered exchange's usage on its head (slot, model), counted toward the limits at once (the turn's
   // own booking at its end replaces it). paidHeld: asked before each further request of the turn; a line
@@ -265,6 +275,10 @@ struct TurnOutcome {
   // billed, in order (empty with no switch: the whole turn is the head's). parkHost is the first head's.
   uint8_t switches = 0;
   std::vector<HeadShare> shares;
+  // E2-Z6 G30: the router's refusal ladder answered this turn on routerUsed instead of routerPicked; with
+  // routerMovesPick the router refused the model itself, so the stored pick moves (settleFallback's rule).
+  std::string routerPicked, routerUsed;
+  bool routerMovesPick = false;
   // Lane E2-REP1: a fallback head that refused its key or credit, for the binding to park as it parks the
   // head (its slot, its key's fingerprint, the refusal's status and body; never stored, never shown).
   struct FallbackRefusal {

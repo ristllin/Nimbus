@@ -308,6 +308,7 @@ class Exchange {
     httpStatus_ = answered ? resp.status : 0;
     verdict_ = classify(httpStatus_, resp.body, routed_, capHost_);
     if (!answered && hungRead(sentAt)) verdict_.err = ExchangeErr::Timeout;
+    routerRefusal(answered, resp);
     refusalAnswer_ = false;
     if (verdict_.err == ExchangeErr::Other) providerVerdict(resp.body);
     if (verdict_.err == ExchangeErr::None && !refusalAnswer_) read(resp);
@@ -321,6 +322,15 @@ class Exchange {
     // (A router's billing reason is read by the park itself, with its cause: not marked here.)
     billing_ = verdict_.err == ExchangeErr::KeyRefused && verdict_.cls == orch::caps::ErrClass::Billing;
     refusedReason_ = verdict_.err == ExchangeErr::Other || billing_ ? refusalReason(resp.body) : std::string();
+  }
+
+  // E2-Z6 G30: a routed refusal's reason and message, for the router's refusal ladder (the engine's).
+  void routerRefusal(bool answered, const HttpResponse& resp) {
+    out_.routerReason.clear();
+    out_.routerMessage.clear();
+    if (!routed_ || !answered || (resp.status >= 200 && resp.status < 300)) return;
+    out_.routerReason = orch::wire::readRouterAnswerE2(resp.body).reason;
+    out_.routerMessage = orch::wire::readErrorObject(resp.body).message.substr(0, 512);
   }
 
   // E2-Z6 G34 (engine 1's headTransportError, wire.h): no answer, and the wait used at least 90% of the read

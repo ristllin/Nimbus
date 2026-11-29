@@ -179,6 +179,8 @@ struct Turn {
   // (set at the first switch), the person's line per switch, what each head left was billed, and the
   // turn's totals when the head now answering took over (its share is the rest).
   uint8_t switches = 0;
+  std::string routerPicked, routerUsed;   // E2-Z6 G30: the router ladder's pick and the selector it moved to
+  bool routerMovesPick = false;
   std::vector<std::string> tried;
   std::string slot;
   std::string switchLines;
@@ -997,7 +999,7 @@ class TurnRun {
     account(t_.ex);
     if (!st.ok()) return failed(ExchangeErr::Other, st);
     if (photosRefused()) return ask();   // E2-P-PHOTO: once, the refused photos as their lines
-    if (failOver()) {   // E2-P-FO: the same round on the next head, the conversation unchanged
+    if (routerFallback() || failOver()) {   // E2-Z6 G30 first, then E2-P-FO: the same round on the next head
       const Status cs = compose();
       if (!cs.ok() || !wired().ok()) return failed(ExchangeErr::Other, cs.ok() ? Status::fail(Err::NotFound, "plain::wireFor") : cs);
       return ask();
@@ -1138,14 +1140,46 @@ class TurnRun {
                exchangeErrSlug(ex.err));
     return false;
   }
+  // E2-Z6 G30 (engine 1's CUM-539 ladder): a routed head the router refused for its model or upstream moves the
+  // same round to the selector the binding names on the same slot (the last good one, else the router default;
+  // then the default once more), before any other provider. Nothing stored changes, as in failOver.
+  bool routerFallback() {
+    const ExchangeResult& ex = t_.ex;
+    if (!d_.routerFallback || ex.err == ExchangeErr::None || ex.routerReason.empty() || t_.switches >= kMaxFailovers)
+      return false;
+    FailoverAsk ask;
+    ask.provider = slotNow();
+    ask.model = t_.ctx.model;
+    ask.err = ex.err;
+    ask.httpStatus = ex.httpStatus;
+    ask.routerReason = ex.routerReason;
+    ask.routerMessage = ex.routerMessage;
+    ask.routerPicked = t_.routerPicked.empty() ? t_.ctx.model : t_.routerPicked;
+    std::vector<FailoverTarget> order;
+    d_.routerFallback(ask, order);
+    if (t_.tried.empty()) t_.tried.push_back(ask.provider + "/" + ask.model);
+    for (FailoverTarget& tg : order) {
+      if (std::find(t_.tried.begin(), t_.tried.end(), tg.provider + "/" + tg.model) != t_.tried.end()) continue;
+      tx::HeadBudget b;
+      if (!tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok()) continue;
+      t_.routerPicked = ask.routerPicked;
+      t_.routerUsed = tg.model;
+      t_.routerMovesPick = tg.movesPick;
+      event("router:" + ex.routerReason + ">" + tg.model);
+      moveTo(tg, t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap, ask);
+      return true;
+    }
+    return false;
+  }
   void moveTo(FailoverTarget& tg, uint32_t cap, const FailoverAsk& ask) {
     closeShare(ask.provider, ask.model);
     if (!t_.switchLines.empty()) {
       t_.switchLines += "\n";
       t_.switchStored += "\n";
     }
-    t_.switchLines += failoverLine(ask.provider, ask.err, ask.httpStatus, t_.ex.reason, tg.model);
-    t_.switchStored += failoverLine(ask.provider, ask.err, ask.httpStatus, std::string(), tg.model);   // no provider words
+    t_.switchLines += tg.notice.empty() ? failoverLine(ask.provider, ask.err, ask.httpStatus, t_.ex.reason, tg.model) : tg.notice;
+    t_.switchStored += tg.notice.empty() ? failoverLine(ask.provider, ask.err, ask.httpStatus, std::string(), tg.model)
+                                         : tg.notice;   // no provider words
     event("failover:" + ask.provider + ">" + tg.provider + ":" + exchangeErrSlug(ask.err));
     hlog::logf("plain(%s): %s/%s failed (%s): the round goes to %s/%s", d_.chatKey.c_str(), ask.provider.c_str(),
                ask.model.c_str(), exchangeErrSlug(ask.err), tg.provider.c_str(), tg.model.c_str());
@@ -2444,6 +2478,7 @@ Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
   out.unusableProvider = t->unusableProvider;
   out.unusableModel = t->unusableModel;
   out.switches = t->switches;
+  out.routerMovesPick = t->routerMovesPick;
   // A deferred effect's bit is set only once its argument is copied: never a head switch without its head.
   for (size_t k = 0; k < kDeferredKinds; ++k) {
     if (!((t->deferred.mask >> k) & 1u)) continue;
@@ -2463,6 +2498,8 @@ Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
     out.end.cause = t->cause;   // also when no e item could be stored
     out.parkText = t->parkText;
     out.shares = t->shares;
+    out.routerPicked = t->routerPicked;   // E2-Z6 G30
+    out.routerUsed = t->routerUsed;
     out.fallbackRefusals = t->fallbackRefusals;
   } catch (const std::bad_alloc&) {
   }

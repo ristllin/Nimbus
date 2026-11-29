@@ -3375,6 +3375,52 @@ static void test_z6_g60_a_members_quota_reaches_the_head_turn_and_an_edit_the_ne
   TEST_ASSERT_EQUAL(4096u, seen[1]);
 }
 
+// G30: a router head the router refuses answers the same turn: a refused model (model_not_priced) on the last
+// good selector, then on the router default if that is refused too, and the stored pick moves to what answered;
+// a paused upstream (provider_disabled) on the router default with the pick kept. Engine 1's notice opens it.
+std::string routerRefusalBody(const char* reason) {
+  return std::string("{\"error\":\"") + reason + "\",\"reason\":\"" + reason + "\",\"charged\":false,\"message\":\"refused\"}";
+}
+static void test_z6_g30_a_refused_router_pick_answers_on_the_last_good_then_the_default() {
+  const std::string pick = "anthropic/claude-sonnet-5", good = "anthropic/claude-opus-5", dflt = "anthropic/claude-haiku-5-5";
+  struct Case {
+    const char* reason;
+    int status;
+    int refusals;
+    std::string answeredOn;
+    const char* moved;   // nullptr: the pick is kept
+  };
+  const Case cases[] = {{"model_not_priced", 403, 1, good, "anthropic/claude-opus-5"},
+                        {"model_not_priced", 403, 2, dflt, ""},
+                        {"provider_disabled", 503, 1, dflt, nullptr}};
+  for (const Case& c : cases) {
+    Device dev;
+    dev.provider = "cumulo";
+    std::string lastGood = good;
+    std::vector<std::string> moved;
+    dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+      d.routerDefault = dflt;
+      d.routerLastGood = &lastGood;
+      d.routerPickMoved = [&moved](const std::string& used) { moved.push_back(used); };
+    };
+    TEST_ASSERT_TRUE(dev.boot(pick).ok());
+    for (int i = 0; i < c.refusals; ++i) dev.model.push(sp::httpError(c.status, routerRefusalBody(c.reason)));
+    dev.model.push(sp::say("Answered."));
+    TEST_ASSERT_TRUE(dev.say("hello").ok());
+    const auto& reqs = dev.model.requests();
+    TEST_ASSERT_EQUAL_MESSAGE(c.refusals + 1, (int)reqs.size(), c.reason);
+    const std::string bare = c.answeredOn.substr(c.answeredOn.find('/') + 1);
+    TEST_ASSERT_TRUE_MESSAGE(has(reqs.back().body, bare), reqs.back().body.c_str());
+    std::string all;
+    for (const std::string& p : dev.sent) all += p + "\n";
+    TEST_ASSERT_TRUE_MESSAGE(has(all, "Answered."), all.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(all, pick), all.c_str());
+    TEST_ASSERT_EQUAL(c.moved ? 1 : 0, (int)moved.size());
+    if (c.moved) TEST_ASSERT_EQUAL_STRING(c.moved, moved[0].c_str());
+    TEST_ASSERT_EQUAL_STRING(c.answeredOn.c_str(), lastGood.c_str());
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3466,5 +3512,6 @@ int main(int, char**) {
   RUN_TEST(test_z6_g35_a_reply_claiming_a_failed_write_gets_the_receipt_or_is_held);
   RUN_TEST(test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium);
   RUN_TEST(test_z6_g60_a_members_quota_reaches_the_head_turn_and_an_edit_the_next_one);
+  RUN_TEST(test_z6_g30_a_refused_router_pick_answers_on_the_last_good_then_the_default);
   return UNITY_END();
 }

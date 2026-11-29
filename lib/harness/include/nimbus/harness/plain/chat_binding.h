@@ -26,6 +26,7 @@
 #include "nimbus/harness/plain/unattended.h"   // OwnerSink, RoutineDeps (lane E2-SCHED)
 #include "nimbus/harness/plain/rails.h"   // installRails - the safety rails (lane E2-FSAFE)
 #include "nimbus/harness/plain/truth.h"   // installTruth - the truth check (lane E2-Z6, G35)
+#include "nimbus/harness/router_refusal.h"   // fallbackFor, fallbackNotice: the router's refusal ladder (G30)
 #include "nimbus/harness/platform.h"
 #include "nimbus/orch/directive.h"        // effectiveDirective (E2-Z6 G05)
 #include "nimbus/orch/fallback_rules.h"   // the owner's fallback rule set (E2-P-FO)
@@ -111,6 +112,14 @@ struct ChatBindingDeps {
   // quota-bearing principal), read at the start of each turn and routine, so a quota edited there applies to
   // a resident binding. Null: principalForRole(chat, role), the role default.
   std::function<nimbus::orch::Principal(const std::string& chatId)> principalFor;
+  // E2-Z6 G30: a router head ("cumulo") refused for its model or upstream answers the same turn on the last
+  // selector that answered this chat, else on routerDefault (the device's CUMULO_MODEL); "" = no ladder.
+  // routerPickMoved: the router refused the model itself and the turn was answered on `used` ("" = the router
+  // default): the host stores it as the router pick (store::orchModel("cumulo")), as engine 1's
+  // settleFallback does, only while the pick is the one the turn started with. Null: the pick stays.
+  std::string routerDefault;
+  std::function<void(const std::string& used)> routerPickMoved;
+  std::string* routerLastGood = nullptr;   // the last good selector, kept by the host across bindings; null: own
   // E2-Z6 G52: the Voice replies setting (device store::ttsEnabled), read each turn; null: not told.
   std::function<bool()> voiceReplies;
   nimbus::orch::truth::ProbeFn truthProbe;
@@ -588,6 +597,7 @@ class ChatBinding {
   void turnDone(const ChatMessage& msg, const TurnOutcome& out, bool person) {
     if (engine_->unloaded() && d_.sendPart) (void)d_.sendPart(cfg_.chatId, unloadedLine());
     noteHead(msg, out);   // E2-FIX14: the shared park learns what the head answered
+    settleRouter(out);    // E2-Z6 G30
     breaker_.spent(person, out.end.microUsd, d_.platform->nowMs());
     if (reporter_) reporter_->close(d_.platform->nowMs());
     if (d_.usage) d_.usage(out);
@@ -1251,6 +1261,8 @@ class ChatBinding {
     e.limitChat = d_.limitChat;
     if (d_.fallbacks)
       e.failover = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { failoverTargets(ask, out); };
+    if (cfg_.provider == "cumulo" && !d_.routerDefault.empty())   // G30
+      e.routerFallback = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { routerTargets(ask, out); };
     if (d_.parkHead)   // E2-PARK1 item 6: the account check, at most once per provider per ten minutes
       e.accountCheckDue = [this](const std::string& p) { return accountChecks().due(p, d_.platform->nowMs()); };
     if (d_.replyFilter || d_.replyScreen || d_.parkHead)
@@ -1283,6 +1295,50 @@ class ChatBinding {
       t.seesPhotos = nimbus::orch::headTakesImages(h.provider, h.model);
       out.push_back(std::move(t));
     }
+  }
+
+  // E2-Z6 G30: the router ladder's next selector on this slot (router_refusal::fallbackFor), with engine 1's
+  // notice; a refusal of another kind (the account, the budget, a tool) names none.
+  void routerTargets(const FailoverAsk& ask, std::vector<FailoverTarget>& out) {
+    namespace rr = router_refusal;
+    namespace tx = nimbus::orch::tx;
+    rr::RouterRefusal rf;
+    rf.status = ask.httpStatus;
+    rf.reason = ask.routerReason;
+    rf.message = ask.routerMessage;
+    rf.firstRequest = true;   // a round is rendered again from what is stored: no tool runs twice
+    const rr::RefusalKind kind = rr::classifyRefusal(rf);
+    const std::string fb = rr::fallbackFor(ask.model, lastGood(), d_.routerDefault, kind);
+    tx::HeadBudget b;
+    HeadRates r;
+    if (fb.empty() || !tx::budgetFor(tx::HeadKey{cfg_.provider, fb, true}, cfg_.profile, b).ok() ||
+        !slotRatesFor(cfg_.provider, fb, r))
+      return;
+    FailoverTarget t;
+    t.provider = cfg_.provider;
+    t.host = turnHost();
+    t.model = fb;
+    t.dialect = slotDialect(cfg_.provider, fb, cfg_.dialect);
+    t.head = endpoint();
+    t.head.effort = headEffortFor(cfg_.provider, fb);
+    t.cost = guardCostFor(b, r);
+    t.seesPhotos = nimbus::orch::headTakesImages(cfg_.provider, fb);
+    t.notice = rr::fallbackNotice(kind, ask.routerPicked.empty() ? ask.model : ask.routerPicked, fb);
+    t.movesPick = kind == rr::RefusalKind::Selector;
+    out.push_back(std::move(t));
+  }
+  std::string& lastGood() { return d_.routerLastGood ? *d_.routerLastGood : lastGood_; }
+  // G30: after a delivered turn on the router, the selector that answered is the last good one; a pick the
+  // router refused moves to it while the pick is still the one the turn started with.
+  void settleRouter(const TurnOutcome& out) {
+    if (cfg_.provider != "cumulo" || !out.delivered) return;
+    if (out.routerUsed.empty()) {
+      if (!out.switches) lastGood() = cfg_.model;
+      return;
+    }
+    lastGood() = out.routerUsed;
+    if (out.routerMovesPick && d_.routerPickMoved && cfg_.model == out.routerPicked)
+      d_.routerPickMoved(router_refusal::sameRoute(out.routerUsed, d_.routerDefault) ? std::string() : out.routerUsed);
   }
 
   // E2-FIX14: one delivery as engine 1's deliver() makes it: the owner's output rules on the model's
@@ -1347,6 +1403,7 @@ class ChatBinding {
   std::unique_ptr<CompactDriver> driver_;        // the hooks call it: it outlives no hook
   std::unique_ptr<ProgressReporter> reporter_;
   std::unique_ptr<PlainEngine> engine_;
+  std::string lastGood_;   // G30: the last router selector that answered this chat
   nimbus::orch::truth::State truthState_;   // the truth check's state when the host keeps none (G35)
   ResumeReport resume_;      // the last boot's crash resume (E2-FIX12)
   bool resumeRan_ = false;   // the seam ran in the last boot (the chat was loaded first)

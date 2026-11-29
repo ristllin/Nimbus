@@ -184,6 +184,8 @@ struct ExchangeResult {
   std::string reason;          // refusalReason of a refusal (Other, or a billing KeyRefused): the person's line only (E2-CFIX1)
   std::string providerBody;    // the provider's own refusal body (first 4 KB) when err is Other (lane E2-FIX7)
   std::string parkBody;        // the refusal body (first 4 KB) when parkHost: the park reads its kind (E2-FIX14)
+  // E2-Z6 G30: a routed refusal's machine reason and message (router_refusal.h classifyRefusal reads them).
+  std::string routerReason, routerMessage;
   nimbus::orch::tx::ExchangeFacts ref;   // the last request sent, by reference (RB-E3, recordRequest)
 };
 
