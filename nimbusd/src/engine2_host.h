@@ -635,6 +635,9 @@ class Engine2Host {
     b.files = &routineFiles_;
     b.grants = o_.loops->routineGrants();
     b.run = [this, target, standIn](const plain::RoutineFire& f, bool tainted, plain::FireReport& out) {
+      // Lane E2-Z7 (G48): a routine's spawns are unattended (no attach, no owner project); with the owner's
+      // switch on it may start sub-agents in a run of its own, inside the caps (the device's routineOrigin).
+      if (o_.jobs) o_.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, f.grants, f.grants ? o_.jobs->beginRun() : 0u});
       plain::RoutineDeps r = target->routineDeps(target->config().summarizerModel);
       if (standIn) target->standInRoutine(r);   // G01: the held head's routine starts on its fall-back
       r.head.tainted = tainted;
@@ -642,6 +645,7 @@ class Engine2Host {
       r.held = &held_;
       r.quiet = quiet();
       const plain::Status st = plain::runRoutine(r, f, out);
+      if (o_.jobs) o_.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{});
       if (o_.spend) o_.spend(plain::turnSpendOf(out.outcome, head_.slot.provider, r.head.model), "routine");   // like a turn
       return st;
     };
@@ -940,6 +944,15 @@ class Engine2Host {
     return nullptr;
   }
 
+  // Lane E2-Z7 (G48, engine 1's engine.cpp setSpawnOrigin): a person's message starts its chat's run and its
+  // spawns are attended ones in it; a report turn keeps deliverReports' origin (one wave of the results' run);
+  // any other turn (a resumed one) spawns unattended in no run, so runAdmits refuses it.
+  void spawnOriginFor(const std::string& chat, plain::Trigger trigger) {
+    if (!o_.jobs || trigger == plain::Trigger::AgentResult) return;
+    if (trigger == plain::Trigger::Owner || trigger == plain::Trigger::Console) plain::beginPersonRun(*o_.jobs, chat);
+    else o_.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, false, 0u});
+  }
+
   // One turn of `b` in `chat` and what follows it: the parts sent, the answer's row in engine 1's day stream,
   // the counters and the log lines.
   PlainTurn runTurn(plain::ChatBinding& b, const std::string& chat, const plain::ChatMessage& msg) {
@@ -951,6 +964,7 @@ class Engine2Host {
     unsent_.clear();
     gateSeen_ = gate_.refused();
     pausedTold_ = false;
+    spawnOriginFor(chat, msg.trigger);
     PlainTurn t;
     t.status = b.turn(msg, t.out);
     inTurn_ = false;
