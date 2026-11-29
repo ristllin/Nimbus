@@ -671,6 +671,76 @@ void test_a_paused_breaker_holds_a_wakeup_turn() {
   TEST_ASSERT_TRUE(dev.binding->breaker().paused());
 }
 
+// Review of wave 2, item 4: the flash tier is for a device with no card at boot. A fitted card that is lost
+// or latched gives no tier: the routine waits as "no card" and its state's outside marks are left as they were.
+void test_a_lost_card_defers_the_routine_and_keeps_its_marks() {
+  Card flashCard;
+  tx::CardTxFiles flash(flashCard, tx::kCardWriteInternalFloor, sch::kStateDir);
+  Device dev;
+  TEST_ASSERT_TRUE(sch::routineTier(true, false, dev.routineFiles, flash) == &dev.routineFiles);
+  TEST_ASSERT_TRUE(sch::routineTier(false, true, dev.routineFiles, flash) == &flash);
+  TEST_ASSERT_TRUE(sch::routineTier(false, false, dev.routineFiles, flash) == nullptr);
+  dev.boot();
+  const orch::ToolResult r = call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"name one prime"})");
+  TEST_ASSERT_TRUE(r.success);
+  const std::string side = dev.host.sidecarFile;
+  plain::ScheduleBindingDeps d;
+  d.held = &dev.held;
+  const sch::FireBinding b =
+      plain::fireBindingFor(*dev.binding, sch::routineTier(false, false, dev.routineFiles, flash), d);
+  const orch::FireOutcome o = sch::fire(dev.host, orch::LoopFireRequest{idIn(r), std::string(), "web", std::string()}, b,
+                                        dev.platform.nowEpoch());
+  TEST_ASSERT_TRUE(o.deferred);
+  TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
+  TEST_ASSERT_EQUAL_STRING(side.c_str(), dev.host.sidecarFile.c_str());   // marks untouched
+  TEST_ASSERT_TRUE(flashCard.files.empty());
+  // The device picks its tier through this one rule (source pin: device-only code).
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/tx_store_device.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(has(src, "sch::routineTier(cardUsable(), noCardAtBoot(), cardRoutineFiles(), flashRoutineFiles())"));
+}
+
+// Review of wave 2, item 5: notes a no-card boot held on the flash tier still go once a card is usable: the
+// outbox on flash loads and drains through the chat's sink, and the device loads both tiers' outboxes.
+void test_flash_outbox_notes_go_once_the_card_is_back() {
+  Card flashCard;
+  tx::CardTxFiles flash(flashCard, tx::kCardWriteInternalFloor, sch::kStateDir);
+  {
+    plain::HeldStore st(plain::heldFileOn(flash, plain::heldPathFor("web")));
+    plain::HeldNote n;
+    n.id = "lp000001-1";
+    n.routine = "lp000001";
+    n.name = "brief";
+    n.chatId = "web";
+    n.at = kEpoch0;
+    n.expires = kEpoch0 + 3600;
+    n.text = "held over the night";
+    n.state = plain::HeldState::Ready;
+    TEST_ASSERT_TRUE(st.put(n).ok());
+  }
+  Device dev;
+  dev.boot();
+  plain::HeldStore again(plain::heldFileOn(flash, plain::heldPathFor("web")));
+  TEST_ASSERT_TRUE(again.load().ok());
+  plain::QuietHours awake;
+  awake.respected = false;
+  TEST_ASSERT_TRUE(plain::drainHeld(again, dev.binding->ownerSink(), kEpoch0 + 60, 0, awake, plain::kDayStartDefaultMin));
+  TEST_ASSERT_EQUAL_STRING("web|held over the night", dev.sent.back().c_str());
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(has(src, "if (txdev::cardUsable()) (void)loadOutboxesOn(txdev::flashRoutineFiles(), false);"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
@@ -686,5 +756,7 @@ int main(int, char**) {
   RUN_TEST(test_an_owner_reminder_whose_turn_fails_still_sends_its_text);
   RUN_TEST(test_in_quiet_hours_a_wakeup_is_held_and_a_reminder_sends_its_text);
   RUN_TEST(test_a_paused_breaker_holds_a_wakeup_turn);
+  RUN_TEST(test_a_lost_card_defers_the_routine_and_keeps_its_marks);
+  RUN_TEST(test_flash_outbox_notes_go_once_the_card_is_back);
   return UNITY_END();
 }

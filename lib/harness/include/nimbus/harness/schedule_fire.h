@@ -58,6 +58,14 @@ struct FireBinding {
   bool quiet = false;
 };
 
+// Review of wave 2 (storage): the routine files a fire uses. The card while it is usable; the internal-flash
+// tier only on a device that had no card fitted at boot (G13); a fitted card that was lost or latched gives
+// none, so a routine waits as "no card" and its state's outside marks stay as the card wrote them.
+inline tx::TxFiles* routineTier(bool cardUsable, bool noCardAtBoot, tx::TxFiles& card, tx::TxFiles& flash) {
+  if (cardUsable) return &card;
+  return noCardAtBoot ? &flash : nullptr;
+}
+
 // Review of wave 2: what an in-chat turn means for its fire. Answered only when the model's own reply went
 // out (`replied`); a turn that sent only a status line (a provider error) is not, so a reminder then sends its
 // stored text. A turn the chat could not start (Busy: its breaker holds turns no person started, a turn in

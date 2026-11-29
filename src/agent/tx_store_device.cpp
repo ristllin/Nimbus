@@ -15,11 +15,15 @@
 
 #include "fs_atomic.h"          // flashMounted
 #include "memory_subsystem.h"   // the card lock, dataFs, haveSd
+#include "nimbus/harness/schedule_fire.h"   // routineTier: the one tier rule (review of wave 2)
 #include "nimbus/orch/tx/capped_card.h"   // G13: the flash tier's byte cap
+#include "nimbus/sys/card_latch.h"         // heldUntilRestart
 #include "nimbus/fault.h"       // FAULT sd_io
 #include "nimbus/orch/schedule_tool.h"   // kStateDir - the routine files (lane E2-SCHED)
 
 namespace agent::txdev {
+
+namespace sch = nimbus::orch::schedule;
 
 namespace {
 
@@ -173,6 +177,15 @@ nimbus::orch::tx::CardTxFiles& flashRoutineFiles() {
 // The one question of the storage tier (E2-Z10 replaces memory::haveSd with "is the card usable now?").
 bool cardUsable() { return memory::haveSd(); }
 
-nimbus::orch::tx::CardTxFiles& routineFilesNow() { return cardUsable() ? cardRoutineFiles() : flashRoutineFiles(); }
+// Review of wave 2: no card was fitted at boot (none mounted, none lost, no card fault, no latch held). A fitted
+// card that went away is not "no card": its routines wait for it.
+bool noCardAtBoot() {
+  return !memory::haveSd() && !memory::sdLost() && !nimbus::fault::active(nimbus::fault::SD) &&
+         !nimbus::card::heldUntilRestart();
+}
+
+nimbus::orch::tx::TxFiles* routineFilesOrNull() {
+  return sch::routineTier(cardUsable(), noCardAtBoot(), cardRoutineFiles(), flashRoutineFiles());
+}
 
 }  // namespace agent::txdev

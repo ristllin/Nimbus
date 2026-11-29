@@ -17,7 +17,10 @@ nimbus::orch::tx::CardTxFiles& cardRoutineFiles();
 nimbus::orch::tx::CardTxFiles& flashRoutineFiles();
 // Is the card usable now (today memory::haveSd; lane E2-Z10's card question replaces this one line)?
 bool cardUsable();
-// The routine files of the tier in use now: the card's, else the flash tier's.
-nimbus::orch::tx::CardTxFiles& routineFilesNow();
+// The routine files of the tier in use now (one rule, schedule::routineTier): the card's while it is usable,
+// the flash tier's on a device with no card fitted at boot, else none (a fitted card that is lost or latched:
+// a routine waits as "no card", its outbox and state untouched).
+bool noCardAtBoot();
+nimbus::orch::tx::TxFiles* routineFilesOrNull();
 
 }  // namespace agent::txdev

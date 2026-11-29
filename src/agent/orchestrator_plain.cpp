@@ -1791,7 +1791,7 @@ namespace sch = nimbus::orch::schedule;
 constexpr char kUpkeepId[] = "dream";
 
 // One outbox of routine notes per chat, on the card (/mem/routines/held-<chat>.json); with no card on the
-// internal-flash tier (G13, txdev::routineFilesNow), one outbox per chat and tier. tg_poll only.
+// internal-flash tier of a no-card boot (G13, txdev::routineFilesOrNull), one outbox per chat and tier. tg_poll only.
 struct HeldSlot {
   std::string chatId;
   nimbus::orch::tx::TxFiles* tier;
@@ -1799,8 +1799,8 @@ struct HeldSlot {
 };
 std::vector<HeldSlot> s_held;
 
-plain::HeldStore* heldFor(const std::string& chatId) {
-  nimbus::orch::tx::TxFiles* tier = &txdev::routineFilesNow();
+plain::HeldStore* heldOn(const std::string& chatId, nimbus::orch::tx::TxFiles* tier) {
+  if (!tier) return nullptr;   // a fitted card is away: no outbox, a routine waits as "no card"
   for (HeldSlot& h : s_held)
     if (h.chatId == chatId && h.tier == tier) return h.store.get();
   std::unique_ptr<plain::HeldStore> st(
@@ -1810,6 +1810,8 @@ plain::HeldStore* heldFor(const std::string& chatId) {
   s_held.push_back(HeldSlot{chatId, tier, std::move(st)});
   return s_held.back().store.get();
 }
+
+plain::HeldStore* heldFor(const std::string& chatId) { return heldOn(chatId, txdev::routineFilesOrNull()); }
 
 plain::QuietHours quietNow() {
   plain::QuietHours q;
@@ -1842,7 +1844,7 @@ plain::OwnerSink bareSink(const std::string& chatId) {
 // routine waits as "chat could not start" (P15: the card is there, so not "no card").
 void bareBinding(sch::FireBinding& fb, const std::string& chatId) {
   fb.owner = bareSink(chatId);
-  fb.files = &txdev::routineFilesNow();   // G13: the flash tier with no card
+  fb.files = txdev::routineFilesOrNull();   // G13: the flash tier with no card at boot
   fb.tzMinutes = tzNow();
   fb.dayStartMin = store::dayStartMin();
 }
@@ -1992,7 +1994,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
       plain::noteHeadOutcome(provider, keyOf(provider), rep.outcome, /*probe=*/false, /*told=*/false,
                              (uint32_t)millis());
     };
-    fb = plain::fireBindingFor(*b, &txdev::routineFilesNow(), d);   // G13: the flash tier with no card
+    fb = plain::fireBindingFor(*b, txdev::routineFilesOrNull(), d);   // G13: the flash tier with no card at boot
     bindChatTurns(fb, b, chat, kind, host, standIn);
   } else {
     bareBinding(fb, chatId);
@@ -2111,6 +2113,20 @@ void parkUpkeep() {
   tellBack();
 }
 
+// One tier's outboxes (held-<chat>.json): loaded into s_held. False when the listing failed (`card`: say so).
+bool loadOutboxesOn(nimbus::orch::tx::TxFiles& tier, bool card) {
+  std::vector<std::string> names;
+  if (!tier.list(sch::kStateDir, names)) {
+    if (card) alog("e2: the outboxes on the card could not be listed: tried again in 30 s");
+    return !card;   // the flash tier holds no folder yet: nothing to load
+  }
+  const std::string pre = "held-", ext = ".json";
+  for (const std::string& n : names)
+    if (n.size() > pre.size() + ext.size() && n.rfind(pre, 0) == 0 && n.compare(n.size() - ext.size(), ext.size(), ext) == 0)
+      (void)heldOn(n.substr(pre.size(), n.size() - pre.size() - ext.size()), &tier);
+  return true;
+}
+
 // The outboxes a restart left on the card: loaded once, so their notes go when quiet hours end.
 // Lane E2-FIX2B (finding P12): a listing that fails is tried again every 30 s until one answers.
 void loadOutboxes() {
@@ -2121,19 +2137,12 @@ void loadOutboxes() {
   if (tried && (uint32_t)(millis() - lastTry) < 30000) return;
   tried = true;
   lastTry = millis();
-  std::vector<std::string> names;
-  const bool listed = txdev::routineFilesNow().list(sch::kStateDir, names);   // G13: the tier in use (no card: flash)
-  if (!listed && !txdev::cardUsable()) done = true;   // the flash tier holds no folder yet: nothing to load
-  if (!listed) {
-    if (!done) alog("e2: the outboxes on the card could not be listed: tried again in 30 s");
-    return;
-  }
+  nimbus::orch::tx::TxFiles* tier = txdev::routineFilesOrNull();
+  if (!tier) return;   // a fitted card is away: tried again once it is back
+  if (!loadOutboxesOn(*tier, txdev::cardUsable())) return;
   done = true;
-  for (const std::string& n : names) {
-    const std::string pre = "held-", ext = ".json";
-    if (n.size() > pre.size() + ext.size() && n.rfind(pre, 0) == 0 && n.compare(n.size() - ext.size(), ext.size(), ext) == 0)
-      (void)heldFor(n.substr(pre.size(), n.size() - pre.size() - ext.size()));
-  }
+  // Review of wave 2: notes a no-card boot held on the flash tier go too once the card is usable.
+  if (txdev::cardUsable()) (void)loadOutboxesOn(txdev::flashRoutineFiles(), false);
 }
 
 // ---- sub-agents (lane E2-P-SUB) ----------------------------------------------------------
