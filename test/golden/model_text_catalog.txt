@@ -4,10 +4,10 @@
 # class core bytes=2089 ceiling=3072 entries=44 sha8=b5a5c3a7
 # class device_notes bytes=2046 ceiling=2048 entries=80 sha8=e8bf79b6
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=9156 ceiling=9216 entries=658 sha8=056a1388
+# class tool_results bytes=9287 ceiling=10240 entries=660 sha8=57c8fe37
 # class probe bytes=1344 ceiling=1536 entries=6 sha8=f4dd133a
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=10200 ceiling=10240 entries=121 sha8=cea313ee
+# class tool_descriptions bytes=10200 ceiling=12288 entries=121 sha8=cea313ee
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -685,6 +685,8 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	410ff11f	13	"not s
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e807cee3	17	"invalid arguments"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	0dacc566	7	"no jobs"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a71932c1	7	": open\n"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	97379e16	39	"no run is open for automatic follow-ups"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	8e99a05a	92	"The work stopped here: no run is open for automatic follow-ups. Send a message to start one."
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	69bdfe15	12	"stopping id="
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	df08efc0	13	"no such job: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	27f60e77	63	"[CONTEXT] (the conversation this task came from, oldest first)\n"

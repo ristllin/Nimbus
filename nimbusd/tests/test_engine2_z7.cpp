@@ -74,12 +74,21 @@ void caseRuns(ndtest::Ctx& c) {
   h.jobs = &rig.jobs();
   c.eq(h.start(), "", "the host starts with the job engine");
   c.ok(rig.jobs().chatRun("owner") == 0, "no run is open before a message");
+  // Review of wave 1 (access, low): a report turn with no run open is told so, not the waves line.
+  rig.jobs().setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, true, false, 0u});
+  h.model.push(sp::call("agent_start", R"({"name":"early","task":"step"})"));
+  h.model.push(sp::say("Noted."));
+  (void)h.host->reportTurn("owner", "Agent early finished: step done.");
+  rig.jobs().setSpawnOrigin(agent::JobEngine::SpawnOrigin{});
+  c.ok(has(h.model.last().body, "'early' did not start: no run is open for automatic follow-ups"),
+       "a report wave with no run open says that no run is open");
+  c.ok(!has(h.model.last().body, kCapped), "...and not that a run reached its limit");
   h.model.push(sp::call("agent_start", R"({"name":"w0","task":"step 0"})"));
   h.model.push(sp::say("Started."));
   (void)h.host->say("owner", "look into it", "web");
   const uint32_t run = rig.jobs().chatRun("owner");
   c.ok(run != 0, "a person's message starts its chat's run");
-  c.ok(!has(h.model.last().body, kCapped), "...and its agent_start is inside the run's caps");
+  c.ok(!has(h.model.last().body, std::string("'w0' did not start: ") + kCapped), "...and its agent_start is inside the run's caps");
   // Two report waves of that run (deliverReports' origin), then the third is refused.
   for (int wave = 1; wave <= 3; ++wave) {
     rig.jobs().setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, true, false, run});

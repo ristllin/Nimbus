@@ -423,6 +423,10 @@ inline constexpr char kAgentNotStarted[] = "not started: ";
 inline constexpr char kAgentArgs[] = "invalid arguments";
 inline constexpr char kAgentNone[] = "no jobs";
 inline constexpr char kAgentOpen[] = ": open\n";
+// E2-Z7 (PC-0400): a report or routine spawn with no run open (none after a restart, or no message started one);
+// jobs.cpp runAdmits, engine 2's report mode. The head's reason, then the owner's one line.
+inline constexpr char kAgentNoRun[] = "no run is open for automatic follow-ups";
+inline constexpr char kAgentNoRunLine[] = "The work stopped here: no run is open for automatic follow-ups. Send a message to start one.";
 inline constexpr char kAgentStopping[] = "stopping id=";
 inline constexpr char kAgentNoJob[] = "no such job: ";
 // A sub-agent's brief (lane E2-Z1, G45; PC-0300): engine 1's block of the conversation the task came from

@@ -9,6 +9,7 @@
 #include <iterator>    // make_move_iterator - restoreFresh keeps the taken results first
 
 #include "nimbus/harness/log.h"
+#include "nimbus/harness/plain/texts.h"   // kAgentNoRun - engine 2's no-run lines (E2-Z7)
 #include "nimbus/harness/rate_limit.h" // rateLimitReply - a refused spawn names its window
 #include "nimbus/harness/reply_overflow.h"  // the whole reply the envelope cut (L19-36)
 #include "nimbus/harness/skill_md.h"   // composeSkillInjection - per-spawn capsule
@@ -1106,6 +1107,14 @@ bool JobEngine::runAdmits(const std::string& chatId, const orch::Spawn& s) {
   if (r && r->spawns < kRunMaxSpawns && nowMs() - r->startMs <= kRunMaxMs &&
       (!origin_.report || r->waves <= kRunMaxReportWaves))
     return true;
+  if (!r && d_.reportTurns) {   // E2-Z7 (PC-0400): engine 2 says that no run is open, not that one reached its caps
+    noteSpawnRefused(chatId, s.name.c_str(), s.task, agent::plain::texts::tool_results::kAgentNoRun);
+    if (!capSaid_) {
+      capSaid_ = true;
+      deliver(chatId, agent::plain::texts::tool_results::kAgentNoRunLine);
+    }
+    return false;
+  }
   noteSpawnRefused(chatId, s.name.c_str(), s.task, "this run reached its limit for automatic follow-ups");
   if (!capSaid_) {
     capSaid_ = true;

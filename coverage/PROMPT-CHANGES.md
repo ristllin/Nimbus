@@ -1772,3 +1772,12 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z1
 - prd: section 6 (sub-agents), ruling 130 (parity with the released engine), AGENTS.md rule 9
 - why: the 29 Nov parity audit, gap G45. Engine 1's job deps bind chatContext (orchestrator_e1.cpp: the chat's last 6 Message, Image, File and Audio rows of 12 read, job deliveries left out, within its 1,200 B brief share, after the "[CONTEXT]" header) and jobs.cpp appends it to an attended spawn's brief; engine 2 bound none, so a task like "book the place we talked about" reached the sub-agent with no conversation. texts.h tool_results::kBriefContext is engine 1's header byte for byte (63 B); plain::briefContext (lib/harness/src/plain_agents.cpp) renders the rows as "user: ..." and "assistant: ..." lines (300 B a row, the newest kept within the cap, nothing before engine 1's /clear boundary), and src/agent/orchestrator_plain.cpp binds it over the shared day stream. An unattended spawn gets none (jobs.cpp, RB-Q2a). Red scenario: test_plain_agents test_a_brief_carries_the_recent_conversation.
+### PC-0400: a sub-agent refused because no run is open says so, not that a run reached its limit (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 9156 -> 9287
+- sha8: 056a1388 -> 57c8fe37
+- lane: E2-Z7
+- prd: section 6 (sub-agents), rulings 76 and 80 (run caps), ruling 116 (every failure has a true line), ruling 131 (the ceiling, 10,240 B), AGENTS.md rule 9
+- why: review of wave 1 (analysis-2026-11-29/review-wave1-result.json, access, low). lib/harness/src/jobs.cpp runAdmits refused an unattended spawn in no open run (none after a restart, or a hosted report turn before any person's message) with the cap's words ("this run reached its limit for automatic follow-ups" and "a run starts at most 2 automatic follow-up waves (16 sub-agents, 2 hours)") when no wave had run. In engine 2's report mode (Deps::reportTurns) a spawn with no run now gets texts.h tool_results::kAgentNoRun "no run is open for automatic follow-ups" (39 B) as the head's reason and the owner once kAgentNoRunLine "The work stopped here: no run is open for automatic follow-ups. Send a message to start one." (92 B). Engine 1 keeps its lines (catalog e1 unchanged). Red scenario: nimbusd/tests/test_engine2_z7 (a) "a report wave with no run open says that no run is open".
