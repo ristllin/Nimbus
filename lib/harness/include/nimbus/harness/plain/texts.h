@@ -180,10 +180,11 @@ inline constexpr ToolDecl kTools[] = {
      nullptr},
     {"schedule",
      // E2-BFIX4 (PC-0284): a fixed text the person asked to be told is a reminder (engine 1: /remind against
-     // wakeup.set); a wakeup is a task the assistant runs, whose answer reaches this chat.
+     // wakeup.set); a wakeup is a task the assistant runs, whose answer reaches this chat. E2-Z8 (PC-0410): since
+     // E2-Z5's G07 it runs as a turn in its chat (the chat's conversation, the wake-up policy row's tools).
      "Reminders, routines, wakeups. A reminder sends its text as written at 'when' (YYYY-MM-DD HH:MM local): what "
-     "the person asked to be told. A wakeup runs text then as your own task, able to read files, and sends what it "
-     "finds here.",
+     "the person asked to be told. A wakeup runs text then as your own turn in this chat, with its conversation, "
+     "and answers here.",
      R"({"type":"object","properties":{"op":{"type":"string","enum":["create","update","delete","list"]},"kind":{"type":"string","enum":["reminder","routine","wakeup"]},"id":{"type":"string"},"when":{"type":"string"},"text":{"type":"string"},"every":{"type":"string","description":"routine cadence, e.g. daily 07:00"}},"required":["op"]})",
      nullptr},
     // RB-REC8's declaration (lib/core/include/nimbus/orch/calc.h, phase 1 header 8a41d5e1).

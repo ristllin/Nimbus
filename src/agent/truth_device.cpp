@@ -118,5 +118,30 @@ truth::Binding* binding() {
 
 void useRecent(RecentFn fn) { g_recent = fn; }
 
+truth::ProbeFn plainProbe(const std::string& headProvider) {
+  if (!truth::probeWire(headProvider.c_str())) return truth::ProbeFn();
+  return [](const truth::ProbeRequest& r) {
+    if (store::hasAnthropicKey()) return send(r);
+    truth::ProbeResult none;   // the key was removed since the chat booted: no request
+    none.verdict = truth::Verdict::Error;
+    return none;
+  };
+}
+
+truth::State* plainState() {
+  static truth::State* s = nullptr;
+  if (!s) {
+    s = new truth::State();
+    truth::parseState(readState(), *s);   // damaged or absent: every head starts from the table
+  }
+  return s;
+}
+
+void savePlainState(const truth::State& s) {
+  static std::string saved;
+  const std::string json = truth::renderState(s);
+  if (json != saved && writeFileAtomic(kStatePath, json, "truth", /*logFailure=*/false)) saved = json;
+}
+
 }  // namespace truthdev
 }  // namespace agent

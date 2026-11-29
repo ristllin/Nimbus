@@ -54,10 +54,19 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
   pins("include/web/ui_js.h", {"if(d.e2)d.e2.forEach(r=>set(r[0],r[4]));", "document.querySelectorAll('[data-e2]')"});
 }
 
+// G35: the truth check's probe (Anthropic heads with a key) and its state file reach every engine-2 chat.
+void test_g35_the_truth_check_has_its_probe_and_state() {
+  pins(kSeam, {"d.truthProbe = truthdev::plainProbe(provider);", "d.truthState = truthdev::plainState();",
+               "d.truthSave = truthdev::savePlainState;"});
+  pins("src/agent/truth_device.cpp", {"if (!truth::probeWire(headProvider.c_str())) return truth::ProbeFn();",
+                                      "if (store::hasAnthropicKey()) return send(r);"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
   RUN_TEST(test_g05_the_directive_is_wired_on_the_device);
   RUN_TEST(test_g12_the_engine2_settings_are_stored_shown_and_read);
+  RUN_TEST(test_g35_the_truth_check_has_its_probe_and_state);
   return UNITY_END();
 }

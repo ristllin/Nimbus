@@ -129,6 +129,7 @@
 #include "nimbus/harness/providers.h"   // uploadTurnPhotos, photoFileId (E2-REP4)
 #include "transport_tls.h"      // deviceTransport, deviceProviderDeps
 #include "tx_store_device.h"    // txdev::cardTxFiles
+#include "truth_device.h"       // E2-Z8 G35: the truth check's probe and state
 #include "tools_plain_device.h"  // tools::switchHead - device_control's deferred head switch (E2-P-TOOLS)
 #include "nimbus/harness/jobs.h"  // keyFromTag - the head arc's ring key (E2-P-TOOLS)
 
@@ -739,7 +740,11 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
 
 // Lane E2-Z8 (ruling 130): engine 1's per-turn facts the engine-2 library reads through ChatBindingDeps
 // (lane E2-Z6's halves), each read when the turn needs it, never copied at boot.
-void parityDeps(plain::ChatBindingDeps& d) {
+void parityDeps(plain::ChatBindingDeps& d, const std::string& provider) {
+  // G35: the truth check (installed on every chat by the binding), its probe and the shared state file.
+  d.truthProbe = truthdev::plainProbe(provider);
+  d.truthState = truthdev::plainState();
+  d.truthSave = truthdev::savePlainState;
   d.directive = [] { return std::string(store::sysPrompt().c_str()); };   // G05: "" is the shipped default
   d.e2Settings = [] { return store::e2Settings(); };   // G12: the person's turn ceiling and compaction
   // G04: the owner's open questions on his turns (the binding asks only then), and the raise-once check
@@ -841,7 +846,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   };
   d.fallbacks = [set](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) { fallbacksFor(set, ask, out); };   // E2-P-FO
   limitsInTurn(d);   // E2-REP1 (review F)
-  parityDeps(d);     // E2-Z8
+  parityDeps(d, provider);   // E2-Z8
   const uint32_t spiFree0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   const uint32_t spiBig0 = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
   const uint32_t t0 = millis();

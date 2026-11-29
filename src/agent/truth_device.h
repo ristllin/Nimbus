@@ -21,5 +21,13 @@ nimbus::orch::truth::Binding* binding();
 using RecentFn = bool (*)(const std::string& chatId, std::vector<nimbus::orch::fx::RingEntry>& out);
 void useRecent(RecentFn fn);
 
+// Lane E2-Z8 G35: engine 2's truth check (plain::installTruth through ChatBindingDeps). The probe goes out
+// on the same TLS slot for a head on the probe's wire (truth::probeWire) while an Anthropic key is stored;
+// any other head gets none (receipt only). The heads' modes and counters are the same
+// /data/truth_state.json, loaded once and written whole after a turn changed them.
+nimbus::orch::truth::ProbeFn plainProbe(const std::string& headProvider);
+nimbus::orch::truth::State* plainState();
+void savePlainState(const nimbus::orch::truth::State& s);
+
 }  // namespace truthdev
 }  // namespace agent
