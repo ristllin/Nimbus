@@ -3278,6 +3278,42 @@ static void test_z6_g12_the_stored_e2_settings_reach_the_turn_ceiling_and_the_bu
   TEST_ASSERT_TRUE_MESSAGE(open > 9, std::to_string(open).c_str());
 }
 
+// G35: the truth check is installed on every chat. A write_file that failed and a reply saying it was saved:
+// with no probe the reply carries the failed-write receipt (receipt-only); with a probe that answers yes the
+// reply is held before delivery and the facts-only round's answer goes out instead.
+static void test_z6_g35_a_reply_claiming_a_failed_write_gets_the_receipt_or_is_held() {
+  for (bool probe : {false, true}) {
+    Device dev;
+    const auto* d = plain::toolDecl("write_file");
+    TEST_ASSERT_NOT_NULL(d);
+    dev.reg.add(d->name, d->description, [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+      return nimbus::orch::ToolResult::fail("not written: the card is full");
+    }, plain::declSchema(*d, false));
+    int probes = 0;
+    if (probe)
+      dev.moreDeps = [&probes](plain::ChatBindingDeps& deps) {
+        deps.truthProbe = [&probes](const nimbus::orch::truth::ProbeRequest&) {
+          ++probes;
+          return nimbus::orch::truth::ProbeResult{nimbus::orch::truth::Verdict::Yes, 10};
+        };
+      };
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.model.push(sp::calls({{"write_file", R"({"path":"notes/a.md","content":"x"})", ""}}));
+    dev.model.push(sp::say("Saved it to notes/a.md."));
+    if (probe) dev.model.push(sp::say("It was not saved: the card is full."));
+    TEST_ASSERT_TRUE(dev.say("save x to notes/a.md").ok());
+    std::string all;
+    for (const std::string& p : dev.sent) all += p + "\n";
+    if (!probe) {
+      TEST_ASSERT_TRUE_MESSAGE(has(all, "did not go through"), all.c_str());
+    } else {
+      TEST_ASSERT_TRUE_MESSAGE(probes >= 1, all.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(all, "It was not saved"), all.c_str());
+      TEST_ASSERT_FALSE_MESSAGE(has(all, "Saved it to"), all.c_str());
+    }
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3366,5 +3402,6 @@ int main(int, char**) {
   RUN_TEST(test_z6_g05_the_directive_reaches_the_request_and_empty_is_the_shipped_default);
   RUN_TEST(test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_the_store);
   RUN_TEST(test_z6_g12_the_stored_e2_settings_reach_the_turn_ceiling_and_the_budget_view);
+  RUN_TEST(test_z6_g35_a_reply_claiming_a_failed_write_gets_the_receipt_or_is_held);
   return UNITY_END();
 }

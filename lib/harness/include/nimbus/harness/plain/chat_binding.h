@@ -25,6 +25,7 @@
 #include "nimbus/harness/plain/resume.h"   // installResume - the crash resume (lane E2-FIX12)
 #include "nimbus/harness/plain/unattended.h"   // OwnerSink, RoutineDeps (lane E2-SCHED)
 #include "nimbus/harness/plain/rails.h"   // installRails - the safety rails (lane E2-FSAFE)
+#include "nimbus/harness/plain/truth.h"   // installTruth - the truth check (lane E2-Z6, G35)
 #include "nimbus/harness/platform.h"
 #include "nimbus/orch/directive.h"        // effectiveDirective (E2-Z6 G05)
 #include "nimbus/orch/fallback_rules.h"   // the owner's fallback rule set (E2-P-FO)
@@ -101,6 +102,14 @@ struct ChatBindingDeps {
   // round limit of 1 to 8 never lowers it); compaction keeps their recent part and summary budget. Null: the
   // defaults (64 rounds, 1,200 s, 10,000 and 4,000 tokens).
   std::function<nimbus::orch::tx::EngineSettings()> e2Settings;
+  // E2-Z6 G35: the truth check, installed on every chat in enforce mode with no automatic move to shadow
+  // (v5.2.0's rule). truthProbe sends one probe request (device: truthdev's send, gated on the probe wire and
+  // an Anthropic key; hosted: HostedTruth::probeFor); empty: every head is receipt-only, so a reply after a
+  // failed write still carries the failed-write receipt. truthState is truth_state.json in RAM (shared by
+  // the chats; null: kept in this binding) and truthSave writes it after a turn changed it.
+  nimbus::orch::truth::ProbeFn truthProbe;
+  nimbus::orch::truth::State* truthState = nullptr;
+  std::function<void(const nimbus::orch::truth::State&)> truthSave;
   // E2-REP2: the owner's tool servers waiting for his approval, named in his turn's tools index. Null: none.
   std::function<std::vector<std::string>()> toolServersWaiting;
   TextIO compactCtl;                             // unset: kept in RAM
@@ -852,8 +861,26 @@ class ChatBinding {
       reporter_.reset(new ProgressReporter(d_.progress));
       st = installProgress(*hooks_, *reporter_, d_.platform->nowMs);   // a copy: no lambda of the same signature wrapping it
     }
+    if (st.ok()) st = installTruth(*hooks_, truthDeps());   // E2-Z6 G35: engine 1's check on every reply
     if (st.ok()) st = installResume(*hooks_, resumeDeps());   // E2-FIX12: the device binding never installed it
     return st;
+  }
+  // E2-Z6 G35: the truth check's deps: this chat's arena and stored receipts, the registry's names, the
+  // progress line's clock, enforce with no move to shadow.
+  TruthDeps truthDeps() {
+    TruthDeps t;
+    t.mode = TruthMode::Enforce;
+    t.allowShadow = false;
+    t.arena = arena_.get();
+    t.probe = d_.truthProbe;
+    t.state = d_.truthState ? d_.truthState : &truthState_;
+    t.save = d_.truthSave;
+    t.older = recentFromLog(*d_.files, cfg_.chatKey);
+    nimbus::orch::ToolRegistry* reg = d_.registry;
+    t.resolves = [reg](const std::string& name) { return reg->has(reg->resolveName(name)); };
+    t.progress = reporter_.get();
+    t.nowMs = d_.platform->nowMs;
+    return t;
   }
   // E2-FIX12: the crash resume runs after the chat is loaded; its own failure (a send the channel
   // refused, a resumed run that failed) leaves the turn open for a later boot and never keeps the
@@ -1303,6 +1330,7 @@ class ChatBinding {
   std::unique_ptr<CompactDriver> driver_;        // the hooks call it: it outlives no hook
   std::unique_ptr<ProgressReporter> reporter_;
   std::unique_ptr<PlainEngine> engine_;
+  nimbus::orch::truth::State truthState_;   // the truth check's state when the host keeps none (G35)
   ResumeReport resume_;      // the last boot's crash resume (E2-FIX12)
   bool resumeRan_ = false;   // the seam ran in the last boot (the chat was loaded first)
 };
