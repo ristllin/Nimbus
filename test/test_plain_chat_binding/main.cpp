@@ -3487,6 +3487,30 @@ static void test_z13_3_a_failed_ladder_selector_neither_moves_the_pick_nor_is_sa
   TEST_ASSERT_EQUAL_STRING("anthropic/claude-opus-5", lastGood.c_str());
 }
 
+// Item 4: with the money gates on (parkHead), a model_not_priced refusal the ladder answers on the same router
+// sends no account check and parks nothing: the next message is answered on the router.
+static void test_z13_4_a_ladder_refusal_parks_nothing_with_park_head_on() {
+  Device dev;
+  dev.provider = "cumulo";
+  dev.parkHead = true;
+  std::string lastGood = "anthropic/claude-opus-5";
+  dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+    d.routerDefault = "anthropic/claude-haiku-5-5";
+    d.routerLastGood = &lastGood;
+  };
+  TEST_ASSERT_TRUE(dev.boot("anthropic/claude-sonnet-5").ok());
+  dev.model.push(sp::httpError(403, routerRefusalBody("model_not_priced")));
+  dev.model.push(sp::say("Answered on the last good selector."));
+  TEST_ASSERT_TRUE(dev.say("hello").ok());
+  TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());   // no account check between them
+  nimbus::orch::ParkEntry e;
+  const bool parked = plain::parkEntryOf("cumulo", dev.ms, e) && e.kind != nimbus::orch::ParkKind::None;
+  TEST_ASSERT_FALSE(parked);
+  dev.model.push(sp::say("Still here."));
+  TEST_ASSERT_TRUE(dev.say("and again").ok());
+  TEST_ASSERT_EQUAL(3, (int)dev.model.requests().size());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3581,5 +3605,6 @@ int main(int, char**) {
   RUN_TEST(test_z6_g30_a_refused_router_pick_answers_on_the_last_good_then_the_default);
   RUN_TEST(test_z13_1_a_channel_switch_keeps_the_cached_system_part);
   RUN_TEST(test_z13_3_a_failed_ladder_selector_neither_moves_the_pick_nor_is_said_to_answer);
+  RUN_TEST(test_z13_4_a_ladder_refusal_parks_nothing_with_park_head_on);
   return UNITY_END();
 }

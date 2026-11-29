@@ -1154,6 +1154,9 @@ class TurnRun {
   static bool clientRefusal(int status) { return status >= 400 && status < 500 && status != 429 && status != 408; }
   bool unexplained(const ExchangeResult& ex) const {
     if (ex.parkHost) return ex.byText && clientRefusal(ex.httpStatus);
+    // E2-Z13 item 4: a routed refusal the router's ladder answers (it names its reason) is the model's, never
+    // the account's: no check, no park of the router's chat seam.
+    if (d_.routerFallback && !ex.routerReason.empty()) return false;
     return ex.err == ExchangeErr::Other && clientRefusal(ex.httpStatus) && !ex.modelUnusable && !ex.failOver &&
            !providers::imageparts::refusedImages(ex.httpStatus, ex.providerBody);
   }
