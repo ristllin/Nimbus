@@ -2199,6 +2199,7 @@ std::string embedderNow() {
 }  // namespace
 
 void warmRecall(const String& text) {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   if (nimbus::fault::active(nimbus::fault::MEMORY) || text.length() == 0) return;
   {
     Lock g;   // g_warm: any task's recall may read it (recallFor)
@@ -2226,6 +2227,9 @@ void warmRecall(const String& text) {
     g_warm.put(std::string(text.c_str()), madeBy, std::move(v), at);
   }
   alogf("memory: recall embedded ahead of its turn in %u ms", (unsigned)(at - t0));
+#else
+  (void)text;   // engine 2 reads no recall vector (lane E2-Z3, G67)
+#endif
 }
 
 nimbus::orch::RecallOut recallFor(const String& queryText, int k,

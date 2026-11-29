@@ -2218,6 +2218,9 @@ static std::string s_warmedText;   // the held text last embedded (poll task)
 static bool s_warmedThisCycle = false;   // this poll cycle spent its time on that embedding
 
 static void warmHeldText(const std::vector<nimbus::tg::Update>& page) {
+  // Engine 2 reads no recall vector (lane E2-Z3, G67): no embedding, no closed poll socket, no
+  // skipped cycle.
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   const nimbus::tg::Update* u = nimbus::orch::warmableHeldText(
       page, [](const std::string& chat) { return allowed(String(chat.c_str())); },
       [](int64_t date) { return !sentAtOf(date).empty(); });   // a late text carries its send time
@@ -2227,6 +2230,9 @@ static void warmHeldText(const std::vector<nimbus::tg::Update>& page) {
   closePollSocket();
   agent::memory::warmRecall(String(u->text.c_str()));
   s_warmedThisCycle = true;
+#else
+  (void)page;
+#endif
 }
 
 // The receive cycle's I/O on this task (nimbus/net/tg_receive.h): one TLS session at a
