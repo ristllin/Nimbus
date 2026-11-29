@@ -126,6 +126,9 @@ def test_a_question_that_sends_nothing_reads_with_peek():
 # Who may ask the claiming question: each is about to send, and hands it back if it does not.
 _CLAIMERS = {
     "lib/core/src/orch_provider_park.cpp",  # pickOpenProvider: the walk of a seam about to send
+    # gateMessage: engine 2's message gate, right before the turn's first request; its callers hand the probe
+    # back when the turn sent nothing (orchestrator_plain.cpp, nimbusd engine2_host.h releaseProbe)
+    "lib/harness/include/nimbus/harness/plain/head_gate.h",
     "lib/harness/src/vision_caption.cpp",  # the caption walk, which releases on a skipped send
     "src/agent/provider_gate.cpp",  # gate::check
 }
