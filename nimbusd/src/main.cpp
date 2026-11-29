@@ -242,6 +242,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   o.key = [&rig] { return rig.engineKey(rig.hostBadge()); };
   o.keyFor = [&rig](const std::string& slot) { return rig.engineKey(slot); };   // lane E2-REP3
   o.routerHost = nimbusd::kCumuloHost;
+  o.zaiHost = rig.zaiHost();   // lane E2-Z2 (G105): NIMBUSD_ZAI_BASE as engine 1's verify reduces it
   o.utcOffsetMin = [](uint32_t t) {
     std::lock_guard<std::mutex> lk(nimbusd::hosted::tzMutex());
     return agent::utcOffsetAtUnix(t);

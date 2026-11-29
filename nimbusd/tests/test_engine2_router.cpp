@@ -43,6 +43,7 @@ struct Rig {
   nimbusd::PosixFiles files;
   Model model;
   std::string slot, modelId, sub;
+  std::string zaiHost;   // lane E2-Z2 (G105)
   bool paused = false;
   std::vector<std::pair<std::string, std::string>> sent;   // chat, text
   std::vector<std::pair<nimbus::orch::TurnSpend, std::string>> spends;
@@ -60,6 +61,7 @@ struct Rig {
     o.summarizerModel = [this] { return sub; };
     o.key = [] { return std::string("k-fake-e2r8b"); };
     o.routerHost = kRouter;
+    o.zaiHost = zaiHost;
     o.utcOffsetMin = [](uint32_t) { return 0; };
     o.dayStartMin = [] { return uint16_t(240); };
     o.deliver = [this](const std::string& chat, const std::string& text) { sent.push_back({chat, text}); };
@@ -331,6 +333,26 @@ void caseHeadTable(ndtest::Ctx& c) {
     c.ok(!nimbusd::engine2Head(hm.first, hm.second, kRouter).ok(), "no route: '" + hm.first + "' '" + hm.second + "'");
 }
 
+// Lane E2-Z2 (G105): NIMBUSD_ZAI_BASE reaches engine 2's Z.ai head, as engine 1's pointAtZai: the override's bare
+// host (rig.zaiHost reduces it, test_provider_verify) is the host every request of a Z.ai head dials.
+void caseZaiBase(ndtest::Ctx& c) {
+  std::printf("  (i) the Z.ai base override\n");
+  const nimbusd::Engine2Head z = nimbusd::engine2Head("zai", "glm-5.3", kRouter, "open.bigmodel.cn");
+  c.ok(z.ok() && z.slot.endpoint.host == "open.bigmodel.cn" && !z.slot.endpoint.routed, "the head dials the override host");
+  c.ok(nimbusd::engine2Head("zai", "glm-5.3", kRouter, "").slot.endpoint.host == "api.z.ai", "...else the table host");
+  const std::string dir = ndtest::scratchDir("e2z2zai");
+  Rig r(dir, "zai", "glm-5.3");
+  r.zaiHost = "open.bigmodel.cn";
+  r.model.push(sp::say("Hi."));
+  c.eq(r.start(), "", "the host starts on Z.ai");
+  (void)r.host->say("owner", "hello", "web");
+  c.ok(r.model.requests().size() == 1 && r.model.last().req.host == "open.bigmodel.cn",
+       "the turn's request goes to the override host (" +
+           (r.model.requests().empty() ? std::string() : r.model.last().req.host) + ")");
+  r.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -344,6 +366,7 @@ int main() {
   caseMember(c);
   caseNoLiteral(c);
   caseHeadTable(c);
+  caseZaiBase(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

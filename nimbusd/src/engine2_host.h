@@ -163,6 +163,15 @@ struct Engine2Options {
   // One answered request of a running turn, priced as a pending spend of the monthly ceiling (engine 1's
   // notePendingUsage), so `paused` holds before the turn's next request. Null: counted at the turn's end only.
   std::function<void(const nimbus::orch::TurnSpend& spend)> pendingSpend;
+  // Lane E2-Z2 (G01): the instance's provider order for fail-over and the stand-in (the settings' priority, then
+  // the router keys Cumulo and Z.ai, as engine 1's routerFallbackHost) and each provider's head model. Null: no
+  // fail-over, and a held head waits as before.
+  std::function<std::vector<std::string>()> priority;
+  std::function<std::string(const std::string& provider)> modelFor;
+  std::string zaiHost;   // G105: the Z.ai host (NIMBUSD_ZAI_BASE as a bare host); "": the table's
+  // G106: the head refused its key or credit (the park's facts), and a head that answered; null: none.
+  std::function<void(const std::string& slot, int status, bool billing, const std::string& body)> headRefused;
+  std::function<void(const std::string& slot)> headWorked;
 };
 
 // The owner's lines of /clear and of a skill left out of the pinned block (owner-facing only).
@@ -203,12 +212,14 @@ struct Engine2Head {
   bool ok() const { return found; }
   bool operator==(const Engine2Head& o) const { return slot.provider == o.slot.provider && slot.model == o.slot.model; }
 };
-inline Engine2Head engine2Head(const std::string& slot, const std::string& model, const std::string& routerHost) {
+inline Engine2Head engine2Head(const std::string& slot, const std::string& model, const std::string& routerHost,
+                               const std::string& zaiHost = std::string()) {
   Engine2Head h;
   h.slot.provider = slot;
   h.slot.model = model;
   plain::SlotSettings st;
   st.routerHost = routerHost;
+  st.zaiHost = zaiHost;   // lane E2-Z2 (G105): NIMBUSD_ZAI_BASE, as engine 1's pointAtZai
   plain::HeadSlot hs;
   h.found = plain::headSlotFor(st, slot, model, hs).ok();
   if (h.found) h.slot = hs;
@@ -630,7 +641,8 @@ class Engine2Host {
     });
   }
   Engine2Head headNow() const {
-    return engine2Head(o_.head ? o_.head() : std::string(), o_.model ? o_.model() : std::string(), o_.routerHost);
+    return engine2Head(o_.head ? o_.head() : std::string(), o_.model ? o_.model() : std::string(), o_.routerHost,
+                       o_.zaiHost);
   }
   // The summarizer and routine model: the sub-agent pick on the head's slot (a router pick runs on its own
   // upstream's wire: the binding's slotDialect), else the head's model.
