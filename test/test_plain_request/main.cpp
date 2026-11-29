@@ -925,6 +925,28 @@ static void test_the_schedule_description_tells_a_reminder_from_a_wakeup_as_the_
   TEST_ASSERT_TRUE(text.size() <= 240);
 }
 
+// E2-Z6 G53: the reply form follows the channel. Telegram (and an unknown slug) keeps its bytes; web, voice
+// and the console each name their own form and no Telegram, for the owner and a member alike.
+static void test_z6_g53_the_reply_form_follows_the_channel() {
+  Rig rig(false);
+  for (Who w : {Who::Owner, Who::Member}) {
+    auto s = lumiState(rig, w);
+    const std::string tg = compose(s->facts).sys.core;
+    TEST_ASSERT_TRUE(tg.find(agent::plain::texts::core::kReplyForm) != std::string::npos);
+    s->facts.channel = "fax";
+    TEST_ASSERT_TRUE(compose(s->facts).sys.core == tg);
+    const char* forms[] = {agent::plain::texts::core::kReplyWeb, agent::plain::texts::core::kReplyVoice,
+                           agent::plain::texts::core::kReplyConsole};
+    int i = 0;
+    for (const char* ch : {"web", "voice", "console"}) {
+      s->facts.channel = ch;
+      const std::string core = compose(s->facts).sys.core;
+      TEST_ASSERT_TRUE_MESSAGE(core.find(forms[i++]) != std::string::npos, ch);
+      TEST_ASSERT_TRUE_MESSAGE(core.find("Telegram") == std::string::npos, core.c_str());
+    }
+  }
+}
+
 static void test_golden_records_every_role_and_host() {
   std::string g =
       "# Engine-2 request composition on the synthetic Lumi-state fixture (test/test_plain_request).\n"
@@ -1109,6 +1131,7 @@ static void test_no_template_names_a_tool_that_is_not_bound() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_owners_tool_servers_waiting_for_approval_are_named);
+  RUN_TEST(test_z6_g53_the_reply_form_follows_the_channel);
   RUN_TEST(test_every_role_and_host_fits_the_ceilings);
   RUN_TEST(test_every_declaration_fits);
   RUN_TEST(test_every_tool_like_name_is_callable);

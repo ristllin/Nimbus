@@ -35,6 +35,18 @@ inline constexpr char kIdentityMember[] =
     "You are Nimbus, a personal assistant on a small device that belongs to its owner. You are talking with "
     "someone the owner lets use it, over Telegram.";
 inline constexpr char kReplyForm[] = "Replies are Telegram messages: short and plain.";
+// E2-Z6 G53 (PC-0383): a chat on another channel (TurnInput::ch) says that channel and its reply form; the
+// identity then names no channel. Telegram keeps the two lines above byte for byte (its cached prefix).
+inline constexpr char kIdentityOwnerAny[] =
+    "You are Nimbus, a personal assistant on a small device, working for one person, the owner.";
+inline constexpr char kIdentityMemberAny[] =
+    "You are Nimbus, a personal assistant on a small device that belongs to its owner. You are talking with "
+    "someone the owner lets use it.";
+inline constexpr char kReplyWeb[] = "This is the device's web chat: Markdown renders; keep replies short.";
+inline constexpr char kReplyVoice[] =
+    "This is hold-to-talk: the reply shows on the device's screen and is spoken when voice replies are on. "
+    "Use short plain spoken sentences, no Markdown.";
+inline constexpr char kReplyConsole[] = "This is the device's serial console: plain text, short.";
 inline constexpr char kTimeZone[] = "Time zone: ";
 inline constexpr char kStamped[] =
     "Every message starts with the time it was sent; before the day start it also names the day still running.";

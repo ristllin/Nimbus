@@ -133,6 +133,19 @@ const char* groupWords(const char* group) {
   return nullptr;
 }
 
+// E2-Z6 G53: the identity and reply form for the turn's channel; Telegram (and an unknown slug) as before.
+void identityFor(const RequestFacts& f, const char*& identity, const char*& form) {
+  const bool owner = f.admin && f.turn->who->owner;
+  form = f.channel == "web" ? core::kReplyWeb : f.channel == "voice" ? core::kReplyVoice
+       : f.channel == "console" ? core::kReplyConsole : nullptr;
+  if (!form) {
+    identity = owner ? core::kIdentityOwner : core::kIdentityMember;
+    form = core::kReplyForm;
+    return;
+  }
+  identity = owner ? core::kIdentityOwnerAny : core::kIdentityMemberAny;
+}
+
 std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
   std::string out;
   auto para = [&](std::initializer_list<std::string> sentences) {
@@ -140,7 +153,9 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
     for (const std::string& s : sentences) p.add(s);
     addPara(out, p.text);
   };
-  para({f.admin && f.turn->who->owner ? core::kIdentityOwner : core::kIdentityMember, core::kReplyForm});
+  const char *identity = nullptr, *form = nullptr;
+  identityFor(f, identity, form);
+  para({identity, form});
   std::string tz;
   if (!f.timeZone.empty()) tz = core::kTimeZone + oneLine(f.timeZone, kTimeZoneMax) + ".";
   para({tz, core::kStamped});

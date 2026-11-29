@@ -422,6 +422,7 @@ class TurnRun {
     if (!st.ok()) return st;
     if (!d_.setup) return fail(Status::fail(Err::InvalidArgument, "plain::PlainEngine::runTurn.setup"));
     if (!(st = d_.setup(t_.ctx, t_.setup)).ok() || !(st = sized()).ok()) return fail(st);
+    t_.setup.facts.channel = in.ch;   // E2-Z6 G53: the reply form follows the channel
     if (!(st = storeOpen(in)).ok() || !(st = openChanges()).ok()) return st;
     if (in.startPast.held && !(st = startPast(in)).ok()) return fail(st);   // E2-PARK1
     if (!(st = compose()).ok() || !(st = wired()).ok()) return fail(st);
