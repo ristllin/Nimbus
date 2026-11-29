@@ -406,17 +406,9 @@ class Engine2Host {
     msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare);
     // The way back: the person's message in engine 1's day stream (a photo message has its row already,
     // written by the channel's offer), tagged e2 so engine 2's own import never takes it.
-    if (!photoSet_ && !msg.standIn && o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true));
+    if (!photoSet_ && o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true));
     PlainTurn t = runTurn(*b, chat, msg);
-    if (msg.standIn) {   // G01: the fall-back closed before the turn: held after all (the device's heldAfterAll)
-      if (t.status.err == nimbus::orch::tx::Err::Busy) {
-        dropPhotos();
-        plain::MessageGateDeps g = gateDeps();
-        g.standIn = nullptr;
-        return heldByPark(chat, text, plain::gateMessage(g, chat, text, /*personWrote=*/true));
-      }
-      if (!photoSet_ && o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true));
-    }
+    if (msg.standIn && t.status.err == nimbus::orch::tx::Err::Busy) return heldAfterAll(chat, text);   // G01
     if (gate.probe && !t.status.ok() && t.out.headRequests == 0)   // the re-check sent nothing: it goes back
       nimbus::orch::providerPark().releaseProbe(head_.slot.provider.c_str());
     dropPhotos();
@@ -797,6 +789,20 @@ class Engine2Host {
   PlainTurn heldByPark(const std::string& chat, const std::string& text, const plain::MessageGate& gate) {
     std::fprintf(stderr, "[nimbusd] engine2: %s holds the head (%s): no request\n", head_.slot.provider.c_str(), gate.why);
     if (o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), false));
+    if (!gate.line.empty() && o_.deliver) o_.deliver(chat, gate.line);
+    PlainTurn t;
+    t.stated = "plain-rig:held";
+    return t;
+  }
+  // Lane E2-Z2 (G01): the stand-in closed before the turn started (nothing stored or sent): the park's own answer,
+  // as the device's heldAfterAll (the message's row is in the day stream already).
+  PlainTurn heldAfterAll(const std::string& chat, const std::string& text) {
+    dropPhotos();
+    plain::MessageGateDeps g = gateDeps();
+    g.standIn = nullptr;
+    const plain::MessageGate gate = plain::gateMessage(g, chat, text, /*personWrote=*/true);
+    if (gate.probe) nimbus::orch::providerPark().releaseProbe(head_.slot.provider.c_str());
+    std::fprintf(stderr, "[nimbusd] engine2: the fall-back for %s closed before the turn: %s\n", chat.c_str(), gate.why);
     if (!gate.line.empty() && o_.deliver) o_.deliver(chat, gate.line);
     PlainTurn t;
     t.stated = "plain-rig:held";
