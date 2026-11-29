@@ -116,8 +116,9 @@ struct ToolCall {
 };
 // An effect a tool asks to run only after the turn is closed (PRD section 1 step 6): the reply
 // is delivered and the d and e items are stored first. The binding runs them in this order.
-enum class Deferred : uint8_t { None = 0, HeadSwitch = 1, Install = 2, Restart = 3 };
-inline constexpr size_t kDeferredKinds = 4;
+// Ask (lane E2-Z5 G42): a send with ask true; the binding raises the needs-you state after the turn.
+enum class Deferred : uint8_t { None = 0, HeadSwitch = 1, Install = 2, Restart = 3, Ask = 4 };
+inline constexpr size_t kDeferredKinds = 5;
 struct DeferredEffects {
   uint8_t mask = 0;                       // bit (1 << kind) for each effect to run
   std::string arg[kDeferredKinds];        // its argument (the head to switch to, the image), by kind

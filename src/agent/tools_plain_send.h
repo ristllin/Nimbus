@@ -154,7 +154,12 @@ inline bool registerSendTools(nimbus::orch::ToolRegistry& reg, const SendDeps& d
   auto d = std::make_shared<SendDeps>(deps);
   reg.add(
       s->name, s->description,
-      [d](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) { return send(*d, a, who); },
+      [d](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
+        nimbus::orch::ToolResult r = send(*d, a, who);
+        // G42: a sent question the turn waits on raises the needs-you state once the turn is closed.
+        if (r.success && (a["ask"] | false)) r.code = plain::deferredCode(plain::Deferred::Ask);
+        return r;
+      },
       plain::declSchema(*s, false));
   reg.add(
       k->name, k->description,
