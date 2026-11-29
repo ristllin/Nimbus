@@ -269,6 +269,15 @@ static void test_the_newest_whole_generation_wins_after_any_cut_of_the_next_clea
     }
 }
 
+// Lane E2-Z3 (G103): engine 1's nightly upkeep record ("dream", kept in /data/loops.json for the way back)
+// is hidden on engine 2: /loops, the web Loops tab and every /loop action pass it by as no routine.
+static void test_the_upkeep_routine_is_hidden_on_engine_2() {
+  TEST_ASSERT_TRUE(agent::plain::routineHidden("dream"));
+  TEST_ASSERT_FALSE(agent::plain::routineHidden("lp00ab12"));
+  TEST_ASSERT_FALSE(agent::plain::routineHidden(""));
+  TEST_ASSERT_FALSE(agent::plain::routineHidden("dreamy"));
+}
+
 // Lane E2-Z3 (G99): /remind answers in engine 1's words: the out-of-range sentence in place of the schedule
 // tool's terse error, and "Reminder set - in <span> I'll remind you: <note>  (cancel with /loop deny <id>)".
 static void test_remind_replies_are_engine_1s() {
@@ -369,6 +378,7 @@ int main(int, char**) {
   RUN_TEST(test_the_newest_whole_generation_wins_after_any_cut_of_the_next_clear);
   RUN_TEST(test_the_grants_and_erase_memory_lines_are_true_on_engine_2);
   RUN_TEST(test_remind_replies_are_engine_1s);
+  RUN_TEST(test_the_upkeep_routine_is_hidden_on_engine_2);
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
   return UNITY_END();
 }

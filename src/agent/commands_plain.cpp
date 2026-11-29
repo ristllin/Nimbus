@@ -88,6 +88,7 @@ void play(const String& chatId, const std::string& args) {
 // One /loop action on routine `id`, as engine 1 words it ("" for an action it does not know).
 String loopAction(const String& action, const String& id) {
   const char* none = "No routine with that ID.";
+  if (plain::routineHidden(id.c_str())) return none;   // engine 1's upkeep record (G103)
   if (action == "approve") return loops::approveLoop(id) ? "Approved - it will run on schedule." : none;
   if (action == "deny" || action == "kill" || action == "delete")
   {

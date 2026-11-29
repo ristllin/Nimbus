@@ -65,6 +65,11 @@ inline const char* routineGrantsLine(bool on) {
   return on ? "Routines may now use your connectors and start sub-agents."
             : "Routines now only read, set their follow-up and reply.";
 }
+// Engine 1's nightly upkeep record (lane E2-Z3, G103). Engine 2 runs no upkeep: the record stays in
+// /data/loops.json for the way back (engine 1 re-ensures it at boot), but /loops, the web Loops tab and
+// every /loop action pass it by as no routine.
+inline bool routineHidden(const std::string& id) { return id == "dream"; }
+
 // /remind's replies in engine 1's words (lane E2-Z3, G99; orchestrator_e1.cpp /remind). Device copy.
 // The schedule tool's range error ("when: 2 min to 7 days ahead") becomes engine 1's sentence; any
 // other error is passed on as it is.

@@ -25,6 +25,9 @@
 #include "prefs_subsystem.h"     // prefs::activeRuleTexts - the standing gate (lane POL2)
 #include "nimbus/orch/owner_prefs.h"   // standingBlocksFire - a rule binds a routine (lane POL2)
 #include <memory>   // unique_ptr: the fire outcome off the poll task stack (lane STACK)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/harness/plain/chat_commands.h"   // routineHidden: the upkeep record (G103)
+#endif
 
 namespace agent {
 namespace loops {
@@ -255,6 +258,13 @@ static bool s_memDefer = false;
 // A loop's scheduled turn is running (CUM-505). Set and cleared around g_fire on
 // tg_poll, read on tg_poll by the turn-completion wiring (orchestrator.cpp).
 static bool s_firing = false;
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Engine 2 (lane E2-Z3, G103): engine 1's upkeep record is kept for the way back but never listed.
+static bool listed(const LoopRecord& l) { return !agent::plain::routineHidden(l.id); }
+#else
+static bool listed(const LoopRecord&) { return true; }
+#endif
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // Engine 2 (lane RB-U1b): a one-time record whose next run is a real epoch (a reminder set for a
@@ -948,6 +958,7 @@ String loopsJson() {
   static const char* kSched[] = {"interval", "daily", "weekly", "once"};
   static const char* kRes[]   = {"none", "ok", "fail", "skipped", "paused"};
   for (const LoopRecord& l : g_loops) {
+    if (!listed(l)) continue;
     ArduinoJson::JsonObject o = arr.add<ArduinoJson::JsonObject>();
     o["id"] = l.id; o["name"] = l.name; o["prompt"] = l.prompt;
     o["chatId"] = l.chatId;
@@ -997,7 +1008,7 @@ void setRoutineGrants(bool on) {
 bool hasRoutines() {
   Lock lk;
   for (const auto& l : g_loops)
-    if (l.sched.kind != orch::SchedKind::Once && !isReservedStd(l.id)) return true;
+    if (l.sched.kind != orch::SchedKind::Once && !isReservedStd(l.id) && listed(l)) return true;
   return false;
 }
 
@@ -1010,11 +1021,14 @@ void setWakeupsAskFirst(bool on) {
 
 String loopsText() {
   Lock lk;
-  if (g_loops.empty()) return "No scheduled loops. Ask me to set one up, e.g. \"every morning at 8, summarize my overnight sessions\".";
+  size_t shown = 0;
+  for (const LoopRecord& l : g_loops) shown += listed(l) ? 1 : 0;
+  if (shown == 0) return "No scheduled loops. Ask me to set one up, e.g. \"every morning at 8, summarize my overnight sessions\".";
   const uint64_t now = (uint64_t)time(nullptr);
   const bool clk = clockValid();
   String s = "Scheduled loops:\n";
   for (const LoopRecord& l : g_loops) {
+    if (!listed(l)) continue;
     s += "\xE2\x80\xA2 " + String(l.name.c_str()) + "  [" + String(l.id.c_str()) + "]  ";
     if (l.sched.kind == orch::SchedKind::Once) {
       s += "one-time wakeup, in ~" +
