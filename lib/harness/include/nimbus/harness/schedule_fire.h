@@ -53,7 +53,16 @@ struct FireBinding {
   // G07, G50: the turn of a wake-up or an owner's reminder in its chat; unset, a wake-up runs through
   // `run` (isolated) and a reminder sends its stored text.
   std::function<FireOutcome(const ChatFire& f)> inChat;
+  // Review of wave 2: inside quiet hours `inChat` is not used: a wake-up runs through `run` (its note held in
+  // the outbox until they end, as engine 1 holds it) and a reminder sends its stored text.
+  bool quiet = false;
 };
+
+// Review of wave 2: what an in-chat turn means for its fire. Answered only when the model's own reply went
+// out (`replied`); a turn that sent only a status line (a provider error) is not, so a reminder then sends its
+// stored text. A turn the chat could not start (Busy: its breaker holds turns no person started, a turn in
+// flight) is deferred, tried again soon, never counted.
+FireOutcome chatTurnOutcome(const plain::Status& st, bool replied, uint64_t now);
 
 // A reminder's fire: its stored text, byte for byte, to the owner as a routine note
 // (plain::deliverHeld), never held for quiet hours, no model call.

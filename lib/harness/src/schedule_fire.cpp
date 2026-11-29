@@ -169,6 +169,22 @@ ChatFire chatFire(const LoopRecord& rec, const Extra* e, Kind kind, const std::s
 
 }  // namespace
 
+// ---- the in-chat turn's outcome ------------------------------------------------------------------
+FireOutcome chatTurnOutcome(const plain::Status& st, bool replied, uint64_t now) {
+  FireOutcome o;
+  o.detail = std::to_string(now);
+  if (!st.ok() && st.err == tx::Err::Busy) {   // the turn never started: nothing stored, nothing sent
+    o.deferred = true;
+    o.retryAfterSec = kRetrySec;
+    o.error = statusText(st);
+    return o;
+  }
+  o.ok = st.ok();
+  o.answered = replied;
+  if (!o.ok) o.error = statusText(st);
+  return o;
+}
+
 // ---- state --------------------------------------------------------------------------------------
 
 bool loadState(tx::TxFiles& files, const std::string& id, std::vector<plain::RoutineOutput>& out) {
@@ -263,7 +279,7 @@ FireOutcome fire(Host& host, const LoopFireRequest& req, const FireBinding& b, u
   const Kind kind = kindOf(rec, e);
   const std::string chatId = req.chatId.empty() ? rec.chatId : req.chatId;
   const bool ownerReminder = kind == Kind::Reminder && rec.createdBy == CreatedBy::Owner;
-  if (b.inChat && (kind == Kind::Wakeup || ownerReminder)) {
+  if (b.inChat && !b.quiet && (kind == Kind::Wakeup || ownerReminder)) {
     const FireOutcome o = b.inChat(chatFire(rec, e, kind, chatId, b, now));
     if (kind == Kind::Wakeup || o.answered) return o;
   }

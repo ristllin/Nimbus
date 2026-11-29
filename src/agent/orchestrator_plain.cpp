@@ -1159,7 +1159,8 @@ void turnRows(const plain::ChatBinding& b, const String& chatId, const plain::Ch
 // One turn of `b` for `msg` (its day-stream row already written) and what follows it: the figures,
 // the answer's history row, the deferred effects, the skill lines. Returns whether a part went out;
 // `status` (optional) is the binding's answer (Busy: the turn did not start, nothing stored).
-bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg, plain::Status* status = nullptr) {
+bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg, plain::Status* status = nullptr,
+             bool* replied = nullptr) {
   txdev::cardTxFiles().resetHolds();
   s_transport.reset();
   plain::TurnOutcome out;
@@ -1192,6 +1193,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
           (unsigned)(s_photos ? s_photos->bytes() : 0), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
   turnRows(b, chatId, msg, out, st);
+  if (replied) *replied = out.delivered && !out.text.empty();   // the model's own reply, not a status line
   runDeferred(out.deferred, chatId);
   const bool sent = b.sentParts() > 0;
   for (const std::string& line : s_skillTell) sayInstead(chatId, line.c_str());
@@ -1885,7 +1887,6 @@ bool routineHeld(sch::Kind kind, const String& host, nimbus::orch::FireOutcome& 
 // G07, G50: a wake-up's or an owner reminder's turn in its chat (engine 1 runs it there, with the chat's
 // conversation): its device note, the class of its fire for the seams, its reply an ordinary reply.
 nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat, const sch::ChatFire& f, bool standIn) {
-  nimbus::orch::FireOutcome o;
   plain::ChatMessage msg;
   msg.trigger = plain::Trigger::Routine;
   msg.standIn = standIn;
@@ -1899,16 +1900,14 @@ nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat
   s_inTurn.store(true, std::memory_order_relaxed);
   s_turnChat = chat;
   s_fireTurn.store(true, std::memory_order_relaxed);
-  o.answered = turnFor(b, chat, msg, &st);
+  bool replied = false;
+  (void)turnFor(b, chat, msg, &st, &replied);
   s_fireTurn.store(false, std::memory_order_relaxed);
   s_fireFacts = nimbus::orch::UnattendedFacts{};
   s_turns.fetch_add(1, std::memory_order_relaxed);
   s_turnChat = String();
   s_inTurn.store(false, std::memory_order_relaxed);
-  o.ok = st.ok();
-  o.detail = std::to_string((unsigned long)time(nullptr));
-  if (!o.ok) o.error = std::string(nimbus::orch::tx::errSlug(st.err)) + ' ' + (st.where ? st.where : "");
-  return o;
+  return sch::chatTurnOutcome(st, replied, (uint64_t)time(nullptr));   // review of wave 2: a status line is no answer
 }
 
 // Review of wave 1: a routine or wake-up waits below engine 1's automatic-turn floor (a reminder goes).
@@ -1929,6 +1928,7 @@ void bindChatTurns(sch::FireBinding& fb, plain::ChatBinding* b, const String& ch
     if (refusalFor(host) || routineHeld(sch::Kind::Wakeup, host, probe, si)) return;
   }
   fb.inChat = [b, chat, si](const sch::ChatFire& f) { return chatFireTurn(*b, chat, f, si); };
+  fb.quiet = plain::inQuiet(quietNow(), (uint64_t)time(nullptr), tzNow());   // review of wave 2: held, as engine 1
 }
 
 // G48: engine 1's spawn origin of a routine (engine.cpp runTurn, ruling 76 item 7): unattended, no attach

@@ -552,7 +552,8 @@ class ChatBinding {
     namespace tx = nimbus::orch::tx;
     if (!engine_ || moved_) return Status::fail(tx::Err::InvalidArgument, "plain::ChatBinding::turn.before-boot");
     if (busy_) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.busy");
-    const bool person = msg.trigger != Trigger::AgentResult;
+    // Review of wave 2: a wake-up's or reminder's turn (Routine) is no person's either: the breaker counts and holds it.
+    const bool person = msg.trigger != Trigger::AgentResult && msg.trigger != Trigger::Routine;
     if (reportedBefore(msg)) return Status::success();   // E2-REP6: its turn ran before a restart
     TurnInput in;
     // E2-PARK1: a held head's message starts on its fall-back; with none open now, nothing is stored or sent.

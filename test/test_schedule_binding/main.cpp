@@ -16,6 +16,7 @@
 #include <ArduinoJson.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <set>
@@ -202,6 +203,7 @@ struct Device {
     d.fired = [this](const plain::FireReport&) { ++fires; };
     sch::FireBinding b = plain::fireBindingFor(*binding, &routineFiles, d);
     if (chatTurns) b.inChat = [this](const sch::ChatFire& f) { return chatTurn(f); };
+    b.quiet = quiet;
     return b;
   }
   // G07: the device's turn of a wake-up in its chat (orchestrator_plain.cpp wakeTurn): the chat's own
@@ -216,11 +218,8 @@ struct Device {
     plain::TurnOutcome out;
     const plain::Status st = binding->turn(msg, out);
     facts = orch::UnattendedFacts{};
-    orch::FireOutcome o;
-    o.ok = st.ok();
-    o.answered = out.delivered;
-    o.detail = out.text;
-    return o;
+    // As the device's chatFireTurn: answered only when the model's own reply went out.
+    return sch::chatTurnOutcome(st, out.delivered && !out.text.empty(), platform.nowEpoch());
   }
   // The device's tools for the wake-up cases: each records its call; every call passes the policy
   // row of the turn in flight with its arguments (memory_subsystem.cpp's seam, unattendedRefusal).
@@ -276,6 +275,7 @@ struct Device {
   int fires = 0;
   bool grants = false;   // the owner's "/loop grants on"
   bool chatTurns = false;          // G07: wake-ups and owner reminders as turns in the chat
+  bool quiet = false;              // the fire lands in quiet hours (FireBinding::quiet)
   orch::UnattendedFacts facts;     // the turn in flight (attended outside a fire)
   std::vector<std::string> ran;    // the wake-up tools' calls, "name args"
 };
@@ -601,6 +601,76 @@ void test_with_no_card_a_routine_runs_from_the_capped_flash_tier() {
   TEST_ASSERT_TRUE(capped.used() <= 64 * 1024);
 }
 
+// Review of wave 2, item 1 (HIGH): an owner's reminder whose in-chat turn sent only a failure line was lost
+// (that line counted as answered). Now only the model's own reply answers it; else its stored text goes.
+void test_an_owner_reminder_whose_turn_fails_still_sends_its_text() {
+  plain::Status ok = plain::Status::success();
+  TEST_ASSERT_FALSE(sch::chatTurnOutcome(ok, false, kEpoch0).answered);   // a status line alone
+  TEST_ASSERT_TRUE(sch::chatTurnOutcome(ok, true, kEpoch0).answered);
+  const orch::FireOutcome busy =
+      sch::chatTurnOutcome(plain::Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.breaker"), false, kEpoch0);
+  TEST_ASSERT_TRUE(busy.deferred && !busy.answered);
+  Device dev;
+  dev.wakeTools();
+  dev.boot();
+  const orch::ToolResult r =
+      call(dev.host, R"({"op":"create","kind":"reminder","when":"2026-11-17 12:30","text":"take the pills"})", true);
+  TEST_ASSERT_TRUE(r.success);
+  for (int i = 0; i < 4; ++i) dev.model.push(sp::httpError(500));
+  const orch::FireOutcome o = dev.fire(idIn(r));
+  TEST_ASSERT_TRUE(o.answered);
+  TEST_ASSERT_EQUAL_STRING("web|take the pills", dev.sent.back().c_str());
+  // The device's turn reports the model's own reply, not the parts it sent (source pin: device-only code).
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(has(src, "return sch::chatTurnOutcome(st, replied, (uint64_t)time(nullptr));"));
+  TEST_ASSERT_TRUE(has(src, "if (replied) *replied = out.delivered && !out.text.empty();"));
+  TEST_ASSERT_TRUE(has(src, "fb.quiet = plain::inQuiet(quietNow(), (uint64_t)time(nullptr), tzNow());"));
+}
+
+// Review of wave 2, item 2: in quiet hours a wake-up is not a chat turn: it runs isolated and its note waits in
+// the outbox (engine 1 holds it); an owner's reminder sends its stored text.
+void test_in_quiet_hours_a_wakeup_is_held_and_a_reminder_sends_its_text() {
+  Device dev;
+  dev.wakeTools();
+  dev.quiet = true;
+  dev.boot();
+  const orch::ToolResult w = call(dev.host, R"({"op":"create","kind":"wakeup","when":"2026-11-17 12:30","text":"check the lights"})");
+  TEST_ASSERT_TRUE(w.success);
+  dev.model.push(sp::say("All dark."));
+  const size_t sentBefore = dev.sent.size();
+  const orch::FireOutcome o = dev.fire(idIn(w));
+  TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());
+  TEST_ASSERT_EQUAL(1, dev.fires);   // the isolated run, not the chat's turn
+  (void)sentBefore;
+  const orch::ToolResult r =
+      call(dev.host, R"({"op":"create","kind":"reminder","when":"2026-11-17 12:40","text":"feed the cat"})", true);
+  const size_t reqs = dev.model.requests().size();
+  TEST_ASSERT_TRUE(dev.fire(idIn(r)).answered);
+  TEST_ASSERT_EQUAL(reqs, dev.model.requests().size());   // no model turn for it
+  TEST_ASSERT_EQUAL_STRING("web|feed the cat", dev.sent.back().c_str());
+}
+
+// Review of wave 2, item 3: the chat's breaker counts and holds a wake-up's turn (no person's message started
+// it); the fire is deferred, nothing is sent and no request goes out.
+void test_a_paused_breaker_holds_a_wakeup_turn() {
+  Device dev;
+  dev.wakeTools();
+  dev.boot();
+  dev.binding->breaker().spent(false, 1000000000ull, dev.ms);   // an hour of unattended spend past any cap
+  const orch::ToolResult w = call(dev.host, R"({"op":"create","kind":"wakeup","when":"2026-11-17 12:30","text":"check the lights"})");
+  dev.model.push(sp::say("unused"));
+  const orch::FireOutcome o = dev.fire(idIn(w));
+  TEST_ASSERT_TRUE(o.deferred);
+  TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
+  TEST_ASSERT_TRUE(dev.binding->breaker().paused());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
@@ -613,5 +683,8 @@ int main(int, char**) {
   RUN_TEST(test_a_wakeup_runs_in_its_chat_with_the_light_and_its_next_hop);
   RUN_TEST(test_an_owner_reminder_speaks_and_a_setting_is_refused);
   RUN_TEST(test_with_no_card_a_routine_runs_from_the_capped_flash_tier);
+  RUN_TEST(test_an_owner_reminder_whose_turn_fails_still_sends_its_text);
+  RUN_TEST(test_in_quiet_hours_a_wakeup_is_held_and_a_reminder_sends_its_text);
+  RUN_TEST(test_a_paused_breaker_holds_a_wakeup_turn);
   return UNITY_END();
 }
