@@ -151,7 +151,7 @@ def gh_output(tmp_path, monkeypatch):
 @pytest.mark.parametrize("tag,want", [("v4.5.7", "ota"), ("v4.5.7-rc1", "ota"), ("vn-v4.5.7-1", "virtual")])
 def test_cli_writes_the_channel_output(version_h, gh_output, capsys, tag, want):
     assert ts.main(["--tag", tag, "--version-h", str(version_h)]) == 0
-    assert gh_output.read_text(encoding="utf-8") == f"channel={want}\nfw={VER}\nnimbusd=true\n"
+    assert gh_output.read_text(encoding="utf-8") .startswith(f"channel={want}\nfw={VER}\nnimbusd=true\nfw_e2=")
     assert f"channel={want}" in capsys.readouterr().out
 
 
@@ -164,7 +164,7 @@ def test_cli_refusal_exits_1_and_writes_no_channel(version_h, gh_output, capsys)
 def test_cli_tag_defaults_to_github_ref_name(version_h, gh_output, monkeypatch):
     monkeypatch.setenv("GITHUB_REF_NAME", "vn-v4.5.7")
     assert ts.main(["--version-h", str(version_h)]) == 0
-    assert gh_output.read_text(encoding="utf-8") == f"channel=virtual\nfw={VER}\nnimbusd=true\n"
+    assert gh_output.read_text(encoding="utf-8") .startswith(f"channel=virtual\nfw={VER}\nnimbusd=true\nfw_e2=")
 
 
 def test_cli_fails_closed_in_a_workflow_without_github_output(version_h, monkeypatch, capsys):
@@ -415,7 +415,7 @@ def run_cli(root, tag):
 def test_an_engine2_candidate_tag_with_its_entry_is_ota_and_skips_nimbusd(tmp_path, gh_output, tag):
     root = release_root(tmp_path, dict(CAND_E2, tag=tag))
     assert run_cli(root, tag) == 0
-    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=false\n"
+    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=false\nfw_e2={E2V}\n"
 
 
 def test_an_engine2_tag_without_a_candidate_entry_is_refused(tmp_path, gh_output, capsys):
@@ -442,14 +442,14 @@ def test_after_the_flip_the_stable_tag_names_the_engine2_line(tmp_path, gh_outpu
     root = release_root(tmp_path, engine="engine2")
     assert run_cli(root, E1V) == 1
     assert run_cli(root, E2V) == 0
-    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=false\n"
+    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=false\nfw_e2={E2V}\n"
 
 
 def test_a_virtual_tag_always_names_the_engine1_line_nimbusd_builds(tmp_path, gh_output):
     root = release_root(tmp_path, engine="engine2")
     assert run_cli(root, "vn-" + E2V) == 1
     assert run_cli(root, "vn-" + E1V) == 0
-    assert gh_output.read_text(encoding="utf-8") == f"channel=virtual\nfw={E1V}\nnimbusd=true\n"
+    assert gh_output.read_text(encoding="utf-8") == f"channel=virtual\nfw={E1V}\nnimbusd=true\nfw_e2={E2V}\n"
 
 
 def test_an_unreadable_table_refuses(tmp_path, gh_output):
@@ -471,3 +471,25 @@ def test_release_yml_takes_fw_and_nimbusd_from_tag_shape():
     assert 'if [ "$NIMBUSD" != "true" ]; then' in nimbusd
     assert "FW: ${{ needs.tag-shape.outputs.fw }}" in nimbusd
     assert "sed " not in nimbusd and "include/version.h" not in nimbusd.split("Smoke")[-1]
+
+
+def test_release_yml_smokes_engine_2_on_the_same_image():
+    # Lane E2-Z7 (audit G29): a second smoke runs the just-built image with NIMBUSD_ENGINE=2 and a stand-in key
+    # (no request is made: nothing is asked), and proves /api/state says engine 2 with the engine-2 version line
+    # tag-shape read (fw_e2), that engine 2 was not refused and that the daemon still runs.
+    text = release_yml()
+    shape = workflow_jobs(text)[CLASSIFIER]
+    assert "fw_e2: ${{ steps.shape.outputs.fw_e2 }}" in [line.strip() for line in shape["body"]]
+    nimbusd = "\n".join(workflow_jobs(text)["nimbusd-image"]["body"])
+    e2 = nimbusd.split("Smoke - engine 2")[1].split("- name:")[0]
+    assert "FW_E2: ${{ needs.tag-shape.outputs.fw_e2 }}" in e2
+    assert "-e NIMBUSD_ENGINE=2" in e2
+    assert '"engine":2' in e2 and r'\"fw\":\"${FW_E2}\"' in e2 and "engine2Refused" in e2
+    assert "{{.State.Running}}" in e2
+    assert "sed " not in e2 and "include/version.h" not in e2
+
+
+def test_tag_shape_names_the_engine_2_line(tmp_path, gh_output):
+    root = release_root(tmp_path)
+    assert run_cli(root, E1V) == 0
+    assert f"fw_e2={E2V}\n" in gh_output.read_text(encoding="utf-8")

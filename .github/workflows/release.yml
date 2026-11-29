@@ -38,6 +38,7 @@ jobs:
       channel: ${{ steps.shape.outputs.channel }}
       fw: ${{ steps.shape.outputs.fw }}
       nimbusd: ${{ steps.shape.outputs.nimbusd }}
+      fw_e2: ${{ steps.shape.outputs.fw_e2 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)
         with:
@@ -499,6 +500,36 @@ jobs:
           echo "$STATE" | grep -qF "\"fw\":\"${VER}\"" || fail "/api/state fw != ${VER}"
           echo "$STATE" | grep -qF "\"image\":\"nimbusd:${GITHUB_REF_NAME}\"" || fail "/api/state image != nimbusd:${GITHUB_REF_NAME}"
           docker rm -f nimbusd-smoke
+
+      # Lane E2-Z7 (audit G29): the same image with NIMBUSD_ENGINE=2. A stand-in Anthropic key gives engine 2 a
+      # head (no turn runs, so nothing is asked of it). /api/state must say engine 2 with the engine-2 version
+      # line tag-shape read (fw_e2), engine 2 must have started (a start it turns down runs engine 1), and
+      # the daemon must still be running.
+      - name: Smoke - engine 2 answers /api/state with engine 2 and its own version line
+        if: steps.preflight.outputs.enabled == 'true'
+        env:
+          FW_E2: ${{ needs.tag-shape.outputs.fw_e2 }}
+        run: |
+          set -e
+          test -n "$FW_E2" || { echo "::error::tag-shape gave no engine-2 version"; exit 1; }
+          docker run -d --name nimbusd-smoke-e2 -p 8788:8787 \
+            -e NIMBUSD_WEB_TOKEN=smoke-token \
+            -e NIMBUSD_CONTROL_ADDR=0.0.0.0 \
+            -e NIMBUSD_ENGINE=2 \
+            -e ANTHROPIC_API_KEY=smoke-stand-in-not-a-key \
+            "${IMAGE}:${GITHUB_REF_NAME}"
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8788/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          fail() { echo "::error::$1"; docker logs nimbusd-smoke-e2; docker rm -f nimbusd-smoke-e2; exit 1; }
+          STATE=$(curl -fsS -H "X-Nimbus-Token: smoke-token" http://127.0.0.1:8788/api/state) || fail "no /api/state"
+          echo "state: $STATE"
+          echo "$STATE" | grep -qF '"engine":2' || fail "/api/state engine != 2"
+          echo "$STATE" | grep -qF "\"fw\":\"${FW_E2}\"" || fail "/api/state fw != ${FW_E2}"
+          if echo "$STATE" | grep -qF engine2Refused; then fail "engine 2 was refused"; fi
+          docker inspect -f '{{.State.Running}}' nimbusd-smoke-e2 | grep -qx true || fail "the engine-2 daemon exited"
+          docker rm -f nimbusd-smoke-e2
 
       # Push ONLY the git tag (vX.Y.Z or vn-vX.Y.Z[-N]). The registry has tag immutability
       # ON, so an existing tag can never be moved: a :latest (or :stable) push is refused

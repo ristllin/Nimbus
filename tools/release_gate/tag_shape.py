@@ -165,7 +165,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     fw = engine2_version if channel == OTA and engine == 2 else version
     nimbusd = "true" if fw == version else "false"  # nimbusd builds engine 1 and reports the quoted line
-    lines = f"channel={channel}\nfw={fw}\nnimbusd={nimbusd}\n"
+    # fw_e2: the engine-2 line, which the image's engine-2 smoke compares against (lane E2-Z7, G29).
+    lines = f"channel={channel}\nfw={fw}\nnimbusd={nimbusd}\nfw_e2={engine2_version or ''}\n"
 
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
