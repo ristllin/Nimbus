@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <random>   // bootId (lane E2-Z9)
 #include <cstring>
 #include <ctime>
 #include <deque>
@@ -845,6 +846,9 @@ class NimbusdRig {
     return r.success;
   }
   int engineNumber() const { return opt_.engine; }
+  // Lane E2-Z9 (review of wave 2): this process's own mark in /api/state, so a tool that restarts the instance
+  // (nimbusd/tools/engine_flip.py) takes only an answer from the new process.
+  const std::string& bootId() const { return bootId_; }
   // Lane E2-Z2 (G33): engine 2 refused to start (before the engine thread starts): engine 1 runs this boot, and
   // /api/state says why; the stored choice stays, so a fixed key and a restart bring engine 2 back.
   void refuseEngine2(const std::string& why) {
@@ -3802,6 +3806,12 @@ class NimbusdRig {
   std::function<void(const std::string&)> e2Reports_;   // lane E2-P-HOST2: a chat's sub-agent reports on engine 2
   std::string e2ReportsFor_;                           // the chat the last pump named (engine thread)
   std::string e2Refused_;   // lane E2-Z2 (G33): why engine 2 did not start this boot ("" = it did, or engine 1)
+  std::string bootId_ = [] {
+    std::random_device rd;
+    char b[24];
+    std::snprintf(b, sizeof b, "%08x%08x", (unsigned)rd(), (unsigned)rd());
+    return std::string(b);
+  }();
   Engine2Web e2Web_;                                    // lane E2-Z7 (G24): engine 2's web panels
   const Engine2Stats* e2Stats_ = nullptr;              // lane E2-P-HOST2: engine 2's counters
   std::atomic<bool> tzMoved_{false};

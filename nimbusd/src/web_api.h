@@ -969,6 +969,7 @@ class WebApi {
   void fillEngine(JsonDocument& d) {
     const EngineChoice next = engineChoice(rig_->cfg(), rig_->dataDir());
     d["engine"] = rig_->engineNumber();
+    d["bootId"] = rig_->bootId();   // lane E2-Z9: one per process (engine_flip.py waits for a new one)
     d["engineNext"] = next.engine;
     d["engineFrom"] = next.from;
     if (!rig_->engine2Refusal().empty()) d["engine2Refused"] = rig_->engine2Refusal();   // lane E2-Z2 (G33)

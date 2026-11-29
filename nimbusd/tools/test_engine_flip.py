@@ -18,6 +18,7 @@ import engine_flip as ef  # noqa: E402
 
 class Instance(http.server.BaseHTTPRequestHandler):
     engine, next_engine, refused, posts, tokens = 1, 1, "", [], []
+    boot, pending, old_answers = "b-old", None, 0  # lane E2-Z9: the process's bootId; a restart still under way
 
     def log_message(self, *a):
         pass
@@ -38,7 +39,11 @@ class Instance(http.server.BaseHTTPRequestHandler):
         self._send({"engine": Instance.engine, "engineNext": Instance.next_engine})
 
     def do_GET(self):
-        state = {"engine": Instance.engine, "fw": "v5.9.0" if Instance.engine == 2 else "v5.2.0"}
+        if Instance.pending and Instance.old_answers <= 0:  # the new process takes over
+            Instance.engine, Instance.refused, Instance.boot = Instance.pending
+            Instance.pending = None
+        Instance.old_answers -= 1
+        state = {"engine": Instance.engine, "fw": "v5.9.0" if Instance.engine == 2 else "v5.2.0", "bootId": Instance.boot}
         if Instance.refused:
             state["engine2Refused"] = Instance.refused
         self._send(state)
@@ -48,6 +53,7 @@ class EngineFlipTests(unittest.TestCase):
     def setUp(self):
         Instance.engine, Instance.next_engine, Instance.refused = 1, 1, ""
         Instance.posts, Instance.tokens = [], []
+        Instance.boot, Instance.pending, Instance.old_answers = "b-old", None, 0
         self.srv = http.server.HTTPServer(("127.0.0.1", 0), Instance)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.srv.server_port}"
@@ -55,13 +61,33 @@ class EngineFlipTests(unittest.TestCase):
     def tearDown(self):
         self.srv.shutdown()
 
-    def restart(self, refused=""):
+    def restart(self, refused="", old_answers=0):
+        # The new process answers after `old_answers` more answers of the old one (a rolling restart).
         def run(cmd, check=False):
-            Instance.engine = 1 if refused else Instance.next_engine
-            Instance.refused = refused
+            Instance.pending = (1 if refused else Instance.next_engine, refused, "b-new")
+            Instance.old_answers = old_answers
             return mock.Mock(returncode=0)
 
         return run
+
+    def flip(self, restart):
+        with (
+            mock.patch.dict(os.environ, {"NIMBUSD_WEB_TOKEN": "t-flip"}),
+            mock.patch.object(ef.subprocess, "run", side_effect=restart),
+            mock.patch.object(ef.time, "sleep", lambda s: None),
+        ):
+            return ef.main(["--url", self.url, "--engine", "2", "--restart", "true", "--wait", "5"])
+
+    def test_a_stale_refusal_of_the_old_process_is_not_the_answer(self):
+        # Lane E2-Z9 (review of wave 2): the old process still names its refusal; the new one runs engine 2.
+        Instance.refused = "no head engine 2 can run"
+        self.assertEqual(self.flip(self.restart(old_answers=3)), 0)
+        self.assertEqual(Instance.boot, "b-new")
+
+    def test_the_old_process_on_engine_2_is_not_a_success(self):
+        # The instance ran engine 2 already; the new process turns it down: the tool must see the new one.
+        Instance.engine = 2
+        self.assertEqual(self.flip(self.restart("the key was refused", old_answers=3)), 1)
 
     def test_it_stores_the_engine_restarts_and_waits_for_it(self):
         with (

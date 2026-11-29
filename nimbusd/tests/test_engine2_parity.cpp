@@ -345,8 +345,14 @@ Resp req(nimbusd::DaemonHttpTransport& cl, int port, const std::string& method, 
   return o;
 }
 
+std::string bootIdOf(const std::string& body) {
+  const size_t at = body.find("\"bootId\":\"");
+  return at == std::string::npos ? std::string() : body.substr(at + 10, body.find('"', at + 10) - at - 10);
+}
+
 void caseState(ndtest::Ctx& c) {
   std::printf("  (g) /api/state and /api/engine\n");
+  std::vector<std::string> boots;
   for (int engine : {1, 2}) {
     const std::string dir = ndtest::scratchDir("e2pstate");
     nimbusd::Config cfg;
@@ -366,6 +372,8 @@ void caseState(ndtest::Ctx& c) {
     const int port = http.start();
     nimbusd::DaemonHttpTransport cl;
     const Resp s = req(cl, port, "GET", "/api/state");
+    boots.push_back(bootIdOf(s.body));   // lane E2-Z9: each process names itself
+    c.ok(!boots.back().empty() && (boots.size() < 2 || boots[0] != boots[1]), "/api/state carries this process's own bootId");
     if (engine == 2) {
       c.ok(s.status == 200 && has(s.body, "\"engine\":2") && has(s.body, "\"fw\":\"" NIMBUS_FW_VERSION_ENGINE2 "\"") &&
                has(s.body, "\"turnCount\":3"),

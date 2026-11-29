@@ -7,7 +7,8 @@
 1. POST /api/engine engine=<n> with the instance's web token: the daemon stores the choice in mem/engine.json
    for its next start (the running engine stays until then).
 2. With --restart, run that command (split into words, no shell) to restart the pod; the platform owns it.
-3. Wait until GET /api/state says "engine": <n>. A start engine 2 turns down runs engine 1 and names the reason in
+3. Wait until GET /api/state of a NEW process (its "bootId" differs from the one read before the restart) says
+   "engine": <n>. A start engine 2 turns down runs engine 1 and names the reason in
    "engine2Refused": the tool prints it and exits 1.
 
 The token is read from NIMBUSD_WEB_TOKEN and never printed. Exit 0 when the instance runs the engine asked for.
@@ -36,13 +37,16 @@ def call(url: str, token: str, method: str, path: str, form: dict | None = None,
         return json.loads(r.read().decode("utf-8") or "{}")
 
 
-def wait_for(url: str, token: str, engine: int, wait_s: float, poll_s: float = 3.0) -> tuple[bool, dict]:
+def wait_for(url: str, token: str, engine: int, wait_s: float, poll_s: float = 3.0, old_boot: str = "") -> tuple[bool, dict]:
+    """Lane E2-Z9: only an answer from a new process counts (its bootId differs from `old_boot`, the one read
+    before the restart); the old process may keep answering while the platform starts the new one."""
     deadline = time.monotonic() + wait_s
     state: dict = {}
     while True:
         try:
             state = call(url, token, "GET", "/api/state")
-            if state.get("engine") == engine or state.get("engine2Refused"):
+            new = bool(state.get("bootId")) and state.get("bootId") != old_boot
+            if new and (state.get("engine") == engine or state.get("engine2Refused")):
                 return state.get("engine") == engine, state
         except (OSError, ValueError):
             pass  # restarting
@@ -73,11 +77,16 @@ def main(argv: list[str] | None = None) -> int:
     if not args.restart:
         print("engine_flip: no --restart given; the choice applies at the next restart")
         return 0
+    try:
+        old_boot = str(call(args.url, token, "GET", "/api/state").get("bootId") or "")
+    except (OSError, ValueError) as e:
+        print(f"engine_flip: GET /api/state failed before the restart: {e}")
+        return 1
     rc = subprocess.run(shlex.split(args.restart), check=False).returncode  # noqa: S603 - the operator's command
     if rc != 0:
         print(f"engine_flip: the restart command exited {rc}")
         return 1
-    ok, state = wait_for(args.url, token, args.engine, args.wait)
+    ok, state = wait_for(args.url, token, args.engine, args.wait, old_boot=old_boot)
     if ok:
         print(f"engine_flip: the instance runs engine {args.engine} (fw {state.get('fw')})")
         return 0
