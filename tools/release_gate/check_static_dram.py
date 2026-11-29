@@ -226,17 +226,55 @@ def main(argv: "list[str] | None" = None) -> int:
             return 1
         lane_ok = not (lfails and args.variant in e2)  # a bad declaration fails the engine-2 images only
         return 0 if check_file(args.elf, args.variant, ceilings, declared(args.variant)) and lane_ok else 1
-    return check_built(ceilings, declared, {v for v in e2 if lfails})
+    return check_built(ceilings, declared, {v for v in e2 if lfails}, e2)
 
 
-def check_built(ceilings: dict, declared, failed: "set[str]") -> int:
-    """Every variant whose image is built in this tree; `failed`: variants already failed (a bad declaration)."""
+def ini_engine(root: str):
+    """env -> the engine platformio.ini resolves it to (custom_nimbus_engine; None when it cannot say)."""
+    import check_engine_filter  # noqa: E402  (platformio.ini resolved as PlatformIO does)
+
+    try:
+        ini = check_engine_filter.PioIni(os.path.join(root, "platformio.ini"))
+    except Exception:  # noqa: BLE001 - no ini: each row keeps its own table's engine
+        return lambda _env: None
+    return lambda env: check_engine_filter.engine_or_none(ini, env)
+
+
+def row_for(ceilings: dict, e2: "set[str]", env: str, engine: "int | None") -> "str | None":
+    """The row an image built by `env` is judged by: the env's own row when it is of the engine the env builds,
+    else its twin's (the engine-1 rows name the plain envs, the engine-2 rows the *-e2 ones), as the release
+    path keys it (publish_candidate dram_row, lane E2-Z4); lane E2-Z7."""
+    own = [v for v, r in ceilings.items() if r["env"] == env]
+    if not own:
+        return None
+    if engine is None or (engine == 2) == (own[0] in e2):
+        return own[0]
+    base = env[:-3] if env.endswith(("-e1", "-e2")) else env
+    twin = base + "-e2" if engine == 2 else base
+    for v, r in ceilings.items():
+        if r["env"] == twin and (engine == 2) == (v in e2):
+            return v
+    return None
+
+
+def check_built(ceilings: dict, declared, failed: "set[str]", e2: "set[str] | None" = None, root: str = REPO,
+                engine_of=None) -> int:
+    """Every variant whose image is built in this tree, by the row of the engine its env builds; `failed`:
+    variants already failed (a bad declaration)."""
+    e2 = e2 or set()
+    engine_of = engine_of or ini_engine(root)
     checked, ok = 0, True
-    for variant, row in ceilings.items():
-        path = os.path.join(REPO, ".pio", "build", row["env"], "firmware.elf")
+    for env in dict.fromkeys(r["env"] for r in ceilings.values()):
+        path = os.path.join(root, ".pio", "build", env, "firmware.elf")
         if not os.path.exists(path):
             continue
         checked += 1
+        engine = engine_of(env)
+        variant = row_for(ceilings, e2, env, engine)
+        if variant is None:
+            print(f"FAIL static DRAM: {env} builds engine {engine} and has no row of that engine")
+            ok = False
+            continue
         ok = check_file(path, variant, ceilings, declared(variant)) and variant not in failed and ok
     if checked == 0:
         print("FAIL static DRAM: no shipped image is built (pio run -e esp32s3 first)")

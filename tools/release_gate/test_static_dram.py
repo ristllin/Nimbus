@@ -292,3 +292,20 @@ def test_a_lane_read_from_the_branch_is_judged_only_on_a_fresh_baseline(tmp_path
     assert lane is None and not fails and "not judged" in warns[0]
     args.no_infer_lane = True
     assert dram.lane_view(args) == (None, 0, [], [])
+
+
+def test_a_plain_env_is_judged_by_the_row_of_the_engine_it_builds(tmp_path, capsys):
+    # Lane E2-Z7 (addendum, from E2-Z4): after the flip the plain esp32s3 builds engine 2, so its image takes the
+    # engine-2 row (nimbus-tft-e2), as the release path keys it (publish_candidate dram_row); before, engine 1's.
+    elf = tmp_path / ".pio" / "build" / "esp32s3" / "firmware.elf"
+    elf.parent.mkdir(parents=True)
+    elf.write_bytes(make_elf({".dram0.data": 1500, ".dram0.bss": 0}))
+    ceilings = {
+        "nimbus-tft": {"env": "esp32s3", "baseline": 1000, "ceiling": 1100},
+        "nimbus-tft-e2": {"env": "esp32s3-e2", "baseline": 1400, "ceiling": 1600},
+    }
+    e2 = {"nimbus-tft-e2"}
+    assert dram.check_built(ceilings, lambda _v: None, set(), e2, str(tmp_path), lambda _env: 2) == 0
+    assert "nimbus-tft-e2: static DRAM 1500 B" in capsys.readouterr().out
+    assert dram.check_built(ceilings, lambda _v: None, set(), e2, str(tmp_path), lambda _env: 1) == 1
+    assert "nimbus-tft: static DRAM 1500 B" in capsys.readouterr().out
