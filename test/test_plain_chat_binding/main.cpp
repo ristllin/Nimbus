@@ -298,6 +298,7 @@ struct Device {
     m.parts = plain::photoParts(photos, headHost, headModel);
     m.probe = probe;
     m.standIn = standIn;
+    m.ch = ch;   // lane E2-Z13
     out = plain::TurnOutcome{};
     return binding->turn(m, out);
   }
@@ -358,6 +359,7 @@ struct Device {
   bool standIn = false;
   bool fileIds = false;
   int uploads = 0;
+  std::string ch = "tg";   // lane E2-Z13: the next message's channel
   std::function<void(plain::ChatBindingConfig&)> moreCfg;   // lane E2-Z6
   std::function<void(plain::ChatBindingDeps&)> moreDeps;
   std::unique_ptr<plain::ChatBinding> binding;
@@ -3424,6 +3426,41 @@ static void test_z6_g30_a_refused_router_pick_answers_on_the_last_good_then_the_
   }
 }
 
+// ---- lane E2-Z13: repairs from the review of wave 2 ----------------------------------------------------
+
+// The system part as the request carries it (its cached prefix).
+std::string systemOf(const std::string& body) {
+  JsonDocument d;
+  deserializeJson(d, body);
+  std::string out;
+  serializeJson(d["system"], out);
+  return out;
+}
+
+// Item 1: switching channels (tg, web, tg, tg on one binding, as the hosted owner's web chat and Telegram
+// share one) keeps the cached system part byte for byte; the channel's form rides the message that changed
+// channel, once, after the cache point.
+static void test_z13_1_a_channel_switch_keeps_the_cached_system_part() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  const char* chans[] = {"tg", "web", "tg", "tg"};
+  for (const char* c : chans) {
+    dev.ch = c;
+    dev.model.push(sp::say("ok"));
+    TEST_ASSERT_TRUE(dev.say(std::string("hello on ") + c).ok());
+  }
+  const auto& r = dev.model.requests();
+  TEST_ASSERT_EQUAL(4, (int)r.size());
+  for (size_t i = 1; i < r.size(); ++i)
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(systemOf(r[0].body).c_str(), systemOf(r[i].body).c_str(), std::to_string(i).c_str());
+  namespace core = plain::texts::core;
+  TEST_ASSERT_FALSE(has(r[0].body, "This message came"));
+  TEST_ASSERT_EQUAL(1, (int)count(r[1].body, "came from the device's web chat"));
+  TEST_ASSERT_EQUAL(1, (int)count(r[2].body, "came over Telegram"));
+  TEST_ASSERT_EQUAL(1, (int)count(r[3].body, "came over Telegram"));   // the earlier note, no new one
+  TEST_ASSERT_TRUE(r[1].body.find(core::kChannelWeb) > r[1].body.find("hello on web"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3516,5 +3553,6 @@ int main(int, char**) {
   RUN_TEST(test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium);
   RUN_TEST(test_z6_g60_a_members_quota_reaches_the_head_turn_and_an_edit_the_next_one);
   RUN_TEST(test_z6_g30_a_refused_router_pick_answers_on_the_last_good_then_the_default);
+  RUN_TEST(test_z13_1_a_channel_switch_keeps_the_cached_system_part);
   return UNITY_END();
 }

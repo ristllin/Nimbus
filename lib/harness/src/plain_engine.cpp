@@ -341,6 +341,36 @@ class TurnRun {
     }
     return l;
   }
+  // ---- E2-Z13 (G53 repaired): the channel's reply form as a per-turn note ---------------------------
+  // The channel of the person's message before this turn's (the newest User item below firstQ that names
+  // one); none: "tg", what the fixed core says.
+  std::string previousChannel() const {
+    for (size_t i = d_.arena->count(); i-- > 0;) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::User || e.q >= t_.firstQ) continue;
+      tx::Item it;
+      if (d_.arena->get(i, it).ok() && !it.ch.empty()) return it.ch;
+    }
+    return "tg";
+  }
+  static const char* channelLine(const std::string& ch) {
+    namespace core = texts::core;
+    if (ch == "web") return core::kChannelWeb;
+    if (ch == "voice") return core::kChannelVoice;
+    if (ch == "console") return core::kChannelConsole;
+    return core::kChannelTelegram;
+  }
+  // A person's message on another channel than the turn before carries that channel's form, stored after it;
+  // the same channel as before (a normal conversation) adds nothing.
+  void channelNote(const TurnInput& in) {
+    if (t_.ctx.trigger != Trigger::Owner && t_.ctx.trigger != Trigger::Console) return;
+    const std::string now = in.ch.empty() ? std::string("tg") : in.ch;
+    const std::string before = previousChannel();
+    if (channelLine(now) == channelLine(before)) return;
+    event("channel:" + now);
+    (void)note(channelLine(now), tx::NoteClass::Notice);
+  }
+
   // A person's own message (never a routine, a report, a notice or a resumed run).
   void recallAtOpen(const std::string& text) {
     if (d_.recallAtOpen && (t_.ctx.trigger == Trigger::Owner || t_.ctx.trigger == Trigger::Console)) recallOlder(text);
@@ -508,10 +538,10 @@ class TurnRun {
     t_.firstQ = own ? own : c_.nextQ;
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
+    channelNote(in);         // E2-Z13: the channel's form, after the cache point, when it changed
     recallAtOpen(in.text);   // E2-Z6 G09
     if (!d_.setup) return fail(Status::fail(Err::InvalidArgument, "plain::PlainEngine::runTurn.setup"));
     if (!(st = d_.setup(t_.ctx, t_.setup)).ok() || !(st = sized()).ok()) return fail(st);
-    t_.setup.facts.channel = in.ch;   // E2-Z6 G53: the reply form follows the channel
     if (!(st = storeOpen(in)).ok() || !(st = openChanges()).ok()) return st;
     if (in.startPast.held && !(st = startPast(in)).ok()) return fail(st);   // E2-PARK1
     if (!(st = compose()).ok() || !(st = wired()).ok()) return fail(st);

@@ -133,20 +133,6 @@ const char* groupWords(const char* group) {
   return nullptr;
 }
 
-// E2-Z6 G53: the identity and reply form for the turn's channel; Telegram (and an unknown slug) as before.
-void identityFor(const RequestFacts& f, std::string& identity, const char*& form) {
-  const bool owner = f.admin && f.turn->who->owner;
-  form = f.channel == "web" ? core::kReplyWeb : f.channel == "voice" ? core::kReplyVoice
-       : f.channel == "console" ? core::kReplyConsole : nullptr;
-  identity = owner ? core::kIdentityOwner : core::kIdentityMember;
-  if (form) {
-    identity += core::kIdentityEnd;
-    return;
-  }
-  identity += owner ? core::kOwnerOverTelegram : core::kMemberOverTelegram;
-  form = core::kReplyForm;
-}
-
 std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
   std::string out;
   auto para = [&](std::initializer_list<std::string> sentences) {
@@ -154,10 +140,11 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
     for (const std::string& s : sentences) p.add(s);
     addPara(out, p.text);
   };
-  std::string identity;
-  const char* form = nullptr;
-  identityFor(f, identity, form);
-  para({identity, form});
+  // Fixed whatever the turn's channel (E2-Z13): a channel's own form rides its message as a device note.
+  const bool owner = f.admin && f.turn->who->owner;
+  para({std::string(owner ? core::kIdentityOwner : core::kIdentityMember) +
+            (owner ? core::kOwnerOverTelegram : core::kMemberOverTelegram),
+        core::kReplyForm});
   if (f.voice == RequestFacts::Voice::On) para({core::kVoiceOn});   // G52: each sentence only when callable
   if (f.voice == RequestFacts::Voice::Off) para({core::kVoiceOff, core::kVoiceSwitch});
   std::string tz;

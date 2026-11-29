@@ -28,8 +28,7 @@ namespace texts {
 // A sentence that names a tool is shown only to a caller who can call that tool, so each
 // such sentence is its own literal.
 namespace core {
-// E2-Z6 G53 (PC-0380): each identity ends with its channel: on Telegram kOwnerOverTelegram or
-// kMemberOverTelegram (the bytes before this lane, joined), on any other channel kIdentityEnd.
+// The identity and reply form are fixed (the cached core never depends on the turn's channel: lane E2-Z13).
 inline constexpr char kIdentityOwner[] =
     "You are Nimbus, a personal assistant on a small device, working for one person, the owner";
 inline constexpr char kOwnerOverTelegram[] = ", who reaches you over Telegram.";
@@ -37,15 +36,17 @@ inline constexpr char kIdentityMember[] =
     "You are Nimbus, a personal assistant on a small device that belongs to its owner. You are talking with "
     "someone the owner lets use it";
 inline constexpr char kMemberOverTelegram[] = ", over Telegram.";
-inline constexpr char kIdentityEnd[] = ".";
 inline constexpr char kReplyForm[] = "Replies are Telegram messages: short and plain.";
-// E2-Z6 G53 (PC-0380): a chat on another channel (TurnInput::ch) says that channel and its reply form.
-// Telegram's identity and reply form are byte for byte as before (its cached prefix).
-inline constexpr char kReplyWeb[] = "This is the device's web chat: Markdown renders; keep replies short.";
-inline constexpr char kReplyVoice[] =
-    "This is hold-to-talk: the reply shows on the screen and is spoken when voice replies are on; plain short "
-    "sentences, no Markdown.";
-inline constexpr char kReplyConsole[] = "This is the device's serial console: plain text, short.";
+// E2-Z6 G53, E2-Z13 (PC-0457): a message on another channel than the previous turn's (TurnInput::ch; none
+// before: Telegram, as the core says) carries its channel and reply form as one device note after it, past
+// the cache point, so switching channels never re-renders the cached system part.
+inline constexpr char kChannelWeb[] =
+    "[device] This message came from the device's web chat: Markdown renders; keep replies short.";
+inline constexpr char kChannelVoice[] =
+    "[device] This message came by hold-to-talk: the reply shows on the screen and is spoken when voice replies "
+    "are on; plain short sentences, no Markdown.";
+inline constexpr char kChannelConsole[] = "[device] This message came from the device's serial console: plain text, short.";
+inline constexpr char kChannelTelegram[] = "[device] This message came over Telegram: short and plain.";
 // E2-Z6 G52 (PC-0380): the Voice replies setting (store::ttsEnabled), engine 1's reply-channel rule in short
 // form; each sentence only when the tools it names are callable.
 inline constexpr char kVoiceOn[] =

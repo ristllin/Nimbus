@@ -55,7 +55,6 @@ struct RequestFacts {
   std::string recentFiles;     // tx::recentFilesList
   std::vector<std::string> toolServersWaiting;   // the owner's tool servers not yet approved (owner's turn only)
   std::string timeZone;        // IANA name ("Europe/London"); "" when not set
-  std::string channel = "tg";  // the turn's channel (TurnInput::ch: tg, web, voice, console); G53
   // E2-Z6 G52: the Voice replies setting (Unknown: not told, no sentence).
   enum class Voice : uint8_t { Unknown = 0, Off, On };
   Voice voice = Voice::Unknown;
