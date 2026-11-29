@@ -3,9 +3,11 @@
 #include <string>
 
 #include "nimbus/orch/path_rules.h"   // storePathFor, pathRuleFor - engine 2's path rule
+#include "nimbus/orch/tool_gates.h"   // kGatedTools - engine 1's image gate line (G97)
 
 #ifdef ARDUINO
 #include "../sfx/music.h"        // playTool, pauseTool, stopTool - media.*
+#include "adapters/image_gen.h"   // imagegen::available - the image gate (G97)
 #include "files_subsystem.h"     // statTool, shareTool, fetchTool, imageTool
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope
 #include "pdf_tool.h"            // writeTool - files.pdf
@@ -26,9 +28,9 @@ struct Decl {
   const char* schema;
 };
 const Decl kImage = {
-    "Generate an image from a text prompt (needs an OpenAI key) and store it as a PNG; path (project/name) is "
-    "optional. Returns the stored path.",
-    R"({"type":"object","properties":{"prompt":{"type":"string"},"path":{"type":"string"},"size":{"type":"string"},"quality":{"type":"string","enum":["low","medium","high"]}},"required":["prompt"]})"};
+    "Generate an image from a text prompt (needs an OpenAI key) and store it as a PNG; path (project/name) and "
+    "model are optional, describe true also says what it shows. Returns the stored path.",
+    R"({"type":"object","properties":{"prompt":{"type":"string"},"path":{"type":"string"},"size":{"type":"string"},"quality":{"type":"string","enum":["low","medium","high"]},"model":{"type":"string"},"describe":{"type":"boolean"}},"required":["prompt"]})"};
 const Decl kPdf = {
     "Write a PDF at path (project/name) from a title and text in light Markdown (# headings, - bullets, | table "
     "| rows |); text and tables only. Returns the stored path.",
@@ -55,6 +57,7 @@ const Decl kList = {"List the card's /music tracks and the player's state.",
 namespace tool_results {
 const char kNotAPath[] = " is not a path (project/name)";
 const char kReadOnly[] = " is read-only here";
+const char kPdfNoCard[] = "no SD card: the device cannot keep a PDF";   // engine 1's gate line (pdf_tool.cpp)
 // Engine 1's handlers name their own tools in a few lines; engine 2 names its tools.
 const char* const kNames[][2] = {
     {"files.list", "list_files"},
@@ -139,8 +142,10 @@ bool mapPdf(JsonObjectConst a, JsonDocument& o, std::string& err) {
 
 // The path is optional: without one engine 1 names the file from the prompt under images/.
 bool mapImage(JsonObjectConst a, JsonDocument& o, std::string& err) {
-  for (const char* k : {"prompt", "size", "quality"})
+  for (const char* k : {"prompt", "size", "quality", "model"})
     if (!str(a, k).empty()) o[k] = str(a, k);
+  static const char kDescribe[] = "describe";   // G97: engine 1's read-back
+  if (a[kDescribe].is<bool>()) o[kDescribe] = a[kDescribe].as<bool>();
   const std::string path = str(a, kPath);
   return path.empty() || splitPath(path, true, o, err);
 }
@@ -166,6 +171,9 @@ void registerTools(orch::ToolRegistry& reg, const OldHandlers& old) {
   if (old.pause) reg.add("media_pause", td::kPause.description, bound(old.pause, mapNone), td::kPause.schema);
   if (old.stop) reg.add("media_stop", td::kStop.description, bound(old.stop, mapNone), td::kStop.schema);
   if (old.list) reg.add("media_list", td::kList.description, bound(old.list, mapNone), td::kList.schema);
+  // G97: hidden while it cannot work, refused with engine 1's line (tool_gates.h, pdf_tool.cpp).
+  if (old.image && old.imageOpen) reg.setGate("image_generate", old.imageOpen, nimbus::orch::kGatedTools[1].refusal);
+  if (old.pdf && old.pdfOpen) reg.setGate("pdf_write", old.pdfOpen, tool_results::kPdfNoCard);
 }
 
 #ifdef ARDUINO
@@ -180,6 +188,8 @@ void registerDevice(orch::ToolRegistry& reg) {
   h.pause = music::pauseTool;
   h.stop = music::stopTool;
   h.list = music::listTool;
+  h.imageOpen = [] { return agent::imagegen::available(); };
+  h.pdfOpen = [] { return files::available(); };
   registerTools(reg, h);
 }
 #endif

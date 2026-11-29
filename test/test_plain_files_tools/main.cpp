@@ -203,6 +203,68 @@ void test_media_list_reaches_media_list() {
   TEST_ASSERT_TRUE(has(r.resultBody(), "song.wav"));
 }
 
+// Lane E2-Z5 G97: engine 1 hid image generation with no image key and the PDF writer with no card (live
+// gates: listed the moment they can work); image_generate keeps engine 1's model and describe.
+void test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_and_model() {
+  bool key = false, card = false;
+  Fakes f;
+  pf::OldHandlers h = f.all();
+  h.imageOpen = [&key] { return key; };
+  h.pdfOpen = [&card] { return card; };
+  orch::ToolRegistry reg;
+  pf::registerTools(reg, h);
+  auto listed = [&reg](const char* n) {
+    for (const orch::ToolInfo& t : reg.manifest())
+      if (t.name == n) return true;
+    return false;
+  };
+  TEST_ASSERT_FALSE(listed("image_generate"));
+  TEST_ASSERT_FALSE(listed("pdf_write"));
+  TEST_ASSERT_TRUE(listed("file_stat"));
+  const orch::Principal who;
+  JsonDocument a;
+  deserializeJson(a, R"({"prompt":"a cat","model":"gpt-image-1","describe":true})");
+  orch::ToolResult r = reg.dispatch("image_generate", a.as<JsonObjectConst>(), who);
+  TEST_ASSERT_FALSE(r.success);
+  TEST_ASSERT_TRUE_MESSAGE(has(r.error, "no OpenAI key"), r.error.c_str());
+  key = card = true;
+  TEST_ASSERT_TRUE(listed("image_generate"));
+  TEST_ASSERT_TRUE(listed("pdf_write"));
+  r = reg.dispatch("image_generate", a.as<JsonObjectConst>(), who);
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(f.got["image.generate"], "\"model\":\"gpt-image-1\""), f.got["image.generate"].c_str());
+  TEST_ASSERT_TRUE(has(f.got["image.generate"], "\"describe\":true"));
+}
+
+// Lane E2-Z5 G42: a send with ask true asks for the needs-you state after the turn (Deferred::Ask, which the
+// device raises for the owner only, as engine 1's ask); a send without it asks for nothing.
+void test_a_send_that_asks_defers_the_needs_you_state() {
+  orch::ToolRegistry reg;
+  agent::plainsend::SendDeps d;
+  d.inTurn = [] { return true; };
+  d.target = [](const std::string&, const orch::Principal&, bool) { return std::string("1001"); };
+  d.turnChat = [] { return std::string("1001"); };
+  d.voiceOn = [] { return true; };
+  d.speakerMuted = [] { return false; };
+  d.screen = [](const std::string&, std::string&) { return true; };
+  d.sendFile = [](const std::string&, const std::string&, const std::string&, const orch::Principal&, bool,
+                  const std::string&) { return agent::plainsend::FileSent::Queued; };
+  TEST_ASSERT_TRUE(agent::plainsend::registerSendTools(reg, d));
+  const orch::Principal who;
+  JsonDocument a;
+  deserializeJson(a, R"({"kind":"file","path":"notes/plan.md","ask":true})");
+  orch::ToolResult r = reg.dispatch("send", a.as<JsonObjectConst>(), who);
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  plain::Deferred k = plain::Deferred::None;
+  std::string arg;
+  TEST_ASSERT_TRUE(plain::deferredFromCode(r.code, k, arg));
+  TEST_ASSERT_TRUE(k == plain::Deferred::Ask);
+  deserializeJson(a, R"({"kind":"file","path":"notes/plan.md"})");
+  r = reg.dispatch("send", a.as<JsonObjectConst>(), who);
+  TEST_ASSERT_TRUE(r.success);
+  TEST_ASSERT_FALSE(plain::deferredFromCode(r.code, k, arg));
+}
+
 // The two lanes meet (E2-P-OUT1): the path image_generate returns is the path `send` kind file takes; the
 // image reaches the person only through send's own delivery (sendFile), never through this lane.
 void test_a_generated_image_path_is_accepted_by_send() {
@@ -246,5 +308,7 @@ int main() {
   RUN_TEST(test_media_stop_reaches_media_stop);
   RUN_TEST(test_media_list_reaches_media_list);
   RUN_TEST(test_a_generated_image_path_is_accepted_by_send);
+  RUN_TEST(test_a_send_that_asks_defers_the_needs_you_state);
+  RUN_TEST(test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_and_model);
   return UNITY_END();
 }

@@ -1,6 +1,8 @@
 #pragma once
 #include <ArduinoJson.h>
 
+#include <functional>
+
 #include "nimbus/orch/tool_registry.h"
 
 // tools_plain_files - engine 2's files_admin and media tools over engine 1's own handlers (lane E2-P-OUT2;
@@ -26,6 +28,10 @@ struct OldHandlers {
   nimbus::orch::ToolHandler pause;   // media.pause {}
   nimbus::orch::ToolHandler stop;    // media.stop {}
   nimbus::orch::ToolHandler list;    // media.list {}
+  // G97: engine 1's live gates (tool_gates.h, pdf_tool.cpp): image_generate only with an image key,
+  // pdf_write only with a card; null: ungated.
+  std::function<bool()> imageOpen;
+  std::function<bool()> pdfOpen;
 };
 
 // Register the engine-2 tools on `reg` over `old`. Their groups are the class table's

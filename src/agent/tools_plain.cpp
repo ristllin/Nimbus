@@ -76,6 +76,8 @@ void registerWebSearch(orch::ToolRegistry& reg) {
         return inner.dispatch(kOldSearch, args.as<ArduinoJson::JsonObjectConst>(), who);
       },
       agent::plain::declSchema(*decl, false));
+  // G97: hidden while no search key exists (engine 1's web.search gate), refused with the same line.
+  reg.setGate("web_search", searchKey, agent::plain::texts::tool_results::kWebSearchNoKey);
 }
 
 // The origin of a call: attended inside a person's turn, tainted when that turn ran web_search,
