@@ -9,6 +9,8 @@
 #include "fs_atomic.h"                       // agent::writeFileAtomic, flashMounted
 #include "memory_subsystem.h"                // the card lock, dataFs, haveSd
 #include "nimbus/fault.h"                    // FAULT sd_io
+#include "../sfx/sound_fx.h"                 // G41: the memory-saved cue
+#include "nimbus/harness/plain/cues.h"       // G41: memSavedCue
 #include "nimbus/harness/plain/request.h"    // toolDecl, declSchema
 #include "nimbus/harness/turn_memory.h"      // PsramFirstScope
 
@@ -148,7 +150,11 @@ void registerNote(nimbus::orch::ToolRegistry& reg, notes::OriginFn origin) {
       "note", decl->description,
       [from](ArduinoJson::JsonObjectConst args, const nimbus::orch::Principal& who) {
         const PsramFirstScope psram;
-        return notebook().call(args, who, from());
+        const notes::Origin origin = from();
+        nimbus::orch::ToolResult r = notebook().call(args, who, origin);
+        // G41: a note stored now (not one kept for approval) plays engine 1's "memory saved" cue.
+        if (agent::plain::memSavedCue(r.success, origin, args["op"] | "")) ::sfx::fire(nimbus::sfx::Ev::MemSaved);
+        return r;
       },
       agent::plain::declSchema(*decl, false));
 }
