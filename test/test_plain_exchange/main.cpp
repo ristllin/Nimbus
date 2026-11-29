@@ -740,7 +740,7 @@ static void test_z6_g34_a_fast_failure_retries_and_a_timeout_is_classed_timeout(
   TEST_ASSERT_TRUE(rig.out.err == ExchangeErr::Transport);
   TEST_ASSERT_EQUAL(3, (int)rig.out.requests);
   const std::string line = agent::plain::exchangeLine(ExchangeErr::Timeout, "anthropic", 0, "");
-  TEST_ASSERT_TRUE_MESSAGE(line.find("did not answer in time") != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(line.find("could not be reached") != std::string::npos, line.c_str());
   TEST_ASSERT_TRUE(agent::plain::switchesHost(ExchangeErr::Timeout, 0, ""));
   TEST_ASSERT_TRUE(agent::plain::fallbackClassOf(ExchangeErr::Timeout) == nimbus::orch::ErrorClass::Timeout);
   TEST_ASSERT_EQUAL_STRING("timeout", agent::plain::exchangeErrSlug(ExchangeErr::Timeout));

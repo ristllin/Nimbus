@@ -1,10 +1,10 @@
 # Engine-2 request composition on the synthetic Lumi-state fixture (test/test_plain_request).
 # Generated: GOLDEN_UPDATE=1 pio test -e native -f test_plain_request; do not edit.
 # Gate: tools/release_gate/check_plain_ceilings.py.
-measure role=owner host=120s core=1605 index=455 notes=5075 system=6682 digests=6723 tools=14 tools_bytes=5313 longest_description=228
-measure role=owner host=60s core=1605 index=455 notes=5075 system=6682 digests=6723 tools=14 tools_bytes=5312 longest_description=228
-measure role=member host=120s core=1585 index=477 notes=1038 system=2625 digests=6723 tools=14 tools_bytes=5313 longest_description=228
-measure role=member host=60s core=1585 index=477 notes=1038 system=2625 digests=6723 tools=14 tools_bytes=5312 longest_description=228
+measure role=owner host=120s core=1675 index=449 notes=5075 system=6752 digests=6723 tools=14 tools_bytes=5313 longest_description=228
+measure role=owner host=60s core=1675 index=449 notes=5075 system=6752 digests=6723 tools=14 tools_bytes=5312 longest_description=228
+measure role=member host=120s core=1655 index=455 notes=1038 system=2695 digests=6723 tools=14 tools_bytes=5313 longest_description=228
+measure role=member host=60s core=1655 index=455 notes=1038 system=2695 digests=6723 tools=14 tools_bytes=5312 longest_description=228
 measure role=guest host=120s core=1491 index=250 notes=1038 system=2531 digests=6723 tools=7 tools_bytes=2169 longest_description=222
 measure role=guest host=60s core=1491 index=250 notes=1038 system=2531 digests=6723 tools=7 tools_bytes=2169 longest_description=222
 == core (owner, 120s, claude-sonnet-5-5, Europe/London)
@@ -31,6 +31,7 @@ people: who may use the device (admin only)
 models: the providers' model lists
 docs: the device's own documentation
 skills: save, list and delete skills (how-tos)
+memory: open questions; fix, pin, delete or restore an earlier memory
 == notes (first 400 B)
 Skills (read_file to open):
 skills/skill-0.md: when the person plans thing number 0

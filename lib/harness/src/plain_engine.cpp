@@ -325,8 +325,9 @@ class TurnRun {
     namespace dn = texts::device_notes;
     const bool person = h.source == tx::HitSource::Person || h.source == tx::HitSource::OldPerson;
     const int64_t local = (int64_t)h.t + (int64_t)(h.hasTz ? h.tzMinutes : t_.tz) * 60;
-    std::string l = "- " + (h.t ? nimbus::orch::isoDate((uint32_t)local) : std::string("?")) +
-                    (person ? dn::kRecallPerson : dn::kRecallAssistant) + h.excerpt;
+    namespace tr = texts::tool_results;
+    std::string l = "- " + (h.t ? nimbus::orch::isoDate((uint32_t)local) : std::string("?")) + " " +
+                    (person ? tr::kSrcPerson : tr::kSrcAssistant) + dn::kReasonSep + h.excerpt;
     if (l.size() > kRecallLineBytes) {
       size_t n = kRecallLineBytes;
       while (n > 0 && (static_cast<unsigned char>(l[n]) & 0xC0) == 0x80) n--;
@@ -362,7 +363,7 @@ class TurnRun {
       if (n == 1) break;
     }
     if (lines.empty()) return;
-    std::string x = texts::device_notes::kRecallOpen;
+    std::string x = texts::tool_results::kRecallOpen;
     for (const std::string& l : lines) x += "\n" + l;
     event("recall:" + std::to_string(lines.size()));
     (void)note(x, tx::NoteClass::Notice);

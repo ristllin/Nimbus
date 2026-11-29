@@ -134,16 +134,17 @@ const char* groupWords(const char* group) {
 }
 
 // E2-Z6 G53: the identity and reply form for the turn's channel; Telegram (and an unknown slug) as before.
-void identityFor(const RequestFacts& f, const char*& identity, const char*& form) {
+void identityFor(const RequestFacts& f, std::string& identity, const char*& form) {
   const bool owner = f.admin && f.turn->who->owner;
   form = f.channel == "web" ? core::kReplyWeb : f.channel == "voice" ? core::kReplyVoice
        : f.channel == "console" ? core::kReplyConsole : nullptr;
-  if (!form) {
-    identity = owner ? core::kIdentityOwner : core::kIdentityMember;
-    form = core::kReplyForm;
+  identity = owner ? core::kIdentityOwner : core::kIdentityMember;
+  if (form) {
+    identity += core::kIdentityEnd;
     return;
   }
-  identity = owner ? core::kIdentityOwnerAny : core::kIdentityMemberAny;
+  identity += owner ? core::kOwnerOverTelegram : core::kMemberOverTelegram;
+  form = core::kReplyForm;
 }
 
 std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
@@ -153,7 +154,8 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
     for (const std::string& s : sentences) p.add(s);
     addPara(out, p.text);
   };
-  const char *identity = nullptr, *form = nullptr;
+  std::string identity;
+  const char* form = nullptr;
   identityFor(f, identity, form);
   para({identity, form});
   if (f.voice == RequestFacts::Voice::On) para({core::kVoiceOn});   // G52: each sentence only when callable

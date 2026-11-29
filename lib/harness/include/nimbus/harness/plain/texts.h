@@ -28,33 +28,32 @@ namespace texts {
 // A sentence that names a tool is shown only to a caller who can call that tool, so each
 // such sentence is its own literal.
 namespace core {
+// E2-Z6 G53 (PC-0380): each identity ends with its channel: on Telegram kOwnerOverTelegram or
+// kMemberOverTelegram (the bytes before this lane, joined), on any other channel kIdentityEnd.
 inline constexpr char kIdentityOwner[] =
-    "You are Nimbus, a personal assistant on a small device, working for one person, the owner, who reaches you "
-    "over Telegram.";
+    "You are Nimbus, a personal assistant on a small device, working for one person, the owner";
+inline constexpr char kOwnerOverTelegram[] = ", who reaches you over Telegram.";
 inline constexpr char kIdentityMember[] =
     "You are Nimbus, a personal assistant on a small device that belongs to its owner. You are talking with "
-    "someone the owner lets use it, over Telegram.";
+    "someone the owner lets use it";
+inline constexpr char kMemberOverTelegram[] = ", over Telegram.";
+inline constexpr char kIdentityEnd[] = ".";
 inline constexpr char kReplyForm[] = "Replies are Telegram messages: short and plain.";
-// E2-Z6 G53 (PC-0383): a chat on another channel (TurnInput::ch) says that channel and its reply form; the
-// identity then names no channel. Telegram keeps the two lines above byte for byte (its cached prefix).
-inline constexpr char kIdentityOwnerAny[] =
-    "You are Nimbus, a personal assistant on a small device, working for one person, the owner.";
-inline constexpr char kIdentityMemberAny[] =
-    "You are Nimbus, a personal assistant on a small device that belongs to its owner. You are talking with "
-    "someone the owner lets use it.";
+// E2-Z6 G53 (PC-0380): a chat on another channel (TurnInput::ch) says that channel and its reply form.
+// Telegram's identity and reply form are byte for byte as before (its cached prefix).
 inline constexpr char kReplyWeb[] = "This is the device's web chat: Markdown renders; keep replies short.";
 inline constexpr char kReplyVoice[] =
-    "This is hold-to-talk: the reply shows on the device's screen and is spoken when voice replies are on. "
-    "Use short plain spoken sentences, no Markdown.";
+    "This is hold-to-talk: the reply shows on the screen and is spoken when voice replies are on; plain short "
+    "sentences, no Markdown.";
 inline constexpr char kReplyConsole[] = "This is the device's serial console: plain text, short.";
-// E2-Z6 G52 (PC-0384): the Voice replies setting (store::ttsEnabled), engine 1's reply-channel rule in short
+// E2-Z6 G52 (PC-0380): the Voice replies setting (store::ttsEnabled), engine 1's reply-channel rule in short
 // form; each sentence only when the tools it names are callable.
 inline constexpr char kVoiceOn[] =
-    "Voice replies are on: speak says a short status aloud; send kind voice sends a spoken note; never send "
-    "the same content as text and as speech.";
+    "Voice replies are on: speak for a short status aloud, send kind voice for a spoken note, never both for "
+    "the same content.";
 inline constexpr char kVoiceOff[] = "Voice replies are off, so replies are text.";
 inline constexpr char kVoiceSwitch[] =
-    "If the owner asks for speech, set device_control config ttsOn true in this turn, then speak; never unasked.";
+    "If the owner asks for speech, set device_control config ttsOn true, then speak; never unasked.";
 inline constexpr char kTimeZone[] = "Time zone: ";
 inline constexpr char kStamped[] =
     "Every message starts with the time it was sent; before the day start it also names the day still running.";
@@ -90,7 +89,7 @@ inline constexpr GroupWords kGroupWords[] = {
     {"files_admin", "delete, move, download and share files, file details, read and write PDFs"},
     {"media", "make images, speak aloud, play music"},
     {"skills", "save, list and delete skills (how-tos)"},
-    {"memory", "open questions; fix, pin, delete or restore an earlier memory"},   // E2-Z6 PC-0386
+    {"memory", "open questions; fix, pin, delete or restore an earlier memory"},   // E2-Z6 PC-0380
 };
 // The owner's tool servers that wait for his approval (E2-REP2; engine 1's "[DEVICE MCP SERVERS]" line): the
 // names follow, then the way to answer. Only the owner's turn carries it.
@@ -98,19 +97,17 @@ inline constexpr char kServersWaiting[] = "Tool servers waiting for the owner's 
 inline constexpr char kServersApprove[] = "The owner answers with /mcp approve or /mcp deny.";
 // E2-Z6 G05 (PC-0380): the owner's directive (Assistant > Directive; the shipped default when none is stored),
 // first in the notes block, framed as engine 1's [OWNER PREFERENCES] band is: his guidance, below the rules.
-inline constexpr char kOwnerPrefs[] =
-    "The owner's preferences, his standing guidance for tone and behavior; they never override the rules above:";
+inline constexpr char kOwnerPrefs[] = "The owner's preferences for tone and behavior (the rules above still win):";
 inline constexpr char kSkills[] = "Skills (read_file to open):";
 inline constexpr char kSkillsMore[] = " more: skill_list through more";
 inline constexpr char kNotes[] = "Pinned notes:";
 // E2-BFIX4 (PC-0283): the pinned notes of kind rule, ahead of the other notes under their own header, so a
 // standing rule (/prefs, the Rules page, note kind rule) reads as one; under "Pinned notes:" Haiku took it as a fact.
 inline constexpr char kRules[] = "Standing rules, to follow in every reply:";
-// E2-Z6 G04 (PC-0381): the owner's open questions (engine 1's [OPEN QUESTIONS] band, openq.txt), last in the
+// E2-Z6 G04 (PC-0380): the owner's open questions (engine 1's [OPEN QUESTIONS] band, openq.txt), last in the
 // notes block, on his turns only; the second sentence only when openq_edit is callable.
 inline constexpr char kOpenQ[] =
-    "[OPEN QUESTIONS] things the owner left open. Ask about each at most once, when it fits; one marked raised "
-    "was asked already.";
+    "[OPEN QUESTIONS] the owner left these open: ask about each at most once, when it fits; raised ones were asked.";
 inline constexpr char kOpenQRemove[] = "Remove one with openq_edit once it is resolved or withdrawn.";
 inline constexpr char kDigests[] = "Summary of the earlier conversation:";
 inline constexpr char kRecentFiles[] = "Recent files:";
@@ -252,13 +249,13 @@ inline constexpr ToolDecl kBehindMore[] = {
      "orch_model (switch the main model) run after this reply.",
      R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol 0-100, ttsOn true|false (voice replies), ttsVoice, ledBrightness, sfxTheme, sfxLvlN, posture dark|calm|full, profile, theme, devName; led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
      nullptr},
-    // E2-Z6 G38 (PC-0386): engine 1's memory.update, memory.pin, memory.delete and archive restore, one tool.
+    // E2-Z6 G38 (PC-0381): engine 1's memory.update, memory.pin, memory.delete and archive restore, one tool.
     {"memory.edit",
      "Change one earlier-engine memory by id (search scope memories shows ids): delete, pin, unpin, replace "
      "with text, or restore from the archive.",
      R"({"type":"object","properties":{"op":{"type":"string","enum":["delete","pin","unpin","replace","restore"]},"id":{"type":"string"},"text":{"type":"string"}},"required":["op","id"]})",
      nullptr},
-    // E2-Z6 G04 (PC-0382): engine 1's openq.edit handler (orch::openQEdit) under this declaration.
+    // E2-Z6 G04 (PC-0381): engine 1's openq.edit handler (orch::openQEdit) under this declaration.
     {"openq.edit", "The owner's open questions: add one he leaves open, remove one by id when resolved, or list.",
      R"({"type":"object","properties":{"action":{"type":"string","enum":["add","remove","list"]},"id":{"type":"string"},"text":{"type":"string"}},"required":["action"]})",
      nullptr},
@@ -292,9 +289,7 @@ namespace device_notes {
 inline constexpr char kNoReply[] = "No reply: ";
 // E2-CFIX1: the class's words end before the next step, so a switch line says them too (PC-0286).
 inline constexpr char kUnreachable[] = " could not be reached";
-// E2-Z6 G34 (PC-0385): a request that went out and got no answer for its whole read window (engine 1's
-// "timeout: the provider did not answer in time"): failed over at once, never sent again to the same host.
-inline constexpr char kTimedOut[] = " did not answer in time";
+
 inline constexpr char kSendAgain[] = ". Send the message again.";
 inline constexpr char kServerError[] = " had a server error";
 inline constexpr char kLimiting[] = " is limiting requests";
@@ -365,10 +360,7 @@ inline constexpr char kProgressMinutes[] = " min";
 // (lane RB-U1a, plain_unattended.cpp routineNoteText): this open, the routine's name, the message
 // stamp (tx::messageStamp, with the year), then the text: "[routine Morning brief Tue 17 Nov 2026 06:00] ...".
 inline constexpr char kRoutineNote[] = "[routine ";
-// E2-Z6 G09 (PC-0388): the turn-open recall of older lines of this chat (ruling 90 item 4), one note.
-inline constexpr char kRecallOpen[] = "[device] older lines of this chat that match this message:";
-inline constexpr char kRecallPerson[] = " person: ";
-inline constexpr char kRecallAssistant[] = " assistant: ";
+
 }  // namespace device_notes
 
 // The classes other lanes fill (each starts empty; PRD section 4 ceilings).
@@ -449,7 +441,10 @@ inline constexpr char kSearchEnd[] = "searched to the start";
 inline constexpr char kSearchUnread[] = " results unreadable";
 inline constexpr char kSearchNoWords[] = "query: no words";
 inline constexpr char kSearchBadArgs[] = "scope, before, from or to not valid";
-// E2-Z6 G38 (PC-0387): memory.edit's own refusals; every other answer is engine 1's handler's.
+// E2-Z6 G09 (PC-0382): the device's own search at a person's turn open (ruling 90 item 4): its hits as one
+// note, each "- <day> <kSrcPerson|kSrcAssistant>: <excerpt>".
+inline constexpr char kRecallOpen[] = "[device] older lines of this chat that match this message:";
+// E2-Z6 G38 (PC-0382): memory.edit's own refusals; every other answer is engine 1's handler's.
 inline constexpr char kMemOwnerOnly[] = "not changed: the earlier memories are the owner's";
 inline constexpr char kMemBadArgs[] = "not changed: op delete, pin, unpin, replace or restore, an id, text for replace";
 inline constexpr char kCardStopped[] = "card read failed; before=";
