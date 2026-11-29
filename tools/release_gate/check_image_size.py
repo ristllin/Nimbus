@@ -464,6 +464,9 @@ def check_allowance(
     """
     with open(baseline_path, encoding="utf-8") as fh:
         baseline = json.load(fh)
+    # The tree whose platformio.ini names the engines: build_dir is <root>/.pio/build.
+    root = os.path.dirname(os.path.dirname(os.path.abspath(build_dir)))
+    root = root if os.path.isfile(os.path.join(root, "platformio.ini")) else None
     required = baseline.get("required_envs")
     budget, fails = load_budget(budget_dir, lane)
     usable = None if fails else budget  # a malformed file grants nothing
@@ -487,7 +490,7 @@ def check_allowance(
         except (OSError, ValueError) as e:
             fails.append(f"{env}: {e}")
             continue
-        line, fail = judge_env(env, now, base, env_allowance(env, usable), lane, budget is not None)
+        line, fail = judge_env(env, now, base, env_allowance(env, usable, root), lane, budget is not None)
         lines.append(line)
         if fail:
             fails.append(fail)

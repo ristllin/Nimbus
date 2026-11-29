@@ -583,7 +583,8 @@ PRODUCT_INI = INI + "".join(
 
 @pytest.mark.parametrize("env", gate.PRODUCT_ENVS)
 def test_counter_a_product_image_under_the_release_floor_fails(tmp_path, env):
-    root, fw = make_root(tmp_path, ini=PRODUCT_INI, images={env: SLOT - gate.release_floor(env) + 1})
+    floor = gate.RELEASE_FLOOR_BYTES if env.endswith("-e2") else gate.ENGINE1_FLOOR_BYTES  # PRODUCT_INI's engines
+    root, fw = make_root(tmp_path, ini=PRODUCT_INI, images={env: SLOT - floor + 1})
     ok, _, fails, _ = run_gate(root, fw)
     assert not ok
     assert any(env in f and "release floor" in f for f in fails)

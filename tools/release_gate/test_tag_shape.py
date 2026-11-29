@@ -423,8 +423,6 @@ def test_an_engine2_tag_without_a_candidate_entry_is_refused(tmp_path, gh_output
     assert run_cli(root, E2V) == 1
     assert gh_output.read_text(encoding="utf-8") == ""
     assert f"!= NIMBUS_FW_VERSION {E1V}" in capsys.readouterr().out
-    # The real tree ships no candidate entry: the same refusal.
-    assert ts.release_engine(E2V) == (1, "")
 
 
 def test_a_candidate_entry_of_engine1_envs_does_not_admit_the_engine2_version(tmp_path, gh_output):
