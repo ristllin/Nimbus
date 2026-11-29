@@ -50,9 +50,26 @@ void addRows(ArduinoJson::JsonArray items) {
     o["state"] = "pending";
     o["origin"] = "note";
   }
+  // The owner's own notes (lane E2-Z3, G36): what rides every request and the unpinned shelf, each removable.
+  for (const plain::HeldRow& r : s_web.noteRows(notesdev::notebook(), owner())) {
+    ArduinoJson::JsonObject o = items.add<ArduinoJson::JsonObject>();
+    o["id"] = r.id;
+    o["text"] = r.text;
+    o["state"] = "active";
+    o["origin"] = "note";
+  }
 }
 
 bool actOnRow(const std::string& action, const std::string& id, std::string& message) {
+  if (plain::HeldNoteWeb::isNoteRow(id)) {   // one of the owner's notes (G36): remove only
+    if (action != "remove") {
+      message = "A note can be removed here, or changed in chat.";
+      return true;
+    }
+    message = s_web.queue(false, id) ? "Sent. The device removes it on its next turn; the row shows its answer."
+                                     : "Too many answers are waiting. Try again in a moment.";
+    return true;
+  }
   if (!plain::HeldNoteWeb::isRow(id)) return false;
   if (action != "approve" && action != "remove") {
     message = "A held note can be approved or removed.";

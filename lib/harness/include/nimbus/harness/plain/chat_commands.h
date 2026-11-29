@@ -247,6 +247,58 @@ inline bool heldNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch
   return true;
 }
 
+// ---- the owner's notes (lane E2-Z3, G36) ----------------------------------------------------------
+// The notes engine 2 keeps for the owner, as he reads them in /prefs and on the Rules page: the pinned
+// ones (in every reply) from the pinned block, then the unpinned shelf (found by search). Device copy.
+struct OwnerNote {
+  bool pinned = false;
+  nimbus::orch::notes::Note note;
+};
+inline std::vector<OwnerNote> ownerNotes(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner) {
+  std::vector<OwnerNote> out;
+  const std::string block = nb.pinnedBlock(owner);
+  for (size_t a = 0; a < block.size();) {
+    size_t e = block.find('\n', a);
+    if (e == std::string::npos) e = block.size();
+    OwnerNote n;
+    n.pinned = true;
+    if (nimbus::orch::notes::parseLine(block.substr(a, e - a), n.note)) out.push_back(n);
+    a = e + 1;
+  }
+  std::vector<nimbus::orch::notes::Note> more;
+  if (nb.unpinned(owner, more))
+    for (const auto& m : more) out.push_back({false, m});
+  return out;
+}
+
+// The owner's notes as a short list; "" with none.
+inline std::string ownerNotesText(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner) {
+  const std::vector<OwnerNote> all = ownerNotes(nb, owner);
+  if (all.empty()) return std::string();
+  std::string pinned, more;
+  for (const OwnerNote& n : all) (n.pinned ? pinned : more) += "\n" + nimbus::orch::notes::formatLine(n.note);
+  std::string out;
+  if (!pinned.empty()) out += "Your notes in every reply:" + pinned;
+  if (!more.empty()) out += (out.empty() ? "" : "\n\n") + std::string("Your notes kept for search:") + more;
+  return out + "\nRemove one with /prefs remove note <key>.";
+}
+
+// "remove note <key>": the owner removes one of his notes, as an attended call of the note tool.
+// False: `args` is not one.
+inline bool ownerNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner,
+                            const std::string& args, std::string& reply) {
+  if (args.rfind("remove note ", 0) != 0) return false;
+  std::string key = args.substr(12);
+  while (!key.empty() && key.back() == ' ') key.pop_back();
+  ArduinoJson::JsonDocument a;
+  a["op"] = "remove";
+  a["key"] = key;
+  const nimbus::orch::ToolResult r =
+      nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended);
+  reply = r.success ? "Removed note " + key + ". It is gone from the next reply." : "Not changed: " + r.error;
+  return true;
+}
+
 // ---- /prefs ----------------------------------------------------------------------------------
 // Engine 1's /prefs over the rules file, plus the held notes: listed with the rules, answered with
 // approve note / deny note. The device copies the rules into the notes after a change.
@@ -254,8 +306,11 @@ inline std::string prefsCommandPlain(const nimbus::orch::PrefsToolContext& ctx, 
                                      const nimbus::orch::Principal& owner, const std::string& args) {
   std::string reply;
   if (heldNoteAnswer(nb, owner, args, reply)) return reply;
+  if (ownerNoteAnswer(nb, owner, args, reply)) return reply;   // G36
   reply = nimbus::orch::prefsCommand(ctx, args);
   if (!args.empty() && args != "list") return reply;
+  const std::string notes = ownerNotesText(nb, owner);
+  if (!notes.empty()) reply += "\n\n" + notes;
   const std::string held = heldNotesText(nb, owner);
   return held.empty() ? reply : reply + "\n\n" + held;
 }
@@ -278,6 +333,25 @@ class HeldNoteWeb {
  public:
   static constexpr const char* kPrefix = "note-";
   static bool isRow(const std::string& id) { return id.rfind(kPrefix, 0) == 0; }
+  // The owner's own notes (G36): "pin-<key>" (in every reply) and "more-<key>" (kept for search).
+  static bool isNoteRow(const std::string& id) { return id.rfind("pin-", 0) == 0 || id.rfind("more-", 0) == 0; }
+
+  // One active row per note of the owner; a remove sent from the page says so until it is applied.
+  std::vector<HeldRow> noteRows(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner) {
+    std::vector<HeldRow> out;
+    for (const OwnerNote& n : ownerNotes(nb, owner)) {
+      HeldRow r;
+      r.id = (n.pinned ? "pin-" : "more-") + n.note.key;
+      r.text = (n.pinned ? "Note in every reply: " : "Note kept for search: ") + nimbus::orch::notes::formatLine(n.note);
+      std::lock_guard<std::mutex> g(mu_);
+      auto it = sent_.find(r.id);
+      if (it != sent_.end())
+        r.text += it->second.empty() ? " (your answer is sent; the device has not applied it yet)"
+                                     : " (" + it->second + ")";
+      out.push_back(r);
+    }
+    return out;
+  }
 
   std::vector<HeldRow> rows(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner,
                             const std::vector<HeldMember>& members) {
@@ -307,12 +381,16 @@ class HeldNoteWeb {
     }
     std::vector<std::string> refused;
     for (const Answer& a : run) {
-      std::string chat, id;
-      split(a.row, chat, id);
-      const nimbus::orch::Principal who =
-          chat.empty() ? owner : nimbus::orch::principalForRole(chat, nimbus::orch::Role::User);
       std::string reply;
-      (void)heldNoteAnswer(nb, who, (a.approve ? "approve note " : "deny note ") + id, reply);
+      if (isNoteRow(a.row)) {   // the owner removes one of his notes (G36)
+        (void)ownerNoteAnswer(nb, owner, "remove note " + a.row.substr(a.row.find('-') + 1), reply);
+      } else {
+        std::string chat, id;
+        split(a.row, chat, id);
+        const nimbus::orch::Principal who =
+            chat.empty() ? owner : nimbus::orch::principalForRole(chat, nimbus::orch::Role::User);
+        (void)heldNoteAnswer(nb, who, (a.approve ? "approve note " : "deny note ") + id, reply);
+      }
       std::lock_guard<std::mutex> g(mu_);
       if (reply.rfind("Not changed", 0) == 0) {
         sent_[a.row] = reply;   // the row stays and says why

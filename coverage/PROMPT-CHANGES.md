@@ -235,6 +235,15 @@ is absent and the store holds something. The words are headings over the owner's
 reads them only by opening the file. POST /api/mem/scratchpad on engine 2 answers 410 "The scratchpad is the earlier
 engine's only. It was exported to export-pre-v2/scratchpad.md." (src/net/web_memory.cpp; for the person at the page).
 
+PC-0344 (lane E2-Z3, gap G36; owner-facing device copy, outside the catalog: chat_commands.h ownerNotesText,
+ownerNoteAnswer, HeldNoteWeb::noteRows, src/agent/tools_plain_skills.cpp, src/agent/commands_plain.cpp /help): /prefs
+lists the owner's notes after the rules, "Your notes in every reply:" then "Your notes kept for search:", one "key: value"
+or "key [rule]: value" line each, ending "Remove one with /prefs remove note <key>."; "/prefs remove note <key>" answers
+"Removed note <key>. It is gone from the next reply." or "Not changed: <the note tool's error>". The Rules page shows one
+row per note, "Note in every reply: <line>" or "Note kept for search: <line>", with Remove (queued, applied on tg_poll:
+"Sent. The device removes it on its next turn; the row shows its answer."; any other action: "A note can be removed here,
+or changed in chat."). /help adds "/prefs remove note <key> - remove one of your notes". Never sent to a model.
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d

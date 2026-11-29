@@ -366,6 +366,59 @@ static void test_the_rules_page_lists_members_notes_and_never_says_approved_befo
   TEST_ASSERT_EQUAL(0, (int)web.rows(nb, owner, members).size());
 }
 
+// Lane E2-Z3 (G36): the owner sees the notes engine 2 keeps (the pinned ones that ride every request and
+// the unpinned shelf) in /prefs and on the Rules page, and removes one with "/prefs remove note <key>" or the
+// page's remove (queued, applied on the notes' only writer); the pinned block no longer holds it after.
+static void test_the_owner_lists_and_removes_his_notes() {
+  PerPersonNotes io;
+  nimbus::orch::notes::Notebook nb(io);
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  auto set = [&](const char* key, const char* value, bool pin) {
+    ArduinoJson::JsonDocument a;
+    a["op"] = "set";
+    a["key"] = key;
+    a["value"] = value;
+    a["pin"] = pin;
+    return nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success;
+  };
+  TEST_ASSERT_TRUE(set("tea", "green, no sugar", true));
+  TEST_ASSERT_TRUE(set("bike", "the blue one", false));
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("tea") != std::string::npos);
+  // /prefs lists both shelves and says how to remove one.
+  const std::string text = plain::ownerNotesText(nb, owner);
+  TEST_ASSERT_TRUE(text.find("tea: green, no sugar") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("bike: the blue one") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("/prefs remove note <key>") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("tea") < text.find("bike"));   // the pinned shelf first
+  // The Rules page: one active row per note.
+  plain::HeldNoteWeb web;
+  auto rows = web.noteRows(nb, owner);
+  TEST_ASSERT_EQUAL(2, (int)rows.size());
+  TEST_ASSERT_TRUE(listed(rows, "pin-tea", "green, no sugar"));
+  TEST_ASSERT_TRUE(listed(rows, "more-bike", "the blue one"));
+  TEST_ASSERT_TRUE(plain::HeldNoteWeb::isNoteRow("pin-tea") && plain::HeldNoteWeb::isNoteRow("more-bike"));
+  TEST_ASSERT_FALSE(plain::HeldNoteWeb::isNoteRow("note-p1"));
+  // /prefs remove note: the pinned block no longer holds it.
+  std::string reply;
+  TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note tea", reply));
+  TEST_ASSERT_TRUE_MESSAGE(reply.find("Removed") == 0, reply.c_str());
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("tea") == std::string::npos);
+  TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note tea", reply));
+  TEST_ASSERT_TRUE_MESSAGE(reply.find("Not changed") == 0, reply.c_str());
+  TEST_ASSERT_FALSE(plain::ownerNoteAnswer(nb, owner, "add always tea", reply));
+  // The page's remove: sent until the device applied it, then gone.
+  TEST_ASSERT_TRUE(web.queue(false, "more-bike"));
+  TEST_ASSERT_TRUE(listed(web.noteRows(nb, owner), "more-bike", "has not applied it yet"));
+  TEST_ASSERT_TRUE(web.pump(nb, owner).empty());
+  TEST_ASSERT_EQUAL(0, (int)web.noteRows(nb, owner).size());
+  std::vector<nimbus::orch::notes::Note> more;
+  TEST_ASSERT_TRUE(nb.unpinned(owner, more));
+  TEST_ASSERT_EQUAL(0, (int)more.size());
+  // A refused page remove stays on the row and is returned (the owner is told).
+  TEST_ASSERT_TRUE(web.queue(false, "pin-nosuch"));
+  TEST_ASSERT_EQUAL(1, (int)web.pump(nb, owner).size());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_verb_of_the_table_has_its_route);
@@ -380,5 +433,6 @@ int main(int, char**) {
   RUN_TEST(test_remind_replies_are_engine_1s);
   RUN_TEST(test_the_upkeep_routine_is_hidden_on_engine_2);
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
+  RUN_TEST(test_the_owner_lists_and_removes_his_notes);
   return UNITY_END();
 }

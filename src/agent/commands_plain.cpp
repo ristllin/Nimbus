@@ -221,6 +221,7 @@ const HelpLine kHelpLines[] = {
     {"skill", "/skill auto on|off - may the assistant approve its own skill changes"},
     {"prefs", "/prefs - list your standing rules; /prefs add <rule> saves one"},
     {"prefs", "/prefs approve|deny note <id> - decide on a note kept for your approval"},
+    {"prefs", "/prefs remove note <key> - remove one of your notes"},
     {"usage", "/usage - this month's spending, limits and what is paused"},
     {"budget", "/budget <provider|all> <USD> - change a monthly limit (asks you to confirm)"},
     {"model", "/model - which provider and model the assistant uses, and what is paused"},
