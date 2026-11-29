@@ -73,6 +73,9 @@
 #include "orch_persist.h"       // FlashJournalStore - the sub-agent journal (lane E2-P-SUB)
 #include "nimbus/harness/plain/agents.h"   // the agent tools and the report turn (lane E2-P-SUB)
 #include "nimbus/orch/connector_grant.h"   // ConnectorGrantScope - a report turn's built-ins only (G10)
+#include "nimbus/harness/plain/guards.h"   // kStuckArcMs - the stuck-turn reaper (G107)
+#include "adapters/adapter_factory.h"      // backendHue - a sub-agent's ring colour (G40)
+#include "../sfx/sound_fx.h"               // the spawn sound (G40)
 #include "nimbus/orch/model_choices.h"     // effectiveModelChoices - a job's model (lane E2-P-SUB)
 #include "nimbus/orch/model_selectable.h"  // PickRole
 #include "adapters/image_vision.h"   // the photo set the Telegram intake keeps (R1)
@@ -157,6 +160,10 @@ constexpr const char* kReadingUnreadLine =
     "The device is reading the earlier conversation in, and its list of waiting messages could not be read from "
     "the card. This message is not kept: send it again in a few minutes.";
 constexpr const char* kNoStartLine = "The new engine could not start for this chat. Restart the device and try again.";
+// G11 (ruling 130 item 4): engine 1's answer to a revoked person or a stranger on a public-mode device (compose.cpp
+// speakerLine: no access, contact the owner), sent by the device itself: no model turn, no paid request.
+constexpr const char* kNoAccessLine =
+    "You don't have access to this assistant. Contact the owner if you think this is a mistake.";
 // Lane E2-FIX3 (ruling 116): the true cause and the owner's way out of each refusal below.
 constexpr const char* kNumberUnreadLine =
     "The number of this chat's conversation could not be read from the card. Send /clear to start a new "
@@ -181,6 +188,7 @@ String                s_turnChat;        // turn task only, as engine 1's curren
 // the action rules then refuse files, memory, schedules, the light and speech, settings and the owner's
 // tool servers (ruling 76), and a send carries only a file the results saved (s_reportArtifacts).
 std::atomic<bool>     s_reportTurn{false};
+std::atomic<uint32_t> s_turnArcSinceMs{0};   // G107: when this turn lit the head arc (0: no turn's arc)
 std::vector<std::string> s_reportArtifacts;   // turn task only
 
 String (*s_otaInstallHook)() = nullptr;
@@ -654,6 +662,13 @@ plain::Status railKeep(const plain::TurnCtx& t, const plain::ToolCall& c) {
 
 bool sayInstead(const String& chatId, const char* line);   // below
 
+// G11: a Telegram chat with no access (an explicit Unknown row: the owner revoked it; a stranger on a
+// public-mode device) gets no turn. The device's own chats (web, voice, serial) are the owner's.
+bool noAccess(const String& chatId) {
+  return !localChat(chatId) && roleOfChat(chatId) == nimbus::orch::Role::Unknown;
+}
+
+
 // The configured head on its provider slot (lane E2-R8a); false (logged) when no slot reaches it.
 bool headNow(const plain::SlotSettings& set, plain::HeadSlot& head) {
   const String host = store::resolvedOrchHost();
@@ -1074,6 +1089,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   // noteWrote and runTurn); a report turn's origin is deliverReports' (one wave of the results' run).
   if (g_jobs && msg.trigger != plain::Trigger::AgentResult) plain::beginPersonRun(*g_jobs, chatId.c_str());
   engineSetHeadArc(true);   // E2-P-TOOLS: the ring shows the turn working, as engine 1's TurnGuard does
+  s_turnArcSinceMs.store(millis() | 1u, std::memory_order_relaxed);   // G107: the reaper's clock
   // E2-REP4: photos by file id where the uploader serves the head (the route still checks the table).
   s_fileIdChat = providers::uploadsPhotosFor(b.config().provider, b.config().routed) ? b.config().chatKey : std::string();
   {
@@ -1081,6 +1097,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
     st = b.turn(msg, out);
   }
   s_fileIdChat.clear();
+  s_turnArcSinceMs.store(0, std::memory_order_relaxed);
   engineSetHeadArc(false);
   nimbus::crash::turnEnded();
   if (status) *status = st;
@@ -1233,6 +1250,10 @@ plain::WaitingAnswer keptStalled(const String& chatId, const char* line) {
 // holding every turn back keep it waiting with a retry, the person told the cause once (it is never
 // dropped: its row is tagged e2, so neither the import nor a later turn would bring it in).
 plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& chatId) {
+  if (noAccess(chatId)) {   // G11: access revoked while it waited: told so, no turn
+    sayInstead(chatId, kNoAccessLine);
+    return plain::WaitingAnswer::Done;
+  }
   const char* line = nullptr;
   bool setting = false;
   plain::ChatBinding* b = keptBinding(chatId, line, setting);
@@ -1358,6 +1379,11 @@ bool heldAfterAll(const String& text, const String& chatId) {
 
 // One person's message as one engine-2 turn (tg_poll). Returns whether a reply went out.
 bool runOne(const String& text, const String& fromName, const String& chatId) {
+  if (noAccess(chatId)) {   // G11: engine 1's line, the message kept in the chat's history; no request
+    captureOwnerRow(text, fromName, chatId, false);
+    alogf("e2: chat %s has no access: told so, no turn", chatId.c_str());
+    return sayInstead(chatId, kNoAccessLine);
+  }
   const String host = store::resolvedOrchHost();
   plain::MessageGate gate;
   bool gated = false;
@@ -1591,6 +1617,11 @@ void bootLostChat() {
     return;
   }
   const String chatId(chat.c_str());
+  if (noAccess(chatId)) {   // G11: a chat with no access is never resumed
+    s_lostTried = true;
+    nimbus::crash::dropOwnerNotice();
+    return;
+  }
   if (waitsForHistory(chatId)) return;
   s_lostTried = true;
   const String host = store::resolvedOrchHost();
@@ -2037,6 +2068,15 @@ JobEngine::Deps buildJobDeps() {
     if (!deliver(String(chatId.c_str()), body, /*system=*/true)) return;   // screened out: never captured
     memory::captureMessage(chatId.c_str(), "tool", nimbus::orch::MsgKind::Message, body, "", agent::kJobDeliveryTag);
   };
+  // G40: engine 1's ring, panel and sound wiring (orchestrator_e1.cpp buildJobDeps): each job's state as an
+  // attention event in its provider's colour (sound_fx plays done, error and needs-you from it), the spawn cue.
+  d.event = [](const nimbus::attn::Event& e) {
+    if (g_sinks.event) g_sinks.event(e);
+  };
+  d.fire = [](const char* cue) {
+    if (strcmp(cue, "spawn") == 0) ::sfx::fire(nimbus::sfx::Ev::AgentSpawn);
+  };
+  d.backendHue = [](const char* b) { return backendHue(b); };
   jobModelDeps(d);
   jobFileDeps(d);
   d.nowString = [] { return std::string(nimbus::hw::localTimeStr().c_str()); };
@@ -2255,8 +2295,16 @@ void noteConfigChanged() {}
 
 // ---- what the common half asks of the engine ----------------------------------
 
-bool engineRunning() { return false; }   // no ring arcs or sub-agents on engine 2 yet
-bool engineReapStuckTurn(uint32_t) { return false; }
+// G40: engine 2 runs sub-agents (lane E2-P-SUB): the common half keeps the head arc lit while they run.
+bool engineRunning() { return s_begun; }
+// G107: a turn whose head arc is lit past the attended hard wall plus 2 min is taken as stuck: its arc is
+// cleared once (the common half counts ring.backstopFires). A turn that ends later clears it again, harmlessly.
+bool engineReapStuckTurn(uint32_t nowMs) {
+  uint32_t since = s_turnArcSinceMs.load(std::memory_order_relaxed);
+  if (!plain::turnArcStuck(since, nowMs) || !s_turnArcSinceMs.compare_exchange_strong(since, 0u)) return false;
+  engineSetHeadArc(false);
+  return true;
+}
 // The head's ring arc (E2-P-TOOLS): engine 1's event on the attention Router (blue comet, then off).
 void engineSetHeadArc(bool on) {
   if (g_sinks.event) g_sinks.event(headArcEvent(on));

@@ -47,6 +47,12 @@ inline constexpr uint16_t kHardRounds = 64;      // an attended turn's hard roun
 inline constexpr uint32_t kSoftWallMs = 240000;
 inline constexpr uint32_t kHardWallMs = 420000;  // an unattended turn's last round ends inside it
 inline constexpr uint32_t kAttendedHardWallMs = 1200000;   // an attended turn ends inside it
+// G107: the stuck-turn reaper (engine 1's loop deadline plus 2 min): a turn's head arc lit this long
+// belongs to a turn that hung on a call with no deadline, and is cleared.
+inline constexpr uint32_t kStuckArcMs = kAttendedHardWallMs + 120000;
+inline bool turnArcStuck(uint32_t litSinceMs, uint32_t nowMs) {
+  return litSinceMs != 0 && nowMs - litSinceMs >= kStuckArcMs;
+}
 // The last round's own time: the time guard trips this long before the turn's hard wall.
 inline constexpr uint32_t kLastRoundReserveMs = kHardWallMs - kSoftWallMs;
 // One exchange, its retries included, ends inside this: a hung read is a stall, not honest work,
