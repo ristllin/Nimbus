@@ -180,7 +180,7 @@ class WebApi {
       }, 5);
       if (out.status != 200) return true;   // busy or queued behind a turn: the engine's own answer
       if (*code == 404) out = noFoldChat();
-      else if (*code == 409)   // lane E2-Z2 (G25, PC-0320): engine 2 compacts on its own
+      else if (*code == 409)   // lane E2-Z2 (G25): engine 2 compacts on its own
         out = ApiResp{409, "application/json",
                       R"({"error":"The new engine summarizes this conversation on its own. Send /compact in the chat to do it now."})"};
       else if (*code == 429)
