@@ -33,6 +33,7 @@
 #include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/journal.h"
 #include "nimbus/orch/tx/card_files.h"
+#include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal
 
 namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
@@ -409,6 +410,30 @@ static void test_list_and_stop() {
   TEST_ASSERT_EQUAL_STRING("stopping id=job0000", stopped.output.c_str());
   TEST_ASSERT_EQUAL(1, kept.adapter.cancels);
   TEST_ASSERT_FALSE(dev.call("agent_start", "{}").success);
+}
+
+// E2-Z7 G08: agent_list is open to the LAN as engine 1's session.list was, and like it shows the LAN no job,
+// even while the owner's turn runs (engine 1's sessionVisible); the LAN cannot stop one.
+static void test_the_lan_lists_no_job_and_stops_none() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.installActionRules();
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"scan","task":"scan the news"})").success);
+  orch::Principal lan = orch::principalForRole(orch::kMcpNs, orch::Role::User);
+  lan.ns = orch::kMcpNs;
+  ArduinoJson::JsonDocument none, stop;
+  stop["id"] = "job0000";
+  dev.inTurn = true;   // a LAN call while the owner's turn runs
+  const orch::ToolResult listed = dev.reg.dispatch("agent_list", none.as<ArduinoJson::JsonObjectConst>(), lan);
+  const orch::ToolResult stopped = dev.reg.dispatch("agent_stop", stop.as<ArduinoJson::JsonObjectConst>(), lan);
+  dev.inTurn = false;
+  TEST_ASSERT_TRUE_MESSAGE(listed.success, listed.error.c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::texts::tool_results::kAgentNone, listed.output.c_str());
+  TEST_ASSERT_FALSE(stopped.success);
+  TEST_ASSERT_EQUAL(0, kept.adapter.cancels);
+  TEST_ASSERT_TRUE(has(dev.call("agent_list", "{}").output, "job0000"));   // the owner still sees it
 }
 
 // D2: a report that lands while a turn runs is kept, then runs after it; a turn that cannot start
@@ -854,6 +879,7 @@ int main(int, char**) {
   RUN_TEST(test_the_report_path_is_agents_id_name);
   RUN_TEST(test_a_started_job_reports_back_as_its_own_turn);
   RUN_TEST(test_list_and_stop);
+  RUN_TEST(test_the_lan_lists_no_job_and_stops_none);
   RUN_TEST(test_a_report_during_a_turn_is_kept_not_lost);
   RUN_TEST(test_a_job_open_at_restart_reports_after_it);
   RUN_TEST(test_a_job_runs_on_the_first_provider_of_the_order);

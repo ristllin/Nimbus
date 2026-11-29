@@ -127,6 +127,9 @@ const ActionRuleRow kRows[] = {
     {"send", R::TurnOnly, "send a message or a file"},
     {"send.other_chat", R::OwnerAttended, "send to another chat"},
     {"agent_start", R::TurnOnly, "start a sub-agent"},
+    // E2-Z7 G08 (ruling 130 item 3): a member stops only its own job (plain_agents.cpp's line); the owner's
+    // agent_stop is engine 1's session.terminate.
+    {"agent_stop", R::TurnOnly, "stop a sub-agent"},
 #endif
     // ---- docs, routines, replies, skills, people (src/agent/memory_subsystem.cpp) ----
     {"docs.list", R::Open, "browse the docs"},
@@ -302,7 +305,31 @@ std::string changeKey(const std::string& name, ArduinoJson::JsonObjectConst a, c
   return name;
 }
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// E2-Z7 G08 (ruling 130 item 3): engine 2's names read as engine 1's rows by tool family, one mapping for the
+// device and the hosted daemon. schedule by its operation and kind; "" for a name that keeps its own row.
+static std::string plainFamilyKey(const std::string& name, ArduinoJson::JsonObjectConst a, const ActionCaller& c) {
+  if (name == "schedule") {
+    const std::string op = str(a, "op");
+    if (op == "list") return "loop.list";
+    if (op == "create") return str(a, "kind") == "wakeup" ? "wakeup.set" : "loop.create";
+    return "loop.cancel";   // an update or a delete changes an entry
+  }
+  if (name == "agent_stop") return c.owner() ? "session.terminate" : name;
+  static const char* const kFamily[][2] = {
+      {"agent_list", "session.list"}, {"note", "memory.write"},      {"speak", "reply.speak"},
+      {"skill_list", "skill.list"},   {"skill_save", "skill.save"},  {"skill_delete", "skill.delete"}};
+  for (const auto& r : kFamily)
+    if (name == r[0]) return r[1];
+  return std::string();
+}
+#endif
+
 std::string toolActionKey(const std::string& name, ArduinoJson::JsonObjectConst a, const ActionCaller& c) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  const std::string family = plainFamilyKey(name, a, c);
+  if (!family.empty()) return family;
+#endif
   if (name == "memory.config") return str(a, "action") == "update" ? "memory.config.update" : name;
   if (name == "models.list") return truthy(a, "refresh") ? "models.list.refresh" : name;
   if (name == "device.selftest") return truthy(a, "audible") ? "device.selftest.audible" : name;

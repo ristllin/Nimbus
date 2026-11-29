@@ -14,6 +14,7 @@
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/mem_cap.h"   // utf8CapLen - a brief row cut on a character boundary
+#include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal sees no job (engine 1's sessionVisible)
 
 namespace agent {
 namespace plain {
@@ -147,8 +148,8 @@ struct Tools {
     return orch::ToolResult::fail(tr::kAgentNotStarted + notes);
   }
 
-  orch::ToolResult list() {
-    const std::string chatId = chat();
+  orch::ToolResult list(const orch::Principal& who) {
+    const std::string chatId = who.ns == orch::kMcpNs ? std::string() : chat();   // E2-Z7 G08: never the LAN
     if (chatId.empty()) return orch::ToolResult::ok(tr::kAgentNone);
     std::string ledger = d.jobs->spawnLedgerText(chatId);
     const size_t nl = ledger.find('\n');   // the ledger's head line is the old engine's framing
@@ -200,7 +201,7 @@ Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {
   };
   const bool ok =
       add("agent_start", [tools](ArduinoJson::JsonObjectConst a, const orch::Principal&) { return tools->start(a); }) &&
-      add("agent_list", [tools](ArduinoJson::JsonObjectConst, const orch::Principal&) { return tools->list(); }) &&
+      add("agent_list", [tools](ArduinoJson::JsonObjectConst, const orch::Principal& who) { return tools->list(who); }) &&
       add("agent_stop", [tools](ArduinoJson::JsonObjectConst a, const orch::Principal& who) { return tools->stop(a, who); });
   return ok ? Status::success() : Status::fail(Err::NotFound, "plain::registerAgentTools.decl");
 }

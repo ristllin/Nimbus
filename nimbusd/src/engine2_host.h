@@ -824,36 +824,25 @@ class Engine2Host {
     return plain::headHeld(head_.slot.provider, keyOf(head_.slot.provider), false, uint32_t(vclock::steadyMs()), why);
   }
   // Who may call what: the released engine's table (nimbus::orch action rules, as NimbusdRig installs it on
-  // engine 1's registry), with engine 2's own names read as engine 1's: schedule by its operation and kind
-  // (loop.list, loop.create, wakeup.set; an update or a delete changes an entry, loop.cancel), the agent tools
-  // as session.*, send as reply.telegram or files.send (another chat: their other_chat rows), speak as
-  // reply.speak. note keeps each person's own notes (memory.write's row). A person's own message is attended;
-  // anything else (a routine, a report, a resumed turn) is not.
-  static std::string actionKey(const std::string& name, ArduinoJson::JsonObjectConst a, const std::string& turnChat) {
-    const std::string op = a["op"] | "", kind = a["kind"] | "", chat = a["chat"] | "";
-    if (name == "schedule") {
-      if (op == "list") return "loop.list";
-      if (op == "create") return kind == "wakeup" ? "wakeup.set" : "loop.create";
-      return "loop.cancel";
-    }
-    static const char* const kRows[][2] = {
-        {"agent_start", "session.spawn"}, {"agent_list", "session.list"}, {"agent_stop", "session.terminate"},
-        {"note", "memory.write"},         {"speak", "reply.speak"},
-        // lane E2-Z2 (G03): engine 1's skill rows
-        {"skill_list", "skill.list"},     {"skill_save", "skill.save"},   {"skill_delete", "skill.delete"}};
-    for (const auto& r : kRows)
-      if (name == r[0]) return r[1];
+  // engine 1's registry), with engine 2's own names read as engine 1's through the device's shared mapping
+  // (toolActionKey, lane E2-Z7 G08: schedule by its operation and kind, the agent tools as session.*, note as
+  // memory.write, speak as reply.speak, skill_* as skill.*). send keeps the hosted reading: reply.telegram or
+  // files.send by its kind (another chat: their other_chat rows). A person's own message is attended; anything
+  // else (a routine, a report, a resumed turn) is not.
+  static std::string actionKey(const std::string& name, ArduinoJson::JsonObjectConst a, const std::string& turnChat,
+                               const nimbus::orch::ActionCaller& c) {
     if (name == "send") {
+      const std::string kind = a["kind"] | "", chat = a["chat"] | "";
       const std::string base = kind == "file" || kind == "photo" ? "files.send" : "reply.telegram";
       return !chat.empty() && chat != turnChat ? base + ".other_chat" : base;
     }
-    return name;
+    return nimbus::orch::toolActionKey(name, a, c);
   }
   void installAccess() {
     reg_.setAccessResolver([this](const std::string& name, ArduinoJson::JsonObjectConst args,
                                   const nimbus::orch::Principal& who) {
       const nimbus::orch::ActionCaller c = nimbus::orch::actionCaller(who, !attended_);
-      const std::string why = nimbus::orch::actionRefusal(actionKey(name, args, curChat_), c);
+      const std::string why = nimbus::orch::actionRefusal(actionKey(name, args, curChat_, c), c);
       return why.empty() ? nimbus::orch::ToolRegistry::Verdict::allow() : nimbus::orch::ToolRegistry::Verdict::deny(why);
     });
   }

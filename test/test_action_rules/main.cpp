@@ -27,6 +27,7 @@
 #include "nimbus/orch/session_tools.h"
 #include "nimbus/orch/orch_schema.h"   // ORCH_SCHEMA_BODY: the device actions and knobs the head is offered
 #include "nimbus/orch/tool_registry.h"
+#include "nimbus/harness/plain/texts.h"   // E2-Z7 G08: every engine-2 tool name the binding declares
 
 using namespace nimbus::orch;
 
@@ -196,6 +197,7 @@ const Expect kExpect[] = {
     {"send", kTurn},                   // E2-REP1: engine 1's reply.telegram and files.send
     {"send.other_chat", kOwnerNow},
     {"agent_start", kTurn},            // E2-REP1: engine 1's session.spawn
+    {"agent_stop", kTurn},             // E2-Z7 G08: a member stops only its own job (the handler's line)
     // E2-P-OUT2: engine 1's handlers under engine-2 names, their engine-1 rules
     {"file_stat", kOpen},
     {"share_file", kOpen},
@@ -440,7 +442,7 @@ static void test_every_registered_tool_has_a_rule() {
     if (deviceOrTurnKey(k) || argumentKey(k)) continue;
     // Engine 2's send and agent_start register through bindDeclared and a local add() (tools_plain_send,
     // plain_agents.cpp), which the ".add(" scan does not see.
-    if (k == "send" || k == "agent_start") continue;
+    if (k == "send" || k == "agent_start" || k == "agent_stop") continue;
     TEST_ASSERT_TRUE_MESSAGE(names.count(k) == 1, ("rule for a tool nothing registers: " + k).c_str());
   }
   TEST_MESSAGE(("property: " + std::to_string(names.size()) + " registered tools, each with an access rule").c_str());
@@ -1013,6 +1015,72 @@ static void test_engine2_send_and_agent_start_follow_the_released_rows() {
   TEST_ASSERT_EQUAL_STRING("", actionRefusal("agent_start", member).c_str());
 }
 
+// E2-Z7 G08: every name an engine-2 image or the hosted daemon registers resolves, through the one shared
+// toolActionKey, to a real row for every caller and every operation: none falls to the owner-writing-now
+// default. A new engine-2 tool without a row fails here.
+static void test_every_engine2_tool_name_resolves_to_a_row() {
+  namespace td = agent::plain::texts::tool_descriptions;
+  std::vector<std::string> names;
+  for (const auto& d : td::kTools) names.push_back(d.name);
+  for (const auto& d : td::kBehindMore) names.push_back(d.name);
+  // tools_plain_files.cpp (E2-P-OUT2): registered under their own declarations
+  for (const char* n : {"image_generate", "pdf_write", "share_file", "file_stat", "fetch_url", "media_play",
+                        "media_pause", "media_stop", "media_list"})
+    names.push_back(n);
+  TEST_ASSERT_TRUE(names.size() >= 40);
+  const char* const kArgs[] = {"{}", R"({"op":"list"})", R"({"op":"create","kind":"wakeup"})",
+                               R"({"op":"create","kind":"routine"})", R"({"op":"create","kind":"reminder"})",
+                               R"({"op":"update"})", R"({"op":"delete"})", R"({"chat":"9009"})"};
+  int checked = 0;
+  for (const std::string& n : names) {
+    if (n == "more") continue;   // a router: each tool it reaches is checked on its own (routerOrAccess)
+    for (int c = 0; c < kClasses; c++)
+      for (const char* a : kArgs) {
+        JsonDocument d;
+        deserializeJson(d, a);
+        const std::string key = toolActionKey(n, d.as<ArduinoJson::JsonObjectConst>(), callerOf(c));
+        TEST_ASSERT_NOT_NULL_MESSAGE(actionRuleRow(key), ("no access row for engine-2 tool " + n + " (key " + key + ")").c_str());
+        checked++;
+      }
+  }
+  TEST_MESSAGE(("property: " + std::to_string(names.size()) + " engine-2 tool names, " + std::to_string(checked) +
+                " keys, each a real row").c_str());
+}
+
+// E2-Z7 G08, ruling 130 item 3: engine 1's rules by tool family on engine 2's names.
+static void test_engine2_names_follow_engine1_families() {
+  auto allowed = [](const char* name, const char* args, int cls) {
+    JsonDocument d;
+    deserializeJson(d, args);
+    const ActionCaller c = callerOf(cls);
+    return actionRefusal(toolActionKey(name, d.as<ArduinoJson::JsonObjectConst>(), c), c).empty();
+  };
+  // a member and the LAN keep notes (memory.write: each caller's own notebook) and list their sub-agents and skills
+  for (int cls : {Member, McpUser, OwnerTurn, Routine}) {
+    TEST_ASSERT_TRUE(allowed("note", R"({"op":"set"})", cls));
+    TEST_ASSERT_TRUE(allowed("agent_list", "{}", cls));
+    TEST_ASSERT_TRUE(allowed("skill_list", "{}", cls));
+  }
+  // a member stops only its own job (the handler's line); the LAN never; the owner writing now
+  TEST_ASSERT_TRUE(allowed("agent_stop", R"({"id":"j1"})", Member));
+  TEST_ASSERT_FALSE(allowed("agent_stop", R"({"id":"j1"})", McpUser));
+  TEST_ASSERT_TRUE(allowed("agent_stop", R"({"id":"j1"})", OwnerTurn));
+  TEST_ASSERT_FALSE(allowed("agent_stop", R"({"id":"j1"})", Routine));   // engine 1's session.terminate
+  // an owner routine lists the entries and sets the next wakeup; a new routine needs the owner writing now
+  TEST_ASSERT_TRUE(allowed("schedule", R"({"op":"list"})", Routine));
+  TEST_ASSERT_TRUE(allowed("schedule", R"({"op":"create","kind":"wakeup"})", Routine));
+  TEST_ASSERT_FALSE(allowed("schedule", R"({"op":"create","kind":"routine"})", Routine));
+  TEST_ASSERT_FALSE(allowed("schedule", R"({"op":"delete"})", Routine));
+  TEST_ASSERT_FALSE(allowed("schedule", R"({"op":"list"})", Member));
+  // speak stays the owner's (reply.speak); skill changes the owner's writing now
+  TEST_ASSERT_TRUE(allowed("speak", R"({"text":"hi"})", Routine));
+  TEST_ASSERT_FALSE(allowed("speak", R"({"text":"hi"})", Member));
+  TEST_ASSERT_FALSE(allowed("speak", R"({"text":"hi"})", McpUser));
+  TEST_ASSERT_FALSE(allowed("skill_save", R"({"id":"x"})", Member));
+  TEST_ASSERT_FALSE(allowed("skill_delete", R"({"id":"x"})", Routine));
+  TEST_ASSERT_TRUE(allowed("skill_save", R"({"id":"x"})", OwnerTurn));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_class_table_matches_every_cell);
@@ -1038,5 +1106,7 @@ int main(int, char**) {
   RUN_TEST(test_results_ring_scoped_by_caller_class);
   RUN_TEST(test_every_product_wires_the_spawn_principal);
   RUN_TEST(test_engine2_send_and_agent_start_follow_the_released_rows);
+  RUN_TEST(test_every_engine2_tool_name_resolves_to_a_row);
+  RUN_TEST(test_engine2_names_follow_engine1_families);
   return UNITY_END();
 }
