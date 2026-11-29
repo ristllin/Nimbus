@@ -3344,6 +3344,37 @@ static void test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium() {
   TEST_ASSERT_EQUAL_STRING("medium", plain::headEffortFor("anthropic", "claude-haiku-5-5").c_str());
 }
 
+// G60: a per-member quota set on the Members page reaches the member's head turn: the handler sees the
+// quota-bearing principal the host gives, read at each turn (an edit applies with no reboot). Unset: the role
+// default (no explicit quota).
+static void test_z6_g60_a_members_quota_reaches_the_head_turn_and_an_edit_the_next_one() {
+  Device dev;
+  dev.role = nimbus::orch::Role::User;
+  uint32_t limit = 2048;
+  std::vector<uint32_t> seen;
+  dev.reg.add("calc", "Exact decimal arithmetic.", [&seen](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal& who) {
+    seen.push_back(who.quota.maxBytes);
+    return nimbus::orch::ToolResult::ok("4");
+  }, R"({"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"]})");
+  dev.moreDeps = [&limit](plain::ChatBindingDeps& d) {
+    d.principalFor = [&limit](const std::string& chat) {
+      nimbus::orch::Quota q;
+      q.maxBytes = limit;
+      return nimbus::orch::principalForRole(chat, nimbus::orch::Role::User, q);
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (int i = 0; i < 2; ++i) {
+    dev.model.push(sp::calls({{"calc", R"({"expression":"2+2"})", ""}}));
+    dev.model.push(sp::say("4."));
+    TEST_ASSERT_TRUE(dev.say("what is 2+2").ok());
+    limit = 4096;
+  }
+  TEST_ASSERT_EQUAL(2, (int)seen.size());
+  TEST_ASSERT_EQUAL(2048u, seen[0]);
+  TEST_ASSERT_EQUAL(4096u, seen[1]);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3434,5 +3465,6 @@ int main(int, char**) {
   RUN_TEST(test_z6_g12_the_stored_e2_settings_reach_the_turn_ceiling_and_the_budget_view);
   RUN_TEST(test_z6_g35_a_reply_claiming_a_failed_write_gets_the_receipt_or_is_held);
   RUN_TEST(test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium);
+  RUN_TEST(test_z6_g60_a_members_quota_reaches_the_head_turn_and_an_edit_the_next_one);
   return UNITY_END();
 }

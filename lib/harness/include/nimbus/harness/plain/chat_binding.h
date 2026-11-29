@@ -107,6 +107,10 @@ struct ChatBindingDeps {
   // an Anthropic key; hosted: HostedTruth::probeFor); empty: every head is receipt-only, so a reply after a
   // failed write still carries the failed-write receipt. truthState is truth_state.json in RAM (shared by
   // the chats; null: kept in this binding) and truthSave writes it after a turn changed it.
+  // E2-Z6 G60: this chat's person as the Members page has them now (device chatPrincipal, hosted tg_access's
+  // quota-bearing principal), read at the start of each turn and routine, so a quota edited there applies to
+  // a resident binding. Null: principalForRole(chat, role), the role default.
+  std::function<nimbus::orch::Principal(const std::string& chatId)> principalFor;
   // E2-Z6 G52: the Voice replies setting (device store::ttsEnabled), read each turn; null: not told.
   std::function<bool()> voiceReplies;
   nimbus::orch::truth::ProbeFn truthProbe;
@@ -552,6 +556,7 @@ class ChatBinding {
       ~Idle() { busy = false; }
     } idle{busy_};
     sent_ = refused_ = 0;
+    refreshWho();   // G60: the person's quota as the Members page has it now
     shown_.clear();
     withheld_ = false;
     openProbe(msg);
@@ -672,6 +677,7 @@ class ChatBinding {
   // the head `model` on this chat's provider ("" = this chat's head). The caller sets held,
   // quiet, tzMinutes and head.tainted.
   RoutineDeps routineDeps(const std::string& model) {
+    refreshWho();   // G60
     RoutineDeps r;
     r.platform = d_.platform;
     r.transport = d_.transport;
@@ -768,6 +774,12 @@ class ChatBinding {
   }
 
  private:
+  // G60: this chat's person from the host's tenant table; the chat id stays the binding's own.
+  void refreshWho() {
+    if (!d_.principalFor) return;
+    nimbus::orch::Principal p = d_.principalFor(cfg_.chatId);
+    if (p.valid()) who_ = std::move(p);   // an empty answer keeps the role default
+  }
   void say(const char* line) const {
     if (d_.log) d_.log(std::string(line));
   }
