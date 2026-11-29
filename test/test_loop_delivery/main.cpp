@@ -433,9 +433,11 @@ static void test_a_web_delete_forgets_the_routine_state_after_the_lock() {
   const size_t end = src.find("\n}\n", fn);
   TEST_ASSERT_TRUE(end != std::string::npos);
   const std::string body = src.substr(fn, end - fn);
-  const size_t cancel = body.find("if (cancelLoop(id)) forgotten.push_back(id);");
+  const size_t cancel = body.find("webDelete(id);");
+  TEST_ASSERT_TRUE(src.find("if (cancelLoop(id)) s_forgotten.push_back(id);") != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("for (const String& fid : s_forgotten) scheduledev::forget(std::string(fid.c_str()));") != std::string::npos);
   const size_t unlock = body.find("}   // the loops lock is released here");
-  const size_t forget = body.find("scheduledev::forget(std::string(fid.c_str()));");
+  const size_t forget = body.find("forgetStates();");
   TEST_ASSERT_TRUE_MESSAGE(cancel != std::string::npos, "a web delete must record the id cancelLoop removed");
   TEST_ASSERT_TRUE_MESSAGE(unlock != std::string::npos && unlock > cancel, "the batch must end the lock's scope");
   TEST_ASSERT_TRUE_MESSAGE(forget != std::string::npos && forget > unlock, "forget must run after the lock is released");

@@ -1081,17 +1081,29 @@ static void applyQuietEndValue(const char* v) {
     alogf("loops: refused quiet_end value '%.12s' (want HH:MM)", v);
 }
 
+// A web delete (lane E2-Z3, G81): on engine 2 the id cancelLoop removed is recorded, and its state
+// file is forgotten once the batch has released the loops lock (forget takes the card lock), as
+// /loop delete does. tg_poll only, like the drain.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static std::vector<String> s_forgotten;
+static void webDelete(const char* id) {
+  if (cancelLoop(id)) s_forgotten.push_back(id);
+}
+static void forgetStates() {
+  for (const String& fid : s_forgotten) scheduledev::forget(std::string(fid.c_str()));
+  s_forgotten.clear();
+}
+#else
+static void webDelete(const char* id) { cancelLoop(id); }
+static void forgetStates() {}
+#endif
+
 void drainWebMutations() {
   std::vector<std::string> work;
   portENTER_CRITICAL(&s_mux);
   work.swap(s_pending);
   portEXIT_CRITICAL(&s_mux);
   if (work.empty()) return;
-  // Routines a web delete removed (lane E2-Z3, G81): their state files are forgotten after the
-  // batch, outside the loops lock, as /loop delete does (cancelLoop, then scheduledev::forget).
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  std::vector<String> forgotten;
-#endif
   {
   Lock lk;   // apply the batch atomically vs AsyncTCP readers (recursive: the
              // create/approve/… sub-calls re-take it harmlessly)
@@ -1106,12 +1118,7 @@ void drainWebMutations() {
     } else if (!strcmp(action, "approve")) { approveLoop(id);
     } else if (!strcmp(action, "pause"))   { setEnabled(id, false);
     } else if (!strcmp(action, "resume"))  { setEnabled(id, true);
-    } else if (!strcmp(action, "delete"))  {
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-      if (cancelLoop(id)) forgotten.push_back(id);
-#else
-      cancelLoop(id);
-#endif
+    } else if (!strcmp(action, "delete"))  { webDelete(id);
     } else if (!strcmp(action, "wakeup_mode")) {
       // "Wake-ups: ask me first" toggle from the web surface (CUM-27).
       const char* v = d["value"] | "";
@@ -1133,9 +1140,7 @@ void drainWebMutations() {
     }
   }
   }   // the loops lock is released here
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  for (const String& fid : forgotten) scheduledev::forget(std::string(fid.c_str()));
-#endif
+  forgetStates();
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
