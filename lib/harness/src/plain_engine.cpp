@@ -301,10 +301,16 @@ class TurnRun {
   static constexpr size_t kRecallWindowBytes = 512 * 1024;
   static constexpr uint32_t kRecallCardMs = 1500;
   // The query: the message's longest `n` counted words (every one must match, tx::search's rule).
-  static std::string recallQuery(std::vector<std::string> words, size_t n) {
-    std::stable_sort(words.begin(), words.end(), [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
+  static std::string recallQuery(const std::vector<std::string>& words, size_t n) {
+    std::vector<bool> used(words.size(), false);
     std::string q;
-    for (size_t i = 0; i < words.size() && i < n; ++i) q += (q.empty() ? "" : " ") + words[i];
+    for (size_t k = 0; k < n && k < words.size(); ++k) {   // the longest left, the first among equals
+      size_t best = words.size();
+      for (size_t i = 0; i < words.size(); ++i)
+        if (!used[i] && (best == words.size() || words[i].size() > words[best].size())) best = i;
+      used[best] = true;
+      q += (q.empty() ? "" : " ") + words[best];
+    }
     return q;
   }
   // A hit the request does not show already: a person's or the assistant's line at or below the summary's
