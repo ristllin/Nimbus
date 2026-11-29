@@ -4,7 +4,9 @@
 //   (b) G01: a parked head's next message answers on the stand-in, with no request to the parked provider;
 //   (c) G01: the idle re-check asks the parked head once, clears the park, and the owner gets one back line;
 //   (d) G02: a rule in engine 1's rules file reaches the engine-2 request; a /prefs add reaches the next turn; a note
-//       an agent report changed is held, listed by /prefs and approved there.
+//       an agent report changed is held, listed by /prefs and approved there;
+//   (e) G03: the assistant saves a skill (it waits for the owner, who is told), the approved skill reaches the turn,
+//       the assistant deletes it, and a save after outside content stays waiting.
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -15,6 +17,7 @@
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "engine2_host.h"
 #include "engine2_route.h"
+#include "hosted_skills.h"
 #include "nimbus/orch/provider_park.h"
 #include "test_util.h"
 
@@ -62,6 +65,8 @@ struct Host {
   std::vector<Out> sent;
   std::vector<std::string> priority = {"anthropic", "openai"};
   std::string chatId = "owner", prefsPath;
+  agent::SkillStore* skills = nullptr;
+  std::function<agent::websearch::Result(const std::string&, int)> search;
   std::unique_ptr<nimbusd::Engine2Host> host;
 
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
@@ -83,6 +88,8 @@ struct Host {
     o.send.ownerChat = [] { return std::string("1001"); };
     o.chatId = chatId;
     o.prefsPath = prefsPath;
+    o.skills = skills;
+    o.webSearch.search = search;
     host.reset(new nimbusd::Engine2Host(o));
     return host->start();
   }
@@ -223,6 +230,61 @@ void caseRules(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+std::string moreCall(const std::string& name, const std::string& argsJson) {
+  return R"({"name":")" + name + R"(","args":)" + argsJson + "}";
+}
+std::string skillArgs(const std::string& id, const std::string& md) {
+  JsonDocument a;
+  a["id"] = id;
+  a["md"] = md;
+  std::string out;
+  serializeJson(a, out);
+  return out;
+}
+
+void caseSkills(ndtest::Ctx& c) {
+  std::printf("  (e) G03: the skill tools\n");
+  resetPark();
+  const std::string dir = ndtest::scratchDir("e2z2skill");
+  nimbusd::HostedSkills store(dir + "/mem/skills");
+  Host h(dir);
+  h.skills = &store.store();
+  h.search = [](const std::string&, int) {
+    agent::websearch::Result r;
+    r.ok = true;
+    r.digest = "A page about tea.";
+    return r;
+  };
+  c.eq(h.start(), "", "the host starts");
+  const std::string md = "---\ndesc: when the owner asks about the bench word\n---\nThe bench word is ZEPHYR-41.";
+  h.model.push(sp::call("more", moreCall("skill_save", skillArgs("bench-word", md))));
+  h.model.push(sp::say("Saved; it waits for you."));
+  (void)h.host->say("owner", "remember the bench word as a skill", "web");
+  agent::SkillMeta m;
+  c.ok(store.store().find("bench-word", m) && !m.approved, "skill_save stores the skill, waiting for the owner");
+  bool told = false;
+  for (const Out& o : h.sent) told = told || (o.chat == "owner" && has(o.text, "bench-word") && o.text != "Saved; it waits for you.");
+  c.ok(told, "the owner is told of the proposal");
+  c.ok(store.store().approve("bench-word", agent::SkillCaller::ownerCall()).ok, "the owner approves it");
+  h.model.push(sp::say("ZEPHYR-41"));
+  (void)h.host->say("owner", "what is the bench word?", "web");
+  c.ok(has(h.model.last().body, "ZEPHYR-41"), "the approved skill reaches the turn");
+  h.model.push(sp::call("more", moreCall("skill_delete", R"({"id":"bench-word"})")));
+  h.model.push(sp::say("Deleted."));
+  (void)h.host->say("owner", "delete the bench word skill", "web");
+  c.ok(!store.store().find("bench-word", m), "skill_delete removes it");
+  // After outside content (web_search) a save stays waiting.
+  h.model.push(sp::call("web_search", R"({"query":"tea"})"));
+  h.model.push(sp::call("more", moreCall("skill_save", skillArgs("tea-notes", "---\ndesc: tea\n---\nBrew at 90 C."))));
+  h.model.push(sp::say("Kept for you."));
+  (void)h.host->say("owner", "look up tea and save a skill", "web");
+  c.ok(store.store().find("tea-notes", m) && !m.approved, "a save after outside content is kept waiting");
+  std::string why;
+  c.ok(h.model.verify(why), "every scripted step was asked (" + why + ")");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -235,6 +297,7 @@ int main() {
   caseFailover(c);
   caseStandInAndBack(c);
   caseRules(c);
+  caseSkills(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

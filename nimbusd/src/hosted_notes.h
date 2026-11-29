@@ -183,6 +183,8 @@ class HostedNotes {
     std::lock_guard<std::mutex> g(mu_);
     return book_.reject(who, id);
   }
+  // Lane E2-Z2 (G03): the running call's origin (a tool called outside a turn, over /mcp: unattended).
+  static notes::Origin origin() { return current() ? *current() : notes::Origin::Unattended; }
   // Lane E2-Z2 (G02): the notebook under the tool's lock (the rules import, /prefs and its held notes).
   template <class F>
   auto withBook(F&& f) {

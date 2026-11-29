@@ -24,6 +24,7 @@
 #include "nimbus/harness/plain/chat_binding.h"   // the device's binding (lane E2-P-HOST1)
 #include "nimbus/harness/plain/chat_commands.h"   // /clear's generation
 #include "nimbus/harness/plain/chat_photos.h"
+#include "nimbus/harness/plain/chat_skill_tools.h"   // skill_list, skill_save, skill_delete (lane E2-Z2, G03)
 #include "nimbus/harness/plain/chat_skills.h"
 #include "nimbus/harness/plain/head_gate.h"   // gateMessage, headHeld: the provider park (lane E2-REP3)
 #include "nimbus/harness/plain/history.h"   // search and view (lane E2-SRCH)
@@ -126,6 +127,9 @@ struct Engine2Options {
   // Lane E2-Z2 (G02): engine 1's rules file (<data>/mem/prefs.txt), copied into the owner's notes at start and after
   // each change (tx::importRules, the device's importRulesOnce); "": none.
   std::string prefsPath;
+  // Lane E2-Z2 (G03): the instance's skill store (engine 1's HostedSkills), for skill_list, skill_save and
+  // skill_delete with engine 1's approval rule; null: no skill tools.
+  agent::SkillStore* skills = nullptr;
   // web_search: the old engine's handler deps (search unset: no web_search), and whether a search key is there
   // now (null: always).
   agent::websearch::WebSearchToolDeps webSearch;
@@ -309,6 +313,19 @@ class Engine2Host {
     std::function<std::string()> status;
     if (o_.status) status = [this] { return o_.status(head_.slot.provider, head_.slot.model); };
     registerHostedDeviceTools(reg_, o_.e1Tools, status);
+    if (o_.skills) {   // lane E2-Z2 (G03): the device's skill tools over the instance's store
+      skillDeps_.save = [this](const std::string& id, const std::string& md, const agent::SkillCaller& who) {
+        return o_.skills->save(id, md, who, /*selfApprove=*/false);
+      };
+      skillDeps_.remove = [this](const std::string& id, const agent::SkillCaller& who) { return o_.skills->remove(id, who); };
+      skillDeps_.list = [this] { return o_.skills->list(); };
+      skillDeps_.unattended = [] { return HostedNotes::origin() == nimbus::orch::notes::Origin::Unattended; };
+      skillDeps_.tainted = [] { return HostedNotes::origin() == nimbus::orch::notes::Origin::Tainted; };
+      skillDeps_.tellOwner = [this](const std::string& text) {
+        if (o_.deliver) o_.deliver(o_.chatId, text);
+      };
+      plain::registerSkillTools(reg_, skillDeps_);
+    }
     installAccess();
   }
   Engine2Host(const Engine2Host&) = delete;
@@ -787,6 +804,9 @@ class Engine2Host {
     if (name == "agent_list") return "session.list";
     if (name == "agent_stop") return "session.terminate";
     if (name == "note") return "memory.write";
+    if (name == "skill_list") return "skill.list";   // lane E2-Z2 (G03): engine 1's skill rows
+    if (name == "skill_save") return "skill.save";
+    if (name == "skill_delete") return "skill.delete";
     if (name == "speak") return "reply.speak";
     if (name == "send") {
       const std::string base = kind == "file" || kind == "photo" ? "files.send" : "reply.telegram";
@@ -1007,7 +1027,18 @@ class Engine2Host {
         m.tzMinutes = tzNow();
         return true;
       };
-    d.railPending = notes_.railPending();
+    // Lane E2-Z2 (G03): a tainted turn's skill_save is kept waiting in the store itself (skillSaveHeld).
+    d.railPending = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) {
+      nimbus::orch::ToolResult r;
+      plain::SkillToolDeps held = skillDeps_;   // the rails call outside the notes' scope: the turn's own origin
+      const bool unattended = t.trigger != plain::Trigger::Owner && t.trigger != plain::Trigger::Console;
+      held.unattended = [unattended] { return unattended; };
+      if (!o_.skills || !t.who || !plain::skillSaveHeld(held, c.name, c.argsJson, *t.who, r))
+        return plain::Status::fail(nimbus::orch::tx::Err::InvalidArgument, "nimbusd::Engine2Host::railPending");
+      if (!r.success) std::fprintf(stderr, "[nimbusd] engine2: a held skill_save was not kept: %s\n", r.error.c_str());
+      return r.success ? plain::Status::success()
+                       : plain::Status::fail(nimbus::orch::tx::Err::InvalidArgument, "nimbusd::Engine2Host::skill");
+    });
     d.deviceName = o_.deviceName;
     // The notes' origin and the schedule's call context on every call; search and view read the turn's
     // own conversation. Lane E2-P-HOST2: a call that read outside content (web_search; a read of inbox/ or
@@ -1195,6 +1226,7 @@ class Engine2Host {
   bool pausedTold_ = false;   // the pause line went out in this turn
   uint64_t lastTurnEnd_ = 0;
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
+  plain::SkillToolDeps skillDeps_;   // lane E2-Z2 (G03)
   bool rulesTaken_ = false;   // lane E2-Z2 (G02): rulesBlob_ was imported whole
   std::string rulesBlob_;
 };
