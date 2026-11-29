@@ -2122,21 +2122,24 @@ static bool remountLostCard() {
   return ok;
 }
 
+// One remount attempt while the card is lost. With the card latch closed (E2-Z10) the
+// remount is the latch's once-a-minute probe: its first failing card call closes the
+// latch again at once, so it costs one driver timeout at most.
+static void remountStep(uint32_t now) {
+  if (!nimbus::card::usable()) {
+    if (roomForDriverSetup() && nimbus::card::beginProbe(now))
+      nimbus::card::endProbe(remountLostCard(), millis());
+    return;
+  }
+  if (g_sdRecovery.remountDue(roomForDriverSetup(), now)) remountLostCard();
+}
+
 void sdRecoveryStep() {
   Lock g;   // the Telegram task may wait for the card lock: it is between turns
   if (!g_begun || !g_haveSd || g_erasing) return;
   const uint32_t now = millis();
-  if (sdLost() && !nimbus::card::usable()) {
-    // E2-Z10: the latch's once-a-minute probe is this remount; its first failing card
-    // call closes the latch again at once, so it costs one driver timeout at most.
-    if (roomForDriverSetup() && nimbus::card::beginProbe(now)) {
-      g_sdRecovery.noteRemount(now);
-      nimbus::card::endProbe(remountLostCard(), millis());
-    }
-    return;
-  }
   if (sdLost()) {
-    if (g_sdRecovery.remountDue(roomForDriverSetup(), now)) remountLostCard();
+    remountStep(now);
     return;
   }
   if (!effHaveSd() || !g_sdRecovery.flushDue(rowsHeld(), g_vecOwed, now)) return;
