@@ -1022,9 +1022,13 @@ void setWakeupsAskFirst(bool on) {
 
 String loopsText() {
   Lock lk;
-  size_t shown = 0;
-  for (const LoopRecord& l : g_loops) shown += listed(l) ? 1 : 0;
-  if (shown == 0) return "No scheduled loops. Ask me to set one up, e.g. \"every morning at 8, summarize my overnight sessions\".";
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  bool none = true;
+  for (const LoopRecord& l : g_loops) none = none && !listed(l);
+#else
+  const bool none = g_loops.empty();
+#endif
+  if (none) return "No scheduled loops. Ask me to set one up, e.g. \"every morning at 8, summarize my overnight sessions\".";
   const uint64_t now = (uint64_t)time(nullptr);
   const bool clk = clockValid();
   String s = "Scheduled loops:\n";
