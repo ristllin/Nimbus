@@ -21,6 +21,8 @@
 #include "hosted_send.h"   // lane E2-REP3: send over the daemon's delivery
 #include "hosted_tx.h"
 #include "hosted_web_search.h"   // web_search (lane E2-P-HOST1)
+#include <cstdlib>   // malloc, free - the web panel's render (lane E2-Z7)
+#include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the web panels
 #include "nimbus/harness/plain/chat_binding.h"   // the device's binding (lane E2-P-HOST1)
 #include "nimbus/harness/plain/chat_commands.h"   // /clear's generation
 #include "nimbus/harness/plain/chat_photos.h"
@@ -696,6 +698,17 @@ class Engine2Host {
     return out;
   }
   nimbus::orch::ToolRegistry& registry() { return reg_; }
+  // Lane E2-Z7 (G24): one web panel (plain::surface::Ask) of the owner's conversation, as the device's turn task
+  // answers it (serveWebAsks): the summary card, the last turn's request rendered again, or a turn's log.
+  std::string webAsk(int kind, const std::string& chat, uint64_t arg, size_t round) {
+    plain::surface::AskReq q;
+    q.kind = plain::surface::Ask(kind);
+    q.chat = chat;
+    q.arg = arg;
+    q.round = round;
+    return plain::surface::answerAsk(q, binding_ ? binding_->engine() : nullptr, o_.chatId, vclock::epoch(),
+                                     [](size_t n) { return std::malloc(n); }, [](void* p) { std::free(p); });
+  }
   // Lane E2-Z2 (G26): one call from an outside MCP client (the instance's /mcp, on the engine thread) on engine 2's
   // own registry, under the owner's access rows. It runs in no turn, so its origin is unattended: a note change is
   // kept for the owner's approval (ruling 130 item 7) and a skill change is refused, as for any unattended call.

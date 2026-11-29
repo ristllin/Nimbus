@@ -100,6 +100,57 @@ class WebApi {
     out = m == "POST" ? enginePost(body) : engineGet();
     return true;
   }
+  // Lane E2-Z7 (G24): on an engine-2 instance the summary card, the last turn and the turn log are engine 2's
+  // (plain::surface, as the device's e2web routes answer them) and the tools list is its tool table. Summarize
+  // now keeps its 409 (lane E2-Z2), so no engine-1 fold is queued.
+  bool tryEngine2Panels(const std::string& m, const std::string& base, const std::string& path, ApiResp& out) {
+    const NimbusdRig::Engine2Web* w = rig_->engine2Web();
+    if (!w || m != "GET") return false;
+    namespace surf = agent::plain::surface;
+    static const char* kText = "text/plain; charset=utf-8";
+    auto ask = [this, w](surf::Ask kind, const std::string& chat, uint64_t arg, size_t round) {
+      auto fn = w->ask;
+      return engineRead([fn, kind, chat, arg, round] { return fn(int(kind), chat, arg, round); });
+    };
+    if (base == "/api/fold/status") {
+      out = ask(surf::Ask::Fold, queryParam(path, "chat"), 0, 0);
+    } else if (base == "/api/lastturn") {
+      out = ask(surf::Ask::LastTurn, std::string(), 0, size_t(atoiOr(queryParam(path, "round"), 0)));
+      if (out.status == 200) out.ctype = kText;
+    } else if (base == "/api/trace") {
+      const std::string turn = queryParam(path, "turn");
+      const uint64_t row = turn.size() > 1 && turn[0] == 'm' ? std::strtoull(turn.c_str() + 1, nullptr, 16) : 0;
+      out = ask(surf::Ask::Trace, std::string(), row, 0);
+      if (out.status == 200) out.ctype = kText;
+    } else if (base == "/api/tools") {
+      out = engine2Tools(w->tools);
+    } else {
+      return false;
+    }
+    return true;
+  }
+  ApiResp engine2Tools(const std::function<const nimbus::orch::ToolRegistry*()>& tools) {
+    return engineRead([this, tools] {
+      JsonDocument d;
+      JsonArray arr = d["tools"].to<JsonArray>();
+      int count = 0;
+      if (const nimbus::orch::ToolRegistry* reg = tools ? tools() : nullptr)
+        for (const auto& t : reg->toolSpecs()) {
+          JsonObject o = arr.add<JsonObject>();
+          o["name"] = t.name;
+          o["description"] = t.description;
+          o["group"] = "registry";
+          o["availability"] = "orchestrator-direct";
+          count++;
+        }
+      count += connectorToolRows(arr);
+      d["count"] = count;
+      std::string out;
+      serializeJson(d, out);
+      return out;
+    });
+  }
+
   bool tryStatus(const std::string& m, const std::string& base, const std::string& body,
                  ApiResp& out) {
     if (base == "/api/state" && m == "GET")   { out = stateResp();  return true; }
@@ -116,7 +167,8 @@ class WebApi {
   // read the ?turn=<id> the client polls its own turn's reply with.
   bool tryChat(const std::string& m, const std::string& base, const std::string& path,
                const std::string& body, ApiResp& out) {
-    if (base != "/api/chat") return tryEngine(m, base, body, out);   // lane E2-P-HOST2: /api/engine beside it
+    if (base != "/api/chat")   // lane E2-P-HOST2: /api/engine beside it; lane E2-Z7: engine 2's panels
+      return tryEngine2Panels(m, base, path, out) || tryEngine(m, base, body, out);
     out = m == "POST" ? chatPost(body) : chatGet(path);
     return true;
   }
@@ -966,6 +1018,18 @@ class WebApi {
     d["subPrio"] = rig_->subPriority();
     d["orchLoop"] = st.toolLoop;   // device parity (store::orchToolLoop)
     d["orchTrace"] = st.trace;     // device parity: the box on Assistant > Tools
+    if (rig_->engineNumber() == 2) {   // lane E2-Z7 (G24): the device's inert list (webui.cpp, E2-P-SURF)
+      d["engine"] = 2;
+      JsonArray inert = d["inert"].to<JsonArray>();
+      auto add = [&inert](const char* id, const char* line) {
+        JsonArray a = inert.add<JsonArray>();
+        a.add(id);
+        a.add(line);
+        a.add(0);
+      };
+      add("orchTrace", "The new engine always keeps the record of each turn; this switch does nothing there.");
+      add("orchLoop", "The new engine always works through its tools; this switch does nothing there.");
+    }
     d["directive"] = st.directive;   // "" = the shipped default (the page pre-fills it)
     d["directiveDefault"] = nimbus::orch::kOwnerDirectiveDefault;
     d["directiveMax"] = nimbus::orch::kMemDirectiveMax;
@@ -1373,6 +1437,7 @@ class WebApi {
     d["devName"] = st.devName;
     d["devTz"] = st.devTz;
     d[nimbus::orch::day::kSettingKey] = st.dayStarts;
+    d["engine"] = rig_->engineNumber();   // lane E2-Z7 (G24)
     std::string out;
     serializeJson(d, out);
     return okJson(out);

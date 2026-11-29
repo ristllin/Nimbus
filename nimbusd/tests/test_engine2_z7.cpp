@@ -7,12 +7,17 @@
 //       its sub-agent model (the shared driver walks it after the head's tries, test_plain_compact); with no other
 //       keyed provider the ladder is the head's one rung;
 //   (c) review of wave 1 (money): a failed photo-upload delete waits 60 s, then twice as long, at most 30 minutes,
-//       and a settled one lets the next go at once.
+//       and a settled one lets the next go at once;
+//   (d) G24: the web panels of an engine-2 instance read engine 2: the summary card, the last turn, the turn log,
+//       the tools list, and /api/orch and /api/config name the engine and the controls it does not use.
 #include <string>
 #include <vector>
 
 #include "../../test/support/scripted_provider/scripted_provider.h"
+#include "daemon_http.h"
 #include "engine2_route.h"
+#include "http_control.h"
+#include "reply_buffer.h"
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -156,6 +161,72 @@ void caseDeleteBackoff(ndtest::Ctx& c) {
   c.ok(b.due(300000), "a settled delete lets the next go at once");
 }
 
+struct Resp {
+  int status = 0;
+  std::string body;
+};
+Resp req(nimbusd::DaemonHttpTransport& cl, int port, const std::string& path) {
+  agent::HttpRequest r;
+  r.method = "GET";
+  r.host = "127.0.0.1";
+  r.port = port;
+  r.tls = false;
+  r.path = path;
+  r.timeoutMs = 8000;
+  r.headers.push_back({"X-Nimbus-Token", "e2z7-token"});
+  agent::HttpResponse out;
+  std::string err;
+  Resp res;
+  if (cl.exec(r, out, err)) {
+    res.status = out.status;
+    res.body = out.body;
+  }
+  return res;
+}
+
+void casePanels(ndtest::Ctx& c) {
+  std::printf("  (d) G24: the web panels on engine 2\n");
+  const std::string dir = ndtest::scratchDir("e2z7panels");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig::Options opt;
+  opt.dataDir = dir + "/rig";
+  opt.embeddings = false;
+  opt.embedDims = 64;
+  opt.engine = 2;
+  nimbusd::NimbusdRig rig(cfg, opt);
+  Host h(dir);
+  h.jobs = &rig.jobs();
+  h.model.push(sp::say("The garden needs water."));
+  c.eq(h.start(), "", "the host starts");
+  (void)nimbusd::engine2Route(rig, *h.host, [](const std::string&, const std::string&) {});
+  (void)h.host->say("owner", "what does the garden need", "web");
+  nimbusd::EngineThread eng(&rig);
+  eng.start();
+  nimbusd::ReplyBuffer replies;
+  nimbusd::HttpControl http(&eng, "127.0.0.1", 0, "e2z7-token", &replies, &rig);
+  const int port = http.start();
+  nimbusd::DaemonHttpTransport cl;
+  const Resp last = req(cl, port, "/api/lastturn");
+  c.ok(last.status == 200 && has(last.body, "what does the garden need"), "/api/lastturn renders engine 2's last request");
+  const Resp fold = req(cl, port, "/api/fold/status");
+  c.ok(fold.status == 200 && has(fold.body, "\"engine\":2"), "/api/fold/status is engine 2's summary card");
+  const Resp trace = req(cl, port, "/api/trace");
+  c.ok(trace.status == 200 && !has(trace.body, "not kept on this instance"), "/api/trace is engine 2's turn log");
+  const Resp tools = req(cl, port, "/api/tools");
+  c.ok(tools.status == 200 && has(tools.body, "\"name\":\"read_file\"") && has(tools.body, "\"name\":\"note\""),
+       "/api/tools lists engine 2's tool table");
+  const Resp orch = req(cl, port, "/api/orch");
+  c.ok(orch.status == 200 && has(orch.body, "\"engine\":2") && has(orch.body, "[\"orchLoop\",") &&
+           has(orch.body, "[\"orchTrace\","),
+       "/api/orch names engine 2 and the controls it does not use");
+  const Resp conf = req(cl, port, "/api/config");
+  c.ok(conf.status == 200 && has(conf.body, "\"engine\":2"), "/api/config names the engine");
+  http.stop();
+  eng.stop();
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -166,6 +237,7 @@ int main() {
   caseRuns(c);
   caseLadder(c);
   caseDeleteBackoff(c);
+  casePanels(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

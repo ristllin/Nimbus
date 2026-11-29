@@ -814,6 +814,14 @@ class NimbusdRig {
   }
   // Lane E2-P-HOST2, set before the engine thread starts while engine 2 runs: the reports of a chat, as turns.
   void setEngine2Reports(std::function<void(const std::string& chat)> fn) { e2Reports_ = std::move(fn); }
+  // Lane E2-Z7 (G24): engine 2's web panels (the summary card, the last turn, the turn log as the device's
+  // plain::surface answers them, and its tool table), read on the engine thread. Unset: engine 1's panels.
+  struct Engine2Web {
+    std::function<std::string(int kind, const std::string& chat, uint64_t arg, size_t round)> ask;   // surface::Ask
+    std::function<const nimbus::orch::ToolRegistry*()> tools;
+  };
+  void setEngine2Web(Engine2Web w) { e2Web_ = std::move(w); }
+  const Engine2Web* engine2Web() const { return opt_.engine == 2 && e2Web_.ask ? &e2Web_ : nullptr; }
   // An engine-2 turn's row in the day stream (the web chat's history, the way back to engine 1); no fold count.
   void captureEngine2Row(const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
     capture(chat, role, text, tags);
@@ -3782,6 +3790,7 @@ class NimbusdRig {
   std::function<void(const std::string&)> e2Reports_;   // lane E2-P-HOST2: a chat's sub-agent reports on engine 2
   std::string e2ReportsFor_;                           // the chat the last pump named (engine thread)
   std::string e2Refused_;   // lane E2-Z2 (G33): why engine 2 did not start this boot ("" = it did, or engine 1)
+  Engine2Web e2Web_;                                    // lane E2-Z7 (G24): engine 2's web panels
   const Engine2Stats* e2Stats_ = nullptr;              // lane E2-P-HOST2: engine 2's counters
   std::atomic<bool> tzMoved_{false};
   std::unique_ptr<HostedSkills> skills_;
