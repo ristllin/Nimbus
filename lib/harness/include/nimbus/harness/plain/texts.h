@@ -47,6 +47,14 @@ inline constexpr char kReplyVoice[] =
     "This is hold-to-talk: the reply shows on the device's screen and is spoken when voice replies are on. "
     "Use short plain spoken sentences, no Markdown.";
 inline constexpr char kReplyConsole[] = "This is the device's serial console: plain text, short.";
+// E2-Z6 G52 (PC-0384): the Voice replies setting (store::ttsEnabled), engine 1's reply-channel rule in short
+// form; each sentence only when the tools it names are callable.
+inline constexpr char kVoiceOn[] =
+    "Voice replies are on: speak says a short status aloud; send kind voice sends a spoken note; never send "
+    "the same content as text and as speech.";
+inline constexpr char kVoiceOff[] = "Voice replies are off, so replies are text.";
+inline constexpr char kVoiceSwitch[] =
+    "If the owner asks for speech, set device_control config ttsOn true in this turn, then speak; never unasked.";
 inline constexpr char kTimeZone[] = "Time zone: ";
 inline constexpr char kStamped[] =
     "Every message starts with the time it was sent; before the day start it also names the day still running.";
@@ -241,7 +249,7 @@ inline constexpr ToolDecl kBehindMore[] = {
     {"device.control",
      "Change the device now, one action: config (settings, e.g. volume sfxVol 0-100), led, lights, tts. reboot and "
      "orch_model (switch the main model) run after this reply.",
-     R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol, ledBrightness, sfxTheme, posture dark|calm|full, theme; led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
+     R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol 0-100, ttsOn true|false (voice replies), ttsVoice, ledBrightness, sfxTheme, sfxLvlN, posture dark|calm|full, profile, theme, devName; led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
      nullptr},
     // E2-Z6 G04 (PC-0382): engine 1's openq.edit handler (orch::openQEdit) under this declaration.
     {"openq.edit", "The owner's open questions: add one he leaves open, remove one by id when resolved, or list.",
@@ -468,12 +476,13 @@ inline constexpr char kSendNotImage[] = "not sent: not an image";
 inline constexpr char kSendBusy[] = "not sent: Telegram is busy or not set up";
 inline constexpr char kSendBlocked[] = "not sent: blocked by the outbound screen";
 inline constexpr char kSendQueued[] = "queued for chat ";
-inline constexpr char kSendVoiceOff[] = "voice replies are off: sent as text, ";
+inline constexpr char kSendVoiceOff[] = "voice replies are off (device_control config ttsOn true turns them on): sent as text, ";
 inline constexpr char kSendVoiceDone[] = "voice note delivered, message_id ";
 inline constexpr char kSendVoiceFailed[] = "voice note not delivered: ";
 inline constexpr char kSendVoiceParts[] = "; parts delivered first: ";
-inline constexpr char kSpeakOff[] = "not spoken: voice replies are off";
-inline constexpr char kSpeakMuted[] = "not spoken: the speaker volume is 0";
+inline constexpr char kSpeakOff[] =
+    "not spoken: voice replies are off; device_control config ttsOn true turns them on, at the owner's request";
+inline constexpr char kSpeakMuted[] = "not spoken: the speaker volume is 0; device_control config sfxVol raises it";
 inline constexpr char kSpeakDone[] = "spoken on the speaker";
 inline constexpr char kSpeakFailed[] = "not spoken: ";
 // device_control (lane E2-P-TOOLS, src/agent/tools_plain_device.h; PC-0244): the old applier's

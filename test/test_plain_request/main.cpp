@@ -947,6 +947,30 @@ static void test_z6_g53_the_reply_form_follows_the_channel() {
   }
 }
 
+// E2-Z6 G52: the Voice replies setting reaches the core: on, the channel rule; off, text and the way to switch
+// it on, which only a caller who can call device_control and speak is shown. Not told: no sentence.
+static void test_z6_g52_the_voice_setting_and_its_switch_reach_the_core() {
+  Rig rig(false);
+  namespace core = agent::plain::texts::core;
+  auto s = lumiState(rig, Who::Owner);
+  const std::string none = compose(s->facts).sys.core;
+  TEST_ASSERT_TRUE(none.find("Voice replies") == std::string::npos);
+  s->facts.voice = plain::RequestFacts::Voice::On;
+  TEST_ASSERT_TRUE(compose(s->facts).sys.core.find(core::kVoiceOn) != std::string::npos);
+  s->facts.voice = plain::RequestFacts::Voice::Off;
+  const std::string off = compose(s->facts).sys.core;
+  TEST_ASSERT_TRUE(off.find(core::kVoiceOff) != std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(off.find(core::kVoiceSwitch) != std::string::npos, off.c_str());
+  auto g = lumiState(rig, Who::Guest);
+  g->facts.voice = plain::RequestFacts::Voice::Off;
+  const std::string guest = compose(g->facts).sys.core;
+  TEST_ASSERT_TRUE(guest.find(core::kVoiceOff) != std::string::npos);
+  TEST_ASSERT_TRUE(guest.find(core::kVoiceSwitch) == std::string::npos);
+  const plain::texts::tool_descriptions::ToolDecl* d = plain::toolDecl("device.control");
+  TEST_ASSERT_TRUE(std::string(d->schema).find("ttsOn") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(plain::texts::tool_results::kSpeakOff).find("ttsOn true") != std::string::npos);
+}
+
 static void test_golden_records_every_role_and_host() {
   std::string g =
       "# Engine-2 request composition on the synthetic Lumi-state fixture (test/test_plain_request).\n"
@@ -1132,6 +1156,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_owners_tool_servers_waiting_for_approval_are_named);
   RUN_TEST(test_z6_g53_the_reply_form_follows_the_channel);
+  RUN_TEST(test_z6_g52_the_voice_setting_and_its_switch_reach_the_core);
   RUN_TEST(test_every_role_and_host_fits_the_ceilings);
   RUN_TEST(test_every_declaration_fits);
   RUN_TEST(test_every_tool_like_name_is_callable);

@@ -156,6 +156,8 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
   const char *identity = nullptr, *form = nullptr;
   identityFor(f, identity, form);
   para({identity, form});
+  if (f.voice == RequestFacts::Voice::On) para({core::kVoiceOn});   // G52: each sentence only when callable
+  if (f.voice == RequestFacts::Voice::Off) para({core::kVoiceOff, core::kVoiceSwitch});
   std::string tz;
   if (!f.timeZone.empty()) tz = core::kTimeZone + oneLine(f.timeZone, kTimeZoneMax) + ".";
   para({tz, core::kStamped});

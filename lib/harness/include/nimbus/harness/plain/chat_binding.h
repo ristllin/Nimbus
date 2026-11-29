@@ -107,6 +107,8 @@ struct ChatBindingDeps {
   // an Anthropic key; hosted: HostedTruth::probeFor); empty: every head is receipt-only, so a reply after a
   // failed write still carries the failed-write receipt. truthState is truth_state.json in RAM (shared by
   // the chats; null: kept in this binding) and truthSave writes it after a turn changed it.
+  // E2-Z6 G52: the Voice replies setting (device store::ttsEnabled), read each turn; null: not told.
+  std::function<bool()> voiceReplies;
   nimbus::orch::truth::ProbeFn truthProbe;
   nimbus::orch::truth::State* truthState = nullptr;
   std::function<void(const nimbus::orch::truth::State&)> truthSave;
@@ -1103,6 +1105,7 @@ class ChatBinding {
     out.facts.timeZone = cfg_.timeZone;
     if (d_.directive) out.facts.directive = nimbus::orch::effectiveDirective(d_.directive());   // G05
     if (d_.pinnedNotes) out.facts.pinnedNotes = d_.pinnedNotes(who_);
+    if (d_.voiceReplies) out.facts.voice = d_.voiceReplies() ? RequestFacts::Voice::On : RequestFacts::Voice::Off;   // G52
     if (d_.toolServersWaiting) out.facts.toolServersWaiting = d_.toolServersWaiting();
     skillFacts(t, out.facts);
     if (d_.openQuestions && who_.owner && personTrigger(t.trigger)) out.facts.openQuestions = d_.openQuestions();
