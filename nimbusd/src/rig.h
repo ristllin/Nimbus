@@ -819,6 +819,8 @@ class NimbusdRig {
   struct Engine2Web {
     std::function<std::string(int kind, const std::string& chat, uint64_t arg, size_t round)> ask;   // surface::Ask
     std::function<const nimbus::orch::ToolRegistry*()> tools;
+    std::function<std::vector<std::pair<std::string, std::string>>()> heldRows;   // the Rules page's held notes
+    std::function<std::string(bool approve, const std::string& rowId)> answerHeld;   // "" applied, else why not
   };
   void setEngine2Web(Engine2Web w) { e2Web_ = std::move(w); }
   const Engine2Web* engine2Web() const { return opt_.engine == 2 && e2Web_.ask ? &e2Web_ : nullptr; }

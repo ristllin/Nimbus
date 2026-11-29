@@ -96,6 +96,8 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
     return host.webAsk(kind, chat, arg, round);
   };
   web.tools = [&host] { return &host.registry(); };
+  web.heldRows = [&host] { return host.heldNoteRows(); };
+  web.answerHeld = [&host](bool approve, const std::string& row) { return host.answerHeldNote(approve, row); };
   rig.setEngine2Web(std::move(web));
   rig.setEngine2Reports([&rig, &host](const std::string& chat) {
     int ran = 0;

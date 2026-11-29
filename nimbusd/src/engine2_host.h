@@ -537,8 +537,11 @@ class Engine2Host {
   // Lane E2-Z2 (G02): the owner's /prefs (the device's): engine 1's rules command over its rules file, plus the
   // notes held for his approval (listed, "approve note <id>", "deny note <id>"); a changed rule is in the notes
   // before the next turn.
+  nimbus::orch::Principal ownerPrincipal() const {
+    return nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
+  }
   std::string prefsCommand(const nimbus::orch::PrefsToolContext& ctx, const std::string& args) {
-    const nimbus::orch::Principal owner = nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
+    const nimbus::orch::Principal owner = ownerPrincipal();
     const std::string reply = notes_.withBook(
         [&](nimbus::orch::notes::Notebook& nb) { return plain::prefsCommandPlain(ctx, nb, owner, args); });
     importRules();
@@ -698,6 +701,23 @@ class Engine2Host {
     return out;
   }
   nimbus::orch::ToolRegistry& registry() { return reg_; }
+  // Lane E2-Z7 (E2-Z2 leftover a): the owner's held notes as Rules page rows ("note-<id>", the device's HeldNoteWeb
+  // ids) and the owner's answer to one (approve, or remove: rejected). Run on the engine thread, the notes' writer.
+  std::vector<std::pair<std::string, std::string>> heldNoteRows() {
+    std::vector<nimbus::orch::notes::PendingNote> held;
+    std::vector<std::pair<std::string, std::string>> rows;
+    if (!notes_.pending(ownerPrincipal(), held)) return rows;
+    for (const auto& p : held) rows.emplace_back(std::string(plain::HeldNoteWeb::kPrefix) + p.id, "Note " + plain::heldNoteLine(p));
+    return rows;
+  }
+  // "" when applied, else the notebook's own refusal.
+  std::string answerHeldNote(bool approve, const std::string& rowId) {
+    const std::string id = rowId.substr(std::string(plain::HeldNoteWeb::kPrefix).size());
+    const nimbus::orch::ToolResult r = approve ? notes_.approve(ownerPrincipal(), id) : notes_.reject(ownerPrincipal(), id);
+    if (r.success) importRules();
+    return r.success ? std::string() : r.error;
+  }
+
   // Lane E2-Z7 (G24): one web panel (plain::surface::Ask) of the owner's conversation, as the device's turn task
   // answers it (serveWebAsks): the summary card, the last turn's request rendered again, or a turn's log.
   std::string webAsk(int kind, const std::string& chat, uint64_t arg, size_t round) {

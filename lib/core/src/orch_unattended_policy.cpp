@@ -279,8 +279,10 @@ ToolUse toolUseFor(const std::string& name, ArduinoJson::JsonObjectConst args) {
   }
   // Engine 2's own names keep their own class: toolActionKey reads them as engine 1's rows for access only
   // (E2-Z7 G08), and schedule stays one class whatever its operation (plain_rails.cpp decides by op).
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   if (name.find('.') == std::string::npos)
     if (const UseRow* r = useRow(name)) return r->use;
+#endif
   // The narrowed key (a change to the standing rules, an audible self test, a refresh);
   // the send narrowing (another chat) stays Send. No caller facts: a class, not a verdict.
   return useOfKey(toolActionKey(name, args, ActionCaller{}));

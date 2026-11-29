@@ -103,8 +103,10 @@ class WebApi {
   // Lane E2-Z7 (G24): on an engine-2 instance the summary card, the last turn and the turn log are engine 2's
   // (plain::surface, as the device's e2web routes answer them) and the tools list is its tool table. Summarize
   // now keeps its 409 (lane E2-Z2), so no engine-1 fold is queued.
-  bool tryEngine2Panels(const std::string& m, const std::string& base, const std::string& path, ApiResp& out) {
+  bool tryEngine2Panels(const std::string& m, const std::string& base, const std::string& path, const std::string& body,
+                        ApiResp& out) {
     const NimbusdRig::Engine2Web* w = rig_->engine2Web();
+    if (w && base == "/api/prefs") return (out = m == "POST" ? prefsPost(*w, body) : prefsGet(*w)), true;
     if (!w || m != "GET") return false;
     namespace surf = agent::plain::surface;
     static const char* kText = "text/plain; charset=utf-8";
@@ -128,6 +130,79 @@ class WebApi {
       return false;
     }
     return true;
+  }
+  // Lane E2-Z7 (E2-Z2 leftover a): the Rules page on an engine-2 instance: the standing rules (the rig's store,
+  // the device's prefsJson and prefsWebAction) and the owner's held notes as pending rows he approves or removes.
+  ApiResp prefsGet(const NimbusdRig::Engine2Web& w) {
+    NimbusdRig* rig = rig_;
+    auto held = w.heldRows;
+    return engineRead([rig, held] {
+      std::string body = "{}";
+      rig->prefsContext().withPrefs([&body](nimbus::orch::OwnerPrefs& p) {
+        body = nimbus::orch::prefsJson(p, uint32_t(vclock::epoch() / 3600));
+      });
+      JsonDocument d;
+      if (deserializeJson(d, body) != DeserializationError::Ok) return body;
+      JsonArray items = d["items"].is<JsonArray>() ? d["items"].as<JsonArray>() : d["items"].to<JsonArray>();
+      if (held)
+        for (const auto& r : held()) {
+          JsonObject o = items.add<JsonObject>();
+          o["id"] = r.first;
+          o["text"] = r.second;
+          o["state"] = "pending";
+          o["origin"] = "note";
+        }
+      std::string out;
+      serializeJson(d, out);
+      return out;
+    });
+  }
+  ApiResp prefsPost(const NimbusdRig::Engine2Web& w, const std::string& body) {
+    const std::string action = formValue(body, "action"), id = formValue(body, "id"), text = formValue(body, "text");
+    if (id.rfind("note-", 0) == 0) {
+      if (action != "approve" && action != "remove")
+        return ApiResp{400, "application/json", R"({"error":"A held note can be approved or removed."})"};
+      auto answer = w.answerHeld;
+      auto why = std::make_shared<std::string>();
+      ApiResp r = engineWrite([answer, action, id, why] {
+        *why = answer ? answer(action == "approve", id) : std::string("not available");
+        return std::string(R"({"ok":true})");
+      }, 5);
+      if (r.status == 200 && !why->empty()) {
+        JsonDocument d;
+        d["error"] = *why;
+        std::string out;
+        serializeJson(d, out);
+        return ApiResp{409, "application/json", out};
+      }
+      return r;
+    }
+    NimbusdRig* rig = rig_;
+    auto err = std::make_shared<nimbus::orch::PrefErr>(nimbus::orch::PrefErr::PersistFailed);
+    auto res = std::make_shared<nimbus::orch::WebActionOut>();
+    ApiResp r = engineWrite([rig, action, id, text, err, res] {
+      rig->prefsContext().withPrefs([&](nimbus::orch::OwnerPrefs& p) {
+        *err = nimbus::orch::prefsWebAction(p, action, id, text, uint32_t(vclock::epoch() / 3600), res.get());
+      });
+      return std::string(R"({"ok":true})");
+    }, 5);
+    if (r.status != 200 || *err == nimbus::orch::PrefErr::Ok) {
+      if (r.status == 200) {
+        JsonDocument d;
+        d["ok"] = true;
+        if (!res->id.empty()) d["id"] = res->id;
+        if (action == "add" || action == "import") d["message"] = "Saved.";
+        r.body.clear();
+        serializeJson(d, r.body);
+      }
+      return r;
+    }
+    JsonDocument d;
+    d["error"] = nimbus::orch::prefErrWords(*err);
+    if (!res->id.empty()) d["id"] = res->id;
+    std::string out;
+    serializeJson(d, out);
+    return ApiResp{nimbus::orch::prefErrHttpStatus(*err), "application/json", out};
   }
   ApiResp engine2Tools(const std::function<const nimbus::orch::ToolRegistry*()>& tools) {
     return engineRead([this, tools] {
@@ -168,7 +243,7 @@ class WebApi {
   bool tryChat(const std::string& m, const std::string& base, const std::string& path,
                const std::string& body, ApiResp& out) {
     if (base != "/api/chat")   // lane E2-P-HOST2: /api/engine beside it; lane E2-Z7: engine 2's panels
-      return tryEngine2Panels(m, base, path, out) || tryEngine(m, base, body, out);
+      return tryEngine2Panels(m, base, path, body, out) || tryEngine(m, base, body, out);
     out = m == "POST" ? chatPost(body) : chatGet(path);
     return true;
   }

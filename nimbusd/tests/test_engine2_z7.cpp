@@ -9,7 +9,9 @@
 //   (c) review of wave 1 (money): a failed photo-upload delete waits 60 s, then twice as long, at most 30 minutes,
 //       and a settled one lets the next go at once;
 //   (d) G24: the web panels of an engine-2 instance read engine 2: the summary card, the last turn, the turn log,
-//       the tools list, and /api/orch and /api/config name the engine and the controls it does not use.
+//       the tools list, and /api/orch and /api/config name the engine and the controls it does not use;
+//   (e) E2-Z2 leftover (a): the Rules page lists the owner's held notes as pending rows; approve applies one,
+//       remove drops another, and a rule added on the page is stored.
 #include <string>
 #include <vector>
 
@@ -165,9 +167,13 @@ struct Resp {
   int status = 0;
   std::string body;
 };
-Resp req(nimbusd::DaemonHttpTransport& cl, int port, const std::string& path) {
+Resp req(nimbusd::DaemonHttpTransport& cl, int port, const std::string& path, const std::string& post = "") {
   agent::HttpRequest r;
-  r.method = "GET";
+  r.method = post.empty() ? "GET" : "POST";
+  if (!post.empty()) {
+    r.headers.push_back({"Content-Type", "application/x-www-form-urlencoded"});
+    r.body = post;
+  }
   r.host = "127.0.0.1";
   r.port = port;
   r.tls = false;
@@ -227,6 +233,56 @@ void casePanels(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+std::string slurp(const std::string& path) {
+  std::string s;
+  nimbusd::fsutil::readFile(path, s);
+  return s;
+}
+
+void caseRulesPage(ndtest::Ctx& c) {
+  std::printf("  (e) the Rules page's held notes\n");
+  const std::string dir = ndtest::scratchDir("e2z7rules");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig::Options opt;
+  opt.dataDir = dir;
+  opt.embeddings = false;
+  opt.embedDims = 64;
+  opt.engine = 2;
+  nimbusd::NimbusdRig rig(cfg, opt);
+  Host h(dir);
+  nimbusd::Engine2Options o = h.options();
+  o.chatId = nimbusd::kWebChatId;
+  c.eq(h.start(o), "", "the host starts");
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole(nimbusd::kWebChatId, nimbus::orch::Role::Admin);
+  for (const char* v : {"The door code is 4242.", "The gate code is 7777."}) {
+    const std::string key = std::string(v).find("door") != std::string::npos ? "door" : "gate";
+    (void)h.host->mcpCall(std::string(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"note","arguments":{"op":"set","key":")") +
+                              key + R"(","value":")" + v + R"(","pin":true}}})",
+                          owner);
+  }
+  nimbusd::EngineThread eng(&rig);
+  eng.setEngine2(nimbusd::engine2Route(rig, *h.host, [](const std::string&, const std::string&) {}));
+  eng.start();
+  nimbusd::ReplyBuffer replies;
+  nimbusd::HttpControl http(&eng, "127.0.0.1", 0, "e2z7-token", &replies, &rig);
+  const int port = http.start();
+  nimbusd::DaemonHttpTransport cl;
+  const Resp list = req(cl, port, "/api/prefs");
+  c.ok(list.status == 200 && has(list.body, "\"id\":\"note-p1\"") && has(list.body, "4242") && has(list.body, "\"origin\":\"note\""),
+       "/api/prefs lists the held notes as pending rows (" + list.body.substr(0, 200) + ")");
+  c.ok(req(cl, port, "/api/prefs", "action=approve&id=note-p1").status == 200, "approve answers");
+  c.ok(has(slurp(dir + "/mem/notes/owner.md"), "4242"), "...and the note is applied");
+  c.ok(req(cl, port, "/api/prefs", "action=remove&id=note-p2").status == 200, "remove answers");
+  c.ok(!has(slurp(dir + "/mem/notes/owner.md"), "7777") && !has(req(cl, port, "/api/prefs").body, "7777"),
+       "...and that note is gone, not applied");
+  c.ok(req(cl, port, "/api/prefs", "action=add&text=Answer+in+short+lines").status == 200, "a rule added on the page");
+  c.ok(has(req(cl, port, "/api/prefs").body, "Answer in short lines"), "...is listed");
+  http.stop();
+  eng.stop();
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -238,6 +294,7 @@ int main() {
   caseLadder(c);
   caseDeleteBackoff(c);
   casePanels(c);
+  caseRulesPage(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
