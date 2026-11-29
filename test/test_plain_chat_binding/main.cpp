@@ -3461,6 +3461,32 @@ static void test_z13_1_a_channel_switch_keeps_the_cached_system_part() {
   TEST_ASSERT_TRUE(r[1].body.find(core::kChannelWeb) > r[1].body.find("hello on web"));
 }
 
+// Item 3: the ladder's selector fails too (a server error with no router reason) and another provider answers:
+// the pick is not moved, the last good selector is kept, and no line says the failed selector answered.
+static void test_z13_3_a_failed_ladder_selector_neither_moves_the_pick_nor_is_said_to_answer() {
+  Device dev;
+  dev.provider = "cumulo";
+  dev.fallbacks = {{"anthropic", "claude-haiku-5-5"}};
+  std::string lastGood = "anthropic/claude-opus-5";
+  std::vector<std::string> moved;
+  dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+    d.routerDefault = "anthropic/claude-haiku-5-5";
+    d.routerLastGood = &lastGood;
+    d.routerPickMoved = [&moved](const std::string& used) { moved.push_back(used); };
+  };
+  TEST_ASSERT_TRUE(dev.boot("anthropic/claude-sonnet-5").ok());
+  dev.model.push(sp::httpError(403, routerRefusalBody("model_not_priced")));
+  for (int i = 0; i < 3; ++i) dev.model.push(sp::httpError(500, ""));
+  dev.model.push(sp::say("Answered by the fall-back provider."));
+  TEST_ASSERT_TRUE(dev.say("hello").ok());
+  std::string all;
+  for (const std::string& p : dev.sent) all += p + "\n";
+  TEST_ASSERT_TRUE_MESSAGE(has(all, "Answered by the fall-back provider."), all.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(all, "answered instead"), all.c_str());
+  TEST_ASSERT_EQUAL(0, (int)moved.size());
+  TEST_ASSERT_EQUAL_STRING("anthropic/claude-opus-5", lastGood.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3554,5 +3580,6 @@ int main(int, char**) {
   RUN_TEST(test_z6_g60_a_members_quota_reaches_the_head_turn_and_an_edit_the_next_one);
   RUN_TEST(test_z6_g30_a_refused_router_pick_answers_on_the_last_good_then_the_default);
   RUN_TEST(test_z13_1_a_channel_switch_keeps_the_cached_system_part);
+  RUN_TEST(test_z13_3_a_failed_ladder_selector_neither_moves_the_pick_nor_is_said_to_answer);
   return UNITY_END();
 }

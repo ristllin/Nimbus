@@ -183,6 +183,7 @@ struct Turn {
   // turn's totals when the head now answering took over (its share is the rest).
   uint8_t switches = 0;
   std::string routerPicked, routerUsed;   // E2-Z6 G30: the router ladder's pick and the selector it moved to
+  size_t routerLineAt = 0, routerStoredAt = 0;   // E2-Z13: where the ladder's notice starts in the switch lines
   bool routerMovesPick = false;
   std::vector<std::string> tried;
   std::string slot;
@@ -1264,6 +1265,7 @@ class TurnRun {
                    (unsigned)ex.capBytes, (unsigned)cap);
         continue;
       }
+      dropRouterMove();   // E2-Z13 item 3: the ladder's selector failed too: it neither answered nor moves the pick
       moveTo(tg, cap, ask);
       return true;
     }
@@ -1296,11 +1298,24 @@ class TurnRun {
       t_.routerPicked = ask.routerPicked;
       t_.routerUsed = tg.model;
       t_.routerMovesPick = tg.movesPick;
+      t_.routerLineAt = t_.switchLines.size();
+      t_.routerStoredAt = t_.switchStored.size();
       event("router:" + ex.routerReason + ">" + tg.model);
       moveTo(tg, t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap, ask);
       return true;
     }
     return false;
+  }
+  // E2-Z13 item 3: a round the ladder moved failed again and goes to another provider: its "... answered
+  // instead" line is taken back (the failover line names the model that answers), and the turn reports no
+  // ladder answer, so the binding keeps its last good selector and the pick (engine 1 moves the pick only when
+  // the fall-back itself answered).
+  void dropRouterMove() {
+    if (t_.routerUsed.empty()) return;
+    t_.switchLines.resize(t_.routerLineAt);
+    t_.switchStored.resize(t_.routerStoredAt);
+    t_.routerUsed.clear();
+    t_.routerMovesPick = false;
   }
   void moveTo(FailoverTarget& tg, uint32_t cap, const FailoverAsk& ask) {
     closeShare(ask.provider, ask.model);
