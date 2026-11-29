@@ -321,7 +321,9 @@ R"=====(
     if(tt){const r=tt.parentElement; off(r); const q=r.previousElementSibling; const t=q&&q.previousElementSibling; if(t&&t.classList.contains('tip'))off(t);
       r.insertAdjacentHTML('afterend','<p class=hint style="margin:6px 0">Set the bot token in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target="_blank" rel="noopener">portal</a> for this instance.</p>');}
     off(document.querySelector('.subtab[data-sp=safety]'));
-    ['prefslist','prefsnew','prefsmsg'].forEach(id=>{const e=$(id); if(id==='prefsnew')off(e&&e.parentElement); else if(id==='prefslist')row(id); else off(e);});
+    const ph=[],po=el=>{if(el){ph.push(el);off(el);}},pl=$('prefslist'),pn=$('prefsnew');   // shown again on engine 2 (applyOrch)
+    if(pl){po(pl);let p=pl.previousElementSibling;while(p&&(p.tagName==='P'||p.tagName==='LABEL')){po(p);if(p.tagName==='LABEL')break;p=p.previousElementSibling;}}
+    po(pn&&pn.parentElement);po($('prefsmsg'));window.__prefsHid=ph;
     const oh=$('orchHost'); if(oh)[].slice.call(oh.options).forEach(o=>{if(o.value==='custom')o.remove();});
 )====="
     // Recording is real here, and is about this instance rather than a card.
@@ -2911,6 +2913,7 @@ function _sbxStatus(d){const row=$('codeSbxRow'),st=$('codeSbxStat');if(!st)retu
   if(HOSTED){if(row)row.style.display='none';st.style.display='none';return;}
   st.textContent=SBX_STAT[d.pdfRoute]||'';}
 function applyOrch(d){
+  if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;window.__prefsHid.forEach(e=>{e.style.display='';});window.__prefsHid=null;loadPrefs();}   // the hosted Rules page runs on engine 2 only
   if($('fetchpol')&&d.fetchPol!=null)$('fetchpol').value=d.fetchPol;
   if($('modInbound')&&d.modInbound!=null)$('modInbound').checked=!!d.modInbound;
   if($('modOutbound')&&d.modOutbound!=null)$('modOutbound').checked=!!d.modOutbound;
@@ -4151,7 +4154,7 @@ $('revertdir')&&($('revertdir').onclick=()=>orchApply({sysPrompt:''}).then(ok=>{
 R"=====(
 let _prefsSeen='';
 function loadPrefs(){
-  const box=$('prefslist'); if(!box||HOSTED)return;
+  const box=$('prefslist'); if(!box||(HOSTED&&window.__eng!==2))return;
   fetch('/api/prefs').then(jok).then(d=>{
     cardBusyNote(box,false);
     const now=JSON.stringify(d);

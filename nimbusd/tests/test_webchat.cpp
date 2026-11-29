@@ -73,6 +73,13 @@ static void checkPage(ndtest::Ctx& c) {
        "the served page sets the hosted honest-UI flag");
   c.ok(page.find("window.NIMBUS_HOSTED=true") < page.find("let HOSTED="),
        "the hosted flag is set before the app script reads it");
+  // Lane E2-Z9 (review of wave 2): the Rules page (GET /api/prefs, the held notes' Approve and Remove) loads on a
+  // hosted engine-2 instance, which /api/orch names; hosted engine 1 has no such route and keeps the card hidden.
+  const std::string js = buildWebUiScript();
+  c.ok(has(js, "if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;"),
+       "the hosted page shows the Rules card again when /api/orch says engine 2");
+  c.ok(has(js, "if(!box||(HOSTED&&window.__eng!==2))return;") && !has(js, "if(!box||HOSTED)return;"),
+       "loadPrefs fetches /api/prefs on a hosted engine-2 instance only");
   // An empty token (dev / ungated) still seeds a sentinel so the client gate is
   // skipped and the ungated API accepts the request.
   c.ok(has(buildWebUiPage(""), "setItem('nimbusTok','tunnel')"),
