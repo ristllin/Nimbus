@@ -30,6 +30,7 @@
 #include "nimbus/harness/plain/history.h"   // search and view (lane E2-SRCH)
 #include "nimbus/harness/plain/schedule_binding.h"   // heldFileOn, heldPathFor, drainHeld (lane E2-SCHED)
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/harness/providers.h"   // uploadsPhotosFor, photoFileId, the kept uploads (lane E2-Z2, G104)
 #include "nimbus/harness/websearch.h"
 #include "nimbus/orch/blob_store.h"
 #include "nimbus/orch/calc_tool.h"
@@ -179,6 +180,11 @@ struct Engine2Options {
   // G106: the head refused its key or credit (the park's facts), and a head that answered; null: none.
   std::function<void(const std::string& slot, int status, bool billing, const std::string& body)> headRefused;
   std::function<void(const std::string& slot)> headWorked;
+  // G104: a direct head that takes provider file ids (providers::uploadsPhotosFor) uploads a message's photos once
+  // (providers::uploadTurnPhotos over the instance's head deps) and names them by id in every round; the idle step
+  // deletes one queued upload a pass. Null: photos ride inline.
+  std::function<int(nimbus::orch::TurnImages& set)> uploadPhotos;
+  std::function<void()> deleteUploads;
 };
 
 // The owner's lines of /clear and of a skill left out of the pinned block (owner-facing only).
@@ -543,6 +549,7 @@ class Engine2Host {
     // Lane E2-SCHED: a routine note held for quiet hours goes once they end (one note a step).
     if (o_.loops && plain::drainHeld(held_, binding_->ownerSink(), vclock::epoch(), tzNow(), quiet(), dayStart()))
       return true;
+    if (tendUploads()) return true;   // lane E2-Z2 (G104): a kept photo upload expires or is deleted
     if (paused()) return false;   // no summarizer request past the ceiling (an attempt in flight has finished)
     plain::IdleCtx ctx;
     ctx.now = vclock::epoch();
@@ -933,6 +940,10 @@ class Engine2Host {
     curChat_ = chat;
     inTurn_ = true;
     attended_ = msg.trigger == plain::Trigger::Owner;
+    // Lane E2-Z2 (G104): the chat key under which this turn's photo uploads are kept ("": inline).
+    fileIdChat_ = o_.uploadPhotos && agent::providers::uploadsPhotosFor(head_.slot.provider, head_.slot.endpoint.routed)
+                      ? b.config().chatKey
+                      : std::string();
     sent_.clear();
     unsent_.clear();
     gateSeen_ = gate_.refused();
@@ -940,6 +951,7 @@ class Engine2Host {
     PlainTurn t;
     t.status = b.turn(msg, t.out);
     inTurn_ = false;
+    fileIdChat_.clear();
     attended_ = false;
     const bool stopped = gate_.refused() != gateSeen_ || pausedTold_;
     if (stopped && !pausedTold_) (void)deliverPart(kPausedLine);   // the ceiling stopped it and no part went yet
@@ -1004,6 +1016,7 @@ class Engine2Host {
     d.log = [](const std::string& line) { std::fprintf(stderr, "[nimbusd] engine2: %s\n", line.c_str()); };
     d.recentFiles = [this](const nimbus::orch::Principal& who) { return fileTools_.recentFilesFor(who); };
     d.photo = [this](const std::string& ref, plain::PhotoBytes& out) { return photoFor(ref, out); };
+    d.photoInline = [this](const std::string& ref, plain::PhotoBytes& out) { return photoInlineFor(ref, out); };   // G104
     d.skills = [this](const nimbus::orch::Principal&) { return plain::chatSkillsOf(skillFiles()); };
     d.skillRefused = [this](const std::string& id, size_t bytes) {
       if (skillsTold_.insert(id).second) skillsLeftOut_.push_back({id, bytes});
@@ -1126,8 +1139,25 @@ class Engine2Host {
     photoSet_.reset();   // its release hook settles the photo rows and frees the bytes
     carried_.clear();
   }
-  // The photo hook: this message's photos, else an earlier one in view, read back from the volume.
+  // The photo hook: the bytes, and on a head that takes file ids the photo's id too (the bytes stay, so a route
+  // that takes no file id sends them inline). Lane E2-Z2 (G104), as the device's photoFor.
   plain::Status photoFor(const std::string& ref, plain::PhotoBytes& out) {
+    const plain::Status st = photoInlineFor(ref, out);
+    if (!st.ok() || fileIdChat_.empty()) return st;
+    out.fileId = agent::providers::photoFileId(fileIdChat_, photoSet_.get(), ref, o_.uploadPhotos, uint32_t(vclock::steadyMs()));
+    return st;
+  }
+  // Kept uploads unused for an hour are queued for deletion; one queued deletion a pass. True when it worked.
+  bool tendUploads() {
+    const uint32_t now = uint32_t(vclock::steadyMs());
+    if (agent::providers::keptUploadsDue(now)) return agent::providers::tendKeptUploads(now) > 0;
+    if (!o_.deleteUploads || !agent::providers::pendingUploadDeletes()) return false;
+    o_.deleteUploads();
+    return true;
+  }
+  // The photo's bytes only: this message's photos, else an earlier one in view, read back from the volume (a
+  // fall-back head's form: nothing uploaded to the head's provider).
+  plain::Status photoInlineFor(const std::string& ref, plain::PhotoBytes& out) {
     namespace tx = nimbus::orch::tx;
     if (plain::photoBytesFrom(photoSet_.get(), ref, out).ok()) return plain::Status::success();
     out = plain::PhotoBytes{};
@@ -1238,6 +1268,7 @@ class Engine2Host {
   uint64_t lastTurnEnd_ = 0;
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
   plain::SkillToolDeps skillDeps_;   // lane E2-Z2 (G03)
+  std::string fileIdChat_;           // lane E2-Z2 (G104): the running turn's upload key ("": inline)
   bool rulesTaken_ = false;   // lane E2-Z2 (G02): rulesBlob_ was imported whole
   std::string rulesBlob_;
 };

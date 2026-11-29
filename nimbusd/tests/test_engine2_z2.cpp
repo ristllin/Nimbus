@@ -10,7 +10,9 @@
 //   (f) G26: /mcp on an engine-2 instance answers from engine 2's registry: tools/list names note, and a note set
 //       from an outside client is held for the owner's approval in engine 2's notes (ruling 130 item 7);
 //   (g) G33: engine 2 chosen in mem/engine.json on a head it has no route for: engine 1 runs that boot, the control surface binds,
-//       /api/state says engine 1 and why, and POST /api/engine engine=1 switches back.
+//       /api/state says engine 1 and why, and POST /api/engine engine=1 switches back;
+//   (h) G104: on a direct head that takes file ids a photo is uploaded once and every round names it by id, no
+//       bytes; a routed head uploads nothing and sends the bytes.
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -73,6 +75,8 @@ struct Host {
   std::string chatId = "owner", prefsPath;
   agent::SkillStore* skills = nullptr;
   std::function<agent::websearch::Result(const std::string&, int)> search;
+  std::string head = "anthropic", headModel = "claude-haiku-5-5", photoDir;
+  std::function<int(nimbus::orch::TurnImages&)> upload;
   std::unique_ptr<nimbusd::Engine2Host> host;
 
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
@@ -81,8 +85,11 @@ struct Host {
     nimbusd::Engine2Options o;
     o.dataDir = dir;
     o.files = &files;
-    o.head = [] { return std::string("anthropic"); };
-    o.model = [] { return std::string("claude-haiku-5-5"); };
+    o.head = [this] { return head; };
+    o.model = [this] { return headModel; };
+    o.routerHost = "router.test";
+    o.photoDir = photoDir;
+    o.uploadPhotos = upload;
     o.summarizerModel = [] { return std::string("claude-haiku-5-5"); };
     o.keyFor = [](const std::string&) { return std::string("k-fake-e2z2"); };
     o.utcOffsetMin = [](uint32_t) { return 0; };
@@ -385,6 +392,76 @@ void caseRefused(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+size_t countOf(const std::string& s, const std::string& what) {
+  size_t n = 0;
+  for (size_t at = s.find(what); at != std::string::npos; at = s.find(what, at + what.size())) ++n;
+  return n;
+}
+
+// One photo offered under the turn's text, as engine 1's channel offers it (hosted_photos.h).
+std::string offerPhoto(const std::string& chat, const std::string& photoDir, const std::string& bytes) {
+  auto set = std::unique_ptr<nimbus::orch::TurnImages>(new nimbus::orch::TurnImages());
+  set->nonce = "0123456789abcdef";
+  nimbus::orch::TurnImage img;
+  img.ref = std::string(15, '0') + "7";
+  img.mime = "image/jpeg";
+  img.bytes = (const uint8_t*)bytes.data();
+  img.len = bytes.size();
+  img.tag = "[image 1/1 ref=" + img.ref + "]";
+  img.segment = img.tag + nimbus::orch::kAttachedSuffix;
+  const std::string text = "My meter: " + img.segment;
+  set->items.push_back(img);
+  nimbusd::fsutil::writeFileAtomic(nimbus::orch::blobPath(photoDir, img.ref, "bin"), bytes);
+  nimbus::orch::offerTurnImages(chat, text, std::move(set));
+  return text;
+}
+
+void casePhotoIds(ndtest::Ctx& c) {
+  std::printf("  (h) G104: photos by file id on a direct head\n");
+  std::string bytes("\xFF\xD8\xFF\xE0", 4);
+  bytes.resize(3000, 'q');
+  for (const bool routed : {false, true}) {
+    resetPark();
+    const std::string dir = ndtest::scratchDir(routed ? "e2z2photor" : "e2z2photo");
+    Host h(dir);
+    h.photoDir = dir + "/mem/photos";
+    nimbusd::fsutil::mkdirs(h.photoDir);
+    if (routed) {
+      h.head = "cumulo";
+      h.headModel = "anthropic/claude-haiku-5-5";
+    }
+    int uploads = 0;
+    h.upload = [&uploads](nimbus::orch::TurnImages& set) {
+      int n = 0;
+      for (nimbus::orch::TurnImage& it : set.items) {
+        it.fileId = "file_z2_" + it.ref;
+        it.fileHost = "anthropic";
+        ++n;
+      }
+      ++uploads;
+      return n;
+    };
+    c.eq(h.start(), "", "the host starts");
+    const std::string text = offerPhoto("owner", h.photoDir, bytes);
+    h.model.push(sp::call("calc", R"({"expression":"2+2"})"));
+    h.model.push(sp::say("It reads 4."));
+    const nimbusd::PlainTurn t = h.host->say("owner", text, "web");
+    c.ok(t.ending == nimbusd::PlainEnding::Reply && h.model.requests().size() == 2, "the photo turn runs two rounds");
+    const std::string& second = h.model.last().body;
+    if (!routed) {
+      c.ok(uploads == 1, "the photo is uploaded once (" + std::to_string(uploads) + ")");
+      c.ok(has(second, "file_z2_") && countOf(second, "\"type\":\"base64\"") == 0,
+           "the second round names it by file id and carries no bytes");
+    } else {
+      c.ok(uploads == 0, "a routed head uploads nothing");
+      c.ok(!has(second, "file_z2_") && countOf(second, "\"type\":\"base64\"") == 1, "...and sends the bytes inline");
+    }
+    h.host.reset();
+    nimbus::orch::dropTurnImages();
+    ndtest::rmTree(dir);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -400,6 +477,7 @@ int main() {
   caseSkills(c);
   caseMcp(c);
   caseRefused(c);
+  casePhotoIds(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

@@ -833,6 +833,8 @@ class NimbusdRig {
     e2Stats_ = nullptr;
   }
   const std::string& engine2Refusal() const { return e2Refused_; }
+  // Lane E2-Z2 (G104): the head's provider deps over the instance's transport, for engine 2's photo uploads.
+  agent::providers::ProviderDeps photoUploadDeps() { return headProviderDeps(); }
   // Lane E2-Z2 (G02): the rules store's context for engine 2's /prefs (the same store the Rules page writes).
   orch::PrefsToolContext prefsContext() { return prefsCtx(); }
   const std::string& dataDir() const { return opt_.dataDir; }

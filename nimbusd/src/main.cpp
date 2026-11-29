@@ -242,6 +242,9 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
     return out;
   };
   o.modelFor = [&rig](const std::string& h) { return h == nimbusd::kCumuloSlug ? rig.cumuloModel() : rig.modelFor(h); };
+  // G104: photos uploaded once on a direct head that takes file ids, and the kept uploads deleted between turns.
+  o.uploadPhotos = [&rig](nimbus::orch::TurnImages& set) { return agent::providers::uploadTurnPhotos(rig.photoUploadDeps(), set); };
+  o.deleteUploads = [&rig] { (void)agent::providers::deletePendingUploads(rig.photoUploadDeps(), 1); };
 }
 
 std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng,
