@@ -106,7 +106,9 @@ class E2Run:
 
     def seed_file(self, st: dict):
         project, name = split_path(st["path"])
-        out, err = self.d.call_tool("artifact.save", {"project": project, "name": name, "text": expand_days(st["text"])})
+        out, err = self.d.call_tool(
+            "artifact.save", {"project": project, "name": name, "text": expand_days(st["text"])}
+        )
         if err:
             raise RuntimeError(f"file {st['path']}: {out[:200]}")
 

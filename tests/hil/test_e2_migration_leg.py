@@ -67,7 +67,9 @@ def parse_import(lines) -> "dict | None":
 def stable_routines(loops: dict) -> list:
     """The routines without the fields a run moves, sorted by id: what must survive byte for byte."""
     rows = loops.get("loops") if isinstance(loops, dict) else loops
-    return sorted(({k: v for k, v in r.items() if k not in VOLATILE} for r in rows or []), key=lambda r: str(r.get("id")))
+    return sorted(
+        ({k: v for k, v in r.items() if k not in VOLATILE} for r in rows or []), key=lambda r: str(r.get("id"))
+    )
 
 
 def missing_rows(seed_rows: list, back_rows: list) -> list:
@@ -120,7 +122,9 @@ def test_the_way_back_comparisons_host():
 
 def snapshot(net) -> dict:
     sessions = ["web", *([MEMBER] if MEMBER else [])]
-    epi = {s: net.get_json(f"/api/mem/episodic?session={s}&limit=50", timeout=30.0).get("messages", []) for s in sessions}
+    epi = {
+        s: net.get_json(f"/api/mem/episodic?session={s}&limit=50", timeout=30.0).get("messages", []) for s in sessions
+    }
     return {
         "state": {k: net.get_json("/api/state", timeout=10.0).get(k) for k in ("fw", "build")},
         "episodic": epi,
@@ -256,4 +260,6 @@ def test_phase_forward_on_engine2(device, net):
     assert imp is None or imp["reentry"] > 0, f"engine 2 imported the store a second time: {imp}"
     now = snapshot(net)
     _write("forward.json", now)
-    assert stable_routines(now["routines"]) == stable_routines(first["routines"]), "the routines moved on the way forward"
+    assert stable_routines(now["routines"]) == stable_routines(first["routines"]), (
+        "the routines moved on the way forward"
+    )

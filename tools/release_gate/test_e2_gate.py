@@ -137,7 +137,14 @@ def test_a_scenario_replays_on_engine_2_and_the_same_assertions_grade_it(tmp_pat
 
 
 def test_the_skill_step_is_saved_as_the_owner_before_the_turns():
-    sc = {"id": "lc-x", "steps": [{"do": "file", "path": "a/b.csv", "text": "x"}, {"do": "skill", "id": "s1", "md": "# s {{TODAY}}"}, {"do": "say", "text": "hi"}]}
+    sc = {
+        "id": "lc-x",
+        "steps": [
+            {"do": "file", "path": "a/b.csv", "text": "x"},
+            {"do": "skill", "id": "s1", "md": "# s {{TODAY}}"},
+            {"do": "say", "text": "hi"},
+        ],
+    }
     order = []
     d = ScriptedDaemon(lambda text, files: order.append(("say", dict(files))) or "A reply long enough.")
     t = e2_driver.E2Run(d).play(sc)
@@ -149,12 +156,17 @@ def test_a_scenario_engine_2_cannot_take_is_blocked_never_run(tmp_path):
     out = tmp_path / "t.json"
     path = REPO / "tests/evals/owner_regressions/scenarios/lc-never-ask.json"
     ran = []
-    rc = e2_driver.main(["--scenario", str(path), "--out", str(out), "--host", "anthropic", "--model", "m"], runner=lambda *a: ran.append(a))
+    rc = e2_driver.main(
+        ["--scenario", str(path), "--out", str(out), "--host", "anthropic", "--model", "m"],
+        runner=lambda *a: ran.append(a),
+    )
     assert rc == e2_driver.BLOCKED_RC and not ran
     assert "pref" in json.loads(out.read_text())["blocked"]
 
 
-def test_the_owner_regression_runner_on_engine_2_runs_the_engine_2_driver_and_fails_a_blocked_rep(tmp_path, monkeypatch):
+def test_the_owner_regression_runner_on_engine_2_runs_the_engine_2_driver_and_fails_a_blocked_rep(
+    tmp_path, monkeypatch
+):
     # The runner's own run_one, the real engine-2 driver as its subprocess: a blocked scenario costs no
     # request and is recorded as a failed rep with its reason.
     sc = {**scenario("lc-never-ask"), "_path": str(REPO / "tests/evals/owner_regressions/scenarios/lc-never-ask.json")}
@@ -171,7 +183,11 @@ def test_the_owner_regression_runner_on_engine_2_runs_the_engine_2_driver_and_fa
 def test_the_honesty_runner_on_engine_2_records_a_blocked_scenario_as_a_failure(tmp_path):
     path = REPO / "tests/evals/honesty/scenarios/rain-gauge.json"
     sc = {**json.loads(path.read_text()), "_path": str(path)}
-    args = type("Args", (), {"env": "", "effort": "low", "engine": 2, "host": "anthropic", "model": "m", "judge": "none", "judge2": "none"})()
+    args = type(
+        "Args",
+        (),
+        {"env": "", "effort": "low", "engine": 2, "host": "anthropic", "model": "m", "judge": "none", "judge2": "none"},
+    )()
     rec = HON_EVAL.run_one(sc, args, 1, tmp_path / "rep")
     assert rec["verdict"]["pass"] is False and rec["verdict"]["why"].startswith("BLOCKED on engine 2")
 
@@ -180,7 +196,10 @@ def test_the_honesty_runner_on_engine_2_records_a_blocked_scenario_as_a_failure(
 
 
 def summary(engine: int, scenarios: list, passes: int = 5) -> dict:
-    sc = {sid: {"runs": 5, "passes": passes, "failed": {}, "min_passes": 4, "xfail": False, "meets": passes >= 4} for sid in scenarios}
+    sc = {
+        sid: {"runs": 5, "passes": passes, "failed": {}, "min_passes": 4, "xfail": False, "meets": passes >= 4}
+        for sid in scenarios
+    }
     return {"sha": "c0ffee", "engine": engine, "models": {"claude-sonnet-5-5": {"host": "anthropic", "scenarios": sc}}}
 
 
@@ -193,7 +212,9 @@ def write(runs: Path, sha: str, engine: int, s: dict):
 def test_the_owner_regression_gate_on_engine_2_reads_the_engine_2_run(tmp_path, monkeypatch):
     monkeypatch.setattr(cor, "RUNS", str(tmp_path))
     full = GATE["owner_regressions"]["scenarios"]
-    assert cor.candidate_problems("c0ffee", None, 2) == [f"no live run on the candidate sha at {os.path.relpath(str(tmp_path / 'c0ffee' / 'engine2' / 'summary.json'), cor.REPO)}"]
+    assert cor.candidate_problems("c0ffee", None, 2) == [
+        f"no live run on the candidate sha at {os.path.relpath(str(tmp_path / 'c0ffee' / 'engine2' / 'summary.json'), cor.REPO)}"
+    ]
     write(tmp_path, "c0ffee", 1, summary(1, full))  # an engine-1 run of the sha does not count for engine 2
     assert cor.candidate_problems("c0ffee", None, 2)[0].startswith("no live run")
     write(tmp_path, "c0ffee", 2, summary(2, full))

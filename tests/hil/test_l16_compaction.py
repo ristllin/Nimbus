@@ -249,7 +249,9 @@ def test_fold_failure_is_bounded_and_recovers(board, bench):
 
 # --- engine 2 (lane E2-Z19, audit G64) ---------------------------------------------------------
 
-TEXTS_H = Path(__file__).resolve().parents[2] / "lib" / "harness" / "include" / "nimbus" / "harness" / "plain" / "texts.h"
+TEXTS_H = (
+    Path(__file__).resolve().parents[2] / "lib" / "harness" / "include" / "nimbus" / "harness" / "plain" / "texts.h"
+)
 
 
 def e2_text(name: str) -> str:
@@ -313,7 +315,9 @@ def test_e2_compaction_failure_is_bounded_and_recovers(board, bench):
         assert r.status_code == 200, "FAULT provider needs a test build"
 
     seen = len(_out_texts(ip, chat, day))
-    r = _S.post(f"http://{ip}/api/test/inject", data={"chat": chat, "text": f"Seed {MARKER}: reply briefly."}, timeout=10)
+    r = _S.post(
+        f"http://{ip}/api/test/inject", data={"chat": chat, "text": f"Seed {MARKER}: reply briefly."}, timeout=10
+    )
     assert r.status_code == 202
     assert _wait_out(ip, chat, day, seen, 120.0), "the seed turn never replied to the test chat"
     seen = len(_out_texts(ip, chat, day))

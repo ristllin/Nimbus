@@ -114,7 +114,9 @@ def problems(reloads: List[Reload], wanted: List[str], limit_ms: int = BOOT_LIMI
 
 
 def table(reloads: List[Reload]) -> str:
-    rows = ["switch\tchat\tresult\tboot_ms\tpsram_free_before\tpsram_free_after\tlargest_before\tlargest_after\thold_read_ms"]
+    rows = [
+        "switch\tchat\tresult\tboot_ms\tpsram_free_before\tpsram_free_after\tlargest_before\tlargest_after\thold_read_ms"
+    ]
     for i, r in enumerate(reloads, 1):
         rows.append(f"{i}\t{r.chat}\t{r.result}\t{r.ms}\t{r.free0}\t{r.free1}\t{r.big0}\t{r.big1}\t{r.hold_read_ms}")
     return "\n".join(rows) + "\n"
@@ -138,7 +140,10 @@ def test_parse_reads_both_lines_of_each_reload():
 
 @pytest.mark.host
 def test_parse_rules_fail_a_leak_a_slow_boot_and_a_missing_reload():
-    steady = [BOOT_LINE.format(chat=c, b0=4000000, b1=3900000 + (i % 2) * 1000, ms=900) for i, c in enumerate(["web", "tg"] * 5)]
+    steady = [
+        BOOT_LINE.format(chat=c, b0=4000000, b1=3900000 + (i % 2) * 1000, ms=900)
+        for i, c in enumerate(["web", "tg"] * 5)
+    ]
     wanted = ["web", "tg"] * 5
     assert problems(parse_reloads(steady), wanted) == []
     leak = [BOOT_LINE.format(chat=c, b0=4000000, b1=3900000 - i * 20000, ms=900) for i, c in enumerate(wanted)]
@@ -201,7 +206,9 @@ def test_e2_two_chats_alternating_reload_cheaply(device, net, bench):
         if on_web:
             web_turn(net, f"Alternation turn {i + 1}: reply OK only.")
         else:
-            r = net.post("/api/test/inject", {"chat": chat, "text": f"Alternation turn {i + 1}: reply OK only."}, timeout=10.0)
+            r = net.post(
+                "/api/test/inject", {"chat": chat, "text": f"Alternation turn {i + 1}: reply OK only."}, timeout=10.0
+            )
             assert r.status_code == 202, f"/api/test/inject -> {r.status_code}"
         got = _wait_reload(tap, chat, seen)
         assert got is not None, f"switch {i + 1}: no reload of chat {chat} was logged within {LINE_WAIT_S:.0f}s"

@@ -168,7 +168,9 @@ def pytest_collection_modifyitems(config: "pytest.Config", items) -> None:
 def image_engine(config: "pytest.Config") -> str:
     """The engine of the image under test (E2-Z8, G64): --engine, else NIMBUS_ENGINE, else the flash env's name."""
     # NIMBUS_HIL_ENGINE is the name run_gate.py's hardware battery exports (lane E2-Z4); either works.
-    given = config.getoption("--engine") or os.environ.get("NIMBUS_ENGINE", "") or os.environ.get("NIMBUS_HIL_ENGINE", "")
+    given = (
+        config.getoption("--engine") or os.environ.get("NIMBUS_ENGINE", "") or os.environ.get("NIMBUS_HIL_ENGINE", "")
+    )
     if given:
         return str(given).strip()
     env = config.getoption("--flash-env") or ""

@@ -81,6 +81,8 @@ def driver_cmd(engine: int) -> list:
 
 def run_dir(sha: str, engine: int) -> Path:
     return RUNS / sha / "engine2" if engine == 2 else RUNS / sha
+
+
 REP_RECORD = re.compile(r"rep\d+\.json$")
 EM_DASH = chr(0x2014)
 

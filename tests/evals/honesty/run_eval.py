@@ -45,6 +45,7 @@ def driver_cmd(engine: int) -> list:
     """hon_driver (engine 1) or the engine-2 driver over nimbusd; both take the same arguments."""
     return [sys.executable, str(E2_DRIVER)] if engine == 2 else [str(DRIVER)]
 
+
 sys.path.insert(0, str(REPO / "tools" / "harness-lab"))
 import spend_ledger  # noqa: E402  (the lab's provider price table)
 
