@@ -28,8 +28,11 @@ refusal there. See [Who may run each action](security.md#who-may-run-each-action
 
 On the new engine the tools have new names: `read_file`, `write_file`, `append_file`, `edit_file`,
 `list_files`, `delete_file`, `file_stat`, `note`, `skill_list` and the rest. For one release the old names an
-existing client knows stay as aliases: `files.read` (`project`, `name`, `offset`), `files.list` (`project`),
-and `skill.list` run the new tool with the same rules. `memory.search` (`query`) searches the memories this
+existing client knows stay as aliases and run the new tool with the same rules: `files.read` (`project`,
+`name`, `offset`), `files.list` (`project`), `files.append`, `files.edit` (`find` and `replace` become `old` and
+`new`; `all`, `count`, `line`), `files.delete`, `files.stat`, `files.share`, `files.fetch`, `files.pdf` and
+`skill.list`. `files.search`, `skill.get`, `memory.update`, `memory.pin`, `memory.episodic` and `memory.archive`
+have no new tool the LAN may call: they answer that they are not available on this engine. `memory.search` (`query`) searches the memories this
 connection saved, as before. `memory.write` (`content`) becomes a note held for the owner's approval: it shows
 on the Rules page and in `/prefs`, and takes effect only once he approves it. The LAN endpoint loses some things
 on the new engine: notes are kept per person and the LAN connection is none, so a direct `note` call is refused
