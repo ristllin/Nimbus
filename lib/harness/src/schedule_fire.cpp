@@ -162,7 +162,10 @@ ChatFire chatFire(const LoopRecord& rec, const Extra* e, Kind kind, const std::s
   f.chatId = chatId;
   f.text = plain::routineInputText(routineFire(rec, e, {}, now, false), b.tzMinutes, b.dayStartMin);
   f.cls = kind == Kind::Wakeup ? TurnClass::Wakeup : TurnClass::Reminder;
-  f.hops = kind == Kind::Wakeup ? (uint8_t)((e ? e->hops : 0) + 1) : 0;
+  // Engine 1's count (engine.cpp wakeHops_): the wake-up fires since the owner last wrote. Hop 1 for one set by an
+  // attended turn or set before his newest message; the third fire may set no fourth (kMaxWakeHops).
+  const bool fresh = !e || (b.ownerWroteAt && b.ownerWroteAt >= e->setAt);
+  f.hops = kind == Kind::Wakeup ? (uint8_t)((fresh ? 0 : e->hops) + 1) : 0;
   f.at = now;
   return f;
 }

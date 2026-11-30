@@ -58,6 +58,9 @@ struct FireBinding {
   // chat's conversation (engine 1 runs it there and holds its reply to the same end); with no in-chat turn it
   // runs through `run`, its note held in the outbox until they end.
   bool quiet = false;
+  // Lane E2-Z28: when the owner last wrote (epoch s; 0 unknown). Engine 1 counts a wake-up's hops since the owner
+  // last wrote (engine.cpp wakeHops_, reset by noteWrote): a wake-up set before his newest message is hop 1 again.
+  uint64_t ownerWroteAt = 0;
   uint32_t quietLeftS = 0;
 };
 
@@ -67,6 +70,13 @@ struct FireBinding {
 inline tx::TxFiles* routineTier(bool cardUsable, bool noCardAtBoot, tx::TxFiles& card, tx::TxFiles& flash) {
   if (cardUsable) return &card;
   return noCardAtBoot ? &flash : nullptr;
+}
+
+// Lane E2-Z28 (board session 10: "parts=4294967293"): the parts a fire sent through its chat's binding. A chat
+// turn resets the binding's count when it starts (ChatBinding::turn), so after one ran the count is the fire's
+// own; else it is the growth since the fire began. Never negative.
+inline uint32_t fireParts(bool chatTurnRan, uint32_t before, uint32_t after) {
+  return chatTurnRan || after < before ? after : after - before;
 }
 
 // Review of wave 2: what an in-chat turn means for its fire. Answered only when the model's own reply went

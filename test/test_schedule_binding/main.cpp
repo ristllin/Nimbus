@@ -682,7 +682,7 @@ void test_an_owner_reminder_whose_turn_fails_still_sends_its_text() {
   TEST_ASSERT_TRUE(has(src, "fb.quiet = plain::inQuiet(quietNow(), now, tzNow());"));
   TEST_ASSERT_TRUE(has(src, "if (fb.quiet) fb.quietLeftS = (uint32_t)(plain::quietEndAfter(quietNow(), now, tzNow()) - now);"));
   // Item 9: an isolated routine or wake-up fire sets the scheduled-turn flag the registry's rails read.
-  TEST_ASSERT_TRUE(has(src, "routineTurn(kind, true);   // review of wave 2: the registry's rails see a turn nobody writes"));
+  TEST_ASSERT_TRUE(has(src, "routineTurn(kind, true, chatId);   // review of wave 2: the registry's rails see a turn nobody writes"));
 }
 
 // Review of wave 2, item 2, and E2-Z17 (B1): in quiet hours a wake-up waits for their end (not counted, no
@@ -979,6 +979,73 @@ void test_item8_the_recheck_sees_when_the_note_was_noticed() {
   TEST_ASSERT_TRUE_MESSAGE(has(seen, "13:00"), seen.c_str());   // 12:00 UTC at +60 min
 }
 
+// Lane E2-Z28 (board session 10): a fire log line read "parts=4294967293": the fire took the binding's part count
+// before it, a wake-up's chat turn restarted that count, and the difference went below zero. The fire's parts are
+// the count since the turn's restart then, else the growth; never negative.
+void test_a_fires_parts_never_underflow() {
+  TEST_ASSERT_EQUAL_UINT32(0u, sch::fireParts(true, 3, 0));     // the board's case: 0 - 3
+  TEST_ASSERT_EQUAL_UINT32(2u, sch::fireParts(true, 3, 2));     // the turn's own two parts
+  TEST_ASSERT_EQUAL_UINT32(1u, sch::fireParts(false, 3, 4));    // a routine note through the sink
+  TEST_ASSERT_EQUAL_UINT32(0u, sch::fireParts(false, 3, 3));
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(has(src, "sch::fireParts(s_fireChatTurnRan, parts0, b->sentParts())"));
+}
+
+// Lane E2-Z28 (board session 10): "Hop 1, Hop 2, Hop 3. I couldn't schedule hop 4". Engine 1's rule (engine.cpp
+// wakeHops_: +1 at each wake-up fire, reset by the owner's message; kMaxWakeHops 3 closes schedule at hops >= 3):
+// the first three wake-up fires since the owner wrote may run, the first two may set the next, and the third may
+// set none, so the fourth hop is refused. Engine 2 counted the same; it now also restarts a chain after the
+// owner's message, as engine 1 does.
+void test_wakeup_hops_match_engine_1_and_restart_after_the_owner_writes() {
+  MemHost h;
+  auto make = [&](uint8_t fromHops) {
+    JsonDocument d;
+    deserializeJson(d, R"({"op":"create","kind":"wakeup","when":"2026-11-17 12:30","text":"next hop"})");
+    sch::CallCtx ctx;
+    ctx.origin = fromHops ? orch::notes::Origin::Unattended : orch::notes::Origin::Attended;
+    ctx.hops = fromHops;
+    ctx.chatId = "web";
+    return sch::call(h, d.as<JsonObjectConst>(), ctx);
+  };
+  uint8_t seen = 0;
+  sch::FireBinding b;
+  b.inChat = [&](const sch::ChatFire& f) {
+    seen = f.hops;
+    orch::FireOutcome o;
+    o.ok = o.answered = true;
+    return o;
+  };
+  auto fireLast = [&]() {
+    (void)sch::fire(h, orch::LoopFireRequest{h.loops.back().id, std::string(), "web", std::string()}, b, h.now);
+    return seen;
+  };
+  TEST_ASSERT_TRUE(make(0).success);          // the owner sets it in chat
+  TEST_ASSERT_EQUAL(1, fireLast());           // hop 1
+  TEST_ASSERT_TRUE(make(1).success);          // hop 1's turn sets hop 2
+  TEST_ASSERT_EQUAL(2, fireLast());
+  TEST_ASSERT_TRUE(make(2).success);          // hop 2's turn sets hop 3
+  TEST_ASSERT_EQUAL(3, fireLast());
+  TEST_ASSERT_FALSE(make(3).success);         // hop 3's turn may not set hop 4
+  orch::UnattendedFacts f;
+  f.cls = orch::TurnClass::Wakeup;
+  f.hops = 3;
+  TEST_ASSERT_FALSE(orch::unattendedGranted(f, orch::ToolUse::Schedule));
+  f.hops = 2;
+  TEST_ASSERT_TRUE(orch::unattendedGranted(f, orch::ToolUse::Schedule));
+  // The owner writes after hop 2 was set: its fire is hop 1 again (engine 1's noteWrote).
+  h.now += 60;
+  TEST_ASSERT_TRUE(make(1).success);
+  h.now += 60;
+  b.ownerWroteAt = h.now;
+  TEST_ASSERT_EQUAL(1, fireLast());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
@@ -998,6 +1065,8 @@ int main(int, char**) {
   RUN_TEST(test_a_lost_card_defers_the_routine_and_keeps_its_marks);
   RUN_TEST(test_flash_outbox_notes_go_once_the_card_is_back);
   RUN_TEST(test_a_long_held_note_is_rechecked_dropped_or_rewritten);
+  RUN_TEST(test_a_fires_parts_never_underflow);
+  RUN_TEST(test_wakeup_hops_match_engine_1_and_restart_after_the_owner_writes);
   RUN_TEST(test_item5_a_failing_send_never_asks_the_recheck_again);
   RUN_TEST(test_item6_a_whitespace_answer_never_blanks_the_note);
   RUN_TEST(test_item7_a_refused_or_cut_recheck_keeps_the_note);

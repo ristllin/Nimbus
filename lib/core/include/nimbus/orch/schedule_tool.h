@@ -18,7 +18,7 @@
 // fields engine 1 does not know live in the sidecar /data/loops2.json, keyed by loop id (the old
 // writer drops unknown fields). The sidecar format, version 1 ("loops2"):
 //   {"v":1,"loops":[{"id":"lp1a2b3c","kind":"reminder"|"routine"|"wakeup","tools":["..."],"paths":["..."],
-//                    "holdS":0,"outsideAt":[<epoch>,...],"hops":0}]}
+//                    "holdS":0,"outsideAt":[<epoch>,...],"hops":0,"setAt":<epoch>}]}
 // An id with no sidecar entry is an old record (kindOf). An entry whose id is not in loops.json
 // is an orphan: ignored on load, dropped on the next write. Write order: a create or update writes
 // the sidecar first and loops.json second; a delete writes loops.json first. A cut between the two
@@ -45,7 +45,8 @@ enum class Kind : uint8_t { Reminder = 0, Routine = 1, Wakeup = 2 };
 // content (plain_unattended.cpp). The tool's words and result lines live in orch_schedule_tool.cpp.
 namespace store {
 inline constexpr char kV[] = "v", kLoops[] = "loops", kTools[] = "tools", kPaths[] = "paths", kHoldS[] = "holdS",
-                      kOutsideAt[] = "outsideAt", kHops[] = "hops";
+                      kOutsideAt[] = "outsideAt", kHops[] = "hops",
+                      kSetAt[] = "setAt";
 inline constexpr char kStateExt[] = ".state", kTmpExt[] = ".tmp";
 inline constexpr char kOutsideEvent[] = "change:outside";
 inline constexpr char kNoCard[] = "no card";   // a routine's lastErr when it could not run for want of a card
@@ -62,6 +63,7 @@ struct Extra {
   uint32_t holdS = 0;                // a held note's expiry; 0: plain::kHeldNoteExpiryS
   std::vector<uint64_t> outsideAt;   // fire times of state outputs from a fire that read outside content
   uint8_t hops = 0;                  // a wake-up set by a wake-up's turn: that turn's hop (G07); 0 from an attended turn
+  uint64_t setAt = 0;                // lane E2-Z28: when it was set (a message from the owner after it ends its chain)
 };
 
 std::string dumpSidecar(const std::vector<Extra>& extras);

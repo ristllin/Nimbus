@@ -244,6 +244,8 @@ static void test_the_named_classes() {
 static void test_every_class_refuses_writes_and_sends_in_plain_words() {
   for (TurnClass c : kUnattended) {
     for (const std::string& name : everyToolName()) {
+      // device control with no action is the listing question (lane E2-Z28): its own test below.
+      if (name == "device.control" || name == "device_control") continue;
       Args none("{}");
       const ToolUse u = toolUseFor(name, none.view());
       const std::string why = unattendedRefusal(F(c), name, none.view());
@@ -311,6 +313,8 @@ static void test_writes_only_to_listed_paths() {
 static void test_the_offered_list_follows_the_table() {
   for (TurnClass c : kUnattended)
     for (const std::string& name : everyToolName()) {
+      // device control with no action is the listing question (lane E2-Z28): its own test below.
+      if (name == "device.control" || name == "device_control") continue;
       Args none("{}");
       if (name == "device.control" || name == "device_control") continue;   // offered by its action's class (below)
       const bool listedOk = unattendedMayList(F(c), name);
@@ -972,6 +976,21 @@ static void test_tenant_list_is_closed_to_every_unattended_turn() {
   }
 }
 
+// Lane E2-Z28 (board session 10, step 5): a reminder "turn the ring light blue" answered that it cannot set a
+// colour. device.control (led: r, g, b) was hidden from the reminder: the registry lists a tool by asking the
+// access seam with no arguments, and with no action device.control read as a setting. With no action it is
+// judged as it is listed (the light and speech row); a call still names its action and is classed by it.
+static void test_device_control_is_listed_where_the_light_is_open() {
+  for (TurnClass c : {TurnClass::Reminder, TurnClass::Wakeup}) {
+    TEST_ASSERT_TRUE(refusal(c, "device.control").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device_control").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device.control", R"({"action":{"type":"led","r":0,"g":0,"b":255}})").empty());
+    TEST_ASSERT_FALSE(refusal(c, "device.control", R"({"action":{"type":"reboot"}})").empty());
+  }
+  for (TurnClass c : {TurnClass::Routine, TurnClass::SubagentReport})   // no light: still closed
+    TEST_ASSERT_FALSE(refusal(c, "device.control").empty());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_one_row_per_class);
@@ -999,5 +1018,6 @@ int main(int, char**) {
   RUN_TEST(test_the_routine_switch_grants_connectors_never_an_attach);
   RUN_TEST(test_a_config_key_value_form_is_a_setting_on_an_unattended_turn);
   RUN_TEST(test_tenant_list_is_closed_to_every_unattended_turn);
+  RUN_TEST(test_device_control_is_listed_where_the_light_is_open);
   return UNITY_END();
 }

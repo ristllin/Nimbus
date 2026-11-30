@@ -233,7 +233,7 @@ struct Device {
     jobs.reset(new agent::JobEngine(std::move(j)));
     plain::AgentsDeps a;
     a.jobs = jobs.get();
-    a.chat = [this] { return inTurn ? turnChat : std::string(); };
+    a.chat = [this] { return plain::agentChat(inTurn, turnChat, inFire, fireChat); };   // orchestrator_plain.cpp
     a.dispatchNow = [this] { (void)jobs->dispatchQueued(); };
     TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
   }
@@ -285,6 +285,8 @@ struct Device {
   // A tool called by the model outside the scripted head (inside a turn of this chat).
   // E2-Z17 (G08): the chat of the running turn (a member's turn sets it with callAs).
   std::string turnChat = kChat;
+  bool inFire = false;             // a routine or wake-up fire runs (no turn): orchestrator_plain.cpp routineTurn
+  std::string fireChat = kChat;    // its chat
   orch::ToolResult callAs(const std::string& chat, orch::Role role, const std::string& name, const std::string& argsJson) {
     ArduinoJson::JsonDocument args;
     (void)deserializeJson(args, argsJson);
@@ -960,6 +962,46 @@ static void test_a_member_stops_only_their_own_job() {
   TEST_ASSERT_EQUAL(1, kept.adapter.cancels);
 }
 
+// Lane E2-Z28 (board session 10, step 5): a routine fire with the owner's switch on is offered agent_start, but
+// on the device its sub-agent never started: the agent tools read the chat of a running turn, and a routine fire
+// is none, so the start was refused with no reason. The fire's own chat now carries it: the job starts in the
+// routine's run (its unattended origin), runs, and its report reaches the chat once. Grants off: refused.
+static void test_a_routine_with_grants_starts_its_sub_agent_and_the_report_arrives_once() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done};
+  kept.adapter.doneReply = "21 x 3 = 63.";
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  // The fire (orchestrator_plain.cpp fireEntry): routineOrigin with grants on, routineTurn, then the routine's call.
+  dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, true, dev.jobs->beginRun()});
+  dev.inFire = true;
+  ArduinoJson::JsonDocument a;
+  deserializeJson(a, R"({"name":"times","task":"work out 21 times 3"})");
+  const orch::ToolResult r =
+      dev.reg.dispatch("agent_start", a.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole(kChat, orch::Role::Admin));
+  dev.inFire = false;
+  dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{});
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  TEST_ASSERT_EQUAL(1, (int)kept.adapter.dispatched.size());
+  dev.model.push(sp::say("The job says 63."));
+  dev.pumps(4);
+  TEST_ASSERT_EQUAL(1, dev.reportsRun);
+  TEST_ASSERT_EQUAL_STRING("1001|The job says 63.", dev.sent.back().c_str());
+  dev.pumps(3);
+  TEST_ASSERT_EQUAL(1, dev.reportsRun);   // once
+  // Grants off: the routine's origin opens no run; the start is refused.
+  dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, false, 0u});
+  dev.inFire = true;
+  const orch::ToolResult off =
+      dev.reg.dispatch("agent_start", a.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole(kChat, orch::Role::Admin));
+  dev.inFire = false;
+  TEST_ASSERT_FALSE(off.success);
+  TEST_ASSERT_EQUAL(1, (int)kept.adapter.dispatched.size());
+  // The device reads the fire's chat (source pin: device-only code).
+  const std::string src = seamSource();
+  TEST_ASSERT_TRUE(has(src, "a.chat = [] { return plain::agentChat(turnInFlight(), std::string(s_turnChat.c_str()), s_fireTurn.load(std::memory_order_relaxed), s_fireChat); };"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_report_path_is_agents_id_name);
@@ -984,6 +1026,7 @@ int main(int, char**) {
   RUN_TEST(test_agent_start_puts_a_saved_skill_in_front_of_the_brief);
   RUN_TEST(test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route);
   RUN_TEST(test_a_brief_carries_the_recent_conversation);
+  RUN_TEST(test_a_routine_with_grants_starts_its_sub_agent_and_the_report_arrives_once);
   RUN_TEST(test_the_device_seam_wires_the_report_class_and_the_runs);
   RUN_TEST(test_the_device_seam_keeps_the_turn_floors_and_the_clear_cutoff);
   return UNITY_END();

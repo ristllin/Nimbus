@@ -325,6 +325,10 @@ bool unattendedGranted(const UnattendedFacts& f, ToolUse u, bool pathListedNow) 
 
 std::string unattendedRefusal(const UnattendedFacts& f, const std::string& name, ArduinoJson::JsonObjectConst args) {
   if (f.cls == TurnClass::Attended) return std::string();
+  // Lane E2-Z28: device control with no action is the registry asking whether to list it (a call without one does
+  // nothing): judged as it is listed, so a reminder or wake-up sees the light it may set.
+  if ((name == "device.control" || name == "device_control") && !args["action"].is<ArduinoJson::JsonObjectConst>())
+    return unattendedMayList(f, name) ? std::string() : refusalFor(f.cls, U::Control);
   const ToolUse u = toolUseFor(name, args);
   const bool listedNow = u == U::Write && f.listed && pathListed(callPath(name, args), *f.listed);
   bool ok = unattendedGranted(f, u, listedNow);

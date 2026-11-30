@@ -227,6 +227,9 @@ std::atomic<bool>     s_reportTurn{false};
 // (TurnClass::Wakeup or Reminder, the wake-up's hop): the same seams as a report turn read it.
 std::atomic<bool>     s_fireTurn{false};
 nimbus::orch::UnattendedFacts s_fireFacts;   // turn task only
+std::string s_fireChat;   // E2-Z28: the chat of an isolated routine or wake-up fire (turn task only)
+bool s_fireChatTurnRan = false;   // E2-Z28: this fire ran a turn in its chat (turn task only)
+uint64_t s_ownerWroteAt = 0;      // E2-Z28: the owner's last message (epoch s): a wake-up chain restarts after it
 std::atomic<uint32_t> s_turnArcSinceMs{0};   // G107: when this turn lit the head arc (0: no turn's arc)
 std::vector<std::string> s_reportArtifacts;   // turn task only
 
@@ -2127,6 +2130,7 @@ nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat
   s_fireTurn.store(true, std::memory_order_relaxed);
   bool replied = false;
   (void)turnFor(b, chat, msg, &st, &replied);
+  s_fireChatTurnRan = true;   // E2-Z28: the binding's part count restarted with this turn (the fire log's parts)
   s_fireTurn.store(false, std::memory_order_relaxed);
   s_fireFacts = nimbus::orch::UnattendedFacts{};
   s_turns.fetch_add(1, std::memory_order_relaxed);
@@ -2153,6 +2157,7 @@ void bindChatTurns(sch::FireBinding& fb, plain::ChatBinding* b, const String& ch
     if (refusalFor(host) || routineHeld(sch::Kind::Wakeup, host, probe, si)) return;
   }
   fb.inChat = [b, chat, si](const sch::ChatFire& f) { return chatFireTurn(*b, chat, f, si); };
+  fb.ownerWroteAt = s_ownerWroteAt;   // E2-Z28: hops count since the owner last wrote (engine 1)
   const uint64_t now = (uint64_t)time(nullptr);
   fb.quiet = plain::inQuiet(quietNow(), now, tzNow());   // review of wave 2: held, as engine 1
   // E2-Z17 (B1): a wake-up in quiet hours waits for their end, then runs in its chat.
@@ -2166,9 +2171,10 @@ bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromB
 // Review of wave 2: an isolated routine or wake-up fire is a turn nobody writes for the registry's rails
 // (inScheduledTurn, unattendedFacts: engine 1's OwnerAttended rows close to it); a wake-up's in-chat turn sets
 // its own facts (chatFireTurn). A reminder's stored text needs none.
-void routineTurn(sch::Kind kind, bool on) {
+void routineTurn(sch::Kind kind, bool on, const std::string& chat = std::string()) {
   if (kind == sch::Kind::Reminder) return;
   s_fireFacts = nimbus::orch::UnattendedFacts{};
+  s_fireChat = on ? chat : std::string();   // E2-Z28: the fire's own chat, where its sub-agent's report comes back
   if (on) {
     s_fireFacts.cls = kind == sch::Kind::Wakeup ? nimbus::orch::TurnClass::Wakeup : nimbus::orch::TurnClass::Routine;
     s_fireFacts.routineGrants = routineGrantsNow();
@@ -2267,10 +2273,11 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   txFiles().resetHolds();
   s_transport.reset();
   const uint32_t t0 = millis(), parts0 = b ? b->sentParts() : 0;
+  s_fireChatTurnRan = false;
   s_fireResult = "-";
   s_fireTools = -1;
   routineOrigin(kind);   // G48: a routine's spawns are unattended (its own run with the owner's switch on)
-  routineTurn(kind, true);   // review of wave 2: the registry's rails see a turn nobody writes
+  routineTurn(kind, true, chatId);   // review of wave 2: the registry's rails see a turn nobody writes
   {
     PsramFirstScope psramFirst;
     out = scheduledev::fire(nimbus::orch::LoopFireRequest{sid, std::string(), chatId, std::string()}, fb);
@@ -2281,7 +2288,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
         "reqs=%u ms=%u err=%s",
         sid.c_str(), kindWord(kind), chatId.c_str(), fireTierWord(), (int)fb.grants, (int)fb.quiet, s_fireTools,
         s_fireResult,
-        (int)out.ok, (int)out.deferred, (int)out.answered, (unsigned)(b ? b->sentParts() - parts0 : 0),
+        (int)out.ok, (int)out.deferred, (int)out.answered, (unsigned)(b ? sch::fireParts(s_fireChatTurnRan, parts0, b->sentParts()) : 0),
         (unsigned)s_transport.requests, (unsigned)(millis() - t0), out.error.c_str());
   return out;
 }
@@ -2594,7 +2601,8 @@ void beginAgents() {
   g_jobs = &engine;
   plain::AgentsDeps a;
   a.jobs = g_jobs;
-  a.chat = [] { return turnInFlight() ? std::string(s_turnChat.c_str()) : std::string(); };
+  // E2-Z28: a routine fire is no turn; its spawns belong to its own chat (the board's grants-on routine).
+  a.chat = [] { return plain::agentChat(turnInFlight(), std::string(s_turnChat.c_str()), s_fireTurn.load(std::memory_order_relaxed), s_fireChat); };
   a.dispatchNow = [] { (void)g_jobs->dispatchQueued(); };   // one request on this task, between the turn's rounds
   const plain::Status st = plain::registerAgentTools(memory::registry(), a);
   alogf("e2: agents %s (%d open job%s)", nimbus::orch::tx::errSlug(st.err), g_journal.count(), g_journal.count() == 1 ? "" : "s");
@@ -2658,6 +2666,8 @@ nimbus::orch::OwnerMessage turnOwnerMessage() {
 void handleMessage(const String& text, const String& fromName, const String& chatId) {
   carryFlashOnce();   // E2-Z15 item 12: a message before the first pump pass
   askCue().onMessage();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
+  // E2-Z28: engine 1's noteWrote: the owner's message restarts any wake-up chain's hop count.
+  if (nimbus::orch::actionCaller(chatPrincipal(chatId.c_str()), false).owner()) s_ownerWroteAt = (uint64_t)time(nullptr);
   // Hold-to-talk (CUM-456): a voice message counts as finished once its reply went out.
   const bool voice = chatId == "voice";
   if (voice) {

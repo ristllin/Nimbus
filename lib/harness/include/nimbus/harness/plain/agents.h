@@ -53,6 +53,13 @@ struct AgentsDeps {
 // agent_start (always on), agent_list and agent_stop (the agents group behind more) on `reg`,
 // with their texts.h declarations. InvalidArgument without jobs or chat.
 Status registerAgentTools(nimbus::orch::ToolRegistry& reg, const AgentsDeps& d);
+// Lane E2-Z28 (board session 10): the chat a spawn belongs to. A person's or report turn: its chat. A routine or
+// wake-up fire runs outside any turn: its own chat (the one its note goes to), so a routine with the owner's
+// switch on starts its sub-agent in its own run and the report comes back there. "" otherwise: none starts.
+inline std::string agentChat(bool inTurn, const std::string& turnChat, bool inFire, const std::string& fireChat) {
+  if (inTurn) return turnChat;
+  return inFire ? fireChat : std::string();
+}
 
 // The device note a report turn stores: its header line (name, id, the file it was saved to,
 // failed or not), then the report inside the outside-content fence.

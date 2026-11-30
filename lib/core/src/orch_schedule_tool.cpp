@@ -177,6 +177,7 @@ bool readExtra(JsonObjectConst o, Extra& e) {
   e.paths = getStrings(o, kPaths);
   e.holdS = o[kHoldS] | 0u;
   e.hops = (uint8_t)(o[kHops] | 0u);
+  e.setAt = o[kSetAt] | (uint64_t)0;
   for (JsonVariantConst x : o[kOutsideAt].as<JsonArrayConst>()) e.outsideAt.push_back(x | 0ull);
   return true;
 }
@@ -338,6 +339,7 @@ struct Call {
     e.id = l.id;
     e.kind = kind;
     e.hops = ctx.origin == notes::Origin::Attended ? 0 : ctx.hops;   // G07: the chain the next hop continues
+    e.setAt = host.clock().now;   // E2-Z28: an owner's message after this restarts the chain (engine 1)
     extras.erase(std::remove_if(extras.begin(), extras.end(), [&](const Extra& x) { return x.id == e.id; }), extras.end());
     extras.push_back(e);
     std::vector<LoopRecord> next = *live;
@@ -447,6 +449,7 @@ std::string dumpSidecar(const std::vector<Extra>& extras) {
     putStrings(o, kPaths, e.paths);
     if (e.holdS) o[kHoldS] = e.holdS;
     if (e.hops) o[kHops] = e.hops;
+    if (e.setAt) o[kSetAt] = e.setAt;
     if (!e.outsideAt.empty()) {
       JsonArray m = o[kOutsideAt].to<JsonArray>();
       for (uint64_t at : e.outsideAt) m.add(at);
