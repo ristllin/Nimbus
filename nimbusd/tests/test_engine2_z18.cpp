@@ -254,7 +254,9 @@ void caseScratchpad(ndtest::Ctx& c) {
     const Resp get = req(cl, port, "GET", "/api/mem/scratchpad");
     const Resp orch = req(cl, port, "GET", "/api/orch");
     if (engine == 2) {
-      c.ok(post.status == 410 && has(post.body, "export-pre-v2/scratchpad.md"), "a change answers 410 with the export note");
+      // Lane E2-Z26 (review item 12): the hosted daemon writes no export, so the answer names none.
+      c.ok(post.status == 410 && has(post.body, "can no longer be changed") && !has(post.body, "export-pre-v2"),
+           "a change answers 410: readable, no longer changed, and no export it never wrote");
       c.ok(get.status == 200, "...the earlier engine's scratchpad stays readable");
       c.ok(has(orch.body, "[\"scratchview\","), "...and the panel is marked as not used by the new engine");
     } else {

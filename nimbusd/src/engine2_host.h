@@ -49,6 +49,7 @@
 #include "nimbus/orch/token_usage_json.h"   // lane E2-REP3: each answer's usage
 #include "nimbus/orch/tx/old_engine.h"   // EpisodicRowSource, oldFoldOf (the history import)
 #include "plain_rig.h"   // PlainTurn, settleEnding
+#include "tg_access.h"   // TelegramAccess::isChatId (lane E2-Z26)
 #include "posix_files.h"
 #include "posix_fs.h"   // fsutil::readFile
 #include "posix_platform.h"
@@ -675,57 +676,21 @@ class Engine2Host {
   // while that chat cannot run a turn.
   nimbus::orch::FireOutcome fire(const nimbus::orch::LoopFireRequest& req) {
     nimbus::orch::FireOutcome o;
-    if (!o_.loops || !running()) {
-      o.deferred = true;   // not started: tried again, not counted
+    bool standIn = false;
+    if (fireWaits(req, o) || routineWaits(req.id, o, standIn)) return o;
+    FireRoute route;
+    if (!fireRoute(req, route)) {
+      o.deferred = true;   // the member's chat cannot run now (or is not approved): never the owner's
       o.retryAfterSec = 60;
       return o;
     }
-    if (paused() && o_.loops->firesAsRoutine(req.id)) {   // a routine waits while paused; a reminder still goes
-      o.deferred = true;
-      o.error = nimbus::orch::kSpendFrozenError;
-      return o;
-    }
-    bool standIn = false;
-    if (routineWaits(req.id, o, standIn)) return o;
-    plain::ChatBinding* target = binding_.get();
-    const nimbus::orch::Role role = roleOf(req.chatId);
-    const bool member = !req.chatId.empty() && req.chatId != o_.chatId && role != nimbus::orch::Role::Admin;
-    if (member) {
-      std::string line;
-      target = role == nimbus::orch::Role::Unknown ? nullptr : memberFor(req.chatId, role, line);
-      if (!target) {
-        o.deferred = true;   // the member's chat cannot run now (or is not approved): never the owner's
-        o.retryAfterSec = 60;
-        return o;
-      }
-    }
-    nimbus::orch::schedule::FireBinding b;
-    b.owner = target->ownerSink();
-    b.tzMinutes = tzNow();
-    b.dayStartMin = dayStart();
-    b.files = &routineFiles_;
-    b.grants = o_.loops->routineGrants();
-    b.run = [this, target, standIn](const plain::RoutineFire& f, bool tainted, plain::FireReport& out) {
-      routineSpawnOrigin(f.grants);   // lane E2-Z7 (G48)
-      plain::RoutineDeps r = target->routineDeps(target->config().summarizerModel);
-      if (standIn) target->standInRoutine(r);   // G01: the held head's routine starts on its fall-back
-      r.head.tainted = tainted;
-      r.tzMinutes = tzNow();
-      r.held = &held_;
-      r.quiet = quiet();
-      const plain::Status st = plain::runRoutine(r, f, out);
-      routineSpawnOrigin(false, /*clear=*/true);
-      if (o_.spend) o_.spend(plain::turnSpendOf(out.outcome, head_.slot.provider, r.head.model), "routine");   // like a turn
-      return st;
-    };
-    const std::string fireChat = member ? req.chatId : o_.chatId;
-    // Lane E2-Z9 (E2-Z5 G07, G50): a wake-up, and an owner's reminder, is a turn in its chat.
-    b.inChat = [this, target, fireChat, standIn](const nimbus::orch::schedule::ChatFire& f) {
-      return chatFireTurn(*target, fireChat, f.text, f.cls, f.hops, standIn);
-    };
+    nimbus::orch::schedule::FireBinding b = fireBinding(route, standIn);
     nimbus::orch::LoopFireRequest owner = req;
-    if (!member) owner.chatId = o_.chatId;
+    owner.chatId = route.chat;
+    const std::string chatBefore = curChat_;
+    if (route.otherAdmin) curChat_ = route.chat;   // the owner binding's parts go to the named chat during this fire
     o = o_.loops->fireE2(owner, b);
+    curChat_ = chatBefore;
     std::fprintf(stderr, "[nimbusd] engine2: fire %s ok=%d deferred=%d answered=%d\n", req.id.c_str(), int(o.ok),
                  int(o.deferred), int(o.answered));
     return o;
@@ -1111,6 +1076,77 @@ class Engine2Host {
     }
     member_.reset();   // another chat, role or model: the arena goes back before the next one
     return nullptr;
+  }
+
+  // A fire that waits before anything runs: the engine not started, or a routine while paid calls are paused (a
+  // reminder still goes). True with `o` set.
+  bool fireWaits(const nimbus::orch::LoopFireRequest& req, nimbus::orch::FireOutcome& o) {
+    if (!o_.loops || !running()) {
+      o.deferred = true;   // not started: tried again, not counted
+      o.retryAfterSec = 60;
+      return true;
+    }
+    if (!paused() || !o_.loops->firesAsRoutine(req.id)) return false;
+    o.deferred = true;
+    o.error = nimbus::orch::kSpendFrozenError;
+    return true;
+  }
+  // Where a fire runs and delivers: a member's entry on that member's binding and chat; the owner's on his binding,
+  // in his web chat, or (lane E2-Z26, review item 11) in another approved Admin chat he aimed it at, as reportTurn
+  // answers an Admin chat. False: the member's chat cannot run now.
+  struct FireRoute {
+    plain::ChatBinding* target = nullptr;
+    std::string chat;
+    bool otherAdmin = false;
+  };
+  bool fireRoute(const nimbus::orch::LoopFireRequest& req, FireRoute& r) {
+    const nimbus::orch::Role role = roleOf(req.chatId);
+    const bool other = !req.chatId.empty() && req.chatId != o_.chatId;
+    r.target = binding_.get();
+    r.chat = o_.chatId;
+    if (other && role == nimbus::orch::Role::Admin) {
+      r.otherAdmin = TelegramAccess::isChatId(req.chatId);
+      if (r.otherAdmin) r.chat = req.chatId;
+      return true;
+    }
+    if (!other) return true;
+    std::string line;
+    r.target = role == nimbus::orch::Role::Unknown ? nullptr : memberFor(req.chatId, role, line);
+    r.chat = req.chatId;
+    return r.target != nullptr;
+  }
+  nimbus::orch::schedule::FireBinding fireBinding(const FireRoute& route, bool standIn) {
+    plain::ChatBinding* target = route.target;
+    nimbus::orch::schedule::FireBinding b;
+    b.owner = target->ownerSink();
+    if (route.otherAdmin) b.owner.chatId = route.chat;
+    b.tzMinutes = tzNow();
+    b.dayStartMin = dayStart();
+    b.files = &routineFiles_;
+    b.grants = o_.loops->routineGrants();
+    b.run = [this, target, standIn](const plain::RoutineFire& f, bool tainted, plain::FireReport& out) {
+      return runFiredRoutine(*target, f, tainted, standIn, out);
+    };
+    // Lane E2-Z9 (E2-Z5 G07, G50): a wake-up, and an owner's reminder, is a turn in its chat.
+    const std::string fireChat = route.chat;
+    b.inChat = [this, target, fireChat, standIn](const nimbus::orch::schedule::ChatFire& f) {
+      return chatFireTurn(*target, fireChat, f.text, f.cls, f.hops, standIn);
+    };
+    return b;
+  }
+  plain::Status runFiredRoutine(plain::ChatBinding& target, const plain::RoutineFire& f, bool tainted, bool standIn,
+                                plain::FireReport& out) {
+    routineSpawnOrigin(f.grants);   // lane E2-Z7 (G48)
+    plain::RoutineDeps r = target.routineDeps(target.config().summarizerModel);
+    if (standIn) target.standInRoutine(r);   // G01: the held head's routine starts on its fall-back
+    r.head.tainted = tainted;
+    r.tzMinutes = tzNow();
+    r.held = &held_;
+    r.quiet = quiet();
+    const plain::Status st = plain::runRoutine(r, f, out);
+    routineSpawnOrigin(false, /*clear=*/true);
+    if (o_.spend) o_.spend(plain::turnSpendOf(out.outcome, head_.slot.provider, r.head.model), "routine");   // like a turn
+    return st;
   }
 
   // Lane E2-Z7 (G48): a routine's spawns are unattended (no attach, no owner project); with the owner's switch on

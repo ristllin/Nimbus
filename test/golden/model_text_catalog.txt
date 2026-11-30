@@ -4,7 +4,7 @@
 # class core bytes=3037 ceiling=3072 entries=58 sha8=5e220600
 # class device_notes bytes=2069 ceiling=2112 entries=81 sha8=02d26fa8
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=10012 ceiling=10240 entries=687 sha8=1dd12a05
+# class tool_results bytes=10053 ceiling=10240 entries=688 sha8=2801e358
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=11352 ceiling=12288 entries=127 sha8=480bea39
@@ -699,6 +699,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	9c27ed4d	15	"query
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	2175aaec	35	"scope, before, from or to not valid"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a28e3247	58	"[device] older lines of this chat that match this message:"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fe9721a1	49	"not changed: the earlier memories are the owner's"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1f1410b9	41	"; kept until restart only (saving failed)"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e3577376	91	"not changed: op delete, pin, unpin, replace or restore, an id, text for replace; or archive"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c38f1ff8	25	"card read failed; before="
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	2845c67b	21	"not this conversation"

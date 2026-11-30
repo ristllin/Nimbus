@@ -842,6 +842,10 @@ class NimbusdRig {
       return false;
     }
     out = r.success ? r.output : r.error;
+    // Lane E2-Z26 (review item 10): the change is on the volume at once (engine 1's web route persists after its
+    // own vector ops), so a hard stop never undoes a delete, a pin or a replace; a write that failed is said.
+    if (r.success && !fsutil::writeFileAtomic(vectorsPath(), vec_.serialize()))
+      out += agent::plain::texts::tool_results::kMemRamOnly;
     return r.success;
   }
   // Lane E2-Z9 (G04): the owner's open questions for engine 2: the store (openq.edit), the band and the raise-once
@@ -2184,7 +2188,11 @@ class NimbusdRig {
     const auto scheduledNow = [this] { return eng_ && eng_->inScheduledTurn(); };
     HostedLoopHooks lh;
     lh.fire = [this](const orch::LoopFireRequest& r) { return fireRoutine(r); };
-    lh.chatAllowed = [this](const std::string& c) { return access_->mayConverse(c); };
+    // Lane E2-Z26 (review item 11): the web chat, or a numeric Telegram chat the owner approved (as the device):
+    // a made-up non-numeric id is never an approved chat.
+    lh.chatAllowed = [this](const std::string& c) {
+      return c == kWebChatId || (TelegramAccess::isChatId(c) && access_->mayConverse(c));
+    };
     lh.world = [this] { return orch::deliveryWorld(cfg_.get("TELEGRAM_BOT_TOKEN"), access_->allowCsv(), std::string()); };
     lh.alert = [this](const std::string& t) { record(kWebChatId, t); };
     lh.originChat = [this] { return cur_.chatId; };

@@ -1937,3 +1937,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z21
 - prd: section 4 (tool results), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
 - why: as PC-0486: kMemBadArgs lists the ops memory.edit takes, now "; or archive" among them. A fact, no order. Red scenario: test_plain_history test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers.
+
+### PC-0500: a hosted memory change the volume did not store says so (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 10012 -> 10053
+- sha8: 1dd12a05 -> 2801e358
+- lane: E2-Z26
+- prd: section 4 (tool results), ruling 130 (parity with the released engine), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
+- why: the review of wave 4, item 10. memory.edit on the hosted daemon changed only the in-RAM vector store, so a hard stop silently undid a delete, a pin or a replace. NimbusdRig::editMemoryFor now writes the store after a change; when that write fails the result ends with "; kept until restart only (saving failed)", engine 1's own words for the same case (orch_memory_tools.cpp kScratchRamOnlyNote). A fact, no order (check_tool_result_imperatives). Red scenario: nimbusd test_engine2_z26 (a).

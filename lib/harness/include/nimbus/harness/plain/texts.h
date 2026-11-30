@@ -449,6 +449,8 @@ inline constexpr char kSearchBadArgs[] = "scope, before, from or to not valid";
 inline constexpr char kRecallOpen[] = "[device] older lines of this chat that match this message:";
 // E2-Z6 G38 (PC-0382): memory.edit's own refusals; every other answer is engine 1's handler's.
 inline constexpr char kMemOwnerOnly[] = "not changed: the earlier memories are the owner's";
+// Lane E2-Z26: a memory change the volume did not store (engine 1's own words, orch_memory_tools.cpp).
+inline constexpr char kMemRamOnly[] = "; kept until restart only (saving failed)";
 inline constexpr char kMemBadArgs[] = "not changed: op delete, pin, unpin, replace or restore, an id, text for replace; or archive";
 inline constexpr char kCardStopped[] = "card read failed; before=";
 inline constexpr char kNotInTurn[] = "not this conversation";
