@@ -18,6 +18,7 @@
 #include "webui.h"
 
 #include <algorithm>   // std::min (heapMin vs the low-water mark)
+#include "nimbus/orch/e2_settings_rows.h"   // engine 2's settings rows (E2-Z16: shared with nimbusd)
 #include "nimbus/orch/health_rows.h"   // parksJson: the park in /api/orch
 #include "nimbus/orch/connectors_wire.h"   // /api/test/connwire grid seam
 
@@ -1408,15 +1409,7 @@ static void buildOrchState(String& out) {
     // E2-Z8 G12: engine 2's own settings ([field, label, min, max, value]; the page draws one input each).
     namespace tx = nimbus::orch::tx;
     const tx::EngineSettings e = agent::store::e2Settings();
-    JsonArray rows = d["e2"].to<JsonArray>();
-    auto row = [&](const char* f, const char* label, uint32_t lo, uint32_t hi, uint32_t v) {
-      JsonArray a = rows.add<JsonArray>();
-      a.add(f); a.add(label); a.add(lo); a.add(hi); a.add(v);
-    };
-    row(tx::kSettingRecentTokens, "Recent part kept after a compaction, tokens", tx::kRecentTokensMin, tx::kRecentTokensMax, e.recentTokens);
-    row(tx::kSettingSummaryTokens, "Summary budget, tokens", tx::kSummaryTokensMin, tx::kSummaryTokensMax, e.summaryTokens);
-    row(tx::kSettingMaxRounds, "Max rounds per turn", tx::kMaxRoundsMin, tx::kMaxRoundsMax, e.maxRounds);
-    row(tx::kSettingHardTimeS, "Hard time limit, seconds", tx::kHardTimeMinS, tx::kHardTimeMaxS, e.hardTimeS);
+    nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e);   // the same rows the hosted daemon sends (E2-Z16)
   }
 #endif
   d["ttsOn"]    = agent::store::ttsEnabled();   // "Voice replies" toggle (P2.5)

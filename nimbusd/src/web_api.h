@@ -27,6 +27,7 @@
 #include "nimbus/docs_pack.h"
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/directive.h"
+#include "nimbus/orch/e2_settings_rows.h"   // lane E2-Z16: engine 2's settings rows
 #include "nimbus/orch/provider_slots.h"        // kProviderSlots (usage models body)
 #include "nimbus/orch/usage_models_json.h"     // writeUsageModelsJson (usage models body)
 #include "nimbus/qr.h"
@@ -1112,10 +1113,7 @@ class WebApi {
       add("compactKB", "Not used by the new engine: it compacts by Recent part and Summary budget.");
       namespace tx = nimbus::orch::tx;
       const tx::EngineSettings e2 = tx::clampSettings(st.e2);
-      d[tx::kSettingRecentTokens] = e2.recentTokens;
-      d[tx::kSettingSummaryTokens] = e2.summaryTokens;
-      d[tx::kSettingMaxRounds] = e2.maxRounds;
-      d[tx::kSettingHardTimeS] = e2.hardTimeS;
+      nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e2);   // lane E2-Z16: the page's rows, as the device sends
     }
     d["directive"] = st.directive;   // "" = the shipped default (the page pre-fills it)
     d["directiveDefault"] = nimbus::orch::kOwnerDirectiveDefault;

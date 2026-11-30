@@ -186,8 +186,8 @@ void bindEngine2Z9(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
   };
   o.openQ = rig.openQContext();
   o.e2Settings = [&rig] { return rig.settings().e2; };
-  o.truthKey = [&rig](const std::string& host) {
-    return host == "api.anthropic.com" ? rig.engineKey("anthropic") : std::string();
+  o.truthKey = [&rig](const std::string& provider) {   // the probe wire is Anthropic Messages only (truth::probeWire)
+    return provider == "anthropic" ? rig.engineKey("anthropic") : std::string();
   };
   o.principalFor = [&rig](const std::string& chat) { return rig.telegramAccess().principalFor(chat); };
   o.routerDefault = nimbusd::kCumuloModel;
@@ -344,7 +344,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   o.loops = &rig.routines();   // lane E2-SCHED: the schedule tool and the routines' fires
   // Lane E2-CMP: engine 2's turns and its summarizer requests count toward the monthly ceiling, as engine 1's do.
   o.spend = [&rig](const nimbus::orch::TurnSpend& spend, const std::string& tag) {
-    rig.spendCeiling().commit(spend, tag != "compact");
+    rig.spendCeiling().commit(spend, tag != "compact" && tag != "truth");   // a probe never ends the turn in flight
   };
   o.paused = [] { return nimbus::orch::spendFrozen(); };   // lane E2-FIX7: engine 2 fails closed at the ceiling
   bindEngine2Parts(rig, o);

@@ -203,9 +203,9 @@ struct Engine2Options {
   std::function<void(const std::string& ownerText, const std::string& reply)> observeOpenQ;
   nimbus::orch::OpenQToolContext openQ;
   std::function<nimbus::orch::tx::EngineSettings()> e2Settings;   // G12: settings.json e2_* fields; null: defaults
-  // G35: the truth check's probe key for a head host (the probe goes through the ceiling gate); null or "": every
-  // head is receipt-only. The state is <data>/truth_state.json.
-  std::function<std::string(const std::string& host)> truthKey;
+  // G35: the truth check's probe key for a provider slug (the probe goes through the ceiling gate, its cost tagged
+  // "truth" in `spend`); null or "": every head is receipt-only. The state is <data>/truth_state.json.
+  std::function<std::string(const std::string& provider)> truthKey;
   std::function<nimbus::orch::Principal(const std::string& chat)> principalFor;   // G60: the Members page's principal
   // G30: the router default selector ("" = no ladder) and the owner's router pick moved to the model that answered.
   std::string routerDefault;
@@ -730,7 +730,6 @@ class Engine2Host {
   // wake-up with the owner's switch on). The money gates and the park apply as to every turn.
   nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const std::string& chat, const std::string& text,
                                          nimbus::orch::TurnClass cls, uint8_t hops, bool standIn) {
-    nimbus::orch::FireOutcome o;
     plain::ChatMessage msg;
     msg.trigger = plain::Trigger::Routine;
     msg.standIn = standIn;
@@ -747,11 +746,8 @@ class Engine2Host {
     routineSpawnOrigin(false, /*clear=*/true);
     inChatFire_ = false;
     fireFacts_ = nimbus::orch::UnattendedFacts{};
-    o.ok = t.status.ok();
-    o.answered = t.out.delivered && !t.out.text.empty();
-    o.detail = std::to_string((unsigned long long)vclock::epoch());
-    if (!o.ok) o.error = std::string(nimbus::orch::tx::errSlug(t.status.err)) + ' ' + (t.status.where ? t.status.where : "");
-    return o;
+    // Lane E2-Z16: the device's outcome rule (a turn that never started, Busy, is deferred to a later try).
+    return nimbus::orch::schedule::chatTurnOutcome(t.status, t.out.delivered && !t.out.text.empty(), vclock::epoch());
   }
 
   bool running() const { return binding_ && binding_->engine(); }
@@ -1256,7 +1252,7 @@ class Engine2Host {
     // The notes' origin and the schedule's call context on every call; search and view read the turn's
     // own conversation. Lane E2-P-HOST2: a call that read outside content (web_search; a read of inbox/ or
     // agents/, or of another person's file: the device's rule) taints the turn.
-    plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch()) : notes_.dispatch();
+    plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return inChatFire_ ? fireFacts_.hops : (uint8_t)0; }) : notes_.dispatch();
     d.turnTool = [this, inner](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& out) {
       if (history_.answer(c, t, out)) return true;
       out = inner(c, t);
@@ -1291,7 +1287,9 @@ class Engine2Host {
       d.observeOpenQ = o_.observeOpenQ;
     }
     d.e2Settings = o_.e2Settings;   // G12
-    d.truthProbe = truth_.probeFor(head_.slot.endpoint.host);   // G35: empty (receipt-only) with no key for the host
+    // G35 (lane E2-Z16): the probe wire is named by the provider slug, as on the device; a routed head sends none
+    // (the router offers no probe route). Empty (receipt-only) with no key for that provider.
+    d.truthProbe = truth_.probeFor(head_.slot.endpoint.routed ? std::string() : head_.slot.provider);
     d.truthState = &truth_.mutableState();
     d.truthSave = [this](const nimbus::orch::truth::State&) { truth_.persist(); };
     d.principalFor = o_.principalFor;   // G60
@@ -1499,8 +1497,25 @@ class Engine2Host {
   }
   CeilingGate gate_{[this] { return transport(); }, [this] { return paused(); },
                     [this](const agent::HttpResponse& r) { answered(r); }};   // every engine-2 request (E2-R8b)
-  // Lane E2-Z9 (G35): the truth check's probe over the ceiling gate (no probe past the ceiling) and its state file.
-  HostedTruth truth_{o_.dataDir, HostedTruth::Deps{&gate_, o_.truthKey, nullptr, false, [] { return (int64_t)vclock::epoch(); }, nullptr}, nullptr};
+  // Lane E2-Z16: each probe answer is committed to the monthly ceiling at the probe model, outside the turn's pending
+  // figure (the turn's own commit replaces that), tagged "truth" so it never ends the turn in flight.
+  void probeAnswered(const agent::HttpResponse& r) {
+    if (!o_.spend || r.status != 200) return;
+    JsonDocument filter;
+    filter["usage"] = true;
+    JsonDocument doc;
+    if (deserializeJson(doc, r.body, DeserializationOption::Filter(filter)) != DeserializationError::Ok) return;
+    const nimbus::orch::TokenUsage u = nimbus::orch::tokenUsageFromJson(doc["usage"].as<JsonObjectConst>());
+    if (u.empty() && !u.cacheReadTokens && !u.cacheWriteTokens) return;
+    nimbus::orch::TurnSpend s;
+    s.add(head_.slot.provider.c_str(), nimbus::orch::truth::kAnthropicProbeModel, u);
+    o_.spend(s, "truth");
+  }
+  // The probe's own gate: no probe past the ceiling, and its cost counted apart from the head's.
+  CeilingGate truthGate_{[this] { return transport(); }, [this] { return paused(); },
+                         [this](const agent::HttpResponse& r) { probeAnswered(r); }};
+  // Lane E2-Z9 (G35): the truth check's probe over the ceiling gate and its state file.
+  HostedTruth truth_{o_.dataDir, HostedTruth::Deps{&truthGate_, o_.truthKey, nullptr, false, [] { return (int64_t)vclock::epoch(); }, nullptr}, nullptr};
   std::string routerLastGood_;   // G30: the last router selector that answered (the device's g_cumuloLastGood)
   bool inChatFire_ = false;                  // E2-Z9 (G07): a wake-up's or reminder's turn in its chat runs
   nimbus::orch::UnattendedFacts fireFacts_;  // its class and hop for the policy table

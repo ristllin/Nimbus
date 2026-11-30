@@ -245,11 +245,15 @@ class HostedLoops {
   }
   // The PlainRigBindings::dispatch binding: records the turn's origin and chat on this thread for
   // the call, then runs `inner` (null: the attached registry's own dispatch).
-  agent::plain::ToolDispatchFn scheduleDispatch(agent::plain::ToolDispatchFn inner = nullptr) {
-    return [this, inner](const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) {
+  // `hops` (lane E2-Z16): the running wake-up turn's hop (the device's HopsFn), so that turn may set its next
+  // wake-up; null or 0: not a wake-up's turn.
+  agent::plain::ToolDispatchFn scheduleDispatch(agent::plain::ToolDispatchFn inner = nullptr,
+                                                std::function<uint8_t()> hops = nullptr) {
+    return [this, inner, hops](const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) {
       nimbus::orch::schedule::CallCtx ctx;
       ctx.origin = originOf(t);
       ctx.chatId = t.chatId;
+      ctx.hops = hops ? hops() : 0;
       struct Scope {
         const nimbus::orch::schedule::CallCtx* prev;
         explicit Scope(const nimbus::orch::schedule::CallCtx* now) : prev(scheduleCall()) { scheduleCall() = now; }

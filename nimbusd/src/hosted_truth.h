@@ -101,8 +101,9 @@ class HostedTruth : public nimbus::orch::truth::Binding {
     save();
   }
 
-  // The probe over the instance's transport for a head on `host`; empty when there is no
-  // transport or no key (the check then counts the turn and stays receipt-only for it).
+  // The probe over the instance's transport for a head on `host` (the provider slug the probe wire
+  // names, truth::probeWire: "anthropic"); empty when there is no transport or no key (the check
+  // then counts the turn and stays receipt-only for it).
   nimbus::orch::truth::ProbeFn probeFor(const std::string& host) {
     std::string key = deps_.key ? deps_.key(host) : std::string();
     if (!deps_.http || key.empty() || !nimbus::orch::truth::probeWire(host.c_str())) return {};
