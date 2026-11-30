@@ -343,17 +343,6 @@ class TurnRun {
     return l;
   }
   // ---- E2-Z13 (G53 repaired): the channel's reply form as a per-turn note ---------------------------
-  // The channel of the person's message before this turn's (the newest User item below firstQ that names
-  // one); none: "tg", what the fixed core says.
-  std::string previousChannel() const {
-    for (size_t i = d_.arena->count(); i-- > 0;) {
-      tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::User || e.q >= t_.firstQ) continue;
-      tx::Item it;
-      if (d_.arena->get(i, it).ok() && !it.ch.empty()) return it.ch;
-    }
-    return "tg";
-  }
   static const char* channelLine(const std::string& ch) {
     namespace core = texts::core;
     if (ch == "web") return core::kChannelWeb;
@@ -361,15 +350,30 @@ class TurnRun {
     if (ch == "console") return core::kChannelConsole;
     return core::kChannelTelegram;
   }
-  // A person's message on another channel than the turn before carries that channel's form, stored after it;
-  // the same channel as before (a normal conversation) adds nothing.
+  // E2-Z17 (G53): the newest channel note the request still shows (below this turn), "" when none: a compaction or
+  // the recent window may have taken it with the older turns.
+  std::string channelNoteInView() const {
+    for (size_t i = d_.arena->count(); i-- > 0;) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::DeviceNote || e.q >= t_.firstQ) continue;
+      tx::Item it;
+      if (!d_.arena->get(i, it).ok()) continue;
+      for (const char* ch : {"web", "voice", "console", "tg"})
+        if (it.x == channelLine(ch)) return it.x;
+    }
+    return std::string();
+  }
+  // A person's message carries its channel's form, stored after it, whenever the request does not already show
+  // that form: the first message of a web, hold-to-talk or console chat, a switch of channel, and again after
+  // the note left the request. Telegram is what the fixed core says, so it is noted only after another channel's.
   void channelNote(const TurnInput& in) {
     if (t_.ctx.trigger != Trigger::Owner && t_.ctx.trigger != Trigger::Console) return;
     const std::string now = in.ch.empty() ? std::string("tg") : in.ch;
-    const std::string before = previousChannel();
-    if (channelLine(now) == channelLine(before)) return;
+    const std::string want = channelLine(now), seen = channelNoteInView();
+    if (seen == want) return;
+    if (want == texts::core::kChannelTelegram && seen.empty()) return;
     event("channel:" + now);
-    (void)note(channelLine(now), tx::NoteClass::Notice);
+    (void)note(want, tx::NoteClass::Notice);
   }
 
   // A person's own message (never a routine, a report, a notice or a resumed run).

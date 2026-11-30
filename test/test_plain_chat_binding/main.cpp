@@ -3553,6 +3553,60 @@ static void test_e2z15_compact_acknowledges_only_a_run_that_starts() {
   TEST_ASSERT_EQUAL(1, started);
 }
 
+// E2-Z17 (G53): a chat whose first message comes from the web chat, hold-to-talk or the console gets that channel's
+// form after its message, once; the next message on the same channel adds none (the note is still in view); the
+// cached system part stays the Telegram-worded core, byte for byte.
+static void test_e2z17_g53_the_first_message_of_each_channel_carries_its_form() {
+  namespace core = plain::texts::core;
+  const std::pair<const char*, const char*> chans[] = {{"web", core::kChannelWeb}, {"voice", core::kChannelVoice},
+                                                       {"console", core::kChannelConsole}};
+  for (const auto& c : chans) {
+    Device dev;
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.ch = c.first;
+    for (int i = 0; i < 2; ++i) {
+      dev.model.push(sp::say("ok"));
+      TEST_ASSERT_TRUE(dev.say(std::string("hello ") + std::to_string(i)).ok());
+    }
+    const auto& r = dev.model.requests();
+    TEST_ASSERT_EQUAL(2, (int)r.size());
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(r[0].body, c.second), c.first);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(r[1].body, c.second), c.first);
+    TEST_ASSERT_TRUE(r[0].body.find(c.second) > r[0].body.find("hello 0"));
+    TEST_ASSERT_EQUAL_STRING(systemOf(r[0].body).c_str(), systemOf(r[1].body).c_str());
+    TEST_ASSERT_FALSE(has(systemOf(r[0].body), c.second));
+  }
+}
+
+// E2-Z17 (G53): once a compaction took the turn that carried the web chat's note out of the request, the next web
+// message carries the note again: the model never falls back to the Telegram wording of the cached core.
+static void test_e2z17_g53_the_channel_note_comes_back_after_a_compaction() {
+  namespace core = plain::texts::core;
+  Device dev;
+  dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.e2Settings = [] {
+      tx::EngineSettings s;
+      s.recentTokens = 2000;
+      s.summaryTokens = 1000;
+      return s;
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.ch = "web";
+  const std::string longer(1600, 'x');
+  for (int i = 0; i < 9; ++i) {
+    dev.model.push(sp::say("Reply " + std::to_string(i) + " " + longer));
+    TEST_ASSERT_TRUE(dev.say("Message " + std::to_string(i) + " about the garden. " + longer).ok());
+  }
+  dev.model.push(sp::say("+F The person talks about the garden."));
+  TEST_ASSERT_TRUE(dev.binding->compactNow().ok());
+  dev.model.push(sp::say("ok"));
+  TEST_ASSERT_TRUE(dev.say("and now?").ok());
+  const std::string last = dev.model.last().body;
+  TEST_ASSERT_FALSE_MESSAGE(has(last, "Message 0 about"), "the first turn is still in the request: no compaction");
+  TEST_ASSERT_EQUAL(1, (int)count(last, core::kChannelWeb));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3650,5 +3704,7 @@ int main(int, char**) {
   RUN_TEST(test_z13_4_a_ladder_refusal_parks_nothing_with_park_head_on);
   RUN_TEST(test_e2z15_a_rebuild_keeps_items_held_in_ram_until_they_are_stored);
   RUN_TEST(test_e2z15_compact_acknowledges_only_a_run_that_starts);
+  RUN_TEST(test_e2z17_g53_the_first_message_of_each_channel_carries_its_form);
+  RUN_TEST(test_e2z17_g53_the_channel_note_comes_back_after_a_compaction);
   return UNITY_END();
 }
