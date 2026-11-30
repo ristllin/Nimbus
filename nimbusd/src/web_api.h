@@ -265,16 +265,18 @@ class WebApi {
     if (base == "/api/tools")          { out = toolsResp();    return true; }
     return false;
   }
+  // Lane E2-Z18 (G83): engine 2 has no scratchpad; the earlier engine's stays readable (GET) and a change gets the
+  // device's answer (web_memory.cpp handleScratchPost, lane E2-Z3).
+  bool scratchGone(const std::string& m, const std::string& base, ApiResp& out) const {
+    if (base != "/api/mem/scratchpad" || m == "GET" || rig_->engineNumber() != 2) return false;
+    out = {410, "application/json",
+           "{\"error\":\"The scratchpad is the earlier engine's only. It was exported to "
+           "export-pre-v2/scratchpad.md.\"}"};
+    return true;
+  }
   bool tryMemData(const std::string& m, const std::string& base, const std::string& path,
                   const std::string& body, ApiResp& out) {
-    // Lane E2-Z18 (G83): engine 2 has no scratchpad; the earlier engine's stays readable (GET) and a change
-    // gets the device's answer (web_memory.cpp handleScratchPost, lane E2-Z3).
-    if (base == "/api/mem/scratchpad" && m != "GET" && rig_->engineNumber() == 2) {
-      out = {410, "application/json",
-             "{\"error\":\"The scratchpad is the earlier engine's only. It was exported to "
-             "export-pre-v2/scratchpad.md.\"}"};
-      return true;
-    }
+    if (scratchGone(m, base, out)) return true;
     if (base == "/api/mem/config" && m == "PUT")   { out = memConfigPut(body);  return true; }
     if (base == "/api/mem/vector" && m == "GET")   { out = memVectorGet(path);  return true; }
     if (base == "/api/mem/vector" && m == "POST")  { out = memVectorPost(path); return true; }
