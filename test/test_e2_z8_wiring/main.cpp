@@ -10,6 +10,8 @@
 #include "nimbus/harness/conversation.h"
 #include "nimbus/orch/tx/old_engine.h"
 #include "nimbus/orch/e2_settings_rows.h"
+#include "nimbus/orch/tool_registry.h"
+#include "nimbus/harness/plain/texts.h"
 #include <ArduinoJson.h>
 
 namespace {
@@ -264,6 +266,29 @@ void test_z17_g64_every_test_route_works_or_says_engine1_only() {
                              "resp = nimbus::orch::mcpAliasResponse(agent::memory::handleMcp(req, who), listing);"});
 }
 
+// E2-Z17 (G97): the device gates web_search on a search key (engine 1's web.search gate): with no key it is out of
+// every listing and a call is refused with kWebSearchNoKey; with a key it is listed and runs. The gate as the device
+// sets it on its registry (tools_plain.cpp), and the registry's behaviour under it.
+void test_z17_g97_web_search_is_gated_on_a_key() {
+  pins("src/agent/tools_plain.cpp", {"reg.setGate(\"web_search\", searchKey, agent::plain::texts::tool_results::kWebSearchNoKey);"});
+  nimbus::orch::ToolRegistry reg;
+  bool key = false;
+  reg.add("web_search", "Search the web.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    return nimbus::orch::ToolResult::ok("results");
+  }, R"({"type":"object","properties":{"query":{"type":"string"}}})");
+  reg.setGate("web_search", [&key] { return key; }, agent::plain::texts::tool_results::kWebSearchNoKey);
+  ArduinoJson::JsonDocument args;
+  args["query"] = "x";
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  TEST_ASSERT_FALSE(reg.gateOpen("web_search"));
+  const nimbus::orch::ToolResult shut = reg.dispatch("web_search", args.as<ArduinoJson::JsonObjectConst>(), owner);
+  TEST_ASSERT_FALSE(shut.success);
+  TEST_ASSERT_EQUAL_STRING(agent::plain::texts::tool_results::kWebSearchNoKey, shut.error.c_str());
+  key = true;
+  TEST_ASSERT_TRUE(reg.gateOpen("web_search"));
+  TEST_ASSERT_TRUE(reg.dispatch("web_search", args.as<ArduinoJson::JsonObjectConst>(), owner).success);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -287,5 +312,6 @@ int main(int, char**) {
   RUN_TEST(test_z15_the_hil_marker_is_on_the_engine1_step_only);
   RUN_TEST(test_z17_g102_the_held_note_recheck_is_bound_and_gated);
   RUN_TEST(test_z17_g64_every_test_route_works_or_says_engine1_only);
+  RUN_TEST(test_z17_g97_web_search_is_gated_on_a_key);
   return UNITY_END();
 }
