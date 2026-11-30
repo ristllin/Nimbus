@@ -307,7 +307,9 @@ void caseChoiceAndWayBack(ndtest::Ctx& c) {
   bool user = false, answer = false;
   for (const auto& r : rows) {
     user = user || (r.role == "user" && r.text == "where is the kettle?" && r.tags == "e2");
-    answer = answer || (r.role == "assistant" && r.text == "The kettle is on the left shelf." && r.tags == "e2");
+    // Lane E2-Z18 (G57): the answer row also carries its turn's tag ("e2,turn:m<row>"), as on the device.
+    answer = answer || (r.role == "assistant" && r.text == "The kettle is on the left shelf." &&
+                        r.tags.rfind("e2,turn:m", 0) == 0);
   }
   c.ok(user && answer, "the turn's message and answer are in engine 1's day stream, tagged e2");
   c.ok(h.stats.turns.load() == 1 && h.stats.lastOut.load() > 0, "engine 2's counters count the turn");

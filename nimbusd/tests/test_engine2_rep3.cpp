@@ -121,7 +121,9 @@ void caseSend(ndtest::Ctx& c) {
   c.ok(h.uploads.size() == 2 && h.uploads[1].kind == "photo" && h.uploads[1].bytes == jpeg &&
            h.uploads[1].caption == "the cat",
        "a stored image goes as a photo with its caption");
-  c.ok(has(h.body(4), "voice replies are off") && has(h.body(4), "sent as text") && h.sent.size() >= 2 && h.sent[1].text == "Said aloud.",
+  // Lane E2-Z18 (G52): the instance's own line (no speech here), never the device's device_control step.
+  c.ok(has(h.body(4), "this instance has no speech: sent as text") && !has(h.body(4), "device_control config ttsOn") &&
+           h.sent.size() >= 2 && h.sent[1].text == "Said aloud.",
        "a voice note arrives as text, and the model is told so (the instance has no speech path)");
   h.model.push(sp::call("send", R"({"kind":"file","path":"notes/list.txt","chat":"999"})"));
   h.model.push(sp::say("No."));
