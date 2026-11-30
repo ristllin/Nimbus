@@ -807,6 +807,23 @@ void test_the_generated_table_is_this_codes_output() {
 
 }  // namespace
 
+// Lane E2-Z8 G58: the owner's engine-1 history profile maps to engine 2's by the text kept: the same marks
+// for each smaller profile, Full for full and anything unknown.
+static void test_the_owners_history_profile_maps_by_the_text_it_keeps() {
+  namespace o = nimbus::orch;
+  const o::HistoryProfile all[] = {o::HistoryProfile::Tiny, o::HistoryProfile::Small, o::HistoryProfile::Medium,
+                                   o::HistoryProfile::Large};
+  for (o::HistoryProfile h : all) {
+    tx::ProfileMarks m;
+    TEST_ASSERT_TRUE(tx::profileMarks(tx::toTxProfile(h), m).ok());
+    const o::HistoryProfileMarks e1 = o::historyProfileMarks(h);
+    TEST_ASSERT_EQUAL_UINT32(e1.high, m.high);
+    TEST_ASSERT_EQUAL_UINT32(e1.low, m.low);
+  }
+  TEST_ASSERT_TRUE(tx::toTxProfile(o::HistoryProfile::Full) == tx::Profile::Full);
+  TEST_ASSERT_TRUE(tx::toTxProfile((o::HistoryProfile)9) == tx::Profile::Full);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_full_is_value_4_and_the_default_everywhere);
@@ -832,5 +849,6 @@ int main() {
   RUN_TEST(test_no_head_budget_field_is_dead);
   RUN_TEST(test_no_comment_says_qualification_sizes_the_window);
   RUN_TEST(test_the_generated_table_is_this_codes_output);
+  RUN_TEST(test_the_owners_history_profile_maps_by_the_text_it_keeps);
   return UNITY_END();
 }

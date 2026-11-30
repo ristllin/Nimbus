@@ -104,6 +104,16 @@ const char* aimBoundSlug(AimBound b) {
   return "clamp";
 }
 
+Profile toTxProfile(HistoryProfile p) {
+  switch (p) {
+    case HistoryProfile::Tiny: return Profile::Tight;
+    case HistoryProfile::Small: return Profile::Lean;
+    case HistoryProfile::Medium: return Profile::Standard;
+    case HistoryProfile::Large: return Profile::Wide;
+    default: return Profile::Full;
+  }
+}
+
 Status profileMarks(Profile p, ProfileMarks& out) {
   if ((size_t)p >= sizeof(kFixed) / sizeof(kFixed[0])) return Status::fail(Err::InvalidArgument, "tx::profileMarks");
   out = kFixed[(size_t)p];

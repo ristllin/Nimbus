@@ -24,6 +24,7 @@
 // (docs/reference/transcript-budgets.md, test_tx_budget) are lane RB-T4's.
 namespace nimbus {
 namespace orch {
+enum class HistoryProfile : uint8_t;   // nimbus/orch/budget.h
 namespace tx {
 
 // The slugs are stored in head.json and t items: frozen. Full has the same slug and value as
@@ -175,6 +176,11 @@ struct HeadBudget {
 // The fixed marks of an owner-chosen smaller profile (tight 24,000/12,000 ... wide 100,000/50,000).
 // Full has no fixed marks (it is per head): InvalidArgument; use budgetFor.
 Status profileMarks(Profile p, ProfileMarks& out);
+// Lane E2-Z8 G58 (rulings 83 item 4, 84 item 3): the owner's engine-1 history profile (/budget profile,
+// orch::installedHistoryProfile) as engine 2's profile, by the text it keeps: each smaller profile has the
+// same marks here (tiny = tight 24,000/12,000, small = lean, medium = standard, large = wide), full and any
+// unknown value are Full, so no mapping keeps less dialogue than the owner's choice gave.
+Profile toTxProfile(HistoryProfile p);
 // The budget of one head at a requested profile (the installed link and routed lift). A smaller
 // profile caps the stored marks at its fixed figures and at the head's full marks; everything else
 // (body, aim, digest block, caps) is the head's own.
