@@ -150,26 +150,46 @@ def parse_changes(text: str) -> dict:
 SCENARIO_EXT = (".json", ".yaml", ".yml")
 
 
+class ScenarioReadError(Exception):
+    """The scenarios could not be read, so whether an id resolves is not known (never read as "absent")."""
+
+
+def _walk_error(err: OSError):
+    raise ScenarioReadError(f"cannot list {err.filename}: {err.strerror or err}")
+
+
 def scenario_exists(root: str, sid: str) -> bool:
-    """A scenario id resolves when a .json or .yaml file in a scenarios folder under tests/evals declares it."""
+    """A scenario id resolves when a .json or .yaml file in a scenarios folder under tests/evals declares it.
+
+    A folder or file that cannot be read raises ScenarioReadError (lane E2-Z19): a read error used to be
+    skipped, so a transient one read as "no such scenario", a red whose line named the wrong cause."""
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,80}", sid):
         return False
     decl = re.compile(r'(?:^|[{,])\s*"?id"?\s*:\s*"?' + re.escape(sid) + r'"?\s*(?:,|\}|$)', re.M)
     top = os.path.join(root, SCENARIO_ROOT)
-    for dirpath, dirnames, files in os.walk(top):
+    for dirpath, dirnames, files in os.walk(top, onerror=_walk_error):
         dirnames.sort()
         if "scenarios" not in os.path.relpath(dirpath, top).replace(os.sep, "/").split("/"):
             continue
-        for f in files:
+        for f in sorted(files):
             if not f.endswith(SCENARIO_EXT):
                 continue
+            path = os.path.join(dirpath, f)
             try:
-                with open(os.path.join(dirpath, f), encoding="utf-8", errors="replace") as fh:
+                with open(path, encoding="utf-8", errors="replace") as fh:
                     if decl.search(fh.read(4096)):
                         return True
-            except OSError:
-                continue
+            except OSError as e:
+                raise ScenarioReadError(f"cannot read {os.path.relpath(path, root)}: {e.strerror or e}") from e
     return False
+
+
+def scenario_problem(root: str, ids: "list[str]") -> "str | None":
+    """None when one of `ids` resolves, else why not: "" (none of them is a scenario) or the read error."""
+    try:
+        return None if any(scenario_exists(root, i) for i in ids) else ""
+    except ScenarioReadError as e:
+        return str(e)
 
 
 def _first_word(value: str) -> str:
@@ -227,8 +247,11 @@ def _proof_errors(root: str, e: dict) -> "list[str]":
     sid = _first_word(e.get("scenario", ""))
     if not sid:
         errs.append(f"{eid}: a swap needs the red scenario id (scenario:)")
-    elif not scenario_exists(root, sid):
-        errs.append(f"{eid}: scenario {sid!r} does not resolve under {SCENARIO_ROOT}/**/scenarios")
+    elif (why := scenario_problem(root, [sid])) is not None:
+        errs.append(
+            f"{eid}: scenario {sid!r} does not resolve under {SCENARIO_ROOT}/**/scenarios"
+            + (f" (the scenarios could not be read: {why})" if why else "")
+        )
     if not _COMMIT.match(_first_word(e.get("red_at", ""))):
         errs.append(f"{eid}: a swap needs red_at: the commit where its scenario was red")
     rates = _RATES.match(e.get("rates", ""))
@@ -404,7 +427,10 @@ def check_register(root: str, text: "str | None" = None) -> "list[str]":
             errs.append(f"{rid}: a register row has 8 columns")
             continue
         ids = re.findall(r"\b[a-z0-9][a-z0-9._-]+\b", cells[7])
-        if not any(scenario_exists(root, i) for i in ids):
+        why = scenario_problem(root, ids)
+        if why:
+            errs.append(f"{rid}: the scenarios could not be read, so its live case is not known to resolve: {why}")
+        elif why is not None:
             errs.append(
                 f"{rid}: the live case column names no scenario that resolves under {SCENARIO_ROOT}/**/"
                 "scenarios; every owner-visible failure gets a red multi-turn scenario before its fix"
