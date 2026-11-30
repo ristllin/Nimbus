@@ -347,7 +347,9 @@ def main():
     pair.add_argument("--only", required=True, help="comma-separated scenario ids")
     pair.add_argument("--reps", default="1,2,3")
     args = ap.parse_args()
-    return {"run": cmd_run, "grade": cmd_grade, "report": cmd_report, "show": cmd_show, "pair": cmd_pair}[args.cmd](args)
+    return {"run": cmd_run, "grade": cmd_grade, "report": cmd_report, "show": cmd_show, "pair": cmd_pair}[args.cmd](
+        args
+    )
 
 
 if __name__ == "__main__":
