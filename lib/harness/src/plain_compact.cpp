@@ -1422,8 +1422,16 @@ Status askRung(const CompactDeps& d, const SummarizerRung& rung, const RungMessa
 
 namespace {
 // One request with no tools: `prompt` as the system text, `message` as the one user message (E2-PARK1, E2-Z17).
-Status askOnce(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, const char* prompt,
-               const std::string& message, uint32_t cap, ExchangeResult& out) {
+struct OneAsk {
+  const char* prompt;
+  const std::string& message;
+  uint32_t cap;
+};
+Status askOnce(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, const OneAsk& ask,
+               ExchangeResult& out) {
+  const char* prompt = ask.prompt;
+  const std::string& message = ask.message;
+  const uint32_t cap = ask.cap;
   const WireCodec* wire = rung.wire;
   Status s = wire ? Status::success() : wireFor(rung.dialect, wire);
   if (!s.ok() || !wire) return s.ok() ? Status::fail(Err::NotFound, "plain::askOnce") : s;
@@ -1461,11 +1469,12 @@ Status askOnce(const Platform& platform, HttpTransport& transport, const Summari
 
 Status staleAsk(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, const std::string& note,
                 ExchangeResult& out) {
-  return askOnce(platform, transport, rung, texts::probe::kStaleNote, note, kStaleRecheckMaxTokens, out);
+  return askOnce(platform, transport, rung, OneAsk{texts::probe::kStaleNote, note, kStaleRecheckMaxTokens}, out);
 }
 
 Status recheckAsk(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, ExchangeResult& out) {
-  return askOnce(platform, transport, rung, nimbus::orch::ORCH_PARK_RECHECK_PROMPT, "ok", kRecheckMaxTokens, out);
+  const std::string ok = "ok";
+  return askOnce(platform, transport, rung, OneAsk{nimbus::orch::ORCH_PARK_RECHECK_PROMPT, ok, kRecheckMaxTokens}, out);
 }
 
 // The row's structured summary (lane E2-R4b, router design section 5 item 8): none for a host no table

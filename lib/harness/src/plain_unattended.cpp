@@ -421,21 +421,26 @@ Status appendOwnerNote(PlainEngine& owner, const std::string& note, uint64_t at)
 }
 
 // ---- delivery of one note ---------------------------------------------------------------
+namespace {
+// E2-Z17 (G102): a note held kHeldRecheckAfterS or longer is re-read before it goes: true when it was stale and is
+// dropped; a rewrite replaces `n`'s text; a check that could not run leaves it as stored.
+bool rechecked(HeldStore& held, const OwnerSink& owner, HeldNote& n, uint64_t now) {
+  if (n.state == HeldState::Sent || !owner.recheck || n.text.empty() || now < n.at + kHeldRecheckAfterS) return false;
+  std::string fresh;
+  const OwnerSink::Recheck r = owner.recheck(n.text, fresh);
+  if (r == OwnerSink::Recheck::Drop) return (void)held.remove(n.id), true;
+  if (r == OwnerSink::Recheck::Rewrite && !fresh.empty()) n.text = fresh;
+  return false;
+}
+}  // namespace
+
 Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& id, uint64_t now, int16_t tzMinutes,
                    uint16_t dayStartMin) {
   const HeldNote* found = held.find(id);
   if (!found) return Status::fail(Err::NotFound, "plain::deliverHeld");
   HeldNote n = *found;
   if (!owner.deliver || !owner.append) return Status::fail(Err::InvalidArgument, "plain::deliverHeld");
-  if (n.state != HeldState::Sent && owner.recheck && !n.text.empty() && now >= n.at + kHeldRecheckAfterS) {
-    std::string fresh;
-    const OwnerSink::Recheck r = owner.recheck(n.text, fresh);   // E2-Z17 G102: stale or not, before it goes
-    if (r == OwnerSink::Recheck::Drop) {
-      (void)held.remove(n.id);
-      return Status::success();
-    }
-    if (r == OwnerSink::Recheck::Rewrite && !fresh.empty()) n.text = fresh;
-  }
+  if (rechecked(held, owner, n, now)) return Status::success();   // E2-Z17 G102: dropped as stale
   if (n.state != HeldState::Sent) {
     TurnCtx ctx;
     ctx.chatKey = owner.chatKey;
