@@ -9,6 +9,8 @@
 
 #include "nimbus/harness/conversation.h"
 #include "nimbus/orch/tx/old_engine.h"
+#include "nimbus/orch/e2_settings_rows.h"
+#include <ArduinoJson.h>
 
 namespace {
 
@@ -59,6 +61,22 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
   pins("lib/core/include/nimbus/orch/e2_settings_rows.h", {"ArduinoJson::JsonArray a = rows.add<ArduinoJson::JsonArray>();",
                                                            "row(tx::kSettingHardTimeS,"});
   pins("include/web/ui_js.h", {"if(d.e2)d.e2.forEach(r=>set(r[0],r[4]));", "document.querySelectorAll('[data-e2]')"});
+  // E2-Z17 (G12): the rows the page draws, as the shared helper builds them: each field the name applyOrchField
+  // takes, its bounds and the stored (clamped) value.
+  namespace tx = nimbus::orch::tx;
+  tx::EngineSettings set;
+  set.recentTokens = 12000;
+  set.maxRounds = 40;
+  ArduinoJson::JsonDocument d;
+  nimbus::orch::e2SettingRows(d["e2"].to<ArduinoJson::JsonArray>(), tx::clampSettings(set));
+  ArduinoJson::JsonArrayConst rows = d["e2"].as<ArduinoJson::JsonArrayConst>();
+  TEST_ASSERT_EQUAL(4, (int)rows.size());
+  TEST_ASSERT_EQUAL_STRING(tx::kSettingRecentTokens, rows[0][0].as<const char*>());
+  TEST_ASSERT_EQUAL(12000, rows[0][4].as<int>());
+  TEST_ASSERT_EQUAL_STRING(tx::kSettingMaxRounds, rows[2][0].as<const char*>());
+  TEST_ASSERT_EQUAL((int)tx::kMaxRoundsMin, rows[2][2].as<int>());
+  TEST_ASSERT_EQUAL(40, rows[2][4].as<int>());
+  TEST_ASSERT_EQUAL((int)tx::kHardTimeDefaultS, rows[3][4].as<int>());
 }
 
 // G35: the truth check's probe (Anthropic heads with a key) and its state file reach every engine-2 chat.
