@@ -1790,6 +1790,7 @@ constexpr const char* kCompactBusyLine = "A summary of this conversation is alre
 constexpr const char* kCompactUnloadedLine =
     "This conversation is not loaded from storage yet, so it cannot be summarized now. Try again in a minute.";
 
+// `acknowledge`: say why when it cannot run (busy, not loaded); the start line itself is /compact's (staged below).
 bool compactChatWith(const String& chatId, bool acknowledge) {
   plain::ChatBinding* b = bindingFor(chatId);
   if (!b) return false;
@@ -1797,9 +1798,7 @@ bool compactChatWith(const String& chatId, bool acknowledge) {
   plain::Status st;
   {
     PsramFirstScope psramFirst;
-    st = b->compactNow([&] {
-      if (acknowledge) (void)sayInstead(chatId, kCompactStartedLine);
-    });
+    st = b->compactNow();
   }
   if (acknowledge && st.err == nimbus::orch::tx::Err::Busy) (void)sayInstead(chatId, kCompactBusyLine);
   if (acknowledge && st.err == nimbus::orch::tx::Err::NotStored && b->unloaded()) (void)sayInstead(chatId, kCompactUnloadedLine);
@@ -1809,7 +1808,27 @@ bool compactChatWith(const String& chatId, bool acknowledge) {
   return true;   // the driver answered on the chat (done, nothing to do, or failed), or the line above said why not
 }
 
-bool compactChat(const String& chatId) { return compactChatWith(chatId, true); }   // /compact
+// E2-Z17 (G100): /compact is staged as engine 1's manual summary is: the command says it started and returns at
+// once, and the summary runs from the next pump pass (drainStagedCompact), never inside the command; the driver's
+// own line follows when it is done. One staged at a time; a chat not loaded is told so and nothing is staged.
+std::string s_compactStaged;   // tg_poll only
+
+bool compactChat(const String& chatId) {   // /compact
+  plain::ChatBinding* b = bindingFor(chatId);
+  if (!b) return false;
+  if (b->unloaded()) return sayInstead(chatId, kCompactUnloadedLine), true;
+  if (!s_compactStaged.empty()) return sayInstead(chatId, kCompactBusyLine), true;
+  s_compactStaged = chatId.c_str();
+  (void)sayInstead(chatId, kCompactStartedLine);
+  return true;
+}
+
+void drainStagedCompact() {
+  if (s_compactStaged.empty() || s_inTurn.load(std::memory_order_relaxed)) return;
+  const String chat(s_compactStaged.c_str());
+  s_compactStaged.clear();
+  (void)compactChatWith(chat, true);
+}
 
 // PC-0177: the owner's budget view of engine 2 (rulings 105 and 106), in tokens.
 String budgetViewText(const String& chatId) {
@@ -2643,6 +2662,7 @@ int pollJobs() {
   carryFlashOnce();       // E2-Z15 item 12: before any chat boots on a card that answers again
   serveWebAsks();         // E2-P-SURF: the web pages' asks, between turns
   drainManualFold();      // G92: the page's Summarize now
+  drainStagedCompact();   // E2-Z17 G100: a /compact the command staged
   migratedev::importRulesOnce();   // the earlier engine's standing rules as pinned notes, again after a change
   tools::skillsplain::pump();       // E2-P-SKILL: the Rules page's answers to held notes
   bootLostChat();         // once: a person's message a restart cut is resumed (E2-FIX12)

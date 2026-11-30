@@ -131,12 +131,19 @@ void test_g74_clear_writes_the_boundary_row() {
 
 // G100: /compact says it started before the summary runs (the summary's line comes after it).
 void test_g100_compact_acknowledges_first() {
-  // E2-Z15 item 10: compactChat says it once the run really starts (ChatBinding::compactNow's started hook), and
-  // says why not when it cannot; the command itself no longer acknowledges before it knows.
+  // E2-Z17 (G100): /compact stages the summary (the command says it started and returns), the next pump pass runs
+  // it; nothing calls compactNow from the command path.
   const std::string cmd = readFile("src/agent/commands_plain.cpp");
   TEST_ASSERT_TRUE(cmd.find("\"Compacting this conversation now.\"") == std::string::npos);
-  pins(kSeam, {"if (acknowledge) (void)sayInstead(chatId, kCompactStartedLine);",
-               "if (acknowledge && st.err == nimbus::orch::tx::Err::Busy) (void)sayInstead(chatId, kCompactBusyLine);"});
+  const std::string src = readFile(kSeam);
+  const size_t c = src.find("bool compactChat(const String& chatId) {   // /compact");
+  const size_t d = src.find("void drainStagedCompact() {");
+  TEST_ASSERT_TRUE(c != std::string::npos && d != std::string::npos);
+  const std::string body = src.substr(c, d - c);
+  TEST_ASSERT_TRUE(has(body, "s_compactStaged = chatId.c_str();"));
+  TEST_ASSERT_TRUE(has(body, "(void)sayInstead(chatId, kCompactStartedLine);"));
+  TEST_ASSERT_FALSE(has(body, "compactNow"));
+  pins(kSeam, {"drainStagedCompact();   // E2-Z17 G100", "(void)compactChatWith(chat, true);"});
 }
 
 // G86: engine 1's head-switch guard reaches engine 2's device_control (the guard itself: test_harness_apply),
