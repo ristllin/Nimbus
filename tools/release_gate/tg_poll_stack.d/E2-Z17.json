@@ -1,5 +1,5 @@
 {
-  "about": "Lane E2-Z17 (B6): tx_store_device.cpp's PsramFirstOps wraps the flash tier (FlashTier for the conversations, CappedCard for the routine files) so their calls run PSRAM-first.",
+  "about": "Lane E2-Z17 (B6): tx_store_device.cpp's PsramFirstOps wraps the flash tier (FlashTier for the conversations, CappedCard for the routine files) so their calls run PSRAM-first. Also the turn's compaction cycle as the walk now cuts it (compactFirst -> the compaction idle slot).",
   "impossible_cycles": [
     {
       "caller": "^agent::txdev::\\(anonymous namespace\\)::PsramFirstOps::",
@@ -15,6 +15,11 @@
       "caller": "^nimbus::orch::tx::(FlashTier|CappedCard)::",
       "callee": "^agent::txdev::\\(anonymous namespace\\)::PsramFirstOps::",
       "why": "tx/flash_tier.h and tx/capped_card.h: each wraps the device's SdCard (flashCard, flashRoutineFiles' flash), never a PsramFirstOps; the wrapper sits outside them"
+    },
+    {
+      "caller": "^agent::plain::\\(anonymous namespace\\)::TurnRun::compactFirst\\(",
+      "callee": "^std::function<agent::plain::IdleOutcome \\(agent::plain::IdleCtx const&\\)>::operator\\(\\)",
+      "why": "the walk closes compactFirst -> idle slot -> CompactDriver::ask -> askRung -> runExchange -> ClimbAsk -> compactFirst; plain_compact.cpp's ExchangeRequests (askRung, askOnce) never set climb (only plain_engine.cpp's turn does), and runExchange calls req.climb only when set, so compaction never re-enters the turn; compactAsks also lets each urgency run once a turn"
     }
   ]
 }
