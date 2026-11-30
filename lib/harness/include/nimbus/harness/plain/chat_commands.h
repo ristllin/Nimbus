@@ -191,6 +191,65 @@ inline bool storeGeneration(nimbus::orch::tx::TxFiles& f, const std::string& cha
   return readGeneration(f, chatId, back) == GenRead::Value && back == g;
 }
 
+// ---- the boot's conversation numbers (lane E2-Z27) ---------------------------------------------
+// A message whose chat number has not been read this boot cannot start while the card does not answer
+// (Unknown, never 0): on the board a card that stalled before the first message lost that message. So
+// the numbers are read once while the card answers, at the first pass of the poll task: every
+// <chat>.gen under /mem/tx, and, when /mem/tx listed whole, the proof that every other chat has none
+// (generation 0). /clear's number goes in as it is stored, so the copy stays the card's for the boot.
+class GenerationCache {
+ public:
+  static constexpr size_t kMaxChats = 32;
+
+  // True once the listing was whole (the absence proof holds); false: the card could not tell.
+  bool prime(nimbus::orch::tx::TxFiles& f) {
+    clear();
+    std::vector<std::string> names;
+    if (!f.list(nimbus::orch::tx::kTxRoot, names)) return false;
+    const std::string ext = ".gen";
+    for (const std::string& n : names) {
+      if (n.size() <= ext.size() || n.compare(n.size() - ext.size(), ext.size(), ext) != 0) continue;
+      const std::string chat = n.substr(0, n.size() - ext.size());
+      uint32_t g = 0;
+      if (known_.size() >= kMaxChats || readGeneration(f, chat, g) != GenRead::Value) {
+        unread_.push_back(chat);   // read again with its message
+        continue;
+      }
+      known_.emplace_back(chat, g);
+    }
+    for (const std::string& n : names)   // a temp alone: its chat reads again with its message
+      if (n.size() > 8 && n.compare(n.size() - 8, 8, ".gen.tmp") == 0) unread_.push_back(n.substr(0, n.size() - 8));
+    primed_ = true;
+    return true;
+  }
+  // The chat's number this boot, without the card; false: read it from the card.
+  bool known(const std::string& chat, uint32_t& g) const {
+    for (const auto& k : known_)
+      if (k.first == chat) return g = k.second, true;
+    if (!primed_ || std::find(unread_.begin(), unread_.end(), chat) != unread_.end()) return false;
+    g = 0;   // the whole listing at boot holds no number for it, and /clear sets one here
+    return true;
+  }
+  void set(const std::string& chat, uint32_t g) {
+    unread_.erase(std::remove(unread_.begin(), unread_.end(), chat), unread_.end());
+    for (auto& k : known_)
+      if (k.first == chat) return void(k.second = g);
+    if (known_.size() < kMaxChats) known_.emplace_back(chat, g);
+    else unread_.push_back(chat);
+  }
+  void clear() {
+    known_.clear();
+    unread_.clear();
+    primed_ = false;
+  }
+  bool primed() const { return primed_; }
+
+ private:
+  std::vector<std::pair<std::string, uint32_t>> known_;
+  std::vector<std::string> unread_;
+  bool primed_ = false;
+};
+
 // ---- /skill and /prefs (lane E2-P-SKILL) -----------------------------------------------------
 // /skill: engine 1's sub-commands (parseSkillCmd, skillListText, skillShowText, skillResultText).
 // /prefs: engine 1's command over the standing-rules file (prefsCommand); engine 2 reads the rules

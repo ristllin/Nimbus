@@ -66,6 +66,7 @@
 #include "nimbus/orch/tx/rules.h"
 #include "nimbus/harness/plain/openq.h"   // lane E2-Z6 G04
 #include "nimbus/orch/open_questions.h"
+#include "nimbus/sys/card_latch.h"   // E2-Z27: the card stall replay
 
 namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
@@ -76,26 +77,43 @@ namespace {
 constexpr uint64_t kEpoch0 = 1794920520ULL;   // Tue 17 Nov 2026 13:02 UTC
 
 // A card that keeps files and folders (the store's own rules are test_tx_card_files').
+// E2-Z27: with viaLatch every call passes the card latch's gate first (nimbus/sys/card_latch.h), on the
+// device's clock: FAULT sd stall makes each block 1.5 s and fail until the latch closes, as on the board.
+uint32_t* s_busClock = nullptr;
+uint32_t busNow() { return s_busClock ? *s_busClock : 0; }
+void busSleep(uint32_t n) {
+  if (s_busClock) *s_busClock += n;
+}
+
 class Card : public tx::CardOps {
  public:
+  bool viaLatch = false;
+  bool bus() {
+    if (!viaLatch) return true;
+    bool answered = false;   // the call reached the card and it answered (not refused, not stalled)
+    const bool ran = nimbus::card::gate([](void* a) { return *static_cast<bool*>(a) = true; }, &answered, busNow, busSleep);
+    return ran && answered;
+  }
   std::map<std::string, std::string> files;
   std::set<std::string> dirs{"/"};
   bool card = true;
   int failExists = 0;   // the next N exists() calls answer false (lane E2-STORE)
   int appendsLeft = -1;  // >= 0: appends that still land, then every append is refused
-  bool present() override { return card; }
+  bool present() override { return card && (!viaLatch || nimbus::card::usable()); }
   bool mayWrite() override { return true; }
   uint32_t largestInternal() override { return 64 * 1024; }
   uint32_t nowMs() override { return 0; }
   void lock() override {}
   void unlock() override {}
   bool exists(const std::string& p) override {
+    if (!bus()) return false;
     if (failExists > 0) return --failExists, false;
     return files.count(p) || dirs.count(p);
   }
   bool isDir(const std::string& p) override { return dirs.count(p) > 0; }
-  bool mkdir(const std::string& p) override { return dirs.insert(p).second; }
+  bool mkdir(const std::string& p) override { return bus() && dirs.insert(p).second; }
   size_t append(const std::string& p, const char* d, size_t n) override {
+    if (!bus()) return 0;
     if (appendsLeft == 0) return 0;
     if (appendsLeft > 0) --appendsLeft;
     files[p].append(d, n);
@@ -103,29 +121,34 @@ class Card : public tx::CardOps {
   }
   bool readAt(const std::string& p, size_t off, char* buf, size_t want, size_t& got) override {
     got = 0;
+    if (!bus()) return false;
     auto it = files.find(p);
     if (it == files.end()) return false;
     if (off < it->second.size()) got = it->second.copy(buf, want, off);
     return true;
   }
   bool fileSize(const std::string& p, size_t& out) override {
+    if (!bus()) return false;
     auto it = files.find(p);
     if (it == files.end()) return false;
     out = it->second.size();
     return true;
   }
   size_t writeWhole(const std::string& p, const char* d, size_t n) override {
+    if (!bus()) return 0;
     files[p].assign(d, n);
     return n;
   }
   bool rename(const std::string& a, const std::string& b) override {
+    if (!bus()) return false;
     if (!files.count(a) || files.count(b)) return false;
     files[b] = files[a];
     files.erase(a);
     return true;
   }
-  bool remove(const std::string& p) override { return files.erase(p) > 0; }
+  bool remove(const std::string& p) override { return bus() && files.erase(p) > 0; }
   bool listFiles(const std::string& dir, std::vector<std::string>& names) override {
+    if (!bus()) return false;
     const std::string pre = dir + "/";
     for (const auto& kv : files)
       if (kv.first.rfind(pre, 0) == 0 && kv.first.find('/', pre.size()) == std::string::npos)
@@ -134,6 +157,7 @@ class Card : public tx::CardOps {
   }
   bool listNames(const std::string& dir, std::vector<std::string>& names) override {
     names.clear();
+    if (!bus()) return false;
     if (!dirs.count(dir)) return false;
     const std::string pre = dir == "/" ? std::string("/") : dir + "/";
     auto child = [&](const std::string& p) {
@@ -3757,6 +3781,90 @@ static void test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason() {
   TEST_ASSERT_TRUE(has(src, "if (noTier()) return noTierResident(chatId, same, keep);"));
 }
 
+// E2-Z27 (board-10 step 4, FAULT sd stall): the board's whole sequence with a card that stalls. The card
+// answered at boot; the stall starts before the boot's first message; the message comes, its conversation
+// number is the one read at the boot's first poll pass (the card cannot tell it now: the board refused the
+// turn with "could not be read" and the message was lost); the stall costs the 4.5 s the latch allows; the
+// message is answered and its items are held; the card answers again, they are written once; a restart
+// recalls the code, and nothing is left held for a "restarted before the card stored" line.
+static void test_e2z27_a_message_in_a_card_stall_is_answered_held_written_and_recalled() {
+  nimbus::card::resetForTest();
+  Device dev;
+  s_busClock = &dev.ms;
+  dev.card.viaLatch = true;
+  boot_with_one_turn(dev);   // a stored turn, then the restart (the card answered this boot: the latch knows it)
+  plain::GenerationCache gens;
+  TEST_ASSERT_TRUE(gens.prime(dev.files));   // the first poll pass, the card answering
+  nimbus::card::setInject(nimbus::card::Inject::Stall);   // FAULT sd stall
+  const uint32_t t0 = dev.ms;
+  uint32_t g = 99;
+  TEST_ASSERT_TRUE(plain::readGeneration(dev.files, "1001", g) == plain::GenRead::Unknown);   // the card cannot tell
+  TEST_ASSERT_TRUE_MESSAGE(gens.known("1001", g), "the boot's copy of the conversation number");
+  TEST_ASSERT_EQUAL_UINT32(0, g);
+  TEST_ASSERT_FALSE(nimbus::card::usable());   // the latch closed
+  TEST_ASSERT_TRUE(dev.boot().ok());           // the chat on its number, the card not answering
+  dev.model.push(sp::say("Got it: LARCH-5."));
+  TEST_ASSERT_TRUE(dev.say("For this conversation only: the stall code is LARCH-5.").ok());
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, "Got it: LARCH-5."));   // answered
+  TEST_ASSERT_TRUE_MESSAGE(dev.ms - t0 <= 3u * nimbus::card::kStallMs + 2000u, "the stall cost more than the latch allows");
+  TEST_ASSERT_TRUE(dev.binding->unloaded() || dev.binding->engine()->heldItems() > 0);   // held in RAM
+  // FAULT sd off: the next probe opens the latch.
+  nimbus::card::setInject(nimbus::card::Inject::Off);
+  const uint32_t off = dev.ms;
+  while (!nimbus::card::probeDue(dev.ms)) dev.ms += 500;
+  TEST_ASSERT_TRUE(dev.ms - off <= 5000u);   // the first probe slot: 5 s after the latch closed
+  TEST_ASSERT_TRUE(nimbus::card::beginProbe(dev.ms));
+  TEST_ASSERT_TRUE(dev.card.bus());
+  nimbus::card::endProbe(true, dev.ms);
+  TEST_ASSERT_TRUE(nimbus::card::usable());
+  TEST_ASSERT_TRUE(dev.binding->reload());   // the write: what the stall held, after the conversation
+  TEST_ASSERT_EQUAL_UINT32(0, dev.binding->engine()->heldItems());   // nothing for a restart line
+  std::string seg;
+  for (const auto& kv : dev.card.files)
+    if (kv.first.find("/seg-") != std::string::npos) seg += kv.second;
+  TEST_ASSERT_EQUAL(1, count(seg, "the stall code is LARCH-5"));
+  // The restart, then the recall.
+  dev.binding.reset();
+  dev.ms += 60000;
+  dev.sent.clear();
+  TEST_ASSERT_TRUE(gens.prime(dev.files));
+  TEST_ASSERT_TRUE(gens.known("1001", g));
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_FALSE(dev.binding->unloaded());
+  dev.model.push(sp::say("LARCH-5."));
+  TEST_ASSERT_TRUE(dev.say("What is the stall code I gave you?").ok());
+  const std::string body = dev.model.last().body;
+  TEST_ASSERT_EQUAL(1, count(body, "the stall code is LARCH-5"));
+  TEST_ASSERT_EQUAL(1, count(body, "my cat is called Biscuit"));
+  TEST_ASSERT_EQUAL(0, sentWith(dev.sent, plain::kNotLoadedLine));
+  s_busClock = nullptr;
+  nimbus::card::resetForTest();
+}
+
+// E2-Z27: the boot's copy of the conversation numbers: a cleared chat keeps its number, a chat never
+// cleared is 0 only when the listing was whole, a number /clear stores goes in, and a listing the card
+// refused proves nothing (the chat reads its number from the card with its message, as before).
+static void test_e2z27_the_boot_reads_every_conversation_number_once() {
+  Device dev;
+  TEST_ASSERT_TRUE(plain::storeGeneration(dev.files, "1001", 3));
+  TEST_ASSERT_TRUE(plain::storeGeneration(dev.files, "2002", 1));
+  plain::GenerationCache gens;
+  TEST_ASSERT_TRUE(gens.prime(dev.files));
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(gens.known("1001", g));
+  TEST_ASSERT_EQUAL_UINT32(3, g);
+  TEST_ASSERT_TRUE(gens.known("2002", g));
+  TEST_ASSERT_EQUAL_UINT32(1, g);
+  TEST_ASSERT_TRUE(gens.known("web", g));
+  TEST_ASSERT_EQUAL_UINT32(0, g);
+  gens.set("web", 2);
+  TEST_ASSERT_TRUE(gens.known("web", g));
+  TEST_ASSERT_EQUAL_UINT32(2, g);
+  dev.card.card = false;
+  TEST_ASSERT_FALSE(gens.prime(dev.files));
+  TEST_ASSERT_FALSE(gens.known("1001", g));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3861,5 +3969,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
   RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
   RUN_TEST(test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason);
+  RUN_TEST(test_e2z27_a_message_in_a_card_stall_is_answered_held_written_and_recalled);
+  RUN_TEST(test_e2z27_the_boot_reads_every_conversation_number_once);
   return UNITY_END();
 }

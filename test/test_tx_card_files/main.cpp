@@ -12,6 +12,7 @@
 //   - the card lock is held for every call and released after it, and each kind's longest hold
 //     is kept;
 //   - a TxLog over it gives back after a reopen what it stored (the restart the bench proves).
+#include <cstdio>
 #include <unity.h>
 
 #include <cstdlib>
@@ -660,6 +661,46 @@ static void test_a_cut_carry_leaves_no_partial_folder_and_never_puts_an_old_conv
   TEST_ASSERT_EQUAL(5, (int)g);
 }
 
+// E2-Z27 (with E2-Z24's carry): the carry at boot can move a chat's current number (a card with no conversation
+// of its own takes the newest flash one), so the boot's copy of the numbers (plain::GenerationCache) is read after
+// it. A copy read before the carry names the old conversation; the device drops its copy when the carry runs and
+// reads it again after (the order is pinned in the device source).
+static void test_e2z27_the_conversation_numbers_are_read_after_the_carry() {
+  FakeCard f, s;
+  tx::CardTxFiles flash(f), card(s);
+  TEST_ASSERT_TRUE(flash.writeWhole("/mem/tx/1001/seg-000001.jsonl", std::string("older\n")));
+  TEST_ASSERT_TRUE(flash.writeWhole("/mem/tx/1001_c1/seg-000001.jsonl", std::string("newest\n")));
+  agent::plain::GenerationCache early, late;
+  TEST_ASSERT_TRUE(early.prime(card));
+  uint32_t g = 9;
+  TEST_ASSERT_TRUE(early.known("1001", g));
+  TEST_ASSERT_EQUAL_UINT32(0, g);   // before the carry: the card had none
+  TEST_ASSERT_EQUAL(1, (int)agent::plain::carryConversations(flash, card, {"1001", "1001_c1"}).current);
+  TEST_ASSERT_TRUE(late.prime(card));
+  TEST_ASSERT_TRUE(late.known("1001", g));
+  TEST_ASSERT_EQUAL_UINT32(2, g);   // the newest flash conversation is current now
+  TEST_ASSERT_TRUE(early.known("1001", g) && g == 0);   // the early copy is stale: never used after a carry
+  // The device: the carry clears the copy, and every pass reads the numbers only after the carry ran.
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  const size_t carry = src.find("r = plain::carryConversations(");
+  TEST_ASSERT_TRUE(carry != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("s_gens.clear();", carry) != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("s_gens.clear();", carry) < src.find("\n}\n", carry));   // inside carryFlashOnce
+  int sites = 0;
+  for (size_t at = src.find("primeGenerations();"); at != std::string::npos; at = src.find("primeGenerations();", at + 1)) {
+    const size_t before = src.rfind("carryFlashOnce();", at);
+    TEST_ASSERT_TRUE_MESSAGE(before != std::string::npos && at - before < 120, "a read of the numbers before the carry");
+    ++sites;
+  }
+  TEST_ASSERT_EQUAL(2, sites);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_write_creates_every_missing_folder);
@@ -679,6 +720,7 @@ int main(int, char**) {
   RUN_TEST(test_the_flash_tier_lets_closed_conversations_go_first_and_never_stops_storing);
   RUN_TEST(test_the_flash_tier_takes_bulk_from_the_chat_with_the_most_and_never_compares_turns_across_chats);
   RUN_TEST(test_the_flash_conversations_and_notes_are_carried_to_the_card_once);
+  RUN_TEST(test_e2z27_the_conversation_numbers_are_read_after_the_carry);
   RUN_TEST(test_a_cut_carry_leaves_no_partial_folder_and_never_puts_an_old_conversation_in_front);
   return UNITY_END();
 }

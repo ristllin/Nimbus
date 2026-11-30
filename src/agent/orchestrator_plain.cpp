@@ -340,8 +340,9 @@ std::unique_ptr<plain::ChatBinding> s_chat;   // the one resident chat (tg_poll 
 // in /mem/tx/<chat>.gen (plain::readGeneration, written by temp and rename); with no card fitted it
 // is kept in RAM until the restart. Lane E2-FIX2B (finding P7): a read that cannot tell is an error
 // for that message (never generation 0) and is not kept; the next message reads again.
-std::string s_genChat;   // the chat the RAM copy is for (tg_poll only)
-uint32_t s_gen = 0;
+// E2-Z27: the copy is every chat's number, read once at the first poll pass while the card answers
+// (primeGenerations), so a message that comes while the card stalls still finds its conversation.
+plain::GenerationCache s_gens;   // tg_poll only
 const char* s_noStartWhy = nullptr;   // the owner's line when chatFor answered null (tg_poll only; E2-FIX3)
 
 bool noCardFitted() { return !memory::haveSd() && !memory::sdLost() && !nimbus::fault::active(nimbus::fault::SD); }
@@ -355,7 +356,7 @@ bool noTier() { return txdev::flashThisBoot() && !flashMounted(); }   // neither
 // The chat's generation; false when the card could not tell.
 bool generationOf(const String& chatId, uint32_t& g) {
   g = 0;
-  if (s_genChat == chatId.c_str()) return g = s_gen, true;
+  if (s_gens.known(chatId.c_str(), g)) return true;
   if (!noTier()) {
     const plain::GenRead r = plain::readGeneration(txFiles(), chatId.c_str(), g);
     if (r == plain::GenRead::Unknown) {
@@ -364,9 +365,17 @@ bool generationOf(const String& chatId, uint32_t& g) {
       return false;
     }
   }
-  s_genChat = chatId.c_str();
-  s_gen = g;
+  s_gens.set(chatId.c_str(), g);
   return true;
+}
+
+// E2-Z27 (board-10 step 4): every chat's number, once a boot, while the card answers; tried again each
+// pass until it does. A first message that came while the card stalled could not read its number and was
+// lost; with this copy it runs, held in RAM until the card takes it.
+void primeGenerations() {
+  if (s_gens.primed() || noTier()) return;
+  if (!txdev::flashThisBoot() && !txdev::cardUsable()) return;
+  if (s_gens.prime(txFiles())) alogf("e2: conversation numbers read for this boot");
 }
 
 // The chat's transcript key; "" when its generation could not be read.
@@ -1074,7 +1083,9 @@ uint8_t s_heldTellTries = 0;   // tg_poll only: the boot's line, tried a bounded
 
 void noteHeld(plain::ChatBinding& b) {
   plain::PlainEngine* e = b.engine();
-  const bool held = e && e->heldItems() > 0;
+  // E2-Z27: a turn that ran while the stored conversation could not be loaded (the card stopped answering
+  // before this chat booted) is in RAM only as well: it counts until reload() stores it.
+  const bool held = e && (e->heldItems() > 0 || b.unloaded());
   if (!held) {
     if (s_heldMark.magic == kHeldMagic && strncmp(s_heldMark.chat, b.config().chatId.c_str(), sizeof s_heldMark.chat) == 0)
       s_heldMark.magic = 0;
@@ -1090,8 +1101,21 @@ void noteHeld(plain::ChatBinding& b) {
 void flushHeldItems() {
   if (!s_chat || s_inTurn.load(std::memory_order_relaxed)) return;
   plain::PlainEngine* e = s_chat->engine();
-  if (!e || !e->heldItems() || millis() - s_heldFlushAt < 5000) return;
+  const bool unloaded = s_chat->unloaded();
+  if (!e || (!e->heldItems() && !unloaded) || millis() - s_heldFlushAt < 5000) return;
   s_heldFlushAt = millis();
+  if (unloaded) {   // E2-Z27: the turns run while the card stalled, stored once it answers, not at the next message
+    if (!txdev::cardUsable()) return;
+    bool stored = false;
+    {
+      PsramFirstScope psramFirst;
+      stored = s_chat->reload();
+    }
+    if (!stored) return;
+    alogf("e2: the turns of %s kept in RAM while the card did not answer are stored", s_chat->config().chatId.c_str());
+    noteHeld(*s_chat);
+    return;
+  }
   const uint32_t before = e->heldItems();
   {
     PsramFirstScope psramFirst;
@@ -1637,7 +1661,7 @@ void carryFlashOnce() {
     PsramFirstScope psram;
     r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);
   }
-  s_genChat.clear();   // the card's numbers moved: read again
+  s_gens.clear();   // the card's numbers moved: read again (primeGenerations, after the carry)
   alogf("e2: flash carried to the card: conversations=%u current=%u kept=%u bytes=%u notes=%u",
         (unsigned)r.conversations, (unsigned)r.current, (unsigned)r.kept, (unsigned)r.bytes, (unsigned)notesCarried);
   const String owner = telegram::ownerChat();
@@ -1758,8 +1782,7 @@ bool advanceGeneration(const String& chatId) {
   } else if (!read) {
     return false;
   }
-  s_genChat = chatId.c_str();
-  s_gen = next;
+  s_gens.set(chatId.c_str(), next);
   return true;
 }
 
@@ -2697,6 +2720,7 @@ nimbus::orch::OwnerMessage turnOwnerMessage() {
 
 void handleMessage(const String& text, const String& fromName, const String& chatId) {
   carryFlashOnce();   // E2-Z15 item 12: a message before the first pump pass
+  primeGenerations();   // E2-Z27: the boot's conversation numbers, before the card can stall
   askCue().onMessage();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
   // E2-Z28: engine 1's noteWrote: the owner's message restarts any wake-up chain's hop count.
   if (nimbus::orch::actionCaller(chatPrincipal(chatId.c_str()), false).owner()) s_ownerWroteAt = (uint64_t)time(nullptr);
@@ -2768,6 +2792,7 @@ void drainManualFold() {
 int pollJobs() {
   if (!s_begun) return 0;
   carryFlashOnce();       // E2-Z15 item 12: before any chat boots on a card that answers again
+  primeGenerations();     // E2-Z27: the boot's conversation numbers, while the card answers
   serveWebAsks();         // E2-P-SURF: the web pages' asks, between turns
   drainManualFold();      // G92: the page's Summarize now
   drainStagedCompact();   // E2-Z17 G100: a /compact the command staged
