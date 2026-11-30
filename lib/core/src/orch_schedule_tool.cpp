@@ -247,9 +247,11 @@ struct Call {
   }
 
   // G96: the chat an entry delivers to: this turn's, or an allowed chat the owner named.
-  std::string targetChat(bool byOwner, std::string& refusal) {
+  std::string targetChat(std::string& refusal) {
     const std::string chat = str(a, kChat);
     if (chat.empty() || chat == ctx.chatId) return ctx.chatId;
+    // E2-Z15 item 8: the owner's own attended turn (ownerTurn), or his command (owner).
+    const bool byOwner = (ctx.owner || ctx.ownerTurn) && ctx.origin == notes::Origin::Attended;
     if (!byOwner) refusal = kChatOwner;
     else if (!host.chatAllowed(chat)) refusal = kChatNotAllowed;
     return chat;
@@ -325,9 +327,8 @@ struct Call {
     l.id = host.newId(*live);
     setText(l, text);
     const bool byOwner = ctx.owner && ctx.origin == notes::Origin::Attended;
-    const bool chatByOwner = (ctx.owner || ctx.ownerTurn) && ctx.origin == notes::Origin::Attended;   // E2-Z15 item 8
     std::string chatRefused;
-    l.chatId = targetChat(chatByOwner, chatRefused);
+    l.chatId = targetChat(chatRefused);
     if (!chatRefused.empty()) return void(out = ToolResult::fail(chatRefused));
     l.createdBy = byOwner ? CreatedBy::Owner : CreatedBy::Agent;
     const std::string bad = once ? setWhen(l, str(a, kWhen)) : setEvery(l, str(a, kEvery));
