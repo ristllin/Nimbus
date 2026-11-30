@@ -203,6 +203,17 @@ void test_z15_the_truth_probe_is_gated() {
                                       "!store::providerOverBudget(\"anthropic\")", "!nimbus::orch::pauseHolds(nimbus::orch::parkPause(\"anthropic\""});
 }
 
+// E2-Z15 item 11: only the engine-1 steps carry the marker: spend-ceiling leg 2 (its DREAM step), and the storm leg
+// runs on engine 2 without its DREAM drill.
+void test_z15_the_hil_marker_is_on_the_engine1_step_only() {
+  const std::string l65 = readFile("tests/hil/test_l65_spend_ceiling.py");
+  TEST_ASSERT_TRUE(has(l65, "pytestmark = [pytest.mark.hil, pytest.mark.net]\n"));
+  TEST_ASSERT_TRUE(has(l65, "@pytest.mark.engine1_only  # E2-Z15 item 11"));
+  const std::string storm = readFile("tests/hil/storm/test_storm_e_low_heap.py");
+  TEST_ASSERT_FALSE(has(storm, "pytest.mark.engine1_only"));
+  TEST_ASSERT_TRUE(has(storm, "dream = \"\" if engine2 else _dream(storm)"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -223,5 +234,6 @@ int main(int, char**) {
   RUN_TEST(test_z15_erase_storage_takes_the_flash_conversation);
   RUN_TEST(test_z15_the_notes_writers_hold_the_card_lock);
   RUN_TEST(test_z15_the_truth_probe_is_gated);
+  RUN_TEST(test_z15_the_hil_marker_is_on_the_engine1_step_only);
   return UNITY_END();
 }

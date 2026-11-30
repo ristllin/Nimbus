@@ -27,12 +27,14 @@ from __future__ import annotations
 import re
 import time
 
+import os
+
 import pytest
 
 import grading as g
 import kit
 
-pytestmark = [pytest.mark.hil, pytest.mark.net, pytest.mark.engine1_only]  # E2-Z8 G64: HISTV2, TOOLS?, AIDREAD or DREAM
+pytestmark = [pytest.mark.hil, pytest.mark.net]
 
 LEG = "e_low_heap"
 LEAVE_FREE = 14000  # internal bytes left free under the ballast
@@ -78,7 +80,17 @@ def _dream(storm, timeout: float = 420.0) -> str:
     return f"{out} | no result line within {timeout:.0f} s"
 
 
-def test_storm_e_low_heap(storm):
+def image_engine(config) -> str:
+    """The image's engine, as tests/hil/conftest.py image_engine reads it (--engine, NIMBUS_ENGINE, an -e2 env)."""
+    given = config.getoption("--engine") or os.environ.get("NIMBUS_ENGINE", "")
+    if given:
+        return str(given).strip()
+    return "2" if (config.getoption("--flash-env") or "").endswith("-e2") else "1"
+
+
+def test_storm_e_low_heap(storm, pytestconfig):
+    # E2-Z15 item 11: only the DREAM drill is engine 1's; on engine 2 the low-heap owner turn still runs and is graded.
+    engine2 = image_engine(pytestconfig) == "2"
     uid = kit.first_update_id()
     with storm.session(kit.keep_for(storm), kit.head_for(storm)):
         free = _internal_free(storm)
@@ -91,7 +103,7 @@ def test_storm_e_low_heap(storm):
         print(f"[storm] ballast: {out.strip()}")
         try:
             kit.owner_turn(storm, f"storm e {uid}: reply with the single word pong", uid, timeout=240.0)
-            dream = _dream(storm)
+            dream = "" if engine2 else _dream(storm)
         finally:
             storm.verb("FAULT sram_ballast 0", "FAULT sram_ballast", timeout=10.0)
         w.close()
@@ -117,7 +129,7 @@ def test_storm_e_low_heap(storm):
             "zeroByteWrites": zero[:5],
             "zeroByteWriteCount": len(zero),
             "dream": dream[:300],
-            "dreamFinished": "no answer" not in dream and "no result line" not in dream,
+            "dreamFinished": engine2 or ("no answer" not in dream and "no result line" not in dream),
             "replies": replies,
             "probeReply": probe["reply"][:200],
         }
