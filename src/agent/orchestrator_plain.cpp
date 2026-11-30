@@ -187,17 +187,28 @@ constexpr const char* kSkillTooLargeLine =
 
 // Lane E2-Z8 G61 (ruling 130 item 6): no card is fitted, so the conversation is on internal flash; told once
 // a boot, and again each time summarised history had to leave it.
-constexpr const char* kFlashTierLine =   // PC-0461 (E2-Z15: true about a card fitted later)
+constexpr const char* kFlashTierLine =   // PC-0461; PC-0493 (E2-Z24: what a card fitted later does is true)
     "No memory card is fitted, so this conversation is kept in the device's internal memory, up to 384 KB. "
-    "When that is full, earlier conversations leave first, then the oldest part already in the summary. A card "
-    "keeps more from the time it is fitted; what is in internal memory now is not moved to it.";
+    "When that is full, earlier conversations leave first, then the oldest part already in the summary, then the "
+    "oldest stored attachments. A card keeps more: fit one and restart, and what is in internal memory now moves "
+    "to it.";
+// PC-0496 (E2-Z24 review item 3): an attachment or a long tool result of a live conversation had to leave; it may
+// not be in the summary, so the line says what left, never "already in the summary".
+constexpr const char* kFlashTierBulkLine =
+    "The device's internal memory for conversations is full: the oldest stored attachments and long tool results "
+    "were removed, so some of them can no longer be shown again. A memory card keeps more.";
 constexpr const char* kFlashTierFullLine =   // PC-0462
     "The device's internal memory for conversations is full: the oldest part already in the summary was "
     "removed, and the history you can search is shorter. A memory card keeps more from the time it is fitted.";
-// PC-0465 (ruling 133 item 4): what went to the card at the first boot where it answered again.
+// PC-0465 (ruling 133 item 4): what went to the card at the first boot where it is in use. PC-0494, PC-0495
+// (E2-Z24): true for both cases of the ruling: the conversation already on the card goes on, or, where the card
+// had none, the newest one from internal memory does; true after a no-card boot too ("is in use").
 constexpr const char* kFlashCarriedLine =
-    "The memory card answers again: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
-    "now on it, and search reaches them.";
+    "The memory card is in use: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
+    "now on it as earlier conversations, and search reaches them. The conversation already on the card goes on.";
+constexpr const char* kFlashCarriedCurrentLine =
+    "The memory card is in use: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
+    "now on it, and search reaches them. Where the card had no conversation, the newest of them goes on.";
 constexpr const char* kFlashCarryKeptLine =
     "The memory card answers again, but %u conversation(s) kept in internal memory could not be copied to it yet; "
     "they stay there and the device tries again at the next restart.";
@@ -1614,12 +1625,13 @@ void carryFlashOnce() {
     r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);
   }
   s_genChat.clear();   // the card's numbers moved: read again
-  alogf("e2: flash carried to the card: conversations=%u kept=%u bytes=%u notes=%u", (unsigned)r.conversations,
-        (unsigned)r.kept, (unsigned)r.bytes, (unsigned)notesCarried);
+  alogf("e2: flash carried to the card: conversations=%u current=%u kept=%u bytes=%u notes=%u",
+        (unsigned)r.conversations, (unsigned)r.current, (unsigned)r.kept, (unsigned)r.bytes, (unsigned)notesCarried);
   const String owner = telegram::ownerChat();
   char line[300];
   if (r.kept) snprintf(line, sizeof line, kFlashCarryKeptLine, (unsigned)r.kept);
-  else snprintf(line, sizeof line, kFlashCarriedLine, (unsigned)r.conversations, (unsigned)notesCarried);
+  else snprintf(line, sizeof line, r.current ? kFlashCarriedCurrentLine : kFlashCarriedLine, (unsigned)r.conversations,
+                (unsigned)notesCarried);
   if (r.kept || r.conversations || notesCarried) (void)sayInstead(owner.length() ? owner : String("web"), line);
 }
 
@@ -1628,6 +1640,7 @@ void carryFlashOnce() {
 void tellFlashTier(const String& chatId) {
   static bool told = false, closedTold = false;
   static uint64_t liveSeen = 0;
+  static uint32_t bulkSeen = 0;
   if (!txdev::flashThisBoot() || noTier()) return;
   const uint64_t closed = txdev::flashTierClosedLeft(), live = txdev::flashTierLeft() - closed;
   if (closed && !closedTold) {   // PC-0463: earlier conversations left, said once a boot
@@ -1639,9 +1652,11 @@ void tellFlashTier(const String& chatId) {
   if (told && live == liveSeen) return;
   // E2-Z17 B3: a card held from boot is told by the boot's own notice (sdHeldFromBootNoticeE2: reseat or replace).
   if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);
-  const char* line = live != liveSeen ? kFlashTierFullLine : kFlashTierLine;
+  const uint32_t bulk = txdev::flashTierBulkLeft();   // E2-Z24: attachments left: their own true line
+  const char* line = bulk != bulkSeen ? kFlashTierBulkLine : live != liveSeen ? kFlashTierFullLine : kFlashTierLine;
   told = true;
   liveSeen = live;
+  bulkSeen = bulk;
   (void)sayInstead(chatId, line);
 }
 

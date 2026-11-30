@@ -41,6 +41,7 @@ class FakeCard : public tx::CardOps {
   int depth = 0, maxDepth = 0, locks = 0, calls = 0;
   int failExists = 0;            // the next N exists() calls answer false (a bad read, a refused allocation)
   bool failListNames = false;    // every listNames() fails
+  std::string failAppend;        // E2-Z24: an append to this path is refused (a short card write)
 
   bool present() override { return card; }
   bool mayWrite() override { return task; }
@@ -65,7 +66,7 @@ class FakeCard : public tx::CardOps {
   }
   size_t append(const std::string& p, const char* d, size_t n) override {
     step();
-    if (!dirs.count(parent(p)) || dirs.count(p)) return 0;
+    if (!dirs.count(parent(p)) || dirs.count(p) || p == failAppend) return 0;
     files[p].append(d, n);
     return n;
   }
@@ -553,6 +554,25 @@ static void test_the_flash_tier_lets_closed_conversations_go_first_and_never_sto
   TEST_ASSERT_TRUE(f2.writeWhole("/mem/tx/1001/seg-000001.jsonl", std::string(900, 'q')));
   TEST_ASSERT_TRUE(f2.append("/mem/tx/1001/seg-000001.jsonl", big.data(), 400));
   TEST_ASSERT_FALSE(c2.files.count("/mem/tx/1001/b/3.txb"));
+  TEST_ASSERT_EQUAL(1, (int)t2.bulkEvictions());   // counted apart: the person is told attachments left
+}
+
+// E2-Z24 (review item 3): bulk payloads are named by their chat's turn, so a quiet chat's minute-old b/5.txb never
+// goes before a busy chat's b/300.txb: the chat whose payloads take the most bytes gives up its oldest first.
+// Red before: the smallest turn number across chats (b/5) left first.
+static void test_the_flash_tier_takes_bulk_from_the_chat_with_the_most_and_never_compares_turns_across_chats() {
+  FakeCard c;
+  tx::FlashTier tier(c, "/mem/tx", 3000);
+  tx::CardTxFiles f(tier);
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/1001/b/5.txb", std::string(300, 'n')));    // a photo a minute ago
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web/b/300.txb", std::string(900, 'o')));   // the busy chat's old payloads
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web/b/301.txb", std::string(900, 'o')));
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web/seg-000001.jsonl", std::string(700, 'q')));
+  TEST_ASSERT_TRUE(f.append("/mem/tx/web/seg-000001.jsonl", std::string(400, 'r').data(), 400));
+  TEST_ASSERT_FALSE(c.files.count("/mem/tx/web/b/300.txb"));
+  TEST_ASSERT_TRUE(c.files.count("/mem/tx/1001/b/5.txb") == 1);
+  TEST_ASSERT_TRUE(c.files.count("/mem/tx/web/b/301.txb") == 1);
+  TEST_ASSERT_EQUAL(1, (int)tier.bulkEvictions());
 }
 
 // Lane E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers, the conversations the flash
@@ -577,7 +597,10 @@ static void test_the_flash_conversations_and_notes_are_carried_to_the_card_once(
   TEST_ASSERT_EQUAL_STRING("flash newest\n", sd.files["/mem/tx/web_c3/seg-000001.jsonl"].c_str());
   uint32_t g = 0;
   TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
-  TEST_ASSERT_EQUAL(3, (int)g);
+  // E2-Z24 (ruling 133 item 4 as written): the card had a conversation of its own (web_c1): it stays current;
+  // the flash ones are earlier conversations search reaches (red before: the number moved to 3).
+  TEST_ASSERT_EQUAL(1, (int)g);
+  TEST_ASSERT_EQUAL(0, (int)r.current);
   TEST_ASSERT_FALSE(flashCard.files.count("/mem/tx/web/seg-000001.jsonl"));   // carried, then removed
   // Once: a second run finds nothing left to carry.
   TEST_ASSERT_EQUAL(0, (int)agent::plain::carryConversations(flash, card, {"web", "web_c1"}).conversations);
@@ -588,9 +611,53 @@ static void test_the_flash_conversations_and_notes_are_carried_to_the_card_once(
   s2.failListNames = true;
   TEST_ASSERT_EQUAL(1, (int)agent::plain::carryConversations(flash2, card2, {"1001"}).kept);
   TEST_ASSERT_TRUE(f2.files.count("/mem/tx/1001/seg-000001.jsonl") == 1);
+  // A card with no conversation of its own: the newest flash conversation becomes current.
+  {
+    FakeCard f3, s3;
+    tx::CardTxFiles flash3(f3), card3(s3);
+    TEST_ASSERT_TRUE(flash3.writeWhole("/mem/tx/1001/seg-000001.jsonl", std::string("older\n")));
+    TEST_ASSERT_TRUE(flash3.writeWhole("/mem/tx/1001_c1/seg-000001.jsonl", std::string("newest\n")));
+    const agent::plain::CarryReport r3 = agent::plain::carryConversations(flash3, card3, {"1001", "1001_c1"});
+    TEST_ASSERT_EQUAL(2, (int)r3.conversations);
+    TEST_ASSERT_EQUAL(1, (int)r3.current);
+    uint32_t g3 = 0;
+    TEST_ASSERT_TRUE(agent::plain::readGeneration(card3, "1001", g3) == agent::plain::GenRead::Value);
+    TEST_ASSERT_EQUAL(2, (int)g3);
+    TEST_ASSERT_EQUAL_STRING("newest\n", s3.files["/mem/tx/1001_c2/seg-000001.jsonl"].c_str());
+  }
   // Notes: the flash value wins for a key both hold; a key only the card has stays.
   const std::string merged = agent::plain::mergeNotes("tea: green\nbike: blue\n", "tea: black\ncar: red\n");
   TEST_ASSERT_EQUAL_STRING("tea: black\nbike: blue\ncar: red\n", merged.c_str());
+}
+
+// E2-Z24 (review item 2): a carry cut by a refused write stops at that folder, removes what it wrote of it, never
+// carries a later folder ahead of it and never makes an older one current. On the retry (the person has talked on
+// the card since) the rest goes as earlier conversations and the card's number stays where the person is.
+static void test_a_cut_carry_leaves_no_partial_folder_and_never_puts_an_old_conversation_in_front() {
+  FakeCard flashCard, sd;
+  tx::CardTxFiles flash(flashCard), card(sd);
+  TEST_ASSERT_TRUE(flash.writeWhole("/mem/tx/web/seg-000001.jsonl", std::string("before the clear\n")));
+  TEST_ASSERT_TRUE(flash.writeWhole("/mem/tx/web/b/4.txb", std::string("bulk")));
+  TEST_ASSERT_TRUE(flash.writeWhole("/mem/tx/web_c1/seg-000001.jsonl", std::string("live on flash\n")));
+  TEST_ASSERT_TRUE(agent::plain::storeGeneration(card, "web", 5));
+  TEST_ASSERT_TRUE(card.writeWhole("/mem/tx/web_c5/seg-000001.jsonl", std::string("card's own\n")));
+  sd.failAppend = "/mem/tx/web_c6/b/4.txb";   // the first folder's second file is refused
+  const agent::plain::CarryReport r = agent::plain::carryConversations(flash, card, {"web", "web_c1"});
+  TEST_ASSERT_EQUAL(0, (int)r.conversations);
+  TEST_ASSERT_EQUAL(2, (int)r.kept);
+  for (const auto& kv : sd.files) TEST_ASSERT_TRUE_MESSAGE(kv.first.find("web_c6") == std::string::npos, kv.first.c_str());
+  TEST_ASSERT_FALSE(sd.files.count("/mem/tx/web_c7/seg-000001.jsonl"));   // the later folder did not jump ahead
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
+  TEST_ASSERT_EQUAL(5, (int)g);
+  TEST_ASSERT_TRUE(flashCard.files.count("/mem/tx/web/seg-000001.jsonl") == 1);   // still on flash, whole
+  // The retry: both go, in order, as earlier conversations; the card's conversation stays current.
+  sd.failAppend.clear();
+  TEST_ASSERT_EQUAL(2, (int)agent::plain::carryConversations(flash, card, {"web", "web_c1"}).conversations);
+  TEST_ASSERT_EQUAL_STRING("before the clear\n", sd.files["/mem/tx/web_c6/seg-000001.jsonl"].c_str());
+  TEST_ASSERT_EQUAL_STRING("live on flash\n", sd.files["/mem/tx/web_c7/seg-000001.jsonl"].c_str());
+  TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
+  TEST_ASSERT_EQUAL(5, (int)g);
 }
 
 int main(int, char**) {
@@ -610,6 +677,8 @@ int main(int, char**) {
   RUN_TEST(test_a_segment_with_restarted_numbers_reads_without_a_fault);
   RUN_TEST(test_the_flash_tier_lets_the_oldest_summarised_segment_go_first);
   RUN_TEST(test_the_flash_tier_lets_closed_conversations_go_first_and_never_stops_storing);
+  RUN_TEST(test_the_flash_tier_takes_bulk_from_the_chat_with_the_most_and_never_compares_turns_across_chats);
   RUN_TEST(test_the_flash_conversations_and_notes_are_carried_to_the_card_once);
+  RUN_TEST(test_a_cut_carry_leaves_no_partial_folder_and_never_puts_an_old_conversation_in_front);
   return UNITY_END();
 }

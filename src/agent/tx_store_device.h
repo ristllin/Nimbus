@@ -36,6 +36,8 @@ nimbus::orch::tx::CardTxFiles& flashTxFiles();
 uint64_t flashTierLeft();
 // E2-Z15: of them, the bytes of conversations /clear closed (they leave first).
 uint64_t flashTierClosedLeft();
+// E2-Z24 (review item 3): the live conversations' bulk payloads (attachments, long tool results) that left it.
+uint32_t flashTierBulkLeft();
 // E2-Z17 (B4): the tier in use for this boot and, on flash, its bytes and cap ("tier=card" or
 // "tier=flash used=<B> cap=<B> left=<B free under the cap> evicted=<B> files=<n> closed=<n>"), for the test
 // console's E2STATE?.

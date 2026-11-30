@@ -87,6 +87,10 @@ class FlashTier : public CardOps {
   uint32_t evictions() const { return evictions_; }  // files that left since boot
   uint32_t closedEvictions() const { return closedEvictions_; }   // of them, files of closed conversations
   uint64_t closedEvicted() const { return closedEvicted_; }        // and their bytes
+  // E2-Z24 (review item 3): of them, the bulk payloads (attachments, long tool results) of live conversations: a
+  // payload is named by its turn and the tier cannot tell whether that turn is summarised, so these are counted
+  // apart and the person is told that attachments left, never that only summarised history did.
+  uint32_t bulkEvictions() const { return bulkEvictions_; }
 
  private:
   size_t sizeOf(const std::string& p) {
@@ -201,18 +205,25 @@ class FlashTier : public CardOps {
     }
     return std::string();
   }
-  // The live chats' oldest bulk payload, not `skip` ("": none).
+  // A live bulk payload, not `skip` ("": none): from the chat whose payloads take the most bytes, its oldest turn's
+  // (as consider() picks segments). A payload's name is its chat's turn number, so turns are never compared across
+  // chats (E2-Z24 review item 3: a minute-old payload of a quiet chat no longer goes before a busy chat's old one).
   std::string bulkVictim(const std::vector<std::string>& chats, const std::string& skip) {
     std::string best;
-    unsigned long bestTurn = 0;
+    size_t bestBytes = 0;
     for (const std::string& c : chats) {
       std::vector<std::string> names;
       const std::string dir = root_ + "/" + c + "/b";
       if (!in_.listFiles(dir, names)) continue;
+      std::string low;
+      unsigned long lowTurn = 0;
+      size_t bytes = 0;
       for (const std::string& f : names) {
+        bytes += sizeOf(dir + "/" + f);
         const unsigned long t = std::strtoul(f.c_str(), nullptr, 10);
-        if (dir + "/" + f != skip && (best.empty() || t < bestTurn)) best = dir + "/" + f, bestTurn = t;
+        if (dir + "/" + f != skip && (low.empty() || t < lowTurn)) low = dir + "/" + f, lowTurn = t;
       }
+      if (!low.empty() && (best.empty() || bytes > bestBytes)) best = low, bestBytes = bytes;
     }
     return best;
   }
@@ -233,7 +244,9 @@ class FlashTier : public CardOps {
     for (const std::string& c : chats)
       if (in_.isDir(root_ + "/" + c)) consider(root_ + "/" + c, best);
     if (best.any && best.path != writing) return drop(best.path, false);
-    return drop(bulkVictim(chats, writing), false);
+    if (!drop(bulkVictim(chats, writing), false)) return false;
+    ++bulkEvictions_;
+    return true;
   }
   // Every file under the root, one folder level of chats and their b/ folder.
   bool walkDir(const std::string& dir, int depth, size_t& total) {
@@ -268,6 +281,7 @@ class FlashTier : public CardOps {
   uint64_t evicted_ = 0;
   uint32_t evictions_ = 0;
   uint32_t closedEvictions_ = 0;
+  uint32_t bulkEvictions_ = 0;
   uint64_t closedEvicted_ = 0;
 };
 

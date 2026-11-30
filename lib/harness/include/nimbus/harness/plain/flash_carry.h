@@ -14,11 +14,16 @@
 // plain/flash_carry.h - lane E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers again,
 // what the internal-flash tier kept meanwhile goes to the card, once, and nothing is dropped silently.
 //   - The conversations: each chat's flash folders (<chat>, <chat>_c<n>), in number order, are copied file by
-//     file to the card as that chat's next free conversation numbers after the card's own, and the card's
-//     number moves to the last one copied: the card's conversations stay where they are and every one is
-//     reachable by search; the newest flash conversation (what the person said last) is the one that goes on.
-//     A flash folder is removed only once every file of it is on the card byte for byte; a chat whose card
-//     number cannot be read, or a copy that fails, stays on flash whole (tried again at the next boot).
+//     file to the card as that chat's next free conversation numbers after the card's own, as earlier
+//     conversations that search reaches. E2-Z24 (ruling 133 item 4 as written): when the card has a conversation
+//     of its own (its current folder holds anything) it STAYS the current one and the card's number does not
+//     move; only when the card has none does the newest flash conversation become current (the number moves to
+//     it, once every folder is on the card). A retry after a cut finds the card's current folder used (the
+//     carried one, or what the person said since) and so never puts an old flash conversation in front of it.
+//     The copy stops at the first failure (a later folder never goes ahead of an earlier one), and a failed
+//     copy's files on the card are removed again (no partial folder for search). A flash folder is removed only
+//     once every file of it is on the card byte for byte, its b/ payloads first and its head last; a chat whose
+//     card number cannot be read, or a copy that fails, stays on flash (tried again at the next boot).
 //   - The members' notes: merged by key into the card's file (the flash copy is the newer, so its value wins;
 //     a key only the card has is kept), the result written before the flash file is removed.
 // Portable, host-tested (test_tx_card_files).
@@ -28,6 +33,7 @@ namespace plain {
 struct CarryReport {
   uint32_t conversations = 0;   // flash conversations now on the card
   uint32_t kept = 0;            // flash conversations left on flash (a read or a write failed)
+  uint32_t current = 0;         // E2-Z24: chats whose newest flash conversation became current (the card had none)
   uint64_t bytes = 0;
 };
 
@@ -85,6 +91,42 @@ inline std::vector<std::string> carryChats(const std::vector<std::string>& folde
   return chats;
 }
 
+// The files of `dir` on `card` that a failed copy wrote: removed again, so no partial folder is left for search.
+inline void uncarry(nimbus::orch::tx::TxFiles& card, const std::string& dir, const std::vector<std::string>& files) {
+  for (const std::string& f : files) (void)card.remove(dir + "/" + f);
+}
+
+// True when the card's current conversation of `chat` (number `at`) holds anything: the card's own state wins.
+inline bool cardHasConversation(nimbus::orch::tx::TxFiles& card, const std::string& chat, uint32_t at) {
+  std::vector<std::string> files;
+  const std::string dir = std::string(nimbus::orch::tx::kTxRoot) + "/" + chat + (at ? "_c" + std::to_string(at) : "");
+  return !folderFiles(card, dir, files) || !files.empty();   // cannot tell: as if it has one (never moved)
+}
+
+// One flash folder's files to the card's folder `dst`; on a failure the copied ones are removed again.
+inline bool carryFolder(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFiles& card, const std::string& src,
+                        const std::string& dst, const std::vector<std::string>& files, uint64_t& bytes) {
+  std::vector<std::string> done;
+  uint64_t moved = 0;
+  for (const std::string& f : files) {
+    if (!carryFile(flash, card, src + "/" + f, dst + "/" + f, moved)) {
+      done.push_back(f);   // a short write may have left part of it
+      uncarry(card, dst, done);
+      return false;
+    }
+    done.push_back(f);
+  }
+  bytes += moved;
+  return true;
+}
+
+// The flash folder's files removed after the copy: its b/ payloads first, its segments and head after, so a cut
+// never leaves a head-less fragment that a later carry would take for a conversation.
+inline void dropCarried(nimbus::orch::tx::TxFiles& flash, const std::string& dir, std::vector<std::string> files) {
+  std::stable_partition(files.begin(), files.end(), [](const std::string& f) { return f.rfind("b/", 0) == 0; });
+  for (const std::string& f : files) (void)flash.remove(dir + "/" + f);
+}
+
 // One chat's flash conversations to the card (see the header). Returns false when one stays on flash.
 inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFiles& card, const std::string& chat,
                       const std::vector<std::string>& folders, CarryReport& r) {
@@ -96,30 +138,29 @@ inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFile
   std::sort(mine.begin(), mine.end());
   uint32_t at = 0;
   if (readGeneration(card, chat, at) == GenRead::Unknown) return r.kept += (uint32_t)mine.size(), false;
+  const bool cardOwn = cardHasConversation(card, chat, at);   // read once, before anything is copied
   const std::string root = std::string(nimbus::orch::tx::kTxRoot) + "/";
-  bool all = true;
-  for (const auto& m : mine) {
+  uint32_t cursor = at, last = 0;
+  size_t i = 0;
+  for (; i < mine.size(); ++i) {
     std::vector<std::string> files;
     uint32_t next = 0;
-    if (!folderFiles(flash, root + m.second, files)) {
-      ++r.kept, all = false;
-      continue;
-    }
+    const std::string src = root + mine[i].second;
+    if (!folderFiles(flash, src, files)) break;
     if (files.empty()) continue;   // nothing stored there (carried before, or never written)
-    if (!freeGeneration(card, chat, at, next)) {
-      ++r.kept, all = false;
-      continue;
-    }
-    bool copied = true;
-    for (const std::string& f : files)
-      copied = copied && carryFile(flash, card, root + m.second + "/" + f, root + chat + "_c" + std::to_string(next) + "/" + f, r.bytes);
-    if (!copied || !storeGeneration(card, chat, next)) {
-      ++r.kept, all = false;
-      continue;
-    }
-    at = next;
+    if (!freeGeneration(card, chat, cursor, next)) break;
+    if (!carryFolder(flash, card, src, root + chat + "_c" + std::to_string(next), files, r.bytes)) break;
+    cursor = last = next;
     ++r.conversations;
-    for (const std::string& f : files) (void)flash.remove(root + m.second + "/" + f);
+    dropCarried(flash, src, files);
+  }
+  const bool all = i == mine.size();
+  r.kept += (uint32_t)(mine.size() - i);
+  // Only a card with no conversation of its own takes the newest flash one as current, and only when every
+  // folder is on the card (an interrupted carry never makes an older one current).
+  if (all && !cardOwn && last) {
+    if (!storeGeneration(card, chat, last)) return false;
+    ++r.current;
   }
   if (all) {
     (void)flash.remove(generationPath(chat));

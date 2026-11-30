@@ -267,6 +267,7 @@ std::vector<std::string> flashFolders() {
 
 uint64_t flashTierLeft() { return flashTier().evicted(); }
 uint64_t flashTierClosedLeft() { return flashTier().closedEvicted(); }
+uint32_t flashTierBulkLeft() { return flashTier().bulkEvictions(); }
 
 std::string tierLine() {
   if (!flashThisBoot()) return "tier=card";
