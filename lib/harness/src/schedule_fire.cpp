@@ -263,6 +263,29 @@ bool entryKind(Host& host, const std::string& id, Kind& out) {
   return true;
 }
 
+// E2-Z17 (B1): a wake-up in quiet hours runs in its chat once they end: deferred until then, not counted.
+static FireOutcome waitForQuietEnd(const FireBinding& b) {
+  FireOutcome o;
+  o.deferred = true;
+  o.retryAfterSec = b.quietLeftS ? b.quietLeftS : kRetrySec;
+  o.error = "quiet hours: the wake-up runs in its chat when they end";
+  return o;
+}
+
+// G07, G50: a wake-up's or an owner reminder's turn in its chat; true when `out` is the fire's outcome (a
+// reminder the turn did not answer sends its stored text). In quiet hours a reminder sends its stored text and
+// a wake-up waits for their end (E2-Z17 B1).
+static bool inChatFire(const FireBinding& b, Kind kind, bool ownerReminder, const std::function<FireOutcome()>& turn,
+                       FireOutcome& out) {
+  if (!b.inChat || (kind != Kind::Wakeup && !ownerReminder)) return false;
+  if (b.quiet) {
+    if (kind == Kind::Wakeup) out = waitForQuietEnd(b);
+    return kind == Kind::Wakeup;
+  }
+  out = turn();
+  return kind == Kind::Wakeup || out.answered;
+}
+
 FireOutcome fire(Host& host, const LoopFireRequest& req, const FireBinding& b, uint64_t now) {
   std::unique_ptr<LoopRecord> rp(new (std::nothrow) LoopRecord());   // off the tg_poll stack (E2-FIX2B)
   if (!rp) return notNow(host, req.id, kNoCard, false);
@@ -279,17 +302,9 @@ FireOutcome fire(Host& host, const LoopFireRequest& req, const FireBinding& b, u
   const Kind kind = kindOf(rec, e);
   const std::string chatId = req.chatId.empty() ? rec.chatId : req.chatId;
   const bool ownerReminder = kind == Kind::Reminder && rec.createdBy == CreatedBy::Owner;
-  if (b.inChat && b.quiet && kind == Kind::Wakeup) {   // E2-Z17 (B1): in its chat once quiet hours end
-    FireOutcome o;
-    o.deferred = true;
-    o.retryAfterSec = b.quietLeftS ? b.quietLeftS : kRetrySec;
-    o.error = "quiet hours: the wake-up runs in its chat when they end";
-    return o;
-  }
-  if (b.inChat && !b.quiet && (kind == Kind::Wakeup || ownerReminder)) {
-    const FireOutcome o = b.inChat(chatFire(rec, e, kind, chatId, b, now));
-    if (kind == Kind::Wakeup || o.answered) return o;
-  }
+  FireOutcome inChat;
+  if (inChatFire(b, kind, ownerReminder, [&] { return b.inChat(chatFire(rec, e, kind, chatId, b, now)); }, inChat))
+    return inChat;
   if (kind == Kind::Reminder) return fireReminder(b, rec, chatId, now);
   return fireRoutine(host, rec, e, b, now);
 }
