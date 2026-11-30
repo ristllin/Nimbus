@@ -39,7 +39,7 @@ import pytest
 from device import Device, ExpectTimeout
 from test_turn_record_bench import _epiq
 
-pytestmark = [pytest.mark.hil, pytest.mark.agent]
+pytestmark = [pytest.mark.hil, pytest.mark.agent, pytest.mark.engine1_only]   # E2-Z8 G64: HISTV2, TOOLS?, AIDREAD or DREAM
 
 _PANIC = ("Guru Meditation", "Rebooting...", "Backtrace:")
 _FS_DOWN = "File system is not mounted"

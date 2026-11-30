@@ -4235,7 +4235,15 @@ void beginWeb(const WebConfig& wc) {
     if (authBlocked(r)) return;
     String chat = r->hasParam("chat", true) ? r->getParam("chat", true)->value() : "";
     if (!chat.length()) { r->send(400, "application/json", "{\"error\":\"need chat\"}"); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // G64 (E2-Z8): engine 2's staged /compact (FoldSlot): 202 only when it was staged; 409 says why not.
+    if (!agent::orchestrator::stageManualFold(chat.c_str())) {
+      r->send(409, "application/json", "{\"ok\":false,\"error\":\"not staged: one waits already\"}");
+      return;
+    }
+#else
     agent::orchestrator::stageManualFold(chat.c_str());
+#endif
     r->send(202, "application/json", "{\"ok\":true}");
   });
   // Act as a given chat against the real tool surface. The point of this seam is

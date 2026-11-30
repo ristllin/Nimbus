@@ -47,7 +47,7 @@ import pytest
 from device import ExpectTimeout
 from webrig import ip_tok_or_skip, make_session, require_orchestrator
 
-pytestmark = pytest.mark.hil
+pytestmark = [pytest.mark.hil, pytest.mark.engine1_only]   # E2-Z8 G64: HISTV2, TOOLS?, AIDREAD or DREAM
 
 # The ceiling the device stores a turn-end row under (ORCH_TRACE_END_MAX).
 TURN_END_ROW_MAX = 256

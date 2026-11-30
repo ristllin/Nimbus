@@ -2743,6 +2743,18 @@ void dispatch(String line) {
   if (line.startsWith("LINKX ")) { linkTimeCmd(line.substring(6)); return; }
   if (line.startsWith("CARDTIME ")) { cardTimeCmd(line.substring(9)); return; }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2STATE? (E2-Z8, G64 leftover e): what engine 2 drives on the screen and the ring, in one line: the turn
+  // (its chat), the screen and posture, the ring's segments, and the last manual compaction.
+  if (line == "E2STATE?") {
+    int seg; bool single; bool dark; uint8_t bright;
+    ringSummary(seg, single, dark, bright);
+    Serial.printf("E2STATE turn=%d chat=%s screen=%d posture=%d seg=%d single=%d dark=%d %s\n",
+                  int(agent::orchestrator::turnInFlight()), agent::orchestrator::currentChat().c_str(),
+                  int(s_h.curScreen ? s_h.curScreen() : 0), int(s_h.posture ? s_h.posture() : 0), seg, int(single),
+                  int(dark), agent::orchestrator::foldStatusText().c_str());
+    Serial.flush();
+    return;
+  }
   // TXASIDE <chat>: the chat's /mem/tx folder renamed into /mem/tx-aside (kept whole), so the next
   // boot of that chat is a first engine-2 start (E2-MIG bench: a unit an earlier test image ran on).
   if (line.startsWith("TXASIDE ")) { Serial.println(agent::migratedev::setAside(line.substring(8).c_str()).c_str()); return; }

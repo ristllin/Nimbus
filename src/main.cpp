@@ -4629,7 +4629,12 @@ void setup() {
     };
     h.compactNow = [](const String& chat) -> String {                        // COMPACT
       if (!g_orchMode) return String("ERR compact: Orchestrator mode only");
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      // G64 (E2-Z8): engine 2's staged /compact; never "staged" when nothing was.
+      if (!agent::orchestrator::stageManualFold(chat.c_str())) return String("ERR compact: not staged, one waits already");
+#else
       agent::orchestrator::stageManualFold(chat.c_str());
+#endif
       return String("COMPACT staged chat=") + chat + " (poll CTX? " + chat + ")";
     };
     h.memFill = [](const String& kind, int n, int bytes) -> String {         // MEMFILL

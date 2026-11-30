@@ -44,7 +44,7 @@ import pytest
 from device import ExpectTimeout
 from webrig import ip_tok_or_skip, make_session, require_orchestrator
 
-pytestmark = [pytest.mark.hil, pytest.mark.net]
+pytestmark = [pytest.mark.hil, pytest.mark.net, pytest.mark.engine1_only]   # E2-Z8 G64: HISTV2, TOOLS?, AIDREAD or DREAM
 
 # One fake round: the terminal orch_turn, billed 200K input tokens (about $0.10 on
 # claude-haiku-5-5's long-context rate): enough to cross a count seeded 10 cents short.

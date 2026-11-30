@@ -40,7 +40,7 @@ import pytest
 from device import Device
 from webrig import chat_turn, make_session
 
-pytestmark = [pytest.mark.hil, pytest.mark.net, pytest.mark.agent]
+pytestmark = [pytest.mark.hil, pytest.mark.net, pytest.mark.agent, pytest.mark.engine1_only]   # E2-Z8 G64: HISTV2, TOOLS?, AIDREAD or DREAM
 
 RUN = f"L52r{int(time.time()) % 100000}"  # unique per run: reruns cannot alias
 
