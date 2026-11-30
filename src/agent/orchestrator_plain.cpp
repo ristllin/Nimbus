@@ -183,6 +183,15 @@ constexpr const char* kSkillTooLargeLine =
     "Your skill %s is too large to ride every message (%u B; notes and skills share 4,096 B). It is "
     "listed among your skills instead, and read when a message needs it.";
 
+// Lane E2-Z8 G61 (ruling 130 item 6): no card is fitted, so the conversation is on internal flash; told once
+// a boot, and again each time summarised history had to leave it.
+constexpr const char* kFlashTierLine =
+    "No memory card is fitted, so this conversation is kept in the device's internal memory, up to 384 KB. "
+    "When that is full, the oldest part already in the summary is removed first. Fit a card to keep it all.";
+constexpr const char* kFlashTierFullLine =
+    "The device's internal memory for conversations is full: the oldest part already in the summary was "
+    "removed, and the history you can search is shorter. Fit a memory card to keep it all.";
+
 // Lane E2-BFIX1: the person's line when a restart came before storage took a turn the device held in RAM.
 constexpr const char* kHeldLostLine =
     "The device restarted before the card stored the last exchange, so it is not kept in this conversation.";
@@ -306,12 +315,18 @@ const char* s_noStartWhy = nullptr;   // the owner's line when chatFor answered 
 
 bool noCardFitted() { return !memory::haveSd() && !memory::sdLost() && !nimbus::fault::active(nimbus::fault::SD); }
 
+// Lane E2-Z8 G61 (ruling 130 item 6): with no card fitted at boot the conversation, its /clear number and
+// the turn records live on the internal-flash tier (384 KB, the oldest summarised segment first out); a
+// card that was fitted and stopped answering keeps the RAM hold (E2-STORE, ruling 81) and its line.
+nimbus::orch::tx::CardTxFiles& txFiles() { return txdev::noCardAtBoot() ? txdev::flashTxFiles() : txdev::cardTxFiles(); }
+bool noTier() { return txdev::noCardAtBoot() && !flashMounted(); }   // neither: RAM only, by design
+
 // The chat's generation; false when the card could not tell.
 bool generationOf(const String& chatId, uint32_t& g) {
   g = 0;
   if (s_genChat == chatId.c_str()) return g = s_gen, true;
-  if (!noCardFitted()) {
-    const plain::GenRead r = plain::readGeneration(txdev::cardTxFiles(), chatId.c_str(), g);
+  if (!noTier()) {
+    const plain::GenRead r = plain::readGeneration(txFiles(), chatId.c_str(), g);
     if (r == plain::GenRead::Unknown) {
       alogf("e2: the conversation number of chat %s could not be read: tried again with the next message", chatId.c_str());
       s_noStartWhy = kNumberUnreadLine;
@@ -793,7 +808,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   plain::ChatBindingDeps& d = parts->d;
   d.platform = &devicePlatform();
   d.transport = &s_transport;
-  d.files = &txdev::cardTxFiles();
+  d.files = &txFiles();   // G61: the card, or the flash tier with no card
   d.registry = &memory::registry();
   d.sendPart = sendOnePart;
   d.key = [provider] { return keyOf(provider); };
@@ -828,7 +843,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   d.oldEngine = migratedev::fill;   // E2-MIG: the earlier engine's conversation, before the log opens
   // No card fitted at all (none mounted at begin()): the chat runs from RAM by design. A card
   // that is lost, faulted or not answering is an outage: the binding reloads it (E2-STORE).
-  d.noCard = noCardFitted;
+  d.noCard = noTier;   // G61: with the flash tier the log is stored, so a log that cannot open is an outage
   // Lane E2-FIX12: the boot's crash resume (plain/resume.h) names the device in its plain notice and
   // hands back what it sent, for the chat's history rows.
   d.deviceName = nimbus::sys::deviceName().c_str();
@@ -850,7 +865,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   const uint32_t spiFree0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   const uint32_t spiBig0 = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
   const uint32_t t0 = millis();
-  txdev::cardTxFiles().resetHolds();
+  txFiles().resetHolds();
   std::unique_ptr<plain::ChatBinding> b(new (std::nothrow) plain::ChatBinding(cfg, d));
   if (!b) return nullptr;
   plain::Status st;
@@ -863,7 +878,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
         chatId.c_str(), model.c_str(), nimbus::orch::tx::errSlug(st.err), (st.where ? st.where : ""),
         (unsigned)(a ? a->capacity() : 0), (unsigned)spiFree0, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
         (unsigned)spiBig0, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)(millis() - t0));
-  const nimbus::orch::tx::CardHolds& h = txdev::cardTxFiles().holds();
+  const nimbus::orch::tx::CardHolds& h = txFiles().holds();
   alogf("e2: boot holdMs read=%u list=%u whole=%u rename=%u n=%u reads readTotalMs=%u readB=%u", (unsigned)h.readMs,
         (unsigned)h.listMs, (unsigned)h.wholeMs, (unsigned)h.renameMs, (unsigned)h.reads, (unsigned)h.readTotalMs,
         (unsigned)h.readBytes);
@@ -910,7 +925,7 @@ void logTurn(const plain::ChatBinding& b, const plain::TurnOutcome& out, const p
   const nimbus::orch::tx::TurnEndFacts& e = out.end;
   uint32_t reqBytes = 0;
   for (const auto& x : e.exchanges) reqBytes = x.requestBytes > reqBytes ? x.requestBytes : reqBytes;
-  const nimbus::orch::tx::CardHolds& h = txdev::cardTxFiles().holds();
+  const nimbus::orch::tx::CardHolds& h = txFiles().holds();
   alogf("e2: turn chat=%s model=%s %s@%s cause=%s ms=%u rounds=%u tools=%u req=%u maxReqB=%u prompt=%u out=%u "
         "cacheR=%u cacheW=%u lastPrompt=%u uUSD=%u parts=%u/%u cacheW1h=%u",
         b.config().chatId.c_str(), plain::answeringModel(out, b.config().model).c_str(),   // E2-CFIX1: who answered
@@ -1181,7 +1196,7 @@ void turnRows(const plain::ChatBinding& b, const String& chatId, const plain::Ch
 // `status` (optional) is the binding's answer (Busy: the turn did not start, nothing stored).
 bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg, plain::Status* status = nullptr,
              bool* replied = nullptr) {
-  txdev::cardTxFiles().resetHolds();
+  txFiles().resetHolds();
   s_transport.reset();
   plain::TurnOutcome out;
   plain::Status st;
@@ -1492,6 +1507,20 @@ void takeModelNoticeFor(const String& chatId) {
   memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message, line);
 }
 
+// G61: the person hears that the conversation is on internal flash (once a boot), and again after
+// summarised history left the tier.
+void tellFlashTier(const String& chatId) {
+  static bool told = false;
+  static uint64_t left = 0;
+  if (!txdev::noCardAtBoot() || noTier()) return;
+  const uint64_t now = txdev::flashTierLeft();
+  if (told && now == left) return;
+  const char* line = now != left ? kFlashTierFullLine : kFlashTierLine;
+  told = true;
+  left = now;
+  (void)sayInstead(chatId, line);
+}
+
 // One person's message as one engine-2 turn (tg_poll). Returns whether a reply went out.
 bool runOne(const String& text, const String& fromName, const String& chatId) {
   if (noAccess(chatId)) {   // G11: engine 1's line, the message kept in the chat's history; no request
@@ -1547,6 +1576,7 @@ bool runOne(const String& text, const String& fromName, const String& chatId) {
   msg.m = rowNumber(row);
   plain::Status st;
   const bool sent = turnFor(*b, chatId, msg, &st);
+  tellFlashTier(chatId);   // G61
   return msg.standIn && st.err == nimbus::orch::tx::Err::Busy ? heldAfterAll(text, chatId) : sent;
 }
 
@@ -1566,8 +1596,8 @@ bool advanceGeneration(const String& chatId) {
   uint32_t now = 0;
   const bool read = generationOf(chatId, now);
   uint32_t next = now + 1;
-  if (!noCardFitted()) {
-    nimbus::orch::tx::TxFiles& files = txdev::cardTxFiles();
+  if (!noTier()) {
+    nimbus::orch::tx::TxFiles& files = txFiles();
     if (!plain::freeGeneration(files, chatId.c_str(), read ? now : 0, next) ||
         !plain::storeGeneration(files, chatId.c_str(), next)) {
       alogf("e2: /clear %s refused: conversation number %u not stored", chatId.c_str(), (unsigned)next);
@@ -2032,7 +2062,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   } else {
     bareBinding(fb, chatId);
   }
-  txdev::cardTxFiles().resetHolds();
+  txFiles().resetHolds();
   s_transport.reset();
   const uint32_t t0 = millis(), parts0 = b ? b->sentParts() : 0;
   routineOrigin(kind);   // G48: a routine's spawns are unattended (its own run with the owner's switch on)

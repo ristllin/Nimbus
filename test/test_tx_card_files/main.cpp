@@ -22,6 +22,7 @@
 
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/card_files.h"
+#include "nimbus/orch/tx/flash_tier.h"
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/log.h"
 
@@ -465,6 +466,57 @@ static void test_a_segment_with_restarted_numbers_reads_without_a_fault() {
   TEST_ASSERT_TRUE(h.nextQ >= 4);
 }
 
+// Lane E2-Z8 G61 (ruling 130 item 6): the no-card conversation tier. Its segments roll small; at the cap
+// the oldest summarised segment of the largest conversation leaves first (counted), never the open
+// segment or anything after the summary; with nothing summarised left a write is refused whole.
+static void test_the_flash_tier_lets_the_oldest_summarised_segment_go_first() {
+  FakeCard c;
+  tx::FlashTier tier(c, "/mem/tx", 2048);
+  tx::CardTxFiles f(tier);
+  f.setSegmentRoll(600);
+  TEST_ASSERT_EQUAL(600, (int)f.segmentRollBytes());
+  const std::string chat = "/mem/tx/owner";
+  const std::string body(800, 'a');
+  TEST_ASSERT_TRUE(f.writeWhole(chat + "/seg-000001.jsonl", body));
+  TEST_ASSERT_TRUE(f.writeWhole(chat + "/seg-000002.jsonl", body));
+  TEST_ASSERT_TRUE(f.writeWhole(chat + "/head.json", std::string("{\"v\":1,\"thru_seg\":3,\"z\":\"0\"}\n")));
+  TEST_ASSERT_EQUAL(0, (int)tier.evictions());
+  // 1,600 B of segments and the head: 600 B more does not fit 2,048 B until segment 1 leaves.
+  TEST_ASSERT_TRUE(f.append(chat + "/seg-000003.jsonl", std::string(600, 'b').data(), 600));
+  TEST_ASSERT_EQUAL(1, (int)tier.evictions());
+  TEST_ASSERT_EQUAL(800, (int)tier.evicted());
+  TEST_ASSERT_FALSE(c.files.count(chat + "/seg-000001.jsonl"));
+  TEST_ASSERT_TRUE(c.files.count(chat + "/seg-000002.jsonl"));
+  size_t used = 0;
+  TEST_ASSERT_TRUE(tier.used(used));
+  TEST_ASSERT_TRUE(used <= 2048);
+  // 600 B more fits; then 900 B lets segment 2 go, still does not fit, and is refused whole.
+  TEST_ASSERT_TRUE(f.append(chat + "/seg-000003.jsonl", std::string(600, 'c').data(), 600));
+  TEST_ASSERT_EQUAL(1, (int)tier.evictions());
+  TEST_ASSERT_FALSE(f.append(chat + "/seg-000003.jsonl", std::string(900, 'd').data(), 900));
+  TEST_ASSERT_EQUAL(2, (int)tier.evictions());
+  TEST_ASSERT_EQUAL(1200, (int)c.files[chat + "/seg-000003.jsonl"].size());
+  // A log over the tier rolls at the store's size.
+  FakeCard c2;
+  tx::FlashTier t2(c2, "/mem/tx", 64 * 1024);
+  tx::CardTxFiles f2(t2);
+  f2.setSegmentRoll(600);
+  tx::TxLog log(f2, "1001");
+  tx::HeadState head;
+  TEST_ASSERT_TRUE(log.open(head).ok());
+  for (uint64_t i = 0; i < 12; ++i) {
+    tx::Item u;
+    u.q = head.nextQ + i;
+    u.kind = tx::ItemKind::User;
+    u.turn = (uint32_t)(i + 1);
+    u.t = 1794920520;
+    u.x = std::string(100, 'x');
+    tx::StoreState st = tx::StoreState::NotStored;
+    TEST_ASSERT_TRUE(log.append(u, st).ok());
+  }
+  TEST_ASSERT_TRUE(log.segment() > 1);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_write_creates_every_missing_folder);
@@ -480,5 +532,6 @@ int main(int, char**) {
   RUN_TEST(test_a_failed_exists_at_open_writes_nothing_and_the_next_open_has_it_all);
   RUN_TEST(test_open_refuses_a_fresh_chat_while_stored_state_reads);
   RUN_TEST(test_a_segment_with_restarted_numbers_reads_without_a_fault);
+  RUN_TEST(test_the_flash_tier_lets_the_oldest_summarised_segment_go_first);
   return UNITY_END();
 }

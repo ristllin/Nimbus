@@ -99,6 +99,9 @@ class TxFiles {
   virtual bool rename(const std::string& from, const std::string& to) = 0;
   virtual bool remove(const std::string& path) = 0;
   virtual bool list(const std::string& dir, std::vector<std::string>& names) = 0;
+  // Lane E2-Z8 G61: where a segment rolls on this store. The no-card flash tier rolls smaller, so the
+  // oldest summarised segment can leave whole when the tier is full (ruling 130 item 6).
+  virtual size_t segmentRollBytes() const { return kSegmentRollBytes; }
 };
 
 // head.json: a cache, rebuilt from the segments when it is missing, torn or stale.

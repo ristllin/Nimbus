@@ -851,7 +851,7 @@ Status TxLog::writeLine(const char* line, size_t len, uint64_t q, StoreState& st
   if (needsSync_) (void)syncTail();
   // Unknown tail after a refusal we could not check: start with a line end to be safe.
   bool lead = tailTorn_ || needsSync_;
-  if (segBytes_ > 0 && segBytes_ + (lead ? kTornBreakBytes : 0) + len > kSegmentRollBytes) {
+  if (segBytes_ > 0 && segBytes_ + (lead ? kTornBreakBytes : 0) + len > files_.segmentRollBytes()) {
     if (seg_ >= kMaxSegment) return Status::fail(Err::TooLarge, "tx::TxLog::append: segments exhausted");
     ++seg_;
     segBytes_ = 0;

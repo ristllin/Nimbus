@@ -82,6 +82,9 @@ class CardTxFiles : public TxFiles {
   // and outboxes, beside the transcripts' /mem/tx).
   explicit CardTxFiles(CardOps& card, uint32_t floor = kCardWriteInternalFloor, std::string root = kTxRoot)
       : card_(card), floor_(floor), prefix_(std::move(root) + "/") {}
+  // Lane E2-Z8 G61: a store whose segments roll at `roll` bytes (0: the log's kSegmentRollBytes).
+  void setSegmentRoll(size_t roll) { roll_ = roll; }
+  size_t segmentRollBytes() const override { return roll_ ? roll_ : kSegmentRollBytes; }
 
   bool append(const std::string& path, const char* data, size_t len) override {
     if (!writable(path)) return false;
@@ -214,6 +217,7 @@ class CardTxFiles : public TxFiles {
   CardOps& card_;
   uint32_t floor_;
   std::string prefix_;
+  size_t roll_ = 0;
   CardHolds holds_;
 };
 

@@ -18,6 +18,7 @@
 #include "nimbus/harness/schedule_fire.h"   // routineTier: the one tier rule (review of wave 2)
 #include "nimbus/orch/tx/capped_card.h"   // G13: the flash tier's byte cap
 #include "nimbus/sys/card_latch.h"         // heldUntilRestart
+#include "nimbus/orch/tx/flash_tier.h"    // E2-Z8 G61: the no-card conversation tier
 #include "nimbus/fault.h"       // FAULT sd_io
 #include "nimbus/orch/schedule_tool.h"   // kStateDir - the routine files (lane E2-SCHED)
 
@@ -187,5 +188,25 @@ bool noCardAtBoot() {
 nimbus::orch::tx::TxFiles* routineFilesOrNull() {
   return sch::routineTier(cardUsable(), noCardAtBoot(), cardRoutineFiles(), flashRoutineFiles());
 }
+
+namespace {
+constexpr size_t kFlashTxCap = 384 * 1024, kFlashTxRoll = 48 * 1024;   // ruling 130 item 6
+nimbus::orch::tx::FlashTier& flashTier() {
+  static SdCard flash(flashFs, flashMounted);
+  static nimbus::orch::tx::FlashTier tier(flash, nimbus::orch::tx::kTxRoot, kFlashTxCap);
+  return tier;
+}
+}  // namespace
+
+nimbus::orch::tx::CardTxFiles& flashTxFiles() {
+  static nimbus::orch::tx::CardTxFiles* files = [] {
+    auto* f = new nimbus::orch::tx::CardTxFiles(flashTier());
+    f->setSegmentRoll(kFlashTxRoll);
+    return f;
+  }();
+  return *files;
+}
+
+uint64_t flashTierLeft() { return flashTier().evicted(); }
 
 }  // namespace agent::txdev

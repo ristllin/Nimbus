@@ -22,5 +22,10 @@ bool cardUsable();
 // a routine waits as "no card", its outbox and state untouched).
 bool noCardAtBoot();
 nimbus::orch::tx::TxFiles* routineFilesOrNull();
+// Lane E2-Z8 G61 (ruling 130 item 6): with no card fitted at boot, the conversations on internal flash
+// (LittleFS /mem/tx) in at most 384 KB, segments rolled at 48 KB, the oldest summarised segment first out
+// (tx/flash_tier.h). flashTierLeft: the summarised bytes that left it since boot.
+nimbus::orch::tx::CardTxFiles& flashTxFiles();
+uint64_t flashTierLeft();
 
 }  // namespace agent::txdev

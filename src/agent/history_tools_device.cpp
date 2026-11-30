@@ -1,6 +1,8 @@
 // The device binding of engine 2's search and view (history_tools_device.h), lane E2-SRCH.
 #include "history_tools_device.h"
 
+#include "nimbus/fault.h"   // FAULT sd: a fitted card that is faulted is not "no card"
+
 #include <Arduino.h>
 
 #include <memory>
@@ -109,7 +111,9 @@ bool memoriesSearch(const orch::Principal& who, const std::string& query, std::s
 agent::plain::HistoryTools& tools() {
   static agent::plain::HistoryTools* t = [] {
     agent::plain::HistoryDeps d;
-    d.files = &txdev::cardTxFiles();
+    // G61 (E2-Z8): with no card fitted at boot the conversation is on the flash tier, searched there.
+    const bool noCard = !memory::haveSd() && !memory::sdLost() && !nimbus::fault::active(nimbus::fault::SD);
+    d.files = noCard ? &txdev::flashTxFiles() : &txdev::cardTxFiles();
     d.oldRows = oldRowsOf;
     d.notes = [](const orch::Principal& who, std::vector<orch::notes::Note>& out) {
       return notesdev::notebook().unpinned(who, out);

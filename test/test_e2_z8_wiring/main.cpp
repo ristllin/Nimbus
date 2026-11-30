@@ -62,11 +62,22 @@ void test_g35_the_truth_check_has_its_probe_and_state() {
                                       "if (store::hasAnthropicKey()) return send(r);"});
 }
 
+// G61: with no card fitted at boot the conversation, its /clear number and search use the flash tier,
+// and the person is told (the tier's own rules: test_tx_card_files test_the_flash_tier_*).
+void test_g61_no_card_runs_the_conversation_on_the_flash_tier() {
+  pins(kSeam, {"return txdev::noCardAtBoot() ? txdev::flashTxFiles() : txdev::cardTxFiles();",
+               "d.files = &txFiles();", "d.noCard = noTier;", "plain::readGeneration(txFiles(), chatId.c_str(), g)",
+               "tellFlashTier(chatId);   // G61"});
+  pins("src/agent/tx_store_device.cpp", {"kFlashTxCap = 384 * 1024", "f->setSegmentRoll(kFlashTxRoll);"});
+  pins("src/agent/history_tools_device.cpp", {"d.files = noCard ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
   RUN_TEST(test_g05_the_directive_is_wired_on_the_device);
   RUN_TEST(test_g12_the_engine2_settings_are_stored_shown_and_read);
   RUN_TEST(test_g35_the_truth_check_has_its_probe_and_state);
+  RUN_TEST(test_g61_no_card_runs_the_conversation_on_the_flash_tier);
   return UNITY_END();
 }
