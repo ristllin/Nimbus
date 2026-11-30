@@ -31,10 +31,14 @@ On the new engine the tools have new names: `read_file`, `write_file`, `append_f
 existing client knows stay as aliases and run the new tool with the same rules: `files.read` (`project`,
 `name`, `offset`), `files.list` (`project`), `files.append`, `files.edit` (`find` and `replace` become `old` and
 `new`; `all`, `count`, `line`), `files.delete`, `files.stat`, `files.share`, `files.fetch`, `files.pdf` and
-`skill.list`. `files.search`, `skill.get`, `memory.update`, `memory.pin`, `memory.episodic` and `memory.archive`
-have no new tool the LAN may call: they answer that they are not available on this engine. `memory.search` (`query`) searches the memories this
-connection saved, as before. `memory.write` (`content`) becomes a note held for the owner's approval: it shows
-on the Rules page and in `/prefs`, and takes effect only once he approves it. The LAN endpoint loses some things
+`skill.list`. `memory.search` (`query`) searches the memories this connection saved, as before. The device
+answers the other old names itself, for this connection's own namespace: `files.search` (`query`, `project`)
+searches the text of saved files, `skill.get` (`id`) returns an approved skill's text, and `memory.episodic` and
+`memory.archive` (`search` or `list`) read the history and the archived memories as before. Changes are never
+made by the LAN client on its own: `memory.write` (`content`) becomes a note held for the owner's approval, and so
+do `memory.update` (`id`, `content`), `memory.pin` (`id`, `action` pin, unpin or delete) and a `memory.archive`
+restore, each held as a note that names the change. Held notes show on the Rules page and in `/prefs`, and take
+effect only once he approves them. The LAN endpoint loses some things
 on the new engine: notes are kept per person and the LAN connection is none, so a direct `note` call is refused
 with the note tool's own line, and `session.*`, `results.*` and the conversation search (`search`, `view`) are
 not offered to it.

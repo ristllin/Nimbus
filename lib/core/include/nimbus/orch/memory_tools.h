@@ -284,6 +284,9 @@ void registerMemoryTools(ToolRegistry& reg, const MemoryContext& ctx);
 // match with the one line saying why embeddings could not serve it). Engine 2's search scope memories
 // binds it (lane E2-P-MEM); the tool above answers through the same code.
 ToolResult searchMemories(const MemoryContext& ctx, const std::string& query, const Principal& who);
+// E2-Z21 (G39): the LAN's memory.episodic and memory.archive (search, list) through engine 1's handlers above.
+ToolResult lanReadMemory(const MemoryContext& ctx, const std::string& name, ArduinoJson::JsonObjectConst a,
+                         const Principal& who);
 // Lane E2-Z8 G38: engine 2's memory.edit (op delete|pin|unpin|replace|restore, an id, text) through the
 // handlers above, unchanged. False: no such op here (a restore with no cold store); `out` is untouched.
 bool editMemory(const MemoryContext& ctx, const std::string& op, const std::string& id, const std::string& text,

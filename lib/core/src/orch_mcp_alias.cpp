@@ -42,10 +42,32 @@ const Alias kAliases[] = {
      R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"title":{"type":"string"},"text":{"type":"string"}},"required":["project","name","text"]})"},
 };
 
-// E2-Z17 (G39): engine 1's LAN-open names with no engine-2 tool the LAN may call: answered with one line saying
-// so, never "unknown tool".
+// E2-Z17 (G39): engine 1's LAN-open names the host answers (McpLocal); with no host answer for one, one line says
+// it is not available, never "unknown tool".
 const char* const kNotOnEngine2[] = {"files.search", "skill.get", "memory.update", "memory.pin", "memory.episodic",
                                      "memory.archive"};
+
+// E2-Z21 (G39): the listing rows of the names the host answers, engine 1's arguments.
+struct LocalRow {
+  const char* name;
+  const char* description;
+  const char* schema;
+};
+const LocalRow kLocalRows[] = {
+    {"memory.search", "Search your long-term memory for facts relevant to a query.",
+     R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})"},
+    {"files.search", "Search the content of saved text documents for words; optional project scopes it.",
+     R"({"type":"object","properties":{"query":{"type":"string"},"project":{"type":"string"}},"required":["query"]})"},
+    {"skill.get", "Read a skill by id.", R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})"},
+    {"memory.episodic", "Search the conversation history.",
+     R"({"type":"object","properties":{"query":{"type":"string"},"days":{"type":"integer"}}})"},
+    {"memory.archive", "Search or list archived memories; a restore is held for the owner's approval.",
+     R"({"type":"object","properties":{"action":{"type":"string","enum":["search","list","restore"]},"query":{"type":"string"},"id":{"type":"string"}}})"},
+    {"memory.update", "Ask to change a memory by id; held for the owner's approval.",
+     R"({"type":"object","properties":{"id":{"type":"string"},"content":{"type":"string"}},"required":["id","content"]})"},
+    {"memory.pin", "Ask to pin, unpin or delete a memory by id; held for the owner's approval.",
+     R"({"type":"object","properties":{"id":{"type":"string"},"action":{"type":"string","enum":["pin","unpin","delete"]}},"required":["id"]})"},
+};
 
 const Alias* aliasFor(const std::string& name) {
   for (const Alias& a : kAliases)
@@ -137,21 +159,66 @@ std::string localResult(const ArduinoJson::JsonDocument& req, const std::string&
   return out;
 }
 
-// tools/list with memory.search added (engine 1's name, description and arguments) when the host answers it.
-std::string withSearchRow(const std::string& resp) {
+// tools/list with the names the host answers added (engine 1's names and arguments): memory.search, and since
+// E2-Z21 files.search, skill.get, memory.episodic, memory.archive, memory.update and memory.pin.
+bool answered(const LocalRow& r, const McpLocal& l) {
+  const std::string n = r.name;
+  if (n == "memory.search") return (bool)l.search;
+  if (n == "files.search") return (bool)l.fileSearch;
+  if (n == "skill.get") return (bool)l.skillGet;
+  if (n == "memory.update" || n == "memory.pin") return (bool)l.holdNote;
+  return (bool)l.readMemory;   // memory.episodic, memory.archive
+}
+
+std::string withSearchRow(const std::string& resp, const McpLocal& local) {
   ArduinoJson::JsonDocument d;
   if (deserializeJson(d, resp) != ArduinoJson::DeserializationError::Ok) return resp;
   ArduinoJson::JsonArray tools = d["result"]["tools"].as<ArduinoJson::JsonArray>();
   if (tools.isNull()) return resp;
-  ArduinoJson::JsonObject o = tools.add<ArduinoJson::JsonObject>();
-  o["name"] = "memory.search";
-  o["description"] = "Search your long-term memory for facts relevant to a query.";
-  ArduinoJson::JsonDocument sd;
-  deserializeJson(sd, R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})");
-  o["inputSchema"] = sd;
+  for (const LocalRow& r : kLocalRows) {
+    if (!answered(r, local)) continue;
+    ArduinoJson::JsonObject o = tools.add<ArduinoJson::JsonObject>();
+    o["name"] = r.name;
+    o["description"] = r.description;
+    ArduinoJson::JsonDocument sd;
+    deserializeJson(sd, r.schema);
+    o["inputSchema"] = sd;
+  }
   std::string out;
   serializeJson(d, out);
   return out;
+}
+
+// E2-Z21 (G39): engine 1's read-only LAN names on what engine 2 has: files.search on the file search (its
+// project scope), skill.get on the stored skill's text, memory.episodic and memory.archive's search and list on
+// engine 1's own handlers. False: not one of them, or the host has no answer for it.
+bool engine1Read(const std::string& name, ArduinoJson::JsonObjectConst a, const McpLocal& l, std::string& text,
+                 bool& failed) {
+  if (name == "files.search" && l.fileSearch) return text = l.fileSearch(a["query"] | "", a["project"] | "", failed), true;
+  if (name == "skill.get" && l.skillGet) return text = l.skillGet(a["id"] | "", failed), true;
+  const bool restore = std::string(a["action"] | "") == "restore";
+  if ((name == "memory.episodic" || (name == "memory.archive" && !restore)) && l.readMemory) {
+    std::string args;
+    serializeJson(a, args);
+    return text = l.readMemory(name, args, failed), true;
+  }
+  return false;
+}
+
+// E2-Z21 (G39, ruling 132 item 2): engine 1's LAN memory changes (memory.update, memory.pin, memory.archive
+// restore) become a note HELD for the owner's approval that names the change; an outside client never changes
+// memory by itself.
+bool heldChange(const std::string& name, ArduinoJson::JsonObjectConst a, const McpLocal& l, std::string& text,
+                bool& failed) {
+  if (!l.holdNote) return false;
+  const std::string id = a["id"] | "";
+  std::string change;
+  if (name == "memory.update") change = "Change memory " + id + " to: " + std::string(a["content"] | "");
+  else if (name == "memory.pin") change = std::string(a["action"] | "pin") + " memory " + id;
+  else if (name == "memory.archive" && std::string(a["action"] | "") == "restore") change = "Restore archived memory " + id;
+  else return false;
+  if (id.empty()) return failed = true, text = name + ": an id is needed", true;
+  return text = l.holdNote(keyOf(change), change, failed), true;
 }
 
 }  // namespace
@@ -194,10 +261,13 @@ bool mcpLocalAnswer(const std::string& body, const McpLocal& local, std::string&
   if (deserializeJson(req, body) != ArduinoJson::DeserializationError::Ok) return false;
   if (std::string(req["method"] | "") != "tools/call") return false;
   const std::string name = req["params"]["name"] | "";
-  for (const char* gone : kNotOnEngine2)
-    if (name == gone) return out = localResult(req, name + " is not available on this device's engine", true), true;
   ArduinoJson::JsonObjectConst args = req["params"]["arguments"].as<ArduinoJson::JsonObjectConst>();
   bool failed = false;
+  std::string text;
+  if (engine1Read(name, args, local, text, failed) || heldChange(name, args, local, text, failed))
+    return out = localResult(req, text, failed), true;
+  for (const char* gone : kNotOnEngine2)
+    if (name == gone) return out = localResult(req, name + " is not available on this device's engine", true), true;
   if (name == "memory.search" && local.search) {
     out = localResult(req, local.search(args["query"] | "", failed), failed);
     return true;
@@ -210,7 +280,7 @@ bool mcpLocalAnswer(const std::string& body, const McpLocal& local, std::string&
   return false;
 }
 
-std::string mcpWithSearchRow(const std::string& resp) { return withSearchRow(resp); }
+std::string mcpWithSearchRow(const std::string& resp, const McpLocal& local) { return withSearchRow(resp, local); }
 
 std::string mcpWithAliases(const std::string& body, const McpRpc& rpc, const McpLocal& local) {
   std::string out;
@@ -218,7 +288,7 @@ std::string mcpWithAliases(const std::string& body, const McpRpc& rpc, const Mcp
   bool listing = false;
   const std::string req = mcpAliasRequest(body, listing);
   out = mcpAliasResponse(rpc(req), listing);
-  return listing && local.search ? withSearchRow(out) : out;
+  return listing ? withSearchRow(out, local) : out;
 }
 
 }  // namespace orch

@@ -5,6 +5,7 @@
 #include <unity.h>
 
 #include <string>
+#include <vector>
 
 #include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/mcp_alias.h"
@@ -163,6 +164,69 @@ static void test_every_engine1_lan_name_maps_or_says_it_is_not_available() {
     TEST_ASSERT_TRUE_MESSAGE(has(list, n), n);
 }
 
+// E2-Z21 (G39, ruling 130 item 10, ruling 132 item 2): the six engine-1 LAN names the host answers: the reads on
+// what engine 2 has (files.search with its project, skill.get, memory.episodic and memory.archive search and list
+// with engine 1's arguments as sent), the changes (memory.update, memory.pin, an archive restore) as a note held
+// for the owner naming the change; nothing reaches an engine-2 tool, and tools/list names each answered one.
+static void test_the_six_engine1_lan_names_read_or_are_held_for_the_owner() {
+  Lan l;
+  std::vector<std::string> ran, held;
+  McpLocal local;
+  local.fileSearch = [&](const std::string& q, const std::string& project, bool& failed) {
+    ran.push_back("files " + q + " in " + project);
+    failed = false;
+    return std::string("notes/tea.md  (score 3)");
+  };
+  local.skillGet = [&](const std::string& id, bool& failed) {
+    ran.push_back("skill " + id);
+    failed = id != "brew";
+    return failed ? std::string("unknown skill id (call skill_list)") : std::string("# Brew\nsteep 3 min");
+  };
+  local.readMemory = [&](const std::string& name, const std::string& args, bool& failed) {
+    ran.push_back(name + " " + args);
+    failed = false;
+    return std::string("read");
+  };
+  local.holdNote = [&](const std::string& key, const std::string& content, bool& failed) {
+    held.push_back(key + "=" + content);
+    failed = false;
+    return std::string("held for the owner's approval");
+  };
+  auto call = [&](const std::string& name, const std::string& args) {
+    return mcpWithAliases("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"" + name +
+                              "\",\"arguments\":" + args + "}}",
+                          [&l](const std::string& b) { return l.reg.handleRpc(b, l.who); }, local);
+  };
+  TEST_ASSERT_TRUE(has(call("files.search", R"({"query":"tea","project":"notes"})"), "notes/tea.md"));
+  TEST_ASSERT_TRUE(has(call("skill.get", R"({"id":"brew"})"), "steep 3 min"));
+  const std::string none = call("skill.get", R"({"id":"nope"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(none, "unknown skill id") && has(none, "\"isError\":true"), none.c_str());
+  TEST_ASSERT_TRUE(has(call("memory.episodic", R"({"query":"tea","days":3})"), "read"));
+  TEST_ASSERT_TRUE(has(call("memory.archive", R"({"action":"search","query":"tea"})"), "read"));
+  TEST_ASSERT_TRUE(has(call("memory.archive", R"({"action":"list"})"), "read"));
+  TEST_ASSERT_EQUAL(6, (int)ran.size());
+  TEST_ASSERT_EQUAL_STRING("files tea in notes", ran[0].c_str());
+  TEST_ASSERT_EQUAL_STRING(R"(memory.episodic {"query":"tea","days":3})", ran[3].c_str());
+  TEST_ASSERT_EQUAL_STRING(R"(memory.archive {"action":"list"})", ran[5].c_str());
+  TEST_ASSERT_TRUE(has(call("memory.update", R"({"id":"m7","content":"tea is green"})"), "held for the owner"));
+  TEST_ASSERT_TRUE(has(call("memory.pin", R"({"id":"m7","action":"delete"})"), "held for the owner"));
+  TEST_ASSERT_TRUE(has(call("memory.archive", R"({"action":"restore","id":"a3"})"), "held for the owner"));
+  const std::string noId = call("memory.update", R"({"content":"x"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(noId, "\"isError\":true"), noId.c_str());
+  TEST_ASSERT_EQUAL(3, (int)held.size());
+  TEST_ASSERT_TRUE_MESSAGE(has(held[0], "Change memory m7 to: tea is green"), held[0].c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(held[1], "delete memory m7"), held[1].c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(held[2], "Restore archived memory a3"), held[2].c_str());
+  TEST_ASSERT_EQUAL(6, (int)ran.size());   // a change never reads or runs anything
+  TEST_ASSERT_TRUE(l.lastTool.empty());    // no engine-2 tool ran
+  const std::string list = mcpWithAliases(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})",
+                                          [&l](const std::string& b) { return l.reg.handleRpc(b, l.who); }, local);
+  for (const char* n : {"\"files.search\"", "\"skill.get\"", "\"memory.episodic\"", "\"memory.archive\"",
+                        "\"memory.update\"", "\"memory.pin\""})
+    TEST_ASSERT_TRUE_MESSAGE(has(list, n), n);
+  TEST_ASSERT_FALSE(has(list, "\"memory.search\""));   // its hook is not set here
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_engine1_file_names_reach_the_engine2_tools);
@@ -171,5 +235,6 @@ int main(int, char**) {
   RUN_TEST(test_the_two_steps_answer_as_the_one_call);
   RUN_TEST(test_memory_search_and_a_held_memory_write_on_the_lan);
   RUN_TEST(test_every_engine1_lan_name_maps_or_says_it_is_not_available);
+  RUN_TEST(test_the_six_engine1_lan_names_read_or_are_held_for_the_owner);
   return UNITY_END();
 }

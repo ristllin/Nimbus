@@ -35,15 +35,22 @@ std::string mcpAliasResponse(const std::string& resp, bool listing);
 // namespace, as engine 1's LAN search read them; it has no conversation and no notes). memory.write {content}:
 // a note HELD for the owner's approval (never one that takes effect by itself). Each returns the result text;
 // `failed` set on a refusal. Null: the alias above (memory.write) or unknown (memory.search).
+// E2-Z21 (G39): the rest of engine 1's LAN names. files.search {query, project}: the file search; skill.get {id}:
+// the stored skill's text; memory.episodic and memory.archive (search, list): engine 1's own read-only handlers,
+// `argsJson` as the client sent it. memory.update, memory.pin and memory.archive restore go through holdNote as
+// a note naming the change, held for the owner's approval. A null hook: that name says it is not available.
 struct McpLocal {
   std::function<std::string(const std::string& query, bool& failed)> search;
   std::function<std::string(const std::string& key, const std::string& content, bool& failed)> holdNote;
+  std::function<std::string(const std::string& query, const std::string& project, bool& failed)> fileSearch;
+  std::function<std::string(const std::string& id, bool& failed)> skillGet;
+  std::function<std::string(const std::string& name, const std::string& argsJson, bool& failed)> readMemory;
 };
 std::string mcpWithAliases(const std::string& body, const McpRpc& rpc, const McpLocal& local);
 // The same for a route that dispatches in its own scope (E2-Z14): true with `out` when the host answered;
 // a tools/list answer gets the memory.search row with mcpWithSearchRow.
 bool mcpLocalAnswer(const std::string& body, const McpLocal& local, std::string& out);
-std::string mcpWithSearchRow(const std::string& resp);
+std::string mcpWithSearchRow(const std::string& resp, const McpLocal& local);   // the rows of the hooks set
 
 }  // namespace orch
 }  // namespace nimbus

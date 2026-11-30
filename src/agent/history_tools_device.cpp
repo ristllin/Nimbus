@@ -166,6 +166,38 @@ bool lanMemorySearch(const orch::Principal& who, const std::string& query, std::
   return memoriesSearch(who, query, out);
 }
 
+bool lanFileSearch(const orch::Principal& who, const std::string& query, const std::string& project, std::string& out) {
+  if (query.empty()) return (out = "need 'query'", false);
+  files::TextSearch found;
+  if (!files::searchText(query, project, who, found)) return (out = "no SD card - artifact store absent", false);
+  out.clear();
+  if (found.scanned < found.candidates)
+    out += "(scanned the newest " + std::to_string(found.scanned) + " of " + std::to_string(found.candidates) +
+           " text docs; older docs not scanned)\n";
+  if (found.hits.empty()) return (out += "no documents matched", true);
+  size_t n = 0;
+  for (const files::TextHit& h : found.hits) {
+    if (n++ >= 8) break;   // engine 1's top matches
+    out += h.project + "/" + h.name + "  (score " + std::to_string(h.score) + ")\n  ..." + h.snippet + "...\n";
+  }
+  return true;
+}
+
+bool lanReadMemory(const orch::Principal& who, const std::string& name, const std::string& argsJson, std::string& out) {
+  if (!s_memBound) return (out = agent::plain::texts::tool_results::kMemBadArgs, false);
+  memory::noteProviderKeysChanged();   // a search embeds its query
+  ArduinoJson::JsonDocument args;
+  if (deserializeJson(args, argsJson, ArduinoJson::DeserializationOption::NestingLimit(8)) || !args.is<ArduinoJson::JsonObject>())
+    args.to<ArduinoJson::JsonObject>();
+  orch::ToolResult r;
+  {
+    memory::Lock lk;
+    r = orch::lanReadMemory(s_mem, name, args.as<ArduinoJson::JsonObjectConst>(), who);
+  }
+  out = r.success ? r.output : r.error;
+  return r.success;
+}
+
 bool answer(const agent::plain::ToolCall& call, const agent::plain::TurnCtx& turn, agent::plain::ToolOutput& out) {
   if (call.name != "search" && call.name != "view") return false;
   const uint32_t t0 = millis();

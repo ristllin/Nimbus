@@ -22,5 +22,11 @@ bool answer(const agent::plain::ToolCall& call, const agent::plain::TurnCtx& tur
 // Lane E2-Z8 (ruling 132 item 2): the LAN /mcp memory.search alias: engine 1's memory.search for `who` (the
 // connection's own namespace), as the scope memories reads it; false with the handler's line on a refusal.
 bool lanMemorySearch(const nimbus::orch::Principal& who, const std::string& query, std::string& out);
+// E2-Z21 (G39): the LAN's files.search (engine 1's lines: path, score and snippet, the newest-scanned note) and
+// its memory.episodic and memory.archive search and list (engine 1's handlers, `argsJson` as sent), for `who`.
+bool lanFileSearch(const nimbus::orch::Principal& who, const std::string& query, const std::string& project,
+                   std::string& out);
+bool lanReadMemory(const nimbus::orch::Principal& who, const std::string& name, const std::string& argsJson,
+                   std::string& out);
 
 }  // namespace agent::historydev

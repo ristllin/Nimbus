@@ -32,6 +32,7 @@
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "../agent/history_tools_device.h"   // E2-Z8: the LAN memory.search alias
 #include "../agent/notes_device.h"           // E2-Z8: the LAN memory.write as a held note
+#include "../agent/skills_device.h"          // E2-Z21: the LAN skill.get, the approved skill's text
 #include "nimbus/orch/notes.h"
 #endif
 #endif
@@ -846,6 +847,24 @@ nimbus::orch::McpLocal lanLocal(const nimbus::orch::Principal& lan) {
     failed = !r.success;
     return r.success ? r.output : r.error;
   };
+  // E2-Z21 (G39): engine 1's other LAN names (files.search, skill.get, memory.episodic, memory.archive search
+  // and list), each read for the connection's own namespace as engine 1's LAN rows let it; memory.update,
+  // memory.pin and an archive restore go through holdNote above, held for the owner.
+  l.fileSearch = [lan](const std::string& q, const std::string& project, bool& failed) {
+    std::string out;
+    failed = !agent::historydev::lanFileSearch(lan, q, project, out);
+    return out;
+  };
+  l.skillGet = [](const std::string& id, bool& failed) {
+    std::string out;
+    failed = !agent::skillsdev::skillBody(id, out);
+    return failed ? std::string("unknown skill id (call skill_list)") : out;
+  };
+  l.readMemory = [lan](const std::string& name, const std::string& args, bool& failed) {
+    std::string out;
+    failed = !agent::historydev::lanReadMemory(lan, name, args, out);
+    return out;
+  };
   return l;
 }
 #endif
@@ -1076,7 +1095,7 @@ void registerMemoryRoutes(AsyncWebServer& server) {
               if (!nimbus::orch::mcpLocalAnswer(body, local, resp)) {
                 const std::string req = nimbus::orch::mcpAliasRequest(body, listing);
                 resp = nimbus::orch::mcpAliasResponse(mem::handleMcp(req, who), listing);
-                if (listing) resp = nimbus::orch::mcpWithSearchRow(resp);
+                if (listing) resp = nimbus::orch::mcpWithSearchRow(resp, local);
               }
 #else
               std::string resp = mem::handleMcp(body, who);
