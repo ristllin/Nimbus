@@ -105,7 +105,9 @@ def scenario_epoch(sc: dict, now_epoch: int):
     if not m:
         return None
     day = datetime.fromtimestamp(now_epoch, ZoneInfo(RIG_TZ)).date()
-    return int(datetime(day.year, day.month, day.day, int(m.group(1)), int(m.group(2)), tzinfo=ZoneInfo(RIG_TZ)).timestamp())
+    return int(
+        datetime(day.year, day.month, day.day, int(m.group(1)), int(m.group(2)), tzinfo=ZoneInfo(RIG_TZ)).timestamp()
+    )
 
 
 def set_clock(sc: dict, d):
@@ -119,8 +121,10 @@ def set_clock(sc: dict, d):
     if target > now:
         d.advance_to(target)
     elif running_day(target) != running_day(now):
-        raise Blocked(f"the scenario's clock {sc['clock']!r} is past and the daemon's running day differs; "
-                      f"run it after {DAY_START_MIN // 60:02d}:00")
+        raise Blocked(
+            f"the scenario's clock {sc['clock']!r} is past and the daemon's running day differs; "
+            f"run it after {DAY_START_MIN // 60:02d}:00"
+        )
 
 
 def blocked_reason(sc: dict) -> str:
@@ -227,8 +231,13 @@ class E2Run:
                 self.seed_file(st)
         turns = [self.say(st["text"], n) for n, st in enumerate((s for s in steps if s["do"] == "say"), 1)]
         engine = self.state.get("engine", 2)
-        return {"engine": engine, "fw": self.state.get("fw", ""), "scenario": sc.get("id"), "turns": turns,
-                "files": self.files()}
+        return {
+            "engine": engine,
+            "fw": self.state.get("fw", ""),
+            "scenario": sc.get("id"),
+            "turns": turns,
+            "files": self.files(),
+        }
 
 
 def spend(proxy, host: str) -> dict:

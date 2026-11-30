@@ -289,7 +289,9 @@ def test_the_driver_asks_the_daemon_which_engine_answers(state, ok):
 
 def test_the_transcript_carries_the_engine_and_fw_the_daemon_reported():
     d = ScriptedDaemon(lambda text, files: "A reply long enough.")
-    t = e2_driver.E2Run(d, state={"engine": 2, "fw": "v5.9.0"}).play({"id": "x", "steps": [{"do": "say", "text": "hi"}]})
+    t = e2_driver.E2Run(d, state={"engine": 2, "fw": "v5.9.0"}).play(
+        {"id": "x", "steps": [{"do": "say", "text": "hi"}]}
+    )
     assert t["engine"] == 2 and t["fw"] == "v5.9.0"
 
 
