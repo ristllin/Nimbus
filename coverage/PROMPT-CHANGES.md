@@ -1837,3 +1837,33 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z13
 - prd: section 4 (request composition, the cached system part), ruling 130 item 9, AGENTS.md rule 9
 - why: the review of wave 2 (analysis-2026-11-29/review-wave2-result.json, prompt item 1): E2-Z6's per-channel identity and reply form (PC-0380) sat in the cached core, so the hosted owner's binding, which carries both his web chat and Telegram, re-rendered and re-wrote the whole cached system part on every switch. texts.h core: the identity and form are fixed (kIdentityOwner + kOwnerOverTelegram, kIdentityMember + kMemberOverTelegram, kReplyForm: the Telegram bytes as before; kIdentityEnd dropped), and kReplyWeb, kReplyVoice and kReplyConsole become kChannelWeb, kChannelVoice and kChannelConsole with kChannelTelegram: one "[device] This message came ..." note the engine stores after a person's message whose channel differs from the previous message's (none before: Telegram), past the cache point. A conversation on one channel adds nothing; a Telegram request is byte for byte as before. Red scenario: test_plain_chat_binding test_z13_1_a_channel_switch_keeps_the_cached_system_part.
+
+### PC-0410: schedule's wake-up words and chat, read_file tail, list_files totals, search's project (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 11055 -> 11236
+- sha8: 1b2721f3 -> 0b16c923
+- lane: E2-Z8
+- prd: section 4 (tools), ruling 130 (parity with the released engine), ruling 131 (ceiling 12,288 B), AGENTS.md rule 9
+- why: the 29 Nov parity audit, gaps G07, G96 and G95. schedule's description says a wake-up runs as a turn in this chat with its conversation and answers here (lane E2-Z5 made it so; it said "able to read files") and its schema takes "chat" (another allowed chat id: engine 1's loop.create chat_id, the owner's word only). read_file's schema takes "tail" (engine 1's files.read tail, the last rows); list_files says it ends with the totals; search's files scope names "project" (engine 1's files.search project). Red scenarios: test_schedule_tool test_an_entry_may_target_an_allowed_chat_on_the_owners_word_and_lists_its_last_result, test_file_tools test_tail_totals_and_a_one_megabyte_edit, test_e2_z8_wiring test_g95_search_takes_a_project.
+
+### PC-0411: schedule's last result and target chat, list_files totals, tail's refusal, the switch's fitness note (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 9725 -> 9930
+- sha8: 0397224e -> cc9e45b8
+- lane: E2-Z8
+- prd: section 4 (tool results), ruling 130, ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
+- why: the parity audit, gaps G96, G95 and G86. schedule's list shows the last result engine 1's loop.list showed (" (last ok)", " (last skipped)", " (last fail: <err>)") and " -> <chat>" for an entry aimed at another chat; its two refusals of a chat ("only the owner's own message sets another chat", "not an allowed chat") and the argument word. list_files' last line ends with "; total {} files, {} B" and, for a member with a limit, "; yours {} of {} B"; read_file refuses tail with offset in one line; device_control appends engine 1's providers::modelFitNote after an accepted head switch (the separator only is new here; the note is engine 1's text). Facts only, no order (check_tool_result_imperatives). Red scenarios: as PC-0410, test_e2_z8_wiring test_g86_the_head_switch_guard_and_the_fit_note.
+
+### PC-0412: a timed-out request says it did not answer in time (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2046 -> 2069
+- sha8: e8bf79b6 -> 02d26fa8
+- lane: E2-Z8
+- prd: section 4 (device notes), ruling 132 item 1 (the class gets 64 B more: 2,112 B), AGENTS.md rule 9
+- why: the parity audit, gap G34 (lane E2-Z6 left the words): ExchangeErr::Timeout's line and its fall-back cause now read " did not answer in time" (engine 1's headTransportError words) instead of " could not be reached". Red scenario: test_plain_exchange test_z6_g34_a_fast_failure_retries_and_a_timeout_is_classed_timeout (wants the new words).

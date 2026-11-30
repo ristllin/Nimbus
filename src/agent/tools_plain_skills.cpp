@@ -57,17 +57,20 @@ void addRows(ArduinoJson::JsonArray items) {
     o["text"] = r.text;
     o["state"] = "active";
     o["origin"] = "note";
+    o["edit"] = r.value;   // leftover a (E2-Z8): the page edits the value in place
   }
 }
 
-bool actOnRow(const std::string& action, const std::string& id, std::string& message) {
-  if (plain::HeldNoteWeb::isNoteRow(id)) {   // one of the owner's notes (G36): remove only
-    if (action != "remove") {
-      message = "A note can be removed here, or changed in chat.";
+bool actOnRow(const std::string& action, const std::string& id, const std::string& text, std::string& message) {
+  if (plain::HeldNoteWeb::isNoteRow(id)) {   // one of the owner's notes (G36): remove, or edit (leftover a, E2-Z8)
+    const bool edit = action == "edit" && !text.empty();
+    if (action != "remove" && !edit) {
+      message = "A note can be edited or removed here.";
       return true;
     }
-    message = s_web.queue(false, id) ? "Sent. The device removes it on its next turn; the row shows its answer."
-                                     : "Too many answers are waiting. Try again in a moment.";
+    message = s_web.queue(false, id, edit ? text : std::string())
+                  ? "Sent. The device applies it on its next turn; the row shows its answer."
+                  : "Too many answers are waiting. Try again in a moment.";
     return true;
   }
   if (!plain::HeldNoteWeb::isRow(id)) return false;

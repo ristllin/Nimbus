@@ -135,7 +135,7 @@ void test_g60_g52_g30_quota_voice_and_router_deps() {
 // reads engine 2's screen and ring state (E2STATE?); the HIL legs of engine 1's seams skip with a reason.
 void test_g64_the_test_seams_tell_the_truth_on_engine2() {
   pins("src/net/webui.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) {"});
-  pins("src/main.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) return String(\"ERR compact: not staged"});
+  pins("src/main.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::compactNotStagedLine();"});
   pins(kSeam, {"noteCompaction(*b, chatId, st);", "return String(\"fold: engine 2 last compaction \") + s_compactLast.c_str();"});
   pins("src/test_console.cpp", {"if (line == \"E2STATE?\") {"});
   pins("tests/hil/conftest.py", {"def _skip_engine1_only(config", "\"engine1_only\""});
@@ -146,6 +146,16 @@ void test_g64_the_test_seams_tell_the_truth_on_engine2() {
 void test_g95_search_takes_a_project() {
   pins("lib/harness/src/plain_history.cpp", {"d_.fileSearchIn(*turn.who, query, project, found)"});
   pins("src/agent/history_tools_device.cpp", {"d.fileSearchIn = fileSearchIn;", "files::searchText(query, project, who, found)"});
+}
+
+// Leftover a: the Rules page edits the owner's notes (the rule: test_plain_chat_commands), and the Memory page
+// marks the earlier engine's panels engine 2 does not use. G54: device.status names the board's hardware.
+void test_leftover_a_and_g54_on_the_device_pages_and_status() {
+  pins("src/agent/tools_plain_skills.cpp", {"o[\"edit\"] = r.value;", "s_web.queue(false, id, edit ? text : std::string())"});
+  pins("src/net/web_prefs.cpp", {"s_rows.act(action, id, text, message)"});
+  pins("include/web/ui_js.h", {"data-pact=\"edit\"", "uiPrompt('Edit note'"});
+  pins("src/net/webui.cpp", {"add(\"scratchview\",", "add(\"cfg_rc\","});
+  pins("src/main.cpp", {"s += \",\\\"board\\\":\\\"\"; s += b.name;", "String(\"on-screen\")", "s += \",\\\"mic\\\":\";"});
 }
 
 int main(int, char**) {
@@ -162,5 +172,6 @@ int main(int, char**) {
   RUN_TEST(test_g60_g52_g30_quota_voice_and_router_deps);
   RUN_TEST(test_g64_the_test_seams_tell_the_truth_on_engine2);
   RUN_TEST(test_g95_search_takes_a_project);
+  RUN_TEST(test_leftover_a_and_g54_on_the_device_pages_and_status);
   return UNITY_END();
 }

@@ -316,6 +316,33 @@ inline bool ownerNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orc
   return true;
 }
 
+// Leftover a (E2-Z8, G36): the owner edits one of his notes from the Rules page: the same key, kind and pin,
+// the new value (the note tool's own rules and refusals; a note that is an imported standing rule is changed
+// on the rule, as a remove is).
+inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner, const std::string& key,
+                          const std::string& value, std::string& reply) {
+  const std::string rule = importedRuleId(key);
+  if (!rule.empty()) {
+    reply = "Not changed: this note is your standing rule " + rule + ". Change the rule with /prefs.";
+    return true;
+  }
+  for (const OwnerNote& n : ownerNotes(nb, owner)) {
+    if (n.note.key != key) continue;
+    ArduinoJson::JsonDocument a;
+    a["op"] = "set";
+    a["key"] = key;
+    a["value"] = value;
+    a["kind"] = n.note.kind == nimbus::orch::notes::Kind::Rule ? "rule" : "fact";
+    a["pin"] = n.pinned;
+    const nimbus::orch::ToolResult r =
+        nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended);
+    reply = r.success ? "Changed note " + key + "." : "Not changed: " + r.error;
+    return true;
+  }
+  reply = "Not changed: no note " + key + ".";
+  return true;
+}
+
 // ---- /prefs ----------------------------------------------------------------------------------
 // Engine 1's /prefs over the rules file, plus the held notes: listed with the rules, answered with
 // approve note / deny note. The device copies the rules into the notes after a change.
@@ -344,6 +371,7 @@ struct HeldMember {
 struct HeldRow {
   std::string id;     // "note-p1" (the owner's), "note-<chat>/p1" (a member's)
   std::string text;
+  std::string value;  // one of the owner's notes: its value, which the page edits (leftover a, E2-Z8)
 };
 
 class HeldNoteWeb {
@@ -360,6 +388,7 @@ class HeldNoteWeb {
       HeldRow r;
       r.id = (n.pinned ? "pin-" : "more-") + n.note.key;
       r.text = (n.pinned ? "Note in every reply: " : "Note kept for search: ") + nimbus::orch::notes::formatLine(n.note);
+      r.value = n.note.value;
       std::lock_guard<std::mutex> g(mu_);
       auto it = sent_.find(r.id);
       if (it != sent_.end())
@@ -380,11 +409,11 @@ class HeldNoteWeb {
     return out;
   }
 
-  // Queue the owner's answer; false when too many wait.
-  bool queue(bool approve, const std::string& rowId) {
+  // Queue the owner's answer (`edit`: one of his notes' new value, E2-Z8); false when too many wait.
+  bool queue(bool approve, const std::string& rowId, const std::string& edit = std::string()) {
     std::lock_guard<std::mutex> g(mu_);
     if (todo_.size() >= 16) return false;
-    todo_.push_back({approve, rowId});
+    todo_.push_back({approve, rowId, edit});
     sent_[rowId] = std::string();
     return true;
   }
@@ -399,7 +428,9 @@ class HeldNoteWeb {
     std::vector<std::string> refused;
     for (const Answer& a : run) {
       std::string reply;
-      if (isNoteRow(a.row)) {   // the owner removes one of his notes (G36)
+      if (isNoteRow(a.row) && !a.edit.empty()) {   // the owner edits one of his notes (leftover a, E2-Z8)
+        (void)ownerNoteEdit(nb, owner, a.row.substr(a.row.find('-') + 1), a.edit, reply);
+      } else if (isNoteRow(a.row)) {   // the owner removes one of his notes (G36)
         (void)ownerNoteAnswer(nb, owner, "remove note " + a.row.substr(a.row.find('-') + 1), reply);
       } else {
         std::string chat, id;
@@ -423,6 +454,7 @@ class HeldNoteWeb {
   struct Answer {
     bool approve;
     std::string row;
+    std::string edit;
   };
   static void split(const std::string& row, std::string& chat, std::string& id) {
     const std::string rest = row.substr(std::string(kPrefix).size());

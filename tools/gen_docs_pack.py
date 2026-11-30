@@ -65,6 +65,10 @@ CURATED = [
 # its loop) stay out: an engine-2 model would read tools it cannot call.
 CURATED_E2 = [
     "docs/plain/engine2.md",
+    "docs/plain/tools-and-commands.md",
+    "docs/plain/tool-catalog.md",
+    "docs/plain/memory.md",
+    "docs/plain/orchestrator-world.md",
     "docs/plain/guides.md",
     "docs/plain/tables.md",
     "docs/hardware.md",

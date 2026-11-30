@@ -250,7 +250,8 @@ E2_TEXTS = "lib/harness/include/nimbus/harness/plain/texts.h"
 E2_CLASSES = ("core", "device_notes", "stubs", "tool_results", "probe", "summarizer", "tool_descriptions")
 E2_CEILINGS = {
     "core": 3072,
-    "device_notes": 2048,
+    # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
+    "device_notes": 2112,
     "stubs": 512,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).

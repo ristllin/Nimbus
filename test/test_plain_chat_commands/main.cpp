@@ -439,6 +439,30 @@ static void test_the_owner_lists_and_removes_his_notes() {
   TEST_ASSERT_EQUAL(1, (int)web.pump(nb, owner).size());
 }
 
+// Leftover a (E2-Z8): the owner edits one of his notes from the Rules page: queued, applied on the notes' writer,
+// the same key and pin with the new value.
+static void test_the_owner_edits_a_note_from_the_rules_page() {
+  PerPersonNotes io;
+  nimbus::orch::notes::Notebook nb(io);
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  ArduinoJson::JsonDocument a;
+  a["op"] = "set";
+  a["key"] = "tea";
+  a["value"] = "green, no sugar";
+  a["pin"] = true;
+  TEST_ASSERT_TRUE(nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success);
+  plain::HeldNoteWeb web;
+  auto rows = web.noteRows(nb, owner);
+  TEST_ASSERT_EQUAL_STRING("green, no sugar", rows[0].value.c_str());
+  TEST_ASSERT_TRUE(web.queue(false, "pin-tea", "black, one sugar"));
+  TEST_ASSERT_TRUE(web.pump(nb, owner).empty());
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("tea: black, one sugar") != std::string::npos);
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("green") == std::string::npos);
+  std::string reply;
+  TEST_ASSERT_TRUE(plain::ownerNoteEdit(nb, owner, "nothing", "x", reply));
+  TEST_ASSERT_TRUE(reply.find("Not changed") == 0);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_verb_of_the_table_has_its_route);
@@ -454,5 +478,6 @@ int main(int, char**) {
   RUN_TEST(test_the_upkeep_routine_is_hidden_on_engine_2);
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
   RUN_TEST(test_the_owner_lists_and_removes_his_notes);
+  RUN_TEST(test_the_owner_edits_a_note_from_the_rules_page);
   return UNITY_END();
 }

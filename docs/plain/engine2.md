@@ -66,16 +66,17 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.
   skills index rides every request; a skill marked `inject: context` rides the pinned block.
 - **The earlier engine's material.** Its standing rules are copied into pinned rule notes and
   follow the Rules page. Its conversation is imported into the transcript once. Its memories
-  are searched with `search` scope `memories`. Its scratchpad and open questions are exported
-  once to `export-pre-v2/scratchpad.md` and `export-pre-v2/open-questions.md`.
+  are searched with `search` scope `memories` and changed with `memory.edit`. Its open questions
+  stay the owner's open questions (`openq.edit`, behind `more`). Its scratchpad is not used; it
+  stays on the device for the way back.
 
 The new engine keeps no vector memory, no scratchpad and no nightly upkeep routine.
 
 ## Routines, reminders and sub-agents
 
 - `schedule` makes a reminder (its text is sent as written at the time), a routine (a task
-  that runs on a cadence) or a wake-up (a task that runs once, able to read files, and sends
-  what it finds). A routine the assistant creates waits for the owner's approval.
+  that runs on a cadence) or a wake-up (a turn that runs once in its chat, with that chat's
+  conversation, and answers there). A routine the assistant creates waits for the owner's approval.
 - A routine reads, sets its follow-up and replies. With `/loop grants on` it may also use the
   owner's connectors and start sub-agents.
 - `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a

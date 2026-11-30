@@ -61,9 +61,9 @@ void sendPrefErr(AsyncWebServerRequest* r, orch::PrefErr e, const orch::WebActio
 }
 
 // A POST on one of the engine's rows: answered here, true.
-bool answeredByRows(AsyncWebServerRequest* r, const std::string& action, const std::string& id) {
+bool answeredByRows(AsyncWebServerRequest* r, const std::string& action, const std::string& id, const std::string& text) {
   std::string message;
-  if (!s_rows.act || !s_rows.act(action, id, message)) return false;
+  if (!s_rows.act || !s_rows.act(action, id, text, message)) return false;
   JsonDocument d;
   d["ok"] = true;
   d["message"] = message;
@@ -96,7 +96,7 @@ void registerPrefsRoutes(AsyncWebServer& server) {
     const std::string action(qparam(r, "action").c_str());
     const std::string id(qparam(r, "id").c_str());
     const std::string text(qparam(r, "text").c_str());
-    if (answeredByRows(r, action, id)) return;
+    if (answeredByRows(r, action, id, text)) return;
     orch::PrefErr e = orch::PrefErr::PersistFailed;
     orch::WebActionOut res;
     bool ran = false;

@@ -291,6 +291,7 @@ namespace device_notes {
 inline constexpr char kNoReply[] = "No reply: ";
 // E2-CFIX1: the class's words end before the next step, so a switch line says them too (PC-0286).
 inline constexpr char kUnreachable[] = " could not be reached";
+inline constexpr char kTimedOut[] = " did not answer in time";   // E2-Z8, ruling 132 item 1 (+64 B device_notes)
 
 inline constexpr char kSendAgain[] = ". Send the message again.";
 inline constexpr char kServerError[] = " had a server error";

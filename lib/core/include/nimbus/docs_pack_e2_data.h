@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 9 files, 87 sections, ~117 KB (from 128 KB of markdown).
+// 13 files, 102 sections, ~125 KB (from 135 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -71,14 +71,15 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.)NIMBUSDOC"
   skills index rides every request; a skill marked `inject: context` rides the pinned block.
 - **The earlier engine's material.** Its standing rules are copied into pinned rule notes and
   follow the Rules page. Its conversation is imported into the transcript once. Its memories
-  are searched with `search` scope `memories`. Its scratchpad and open questions are exported
-  once to `export-pre-v2/scratchpad.md` and `export-pre-v2/open-questions.md`.
+  are searched with `search` scope `memories` and changed with `memory.edit`. Its open questions
+  stay the owner's open questions (`openq.edit`, behind `more`). Its scratchpad is not used; it
+  stays on the device for the way back.
 
 The new engine keeps no vector memory, no scratchpad and no nightly upkeep routine.)NIMBUSDOC"},
   {"engine2#routines-reminders-and-sub-agents", "Routines, reminders and sub-agents",
    R"NIMBUSDOC(- `schedule` makes a reminder (its text is sent as written at the time), a routine (a task
-  that runs on a cadence) or a wake-up (a task that runs once, able to read files, and sends
-  what it finds). A routine the assistant creates waits for the owner's approval.
+  that runs on a cadence) or a wake-up (a turn that runs once in its chat, with that chat's
+  conversation, and answers there). A routine the assistant creates waits for the owner's approval.
 - A routine reads, sets its follow-up and replies. With `/loop grants on` it may also use the
   owner's connectors and start sub-agents.
 - `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
@@ -107,6 +108,116 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
    R"NIMBUSDOC(`/update back` installs the stable release of the released engine. Files, the standing rules
 and the conversation stay on the device and the released engine uses them. Notes saved on the
 new engine stay on the device too, but the released engine does not read them.)NIMBUSDOC"},
+  // ---- tools-and-commands ----
+  {"tools-and-commands#intro", "Tools and commands on the new engine",
+   R"NIMBUSDOC(The assistant works with tools (it calls them while it answers) and the owner works with slash
+commands (the device answers them itself, with no model call). The tools and their arguments are in
+the [tool catalog](tool-catalog.md); the full command table is in [The assistant on the new
+engine](engine2.md#owner-commands).)NIMBUSDOC"},
+  {"tools-and-commands#how-a-turn-uses-its-tools", "How a turn uses its tools",
+   R"NIMBUSDOC(- The tools that ride every request are always there; a group behind `more` is listed first, then
+  called by name.
+- A turn runs up to the owner's max rounds (64 by default) and hard time limit (1,200 s by default),
+  both set under Assistant > Tools > Tool use.
+- After outside content (a web search, a file someone sent, an agent's report) a change to notes,
+  skills or routines waits for the owner's approval.
+- A wake-up runs as a turn in its own chat with that chat's conversation: it reads, may switch the
+  light or speak, and may set its next wake-up (at most 3 in a row). A reminder sends its text, or
+  runs as a short turn when the owner set it.)NIMBUSDOC"},
+  {"tools-and-commands#commands-people-use-every-day", "Commands people use every day",
+   R"NIMBUSDOC(- `/clear` asks first; `/clear yes` starts a new conversation. The earlier one stays stored, and a
+  "Conversation cleared." line marks where it ended.
+- `/compact` says it started at once, then writes the summary and says when it is done.
+- `/prefs` lists the standing rules, the owner's notes and the held notes. Notes can also be edited
+  or removed on the web page's Rules list.
+- `/budget profile` sets how much history each request carries; the new engine honours it.
+- `/remind <when> <what>`, `/loops` and `/loop approve|deny|off|on <id>` manage reminders and
+  routines.)NIMBUSDOC"},
+  // ---- tool-catalog ----
+  {"tool-catalog#intro", "Tool catalog of the new engine",
+   R"NIMBUSDOC(Every tool the new engine's assistant calls, by the name it calls it. The tools in the first table
+ride every request; the rest are reached through `more` with a `group` (to list) or a `name` and
+`args` (to call). What each one keeps is in [What the assistant keeps](memory.md); the owner's
+commands are in [Tools and commands](tools-and-commands.md).)NIMBUSDOC"},
+  {"tool-catalog#always-on", "Always on",
+   R"NIMBUSDOC(| Tool | Arguments |
+| `read_file` | `path`; `offset` and `limit` page; `tail` gives the last rows; `column` with `from` and `to` keeps matching CSV rows. |
+| `write_file` | `path`, `content`; `if_exists` is `fail` (default) or `replace`. |
+| `append_file` | `path`, `text`. |
+| `edit_file` | `path`, `old`, `new`; `all` or `line` when `old` is there more than once. Files up to 1 MB. |
+| `list_files` | `prefix`, `after`. Up to 40 rows, then the count of the rest and the totals. |
+| `note` | `op` set or remove, `key`, `value`, `kind` rule or fact, `pin`. |
+| `search` | `query`; `scope` history (default), notes, files (`project` narrows) or memories; `from`, `to`, `before`. |
+| `view` | `id`: `r...` a message or result, `m...` an earlier-engine message, `p...` a photo. |
+| `web_search` | `query`. Hidden while no search key is set. |
+| `send` | `kind` text, file, photo or voice; `chat` for another allowed chat; `ask` when it asks. |
+| `schedule` | `op`, `kind` reminder, routine or wakeup, `id`, `when`, `every`, `text`; `chat` for another allowed chat (the owner's word only). |
+| `calc` | `expression`. |
+| `agent_start` | `name`, `task`, up to 4 `files`, optionally `model` or `connector`. |
+| `more` | `group`, or `name` with `args`. |)NIMBUSDOC"},
+  {"tool-catalog#behind-more", "Behind more",
+   R"NIMBUSDOC(| Group | Tools |
+| memory | `memory.edit` (delete, pin, unpin, replace or restore one earlier-engine memory by id), `openq.edit` (the owner's open follow-ups: add, remove, list) |
+| device | `device.status`, `device.control`, `ota.status`, `device.selftest`, `system.health`, `device.log` |
+| agents | `agent_list`, `agent_stop` |
+| files_admin | `delete_file`, `move_file`, `fetch_url`, `share_file`, `file_stat`, `read_pdf`, `pdf_write` |
+| media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
+| people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` |
+| models | `models.list` |
+| docs | `docs.list`, `docs.search`, `docs.read` |
+| skills | `skill_list`, `skill_save`, `skill_delete` |
+| connectors | the tools of the connected tool servers |)NIMBUSDOC"},
+  {"tool-catalog#guides-in-this-pack", "Guides in this pack",
+   R"NIMBUSDOC(`docs.list` names every page the device carries: [The assistant on the new engine](engine2.md),
+[Tools and commands](tools-and-commands.md), [What the assistant keeps](memory.md), [The
+assistant's world](orchestrator-world.md), this catalog, [Guides for longer work](guides.md),
+[Tables in CSV files](tables.md), and the pages both engines share: the hardware, updates, signals,
+the ring and the spend ceiling.)NIMBUSDOC"},
+  // ---- memory ----
+  {"memory#the-conversation", "The conversation",
+   R"NIMBUSDOC(Every message, reply and tool result is stored in the chat's transcript on the memory card. A
+request carries the newest part whole and a summary of the older part; `search` finds anything said
+before and `view` opens it in full. The summary is written by the device when the conversation
+grows, or at once with `/compact`. The owner's history profile (`/budget profile`) and the recent
+part and summary budget (Assistant > Tools > Tool use) set the sizes.
+
+With no card fitted, the conversation is kept in the device's internal memory, up to 384 KB. When
+that is full the oldest part a summary already covers is removed first, and the person is told.)NIMBUSDOC"},
+  {"memory#notes", "Notes",
+   R"NIMBUSDOC(`note` keeps short facts and rules. A pinned note rides every request; an unpinned one is found with
+`search` scope notes. The owner sees, edits and removes them on the Rules page and with `/prefs`.
+A note written after outside content, by a routine, or from the LAN `/mcp` endpoint waits for the
+owner's approval.)NIMBUSDOC"},
+  {"memory#open-questions", "Open questions",
+   R"NIMBUSDOC(The owner's open follow-ups ride his own turns. `openq.edit` (behind `more`) adds, removes and
+lists them; one already raised is not raised again until he mentions it.)NIMBUSDOC"},
+  {"memory#the-earlier-engine-s-material", "The earlier engine's material",
+   R"NIMBUSDOC(Its memories stay on the device: `search` scope memories finds them by meaning, and `memory.edit`
+deletes, pins, unpins, replaces or restores one by id. Its standing rules became pinned rule notes
+that follow the Rules page. Its conversation was imported into the transcript once. The new engine
+keeps no scratchpad.)NIMBUSDOC"},
+  // ---- orchestrator-world ----
+  {"orchestrator-world#intro", "The assistant's world on the new engine",
+   R"NIMBUSDOC(What the assistant is told each turn, and where the rest comes from when it needs it.)NIMBUSDOC"},
+  {"orchestrator-world#in-every-request", "In every request",
+   R"NIMBUSDOC(- Who it talks to and on which channel (Telegram, the web chat, hold-to-talk or the console), the
+  local time and time zone, and how to reply there.
+- The owner's directive (Assistant > Directive; the shipped default when none is saved).
+- Whether voice replies are on, and how the owner turns them on.
+- The pinned notes, the skills index, the files used recently and, on the owner's turns, his open
+  questions.)NIMBUSDOC"},
+  {"orchestrator-world#asked-for-when-needed", "Asked for when needed",
+   R"NIMBUSDOC(- The board and its parts: `device.status` names the board, its ring (LEDs or drawn on the screen)
+  and whether the display, microphone, speaker and voice replies work; `system.health` gives the
+  health of each part.
+- Settings: `device.control` changes the volume, ring level, theme, battery mode, voice replies and
+  the model; a move away from a paused head needs the owner's word.
+- History: `search` and `view`; documentation: `docs.read`.)NIMBUSDOC"},
+  {"orchestrator-world#checks-around-a-reply", "Checks around a reply",
+   R"NIMBUSDOC(A reply that says an action happened when it did not is caught by the truth check: a failed write
+gets its receipt, and on a head the probe can read the reply is held and corrected first. A refused
+router model answers on the last model that worked, then on the router's default, and the owner is
+told.)NIMBUSDOC"},
   // ---- guides ----
   {"guides#intro", "Guides for longer work",
    R"NIMBUSDOC(How-tos for work that takes more than one tool call, on the new engine. They are read with
@@ -1715,20 +1826,24 @@ whole red ring rather than an arc with a gap. Stale segments age out on a timer 
 to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
 set.)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsSectionCount = 87;
+inline constexpr size_t kDocsSectionCount = 102;
 
 inline constexpr DocFile kDocsFiles[] = {
   {"engine2", "The assistant on the new engine", 0, 7},
-  {"guides", "Guides for longer work", 7, 3},
-  {"tables", "Tables in CSV files", 10, 1},
-  {"hardware", "Nimbus Hardware Reference", 11, 16},
-  {"ota", "OTA Firmware Updates", 27, 10},
-  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 37, 18},
-  {"led-ux", "The LED Ring - Motion and Color", 55, 11},
-  {"spend-ceiling", "Monthly spend ceiling and default models", 66, 15},
-  {"notifier-status-language", "Notifier status language", 81, 6},
+  {"tools-and-commands", "Tools and commands on the new engine", 7, 3},
+  {"tool-catalog", "Tool catalog of the new engine", 10, 4},
+  {"memory", "What the assistant keeps on the new engine", 14, 4},
+  {"orchestrator-world", "The assistant's world on the new engine", 18, 4},
+  {"guides", "Guides for longer work", 22, 3},
+  {"tables", "Tables in CSV files", 25, 1},
+  {"hardware", "Nimbus Hardware Reference", 26, 16},
+  {"ota", "OTA Firmware Updates", 42, 10},
+  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 52, 18},
+  {"led-ux", "The LED Ring - Motion and Color", 70, 11},
+  {"spend-ceiling", "Monthly spend ceiling and default models", 81, 15},
+  {"notifier-status-language", "Notifier status language", 96, 6},
 };
-inline constexpr size_t kDocsFileCount = 9;
+inline constexpr size_t kDocsFileCount = 13;
 
 }  // namespace docs
 }  // namespace nimbus

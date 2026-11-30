@@ -703,7 +703,7 @@ std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatu
   switch (err) {
     case ExchangeErr::None: return "";
     case ExchangeErr::Transport: return who + n::kUnreachable + n::kSendAgain;
-    case ExchangeErr::Timeout: return who + n::kUnreachable + n::kSendAgain;   // device_notes is full (2,048 B)
+    case ExchangeErr::Timeout: return who + n::kTimedOut + n::kSendAgain;   // ruling 132 item 1
     case ExchangeErr::Server: return who + n::kServerError + code + n::kTryLater;
     case ExchangeErr::RateLimited: return who + n::kLimiting + code + n::kTryLater;
     case ExchangeErr::ContextRefused: return std::string(n::kNoReply) + n::kTooLarge;
@@ -725,7 +725,7 @@ std::string failoverLine(const std::string& fromSlug, ExchangeErr err, int httpS
   std::string s = providerName(fromSlug);
   switch (err) {
     case ExchangeErr::Transport: s += n::kUnreachable; break;
-    case ExchangeErr::Timeout: s += n::kUnreachable; break;
+    case ExchangeErr::Timeout: s += n::kTimedOut; break;
     case ExchangeErr::Server: s += n::kServerError + code; break;
     case ExchangeErr::RateLimited: s += n::kLimiting + code; break;
     case ExchangeErr::KeyRefused: s += (reason.empty() ? n::kKeyRefused : n::kRefused) + code; break;

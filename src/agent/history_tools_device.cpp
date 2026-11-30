@@ -124,7 +124,10 @@ bool memoryEdit(const orch::Principal& who, const std::string& op, const std::st
     memory::Lock lk;
     ran = orch::editMemory(s_mem, op, id, text, who, r);
   }
-  if (!ran) r = orch::ToolResult::fail(agent::plain::texts::tool_results::kMemBadArgs);
+  if (!ran) {   // no such op here (a restore with no cold store): memory.edit's own refusal
+    out = agent::plain::texts::tool_results::kMemBadArgs;
+    return false;
+  }
   out = r.success ? r.output : r.error;
   return r.success;
 }

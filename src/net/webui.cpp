@@ -1399,6 +1399,10 @@ static void buildOrchState(String& out) {
     add("loopDeadline", "Not used by the new engine: Hard time limit below bounds a turn.", 1);
     add("compactKB", "Not used by the new engine: it compacts by the model's window, keeping Recent part below.", 2);
     add("compactEff", "", 0);
+    // Leftover a (E2-Z8, G83): the Memory page's earlier-engine panels engine 2 does not use; the earlier
+    // memories themselves stay listed (search scope memories reads them, memory.edit changes them).
+    add("scratchview", "The new engine keeps no scratchpad: its notes are on the Rules page.", 2);
+    add("cfg_rc", "Not used by the new engine: it searches these memories when a message needs them.", 1);
   }
   {
     // E2-Z8 G12: engine 2's own settings ([field, label, min, max, value]; the page draws one input each).

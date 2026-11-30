@@ -22,7 +22,8 @@ namespace nimbus::net {
 struct PrefsPageRows {
   std::function<void(ArduinoJson::JsonArray items)> add;   // more rows for GET's items
   // An action on one of its rows: true when it took it (`message` is the page's line).
-  std::function<bool(const std::string& action, const std::string& id, std::string& message)> act;
+  std::function<bool(const std::string& action, const std::string& id, const std::string& text, std::string& message)>
+      act;   // `text`: the edit action's new value (E2-Z8)
 };
 void setPrefsPageRows(PrefsPageRows rows);
 

@@ -4212,12 +4212,15 @@ function loadPrefs(){
       +(r.state==='pending'?' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="approve">Approve</a>':'')
       +(r.state==='moved'?' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="restore">Restore</a>':'')
       +(r.state==='retired'?' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="restore">Restore</a>':'')
+      +(r.edit!==undefined?' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="edit" data-pval="'+_fesc(r.edit)+'">Edit</a>':'')
       +' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="remove">Remove</a></div>').join('');
     const msg=$('prefsmsg'); if(msg)msg.textContent='';
     box.querySelectorAll('a[data-pid]').forEach(a=>a.onclick=e=>{e.preventDefault();
       const fd=new FormData();fd.append('action',a.dataset.pact);fd.append('id',a.dataset.pid);
-      fetch('/api/prefs',{method:'POST',body:fd}).then(jok)
-        .then(()=>loadPrefs()).catch(()=>{const m=$('prefsmsg');if(m)m.textContent='That did not work - try again.';});});
+      const send=()=>fetch('/api/prefs',{method:'POST',body:fd}).then(jok)
+        .then(()=>loadPrefs()).catch(()=>{const m=$('prefsmsg');if(m)m.textContent='That did not work - try again.';});
+      if(a.dataset.pact!=='edit')return send();
+      uiPrompt('Edit note',{ok:'Save',value:a.dataset.pval||''}).then(t=>{t=String(t||'').trim();if(t){fd.append('text',t);send();}});});
   }).catch(e=>{if(!onCardBusy(e,'prefs',loadPrefs,box))box.innerHTML='<span class=hint>Standing rules unavailable.</span>';});
 }
 $('prefsadd')&&($('prefsadd').onclick=()=>{
