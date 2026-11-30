@@ -195,9 +195,10 @@ static void test_every_registered_tool_has_a_class() {
       TEST_ASSERT_TRUE_MESSAGE(u != ToolUse::Read, rows[i].name);
     else if (paid)
       TEST_ASSERT_EQUAL_MESSAGE((int)ToolUse::Spend, (int)u, rows[i].name);
-    else if (name != "image.note")
+    else if (name != "image.note" && name != "tenant.list")
       TEST_ASSERT_TRUE_MESSAGE(u == ToolUse::Read, rows[i].name);
   }
+  TEST_ASSERT_EQUAL((int)ToolUse::Control, (int)useOf("tenant.list"));   // review of wave 2: OwnerAttended on engine 1
   TEST_ASSERT_EQUAL((int)ToolUse::Control, (int)useOf("mcp.gmail.send_mail"));
   TEST_ASSERT_EQUAL((int)ToolUse::Control, (int)useOf("no_such_tool"));
   TEST_ASSERT_EQUAL((int)ToolUse::Memory, (int)useOf("image.note"));
@@ -950,6 +951,27 @@ static void test_the_device_notice_path_calls_no_model() {
   TEST_ASSERT_TRUE(rig.find("unattendedRefusal(eng_->unattendedFacts(), name, args)") != std::string::npos);
 }
 
+// Review of wave 2, item 8: device_control's key/value forms of a config action ({"action":{"type":"config",
+// "key":...,"value":...}} and {"config":{"key":...}}) do not validate as an ambient knob: on a reminder or wake-up
+// they are settings and refused; the light stays open.
+static void test_a_config_key_value_form_is_a_setting_on_an_unattended_turn() {
+  for (TurnClass c : {TurnClass::Reminder, TurnClass::Wakeup}) {
+    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","key":"profile","value":1}})").empty());
+    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","config":{"key":"posture","value":2}}})").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device_control", R"({"action":{"type":"lights","value":"off"}})").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device_control", R"({"action":{"type":"config","ledBrightness":40}})").empty());
+  }
+}
+
+// Review of wave 2, item 9: tenant.list (engine 1's OwnerAttended row) is never offered or run in a turn nobody
+// writes, so a routine that names no tools does not get it.
+static void test_tenant_list_is_closed_to_every_unattended_turn() {
+  for (TurnClass c : kUnattended) {
+    TEST_ASSERT_FALSE(unattendedMayList(F(c), "tenant.list"));
+    TEST_ASSERT_FALSE(refusal(c, "tenant.list").empty());
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_one_row_per_class);
@@ -975,5 +997,7 @@ int main(int, char**) {
   RUN_TEST(test_no_paid_call_where_the_row_says_no_spend);
   RUN_TEST(test_the_notice_row_carries_no_earlier_effects);
   RUN_TEST(test_the_routine_switch_grants_connectors_never_an_attach);
+  RUN_TEST(test_a_config_key_value_form_is_a_setting_on_an_unattended_turn);
+  RUN_TEST(test_tenant_list_is_closed_to_every_unattended_turn);
   return UNITY_END();
 }

@@ -1933,6 +1933,19 @@ void bindChatTurns(sch::FireBinding& fb, plain::ChatBinding* b, const String& ch
   fb.quiet = plain::inQuiet(quietNow(), (uint64_t)time(nullptr), tzNow());   // review of wave 2: held, as engine 1
 }
 
+// Review of wave 2: an isolated routine or wake-up fire is a turn nobody writes for the registry's rails
+// (inScheduledTurn, unattendedFacts: engine 1's OwnerAttended rows close to it); a wake-up's in-chat turn sets
+// its own facts (chatFireTurn). A reminder's stored text needs none.
+void routineTurn(sch::Kind kind, bool on) {
+  if (kind == sch::Kind::Reminder) return;
+  s_fireFacts = nimbus::orch::UnattendedFacts{};
+  if (on) {
+    s_fireFacts.cls = kind == sch::Kind::Wakeup ? nimbus::orch::TurnClass::Wakeup : nimbus::orch::TurnClass::Routine;
+    s_fireFacts.routineGrants = loops::routineGrants();
+  }
+  s_fireTurn.store(on, std::memory_order_relaxed);
+}
+
 // G48: engine 1's spawn origin of a routine (engine.cpp runTurn, ruling 76 item 7): unattended, no attach
 // and no owner project; with the owner's switch on it may start sub-agents in its own run (the caps of
 // ruling 80), otherwise in none (refused).
@@ -2003,10 +2016,12 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   s_transport.reset();
   const uint32_t t0 = millis(), parts0 = b ? b->sentParts() : 0;
   routineOrigin(kind);   // G48: a routine's spawns are unattended (its own run with the owner's switch on)
+  routineTurn(kind, true);   // review of wave 2: the registry's rails see a turn nobody writes
   {
     PsramFirstScope psramFirst;
     out = scheduledev::fire(nimbus::orch::LoopFireRequest{sid, std::string(), chatId, std::string()}, fb);
   }
+  routineTurn(kind, false);
   if (g_jobs) g_jobs->setSpawnOrigin(JobEngine::SpawnOrigin{});
   alogf("e2: fire %s %s chat=%s ok=%d deferred=%d answered=%d parts=%u reqs=%u ms=%u err=%s", sid.c_str(),
         kindWord(kind), chatId.c_str(), (int)out.ok, (int)out.deferred,

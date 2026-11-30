@@ -122,6 +122,7 @@ const UseRow kUses[] = {
     {"skill_delete", U::Control},
     {"tenant.set_role", U::Control},
     {"tenant.set_quota", U::Control},
+    {"tenant.list", U::Control},   // engine 1's OwnerAttended row: never in a turn nobody writes (review of wave 2)
     {"session.terminate", U::Control},
     {"agent_stop", U::Control},
     {"files.share", U::Control},   // makes a file readable by everyone who talks to the device
@@ -174,7 +175,10 @@ ToolUse useOfConfig(const ValidatedAction& va) {
 // A device action by its kind: light, sound and speech Ambient, config by knob, the rest Control.
 ToolUse useOfDeviceAction(ArduinoJson::JsonVariantConst el) {
   const ValidatedAction va = validateAction(el);
-  if (va.kind == ActionKind::Config) return useOfConfig(va);
+  // Review of wave 2: a config action that does not validate, or names a key that is no knob (the key/value
+  // forms the handler translates), is a setting: fail closed.
+  if (va.kind == ActionKind::Config)
+    return va.allowed && unknownConfigKeys(el).empty() ? useOfConfig(va) : U::Control;
   const char* key = deviceActionKey(va.kind);
   return key && *key ? useOfKey(key) : U::Control;
 }

@@ -631,6 +631,8 @@ void test_an_owner_reminder_whose_turn_fails_still_sends_its_text() {
   TEST_ASSERT_TRUE(has(src, "return sch::chatTurnOutcome(st, replied, (uint64_t)time(nullptr));"));
   TEST_ASSERT_TRUE(has(src, "if (replied) *replied = out.delivered && !out.text.empty();"));
   TEST_ASSERT_TRUE(has(src, "fb.quiet = plain::inQuiet(quietNow(), (uint64_t)time(nullptr), tzNow());"));
+  // Item 9: an isolated routine or wake-up fire sets the scheduled-turn flag the registry's rails read.
+  TEST_ASSERT_TRUE(has(src, "routineTurn(kind, true);   // review of wave 2: the registry's rails see a turn nobody writes"));
 }
 
 // Review of wave 2, item 2: in quiet hours a wake-up is not a chat turn: it runs isolated and its note waits in
