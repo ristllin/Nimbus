@@ -186,6 +186,16 @@ void test_z15_erase_storage_takes_the_flash_conversation() {
                                           "ok = (!LittleFS.exists(kFlashTxRoot) || rmTree(LittleFS, kFlashTxRoot)) && ok;"});
 }
 
+// E2-Z15 item 6: every tg_poll read-modify-write of the notes holds the card lock, as the web task's held LAN note
+// does under its WebLock, so the two never interleave.
+void test_z15_the_notes_writers_hold_the_card_lock() {
+  pins("src/agent/tools_plain_skills.cpp", {"    memory::Lock lk;\n    refused = s_web.pump(notesdev::notebook(), owner());",
+                                            "memory::Lock g;   // E2-Z15 item 6: /prefs answers"});
+  pins(kSeam, {"memory::Lock lk;   // E2-Z15 item 6: one writer at a time"});
+  pins("src/agent/notes_device.cpp", {"memory::Lock lk;   // E2-Z15 item 6: the notes' read-modify-write"});
+  pins("src/agent/migrate_device.cpp", {"memory::Lock lk;   // E2-Z15 item 6: the pinned notes'"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -204,5 +214,6 @@ int main(int, char**) {
   RUN_TEST(test_z15_a_rebuild_asks_reload_first);
   RUN_TEST(test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back);
   RUN_TEST(test_z15_erase_storage_takes_the_flash_conversation);
+  RUN_TEST(test_z15_the_notes_writers_hold_the_card_lock);
   return UNITY_END();
 }

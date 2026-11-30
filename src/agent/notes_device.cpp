@@ -198,7 +198,11 @@ void registerNote(nimbus::orch::ToolRegistry& reg, notes::OriginFn origin) {
       [from](ArduinoJson::JsonObjectConst args, const nimbus::orch::Principal& who) {
         const PsramFirstScope psram;
         const notes::Origin origin = from();
-        nimbus::orch::ToolResult r = notebook().call(args, who, origin);
+        nimbus::orch::ToolResult r;
+        {
+          memory::Lock lk;   // E2-Z15 item 6: the notes' read-modify-write under the card lock (the LAN's held note)
+          r = notebook().call(args, who, origin);
+        }
         // G41: a note stored now (not one kept for approval) plays engine 1's "memory saved" cue.
         if (agent::plain::memSavedCue(r.success, origin, args["op"] | "")) ::sfx::fire(nimbus::sfx::Ev::MemSaved);
         return r;

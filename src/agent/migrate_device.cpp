@@ -234,6 +234,7 @@ void importRulesOnce() {
   const uint32_t saves = prefs::saves();
   if (started && saves == seen) return;
   started = true;
+  memory::Lock lk;   // E2-Z15 item 6: the pinned notes' read-modify-write, one writer at a time
   seen = saves;
   if (!flashMounted()) return;
   const uint32_t t0 = millis();

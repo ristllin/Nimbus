@@ -717,6 +717,7 @@ plain::Status railKeep(const plain::TurnCtx& t, const plain::ToolCall& c) {
   const PsramFirstScope psram;
   JsonDocument args;
   (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
+  memory::Lock lk;   // E2-Z15 item 6: one writer at a time over the notes' files (the LAN's held note)
   const nimbus::orch::ToolResult r =
       notesdev::notebook().keep(args.as<JsonObjectConst>(), *t.who, nimbus::orch::notes::Origin::Tainted);
   return r.success ? plain::Status::success() : plain::Status::fail(nimbus::orch::tx::Err::InvalidArgument, "e2.rails.kept");

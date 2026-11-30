@@ -119,13 +119,21 @@ String command(const std::string& verb, const std::string& args) {
     memory::Lock g;   // the store's read-modify-write, as skills.cpp holds it
     return String(plain::skillCommand(skills::store(), args, skills::selfApproveOn(), skills::setSelfApprove).c_str());
   }
+  memory::Lock g;   // E2-Z15 item 6: /prefs answers write the notes' shelves; one writer at a time
   const std::string reply = plain::prefsCommandPlain(prefs::context(), notesdev::notebook(), owner(), args);
   migratedev::importRulesOnce();   // a changed rule is in the notes before the next turn
   return String(reply.c_str());
 }
 
 void pump() {
-  for (const std::string& line : s_web.pump(notesdev::notebook(), owner())) {
+  std::vector<std::string> refused;
+  {
+    // E2-Z15 item 6: the card lock across the notes' read-modify-write, so the web task's held LAN note (taken
+    // under its WebLock) never interleaves with it.
+    memory::Lock lk;
+    refused = s_web.pump(notesdev::notebook(), owner());
+  }
+  for (const std::string& line : refused) {
     alogf("e2: a held note answer from the Rules page was refused: %s", line.c_str());
     tellOwner(line);   // the page showed it sent: a refusal is told too
   }
