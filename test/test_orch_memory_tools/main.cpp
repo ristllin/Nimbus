@@ -1,4 +1,5 @@
 #include <unity.h>
+#include <cstdio>
 
 #include <ArduinoJson.h>
 
@@ -1341,6 +1342,61 @@ static void test_memory_tools_never_report_what_they_read() {
     if (s.name == "memory.write") TEST_ASSERT_TRUE(s.schemaJson.find("standing") == std::string::npos);
 }
 
+// E2-Z17 (G38): engine 2's memory.edit (orch::editMemory, which src/agent/history_tools_device.cpp binds) against a
+// real vector store and cold archive: pin and unpin flip the permanent flag, replace changes the text by id, delete
+// removes it, restore brings an archived fact back; a restore with no cold store is not run (the caller's refusal).
+static void test_edit_memory_pins_unpins_replaces_deletes_and_restores() {
+  ToolRegistry reg = buildServer();
+  MemoryContext ctx;
+  ctx.vec = &g_vec; ctx.scratch = &g_scratch; ctx.cfg = &g_cfg;
+  ctx.writable = [] { return g_writable; };
+  ctx.ops = &g_ops;
+  ctx.episodic = &g_epi;
+  ctx.embed = fakeEmbed;
+  ctx.nowHours = [] { return g_now; };
+  ctx.archive = &g_archive;
+  ctx.archiveAvailable = [] { return g_archiveAvail; };
+  const auto admin = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  TEST_ASSERT_TRUE(callAs(reg, admin, "memory.write", R"({"content":"favourite color is teal"})").success);
+  TEST_ASSERT_EQUAL_INT(1, g_vec.size());
+  const std::string id = g_vec.entryAt(0).id;
+  ToolResult r;
+  TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "pin", id, "", admin, r));
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  TEST_ASSERT_TRUE(g_vec.entryAt(0).permanentFlag);
+  TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "unpin", id, "", admin, r) && r.success);
+  TEST_ASSERT_FALSE(g_vec.entryAt(0).permanentFlag);
+  TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "replace", id, "favourite color is navy", admin, r));
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  TEST_ASSERT_EQUAL_INT(1, g_vec.size());
+  TEST_ASSERT_EQUAL_STRING("favourite color is navy", g_vec.entryAt(0).content.c_str());
+  const std::string id2 = g_vec.entryAt(0).id;
+  TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "delete", id2, "", admin, r) && r.success);
+  TEST_ASSERT_EQUAL_INT(0, g_vec.size());
+  // An archived fact comes back by id.
+  TEST_ASSERT_TRUE(callAs(reg, admin, "memory.write", R"({"content":"coffee please","ttl":"session"})").success);
+  g_now = 100 + 24;
+  TEST_ASSERT_EQUAL_INT(1, g_vec.pruneExpired(g_now));
+  const std::vector<VecEntry> cold = g_archive.getAll();
+  TEST_ASSERT_EQUAL_INT(1, (int)cold.size());
+  TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "restore", cold[0].id, "", admin, r));
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  TEST_ASSERT_EQUAL_INT(0, g_archive.size());
+  TEST_ASSERT_EQUAL_INT(1, g_vec.size());
+  ctx.archive = nullptr;
+  TEST_ASSERT_FALSE(nimbus::orch::editMemory(ctx, "restore", cold[0].id, "", admin, r));   // no cold store
+  // The device binds it (source pin: device-only code).
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/history_tools_device.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(src.find("ran = orch::editMemory(s_mem, op, id, text, who, r);") != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("if (s_memBound) d.memoryEdit = memoryEdit;") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_update_replaces_matching_fact);
@@ -1399,5 +1455,6 @@ int main(int, char**) {
   RUN_TEST(test_scratchpad_note_follows_the_flash_file_not_nvs);
   RUN_TEST(test_an_unwritable_engine_refuses_and_counts_every_write);
   RUN_TEST(test_memory_tools_never_report_what_they_read);
+  RUN_TEST(test_edit_memory_pins_unpins_replaces_deletes_and_restores);
   return UNITY_END();
 }
