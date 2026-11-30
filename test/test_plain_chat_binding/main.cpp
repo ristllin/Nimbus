@@ -3607,6 +3607,30 @@ static void test_e2z17_g53_the_channel_note_comes_back_after_a_compaction() {
   TEST_ASSERT_EQUAL(1, (int)count(last, core::kChannelWeb));
 }
 
+// E2-Z17 (G31): a wake-up's turn whose head fails over to another provider asks the head it moves to to think low
+// too, as the background turn does (engine 1's BackgroundTurnScope covers the whole fire); a person's turn that
+// fails over the same way does not.
+static std::string failoverBody(bool routine) {
+  Device dev;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.anthropic.com", sp::httpError(500)}, {"api.openai.com", sp::say("From the second provider.")}});
+  // A wake-up's turn in its chat (E2-Z5 G07: Trigger::Routine on the chat's own binding), or a person's.
+  plain::ChatMessage m;
+  m.text = routine ? "[device] wake-up: say good morning." : "Hello there.";
+  if (routine) m.trigger = plain::Trigger::Routine;
+  dev.out = plain::TurnOutcome{};
+  TEST_ASSERT_TRUE(dev.binding->turn(m, dev.out).ok());
+  TEST_ASSERT_EQUAL_STRING("/v1/responses", dev.model.last().req.path.c_str());
+  return dev.model.last().body;
+}
+
+static void test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low() {
+  const std::string bg = failoverBody(true), person = failoverBody(false);
+  TEST_ASSERT_TRUE_MESSAGE(has(bg, "\"effort\":\"low\""), bg.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(person, "\"effort\":\"low\""), person.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3706,5 +3730,6 @@ int main(int, char**) {
   RUN_TEST(test_e2z15_compact_acknowledges_only_a_run_that_starts);
   RUN_TEST(test_e2z17_g53_the_first_message_of_each_channel_carries_its_form);
   RUN_TEST(test_e2z17_g53_the_channel_note_comes_back_after_a_compaction);
+  RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
   return UNITY_END();
 }

@@ -1158,7 +1158,8 @@ class ChatBinding {
     out.dayStartMin = cfg_.dayStartMin;
     out.head = endpoint();
     // E2-FIX14: as nimbusd sends for the same model; E2-Z6 G31: a routine or wake-up fire thinks low, as on engine 1.
-    out.head.effort = headEffortFor(cfg_.provider, t.model, providers::RoundKind::ToolRound, t.trigger == Trigger::Routine);
+    background_ = t.trigger == Trigger::Routine;   // E2-Z17 G31: a head the turn moves to thinks the same way
+    out.head.effort = headEffortFor(cfg_.provider, t.model, providers::RoundKind::ToolRound, background_);
     out.head.connectors = d_.connectors;   // lane E2-P-CONN2: the turn's requests only, never the summarizer's
     out.head.bearer = d_.bearer;
     out.wire = nullptr;   // wireFor(the head's dialect)
@@ -1310,7 +1311,7 @@ class ChatBinding {
       t.model = h.model;
       t.dialect = h.dialect;
       t.head = std::move(h.endpoint);
-      t.head.effort = headEffortFor(h.provider, h.model);
+      t.head.effort = headEffortFor(h.provider, h.model, providers::RoundKind::ToolRound, background_);
       t.cost = guardCostFor(b, r);
       // E2-CFIX1: the owner named this provider in his fall-back rules, so a head whose row takes images
       // sees what the head may see (the route's row rules still bound them; a file id never crosses).
@@ -1338,7 +1339,7 @@ class ChatBinding {
     t.model = fb;
     t.dialect = slotDialect(cfg_.provider, fb, cfg_.dialect);
     t.head = endpoint();
-    t.head.effort = headEffortFor(cfg_.provider, fb);
+    t.head.effort = headEffortFor(cfg_.provider, fb, providers::RoundKind::ToolRound, background_);
     t.cost = guardCostFor(b, r);
     t.seesPhotos = nimbus::orch::headTakesImages(cfg_.provider, fb);
     t.notice = step.notice;
@@ -1422,6 +1423,7 @@ class ChatBinding {
   std::unique_ptr<ProgressReporter> reporter_;
   std::unique_ptr<PlainEngine> engine_;
   std::string lastGood_;   // G30: the last router selector that answered this chat
+  bool background_ = false;   // E2-Z17 G31: the running turn is a routine or a wake-up (its effort is low)
   nimbus::orch::truth::State truthState_;   // the truth check's state when the host keeps none (G35)
   ResumeReport resume_;      // the last boot's crash resume (E2-FIX12)
   bool resumeRan_ = false;   // the seam ran in the last boot (the chat was loaded first)
