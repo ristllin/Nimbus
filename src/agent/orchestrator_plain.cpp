@@ -195,8 +195,8 @@ constexpr const char* kFlashTierLine =   // PC-0461; PC-0493 (E2-Z24: what a car
 // PC-0496 (E2-Z24 review item 3): an attachment or a long tool result of a live conversation had to leave; it may
 // not be in the summary, so the line says what left, never "already in the summary".
 constexpr const char* kFlashTierBulkLine =
-    "The device's internal memory for conversations is full: the oldest stored attachments and long tool results "
-    "were removed, so some of them can no longer be shown again. A memory card keeps more.";
+    "The device's internal memory for conversations is full: the oldest stored attachments were removed and "
+    "cannot be shown again. A memory card keeps more.";
 constexpr const char* kFlashTierFullLine =   // PC-0462
     "The device's internal memory for conversations is full: the oldest part already in the summary was "
     "removed, and the history you can search is shorter. A memory card keeps more from the time it is fitted.";
@@ -205,10 +205,9 @@ constexpr const char* kFlashTierFullLine =   // PC-0462
 // had none, the newest one from internal memory does; true after a no-card boot too ("is in use").
 constexpr const char* kFlashCarriedLine =
     "The memory card is in use: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
-    "now on it as earlier conversations, and search reaches them. The conversation already on the card goes on.";
-constexpr const char* kFlashCarriedCurrentLine =
-    "The memory card is in use: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
-    "now on it, and search reaches them. Where the card had no conversation, the newest of them goes on.";
+    "now on it, and search reaches them. %s";
+constexpr const char* kFlashCarriedOwn = "The conversation already on the card goes on.";
+constexpr const char* kFlashCarriedNewest = "Where the card had no conversation, the newest of them goes on.";
 constexpr const char* kFlashCarryKeptLine =
     "The memory card answers again, but %u conversation(s) kept in internal memory could not be copied to it yet; "
     "they stay there and the device tries again at the next restart.";
@@ -692,8 +691,7 @@ bool sayInstead(const String& chatId, const char* line);   // below
 plain::ChatBinding* noTierResident(const String& chatId, bool same, bool& keep) {
   static bool changeTold = false;
   const plain::NoTierResident r = plain::noTierResident(same, !keep, changeTold);
-  alogf("e2: chat %s: no storage this boot; the RAM-only binding of %s %s", chatId.c_str(), s_chat->config().chatId.c_str(),
-        r.serve ? "serves it" : "refuses it");
+  alogf("e2: chat %s: no storage, %s", chatId.c_str(), r.serve ? "served" : "refused");
   keep = true;
   if (!r.serve) return s_noStartWhy = r.line, nullptr;
   if (r.line) changeTold = true, (void)sayInstead(chatId, r.line);
@@ -1646,8 +1644,8 @@ void carryFlashOnce() {
   const String owner = telegram::ownerChat();
   char line[300];
   if (r.kept) snprintf(line, sizeof line, kFlashCarryKeptLine, (unsigned)r.kept);
-  else snprintf(line, sizeof line, r.current ? kFlashCarriedCurrentLine : kFlashCarriedLine, (unsigned)r.conversations,
-                (unsigned)notesCarried);
+  else snprintf(line, sizeof line, kFlashCarriedLine, (unsigned)r.conversations, (unsigned)notesCarried,
+                r.current ? kFlashCarriedNewest : kFlashCarriedOwn);
   if (r.kept || r.conversations || notesCarried) (void)sayInstead(owner.length() ? owner : String("web"), line);
 }
 

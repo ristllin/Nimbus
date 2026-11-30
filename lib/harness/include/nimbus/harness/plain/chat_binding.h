@@ -237,11 +237,9 @@ inline constexpr char kHeldImportingLine[] =
 // lives only in memory and ends at restart; another chat is refused with this, and a new head or settings take
 // effect only after a restart (dropping the binding would drop the conversation, ruling 81).
 inline constexpr char kHeldNoStorageLine[] =
-    "This chat cannot start: another conversation is kept in memory because this device has no storage this "
-    "boot; it ends at the next restart.";
+    "This chat cannot start: another conversation is kept in memory until the next restart (no storage this boot).";
 inline constexpr char kNoStorageChangeLine[] =
-    "This device has no storage this boot, so the new model or settings take effect after the next restart; "
-    "this conversation, kept in memory only, goes on as it is until then.";
+    "This device has no storage this boot: the new model or settings take effect after the next restart.";
 // What the resident binding does with no storage tier: kept for its own chat (`tell`: the change line, once), and
 // another chat is refused with kHeldNoStorageLine.
 struct NoTierResident {
