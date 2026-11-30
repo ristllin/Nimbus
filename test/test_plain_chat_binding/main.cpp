@@ -29,6 +29,7 @@
 //     no turn and gets engine 1's line;
 //   - the head request carries the effort nimbusd sends for the same model.
 #include <unity.h>
+#include "nimbus/orch/tx/flash_tier.h"   // E2-Z17 G61: the no-card tier
 
 #include <cstdio>
 #include <cstdlib>
@@ -3631,6 +3632,46 @@ static void test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low() {
   TEST_ASSERT_FALSE_MESSAGE(has(person, "\"effort\":\"low\""), person.c_str());
 }
 
+// E2-Z17 (G61): with no card the conversation lives on the internal-flash tier (tx::FlashTier, 384 KB, segments of
+// 48 KB, as the device's txdev::flashTxFiles), so (1) the owner's conversation is recalled after a web turn took the
+// one resident binding, and (2) after a restart the conversation and the /clear number are still there.
+static void test_e2z17_g61_no_card_keeps_the_conversation_on_flash() {
+  Card flashCard;
+  tx::FlashTier tier(flashCard, tx::kTxRoot, 384 * 1024);
+  tx::CardTxFiles flash(tier);
+  flash.setSegmentRoll(48 * 1024);
+  Device dev;
+  dev.card.card = false;   // no card: only the flash tier stores
+  dev.moreDeps = [&flash](plain::ChatBindingDeps& d) {
+    d.files = &flash;
+    d.noCard = [] { return false; };   // the tier stores, so a log that cannot open is an outage
+  };
+  // (1) owner turn, web turn, owner turn.
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("Noted, the cat is Biscuit."));
+  TEST_ASSERT_TRUE(dev.say("my cat is called Biscuit").ok());
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", "web").ok());
+  dev.model.push(sp::say("Hello from the web."));
+  TEST_ASSERT_TRUE(dev.say("hello from the web chat").ok());
+  TEST_ASSERT_FALSE(has(dev.model.last().body, "Biscuit"));   // another chat's conversation
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("Biscuit."));
+  TEST_ASSERT_TRUE(dev.say("what is my cat called?").ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "my cat is called Biscuit"), dev.model.last().body.c_str());
+  TEST_ASSERT_FALSE(dev.binding->unloaded());
+  // (2) a /clear's number, then a restart: both conversations and the number are still on flash.
+  TEST_ASSERT_TRUE(plain::storeGeneration(flash, "1001", 1));
+  dev.binding.reset();   // the restart
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(plain::readGeneration(flash, "1001", g) == plain::GenRead::Value);
+  TEST_ASSERT_EQUAL(1, (int)g);
+  TEST_ASSERT_TRUE(dev.boot().ok());   // generation 0 again (the device's txKeyFor would pick 1001_c1)
+  dev.model.push(sp::say("Still Biscuit."));
+  TEST_ASSERT_TRUE(dev.say("and after the restart?").ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "my cat is called Biscuit"), dev.model.last().body.c_str());
+  TEST_ASSERT_TRUE(dev.card.files.empty());   // nothing went to the (absent) card
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3731,5 +3772,6 @@ int main(int, char**) {
   RUN_TEST(test_e2z17_g53_the_first_message_of_each_channel_carries_its_form);
   RUN_TEST(test_e2z17_g53_the_channel_note_comes_back_after_a_compaction);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
+  RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
   return UNITY_END();
 }
