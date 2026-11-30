@@ -1225,6 +1225,48 @@ static void test_the_pre_v2_export_is_once_across_boots() {
   TEST_ASSERT_TRUE(body.find("writeFileAtomic(tx::kExportPreV2MarkerPath", write) != std::string::npos);
 }
 
+// E2-Z17 (G83): the export lands as a file in project export-pre-v2 (the device's exportOne runs exportInto over
+// the file store): saved whole when absent, never written over, refused told; and on engine 2 the web page's
+// scratchpad editor answers 410 with where the export is.
+static void test_the_scratchpad_export_lands_as_its_file_and_the_editor_answers_410() {
+  namespace tx = nimbus::orch::tx;
+  std::map<std::string, std::string> store;
+  bool refuse = false;
+  auto exists = [&store](const std::string& p, const std::string& n) { return store.count(p + "/" + n) > 0; };
+  auto save = [&store, &refuse](const std::string& p, const std::string& n, const std::string& t) {
+    if (refuse) return false;
+    store[p + "/" + n] = t;
+    return true;
+  };
+  nimbus::orch::Scratchpad sp;
+  (void)sp.setActiveTask("ship the release");
+  const std::string md = tx::scratchpadExport(sp);
+  TEST_ASSERT_TRUE(tx::exportInto(tx::kScratchpadExportPath, std::string(), exists, save) == tx::ExportOutcome::Empty);
+  refuse = true;
+  TEST_ASSERT_TRUE(tx::exportInto(tx::kScratchpadExportPath, md, exists, save) == tx::ExportOutcome::Refused);
+  TEST_ASSERT_TRUE(store.empty());
+  refuse = false;
+  TEST_ASSERT_TRUE(tx::exportInto(tx::kScratchpadExportPath, md, exists, save) == tx::ExportOutcome::Saved);
+  TEST_ASSERT_EQUAL_STRING(md.c_str(), store["export-pre-v2/scratchpad.md"].c_str());
+  store["export-pre-v2/scratchpad.md"] = "the owner's edit";
+  TEST_ASSERT_TRUE(tx::exportInto(tx::kScratchpadExportPath, md, exists, save) == tx::ExportOutcome::AlreadyThere);
+  TEST_ASSERT_EQUAL_STRING("the owner's edit", store["export-pre-v2/scratchpad.md"].c_str());
+  std::string web, mig;
+  for (const auto& pr : {std::make_pair("src/net/web_memory.cpp", &web), std::make_pair("src/agent/migrate_device.cpp", &mig)})
+    if (FILE* fp = std::fopen(pr.first, "rb")) {
+      char buf[4096];
+      size_t n = 0;
+      while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) pr.second->append(buf, n);
+      std::fclose(fp);
+    }
+  const size_t post = web.find("void handleScratchPost(AsyncWebServerRequest* r) {");
+  TEST_ASSERT_TRUE(post != std::string::npos);
+  const size_t e2 = web.find("#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2", post);
+  const size_t gone = web.find("sendJson(r, 410,", post);
+  TEST_ASSERT_TRUE(e2 != std::string::npos && gone != std::string::npos && gone > e2 && gone - post < 600);
+  TEST_ASSERT_TRUE(mig.find("tx::exportInto(") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_old_history_imports_once_and_an_early_row_is_answerable);
@@ -1252,6 +1294,7 @@ int main(int, char**) {
   RUN_TEST(test_an_active_rule_worded_as_a_retired_one_still_carries_the_changes);
   RUN_TEST(test_the_updater_leaves_an_engine_two_image_on_its_version);
   RUN_TEST(test_the_scratchpad_and_open_questions_export_into_export_pre_v2);
+  RUN_TEST(test_the_scratchpad_export_lands_as_its_file_and_the_editor_answers_410);
   RUN_TEST(test_the_pre_v2_export_is_once_across_boots);
   return UNITY_END();
 }

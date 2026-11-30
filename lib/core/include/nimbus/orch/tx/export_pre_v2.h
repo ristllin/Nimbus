@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,21 @@ inline constexpr char kExportPreV2MarkerPath[] = "/data/export_pre_v2.done";
 enum class ExportOutcome { Empty, AlreadyThere, Saved, Refused };
 inline bool exportComplete(ExportOutcome scratchpad, ExportOutcome openQuestions) {
   return scratchpad != ExportOutcome::Refused && openQuestions != ExportOutcome::Refused;
+}
+
+// E2-Z17 (G83): one export into the file store, as the device does it (migrate_device.cpp exportOne): `path` is
+// project/name; nothing to export is Empty, a file already there is never written over (AlreadyThere), else the
+// whole text is saved (Saved) or the store refused it (Refused, tried again at the next boot).
+inline ExportOutcome exportInto(const char* path, const std::string& text,
+                                const std::function<bool(const std::string& project, const std::string& name)>& exists,
+                                const std::function<bool(const std::string& project, const std::string& name,
+                                                         const std::string& text)>& save) {
+  if (text.empty()) return ExportOutcome::Empty;
+  const std::string p(path);
+  const size_t slash = p.find('/');
+  const std::string project = p.substr(0, slash), name = p.substr(slash + 1);
+  if (exists(project, name)) return ExportOutcome::AlreadyThere;
+  return save(project, name, text) ? ExportOutcome::Saved : ExportOutcome::Refused;
 }
 
 // "" for an empty scratchpad.

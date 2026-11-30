@@ -118,21 +118,19 @@ bool putBackFoldRecord(const std::string& chatId, const std::string& blob, size_
 // done, so neither Erase Storage nor a deleted export brings them back; a refused save is told in the
 // log and tried again at the next boot. The earlier engine's own files are only read.
 tx::ExportOutcome exportOne(const char* path, const std::string& text) {
-  if (text.empty()) return tx::ExportOutcome::Empty;
-  const std::string p(path);
-  const size_t slash = p.find('/');
-  const std::string project = p.substr(0, slash), name = p.substr(slash + 1);
-  {
-    memory::Lock lk;
-    if (memory::dataFs().exists(files::absPath(project, name).c_str())) return tx::ExportOutcome::AlreadyThere;
-  }
   std::string err;
-  if (files::saveText(project, name, text, err)) {
-    alogf("e2: import: the earlier engine's %s was exported (%u B)", path, (unsigned)text.size());
-    return tx::ExportOutcome::Saved;
-  }
-  alogf("e2: import: the earlier engine's %s was not exported (%s)", path, err.c_str());
-  return tx::ExportOutcome::Refused;
+  const tx::ExportOutcome o = tx::exportInto(
+      path, text,
+      [](const std::string& project, const std::string& name) {
+        memory::Lock lk;
+        return memory::dataFs().exists(files::absPath(project, name).c_str());
+      },
+      [&err](const std::string& project, const std::string& name, const std::string& t) {
+        return files::saveText(project, name, t, err);
+      });
+  if (o == tx::ExportOutcome::Saved) alogf("e2: import: the earlier engine's %s was exported (%u B)", path, (unsigned)text.size());
+  if (o == tx::ExportOutcome::Refused) alogf("e2: import: the earlier engine's %s was not exported (%s)", path, err.c_str());
+  return o;
 }
 
 void exportEarlierNotesOnce() {
