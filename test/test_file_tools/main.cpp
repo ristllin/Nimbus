@@ -1386,6 +1386,14 @@ void test_tail_totals_and_a_one_megabyte_edit() {
   TEST_ASSERT_FALSE(rig.call("read_file", R"({"path":"logs/day.csv","tail":2,"offset":3})").success);
   const ToolResult l = rig.call("list_files", "{}", kOwner);
   TEST_ASSERT_TRUE_MESSAGE(l.output.find("more: 0; total 1 files, 20 B") != std::string::npos, l.output.c_str());
+  // E2-Z21 (G95): the owner sees the store's free space against its size (engine 1 showed the card's storage);
+  // a member sees only their own use against their limit.
+  uint64_t cap = 0;
+  TEST_ASSERT_TRUE(rig.io.locked([&] { cap = rig.io.index().limits().maxTotalBytes; }));
+  const std::string free = "; free " + std::to_string(cap - 20) + " of " + std::to_string(cap) + " B";
+  TEST_ASSERT_TRUE_MESSAGE(l.output.find(free) != std::string::npos, l.output.c_str());
+  const ToolResult m = rig.call("list_files", "{}", kMemberA);
+  TEST_ASSERT_TRUE_MESSAGE(m.success && m.output.find("; free ") == std::string::npos, m.output.c_str());
   FileToolsConfig c;
   TEST_ASSERT_EQUAL(1048576, (int)c.editMax);
   Rig big;

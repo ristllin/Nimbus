@@ -82,6 +82,7 @@ const char kTimeUnknown[] = "time?";
 // E2-Z8 G95: list_files' totals (every file it matched, not only the page), and the person's limit.
 const char kTotals[] = "; total {} files, {} B";
 const char kYourLimit[] = "; yours {} of {} B";
+const char kStoreFree[] = "; free {} of {} B";   // E2-Z21 (G95): the owner's store, as engine 1 showed it
 const char kTailOffset[] = "tail with offset: one of the two";
 }  // namespace tool_results
 }  // namespace texts
@@ -1090,7 +1091,13 @@ std::string listTotals(const std::vector<Listed>& files, const Principal& who, F
   for (const Listed& l : files) bytes += l.bytes;
   std::string out = fill(R::kTotals, {num(files.size()), num(bytes)});
   const Quota q = effectiveQuota(who.role, who.quota);
-  if (who.owner || !q.maxBytes) return out;
+  if (who.owner) {   // E2-Z21 (G95): the owner sees the store's free space against its size
+    uint64_t used = 0, cap = 0;
+    if (io.locked([&] { used = io.index().totalBytes(), cap = io.index().limits().maxTotalBytes; }))
+      out += fill(R::kStoreFree, {num(cap > used ? cap - used : 0), num(cap)});
+    return out;
+  }
+  if (!q.maxBytes) return out;
   uint64_t mine = 0;
   if (io.locked([&] { mine = io.index().bytesFor(who.ns); })) out += fill(R::kYourLimit, {num(mine), num(q.maxBytes)});
   return out;

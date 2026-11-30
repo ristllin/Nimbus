@@ -1907,3 +1907,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z17
 - prd: section 4 (tool results), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
 - why: as PC-0471: edit_file's unknown-argument error lists the arguments it reads, now count among them (the word "count" in orch_file_tools.cpp kEditArgs). Red scenario: test_file_tools test_edit_file_count_replaces_the_first_n.
+
+### PC-0485: list_files tells the owner the store's free space (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 9983 -> 10000
+- sha8: 11493f14 -> 4c2278cd
+- lane: E2-Z21
+- prd: section 4 (tool results), ruling 130 (parity with the released engine), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
+- why: the closure re-check's G95 leftover: engine 1's file listing showed the card's storage; engine 2's list_files gave the owner only the count and bytes it matched. The owner's listing now ends "; free <B> of <B> B" (the store's quota less its use, the same figures on the device and hosted); a member still sees only their own use against their limit. A fact, no order. Red scenario: test_file_tools test_tail_totals_and_a_one_megabyte_edit.
