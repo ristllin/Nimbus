@@ -919,8 +919,9 @@ static void test_the_schedule_description_tells_a_reminder_from_a_wakeup_as_the_
   const std::string text = d->description;
   TEST_ASSERT_TRUE_MESSAGE(text.find("A reminder sends its text as written") != std::string::npos, text.c_str());
   TEST_ASSERT_TRUE_MESSAGE(text.find("what the person asked to be told") != std::string::npos, text.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(text.find("as your own task") != std::string::npos, text.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(text.find("sends what it finds here") != std::string::npos, text.c_str());
+  // E2-Z8 (G07, lane E2-Z5): a wakeup is the assistant's own turn in this chat, with its conversation.
+  TEST_ASSERT_TRUE_MESSAGE(text.find("as your own turn in this chat") != std::string::npos, text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(text.find("and answers here") != std::string::npos, text.c_str());
   TEST_ASSERT_TRUE_MESSAGE(text.find("without this chat") == std::string::npos, text.c_str());
   TEST_ASSERT_TRUE(text.size() <= 240);
 }
