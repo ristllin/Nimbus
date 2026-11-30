@@ -53,7 +53,11 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
   pins("src/agent/store.cpp", {"solide::memory::getInt(tx::kNvsMaxRounds, 0)", "return tx::clampSettings(s);",
                                "if (field == tx::kSettingHardTimeS) return putInt(tx::kNvsHardTimeS"});
   pins("src/net/webui.cpp", {"add(\"orchLoop\",", "add(\"loopDeadline\",", "add(\"compactKB\",",
-                             "JsonArray rows = d[\"e2\"].to<JsonArray>();", "agent::store::setE2Setting(n, (int32_t)v.toInt())"});
+                             // E2-Z16: the rows come from the helper nimbusd shares (orch/e2_settings_rows.h)
+                             "nimbus::orch::e2SettingRows(d[\"e2\"].to<JsonArray>(), e);",
+                             "agent::store::setE2Setting(n, (int32_t)v.toInt())"});
+  pins("lib/core/include/nimbus/orch/e2_settings_rows.h", {"ArduinoJson::JsonArray a = rows.add<ArduinoJson::JsonArray>();",
+                                                           "row(tx::kSettingHardTimeS,"});
   pins("include/web/ui_js.h", {"if(d.e2)d.e2.forEach(r=>set(r[0],r[4]));", "document.querySelectorAll('[data-e2]')"});
 }
 
