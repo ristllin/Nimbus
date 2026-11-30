@@ -1252,7 +1252,7 @@ class Engine2Host {
     // The notes' origin and the schedule's call context on every call; search and view read the turn's
     // own conversation. Lane E2-P-HOST2: a call that read outside content (web_search; a read of inbox/ or
     // agents/, or of another person's file: the device's rule) taints the turn.
-    plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return inChatFire_ ? fireFacts_.hops : (uint8_t)0; }) : notes_.dispatch();
+    plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return fireHops(); }) : notes_.dispatch();
     d.turnTool = [this, inner](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& out) {
       if (history_.answer(c, t, out)) return true;
       out = inner(c, t);
@@ -1339,6 +1339,7 @@ class Engine2Host {
     sent_.push_back(part);
     return true;
   }
+  uint8_t fireHops() const { return inChatFire_ ? fireFacts_.hops : (uint8_t)0; }   // E2-Z16: the wake-up turn's hop
   bool telegramTurn() const { return o_.turnProgress && !curChat_.empty() && curChat_ != o_.chatId; }
 
   // The skill store's files: <data>/mem/skills/<id>/SKILL.md (chatSkillsOf keeps the approved ones).
