@@ -743,8 +743,8 @@ def test_real_tree_required_envs_are_baseline_envs():
 
     assert set(run_gate.E2_REQUIRED) == {"esp32s3-cyd-e2", "esp32s3-e2", "test-e2"}
     assert set(run_gate.E2_REQUIRED) <= set(row["required_envs"])
-    # The way-back -e1 rows are recorded at the orchestrator's next --record-baseline (lane E2-Z11).
-    assert {e for e in gate.PRODUCT_ENVS if not e.endswith("-e1")} <= set(row["envs"])
+    # Every product image has a row, the way-back -e1 images included (recorded by lane E2-Z20, G112).
+    assert set(gate.PRODUCT_ENVS) <= set(row["envs"])
 
 
 # --- the table and the lane read from the branch ----------------------------------------
