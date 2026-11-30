@@ -90,10 +90,11 @@ void registerSchedule(orch::ToolRegistry& reg, orch::notes::OriginFn origin, Cha
       origin ? std::move(origin) : orch::notes::OriginFn([] { return orch::notes::Origin::Unattended; });
   reg.add(
       "schedule", decl->description,
-      [from, chat, hops](ArduinoJson::JsonObjectConst args, const orch::Principal&) {
+      [from, chat, hops](ArduinoJson::JsonObjectConst args, const orch::Principal& p) {
         const PsramFirstScope psram;
         sch::CallCtx ctx;
         ctx.origin = from();
+        ctx.ownerTurn = p.owner;   // E2-Z15 item 8: the owner's own turn may aim at another allowed chat
         ctx.chatId = chat ? chat() : std::string();
         ctx.hops = hops ? hops() : 0;   // G07: a wake-up's turn sets its next hop
         return sch::call(deviceHost(), args, ctx);   // a refused allocation is its error result

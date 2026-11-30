@@ -1088,6 +1088,27 @@ void test_an_entry_may_target_an_allowed_chat_on_the_owners_word_and_lists_its_l
   TEST_ASSERT_TRUE_MESSAGE(contains(list.output, "(last fail: no card)"), list.output.c_str());
 }
 
+// E2-Z15 item 8: on the device the owner's turn sets ownerTurn (not owner, which is /remind's): an other-chat
+// create succeeds, and the routine the assistant made still waits for the owner's approval.
+void test_the_owners_turn_aims_at_another_chat_and_the_routine_still_waits() {
+  struct AllowHost : MemHost {
+    bool chatAllowed(const std::string& c) override { return c == "2002"; }
+  } h;
+  JsonDocument d;
+  sch::CallCtx ctx;
+  ctx.origin = notes::Origin::Attended;
+  ctx.chatId = "1001";
+  ctx.ownerTurn = true;
+  deserializeJson(d, R"({"op":"create","kind":"routine","every":"daily 07:00","text":"brief","chat":"2002"})");
+  const ToolResult ok = sch::call(h, d.as<JsonObjectConst>(), ctx);
+  TEST_ASSERT_TRUE_MESSAGE(ok.success, ok.error.c_str());
+  TEST_ASSERT_EQUAL_STRING("2002", h.loops[0].chatId.c_str());
+  TEST_ASSERT_FALSE(h.loops[0].approved);
+  ctx.ownerTurn = false;
+  deserializeJson(d, R"({"op":"create","kind":"routine","every":"daily 08:00","text":"brief","chat":"2002"})");
+  TEST_ASSERT_FALSE(sch::call(h, d.as<JsonObjectConst>(), ctx).success);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_loops_json_written_by_the_tool_is_v511_bytes);
@@ -1112,6 +1133,7 @@ int main(int, char**) {
   RUN_TEST(test_a_routine_fire_keeps_the_routine_ceiling);
   RUN_TEST(test_a_refused_allocation_is_an_error_result_and_changes_nothing);
   RUN_TEST(test_an_entry_may_target_an_allowed_chat_on_the_owners_word_and_lists_its_last_result);
+  RUN_TEST(test_the_owners_turn_aims_at_another_chat_and_the_routine_still_waits);
   RUN_TEST(test_an_unreadable_sidecar_is_never_rewritten_and_never_guessed_past);
   RUN_TEST(test_a_new_entry_never_inherits_an_orphan_with_its_id);
   RUN_TEST(test_update_arguments_of_the_wrong_type_or_word_are_refused);

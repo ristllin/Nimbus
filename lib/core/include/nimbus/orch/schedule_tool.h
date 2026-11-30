@@ -126,6 +126,9 @@ struct CallCtx {
   // The owner's own command (/remind, lane E2-SCHED): the record is createdBy Owner and approved,
   // as engine 1's /remind makes it. Only an attended call may set it.
   bool owner = false;
+  // E2-Z15 item 8: the turn is the owner's own message (the principal is the owner's). With an attended origin
+  // it may aim an entry at another allowed chat; it does not make the record the owner's (createdBy, approval).
+  bool ownerTurn = false;
   // G07: the hop of the wake-up turn that calls (UnattendedFacts::hops; 0 outside one). An unattended
   // turn may set a wake-up only from a wake-up's own turn, below kMaxWakeHops and with no outside content.
   uint8_t hops = 0;

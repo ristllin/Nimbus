@@ -325,8 +325,9 @@ struct Call {
     l.id = host.newId(*live);
     setText(l, text);
     const bool byOwner = ctx.owner && ctx.origin == notes::Origin::Attended;
+    const bool chatByOwner = (ctx.owner || ctx.ownerTurn) && ctx.origin == notes::Origin::Attended;   // E2-Z15 item 8
     std::string chatRefused;
-    l.chatId = targetChat(byOwner, chatRefused);
+    l.chatId = targetChat(chatByOwner, chatRefused);
     if (!chatRefused.empty()) return void(out = ToolResult::fail(chatRefused));
     l.createdBy = byOwner ? CreatedBy::Owner : CreatedBy::Agent;
     const std::string bad = once ? setWhen(l, str(a, kWhen)) : setEvery(l, str(a, kEvery));

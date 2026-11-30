@@ -119,7 +119,7 @@ void test_g100_compact_acknowledges_first() {
 // G86: engine 1's head-switch guard reaches engine 2's device_control (the guard itself: test_harness_apply),
 // and an accepted switch carries the fitness note.
 void test_g86_the_head_switch_guard_and_the_fit_note() {
-  pins("src/agent/tools_plain_device.cpp", {"d.headHost = [] { return std::string(store::orchHost().c_str()); };",
+  pins("src/agent/tools_plain_device.cpp", {"d.headHost = [] { return std::string(store::resolvedOrchHost().c_str()); };",
                                             "nimbus::orch::parkPause(p, nimbus::orch::PaidSeam::Chat, (uint32_t)millis(), false);",
                                             "d.ownerMessage = [] { return orchestrator::turnOwnerMessage(); };"});
   pins("src/agent/tools_plain_device.h", {"providers::modelFitNote(head.substr(0, slash), head.substr(slash + 1));"});

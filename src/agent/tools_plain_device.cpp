@@ -28,7 +28,7 @@ DeviceApplyDeps controlDeps() {
   orchestrator::fillDeviceApplyDeps(d);
   d.ttsEnabled = store::ttsEnabled();
   // G86 (E2-Z8): engine 1's head-switch guard (headPauseFor): a held head moves only on the owner's word.
-  d.headHost = [] { return std::string(store::orchHost().c_str()); };
+  d.headHost = [] { return std::string(store::resolvedOrchHost().c_str()); };   // E2-Z15 item 7: the head that runs
   d.headPause = [](const std::string& p) {
     nimbus::orch::HeadPause hp = nimbus::orch::parkPause(p, nimbus::orch::PaidSeam::Chat, (uint32_t)millis(), false);
     hp.overBudget = store::providerOverBudget(String(p.c_str()));
