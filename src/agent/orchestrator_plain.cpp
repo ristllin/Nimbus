@@ -984,6 +984,12 @@ uint64_t rowNumber(const String& id) {
 // E2-P-TOOLS: the head setting written by engine 1's executor, the chat told which model answers
 // now), an install through the hook the web route set, a restart.
 nimbus::orch::Principal chatPrincipal(const std::string& chatId);
+// G42 (E2-Z17): the needs-you state's rule (plain/cues.h AskCue) over the common half's emitAsk and clearAsk.
+const plain::AskCue& askCue() {
+  static const plain::AskCue c{[] { emitAsk(); }, [] { clearAsk(); }};
+  return c;
+}
+
 void runDeferred(const plain::DeferredEffects& d, const String& chatId) {
   if (!d.mask) return;
   if (d.has(plain::Deferred::HeadSwitch)) {
@@ -994,9 +1000,7 @@ void runDeferred(const plain::DeferredEffects& d, const String& chatId) {
     else sayInstead(chatId, kHeadNotSwitchedLine);   // E2-REP1: the truth, never a switch that did not happen
   }
   // G42: a question the turn sent and waits on raises the needs-you state (engine 1's owner-only gate).
-  if (d.has(plain::Deferred::Ask) &&
-      nimbus::orch::actionAllowed("turn.ask", nimbus::orch::actionCaller(chatPrincipal(chatId.c_str()), inScheduledTurn())))
-    emitAsk();
+  (void)askCue().afterTurn(d, chatPrincipal(chatId.c_str()), inScheduledTurn());   // E2-Z17: plain/cues.h AskCue
   if (d.has(plain::Deferred::Install) && s_otaInstallHook) alogf("e2: install: %s", s_otaInstallHook().c_str());
   if (d.has(plain::Deferred::Restart)) {
     alog("e2: restart asked by the turn");
@@ -2625,7 +2629,7 @@ nimbus::orch::OwnerMessage turnOwnerMessage() {
 
 void handleMessage(const String& text, const String& fromName, const String& chatId) {
   carryFlashOnce();   // E2-Z15 item 12: a message before the first pump pass
-  clearAsk();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
+  askCue().onMessage();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
   // Hold-to-talk (CUM-456): a voice message counts as finished once its reply went out.
   const bool voice = chatId == "voice";
   if (voice) {

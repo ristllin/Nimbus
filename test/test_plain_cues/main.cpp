@@ -66,11 +66,34 @@ void test_the_device_seams_fire_the_three_cues() {
   TEST_ASSERT_TRUE(has(notes, "::sfx::fire(nimbus::sfx::Ev::MemSaved);"));
 }
 
+// E2-Z17 (G42): an owner's turn that asked raises one needs-you ask (engine 1's turn.ask row, Owner), a member's
+// raises none, and the owner's next message clears it; the device routes its emitAsk and clearAsk through this rule.
+static void test_the_needs_you_ask_is_the_owners_and_his_next_message_clears_it() {
+  int raised = 0, cleared = 0;
+  const plain::AskCue cue{[&] { ++raised; }, [&] { ++cleared; }};
+  plain::DeferredEffects asked;
+  asked.mask = (uint8_t)(1u << static_cast<uint8_t>(plain::Deferred::Ask));
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  const nimbus::orch::Principal member = nimbus::orch::principalForRole("2002", nimbus::orch::Role::User);
+  TEST_ASSERT_FALSE(cue.afterTurn(plain::DeferredEffects{}, owner, false));   // no ask in the turn
+  TEST_ASSERT_TRUE(cue.afterTurn(asked, owner, false));
+  TEST_ASSERT_EQUAL(1, raised);
+  TEST_ASSERT_FALSE(cue.afterTurn(asked, member, false));
+  TEST_ASSERT_EQUAL(1, raised);
+  cue.onMessage();
+  TEST_ASSERT_EQUAL(1, cleared);
+  const std::string seam = source("src/agent/orchestrator_plain.cpp");
+  TEST_ASSERT_TRUE(seam.find("(void)askCue().afterTurn(d, chatPrincipal(chatId.c_str()), inScheduledTurn());") != std::string::npos);
+  TEST_ASSERT_TRUE(seam.find("askCue().onMessage();   // G42") != std::string::npos);
+  TEST_ASSERT_TRUE(seam.find("static const plain::AskCue c{[] { emitAsk(); }, [] { clearAsk(); }};") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_turn_start_is_for_a_persons_turn_only);
   RUN_TEST(test_reply_sent_needs_a_delivered_reply_with_text);
   RUN_TEST(test_memory_saved_is_a_note_stored_now);
   RUN_TEST(test_the_device_seams_fire_the_three_cues);
+  RUN_TEST(test_the_needs_you_ask_is_the_owners_and_his_next_message_clears_it);
   return UNITY_END();
 }
