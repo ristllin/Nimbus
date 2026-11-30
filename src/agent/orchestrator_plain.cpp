@@ -686,6 +686,20 @@ bool settingsSame(const plain::ChatBindingConfig& c) {
          c.profile == ownerProfile();
 }
 
+bool sayInstead(const String& chatId, const char* line);   // below
+
+// E2-Z24 (review item 15): the no-tier case of residentFor (plain::noTierResident).
+plain::ChatBinding* noTierResident(const String& chatId, bool same, bool& keep) {
+  static bool changeTold = false;
+  const plain::NoTierResident r = plain::noTierResident(same, !keep, changeTold);
+  alogf("e2: chat %s: no storage this boot; the RAM-only binding of %s %s", chatId.c_str(), s_chat->config().chatId.c_str(),
+        r.serve ? "serves it" : "refuses it");
+  keep = true;
+  if (!r.serve) return s_noStartWhy = r.line, nullptr;
+  if (r.line) changeTold = true, (void)sayInstead(chatId, r.line);
+  return s_chat.get();
+}
+
 plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& head, nimbus::orch::Role role, bool& keep) {
   keep = false;
   if (!s_chat) return nullptr;
@@ -696,9 +710,11 @@ plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& hea
          c.host == head.endpoint.host && c.dialect == head.dialect &&   // P7: an unread number keeps the resident
          settingsSame(c);                                              // G58, G59
   if (keep) return s_chat.get();
-  // E2-Z15: reload() writes the items held in RAM first and answers false while any is left; with no tier at all
-  // (no card, no flash) the conversation lives only in this binding, so it is kept the same way (ruling 81).
-  if (noTier() || !s_chat->reload()) {
+  // E2-Z24 (review item 15): with no tier at all (no card, no flash) the conversation lives only in this binding:
+  // kept for its chat (a new head or settings told once to wait for a restart), another chat refused truly.
+  if (noTier()) return noTierResident(chatId, same, keep);
+  // E2-Z15: reload() writes the items held in RAM first and answers false while any is left (ruling 81).
+  if (!s_chat->reload()) {
     alogf("e2: chat %s keeps its RAM-only binding until the card is back", c.chatId.c_str());
     keep = true;
     if (!same) s_noStartWhy = s_chat->elsewhereLine();   // E2-FIX3, E2-FIX5: the true cause, never a restart
@@ -1841,6 +1857,8 @@ void noteCompaction(plain::ChatBinding& b, const String& chatId, const plain::St
 // E2-Z15 item 10 (person-facing, PC-0466): /compact's lines: said only when the run really starts, or why not.
 constexpr const char* kCompactStartedLine = "Compacting this conversation now.";
 constexpr const char* kCompactBusyLine = "A summary of this conversation is already running; its answer follows.";
+// E2-Z24: eight chats already waiting (engine 1's words for its own full summary queue, person-facing).
+constexpr const char* kCompactQueueFullLine = "Other summaries are waiting. Try again in a few minutes.";
 constexpr const char* kCompactUnloadedLine =
     "This conversation is not loaded from storage yet, so it cannot be summarized now. Try again in a minute.";
 
@@ -1865,22 +1883,24 @@ bool compactChatWith(const String& chatId, bool acknowledge) {
 // E2-Z17 (G100): /compact is staged as engine 1's manual summary is: the command says it started and returns at
 // once, and the summary runs from the next pump pass (drainStagedCompact), never inside the command; the driver's
 // own line follows when it is done. One staged at a time; a chat not loaded is told so and nothing is staged.
-std::string s_compactStaged;   // tg_poll only
+// E2-Z24 (review item 14): one staged per chat, chats in the order they asked (plain::CompactQueue): another chat's
+// /compact waits its turn; only the same chat's second /compact is told its summary is already running.
+plain::CompactQueue s_compactStaged;   // tg_poll only
 
 bool compactChat(const String& chatId) {   // /compact
   plain::ChatBinding* b = bindingFor(chatId);
   if (!b) return false;
   if (b->unloaded()) return sayInstead(chatId, kCompactUnloadedLine), true;
-  if (!s_compactStaged.empty()) return sayInstead(chatId, kCompactBusyLine), true;
-  s_compactStaged = chatId.c_str();
+  const plain::CompactQueue::Stage st = s_compactStaged.stage(chatId.c_str());
+  if (st == plain::CompactQueue::Stage::Already) return sayInstead(chatId, kCompactBusyLine), true;
+  if (st == plain::CompactQueue::Stage::Full) return sayInstead(chatId, kCompactQueueFullLine), true;
   (void)sayInstead(chatId, kCompactStartedLine);
   return true;
 }
 
 void drainStagedCompact() {
   if (s_compactStaged.empty() || s_inTurn.load(std::memory_order_relaxed)) return;
-  const String chat(s_compactStaged.c_str());
-  s_compactStaged.clear();
+  const String chat(s_compactStaged.take().c_str());   // one chat a pass
   (void)compactChatWith(chat, true);
 }
 

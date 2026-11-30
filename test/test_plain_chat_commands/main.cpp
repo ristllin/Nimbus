@@ -463,6 +463,20 @@ static void test_the_owner_edits_a_note_from_the_rules_page() {
   TEST_ASSERT_TRUE(reply.find("Not changed") == 0);
 }
 
+// E2-Z24 (review item 14): /compact staged for "web", then for the owner's chat: the owner's chat is staged too (not
+// told the web chat's summary is its own); the same chat twice is "already"; the pump takes them in order.
+static void test_a_second_chats_compact_waits_its_turn() {
+  plain::CompactQueue q;
+  TEST_ASSERT_TRUE(q.stage("web") == plain::CompactQueue::Stage::Staged);
+  TEST_ASSERT_TRUE(q.stage("1001") == plain::CompactQueue::Stage::Staged);
+  TEST_ASSERT_TRUE(q.stage("web") == plain::CompactQueue::Stage::Already);
+  TEST_ASSERT_EQUAL_STRING("web", q.take().c_str());
+  TEST_ASSERT_EQUAL_STRING("1001", q.take().c_str());
+  TEST_ASSERT_TRUE(q.empty());
+  for (size_t i = 0; i < plain::CompactQueue::kMax; ++i) TEST_ASSERT_TRUE(q.stage(std::to_string(i)) == plain::CompactQueue::Stage::Staged);
+  TEST_ASSERT_TRUE(q.stage("one more") == plain::CompactQueue::Stage::Full);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_verb_of_the_table_has_its_route);
@@ -479,5 +493,6 @@ int main(int, char**) {
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
   RUN_TEST(test_the_owner_lists_and_removes_his_notes);
   RUN_TEST(test_the_owner_edits_a_note_from_the_rules_page);
+  RUN_TEST(test_a_second_chats_compact_waits_its_turn);
   return UNITY_END();
 }

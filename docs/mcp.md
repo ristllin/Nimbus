@@ -34,7 +34,7 @@ existing client knows stay as aliases and run the new tool with the same rules: 
 `skill.list`. `memory.search` (`query`) searches the memories this connection saved, as before. The device
 answers the other old names itself, for this connection's own namespace: `files.search` (`query`, `project`)
 searches the text of saved files, `skill.get` (`id`) returns an approved skill's text, and `memory.episodic` and
-`memory.archive` (`search` or `list`) read the history and the archived memories as before. Changes are never
+`memory.archive` (`search` or `list`, engine 1's arguments: `text`, `since_hours` and the rest) read the history and the archived memories as before. Changes are never
 made by the LAN client on its own: `memory.write` (`content`) becomes a note held for the owner's approval, and so
 do `memory.update` (`id`, `content`), `memory.pin` (`id`, `action` pin, unpin or delete) and a `memory.archive`
 restore, each held as a note that names the change. Held notes show on the Rules page and in `/prefs`, and take

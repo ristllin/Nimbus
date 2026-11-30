@@ -3734,6 +3734,29 @@ static void test_e2z17_g61_no_card_keeps_the_conversation_on_flash() {
   TEST_ASSERT_TRUE(dev.card.files.empty());   // nothing went to the (absent) card
 }
 
+// E2-Z24 (review item 15): with no storage at all this boot, the resident binding keeps its chat; another chat is
+// refused with the no-storage line (not the card's), and a new model or settings are said once to wait for a restart.
+static void test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason() {
+  plain::NoTierResident other = plain::noTierResident(false, false, false);
+  TEST_ASSERT_FALSE(other.serve);
+  TEST_ASSERT_EQUAL_STRING(plain::kHeldNoStorageLine, other.line);
+  TEST_ASSERT_FALSE(has(other.line, "card"));
+  plain::NoTierResident change = plain::noTierResident(true, true, false);
+  TEST_ASSERT_TRUE(change.serve);
+  TEST_ASSERT_EQUAL_STRING(plain::kNoStorageChangeLine, change.line);
+  TEST_ASSERT_NULL(plain::noTierResident(true, true, true).line);   // told once
+  TEST_ASSERT_NULL(plain::noTierResident(true, false, false).line);
+  // The device takes this path before reload() (source pin: device-only code).
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(has(src, "if (noTier()) return noTierResident(chatId, same, keep);"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3837,5 +3860,6 @@ int main(int, char**) {
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
   RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
   RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
+  RUN_TEST(test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason);
   return UNITY_END();
 }

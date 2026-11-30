@@ -59,8 +59,9 @@ const LocalRow kLocalRows[] = {
     {"files.search", "Search the content of saved text documents for words; optional project scopes it.",
      R"({"type":"object","properties":{"query":{"type":"string"},"project":{"type":"string"}},"required":["query"]})"},
     {"skill.get", "Read a skill by id.", R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})"},
+    // E2-Z24 (review item 9): engine 1's own arguments, the ones its handler (doEpisodic) reads.
     {"memory.episodic", "Search the conversation history.",
-     R"({"type":"object","properties":{"query":{"type":"string"},"days":{"type":"integer"}}})"},
+     R"({"type":"object","properties":{"text":{"type":"string"},"session":{"type":"string"},"kind":{"type":"string"},"limit":{"type":"integer"},"since_hours":{"type":"number"},"before_hours":{"type":"number"},"before":{"type":"string"}}})"},
     {"memory.archive", "Search or list archived memories; a restore is held for the owner's approval.",
      R"({"type":"object","properties":{"action":{"type":"string","enum":["search","list","restore"]},"query":{"type":"string"},"id":{"type":"string"}}})"},
     {"memory.update", "Ask to change a memory by id; held for the owner's approval.",
@@ -199,7 +200,17 @@ bool engine1Read(const std::string& name, ArduinoJson::JsonObjectConst a, const 
   const bool restore = std::string(a["action"] | "") == "restore";
   if ((name == "memory.episodic" || (name == "memory.archive" && !restore)) && l.readMemory) {
     std::string args;
-    serializeJson(a, args);
+    ArduinoJson::JsonDocument mapped;   // E2-Z24 (review item 9): the E2-Z21 listing's query and days, as engine 1's
+    mapped.set(a);
+    if (name == "memory.episodic" && a["query"].is<const char*>() && !a["text"].is<const char*>()) {
+      mapped["text"] = a["query"];
+      mapped.remove("query");
+    }
+    if (name == "memory.episodic" && a["days"].is<double>() && !a["since_hours"].is<double>()) {
+      mapped["since_hours"] = a["days"].as<double>() * 24;
+      mapped.remove("days");
+    }
+    serializeJson(mapped, args);
     return text = l.readMemory(name, args, failed), true;
   }
   return false;

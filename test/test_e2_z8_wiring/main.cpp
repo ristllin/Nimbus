@@ -142,7 +142,7 @@ void test_g100_compact_acknowledges_first() {
   const size_t d = src.find("void drainStagedCompact() {");
   TEST_ASSERT_TRUE(c != std::string::npos && d != std::string::npos);
   const std::string body = src.substr(c, d - c);
-  TEST_ASSERT_TRUE(has(body, "s_compactStaged = chatId.c_str();"));
+  TEST_ASSERT_TRUE(has(body, "s_compactStaged.stage(chatId.c_str());"));   // E2-Z24: a queue, one per chat
   TEST_ASSERT_TRUE(has(body, "(void)sayInstead(chatId, kCompactStartedLine);"));
   TEST_ASSERT_FALSE(has(body, "compactNow"));
   pins(kSeam, {"drainStagedCompact();   // E2-Z17 G100", "(void)compactChatWith(chat, true);"});
@@ -196,7 +196,7 @@ void test_leftover_a_and_g54_on_the_device_pages_and_status() {
 // E2-Z15 item 2: a rebuild of the resident chat (settings, model, provider, role, the import) never drops items
 // held in RAM: reload() writes them first and answers false while any is left (test_plain_chat_binding test_e2z15_*).
 void test_z15_a_rebuild_asks_reload_first() {
-  pins(kSeam, {"if (noTier() || !s_chat->reload()) {", "!s_chat->unloaded() && s_chat->reload()) s_chat.reset();"});
+  pins(kSeam, {"if (!s_chat->reload()) {", "if (noTier()) return noTierResident(chatId, same, keep);", "!s_chat->unloaded() && s_chat->reload()) s_chat.reset();"});
 }
 
 // E2-Z15 item 12 (ruling 133): a card held from boot is no card for that boot (the conversation, the routines and a
@@ -316,6 +316,16 @@ static void test_z22_the_stores_rows_are_built_psram_first() {
         "PsramFirstScope psram;   // E2-Z22: the stored copy's strings in PSRAM"});
 }
 
+// E2-Z24 (review item 4, ruling 133 item 4): the no-card line says what a card fitted later does (what is in internal
+// memory moves to it), and the carry's line follows what happened: the card's conversation goes on, or, where the
+// card had none, the newest carried one does; a flash tier that sheds attachments says so.
+void test_z24_the_flash_lines_are_true() {
+  const std::string src = readFile(kSeam);
+  TEST_ASSERT_FALSE(has(src, "is not moved to it"));
+  pins(kSeam, {"fit one and restart, and what is in internal memory now moves", "The conversation already on the card goes on.",
+               "r.current ? kFlashCarriedCurrentLine : kFlashCarriedLine", "bulk != bulkSeen ? kFlashTierBulkLine"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -342,5 +352,6 @@ int main(int, char**) {
   RUN_TEST(test_z17_g97_web_search_is_gated_on_a_key);
   RUN_TEST(test_z17_b2_b5_erase_refusal_and_the_no_card_photo);
   RUN_TEST(test_z22_the_stores_rows_are_built_psram_first);
+  RUN_TEST(test_z24_the_flash_lines_are_true);
   return UNITY_END();
 }

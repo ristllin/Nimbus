@@ -220,6 +220,28 @@ inline std::string skillCommand(SkillStore& st, const std::string& args, bool se
 
 // ---- the held notes --------------------------------------------------------------------------
 // One held call as the owner reads it: "p1: set key [rule]: value (after outside content)".
+// E2-Z24 (review item 14): the chats whose /compact is staged, oldest first, each once: a second chat's /compact
+// waits its turn instead of being told the first chat's summary is its own. At most kMax chats (the device's
+// web chat and its Telegram chats); one more is refused with a true line by the caller.
+struct CompactQueue {
+  static constexpr size_t kMax = 8;
+  std::vector<std::string> chats;
+  enum class Stage { Staged, Already, Full };
+  Stage stage(const std::string& chat) {
+    if (std::find(chats.begin(), chats.end(), chat) != chats.end()) return Stage::Already;
+    if (chats.size() >= kMax) return Stage::Full;
+    chats.push_back(chat);
+    return Stage::Staged;
+  }
+  bool empty() const { return chats.empty(); }
+  std::string take() {
+    if (chats.empty()) return std::string();
+    std::string c = chats.front();
+    chats.erase(chats.begin());
+    return c;
+  }
+};
+
 inline std::string heldNoteLine(const nimbus::orch::notes::PendingNote& p) {
   std::string what = p.remove ? "remove " + p.note.key : "set " + nimbus::orch::notes::formatLine(p.note);
   return p.id + ": " + what + (p.why == "outside" ? " (after outside content)" : " (from a routine)");

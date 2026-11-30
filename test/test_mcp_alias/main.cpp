@@ -206,7 +206,8 @@ static void test_the_six_engine1_lan_names_read_or_are_held_for_the_owner() {
   TEST_ASSERT_TRUE(has(call("memory.archive", R"({"action":"list"})"), "read"));
   TEST_ASSERT_EQUAL(6, (int)ran.size());
   TEST_ASSERT_EQUAL_STRING("files tea in notes", ran[0].c_str());
-  TEST_ASSERT_EQUAL_STRING(R"(memory.episodic {"query":"tea","days":3})", ran[3].c_str());
+  // E2-Z24 (review item 9): the earlier listing's query and days reach the handler as engine 1's text and since_hours.
+  TEST_ASSERT_EQUAL_STRING(R"(memory.episodic {"text":"tea","since_hours":72})", ran[3].c_str());
   TEST_ASSERT_EQUAL_STRING(R"(memory.archive {"action":"list"})", ran[5].c_str());
   TEST_ASSERT_TRUE(has(call("memory.update", R"({"id":"m7","content":"tea is green"})"), "held for the owner"));
   TEST_ASSERT_TRUE(has(call("memory.pin", R"({"id":"m7","action":"delete"})"), "held for the owner"));
@@ -227,6 +228,29 @@ static void test_the_six_engine1_lan_names_read_or_are_held_for_the_owner() {
   TEST_ASSERT_FALSE(has(list, "\"memory.search\""));   // its hook is not set here
 }
 
+// E2-Z24 (review item 9): memory.episodic is listed with engine 1's arguments, and a text-filtered call reaches the
+// handler with them as sent (red before: the listing named query and days, which the handler never reads).
+static void test_memory_episodic_is_listed_and_called_with_engine1s_arguments() {
+  Lan l;
+  std::string got;
+  McpLocal local;
+  local.readMemory = [&](const std::string& name, const std::string& args, bool& failed) {
+    got = name + " " + args;
+    failed = false;
+    return std::string("1 row");
+  };
+  auto rpc = [&](const std::string& body) {
+    return mcpWithAliases(body, [&l](const std::string& b) { return l.reg.handleRpc(b, l.who); }, local);
+  };
+  (void)rpc(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memory.episodic","arguments":{"text":"dentist","since_hours":168}}})");
+  TEST_ASSERT_EQUAL_STRING(R"(memory.episodic {"text":"dentist","since_hours":168})", got.c_str());
+  const std::string list = rpc(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})");
+  const size_t at = list.find("\"memory.episodic\"");
+  TEST_ASSERT_TRUE(at != std::string::npos);
+  const std::string row = list.substr(at, list.find("}}}", at) - at);
+  TEST_ASSERT_TRUE_MESSAGE(has(row, "\"text\"") && has(row, "\"since_hours\"") && !has(row, "\"query\""), row.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_engine1_file_names_reach_the_engine2_tools);
@@ -236,5 +260,6 @@ int main(int, char**) {
   RUN_TEST(test_memory_search_and_a_held_memory_write_on_the_lan);
   RUN_TEST(test_every_engine1_lan_name_maps_or_says_it_is_not_available);
   RUN_TEST(test_the_six_engine1_lan_names_read_or_are_held_for_the_owner);
+  RUN_TEST(test_memory_episodic_is_listed_and_called_with_engine1s_arguments);
   return UNITY_END();
 }

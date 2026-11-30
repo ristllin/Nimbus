@@ -233,6 +233,28 @@ inline constexpr char kHeldWaitingLine[] =
 inline constexpr char kHeldImportingLine[] =
     "This chat cannot start yet: another conversation is kept in memory until its earlier history is "
     "imported. Send the message again in a minute.";
+// E2-Z24 (review item 15): no storage at all this boot (no card, internal flash not mounted): the one conversation
+// lives only in memory and ends at restart; another chat is refused with this, and a new head or settings take
+// effect only after a restart (dropping the binding would drop the conversation, ruling 81).
+inline constexpr char kHeldNoStorageLine[] =
+    "This chat cannot start: another conversation is kept in memory because this device has no storage this "
+    "boot; it ends at the next restart.";
+inline constexpr char kNoStorageChangeLine[] =
+    "This device has no storage this boot, so the new model or settings take effect after the next restart; "
+    "this conversation, kept in memory only, goes on as it is until then.";
+// What the resident binding does with no storage tier: kept for its own chat (`tell`: the change line, once), and
+// another chat is refused with kHeldNoStorageLine.
+struct NoTierResident {
+  bool serve = false;      // the resident binding serves this message
+  const char* line = nullptr;   // the refusal (another chat) or the once-told change line (same chat)
+};
+inline NoTierResident noTierResident(bool sameChat, bool changed, bool changeTold) {
+  NoTierResident r;
+  r.serve = sameChat;
+  if (!sameChat) r.line = kHeldNoStorageLine;
+  else if (changed && !changeTold) r.line = kNoStorageChangeLine;
+  return r;
+}
 
 // The tags of the person's day-stream row for a message (the web chat's history, the import's
 // rows). "e2" only when an engine-2 turn stores the message itself (it is then engine 2's: never
