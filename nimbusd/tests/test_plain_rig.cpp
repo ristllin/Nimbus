@@ -263,7 +263,7 @@ void testFailureFaces(ndtest::Ctx& c) {
     h.model.respondWith([](const sp::Recorded&, size_t) { return sp::transportCut(120000, "read timed out"); });
     const uint32_t t0 = h.ms;
     const nimbusd::PlainTurn t = h.rig->say("hello?");
-    checkOneLine(c, h, t, "hung provider", "provider:transport");
+    checkOneLine(c, h, t, "hung provider", "provider:timeout");   // E2-Z6 G34: a hung read is a timeout
     c.ok(h.ms - t0 <= plain::kExchangeMaxMs, "hung provider: the turn ends inside the stall bound");
   }
 
