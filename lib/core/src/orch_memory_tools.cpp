@@ -1522,6 +1522,25 @@ static void registerOptionalMemoryTools(ToolRegistry& reg, const MemoryContext& 
   }
 }
 
+// Lane E2-Z8 G38: engine 2's memory.edit over engine 1's own handlers: delete, pin and unpin are
+// memory.pin's, replace is memory.update by id, restore is memory.archive's (only with a cold store).
+bool editMemory(const MemoryContext& ctx, const std::string& op, const std::string& id, const std::string& text,
+                const Principal& who, ToolResult& out) {
+  ArduinoJson::JsonDocument args;
+  args["id"] = id;
+  if (op == "delete" || op == "pin" || op == "unpin") {
+    args["action"] = op;
+    return out = doPin(ctx, args.as<ArduinoJson::JsonObjectConst>(), who), true;
+  }
+  if (op == "replace") {
+    args["content"] = text;
+    return out = countUpdate(ctx.ops, doUpdate(ctx, args.as<ArduinoJson::JsonObjectConst>(), who)), true;
+  }
+  if (op != "restore" || !ctx.archive) return false;   // no such op, or no cold store (no card)
+  args["action"] = "restore";
+  return out = doArchive(ctx, args.as<ArduinoJson::JsonObjectConst>(), who), true;
+}
+
 ToolResult searchMemories(const MemoryContext& ctx, const std::string& query, const Principal& who) {
   ArduinoJson::JsonDocument args;
   args["query"] = query;

@@ -29,6 +29,11 @@
 #include "nimbus/orch/rbac.h"              // Role/Quota - per-namespace usage vs quota (CUM-232)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "nimbus/orch/mcp_alias.h"         // E2-Z7 G39: engine 1's tool names on the LAN /mcp endpoint
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "../agent/history_tools_device.h"   // E2-Z8: the LAN memory.search alias
+#include "../agent/notes_device.h"           // E2-Z8: the LAN memory.write as a held note
+#include "nimbus/orch/notes.h"
+#endif
 #endif
 
 namespace nimbus::net {
@@ -819,6 +824,32 @@ void handleEmbedCfgPost(AsyncWebServerRequest* r) {
 
 }  // namespace
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// E2-Z8 (ruling 132 item 2): what the LAN /mcp answers itself on engine 2. memory.search: engine 1's search of
+// the connection's own memories (it has no conversation and no notes). memory.write: a note held on the
+// owner's pending shelf (origin tainted: outside content), never one that takes effect by itself.
+nimbus::orch::McpLocal lanLocal(const nimbus::orch::Principal& lan) {
+  nimbus::orch::McpLocal l;
+  l.search = [lan](const std::string& q, bool& failed) {
+    std::string out;
+    failed = !agent::historydev::lanMemorySearch(lan, q, out);
+    return out;
+  };
+  l.holdNote = [](const std::string& key, const std::string& content, bool& failed) {
+    ArduinoJson::JsonDocument args;
+    args["op"] = "set";
+    args["key"] = key;
+    args["value"] = content;
+    const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
+    const nimbus::orch::ToolResult r = agent::notesdev::notebook().keep(args.as<ArduinoJson::JsonObjectConst>(), owner,
+                                                                        nimbus::orch::notes::Origin::Tainted);
+    failed = !r.success;
+    return r.success ? r.output : r.error;
+  };
+  return l;
+}
+#endif
+
 void registerMemoryRoutes(AsyncWebServer& server) {
   server.on("/api/mem/stats",      HTTP_GET,  handleStats);
   server.on("/api/mem/vector",     HTTP_GET,  handleVectorGet);
@@ -1037,10 +1068,16 @@ void registerMemoryRoutes(AsyncWebServer& server) {
               if (!card) return net::admission::sendCardBusy(r);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
               // Lane E2-Z14: the alias layer rewrites the request and the listing around the dispatch, which
-              // stays here, inside this route's WebLock (no callback runs it outside the guard's sight).
+              // stays here, inside this route's WebLock (no callback runs it outside the guard's sight). E2-Z8:
+              // memory.search and memory.write are answered here too (lanLocal, ruling 132 item 2).
               bool listing = false;
-              const std::string req = nimbus::orch::mcpAliasRequest(body, listing);
-              std::string resp = nimbus::orch::mcpAliasResponse(mem::handleMcp(req, who), listing);
+              std::string resp;
+              const nimbus::orch::McpLocal local = lanLocal(who);
+              if (!nimbus::orch::mcpLocalAnswer(body, local, resp)) {
+                const std::string req = nimbus::orch::mcpAliasRequest(body, listing);
+                resp = nimbus::orch::mcpAliasResponse(mem::handleMcp(req, who), listing);
+                if (listing) resp = nimbus::orch::mcpWithSearchRow(resp);
+              }
 #else
               std::string resp = mem::handleMcp(body, who);
 #endif

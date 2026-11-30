@@ -11,8 +11,8 @@
 // tools/list adds each alias whose engine-2 tool is listed, with the engine-2 tool's own description and
 // engine 1's arguments. Every alias call is an ordinary call of the engine-2 tool: the access rows, the
 // handler's own line and the result are that tool's. Notes are kept per person, and the LAN connection is
-// none, so a LAN memory.write gets the note tool's own refusal line; memory.search, session.* and results.*
-// have no engine-2 tool the LAN may call and stay unknown (docs/mcp.md).
+// none, so a LAN memory.write gets the note tool's own refusal line, unless the host answers it (McpLocal below:
+// a held note, ruling 132 item 2); memory.search likewise; session.* and results.* stay unknown (docs/mcp.md).
 // Portable, host-tested (test_mcp_alias).
 #include <functional>
 #include <string>
@@ -29,6 +29,21 @@ std::string mcpWithAliases(const std::string& body, const McpRpc& rpc);
 // answer with the alias rows added to a listing.
 std::string mcpAliasRequest(const std::string& body, bool& listing);
 std::string mcpAliasResponse(const std::string& resp, bool listing);
+
+// Lane E2-Z8 (ruling 132 item 2): two names the host answers itself. memory.search {query}: engine 2's search
+// as the LAN connection may read it (the device: the earlier engine's memories of the connection's own
+// namespace, as engine 1's LAN search read them; it has no conversation and no notes). memory.write {content}:
+// a note HELD for the owner's approval (never one that takes effect by itself). Each returns the result text;
+// `failed` set on a refusal. Null: the alias above (memory.write) or unknown (memory.search).
+struct McpLocal {
+  std::function<std::string(const std::string& query, bool& failed)> search;
+  std::function<std::string(const std::string& key, const std::string& content, bool& failed)> holdNote;
+};
+std::string mcpWithAliases(const std::string& body, const McpRpc& rpc, const McpLocal& local);
+// The same for a route that dispatches in its own scope (E2-Z14): true with `out` when the host answered;
+// a tools/list answer gets the memory.search row with mcpWithSearchRow.
+bool mcpLocalAnswer(const std::string& body, const McpLocal& local, std::string& out);
+std::string mcpWithSearchRow(const std::string& resp);
 
 }  // namespace orch
 }  // namespace nimbus

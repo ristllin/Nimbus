@@ -15,6 +15,7 @@
 #include "files_subsystem.h"                  // files::searchText, readsOthersFile (lane E2-P-MEM)
 #include "memory_subsystem.h"                 // memory::Lock, memory::episodic, haveSd, dataFs
 #include "nimbus/harness/plain/history.h"
+#include "nimbus/harness/plain/texts.h"   // kMemBadArgs (G38)
 #include "nimbus/harness/plain/rails.h"       // readsOutsidePath
 #include "nimbus/harness/turn_memory.h"       // PsramFirstScope
 #include "nimbus/orch/blob_store.h"           // blobPath
@@ -113,6 +114,21 @@ bool fileSearch(const orch::Principal& who, const std::string& query, agent::pla
   return fileSearchIn(who, query, std::string(), out);
 }
 
+// G38 (E2-Z8): memory.edit through engine 1's handlers under the card lock, as engine 1 dispatched them.
+bool memoryEdit(const orch::Principal& who, const std::string& op, const std::string& id, const std::string& text,
+                std::string& out) {
+  memory::noteProviderKeysChanged();   // a replace embeds the new text (engine 1's pick of provider)
+  orch::ToolResult r;
+  bool ran = false;
+  {
+    memory::Lock lk;
+    ran = orch::editMemory(s_mem, op, id, text, who, r);
+  }
+  if (!ran) r = orch::ToolResult::fail(agent::plain::texts::tool_results::kMemBadArgs);
+  out = r.success ? r.output : r.error;
+  return r.success;
+}
+
 agent::plain::HistoryTools& tools() {
   static agent::plain::HistoryTools* t = [] {
     agent::plain::HistoryDeps d;
@@ -129,6 +145,7 @@ agent::plain::HistoryTools& tools() {
     d.fileSearch = fileSearch;
     d.fileSearchIn = fileSearchIn;   // G95
     if (s_memBound) d.memories = memoriesSearch;
+    if (s_memBound) d.memoryEdit = memoryEdit;   // G38
     return new agent::plain::HistoryTools(d);
   }();
   return *t;
@@ -140,6 +157,11 @@ void registerHistory(orch::ToolRegistry& reg, const orch::MemoryContext& mem) {
   s_mem = mem;
   s_memBound = mem.vec && mem.embed;
   tools().registerInto(reg);
+}
+
+bool lanMemorySearch(const orch::Principal& who, const std::string& query, std::string& out) {
+  if (!s_memBound) return (out = agent::plain::texts::tool_results::kMemBadArgs, false);
+  return memoriesSearch(who, query, out);
 }
 
 bool answer(const agent::plain::ToolCall& call, const agent::plain::TurnCtx& turn, agent::plain::ToolOutput& out) {

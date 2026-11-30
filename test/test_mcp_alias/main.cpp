@@ -92,11 +92,44 @@ static void test_the_two_steps_answer_as_the_one_call() {
   }
 }
 
+// Lane E2-Z8 (ruling 132 item 2): the host answers memory.search (the connection's own search) and memory.write
+// (a note HELD for the owner's approval); tools/list then names memory.search.
+static void test_memory_search_and_a_held_memory_write_on_the_lan() {
+  Lan l;
+  std::string asked, heldKey, heldText;
+  McpLocal local;
+  local.search = [&](const std::string& q, bool& failed) {
+    asked = q;
+    failed = false;
+    return std::string("1 memory: tea is oolong");
+  };
+  local.holdNote = [&](const std::string& key, const std::string& content, bool& failed) {
+    heldKey = key;
+    heldText = content;
+    failed = false;
+    return std::string("held for the owner's approval");
+  };
+  auto rpc = [&](const std::string& body) {
+    return mcpWithAliases(body, [&l](const std::string& b) { return l.reg.handleRpc(b, l.who); }, local);
+  };
+  const std::string s = rpc(R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memory.search","arguments":{"query":"tea"}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "tea is oolong") && has(s, "\"isError\":false") && has(s, "\"id\":3"), s.c_str());
+  TEST_ASSERT_EQUAL_STRING("tea", asked.c_str());
+  const std::string w = rpc(R"({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"memory.write","arguments":{"content":"Tea: oolong"}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(w, "held for the owner"), w.c_str());
+  TEST_ASSERT_EQUAL_STRING("tea-oolong", heldKey.c_str());
+  TEST_ASSERT_TRUE(l.lastTool.empty());   // the note tool never ran: nothing took effect
+  TEST_ASSERT_TRUE(has(rpc(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})"), "\"memory.search\""));
+  TEST_ASSERT_TRUE(has(rpc(R"({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"files.list","arguments":{}}})"),
+                       "ran list_files"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_engine1_file_names_reach_the_engine2_tools);
   RUN_TEST(test_tools_list_adds_the_aliases_of_listed_tools);
   RUN_TEST(test_the_lan_keeps_the_engine2_rows);
   RUN_TEST(test_the_two_steps_answer_as_the_one_call);
+  RUN_TEST(test_memory_search_and_a_held_memory_write_on_the_lan);
   return UNITY_END();
 }

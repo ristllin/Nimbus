@@ -19,5 +19,8 @@ void registerHistory(nimbus::orch::ToolRegistry& reg, const nimbus::orch::Memory
 // scope; one log line per call with the card time, bytes, the poll task's free stack and the largest
 // internal block after it.
 bool answer(const agent::plain::ToolCall& call, const agent::plain::TurnCtx& turn, agent::plain::ToolOutput& out);
+// Lane E2-Z8 (ruling 132 item 2): the LAN /mcp memory.search alias: engine 1's memory.search for `who` (the
+// connection's own namespace), as the scope memories reads it; false with the handler's line on a refusal.
+bool lanMemorySearch(const nimbus::orch::Principal& who, const std::string& query, std::string& out);
 
 }  // namespace agent::historydev
