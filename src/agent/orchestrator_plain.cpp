@@ -2023,6 +2023,7 @@ plain::HeldStore* heldOn(const std::string& chatId, nimbus::orch::tx::TxFiles* t
   if (!tier) return nullptr;   // a fitted card is away: no outbox, a routine waits as "no card"
   for (HeldSlot& h : s_held)
     if (h.chatId == chatId && h.tier == tier) return h.store.get();
+  const PsramFirstScope psram;   // E2-Z17 (B6): an outbox lives for the boot: PSRAM, not internal
   std::unique_ptr<plain::HeldStore> st(
       new (std::nothrow) plain::HeldStore(plain::heldFileOn(*tier, plain::heldPathFor(chatId))));
   if (!st) return nullptr;

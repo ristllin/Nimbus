@@ -21,6 +21,7 @@
 #include "nimbus/orch/tx/flash_tier.h"    // E2-Z8 G61: the no-card conversation tier
 #include "nimbus/fault.h"       // FAULT sd_io
 #include "nimbus/orch/schedule_tool.h"   // kStateDir - the routine files (lane E2-SCHED)
+#include "nimbus/harness/turn_memory.h"  // PsramFirstScope - the flash tier's work off internal heap (E2-Z17 B6)
 
 namespace agent::txdev {
 
@@ -143,6 +144,41 @@ class SdCard : public nimbus::orch::tx::CardOps {
   }
 };
 
+// E2-Z17 (B6): the flash tier's calls with small blocks PSRAM-first (PsramFirstScope). LittleFS takes each
+// open file's cache with a plain malloc, and the tier's walks build name lists and paths; outside a turn those
+// landed in internal heap between longer-lived blocks (the largest block fell to 8,180 B on the classic). The
+// bytes themselves are unchanged; IDF's flash driver bounces a PSRAM buffer through its own internal one.
+class PsramFirstOps : public nimbus::orch::tx::CardOps {
+ public:
+  explicit PsramFirstOps(nimbus::orch::tx::CardOps& in) : in_(in) {}
+  bool present() override { return in_.present(); }
+  bool mayWrite() override { return in_.mayWrite(); }
+  uint32_t largestInternal() override { return in_.largestInternal(); }
+  uint32_t nowMs() override { return in_.nowMs(); }
+  void lock() override { in_.lock(); }
+  void unlock() override { in_.unlock(); }
+  bool exists(const std::string& p) override { PsramFirstScope s; return in_.exists(p); }
+  bool isDir(const std::string& p) override { PsramFirstScope s; return in_.isDir(p); }
+  bool mkdir(const std::string& p) override { PsramFirstScope s; return in_.mkdir(p); }
+  size_t append(const std::string& p, const char* d, size_t n) override { PsramFirstScope s; return in_.append(p, d, n); }
+  bool readAt(const std::string& p, size_t off, char* buf, size_t want, size_t& got) override {
+    PsramFirstScope s;
+    return in_.readAt(p, off, buf, want, got);
+  }
+  bool fileSize(const std::string& p, size_t& out) override { PsramFirstScope s; return in_.fileSize(p, out); }
+  size_t writeWhole(const std::string& p, const char* d, size_t n) override {
+    PsramFirstScope s;
+    return in_.writeWhole(p, d, n);
+  }
+  bool rename(const std::string& a, const std::string& b) override { PsramFirstScope s; return in_.rename(a, b); }
+  bool remove(const std::string& p) override { PsramFirstScope s; return in_.remove(p); }
+  bool listFiles(const std::string& d, std::vector<std::string>& n) override { PsramFirstScope s; return in_.listFiles(d, n); }
+  bool listNames(const std::string& d, std::vector<std::string>& n) override { PsramFirstScope s; return in_.listNames(d, n); }
+
+ private:
+  nimbus::orch::tx::CardOps& in_;
+};
+
 fs::FS& cardFs() { return memory::dataFs(); }
 fs::FS& flashFs() { return LittleFS; }
 
@@ -170,7 +206,8 @@ nimbus::orch::tx::CardTxFiles& cardRoutineFiles() {
 nimbus::orch::tx::CardTxFiles& flashRoutineFiles() {
   static SdCard flash(flashFs, flashMounted);
   static nimbus::orch::tx::CappedCard capped(flash, nimbus::orch::schedule::kStateDir, kFlashRoutineCap);
-  static nimbus::orch::tx::CardTxFiles files(capped, nimbus::orch::tx::kCardWriteInternalFloor,
+  static PsramFirstOps spill(capped);   // E2-Z17 (B6)
+  static nimbus::orch::tx::CardTxFiles files(spill, nimbus::orch::tx::kCardWriteInternalFloor,
                                              nimbus::orch::schedule::kStateDir);
   return files;
 }
@@ -207,8 +244,10 @@ nimbus::orch::tx::FlashTier& flashTier() {
 }  // namespace
 
 nimbus::orch::tx::CardTxFiles& flashTxFiles() {
+  static PsramFirstOps spill(flashTier());   // E2-Z17 (B6)
   static nimbus::orch::tx::CardTxFiles* files = [] {
-    auto* f = new nimbus::orch::tx::CardTxFiles(flashTier());
+    PsramFirstScope s;   // the files object and its later bookkeeping start in PSRAM
+    auto* f = new nimbus::orch::tx::CardTxFiles(spill);
     f->setSegmentRoll(kFlashTxRoll);
     return f;
   }();

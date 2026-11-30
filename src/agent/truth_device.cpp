@@ -12,6 +12,7 @@
 #include "transport_tls.h"   // agent::deviceTransport(): the one TLS slot
 #include "nimbus/orch/head_switch.h"    // parkPause, pauseHolds - the probe's provider hold (E2-Z15 item 9)
 #include "nimbus/orch/spend_ceiling.h"  // paidCallAllowed - the spend ceiling (E2-Z15 item 9)
+#include "nimbus/harness/turn_memory.h"  // PsramFirstScope (E2-Z17 B6)
 
 namespace agent {
 namespace truthdev {
@@ -142,6 +143,7 @@ truth::ProbeFn plainProbe(const std::string& headProvider) {
 truth::State* plainState() {
   static truth::State* s = nullptr;
   if (!s) {
+    const PsramFirstScope psram;   // E2-Z17 (B6): the check's state lives for the boot: PSRAM, not internal
     s = new truth::State();
     truth::parseState(readState(), *s);   // damaged or absent: every head starts from the table
   }
@@ -149,6 +151,7 @@ truth::State* plainState() {
 }
 
 void savePlainState(const truth::State& s) {
+  const PsramFirstScope psram;   // E2-Z17 (B6): the rendered state and its kept copy
   static std::string saved;
   const std::string json = truth::renderState(s);
   if (json != saved && writeFileAtomic(kStatePath, json, "truth", /*logFailure=*/false)) saved = json;

@@ -70,6 +70,10 @@ static void test_tools_list_adds_the_aliases_of_listed_tools() {
     TEST_ASSERT_TRUE_MESSAGE(has(r, n), n);
   TEST_ASSERT_TRUE(has(r, R"("name":"files.read","description":"engine-2 read_file")"));
   TEST_ASSERT_FALSE(has(r, "memory.search"));   // no engine-2 tool the LAN may call
+  // E2-Z17: the schemas built from each alias's field list read as engine 1's (type, properties, required).
+  TEST_ASSERT_TRUE(has(r, R"("name":"files.read","description":"engine-2 read_file","inputSchema":{"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"offset":{"type":"integer"}},"required":["project","name"]}})"));
+  TEST_ASSERT_TRUE(has(r, R"("name":"skill.list","description":"engine-2 skill_list","inputSchema":{"type":"object","properties":{}}})"));
+  TEST_ASSERT_TRUE(has(r, R"("name":"files.list","description":"engine-2 list_files","inputSchema":{"type":"object","properties":{"project":{"type":"string"}}}})"));
 }
 
 static void test_the_lan_keeps_the_engine2_rows() {
