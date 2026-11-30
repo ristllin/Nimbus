@@ -25,7 +25,8 @@ struct Lan {
 
   Lan() {
     who.ns = kMcpNs;
-    for (const char* n : {"read_file", "list_files", "note", "skill_list", "agent_stop", "schedule"}) {
+    for (const char* n : {"read_file", "list_files", "note", "skill_list", "agent_stop", "schedule", "append_file",
+                          "edit_file", "delete_file", "file_stat", "share_file", "fetch_url", "pdf_write"}) {
       const std::string name = n;
       reg.add(name, std::string("engine-2 ") + name, [this, name](ArduinoJson::JsonObjectConst a, const Principal&) {
         lastTool = name;
@@ -124,6 +125,40 @@ static void test_memory_search_and_a_held_memory_write_on_the_lan() {
                        "ran list_files"));
 }
 
+// E2-Z17 (G39, ruling 130 item 10): every other engine-1 LAN-open file name reaches the engine-2 tool that does the
+// same, its arguments mapped; a name with no engine-2 counterpart answers that it is not available, never unknown.
+static void test_every_engine1_lan_name_maps_or_says_it_is_not_available() {
+  Lan l;
+  struct Case { const char* name; const char* args; const char* tool; const char* mapped; };
+  const Case cases[] = {
+      {"files.append", R"({"project":"p","name":"a.md","text":"x"})", "append_file", R"({"path":"p/a.md","text":"x"})"},
+      {"files.edit", R"({"project":"p","name":"a.md","find":"x","replace":"y","all":true})", "edit_file",
+       R"({"path":"p/a.md","old":"x","new":"y","all":true})"},
+      {"files.delete", R"({"project":"p","name":"a.md"})", "delete_file", R"({"path":"p/a.md"})"},
+      {"files.stat", R"({"project":"p","name":"a.md"})", "file_stat", R"({"path":"p/a.md"})"},
+      {"files.share", R"({"project":"p","name":"a.md","share":true})", "share_file", R"({"path":"p/a.md","share":true})"},
+      {"files.fetch", R"({"url":"https://x.test/f","project":"p","name":"f.bin"})", "fetch_url",
+       R"({"path":"p/f.bin","url":"https://x.test/f"})"},
+      {"files.pdf", R"({"project":"p","name":"r.pdf","title":"T","text":"x"})", "pdf_write",
+       R"({"path":"p/r.pdf","title":"T","text":"x"})"},
+  };
+  for (const Case& c : cases) {
+    const std::string r = l.call(c.name, c.args);
+    TEST_ASSERT_TRUE_MESSAGE(has(r, std::string("ran ") + c.tool), (std::string(c.name) + ": " + r).c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.mapped, l.lastArgs.c_str(), c.name);
+  }
+  for (const char* gone : {"files.search", "skill.get", "memory.update", "memory.pin", "memory.episodic", "memory.archive"}) {
+    l.lastTool.clear();
+    const std::string r = l.call(gone, "{}");
+    TEST_ASSERT_TRUE_MESSAGE(has(r, "not available on this device's engine") && has(r, "\"isError\":true"), r.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(r, "unknown"), gone);
+    TEST_ASSERT_TRUE(l.lastTool.empty());
+  }
+  const std::string list = l.rpc(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})");
+  for (const char* n : {"\"files.append\"", "\"files.edit\"", "\"files.pdf\"", "\"files.fetch\""})
+    TEST_ASSERT_TRUE_MESSAGE(has(list, n), n);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_engine1_file_names_reach_the_engine2_tools);
@@ -131,5 +166,6 @@ int main(int, char**) {
   RUN_TEST(test_the_lan_keeps_the_engine2_rows);
   RUN_TEST(test_the_two_steps_answer_as_the_one_call);
   RUN_TEST(test_memory_search_and_a_held_memory_write_on_the_lan);
+  RUN_TEST(test_every_engine1_lan_name_maps_or_says_it_is_not_available);
   return UNITY_END();
 }

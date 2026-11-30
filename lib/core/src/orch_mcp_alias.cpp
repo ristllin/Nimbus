@@ -24,7 +24,28 @@ const Alias kAliases[] = {
      R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"offset":{"type":"integer"}},"required":["project","name"]})"},
     {"files.list", "list_files", R"({"type":"object","properties":{"project":{"type":"string"}}})"},
     {"skill.list", "skill_list", R"({"type":"object","properties":{}})"},
+    // E2-Z17 (G39, ruling 130 item 10): the rest of engine 1's LAN-open file names, each onto the engine-2 tool
+    // that does the same (its own access row): project and name become path, find and replace old and new.
+    {"files.append", "append_file",
+     R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"text":{"type":"string"}},"required":["project","name","text"]})"},
+    {"files.edit", "edit_file",
+     R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"find":{"type":"string"},"replace":{"type":"string"},"all":{"type":"boolean"},"count":{"type":"integer"},"line":{"type":"integer"}},"required":["project","name","find"]})"},
+    {"files.delete", "delete_file",
+     R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"}},"required":["project","name"]})"},
+    {"files.stat", "file_stat",
+     R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"}},"required":["project","name"]})"},
+    {"files.share", "share_file",
+     R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"share":{"type":"boolean"}},"required":["project","name"]})"},
+    {"files.fetch", "fetch_url",
+     R"({"type":"object","properties":{"url":{"type":"string"},"project":{"type":"string"},"name":{"type":"string"}},"required":["url","project","name"]})"},
+    {"files.pdf", "pdf_write",
+     R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"title":{"type":"string"},"text":{"type":"string"}},"required":["project","name","text"]})"},
 };
+
+// E2-Z17 (G39): engine 1's LAN-open names with no engine-2 tool the LAN may call: answered with one line saying
+// so, never "unknown tool".
+const char* const kNotOnEngine2[] = {"files.search", "skill.get", "memory.update", "memory.pin", "memory.episodic",
+                                     "memory.archive"};
 
 const Alias* aliasFor(const std::string& name) {
   for (const Alias& a : kAliases)
@@ -69,6 +90,13 @@ void mapArgs(const std::string& oldName, ArduinoJson::JsonObjectConst in, Arduin
   } else if (oldName == "files.list") {
     const std::string project = in["project"] | "";
     if (!project.empty()) out["prefix"] = project + "/";
+  } else {   // E2-Z17: project/name as path, the rest as they are (find, replace as old, new)
+    out["path"] = projectPath(in["project"] | "", in["name"] | "");
+    for (ArduinoJson::JsonPairConst kv : in) {
+      const std::string k = kv.key().c_str();
+      if (k == "project" || k == "name" || (k == "offset" && oldName != "files.read")) continue;
+      out[k == "find" ? "old" : k == "replace" ? "new" : k.c_str()] = kv.value();
+    }
   }
 }
 
@@ -152,6 +180,8 @@ std::string mcpAliasRequest(const std::string& body, bool& listing) {
 std::string mcpAliasResponse(const std::string& resp, bool listing) { return listing ? withAliasRows(resp) : resp; }
 
 std::string mcpWithAliases(const std::string& body, const McpRpc& rpc) {
+  std::string gone;
+  if (mcpLocalAnswer(body, McpLocal{}, gone)) return gone;   // E2-Z17: a name engine 2 has no tool for
   bool listing = false;
   const std::string req = mcpAliasRequest(body, listing);
   return mcpAliasResponse(rpc(req), listing);
@@ -164,6 +194,8 @@ bool mcpLocalAnswer(const std::string& body, const McpLocal& local, std::string&
   if (deserializeJson(req, body) != ArduinoJson::DeserializationError::Ok) return false;
   if (std::string(req["method"] | "") != "tools/call") return false;
   const std::string name = req["params"]["name"] | "";
+  for (const char* gone : kNotOnEngine2)
+    if (name == gone) return out = localResult(req, name + " is not available on this device's engine", true), true;
   ArduinoJson::JsonObjectConst args = req["params"]["arguments"].as<ArduinoJson::JsonObjectConst>();
   bool failed = false;
   if (name == "memory.search" && local.search) {
