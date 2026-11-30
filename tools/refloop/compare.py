@@ -53,6 +53,9 @@ MODELS = {
     # Large 4 (ruling 104): the harness sends reasoning_effort "low" (mistralHeadEffort; it refuses "none"), so the
     # loop sends the same; the sub default stays mistral-small-latest.
     "mistral-large-latest": {"head": "mistral", "effort": "low", "sub_model": "mistral-small-latest"},
+    # Suite E2-S-PROV (G17): the Z.ai default head, blind (text only); arm A on engine 2 only, no reference loop
+    # (--arms A), photos read through the owner's vision provider's caption.
+    "glm-5.3": {"head": "zai", "effort": None, "sub_model": ""},
 }
 
 

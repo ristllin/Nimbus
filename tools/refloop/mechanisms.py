@@ -35,7 +35,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-HEAD_PATHS = ("/v1/messages", "/v1/responses", "/v1/chat/completions")
+HEAD_PATHS = ("/v1/messages", "/v1/responses", "/v1/chat/completions", "/api/paas/v4/chat/completions")
 NUDGE = "Now call orch_turn with your final complete turn"
 FINAL_NOTICE = "This is your FINAL turn for this request"
 TRUNC = "[truncated]"

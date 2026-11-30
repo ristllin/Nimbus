@@ -36,7 +36,7 @@ from costs import cold_cost_usd, cost_usd, virtual_costs
 from nimbusd_ctl import PROVIDER_ENV, Nimbusd
 from scenario import RIG_TZ, advance_target, needs_state, parse_advance
 
-HEAD_PATHS = ("/v1/messages", "/v1/responses", "/v1/chat/completions")
+HEAD_PATHS = ("/v1/messages", "/v1/responses", "/v1/chat/completions", "/api/paas/v4/chat/completions")
 PROVIDER_HOST = {"anthropic": "api.anthropic.com", "openai": "api.openai.com/v1", "mistral": "api.mistral.ai/v1"}
 TURN_TIMEOUT_S = 300
 SETTLE_MAX_S = 90

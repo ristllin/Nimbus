@@ -22,6 +22,7 @@
 #include "../../../test/test_route_goldens/cases.h"
 #include "../../../test/test_route_goldens/render_case.h"
 #include "curl_transport.h"
+#include "nimbus/harness/plain/head_slot.h"
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/route.h"
 #include "nimbus/harness/plain/texts.h"
@@ -70,9 +71,20 @@ struct Head {
   std::string host;
   plain::Dialect dialect = plain::Dialect::AnthropicMessages;
   const char* sig = rg::kDirect;
+  bool routed = false;   // "cumulo-<upstream>": the upstream's row through the Cumulo router (suite E2-S-PROV)
+  // The selector the router is asked for ("<upstream>/<model>"); the bare model direct.
+  std::string selector(const std::string& m) const { return routed ? provider + "/" + m : m; }
 };
 
+constexpr const char* kRouterHost = "app.cumulo-nimbus.ai";
+
 bool headOf(const std::string& provider, Head& h) {
+  if (provider.rfind("cumulo-", 0) == 0) {   // a routed head: the upstream's dialect and probes, the router's host
+    if (!headOf(provider.substr(7), h)) return false;
+    h.routed = true;
+    h.host = kRouterHost;
+    return true;
+  }
   h.provider = provider;
   if (provider == "anthropic") {
     h.host = "api.anthropic.com";
@@ -210,20 +222,35 @@ struct EngineRun {
   CurlHttpTransport transport;
   Recorder rec;
   LiveChat chat;
+  // A custom endpoint (suite E2-S-PROV, G18): the slot's endpoint replaces the rig's host-only head.
+  const plain::HeadSlot* custom = nullptr;
   explicit EngineRun(const Head& h) : head(h) {}
 
   bool boot() {
     nimbusd::PlainRigConfig cfg;
     cfg.chatKey = "r10";
-    cfg.host = head.host;
-    cfg.model = head.model;
+    cfg.host = custom ? custom->turnHost() : head.host;
+    cfg.model = head.selector(head.model);
+    cfg.routed = head.routed;
     cfg.dialect = head.dialect;
     cfg.effort = plain::headEffortFor(head.provider, head.model);
     const std::string key = head.key;
     cfg.key = [key] { return key; };
     cfg.noCompaction = "harness-lab r10: three short live turns, no compaction bound";
-    chat.rig.reset(new nimbusd::PlainRig(cfg, nimbusd::PlainRigBindings{&chat.platform, &transport, &chat.files,
-                                                                        nullptr, nullptr, nullptr}));
+    nimbusd::PlainRigBindings b{&chat.platform, &transport, &chat.files, nullptr, nullptr, nullptr};
+    if (custom) {
+      cfg.dialect = custom->dialect;
+      cfg.effort.clear();
+      const plain::HeadEndpoint ep = custom->endpoint;
+      b.setup = [ep](const plain::TurnCtx&, plain::TurnSetup& out) {
+        out.head.host = ep.host;
+        out.head.port = ep.port;
+        out.head.tls = ep.tls;
+        out.head.basePath = ep.basePath;
+        out.head.toolsVerified = ep.toolsVerified;
+      };
+    }
+    chat.rig.reset(new nimbusd::PlainRig(cfg, b));
     addTools(chat.rig->registry());
     const plain::Status st = chat.rig->boot();
     if (!st.ok()) std::printf("  boot failed: %s at %s\n", tx::errSlug(st.err), st.where);
@@ -336,8 +363,13 @@ int runProbe(const Head& h, const Probe& p, CurlHttpTransport& t, Recorder& rec)
   rg::World w;
   tx::Status st = w.load(p.c);
   if (!st.ok()) return std::printf("  %s: load refused\n", p.label.c_str()), 1;
-  w.turn.model = !p.model.empty() ? p.model : (hasPhoto(p.c) && !h.photoModel.empty() ? h.photoModel : h.model);
+  w.turn.model = h.selector(!p.model.empty() ? p.model : (hasPhoto(p.c) && !h.photoModel.empty() ? h.photoModel : h.model));
   w.head.host = h.host;
+  if (h.routed) {   // the direct golden's transcript, asked through the router as a routed head asks it
+    w.turn.host = "cumulo";
+    w.head.routed = true;
+    w.head.basePath.clear();
+  }
   const std::string key = p.key.empty() ? h.key : p.key;
   w.head.key = [key] { return key; };
   w.in.photo = [](const std::string&, plain::PhotoBytes& out) {
@@ -378,9 +410,67 @@ int runCodec(const Head& h, const std::string& dir, const std::string& only) {
   return fails;
 }
 
+// ---- a custom endpoint (suite E2-S-PROV, G18): verify, a tool round, a flat round -----------
+
+int customEngine(const Head& h, const plain::HeadSlot& slot, const std::string& dir, bool tools) {
+  plain::HeadSlot s = slot;
+  s.endpoint.toolsVerified = tools;
+  s.dialect = tools ? plain::Dialect::ChatCompletions : plain::Dialect::Flat;
+  EngineRun run(h);
+  run.custom = &s;
+  run.rec.start(dir);
+  if (!run.boot()) return 1;
+  if (!tools) return run.turn("flat-text", "Hello. In one short sentence: what is two plus two?") ? 0 : 1;
+  int fails = !run.turn("tool-round", "Please read the file notes/seeds.txt with read_file and tell me the first seed it lists.");
+  fails += !run.turn("tool-round-next", "Thanks. Which seed came second in that file?");
+  writeAll(dir + "/chat-tools.tx", saveFiles(run.chat.files));
+  return fails;
+}
+
+int runCustom(const Head& h, const std::string& dir, const std::string& base, const std::string& parts) {
+  plain::SlotSettings st;
+  st.customBase = base;
+  st.customConv = "chat";
+  plain::HeadSlot slot;
+  if (!plain::headSlotFor(st, "custom", h.model, slot).ok()) return std::printf("custom: no slot for %s\n", base.c_str()), 1;
+  int fails = 0;
+  if (parts.find("verify") != std::string::npos) {
+    CurlHttpTransport t;
+    Recorder rec;
+    rec.start(dir);
+    const plain::CustomVerify v = plain::customVerify(slot, std::string(), false, [&t](const agent::HttpRequest& req, std::string& body) {
+      agent::HttpResponse resp;
+      std::string err;
+      (void)t.exec(req, resp, err);
+      body = resp.body;
+      return resp.status;
+    });
+    rec.flush(t, "verify");
+    std::printf("  verify: result=%d window=%u tools=%d\n", (int)v.result, (unsigned)v.window, (int)v.tools);
+    fails += v.result != 1;
+  }
+  if (parts.find("tools") != std::string::npos) fails += customEngine(h, slot, dir, true);
+  if (parts.find("flat") != std::string::npos) fails += customEngine(h, slot, dir, false);
+  return fails;
+}
+
+// r10 custom <model> <out dir> <base url> - verify,tools,flat
+int cmdR10Custom(const std::vector<std::string>& a) {
+  Head h;
+  h.provider = "custom";
+  h.model = a[2];
+  const std::string dir = a[3] + "/custom";
+  std::filesystem::create_directories(dir);
+  std::printf("r10: custom %s at %s (no key)\n", h.model.c_str(), a[4].c_str());
+  const int fails = runCustom(h, dir, a[4], a[6]);
+  std::printf("r10 done: %d failed\n", fails);
+  return fails ? 1 : 0;
+}
+
 }  // namespace
 
 int cmdR10(const std::vector<std::string>& a) {
+  if (a.size() >= 7 && a[1] == "custom") return cmdR10Custom(a);
   if (a.size() < 7) {
     std::fprintf(stderr, "usage: r10 <provider> <model> <out dir> <dotenv> <key var> <parts> [photo model]\n");
     return 2;
@@ -391,7 +481,7 @@ int cmdR10(const std::vector<std::string>& a) {
   h.photoModel = a.size() > 7 ? a[7] : "";
   h.key = keyFrom(a[4], a[5]);
   if (h.key.empty()) return std::fprintf(stderr, "no key %s in the named file\n", a[5].c_str()), 2;
-  const std::string dir = a[3] + "/" + h.provider;
+  const std::string dir = a[3] + "/" + a[1];
   std::filesystem::create_directories(dir);
   const char* png = std::getenv("R10_PNG");
   if (!png || !readAll(png, g_png)) return std::fprintf(stderr, "R10_PNG names no file\n"), 2;

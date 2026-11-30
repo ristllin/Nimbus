@@ -33,6 +33,9 @@ PRICES = {
     "mistral-medium": (1.50, 7.50, 0.15, 1.875),
     "mistral-small": (0.20, 0.60, 0.02, 0.25),
     "mistral-large": (2.00, 6.00, 0.20, 2.50),
+    # Z.ai (suite E2-S-PROV, G17): the firmware's table (model_price_defaults.h): glm-5.3 1.40 / 4.40 USD per 1M,
+    # cache read 0.186x of the input rate (the router design section 8), no write charge.
+    "glm-5.3": (1.40, 4.40, 0.26, 0.0),
 }
 # claude-haiku-5-5 bills a request whose prompt is over 100K tokens at its own rates.
 HAIKU_LONG_OVER = 100_000

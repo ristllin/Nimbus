@@ -55,7 +55,10 @@ using nimbusd's `src/plain_rig.h`, plus a provider that errors, one that hangs a
 an empty answer. It is offline. The one other engine-2 command is `r10` (lab_r10.h, lane
 E2-R10): PAID, it runs owner turns and the route goldens' transcripts on engine 2 against a
 real provider and records every body (`--engine=2 r10 <provider> <model> <out dir> <dotenv>
-<key var> engine,codec`; the key is read from the named file in the process). No command
+<key var> engine,codec`; the key is read from the named file in the process). A provider `cumulo-<upstream>`
+(suite E2-S-PROV) sends the same turns and probes through the Cumulo router (`app.cumulo-nimbus.ai`, the selector
+`<upstream>/<model>`, the router key as the named variable); `r10 custom <model> <out dir> <base url> - verify,tools,flat`
+runs a keyless custom endpoint's verify step, a tool round (tools forced on) and a text-mode round. No command
 falls back to engine 1.
 
 ## Keys

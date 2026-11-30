@@ -43,7 +43,12 @@ CLOCK_TIMEOUT_S = 630
 IDLE_TICKS_MIN = 2
 IDLE_TICKS_MAX = 60
 # The slug -> env name pairs the daemon reads (nimbusd/src/daemon_config.h).
-PROVIDER_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "mistral": "MISTRAL_API_KEY"}
+PROVIDER_ENV = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "zai": "Z_AI_TOKEN",  # suite E2-S-PROV (G17): the Z.ai direct head, engine 2 only
+}
 
 
 def load_env(path: str | Path) -> dict:
@@ -106,7 +111,9 @@ class Nimbusd:
             "NIMBUSD_DEVICE_NAME": "Nimbus",
             # One head provider and no other in the failover order: a turn that fails
             # must fail, not be answered by another model.
-            "NIMBUSD_PRIORITY": head,
+            # REFLOOP_PROV_PRIORITY (suite E2-S-PROV, G17) widens it for a blind head: the photo caption walks
+            # this same order, so "zai,openai" lets a glm-5.3 head get its captions from OpenAI.
+            "NIMBUSD_PRIORITY": os.environ.get("REFLOOP_PROV_PRIORITY") or head,
             "NIMBUSD_ORCH_HOST": head,
             # Memory embeddings on the one embedding provider the rig has a working key for.
             "NIMBUSD_EMBED_HOST": "openai",

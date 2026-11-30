@@ -1,0 +1,154 @@
+recorded: suite E2-S-PROV tools/harness-lab r10 (08-photo_in_view), read 2026-11-30
+status: 200
+expect: stop=end complete=true calls=0
+{
+  "access_programs": null,
+  "background": false,
+  "billing": {
+    "payer": "developer"
+  },
+  "completed_at": 1796074736,
+  "created_at": 1796074734,
+  "error": null,
+  "frequency_penalty": 0.0,
+  "id": "resp_scrubbed",
+  "image": {
+    "context_compression": "disabled"
+  },
+  "incomplete_details": null,
+  "input_transformations": [],
+  "instructions": "You are a test assistant for the route goldens. Answer briefly.\n\nA reply never starts with the time a message was sent.",
+  "max_output_tokens": 25000,
+  "max_tool_calls": null,
+  "model": "gpt-5.6-luna",
+  "moderation": null,
+  "object": "response",
+  "output": [
+    {
+      "content": [],
+      "encrypted_content": "gAAAAABrDezwCvvb5rNevA1loWjWRQFMiErQnXtgq1ndXxN2Lw4sb1jjDHnZiH7rhdKTBcFEMmPlyUjkTzYUAdTPZEYYAJD6GYdcJGhIae0Qd0J8j5oq5Z3GwgecPj9S9KLbMFBW6Z62YnbgNSFqAcpN_pUiuFH-xkjXtNmBTE17aMCQxHGFFjETKzxCXCqNHFGWmpBqTtIDJQR1cj3C6EMu8wKcH3h-UXyS8hotbRyC-k6MQwYzVvKkwfwnc5KLB-sJC0oask4YgXLMLp6BTztdZiiLiAPnXPPRH-cJveSGItoDdNGujkoUCCYpjbL7nefslBtYEZVMBJ9Xl4Wkalee6Xx03VD40eBAWxhol0TK_gOdS-ENO89o9IurCaHq9GiV-iGBD2YcPWeFVOA60FSjv3G2RsY9gsx_qOU3rinDW6Hn-QICvCpRP9i1uV4GcmgevQMqX5F2nSGnHY8oHgue2xplFBwHKdpBHTCyCKPTF__5Din-FD5O51Bi5xB7mCl7mTzHF6Y7XJqRzKfYrEbfPtkuTCHpLUHt67Tn9g6lw8TLaPESAa3kqUqEr-aZY-vbOAFd5V2D7M6hfr-ITWHoJ8dpY_MZsLSFuDe9B20bqi1z1bbIKPGPlVfUjyUow6LQqR9a1p6cfNU7d4dusbPGQrh54ttJgXzhXUPlfPOIzGZGORDvh2z23IQhXb5t78bWEajD3hXaDX72sFg6VKjoo8jeSALcdTFdRvRLduplIIV_MsC8y27mCo1epOY9vg3y4fi6n83rdCb42L8mngnvtvw9ZMoKLQAG34o-YqA9m6Likdcr9GxSkSY3z923lLfeCrClaVD9j4v_aZJNXXDo3KMPaBAEfuPEtdtie0e3zXn8ZKRKMKDqoMi3F6geaj3xWhB4cJwVsSrAg5wVLhMR1fGVlmmqhQeappk4YZUuml_IR7pRCOsSi-F9QdQxM3BTNElI5DF_ewb3869iWwCXUy0tz2gxN168quJhM9OdY6TUjOtKYwYGyKeb1JJQVHnC5ZQcJdfPWSENyoelzw8sHwA7U_etycr41BeytG0ORlldlDlrvqVtpMySm-hSkHhd4EpKinOKu1YCyyLoHuq31_yBksoxM7YLxEzwphrtwoYaridqv6_JAgYMj_nqsg-QZn_ABRpepmx9ZUidXigOb8moBIiKownm2ZI9MvPphpzj65w48QV-OWcjy4eWLOb4gQ1U0uv1KIWe5BtfvX8Qwo82MFxvxZPeuPPDFI3uqwLysCQWH_dOJmNRTezZFM7EBMUSgRQV7A1fIuA6bNgsIzMzoY_Mvx-eQEvb5vQ65DxFsRbx2DO-1nxtCt3nKDHYoWv05djqvm2hRGOMfSHfJJA2Lk6d3vYEgdu-ztHZukL8qntOCKBGBR8-dyixBNtshW1nrLb_4_LrREN0sH0V6FsQmWQbzjwKF06bkrtRRAgdOIHMlUMRzovYrJ7KgX9OTJtz8y5HmdV8rDfHJwLFGyJSbZQ517-Zc2I7sDQ4F78NxkmP6CHWpNHsqNZc_Hh2HfolEAr5f54al1FxI-YjpzXmChZ4LmQFN46mLctT74KG_3eSN_Lmy-mQUVfoU1z0n8eae-HeMDy3sT4ZKeAjI9y-StpatyRvGCSq5j4Yv_ND1U7l45D84oAPJnDYUgHkH1kR6oOmXHzytY-HeDikLoWfn64MvcUaGxe59MrUKSpLoqbSIsKyPuAHE5bnFU554J-Xk9_zBPDWEuwjwYVXJbiiaDCg6BN-1D8HHm09CI5l_iInNgPERtf7X8lsr6N9sQwwYTqQoHD1rJ5WjLD2UbtPpoalmkisf-hfXwLijEyXv5vc37KIEngbpKOFzNhSp7s9R222eW2VzVgRuo7cXZNia95Aox1Y7OLxR31Zte8OOzHbmZcOkNSp2W_X0Gy4Si940BNgceGp7hrNrBg-JeNLxMq3gmR1FkcfgW-BRh5nfUTlW28VDA-a-r8TYf5X-KwmFzVpOp6fPIRsUrHsOjemGvcZ7BW72Z3jJ1CTGoqO-ZscnZYoPqgagGTXs4yS0GwpWyxLYGCXEtK9Qjvro1kix6Z4n-kTI3l21nxAksU0T9qSIF00qQ0AFMTRSzBDFjKvQ00xy79Fwu3roiuFOV8GJme3TBj54fH0yws-N72TfPeElDTDf2eslUsfzROIc494T31IiX0JN6L6B-iCT3ISLubskoyY_almGA7CoOaG8JIQoRh_WebBrfXsbHKyWJuLcuRyPw0oInIDZeuQJUpfA53-w-YSmfQrIy5cUGe3HQrXwCgfSY9WgjHgsAbBuo9uhDUaGdFNltIImFTg9bqzo2t4AAcO7rai5gvdIXTKU1posBSupfArABrSqu2OpluLRrd20m0wzjROV-7EKtPZMA6D4lAf60J4RMtIshKTZAx6UpCf72deUG9T8x4Y6n15w2BRSOjVzLRXiXgedBP5_6ijo3X5bHAK_tAeZMSC0P60rj2UB-WsiBXIPJXWH1qlcp-A9XSC2ksT9od6Vngxi0LQl67rVGyzkyqgrFzPjb_O7REGgXW433nsFgl96Pf28MIoq0L1kr8RA4UexSRJRq-tYlQrcp0W-SdssE44Rg2nM7Ht-h_m9ycOEgKj9e4ZXfLbjY9f5SHGwIafzaVAHSgj4Ur_rVIwAm_Y6MZcq1IkLPPoPgRRieXy7yFq0SjUAd9w0mSFm2WXhNaSLl8EWAuguyjg41abhvDxk_a5G1J6M-7uMJqSGMqGD1uVMIvPl_iZwaoV2-ngMPcbExoP49bSZU855Ulvk575g5SnBQLuyVILA9NxHHzdPMjeV7XQwN4BDdV6XkQX9DW88xtA_jIUNfIlQQjVoGJknCHCjLo-r42-j64xgwJsIdnQYZSpazYpPPR5_uorb8FZUFClZh4jBz_JU6i-f0Oy_FSe0lsunF5GdDlYJJJQNhFrGJwMorgCrdGeEuXerd3uaTo3nf6vSIi15P-6sNFwM2Ed4PVcA4D_B6p1u98aIHgszjMLBLmJpbUMjq7wsZTiQdiLYJUV1m2JN4I_LkQINT_I-N-loxVbL3LjAyfZGzfezyFs3vJp6oiST5LuhJOyVj4H34mDKp6dKm2C17SqMVNNaAfqn3Rh0k-LOSLxiwDWD2LNaDSxPha1VsX-XLkFRXnQsS0CdlxYZH54V4kiDfuOA-ZURO0lOj-hGdRJGIOlXJX_pBQ_vjDzTgd5dn6f4PI9-wHH2_JYLK5_O3XBOTTbQAb3gVM0rAJ-ldE3qFsi9hQWM78tg-kEYL80LEHu0Tj12K--T0wmHY-VSoKjegoGMGUBBsPTBxa_8byctBRV9oEaySiR",
+      "id": "rs_scrubbed",
+      "summary": [],
+      "type": "reasoning"
+    },
+    {
+      "content": [
+        {
+          "annotations": [],
+          "logprobs": [],
+          "text": "It looks like a stylized red flower, but the image is too pixelated to identify the plant species.",
+          "type": "output_text"
+        }
+      ],
+      "id": "msg_scrubbed",
+      "phase": "final_answer",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+    }
+  ],
+  "parallel_tool_calls": true,
+  "presence_penalty": 0.0,
+  "previous_response_id": null,
+  "prompt_cache_key": "nb-8fefae20ef9b4bcb",
+  "prompt_cache_options": {
+    "mode": "implicit",
+    "ttl": "30m"
+  },
+  "prompt_cache_retention": "24h",
+  "reasoning": {
+    "context": "all_turns",
+    "effort": "medium",
+    "mode": "standard",
+    "summary": null
+  },
+  "safety_identifier": null,
+  "service_tier": "default",
+  "status": "completed",
+  "store": false,
+  "temperature": 1.0,
+  "text": {
+    "format": {
+      "type": "text"
+    },
+    "verbosity": "medium"
+  },
+  "tool_choice": "auto",
+  "tool_usage": {
+    "image_gen": {
+      "input_tokens": 0,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "total_tokens": 0
+    },
+    "web_search": {
+      "num_requests": 0
+    }
+  },
+  "tools": [
+    {
+      "description": "Read one note by its path.",
+      "name": "read_note",
+      "output_schema": null,
+      "parameters": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "strict": false,
+      "type": "function"
+    },
+    {
+      "description": "Show an earlier result or photo again by its id.",
+      "name": "view",
+      "output_schema": null,
+      "parameters": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "strict": false,
+      "type": "function"
+    }
+  ],
+  "top_logprobs": 0,
+  "top_p": 0.98,
+  "truncation": "disabled",
+  "usage": {
+    "input_tokens": 147,
+    "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+        "ttl_12h_tokens": 0,
+        "ttl_30m_tokens": 0
+      },
+      "cached_tokens": 0
+    },
+    "output_tokens": 83,
+    "output_tokens_details": {
+      "reasoning_tokens": 55
+    },
+    "total_tokens": 230
+  },
+  "user": null,
+  "metadata": {}
+}

@@ -1,0 +1,25 @@
+recorded: suite E2-S-PROV tools/harness-lab r10 (04-tool-round), read 2026-11-30
+status: 200
+expect: stop=end complete=true calls=0
+{
+  "id": "chatcmpl_scrubbed",
+  "object": "chat.completion",
+  "created": 1796075624,
+  "model": "qwen2.5:3b",
+  "system_fingerprint": "fp_ollama",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "The first seed listed in the file \"notes/seeds.txt\" is \"runner beans\"."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1773,
+    "completion_tokens": 19,
+    "total_tokens": 1792
+  }
+}

@@ -1,0 +1,47 @@
+recorded: suite E2-S-PROV tools/harness-lab r10 (11-photo_in_view_inline), read 2026-11-30
+status: 200
+expect: stop=end complete=true calls=0
+{
+  "id": "scrubbed",
+  "created": 1796074773,
+  "model": "mistral-large-4-0",
+  "usage": {
+    "prompt_tokens": 213,
+    "total_tokens": 407,
+    "completion_tokens": 194,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 155
+    },
+    "service_tier": "standard"
+  },
+  "object": "chat.completion",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "tool_calls": null,
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": [
+              {
+                "type": "text",
+                "text": "The user is asking about a plant shown in an image. The image appears to be a simple graphic with a green and white checkered pattern and a large red circle in the center. This doesn't look like an actual photograph of a plant - it looks like a placeholder image or a simple graphic design.\n\nGiven the context about \"route goldens\" and \"test garden\" with \"three beds\" and mention of \"planned the spring beds,\" this seems to be a test scenario. The image is likely a placeholder that represents a plant in one of the garden beds.\n\nSince I can't actually identify a specific plant from this abstract red circle on a checkered background, I should answer honestly that this appears to be a placeholder or test image rather than an actual plant photograph."
+              }
+            ],
+            "closed": true
+          },
+          {
+            "type": "text",
+            "text": "This looks like a placeholder image (a red circle on a checkered background) rather than a photo of an actual plant, so I can't identify a specific species from it."
+          }
+        ]
+      }
+    }
+  ]
+}

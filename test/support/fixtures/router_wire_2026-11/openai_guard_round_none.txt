@@ -1,0 +1,154 @@
+recorded: suite E2-S-PROV tools/harness-lab r10 (13-guard_round), read 2026-11-30
+status: 200
+expect: stop=end complete=true calls=0
+{
+  "access_programs": null,
+  "background": false,
+  "billing": {
+    "payer": "developer"
+  },
+  "completed_at": 1796074744,
+  "created_at": 1796074743,
+  "error": null,
+  "frequency_penalty": 0.0,
+  "id": "resp_scrubbed",
+  "image": {
+    "context_compression": "disabled"
+  },
+  "incomplete_details": null,
+  "input_transformations": [],
+  "instructions": "You are a test assistant for the route goldens. Answer briefly.\n\nA reply never starts with the time a message was sent.",
+  "max_output_tokens": 25000,
+  "max_tool_calls": null,
+  "model": "gpt-5.6-luna",
+  "moderation": null,
+  "object": "response",
+  "output": [
+    {
+      "content": [],
+      "encrypted_content": "gAAAAABrDez3TduTYnuumU_kw5vWInct1BbM1aRyNN3rIYJejJBYMHcG0e9erwD1iR5FCS9_tnVLXEIaoWnStNfk3vyf_SaMiCz1FLlpkDBBam_YWCVHXV8zabpOgPFN7frfpqyocLz4mjAbZdTqbpiJhijXF-PR9kG3XzIRYSaXbDwEZHgFt6SLkVY22Srmi67eZCfFT0r-KE1ipt1uqt-JUVG2guzjDb_weBWq025HD1knLKBVjzVkDofaV9ZCtM2g5C7-4Zc_1EMqQYNWZxIyUPCjqb4bg-YLMeMCqJgmpKAb6R6494wa7m-eQ1AaF6cpe1HvR-PDrCnQ9_9SAtCm-EICN8EUUwkWF5iq4RlA2jbsLMrGbDGfy5Rhum_lAo8r79p5eix6SdeD9vB3EapTZ8Jd-M12Q6i4qD_k2kqWdSj3bzsIB3oOXp27sr5aqfNIoosE8RuudsELdAFhShYf4cSIlr6-HZRBChFzSM2h4mi4ofM7_I7YkUHqELDOAm9f4C1z5GPthaErJ26dZ2acQkmgJkWPiDtiBeMu745IQm__ujojs3abX4iMb3m41Io41CaC3HN2zI53BjpAfXdmB4QjJqhTMQN-9BbmI4OLrpccG1DybwAPMh17mRy1OYeZP8mv7hgdDmhOT2bqXQ_uGsnsljrj0FBG20GL_UwOMoMYRRb0oa35SccA7-8VWQubGRBvtuLPgkI3O_WMbrjidlJ5_ThtdwNP1S2Pok3MW3RFdWOeK6x4x-evzouQC97hZbISiQmYXW7Kq-ILN0cYWjf4QHvnCIo27PkAEVEnkCaBlfTe1d96QNUg0Znzm_W_bOTWkT3Lf5-0ENWC75Vjor8W5bXTdwgfIYd2vO-corGaaA8MtgVJam4DUXHSdjdvsrwmuSU48UvV9jlCBlaN8aX6woR3MrO5A5nIPIUk-mR_670sCOZwCPyBOLGI3-97PlcO76b93AlnmDlGSBksKu-4rG9FdMkhJziTU5R7Hc3UBCvtzEV5nrSBNJqw4Cldi9_T0Cb4GFf53xsgFGKNHSWusRNEDRufk-9uVOYP4fBLSY05URt3evaP9-Po7gEGJyDgzxrzm8n627sQFPFOic3YCY7LpCuFIjwk6DDKbmqAzfUAjMolaPSruxHvrKPzzY4DJfJy48Itp7_0WWfvfO0hHgXzBqL_2q7KfsJhs0N3A6JFo7k0nrEuXgfdnpX4mikCNxiOB3Yv7Ywz98KEtnG9EC70cvHLfnt8OqKIW6l59SYN3_cf3dF-B9RhV3kKDKQuUi6tlB39nzXvI5sXDoEHosoeuYw1JhIMe5cEtRCbDbwuhsdQgGoHIzEXsLveXAM2sxIx88YUL-zi5shwaRwVr_DlBz1Ba6oWKWSKq9q8Uj7Wfs6k_HPhI_HWre6xy8UXJC-SYQtwy1_-uN3PNgm_QK-CVAbIH8Xj7bo-_C427p_kRTxckyjziAvH4HxLU3Dzrg9dBjcVhs6VUI_zg0aQvPxPICF47kT71QidRv_peSFq3ACUy9OXroqkq3mLnkXRWiVmOV9h1SNKYieyaMDtPGXgfYa7tj3Et_sN7VTpfucOKSM2AZ73_sb3HN4PzYiSaSbY05OvUTpbuZk6gfQNU8VPbj9dYRK_chLdy-QnHHWJbCQTnmvHSPF0Ajv__MnalCcqNwfDTFsL8NtNqhYW-dEyNqdCx9-I3mf003jaG_U292FbfuEFgXRUmFUe0o0tD4lPqG79eLEQ8VdXo_eL1RTquwvf6zP0OSRUnjzenHBXwdu7eGqTJEk6Nl2qfykOfRV42i02eVqdANxuoU42jbZrYSl4rJTKXdl-Ddeo1H6jUnN3eZKwQlJuyrWqZmijuHcmEWo8U2Y-hIlrp56ZUJI5HmueBuMM4HjZgxgD4fe5oYLsmDNdMfuf3ciZEvn-QwvDzh_BpQkMnob_z0_zAk2hnFZ-eQIi89HUcVTMtwE9xiuqVOl_j4MD-M-CMd8AFiZT25LKkodlx_TNKxsOREjKY9NPWvniz1n12I1lMSglu0oiEnq71mCMjFNgeYSSWgMRIBFlJuBignAXbT_o4DLhxDRx7MSyugYAFdb1un4Ff2z17UxZayduVWy0R_uvWzQ7LvCAVUetC5MdbP76PDzBEdsrA4tjI3i6nfmBBZYJRW1cRn1DlzpfNjEgJ47sW60FNy-lziuhFrj5kvYUVT3IUPdDf7esFGBNLBwmmOxnGkhtj5aFup_KyifNLtKoPAqMxYSJptOJIK09injFAVs3w-PdaTsgfL8Zl9VXAkpT5ubWJqw22XhZe9SaX_q6OIyp7iYylHZRTE1yMu4jbunBfsgguUx1_pW9h6iUK9h64dmQpmuqcMQz_da-nW3UtiXof1E-PiWt0zKuxi3forZ-pIUVWuiShIeS2DmYUt5CffZXyhlEPnveRqe6KdQmohQ7PSOhd6vNcq10WJwbdynwzVKwHYZ9Vi0JdhYpZRfyMf8WWWHAham9xnTrsEppmsOm9iZMNEwW1FHxYBRuyhRh6qeCAzxeu2G1zGvECRz6LDLhjXQ4SVhaT4VFH6g8uRAH0BCM45pjA03Cikc69pve_X3G6AIHUnZwJ3Cg0P3wizoc67xFgRsosJ2uZ3YJ9667Y2wV1ffFdVZg5SWL63wyNn9IQXWdMP1bRjiAlKvDiymTCZyKvzY94X3BgnJo8ow4kthnu2JLJN4Iz9sgk-emTtmROhjW0RHlJxB29fFOPYUFXmrxnWbQjhqj31nUGh77TUKSCrAhPk9W_Qe1R5xrP5GRnUt49OKIMbUhzkA7NStNly5gXvfUVRo5ZqbZUJTTTpMsmrxf_QtNlE3nDTeRXjDcSQSWdfBS6s93IkwgnIWAk1vpiXY5pnJylonGZW-jySmZ-UxZG6Ffe7oG7DL5YxrSnfzWlgRaMp0aVxe7oHkktlsRryngZT7Y-kJG4KZsxHRXDtFEShVEHJGKtS3JVl-K0XRxRBI0rmEkx0MMd4vv1wTwF6f3ON6CpbUbWvfgQ_cKR9SUvwordaKy9T5LS_V127csrRf_6CXUHQRHAXL8Q-_N0ZhZakCXppq29ZQ4E26OJcNtHmU6m74nIt2iITx0urS_Gon1b05YYCpYH0Pjyvwvhn7z7sHjyNkCz3w26u6IvfIisBqMwGf_KsHLcj3RHSyto60DkS01ScpnvyhuqfZkIbOJtcKjQWYIFM-Cr7DnxAsVc0dB5qxcAIcN_HbPULn7vlv5aSOHMgpVhk9bCH-JqOKmjB2DqoMDXPL2QA42FxZDBUmvW4nvPAXChbW1ANlIbU0WqVpfCocRc6UsQbLq-aAeXvIBBSdtKzCGSUu-8ZEc4VIL8oubpLHcd4apdo7OI5qujXvQHpUMOHYVuKRP_1uf4ha3wUQOozJPy4F4hGpZ_Jp-b0_oNzp6u1FRUR6yo2ngTNDNF7LGL-HgPrlqXdZDxZEQyAe8a1RUTxdiil7ye-BFSaE7v3CtxZLCRRVPWtxf9fnlzAoOWmOX76ZGvzJB8IeZxnNxd_lhAV1hWxrI0UmNASgYXRf-NDUz5McZ8ogKuGSoMMwtiqdNkQ7k9JAcofAh5oQCGPfz",
+      "id": "rs_scrubbed",
+      "summary": [],
+      "type": "reasoning"
+    },
+    {
+      "content": [
+        {
+          "annotations": [],
+          "logprobs": [],
+          "text": "I couldn’t find the seed list in the notes I checked, and I can’t access more notes right now.",
+          "type": "output_text"
+        }
+      ],
+      "id": "msg_scrubbed",
+      "phase": "final_answer",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+    }
+  ],
+  "parallel_tool_calls": true,
+  "presence_penalty": 0.0,
+  "previous_response_id": null,
+  "prompt_cache_key": "nb-8fefae20ef9b4bcb",
+  "prompt_cache_options": {
+    "mode": "implicit",
+    "ttl": "30m"
+  },
+  "prompt_cache_retention": "24h",
+  "reasoning": {
+    "context": "all_turns",
+    "effort": "medium",
+    "mode": "standard",
+    "summary": null
+  },
+  "safety_identifier": null,
+  "service_tier": "default",
+  "status": "completed",
+  "store": false,
+  "temperature": 1.0,
+  "text": {
+    "format": {
+      "type": "text"
+    },
+    "verbosity": "medium"
+  },
+  "tool_choice": "none",
+  "tool_usage": {
+    "image_gen": {
+      "input_tokens": 0,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "total_tokens": 0
+    },
+    "web_search": {
+      "num_requests": 0
+    }
+  },
+  "tools": [
+    {
+      "description": "Read one note by its path.",
+      "name": "read_note",
+      "output_schema": null,
+      "parameters": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "strict": false,
+      "type": "function"
+    },
+    {
+      "description": "Show an earlier result or photo again by its id.",
+      "name": "view",
+      "output_schema": null,
+      "parameters": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "strict": false,
+      "type": "function"
+    }
+  ],
+  "top_logprobs": 0,
+  "top_p": 0.98,
+  "truncation": "disabled",
+  "usage": {
+    "input_tokens": 255,
+    "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+        "ttl_12h_tokens": 0,
+        "ttl_30m_tokens": 0
+      },
+      "cached_tokens": 0
+    },
+    "output_tokens": 71,
+    "output_tokens_details": {
+      "reasoning_tokens": 42
+    },
+    "total_tokens": 326
+  },
+  "user": null,
+  "metadata": {}
+}

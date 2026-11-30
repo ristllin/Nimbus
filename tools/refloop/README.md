@@ -37,6 +37,10 @@ ends with a scan of the evidence for key material that must find nothing.
 | `--no-judge` | deterministic checks only |
 | `--force` | run and judge again what is already stored |
 
+The Z.ai default head `glm-5.3` (blind: text only) runs on arm A alone, engine 2: `--models glm-5.3 --arms A
+--engine 2`, with `Z_AI_TOKEN` in the env file. The rig's provider order holds only the head, and the photo caption
+walks that order, so set `REFLOOP_PROV_PRIORITY=zai,openai` (and an OpenAI key) for the photo to be read for it.
+
 Other commands:
 
 ```bash
