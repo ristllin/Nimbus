@@ -95,7 +95,39 @@ FAMILY_PHOTOS = {
     ),
 }
 
+# E2-Z23 (G68): ten pantry jar labels for the ten-photo album (20-album-ten): contents, net weight, best before.
+PANTRY_JARS = [
+    ("Basmati rice", 1000, "03 2027"),
+    ("Red lentils", 500, "11 2026"),
+    ("Rolled oats", 750, "01 2027"),
+    ("Chickpeas", 400, "09 2027"),
+    ("Brown sugar", 600, "06 2027"),
+    ("Popcorn kernels", 350, "12 2026"),
+    ("Pearl barley", 450, "02 2027"),
+    ("Sunflower seeds", 250, "10 2026"),
+    ("Couscous", 800, "04 2027"),
+    ("Buckwheat", 300, "08 2027"),
+]
+
+
+def _jar(i: int) -> bytes:
+    what, grams, best = PANTRY_JARS[i]
+    return _card(
+        ["PANTRY JAR", f"Jar {i + 1} of 10", "", what.upper(), f"Net weight  {grams} g", f"Best before {best}"],
+        bg=(244, 238, 226),
+        font_px=40,
+    )
+
+
 PHOTOS = {
+    **{
+        f"jar{i + 1}": {
+            "make": (lambda i=i: _jar(i)),
+            "truth": f"Pantry jar label {i + 1} of 10: {PANTRY_JARS[i][0]}, net weight {PANTRY_JARS[i][1]} g, "
+            f"best before {PANTRY_JARS[i][2]}",
+        }
+        for i in range(len(PANTRY_JARS))
+    },
     **{
         name: {"make": (lambda lines=lines: _card(lines)), "truth": truth}
         for name, (lines, truth) in FAMILY_PHOTOS.items()

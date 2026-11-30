@@ -12,6 +12,10 @@ One command runs everything, grades it and writes the tables:
 
   compare.py grade  --evidence <dir> --env-file <dotenv>   grade stored runs again (checks + judge)
   compare.py report --evidence <dir>                       rebuild RESULTS.md and summary.json
+  compare.py pair   --evidence <dir> --runs <engine-2 evidence> --stored <v5.2.0 evidence> --only id,id --reps 1,2,3
+                                                           lay out judge pairs: A = the run, B = the stored v5.2.0
+                                                           run of the same scenario and repetition (its arm A);
+                                                           then compare.py grade judges them (no model call here)
   compare.py show   --run <dir>/<model>/<scenario>/rep1/A --turn 4
                                                            what the model was shown on that turn
 
@@ -196,6 +200,37 @@ def cmd_grade(args):
     return 0
 
 
+def pair_runs(evidence: Path, runs: Path, stored: Path, model: str, ids: list, reps: list) -> list:
+    """E2-Z23 (G68): judge pairs against stored runs, as the E2-H2H lanes laid them out by hand: arm A is this run's
+    arm A, arm B the stored run's arm A (the v5.2.0 harness), same model, scenario and repetition. Only turns.json is
+    copied (the judge reads it); a pair already laid out is left as it is. Returns one line per pair."""
+    done = []
+    for sid in ids:
+        for rep in reps:
+            dst = run_dir(evidence, model, sid, rep)
+            if (dst / "A" / "turns.json").exists():
+                done.append(f"kept {sid} rep{rep}")
+                continue
+            a = run_dir(runs, model, sid, rep) / "A" / "turns.json"
+            b = run_dir(stored, model, sid, rep) / "A" / "turns.json"
+            if not a.exists() or not b.exists():
+                done.append(f"MISSING {sid} rep{rep}: run {a.exists()}, stored {b.exists()}")
+                continue
+            for arm, src in (("A", a), ("B", b)):
+                (dst / arm).mkdir(parents=True, exist_ok=True)
+                (dst / arm / "turns.json").write_bytes(src.read_bytes())
+            done.append(f"paired {sid} rep{rep}")
+    return done
+
+
+def cmd_pair(args):
+    reps = [int(r) for r in args.reps.split(",")]
+    lines = pair_runs(args.evidence, args.runs, args.stored, args.model, args.only.split(","), reps)
+    for line in lines:
+        print(line)
+    return 1 if any(line.startswith("MISSING") for line in lines) else 0
+
+
 def cmd_report(args):
     report.write(args.evidence)
     return 0
@@ -304,8 +339,15 @@ def main():
     show.add_argument("--request", type=int, help="which head request of the turn (default: the last)")
     show.add_argument("--width", type=int, default=1200)
     show.add_argument("--system", action="store_true", help="print the system prompt in full")
+    pair = sub.add_parser("pair")
+    pair.add_argument("--evidence", type=Path, required=True, help="where the pairs go (then: compare.py grade)")
+    pair.add_argument("--runs", type=Path, required=True, help="the new runs (compare.py run --evidence)")
+    pair.add_argument("--stored", type=Path, required=True, help="the stored v5.2.0 runs (their arm A)")
+    pair.add_argument("--model", default="claude-sonnet-5-5")
+    pair.add_argument("--only", required=True, help="comma-separated scenario ids")
+    pair.add_argument("--reps", default="1,2,3")
     args = ap.parse_args()
-    return {"run": cmd_run, "grade": cmd_grade, "report": cmd_report, "show": cmd_show}[args.cmd](args)
+    return {"run": cmd_run, "grade": cmd_grade, "report": cmd_report, "show": cmd_show, "pair": cmd_pair}[args.cmd](args)
 
 
 if __name__ == "__main__":
