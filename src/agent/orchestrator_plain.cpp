@@ -2745,7 +2745,7 @@ void noteTurnSpoke() {}
 
 // G92: the page's Summarize now, staged for the turn task (drainManualFold); "" = the resident chat.
 bool stageManualFold(const char* chat) { return plain::surface::foldSlot().stage(chat ? chat : ""); }
-String compactNotStagedLine() { return String("ERR compact: not staged, one waits already"); }
+
 bool foldStatusJsonFor(const std::string&, std::string&) { return false; }
 String foldStatusText(const char*) {   // G64: the last manual compaction's real result (tokens), never a fixed line
   std::lock_guard<std::mutex> lk(s_compactMx);

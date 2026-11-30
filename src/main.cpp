@@ -150,6 +150,9 @@
 #include "sys/config_nvs.h"
 #include "test_console.h"  // no-op inline stubs unless -DNIMBUS_TEST (env:test)
 #include <WiFi.h>  // WiFi.status()/localIP() radio reads + the F8/F9 event echo (test)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "agent/commands_plain.h"   // e2cmd::compactNotStagedLine - the console COMPACT reply (G64, E2-Z15)
+#endif
 
 using namespace nimbus;
 
@@ -4652,7 +4655,7 @@ void setup() {
       if (!g_orchMode) return String("ERR compact: Orchestrator mode only");
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
       // G64 (E2-Z8): engine 2's staged /compact; never "staged" when nothing was (the seam's own reply).
-      if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::compactNotStagedLine();
+      if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::e2cmd::compactNotStagedLine();
 #else
       agent::orchestrator::stageManualFold(chat.c_str());
 #endif

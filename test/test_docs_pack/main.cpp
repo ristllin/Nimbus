@@ -232,6 +232,20 @@ static void test_the_engine_2_pack_carries_engine_2s_docs_and_guides() {
     hasUpdateBack = hasUpdateBack || std::strstr(s.body, "/update back yes") != nullptr;
   }
   TEST_ASSERT_TRUE(hasUpdateBack);
+  // E2-Z15 item 14: engine 2's own four pages ride under their own names, and every page a body links to with a
+  // bare "(<slug>.md)" is one the pack carries (docs.read reaches what the text names).
+  std::set<std::string> slugs;
+  for (size_t i = 0; i < kDocsFileCount; i++) slugs.insert(kDocsFiles[i].slug);
+  for (const char* own : {"e2-tool-catalog", "e2-tools-and-commands", "e2-memory", "e2-world", "guides", "tables"})
+    TEST_ASSERT_TRUE_MESSAGE(slugs.count(own) == 1, own);
+  for (size_t i = 0; i < kDocsSectionCount; i++) {
+    const std::string body = kDocsSections[i].body;
+    for (size_t at = body.find("](e2-"); at != std::string::npos; at = body.find("](e2-", at + 1)) {
+      const size_t end = body.find(".md", at);
+      TEST_ASSERT_TRUE_MESSAGE(end != std::string::npos && slugs.count(body.substr(at + 2, end - at - 2)) == 1,
+                               kDocsSections[i].id);
+    }
+  }
   // The engine-1 pages stay out of it.
   for (size_t i = 0; i < kDocsFileCount; i++)
     for (const char* e1 : {"orchestrator-world", "tool-catalog", "turn-contract", "memory", "turn-anatomy"})

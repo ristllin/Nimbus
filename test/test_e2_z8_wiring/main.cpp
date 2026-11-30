@@ -138,7 +138,7 @@ void test_g60_g52_g30_quota_voice_and_router_deps() {
 // reads engine 2's screen and ring state (E2STATE?); the HIL legs of engine 1's seams skip with a reason.
 void test_g64_the_test_seams_tell_the_truth_on_engine2() {
   pins("src/net/webui.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) {"});
-  pins("src/main.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::compactNotStagedLine();"});
+  pins("src/main.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::e2cmd::compactNotStagedLine();"});
   pins(kSeam, {"noteCompaction(*b, chatId, st);", "return String(\"fold: engine 2 last compaction \") + s_compactLast.c_str();"});
   pins("src/test_console.cpp", {"if (line == \"E2STATE?\") {"});
   pins("tests/hil/conftest.py", {"def _skip_engine1_only(config", "\"engine1_only\""});

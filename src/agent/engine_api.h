@@ -76,11 +76,9 @@ uint32_t                 turnCount();      // non-empty turns since boot
 // read Chat; the catalog, the PDF route and the spawn advice read Spawn (CUM-821).
 nimbus::orch::HeadPause providerPause(const std::string& p, nimbus::orch::PaidSeam seam);
 bool   toolRidesLoop(const std::string& name);   // P7: is this registry tool loop-callable now?
-// Lane E2-Z8 G86 (engine 2): the owner's message of the running turn (head_switch.h; none outside the
+// Lane E2-Z8 G86: the owner's message of the running turn (engine 1: the one its head-switch guard reads) (head_switch.h; none outside the
 // owner's own channels), which may confirm a switch away from a held head.
 nimbus::orch::OwnerMessage turnOwnerMessage();
-// G64 (E2-Z8, engine 2): the console COMPACT reply when nothing was staged (one waits already).
-String compactNotStagedLine();
 
 // ---- last-turn data ---------------------------------------------------------
 

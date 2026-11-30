@@ -2,7 +2,7 @@
 
 The assistant works with tools (it calls them while it answers) and the owner works with slash
 commands (the device answers them itself, with no model call). The tools and their arguments are in
-the [tool catalog](tool-catalog.md); the full command table is in [The assistant on the new
+the [tool catalog](e2-tool-catalog.md); the full command table is in [The assistant on the new
 engine](engine2.md#owner-commands).
 
 ## How a turn uses its tools

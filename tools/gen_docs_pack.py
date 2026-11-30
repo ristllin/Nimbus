@@ -65,10 +65,11 @@ CURATED = [
 # its loop) stay out: an engine-2 model would read tools it cannot call.
 CURATED_E2 = [
     "docs/plain/engine2.md",
-    "docs/plain/tools-and-commands.md",
-    "docs/plain/tool-catalog.md",
-    "docs/plain/memory.md",
-    "docs/plain/orchestrator-world.md",
+    # E2-Z15 item 14: engine 2's own names (e2-*), so no slug of the engine-1 pages is in this pack.
+    "docs/plain/e2-tools-and-commands.md",
+    "docs/plain/e2-tool-catalog.md",
+    "docs/plain/e2-memory.md",
+    "docs/plain/e2-world.md",
     "docs/plain/guides.md",
     "docs/plain/tables.md",
     "docs/hardware.md",

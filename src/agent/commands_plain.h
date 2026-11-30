@@ -23,6 +23,9 @@ struct EngineOps {
   std::function<String(const String& chatId)> budgetView;
 };
 
+// G64 (E2-Z8; E2-Z15 item 15 moved it out of the engine seam): the console COMPACT reply when nothing was staged.
+String compactNotStagedLine();
+
 // true when `text` was a slash command (answered here: no turn runs for it).
 bool handle(const String& text, const String& chatId, const EngineOps& ops);
 

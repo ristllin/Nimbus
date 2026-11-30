@@ -629,6 +629,12 @@ static nimbus::orch::HeadPause headPauseFor(const std::string& p,
 
 // The prompt's reads: a park whose re-check is due is open (the turn that makes the
 // re-check never reads its provider as paused).
+// E2-Z15 item 15: every call of the seam has both engines' definition; engine 1's is its own guard's record.
+nimbus::orch::OwnerMessage turnOwnerMessage() {
+  std::lock_guard<std::mutex> lk(g_turnOwnerMx);
+  return g_turnOwner;
+}
+
 nimbus::orch::HeadPause providerPause(const std::string& p, nimbus::orch::PaidSeam seam) {
   return headPauseFor(p, seam, /*dueIsOpen=*/true);
 }

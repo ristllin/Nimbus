@@ -2,8 +2,8 @@
 
 Every tool the new engine's assistant calls, by the name it calls it. The tools in the first table
 ride every request; the rest are reached through `more` with a `group` (to list) or a `name` and
-`args` (to call). What each one keeps is in [What the assistant keeps](memory.md); the owner's
-commands are in [Tools and commands](tools-and-commands.md).
+`args` (to call). What each one keeps is in [What the assistant keeps](e2-memory.md); the owner's
+commands are in [Tools and commands](e2-tools-and-commands.md).
 
 ## Always on
 
@@ -42,7 +42,7 @@ commands are in [Tools and commands](tools-and-commands.md).
 ## Guides in this pack
 
 `docs.list` names every page the device carries: [The assistant on the new engine](engine2.md),
-[Tools and commands](tools-and-commands.md), [What the assistant keeps](memory.md), [The
-assistant's world](orchestrator-world.md), this catalog, [Guides for longer work](guides.md),
+[Tools and commands](e2-tools-and-commands.md), [What the assistant keeps](e2-memory.md), [The
+assistant's world](e2-world.md), this catalog, [Guides for longer work](guides.md),
 [Tables in CSV files](tables.md), and the pages both engines share: the hardware, updates, signals,
 the ring and the spend ceiling.

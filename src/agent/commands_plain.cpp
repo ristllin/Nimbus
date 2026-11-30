@@ -368,6 +368,8 @@ bool handle(const String& text, const String& chatId, const EngineOps& ops) {
   return true;
 }
 
+String compactNotStagedLine() { return String("ERR compact: not staged, one waits already"); }
+
 }  // namespace e2cmd
 }  // namespace orchestrator
 }  // namespace agent
