@@ -180,6 +180,12 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
   pins("src/agent/history_tools_device.cpp", {"d.files = txdev::flashThisBoot() ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
 }
 
+// E2-Z15 item 4: Erase Storage deletes the flash conversation tier too, card or no card.
+void test_z15_erase_storage_takes_the_flash_conversation() {
+  pins("src/agent/memory_subsystem.cpp", {"constexpr char kFlashTxRoot[] = \"/mem/tx\";",
+                                          "ok = (!LittleFS.exists(kFlashTxRoot) || rmTree(LittleFS, kFlashTxRoot)) && ok;"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -197,5 +203,6 @@ int main(int, char**) {
   RUN_TEST(test_leftover_a_and_g54_on_the_device_pages_and_status);
   RUN_TEST(test_z15_a_rebuild_asks_reload_first);
   RUN_TEST(test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back);
+  RUN_TEST(test_z15_erase_storage_takes_the_flash_conversation);
   return UNITY_END();
 }

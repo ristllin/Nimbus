@@ -499,6 +499,10 @@ bool eraseDurableStore() {
   // G37; ruling 130 item 8). Cardless, the /data wipe above already took them.
   constexpr char kNotesRoot[] = "/data/notes";
   if (g_haveSd) ok = (!LittleFS.exists(kNotesRoot) || rmTree(LittleFS, kNotesRoot)) && ok;
+  // E2-Z15 item 4: the conversation tier on internal flash (a no-card boot's, lane E2-Z8 G61) is conversation
+  // history too: card or no card, Erase Storage deletes it, or the restart reloads it.
+  constexpr char kFlashTxRoot[] = "/mem/tx";   // tx/log.h kTxRoot on LittleFS
+  ok = (!LittleFS.exists(kFlashTxRoot) || rmTree(LittleFS, kFlashTxRoot)) && ok;
 #endif
   g_fs->mkdir(root);   // recreate the empty parent so post-reboot persists work
   alogf("memory: durable store erased (%s) ok=%d", root, (int)ok);
