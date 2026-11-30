@@ -208,5 +208,6 @@ nimbus::orch::tx::CardTxFiles& flashTxFiles() {
 }
 
 uint64_t flashTierLeft() { return flashTier().evicted(); }
+uint64_t flashTierClosedLeft() { return flashTier().closedEvicted(); }
 
 }  // namespace agent::txdev

@@ -186,12 +186,17 @@ constexpr const char* kSkillTooLargeLine =
 
 // Lane E2-Z8 G61 (ruling 130 item 6): no card is fitted, so the conversation is on internal flash; told once
 // a boot, and again each time summarised history had to leave it.
-constexpr const char* kFlashTierLine =
+constexpr const char* kFlashTierLine =   // PC-0461 (E2-Z15: true about a card fitted later)
     "No memory card is fitted, so this conversation is kept in the device's internal memory, up to 384 KB. "
-    "When that is full, the oldest part already in the summary is removed first. Fit a card to keep it all.";
-constexpr const char* kFlashTierFullLine =
+    "When that is full, earlier conversations leave first, then the oldest part already in the summary. A card "
+    "keeps more from the time it is fitted; what is in internal memory now is not moved to it.";
+constexpr const char* kFlashTierFullLine =   // PC-0462
     "The device's internal memory for conversations is full: the oldest part already in the summary was "
-    "removed, and the history you can search is shorter. Fit a memory card to keep it all.";
+    "removed, and the history you can search is shorter. A memory card keeps more from the time it is fitted.";
+// PC-0463 (E2-Z15, review of wave 3): said once a boot when a conversation /clear closed left internal memory.
+constexpr const char* kFlashTierClosedLine =
+    "The device's internal memory for conversations is full, so earlier conversations (closed with /clear) were "
+    "removed from it to keep this one. A memory card keeps more from the time it is fitted.";
 
 // G74 (E2-Z8): engine 1's /clear boundary row, byte for byte (lib/harness conversation.cpp kClearBoundaryText and
 // kClearBoundaryTag, an engine-1 file), tagged e2 as every row engine 2 writes (test_e2_z8_wiring pins them).
@@ -1540,14 +1545,20 @@ void takeModelNoticeFor(const String& chatId) {
 // G61: the person hears that the conversation is on internal flash (once a boot), and again after
 // summarised history left the tier.
 void tellFlashTier(const String& chatId) {
-  static bool told = false;
-  static uint64_t left = 0;
+  static bool told = false, closedTold = false;
+  static uint64_t liveSeen = 0;
   if (!txdev::noCardAtBoot() || noTier()) return;
-  const uint64_t now = txdev::flashTierLeft();
-  if (told && now == left) return;
-  const char* line = now != left ? kFlashTierFullLine : kFlashTierLine;
+  const uint64_t closed = txdev::flashTierClosedLeft(), live = txdev::flashTierLeft() - closed;
+  if (closed && !closedTold) {   // PC-0463: earlier conversations left, said once a boot
+    closedTold = told = true;
+    liveSeen = live;
+    (void)sayInstead(chatId, kFlashTierClosedLine);
+    return;
+  }
+  if (told && live == liveSeen) return;
+  const char* line = live != liveSeen ? kFlashTierFullLine : kFlashTierLine;
   told = true;
-  left = now;
+  liveSeen = live;
   (void)sayInstead(chatId, line);
 }
 

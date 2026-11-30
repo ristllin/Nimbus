@@ -27,5 +27,7 @@ nimbus::orch::tx::TxFiles* routineFilesOrNull();
 // (tx/flash_tier.h). flashTierLeft: the summarised bytes that left it since boot.
 nimbus::orch::tx::CardTxFiles& flashTxFiles();
 uint64_t flashTierLeft();
+// E2-Z15: of them, the bytes of conversations /clear closed (they leave first).
+uint64_t flashTierClosedLeft();
 
 }  // namespace agent::txdev

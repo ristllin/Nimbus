@@ -517,6 +517,42 @@ static void test_the_flash_tier_lets_the_oldest_summarised_segment_go_first() {
   TEST_ASSERT_TRUE(log.segment() > 1);
 }
 
+// Lane E2-Z15 (review of wave 3, HIGH): conversations /clear closed are never summarised, so they leave first,
+// whole and oldest first; the live chat, its head and the /clear number always find room, and a full tier of
+// unsummarised live content still lets the oldest bulk payloads go before a write is refused.
+static void test_the_flash_tier_lets_closed_conversations_go_first_and_never_stops_storing() {
+  FakeCard c;
+  tx::FlashTier tier(c, "/mem/tx", 4096);
+  tx::CardTxFiles f(tier);
+  const std::string big(1200, 'a');
+  // Two closed conversations (the bare first and _c1, both under .gen 2), no summary in either (thru_seg 0).
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web/seg-000001.jsonl", big));
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web/head.json", std::string("{\"thru_seg\":0}\n")));
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web_c1/seg-000001.jsonl", big));
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web_c1/b/7.txb", std::string(400, 'b')));
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web.gen", std::string("2\n")));
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web_c2/seg-000001.jsonl", std::string(800, 'c')));
+  // The live chat (web_c2) keeps writing: the bare first conversation leaves first, then _c1.
+  for (int i = 0; i < 6; ++i) TEST_ASSERT_TRUE_MESSAGE(f.append("/mem/tx/web_c2/seg-000001.jsonl", big.data(), 400), "live append");
+  TEST_ASSERT_TRUE(tier.closedEvictions() >= 2 && tier.closedEvicted() >= 2400);
+  TEST_ASSERT_FALSE(c.files.count("/mem/tx/web/seg-000001.jsonl"));
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web_c2/head.json", std::string(100, 'h')));
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/web.gen", std::string("3\n")));
+  size_t used = 0;
+  TEST_ASSERT_TRUE(tier.used(used) && used <= 4096);
+  // web_c2 is closed now (.gen 3): it leaves before a new live chat's write is refused.
+  for (int i = 0; i < 8; ++i) TEST_ASSERT_TRUE_MESSAGE(f.append("/mem/tx/web_c3/seg-000001.jsonl", big.data(), 400), "next conversation");
+  TEST_ASSERT_TRUE(c.files.count("/mem/tx/web.gen") == 1);
+  // Unsummarised live content with bulk payloads: the oldest payload goes before a refusal.
+  FakeCard c2;
+  tx::FlashTier t2(c2, "/mem/tx", 2048);
+  tx::CardTxFiles f2(t2);
+  TEST_ASSERT_TRUE(f2.writeWhole("/mem/tx/1001/b/3.txb", std::string(900, 'p')));
+  TEST_ASSERT_TRUE(f2.writeWhole("/mem/tx/1001/seg-000001.jsonl", std::string(900, 'q')));
+  TEST_ASSERT_TRUE(f2.append("/mem/tx/1001/seg-000001.jsonl", big.data(), 400));
+  TEST_ASSERT_FALSE(c2.files.count("/mem/tx/1001/b/3.txb"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_write_creates_every_missing_folder);
@@ -533,5 +569,6 @@ int main(int, char**) {
   RUN_TEST(test_open_refuses_a_fresh_chat_while_stored_state_reads);
   RUN_TEST(test_a_segment_with_restarted_numbers_reads_without_a_fault);
   RUN_TEST(test_the_flash_tier_lets_the_oldest_summarised_segment_go_first);
+  RUN_TEST(test_the_flash_tier_lets_closed_conversations_go_first_and_never_stops_storing);
   return UNITY_END();
 }
