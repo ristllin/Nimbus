@@ -9,14 +9,15 @@ assertions and the same judge grade it.
     e2_driver.py --scenario <file.json> --out <transcript.json> --host <h> --model <id>
                  [--env <dotenv>] [--effort <e>] [--record <dir>] [--system-out <file>] [--work <dir>]
 
-It starts a local nimbusd with engine 2 on a fresh data dir (tools/refloop/nimbusd_ctl.py, the head
+It starts a local nimbusd with engine 2 on a fresh data dir (its own per transcript, emptied first) (tools/refloop/nimbusd_ctl.py, the head
 provider's key only, every provider request through the rig's capture proxy), and plays the steps the
 hosted engine can take as they are:
   skill  the owner's own skill ("id", "md"), saved as the owner (POST /api/skills/save);
   file   a file before the turns (the MCP artifact.save tool: project = the first path part);
   say    an owner message on the web chat (POST /api/chat), polled until its turn is over.
 The transcript: turns (kind, owner, reply, ok, seconds, deliveries, notices), files (project/name: text)
-and engine 2. A scenario with a step or a check engine 2 cannot take (blocked_reason) is not run: the
+and the engine and fw the daemon's /api/state reported (a daemon not on engine 2 fails the run). The
+scenario's clock (HH:MM) is set on the daemon's test clock before the turns. A scenario with a step or a check engine 2 cannot take (blocked_reason) is not run: the
 driver writes {"blocked": why} and exits 3, and the runners count it as not passed, never as a pass.
 --record writes spend.json ({provider: USD}, from the captured usage) and the capture itself.
 
@@ -27,10 +28,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -58,6 +62,65 @@ ENGINE1_ONLY_ASSERTIONS = {
 }
 TURN_TIMEOUT_S = 300
 POLL_S = 0.25
+CLOCK_RE = re.compile(r"\b([01]\d|2[0-3]):([0-5]\d)\b")
+RIG_TZ = "Europe/London"  # tools/refloop/scenario.py RIG_TZ: the daemon's TZ (nimbusd_ctl.Nimbusd)
+DAY_START_MIN = 4 * 60  # the daemon's default day start (lib/core day_start.h)
+
+
+class Blocked(Exception):
+    """A scenario the driver must not grade as it would run now (its why is the transcript's "blocked")."""
+
+
+def work_dir(args) -> Path:
+    """Lane E2-Z26 (review item 16): each transcript has its own work dir (rep1.transcript.json ->
+    rep1.transcript.e2-work), so no repetition boots on another one's conversation."""
+    return Path(args.work) if args.work else Path(Path(args.out).with_suffix("").as_posix() + ".e2-work")
+
+
+def fresh_data(work: Path) -> Path:
+    """The daemon's data dir under `work`, emptied: every run starts with no conversation, notes or files."""
+    data = work / "data"
+    shutil.rmtree(data, ignore_errors=True)
+    return data
+
+
+def check_engine(state: dict) -> dict:
+    """Lane E2-Z26 (review item 17): the daemon says which engine answers. A start engine 2 turned down runs
+    engine 1 (main.cpp refuseEngine2); such a run is never graded as engine 2."""
+    if state.get("engine2Refused"):
+        raise RuntimeError(f"engine 2 refused to start: {state['engine2Refused']}")
+    if state.get("engine") != 2 or not state.get("fw"):
+        raise RuntimeError(f"the daemon runs engine {state.get('engine')!r} (fw {state.get('fw')!r}), not engine 2")
+    return state
+
+
+def running_day(epoch: float) -> str:
+    """The day still running at `epoch` on the daemon (before the day start it is the calendar day before)."""
+    return (datetime.fromtimestamp(epoch, ZoneInfo(RIG_TZ)) - timedelta(minutes=DAY_START_MIN)).strftime("%Y-%m-%d")
+
+
+def scenario_epoch(sc: dict, now_epoch: int):
+    """The scenario clock's HH:MM on the daemon's calendar day (RIG_TZ), or None when it names no time."""
+    m = CLOCK_RE.search(sc.get("clock") or "")
+    if not m:
+        return None
+    day = datetime.fromtimestamp(now_epoch, ZoneInfo(RIG_TZ)).date()
+    return int(datetime(day.year, day.month, day.day, int(m.group(1)), int(m.group(2)), tzinfo=ZoneInfo(RIG_TZ)).timestamp())
+
+
+def set_clock(sc: dict, d):
+    """Lane E2-Z26 (review item 18): engine 2 runs at the scenario's time, as hon_driver's clock does. The test
+    clock never goes back: a time already past on the same running day runs now; one past on another running
+    day (a run between midnight and the day start) is blocked, never graded on the wrong day."""
+    now = int(d.clock()["epoch"])
+    target = scenario_epoch(sc, now)
+    if target is None:
+        return
+    if target > now:
+        d.advance_to(target)
+    elif running_day(target) != running_day(now):
+        raise Blocked(f"the scenario's clock {sc['clock']!r} is past and the daemon's running day differs; "
+                      f"run it after {DAY_START_MIN // 60:02d}:00")
 
 
 def blocked_reason(sc: dict) -> str:
@@ -96,8 +159,9 @@ def split_path(path: str) -> tuple:
 class E2Run:
     """One scenario on one daemon. `d` is a started daemon with nimbusd_ctl.Nimbusd's calls."""
 
-    def __init__(self, d, proxy=None):
+    def __init__(self, d, proxy=None, state=None):
         self.d, self.proxy = d, proxy
+        self.state = state or {}  # the daemon's /api/state (check_engine); {} in the unit tests
 
     def seed_skill(self, st: dict):
         body = self.d.post_form("/api/skills/save", {"id": st["id"], "md": expand_days(st["md"])})
@@ -162,7 +226,9 @@ class E2Run:
             if st["do"] == "file":
                 self.seed_file(st)
         turns = [self.say(st["text"], n) for n, st in enumerate((s for s in steps if s["do"] == "say"), 1)]
-        return {"engine": 2, "scenario": sc.get("id"), "turns": turns, "files": self.files()}
+        engine = self.state.get("engine", 2)
+        return {"engine": engine, "fw": self.state.get("fw", ""), "scenario": sc.get("id"), "turns": turns,
+                "files": self.files()}
 
 
 def spend(proxy, host: str) -> dict:
@@ -179,17 +245,19 @@ def run_live(sc: dict, args) -> dict:
     from capture_proxy import CaptureProxy
     from nimbusd_ctl import Nimbusd, keys_for, load_env
 
-    work = Path(args.work or (Path(args.out).parent / "e2-work"))
+    work = work_dir(args)
     rec = Path(args.record) if args.record else work / "rec"
     proxy = CaptureProxy(rec / "requests.jsonl.gz", "E2")
     proxy.start()
     keys = {**keys_for(load_env(args.env)), "NIMBUSD_ENGINE": "2"}
-    d = Nimbusd(work / "data", keys, work / "nimbusd.log", capture_url=proxy.url())
+    d = Nimbusd(fresh_data(work), keys, work / "nimbusd.log", capture_url=proxy.url())
     try:
         d.start(args.host)
         d.configure(args.host, args.model)
         d.wait_verified(args.host)
-        transcript = E2Run(d, proxy).play(sc)
+        state = check_engine(d.get_json("/api/state"))
+        set_clock(sc, d)
+        transcript = E2Run(d, proxy, state).play(sc)
     finally:
         d.stop()
         proxy.stop()
@@ -216,7 +284,12 @@ def main(argv=None, runner=run_live) -> int:
         Path(args.out).write_text(json.dumps({"engine": 2, "blocked": why, "turns": []}))
         print(f"e2_driver: {sc.get('id')} BLOCKED on engine 2: {why}", file=sys.stderr)
         return BLOCKED_RC
-    transcript = runner(sc, args)
+    try:
+        transcript = runner(sc, args)
+    except Blocked as e:
+        Path(args.out).write_text(json.dumps({"engine": 2, "blocked": str(e), "turns": []}))
+        print(f"e2_driver: {sc.get('id')} BLOCKED on engine 2: {e}", file=sys.stderr)
+        return BLOCKED_RC
     Path(args.out).write_text(json.dumps(transcript, ensure_ascii=False, indent=1))
     return 0 if transcript.get("turns") and all(t.get("ok") for t in transcript["turns"]) else 1
 

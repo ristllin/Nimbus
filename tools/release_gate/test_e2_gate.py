@@ -248,3 +248,98 @@ def test_run_gate_passes_the_engine_to_the_live_legs(monkeypatch, capsys):
     run_gate.main(["--engine", "2", "--candidate", "c0ffee", "--storm-evidence", "/x"])
     assert seen["or"][-2:] == ["--engine", "2"] and seen["storm"][-2:] == ["--engine", "2"]
     assert "ENGINE-2 RELEASE GATE" in capsys.readouterr().out
+
+
+# ---- lane E2-Z26: review items 16, 17 and 18 (the engine-2 driver) --------------------------------------
+class _Args:
+    def __init__(self, out, work=""):
+        self.out, self.work = str(out), work
+
+
+def test_each_repetition_gets_its_own_emptied_data_dir(tmp_path):
+    rep_dir = tmp_path / "raw" / "model" / "lc-photo-default"
+    rep_dir.mkdir(parents=True)
+    w1 = e2_driver.work_dir(_Args(rep_dir / "rep1.transcript.json"))
+    w2 = e2_driver.work_dir(_Args(rep_dir / "rep2.transcript.json"))
+    assert w1 != w2 and w1.parent == w2.parent == rep_dir
+    # Repetition 1 left its conversation behind; a rerun of it (or any rep) starts empty.
+    (w1 / "data" / "mem" / "tx").mkdir(parents=True)
+    (w1 / "data" / "mem" / "tx" / "owner.gen").write_text("3")
+    data = e2_driver.fresh_data(w1)
+    assert data == w1 / "data" and not data.exists()
+    assert e2_driver.work_dir(_Args(rep_dir / "rep1.transcript.json", work=str(tmp_path / "w"))) == tmp_path / "w"
+
+
+@pytest.mark.parametrize(
+    "state,ok",
+    [
+        ({"engine": 2, "fw": "v5.9.0"}, True),
+        ({"engine": 1, "fw": "v5.2.0", "engine2Refused": "engine 2 has no route for this instance's head"}, False),
+        ({"engine": 1, "fw": "v5.2.0"}, False),
+        ({"engine": 2}, False),
+    ],
+)
+def test_the_driver_asks_the_daemon_which_engine_answers(state, ok):
+    if ok:
+        assert e2_driver.check_engine(state) == state
+    else:
+        with pytest.raises(RuntimeError):
+            e2_driver.check_engine(state)
+
+
+def test_the_transcript_carries_the_engine_and_fw_the_daemon_reported():
+    d = ScriptedDaemon(lambda text, files: "A reply long enough.")
+    t = e2_driver.E2Run(d, state={"engine": 2, "fw": "v5.9.0"}).play({"id": "x", "steps": [{"do": "say", "text": "hi"}]})
+    assert t["engine"] == 2 and t["fw"] == "v5.9.0"
+
+
+class _Clock:
+    def __init__(self, epoch):
+        self.epoch, self.moves = epoch, []
+
+    def clock(self):
+        return {"epoch": self.epoch, "offset_s": 0}
+
+    def advance_to(self, epoch):
+        self.moves.append(epoch)
+        self.epoch = epoch
+        return {"epoch": epoch, "offset_s": 0}
+
+
+def _london(y, mo, d, h, mi):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    return int(datetime(y, mo, d, h, mi, tzinfo=ZoneInfo("Europe/London")).timestamp())
+
+
+def test_the_scenario_clock_is_set_on_the_daemon_and_a_past_time_on_another_day_is_blocked():
+    sc = {"id": "lc-day-rollover", "clock": "{{TODAY}} {{DOW}} 08:29 GMT"}
+    # 01:30: the scenario's 08:29 is ahead on the same calendar day: the clock moves there.
+    d = _Clock(_london(2026, 11, 30, 1, 30))
+    e2_driver.set_clock(sc, d)
+    assert d.moves == [_london(2026, 11, 30, 8, 29)]
+    # 22:00: 08:29 is past on the same running day: it runs now, nothing moves.
+    d = _Clock(_london(2026, 11, 30, 22, 0))
+    e2_driver.set_clock(sc, d)
+    assert d.moves == []
+    # 03:00 with a scenario at 00:05: past, and the running day at 03:00 is yesterday's, 00:05's too: runs.
+    d = _Clock(_london(2026, 11, 30, 3, 0))
+    e2_driver.set_clock({"clock": "{{TODAY}} {{DOW}} 00:05 GMT"}, d)
+    assert d.moves == []
+    # 05:00 with a scenario at 03:30 (yesterday's running day): blocked, never graded on the wrong day.
+    d = _Clock(_london(2026, 11, 30, 5, 0))
+    with pytest.raises(e2_driver.Blocked):
+        e2_driver.set_clock({"clock": "{{TODAY}} {{DOW}} 03:30 GMT"}, d)
+
+
+def test_a_blocked_clock_is_written_as_blocked_and_never_scored(tmp_path):
+    out = tmp_path / "t.json"
+    sc = tmp_path / "sc.json"
+    sc.write_text(json.dumps({"id": "x", "steps": [{"do": "say", "text": "hi"}]}))
+
+    def runner(*a):
+        raise e2_driver.Blocked("the clock")
+
+    rc = e2_driver.main(["--scenario", str(sc), "--out", str(out), "--host", "h", "--model", "m"], runner=runner)
+    assert rc == e2_driver.BLOCKED_RC and json.loads(out.read_text())["blocked"] == "the clock"
