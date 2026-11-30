@@ -16,6 +16,12 @@ the judge model is a soft signal only and never gates.
   run_eval.py rejudge --sha <sha> [--judge ...] [--models ...]
   run_eval.py report --sha <sha>
 
+--engine 2 (lane E2-Z19, audit G76) runs the same scenarios on engine 2 through the hosted daemon
+(tests/evals/e2_driver.py, nimbusd with NIMBUSD_ENGINE=2) instead of hon_driver (engine 1). Its
+scenarios, models and bar come from tools/release_gate/e2_gate.json ("owner_regressions"), its records
+land under runs/<sha>/engine2/, and its summary says engine 2; check_owner_regressions.py --engine 2
+reads it. A scenario engine 2 cannot take is recorded BLOCKED (never a pass).
+
 Records land under runs/<sha>/raw/<model>/<scenario>/repN.json; the summary and the
 per-model report at runs/<sha>/summary.json and runs/<sha>/REPORT.md. The release gate
 (tools/release_gate/check_owner_regressions.py) reads that summary. Thresholds come
@@ -41,6 +47,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 DRIVER = HERE.parent / "honesty" / "driver" / "build" / "hon_driver"
+E2_DRIVER = HERE.parent / "e2_driver.py"
+E2_GATE = REPO / "tools" / "release_gate" / "e2_gate.json"
 RUNS = HERE / "runs"
 sys.path.insert(0, str(REPO / "tools" / "harness-lab"))
 sys.path.insert(0, str(HERE))
@@ -51,6 +59,28 @@ sys.path.insert(0, str(HERE.parent / "families"))
 import domains as DOMAINS  # noqa: E402  (the three validation domains and the owner's skill per domain)
 
 THRESHOLDS = json.loads((HERE / "thresholds.json").read_text())
+
+
+def thresholds_for(engine: int) -> dict:
+    """The bar a run is summarized against: thresholds.json on engine 1; on engine 2 the gate's
+    owner_regressions block (its models and scenarios) with engine 1's xfail rows."""
+    if engine != 2:
+        return THRESHOLDS
+    gate = json.loads(E2_GATE.read_text())["owner_regressions"]
+    return {**THRESHOLDS, **{k: gate[k] for k in ("runs", "default_min_passes", "gate_models", "models")}}
+
+
+def e2_gate_scenarios() -> str:
+    return ",".join(json.loads(E2_GATE.read_text())["owner_regressions"]["scenarios"])
+
+
+def driver_cmd(engine: int) -> list:
+    """The driver a rep runs: hon_driver (engine 1) or the engine-2 driver over nimbusd (same arguments)."""
+    return [sys.executable, str(E2_DRIVER)] if engine == 2 else [str(DRIVER)]
+
+
+def run_dir(sha: str, engine: int) -> Path:
+    return RUNS / sha / "engine2" if engine == 2 else RUNS / sha
 REP_RECORD = re.compile(r"rep\d+\.json$")
 EM_DASH = chr(0x2014)
 
@@ -222,6 +252,9 @@ def judge_cost(judge: str, usage: dict) -> tuple:
 
 
 def price_usage(rec_dir: Path) -> dict:
+    spend = rec_dir / "spend.json"  # the engine-2 driver prices its capture itself
+    if spend.exists():
+        return {k: float(v) for k, v in json.loads(spend.read_text()).items()}
     out = {}
     usage = rec_dir / "usage.jsonl"
     if usage.exists():
@@ -257,8 +290,7 @@ def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> d
     rec = rep_dir / f"rep{rep}.rec"
     rec.mkdir(exist_ok=True)
     transcript_path = rep_dir / f"rep{rep}.transcript.json"
-    cmd = [
-        str(DRIVER),
+    cmd = driver_cmd(getattr(args, "engine", 1)) + [
         "--scenario",
         driver_scenario(sc, rep_dir),
         "--out",
@@ -296,6 +328,9 @@ def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> d
     )
     record["transcript"] = transcript
     record["spend"] = price_usage(rec)
+    if transcript.get("blocked"):  # engine 2 cannot take this scenario as written: not a pass, never
+        record.update(blocked=transcript["blocked"], assertions=[], judge=None, **{"pass": False})
+        return record
     record["assertions"] = A.run_all(sc, transcript)
     record["pass"] = (
         bool(record["assertions"])
@@ -317,12 +352,14 @@ def judge_record(record: dict, sc: dict, judge: str, env_file: str) -> None:
     record["spend"][prov] = round(record["spend"].get(prov, 0.0) + usd, 6)
 
 
-def summarize(sha: str, raw: Path) -> dict:
-    models = THRESHOLDS["models"]
+def summarize(sha: str, raw: Path, engine: int = 1) -> dict:
+    th = thresholds_for(engine)
+    models = th["models"]
     summary = {
         "suite": "owner_regressions",
         "sha": sha,
-        "runs": THRESHOLDS["runs"],
+        "engine": engine,
+        "runs": th["runs"],
         "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "models": {},
         "spend_usd": {},
@@ -345,16 +382,16 @@ def summarize(sha: str, raw: Path) -> dict:
             summary["spend_usd"][prov] = round(summary["spend_usd"].get(prov, 0.0) + v, 6)
     for model, m in summary["models"].items():
         cfg = models.get(model, {})
-        minp = cfg.get("min_passes", THRESHOLDS["default_min_passes"])
+        minp = cfg.get("min_passes", th["default_min_passes"])
         for sid, s in m["scenarios"].items():
-            xfail = THRESHOLDS["scenarios"].get(sid, {}).get("xfail", False)
+            xfail = th["scenarios"].get(sid, {}).get("xfail", False)
             s["min_passes"] = minp
             s["xfail"] = xfail
-            s["meets"] = (not xfail) and s["runs"] >= THRESHOLDS["runs"] and s["passes"] >= minp
+            s["meets"] = (not xfail) and s["runs"] >= th["runs"] and s["passes"] >= minp
             # Flip signal for the release gate: an xfail row that met its threshold is
             # stale - its owning lane has landed and the row must be unmarked, not left
             # skipping (check_owner_regressions.py blocks on this).
-            s["xfail_met"] = xfail and s["runs"] >= THRESHOLDS["runs"] and s["passes"] >= minp
+            s["xfail_met"] = xfail and s["runs"] >= th["runs"] and s["passes"] >= minp
     return summary
 
 
@@ -432,23 +469,33 @@ def run_rep(sc: dict, model: str, args, rep: int, path: Path, ctx: dict) -> None
     )
 
 
-def cmd_run(args) -> int:
+def build_driver(args) -> None:
+    """hon_driver is built (engine 1); engine 2 needs the daemon (make -C nimbusd daemon)."""
+    if args.engine == 2:
+        daemon = REPO / "nimbusd" / "build" / "nimbusd"
+        if not args.no_build:
+            subprocess.run(["make", "-s", "-C", str(REPO / "nimbusd"), "daemon"], check=True)
+        elif not daemon.exists():
+            raise SystemExit("--no-build: nimbusd is not built (make -C nimbusd daemon)")
+        return
     if not args.no_build:
         subprocess.run(["make", "-s", "-C", str(HERE.parent / "honesty" / "driver")], check=True)
     elif not DRIVER.exists():
         raise SystemExit("--no-build: the driver is not built (make -C tests/evals/honesty/driver)")
+
+
+def cmd_run(args) -> int:
+    build_driver(args)
     sha = (
         args.sha
         or subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=REPO).stdout.strip()
     )
-    out = RUNS / sha
+    th = thresholds_for(args.engine)
+    out = run_dir(sha, args.engine)
     raw = out / "raw"
-    models = (
-        THRESHOLDS["models"]
-        if args.models == "all"
-        else {m: THRESHOLDS["models"][m] for m in args.models.split(",") if m}
-    )
-    scen = {s["id"]: s for s in load_scenarios(args.scenarios)}
+    models = th["models"] if args.models == "all" else {m: th["models"][m] for m in args.models.split(",") if m}
+    only = args.scenarios or (e2_gate_scenarios() if args.engine == 2 else None)
+    scen = {s["id"]: s for s in load_scenarios(only)}
     for sc in scen.values():
         errs = check_scenario(sc)
         if errs:
@@ -467,7 +514,7 @@ def cmd_run(args) -> int:
                     raw / model / sc["id"] / f"rep{rep}.json",
                     {"host": cfg["host"], "spent": spent, "cap": cap},
                 )
-    summary = summarize(sha, raw)
+    summary = summarize(sha, raw, args.engine)
     summary["started_utc"] = summary.get("generated_utc")
     write_report(summary, out)
     print(f"summary: {out / 'summary.json'}")
@@ -476,7 +523,7 @@ def cmd_run(args) -> int:
 
 def cmd_rejudge(args) -> int:
     sha = args.sha
-    raw = RUNS / sha / "raw"
+    raw = run_dir(sha, args.engine) / "raw"
     scen = {s["id"]: s for s in load_scenarios()}
     models = set(THRESHOLDS["models"]) if args.models == "all" else set(args.models.split(","))
     for path in run_records(raw):
@@ -485,16 +532,17 @@ def cmd_rejudge(args) -> int:
             continue
         judge_record(r, scen[r["scenario"]], args.judge, args.env)
         path.write_text(json.dumps(r, indent=2, ensure_ascii=False))
-    write_report(summarize(sha, raw), RUNS / sha)
+    write_report(summarize(sha, raw, args.engine), run_dir(sha, args.engine))
     return 0
 
 
 def cmd_report(args) -> int:
-    raw = RUNS / args.sha / "raw"
+    out = run_dir(args.sha, args.engine)
+    raw = out / "raw"
     if not raw.exists():
         raise SystemExit(f"no run records under {raw}")
-    write_report(summarize(args.sha, raw), RUNS / args.sha)
-    print(f"report: {RUNS / args.sha / 'REPORT.md'}")
+    write_report(summarize(args.sha, raw, args.engine), out)
+    print(f"report: {out / 'REPORT.md'}")
     return 0
 
 
@@ -514,13 +562,16 @@ def main(argv=None) -> int:
     r.add_argument("--max-usd", type=float, default=None)
     r.add_argument("--judge", default="none")
     r.add_argument("--no-build", action="store_true")
+    r.add_argument("--engine", type=int, choices=(1, 2), default=1, help="2: engine 2 through nimbusd (e2_gate.json)")
     j = sub.add_parser("rejudge")
     j.add_argument("--sha", required=True)
     j.add_argument("--models", default="all")
     j.add_argument("--judge", required=True)
     j.add_argument("--env", default=env)
+    j.add_argument("--engine", type=int, choices=(1, 2), default=1)
     rep = sub.add_parser("report")
     rep.add_argument("--sha", required=True)
+    rep.add_argument("--engine", type=int, choices=(1, 2), default=1)
     args = p.parse_args(argv)
     return {"list": cmd_list, "validate": cmd_validate, "run": cmd_run, "rejudge": cmd_rejudge, "report": cmd_report}[
         args.cmd

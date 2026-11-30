@@ -15,8 +15,13 @@ directory and fails unless, for every leg:
 No network: the candidate commit's time comes from the local git history (or
 ``--candidate-time``).
 
+With --engine 2 (lane E2-Z19, audit G76: the engine-2 release gate) a candidate run counts only when
+the version its image reported (the record's fw, /api/state fw) is the engine-2 version
+(include/version.h NIMBUS_FW_VERSION_ENGINE2), so the same commit's engine-1 image never stands in
+for engine 2. A record without fw (written before lane E2-Z19) never counts for engine 2.
+
 Usage:
-    python3 tools/release_gate/check_storm_evidence.py --evidence DIR --candidate SHA
+    python3 tools/release_gate/check_storm_evidence.py --evidence DIR --candidate SHA [--engine 2]
 Exit 0 = every leg has fresh passing evidence; 1 = the release is blocked.
 """
 
@@ -81,16 +86,36 @@ def load(directory: str) -> List[dict]:
     return records
 
 
+def engine2_version(repo: str = REPO) -> str:
+    """NIMBUS_FW_VERSION_ENGINE2 of include/version.h, or '' (tag_shape.py reads it the same way)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import tag_shape  # noqa: E402
+
+    try:
+        with open(os.path.join(repo, "include", "version.h"), encoding="utf-8") as f:
+            return tag_shape.read_engine2_version(f.read()) or ""
+    except OSError:
+        return ""
+
+
+def on_engine(runs: Sequence[dict], version: str) -> List[dict]:
+    """The runs whose image reported `version` as its fw ("" keeps every run)."""
+    return [r for r in runs if not version or str(r.get("fw", "")) == version]
+
+
 def _finished(rec: dict) -> float:
     return float(rec.get("finished") or 0)
 
 
-def leg_problem(runs: Sequence[dict], candidate: str, since: float) -> str:
+def leg_problem(runs: Sequence[dict], candidate: str, since: float, version: str = "") -> str:
     """'' when one leg's runs hold fresh passing evidence on the candidate and a control
-    run, else the reason the leg blocks the release."""
+    run, else the reason the leg blocks the release. version: the build a candidate run must name."""
     on_rc = [r for r in runs if r.get("role") == "candidate" and same_commit(str(r.get("commit")), candidate)]
     if not on_rc:
         return f"no run on the release candidate {candidate[:12]}"
+    on_rc = on_engine(on_rc, version)
+    if not on_rc:
+        return f"no run of the candidate's engine-2 image ({version}) on {candidate[:12]}"
     fresh = [r for r in on_rc if _finished(r) > since]
     if not fresh:
         return "every run on the release candidate is older than its commit"
@@ -103,9 +128,11 @@ def leg_problem(runs: Sequence[dict], candidate: str, since: float) -> str:
     return ""
 
 
-def check(records: Sequence[dict], candidate: str, since: float, legs: Sequence[str] = LEGS) -> Dict[str, str]:
+def check(
+    records: Sequence[dict], candidate: str, since: float, legs: Sequence[str] = LEGS, version: str = ""
+) -> Dict[str, str]:
     """Per leg, '' when it has fresh passing evidence, else the reason it blocks."""
-    return {leg: leg_problem([r for r in records if r.get("leg") == leg], candidate, since) for leg in legs}
+    return {leg: leg_problem([r for r in records if r.get("leg") == leg], candidate, since, version) for leg in legs}
 
 
 def main(argv: "list[str] | None" = None) -> int:
@@ -114,7 +141,12 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--candidate", required=True, help="the release candidate's commit")
     ap.add_argument("--candidate-time", type=float, default=None, help="its commit time (default: from git)")
     ap.add_argument("--repo", default=REPO, help="the firmware repository (for the commit time)")
+    ap.add_argument("--engine", type=int, choices=(1, 2), default=1, help="2: only runs of the engine-2 image count")
     args = ap.parse_args(argv)
+    version = engine2_version(args.repo) if args.engine == 2 else ""
+    if args.engine == 2 and not version:
+        print("storm suite: FAIL - include/version.h has no NIMBUS_FW_VERSION_ENGINE2")
+        return 1
     since = args.candidate_time if args.candidate_time is not None else commit_time(args.candidate, args.repo)
     if since is None:
         print(f"storm suite: FAIL - commit {args.candidate} is not in the local history")
@@ -122,7 +154,7 @@ def main(argv: "list[str] | None" = None) -> int:
     if not os.path.isdir(args.evidence):
         print(f"storm suite: FAIL - no evidence directory {args.evidence}")
         return 1
-    verdict = check(load(args.evidence), args.candidate, since)
+    verdict = check(load(args.evidence), args.candidate, since, version=version)
     for leg in LEGS:
         reason = verdict[leg]
         print(f"  {'PASS' if not reason else 'FAIL'}  storm leg {leg}" + (f": {reason}" if reason else ""))

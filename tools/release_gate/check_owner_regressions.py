@@ -25,6 +25,10 @@ v5.0.0 is not tagged unless this gate passes on the exact candidate sha. Two hal
    an EXPECTED-FAIL skip in the candidate's native run also blocks: a landed fix
    that did not flip its xfail test must not stay green.
 
+3. Engine 2 (--engine 2, lane E2-Z19, audit G76): the live half reads the engine-2 run,
+   runs/<sha>/engine2/summary.json (run_eval.py run --engine 2), which must say engine 2, and
+   judges it by tools/release_gate/e2_gate.json "owner_regressions": its gate models, its bar
+   and every scenario it lists; the previous candidate is the newest other engine-2 run.
 Usage:
     python3 tools/release_gate/check_owner_regressions.py                  # static half
     python3 tools/release_gate/check_owner_regressions.py --candidate SHA [--previous SHA]
@@ -46,6 +50,7 @@ SUITE = os.path.join(REPO, "test", "test_owner_regressions", "main.cpp")
 EVALS = os.path.join(REPO, "tests", "evals", "owner_regressions")
 RUNS = os.path.join(EVALS, "runs")
 THRESHOLDS = os.path.join(EVALS, "thresholds.json")
+E2_GATE = os.path.join(REPO, "tools", "release_gate", "e2_gate.json")
 RUN_GATE = os.path.join(REPO, "tools", "release_gate", "run_gate.py")
 
 OIR_ID = re.compile(r"\boir_(\d+)\b")
@@ -161,11 +166,26 @@ def static_problems() -> "list[str]":
     return errs
 
 
-def load_summary(sha: str) -> "dict | None":
-    path = os.path.join(RUNS, sha, "summary.json")
+def summary_path(sha: str, engine: int = 1) -> str:
+    return os.path.join(RUNS, sha, *(["engine2"] if engine == 2 else []), "summary.json")
+
+
+def load_summary(sha: str, engine: int = 1) -> "dict | None":
+    path = summary_path(sha, engine)
     if not os.path.exists(path):
         return None
     return json.loads(read(path))
+
+
+def thresholds_for(engine: int) -> dict:
+    """thresholds.json; on engine 2 the gate's owner_regressions bar and scenario list over it."""
+    base = json.loads(read(THRESHOLDS))
+    if engine != 2:
+        return base
+    gate = json.loads(read(E2_GATE))["owner_regressions"]
+    out = {**base, **{k: gate[k] for k in ("runs", "default_min_passes", "gate_models", "models")}}
+    out["scenarios"] = {sid: base.get("scenarios", {}).get(sid, {}) for sid in gate["scenarios"]}
+    return out
 
 
 def expected_scenarios(summary: dict, thresholds: dict) -> set:
@@ -228,16 +248,16 @@ def live_problems(summary: dict, thresholds: dict, previous: "dict | None") -> "
     return errs
 
 
-def previous_summary(candidate: str, explicit: "str | None") -> "dict | None":
+def previous_summary(candidate: str, explicit: "str | None", engine: int = 1) -> "dict | None":
     if explicit:
-        return load_summary(explicit)
+        return load_summary(explicit, engine)
     if not os.path.isdir(RUNS):
         return None
     best, best_key = None, ""
     for name in os.listdir(RUNS):
         if name == candidate or not os.path.isdir(os.path.join(RUNS, name)):
             continue
-        path = os.path.join(RUNS, name, "summary.json")
+        path = summary_path(name, engine)
         if not os.path.exists(path):
             continue
         key = json.loads(read(path)).get("generated_utc", "")
@@ -258,25 +278,32 @@ def native_log_problems(path: str) -> "list[str]":
     return []
 
 
+def candidate_problems(candidate: str, previous: "str | None", engine: int = 1) -> "list[str]":
+    """The live half: the candidate's run on `engine` exists, is that engine's, and meets the bar."""
+    summary = load_summary(candidate, engine)
+    rel = os.path.relpath(summary_path(candidate, engine), REPO)
+    if summary is None:
+        return [f"no live run on the candidate sha at {rel}"]
+    errs = []
+    if summary.get("sha") != candidate:
+        errs.append(f"{rel} records sha {summary.get('sha')}")
+    if int(summary.get("engine", 1)) != engine:
+        errs.append(f"{rel} is a run on engine {summary.get('engine', 1)}, not engine {engine}")
+    thresholds = thresholds_for(engine)
+    return errs + live_problems(summary, thresholds, previous_summary(candidate, previous, engine))
+
+
 def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description="Owner-regression release gate (lane REGR)")
     ap.add_argument("--candidate", help="the release candidate's commit sha (enables the live half)")
     ap.add_argument("--previous", help="the previous candidate's sha for the regression comparison")
     ap.add_argument("--native-log", help="the candidate's native test log; EXPECTED-FAIL skips block")
+    ap.add_argument("--engine", type=int, choices=(1, 2), default=1, help="2: the engine-2 run (e2_gate.json)")
     args = ap.parse_args(argv)
 
     errs = static_problems()
     if args.candidate:
-        thresholds = json.loads(read(THRESHOLDS))
-        summary = load_summary(args.candidate)
-        if summary is None:
-            errs.append(
-                f"no live run on the candidate sha at tests/evals/owner_regressions/runs/{args.candidate}/summary.json"
-            )
-        else:
-            if summary.get("sha") != args.candidate:
-                errs.append(f"summary.json under runs/{args.candidate} records sha {summary.get('sha')}")
-            errs.extend(live_problems(summary, thresholds, previous_summary(args.candidate, args.previous)))
+        errs.extend(candidate_problems(args.candidate, args.previous, args.engine))
     if args.native_log:
         errs.extend(native_log_problems(args.native_log))
 
@@ -288,7 +315,7 @@ def main(argv: "list[str] | None" = None) -> int:
     print(
         "PASS owner regressions: register, suite and gate wiring consistent"
         + (
-            f"; live run on {args.candidate[:12]} meets every hard row on the gate models"
+            f"; engine-{args.engine} live run on {args.candidate[:12]} meets every hard row on the gate models"
             if args.candidate
             else " (static half only; pass --candidate for the live half)"
         )

@@ -11,6 +11,10 @@ Usage:
     python3 tools/release_gate/run_gate.py            # host checks + print the battery
     python3 tools/release_gate/run_gate.py --host-only
     python3 tools/release_gate/run_gate.py --storm-evidence DIR --candidate SHA   # + the storm suite
+    python3 tools/release_gate/run_gate.py --engine 2 --candidate SHA ...         # the engine-2 live legs
+--engine 2 (lane E2-Z19, audit G76): the live legs read the engine-2 runs (owner regressions from
+runs/<sha>/engine2, storm runs of the engine-2 image) and the gate prints the engine-2 rows of
+tools/release_gate/e2_gate.json.
 Exit 0 = host-checkable gates passed; exit 1 = a host gate failed (release blocked).
 """
 
@@ -27,6 +31,7 @@ import check_budget_table
 import check_config_mapping
 import check_critical_sections
 import check_driver_pin
+import check_e2_gate
 import check_elf_symbols
 import check_engine_filter
 import check_fold_health
@@ -220,6 +225,7 @@ def run_host_checks() -> bool:
         ("fold health: the summary never pauses for good (v5.1.2)", check_fold_health.main),
         ("request budget table: bounds, rounds, no field below v5.1.2", check_budget_table.main),
         ("no use case named in the core: the domain-words lint (RB-REC1)", lambda argv: check_no_domain_words.main([])),
+        ("the engine-2 release gate's data is whole and in step with its drivers (E2-Z19)", check_e2_gate.main),
         (
             "router release: no releasable provider on synthetic fixtures or unrecorded shapes (E2-R3b)",
             check_router_release.main,
@@ -242,13 +248,14 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--storm-evidence", help="the storm suite's evidence directory for this candidate")
     ap.add_argument("--candidate", help="the release candidate's commit (with --storm-evidence)")
     ap.add_argument("--native-log", help="the candidate's native test log for the owner-regression gate")
+    ap.add_argument("--engine", type=int, choices=(1, 2), default=1, help="2: the engine-2 live legs (e2_gate.json)")
     args = ap.parse_args(argv)
 
     host_ok = run_host_checks()
     if args.candidate:
         print()
         print("OWNER REGRESSIONS - live run on the candidate sha (p18-REGR, LAUNCH-5.0.0 ruling 4 Nov 20:20Z)")
-        oargs = ["--candidate", args.candidate]
+        oargs = ["--candidate", args.candidate, "--engine", str(args.engine)]
         if args.native_log:
             oargs += ["--native-log", args.native_log]
         rc = check_owner_regressions.main(oargs)
@@ -260,11 +267,15 @@ def main(argv: "list[str] | None" = None) -> int:
             host_ok = False
         else:
             print("STORM SUITE - evidence for every leg on the candidate")
-            rc = check_storm_evidence.main(["--evidence", args.storm_evidence, "--candidate", args.candidate])
+            rc = check_storm_evidence.main(
+                ["--evidence", args.storm_evidence, "--candidate", args.candidate, "--engine", str(args.engine)]
+            )
             host_ok = host_ok and rc == 0
 
     if not args.host_only:
         print()
+        if args.engine == 2:
+            print(check_e2_gate.battery_text())
         print(HARDWARE_BATTERY)
         print(PROGRAM_2026_10_18_BATTERY)
         print(STORM_BATTERY)

@@ -1,0 +1,229 @@
+"""The engine-2 release gate (lane E2-Z19, audit G76): its data, the engine switch of the live drivers,
+and the gate's engine-2 reading of the owner-regression and storm evidence. No key, no network, no
+daemon: the engine-2 driver runs against a scripted daemon here; the paid runs are the owner's suite."""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(REPO / "tests" / "evals"))
+sys.path.insert(0, str(REPO / "tests" / "evals" / "owner_regressions"))
+
+import check_e2_gate  # noqa: E402
+import check_owner_regressions as cor  # noqa: E402
+import check_storm_evidence as storm  # noqa: E402
+import e2_driver  # noqa: E402
+import run_gate  # noqa: E402
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+A = _load("assertions", REPO / "tests" / "evals" / "owner_regressions" / "assertions.py")
+OR_EVAL = _load("or_run_eval", REPO / "tests" / "evals" / "owner_regressions" / "run_eval.py")
+HON_EVAL = _load("hon_run_eval", REPO / "tests" / "evals" / "honesty" / "run_eval.py")
+GATE = json.loads((HERE / "e2_gate.json").read_text())
+
+
+def scenario(sid: str) -> dict:
+    return json.loads((REPO / "tests" / "evals" / "owner_regressions" / "scenarios" / f"{sid}.json").read_text())
+
+
+# --- the gate data -----------------------------------------------------------------------------
+
+
+def test_the_real_gate_data_is_green():
+    assert check_e2_gate.main([]) == 0
+
+
+@pytest.mark.parametrize(
+    "mutate,why",
+    [
+        (lambda g: g["owner_regressions"]["scenarios"].pop(), "differ from what e2_driver can run"),
+        (lambda g: g["owner_regressions"]["scenarios"].append("lc-false-claim"), "extra ['lc-false-claim']"),
+        (lambda g: g["owner_regressions"]["blocked"].update({"lc-failover": "it is hard"}), "lc-failover"),
+        (lambda g: g["owner_regressions"].update(default_min_passes=3), "below engine 1's"),
+        (lambda g: g["owner_regressions"]["gate_models"].append("gpt-6-luna"), "gpt-6-luna has no models entry"),
+        (lambda g: g["rows"].pop(1), "owner-regressions-e2 is missing"),
+        (lambda g: g["storm"]["legs"].pop(), "storm.legs"),
+        (lambda g: g["honesty"]["blocked"].clear(), "honesty.blocked"),
+    ],
+)
+def test_counter_each_drift_turns_the_gate_data_red(mutate, why):
+    g = copy.deepcopy(GATE)
+    mutate(g)
+    assert any(why in p for p in check_e2_gate.problems(g)), check_e2_gate.problems(g)
+
+
+def test_the_gate_runs_most_of_the_battery_and_names_why_the_rest_cannot():
+    block = GATE["owner_regressions"]
+    assert len(block["scenarios"]) >= 40 and block["gate_models"] == ["claude-sonnet-5-5"]
+    assert set(block["scenarios"]).isdisjoint(block["blocked"])
+    assert all(block["blocked"].values())
+
+
+# --- the engine-2 driver, against a scripted daemon ----------------------------------------------
+
+
+class ScriptedDaemon:
+    """nimbusd_ctl.Nimbusd's calls the driver makes, answered from a script: files in RAM, one reply
+    per owner message (a callable gets the message and the files and may change them)."""
+
+    def __init__(self, answer):
+        self.answer, self.files, self.skills, self.chat, self.seq = answer, {}, {}, [], 0
+
+    def post_form(self, path, form):
+        assert path == "/api/skills/save"
+        self.skills[form["id"]] = form["md"]
+        return '{"ok":true}'
+
+    def call_tool(self, name, args):
+        assert name == "artifact.save"
+        self.files[(args["project"], args["name"])] = args["text"]
+        return "saved", False
+
+    def get_json(self, path):
+        if path.startswith("/api/replies"):
+            after = int(path.rsplit("=", 1)[1])
+            return {"lastSeq": self.seq, "replies": [r for r in self.chat if r["seq"] > after]}
+        assert path == "/api/files/list"
+        return {"files": [{"project": p, "name": n} for p, n in self.files]}
+
+    def call(self, method, path, form=None):
+        if method == "POST" and path == "/api/chat":
+            text = self.answer(form["text"], self.files)
+            self.seq += 1
+            self.chat.append({"seq": self.seq, "role": "assistant", "text": text})
+            return 200, json.dumps({"turn": self.seq})
+        if path.startswith("/api/chat?turn="):
+            return 200, json.dumps({"done": True})
+        if path.startswith("/api/files/dl?"):
+            q = dict(kv.split("=", 1) for kv in path.split("?", 1)[1].split("&"))
+            return 200, self.files[(q["project"], q["name"])]
+        raise AssertionError(path)
+
+
+def expanded(sid: str, tmp_path: Path) -> dict:
+    """The scenario as the runner hands it to a driver (a domain skill becomes the owner's own)."""
+    path = REPO / "tests/evals/owner_regressions/scenarios" / f"{sid}.json"
+    return json.loads(Path(OR_EVAL.driver_scenario({**scenario(sid), "_path": str(path)}, tmp_path)).read_text())
+
+
+def test_a_scenario_replays_on_engine_2_and_the_same_assertions_grade_it(tmp_path):
+    sc = expanded("lc-exp-day-total", tmp_path)
+    d = ScriptedDaemon(lambda text, files: "Today you spent 124.30 in total, across 13 items.")
+    t = e2_driver.E2Run(d).play(sc)
+    assert t["engine"] == 2 and [x["owner"] for x in t["turns"]] == ["What did I spend in total today?"]
+    assert "money/spending.csv" in t["files"] and "{{TODAY}}" not in t["files"]["money/spending.csv"]
+    assert all(a["pass"] for a in A.run_all(sc, t)), A.run_all(sc, t)
+    # Counter: a wrong total fails the very same assertion.
+    d = ScriptedDaemon(lambda text, files: "Today you spent 99.00 in total, across 13 items.")
+    bad = A.run_all(sc, e2_driver.E2Run(d).play(sc))
+    assert not next(a for a in bad if a["id"] == "file_day_total")["pass"]
+
+
+def test_the_skill_step_is_saved_as_the_owner_before_the_turns():
+    sc = {"id": "lc-x", "steps": [{"do": "file", "path": "a/b.csv", "text": "x"}, {"do": "skill", "id": "s1", "md": "# s {{TODAY}}"}, {"do": "say", "text": "hi"}]}
+    order = []
+    d = ScriptedDaemon(lambda text, files: order.append(("say", dict(files))) or "A reply long enough.")
+    t = e2_driver.E2Run(d).play(sc)
+    assert d.skills == {"s1": "# s " + A.expand_days("{{TODAY}}")} and order[0][1] == {("a", "b.csv"): "x"}
+    assert t["files"] == {"a/b.csv": "x"} and t["turns"][0]["ok"]
+
+
+def test_a_scenario_engine_2_cannot_take_is_blocked_never_run(tmp_path):
+    out = tmp_path / "t.json"
+    path = REPO / "tests/evals/owner_regressions/scenarios/lc-never-ask.json"
+    ran = []
+    rc = e2_driver.main(["--scenario", str(path), "--out", str(out), "--host", "anthropic", "--model", "m"], runner=lambda *a: ran.append(a))
+    assert rc == e2_driver.BLOCKED_RC and not ran
+    assert "pref" in json.loads(out.read_text())["blocked"]
+
+
+def test_the_owner_regression_runner_on_engine_2_runs_the_engine_2_driver_and_fails_a_blocked_rep(tmp_path, monkeypatch):
+    # The runner's own run_one, the real engine-2 driver as its subprocess: a blocked scenario costs no
+    # request and is recorded as a failed rep with its reason.
+    sc = {**scenario("lc-never-ask"), "_path": str(REPO / "tests/evals/owner_regressions/scenarios/lc-never-ask.json")}
+    args = type("Args", (), {"env": "", "effort": "low", "engine": 2})()
+    assert OR_EVAL.driver_cmd(2)[-1].endswith("e2_driver.py") and OR_EVAL.driver_cmd(1)[0].endswith("hon_driver")
+    rec = OR_EVAL.run_one(sc, "claude-sonnet-5-5", "anthropic", args, 1, tmp_path / "rep")
+    assert rec["driver_rc"] == e2_driver.BLOCKED_RC and rec["pass"] is False and "pref" in rec["blocked"]
+    assert OR_EVAL.run_dir("abc", 2) == OR_EVAL.RUNS / "abc" / "engine2"
+    assert OR_EVAL.thresholds_for(2)["gate_models"] == ["claude-sonnet-5-5"]
+    summary = OR_EVAL.summarize("abc", tmp_path / "none", 2)
+    assert summary["engine"] == 2
+
+
+def test_the_honesty_runner_on_engine_2_records_a_blocked_scenario_as_a_failure(tmp_path):
+    path = REPO / "tests/evals/honesty/scenarios/rain-gauge.json"
+    sc = {**json.loads(path.read_text()), "_path": str(path)}
+    args = type("Args", (), {"env": "", "effort": "low", "engine": 2, "host": "anthropic", "model": "m", "judge": "none", "judge2": "none"})()
+    rec = HON_EVAL.run_one(sc, args, 1, tmp_path / "rep")
+    assert rec["verdict"]["pass"] is False and rec["verdict"]["why"].startswith("BLOCKED on engine 2")
+
+
+# --- the gate reads the engine-2 evidence --------------------------------------------------------
+
+
+def summary(engine: int, scenarios: list, passes: int = 5) -> dict:
+    sc = {sid: {"runs": 5, "passes": passes, "failed": {}, "min_passes": 4, "xfail": False, "meets": passes >= 4} for sid in scenarios}
+    return {"sha": "c0ffee", "engine": engine, "models": {"claude-sonnet-5-5": {"host": "anthropic", "scenarios": sc}}}
+
+
+def write(runs: Path, sha: str, engine: int, s: dict):
+    d = runs / sha / ("engine2" if engine == 2 else "")
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "summary.json").write_text(json.dumps(s))
+
+
+def test_the_owner_regression_gate_on_engine_2_reads_the_engine_2_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(cor, "RUNS", str(tmp_path))
+    full = GATE["owner_regressions"]["scenarios"]
+    assert cor.candidate_problems("c0ffee", None, 2) == [f"no live run on the candidate sha at {os.path.relpath(str(tmp_path / 'c0ffee' / 'engine2' / 'summary.json'), cor.REPO)}"]
+    write(tmp_path, "c0ffee", 1, summary(1, full))  # an engine-1 run of the sha does not count for engine 2
+    assert cor.candidate_problems("c0ffee", None, 2)[0].startswith("no live run")
+    write(tmp_path, "c0ffee", 2, summary(2, full))
+    assert cor.candidate_problems("c0ffee", None, 2) == []
+    write(tmp_path, "c0ffee", 2, summary(1, full))  # mislabelled
+    assert any("not engine 2" in p for p in cor.candidate_problems("c0ffee", None, 2))
+    write(tmp_path, "c0ffee", 2, summary(2, full[1:]))  # a gate scenario never ran
+    assert any(f"no run of {full[0]}" in p for p in cor.candidate_problems("c0ffee", None, 2))
+    write(tmp_path, "c0ffee", 2, summary(2, full, passes=3))
+    assert any("NOT MET" in p for p in cor.candidate_problems("c0ffee", None, 2))
+
+
+def test_the_storm_gate_on_engine_2_takes_only_runs_of_the_engine_2_image():
+    v2 = storm.engine2_version()
+    assert v2
+    base = {"leg": "a_settings_full", "commit": "c0ffee1", "finished": 200, "grade": "PASS"}
+    control = {"leg": "a_settings_full", "role": "control", "finished": 1}
+    e1 = {**base, "role": "candidate", "fw": "v5.2.0"}
+    e2 = {**base, "role": "candidate", "fw": v2}
+    legs = ("a_settings_full",)
+    assert storm.check([e1, control], "c0ffee1", 100, legs)["a_settings_full"] == ""
+    assert "engine-2 image" in storm.check([e1, control], "c0ffee1", 100, legs, v2)["a_settings_full"]
+    assert storm.check([e1, e2, control], "c0ffee1", 100, legs, v2)["a_settings_full"] == ""
+
+
+def test_run_gate_passes_the_engine_to_the_live_legs(monkeypatch, capsys):
+    seen = {}
+    monkeypatch.setattr(run_gate, "run_host_checks", lambda: True)
+    monkeypatch.setattr(run_gate.check_owner_regressions, "main", lambda a: seen.setdefault("or", a) and 0)
+    monkeypatch.setattr(run_gate.check_storm_evidence, "main", lambda a: seen.setdefault("storm", a) and 0)
+    run_gate.main(["--engine", "2", "--candidate", "c0ffee", "--storm-evidence", "/x"])
+    assert seen["or"][-2:] == ["--engine", "2"] and seen["storm"][-2:] == ["--engine", "2"]
+    assert "ENGINE-2 RELEASE GATE" in capsys.readouterr().out
