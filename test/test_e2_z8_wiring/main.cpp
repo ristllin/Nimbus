@@ -62,7 +62,7 @@ void test_g35_the_truth_check_has_its_probe_and_state() {
   pins(kSeam, {"d.truthProbe = truthdev::plainProbe(provider);", "d.truthState = truthdev::plainState();",
                "d.truthSave = truthdev::savePlainState;"});
   pins("src/agent/truth_device.cpp", {"if (!truth::probeWire(headProvider.c_str())) return truth::ProbeFn();",
-                                      "if (store::hasAnthropicKey()) return send(r);"});
+                                      "if (probeMaySend()) return send(r);"});
 }
 
 // G61: with no card fitted at boot the conversation, its /clear number and search use the flash tier,
@@ -109,11 +109,12 @@ void test_g74_clear_writes_the_boundary_row() {
 
 // G100: /compact says it started before the summary runs (the summary's line comes after it).
 void test_g100_compact_acknowledges_first() {
-  const std::string src = readFile("src/agent/commands_plain.cpp");
-  const size_t ack = src.find("say(chatId, selfTag() + \"Compacting this conversation now.\");");
-  const size_t run = src.find("if (!ops.compact || !ops.compact(chatId))");
-  TEST_ASSERT_TRUE_MESSAGE(ack != std::string::npos, "no acknowledgment");
-  TEST_ASSERT_TRUE(run != std::string::npos && ack < run);
+  // E2-Z15 item 10: compactChat says it once the run really starts (ChatBinding::compactNow's started hook), and
+  // says why not when it cannot; the command itself no longer acknowledges before it knows.
+  const std::string cmd = readFile("src/agent/commands_plain.cpp");
+  TEST_ASSERT_TRUE(cmd.find("\"Compacting this conversation now.\"") == std::string::npos);
+  pins(kSeam, {"if (acknowledge) (void)sayInstead(chatId, kCompactStartedLine);",
+               "if (acknowledge && st.err == nimbus::orch::tx::Err::Busy) (void)sayInstead(chatId, kCompactBusyLine);"});
 }
 
 // G86: engine 1's head-switch guard reaches engine 2's device_control (the guard itself: test_harness_apply),
@@ -196,6 +197,12 @@ void test_z15_the_notes_writers_hold_the_card_lock() {
   pins("src/agent/migrate_device.cpp", {"memory::Lock lk;   // E2-Z15 item 6: the pinned notes'"});
 }
 
+// E2-Z15 item 9: the truth probe is gated as a paid request (key, spend ceiling, provider limit, hold).
+void test_z15_the_truth_probe_is_gated() {
+  pins("src/agent/truth_device.cpp", {"nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire)",
+                                      "!store::providerOverBudget(\"anthropic\")", "!nimbus::orch::pauseHolds(nimbus::orch::parkPause(\"anthropic\""});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -215,5 +222,6 @@ int main(int, char**) {
   RUN_TEST(test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back);
   RUN_TEST(test_z15_erase_storage_takes_the_flash_conversation);
   RUN_TEST(test_z15_the_notes_writers_hold_the_card_lock);
+  RUN_TEST(test_z15_the_truth_probe_is_gated);
   return UNITY_END();
 }

@@ -336,8 +336,7 @@ void routed(plain::ChatCommandRoute route, const nimbus::orch::Command& cmd, con
   if (route == R::NotYet) return say(chatId, selfTag() + kNotYetLine);
   if (route == R::Clear) return clear(cmd, chatId, ops);
   if (route == R::Compact) {
-    // G100 (E2-Z8): engine 1's acknowledgment first; the summary's own line follows when it is done.
-    say(chatId, selfTag() + "Compacting this conversation now.");
+    // G100, E2-Z15 item 10: the acknowledgment comes from compactChat once the run really starts.
     if (!ops.compact || !ops.compact(chatId)) say(chatId, selfTag() + kNoStartLine);
     return;
   }

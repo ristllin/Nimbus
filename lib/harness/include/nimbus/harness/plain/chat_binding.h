@@ -622,10 +622,13 @@ class ChatBinding {
 
   // A compaction of this chat now (/compact): the driver's manual run, stepped here until it has
   // answered (the driver tells the chat its one line through sendPart). Busy while one is queued.
-  Status compactNow() {
+  // E2-Z15 item 10: `started` runs once the run really starts (the request taken), never on a refusal.
+  Status compactNow(const std::function<void()>& started = nullptr) {
     namespace tx = nimbus::orch::tx;
     if (!engine_ || !driver_) return Status::fail(tx::Err::InvalidArgument, "plain::ChatBinding::compactNow");
+    if (engine_->unloaded()) return Status::fail(tx::Err::NotStored, "plain::ChatBinding::compactNow.unloaded");
     if (busy_ || !driver_->requestManual()) return Status::fail(tx::Err::Busy, "plain::ChatBinding::compactNow");
+    if (started) started();
     Status st;
     for (uint32_t i = 0; i < kCompactManualRequests + 2 && driver_->manualPending(); ++i) {
       IdleCtx ctx;

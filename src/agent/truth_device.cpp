@@ -10,6 +10,8 @@
 #include "fs_atomic.h"       // agent::writeFileAtomic, flashMounted
 #include "store.h"           // the Anthropic key
 #include "transport_tls.h"   // agent::deviceTransport(): the one TLS slot
+#include "nimbus/orch/head_switch.h"    // parkPause, pauseHolds - the probe's provider hold (E2-Z15 item 9)
+#include "nimbus/orch/spend_ceiling.h"  // paidCallAllowed - the spend ceiling (E2-Z15 item 9)
 
 namespace agent {
 namespace truthdev {
@@ -118,11 +120,20 @@ truth::Binding* binding() {
 
 void useRecent(RecentFn fn) { g_recent = fn; }
 
+// E2-Z15 item 9: the probe is a paid Anthropic request: it goes only with a key, inside the spend ceiling and
+// the provider's own monthly limit, and while nothing (a park, the pause switch) holds Anthropic off, as the
+// hosted probe is gated; otherwise the check falls back to its receipt.
+bool probeMaySend() {
+  return store::hasAnthropicKey() && nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire) &&
+         !store::providerOverBudget("anthropic") &&
+         !nimbus::orch::pauseHolds(nimbus::orch::parkPause("anthropic", nimbus::orch::PaidSeam::Chat, (uint32_t)millis(), true));
+}
+
 truth::ProbeFn plainProbe(const std::string& headProvider) {
   if (!truth::probeWire(headProvider.c_str())) return truth::ProbeFn();
   return [](const truth::ProbeRequest& r) {
-    if (store::hasAnthropicKey()) return send(r);
-    truth::ProbeResult none;   // the key was removed since the chat booted: no request
+    if (probeMaySend()) return send(r);
+    truth::ProbeResult none;   // no key, the spend ceiling, the provider's limit or a hold: no request, the receipt
     none.verdict = truth::Verdict::Error;
     return none;
   };

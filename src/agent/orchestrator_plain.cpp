@@ -1784,20 +1784,32 @@ void noteCompaction(plain::ChatBinding& b, const String& chatId, const plain::St
   s_compactLast = line;
 }
 
-bool compactChat(const String& chatId) {
+// E2-Z15 item 10 (person-facing, PC-0466): /compact's lines: said only when the run really starts, or why not.
+constexpr const char* kCompactStartedLine = "Compacting this conversation now.";
+constexpr const char* kCompactBusyLine = "A summary of this conversation is already running; its answer follows.";
+constexpr const char* kCompactUnloadedLine =
+    "This conversation is not loaded from storage yet, so it cannot be summarized now. Try again in a minute.";
+
+bool compactChatWith(const String& chatId, bool acknowledge) {
   plain::ChatBinding* b = bindingFor(chatId);
   if (!b) return false;
   s_transport.reset();
   plain::Status st;
   {
     PsramFirstScope psramFirst;
-    st = b->compactNow();
+    st = b->compactNow([&] {
+      if (acknowledge) (void)sayInstead(chatId, kCompactStartedLine);
+    });
   }
+  if (acknowledge && st.err == nimbus::orch::tx::Err::Busy) (void)sayInstead(chatId, kCompactBusyLine);
+  if (acknowledge && st.err == nimbus::orch::tx::Err::NotStored && b->unloaded()) (void)sayInstead(chatId, kCompactUnloadedLine);
   alogf("e2: /compact %s: %s@%s reqs=%u", chatId.c_str(), nimbus::orch::tx::errSlug(st.err), st.where ? st.where : "",
         (unsigned)s_transport.requests);
   noteCompaction(*b, chatId, st);   // G64: what CTX? and /api/test/ctx report
-  return true;   // the driver answered on the chat (done, nothing to do, or failed)
+  return true;   // the driver answered on the chat (done, nothing to do, or failed), or the line above said why not
 }
+
+bool compactChat(const String& chatId) { return compactChatWith(chatId, true); }   // /compact
 
 // PC-0177: the owner's budget view of engine 2 (rulings 105 and 106), in tokens.
 String budgetViewText(const String& chatId) {
@@ -2623,7 +2635,7 @@ void drainManualFold() {
   // Only the web chat or the owner's (the route checked it; review of wave 2): never the resident one instead.
   const bool known = !chat.empty() && (chat == "web" || chat == telegram::ownerChat().c_str());
   alogf("e2: Summarize now for %s: %s", chat.c_str(), known ? "runs" : "not a known chat");
-  if (known) (void)compactChat(String(chat.c_str()));
+  if (known) (void)compactChatWith(String(chat.c_str()), false);   // the page shows its own state
 }
 
 int pollJobs() {

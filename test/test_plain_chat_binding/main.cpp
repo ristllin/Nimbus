@@ -3534,6 +3534,25 @@ static void test_e2z15_a_rebuild_keeps_items_held_in_ram_until_they_are_stored()
   TEST_ASSERT_EQUAL(1, count(seg, "my dog is called Rex"));
 }
 
+// E2-Z15 item 10: /compact's acknowledgment runs only once the run really starts: never on a chat whose stored
+// conversation is not loaded (nothing can be summarized), and once on a loaded one.
+static void test_e2z15_compact_acknowledges_only_a_run_that_starts() {
+  Device held;
+  held.card.card = false;
+  TEST_ASSERT_TRUE(held.boot().ok());
+  held.model.push(sp::say("Kept."));
+  TEST_ASSERT_TRUE(held.say("hello").ok());
+  TEST_ASSERT_TRUE(held.binding->unloaded());
+  int started = 0;
+  TEST_ASSERT_FALSE(held.binding->compactNow([&] { ++started; }).ok());
+  TEST_ASSERT_EQUAL(0, started);
+  Device dev;
+  boot_with_one_turn(dev);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  (void)dev.binding->compactNow([&] { ++started; });
+  TEST_ASSERT_EQUAL(1, started);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3630,5 +3649,6 @@ int main(int, char**) {
   RUN_TEST(test_z13_3_a_failed_ladder_selector_neither_moves_the_pick_nor_is_said_to_answer);
   RUN_TEST(test_z13_4_a_ladder_refusal_parks_nothing_with_park_head_on);
   RUN_TEST(test_e2z15_a_rebuild_keeps_items_held_in_ram_until_they_are_stored);
+  RUN_TEST(test_e2z15_compact_acknowledges_only_a_run_that_starts);
   return UNITY_END();
 }

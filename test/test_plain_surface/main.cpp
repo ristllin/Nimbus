@@ -378,7 +378,7 @@ static void test_summarize_now_is_one_staged_slot() {
     std::fclose(fp);
   }
   TEST_ASSERT_TRUE(has(src, "if (!plain::surface::foldSlot().take(chat)) return;"));
-  TEST_ASSERT_TRUE(has(src, "if (known) (void)compactChat(String(chat.c_str()));"));
+  TEST_ASSERT_TRUE(has(src, "if (known) (void)compactChatWith(String(chat.c_str()), false);"));
   // Review of wave 2, item 7: the posted chat is read and an unknown one refused, never the resident chat.
   TEST_ASSERT_FALSE(has(src, "if (chat.empty()) chat = resident;"));
   TEST_ASSERT_TRUE(has(src, "const bool known = !chat.empty() && (chat == \"web\" || chat == telegram::ownerChat().c_str());"));
