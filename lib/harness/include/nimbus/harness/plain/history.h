@@ -112,6 +112,7 @@ class HistoryTools {
 
  private:
   ToolOutput search(const ToolCall& call, const TurnCtx& turn, ArduinoJson::JsonObjectConst a);
+  bool filesFound(const TurnCtx& turn, const std::string& project, const std::string& query, FileSearch& found) const;
   nimbus::orch::tx::Status searchFrom(const TurnCtx& turn, bool chained, uint32_t g, nimbus::orch::tx::SearchAsk ask,
                                       nimbus::orch::tx::SearchOutcome& all);
   bool askOf(const TurnCtx& turn, ArduinoJson::JsonObjectConst a, nimbus::orch::tx::SearchAsk& ask) const;

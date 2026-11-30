@@ -103,7 +103,6 @@
 #include "nimbus/display/screen_model.h"  // absent-vs-explicit scrModel notice rule (CUM-189)
 #include "nimbus/display/panel_controller.h"  // scrok / boot panel signal (CUM-388)
 #include "nimbus/fault.h"                  // SCREEN fault injection -> scrok=0 (CUM-388)
-#include "nimbus/harness/board_identity.h"  // G54 (E2-Z8): device.status names the board
 #include "nimbus_board_flip.h"            // per-board display-flip base (CUM-189)
 #include "nimbus/tft_render/menu_tap.h"  // portable tap -> menu-FSM mapping
 #include "hw/ring_out.h"
@@ -3155,6 +3154,24 @@ namespace agent {
 namespace tools {
 namespace bound {
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// G54 (E2-Z8): device.status on engine 2 carries the board's hardware as data.
+static void appendBoardFacts(String& s) {
+  // G54 (E2-Z8): the board's hardware as data (engine 1 tells it in its capabilities block): the board, its
+  // ring (LEDs or drawn on the screen), and the live display, mic, speaker and voice-replies facts.
+  const solide::Board& b = solide::board();
+  const nimbus::hw::HalHealth& hal = nimbus::hw::halHealth();
+  using nimbus::fault::active;
+  s += ",\"board\":\""; s += b.name; s += "\"";
+  s += ",\"ring\":\"";
+  s += b.hasRing ? (String(b.led.count) + "-LED") : String("on-screen");
+  s += "\",\"display\":"; s += hal.display && !active(nimbus::fault::SCREEN) ? "true" : "false";
+  s += ",\"mic\":"; s += !active(nimbus::fault::MIC) ? "true" : "false";
+  s += ",\"speaker\":"; s += !active(nimbus::fault::SPEAKER) ? "true" : "false";
+  s += ",\"voiceReplies\":"; s += agent::store::ttsEnabled() ? "true" : "false";
+}
+#endif
+
 nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
   // W11: the hw snapshot PLUS the agent-layer live state (composed here,
   // the top layer - src/hw must not include src/agent subsystems). One
@@ -3177,20 +3194,7 @@ nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus
   }
   s += ",\"devName\":\""; s += nimbus::sys::deviceName(); s += "\"";
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  {
-    // G54 (E2-Z8): the board's hardware as data (engine 1 tells it in its capabilities block): the board, its
-    // ring (LEDs or drawn on the screen), and the live display, mic, speaker and voice-replies facts.
-    const agent::BoardIdentity& b = agent::buildBoardIdentity();
-    const nimbus::hw::HalHealth& hal = nimbus::hw::halHealth();
-    using nimbus::fault::active;
-    s += ",\"board\":\""; s += b.name; s += "\"";
-    s += ",\"ring\":\"";
-    s += b.physicalRing ? (String(solide::board().led.count) + "-LED") : String("on-screen");
-    s += "\",\"display\":"; s += hal.display && !active(nimbus::fault::SCREEN) ? "true" : "false";
-    s += ",\"mic\":"; s += !active(nimbus::fault::MIC) ? "true" : "false";
-    s += ",\"speaker\":"; s += !active(nimbus::fault::SPEAKER) ? "true" : "false";
-    s += ",\"voiceReplies\":"; s += agent::store::ttsEnabled() ? "true" : "false";
-  }
+  appendBoardFacts(s);   // G54 (E2-Z8)
 #endif
   s += ",\"subPriority\":\""; s += agent::store::subPriority(); s += "\"";
   // Clock/timezone (the tz knob is web-settable; the model had no read).

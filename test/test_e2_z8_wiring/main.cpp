@@ -155,7 +155,7 @@ void test_leftover_a_and_g54_on_the_device_pages_and_status() {
   pins("src/net/web_prefs.cpp", {"s_rows.act(action, id, text, message)"});
   pins("include/web/ui_js.h", {"data-pact=\"edit\"", "uiPrompt('Edit note'"});
   pins("src/net/webui.cpp", {"add(\"scratchview\",", "add(\"cfg_rc\","});
-  pins("src/main.cpp", {"s += \",\\\"board\\\":\\\"\"; s += b.name;", "String(\"on-screen\")", "s += \",\\\"mic\\\":\";"});
+  pins("src/main.cpp", {"s += \",\\\"board\\\":\\\"\"; s += b.name;", "b.hasRing ? (String(b.led.count) + \"-LED\") : String(\"on-screen\")", "s += \",\\\"mic\\\":\";"});
 }
 
 int main(int, char**) {

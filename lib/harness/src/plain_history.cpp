@@ -468,6 +468,13 @@ ToolOutput HistoryTools::searchNotes(const TurnCtx& turn, JsonObjectConst a, con
 // Scope files (lane E2-P-MEM): engine 1's files.search scan and rank (FileSearch), eight files a page in
 // the form of the other scopes, a file of outside content framed; then the cursor, or how far the scan
 // read (the newest files first), or that it read them all.
+// G95 (E2-Z8): the files search, in one project when the call names one (engine 1's files.search project).
+bool HistoryTools::filesFound(const TurnCtx& turn, const std::string& project, const std::string& query,
+                              FileSearch& found) const {
+  if (!project.empty() && d_.fileSearchIn) return d_.fileSearchIn(*turn.who, query, project, found);
+  return d_.fileSearch(*turn.who, query, found);
+}
+
 ToolOutput HistoryTools::searchFiles(const TurnCtx& turn, JsonObjectConst a, const std::string& query) {
   const std::string before = str(a, "before");
   size_t start = 0;
@@ -478,10 +485,7 @@ ToolOutput HistoryTools::searchFiles(const TurnCtx& turn, JsonObjectConst a, con
     start = size_t(std::stoul(before.substr(1)));
   }
   FileSearch found;
-  const std::string project = str(a, "project");   // G95: engine 1's files.search project
-  const bool read = !project.empty() && d_.fileSearchIn ? d_.fileSearchIn(*turn.who, query, project, found)
-                                                        : d_.fileSearch(*turn.who, query, found);
-  if (!read) return fail(R::kCardStopped + before);
+  if (!filesFound(turn, str(a, "project"), query, found)) return fail(R::kCardStopped + before);
   std::string text;
   bool outside = false;
   size_t i = start;

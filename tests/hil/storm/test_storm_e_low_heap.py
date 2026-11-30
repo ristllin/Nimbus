@@ -32,7 +32,7 @@ import pytest
 import grading as g
 import kit
 
-pytestmark = [pytest.mark.hil, pytest.mark.net, pytest.mark.engine1_only]   # E2-Z8 G64: HISTV2, TOOLS?, AIDREAD or DREAM
+pytestmark = [pytest.mark.hil, pytest.mark.net, pytest.mark.engine1_only]  # E2-Z8 G64: HISTV2, TOOLS?, AIDREAD or DREAM
 
 LEG = "e_low_heap"
 LEAVE_FREE = 14000  # internal bytes left free under the ballast

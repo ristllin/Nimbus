@@ -460,6 +460,7 @@ bool readArgs(JsonObjectConst args, ReadCall& c, std::string& err) {
                   in.count("tail", c.tail, c.hasTail);
   c.table = col || from || to;
   err = in.err;
+  if (ok && c.hasTail && c.hasOffset) return (err = R::kTailOffset).empty();   // G95: one of the two
   return ok;
 }
 
@@ -485,12 +486,8 @@ ToolResult FileTools::read(JsonObjectConst args, const Principal& who) {
     err = aids::checkCsvQuery(c.q);
     return err.empty() ? readTable(t, who, c.q, note) : ToolResult::fail(err);
   }
-  if (c.hasTail && c.hasOffset) return ToolResult::fail(R::kTailOffset);
-  if (c.hasTail && t.rule.kind != Reserved::Skill) {   // G95: the last rows, by the stored size
-    uint64_t from = 0;
-    if (!tailOffset(t, who, c.tail, eff, from, err)) return ToolResult::fail(err);
-    return readStored(t, who, from, eff, note);
-  }
+  ToolResult tail;
+  if (c.hasTail && readTail(t, who, c.tail, eff, note, tail)) return tail;   // G95: the last rows
   if (t.rule.kind != Reserved::Skill) return readStored(t, who, c.offset, eff, note);
   ToolResult r = readSkill(t, offset, eff);
   if (r.success) r.output.insert(r.output.find('\n'), note);
@@ -511,6 +508,16 @@ bool FileTools::textFile(Target& t, const Principal& who, std::string& err) {
   std::string head;
   if (!readSpan(t, 0, std::min<uint64_t>(t.entry.bytes, kTextSniffBytes), head)) return (err = R::kCardRead).empty();
   if (!fileReadableAsText(t.sp.name, head)) return (err = fill(R::kNotText, {t.path(), R::kBinary, size})).empty();
+  return true;
+}
+
+// read_file with tail: the stored file's last rows (false for an approved skill: read whole as before).
+bool FileTools::readTail(Target& t, const Principal& who, uint64_t rows, size_t limit, const std::string& note,
+                         ToolResult& out) {
+  if (t.rule.kind == Reserved::Skill) return false;
+  uint64_t from = 0;
+  std::string err;
+  out = tailOffset(t, who, rows, limit, from, err) ? readStored(t, who, from, limit, note) : ToolResult::fail(err);
   return true;
 }
 

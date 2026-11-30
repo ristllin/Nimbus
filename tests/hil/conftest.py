@@ -83,7 +83,10 @@ def pytest_configure(config: "pytest.Config") -> None:
         ("connectors", "live provider-connector E2E lifecycle; gated + agent + net"),
         ("qa", "comprehensive pre-OTA connector + follow-up QA (recorded + judged); gated"),
         ("destructive", "factory-resets the board; runs only with -m destructive --allow-hardware"),
-        ("engine1_only", "drives a seam only the earlier engine has (HISTV2, TOOLS?, AIDREAD, DREAM); skipped on engine 2"),
+        (
+            "engine1_only",
+            "drives a seam only the earlier engine has (HISTV2, TOOLS?, AIDREAD, DREAM); skipped on engine 2",
+        ),
     ):
         config.addinivalue_line("markers", f"{name}: {desc}")
     # One wedge sentinel per session, reachable from the runtest hooks below.
@@ -172,8 +175,10 @@ def image_engine(config: "pytest.Config") -> str:
 def _skip_engine1_only(config: "pytest.Config", items) -> None:
     if image_engine(config) != "2":
         return
-    skip = pytest.mark.skip(reason="engine1_only: this leg drives a seam engine 2 does not have (HISTV2, TOOLS?, "
-                            "AIDREAD or DREAM); engine 2's own seams are COMPACT, CTX? and E2STATE?")
+    skip = pytest.mark.skip(
+        reason="engine1_only: this leg drives a seam engine 2 does not have (HISTV2, TOOLS?, "
+        "AIDREAD or DREAM); engine 2's own seams are COMPACT, CTX? and E2STATE?"
+    )
     for item in items:
         if item.get_closest_marker("engine1_only"):
             item.add_marker(skip)
