@@ -303,6 +303,19 @@ void test_z17_g97_web_search_is_gated_on_a_key() {
   TEST_ASSERT_TRUE(reg.dispatch("web_search", args.as<ArduinoJson::JsonObjectConst>(), owner).success);
 }
 
+// Lane E2-Z22: the memory stores' rows are built PSRAM-first. On the classic with a held card the 500-row no-card
+// episodic store held 14 KB of internal heap as std::string blocks under the 128 B threshold (largest block 8,180 B);
+// the boot load and each captured row now run under PsramFirstScope, whose switch memory::begin installs first
+// (the orchestrator installs it only later, so a scope at boot did nothing).
+static void test_z22_the_stores_rows_are_built_psram_first() {
+  pins("src/agent/memory_subsystem.cpp",
+       {"setPsramFirstSwitch([](bool on) { nimbus::heapwatch::psramFirst(on); });",
+        "std::unique_ptr<PsramFirstScope> storesScope(new (std::nothrow) PsramFirstScope());",
+        "storesScope.reset();   // E2-Z22: the rows are loaded",
+        "PsramFirstScope psram;   // E2-Z22: the stored row's strings (tags, id, short text) in PSRAM, not internal heap",
+        "PsramFirstScope psram;   // E2-Z22: the stored copy's strings in PSRAM"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -328,5 +341,6 @@ int main(int, char**) {
   RUN_TEST(test_z17_g64_every_test_route_works_or_says_engine1_only);
   RUN_TEST(test_z17_g97_web_search_is_gated_on_a_key);
   RUN_TEST(test_z17_b2_b5_erase_refusal_and_the_no_card_photo);
+  RUN_TEST(test_z22_the_stores_rows_are_built_psram_first);
   return UNITY_END();
 }

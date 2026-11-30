@@ -78,6 +78,7 @@
 #include "../sys/web_task.h"              // onWebTask, webTask
 #include "nimbus/sys/boot_record.h"       // fieldValue: a tool name is model text
 #include <memory>                          // unique_ptr (E2-Z22)
+#include "../sys/heap_watch.h"             // psramFirst: the scope's switch at boot (E2-Z22)
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope: the stores' rows off internal heap (E2-Z22)
 
 // The Arduino core's loop task (setup() and loop() run on it); the core defines it in
@@ -1031,6 +1032,9 @@ void begin() {
   // window), the vectors' and the archive's entries do not hold internal heap for the whole boot. On the
   // classic with a held card the 500-row store took 14 KB of internal heap and the largest block fell from
   // 14,324 B to 8,180 B. Ended after the episodic store is loaded (storesScope.reset() below).
+  // The scope's switch is installed by the orchestrator's begin, after this: set it here too (the same switch),
+  // or the scope does nothing at boot.
+  setPsramFirstSwitch([](bool on) { nimbus::heapwatch::psramFirst(on); });
   std::unique_ptr<PsramFirstScope> storesScope(new (std::nothrow) PsramFirstScope());
   // Load persisted vectors.
   {

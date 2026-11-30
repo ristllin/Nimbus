@@ -635,25 +635,32 @@ const char* pathIn(const uint8_t* p, size_t n) {
 // A small block that reads as text (24 or more printable bytes in a row from its start, after an optional
 // 4 B length): counted, and up to 48 kept with every run of 16 or more letters or digits replaced by "#",
 // so no key or token can be printed.
+size_t printableRun(const uint8_t* p, size_t n, size_t start) {
+  size_t run = 0;
+  while (start + run < n && p[start + run] >= 0x20 && p[start + run] < 0x7f) ++run;
+  return run;
+}
+bool wordChar(char c) { return isalnum((unsigned char)c) || c == '_' || c == '-'; }
+// Copies `run` bytes into `out` (63 B), every run of 16 or more word characters cut to one "#".
+void redactInto(char* out, const uint8_t* p, size_t run) {
+  int o = 0, word = 0;
+  for (size_t i = 0; i < run && o < 62; ++i) {
+    const char c = (char)p[i];
+    word = wordChar(c) ? word + 1 : 0;
+    if (word == 16) { o -= 15; out[o++] = '#'; continue; }
+    if (word < 16) out[o++] = c;
+  }
+  out[o] = 0;
+}
 void noteText(Tally& t, const uint8_t* p, size_t n) {
   for (size_t start : {(size_t)0, (size_t)4, (size_t)8}) {
-    size_t run = 0;
-    while (start + run < n && p[start + run] >= 0x20 && p[start + run] < 0x7f) ++run;
+    const size_t run = printableRun(p, n, start);
     if (run < 24) continue;
     t.textN++;
-    if (t.texts >= 48) return;
-    char* out = t.text[t.texts];
-    int o = 0, alnum = 0;
-    for (size_t i = 0; i < run && o < 62; ++i) {
-      const char c = (char)p[start + i];
-      const bool an = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '-';
-      alnum = an ? alnum + 1 : 0;
-      if (alnum == 16) { o -= 15; out[o++] = '#'; continue; }
-      if (alnum > 16) continue;
-      out[o++] = c;
+    if (t.texts < 48) {
+      redactInto(t.text[t.texts], p + start, run);
+      t.textSize[t.texts++] = (uint32_t)n;
     }
-    out[o] = 0;
-    t.textSize[t.texts++] = (uint32_t)n;
     return;
   }
 }
