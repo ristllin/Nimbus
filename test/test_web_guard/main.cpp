@@ -484,9 +484,14 @@ static std::vector<std::string> universePaths() {
       "src/agent/model_refresh.cpp", "src/agent/device_log_tool.cpp", "src/agent/adapters/embeddings.cpp",
       "src/agent/adapters/image_vision.cpp", "src/agent/adapters/tts_voices.cpp", "src/sys/errlog_fs.cpp",
       "src/sys/crash_report.cpp", "src/sys/ota_update.cpp", "src/sfx/music.cpp", "src/sfx/music_store.cpp",
-      "src/net/web_admission.cpp"};
+      "src/net/web_admission.cpp",
+      // lane E2-Z14: engine 2's sources a web file can reach by name (the turn task's asks, the notes, the skills)
+      "src/agent/orchestrator_plain.cpp", "src/agent/tools_plain_skills.cpp",
+      "src/agent/notes_device.cpp", "src/agent/plain_fold_device.cpp"};
   for (const std::string& w : std::vector<std::string>{"webui", "web_memory", "web_files", "web_prefs", "web_skills",
-                                                       "web_tg_archive", "errlog_routes", "safety_routes"})
+                                                       "web_tg_archive", "errlog_routes", "safety_routes",
+                                                       // lane E2-Z14: the route files the last lanes added to
+                                                       "fold_routes", "web_engine2", "ota_channel_routes"})
     out.push_back("src/net/" + w + ".cpp");
   return out;
 }

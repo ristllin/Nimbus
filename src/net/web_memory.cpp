@@ -1036,8 +1036,11 @@ void registerMemoryRoutes(AsyncWebServer& server) {
               mem::WebLock card;
               if (!card) return net::admission::sendCardBusy(r);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-              std::string resp = nimbus::orch::mcpWithAliases(
-                  body, [&who](const std::string& b) { return mem::handleMcp(b, who); });
+              // Lane E2-Z14: the alias layer rewrites the request and the listing around the dispatch, which
+              // stays here, inside this route's WebLock (no callback runs it outside the guard's sight).
+              bool listing = false;
+              const std::string req = nimbus::orch::mcpAliasRequest(body, listing);
+              std::string resp = nimbus::orch::mcpAliasResponse(mem::handleMcp(req, who), listing);
 #else
               std::string resp = mem::handleMcp(body, who);
 #endif

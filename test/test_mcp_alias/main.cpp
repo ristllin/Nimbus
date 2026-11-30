@@ -79,10 +79,24 @@ static void test_the_lan_keeps_the_engine2_rows() {
   TEST_ASSERT_TRUE(has(l.call("memory.search", R"({"query":"tea"})"), "unknown"));
 }
 
+// Lane E2-Z14: the two steps the device's /mcp route takes (its dispatch stays inside its WebLock) answer as the
+// one-call form does.
+static void test_the_two_steps_answer_as_the_one_call() {
+  Lan l;
+  for (const std::string body : {std::string(R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"files.read","arguments":{"project":"p","name":"a.md"}}})"),
+                                 std::string(R"({"jsonrpc":"2.0","id":4,"method":"tools/list"})")}) {
+    bool listing = false;
+    const std::string req = mcpAliasRequest(body, listing);
+    const std::string two = mcpAliasResponse(l.reg.handleRpc(req, l.who), listing);
+    TEST_ASSERT_EQUAL_STRING(l.rpc(body).c_str(), two.c_str());
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_engine1_file_names_reach_the_engine2_tools);
   RUN_TEST(test_tools_list_adds_the_aliases_of_listed_tools);
   RUN_TEST(test_the_lan_keeps_the_engine2_rows);
+  RUN_TEST(test_the_two_steps_answer_as_the_one_call);
   return UNITY_END();
 }

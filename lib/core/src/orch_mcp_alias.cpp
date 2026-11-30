@@ -96,14 +96,15 @@ std::string withAliasRows(const std::string& resp) {
 
 }  // namespace
 
-std::string mcpWithAliases(const std::string& body, const McpRpc& rpc) {
+std::string mcpAliasRequest(const std::string& body, bool& listing) {
+  listing = false;
   ArduinoJson::JsonDocument req;
-  if (deserializeJson(req, body) != ArduinoJson::DeserializationError::Ok) return rpc(body);
+  if (deserializeJson(req, body) != ArduinoJson::DeserializationError::Ok) return body;
   const std::string method = req["method"] | "";
-  if (method == "tools/list") return withAliasRows(rpc(body));
-  if (method != "tools/call") return rpc(body);
+  listing = method == "tools/list";
+  if (method != "tools/call") return body;
   const Alias* a = aliasFor(req["params"]["name"] | "");
-  if (!a) return rpc(body);
+  if (!a) return body;
   ArduinoJson::JsonObjectConst args = req["params"]["arguments"].as<ArduinoJson::JsonObjectConst>();
   ArduinoJson::JsonDocument call;
   call["jsonrpc"] = "2.0";
@@ -113,7 +114,15 @@ std::string mcpWithAliases(const std::string& body, const McpRpc& rpc) {
   mapArgs(a->oldName, args, call["params"]["arguments"].to<ArduinoJson::JsonObject>());
   std::string out;
   serializeJson(call, out);
-  return rpc(out);
+  return out;
+}
+
+std::string mcpAliasResponse(const std::string& resp, bool listing) { return listing ? withAliasRows(resp) : resp; }
+
+std::string mcpWithAliases(const std::string& body, const McpRpc& rpc) {
+  bool listing = false;
+  const std::string req = mcpAliasRequest(body, listing);
+  return mcpAliasResponse(rpc(req), listing);
 }
 
 }  // namespace orch

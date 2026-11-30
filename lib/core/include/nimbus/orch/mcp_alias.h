@@ -24,6 +24,11 @@ using McpRpc = std::function<std::string(const std::string& body)>;
 
 // One /mcp request with engine 1's names read as engine 2's: `rpc` answers the (rewritten) request.
 std::string mcpWithAliases(const std::string& body, const McpRpc& rpc);
+// The same in two steps, for a caller that dispatches the request itself in its own scope (the device's /mcp
+// route, under its WebLock, lane E2-Z14): the request as engine 2 takes it (`listing`: a tools/list), then the
+// answer with the alias rows added to a listing.
+std::string mcpAliasRequest(const std::string& body, bool& listing);
+std::string mcpAliasResponse(const std::string& resp, bool listing);
 
 }  // namespace orch
 }  // namespace nimbus
