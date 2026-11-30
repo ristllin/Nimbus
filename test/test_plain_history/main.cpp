@@ -1168,11 +1168,13 @@ static void test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handl
   dev.model.push(sp::call("more", R"({"name":"memory.edit","args":{"op":"delete","id":"m12"}})"));
   dev.model.push(sp::call("more", R"({"name":"memory.edit","args":{"op":"replace","id":"m13","text":"lives in Leeds"}})"));
   dev.model.push(sp::call("more", R"({"name":"memory.edit","args":{"op":"replace","id":"m14"}})"));
+  dev.model.push(sp::call("more", R"({"name":"memory.edit","args":{"op":"archive","text":"coffee"}})"));   // E2-Z21 G38
   dev.model.push(sp::say("Done."));
   TEST_ASSERT_TRUE(dev.say("forget m12 and fix m13: I live in Leeds").ok());
-  TEST_ASSERT_EQUAL(2, (int)ran.size());
+  TEST_ASSERT_EQUAL(3, (int)ran.size());
   TEST_ASSERT_EQUAL_STRING("delete m12", ran[0].c_str());
   TEST_ASSERT_EQUAL_STRING("replace m13 lives in Leeds", ran[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("archive  coffee", ran[2].c_str());   // no id: the archive's search
   TEST_ASSERT_TRUE(has(dev.model.requests()[3].body, plain::texts::tool_results::kMemBadArgs));
   ArduinoJson::JsonDocument args;
   args["op"] = "delete";
@@ -1184,7 +1186,7 @@ static void test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handl
   const orch::ToolResult bad =
       dev.reg.dispatch("memory.edit", args.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole("1001", orch::Role::Admin));
   TEST_ASSERT_FALSE(bad.success);
-  TEST_ASSERT_EQUAL(2, (int)ran.size());
+  TEST_ASSERT_EQUAL(3, (int)ran.size());   // neither the member's call nor the unknown op reached the handler
 }
 
 // E2-Z6 G09 (ruling 90 item 4): the day-1 line comes back by itself. A fact said three weeks ago and summarised

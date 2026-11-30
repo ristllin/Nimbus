@@ -4,10 +4,10 @@
 # class core bytes=3037 ceiling=3072 entries=58 sha8=5e220600
 # class device_notes bytes=2069 ceiling=2112 entries=81 sha8=02d26fa8
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=10000 ceiling=10240 entries=687 sha8=4c2278cd
+# class tool_results bytes=10012 ceiling=10240 entries=687 sha8=1dd12a05
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=11287 ceiling=12288 entries=127 sha8=8a7f4560
+# class tool_descriptions bytes=11352 ceiling=12288 entries=127 sha8=480bea39
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -699,7 +699,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	9c27ed4d	15	"query
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	2175aaec	35	"scope, before, from or to not valid"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a28e3247	58	"[device] older lines of this chat that match this message:"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fe9721a1	49	"not changed: the earlier memories are the owner's"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	4ecc830b	79	"not changed: op delete, pin, unpin, replace or restore, an id, text for replace"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e3577376	91	"not changed: op delete, pin, unpin, replace or restore, an id, text for replace; or archive"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c38f1ff8	25	"card read failed; before="
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	2845c67b	21	"not this conversation"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	0d99f998	24	"not in this conversation"
@@ -964,8 +964,8 @@ tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	d05a8ba3	14	"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	babc44cc	165	"Change the device now, one action: config (settings, e.g. volume sfxVol 0-100), led, lights, tts. reboot and orch_model (switch the main model) run after this reply."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	51303799	392	"{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"object\",\"description\":\"type config: sfxVol 0-100, ttsOn true|false (voice replies), ttsVoice, ledBrightness, sfxTheme, sfxLvlN, posture dark|calm|full, profile, theme, devName; led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model\"}},\"required\":[\"action\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	bbd6713b	11	"memory.edit"
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	fb6961ee	141	"Change one earlier-engine memory by id (search scope memories shows ids): delete, pin, unpin, replace with text, or restore from the archive."
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	33629803	178	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"delete\",\"pin\",\"unpin\",\"replace\",\"restore\"]},\"id\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"op\",\"id\"]}"
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	7ec369e4	201	"Change one earlier-engine memory by id (search scope memories shows ids): delete, pin, unpin, replace with text, or restore from the archive (op archive lists it, with text searches it, and shows ids)."
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	15a271c0	183	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"delete\",\"pin\",\"unpin\",\"replace\",\"restore\",\"archive\"]},\"id\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"op\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	8195b7ff	10	"openq.edit"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	9d11a2ef	92	"The owner's open questions: add one he leaves open, remove one by id when resolved, or list."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	0e760028	160	"{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"add\",\"remove\",\"list\"]},\"id\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"action\"]}"

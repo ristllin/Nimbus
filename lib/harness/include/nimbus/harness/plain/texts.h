@@ -254,8 +254,8 @@ inline constexpr ToolDecl kBehindMore[] = {
     // E2-Z6 G38 (PC-0381): engine 1's memory.update, memory.pin, memory.delete and archive restore, one tool.
     {"memory.edit",
      "Change one earlier-engine memory by id (search scope memories shows ids): delete, pin, unpin, replace "
-     "with text, or restore from the archive.",
-     R"({"type":"object","properties":{"op":{"type":"string","enum":["delete","pin","unpin","replace","restore"]},"id":{"type":"string"},"text":{"type":"string"}},"required":["op","id"]})",
+     "with text, or restore from the archive (op archive lists it, with text searches it, and shows ids).",
+     R"({"type":"object","properties":{"op":{"type":"string","enum":["delete","pin","unpin","replace","restore","archive"]},"id":{"type":"string"},"text":{"type":"string"}},"required":["op"]})",
      nullptr},
     // E2-Z6 G04 (PC-0381): engine 1's openq.edit handler (orch::openQEdit) under this declaration.
     {"openq.edit", "The owner's open questions: add one he leaves open, remove one by id when resolved, or list.",
@@ -449,7 +449,7 @@ inline constexpr char kSearchBadArgs[] = "scope, before, from or to not valid";
 inline constexpr char kRecallOpen[] = "[device] older lines of this chat that match this message:";
 // E2-Z6 G38 (PC-0382): memory.edit's own refusals; every other answer is engine 1's handler's.
 inline constexpr char kMemOwnerOnly[] = "not changed: the earlier memories are the owner's";
-inline constexpr char kMemBadArgs[] = "not changed: op delete, pin, unpin, replace or restore, an id, text for replace";
+inline constexpr char kMemBadArgs[] = "not changed: op delete, pin, unpin, replace or restore, an id, text for replace; or archive";
 inline constexpr char kCardStopped[] = "card read failed; before=";
 inline constexpr char kNotInTurn[] = "not this conversation";
 inline constexpr char kViewNoItem[] = "not in this conversation";

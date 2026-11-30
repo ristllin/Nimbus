@@ -72,6 +72,17 @@ inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deli
   (void)rig.handleCommand(chat, text);
 }
 
+// G38 (E2-Z18, tested since E2-Z21): memory.edit and scope memories over this instance's long-term memories,
+// through engine 1's handlers on the rig (editMemoryFor: its archive op lists or searches the cold archive, which
+// a hosted instance does not keep, so it says so in engine 1's words).
+inline void bindEngine2Memory(NimbusdRig& rig, Engine2Options& o) {
+  o.memoryEdit = [&rig](const nimbus::orch::Principal& who, const std::string& op, const std::string& id,
+                        const std::string& text, std::string& out) { return rig.editMemoryFor(who, op, id, text, out); };
+  o.memories = [&rig](const nimbus::orch::Principal& who, const std::string& q, std::string& out) {
+    return rig.searchMemoriesFor(who, q, out);
+  };
+}
+
 inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deliver deliver) {
   Engine2Route r;
   r.takes = [&rig](const std::string& chat, const std::string&, bool) {

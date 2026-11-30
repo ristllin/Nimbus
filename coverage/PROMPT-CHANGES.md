@@ -1917,3 +1917,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z21
 - prd: section 4 (tool results), ruling 130 (parity with the released engine), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
 - why: the closure re-check's G95 leftover: engine 1's file listing showed the card's storage; engine 2's list_files gave the owner only the count and bytes it matched. The owner's listing now ends "; free <B> of <B> B" (the store's quota less its use, the same figures on the device and hosted); a member still sees only their own use against their limit. A fact, no order. Red scenario: test_file_tools test_tail_totals_and_a_one_megabyte_edit.
+
+### PC-0486: memory.edit's archive op, so the owner finds an archived memory's id (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 11287 -> 11352
+- sha8: 8a7f4560 -> 480bea39
+- lane: E2-Z21
+- prd: section 4 (tools), ruling 130 (parity with the released engine), ruling 131 (ceiling 12,288 B), AGENTS.md rule 9
+- why: the closure re-check's G38 leftover: restore needed an archived memory's id that nothing in engine 2 could show. Engine 1's memory.archive listed and searched the cold archive; memory.edit now takes op archive (no id; with text it searches), answered by engine 1's own list and search handlers (orch::editMemory), owner only, behind more, OwnerAttended as before. The description names the op and the enum adds it; id is no longer required for it. Red scenario: test_orch_memory_tools test_edit_memory_pins_unpins_replaces_deletes_and_restores and test_plain_history test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers.
+
+### PC-0487: memory.edit's refusal names the archive op (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 10000 -> 10012
+- sha8: 4c2278cd -> 1dd12a05
+- lane: E2-Z21
+- prd: section 4 (tool results), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
+- why: as PC-0486: kMemBadArgs lists the ops memory.edit takes, now "; or archive" among them. A fact, no order. Red scenario: test_plain_history test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers.

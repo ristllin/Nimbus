@@ -1536,8 +1536,11 @@ bool editMemory(const MemoryContext& ctx, const std::string& op, const std::stri
     args["content"] = text;
     return out = countUpdate(ctx.ops, doUpdate(ctx, args.as<ArduinoJson::JsonObjectConst>(), who)), true;
   }
-  if (op != "restore" || !ctx.archive) return false;   // no such op, or no cold store (no card)
-  args["action"] = "restore";
+  if (op != "archive" && (op != "restore" || !ctx.archive)) return false;   // no such op, or no cold store (no card)
+  // E2-Z21 (G38): archive is engine 1's memory.archive list, or its search with text as the query, so the owner
+  // finds the id a restore needs.
+  args["action"] = op == "restore" ? "restore" : text.empty() ? "list" : "search";
+  if (op == "archive" && !text.empty()) args["query"] = text;
   return out = doArchive(ctx, args.as<ArduinoJson::JsonObjectConst>(), who), true;
 }
 

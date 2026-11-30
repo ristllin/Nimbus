@@ -230,11 +230,7 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
   o.captureTurnEnd = [&rig](const std::string& chat, const std::string& json, const std::string& tags) {   // E2-Z18 G57
     rig.captureEngine2Log(chat, json, tags);
   };
-  o.memoryEdit = [&rig](const nimbus::orch::Principal& who, const std::string& op, const std::string& id,
-                        const std::string& text, std::string& out) { return rig.editMemoryFor(who, op, id, text, out); };
-  o.memories = [&rig](const nimbus::orch::Principal& who, const std::string& q, std::string& out) {
-    return rig.searchMemoriesFor(who, q, out);
-  };
+  nimbusd::bindEngine2Memory(rig, o);   // G38: memory.edit and scope memories on the rig
   o.jobs = &rig.jobs();
   // Lane E2-REP3: the instance's connectors on a direct head, send's chats, the docs group, device_status, and
   // each answered request of a turn as pending spend of the monthly ceiling.

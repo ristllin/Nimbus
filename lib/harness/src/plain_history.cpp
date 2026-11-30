@@ -302,10 +302,13 @@ nimbus::orch::ToolResult memoryEditCall(const decltype(HistoryDeps::memoryEdit)&
                                         const nimbus::orch::Principal& who) {
   if (!who.owner || !who.perms().manageTenants) return nimbus::orch::ToolResult::fail(R::kMemOwnerOnly);
   const std::string op = a["op"] | "", id = a["id"] | "", text = a["text"] | "";
-  static const char* const kOps[] = {"delete", "pin", "unpin", "replace", "restore"};
+  static const char* const kOps[] = {"delete", "pin", "unpin", "replace", "restore", "archive"};
   bool known = false;
   for (const char* o : kOps) known = known || op == o;
-  if (!known || id.empty() || (op == "replace" && text.empty())) return nimbus::orch::ToolResult::fail(R::kMemBadArgs);
+  // E2-Z21 (G38): archive lists the cold archive (with text: searches it) and needs no id.
+  const bool needsId = op != "archive";
+  if (!known || (needsId && id.empty()) || (op == "replace" && text.empty()))
+    return nimbus::orch::ToolResult::fail(R::kMemBadArgs);
   std::string out;
   return edit(who, op, id, text, out) ? nimbus::orch::ToolResult::ok(out) : nimbus::orch::ToolResult::fail(out);
 }

@@ -1379,12 +1379,21 @@ static void test_edit_memory_pins_unpins_replaces_deletes_and_restores() {
   TEST_ASSERT_EQUAL_INT(1, g_vec.pruneExpired(g_now));
   const std::vector<VecEntry> cold = g_archive.getAll();
   TEST_ASSERT_EQUAL_INT(1, (int)cold.size());
+  // E2-Z21 (G38): the owner finds the archived id: op archive lists the cold archive, with text it searches it.
+  TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "archive", "", "", admin, r));
+  TEST_ASSERT_TRUE_MESSAGE(r.success && r.output.find(cold[0].id) != std::string::npos, r.output.c_str());
+  TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "archive", "", "coffee", admin, r));
+  TEST_ASSERT_TRUE_MESSAGE(r.success && r.output.find(cold[0].id) != std::string::npos, r.output.c_str());
   TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "restore", cold[0].id, "", admin, r));
   TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
   TEST_ASSERT_EQUAL_INT(0, g_archive.size());
   TEST_ASSERT_EQUAL_INT(1, g_vec.size());
   ctx.archive = nullptr;
   TEST_ASSERT_FALSE(nimbus::orch::editMemory(ctx, "restore", cold[0].id, "", admin, r));   // no cold store
+  // No cold store (a hosted instance, a device with no card): the archive says so in engine 1's words.
+  TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "archive", "", "", admin, r));
+  TEST_ASSERT_FALSE(r.success);
+  TEST_ASSERT_EQUAL_STRING("memory archive unavailable", r.error.c_str());
   // The device binds it (source pin: device-only code).
   std::string src;
   if (FILE* fp = std::fopen("src/agent/history_tools_device.cpp", "rb")) {

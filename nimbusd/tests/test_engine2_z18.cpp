@@ -266,6 +266,38 @@ void caseScratchpad(ndtest::Ctx& c) {
   }
 }
 
+// E2-Z21 (G38): main.cpp's binding of memory.edit to the rig (bindEngine2Memory -> NimbusdRig::editMemoryFor ->
+// orch::editMemory over the instance's memories): an op reaches engine 1's handler (its own answer for an unknown
+// id), the archive op answers that the instance keeps no cold archive, and a member is refused by the handler.
+void caseMemoryEditOnTheRig(ndtest::Ctx& c) {
+  std::printf("  (h) G38: memory.edit bound to the rig\n");
+  const std::string dir = ndtest::scratchDir("e2z21mem");
+  {
+    nimbusd::Config cfg;
+    nimbusd::NimbusdRig::Options opt;
+    opt.dataDir = dir;
+    opt.embeddings = false;
+    opt.embedDims = 64;
+    opt.engine = 2;
+    nimbusd::NimbusdRig rig(cfg, opt);
+    nimbusd::Engine2Options o;
+    nimbusd::bindEngine2Memory(rig, o);
+    c.ok((bool)o.memoryEdit && (bool)o.memories, "the binding sets memory.edit and scope memories");
+    const auto owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+    std::string out;
+    const bool pinned = o.memoryEdit(owner, "pin", "no-such-id", "", out);
+    c.ok(!pinned && !out.empty() && out != agent::plain::texts::tool_results::kMemBadArgs,
+         "a pin of an unknown id is engine 1's handler's answer");
+    out.clear();
+    c.ok(!o.memoryEdit(owner, "archive", "", "", out) && out == "memory archive unavailable",
+         "the archive op says the instance keeps no cold archive");
+    out.clear();
+    c.ok(!o.memoryEdit(owner, "wipe", "x", "", out) && out == agent::plain::texts::tool_results::kMemBadArgs,
+         "an op engine 1 has no handler for is memory.edit's own refusal");
+  }
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -281,6 +313,7 @@ int main() {
   caseOtherChat(c);
   caseWebSearchGate(c);
   caseScratchpad(c);
+  caseMemoryEditOnTheRig(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
