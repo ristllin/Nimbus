@@ -21,6 +21,7 @@
 #include "nimbus/orch/e2_settings_rows.h"   // engine 2's settings rows (E2-Z16: shared with nimbusd)
 #include "nimbus/orch/health_rows.h"   // parksJson: the park in /api/orch
 #include "nimbus/orch/connectors_wire.h"   // /api/test/connwire grid seam
+#include "nimbus/orch/mcp_alias.h"        // E2-Z17 G64: /api/test/astool reads engine 1's names on engine 2
 
 #include "version.h"  // NIMBUS_FW_VERSION/BUILD -> /api/state fw/build
 #include "wifi_portal.h"
@@ -4263,7 +4264,18 @@ void beginWeb(const WebConfig& wc) {
     agent::orchestrator::tenantQuotaOf(id, q);
     const nimbus::orch::Principal who =
         nimbus::orch::principalForRole(id, agent::orchestrator::roleOfChat(chat), q);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-Z17 (G64): engine 1's tool names as the LAN /mcp reads them (the alias layer), so a leg that names
+    // files.read or memory.write reaches the engine-2 tool or hears that the name is not on this engine.
+    bool listing = false;
+    std::string resp;
+    if (!nimbus::orch::mcpLocalAnswer(std::string(body.c_str()), nimbus::orch::McpLocal{}, resp)) {
+      const std::string req = nimbus::orch::mcpAliasRequest(std::string(body.c_str()), listing);
+      resp = nimbus::orch::mcpAliasResponse(agent::memory::handleMcp(req, who), listing);
+    }
+#else
     std::string resp = agent::memory::handleMcp(std::string(body.c_str()), who);
+#endif
     AsyncWebServerResponse* res = r->beginResponse(200, "application/json", resp.c_str());
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
@@ -4276,6 +4288,11 @@ void beginWeb(const WebConfig& wc) {
   // prism CRITICAL namespace-scoping check - a miss).
   s_server.on("/api/test/resultput", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-Z17 (G64): engine 2 keeps a tool's whole result in its transcript (view r<q>), not in the results ring.
+    r->send(501, "application/json", "{\"error\":\"engine 1 only: engine 2 keeps results in the transcript (view)\"}");
+    return;
+#endif
     String chat = r->hasParam("chat", true) ? r->getParam("chat", true)->value() : "";
     String text = r->hasParam("text", true) ? r->getParam("text", true)->value() : "";
     if (!chat.length() || !text.length()) {
@@ -4305,6 +4322,11 @@ void beginWeb(const WebConfig& wc) {
   // the bytes that actually reach the model.
   s_server.on("/api/test/recall", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-Z17 (G64): engine 2 puts no memory recall into a prompt (its turn-open recall reads the transcript).
+    r->send(501, "application/json", "{\"error\":\"engine 1 only: engine 2 injects no memory recall\"}");
+    return;
+#endif
     agent::memory::WebLock card;   // recall reads the memory store: tried (web_guard.h)
     if (!card) return admission::sendCardBusy(r);
     String chat = r->hasParam("chat", true) ? r->getParam("chat", true)->value() : "";
