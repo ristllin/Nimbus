@@ -541,9 +541,14 @@ class Engine2Host {
     // Lane E2-Z9 (G74): engine 1's boundary row in the day stream once the new conversation is stored and running:
     // the web chat draws its divider, and engine 1 after the way back stops its history there. Tagged e2, so engine
     // 2's own import never takes it as conversation.
-    if (why.empty() && o_.captureRow)
+    if (!why.empty()) return kNoStartLine;
+    clearBoundaryRow();
+    return kClearDoneLine;
+  }
+
+  void clearBoundaryRow() {
+    if (o_.captureRow)
       o_.captureRow(o_.chatId, "system", agent::kClearBoundaryText, std::string(agent::kClearBoundaryTag) + ",e2");
-    return why.empty() ? kClearDoneLine : kNoStartLine;
   }
 
   // Lane E2-Z2 (G02): engine 1's rules file into the owner's notes, when it changed since the last whole import
