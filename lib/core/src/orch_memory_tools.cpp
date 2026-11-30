@@ -1546,10 +1546,11 @@ bool editMemory(const MemoryContext& ctx, const std::string& op, const std::stri
 
 // E2-Z21 (G39): engine 1's read-only LAN names on engine 2: memory.episodic and memory.archive's search and list,
 // through their own handlers unchanged; an archive restore is a change (held by the host, never run here).
-ToolResult lanReadMemory(const MemoryContext& ctx, const std::string& name, JsonObjectConst a, const Principal& who) {
-  if (name == "memory.episodic") return doEpisodic(ctx, a, who);
-  if (name == "memory.archive" && strArg(a, "action", "search") != "restore") return doArchive(ctx, a, who);
-  return ToolResult::fail("unknown tool: " + name);
+bool lanReadMemory(const MemoryContext& ctx, const std::string& name, JsonObjectConst a, const Principal& who,
+                   ToolResult& out) {
+  if (name == "memory.episodic") return out = doEpisodic(ctx, a, who), true;
+  if (name == "memory.archive" && strArg(a, "action", "search") != "restore") return out = doArchive(ctx, a, who), true;
+  return false;
 }
 
 ToolResult searchMemories(const MemoryContext& ctx, const std::string& query, const Principal& who) {

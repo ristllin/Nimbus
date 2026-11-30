@@ -190,10 +190,12 @@ bool lanReadMemory(const orch::Principal& who, const std::string& name, const st
   if (deserializeJson(args, argsJson, ArduinoJson::DeserializationOption::NestingLimit(8)) || !args.is<ArduinoJson::JsonObject>())
     args.to<ArduinoJson::JsonObject>();
   orch::ToolResult r;
+  bool ran = false;
   {
     memory::Lock lk;
-    r = orch::lanReadMemory(s_mem, name, args.as<ArduinoJson::JsonObjectConst>(), who);
+    ran = orch::lanReadMemory(s_mem, name, args.as<ArduinoJson::JsonObjectConst>(), who, r);
   }
+  if (!ran) return (out = agent::plain::texts::tool_results::kMemBadArgs, false);
   out = r.success ? r.output : r.error;
   return r.success;
 }

@@ -1387,11 +1387,12 @@ static void test_edit_memory_pins_unpins_replaces_deletes_and_restores() {
   {   // E2-Z21 (G39): the LAN's memory.archive list reads the same handler; its restore is never run here
     ArduinoJson::JsonDocument a;
     a["action"] = "list";
-    const ToolResult l = nimbus::orch::lanReadMemory(ctx, "memory.archive", a.as<ArduinoJson::JsonObjectConst>(), admin);
+    ToolResult l;
+    TEST_ASSERT_TRUE(nimbus::orch::lanReadMemory(ctx, "memory.archive", a.as<ArduinoJson::JsonObjectConst>(), admin, l));
     TEST_ASSERT_TRUE_MESSAGE(l.success && l.output.find(cold[0].id) != std::string::npos, l.output.c_str());
     a["action"] = "restore";
     a["id"] = cold[0].id;
-    TEST_ASSERT_FALSE(nimbus::orch::lanReadMemory(ctx, "memory.archive", a.as<ArduinoJson::JsonObjectConst>(), admin).success);
+    TEST_ASSERT_FALSE(nimbus::orch::lanReadMemory(ctx, "memory.archive", a.as<ArduinoJson::JsonObjectConst>(), admin, l));
     TEST_ASSERT_EQUAL_INT(1, g_archive.size());   // still archived
   }
   TEST_ASSERT_TRUE(nimbus::orch::editMemory(ctx, "restore", cold[0].id, "", admin, r));
