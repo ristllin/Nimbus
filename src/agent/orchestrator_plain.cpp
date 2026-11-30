@@ -674,7 +674,9 @@ plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& hea
          c.host == head.endpoint.host && c.dialect == head.dialect &&   // P7: an unread number keeps the resident
          settingsSame(c);                                              // G58, G59
   if (keep) return s_chat.get();
-  if (!s_chat->reload()) {
+  // E2-Z15: reload() writes the items held in RAM first and answers false while any is left; with no tier at all
+  // (no card, no flash) the conversation lives only in this binding, so it is kept the same way (ruling 81).
+  if (noTier() || !s_chat->reload()) {
     alogf("e2: chat %s keeps its RAM-only binding until the card is back", c.chatId.c_str());
     keep = true;
     if (!same) s_noStartWhy = s_chat->elsewhereLine();   // E2-FIX3, E2-FIX5: the true cause, never a restart
@@ -1054,7 +1056,8 @@ String captureOwnerRow(const String& text, const String& fromName, const String&
 // P10: a message a device line answered reaches the conversation through the import at the chat's
 // next boot, so a resident binding that holds nothing in RAM only is let go (the next message boots it).
 void leaveToImport(const String& chatId) {
-  if (s_chat && s_chat->config().chatId == chatId.c_str() && !s_chat->unloaded()) s_chat.reset();
+  // E2-Z15: never with items held in RAM (reload writes them first; still held: the binding stays).
+  if (s_chat && s_chat->config().chatId == chatId.c_str() && !s_chat->unloaded() && s_chat->reload()) s_chat.reset();
 }
 
 // One device line instead of a turn (system provenance, never model text).

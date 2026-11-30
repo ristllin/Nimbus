@@ -158,6 +158,12 @@ void test_leftover_a_and_g54_on_the_device_pages_and_status() {
   pins("src/main.cpp", {"s += \",\\\"board\\\":\\\"\"; s += b.name;", "b.hasRing ? (String(b.led.count) + \"-LED\") : String(\"on-screen\")", "s += \",\\\"mic\\\":\";"});
 }
 
+// E2-Z15 item 2: a rebuild of the resident chat (settings, model, provider, role, the import) never drops items
+// held in RAM: reload() writes them first and answers false while any is left (test_plain_chat_binding test_e2z15_*).
+void test_z15_a_rebuild_asks_reload_first() {
+  pins(kSeam, {"if (noTier() || !s_chat->reload()) {", "!s_chat->unloaded() && s_chat->reload()) s_chat.reset();"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -173,5 +179,6 @@ int main(int, char**) {
   RUN_TEST(test_g64_the_test_seams_tell_the_truth_on_engine2);
   RUN_TEST(test_g95_search_takes_a_project);
   RUN_TEST(test_leftover_a_and_g54_on_the_device_pages_and_status);
+  RUN_TEST(test_z15_a_rebuild_asks_reload_first);
   return UNITY_END();
 }

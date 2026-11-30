@@ -496,10 +496,23 @@ class ChatBinding {
   bool unloaded() const { return engine_ && engine_->unloaded(); }
   // While unloaded: open the log again and store the RAM turns after the conversation
   // (PlainEngine::reopen), then rebuild the seen index. True when the chat is loaded after it.
+  // Lane E2-Z15 (review of wave 3): items storage refused while the log is open are written first; true only
+  // when none is left in RAM, so a caller that rebuilds the binding (a setting, the model, the role, another
+  // chat) never drops them (ruling 81): with items still held it keeps this binding.
+  bool flushedAll() {
+    if (!engine_->heldItems()) return true;
+    const Status st = engine_->flushHeld();
+    if (engine_->heldItems()) {
+      say((std::string("e2: items held in RAM are not stored yet (") + nimbus::orch::tx::errSlug(st.err) +
+           "): the binding is kept").c_str());
+      return false;
+    }
+    return true;
+  }
   bool reload() {
     if (!engine_ || moved_) return !!engine_;
     if (!movedTo_.empty()) return storeHeldAs(movedTo_).ok();   // E2-FIX3: only into the new conversation
-    if (!engine_->unloaded()) return true;
+    if (!engine_->unloaded()) return flushedAll();   // E2-Z15: a rebuild never drops items held in RAM
     if (importPending_) {   // P3: the import first; the RAM turns follow what it stored, once, in order
       migrateOld();
       if (importPending_) {

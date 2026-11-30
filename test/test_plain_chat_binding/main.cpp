@@ -3511,6 +3511,29 @@ static void test_z13_4_a_ladder_refusal_parks_nothing_with_park_head_on() {
   TEST_ASSERT_EQUAL(3, (int)dev.model.requests().size());
 }
 
+// Lane E2-Z15 (review of wave 3): a rebuild of the resident chat (a setting, the model, the role) asks reload()
+// first; with items the card has not yet taken it writes them, and while any is still held it answers false
+// so the device keeps the binding: nothing held in RAM is dropped for a rebuild (ruling 81).
+static void test_e2z15_a_rebuild_keeps_items_held_in_ram_until_they_are_stored() {
+  Device dev;
+  boot_with_one_turn(dev);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.card.appendsLeft = 0;   // the card answers, but takes no line
+  dev.model.push(sp::say("Rex, noted."));
+  TEST_ASSERT_TRUE(dev.say("my dog is called Rex").ok());
+  TEST_ASSERT_FALSE(dev.binding->unloaded());
+  TEST_ASSERT_TRUE(dev.binding->engine()->heldItems() > 0);
+  TEST_ASSERT_FALSE_MESSAGE(dev.binding->reload(), "a rebuild would drop the held items");
+  TEST_ASSERT_TRUE(dev.binding->engine()->heldItems() > 0);
+  dev.card.appendsLeft = -1;
+  TEST_ASSERT_TRUE(dev.binding->reload());
+  TEST_ASSERT_EQUAL(0, (int)dev.binding->engine()->heldItems());
+  std::string seg;
+  for (const auto& kv : dev.card.files)
+    if (kv.first.find("/seg-") != std::string::npos) seg += kv.second;
+  TEST_ASSERT_EQUAL(1, count(seg, "my dog is called Rex"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3606,5 +3629,6 @@ int main(int, char**) {
   RUN_TEST(test_z13_1_a_channel_switch_keeps_the_cached_system_part);
   RUN_TEST(test_z13_3_a_failed_ladder_selector_neither_moves_the_pick_nor_is_said_to_answer);
   RUN_TEST(test_z13_4_a_ladder_refusal_parks_nothing_with_park_head_on);
+  RUN_TEST(test_e2z15_a_rebuild_keeps_items_held_in_ram_until_they_are_stored);
   return UNITY_END();
 }
