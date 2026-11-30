@@ -77,6 +77,8 @@
 #include "nimbus/sys/web_guard.h"         // nor does the web task; no network under it
 #include "../sys/web_task.h"              // onWebTask, webTask
 #include "nimbus/sys/boot_record.h"       // fieldValue: a tool name is model text
+#include <memory>                          // unique_ptr (E2-Z22)
+#include "nimbus/harness/turn_memory.h"   // PsramFirstScope: the stores' rows off internal heap (E2-Z22)
 
 // The Arduino core's loop task (setup() and loop() run on it); the core defines it in
 // its main.cpp and no header declares it.
@@ -1024,6 +1026,12 @@ void begin() {
     return b;
   };
 
+  // Lane E2-Z22: the stores' rows (each row's id, tags and short text are std::string blocks under the
+  // 128 B PSRAM threshold) are built PSRAM-first, so up to 500 episodic rows (512 on the card's recent
+  // window), the vectors' and the archive's entries do not hold internal heap for the whole boot. On the
+  // classic with a held card the 500-row store took 14 KB of internal heap and the largest block fell from
+  // 14,324 B to 8,180 B. Ended after the episodic store is loaded (storesScope.reset() below).
+  std::unique_ptr<PsramFirstScope> storesScope(new (std::nothrow) PsramFirstScope());
   // Load persisted vectors.
   {
     String blob = loadBlob(kVecSdPath, kVecLfsPath);
@@ -1154,6 +1162,7 @@ void begin() {
     // Resume the id counter past the loaded history so new ids stay unique.
     g_epiSeq = (uint32_t)g_epi.messageCount();
   }
+  storesScope.reset();   // E2-Z22: the rows are loaded
   // E2-Z10: the card stopped answering while the stores loaded: what they hold may be
   // partial, so nothing of this boot is written over the card (held until a restart).
   if (g_haveSd && nimbus::card::closures() != closuresAtBegin) {
@@ -2840,6 +2849,7 @@ void captureSession(const char* sessionId, const char* provider, const String& t
   s.provider = provider ? provider : "";
   s.title = std::string(title.c_str());
   s.status = "active";
+  PsramFirstScope psram;   // E2-Z22: the stored copy's strings in PSRAM
   g_epiActive->addSession(s);
   // session rows persist with the next message capture (cheap to defer).
 }
@@ -2874,7 +2884,10 @@ static String captureMessageAt(const char* sessionId, const char* role, nimbus::
   // the row (RAM ring + held queue, written once the card answers) - the sudden-loss
   // signal.
   const bool watch = effHaveSd() && g_epiLog;
-  g_epiActive->addMessage(m);
+  {
+    PsramFirstScope psram;   // E2-Z22: the stored row's strings (tags, id, short text) in PSRAM, not internal heap
+    g_epiActive->addMessage(m);
+  }
   if (watch) noteSdIoResult(g_epiLog->lastAppendOk());
   persistEpisodic();   // no-op for the SD append-log (addMessage already durable)
   return String(m.id.c_str());

@@ -78,6 +78,7 @@
 #include <solide/storage.h>            // activeFs(): the mounted card (SD_MMC on Freenove)
 #include <mbedtls/sha256.h>            // FSPUT/FSTAT - hash the on-card bytes as we write/read
 #include "nimbus/util/b64_decode.h"    // portable streaming base64 decoder (host-tested)
+#include "sys/heap_watch.h"           // ALLOCBT? (lane E2-Z22)
 #include "nimbus/test_ballast.h"       // FAULT sram_ballast - multi-block ballast (host-tested)
 #include "agent/adapters/image_vision.h"  // VISIONCHECK - one caption request through the park (L19-8)
 #include "agent/model_refresh.h"   // MODELS? / MODELS passive - the model list refresh (R5)
@@ -607,6 +608,104 @@ void imgMode(String arg) {
 // kind, HTTP status, closed seams, seconds to the re-check, pause causes), or end every
 // park and latch and save the file without them (pauses stay), so a bench leg leaves
 // no closed provider behind for the next one.
+// HEAPWALK? (lane E2-Z22): the internal heap's used blocks by size, how many hold a file path (by content:
+// "/mem", "/data", "/log", "/littlefs", "/sd", never any other content, which may be a key), up to ten sample
+// paths, and the twelve largest used blocks. The walker runs with the heap locked: it only fills static tables.
+namespace heapwalk {
+constexpr int kBuckets = 12;   // <=16, 32, 64, 128, 256, 512, 1K, 2K, 4K, 8K, 16K, more
+struct Tally { uint32_t n[kBuckets] = {0}, bytes[kBuckets] = {0}; uint32_t pathN = 0, pathBytes = 0;
+               uint32_t usedN = 0, usedBytes = 0, freeN = 0, freeBytes = 0;
+               char sample[10][48] = {{0}}; uint32_t sampleSize[10] = {0}; int samples = 0;
+               uint32_t bigSize[12] = {0}; uintptr_t bigPtr[12] = {0}; bool bigPath[12] = {false};
+               char text[48][64] = {{0}}; uint32_t textSize[48] = {0}; int texts = 0; uint32_t textN = 0; };
+Tally* s_t = nullptr;   // PSRAM, taken at the first walk (no internal .bss for a test verb)
+int bucketOf(size_t n) { int b = 0; size_t lim = 16; while (b < kBuckets - 1 && n > lim) { ++b; lim <<= 1; } return b; }
+const char* pathIn(const uint8_t* p, size_t n) {
+  static const char* kRoots[] = {"/mem/", "/data", "/log/", "/littlefs", "/sd/"};
+  const size_t lim = n < 64 ? n : 64;
+  for (size_t i = 0; i + 4 < lim; ++i) {
+    if (p[i] != '/') continue;
+    for (const char* r : kRoots) {
+      const size_t rl = strlen(r);
+      if (i + rl <= lim && memcmp(p + i, r, rl) == 0) return reinterpret_cast<const char*>(p + i);
+    }
+  }
+  return nullptr;
+}
+// A small block that reads as text (24 or more printable bytes in a row from its start, after an optional
+// 4 B length): counted, and up to 48 kept with every run of 16 or more letters or digits replaced by "#",
+// so no key or token can be printed.
+void noteText(Tally& t, const uint8_t* p, size_t n) {
+  for (size_t start : {(size_t)0, (size_t)4, (size_t)8}) {
+    size_t run = 0;
+    while (start + run < n && p[start + run] >= 0x20 && p[start + run] < 0x7f) ++run;
+    if (run < 24) continue;
+    t.textN++;
+    if (t.texts >= 48) return;
+    char* out = t.text[t.texts];
+    int o = 0, alnum = 0;
+    for (size_t i = 0; i < run && o < 62; ++i) {
+      const char c = (char)p[start + i];
+      const bool an = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '-';
+      alnum = an ? alnum + 1 : 0;
+      if (alnum == 16) { o -= 15; out[o++] = '#'; continue; }
+      if (alnum > 16) continue;
+      out[o++] = c;
+    }
+    out[o] = 0;
+    t.textSize[t.texts++] = (uint32_t)n;
+    return;
+  }
+}
+bool walkCb(walker_heap_into_t, walker_block_info_t b, void*) {
+  Tally& t = *s_t;
+  if (!b.used) { t.freeN++; t.freeBytes += b.size; return true; }
+  t.usedN++; t.usedBytes += b.size;
+  const int k = bucketOf(b.size);
+  t.n[k]++; t.bytes[k] += b.size;
+  const char* path = pathIn(static_cast<const uint8_t*>(b.ptr), b.size);
+  if (path) {
+    t.pathN++; t.pathBytes += b.size;
+    if (t.samples < 10) {
+      int j = 0;
+      const char* end = static_cast<const char*>(b.ptr) + b.size;
+      for (; j < 47 && path + j < end && path[j] >= 0x20 && path[j] < 0x7f; ++j) t.sample[t.samples][j] = path[j];
+      t.sample[t.samples][j] = 0;
+      t.sampleSize[t.samples++] = b.size;
+    }
+  }
+  if (!path && b.size >= 24 && b.size <= 128) noteText(t, static_cast<const uint8_t*>(b.ptr), b.size);
+  for (int i = 0; i < 12; ++i) {
+    if (b.size > t.bigSize[i]) {
+      for (int m = 11; m > i; --m) { t.bigSize[m] = t.bigSize[m - 1]; t.bigPtr[m] = t.bigPtr[m - 1]; t.bigPath[m] = t.bigPath[m - 1]; }
+      t.bigSize[i] = b.size; t.bigPtr[i] = (uintptr_t)b.ptr; t.bigPath[i] = path != nullptr;
+      break;
+    }
+  }
+  return true;
+}
+void run() {
+  if (!s_t) s_t = static_cast<Tally*>(heap_caps_malloc(sizeof(Tally), MALLOC_CAP_SPIRAM));
+  if (!s_t) { Serial.printf("HEAPWALK? no PSRAM\n"); return; }
+  *s_t = Tally();
+  heap_caps_walk(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, walkCb, nullptr);
+  const Tally& t = *s_t;
+  Serial.printf("HEAPWALK used=%u/%uB free=%u/%uB pathBlocks=%u/%uB\n", (unsigned)t.usedN, (unsigned)t.usedBytes,
+                (unsigned)t.freeN, (unsigned)t.freeBytes, (unsigned)t.pathN, (unsigned)t.pathBytes);
+  Serial.printf("HEAPWALK buckets(n:bytes) ");
+  size_t lim = 16;
+  for (int k = 0; k < kBuckets; ++k, lim <<= 1) Serial.printf("<=%u:%u:%u ", (unsigned)lim, (unsigned)t.n[k], (unsigned)t.bytes[k]);
+  Serial.printf("\n");
+  for (int i = 0; i < t.samples; ++i) Serial.printf("HEAPWALK path %u B %s\n", (unsigned)t.sampleSize[i], t.sample[i]);
+  Serial.printf("HEAPWALK textBlocks=%u (<=128 B)\n", (unsigned)t.textN);
+  for (int i = 0; i < t.texts; ++i) Serial.printf("HEAPWALK text %u B %s\n", (unsigned)t.textSize[i], t.text[i]);
+  for (int i = 0; i < 12 && t.bigSize[i]; ++i)
+    Serial.printf("HEAPWALK big %u B at 0x%08x%s\n", (unsigned)t.bigSize[i], (unsigned)t.bigPtr[i], t.bigPath[i] ? " path" : "");
+  Serial.printf("HEAPWALK? done\n");
+  Serial.flush();
+}
+}  // namespace heapwalk
+
 void parkTest(String arg) {
   arg.trim();
   const uint32_t now = (uint32_t)millis();
@@ -1845,6 +1944,14 @@ void dispatch(String line) {
     const String st = s_h.calGate ? s_h.calGate(op) : String("unavailable");
     Serial.printf("CALGATE %s\n", st.c_str());
     Serial.flush();
+    return;
+  }
+  if (line == "HEAPWALK?") {   // lane E2-Z22: the internal heap's used blocks
+    heapwalk::run();
+    return;
+  }
+  if (line == "ALLOCBT?") {   // lane E2-Z22: the call stacks of the last large failed allocations
+    nimbus::heapwatch::printAllocBacktraces();
     return;
   }
   if (line == "HEAPINFO?" || line == "HEAPINFO") {

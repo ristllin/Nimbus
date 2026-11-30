@@ -76,6 +76,13 @@ class FlashTier : public CardOps {
     out = used_;
     return true;
   }
+  // Lane E2-Z22: the bytes still free under the cap (0 when the tier cannot be read or is over it). E2STATE?
+  // printed evicted() as "left", which read 0 while the tier held 307,163 of 393,216 B.
+  size_t left() {
+    size_t u = 0;
+    return used(u) && u < cap_ ? cap_ - u : 0;
+  }
+  size_t cap() const { return cap_; }
   uint64_t evicted() const { return evicted_; }      // summarised bytes that left since boot
   uint32_t evictions() const { return evictions_; }  // files that left since boot
   uint32_t closedEvictions() const { return closedEvictions_; }   // of them, files of closed conversations

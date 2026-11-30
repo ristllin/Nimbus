@@ -491,6 +491,7 @@ static void test_the_flash_tier_lets_the_oldest_summarised_segment_go_first() {
   size_t used = 0;
   TEST_ASSERT_TRUE(tier.used(used));
   TEST_ASSERT_TRUE(used <= 2048);
+  TEST_ASSERT_EQUAL((int)(2048 - used), (int)tier.left());   // E2-Z22: free under the cap, not the evicted bytes
   // 600 B more fits; then 900 B lets segment 2 go, still does not fit, and is refused whole.
   TEST_ASSERT_TRUE(f.append(chat + "/seg-000003.jsonl", std::string(600, 'c').data(), 600));
   TEST_ASSERT_EQUAL(1, (int)tier.evictions());

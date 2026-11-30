@@ -172,7 +172,7 @@ void test_g64_the_test_seams_tell_the_truth_on_engine2() {
   pins("src/main.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::e2cmd::compactNotStagedLine();"});
   pins(kSeam, {"noteCompaction(*b, chatId, st);", "return String(\"fold: engine 2 last compaction \") + s_compactLast.c_str();"});
   pins("src/test_console.cpp", {"if (line == \"E2STATE?\") {", "agent::txdev::tierLine().c_str()"});
-  pins("src/agent/tx_store_device.cpp", {"\"tier=flash%s used=%u cap=%u left=%u files=%u closed=%u\""});   // E2-Z17 B4
+  pins("src/agent/tx_store_device.cpp", {"\"tier=flash%s used=%u cap=%u left=%u evicted=%u files=%u closed=%u\""});   // E2-Z17 B4, E2-Z22
   pins("tests/hil/conftest.py", {"def _skip_engine1_only(config", "\"engine1_only\""});
   TEST_ASSERT_TRUE(readFile(kSeam).find("compacts on its own\")") == std::string::npos);
 }

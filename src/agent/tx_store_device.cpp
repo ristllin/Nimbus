@@ -274,11 +274,12 @@ std::string tierLine() {
   SdCard& f = flashCard();
   f.lock();
   const bool read = flashTier().used(used);
+  const size_t left = flashTier().left();   // E2-Z22: free under the cap (was the evicted bytes)
   f.unlock();
-  char line[160];
-  snprintf(line, sizeof line, "tier=flash%s used=%u cap=%u left=%u files=%u closed=%u", cardHeldFromBoot() ? "(held)" : "",
-           read ? (unsigned)used : 0u, (unsigned)kFlashTxCap, (unsigned)flashTier().evicted(),
-           (unsigned)flashTier().evictions(), (unsigned)flashTier().closedEvictions());
+  char line[176];
+  snprintf(line, sizeof line, "tier=flash%s used=%u cap=%u left=%u evicted=%u files=%u closed=%u",
+           cardHeldFromBoot() ? "(held)" : "", read ? (unsigned)used : 0u, (unsigned)kFlashTxCap, (unsigned)left,
+           (unsigned)flashTier().evicted(), (unsigned)flashTier().evictions(), (unsigned)flashTier().closedEvictions());
   return line;
 }
 

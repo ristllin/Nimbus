@@ -8,6 +8,9 @@
 #include <freertos/task.h>
 
 #include <atomic>
+#ifdef NIMBUS_TEST
+#include <esp_debug_helpers.h>   // esp_backtrace_get_start / get_next_frame (E2-Z22)
+#endif
 
 #include "agent_log.h"
 
@@ -55,6 +58,32 @@ std::atomic<uint32_t> s_tlsOverlaps{0};
 uint32_t intFree() { return (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL); }
 uint32_t intLargest() { return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL); }
 
+#ifdef NIMBUS_TEST
+// Lane E2-Z22: the call stacks of the last four large failed allocations (test builds only). The hook may not
+// allocate or log; the frame walk reads registers and the stack only.
+constexpr int kBtSlots = 4, kBtDepth = 12;
+struct BtRec { uint32_t size = 0, caps = 0, n = 0; char task[12] = {0}; uint32_t pc[kBtDepth] = {0}; };
+BtRec s_bt[kBtSlots];
+// A windowed-call return address as a code address (the top two bits carry the window increment).
+inline uint32_t IRAM_ATTR stackPc(uint32_t pc) { return (pc & 0x3fffffffu) | 0x40000000u; }
+uint32_t s_btCount = 0;
+void IRAM_ATTR captureBacktrace(size_t size, uint32_t caps, const char* task) {
+  BtRec& r = s_bt[s_btCount % kBtSlots];
+  r.size = (uint32_t)size;
+  r.caps = caps;
+  int i = 0;
+  for (; task && i < 11 && task[i]; ++i) r.task[i] = task[i];
+  r.task[i] = 0;
+  esp_backtrace_frame_t f = {};
+  esp_backtrace_get_start(&f.pc, &f.sp, &f.next_pc);
+  uint32_t n = 0;
+  r.pc[n++] = stackPc(f.pc);
+  while (n < kBtDepth && f.next_pc && esp_backtrace_get_next_frame(&f)) r.pc[n++] = stackPc(f.pc);
+  r.n = n;
+  ++s_btCount;
+}
+#endif
+
 // The hook. It runs in the allocating context: any task, or an interrupt, right after
 // the heap gave up (the heap lock is already released). It must not allocate, log or
 // block, and must stay in IRAM: everything it calls is IRAM-resident in this build
@@ -68,6 +97,9 @@ void IRAM_ATTR onAllocFailed(size_t size, uint32_t caps, const char* /*function*
     largest = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   }
   const char* task = isr ? "isr" : pcTaskGetName(nullptr);
+#ifdef NIMBUS_TEST
+  if (!isr && size >= 4096) captureBacktrace(size, caps, task);
+#endif
   const uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
   portENTER_CRITICAL_SAFE(&s_ringMux);
   ringPush(s_ring, FailSample{ms, (uint32_t)size, caps, freeB, largest}, task);
@@ -142,6 +174,21 @@ void sampleOnce(uint32_t now) {
 }
 
 }  // namespace
+
+#ifdef NIMBUS_TEST
+void printAllocBacktraces() {
+  const uint32_t total = s_btCount;
+  const uint32_t first = total > (uint32_t)kBtSlots ? total - kBtSlots : 0;
+  for (uint32_t k = first; k < total; ++k) {
+    const BtRec& r = s_bt[k % kBtSlots];
+    Serial.printf("ALLOCBT n=%u size=%u caps=0x%x task=%s pcs=", (unsigned)k, (unsigned)r.size, (unsigned)r.caps, r.task);
+    for (uint32_t i = 0; i < r.n; ++i) Serial.printf("0x%08x ", (unsigned)r.pc[i]);
+    Serial.printf("\n");
+  }
+  Serial.printf("ALLOCBT? total=%u\n", (unsigned)total);
+  Serial.flush();
+}
+#endif
 
 void install() {
   if (s_installed) return;
