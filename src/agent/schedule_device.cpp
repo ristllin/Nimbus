@@ -9,6 +9,7 @@
 #include "fs_atomic.h"                       // agent::writeFileAtomic
 #include "loops_subsystem.h"                 // the table, its lock and its clock math (engine-2 view)
 #include "memory_subsystem.h"                // the card lock, dataFs, haveSd (a deleted routine's state)
+#include "telegram.h"                        // isAllowed - another chat an entry delivers to (G96)
 #include "nimbus/harness/plain/request.h"    // toolDecl, declSchema
 #include "nimbus/harness/turn_memory.h"      // PsramFirstScope
 
@@ -55,6 +56,12 @@ class DeviceHost : public sch::Host {
   bool reserved(const std::string& id) override { return id == kUpkeepId || loops::isReservedId(String(id.c_str())); }
   int maxCount() override { return loops::maxCount(); }
   uint32_t minIntervalSec() override { return loops::minIntervalSec(); }
+  // G96 (E2-Z8): another chat an entry may deliver to: the device's own chats, or an allowed Telegram chat
+  // (the delivery seam checks the allow-list again at each fire, as engine 1's loops do).
+  bool chatAllowed(const std::string& chatId) override {
+    const String c(chatId.c_str());
+    return c == "web" || c == "voice" || telegram::isAllowed(c);
+  }
   // The card's state file and its temp, under the card lock (no card: nothing to remove).
   void forgetState(const std::string& id) override {
     memory::Lock g;

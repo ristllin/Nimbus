@@ -35,6 +35,11 @@ using namespace words;   // the lines the fires share (defined below)
 // results
 constexpr char kStored[] = "stored ", kUpdated[] = "updated ", kDeleted[] = "deleted ", kNoEntries[] = "none";
 constexpr char kWaiting[] = " (needs approval)", kPaused[] = " (paused)";
+// G96 (E2-Z8): the last result loop.list showed, and a target chat named by the owner.
+constexpr char kLastOk[] = " (last ok)", kLastFail[] = " (last fail: ", kLastSkipped[] = " (last skipped)";
+constexpr char kChatOwner[] = "chat: only the owner's own message sets another chat";
+constexpr char kChatNotAllowed[] = "chat: not an allowed chat";
+constexpr char kChat[] = "chat";
 // errors
 constexpr char kBadOp[] = "op: create|update|delete|list";
 constexpr char kBadKind[] = "kind: reminder|routine|wakeup";
@@ -229,7 +234,25 @@ struct Call {
     std::string s = l.id + ' ' + kindSlug(k) + ' ' + (atWhen(k) ? whenText(l) : everyText(l.sched));
     if (!l.approved) s += kWaiting;
     if (!l.enabled) s += kPaused;
+    s += lastText(l);
+    if (!l.chatId.empty() && l.chatId != ctx.chatId) s += " -> " + l.chatId;   // G96: another chat
     return s + ':' + ' ' + l.prompt;
+  }
+
+  static std::string lastText(const LoopRecord& l) {
+    if (l.lastResult == LastResult::Ok) return kLastOk;
+    if (l.lastResult == LastResult::Skipped) return kLastSkipped;
+    if (l.lastResult != LastResult::Fail) return std::string();
+    return kLastFail + l.lastErr.substr(0, 60) + ')';
+  }
+
+  // G96: the chat an entry delivers to: this turn's, or an allowed chat the owner named.
+  std::string targetChat(bool byOwner, std::string& refusal) {
+    const std::string chat = str(a, kChat);
+    if (chat.empty() || chat == ctx.chatId) return ctx.chatId;
+    if (!byOwner) refusal = kChatOwner;
+    else if (!host.chatAllowed(chat)) refusal = kChatNotAllowed;
+    return chat;
   }
 
   // The live wakeups (their sidecar entries).
@@ -301,8 +324,10 @@ struct Call {
     LoopRecord l;
     l.id = host.newId(*live);
     setText(l, text);
-    l.chatId = ctx.chatId;
     const bool byOwner = ctx.owner && ctx.origin == notes::Origin::Attended;
+    std::string chatRefused;
+    l.chatId = targetChat(byOwner, chatRefused);
+    if (!chatRefused.empty()) return void(out = ToolResult::fail(chatRefused));
     l.createdBy = byOwner ? CreatedBy::Owner : CreatedBy::Agent;
     const std::string bad = once ? setWhen(l, str(a, kWhen)) : setEvery(l, str(a, kEvery));
     if (!bad.empty()) return void(out = ToolResult::fail(bad));

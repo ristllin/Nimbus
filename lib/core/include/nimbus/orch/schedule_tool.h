@@ -114,6 +114,8 @@ class Host {
   virtual uint32_t minIntervalSec() { return (uint32_t)kLoopMinIntervalSec; }
   // A deleted routine's state file goes (a later entry never inherits it). Default: no files.
   virtual void forgetState(const std::string& id) { (void)id; }
+  // G96 (E2-Z8): may an entry deliver to `chatId` (the device's allow-list)? Default: no other chat.
+  virtual bool chatAllowed(const std::string& chatId) { (void)chatId; return false; }
 };
 
 // Who calls: the origin of the turn (notes.h rule: a tainted turn's change never reaches the tool,
