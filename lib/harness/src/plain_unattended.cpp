@@ -271,6 +271,7 @@ void noteToJson(const HeldNote& n, JsonObject o) {
   o["x"] = n.text;
   if (!n.stop.empty()) o["stop"] = n.stop;
   if (n.outside) o["o"] = true;
+  if (n.rechecked) o["rc"] = true;
   o["s"] = static_cast<int>(n.state);
 }
 
@@ -285,6 +286,7 @@ bool noteFromJson(JsonObjectConst o, HeldNote& n) {
   n.text = o["x"].as<const char*>();
   n.stop = o["stop"] | "";
   n.outside = o["o"] | false;
+  n.rechecked = o["rc"] | false;
   const int s = o["s"] | 1;
   n.state = s == 2 ? HeldState::Sent : HeldState::Ready;   // a Pending note's fire is gone
   return !n.id.empty();
@@ -422,17 +424,31 @@ Status appendOwnerNote(PlainEngine& owner, const std::string& note, uint64_t at)
 
 // ---- delivery of one note ---------------------------------------------------------------
 namespace {
+bool blank(const std::string& s) { return s.find_first_not_of(" \t\r\n") == std::string::npos; }
+
 // E2-Z17 (G102): a note held kHeldRecheckAfterS or longer is re-read before it goes: true when it was stale and is
-// dropped; a rewrite replaces `n`'s text; a check that could not run leaves it as stored.
-bool rechecked(HeldStore& held, const OwnerSink& owner, HeldNote& n, uint64_t now) {
-  if (n.state == HeldState::Sent || !owner.recheck || n.text.empty() || now < n.at + kHeldRecheckAfterS) return false;
+// dropped; a rewrite replaces `n`'s text; a check that could not run leaves it as stored. Review of wave 4: at most
+// once per note (n.rechecked, stored before the send, so a failed send keeps it); the check sees the note with its
+// name and the time it was noticed; a blank rewrite never replaces the text.
+bool rechecked(HeldStore& held, const OwnerSink& owner, HeldNote& n, uint64_t now, int16_t tzMinutes,
+               uint16_t dayStartMin) {
+  if (n.rechecked || n.state == HeldState::Sent || !owner.recheck || n.text.empty() || now < n.at + kHeldRecheckAfterS)
+    return false;
   std::string fresh;
-  const OwnerSink::Recheck r = owner.recheck(n.text, fresh);
+  const OwnerSink::Recheck r = owner.recheck(routineNoteText(n.name, n.at, tzMinutes, dayStartMin, n.text), fresh);
   if (r == OwnerSink::Recheck::Drop) return (void)held.remove(n.id), true;
-  if (r == OwnerSink::Recheck::Rewrite && !fresh.empty()) n.text = fresh;
+  if (r == OwnerSink::Recheck::Rewrite && !blank(fresh)) n.text = fresh;
+  n.rechecked = true;
+  (void)held.put(n);   // the answer is kept with the note: no second request, after a restart either
   return false;
 }
 }  // namespace
+
+OwnerSink::Recheck recheckVerdict(bool answered, bool endTurn, const std::string& text) {
+  if (!answered || !endTurn) return OwnerSink::Recheck::AsStored;
+  if (text.empty()) return OwnerSink::Recheck::Drop;
+  return blank(text) ? OwnerSink::Recheck::AsStored : OwnerSink::Recheck::Rewrite;
+}
 
 Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& id, uint64_t now, int16_t tzMinutes,
                    uint16_t dayStartMin) {
@@ -440,7 +456,7 @@ Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& i
   if (!found) return Status::fail(Err::NotFound, "plain::deliverHeld");
   HeldNote n = *found;
   if (!owner.deliver || !owner.append) return Status::fail(Err::InvalidArgument, "plain::deliverHeld");
-  if (rechecked(held, owner, n, now)) return Status::success();   // E2-Z17 G102: dropped as stale
+  if (rechecked(held, owner, n, now, tzMinutes, dayStartMin)) return Status::success();   // E2-Z17 G102: dropped as stale
   if (n.state != HeldState::Sent) {
     TurnCtx ctx;
     ctx.chatKey = owner.chatKey;

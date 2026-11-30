@@ -869,6 +869,116 @@ void test_a_long_held_note_is_rechecked_dropped_or_rewritten() {
   TEST_ASSERT_EQUAL_STRING("web|short hold", dev.sent.back().c_str());
 }
 
+// Review of wave 4 (items 5 to 8): the re-check is a paid request: it runs at most once per held note and its
+// result is stored with the note, so a delivery that keeps failing never asks again; a refusal, a cut or a
+// whitespace-only answer never drops or blanks a note (it goes as stored); only an empty answer at a normal end
+// of turn drops it; and the check is given the note with the time it was noticed.
+namespace {
+plain::HeldNote longHeld(const char* id, const char* text) {
+  plain::HeldNote n;
+  n.id = id;
+  n.routine = "lp000001";
+  n.name = "brief";
+  n.chatId = "web";
+  n.at = kEpoch0;
+  n.expires = kEpoch0 + 12 * 3600;
+  n.text = text;
+  n.state = plain::HeldState::Ready;
+  return n;
+}
+}  // namespace
+
+void test_item5_a_failing_send_never_asks_the_recheck_again() {
+  Card c;
+  tx::CardTxFiles f(c, tx::kCardWriteInternalFloor, sch::kStateDir);
+  plain::HeldStore st(plain::heldFileOn(f, plain::heldPathFor("web")));
+  TEST_ASSERT_TRUE(st.put(longHeld("lp000001-1", "the boiler")).ok());
+  int asked = 0, tries = 0;
+  plain::OwnerSink sink;
+  sink.chatKey = sink.chatId = "web";
+  sink.deliver = [&](const plain::DeliverInput&, plain::DeliverOutcome&) {
+    ++tries;
+    return plain::Status::fail(tx::Err::Io, "test.send");   // the channel keeps refusing
+  };
+  sink.append = [](const std::string&, uint64_t) { return plain::Status::success(); };
+  sink.recheck = [&](const std::string&, std::string& text) {
+    ++asked;
+    text = "Noticed at 12:00: the boiler.";
+    return plain::OwnerSink::Recheck::Rewrite;
+  };
+  for (int i = 0; i < 3; ++i)
+    TEST_ASSERT_FALSE(plain::deliverHeld(st, sink, "lp000001-1", kEpoch0 + 4 * 3600 + i * 30, 0, plain::kDayStartDefaultMin).ok());
+  TEST_ASSERT_EQUAL(3, tries);
+  TEST_ASSERT_EQUAL(1, asked);
+  // Stored with the note: a restart (a reload of the outbox) does not ask again either.
+  plain::HeldStore again(plain::heldFileOn(f, plain::heldPathFor("web")));
+  TEST_ASSERT_TRUE(again.load().ok());
+  TEST_ASSERT_TRUE(again.find("lp000001-1") && again.find("lp000001-1")->rechecked);
+  TEST_ASSERT_EQUAL_STRING("Noticed at 12:00: the boiler.", again.find("lp000001-1")->text.c_str());
+  (void)plain::deliverHeld(again, sink, "lp000001-1", kEpoch0 + 5 * 3600, 0, plain::kDayStartDefaultMin);
+  TEST_ASSERT_EQUAL(1, asked);
+}
+
+void test_item6_a_whitespace_answer_never_blanks_the_note() {
+  using R = plain::OwnerSink::Recheck;
+  TEST_ASSERT_TRUE(plain::recheckVerdict(true, true, " \n\t") == R::AsStored);
+  TEST_ASSERT_TRUE(plain::recheckVerdict(true, true, "") == R::Drop);   // the one well-formed "nothing to send"
+  TEST_ASSERT_TRUE(plain::recheckVerdict(true, true, "Still due.") == R::Rewrite);
+  Device dev;
+  dev.boot();
+  Card c;
+  tx::CardTxFiles f(c, tx::kCardWriteInternalFloor, sch::kStateDir);
+  plain::HeldStore st(plain::heldFileOn(f, plain::heldPathFor("web")));
+  TEST_ASSERT_TRUE(st.put(longHeld("lp000001-2", "water the plants")).ok());
+  plain::OwnerSink sink = dev.binding->ownerSink();
+  sink.recheck = [](const std::string&, std::string& text) {
+    text = "\n";   // a sink that says Rewrite with a blank text: the note still goes as stored
+    return plain::OwnerSink::Recheck::Rewrite;
+  };
+  TEST_ASSERT_TRUE(plain::deliverHeld(st, sink, "lp000001-2", kEpoch0 + 4 * 3600, 0, plain::kDayStartDefaultMin).ok());
+  TEST_ASSERT_EQUAL_STRING("web|water the plants", dev.sent.back().c_str());
+}
+
+void test_item7_a_refused_or_cut_recheck_keeps_the_note() {
+  using R = plain::OwnerSink::Recheck;
+  TEST_ASSERT_TRUE(plain::recheckVerdict(true, false, "") == R::AsStored);    // a refusal, a tool or max-tokens stop
+  TEST_ASSERT_TRUE(plain::recheckVerdict(true, false, "Half a sen") == R::AsStored);
+  TEST_ASSERT_TRUE(plain::recheckVerdict(false, true, "") == R::AsStored);    // an error
+  // The device decides through it (source pin: device-only code).
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(has(src, "ex.step.stop == plain::StopReason::EndTurn"));
+  TEST_ASSERT_TRUE(has(src, "return plain::recheckVerdict(answered, endTurn, ex.step.text);"));
+}
+
+void test_item8_the_recheck_sees_when_the_note_was_noticed() {
+  Card c;
+  tx::CardTxFiles f(c, tx::kCardWriteInternalFloor, sch::kStateDir);
+  plain::HeldStore st(plain::heldFileOn(f, plain::heldPathFor("web")));
+  TEST_ASSERT_TRUE(st.put(longHeld("lp000001-3", "the boiler")).ok());
+  std::string seen;
+  plain::OwnerSink sink;
+  sink.chatKey = sink.chatId = "web";
+  sink.deliver = [](const plain::DeliverInput&, plain::DeliverOutcome& o) {
+    o.sent = o.replyDone = true;
+    return plain::Status::success();
+  };
+  sink.append = [](const std::string&, uint64_t) { return plain::Status::success(); };
+  sink.recheck = [&](const std::string& note, std::string&) {
+    seen = note;
+    return plain::OwnerSink::Recheck::AsStored;
+  };
+  TEST_ASSERT_TRUE(plain::deliverHeld(st, sink, "lp000001-3", kEpoch0 + 4 * 3600, 60, plain::kDayStartDefaultMin).ok());
+  const std::string want = plain::routineNoteText("brief", kEpoch0, 60, plain::kDayStartDefaultMin, "the boiler");
+  TEST_ASSERT_EQUAL_STRING(want.c_str(), seen.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(seen, "13:00"), seen.c_str());   // 12:00 UTC at +60 min
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
@@ -888,5 +998,9 @@ int main(int, char**) {
   RUN_TEST(test_a_lost_card_defers_the_routine_and_keeps_its_marks);
   RUN_TEST(test_flash_outbox_notes_go_once_the_card_is_back);
   RUN_TEST(test_a_long_held_note_is_rechecked_dropped_or_rewritten);
+  RUN_TEST(test_item5_a_failing_send_never_asks_the_recheck_again);
+  RUN_TEST(test_item6_a_whitespace_answer_never_blanks_the_note);
+  RUN_TEST(test_item7_a_refused_or_cut_recheck_keeps_the_note);
+  RUN_TEST(test_item8_the_recheck_sees_when_the_note_was_noticed);
   return UNITY_END();
 }

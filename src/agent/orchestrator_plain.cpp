@@ -813,12 +813,14 @@ plain::OwnerSink::Recheck heldRecheck(const std::string& note, std::string& text
     spend.add(provider.c_str(), model.c_str(), plain::ledgerUsage(provider, model, ex.step.usage));
     store::recordProviderSpend(spend, "recheck");
   }
+  // Review of wave 4: only a reply that ended its turn normally counts; a refusal, a cut or a blank text keeps the
+  // note as stored (plain::recheckVerdict).
   const bool answered = st.ok() && ex.err == plain::ExchangeErr::None;
-  alogf("e2: held note re-check %s/%s: answered=%d %s", provider.c_str(), model.c_str(), (int)answered,
-        !answered ? "sent as stored" : ex.step.text.empty() ? "stale: dropped" : "rewritten");
-  if (!answered) return R::AsStored;
+  const bool endTurn = ex.step.stop == plain::StopReason::EndTurn;
+  alogf("e2: held note re-check %s/%s: answered=%d stop=%s", provider.c_str(), model.c_str(), (int)answered,
+        plain::stopSlug(ex.step.stop));
   text = ex.step.text;
-  return text.empty() ? R::Drop : R::Rewrite;
+  return plain::recheckVerdict(answered, endTurn, ex.step.text);
 }
 
 std::string s_cumuloLastGood;   // G30: the router's last selector that answered (tg_poll; engine 1's g_cumuloLastGood)

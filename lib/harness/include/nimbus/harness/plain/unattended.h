@@ -148,6 +148,9 @@ struct HeldNote {
   std::string stop;         // the guard slug when the fire stopped at a limit ("" when it did not)
   bool outside = false;     // the fire read outside content (its e item's change:outside): for the rails
   HeldState state = HeldState::Pending;
+  // Review of wave 4: the staleness re-check ran (or could not run) for this note: it is never asked again, so a
+  // delivery that keeps failing makes no second paid request; stored with the note.
+  bool rechecked = false;
   uint64_t key() const;     // fnv1a-64 of routine, stop and text: "already delivered"
 };
 
@@ -201,6 +204,11 @@ struct OwnerSink {
   std::function<Recheck(const std::string& note, std::string& text)> recheck;
 };
 inline constexpr uint64_t kHeldRecheckAfterS = 3 * 3600;   // engine 1 rechecked a self-wakeup note held this long
+// Review of wave 4: what a re-check's reply means. Only a reply that ended its turn normally (`endTurn`) after an
+// answered request counts; then an empty text is the one well-formed "nothing to send" (Drop) and a text with
+// words replaces the note (Rewrite). A refusal, a tool or length stop, an error, or a whitespace-only text: the
+// note goes as stored (AsStored), never dropped or blanked.
+OwnerSink::Recheck recheckVerdict(bool answered, bool endTurn, const std::string& text);
 // One device note (class routine) appended to a chat's transcript between its turns: stored
 // after every item it holds, resident in its arena, head.json moved on. The engine's next turn
 // takes its q after it. TooLarge when the arena is full (the note is stored on the card only and
