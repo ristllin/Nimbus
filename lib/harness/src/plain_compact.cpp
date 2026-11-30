@@ -1420,13 +1420,16 @@ Status askRung(const CompactDeps& d, const SummarizerRung& rung, const RungMessa
 
 }  // namespace
 
-Status recheckAsk(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, ExchangeResult& out) {
+namespace {
+// One request with no tools: `prompt` as the system text, `message` as the one user message (E2-PARK1, E2-Z17).
+Status askOnce(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, const char* prompt,
+               const std::string& message, uint32_t cap, ExchangeResult& out) {
   const WireCodec* wire = rung.wire;
   Status s = wire ? Status::success() : wireFor(rung.dialect, wire);
-  if (!s.ok() || !wire) return s.ok() ? Status::fail(Err::NotFound, "plain::recheckAsk") : s;
+  if (!s.ok() || !wire) return s.ok() ? Status::fail(Err::NotFound, "plain::askOnce") : s;
   const uint64_t now = platform.nowEpoch ? platform.nowEpoch() : 0;
   tx::TxArena arena;
-  if (!(s = messageArena(platform, "ok", now, arena)).ok()) return s;
+  if (!(s = messageArena(platform, message, now, arena)).ok()) return s;
   TurnCtx turn;
   turn.chatKey = turn.chatId = "recheck";
   turn.turn = 1;
@@ -1437,7 +1440,7 @@ Status recheckAsk(const Platform& platform, HttpTransport& transport, const Summ
   turn.startedAt = now;
   turn.startedMs = platform.nowMs ? platform.nowMs() : 0;
   SystemBlocks system;
-  system.core = nimbus::orch::ORCH_PARK_RECHECK_PROMPT;
+  system.core = prompt;
   const std::vector<ToolSpec> tools;
   RenderInput in;
   in.turn = &turn;
@@ -1449,10 +1452,20 @@ Status recheckAsk(const Platform& platform, HttpTransport& transport, const Summ
   req.wire = wire;
   req.render = &in;
   req.timeoutMs = req.deadlineMs = kCompactMinRequestMs * 3;
-  req.capCeiling = kRecheckMaxTokens;
-  req.summary = true;   // a single-shot request: the fold's cap table and time fit (engine 1's askParkedHost)
+  req.capCeiling = cap;
+  req.summary = true;   // a single-shot request: the fold's cap table and time fit
   req.once = true;
   return runExchange(ExchangeDeps{&transport, &platform}, req, out);
+}
+}  // namespace
+
+Status staleAsk(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, const std::string& note,
+                ExchangeResult& out) {
+  return askOnce(platform, transport, rung, texts::probe::kStaleNote, note, kStaleRecheckMaxTokens, out);
+}
+
+Status recheckAsk(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, ExchangeResult& out) {
+  return askOnce(platform, transport, rung, nimbus::orch::ORCH_PARK_RECHECK_PROMPT, "ok", kRecheckMaxTokens, out);
 }
 
 // The row's structured summary (lane E2-R4b, router design section 5 item 8): none for a host no table

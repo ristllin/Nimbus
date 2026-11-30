@@ -518,6 +518,12 @@ namespace probe {
 inline constexpr char kToolProbeAsk[] = "ping";
 inline constexpr char kToolProbeName[] = "ping";
 inline constexpr char kToolProbeDescription[] = "Answers pong.";
+// E2-Z17 (G102, ruling 130 item 14; PC-0470): engine 1's [SELF-WAKEUP] staleness check of a routine note held
+// through quiet hours for 3 h or longer, a one-shot request like the probes above: no tools, the sub model, the
+// note as its one message. An empty answer drops the note; any other answer is sent in its place.
+inline constexpr char kStaleNote[] =
+    "[SELF-WAKEUP] A routine note held through quiet hours is due. If it is stale or already sent, reply with "
+    "nothing; else give it in plain words with when it was noticed.";
 }  // namespace probe
 // The summarizer (lane RB-C2, plain_compact.cpp; PRD section 3; lane RB-C3: one cumulative summary,
 // rulings 105 and 106): its system text and the pieces of its one user message. The message carries

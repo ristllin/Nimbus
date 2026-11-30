@@ -119,6 +119,9 @@ struct ChatBindingDeps {
   std::string routerDefault;
   std::function<void(const std::string& used)> routerPickMoved;
   std::string* routerLastGood = nullptr;   // the last good selector, kept by the host across bindings; null: own
+  // E2-Z17 (G102, ruling 130 item 14): the staleness check of a routine note held through quiet hours for
+  // kHeldRecheckAfterS or longer (OwnerSink::recheck): the device asks its sub model once, inside its gates.
+  std::function<OwnerSink::Recheck(const std::string& note, std::string& text)> heldRecheck;
   // E2-Z6 G52: the Voice replies setting (device store::ttsEnabled), read each turn; null: not told.
   std::function<bool()> voiceReplies;
   nimbus::orch::truth::ProbeFn truthProbe;
@@ -695,6 +698,7 @@ class ChatBinding {
       if (!engine_ || busy_) return Status::fail(nimbus::orch::tx::Err::Busy, "plain::ChatBinding::ownerSink.append");
       return appendOwnerNote(*engine_, note, at);
     };
+    s.recheck = d_.heldRecheck;   // E2-Z17 G102: a long-held routine note's staleness check (null: as stored)
     return s;
   }
 

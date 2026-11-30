@@ -427,6 +427,15 @@ Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& i
   if (!found) return Status::fail(Err::NotFound, "plain::deliverHeld");
   HeldNote n = *found;
   if (!owner.deliver || !owner.append) return Status::fail(Err::InvalidArgument, "plain::deliverHeld");
+  if (n.state != HeldState::Sent && owner.recheck && !n.text.empty() && now >= n.at + kHeldRecheckAfterS) {
+    std::string fresh;
+    const OwnerSink::Recheck r = owner.recheck(n.text, fresh);   // E2-Z17 G102: stale or not, before it goes
+    if (r == OwnerSink::Recheck::Drop) {
+      (void)held.remove(n.id);
+      return Status::success();
+    }
+    if (r == OwnerSink::Recheck::Rewrite && !fresh.empty()) n.text = fresh;
+  }
   if (n.state != HeldState::Sent) {
     TurnCtx ctx;
     ctx.chatKey = owner.chatKey;

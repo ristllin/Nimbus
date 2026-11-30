@@ -194,7 +194,13 @@ struct OwnerSink {
   std::string chatId;    // where its messages go
   DeliverFn deliver;
   std::function<Status(const std::string& note, uint64_t at)> append;
+  // E2-Z17 (G102, ruling 130 item 14): engine 1's staleness check of a note held kHeldRecheckAfterS or longer,
+  // asked before it is sent: Drop (the answer was empty), Rewrite (`text` is sent in its place), or AsStored
+  // (no check could run: no key, a limit, a held provider; the note goes as it was stored). Null: as stored.
+  enum class Recheck : uint8_t { AsStored = 0, Drop, Rewrite };
+  std::function<Recheck(const std::string& note, std::string& text)> recheck;
 };
+inline constexpr uint64_t kHeldRecheckAfterS = 3 * 3600;   // engine 1 rechecked a self-wakeup note held this long
 // One device note (class routine) appended to a chat's transcript between its turns: stored
 // after every item it holds, resident in its arena, head.json moved on. The engine's next turn
 // takes its q after it. TooLarge when the arena is full (the note is stored on the card only and

@@ -793,9 +793,43 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
 // Lane E2-Z8 (ruling 130): engine 1's per-turn facts the engine-2 library reads through ChatBindingDeps
 // (lane E2-Z6's halves), each read when the turn needs it, never copied at boot.
 nimbus::orch::Principal chatPrincipal(const std::string& chatId);   // below
+
+// E2-Z17 (G102, ruling 130 item 14): engine 1's staleness check of a routine note held through quiet hours for 3 h
+// or longer: one request with no tools on the head provider's sub model, inside the money gates (the spend
+// ceiling, the provider's monthly limit) and the provider park; anything that stops it sends the note as stored.
+plain::OwnerSink::Recheck heldRecheck(const std::string& note, std::string& text) {
+  using R = plain::OwnerSink::Recheck;
+  const String host = store::resolvedOrchHost();
+  const std::string provider(host.c_str()), model(store::subModel(host).c_str());
+  std::string held;
+  plain::HeadSlot slot;
+  if (keyOf(provider).empty() || !nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire) ||
+      plain::headHeld(provider, keyOf(provider), store::providerOverBudget(host), (uint32_t)millis(), held) ||
+      !plain::headSlotFor(slotSettings(), provider, model, slot).ok())
+    return R::AsStored;
+  plain::ExchangeResult ex;
+  plain::Status st;
+  {
+    PsramFirstScope psramFirst;
+    st = plain::staleAsk(devicePlatform(), s_transport, plain::rungOf(slot), note, ex);
+  }
+  if (ex.step.usage.responses) {
+    nimbus::orch::TurnSpend spend;
+    spend.add(provider.c_str(), model.c_str(), plain::ledgerUsage(provider, model, ex.step.usage));
+    store::recordProviderSpend(spend, "recheck");
+  }
+  const bool answered = st.ok() && ex.err == plain::ExchangeErr::None;
+  alogf("e2: held note re-check %s/%s: answered=%d %s", provider.c_str(), model.c_str(), (int)answered,
+        !answered ? "sent as stored" : ex.step.text.empty() ? "stale: dropped" : "rewritten");
+  if (!answered) return R::AsStored;
+  text = ex.step.text;
+  return text.empty() ? R::Drop : R::Rewrite;
+}
+
 std::string s_cumuloLastGood;   // G30: the router's last selector that answered (tg_poll; engine 1's g_cumuloLastGood)
 
 void parityDeps(plain::ChatBindingDeps& d, const std::string& provider) {
+  d.heldRecheck = heldRecheck;      // E2-Z17 G102: a long-held routine note's staleness check
   d.principalFor = chatPrincipal;   // G60: the member's quota as the Members page has it now
   d.voiceReplies = [] { return store::ttsEnabled(); };   // G52
   // G30: a refused router pick answers on the last good selector, then the router default; a refused model

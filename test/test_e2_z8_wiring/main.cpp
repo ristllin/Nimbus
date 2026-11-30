@@ -243,6 +243,13 @@ void test_z15_the_hil_marker_is_on_the_engine1_step_only() {
   TEST_ASSERT_TRUE(has(storm, "dream = \"\" if engine2 else _dream(storm)"));
 }
 
+// E2-Z17 G102: the device binds the held-note staleness check inside its money gates and the park.
+void test_z17_g102_the_held_note_recheck_is_bound_and_gated() {
+  pins(kSeam, {"d.heldRecheck = heldRecheck;", "nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire)",
+               "plain::headHeld(provider, keyOf(provider), store::providerOverBudget(host), (uint32_t)millis(), held)",
+               "st = plain::staleAsk(devicePlatform(), s_transport, plain::rungOf(slot), note, ex);"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -264,5 +271,6 @@ int main(int, char**) {
   RUN_TEST(test_z15_the_notes_writers_hold_the_card_lock);
   RUN_TEST(test_z15_the_truth_probe_is_gated);
   RUN_TEST(test_z15_the_hil_marker_is_on_the_engine1_step_only);
+  RUN_TEST(test_z17_g102_the_held_note_recheck_is_bound_and_gated);
   return UNITY_END();
 }

@@ -1877,3 +1877,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z18
 - prd: section 4 (tool results), ruling 130 (parity with the released engine), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
 - why: the closure check of 30 Nov, gap G52 (hosted half). A hosted instance has no speech path and no device_control tool, yet its voice send answered with the device's kSendVoiceOff, which names device_control config ttsOn. The hosted send now answers kSendVoiceNone ("this instance has no speech: sent as text, " then the queued line) and speak is not registered there (hosted engine 1 has no speech tool either). A fact, no order (check_tool_result_imperatives). Red scenario: nimbusd test_engine2_z18 (b).
+
+### PC-0470: the staleness check of a routine note held through quiet hours (engine 2)
+- catalog: e2
+- class: probe
+- kind: build
+- bytes: 1344 -> 1511
+- sha8: f4dd133a -> 38694611
+- lane: E2-Z17
+- prd: section 6 (routines), ruling 130 item 14 (engine 1's staleness check is kept for held routine notes), AGENTS.md rule 9
+- why: the closure check's open gap G102. Engine 1 re-read a self-wakeup note before it went out after quiet hours ([SELF-WAKEUP] preamble, engine.cpp, one short no-tool turn); engine 2 sent the stored text as it was. texts.h probe::kStaleNote is that check in short form, a one-shot request like the class's other probes (no tools, the head provider's sub model, the note as its one message): an empty answer drops the note, any other answer is sent in its place. Asked only for a note held 3 h or longer, and only inside the money gates and the provider park; otherwise the note goes as stored. The class stays under its ceiling (1,511 of 1,536 B; the truth probe's own prompt is unchanged). Red scenario: test_schedule_binding test_a_long_held_note_is_rechecked_dropped_or_rewritten.

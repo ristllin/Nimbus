@@ -746,6 +746,53 @@ void test_flash_outbox_notes_go_once_the_card_is_back() {
   TEST_ASSERT_TRUE(has(src, "if (txdev::cardUsable()) (void)loadOutboxesOn(txdev::flashRoutineFiles(), false);"));
 }
 
+// E2-Z17 (G102, ruling 130 item 14): a routine note held through quiet hours for 3 h or longer gets engine 1's
+// staleness check before it goes: an empty answer drops it (nothing sent), an answer replaces its text; a note
+// held a short time, or a check that could not run, goes as stored.
+void test_a_long_held_note_is_rechecked_dropped_or_rewritten() {
+  auto heldNote = [](const char* id, const char* text) {
+    plain::HeldNote n;
+    n.id = id;
+    n.routine = "lp000001";
+    n.name = "brief";
+    n.chatId = "web";
+    n.at = kEpoch0;
+    n.expires = kEpoch0 + 12 * 3600;
+    n.text = text;
+    n.state = plain::HeldState::Ready;
+    return n;
+  };
+  Device dev;
+  int asked = 0;
+  dev.boot();
+  plain::QuietHours awake;
+  awake.respected = false;
+  Card c;
+  tx::CardTxFiles f(c, tx::kCardWriteInternalFloor, sch::kStateDir);
+  plain::HeldStore st(plain::heldFileOn(f, plain::heldPathFor("web")));
+  TEST_ASSERT_TRUE(st.put(heldNote("lp000001-1", "the trains are delayed until 7")).ok());
+  plain::OwnerSink sink = dev.binding->ownerSink();
+  sink.recheck = [&](const std::string& note, std::string& text) {
+    ++asked;
+    if (note.find("delayed") != std::string::npos) return plain::OwnerSink::Recheck::Drop;
+    text = "Noticed at 3: the boiler needs a check.";
+    return plain::OwnerSink::Recheck::Rewrite;
+  };
+  const size_t sent0 = dev.sent.size();
+  TEST_ASSERT_TRUE(plain::drainHeld(st, sink, kEpoch0 + 4 * 3600, 0, awake, plain::kDayStartDefaultMin));
+  TEST_ASSERT_EQUAL(1, asked);
+  TEST_ASSERT_EQUAL((int)sent0, (int)dev.sent.size());   // dropped: nothing sent
+  TEST_ASSERT_EQUAL(0, (int)st.notes().size());
+  TEST_ASSERT_TRUE(st.put(heldNote("lp000001-2", "boiler")).ok());
+  TEST_ASSERT_TRUE(plain::drainHeld(st, sink, kEpoch0 + 4 * 3600, 0, awake, plain::kDayStartDefaultMin));
+  TEST_ASSERT_EQUAL(2, asked);
+  TEST_ASSERT_EQUAL_STRING("web|Noticed at 3: the boiler needs a check.", dev.sent.back().c_str());
+  TEST_ASSERT_TRUE(st.put(heldNote("lp000001-3", "short hold")).ok());
+  TEST_ASSERT_TRUE(plain::drainHeld(st, sink, kEpoch0 + 60, 0, awake, plain::kDayStartDefaultMin));
+  TEST_ASSERT_EQUAL(2, asked);   // held a minute: no check
+  TEST_ASSERT_EQUAL_STRING("web|short hold", dev.sent.back().c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
@@ -763,5 +810,6 @@ int main(int, char**) {
   RUN_TEST(test_a_paused_breaker_holds_a_wakeup_turn);
   RUN_TEST(test_a_lost_card_defers_the_routine_and_keeps_its_marks);
   RUN_TEST(test_flash_outbox_notes_go_once_the_card_is_back);
+  RUN_TEST(test_a_long_held_note_is_rechecked_dropped_or_rewritten);
   return UNITY_END();
 }

@@ -176,6 +176,11 @@ struct SummarizerRung {
 // endpoint with engine 1's re-check words (ORCH_PARK_RECHECK_PROMPT, "ok"), no tools, nothing stored, never sent
 // twice; `out` is the exchange's answer (its usage is paid: the caller counts it).
 Status recheckAsk(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, ExchangeResult& out);
+// E2-Z17 (G102): the held routine note's staleness check (texts::probe::kStaleNote, the note as its message), one
+// request with no tools on `rung`, never sent twice; out.step.text is the answer ("" drops the note).
+inline constexpr uint16_t kStaleRecheckMaxTokens = 600;
+Status staleAsk(const Platform& platform, HttpTransport& transport, const SummarizerRung& rung, const std::string& note,
+                ExchangeResult& out);
 // The first form a rung is asked in: Changes on the Anthropic host's own wire, Lines on any other (an
 // Anthropic-shaped proxy may not have the structured output).
 AnswerForm firstAnswerForm(const SummarizerRung& rung);
