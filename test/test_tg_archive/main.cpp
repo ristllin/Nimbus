@@ -1577,7 +1577,8 @@ static void test_erase_storage_wipes_engine_2s_notes() {
 // refuses once an erase runs, so nothing is written between the wipe and the restart.
 static void test_the_notes_writers_wait_for_and_refuse_an_erase() {
   const std::string notes = src::stripComments(src::readFile("src/agent/notes_device.cpp"));
-  const size_t owner = notes.find("if (isOwner(person)) {\n      memory::Lock g;\n      if (memory::erasing()) return false;");
+  // E2-Z15 item 12: the flash branch serves the owner and, on a no-card boot, a member (onFlash): the same writer.
+  const size_t owner = notes.find("if (onFlash(person)) {\n      memory::Lock g;\n      if (memory::erasing()) return false;");
   TEST_ASSERT_TRUE_MESSAGE(owner != std::string::npos, "the owner branch of DeviceNotesIo::write");
   TEST_ASSERT_TRUE(notes.find("writeFileAtomic(p.c_str(), bytes, \"notes\")", owner) != std::string::npos);
   const std::string mig = src::stripComments(src::readFile("src/agent/migrate_device.cpp"));

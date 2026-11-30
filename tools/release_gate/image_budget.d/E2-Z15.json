@@ -1,0 +1,8 @@
+{
+  "lane": "E2-Z15",
+  "allowance_bytes": 0,
+  "envs": {"esp32s3-cyd-e2": 18432, "esp32s3-e2": 18432, "test-cyd-e2": 18432, "test-e2": 18432,
+           "esp32s3": 512, "esp32s3-cyd": 512, "test": 512, "test-cyd": 512},
+  "static_dram_bytes": 128,
+  "why": "Repairs of the wave-3 review (items 1 to 11) and the board session's items 12 to 15. Same tree, base rb-main 8f1144acc against the lane tip before items 14 and 15, firmware.bin: esp32s3-cyd-e2 6,158,896 -> 6,176,496 B (+17,600), esp32s3-e2 6,124,336 -> 6,141,936 B (+17,600). Most of it is ruling 133 (item 12): the carry of the flash conversations and the members' notes to the card at the first boot it answers (plain/flash_carry.h: the file copy, the generation renumbering, the notes merge), a member's notes on flash, the card-held line and the carry lines; then the flash tier's closed-conversation and bulk eviction (item 1), the rebuild's flush of held items (item 2), the probe's spend gate (item 9) and /compact's lines (item 10). Over the lane's 12 KB allowance by about 5.2 KB; the engine-2 images had about 360 KB free. Engine 1: the seam's turnOwnerMessage and the shared lib/core changes, behaviour unchanged."
+}
