@@ -14,6 +14,7 @@
 #include "nimbus/orch/models_tool.h"   // registerModelsTool - models.list on a private registry
 #include "orchestrator.h"              // fillDeviceApplyDeps, inScheduledTurn, currentChat, turnInFlight
 #include "store.h"                     // ttsEnabled - the voice-replies switch, read at call time
+#include "nimbus/orch/head_switch.h"   // parkPause - the head-switch guard (G86)
 
 namespace agent {
 namespace tools {
@@ -26,6 +27,15 @@ DeviceApplyDeps controlDeps() {
   DeviceApplyDeps d;
   orchestrator::fillDeviceApplyDeps(d);
   d.ttsEnabled = store::ttsEnabled();
+  // G86 (E2-Z8): engine 1's head-switch guard (headPauseFor): a held head moves only on the owner's word.
+  d.headHost = [] { return std::string(store::orchHost().c_str()); };
+  d.headPause = [](const std::string& p) {
+    nimbus::orch::HeadPause hp = nimbus::orch::parkPause(p, nimbus::orch::PaidSeam::Chat, (uint32_t)millis(), false);
+    hp.overBudget = store::providerOverBudget(String(p.c_str()));
+    return hp;
+  };
+  d.ownerMessage = [] { return orchestrator::turnOwnerMessage(); };
+  d.nowMs = [] { return (uint32_t)millis(); };
   const auto valid = d.modelIsValid;
   d.modelIsValid = [valid](const std::string& p, const std::string& m) {
     const bool slot = std::find(std::begin(plain::kHeadSlots), std::end(plain::kHeadSlots), p) != std::end(plain::kHeadSlots);

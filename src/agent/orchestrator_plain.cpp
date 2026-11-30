@@ -82,6 +82,7 @@
 #include "skills.h"                        // skills::spawnCapsule - a skill in a sub-agent's brief (G46)
 #include "nimbus/orch/failure_chain.h"     // sanitizeFailText, FailureChain::kTextMax - device.status lastFail (G63)
 #include "nimbus/orch/head_switch.h"       // parkPause - providerPause (G87)
+#include "nimbus/orch/budget.h"            // installedHistoryProfile - the owner's profile (G58)
 #include "nimbus/orch/model_choices.h"     // effectiveModelChoices - a job's model (lane E2-P-SUB)
 #include "nimbus/orch/model_selectable.h"  // PickRole
 #include "adapters/image_vision.h"   // the photo set the Telegram intake keeps (R1)
@@ -191,6 +192,11 @@ constexpr const char* kFlashTierLine =
 constexpr const char* kFlashTierFullLine =
     "The device's internal memory for conversations is full: the oldest part already in the summary was "
     "removed, and the history you can search is shorter. Fit a memory card to keep it all.";
+
+// G74 (E2-Z8): engine 1's /clear boundary row, byte for byte (lib/harness conversation.cpp kClearBoundaryText and
+// kClearBoundaryTag, an engine-1 file), tagged e2 as every row engine 2 writes (test_e2_z8_wiring pins them).
+constexpr const char* kClearRowText = "Conversation cleared.";
+constexpr const char* kClearRowTags = "ev:clear,e2";
 
 // Lane E2-BFIX1: the person's line when a restart came before storage took a turn the device held in RAM.
 constexpr const char* kHeldLostLine =
@@ -644,6 +650,15 @@ void logImport(const plain::ChatBinding& b) {
 // false. E2-STORE: a binding whose turns are held only in RAM (the card did not answer at its
 // boot) is never dropped with them (ruling 81). Its own chat and role keep it, on its model and
 // conversation, until the card is back; another chat or role is refused meanwhile (null, keep true).
+// Lane E2-Z8 G58, G59: the settings a binding copies when it boots (the zone, the day start, the round limit,
+// the monthly ceiling and the owner's history profile), read now; a change rebuilds it from storage.
+nimbus::orch::tx::Profile ownerProfile() { return nimbus::orch::tx::toTxProfile(nimbus::orch::installedHistoryProfile()); }
+bool settingsSame(const plain::ChatBindingConfig& c) {
+  return c.timeZone == store::deviceTz().c_str() && c.dayStartMin == store::dayStartMin() &&
+         c.storedRounds == store::orchLoopRounds() && c.monthlyCeilingMicro == spend::limitMicro() &&
+         c.profile == ownerProfile();
+}
+
 plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& head, nimbus::orch::Role role, bool& keep) {
   keep = false;
   if (!s_chat) return nullptr;
@@ -651,7 +666,8 @@ plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& hea
   const bool same = c.chatId == chatId.c_str() && c.role == role;
   const std::string key = txKeyFor(chatId);
   keep = same && (key.empty() || c.chatKey == key) && c.model == head.model && c.provider == head.provider &&
-         c.host == head.endpoint.host && c.dialect == head.dialect;   // P7: an unread number keeps the resident
+         c.host == head.endpoint.host && c.dialect == head.dialect &&   // P7: an unread number keeps the resident
+         settingsSame(c);                                              // G58, G59
   if (keep) return s_chat.get();
   if (!s_chat->reload()) {
     alogf("e2: chat %s keeps its RAM-only binding until the card is back", c.chatId.c_str());
@@ -755,7 +771,20 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
 
 // Lane E2-Z8 (ruling 130): engine 1's per-turn facts the engine-2 library reads through ChatBindingDeps
 // (lane E2-Z6's halves), each read when the turn needs it, never copied at boot.
+nimbus::orch::Principal chatPrincipal(const std::string& chatId);   // below
+std::string s_cumuloLastGood;   // G30: the router's last selector that answered (tg_poll; engine 1's g_cumuloLastGood)
+
 void parityDeps(plain::ChatBindingDeps& d, const std::string& provider) {
+  d.principalFor = chatPrincipal;   // G60: the member's quota as the Members page has it now
+  d.voiceReplies = [] { return store::ttsEnabled(); };   // G52
+  // G30: a refused router pick answers on the last good selector, then the router default; a refused model
+  // moves the stored pick (engine 1's settleFallback), and the next message boots on it.
+  d.routerDefault = CUMULO_MODEL;
+  d.routerLastGood = &s_cumuloLastGood;
+  d.routerPickMoved = [](const std::string& used) {
+    if (!store::setOrchModel("cumulo", String(used.c_str())))
+      alogf("e2: the router pick %s could not be stored", used.empty() ? CUMULO_MODEL : used.c_str());
+  };
   // G35: the truth check (installed on every chat by the binding), its probe and the shared state file.
   d.truthProbe = truthdev::plainProbe(provider);
   d.truthState = truthdev::plainState();
@@ -800,6 +829,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   cfg.dayStartMin = store::dayStartMin();
   cfg.storedRounds = store::orchLoopRounds();
   cfg.monthlyCeilingMicro = spend::limitMicro();
+  cfg.profile = ownerProfile();   // G58: the owner's /budget profile (Full unless he chose a smaller one)
   if (cfg.chatKey.empty()) return nullptr;   // P7: the conversation number could not be read (logged)
   if (!nimbus::orch::tx::chatKeyOk(cfg.chatKey)) {
     alogf("e2: chat %s has no transcript key", chatId.c_str());
@@ -1664,6 +1694,10 @@ bool clearChat(const String& chatId, String& why) {
     return false;
   }
   noteClearCutoff(chatId);   // the new conversation starts here, whatever the binding answers next
+  // G74 (E2-Z8): engine 1's boundary row, once the new number is stored: the web chat's divider, the
+  // earlier engine's history and a sub-agent's brief stop at it, after a restart too (tagged e2: never imported).
+  (void)memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message, String(kClearRowText), "",
+                               String(kClearRowTags));
   const std::string key = txKeyFor(chatId);
   bool keepHeld = false;
   if (moveHeld) {
@@ -1680,6 +1714,21 @@ bool clearChat(const String& chatId, String& why) {
   return false;
 }
 
+// G64 (E2-Z8): the last manual compaction and the chat's figures after it, for the test seams (CTX?,
+// /api/test/ctx), read from any task.
+std::mutex s_compactMx;
+std::string s_compactLast = "none";
+void noteCompaction(plain::ChatBinding& b, const String& chatId, const plain::Status& st) {
+  plain::BudgetView v;
+  const bool view = b.budgetView(v).ok();
+  char line[200];
+  snprintf(line, sizeof line, "chat=%s result=%s reqs=%u recent=%u summary=%u due=%u", chatId.c_str(),
+           nimbus::orch::tx::errSlug(st.err), (unsigned)s_transport.requests, view ? (unsigned)v.recentTokens : 0u,
+           view ? (unsigned)v.summaryTokens : 0u, view ? (unsigned)v.dueTokens : 0u);
+  std::lock_guard<std::mutex> lk(s_compactMx);
+  s_compactLast = line;
+}
+
 bool compactChat(const String& chatId) {
   plain::ChatBinding* b = bindingFor(chatId);
   if (!b) return false;
@@ -1691,6 +1740,7 @@ bool compactChat(const String& chatId) {
   }
   alogf("e2: /compact %s: %s@%s reqs=%u", chatId.c_str(), nimbus::orch::tx::errSlug(st.err), st.where ? st.where : "",
         (unsigned)s_transport.requests);
+  noteCompaction(*b, chatId, st);   // G64: what CTX? and /api/test/ctx report
   return true;   // the driver answered on the chat (done, nothing to do, or failed)
 }
 
@@ -2430,6 +2480,25 @@ void begin(HeavyFabric* fabric, const Sinks& sinks) {
 
 // ---- turn entry points ------------------------------------------------------
 
+// G86 (E2-Z8): engine 1's rule (orchestrator_e1.cpp handleMessage): only the owner's own words may confirm
+// a head switch; web, serial and voice are his channels, a Telegram chat when it is the admin's.
+std::mutex s_turnOwnerMx;
+nimbus::orch::OwnerMessage s_turnOwner;
+uint32_t s_ownerMsgs = 0;
+void noteTurnOwner(const String& text, const String& chatId) {
+  std::lock_guard<std::mutex> lk(s_turnOwnerMx);
+  s_turnOwner = nimbus::orch::OwnerMessage();
+  if (text.length() && nimbus::orch::ownerChannel(std::string(chatId.c_str()), roleOfChat(chatId) == nimbus::orch::Role::Admin)) {
+    s_turnOwner.text = text.c_str();
+    s_turnOwner.number = ++s_ownerMsgs;
+  }
+}
+
+nimbus::orch::OwnerMessage turnOwnerMessage() {
+  std::lock_guard<std::mutex> lk(s_turnOwnerMx);
+  return s_turnOwner;
+}
+
 void handleMessage(const String& text, const String& fromName, const String& chatId) {
   clearAsk();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
   // Hold-to-talk (CUM-456): a voice message counts as finished once its reply went out.
@@ -2445,7 +2514,9 @@ void handleMessage(const String& text, const String& fromName, const String& cha
   } else if (s_begun) {
     s_inTurn.store(true, std::memory_order_relaxed);
     s_turnChat = chatId;
+    noteTurnOwner(text, chatId);   // G86
     const bool sent = runOne(text, fromName, chatId);
+    noteTurnOwner(String(), String());
     if (voice) s_voiceOk.store(sent, std::memory_order_relaxed);
     s_turns.fetch_add(1, std::memory_order_relaxed);
     s_turnChat = String();
@@ -2602,7 +2673,10 @@ void noteTurnSpoke() {}
 // G92: the page's Summarize now, staged for the turn task (drainManualFold); "" = the resident chat.
 bool stageManualFold(const char* chat) { return plain::surface::foldSlot().stage(chat ? chat : ""); }
 bool foldStatusJsonFor(const std::string&, std::string&) { return false; }
-String foldStatusText(const char*) { return String("fold: engine 2 compacts on its own"); }
+String foldStatusText(const char*) {   // G64: the last manual compaction's real result (tokens), never a fixed line
+  std::lock_guard<std::mutex> lk(s_compactMx);
+  return String("fold: engine 2 last compaction ") + s_compactLast.c_str();
+}
 #ifdef NIMBUS_TEST
 void stageFoldDailyReset() {}
 #endif

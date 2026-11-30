@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "nimbus/harness/device_apply.h"
+#include "nimbus/harness/output_caps.h"     // modelFitNote - a head unfit for daily use (G86)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"     // tool_results::kControl*
 #include "nimbus/harness/plain/turn.h"      // Deferred, deferredCode
@@ -173,6 +174,12 @@ inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, co
   const DeviceOutcome dev = applyDeviceAction(json, who, unattended, chat, d, &risk);
   if (dev.refusedWhole) return ToolResult::fail(tr::kControlNotApplied + dev.refusals);
   ToolResult r = ToolResult::ok(appliedText(dev, unknown, risk));
+  // G86 (E2-Z8): engine 1's fitness note on an accepted head switch (apply.cpp), once, in the result.
+  const size_t slash = head.find('/');
+  if (slash != std::string::npos) {
+    const char* fit = providers::modelFitNote(head.substr(0, slash), head.substr(slash + 1));
+    if (fit && *fit) r.output += std::string("\n\n") + fit;
+  }
   deferAfterReply(r, restart, head);
   return r;
 }

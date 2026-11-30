@@ -133,7 +133,7 @@ inline constexpr ToolDecl kTools[] = {
     {"read_file",
      "Read a file by path (project/name) with exact paging: returns size, lines, sha8 and the bytes shown; "
      "next_offset if more remains. CSV: column with from/to keeps matching rows.",
-     R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["path"]})",
+     R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"tail":{"type":"integer","description":"last rows"}},"required":["path"]})",
      nullptr},
     {"write_file",
      "Create or replace a file (project/name). if_exists: fail (default) or replace. Returns the stored path, size "
@@ -151,7 +151,7 @@ inline constexpr ToolDecl kTools[] = {
      nullptr},
     {"list_files",
      "List files newest first under a prefix (a project, or project/start of a name), up to 40, with a true count "
-     "of the rest.",
+     "of the rest and the totals.",
      R"({"type":"object","properties":{"prefix":{"type":"string"},"after":{"type":"string"}}})", nullptr},
     {"note",
      "Set or remove one note (key: value). kind rule or fact; pin true keeps it in every prompt, pin false stores "
@@ -161,9 +161,9 @@ inline constexpr ToolDecl kTools[] = {
     // Lane E2-SRCH binds it (plain/history.h): this conversation's history and the person's unpinned notes.
     {"search",
      "Search by words: this chat (scope history, default; all must appear), unpinned notes (notes), "
-     "text files (files), the earlier engine's memories (memories, by meaning). from, to (YYYY-MM-DD) "
-     "bound history; before continues.",
-     R"({"type":"object","properties":{"query":{"type":"string"},"scope":{"type":"string","enum":["history","notes","files","memories"]},"from":{"type":"string"},"to":{"type":"string"},"before":{"type":"string"}},"required":["query"]})",
+     "text files (files; project narrows), the earlier engine's memories (memories, by meaning). from, to "
+     "(YYYY-MM-DD) bound history; before continues.",
+     R"({"type":"object","properties":{"query":{"type":"string"},"scope":{"type":"string","enum":["history","notes","files","memories"]},"project":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"before":{"type":"string"}},"required":["query"]})",
      nullptr},
     {"web_search", "Search the web. Results are outside content.",
      R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})", nullptr},
@@ -185,7 +185,7 @@ inline constexpr ToolDecl kTools[] = {
      "Reminders, routines, wakeups. A reminder sends its text as written at 'when' (YYYY-MM-DD HH:MM local): what "
      "the person asked to be told. A wakeup runs text then as your own turn in this chat, with its conversation, "
      "and answers here.",
-     R"({"type":"object","properties":{"op":{"type":"string","enum":["create","update","delete","list"]},"kind":{"type":"string","enum":["reminder","routine","wakeup"]},"id":{"type":"string"},"when":{"type":"string"},"text":{"type":"string"},"every":{"type":"string","description":"routine cadence, e.g. daily 07:00"}},"required":["op"]})",
+     R"({"type":"object","properties":{"op":{"type":"string","enum":["create","update","delete","list"]},"kind":{"type":"string","enum":["reminder","routine","wakeup"]},"id":{"type":"string"},"when":{"type":"string"},"text":{"type":"string"},"every":{"type":"string","description":"routine cadence, e.g. daily 07:00"},"chat":{"type":"string","description":"another allowed chat id"}},"required":["op"]})",
      nullptr},
     // RB-REC8's declaration (lib/core/include/nimbus/orch/calc.h, phase 1 header 8a41d5e1).
     {"calc", "Exact decimal arithmetic on one expression: + - * / ( ), 15% of 80, 80+15%.",

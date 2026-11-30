@@ -7,6 +7,9 @@
 #include <cstdio>
 #include <string>
 
+#include "nimbus/harness/conversation.h"
+#include "nimbus/orch/tx/old_engine.h"
+
 namespace {
 
 std::string readFile(const char* path) {
@@ -72,6 +75,79 @@ void test_g61_no_card_runs_the_conversation_on_the_flash_tier() {
   pins("src/agent/history_tools_device.cpp", {"d.files = noCard ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
 }
 
+// G58, G59: the owner's history profile reaches the binding, and a changed zone, day start, round limit,
+// ceiling or profile rebuilds the resident binding before the next turn (the mapping: test_tx_budget).
+void test_g58_g59_the_profile_and_live_settings_reach_the_binding() {
+  pins(kSeam, {"cfg.profile = ownerProfile();", "settingsSame(c);",
+               "c.timeZone == store::deviceTz().c_str() && c.dayStartMin == store::dayStartMin()",
+               "c.storedRounds == store::orchLoopRounds() && c.monthlyCeilingMicro == spend::limitMicro()"});
+}
+
+// G74: /clear writes engine 1's boundary row (ev:clear, tagged e2) once the new conversation number is stored.
+void test_g74_clear_writes_the_boundary_row() {
+  const std::string src = readFile(kSeam);
+  const size_t gen = src.find("if (!advanceGeneration(chatId)) {");
+  const size_t row = src.find("String(kClearRowTags));");
+  TEST_ASSERT_TRUE(has(src, (std::string("kClearRowText = \"") + agent::kClearBoundaryText + "\";").c_str()));
+  TEST_ASSERT_TRUE(has(src, (std::string("kClearRowTags = \"") + agent::kClearBoundaryTag + ",e2\";").c_str()));
+  TEST_ASSERT_TRUE(gen != std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(row != std::string::npos, "no boundary row");
+  TEST_ASSERT_TRUE(row > gen);
+  // The row as engine 2's history import and search read it: its own (never imported), and a boundary.
+  nimbus::orch::EpisodicMessage m;
+  m.id = "m00000010";
+  m.role = "system";
+  m.text = agent::kClearBoundaryText;
+  m.tags = std::string(agent::kClearBoundaryTag) + ",e2";
+  const nimbus::orch::tx::DayRow r = nimbus::orch::tx::dayRowOf(m);
+  TEST_ASSERT_TRUE(r.ours);
+  TEST_ASSERT_TRUE(r.clearBoundary);
+  TEST_ASSERT_TRUE(r.role == nimbus::orch::tx::RowRole::Other);
+}
+
+// G100: /compact says it started before the summary runs (the summary's line comes after it).
+void test_g100_compact_acknowledges_first() {
+  const std::string src = readFile("src/agent/commands_plain.cpp");
+  const size_t ack = src.find("say(chatId, selfTag() + \"Compacting this conversation now.\");");
+  const size_t run = src.find("if (!ops.compact || !ops.compact(chatId))");
+  TEST_ASSERT_TRUE_MESSAGE(ack != std::string::npos, "no acknowledgment");
+  TEST_ASSERT_TRUE(run != std::string::npos && ack < run);
+}
+
+// G86: engine 1's head-switch guard reaches engine 2's device_control (the guard itself: test_harness_apply),
+// and an accepted switch carries the fitness note.
+void test_g86_the_head_switch_guard_and_the_fit_note() {
+  pins("src/agent/tools_plain_device.cpp", {"d.headHost = [] { return std::string(store::orchHost().c_str()); };",
+                                            "nimbus::orch::parkPause(p, nimbus::orch::PaidSeam::Chat, (uint32_t)millis(), false);",
+                                            "d.ownerMessage = [] { return orchestrator::turnOwnerMessage(); };"});
+  pins("src/agent/tools_plain_device.h", {"providers::modelFitNote(head.substr(0, slash), head.substr(slash + 1));"});
+  pins(kSeam, {"noteTurnOwner(text, chatId);   // G86", "nimbus::orch::ownerChannel(std::string(chatId.c_str())"});
+}
+
+// G60, G52, G30: the member's quota principal, the voice setting and the router ladder's deps reach the binding.
+void test_g60_g52_g30_quota_voice_and_router_deps() {
+  pins(kSeam, {"d.principalFor = chatPrincipal;", "d.voiceReplies = [] { return store::ttsEnabled(); };",
+               "d.routerDefault = CUMULO_MODEL;", "d.routerLastGood = &s_cumuloLastGood;",
+               "store::setOrchModel(\"cumulo\", String(used.c_str()))"});
+}
+
+// G64: the engine-2 test seams report what really happened (a staged compaction, its result), and the console
+// reads engine 2's screen and ring state (E2STATE?); the HIL legs of engine 1's seams skip with a reason.
+void test_g64_the_test_seams_tell_the_truth_on_engine2() {
+  pins("src/net/webui.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) {"});
+  pins("src/main.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) return String(\"ERR compact: not staged"});
+  pins(kSeam, {"noteCompaction(*b, chatId, st);", "return String(\"fold: engine 2 last compaction \") + s_compactLast.c_str();"});
+  pins("src/test_console.cpp", {"if (line == \"E2STATE?\") {"});
+  pins("tests/hil/conftest.py", {"def _skip_engine1_only(config", "\"engine1_only\""});
+  TEST_ASSERT_TRUE(readFile(kSeam).find("compacts on its own\")") == std::string::npos);
+}
+
+// G95: search's project narrows a files search on the device (the tool rules: test_file_tools test_tail_*).
+void test_g95_search_takes_a_project() {
+  pins("lib/harness/src/plain_history.cpp", {"d_.fileSearchIn(*turn.who, query, project, found)"});
+  pins("src/agent/history_tools_device.cpp", {"d.fileSearchIn = fileSearchIn;", "files::searchText(query, project, who, found)"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -79,5 +155,12 @@ int main(int, char**) {
   RUN_TEST(test_g12_the_engine2_settings_are_stored_shown_and_read);
   RUN_TEST(test_g35_the_truth_check_has_its_probe_and_state);
   RUN_TEST(test_g61_no_card_runs_the_conversation_on_the_flash_tier);
+  RUN_TEST(test_g58_g59_the_profile_and_live_settings_reach_the_binding);
+  RUN_TEST(test_g74_clear_writes_the_boundary_row);
+  RUN_TEST(test_g100_compact_acknowledges_first);
+  RUN_TEST(test_g86_the_head_switch_guard_and_the_fit_note);
+  RUN_TEST(test_g60_g52_g30_quota_voice_and_router_deps);
+  RUN_TEST(test_g64_the_test_seams_tell_the_truth_on_engine2);
+  RUN_TEST(test_g95_search_takes_a_project);
   return UNITY_END();
 }
