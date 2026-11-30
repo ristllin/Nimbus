@@ -251,6 +251,7 @@ enum class FireResult : uint8_t {
 };
 struct FireReport {
   FireResult result = FireResult::Silent;
+  uint16_t tools = 0;             // E2-Z21 (item 6): the tools the fire offered, for its log line
   TurnOutcome outcome;            // the routine engine's turn (rounds, trip, status, end facts)
   std::string noteId;
   RoutineOutput output;           // for the state file (nextRoutineState)

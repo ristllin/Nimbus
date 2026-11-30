@@ -200,7 +200,10 @@ struct Device {
     d.held = withOutbox ? &held : nullptr;
     d.grants = grants;
     d.routineModel = "claude-haiku-5-5";
-    d.fired = [this](const plain::FireReport&) { ++fires; };
+    d.fired = [this](const plain::FireReport& rep) {
+      ++fires;
+      lastTools = rep.tools;   // E2-Z21 (item 6): what the fire's log line names
+    };
     sch::FireBinding b = plain::fireBindingFor(*binding, &routineFiles, d);
     if (chatTurns) b.inChat = [this](const sch::ChatFire& f) { return chatTurn(f); };
     b.quiet = quiet;
@@ -273,6 +276,7 @@ struct Device {
   std::unique_ptr<plain::ChatBinding> binding;
   std::vector<std::string> sent;
   int fires = 0;
+  int lastTools = -1;
   bool grants = false;   // the owner's "/loop grants on"
   bool chatTurns = false;          // G07: wake-ups and owner reminders as turns in the chat
   bool quiet = false;              // the fire lands in quiet hours (FireBinding::quiet)
@@ -346,6 +350,7 @@ void test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request() 
 
 void test_counter_a_routine_fire_makes_one_request_on_the_small_model() {
   Device dev;
+  dev.wakeTools();   // E2-Z21 (item 6): a registry with tools, so the count below is not zero
   dev.boot();
   const orch::ToolResult r = call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"name one prime"})");
   TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
@@ -356,6 +361,11 @@ void test_counter_a_routine_fire_makes_one_request_on_the_small_model() {
   TEST_ASSERT_TRUE(has(dev.model.requests()[0].body, "claude-haiku-5-5"));
   TEST_ASSERT_EQUAL_STRING("web|7", dev.sent.back().c_str());
   TEST_ASSERT_TRUE(has(dev.card.files["/mem/routines/" + idIn(r) + ".state"], "7"));
+  // E2-Z21 (item 6): the report names how many tools the fire offered, as many as its request carried.
+  ArduinoJson::JsonDocument body;
+  TEST_ASSERT_FALSE(deserializeJson(body, dev.model.requests()[0].body));
+  TEST_ASSERT_EQUAL((int)body["tools"].as<ArduinoJson::JsonArrayConst>().size(), dev.lastTools);
+  TEST_ASSERT_TRUE(dev.lastTools > 0);
 }
 
 void test_an_engine_one_record_fires_on_engine_2_and_loops_json_is_byte_identical() {
@@ -628,8 +638,13 @@ void test_on_the_flash_tier_a_quiet_hours_routine_note_reaches_the_chat_when_the
   TEST_ASSERT_EQUAL(sentBefore, dev.sent.size());   // held for the end of quiet hours
   TEST_ASSERT_EQUAL(1, (int)held.notes().size());
   TEST_ASSERT_TRUE(has(flash.files[plain::heldPathFor("web")], "13"));   // the outbox is on flash
-  const uint64_t after = plain::quietEndAfter(q, now, 0) + 1;
-  TEST_ASSERT_TRUE(plain::drainHeld(held, dev.binding->ownerSink(), after, 0, q, dev.binding->config().dayStartMin));
+  // E2-Z21 (item 5): the note follows the quiet hours as they are now: still quiet, it stays; switched off, it goes
+  // at once, before the end it was held for.
+  TEST_ASSERT_FALSE(plain::drainHeld(held, dev.binding->ownerSink(), now + 1, 0, q, dev.binding->config().dayStartMin));
+  TEST_ASSERT_EQUAL(sentBefore, dev.sent.size());
+  plain::QuietHours off = q;
+  off.respected = false;
+  TEST_ASSERT_TRUE(plain::drainHeld(held, dev.binding->ownerSink(), now + 1, 0, off, dev.binding->config().dayStartMin));
   TEST_ASSERT_EQUAL_STRING("web|13", dev.sent.back().c_str());
   TEST_ASSERT_TRUE(has(dev.transcript(), "13"));
   TEST_ASSERT_EQUAL(0, (int)held.notes().size());
@@ -688,7 +703,12 @@ void test_in_quiet_hours_a_wakeup_waits_for_its_chat_and_a_reminder_sends_its_te
                                   dev.platform.nowEpoch());
   TEST_ASSERT_TRUE(o.deferred);
   TEST_ASSERT_FALSE(o.answered);
-  TEST_ASSERT_EQUAL_UINT32(4 * 3600, o.retryAfterSec);   // at the end of quiet hours
+  // E2-Z21 (item 5): it looks again within kWakeupRetrySec, never only at the end it saw first, so an end moved
+  // earlier or quiet hours switched off meanwhile let it run then (red before: the retry was the 4 h left).
+  TEST_ASSERT_EQUAL_UINT32(orch::kWakeupRetrySec, o.retryAfterSec);
+  qb.quietLeftS = 120;   // ending sooner than that: the retry is the end
+  o = sch::fire(dev.host, orch::LoopFireRequest{idIn(w), std::string(), "web", std::string()}, qb, dev.platform.nowEpoch());
+  TEST_ASSERT_EQUAL_UINT32(120, o.retryAfterSec);
   TEST_ASSERT_EQUAL(0, dev.fires);
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
   TEST_ASSERT_EQUAL(sentBefore, dev.sent.size());

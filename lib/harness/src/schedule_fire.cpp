@@ -263,11 +263,13 @@ bool entryKind(Host& host, const std::string& id, Kind& out) {
   return true;
 }
 
-// E2-Z17 (B1): a wake-up in quiet hours runs in its chat once they end: deferred until then, not counted.
+// E2-Z17 (B1): a wake-up in quiet hours runs in its chat once they end: deferred, not counted. E2-Z21 (item 5):
+// it looks again at least every kRetrySec, so it follows the quiet hours as they are then (an end moved earlier,
+// quiet hours switched off), never the end it saw first.
 static FireOutcome waitForQuietEnd(const FireBinding& b) {
   FireOutcome o;
   o.deferred = true;
-  o.retryAfterSec = b.quietLeftS ? b.quietLeftS : kRetrySec;
+  o.retryAfterSec = b.quietLeftS && b.quietLeftS < kRetrySec ? b.quietLeftS : kRetrySec;
   o.error = "quiet hours: the wake-up runs in its chat when they end";
   return o;
 }

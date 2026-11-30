@@ -2185,6 +2185,7 @@ void routineOrigin(sch::Kind kind) {
 
 // E2-Z17 (B1): what an isolated fire did with its note, for its log line ("-" when no routine ran).
 const char* s_fireResult = "-";
+int s_fireTools = -1;   // E2-Z21 (item 6): the tools an isolated fire offered (-1: none ran)
 const char* fireResultWord(plain::FireResult r) {
   switch (r) {
     case plain::FireResult::Sent: return "sent";
@@ -2249,6 +2250,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
     d.standIn = standIn;   // R8: the fire starts on the stand-in
     d.fired = [provider, sub](const plain::FireReport& rep) {
       s_fireResult = fireResultWord(rep.result);   // E2-Z17 (B1): the fire's log line says where the note went
+      s_fireTools = rep.tools;                     // E2-Z21 (item 6): and the tools it offered
       store::recordProviderSpend(plain::turnSpendOf(rep.outcome, provider, sub), "routine");
       // E2-FIX14: the park learns what the routine's head answered; nobody was told, so the owner's next
       // message still gets the episode's notice (engine 1: a routine may carry it, never take it).
@@ -2264,6 +2266,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   s_transport.reset();
   const uint32_t t0 = millis(), parts0 = b ? b->sentParts() : 0;
   s_fireResult = "-";
+  s_fireTools = -1;
   routineOrigin(kind);   // G48: a routine's spawns are unattended (its own run with the owner's switch on)
   routineTurn(kind, true);   // review of wave 2: the registry's rails see a turn nobody writes
   {
@@ -2272,9 +2275,10 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   }
   routineTurn(kind, false);
   if (g_jobs) g_jobs->setSpawnOrigin(JobEngine::SpawnOrigin{});
-  alogf("e2: fire %s %s chat=%s tier=%s grants=%d quiet=%d note=%s ok=%d deferred=%d answered=%d parts=%u reqs=%u "
-        "ms=%u err=%s",
-        sid.c_str(), kindWord(kind), chatId.c_str(), fireTierWord(), (int)fb.grants, (int)fb.quiet, s_fireResult,
+  alogf("e2: fire %s %s chat=%s tier=%s grants=%d quiet=%d tools=%d note=%s ok=%d deferred=%d answered=%d parts=%u "
+        "reqs=%u ms=%u err=%s",
+        sid.c_str(), kindWord(kind), chatId.c_str(), fireTierWord(), (int)fb.grants, (int)fb.quiet, s_fireTools,
+        s_fireResult,
         (int)out.ok, (int)out.deferred, (int)out.answered, (unsigned)(b ? b->sentParts() - parts0 : 0),
         (unsigned)s_transport.requests, (unsigned)(millis() - t0), out.error.c_str());
   return out;

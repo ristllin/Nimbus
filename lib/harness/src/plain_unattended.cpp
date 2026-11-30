@@ -690,6 +690,7 @@ Status runRoutine(const RoutineDeps& deps, const RoutineFire& fire, FireReport& 
                                               : orch::ConnectorGrant::None);
     st = f->engine->runTurn(in, out.outcome);
     out.output = RoutineOutput{fire.fireAt, f->captured ? f->note.text : std::string()};
+    out.tools = static_cast<uint16_t>(f->allowed.size());
     const uint64_t now = deps.platform->nowEpoch ? deps.platform->nowEpoch() : fire.fireAt;
     out.result = finish(*f, out.outcome, now, out);
     if (!st.ok() && out.result == FireResult::Silent) out.result = FireResult::Failed;
