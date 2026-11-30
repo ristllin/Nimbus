@@ -195,8 +195,7 @@ constexpr const char* kFlashTierLine =   // PC-0461; PC-0493 (E2-Z24: what a car
 // PC-0496 (E2-Z24 review item 3): an attachment or a long tool result of a live conversation had to leave; it may
 // not be in the summary, so the line says what left, never "already in the summary".
 constexpr const char* kFlashTierBulkLine =
-    "The device's internal memory for conversations is full: the oldest stored attachments were removed and "
-    "cannot be shown again. A memory card keeps more.";
+    "Internal memory is full: the oldest stored attachments were removed and cannot be shown again.";
 constexpr const char* kFlashTierFullLine =   // PC-0462
     "The device's internal memory for conversations is full: the oldest part already in the summary was "
     "removed, and the history you can search is shorter. A memory card keeps more from the time it is fitted.";
@@ -207,7 +206,7 @@ constexpr const char* kFlashCarriedLine =
     "The memory card is in use: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
     "now on it, and search reaches them. %s";
 constexpr const char* kFlashCarriedOwn = "The conversation already on the card goes on.";
-constexpr const char* kFlashCarriedNewest = "Where the card had no conversation, the newest of them goes on.";
+constexpr const char* kFlashCarriedNewest = "The card had none of its own, so the newest goes on.";
 constexpr const char* kFlashCarryKeptLine =
     "The memory card answers again, but %u conversation(s) kept in internal memory could not be copied to it yet; "
     "they stay there and the device tries again at the next restart.";
