@@ -73,7 +73,8 @@ std::string firstLine(const std::string& s) { return s.substr(0, s.find('\n')); 
 void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   if (!open_.empty() && it.turn != open_.front().turn) open_.clear();
   if (it.kind == tx::ItemKind::Call) {
-    open_.push_back(Open{it.turn, it.id, targetOf(it), it.eff, it.n == nimbus::orch::kMoreTool});
+    open_.push_back(Open{it.turn, it.id, targetOf(it), it.eff, it.n == nimbus::orch::kMoreTool,
+                         it.eff ? truth::targetOfArgs(it.args) : std::string()});
     return;
   }
   if (it.kind != tx::ItemKind::Result || open_.empty()) return;
@@ -88,6 +89,7 @@ void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   r.epoch = it.t;
   r.tool = call.tool;
   r.routed = call.routed;
+  r.target = call.target;
   r.ok = it.ok;
   r.text = firstLine(it.x.empty() ? it.st : it.x);
   out.push_back(std::move(r));
@@ -316,6 +318,7 @@ class Binding {
     e.receipt = r.text;
     const bool reached = !r.routed || (d_.resolves ? d_.resolves(r.tool) : nimbus::orch::toolClassRow(r.tool) != nullptr);
     e.kind = receiptKind(r.tool, reached);
+    e.target = r.target;   // E2-Z23 (G35): a failed write stands until the same target lands
     return e;
   }
 

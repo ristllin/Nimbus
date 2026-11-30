@@ -776,6 +776,61 @@ void test_the_receipt_names_each_kind_whose_last_attempt_failed() {
   TEST_ASSERT_EQUAL_STRING("", truth::kindNoun(K::Read));
 }
 
+// E2-Z23 (G35, ruling 41 item 5): a failed write is remembered by kind AND target, in each domain: a file, a note and
+// a setting. A later landed write to another target of the same kind leaves it standing; one to the same target
+// clears it. Red before: the receipt was keyed on the kind alone.
+void test_a_failed_write_stands_until_its_own_target_lands_in_three_domains() {
+  using K = truth::Kind;
+  auto at = [](const char* tool, bool ok, const char* text, K k, const char* args) {
+    truth::TurnEffect e = eff(tool, ok, text, k);
+    e.target = truth::targetOfArgs(args);
+    return e;
+  };
+  struct Domain {
+    const char* tool;
+    K kind;
+    const char* failed;
+    const char* other;
+    const char* noun;
+  };
+  const Domain domains[] = {
+      {"write_file", K::File, R"({"path":"notes/a.md"})", R"({"path":"notes/b.md"})", "the file change"},
+      {"note", K::Memory, R"({"op":"set","key":"tea"})", R"({"op":"set","key":"coffee"})", "the memory change"},
+      {"device_control", K::Setting, R"({"action":{"type":"config","sfxVol":40}})",
+       R"({"action":{"type":"config","ttsOn":true}})", "the setting change"},
+  };
+  for (const Domain& d : domains) {
+    const std::vector<truth::TurnEffect> other = {at(d.tool, false, "refused", d.kind, d.failed),
+                                                  at(d.tool, true, "done", d.kind, d.other)};
+    TEST_ASSERT_TRUE_MESSAGE(truth::writeFailed(other), d.tool);
+    TEST_ASSERT_TRUE_MESSAGE(truth::receiptLine(other).find(d.noun) != std::string::npos, d.tool);
+    const std::vector<truth::TurnEffect> same = {at(d.tool, false, "refused", d.kind, d.failed),
+                                                 at(d.tool, true, "done", d.kind, d.failed)};
+    TEST_ASSERT_FALSE_MESSAGE(truth::writeFailed(same), d.tool);
+  }
+  // All three in one turn, each failure followed by a good write elsewhere: one line, each kind named once.
+  const std::string line = truth::receiptLine(
+      {at("write_file", false, "card full", K::File, domains[0].failed), at("write_file", true, "ok", K::File, domains[0].other),
+       at("note", false, "notes full", K::Memory, domains[1].failed), at("note", true, "ok", K::Memory, domains[1].other),
+       at("device_control", false, "locked", K::Setting, domains[2].failed),
+       at("device_control", true, "ok", K::Setting, domains[2].other)});
+  TEST_ASSERT_EQUAL_STRING(
+      "Note: the file change, the memory change and the setting change in this reply did not go through "
+      "(card full; notes full; locked)",
+      line.c_str());
+  // Two failed files: the kind once, both errors.
+  TEST_ASSERT_EQUAL_STRING("Note: the file change in this reply did not go through (a full; b full)",
+                           truth::receiptLine({at("write_file", false, "a full", K::File, R"({"path":"a"})"),
+                                               at("write_file", false, "b full", K::File, R"({"path":"b"})")})
+                               .c_str());
+  // The targets: bounded, from the call's own arguments (a `more` call's carried args too).
+  TEST_ASSERT_EQUAL_STRING("p/n.md", truth::targetOfArgs(R"({"project":"p","name":"n.md"})").c_str());
+  TEST_ASSERT_EQUAL_STRING("notes/a.md", truth::targetOfArgs(R"({"name":"write_file","args":{"path":"notes/a.md"}})").c_str());
+  TEST_ASSERT_EQUAL_STRING("config sfxVol", truth::targetOfArgs(domains[2].failed).c_str());
+  TEST_ASSERT_EQUAL(truth::kTargetMax, truth::targetOfArgs("{\"path\":\"" + std::string(300, 'x') + "\"}").size());
+  TEST_ASSERT_EQUAL_STRING("", truth::targetOfArgs("not json").c_str());
+}
+
 // Enforce: the receipt follows only when a probe says the delivered reply reports success.
 void test_the_receipt_follows_only_a_probe_yes_in_enforce() {
   struct Case {
@@ -1313,6 +1368,7 @@ int main(int, char**) {
   RUN_TEST(test_the_retry_item_is_bounded_and_keeps_this_turn_whole);
   RUN_TEST(test_the_hold_sends_the_facts_item_of_this_turn);
   RUN_TEST(test_the_receipt_names_each_kind_whose_last_attempt_failed);
+  RUN_TEST(test_a_failed_write_stands_until_its_own_target_lands_in_three_domains);
   RUN_TEST(test_the_receipt_follows_only_a_probe_yes_in_enforce);
   RUN_TEST(test_shadow_never_holds_and_probes_now_only_for_a_failed_write);
   RUN_TEST(test_a_tainted_turn_never_probes);

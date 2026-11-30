@@ -146,6 +146,21 @@ void caseTruth(ndtest::Ctx& c) {
   c.ok(has(h.all(), "did not go through"), "a reply claiming the failed write carries the receipt (" + h.all() + ")");
   h.host.reset();
   ndtest::rmTree(dir);
+  // E2-Z23 (G35, ruling 41 item 5): kind AND target on the hosted path. The refused write is followed in the same
+  // turn by a good write to another file, a note and a reminder: the receipt still names the file (red before).
+  const std::string dir2 = ndtest::scratchDir("e2z23truth");
+  Host h2(dir2);
+  c.eq(h2.start(h2.options()), "", "the host starts again");
+  h2.model.push(sp::calls({{"write_file", R"({"path":"chat/notes.md","content":"x"})", "c1"},
+                           {"write_file", R"({"path":"notes/b.md","content":"y"})", "c2"},
+                           {"note", R"({"op":"set","key":"tea","value":"oolong"})", "c3"},
+                           {"schedule", R"({"op":"create","kind":"reminder","when":"in 2 hours","text":"stretch"})", "c4"}}));
+  h2.model.push(sp::say("Saved both files, noted the tea and set the reminder."));
+  (void)h2.host->say("owner", "save x and y, note oolong, remind me to stretch", "web");
+  c.ok(has(h2.all(), "did not go through") && has(h2.all(), "the file change"),
+       "a later good write to another file leaves the failed one's receipt (" + h2.all() + ")");
+  h2.host.reset();
+  ndtest::rmTree(dir2);
 }
 
 void caseEffort(ndtest::Ctx& c) {

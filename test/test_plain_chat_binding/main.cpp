@@ -3320,6 +3320,38 @@ static void test_z6_g35_a_reply_claiming_a_failed_write_gets_the_receipt_or_is_h
   }
 }
 
+// E2-Z23 (G35, ruling 41 item 5): a failed write is remembered by kind AND target. In one turn a write to notes/a.md
+// fails, then a write to notes/b.md, a note and a setting land (three domains): the reply that claims both files
+// were saved still gets the receipt for a.md. Red before: the later file write cleared the failure by its kind.
+static void test_e2z23_g35_a_failed_write_stands_until_the_same_target_lands() {
+  Device dev;
+  auto ok = [](const char* line) {
+    return [line](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) { return nimbus::orch::ToolResult::ok(line); };
+  };
+  const auto* w = plain::toolDecl("write_file");
+  const auto* n = plain::toolDecl("note");
+  const auto* c = plain::toolDecl("device.control");   // behind more
+  TEST_ASSERT_TRUE(w && n && c);
+  dev.reg.add(w->name, w->description, [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+    return std::string(a["path"] | "") == "notes/a.md" ? nimbus::orch::ToolResult::fail("not written: the card is full")
+                                                      : nimbus::orch::ToolResult::ok("written notes/b.md, 1 B");
+  }, plain::declSchema(*w, false));
+  dev.reg.add(n->name, n->description, ok("saved: tea"), plain::declSchema(*n, false));
+  dev.reg.add(c->name, c->description, ok("sfxVol set to 40"), plain::declSchema(*c, false));
+  nimbus::orch::registerMore(dev.reg);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::calls({{"write_file", R"({"path":"notes/a.md","content":"x"})", "c1"},
+                            {"write_file", R"({"path":"notes/b.md","content":"y"})", "c2"},
+                            {"note", R"({"op":"set","key":"tea","value":"oolong"})", "c3"},
+                            {"more", R"({"name":"device.control","args":{"action":{"type":"config","sfxVol":40}}})", "c4"}}));
+  dev.model.push(sp::say("Saved both files, noted the tea and set the volume."));
+  TEST_ASSERT_TRUE(dev.say("save x to a.md and y to b.md, note oolong, volume 40").ok());
+  std::string all;
+  for (const std::string& p : dev.sent) all += p + "\n";
+  TEST_ASSERT_TRUE_MESSAGE(has(all, "did not go through") && has(all, "the card is full"), all.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(all, "the memory change") || has(all, "the setting"), all.c_str());
+}
+
 // G31: a routine or wake-up fire on a Claude head sends effort "low", as engine 1 pins background turns; the
 // owner's chat turn still sends "medium". An OpenAI reasoning head gets "low" in the background only.
 static void test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium() {
@@ -3791,6 +3823,7 @@ int main(int, char**) {
   RUN_TEST(test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_the_store);
   RUN_TEST(test_z6_g12_the_stored_e2_settings_reach_the_turn_ceiling_and_the_budget_view);
   RUN_TEST(test_z6_g35_a_reply_claiming_a_failed_write_gets_the_receipt_or_is_held);
+  RUN_TEST(test_e2z23_g35_a_failed_write_stands_until_the_same_target_lands);
   RUN_TEST(test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium);
   RUN_TEST(test_z6_g60_a_members_quota_reaches_the_head_turn_and_an_edit_the_next_one);
   RUN_TEST(test_z6_g30_a_refused_router_pick_answers_on_the_last_good_then_the_default);

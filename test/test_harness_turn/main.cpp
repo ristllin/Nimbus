@@ -120,6 +120,8 @@ struct Rig {
     // (its instructions); empty = toolArgs.
     std::function<std::string(const std::string& instructions)> argsFrom;
     std::string callArgs(const std::string& ins) const { return argsFrom ? argsFrom(ins) : toolArgs; }
+    // E2-Z23: several different calls in one step (name, arguments), in order; empty = dispatchTools above.
+    std::vector<std::pair<std::string, std::string>> calls;
   };
   std::map<std::string, std::vector<Script>> scripts;
   std::map<std::string, int> scriptIdx;
@@ -201,6 +203,7 @@ struct Rig {
   std::string recallDegraded;   // lane P: the cause when recall was keyword-only
   std::vector<orch::ToolRegistry::Spec> specs;      // advertised registry tools
   std::vector<std::string> mcpRequests;
+  std::function<std::string(const std::string& req)> mcpAnswer;   // E2-Z23: per request; null = mcpResponse
   std::string mcpResponse =
       "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"isError\":false,"
       "\"content\":[{\"type\":\"text\",\"text\":\"tool-ok\"}]}}";
@@ -315,7 +318,7 @@ struct Rig {
     d.toolSpecs = [this](const orch::Principal&) { return specs; };
     d.mcpDispatch = [this](const std::string& req, const nimbus::orch::Principal&) {
       mcpRequests.push_back(req);
-      return mcpResponse;
+      return mcpAnswer ? mcpAnswer(req) : mcpResponse;
     };
     wireSkillAttachDeps(d);
     d.connectorsCatalog = [this](bool headTools) {
@@ -596,6 +599,24 @@ struct Rig {
     return it == cfg.orchModels.end() ? std::string("model-" + h) : it->second;
   }
 
+  // One step's tool calls: its several different calls (E2-Z23), then dispatchTools of its one tool.
+  void dispatchScripted(const agent::HeadTools& tools, const Script& s, const std::string& ins) {
+    for (size_t i = 0; i < s.calls.size(); i++) {
+      orch::HeadToolCall c;
+      c.id = "t" + std::to_string(i + 1);
+      c.name = s.calls[i].first;
+      c.argsJson = s.calls[i].second;
+      toolResults.push_back(tools.dispatch(c));
+    }
+    for (int i = 0; i < s.dispatchTools; i++) {
+      orch::HeadToolCall c;
+      c.id = "t1";
+      c.name = s.toolName;
+      c.argsJson = s.callArgs(ins);
+      toolResults.push_back(tools.dispatch(c));
+    }
+  }
+
   agent::ProviderTurnFn providerFor(const std::string& host) {
     return [this, host](std::string& convId, const std::string& ins, const std::string& inp,
                         std::string& out, std::string& err, const agent::HeadTools* tools,
@@ -617,15 +638,7 @@ struct Rig {
           scriptIdx[host] = i + 1;
         }
       }
-      if (tools && s.dispatchTools > 0) {
-        for (int i = 0; i < s.dispatchTools; i++) {
-          orch::HeadToolCall c;
-          c.id = "t1";
-          c.name = s.toolName;
-          c.argsJson = s.callArgs(ins);
-          toolResults.push_back(tools->dispatch(c));
-        }
-      }
+      if (tools) dispatchScripted(*tools, s, ins);
       recordFinalCheck(tools, s);
       recordProseCheck(tools);
       recordProseRule(tools);
@@ -6059,6 +6072,34 @@ static void test_every_effect_reaches_the_effect_hook_once() {
   TEST_ASSERT_EQUAL_STRING(fx.at(first).ref, r.effects[0][2].c_str());
 }
 
+// E2-Z23 (G35, ruling 41 item 5) on engine 1's binding: a failed write is remembered by kind AND target.
+static void test_e2z23_a_failed_write_stands_until_its_own_target_lands_on_engine1() {
+  // Three domains in one turn: a file append fails, then another file, a memory pin and a setting land; the
+  // receipt still names the file (red before: the later file write cleared it).
+  Rig r;
+  r.truth.on = true;
+  r.truth.mode = nimbus::orch::truth::Truth::ReceiptOnly;
+  for (const char* t : {"files.append", "memory.pin", "device.control"})
+    r.specs.push_back(orch::ToolRegistry::Spec{t, t, "{}"});
+  r.mcpAnswer = [](const std::string& req) {
+    const bool bad = req.find("log.csv") != std::string::npos;
+    return std::string("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"isError\":") + (bad ? "true" : "false") +
+           ",\"content\":[{\"type\":\"text\",\"text\":\"" + (bad ? "the card write failed" : "done") + "\"}]}}";
+  };
+  Rig::Script s;
+  s.calls = {{"files_append", "{\"project\":\"p\",\"name\":\"log.csv\",\"text\":\"x\"}"},
+             {"files_append", "{\"project\":\"p\",\"name\":\"other.csv\",\"text\":\"y\"}"},
+             {"memory_pin", "{\"id\":\"m7\",\"action\":\"pin\"}"},
+             {"device_control", "{\"action\":{\"type\":\"config\",\"sfxVol\":40}}"}};
+  s.checkFinal = true;
+  s.outJson = "{\"reply\":\"Added both, pinned it and set the volume.\"}";
+  r.scripts["anthropic"] = {s};
+  r.eng->handleMessage("add x to the log and y to the other, pin m7, volume 40", "Roy", "1001");
+  TEST_ASSERT_EQUAL(4, (int)r.mcpRequests.size());
+  TEST_ASSERT_EQUAL_STRING("Note: the file change in this reply did not go through (the card write failed)",
+                           r.delivered.back().second.c_str());
+}
+
 // RB-G0: the truth check's hook. A reply that reports a stored change no effect backs makes
 // the final-answer check return the facts item (the one held round); the reply the turn ends
 // with is delivered once, unchanged; a failed write's receipt line follows it as its own
@@ -6249,6 +6290,7 @@ static void test_a_failed_write_never_joins_the_recent_actions() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_truth_check_hook);
+  RUN_TEST(test_e2z23_a_failed_write_stands_until_its_own_target_lands_on_engine1);
   RUN_TEST(test_the_turn_state_holds_the_effect_ledger);
   RUN_TEST(test_every_effect_reaches_the_effect_hook_once);
   RUN_TEST(test_a_correction_names_a_row_from_recent_actions_in_one_write);
