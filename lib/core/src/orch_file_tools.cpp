@@ -79,6 +79,10 @@ const char kDeleted[] = "deleted {} ({} B)";
 const char kNoFiles[] = "no files";
 const char kNoFilesUnder[] = "no files under {}";
 const char kTimeUnknown[] = "time?";
+// E2-Z8 G95: list_files' totals (every file it matched, not only the page), and the person's limit.
+const char kTotals[] = "; total {} files, {} B";
+const char kYourLimit[] = "; yours {} of {} B";
+const char kTailOffset[] = "tail with offset: one of the two";
 }  // namespace tool_results
 }  // namespace texts
 
@@ -88,7 +92,7 @@ namespace R = texts::tool_results;
 using ArduinoJson::JsonObjectConst;
 using ArduinoJson::JsonVariantConst;
 
-const std::vector<const char*> kReadArgs = {"path", "offset", "limit", "column", "from", "to"};
+const std::vector<const char*> kReadArgs = {"path", "offset", "limit", "column", "from", "to", "tail"};
 const std::vector<const char*> kWriteArgs = {"path", "content", "if_exists"};
 const std::vector<const char*> kAppendArgs = {"path", "text"};
 const std::vector<const char*> kEditArgs = {"path", "old", "new", "all", "line"};
@@ -442,8 +446,8 @@ namespace {
 // read_file's arguments; table: column, from or to was given.
 struct ReadCall {
   std::string path;
-  uint64_t offset = 0, limit = 0;
-  bool hasOffset = false, hasLimit = false, table = false;
+  uint64_t offset = 0, limit = 0, tail = 0;
+  bool hasOffset = false, hasLimit = false, table = false, hasTail = false;
   aids::CsvQuery q;
 };
 
@@ -452,7 +456,8 @@ bool readArgs(JsonObjectConst args, ReadCall& c, std::string& err) {
   bool col = false, from = false, to = false;
   const bool ok = in.str("path", true, c.path) && in.count("offset", c.offset, c.hasOffset) &&
                   in.count("limit", c.limit, c.hasLimit) && in.str("column", false, c.q.column, &col) &&
-                  in.str("from", false, c.q.from, &from) && in.str("to", false, c.q.to, &to);
+                  in.str("from", false, c.q.from, &from) && in.str("to", false, c.q.to, &to) &&
+                  in.count("tail", c.tail, c.hasTail);
   c.table = col || from || to;
   err = in.err;
   return ok;
@@ -480,6 +485,12 @@ ToolResult FileTools::read(JsonObjectConst args, const Principal& who) {
     err = aids::checkCsvQuery(c.q);
     return err.empty() ? readTable(t, who, c.q, note) : ToolResult::fail(err);
   }
+  if (c.hasTail && c.hasOffset) return ToolResult::fail(R::kTailOffset);
+  if (c.hasTail && t.rule.kind != Reserved::Skill) {   // G95: the last rows, by the stored size
+    uint64_t from = 0;
+    if (!tailOffset(t, who, c.tail, eff, from, err)) return ToolResult::fail(err);
+    return readStored(t, who, from, eff, note);
+  }
   if (t.rule.kind != Reserved::Skill) return readStored(t, who, c.offset, eff, note);
   ToolResult r = readSkill(t, offset, eff);
   if (r.success) r.output.insert(r.output.find('\n'), note);
@@ -500,6 +511,28 @@ bool FileTools::textFile(Target& t, const Principal& who, std::string& err) {
   std::string head;
   if (!readSpan(t, 0, std::min<uint64_t>(t.entry.bytes, kTextSniffBytes), head)) return (err = R::kCardRead).empty();
   if (!fileReadableAsText(t.sp.name, head)) return (err = fill(R::kNotText, {t.path(), R::kBinary, size})).empty();
+  return true;
+}
+
+// G95 (E2-Z8, engine 1's files.read tail): where the last `rows` lines start, scanning back over at most
+// `limit` bytes from the end (a final line end is not a row); fewer found: the page holds the end.
+bool FileTools::tailOffset(Target& t, const Principal& who, uint64_t rows, size_t limit, uint64_t& from,
+                           std::string& err) {
+  if (!textFile(t, who, err)) return false;
+  const uint64_t size = t.entry.bytes;
+  const uint64_t start = size > limit ? size - limit : 0;
+  std::string window;
+  if (!readSpan(t, start, size, window)) return (err = R::kCardRead).empty();
+  size_t end = window.size();
+  if (end && window[end - 1] == '\n') --end;
+  from = start;
+  for (uint64_t seen = 0; end > 0 && rows > 0; --end) {
+    if (window[end - 1] != '\n') continue;
+    if (++seen == rows) {
+      from = start + end;
+      return true;
+    }
+  }
   return true;
 }
 
@@ -1042,6 +1075,20 @@ bool sameFolded(const std::string& a, const std::string& b) { return a.size() ==
 
 }  // namespace
 
+namespace {
+// G95 (E2-Z8): what list_files matched in all, and a member's own use against the limit set for them.
+std::string listTotals(const std::vector<Listed>& files, const Principal& who, FileToolsIo& io) {
+  uint64_t bytes = 0;
+  for (const Listed& l : files) bytes += l.bytes;
+  std::string out = fill(R::kTotals, {num(files.size()), num(bytes)});
+  const Quota q = effectiveQuota(who.role, who.quota);
+  if (who.owner || !q.maxBytes) return out;
+  uint64_t mine = 0;
+  if (io.locked([&] { mine = io.index().bytesFor(who.ns); })) out += fill(R::kYourLimit, {num(mine), num(q.maxBytes)});
+  return out;
+}
+}  // namespace
+
 ToolResult FileTools::list(JsonObjectConst args, const Principal& who) {
   std::string err, prefix, after;
   const char* tool = "list_files";
@@ -1070,7 +1117,7 @@ ToolResult FileTools::list(JsonObjectConst args, const Principal& who) {
   if (from == to && from == 0) out += (want.empty() ? std::string(R::kNoFiles) : fill(R::kNoFilesUnder, {shown(want)})) + "\n";
   const size_t more = files.size() - to;
   out += more ? fill(R::kMoreAfter, {num(more), files[to - 1].path}) : fill(R::kMore, {num(0)});
-  return ToolResult::ok(out);
+  return ToolResult::ok(out + listTotals(files, who, io_));
 }
 
 // ---- delete ----------------------------------------------------------------------------

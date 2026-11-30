@@ -56,7 +56,7 @@ date,session,exercise,reps,kg
 2026-11-20,am,squat,5,105
 
 == a total asked with sum (ruling 95: not an argument)
-error read_file takes path, offset, limit, column, from, to; not read: sum
+error read_file takes path, offset, limit, column, from, to, tail; not read: sum
 (not read: sum: this tool has no such argument)
 -- log/food7.csv
 date,occasion,item,grams,kcal

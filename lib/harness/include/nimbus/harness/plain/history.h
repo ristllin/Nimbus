@@ -77,6 +77,10 @@ struct HistoryDeps {
   // Lane E2-P-MEM, scope files: the words inside the person's stored text files (the device binds engine
   // 1's files.search scan, files::searchText); false: the store could not be read. Null: scope not valid.
   std::function<bool(const nimbus::orch::Principal& who, const std::string& query, FileSearch& out)> fileSearch;
+  // G95 (E2-Z8): the same in one project (engine 1's files.search project); null: project is not read.
+  std::function<bool(const nimbus::orch::Principal& who, const std::string& query, const std::string& project,
+                     FileSearch& out)>
+      fileSearchIn;
   // Lane E2-P-MEM, scope memories: the earlier engine's long-term memories, read only, answered by its
   // memory.search (orch::searchMemories): its text, or false and its error line. Null: scope not valid.
   std::function<bool(const nimbus::orch::Principal& who, const std::string& query, std::string& out)> memories;

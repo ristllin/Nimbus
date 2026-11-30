@@ -56,7 +56,7 @@ struct FileToolsConfig {
   // The most one read_file returns (the head's budget for one result).
   size_t readCap = 32768;
   // The largest file edit_file rewrites.
-  size_t editMax = 262144;
+  size_t editMax = 1048576;   // G95 (E2-Z8): engine 1's files.edit took 1 MB
   // Files up to this size get lines= in read_file and append_file results.
   size_t lineCountMax = 131072;
   // list_files entries per call.
@@ -191,6 +191,7 @@ class FileTools {
   void countFile(const Target& t, Page& p);
   ToolResult readSkill(const Target& t, size_t offset, size_t limit);
   ToolResult readStored(Target& t, const Principal& who, uint64_t offset, size_t limit, const std::string& note);
+  bool tailOffset(Target& t, const Principal& who, uint64_t rows, size_t limit, uint64_t& from, std::string& err);
   ToolResult readTable(Target& t, const Principal& who, const aids::CsvQuery& q, const std::string& note);
   bool textFile(Target& t, const Principal& who, std::string& err);
   bool writeCheck(Target& t, const Principal& who, const WriteMode& m, uint64_t newBytes, std::string& err);

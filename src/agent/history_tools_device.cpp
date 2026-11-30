@@ -74,9 +74,10 @@ bool s_memBound = false;
 
 // Scope files: engine 1's files.search scan; a hit under inbox/ or agents/, or another person's file,
 // is outside content (file_tools_device.cpp's rule for read_file).
-bool fileSearch(const orch::Principal& who, const std::string& query, agent::plain::FileSearch& out) {
+bool fileSearchIn(const orch::Principal& who, const std::string& query, const std::string& project,
+                  agent::plain::FileSearch& out) {
   files::TextSearch found;
-  if (!files::searchText(query, std::string(), who, found)) return false;
+  if (!files::searchText(query, project, who, found)) return false;   // G95: "" is every project
   out.scanned = found.scanned;
   out.candidates = found.candidates;
   out.oldestT = found.oldestAt;
@@ -108,6 +109,10 @@ bool memoriesSearch(const orch::Principal& who, const std::string& query, std::s
   return r.success;
 }
 
+bool fileSearch(const orch::Principal& who, const std::string& query, agent::plain::FileSearch& out) {
+  return fileSearchIn(who, query, std::string(), out);
+}
+
 agent::plain::HistoryTools& tools() {
   static agent::plain::HistoryTools* t = [] {
     agent::plain::HistoryDeps d;
@@ -122,6 +127,7 @@ agent::plain::HistoryTools& tools() {
     d.nowMs = [] { return (uint32_t)millis(); };
     d.photoReadable = photoOnCard;
     d.fileSearch = fileSearch;
+    d.fileSearchIn = fileSearchIn;   // G95
     if (s_memBound) d.memories = memoriesSearch;
     return new agent::plain::HistoryTools(d);
   }();

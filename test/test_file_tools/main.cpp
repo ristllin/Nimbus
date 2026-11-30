@@ -187,7 +187,7 @@ FileToolDecl measuredDecl(const char* tool, size_t cap) {
   const std::string t = tool;
   if (t == "read_file")
     return {"Read a file by path (project/name) with exact paging.",
-            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["path"]})"};
+            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"tail":{"type":"integer"}},"required":["path"]})"};
   if (t == "write_file")
     return {"Create or replace a file (project/name).",
             R"({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string","maxLength":)" +
@@ -536,7 +536,7 @@ struct ToolCase {
   std::vector<const char*> accepted;
 };
 const std::vector<ToolCase> kTools = {
-    {"read_file", R"("path":"notes/a.md")", {"path", "offset", "limit", "column", "from", "to"}},
+    {"read_file", R"("path":"notes/a.md")", {"path", "offset", "limit", "column", "from", "to", "tail"}},
     {"write_file", R"("path":"notes/new.md","content":"hi")", {"path", "content", "if_exists"}},
     {"append_file", R"("path":"notes/a.md","text":"more")", {"path", "text"}},
     {"edit_file", R"("path":"notes/a.md","old":"hello","new":"bye")", {"path", "old", "new", "all", "line"}},
@@ -1373,9 +1373,32 @@ void test_a_binary_read_is_one_line_with_kind_and_size() {
   TEST_ASSERT_TRUE(page.output.find('\0') == std::string::npos);
 }
 
+// Lane E2-Z8 G95: engine 1's files.read tail, list totals, and edits of files up to 1 MB.
+void test_tail_totals_and_a_one_megabyte_edit() {
+  Rig rig;
+  seed(rig.io, "logs", "day.csv", "t,v\n1,a\n2,b\n3,c\n4,d\n");
+  const ToolResult t = rig.call("read_file", R"({"path":"logs/day.csv","tail":2})");
+  TEST_ASSERT_TRUE_MESSAGE(t.success, t.error.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(t.output.find("3,c\n4,d\n") != std::string::npos, t.output.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(t.output.find("2,b") == std::string::npos, t.output.c_str());
+  const ToolResult all = rig.call("read_file", R"({"path":"logs/day.csv","tail":50})");
+  TEST_ASSERT_TRUE(all.success && all.output.find("t,v\n1,a") != std::string::npos);
+  TEST_ASSERT_FALSE(rig.call("read_file", R"({"path":"logs/day.csv","tail":2,"offset":3})").success);
+  const ToolResult l = rig.call("list_files", "{}", kOwner);
+  TEST_ASSERT_TRUE_MESSAGE(l.output.find("more: 0; total 1 files, 20 B") != std::string::npos, l.output.c_str());
+  FileToolsConfig c;
+  TEST_ASSERT_EQUAL(1048576, (int)c.editMax);
+  Rig big;
+  seed(big.io, "notes", "big.md", std::string(900000, 'a') + "needle\n");
+  const ToolResult e = big.call("edit_file", R"({"path":"notes/big.md","old":"needle","new":"pin"})");
+  TEST_ASSERT_TRUE_MESSAGE(e.success, e.error.c_str());
+  TEST_ASSERT_TRUE(cardOf(big.io, "notes/big.md").size() == 900004);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_a_binary_read_is_one_line_with_kind_and_size);
+  RUN_TEST(test_tail_totals_and_a_one_megabyte_edit);
   RUN_TEST(test_following_next_offset_rebuilds_every_file_at_every_budget);
   RUN_TEST(test_page_cut_rule);
   RUN_TEST(test_read_states_size_lines_and_sha8);

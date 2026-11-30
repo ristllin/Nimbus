@@ -478,7 +478,10 @@ ToolOutput HistoryTools::searchFiles(const TurnCtx& turn, JsonObjectConst a, con
     start = size_t(std::stoul(before.substr(1)));
   }
   FileSearch found;
-  if (!d_.fileSearch(*turn.who, query, found)) return fail(R::kCardStopped + before);
+  const std::string project = str(a, "project");   // G95: engine 1's files.search project
+  const bool read = !project.empty() && d_.fileSearchIn ? d_.fileSearchIn(*turn.who, query, project, found)
+                                                        : d_.fileSearch(*turn.who, query, found);
+  if (!read) return fail(R::kCardStopped + before);
   std::string text;
   bool outside = false;
   size_t i = start;
