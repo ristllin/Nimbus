@@ -704,7 +704,10 @@ void test_a_lost_card_defers_the_routine_and_keeps_its_marks() {
     while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
     std::fclose(fp);
   }
-  TEST_ASSERT_TRUE(has(src, "sch::routineTier(cardUsable(), noCardAtBoot(), cardRoutineFiles(), flashRoutineFiles())"));
+  // E2-Z15 item 12 (ruling 133): a card held from boot counts as no card for that boot; a card lost or latched
+  // after it answered still defers (flashThisBoot is noCardAtBoot or a card held until restart, nothing else).
+  TEST_ASSERT_TRUE(has(src, "sch::routineTier(cardUsable(), flashThisBoot(), cardRoutineFiles(), flashRoutineFiles())"));
+  TEST_ASSERT_TRUE(has(src, "bool flashThisBoot() { return noCardAtBoot() || cardHeldFromBoot(); }"));
 }
 
 // Review of wave 2, item 5: notes a no-card boot held on the flash tier still go once a card is usable: the
