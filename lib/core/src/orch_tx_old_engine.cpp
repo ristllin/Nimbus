@@ -69,7 +69,10 @@ DayRow dayRowOf(const EpisodicMessage& m) {
   r.role = roleOf(m);
   r.photo = m.kind == MsgKind::Image;
   r.ours = hasTag(m.tags, "e2");
-  r.clearBoundary = hasTag(m.tags, "ev:clear");   // harness conversation.h kClearBoundaryTag
+  // harness conversation.h kClearBoundaryTag. E2-Z15 item 3: only the earlier engine's own /clear rows bound its
+  // rows for engine 2's search and view (E2-CFIX2); engine 2's row (tagged e2) draws the web divider and stops
+  // engine 1's history and a sub-agent's brief, which read the tags themselves.
+  r.clearBoundary = !r.ours && hasTag(m.tags, "ev:clear");
   r.text = m.text;
   return r;
 }

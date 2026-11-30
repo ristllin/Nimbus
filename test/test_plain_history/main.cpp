@@ -382,6 +382,18 @@ static void test_D1_nothing_from_another_person_or_a_cleared_conversation() {
   r.role = tx::RowRole::Owner;
   r.text = "earlier engine secret delta";
   old1001.rows.push_back(r);
+  {
+    // E2-Z15 item 3: engine 2's own /clear row after it (ev:clear,e2, as the device writes it) does not hide it.
+    orch::EpisodicMessage m;
+    m.id = "m00000006";
+    m.role = "system";
+    m.text = "Conversation cleared.";
+    m.tags = "ev:clear,e2";
+    tx::DayRow b = tx::dayRowOf(m);
+    b.id = 6;
+    b.t = kNow - 29 * kDay;
+    old1001.rows.push_back(b);
+  }
   plain::HistoryDeps d;
   d.files = &files;
   d.oldRows = [&old1001](const std::string& chat) -> tx::OldRows* { return chat == "1001" ? &old1001 : nullptr; };

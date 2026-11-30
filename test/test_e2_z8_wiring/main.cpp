@@ -101,7 +101,9 @@ void test_g74_clear_writes_the_boundary_row() {
   m.tags = std::string(agent::kClearBoundaryTag) + ",e2";
   const nimbus::orch::tx::DayRow r = nimbus::orch::tx::dayRowOf(m);
   TEST_ASSERT_TRUE(r.ours);
-  TEST_ASSERT_TRUE(r.clearBoundary);
+  TEST_ASSERT_FALSE(r.clearBoundary);   // E2-Z15 item 3: engine 2's row does not hide the earlier engine's rows
+  m.tags = agent::kClearBoundaryTag;     // the earlier engine's own /clear row still does
+  TEST_ASSERT_TRUE(nimbus::orch::tx::dayRowOf(m).clearBoundary);
   TEST_ASSERT_TRUE(r.role == nimbus::orch::tx::RowRole::Other);
 }
 

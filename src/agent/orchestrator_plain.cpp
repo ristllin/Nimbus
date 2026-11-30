@@ -1695,9 +1695,9 @@ bool advanceGeneration(const String& chatId) {
   return true;
 }
 
-// Review of wave 1: engine 2's /clear writes no boundary row, so a sub-agent's brief stops at the newest
-// episodic row of the chat when its /clear landed (RAM, tg_poll; a restart forgets it). Never the ev:clear
-// tag (history search reads it as cleared); a real boundary row (G74) still stops the brief on its own.
+// Review of wave 1: a sub-agent's brief stops at the newest episodic row of the chat when its /clear landed (RAM,
+// tg_poll). Since G74 the /clear also writes its boundary row (ev:clear,e2), which stops the brief after a
+// restart too; engine 2's own search reads that row as its own, not as a boundary (E2-Z15 item 3).
 std::vector<std::pair<std::string, std::string>> s_clearCut;   // chat, its newest row id at the clear
 
 // A chat's newest conversation rows as a sub-agent's brief reads them (G45: messages, images, files, audio).
