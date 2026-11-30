@@ -1,4 +1,7 @@
 #pragma once
+#include <string>
+#include <vector>
+
 #include "nimbus/orch/tx/card_files.h"
 
 // tx_store_device - the device binding of engine 2's transcript storage (lane E2-DEV, the RB-I3
@@ -21,6 +24,10 @@ bool cardUsable();
 // the flash tier's on a device with no card fitted at boot, else none (a fitted card that is lost or latched:
 // a routine waits as "no card", its outbox and state untouched).
 bool noCardAtBoot();
+// E2-Z15 item 12 (ruling 133): a card held from boot (never answered in this boot) is no card for this boot:
+// flashThisBoot() is the one question every engine-2 store asks (conversation, routines, a member's notes).
+bool cardHeldFromBoot();
+bool flashThisBoot();
 nimbus::orch::tx::TxFiles* routineFilesOrNull();
 // Lane E2-Z8 G61 (ruling 130 item 6): with no card fitted at boot, the conversations on internal flash
 // (LittleFS /mem/tx) in at most 384 KB, segments rolled at 48 KB, the oldest summarised segment first out
@@ -29,5 +36,7 @@ nimbus::orch::tx::CardTxFiles& flashTxFiles();
 uint64_t flashTierLeft();
 // E2-Z15: of them, the bytes of conversations /clear closed (they leave first).
 uint64_t flashTierClosedLeft();
+// The conversation folders the flash tier holds (names under /mem/tx), for the carry to the card.
+std::vector<std::string> flashFolders();
 
 }  // namespace agent::txdev

@@ -185,15 +185,23 @@ bool noCardAtBoot() {
          !nimbus::card::heldUntilRestart();
 }
 
+// Ruling 133 items 1 and 2 (E2-Z15 item 12): a fitted card that never answered in this boot (the latch held it
+// before the stores opened, until restart) is no card for this boot; one that answered and then stopped is not.
+bool cardHeldFromBoot() { return !memory::haveSd() && nimbus::card::heldUntilRestart(); }
+bool flashThisBoot() { return noCardAtBoot() || cardHeldFromBoot(); }
+
 nimbus::orch::tx::TxFiles* routineFilesOrNull() {
-  return sch::routineTier(cardUsable(), noCardAtBoot(), cardRoutineFiles(), flashRoutineFiles());
+  return sch::routineTier(cardUsable(), flashThisBoot(), cardRoutineFiles(), flashRoutineFiles());
 }
 
 namespace {
 constexpr size_t kFlashTxCap = 384 * 1024, kFlashTxRoll = 48 * 1024;   // ruling 130 item 6
-nimbus::orch::tx::FlashTier& flashTier() {
+SdCard& flashCard() {
   static SdCard flash(flashFs, flashMounted);
-  static nimbus::orch::tx::FlashTier tier(flash, nimbus::orch::tx::kTxRoot, kFlashTxCap);
+  return flash;
+}
+nimbus::orch::tx::FlashTier& flashTier() {
+  static nimbus::orch::tx::FlashTier tier(flashCard(), nimbus::orch::tx::kTxRoot, kFlashTxCap);
   return tier;
 }
 }  // namespace
@@ -205,6 +213,17 @@ nimbus::orch::tx::CardTxFiles& flashTxFiles() {
     return f;
   }();
   return *files;
+}
+
+std::vector<std::string> flashFolders() {
+  std::vector<std::string> names, out;
+  SdCard& f = flashCard();
+  f.lock();
+  if (f.listNames(nimbus::orch::tx::kTxRoot, names))
+    for (const std::string& n : names)
+      if (f.isDir(std::string(nimbus::orch::tx::kTxRoot) + "/" + n)) out.push_back(n);
+  f.unlock();
+  return out;
 }
 
 uint64_t flashTierLeft() { return flashTier().evicted(); }

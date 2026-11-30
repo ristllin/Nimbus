@@ -101,6 +101,7 @@
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/chat_commands.h"   // readGeneration, writeGeneration - /clear (P7)
 #include "nimbus/harness/plain/chat_photos.h"
+#include "nimbus/harness/plain/flash_carry.h"   // E2-Z15 item 12: the carry to the card
 #include "nimbus/harness/plain/head_gate.h"   // engine 1's gates: inbound screen, provider limit, park (E2-FIX14)
 #include "nimbus/harness/plain/schedule_binding.h"   // reminder and routine fires (lane E2-SCHED)
 #include "nimbus/harness/plain/surface.h"           // the web pages' asks, answered here (lane E2-P-SURF)
@@ -193,6 +194,18 @@ constexpr const char* kFlashTierLine =   // PC-0461 (E2-Z15: true about a card f
 constexpr const char* kFlashTierFullLine =   // PC-0462
     "The device's internal memory for conversations is full: the oldest part already in the summary was "
     "removed, and the history you can search is shorter. A memory card keeps more from the time it is fitted.";
+// PC-0464 (E2-Z15 item 12, ruling 133 item 1): the card is fitted but did not answer at all in this boot.
+constexpr const char* kFlashTierHeldLine =
+    "The memory card is fitted but does not answer, so until a restart this conversation, notes and routines are "
+    "kept in the device's internal memory (up to 384 KB). Reseat or replace the card: what is kept now goes to it "
+    "at the first restart where it answers.";
+// PC-0465 (ruling 133 item 4): what went to the card at the first boot where it answered again.
+constexpr const char* kFlashCarriedLine =
+    "The memory card answers again: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
+    "now on it, and search reaches them.";
+constexpr const char* kFlashCarryKeptLine =
+    "The memory card answers again, but %u conversation(s) kept in internal memory could not be copied to it yet; "
+    "they stay there and the device tries again at the next restart.";
 // PC-0463 (E2-Z15, review of wave 3): said once a boot when a conversation /clear closed left internal memory.
 constexpr const char* kFlashTierClosedLine =
     "The device's internal memory for conversations is full, so earlier conversations (closed with /clear) were "
@@ -329,8 +342,8 @@ bool noCardFitted() { return !memory::haveSd() && !memory::sdLost() && !nimbus::
 // Lane E2-Z8 G61 (ruling 130 item 6): with no card fitted at boot the conversation, its /clear number and
 // the turn records live on the internal-flash tier (384 KB, the oldest summarised segment first out); a
 // card that was fitted and stopped answering keeps the RAM hold (E2-STORE, ruling 81) and its line.
-nimbus::orch::tx::CardTxFiles& txFiles() { return txdev::noCardAtBoot() ? txdev::flashTxFiles() : txdev::cardTxFiles(); }
-bool noTier() { return txdev::noCardAtBoot() && !flashMounted(); }   // neither: RAM only, by design
+nimbus::orch::tx::CardTxFiles& txFiles() { return txdev::flashThisBoot() ? txdev::flashTxFiles() : txdev::cardTxFiles(); }
+bool noTier() { return txdev::flashThisBoot() && !flashMounted(); }   // neither: RAM only, by design
 
 // The chat's generation; false when the card could not tell.
 bool generationOf(const String& chatId, uint32_t& g) {
@@ -1545,12 +1558,38 @@ void takeModelNoticeFor(const String& chatId) {
   memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message, line);
 }
 
+// E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers, the conversations and the members'
+// notes the flash tier kept go to the card once (plain/flash_carry.h), before any chat boots on the card, with one
+// line to the owner. Held routine notes on flash go by loadOutboxes (E2-Z12). tg_poll only.
+void carryFlashOnce() {
+  static bool done = false;
+  if (done || !s_begun) return;
+  done = true;
+  if (!txdev::cardUsable() || !flashMounted()) return;
+  const std::vector<std::string> folders = txdev::flashFolders();
+  const uint32_t notesCarried = notesdev::carryMemberNotes();
+  if (folders.empty() && !notesCarried) return;
+  plain::CarryReport r;
+  {
+    PsramFirstScope psram;
+    r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);
+  }
+  s_genChat.clear();   // the card's numbers moved: read again
+  alogf("e2: flash carried to the card: conversations=%u kept=%u bytes=%u notes=%u", (unsigned)r.conversations,
+        (unsigned)r.kept, (unsigned)r.bytes, (unsigned)notesCarried);
+  const String owner = telegram::ownerChat();
+  char line[300];
+  if (r.kept) snprintf(line, sizeof line, kFlashCarryKeptLine, (unsigned)r.kept);
+  else snprintf(line, sizeof line, kFlashCarriedLine, (unsigned)r.conversations, (unsigned)notesCarried);
+  if (r.kept || r.conversations || notesCarried) (void)sayInstead(owner.length() ? owner : String("web"), line);
+}
+
 // G61: the person hears that the conversation is on internal flash (once a boot), and again after
 // summarised history left the tier.
 void tellFlashTier(const String& chatId) {
   static bool told = false, closedTold = false;
   static uint64_t liveSeen = 0;
-  if (!txdev::noCardAtBoot() || noTier()) return;
+  if (!txdev::flashThisBoot() || noTier()) return;
   const uint64_t closed = txdev::flashTierClosedLeft(), live = txdev::flashTierLeft() - closed;
   if (closed && !closedTold) {   // PC-0463: earlier conversations left, said once a boot
     closedTold = told = true;
@@ -1559,7 +1598,8 @@ void tellFlashTier(const String& chatId) {
     return;
   }
   if (told && live == liveSeen) return;
-  const char* line = live != liveSeen ? kFlashTierFullLine : kFlashTierLine;
+  const char* first = txdev::cardHeldFromBoot() ? kFlashTierHeldLine : kFlashTierLine;
+  const char* line = live != liveSeen ? kFlashTierFullLine : first;
   told = true;
   liveSeen = live;
   (void)sayInstead(chatId, line);
@@ -2047,6 +2087,10 @@ void bindChatTurns(sch::FireBinding& fb, plain::ChatBinding* b, const String& ch
   fb.quiet = plain::inQuiet(quietNow(), (uint64_t)time(nullptr), tzNow());   // review of wave 2: held, as engine 1
 }
 
+// E2-Z15 item 12 (ruling 133 item 3): while a fitted card is held from boot the routines run from flash, where
+// the card's outside-content marks cannot be read: fail closed, as after outside content (no grants).
+bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }
+
 // Review of wave 2: an isolated routine or wake-up fire is a turn nobody writes for the registry's rails
 // (inScheduledTurn, unattendedFacts: engine 1's OwnerAttended rows close to it); a wake-up's in-chat turn sets
 // its own facts (chatFireTurn). A reminder's stored text needs none.
@@ -2055,7 +2099,7 @@ void routineTurn(sch::Kind kind, bool on) {
   s_fireFacts = nimbus::orch::UnattendedFacts{};
   if (on) {
     s_fireFacts.cls = kind == sch::Kind::Wakeup ? nimbus::orch::TurnClass::Wakeup : nimbus::orch::TurnClass::Routine;
-    s_fireFacts.routineGrants = loops::routineGrants();
+    s_fireFacts.routineGrants = routineGrantsNow();
   }
   s_fireTurn.store(on, std::memory_order_relaxed);
 }
@@ -2065,7 +2109,7 @@ void routineTurn(sch::Kind kind, bool on) {
 // ruling 80), otherwise in none (refused).
 void routineOrigin(sch::Kind kind) {
   if (!g_jobs) return;
-  const bool spends = kind != sch::Kind::Reminder && loops::routineGrants();
+  const bool spends = kind != sch::Kind::Reminder && routineGrantsNow();
   g_jobs->setSpawnOrigin(JobEngine::SpawnOrigin{true, false, spends, spends ? g_jobs->beginRun() : 0u});
 }
 
@@ -2110,7 +2154,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
     plain::ScheduleBindingDeps& d = parts->d;
     d.held = heldFor(chatId);
     d.quiet = quietNow();
-    d.grants = loops::routineGrants();
+    d.grants = routineGrantsNow();
     d.tzMinutes = tzNow();
     d.routineModel = sub;
     d.standIn = standIn;   // R8: the fire starts on the stand-in
@@ -2514,6 +2558,7 @@ nimbus::orch::OwnerMessage turnOwnerMessage() {
 }
 
 void handleMessage(const String& text, const String& fromName, const String& chatId) {
+  carryFlashOnce();   // E2-Z15 item 12: a message before the first pump pass
   clearAsk();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
   // Hold-to-talk (CUM-456): a voice message counts as finished once its reply went out.
   const bool voice = chatId == "voice";
@@ -2582,6 +2627,7 @@ void drainManualFold() {
 
 int pollJobs() {
   if (!s_begun) return 0;
+  carryFlashOnce();       // E2-Z15 item 12: before any chat boots on a card that answers again
   serveWebAsks();         // E2-P-SURF: the web pages' asks, between turns
   drainManualFold();      // G92: the page's Summarize now
   migratedev::importRulesOnce();   // the earlier engine's standing rules as pinned notes, again after a change

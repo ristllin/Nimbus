@@ -10,6 +10,7 @@
 #include "../agent/telegram.h"        // ownerChat - the chats Summarize now may run for
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "web_engine2.h"            // lane E2-P-SURF: engine 2's summary card
+#include "nimbus/harness/plain/surface.h"   // foldRunChat (E2-Z15 item 13)
 #endif
 
 namespace nimbus::net {
@@ -52,11 +53,9 @@ void handleRun(AsyncWebServerRequest* r) {
   {
     // Review of wave 2: the chat the page posts (the form field, else the query), the owner's when none; only the
     // web chat or the owner's (engine 1's known chats): any other is refused, never replaced by the resident one.
-    std::string chat = chatParam(r, true);
-    if (chat.empty()) chat = chatParam(r, false);
-    const std::string owner = agent::telegram::ownerChat().c_str();
-    if (chat.empty()) chat = owner;
-    if (chat != "web" && (owner.empty() || chat != owner)) return sendNoChat(r);
+    const std::string chat = agent::plain::surface::foldRunChat(chatParam(r, true), chatParam(r, false),
+                                                                 agent::telegram::ownerChat().c_str());
+    if (chat.empty()) return sendNoChat(r);
     if (!agent::orchestrator::stageManualFold(chat.c_str())) {
       r->send(429, "application/json", "{\"error\":\"Other summaries are waiting. Try again in a few minutes.\"}");
       return;

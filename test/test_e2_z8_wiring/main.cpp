@@ -68,11 +68,11 @@ void test_g35_the_truth_check_has_its_probe_and_state() {
 // G61: with no card fitted at boot the conversation, its /clear number and search use the flash tier,
 // and the person is told (the tier's own rules: test_tx_card_files test_the_flash_tier_*).
 void test_g61_no_card_runs_the_conversation_on_the_flash_tier() {
-  pins(kSeam, {"return txdev::noCardAtBoot() ? txdev::flashTxFiles() : txdev::cardTxFiles();",
+  pins(kSeam, {"return txdev::flashThisBoot() ? txdev::flashTxFiles() : txdev::cardTxFiles();",
                "d.files = &txFiles();", "d.noCard = noTier;", "plain::readGeneration(txFiles(), chatId.c_str(), g)",
                "tellFlashTier(chatId);   // G61"});
   pins("src/agent/tx_store_device.cpp", {"kFlashTxCap = 384 * 1024", "f->setSegmentRoll(kFlashTxRoll);"});
-  pins("src/agent/history_tools_device.cpp", {"d.files = noCard ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
+  pins("src/agent/history_tools_device.cpp", {"d.files = txdev::flashThisBoot() ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
 }
 
 // G58, G59: the owner's history profile reaches the binding, and a changed zone, day start, round limit,
@@ -164,6 +164,20 @@ void test_z15_a_rebuild_asks_reload_first() {
   pins(kSeam, {"if (noTier() || !s_chat->reload()) {", "!s_chat->unloaded() && s_chat->reload()) s_chat.reset();"});
 }
 
+// E2-Z15 item 12 (ruling 133): a card held from boot is no card for that boot (the conversation, the routines and a
+// member's notes on flash), routines then run without grants, and the first boot with the card carries it over.
+void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
+  pins("src/agent/tx_store_device.cpp", {"bool cardHeldFromBoot() { return !memory::haveSd() && nimbus::card::heldUntilRestart(); }",
+                                         "bool flashThisBoot() { return noCardAtBoot() || cardHeldFromBoot(); }",
+                                         "sch::routineTier(cardUsable(), flashThisBoot(),"});
+  pins(kSeam, {"bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }",
+               "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);",
+               "txdev::cardHeldFromBoot() ? kFlashTierHeldLine : kFlashTierLine"});
+  pins("src/agent/notes_device.cpp", {"static bool onFlash(const std::string& person) { return isOwner(person) || txdev::flashThisBoot(); }",
+                                      "agent::plain::mergeNotes(onCard, fresh)"});
+  pins("src/agent/history_tools_device.cpp", {"d.files = txdev::flashThisBoot() ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -180,5 +194,6 @@ int main(int, char**) {
   RUN_TEST(test_g95_search_takes_a_project);
   RUN_TEST(test_leftover_a_and_g54_on_the_device_pages_and_status);
   RUN_TEST(test_z15_a_rebuild_asks_reload_first);
+  RUN_TEST(test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back);
   return UNITY_END();
 }

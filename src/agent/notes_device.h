@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 
 #include "nimbus/orch/notes.h"
@@ -26,5 +27,9 @@ std::string pinnedNotesFor(const nimbus::orch::Principal& who);
 // The library object (unpinned for search scope=notes, pending, approve, reject). One turn task
 // on the device (no on-device concurrency, AGENTS.md section 4): no lock of its own.
 nimbus::orch::notes::Notebook& notebook();
+
+// E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers, the members' notes a no-card
+// boot kept on flash go to the card (merged by key, the flash copy the newer; none deleted). The files carried.
+uint32_t carryMemberNotes();
 
 }  // namespace agent::notesdev

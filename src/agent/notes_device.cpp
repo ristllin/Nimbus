@@ -4,10 +4,15 @@
 #include <FS.h>
 #include <LittleFS.h>
 
+#include <algorithm>
+#include <vector>
+
 #include <new>
 
 #include "fs_atomic.h"                       // agent::writeFileAtomic, flashMounted
 #include "memory_subsystem.h"                // the card lock, dataFs, haveSd
+#include "tx_store_device.h"                 // flashThisBoot - a member's notes with no card this boot (E2-Z15)
+#include "nimbus/harness/plain/flash_carry.h"   // mergeNotes - their carry to the card
 #include "nimbus/fault.h"                    // FAULT sd_io
 #include "../sfx/sound_fx.h"                 // G41: the memory-saved cue
 #include "nimbus/harness/plain/cues.h"       // G41: memSavedCue
@@ -57,13 +62,13 @@ class DeviceNotesIo : public notes::NotesIo {
  public:
   bool available(const std::string& person) override {
     if (person.empty()) return false;
-    return isOwner(person) ? flashMounted() : memory::haveSd();
+    return onFlash(person) ? flashMounted() : memory::haveSd();
   }
 
   bool read(const std::string& person, notes::Shelf s, std::string& out) override {
     if (!available(person) || !xPortCanYield()) return false;
     const std::string p = path(person, s);
-    if (isOwner(person)) return readWhole(LittleFS, p, out);
+    if (onFlash(person)) return readWhole(LittleFS, p, out);
     memory::Lock g;
     fs::FS& fs = memory::dataFs();
     // A write cut between its two renames leaves the old copy as the .bak file only; a bare temp
@@ -75,7 +80,7 @@ class DeviceNotesIo : public notes::NotesIo {
   bool write(const std::string& person, notes::Shelf s, const std::string& bytes) override {
     if (!available(person) || !xPortCanYield()) return false;
     const std::string p = path(person, s);
-    if (isOwner(person)) {
+    if (onFlash(person)) {
       memory::Lock g;
       if (memory::erasing()) return false;   // Erase Storage holds this lock while it wipes /data/notes (E2-Z11)
       LittleFS.mkdir("/data");
@@ -89,9 +94,12 @@ class DeviceNotesIo : public notes::NotesIo {
     return isOwner(person) ? notes::kOwnerCaps : notes::kMemberCaps;
   }
 
- private:
+ public:
+  // E2-Z15 item 12 (ruling 133 item 1): with no card for this boot (none fitted, or one held from boot) a
+  // member's notes are on internal flash beside the owner's, carried to the card at the first boot it answers.
+  static bool onFlash(const std::string& person) { return isOwner(person) || txdev::flashThisBoot(); }
   static std::string path(const std::string& person, notes::Shelf s) {
-    return std::string(isOwner(person) ? kOwnerDir : kCardDir) + "/" + person + extOf(s);
+    return std::string(onFlash(person) ? kOwnerDir : kCardDir) + "/" + person + extOf(s);
   }
 
   // FAT cannot rename over a file: the temp is written whole, the old file renamed to .bak, the
@@ -135,7 +143,46 @@ DeviceNotesIo& deviceIo() {
   return io;
 }
 
+// One member's shelf from flash to the card: pinned and unpinned merged by key (the flash copy is the newer);
+// the pending shelf only onto an empty card shelf (its ids are the person's own). The flash file goes once the
+// card holds the result; false keeps it on flash.
+bool carryShelf(const std::string& person, notes::Shelf s) {
+  const std::string flashPath = std::string(kOwnerDir) + "/" + person + extOf(s);
+  const std::string cardPath = std::string(kCardDir) + "/" + person + extOf(s);
+  std::string fresh, onCard;
+  if (!readWhole(LittleFS, flashPath, fresh) || fresh.empty()) return false;
+  {
+    memory::Lock g;
+    if (!readWhole(memory::dataFs(), cardPath, onCard)) return false;
+  }
+  if (s == notes::Shelf::Pending && !onCard.empty()) return false;   // kept on flash, never mixed
+  const std::string merged = s == notes::Shelf::Pending ? fresh : agent::plain::mergeNotes(onCard, fresh);
+  if (!DeviceNotesIo::writeCard(cardPath, merged)) return false;
+  memory::Lock g;
+  return LittleFS.remove(flashPath.c_str());
+}
+
 }  // namespace
+
+uint32_t carryMemberNotes() {
+  if (!memory::haveSd() || !flashMounted()) return 0;
+  std::vector<std::string> people;
+  {
+    memory::Lock g;
+    File dir = LittleFS.open(kOwnerDir);
+    for (File f = dir ? dir.openNextFile() : File(); f; f = dir.openNextFile()) {
+      const std::string name = f.name();
+      const size_t dot = name.find('.');
+      const std::string person = name.substr(0, dot);
+      if (!isOwner(person) && !person.empty() && std::find(people.begin(), people.end(), person) == people.end())
+        people.push_back(person);
+    }
+  }
+  uint32_t carried = 0;
+  for (const std::string& p : people)
+    for (notes::Shelf s : {notes::Shelf::Pinned, notes::Shelf::More, notes::Shelf::Pending}) carried += carryShelf(p, s);
+  return carried;
+}
 
 notes::Notebook& notebook() {
   static notes::Notebook nb(deviceIo());

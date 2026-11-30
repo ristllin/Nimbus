@@ -389,8 +389,9 @@ static void test_summarize_now_is_one_staged_slot() {
     while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) route.append(buf, n);
     std::fclose(fp);
   }
-  TEST_ASSERT_TRUE(has(route, "std::string chat = chatParam(r, true);"));
-  TEST_ASSERT_TRUE(has(route, "if (chat != \"web\" && (owner.empty() || chat != owner)) return sendNoChat(r);"));
+  // E2-Z15 item 13: the route asks foldRunChat (test_summarize_now_runs_the_chat_it_names) and refuses on "".
+  TEST_ASSERT_TRUE(has(route, "agent::plain::surface::foldRunChat(chatParam(r, true), chatParam(r, false),"));
+  TEST_ASSERT_TRUE(has(route, "if (chat.empty()) return sendNoChat(r);"));
 }
 
 // The ask box the three pages share: one ask at a time, answered once, a late answer dropped.
@@ -534,6 +535,18 @@ static void test_a_setting_the_engine_reads_is_not_hidden_as_inert() {
   TEST_ASSERT_TRUE(has(orch, "store::subPriority()"));
 }
 
+// E2-Z15 item 13: Summarize now for the web chat runs the web chat's own conversation; none named is the owner's;
+// a stranger's id is refused.
+static void test_summarize_now_runs_the_chat_it_names() {
+  namespace sf = agent::plain::surface;
+  TEST_ASSERT_EQUAL_STRING("web", sf::foldRunChat("web", "", "1001").c_str());
+  TEST_ASSERT_EQUAL_STRING("web", sf::foldRunChat("", "web", "1001").c_str());
+  TEST_ASSERT_EQUAL_STRING("1001", sf::foldRunChat("", "", "1001").c_str());
+  TEST_ASSERT_EQUAL_STRING("", sf::foldRunChat("2002", "", "1001").c_str());
+  TEST_ASSERT_EQUAL_STRING("web", sf::foldRunChat("web", "", "").c_str());
+  TEST_ASSERT_EQUAL_STRING("", sf::foldRunChat("", "", "").c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_lastturn_renders_the_stored_turn_again_byte_for_byte);
@@ -548,5 +561,6 @@ int main(int, char**) {
   RUN_TEST(test_tools_page_and_help_name_only_what_engine_2_has);
   RUN_TEST(test_the_tools_page_lists_skills_on_engine_2);
   RUN_TEST(test_a_setting_the_engine_reads_is_not_hidden_as_inert);
+  RUN_TEST(test_summarize_now_runs_the_chat_it_names);
   return UNITY_END();
 }

@@ -136,8 +136,7 @@ agent::plain::HistoryTools& tools() {
   static agent::plain::HistoryTools* t = [] {
     agent::plain::HistoryDeps d;
     // G61 (E2-Z8): with no card fitted at boot the conversation is on the flash tier, searched there.
-    const bool noCard = !memory::haveSd() && !memory::sdLost() && !nimbus::fault::active(nimbus::fault::SD);
-    d.files = noCard ? &txdev::flashTxFiles() : &txdev::cardTxFiles();
+    d.files = txdev::flashThisBoot() ? &txdev::flashTxFiles() : &txdev::cardTxFiles();   // E2-Z15: ruling 133
     d.oldRows = oldRowsOf;
     d.notes = [](const orch::Principal& who, std::vector<orch::notes::Note>& out) {
       return notesdev::notebook().unpinned(who, out);

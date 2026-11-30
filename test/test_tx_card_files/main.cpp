@@ -23,6 +23,7 @@
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/card_files.h"
 #include "nimbus/orch/tx/flash_tier.h"
+#include "nimbus/harness/plain/flash_carry.h"
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/log.h"
 
@@ -553,6 +554,44 @@ static void test_the_flash_tier_lets_closed_conversations_go_first_and_never_sto
   TEST_ASSERT_FALSE(c2.files.count("/mem/tx/1001/b/3.txb"));
 }
 
+// Lane E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers, the conversations the flash
+// tier kept go to the card once, after the card's own, as the chat's next numbers; the card's conversations stay
+// where they are; a member's notes merge by key with the flash (newer) value winning and no key lost.
+static void test_the_flash_conversations_and_notes_are_carried_to_the_card_once() {
+  FakeCard flashCard, sd;
+  tx::CardTxFiles flash(flashCard), card(sd);
+  // The card's own conversation (number 1) and the flash tier's two (bare and _c1, number 1 on flash).
+  TEST_ASSERT_TRUE(card.writeWhole("/mem/tx/web_c1/seg-000001.jsonl", std::string("card line\n")));
+  TEST_ASSERT_TRUE(agent::plain::storeGeneration(card, "web", 1));
+  TEST_ASSERT_TRUE(flash.writeWhole("/mem/tx/web/seg-000001.jsonl", std::string(5000, 'f')));
+  TEST_ASSERT_TRUE(flash.writeWhole("/mem/tx/web/b/4.txb", std::string("bulk")));
+  TEST_ASSERT_TRUE(flash.writeWhole("/mem/tx/web_c1/seg-000001.jsonl", std::string("flash newest\n")));
+  TEST_ASSERT_TRUE(agent::plain::storeGeneration(flash, "web", 1));
+  const agent::plain::CarryReport r = agent::plain::carryConversations(flash, card, {"web", "web_c1"});
+  TEST_ASSERT_EQUAL(2, (int)r.conversations);
+  TEST_ASSERT_EQUAL(0, (int)r.kept);
+  TEST_ASSERT_EQUAL_STRING("card line\n", sd.files["/mem/tx/web_c1/seg-000001.jsonl"].c_str());
+  TEST_ASSERT_EQUAL(5000, (int)sd.files["/mem/tx/web_c2/seg-000001.jsonl"].size());
+  TEST_ASSERT_EQUAL_STRING("bulk", sd.files["/mem/tx/web_c2/b/4.txb"].c_str());
+  TEST_ASSERT_EQUAL_STRING("flash newest\n", sd.files["/mem/tx/web_c3/seg-000001.jsonl"].c_str());
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
+  TEST_ASSERT_EQUAL(3, (int)g);
+  TEST_ASSERT_FALSE(flashCard.files.count("/mem/tx/web/seg-000001.jsonl"));   // carried, then removed
+  // Once: a second run finds nothing left to carry.
+  TEST_ASSERT_EQUAL(0, (int)agent::plain::carryConversations(flash, card, {"web", "web_c1"}).conversations);
+  // A card whose number cannot be told keeps the flash copy whole.
+  FakeCard f2, s2;
+  tx::CardTxFiles flash2(f2), card2(s2);
+  TEST_ASSERT_TRUE(flash2.writeWhole("/mem/tx/1001/seg-000001.jsonl", std::string("kept")));
+  s2.failListNames = true;
+  TEST_ASSERT_EQUAL(1, (int)agent::plain::carryConversations(flash2, card2, {"1001"}).kept);
+  TEST_ASSERT_TRUE(f2.files.count("/mem/tx/1001/seg-000001.jsonl") == 1);
+  // Notes: the flash value wins for a key both hold; a key only the card has stays.
+  const std::string merged = agent::plain::mergeNotes("tea: green\nbike: blue\n", "tea: black\ncar: red\n");
+  TEST_ASSERT_EQUAL_STRING("tea: black\nbike: blue\ncar: red\n", merged.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_write_creates_every_missing_folder);
@@ -570,5 +609,6 @@ int main(int, char**) {
   RUN_TEST(test_a_segment_with_restarted_numbers_reads_without_a_fault);
   RUN_TEST(test_the_flash_tier_lets_the_oldest_summarised_segment_go_first);
   RUN_TEST(test_the_flash_tier_lets_closed_conversations_go_first_and_never_stops_storing);
+  RUN_TEST(test_the_flash_conversations_and_notes_are_carried_to_the_card_once);
   return UNITY_END();
 }

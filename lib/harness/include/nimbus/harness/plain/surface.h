@@ -71,6 +71,14 @@ class FoldSlot {
 };
 FoldSlot& foldSlot();
 
+// E2-Z15 item 13: the chat Summarize now runs for: the posted chat (the form field, else the query), the owner's
+// when none is named; only the web chat or the owner's. "" refuses (404). The web chat is never replaced.
+inline std::string foldRunChat(const std::string& form, const std::string& query, const std::string& owner) {
+  const std::string chat = !form.empty() ? form : !query.empty() ? query : owner;
+  if (chat == "web") return chat;
+  return !owner.empty() && chat == owner ? chat : std::string();
+}
+
 // ---- the web page's ask, answered by the turn task ------------------------------------------------
 // The engine's arena and log belong to the task that runs the turns. A web page stages one ask here; that
 // task answers it between turns (orchestrator_plain.cpp pollJobs); the page's response waits for it up to
