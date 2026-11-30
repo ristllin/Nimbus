@@ -3632,6 +3632,36 @@ static void test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low() {
   TEST_ASSERT_FALSE_MESSAGE(has(person, "\"effort\":\"low\""), person.c_str());
 }
 
+// E2-Z21 (G31): the router ladder's path (routerTargets): a wake-up's turn whose router pick is refused moves to
+// the router's default and still asks it to think low; a person's turn on the same ladder does not.
+static std::string routerFallbackBody(bool routine) {
+  Device dev;
+  dev.provider = "cumulo";
+  std::string lastGood;
+  dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+    d.routerDefault = "anthropic/claude-haiku-5-5";
+    d.routerLastGood = &lastGood;
+  };
+  TEST_ASSERT_TRUE(dev.boot("anthropic/claude-sonnet-5").ok());
+  dev.model.push(sp::httpError(403, routerRefusalBody("model_not_priced")));
+  dev.model.push(sp::say("Answered on the default."));
+  plain::ChatMessage m;
+  m.text = routine ? "[device] wake-up: say good morning." : "Hello there.";
+  if (routine) m.trigger = plain::Trigger::Routine;
+  dev.out = plain::TurnOutcome{};
+  TEST_ASSERT_TRUE(dev.binding->turn(m, dev.out).ok());
+  TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());
+  const std::string last = dev.model.last().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(last, "claude-haiku-5-5"), last.c_str());   // the ladder's next selector
+  return last;
+}
+
+static void test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low() {
+  const std::string bg = routerFallbackBody(true), person = routerFallbackBody(false);
+  TEST_ASSERT_TRUE_MESSAGE(has(bg, "\"effort\":\"low\""), bg.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(person, "\"effort\":\"low\""), person.c_str());
+}
+
 // E2-Z17 (G61): with no card the conversation lives on the internal-flash tier (tx::FlashTier, 384 KB, segments of
 // 48 KB, as the device's txdev::flashTxFiles), so (1) the owner's conversation is recalled after a web turn took the
 // one resident binding, and (2) after a restart the conversation and the /clear number are still there.
@@ -3772,6 +3802,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z17_g53_the_first_message_of_each_channel_carries_its_form);
   RUN_TEST(test_e2z17_g53_the_channel_note_comes_back_after_a_compaction);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
+  RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
   RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
   return UNITY_END();
 }
