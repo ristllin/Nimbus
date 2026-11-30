@@ -233,7 +233,7 @@ struct Device {
     jobs.reset(new agent::JobEngine(std::move(j)));
     plain::AgentsDeps a;
     a.jobs = jobs.get();
-    a.chat = [this] { return inTurn ? std::string(kChat) : std::string(); };
+    a.chat = [this] { return inTurn ? turnChat : std::string(); };
     a.dispatchNow = [this] { (void)jobs->dispatchQueued(); };
     TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
   }
@@ -283,6 +283,18 @@ struct Device {
   }
 
   // A tool called by the model outside the scripted head (inside a turn of this chat).
+  // E2-Z17 (G08): the chat of the running turn (a member's turn sets it with callAs).
+  std::string turnChat = kChat;
+  orch::ToolResult callAs(const std::string& chat, orch::Role role, const std::string& name, const std::string& argsJson) {
+    ArduinoJson::JsonDocument args;
+    (void)deserializeJson(args, argsJson);
+    inTurn = true;
+    turnChat = chat;
+    const orch::ToolResult r = reg.dispatch(name, args.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole(chat, role));
+    turnChat = kChat;
+    inTurn = false;
+    return r;
+  }
   orch::ToolResult call(const std::string& name, const std::string& argsJson) {
     ArduinoJson::JsonDocument args;
     (void)deserializeJson(args, argsJson);
@@ -927,11 +939,33 @@ static void test_the_device_seam_keeps_the_turn_floors_and_the_clear_cutoff() {
   TEST_ASSERT_EQUAL(2, (int)count(src, "heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP)"));   // report turns, then routines and wake-ups
 }
 
+// E2-Z17 (G08): a member may stop only a job of their own chat: the owner's job, or another chat's, is refused and
+// nothing is cancelled; the member's own job stops (plain_agents.cpp stop(): chatId == r.chatId || who.owner).
+static void test_a_member_stops_only_their_own_job() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"scan","task":"scan the news"})").success);   // job0000, the owner's
+  const orch::ToolResult theirs = dev.callAs("2002", orch::Role::User, "agent_stop", R"({"id":"job0000"})");
+  TEST_ASSERT_FALSE_MESSAGE(theirs.success, theirs.output.c_str());
+  TEST_ASSERT_EQUAL(0, kept.adapter.cancels);
+  const orch::ToolResult started = dev.callAs("2002", orch::Role::User, "agent_start", R"({"name":"mine","task":"sum it up"})");
+  TEST_ASSERT_TRUE_MESSAGE(started.success, started.error.c_str());
+  const orch::ToolResult other = dev.callAs("3003", orch::Role::User, "agent_stop", R"({"id":"job0001"})");
+  TEST_ASSERT_FALSE(other.success);   // a third chat's member cannot stop it either
+  TEST_ASSERT_EQUAL(0, kept.adapter.cancels);
+  const orch::ToolResult own = dev.callAs("2002", orch::Role::User, "agent_stop", R"({"id":"job0001"})");
+  TEST_ASSERT_TRUE_MESSAGE(own.success, own.error.c_str());
+  TEST_ASSERT_EQUAL(1, kept.adapter.cancels);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_report_path_is_agents_id_name);
   RUN_TEST(test_a_started_job_reports_back_as_its_own_turn);
   RUN_TEST(test_list_and_stop);
+  RUN_TEST(test_a_member_stops_only_their_own_job);
   RUN_TEST(test_the_lan_lists_no_job_and_stops_none);
   RUN_TEST(test_a_report_during_a_turn_is_kept_not_lost);
   RUN_TEST(test_a_job_open_at_restart_reports_after_it);
