@@ -147,7 +147,7 @@ inline constexpr ToolDecl kTools[] = {
     {"edit_file",
      "Exact find and replace in a file. No match, or several without all=true or line, is an error listing the "
      "match lines. line picks one. Returns the count replaced and the new size.",
-     R"({"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"all":{"type":"boolean"},"line":{"type":"integer"}},"required":["path","old","new"]})",
+     R"({"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"all":{"type":"boolean"},"line":{"type":"integer"},"count":{"type":"integer","description":"first N"}},"required":["path","old","new"]})",
      nullptr},
     {"list_files",
      "List files newest first under a prefix (a project, or project/start of a name), up to 40, with a true count "

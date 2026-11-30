@@ -198,7 +198,7 @@ FileToolDecl measuredDecl(const char* tool, size_t cap) {
             R"({"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"]})"};
   if (t == "edit_file")
     return {"Exact find and replace in a file.",
-            R"({"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"all":{"type":"boolean"},"line":{"type":"integer"}},"required":["path","old","new"]})"};
+            R"({"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"all":{"type":"boolean"},"line":{"type":"integer"},"count":{"type":"integer"}},"required":["path","old","new"]})"};
   if (t == "delete_file")
     return {"Delete a file by path (project/name).", R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})"};
   return {"List files newest first.", R"({"type":"object","properties":{"prefix":{"type":"string"},"after":{"type":"string"}}})"};
@@ -539,7 +539,7 @@ const std::vector<ToolCase> kTools = {
     {"read_file", R"("path":"notes/a.md")", {"path", "offset", "limit", "column", "from", "to", "tail"}},
     {"write_file", R"("path":"notes/new.md","content":"hi")", {"path", "content", "if_exists"}},
     {"append_file", R"("path":"notes/a.md","text":"more")", {"path", "text"}},
-    {"edit_file", R"("path":"notes/a.md","old":"hello","new":"bye")", {"path", "old", "new", "all", "line"}},
+    {"edit_file", R"("path":"notes/a.md","old":"hello","new":"bye")", {"path", "old", "new", "all", "line", "count"}},
     {"list_files", R"("prefix":"notes")", {"prefix", "after"}},
 };
 }  // namespace
@@ -1395,10 +1395,20 @@ void test_tail_totals_and_a_one_megabyte_edit() {
   TEST_ASSERT_TRUE(cardOf(big.io, "notes/big.md").size() == 900004);
 }
 
+// E2-Z17 (G95): edit_file's count replaces the first N matches, as engine 1's files.edit count did.
+void test_edit_file_count_replaces_the_first_n() {
+  Rig rig;
+  seed(rig.io, "notes", "c.md", "a\na\na\n");
+  const ToolResult r = rig.call("edit_file", R"({"path":"notes/c.md","old":"a","new":"b","count":2})");
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  TEST_ASSERT_EQUAL_STRING("b\nb\na\n", cardOf(rig.io, "notes/c.md").c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_a_binary_read_is_one_line_with_kind_and_size);
   RUN_TEST(test_tail_totals_and_a_one_megabyte_edit);
+  RUN_TEST(test_edit_file_count_replaces_the_first_n);
   RUN_TEST(test_following_next_offset_rebuilds_every_file_at_every_budget);
   RUN_TEST(test_page_cut_rule);
   RUN_TEST(test_read_states_size_lines_and_sha8);

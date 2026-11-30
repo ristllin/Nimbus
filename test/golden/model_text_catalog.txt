@@ -4,10 +4,10 @@
 # class core bytes=3037 ceiling=3072 entries=58 sha8=5e220600
 # class device_notes bytes=2069 ceiling=2112 entries=81 sha8=02d26fa8
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=9973 ceiling=10240 entries=684 sha8=9e6c2be5
+# class tool_results bytes=9983 ceiling=10240 entries=686 sha8=11493f14
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=11236 ceiling=12288 entries=127 sha8=0b16c923
+# class tool_descriptions bytes=11287 ceiling=12288 entries=127 sha8=8a7f4560
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -387,6 +387,7 @@ tool_results	lib/core/src/orch_file_tools.cpp	cba06b57	3	"old"
 tool_results	lib/core/src/orch_file_tools.cpp	11507a0e	3	"new"
 tool_results	lib/core/src/orch_file_tools.cpp	5ef5ef03	3	"all"
 tool_results	lib/core/src/orch_file_tools.cpp	38a9c1e7	4	"line"
+tool_results	lib/core/src/orch_file_tools.cpp	6c35493a	5	"count"
 tool_results	lib/core/src/orch_file_tools.cpp	e7a2e8b2	6	"prefix"
 tool_results	lib/core/src/orch_file_tools.cpp	f3959239	5	"after"
 tool_results	lib/core/src/orch_file_tools.cpp	a0af9f86	4	"path"
@@ -449,6 +450,7 @@ tool_results	lib/core/src/orch_file_tools.cpp	cba06b57	3	"old"
 tool_results	lib/core/src/orch_file_tools.cpp	11507a0e	3	"new"
 tool_results	lib/core/src/orch_file_tools.cpp	5ef5ef03	3	"all"
 tool_results	lib/core/src/orch_file_tools.cpp	38a9c1e7	4	"line"
+tool_results	lib/core/src/orch_file_tools.cpp	6c35493a	5	"count"
 tool_results	lib/core/src/orch_file_tools.cpp	8a5edab2	1	"/"
 tool_results	lib/core/src/orch_file_tools.cpp	a6706d54	10	"list_files"
 tool_results	lib/core/src/orch_file_tools.cpp	e3b0c442	0	""
@@ -890,7 +892,7 @@ tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	1a5552d3	107	
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	755c1c4f	109	"{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"path\",\"text\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	690a7a4a	9	"edit_file"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	0e53ac37	178	"Exact find and replace in a file. No match, or several without all=true or line, is an error listing the match lines. line picks one. Returns the count replaced and the new size."
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	6bcf8030	188	"{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"old\":{\"type\":\"string\"},\"new\":{\"type\":\"string\"},\"all\":{\"type\":\"boolean\"},\"line\":{\"type\":\"integer\"}},\"required\":[\"path\",\"old\",\"new\"]}"
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	3ad3b9f5	239	"{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"old\":{\"type\":\"string\"},\"new\":{\"type\":\"string\"},\"all\":{\"type\":\"boolean\"},\"line\":{\"type\":\"integer\"},\"count\":{\"type\":\"integer\",\"description\":\"first N\"}},\"required\":[\"path\",\"old\",\"new\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	a6706d54	10	"list_files"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	7cade7d0	135	"List files newest first under a prefix (a project, or project/start of a name), up to 40, with a true count of the rest and the totals."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	e1cbfee4	85	"{\"type\":\"object\",\"properties\":{\"prefix\":{\"type\":\"string\"},\"after\":{\"type\":\"string\"}}}"

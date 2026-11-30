@@ -1887,3 +1887,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z17
 - prd: section 6 (routines), ruling 130 item 14 (engine 1's staleness check is kept for held routine notes), AGENTS.md rule 9
 - why: the closure check's open gap G102. Engine 1 re-read a self-wakeup note before it went out after quiet hours ([SELF-WAKEUP] preamble, engine.cpp, one short no-tool turn); engine 2 sent the stored text as it was. texts.h probe::kStaleNote is that check in short form, a one-shot request like the class's other probes (no tools, the head provider's sub model, the note as its one message): an empty answer drops the note, any other answer is sent in its place. Asked only for a note held 3 h or longer, and only inside the money gates and the provider park; otherwise the note goes as stored. The class stays under its ceiling (1,511 of 1,536 B; the truth probe's own prompt is unchanged). Red scenario: test_schedule_binding test_a_long_held_note_is_rechecked_dropped_or_rewritten.
+
+### PC-0471: edit_file takes count (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 11236 -> 11287
+- sha8: 0b16c923 -> 8a7f4560
+- lane: E2-Z17
+- prd: section 4 (tools), ruling 130 (parity), ruling 131 (ceiling 12,288 B), AGENTS.md rule 9
+- why: the closure check's G95 leftover: engine 1's files.edit took count (the first N matches); edit_file's schema names it ("first N") and the handler reads it through the shared aids (EditRequest::count). Red scenario: test_file_tools test_edit_file_count_replaces_the_first_n.
+
+### PC-0472: the argument word count in edit_file's accepted list (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 9930 -> 9940
+- sha8: cc9e45b8 -> fb8f1302
+- lane: E2-Z17
+- prd: section 4 (tool results), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
+- why: as PC-0471: edit_file's unknown-argument error lists the arguments it reads, now count among them (the word "count" in orch_file_tools.cpp kEditArgs). Red scenario: test_file_tools test_edit_file_count_replaces_the_first_n.

@@ -1231,6 +1231,35 @@ static void test_z13_2_the_same_older_line_is_recalled_once() {
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)notes, b2.c_str());
 }
 
+// E2-Z17 (G95): search's project narrows a files search: the call's project reaches the host's project search
+// (the device's files::searchText project), and a call with none searches every project.
+static void test_files_scope_takes_a_project() {
+  std::vector<std::string> asked;
+  plain::HistoryDeps d = shedFiles(10, 10);
+  d.fileSearchIn = [&asked](const orch::Principal&, const std::string&, const std::string& project, plain::FileSearch& out) {
+    asked.push_back(project);
+    plain::FileHit h;
+    h.path = project + "/only.md";
+    h.excerpt = "the shed key in " + project;
+    out.hits.push_back(h);
+    out.scanned = out.candidates = 1;
+    return true;
+  };
+  Device dev(true, d);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::call("search", R"({"query":"shed key","scope":"files","project":"garden"})"));
+  dev.model.push(sp::call("search", R"({"query":"shed key","scope":"files"})"));
+  dev.model.push(sp::say("Found."));
+  TEST_ASSERT_TRUE(dev.say("where is the shed key?").ok());
+  const auto& reqs = dev.model.requests();
+  TEST_ASSERT_EQUAL(3, (int)reqs.size());
+  TEST_ASSERT_EQUAL(1, (int)asked.size());
+  TEST_ASSERT_EQUAL_STRING("garden", asked[0].c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(reqs[1].body, "file garden/only.md"), reqs[1].body.c_str());
+  TEST_ASSERT_FALSE(has(reqs[1].body, "plot-0"));
+  TEST_ASSERT_TRUE(has(reqs[2].body, "file garden/plot-0.md"));   // no project: every project
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -1250,6 +1279,7 @@ int main(int, char**) {
   RUN_TEST(test_view_opens_an_earlier_row_and_never_a_cleared_one);
   RUN_TEST(test_a_photo_beyond_the_scan_says_how_far_it_read);
   RUN_TEST(test_files_scope_finds_words_inside_stored_text_files);
+  RUN_TEST(test_files_scope_takes_a_project);
   RUN_TEST(test_memories_scope_recalls_the_earlier_engines_memories_read_only);
   RUN_TEST(test_with_no_embedding_route_the_memories_scope_says_so_in_one_line);
   RUN_TEST(test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers);

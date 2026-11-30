@@ -1,10 +1,10 @@
 # Engine-2 request composition on the synthetic Lumi-state fixture (test/test_plain_request).
 # Generated: GOLDEN_UPDATE=1 pio test -e native -f test_plain_request; do not edit.
 # Gate: tools/release_gate/check_plain_ceilings.py.
-measure role=owner host=120s core=1675 index=449 notes=5075 system=6752 digests=6723 tools=14 tools_bytes=5574 longest_description=239
-measure role=owner host=60s core=1675 index=449 notes=5075 system=6752 digests=6723 tools=14 tools_bytes=5573 longest_description=239
-measure role=member host=120s core=1655 index=455 notes=1038 system=2695 digests=6723 tools=14 tools_bytes=5574 longest_description=239
-measure role=member host=60s core=1655 index=455 notes=1038 system=2695 digests=6723 tools=14 tools_bytes=5573 longest_description=239
+measure role=owner host=120s core=1675 index=449 notes=5075 system=6752 digests=6723 tools=14 tools_bytes=5625 longest_description=239
+measure role=owner host=60s core=1675 index=449 notes=5075 system=6752 digests=6723 tools=14 tools_bytes=5624 longest_description=239
+measure role=member host=120s core=1655 index=455 notes=1038 system=2695 digests=6723 tools=14 tools_bytes=5625 longest_description=239
+measure role=member host=60s core=1655 index=455 notes=1038 system=2695 digests=6723 tools=14 tools_bytes=5624 longest_description=239
 measure role=guest host=120s core=1491 index=250 notes=1038 system=2531 digests=6723 tools=7 tools_bytes=2281 longest_description=239
 measure role=guest host=60s core=1491 index=250 notes=1038 system=2531 digests=6723 tools=7 tools_bytes=2281 longest_description=239
 == core (owner, 120s, claude-sonnet-5-5, Europe/London)
@@ -48,8 +48,8 @@ skills/skill-6.md: when the person p
   {"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string","maxLength":12000},"if_exists":{"type":"string","enum":["fail","replace"]}},"required":["path","content"]}
 107 109 append_file: Add text to the end of a file (project/name), creating it if missing. Returns bytes added and the new size.
   {"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"]}
-178 188 edit_file: Exact find and replace in a file. No match, or several without all=true or line, is an error listing the match lines. line picks one. Returns the count replaced and the new size.
-  {"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"all":{"type":"boolean"},"line":{"type":"integer"}},"required":["path","old","new"]}
+178 239 edit_file: Exact find and replace in a file. No match, or several without all=true or line, is an error listing the match lines. line picks one. Returns the count replaced and the new size.
+  {"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"all":{"type":"boolean"},"line":{"type":"integer"},"count":{"type":"integer","description":"first N"}},"required":["path","old","new"]}
 135 85 list_files: List files newest first under a prefix (a project, or project/start of a name), up to 40, with a true count of the rest and the totals.
   {"type":"object","properties":{"prefix":{"type":"string"},"after":{"type":"string"}}}
 162 293 note: Set or remove one note (key: value). kind rule or fact; pin true keeps it in every prompt, pin false stores it for search. Returns the stored line and space used.

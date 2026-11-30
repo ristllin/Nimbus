@@ -95,7 +95,7 @@ using ArduinoJson::JsonVariantConst;
 const std::vector<const char*> kReadArgs = {"path", "offset", "limit", "column", "from", "to", "tail"};
 const std::vector<const char*> kWriteArgs = {"path", "content", "if_exists"};
 const std::vector<const char*> kAppendArgs = {"path", "text"};
-const std::vector<const char*> kEditArgs = {"path", "old", "new", "all", "line"};
+const std::vector<const char*> kEditArgs = {"path", "old", "new", "all", "line", "count"};
 const std::vector<const char*> kListArgs = {"prefix", "after"};
 const std::vector<const char*> kDeleteArgs = {"path"};
 
@@ -1045,17 +1045,18 @@ ToolResult FileTools::editText(Target& t, const aids::EditRequest& e, const Prin
 ToolResult FileTools::edit(JsonObjectConst args, const Principal& who) {
   std::string err, path;
   aids::EditRequest e;
-  uint64_t line = 0;
-  bool hasLine = false;
+  uint64_t line = 0, count = 0;
+  bool hasLine = false, hasCount = false;
   Target t;
   t.tool = "edit_file";
   if (!onlyKnown(args, t.tool, kEditArgs, err)) return ToolResult::fail(err);
   ArgReader in{args, t.tool, kEditArgs, ""};
   if (!in.str("path", true, path) || !in.str("old", true, e.oldText) || !in.str("new", true, e.newText) ||
-      !in.flag("all", e.all) || !in.count("line", line, hasLine))
+      !in.flag("all", e.all) || !in.count("line", line, hasLine) || !in.count("count", count, hasCount))
     return ToolResult::fail(in.err);
   if (hasLine && (line == 0 || line > UINT32_MAX)) return ToolResult::fail(R::kNotLine);
   e.line = uint32_t(line);
+  e.count = uint32_t(std::min<uint64_t>(count, UINT32_MAX));   // E2-Z17 G95: engine 1's first-N replace
   if (!resolve(args, t, err)) return ToolResult::fail(err);
   err = aids::checkEdit(e);
   if (!err.empty()) return ToolResult::fail(err);
