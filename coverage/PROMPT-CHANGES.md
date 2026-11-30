@@ -1902,8 +1902,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 9930 -> 9940
-- sha8: cc9e45b8 -> fb8f1302
+- bytes: 9973 -> 9983
+- sha8: 9e6c2be5 -> 11493f14
 - lane: E2-Z17
 - prd: section 4 (tool results), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
 - why: as PC-0471: edit_file's unknown-argument error lists the arguments it reads, now count among them (the word "count" in orch_file_tools.cpp kEditArgs). Red scenario: test_file_tools test_edit_file_count_replaces_the_first_n.
