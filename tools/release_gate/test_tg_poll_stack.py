@@ -190,6 +190,54 @@ def test_objdump_decodes_a_stretch_at_its_real_address():
     assert int(args.split()[0], 16) == (0x4200100D & ~3) + 4 + (0x3F << 2)  # pc-relative, at the real address
 
 
+class ChainDecoder(st.Decoder):
+    """Entry k's real decode is a jump to entry k+1, misaligned in the linear decode; the
+    last entry holds the real long call to c. Unknown bytes read as 0 (3-byte instructions)."""
+
+    def __init__(self, entries):
+        super().__init__(lambda a, n: bytes(n), "objdump")
+        self.real = {e: [(e, "j", f"{nxt:08x} <x>")] for e, nxt in zip(entries, entries[1:])}
+        last = entries[-1]
+        self.real[last] = [
+            (last, "l32r", "a8, 42000f00 <lit> (42003000 <x>)"),
+            (last + 3, "callx8", "a8"),
+            (last + 6, "retw.n", ""),
+        ]
+
+    def decode(self, stretches):
+        return {e: self.real.get(e, []) for e, _stop in stretches}
+
+
+def chain_body(depth):
+    """f: a jump to the first of `depth` chained entries; the linear decode (3-byte steps
+    from f) never starts an instruction at one of them, and inside the last one's bytes it
+    invents a call8 to b."""
+    entries = [F + 0x30 * k + 1 for k in range(1, depth + 1)]
+    end = F + 0x30 * (depth + 1)
+    insns = [(F, "entry", "a1, 32"), (F + 3, "j", f"{entries[0]:08x} <x>")]
+    insns += [(a, "call8" if a == entries[-1] + 2 else "nop", f"{B:08x} <b>") for a in range(F + 6, end, 3)]
+    return entries, {F: insns}, {F: fn(F, end - F, "f"), B: fn(B, 4, "b"), C: fn(C, 4, "c")}
+
+
+def test_resync_follows_a_chain_of_misaligned_entries_to_its_end():
+    # 4e8a280d5 (lane E2-Z29): provider_verify::runOne needed 7 rounds; the gate stopped
+    # after 6 and kept objdump's out-of-step `call0 MDNSResponder::~MDNSResponder`. Cut at
+    # 6 rounds, this chain loses the real call to c (the stretch holding it is never decoded).
+    entries, bodies, funcs = chain_body(12)
+    done = st.resync(bodies, funcs, {}, ChainDecoder(entries))
+    assert done == 12
+    starts = {a for a, _op, _args in bodies[F]}
+    assert set(entries) <= starts
+    st._function_body(funcs[F], bodies[F], set(funcs))
+    assert [t for _s, t in funcs[F].calls] == [C]  # the real call is found, the invented one is gone
+
+
+def test_resync_that_does_not_settle_fails_the_gate():
+    entries, bodies, funcs = chain_body(4)
+    with pytest.raises(RuntimeError, match="did not settle"):
+        st.resync(bodies, funcs, {}, ChainDecoder(entries), rounds=3)
+
+
 def test_live_targets_ignore_branches_decoded_from_dead_bytes():
     insns = [(1, "j", "00000009 <x>"), (4, "beqz", "a2, 00000007 <x>"), (9, "retw.n", "")]
     assert st.live_targets(insns, {1}) == {9}

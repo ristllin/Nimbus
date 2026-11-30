@@ -542,11 +542,19 @@ def _splice(insns: list, redone: list, decoder: Decoder) -> list:
     return sorted(keep + list(add.values()), key=lambda i: i[0])
 
 
-def resync(bodies: dict, funcs: dict, pads: dict, decoder: Decoder, rounds: int = 6) -> int:
+# A guard, not a budget: each round only decodes (function, entry) pairs it has not tried,
+# so the loop always settles; 4e8a280d5 needed 27 rounds (lane E2-Z29).
+RESYNC_ROUNDS = 256
+
+
+def resync(bodies: dict, funcs: dict, pads: dict, decoder: Decoder, rounds: int = RESYNC_ROUNDS) -> int:
     """Decode again every reachable stretch objdump decoded out of step; returns how many.
 
     A decoded stretch can hold branches to further misaligned entries, so this repeats
-    on the functions it changed."""
+    on the functions it changed until no misaligned entry is left. It used to stop after
+    6 rounds: in provider_verify::runOne at 4e8a280d5 a branch target 7 levels down stayed
+    in objdump's out-of-step decode, which invented `call0 MDNSResponder::~MDNSResponder`
+    and put mdns under tg_poll (lane E2-Z29). Not settling fails the gate."""
     tried, done = set(), 0
     look = [a for a, insns in bodies.items() if insns]
     for _ in range(rounds):
@@ -558,14 +566,14 @@ def resync(bodies: dict, funcs: dict, pads: dict, decoder: Decoder, rounds: int 
                 spans[a].append((e, decoder.stretch_end(e, starts, end)))
                 tried.add((a, e))
         if not spans:
-            break
+            return done
         decoded = decoder.decode([span for a in spans for span in spans[a]])
         for a, mine in spans.items():
             redone = [(e, stop, decoded[e]) for e, stop in mine if decoded.get(e)]
             bodies[a] = _splice(bodies[a], redone, decoder)
             done += len(redone)
         look = sorted(spans)
-    return done
+    raise RuntimeError(f"decode resync did not settle in {rounds} rounds (misaligned entries left)")
 
 
 # ---- exception tables: landing pads ------------------------------------------------------
