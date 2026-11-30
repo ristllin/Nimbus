@@ -4,7 +4,7 @@
 # class core bytes=3037 ceiling=3072 entries=58 sha8=5e220600
 # class device_notes bytes=2069 ceiling=2112 entries=81 sha8=02d26fa8
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=9930 ceiling=10240 entries=683 sha8=cc9e45b8
+# class tool_results bytes=9973 ceiling=10240 entries=684 sha8=9e6c2be5
 # class probe bytes=1344 ceiling=1536 entries=6 sha8=f4dd133a
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=11236 ceiling=12288 entries=127 sha8=0b16c923
@@ -729,6 +729,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	836f4469	40	"not s
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d11fa2d6	40	"not sent: blocked by the outbound screen"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5e352219	16	"queued for chat "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b9936a87	86	"voice replies are off (device_control config ttsOn true turns them on): sent as text, "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	de6c509c	43	"this instance has no speech: sent as text, "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d33fff0d	33	"voice note delivered, message_id "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5bfacf03	26	"voice note not delivered: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c27db5e2	25	"; parts delivered first: "

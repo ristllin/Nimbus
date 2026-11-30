@@ -95,6 +95,7 @@ struct Host {
       m.tags = tags;
       m.tsHours = uint32_t(nimbusd::vclock::epoch() / 3600);
       day.addMessage(m);
+      return m.id;
     };
     o.memories = memories;
     o.jobs = jobs;

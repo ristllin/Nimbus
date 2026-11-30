@@ -154,8 +154,16 @@ struct Engine2Options {
       memberRows;
   // A row of engine 1's day stream (the web chat's history and the way back to engine 1): the person's message
   // and the answer of each engine-2 turn, tagged e2 so engine 2's own import never takes them. Null: none.
-  std::function<void(const std::string& chat, const char* role, const std::string& text, const std::string& tags)>
+  // Lane E2-Z18 (G57): it answers the row's id ("m<hex>"), so a person's message carries it into the turn (msg.m) and the
+  // answer's turn tag; "" when it wrote none.
+  std::function<std::string(const std::string& chat, const char* role, const std::string& text, const std::string& tags)>
       captureRow;
+  // G57: the turn's summary row (engine 1's ev:turnend Log row: the web chat's chip and Turn anatomy). Null: none.
+  std::function<void(const std::string& chat, const std::string& json, const std::string& tags)> captureTurnEnd;
+  // G38: memory.edit over engine 1's long-term memories (orch::editMemory, its own handlers); null: no memory.edit.
+  std::function<bool(const nimbus::orch::Principal& who, const std::string& op, const std::string& id,
+                     const std::string& text, std::string& out)>
+      memoryEdit;
   // search scope memories: the earlier engine's long-term memories, read only (its memory.search). Null: not valid.
   std::function<bool(const nimbus::orch::Principal& who, const std::string& query, std::string& out)> memories;
   agent::JobEngine* jobs = nullptr;   // sub-agents (agent_start, agent_list, agent_stop); null: none
@@ -466,7 +474,7 @@ class Engine2Host {
     msg.photosBlind = photoSet_ && !nimbus::orch::headTakesImages(head_.upstream, head_.bare);
     msg.text = plain::photoText(photoSet_.get(), head_.upstream, head_.bare, text);
     msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare);
-    if (!photoSet_ && o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true));
+    if (!photoSet_ && o_.captureRow) msg.m = rowNumber(o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true)));
   }
 
   // A head (slot or model) the owner changed since boot boots the owner's chat again; false (the owner told in
@@ -548,7 +556,7 @@ class Engine2Host {
 
   void clearBoundaryRow() {
     if (o_.captureRow)
-      o_.captureRow(o_.chatId, "system", agent::kClearBoundaryText, std::string(agent::kClearBoundaryTag) + ",e2");
+      (void)o_.captureRow(o_.chatId, "system", agent::kClearBoundaryText, std::string(agent::kClearBoundaryTag) + ",e2");
   }
 
   // Lane E2-Z2 (G02): engine 1's rules file into the owner's notes, when it changed since the last whole import
@@ -936,7 +944,7 @@ class Engine2Host {
   // in engine 1's day stream untagged, so the next import brings it into the conversation.
   PlainTurn heldByPark(const std::string& chat, const std::string& text, const plain::MessageGate& gate) {
     std::fprintf(stderr, "[nimbusd] engine2: %s holds the head (%s): no request\n", head_.slot.provider.c_str(), gate.why);
-    if (o_.captureRow) o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), false));
+    if (o_.captureRow) (void)o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), false));
     if (!gate.line.empty() && o_.deliver) o_.deliver(chat, gate.line);
     PlainTurn t;
     t.stated = "plain-rig:held";
@@ -1150,7 +1158,7 @@ class Engine2Host {
       t.stated = "plain-rig:paused";
       std::fprintf(stderr, "[nimbusd] engine2: the monthly ceiling stopped the turn (a request was not sent)\n");
     }
-    captureEnding(chat, t, stopped);
+    captureEnding(chat, t, stopped, msg.m);
     const nimbus::orch::tx::TurnEndFacts& e = t.out.end;
     if (o_.stats && t.out.headRequests) {
       const uint32_t in = e.promptTokens + e.cacheReadTokens + e.cacheWriteTokens;
@@ -1187,11 +1195,25 @@ class Engine2Host {
 
   // The turn's ending in engine 1's day stream: the answer, else its status line (the pause line when the ceiling
   // stopped it).
-  void captureEnding(const std::string& chat, const PlainTurn& t, bool stopped) {
+  // Lane E2-Z18 (G57): first the turn's summary row (the chip and the Turn anatomy button), and the answer row carries
+  // "turn:m<row>", the id the button asks /api/trace for, as the device's turnRows writes them.
+  void captureEnding(const std::string& chat, const PlainTurn& t, bool stopped, uint64_t row) {
+    if (row && o_.captureTurnEnd)
+      o_.captureTurnEnd(chat, plain::surface::turnEndRow(t.out, head_.slot.provider, head_.slot.model, t.status.ok()),
+                        plain::surface::turnEndTags(row));
     if (!o_.captureRow) return;
-    if (stopped) o_.captureRow(chat, "system", kPausedLine, "e2");
-    else if (t.out.delivered && !t.out.text.empty()) o_.captureRow(chat, "assistant", t.out.text, "e2");
-    else if (!t.out.statusStored.empty()) o_.captureRow(chat, "system", t.out.statusStored, "e2");
+    if (stopped) (void)o_.captureRow(chat, "system", kPausedLine, "e2");
+    else if (t.out.delivered && !t.out.text.empty()) (void)o_.captureRow(chat, "assistant", t.out.text, turnTags(row));
+    else if (!t.out.statusStored.empty()) (void)o_.captureRow(chat, "system", t.out.statusStored, "e2");
+  }
+  static std::string turnTags(uint64_t row) {
+    if (!row) return "e2";
+    char b[32];
+    std::snprintf(b, sizeof b, "e2,turn:m%08x", (unsigned)row);
+    return b;
+  }
+  static uint64_t rowNumber(const std::string& id) {
+    return id.size() > 1 && id[0] == 'm' ? std::strtoull(id.c_str() + 1, nullptr, 16) : 0;
   }
 
   // The binding's parts for `chat`: the owner's conversation (`owner`) or a member's.
@@ -1452,7 +1474,11 @@ class Engine2Host {
     d.fileSearch = [this](const nimbus::orch::Principal& who, const std::string& q, plain::FileSearch& out) {
       return hostedFileSearch(*o_.files, who, q, out);
     };
+    // Lane E2-Z18 (G95): a search in one project reads that project only.
+    d.fileSearchIn = [this](const nimbus::orch::Principal& who, const std::string& q, const std::string& project,
+                            plain::FileSearch& out) { return hostedFileSearch(*o_.files, who, q, out, project); };
     d.memories = o_.memories;
+    d.memoryEdit = o_.memoryEdit;   // G38: memory.edit behind more, owner and attended only (the action rules)
     return d;
   }
   int16_t tzNow() const { return int16_t(o_.utcOffsetMin ? o_.utcOffsetMin(vclock::epoch32()) : 0); }

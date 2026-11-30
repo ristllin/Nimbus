@@ -492,6 +492,8 @@ inline constexpr char kSendBusy[] = "not sent: Telegram is busy or not set up";
 inline constexpr char kSendBlocked[] = "not sent: blocked by the outbound screen";
 inline constexpr char kSendQueued[] = "queued for chat ";
 inline constexpr char kSendVoiceOff[] = "voice replies are off (device_control config ttsOn true turns them on): sent as text, ";
+// Lane E2-Z18 (G52): the hosted instance has no speech path and no device_control: a voice send goes as text.
+inline constexpr char kSendVoiceNone[] = "this instance has no speech: sent as text, ";
 inline constexpr char kSendVoiceDone[] = "voice note delivered, message_id ";
 inline constexpr char kSendVoiceFailed[] = "voice note not delivered: ";
 inline constexpr char kSendVoiceParts[] = "; parts delivered first: ";

@@ -21,8 +21,8 @@
 //     for an image, else sendDocument); a photo of this conversation by its ref from the instance's photo
 //     store. With no Telegram chat to take it (a web turn of a member, no bot) the device's "no allowed
 //     Telegram chat" line;
-//   - kind voice and speak: the instance has no speech path, so its "Voice replies" setting is off: a voice
-//     send arrives as text (the device's line says so) and speak says voice replies are off.
+//   - kind voice and speak: the instance has no speech path: a voice send arrives as text with the instance's
+//     own line (kSendVoiceNone, lane E2-Z18), and speak is not offered.
 // The instance keeps no output rules of its own, so every text leaves as the model wrote it.
 namespace nimbusd {
 
@@ -131,8 +131,35 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
 }  // namespace hostedsend
 
 // send (and speak, behind more) on `reg` over the daemon's delivery.
+// Lane E2-Z18 (G52): the instance has no speech path and no device_control, so the device's voice-off lines (which
+// name device_control) never reach its model: speak is not registered (engine 1's hosted registry has no speech
+// tool either), and a voice send goes as text with the instance's own line (kSendVoiceNone).
+inline nimbus::orch::ToolResult hostedSend(const agent::plainsend::SendDeps& d, ArduinoJson::JsonObjectConst a,
+                                           const nimbus::orch::Principal& who) {
+  namespace tr = agent::plain::texts::tool_results;
+  if (std::string(a["kind"] | "") != "voice") return agent::plainsend::send(d, a, who);
+  ArduinoJson::JsonDocument text;
+  text.set(a);
+  text["kind"] = "text";
+  nimbus::orch::ToolResult r = agent::plainsend::send(d, text.as<ArduinoJson::JsonObjectConst>(), who);
+  if (r.success) r.output = tr::kSendVoiceNone + r.output;
+  return r;
+}
 inline bool registerHostedSend(nimbus::orch::ToolRegistry& reg, const HostedSendParts& p) {
-  return agent::plainsend::registerSendTools(reg, hostedsend::deps(p));
+  const agent::plainsend::SendDeps d = hostedsend::deps(p);
+  if (!agent::plainsend::registerSendTools(reg, d)) return false;
+  (void)reg.remove("speak");
+  const auto* s = agent::plain::toolDecl("send");
+  (void)reg.remove("send");
+  reg.add(
+      s->name, s->description,
+      [d](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
+        nimbus::orch::ToolResult r = hostedSend(d, a, who);
+        if (r.success && (a["ask"] | false)) r.code = agent::plain::deferredCode(agent::plain::Deferred::Ask);   // G42
+        return r;
+      },
+      agent::plain::declSchema(*s, false));
+  return true;
 }
 
 }  // namespace nimbusd

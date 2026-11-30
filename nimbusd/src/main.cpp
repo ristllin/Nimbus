@@ -225,8 +225,13 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
     return rig.episodic().query(own, &info);
   };
   o.captureRow = [&rig](const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
-    rig.captureEngine2Row(chat, role, text, tags);
+    return rig.captureEngine2Row(chat, role, text, tags);
   };
+  o.captureTurnEnd = [&rig](const std::string& chat, const std::string& json, const std::string& tags) {   // E2-Z18 G57
+    rig.captureEngine2Log(chat, json, tags);
+  };
+  o.memoryEdit = [&rig](const nimbus::orch::Principal& who, const std::string& op, const std::string& id,
+                        const std::string& text, std::string& out) { return rig.editMemoryFor(who, op, id, text, out); };
   o.memories = [&rig](const nimbus::orch::Principal& who, const std::string& q, std::string& out) {
     return rig.searchMemoriesFor(who, q, out);
   };

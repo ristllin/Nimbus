@@ -1867,3 +1867,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z8
 - prd: section 4 (device notes), ruling 132 item 1 (the class gets 64 B more: 2,112 B), AGENTS.md rule 9
 - why: the parity audit, gap G34 (lane E2-Z6 left the words): ExchangeErr::Timeout's line and its fall-back cause now read " did not answer in time" (engine 1's headTransportError words) instead of " could not be reached". Red scenario: test_plain_exchange test_z6_g34_a_fast_failure_retries_and_a_timeout_is_classed_timeout (wants the new words).
+
+### PC-0480: a voice send on a hosted instance goes as text with the instance's own line (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 9930 -> 9973
+- sha8: cc9e45b8 -> 9e6c2be5
+- lane: E2-Z18
+- prd: section 4 (tool results), ruling 130 (parity with the released engine), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
+- why: the closure check of 30 Nov, gap G52 (hosted half). A hosted instance has no speech path and no device_control tool, yet its voice send answered with the device's kSendVoiceOff, which names device_control config ttsOn. The hosted send now answers kSendVoiceNone ("this instance has no speech: sent as text, " then the queued line) and speak is not registered there (hosted engine 1 has no speech tool either). A fact, no order (check_tool_result_imperatives). Red scenario: nimbusd test_engine2_z18 (b).

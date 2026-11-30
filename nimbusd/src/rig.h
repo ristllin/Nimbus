@@ -826,8 +826,23 @@ class NimbusdRig {
   void setEngine2Web(Engine2Web w) { e2Web_ = std::move(w); }
   const Engine2Web* engine2Web() const { return opt_.engine == 2 && e2Web_.ask ? &e2Web_ : nullptr; }
   // An engine-2 turn's row in the day stream (the web chat's history, the way back to engine 1); no fold count.
-  void captureEngine2Row(const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
-    capture(chat, role, text, tags);
+  std::string captureEngine2Row(const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
+    return capture(chat, role, text, tags);
+  }
+  // Lane E2-Z18 (G57): an engine-2 turn's summary row, a Log row as the device writes it (the chat's chip).
+  void captureEngine2Log(const std::string& chat, const std::string& json, const std::string& tags) {
+    (void)capture(chat, "system", json, tags, orch::MsgKind::Log);
+  }
+  // Lane E2-Z18 (G38): engine 2's memory.edit over this instance's long-term memories, through engine 1's handlers.
+  bool editMemoryFor(const orch::Principal& who, const std::string& op, const std::string& id, const std::string& text,
+                     std::string& out) {
+    orch::ToolResult r;
+    if (!orch::editMemory(memCtx_, op, id, text, who, r)) {
+      out = agent::plain::texts::tool_results::kMemBadArgs;
+      return false;
+    }
+    out = r.success ? r.output : r.error;
+    return r.success;
   }
   // Lane E2-Z9 (G04): the owner's open questions for engine 2: the store (openq.edit), the band and the raise-once
   // check after a delivered owner turn, under the same lock engine 1 takes.
@@ -3486,13 +3501,13 @@ class NimbusdRig {
   // ("m%08x", memory_subsystem captureMessage): the window excludes the in-flight
   // row by id, and memory.episodic pages by it.
   std::string capture(const std::string& chat, const char* role, const std::string& text,
-                      const std::string& tags) {
+                      const std::string& tags, orch::MsgKind kind = orch::MsgKind::Message) {
     char id[16];
     snprintf(id, sizeof id, "m%08x", (unsigned)(++epiSeq_));
     orch::EpisodicMessage m;
     m.id = id;
     m.sessionId = chat;
-    m.kind = orch::MsgKind::Message;
+    m.kind = kind;
     m.role = role;
     m.text = text;
     m.tags = tags;

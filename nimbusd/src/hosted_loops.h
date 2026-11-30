@@ -254,6 +254,7 @@ class HostedLoops {
       ctx.origin = originOf(t);
       ctx.chatId = t.chatId;
       ctx.hops = hops ? hops() : 0;
+      ctx.ownerTurn = t.who && t.who->owner;   // E2-Z18 (G96): the owner's own message may aim at another allowed chat
       struct Scope {
         const nimbus::orch::schedule::CallCtx* prev;
         explicit Scope(const nimbus::orch::schedule::CallCtx* now) : prev(scheduleCall()) { scheduleCall() = now; }
@@ -307,6 +308,9 @@ class HostedLoops {
     bool reserved(const std::string&) override { return false; }
     int maxCount() override { return o_.caps_.maxCount; }
     uint32_t minIntervalSec() override { return o_.caps_.minIntervalSec; }
+    // Lane E2-Z18 (G96): another chat an entry may deliver to: an approved one (engine 1's loop.create chat_id; the
+    // fire re-checks it), as the device's chatAllowed.
+    bool chatAllowed(const std::string& chat) override { return o_.h_.chatAllowed && o_.h_.chatAllowed(chat); }
     void forgetState(const std::string& id) override {
       if (!o_.stateFiles_) return;
       const std::string path = nimbus::orch::schedule::statePath(id);

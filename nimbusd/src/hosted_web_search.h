@@ -30,6 +30,9 @@ inline void registerHostedWebSearch(nimbus::orch::ToolRegistry& reg, nimbus::orc
         return inner.dispatch("web.search", args.as<ArduinoJson::JsonObjectConst>(), who);
       },
       agent::plain::declSchema(*decl, false));
+  // Lane E2-Z18 (G97): hidden until a search key is there, as hosted engine 1 hides web.search and the device engine
+  // 2 its web_search (the same refusal line when called anyway).
+  if (open) reg.setGate(decl->name, open, agent::plain::texts::tool_results::kWebSearchNoKey);
 }
 
 }  // namespace nimbusd

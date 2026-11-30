@@ -66,6 +66,7 @@ struct Host {
     o.deliver = [this](const std::string& chat, const std::string& text) { sent.push_back({chat, text}); };
     o.captureRow = [this](const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
       rows.push_back({chat, role, text, tags});
+      return std::string();
     };
     o.transport = &model;
     return o;
