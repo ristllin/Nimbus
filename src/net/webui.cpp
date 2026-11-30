@@ -3428,6 +3428,16 @@ void beginWeb(const WebConfig& wc) {
       return;
     }
     if (!s_wc.sdReset) { r->send(501, "application/json", "{\"error\":\"unsupported\"}"); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-Z17 (B2): the erase runs later on the main loop and refuses while the card that holds the store is not
+    // answering; say so now, never "rebooting" for an erase that will not run.
+    if (agent::memory::eraseWouldRefuse()) {
+      r->send(409, "application/json",
+              "{\"error\":\"The memory card is not answering, so Erase Storage cannot run and nothing was erased. "
+              "Reseat or replace the card, restart, then try again.\"}");
+      return;
+    }
+#endif
     r->send(200, "application/json", "{\"ok\":true,\"rebooting\":true}");
     s_wc.sdReset();
   });

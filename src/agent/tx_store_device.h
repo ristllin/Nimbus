@@ -36,6 +36,9 @@ nimbus::orch::tx::CardTxFiles& flashTxFiles();
 uint64_t flashTierLeft();
 // E2-Z15: of them, the bytes of conversations /clear closed (they leave first).
 uint64_t flashTierClosedLeft();
+// E2-Z17 (B4): the tier in use for this boot and, on flash, its bytes and cap ("tier=card" or
+// "tier=flash used=<B> cap=<B> left=<B> files=<n> closed=<n>"), for the test console's E2STATE?.
+std::string tierLine();
 // The conversation folders the flash tier holds (names under /mem/tx), for the carry to the card.
 std::vector<std::string> flashFolders();
 

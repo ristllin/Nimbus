@@ -601,6 +601,40 @@ void test_with_no_card_a_routine_runs_from_the_capped_flash_tier() {
   TEST_ASSERT_TRUE(capped.used() <= 64 * 1024);
 }
 
+// E2-Z17 (B1): on the flash tier in quiet hours a routine's note is held in the flash outbox (nothing sent yet,
+// the fire answered), and once they end it reaches the chat and its transcript exactly as from the card.
+void test_on_the_flash_tier_a_quiet_hours_routine_note_reaches_the_chat_when_they_end() {
+  Device dev;
+  dev.boot();
+  Card flash;
+  tx::CappedCard capped(flash, sch::kStateDir, 64 * 1024);
+  tx::CardTxFiles flashFiles(capped, tx::kCardWriteInternalFloor, sch::kStateDir);
+  plain::HeldStore held{plain::heldFileOn(flashFiles, plain::heldPathFor("web"))};
+  const orch::ToolResult r = call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"name one prime"})");
+  TEST_ASSERT_TRUE(r.success);
+  const uint64_t now = dev.platform.nowEpoch();
+  plain::QuietHours q;
+  q.endMinute = (uint16_t)(((now % 86400) / 60 + 1) % 1440);   // quiet hours end a minute from now
+  TEST_ASSERT_TRUE(plain::inQuiet(q, now, 0));
+  plain::ScheduleBindingDeps d;
+  d.held = &held;
+  d.quiet = q;
+  d.routineModel = "claude-haiku-5-5";
+  const sch::FireBinding b = plain::fireBindingFor(*dev.binding, &flashFiles, d);
+  dev.model.push(sp::say("13"));
+  const size_t sentBefore = dev.sent.size();
+  const orch::FireOutcome o = sch::fire(dev.host, orch::LoopFireRequest{idIn(r), std::string(), "web", std::string()}, b, now);
+  TEST_ASSERT_TRUE_MESSAGE(o.ok && o.answered, o.error.c_str());
+  TEST_ASSERT_EQUAL(sentBefore, dev.sent.size());   // held for the end of quiet hours
+  TEST_ASSERT_EQUAL(1, (int)held.notes().size());
+  TEST_ASSERT_TRUE(has(flash.files[plain::heldPathFor("web")], "13"));   // the outbox is on flash
+  const uint64_t after = plain::quietEndAfter(q, now, 0) + 1;
+  TEST_ASSERT_TRUE(plain::drainHeld(held, dev.binding->ownerSink(), after, 0, q, dev.binding->config().dayStartMin));
+  TEST_ASSERT_EQUAL_STRING("web|13", dev.sent.back().c_str());
+  TEST_ASSERT_TRUE(has(dev.transcript(), "13"));
+  TEST_ASSERT_EQUAL(0, (int)held.notes().size());
+}
+
 // Review of wave 2, item 1 (HIGH): an owner's reminder whose in-chat turn sent only a failure line was lost
 // (that line counted as answered). Now only the model's own reply answers it; else its stored text goes.
 void test_an_owner_reminder_whose_turn_fails_still_sends_its_text() {
@@ -630,14 +664,16 @@ void test_an_owner_reminder_whose_turn_fails_still_sends_its_text() {
   }
   TEST_ASSERT_TRUE(has(src, "return sch::chatTurnOutcome(st, replied, (uint64_t)time(nullptr));"));
   TEST_ASSERT_TRUE(has(src, "if (replied) *replied = out.delivered && !out.text.empty();"));
-  TEST_ASSERT_TRUE(has(src, "fb.quiet = plain::inQuiet(quietNow(), (uint64_t)time(nullptr), tzNow());"));
+  TEST_ASSERT_TRUE(has(src, "fb.quiet = plain::inQuiet(quietNow(), now, tzNow());"));
+  TEST_ASSERT_TRUE(has(src, "if (fb.quiet) fb.quietLeftS = (uint32_t)(plain::quietEndAfter(quietNow(), now, tzNow()) - now);"));
   // Item 9: an isolated routine or wake-up fire sets the scheduled-turn flag the registry's rails read.
   TEST_ASSERT_TRUE(has(src, "routineTurn(kind, true);   // review of wave 2: the registry's rails see a turn nobody writes"));
 }
 
-// Review of wave 2, item 2: in quiet hours a wake-up is not a chat turn: it runs isolated and its note waits in
-// the outbox (engine 1 holds it); an owner's reminder sends its stored text.
-void test_in_quiet_hours_a_wakeup_is_held_and_a_reminder_sends_its_text() {
+// Review of wave 2, item 2, and E2-Z17 (B1): in quiet hours a wake-up waits for their end (not counted, no
+// request, nothing sent), then runs as its chat's turn; with no in-chat turn it runs isolated and its note waits
+// in the outbox. An owner's reminder sends its stored text.
+void test_in_quiet_hours_a_wakeup_waits_for_its_chat_and_a_reminder_sends_its_text() {
   Device dev;
   dev.wakeTools();
   dev.quiet = true;
@@ -646,10 +682,30 @@ void test_in_quiet_hours_a_wakeup_is_held_and_a_reminder_sends_its_text() {
   TEST_ASSERT_TRUE(w.success);
   dev.model.push(sp::say("All dark."));
   const size_t sentBefore = dev.sent.size();
-  const orch::FireOutcome o = dev.fire(idIn(w));
+  sch::FireBinding qb = dev.fireBinding();
+  qb.quietLeftS = 4 * 3600;
+  orch::FireOutcome o = sch::fire(dev.host, orch::LoopFireRequest{idIn(w), std::string(), "web", std::string()}, qb,
+                                  dev.platform.nowEpoch());
+  TEST_ASSERT_TRUE(o.deferred);
+  TEST_ASSERT_FALSE(o.answered);
+  TEST_ASSERT_EQUAL_UINT32(4 * 3600, o.retryAfterSec);   // at the end of quiet hours
+  TEST_ASSERT_EQUAL(0, dev.fires);
+  TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
+  TEST_ASSERT_EQUAL(sentBefore, dev.sent.size());
+  dev.quiet = false;   // quiet hours have ended: the wake-up is the chat's turn and its reply reaches the chat
+  o = dev.fire(idIn(w));
+  TEST_ASSERT_TRUE_MESSAGE(o.answered, o.error.c_str());
+  TEST_ASSERT_EQUAL(0, dev.fires);   // not the isolated run
+  TEST_ASSERT_EQUAL_STRING("web|All dark.", dev.sent.back().c_str());
+  // No in-chat turn (the chat could not start): isolated, its note held for the end of quiet hours.
+  dev.quiet = true;
+  const orch::ToolResult w2 = call(dev.host, R"({"op":"create","kind":"wakeup","when":"2026-11-17 12:35","text":"check the door"})");
+  dev.model.push(sp::say("Locked."));
+  dev.chatTurns = false;
+  o = dev.fire(idIn(w2));
+  dev.chatTurns = true;
   TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());
-  TEST_ASSERT_EQUAL(1, dev.fires);   // the isolated run, not the chat's turn
-  (void)sentBefore;
+  TEST_ASSERT_EQUAL(1, dev.fires);
   const orch::ToolResult r =
       call(dev.host, R"({"op":"create","kind":"reminder","when":"2026-11-17 12:40","text":"feed the cat"})", true);
   const size_t reqs = dev.model.requests().size();
@@ -805,8 +861,9 @@ int main(int, char**) {
   RUN_TEST(test_a_wakeup_runs_in_its_chat_with_the_light_and_its_next_hop);
   RUN_TEST(test_an_owner_reminder_speaks_and_a_setting_is_refused);
   RUN_TEST(test_with_no_card_a_routine_runs_from_the_capped_flash_tier);
+  RUN_TEST(test_on_the_flash_tier_a_quiet_hours_routine_note_reaches_the_chat_when_they_end);
   RUN_TEST(test_an_owner_reminder_whose_turn_fails_still_sends_its_text);
-  RUN_TEST(test_in_quiet_hours_a_wakeup_is_held_and_a_reminder_sends_its_text);
+  RUN_TEST(test_in_quiet_hours_a_wakeup_waits_for_its_chat_and_a_reminder_sends_its_text);
   RUN_TEST(test_a_paused_breaker_holds_a_wakeup_turn);
   RUN_TEST(test_a_lost_card_defers_the_routine_and_keeps_its_marks);
   RUN_TEST(test_flash_outbox_notes_go_once_the_card_is_back);

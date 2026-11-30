@@ -2392,8 +2392,9 @@ function loadConnect(){
   if(p===null)return;
   if(p.trim().toUpperCase()!=='ERASE STORAGE'){toast('Not erased - the phrase didn\'t match');return;}
   const fd=new FormData();fd.append('confirm','ERASE STORAGE');
-  fetch('/api/sdreset',{method:'POST',body:fd}).then(r=>r.ok?r.json():Promise.reject(r.status))
-    .then(()=>toast('Erasing storage - the device is restarting'))
+  fetch('/api/sdreset',{method:'POST',body:fd}).then(async r=>{const j=await r.json().catch(()=>({}));
+    if(!r.ok){if(j.error)uiAlert(j.error);else toast('Couldn\'t erase - try again');return;}
+    toast('Erasing storage - the device is restarting');})
     .catch(()=>toast('Couldn\'t erase - try again'));});};
 })();
 

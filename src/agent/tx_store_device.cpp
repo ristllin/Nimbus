@@ -229,4 +229,18 @@ std::vector<std::string> flashFolders() {
 uint64_t flashTierLeft() { return flashTier().evicted(); }
 uint64_t flashTierClosedLeft() { return flashTier().closedEvicted(); }
 
+std::string tierLine() {
+  if (!flashThisBoot()) return "tier=card";
+  size_t used = 0;
+  SdCard& f = flashCard();
+  f.lock();
+  const bool read = flashTier().used(used);
+  f.unlock();
+  char line[160];
+  snprintf(line, sizeof line, "tier=flash%s used=%u cap=%u left=%u files=%u closed=%u", cardHeldFromBoot() ? "(held)" : "",
+           read ? (unsigned)used : 0u, (unsigned)kFlashTxCap, (unsigned)flashTier().evicted(),
+           (unsigned)flashTier().evictions(), (unsigned)flashTier().closedEvictions());
+  return line;
+}
+
 }  // namespace agent::txdev

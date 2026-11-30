@@ -279,6 +279,13 @@ FireOutcome fire(Host& host, const LoopFireRequest& req, const FireBinding& b, u
   const Kind kind = kindOf(rec, e);
   const std::string chatId = req.chatId.empty() ? rec.chatId : req.chatId;
   const bool ownerReminder = kind == Kind::Reminder && rec.createdBy == CreatedBy::Owner;
+  if (b.inChat && b.quiet && kind == Kind::Wakeup) {   // E2-Z17 (B1): in its chat once quiet hours end
+    FireOutcome o;
+    o.deferred = true;
+    o.retryAfterSec = b.quietLeftS ? b.quietLeftS : kRetrySec;
+    o.error = "quiet hours: the wake-up runs in its chat when they end";
+    return o;
+  }
   if (b.inChat && !b.quiet && (kind == Kind::Wakeup || ownerReminder)) {
     const FireOutcome o = b.inChat(chatFire(rec, e, kind, chatId, b, now));
     if (kind == Kind::Wakeup || o.answered) return o;

@@ -171,7 +171,8 @@ void test_g64_the_test_seams_tell_the_truth_on_engine2() {
   pins("src/net/webui.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) {"});
   pins("src/main.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::e2cmd::compactNotStagedLine();"});
   pins(kSeam, {"noteCompaction(*b, chatId, st);", "return String(\"fold: engine 2 last compaction \") + s_compactLast.c_str();"});
-  pins("src/test_console.cpp", {"if (line == \"E2STATE?\") {"});
+  pins("src/test_console.cpp", {"if (line == \"E2STATE?\") {", "agent::txdev::tierLine().c_str()"});
+  pins("src/agent/tx_store_device.cpp", {"\"tier=flash%s used=%u cap=%u left=%u files=%u closed=%u\""});   // E2-Z17 B4
   pins("tests/hil/conftest.py", {"def _skip_engine1_only(config", "\"engine1_only\""});
   TEST_ASSERT_TRUE(readFile(kSeam).find("compacts on its own\")") == std::string::npos);
 }
@@ -206,7 +207,9 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
                                          "sch::routineTier(cardUsable(), flashThisBoot(),"});
   pins(kSeam, {"bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }",
                "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);",
-               "txdev::cardHeldFromBoot() ? kFlashTierHeldLine : kFlashTierLine"});
+               "if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);"});
+  pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();"});
+  TEST_ASSERT_TRUE(has(readFile("lib/core/include/nimbus/sd_recovery.h"), "Reseat or replace the card, then restart"));
   pins("src/agent/notes_device.cpp", {"static bool onFlash(const std::string& person) { return isOwner(person) || txdev::flashThisBoot(); }",
                                       "agent::plain::mergeNotes(onCard, fresh)"});
   pins("src/agent/history_tools_device.cpp", {"d.files = txdev::flashThisBoot() ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
@@ -266,6 +269,17 @@ void test_z17_g64_every_test_route_works_or_says_engine1_only() {
                              "resp = nimbus::orch::mcpAliasResponse(agent::memory::handleMcp(req, who), listing);"});
 }
 
+// E2-Z17 (B2, B5): Erase Storage on a card that does not answer is refused by the route with its true reason
+// (the refusal rule: test_storage_tier), and a photo with no usable card takes the shared intake's refusal on
+// both engines (the reason and the reply: test_media_label).
+void test_z17_b2_b5_erase_refusal_and_the_no_card_photo() {
+  pins("src/net/webui.cpp", {"if (agent::memory::eraseWouldRefuse()) {", "Erase Storage cannot run and nothing was erased."});
+  pins("src/agent/memory_subsystem.cpp", {"bool eraseWouldRefuse() { return durableEraseMustRefuse(g_haveSd, effHaveSd(), g_cardFaultAtBoot); }"});
+  pins("src/agent/telegram.cpp", {"if (!agent::memory::haveSd()) return nimbus::orch::kMediaNoCard;",
+                                  "const char* why = refusalOf(m, who);\n  if (why[0]) return failedSegment(label, why, slot, seg);"});
+  TEST_ASSERT_TRUE(has(readFile("include/web/ui_js.h"), "uiAlert(j.error"));
+}
+
 // E2-Z17 (G97): the device gates web_search on a search key (engine 1's web.search gate): with no key it is out of
 // every listing and a call is refused with kWebSearchNoKey; with a key it is listed and runs. The gate as the device
 // sets it on its registry (tools_plain.cpp), and the registry's behaviour under it.
@@ -313,5 +327,6 @@ int main(int, char**) {
   RUN_TEST(test_z17_g102_the_held_note_recheck_is_bound_and_gated);
   RUN_TEST(test_z17_g64_every_test_route_works_or_says_engine1_only);
   RUN_TEST(test_z17_g97_web_search_is_gated_on_a_key);
+  RUN_TEST(test_z17_b2_b5_erase_refusal_and_the_no_card_photo);
   return UNITY_END();
 }

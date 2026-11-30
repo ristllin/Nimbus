@@ -468,6 +468,8 @@ static bool rmTree(fs::FS& fs, const String& path) {
   return ok;
 }
 
+bool eraseWouldRefuse() { return durableEraseMustRefuse(g_haveSd, effHaveSd(), g_cardFaultAtBoot); }
+
 bool eraseDurableStore() {
   Lock lk;   // block turn/web access to the engines during the wipe
   // Refuse honestly when the card that HELD the store is gone (demoted/pulled): a
@@ -2174,6 +2176,9 @@ void sdOutageNoticeSent(uint32_t nowMs) {
   g_sdRecovery.noteNoticeSent(nowMs);
 }
 std::string sdOutageNoticeText() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();   // E2-Z17 B3: reseat or replace
+#endif
   return nimbus::card::heldUntilRestart() ? nimbus::sdHeldUntilRestartNotice() : nimbus::sdOutageNotice();
 }
 

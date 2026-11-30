@@ -42,6 +42,9 @@ fs::FS&   dataFs();   // the active store (SD when mounted, else LittleFS)
 // every vector blob, episodic day-stream, file, and media blob. A reboot must
 // follow so the in-RAM engines reload empty. Web Danger-zone action only.
 bool      eraseDurableStore();
+// E2-Z17 (B2): would eraseDurableStore() refuse now (the card that holds the store went away, or the latch held it
+// from boot)? The web route asks first, so it answers the refusal instead of saying the device restarts.
+bool      eraseWouldRefuse();
 // Factory-reset sweep: eraseDurableStore() PLUS every private sidecar (the
 // authoritative path list lives in this function's body - LittleFS /data,
 // loose audio, /log on both tiers, SD /music + settings mirror). Works in BOTH

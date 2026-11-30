@@ -602,6 +602,10 @@ struct Fire {
       orch::registerMore(reg);
       allowed.push_back(orch::kMoreTool);
     }
+    std::string names;   // E2-Z17 (B1): the tools this fire offers and whether grants applied, for its log
+    for (const std::string& n : allowed) names += (names.empty() ? "" : ",") + n;
+    hlog::logf("routines: %s grants=%d tools=%u %.200s", key.c_str(), (int)fire.grants, (unsigned)allowed.size(),
+               names.c_str());
     tx::ArenaAllocFn alloc = deps.platform->allocLarge ? deps.platform->allocLarge : [](size_t n) { return std::malloc(n); };
     tx::ArenaFreeFn release = deps.platform->freeLarge ? deps.platform->freeLarge : [](void* p) { std::free(p); };
     if (!(st = arena.init(deps.arenaBytes, alloc, release)).ok()) return st;

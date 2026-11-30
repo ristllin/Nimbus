@@ -104,4 +104,12 @@ inline const char* sdHeldUntilRestartNotice() {
          "Anything new until then is not stored on the card.";
 }
 
+// E2-Z17 (B3, ruling 133 item 1; PC-0473): the same boot on engine 2, which keeps what is new on its internal-flash
+// tier and carries it to the card at the first restart where the card answers; the true reason and what to do.
+inline const char* sdHeldFromBootNoticeE2() {
+  return "The memory card is fitted but did not answer while Nimbus was starting. Until a restart with a working "
+         "card, this conversation, notes and routines are kept in the device's internal memory, and files and saved "
+         "memories on the card are out of reach. Reseat or replace the card, then restart: what was kept goes to it.";
+}
+
 }  // namespace nimbus

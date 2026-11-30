@@ -194,11 +194,6 @@ constexpr const char* kFlashTierLine =   // PC-0461 (E2-Z15: true about a card f
 constexpr const char* kFlashTierFullLine =   // PC-0462
     "The device's internal memory for conversations is full: the oldest part already in the summary was "
     "removed, and the history you can search is shorter. A memory card keeps more from the time it is fitted.";
-// PC-0464 (E2-Z15 item 12, ruling 133 item 1): the card is fitted but did not answer at all in this boot.
-constexpr const char* kFlashTierHeldLine =
-    "The memory card is fitted but does not answer, so until a restart this conversation, notes and routines are "
-    "kept in the device's internal memory (up to 384 KB). Reseat or replace the card: what is kept now goes to it "
-    "at the first restart where it answers.";
 // PC-0465 (ruling 133 item 4): what went to the card at the first boot where it answered again.
 constexpr const char* kFlashCarriedLine =
     "The memory card answers again: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
@@ -1637,8 +1632,9 @@ void tellFlashTier(const String& chatId) {
     return;
   }
   if (told && live == liveSeen) return;
-  const char* first = txdev::cardHeldFromBoot() ? kFlashTierHeldLine : kFlashTierLine;
-  const char* line = live != liveSeen ? kFlashTierFullLine : first;
+  // E2-Z17 B3: a card held from boot is told by the boot's own notice (sdHeldFromBootNoticeE2: reseat or replace).
+  if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);
+  const char* line = live != liveSeen ? kFlashTierFullLine : kFlashTierLine;
   told = true;
   liveSeen = live;
   (void)sayInstead(chatId, line);
@@ -2154,7 +2150,10 @@ void bindChatTurns(sch::FireBinding& fb, plain::ChatBinding* b, const String& ch
     if (refusalFor(host) || routineHeld(sch::Kind::Wakeup, host, probe, si)) return;
   }
   fb.inChat = [b, chat, si](const sch::ChatFire& f) { return chatFireTurn(*b, chat, f, si); };
-  fb.quiet = plain::inQuiet(quietNow(), (uint64_t)time(nullptr), tzNow());   // review of wave 2: held, as engine 1
+  const uint64_t now = (uint64_t)time(nullptr);
+  fb.quiet = plain::inQuiet(quietNow(), now, tzNow());   // review of wave 2: held, as engine 1
+  // E2-Z17 (B1): a wake-up in quiet hours waits for their end, then runs in its chat.
+  if (fb.quiet) fb.quietLeftS = (uint32_t)(plain::quietEndAfter(quietNow(), now, tzNow()) - now);
 }
 
 // E2-Z15 item 12 (ruling 133 item 3): while a fitted card is held from boot the routines run from flash, where
@@ -2181,6 +2180,25 @@ void routineOrigin(sch::Kind kind) {
   if (!g_jobs) return;
   const bool spends = kind != sch::Kind::Reminder && routineGrantsNow();
   g_jobs->setSpawnOrigin(JobEngine::SpawnOrigin{true, false, spends, spends ? g_jobs->beginRun() : 0u});
+}
+
+// E2-Z17 (B1): what an isolated fire did with its note, for its log line ("-" when no routine ran).
+const char* s_fireResult = "-";
+const char* fireResultWord(plain::FireResult r) {
+  switch (r) {
+    case plain::FireResult::Sent: return "sent";
+    case plain::FireResult::Held: return "held(quiet)";
+    case plain::FireResult::Silent: return "silent";
+    default: return "failed";
+  }
+}
+
+// The tier a fire's routine files are on: the card, the flash tier (held: a fitted card did not answer at
+// boot, so no grants, ruling 133 item 3), or none (a fitted card is away: a routine waits).
+const char* fireTierWord() {
+  if (!txdev::routineFilesOrNull()) return "none";
+  if (!txdev::flashThisBoot()) return "card";
+  return txdev::cardHeldFromBoot() ? "flash(held)" : "flash";
 }
 
 // One schedule entry's fire (the loops tick, tg_poll, between turns).
@@ -2229,6 +2247,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
     d.routineModel = sub;
     d.standIn = standIn;   // R8: the fire starts on the stand-in
     d.fired = [provider, sub](const plain::FireReport& rep) {
+      s_fireResult = fireResultWord(rep.result);   // E2-Z17 (B1): the fire's log line says where the note went
       store::recordProviderSpend(plain::turnSpendOf(rep.outcome, provider, sub), "routine");
       // E2-FIX14: the park learns what the routine's head answered; nobody was told, so the owner's next
       // message still gets the episode's notice (engine 1: a routine may carry it, never take it).
@@ -2243,6 +2262,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   txFiles().resetHolds();
   s_transport.reset();
   const uint32_t t0 = millis(), parts0 = b ? b->sentParts() : 0;
+  s_fireResult = "-";
   routineOrigin(kind);   // G48: a routine's spawns are unattended (its own run with the owner's switch on)
   routineTurn(kind, true);   // review of wave 2: the registry's rails see a turn nobody writes
   {
@@ -2251,10 +2271,11 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   }
   routineTurn(kind, false);
   if (g_jobs) g_jobs->setSpawnOrigin(JobEngine::SpawnOrigin{});
-  alogf("e2: fire %s %s chat=%s ok=%d deferred=%d answered=%d parts=%u reqs=%u ms=%u err=%s", sid.c_str(),
-        kindWord(kind), chatId.c_str(), (int)out.ok, (int)out.deferred,
-        (int)out.answered, (unsigned)(b ? b->sentParts() - parts0 : 0), (unsigned)s_transport.requests,
-        (unsigned)(millis() - t0), out.error.c_str());
+  alogf("e2: fire %s %s chat=%s tier=%s grants=%d quiet=%d note=%s ok=%d deferred=%d answered=%d parts=%u reqs=%u "
+        "ms=%u err=%s",
+        sid.c_str(), kindWord(kind), chatId.c_str(), fireTierWord(), (int)fb.grants, (int)fb.quiet, s_fireResult,
+        (int)out.ok, (int)out.deferred, (int)out.answered, (unsigned)(b ? b->sentParts() - parts0 : 0),
+        (unsigned)s_transport.requests, (unsigned)(millis() - t0), out.error.c_str());
   return out;
 }
 

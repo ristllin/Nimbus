@@ -53,9 +53,12 @@ struct FireBinding {
   // G07, G50: the turn of a wake-up or an owner's reminder in its chat; unset, a wake-up runs through
   // `run` (isolated) and a reminder sends its stored text.
   std::function<FireOutcome(const ChatFire& f)> inChat;
-  // Review of wave 2: inside quiet hours `inChat` is not used: a wake-up runs through `run` (its note held in
-  // the outbox until they end, as engine 1 holds it) and a reminder sends its stored text.
+  // Review of wave 2: inside quiet hours a reminder sends its stored text. E2-Z17 (B1): a wake-up with an
+  // in-chat turn waits for the end of quiet hours (`quietLeftS` from now, not counted) and then runs in its
+  // chat's conversation (engine 1 runs it there and holds its reply to the same end); with no in-chat turn it
+  // runs through `run`, its note held in the outbox until they end.
   bool quiet = false;
+  uint32_t quietLeftS = 0;
 };
 
 // Review of wave 2 (storage): the routine files a fire uses. The card while it is usable; the internal-flash
