@@ -621,11 +621,15 @@ bool floorDrops(const Builder& b, const std::string& ref) {
   return false;
 }
 
+bool carriedInView(const Builder& b, std::vector<std::string>::const_iterator pos, const std::string& ref) {
+  return pos != b.f.photos.end() && !floorDrops(b, ref);
+}
+
 bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, bool opens) {
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   bool absent = photoAbsent(b.in, p.ref, why);
   const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), p.ref);
-  const bool shown = !absent && pos != b.f.photos.end() && !floorDrops(b, p.ref);
+  const bool shown = !absent && carriedInView(b, pos, p.ref);
   PhotoBytes px;
   const bool got = shown && b.in.photo && b.in.photo(p.ref, px).ok();
   if (got && !rowTakes(b.f.rules, (size_t)(pos - b.f.photos.begin()), px)) {

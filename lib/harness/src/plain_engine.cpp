@@ -2238,14 +2238,19 @@ class TurnRun {
     out.id = call.id;
     out.name = call.name;
     out.outside |= outsideByClass(view);
-    // E2-Z35 (ruling 138 item 3): a view's progress is the photo policy's verdict, never inferred from its text.
-    if (photoView.ref.empty())
-      t_.progress.noteCall(view.name, view.args, dd.verdict == DispatchVerdict::Answer && dd.by == HookSlot::Suppression,
-                           out.isError, out.text);
-    else
-      // E2-Z45 item 2: progress only when the view ran and succeeded (its error status, never its text).
-      t_.progress.noteVerdict(photoView.progress && dd.verdict == DispatchVerdict::Run && t_.callRan && !out.isError);
+    noteProgress(view, photoView, dd, out);
     return storeResult(call, out, view);
+  }
+
+  // E2-Z35 (ruling 138 item 3): a view's progress is the photo policy's verdict, never inferred from its text; E2-Z45
+  // item 2: and only when the view ran and succeeded (its error status, never its text).
+  void noteProgress(const CallView& view, const PhotoView& photoView, const DispatchDecision& dd, const ToolOutput& out) {
+    if (!photoView.ref.empty()) {
+      t_.progress.noteVerdict(photoView.progress && dd.verdict == DispatchVerdict::Run && t_.callRan && !out.isError);
+      return;
+    }
+    t_.progress.noteCall(view.name, view.args, dd.verdict == DispatchVerdict::Answer && dd.by == HookSlot::Suppression,
+                         out.isError, out.text);
   }
 
   // One dispatch. A handler that throws (anything but a refused allocation, which is the

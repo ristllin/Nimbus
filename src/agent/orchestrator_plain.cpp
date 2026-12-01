@@ -1044,9 +1044,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
     return [who](std::vector<nimbus::orch::tx::RecentFile>& out) { return files::recentFiles(who, out); };
   };
   d.photo = photoFor, d.photoInline = photoInlineFor;   // E2-PARK1: no upload for a fall-back
-  // E2-Z35 (rulings 137, 138): in view 4 / 600,000 B, views 10 / 600,000 B (the bytes bound the PSRAM; holdCarried).
-  d.photosHeld = holdCarried;
-  d.photoSize = photoSizeFor;   // E2-Z45: a migrated photo's size from the card, not a whole read
+  d.photosHeld = holdCarried, d.photoSize = photoSizeFor;   // in view 4 / 600,000 B, views 10 / 600,000 B (E2-Z35/Z45)
   d.viewCapacity = plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u};
   d.turnTool = historydev::answer;   // E2-SRCH: search and view read this turn's own conversation
   d.skills = [](const nimbus::orch::Principal&) { return skillsdev::chatSkills(); };

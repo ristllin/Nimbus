@@ -1705,6 +1705,12 @@ std::set<int> noteRequest(LoopRun& run, const std::string& body) {
   return carried;
 }
 // The photos the model views next.
+std::vector<int> freshPhotos() {
+  std::vector<int> want;
+  for (int i = 0; i < g_albumCount && want.size() < 5; ++i)
+    if (!g_sentEver->count(i)) want.push_back(i);
+  return want;
+}
 std::vector<int> modelWants(Model kind, const std::set<int>& carried, bool first, int& inViewPick) {
   std::vector<int> want;
   if (kind == Model::Greedy) {
@@ -1713,13 +1719,10 @@ std::vector<int> modelWants(Model kind, const std::set<int>& carried, bool first
   } else if (kind == Model::Cycle) {
     for (int i = 4; i < 10; ++i)   // photos 5 to 10 (the four first stay in view); it opens with all six
       if (first || !carried.count(i)) want.push_back(i);
-  } else if (kind == Model::TooLarge) {
-    want.push_back(g_bigPhoto);
-  } else if (kind == Model::Fixed) {
-    want.push_back(g_fixedView);
+  } else if (kind == Model::TooLarge || kind == Model::Fixed) {
+    want.push_back(kind == Model::TooLarge ? g_bigPhoto : g_fixedView);
   } else if (kind == Model::Fresh) {   // five photos never carried yet, every round (one more than the places)
-    for (int i = 0; i < g_albumCount && want.size() < 5; ++i)
-      if (!g_sentEver->count(i)) want.push_back(i);
+    want = freshPhotos();
   } else {
     if (inViewPick < 0 && !carried.empty()) inViewPick = *carried.begin();
     want.push_back(inViewPick);
