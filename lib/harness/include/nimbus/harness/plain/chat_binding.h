@@ -273,6 +273,9 @@ inline std::string ownerRowTags(const std::string& fromName, bool turnStoresIt) 
 struct ChatBindingConfig {
   std::string chatKey;                           // the transcript key (/mem/tx/<chatKey>)
   std::string chatId;                            // the routing chat; "" = chatKey
+  // Lane E2-Z34: chatKey stands in for a conversation number the card could not tell (it did not answer). The
+  // binding runs unloaded and stores nothing under it; attach() stores the held turns once the number is read.
+  bool provisional = false;
   // Lane E2-R8a: the head on its provider slot (plain/head_slot.h; useSlot fills these). No default:
   // a binding with no provider or host does not boot.
   std::string host;                              // the head's endpoint host
@@ -437,7 +440,7 @@ inline nimbus::orch::TurnSpend turnSpendOf(const TurnOutcome& out, const std::st
 class ChatBinding {
  public:
   // By reference: a caller that keeps both on the heap leaves no copy on its stack (E2-FIX2B).
-  ChatBinding(const ChatBindingConfig& cfg, const ChatBindingDeps& d) : cfg_(cfg), d_(d) {
+  ChatBinding(const ChatBindingConfig& cfg, const ChatBindingDeps& d) : cfg_(cfg), d_(d), provisional_(cfg.provisional) {
     if (cfg_.chatId.empty()) cfg_.chatId = cfg_.chatKey;
     who_ = nimbus::orch::principalForRole(cfg_.chatId, cfg_.role);
     channel_.send = [this](const std::string& chat, const std::string& part) {
@@ -539,6 +542,7 @@ class ChatBinding {
   }
   bool reload() {
     if (!engine_ || moved_) return !!engine_;
+    if (provisional_) return false;   // E2-Z34: the stand-in stores nothing; attach() does, under the number read
     if (!movedTo_.empty()) return storeHeldAs(movedTo_).ok();   // E2-FIX3: only into the new conversation
     if (!engine_->unloaded()) return flushedAll();   // E2-Z15: a rebuild never drops items held in RAM
     if (importPending_) {   // P3: the import first; the RAM turns follow what it stored, once, in order
@@ -585,6 +589,20 @@ class ChatBinding {
   }
   // storeHeldAs succeeded: nothing more runs on this binding.
   bool moved() const { return moved_; }
+  bool provisional() const { return provisional_; }
+  // Lane E2-Z34: the number is read now (the card answers). Its own key: the stand-in was right, the turns are
+  // stored after the conversation as after any outage (reload). Another key: they are stored there only, as the
+  // start of what follows the conversation's own turns, and this binding is done (the caller boots one on `key`).
+  bool attach(const std::string& key) {
+    if (!provisional_) return reload();
+    if (key == cfg_.chatKey) {
+      provisional_ = false;
+      return reload();
+    }
+    movedTo_ = key;
+    provisional_ = false;
+    return storeHeldAs(key).ok();
+  }
 
   // One message through the loop: a person's, or a sub-agent's report (msg.trigger AgentResult,
   // lane E2-P-SUB). The breaker admits every person's message (it holds back only turns no person
@@ -1303,7 +1321,7 @@ class ChatBinding {
         if (reporter_) (void)reporter_->tick(ev);
       };
     e.noCard = d_.noCard;
-    e.holdUnloaded = [this] { return importPending_; };
+    e.holdUnloaded = [this] { return importPending_ || provisional_; };   // E2-Z34: a stand-in runs unloaded
     if (d_.pendingSpend)
       e.pendingSpend = [this](const std::string& p, const std::string& m, const nimbus::orch::TokenUsage& u) {
         d_.pendingSpend(p, m, ledgerUsage(p, m, u));
@@ -1442,6 +1460,7 @@ class ChatBinding {
   uint32_t sameFailures_ = 0;   // the import's failures in a row with the same error and place (E2-FIX3)
   bool cardAnswered_ = false;   // the card listed /mem/tx after the import's last failure
   std::string movedTo_;         // storeHeldAs's key: the held turns go there only
+  bool provisional_ = false;    // E2-Z34: the key stands in; nothing is stored before attach()
   bool moved_ = false;          // storeHeldAs succeeded: the binding is done
   uint32_t migrationMs_ = 0;
   Status migrationStatus_;
