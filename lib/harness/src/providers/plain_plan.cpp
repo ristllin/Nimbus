@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <map>
 #include <cstring>
 #include <new>
 #include <string>
@@ -475,27 +474,33 @@ struct Builder {
   // newest view), within the caps; (ref, item) pairs, newest first (pickViews).
   std::vector<std::pair<std::string, uint32_t>> viewPick;
   std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever;   // E2-Z35: views no place could take (state d)
-  std::map<std::string, char> viewWhy;   // E2-Z35: a state-d view's reason: u unreadable, r the row's limits,
-                                         // l larger than a place, n no place in this request
+  // E2-Z35: a state-d view's reason: u unreadable, r the row's limits, l larger than a place, n no place.
+  std::vector<std::pair<std::string, char>> viewWhy;
   // E2-Z35 (ruling 138 item 1): the facts a photo's line reads: its place in its message ("k of n"), the photos each
   // turn showed at its open (TurnOpen::photos: an arrival photo the turn sent), and the views each closed turn
   // sent (its e item's "sent:p<ref>" events: every photo an answered request of the turn carried).
-  std::map<std::string, std::pair<size_t, size_t>> place;
-  std::map<std::string, std::pair<uint32_t, std::string>> stored;   // ref -> stored bytes (0: unknown), mime
+  struct PhotoFact {
+    std::string ref, mime;
+    uint16_t k = 0, n = 0;   // its place in its message
+    uint32_t bytes = 0;      // stored size (0: unknown)
+  };
+  std::vector<PhotoFact> facts;
   std::vector<std::string> viewUnread;   // picked views whose copy could not be read (their line says so)
-  std::map<uint32_t, std::vector<std::string>> openPhotos;
-  std::vector<std::pair<uint32_t, std::string>> placedViews;
+  std::vector<std::pair<uint32_t, std::string>> openSeen, placedViews;
+  const PhotoFact* fact(const std::string& ref) const {
+    for (const PhotoFact& f : facts)
+      if (f.ref == ref) return &f;
+    return nullptr;
+  }
   std::string kOfN(const std::string& ref) const {
-    const auto it = place.find(ref);
-    if (it == place.end()) return std::string();
-    return std::to_string(it->second.first) + texts::tool_results::kOf + std::to_string(it->second.second);
+    const PhotoFact* f = fact(ref);
+    return f ? std::to_string(f->k) + texts::tool_results::kOf + std::to_string(f->n) : std::string();
   }
   std::vector<uint32_t> sentKnown;   // turns whose e item says its "sent:" events are the whole truth
   // A turn closed before E2-Z35 has no "sent" record: its open's photos are taken as sent (they were in view).
   bool seenAtOpen(uint32_t turn, const std::string& ref) const {
     if (std::find(sentKnown.begin(), sentKnown.end(), turn) != sentKnown.end()) return false;
-    const auto it = openPhotos.find(turn);
-    return it != openPhotos.end() && std::find(it->second.begin(), it->second.end(), ref) != it->second.end();
+    return std::find(openSeen.begin(), openSeen.end(), std::make_pair(turn, ref)) != openSeen.end();
   }
   bool viewPlacedIn(uint32_t turn, const std::string& ref) const {
     return std::find(placedViews.begin(), placedViews.end(), std::make_pair(turn, ref)) != placedViews.end();
@@ -737,11 +742,10 @@ void photoFacts(Builder& b, tx::Item& it) {
       for (const tx::Part& p : it.parts) total += p.kind == tx::PartKind::Image;
       for (const tx::Part& p : it.parts)
         if (p.kind == tx::PartKind::Image) {
-          b.place[p.ref] = std::make_pair(++k, total);
-          b.stored[p.ref] = std::make_pair(p.bytes, p.mime);
+          b.facts.push_back(Builder::PhotoFact{p.ref, p.mime, (uint16_t)++k, (uint16_t)total, p.bytes});
         }
     } else if (it.kind == tx::ItemKind::TurnOpen) {
-      b.openPhotos[it.turn] = it.photos;
+      for (const std::string& r : it.photos) b.openSeen.emplace_back(it.turn, r);
     } else if (it.kind == tx::ItemKind::TurnEnd) {
       for (const std::string& e : it.end.events) {
         if (e.rfind("sent:", 0) == 0) b.placedViews.emplace_back(it.turn, e.substr(5));
@@ -781,8 +785,8 @@ size_t viewRealBytes(const Builder& b) {
   const SystemBlocks& sys = *b.in.system;
   size_t used = b.in.bodyCap ? b.in.bodyCap : b.f.estimate + sys.core.size() + sys.notes.size() + sys.digests.size();
   for (const std::string& ref : b.f.photos) {
-    const auto st = b.stored.find(ref);
-    used += st == b.stored.end() ? 0 : base64Of(st->second.first);
+    const Builder::PhotoFact* f = b.fact(ref);
+    used += f ? base64Of(f->bytes) : 0;
   }
   return limit > used ? limit - used : 0;
 }
@@ -790,6 +794,21 @@ size_t viewRealBytes(const Builder& b) {
 bool everPlaced(const Builder& b, const std::string& ref) {
   const TurnPhotos* tp = b.in.turnPhotos;
   return tp && std::find(tp->everPlaced.begin(), tp->everPlaced.end(), ref) != tp->everPlaced.end();
+}
+
+// The places in order: the views not placed in this turn first, then the others; newest first within each.
+void placeViews(Builder& b, const std::vector<ViewCand>& cands, size_t places, size_t realRoom) {
+  size_t bytes = 0, real = 0;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (const ViewCand& c : cands) {
+      const bool fits = c.placedBefore == (pass == 1) && b.viewPick.size() < places && bytes + c.bytes <= b.in.viewCap.bytes &&
+                        (realRoom == SIZE_MAX || real + base64Of(c.bytes) <= realRoom);
+      if (!fits) continue;
+      bytes += c.bytes;
+      real += base64Of(c.bytes);
+      b.viewPick.emplace_back(c.ref, c.idx);
+    }
+  }
 }
 
 // Before the pieces: the open turn's views that carry their photo. A view no place could take on this route (the
@@ -805,10 +824,10 @@ struct ViewCand {
 // A viewed photo's size and type: the stored ones decide, before any read (only a photo that takes a place is read,
 // attachViewed); its stored bytes count, a file id or not (the host holds them while it is carried). False: unreadable.
 bool viewedSize(const Builder& b, const std::string& ref, PhotoBytes& px) {
-  const auto st = b.stored.find(ref);
-  if (st != b.stored.end() && st->second.first && !st->second.second.empty()) {
-    px.len = st->second.first;
-    px.mime = st->second.second;
+  const Builder::PhotoFact* f = b.fact(ref);
+  if (f && f->bytes && !f->mime.empty()) {
+    px.len = f->bytes;
+    px.mime = f->mime;
     return true;
   }
   return b.in.photo && b.in.photo(ref, px).ok();
@@ -839,7 +858,7 @@ void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, 
   if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end()) return;   // in view: state c
   size_t n = 0;
   if (const char d = viewNoPlace(b, ref, places, realRoom, n)) {
-    b.viewWhy[ref] = d;
+    b.viewWhy.emplace_back(ref, d);
     b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
     return;
   }
@@ -861,16 +880,7 @@ void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
         b.viewPick.emplace_back(c.ref, c.idx);
     return;
   }
-  std::stable_partition(cands.begin(), cands.end(), [](const ViewCand& c) { return !c.placedBefore; });
-  size_t bytes = 0, real = 0;
-  for (const ViewCand& c : cands) {
-    const bool fits = b.viewPick.size() < places && bytes + c.bytes <= b.in.viewCap.bytes &&
-                      (realRoom == SIZE_MAX || real + base64Of(c.bytes) <= realRoom);
-    if (!fits) continue;
-    bytes += c.bytes;
-    real += base64Of(c.bytes);
-    b.viewPick.emplace_back(c.ref, c.idx);
-  }
+  placeViews(b, cands, places, realRoom);
 }
 
 // The photos the views hold in this request, each with its place in its message.
@@ -888,8 +898,9 @@ std::string viewNoPlaceLine(const Builder& b, const std::string& ref, const std:
                             tx::PhotoAbsent& never) {
   namespace R = texts::tool_results;
   if (absent != tx::PhotoAbsent::OverLimit) return never = absent, std::string();   // blind, refused
-  const auto w = b.viewWhy.find(ref);
-  const char why = w == b.viewWhy.end() ? 'r' : w->second;
+  char why = 'r';
+  for (const auto& w : b.viewWhy)
+    if (w.first == ref) why = w.second;
   if (why == 'u') return head + R::kViewPhotoUnread;
   if (why == 'r') return never = tx::PhotoAbsent::OverLimit, std::string();   // "over the model limit"
   if (why == 'l') return head + R::kViewTooLarge;

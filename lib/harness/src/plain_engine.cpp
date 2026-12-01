@@ -4,6 +4,7 @@
 #include "nimbus/harness/plain/engine.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -2133,13 +2134,21 @@ class TurnRun {
     return v.unresolved || orch::toolTaintRow(v.name) != nullptr || orch::toolClassRow(v.name) == nullptr;
   }
 
+  // The photo ref a view's arguments name ('"id":"p<hex>"'), else "" (a scan: no JSON reader for one field).
+  static std::string photoIdOf(const std::string& args) {
+    const size_t at = args.find("\"id\"");
+    const size_t q = at == std::string::npos ? at : args.find('"', args.find(':', at));
+    if (q == std::string::npos || q + 2 >= args.size() || args[q + 1] != 'p') return std::string();
+    size_t e = q + 2;
+    while (e < args.size() && std::isxdigit((unsigned char)args[e])) ++e;
+    return e < args.size() && args[e] == '"' && e > q + 2 ? args.substr(q + 1, e - q - 1) : std::string();
+  }
+
   PhotoView photoViewPolicy(const CallView& v) {
     PhotoView pv;
     if (v.name != "view") return pv;
-    ArduinoJson::JsonDocument doc;
-    if (deserializeJson(doc, v.args)) return pv;
-    const std::string id = doc["id"] | "";
-    if (id.size() < 2 || id[0] != 'p') return pv;
+    const std::string id = photoIdOf(v.args);
+    if (id.empty()) return pv;
     pv.ref = id;
     TurnPhotos& tp = t_.photos;
     const bool twice = tp.placementsOf(id) >= kPlacementsPerPhoto;
