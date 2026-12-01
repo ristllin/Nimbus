@@ -302,103 +302,149 @@ inline bool topFree(nimbus::orch::tx::TxFiles& card, const std::string& chat, ui
   return false;
 }
 
+// One chat's carry in progress.
+struct ChatCarry {
+  nimbus::orch::tx::TxFiles& flash;
+  nimbus::orch::tx::TxFiles& card;
+  const std::string& chat;
+  uint32_t at = 0, cursor = 0, carried = 0;
+  bool cardOwn = false, current = false;
+  CarryMark mark;
+};
+
+// Each flash folder's files, in number order; the listing stops at the first folder that cannot be read.
+inline std::vector<std::vector<std::string>> flashLists(nimbus::orch::tx::TxFiles& flash,
+                                                        const std::vector<std::pair<uint32_t, std::string>>& mine) {
+  std::vector<std::vector<std::string>> lists;
+  for (const auto& m : mine) {
+    lists.emplace_back();
+    if (!folderFiles(flash, std::string(nimbus::orch::tx::kTxRoot) + "/" + m.second, lists.back())) {
+      lists.pop_back();
+      break;
+    }
+  }
+  return lists;
+}
+
+// The flash conversations from folder `i` on that stay on flash (and the folders that could not be listed).
+inline uint32_t keptFrom(size_t folders, const std::vector<std::vector<std::string>>& lists, size_t i) {
+  uint32_t k = (uint32_t)(folders - lists.size());
+  for (; i < lists.size(); ++i) k += !lists[i].empty();
+  return k;
+}
+
+// Where flash folder `name` goes: the marker's number when the card holds its copy or part of it, else a new free
+// number, the marker written first. False: the card cannot tell, or refused.
+inline bool carryTarget(ChatCarry& c, const std::string& name, const std::string& src,
+                        const std::vector<std::string>& files, uint32_t& n, CopyState& st) {
+  n = 0;
+  st = CopyState::Empty;
+  if (c.mark.kind == 'f' && c.mark.folder == name) {   // this folder's copy a cut left
+    st = copyState(c.flash, src, files, c.card, conversationDir(c.chat, c.mark.to));
+    if (st == CopyState::Unknown) return false;
+    if (st != CopyState::Other) return n = c.mark.to, true;
+  }
+  st = CopyState::Empty;
+  if (!freeGeneration(c.card, c.chat, c.cursor, n) ||
+      !c.card.writeWhole(carryMarkPath(c.chat), "f " + name + " " + std::to_string(n) + "\n"))
+    return false;
+  c.mark.kind = 'f', c.mark.folder = name, c.mark.to = n;
+  return true;
+}
+
+enum class FolderStep : uint8_t { Next, Stop, Undropped };
+
+// One flash folder to the card, then off flash.
+inline FolderStep carryOne(ChatCarry& c, const std::string& name, const std::vector<std::string>& files, bool newest,
+                           CarryReport& r) {
+  const std::string src = std::string(nimbus::orch::tx::kTxRoot) + "/" + name;
+  uint32_t n = 0;
+  CopyState st = CopyState::Empty;
+  if (!carryTarget(c, name, src, files, n, st)) return FolderStep::Stop;
+  const std::string dst = conversationDir(c.chat, n);
+  if (st != CopyState::Whole && !copyInto(c.flash, src, files, c.card, dst, r.bytes)) {
+    if (n != c.at) uncarry(c.card, dst, files);
+    return FolderStep::Stop;
+  }
+  // The card had none of its own: the newest becomes current, its number stored BEFORE its flash copy leaves
+  // (a refused number keeps the flash copy and the owner gets the kept line).
+  if (!c.cardOwn && newest) {
+    if (!storeGeneration(c.card, c.chat, n)) {
+      if (st != CopyState::Whole) uncarry(c.card, dst, files);
+      return FolderStep::Stop;
+    }
+    c.at = n;
+  }
+  c.current = c.current || n == c.at;
+  c.cursor = std::max(c.cursor, n);
+  ++c.carried;
+  ++r.conversations;
+  // A removal that fails leaves the marker naming this folder: the next boot finds the copy whole and removes the rest.
+  return dropCarried(c.flash, src, files) ? FolderStep::Next : FolderStep::Undropped;
+}
+
+// Item 4: the card's own conversation goes above the carried ones (number 0 holds the earlier engine's rows and
+// stays: the carried ones are reached after the next /clear). True when its marker is on the card (a move that
+// fails is finished at the next boot).
+inline bool moveOwnAbove(ChatCarry& c, CarryReport& r) {
+  uint32_t to = 0;
+  if (!c.cardOwn || c.current || !c.at || !usedAbove(c.card, c.chat, c.at) || !topFree(c.card, c.chat, c.cursor, to))
+    return false;
+  if (!c.card.writeWhole(carryMarkPath(c.chat), "m " + std::to_string(c.at) + " " + std::to_string(to) + "\n"))
+    return false;
+  (void)finishMove(c.card, c.chat, c.at, to, c.at, r.bytes);   // `at` follows the number once stored
+  return true;
+}
+
 // One chat's flash conversations to the card (see the header). Returns false when one stays on flash.
-inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFiles& card, const std::string& chat,
-                      const std::vector<std::string>& folders, CarryReport& r) {
+// The chat's folders among `folders`, in number order.
+inline std::vector<std::pair<uint32_t, std::string>> chatFolders(const std::string& chat,
+                                                                  const std::vector<std::string>& folders) {
   std::vector<std::pair<uint32_t, std::string>> mine;
   for (const std::string& f : folders) {
     uint32_t n = 0;
     if (folderNumber(chat, f, n)) mine.emplace_back(n, f);
   }
   std::sort(mine.begin(), mine.end());
-  const std::string root = std::string(nimbus::orch::tx::kTxRoot) + "/";
-  std::vector<std::vector<std::string>> lists;   // each flash folder's files, in number order
-  for (const auto& m : mine) {
-    lists.emplace_back();
-    if (!folderFiles(flash, root + m.second, lists.back())) {
-      lists.pop_back();
-      break;
-    }
-  }
-  auto keptFrom = [&](size_t i) {
-    uint32_t k = (uint32_t)(mine.size() - lists.size());
-    for (; i < lists.size(); ++i) k += !lists[i].empty();
-    return k;
-  };
-  uint32_t at = 0;
-  CarryMark mark;
-  if (readGeneration(card, chat, at) == GenRead::Unknown || !readCarryMark(card, chat, mark))
-    return r.kept += keptFrom(0), false;
-  if (mark.kind == 'm') {   // a move a cut left: finished first
-    if (!finishMove(card, chat, mark.from, mark.to, at, r.bytes)) return r.kept += keptFrom(0), false;
-    mark = CarryMark{};
-  }
-  const bool cardOwn = cardHasConversation(card, chat, at);   // read once, before anything is copied
-  size_t newest = lists.size();
+  return mine;
+}
+
+// The card's number and marker of the chat, and a move a cut left finished first; false: not now.
+inline bool carryStart(ChatCarry& c, CarryReport& r) {
+  if (readGeneration(c.card, c.chat, c.at) == GenRead::Unknown || !readCarryMark(c.card, c.chat, c.mark)) return false;
+  if (c.mark.kind != 'm') return true;
+  if (!finishMove(c.card, c.chat, c.mark.from, c.mark.to, c.at, r.bytes)) return false;
+  c.mark = CarryMark{};
+  return true;
+}
+
+// What the owner's line counts for the chat, then the marker and the flash number leave.
+inline void carryEnd(ChatCarry& c, bool moving, CarryReport& r) {
+  if (c.carried && c.current) ++r.current;
+  if (c.carried && !c.current) ++r.stayed, r.unreached += usedAbove(c.card, c.chat, c.at);
+  if (c.mark.kind == 'f' && !moving) (void)c.card.remove(carryMarkPath(c.chat));
+  (void)c.flash.remove(generationPath(c.chat));
+  (void)c.flash.remove(generationPath(c.chat) + ".tmp");
+}
+
+inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFiles& card, const std::string& chat,
+                      const std::vector<std::string>& folders, CarryReport& r) {
+  const std::vector<std::pair<uint32_t, std::string>> mine = chatFolders(chat, folders);
+  const std::vector<std::vector<std::string>> lists = flashLists(flash, mine);
+  ChatCarry c{flash, card, chat};
+  if (!carryStart(c, r)) return r.kept += keptFrom(mine.size(), lists, 0), false;
+  c.cardOwn = cardHasConversation(card, chat, c.at);   // read once, before anything is copied
+  c.cursor = c.at;
+  size_t newest = lists.size(), i = 0;
   for (size_t j = 0; j < lists.size(); ++j)
     if (!lists[j].empty()) newest = j;
-  uint32_t cursor = at, carried = 0;
-  bool current = false, dropped = true;
-  size_t i = 0;
-  for (; i < lists.size(); ++i) {
-    const std::vector<std::string>& files = lists[i];
-    if (files.empty()) continue;   // nothing stored there (carried before, or never written)
-    const std::string src = root + mine[i].second;
-    uint32_t n = 0;
-    CopyState c = CopyState::Empty;
-    if (mark.kind == 'f' && mark.folder == mine[i].second) {   // this folder's copy a cut left
-      c = copyState(flash, src, files, card, conversationDir(chat, mark.to));
-      if (c == CopyState::Unknown) break;
-      if (c != CopyState::Other) n = mark.to;
-    }
-    if (!n) {
-      c = CopyState::Empty;
-      if (!freeGeneration(card, chat, cursor, n) ||
-          !card.writeWhole(carryMarkPath(chat), "f " + mine[i].second + " " + std::to_string(n) + "\n"))
-        break;
-      mark.kind = 'f', mark.folder = mine[i].second, mark.to = n;
-    }
-    const std::string dst = conversationDir(chat, n);
-    if (c != CopyState::Whole && !copyInto(flash, src, files, card, dst, r.bytes)) {
-      if (n != at) uncarry(card, dst, files);
-      break;
-    }
-    // The card had none of its own: the newest becomes current, its number stored BEFORE its flash copy leaves
-    // (a refused number keeps the flash copy and the owner gets the kept line).
-    if (!cardOwn && i == newest) {
-      if (!storeGeneration(card, chat, n)) {
-        if (c != CopyState::Whole) uncarry(card, dst, files);
-        break;
-      }
-      at = n;
-    }
-    current = current || n == at;
-    cursor = std::max(cursor, n);
-    ++carried;
-    ++r.conversations;
-    if (!dropCarried(flash, src, files)) {   // the marker still names it: the next boot removes the rest
-      ++i;
-      dropped = false;
-      break;
-    }
-  }
-  r.kept += keptFrom(i);
-  if (i < lists.size() || lists.size() < mine.size() || !dropped) return false;
-  // Item 4: the card's own conversation goes above the carried ones (number 0 holds the earlier engine's rows and
-  // stays: the carried ones are reached after the next /clear).
-  uint32_t to = 0;
-  bool moving = false;   // its marker is on the card: a failed move is finished at the next boot
-  if (cardOwn && !current && at > 0 && usedAbove(card, chat, at) && topFree(card, chat, cursor, to)) {
-    moving = card.writeWhole(carryMarkPath(chat), "m " + std::to_string(at) + " " + std::to_string(to) + "\n");
-    if (moving) (void)finishMove(card, chat, at, to, at, r.bytes);   // `at` follows the number once stored
-  }
-  if (carried) {
-    if (current) ++r.current;
-    else ++r.stayed, r.unreached += usedAbove(card, chat, at);
-  }
-  if (mark.kind == 'f' && !moving) (void)card.remove(carryMarkPath(chat));
-  (void)flash.remove(generationPath(chat));
-  (void)flash.remove(generationPath(chat) + ".tmp");
+  FolderStep step = FolderStep::Next;
+  for (; i < lists.size() && step == FolderStep::Next; ++i)
+    if (!lists[i].empty()) step = carryOne(c, mine[i].second, lists[i], i == newest, r);
+  if (step == FolderStep::Stop) --i;   // that folder stays on flash
+  r.kept += keptFrom(mine.size(), lists, i);
+  if (step != FolderStep::Next || lists.size() < mine.size()) return false;
+  carryEnd(c, moveOwnAbove(c, r), r);
   return true;
 }
 
