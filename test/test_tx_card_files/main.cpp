@@ -44,6 +44,7 @@ class FakeCard : public tx::CardOps {
   bool failListNames = false;    // every listNames() fails
   std::string failAppend;        // E2-Z24: an append to this path is refused (a short card write)
   std::string failWrite;         // E2-Z37: a whole write of this path is refused (the conversation number's temp)
+  std::string failRemove;        // E2-Z44: a removal of this path is refused once (a flash removal that fails)
 
   bool present() override { return card; }
   bool mayWrite() override { return task; }
@@ -103,6 +104,7 @@ class FakeCard : public tx::CardOps {
   }
   bool remove(const std::string& p) override {
     step();
+    if (p == failRemove) return failRemove.clear(), false;
     return files.erase(p) > 0;
   }
   bool listFiles(const std::string& dir, std::vector<std::string>& names) override {
@@ -972,6 +974,57 @@ static void test_e2z37_the_line_ending_counts_both_kinds_of_chat() {
   TEST_ASSERT_TRUE(agent::plain::carryEnding(agent::plain::CarryReport{}) == agent::plain::CarryEnding::None);
 }
 
+// E2-Z44 (review wave 6, confirmed 3): the card has its own conversation at number 3 and the flash folder's removal
+// fails once after its copy. The folder counts as kept (the owner gets the kept line, never "search reaches them"
+// while the carried copy sits above the current one); the next boot finds the copy whole, removes the rest, counts
+// it once and moves the card's own conversation above it. Red before: kept 0 and conversations 1.
+static void test_e2z44_a_failed_flash_removal_counts_as_kept() {
+  FakeCard fc, sc;
+  tx::CardTxFiles flash(fc), card(sc);
+  put(card, "web_c3", "OWN");
+  TEST_ASSERT_TRUE(agent::plain::storeGeneration(card, "web", 3));
+  put(flash, "web", "F0");
+  fc.failRemove = "/mem/tx/web/seg-000001.jsonl";
+  const agent::plain::CarryReport r = agent::plain::carryConversations(flash, card, {"web"});
+  TEST_ASSERT_EQUAL(1, (int)r.kept);
+  TEST_ASSERT_EQUAL(0, (int)r.conversations);
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
+  TEST_ASSERT_EQUAL(3, (int)g);
+  const agent::plain::CarryReport r2 = agent::plain::carryConversations(flash, card, {"web"});
+  TEST_ASSERT_EQUAL(0, (int)r2.kept);
+  TEST_ASSERT_EQUAL(1, (int)r2.conversations);
+  TEST_ASSERT_EQUAL(0, (int)r2.unreached);
+  TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
+  const auto folders = cardFolders(sc);
+  TEST_ASSERT_TRUE(unitAt(folders, "OWN") == (long)g && unitAt(folders, "F0") >= 0 && unitAt(folders, "F0") < (long)g);
+  TEST_ASSERT_FALSE(flashHolds(fc));
+  TEST_ASSERT_FALSE(sc.files.count("/mem/tx/web.carry"));
+}
+
+// E2-Z44 (review wave 6, confirmed 4): the move of the card's own conversation above the carried ones fails partway
+// (the card refuses a write: full). The move is undone: its partial copy and its marker leave, the card's own
+// conversation stays current and whole, and the carried one is reported as reached only after the next /clear.
+// Red before: the partial copy and the marker stayed.
+static void test_e2z44_a_move_that_fails_is_undone() {
+  FakeCard fc, sc;
+  tx::CardTxFiles flash(fc), card(sc);
+  put(card, "web_c1", "OWN");
+  TEST_ASSERT_TRUE(agent::plain::storeGeneration(card, "web", 1));
+  put(flash, "web", "F0");
+  sc.failAppend = "/mem/tx/web_c3/b/9.txb";   // the move goes to 3 (the carried one is 2); its last file is refused
+  const agent::plain::CarryReport r = agent::plain::carryConversations(flash, card, {"web"});
+  TEST_ASSERT_EQUAL(1, (int)r.conversations);
+  TEST_ASSERT_EQUAL(0, (int)r.kept);
+  TEST_ASSERT_EQUAL(1, (int)r.unreached);
+  for (const auto& kv : sc.files) TEST_ASSERT_TRUE_MESSAGE(kv.first.find("/web_c3/") == std::string::npos, kv.first.c_str());
+  TEST_ASSERT_FALSE(sc.files.count("/mem/tx/web.carry"));
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
+  TEST_ASSERT_EQUAL(1, (int)g);
+  TEST_ASSERT_EQUAL(1, (int)unitAt(cardFolders(sc), "OWN"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_write_creates_every_missing_folder);
@@ -995,6 +1048,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z37_the_carry_is_exactly_once_and_restartable_at_every_step);
   RUN_TEST(test_e2z37_a_failed_last_number_write_keeps_the_flash_copy);
   RUN_TEST(test_e2z37_the_line_ending_counts_both_kinds_of_chat);
+  RUN_TEST(test_e2z44_a_failed_flash_removal_counts_as_kept);
+  RUN_TEST(test_e2z44_a_move_that_fails_is_undone);
   RUN_TEST(test_a_cut_carry_leaves_no_partial_folder_and_never_puts_an_old_conversation_in_front);
   return UNITY_END();
 }
