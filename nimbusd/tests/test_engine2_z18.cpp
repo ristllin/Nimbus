@@ -300,6 +300,22 @@ void caseMemoryEditOnTheRig(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// E2-Z32 (ruling 136 item 1): the hosted request names the connectors the owner can still set up (the rig's
+// connectorSetups, bound in main.cpp as o.connectorsToAdd), on his turn.
+void caseConnectorsToAdd(ndtest::Ctx& c) {
+  std::printf("  (i) E2-Z32: connectors to set up on hosted\n");
+  const std::string dir = ndtest::scratchDir("e2z32conn");
+  Host h(dir);
+  nimbusd::Engine2Options o = h.options();
+  o.connectorsToAdd = [] { return std::vector<std::string>{"github", "linear"}; };
+  c.eq(h.start(o), "", "the host starts");
+  h.model.push(sp::say("No, but GitHub can be added as a connector."));
+  (void)h.host->say("owner", "can you reach my GitHub?", "web");
+  c.ok(has(h.model.last().body, "Assistant > Connectors): github, linear."), "the owner's request names them");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -315,6 +331,7 @@ int main() {
   caseOtherChat(c);
   caseWebSearchGate(c);
   caseScratchpad(c);
+  caseConnectorsToAdd(c);
   caseMemoryEditOnTheRig(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

@@ -1491,27 +1491,36 @@ static bool headRefusesOwnConnectors(const ProviderState& ps) {
   return ps.currentHost == "mistral" && modelRefusesBuiltinConnectors(ps.headModel);
 }
 
+namespace {
+// A keyed provider could run a connector attachable to `providers`.
+bool keyedFor(const ProviderState& ps, const char* providers) {
+  const std::string p(providers);
+  return (ps.openaiKeyed && p.find("openai") != std::string::npos) ||
+         (ps.anthropicKeyed && p.find("anthropic") != std::string::npos) ||
+         (ps.mistralKeyed && p.find("mistral") != std::string::npos);
+}
+// Whether the owner has catalog connector `id` (`have`) and whether one of them is on (`en`).
+void connectorHeld(const std::vector<ConnectorInfo>& cs, const std::string& id, bool& have, bool& en) {
+  have = en = false;
+  for (const ConnectorInfo& c : cs)
+    if (canonicalConnectorId(c.type.empty() ? c.name : c.type) == id || canonicalConnectorId(c.name) == id) {
+      have = true;
+      en = en || c.enabled;
+    }
+}
+}  // namespace
+
 std::vector<ConnectorSetup> connectorSetups(const std::vector<ConnectorInfo>& cs, const ProviderState& ps) {
   int kn = 0;
   const KnownConnector* kk = knownConnectors(kn);
-  auto keyedFor = [&](const char* providers) {
-    const std::string p(providers);
-    return (ps.openaiKeyed && p.find("openai") != std::string::npos) ||
-           (ps.anthropicKeyed && p.find("anthropic") != std::string::npos) ||
-           (ps.mistralKeyed && p.find("mistral") != std::string::npos);
-  };
   std::vector<ConnectorSetup> out;
   for (int i = 0; i < kn; i++) {
     const std::string id = kk[i].id;
-    if (id == "document_library") continue;   // needs library-id plumbing
-    if (id == "code_interpreter") continue;   // the Code sandbox switch, not a card
-    if (!keyedFor(kk[i].providers)) continue; // no keyed provider can run it
+    // document_library needs library-id plumbing; code_interpreter is the Code sandbox switch, not a card; a
+    // connector no keyed provider can run is never promised.
+    if (id == "document_library" || id == "code_interpreter" || !keyedFor(ps, kk[i].providers)) continue;
     bool have = false, en = false;
-    for (const ConnectorInfo& c : cs)
-      if (canonicalConnectorId(c.type.empty() ? c.name : c.type) == id || canonicalConnectorId(c.name) == id) {
-        have = true;
-        en = en || c.enabled;
-      }
+    connectorHeld(cs, id, have, en);
     if (have && en) continue;
     ConnectorSetup s;
     s.id = id;

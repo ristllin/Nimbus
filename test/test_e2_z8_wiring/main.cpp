@@ -326,6 +326,14 @@ void test_z24_the_flash_lines_are_true() {
                "r.current ? kFlashCarriedNewest : kFlashCarriedOwn", "bulk != bulkSeen ? kFlashTierBulkLine"});
 }
 
+// E2-Z32 (ruling 136 item 1): the device and the daemon bind the connectors to set up (behaviour: test_plain_request,
+// nimbusd test_engine2_z18 (i)).
+void test_z32_connectors_to_add_are_bound() {
+  pins(kSeam, {"d.connectorsToAdd = [] { return connectors::notSetUp(); };"});
+  pins("nimbusd/src/main.cpp", {"o.connectorsToAdd = [&rig] { return rig.connectorsToAdd(); };"});
+  pins("nimbusd/src/engine2_host.h", {"d.connectorsToAdd = o_.connectorsToAdd;"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -353,5 +361,6 @@ int main(int, char**) {
   RUN_TEST(test_z17_b2_b5_erase_refusal_and_the_no_card_photo);
   RUN_TEST(test_z22_the_stores_rows_are_built_psram_first);
   RUN_TEST(test_z24_the_flash_lines_are_true);
+  RUN_TEST(test_z32_connectors_to_add_are_bound);
   return UNITY_END();
 }
