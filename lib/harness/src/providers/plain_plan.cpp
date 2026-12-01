@@ -796,21 +796,6 @@ bool everPlaced(const Builder& b, const std::string& ref) {
   return tp && std::find(tp->everPlaced.begin(), tp->everPlaced.end(), ref) != tp->everPlaced.end();
 }
 
-// The places in order: the views not placed in this turn first, then the others; newest first within each.
-void placeViews(Builder& b, const std::vector<ViewCand>& cands, size_t places, size_t realRoom) {
-  size_t bytes = 0, real = 0;
-  for (int pass = 0; pass < 2; ++pass) {
-    for (const ViewCand& c : cands) {
-      const bool fits = c.placedBefore == (pass == 1) && b.viewPick.size() < places && bytes + c.bytes <= b.in.viewCap.bytes &&
-                        (realRoom == SIZE_MAX || real + base64Of(c.bytes) <= realRoom);
-      if (!fits) continue;
-      bytes += c.bytes;
-      real += base64Of(c.bytes);
-      b.viewPick.emplace_back(c.ref, c.idx);
-    }
-  }
-}
-
 // Before the pieces: the open turn's views that carry their photo. A view no place could take on this route (the
 // hook cannot give it, the row does not take it, larger than the view bytes by itself, no view place at all) is
 // state d; one the request carries as its message's photo takes no place (state c).
@@ -863,6 +848,21 @@ void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, 
     return;
   }
   cands.push_back(ViewCand{ref, idx, n, everPlaced(b, ref)});
+}
+
+// The places in order: the views not placed in this turn first, then the others; newest first within each.
+void placeViews(Builder& b, const std::vector<ViewCand>& cands, size_t places, size_t realRoom) {
+  size_t bytes = 0, real = 0;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (const ViewCand& c : cands) {
+      const bool fits = c.placedBefore == (pass == 1) && b.viewPick.size() < places && bytes + c.bytes <= b.in.viewCap.bytes &&
+                        (realRoom == SIZE_MAX || real + base64Of(c.bytes) <= realRoom);
+      if (!fits) continue;
+      bytes += c.bytes;
+      real += base64Of(c.bytes);
+      b.viewPick.emplace_back(c.ref, c.idx);
+    }
+  }
 }
 
 // Before the pieces: the open turn's views that carry their photo, not placed in this turn first, then newest, within
