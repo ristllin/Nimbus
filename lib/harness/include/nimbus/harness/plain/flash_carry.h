@@ -270,7 +270,10 @@ inline bool finishMove(nimbus::orch::tx::TxFiles& card, const std::string& chat,
     if (c == CopyState::Unknown) return false;
     if (at == from && c != CopyState::Other) {   // the number has not moved: finish the copy, move it, drop the old
       // copyInto also when whole: the head (compared by presence) is copied again, so a pin set since is kept.
-      if (!copyInto(card, a, files, card, b, bytes)) return false;
+      if (!copyInto(card, a, files, card, b, bytes)) {   // E2-Z44: a full card: the move is undone, own stays
+        uncarry(card, b, files);
+        return card.remove(carryMarkPath(chat)), false;
+      }
       if (!storeGeneration(card, chat, to)) return false;
       at = to;
       if (!dropCovered(card, chat, from, to)) return false;
@@ -342,8 +345,8 @@ NIMBUS_CARRY_STEP bool carryTarget(ChatCarry& c, const std::string& name, const 
 enum class FolderStep : uint8_t { Next, Stop, Undropped };
 
 // One flash folder to the card, then off flash.
-NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, const std::vector<std::string>& files, bool newest,
-                           CarryReport& r) {
+NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, uint32_t flashN,
+                                      const std::vector<std::string>& files, bool newest, CarryReport& r) {
   const std::string src = std::string(nimbus::orch::tx::kTxRoot) + "/" + name;
   uint32_t n = 0;
   CopyState st = CopyState::Empty;
@@ -355,8 +358,11 @@ NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, con
   }
   // The card had none of its own: the newest becomes current, its number stored BEFORE its flash copy leaves
   // (a refused number keeps the flash copy and the owner gets the kept line).
+  // E2-Z44: it holds ids in flash numbering (c<g>r<q>, g below its flash number): its note names that number, so
+  // such an id is refused there, never opened in another conversation (plain_history.cpp).
   if (!c.cardOwn && newest) {
-    if (!storeGeneration(c.card, c.chat, n)) {
+    if ((flashN && !c.card.writeWhole(dst + "/" + kFlashNumberName, std::to_string(flashN) + "\n")) ||
+        !storeGeneration(c.card, c.chat, n)) {
       if (st != CopyState::Whole) uncarry(c.card, dst, files);
       return FolderStep::Stop;
     }
@@ -364,10 +370,12 @@ NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, con
   }
   c.current = c.current || n == c.at;
   c.cursor = std::max(c.cursor, n);
+  // A removal that fails leaves the marker naming this folder: it counts as kept (E2-Z44), and the next boot finds
+  // the copy whole, removes the rest and counts it once.
+  if (!dropCarried(c.flash, src, files)) return FolderStep::Undropped;
   ++c.carried;
   ++r.conversations;
-  // A removal that fails leaves the marker naming this folder: the next boot finds the copy whole and removes the rest.
-  return dropCarried(c.flash, src, files) ? FolderStep::Next : FolderStep::Undropped;
+  return FolderStep::Next;
 }
 
 // Item 4: the card's own conversation goes above the carried ones (number 0 holds the earlier engine's rows and
@@ -427,8 +435,8 @@ inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFile
     if (!lists[j].empty()) newest = j;
   FolderStep step = FolderStep::Next;
   for (; i < lists.size() && step == FolderStep::Next; ++i)
-    if (!lists[i].empty()) step = carryOne(c, mine[i].second, lists[i], i == newest, r);
-  if (step == FolderStep::Stop) --i;   // that folder stays on flash
+    if (!lists[i].empty()) step = carryOne(c, mine[i].second, mine[i].first, lists[i], i == newest, r);
+  if (step != FolderStep::Next) --i;   // that folder stays on flash (or part of it: E2-Z44)
   r.kept += keptFrom(mine.size(), lists, i);
   if (step != FolderStep::Next || lists.size() < mine.size()) return false;
   carryEnd(c, moveOwnAbove(c, r), r);
