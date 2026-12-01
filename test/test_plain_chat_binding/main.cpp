@@ -4227,6 +4227,53 @@ static void test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note()
   }
 }
 
+// E2-Z52 (fix verification, confirmed 1 and 2). (1) The number-unread lines hold only while the card answers when the
+// line is chosen: the device sets the flag each time (false while the card does not answer), and the binding's lines
+// go back to "kept in memory only until the card is back" and the waiting line. (2) The web page's Clear runs the
+// held step first, as a message does, so a stand-in whose number reads goes to its own conversation before the new
+// number is taken (source pins: the device code has no host harness).
+static void test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear_attaches_first() {
+  nimbus::card::resetForTest();
+  Device dev;
+  s_busClock = &dev.ms;
+  dev.card.viaLatch = true;
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", "1001").ok());
+  dev.binding.reset();
+  nimbus::card::setInject(nimbus::card::Inject::Stall);
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(plain::readGeneration(dev.files, "1001", g) == plain::GenRead::Unknown);
+  dev.moreCfg = [](plain::ChatBindingConfig& c) { c.provisional = true; };
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", "1001").ok());
+  dev.moreCfg = nullptr;
+  dev.binding->numberUnread(true);
+  TEST_ASSERT_EQUAL_STRING(plain::kHeldNumberUnreadLine, dev.binding->elsewhereLine());
+  dev.binding->numberUnread(false);   // the card stopped answering again
+  TEST_ASSERT_EQUAL_STRING(plain::kHeldWaitingLine, dev.binding->elsewhereLine());
+  dev.sent.clear();
+  dev.model.push(sp::say("Kept."));
+  TEST_ASSERT_TRUE(dev.say("one more").ok());
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::kNotLoadedLine));
+  TEST_ASSERT_EQUAL(0, sentWith(dev.sent, plain::kNumberUnreadLine));
+  s_busClock = nullptr;
+  nimbus::card::resetForTest();
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  const size_t asf = src.find("void attachStandInFor(const String& chatId) {");
+  TEST_ASSERT_TRUE(src.find("if (!txdev::cardUsable()) return s_chat->numberUnread(false);", asf) < src.find("\n}\n", asf));
+  TEST_ASSERT_TRUE(src.find("s_chat->numberUnread(key.empty());", asf) < src.find("\n}\n", asf));
+  const size_t fh = src.find("void flushHeldItems(bool now");
+  TEST_ASSERT_TRUE(src.find("if (s_chat->provisional()) s_chat->numberUnread(false);", fh) < src.find("\n}\n", fh));
+  const size_t cc = src.find("bool clearChat(const String& chatId, String& why) {");
+  const size_t flushAt = src.find("if (txdev::cardUsable()) flushHeldItems(/*now=*/true);", cc);
+  TEST_ASSERT_TRUE(flushAt < src.find("const bool standIn = held && held->provisional();", cc));
+  TEST_ASSERT_TRUE(flushAt < src.find("plain::ChatBinding* held = s_chat", cc));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
@@ -4337,6 +4384,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z34_a_first_message_before_the_number_is_read_is_answered_and_stored_where_it_belongs);
   RUN_TEST(test_e2z34_a_card_that_never_answers_keeps_the_stand_in_turns_in_memory_only);
   RUN_TEST(test_e2z40_a_stand_in_whose_number_stays_unreadable_gets_out_with_clear);
+  RUN_TEST(test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear_attaches_first);
   RUN_TEST(test_z30_a_flagged_true_claim_goes_out_as_written);
   RUN_TEST(test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth);
   RUN_TEST(test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed);
