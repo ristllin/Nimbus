@@ -440,40 +440,47 @@ class Engine2Host {
   // A head model the owner changed since boot boots the chat again over its stored transcript, so the
   // budget and the compaction marks are the new head's; a model engine 2 cannot run is said in one line.
   // Lane E2-P-HOST2: a chat whose person is not the owner (roleOf) runs in a conversation of its own.
-  PlainTurn say(const std::string& chat, const std::string& text, const char* ch) {
+  // Lane E2-Z46: a photo message's intake (the channel's offer: each photo kept, its row written, the set in the
+  // shared slot) runs here, where the turn is really taken: with "e2" when an engine-2 turn takes it, untagged when
+  // a device line answers it (not started, paused, held), so engine 2's import brings that one in once. It answers
+  // the routed text. Null: no photos.
+  using PhotoOffer = std::function<std::string(const std::string& rowTags)>;
+  PlainTurn say(const std::string& chat, const std::string& text, const char* ch, const PhotoOffer& offer = nullptr) {
     importRules();   // lane E2-Z2 (G02): a rule saved since (the Rules page, /prefs, a rail) reaches this turn
     const nimbus::orch::Role role = roleOf(chat);
-    if (role == nimbus::orch::Role::Admin && !ownerOnModel(chat)) {
+    const auto untaken = [&](const char* stated) {
+      if (offer) (void)offer(std::string());
       PlainTurn t;
-      t.stated = "plain-rig:failed:head";
+      t.stated = stated;
       return t;
-    }
+    };
+    if (role == nimbus::orch::Role::Admin && !ownerOnModel(chat)) return untaken("plain-rig:failed:head");
     if (paused()) {   // fail closed: no head or summarizer request past the ceiling, on any channel
       if (o_.deliver) o_.deliver(chat, kPausedLine);
-      PlainTurn t;
-      t.stated = "plain-rig:paused";
-      return t;
+      return untaken("plain-rig:paused");
     }
     std::string line = kNoStartLine;
     plain::ChatBinding* b = role == nimbus::orch::Role::Admin ? binding_.get() : memberFor(chat, role, line);
     if (!b) {
-      PlainTurn t;
-      t.stated = "plain-rig:not-booted";
       if (o_.deliver) o_.deliver(chat, line);
-      return t;
+      return untaken("plain-rig:not-booted");
     }
     // Lane E2-REP3: the provider park (the device's gateMessage): a refused key or credit holds the head; the
     // person gets engine 1's notice, then its short answer, then silence, and the message is left to the import.
     const plain::MessageGate gate = plain::gateMessage(gateDeps(), chat, text, /*personWrote=*/true);
-    if (gate.verdict == plain::GateVerdict::Held) return heldByPark(chat, text, gate);
+    if (gate.verdict == plain::GateVerdict::Held) {   // E2-Z46: its photo rows untagged, its text row as typed
+      if (offer) (void)offer(std::string());
+      return heldByPark(chat, text, gate);
+    }
+    const std::string routed = offer ? offer("e2") : text;
     plain::ChatMessage msg;
     msg.ch = ch;
     msg.tzMinutes = tzNow();
     msg.probe = gate.probe;
     msg.standIn = gate.verdict == plain::GateVerdict::StandIn;   // lane E2-Z2 (G01): start on the fall-back
-    takeMessage(chat, text, msg);
+    takeMessage(chat, routed, msg);
     PlainTurn t = runTurn(*b, chat, msg);
-    if (msg.standIn && t.status.err == nimbus::orch::tx::Err::Busy) return heldAfterAll(chat, text);   // G01
+    if (msg.standIn && t.status.err == nimbus::orch::tx::Err::Busy) return heldAfterAll(chat, routed);   // G01
     if (gate.probe && !t.status.ok() && t.out.headRequests == 0)   // the re-check sent nothing: it goes back
       nimbus::orch::providerPark().releaseProbe(head_.slot.provider.c_str());
     dropPhotos();
@@ -484,7 +491,7 @@ class Engine2Host {
   // The message's photos and its row (lane E2-Z2: out of say for its size). The device's photo path
   // (orchestrator_plain.cpp): parts for every photo, and for a head that cannot see, each one's description and the
   // text without the "attached" words. The way back: the person's message in engine 1's day stream (a photo
-  // message has its row already, written by the channel's offer), tagged e2 so engine 2's own import never takes it.
+  // message has its rows already, written by the offer in say, tagged e2 so engine 2's own import never takes them).
   void takeMessage(const std::string& chat, const std::string& text, plain::ChatMessage& msg) {
     photoSet_ = nimbus::orch::takeTurnImages(chat, text);
     msg.photosBlind = photoSet_ && !nimbus::orch::headTakesImages(head_.upstream, head_.bare);

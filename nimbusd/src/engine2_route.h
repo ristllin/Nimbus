@@ -95,8 +95,11 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
       (void)host.say(chat, text, ch);
       return;
     }
-    // E2-P-PHOTO: the photos as engine 1's channel offers them (kept, rows written), taken by engine 2.
-    (void)host.say(chat, rig.offerPhotoTurn(chat, text, photos), ch);
+    // E2-P-PHOTO: the photos as engine 1's channel offers them (kept, rows written), taken by engine 2. Lane E2-Z46:
+    // the offer runs inside say, where the turn is taken, and its rows carry "e2" when an engine-2 turn takes them.
+    (void)host.say(chat, text, ch, [&rig, &chat, &text, &photos](const std::string& tags) {
+      return rig.offerPhotoTurn(chat, text, photos, tags);
+    });
     nimbus::orch::dropTurnImages();   // a set the turn never took
   };
   r.idle = [&host](bool waiting) { return host.idle(waiting); };

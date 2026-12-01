@@ -469,8 +469,10 @@ class NimbusdRig {
   // Lane E2-P-PHOTO: engine 2's photo turn: the same offer sayWithPhotos makes (each photo kept by its
   // hash in photoDir(), its row written, the set in the shared slot), and the routed text engine 2
   // takes the set with. The caller drops an untaken set (orch::dropTurnImages) after its turn.
-  std::string offerPhotoTurn(const std::string& chatId, const std::string& text, const std::vector<PhotoIn>& photos) {
-    return photos_->offerTurn(chatId, "Owner", text, photos);
+  // Lane E2-Z46: `rowTags` on each photo row ("e2" when an engine-2 turn takes the message; "" otherwise).
+  std::string offerPhotoTurn(const std::string& chatId, const std::string& text, const std::vector<PhotoIn>& photos,
+                             const std::string& rowTags = std::string()) {
+    return photos_->offerTurn(chatId, "Owner", text, photos, rowTags);
   }
   std::string photoDir() { return memDir() + "/photos"; }
 
@@ -2218,7 +2220,7 @@ class NimbusdRig {
   }
   HostedPhotos::Hooks photoHooks() {
     HostedPhotos::Hooks h;
-    h.captureRow = [this](const std::string& c, const std::string& t, const std::string& blob) {
+    h.captureRow = [this](const std::string& c, const std::string& t, const std::string& blob, const std::string& tags) {
       char id[16];
       snprintf(id, sizeof id, "m%08x", (unsigned)(++epiSeq_));
       orch::EpisodicMessage m;
@@ -2228,6 +2230,7 @@ class NimbusdRig {
       m.role = "user";
       m.text = t;
       m.blobPath = blob;
+      m.tags = tags;   // lane E2-Z46: "e2" on engine 2's own photo rows; "" as before for engine 1
       m.tsHours = nowHours();
       epi_->addMessage(m);
     };
