@@ -4021,6 +4021,20 @@ static void test_e2z34_a_first_message_before_the_number_is_read_is_answered_and
   TEST_ASSERT_EQUAL(1, count(body, "my cat is called Biscuit"));
   s_busClock = nullptr;
   nimbus::card::resetForTest();
+  // The device takes these paths (source pin: device-only code): a chat boots on a stand-in when the card cannot
+  // tell its number, and the poll task's held step attaches it once the number reads.
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  TEST_ASSERT_TRUE(has(src, "cfg.chatKey = txKeyFor(chatId, &cfg.provisional);"));
+  const size_t flush = src.find("void flushHeldItems() {");
+  TEST_ASSERT_TRUE(flush != std::string::npos && src.find("if (attachStandIn(key)) return;", flush) < src.find("\n}\n", flush));
+  const size_t a = src.find("attachStandInFor(chatId);"), r = src.find("plain::ChatBinding* resident = residentFor(chatId, head, role, keep);");
+  TEST_ASSERT_TRUE(a != std::string::npos && r != std::string::npos && a < r);
 }
 
 // E2-Z34 item 1, the card never answers in this boot: every message is answered from memory with the true line,

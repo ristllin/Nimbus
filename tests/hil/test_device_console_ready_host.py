@@ -61,7 +61,7 @@ def test_a_stray_line_is_skipped_and_kept_for_the_next_reader():
     hung, ok = run_with_watchdog(lambda: d.wait_console_ready(timeout=8.0), 15)
     assert not hung, "wait_console_ready looped on a stray line"
     assert ok is True
-    assert d._pushback == ["boot: stray line"]   # replayed once, in order, for the next reader
+    assert d._pushback == ["boot: stray line"]  # replayed once, in order, for the next reader
 
 
 def test_no_pong_ends_at_the_deadline():

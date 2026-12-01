@@ -700,13 +700,20 @@ static void test_e2z27_the_conversation_numbers_are_read_after_the_carry() {
   TEST_ASSERT_TRUE(carry != std::string::npos);
   TEST_ASSERT_TRUE(src.find("s_gens.clear();", carry) != std::string::npos);
   TEST_ASSERT_TRUE(src.find("s_gens.clear();", carry) < src.find("\n}\n", carry));   // inside carryFlashOnce
-  int sites = 0;
+  // E2-Z34: one more read in begin(), before the poll task runs any carry: the carry drops that copy.
+  const size_t beginAt = src.find("void begin(HeavyFabric*"), beginEnd = src.find("\n}\n", beginAt);
+  int sites = 0, inBegin = 0;
   for (size_t at = src.find("primeGenerations();"); at != std::string::npos; at = src.find("primeGenerations();", at + 1)) {
+    if (at > beginAt && at < beginEnd) {
+      ++inBegin;
+      continue;
+    }
     const size_t before = src.rfind("carryFlashOnce();", at);
     TEST_ASSERT_TRUE_MESSAGE(before != std::string::npos && at - before < 120, "a read of the numbers before the carry");
     ++sites;
   }
   TEST_ASSERT_EQUAL(2, sites);
+  TEST_ASSERT_EQUAL(1, inBegin);
 }
 
 // ---- E2-Z37 (review items 5 and 6): the carry is exactly once and restartable at every step ----------------------

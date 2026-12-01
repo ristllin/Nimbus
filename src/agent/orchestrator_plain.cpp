@@ -362,11 +362,19 @@ nimbus::orch::tx::CardTxFiles& txFiles() { return txdev::flashThisBoot() ? txdev
 bool noTier() { return txdev::flashThisBoot() && !flashMounted(); }   // neither: RAM only, by design
 
 // The chat's generation; false when the card could not tell.
-bool generationOf(const String& chatId, uint32_t& g) {
+// E2-Z34 (board eleven A1): `standIn` asks for a stand-in when the card does not answer: the message is never
+// refused for a moment's outage; its turn runs on the bare key, held in memory (ChatBindingConfig::provisional),
+// and is stored under the number read once the card answers (attachStandIn). Not cached: read again each time.
+bool generationOf(const String& chatId, uint32_t& g, bool* standIn = nullptr) {
   g = 0;
   if (s_gens.known(chatId.c_str(), g)) return true;
   if (!noTier()) {
     const plain::GenRead r = plain::readGeneration(txFiles(), chatId.c_str(), g);
+    if (r == plain::GenRead::Unknown && standIn && !txdev::flashThisBoot() && !txdev::cardUsable()) {
+      alogf("e2: the conversation number of chat %s waits for the card: the turn runs held in memory", chatId.c_str());
+      g = 0;
+      return *standIn = true;
+    }
     if (r == plain::GenRead::Unknown) {
       alogf("e2: the conversation number of chat %s could not be read: tried again with the next message", chatId.c_str());
       s_noStartWhy = kNumberUnreadLine;
@@ -387,9 +395,9 @@ void primeGenerations() {
 }
 
 // The chat's transcript key; "" when its generation could not be read.
-std::string txKeyFor(const String& chatId) {
+std::string txKeyFor(const String& chatId, bool* standIn = nullptr) {
   uint32_t g = 0;
-  if (!generationOf(chatId, g)) return std::string();
+  if (!generationOf(chatId, g, standIn)) return std::string();
   return g ? std::string(chatId.c_str()) + "_c" + std::to_string(g) : std::string(chatId.c_str());
 }
 
@@ -714,6 +722,16 @@ plain::ChatBinding* noTierResident(const String& chatId, bool same, bool& keep) 
   return s_chat.get();
 }
 
+bool attachStandIn(const std::string& key);   // E2-Z34, below (the held mark)
+
+// E2-Z34: before a turn of the chat whose resident binding is a stand-in: its number, if the card tells it now,
+// and its held turns stored there (a binding on another key is dropped, and the chat boots on the right one).
+void attachStandInFor(const String& chatId) {
+  if (!s_chat || !s_chat->provisional() || s_chat->config().chatId != chatId.c_str()) return;
+  const std::string key = txKeyFor(chatId);
+  if (!key.empty()) (void)attachStandIn(key);
+}
+
 plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& head, nimbus::orch::Role role, bool& keep) {
   keep = false;
   if (!s_chat) return nullptr;
@@ -905,6 +923,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   if (!headNow(set, head)) return nullptr;
   const std::string provider = head.provider, model = head.model;
   bool keep = false;
+  attachStandInFor(chatId);   // E2-Z34: a stand-in goes to its conversation once the number reads
   plain::ChatBinding* resident = residentFor(chatId, head, role, keep);
   if (keep) return resident;
   // The binding's parts on the heap, off the tg_poll stack: a routine fire boots a chat from deep in
@@ -916,7 +935,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   std::unique_ptr<Parts> parts(new (std::nothrow) Parts());
   if (!parts) return nullptr;
   plain::ChatBindingConfig& cfg = parts->cfg;
-  cfg.chatKey = txKeyFor(chatId);
+  cfg.chatKey = txKeyFor(chatId, &cfg.provisional);   // E2-Z34: a stand-in while the card does not answer
   cfg.chatId = chatId.c_str();
   plain::useSlot(head, cfg);
   cfg.summarizers = summarizerLadder(provider, set);
@@ -1098,6 +1117,22 @@ void noteHeld(plain::ChatBinding& b) {
   alogf("e2: %u item(s) of %s held for the card", (unsigned)e->heldItems(), b.config().chatId.c_str());
 }
 
+// E2-Z34: the resident stand-in (it booted while the card could not tell the number) once the number reads:
+// its turns are stored in their conversation (ChatBinding::attach). True: they went to another conversation and
+// the binding was dropped, so the caller boots one on `key`. False: the same key (stored as after an outage), not
+// a stand-in, or the card refused (still held, tried again).
+bool attachStandIn(const std::string& key) {
+  if (!s_chat || !s_chat->provisional()) return false;
+  const std::string chat = s_chat->config().chatId;
+  const bool ok = s_chat->attach(key);
+  alogf("e2: the turns of %s held while the card did not answer: %s conversation %s", chat.c_str(),
+        ok ? "stored in" : "wait for", key.c_str());
+  if (!s_chat->moved()) return false;
+  plain::markHeld(s_heldMark, s_bootId, chat, false);
+  s_chat.reset();
+  return true;
+}
+
 // Between turns, every 5 s while items are held: the card takes them now if it will.
 void flushHeldItems() {
   if (!s_chat || s_inTurn.load(std::memory_order_relaxed)) return;
@@ -1110,6 +1145,11 @@ void flushHeldItems() {
     bool stored = false;
     {
       PsramFirstScope psramFirst;
+      if (s_chat->provisional()) {   // E2-Z34: the number first, then its conversation
+        const std::string key = txKeyFor(String(s_chat->config().chatId.c_str()));
+        if (key.empty()) return;
+        if (attachStandIn(key)) return;
+      }
       stored = s_chat->reload();
     }
     if (!stored) return;
@@ -2711,6 +2751,10 @@ void begin(HeavyFabric* fabric, const Sinks& sinks) {
   hlog::setSink([](const char* line) { alog(line); });
   nimbus::crash::ownerTurnsResumed();   // E2-FIX12: a person's cut turn is this engine's to answer
   s_begun = true;
+  // E2-Z34: the conversation numbers as early as the card allows, before the poll task starts (its first pass
+  // waits for the first long poll, 20 to 38 s on the board). A carry at the first pass drops this copy and the
+  // pass reads it again (carryFlashOnce). Not the fix for a card that stops before this: the stand-in is.
+  primeGenerations();
   alog("orchestrator: engine 2 ready (Claude heads)");
 }
 
