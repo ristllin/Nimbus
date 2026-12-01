@@ -454,17 +454,9 @@ class Engine2Host {
       t.stated = stated;
       return t;
     };
-    if (role == nimbus::orch::Role::Admin && !ownerOnModel(chat)) return untaken("plain-rig:failed:head");
-    if (paused()) {   // fail closed: no head or summarizer request past the ceiling, on any channel
-      if (o_.deliver) o_.deliver(chat, kPausedLine);
-      return untaken("plain-rig:paused");
-    }
-    std::string line = kNoStartLine;
-    plain::ChatBinding* b = role == nimbus::orch::Role::Admin ? binding_.get() : memberFor(chat, role, line);
-    if (!b) {
-      if (o_.deliver) o_.deliver(chat, line);
-      return untaken("plain-rig:not-booted");
-    }
+    const char* stated = "";
+    plain::ChatBinding* b = sayBinding(chat, role, stated);
+    if (!b) return untaken(stated);
     // Lane E2-REP3: the provider park (the device's gateMessage): a refused key or credit holds the head; the
     // person gets engine 1's notice, then its short answer, then silence, and the message is left to the import.
     const plain::MessageGate gate = plain::gateMessage(gateDeps(), chat, text, /*personWrote=*/true);
@@ -486,6 +478,27 @@ class Engine2Host {
     dropPhotos();
     tellSkillsLeftOut(chat);
     return t;
+  }
+
+  // The binding a person's message runs on, or null with why not (`stated`) and the person told: the head could not
+  // start, paid calls are paused, the chat could not start (lane E2-Z46: out of say for its size).
+  plain::ChatBinding* sayBinding(const std::string& chat, nimbus::orch::Role role, const char*& stated) {
+    if (role == nimbus::orch::Role::Admin && !ownerOnModel(chat)) {
+      stated = "plain-rig:failed:head";
+      return nullptr;
+    }
+    if (paused()) {   // fail closed: no head or summarizer request past the ceiling, on any channel
+      if (o_.deliver) o_.deliver(chat, kPausedLine);
+      stated = "plain-rig:paused";
+      return nullptr;
+    }
+    std::string line = kNoStartLine;
+    plain::ChatBinding* b = role == nimbus::orch::Role::Admin ? binding_.get() : memberFor(chat, role, line);
+    if (!b) {
+      if (o_.deliver) o_.deliver(chat, line);
+      stated = "plain-rig:not-booted";
+    }
+    return b;
   }
 
   // The message's photos and its row (lane E2-Z2: out of say for its size). The device's photo path
