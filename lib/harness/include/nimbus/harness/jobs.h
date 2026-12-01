@@ -269,6 +269,9 @@ class JobEngine {
     // Lane E2-Z38 (engine 2; null on engine 1): true while parked results wait (quiet hours). No synthesis and no
     // raw fallback runs meanwhile and the stuck clock does not run; once it is false the pump takes them up.
     std::function<bool()> holdReports;
+    // Lane E2-Z41 (ruling 139 item 2): the hold applies to a routine's spawns only (hosted: v5.2.0 delivered an
+    // attended spawn's report at once; only a routine's waits with the routine's own note). The device: false.
+    bool holdRoutineOnly = false;
     // Engine 2 (lane E2-P-SUB2): every finished or failed job comes back as its own report turn.
     // A failure is parked like a result (never a bare line), the finished ring marks each parked
     // result unreported until markReported, and the first pump after a boot parks again the
@@ -324,8 +327,14 @@ class JobEngine {
   // E2-Z7: engine 2's report mode off (reportTurns, readDoc, persistResult), for a host that falls back to
   // engine 1 after its job engine was built for engine 2 (NimbusdRig::refuseEngine2), before the first pump.
   // Lane E2-Z38: the quiet-hours hold of Deps::holdReports, set by a host after it built the engine.
-  void setHoldReports(std::function<bool()> hold) { d_.holdReports = std::move(hold); }
+  void setHoldReports(std::function<bool()> hold, bool routineOnly = false) {
+    d_.holdReports = std::move(hold);
+    d_.holdRoutineOnly = routineOnly;
+  }
+  // Lane E2-Z41 (review wave 6, finding 14): dropReportTurns also clears the quiet-hours hold, so engine 1 keeps
+  // none (its v5.2.0 behaviour on hosted).
   void dropReportTurns() {
+    d_.holdReports = nullptr;
     d_.reportTurns = false;
     d_.readDoc = nullptr;
     d_.persistResult = nullptr;
@@ -392,8 +401,13 @@ class JobEngine {
     std::string chatId;    // the chat that started it ("" = the device's own)
     bool byOwner = true;   // that chat is the owner's (principalFor)
     uint32_t run = 0;      // the run its job counted against (RB-Q2a; 0 after a restart)
+    bool routine = false;  // lane E2-Z41: a routine's own turn started it (RAM; false after a restart)
     std::vector<std::string> saved;   // the files the device saved for it ("p/n")
   };
+  // Lane E2-Z41: is this parked result held now? The hold applies (to a routine's only, when so set) and lapses
+  // when the ring of finished jobs could no longer keep another waiting report (review wave 6, finding 9).
+  bool reportHeld(const FreshResult& f) const;
+
   // Whose parked results a turn reads (CUM-830): the owner's turns read every result
   // a sub-agent started for the owner brought back (one person across channels), a
   // member's or a guest's turn only its own chat's. A member's result never folds
@@ -536,6 +550,7 @@ class JobEngine {
     bool unattended = false;   // started by a turn nobody is writing (SpawnOrigin)
     bool connectors = false;   // ...with the owner's routine switch on
     uint32_t run = 0;          // its run (SpawnOrigin::run)
+    bool routine = false;      // lane E2-Z41: a routine's own turn started it (unattended, not a report wave)
   };
   bool runAdmits(const std::string& chatId, const nimbus::orch::Spawn& s);
   // Which dispatched jobs asked for live data (a status, today's figures):
@@ -675,6 +690,7 @@ class JobEngine {
   uint32_t nextRun_ = 1;
   std::vector<std::pair<std::string, uint32_t>> chatRuns_;   // a chat's current run
   std::vector<std::pair<std::string, uint32_t>> tagRuns_;    // a dispatched job's run (RAM)
+  std::vector<std::string> routineTags_;                      // lane E2-Z41: jobs a routine started (RAM)
   uint32_t takenRun_ = 0;
   std::vector<std::string> takenSaved_;
   Run* findRun(uint32_t id);

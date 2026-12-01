@@ -166,6 +166,9 @@ class Journal {
   // E2-REP6: the tag of the waiting entry the last finish() pushed out ("" = none): only when
   // kJournalFinishedMax entries all waited for their report (the caller logs it).
   const char* droppedUnreported() const { return dropped_; }
+  // Lane E2-Z41 (review wave 6, finding 9): kJournalFinishedMax - 1 or more entries wait for their report, so the
+  // next finish would have to push one out: a hold of the reports (quiet hours) lapses then.
+  bool unreportedNearFull() const;
   // The highest NNNN of a "jobNNNN" tag held anywhere in the journal (-1 = none), so
   // a new boot never hands out a tag a restored or finished job still carries.
   long highestTagNumber() const;

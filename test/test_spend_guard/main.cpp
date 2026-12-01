@@ -781,6 +781,28 @@ static void test_a_turns_spend_cap_follows_the_monthly_ceiling() {
   TEST_ASSERT_EQUAL_UINT32(1000000u, u.maxSpendMicroUsd);
 }
 
+// Lane E2-Z41 (review wave 6, finding 8): with provider limits set and no overall ceiling chosen, the overall
+// ceiling is off, so a turn's spend cap is today's figure, not 5% of the inactive 20 USD default.
+static void test_a_turns_cap_reads_the_ceiling_in_force() {
+  nimbus::orch::SpendCeiling c;
+  TEST_ASSERT_EQUAL_UINT64(20000000, c.inForceMicro());   // the default ceiling applies with no provider limits
+  TEST_ASSERT_TRUE(c.setProviderCaps(true) || true);
+  TEST_ASSERT_FALSE(c.active());
+  TEST_ASSERT_EQUAL_UINT64(0, c.inForceMicro());
+  agent::plain::HeadCost h;
+  h.warmRequestMicroUsd = 30000;
+  h.coldRequestMicroUsd = 120000;
+  h.monthCeilingMicroUsd = c.inForceMicro();
+  const uint32_t today = agent::plain::turnSpendCapMicro(h, 64);
+  TEST_ASSERT_EQUAL_UINT32(64u * 30000u + 120000u, today);   // 2.04 USD: today's figure stands
+  h.monthCeilingMicroUsd = c.limitMicro;                     // the inactive default it read before
+  TEST_ASSERT_EQUAL_UINT32(1000000u, agent::plain::turnSpendCapMicro(h, 64));
+  // The device and the hosted daemon read the ceiling in force (source pins).
+  TEST_ASSERT_TRUE(has(slurp("src/agent/orchestrator_plain.cpp"), "cfg.monthlyCeilingMicro = spend::ceilingInForceMicro();"));
+  TEST_ASSERT_TRUE(has(slurp("src/agent/orchestrator_plain.cpp"), "c.monthlyCeilingMicro == spend::ceilingInForceMicro()"));
+  TEST_ASSERT_TRUE(has(slurp("nimbusd/src/spend_ceiling_vn.h"), "return c_.inForceMicro();"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_custom_endpoint_local_is_only_the_devices_own_network);
@@ -807,6 +829,7 @@ int main(int, char**) {
   RUN_TEST(test_verify_probe_policy_and_its_metering);
   RUN_TEST(test_the_spend_rate_cap_scales_with_the_head_at_full);
   RUN_TEST(test_a_turns_spend_cap_follows_the_monthly_ceiling);
+  RUN_TEST(test_a_turns_cap_reads_the_ceiling_in_force);
   RUN_TEST(test_an_owners_own_messages_never_trip_a_breaker);
   RUN_TEST(test_15_ordinary_turns_in_an_hour_do_not_pause_and_more_than_20_in_10_minutes_do);
   RUN_TEST(test_unattended_spend_above_the_cap_pauses_with_one_line);

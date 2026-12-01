@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <set>
@@ -136,6 +137,7 @@ struct FakeStore : orch::JournalStore {
 
 // What lasts across a restart: the card, the journal's store, the provider's side.
 struct Kept {
+  bool hostedHold = false;   // E2-Z41: the hosted daemon's hold (a routine's spawns only)
   Card card;
   FakeStore store;
   harness_test::FakeAdapter adapter;
@@ -209,6 +211,7 @@ struct Device {
     };
     j.turnInFlight = [this] { return inTurn; };
     j.holdReports = [this] { return quiet; };   // orchestrator_plain.cpp buildJobDeps (E2-Z38)
+    j.holdRoutineOnly = kept.hostedHold;          // E2-Z41: hosted holds a routine's spawns' reports only
     j.synthesize = [this](const std::string& chat) {
       if (engine1) {   // E2-Z7: engine 1 runs (a refused engine-2 start): its synthesis, which marks nothing
         ++synths;
@@ -231,7 +234,8 @@ struct Device {
     int ran = 0;
       (void)plain::deliverReports(*jobs, chat, [this](const std::string& c, const std::string& note) {
         (void)c;
-        if (quiet) return plain::Status::fail(tx::Err::Busy, "test.reportTurn.quiet");   // reportTurnIn's gate
+        if (quiet && !kept.hostedHold)   // the device's reportTurnIn gate; hosted: deliverReports filters
+          return plain::Status::fail(tx::Err::Busy, "test.reportTurn.quiet");
         report = plain::TurnOutcome{};
         plain::ChatMessage m;   // the same turn function a person's message takes
         m.trigger = plain::Trigger::AgentResult;
@@ -1044,6 +1048,81 @@ static void test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end() {
   TEST_ASSERT_TRUE(has(src, "d.holdReports = reportsQuiet;"));
 }
 
+// Lane E2-Z41 (ruling 139 item 2): on hosted, v5.2.0 delivered every report at once; only a report of a spawn a
+// routine made waits through quiet hours, with the routine's own note. An attended spawn's report goes at once; a
+// routine spawn's waits and goes once when they end.
+static void test_hosted_holds_only_a_routine_spawns_report_in_quiet_hours() {
+  Kept kept;
+  kept.hostedHold = true;
+  kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done};
+  kept.adapter.doneReply = "done.";
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.quiet = true;
+  dev.model.push(sp::call("agent_start", R"({"name":"mine","task":"the owner's own task"})"));
+  dev.model.push(sp::say("Started."));
+  TEST_ASSERT_TRUE(dev.say("start a job").ok());
+  dev.model.push(sp::say("Your job is done."));
+  dev.pumps(4);
+  TEST_ASSERT_EQUAL(1, dev.reportsRun);   // the owner's own spawn: at once, quiet hours or not
+  TEST_ASSERT_EQUAL_STRING("1001|Your job is done.", dev.sent.back().c_str());
+  // A routine's spawn (fireEntry: routineOrigin with grants on, the fire's chat).
+  kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done};
+  dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, true, dev.jobs->beginRun()});
+  dev.inFire = true;
+  ArduinoJson::JsonDocument a;
+  deserializeJson(a, R"({"name":"nightly","task":"the routine's task"})");
+  TEST_ASSERT_TRUE(dev.reg.dispatch("agent_start", a.as<ArduinoJson::JsonObjectConst>(),
+                                    orch::principalForRole(kChat, orch::Role::Admin)).success);
+  dev.inFire = false;
+  dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{});
+  const size_t sent = dev.sent.size();
+  dev.pumps(8);
+  TEST_ASSERT_EQUAL(1, dev.reportsRun);   // the routine's spawn waits
+  TEST_ASSERT_EQUAL((int)sent, (int)dev.sent.size());
+  TEST_ASSERT_TRUE(dev.delivered.empty());
+  dev.quiet = false;
+  dev.model.push(sp::say("The nightly job is done."));
+  dev.pumps(1);
+  TEST_ASSERT_EQUAL(2, dev.reportsRun);
+  dev.pumps(3);
+  TEST_ASSERT_EQUAL(2, dev.reportsRun);   // once
+}
+
+// Lane E2-Z41 (review wave 6, findings 9 and 14): the hold lapses once the ring of finished jobs could keep no
+// more waiting reports (one early report rather than a lost one); dropReportTurns (engine 1 after a refused
+// engine 2 on hosted) clears it.
+static void test_the_hold_lapses_near_a_full_ring_and_engine_one_keeps_none() {
+  Kept kept;
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.quiet = true;
+  agent::JobEngine::FreshResult f;
+  f.routine = true;
+  TEST_ASSERT_TRUE(dev.jobs->reportHeld(f));
+  for (int i = 1; i <= orch::kJournalFinishedMax - 1; ++i) {
+    char tag[16];
+    std::snprintf(tag, sizeof tag, "job%04d", 100 + i);
+    orch::JobRecord r{};
+    std::strncpy(r.tag, tag, sizeof r.tag - 1);
+    std::strncpy(r.jobId, "x", sizeof r.jobId - 1);
+    r.state = orch::JobState::Running;
+    TEST_ASSERT_TRUE(dev.journal.write(r));
+    orch::FinishedJob fj{};
+    fj.unreported = true;
+    TEST_ASSERT_TRUE(dev.journal.finish(tag, fj));
+    dev.journal.gc();
+  }
+  TEST_ASSERT_FALSE(dev.jobs->reportHeld(f));   // near full: the hold lapses
+  Kept kept2;
+  Device dev2(kept2);
+  TEST_ASSERT_TRUE(dev2.boot().ok());
+  dev2.quiet = true;
+  TEST_ASSERT_TRUE(dev2.jobs->reportHeld(f));
+  dev2.jobs->dropReportTurns();
+  TEST_ASSERT_FALSE(dev2.jobs->reportHeld(f));   // engine 1: no hold
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_report_path_is_agents_id_name);
@@ -1070,6 +1149,8 @@ int main(int, char**) {
   RUN_TEST(test_a_brief_carries_the_recent_conversation);
   RUN_TEST(test_a_routine_with_grants_starts_its_sub_agent_and_the_report_arrives_once);
   RUN_TEST(test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end);
+  RUN_TEST(test_hosted_holds_only_a_routine_spawns_report_in_quiet_hours);
+  RUN_TEST(test_the_hold_lapses_near_a_full_ring_and_engine_one_keeps_none);
   RUN_TEST(test_the_device_seam_wires_the_report_class_and_the_runs);
   RUN_TEST(test_the_device_seam_keeps_the_turn_floors_and_the_clear_cutoff);
   return UNITY_END();

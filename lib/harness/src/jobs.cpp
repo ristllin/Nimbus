@@ -455,6 +455,7 @@ void JobEngine::addFreshResult(const char* tag, const char* model, const std::st
   fr.failed = failed;
   fr.unverified = unverified;
   fr.run = runOfTag(fr.tag);
+  fr.routine = std::find(routineTags_.begin(), routineTags_.end(), fr.tag) != routineTags_.end();
   if ((int)fresh_.size() >= orch::kAgentMaxJobs) {
     // Over the block cap: a one-line STUB instead of the old SILENT DROP
     // (Context Fabric - bounded views over unbounded storage, never loss).
@@ -1091,6 +1092,11 @@ JobEngine::Run* JobEngine::findRun(uint32_t id) {
   return nullptr;
 }
 
+bool JobEngine::reportHeld(const FreshResult& f) const {
+  if (!d_.holdReports || !d_.holdReports() || (d_.holdRoutineOnly && !f.routine)) return false;
+  return !(d_.journal && d_.journal->unreportedNearFull());
+}
+
 uint32_t JobEngine::runOfTag(const std::string& tag) const {
   for (const auto& tr : tagRuns_)
     if (tr.first == tag) return tr.second;
@@ -1186,6 +1192,7 @@ bool JobEngine::enqueueSpawn(const orch::Spawn& s, const std::string& chatId, bo
   pp->run = origin_.run;
   if (origin_.unattended) {   // ruling 76: none of the owner's documents, no owner project
     pp->unattended = true;
+    pp->routine = !origin_.report;   // lane E2-Z41: a routine's own spawn, not a report wave
     pp->connectors = origin_.connectors;
     const bool ownProject = d_.reportProject && std::strcmp(pp->project, d_.reportProject) == 0;
     if ((pp->project[0] && !ownProject) || !pp->attach.empty()) noteSpawnStripped(chatId, s);
@@ -1519,6 +1526,8 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   snprintf(tag, sizeof(tag), "job%04lu", (unsigned long)(tagSeq_++));
   tagRuns_.emplace_back(tag, p.run);   // its result counts against the same run (RAM only)
   if (tagRuns_.size() > 16) tagRuns_.erase(tagRuns_.begin());
+  if (p.routine) routineTags_.emplace_back(tag);   // lane E2-Z41
+  if (routineTags_.size() > 16) routineTags_.erase(routineTags_.begin());
 
   // The sub-agent inherits the principal of the turn that started it (CUM-828): the
   // owner's carries the owner's connectors, anyone else's the provider's built-ins only,
@@ -1798,7 +1807,11 @@ int JobEngine::pump() {
   // itself, and again each pump while it defers (low memory leaves the results
   // parked) - and the raw fallback fires only after kSynthFallbackMs of that real
   // stuckness. New work starting re-arms the clock.
-  const bool held = d_.holdReports && d_.holdReports();   // E2-Z38: quiet hours hold the reports
+  // E2-Z38: quiet hours hold the reports; E2-Z41: only while every parked one is held (a routine's only on hosted)
+  // and never once the ring could not keep another waiting report.
+  const bool held = hasFreshResults() && std::all_of(fresh_.begin(), fresh_.end(), [this](const FreshResult& f) {
+                      return reportHeld(f);
+                    });
   if (!hasFreshResults() || activeCount() != 0 || held) {
     drained_ = false;
   } else {

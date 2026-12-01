@@ -976,6 +976,31 @@ static void test_unreported_results_beyond_eight_survive_a_restart() {
   TEST_ASSERT_EQUAL_INT(kJournalFinishedMax, j2.finishedCount());
 }
 
+// Lane E2-Z41 (review wave 6, finding 9): a hold of the reports lapses before the ring has to push a waiting one
+// out: near full means kJournalFinishedMax - 1 waiting entries, so the next finish still has room.
+static void test_the_ring_says_when_one_more_waiting_report_would_push_one_out() {
+  FakeFileIo io;
+  FileJournalStore st(io);
+  st.load();
+  Journal j;
+  j.begin(&st);
+  char tag[16];
+  for (int i = 1; i <= kJournalFinishedMax; ++i) {
+    std::snprintf(tag, sizeof(tag), "job%04d", i);
+    FinishedJob f = fin("task", "prj", "prj/out.md");
+    f.unreported = true;
+    TEST_ASSERT_TRUE(j.write(rec(tag, "o:x")));
+    TEST_ASSERT_EQUAL(i - 1 >= kJournalFinishedMax - 1, j.unreportedNearFull());   // before this finish
+    TEST_ASSERT_TRUE(j.finish(tag, f));
+    j.gc();
+    TEST_ASSERT_EQUAL_STRING("", j.droppedUnreported());   // none pushed out up to here
+    TEST_ASSERT_EQUAL(i >= kJournalFinishedMax - 1, j.unreportedNearFull());
+  }
+  TEST_ASSERT_TRUE(j.markReported("job0001"));
+  TEST_ASSERT_TRUE(j.markReported("job0002"));
+  TEST_ASSERT_FALSE(j.unreportedNearFull());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_is_terminal);
@@ -1005,5 +1030,6 @@ int main() {
   RUN_TEST(test_restored_and_highest_tag);
   RUN_TEST(test_finish_stores_the_terminal_state_with_the_seen_mark);
   RUN_TEST(test_unreported_results_beyond_eight_survive_a_restart);
+  RUN_TEST(test_the_ring_says_when_one_more_waiting_report_would_push_one_out);
   return UNITY_END();
 }

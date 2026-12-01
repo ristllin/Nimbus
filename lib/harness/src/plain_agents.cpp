@@ -237,7 +237,14 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
   const JobEngine::FreshScope scope = jobs.freshScopeFor(chatId);
   std::vector<JobEngine::FreshResult> taken = jobs.peekFreshFor(scope);
   if (taken.empty()) return Status::success();
+  // Lane E2-Z41: a result the quiet-hours hold keeps (on hosted a routine's only) waits; the others run now.
+  std::vector<JobEngine::FreshResult> kept;
+  for (auto it = taken.begin(); it != taken.end();)
+    if (jobs.reportHeld(*it)) kept.push_back(std::move(*it)), it = taken.erase(it);
+    else ++it;
+  if (taken.empty()) return Status::success();
   (void)jobs.takeFreshResultsFor(scope, nullptr, nullptr, nullptr);   // consumed here, put back below if not run
+  jobs.restoreFresh(std::move(kept));
   // One turn per chat, in the order each chat's first result came (results kept in their order).
   std::vector<std::string> chats;
   for (const JobEngine::FreshResult& f : taken)

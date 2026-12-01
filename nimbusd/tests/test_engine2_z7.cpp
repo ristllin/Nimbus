@@ -283,10 +283,11 @@ void caseRulesPage(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
-// Lane E2-Z38 (review wave 5, finding 7): on the hosted daemon too a sub-agent's report waits through quiet
-// hours (Busy, nothing stored or sent) and runs once they end; the daemon asks for the wait (main.cpp).
+// Lane E2-Z38, corrected by lane E2-Z41 (ruling 139 item 2): hosted engine 1 (v5.2.0) delivered every report at
+// once, so on hosted only a ROUTINE's spawn's report waits through quiet hours; the owner's own spawn's report and
+// the report turn itself go at once. Review wave 6 finding 14: after a refused engine 2, engine 1 keeps no hold.
 void caseQuietReports(ndtest::Ctx& c) {
-  std::printf("  (f) E2-Z38: a report waits through quiet hours\n");
+  std::printf("  (f) E2-Z38, E2-Z41: a routine spawn's report waits through quiet hours on hosted\n");
   const std::string dir = ndtest::scratchDir("e2z38quiet");
   nimbusd::Config cfg;
   nimbusd::NimbusdRig::Options opt;
@@ -302,15 +303,18 @@ void caseQuietReports(ndtest::Ctx& c) {
   o.reportsWaitForQuiet = true;
   o.quietNow = [&quiet] { return quiet; };
   c.eq(h.start(o), "", "the host starts");
-  const size_t reqs = h.model.requests().size();
-  const agent::plain::Status held = h.host->reportTurn("owner", "Agent night finished: done.");
-  c.ok(held.err == nimbus::orch::tx::Err::Busy, "in quiet hours the report turn waits (Busy)");
-  c.ok(h.model.requests().size() == reqs && h.sent.empty(), "...with no request and nothing sent");
+  agent::JobEngine::FreshResult routine, attended;
+  routine.routine = true;
+  c.ok(rig.jobs().reportHeld(routine), "in quiet hours a routine spawn's report is held");
+  c.ok(!rig.jobs().reportHeld(attended), "...the owner's own spawn's is not (v5.2.0: at once)");
+  h.model.push(sp::say("The job is done."));
+  const agent::plain::Status ran = h.host->reportTurn("owner", "Agent mine finished: done.");
+  c.ok(ran.ok() && !h.sent.empty() && h.sent.back().text == "The job is done.", "the report turn itself runs at once");
   quiet = false;
-  h.model.push(sp::say("The night job is done."));
-  const agent::plain::Status ran = h.host->reportTurn("owner", "Agent night finished: done.");
-  c.ok(ran.ok(), "once they end the report runs as its own turn");
-  c.ok(!h.sent.empty() && h.sent.back().text == "The night job is done.", "...and its reply goes out");
+  c.ok(!rig.jobs().reportHeld(routine), "once quiet hours end the routine's report is not held");
+  quiet = true;
+  rig.refuseEngine2("test: engine 2 refused");
+  c.ok(!rig.jobs().reportHeld(routine), "after a refused engine 2, engine 1 keeps no hold (finding 14)");
   std::string main;
   for (const char* path : {"src/main.cpp", "nimbusd/src/main.cpp", "../src/main.cpp"}) {
     FILE* fp = std::fopen(path, "rb");

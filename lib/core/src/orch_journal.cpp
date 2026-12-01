@@ -219,6 +219,12 @@ bool Journal::finish(const char* tag, const FinishedJob& f, JobState final) {
   return ringLanded && seenLanded;
 }
 
+bool Journal::unreportedNearFull() const {
+  int waiting = 0;
+  for (int k = 0; k < finCount_; k++) waiting += fin_[k].job.unreported ? 1 : 0;
+  return waiting >= kJournalFinishedMax - 1;
+}
+
 bool Journal::markReported(const char* tag) {
   const int i = tag ? finishedSlotFor(tag) : -1;
   if (i < 0) return false;

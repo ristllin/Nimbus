@@ -729,7 +729,7 @@ void logImport(const plain::ChatBinding& b) {
 nimbus::orch::tx::Profile ownerProfile() { return nimbus::orch::tx::toTxProfile(nimbus::orch::installedHistoryProfile()); }
 bool settingsSame(const plain::ChatBindingConfig& c) {
   return c.timeZone == store::deviceTz().c_str() && c.dayStartMin == store::dayStartMin() &&
-         c.storedRounds == store::orchLoopRounds() && c.monthlyCeilingMicro == spend::limitMicro() &&
+         c.storedRounds == store::orchLoopRounds() && c.monthlyCeilingMicro == spend::ceilingInForceMicro() &&
          c.profile == ownerProfile();
 }
 
@@ -967,7 +967,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   cfg.timeZone = store::deviceTz().c_str();
   cfg.dayStartMin = store::dayStartMin();
   cfg.storedRounds = store::orchLoopRounds();
-  cfg.monthlyCeilingMicro = spend::limitMicro();
+  cfg.monthlyCeilingMicro = spend::ceilingInForceMicro();   // E2-Z41: the ceiling in force (0 when it is off)
   cfg.profile = ownerProfile();   // G58: the owner's /budget profile (Full unless he chose a smaller one)
   if (cfg.chatKey.empty()) return nullptr;   // P7: the conversation number could not be read (logged)
   if (!nimbus::orch::tx::chatKeyOk(cfg.chatKey)) {

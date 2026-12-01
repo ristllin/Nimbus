@@ -168,9 +168,12 @@ struct Engine2Options {
   // search scope memories: the earlier engine's long-term memories, read only (its memory.search). Null: not valid.
   std::function<bool(const nimbus::orch::Principal& who, const std::string& query, std::string& out)> memories;
   agent::JobEngine* jobs = nullptr;   // sub-agents (agent_start, agent_list, agent_stop); null: none
-  // Lane E2-Z38 (review wave 5, finding 7): a sub-agent's report waits through quiet hours, as engine 1's synthesis
-  // did and as the device does: reportTurn answers Busy and the job engine holds the reports (no synthesis, no raw
-  // fallback) until they end. The daemon sets it; quietNow (null: the instance's quiet hours now) for a test.
+  // Lane E2-Z38, corrected by lane E2-Z41 (ruling 139 item 2): hosted engine 1 (v5.2.0) delivered every sub-agent
+  // report at once (nimbusd never wired quiet hours). So on hosted only a report of a spawn a ROUTINE made waits
+  // through quiet hours, with the routine's own note; a spawn the owner made in his own turn reports at once. The
+  // job engine holds those reports only (no synthesis, no raw fallback for them) until quiet hours end, never past
+  // the point where the ring of finished jobs would drop one. The device holds both, as its engine 1 does. The
+  // daemon sets it; quietNow (null: the instance's quiet hours now) for a test.
   bool reportsWaitForQuiet = false;
   std::function<bool()> quietNow;
   // Lane E2-Z38 (ruling 137 item 3): the instance's monthly spend ceiling now (micro-USD; 0 or null: none), which
@@ -369,7 +372,8 @@ class Engine2Host {
       a.chat = [this] { return curChat_; };
       a.dispatchNow = [this] { (void)o_.jobs->dispatchQueued(); };
       (void)plain::registerAgentTools(reg_, a);
-      if (o_.reportsWaitForQuiet) o_.jobs->setHoldReports([this] { return reportsQuiet(); });   // lane E2-Z38
+      // Lane E2-Z38, E2-Z41: a routine's spawns' reports only (v5.2.0 delivered the owner's own spawns' at once).
+      if (o_.reportsWaitForQuiet) o_.jobs->setHoldReports([this] { return reportsQuiet(); }, /*routineOnly=*/true);
     }
     // Lane E2-REP3: send over the daemon's delivery; the docs group and device_status.
     HostedSendParts sp = o_.send;
@@ -510,7 +514,6 @@ class Engine2Host {
   // after the job pump, between turns). Busy, nothing stored, when no turn can run for that chat now.
   plain::Status reportTurn(const std::string& chat, const std::string& note) {
     const plain::Status busy = plain::Status::fail(nimbus::orch::tx::Err::Busy, "nimbusd::Engine2Host::reportTurn");
-    if (reportsQuiet()) return busy;   // lane E2-Z38: it waits for the end of quiet hours
     const nimbus::orch::Role role = roleOf(chat);
     std::string line;
     std::string held;
