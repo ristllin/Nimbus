@@ -66,7 +66,7 @@ def test_a_stray_line_is_skipped_and_kept_for_the_next_reader():
 
 def test_no_pong_ends_at_the_deadline():
     ser = FakeSerial(["only noise"])
-    ser.write = lambda data: None   # the console never answers
+    ser.write = lambda data: None  # the console never answers
     d = fake_device(ser)
     hung, ok = run_with_watchdog(lambda: d.wait_console_ready(timeout=3.0), 12)
     assert not hung, "wait_console_ready did not stop at its deadline"
