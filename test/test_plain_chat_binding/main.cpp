@@ -4324,6 +4324,18 @@ static void test_z51_the_line_stays_true_when_a_read_ran_too() {
   TEST_ASSERT_TRUE_MESSAGE(has(all, "changed, sent or started"), all.c_str());
 }
 
+// The truth-line tests of lanes E2-Z30, E2-Z36, E2-Z43 and E2-Z51 (their own runner: main stays under the length gate).
+static void runTruthLineTests() {
+  RUN_TEST(test_z30_a_flagged_true_claim_goes_out_as_written);
+  RUN_TEST(test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth);
+  RUN_TEST(test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed);
+  RUN_TEST(test_z43_2_the_line_counts_what_it_does_not_show_and_marks_a_cut);
+  RUN_TEST(test_z43_3_a_send_is_not_called_saved);
+  RUN_TEST(test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note);
+  RUN_TEST(test_z51_a_joined_note_keeps_the_providers_reason_out_of_the_kept_line);
+  RUN_TEST(test_z51_the_line_stays_true_when_a_read_ran_too);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
@@ -4435,13 +4447,6 @@ int main(int, char**) {
   RUN_TEST(test_e2z34_a_card_that_never_answers_keeps_the_stand_in_turns_in_memory_only);
   RUN_TEST(test_e2z40_a_stand_in_whose_number_stays_unreadable_gets_out_with_clear);
   RUN_TEST(test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear_attaches_first);
-  RUN_TEST(test_z30_a_flagged_true_claim_goes_out_as_written);
-  RUN_TEST(test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth);
-  RUN_TEST(test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed);
-  RUN_TEST(test_z43_2_the_line_counts_what_it_does_not_show_and_marks_a_cut);
-  RUN_TEST(test_z43_3_a_send_is_not_called_saved);
-  RUN_TEST(test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note);
-  RUN_TEST(test_z51_a_joined_note_keeps_the_providers_reason_out_of_the_kept_line);
-  RUN_TEST(test_z51_the_line_stays_true_when_a_read_ran_too);
+  runTruthLineTests();
   return UNITY_END();
 }
