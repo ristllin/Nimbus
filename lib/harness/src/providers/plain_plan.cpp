@@ -629,16 +629,22 @@ bool carriedInView(const Builder& b, std::vector<std::string>::const_iterator po
   return pos != b.f.photos.end() && !floorDrops(b, ref);
 }
 
+// A photo in view read for its piece; a failed read is kept by its reason (E2-Z47 claims 17, 19, 21, 24: memory is not
+// a bad copy): Err::Busy reads the memory line in a view of it, any other failure "stored copy unreadable".
+bool readInView(Builder& b, const std::string& ref, PhotoBytes& px) {
+  if (!b.in.photo) return false;
+  const Status st = b.in.photo(ref, px);
+  if (!st.ok()) (st.err == Err::Busy ? b.viewNoMemory : b.viewUnread).push_back(ref);
+  return st.ok();
+}
+
 bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, bool opens) {
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   bool absent = photoAbsent(b.in, p.ref, why);
   const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), p.ref);
   const bool shown = !absent && carriedInView(b, pos, p.ref);
   PhotoBytes px;
-  const Status st = (shown && b.in.photo) ? b.in.photo(p.ref, px) : Status::fail(Err::NotFound, "plan.photo");
-  const bool got = shown && st.ok();
-  if (shown && b.in.photo && !st.ok())   // E2-Z47 claims 17, 19, 21, 24: memory is not a bad copy
-    (st.err == Err::Busy ? b.viewNoMemory : b.viewUnread).push_back(p.ref);
+  const bool got = shown && readInView(b, p.ref, px);
   if (got && !rowTakes(b.f.rules, (size_t)(pos - b.f.photos.begin()), px)) {
     absent = true;
     why = tx::PhotoAbsent::OverLimit;
@@ -668,6 +674,13 @@ constexpr char kEngine1Seen[] = "(seen";
 
 // E2-Z45 item 11: the ref of engine 1's label whose "image.look" is at `at`, "" when it is not one: the group opens
 // right after its "[image <k>/<n> ref=<16 hex>] " tag, starts "(kept;" or "(seen", and closes after the look.
+// E2-Z47 claims 20 and 23: the tag's 16 hex digits at h end it ("]"), or a late photo's ", sent <time>" follows
+// them; either way the tag's first "]" is the one right before the group at `open`.
+bool tagEndsAt(const std::string& x, size_t h, size_t open) {
+  const bool sent = h + 22 < open && x.compare(h + 16, 2, ", ") == 0 && x.compare(h + 18, 4, "sent") == 0 && x[h + 22] == ' ';
+  return h + 16 <= open - 2 && (h + 16 == open - 2 || sent) && x.find(']', h) == open - 2;
+}
+
 std::string engine1LabelRef(const std::string& x, size_t at, size_t& open, size_t& close) {
   open = x.rfind('(', at);
   close = x.find(')', at);
@@ -680,9 +693,7 @@ std::string engine1LabelRef(const std::string& x, size_t at, size_t& open, size_
   const size_t r = tag == std::string::npos ? tag : x.find(kEngine1Ref, tag);
   if (r == std::string::npos || r > open) return std::string();
   const size_t h = r + sizeof(kEngine1Ref) - 1;
-  // E2-Z47 claims 20 and 23: the tag ends at the hex, or a late photo's ", sent <time>" follows it.
-  const bool sent = h + 22 < open && x.compare(h + 16, 2, ", ") == 0 && x.compare(h + 18, 4, "sent") == 0 && x[h + 22] == ' ';
-  if (h + 16 > open - 2 || (h + 16 != open - 2 && !sent) || x.find(']', h) != open - 2) return std::string();
+  if (!tagEndsAt(x, h, open)) return std::string();
   for (size_t i = h; i < h + 16; ++i)
     if (!std::isxdigit((unsigned char)x[i])) return std::string();
   return x.substr(h, 16);
@@ -1020,6 +1031,14 @@ std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx
 // Otherwise its content is a line, so it never says "shown" when nothing is attached: in the open turn the four
 // states above; in a closed turn "seen in its turn" when a view of that turn placed it, else that it was not.
 // True when a line replaces the content; false when the result is not a viewed photo or keeps its text.
+// E2-Z47 claim 16: the head of an "attached above" line ("" for any other line), kept to rewrite it if the photo
+// is shed for real bytes after the line was written.
+std::string aboveHead(const std::string& line) {
+  const size_t n = sizeof(texts::tool_results::kViewAbove) - 1;
+  if (line.size() <= n || line.compare(line.size() - n, n, texts::tool_results::kViewAbove) != 0) return std::string();
+  return line.substr(0, line.size() - n);
+}
+
 bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std::string& text, Piece& p) {
   const std::string ref = it.ok ? viewedPhoto(it.n, text) : std::string();
   if (ref.empty()) return false;
@@ -1043,13 +1062,10 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
     line = never ? head + texts::tool_results::kViewNeverSent
                  : head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeen;
   }
-  const bool above = open && line.size() > sizeof(texts::tool_results::kViewAbove) &&
-                     line.compare(line.size() - (sizeof(texts::tool_results::kViewAbove) - 1), std::string::npos,
-                                  texts::tool_results::kViewAbove) == 0;
-  const std::string head = above ? line.substr(0, line.size() - (sizeof(texts::tool_results::kViewAbove) - 1)) : std::string();
+  const std::string head = open ? aboveHead(line) : std::string();
   p.src = Src::Line;
   p.line = b.line(std::move(line));
-  if (above) b.aboveLines.push_back({ref, {head, p.line}});   // E2-Z47 claim 16
+  if (!head.empty()) b.aboveLines.push_back({ref, {head, p.line}});   // E2-Z47 claim 16
   return true;
 }
 
