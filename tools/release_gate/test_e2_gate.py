@@ -96,6 +96,9 @@ class ScriptedDaemon:
         self.files[(args["project"], args["name"])] = args["text"]
         return "saved", False
 
+    def save_file(self, project, name, text):
+        return self.call_tool("artifact.save", {"project": project, "name": name, "text": text})
+
     def get_json(self, path):
         if path.startswith("/api/replies"):
             after = int(path.rsplit("=", 1)[1])
@@ -345,3 +348,27 @@ def test_a_blocked_clock_is_written_as_blocked_and_never_scored(tmp_path):
 
     rc = e2_driver.main(["--scenario", str(sc), "--out", str(out), "--host", "h", "--model", "m"], runner=runner)
     assert rc == e2_driver.BLOCKED_RC and json.loads(out.read_text())["blocked"] == "the clock"
+
+
+def test_a_seed_file_on_an_engine2_mcp_surface_goes_through_write_and_append_in_pieces():
+    """Suite E2-S-ANT: engine 2's MCP surface has no artifact.save; the seed writes the same bytes with write_file,
+    then append_file in whole-line pieces under the per-call cap."""
+    from nimbusd_ctl import SEED_PART_BYTES, Nimbusd
+
+    calls, store = [], {}
+
+    def call_tool(name, args):
+        calls.append(name)
+        if name == "artifact.save":
+            return "unknown tool: artifact.save. Callable tools: write_file, append_file", True
+        piece = args.get("content", args.get("text"))
+        assert len(piece.encode()) <= SEED_PART_BYTES
+        store[args["path"]] = (store.get(args["path"], "") if name == "append_file" else "") + piece
+        return "ok", False
+
+    d = Nimbusd.__new__(Nimbusd)
+    d.call_tool = call_tool
+    text = "".join(f"line {i}: " + "x" * 90 + "\n" for i in range(400))  # about 40 KB
+    out, err = d.save_file("docs", "handbook.txt", text)
+    assert not err and store["docs/handbook.txt"] == text
+    assert calls[:2] == ["artifact.save", "write_file"] and set(calls[2:]) == {"append_file"}

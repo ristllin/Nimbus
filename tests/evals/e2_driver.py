@@ -13,7 +13,7 @@ It starts a local nimbusd with engine 2 on a fresh data dir (its own per transcr
 provider's key only, every provider request through the rig's capture proxy), and plays the steps the
 hosted engine can take as they are:
   skill  the owner's own skill ("id", "md"), saved as the owner (POST /api/skills/save);
-  file   a file before the turns (the MCP artifact.save tool: project = the first path part);
+  file   a file before the turns (Nimbusd.save_file over MCP: project = the first path part);
   say    an owner message on the web chat (POST /api/chat), polled until its turn is over.
 The transcript: turns (kind, owner, reply, ok, seconds, deliveries, notices), files (project/name: text)
 and the engine and fw the daemon's /api/state reported (a daemon not on engine 2 fails the run). The
@@ -174,9 +174,7 @@ class E2Run:
 
     def seed_file(self, st: dict):
         project, name = split_path(st["path"])
-        out, err = self.d.call_tool(
-            "artifact.save", {"project": project, "name": name, "text": expand_days(st["text"])}
-        )
+        out, err = self.d.save_file(project, name, expand_days(st["text"]))
         if err:
             raise RuntimeError(f"file {st['path']}: {out[:200]}")
 

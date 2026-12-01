@@ -314,7 +314,7 @@ class Arm:
         seed = self.job.scenario.get("seed") or {}
         for f in seed.get("files", []):
             text = fixtures.text(f["fixture"]) if "fixture" in f else f["text"]
-            out, err = self.d.call_tool("artifact.save", {"project": f["project"], "name": f["name"], "text": text})
+            out, err = self.d.save_file(f["project"], f["name"], text)
             if err:
                 raise RuntimeError(f"seed file {f['project']}/{f['name']}: {out}")
         for fact in seed.get("memories", []):

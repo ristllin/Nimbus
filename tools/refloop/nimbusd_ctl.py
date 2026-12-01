@@ -32,6 +32,7 @@ from scenario import MAX_ADVANCE_S, RIG_TZ
 
 REPO = Path(__file__).resolve().parents[2]
 DAEMON = REPO / "nimbusd" / "build" / "nimbusd"
+SEED_PART_BYTES = 12000  # the most one engine-2 write_file or append_file call takes
 SHIM_SRC = Path(__file__).resolve().parent / "capture_shim.c"
 SHIM_OUT = REPO / "nimbusd" / "build" / "capture_shim.dylib"
 HTTP_TIMEOUT_S = 60
@@ -310,6 +311,27 @@ class Nimbusd:
         result = self.mcp("tools/call", {"name": name, "arguments": arguments})
         text = "\n".join(c.get("text", "") for c in result.get("content", []) if c.get("type") == "text")
         return text, bool(result.get("isError"))
+
+    def save_file(self, project: str, name: str, text: str) -> tuple:
+        """(text, is_error) of seeding one file: artifact.save, or on an engine-2 daemon (whose MCP surface lists
+        only engine 2's tools) write_file, then append_file in whole-line pieces under the 12,000 B per-call cap."""
+        out, err = self.call_tool("artifact.save", {"project": project, "name": name, "text": text})
+        if not (err and "unknown tool: artifact.save" in out):
+            return out, err
+        parts, cur = [], ""
+        for line in text.splitlines(keepends=True):
+            if cur and len((cur + line).encode()) > SEED_PART_BYTES:
+                parts.append(cur)
+                cur = ""
+            cur += line
+        parts.append(cur)
+        path = f"{project}/{name}"
+        out, err = self.call_tool("write_file", {"path": path, "content": parts[0]})
+        for part in parts[1:]:
+            if err:
+                break
+            out, err = self.call_tool("append_file", {"path": path, "text": part})
+        return out, err
 
     # ---------------------------------------------------------------- settings
     def configure(self, head: str, model: str, sub_model: str = "", ceiling_cents: int = 300):
