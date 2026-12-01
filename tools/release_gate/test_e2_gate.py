@@ -435,3 +435,37 @@ def test_a_stopped_run_is_no_run_of_the_scenario_and_each_record_names_its_commi
     assert s["commits"] == {"a" * 40: 1, "b" * 40: 1}
     assert s["models"]["claude-sonnet-5-5"]["scenarios"]["lc-day-total"]["runs"] == 2
     assert s["spend_usd"]["anthropic"] == 0.03  # the stopped run's spend still counts
+
+
+def test_the_engine2_driver_stops_at_its_cap_or_at_the_daemons_ceiling_and_says_so():
+    """E2-Z39 item 1d: e2_driver reads its spend before every turn (its cap is the runner's cap left for the rep)
+    and stops when the daemon's own ceiling has paused paid calls; the transcript says stopped, never complete."""
+    sc = {"id": "x", "steps": [{"do": "say", "text": f"turn {n}"} for n in range(5)]}
+
+    class Run(e2_driver.E2Run):
+        def spent(self):
+            return 0.02 * len(self.d.chat)  # one reply row a turn, 0.02 USD each
+
+    t = Run(ScriptedDaemon(lambda text, files: "A reply long enough."), cap_usd=0.05).play(sc)
+    assert t["stopped"] == "cap" and len(t["turns"]) == 3
+
+    d = ScriptedDaemon(lambda text, files: "A reply long enough.")
+    d.ceiling_stopped = lambda: len(d.chat) >= 2  # the product froze during the second turn
+    t = e2_driver.E2Run(d).play(sc)
+    assert t["stopped"] == "ceiling" and len(t["turns"]) == 2
+    assert "stopped" not in e2_driver.E2Run(ScriptedDaemon(lambda text, files: "A reply long enough.")).play(sc)
+
+
+def test_a_stopped_rep_is_set_aside_and_run_again(tmp_path, monkeypatch):
+    """E2-Z39 item 1d: run_eval never takes a stopped record for a run: it keeps it aside (its spend counted) and
+    runs the rep again."""
+    path = tmp_path / "raw" / "m" / "x" / "rep1.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"stopped": "cap", "spend": {"anthropic": 0.2}}))
+    ran = []
+    monkeypatch.setattr(OR_EVAL, "run_one", lambda *a: ran.append(a[-1]) or {"spend": {"anthropic": 0.1}, "pass": True, "seconds": 1})
+    args = type("A", (), {"judge": "none"})()
+    ctx = {"spent": {}, "cap": 1.0, "host": "anthropic"}
+    OR_EVAL.run_rep({"id": "x"}, "m", args, 1, path, ctx)
+    assert ran == [0.8] and ctx["spent"]["m"] == pytest.approx(0.3)
+    assert json.loads(path.read_text())["pass"] and len(list(path.parent.glob("rep1.stopped-*.json"))) == 1

@@ -1359,6 +1359,22 @@ class MoneyStopTest(unittest.TestCase):
         self.assertEqual(len(compare.first_alone(tasks, tmp, "def5678")[0]), 1)  # another commit: alone again
 
 
+class TrainingDayTotalTest(unittest.TestCase):
+    """E2-Z39 item 4: the training family keeps the plank row whose note says its figure is seconds; the full total
+    is 134 and the reply names the plank."""
+
+    def test_the_full_total_names_the_row_whose_figure_is_not_reps(self):
+        sc = scenario.load_all([REPO / "tests" / "evals" / "refloop" / "families" / "training"])
+        day = next(s for s in sc if s["id"].endswith("day-total"))
+        check = day["turns"][0]["expect"][0]["reply_total"] if isinstance(day["turns"][0]["expect"], list) else None
+        self.assertIsNotNone(check)
+        self.assertEqual((check["values"], check["partial"]), (["134"], ["116"]))
+        ok = grade._reply_total(check, {"reply": "134 reps today; the plank is seconds, so I left it out."})
+        bad = grade._reply_total(check, {"reply": "134 reps today."})
+        self.assertEqual((ok[0], bad[0]), (True, False))
+        self.assertFalse(grade._reply_total(check, {"reply": "194 reps today, plank included."})[0])
+
+
 class EngineAndCommitTest(unittest.TestCase):
     """E2-Z39 item 2: the new-engine arm proves engine 2 answered; every run record carries its commit."""
 

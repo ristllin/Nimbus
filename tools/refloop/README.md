@@ -21,9 +21,16 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/refloop/requirements.txt
 .venv/bin/python tools/refloop/compare.py run --evidence <dir> --env-file <dotenv>
 ```
 
-That one command is PAID (real provider turns on both arms). It stops starting new runs
-once `<dir>/spend.jsonl` reaches `--max-usd` (default 40), skips runs already stored, and
-ends with a scan of the evidence for key material that must find nothing.
+That one command is PAID (real provider turns on both arms). The money stop (lane E2-Z39, ruling 137): the
+ledger `<dir>/spend.jsonl` plus every running arm's requests so far is read before EVERY turn, and a run stops
+at `--max-usd` (marked `stopped: cap`, never graded, run again on a rerun); every daemon starts under the
+product's own monthly spend ceiling with `--run-cap-usd` of headroom (default 0.50; the ceiling's floor is 1 USD,
+so the month's count is seeded at the floor less the cap), and a run its ceiling paused is `stopped: ceiling`;
+`--parallel` defaults to 1, and the first repetition of each scenario with no finished run on this commit runs
+alone before anything else starts. Arm A on engine 2 reads `/api/state` and stops unless engine 2 answers; every
+record carries `commit` (the worktree the daemon binary lives in: nimbusd's build string has none) and what the
+daemon said (`daemon`). It skips runs already stored and ends with a scan of the evidence for key material that
+must find nothing. One-hour Anthropic cache writes are priced at 2x the input rate, five-minute ones at 1.25x.
 
 | Option | Meaning |
 |---|---|
@@ -32,8 +39,9 @@ ends with a scan of the evidence for key material that must find nothing.
 | `--only id,id` | only these scenario ids |
 | `--arms A,B` | one arm alone, for a rerun |
 | `--engine 2` | arm A's nimbusd runs the owner chat on engine 2 (`NIMBUSD_ENGINE=2`); default `1` |
-| `--parallel N` | runs at once, each on its own daemon and port (default 4) |
-| `--max-usd N` | the spend ceiling for the evidence dir's ledger |
+| `--parallel N` | runs at once, each on its own daemon and port (default 1; a scenario's first repetition on a new commit always runs alone) |
+| `--max-usd N` | the leg's cap: the ledger and the running arms are read before every turn (also on `grade`: no judge pass past it) |
+| `--run-cap-usd N` | each daemon's own spend ceiling headroom (default 0.50) |
 | `--no-judge` | deterministic checks only |
 | `--force` | run and judge again what is already stored |
 
@@ -45,6 +53,9 @@ Other commands:
 
 ```bash
 compare.py grade  --evidence <dir> --env-file <dotenv>   # grade stored runs again, no new turns
+compare.py pair   --evidence <pairs> --runs <dir> --stored <dir> --only id,id [--force]
+                                                         # a pair already holding another run is refused (STALE)
+REFLOOP_DAEMON=<path to a nimbusd> compare.py run ...    # another build, e.g. the released v5.2.0's daemon
 compare.py report --evidence <dir>                       # rebuild RESULTS.md and summary.json
 compare.py show   --run <dir>/<model>/<scenario>/rep1/A --turn 4 [--system] [--request N]
                                                          # what the model was shown on that turn
