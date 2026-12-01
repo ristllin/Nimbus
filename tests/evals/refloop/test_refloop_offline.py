@@ -34,6 +34,7 @@ import habits  # noqa: E402
 import mechanisms  # noqa: E402
 import nimbusd_ctl  # noqa: E402
 import refloop  # noqa: E402
+import report  # noqa: E402
 import scenario  # noqa: E402
 from capture_proxy import normalize_usage  # noqa: E402
 
@@ -1438,6 +1439,52 @@ class TrainingPartialTotalTest(unittest.TestCase):
 
     def test_a_partial_answer_counting_the_seconds_as_reps_fails_on_both_rigs(self):
         self.assertEqual(self._both("Today you did 176 reps; lines 11 and 15 have extra commas, so I could not count them."), (False, False))
+
+
+class StoppedRunReportTest(unittest.TestCase):
+    """E2-Z42 (confirmed 12): a stopped repetition is shown next to W/T/L and blocks 'leads', a stopped rerun keeps
+    no old grade, and a run whose last answer completed stays finished."""
+
+    def test_an_answered_last_turn_that_froze_the_ceiling_stays_a_finished_run(self):
+        line, rec, _ = MoneyStopTest()._run(_fake_arm_class(0.001, frozen_after=3), cap=10.0, turns=3)
+        self.assertNotIn("stopped", rec)
+        self.assertIn("final_state", rec)
+
+    def test_a_stopped_rerun_keeps_no_grade_of_the_run_before(self):
+        tmp = Path(tempfile.mkdtemp())
+        job = tmp / "m" / "s" / "rep1"
+        for arm, rec in (("A", {"stopped": "ceiling", "steps": []}), ("B", {"steps": []})):
+            (job / arm).mkdir(parents=True)
+            (job / arm / "turns.json").write_text(json.dumps(rec))
+        (job / "grade.json").write_text(json.dumps({"outcome_for_A": "win"}))
+        self.assertIsNone(grade.grade_job(job, {"id": "s", "turns": []}, None, tmp / "spend.jsonl"))
+        self.assertFalse((job / "grade.json").exists())
+
+    def test_a_stopped_new_engine_repetition_is_counted_and_the_verdict_is_not_decided(self):
+        tmp = Path(tempfile.mkdtemp())
+
+        def rep(n, a_rec, graded):
+            d = tmp / "m" / "s" / f"rep{n}"
+            for arm, rec in (("A", a_rec), ("B", {})):
+                (d / arm).mkdir(parents=True)
+                turn = {"kind": "say", "latency_s": 1.0, "replies": ["ok"], "cost_usd": 0.01}
+                (d / arm / "turns.json").write_text(json.dumps({"steps": [turn], **rec}))
+            if graded:
+                arm_g = {"composite": 0.95, "check_rate": 1.0, "judge_mean": 4.5, "checks": [], "passed": 1, "total": 1}
+                g = {"model": "m", "scenario": "s", "rep": n, "outcome_for_A": "win", "judge": None,
+                     "arms": {"A": dict(arm_g), "B": {**arm_g, "composite": 0.80}}}
+                (d / "grade.json").write_text(json.dumps(g))
+
+        rep(1, {}, True)
+        rep(2, {"stopped": "ceiling"}, False)
+        summary = report.summarize(tmp)
+        m = summary["models"]["m"]
+        self.assertEqual(m["stopped"]["total"], {"reps": 1, "A": {"ceiling": 1}, "B": {}})
+        self.assertEqual(m["verdict"], "not decided: 1 repetitions stopped")  # without the stop it would lead
+        text = report.markdown(summary)
+        self.assertIn("1 reps stopped, A by ceiling: 1", text)
+        self.assertIn("Verdict (the fixed rule): not decided: 1 repetitions stopped", text)
+        self.assertEqual(report.verdict(m["overall"], {"A": {}, "B": {}}, None), "leads")
 
 
 class EngineAndCommitTest(unittest.TestCase):

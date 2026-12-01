@@ -136,7 +136,10 @@ def play_turns(arm, job: Job, rec: dict, ledger: Path, cap: float):
         why = stop_reason(arm, ledger, cap)
         if not why:
             rec["steps"].append(arm.step(step))
-            why = "ceiling" if arm.d.ceiling_stopped() else ""  # refused inside the turn: not a model answer
+            # Refused inside the turn (E2-Z42: only a step that failed or timed out; an answered turn stays an
+            # answer, and the next turn's check stops the run): not a model answer.
+            refused = rec["steps"][-1].get("error") or rec["steps"][-1].get("timed_out")
+            why = "ceiling" if refused and arm.d.ceiling_stopped() else ""
         if why:
             rec["stopped"], rec["error"] = why, f"stopped: {why}"
             return

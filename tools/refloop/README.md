@@ -30,7 +30,10 @@ so the month's count is seeded at the floor less the cap), and a run its ceiling
 alone before anything else starts. Arm A on engine 2 reads `/api/state` and stops unless engine 2 answers; every
 record carries `commit` (the worktree the daemon binary lives in: nimbusd's build string has none) and what the
 daemon said (`daemon`). It skips runs already stored and ends with a scan of the evidence for key material that
-must find nothing. One-hour Anthropic cache writes are priced at 2x the input rate, five-minute ones at 1.25x.
+must find nothing. A stopped repetition is never graded (a rerun that stops drops the old grade); RESULTS.md and
+the console line print the stopped repetitions per arm and reason next to W/T/L, and the verdict line (the fixed
+rule: composite at least 0.03 ahead, checks not lower, coherence-30 not lost) reads "not decided: N repetitions
+stopped" while any arm-A repetition is stopped; a run whose last turn was answered stays finished. One-hour Anthropic cache writes are priced at 2x the input rate, five-minute ones at 1.25x.
 
 | Option | Meaning |
 |---|---|

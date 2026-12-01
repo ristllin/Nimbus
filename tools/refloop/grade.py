@@ -452,6 +452,7 @@ def grade_job(
         return None
     recs = {arm: json.loads(p.read_text()) for arm, p in paths.items()}
     if any(r.get("stopped") for r in recs.values()):
+        (job_dir / "grade.json").unlink(missing_ok=True)  # E2-Z42: no stale grade survives a stopped rerun
         return None
     out_path = job_dir / "grade.json"
     old = json.loads(out_path.read_text()) if out_path.exists() else {}
