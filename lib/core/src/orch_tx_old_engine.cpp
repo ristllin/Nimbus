@@ -185,6 +185,40 @@ std::string nextCursor(const EpiQueryInfo& info, uint64_t newest) {
 
 }  // namespace
 
+// Lane E2-Z46: a photo row the photo intake wrote without "e2" (before the turn ran) is engine 2's when the next row
+// of the chat that is not such a photo row is engine 2's (its answer, its stored message). An earlier-engine photo
+// is followed by that engine's own untagged rows, a held message by its untagged text row.
+bool EpisodicRowSource::untaggedPhoto(const DayRow& r) { return r.photo && !r.ours && r.role == RowRole::Owner; }
+
+bool EpisodicRowSource::followerOurs(uint64_t id) {
+  std::string cursor = rowIdString(id);
+  for (uint32_t n = 0; n < kFollowQueries; ++n) {
+    EpiQueryInfo info;
+    const std::vector<EpisodicMessage> rows = query_(forwardQuery(sid_, cursor, kFollowPage), info);
+    ++queries_;
+    uint64_t last = id;
+    for (const EpisodicMessage& m : rows) {
+      const DayRow r = dayRowOf(m);
+      if (r.id <= last) continue;
+      last = r.id;
+      if (!untaggedPhoto(r)) return r.ours;
+    }
+    if (rows.empty() || !info.newerExists || last == id) return false;
+    cursor = info.nextAfter.empty() || info.cursorStale ? rowIdString(last) : info.nextAfter;
+    id = last;
+  }
+  return false;
+}
+
+void EpisodicRowSource::markEngine2Photos(std::vector<DayRow>& out) {
+  if (out.empty()) return;
+  bool follow = untaggedPhoto(out.back()) && followerOurs(out.back().id);
+  for (size_t i = out.size(); i-- > 0;) {
+    if (untaggedPhoto(out[i])) out[i].ours = follow;
+    else follow = out[i].ours;
+  }
+}
+
 Status EpisodicRowSource::read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end) {
   out.clear();
   end = false;
@@ -195,6 +229,7 @@ Status EpisodicRowSource::read(uint64_t after, uint64_t upTo, size_t max, std::v
   std::string cursor = goesOn ? resume_ : rowIdString(after);
   for (uint32_t n = 0; n < kMaxQueriesPerRead && !end && out.size() < max; ++n) cursor = page(cursor, after, upTo, max, out, end);
   if (!end && out.empty()) return Status::fail(Err::Io, "tx::EpisodicRowSource::read");
+  markEngine2Photos(out);   // lane E2-Z46
   lastServed_ = newestOf(out, after);
   resume_ = end ? std::string() : cursor;
   return Status::success();

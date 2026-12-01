@@ -81,11 +81,18 @@ class EpisodicRowSource : public RowSource {
   const std::vector<std::string>& unreadable() const { return unreadable_; }
 
   static constexpr uint32_t kMaxQueriesPerRead = 256;   // a read that gets no row this often: Io
+  // Lane E2-Z46: the look past a page's last untagged photo row for the row that decides whose it is.
+  static constexpr uint32_t kFollowQueries = 4;
+  static constexpr size_t kFollowPage = 16;
 
  private:
   // One store page from `cursor` into `out`; the cursor after it.
   std::string page(const std::string& cursor, uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out,
                    bool& end);
+  // Lane E2-Z46: untagged owner photo rows the next deciding row shows are engine 2's get `ours`.
+  static bool untaggedPhoto(const DayRow& r);
+  bool followerOurs(uint64_t id);
+  void markEngine2Photos(std::vector<DayRow>& out);
   std::string sid_;
   EpiQueryFn query_;
   uint64_t lastServed_ = 0;   // the newest row the previous read handed out

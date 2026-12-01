@@ -721,6 +721,67 @@ static void test_a_message_answered_with_a_device_line_joins_the_conversation_on
   TEST_ASSERT_EQUAL_STRING("from:Owner", plain::ownerRowTags("Owner", false).c_str());
 }
 
+// Lane E2-Z46 item 3: a store that already holds untagged photo rows written under engine 2 (the photo intake wrote
+// them before the turn, with no "e2"): a photo row whose next row that is not an untagged photo row is engine 2's
+// (its turn's answer or its stored message) is engine 2's too, read across page ends; an earlier-engine photo,
+// answered by the earlier engine, and a held photo message (its text row untagged) stay the earlier engine's.
+static void test_z46_untagged_photo_rows_answered_by_engine_2_are_engine_2s() {
+  OldEngine old;
+  const uint32_t h = kHour0 + 1;
+  old.row("user", orch::MsgKind::Image, "[image 1/2 ref=00000000000000a1] (kept; image.look shows it)", h);
+  old.row("user", orch::MsgKind::Image, "[image 2/2 ref=00000000000000a2] (kept; image.look shows it)", h);
+  old.row("assistant", orch::MsgKind::Message, "Two jars.", h, "e2,turn:m00000100");
+  old.row("user", orch::MsgKind::Image, "a photo of a red door", h, "from:Owner");   // v5.2.0: its own answer
+  old.row("user", orch::MsgKind::Message, "what is it?", h, "from:Owner");
+  old.row("assistant", orch::MsgKind::Message, "A red door.", h);
+  old.row("user", orch::MsgKind::Image, "[image 1/1 ref=00000000000000c1] (kept; image.look shows it)", h);   // held
+  old.row("user", orch::MsgKind::Message, "a held message", h, "from:Owner");
+  old.row("user", orch::MsgKind::Message, "a later engine-2 message", h, "from:Owner,e2");
+  old.row("user", orch::MsgKind::Image, "[image 1/1 ref=00000000000000d1] (kept; image.look shows it)", h);   // last row
+  tx::EpisodicRowSource src(kChat, [&old](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
+    return old.store.query(q, &info);
+  });
+  std::vector<tx::DayRow> all, page;
+  bool end = false;
+  for (uint64_t after = 0; !end;) {   // one row a page: every decision crosses a page end
+    TEST_ASSERT_TRUE(src.read(after, 0, 1, page, end).ok());
+    for (const tx::DayRow& r : page) all.push_back(r);
+    if (!page.empty()) after = page.back().id;
+  }
+  TEST_ASSERT_EQUAL(10u, all.size());
+  TEST_ASSERT_TRUE(all[0].ours && all[1].ours);     // answered by engine 2
+  TEST_ASSERT_FALSE(all[3].ours);                    // the earlier engine's photo
+  TEST_ASSERT_FALSE(all[6].ours);                    // held: its message row is untagged
+  TEST_ASSERT_FALSE(all[9].ours);                    // nothing after it yet: the earlier engine's until known
+}
+
+// Lane E2-Z46 items 2 and 3 through the binding: an upgrade from v5.2.0 imports its photo rows once; untagged photo
+// rows that engine 2 answered are never imported at a later boot.
+static void test_z46_a_v520_photo_is_imported_once_and_engine_2s_own_never() {
+  Device dev;
+  const uint32_t h = kHour0 + 2;
+  dev.old.row("user", orch::MsgKind::Image, "a photo of a red door with a brass knocker", h, "from:Owner");
+  dev.old.row("user", orch::MsgKind::Image, "a photo of a blue gate", h, "from:Owner");
+  for (int i = 0; i < 3; ++i) {
+    dev.old.row("user", orch::MsgKind::Message, "text turn " + std::to_string(i), h, "from:Owner");
+    dev.old.row("assistant", orch::MsgKind::Message, "answer " + std::to_string(i), h);
+  }
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL(8u, dev.binding->migration().imported);
+  TEST_ASSERT_TRUE(dev.say("what did I send?").ok());
+  TEST_ASSERT_EQUAL(1u, count(dev.lastBody(), "a photo of a blue gate"));
+  // Engine 2 takes an album: the intake's untagged photo rows, then the turn's answer tagged e2.
+  dev.old.row("user", orch::MsgKind::Image, "[image 1/2 ref=00000000000000e1] (kept; image.look shows it)", h + 1);
+  dev.old.row("user", orch::MsgKind::Image, "[image 2/2 ref=00000000000000e2] (kept; image.look shows it)", h + 1);
+  dev.old.row("assistant", orch::MsgKind::Message, "Two jars.", h + 1, "e2,turn:m00000200");
+  TEST_ASSERT_TRUE(dev.boot().ok());   // a restart: a re-entry
+  TEST_ASSERT_EQUAL(0u, dev.binding->migration().imported);
+  TEST_ASSERT_TRUE(dev.say("and now?").ok());
+  TEST_ASSERT_FALSE(has(dev.lastBody(), "ref=00000000000000e1"));
+  TEST_ASSERT_EQUAL(1u, count(dev.lastBody(), "answered by the earlier engine"));   // the upgrade's note only
+  TEST_ASSERT_EQUAL(1u, count(dev.lastBody(), "a photo of a blue gate"));
+}
+
 static void test_a_second_boot_imports_only_what_the_earlier_engine_wrote_since() {
   Device dev;
   seed(dev);
@@ -1296,5 +1357,7 @@ int main(int, char**) {
   RUN_TEST(test_the_scratchpad_and_open_questions_export_into_export_pre_v2);
   RUN_TEST(test_the_scratchpad_export_lands_as_its_file_and_the_editor_answers_410);
   RUN_TEST(test_the_pre_v2_export_is_once_across_boots);
+  RUN_TEST(test_z46_untagged_photo_rows_answered_by_engine_2_are_engine_2s);
+  RUN_TEST(test_z46_a_v520_photo_is_imported_once_and_engine_2s_own_never);
   return UNITY_END();
 }
