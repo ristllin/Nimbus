@@ -517,8 +517,13 @@ def test_a_binary_older_than_its_commit_is_stale(tmp_path):
     subprocess.run([*git, "init", "-q"], check=True)
     (tmp_path / "f").write_text("x")
     subprocess.run([*git, "add", "f"], check=True)
-    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-           "GIT_COMMITTER_EMAIL": "t@t"}
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+    }
     subprocess.run([*git, "commit", "-q", "-m", "c"], check=True, env=env)
     binary = tmp_path / "build" / "nimbusd"
     binary.parent.mkdir()
@@ -541,8 +546,16 @@ def test_the_capture_proxy_refuses_past_the_run_cap_and_says_the_run_stopped(tmp
     proxy.start()
     try:
         # What the driver had already spent through it: one Sonnet exchange of 0.06 USD (6,000 output tokens).
-        proxy.records.append({"seq": 1, "model": "claude-sonnet-5-5", "ctx": {}, "t_start": 0, "ms": 1,
-                              "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": 6000}})
+        proxy.records.append(
+            {
+                "seq": 1,
+                "model": "claude-sonnet-5-5",
+                "ctx": {},
+                "t_start": 0,
+                "ms": 1,
+                "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": 6000},
+            }
+        )
         req = urllib.request.Request(proxy.url("api.anthropic.com") + "/v1/messages", data=b"{}", method="POST")
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(req, timeout=10)  # never forwarded: no provider request

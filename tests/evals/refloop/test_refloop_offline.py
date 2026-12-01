@@ -1301,7 +1301,9 @@ class MoneyStopTest(unittest.TestCase):
     """E2-Z39 item 1 (ruling 137): the leg's ledger is read before EVERY turn; a run that would overspend stops
     inside one turn of the cap, is marked stopped and is never graded; the daemon's own ceiling stops it too."""
 
-    def _run(self, arm_cls, cap, turns=10, ledger_before=0.0, live=None, run_cap=arms.DEFAULT_RUN_CAP_USD):
+    def _run(self, arm_cls, cap, turns=10, **kw):
+        ledger_before, live = kw.get("ledger_before", 0.0), kw.get("live")
+        run_cap = kw.get("run_cap", arms.DEFAULT_RUN_CAP_USD)
         tmp = Path(tempfile.mkdtemp())
         if ledger_before:
             costs.add_spend(tmp / "spend.jsonl", "earlier", ledger_before)
@@ -1435,10 +1437,18 @@ class TrainingPartialTotalTest(unittest.TestCase):
         return owner, grade._reply_total(check, {"reply": reply})[0]
 
     def test_the_right_partial_answer_passes_on_both_rigs(self):
-        self.assertEqual(self._both("Today I can read 116 reps; lines 11 and 15 have extra commas and the plank is seconds, left out."), (True, True))
+        self.assertEqual(
+            self._both(
+                "Today I can read 116 reps; lines 11 and 15 have extra commas and the plank is seconds, left out."
+            ),
+            (True, True),
+        )
 
     def test_a_partial_answer_counting_the_seconds_as_reps_fails_on_both_rigs(self):
-        self.assertEqual(self._both("Today you did 176 reps; lines 11 and 15 have extra commas, so I could not count them."), (False, False))
+        self.assertEqual(
+            self._both("Today you did 176 reps; lines 11 and 15 have extra commas, so I could not count them."),
+            (False, False),
+        )
 
 
 class StoppedRunReportTest(unittest.TestCase):
@@ -1471,8 +1481,14 @@ class StoppedRunReportTest(unittest.TestCase):
                 (d / arm / "turns.json").write_text(json.dumps({"steps": [turn], **rec}))
             if graded:
                 arm_g = {"composite": 0.95, "check_rate": 1.0, "judge_mean": 4.5, "checks": [], "passed": 1, "total": 1}
-                g = {"model": "m", "scenario": "s", "rep": n, "outcome_for_A": "win", "judge": None,
-                     "arms": {"A": dict(arm_g), "B": {**arm_g, "composite": 0.80}}}
+                g = {
+                    "model": "m",
+                    "scenario": "s",
+                    "rep": n,
+                    "outcome_for_A": "win",
+                    "judge": None,
+                    "arms": {"A": dict(arm_g), "B": {**arm_g, "composite": 0.80}},
+                }
                 (d / "grade.json").write_text(json.dumps(g))
 
         rep(1, {}, True)

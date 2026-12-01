@@ -302,28 +302,36 @@ def commit_counts(summary: dict) -> dict:
     return {"unknown": total} if total else {}
 
 
+def _short(key: str) -> str:
+    """A commit key for a line: 12 characters of the sha, and its -dirty or -stale suffix (E2-Z42)."""
+    sha, _, suffix = key.partition("-")
+    return sha[:12] + ("-" + suffix if suffix else "")
+
+
+def _same(key: str, want: str) -> bool:
+    """The key is the commit `want`: a dirty or stale build (run_eval.count_record's suffix, E2-Z42) never is."""
+    return key != "unknown" and "-" not in key and len(key) >= 7 and (key.startswith(want) or want.startswith(key))
+
+
 def commit_lines(candidate: str, engine: int, commit: "str | None") -> "tuple[list[str], list[str]]":
     """(lines to print, problems). Every record's commit is counted; with `commit`, a record of any other commit
-    (or of none) is refused; without it the line names the records carried from other commits."""
-    summary = load_summary(candidate, engine) or {}
-    counts = commit_counts(summary)
+    (or of none, or a dirty or stale build) is refused, and so is no record at all; without it the line names the
+    records carried from other commits."""
+    counts = commit_counts(load_summary(candidate, engine) or {})
     total = sum(counts.values())
-    short = lambda key: key.split("-")[0][:12] + ("-" + key.split("-", 1)[1] if "-" in key else "")  # noqa: E731
-    shown = ", ".join(f"{short(sha)} {n}" for sha, n in sorted(counts.items(), key=lambda kv: -kv[1])) or "none"
+    shown = ", ".join(f"{_short(sha)} {n}" for sha, n in sorted(counts.items(), key=lambda kv: -kv[1])) or "none"
     lines = [f"owner regressions: {total} records by commit: {shown}"]
-    want = commit or candidate
-    # E2-Z42: a dirty or stale build (run_eval.count_record's suffix) is never the commit.
-    same = lambda sha: sha != "unknown" and "-" not in sha and len(sha) >= 7 and (sha.startswith(want) or want.startswith(sha))  # noqa: E731
-    carried = {sha: n for sha, n in counts.items() if not same(sha)}
+    carried = {sha: n for sha, n in counts.items() if not _same(sha, commit or candidate)}
     if commit:
         if not total:
             return lines, ["no run records to check against --commit"]
-        errs = [f"{n} record(s) of commit {short(sha)}, not {commit[:12]}" for sha, n in sorted(carried.items())]
-        return lines, errs
+        return lines, [
+            f"{n} record(s) of commit {_short(sha)}, not {commit[:12]}" for sha, n in sorted(carried.items())
+        ]
     if carried:
         lines.append(
             f"owner regressions: {sum(carried.values())} of {total} records carried from other commits "
-            f"({', '.join(short(sha) for sha in sorted(carried))}); --commit {candidate[:12]} refuses them"
+            f"({', '.join(_short(sha) for sha in sorted(carried))}); --commit {candidate[:12]} refuses them"
         )
     return lines, []
 
