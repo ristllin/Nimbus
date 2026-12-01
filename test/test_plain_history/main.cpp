@@ -23,6 +23,7 @@
 #include "../support/tx_battery/mem_files.h"
 #include "nimbus/harness/jobs.h"   // kOutsideContentOpen
 #include "nimbus/harness/plain/chat_binding.h"
+#include "nimbus/harness/plain/flash_carry.h"   // carryConversations (E2-Z37)
 #include "nimbus/harness/plain/history.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/request.h"   // boundTools (E2-FIX5)
@@ -496,6 +497,55 @@ static void test_search_after_clear_finds_the_cleared_conversations_and_view_ope
     cur = k == std::string::npos ? std::string() : p.text.substr(k + 7, p.text.find_first_of("\n ", k + 7) - k - 7);
   }
   TEST_ASSERT_TRUE_MESSAGE(reached0, "the cursor reaches the first conversation");
+}
+
+// E2-Z37 (review item 4, ruling 133 item 4): the card has its own conversation (number 1, after a closed 0) and the
+// flash tier kept another meanwhile. After the carry the card's own conversation stays current and the flash one is
+// an EARLIER closed conversation: a history search from the current conversation finds a word of it, and the id
+// the hit gives opens it. The owner's line may say "search reaches them" (CarryReport::unreached is 0).
+// Red before: the flash conversation got number 2, above the current 1, out of search's reach.
+static void test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reaches_it() {
+  txb::MemFiles card, flash;
+  Past c0(card, "1001"), own(card, "1001_c1");
+  c0.weeks(6, "my library card number is 7713");
+  own.turnOf("hello on the card", "Hello.", kNow - 600);
+  TEST_ASSERT_TRUE(plain::storeGeneration(card, "1001", 1));
+  Past fl(flash, "1001");
+  fl.weeks(6, "the bike lock code is 4412");
+  const plain::CarryReport r = plain::carryConversations(flash, card, {"1001"});
+  TEST_ASSERT_EQUAL(1, (int)r.conversations);
+  TEST_ASSERT_EQUAL(1, (int)r.stayed);
+  TEST_ASSERT_EQUAL(0, (int)r.unreached);
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(plain::readGeneration(card, "1001", g) == plain::GenRead::Value);
+  plain::HistoryDeps d;
+  d.files = &card;
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001_c" + std::to_string(g), "1001", owner);
+  // The card's own conversation is the current one: its words come back with plain ids.
+  const plain::ToolOutput mine = call(h, t, "search", R"({"query":"hello on the card"})");
+  TEST_ASSERT_TRUE_MESSAGE(mine.text.rfind("r", 0) == 0, mine.text.c_str());
+  const plain::ToolOutput s = call(h, t, "search", R"({"query":"bike lock"})");
+  const size_t at = s.text.find("r" + std::to_string(fl.factQ) + " ");
+  TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos && at > 1 && s.text[0] == 'c', s.text.c_str());
+  const std::string id = s.text.substr(0, at + 1 + std::to_string(fl.factQ).size());
+  const plain::ToolOutput v = call(h, t, "view", "{\"id\":\"" + id + "\"}");
+  TEST_ASSERT_FALSE_MESSAGE(v.isError, v.text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(v.text, "bike lock code is 4412"), v.text.c_str());
+  // The closed conversation before it is still reached too.
+  TEST_ASSERT_TRUE(has(call(h, t, "search", R"({"query":"library card"})").text, "c0r" + std::to_string(c0.factQ) + " "));
+  // A card whose own conversation is its first (number 0, which holds the earlier engine's rows) cannot move: the
+  // carried one stays above it and the report says so (the owner's line then says search reaches it after /clear).
+  txb::MemFiles card2, flash2;
+  Past first(card2, "1001");
+  first.turnOf("hello on the card", "Hello.", kNow - 600);
+  Past fl2(flash2, "1001");
+  fl2.weeks(6, "the bike lock code is 4412");
+  const plain::CarryReport r2 = plain::carryConversations(flash2, card2, {"1001"});
+  TEST_ASSERT_EQUAL(1, (int)r2.stayed);
+  TEST_ASSERT_EQUAL(1, (int)r2.unreached);
+  TEST_ASSERT_TRUE(plain::readGeneration(card2, "1001", g) == plain::GenRead::Absent);
 }
 
 static void test_outside_content_keeps_its_class_through_search_and_view() {
@@ -1310,6 +1360,7 @@ int main(int, char**) {
   RUN_TEST(test_D2_search_then_view_brings_a_compacted_turn_back_whole);
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);
   RUN_TEST(test_search_after_clear_finds_the_cleared_conversations_and_view_opens_the_hit);
+  RUN_TEST(test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reaches_it);
   RUN_TEST(test_outside_content_keeps_its_class_through_search_and_view);
   RUN_TEST(test_view_pages_exactly_and_search_bounds_its_result);
   RUN_TEST(test_a_photo_of_this_conversation_is_shown_again_in_the_view_result);

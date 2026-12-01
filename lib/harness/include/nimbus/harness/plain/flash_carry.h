@@ -34,8 +34,14 @@ struct CarryReport {
   uint32_t conversations = 0;   // flash conversations now on the card
   uint32_t kept = 0;            // flash conversations left on flash (a read or a write failed)
   uint32_t current = 0;         // E2-Z24: chats whose newest flash conversation became current (the card had none)
+  uint32_t stayed = 0;          // E2-Z37: chats whose own conversation on the card stayed current
+  uint32_t unreached = 0;       // E2-Z37: of those, chats whose carried ones search reaches only after a /clear
   uint64_t bytes = 0;
 };
+
+// E2-Z37 (review item 6): the ending of the owner's line, from both counters.
+enum class CarryEnding : uint8_t { None, Own, Newest, Each };
+inline CarryEnding carryEnding(const CarryReport& r) { return r.current ? CarryEnding::Newest : CarryEnding::Own; }
 
 // One file whole from `from` to `to` (4 KB slices); false on any short read or refused write.
 inline bool carryFile(nimbus::orch::tx::TxFiles& from, nimbus::orch::tx::TxFiles& to, const std::string& src,

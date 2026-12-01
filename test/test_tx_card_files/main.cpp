@@ -43,6 +43,7 @@ class FakeCard : public tx::CardOps {
   int failExists = 0;            // the next N exists() calls answer false (a bad read, a refused allocation)
   bool failListNames = false;    // every listNames() fails
   std::string failAppend;        // E2-Z24: an append to this path is refused (a short card write)
+  std::string failWrite;         // E2-Z37: a whole write of this path is refused (the conversation number's temp)
 
   bool present() override { return card; }
   bool mayWrite() override { return task; }
@@ -89,7 +90,7 @@ class FakeCard : public tx::CardOps {
   }
   size_t writeWhole(const std::string& p, const char* d, size_t n) override {
     step();
-    if (!dirs.count(parent(p))) return 0;
+    if (!dirs.count(parent(p)) || p == failWrite) return 0;
     files[p].assign(d, n);
     return n;
   }
@@ -701,6 +702,261 @@ static void test_e2z27_the_conversation_numbers_are_read_after_the_carry() {
   TEST_ASSERT_EQUAL(2, sites);
 }
 
+// ---- E2-Z37 (review items 5 and 6): the carry is exactly once and restartable at every step ----------------------
+namespace {
+
+struct Cut {};   // a power cut: nothing after it runs
+struct Steps {
+  long n = 0;
+  long cutAt = -1;       // the call with this index is cut (before it acts; an append is torn when `torn`)
+  bool torn = false;
+  long refuseFrom = -1;  // the card refuses this call and every one after (it stops answering)
+};
+
+// A store that counts every call over both stores (flash and card share one count).
+class StepFiles : public tx::TxFiles {
+ public:
+  StepFiles(tx::TxFiles& in, Steps& s, bool card) : in_(in), s_(s), card_(card) {}
+  bool append(const std::string& p, const char* d, size_t n) override {
+    if (!step()) return false;
+    if (cut_) {
+      if (s_.torn && n > 1) (void)in_.append(p, d, n / 2);
+      throw Cut{};
+    }
+    return in_.append(p, d, n);
+  }
+  bool readAt(const std::string& p, size_t off, char* buf, size_t want, size_t& got) override {
+    return go() && in_.readAt(p, off, buf, want, got);
+  }
+  bool size(const std::string& p, size_t& out) override { return go() && in_.size(p, out); }
+  bool writeWhole(const std::string& p, const std::string& d) override { return go() && in_.writeWhole(p, d); }
+  bool rename(const std::string& a, const std::string& b) override { return go() && in_.rename(a, b); }
+  bool remove(const std::string& p) override { return go() && in_.remove(p); }
+  bool list(const std::string& dir, std::vector<std::string>& names) override { return go() && in_.list(dir, names); }
+
+ private:
+  bool step() {
+    const long k = s_.n++;
+    cut_ = k == s_.cutAt;
+    return !(card_ && s_.refuseFrom >= 0 && k >= s_.refuseFrom);
+  }
+  bool go() {
+    const bool ok = step();
+    if (cut_) throw Cut{};
+    return ok;
+  }
+  tx::TxFiles& in_;
+  Steps& s_;
+  bool card_;
+  bool cut_ = false;
+};
+
+// One chat "web": two flash conversations (web: a 5,000-byte segment and a payload; web_c1: a segment and a head),
+// and on the card, by `kind`: 0 none of its own; 1 its own at number 1 (and a closed one at 0); 2 its own at 0.
+struct World {
+  FakeCard fc, sc;
+  tx::CardTxFiles flash{fc}, card{sc};
+  int kind = 0;
+};
+std::string pattern(const std::string& tag, size_t n) {
+  std::string s;
+  while (s.size() < n) s += tag + " " + std::to_string(s.size()) + "\n";
+  return s.substr(0, n);
+}
+const std::map<std::string, std::map<std::string, std::string>>& units() {
+  static const std::map<std::string, std::map<std::string, std::string>> u{
+      {"F0", {{"seg-000001.jsonl", pattern("F0", 5000)}, {"b/4.txb", "F0 bulk"}}},
+      {"F1", {{"seg-000001.jsonl", pattern("F1", 700)}, {"head.json", "F1 head"}}},
+      {"OWN", {{"seg-000001.jsonl", pattern("OWN", 4500)}, {"head.json", "OWN head"}, {"b/9.txb", "OWN bulk"}}},
+      {"OLD", {{"seg-000001.jsonl", pattern("OLD", 300)}}}};
+  return u;
+}
+void put(tx::TxFiles& f, const std::string& dir, const std::string& unit) {
+  for (const auto& kv : units().at(unit)) TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/" + dir + "/" + kv.first, kv.second));
+}
+void seed(World& w, int kind) {
+  w.kind = kind;
+  put(w.flash, "web", "F0");
+  put(w.flash, "web_c1", "F1");
+  TEST_ASSERT_TRUE(agent::plain::storeGeneration(w.flash, "web", 1));
+  if (kind == 1) {
+    put(w.card, "web", "OLD");
+    put(w.card, "web_c1", "OWN");
+    TEST_ASSERT_TRUE(agent::plain::storeGeneration(w.card, "web", 1));
+  } else if (kind == 2) {
+    put(w.card, "web", "OWN");
+  }
+}
+const std::vector<std::string> kWebFolders{"web", "web_c1"};
+
+// The card's folders of "web" with files: number -> name -> bytes.
+std::map<uint32_t, std::map<std::string, std::string>> cardFolders(FakeCard& c) {
+  std::map<uint32_t, std::map<std::string, std::string>> out;
+  for (const auto& kv : c.files) {
+    const std::string& p = kv.first;
+    if (p.rfind("/mem/tx/", 0) != 0) continue;
+    const std::string rest = p.substr(8);
+    const size_t slash = rest.find('/');
+    if (slash == std::string::npos) continue;
+    uint32_t n = 0;
+    if (!agent::plain::folderNumber("web", rest.substr(0, slash), n)) continue;
+    out[n][rest.substr(slash + 1)] = kv.second;
+  }
+  return out;
+}
+// The number of the card folder that holds `unit` whole (and only it); -1: none, or more than one.
+long unitAt(const std::map<uint32_t, std::map<std::string, std::string>>& folders, const std::string& unit) {
+  long at = -1;
+  for (const auto& f : folders)
+    if (f.second == units().at(unit)) {
+      if (at >= 0) return -1;
+      at = (long)f.first;
+    }
+  return at;
+}
+bool flashHolds(FakeCard& fc) {
+  for (const auto& kv : fc.files)
+    if (kv.first.rfind("/mem/tx/web/", 0) == 0 || kv.first.rfind("/mem/tx/web_c", 0) == 0) return true;
+  return false;
+}
+
+// After the carry finished: every conversation is on the card once and whole (no row doubled, none lost, no part
+// of one left anywhere), nothing is left on flash, and the current one is the right one.
+void assertWhole(World& w, const std::string& why) {
+  const char* m = why.c_str();
+  TEST_ASSERT_FALSE_MESSAGE(flashHolds(w.fc), m);
+  TEST_ASSERT_FALSE_MESSAGE(w.sc.files.count("/mem/tx/web.carry"), m);
+  const auto folders = cardFolders(w.sc);
+  const size_t want = w.kind == 0 ? 2 : w.kind == 1 ? 4 : 3;
+  TEST_ASSERT_EQUAL_MESSAGE((int)want, (int)folders.size(), m);   // nothing doubled, nothing partial
+  const long f0 = unitAt(folders, "F0"), f1 = unitAt(folders, "F1");
+  TEST_ASSERT_TRUE_MESSAGE(f0 >= 0 && f1 > f0, m);   // both whole, in their order
+  uint32_t g = 99;
+  const agent::plain::GenRead gr = agent::plain::readGeneration(w.card, "web", g);
+  TEST_ASSERT_TRUE_MESSAGE(gr != agent::plain::GenRead::Unknown, m);
+  if (w.kind == 0) TEST_ASSERT_EQUAL_MESSAGE(f1, (long)g, m);   // the card had none: the newest goes on
+  if (w.kind == 1) {
+    TEST_ASSERT_EQUAL_MESSAGE(unitAt(folders, "OWN"), (long)g, m);   // the card's own goes on ...
+    TEST_ASSERT_TRUE_MESSAGE(f1 < (long)g && unitAt(folders, "OLD") == 0, m);   // ... after the carried ones
+  }
+  if (w.kind == 2) TEST_ASSERT_TRUE_MESSAGE(g == 0 && unitAt(folders, "OWN") == 0, m);
+}
+
+// The owner's line is true for the state the carry left: the kept line only while a conversation is still on
+// flash; "now on it" only when none is; the ending names the conversation that is current; "search reaches them"
+// only when every carried one is below the current one.
+void assertTrueLine(World& w, const agent::plain::CarryReport& r, const std::string& why) {
+  const char* m = why.c_str();
+  TEST_ASSERT_EQUAL_MESSAGE(r.kept > 0, flashHolds(w.fc), m);
+  if (r.kept || !r.conversations) return;
+  const auto folders = cardFolders(w.sc);
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE_MESSAGE(agent::plain::readGeneration(w.card, "web", g) != agent::plain::GenRead::Unknown, m);
+  const agent::plain::CarryEnding e = agent::plain::carryEnding(r);
+  auto at = [&](const std::string& unit) { return folders.count(g) && folders.at(g) == units().at(unit); };
+  if (e == agent::plain::CarryEnding::Newest) TEST_ASSERT_TRUE_MESSAGE(at("F1"), m);
+  if (e == agent::plain::CarryEnding::Own) TEST_ASSERT_TRUE_MESSAGE(at("OWN"), m);
+  TEST_ASSERT_TRUE_MESSAGE(e == agent::plain::CarryEnding::Newest || e == agent::plain::CarryEnding::Own, m);
+  // Search walks from the current number down: a carried one is reached when a whole copy sits at or below it.
+  auto reached = [&](const std::string& unit) {
+    for (const auto& f : folders)
+      if (f.first <= g && f.second == units().at(unit)) return true;
+    return false;
+  };
+  TEST_ASSERT_EQUAL_MESSAGE(reached("F0") && reached("F1"), r.unreached == 0, m);
+}
+
+agent::plain::CarryReport carryCounted(World& w, Steps& s) {
+  StepFiles fl(w.flash, s, false), cd(w.card, s, true);
+  return agent::plain::carryConversations(fl, cd, kWebFolders);
+}
+
+}  // namespace
+
+// E2-Z37 (review item 5 (a)): a power cut, a torn write or a card that stops answering after ANY step of the carry
+// (the copy, the marker, the number, the flash removal, the move of the card's own conversation): the next boot's
+// carry finishes the job, no row is doubled and none lost, and the current conversation is the right one and whole.
+// Every line the owner reads is true for the state it describes. A third boot finds nothing to do.
+// Red before: a cut inside the flash removal copied the rest again to a new number (doubled rows).
+static void test_e2z37_the_carry_is_exactly_once_and_restartable_at_every_step() {
+  for (int kind = 0; kind < 3; ++kind) {
+    World clean;
+    seed(clean, kind);
+    Steps s0;
+    const agent::plain::CarryReport r0 = carryCounted(clean, s0);
+    assertWhole(clean, "kind " + std::to_string(kind) + " clean");
+    assertTrueLine(clean, r0, "kind " + std::to_string(kind) + " clean line");
+    TEST_ASSERT_TRUE(s0.n > 20);
+    for (long n = 0; n <= s0.n; ++n) {
+      for (int mode = 0; mode < 3; ++mode) {   // 0 cut, 1 torn cut, 2 the card stops answering
+        const std::string why = "kind " + std::to_string(kind) + " step " + std::to_string(n) + " mode " + std::to_string(mode);
+        World w;
+        seed(w, kind);
+        Steps s;
+        if (mode < 2) s.cutAt = n, s.torn = mode == 1;
+        else s.refuseFrom = n;
+        try {
+          const agent::plain::CarryReport r = carryCounted(w, s);
+          assertTrueLine(w, r, why + " first boot");
+        } catch (const Cut&) {
+        }
+        Steps s2;
+        const agent::plain::CarryReport r2 = carryCounted(w, s2);
+        assertTrueLine(w, r2, why + " next boot line");
+        assertWhole(w, why + " next boot");
+        Steps s3;
+        TEST_ASSERT_EQUAL_MESSAGE(0, (int)carryCounted(w, s3).conversations, why.c_str());
+        assertWhole(w, why + " third boot");
+      }
+    }
+  }
+}
+
+// E2-Z37 (review item 5 (b), the skeptic's scenario): the card had no conversation of its own, every folder was
+// copied, and the last write of the conversation number fails. The newest flash conversation stays on flash, the
+// owner gets the kept line (never "the conversation already on the card goes on"), and the next boot finishes.
+// Red before: the flash copy was removed, kept stayed 0 and the number never moved.
+static void test_e2z37_a_failed_last_number_write_keeps_the_flash_copy() {
+  World w;
+  seed(w, 0);
+  w.sc.failWrite = "/mem/tx/web.gen.tmp";
+  const agent::plain::CarryReport r = agent::plain::carryConversations(w.flash, w.card, kWebFolders);
+  TEST_ASSERT_TRUE(r.kept > 0);
+  TEST_ASSERT_TRUE(w.fc.files.count("/mem/tx/web_c1/seg-000001.jsonl") == 1);
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(agent::plain::readGeneration(w.card, "web", g) == agent::plain::GenRead::Absent);
+  assertTrueLine(w, r, "refused number");
+  w.sc.failWrite.clear();
+  const agent::plain::CarryReport r2 = agent::plain::carryConversations(w.flash, w.card, kWebFolders);
+  TEST_ASSERT_EQUAL(0, (int)r2.kept);
+  TEST_ASSERT_EQUAL(1, (int)r2.current);
+  assertWhole(w, "after the refused number");
+}
+
+// E2-Z37 (review item 6): two chats, one with its own conversation on the card and one without. The one line the
+// owner reads takes its ending from both counters: neither "the card had none" nor "the one on the card goes on"
+// is said for both chats. Red before: the ending was chosen by r.current alone ("the newest goes on").
+static void test_e2z37_the_line_ending_counts_both_kinds_of_chat() {
+  FakeCard fc, sc;
+  tx::CardTxFiles flash(fc), card(sc);
+  put(card, "1001_c1", "OWN");
+  TEST_ASSERT_TRUE(agent::plain::storeGeneration(card, "1001", 1));
+  put(flash, "1001", "F0");   // the owner's chat: the card has its own
+  put(flash, "web", "F1");    // the web chat: the card has none
+  const agent::plain::CarryReport r = agent::plain::carryConversations(flash, card, {"1001", "web"});
+  TEST_ASSERT_EQUAL(2, (int)r.conversations);
+  TEST_ASSERT_EQUAL(1, (int)r.current);
+  TEST_ASSERT_EQUAL(1, (int)r.stayed);
+  TEST_ASSERT_TRUE(agent::plain::carryEnding(r) == agent::plain::CarryEnding::Each);
+  agent::plain::CarryReport one;
+  one.stayed = 1;
+  TEST_ASSERT_TRUE(agent::plain::carryEnding(one) == agent::plain::CarryEnding::Own);
+  one.stayed = 0;
+  one.current = 1;
+  TEST_ASSERT_TRUE(agent::plain::carryEnding(one) == agent::plain::CarryEnding::Newest);
+  TEST_ASSERT_TRUE(agent::plain::carryEnding(agent::plain::CarryReport{}) == agent::plain::CarryEnding::None);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_write_creates_every_missing_folder);
@@ -721,6 +977,9 @@ int main(int, char**) {
   RUN_TEST(test_the_flash_tier_takes_bulk_from_the_chat_with_the_most_and_never_compares_turns_across_chats);
   RUN_TEST(test_the_flash_conversations_and_notes_are_carried_to_the_card_once);
   RUN_TEST(test_e2z27_the_conversation_numbers_are_read_after_the_carry);
+  RUN_TEST(test_e2z37_the_carry_is_exactly_once_and_restartable_at_every_step);
+  RUN_TEST(test_e2z37_a_failed_last_number_write_keeps_the_flash_copy);
+  RUN_TEST(test_e2z37_the_line_ending_counts_both_kinds_of_chat);
   RUN_TEST(test_a_cut_carry_leaves_no_partial_folder_and_never_puts_an_old_conversation_in_front);
   return UNITY_END();
 }
