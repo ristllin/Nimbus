@@ -501,7 +501,9 @@ inline constexpr char kViewNoPlace[] = ": no place for a viewed photo in this re
 inline constexpr char kViewTooLarge[] = ": larger than a view place on this route";
 // E2-Z35 (ruling 138 item 3, PC-0524): a view past the placements of a turn is refused with the fact.
 inline constexpr char kViewTwice[] = ": already sent twice in this turn; not sent again in this turn";
-inline constexpr char kViewTurnFull[] = ": this turn already sent its viewed photos; no more in this turn";
+inline constexpr char kViewTurnFull[] = ": this turn's viewed photos are used up";
+// E2-Z45 item 9 (PC-0548): a view the device had no memory for in this request (tried again on the next one).
+inline constexpr char kViewNoMemory[] = ": not attached; device memory is short now";
 inline constexpr char kViewPhotoUnread[] = ": stored copy unreadable";
 // agent_start, agent_list, agent_stop (lane E2-P-SUB, plain_agents.cpp; PC-0229). Facts only; the
 // arguments are named in each tool's schema.

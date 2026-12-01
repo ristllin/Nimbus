@@ -1086,6 +1086,8 @@ std::string albumRef(int i) {
 size_t g_albumBytes = 6000;   // E2-Z35: each stored photo's size (the property tests use 150 KB: four fit)
 int g_albumCount = 10;        // E2-Z35: photos in the stored past, in messages of ten
 int g_bigPhoto = -1;          // E2-Z35: one photo of g_bigBytes (-1: none)
+bool g_unknownSizes = false;  // E2-Z45: the album's parts carry no stored size (as a migrated engine-1 photo)
+std::string g_busyRef;        // E2-Z45: the photo hook has no memory for this ref (Err::Busy) while set
 size_t g_bigBytes = 0;
 size_t albumSize(int i) { return i == g_bigPhoto ? g_bigBytes : g_albumBytes; }
 std::string albumJpeg(int i) {
@@ -1136,7 +1138,7 @@ void seedAlbum(Device& dev) {
       part.kind = tx::PartKind::Image;
       part.ref = albumRef(i);
       part.mime = "image/jpeg";
-      part.bytes = (uint32_t)albumSize(i);
+      part.bytes = g_unknownSizes ? 0u : (uint32_t)albumSize(i);
       album.parts.push_back(part);
       open.photos.push_back(part.ref);
     }
@@ -1229,8 +1231,16 @@ void bindAlbum(Device& dev, bool fileRoute) {
     for (auto it = g_carried.held.begin(); it != g_carried.held.end();)
       it = std::find(held.begin(), held.end(), it->first) == held.end() ? g_carried.held.erase(it) : std::next(it);
   };
+  bd.photoSize = [](const std::string& ref, size_t& len, std::string& mime) {   // E2-Z45: the card file's size
+    auto it = albumStore().find(ref);
+    if (it == albumStore().end()) return plain::Status::fail(tx::Err::NotFound, "photo size");
+    len = it->second.size();
+    mime = "image/jpeg";
+    return plain::Status::success();
+  };
   Device* dp = &dev;
   bd.photo = [dp](const std::string& ref, plain::PhotoBytes& o) {
+    if (ref == g_busyRef) return plain::Status::fail(tx::Err::Busy, "photo memory");
     auto it = albumStore().find(ref);
     if (it == albumStore().end()) return plain::Status::fail(tx::Err::NotFound, "photo");
     if (!g_carried.held.count(ref)) ++g_carried.reads;
@@ -1426,6 +1436,73 @@ plain::ChatMessage onePhoto(const std::string& text) {
   m.text = text;
   m.parts.resize(1);
   return m;
+}
+
+// Item 9: a view the host had no memory for reads so (never "unreadable") and is tried again on the next request;
+// a photo with no stored size is sized from the card, never read whole only to learn it.
+static void test_e2z45_a_view_short_of_memory_is_tried_again() {
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, false);
+  g_busyRef = albumRef(7);
+  dev.model.push(sp::calls({viewCall(7, "v7")}));
+  dev.model.push(sp::calls({viewCall(7, "w7")}));
+  dev.model.push(sp::say("Jar 8 is jam."));
+  struct Clear {
+    ~Clear() { g_busyRef.clear(); }
+  } clear;
+  // The second view's request: memory is back.
+  int seen = 0;
+  dev.model.expectEach([&seen](const sp::Recorded&, std::string&) {
+    if (++seen == 2) g_busyRef.clear();   // the request after the view was rendered without memory: memory is back
+    return true;
+  });
+  TEST_ASSERT_TRUE(dev.say("what is jar 8?").ok());
+  const auto& reqs = dev.model.requests();
+  TEST_ASSERT_EQUAL(3, (int)reqs.size());
+  TEST_ASSERT_TRUE_MESSAGE(has(reqs[1].body, "photo " + albumRef(7) + " 8 of 10: not attached; device memory is short now"),
+                           reqs[1].body.c_str());
+  TEST_ASSERT_FALSE(has(reqs[1].body, "unreadable"));
+  TEST_ASSERT_TRUE_MESSAGE(viewCarries(reqs[2].body, 7), "the next request did not try it again");
+}
+static void test_e2z45_a_photo_with_no_stored_size_is_not_read_to_learn_it() {
+  g_albumBytes = 150000, g_unknownSizes = true;
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, false);
+  dev.model.push(sp::calls({viewCall(4, "v4"), viewCall(5, "v5"), viewCall(6, "v6"), viewCall(7, "v7"), viewCall(8, "v8"),
+                            viewCall(9, "v9")}));
+  dev.model.push(sp::say("Read."));
+  TEST_ASSERT_TRUE(dev.say("read photos 5 to 10 again").ok());
+  g_albumBytes = 6000, g_unknownSizes = false;
+  // Four in view and the four views that took a place (600,000 B each side): eight reads, not ten.
+  TEST_ASSERT_EQUAL_MESSAGE(8, (int)g_carried.reads, std::to_string(g_carried.reads).c_str());
+}
+
+// Item 10: one chat's album never evicts another chat's kept ids (the uploading chat's own longest unused goes first).
+static void test_e2z45_a_chats_uploads_never_evict_another_chats_ids() {
+  namespace ip = agent::providers::imageparts;
+  ip::dropFileRefs();
+  for (int i = 0; i < 10; ++i) ip::keepFileId("chatA", "pa00000" + std::to_string(i), "file_a" + std::to_string(i), 1000 + i);
+  for (int i = 0; i < 70; ++i) ip::keepFileId("chatB", "pb0000" + std::to_string(10 + i), "file_b" + std::to_string(i), 2000 + i);
+  for (int i = 0; i < 10; ++i)
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(("file_a" + std::to_string(i)).c_str(),
+                                     ip::heldFileId("chatA", "pa00000" + std::to_string(i), 3000).c_str(), "chat A lost an id");
+  ip::dropFileRefs();
+}
+
+// Item 11: an owner's own words that name image.look (no engine-1 label) are sent as stored.
+static void test_e2z45_the_owners_own_words_about_image_look_are_sent_as_stored() {
+  Device dev(true);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  const std::string a = "ok; why does image.look fail (asked before) on v5";
+  const std::string b = "see ?ref=abc1 then image.look again";
+  dev.model.push(sp::say("It needs a ref."));
+  TEST_ASSERT_TRUE(dev.say(a).ok());
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say(b).ok());
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(r, a) && has(r, b), r.c_str());
 }
 
 // Item 5: a cut answer is an answered request: the album it carried reads as seen in the next turn.
@@ -1997,6 +2074,10 @@ int main(int, char**) {
   RUN_TEST(test_e2z45_an_in_view_photo_the_row_does_not_take_is_not_attached_above);
   RUN_TEST(test_e2z45_a_failing_view_every_round_ends_by_the_loop_guard);
   RUN_TEST(test_e2z45_a_cut_answer_still_records_what_it_carried);
+  RUN_TEST(test_e2z45_a_view_short_of_memory_is_tried_again);
+  RUN_TEST(test_e2z45_a_photo_with_no_stored_size_is_not_read_to_learn_it);
+  RUN_TEST(test_e2z45_a_chats_uploads_never_evict_another_chats_ids);
+  RUN_TEST(test_e2z45_the_owners_own_words_about_image_look_are_sent_as_stored);
   RUN_TEST(test_e2z45_a_boot_closed_answered_photo_turn_reads_as_seen);
   RUN_TEST(test_e2z45_a_boot_closed_unanswered_photo_turn_never_reads_as_seen);
   RUN_TEST(test_e2z45_a_photo_first_answered_in_a_later_turn_reads_as_seen);

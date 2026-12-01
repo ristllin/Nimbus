@@ -1123,6 +1123,7 @@ class TurnRun {
     r.stubPointer = c_.head.stub;
     r.toolChoiceNone = t_.lastRound;
     r.photo = t_.setup.photo;
+    r.photoSize = t_.setup.photoSize;
     r.bound = bound();
     r.refusedPhotos = &c_.head.refusedPhotos;   // E2-P-PHOTO
     r.viewCap = t_.setup.viewCap;               // E2-Z35: the host's photo caps

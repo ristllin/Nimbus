@@ -104,6 +104,7 @@ struct TurnSetup {
   HeadEndpoint head;                 // host, key, effort, routed
   const WireCodec* wire = nullptr;   // nullptr: wireFor(turn.dialect)
   PhotoFn photo;                     // pixels of the visible photos (may be empty)
+  PhotoSizeFn photoSize;             // E2-Z45: ChatBindingDeps::photoSize
   ViewCapacity viewCap;              // E2-Z35: the host's view capacity (ChatBindingDeps::viewCapacity)
   std::function<void(const std::vector<std::string>&)> photosHeld;   // E2-Z35: ChatBindingDeps::photosHeld
   int storedRounds = 0;              // the stored orchLoopRnds (guardLimitsFor)

@@ -445,6 +445,7 @@ void holdCarried(const std::vector<std::string>& held) {
 // slice at a time (lane E2-FIX4: a 200 KB photo read whole held it about 100 ms, a 512 KB one would
 // hold it about 260 ms). Null with `why` when it is missing, too large or cannot be read whole.
 constexpr size_t kPhotoSliceBytes = 32 * 1024;
+const char kLowMemory[] = "device low on memory";   // readPhotoSliced's `why` when PSRAM had no room (E2-Z45)
 uint8_t* readPhotoSliced(const std::string& path, size_t& len, uint32_t& longestMs, const char*& why) {
   len = 0;
   longestMs = 0;
@@ -463,7 +464,7 @@ uint8_t* readPhotoSliced(const std::string& path, size_t& len, uint32_t& longest
   }
   uint8_t* buf = (uint8_t*)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);   // PSRAM only, as loadToPsram
   if (!buf) {
-    why = "device low on memory";
+    why = kLowMemory;
     return nullptr;
   }
   for (size_t at = 0; at < size;) {
@@ -489,6 +490,44 @@ uint8_t* readPhotoSliced(const std::string& path, size_t& len, uint32_t& longest
   return buf;
 }
 
+// E2-Z45 item 9: a photo's size and type without reading it whole: this message's photo, a carried copy, else the
+// card file's size and its first bytes (a migrated photo has no stored size; the planner needs one to give places).
+plain::Status photoSizeFor(const std::string& ref, size_t& len, std::string& mime) {
+  plain::PhotoBytes px;
+  if (plain::photoBytesFrom(s_photos.get(), ref, px).ok()) {
+    len = px.len;
+    mime = px.mime;
+    return plain::Status::success();
+  }
+  for (const CarriedPhoto& c : s_carried)
+    if (c.ref == ref && c.bytes) {
+      len = c.len;
+      mime = c.mime;
+      return plain::Status::success();
+    }
+  const std::string hash = ref.size() > 1 && ref[0] == 'p' ? ref.substr(1) : std::string();
+  for (const char* ext : {"jpg", "bin"}) {
+    if (hash.empty() || !memory::haveSd()) break;
+    const std::string path = nimbus::orch::blobPath("/mem/blobs", hash, ext);
+    uint8_t head[16] = {0};
+    size_t size = 0, got = 0;
+    {
+      memory::Lock lk;
+      File f = memory::dataFs().open(path.c_str(), FILE_READ);
+      if (!f) continue;
+      size = f.size();
+      got = f.read(head, sizeof head);
+      f.close();
+    }
+    const char* m = got ? nimbus::orch::sniffImageMime(head, got) : "";
+    if (!size || !*m) break;
+    len = size;
+    mime = m;
+    return plain::Status::success();
+  }
+  return plain::Status::fail(nimbus::orch::tx::Err::NotFound, "e2.photoSize");
+}
+
 plain::Status carriedPhoto(const std::string& ref, plain::PhotoBytes& out) {
   for (const CarriedPhoto& c : s_carried)
     if (c.ref == ref) {
@@ -504,11 +543,11 @@ plain::Status carriedPhoto(const std::string& ref, plain::PhotoBytes& out) {
   CarriedPhoto c;
   c.ref = ref;
   uint32_t readMs = 0, longestMs = 0;
+  const char* why = "";
   const std::string hash = ref.size() > 1 && ref[0] == 'p' ? ref.substr(1) : std::string();
   for (const char* ext : {"jpg", "bin"}) {
     if (hash.empty() || !memory::haveSd()) break;
     const std::string path = nimbus::orch::blobPath("/mem/blobs", hash, ext);
-    const char* why = "";
     {
       memory::Lock lk;
       if (!memory::dataFs().exists(path.c_str())) continue;
@@ -518,6 +557,10 @@ plain::Status carriedPhoto(const std::string& ref, plain::PhotoBytes& out) {
     readMs = millis() - readMs;
     if (!c.bytes) alogf("e2: earlier photo %s not read (%s)", ref.c_str(), why);
     break;
+  }
+  if (!c.bytes && why == kLowMemory) {   // E2-Z45 item 9: not remembered; the next request reads the card again
+    out = plain::PhotoBytes{};
+    return plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.carriedPhoto.memory");
   }
   const char* mime = c.bytes ? nimbus::orch::sniffImageMime(c.bytes, c.len) : "";
   if (!*mime) {
@@ -1003,6 +1046,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   d.photo = photoFor, d.photoInline = photoInlineFor;   // E2-PARK1: no upload for a fall-back
   // E2-Z35 (rulings 137, 138): in view 4 / 600,000 B, views 10 / 600,000 B (the bytes bound the PSRAM; holdCarried).
   d.photosHeld = holdCarried;
+  d.photoSize = photoSizeFor;   // E2-Z45: a migrated photo's size from the card, not a whole read
   d.viewCapacity = plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u};
   d.turnTool = historydev::answer;   // E2-SRCH: search and view read this turn's own conversation
   d.skills = [](const nimbus::orch::Principal&) { return skillsdev::chatSkills(); };

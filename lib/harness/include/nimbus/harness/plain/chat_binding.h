@@ -153,6 +153,7 @@ struct ChatBindingDeps {
   std::function<nimbus::orch::tx::RecentFilesBlock::Source(const nimbus::orch::Principal&)> recentFiles;
   // Lane E2-CHAT.
   PhotoFn photo;                                 // the turn's photo bytes by ref; null: stubs only
+  PhotoSizeFn photoSize;                         // E2-Z45: a photo's size without its bytes (null: photo reads it)
   PhotoFn photoInline;                           // the same with no provider file id (TurnSetup::photoInline, E2-PARK1)
   std::function<ChatSkills(const nimbus::orch::Principal&)> skills;   // null: no skills
   // A context skill that does not fit the pinned block whole: left out of it (listed instead).
@@ -1218,6 +1219,7 @@ class ChatBinding {
     skillFacts(t, out.facts);
     if (d_.openQuestions && who_.owner && personTrigger(t.trigger)) out.facts.openQuestions = d_.openQuestions();
     out.photo = d_.photo;
+    out.photoSize = d_.photoSize;
     out.viewCap = d_.viewCapacity;   // E2-Z35: the host's
     out.photosHeld = d_.photosHeld;
     out.photoInline = d_.photoInline;   // E2-PARK1

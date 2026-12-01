@@ -173,6 +173,14 @@ bool bodyHasFileRef(const std::string& body);
 // delete it by itself after kUploadExpiryS, so one a restart left behind (the ids live
 // in RAM) is gone by then.
 inline constexpr size_t kMaxFileRefs = 16;
+// E2-Z45 item 10: engine 2's per-chat kept ids (keepFileId). The device keeps 16; a hosted build, with no PSRAM to
+// guard and up to ten photos in view per chat, keeps 64. At the bound the uploading chat's own longest unused goes
+// first, so one chat's album never evicts another chat's photos in view.
+#ifdef ARDUINO
+inline constexpr size_t kMaxChatFileRefs = 16;
+#else
+inline constexpr size_t kMaxChatFileRefs = 64;
+#endif
 inline constexpr uint32_t kKeptUploadIdleMs = 60u * 60u * 1000u;   // the longest cache TTL
 inline constexpr uint32_t kUploadExpiryS = 2u * 60u * 60u;         // the API takes 3,600 or more
 // The chat the head loop in flight serves (its prompt's per-chat cache key) and its

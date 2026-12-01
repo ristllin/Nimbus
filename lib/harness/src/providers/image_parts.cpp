@@ -729,10 +729,12 @@ void keepFileId(const std::string& chatKey, const std::string& ref, const std::s
     return;
   }
   auto& v = fileRefs();
-  if (v.size() >= kMaxFileRefs) {   // the bound: the longest unused one goes
-    auto oldest = std::max_element(v.begin(), v.end(), [nowMs](const FileRef& a, const FileRef& b) {
-      return nowMs - a.usedMs < nowMs - b.usedMs;
-    });
+  if (v.size() >= kMaxChatFileRefs) {   // the bound: this chat's longest unused goes first, else the longest unused
+    const auto older = [nowMs](const FileRef& a, const FileRef& b) { return nowMs - a.usedMs < nowMs - b.usedMs; };
+    auto oldest = v.end();
+    for (auto it = v.begin(); it != v.end(); ++it)
+      if (it->chat == chatKey.c_str() && (oldest == v.end() || older(*oldest, *it))) oldest = it;
+    if (oldest == v.end()) oldest = std::max_element(v.begin(), v.end(), older);
     queueDelete(oldest->id);
     v.erase(oldest);
   }

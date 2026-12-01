@@ -105,6 +105,10 @@ struct PhotoBytes {
   std::string fileId;               // Anthropic Files API id when uploaded, else ""
 };
 using PhotoFn = std::function<Status(const std::string& ref, PhotoBytes& out)>;
+// E2-Z45 item 9: a photo's stored size and type without reading its bytes (the card file's size and its first
+// bytes); null or a failure: the planner reads it through PhotoFn. A PhotoFn that fails with Err::Busy is short of
+// memory for now (the device's PSRAM): tried again on the next request, never "unreadable".
+using PhotoSizeFn = std::function<Status(const std::string& ref, size_t& len, std::string& mime)>;
 
 // The overflow ladder's state for one request (PRD section 2, "Overflow ladder"; tx::nextRung),
 // owned by the engine and changed by its climb between two renders of the same request, so a
@@ -131,6 +135,7 @@ struct RenderInput {
   const char* answerSchema = nullptr;
   BulkReadFn bulk;                                    // whole bulk results (every turn's, E2-VERB)
   PhotoFn photo;                                      // pixels of the visible photos
+  PhotoSizeFn photoSize;                              // E2-Z45: a photo's size without its bytes
   nimbus::orch::tx::BoundTools bound;                 // E2-FIX5: the photo stub names view only when bound
   // Lane E2-P-PHOTO: photo refs a provider refused in this chat (an image refusal); each renders as
   // tx::photoAbsentLine(Refused), never as pixels. Null: none.

@@ -483,9 +483,11 @@ struct Builder {
     std::string ref, mime;
     uint16_t k = 0, n = 0;   // its place in its message
     uint32_t bytes = 0;      // stored size (0: unknown)
+    uint32_t turn = 0;       // its message's turn
   };
   std::vector<PhotoFact> facts;
   std::vector<std::string> viewUnread;   // picked views whose copy could not be read (their line says so)
+  std::vector<std::string> viewNoMemory; // E2-Z45 item 9: picked views the host had no memory for in this request
   std::vector<std::pair<uint32_t, std::string>> openSeen, placedViews;
   const PhotoFact* fact(const std::string& ref) const {
     for (const PhotoFact& f : facts)
@@ -602,11 +604,28 @@ bool rowTakes(const RowRules& r, size_t rank, const PhotoBytes& px) {
 // A photo of an owner message: pixels when the open turn shows it (by file id, else inline bytes
 // spliced at send time), else its stub line. False when nothing is sent (a part whose ref is not a
 // photo ref has nothing to name).
+constexpr size_t kFloorEarlierInView = 4;   // a floor head keeps four earlier photos in view and four views
+
+// E2-Z45 item 8: the photos in view were chosen at the turn's open against the opening head; on a floor head in
+// force (85,000 B, after a fall-over too) the earlier turns' photos past the newest four are not carried (a view can
+// place them).
+bool floorDrops(const Builder& b, const std::string& ref) {
+  if (!b.in.bodyCap || b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap) return false;
+  size_t earlier = 0;
+  for (const std::string& r : b.f.photos) {
+    const Builder::PhotoFact* f = b.fact(r);
+    const bool own = f && f->turn == b.in.turn->turn;
+    if (r == ref) return !own && earlier >= kFloorEarlierInView;
+    earlier += !own;
+  }
+  return false;
+}
+
 bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, bool opens) {
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   bool absent = photoAbsent(b.in, p.ref, why);
   const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), p.ref);
-  const bool shown = !absent && pos != b.f.photos.end();
+  const bool shown = !absent && pos != b.f.photos.end() && !floorDrops(b, p.ref);
   PhotoBytes px;
   const bool got = shown && b.in.photo && b.in.photo(p.ref, px).ok();
   if (got && !rowTakes(b.f.rules, (size_t)(pos - b.f.photos.begin()), px)) {
@@ -631,35 +650,52 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
 // False when the text names no image.look (the message is sent as stored).
 // The words it searches are engine 1's (orch_media_label.cpp); the pointer is tx::kPhotoViewOpen's ("view id=p").
 constexpr char kEngine1Look[] = "image.look";
+constexpr char kEngine1Tag[] = "[image ";
 constexpr char kEngine1Ref[] = "ref=";
+constexpr char kEngine1Kept[] = "(kept;";
+constexpr char kEngine1Seen[] = "(seen";
+
+// E2-Z45 item 11: the ref of engine 1's label whose "image.look" is at `at`, "" when it is not one: the group opens
+// right after its "[image <k>/<n> ref=<16 hex>] " tag, starts "(kept;" or "(seen", and closes after the look.
+std::string engine1LabelRef(const std::string& x, size_t at, size_t& open, size_t& close) {
+  open = x.rfind('(', at);
+  close = x.find(')', at);
+  if (open == std::string::npos || open < 2 || close == std::string::npos || x[open - 1] != ' ' || x[open - 2] != ']')
+    return std::string();
+  if (x.compare(open, sizeof(kEngine1Kept) - 1, kEngine1Kept) != 0 && x.compare(open, sizeof(kEngine1Seen) - 1, kEngine1Seen) != 0)
+    return std::string();
+  if (x.find(')', open) < at) return std::string();
+  const size_t tag = x.rfind(kEngine1Tag, open);
+  const size_t r = tag == std::string::npos ? tag : x.find(kEngine1Ref, tag);
+  if (r == std::string::npos || r > open) return std::string();
+  const size_t h = r + sizeof(kEngine1Ref) - 1;
+  if (h + 16 != open - 2) return std::string();
+  for (size_t i = h; i < h + 16; ++i)
+    if (!std::isxdigit((unsigned char)x[i])) return std::string();
+  return x.substr(h, 16);
+}
+
 bool engine1Labels(const std::string& x, bool viewBound, std::string& out) {
   const size_t lookLen = sizeof(kEngine1Look) - 1;
-  size_t at = x.find(kEngine1Look);
-  if (at == std::string::npos) return false;
   out.clear();
   size_t from = 0;
-  for (; at != std::string::npos; at = x.find(kEngine1Look, from)) {
-    const size_t r = x.rfind(kEngine1Ref, at);
-    std::string ref;
-    if (r != std::string::npos)
-      for (size_t i = r + sizeof(kEngine1Ref) - 1; i < at && std::isxdigit((unsigned char)x[i]) && ref.size() < 16; ++i)
-        ref += x[i];
-    if (viewBound && !ref.empty()) {
+  bool changed = false;
+  for (size_t at = x.find(kEngine1Look); at != std::string::npos; at = x.find(kEngine1Look, at + lookLen)) {
+    size_t open = 0, close = 0;
+    const std::string ref = engine1LabelRef(x, at, open, close);
+    if (ref.empty() || at < from) continue;   // not engine 1's label: the owner's own words, as stored
+    changed = true;
+    if (viewBound) {
       out.append(x, from, at - from);
       out += (tx::kPhotoViewOpen + 2) + ref;   // "view id=p" without its "; "
       from = at + lookLen;
       continue;
     }
-    // No pointer: "(kept; image.look shows it)" becomes "(kept)".
-    const size_t semi = x.rfind("; ", at), close = x.find(')', at);
-    if (semi == std::string::npos || semi < from || close == std::string::npos) {
-      out.append(x, from, at + lookLen - from);
-      from = at + lookLen;
-      continue;
-    }
+    const size_t semi = x.rfind("; ", at);   // no pointer: "(kept; image.look shows it)" becomes "(kept)"
     out.append(x, from, semi - from);
     from = close;
   }
+  if (!changed) return false;
   out.append(x, from, std::string::npos);
   return true;
 }
@@ -727,8 +763,9 @@ tx::ShowFacts showFacts(const RenderInput& in, const Facts& f) {
 bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
   if (std::find(b.viewPick.begin(), b.viewPick.end(), std::make_pair(ref, idx)) == b.viewPick.end()) return false;
   PhotoBytes px;
-  if (!b.in.photo || !b.in.photo(ref, px).ok()) {   // picked by its stored size, then not readable: its line says so
-    b.viewUnread.push_back(ref);
+  const Status st = b.in.photo ? b.in.photo(ref, px) : Status::fail(Err::NotFound, "plan.photo");
+  if (!st.ok()) {   // picked by its stored size, then not read: its line says why (E2-Z45 item 9: memory or the copy)
+    (st.err == Err::Busy ? b.viewNoMemory : b.viewUnread).push_back(ref);
     return false;
   }
   ++b.viewsAttached;
@@ -748,7 +785,7 @@ void photoFacts(Builder& b, tx::Item& it) {
       for (const tx::Part& p : it.parts) total += p.kind == tx::PartKind::Image;
       for (const tx::Part& p : it.parts)
         if (p.kind == tx::PartKind::Image) {
-          b.facts.push_back(Builder::PhotoFact{p.ref, p.mime, (uint16_t)++k, (uint16_t)total, p.bytes});
+          b.facts.push_back(Builder::PhotoFact{p.ref, p.mime, (uint16_t)++k, (uint16_t)total, p.bytes, it.turn});
         }
     } else if (it.kind == tx::ItemKind::TurnOpen) {
       for (const std::string& r : it.photos) b.openSeen.emplace_back(it.turn, r);
@@ -770,14 +807,26 @@ void photoFacts(Builder& b, tx::Item& it) {
 //   never push the request over it (no compaction, no ladder rung for a photo); a floor head (85,000 B) keeps
 //   four views as before.
 // The bytes (the host's view bytes, the route's real bytes) are pickViews' (they need each photo's size).
+// E2-Z45 item 8: the body's fixed part, the system blocks and the tool definitions, which the rows' estimate leaves
+// out (a tool as its name, description and schema, with its JSON frame).
+size_t fixedBytes(const Builder& b) {
+  const SystemBlocks& sys = *b.in.system;
+  size_t n = sys.core.size() + sys.notes.size() + sys.digests.size();
+  if (b.in.tools)
+    for (const ToolSpec& t : *b.in.tools) n += t.name.size() + t.description.size() + t.schemaJson.size() + 64;
+  return n;
+}
+
 size_t viewPlaces(const Builder& b) {
   size_t places = b.in.viewCap.count;
   const size_t cap = b.f.rules.imagesMax;
-  const size_t inView = cap ? std::min(b.f.photos.size(), cap) : b.f.photos.size();
+  size_t carried = 0;   // the photos in view this request carries (a floor head's earlier ones past four are not)
+  for (const std::string& r : b.f.photos) carried += !floorDrops(b, r);
+  const size_t inView = cap ? std::min(carried, cap) : carried;
   if (cap) places = std::min(places, cap - inView);
   if (b.in.bodyCap) {
-    if (b.in.bodyCap <= nimbus::orch::tx::kFloorHeadBodyCap) places = std::min<size_t>(places, 4);
-    const size_t used = b.f.estimate + inView * nimbus::orch::tx::kPhotoCapBytes;
+    if (b.in.bodyCap <= nimbus::orch::tx::kFloorHeadBodyCap) places = std::min<size_t>(places, kFloorEarlierInView);
+    const size_t used = b.f.estimate + fixedBytes(b) + inView * nimbus::orch::tx::kPhotoCapBytes;
     const size_t room = b.in.bodyCap > used ? (b.in.bodyCap - used) / nimbus::orch::tx::kPhotoCapBytes : 0;
     places = std::min(places, room);
   }
@@ -815,21 +864,25 @@ struct ViewCand {
 
 // A viewed photo's size and type: the stored ones decide, before any read (only a photo that takes a place is read,
 // attachViewed); its stored bytes count, a file id or not (the host holds them while it is carried). False: unreadable.
-bool viewedSize(const Builder& b, const std::string& ref, PhotoBytes& px) {
+Status viewedSizeOf(const Builder& b, const std::string& ref, PhotoBytes& px) {
   const Builder::PhotoFact* f = b.fact(ref);
   if (f && f->bytes && !f->mime.empty()) {
     px.len = f->bytes;
     px.mime = f->mime;
-    return true;
+    return Status::success();
   }
-  return b.in.photo && b.in.photo(ref, px).ok();
+  // E2-Z45 item 9: the size from the host without reading the photo (a migrated photo has no stored size).
+  if (b.in.photoSize && b.in.photoSize(ref, px.len, px.mime).ok()) return Status::success();
+  return b.in.photo ? b.in.photo(ref, px) : Status::fail(Err::NotFound, "plan.viewedSize");
 }
+bool viewedSize(const Builder& b, const std::string& ref, PhotoBytes& px) { return viewedSizeOf(b, ref, px).ok(); }
 
 // State d's reason for a view no place on this route can take (0: a place could): u unreadable, r the row's limits,
 // l larger than a place, n no place at all.
 char viewNoPlace(const Builder& b, const std::string& ref, size_t places, size_t realRoom, size_t& n) {
   PhotoBytes px;
-  if (!viewedSize(b, ref, px)) return 'u';
+  const Status st = viewedSizeOf(b, ref, px);
+  if (!st.ok()) return st.err == Err::Busy ? 'm' : 'u';
   n = px.len;
   if (!(px.fileId.empty() ? px.len && imageMime(px.mime) : true) || !rowTakes(b.f.rules, 0, px)) return 'r';
   if (n > b.in.viewCap.bytes || (realRoom != SIZE_MAX && base64Of(n) > realRoom)) return 'l';
@@ -850,7 +903,7 @@ void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, 
   // In view (E2-Z45 item 1): state c only where the row attaches it at its rank; past the row's count or refused by
   // it, state d with its true reason (a photo whose read fails is placed by its message's piece: viewStateLine).
   const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), ref);
-  if (pos != b.f.photos.end()) {
+  if (pos != b.f.photos.end() && !floorDrops(b, ref)) {
     const size_t rank = (size_t)(pos - b.f.photos.begin());
     PhotoBytes px;
     const bool known = viewedSize(b, ref, px);
@@ -921,6 +974,7 @@ std::string viewNoPlaceLine(const Builder& b, const std::string& ref, const std:
   for (const auto& w : b.viewWhy)
     if (w.first == ref) why = w.second;
   if (why == 'u') return head + R::kViewPhotoUnread;
+  if (why == 'm') return head + R::kViewNoMemory;
   if (why == 'r') return never = tx::PhotoAbsent::OverLimit, std::string();   // "over the model limit"
   if (why == 'l') return head + R::kViewTooLarge;
   if (b.f.rules.imagesMax && b.f.photos.size() >= b.f.rules.imagesMax)   // the message's photos fill the row
@@ -936,12 +990,14 @@ std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx
   const std::string head = std::string(R::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
   for (const auto& v : b.viewNever)
     if (v.first == ref) return viewNoPlaceLine(b, ref, head, v.second, never);
+  if (std::find(b.viewNoMemory.begin(), b.viewNoMemory.end(), ref) != b.viewNoMemory.end())
+    return head + R::kViewNoMemory;   // d for this request: the host had no memory for it (tried again next request)
   if (std::find(b.viewUnread.begin(), b.viewUnread.end(), ref) != b.viewUnread.end())
     return head + R::kViewPhotoUnread;   // d: picked, its stored copy unreadable
   const bool elsewhere = std::any_of(b.viewPick.begin(), b.viewPick.end(),
                                      [&](const auto& v) { return v.first == ref && v.second != idx; });
   if (elsewhere) return head + R::kViewAbove;   // c: at a newer view
-  if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end())   // c only when its message attached it
+  if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end() && !floorDrops(b, ref))   // c: attached?
     return head + (std::find(b.refs.begin(), b.refs.end(), ref) != b.refs.end() ? R::kViewAbove : R::kViewPhotoUnread);
   if (everPlaced(b, ref)) return head + R::kViewEarlierStep;   // b
   if (b.in.turnPhotos && b.in.turnPhotos->frozen) return head + R::kViewTurnFull;   // d: the turn's views are used up
@@ -1139,7 +1195,8 @@ void planPhotosOf(const Builder& b, PlanPhotos& pp) {
   // E2-Z45 item 1: a photo in view that this request does not carry (its read failed, or the real bytes shed it) is
   // no place a view can give: a view of it is no progress.
   for (const std::string& ref : b.f.photos)
-    if (std::find(pp.attached.begin(), pp.attached.end(), ref) == pp.attached.end()) pp.never.push_back(ref);
+    if (!floorDrops(b, ref) && std::find(pp.attached.begin(), pp.attached.end(), ref) == pp.attached.end())
+      pp.never.push_back(ref);
 }
 }  // namespace
 

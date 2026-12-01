@@ -105,6 +105,7 @@ struct Opts {
   const plain::Route* route = nullptr;  // lane E2-REP7: the head's route (the table row the wire reads)
   const plain::TurnPhotos* turnPhotos = nullptr;   // E2-Z45: the turn's photo state (placements, the freeze)
   plain::ViewCapacity viewCap;                     // E2-Z45: the host's view caps
+  uint32_t bodyCap = 0;                            // E2-Z45: the body cap the request is held to
 };
 
 struct Out {
@@ -151,6 +152,7 @@ struct Rig {
     in.route = o.route;
     in.turnPhotos = o.turnPhotos;
     in.viewCap = o.viewCap;
+    in.bodyCap = o.bodyCap;
     const auto* bulk = &c.bulk;
     in.bulk = [bulk](const std::string& handle, std::string& s) {
       auto it = bulk->find(handle);
@@ -1254,9 +1256,57 @@ void test_e2z45_a_never_placed_view_after_the_freeze_has_a_true_line() {
   o.turnPhotos = &tp;
   RENDER_OK(rig, c, out, o);
   TEST_ASSERT_FALSE_MESSAGE(out.body.find("a later view attaches it") != std::string::npos, out.body.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(out.body.find("photo pf0000b: this turn already sent its viewed photos; no more in this turn") !=
+  TEST_ASSERT_TRUE_MESSAGE(out.body.find("photo pf0000b: this turn's viewed photos are used up") !=
                                std::string::npos,
                            out.body.c_str());
+}
+
+// Item 8: the views' room counts the system blocks and the tool definitions: with 20 KB of system text the views
+// never take the request past its body cap (each photo counts 6,000 B against it).
+void test_e2z45_the_views_room_counts_the_system_and_the_tools() {
+  Rig rig;
+  rig.fx.system.core += std::string(20000, 's');
+  txb::Convo c;
+  std::vector<std::string> refs;
+  for (int i = 0; i < 10; ++i) refs.push_back("pf00000" + std::to_string(i));
+  viewTurn(rig, c, refs);
+  Out bare;
+  Opts none;
+  none.viewCap = plain::ViewCapacity{10, 2500000, 0, 2500000};   // no view place: the body without photos
+  RENDER_OK(rig, c, bare, none);
+  Out out;
+  Opts o;
+  o.viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
+  o.bodyCap = (uint32_t)(bare.body.size() + 3 * 6000 + 500);   // room for three photos
+  RENDER_OK(rig, c, out, o);
+  const size_t capLength = bare.body.size() + imageParts(out.body) * 6000;
+  TEST_ASSERT_TRUE_MESSAGE(capLength <= o.bodyCap, std::to_string(imageParts(out.body)).c_str());
+}
+
+// Item 8 (the older note): the photos in view were chosen at the open; on a floor head in force the earlier turns'
+// photos past the newest four are not carried.
+void test_e2z45_a_floor_head_in_force_carries_four_earlier_photos() {
+  Rig rig;
+  txb::Convo c;
+  std::vector<std::string> refs;
+  c.openTurn();
+  for (int i = 0; i < 6; ++i) {
+    refs.push_back("pe00000" + std::to_string(i));
+    rig.addPhoto(refs.back());
+  }
+  c.owner("six jars", refs);
+  c.say("Six jars.");
+  c.close();
+  c.openTurn();
+  std::vector<std::string> view(refs.rbegin(), refs.rend());   // newest first, as the open's set is
+  for (tx::Item& it : c.items)
+    if (it.kind == tx::ItemKind::TurnOpen && it.turn == c.turn) it.photos = view;
+  c.owner("which is heaviest?");
+  Out out;
+  Opts o;
+  o.bodyCap = 85000;
+  RENDER_OK(rig, c, out, o);
+  TEST_ASSERT_EQUAL(4, (int)imageParts(out.body));
 }
 
 // ---- 8. the rules lane's texts --------------------------------------------------------------------
@@ -2425,6 +2475,8 @@ int main(int, char**) {
   RUN_TEST(test_stubs_photo_stubs_and_the_omission_line_are_the_rules_texts);
   RUN_TEST(test_e2z45_the_frozen_places_keep_the_rows_limits);
   RUN_TEST(test_e2z45_a_never_placed_view_after_the_freeze_has_a_true_line);
+  RUN_TEST(test_e2z45_the_views_room_counts_the_system_and_the_tools);
+  RUN_TEST(test_e2z45_a_floor_head_in_force_carries_four_earlier_photos);
   RUN_TEST(test_each_rung_of_the_ladder_changes_the_bytes_and_keeps_every_pair);
   RUN_TEST(test_omitting_whole_turns_frees_at_least_the_loops_lower_bound);
   RUN_TEST(test_photos_follow_the_open_turns_visible_set);
