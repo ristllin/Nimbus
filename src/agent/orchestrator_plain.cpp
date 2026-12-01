@@ -414,10 +414,33 @@ struct CarriedPhoto {
   std::string mime;
 };
 std::vector<CarriedPhoto> s_carried;   // tg_poll only
+size_t s_carriedPeak = 0;              // E2-Z35: the turn's PSRAM high-water of carried copies (tg_poll only)
+
+size_t carriedBytes() {
+  size_t n = 0;
+  for (const CarriedPhoto& c : s_carried) n += c.bytes ? c.len : 0;
+  return n;
+}
 
 void dropCarried() {
+  if (s_carriedPeak) alogf("e2: carried photos peak %u B", (unsigned)s_carriedPeak);
+  s_carriedPeak = 0;
   for (CarriedPhoto& c : s_carried) free(c.bytes);
   s_carried.clear();
+}
+
+// E2-Z35 (ruling 138 item 3): after an answered request, a carried copy that request did not hold (neither in view
+// nor holding a view place) is freed; a later view reads it from the card again. What stays is bounded by the
+// caps (in view 600,000 B, views 600,000 B), whatever the number of photos the turn views.
+void holdCarried(const std::vector<std::string>& held) {
+  for (auto it = s_carried.begin(); it != s_carried.end();) {
+    if (!it->bytes || std::find(held.begin(), held.end(), it->ref) != held.end()) {
+      ++it;
+      continue;
+    }
+    free(it->bytes);
+    it = s_carried.erase(it);
+  }
 }
 
 // An earlier photo's stored copy into PSRAM in slices of kPhotoSliceBytes, the card lock held for one
@@ -514,6 +537,7 @@ plain::Status carriedPhoto(const std::string& ref, plain::PhotoBytes& out) {
   alogf("e2: earlier photo %s shown again (%u B, card read %u ms, longest hold %u ms)", ref.c_str(), (unsigned)c.len,
         (unsigned)readMs, (unsigned)longestMs);
   s_carried.push_back(std::move(c));
+  s_carriedPeak = std::max(s_carriedPeak, carriedBytes());
   return plain::Status::success();
 }
 
@@ -975,9 +999,10 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
     return [who](std::vector<nimbus::orch::tx::RecentFile>& out) { return files::recentFiles(who, out); };
   };
   d.photo = photoFor, d.photoInline = photoInlineFor;   // E2-PARK1: no upload for a fall-back
-  // E2-Z35 (ruling 137 item 2a): the measured 600,000 stored bytes stay; the count is the album limit, since
-  // nothing on the device depends on four (s_carried is a vector, each photo read from the card once a turn
-  // into its own PSRAM buffer, the bytes bound what it holds).
+  // E2-Z35 (rulings 137 item 2a, 138 item 2): earlier-turn photos in view 4 and 600,000 stored bytes (measured);
+  // views up to 10 by count within 600,000 stored bytes (the bytes are the protection: s_carried holds each copy
+  // in its own PSRAM buffer, and holdCarried frees what no answered request holds).
+  d.photosHeld = holdCarried;   // E2-Z35: a carried copy no answered request holds is freed
   d.viewCapacity = plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u};   // E2-Z35: in view 4 / 600,000 B; views 10 / 600,000 B
   d.turnTool = historydev::answer;   // E2-SRCH: search and view read this turn's own conversation
   d.skills = [](const nimbus::orch::Principal&) { return skillsdev::chatSkills(); };

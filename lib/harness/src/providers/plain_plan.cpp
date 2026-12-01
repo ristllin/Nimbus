@@ -152,6 +152,8 @@ RowRules rowRules(const RenderInput& in) {
   return r;
 }
 
+size_t base64Of(size_t n);
+
 bool imageMime(const std::string& m) {
   return m == "image/jpeg" || m == "image/png" || m == "image/gif" || m == "image/webp";
 }
@@ -473,11 +475,14 @@ struct Builder {
   // newest view), within the caps; (ref, item) pairs, newest first (pickViews).
   std::vector<std::pair<std::string, uint32_t>> viewPick;
   std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever;   // E2-Z35: views no place could take (state d)
-  bool viewTooLarge = false;   // E2-Z35: some state-d view is larger than a place by itself
+  std::map<std::string, char> viewWhy;   // E2-Z35: a state-d view's reason: u unreadable, r the row's limits,
+                                         // l larger than a place, n no place in this request
   // E2-Z35 (ruling 138 item 1): the facts a photo's line reads: its place in its message ("k of n"), the photos each
   // turn showed at its open (TurnOpen::photos: an arrival photo the turn sent), and the views each closed turn
   // sent (its e item's "sent:p<ref>" events: every photo an answered request of the turn carried).
   std::map<std::string, std::pair<size_t, size_t>> place;
+  std::map<std::string, std::pair<uint32_t, std::string>> stored;   // ref -> stored bytes (0: unknown), mime
+  std::vector<std::string> viewUnread;   // picked views whose copy could not be read (their line says so)
   std::map<uint32_t, std::vector<std::string>> openPhotos;
   std::vector<std::pair<uint32_t, std::string>> placedViews;
   std::string kOfN(const std::string& ref) const {
@@ -708,7 +713,10 @@ tx::ShowFacts showFacts(const RenderInput& in, const Facts& f) {
 bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
   if (std::find(b.viewPick.begin(), b.viewPick.end(), std::make_pair(ref, idx)) == b.viewPick.end()) return false;
   PhotoBytes px;
-  if (!b.in.photo || !b.in.photo(ref, px).ok()) return false;
+  if (!b.in.photo || !b.in.photo(ref, px).ok()) {   // picked by its stored size, then not readable: its line says so
+    b.viewUnread.push_back(ref);
+    return false;
+  }
   ++b.viewsAttached;
   b.viewBytesAttached += px.fileId.empty() ? px.len : 0;
   p.photo = b.photo(px, ref);
@@ -725,7 +733,10 @@ void photoFacts(Builder& b, tx::Item& it) {
       size_t total = 0, k = 0;
       for (const tx::Part& p : it.parts) total += p.kind == tx::PartKind::Image;
       for (const tx::Part& p : it.parts)
-        if (p.kind == tx::PartKind::Image) b.place[p.ref] = std::make_pair(++k, total);
+        if (p.kind == tx::PartKind::Image) {
+          b.place[p.ref] = std::make_pair(++k, total);
+          b.stored[p.ref] = std::make_pair(p.bytes, p.mime);
+        }
     } else if (it.kind == tx::ItemKind::TurnOpen) {
       b.openPhotos[it.turn] = it.photos;
     } else if (it.kind == tx::ItemKind::TurnEnd) {
@@ -735,14 +746,40 @@ void photoFacts(Builder& b, tx::Item& it) {
   }
 }
 
-// The photo places this request leaves the views: the host's count, less what the row's imagesMax already gives
-// the photos in view (the open turn's own and the earlier ones, f.photos).
+// E2-Z35 (ruling 138 item 2): the photo places this request leaves the views, every limit in one place, in the
+// priority order (the arrival turn's photos, then the in-view photos of earlier turns, then the views):
+// - the host's count (RenderInput::viewCap);
+// - the provider row's imagesMax, less what the photos in view already take (f.photos);
+// - the body cap: each photo splice counts tx::kPhotoCapBytes against it, so the photos in view and the views
+//   never push the request over it (no compaction, no ladder rung for a photo); a floor head (85,000 B) keeps
+//   four views as before.
+// The bytes (the host's view bytes, the route's real bytes) are pickViews' (they need each photo's size).
 size_t viewPlaces(const Builder& b) {
   size_t places = b.in.viewCap.count;
   const size_t cap = b.f.rules.imagesMax;
-  if (!cap) return places;
-  const size_t inView = std::min(b.f.photos.size(), cap);
-  return std::min(places, cap - inView);
+  const size_t inView = cap ? std::min(b.f.photos.size(), cap) : b.f.photos.size();
+  if (cap) places = std::min(places, cap - inView);
+  if (b.in.bodyCap) {
+    if (b.in.bodyCap <= nimbus::orch::tx::kFloorHeadBodyCap) places = std::min<size_t>(places, 4);
+    const size_t used = b.f.estimate + inView * nimbus::orch::tx::kPhotoCapBytes;
+    const size_t room = b.in.bodyCap > used ? (b.in.bodyCap - used) / nimbus::orch::tx::kPhotoCapBytes : 0;
+    places = std::min(places, room);
+  }
+  return places;
+}
+
+// The route's real bytes (base64 included) the views may use: its limit less the text (the body cap, else the
+// estimate) and the photos in view, which are never shed to keep a view. SIZE_MAX: no real-byte limit.
+size_t viewRealBytes(const Builder& b) {
+  const uint32_t limit = b.f.rules.realBytesMax;
+  if (!limit) return SIZE_MAX;
+  const SystemBlocks& sys = *b.in.system;
+  size_t used = b.in.bodyCap ? b.in.bodyCap : b.f.estimate + sys.core.size() + sys.notes.size() + sys.digests.size();
+  for (const std::string& ref : b.f.photos) {
+    const auto st = b.stored.find(ref);
+    used += st == b.stored.end() ? 0 : base64Of(st->second.first);
+  }
+  return limit > used ? limit - used : 0;
 }
 
 bool everPlaced(const Builder& b, const std::string& ref) {
@@ -754,7 +791,7 @@ bool everPlaced(const Builder& b, const std::string& ref) {
 // hook cannot give it, the row does not take it, larger than the view bytes by itself, no view place at all) is
 // state d; one the request carries as its message's photo takes no place (state c).
 void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
-  const size_t places = viewPlaces(b);
+  const size_t places = viewPlaces(b), realRoom = viewRealBytes(b);
   const TurnPhotos* tp = b.in.turnPhotos;
   struct Cand {
     std::string ref;
@@ -776,15 +813,29 @@ void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
       b.viewNever.emplace_back(ref, why);
       continue;
     }
-    const bool got = b.in.photo && b.in.photo(ref, px).ok();
-    const bool sendable = got && (!px.fileId.empty() || (px.bytes && px.len && imageMime(px.mime)));
-    const size_t n = px.fileId.empty() ? px.len : 0;
-    if (!sendable || !rowTakes(b.f.rules, 0, px) || n > b.in.viewCap.bytes || !places) {
-      b.viewTooLarge = b.viewTooLarge || (sendable && n > b.in.viewCap.bytes);
+    if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end()) continue;   // in view: state c
+    // E2-Z35 (ruling 138 item 3): the stored size and type decide, before any read: only a photo that takes a place
+    // is read (attachViewed). Its stored bytes count, a file id or not (the host holds them while it is carried).
+    const auto st = b.stored.find(ref);
+    bool got = false;
+    if (st != b.stored.end() && st->second.first && !st->second.second.empty()) {
+      px.len = st->second.first;
+      px.mime = st->second.second.c_str();
+      got = true;
+    } else {
+      got = b.in.photo && b.in.photo(ref, px).ok();
+    }
+    const bool sendable = got && (!px.fileId.empty() || (px.len && imageMime(px.mime)));
+    const size_t n = px.len;
+    // State d, with its true reason: unreadable, the row does not take it, larger than a place, no place at all.
+    const char why2 = !got ? 'u' : !sendable || !rowTakes(b.f.rules, 0, px) ? 'r'
+                      : n > b.in.viewCap.bytes || (realRoom != SIZE_MAX && base64Of(n) > realRoom) ? 'l'
+                      : !places ? 'n' : 0;
+    if (why2) {
+      b.viewWhy[ref] = why2;
       b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
       continue;
     }
-    if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end()) continue;   // its message's: c
     cands.push_back(Cand{ref, (uint32_t)*at, n, everPlaced(b, ref)});
   }
   if (tp && tp->frozen) {   // frozen: the views that held a place in the last answered request keep it, no other
@@ -794,10 +845,12 @@ void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
     return;
   }
   std::stable_partition(cands.begin(), cands.end(), [](const Cand& c) { return !c.placedBefore; });
-  size_t bytes = 0;
+  size_t bytes = 0, real = 0;
   for (const Cand& c : cands) {
     if (b.viewPick.size() >= places || bytes + c.bytes > b.in.viewCap.bytes) continue;
+    if (realRoom != SIZE_MAX && real + base64Of(c.bytes) > realRoom) continue;
     bytes += c.bytes;
+    real += base64Of(c.bytes);
     b.viewPick.emplace_back(c.ref, c.idx);
   }
 }
@@ -821,10 +874,17 @@ std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx
   for (const auto& v : b.viewNever) {
     if (v.first != ref) continue;
     if (v.second != tx::PhotoAbsent::OverLimit) return never = v.second, std::string();   // d: blind, refused
-    if (!viewPlaces(b) && b.f.rules.imagesMax)   // d: the message's photos fill the row
+    const auto w = b.viewWhy.find(ref);
+    const char why = w == b.viewWhy.end() ? 'r' : w->second;
+    if (why == 'u') return head + R::kViewPhotoUnread;
+    if (why == 'r') return never = tx::PhotoAbsent::OverLimit, std::string();   // "over the model limit"
+    if (why == 'l') return head + R::kViewTooLarge;
+    if (b.f.rules.imagesMax && b.f.photos.size() >= b.f.rules.imagesMax)   // the message's photos fill the row
       return head + R::kViewNoRoom + std::to_string(b.f.rules.imagesMax) + R::kViewNoRoomEnd;
-    return head + R::kViewTooLarge;   // d: larger than a place by itself, or a copy the route cannot take
+    return head + R::kViewNoPlace;   // the body has no room for one more photo
   }
+  if (std::find(b.viewUnread.begin(), b.viewUnread.end(), ref) != b.viewUnread.end())
+    return head + R::kViewPhotoUnread;   // d: picked, its stored copy unreadable
   const bool elsewhere = std::any_of(b.viewPick.begin(), b.viewPick.end(),
                                      [&](const auto& v) { return v.first == ref && v.second != idx; });
   if (elsewhere || std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end())

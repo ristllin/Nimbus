@@ -135,6 +135,9 @@ struct ChatBindingDeps {
   // E2-Z35 (ruling 137 item 2a): how many photos and stored bytes the open turn's view results may carry in one
   // request on this host (the device and the daemon set their own; the default is the device's old four).
   ViewCapacity viewCapacity;
+  // E2-Z35 (ruling 138 item 3): after each answered request, the photos it carried; a host may free any photo it
+  // holds for the turn that is not among them (the device's PSRAM copies). Null: nothing freed.
+  std::function<void(const std::vector<std::string>&)> photosHeld;
   // E2-Z32 (ruling 136 item 1): the catalog connectors not set up (orch::connectorSetups' ids). Null: none named.
   std::function<std::vector<std::string>()> connectorsToAdd;
   TextIO compactCtl;                             // unset: kept in RAM
@@ -1203,6 +1206,7 @@ class ChatBinding {
     if (d_.openQuestions && who_.owner && personTrigger(t.trigger)) out.facts.openQuestions = d_.openQuestions();
     out.photo = d_.photo;
     out.viewCap = d_.viewCapacity;   // E2-Z35: the host's
+    out.photosHeld = d_.photosHeld;
     out.photoInline = d_.photoInline;   // E2-PARK1
     out.dayStartMin = cfg_.dayStartMin;
     out.head = endpoint();

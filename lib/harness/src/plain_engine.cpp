@@ -791,6 +791,8 @@ class TurnRun {
     if (t_.ctx.photosBlind) return {};   // E2-P-PHOTO: a head without image input sees none as pixels
     f.inViewMax = t_.setup.viewCap.inView;   // E2-Z35: the host's in-view caps (device 4 / 600,000 B)
     f.inViewBytesMax = t_.setup.viewCap.inViewBytes;
+    // E2-Z35 (ruling 138 item 2): a floor head (85,000 B) keeps four earlier photos in view, as before.
+    if (t_.bodyCap && t_.bodyCap <= tx::kFloorHeadBodyCap) f.inViewMax = std::min<size_t>(f.inViewMax ? f.inViewMax : 4, 4);
     for (const tx::Part& p : in.parts) photoCandidate(f, p, 0);
     earlierPhotos(f);
     // E2-P-PHOTO: a photo a provider refused takes no place in view.
@@ -1180,6 +1182,7 @@ class TurnRun {
     tp.placedLast = t_.plan.viewPlaced;
     tp.attachedLast = t_.plan.attached;
     tp.viewPlaces = t_.plan.viewPlaces;
+    if (t_.setup.photosHeld) t_.setup.photosHeld(t_.plan.attached);   // the host frees what no request holds
   }
 
   // ---- lane E2-PARK1: is the request refused, or the account? ---------------------------------------
