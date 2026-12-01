@@ -414,8 +414,9 @@ void casePhotos(ndtest::Ctx& c) {
   const nimbusd::PlainTurn t2 = h.host->say("owner", "What did the second one read?", "web");
   c.ok(t2.ending == nimbusd::PlainEnding::Reply, "the follow-up replies");
   const std::string& later = h.model.last().body;
-  c.eq(std::to_string(countOf(later, "\"type\":\"image\"")), "4", "a later turn carries four from the stored copies");
-  c.ok(later.find("[photo p0000000000000009") != std::string::npos, "a photo past the four renders as its line");
+  // E2-Z35 (ruling 138 item 2): hosted keeps an album of ten in view at later turns (engine 1's parity).
+  c.eq(std::to_string(countOf(later, "\"type\":\"image\"")), "10", "a later turn carries all ten from the stored copies");
+  c.ok(later.find("[photo p0000000000000009") == std::string::npos, "no photo of the ten renders as its line");
   std::string why;
   c.ok(h.model.verify(why), "every scripted step was asked for: " + why);
   ndtest::rmTree(dir);

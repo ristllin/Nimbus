@@ -1,7 +1,7 @@
 // test_engine2_z31 - lane E2-Z31, offline (scripted provider, no model call, no network): on the hosted engine 2 a
 // photo that left the view is shown again by view, as on the device (the paid suite's album-ten defect).
-//   (a) ten photos in one album; a later turn keeps four; view of photo 10 (out of view) answers "shown here" and its pixels are in
-//       the next request (never "stored copy unreadable");
+//   (a) ten photos in one album; a later turn keeps all ten (E2-Z35, the hosted caps); view of photo 10 points at it
+//       ("attached above in this request") and its pixels are in the next request (never "stored copy unreadable");
 //   (b) the same after a daemon restart (a new host on the same data dir);
 //   (c) after /clear: a photo of the new conversation is viewable again; one sent in the earlier conversation is
 //       not this conversation's (the device's rule: view reads this conversation), and says so, not "unreadable";
@@ -100,16 +100,19 @@ void caseAlbum(ndtest::Ctx& c) {
   Host h(dir);
   c.eq(h.start(), "", "the host starts");
   h.album('a');
-  c.eq(std::to_string(countOf(h.model.last().body, "\"type\":\"image\"")), "4", "a later turn keeps four photos");
-  c.ok(!has(h.model.last().body, kPhoto1Pixels), "...and photo 10 is not among them");
+  // E2-Z35 (ruling 138 item 2): hosted keeps all ten in view (engine 1's parity), so a view of photo 10 points at it.
+  c.eq(std::to_string(countOf(h.model.last().body, "\"type\":\"image\"")), "10", "a later turn keeps all ten photos");
+  c.ok(has(h.model.last().body, kPhoto1Pixels), "...photo 10 among them");
   const std::string body = h.viewAfter("p" + Host::ref(9, 'a'));
-  c.ok(has(body, ": shown here") && !has(body, "unreadable"), "view answers shown here, never unreadable");
+  c.ok(has(body, "10 of 10: attached above in this request") && !has(body, "unreadable"),
+       "view answers attached above, never unreadable");
   c.ok(has(body, kPhoto1Pixels), "photo 10's pixels are in the next request");
   // (b) a restart: a new host on the same data dir and photo store.
   h.host.reset();
   c.eq(h.start(), "", "the host starts again over the stored conversation");
   const std::string again = h.viewAfter("p" + Host::ref(9, 'a'));
-  c.ok(has(again, ": shown here") && has(again, kPhoto1Pixels), "after a restart photo 10 is shown again");
+  c.ok(has(again, "10 of 10: attached above in this request") && has(again, kPhoto1Pixels),
+       "after a restart photo 10 is still in view and the view points at it");
   h.host.reset();
   ndtest::rmTree(dir);
 }
@@ -123,7 +126,8 @@ void caseClear(ndtest::Ctx& c) {
   c.eq(h.host->clearCommand("yes"), nimbusd::kClearDoneLine, "/clear starts a new conversation");
   h.album('b');
   const std::string fresh = h.viewAfter("p" + Host::ref(9, 'b'));
-  c.ok(has(fresh, ": shown here") && has(fresh, kPhoto1Pixels), "a photo of the new conversation is shown again");
+  c.ok(has(fresh, "10 of 10: attached above in this request") && has(fresh, kPhoto1Pixels),
+       "a photo of the new conversation is in view and the view points at it");
   const std::string earlier = h.viewAfter("p" + Host::ref(9, 'a'));
   c.ok(!has(earlier, "unreadable") && has(earlier, agent::plain::texts::tool_results::kViewNoItem),
        "one from the earlier conversation is not this conversation's: the true line, as on the device");

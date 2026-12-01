@@ -116,6 +116,7 @@ struct Turn {
   // its request is answered). They live with the turn: a new turn, a retried attempt and a report turn start at 0.
   TurnPhotos photos;
   PlanPhotos plan;
+  bool openPhotos = false;   // E2-Z35: the turn opened with photos in view (its e item then carries "sent")
   ExchangeResult ex;
   int16_t tz = 0;
   uint32_t startMs = 0;
@@ -547,6 +548,7 @@ class TurnRun {
     t_.ctx = in.ctx;
     t_.photos = TurnPhotos{};
     t_.plan = PlanPhotos{};
+    t_.openPhotos = false;
     if (!t_.ctx.turn) t_.ctx.turn = c_.lastTurn + 1;
     c_.lastTurn = std::max(c_.lastTurn, t_.ctx.turn);
     t_.ctx.startedAt = epoch();
@@ -819,6 +821,7 @@ class TurnRun {
     t.attempt = t_.ctx.attempt;
     t.photos = photosAtOpen(in);
     t_.photosShown = t.photos;
+    t_.openPhotos = !t.photos.empty();
     c_.head.openTurn = t_.ctx.turn;
     c_.head.attempts = t_.ctx.attempt;
     c_.head.profile = t.profile;
@@ -2519,6 +2522,9 @@ class TurnRun {
     t_.end.cause = t_.cause;
     t_.end.rounds = t_.rounds;
     t_.end.ms = elapsedMs();
+    // E2-Z35 (ruling 138 item 1): a turn that opened with photos records that its "sent:p<ref>" events are the whole
+    // truth of what went out ("sent" alone: none of its photos did); a later request reads its photos' lines from them.
+    if (t_.openPhotos) event("sent");
     tx::Item& e = blank(tx::ItemKind::TurnEnd);
     if (!turnEndItem(t_.ctx, t_.end, e).ok()) {   // RB-E3; until then the facts as they are
       blank(tx::ItemKind::TurnEnd);

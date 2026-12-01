@@ -94,8 +94,10 @@ inline void test_a_photo_past_the_caps_gets_a_true_line_and_names_no_unbound_too
   TEST_ASSERT_TRUE_MESSAGE(has(body, pixelsOf(fills[n - 1])), "the newest photo left the request");
   TEST_ASSERT_FALSE_MESSAGE(has(body, pixelsOf(fills[0])), "the oldest photo stayed past the caps");
   TEST_ASSERT_TRUE_MESSAGE(has(body, "[photo p00000001"), "the photo out of view has no line");
-  TEST_ASSERT_TRUE_MESSAGE(has(body, "earlier in this conversation") && has(body, "not attached to this request"),
-                           "the line does not say the photo was shown earlier and is not attached now");
+  // E2-Z35 (ruling 138 item 1): it went out in its turn, so its line says seen, never "not attached to this request".
+  TEST_ASSERT_TRUE_MESSAGE(has(body, "[photo p00000001 1 of 1 ") && has(body, "seen in its turn; not attached now") &&
+                               !has(body, "not attached to this request"),
+                           "the line does not say the photo was seen in its turn and is not attached now");
   TEST_ASSERT_FALSE_MESSAGE(has(body, "view id=p"), "the line names the view tool, which this engine has not bound");
 }
 
@@ -172,7 +174,7 @@ inline void test_a_photo_the_card_cannot_give_back_renders_as_its_line() {
   b.model.push(sp::say("ok"));
   TXB_OK(b.owner("next", out));
   TEST_ASSERT_FALSE(has(lastBody(b), pixelsOf('j')));
-  TEST_ASSERT_TRUE(has(lastBody(b), "[photo pa1b2c3d4") && has(lastBody(b), "not attached to this request"));
+  TEST_ASSERT_TRUE(has(lastBody(b), "[photo pa1b2c3d4 1 of 1 ") && has(lastBody(b), "seen in its turn; not attached now"));
   TEST_ASSERT_FALSE(has(lastBody(b), "\"type\":\"image\""));
 }
 

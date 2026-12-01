@@ -1236,7 +1236,7 @@ void test_stubs_photo_stubs_and_the_omission_line_are_the_rules_texts() {
   TXB_OK(tx::photoWhen(c.items.back().t, 0, when));
   for (const tx::Item& it : c.items)
     if (it.kind == tx::ItemKind::User && !it.parts.empty()) TXB_OK(tx::photoWhen(it.t, 0, when));
-  TXB_OK(tx::photoStub("ab12cd34", when, stub));
+  TXB_OK(tx::photoStub("ab12cd34", "1 of 1 " + when, stub));   // E2-Z35: its place in its message, then its time
   TEST_ASSERT_TRUE_MESSAGE(txb::detail::textIn(out.view, "user", stub), stub.c_str());
   // Rung 2 stubs this turn's older bulk with its stored stub; the newest stays whole.
   for (const tx::Item& it : c.items) {

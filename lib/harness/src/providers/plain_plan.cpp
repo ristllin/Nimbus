@@ -490,7 +490,10 @@ struct Builder {
     if (it == place.end()) return std::string();
     return std::to_string(it->second.first) + texts::tool_results::kOf + std::to_string(it->second.second);
   }
+  std::vector<uint32_t> sentKnown;   // turns whose e item says its "sent:" events are the whole truth
+  // A turn closed before E2-Z35 has no "sent" record: its open's photos are taken as sent (they were in view).
   bool seenAtOpen(uint32_t turn, const std::string& ref) const {
+    if (std::find(sentKnown.begin(), sentKnown.end(), turn) != sentKnown.end()) return false;
     const auto it = openPhotos.find(turn);
     return it != openPhotos.end() && std::find(it->second.begin(), it->second.end(), ref) != it->second.end();
   }
@@ -740,8 +743,10 @@ void photoFacts(Builder& b, tx::Item& it) {
     } else if (it.kind == tx::ItemKind::TurnOpen) {
       b.openPhotos[it.turn] = it.photos;
     } else if (it.kind == tx::ItemKind::TurnEnd) {
-      for (const std::string& e : it.end.events)
+      for (const std::string& e : it.end.events) {
         if (e.rfind("sent:", 0) == 0) b.placedViews.emplace_back(it.turn, e.substr(5));
+        if (e == "sent") b.sentKnown.push_back(it.turn);
+      }
     }
   }
 }
