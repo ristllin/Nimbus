@@ -404,6 +404,19 @@ def outcome(a: float, b: float) -> str:
     return "win" if a - b > TIE_BAND else "loss" if b - a > TIE_BAND else "tie"
 
 
+LEAD_BAND = 0.03  # the head-to-head's fixed rule (lanes/E2-H2H/TASK.md), set before its first run
+
+
+def fixed_rule(a_composite: float, b_composite: float, a_checks: float, b_checks: float, coherence_lost: bool) -> str:
+    """The head-to-head's fixed rule (lanes/E2-H2H/TASK.md): "leads" when A's mean composite is at least 0.03 above
+    B's, its check rate not lower and coherence-30 not lost; "level" when the difference is inside 0.03 either way;
+    "behind" otherwise. The one place the rule lives (report.verdict prints it)."""
+    gap = a_composite - b_composite
+    if gap >= LEAD_BAND and a_checks >= b_checks and not coherence_lost:
+        return "leads"
+    return "level" if abs(gap) < LEAD_BAND else "behind"
+
+
 def _checked(sc: dict, rec: dict) -> dict:
     checks = run_checks(sc, rec)
     passed = sum(c["pass"] for c in checks)

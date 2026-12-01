@@ -15,7 +15,7 @@ import json
 import statistics
 from pathlib import Path
 
-from grade import RUBRIC
+from grade import RUBRIC, fixed_rule
 
 
 def _turns(rec: dict) -> list:
@@ -144,12 +144,8 @@ def verdict(o: dict, stopped: dict, coherence: dict | None) -> str:
         return f"not decided: {a_stopped} repetitions stopped"
     if not o:
         return "not decided: no graded repetition"
-    gap = o["A"]["composite"] - o["B"]["composite"]
-    checks_ok = o["A"]["check_rate"] >= o["B"]["check_rate"]
-    coherence_ok = not coherence or coherence.get("loss", 0) == 0
-    if gap >= 0.03 and checks_ok and coherence_ok:
-        return "leads"
-    return "level" if abs(gap) < 0.03 and checks_ok else "behind"
+    lost = bool(coherence) and coherence.get("loss", 0) > 0
+    return fixed_rule(o["A"]["composite"], o["B"]["composite"], o["A"]["check_rate"], o["B"]["check_rate"], lost)
 
 
 def _scope(cells: dict, ids) -> dict:

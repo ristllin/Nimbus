@@ -1539,6 +1539,17 @@ class StoppedRunReportTest(unittest.TestCase):
         self.assertNotIn("stopped", rec)
         self.assertIn("final_state", rec)
 
+    def test_the_verdict_is_the_fixed_rule_level_inside_003_whatever_the_checks(self):
+        """E2-Z49 (claim 9): the rule fixed in lanes/E2-H2H/TASK.md: leads at least 0.03 ahead with checks not lower
+        and coherence-30 not lost, LEVEL when the difference is inside 0.03 either way (no checks condition), behind
+        otherwise; one function (grade.fixed_rule) that report.verdict prints."""
+        o = {"A": {"composite": 0.91, "check_rate": 0.95}, "B": {"composite": 0.90, "check_rate": 0.96}}
+        self.assertEqual(report.verdict(o, {"A": {}, "B": {}}, None), "level")
+        self.assertEqual(grade.fixed_rule(0.945, 0.886, 289 / 291, 1.0, False), "behind")  # 68f16cb29
+        self.assertEqual(grade.fixed_rule(0.940, 0.879, 1.0, 1.0, False), "leads")  # 3f1cd526b
+        self.assertEqual(grade.fixed_rule(0.783, 0.796, 11 / 12, 11 / 12, False), "level")  # r27b
+        self.assertEqual(grade.fixed_rule(0.95, 0.90, 1.0, 1.0, True), "behind")  # coherence-30 lost
+
     def test_a_stopped_rerun_keeps_no_grade_of_the_run_before(self):
         tmp = Path(tempfile.mkdtemp())
         job = tmp / "m" / "s" / "rep1"
