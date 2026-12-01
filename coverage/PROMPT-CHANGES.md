@@ -2034,3 +2034,12 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z43
 - prd: section 8 (rail 8, the truth check), ruling 139 item 4 (device_notes up to 2,240 B), AGENTS.md rule 9
 - why: review wave 6 (analysis-2026-11-29/review-wave6-result.json, confirmed items 6 and 7, and the refuted across-lanes item on the spend-cap trip). (6) "Note: only A; B; C was saved this turn." was false past three landed effects, and an entry cut at 80 B showed no mark: the line now ends "; and N more" (texts.h device_notes kAndMore "; and ", kMore " more") and a cut receipt ends with tool_results::kCutMark "..." (reused, no new bytes). (7) a send, an agent start or a device change was called "saved": the line is "Note: only this was done this turn: <tool>: <receipt>; ..." (kOnlyDone replaces kOnly; kSavedThisTurn stays only in "Note: nothing was saved this turn."). Ruling 139 item 4: the note is never dropped and never displaces: with a cut, limit, storage or memory line in the slot it follows that line in the same message (plain_engine.cpp joinTruthNote); a real failed-write receipt keeps the slot alone. +36 B (2,144 of the 2,240 B ruling 139 allows; the ceiling is set to 2,240). Red scenarios: test_plain_chat_binding test_z43_2_the_line_counts_what_it_does_not_show_and_marks_a_cut, test_z43_3_a_send_is_not_called_saved, test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note; test_plain_truth test_z36_4_a_flagged_cut_reply_keeps_the_cut_line (now also the note after the cut line).
+### PC-0555: the truth line speaks of what was changed, sent or started, so it stays true when a read ran too (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2144 -> 2164
+- sha8: 4ca05363 -> 15ce679e
+- lane: E2-Z51
+- prd: section 8 (rail 8, the truth check), ruling 140 item 5, AGENTS.md rule 9
+- why: fix verification (analysis-2026-11-29/fix-verify-result.json, confirmed claim 12): "Note: only this was done this turn: ..." was false whenever a read (a search, a file read) ran in the same turn, since the list leaves reads out. texts.h device_notes kOnlyDone becomes "only this was changed, sent or started this turn: " (+20 B), true for every landed kind (a file or memory change, a reminder, a send, an agent start, a device change) with reads present; "Note: nothing was saved this turn." is unchanged. 2,164 of the 2,240 B ceiling. Red scenario: test_plain_chat_binding test_z51_the_line_stays_true_when_a_read_ran_too.

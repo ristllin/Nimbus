@@ -380,7 +380,8 @@ inline constexpr char kNotePrefix[] = "Note: ";
 inline constexpr char kNothing[] = "nothing";
 // E2-Z43 (PC-0540): a landed effect may be a send, an agent start or a device change, so the line says "done", never
 // "saved"; past three effects it counts the rest; a cut receipt ends with tool_results::kCutMark.
-inline constexpr char kOnlyDone[] = "only this was done this turn: ";
+// E2-Z51 (PC-0555): what was changed, sent or started, so the line stays true when a read ran in the same turn.
+inline constexpr char kOnlyDone[] = "only this was changed, sent or started this turn: ";
 inline constexpr char kAndMore[] = "; and ";
 inline constexpr char kMore[] = " more";
 inline constexpr char kSavedThisTurn[] = " was saved this turn.";

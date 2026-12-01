@@ -71,7 +71,7 @@ void caseTrueClaim(ndtest::Ctx& c) {
   c.eqi((long)h.probes(), 1, "the probe was asked");
   c.ok(has(h.all(), "Saved milk to notes/a.md."), "the reply goes out as written");
   c.ok(!has(h.all(), "restated"), "nothing replaces it");
-  c.ok(has(h.all(), "Note: only this was done this turn: write_file: "),
+  c.ok(has(h.all(), "Note: only this was changed, sent or started this turn: write_file: "),
        "E2-Z36: the flagged reply gets the line of what landed");
   c.eqi((long)h.model.requests().size(), 3, "two head requests and the probe, no receipt round");
   h.host.reset();

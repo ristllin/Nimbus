@@ -3894,7 +3894,7 @@ static void test_z30_a_flagged_true_claim_goes_out_as_written() {
   TEST_ASSERT_TRUE(probes >= 1);
   // E2-Z36: the reply goes out whole and the line names what landed (the probe flagged it, so it is said).
   TEST_ASSERT_EQUAL_STRING_MESSAGE(
-      "1001|Saved it to notes/a.md.\n1001|Note: only this was done this turn: write_file: stored notes/a.md (1 B, sha8 0)\n",
+      "1001|Saved it to notes/a.md.\n1001|Note: only this was changed, sent or started this turn: write_file: stored notes/a.md (1 B, sha8 0)\n",
       all.c_str(), all.c_str());
   TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());
 }
@@ -3960,7 +3960,7 @@ static void test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed() {
     std::string all;
     for (const std::string& p : dev.sent) all += p + "\n";
     const std::string want = "1001|Saved your blood type and set the reminder for Friday 09:00.\n" +
-                             std::string(flag ? "1001|Note: only this was done this turn: note: set blood-type\n" : "");
+                             std::string(flag ? "1001|Note: only this was changed, sent or started this turn: note: set blood-type\n" : "");
     TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), all.c_str(), all.c_str());
   }
 }
@@ -4299,6 +4299,31 @@ static void test_z51_a_joined_note_keeps_the_providers_reason_out_of_the_kept_li
   TEST_ASSERT_TRUE_MESSAGE(has(kept, "Note: nothing was saved this turn."), kept.c_str());
 }
 
+// E2-Z51 (fix-verify claim 12): a turn that read a file and set a note, flagged: the line speaks only of what was
+// changed, sent or started (a read is none of these), never of all that was "done".
+static void test_z51_the_line_stays_true_when_a_read_ran_too() {
+  Device dev;
+  addReadFile(dev.reg);
+  dev.reg.add("note", "Keep a note.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    return nimbus::orch::ToolResult::ok("set k0");
+  }, R"({"type":"object","properties":{"op":{"type":"string"},"key":{"type":"string"}},"required":["op","key"]})");
+  dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.truthProbe = [](const nimbus::orch::truth::ProbeRequest&) {
+      return nimbus::orch::truth::ProbeResult{nimbus::orch::truth::Verdict::Yes, 10};
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::calls({{"read_file", R"({"path":"notes/a.md"})", ""}}));
+  dev.model.push(sp::calls({{"note", R"({"op":"set","key":"k0"})", ""}}));
+  dev.model.push(sp::say("Read it, saved the note and set your reminder."));
+  TEST_ASSERT_TRUE(dev.say("read notes/a.md, note it and remind me").ok());
+  std::string all;
+  for (const std::string& p : dev.sent) all += p + "\n";
+  TEST_ASSERT_TRUE_MESSAGE(has(all, "note: set k0"), all.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(all, "was done"), all.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(all, "changed, sent or started"), all.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
@@ -4417,5 +4442,6 @@ int main(int, char**) {
   RUN_TEST(test_z43_3_a_send_is_not_called_saved);
   RUN_TEST(test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note);
   RUN_TEST(test_z51_a_joined_note_keeps_the_providers_reason_out_of_the_kept_line);
+  RUN_TEST(test_z51_the_line_stays_true_when_a_read_ran_too);
   return UNITY_END();
 }
