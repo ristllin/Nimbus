@@ -84,6 +84,19 @@ def driver_cmd(engine: int) -> list:
     return [sys.executable, str(E2_DRIVER)] if engine == 2 else [str(DRIVER)]
 
 
+def model_cfg(th: dict, model: str) -> dict:
+    """A model's host and bar: its thresholds entry, or (suite E2-S-ANT, a baseline run of a model the gate does not
+    list, such as Sonnet on engine 1) its provider at the default bar. The gate reads thresholds.json itself, so
+    this never changes what the gate requires."""
+    if model in th["models"]:
+        return th["models"][model]
+    host = next((h for p, h in (("claude-", "anthropic"), ("gpt-", "openai"), ("mistral-", "mistral"), ("glm-", "zai"))
+                 if model.startswith(p)), None)
+    if not host:
+        raise SystemExit(f"unknown model {model}: no thresholds entry and no provider prefix")
+    return {"host": host, "min_passes": th["default_min_passes"]}
+
+
 def run_dir(sha: str, engine: int) -> Path:
     return RUNS / sha / "engine2" if engine == 2 else RUNS / sha
 
@@ -545,6 +558,10 @@ def build_driver(args) -> None:
 
 
 def cmd_run(args) -> int:
+    global DRIVER
+    if getattr(args, "driver", None):  # suite E2-S-ANT: the v5.2.0 baseline ran the tag's own hon_driver
+        DRIVER = Path(args.driver).resolve()
+        args.no_build = True
     build_driver(args)
     sha = (
         args.sha
@@ -553,7 +570,7 @@ def cmd_run(args) -> int:
     th = thresholds_for(args.engine)
     out = run_dir(sha, args.engine)
     raw = out / "raw"
-    models = th["models"] if args.models == "all" else {m: th["models"][m] for m in args.models.split(",") if m}
+    models = th["models"] if args.models == "all" else {m: model_cfg(th, m) for m in args.models.split(",") if m}
     only = args.scenarios or (e2_gate_scenarios() if args.engine == 2 else None)
     scen = {s["id"]: s for s in load_scenarios(only)}
     for sc in scen.values():
@@ -629,6 +646,7 @@ def main(argv=None) -> int:
     r.add_argument("--judge", default="none")
     r.add_argument("--no-build", action="store_true")
     r.add_argument("--engine", type=int, choices=(1, 2), default=1, help="2: engine 2 through nimbusd (e2_gate.json)")
+    r.add_argument("--driver", help="engine 1: another hon_driver build (e.g. the released v5.2.0's), for a baseline")
     j = sub.add_parser("rejudge")
     j.add_argument("--sha", required=True)
     j.add_argument("--models", default="all")
