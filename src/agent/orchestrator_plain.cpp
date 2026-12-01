@@ -1213,10 +1213,7 @@ void flushHeldItems(bool now = false) {
   if (!e || (!e->heldItems() && !unloaded) || (!now && millis() - s_heldFlushAt < 5000)) return;
   s_heldFlushAt = millis();
   if (unloaded) {   // E2-Z27: the turns run while the card stalled, stored once it answers, not at the next message
-    if (!txdev::cardUsable()) {
-      if (s_chat->provisional()) s_chat->numberUnread(false);   // E2-Z52: the /clear line only while the card answers
-      return;
-    }
+    if (!txdev::cardUsable()) return attachStandInFor(String());   // E2-Z52: a stand-in's /clear line off (not latched)
     bool stored = false;
     {
       PsramFirstScope psramFirst;
@@ -1241,6 +1238,11 @@ void flushHeldItems(bool now = false) {
     alogf("e2: %u held item(s) of %s stored, %u still held", (unsigned)(before - e->heldItems()),
           s_chat->config().chatId.c_str(), (unsigned)e->heldItems());
   noteHeld(*s_chat);
+}
+
+// E2-Z52: the held step at once when the card answers (the web page's Clear, as a message does since E2-Z40).
+void flushHeldNowIfCard() {
+  if (txdev::cardUsable()) flushHeldItems(/*now=*/true);
 }
 
 // Once after a boot: a mark the last run left means its held items never reached the card.
@@ -1962,7 +1964,7 @@ bool heldIntoNew(plain::ChatBinding& held, bool standIn, const String& chatId, c
 
 bool clearChat(const String& chatId, String& why) {
   why = String();
-  if (txdev::cardUsable()) flushHeldItems(/*now=*/true);   // E2-Z52: held turns to their own conversation first
+  flushHeldNowIfCard();   // E2-Z52: held turns to their own conversation first
   // E2-STORE with E2-CHAT: a binding whose turns are held only in RAM is never dropped with them
   // (ruling 81). The conversation stays as it is until the card is back. E2-FIX3 (finding R1): when
   // a history import that cannot finish is all that holds it, /clear stores those turns in the new

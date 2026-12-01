@@ -4267,9 +4267,10 @@ static void test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear
   TEST_ASSERT_TRUE(src.find("if (!txdev::cardUsable()) return s_chat->numberUnread(false);", asf) < src.find("\n}\n", asf));
   TEST_ASSERT_TRUE(src.find("s_chat->numberUnread(key.empty());", asf) < src.find("\n}\n", asf));
   const size_t fh = src.find("void flushHeldItems(bool now");
-  TEST_ASSERT_TRUE(src.find("if (s_chat->provisional()) s_chat->numberUnread(false);", fh) < src.find("\n}\n", fh));
+  TEST_ASSERT_TRUE(src.find("if (!txdev::cardUsable()) return attachStandInFor(String());", fh) < src.find("\n}\n", fh));
   const size_t cc = src.find("bool clearChat(const String& chatId, String& why) {");
-  const size_t flushAt = src.find("if (txdev::cardUsable()) flushHeldItems(/*now=*/true);", cc);
+  const size_t flushAt = src.find("flushHeldNowIfCard();", cc);
+  TEST_ASSERT_TRUE(has(src, "  if (txdev::cardUsable()) flushHeldItems(/*now=*/true);\n}"));
   TEST_ASSERT_TRUE(flushAt < src.find("const bool standIn = held && held->provisional();", cc));
   TEST_ASSERT_TRUE(flushAt < src.find("plain::ChatBinding* held = s_chat", cc));
 }
