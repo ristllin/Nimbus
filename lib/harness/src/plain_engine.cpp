@@ -1868,24 +1868,43 @@ class TurnRun {
   static bool reasonLine(StatusLine s) {
     return s != StatusLine::None && s != StatusLine::NothingSaved && s != StatusLine::FailedWrite;
   }
+  // How a status line meets the truth note: the note now under a reason line in the slot (Now), a reason line over
+  // the held note (Held), or (E2-Z51) a later, higher reason line over a note already joined (Again).
+  enum class NoteJoin : uint8_t { None, Now, Held, Again };
+  NoteJoin noteJoinOf(StatusLine s) const {
+    if (s == StatusLine::NothingSaved && reasonLine(t_.status)) return NoteJoin::Now;
+    if (t_.status == StatusLine::NothingSaved && reasonLine(s)) return NoteJoin::Held;
+    if (!t_.truthNote.empty() && reasonLine(s) && rank(s) > rank(t_.status)) return NoteJoin::Again;
+    return NoteJoin::None;
+  }
+  // The note's sent and kept forms (E2-Z51, claim 11: a held note's kept form, so a provider's own reason in a
+  // fail-over line rides only in the sent line).
+  void noteForms(NoteJoin j, const std::string& text, std::string& note, std::string& noteStored) const {
+    if (j == NoteJoin::Now) {
+      note = noteStored = text;
+    } else if (j == NoteJoin::Again) {
+      note = t_.truthNote;
+      noteStored = t_.truthNoteStored;
+    } else {
+      note = *t_.statusRef;
+      noteStored = t_.statusStored.empty() ? note : t_.statusStored;
+    }
+  }
   bool joinTruthNote(StatusLine s, const std::string& text, const std::string* stored) {
-    const bool noteNow = s == StatusLine::NothingSaved && reasonLine(t_.status);
-    const bool noteHeld = t_.status == StatusLine::NothingSaved && reasonLine(s);
-    // E2-Z51: a note already joined under a reason line follows a later, higher reason line too.
-    const bool noteAgain = !t_.truthNote.empty() && reasonLine(s) && rank(s) > rank(t_.status);
-    if (!noteNow && !noteHeld && !noteAgain) return false;
-    const std::string reason = noteNow ? *t_.statusRef : (stored && *stored != text ? *stored : text);
-    const std::string sent = noteNow ? *t_.statusRef : text;
-    const std::string reasonStored = noteNow ? (t_.statusStored.empty() ? sent : t_.statusStored) : reason;
-    std::string note = noteNow ? text : noteHeld ? *t_.statusRef : t_.truthNote;
-    // E2-Z51 (claim 11): the kept form of a held note, so a provider's own reason rides only in the sent line.
-    std::string noteStored = noteNow ? text : noteHeld ? (t_.statusStored.empty() ? note : t_.statusStored) : t_.truthNoteStored;
+    const NoteJoin j = noteJoinOf(s);
+    if (j == NoteJoin::None) return false;
+    const bool now = j == NoteJoin::Now;
+    const std::string sent = now ? *t_.statusRef : text;
+    const std::string reasonStored =
+        now ? (t_.statusStored.empty() ? sent : t_.statusStored) : (stored && *stored != text ? *stored : text);
+    std::string note, noteStored;
+    noteForms(j, text, note, noteStored);
     std::string joined = sent + "\n" + note, joinedStored = reasonStored + "\n" + noteStored;
     t_.statusText.swap(joined);
     t_.statusStored = joinedStored == t_.statusText ? std::string() : joinedStored;
     t_.truthNote.swap(note);
     t_.truthNoteStored.swap(noteStored);
-    if (!noteNow) t_.status = s;
+    if (!now) t_.status = s;
     t_.statusRef = &t_.statusText;
     return true;
   }
