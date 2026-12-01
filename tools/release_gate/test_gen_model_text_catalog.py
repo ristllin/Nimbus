@@ -156,7 +156,7 @@ def test_e2_ceilings_are_the_prd_figures():
         "core": 3072,
         "device_notes": 2112,
         "stubs": 512,
-        "tool_results": 10752,  # rulings 111 item 2, 117, 124 (9,216 B), 131 (10,240 B), then 138 (10,752 B, photo lines)
+        "tool_results": 10752,  # rulings 111 item 2, 117, 124, 131 (10,240 B), then 138 (photo lines)
         "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1)
         "summarizer": 1024,
         "tool_descriptions": 12288,  # ruling 131
@@ -180,7 +180,9 @@ def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():
     assert seen, "the seen line is catalogued"
     for t in seen:
         assert "not attached to this request" not in t
-    states = [t for t in texts if "attached at an earlier step" in t or "attached above" in t or "this request has room" in t]
+    states = [
+        t for t in texts if "attached at an earlier step" in t or "attached above" in t or "this request has room" in t
+    ]
     assert len(states) == 3
     for t in states:
         assert "not attached to this request" not in t and "error" not in t

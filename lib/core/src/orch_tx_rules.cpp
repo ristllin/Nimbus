@@ -539,14 +539,20 @@ Status showResult(const Item& r, const ShowFacts& f, ShowAs& out) {
 
 // ---- photos ------------------------------------------------------------------------------------------
 
+// E2-Z35: the host's in-view caps when it gives them, else the mode's.
+static void inViewCaps(const PhotoFacts& f, size_t& count, size_t& bytes) {
+  count = f.inViewMax ? f.inViewMax : photosInViewMax(f.mode);
+  bytes = f.inViewBytesMax ? f.inViewBytesMax : photoBytesInViewMax(f.mode);
+}
+
 Status visiblePhotos(const PhotoFacts& f, std::vector<std::string>& out) {
   out.clear();
   const size_t n = f.candidates.size();
   if (f.ownerTurnsSince.size() != n || (!f.bytes.empty() && f.bytes.size() != n))
     return Status::fail(Err::InvalidArgument, "tx::visiblePhotos");
   if (f.mode == PhotoMode::None) return Status::success();
-  const size_t maxCount = f.inViewMax ? f.inViewMax : photosInViewMax(f.mode);
-  const size_t maxBytes = f.inViewBytesMax ? f.inViewBytesMax : photoBytesInViewMax(f.mode);
+  size_t maxCount = 0, maxBytes = 0;
+  inViewCaps(f, maxCount, maxBytes);
   size_t bytes = 0;
   for (size_t i = 0; i < n; ++i) {   // the arrival turn's own photos first, whatever their place
     if (f.ownerTurnsSince[i] != 0 || out.size() >= kArrivalPhotosMax) continue;

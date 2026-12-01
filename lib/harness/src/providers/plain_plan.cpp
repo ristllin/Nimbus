@@ -795,65 +795,78 @@ bool everPlaced(const Builder& b, const std::string& ref) {
 // Before the pieces: the open turn's views that carry their photo. A view no place could take on this route (the
 // hook cannot give it, the row does not take it, larger than the view bytes by itself, no view place at all) is
 // state d; one the request carries as its message's photo takes no place (state c).
+struct ViewCand {
+  std::string ref;
+  uint32_t idx;
+  size_t bytes;
+  bool placedBefore;
+};
+
+// A viewed photo's size and type: the stored ones decide, before any read (only a photo that takes a place is read,
+// attachViewed); its stored bytes count, a file id or not (the host holds them while it is carried). False: unreadable.
+bool viewedSize(const Builder& b, const std::string& ref, PhotoBytes& px) {
+  const auto st = b.stored.find(ref);
+  if (st != b.stored.end() && st->second.first && !st->second.second.empty()) {
+    px.len = st->second.first;
+    px.mime = st->second.second;
+    return true;
+  }
+  return b.in.photo && b.in.photo(ref, px).ok();
+}
+
+// State d's reason for a view no place on this route can take (0: a place could): u unreadable, r the row's limits,
+// l larger than a place, n no place at all.
+char viewNoPlace(const Builder& b, const std::string& ref, size_t places, size_t realRoom, size_t& n) {
+  PhotoBytes px;
+  if (!viewedSize(b, ref, px)) return 'u';
+  n = px.len;
+  if (!(px.fileId.empty() ? px.len && imageMime(px.mime) : true) || !rowTakes(b.f.rules, 0, px)) return 'r';
+  if (n > b.in.viewCap.bytes || (realRoom != SIZE_MAX && base64Of(n) > realRoom)) return 'l';
+  return places ? 0 : 'n';
+}
+
+// One open-turn view result as a candidate (newest first, each photo once), or its state d, or nothing (in view: c).
+void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, size_t realRoom, std::vector<ViewCand>& cands) {
+  const std::string ref = viewedPhoto(it.n, it.x);
+  if (ref.empty() || std::any_of(cands.begin(), cands.end(), [&](const ViewCand& c) { return c.ref == ref; }) ||
+      std::any_of(b.viewNever.begin(), b.viewNever.end(), [&](const auto& v) { return v.first == ref; }))
+    return;
+  tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
+  if (photoAbsent(b.in, ref, why)) {
+    b.viewNever.emplace_back(ref, why);
+    return;
+  }
+  if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end()) return;   // in view: state c
+  size_t n = 0;
+  if (const char d = viewNoPlace(b, ref, places, realRoom, n)) {
+    b.viewWhy[ref] = d;
+    b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
+    return;
+  }
+  cands.push_back(ViewCand{ref, idx, n, everPlaced(b, ref)});
+}
+
+// Before the pieces: the open turn's views that carry their photo, not placed in this turn first, then newest, within
+// the places, the host's view bytes and the route's real bytes; once the turn froze, only last request's places.
 void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
   const size_t places = viewPlaces(b), realRoom = viewRealBytes(b);
+  std::vector<ViewCand> cands;
+  for (auto at = order.rbegin(); at != order.rend(); ++at)
+    if (b.in.items->get(*at, it).ok() && it.kind == tx::ItemKind::Result && it.ok && it.turn == b.in.turn->turn)
+      viewCandidate(b, it, (uint32_t)*at, places, realRoom, cands);
   const TurnPhotos* tp = b.in.turnPhotos;
-  struct Cand {
-    std::string ref;
-    uint32_t idx;
-    size_t bytes;
-    bool placedBefore;
-  };
-  std::vector<Cand> cands;   // newest first, each photo once
-  for (auto at = order.rbegin(); at != order.rend(); ++at) {
-    if (!b.in.items->get(*at, it).ok() || it.kind != tx::ItemKind::Result || !it.ok || it.turn != b.in.turn->turn)
-      continue;
-    const std::string ref = viewedPhoto(it.n, it.x);
-    if (ref.empty() || std::any_of(cands.begin(), cands.end(), [&](const Cand& c) { return c.ref == ref; }) ||
-        std::any_of(b.viewNever.begin(), b.viewNever.end(), [&](const auto& v) { return v.first == ref; }))
-      continue;
-    PhotoBytes px;
-    tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
-    if (photoAbsent(b.in, ref, why)) {
-      b.viewNever.emplace_back(ref, why);
-      continue;
-    }
-    if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end()) continue;   // in view: state c
-    // E2-Z35 (ruling 138 item 3): the stored size and type decide, before any read: only a photo that takes a place
-    // is read (attachViewed). Its stored bytes count, a file id or not (the host holds them while it is carried).
-    const auto st = b.stored.find(ref);
-    bool got = false;
-    if (st != b.stored.end() && st->second.first && !st->second.second.empty()) {
-      px.len = st->second.first;
-      px.mime = st->second.second.c_str();
-      got = true;
-    } else {
-      got = b.in.photo && b.in.photo(ref, px).ok();
-    }
-    const bool sendable = got && (!px.fileId.empty() || (px.len && imageMime(px.mime)));
-    const size_t n = px.len;
-    // State d, with its true reason: unreadable, the row does not take it, larger than a place, no place at all.
-    const char why2 = !got ? 'u' : !sendable || !rowTakes(b.f.rules, 0, px) ? 'r'
-                      : n > b.in.viewCap.bytes || (realRoom != SIZE_MAX && base64Of(n) > realRoom) ? 'l'
-                      : !places ? 'n' : 0;
-    if (why2) {
-      b.viewWhy[ref] = why2;
-      b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
-      continue;
-    }
-    cands.push_back(Cand{ref, (uint32_t)*at, n, everPlaced(b, ref)});
-  }
-  if (tp && tp->frozen) {   // frozen: the views that held a place in the last answered request keep it, no other
-    for (const Cand& c : cands)
+  if (tp && tp->frozen) {
+    for (const ViewCand& c : cands)
       if (std::find(tp->placedLast.begin(), tp->placedLast.end(), c.ref) != tp->placedLast.end())
         b.viewPick.emplace_back(c.ref, c.idx);
     return;
   }
-  std::stable_partition(cands.begin(), cands.end(), [](const Cand& c) { return !c.placedBefore; });
+  std::stable_partition(cands.begin(), cands.end(), [](const ViewCand& c) { return !c.placedBefore; });
   size_t bytes = 0, real = 0;
-  for (const Cand& c : cands) {
-    if (b.viewPick.size() >= places || bytes + c.bytes > b.in.viewCap.bytes) continue;
-    if (realRoom != SIZE_MAX && real + base64Of(c.bytes) > realRoom) continue;
+  for (const ViewCand& c : cands) {
+    const bool fits = b.viewPick.size() < places && bytes + c.bytes <= b.in.viewCap.bytes &&
+                      (realRoom == SIZE_MAX || real + base64Of(c.bytes) <= realRoom);
+    if (!fits) continue;
     bytes += c.bytes;
     real += base64Of(c.bytes);
     b.viewPick.emplace_back(c.ref, c.idx);
@@ -870,24 +883,29 @@ std::string heldList(const Builder& b) {
   return out;
 }
 
+// State d's line: its true reason ("" with `never` set: the caller writes the absent line).
+std::string viewNoPlaceLine(const Builder& b, const std::string& ref, const std::string& head, tx::PhotoAbsent absent,
+                            tx::PhotoAbsent& never) {
+  namespace R = texts::tool_results;
+  if (absent != tx::PhotoAbsent::OverLimit) return never = absent, std::string();   // blind, refused
+  const auto w = b.viewWhy.find(ref);
+  const char why = w == b.viewWhy.end() ? 'r' : w->second;
+  if (why == 'u') return head + R::kViewPhotoUnread;
+  if (why == 'r') return never = tx::PhotoAbsent::OverLimit, std::string();   // "over the model limit"
+  if (why == 'l') return head + R::kViewTooLarge;
+  if (b.f.rules.imagesMax && b.f.photos.size() >= b.f.rules.imagesMax)   // the message's photos fill the row
+    return head + R::kViewNoRoom + std::to_string(b.f.rules.imagesMax) + R::kViewNoRoomEnd;
+  return head + R::kViewNoPlace;   // the body has no room for one more photo
+}
+
 // E2-Z35 (PC-0523): the line of an open-turn view whose photo this request does not carry, in exactly one of four
 // states, decided for this request. "" for state d with an absent reason (the caller writes the absent line).
 std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx, tx::PhotoAbsent& never) {
   namespace R = texts::tool_results;
   const std::string kofn = b.kOfN(ref);
   const std::string head = std::string(R::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
-  for (const auto& v : b.viewNever) {
-    if (v.first != ref) continue;
-    if (v.second != tx::PhotoAbsent::OverLimit) return never = v.second, std::string();   // d: blind, refused
-    const auto w = b.viewWhy.find(ref);
-    const char why = w == b.viewWhy.end() ? 'r' : w->second;
-    if (why == 'u') return head + R::kViewPhotoUnread;
-    if (why == 'r') return never = tx::PhotoAbsent::OverLimit, std::string();   // "over the model limit"
-    if (why == 'l') return head + R::kViewTooLarge;
-    if (b.f.rules.imagesMax && b.f.photos.size() >= b.f.rules.imagesMax)   // the message's photos fill the row
-      return head + R::kViewNoRoom + std::to_string(b.f.rules.imagesMax) + R::kViewNoRoomEnd;
-    return head + R::kViewNoPlace;   // the body has no room for one more photo
-  }
+  for (const auto& v : b.viewNever)
+    if (v.first == ref) return viewNoPlaceLine(b, ref, head, v.second, never);
   if (std::find(b.viewUnread.begin(), b.viewUnread.end(), ref) != b.viewUnread.end())
     return head + R::kViewPhotoUnread;   // d: picked, its stored copy unreadable
   const bool elsewhere = std::any_of(b.viewPick.begin(), b.viewPick.end(),
@@ -1072,6 +1090,20 @@ struct OwnedPlanState {
 };
 }  // namespace
 
+namespace {
+// E2-Z35: what this render attaches (the engine commits it once the request is answered).
+void planPhotosOf(const Builder& b, PlanPhotos& pp) {
+  pp = PlanPhotos{};
+  for (const Piece& p : b.out.pieces) {
+    if (p.kind != PieceKind::Photo && !(p.flags & kViewed)) continue;
+    pp.attached.push_back(b.refs[p.photo]);
+    if (p.flags & kViewed) pp.viewPlaced.push_back(b.refs[p.photo]);
+  }
+  pp.viewPlaces = (uint16_t)viewPlaces(b);
+  for (const auto& v : b.viewNever) pp.never.push_back(v.first);
+}
+}  // namespace
+
 Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
   out = Plan{};
   if (!in.turn || !in.system || !in.items || !sendable) return Status::fail(Err::InvalidArgument, "plain::plan");
@@ -1098,17 +1130,7 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
   for (size_t idx : order)
     if (in.items->get(idx, it).ok()) itemPieces(b, it, (uint32_t)idx, f.rows[idx]);
   fitRealBytes(b);
-  if (in.planPhotos) {   // E2-Z35: what this render attaches (the engine commits it once the request is answered)
-    PlanPhotos& pp = *in.planPhotos;
-    pp = PlanPhotos{};
-    for (const Piece& p : out.pieces) {
-      if (p.kind != PieceKind::Photo && !(p.flags & kViewed)) continue;
-      pp.attached.push_back(b.refs[p.photo]);
-      if (p.flags & kViewed) pp.viewPlaced.push_back(b.refs[p.photo]);
-    }
-    pp.viewPlaces = (uint16_t)viewPlaces(b);
-    for (const auto& v : b.viewNever) pp.never.push_back(v.first);
-  }
+  if (in.planPhotos) planPhotosOf(b, *in.planPhotos);
   messageMarks(out, in.turn->turn);
   return Status::success();
 }

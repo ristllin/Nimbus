@@ -1437,6 +1437,49 @@ enum class Model { Greedy, Cycle, TooLarge, InView };
 // Greedy views every photo whose pixels the request just answered does not carry; the cycle (the 1 Dec run) opens
 // with photos 5 to 10 and then views exactly the ones of those not carried; TooLarge views the one large photo every
 // round; InView views a photo the request carries in view every round.
+// One request as the scripted model reads it: what it carries (the photos whose pixels are in it) and their bytes.
+std::set<int> noteRequest(LoopRun& run, const std::string& body) {
+  for (const ViewShow& v : viewShows(body)) run.shownFor[v.photo].insert(v.id);
+  std::set<int> carried;
+  for (int i = 0; i < g_albumCount; ++i)
+    if (body.find(albumPixels(i)) != std::string::npos) {
+      carried.insert(i);
+      run.sentEver.insert(i);
+      run.attachedBytes += albumSize(i);
+    }
+  run.maxRequestBytes = std::max(run.maxRequestBytes, body.size());
+  return carried;
+}
+// The photos the model views next.
+std::vector<int> modelWants(Model kind, const std::set<int>& carried, bool first, int& inViewPick) {
+  std::vector<int> want;
+  if (kind == Model::Greedy) {
+    for (int i = 0; i < g_albumCount; ++i)
+      if (!carried.count(i)) want.push_back(i);
+  } else if (kind == Model::Cycle) {
+    for (int i = 4; i < 10; ++i)   // photos 5 to 10 (the four first stay in view); it opens with all six
+      if (first || !carried.count(i)) want.push_back(i);
+  } else if (kind == Model::TooLarge) {
+    want.push_back(g_bigPhoto);
+  } else {
+    if (inViewPick < 0 && !carried.empty()) inViewPick = *carried.begin();
+    want.push_back(inViewPick);
+  }
+  return want;
+}
+// The last request: how the turn ended, and every photo it does not attach named as seen there (its message's line).
+void readLast(LoopRun& run, const std::string& last) {
+  run.lastToolFree = !offersTools(last);
+  run.lastHasLimit = has(last, "limit reached (loop)");
+  run.hardGuard = has(last, "limit reached (rounds)");
+  for (int i = 0; i < g_albumCount; ++i) {
+    if (last.find(albumPixels(i)) != std::string::npos) continue;
+    const size_t at = last.find("[photo " + albumRef(i) + " ");
+    const size_t end = at == std::string::npos ? at : last.find(']', at);
+    if (at == std::string::npos || last.substr(at, end - at).find(": seen in its turn; not attached now") == std::string::npos)
+      run.unseenLast.push_back(i);
+  }
+}
 LoopRun runNoNotes(Model kind, bool routed = true) {
   Device dev(true);
   seedAlbum(dev);
@@ -1444,29 +1487,9 @@ LoopRun runNoNotes(Model kind, bool routed = true) {
   LoopRun run;
   int inViewPick = -1;
   dev.model.respondWith([&run, kind, &inViewPick](const sp::Recorded& rec, size_t index) {
-    const std::vector<ViewShow> shows = viewShows(rec.body);
-    for (const ViewShow& v : shows) run.shownFor[v.photo].insert(v.id);
-    std::set<int> carried;
-    size_t bytes = 0;
-    for (int i = 0; i < g_albumCount; ++i)
-      if (rec.body.find(albumPixels(i)) != std::string::npos) carried.insert(i), run.sentEver.insert(i), bytes += albumSize(i);
-    run.attachedBytes += bytes;
-    run.maxRequestBytes = std::max(run.maxRequestBytes, rec.body.size());
+    const std::set<int> carried = noteRequest(run, rec.body);
     if (!offersTools(rec.body)) return sp::say("Done with what was read.");
-    std::vector<int> want;
-    const bool first = run.views == 0;
-    if (kind == Model::Greedy) {
-      for (int i = 0; i < g_albumCount; ++i)
-        if (!carried.count(i)) want.push_back(i);
-    } else if (kind == Model::Cycle) {
-      for (int i = 4; i < 10; ++i)   // photos 5 to 10 (the four first stay in view); it opens with all six
-        if (first || !carried.count(i)) want.push_back(i);
-    } else if (kind == Model::TooLarge) {
-      want.push_back(g_bigPhoto);
-    } else {
-      if (inViewPick < 0 && !carried.empty()) inViewPick = *carried.begin();
-      want.push_back(inViewPick);
-    }
+    const std::vector<int> want = modelWants(kind, carried, run.views == 0, inViewPick);
     if (want.empty()) return sp::say("All read.");
     std::vector<sp::Call> cs;
     for (int i : want)
@@ -1478,24 +1501,7 @@ LoopRun runNoNotes(Model kind, bool routed = true) {
   if (!said.ok()) TEST_MESSAGE((std::string("say: ") + tx::errSlug(said.err) + " " + (said.where ? said.where : "")).c_str());
   const auto& reqs = dev.model.requests();
   run.requests = reqs.size();
-  if (!reqs.empty()) {
-    const std::string& last = reqs.back().body;
-    run.lastToolFree = !offersTools(last);
-    run.lastHasLimit = has(last, "limit reached (loop)");
-    run.hardGuard = has(last, "limit reached (rounds)");
-    // Every photo the last request does not attach carries a seen line (its message's) there.
-    for (int i = 0; i < g_albumCount; ++i) {
-      if (last.find(albumPixels(i)) != std::string::npos) continue;
-      const size_t at = last.find("[photo " + albumRef(i) + " ");
-      const size_t end = at == std::string::npos ? at : last.find(']', at);
-      if (at == std::string::npos || last.substr(at, end - at).find(": seen in its turn; not attached now") == std::string::npos)
-        run.unseenLast.push_back(i);
-    }
-  }
-  if (getenv("Z35_DUMP") && !reqs.empty()) {
-    const std::string& l = reqs.back().body;
-    TEST_MESSAGE(l.substr(0, 6000).c_str());
-  }
+  if (!reqs.empty()) readLast(run, reqs.back().body);
   run.carriedPeak = g_carried.peak;
   run.carriedReads = g_carried.reads;
   g_albumBytes = 6000, g_albumCount = 10, g_bigPhoto = -1, g_bigBytes = 0, g_rowEight = false;
