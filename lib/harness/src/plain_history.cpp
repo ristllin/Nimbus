@@ -288,15 +288,9 @@ bool pageEnds(tx::SearchOutcome& all, uint32_t g, size_t maxHits, const tx::Sear
 }  // namespace
 
 std::string viewedPhoto(const std::string& toolName, const std::string& text) {
-  const size_t pre = sizeof(R::kViewPhoto) - 1;
-  // "... shown here", or E2-Z35's "... already shown in this request" (its photo rides the request elsewhere: a
-  // closed turn's result then reads as the photo's line, never as a claim about a later request).
-  auto endsWith = [&text](const char* s) {
-    const size_t n = std::strlen(s);
-    return text.size() >= n && text.compare(text.size() - n, n, s) == 0;
-  };
-  if (toolName != kView || text.size() < pre + 2 || text.compare(0, pre, R::kViewPhoto) != 0 ||
-      !(endsWith(R::kViewPhotoShown) || endsWith(R::kViewInRequest)))
+  const size_t pre = sizeof(R::kViewPhoto) - 1, suf = sizeof(R::kViewPhotoShown) - 1;
+  if (toolName != kView || text.size() < pre + 2 + suf || text.compare(0, pre, R::kViewPhoto) != 0 ||
+      text.compare(text.size() - suf, suf, R::kViewPhotoShown) != 0)
     return std::string();
   const std::string ref = text.substr(pre, text.find_first_of(" :", pre) - pre);   // "p<ref>", then its time or ':'
   return ref.size() > 1 && ref[0] == 'p' ? ref : std::string();
@@ -625,39 +619,9 @@ ToolOutput HistoryTools::viewOld(const TurnCtx& turn, uint64_t row, size_t offse
   return out;
 }
 
-uint8_t& HistoryTools::showsOf(const TurnCtx& turn, const std::string& ref) {
-  TurnViews& v = views_;
-  if (v.chat != turn.chatKey || v.turn != turn.turn || v.attempt != turn.attempt || v.startedMs != turn.startedMs) {
-    v = TurnViews{};
-    v.chat = turn.chatKey;
-    v.turn = turn.turn;
-    v.attempt = turn.attempt;
-    v.startedMs = turn.startedMs;
-  }
-  for (auto& s : v.shows)
-    if (s.first == ref) return s.second;
-  v.shows.emplace_back(ref, 0);
-  return v.shows.back().second;
-}
-
-namespace {
-// E2-Z35 (rule 3c): a view that brings no pixels moved nothing: idle for the loop guard.
-ToolOutput idle(ToolOutput out) {
-  out.noProgress = true;
-  return out;
-}
-}  // namespace
-
 ToolOutput HistoryTools::viewPhoto(const TurnCtx& turn, const std::string& ref) {
   if (ref.size() > 17 || ref.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz", 1) != std::string::npos)
     return fail(R::kViewBadId);
-  // E2-Z35 (rule 3b): the request the head is answering already carries this photo: no new pixels, no show used.
-  if (turn.requestPhotos &&
-      std::find(turn.requestPhotos->begin(), turn.requestPhotos->end(), ref) != turn.requestPhotos->end())
-    return idle(ok(R::kViewPhoto + ref + R::kViewInRequest));
-  // E2-Z35 (rule 3a): one photo's pixels go out for at most two view calls a turn; a third is refused.
-  uint8_t& shows = showsOf(turn, ref);
-  if (shows >= 2) return idle(fail(R::kViewPhoto + ref + R::kViewTwice));
   tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
   tx::Item owner;
   bool found = false;
@@ -673,9 +637,7 @@ ToolOutput HistoryTools::viewPhoto(const TurnCtx& turn, const std::string& ref) 
   const std::string head = R::kViewPhoto + ref + (when.empty() ? std::string() : " " + when);
   const bool shown = d_.photoReadable && d_.photoReadable(ref);
   logCall(turn, card_, head.size(), CallLog{kView, ref, shown ? size_t(1) : size_t(0), false, shown ? "ok" : "unread"});
-  if (!shown) return idle(fail(head + R::kViewPhotoUnread));   // d: nothing this route can show
-  ++shows;
-  return ok(head + R::kViewPhotoShown);
+  return shown ? ok(head + R::kViewPhotoShown) : fail(head + R::kViewPhotoUnread);
 }
 
 }  // namespace plain

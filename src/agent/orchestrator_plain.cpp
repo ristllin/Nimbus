@@ -978,7 +978,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   // E2-Z35 (ruling 137 item 2a): the measured 600,000 stored bytes stay; the count is the album limit, since
   // nothing on the device depends on four (s_carried is a vector, each photo read from the card once a turn
   // into its own PSRAM buffer, the bytes bound what it holds).
-  d.viewCapacity = plain::ViewCapacity{(uint16_t)nimbus::orch::kTurnImageMax, 600000u};
+  d.viewCapacity = plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u};   // E2-Z35: in view 4 / 600,000 B; views 10 / 600,000 B
   d.turnTool = historydev::answer;   // E2-SRCH: search and view read this turn's own conversation
   d.skills = [](const nimbus::orch::Principal&) { return skillsdev::chatSkills(); };
   d.skillRefused = noteSkillRefused;

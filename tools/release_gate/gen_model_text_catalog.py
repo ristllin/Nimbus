@@ -262,8 +262,9 @@ E2_CEILINGS = {
     # (PC-0195; the class had 4 B left). No other lane may use the room.
     # Ruling 124: 9,216 B from lanes E2-P-MEM and E2-P-SUB on, for the parity tools' result lines (read only
     # when their tool runs, never part of a request's cached start). device_notes stays 2,048 B.
-    # Ruling 131: 10,240 B (tool results) and 12,288 B (tool descriptions) for the parity tools.
-    "tool_results": 10240,
+    # Ruling 131: 10,240 B (tool results) and 12,288 B (tool descriptions) for the parity tools. Ruling 138
+    # (E2-Z35): tool results 10,752 B for the photo lines (seen, k of n, the four states of a view, the bound).
+    "tool_results": 10752,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 12288,

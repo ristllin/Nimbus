@@ -480,17 +480,27 @@ inline constexpr char kBytes[] = " B";
 // (plain_wire_anthropic.cpp viewedPhoto reads the ref after kViewPhoto).
 inline constexpr char kViewPhoto[] = "photo ";
 inline constexpr char kViewPhotoShown[] = ": shown here";
-// E2-Z35 (ruling 137 item 2, PC-0523): an open-turn view whose photo this request does not carry, by state:
-// (a) not shown yet: "photo p<ref>: not shown yet; <N> fit: <refs>; a later view shows it"; (b) shown in an earlier
-// step and replaced: "photo p<ref>: shown earlier this turn, not now"; (c) the request shows it (a newer view or in
-// view): "photo p<ref>: already shown in this request" (also the view tool's answer, rule 3b); (d) the absent line.
-inline constexpr char kViewNotYet[] = ": not shown yet; ";
-inline constexpr char kViewFit[] = " fit: ";
-inline constexpr char kViewLater[] = "; a later view shows it";
-inline constexpr char kViewEarlier[] = ": shown earlier this turn, not now";
-inline constexpr char kViewInRequest[] = ": already shown in this request";
-// E2-Z35 (rule 3a, PC-0524): a third view of one photo in a turn is refused: its pixels went out twice.
-inline constexpr char kViewTwice[] = ": shown twice this turn";
+// E2-Z35 (rulings 137 and 138, PC-0523): the lines about a photo. Each names the photo's place in its message
+// ("<k> of <n>", kOf). A photo whose pixels went out in an answered request of its turn reads as SEEN from then on
+// (kSeen), never as a failed tool. An open-turn view whose photo this request does not carry is in one state:
+// (a) a later view can attach it: kViewNotAttached <N> kViewHolds <photos> kViewReplace;
+// (b) it held a place at an earlier step of this turn: kViewEarlierStep;
+// (c) this request carries it already: kViewAbove;
+// (d) no view can attach it on this route: kViewNoRoom <N> kViewNoRoomEnd, or kViewTooLarge, or the absent line.
+inline constexpr char kOf[] = " of ";
+inline constexpr char kSeen[] = "seen in its turn; not attached now";
+inline constexpr char kViewNeverSent[] = ": not attached in its turn";
+inline constexpr char kViewNotAttached[] = ": not attached; this request has room for ";
+inline constexpr char kViewHolds[] = " viewed photos and holds ";
+inline constexpr char kViewReplace[] = "; a later view attaches it in place of the oldest of these";
+inline constexpr char kViewEarlierStep[] = ": attached at an earlier step of this turn; you saw it then; its place went to a newer view";
+inline constexpr char kViewAbove[] = ": attached above in this request";
+inline constexpr char kViewNoRoom[] = ": no place for a viewed photo here: the model takes ";
+inline constexpr char kViewNoRoomEnd[] = " photos a request and the message's photos fill them";
+inline constexpr char kViewTooLarge[] = ": larger than a view place on this route";
+// E2-Z35 (ruling 138 item 3, PC-0524): a view past the placements of a turn is refused with the fact.
+inline constexpr char kViewTwice[] = ": already sent twice in this turn; not sent again in this turn";
+inline constexpr char kViewTurnFull[] = ": this turn already sent its viewed photos; no more in this turn";
 inline constexpr char kViewPhotoUnread[] = ": stored copy unreadable";
 // agent_start, agent_list, agent_stop (lane E2-P-SUB, plain_agents.cpp; PC-0229). Facts only; the
 // arguments are named in each tool's schema.

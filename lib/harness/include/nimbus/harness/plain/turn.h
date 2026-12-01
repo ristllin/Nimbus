@@ -151,7 +151,6 @@ struct ToolOutput {
   std::string text;      // what the model sees
   bool isError = false;
   bool outside = false;  // outside content (web, fetch, connectors): taints the turn
-  bool noProgress = false;   // E2-Z35: a call that moved nothing (a refused view): idle for the loop guard
   Deferred deferred = Deferred::None;   // run after the turn is closed (a restart, an install, a head switch)
   std::string deferredArg;
 };
@@ -168,12 +167,42 @@ struct ToolSpec {
 inline constexpr uint16_t kDayStartDefaultMin = 240;       // 04:00
 
 // The turn every seam is told about. Borrowed by the hooks for the length of one call.
-// E2-Z35 (ruling 137 item 2a): how many photos the open turn's view results may carry in one request, and their
-// stored bytes: the host's and the route's (the device: its measured 600,000 B; hosted: more), never one constant.
-// The provider row's image limits bound the whole request on top of it.
+// E2-Z35 (rulings 137 item 2, 138 item 2): the host's own photo caps, given by the binding: how many earlier-turn
+// photos stay in view and their stored bytes, how many viewed photos one request carries and their stored bytes.
+// The route's limits (the provider row, the body cap, the routed real-byte limit) bound the whole request on top.
 struct ViewCapacity {
-  uint16_t count = 4;          // tx::kInlinePhotosInViewMax
-  uint32_t bytes = 600000;     // tx::kInlinePhotoBytesInViewMax
+  uint16_t inView = 4;              // tx::kInlinePhotosInViewMax (the device)
+  uint32_t inViewBytes = 600000;    // tx::kInlinePhotoBytesInViewMax
+  uint16_t count = 4;               // viewed photos a request carries
+  uint32_t bytes = 600000;          // their stored bytes
+};
+
+// E2-Z35 (ruling 138 item 3): a turn's view placements, in the engine's turn state, counted from ANSWERED requests:
+// a placement is a viewed photo gaining a place in an answered request. At most kPlacementsPerPhoto a photo and
+// kPlacementsPerTurn a turn; after the first refusal the places freeze for the rest of the turn.
+inline constexpr uint8_t kPlacementsPerPhoto = 2;
+inline constexpr uint16_t kPlacementsPerTurn = 20;   // 2 x orch::kTurnImageMax
+struct TurnPhotos {
+  std::vector<std::pair<std::string, uint8_t>> placements;   // per photo ref
+  uint16_t total = 0;
+  bool frozen = false;
+  std::vector<std::string> placedLast;     // view refs that held a place in the last answered request
+  std::vector<std::string> attachedLast;   // every photo the last answered request carried
+  std::vector<std::string> everPlaced;     // view refs that held a place in an answered request of this turn
+  std::vector<std::string> everSent;       // every photo an answered request of this turn carried
+  uint16_t viewPlaces = 0;                 // the view places of the last plan (its route, its photos in view)
+  uint8_t placementsOf(const std::string& ref) const {
+    for (const auto& p : placements)
+      if (p.first == ref) return p.second;
+    return 0;
+  }
+};
+// What one render of the planner attached (the engine commits the last render of an answered request).
+struct PlanPhotos {
+  std::vector<std::string> attached;     // every photo the request carries
+  std::vector<std::string> viewPlaced;   // of them, the view results' photos
+  uint16_t viewPlaces = 0;
+  std::vector<std::string> never;        // the views no place on this route can take (state d)
 };
 
 struct TurnCtx {
@@ -193,9 +222,6 @@ struct TurnCtx {
   // Lane E2-P-PHOTO: the head takes no image input (orch::headTakesImages, the binding's call): no
   // photo is shown as pixels; each renders as its line with the description stored at arrival.
   bool photosBlind = false;
-  // E2-Z35 (rule 3b): the photos the request the head is answering carries (set by the planner each render); the
-  // view tool answers "already shown in this request" for one of them. Null: not known.
-  const std::vector<std::string>* requestPhotos = nullptr;
   uint16_t dayStartMin = kDayStartDefaultMin;   // every message stamp's running-day clause
   const nimbus::orch::Principal* who = nullptr;
 };

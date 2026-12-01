@@ -6,7 +6,11 @@
 
 #include <ArduinoJson.h>
 
+#include "nimbus/orch/tx/photo_text.h"
+
 #include <algorithm>
+#include <cctype>
+#include <map>
 #include <cstring>
 #include <new>
 #include <string>
@@ -469,6 +473,25 @@ struct Builder {
   // newest view), within the caps; (ref, item) pairs, newest first (pickViews).
   std::vector<std::pair<std::string, uint32_t>> viewPick;
   std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever;   // E2-Z35: views no place could take (state d)
+  bool viewTooLarge = false;   // E2-Z35: some state-d view is larger than a place by itself
+  // E2-Z35 (ruling 138 item 1): the facts a photo's line reads: its place in its message ("k of n"), the photos each
+  // turn showed at its open (TurnOpen::photos: an arrival photo the turn sent), and the views each closed turn
+  // sent (its e item's "sent:p<ref>" events: every photo an answered request of the turn carried).
+  std::map<std::string, std::pair<size_t, size_t>> place;
+  std::map<uint32_t, std::vector<std::string>> openPhotos;
+  std::vector<std::pair<uint32_t, std::string>> placedViews;
+  std::string kOfN(const std::string& ref) const {
+    const auto it = place.find(ref);
+    if (it == place.end()) return std::string();
+    return std::to_string(it->second.first) + texts::tool_results::kOf + std::to_string(it->second.second);
+  }
+  bool seenAtOpen(uint32_t turn, const std::string& ref) const {
+    const auto it = openPhotos.find(turn);
+    return it != openPhotos.end() && std::find(it->second.begin(), it->second.end(), ref) != it->second.end();
+  }
+  bool viewPlacedIn(uint32_t turn, const std::string& ref) const {
+    return std::find(placedViews.begin(), placedViews.end(), std::make_pair(turn, ref)) != placedViews.end();
+  }
   std::vector<std::string> refs;   // the ref of each photo attached, one to one with out.photos
 
   Piece& add(PieceKind kind, uint32_t item, uint32_t turn) {
@@ -525,12 +548,23 @@ bool photoAbsent(const RenderInput& in, const std::string& ref, tx::PhotoAbsent&
 
 // The line of an owner message's photo sent without its pixels. Its note kept (RB-H81), else its stored
 // caption (lane E2-R4b, design section 7). E2-FIX5: names view only when the turn's registry binds it.
+// E2-Z35 (ruling 138 item 1): every photo line names the photo's place in its message ("k of n"); a photo its turn
+// sent (shown at the turn's open) reads as SEEN in every later request, with the way back when view is bound.
 bool photoLine(const Builder& b, const tx::Item& u, const tx::Part& p, bool absent, tx::PhotoAbsent why, std::string& stub) {
   std::string when;
   if (!tx::photoWhen(u.t, u.tzMinutes, when).ok()) when.clear();
+  const std::string kofn = b.kOfN(p.ref);
+  const std::string placed = kofn.empty() ? when : when.empty() ? kofn : kofn + " " + when;
   const std::string& note = p.note.empty() ? p.cap : p.note;
-  return absent ? tx::photoAbsentLine(p.ref.substr(1), when, note, why, stub).ok()
-                : tx::photoStub(p.ref.substr(1), when, note, stub, b.in.bound.view).ok();
+  if (!absent && u.turn != b.in.turn->turn && (b.seenAtOpen(u.turn, p.ref) || b.viewPlacedIn(u.turn, p.ref))) {
+    stub = "[photo " + p.ref + (placed.empty() ? "" : " " + placed) + ": " + (note.empty() ? "" : note + "; ") +
+           texts::tool_results::kSeen;
+    if (b.in.bound.view) stub += std::string(tx::kPhotoViewOpen) + p.ref.substr(1) + tx::kPhotoViewClose;
+    stub += "]";
+    return true;
+  }
+  return absent ? tx::photoAbsentLine(p.ref.substr(1), placed, note, why, stub).ok()
+                : tx::photoStub(p.ref.substr(1), placed, note, stub, b.in.bound.view).ok();
 }
 
 // Lane E2-REP4: does the row take this photo as pixels: within its count (`rank` among the request's
@@ -573,12 +607,54 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
   return true;
 }
 
+// E2-Z35 (ruling 138 item 1): a migrated engine-1 row's media labels name image.look; in engine 2 they name view
+// with the label's ref ("; view id=p<ref> shows it"), or lose the pointer when view is not bound ("(kept)").
+// False when the text names no image.look (the message is sent as stored).
+// The words it searches are engine 1's (orch_media_label.cpp); the pointer is tx::kPhotoViewOpen's ("view id=p").
+constexpr char kEngine1Look[] = "image.look";
+constexpr char kEngine1Ref[] = "ref=";
+bool engine1Labels(const std::string& x, bool viewBound, std::string& out) {
+  const size_t lookLen = sizeof(kEngine1Look) - 1;
+  size_t at = x.find(kEngine1Look);
+  if (at == std::string::npos) return false;
+  out.clear();
+  size_t from = 0;
+  for (; at != std::string::npos; at = x.find(kEngine1Look, from)) {
+    const size_t r = x.rfind(kEngine1Ref, at);
+    std::string ref;
+    if (r != std::string::npos)
+      for (size_t i = r + sizeof(kEngine1Ref) - 1; i < at && std::isxdigit((unsigned char)x[i]) && ref.size() < 16; ++i)
+        ref += x[i];
+    if (viewBound && !ref.empty()) {
+      out.append(x, from, at - from);
+      out += (tx::kPhotoViewOpen + 2) + ref;   // "view id=p" without its "; "
+      from = at + lookLen;
+      continue;
+    }
+    // No pointer: "(kept; image.look shows it)" becomes "(kept)".
+    const size_t semi = x.rfind("; ", at), close = x.find(')', at);
+    if (semi == std::string::npos || semi < from || close == std::string::npos) {
+      out.append(x, from, at + lookLen - from);
+      from = at + lookLen;
+      continue;
+    }
+    out.append(x, from, semi - from);
+    from = close;
+  }
+  out.append(x, from, std::string::npos);
+  return true;
+}
+
 // An owner message opens a user message of its own: the stamped text, then its photos.
 void ownerPieces(Builder& b, const tx::Item& u, uint32_t idx) {
   char stamp[tx::kStampMaxBytes];
   const bool stamped = tx::messageStamp(u.t, u.tzMinutes, b.in.turn->dayStartMin, stamp, sizeof stamp).ok();
   bool first = true;
-  if (stamped || visible(u.x)) {
+  std::string relabeled;
+  if (engine1Labels(u.x, b.in.bound.view, relabeled)) {   // E2-Z35: a migrated row: its text as a line
+    linePiece(b, idx, u.turn, true, stamped ? std::string(stamp) + " " + relabeled : relabeled);
+    first = false;
+  } else if (stamped || visible(u.x)) {
     const uint32_t at = stamped ? b.line(stamp) : 0;
     Piece& p = b.add(PieceKind::OwnerText, idx, u.turn);
     p.flags = kOpens | (stamped ? kStamp : 0);
@@ -625,10 +701,10 @@ tx::ShowFacts showFacts(const RenderInput& in, const Facts& f) {
 
 // Lane E2-SRCH: a view result that names a photo of this conversation, while its turn is open,
 // carries the photo's pixels after its line (by file id, else inline bytes), as an owner message's
-// photo does. E2-Z35 (ruling 137 item 2): the places are the host's view capacity (RenderInput::viewCap,
-// count and stored bytes) within what the provider row lets the WHOLE request carry (its imagesMax counts the
-// photos in view too, its imageMaxBytes and formats bound each one); the newest views take them, each photo
-// once (at its newest view). pickViews decides before the pieces; attachViewed only attaches its picks.
+// photo does. E2-Z35 (rulings 137 and 138): the places are the host's view caps (RenderInput::viewCap) within what
+// the provider row lets the WHOLE request carry; a photo the request carries as its message's photo takes no view
+// place; the views no earlier answered request of this turn placed go first, then the newest; each photo once (at
+// its newest view); after the turn's first refused view the places freeze. pickViews decides before the pieces.
 bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
   if (std::find(b.viewPick.begin(), b.viewPick.end(), std::make_pair(ref, idx)) == b.viewPick.end()) return false;
   PhotoBytes px;
@@ -637,9 +713,26 @@ bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
   b.viewBytesAttached += px.fileId.empty() ? px.len : 0;
   p.photo = b.photo(px, ref);
   p.flags |= kViewed;
-  if (b.in.turnViewed && std::find(b.in.turnViewed->begin(), b.in.turnViewed->end(), ref) == b.in.turnViewed->end())
-    b.in.turnViewed->push_back(ref);   // shown in this turn (state b once its place goes)
   return true;
+}
+
+// The facts photo lines read (see Builder): one pass over the transcript.
+void photoFacts(Builder& b, tx::Item& it) {
+  const size_t n = b.in.items->count();
+  for (size_t i = 0; i < n; ++i) {
+    if (!b.in.items->get(i, it).ok()) continue;
+    if (it.kind == tx::ItemKind::User) {
+      size_t total = 0, k = 0;
+      for (const tx::Part& p : it.parts) total += p.kind == tx::PartKind::Image;
+      for (const tx::Part& p : it.parts)
+        if (p.kind == tx::PartKind::Image) b.place[p.ref] = std::make_pair(++k, total);
+    } else if (it.kind == tx::ItemKind::TurnOpen) {
+      b.openPhotos[it.turn] = it.photos;
+    } else if (it.kind == tx::ItemKind::TurnEnd) {
+      for (const std::string& e : it.end.events)
+        if (e.rfind("sent:", 0) == 0) b.placedViews.emplace_back(it.turn, e.substr(5));
+    }
+  }
 }
 
 // The photo places this request leaves the views: the host's count, less what the row's imagesMax already gives
@@ -652,19 +745,31 @@ size_t viewPlaces(const Builder& b) {
   return std::min(places, cap - inView);
 }
 
-// Before the pieces: the open turn's views that carry their photo, newest first, each photo once; a photo that no
-// place could take on this route (the hook cannot give it, the row does not take it, larger than the view bytes by
-// itself) is noted as state d, one the request already shows as an owner photo in view as state c.
+bool everPlaced(const Builder& b, const std::string& ref) {
+  const TurnPhotos* tp = b.in.turnPhotos;
+  return tp && std::find(tp->everPlaced.begin(), tp->everPlaced.end(), ref) != tp->everPlaced.end();
+}
+
+// Before the pieces: the open turn's views that carry their photo. A view no place could take on this route (the
+// hook cannot give it, the row does not take it, larger than the view bytes by itself, no view place at all) is
+// state d; one the request carries as its message's photo takes no place (state c).
 void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
   const size_t places = viewPlaces(b);
-  size_t bytes = 0;
-  std::vector<std::string> seen;
+  const TurnPhotos* tp = b.in.turnPhotos;
+  struct Cand {
+    std::string ref;
+    uint32_t idx;
+    size_t bytes;
+    bool placedBefore;
+  };
+  std::vector<Cand> cands;   // newest first, each photo once
   for (auto at = order.rbegin(); at != order.rend(); ++at) {
     if (!b.in.items->get(*at, it).ok() || it.kind != tx::ItemKind::Result || !it.ok || it.turn != b.in.turn->turn)
       continue;
     const std::string ref = viewedPhoto(it.n, it.x);
-    if (ref.empty() || std::find(seen.begin(), seen.end(), ref) != seen.end()) continue;   // older views: state c
-    seen.push_back(ref);
+    if (ref.empty() || std::any_of(cands.begin(), cands.end(), [&](const Cand& c) { return c.ref == ref; }) ||
+        std::any_of(b.viewNever.begin(), b.viewNever.end(), [&](const auto& v) { return v.first == ref; }))
+      continue;
     PhotoBytes px;
     tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
     if (photoAbsent(b.in, ref, why)) {
@@ -674,37 +779,62 @@ void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
     const bool got = b.in.photo && b.in.photo(ref, px).ok();
     const bool sendable = got && (!px.fileId.empty() || (px.bytes && px.len && imageMime(px.mime)));
     const size_t n = px.fileId.empty() ? px.len : 0;
-    if (!sendable || !rowTakes(b.f.rules, 0, px) || n > b.in.viewCap.bytes) {
+    if (!sendable || !rowTakes(b.f.rules, 0, px) || n > b.in.viewCap.bytes || !places) {
+      b.viewTooLarge = b.viewTooLarge || (sendable && n > b.in.viewCap.bytes);
       b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
       continue;
     }
-    if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end()) continue;   // in view already
-    if (b.viewPick.size() >= places || bytes + n > b.in.viewCap.bytes) continue;   // no place: state a or b
-    bytes += n;
-    b.viewPick.emplace_back(ref, (uint32_t)*at);
+    if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end()) continue;   // its message's: c
+    cands.push_back(Cand{ref, (uint32_t)*at, n, everPlaced(b, ref)});
+  }
+  if (tp && tp->frozen) {   // frozen: the views that held a place in the last answered request keep it, no other
+    for (const Cand& c : cands)
+      if (std::find(tp->placedLast.begin(), tp->placedLast.end(), c.ref) != tp->placedLast.end())
+        b.viewPick.emplace_back(c.ref, c.idx);
+    return;
+  }
+  std::stable_partition(cands.begin(), cands.end(), [](const Cand& c) { return !c.placedBefore; });
+  size_t bytes = 0;
+  for (const Cand& c : cands) {
+    if (b.viewPick.size() >= places || bytes + c.bytes > b.in.viewCap.bytes) continue;
+    bytes += c.bytes;
+    b.viewPick.emplace_back(c.ref, c.idx);
   }
 }
 
-// E2-Z35 (PC-0523): the line of an open-turn view whose photo this request does not carry, in exactly one of four
-// states. "" for state d (the caller writes the absent line with its reason).
-std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx, tx::PhotoAbsent& never) {
-  namespace R = texts::tool_results;
-  for (const auto& v : b.viewNever)
-    if (v.first == ref) return never = v.second, std::string();   // d: never on this route
-  const std::string head = std::string(R::kViewPhoto) + ref;
-  const bool pickedElsewhere = std::any_of(b.viewPick.begin(), b.viewPick.end(),
-                                           [&](const auto& v) { return v.first == ref && v.second != idx; });
-  const bool inView = std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end();
-  if (pickedElsewhere || inView) return head + R::kViewInRequest;   // c: this request shows it
-  if (b.in.turnViewed && std::find(b.in.turnViewed->begin(), b.in.turnViewed->end(), ref) != b.in.turnViewed->end())
-    return head + R::kViewEarlier;   // b: shown in an earlier step, its place since taken
-  std::string shown;
-  for (const auto& v : b.viewPick) shown += (shown.empty() ? "" : ", ") + v.first;
-  return head + R::kViewNotYet + std::to_string(b.viewPick.size()) + R::kViewFit + shown + R::kViewLater;   // a
+// The photos the views hold in this request, each with its place in its message.
+std::string heldList(const Builder& b) {
+  std::string out;
+  for (const auto& v : b.viewPick) {
+    const std::string kofn = b.kOfN(v.first);
+    out += (out.empty() ? "" : ", ") + v.first + (kofn.empty() ? "" : " (" + kofn + ")");
+  }
+  return out;
 }
 
-// Otherwise (a closed turn, a photo that is not attached) its content is a line, so it never says "shown" when
-// nothing is attached: in the open turn the four states above; in a closed turn the photo's line (tx::photoStub).
+// E2-Z35 (PC-0523): the line of an open-turn view whose photo this request does not carry, in exactly one of four
+// states, decided for this request. "" for state d with an absent reason (the caller writes the absent line).
+std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx, tx::PhotoAbsent& never) {
+  namespace R = texts::tool_results;
+  const std::string kofn = b.kOfN(ref);
+  const std::string head = std::string(R::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
+  for (const auto& v : b.viewNever) {
+    if (v.first != ref) continue;
+    if (v.second != tx::PhotoAbsent::OverLimit) return never = v.second, std::string();   // d: blind, refused
+    if (!viewPlaces(b) && b.f.rules.imagesMax)   // d: the message's photos fill the row
+      return head + R::kViewNoRoom + std::to_string(b.f.rules.imagesMax) + R::kViewNoRoomEnd;
+    return head + R::kViewTooLarge;   // d: larger than a place by itself, or a copy the route cannot take
+  }
+  const bool elsewhere = std::any_of(b.viewPick.begin(), b.viewPick.end(),
+                                     [&](const auto& v) { return v.first == ref && v.second != idx; });
+  if (elsewhere || std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end())
+    return head + R::kViewAbove;   // c
+  if (everPlaced(b, ref)) return head + R::kViewEarlierStep;   // b
+  return head + R::kViewNotAttached + std::to_string(b.viewPick.size()) + R::kViewHolds + heldList(b) + R::kViewReplace;   // a
+}
+
+// Otherwise its content is a line, so it never says "shown" when nothing is attached: in the open turn the four
+// states above; in a closed turn "seen in its turn" when a view of that turn placed it, else that it was not.
 // True when a line replaces the content; false when the result is not a viewed photo or keeps its text.
 bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std::string& text, Piece& p) {
   const std::string ref = it.ok ? viewedPhoto(it.n, text) : std::string();
@@ -712,19 +842,19 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
   const bool open = it.turn == b.in.turn->turn;
   if (open && attachViewed(b, ref, idx, p)) return false;
   // "photo p<ref> <when>: shown here": the line with the same time, the photo not attached.
-  const size_t shownLen = sizeof(texts::tool_results::kViewPhotoShown) - 1;
-  const bool here = text.size() >= shownLen && text.compare(text.size() - shownLen, shownLen, texts::tool_results::kViewPhotoShown) == 0;
   const size_t from = std::min(text.size(), sizeof(texts::tool_results::kViewPhoto) - 1 + ref.size() + 1);
-  const size_t to = here ? text.size() - shownLen : 0;
+  const size_t to = text.size() - (sizeof(texts::tool_results::kViewPhotoShown) - 1);
   const std::string when = from < to ? text.substr(from, to - from) : std::string();
+  const std::string kofn = b.kOfN(ref);
   std::string line;
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   if (open) {
     line = viewStateLine(b, ref, idx, why);
-    if (line.empty() && !tx::photoAbsentLine(ref.substr(1), when, std::string(), why, line).ok()) return false;
-  } else if (photoAbsent(b.in, ref, why) ? !tx::photoAbsentLine(ref.substr(1), when, std::string(), why, line).ok()
-                                         : !tx::photoStub(ref.substr(1), when, line, b.in.bound.view).ok()) {
-    return false;
+    if (line.empty() && !tx::photoAbsentLine(ref.substr(1), kofn, std::string(), why, line).ok()) return false;
+  } else {
+    const std::string head = std::string(texts::tool_results::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
+    line = b.viewPlacedIn(it.turn, ref) ? head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeen
+                                        : head + texts::tool_results::kViewNeverSent;
   }
   p.src = Src::Line;
   p.line = b.line(std::move(line));
@@ -898,14 +1028,21 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
   Builder b{in, f, out};
   if (omissionNamed(in)) linePiece(b, 0, 0, true, in.ladder->omissionLine);   // it opens the request
   tx::Item& it = owned.p->it;
-  pickViews(b, order, it);   // E2-Z33: the newest views take the photo places
+  photoFacts(b, it);         // E2-Z35: k of n, what each turn showed and placed
+  pickViews(b, order, it);   // E2-Z35: the views' places
   for (size_t idx : order)
     if (in.items->get(idx, it).ok()) itemPieces(b, it, (uint32_t)idx, f.rows[idx]);
   fitRealBytes(b);
-  if (in.requestPhotos) {   // E2-Z35: what this request carries, for the view tool (rule 3b)
-    in.requestPhotos->clear();
-    for (const Piece& p : out.pieces)
-      if (p.kind == PieceKind::Photo || (p.flags & kViewed)) in.requestPhotos->push_back(b.refs[p.photo]);
+  if (in.planPhotos) {   // E2-Z35: what this render attaches (the engine commits it once the request is answered)
+    PlanPhotos& pp = *in.planPhotos;
+    pp = PlanPhotos{};
+    for (const Piece& p : out.pieces) {
+      if (p.kind != PieceKind::Photo && !(p.flags & kViewed)) continue;
+      pp.attached.push_back(b.refs[p.photo]);
+      if (p.flags & kViewed) pp.viewPlaced.push_back(b.refs[p.photo]);
+    }
+    pp.viewPlaces = (uint16_t)viewPlaces(b);
+    for (const auto& v : b.viewNever) pp.never.push_back(v.first);
   }
   messageMarks(out, in.turn->turn);
   return Status::success();

@@ -278,6 +278,8 @@ struct PhotoFacts {
                                          // (after compaction's pointer), newest first
   std::vector<uint32_t> ownerTurnsSince; // per candidate: 0 = this turn's own; any other = an earlier message
   std::vector<uint32_t> bytes;           // per candidate stored size; empty = unknown (counts 0)
+  size_t inViewMax = 0;                  // E2-Z35: the host's in-view caps (0: the mode's, below)
+  size_t inViewBytesMax = 0;
 };
 inline size_t photosInViewMax(PhotoMode m) {
   return m == PhotoMode::FileRef ? kFileRefPhotosInViewMax : m == PhotoMode::Inline ? kInlinePhotosInViewMax : 0;

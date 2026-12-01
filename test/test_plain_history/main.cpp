@@ -660,9 +660,9 @@ static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result(
   const std::string& body = reqs[1].body;
   const size_t at = body.find("photo p0123456789abcdef");
   TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, body.c_str());
-  // E2-Z35 (rule 3b): the photo is in view in the request the head answered, so the view says so and sends no
-  // second copy (before: its pixels rode the view result as well).
-  TEST_ASSERT_TRUE_MESSAGE(has(body, "photo p0123456789abcdef: already shown in this request"), body.c_str());
+  // E2-Z35 (ruling 138, state c): the photo is in view in this request, so the view result points at it and sends
+  // no second copy (before: its pixels rode the view result as well).
+  TEST_ASSERT_TRUE_MESSAGE(has(body, "photo p0123456789abcdef 1 of 1: attached above in this request"), body.c_str());
   TEST_ASSERT_TRUE_MESSAGE(body.find("\"type\":\"image\"") != std::string::npos, "the photo rides the request");
   auto images = [](const std::string& b) {
     size_t n = 0;
@@ -675,7 +675,7 @@ static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result(
   TEST_ASSERT_TRUE(dev.say("thanks").ok());
   const std::string next = dev.model.requests().back().body;
   TEST_ASSERT_EQUAL_MESSAGE((int)withView, (int)images(next), "a closed turn's view result carries no pixels");
-  TEST_ASSERT_TRUE(has(next, "shown earlier in this conversation; not attached to this request"));
+  TEST_ASSERT_TRUE_MESSAGE(has(next, "photo p0123456789abcdef 1 of 1 Tue 17 Nov 2026 12:02: seen in its turn; not attached now\""), next.c_str());
   TEST_ASSERT_FALSE(has(next, ": shown here"));
   // Over E2-FIX4's byte cap the view result in its own open turn is the photo's line too, no pixels.
   big.assign(700000, 0);
@@ -1119,6 +1119,7 @@ void seedAlbum(Device& dev) {
 }
 
 // The device binding on a direct Anthropic head (file ids) or a routed one (none).
+plain::ViewCapacity g_viewCap{4, 600000, 10, 600000};   // E2-Z35: the device's (orchestrator_plain.cpp)
 void bindAlbum(Device& dev, bool fileRoute) {
   plain::HistoryDeps d;
   d.files = &dev.files;
@@ -1143,7 +1144,7 @@ void bindAlbum(Device& dev, bool fileRoute) {
     return true;
   };
   bd.key = [] { return std::string("sk-fake-history"); };
-  bd.viewCapacity = plain::ViewCapacity{10, 600000};   // E2-Z35: the device's (orchestrator_plain.cpp)
+  bd.viewCapacity = g_viewCap;
   Device* dp = &dev;
   bd.photo = [dp](const std::string& ref, plain::PhotoBytes& o) {
     auto it = albumStore().find(ref);
@@ -1224,11 +1225,11 @@ static void test_e2z35_six_small_views_ride_one_request_on_the_device() {
   TEST_ASSERT_TRUE(dev.say("read photos 5 to 10 again").ok());
   const std::string& r = dev.model.requests().back().body;
   for (int i = 4; i < 10; ++i) TEST_ASSERT_TRUE_MESSAGE(viewCarries(r, i), ("photo " + std::to_string(i)).c_str());
-  TEST_ASSERT_FALSE(has(r, "not shown yet"));
+  TEST_ASSERT_FALSE(has(r, "this request has room"));
 }
 
 // Six photos of 150 KB at the device's 600,000 B (four fit): each state of a view whose photo this request does not
-// carry has exactly its line (a: not shown yet, b: shown earlier this turn, c: already shown in this request).
+// carry has exactly its line (a: a later view attaches it, b: attached at an earlier step, c: attached above).
 static void test_e2z35_each_state_of_a_view_left_out_has_its_line() {
   g_albumBytes = 150000;
   Device dev(true);
@@ -1244,14 +1245,87 @@ static void test_e2z35_each_state_of_a_view_left_out_has_its_line() {
   TEST_ASSERT_EQUAL(3, (int)reqs.size());
   const std::string& r1 = reqs[1].body;
   for (int i = 6; i < 10; ++i) TEST_ASSERT_TRUE_MESSAGE(viewCarries(r1, i), ("round 1: photo " + std::to_string(i)).c_str());
-  const std::string a = "photo " + albumRef(4) + ": not shown yet; 4 fit: " + albumRef(9) + ", " + albumRef(8) + ", " +
-                        albumRef(7) + ", " + albumRef(6) + "; a later view shows it";
+  const std::string a = "photo " + albumRef(4) + " 5 of 10: not attached; this request has room for 4 viewed photos and holds " +
+                        albumRef(9) + " (10 of 10), " + albumRef(8) + " (9 of 10), " + albumRef(7) + " (8 of 10), " +
+                        albumRef(6) + " (7 of 10); a later view attaches it in place of the oldest of these";
   TEST_ASSERT_TRUE_MESSAGE(has(r1, a), r1.substr(r1.find("v4")).substr(0, 2000).c_str());   // a
   const std::string& r2 = reqs[2].body;
   TEST_ASSERT_TRUE(viewCarries(r2, 4) && viewCarries(r2, 5) && viewCarries(r2, 9) && viewCarries(r2, 8));
-  TEST_ASSERT_TRUE(has(r2, "photo " + albumRef(6) + ": shown earlier this turn, not now"));   // b
-  TEST_ASSERT_TRUE(has(r2, "photo " + albumRef(4) + ": already shown in this request"));       // c (its older view)
-  TEST_ASSERT_FALSE(has(r2, "not shown yet"));
+  TEST_ASSERT_TRUE(has(r2, "photo " + albumRef(6) +
+                               " 7 of 10: attached at an earlier step of this turn; you saw it then; its place went to a newer view"));   // b
+  TEST_ASSERT_TRUE(has(r2, "photo " + albumRef(4) + " 5 of 10: attached above in this request"));   // c (its older view)
+  TEST_ASSERT_FALSE(has(r2, "not attached; this request has room"));
+}
+
+// E2-Z35 (ruling 138 item 1): an engine-1 row migrated into the transcript names image.look; engine 2 does not bind it,
+// so its requests name view with the label's ref.
+static void test_e2z35_a_migrated_engine1_row_names_view() {
+  Device dev(true);
+  Past p(dev.files, "1001");
+  p.turnOf("[image 1/2 ref=0123456789abcdef] (kept; image.look shows it)\n[image 2/2 ref=fedcba9876543210] (seen in its "
+           "turn; image.look shows it again)",
+           "Two photos.", kNow - 4000);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say("the photos?").ok());
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(r, "[image 1/2 ref=0123456789abcdef] (kept; view id=p0123456789abcdef shows it)"), r.c_str());
+  TEST_ASSERT_TRUE(has(r, "[image 2/2 ref=fedcba9876543210] (seen in its turn; view id=pfedcba9876543210 shows it again)"));
+  TEST_ASSERT_FALSE(has(r, "image.look"));
+}
+
+// The album as a live message of the turn (its photos as the message's parts).
+plain::ChatMessage albumMessage() {
+  std::map<std::string, std::string>& store = albumStore();
+  store.clear();
+  plain::ChatMessage m;
+  m.text = "ten jars";
+  for (int i = 0; i < 10; ++i) {
+    store[albumRef(i)] = albumJpeg(i);
+    tx::Part part;
+    part.kind = tx::PartKind::Image;
+    part.ref = albumRef(i);
+    part.mime = "image/jpeg";
+    part.bytes = (uint32_t)g_albumBytes;
+    m.parts.push_back(part);
+  }
+  return m;
+}
+
+// E2-Z35 (ruling 138 item 1): turn 1 shows ten photos, turn 2 views two of those past the four in view; in turn 3
+// every photo not attached reads "seen in its turn" with its place in the album, the message's (with the way back)
+// and turn 2's view results alike; no seen line says "not attached to this request".
+static void test_e2z35_photos_sent_in_their_turn_read_as_seen_later() {
+  Device dev(true);
+  bindAlbum(dev, false);
+  plain::ChatMessage album = albumMessage();
+  dev.model.push(sp::say("Ten jars."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
+  TEST_ASSERT_EQUAL(10, (int)imageBlocks(dev.model.requests().back().body));
+  dev.model.push(sp::calls({viewCall(7, "v7"), viewCall(8, "v8")}));
+  dev.model.push(sp::say("Jars 8 and 9 are jam."));
+  TEST_ASSERT_TRUE(dev.say("what are jars 8 and 9?").ok());
+  TEST_ASSERT_TRUE(viewCarries(dev.model.requests().back().body, 7) && viewCarries(dev.model.requests().back().body, 8));
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say("and the rest?").ok());
+  const std::string& r = dev.model.requests().back().body;
+  for (int i = 0; i < 10; ++i) {
+    const std::string at = "[photo " + albumRef(i) + " " + std::to_string(i + 1) + " of 10 ";
+    if (r.find(albumPixels(i)) != std::string::npos) continue;   // in view: its pixels ride the request
+    const size_t line = r.find(at);
+    TEST_ASSERT_TRUE_MESSAGE(line != std::string::npos, at.c_str());
+    const size_t end = r.find(']', line);
+    const std::string l = r.substr(line, end - line);
+    TEST_ASSERT_TRUE_MESSAGE(has(l, ": seen in its turn; not attached now; view id=" + albumRef(i) + " shows it again"), l.c_str());
+  }
+  for (int i : {7, 8})
+    TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(i) + " " + std::to_string(i + 1) + " of 10 "), "the view result's line");
+  const std::string seen8 = "photo " + albumRef(7) + " 8 of 10 ";
+  const size_t v = r.find("\"content\":\"" + seen8);
+  TEST_ASSERT_TRUE_MESSAGE(v != std::string::npos && has(r.substr(v, 120), ": seen in its turn; not attached now\""), r.c_str());
+  TEST_ASSERT_FALSE(has(r, "not attached to this request"));
+  TEST_ASSERT_FALSE(has(r, ": shown here"));
 }
 
 // ---- E2-Z35 (ruling 137 item 2d): models that never take notes cannot make a photo turn loop --------------------
@@ -1274,7 +1348,10 @@ std::vector<ViewShow> viewShows(const std::string& body) {
   }
   return out;
 }
-bool offersTools(const std::string& body) { return body.find("\"tools\":[{") != std::string::npos; }
+// Tools a call may use: listed, and not held back by tool_choice none (the guard's last round).
+bool offersTools(const std::string& body) {
+  return body.find("\"tools\":[{") != std::string::npos && body.find("\"tool_choice\":{\"type\":\"none\"}") == std::string::npos;
+}
 struct LoopRun {
   size_t requests = 0, views = 0;
   std::map<int, std::set<std::string>> shownFor;   // photo -> the view calls whose result carried its pixels
@@ -1314,7 +1391,7 @@ LoopRun runNoNotes(int kind) {
   run.requests = reqs.size();
   if (!reqs.empty()) {
     run.lastToolFree = !offersTools(reqs.back().body);
-    run.lastHasLimit = has(reqs.back().body, "[limit");
+    run.lastHasLimit = has(reqs.back().body, "limit reached (loop)");
   }
   return run;
 }
@@ -1326,7 +1403,8 @@ void expectEnds(const LoopRun& r, const char* name) {
     TEST_ASSERT_TRUE_MESSAGE(r.sentEver.count(i), (tag + ": photo " + std::to_string(i) + " never sent").c_str());
   for (const auto& kv : r.shownFor)
     TEST_ASSERT_TRUE_MESSAGE(kv.second.size() <= 2, (tag + ": photo " + std::to_string(kv.first) + " sent for a third view").c_str());
-  if (r.lastHasLimit) TEST_ASSERT_TRUE_MESSAGE(r.lastToolFree, (tag + ": the limit's last request offers tools").c_str());
+  // A model that never stops asking ends through the loop guard: the limit item, then a tool-free last round.
+  TEST_ASSERT_TRUE_MESSAGE(r.lastHasLimit && r.lastToolFree, (tag + ": no tool-free last round with the limit item").c_str());
 }
 static void test_e2z35_a_greedy_model_that_never_takes_notes_ends_inside_twelve_requests() {
   expectEnds(runNoNotes(0), "greedy");
@@ -1454,6 +1532,8 @@ int main(int, char**) {
   RUN_TEST(test_album_view_on_a_route_without_file_references_goes_as_bytes);
   RUN_TEST(test_e2z35_six_small_views_ride_one_request_on_the_device);
   RUN_TEST(test_e2z35_each_state_of_a_view_left_out_has_its_line);
+  RUN_TEST(test_e2z35_photos_sent_in_their_turn_read_as_seen_later);
+  RUN_TEST(test_e2z35_a_migrated_engine1_row_names_view);
   RUN_TEST(test_e2z35_a_greedy_model_that_never_takes_notes_ends_inside_twelve_requests);
   RUN_TEST(test_e2z35_the_cycle_of_the_failed_run_ends_inside_twelve_requests);
   RUN_TEST(test_D2_red_without_the_tools);

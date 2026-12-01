@@ -128,6 +128,10 @@ void GuardProgress::noteCall(const std::string& tool, const std::string& args, b
   roundProgressed = progressed = true;
 }
 
+void GuardProgress::noteVerdict(bool progress) {
+  if (progress) roundProgressed = this->progressed = true;
+}
+
 void GuardProgress::noteText(const std::string& text) {
   if (text.empty()) return;
   const uint32_t h = keyHash(text, "");

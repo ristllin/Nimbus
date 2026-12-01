@@ -112,8 +112,10 @@ struct Turn {
   GuardProgress progress;              // progressing or a loop (ruling 84 item 2; lane RB-X3)
   LadderState ladder;
   RenderInput render;
-  // E2-Z35: the photos the latest request carries and the ones views showed in this turn (the planner's record).
-  std::vector<std::string> requestPhotos, turnViewed;
+  // E2-Z35 (ruling 138 item 3): the turn's view placements, and what the last render attached (committed when
+  // its request is answered). They live with the turn: a new turn, a retried attempt and a report turn start at 0.
+  TurnPhotos photos;
+  PlanPhotos plan;
   ExchangeResult ex;
   int16_t tz = 0;
   uint32_t startMs = 0;
@@ -543,9 +545,8 @@ class TurnRun {
   // ---- turn open ----------------------------------------------------------------------
   Status open(const TurnInput& in) {
     t_.ctx = in.ctx;
-    t_.requestPhotos.clear();
-    t_.turnViewed.clear();
-    t_.ctx.requestPhotos = &t_.requestPhotos;   // E2-Z35: the view tool reads what the request carries
+    t_.photos = TurnPhotos{};
+    t_.plan = PlanPhotos{};
     if (!t_.ctx.turn) t_.ctx.turn = c_.lastTurn + 1;
     c_.lastTurn = std::max(c_.lastTurn, t_.ctx.turn);
     t_.ctx.startedAt = epoch();
@@ -764,7 +765,7 @@ class TurnRun {
   // wire renders them), newest first, until the caps could take no more (lane E2-FIX4). Only user
   // items are read; a resumed turn's own stored message counts as this turn's (since 0).
   void earlierPhotos(tx::PhotoFacts& f) const {
-    const size_t enough = f.candidates.size() + tx::photosInViewMax(f.mode);
+    const size_t enough = f.candidates.size() + (f.inViewMax ? f.inViewMax : tx::photosInViewMax(f.mode));
     uint64_t thru = c_.head.thru;
     for (size_t i = d_.arena->count(); i-- > 0 && f.candidates.size() < enough;) {
       tx::ArenaEntry e;
@@ -788,6 +789,8 @@ class TurnRun {
     tx::PhotoFacts f;
     f.noCard = !d_.log->isOpen();
     if (t_.ctx.photosBlind) return {};   // E2-P-PHOTO: a head without image input sees none as pixels
+    f.inViewMax = t_.setup.viewCap.inView;   // E2-Z35: the host's in-view caps (device 4 / 600,000 B)
+    f.inViewBytesMax = t_.setup.viewCap.inViewBytes;
     for (const tx::Part& p : in.parts) photoCandidate(f, p, 0);
     earlierPhotos(f);
     // E2-P-PHOTO: a photo a provider refused takes no place in view.
@@ -1116,9 +1119,9 @@ class TurnRun {
     r.photo = t_.setup.photo;
     r.bound = bound();
     r.refusedPhotos = &c_.head.refusedPhotos;   // E2-P-PHOTO
-    r.viewCap = t_.setup.viewCap;               // E2-Z35: the host's view capacity
-    r.requestPhotos = &t_.requestPhotos;
-    r.turnViewed = &t_.turnViewed;
+    r.viewCap = t_.setup.viewCap;               // E2-Z35: the host's photo caps
+    r.turnPhotos = &t_.photos;
+    r.planPhotos = &t_.plan;
     r.ladder = &t_.ladder;
     r.longCache = d_.stablePrefix;   // the stable points keep 1 hour (lane E2-CACHE)
     tx::TxLog* log = d_.log;
@@ -1151,7 +1154,32 @@ class TurnRun {
     if (t_.ex.err == ExchangeErr::Cut) return cut();
     if (t_.ex.err != ExchangeErr::None) return failed(t_.ex.err, Status::success());
     ++t_.rounds;
+    commitPhotos();
     return Status::success();
+  }
+
+  // E2-Z35 (ruling 138 item 3): the answered request's photos: a viewed photo that gains a place (it held none in
+  // the request before) is one placement; the turn's e item names every photo an answered request of the turn
+  // carried ("sent:p<ref>"), so a closed turn's view results read as seen from then on, after a restart too.
+  void commitPhotos() {
+    TurnPhotos& tp = t_.photos;
+    for (const std::string& ref : t_.plan.viewPlaced) {
+      if (std::find(tp.placedLast.begin(), tp.placedLast.end(), ref) != tp.placedLast.end()) continue;
+      bool found = false;
+      for (auto& p : tp.placements)
+        if (p.first == ref) ++p.second, found = true;
+      if (!found) tp.placements.emplace_back(ref, 1);
+      ++tp.total;
+      if (std::find(tp.everPlaced.begin(), tp.everPlaced.end(), ref) == tp.everPlaced.end()) tp.everPlaced.push_back(ref);
+    }
+    for (const std::string& ref : t_.plan.attached)   // went out in an answered request of this turn: seen
+      if (std::find(tp.everSent.begin(), tp.everSent.end(), ref) == tp.everSent.end()) {
+        tp.everSent.push_back(ref);
+        event("sent:" + ref);
+      }
+    tp.placedLast = t_.plan.viewPlaced;
+    tp.attachedLast = t_.plan.attached;
+    tp.viewPlaces = t_.plan.viewPlaces;
   }
 
   // ---- lane E2-PARK1: is the request refused, or the account? ---------------------------------------
@@ -2038,6 +2066,16 @@ class TurnRun {
   // superseded reads): a `more` call is the tool it reaches with that tool's arguments
   // (moreTarget). The stored c item keeps the model's own call (`more` and its arguments):
   // that is what the next request renders and what its result pairs with.
+  // E2-Z35 (ruling 138 item 3): a view of a photo of this conversation, decided before it runs. Past two placements
+  // of the photo or twenty of the turn (or once the turn's places froze at its first refusal) it is refused and the
+  // places freeze; it is progress only when it can gain a new place: not when this request carries the photo already
+  // (state c) or no place on this route can take it (state d, the last plan's finding).
+  struct PhotoView {
+    std::string ref;   // empty: not a view of a photo
+    bool progress = true;
+    bool refused = false;
+    std::string answer;   // non-empty: the call is answered with it, the tool not run
+  };
   struct CallView {
     std::string name;      // the tool the call reaches
     std::string args;      // its arguments (JSON)
@@ -2089,6 +2127,29 @@ class TurnRun {
     return v.unresolved || orch::toolTaintRow(v.name) != nullptr || orch::toolClassRow(v.name) == nullptr;
   }
 
+  PhotoView photoViewPolicy(const CallView& v) {
+    PhotoView pv;
+    if (v.name != "view") return pv;
+    ArduinoJson::JsonDocument doc;
+    if (deserializeJson(doc, v.args)) return pv;
+    const std::string id = doc["id"] | "";
+    if (id.size() < 2 || id[0] != 'p') return pv;
+    pv.ref = id;
+    TurnPhotos& tp = t_.photos;
+    const bool twice = tp.placementsOf(id) >= kPlacementsPerPhoto;
+    if (twice || tp.total >= kPlacementsPerTurn || tp.frozen) {
+      tp.frozen = true;
+      pv.progress = false;
+      pv.refused = true;
+      pv.answer = std::string(texts::tool_results::kViewPhoto) + id +
+                  (twice ? texts::tool_results::kViewTwice : texts::tool_results::kViewTurnFull);
+      return pv;
+    }
+    const auto has = [&id](const std::vector<std::string>& v) { return std::find(v.begin(), v.end(), id) != v.end(); };
+    pv.progress = !has(tp.attachedLast) && !has(t_.plan.never);
+    return pv;
+  }
+
   // ---- one call -----------------------------------------------------------------------------
   // The round's calls in order; past the time limit no further call starts.
   Status runCalls(const ParsedStep& step) {
@@ -2106,8 +2167,12 @@ class TurnRun {
   Status runCall(const ToolCall& call) {
     const CallView view = viewOf(call);
     const orch::ToolClass& cls = view.cls;
+    const PhotoView photoView = photoViewPolicy(view);   // E2-Z35: a view of a photo, decided before it runs
     DispatchDecision dd;
-    if (d_.hooks) {
+    if (!photoView.answer.empty()) {   // refused or no view can attach it: answered here, the tool not run
+      dd.verdict = photoView.refused ? DispatchVerdict::Refuse : DispatchVerdict::Answer;
+      dd.text = photoView.answer;
+    } else if (d_.hooks) {
       ToolCall target;   // the tool a `more` call reaches, as the seams' rules see it
       const bool routed = view.name != call.name;
       if (routed) {
@@ -2154,10 +2219,12 @@ class TurnRun {
     out.id = call.id;
     out.name = call.name;
     out.outside |= outsideByClass(view);
-    // E2-Z35 (rule 3c): a call that moved nothing (a refused view) is idle for the loop guard, as a suppressed one.
-    t_.progress.noteCall(view.name, view.args,
-                         out.noProgress || (dd.verdict == DispatchVerdict::Answer && dd.by == HookSlot::Suppression),
-                         out.isError, out.text);
+    // E2-Z35 (ruling 138 item 3): a view's progress is the photo policy's verdict, never inferred from its text.
+    if (photoView.ref.empty())
+      t_.progress.noteCall(view.name, view.args, dd.verdict == DispatchVerdict::Answer && dd.by == HookSlot::Suppression,
+                           out.isError, out.text);
+    else
+      t_.progress.noteVerdict(photoView.progress);
     return storeResult(call, out, view);
   }
 

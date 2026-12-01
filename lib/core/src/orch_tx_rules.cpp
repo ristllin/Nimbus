@@ -545,7 +545,8 @@ Status visiblePhotos(const PhotoFacts& f, std::vector<std::string>& out) {
   if (f.ownerTurnsSince.size() != n || (!f.bytes.empty() && f.bytes.size() != n))
     return Status::fail(Err::InvalidArgument, "tx::visiblePhotos");
   if (f.mode == PhotoMode::None) return Status::success();
-  const size_t maxCount = photosInViewMax(f.mode), maxBytes = photoBytesInViewMax(f.mode);
+  const size_t maxCount = f.inViewMax ? f.inViewMax : photosInViewMax(f.mode);
+  const size_t maxBytes = f.inViewBytesMax ? f.inViewBytesMax : photoBytesInViewMax(f.mode);
   size_t bytes = 0;
   for (size_t i = 0; i < n; ++i) {   // the arrival turn's own photos first, whatever their place
     if (f.ownerTurnsSince[i] != 0 || out.size() >= kArrivalPhotosMax) continue;

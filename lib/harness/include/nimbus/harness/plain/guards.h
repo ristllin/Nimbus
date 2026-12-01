@@ -157,6 +157,9 @@ struct GuardProgress {
   void noteCall(const std::string& tool, const std::string& args, bool suppressed, bool isError,
                 const std::string& result);
   void noteText(const std::string& text);
+  // E2-Z35 (ruling 138 item 3): a call whose progress a policy decided (a view of a photo: progress only when it
+  // can gain a new place), never inferred from its result text.
+  void noteVerdict(bool progress);
   void endRound();   // a tool round ended: the loop count rises when no call of it progressed
 };
 
