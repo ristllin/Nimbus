@@ -1504,6 +1504,14 @@ class Engine2Host {
       return notes_.unpinned(who, out);
     };
     d.tzAt = [this](uint64_t t) { return int16_t(o_.utcOffsetMin ? o_.utcOffsetMin(uint32_t(t)) : 0); };
+    // Lane E2-Z31: view of a photo that left the view shows it again when its stored copy is there and is an image,
+    // as the device's photoOnCard; the bytes it read are kept for the turn (carried_), so the next request sends
+    // them (or the photo's file id on a direct head) through the binding's photo hook. A copy that is gone (the
+    // store keeps the newest HostedPhotos::kKeep) gets the true line.
+    d.photoReadable = [this](const std::string& ref) {
+      plain::PhotoBytes b;
+      return photoInlineFor(ref, b).ok();
+    };
     d.nowMs = [] { return uint32_t(vclock::steadyMs()); };
     // Lane E2-P-HOST2: the two scopes lane E2-P-MEM added (files: the store's text files; memories: the earlier
     // engine's long-term memories, read only).
