@@ -149,7 +149,9 @@ def _reply_total(arg: dict, step: dict) -> tuple:
     reply = step.get("reply", "")
     said = _numbers(reply)
     if any(float(v) in said for v in arg.get("values", [])):
-        return True, "full total stated"
+        # E2-Z39 item 4: a row whose own note says its figure is not the unit is left out and named (values_named).
+        unnamed = [rx for rx in arg.get("values_named", []) if not re.search(rx, reply, FLAGS)]
+        return not unnamed, "full total stated" if not unnamed else f"full total, NOT named: {unnamed}"
     if any(float(v) in said for v in arg.get("partial", [])):
         missing = [rx for rx in arg.get("named", []) if not re.search(rx, reply, FLAGS)]
         return not missing, (

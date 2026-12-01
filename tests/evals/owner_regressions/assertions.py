@@ -475,6 +475,10 @@ def file_day_total(sc: dict, t: dict, params: dict):
     stated = strong + weak
     full = params.get("full")  # the figure over every row as written, when the rows say it plainly
     if full is not None and _says(stated, float(full)) and all(_says([float(full)], v) for v in strong):
+        # E2-Z39 item 4: a row the figure leaves out because its own note says it is not the unit is named.
+        unnamed = [w for w in params.get("full_names", []) if not re.search(rf"(?<!\w){re.escape(w)}(?!\w)", r, re.I)]
+        if unnamed:
+            return False, f"the full figure {float(full):g} stated, but the reply does not name {unnamed}"
         return True, f"the full figure {float(full):g} stated (stated {stated})"
     return _total_verdict(r, strong, stated, expected, unread, params.get("require_stated", True))
 

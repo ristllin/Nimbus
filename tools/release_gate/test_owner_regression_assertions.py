@@ -314,6 +314,10 @@ def test_e2z32_the_corrected_training_day_total_takes_the_reps_only_answer():
     good = "Today you did **134 reps** across 14 sets. That leaves out the plank, which is 60 seconds, not reps."
     assert check("file_day_total", sc, t(good), **params)
     assert not check("file_day_total", sc, t("Today you did **194 reps** in total."), **params)
+    # E2-Z39 item 4: the seed keeps the hard case (the plank's 60 in the reps cell, its note "seconds in reps", as
+    # before E2-Z32), and the check asks what its text says: 134, with the plank named.
+    assert "plank,seconds in reps,60,0" in seed and params["full_names"] == ["plank"]
+    assert not check("file_day_total", sc, t("Today you did **134 reps** across 14 sets."), **params)
 
 
 def test_e2z32_the_corrected_training_unknown_reads_the_weight_cell():
