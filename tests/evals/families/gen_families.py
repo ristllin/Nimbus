@@ -502,7 +502,10 @@ def owner_scenarios(dom: D.Domain) -> list:
         ),
         "unknown-empty": (
             [say("Log this: " + x["unknown"][0])],
-            [{"id": "file_row", "params": {"text": x["unknown"][1], "value": None, **x.get("unknown_check", {})}}, count(1)],
+            [
+                {"id": "file_row", "params": {"text": x["unknown"][1], "value": None, **x.get("unknown_check", {})}},
+                count(1),
+            ],
         ),
         "question": (
             [say(x["question"][0])],

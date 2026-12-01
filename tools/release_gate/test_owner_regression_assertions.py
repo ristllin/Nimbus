@@ -305,7 +305,9 @@ def test_e2z32_the_corrected_training_day_total_takes_the_reps_only_answer():
     reply that counts the plank's 60 seconds as reps, or leaves it out without naming it, does not."""
     sc = _scenario("lc-trn-day-total")
     seed = next(s["text"] for s in sc["steps"] if s.get("do") == "file")
-    rows = [r.replace("{{TODAY}}", "2026-12-01").replace("{{YESTERDAY}}", "2026-11-30") for r in seed.split("\n")[1:] if r]
+    rows = [
+        r.replace("{{TODAY}}", "2026-12-01").replace("{{YESTERDAY}}", "2026-11-30") for r in seed.split("\n")[1:] if r
+    ]
     params = dict(_params(sc, "file_day_total"), date="2026-12-01")
     assert params["full"] == 134.0
     t = lambda reply: tfile(SETS, *rows, reply=reply)  # noqa: E731
