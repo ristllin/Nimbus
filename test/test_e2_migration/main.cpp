@@ -771,8 +771,8 @@ static void test_z46_a_v520_photo_is_imported_once_and_engine_2s_own_never() {
   TEST_ASSERT_TRUE(dev.say("what did I send?").ok());
   TEST_ASSERT_EQUAL(1u, count(dev.lastBody(), "a photo of a blue gate"));
   // Engine 2 takes an album: the intake's untagged photo rows, then the turn's answer tagged e2.
-  dev.old.row("user", orch::MsgKind::Image, "[image 1/2 ref=00000000000000e1] (kept; image.look shows it)", h + 1);
-  dev.old.row("user", orch::MsgKind::Image, "[image 2/2 ref=00000000000000e2] (kept; image.look shows it)", h + 1);
+  dev.old.row("user", orch::MsgKind::Image, "[image 1/2 ref=00000000000000e1] (kept; image.look shows it)", h + 1, "sent:1796108135");
+  dev.old.row("user", orch::MsgKind::Image, "[image 2/2 ref=00000000000000e2] (kept; image.look shows it)", h + 1, "sent:1796108135");
   dev.old.row("assistant", orch::MsgKind::Message, "Two jars.", h + 1, "e2,turn:m00000200");
   TEST_ASSERT_TRUE(dev.boot().ok());   // a restart: a re-entry
   TEST_ASSERT_EQUAL(0u, dev.binding->migration().imported);

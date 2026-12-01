@@ -12,6 +12,7 @@ after a gap over 300 s, restarts that keep the offset, and a new chat key per co
 """
 
 import json
+import shutil
 import queue
 import sys
 import tempfile
@@ -160,6 +161,62 @@ class LoopTest(unittest.TestCase):
         self.assertEqual(replies, ["reply one", "reply two"])
         second_request = [b.get("text", "") for m in provider.seen[1] for b in m["content"]]
         self.assertTrue(any("second" in t for t in second_request) and any("third" in t for t in second_request))
+
+    def test_the_engine_2_arm_boots_on_the_scenario_model_before_its_first_turn(self):
+        # E2-Z46 item 5: the model is set and the daemon started again on it before any turn runs.
+        calls = []
+
+        class FakeDaemon:
+            def __init__(self, *a, **k):
+                pass
+
+            def start(self, head):
+                calls.append("start")
+
+            def configure(self, head, model, sub_model=""):
+                calls.append("configure")
+
+            def restart(self, while_stopped=None):
+                calls.append("restart")
+
+            def wait_verified(self, head):
+                calls.append("verified")
+
+            def get_json(self, path):
+                return {"engine": 2, "fw": "v5.9.0", "build": "x"}
+
+        class FakeProxy:
+            def start(self):
+                pass
+
+            def mark(self, **k):
+                pass
+
+            def url(self):
+                return ""
+
+        for engine, want in (
+            ("2", ["start", "configure", "restart", "verified"]),
+            ("1", ["start", "configure", "verified"]),
+        ):
+            calls.clear()
+            job = type("J", (), {})()
+            job.dir = Path(tempfile.mkdtemp())
+            job.scenario = {"id": "x"}
+            job.rep, job.keys, job.engine = 1, {}, engine
+            job.head, job.model, job.sub_model, job.run_cap_usd = "anthropic", "claude-sonnet-5-5", "", 1.0
+            orig_n, orig_p, orig_c = arms.Nimbusd, arms.CaptureProxy, arms.check_engine2
+            arms.Nimbusd, arms.CaptureProxy, arms.check_engine2 = (
+                FakeDaemon,
+                lambda *a, **k: FakeProxy(),
+                lambda s: None,
+            )
+            try:
+                arms.ArmA(job).start()
+            finally:
+                arms.Nimbusd, arms.CaptureProxy, arms.check_engine2 = orig_n, orig_p, orig_c
+                shutil.rmtree(job.dir, ignore_errors=True)
+            self.assertEqual(calls, want, engine)
 
     def test_mcp_tool_names_lose_their_dot_and_map_back(self):
         tools = refloop.McpTools("http://127.0.0.1:1", "t")

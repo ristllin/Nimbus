@@ -316,6 +316,11 @@ class Arm:
         )
         self.d.start(self.job.head)
         self.d.configure(self.job.head, self.job.model, self.job.sub_model)
+        if self.name == "A" and self.job.engine == "2":
+            # E2-Z46 item 5: engine 2 boots on the scenario's model, as for an owner who chose it long ago: the
+            # daemon starts again once on the stored model, so no session restart (and no import) runs inside the
+            # first turn after the first photo rows are written.
+            self.d.restart()
         self.d.wait_verified(self.job.head)
         state = self.d.get_json("/api/state")
         if self.name == "A" and self.job.engine == "2":
