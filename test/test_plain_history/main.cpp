@@ -1150,6 +1150,44 @@ static void test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it()
 static void test_album_view_whose_id_the_provider_no_longer_holds_goes_as_bytes() { albumThenView(true, true); }
 static void test_album_view_on_a_route_without_file_references_goes_as_bytes() { albumThenView(false, false); }
 
+// E2-Z33 (the 1 Dec re-run, album-ten): more views in one round than one request carries. Round 1 views six photos:
+// the newest four asked for carry their pixels, the other two say how many fit and that they are shown when viewed
+// in the next step. Round 2 views those two: their pixels are in that request and no "not attached" comes back.
+// Round 3 goes back to two of the first: shown again. Red before: the first four views kept the places, so photos
+// 5 and 6 answered "not attached; view shows it again" every time they were asked for.
+bool viewCarries(const std::string& body, int i) {
+  const size_t at = body.rfind("photo " + albumRef(i) + " ");   // the view's own line: its time, then "shown here"
+  const size_t shown = at == std::string::npos ? at : body.find(": shown here", at);
+  return shown != std::string::npos && shown < at + 64 && body.find(albumPixels(i), shown) != std::string::npos;
+}
+static void test_e2z33_the_newest_views_take_the_photo_places_and_asking_again_shows_them() {
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, false);
+  auto view = [](int i, const std::string& id) {
+    return sp::Call{"view", "{\"id\":\"" + albumRef(i) + "\"}", id};
+  };
+  dev.model.push(sp::calls({view(0, "v0"), view(1, "v1"), view(2, "v2"), view(3, "v3"), view(4, "v4"), view(5, "v5")}));
+  dev.model.push(sp::calls({view(0, "w0"), view(1, "w1")}));
+  dev.model.push(sp::calls({view(2, "x2"), view(3, "x3")}));
+  dev.model.push(sp::say("All six read."));
+  TEST_ASSERT_TRUE(dev.say("read me the first six photos of the album").ok());
+  const auto& reqs = dev.model.requests();
+  TEST_ASSERT_EQUAL(4, (int)reqs.size());
+  const std::string& r2 = reqs[1].body;
+  for (int i = 2; i < 6; ++i) TEST_ASSERT_TRUE_MESSAGE(viewCarries(r2, i), ("round 1: photo " + std::to_string(i)).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(r2, "photo " + albumRef(0) + ": one request carries 4 photos; shown now: "), r2.c_str());
+  TEST_ASSERT_TRUE(has(r2, "; this one is shown when viewed in the next step"));
+  // The album's own earlier photos past the cap keep their stubs; the views never say "not attached".
+  TEST_ASSERT_FALSE(has(r2.substr(r2.find("\"tool_use_id\":\"v0\"")), "not attached to this request"));
+  const std::string& r3 = reqs[2].body;
+  for (int i : {0, 1}) TEST_ASSERT_TRUE_MESSAGE(viewCarries(r3, i), ("round 2: photo " + std::to_string(i)).c_str());
+  TEST_ASSERT_FALSE(has(r3.substr(r3.find("\"tool_use_id\":\"v0\"")), "not attached to this request"));
+  const std::string& r4 = reqs[3].body;
+  for (int i : {2, 3}) TEST_ASSERT_TRUE_MESSAGE(viewCarries(r4, i), ("round 3: photo " + std::to_string(i)).c_str());
+  TEST_ASSERT_TRUE(imageBlocks(r4) <= imageBlocks(r2) + 1);   // the cap per request stays
+}
+
 // E2-Z6 G38: an earlier-engine memory is changed from chat through memory.edit behind more (engine 1's handlers
 // behind the memoryEdit seam): delete and replace reach them with the id and text; a replace with no text, a
 // member and an unknown op are refused before any handler runs.
@@ -1267,6 +1305,7 @@ int main(int, char**) {
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
   RUN_TEST(test_album_view_whose_id_the_provider_no_longer_holds_goes_as_bytes);
   RUN_TEST(test_album_view_on_a_route_without_file_references_goes_as_bytes);
+  RUN_TEST(test_e2z33_the_newest_views_take_the_photo_places_and_asking_again_shows_them);
   RUN_TEST(test_D2_red_without_the_tools);
   RUN_TEST(test_D2_search_then_view_brings_a_compacted_turn_back_whole);
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);

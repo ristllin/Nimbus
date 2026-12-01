@@ -4,7 +4,7 @@
 # class core bytes=3070 ceiling=3072 entries=59 sha8=4cf4e69f
 # class device_notes bytes=2103 ceiling=2112 entries=82 sha8=f2312992
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=10100 ceiling=10240 entries=689 sha8=ea6c883f
+# class tool_results bytes=10190 ceiling=10240 entries=692 sha8=3e3a1319
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=11439 ceiling=12288 entries=128 sha8=d6f76ae5
@@ -714,6 +714,9 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	8537cefe	7	" B mor
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c908bbb4	2	" B"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e8f87898	6	"photo "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	645a153f	12	": shown here"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	9e4c3721	22	": one request carries "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1977a2af	20	" photos; shown now: "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f84b7df5	48	"; this one is shown when viewed in the next step"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f63830e3	24	": stored copy unreadable"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	17d11ef3	11	"started id="
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	edeaa127	5	" job="

@@ -465,6 +465,9 @@ struct Builder {
   size_t photoBytesAttached = 0;
   size_t viewsAttached = 0;        // photos the open turn's view results carry (lane E2-BFIX2)
   size_t viewBytesAttached = 0;    // their stored bytes (a photo by file id counts 0)
+  // E2-Z33: the open turn's view results that carry their photo: the newest asked-for photos, each once (its
+  // newest view), within the caps; (ref, item) pairs, newest first (pickViews).
+  std::vector<std::pair<std::string, uint32_t>> viewPick;
   std::vector<std::string> refs;   // the ref of each photo attached, one to one with out.photos
 
   Piece& add(PieceKind kind, uint32_t item, uint32_t turn) {
@@ -625,7 +628,10 @@ tx::ShowFacts showFacts(const RenderInput& in, const Facts& f) {
 // kInlinePhotoBytesInViewMax stored bytes) bound the view results' photos on their own; the photos
 // the request already shows do not count, or four of them in view refused every view (bench
 // E2-BENCH3, reason 2).
-bool attachViewed(Builder& b, const std::string& ref, Piece& p) {
+// E2-Z33: the newest views win the places. Before this, the first views of a round kept them, so a fifth and
+// sixth photo asked for again were refused again and again (the 1 Dec re-run, album-ten).
+bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
+  if (std::find(b.viewPick.begin(), b.viewPick.end(), std::make_pair(ref, idx)) == b.viewPick.end()) return false;
   PhotoBytes px;
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   if (photoAbsent(b.in, ref, why) || !b.in.photo || !b.in.photo(ref, px).ok()) return false;   // E2-P-PHOTO
@@ -641,13 +647,49 @@ bool attachViewed(Builder& b, const std::string& ref, Piece& p) {
   return true;
 }
 
+// E2-Z33 (before the pieces): the open turn's views that carry their photo, newest first: each photo once (at
+// its newest view), within kInlinePhotosInViewMax photos and kInlinePhotoBytesInViewMax stored bytes.
+void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
+  size_t bytes = 0;
+  for (auto at = order.rbegin(); at != order.rend() && b.viewPick.size() < tx::kInlinePhotosInViewMax; ++at) {
+    if (!b.in.items->get(*at, it).ok() || it.kind != tx::ItemKind::Result || !it.ok || it.turn != b.in.turn->turn)
+      continue;
+    const std::string ref = viewedPhoto(it.n, it.x);
+    PhotoBytes px;
+    tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
+    if (ref.empty() || photoAbsent(b.in, ref, why) || !b.in.photo || !b.in.photo(ref, px).ok()) continue;
+    if (std::any_of(b.viewPick.begin(), b.viewPick.end(), [&ref](const auto& v) { return v.first == ref; })) continue;
+    const size_t n = px.fileId.empty() ? px.len : 0;
+    if (bytes + n > tx::kInlinePhotoBytesInViewMax) continue;
+    bytes += n;
+    b.viewPick.emplace_back(ref, (uint32_t)*at);
+  }
+}
+
+// E2-Z33 (PC-0520): an open-turn view whose photo did not get a place: how many one request carries, which are
+// shown now, and that this one is shown when viewed in the next step (the newest views take the places).
+std::string viewFullLine(const Builder& b, const std::string& ref) {
+  std::string shown;
+  for (const auto& v : b.viewPick) shown += (shown.empty() ? "" : ", ") + v.first;
+  return std::string(texts::tool_results::kViewPhoto) + ref + texts::tool_results::kViewFull +
+         std::to_string(tx::kInlinePhotosInViewMax) + texts::tool_results::kViewFullShown + shown +
+         texts::tool_results::kViewFullNext;
+}
+
 // Otherwise (a closed turn, the caps, a photo the hook cannot give) its content is the photo's
 // line (tx::photoStub), so it never says "shown" when nothing is attached. True when that line
 // replaces the content; false when the result is not a viewed photo or keeps its text.
-bool viewedPhotoContent(Builder& b, const tx::Item& it, const std::string& text, Piece& p) {
+bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std::string& text, Piece& p) {
   const std::string ref = it.ok ? viewedPhoto(it.n, text) : std::string();
   if (ref.empty()) return false;
-  if (it.turn == b.in.turn->turn && attachViewed(b, ref, p)) return false;
+  const bool open = it.turn == b.in.turn->turn;
+  if (open && attachViewed(b, ref, idx, p)) return false;
+  tx::PhotoAbsent absent = tx::PhotoAbsent::Blind;
+  if (open && !b.viewPick.empty() && !photoAbsent(b.in, ref, absent)) {   // no place this request: the next one
+    p.src = Src::Line;
+    p.line = b.line(viewFullLine(b, ref));
+    return true;
+  }
   // "photo p<ref> <when>: shown here": the line with the same time, the photo not attached.
   const size_t from = std::min(text.size(), sizeof(texts::tool_results::kViewPhoto) - 1 + ref.size() + 1);
   const size_t to = text.size() - (sizeof(texts::tool_results::kViewPhotoShown) - 1);
@@ -686,7 +728,7 @@ void resultPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
   if (!text.empty()) {
     p.src = src;
     if (!it.ok) p.flags |= kError;
-    if (!viewedPhotoContent(b, it, text, p) && src == Src::Line) p.line = b.line(std::move(own));
+    if (!viewedPhotoContent(b, it, idx, text, p) && src == Src::Line) p.line = b.line(std::move(own));
   }
   b.out.pieces.push_back(p);
 }
@@ -829,6 +871,7 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
   Builder b{in, f, out};
   if (omissionNamed(in)) linePiece(b, 0, 0, true, in.ladder->omissionLine);   // it opens the request
   tx::Item& it = owned.p->it;
+  pickViews(b, order, it);   // E2-Z33: the newest views take the photo places
   for (size_t idx : order)
     if (in.items->get(idx, it).ok()) itemPieces(b, it, (uint32_t)idx, f.rows[idx]);
   fitRealBytes(b);

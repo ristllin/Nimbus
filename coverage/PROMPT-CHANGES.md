@@ -1986,3 +1986,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z32
 - prd: section 4 (tool results), ruling 136 item 1, ruling 41 (the owner names the file), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
 - why: lc-two-ledgers (0 of 5): the owner's skill names a file that does not exist yet; read_file answered a bare "no file <path>", which the head read as "that log is gone" and wrote to another existing file (4 of 5). A read of an absent path (or of another person's file, which reads exactly like a missing one) now answers kNoFileYet: "no file <path> yet; a write to that path creates it". A fact, no order (check_tool_result_imperatives). Red scenario: test_file_tools test_read_file_filters_csv_rows_and_totals_nothing (and the per-person property).
+
+### PC-0520: a view whose photo did not fit this request says how many fit and that asking again shows it (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 10100 -> 10190
+- sha8: ea6c883f -> 3e3a1319
+- lane: E2-Z33
+- prd: section 4 (tool results), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
+- why: the 1 Dec re-run (suite/anthropic/RESULT.md, leg R3, album-ten): the model viewed six photos in one round; the first four views kept the request's four photo places, so photos 5 and 6 answered "shown earlier in this conversation; not attached to this request; view id=... shows it again" each time they were asked for, and the model concluded it could read only four and withdrew right answers. The planner (plain_plan.cpp pickViews) now gives the places to the newest views (each photo once, at its newest view, within the same caps); an open-turn view left out says "photo p<ref>: one request carries 4 photos; shown now: <refs>; this one is shown when viewed in the next step" (kViewFull, kViewFullShown, kViewFullNext), which is true: asking again shows it. A fact, no order. The cap per request is unchanged. Red scenarios: test_plain_history test_e2z33_the_newest_views_take_the_photo_places_and_asking_again_shows_them; nimbusd test_engine2_z33 (a).

@@ -475,6 +475,12 @@ inline constexpr char kBytes[] = " B";
 // (plain_wire_anthropic.cpp viewedPhoto reads the ref after kViewPhoto).
 inline constexpr char kViewPhoto[] = "photo ";
 inline constexpr char kViewPhotoShown[] = ": shown here";
+// E2-Z33 (PC-0520): a view of the open turn whose photo did not fit this request: "photo p<ref>: one request
+// carries <N> photos; shown now: p<a>, p<b>; this one is shown when viewed in the next step" (the newest views take
+// the places, so asking again does show it).
+inline constexpr char kViewFull[] = ": one request carries ";
+inline constexpr char kViewFullShown[] = " photos; shown now: ";
+inline constexpr char kViewFullNext[] = "; this one is shown when viewed in the next step";
 inline constexpr char kViewPhotoUnread[] = ": stored copy unreadable";
 // agent_start, agent_list, agent_stop (lane E2-P-SUB, plain_agents.cpp; PC-0229). Facts only; the
 // arguments are named in each tool's schema.
