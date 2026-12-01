@@ -103,6 +103,8 @@ struct Opts {
   std::string mime = "image/jpeg";
   const char* answerSchema = nullptr;   // lane E2-CMP: the summarizer's structured form
   const plain::Route* route = nullptr;  // lane E2-REP7: the head's route (the table row the wire reads)
+  const plain::TurnPhotos* turnPhotos = nullptr;   // E2-Z45: the turn's photo state (placements, the freeze)
+  plain::ViewCapacity viewCap;                     // E2-Z45: the host's view caps
 };
 
 struct Out {
@@ -147,6 +149,8 @@ struct Rig {
     in.answerSchema = o.answerSchema;
     in.maxTokens = o.maxTokens;
     in.route = o.route;
+    in.turnPhotos = o.turnPhotos;
+    in.viewCap = o.viewCap;
     const auto* bulk = &c.bulk;
     in.bulk = [bulk](const std::string& handle, std::string& s) {
       auto it = bulk->find(handle);
@@ -1192,6 +1196,67 @@ void test_a_cut_or_broken_call_renders_as_an_empty_object() {
     EXPECT_API_OK(out, foreign);
     TEST_ASSERT_EQUAL_STRING(out.view.messages[1].blocks[0].id.c_str(), out.view.messages[2].blocks[0].id.c_str());
   }
+}
+
+// ---- E2-Z45: the frozen places --------------------------------------------------------------------
+// An open turn with one view result per ref ("photo p<ref>: shown here"), its photos in the rig's store.
+void viewTurn(Rig& rig, txb::Convo& c, const std::vector<std::string>& refs) {
+  c.openTurn();
+  c.owner("read the jars");
+  for (const std::string& ref : refs) {
+    rig.addPhoto(ref);
+    const std::string id = c.call("view", "{\"id\":\"" + ref + "\"}");
+    c.receipt(id, "view", "photo " + ref + ": shown here");
+  }
+}
+size_t imageParts(const std::string& body) {
+  size_t n = 0;
+  for (size_t p = body.find("\"type\":\"image\""); p != std::string::npos; p = body.find("\"type\":\"image\"", p + 1)) ++n;
+  return n;
+}
+
+// Item 3: once the places freeze, the views that held a place pass through the head in force's limits: ten frozen
+// views on a row that takes four attach at most four.
+void test_e2z45_the_frozen_places_keep_the_rows_limits() {
+  Rig rig;
+  txb::Convo c;
+  std::vector<std::string> refs;
+  for (int i = 0; i < 10; ++i) refs.push_back("pf00000" + std::to_string(i));
+  viewTurn(rig, c, refs);
+  plain::Route route;
+  TXB_OK(plain::resolveRoute(rig.fx.head, rig.fx.turn, route));
+  route.caps.row.imagesMax = 4;   // a fall-over to a row that takes four
+  plain::TurnPhotos tp;
+  tp.frozen = true;
+  tp.placedLast = refs;
+  tp.everPlaced = refs;
+  Out out;
+  Opts o;
+  o.route = &route;
+  o.turnPhotos = &tp;
+  o.viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
+  RENDER_OK(rig, c, out, o);
+  TEST_ASSERT_TRUE_MESSAGE(imageParts(out.body) <= 4, std::to_string(imageParts(out.body)).c_str());
+}
+
+// Item 4: after the freeze a view that never held a place is told the true fact (the turn's views are used up), never
+// "a later view attaches it".
+void test_e2z45_a_never_placed_view_after_the_freeze_has_a_true_line() {
+  Rig rig;
+  txb::Convo c;
+  viewTurn(rig, c, {"pf0000a", "pf0000b"});
+  plain::TurnPhotos tp;
+  tp.frozen = true;
+  tp.placedLast = {"pf0000a"};
+  tp.everPlaced = {"pf0000a"};
+  Out out;
+  Opts o;
+  o.turnPhotos = &tp;
+  RENDER_OK(rig, c, out, o);
+  TEST_ASSERT_FALSE_MESSAGE(out.body.find("a later view attaches it") != std::string::npos, out.body.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(out.body.find("photo pf0000b: this turn already sent its viewed photos; no more in this turn") !=
+                               std::string::npos,
+                           out.body.c_str());
 }
 
 // ---- 8. the rules lane's texts --------------------------------------------------------------------
@@ -2358,6 +2423,8 @@ int main(int, char**) {
   RUN_TEST(test_no_string_passes_the_guard_and_every_body_is_valid_utf8);
   RUN_TEST(test_a_cut_or_broken_call_renders_as_an_empty_object);
   RUN_TEST(test_stubs_photo_stubs_and_the_omission_line_are_the_rules_texts);
+  RUN_TEST(test_e2z45_the_frozen_places_keep_the_rows_limits);
+  RUN_TEST(test_e2z45_a_never_placed_view_after_the_freeze_has_a_true_line);
   RUN_TEST(test_each_rung_of_the_ladder_changes_the_bytes_and_keeps_every_pair);
   RUN_TEST(test_omitting_whole_turns_frees_at_least_the_loops_lower_bound);
   RUN_TEST(test_photos_follow_the_open_turns_visible_set);

@@ -1177,6 +1177,10 @@ plain::ViewCapacity g_viewCap{4, 600000, 10, 600000};   // E2-Z35: the device's 
 // E2-Z35: a direct head whose row takes 8 images a request (the Mistral template; the rows that take 4, failsafe, GLM
 // and custom, take no images at all, so a view there is blind), with the host's in-view cap at 8.
 bool g_rowEight = false;
+// E2-Z45: the 8-image row with the host's own caps (hosted: ten in view), not the in-view cap of 8. (The '*' rows
+// that take 4 images a request, openai and mistral among them, have no image input in the table: the route makes
+// the head blind there, so the seeing row with the smallest image count is the Mistral template's 8.)
+bool g_rowEightHosted = false;
 // E2-Z35: the device's carried copies as the photo hook and photosHeld keep them (orchestrator_plain.cpp).
 struct Carried {
   std::map<std::string, size_t> held;
@@ -1202,7 +1206,7 @@ void bindAlbum(Device& dev, bool fileRoute) {
     c.provider = "cumulo";
     c.routed = true;
   }
-  if (g_rowEight) {
+  if (g_rowEight || g_rowEightHosted) {
     c.provider = "mistral";
     c.host = "api.mistral.ai";
     c.model = "mistral-small-latest";
@@ -1463,9 +1467,13 @@ struct LoopRun {
   bool lastToolFree = false, lastHasLimit = false, hardGuard = false;
   std::vector<int> unseenLast;                      // photos the last request neither attaches nor names as seen
   size_t carriedPeak = 0, carriedReads = 0;
+  std::string last;   // the last request's body
 };
 // The scripted models of ruling 138 item 5; none ever writes a note.
-enum class Model { Greedy, Cycle, TooLarge, InView };
+enum class Model { Greedy, Cycle, TooLarge, InView, Fixed };
+int g_fixedView = 6;   // E2-Z45: Model::Fixed views this photo every round (kNoSuchPhoto: a ref nothing holds)
+constexpr int kNoSuchPhoto = 99;
+std::string viewRef(int i) { return i == kNoSuchPhoto ? std::string("p1a2b3c") : albumRef(i); }
 // Greedy views every photo whose pixels the request just answered does not carry; the cycle (the 1 Dec run) opens
 // with photos 5 to 10 and then views exactly the ones of those not carried; TooLarge views the one large photo every
 // round; InView views a photo the request carries in view every round.
@@ -1493,6 +1501,8 @@ std::vector<int> modelWants(Model kind, const std::set<int>& carried, bool first
       if (first || !carried.count(i)) want.push_back(i);
   } else if (kind == Model::TooLarge) {
     want.push_back(g_bigPhoto);
+  } else if (kind == Model::Fixed) {
+    want.push_back(g_fixedView);
   } else {
     if (inViewPick < 0 && !carried.empty()) inViewPick = *carried.begin();
     want.push_back(inViewPick);
@@ -1525,7 +1535,7 @@ LoopRun runNoNotes(Model kind, bool routed = true) {
     if (want.empty()) return sp::say("All read.");
     std::vector<sp::Call> cs;
     for (int i : want)
-      cs.push_back(sp::Call{"view", "{\"id\":\"" + albumRef(i) + "\"}", "r" + std::to_string(index) + "v" + std::to_string(i)});
+      cs.push_back(sp::Call{"view", "{\"id\":\"" + viewRef(i) + "\"}", "r" + std::to_string(index) + "v" + std::to_string(i)});
     run.views += cs.size();
     return sp::calls(cs);
   });
@@ -1534,9 +1544,11 @@ LoopRun runNoNotes(Model kind, bool routed = true) {
   const auto& reqs = dev.model.requests();
   run.requests = reqs.size();
   if (!reqs.empty()) readLast(run, reqs.back().body);
+  if (!reqs.empty()) run.last = reqs.back().body;
   run.carriedPeak = g_carried.peak;
   run.carriedReads = g_carried.reads;
-  g_albumBytes = 6000, g_albumCount = 10, g_bigPhoto = -1, g_bigBytes = 0, g_rowEight = false;
+  g_albumBytes = 6000, g_albumCount = 10, g_bigPhoto = -1, g_bigBytes = 0, g_rowEight = false, g_rowEightHosted = false;
+  g_fixedView = 6;
   return run;
 }
 std::string figures(const LoopRun& r, const char* name) {
@@ -1546,7 +1558,7 @@ std::string figures(const LoopRun& r, const char* name) {
 }
 // Every run ends without the hard round guard, through the loop guard (the limit item, then a tool-free last round),
 // with no photo sent for a third view, and every photo the last request does not attach named as seen there.
-void expectEnds(const LoopRun& r, const char* name, size_t maxRequests) {
+void expectEnds(const LoopRun& r, const char* name, size_t maxRequests, bool seenCheck = true) {
   const std::string tag = figures(r, name);
   TEST_MESSAGE(tag.c_str());
   TEST_ASSERT_FALSE_MESSAGE(r.hardGuard, (tag + ": the hard round guard").c_str());
@@ -1554,7 +1566,7 @@ void expectEnds(const LoopRun& r, const char* name, size_t maxRequests) {
   for (const auto& kv : r.shownFor)
     TEST_ASSERT_TRUE_MESSAGE(kv.second.size() <= 2, (tag + ": photo " + std::to_string(kv.first) + " sent for a third view").c_str());
   TEST_ASSERT_TRUE_MESSAGE(r.lastHasLimit && r.lastToolFree, (tag + ": no tool-free last round with the limit item").c_str());
-  TEST_ASSERT_TRUE_MESSAGE(r.unseenLast.empty(),
+  TEST_ASSERT_TRUE_MESSAGE(!seenCheck || r.unseenLast.empty(),
                            (tag + ": photo " + (r.unseenLast.empty() ? "" : std::to_string(r.unseenLast[0])) + " not named as seen").c_str());
 }
 void expectAllSent(const LoopRun& r, const char* name) {
@@ -1681,6 +1693,27 @@ static void test_e2z35_hosted_keeps_an_album_of_ten_in_view_and_a_view_points_at
   const std::string& r = dev.model.requests().back().body;
   TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(6) + " 7 of 10: attached above in this request"), r.c_str());
   agent::providers::imageparts::dropFileRefs();
+}
+
+// (viii) E2-Z45 item 1: ten in view (the hosted caps) on a seeing row that takes 8, the model views photo 9 every
+// round: photo 9 is in view but the row does not attach it, so its view is state d (the row is full), never
+// "attached above", and no progress: the loop trip inside 4 rounds.
+static void test_e2z45_an_in_view_photo_the_row_does_not_take_is_not_attached_above() {
+  const plain::ViewCapacity keep = g_viewCap;
+  g_viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
+  g_albumBytes = 6000, g_rowEightHosted = true, g_fixedView = 8;
+  const LoopRun r = runNoNotes(Model::Fixed, false);
+  g_viewCap = keep;
+  expectEnds(r, "(viii) in view, over the row", 5, false);
+  TEST_ASSERT_FALSE_MESSAGE(has(r.last, "photo " + albumRef(8) + " 9 of 10: attached above"), r.last.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(r.last, "photo " + albumRef(8) + " 9 of 10: no place for a viewed photo here: the model takes 8"),
+                           r.last.c_str());
+}
+// (ix) E2-Z45 item 2: a view of a ref nothing holds, every round: it fails each time, so no progress.
+static void test_e2z45_a_failing_view_every_round_ends_by_the_loop_guard() {
+  g_fixedView = kNoSuchPhoto;
+  const LoopRun r = runNoNotes(Model::Fixed);
+  expectEnds(r, "(ix) no such photo", 5);
 }
 
 // B (ruling 138 item 2): a row whose images_max the photos in view fill gives views no place and says so truly.
@@ -1838,6 +1871,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z35_greedy_on_a_four_image_row_with_four_in_view_ends_by_the_loop_guard);
   RUN_TEST(test_e2z35_twelve_large_photos_keep_the_carried_bytes_under_the_cap);
   RUN_TEST(test_e2z35_a_full_row_gives_views_no_place_and_says_so);
+  RUN_TEST(test_e2z45_an_in_view_photo_the_row_does_not_take_is_not_attached_above);
+  RUN_TEST(test_e2z45_a_failing_view_every_round_ends_by_the_loop_guard);
   RUN_TEST(test_e2z35_a_floor_head_takes_four_and_four_without_compaction);
   RUN_TEST(test_e2z35_ten_large_views_on_a_routed_route_stay_under_the_real_byte_limit);
   RUN_TEST(test_e2z35_hosted_keeps_an_album_of_ten_in_view_and_a_view_points_at_it);

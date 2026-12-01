@@ -840,7 +840,19 @@ void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, 
     b.viewNever.emplace_back(ref, why);
     return;
   }
-  if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end()) return;   // in view: state c
+  // In view (E2-Z45 item 1): state c only where the row attaches it at its rank; past the row's count or refused by
+  // it, state d with its true reason (a photo whose read fails is placed by its message's piece: viewStateLine).
+  const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), ref);
+  if (pos != b.f.photos.end()) {
+    const size_t rank = (size_t)(pos - b.f.photos.begin());
+    PhotoBytes px;
+    const bool known = viewedSize(b, ref, px);
+    const char d = b.f.rules.imagesMax && rank >= b.f.rules.imagesMax ? 'n' : known && !rowTakes(b.f.rules, rank, px) ? 'r' : 0;
+    if (!d) return;
+    b.viewWhy.emplace_back(ref, d);
+    b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
+    return;
+  }
   size_t n = 0;
   if (const char d = viewNoPlace(b, ref, places, realRoom, n)) {
     b.viewWhy.emplace_back(ref, d);
@@ -874,11 +886,11 @@ void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
     if (b.in.items->get(*at, it).ok() && it.kind == tx::ItemKind::Result && it.ok && it.turn == b.in.turn->turn)
       viewCandidate(b, it, (uint32_t)*at, places, realRoom, cands);
   const TurnPhotos* tp = b.in.turnPhotos;
-  if (tp && tp->frozen) {
+  if (tp && tp->frozen) {   // E2-Z45 item 3: the places that froze, through the head in force's limits
+    std::vector<ViewCand> kept;
     for (const ViewCand& c : cands)
-      if (std::find(tp->placedLast.begin(), tp->placedLast.end(), c.ref) != tp->placedLast.end())
-        b.viewPick.emplace_back(c.ref, c.idx);
-    return;
+      if (std::find(tp->placedLast.begin(), tp->placedLast.end(), c.ref) != tp->placedLast.end()) kept.push_back(c);
+    cands.swap(kept);
   }
   placeViews(b, cands, places, realRoom);
 }
@@ -921,9 +933,11 @@ std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx
     return head + R::kViewPhotoUnread;   // d: picked, its stored copy unreadable
   const bool elsewhere = std::any_of(b.viewPick.begin(), b.viewPick.end(),
                                      [&](const auto& v) { return v.first == ref && v.second != idx; });
-  if (elsewhere || std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end())
-    return head + R::kViewAbove;   // c
+  if (elsewhere) return head + R::kViewAbove;   // c: at a newer view
+  if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end())   // c only when its message attached it
+    return head + (std::find(b.refs.begin(), b.refs.end(), ref) != b.refs.end() ? R::kViewAbove : R::kViewPhotoUnread);
   if (everPlaced(b, ref)) return head + R::kViewEarlierStep;   // b
+  if (b.in.turnPhotos && b.in.turnPhotos->frozen) return head + R::kViewTurnFull;   // d: the turn's views are used up
   return head + R::kViewNotAttached + std::to_string(b.viewPick.size()) + R::kViewHolds + heldList(b) + R::kViewReplace;   // a
 }
 
@@ -1112,6 +1126,10 @@ void planPhotosOf(const Builder& b, PlanPhotos& pp) {
   }
   pp.viewPlaces = (uint16_t)viewPlaces(b);
   for (const auto& v : b.viewNever) pp.never.push_back(v.first);
+  // E2-Z45 item 1: a photo in view that this request does not carry (its read failed, or the real bytes shed it) is
+  // no place a view can give: a view of it is no progress.
+  for (const std::string& ref : b.f.photos)
+    if (std::find(pp.attached.begin(), pp.attached.end(), ref) == pp.attached.end()) pp.never.push_back(ref);
 }
 }  // namespace
 

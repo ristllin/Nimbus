@@ -2239,7 +2239,8 @@ class TurnRun {
       t_.progress.noteCall(view.name, view.args, dd.verdict == DispatchVerdict::Answer && dd.by == HookSlot::Suppression,
                            out.isError, out.text);
     else
-      t_.progress.noteVerdict(photoView.progress);
+      // E2-Z45 item 2: progress only when the view ran and succeeded (its error status, never its text).
+      t_.progress.noteVerdict(photoView.progress && dd.verdict == DispatchVerdict::Run && t_.callRan && !out.isError);
     return storeResult(call, out, view);
   }
 
