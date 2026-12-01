@@ -45,8 +45,10 @@ def check_engine2(state: dict) -> dict:
 def build_commit(binary: Path | None = None) -> dict:
     """The commit a binary was built from. nimbusd's own build string carries no commit (its Makefile injects
     none: NIMBUS_FW_BUILD falls back to the version, include/version.h), so this is the worktree the binary lives
-    in: {"sha", "dirty", "source": "worktree"}. A worktree with uncommitted changes is marked dirty."""
-    where = Path(binary or DAEMON).resolve().parent
+    in: {"sha", "dirty", "stale", "source": "worktree"}. A worktree with uncommitted changes is marked dirty, and
+    a binary older than the worktree's commit (built before the checkout: E2-Z42) is marked stale."""
+    exe = Path(binary or DAEMON)
+    where = exe.resolve().parent
     while not where.exists() and where != where.parent:
         where = where.parent
     git = ["git", "-C", str(where)]
@@ -56,7 +58,9 @@ def build_commit(binary: Path | None = None) -> dict:
             [*git, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True
         ).stdout.strip()
     )
-    return {"sha": sha or "unknown", "dirty": dirty, "source": "worktree"}
+    when = subprocess.run([*git, "log", "-1", "--format=%ct"], capture_output=True, text=True).stdout.strip()
+    stale = exe.exists() and when.isdigit() and exe.stat().st_mtime < int(when)
+    return {"sha": sha or "unknown", "dirty": dirty, "stale": bool(stale), "source": "worktree"}
 
 
 SEED_PART_BYTES = 12000  # the most one engine-2 write_file or append_file call takes

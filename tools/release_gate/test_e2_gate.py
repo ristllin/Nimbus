@@ -482,3 +482,47 @@ def test_a_stopped_rep_is_set_aside_and_run_again(tmp_path, monkeypatch):
     OR_EVAL.run_rep({"id": "x"}, "m", args, 1, path, ctx)
     assert ran == [0.8] and ctx["spent"]["m"] == pytest.approx(0.3)
     assert json.loads(path.read_text())["pass"] and len(list(path.parent.glob("rep1.stopped-*.json"))) == 1
+
+
+def test_a_dirty_or_stale_build_is_not_the_commit(monkeypatch):
+    """E2-Z42 (confirmed 13, part b): a record from a worktree with uncommitted changes, or from a binary older than
+    its commit, is counted under its own key and refused by --commit; without it, it is named as carried."""
+    cand = "3f1cd526b6eb5948bd755915e8160366a1e728a1"
+    summary = {"commits": {}, "spend_usd": {}}
+    for commit in ({"sha": cand, "dirty": True}, {"sha": cand, "stale": True}, {"sha": cand}):
+        OR_EVAL.count_record(summary, {"commit": commit, "spend": {}})
+    assert summary["commits"] == {cand + "-dirty": 1, cand + "-stale": 1, cand: 1}
+    monkeypatch.setattr(cor, "load_summary", lambda sha, engine=1: summary)
+    lines, errs = cor.commit_lines(cand, 2, cand)
+    assert errs == [
+        f"1 record(s) of commit {cand[:12]}-dirty, not {cand[:12]}",
+        f"1 record(s) of commit {cand[:12]}-stale, not {cand[:12]}",
+    ]
+    lines, errs = cor.commit_lines(cand, 2, None)
+    assert errs == [] and "2 of 3 records carried from other commits" in lines[1]
+
+
+def test_commit_refuses_when_there_is_no_record_to_check(monkeypatch):
+    """E2-Z42 (confirmed 13, part c): --commit with no summary, or every record stopped, checks nothing: an error."""
+    monkeypatch.setattr(cor, "load_summary", lambda sha, engine=1: None)
+    assert cor.commit_lines("a" * 40, 2, "a" * 40)[1] == ["no run records to check against --commit"]
+    assert check_e2_gate.main(["--candidate", "a" * 40, "--commit", "a" * 40]) == 1
+
+
+def test_a_binary_older_than_its_commit_is_stale(tmp_path):
+    """E2-Z42 (confirmed 13, part 3): build_commit marks a binary built before the worktree's commit stale."""
+    import rigcheck
+
+    git = ["git", "-C", str(tmp_path)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    (tmp_path / "f").write_text("x")
+    subprocess.run([*git, "add", "f"], check=True)
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+    subprocess.run([*git, "commit", "-q", "-m", "c"], check=True, env=env)
+    binary = tmp_path / "build" / "nimbusd"
+    binary.parent.mkdir()
+    binary.write_text("bin")
+    assert rigcheck.build_commit(binary)["stale"] is False  # built after the commit
+    os.utime(binary, (1_000_000_000, 1_000_000_000))  # 2001: older than the commit
+    assert rigcheck.build_commit(binary)["stale"] is True

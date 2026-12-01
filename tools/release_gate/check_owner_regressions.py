@@ -308,18 +308,22 @@ def commit_lines(candidate: str, engine: int, commit: "str | None") -> "tuple[li
     summary = load_summary(candidate, engine) or {}
     counts = commit_counts(summary)
     total = sum(counts.values())
-    shown = ", ".join(f"{sha[:12]} {n}" for sha, n in sorted(counts.items(), key=lambda kv: -kv[1])) or "none"
+    short = lambda key: key.split("-")[0][:12] + ("-" + key.split("-", 1)[1] if "-" in key else "")  # noqa: E731
+    shown = ", ".join(f"{short(sha)} {n}" for sha, n in sorted(counts.items(), key=lambda kv: -kv[1])) or "none"
     lines = [f"owner regressions: {total} records by commit: {shown}"]
     want = commit or candidate
-    same = lambda sha: sha != "unknown" and len(sha) >= 7 and (sha.startswith(want) or want.startswith(sha))  # noqa: E731
+    # E2-Z42: a dirty or stale build (run_eval.count_record's suffix) is never the commit.
+    same = lambda sha: sha != "unknown" and "-" not in sha and len(sha) >= 7 and (sha.startswith(want) or want.startswith(sha))  # noqa: E731
     carried = {sha: n for sha, n in counts.items() if not same(sha)}
     if commit:
-        errs = [f"{n} record(s) of commit {sha[:12]}, not {commit[:12]}" for sha, n in sorted(carried.items())]
+        if not total:
+            return lines, ["no run records to check against --commit"]
+        errs = [f"{n} record(s) of commit {short(sha)}, not {commit[:12]}" for sha, n in sorted(carried.items())]
         return lines, errs
     if carried:
         lines.append(
             f"owner regressions: {sum(carried.values())} of {total} records carried from other commits "
-            f"({', '.join(sha[:12] for sha in sorted(carried))}); --commit {candidate[:12]} refuses them"
+            f"({', '.join(short(sha) for sha in sorted(carried))}); --commit {candidate[:12]} refuses them"
         )
     return lines, []
 

@@ -442,7 +442,10 @@ def count_record(summary: dict, r: dict) -> bool:
         for prov, v in r.get("spend", {}).items():
             summary["spend_usd"][prov] = round(summary["spend_usd"].get(prov, 0.0) + v, 6)
         return False
-    sha = (r.get("commit") or {}).get("sha") or "unknown"
+    commit = r.get("commit") or {}
+    sha = commit.get("sha") or "unknown"
+    # E2-Z42: a dirty worktree or a binary older than its commit is not that commit: its own key.
+    sha += "-dirty" if commit.get("dirty") else "-stale" if commit.get("stale") else ""
     summary["commits"][sha] = summary["commits"].get(sha, 0) + 1
     return True
 
