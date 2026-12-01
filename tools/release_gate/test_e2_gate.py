@@ -399,3 +399,39 @@ def test_a_seed_file_on_an_engine2_mcp_surface_goes_through_write_and_append_in_
     out, err = save_file(call_tool, "docs", "handbook.txt", text)
     assert not err and store["docs/handbook.txt"] == text
     assert calls[:2] == ["artifact.save", "write_file"] and set(calls[2:]) == {"append_file"}
+
+
+def test_the_gates_count_records_by_commit_and_refuse_other_commits_when_asked(monkeypatch, capsys):
+    """E2-Z39 item 2: check_owner_regressions and check_e2_gate print how many records came from each commit;
+    with --commit any other commit's records are refused; without it the line names the carried records."""
+    cand, old = "3f1cd526b6eb5948bd755915e8160366a1e728a1", "68f16cb29121d8b81c1aa9b3f7bd232e85151b6f"
+    summary = {"sha": cand, "engine": 2, "commits": {cand: 25, old: 195}}
+    monkeypatch.setattr(cor, "load_summary", lambda sha, engine=1: summary)
+    lines, errs = cor.commit_lines(cand, 2, None)
+    assert errs == [] and "220 records by commit" in lines[0] and "68f16cb29121 195" in lines[0]
+    assert "195 of 220 records carried from other commits (68f16cb29121)" in lines[1]
+    lines, errs = cor.commit_lines(cand, 2, cand)
+    assert errs == ["195 record(s) of commit 68f16cb29121, not 3f1cd526b6eb"]
+    summary["commits"] = {cand: 220}
+    assert cor.commit_lines(cand, 2, cand) == (["owner regressions: 220 records by commit: 3f1cd526b6eb 220"], [])
+    summary["commits"] = {cand: 219, old: 1}
+    assert check_e2_gate.main(["--candidate", cand, "--commit", cand]) == 1
+    out = capsys.readouterr().out
+    assert "[e2-gate] owner regressions: 220 records by commit" in out and "not 3f1cd526b6eb" in out
+
+
+def test_a_stopped_run_is_no_run_of_the_scenario_and_each_record_names_its_commit(tmp_path):
+    """E2-Z39 items 1 and 2: run_eval's summary counts records by commit and never counts a stopped one."""
+    raw = tmp_path / "raw"
+    base = {"scenario": "lc-day-total", "rows": [], "host": "anthropic", "model": "claude-sonnet-5-5",
+            "spend": {"anthropic": 0.01}, "assertions": []}
+    for rep, extra in ((1, {"pass": True, "commit": {"sha": "a" * 40}}),
+                       (2, {"pass": False, "stopped": "cap", "commit": {"sha": "a" * 40}}),
+                       (3, {"pass": True, "commit": {"sha": "b" * 40}})):
+        p = raw / "claude-sonnet-5-5" / "lc-day-total" / f"rep{rep}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({**base, "rep": rep, **extra}))
+    s = OR_EVAL.summarize("a" * 40, raw, 2)
+    assert s["commits"] == {"a" * 40: 1, "b" * 40: 1}
+    assert s["models"]["claude-sonnet-5-5"]["scenarios"]["lc-day-total"]["runs"] == 2
+    assert s["spend_usd"]["anthropic"] == 0.03  # the stopped run's spend still counts
