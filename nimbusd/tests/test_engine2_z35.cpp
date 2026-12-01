@@ -33,7 +33,7 @@ struct Host {
   explicit Host(const std::string& d) : dir(d), photoDir(d + "/mem/photos"), files(d + "/mem/files") {
     ::mkdir((d + "/mem").c_str(), 0755);
     ::mkdir(photoDir.c_str(), 0755);
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 20; ++i) {   // E2-Z45: a second album (series 'b') has its own letters, k to t
       std::string b("\xFF\xD8\xFF\xE0", 4);
       b.resize(3000, char('a' + i));   // photo i's pixels: its own letter
       bytes.push_back(b);
@@ -64,13 +64,14 @@ struct Host {
       nimbus::orch::TurnImage img;
       img.ref = ref(i, series);
       img.mime = "image/jpeg";
-      img.bytes = (const uint8_t*)bytes[i].data();
-      img.len = bytes[i].size();
+      const std::string& px = bytes[i + (series == 'a' ? 0 : 10)];
+      img.bytes = (const uint8_t*)px.data();
+      img.len = px.size();
       img.tag = "[image " + std::to_string(i + 1) + "/10 ref=" + img.ref + "]";
       img.segment = img.tag + nimbus::orch::kAttachedSuffix;
       text += " " + img.segment;
       set->items.push_back(img);
-      nimbusd::fsutil::writeFileAtomic(nimbus::orch::blobPath(photoDir, img.ref, "bin"), bytes[i]);
+      nimbusd::fsutil::writeFileAtomic(nimbus::orch::blobPath(photoDir, img.ref, "bin"), px);
     }
     nimbus::orch::offerTurnImages("owner", text, std::move(set));
     model.push(sp::say("Ten jars."));
@@ -123,6 +124,27 @@ void caseAlbumStaysInView(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// E2-Z45 item 13: two albums of ten, a restart, then a view of a photo of the FIRST album: ten in view are the
+// second album's, so the view needs a real view place, and the photo's pixels are in the next request.
+void caseFirstAlbumAfterARestart(ndtest::Ctx& c) {
+  std::printf("  (b) two albums, a restart, a view of the first album's photo 7\n");
+  const std::string dir = ndtest::scratchDir("e2z45albums");
+  Host h(dir);
+  c.eq(h.start(), "", "the host starts");
+  h.album('a');
+  h.album('b');
+  h.host.reset();
+  c.eq(h.start(), "", "the host starts again over the stored conversation");
+  const std::string r = h.viewAfter("p" + Host::ref(6, 'a'));
+  const size_t at = r.rfind("photo p" + Host::ref(6, 'a') + " ");
+  const size_t here = at == std::string::npos ? at : r.find(": shown here", at);
+  c.ok(here != std::string::npos && here < at + 80, "the view of the first album's photo 7 is shown here");
+  c.ok(here != std::string::npos && r.find(pixels(6), here) != std::string::npos, "...and its pixels are in the request");
+  c.ok(!has(r, "unreadable"), "no line reads unreadable");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -131,6 +153,7 @@ int main() {
   for (const char* k : {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "TAVILY_API_KEY", "NIMBUSD_ENGINE"})
     unsetenv(k);
   caseAlbumStaysInView(c);
+  caseFirstAlbumAfterARestart(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

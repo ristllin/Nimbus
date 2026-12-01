@@ -4,7 +4,7 @@
 # class core bytes=3070 ceiling=3072 entries=59 sha8=4cf4e69f
 # class device_notes bytes=2108 ceiling=2112 entries=85 sha8=1aceb128
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=10727 ceiling=10752 entries=703 sha8=8e5be2f2
+# class tool_results bytes=10744 ceiling=10752 entries=704 sha8=2a5bcfdd
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=11439 ceiling=12288 entries=128 sha8=d6f76ae5
@@ -730,7 +730,8 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	02bf03f0	52	" phot
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	af400bef	45	": no place for a viewed photo in this request"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b60291d0	40	": larger than a view place on this route"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	846fedd6	62	": already sent twice in this turn; not sent again in this turn"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	da698c99	64	": this turn already sent its viewed photos; no more in this turn"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d7fcde0c	39	": this turn's viewed photos are used up"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	092c9b52	42	": not attached; device memory is short now"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f63830e3	24	": stored copy unreadable"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	17d11ef3	11	"started id="
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	edeaa127	5	" job="
