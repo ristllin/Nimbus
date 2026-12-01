@@ -1844,12 +1844,42 @@ class TurnRun {
   // `stored`: the line as it may be kept or reach a model when it differs from `text` (a provider's
   // reason rides only in the sent line, E2-FIX11).
   void setStatus(StatusLine s, const std::string& text, const std::string* stored = nullptr) {
+    if (joinTruthNote(s, text, stored)) return;
     if (rank(s) <= rank(t_.status)) return;
     std::string kept = stored && *stored != text ? *stored : std::string();
     t_.statusText = text;   // copied first: a refused copy leaves the earlier line whole
     t_.statusStored.swap(kept);
     t_.status = s;
     t_.statusRef = &t_.statusText;
+  }
+  // A kept line (the memory line) over a held truth note: joined when the memory allows, else the kept line alone.
+  bool keptJoined(StatusLine s, const std::string& kept) noexcept {
+    if (t_.status != StatusLine::NothingSaved || !reasonLine(s)) return false;
+    try {
+      return joinTruthNote(s, kept, nullptr);
+    } catch (const std::bad_alloc&) {
+      return false;
+    }
+  }
+  // E2-Z43 (ruling 139 item 4): the truth check's note is never dropped and never displaces. With a reason line in
+  // the slot (cut, limit, storage, memory, ...) the note follows it in the same message, the reason first; a real
+  // failed-write receipt keeps the slot alone. True when the two lines were joined here.
+  static bool reasonLine(StatusLine s) {
+    return s != StatusLine::None && s != StatusLine::NothingSaved && s != StatusLine::FailedWrite;
+  }
+  bool joinTruthNote(StatusLine s, const std::string& text, const std::string* stored) {
+    const bool noteNow = s == StatusLine::NothingSaved && reasonLine(t_.status);
+    const bool noteHeld = t_.status == StatusLine::NothingSaved && reasonLine(s);
+    if (!noteNow && !noteHeld) return false;
+    const std::string reason = noteNow ? *t_.statusRef : (stored && *stored != text ? *stored : text);
+    const std::string sent = noteNow ? *t_.statusRef : text, note = noteNow ? text : *t_.statusRef;
+    const std::string reasonStored = noteNow ? (t_.statusStored.empty() ? sent : t_.statusStored) : reason;
+    std::string joined = sent + "\n" + note, joinedStored = reasonStored + "\n" + note;
+    t_.statusText.swap(joined);
+    t_.statusStored = joinedStored == t_.statusText ? std::string() : joinedStored;
+    if (noteHeld) t_.status = s;
+    t_.statusRef = &t_.statusText;
+    return true;
   }
   // E2-P-FO: the answering head's share, once (settle, also on the refused path).
   void lastShare() {
@@ -1874,6 +1904,7 @@ class TurnRun {
   }
   // A line kept outside the turn (the memory line): taken with no allocation.
   void setStatusRef(StatusLine s, const std::string& kept) noexcept {
+    if (keptJoined(s, kept)) return;
     if (rank(s) <= rank(t_.status)) return;
     t_.status = s;
     t_.statusStored.clear();
@@ -2627,7 +2658,8 @@ class TurnRun {
       return;
     } catch (const std::bad_alloc&) {
     }
-    if (!t_.out.replyDone && !t_.out.statusSent && rank(t_.status) < rank(StatusLine::FailedWrite)) {
+    if (!t_.out.replyDone && !t_.out.statusSent && rank(t_.status) < rank(StatusLine::FailedWrite) &&
+        !keptJoined(StatusLine::CrashNotice, c_.memoryLine)) {
       t_.status = StatusLine::CrashNotice;   // the reply is lost: the memory line, never a weaker one
       t_.statusRef = &c_.memoryLine;
     }

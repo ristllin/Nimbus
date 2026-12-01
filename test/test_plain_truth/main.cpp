@@ -637,6 +637,9 @@ void test_z36_4_a_flagged_cut_reply_keeps_the_cut_line() {
   TEST_ASSERT_TRUE(r.b.owner("add skyr to my log", out).ok());
   TEST_ASSERT_TRUE_MESSAGE(out.status == plain::StatusLine::CutAnswer, plain::statusLineSlug(out.status));
   TEST_ASSERT_TRUE(contains(out.statusText, agent::plain::texts::device_notes::kCut));
+  // E2-Z43 item 4: and the note follows the cut line in the same message.
+  TEST_ASSERT_TRUE_MESSAGE(contains(out.statusText, "Note: nothing was saved this turn."), out.statusText.c_str());
+  TEST_ASSERT_TRUE(out.statusText.find(agent::plain::texts::device_notes::kCut) < out.statusText.find("Note: nothing"));
 }
 
 int main(int, char**) {

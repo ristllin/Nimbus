@@ -4190,6 +4190,43 @@ static void test_z43_3_a_send_is_not_called_saved() {
   TEST_ASSERT_FALSE_MESSAGE(has(sent, "saved"), sent.c_str());
 }
 
+// Item 4 (ruling 139 item 4): the truth note is never dropped and never displaces. A turn the spend cap ended whose
+// last reply the probe flags shows the limit line AND the note, in one message, the reason first; the same turn with
+// the probe saying no shows the limit line alone.
+static void test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note() {
+  for (bool flag : {true, false}) {
+    Device dev;
+    dev.reg.add("calc", "Exact decimal arithmetic.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+      return nimbus::orch::ToolResult::ok("4");
+    }, R"({"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"]})");
+    dev.moreDeps = [flag](plain::ChatBindingDeps& d) {
+      d.monthCeilingMicro = [] { return (uint64_t)20000000; };
+      d.truthProbe = [flag](const nimbus::orch::truth::ProbeRequest&) {
+        return nimbus::orch::truth::ProbeResult{flag ? nimbus::orch::truth::Verdict::Yes : nimbus::orch::truth::Verdict::No, 10};
+      };
+    };
+    TEST_ASSERT_TRUE(dev.boot("claude-sonnet-5-5").ok());
+    for (int i = 0; i < 3; ++i) {
+      sp::Step st = sp::calls({{"calc", "{\"expression\":\"" + std::to_string(i) + "+2\"}", ""}});
+      st.usage.input = 200000;
+      dev.model.push(st);
+    }
+    dev.model.push(sp::say("Done: all three sums are logged."));
+    TEST_ASSERT_TRUE(dev.say("add these up for me").ok());
+    TEST_ASSERT_EQUAL((int)plain::GuardTrip::Spend, (int)dev.out.trip);
+    std::string all;
+    for (const std::string& p : dev.sent) all += p + "\n";
+    const size_t limit = all.find(plain::texts::device_notes::kLimitStopped);
+    TEST_ASSERT_TRUE_MESSAGE(limit != std::string::npos, all.c_str());
+    const size_t note = all.find("Note: nothing was saved this turn.");
+    TEST_ASSERT_EQUAL_MESSAGE(flag, note != std::string::npos, all.c_str());
+    if (flag) {
+      TEST_ASSERT_TRUE_MESSAGE(note > limit, all.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(all.find('|', limit) > note, all.c_str());   // one message: no part between them
+    }
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
@@ -4305,5 +4342,6 @@ int main(int, char**) {
   RUN_TEST(test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed);
   RUN_TEST(test_z43_2_the_line_counts_what_it_does_not_show_and_marks_a_cut);
   RUN_TEST(test_z43_3_a_send_is_not_called_saved);
+  RUN_TEST(test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note);
   return UNITY_END();
 }
