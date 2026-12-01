@@ -2599,9 +2599,9 @@ class TurnRun {
     t_.end.cause = t_.cause;
     t_.end.rounds = t_.rounds;
     t_.end.ms = elapsedMs();
-    // E2-Z35 (ruling 138 item 1): a turn that opened with photos records that its "sent:p<ref>" events are the whole
-    // truth of what went out ("sent" alone: none of its photos did); a later request reads its photos' lines from them.
-    if (t_.openPhotos) event("sent");
+    // E2-Z35 (ruling 138 item 1): the turn records that its "sent:p<ref>" events are the whole truth of what went out
+    // ("sent" alone: none did); a later request reads its photos' lines from them.
+    event("sent");   // E2-Z47 claim 18: every turn the engine closes has a whole record
     tx::Item& e = blank(tx::ItemKind::TurnEnd);
     if (!turnEndItem(t_.ctx, t_.end, e).ok()) {   // RB-E3; until then the facts as they are
       blank(tx::ItemKind::TurnEnd);

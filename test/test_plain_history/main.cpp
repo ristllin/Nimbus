@@ -1403,6 +1403,72 @@ static void test_e2z35_a_migrated_engine1_row_names_view() {
   TEST_ASSERT_FALSE(has(r, "image.look"));
 }
 
+// E2-Z47 claims 20 and 23: engine 1's tag of a late photo carries its sent time ("[image 2/3 ref=<hex>, sent 09:58]");
+// both label forms after it name view too.
+static void test_e2z47_a_migrated_label_with_a_sent_time_names_view() {
+  Device dev(true);
+  Past p(dev.files, "1001");
+  p.turnOf("[image 2/3 ref=0123456789abcdef, sent 09:58] (kept; image.look shows it)\n[image 3/3 ref=fedcba9876543210, "
+           "sent 21 Oct 09:58] (seen in its turn; image.look shows it again)",
+           "Two photos.", kNow - 4000);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say("the photos?").ok());
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(r, "[image 2/3 ref=0123456789abcdef, sent 09:58] (kept; view id=p0123456789abcdef shows it)"),
+                           r.c_str());
+  TEST_ASSERT_TRUE(has(r, "[image 3/3 ref=fedcba9876543210, sent 21 Oct 09:58] (seen in its turn; view id=pfedcba9876543210 "
+                          "shows it again)"));
+  TEST_ASSERT_FALSE(has(r, "image.look"));
+}
+
+// E2-Z47 claim 18: a turn that opened with no photo in view (the in-view bytes take none) and whose view was refused
+// (larger than a view place) reads "not attached in its turn" later, never "seen in its turn".
+static void test_e2z47_a_refused_view_in_a_turn_with_no_photos_in_view_is_never_seen() {
+  const plain::ViewCapacity keep = g_viewCap;
+  g_viewCap = plain::ViewCapacity{4, 1, 10, 1};
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, false);
+  dev.model.push(sp::calls({viewCall(9, "v9")}));
+  dev.model.push(sp::say("Too large."));
+  TEST_ASSERT_TRUE(dev.say("what is jar 10?").ok());
+  TEST_ASSERT_TRUE(has(dev.model.requests().back().body, "photo " + albumRef(9) + " 10 of 10: larger than a view place"));
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("thanks").ok());
+  g_viewCap = keep;
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(9) + " 10 of 10: not attached in its turn"), r.c_str());
+  TEST_ASSERT_FALSE(has(r, "\"content\":\"photo " + albumRef(9) + " 10 of 10 Tue"));   // the seen form carries the time
+}
+
+// E2-Z47 claims 17, 19, 21, 24: a photo IN VIEW whose read had no memory reads the memory line in its view result
+// (never "stored copy unreadable") and is carried on the next request.
+static void test_e2z47_an_in_view_photo_short_of_memory_reads_the_memory_line() {
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, false);
+  g_busyRef = albumRef(2);   // one of the four in view
+  struct Clear {
+    ~Clear() { g_busyRef.clear(); }
+  } clear;
+  dev.model.push(sp::calls({viewCall(2, "v2")}));
+  dev.model.push(sp::say("Jar 3 is jam."));
+  int seen = 0;
+  dev.model.expectEach([&seen](const sp::Recorded&, std::string&) {
+    if (++seen == 2) g_busyRef.clear();
+    return true;
+  });
+  TEST_ASSERT_TRUE(dev.say("what is jar 3?").ok());
+  const auto& reqs = dev.model.requests();
+  TEST_ASSERT_TRUE_MESSAGE(has(reqs[1].body, "photo " + albumRef(2) + " 3 of 10: not attached; device memory is short now"),
+                           reqs[1].body.c_str());
+  TEST_ASSERT_FALSE(has(reqs[1].body, "unreadable"));
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say("and now?").ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests().back().body, albumPixels(2)), "not carried on the next request");
+}
+
 // The album as a live message of the turn (its photos as the message's parts).
 plain::ChatMessage albumMessage() {
   std::map<std::string, std::string>& store = albumStore();
@@ -2141,6 +2207,9 @@ int main(int, char**) {
   RUN_TEST(test_e2z45_greedy_over_thirty_photos_freezes_with_true_lines);
   RUN_TEST(test_e2z45_a_cut_answer_still_records_what_it_carried);
   RUN_TEST(test_e2z45_a_view_short_of_memory_is_tried_again);
+  RUN_TEST(test_e2z47_a_migrated_label_with_a_sent_time_names_view);
+  RUN_TEST(test_e2z47_a_refused_view_in_a_turn_with_no_photos_in_view_is_never_seen);
+  RUN_TEST(test_e2z47_an_in_view_photo_short_of_memory_reads_the_memory_line);
   RUN_TEST(test_e2z45_a_photo_with_no_stored_size_is_not_read_to_learn_it);
   RUN_TEST(test_e2z45_a_chats_uploads_never_evict_another_chats_ids);
   RUN_TEST(test_e2z45_the_owners_own_words_about_image_look_are_sent_as_stored);

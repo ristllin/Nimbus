@@ -488,6 +488,10 @@ struct Builder {
   std::vector<PhotoFact> facts;
   std::vector<std::string> viewUnread;   // picked views whose copy could not be read (their line says so)
   std::vector<std::string> viewNoMemory; // E2-Z45 item 9: picked views the host had no memory for in this request
+  // E2-Z47 claim 16: the "attached above" lines of in-view photos (ref, its head, its line), and the refs fitRealBytes
+  // shed after them: those lines are rewritten once the shedding is done.
+  std::vector<std::pair<std::string, std::pair<std::string, uint32_t>>> aboveLines;
+  std::vector<std::string> shed;
   std::vector<std::pair<uint32_t, std::string>> openSeen, placedViews;
   const PhotoFact* fact(const std::string& ref) const {
     for (const PhotoFact& f : facts)
@@ -631,7 +635,10 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
   const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), p.ref);
   const bool shown = !absent && carriedInView(b, pos, p.ref);
   PhotoBytes px;
-  const bool got = shown && b.in.photo && b.in.photo(p.ref, px).ok();
+  const Status st = (shown && b.in.photo) ? b.in.photo(p.ref, px) : Status::fail(Err::NotFound, "plan.photo");
+  const bool got = shown && st.ok();
+  if (shown && b.in.photo && !st.ok())   // E2-Z47 claims 17, 19, 21, 24: memory is not a bad copy
+    (st.err == Err::Busy ? b.viewNoMemory : b.viewUnread).push_back(p.ref);
   if (got && !rowTakes(b.f.rules, (size_t)(pos - b.f.photos.begin()), px)) {
     absent = true;
     why = tx::PhotoAbsent::OverLimit;
@@ -673,7 +680,9 @@ std::string engine1LabelRef(const std::string& x, size_t at, size_t& open, size_
   const size_t r = tag == std::string::npos ? tag : x.find(kEngine1Ref, tag);
   if (r == std::string::npos || r > open) return std::string();
   const size_t h = r + sizeof(kEngine1Ref) - 1;
-  if (h + 16 != open - 2) return std::string();
+  // E2-Z47 claims 20 and 23: the tag ends at the hex, or a late photo's ", sent <time>" follows it.
+  const bool sent = h + 22 < open && x.compare(h + 16, 2, ", ") == 0 && x.compare(h + 18, 4, "sent") == 0 && x[h + 22] == ' ';
+  if (h + 16 > open - 2 || (h + 16 != open - 2 && !sent) || x.find(']', h) != open - 2) return std::string();
   for (size_t i = h; i < h + 16; ++i)
     if (!std::isxdigit((unsigned char)x[i])) return std::string();
   return x.substr(h, 16);
@@ -1034,8 +1043,13 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
     line = never ? head + texts::tool_results::kViewNeverSent
                  : head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeen;
   }
+  const bool above = open && line.size() > sizeof(texts::tool_results::kViewAbove) &&
+                     line.compare(line.size() - (sizeof(texts::tool_results::kViewAbove) - 1), std::string::npos,
+                                  texts::tool_results::kViewAbove) == 0;
+  const std::string head = above ? line.substr(0, line.size() - (sizeof(texts::tool_results::kViewAbove) - 1)) : std::string();
   p.src = Src::Line;
   p.line = b.line(std::move(line));
+  if (above) b.aboveLines.push_back({ref, {head, p.line}});   // E2-Z47 claim 16
   return true;
 }
 
@@ -1127,6 +1141,7 @@ void fitRealBytes(Builder& b) {
     std::string stub;
     if (part == u.parts.end() || !photoLine(b, u, *part, false, tx::PhotoAbsent::Blind, stub)) continue;
     photos -= base64Of(b.out.photos[p.photo].len);
+    b.shed.push_back(ref);   // E2-Z47 claim 16
     p.kind = PieceKind::Line;
     p.src = Src::Line;
     p.line = b.line(std::move(stub));
@@ -1230,6 +1245,9 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
   for (size_t idx : order)
     if (in.items->get(idx, it).ok()) itemPieces(b, it, (uint32_t)idx, f.rows[idx]);
   fitRealBytes(b);
+  for (const auto& a : b.aboveLines)   // E2-Z47 claim 16: a photo shed for real bytes is not attached above
+    if (std::find(b.shed.begin(), b.shed.end(), a.first) != b.shed.end())
+      out.lines[a.second.second] = a.second.first + texts::tool_results::kViewNoPlace;
   if (in.planPhotos) planPhotosOf(b, *in.planPhotos);
   messageMarks(out, in.turn->turn);
   return Status::success();

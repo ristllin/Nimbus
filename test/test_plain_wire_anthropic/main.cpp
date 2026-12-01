@@ -1309,6 +1309,35 @@ void test_e2z45_a_floor_head_in_force_carries_four_earlier_photos() {
   TEST_ASSERT_EQUAL(4, (int)imageParts(out.body));
 }
 
+// E2-Z47 claim 16 (and 22b): an earlier photo in view that the route's real bytes shed is not "attached above" in
+// its view result: the line is rewritten after the shedding.
+void test_e2z47_a_photo_shed_for_real_bytes_is_not_attached_above() {
+  Rig rig;
+  txb::Convo c;
+  c.openTurn();
+  rig.addPhoto("pe000001");
+  c.owner("a jar", {"pe000001"});
+  c.say("A jar.");
+  c.close();
+  c.openTurn();
+  for (tx::Item& it : c.items)
+    if (it.kind == tx::ItemKind::TurnOpen && it.turn == c.turn) it.photos = {"pe000001"};
+  c.owner("look again");
+  const std::string id = c.call("view", "{\"id\":\"pe000001\"}");
+  c.receipt(id, "view", "photo pe000001: shown here");
+  plain::Route route;
+  TXB_OK(plain::resolveRoute(rig.fx.head, rig.fx.turn, route));
+  route.realBytesMax = 1;   // every earlier photo is shed
+  Out out;
+  Opts o;
+  o.route = &route;
+  RENDER_OK(rig, c, out, o);
+  TEST_ASSERT_EQUAL(0, (int)imageParts(out.body));
+  TEST_ASSERT_FALSE_MESSAGE(out.body.find("attached above") != std::string::npos, out.body.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(out.body.find("photo pe000001 1 of 1: no place for a viewed photo in this request") != std::string::npos,
+                           out.body.c_str());
+}
+
 // ---- 8. the rules lane's texts --------------------------------------------------------------------
 void test_stubs_photo_stubs_and_the_omission_line_are_the_rules_texts() {
   Rig rig;
@@ -2477,6 +2506,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z45_a_never_placed_view_after_the_freeze_has_a_true_line);
   RUN_TEST(test_e2z45_the_views_room_counts_the_system_and_the_tools);
   RUN_TEST(test_e2z45_a_floor_head_in_force_carries_four_earlier_photos);
+  RUN_TEST(test_e2z47_a_photo_shed_for_real_bytes_is_not_attached_above);
   RUN_TEST(test_each_rung_of_the_ladder_changes_the_bytes_and_keeps_every_pair);
   RUN_TEST(test_omitting_whole_turns_frees_at_least_the_loops_lower_bound);
   RUN_TEST(test_photos_follow_the_open_turns_visible_set);
