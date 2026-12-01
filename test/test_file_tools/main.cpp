@@ -1436,6 +1436,20 @@ void test_edit_file_count_replaces_the_first_n() {
   TEST_ASSERT_EQUAL_STRING("b\nb\na\n", cardOf(rig.io, "notes/c.md").c_str());
 }
 
+// E2-Z36 item 5 (review wave 5, finding 9): the read of a missing file offers the write only where the caller may
+// write: a reserved read-only path (inbox/ the device writes, agents/ the jobs write) gets the plain "no file" line
+// for the owner and a member alike; a path the caller may write keeps the hint. The wording never depends on
+// whether another's file exists (a hidden file reads exactly like a missing one).
+static void test_z36_5_a_missing_file_offers_the_write_only_to_who_may_write_there() {
+  Rig rig;
+  TEST_ASSERT_EQUAL_STRING("no file inbox/x.md", rig.call("read_file", R"({"path":"inbox/x.md"})", kOwner).error.c_str());
+  TEST_ASSERT_EQUAL_STRING("no file agents/x.md", rig.call("read_file", R"({"path":"agents/x.md"})", kMemberA).error.c_str());
+  TEST_ASSERT_EQUAL_STRING("no file notes/x.md yet; a write to that path creates it",
+                           rig.call("read_file", R"({"path":"notes/x.md"})", kMemberA).error.c_str());
+  TEST_ASSERT_EQUAL_STRING("no file notes/x.md yet; a write to that path creates it",
+                           rig.call("read_file", R"({"path":"notes/x.md"})", kOwner).error.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_a_binary_read_is_one_line_with_kind_and_size);
@@ -1471,5 +1485,6 @@ int main() {
   RUN_TEST(test_shared_fixtures_match_the_golden_transcript);
   RUN_TEST(test_a_stub_line_is_refused_as_content_and_the_refusal_names_the_real_text);
   RUN_TEST(test_delete_file_removes_only_the_callers_own_file);
+  RUN_TEST(test_z36_5_a_missing_file_offers_the_write_only_to_who_may_write_there);
   return UNITY_END();
 }

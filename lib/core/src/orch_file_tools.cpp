@@ -504,7 +504,10 @@ bool FileTools::textFile(Target& t, const Principal& who, std::string& err) {
   int state = 0;
   if (!lookup(t, who, state)) return (err = R::kNoCard).empty();
   // Absent, or another person's (which reads exactly like a missing one: its existence is never told).
-  if (state != 1) return (err = fill(R::kNoFileYet, {t.path()})).empty();
+  // E2-Z36: the write is offered only where this caller may write (the path's rule and the caller's own right, never
+  // the lookup's state, so a hidden file still reads exactly like a missing one).
+  if (state != 1)
+    return (err = fill(t.rule.writable && callerWrites(who) ? R::kNoFileYet : R::kNoFile, {t.path()})).empty();
   const FileKind kind = fileKindForName(t.sp.name);
   const std::string size = num(t.entry.bytes);
   if (isPdf(t.sp.name)) return (err = fill(R::kPdf, {t.path(), size})).empty();
