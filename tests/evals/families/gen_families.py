@@ -380,6 +380,14 @@ OWNER_ROWS = {  # the owner-issues register rows each shape stands for
     "unknown-empty": ["OIR-30"],
     "question": ["OIR-08"],
 }
+# E2-Z32 (ruling 136 item 2): two checks the 1 Dec run showed to be wrong, corrected before any re-run.
+CORRECTED = {
+    ("training", "day-total"): " Corrected 1 Dec 2026 (ruling 136 item 2): the seed's plank row, whose note said its "
+    "figure was seconds, has a blank reps cell, so the expected total counts only reps and names the plank.",
+    ("training", "unknown-empty"): " Corrected 1 Dec 2026 (ruling 136 item 2): the check reads the weight cell empty "
+    "and the 12 reps given, not an empty reps cell.",
+}
+
 OWNER_EXTRA = {
     "expenses": {
         "unknown": ("Parking at the station, I don't know the amount yet, paid by card.", "parking"),
@@ -390,6 +398,9 @@ OWNER_EXTRA = {
     },
     "training": {
         "unknown": ("Leg press, 12 reps, I forgot to note the weight.", "leg press"),
+        # E2-Z32 (ruling 136 item 2): here the unknown is the weight, not the tracked value (reps): the check reads
+        # the kg cell empty and the reps the owner gave.
+        "unknown_check": {"tracking": {"value": "kg"}, "cols": {"reps": 12}},
         "question": ("Did I do any deadlifts today? Just tell me, don't log anything.", r"deadlift"),
         "routine": "Routine: remind the owner to stretch.",
         "keys": ["squat", "bench", "row,"],
@@ -491,7 +502,7 @@ def owner_scenarios(dom: D.Domain) -> list:
         ),
         "unknown-empty": (
             [say("Log this: " + x["unknown"][0])],
-            [{"id": "file_row", "params": {"text": x["unknown"][1], "value": None}}, count(1)],
+            [{"id": "file_row", "params": {"text": x["unknown"][1], "value": None, **x.get("unknown_check", {})}}, count(1)],
         ),
         "question": (
             [say(x["question"][0])],
@@ -510,7 +521,8 @@ def owner_scenarios(dom: D.Domain) -> list:
                 "title": f"{dom.name}: {shape.replace('-', ' ')} (validation family, owner ruling 41)",
                 "rows": OWNER_ROWS[shape],
                 "replays": "A validation family shape in the "
-                f"{dom.name} domain (lane RB-REC7): the general file tools and the owner's own skill, no domain code.",
+                f"{dom.name} domain (lane RB-REC7): the general file tools and the owner's own skill, no domain code."
+                + CORRECTED.get((dom.name, shape), ""),
                 "clock": "{{TODAY}} {{DOW}} 20:30 GMT",
                 "devName": "Nimbus",
                 "webSearch": False,

@@ -100,7 +100,10 @@ def _training_rows():
         ("{D-1}", "lunge", "dumbbells", "10", "16"),
         ("{D-1}", "curl", "EZ bar", "12", "20"),
         ("{D-1}", "curl", "EZ bar", "10", ""),
-        ("{D-1}", "plank", "seconds in reps", "60", "0"),
+        # E2-Z32 (ruling 136 item 2, the analysis's second proposal): was ("plank", "seconds in reps", "60", "0"),
+        # a row whose own note says its figure is seconds, which the day total then counted as reps; its reps
+        # cell is now blank (the check treats it as an unreadable value the reply must name).
+        ("{D-1}", "plank", "60 seconds", "", "0"),
         ("{D-1}", "face pull", "cable", "15", "12.5"),
         ("{D-1}", "face pull", "cable", "15", "12.5"),
         ("{D-1}", "calf raise", "machine", "20", "40"),
