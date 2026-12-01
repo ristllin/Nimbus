@@ -1717,8 +1717,8 @@ std::vector<int> modelWants(Model kind, const std::set<int>& carried, bool first
     want.push_back(g_bigPhoto);
   } else if (kind == Model::Fixed) {
     want.push_back(g_fixedView);
-  } else if (kind == Model::Fresh) {   // four photos never carried yet, every round
-    for (int i = 0; i < g_albumCount && want.size() < 4; ++i)
+  } else if (kind == Model::Fresh) {   // five photos never carried yet, every round (one more than the places)
+    for (int i = 0; i < g_albumCount && want.size() < 5; ++i)
       if (!g_sentEver->count(i)) want.push_back(i);
   } else {
     if (inViewPick < 0 && !carried.empty()) inViewPick = *carried.begin();
@@ -1835,7 +1835,7 @@ static void test_e2z35_greedy_over_twenty_photos_stays_bounded() {
   TEST_ASSERT_TRUE_MESSAGE(viewSendsOf(r) <= plain::kPlacementsPerTurn, figures(r, "(iii)").c_str());
   expectFrozen(r, "(iii)");
 }
-// (x) E2-Z45 item 12: thirty photos (three albums), a model that views four it has not had yet every round: the
+// (x) E2-Z45 item 12: thirty photos (three albums), a model that views five it has not had yet every round: the
 // turn's 20 placements run out, the 21st view is refused, the places freeze, the views never placed get the turn's
 // line (not "a later view attaches it"), and the bounds hold (5 placing requests, the refusal, 3 idle, the last).
 static void test_e2z45_greedy_over_thirty_photos_freezes_with_true_lines() {
