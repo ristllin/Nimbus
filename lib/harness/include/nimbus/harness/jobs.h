@@ -266,6 +266,9 @@ class JobEngine {
     // engine owns only the coalesce/fallback clock that triggers it.
     std::function<void(const std::string& chatId)> synthesize;
     std::function<bool()> turnInFlight;
+    // Lane E2-Z38 (engine 2; null on engine 1): true while parked results wait (quiet hours). No synthesis and no
+    // raw fallback runs meanwhile and the stuck clock does not run; once it is false the pump takes them up.
+    std::function<bool()> holdReports;
     // Engine 2 (lane E2-P-SUB2): every finished or failed job comes back as its own report turn.
     // A failure is parked like a result (never a bare line), the finished ring marks each parked
     // result unreported until markReported, and the first pump after a boot parks again the
@@ -320,6 +323,8 @@ class JobEngine {
   void setSpawnOrigin(const SpawnOrigin& o);
   // E2-Z7: engine 2's report mode off (reportTurns, readDoc, persistResult), for a host that falls back to
   // engine 1 after its job engine was built for engine 2 (NimbusdRig::refuseEngine2), before the first pump.
+  // Lane E2-Z38: the quiet-hours hold of Deps::holdReports, set by a host after it built the engine.
+  void setHoldReports(std::function<bool()> hold) { d_.holdReports = std::move(hold); }
   void dropReportTurns() {
     d_.reportTurns = false;
     d_.readDoc = nullptr;

@@ -168,6 +168,11 @@ struct Engine2Options {
   // search scope memories: the earlier engine's long-term memories, read only (its memory.search). Null: not valid.
   std::function<bool(const nimbus::orch::Principal& who, const std::string& query, std::string& out)> memories;
   agent::JobEngine* jobs = nullptr;   // sub-agents (agent_start, agent_list, agent_stop); null: none
+  // Lane E2-Z38 (review wave 5, finding 7): a sub-agent's report waits through quiet hours, as engine 1's synthesis
+  // did and as the device does: reportTurn answers Busy and the job engine holds the reports (no synthesis, no raw
+  // fallback) until they end. The daemon sets it; quietNow (null: the instance's quiet hours now) for a test.
+  bool reportsWaitForQuiet = false;
+  std::function<bool()> quietNow;
   Engine2Stats* stats = nullptr;      // the counters /api/state reads; null: none
   // Lane E2-REP3.
   // The instance's connectors (its connector store's view, NimbusdRig::connectorsView) and a connector's
@@ -361,6 +366,7 @@ class Engine2Host {
       a.chat = [this] { return curChat_; };
       a.dispatchNow = [this] { (void)o_.jobs->dispatchQueued(); };
       (void)plain::registerAgentTools(reg_, a);
+      if (o_.reportsWaitForQuiet) o_.jobs->setHoldReports([this] { return reportsQuiet(); });   // lane E2-Z38
     }
     // Lane E2-REP3: send over the daemon's delivery; the docs group and device_status.
     HostedSendParts sp = o_.send;
@@ -501,6 +507,7 @@ class Engine2Host {
   // after the job pump, between turns). Busy, nothing stored, when no turn can run for that chat now.
   plain::Status reportTurn(const std::string& chat, const std::string& note) {
     const plain::Status busy = plain::Status::fail(nimbus::orch::tx::Err::Busy, "nimbusd::Engine2Host::reportTurn");
+    if (reportsQuiet()) return busy;   // lane E2-Z38: it waits for the end of quiet hours
     const nimbus::orch::Role role = roleOf(chat);
     std::string line;
     std::string held;
@@ -1529,6 +1536,11 @@ class Engine2Host {
     return d;
   }
   int16_t tzNow() const { return int16_t(o_.utcOffsetMin ? o_.utcOffsetMin(vclock::epoch32()) : 0); }
+  // Lane E2-Z38: a sub-agent's report waits now (quiet hours, when the daemon asked for the wait).
+  bool reportsQuiet() const {
+    if (!o_.reportsWaitForQuiet) return false;
+    return o_.quietNow ? o_.quietNow() : plain::inQuiet(quiet(), vclock::epoch(), tzNow());
+  }
   // The instance keeps no quiet-hours end of its own: the default end (09:00), as plain::QuietHours.
   plain::QuietHours quiet() const { return plain::QuietHours{}; }
 

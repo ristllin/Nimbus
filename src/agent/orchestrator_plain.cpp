@@ -2483,10 +2483,16 @@ void loadOutboxes() {
 constexpr const char* kStopListPath = "/data/jobs_stopping.txt";   // the stop list, as on engine 1
 std::string s_reportsFor;   // the chat whose parked reports the last pump named (tg_poll only)
 
+// Lane E2-Z38 (review wave 5, finding 7): a sub-agent's report waits through quiet hours, a routine's spawn's
+// and the owner's own alike, as engine 1's synthesis did (captured at night, sent when they end): the job engine
+// holds it (no synthesis, no raw fallback) and its next pump after them takes it up.
+bool reportsQuiet() { return plain::inQuiet(quietNow(), (uint64_t)time(nullptr), tzNow()); }
+
 // One report turn in `chat` (plain::deliverReports, from the job pump between turns). Busy, with
 // nothing stored, when no turn can run for that chat now: the report waits in the JobEngine.
 plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   const plain::Status busy = plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.reportTurn");
+  if (reportsQuiet()) return busy;
   const String chat(chatId.c_str());
   const String host = store::resolvedOrchHost();
   if (s_inTurn.load(std::memory_order_relaxed) || chat.length() == 0 || hasKept(chat) || refusalFor(host) ||
@@ -2638,6 +2644,7 @@ JobEngine::Deps buildJobDeps() {
     return t > 1600000000 ? (uint32_t)t : 0u;
   };
   d.turnInFlight = [] { return s_inTurn.load(std::memory_order_relaxed); };
+  d.holdReports = reportsQuiet;
   // The pump only names the chat whose reports are parked; pumpJobs runs them after the pump returns
   // (a direct call: the report turn's frames never sit under the pump's, nor under a std::function a
   // turn also calls, which the tg_poll stack gate would read as a turn inside a turn).

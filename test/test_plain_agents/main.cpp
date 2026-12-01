@@ -208,14 +208,30 @@ struct Device {
       return "[saved: " + path + "]";
     };
     j.turnInFlight = [this] { return inTurn; };
+    j.holdReports = [this] { return quiet; };   // orchestrator_plain.cpp buildJobDeps (E2-Z38)
     j.synthesize = [this](const std::string& chat) {
       if (engine1) {   // E2-Z7: engine 1 runs (a refused engine-2 start): its synthesis, which marks nothing
         ++synths;
         return;
       }
       if (inTurn) return;   // the device's gate: a report never boots a chat inside a turn
-      int ran = 0;
-      (void)plain::deliverReports(*jobs, chat, [this](const std::string&, const std::string& note) {
+      runReports(chat);
+    };
+    jobs.reset(new agent::JobEngine(std::move(j)));
+    plain::AgentsDeps a;
+    a.jobs = jobs.get();
+    a.chat = [this] { return plain::agentChat(inTurn, turnChat, inFire, fireChat); };   // orchestrator_plain.cpp
+    a.dispatchNow = [this] { (void)jobs->dispatchQueued(); };
+    TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
+  }
+
+  // The device's pumpJobs and reportTurnIn: a report turn of `chat`; in quiet hours it waits (Busy) and its chat
+  // is parked, taken up by the pump once they end (E2-Z38).
+  void runReports(const std::string& chat) {
+    int ran = 0;
+      (void)plain::deliverReports(*jobs, chat, [this](const std::string& c, const std::string& note) {
+        (void)c;
+        if (quiet) return plain::Status::fail(tx::Err::Busy, "test.reportTurn.quiet");   // reportTurnIn's gate
         report = plain::TurnOutcome{};
         plain::ChatMessage m;   // the same turn function a person's message takes
         m.trigger = plain::Trigger::AgentResult;
@@ -229,14 +245,8 @@ struct Device {
         return st;
       }, ran);
       reportsRun += ran;
-    };
-    jobs.reset(new agent::JobEngine(std::move(j)));
-    plain::AgentsDeps a;
-    a.jobs = jobs.get();
-    a.chat = [this] { return plain::agentChat(inTurn, turnChat, inFire, fireChat); };   // orchestrator_plain.cpp
-    a.dispatchNow = [this] { (void)jobs->dispatchQueued(); };
-    TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
   }
+  bool quiet = false;   // quiet hours (orchestrator_plain.cpp quietNow): reports wait (E2-Z38)
 
   plain::Status boot() {
     plain::ChatBindingConfig c;
@@ -1002,6 +1012,38 @@ static void test_a_routine_with_grants_starts_its_sub_agent_and_the_report_arriv
   TEST_ASSERT_TRUE(has(src, "a.chat = [] { return plain::agentChat(turnInFlight(), std::string(s_turnChat.c_str()), s_fireTurn.load(std::memory_order_relaxed), s_fireChat); };"));
 }
 
+// Lane E2-Z38 (review wave 5, finding 7): a report that finishes in quiet hours is not sent at night: its turn
+// waits (Busy, the results kept) and the job pump takes it up once they end, with no other trigger; delivered once.
+// Engine 1 did the same for every sub-agent synthesis, the owner's own spawns included.
+static void test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done};
+  kept.adapter.doneReply = "21 x 3 = 63.";
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.quiet = true;
+  dev.model.push(sp::call("agent_start", R"({"name":"times","task":"work out 21 times 3"})"));
+  dev.model.push(sp::say("Started."));
+  TEST_ASSERT_TRUE(dev.say("start a job").ok());
+  const size_t sent0 = dev.sent.size();
+  dev.pumps(8);                                           // well past the 60 s raw fallback
+  TEST_ASSERT_EQUAL(0, dev.reportsRun);
+  TEST_ASSERT_EQUAL((int)sent0, (int)dev.sent.size());   // nothing at night
+  TEST_ASSERT_TRUE(dev.delivered.empty());                // and no raw fallback either
+  dev.quiet = false;                                      // quiet hours end
+  dev.model.push(sp::say("The job says 63."));
+  dev.pumps(1);                                           // the next pump takes it up, no other trigger
+  TEST_ASSERT_EQUAL(1, dev.reportsRun);
+  TEST_ASSERT_EQUAL_STRING("1001|The job says 63.", dev.sent.back().c_str());
+  dev.pumps(4);
+  TEST_ASSERT_EQUAL(1, dev.reportsRun);                   // once
+  TEST_ASSERT_TRUE(dev.delivered.empty());
+  // The device gates the report turn and holds the job engine's reports (source pins: device-only code).
+  const std::string src = seamSource();
+  TEST_ASSERT_TRUE(has(src, "if (reportsQuiet()) return busy;"));
+  TEST_ASSERT_TRUE(has(src, "d.holdReports = reportsQuiet;"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_report_path_is_agents_id_name);
@@ -1027,6 +1069,7 @@ int main(int, char**) {
   RUN_TEST(test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route);
   RUN_TEST(test_a_brief_carries_the_recent_conversation);
   RUN_TEST(test_a_routine_with_grants_starts_its_sub_agent_and_the_report_arrives_once);
+  RUN_TEST(test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end);
   RUN_TEST(test_the_device_seam_wires_the_report_class_and_the_runs);
   RUN_TEST(test_the_device_seam_keeps_the_turn_floors_and_the_clear_cutoff);
   return UNITY_END();

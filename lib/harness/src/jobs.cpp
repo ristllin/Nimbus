@@ -1798,7 +1798,8 @@ int JobEngine::pump() {
   // itself, and again each pump while it defers (low memory leaves the results
   // parked) - and the raw fallback fires only after kSynthFallbackMs of that real
   // stuckness. New work starting re-arms the clock.
-  if (!hasFreshResults() || activeCount() != 0) {
+  const bool held = d_.holdReports && d_.holdReports();   // E2-Z38: quiet hours hold the reports
+  if (!hasFreshResults() || activeCount() != 0 || held) {
     drained_ = false;
   } else {
     if (!drained_) { drained_ = true; drainedAtMs_ = nowMs(); }
@@ -1815,7 +1816,7 @@ int JobEngine::pump() {
 
   // Loop-closure: once every sub-agent has finished and nothing is queued, feed
   // the parked results back for ONE synthesis turn.
-  if (pending_.empty() && d_.journal->count() == 0 && hasFreshResults()) {
+  if (pending_.empty() && d_.journal->count() == 0 && hasFreshResults() && !held) {
     if (d_.synthesize) d_.synthesize(nextFreshChat());
     return d_.journal->count();
   }

@@ -283,6 +283,48 @@ void caseRulesPage(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-Z38 (review wave 5, finding 7): on the hosted daemon too a sub-agent's report waits through quiet
+// hours (Busy, nothing stored or sent) and runs once they end; the daemon asks for the wait (main.cpp).
+void caseQuietReports(ndtest::Ctx& c) {
+  std::printf("  (f) E2-Z38: a report waits through quiet hours\n");
+  const std::string dir = ndtest::scratchDir("e2z38quiet");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig::Options opt;
+  opt.dataDir = dir + "/rig";
+  opt.embeddings = false;
+  opt.embedDims = 64;
+  opt.engine = 2;
+  nimbusd::NimbusdRig rig(cfg, opt);
+  Host h(dir);
+  h.jobs = &rig.jobs();
+  bool quiet = true;
+  nimbusd::Engine2Options o = h.options();
+  o.reportsWaitForQuiet = true;
+  o.quietNow = [&quiet] { return quiet; };
+  c.eq(h.start(o), "", "the host starts");
+  const size_t reqs = h.model.requests().size();
+  const agent::plain::Status held = h.host->reportTurn("owner", "Agent night finished: done.");
+  c.ok(held.err == nimbus::orch::tx::Err::Busy, "in quiet hours the report turn waits (Busy)");
+  c.ok(h.model.requests().size() == reqs && h.sent.empty(), "...with no request and nothing sent");
+  quiet = false;
+  h.model.push(sp::say("The night job is done."));
+  const agent::plain::Status ran = h.host->reportTurn("owner", "Agent night finished: done.");
+  c.ok(ran.ok(), "once they end the report runs as its own turn");
+  c.ok(!h.sent.empty() && h.sent.back().text == "The night job is done.", "...and its reply goes out");
+  std::string main;
+  for (const char* path : {"src/main.cpp", "nimbusd/src/main.cpp", "../src/main.cpp"}) {
+    FILE* fp = std::fopen(path, "rb");
+    if (!fp) continue;
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) main.append(buf, n);
+    std::fclose(fp);
+    break;
+  }
+  c.ok(has(main, "o.reportsWaitForQuiet = true;"), "the daemon asks for the wait");
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -295,6 +337,7 @@ int main() {
   caseDeleteBackoff(c);
   casePanels(c);
   caseRulesPage(c);
+  caseQuietReports(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
