@@ -41,15 +41,20 @@ struct CarryReport {
 
 // E2-Z37 (review item 6): the ending of the owner's line, from both counters.
 enum class CarryEnding : uint8_t { None, Own, Newest, Each };
-inline CarryEnding carryEnding(const CarryReport& r) { return r.current ? CarryEnding::Newest : CarryEnding::Own; }
+inline CarryEnding carryEnding(const CarryReport& r) {
+  if (r.current && r.stayed) return CarryEnding::Each;
+  if (r.current) return CarryEnding::Newest;
+  return r.stayed ? CarryEnding::Own : CarryEnding::None;
+}
 
-// One file whole from `from` to `to` (4 KB slices); false on any short read or refused write.
+// One file from `from` to `to` (4 KB slices), from byte `done` on (what an earlier, cut copy already wrote there);
+// false on any short read or refused write, or when `to` does not end at the source's size.
 inline bool carryFile(nimbus::orch::tx::TxFiles& from, nimbus::orch::tx::TxFiles& to, const std::string& src,
-                      const std::string& dst, uint64_t& bytes) {
+                      const std::string& dst, uint64_t& bytes, size_t done = 0) {
   size_t size = 0;
-  if (!from.size(src, size)) return false;
+  if (!from.size(src, size) || done > size) return false;
+  const size_t start = done;
   std::string buf(4096, '\0');
-  size_t done = 0;
   if (size == 0 && !to.writeWhole(dst, std::string())) return false;
   while (done < size) {
     size_t got = 0;
@@ -59,7 +64,7 @@ inline bool carryFile(nimbus::orch::tx::TxFiles& from, nimbus::orch::tx::TxFiles
   }
   size_t back = 0;
   if (!to.size(dst, back) || back != size) return false;
-  bytes += size;
+  bytes += size - start;
   return true;
 }
 
@@ -97,6 +102,11 @@ inline std::vector<std::string> carryChats(const std::vector<std::string>& folde
   return chats;
 }
 
+// The card folder of conversation `n` of `chat`.
+inline std::string conversationDir(const std::string& chat, uint32_t n) {
+  return std::string(nimbus::orch::tx::kTxRoot) + "/" + chat + (n ? "_c" + std::to_string(n) : "");
+}
+
 // The files of `dir` on `card` that a failed copy wrote: removed again, so no partial folder is left for search.
 inline void uncarry(nimbus::orch::tx::TxFiles& card, const std::string& dir, const std::vector<std::string>& files) {
   for (const std::string& f : files) (void)card.remove(dir + "/" + f);
@@ -105,32 +115,188 @@ inline void uncarry(nimbus::orch::tx::TxFiles& card, const std::string& dir, con
 // True when the card's current conversation of `chat` (number `at`) holds anything: the card's own state wins.
 inline bool cardHasConversation(nimbus::orch::tx::TxFiles& card, const std::string& chat, uint32_t at) {
   std::vector<std::string> files;
-  const std::string dir = std::string(nimbus::orch::tx::kTxRoot) + "/" + chat + (at ? "_c" + std::to_string(at) : "");
-  return !folderFiles(card, dir, files) || !files.empty();   // cannot tell: as if it has one (never moved)
+  return !folderFiles(card, conversationDir(chat, at), files) || !files.empty();   // cannot tell: as if it has one
 }
 
-// One flash folder's files to the card's folder `dst`; on a failure the copied ones are removed again.
-inline bool carryFolder(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFiles& card, const std::string& src,
-                        const std::string& dst, const std::vector<std::string>& files, uint64_t& bytes) {
-  std::vector<std::string> done;
-  uint64_t moved = 0;
-  for (const std::string& f : files) {
-    if (!carryFile(flash, card, src + "/" + f, dst + "/" + f, moved)) {
-      done.push_back(f);   // a short write may have left part of it
-      uncarry(card, dst, done);
-      return false;
-    }
-    done.push_back(f);
+// ---- E2-Z37 (review item 5): exactly once, restartable at every step ------------------------------------------
+// The carry knows a copy it made earlier by comparing bytes, pointed at by a marker on the card,
+// /mem/tx/<chat>.carry: "f <flash folder> <n>" is written before a flash folder is copied to the card's number n,
+// "m <from> <to>" before the card's own conversation is copied from number `from` to `to`. A cut leaves the marker,
+// and the next boot looks at that number only: a copy that holds every source file from its first byte (the card's
+// copy may have grown since) is whole and is not copied again; one whose every file is the start of its source is
+// finished from where it stopped; anything else is not the carry's (a /clear took the number since): the marker is
+// stale and a new number is taken. head.json is a cache (rebuilt from the segments; the pins kept in it go with the
+// copy): it is compared by presence and copied again whole. A source file leaves only once the card holds it from
+// its first byte, so nothing is removed that the card does not hold.
+inline std::string carryMarkPath(const std::string& chat) { return std::string(nimbus::orch::tx::kTxRoot) + "/" + chat + ".carry"; }
+inline bool carryCache(const std::string& f) { return f == "head.json" || f == "head.json.tmp"; }
+
+struct CarryMark {
+  char kind = 0;          // 0 none, 'f' a flash folder's copy, 'm' the card's own conversation's move
+  std::string folder;     // 'f': the flash folder
+  uint32_t from = 0, to = 0;
+};
+
+// The marker of `chat`; false: the card cannot tell (a read that failed while the file is there).
+inline bool readCarryMark(nimbus::orch::tx::TxFiles& card, const std::string& chat, CarryMark& m) {
+  m = CarryMark{};
+  char buf[128];
+  size_t got = 0;
+  if (!card.readAt(carryMarkPath(chat), 0, buf, sizeof buf, got)) {
+    std::vector<std::string> names;
+    if (!card.list(nimbus::orch::tx::kTxRoot, names)) return false;
+    return std::find(names.begin(), names.end(), chat + ".carry") == names.end();
   }
-  bytes += moved;
+  const std::string text(buf, got);
+  const size_t a = text.find(' '), b = text.find(' ', a == std::string::npos ? a : a + 1), e = text.find('\n');
+  if (a != 1 || b == std::string::npos || e == std::string::npos || e < b + 2 ||
+      text.find_first_not_of("0123456789", b + 1) != e)
+    return true;   // torn (a cut inside its write, before the step it names began): no marker
+  const std::string mid = text.substr(2, b - 2);
+  const uint32_t n = (uint32_t)std::strtoul(text.c_str() + b + 1, nullptr, 10);
+  if (text[0] == 'f' && !mid.empty()) m.kind = 'f', m.folder = mid, m.to = n;
+  if (text[0] == 'm' && !mid.empty() && mid.find_first_not_of("0123456789") == std::string::npos)
+    m.kind = 'm', m.from = (uint32_t)std::strtoul(mid.c_str(), nullptr, 10), m.to = n;
   return true;
 }
 
-// The flash folder's files removed after the copy: its b/ payloads first, its segments and head after, so a cut
-// never leaves a head-less fragment that a later carry would take for a conversation.
-inline void dropCarried(nimbus::orch::tx::TxFiles& flash, const std::string& dir, std::vector<std::string> files) {
+// 1: the file `big` starts with every byte of `small`; 0: it does not; -1: a read failed.
+inline int startsWith(nimbus::orch::tx::TxFiles& bf, const std::string& big, nimbus::orch::tx::TxFiles& sf,
+                      const std::string& small) {
+  size_t bs = 0, ss = 0;
+  if (!bf.size(big, bs) || !sf.size(small, ss)) return -1;
+  if (ss > bs) return 0;
+  std::string x(2048, '\0'), y(2048, '\0');
+  for (size_t at = 0; at < ss;) {
+    const size_t want = std::min(x.size(), ss - at);
+    size_t gx = 0, gy = 0;
+    if (!sf.readAt(small, at, &x[0], want, gx) || !bf.readAt(big, at, &y[0], want, gy) || gx != want || gy != want)
+      return -1;
+    if (x.compare(0, want, y, 0, want) != 0) return 0;
+    at += want;
+  }
+  return 1;
+}
+
+enum class CopyState : uint8_t { Empty, Whole, Part, Other, Unknown };
+
+// What the folder `dst` holds of the folder `src` (files `files`, not empty): see the block above.
+inline CopyState copyState(nimbus::orch::tx::TxFiles& sf, const std::string& src, const std::vector<std::string>& files,
+                           nimbus::orch::tx::TxFiles& df, const std::string& dst) {
+  std::vector<std::string> have;
+  if (!folderFiles(df, dst, have)) return CopyState::Unknown;
+  if (have.empty()) return CopyState::Empty;
+  auto in = [](const std::vector<std::string>& v, const std::string& f) { return std::find(v.begin(), v.end(), f) != v.end(); };
+  bool whole = true;
+  for (const std::string& f : files) {
+    if (!in(have, f)) {
+      whole = false;
+      break;
+    }
+    if (carryCache(f)) continue;
+    const int s = startsWith(df, dst + "/" + f, sf, src + "/" + f);
+    if (s < 0) return CopyState::Unknown;
+    if (!s) {
+      whole = false;
+      break;
+    }
+  }
+  if (whole) return CopyState::Whole;
+  for (const std::string& f : have) {
+    if (!in(files, f)) return CopyState::Other;
+    if (carryCache(f)) continue;
+    const int s = startsWith(sf, src + "/" + f, df, dst + "/" + f);
+    if (s < 0) return CopyState::Unknown;
+    if (!s) return CopyState::Other;
+  }
+  return CopyState::Part;
+}
+
+// The files of `src` into `dst`, each finished from where the card's copy ends (copyState said Empty or Part); a
+// cache file is copied again whole.
+inline bool copyInto(nimbus::orch::tx::TxFiles& sf, const std::string& src, const std::vector<std::string>& files,
+                     nimbus::orch::tx::TxFiles& df, const std::string& dst, uint64_t& bytes) {
+  for (const std::string& f : files) {
+    const std::string to = dst + "/" + f;
+    size_t have = 0;
+    bool there = df.size(to, have);
+    if (there && carryCache(f)) {
+      if (!df.remove(to)) return false;
+      there = false;
+    }
+    if (!carryFile(sf, df, src + "/" + f, to, bytes, there ? have : 0)) return false;
+  }
+  return true;
+}
+
+// The source folder's files removed once the card holds them: its b/ payloads first, its head last.
+inline bool dropCarried(nimbus::orch::tx::TxFiles& from, const std::string& dir, std::vector<std::string> files) {
   std::stable_partition(files.begin(), files.end(), [](const std::string& f) { return f.rfind("b/", 0) == 0; });
-  for (const std::string& f : files) (void)flash.remove(dir + "/" + f);
+  std::stable_partition(files.begin(), files.end(), [](const std::string& f) { return !carryCache(f); });
+  bool all = true;
+  for (const std::string& f : files) all = from.remove(dir + "/" + f) && all;
+  return all;
+}
+
+// The card's files of conversation `from` that conversation `to` holds from their first byte (a cache: when `to`
+// has one), removed; false when one stays.
+inline bool dropCovered(nimbus::orch::tx::TxFiles& card, const std::string& chat, uint32_t from, uint32_t to) {
+  const std::string a = conversationDir(chat, from), b = conversationDir(chat, to);
+  std::vector<std::string> files, gone;
+  if (!folderFiles(card, a, files)) return false;
+  bool all = true;
+  for (const std::string& f : files) {
+    size_t n = 0;
+    const int s = carryCache(f) ? (card.size(b + "/" + f, n) ? 1 : -1) : startsWith(card, b + "/" + f, card, a + "/" + f);
+    if (s == 1) gone.push_back(f);
+    else all = false;
+  }
+  return dropCarried(card, a, gone) && all;
+}
+
+// True when conversation n+1 of `chat` holds anything (a carried one above n); a failed read counts as yes.
+inline bool usedAbove(nimbus::orch::tx::TxFiles& card, const std::string& chat, uint32_t n) {
+  std::vector<std::string> files;
+  return !folderFiles(card, conversationDir(chat, n + 1), files) || !files.empty();
+}
+
+// Item 4 (ruling 133 item 4): the card's own conversation `at` (> 0) goes above every carried one, so they are
+// earlier conversations search reaches: copied to `to`, the number moved to it, then the old copy removed (each
+// file once the new folder holds it), the marker last. Resumed from a marker "m from to" a cut left (`at` is the
+// card's number now; set to `to` once that is stored). False: a step failed, the marker stays for the next boot.
+inline bool finishMove(nimbus::orch::tx::TxFiles& card, const std::string& chat, uint32_t from, uint32_t to,
+                       uint32_t& at, uint64_t& bytes) {
+  const std::string a = conversationDir(chat, from), b = conversationDir(chat, to);
+  std::vector<std::string> files;
+  if (!folderFiles(card, a, files)) return false;
+  if (!files.empty()) {
+    const CopyState c = copyState(card, a, files, card, b);
+    if (c == CopyState::Unknown) return false;
+    if (at == from && c != CopyState::Other) {   // the number has not moved: finish the copy, move it, drop the old
+      if (c != CopyState::Whole && !copyInto(card, a, files, card, b, bytes)) return false;
+      if (!storeGeneration(card, chat, to)) return false;
+      at = to;
+      if (!dropCovered(card, chat, from, to)) return false;
+    } else if (c == CopyState::Whole) {   // moved: the old copy's files leave
+      if (!dropCovered(card, chat, from, to)) return false;
+    } else if (at != from && at != to && c == CopyState::Part) {   // a /clear moved on before the copy was whole
+      std::vector<std::string> part;
+      if (!folderFiles(card, b, part)) return false;
+      uncarry(card, b, part);
+    }   // anything else holds nothing of the move (a stale marker)
+  }
+  (void)card.remove(carryMarkPath(chat));
+  return true;
+}
+
+// The first number above `from` that is free with nothing used right above it (above every carried one).
+inline bool topFree(nimbus::orch::tx::TxFiles& card, const std::string& chat, uint32_t from, uint32_t& out) {
+  for (int i = 0; i < 8; ++i) {
+    if (!freeGeneration(card, chat, from, out)) return false;
+    if (!usedAbove(card, chat, out)) return true;
+    from = out + 1;
+  }
+  return false;
 }
 
 // One chat's flash conversations to the card (see the header). Returns false when one stays on flash.
@@ -142,37 +308,95 @@ inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFile
     if (folderNumber(chat, f, n)) mine.emplace_back(n, f);
   }
   std::sort(mine.begin(), mine.end());
-  uint32_t at = 0;
-  if (readGeneration(card, chat, at) == GenRead::Unknown) return r.kept += (uint32_t)mine.size(), false;
-  const bool cardOwn = cardHasConversation(card, chat, at);   // read once, before anything is copied
   const std::string root = std::string(nimbus::orch::tx::kTxRoot) + "/";
-  uint32_t cursor = at, last = 0;
+  std::vector<std::vector<std::string>> lists;   // each flash folder's files, in number order
+  for (const auto& m : mine) {
+    lists.emplace_back();
+    if (!folderFiles(flash, root + m.second, lists.back())) {
+      lists.pop_back();
+      break;
+    }
+  }
+  auto keptFrom = [&](size_t i) {
+    uint32_t k = (uint32_t)(mine.size() - lists.size());
+    for (; i < lists.size(); ++i) k += !lists[i].empty();
+    return k;
+  };
+  uint32_t at = 0;
+  CarryMark mark;
+  if (readGeneration(card, chat, at) == GenRead::Unknown || !readCarryMark(card, chat, mark))
+    return r.kept += keptFrom(0), false;
+  if (mark.kind == 'm') {   // a move a cut left: finished first
+    if (!finishMove(card, chat, mark.from, mark.to, at, r.bytes)) return r.kept += keptFrom(0), false;
+    mark = CarryMark{};
+  }
+  const bool cardOwn = cardHasConversation(card, chat, at);   // read once, before anything is copied
+  size_t newest = lists.size();
+  for (size_t j = 0; j < lists.size(); ++j)
+    if (!lists[j].empty()) newest = j;
+  uint32_t cursor = at, carried = 0;
+  bool current = false, dropped = true;
   size_t i = 0;
-  for (; i < mine.size(); ++i) {
-    std::vector<std::string> files;
-    uint32_t next = 0;
-    const std::string src = root + mine[i].second;
-    if (!folderFiles(flash, src, files)) break;
+  for (; i < lists.size(); ++i) {
+    const std::vector<std::string>& files = lists[i];
     if (files.empty()) continue;   // nothing stored there (carried before, or never written)
-    if (!freeGeneration(card, chat, cursor, next)) break;
-    if (!carryFolder(flash, card, src, root + chat + "_c" + std::to_string(next), files, r.bytes)) break;
-    cursor = last = next;
+    const std::string src = root + mine[i].second;
+    uint32_t n = 0;
+    CopyState c = CopyState::Empty;
+    if (mark.kind == 'f' && mark.folder == mine[i].second) {   // this folder's copy a cut left
+      c = copyState(flash, src, files, card, conversationDir(chat, mark.to));
+      if (c == CopyState::Unknown) break;
+      if (c != CopyState::Other) n = mark.to;
+    }
+    if (!n) {
+      c = CopyState::Empty;
+      if (!freeGeneration(card, chat, cursor, n) ||
+          !card.writeWhole(carryMarkPath(chat), "f " + mine[i].second + " " + std::to_string(n) + "\n"))
+        break;
+      mark.kind = 'f', mark.folder = mine[i].second, mark.to = n;
+    }
+    const std::string dst = conversationDir(chat, n);
+    if (c != CopyState::Whole && !copyInto(flash, src, files, card, dst, r.bytes)) {
+      if (n != at) uncarry(card, dst, files);
+      break;
+    }
+    // The card had none of its own: the newest becomes current, its number stored BEFORE its flash copy leaves
+    // (a refused number keeps the flash copy and the owner gets the kept line).
+    if (!cardOwn && i == newest) {
+      if (!storeGeneration(card, chat, n)) {
+        if (c != CopyState::Whole) uncarry(card, dst, files);
+        break;
+      }
+      at = n;
+    }
+    current = current || n == at;
+    cursor = std::max(cursor, n);
+    ++carried;
     ++r.conversations;
-    dropCarried(flash, src, files);
+    if (!dropCarried(flash, src, files)) {   // the marker still names it: the next boot removes the rest
+      ++i;
+      dropped = false;
+      break;
+    }
   }
-  const bool all = i == mine.size();
-  r.kept += (uint32_t)(mine.size() - i);
-  // Only a card with no conversation of its own takes the newest flash one as current, and only when every
-  // folder is on the card (an interrupted carry never makes an older one current).
-  if (all && !cardOwn && last) {
-    if (!storeGeneration(card, chat, last)) return false;
-    ++r.current;
+  r.kept += keptFrom(i);
+  if (i < lists.size() || lists.size() < mine.size() || !dropped) return false;
+  // Item 4: the card's own conversation goes above the carried ones (number 0 holds the earlier engine's rows and
+  // stays: the carried ones are reached after the next /clear).
+  uint32_t to = 0;
+  bool moving = false;   // its marker is on the card: a failed move is finished at the next boot
+  if (cardOwn && !current && at > 0 && usedAbove(card, chat, at) && topFree(card, chat, cursor, to)) {
+    moving = card.writeWhole(carryMarkPath(chat), "m " + std::to_string(at) + " " + std::to_string(to) + "\n");
+    if (moving) (void)finishMove(card, chat, at, to, at, r.bytes);   // `at` follows the number once stored
   }
-  if (all) {
-    (void)flash.remove(generationPath(chat));
-    (void)flash.remove(generationPath(chat) + ".tmp");
+  if (carried) {
+    if (current) ++r.current;
+    else ++r.stayed, r.unreached += usedAbove(card, chat, at);
   }
-  return all;
+  if (mark.kind == 'f' && !moving) (void)card.remove(carryMarkPath(chat));
+  (void)flash.remove(generationPath(chat));
+  (void)flash.remove(generationPath(chat) + ".tmp");
+  return true;
 }
 
 inline CarryReport carryConversations(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFiles& card,

@@ -593,16 +593,21 @@ static void test_the_flash_conversations_and_notes_are_carried_to_the_card_once(
   const agent::plain::CarryReport r = agent::plain::carryConversations(flash, card, {"web", "web_c1"});
   TEST_ASSERT_EQUAL(2, (int)r.conversations);
   TEST_ASSERT_EQUAL(0, (int)r.kept);
-  TEST_ASSERT_EQUAL_STRING("card line\n", sd.files["/mem/tx/web_c1/seg-000001.jsonl"].c_str());
+  // E2-Z37 (review item 4): the card's own conversation moved above the carried ones (number 4), so they are
+  // earlier conversations search reaches; its old folder is empty.
+  TEST_ASSERT_EQUAL_STRING("card line\n", sd.files["/mem/tx/web_c4/seg-000001.jsonl"].c_str());
+  TEST_ASSERT_FALSE(sd.files.count("/mem/tx/web_c1/seg-000001.jsonl"));
   TEST_ASSERT_EQUAL(5000, (int)sd.files["/mem/tx/web_c2/seg-000001.jsonl"].size());
   TEST_ASSERT_EQUAL_STRING("bulk", sd.files["/mem/tx/web_c2/b/4.txb"].c_str());
   TEST_ASSERT_EQUAL_STRING("flash newest\n", sd.files["/mem/tx/web_c3/seg-000001.jsonl"].c_str());
   uint32_t g = 0;
   TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
   // E2-Z24 (ruling 133 item 4 as written): the card had a conversation of its own (web_c1): it stays current;
-  // the flash ones are earlier conversations search reaches (red before: the number moved to 3).
-  TEST_ASSERT_EQUAL(1, (int)g);
+  // the flash ones are earlier conversations search reaches (E2-Z37: it goes on at number 4, above them).
+  TEST_ASSERT_EQUAL(4, (int)g);
   TEST_ASSERT_EQUAL(0, (int)r.current);
+  TEST_ASSERT_EQUAL(1, (int)r.stayed);
+  TEST_ASSERT_EQUAL(0, (int)r.unreached);
   TEST_ASSERT_FALSE(flashCard.files.count("/mem/tx/web/seg-000001.jsonl"));   // carried, then removed
   // Once: a second run finds nothing left to carry.
   TEST_ASSERT_EQUAL(0, (int)agent::plain::carryConversations(flash, card, {"web", "web_c1"}).conversations);
@@ -653,13 +658,15 @@ static void test_a_cut_carry_leaves_no_partial_folder_and_never_puts_an_old_conv
   TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
   TEST_ASSERT_EQUAL(5, (int)g);
   TEST_ASSERT_TRUE(flashCard.files.count("/mem/tx/web/seg-000001.jsonl") == 1);   // still on flash, whole
-  // The retry: both go, in order, as earlier conversations; the card's conversation stays current.
+  // The retry: both go, in order, as earlier conversations; the card's conversation stays current (E2-Z37: moved
+  // above them, to number 8).
   sd.failAppend.clear();
   TEST_ASSERT_EQUAL(2, (int)agent::plain::carryConversations(flash, card, {"web", "web_c1"}).conversations);
   TEST_ASSERT_EQUAL_STRING("before the clear\n", sd.files["/mem/tx/web_c6/seg-000001.jsonl"].c_str());
   TEST_ASSERT_EQUAL_STRING("live on flash\n", sd.files["/mem/tx/web_c7/seg-000001.jsonl"].c_str());
   TEST_ASSERT_TRUE(agent::plain::readGeneration(card, "web", g) == agent::plain::GenRead::Value);
-  TEST_ASSERT_EQUAL(5, (int)g);
+  TEST_ASSERT_EQUAL(8, (int)g);
+  TEST_ASSERT_EQUAL_STRING("card's own\n", sd.files["/mem/tx/web_c8/seg-000001.jsonl"].c_str());
 }
 
 // E2-Z27 (with E2-Z24's carry): the carry at boot can move a chat's current number (a card with no conversation
@@ -863,7 +870,8 @@ void assertTrueLine(World& w, const agent::plain::CarryReport& r, const std::str
       if (f.first <= g && f.second == units().at(unit)) return true;
     return false;
   };
-  TEST_ASSERT_EQUAL_MESSAGE(reached("F0") && reached("F1"), r.unreached == 0, m);
+  // "search reaches them" only when it does; "after the next /clear" is true either way (a /clear goes above all).
+  if (!r.unreached) TEST_ASSERT_TRUE_MESSAGE(reached("F0") && reached("F1"), m);
 }
 
 agent::plain::CarryReport carryCounted(World& w, Steps& s) {
