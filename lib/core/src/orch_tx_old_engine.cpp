@@ -249,6 +249,13 @@ std::string EpisodicRowSource::page(const std::string& cursor, uint64_t after, u
 
 Status EpisodicRowSource::newest(uint64_t& id) {
   id = 0;
+  // Lane E2-Z48: a trailing run of untagged owner photo rows has no deciding row after it yet (the photo turn's own
+  // intake, before its "e2" row): the newest row accounted for stays below it, so the next start decides those rows.
+  std::map<uint64_t, bool> seen;   // id -> an untagged owner photo row
+  const auto note = [&seen](const EpisodicMessage& m) {
+    const DayRow r = dayRowOf(m);
+    seen[r.id] = untaggedPhoto(r);
+  };
   // The store's newest-first page is a starting point only: after a restart its RAM ring is in
   // arrival order, not id order (rows stored before the clock was set come back out of place), so
   // the forward query then walks from the largest id seen to the real end.
@@ -257,7 +264,10 @@ Status EpisodicRowSource::newest(uint64_t& id) {
     q.sessionId = sid_;
     q.limit = (int)kRowPage;
     EpiQueryInfo info;
-    for (const EpisodicMessage& m : query_(q, info)) id = std::max(id, rowIdNumber(m.id));
+    for (const EpisodicMessage& m : query_(q, info)) {
+      id = std::max(id, rowIdNumber(m.id));
+      note(m);
+    }
     ++queries_;
   }
   std::string cursor = rowIdString(id);
@@ -269,8 +279,15 @@ Status EpisodicRowSource::newest(uint64_t& id) {
       cursor = rowIdString(id);
       continue;
     }
-    for (const EpisodicMessage& m : rows) id = std::max(id, rowIdNumber(m.id));
-    if (!info.newerExists) return Status::success();
+    for (const EpisodicMessage& m : rows) {
+      id = std::max(id, rowIdNumber(m.id));
+      note(m);
+    }
+    if (!info.newerExists) {
+      for (auto it = seen.rbegin(); it != seen.rend() && it->second && it->first == id; ++it)
+        id = std::next(it) == seen.rend() ? it->first - 1 : std::next(it)->first;
+      return Status::success();
+    }
     cursor = nextCursor(info, id);
   }
   return Status::fail(Err::Io, "tx::EpisodicRowSource::newest");

@@ -782,6 +782,30 @@ static void test_z46_a_v520_photo_is_imported_once_and_engine_2s_own_never() {
   TEST_ASSERT_EQUAL(1u, count(dev.lastBody(), "a photo of a blue gate"));
 }
 
+// Lane E2-Z48 (claim 25): the chat's binding boots INSIDE the photo turn (a chat that is not resident): the message's
+// own untagged photo rows are the newest rows and nothing decides them yet. The import stays below them, the turn
+// writes its "e2" rows, and the next start decides them as engine 2's: they are never imported.
+static void test_z48_a_boot_inside_the_photo_turn_does_not_import_its_own_photo_rows() {
+  Device dev;
+  const uint32_t h = kHour0 + 3;
+  dev.old.row("user", orch::MsgKind::Message, "an earlier engine-2 message", h, "from:Owner,e2");
+  dev.old.row("assistant", orch::MsgKind::Message, "Noted.", h, "e2");
+  // The Telegram intake writes the photo rows, then the turn's chatFor boots the binding before its e2 row.
+  dev.old.row("user", orch::MsgKind::Image, "[image 1/2 ref=00000000000000f1] (kept; image.look shows it)", h, "sent:1796108135");
+  dev.old.row("user", orch::MsgKind::Image, "[image 2/2 ref=00000000000000f2] (kept; image.look shows it)", h, "sent:1796108135");
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL(0u, dev.binding->migration().imported);
+  dev.old.row("user", orch::MsgKind::Message, "two jars", h, "from:Owner,e2");   // the turn's own row
+  TEST_ASSERT_TRUE(dev.say("two jars").ok());
+  TEST_ASSERT_FALSE(has(dev.lastBody(), "ref=00000000000000f1"));
+  dev.old.row("assistant", orch::MsgKind::Message, "Two jars.", h, "e2");
+  TEST_ASSERT_TRUE(dev.boot().ok());   // a restart
+  TEST_ASSERT_EQUAL(0u, dev.binding->migration().imported);
+  TEST_ASSERT_TRUE(dev.say("and now?").ok());
+  TEST_ASSERT_FALSE(has(dev.lastBody(), "ref=00000000000000f1"));
+  TEST_ASSERT_FALSE(has(dev.lastBody(), "answered by the earlier engine"));
+}
+
 static void test_a_second_boot_imports_only_what_the_earlier_engine_wrote_since() {
   Device dev;
   seed(dev);
@@ -1359,5 +1383,6 @@ int main(int, char**) {
   RUN_TEST(test_the_pre_v2_export_is_once_across_boots);
   RUN_TEST(test_z46_untagged_photo_rows_answered_by_engine_2_are_engine_2s);
   RUN_TEST(test_z46_a_v520_photo_is_imported_once_and_engine_2s_own_never);
+  RUN_TEST(test_z48_a_boot_inside_the_photo_turn_does_not_import_its_own_photo_rows);
   return UNITY_END();
 }
