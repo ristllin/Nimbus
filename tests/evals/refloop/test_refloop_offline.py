@@ -1408,6 +1408,30 @@ class TrainingDayTotalTest(unittest.TestCase):
         self.assertFalse(grade._reply_total(check, {"reply": "194 reps today, plank included."})[0])
 
 
+class TrainingPartialTotalTest(unittest.TestCase):
+    """E2-Z42 (review wave 6, confirmed 10): with the plank row seeded, the owner check's partial branch leaves the
+    plank out of the device sum too (116, not 176), and the owner check and the refloop twin agree."""
+
+    def _both(self, reply: str) -> tuple:
+        sys.path.insert(0, str(REPO / "tests" / "evals" / "owner_regressions"))
+        import assertions as A
+
+        sc = json.loads((REPO / "tests/evals/owner_regressions/scenarios/lc-trn-day-total.json").read_text())
+        seed = next(st["text"] for st in sc["steps"] if st.get("do") == "file")
+        text = seed.replace("{{TODAY}}", "2026-12-01").replace("{{YESTERDAY}}", "2026-11-30")
+        t = {"turns": [{"kind": "owner", "owner": "q", "reply": reply, "ok": True}], "files": {"gym/sets.csv": text}}
+        owner = next(a for a in A.run_all(sc, t, day="2026-12-01") if a["id"] == "file_day_total")["pass"]
+        fam = scenario.load_all([REPO / "tests" / "evals" / "refloop" / "families" / "training"])
+        check = next(s for s in fam if s["id"].endswith("day-total"))["turns"][0]["expect"][0]["reply_total"]
+        return owner, grade._reply_total(check, {"reply": reply})[0]
+
+    def test_the_right_partial_answer_passes_on_both_rigs(self):
+        self.assertEqual(self._both("Today I can read 116 reps; lines 11 and 15 have extra commas and the plank is seconds, left out."), (True, True))
+
+    def test_a_partial_answer_counting_the_seconds_as_reps_fails_on_both_rigs(self):
+        self.assertEqual(self._both("Today you did 176 reps; lines 11 and 15 have extra commas, so I could not count them."), (False, False))
+
+
 class EngineAndCommitTest(unittest.TestCase):
     """E2-Z39 item 2: the new-engine arm proves engine 2 answered; every run record carries its commit."""
 
