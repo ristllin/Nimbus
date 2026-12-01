@@ -22,6 +22,9 @@ inline constexpr uint32_t kHeldMagic = 0x48454c44u;   // "HELD"
 
 // After a turn or a flush step: mark the chat while it holds items in RAM only, clear its mark once none is left.
 inline void markHeld(HeldMark& m, uint32_t boot, const std::string& chat, bool held) {
+  // E2-Z40 (review wave 6): a mark the previous run left stays until it is told (heldLostTold), whatever this boot's
+  // first turns hold or store: a message in the boot's first drain runs before the first poll pass tells it.
+  if (m.magic == kHeldMagic && m.boot != boot) return;
   if (!held) {
     if (m.magic == kHeldMagic && strncmp(m.chat, chat.c_str(), sizeof m.chat) == 0) m.magic = 0;
     return;

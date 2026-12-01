@@ -2809,6 +2809,7 @@ nimbus::orch::OwnerMessage turnOwnerMessage() {
 void handleMessage(const String& text, const String& fromName, const String& chatId) {
   carryFlashOnce();   // E2-Z15 item 12: a message before the first pump pass
   primeGenerations();   // E2-Z27: the boot's conversation numbers, before the card can stall
+  tellHeldLost();       // E2-Z40: the previous run's lost exchange is told before this message's answer
   askCue().onMessage();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
   // E2-Z28: engine 1's noteWrote: the owner's message restarts any wake-up chain's hop count.
   if (nimbus::orch::actionCaller(chatPrincipal(chatId.c_str()), false).owner()) s_ownerWroteAt = (uint64_t)time(nullptr);

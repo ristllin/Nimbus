@@ -53,9 +53,27 @@ static void test_a_mark_the_previous_run_left_is_told_once() {
   TEST_ASSERT_EQUAL(1, next);
 }
 
+// E2-Z40 (review wave 6, confirmed 2): the previous run's mark is not overwritten, nor cleared, by this boot's first
+// turns before it is told (a message in the first drain runs before the first poll pass tells it).
+static void test_the_previous_runs_mark_survives_this_boots_first_turns_until_told() {
+  plain::HeldMark m;
+  std::memset(&m, 0, sizeof m);
+  plain::markHeld(m, 1, "A", true);    // run 1: A's turn held, then a restart
+  plain::markHeld(m, 2, "B", true);    // run 2, first drain: another chat's turn is held
+  plain::markHeld(m, 2, "A", false);   // and A's first turn stored fine
+  bool told = false;
+  TEST_ASSERT_EQUAL_STRING("A", plain::heldLostDue(m, 2, told).c_str());
+  told = true;
+  plain::heldLostTold(m, 2);
+  plain::markHeld(m, 2, "B", true);   // after the line, this boot's own mark is set as before
+  TEST_ASSERT_TRUE(m.magic == plain::kHeldMagic && m.boot == 2 && std::string(m.chat) == "B");
+  TEST_ASSERT_TRUE(plain::heldLostDue(m, 2, false).empty());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_mark_this_boot_set_is_never_told_on_any_pass);
   RUN_TEST(test_a_mark_the_previous_run_left_is_told_once);
+  RUN_TEST(test_the_previous_runs_mark_survives_this_boots_first_turns_until_told);
   return UNITY_END();
 }
