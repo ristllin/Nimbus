@@ -5,7 +5,10 @@
 
 #include <ArduinoJson.h>
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 #include "nimbus/orch/path_rules.h"   // storePathFor: a path target in the store's own form (E2-Z36)
+#define NIMBUS_TRUTH_STORE_PATHS 1   // engine 2 and the host builds link the store's path rules
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -287,12 +290,17 @@ namespace {
 // E2-Z36 item 1: a file target as the store keeps it, so one file under two spellings is one target: leading '/'
 // dropped, storePathFor's two segments (its character folding), ASCII lower case (the store's folded lookup). The
 // raw text when the store would refuse the path.
+// An engine-1 device image does not link the store's path rules (orch_path_rules.cpp is engine 2's): there the
+// leading '/' is dropped and the case folded, which is the store's own lookup for engine 1's paths.
 std::string canonicalPath(std::string p) {
   size_t i = 0;
   while (i < p.size() && p[i] == '/') ++i;
-  const StorePath sp = storePathFor(std::string_view(p).substr(i));
+  std::string t = p.substr(i);
+#ifdef NIMBUS_TRUTH_STORE_PATHS
+  const StorePath sp = storePathFor(t);
   if (!sp.ok()) return p;
-  std::string t = sp.str();
+  t = sp.str();
+#endif
   for (char& c : t) c = (char)std::tolower((unsigned char)c);
   return t;
 }
