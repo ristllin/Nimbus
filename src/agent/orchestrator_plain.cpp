@@ -201,12 +201,18 @@ constexpr const char* kFlashTierFullLine =   // PC-0462
     "removed, and the history you can search is shorter. A memory card keeps more from the time it is fitted.";
 // PC-0465 (ruling 133 item 4): what went to the card at the first boot where it is in use. PC-0494, PC-0495
 // (E2-Z24): true for both cases of the ruling: the conversation already on the card goes on, or, where the card
-// had none, the newest one from internal memory does; true after a no-card boot too ("is in use").
+// had none, the newest one from internal memory does; true after a no-card boot too ("is in use"). E2-Z37: search
+// reaches the carried ones only when they are below the current one (PC-0535: a current conversation that is the
+// chat's first, or a move that failed, says when); the ending is chosen from both counters (PC-0536: chats of
+// both kinds; none when no conversation was carried).
 constexpr const char* kFlashCarriedLine =
     "The memory card is in use: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
-    "now on it, and search reaches them. %s";
-constexpr const char* kFlashCarriedOwn = "The conversation already on the card goes on.";
-constexpr const char* kFlashCarriedNewest = "The card had none of its own, so the newest goes on.";
+    "now on it%s%s";
+constexpr const char* kFlashCarriedReach = ", and search reaches them.";
+constexpr const char* kFlashCarriedLater = "; search reaches them after the next /clear.";
+constexpr const char* kFlashCarriedOwn = " The conversation already on the card goes on.";
+constexpr const char* kFlashCarriedNewest = " The card had none of its own, so the newest goes on.";
+constexpr const char* kFlashCarriedEach = " Each chat goes on with its own current conversation.";
 constexpr const char* kFlashCarryKeptLine =
     "The memory card answers again, but %u conversation(s) kept in internal memory could not be copied to it yet; "
     "they stay there and the device tries again at the next restart.";
@@ -1649,6 +1655,15 @@ void takeModelNoticeFor(const String& chatId) {
 // E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers, the conversations and the members'
 // notes the flash tier kept go to the card once (plain/flash_carry.h), before any chat boots on the card, with one
 // line to the owner. Held routine notes on flash go by loadOutboxes (E2-Z12). tg_poll only.
+const char* carryEndingText(plain::CarryEnding e) {
+  switch (e) {
+    case plain::CarryEnding::Own: return kFlashCarriedOwn;
+    case plain::CarryEnding::Newest: return kFlashCarriedNewest;
+    case plain::CarryEnding::Each: return kFlashCarriedEach;
+    default: return "";
+  }
+}
+
 void carryFlashOnce() {
   static bool done = false;
   if (done || !s_begun) return;
@@ -1663,13 +1678,14 @@ void carryFlashOnce() {
     r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);
   }
   s_gens.clear();   // the card's numbers moved: read again (primeGenerations, after the carry)
-  alogf("e2: flash carried to the card: conversations=%u current=%u kept=%u bytes=%u notes=%u",
-        (unsigned)r.conversations, (unsigned)r.current, (unsigned)r.kept, (unsigned)r.bytes, (unsigned)notesCarried);
+  alogf("e2: flash carried to the card: conversations=%u current=%u stayed=%u unreached=%u kept=%u bytes=%u notes=%u",
+        (unsigned)r.conversations, (unsigned)r.current, (unsigned)r.stayed, (unsigned)r.unreached, (unsigned)r.kept,
+        (unsigned)r.bytes, (unsigned)notesCarried);
   const String owner = telegram::ownerChat();
   char line[300];
   if (r.kept) snprintf(line, sizeof line, kFlashCarryKeptLine, (unsigned)r.kept);
   else snprintf(line, sizeof line, kFlashCarriedLine, (unsigned)r.conversations, (unsigned)notesCarried,
-                r.current ? kFlashCarriedNewest : kFlashCarriedOwn);
+                r.unreached ? kFlashCarriedLater : kFlashCarriedReach, carryEndingText(plain::carryEnding(r)));
   if (r.kept || r.conversations || notesCarried) (void)sayInstead(owner.length() ? owner : String("web"), line);
 }
 
