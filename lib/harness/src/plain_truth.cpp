@@ -292,12 +292,12 @@ class Binding {
     t.nowEpoch = nowEpoch_ = d_.now ? d_.now() : (int64_t)turn.startedAt;
     t.utcOffsetSec = read.tzMinutes * 60;
     noted_ = 0;
-    changedOk_ = false;
+    landed_.clear();
     for (const Receipt& r : read.receipts) noted_ += r.turn == turn.turn;
     for (const Receipt& r : read.receipts) {
       if (r.turn != turn.turn) continue;
       t.now.push_back(effect(r));
-      changedOk_ = changedOk_ || (t.now.back().ok && t.now.back().kind != truth::Kind::Read);   // E2-Z30
+      if (t.now.back().ok && t.now.back().kind != truth::Kind::Read) landed_.push_back(t.now.back());   // E2-Z36
     }
     t.ringKnown = recent(turn.turn, read, t.recent);
     report_.ringKnown = t.ringKnown;
@@ -373,16 +373,34 @@ class Binding {
     report_.first = o.first;
     report_.retried = o.retried;
     report_.shadowDue = o.shadowDue;
-    std::string line = o.status;
-    // E2-Z30: a flag the receipts do not support is overruled (a write landed this turn: the reply goes out as
-    // written); a flag on a turn that changed nothing gets the one true line, after the reply, which is kept whole.
-    if (line.empty() && o.first == truth::Verdict::Yes && !changedOk_) line = texts::device_notes::kNothingSaved;
+    // E2-Z30, E2-Z36: a flagged reply goes out whole; no failed write explains the flag, so one true line follows
+    // it: what did land this turn and that nothing else was saved (or that nothing was), at its own low rank so a
+    // cut, limit, storage or memory line set first is kept. A reply the probe did not flag gets no line.
+    const bool flagged = o.status.empty() && o.first == truth::Verdict::Yes;
+    const std::string line = flagged ? savedLine() : o.status;
     report_.receipt = !line.empty() && out;
     if (out && !line.empty()) {
-      out->status = StatusLine::FailedWrite;
+      out->status = flagged ? StatusLine::NothingSaved : StatusLine::FailedWrite;
       out->statusText = line;
     }
     if (o.shadowDue) queueShadow(o, reply);
+  }
+
+  // E2-Z36: "Note: nothing was saved this turn." or "Note: only <tool>: <receipt>; ... was saved this turn."
+  static constexpr size_t kLandedShown = 3, kLandedBytes = 80;
+  std::string savedLine() const {
+    namespace dn = texts::device_notes;
+    std::string what;
+    for (size_t i = 0; i < landed_.size() && i < kLandedShown; ++i) {
+      std::string one = landed_[i].tool + dn::kReasonSep + landed_[i].receipt;
+      if (one.size() > kLandedBytes) {
+        size_t n = kLandedBytes;
+        while (n > 0 && (static_cast<unsigned char>(one[n]) & 0xC0) == 0x80) n--;
+        one.resize(n);
+      }
+      what += (what.empty() ? "" : "; ") + one;
+    }
+    return std::string(dn::kNotePrefix) + (what.empty() ? std::string(dn::kNothing) : dn::kOnly + what) + dn::kSavedThisTurn;
   }
 
   void queueShadow(const truth::Outcome&, const std::string& reply) {
@@ -442,7 +460,7 @@ class Binding {
   int64_t nowEpoch_ = 0;
   size_t noted_ = 0;
   bool open_ = false, finished_ = false, opened_ = false;
-  bool changedOk_ = false;   // E2-Z30: a write of this turn landed (its receipt says so)
+  std::vector<truth::TurnEffect> landed_;   // E2-Z36: this turn's writes that landed (their receipts say so)
   // The recent receipts kept across turns (they stay after compaction takes them from the arena).
   std::vector<Receipt> kept_;
   uint64_t firstFrom_ = 0;

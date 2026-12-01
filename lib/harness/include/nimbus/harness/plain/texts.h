@@ -374,7 +374,12 @@ inline constexpr char kRoutineNote[] = "[routine ";
 
 // E2-Z30 (PC-0507): the truth check's probe flagged a reply on a turn that changed nothing: the reply goes out as
 // written and this line follows it (no restating round: its answer replaced a right reply in the run of 1 Dec).
-inline constexpr char kNothingSaved[] = "Note: nothing was saved this turn.";
+// E2-Z36 (PC-0530): with a write that did land, the same line names it: "Note: only <tool>: <its receipt> was saved
+// this turn." (the reply still goes out whole). Built from the pieces below; kNothingSaved is their join.
+inline constexpr char kNotePrefix[] = "Note: ";
+inline constexpr char kNothing[] = "nothing";
+inline constexpr char kOnly[] = "only ";
+inline constexpr char kSavedThisTurn[] = " was saved this turn.";
 }  // namespace device_notes
 
 // The classes other lanes fill (each starts empty; PRD section 4 ceilings).

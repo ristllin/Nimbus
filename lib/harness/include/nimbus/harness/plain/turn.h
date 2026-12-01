@@ -82,11 +82,13 @@ enum class StatusLine : uint8_t {
   StorageState = 10,
   Stopped = 11,
   ModerationBlock = 12,
+  NothingSaved = 13,   // E2-Z36: the truth check's line on a flagged reply that no failed write explains
 };
 inline constexpr StatusLine kAllStatusLines[] = {
     StatusLine::UpdateNotice,  StatusLine::VoiceHeard,   StatusLine::LimitReached,      StatusLine::CutAnswer,
     StatusLine::ProviderError, StatusLine::CrashNotice,  StatusLine::PausedSpend,       StatusLine::FailedWrite,
     StatusLine::SummarizerTrouble, StatusLine::StorageState, StatusLine::Stopped,       StatusLine::ModerationBlock,
+    StatusLine::NothingSaved,
 };
 inline const char* statusLineSlug(StatusLine s) {
   switch (s) {
@@ -103,6 +105,7 @@ inline const char* statusLineSlug(StatusLine s) {
     case StatusLine::StorageState: return "storage-state";
     case StatusLine::Stopped: return "stopped";
     case StatusLine::ModerationBlock: return "moderation-block";
+    case StatusLine::NothingSaved: return "nothing-saved";
   }
   return "none";
 }

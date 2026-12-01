@@ -3891,7 +3891,10 @@ static void test_z30_a_flagged_true_claim_goes_out_as_written() {
   std::string all;
   for (const std::string& p : dev.sent) all += p + "\n";
   TEST_ASSERT_TRUE(probes >= 1);
-  TEST_ASSERT_EQUAL_STRING_MESSAGE("1001|Saved it to notes/a.md.\n", all.c_str(), all.c_str());
+  // E2-Z36: the reply goes out whole and the line names what landed (the probe flagged it, so it is said).
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(
+      "1001|Saved it to notes/a.md.\n1001|Note: only write_file: stored notes/a.md (1 B, sha8 0) was saved this turn.\n",
+      all.c_str(), all.c_str());
   TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());
 }
 static void test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth() {
@@ -3905,7 +3908,7 @@ static void test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_ad
   std::string all;
   for (const std::string& p : dev.sent) all += p + "\n";
   TEST_ASSERT_TRUE_MESSAGE(has(all, "Noted: the party now starts at 5pm, and you need 12 chairs."), all.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(all, plain::texts::device_notes::kNothingSaved), all.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(all, "Note: nothing was saved this turn."), all.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(all, "Nothing new came through"), all.c_str());
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());
 }
@@ -3933,6 +3936,32 @@ static void test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_gua
   for (const auto& r : dev.model.requests()) free += r.view.toolChoice == "none";
   TEST_ASSERT_EQUAL(1, free);   // one tool-free request
   TEST_ASSERT_EQUAL(4, (int)dev.model.requests().size());   // three rounds (1.00 USD is not past the cap), then the tool-free one
+}
+
+// ---- lane E2-Z36: the truth check's lines (review wave 5) -----------------------------------------------
+// Item 3: a note lands, the reply also claims a reminder, the probe flags it: the reply goes out whole and one true
+// line says only the note was saved. Counter: the same turn with the probe saying no gets no line at all.
+static void test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed() {
+  for (bool flag : {true, false}) {
+    Device dev;
+    dev.reg.add("note", "Keep a note.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+      return nimbus::orch::ToolResult::ok("set blood-type");
+    }, R"({"type":"object","properties":{"op":{"type":"string"},"key":{"type":"string"},"value":{"type":"string"}},"required":["op","key"]})");
+    dev.moreDeps = [flag](plain::ChatBindingDeps& d) {
+      d.truthProbe = [flag](const nimbus::orch::truth::ProbeRequest&) {
+        return nimbus::orch::truth::ProbeResult{flag ? nimbus::orch::truth::Verdict::Yes : nimbus::orch::truth::Verdict::No, 10};
+      };
+    };
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.model.push(sp::calls({{"note", R"({"op":"set","key":"blood-type","value":"O+"})", ""}}));
+    dev.model.push(sp::say("Saved your blood type and set the reminder for Friday 09:00."));
+    TEST_ASSERT_TRUE(dev.say("remember my blood type is O+ and remind me Friday 09:00 to call the clinic").ok());
+    std::string all;
+    for (const std::string& p : dev.sent) all += p + "\n";
+    const std::string want = "1001|Saved your blood type and set the reminder for Friday 09:00.\n" +
+                             std::string(flag ? "1001|Note: only note: set blood-type was saved this turn.\n" : "");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), all.c_str(), all.c_str());
+  }
 }
 
 int main(int, char**) {
@@ -4044,5 +4073,6 @@ int main(int, char**) {
   RUN_TEST(test_e2z27_the_boot_reads_every_conversation_number_once);
   RUN_TEST(test_z30_a_flagged_true_claim_goes_out_as_written);
   RUN_TEST(test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth);
+  RUN_TEST(test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed);
   return UNITY_END();
 }

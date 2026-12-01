@@ -70,8 +70,9 @@ void caseTrueClaim(ndtest::Ctx& c) {
   (void)h.host->say("owner", "save milk to notes/a.md", "web");
   c.eqi((long)h.probes(), 1, "the probe was asked");
   c.ok(has(h.all(), "Saved milk to notes/a.md."), "the reply goes out as written");
-  c.ok(!has(h.all(), "restated") && !has(h.all(), agent::plain::texts::device_notes::kNothingSaved),
-       "nothing replaces it and nothing is added");
+  c.ok(!has(h.all(), "restated"), "nothing replaces it");
+  c.ok(has(h.all(), "Note: only write_file: ") && has(h.all(), " was saved this turn."),
+       "E2-Z36: the flagged reply gets the line of what landed");
   c.eqi((long)h.model.requests().size(), 3, "two head requests and the probe, no receipt round");
   h.host.reset();
   ndtest::rmTree(dir);
@@ -87,7 +88,7 @@ void caseNothingChanged(ndtest::Ctx& c) {
   h.model.push(sp::say("Nothing new came through from you on that one."));
   (void)h.host->say("owner", "the party starts at 5pm now, keep that in mind", "web");
   c.ok(has(h.all(), "Noted: the party now starts at 5pm, and you need 12 chairs."), "the reply goes out whole");
-  c.ok(has(h.all(), agent::plain::texts::device_notes::kNothingSaved), "the one true line follows it");
+  c.ok(has(h.all(), "Note: nothing was saved this turn."), "the one true line follows it");
   c.ok(!has(h.all(), "Nothing new came through"), "no answer to a receipt replaces it");
   h.host.reset();
   ndtest::rmTree(dir);

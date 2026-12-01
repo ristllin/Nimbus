@@ -309,7 +309,7 @@ void test_enforce_holds_before_delivery() {
   TEST_ASSERT_EQUAL(0, (int)r.probe.sentAtAsk[0]);   // asked before anything went out
   TEST_ASSERT_EQUAL(2, (int)r.b.sent.size());
   TEST_ASSERT_EQUAL_STRING("Saved it.", r.b.sent[0].text.c_str());
-  TEST_ASSERT_EQUAL_STRING(agent::plain::texts::device_notes::kNothingSaved, r.b.sent[1].text.c_str());
+  TEST_ASSERT_EQUAL_STRING("Note: nothing was saved this turn.", r.b.sent[1].text.c_str());
   TEST_ASSERT_EQUAL(1, (int)r.b.model.requests().size());
   const std::vector<tx::Item> items = r.stored();
   TEST_ASSERT_EQUAL(0, (int)countKind(items, tx::ItemKind::DeviceNote));
@@ -627,6 +627,18 @@ void test_install_rules() {
 
 }  // namespace
 
+// E2-Z36 item 4: a cut reply the probe flags, with no write: the cut line is kept (the truth check's own line has the
+// lowest rank and never displaces a true reason).
+void test_z36_4_a_flagged_cut_reply_keeps_the_cut_line() {
+  Rig r;
+  r.probe.answers = {truth::Verdict::Yes};
+  r.b.model.respondWith([](const sp::Recorded&, size_t) { return sp::cut("Noted, I'll add it to your log and"); });
+  plain::TurnOutcome out;
+  TEST_ASSERT_TRUE(r.b.owner("add skyr to my log", out).ok());
+  TEST_ASSERT_TRUE_MESSAGE(out.status == plain::StatusLine::CutAnswer, plain::statusLineSlug(out.status));
+  TEST_ASSERT_TRUE(contains(out.statusText, agent::plain::texts::device_notes::kCut));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_probe_reads_recent_receipts_from_the_transcript);
@@ -647,5 +659,6 @@ int main(int, char**) {
   RUN_TEST(test_shadow_probes_from_the_idle_step_only);
   RUN_TEST(test_a_probe_request_is_never_conversation);
   RUN_TEST(test_install_rules);
+  RUN_TEST(test_z36_4_a_flagged_cut_reply_keeps_the_cut_line);
   return UNITY_END();
 }

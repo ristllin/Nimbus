@@ -1787,10 +1787,11 @@ class TurnRun {
   static int rank(StatusLine s) {
     switch (s) {
       case StatusLine::None: return 0;
-      case StatusLine::FailedWrite: return 4;
-      case StatusLine::CrashNotice: return 3;
-      case StatusLine::StorageState: return 1;
-      default: return 2;
+      case StatusLine::NothingSaved: return 1;   // E2-Z36: a probe's judgement never displaces a true reason
+      case StatusLine::FailedWrite: return 5;
+      case StatusLine::CrashNotice: return 4;
+      case StatusLine::StorageState: return 2;
+      default: return 3;
     }
   }
   // `stored`: the line as it may be kept or reach a model when it differs from `text` (a provider's
