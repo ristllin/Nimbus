@@ -241,6 +241,15 @@ inline constexpr char kHeldElsewhereLine[] =
 inline constexpr char kHeldWaitingLine[] =
     "This chat cannot start yet: another conversation is kept in memory because the card is not storing it "
     "now. It is stored by itself when the card answers again. Send the message again later.";
+// Lane E2-Z40 (review wave 6, confirmed 1): a stand-in conversation (E2-Z34) whose number the card, now answering,
+// still cannot tell (the number file is there and does not read): the chat's own line names /clear, which stores
+// the held turns as the start of a new conversation; another chat is refused with the second line (PC-0544).
+inline constexpr char kNumberUnreadLine[] =
+    "The number of this chat's conversation could not be read from the card. Send /clear to start a new "
+    "conversation; the earlier ones stay stored on the device.";
+inline constexpr char kHeldNumberUnreadLine[] =
+    "This chat cannot start while another conversation is kept in memory because its number could not be read "
+    "from the card. Send /clear in that chat to store it and go on.";
 inline constexpr char kHeldImportingLine[] =
     "This chat cannot start yet: another conversation is kept in memory until its earlier history is "
     "imported. Send the message again in a minute.";
@@ -489,6 +498,7 @@ class ChatBinding {
   // true cause, never a restart (E2-FIX5, L2).
   const char* elsewhereLine() const {
     if (importStuck()) return kHeldElsewhereLine;
+    if (provisional_ && numberUnread_) return kHeldNumberUnreadLine;   // E2-Z40
     return importPending_ && movedTo_.empty() && cardAnswered_ ? kHeldImportingLine : kHeldWaitingLine;
   }
   // The key storeHeldAs is storing the held turns into ("" before it was asked).
@@ -596,6 +606,8 @@ class ChatBinding {
   // storeHeldAs succeeded: nothing more runs on this binding.
   bool moved() const { return moved_; }
   bool provisional() const { return provisional_; }
+  // E2-Z40: the device says, for a stand-in, whether the card answers yet cannot tell its number (the lines above).
+  void numberUnread(bool on) { numberUnread_ = on && provisional_; }
   // Lane E2-Z34: the number is read now (the card answers). Its own key: the stand-in was right, the turns are
   // stored after the conversation as after any outage (reload). Another key: they are stored there only, as the
   // start of what follows the conversation's own turns, and this binding is done (the caller boots one on `key`).
@@ -866,6 +878,7 @@ class ChatBinding {
   // The owner's line for an unloaded turn, naming the true cause (E2-FIX3, ruling 116).
   const char* unloadedLine() const {
     if (importStuck()) return kImportStuckLine;
+    if (provisional_ && numberUnread_) return kNumberUnreadLine;   // E2-Z40: the card is back, the number is not
     return importPending_ && cardAnswered_ ? kImportPendingLine : kNotLoadedLine;
   }
   // Every binding boot needs is there.
@@ -1469,6 +1482,7 @@ class ChatBinding {
   bool cardAnswered_ = false;   // the card listed /mem/tx after the import's last failure
   std::string movedTo_;         // storeHeldAs's key: the held turns go there only
   bool provisional_ = false;    // E2-Z34: the key stands in; nothing is stored before attach()
+  bool numberUnread_ = false;   // E2-Z40: the card answers and still cannot tell this stand-in's number
   bool moved_ = false;          // storeHeldAs succeeded: the binding is done
   uint32_t migrationMs_ = 0;
   Status migrationStatus_;

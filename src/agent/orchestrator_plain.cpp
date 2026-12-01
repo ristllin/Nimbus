@@ -176,9 +176,7 @@ constexpr const char* kNoStartLine = "The new engine could not start for this ch
 constexpr const char* kNoAccessLine =
     "You don't have access to this assistant. Contact the owner if you think this is a mistake.";
 // Lane E2-FIX3 (ruling 116): the true cause and the owner's way out of each refusal below.
-constexpr const char* kNumberUnreadLine =
-    "The number of this chat's conversation could not be read from the card. Send /clear to start a new "
-    "conversation; the earlier ones stay stored on the device.";
+constexpr const char* kNumberUnreadLine = plain::kNumberUnreadLine;   // E2-Z40: one text, the binding's too
 constexpr const char* kClearNotStoredLine =
     "The new conversation was not started: the card did not store it. This conversation goes on; send /clear "
     "again later.";
@@ -750,10 +748,14 @@ bool attachStandIn(const std::string& key);   // E2-Z34, below (the held mark)
 
 // E2-Z34: before a turn of the chat whose resident binding is a stand-in: its number, if the card tells it now,
 // and its held turns stored there (a binding on another key is dropped, and the chat boots on the right one).
+// E2-Z40: whichever chat's message it is (another chat is refused while the stand-in holds turns), and only once the
+// card answers; a number the answering card still cannot tell gives the stand-in its /clear line.
 void attachStandInFor(const String& chatId) {
-  if (!s_chat || !s_chat->provisional() || s_chat->config().chatId != chatId.c_str()) return;
-  const std::string key = txKeyFor(chatId);
-  if (!key.empty()) (void)attachStandIn(key);
+  (void)chatId;
+  if (!s_chat || !s_chat->provisional() || !txdev::cardUsable()) return;
+  const std::string key = txKeyFor(String(s_chat->config().chatId.c_str()));
+  if (key.empty()) s_chat->numberUnread(true);
+  else (void)attachStandIn(key);
 }
 
 plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& head, nimbus::orch::Role role, bool& keep) {
@@ -1161,11 +1163,11 @@ bool attachStandIn(const std::string& key) {
 }
 
 // Between turns, every 5 s while items are held: the card takes them now if it will.
-void flushHeldItems() {
+void flushHeldItems(bool now = false) {
   if (!s_chat || s_inTurn.load(std::memory_order_relaxed)) return;
   plain::PlainEngine* e = s_chat->engine();
   const bool unloaded = s_chat->unloaded();
-  if (!e || (!e->heldItems() && !unloaded) || millis() - s_heldFlushAt < 5000) return;
+  if (!e || (!e->heldItems() && !unloaded) || (!now && millis() - s_heldFlushAt < 5000)) return;
   s_heldFlushAt = millis();
   if (unloaded) {   // E2-Z27: the turns run while the card stalled, stored once it answers, not at the next message
     if (!txdev::cardUsable()) return;
@@ -1174,7 +1176,7 @@ void flushHeldItems() {
       PsramFirstScope psramFirst;
       if (s_chat->provisional()) {   // E2-Z34: the number first, then its conversation
         const std::string key = txKeyFor(String(s_chat->config().chatId.c_str()));
-        if (key.empty()) return;
+        if (key.empty()) return s_chat->numberUnread(true);   // E2-Z40: /clear is the way out (its line)
         if (attachStandIn(key)) return;
       }
       stored = s_chat->reload();
@@ -1897,6 +1899,21 @@ std::string clearedThru(const std::string& chatId) {
   return std::string();
 }
 
+// /clear's new conversation `key` takes the turns held in RAM (E2-FIX3; E2-Z40: a stand-in's too, attach). False:
+// the card refused them: still held, stored in `key` before the next message.
+bool heldIntoNew(plain::ChatBinding& held, bool standIn, const String& chatId, const std::string& key) {
+  if (standIn) {
+    const bool ok = held.attach(key);
+    alogf("e2: /clear %s: the turns held under a stand-in %s %s", chatId.c_str(), ok ? "stored in" : "not yet stored in",
+          key.c_str());
+    return ok;
+  }
+  const plain::Status st = held.storeHeldAs(key);
+  alogf("e2: /clear %s: the turns held in RAM %s %s (%s)", chatId.c_str(), st.ok() ? "stored in" : "not yet stored in",
+        key.c_str(), nimbus::orch::tx::errSlug(st.err));
+  return st.ok();
+}
+
 bool clearChat(const String& chatId, String& why) {
   why = String();
   // E2-STORE with E2-CHAT: a binding whose turns are held only in RAM is never dropped with them
@@ -1904,7 +1921,9 @@ bool clearChat(const String& chatId, String& why) {
   // a history import that cannot finish is all that holds it, /clear stores those turns in the new
   // conversation (the earlier history stays on the card as it is).
   plain::ChatBinding* held = s_chat && s_chat->config().chatId == chatId.c_str() ? s_chat.get() : nullptr;
-  const bool moveHeld = held && !held->reload();
+  // E2-Z40: a stand-in is never refused here: /clear is its way out (its held turns start the new conversation).
+  const bool standIn = held && held->provisional();
+  const bool moveHeld = held && !held->provisional() && !held->reload();
   if (moveHeld && !held->importStuck()) {
     alogf("e2: /clear %s refused: the turns held in RAM are not stored yet", chatId.c_str());
     why = kClearNotStoredLine;
@@ -1920,13 +1939,7 @@ bool clearChat(const String& chatId, String& why) {
   (void)memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message, String(kClearRowText), "",
                                String(kClearRowTags));
   const std::string key = txKeyFor(chatId);
-  bool keepHeld = false;
-  if (moveHeld) {
-    const plain::Status st = held->storeHeldAs(key);
-    keepHeld = !st.ok();   // the card refused the turns: still held, stored in `key` before the next message
-    alogf("e2: /clear %s: the turns held in RAM %s %s (%s)", chatId.c_str(), keepHeld ? "not yet stored in" : "stored in",
-          key.c_str(), nimbus::orch::tx::errSlug(st.err));
-  }
+  const bool keepHeld = (standIn || moveHeld) && !heldIntoNew(*held, standIn, chatId, key);
   if (held && !keepHeld) s_chat.reset();   // the arena goes back first
   alogf("e2: /clear %s: conversation %s", chatId.c_str(), key.c_str());
   s_noStartWhy = nullptr;
@@ -2810,6 +2823,7 @@ void handleMessage(const String& text, const String& fromName, const String& cha
   carryFlashOnce();   // E2-Z15 item 12: a message before the first pump pass
   primeGenerations();   // E2-Z27: the boot's conversation numbers, before the card can stall
   tellHeldLost();       // E2-Z40: the previous run's lost exchange is told before this message's answer
+  if (txdev::cardUsable()) flushHeldItems(/*now=*/true);   // E2-Z40: held turns attached before any refusal is decided
   askCue().onMessage();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
   // E2-Z28: engine 1's noteWrote: the owner's message restarts any wake-up chain's hop count.
   if (nimbus::orch::actionCaller(chatPrincipal(chatId.c_str()), false).owner()) s_ownerWroteAt = (uint64_t)time(nullptr);

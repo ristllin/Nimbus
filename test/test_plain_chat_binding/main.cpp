@@ -4031,7 +4031,7 @@ static void test_e2z34_a_first_message_before_the_number_is_read_is_answered_and
     std::fclose(fp);
   }
   TEST_ASSERT_TRUE(has(src, "cfg.chatKey = txKeyFor(chatId, &cfg.provisional);"));
-  const size_t flush = src.find("void flushHeldItems() {");
+  const size_t flush = src.find("void flushHeldItems(bool now");
   TEST_ASSERT_TRUE(flush != std::string::npos && src.find("if (attachStandIn(key)) return;", flush) < src.find("\n}\n", flush));
   const size_t a = src.find("attachStandInFor(chatId);"), r = src.find("plain::ChatBinding* resident = residentFor(chatId, head, role, keep);");
   TEST_ASSERT_TRUE(a != std::string::npos && r != std::string::npos && a < r);
@@ -4077,6 +4077,81 @@ static void test_e2z34_a_card_that_never_answers_keeps_the_stand_in_turns_in_mem
   dev.model.push(sp::say("Kept."));
   TEST_ASSERT_TRUE(dev.say("turn 3").ok());
   TEST_ASSERT_TRUE(dev.card.files == before);
+  s_busClock = nullptr;
+  nimbus::card::resetForTest();
+}
+
+// E2-Z40 (review wave 6, confirmed 1): a stand-in whose number stays unreadable after the card is back (the .gen is
+// there and does not parse). Its own turns get the line that names /clear, never "until the card is back"; another
+// chat gets a true line; /clear (a fresh number, as the device's advanceGeneration) stores the held turns as the
+// start of the new conversation, and the chat goes on there.
+static void test_e2z40_a_stand_in_whose_number_stays_unreadable_gets_out_with_clear() {
+  nimbus::card::resetForTest();
+  Device dev;
+  s_busClock = &dev.ms;
+  dev.card.viaLatch = true;
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", "1001").ok());   // the card answered at boot
+  dev.binding.reset();
+  nimbus::card::setInject(nimbus::card::Inject::Stall);
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(plain::readGeneration(dev.files, "1001", g) == plain::GenRead::Unknown);   // the latch closes
+  dev.moreCfg = [](plain::ChatBindingConfig& c) { c.provisional = true; };
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", "1001").ok());
+  dev.moreCfg = nullptr;
+  dev.model.push(sp::say("Got it: LARCH-5."));
+  TEST_ASSERT_TRUE(dev.say("the stall code is LARCH-5").ok());
+  // The card answers again, but the number file does not read.
+  nimbus::card::setInject(nimbus::card::Inject::Off);
+  for (int i = 0; i < 200 && !nimbus::card::probeDue(dev.ms); ++i) dev.ms += 500;
+  TEST_ASSERT_TRUE(nimbus::card::beginProbe(dev.ms));
+  TEST_ASSERT_TRUE(dev.card.bus());
+  nimbus::card::endProbe(true, dev.ms);
+  dev.card.dirs.insert("/mem");
+  dev.card.dirs.insert("/mem/tx");
+  dev.card.files["/mem/tx/1001.gen"] = "garbage";
+  TEST_ASSERT_TRUE(plain::readGeneration(dev.files, "1001", g) == plain::GenRead::Unknown);
+  dev.binding->numberUnread(true);   // the device: card usable, number unread
+  dev.sent.clear();
+  dev.model.push(sp::say("Noted."));
+  TEST_ASSERT_TRUE(dev.say("and one more").ok());
+  TEST_ASSERT_EQUAL(0, sentWith(dev.sent, plain::kNotLoadedLine));   // the card is back: never that line
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::kNumberUnreadLine));
+  TEST_ASSERT_EQUAL_STRING(plain::kHeldNumberUnreadLine, dev.binding->elsewhereLine());   // another chat
+  // /clear: a fresh number over the unreadable one, then the held turns go there.
+  uint32_t next = 0;
+  TEST_ASSERT_TRUE(plain::freeGeneration(dev.files, "1001", 0, next));
+  TEST_ASSERT_TRUE(plain::storeGeneration(dev.files, "1001", next));
+  const std::string key = "1001_c" + std::to_string(next);
+  TEST_ASSERT_TRUE(dev.binding->attach(key));
+  TEST_ASSERT_TRUE(dev.binding->moved());
+  std::string seg;
+  for (const auto& kv : dev.card.files)
+    if (kv.first.find("/mem/tx/" + key + "/") == 0) seg += kv.second;
+  TEST_ASSERT_EQUAL(1, count(seg, "the stall code is LARCH-5"));
+  TEST_ASSERT_EQUAL(1, count(seg, "and one more"));
+  dev.binding.reset();   // the device drops the moved binding: another chat can start
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", key).ok());
+  TEST_ASSERT_FALSE(dev.binding->unloaded());
+  dev.model.push(sp::say("LARCH-5."));
+  TEST_ASSERT_TRUE(dev.say("the code?").ok());
+  TEST_ASSERT_EQUAL(1, count(dev.model.last().body, "the stall code is LARCH-5"));
+  // The device takes these paths (source pin): /clear attaches a stand-in, every message first attaches a stand-in
+  // or stores held turns once the card answers, and the stand-in is told its number does not read.
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  const size_t clear = src.find("bool clearChat(const String& chatId, String& why) {");
+  const size_t clearEnd = src.find("\n}\n", clear);
+  TEST_ASSERT_TRUE(src.find("heldIntoNew(*held, standIn, chatId, key)", clear) < clearEnd);
+  TEST_ASSERT_TRUE(has(src, "const bool ok = held.attach(key);"));
+  TEST_ASSERT_TRUE(src.find("!held->provisional() && !held->reload()", clear) < clearEnd);
+  const size_t hm = src.find("void handleMessage(const String& text");
+  TEST_ASSERT_TRUE(src.find("flushHeldItems(/*now=*/true);", hm) < src.find("\n}\n", hm));
+  TEST_ASSERT_TRUE(has(src, "s_chat->numberUnread("));
   s_busClock = nullptr;
   nimbus::card::resetForTest();
 }
@@ -4190,6 +4265,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z27_the_boot_reads_every_conversation_number_once);
   RUN_TEST(test_e2z34_a_first_message_before_the_number_is_read_is_answered_and_stored_where_it_belongs);
   RUN_TEST(test_e2z34_a_card_that_never_answers_keeps_the_stand_in_turns_in_memory_only);
+  RUN_TEST(test_e2z40_a_stand_in_whose_number_stays_unreadable_gets_out_with_clear);
   RUN_TEST(test_z30_a_flagged_true_claim_goes_out_as_written);
   RUN_TEST(test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth);
   RUN_TEST(test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed);
