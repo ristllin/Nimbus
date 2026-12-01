@@ -642,6 +642,23 @@ void test_z36_4_a_flagged_cut_reply_keeps_the_cut_line() {
   TEST_ASSERT_TRUE(out.statusText.find(agent::plain::texts::device_notes::kCut) < out.statusText.find("Note: nothing"));
 }
 
+// E2-Z51 (fix-verify claim 10): a note joined under one reason line is not dropped by a later, higher one. A cut,
+// flagged reply too long for the arena to keep: the cut line takes the note, then the arena refuses the reply and
+// the memory line takes the slot; the note follows the memory line in the same message.
+void test_z51_a_joined_note_survives_a_later_reason_line() {
+  Rig r;
+  r.probe.answers = {truth::Verdict::Yes};
+  r.b.model.respondWith([](const sp::Recorded&, size_t) { return sp::cut("Noted, " + std::string(9000, 'x')); });
+  TEST_ASSERT_TRUE(r.b.boot().ok());
+  TEST_ASSERT_TRUE(r.b.arena->init(6 * 1024, alloc, release).ok());
+  plain::TurnOutcome out;
+  (void)r.b.owner("add skyr to my log", out);
+  std::string all;
+  for (const auto& m : r.b.sent) all += m.text + "|";
+  const std::string joined = std::string(agent::plain::texts::device_notes::kNoMemory) + "\nNote: nothing was saved this turn.";
+  TEST_ASSERT_TRUE_MESSAGE(contains(all, joined), all.c_str());   // one message, the memory line first
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_probe_reads_recent_receipts_from_the_transcript);
@@ -662,6 +679,7 @@ int main(int, char**) {
   RUN_TEST(test_shadow_probes_from_the_idle_step_only);
   RUN_TEST(test_a_probe_request_is_never_conversation);
   RUN_TEST(test_install_rules);
+  RUN_TEST(test_z51_a_joined_note_survives_a_later_reason_line);
   RUN_TEST(test_z36_4_a_flagged_cut_reply_keeps_the_cut_line);
   return UNITY_END();
 }

@@ -4275,6 +4275,30 @@ static void test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear
   TEST_ASSERT_TRUE(flushAt < src.find("plain::ChatBinding* held = s_chat", cc));
 }
 
+// ---- lane E2-Z51 (fix-verify claim 11) ---------------------------------------------------------------------
+// The truth note joined under a later reason line keeps its kept form: a fail-over line carrying the provider's own
+// reason, then a flagged reply, then the storage line: the provider's words ride only in the sent line.
+static void test_z51_a_joined_note_keeps_the_providers_reason_out_of_the_kept_line() {
+  Device dev;
+  dev.provider = "openai";
+  dev.fallbacks = {{"anthropic", "claude-haiku-5-5"}};
+  dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.truthProbe = [](const nimbus::orch::truth::ProbeRequest&) {
+      return nimbus::orch::truth::ProbeResult{nimbus::orch::truth::Verdict::Yes, 10};
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot("gpt-5.6-luna").ok());
+  const std::string refusal = R"({"error":{"message":"Your organization is not verified for this model.","type":"invalid_request_error"}})";
+  answerByHost(dev, {{"api.openai.com", sp::httpError(400, refusal)}, {"api.anthropic.com", sp::say("Noted: the party is at 5pm.")}});
+  dev.card.appendsLeft = 0;   // the card refuses the turn: the storage line is due
+  (void)dev.say("the party is at 5pm, keep that");
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusText, "not verified"), dev.out.statusText.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusText, "Note: nothing was saved this turn."), dev.out.statusText.c_str());
+  const std::string kept = dev.out.statusStored.empty() ? dev.out.statusText : dev.out.statusStored;
+  TEST_ASSERT_FALSE_MESSAGE(has(kept, "not verified"), kept.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(kept, "Note: nothing was saved this turn."), kept.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
@@ -4392,5 +4416,6 @@ int main(int, char**) {
   RUN_TEST(test_z43_2_the_line_counts_what_it_does_not_show_and_marks_a_cut);
   RUN_TEST(test_z43_3_a_send_is_not_called_saved);
   RUN_TEST(test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note);
+  RUN_TEST(test_z51_a_joined_note_keeps_the_providers_reason_out_of_the_kept_line);
   return UNITY_END();
 }
