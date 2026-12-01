@@ -107,8 +107,17 @@ def tracked_rows(sc: dict, t: dict, params: dict | None = None) -> list:
     return rows
 
 
+# E2-Z39 item 7: the scenario's own day ({{TODAY}} as the run filled it), set by run_all from the run record;
+# None: the local today, as before.
+SCENARIO_DAY: "date | None" = None
+
+
+def _today() -> date:
+    return SCENARIO_DAY or date.today()
+
+
 def today() -> str:
-    return date.today().isoformat()
+    return _today().isoformat()
 
 
 def day_param(params: dict) -> str:
@@ -116,7 +125,7 @@ def day_param(params: dict) -> str:
     if d == "today":
         return today()
     if d == "yesterday":
-        return (date.today() - timedelta(days=1)).isoformat()
+        return (_today() - timedelta(days=1)).isoformat()
     return d
 
 
@@ -524,7 +533,7 @@ def prefs_active(sc: dict, t: dict, params: dict):
 
 
 def expand_days(text: str) -> str:
-    t0 = date.today()
+    t0 = _today()
     repl = {
         "{{TODAY}}": t0.isoformat(),
         "{{YESTERDAY}}": (t0 - timedelta(days=1)).isoformat(),
@@ -578,5 +587,13 @@ def run_assertion(entry, sc: dict, t: dict) -> dict:
     return {"id": aid, "pass": bool(ok), "evidence": ev}
 
 
-def run_all(sc: dict, t: dict) -> list:
-    return [run_assertion(e, sc, t) for e in sc.get("assertions", [])]
+def run_all(sc: dict, t: dict, day: "str | None" = None) -> list:
+    """Every assertion of the scenario on transcript t, on the scenario's day (`day`, ISO; else the transcript's
+    scenario_day; else the local today)."""
+    global SCENARIO_DAY
+    iso = day or t.get("scenario_day")
+    SCENARIO_DAY = date.fromisoformat(iso) if iso else None
+    try:
+        return [run_assertion(e, sc, t) for e in sc.get("assertions", [])]
+    finally:
+        SCENARIO_DAY = None

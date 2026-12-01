@@ -124,13 +124,26 @@ def battery_text(path: str = DATA) -> str:
 
 
 def main(argv: "list[str] | None" = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="engine-2 release gate data check")
+    ap.add_argument("--candidate", help="also count the engine-2 owner-regression run's records by commit (E2-Z39)")
+    ap.add_argument("--commit", help="with --candidate: refuse every record not built from this commit")
+    args = ap.parse_args(argv)
+    commit_errs = []
+    if args.candidate:
+        import check_owner_regressions as cor
+
+        lines, commit_errs = cor.commit_lines(args.candidate, 2, args.commit)
+        for line in lines:
+            print(f"[e2-gate] {line}")
     try:
         with open(DATA, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
         print(f"E2 GATE RED: cannot read {DATA}: {e}")
         return 1
-    errs = problems(data)
+    errs = problems(data) + commit_errs
     for e in errs:
         print(f"[e2-gate] FAIL: {e}")
     print("E2 GATE RED" if errs else "E2 GATE GREEN")

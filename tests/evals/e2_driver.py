@@ -85,13 +85,11 @@ def fresh_data(work: Path) -> Path:
 
 
 def check_engine(state: dict) -> dict:
-    """Lane E2-Z26 (review item 17): the daemon says which engine answers. A start engine 2 turned down runs
-    engine 1 (main.cpp refuseEngine2); such a run is never graded as engine 2."""
-    if state.get("engine2Refused"):
-        raise RuntimeError(f"engine 2 refused to start: {state['engine2Refused']}")
-    if state.get("engine") != 2 or not state.get("fw"):
-        raise RuntimeError(f"the daemon runs engine {state.get('engine')!r} (fw {state.get('fw')!r}), not engine 2")
-    return state
+    """Lane E2-Z26 (review item 17): the daemon says which engine answers. The check lives in nimbusd_ctl
+    (check_engine2) since E2-Z39, so the refloop arms make the same one."""
+    from rigcheck import check_engine2
+
+    return check_engine2(state)
 
 
 def running_day(epoch: float) -> str:
@@ -110,21 +108,42 @@ def scenario_epoch(sc: dict, now_epoch: int):
     )
 
 
-def set_clock(sc: dict, d):
-    """Lane E2-Z26 (review item 18): engine 2 runs at the scenario's time, as hon_driver's clock does. The test
-    clock never goes back: a time already past on the same running day runs now; one past on another running
-    day (a run between midnight and the day start) is blocked, never graded on the wrong day."""
+def scenario_moment(sc: dict, now_epoch: float):
+    """Lane E2-Z39 item 7: the moment a scenario runs at: its clock's HH:MM on today's calendar day (RIG_TZ), or on
+    the next day when that is not ahead of now, so every clock can only move forward to it, on any day and hour.
+    None when the scenario names no time. Its day tokens ({{TODAY}} and the rest) are that moment's calendar day
+    (scenario_day), the same day hon_driver's logDayOf reads off its moved clock."""
+    m = CLOCK_RE.search(sc.get("clock") or "")
+    if not m:
+        return None
+    tz = ZoneInfo(RIG_TZ)
+    day = datetime.fromtimestamp(now_epoch, tz).date()
+    for add in (0, 1):
+        d = day + timedelta(days=add)
+        at = int(datetime(d.year, d.month, d.day, int(m.group(1)), int(m.group(2)), tzinfo=tz).timestamp())
+        if at > now_epoch + 30:  # a little ahead, so the start and the seeding fit before it
+            return at
+    return None
+
+
+def scenario_day(moment) -> date:
+    """The calendar day ({{TODAY}}) of a scenario's moment; today's when it names no time."""
+    return datetime.fromtimestamp(moment, ZoneInfo(RIG_TZ)).date() if moment else date.today()
+
+
+def set_clock(sc: dict, d, at=None):
+    """Lane E2-Z26 (review item 18), E2-Z39 item 7: engine 2 runs at the scenario's moment (the runner's `at`, or
+    scenario_moment from the daemon's clock), which is always ahead, so the test clock only moves forward. A moment
+    already behind the daemon (a stale `at`) is blocked, never graded at the wrong time."""
     now = int(d.clock()["epoch"])
-    target = scenario_epoch(sc, now)
+    target = at if at else scenario_moment(sc, now)
     if target is None:
-        return
+        return None
+    if target < now:
+        raise Blocked(f"the scenario's moment {target} is behind the daemon's clock {now}")
     if target > now:
         d.advance_to(target)
-    elif running_day(target) != running_day(now):
-        raise Blocked(
-            f"the scenario's clock {sc['clock']!r} is past and the daemon's running day differs; "
-            f"run it after {DAY_START_MIN // 60:02d}:00"
-        )
+    return target
 
 
 def blocked_reason(sc: dict) -> str:
@@ -147,9 +166,10 @@ def blocked_reason(sc: dict) -> str:
     return ""
 
 
-def expand_days(text: str) -> str:
-    """{{TODAY}} and its neighbours as the local ISO day, as the assertions compute it."""
-    t0 = date.today()
+def expand_days(text: str, day: date | None = None) -> str:
+    """{{TODAY}} and its neighbours as the scenario's ISO day (default: the local today), as the assertions
+    compute it."""
+    t0 = day or date.today()
     for k, d in (("{{TODAY}}", 0), ("{{YESTERDAY}}", -1), ("{{TOMORROW}}", 1)):
         text = text.replace(k, (t0 + timedelta(days=d)).isoformat())
     return text
@@ -163,18 +183,21 @@ def split_path(path: str) -> tuple:
 class E2Run:
     """One scenario on one daemon. `d` is a started daemon with nimbusd_ctl.Nimbusd's calls."""
 
-    def __init__(self, d, proxy=None, state=None):
+    def __init__(self, d, proxy=None, state=None, day=None, cap_usd=None):
         self.d, self.proxy = d, proxy
         self.state = state or {}  # the daemon's /api/state (check_engine); {} in the unit tests
+        self.day = day  # the scenario's calendar day ({{TODAY}}); None: the local today
+        self.cap_usd = cap_usd  # E2-Z39: this run's money stop (the runner's cap left for it); None: none
+        self.stopped = ""
 
     def seed_skill(self, st: dict):
-        body = self.d.post_form("/api/skills/save", {"id": st["id"], "md": expand_days(st["md"])})
+        body = self.d.post_form("/api/skills/save", {"id": st["id"], "md": expand_days(st["md"], self.day)})
         if '"ok":false' in body.replace(" ", ""):
             raise RuntimeError(f"skill {st['id']} refused: {body[:200]}")
 
     def seed_file(self, st: dict):
         project, name = split_path(st["path"])
-        out, err = self.d.save_file(project, name, expand_days(st["text"]))
+        out, err = self.d.save_file(project, name, expand_days(st["text"], self.day))
         if err:
             raise RuntimeError(f"file {st['path']}: {out[:200]}")
 
@@ -227,15 +250,38 @@ class E2Run:
         for st in steps:
             if st["do"] == "file":
                 self.seed_file(st)
-        turns = [self.say(st["text"], n) for n, st in enumerate((s for s in steps if s["do"] == "say"), 1)]
+        turns = []
+        for n, st in enumerate((s for s in steps if s["do"] == "say"), 1):
+            self.stopped = self.stop_reason()  # E2-Z39: the money stop, read before every turn
+            if self.stopped:
+                break
+            turns.append(self.say(st["text"], n))
+            if self.ceiling_stopped():  # the product refused inside the turn: not a model answer
+                self.stopped = "ceiling"
+                break
         engine = self.state.get("engine", 2)
-        return {
+        out = {
             "engine": engine,
             "fw": self.state.get("fw", ""),
             "scenario": sc.get("id"),
+            "scenario_day": (self.day or date.today()).isoformat(),
             "turns": turns,
             "files": self.files(),
         }
+        if self.stopped:
+            out["stopped"] = self.stopped
+        return out
+
+    def spent(self) -> float:
+        return sum(spend(self.proxy, "x").values()) if self.proxy else 0.0
+
+    def ceiling_stopped(self) -> bool:
+        return bool(getattr(self.d, "ceiling_stopped", None) and self.d.ceiling_stopped())
+
+    def stop_reason(self) -> str:
+        if self.cap_usd is not None and self.spent() >= self.cap_usd:
+            return "cap"
+        return "ceiling" if self.ceiling_stopped() else ""
 
 
 def spend(proxy, host: str) -> dict:
@@ -250,21 +296,25 @@ def spend(proxy, host: str) -> dict:
 def run_live(sc: dict, args) -> dict:
     """The real run: a nimbusd with engine 2 and the head's key, every request through the capture."""
     from capture_proxy import CaptureProxy
-    from nimbusd_ctl import Nimbusd, keys_for, load_env
+    import nimbusd_ctl
+    from nimbusd_ctl import DEFAULT_RUN_CAP_USD, Nimbusd, build_commit, keys_for, load_env
 
     work = work_dir(args)
     rec = Path(args.record) if args.record else work / "rec"
     proxy = CaptureProxy(rec / "requests.jsonl.gz", "E2")
     proxy.start()
     keys = {**keys_for(load_env(args.env)), "NIMBUSD_ENGINE": "2"}
-    d = Nimbusd(fresh_data(work), keys, work / "nimbusd.log", capture_url=proxy.url())
+    cap = args.max_usd if args.max_usd is not None else DEFAULT_RUN_CAP_USD
+    d = Nimbusd(fresh_data(work), keys, work / "nimbusd.log", capture_url=proxy.url(), cap_usd=cap)
     try:
         d.start(args.host)
         d.configure(args.host, args.model)
         d.wait_verified(args.host)
         state = check_engine(d.get_json("/api/state"))
-        set_clock(sc, d)
-        transcript = E2Run(d, proxy, state).play(sc)
+        at = set_clock(sc, d, args.at)
+        transcript = E2Run(d, proxy, state, day=scenario_day(at), cap_usd=cap).play(sc)
+        transcript["scenario_at"] = at
+        transcript["commit"] = build_commit(nimbusd_ctl.DAEMON)
     finally:
         d.stop()
         proxy.stop()
@@ -284,6 +334,8 @@ def main(argv=None, runner=run_live) -> int:
     ap.add_argument("--record", default="")
     ap.add_argument("--system-out", default="")
     ap.add_argument("--work", default="")
+    ap.add_argument("--at", type=int, default=0, help="the scenario's moment (epoch) the runner chose (E2-Z39)")
+    ap.add_argument("--max-usd", type=float, default=None, help="this run's cap: the daemon's ceiling and the stop")
     args = ap.parse_args(argv)
     sc = json.loads(Path(args.scenario).read_text(encoding="utf-8"))
     why = blocked_reason(sc)
@@ -298,6 +350,9 @@ def main(argv=None, runner=run_live) -> int:
         print(f"e2_driver: {sc.get('id')} BLOCKED on engine 2: {e}", file=sys.stderr)
         return BLOCKED_RC
     Path(args.out).write_text(json.dumps(transcript, ensure_ascii=False, indent=1))
+    if transcript.get("stopped"):
+        print(f"e2_driver: {sc.get('id')} stopped: {transcript['stopped']}", file=sys.stderr)
+        return 1
     return 0 if transcript.get("turns") and all(t.get("ok") for t in transcript["turns"]) else 1
 
 

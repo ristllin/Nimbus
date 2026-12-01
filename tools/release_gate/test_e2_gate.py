@@ -8,6 +8,7 @@ import copy
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "tests" / "evals"))
 sys.path.insert(0, str(REPO / "tests" / "evals" / "owner_regressions"))
+sys.path.insert(0, str(REPO / "tools" / "refloop"))
 
 import check_e2_gate  # noqa: E402
 import check_owner_regressions as cor  # noqa: E402
@@ -318,24 +320,51 @@ def _london(y, mo, d, h, mi):
     return int(datetime(y, mo, d, h, mi, tzinfo=ZoneInfo("Europe/London")).timestamp())
 
 
-def test_the_scenario_clock_is_set_on_the_daemon_and_a_past_time_on_another_day_is_blocked():
+def test_the_scenario_moment_is_always_ahead_so_any_day_and_hour_runs_at_the_scenarios_time():
+    """E2-Z39 item 7: the scenario's HH:MM today, or tomorrow when that is not ahead; the clock only moves forward
+    to it, and the day tokens are that moment's day. Before, a run at 05:00 of a 03:30 scenario was blocked and a
+    run at 22:00 of an 08:29 one ran at 22:00."""
     sc = {"id": "lc-day-rollover", "clock": "{{TODAY}} {{DOW}} 08:29 GMT"}
-    # 01:30: the scenario's 08:29 is ahead on the same calendar day: the clock moves there.
-    d = _Clock(_london(2026, 11, 30, 1, 30))
-    e2_driver.set_clock(sc, d)
-    assert d.moves == [_london(2026, 11, 30, 8, 29)]
-    # 22:00: 08:29 is past on the same running day: it runs now, nothing moves.
-    d = _Clock(_london(2026, 11, 30, 22, 0))
-    e2_driver.set_clock(sc, d)
-    assert d.moves == []
-    # 03:00 with a scenario at 00:05: past, and the running day at 03:00 is yesterday's, 00:05's too: runs.
-    d = _Clock(_london(2026, 11, 30, 3, 0))
-    e2_driver.set_clock({"clock": "{{TODAY}} {{DOW}} 00:05 GMT"}, d)
-    assert d.moves == []
-    # 05:00 with a scenario at 03:30 (yesterday's running day): blocked, never graded on the wrong day.
-    d = _Clock(_london(2026, 11, 30, 5, 0))
+    cases = [
+        ((2026, 11, 30, 1, 30), sc, (2026, 11, 30, 8, 29)),  # ahead today
+        ((2026, 11, 30, 22, 0), sc, (2026, 12, 1, 8, 29)),  # past today: tomorrow's 08:29
+        ((2026, 11, 30, 3, 0), {"clock": "{{TODAY}} {{DOW}} 00:05 GMT"}, (2026, 12, 1, 0, 5)),
+        ((2026, 11, 30, 5, 0), {"clock": "{{TODAY}} {{DOW}} 03:30 GMT"}, (2026, 12, 1, 3, 30)),
+        ((2026, 12, 1, 2, 47), {"clock": "{{TODAY}} {{DOW}} 20:30 GMT"}, (2026, 12, 1, 20, 30)),  # the 1 Dec case
+    ]
+    for now, scen, want in cases:
+        d = _Clock(_london(*now))
+        at = e2_driver.set_clock(scen, d)
+        assert d.moves == [_london(*want)] and at == _london(*want)
+        assert e2_driver.scenario_day(at).isoformat() == "%04d-%02d-%02d" % want[:3]
+        assert e2_driver.expand_days("{{TODAY}}", e2_driver.scenario_day(at)) == "%04d-%02d-%02d" % want[:3]
+    # A runner's moment the daemon is already past (a stale --at) is blocked, never run at the wrong time.
+    d = _Clock(_london(2026, 11, 30, 9, 0))
     with pytest.raises(e2_driver.Blocked):
-        e2_driver.set_clock({"clock": "{{TODAY}} {{DOW}} 03:30 GMT"}, d)
+        e2_driver.set_clock(sc, d, _london(2026, 11, 30, 8, 29))
+    assert e2_driver.scenario_moment({"clock": "no time"}, _london(2026, 11, 30, 9, 0)) is None
+
+
+def test_the_engine1_driver_runs_under_the_clock_shim_moved_to_the_scenarios_moment(tmp_path):
+    """E2-Z39 item 7: hon_driver (any release's binary) has no test clock: run_eval moves its wall clock to the
+    same moment with tools/refloop/time_shim.c; engine 2 gets the moment as --at."""
+    now = _london(2026, 12, 1, 2, 47)
+    sc = {"id": "x", "clock": "{{TODAY}} {{DOW}} 20:30 GMT"}
+    rep_dir = tmp_path / "raw" / "m" / "x"
+    args, env, moment = OR_EVAL.rep_clock(sc, 2, rep_dir, now)
+    assert args == ["--at", str(_london(2026, 12, 1, 20, 30))] and env == {} and moment == _london(2026, 12, 1, 20, 30)
+    args, env, moment = OR_EVAL.rep_clock(sc, 1, rep_dir, now)
+    assert args == [] and int(env["NIMBUS_TIME_OFFSET_S"]) == moment - now and env["TZ"] == "Europe/London"
+    shim = Path(env["DYLD_INSERT_LIBRARIES"])
+    assert shim.exists()
+    probe = tmp_path / "probe.c"
+    probe.write_text('#include <stdio.h>\n#include <time.h>\nint main(void){printf("%ld", (long)time(0));return 0;}\n')
+    subprocess.run(["cc", str(probe), "-o", str(tmp_path / "probe")], check=True)
+    seen = int(subprocess.run([str(tmp_path / "probe")], env={**os.environ, **env}, capture_output=True,
+                              text=True).stdout)
+    import time as _t
+
+    assert abs(seen - (_t.time() + (moment - now))) < 5  # the probe's wall clock sits at the scenario's moment
 
 
 def test_a_blocked_clock_is_written_as_blocked_and_never_scored(tmp_path):
@@ -353,7 +382,7 @@ def test_a_blocked_clock_is_written_as_blocked_and_never_scored(tmp_path):
 def test_a_seed_file_on_an_engine2_mcp_surface_goes_through_write_and_append_in_pieces():
     """Suite E2-S-ANT: engine 2's MCP surface has no artifact.save; the seed writes the same bytes with write_file,
     then append_file in whole-line pieces under the per-call cap."""
-    from nimbusd_ctl import SEED_PART_BYTES, Nimbusd
+    from rigcheck import SEED_PART_BYTES, save_file
 
     calls, store = [], {}
 
@@ -366,9 +395,7 @@ def test_a_seed_file_on_an_engine2_mcp_surface_goes_through_write_and_append_in_
         store[args["path"]] = (store.get(args["path"], "") if name == "append_file" else "") + piece
         return "ok", False
 
-    d = Nimbusd.__new__(Nimbusd)
-    d.call_tool = call_tool
     text = "".join(f"line {i}: " + "x" * 90 + "\n" for i in range(400))  # about 40 KB
-    out, err = d.save_file("docs", "handbook.txt", text)
+    out, err = save_file(call_tool, "docs", "handbook.txt", text)
     assert not err and store["docs/handbook.txt"] == text
     assert calls[:2] == ["artifact.save", "write_file"] and set(calls[2:]) == {"append_file"}

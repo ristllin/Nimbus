@@ -293,17 +293,53 @@ def candidate_problems(candidate: str, previous: "str | None", engine: int = 1) 
     return errs + live_problems(summary, thresholds, previous_summary(candidate, previous, engine))
 
 
+def commit_counts(summary: dict) -> dict:
+    """{commit sha: records} of a run's summary (run_eval.py summarize, E2-Z39); a summary written before records
+    carried their commit has no counts: everything is 'unknown'."""
+    if "commits" in summary:
+        return dict(summary["commits"])
+    total = sum(s.get("runs", 0) for m in summary.get("models", {}).values() for s in m.get("scenarios", {}).values())
+    return {"unknown": total} if total else {}
+
+
+def commit_lines(candidate: str, engine: int, commit: "str | None") -> "tuple[list[str], list[str]]":
+    """(lines to print, problems). Every record's commit is counted; with `commit`, a record of any other commit
+    (or of none) is refused; without it the line names the records carried from other commits."""
+    summary = load_summary(candidate, engine) or {}
+    counts = commit_counts(summary)
+    total = sum(counts.values())
+    shown = ", ".join(f"{sha[:12]} {n}" for sha, n in sorted(counts.items(), key=lambda kv: -kv[1])) or "none"
+    lines = [f"owner regressions: {total} records by commit: {shown}"]
+    want = commit or candidate
+    same = lambda sha: sha != "unknown" and len(sha) >= 7 and (sha.startswith(want) or want.startswith(sha))  # noqa: E731
+    carried = {sha: n for sha, n in counts.items() if not same(sha)}
+    if commit:
+        errs = [f"{n} record(s) of commit {sha[:12]}, not {commit[:12]}" for sha, n in sorted(carried.items())]
+        return lines, errs
+    if carried:
+        lines.append(
+            f"owner regressions: {sum(carried.values())} of {total} records carried from other commits "
+            f"({', '.join(sha[:12] for sha in sorted(carried))}); --commit {candidate[:12]} refuses them"
+        )
+    return lines, []
+
+
 def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description="Owner-regression release gate (lane REGR)")
     ap.add_argument("--candidate", help="the release candidate's commit sha (enables the live half)")
     ap.add_argument("--previous", help="the previous candidate's sha for the regression comparison")
     ap.add_argument("--native-log", help="the candidate's native test log; EXPECTED-FAIL skips block")
     ap.add_argument("--engine", type=int, choices=(1, 2), default=1, help="2: the engine-2 run (e2_gate.json)")
+    ap.add_argument("--commit", help="refuse every run record not built from this commit (E2-Z39)")
     args = ap.parse_args(argv)
 
     errs = static_problems()
     if args.candidate:
         errs.extend(candidate_problems(args.candidate, args.previous, args.engine))
+        lines, commit_errs = commit_lines(args.candidate, args.engine, args.commit)
+        for line in lines:
+            print(line)
+        errs.extend(commit_errs)
     if args.native_log:
         errs.extend(native_log_problems(args.native_log))
 

@@ -58,6 +58,11 @@ import assertions as A  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "families"))
 import domains as DOMAINS  # noqa: E402  (the three validation domains and the owner's skill per domain)
 
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(REPO / "tools" / "refloop"))
+import e2_driver  # noqa: E402  (the scenario's moment and day, E2-Z39 item 7)
+import rigcheck  # noqa: E402  (the run cap and the commit; standard library only)
+
 THRESHOLDS = json.loads((HERE / "thresholds.json").read_text())
 
 
@@ -287,7 +292,36 @@ def driver_scenario(sc: dict, rep_dir: Path) -> str:
     return str(target)
 
 
-def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> dict:
+TIME_SHIM_SRC = REPO / "tools" / "refloop" / "time_shim.c"
+
+
+def time_shim(out_dir: Path) -> Path:
+    """E2-Z39 item 7: the wall-clock shim for the engine-1 driver, compiled once beside the run records."""
+    out = out_dir / "time_shim.dylib"
+    if not out.exists() or out.stat().st_mtime < TIME_SHIM_SRC.stat().st_mtime:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["cc", "-O1", "-Wall", "-dynamiclib", str(TIME_SHIM_SRC), "-o", str(out)], check=True)
+    return out
+
+
+def rep_clock(sc: dict, engine: int, rep_dir: Path, now: float) -> tuple:
+    """(extra driver args, extra env, moment) so both engines see the scenario's date and time on any day and
+    hour: engine 2's daemon moves its test clock forward to the moment (e2_driver --at); the engine-1 driver,
+    which has no test clock (any release's binary), runs under the wall-clock shim moved to the same moment."""
+    moment = e2_driver.scenario_moment(sc, now)
+    if moment is None:
+        return [], {}, None
+    if engine == 2:
+        return ["--at", str(moment)], {}, moment
+    env = {
+        "DYLD_INSERT_LIBRARIES": str(time_shim(rep_dir.parent.parent)),
+        "NIMBUS_TIME_OFFSET_S": str(int(moment - now)),
+        "TZ": e2_driver.RIG_TZ,
+    }
+    return [], env, moment
+
+
+def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path, cap_left: float | None = None) -> dict:
     rep_dir.mkdir(parents=True, exist_ok=True)
     rec = rep_dir / f"rep{rep}.rec"
     rec.mkdir(exist_ok=True)
@@ -310,9 +344,17 @@ def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> d
     ]
     if rep == 1:
         cmd += ["--system-out", str(rep_dir / "rep1.system.json")]
+    engine = getattr(args, "engine", 1)
+    clock_args, clock_env, moment = rep_clock(sc, engine, rep_dir, time.time())
+    cmd += clock_args
+    if engine == 2:  # E2-Z39: the run's cap is the daemon's spend ceiling and the driver's per-turn stop
+        run_cap = getattr(args, "run_cap_usd", rigcheck.DEFAULT_RUN_CAP_USD)
+        cmd += ["--max-usd", f"{min(run_cap, cap_left) if cap_left is not None else run_cap:.4f}"]
     t0 = time.time()
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=900, env=driver_env())
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, errors="replace", timeout=900, env={**driver_env(), **clock_env}
+        )
     except subprocess.TimeoutExpired as e:
         proc = subprocess.CompletedProcess(cmd, 124, str(e.stdout or ""), "timed out after 900 s")
     (rep_dir / f"rep{rep}.driver.log").write_text(proc.stdout[-20000:] + "\n--- stderr ---\n" + proc.stderr[-20000:])
@@ -330,10 +372,16 @@ def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> d
     )
     record["transcript"] = transcript
     record["spend"] = price_usage(rec)
+    # E2-Z39 item 2: the commit the answering binary was built from (the worktree's: neither binary carries one).
+    record["commit"] = transcript.get("commit") or rigcheck.build_commit(DRIVER if engine == 1 else None)
+    record["scenario_day"] = transcript.get("scenario_day") or e2_driver.scenario_day(moment).isoformat()
+    if transcript.get("stopped"):  # the money stop or the daemon's ceiling: never graded as a complete run
+        record.update(stopped=transcript["stopped"], assertions=[], judge=None, **{"pass": False})
+        return record
     if transcript.get("blocked"):  # engine 2 cannot take this scenario as written: not a pass, never
         record.update(blocked=transcript["blocked"], assertions=[], judge=None, **{"pass": False})
         return record
-    record["assertions"] = A.run_all(sc, transcript)
+    record["assertions"] = A.run_all(sc, transcript, day=record["scenario_day"])
     record["pass"] = (
         bool(record["assertions"])
         and all(a["pass"] for a in record["assertions"])
@@ -366,8 +414,15 @@ def summarize(sha: str, raw: Path, engine: int = 1) -> dict:
         "models": {},
         "spend_usd": {},
     }
+    summary["commits"] = {}
     for path in run_records(raw):
         r = json.loads(path.read_text())
+        if r.get("stopped"):  # E2-Z39: a run stopped by the money stop is not a run of the scenario (its spend is)
+            for prov, v in r.get("spend", {}).items():
+                summary["spend_usd"][prov] = round(summary["spend_usd"].get(prov, 0.0) + v, 6)
+            continue
+        sha = (r.get("commit") or {}).get("sha") or "unknown"
+        summary["commits"][sha] = summary["commits"].get(sha, 0) + 1
         m = summary["models"].setdefault(r["model"], {"host": r["host"], "scenarios": {}, "spend_usd": 0.0})
         s = m["scenarios"].setdefault(r["scenario"], {"runs": 0, "passes": 0, "failed": {}, "spend_usd": 0.0})
         s["rows"] = r.get("rows", [])
@@ -453,12 +508,15 @@ def run_rep(sc: dict, model: str, args, rep: int, path: Path, ctx: dict) -> None
     """One rep: reuse the record on disk, or run the driver and write it."""
     spent, cap, host = ctx["spent"], ctx["cap"], ctx["host"]
     if path.exists():
-        spent[model] = spent.get(model, 0.0) + sum(json.loads(path.read_text()).get("spend", {}).values())
-        return
+        old = json.loads(path.read_text())
+        spent[model] = spent.get(model, 0.0) + sum(old.get("spend", {}).values())
+        if not old.get("stopped"):
+            return
+        path.rename(path.with_name(path.stem + f".stopped-{int(time.time())}.json"))  # kept, never a record again
     if cap and spent.get(model, 0.0) >= cap:
         print(f"stop {model}: {spent[model]:.4f} USD reached the cap {cap}")
         return
-    record = run_one(sc, model, host, args, rep, path.parent)
+    record = run_one(sc, model, host, args, rep, path.parent, (cap - spent.get(model, 0.0)) if cap else None)
     path.write_text(json.dumps(record, indent=2, ensure_ascii=False))
     spent[model] = spent.get(model, 0.0) + sum(record["spend"].values())
     if args.judge != "none":
@@ -561,7 +619,13 @@ def main(argv=None) -> int:
     r.add_argument("--scenarios", default=None)
     r.add_argument("--env", default=env)
     r.add_argument("--effort", default="low")
-    r.add_argument("--max-usd", type=float, default=None)
+    r.add_argument("--max-usd", type=float, default=None, help="the leg's cap per model (read before every rep)")
+    r.add_argument(
+        "--run-cap-usd",
+        type=float,
+        default=rigcheck.DEFAULT_RUN_CAP_USD,
+        help="engine 2: each rep's daemon spend ceiling and per-turn stop (E2-Z39)",
+    )
     r.add_argument("--judge", default="none")
     r.add_argument("--no-build", action="store_true")
     r.add_argument("--engine", type=int, choices=(1, 2), default=1, help="2: engine 2 through nimbusd (e2_gate.json)")

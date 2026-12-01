@@ -33,7 +33,7 @@ import fixtures
 import refloop
 from capture_proxy import CaptureProxy
 from costs import cold_cost_usd, cost_usd, virtual_costs
-from nimbusd_ctl import PROVIDER_ENV, Nimbusd
+from nimbusd_ctl import DEFAULT_RUN_CAP_USD, PROVIDER_ENV, Nimbusd, check_engine2
 from scenario import RIG_TZ, advance_target, needs_state, parse_advance
 
 HEAD_PATHS = ("/v1/messages", "/v1/responses", "/v1/chat/completions", "/api/paas/v4/chat/completions")
@@ -65,6 +65,7 @@ class Job:
     env: dict = field(repr=False, default_factory=dict)
     loop_note: str = ""  # an experiment: one extra line on the reference loop's system prompt
     engine: str = "1"  # arm A's engine: "2" starts its nimbusd with NIMBUSD_ENGINE=2 (the owner chat on engine 2)
+    run_cap_usd: float = DEFAULT_RUN_CAP_USD  # E2-Z39: the daemon's own spend ceiling headroom for this run
 
     @property
     def keys(self) -> dict:
@@ -278,6 +279,7 @@ class Arm:
         self.job, self.dir = job, job.dir / self.name
         self.proxy = CaptureProxy(self.dir / "requests.jsonl.gz", self.name, keep_bodies=self.name == "A")
         self.d = None
+        self.engine_seen = {}  # E2-Z39: what the daemon said it runs (/api/state engine, fw, build)
         self.turn = 0
         self.advances = 0
         self.restarts = 0
@@ -305,10 +307,16 @@ class Arm:
         keys = dict(self.job.keys)
         if self.name == "A" and self.job.engine == "2":
             keys["NIMBUSD_ENGINE"] = "2"
-        self.d = Nimbusd(self.dir / "data", keys, self.dir / "nimbusd.log", capture_url=self.proxy.url())
+        self.d = Nimbusd(
+            self.dir / "data", keys, self.dir / "nimbusd.log", capture_url=self.proxy.url(), cap_usd=self.job.run_cap_usd
+        )
         self.d.start(self.job.head)
         self.d.configure(self.job.head, self.job.model, self.job.sub_model)
         self.d.wait_verified(self.job.head)
+        state = self.d.get_json("/api/state")
+        if self.name == "A" and self.job.engine == "2":
+            check_engine2(state)  # E2-Z39 (ruling 137 item 5): the new-engine arm really runs engine 2, or it stops
+        self.engine_seen = {"engine": state.get("engine"), "fw": state.get("fw"), "build": state.get("build")}
 
     def seed(self):
         seed = self.job.scenario.get("seed") or {}

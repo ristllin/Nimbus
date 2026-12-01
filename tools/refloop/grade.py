@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import fixtures
-from costs import add_spend, cost_usd
+from costs import add_spend, cost_usd, total_spend
 from nimbusd_ctl import PROVIDER_ENV
 from scenario import fill_days, running_day, user_turns
 
@@ -421,11 +421,15 @@ def _stored_passes(old: dict) -> list:
     return [old["judge"]] if old.get("judge") and "passes" not in old["judge"] else []
 
 
-def _judge(client, sc: dict, recs: dict, g: dict, ledger: Path):
-    """Fill the passes g is missing. The first order is seeded; the second is its opposite."""
+def _judge(client, sc: dict, recs: dict, g: dict, ledger: Path, max_usd: float = float("inf")):
+    """Fill the passes g is missing. The first order is seeded; the second is its opposite. E2-Z39: the ledger is
+    read before every pass; at max_usd no pass is made (the grade stays without a judge, as for a judge error)."""
     tag = f"{g['model']} {sc['id']} rep{g['rep']}"
     seed = hashlib.sha256(f"{g['model']}/{sc['id']}/{g['rep']}".encode()).hexdigest()
     while len(g["judge_passes"]) < JUDGE_PASSES:
+        if total_spend(ledger) >= max_usd:
+            g["judge_error"] = f"held: the ledger reached --max-usd {max_usd}"
+            return
         done = g["judge_passes"]
         a_is_x = done[-1]["order"] != "A=X" if done else random.Random(seed).random() < 0.5
         try:
@@ -436,19 +440,24 @@ def _judge(client, sc: dict, recs: dict, g: dict, ledger: Path):
             return
 
 
-def grade_job(job_dir: Path, sc: dict, client, ledger: Path, force: bool = False) -> dict | None:
-    """Grade one repetition (both arms must be stored). Writes grade.json and returns it."""
+def grade_job(
+    job_dir: Path, sc: dict, client, ledger: Path, force: bool = False, max_usd: float = float("inf")
+) -> dict | None:
+    """Grade one repetition (both arms must be stored). Writes grade.json and returns it. A run stopped by a cap
+    or by the daemon's spend ceiling (E2-Z39) is never graded."""
     paths = {arm: job_dir / arm / "turns.json" for arm in ("A", "B")}
     if not all(p.exists() for p in paths.values()):
         return None
     recs = {arm: json.loads(p.read_text()) for arm, p in paths.items()}
+    if any(r.get("stopped") for r in recs.values()):
+        return None
     out_path = job_dir / "grade.json"
     old = json.loads(out_path.read_text()) if out_path.exists() else {}
     g = {"scenario": sc["id"], "model": recs["A"]["model"], "rep": recs["A"]["rep"]}
     g["arms"] = {arm: _checked(sc, rec) for arm, rec in recs.items()}
     g["judge_passes"] = [] if force else _stored_passes(old)
     if client:
-        _judge(client, sc, recs, g, ledger)
+        _judge(client, sc, recs, g, ledger, max_usd)
     g["judge"] = merge_passes(g["judge_passes"])
     for arm in ("A", "B"):
         scores = (g["judge"] or {}).get(arm)
@@ -459,7 +468,9 @@ def grade_job(job_dir: Path, sc: dict, client, ledger: Path, force: bool = False
     return g
 
 
-def grade_all(evidence: Path, scenarios: list, env: dict, judge: bool = True, force: bool = False) -> list:
+def grade_all(
+    evidence: Path, scenarios: list, env: dict, judge: bool = True, force: bool = False, max_usd: float = float("inf")
+) -> list:
     client = None
     if judge:
         import anthropic
@@ -471,7 +482,7 @@ def grade_all(evidence: Path, scenarios: list, env: dict, judge: bool = True, fo
         grades = [
             g
             for g in pool.map(
-                lambda d: grade_job(d, by_id[d.parent.name], client, evidence / "spend.jsonl", force), dirs
+                lambda d: grade_job(d, by_id[d.parent.name], client, evidence / "spend.jsonl", force, max_usd), dirs
             )
             if g
         ]
