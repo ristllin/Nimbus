@@ -131,6 +131,16 @@ class HistoryTools {
 
   HistoryDeps d_;
   nimbus::orch::tx::ReadStats card_;
+  // E2-Z35 (rule 3a): the photos view answered "shown here" for in the running turn, and how often; a new turn
+  // (chat, number, attempt, start) starts at zero. Nothing of it is stored.
+  struct TurnViews {
+    std::string chat;
+    uint32_t turn = 0;
+    uint8_t attempt = 0;
+    uint32_t startedMs = 0;
+    std::vector<std::pair<std::string, uint8_t>> shows;
+  } views_;
+  uint8_t& showsOf(const TurnCtx& turn, const std::string& ref);
 };
 
 // The ref a view result names when it is a photo line (kViewPhoto + "p<ref>" + ...), else "".

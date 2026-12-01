@@ -112,6 +112,8 @@ struct Turn {
   GuardProgress progress;              // progressing or a loop (ruling 84 item 2; lane RB-X3)
   LadderState ladder;
   RenderInput render;
+  // E2-Z35: the photos the latest request carries and the ones views showed in this turn (the planner's record).
+  std::vector<std::string> requestPhotos, turnViewed;
   ExchangeResult ex;
   int16_t tz = 0;
   uint32_t startMs = 0;
@@ -541,6 +543,9 @@ class TurnRun {
   // ---- turn open ----------------------------------------------------------------------
   Status open(const TurnInput& in) {
     t_.ctx = in.ctx;
+    t_.requestPhotos.clear();
+    t_.turnViewed.clear();
+    t_.ctx.requestPhotos = &t_.requestPhotos;   // E2-Z35: the view tool reads what the request carries
     if (!t_.ctx.turn) t_.ctx.turn = c_.lastTurn + 1;
     c_.lastTurn = std::max(c_.lastTurn, t_.ctx.turn);
     t_.ctx.startedAt = epoch();
@@ -1111,6 +1116,9 @@ class TurnRun {
     r.photo = t_.setup.photo;
     r.bound = bound();
     r.refusedPhotos = &c_.head.refusedPhotos;   // E2-P-PHOTO
+    r.viewCap = t_.setup.viewCap;               // E2-Z35: the host's view capacity
+    r.requestPhotos = &t_.requestPhotos;
+    r.turnViewed = &t_.turnViewed;
     r.ladder = &t_.ladder;
     r.longCache = d_.stablePrefix;   // the stable points keep 1 hour (lane E2-CACHE)
     tx::TxLog* log = d_.log;
@@ -2146,7 +2154,9 @@ class TurnRun {
     out.id = call.id;
     out.name = call.name;
     out.outside |= outsideByClass(view);
-    t_.progress.noteCall(view.name, view.args, dd.verdict == DispatchVerdict::Answer && dd.by == HookSlot::Suppression,
+    // E2-Z35 (rule 3c): a call that moved nothing (a refused view) is idle for the loop guard, as a suppressed one.
+    t_.progress.noteCall(view.name, view.args,
+                         out.noProgress || (dd.verdict == DispatchVerdict::Answer && dd.by == HookSlot::Suppression),
                          out.isError, out.text);
     return storeResult(call, out, view);
   }

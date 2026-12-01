@@ -147,6 +147,12 @@ struct RenderInput {
   // Lane E2-REP5: the pre-flight's late bits (route.h PreflightState::lateDropped): the planner marks a
   // photo it sent as its line for the route's real-byte limit (dropped::kPhotos). Null: not recorded.
   uint16_t* lateDropped = nullptr;
+  // E2-Z35 (ruling 137 item 2): the open turn's view capacity (the host's), and the turn's photo record: the
+  // photos this request carries (refs, filled by the planner) and the ones views showed earlier in the turn (in
+  // and out: the planner adds the views it attaches). Null: not kept.
+  ViewCapacity viewCap;
+  std::vector<std::string>* requestPhotos = nullptr;
+  std::vector<std::string>* turnViewed = nullptr;
 };
 
 // Why the model stopped. Context (lane E2-R4a): the window filled, so a larger output cap cannot

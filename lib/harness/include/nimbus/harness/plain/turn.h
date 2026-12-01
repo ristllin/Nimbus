@@ -151,6 +151,7 @@ struct ToolOutput {
   std::string text;      // what the model sees
   bool isError = false;
   bool outside = false;  // outside content (web, fetch, connectors): taints the turn
+  bool noProgress = false;   // E2-Z35: a call that moved nothing (a refused view): idle for the loop guard
   Deferred deferred = Deferred::None;   // run after the turn is closed (a restart, an install, a head switch)
   std::string deferredArg;
 };
@@ -167,6 +168,14 @@ struct ToolSpec {
 inline constexpr uint16_t kDayStartDefaultMin = 240;       // 04:00
 
 // The turn every seam is told about. Borrowed by the hooks for the length of one call.
+// E2-Z35 (ruling 137 item 2a): how many photos the open turn's view results may carry in one request, and their
+// stored bytes: the host's and the route's (the device: its measured 600,000 B; hosted: more), never one constant.
+// The provider row's image limits bound the whole request on top of it.
+struct ViewCapacity {
+  uint16_t count = 4;          // tx::kInlinePhotosInViewMax
+  uint32_t bytes = 600000;     // tx::kInlinePhotoBytesInViewMax
+};
+
 struct TurnCtx {
   std::string chatKey;          // the transcript key (/mem/tx/<chatKey>)
   std::string chatId;           // the routing chat
@@ -184,6 +193,9 @@ struct TurnCtx {
   // Lane E2-P-PHOTO: the head takes no image input (orch::headTakesImages, the binding's call): no
   // photo is shown as pixels; each renders as its line with the description stored at arrival.
   bool photosBlind = false;
+  // E2-Z35 (rule 3b): the photos the request the head is answering carries (set by the planner each render); the
+  // view tool answers "already shown in this request" for one of them. Null: not known.
+  const std::vector<std::string>* requestPhotos = nullptr;
   uint16_t dayStartMin = kDayStartDefaultMin;   // every message stamp's running-day clause
   const nimbus::orch::Principal* who = nullptr;
 };

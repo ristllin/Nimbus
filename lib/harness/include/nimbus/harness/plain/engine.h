@@ -104,6 +104,7 @@ struct TurnSetup {
   HeadEndpoint head;                 // host, key, effort, routed
   const WireCodec* wire = nullptr;   // nullptr: wireFor(turn.dialect)
   PhotoFn photo;                     // pixels of the visible photos (may be empty)
+  ViewCapacity viewCap;              // E2-Z35: the host's view capacity (ChatBindingDeps::viewCapacity)
   int storedRounds = 0;              // the stored orchLoopRnds (guardLimitsFor)
   HeadCost cost;                     // what the spend and size guards scale from (RB-E1b)
   bool qualified = false;            // qualified on engine 2: routing and truth mode only, never the window

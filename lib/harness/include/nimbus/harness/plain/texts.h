@@ -480,12 +480,17 @@ inline constexpr char kBytes[] = " B";
 // (plain_wire_anthropic.cpp viewedPhoto reads the ref after kViewPhoto).
 inline constexpr char kViewPhoto[] = "photo ";
 inline constexpr char kViewPhotoShown[] = ": shown here";
-// E2-Z33 (PC-0520): a view of the open turn whose photo did not fit this request: "photo p<ref>: one request
-// carries <N> photos; shown now: p<a>, p<b>; this one is shown when viewed in the next step" (the newest views take
-// the places, so asking again does show it).
-inline constexpr char kViewFull[] = ": one request carries ";
-inline constexpr char kViewFullShown[] = " photos; shown now: ";
-inline constexpr char kViewFullNext[] = "; this one is shown when viewed in the next step";
+// E2-Z35 (ruling 137 item 2, PC-0523): an open-turn view whose photo this request does not carry, by state:
+// (a) not shown yet: "photo p<ref>: not shown yet; <N> fit: <refs>; a later view shows it"; (b) shown in an earlier
+// step and replaced: "photo p<ref>: shown earlier this turn, not now"; (c) the request shows it (a newer view or in
+// view): "photo p<ref>: already shown in this request" (also the view tool's answer, rule 3b); (d) the absent line.
+inline constexpr char kViewNotYet[] = ": not shown yet; ";
+inline constexpr char kViewFit[] = " fit: ";
+inline constexpr char kViewLater[] = "; a later view shows it";
+inline constexpr char kViewEarlier[] = ": shown earlier this turn, not now";
+inline constexpr char kViewInRequest[] = ": already shown in this request";
+// E2-Z35 (rule 3a, PC-0524): a third view of one photo in a turn is refused: its pixels went out twice.
+inline constexpr char kViewTwice[] = ": shown twice this turn";
 inline constexpr char kViewPhotoUnread[] = ": stored copy unreadable";
 // agent_start, agent_list, agent_stop (lane E2-P-SUB, plain_agents.cpp; PC-0229). Facts only; the
 // arguments are named in each tool's schema.
