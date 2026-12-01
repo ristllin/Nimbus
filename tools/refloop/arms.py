@@ -49,6 +49,14 @@ RESULT_KEEP = 4000  # characters of a tool result kept in a step record (the cap
 # Chat rows the daemon itself posts beside the turn's reply (fixed product copy, not the model's words):
 # the approval notice for a routine the assistant created, and the standing-rule notice.
 NOTICE_RE = re.compile(r"^(The assistant wants to schedule |Standing rule saved \()")
+# The product's fixed pause row (nimbusd/src/engine2_host.h kPausedLine): a turn the monthly ceiling cut off ends on
+# it. A daemon row, not an answer, kept apart like the notices above (E2-Z49: a last turn the ceiling cut off is a
+# stopped run, never graded). The engine's own refusal counter is not in /api/state, so the row is the signal.
+PAUSED_LINE = (
+    "Paid AI calls are paused: this month's spend ceiling is reached. Raise it on Assistant > Usage, or send the "
+    "/budget command from the pause message."
+)
+PAUSED_RE = re.compile(r"^" + re.escape(PAUSED_LINE.split(":")[0] + ":"))
 
 
 @dataclass
@@ -239,7 +247,8 @@ def _clip(tools: list) -> list:
 
 def split_notices(texts: list) -> tuple:
     """(the assistant's replies, the daemon's own notices) among the chat rows a turn produced."""
-    return [t for t in texts if not NOTICE_RE.match(t)], [t for t in texts if NOTICE_RE.match(t)]
+    notice = lambda t: NOTICE_RE.match(t) or PAUSED_RE.match(t)  # noqa: E731
+    return [t for t in texts if not notice(t)], [t for t in texts if notice(t)]
 
 
 # ------------------------------------------------------------------------ state

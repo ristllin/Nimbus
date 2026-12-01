@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grade  # noqa: E402
 import report  # noqa: E402
 import scenario  # noqa: E402
-from arms import ARMS, HEAD_PATHS, Job  # noqa: E402
+from arms import ARMS, HEAD_PATHS, PAUSED_RE, Job  # noqa: E402
 from costs import add_spend, rows_cost, total_spend, virtual_costs  # noqa: E402
 import nimbusd_ctl  # noqa: E402
 from nimbusd_ctl import DEFAULT_RUN_CAP_USD, build_commit, build_shim, load_env  # noqa: E402
@@ -135,10 +135,14 @@ def play_turns(arm, job: Job, rec: dict, ledger: Path, cap: float):
     for step in job.scenario["turns"]:
         why = stop_reason(arm, ledger, cap)
         if not why:
+            was_frozen = arm.d.ceiling_stopped()
             rec["steps"].append(arm.step(step))
             # Refused inside the turn (E2-Z42: only a step that failed or timed out; an answered turn stays an
-            # answer, and the next turn's check stops the run): not a model answer.
-            refused = rec["steps"][-1].get("error") or rec["steps"][-1].get("timed_out")
+            # answer, and the next turn's check stops the run): not a model answer. E2-Z49: so is a turn the
+            # ceiling froze during that ended on the product's pause row.
+            last = rec["steps"][-1]
+            cut = not was_frozen and any(PAUSED_RE.match(n) for n in last.get("notices") or [])
+            refused = last.get("error") or last.get("timed_out") or cut
             why = "ceiling" if refused and arm.d.ceiling_stopped() else ""
         if why:
             rec["stopped"], rec["error"] = why, f"stopped: {why}"

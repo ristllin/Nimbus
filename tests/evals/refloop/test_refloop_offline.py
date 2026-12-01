@@ -12,6 +12,7 @@ after a gap over 300 s, restarts that keep the offset, and a new chat key per co
 """
 
 import json
+import re
 import shutil
 import queue
 import sys
@@ -1511,6 +1512,27 @@ class TrainingPartialTotalTest(unittest.TestCase):
 class StoppedRunReportTest(unittest.TestCase):
     """E2-Z42 (confirmed 12): a stopped repetition is shown next to W/T/L and blocks 'leads', a stopped rerun keeps
     no old grade, and a run whose last answer completed stays finished."""
+
+    def test_a_last_turn_the_ceiling_cut_off_is_a_stopped_run_not_an_answer(self):
+        """E2-Z49 (claim 8): the daemon's ceiling froze DURING the last turn and the turn ended on the product's
+        pause line (engine2_host.h kPausedLine, a notice, not a reply): the run is stopped by the ceiling, never a
+        finished run, never graded."""
+        base = _fake_arm_class(0.001, frozen_after=3)
+
+        class Cut(base):
+            def step(self, step):
+                rec = super().step(step)
+                if self.d.ceiling_stopped():  # the turn that froze it ended on the pause line
+                    rec.update(replies=[], notices=[arms.PAUSED_LINE])
+                return rec
+
+        line, rec, _ = MoneyStopTest()._run(Cut, cap=10.0, turns=3)
+        self.assertEqual((rec.get("stopped"), len(rec["steps"])), ("ceiling", 3))
+        self.assertNotIn("final_state", rec)
+        self.assertEqual(arms.split_notices([arms.PAUSED_LINE, "an answer"]), (["an answer"], [arms.PAUSED_LINE]))
+        host = (REPO / "nimbusd" / "src" / "engine2_host.h").read_text()
+        literal = host[host.index("kPausedLine[] =") :].split(";")[0]
+        self.assertEqual("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', literal)), arms.PAUSED_LINE)  # the product's row
 
     def test_an_answered_last_turn_that_froze_the_ceiling_stays_a_finished_run(self):
         line, rec, _ = MoneyStopTest()._run(_fake_arm_class(0.001, frozen_after=3), cap=10.0, turns=3)
