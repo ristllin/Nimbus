@@ -304,10 +304,11 @@ std::string canonicalPath(std::string p) {
   for (char& c : t) c = (char)std::tolower((unsigned char)c);
   return t;
 }
-// E2-Z36 item 2: a schedule entry (kind, when, text) or a message (kind and chat) as its own target.
+// E2-Z36 item 2: a schedule entry (kind and text) or a message (kind and chat) as its own target. E2-Z43: the time
+// is left out, so a retry that only corrects the time clears its own failure; another reminder (other text) does not.
 std::string entryTarget(ArduinoJson::JsonObjectConst a) {
   const std::string kind = a["kind"] | "";
-  if (a["when"].is<const char*>()) return kind + " " + (a["when"] | "") + " " + (a["text"] | "");
+  if (a["when"].is<const char*>()) return kind + " " + (a["text"] | "");
   if (!kind.empty()) return kind + " " + (a["chat"] | "");
   return std::string();
 }

@@ -825,6 +825,10 @@ void test_a_failed_write_stands_until_its_own_target_lands_in_three_domains() {
   TEST_ASSERT_FALSE(truth::writeFailed(
       {at("schedule", false, "refused", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})"),
        at("schedule", true, "done", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})")}));
+  // E2-Z43 item 1: a corrected retry (only the time fixed) of the same reminder clears its own failure.
+  TEST_ASSERT_FALSE(truth::writeFailed(
+      {at("schedule", false, "when: YYYY-MM-DD HH:MM", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04T09:00","text":"call the clinic"})"),
+       at("schedule", true, "done", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})")}));
   TEST_ASSERT_TRUE(truth::writeFailed({at("send", false, "refused", K::Other, R"({"kind":"text","chat":"555","text":"hi"})"),
                                        at("send", true, "queued", K::Other, R"({"kind":"text","chat":"777","text":"hi"})")}));
   // Engine 1's path: its loop notes each tool call through effectOf with the call's arguments (engine.cpp
