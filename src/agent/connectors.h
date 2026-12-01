@@ -169,6 +169,9 @@ std::string attachBearer(const nimbus::orch::ConnectorInfo& c);
 // `headCallsTools`: the head runs a tool loop on the config's tool list (the engine's
 // models.list rule), so its own web.search can be offered.
 String catalog(bool headCallsTools = true);
+// E2-Z32 (ruling 136 item 1): the catalog connectors a keyed provider could run that are not set up on this device
+// (orch::connectorSetups' ids), for engine 2's request.
+std::vector<std::string> notSetUp();
 
 // The known-connector catalog (Tier-1 + Mistral built-ins) as a JSON array, for
 // GET /api/connectors so the UI can describe/link not-yet-configured connectors.

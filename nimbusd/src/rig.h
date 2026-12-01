@@ -1233,6 +1233,13 @@ class NimbusdRig {
   std::string connectorsCatalogForHead() const {
     return connectorsCatalog(settings_.get().toolLoop && headRunsTools(hostBadge()));
   }
+  // E2-Z32 (ruling 136 item 1): the catalog connectors a keyed provider could run that are not set up here.
+  std::vector<std::string> connectorsToAdd() const {
+    std::vector<std::string> out;
+    for (const nimbus::orch::ConnectorSetup& s : nimbus::orch::connectorSetups(connectorsView(), providerState()))
+      out.push_back(s.id);
+    return out;
+  }
   std::string connectorsCatalog(bool headCallsTools = true) const {
     auto cs = connectorsView();
     if (cs.empty()) return std::string();

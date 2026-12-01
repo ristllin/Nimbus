@@ -496,6 +496,13 @@ nimbus::orch::PdfRoute pdfRoute() {
   return nimbus::orch::pdfRoute(portableList(), routeState());
 }
 
+std::vector<std::string> notSetUp() {
+  std::vector<std::string> out;
+  for (const nimbus::orch::ConnectorSetup& s : nimbus::orch::connectorSetups(portableList(), routeState()))
+    out.push_back(s.id);
+  return out;
+}
+
 String catalog(bool headCallsTools) {
   nimbus::orch::ProviderState ps = routeState();   // keys, pauses + the file-route inputs
   ps.openaiVerified    = store::verifyResult("openai");

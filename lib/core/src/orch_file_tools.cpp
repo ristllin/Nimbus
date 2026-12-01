@@ -34,6 +34,9 @@ const char kNoCard[] = "no file store (no card)";
 const char kCardRead[] = "card read failed";
 const char kCardWrite[] = "card write failed; nothing changed";
 const char kNoFile[] = "no file {}";
+// E2-Z32 (ruling 136 item 1, PC-0516): a read of a path nobody has written yet says so, and that a write makes it:
+// a bare "no file" read as "that file is gone, use another" when the owner's skill named it.
+const char kNoFileYet[] = "no file {} yet; a write to that path creates it";
 const char kNoSkill[] = "no approved skill {}";
 const char kReadOnly[] = "{} is read-only here: {}";
 const char kOwnerSkill[] = "skill_save changes skills (group skills)";
@@ -500,7 +503,8 @@ ToolResult FileTools::read(JsonObjectConst args, const Principal& who) {
 bool FileTools::textFile(Target& t, const Principal& who, std::string& err) {
   int state = 0;
   if (!lookup(t, who, state)) return (err = R::kNoCard).empty();
-  if (state != 1) return (err = fill(R::kNoFile, {t.path()})).empty();
+  // Absent, or another person's (which reads exactly like a missing one: its existence is never told).
+  if (state != 1) return (err = fill(R::kNoFileYet, {t.path()})).empty();
   const FileKind kind = fileKindForName(t.sp.name);
   const std::string size = num(t.entry.bytes);
   if (isPdf(t.sp.name)) return (err = fill(R::kPdf, {t.path(), size})).empty();

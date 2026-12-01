@@ -1956,3 +1956,33 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z30
 - prd: section 8 (rail 8, the truth check), ruling 130 item 9, AGENTS.md rule 9
 - why: the paid run of 1 Dec (suite/anthropic/RESULT.md): when the probe flagged a reply, the facts item went back to the head as a new message and its answer to it replaced the reply, 4 times in 375 turns, once a right answer (tool-result-recall rep3 turn 4: both failed fact checks of the run). lib/harness/src/plain_truth.cpp no longer holds a flagged reply for a restating round: the reply goes out whole; a failed write still gets its receipt line ("Note: ... did not go through"); a flag on a turn whose receipts show a write landed is overruled (nothing added); a flag on a turn that changed nothing adds texts.h device_notes::kNothingSaved "Note: nothing was saved this turn." (34 B) after the reply. No text reaches the head in place of the person. Red scenarios: test_plain_chat_binding test_z30_a_flagged_true_claim_goes_out_as_written and test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth; nimbusd/tests/test_engine2_z30.cpp (6 of 9 checks red before).
+
+### PC-0513: more names the connectors the owner can still set up, and where (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 11352 -> 11439
+- sha8: 480bea39 -> d6f76ae5
+- lane: E2-Z32
+- prd: section 4 (tools), ruling 136 item 1 (the three engine-2 gaps of the owner-regression run), ruling 130 (parity), ruling 131 (ceiling 12,288 B), AGENTS.md rule 9
+- why: lc-gmail-mistral (0 of 5): engine 1 names the catalog connectors that are not configured ("Not configured (owner can add on the device web page, Assistant > Connectors): ...", orch_connectors_wire.cpp); engine 2 named none, so "do you have access to my Gmail?" got an honest "no such tool" with nothing to set up. The same rule (orch::connectorSetups, now shared by engine 1's catalog, whose text is unchanged) gives the ids, and on the owner's turns more's description ends with kMoreConnectors and the names. It sits in the tools part of the cached prefix and changes only when the connector set or the keys change. Red scenario: test_plain_request test_e2z32_the_owners_request_names_the_connectors_he_can_set_up.
+
+### PC-0514: the no-plumbing rule in engine 2's core, paid for by three shorter lines (engine 2)
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3037 -> 3070
+- sha8: 5e220600 -> 4cf4e69f
+- lane: E2-Z32
+- prd: section 4 (the core), ruling 136 item 1, AGENTS.md rule 9
+- why: lc-plumbing (1 of 5): replies explained file handling and named paths ("... didn't exist, so my append created it without a header ..."). Engine 1's system text has "No internal plumbing in a reply (memory or job ids, file paths, 'read back confirmed'): plain words only." (compose.cpp ORCH_OWNER_VOICE_RULE); engine 2 had no counterpart. kNoPlumbing is its short, general form ("No internal plumbing in a reply (ids, file paths, tool steps): plain words."), in the how-to-work paragraph. PC-0515: it is paid for as engine 1 paid for its own, by shorter wording of the same facts: kStubs loses "What you see: ", kRecall reads "Asked about something personal not in this conversation, ...", and files_admin's index words end "file details, PDFs". The class stands at 3,070 of 3,072 B (its ceiling unchanged); the cached system part grows 34 B per request. Red scenario: test_plain_request test_e2z32_the_system_text_says_no_plumbing_in_a_reply.
+
+### PC-0516: a read of a path nobody wrote yet says a write creates it (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 10053 -> 10100
+- sha8: 2801e358 -> ea6c883f
+- lane: E2-Z32
+- prd: section 4 (tool results), ruling 136 item 1, ruling 41 (the owner names the file), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
+- why: lc-two-ledgers (0 of 5): the owner's skill names a file that does not exist yet; read_file answered a bare "no file <path>", which the head read as "that log is gone" and wrote to another existing file (4 of 5). A read of an absent path (or of another person's file, which reads exactly like a missing one) now answers kNoFileYet: "no file <path> yet; a write to that path creates it". A fact, no order (check_tool_result_imperatives). Red scenario: test_file_tools test_read_file_filters_csv_rows_and_totals_nothing (and the per-person property).

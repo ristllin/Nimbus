@@ -129,6 +129,8 @@ struct ChatBindingDeps {
   std::function<void(const nimbus::orch::truth::State&)> truthSave;
   // E2-REP2: the owner's tool servers waiting for his approval, named in his turn's tools index. Null: none.
   std::function<std::vector<std::string>()> toolServersWaiting;
+  // E2-Z32 (ruling 136 item 1): the catalog connectors not set up (orch::connectorSetups' ids). Null: none named.
+  std::function<std::vector<std::string>()> connectorsToAdd;
   TextIO compactCtl;                             // unset: kept in RAM
   nimbus::orch::SeenIndex* seen = nullptr;       // null: no rebuild (not a Telegram chat)
   // One line each; null: silent. A std::string, not a const char*: the tg_poll stack gate resolves
@@ -1171,6 +1173,7 @@ class ChatBinding {
     if (d_.pinnedNotes) out.facts.pinnedNotes = d_.pinnedNotes(who_);
     if (d_.voiceReplies) out.facts.voice = d_.voiceReplies() ? RequestFacts::Voice::On : RequestFacts::Voice::Off;   // G52
     if (d_.toolServersWaiting) out.facts.toolServersWaiting = d_.toolServersWaiting();
+    if (d_.connectorsToAdd && who_.owner) out.facts.connectorsToAdd = d_.connectorsToAdd();   // E2-Z32
     skillFacts(t, out.facts);
     if (d_.openQuestions && who_.owner && personTrigger(t.trigger)) out.facts.openQuestions = d_.openQuestions();
     out.photo = d_.photo;

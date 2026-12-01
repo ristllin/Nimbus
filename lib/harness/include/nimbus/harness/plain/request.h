@@ -35,6 +35,7 @@ inline constexpr uint32_t kWriteContentMax = 12000;  // write_file content on a 
 inline constexpr uint32_t kWriteContentMaxShort = 4096;  // on a 60 s host
 inline constexpr size_t kTimeZoneMax = 48;           // longer names are clipped
 inline constexpr size_t kModelNameMax = 64;
+inline constexpr size_t kConnectorNamesMax = 240;   // E2-Z32: the connector names after more's description
 // E2-Z6 G05: the owner's directive, at most nimbus::orch::kMemDirectiveMax bytes, on its own allowance beside
 // kSystemBytesCeiling (ruling 130 item 2: it never squeezes the pinned notes).
 inline constexpr size_t kDirectiveMax = 1500;
@@ -54,6 +55,9 @@ struct RequestFacts {
   std::string digestBlock;     // tx::digestBlock
   std::string recentFiles;     // tx::recentFilesList
   std::vector<std::string> toolServersWaiting;   // the owner's tool servers not yet approved (owner's turn only)
+  // E2-Z32: the catalog connectors not set up (orch::connectorSetups' ids), named after more's description on the
+  // owner's turns; it changes only when the connector set or the keys change, so the cached part stays stable.
+  std::vector<std::string> connectorsToAdd;
   std::string timeZone;        // IANA name ("Europe/London"); "" when not set
   // E2-Z6 G52: the Voice replies setting (Unknown: not told, no sentence).
   enum class Voice : uint8_t { Unknown = 0, Off, On };

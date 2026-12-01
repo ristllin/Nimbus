@@ -265,6 +265,36 @@ static void test_the_owners_tool_servers_waiting_for_approval_are_named() {
   TEST_ASSERT_TRUE(compose(member->facts).sys.core.find("waiting for the owner's approval") == std::string::npos);
 }
 
+// E2-Z32 (ruling 136 item 1): the owner's turn names the catalog connectors not set up, after more's description,
+// with where they are set up; a member's turn and an owner with none carry nothing. Red before: the request named no
+// connector at all, so "can you reach my mail?" got "no such tool".
+static void test_e2z32_the_owners_request_names_the_connectors_he_can_set_up() {
+  Rig rig(false);
+  auto owner = lumiState(rig, Who::Owner);
+  owner->facts.connectorsToAdd = {"gmail", "github"};
+  const Composed c = compose(owner->facts);
+  std::string more;
+  for (const plain::ToolSpec& t : c.tools)
+    if (t.name == "more") more = t.description;
+  TEST_ASSERT_TRUE_MESSAGE(more.find("Assistant > Connectors): gmail, github.") != std::string::npos, more.c_str());
+  TEST_ASSERT_TRUE(c.sys.core.find("gmail") == std::string::npos);   // the tools part, not the system text
+  owner->facts.connectorsToAdd.clear();
+  for (const plain::ToolSpec& t : compose(owner->facts).tools) TEST_ASSERT_TRUE(t.description.find("Connectors") == std::string::npos);
+  auto member = lumiState(rig, Who::Member);
+  member->facts.connectorsToAdd = {"gmail"};
+  for (const plain::ToolSpec& t : compose(member->facts).tools) TEST_ASSERT_TRUE(t.description.find("gmail") == std::string::npos);
+}
+
+// E2-Z32 (ruling 136 item 1): the system text carries the general "no internal plumbing" rule (engine 1's, short).
+static void test_e2z32_the_system_text_says_no_plumbing_in_a_reply() {
+  Rig rig(false);
+  for (Who w : {Who::Owner, Who::Member}) {
+    auto s = lumiState(rig, w);
+    const std::string core = compose(s->facts).sys.core;
+    TEST_ASSERT_TRUE_MESSAGE(core.find(plain::texts::core::kNoPlumbing) != std::string::npos, core.c_str());
+  }
+}
+
 static void test_every_role_and_host_fits_the_ceilings() {
   const std::string longModel(plain::kModelNameMax + 30, 'm');
   const std::string longTz(plain::kTimeZoneMax + 30, 'z');
@@ -1134,6 +1164,8 @@ static void test_no_template_names_a_tool_that_is_not_bound() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_owners_tool_servers_waiting_for_approval_are_named);
+  RUN_TEST(test_e2z32_the_owners_request_names_the_connectors_he_can_set_up);
+  RUN_TEST(test_e2z32_the_system_text_says_no_plumbing_in_a_reply);
   RUN_TEST(test_z6_g52_the_voice_setting_and_its_switch_reach_the_core);
   RUN_TEST(test_every_role_and_host_fits_the_ceilings);
   RUN_TEST(test_every_declaration_fits);

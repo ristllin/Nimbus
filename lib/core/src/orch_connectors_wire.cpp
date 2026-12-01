@@ -1491,6 +1491,37 @@ static bool headRefusesOwnConnectors(const ProviderState& ps) {
   return ps.currentHost == "mistral" && modelRefusesBuiltinConnectors(ps.headModel);
 }
 
+std::vector<ConnectorSetup> connectorSetups(const std::vector<ConnectorInfo>& cs, const ProviderState& ps) {
+  int kn = 0;
+  const KnownConnector* kk = knownConnectors(kn);
+  auto keyedFor = [&](const char* providers) {
+    const std::string p(providers);
+    return (ps.openaiKeyed && p.find("openai") != std::string::npos) ||
+           (ps.anthropicKeyed && p.find("anthropic") != std::string::npos) ||
+           (ps.mistralKeyed && p.find("mistral") != std::string::npos);
+  };
+  std::vector<ConnectorSetup> out;
+  for (int i = 0; i < kn; i++) {
+    const std::string id = kk[i].id;
+    if (id == "document_library") continue;   // needs library-id plumbing
+    if (id == "code_interpreter") continue;   // the Code sandbox switch, not a card
+    if (!keyedFor(kk[i].providers)) continue; // no keyed provider can run it
+    bool have = false, en = false;
+    for (const ConnectorInfo& c : cs)
+      if (canonicalConnectorId(c.type.empty() ? c.name : c.type) == id || canonicalConnectorId(c.name) == id) {
+        have = true;
+        en = en || c.enabled;
+      }
+    if (have && en) continue;
+    ConnectorSetup s;
+    s.id = id;
+    s.state = have ? ConnectorSetup::Off : ConnectorSetup::NotAdded;
+    s.mistral = ps.mistralKeyed && std::string(kk[i].providers).find("mistral") != std::string::npos;
+    out.push_back(s);
+  }
+  return out;
+}
+
 std::string catalogText(const std::vector<ConnectorInfo>& cs, const ProviderState& ps) {
   std::string out = "\n[PROVIDERS & CONNECTORS]\n";
   const std::string& host = ps.currentHost;
@@ -1671,39 +1702,17 @@ std::string catalogText(const std::vector<ConnectorInfo>& cs, const ProviderStat
   //    "owner can add slack" with no Mistral key would be a false promise);
   //  - document_library is skipped until its library-id plumbing exists.
   {
-    auto keyedFor = [&](const char* providers) {
-      const std::string p(providers);
-      return (ps.openaiKeyed && p.find("openai") != std::string::npos) ||
-             (ps.anthropicKeyed && p.find("anthropic") != std::string::npos) ||
-             (ps.mistralKeyed && p.find("mistral") != std::string::npos);
-    };
     std::string notCfg, disabled, misNotCfg;
-    for (int i = 0; i < kn; i++) {
-      const std::string id = kk[i].id;
-      if (id == "document_library") continue;   // needs library-id plumbing
-      if (id == "code_interpreter") continue;   // the Code sandbox switch, not a card
-      if (!keyedFor(kk[i].providers)) continue; // no keyed provider can run it
-      bool have = false, en = false;
-      for (const ConnectorInfo& c : cs)
-        if (canonicalConnectorId(c.type.empty() ? c.name : c.type) == id ||
-            canonicalConnectorId(c.name) == id) {
-          have = true;
-          en = en || c.enabled;
-        }
-      if (!have) {
-        if (!notCfg.empty()) notCfg += ", ";
-        notCfg += id;
-        // Lane CONN: a Mistral-reachable connector is authorized in Mistral's
-        // console first, then enabled on the device - the model must tell a
-        // Mistral client both steps, in that order, never just "add a card".
-        if (ps.mistralKeyed &&
-            std::string(kk[i].providers).find("mistral") != std::string::npos) {
-          if (!misNotCfg.empty()) misNotCfg += ", ";
-          misNotCfg += id;
-        }
-      } else if (!en) {
-        if (!disabled.empty()) disabled += ", ";
-        disabled += id;
+    for (const ConnectorSetup& s : connectorSetups(cs, ps)) {
+      std::string& list = s.state == ConnectorSetup::Off ? disabled : notCfg;
+      if (!list.empty()) list += ", ";
+      list += s.id;
+      // Lane CONN: a Mistral-reachable connector is authorized in Mistral's
+      // console first, then enabled on the device - the model must tell a
+      // Mistral client both steps, in that order, never just "add a card".
+      if (s.state == ConnectorSetup::NotAdded && s.mistral) {
+        if (!misNotCfg.empty()) misNotCfg += ", ";
+        misNotCfg += s.id;
       }
     }
     if (!notCfg.empty())

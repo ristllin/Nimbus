@@ -855,6 +855,9 @@ static void test_per_person_scoping_class() {
   rig.io.locked(
       [&] { TEST_ASSERT_EQUAL_STRING("chat:3003", plainCopy(rig.io.store.find("notes", "b.md")->owner).c_str()); });
   TEST_ASSERT_FALSE(rig.call("read_file", R"({"path":"notes/b.md"})", kMemberA).success);
+  // E2-Z32: another person's file reads exactly like a missing one (the property below checks every cell).
+  TEST_ASSERT_EQUAL_STRING("no file notes/b.md yet; a write to that path creates it",
+                           rig.call("read_file", R"({"path":"notes/b.md"})", kMemberA).error.c_str());
   TEST_MESSAGE(("property: " + std::to_string(checked) + " (tool, caller, file state) cells match the rule table").c_str());
 }
 
@@ -1191,8 +1194,11 @@ static void test_read_file_filters_csv_rows_and_totals_nothing() {
   TEST_ASSERT_EQUAL_STRING("column needs from", rig.call("read_file", R"({"path":"log/2026.csv","column":"date"})").error.c_str());
   TEST_ASSERT_EQUAL_STRING("column day is not in the header: date,occasion,note,qty,amount",
                            rig.call("read_file", R"({"path":"log/2026.csv","column":"day","from":"x"})").error.c_str());
-  TEST_ASSERT_EQUAL_STRING("no file log/none.csv",
+  // E2-Z32 (ruling 136 item 1): a path nobody wrote yet says so, and that a write creates it (red before: "no file").
+  TEST_ASSERT_EQUAL_STRING("no file log/none.csv yet; a write to that path creates it",
                            rig.call("read_file", R"({"path":"log/none.csv","column":"a","from":"x"})").error.c_str());
+  TEST_ASSERT_EQUAL_STRING("no file food/log.csv yet; a write to that path creates it",
+                           rig.call("read_file", R"({"path":"food/log.csv"})").error.c_str());
 }
 
 static void test_edit_file_line_picks_one_of_identical_rows() {

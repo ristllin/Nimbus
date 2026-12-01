@@ -220,6 +220,17 @@ struct KnownConnector {
 // The shipped Tier-1 catalog (+ Mistral built-ins). Returned by ref; count out.
 const KnownConnector* knownConnectors(int& countOut);
 
+// E2-Z32 (ruling 136 item 1): the catalog connectors a keyed provider could run that are not in use: not added
+// yet, or added and turned off (catalog order; document_library and code_interpreter left out). The rule engine
+// 1's [PROVIDERS & CONNECTORS] lines use; engine 2 names them for the owner.
+struct ConnectorSetup {
+  enum State { NotAdded, Off };
+  std::string id;
+  State state = NotAdded;
+  bool mistral = false;   // a Mistral key could run it (authorized in Mistral's console first)
+};
+std::vector<ConnectorSetup> connectorSetups(const std::vector<ConnectorInfo>& cs, const ProviderState& ps);
+
 // --- prov routing guard (CUM-255) ---------------------------------------------
 // A LAN/private MCP URL must NEVER be forwarded to a provider's cloud head: the
 // head cannot reach a private address and the request dies HTTP 424, killing the

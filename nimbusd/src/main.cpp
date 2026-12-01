@@ -179,6 +179,7 @@ uint32_t testBodyCap(const nimbusd::Config& cfg) {
 // only), the Members page's principal, the router ladder's default and pick, and the members' held notes.
 void bindEngine2Z9(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
   o.directive = [&rig] { return rig.settings().directive; };
+  o.connectorsToAdd = [&rig] { return rig.connectorsToAdd(); };   // E2-Z32
   o.openQuestions = [&rig] { return rig.openQBlock(); };
   o.observeOpenQ = [&rig](const std::string& ownerText, const std::string& reply) {
     const std::string line = rig.observeOwnerOpenQ(ownerText, reply);

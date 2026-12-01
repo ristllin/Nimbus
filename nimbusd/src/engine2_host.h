@@ -206,6 +206,8 @@ struct Engine2Options {
   std::function<int()> deleteUploads;   // how many it settled (0: a failed delete, kept for later)
   // Lane E2-Z9: the hosted halves of lane E2-Z6's binding deps, each read when the binding reads it.
   std::function<std::string()> directive;   // G05: settings.json directive ("" = the shipped default); null: none
+  // E2-Z32 (ruling 136 item 1): the catalog connectors not set up on this instance (orch::connectorSetups' ids).
+  std::function<std::vector<std::string>()> connectorsToAdd;
   // G04: the owner's open questions (the rig's openq_ under its lock): the band, the raise-once check after each
   // delivered owner turn, and openq.edit on engine 2's registry (withOpenQ unset: no tool).
   std::function<std::string()> openQuestions;
@@ -1340,6 +1342,7 @@ class Engine2Host {
   // keeps one last good selector across the bindings and moves the owner's router pick.
   void laneZ9Deps(plain::ChatBindingDeps& d, bool owner) {
     d.directive = o_.directive;   // G05
+    d.connectorsToAdd = o_.connectorsToAdd;   // E2-Z32
     if (owner) {   // G04: the owner's list, never a member's
       d.openQuestions = o_.openQuestions;
       d.observeOpenQ = o_.observeOpenQ;

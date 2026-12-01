@@ -150,7 +150,7 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
   std::string tz;
   if (!f.timeZone.empty()) tz = core::kTimeZone + oneLine(f.timeZone, kTimeZoneMax) + ".";
   para({tz, core::kStamped});
-  para({core::kHowToWork, core::kNoLater, core::kOneQuestion});
+  para({core::kHowToWork, core::kNoLater, core::kOneQuestion, core::kNoPlumbing});
   para({core::kStubs, core::kOlderDays, core::kDeviceLines});
   para({core::kOutside});
   para({core::kRecall});
@@ -312,12 +312,25 @@ Status composeBody(const RequestFacts& facts, SystemBlocks& out) {
   return Status::success();
 }
 
+// E2-Z32: the connectors the owner can still set up, after more's description (his turns only; "" when none).
+std::string connectorsLine(const RequestFacts& f) {
+  if (!f.turn->who->owner || f.connectorsToAdd.empty()) return std::string();
+  std::string names;
+  for (const std::string& n : f.connectorsToAdd) {
+    const std::string one = oneLine(n, 32);
+    if (names.size() + one.size() > kConnectorNamesMax) break;
+    names += (names.empty() ? " " : ", ") + one;
+  }
+  return std::string(td::kMoreConnectors) + names + ".";
+}
+
 Status manifestBody(const RequestFacts& facts, std::vector<ToolSpec>& out) {
   out.clear();
   if (!validFacts(facts)) return Status::fail(Err::InvalidArgument, "plain::toolManifest");
   for (const td::ToolDecl& d : td::kTools) {
     if (!alwaysOn(*facts.reg, d.name) || !offered(*facts.reg, d.name, *facts.turn->who)) continue;
     out.push_back(ToolSpec{d.name, d.description, declSchema(d, facts.shortHost)});
+    if (std::strcmp(d.name, nimbus::orch::kMoreTool) == 0) out.back().description += connectorsLine(facts);
   }
   if (out.size() > kMaxAlwaysOnTools || toolsBytes(out) > kToolsBytesCeiling) {
     out.clear();
