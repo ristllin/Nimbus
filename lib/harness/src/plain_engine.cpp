@@ -1157,7 +1157,10 @@ class TurnRun {
       if (!cs.ok() || !wired().ok()) return failed(ExchangeErr::Other, cs.ok() ? Status::fail(Err::NotFound, "plain::wireFor") : cs);
       return ask();
     }
-    if (t_.ex.err == ExchangeErr::Cut) return cut();
+    if (t_.ex.err == ExchangeErr::Cut) {   // E2-Z45 item 5: a cut answer is an answered request
+      commitPhotos();
+      return cut();
+    }
     if (t_.ex.err != ExchangeErr::None) return failed(t_.ex.err, Status::success());
     ++t_.rounds;
     commitPhotos();

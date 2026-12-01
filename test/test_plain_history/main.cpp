@@ -1399,6 +1399,129 @@ plain::ChatMessage albumMessage() {
   return m;
 }
 
+// ---- E2-Z45 items 5 to 7: what was seen reads as seen ---------------------------------------------------------
+// Four new photos (refs p...c0 to c3) as a live message, kept in the album store beside what is there.
+plain::ChatMessage fourPhotos() {
+  plain::ChatMessage m;
+  m.text = "four more";
+  for (int i = 0; i < 4; ++i) {
+    const std::string ref = "p00000000000000c" + std::to_string(i);
+    albumStore()[ref] = albumJpeg(i);
+    tx::Part part;
+    part.kind = tx::PartKind::Image;
+    part.ref = ref;
+    part.mime = "image/jpeg";
+    part.bytes = (uint32_t)g_albumBytes;
+    m.parts.push_back(part);
+  }
+  return m;
+}
+// The line of photo `ref` in `body` (from "[photo <ref> " to its ']'), "" when it has none.
+std::string photoLineOf(const std::string& body, const std::string& ref) {
+  const size_t at = body.find("[photo " + ref + " ");
+  return at == std::string::npos ? std::string() : body.substr(at, body.find(']', at) - at);
+}
+plain::ChatMessage onePhoto(const std::string& text) {
+  plain::ChatMessage m = albumMessage();
+  m.text = text;
+  m.parts.resize(1);
+  return m;
+}
+
+// Item 5: a cut answer is an answered request: the album it carried reads as seen in the next turn.
+static void test_e2z45_a_cut_answer_still_records_what_it_carried() {
+  Device dev(true);
+  bindAlbum(dev, false);
+  plain::ChatMessage album = albumMessage();
+  dev.model.push(sp::cut("Jar 1 is jam, jar 2 is"));
+  plain::TurnOutcome o;
+  (void)dev.binding->turn(album, o);
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say("and the rest?").ok());
+  const std::string& r = dev.model.requests().back().body;
+  for (int i = 4; i < 10; ++i)
+    TEST_ASSERT_TRUE_MESSAGE(has(photoLineOf(r, albumRef(i)), ": seen in its turn; not attached now"), photoLineOf(r, albumRef(i)).c_str());
+}
+
+// Item 6: a turn the boot closed. Answered (its reply delivered) before the restart: its photo reads as seen. Never
+// answered (the crash notice): its photo never reads as seen.
+void bootClosedPhotoTurn(bool answered) {
+  Device dev(true);
+  albumStore().clear();
+  albumStore()[albumRef(0)] = albumJpeg(0);
+  {
+    Past p(dev.files, "1001");
+    p.turnOf("hello", "hi", kNow - 4000);
+    ++p.turn;
+    tx::Item open;
+    open.kind = tx::ItemKind::TurnOpen;
+    open.t = kNow - 3000;
+    open.trigger = "owner";
+    open.attempt = answered ? 0 : 1;   // a resume already made: the boot sends the notice
+    open.photos = {albumRef(0)};
+    p.put(open);
+    tx::Item u;
+    u.kind = tx::ItemKind::User;
+    u.t = kNow - 3000;
+    u.x = "a jar";
+    tx::Part part;
+    part.kind = tx::PartKind::Image;
+    part.ref = albumRef(0);
+    part.mime = "image/jpeg";
+    part.bytes = (uint32_t)g_albumBytes;
+    u.parts.push_back(part);
+    p.put(u);
+    if (answered) {
+      tx::Item a;
+      a.kind = tx::ItemKind::Assistant;
+      a.t = kNow - 2990;
+      a.x = "A jar of jam.";
+      a.fin = true;
+      p.put(a);
+      tx::Item d;
+      d.kind = tx::ItemKind::Delivery;
+      d.t = kNow - 2989;
+      p.put(d);
+    }
+  }
+  bindAlbum(dev, false);   // the boot closes the open turn
+  plain::ChatMessage four = fourPhotos();
+  dev.model.push(sp::say("Four jars."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(four, o).ok());
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say("and the first jar?").ok());
+  const std::string line = photoLineOf(dev.model.requests().back().body, albumRef(0));
+  TEST_ASSERT_TRUE_MESSAGE(!line.empty(), dev.model.requests().back().body.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(answered, has(line, ": seen in its turn"), line.c_str());
+}
+static void test_e2z45_a_boot_closed_answered_photo_turn_reads_as_seen() { bootClosedPhotoTurn(true); }
+static void test_e2z45_a_boot_closed_unanswered_photo_turn_never_reads_as_seen() { bootClosedPhotoTurn(false); }
+
+// Item 7: turn 1's request fails; turn 2 carries the photo and is answered; once newer photos push it out of view
+// its line reads as seen (any closed turn counts, not only its own).
+static void test_e2z45_a_photo_first_answered_in_a_later_turn_reads_as_seen() {
+  Device dev(true);
+  bindAlbum(dev, false);
+  plain::ChatMessage one = onePhoto("a jar");
+  dev.model.respondWith([](const sp::Recorded&, size_t) {   // every request of turn 1 fails
+    return sp::httpError(400, "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"bad\"}}");
+  });
+  plain::TurnOutcome o;
+  (void)dev.binding->turn(one, o);
+  dev.model.respondWith(nullptr);
+  dev.model.push(sp::say("A jar of jam."));
+  TEST_ASSERT_TRUE(dev.say("try again").ok());
+  TEST_ASSERT_TRUE(dev.model.requests().back().body.find(albumPixels(0)) != std::string::npos);
+  plain::ChatMessage four = fourPhotos();
+  dev.model.push(sp::say("Four jars."));
+  TEST_ASSERT_TRUE(dev.binding->turn(four, o).ok());
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say("and the first jar?").ok());
+  const std::string line = photoLineOf(dev.model.requests().back().body, albumRef(0));
+  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn; not attached now"), line.c_str());
+}
+
 // E2-Z35 (ruling 138 item 1): turn 1 shows ten photos, turn 2 views two of those past the four in view; in turn 3
 // every photo not attached reads "seen in its turn" with its place in the album, the message's (with the way back)
 // and turn 2's view results alike; no seen line says "not attached to this request".
@@ -1873,6 +1996,10 @@ int main(int, char**) {
   RUN_TEST(test_e2z35_a_full_row_gives_views_no_place_and_says_so);
   RUN_TEST(test_e2z45_an_in_view_photo_the_row_does_not_take_is_not_attached_above);
   RUN_TEST(test_e2z45_a_failing_view_every_round_ends_by_the_loop_guard);
+  RUN_TEST(test_e2z45_a_cut_answer_still_records_what_it_carried);
+  RUN_TEST(test_e2z45_a_boot_closed_answered_photo_turn_reads_as_seen);
+  RUN_TEST(test_e2z45_a_boot_closed_unanswered_photo_turn_never_reads_as_seen);
+  RUN_TEST(test_e2z45_a_photo_first_answered_in_a_later_turn_reads_as_seen);
   RUN_TEST(test_e2z35_a_floor_head_takes_four_and_four_without_compaction);
   RUN_TEST(test_e2z35_ten_large_views_on_a_routed_route_stay_under_the_real_byte_limit);
   RUN_TEST(test_e2z35_hosted_keeps_an_album_of_ten_in_view_and_a_view_points_at_it);

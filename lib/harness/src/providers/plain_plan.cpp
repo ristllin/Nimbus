@@ -496,7 +496,9 @@ struct Builder {
     const PhotoFact* f = fact(ref);
     return f ? std::to_string(f->k) + texts::tool_results::kOf + std::to_string(f->n) : std::string();
   }
-  std::vector<uint32_t> sentKnown;   // turns whose e item says its "sent:" events are the whole truth
+  // Turns whose e item says what its open's photos did ("sent", or "sent-open" from the boot: E2-Z45 item 6); of
+  // them, those whose "sent:" events are the whole truth for its views too ("sent" alone).
+  std::vector<uint32_t> sentKnown, sentWhole;
   // A turn closed before E2-Z35 has no "sent" record: its open's photos are taken as sent (they were in view).
   bool seenAtOpen(uint32_t turn, const std::string& ref) const {
     if (std::find(sentKnown.begin(), sentKnown.end(), turn) != sentKnown.end()) return false;
@@ -504,6 +506,10 @@ struct Builder {
   }
   bool viewPlacedIn(uint32_t turn, const std::string& ref) const {
     return std::find(placedViews.begin(), placedViews.end(), std::make_pair(turn, ref)) != placedViews.end();
+  }
+  // E2-Z45 item 7: a photo an answered request of ANY closed turn carried.
+  bool sentEver(const std::string& ref) const {
+    return std::any_of(placedViews.begin(), placedViews.end(), [&ref](const auto& v) { return v.second == ref; });
   }
   std::vector<std::string> refs;   // the ref of each photo attached, one to one with out.photos
 
@@ -569,7 +575,7 @@ bool photoLine(const Builder& b, const tx::Item& u, const tx::Part& p, bool abse
   const std::string kofn = b.kOfN(p.ref);
   const std::string placed = kofn.empty() ? when : when.empty() ? kofn : kofn + " " + when;
   const std::string& note = p.note.empty() ? p.cap : p.note;
-  if (!absent && u.turn != b.in.turn->turn && (b.seenAtOpen(u.turn, p.ref) || b.viewPlacedIn(u.turn, p.ref))) {
+  if (!absent && u.turn != b.in.turn->turn && (b.seenAtOpen(u.turn, p.ref) || b.sentEver(p.ref))) {
     stub = "[photo " + p.ref + (placed.empty() ? "" : " " + placed) + ": " + (note.empty() ? "" : note + "; ") +
            texts::tool_results::kSeen;
     if (b.in.bound.view) stub += std::string(tx::kPhotoViewOpen) + p.ref.substr(1) + tx::kPhotoViewClose;
@@ -749,7 +755,8 @@ void photoFacts(Builder& b, tx::Item& it) {
     } else if (it.kind == tx::ItemKind::TurnEnd) {
       for (const std::string& e : it.end.events) {
         if (e.rfind("sent:", 0) == 0) b.placedViews.emplace_back(it.turn, e.substr(5));
-        if (e == "sent") b.sentKnown.push_back(it.turn);
+        if (e == "sent" || e == "sent-open") b.sentKnown.push_back(it.turn);
+        if (e == "sent") b.sentWhole.push_back(it.turn);
       }
     }
   }
@@ -961,8 +968,11 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
     if (line.empty() && !tx::photoAbsentLine(ref.substr(1), kofn, std::string(), why, line).ok()) return false;
   } else {
     const std::string head = std::string(texts::tool_results::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
-    line = b.viewPlacedIn(it.turn, ref) ? head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeen
-                                        : head + texts::tool_results::kViewNeverSent;
+    // E2-Z45 items 6 and 7: seen when any closed turn sent it; "not attached in its turn" only where the turn's
+    // record is whole (a turn the boot closed, or one from before E2-Z35, says nothing of its views: seen, as then).
+    const bool never = !b.sentEver(ref) && std::find(b.sentWhole.begin(), b.sentWhole.end(), it.turn) != b.sentWhole.end();
+    line = never ? head + texts::tool_results::kViewNeverSent
+                 : head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeen;
   }
   p.src = Src::Line;
   p.line = b.line(std::move(line));

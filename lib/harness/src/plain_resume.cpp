@@ -181,15 +181,38 @@ class BootResume {
     return false;
   }
 
+  // E2-Z45 item 6: what the boot can know of the turn's photos. When a request of the turn was answered (a call or a
+  // final answer is stored), its first request carried the photos its open showed ("sent:p<ref>"); "sent-open" says
+  // the open's photos are known (none went out when nothing was answered) while its views are not.
+  void photoEvents(tx::TurnEndFacts& f) {
+    std::vector<std::string> photos;
+    bool answered = false;
+    for (size_t i = d_.arena->count(); i-- > 0;) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok()) continue;
+      if (e.turn != ctx_.turn) {
+        if (e.turn < ctx_.turn) break;
+        continue;
+      }
+      if (e.kind == tx::ItemKind::Call || e.kind == tx::ItemKind::Assistant || e.kind == tx::ItemKind::Delivery) answered = true;
+      if (e.kind == tx::ItemKind::TurnOpen && d_.arena->get(i, item_).ok()) photos = item_.photos;
+    }
+    if (photos.empty()) return;
+    if (answered)
+      for (const std::string& ref : photos) f.events.push_back("sent:" + ref);
+    f.events.push_back("sent-open");
+  }
+
   // The e item and head.json: the turn is closed, nothing of it runs again.
   Status close(const char* cause, bool namedSend) {
+    tx::TurnEndFacts f;
+    f.cause = cause;
+    if (namedSend) f.events.push_back(kCauseSent);   // a reply that went out before the cut goes out twice
+    photoEvents(f);   // reads the turn's t item into item_: before item_ becomes the e item
     item_ = tx::Item{};
     item_.kind = tx::ItemKind::TurnEnd;
     item_.turn = ctx_.turn;
     item_.q = nextQ();   // turnEndItem measures the line at its q
-    tx::TurnEndFacts f;
-    f.cause = cause;
-    if (namedSend) f.events.push_back(kCauseSent);   // a reply that went out before the cut goes out twice
     Status st = turnEndItem(ctx_, f, item_);
     if (st.ok()) st = put(item_);
     if (!st.ok()) return st;
