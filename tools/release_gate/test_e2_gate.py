@@ -575,3 +575,36 @@ def test_the_engine1_driver_runs_through_the_capped_proxy_and_a_refusal_is_a_sto
     record = {"scenario": "x", "scenario_day": "2026-12-01"}
     out = OR_EVAL.grade_record(record, {"id": "x", "assertions": ["reply_ok"]}, {"turns": [], "stopped": "cap"}, 1)
     assert out["stopped"] == "cap" and out["pass"] is False and out["assertions"] == []
+
+
+def test_a_zai_request_through_the_capped_proxy_is_refused_at_the_cap(tmp_path):
+    """E2-Z49 (claim 7): the engine-1 driver's Z.ai requests (api.z.ai, open.bigmodel.cn) go through the capped
+    capture proxy too (the capture shim redirects both), so a glm repetition stops at the run cap like the others."""
+    import urllib.error
+    import urllib.request
+
+    from capture_proxy import CaptureProxy
+
+    shim = (REPO / "tools" / "refloop" / "capture_shim.c").read_text()
+    assert '"api.z.ai"' in shim and '"open.bigmodel.cn"' in shim
+    proxy = CaptureProxy(tmp_path / "c.jsonl.gz", "E1", cap_usd=0.01)
+    proxy.start()
+    try:
+        proxy.records.append(
+            {
+                "seq": 1,
+                "model": "glm-5.3",
+                "ctx": {},
+                "t_start": 0,
+                "ms": 1,
+                "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": 5000},
+            }
+        )  # 0.022 USD
+        for host in ("api.z.ai", "open.bigmodel.cn"):
+            req = urllib.request.Request(proxy.url(host) + "/api/paas/v4/chat/completions", data=b"{}", method="POST")
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req, timeout=10)  # never forwarded: no provider request
+            assert e.value.code == 402
+        assert proxy.stopped == "cap"
+    finally:
+        proxy.stop()

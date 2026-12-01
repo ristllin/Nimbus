@@ -113,7 +113,8 @@ def stopped_reps(evidence: Path) -> dict:
         model, sid, rep, arm = path.parts[-5], path.parts[-4], path.parts[-3], path.parts[-2]
         cell = out.setdefault(model, {}).setdefault(sid, {"reps": set(), "A": {}, "B": {}})
         cell["reps"].add(rep)
-        cell[arm][rec["stopped"]] = cell[arm].get(rec["stopped"], 0) + 1
+        arm_cell = cell.setdefault(arm, {})  # E2-Z49: any arm (the counter-test arm X too)
+        arm_cell[rec["stopped"]] = arm_cell.get(rec["stopped"], 0) + 1
     return {m: {sid: {**c, "reps": len(c["reps"])} for sid, c in cells.items()} for m, cells in out.items()}
 
 
@@ -121,9 +122,9 @@ def _stopped_total(cells: dict) -> dict:
     total = {"reps": 0, "A": {}, "B": {}}
     for c in cells.values():
         total["reps"] += c["reps"]
-        for arm in ("A", "B"):
+        for arm in [a for a in c if a != "reps"]:
             for why, k in c[arm].items():
-                total[arm][why] = total[arm].get(why, 0) + k
+                total.setdefault(arm, {})[why] = total.get(arm, {}).get(why, 0) + k
     return total
 
 
@@ -131,7 +132,9 @@ def stopped_text(st: dict) -> str:
     """'N reps stopped, A by ceiling: k, B by cap: k' (empty when none)."""
     if not st or not st.get("reps"):
         return ""
-    parts = [f"{arm} by {why}: {k}" for arm in ("A", "B") for why, k in sorted(st[arm].items())]
+    parts = [
+        f"{arm} by {why}: {k}" for arm in sorted(a for a in st if a != "reps") for why, k in sorted(st[arm].items())
+    ]
     return f"{st['reps']} reps stopped, " + ", ".join(parts)
 
 

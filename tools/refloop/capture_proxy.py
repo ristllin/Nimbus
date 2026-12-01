@@ -26,7 +26,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ALLOWED_HOSTS = ("api.anthropic.com", "api.openai.com", "api.mistral.ai")
+ALLOWED_HOSTS = ("api.anthropic.com", "api.openai.com", "api.mistral.ai", "api.z.ai", "open.bigmodel.cn")
 CAP_REFUSAL = b'{"type":"error","error":{"type":"rig_cap","message":"the rig refused: the run cap is reached"}}'
 # Request headers worth keeping in the record. Nothing that carries a credential.
 KEPT_HEADERS = ("content-type", "anthropic-version", "anthropic-beta", "openai-beta", "user-agent")

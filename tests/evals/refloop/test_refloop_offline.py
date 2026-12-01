@@ -1550,6 +1550,16 @@ class StoppedRunReportTest(unittest.TestCase):
         self.assertEqual(grade.fixed_rule(0.783, 0.796, 11 / 12, 11 / 12, False), "level")  # r27b
         self.assertEqual(grade.fixed_rule(0.95, 0.90, 1.0, 1.0, True), "behind")  # coherence-30 lost
 
+    def test_a_stopped_counter_test_arm_is_counted_not_a_crash(self):
+        """E2-Z49 (claim 6): a stopped arm X (the counter-test arm) is counted with its reason; report never raises."""
+        tmp = Path(tempfile.mkdtemp())
+        d = tmp / "m" / "s" / "rep1" / "X"
+        d.mkdir(parents=True)
+        (d / "turns.json").write_text(json.dumps({"steps": [], "stopped": "cap"}))
+        st = report.summarize(tmp)["models"]["m"]["stopped"]["total"]
+        self.assertEqual((st["reps"], st["X"]), (1, {"cap": 1}))
+        self.assertIn("X by cap: 1", report.stopped_text(st))
+
     def test_a_stopped_rerun_keeps_no_grade_of_the_run_before(self):
         tmp = Path(tempfile.mkdtemp())
         job = tmp / "m" / "s" / "rep1"
