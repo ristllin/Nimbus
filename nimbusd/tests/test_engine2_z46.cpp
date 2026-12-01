@@ -31,6 +31,7 @@ struct Instance {
   std::unique_ptr<nimbusd::NimbusdRig> rig;
   sp::ScriptedProvider model{sp::Dialect::Anthropic};
   std::string head = "claude-haiku-5-5";
+  std::function<bool()> pausedFn;   // E2-Z48: the instance's ceiling (null: never)
   std::unique_ptr<nimbusd::Engine2Host> host;
   nimbusd::Engine2Route route;
 
@@ -55,6 +56,7 @@ struct Instance {
     o.utcOffsetMin = [](uint32_t) { return 0; };
     o.dayStartMin = [] { return uint16_t(240); };
     o.transport = &model;
+    o.paused = pausedFn;
     o.photoDir = rig->photoDir();
     o.chatId = nimbusd::kWebChatId;
     nimbusd::NimbusdRig* r = rig.get();
@@ -160,6 +162,37 @@ void caseHeld(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-Z48 (claim 27): a photo sent while paid calls are paused joins the conversation once after the ceiling is
+// lifted, even when a later engine-2 turn ran before the next start.
+void casePaused(ndtest::Ctx& c) {
+  std::printf("  (c) a photo message while paid calls are paused\n");
+  const std::string dir = ndtest::scratchDir("e2z48paused");
+  Instance in(dir);
+  bool paused = false;
+  c.eq(in.start(), "", "the host starts");
+  in.host.reset();
+  // A host whose ceiling is reached: the same wiring with `paused`.
+  in.pausedFn = [&paused] { return paused; };
+  c.eq(in.start(), "", "the host starts with the ceiling hook");
+  paused = true;
+  const size_t before = in.model.requests().size();
+  in.photos(nimbusd::kWebChatId, "a paused jar", 'u', 1);
+  c.ok(in.model.requests().size() == before, "no request past the ceiling");
+  paused = false;
+  in.model.push(sp::say("Hi."));
+  in.route.say(nimbusd::kWebChatId, "hi", {});
+  in.host.reset();
+  c.eq(in.start(), "", "the next start");
+  c.ok(in.host->binding()->migration().imported >= 1, "the paused photo message is imported");
+  in.model.push(sp::say("One jar."));
+  in.route.say(nimbusd::kWebChatId, "what did I send?", {});
+  const auto rows = in.photoRows();
+  const std::string ref = rows.empty() ? std::string("x") : rows[0].text.substr(rows[0].text.find("ref=") + 4, 16);
+  c.eqi((long)countOf(in.model.last().body, "ref=" + ref + "]"), 1, "...once");
+  in.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -170,6 +203,7 @@ int main() {
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
   caseRoutes(c);
   caseHeld(c);
+  casePaused(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

@@ -450,6 +450,9 @@ class Engine2Host {
     const nimbus::orch::Role role = roleOf(chat);
     const auto untaken = [&](const char* stated) {
       if (offer) (void)offer(std::string());
+      // E2-Z48 (claim 27): the text row as typed, untagged, as heldByPark writes it: the import then brings the
+      // message in once with its photos, whatever engine-2 turn runs before the next start.
+      if (offer && o_.captureRow) (void)o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), false));
       PlainTurn t;
       t.stated = stated;
       return t;
