@@ -104,7 +104,7 @@ void test_g61_no_card_runs_the_conversation_on_the_flash_tier() {
 void test_g58_g59_the_profile_and_live_settings_reach_the_binding() {
   pins(kSeam, {"cfg.profile = ownerProfile();", "settingsSame(c);",
                "c.timeZone == store::deviceTz().c_str() && c.dayStartMin == store::dayStartMin()",
-               "c.storedRounds == store::orchLoopRounds() && c.monthlyCeilingMicro == spend::limitMicro()"});
+               "c.storedRounds == store::orchLoopRounds() && c.monthlyCeilingMicro == spend::ceilingInForceMicro()"});
 }
 
 // G74: /clear writes engine 1's boundary row (ev:clear, tagged e2) once the new conversation number is stored.
