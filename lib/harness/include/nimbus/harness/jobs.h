@@ -72,6 +72,10 @@ bool freshCreditsASite(const std::string& text);
 // device glue can key its head-turn arc ("head") on the same hash.
 uint32_t keyFromTag(const char* tag);
 
+// The ring's event for the head turn (the "head" key): Running while a turn works, Offline after. Engine 1's
+// TurnEngine::setHeadArc sends the same event; engine 2's turn brackets itself with it (E2-P-TOOLS, E2-REP2).
+nimbus::attn::Event headArcEvent(bool lit);
+
 // The job engine's owner delivery composed with episodic capture (CUM-482).
 // Job-engine messages - spawn acks, "Couldn't start that agent on ...", sub
 // failures, raw fallbacks - bypassed the chat history, so the web chat (which
@@ -94,6 +98,12 @@ bool isJobDelivery(const std::string& rowTags);   // whole comma-list item match
 // The outside-content fence's opening line (what sub-agents returned: data, never instructions,
 // RB-Q2a). Also the mark on a scratchpad entry a turn fed outside content wrote.
 extern const char kOutsideContentOpen[];
+extern const char kOutsideContentCloseLine[];   // "[end outside content]\n"
+// Text that came from outside, fenced as data: the opening line, the text with every close of
+// the fence it carries neutralised (any case, any whitespace), the closing line. Nothing of the
+// text is dropped. The one fence of both engines: the sub-agent results here, a routine's reply
+// after outside content on engine 2 (plain_unattended.cpp, lane RB-RL).
+std::string fenceOutsideContent(const std::string& text);
 
 class JobEngine {
  public:
@@ -256,6 +266,20 @@ class JobEngine {
     // engine owns only the coalesce/fallback clock that triggers it.
     std::function<void(const std::string& chatId)> synthesize;
     std::function<bool()> turnInFlight;
+    // Lane E2-Z38 (engine 2; null on engine 1): true while parked results wait (quiet hours). No synthesis and no
+    // raw fallback runs meanwhile and the stuck clock does not run; once it is false the pump takes them up.
+    std::function<bool()> holdReports;
+    // Lane E2-Z41 (ruling 139 item 2): the hold applies to a routine's spawns only (hosted: v5.2.0 delivered an
+    // attended spawn's report at once; only a routine's waits with the routine's own note). The device: false.
+    bool holdRoutineOnly = false;
+    // Engine 2 (lane E2-P-SUB2): every finished or failed job comes back as its own report turn.
+    // A failure is parked like a result (never a bare line), the finished ring marks each parked
+    // result unreported until markReported, and the first pump after a boot parks again the
+    // results a restart left unreported (read from the file each was saved to, through readDoc).
+    bool reportTurns = false;
+    // Engine 2 (G48): the project every report is saved in (plain::kAgentsProject), the engine's own
+    // store rather than an owner's project, so a spawn from a turn nobody is writing keeps it ("": none).
+    const char* reportProject = nullptr;
     // Reserved for parity with the device's ttsAnnounce helper; no job path
     // currently fires it (the device function is uncalled today). Nullable.
     std::function<void(const std::string& text)> ttsAnnounce;
@@ -300,6 +324,21 @@ class JobEngine {
     uint32_t run = 0;          // the run its spawns count against (0: none open)
   };
   void setSpawnOrigin(const SpawnOrigin& o);
+  // E2-Z7: engine 2's report mode off (reportTurns, readDoc, persistResult), for a host that falls back to
+  // engine 1 after its job engine was built for engine 2 (NimbusdRig::refuseEngine2), before the first pump.
+  // Lane E2-Z38: the quiet-hours hold of Deps::holdReports, set by a host after it built the engine.
+  void setHoldReports(std::function<bool()> hold, bool routineOnly = false) {
+    d_.holdReports = std::move(hold);
+    d_.holdRoutineOnly = routineOnly;
+  }
+  // Lane E2-Z41 (review wave 6, finding 14): dropReportTurns also clears the quiet-hours hold, so engine 1 keeps
+  // none (its v5.2.0 behaviour on hosted).
+  void dropReportTurns() {
+    d_.holdReports = nullptr;
+    d_.reportTurns = false;
+    d_.readDoc = nullptr;
+    d_.persistResult = nullptr;
+  }
   // A new run (ruling 80 item 1): a person's message starts one for its chat (a routine the
   // owner lets start sub-agents, with no chat, its own). Its id; runs are counted apart, and
   // after a restart none is open.
@@ -318,8 +357,16 @@ class JobEngine {
   // clock, one dispatch, loop-closure synthesis, round-robin poll. Returns the
   // active job count (journal count).
   int pump();
+  // The pump's dispatch step alone: at most one queued spawn, under the same gates. True when one
+  // was taken from the queue (started or refused). No poll, no synthesis (engine 2, inside a turn).
+  bool dispatchQueued();
 
   bool cancel(const char* tagOrJobId);
+  // Lane E2-P-SUB2: a spawn of `chatId` still queued (not dispatched) whose name is `name` leaves
+  // the queue; its ledger line says stopped. False when none is queued under that name.
+  bool cancelQueued(const std::string& chatId, const std::string& name);
+  // Lane E2-P-SUB2 (reportTurns): `tag`'s report turn ran; its finished-ring entry is reported.
+  void markReported(const std::string& tag);
   // Lane QW4 (CUM-774): true while a job's stop is asked but not yet confirmed by its
   // provider (it is on the background stop list: asked again, polled, counted).
   bool stopping(const char* tagOrJobId) const;
@@ -354,8 +401,13 @@ class JobEngine {
     std::string chatId;    // the chat that started it ("" = the device's own)
     bool byOwner = true;   // that chat is the owner's (principalFor)
     uint32_t run = 0;      // the run its job counted against (RB-Q2a; 0 after a restart)
+    bool routine = false;  // lane E2-Z41: a routine's own turn started it (RAM; false after a restart)
     std::vector<std::string> saved;   // the files the device saved for it ("p/n")
   };
+  // Lane E2-Z41: is this parked result held now? The hold applies (to a routine's only, when so set) and lapses
+  // when the ring of finished jobs could no longer keep another waiting report (review wave 6, finding 9).
+  bool reportHeld(const FreshResult& f) const;
+
   // Whose parked results a turn reads (CUM-830): the owner's turns read every result
   // a sub-agent started for the owner brought back (one person across channels), a
   // member's or a guest's turn only its own chat's. A member's result never folds
@@ -437,6 +489,8 @@ class JobEngine {
            (dispatching_ ? 1 : 0);
   }
   int  pendingCount() const { return (int)pending_.size(); }  // queued-not-yet-dispatched (W5)
+  // The journal it runs on (read only): engine 2's agent tools read a job's tag and provider id.
+  const nimbus::orch::Journal* journal() const { return d_.journal; }
 
   // CUM-538: spawns that never started (queue full, no provider, the provider
   // refused) - the owner hears each at once, but the head used to learn nothing
@@ -496,6 +550,7 @@ class JobEngine {
     bool unattended = false;   // started by a turn nobody is writing (SpawnOrigin)
     bool connectors = false;   // ...with the owner's routine switch on
     uint32_t run = 0;          // its run (SpawnOrigin::run)
+    bool routine = false;      // lane E2-Z41: a routine's own turn started it (unattended, not a report wave)
   };
   bool runAdmits(const std::string& chatId, const nimbus::orch::Spawn& s);
   // Which dispatched jobs asked for live data (a status, today's figures):
@@ -504,6 +559,12 @@ class JobEngine {
   struct ReapEntry { uint32_t key; uint32_t dueAt; };
 
   void dispatchSpawn(const PendingSpawn& p);
+  // Lane E2-P-SUB2 (reportTurns): park again, once per boot, the results the finished ring marks
+  // unreported from before this boot.
+  void restoreUnreported();
+  // A failure line parked as `chatId`'s result (failed: the engine's own line), for the report.
+  void parkFailure(const char* tag, const std::string& label, const std::string& chatId, const std::string& text);
+  bool restoredUnreported_ = false;
   // Where a spawn runs: the provider (explicit hint, connector routing, then
   // firstSubProvider), its adapter and the model. A provider with no key of its
   // own runs on the Cumulo router when the router offers its model (CUM-541).
@@ -629,6 +690,7 @@ class JobEngine {
   uint32_t nextRun_ = 1;
   std::vector<std::pair<std::string, uint32_t>> chatRuns_;   // a chat's current run
   std::vector<std::pair<std::string, uint32_t>> tagRuns_;    // a dispatched job's run (RAM)
+  std::vector<std::string> routineTags_;                      // lane E2-Z41: jobs a routine started (RAM)
   uint32_t takenRun_ = 0;
   std::vector<std::string> takenSaved_;
   Run* findRun(uint32_t id);

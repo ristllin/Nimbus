@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <random>   // bootId (lane E2-Z9)
 #include <cstring>
 #include <ctime>
 #include <deque>
@@ -31,6 +32,7 @@
 #include "hosted_skills.h"
 #include "nimbus/docs_pack.h"
 #include "nimbus/harness/conversation.h"
+#include "engine2_parity.h"   // lane E2-P-HOST2: engine 2's sub-agent files and its rows
 #include "nimbus/harness/dream.h"
 #include "nimbus/harness/engine.h"
 #include "nimbus/harness/fold_driver.h"   // FoldDriver - the one fold driver (lane F)
@@ -219,6 +221,9 @@ class NimbusdRig {
     // on this direct host answers with no summary and sends nothing, so a persona can
     // watch the ladder walk to the next provider. "" = off (always, in production).
     std::string foldFaultHost;
+    // Lane E2-P-HOST2: the engine this instance runs (engine2_parity.h engineChoice). 2: the sub-agents' brief
+    // files and reports are engine 2's (the device's), and a finished job's report runs as an engine-2 turn.
+    int engine = 1;
   };
 
   // `httpOverride` lets a host test inject a FakeHttpTransport in place of the
@@ -460,6 +465,16 @@ class NimbusdRig {
     flush();
     return cur_;
   }
+
+  // Lane E2-P-PHOTO: engine 2's photo turn: the same offer sayWithPhotos makes (each photo kept by its
+  // hash in photoDir(), its row written, the set in the shared slot), and the routed text engine 2
+  // takes the set with. The caller drops an untaken set (orch::dropTurnImages) after its turn.
+  // Lane E2-Z46: `rowTags` on each photo row ("e2" when an engine-2 turn takes the message; "" otherwise).
+  std::string offerPhotoTurn(const std::string& chatId, const std::string& text, const std::vector<PhotoIn>& photos,
+                             const std::string& rowTags = std::string()) {
+    return photos_->offerTurn(chatId, "Owner", text, photos, rowTags);
+  }
+  std::string photoDir() { return memDir() + "/photos"; }
 
   // A turn that brings photos: the same turn as say(), with the photos offered to the
   // head as images (hosted_photos.h). A chat the owner has not approved gets no turn.
@@ -752,6 +767,17 @@ class NimbusdRig {
   // spawns while EVERY chat still ran turns as the owner): an unapproved chat now
   // never reaches a turn at all, and an approved one runs as its real role.
   TelegramAccess& telegramAccess() { return *access_; }
+  // web.search's handler deps (Tavily when the instance holds its key, else the provider's own search,
+  // CUM-823) and whether one of them can run now. Engine 2's web_search reaches the same handler (lane E2-P-HOST1).
+  agent::websearch::WebSearchToolDeps webSearchDeps() {
+    agent::websearch::WebSearchToolDeps wd;
+    wd.search = [this](const std::string& q, int k) {
+      if (!tavilyKey_.empty()) return agent::websearch::search(*http_, tavilyKey_, q, k);
+      return agent::providers::hostedWebSearch(providerDeps(), q, k);
+    };
+    return wd;
+  }
+  bool webSearchOpen() const { return !tavilyKey_.empty() || providerSearchOpen(); }
   const TelegramAccess& telegramAccess() const { return *access_; }
 
   // ---- one person's background work at a time -----------------------------------
@@ -777,7 +803,111 @@ class NimbusdRig {
   // One pump step: reap, the synthesis clock, at most one dispatch, one poll round.
   // Engine thread only (a Mistral dispatch is a synchronous provider call, and a
   // synthesis runs a whole turn) - the EngineThread drives it on every tick.
-  int pumpJobs() { return jobs_ ? jobs_->pump() : 0; }
+  int pumpJobs() {
+    if (!jobs_) return 0;
+    const int n = jobs_->pump();
+    // Lane E2-P-HOST2: the chat whose finished reports the pump named runs them on engine 2, after the pump
+    // (never inside a turn: this is the engine thread between tasks).
+    if (!e2ReportsFor_.empty() && e2Reports_) {
+      const std::string chat = std::move(e2ReportsFor_);
+      e2ReportsFor_.clear();
+      e2Reports_(chat);
+    }
+    return n;
+  }
+  // Lane E2-P-HOST2, set before the engine thread starts while engine 2 runs: the reports of a chat, as turns.
+  void setEngine2Reports(std::function<void(const std::string& chat)> fn) { e2Reports_ = std::move(fn); }
+  // Lane E2-Z7 (G24): engine 2's web panels (the summary card, the last turn, the turn log as the device's
+  // plain::surface answers them, and its tool table), read on the engine thread. Unset: engine 1's panels.
+  struct Engine2Web {
+    std::function<std::string(int kind, const std::string& chat, uint64_t arg, size_t round)> ask;   // surface::Ask
+    std::function<const nimbus::orch::ToolRegistry*()> tools;
+    std::function<std::vector<std::pair<std::string, std::string>>()> heldRows;   // the Rules page's held notes
+    std::function<std::string(bool approve, const std::string& rowId)> answerHeld;   // "" applied, else why not
+  };
+  void setEngine2Web(Engine2Web w) { e2Web_ = std::move(w); }
+  const Engine2Web* engine2Web() const { return opt_.engine == 2 && e2Web_.ask ? &e2Web_ : nullptr; }
+  // An engine-2 turn's row in the day stream (the web chat's history, the way back to engine 1); no fold count.
+  std::string captureEngine2Row(const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
+    return capture(chat, role, text, tags);
+  }
+  // Lane E2-Z18 (G57): an engine-2 turn's summary row, a Log row as the device writes it (the chat's chip).
+  void captureEngine2Log(const std::string& chat, const std::string& json, const std::string& tags) {
+    (void)capture(chat, "system", json, tags, orch::MsgKind::Log);
+  }
+  // Lane E2-Z18 (G38): engine 2's memory.edit over this instance's long-term memories, through engine 1's handlers.
+  bool editMemoryFor(const orch::Principal& who, const std::string& op, const std::string& id, const std::string& text,
+                     std::string& out) {
+    orch::ToolResult r;
+    if (!orch::editMemory(memCtx_, op, id, text, who, r)) {
+      out = agent::plain::texts::tool_results::kMemBadArgs;
+      return false;
+    }
+    out = r.success ? r.output : r.error;
+    // Lane E2-Z26 (review item 10): the change is on the volume at once (engine 1's web route persists after its
+    // own vector ops), so a hard stop never undoes a delete, a pin or a replace; a write that failed is said.
+    if (r.success && !fsutil::writeFileAtomic(vectorsPath(), vec_.serialize()))
+      out += agent::plain::texts::tool_results::kMemRamOnly;
+    return r.success;
+  }
+  // Lane E2-Z9 (G04): the owner's open questions for engine 2: the store (openq.edit), the band and the raise-once
+  // check after a delivered owner turn, under the same lock engine 1 takes.
+  orch::OpenQToolContext openQContext() { return openqCtx(); }
+  std::string openQBlock() { return openQBlockForRole(true); }
+  std::string observeOwnerOpenQ(const std::string& ownerText, const std::string& reply) {
+    std::lock_guard<std::mutex> g(prefsMu_);
+    return orch::observeOpenQ(openq_, ownerText, reply);
+  }
+  // Lane E2-Z9 (G30): engine 2's router ladder moved the owner's router pick ("" = the router default).
+  void setRouterPick(const std::string& model) { setModelPick(kCumuloSlug, model); }
+  // search scope memories on engine 2: engine 1's memory.search, read only, as engine 1 dispatched it.
+  bool searchMemoriesFor(const orch::Principal& who, const std::string& query, std::string& out) {
+    const orch::ToolResult r = orch::searchMemories(memCtx_, query, who);
+    out = r.success ? r.output : r.error;
+    return r.success;
+  }
+  int engineNumber() const { return opt_.engine; }
+  // Lane E2-Z9 (review of wave 2): this process's own mark in /api/state, so a tool that restarts the instance
+  // (nimbusd/tools/engine_flip.py) takes only an answer from the new process.
+  const std::string& bootId() const { return bootId_; }
+  // Lane E2-Z2 (G33): engine 2 refused to start (before the engine thread starts): engine 1 runs this boot, and
+  // /api/state says why; the stored choice stays, so a fixed key and a restart bring engine 2 back.
+  void refuseEngine2(const std::string& why) {
+    opt_.engine = 1;
+    e2Refused_ = why;
+    e2Stats_ = nullptr;
+    // Lane E2-Z7: the job engine was built for engine 2's reports; engine 1 files them its own way (no result
+    // re-parked at each boot, so no second paid synthesis). Called before the engine starts.
+    if (jobs_) jobs_->dropReportTurns();
+  }
+  const std::string& engine2Refusal() const { return e2Refused_; }
+  // Lane E2-Z2 (G106): engine 2's head refused its key or credit: on the Cumulo router the Providers badge learns
+  // what it means, by engine 1's classifier over the router's reply (the reason as the refusal tap reads it).
+  void notePlainRefusal(const std::string& slot, int status, const std::string& body) {
+    if (slot != kCumuloSlug) return;
+    agent::router_refusal::RouterRefusal r;
+    r.status = status;
+    JsonDocument d;
+    if (deserializeJson(d, body) == DeserializationError::Ok) {
+      const char* why = d["reason"] | "";
+      if (!why[0] && d["error"].is<const char*>()) why = d["error"].as<const char*>();
+      const char* msg = d["error"]["message"] | "";
+      if (!msg[0]) msg = d["message"] | "";
+      r.reason = std::string(why).substr(0, 48);
+      r.message = std::string(msg).substr(0, 160);
+    }
+    recordRouterBadge(agent::router_refusal::classifyRefusal(r));
+  }
+  // An engine-2 head answered: its badge is working (engine 1's onTurnEnd).
+  void notePlainWorked(const std::string& slot) { verify_.markWorking(slot); }
+  // Lane E2-Z2 (G104): the head's provider deps over the instance's transport, for engine 2's photo uploads.
+  agent::providers::ProviderDeps photoUploadDeps() { return headProviderDeps(); }
+  // Lane E2-Z2 (G02): the rules store's context for engine 2's /prefs (the same store the Rules page writes).
+  orch::PrefsToolContext prefsContext() { return prefsCtx(); }
+  const std::string& dataDir() const { return opt_.dataDir; }
+  // The engine-2 counters /api/state reads while engine 2 runs (null: engine 1).
+  void setEngine2Stats(const Engine2Stats* s) { e2Stats_ = s; }
+  const Engine2Stats* engine2Stats() const { return e2Stats_; }
   // Whether a pump can do real work right now (a job queued, running, or results
   // waiting for synthesis) - lets the engine thread mark itself busy around it.
   // Lane QW4 round 3: the stop list (helpers whose stop is not yet confirmed, read from
@@ -814,6 +944,12 @@ class NimbusdRig {
   // `busy` marks the thread in flight around each rung's request.
   agent::FoldTick foldTick(const std::function<void(bool)>& busy) {
     if (!eng_ || !foldDriver_) return agent::FoldTick::Idle;
+    // Lane E2-Z2 (G25): engine 2 compacts its own conversation; engine 1's summarizer and its cache fill stay off,
+    // and only the shared search index's background indexing runs.
+    if (opt_.engine == 2) {
+      if (epi_ && epi_->hydrateTruncated()) epi_->backfillStep();
+      return agent::FoldTick::Idle;
+    }
     foldBusy_ = &busy;
     const agent::FoldTick t = foldDriver_->tick(steadyMs(), vclock::epoch32());
     foldBusy_ = nullptr;
@@ -834,6 +970,9 @@ class NimbusdRig {
     loops_.tick(eng_ && eng_->turnInFlight(), busy);
   }
   HostedLoops& routines() { return loops_; }
+  // Lane E2-SCHED: while engine 2 runs, the routines tick fires through it (Engine2Host::fire);
+  // set before the engine thread starts.
+  void setEngine2Fire(std::function<orch::FireOutcome(const orch::LoopFireRequest&)> fire) { e2Fire_ = std::move(fire); }
   HostedSkills& skills() { return *skills_; }
   // The chat's anchored summary ("" = never folded): diagnostics and the tests.
   orch::ChatFold foldState(const std::string& chat) const { return folds_.get(chat); }
@@ -858,6 +997,7 @@ class NimbusdRig {
     if (chat.empty()) chat = foldDefaultChat();
     if (!foldChatKnown(chat)) return 404;
     chosen = chat;
+    if (opt_.engine == 2) return 409;   // lane E2-Z2 (G25): engine 2's own compaction, never engine 1's fold
     return foldDriver_->requestManual(chat) == agent::FoldDriver::Manual::Full ? 429 : 202;
   }
 
@@ -1094,6 +1234,13 @@ class NimbusdRig {
   // this head runs it), for GET /api/connectors/catalog.
   std::string connectorsCatalogForHead() const {
     return connectorsCatalog(settings_.get().toolLoop && headRunsTools(hostBadge()));
+  }
+  // E2-Z32 (ruling 136 item 1): the catalog connectors a keyed provider could run that are not set up here.
+  std::vector<std::string> connectorsToAdd() const {
+    std::vector<std::string> out;
+    for (const nimbus::orch::ConnectorSetup& s : nimbus::orch::connectorSetups(connectorsView(), providerState()))
+      out.push_back(s.id);
+    return out;
   }
   std::string connectorsCatalog(bool headCallsTools = true) const {
     auto cs = connectorsView();
@@ -2050,7 +2197,11 @@ class NimbusdRig {
     const auto scheduledNow = [this] { return eng_ && eng_->inScheduledTurn(); };
     HostedLoopHooks lh;
     lh.fire = [this](const orch::LoopFireRequest& r) { return fireRoutine(r); };
-    lh.chatAllowed = [this](const std::string& c) { return access_->mayConverse(c); };
+    // Lane E2-Z26 (review item 11): the web chat, or a numeric Telegram chat the owner approved (as the device):
+    // a made-up non-numeric id is never an approved chat.
+    lh.chatAllowed = [this](const std::string& c) {
+      return c == kWebChatId || (TelegramAccess::isChatId(c) && access_->mayConverse(c));
+    };
     lh.world = [this] { return orch::deliveryWorld(cfg_.get("TELEGRAM_BOT_TOKEN"), access_->allowCsv(), std::string()); };
     lh.alert = [this](const std::string& t) { record(kWebChatId, t); };
     lh.originChat = [this] { return cur_.chatId; };
@@ -2069,7 +2220,7 @@ class NimbusdRig {
   }
   HostedPhotos::Hooks photoHooks() {
     HostedPhotos::Hooks h;
-    h.captureRow = [this](const std::string& c, const std::string& t, const std::string& blob) {
+    h.captureRow = [this](const std::string& c, const std::string& t, const std::string& blob, const std::string& tags) {
       char id[16];
       snprintf(id, sizeof id, "m%08x", (unsigned)(++epiSeq_));
       orch::EpisodicMessage m;
@@ -2079,6 +2230,7 @@ class NimbusdRig {
       m.role = "user";
       m.text = t;
       m.blobPath = blob;
+      m.tags = tags;   // lane E2-Z46: "e2" on engine 2's own photo rows; "" as before for engine 1
       m.tsHours = nowHours();
       epi_->addMessage(m);
     };
@@ -2097,6 +2249,7 @@ class NimbusdRig {
   // One routine's turn (device: main.cpp's fire hook), never quiet: the routine's message
   // is its point. It delivers between web turns, so the page's watcher shows it.
   orch::FireOutcome fireRoutine(const orch::LoopFireRequest& r) {
+    if (e2Fire_) return e2Fire_(r);   // lane E2-SCHED: engine 2 runs the owner's entries
     cur_ = TurnRecord{};
     cur_.chatId = r.chatId;
     cur_.userText = r.prompt;
@@ -2125,15 +2278,9 @@ class NimbusdRig {
     tavilyKey_ = cfg_.get("TAVILY_API_KEY");
     // Tavily when the instance holds its key, else the provider's own search (CUM-823).
     // Listed exactly while one of them can run: a key added in-app counts at once.
-    agent::websearch::WebSearchToolDeps wd;
-    wd.search = [this](const std::string& q, int k) {
-      if (!tavilyKey_.empty()) return agent::websearch::search(*http_, tavilyKey_, q, k);
-      return agent::providers::hostedWebSearch(providerDeps(), q, k);
-    };
-    agent::websearch::registerWebSearchTool(reg_, wd);
+    agent::websearch::registerWebSearchTool(reg_, webSearchDeps());
     nimbus::orch::applyToolGates(reg_, [this](nimbus::orch::ToolGate g) {
-      if (g == nimbus::orch::ToolGate::WebSearchKey)
-        return !tavilyKey_.empty() || providerSearchOpen();
+      if (g == nimbus::orch::ToolGate::WebSearchKey) return webSearchOpen();
       return true;   // image.generate is not registered on a hosted instance
     });
   }
@@ -2707,11 +2854,15 @@ class NimbusdRig {
   // A refusal no other model can answer: the badge learns what it means, and the
   // failure reply names the cause and the fix instead of "rejected this device's key".
   void noteRefusal(RefusalKind kind, const std::string& selector, HeadOut& o) {
+    recordRouterBadge(kind);
+    const std::string cause = refusalCause(kind, selector);
+    if (!cause.empty()) o.err = cause;
+  }
+  // The Providers badge for a router refusal no other model can answer (engine 1's and, lane E2-Z2 G106, engine 2's).
+  void recordRouterBadge(RefusalKind kind) {
     if (kind == RefusalKind::Auth) verify_.record(kCumuloSlug, 0, "");
     if (kind == RefusalKind::Account) verify_.record(kCumuloSlug, -1, "nocredits");
     if (kind == RefusalKind::Suspended) verify_.record(kCumuloSlug, -1, "suspended");
-    const std::string cause = refusalCause(kind, selector);
-    if (!cause.empty()) o.err = cause;
   }
 
   // The provider deps for the Z.ai direct-BYOK head (CUM-445): the base ProviderDeps
@@ -3288,8 +3439,24 @@ class NimbusdRig {
         if (jobs_) jobs_->takeFreshResultsFor(jobs_->freshScopeFor(chat), nullptr, nullptr, nullptr);
         return;
       }
+      if (opt_.engine == 2) {   // lane E2-P-HOST2: the report turn runs on engine 2 after the pump
+        e2ReportsFor_ = chat;
+        return;
+      }
       if (eng_) eng_->maybeConsolidate(chat);
     };
+    if (opt_.engine == 2) {   // lane E2-P-HOST2: the device's brief files and whole report (engine 1 keeps none)
+      jd.readDoc = [this](const std::string& chat, const std::string& project, const std::string& name) {
+        return hostedReadDoc(*files_, access_->principalFor(chat), project, name);
+      };
+      // A member's report is filed under that member (E2-P-SUB2), so their report turn and files read it.
+      jd.persistResult = [this](const std::string& project, const std::string& name, const std::string& tag,
+                                const std::string& text, const std::string& chat) {
+        const orch::Principal who = access_->principalFor(chat);
+        return persistAgentReport(*files_, project, name, tag, text, who.owner ? std::string() : who.ns);
+      };
+      jd.reportTurns = true;   // E2-P-SUB2: a failure is a report turn; a report a restart left waiting comes after it
+    }
     jd.turnInFlight = [this] { return eng_ && eng_->turnInFlight(); };
     // Lane DEF: a finished sub-agent's reported usage counts toward the monthly spend
     // ceiling (device parity: orchestrator.cpp recordSpawnUsage).
@@ -3352,13 +3519,13 @@ class NimbusdRig {
   // ("m%08x", memory_subsystem captureMessage): the window excludes the in-flight
   // row by id, and memory.episodic pages by it.
   std::string capture(const std::string& chat, const char* role, const std::string& text,
-                      const std::string& tags) {
+                      const std::string& tags, orch::MsgKind kind = orch::MsgKind::Message) {
     char id[16];
     snprintf(id, sizeof id, "m%08x", (unsigned)(++epiSeq_));
     orch::EpisodicMessage m;
     m.id = id;
     m.sessionId = chat;
-    m.kind = orch::MsgKind::Message;
+    m.kind = kind;
     m.role = role;
     m.text = text;
     m.tags = tags;
@@ -3668,6 +3835,18 @@ class NimbusdRig {
   std::string envTz_;            // the operator's TZ at start ("" = none)
   std::string curUserRowId_;     // the in-flight user row (excluded from the window)
   HostedLoops loops_;            // routines and wake-ups
+  std::function<orch::FireOutcome(const orch::LoopFireRequest&)> e2Fire_;   // lane E2-SCHED
+  std::function<void(const std::string&)> e2Reports_;   // lane E2-P-HOST2: a chat's sub-agent reports on engine 2
+  std::string e2ReportsFor_;                           // the chat the last pump named (engine thread)
+  std::string e2Refused_;   // lane E2-Z2 (G33): why engine 2 did not start this boot ("" = it did, or engine 1)
+  std::string bootId_ = [] {
+    std::random_device rd;
+    char b[24];
+    std::snprintf(b, sizeof b, "%08x%08x", (unsigned)rd(), (unsigned)rd());
+    return std::string(b);
+  }();
+  Engine2Web e2Web_;                                    // lane E2-Z7 (G24): engine 2's web panels
+  const Engine2Stats* e2Stats_ = nullptr;              // lane E2-P-HOST2: engine 2's counters
   std::atomic<bool> tzMoved_{false};
   std::unique_ptr<HostedSkills> skills_;
   std::string turnTag_;          // "turn:<row id>" of the turn in flight ("" between turns)

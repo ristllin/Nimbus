@@ -190,6 +190,54 @@ def test_objdump_decodes_a_stretch_at_its_real_address():
     assert int(args.split()[0], 16) == (0x4200100D & ~3) + 4 + (0x3F << 2)  # pc-relative, at the real address
 
 
+class ChainDecoder(st.Decoder):
+    """Entry k's real decode is a jump to entry k+1, misaligned in the linear decode; the
+    last entry holds the real long call to c. Unknown bytes read as 0 (3-byte instructions)."""
+
+    def __init__(self, entries):
+        super().__init__(lambda a, n: bytes(n), "objdump")
+        self.real = {e: [(e, "j", f"{nxt:08x} <x>")] for e, nxt in zip(entries, entries[1:])}
+        last = entries[-1]
+        self.real[last] = [
+            (last, "l32r", "a8, 42000f00 <lit> (42003000 <x>)"),
+            (last + 3, "callx8", "a8"),
+            (last + 6, "retw.n", ""),
+        ]
+
+    def decode(self, stretches):
+        return {e: self.real.get(e, []) for e, _stop in stretches}
+
+
+def chain_body(depth):
+    """f: a jump to the first of `depth` chained entries; the linear decode (3-byte steps
+    from f) never starts an instruction at one of them, and inside the last one's bytes it
+    invents a call8 to b."""
+    entries = [F + 0x30 * k + 1 for k in range(1, depth + 1)]
+    end = F + 0x30 * (depth + 1)
+    insns = [(F, "entry", "a1, 32"), (F + 3, "j", f"{entries[0]:08x} <x>")]
+    insns += [(a, "call8" if a == entries[-1] + 2 else "nop", f"{B:08x} <b>") for a in range(F + 6, end, 3)]
+    return entries, {F: insns}, {F: fn(F, end - F, "f"), B: fn(B, 4, "b"), C: fn(C, 4, "c")}
+
+
+def test_resync_follows_a_chain_of_misaligned_entries_to_its_end():
+    # 4e8a280d5 (lane E2-Z29): provider_verify::runOne needed 7 rounds; the gate stopped
+    # after 6 and kept objdump's out-of-step `call0 MDNSResponder::~MDNSResponder`. Cut at
+    # 6 rounds, this chain loses the real call to c (the stretch holding it is never decoded).
+    entries, bodies, funcs = chain_body(12)
+    done = st.resync(bodies, funcs, {}, ChainDecoder(entries))
+    assert done == 12
+    starts = {a for a, _op, _args in bodies[F]}
+    assert set(entries) <= starts
+    st._function_body(funcs[F], bodies[F], set(funcs))
+    assert [t for _s, t in funcs[F].calls] == [C]  # the real call is found, the invented one is gone
+
+
+def test_resync_that_does_not_settle_fails_the_gate():
+    entries, bodies, funcs = chain_body(4)
+    with pytest.raises(RuntimeError, match="did not settle"):
+        st.resync(bodies, funcs, {}, ChainDecoder(entries), rounds=3)
+
+
 def test_live_targets_ignore_branches_decoded_from_dead_bytes():
     insns = [(1, "j", "00000009 <x>"), (4, "beqz", "a2, 00000007 <x>"), (9, "retw.n", "")]
     assert st.live_targets(insns, {1}) == {9}
@@ -455,3 +503,52 @@ def test_the_built_image_keeps_the_floor_on_every_tg_poll_path(env):
 
 def test_report_shape_is_json_safe():
     json.dumps(config())
+
+
+# ---- the engine-2 target (lane E2-GATE) ---------------------------------------------------
+
+
+def _verdict(frame, target):
+    funcs = {1: fn(1, 4, "root", 100), 2: fn(2, 4, "deep_parse", frame - 100)}
+    funcs[1].calls = [(10, 2)]
+    m = model(funcs, config(target_free_bytes=target))
+    m.elf, m.tools = "x", {"addr2line": "true"}
+    return st.verdict(m)
+
+
+def test_a_path_under_the_target_warns_and_prints_the_deepest_chain():
+    v = _verdict(500, 600)  # 1000 B stack: 500 free, floor 200, target 600
+    assert v["ok"] and v["rows"][0]["warn"]
+    lines = st.verdict_lines(v)
+    assert lines[0].startswith("WARN tg_poll worst case (any path): 500 B used, 500 B free (floor 200 B, target 600 B)")
+    assert any(ln.startswith("deepest chain (worst case (any path), 500 B free)") for ln in lines)
+    assert any("deep_parse" in ln for ln in lines if ln.startswith("  "))
+    assert "largest frames on it: deep_parse 400 B" in lines[-1]
+    assert "UNDER TARGET" in st.render(v, "x")
+
+
+def test_counter_at_the_target_there_is_no_warning_and_no_chain():
+    v = _verdict(400, 600)  # exactly 600 free
+    assert v["ok"] and not v["rows"][0]["warn"]
+    assert st.verdict_lines(v) == [
+        "PASS tg_poll worst case (any path): 400 B used, 600 B free (floor 200 B, target 600 B)"
+    ]
+
+
+def test_counter_under_the_floor_fails_and_prints_the_chain_too():
+    v = _verdict(801, 600)
+    assert not v["ok"] and not v["rows"][0]["warn"]
+    lines = st.verdict_lines(v)
+    assert lines[0].startswith("FAIL tg_poll worst case (any path)") and any("deep_parse" in ln for ln in lines)
+
+
+def test_no_target_no_warning():
+    v = _verdict(700, None)
+    assert v["ok"] and not v["rows"][0]["warn"]
+    assert st.verdict_lines(v)[0].endswith("(floor 200 B)")
+
+
+def test_the_engine2_target_is_6000_and_engine1_has_none():
+    cfg = st.load_config()
+    assert st.for_engine(cfg, 2)["target_free_bytes"] == 6000
+    assert st.for_engine(cfg, 1)["target_free_bytes"] is None

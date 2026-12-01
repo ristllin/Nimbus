@@ -27,8 +27,9 @@ class TxFiles;
 // instruction stamped with the fire time. Zero bytes of the owner's chat reach its request: it is
 // another log, another arena, no recent-files list, no digests, no recall. Each fire starts from
 // its state alone (the earlier fires stay stored on the card, out of the request). Its tools are
-// the ones its definition names (default web_search, read_file, send) that RB-Q2a's policy row
-// for a routine grants (nimbus::orch::unattendedMayList): the one policy table, bound here, never
+// the ones its definition names (none named: every tool of the device, as engine 1, lane E2-Z5
+// G06) that RB-Q2a's policy row for its class grants (nimbus::orch::unattendedMayList): the one
+// policy table, bound here, never
 // copied; every call is checked again with its arguments (nimbus::orch::unattendedRefusal) in
 // HookSlot::Policy, so a write reaches only a path the definition lists. Its limits are its own
 // (6 rounds, 90 s soft, 180 s hard, 0.05 USD a fire: TurnSetup::ceiling) and a routine that
@@ -75,12 +76,11 @@ struct RoutineDef {
   std::string id;
   std::string name;
   std::string instruction;
-  std::vector<std::string> tools;   // the tools it names; empty: kDefaultRoutineTools
+  std::vector<std::string> tools;   // the tools it names; empty: every tool the policy row allows (G06)
   std::vector<std::string> paths;   // the files it may write; an entry ending in '/' lists a folder
   uint32_t holdS = 0;               // a held note's expiry in seconds; 0: kHeldNoteExpiryS
+  bool wakeup = false;              // a wakeup the assistant set (lane E2-P-MEM): the policy row TurnClass::Wakeup
 };
-// The default tools of a routine with none named (PRD section 6), before the policy row cuts them.
-extern const char* const kDefaultRoutineTools[3];
 
 // One earlier output of a routine (its state file holds its last kRoutineStateOutputs).
 struct RoutineOutput {
@@ -99,13 +99,16 @@ struct RoutineFire {
 // The policy facts of a fire (class Routine, the owner's switch, the definition's paths as the
 // listed ones). `f` must outlive the facts (listed points into it).
 nimbus::orch::UnattendedFacts routineFacts(const RoutineFire& f, bool outside = false);
-// The tools a fire is offered: the names its definition lists (or the default) that the policy
-// row lets a routine be offered at all, in the definition's order, each once.
-std::vector<std::string> routineTools(const RoutineFire& f);
+// The tools a fire is offered: the names its definition lists (none: every tool `base` lists,
+// engine 1's rule, lane E2-Z5 G06) that the policy row lets its class be offered at all, in that
+// order, each once; never a router.
+std::vector<std::string> routineTools(const RoutineFire& f, const nimbus::orch::ToolRegistry& base);
 // The registry a fire's request is composed from: `base` with every tool that is not in
-// routineTools removed, and `more` always (a copy's router still reaches the base registry, so a
-// routine is offered only the always-on tools it names). Handlers, classes, gates, policies and
-// the access rule are the base's. Copied per fire.
+// routineTools removed, and `more` always (a copy's router still reaches the base registry).
+// runRoutine then registers the fire's own `more` on its copy when a tool it keeps is behind
+// more: it lists and resolves only the fire's tools, and a call through it that reaches no tool
+// of the fire is answered by that router, never run. Handlers, classes, gates, policies and the
+// access rule are the base's. Copied per fire.
 Status routineRegistry(const nimbus::orch::ToolRegistry& base, const RoutineFire& f, nimbus::orch::ToolRegistry& out);
 // The routine's own bounds as the engine takes them.
 TurnCeiling routineCeiling();
@@ -145,6 +148,9 @@ struct HeldNote {
   std::string stop;         // the guard slug when the fire stopped at a limit ("" when it did not)
   bool outside = false;     // the fire read outside content (its e item's change:outside): for the rails
   HeldState state = HeldState::Pending;
+  // Review of wave 4: the staleness re-check ran (or could not run) for this note: it is never asked again, so a
+  // delivery that keeps failing makes no second paid request; stored with the note.
+  bool rechecked = false;
   uint64_t key() const;     // fnv1a-64 of routine, stop and text: "already delivered"
 };
 
@@ -191,7 +197,18 @@ struct OwnerSink {
   std::string chatId;    // where its messages go
   DeliverFn deliver;
   std::function<Status(const std::string& note, uint64_t at)> append;
+  // E2-Z17 (G102, ruling 130 item 14): engine 1's staleness check of a note held kHeldRecheckAfterS or longer,
+  // asked before it is sent: Drop (the answer was empty), Rewrite (`text` is sent in its place), or AsStored
+  // (no check could run: no key, a limit, a held provider; the note goes as it was stored). Null: as stored.
+  enum class Recheck : uint8_t { AsStored = 0, Drop, Rewrite };
+  std::function<Recheck(const std::string& note, std::string& text)> recheck;
 };
+inline constexpr uint64_t kHeldRecheckAfterS = 3 * 3600;   // engine 1 rechecked a self-wakeup note held this long
+// Review of wave 4: what a re-check's reply means. Only a reply that ended its turn normally (`endTurn`) after an
+// answered request counts; then an empty text is the one well-formed "nothing to send" (Drop) and a text with
+// words replaces the note (Rewrite). A refusal, a tool or length stop, an error, or a whitespace-only text: the
+// note goes as stored (AsStored), never dropped or blanked.
+OwnerSink::Recheck recheckVerdict(bool answered, bool endTurn, const std::string& text);
 // One device note (class routine) appended to a chat's transcript between its turns: stored
 // after every item it holds, resident in its arena, head.json moved on. The engine's next turn
 // takes its q after it. TooLarge when the arena is full (the note is stored on the card only and
@@ -205,6 +222,10 @@ struct QuietHours {
 };
 // Is `now` (local offset tzMinutes) inside quiet hours? No clock (0): yes (a note waits for one).
 bool inQuiet(const QuietHours& q, uint64_t now, int16_t tzMinutes);
+// The first moment after `now` at which quiet hours end (local minute endMinute); `now` when not
+// quiet or no clock. Lane E2-FIX2B (finding P8): a note held for quiet hours expires no earlier than
+// its hold after this, so quiet hours longer than the hold never drop it.
+uint64_t quietEndAfter(const QuietHours& q, uint64_t now, int16_t tzMinutes);
 
 // ---- one fire ------------------------------------------------------------------------
 // What the binding gives a fire. The routine's engine is built for the fire on `files` under its
@@ -224,6 +245,10 @@ struct RoutineDeps {
   HeldStore* held = nullptr;
   OwnerSink owner;
   QuietHours quiet;
+  // Review R8: the head is held and a stand-in is open: the fire starts on it (TurnInput::startPast), no line of
+  // its own, no latch. failover: the binding's fall-back order (EngineDeps::failover). Unset: on the head.
+  FailoverFn failover;
+  FailoverAsk startPast;
 };
 
 enum class FireResult : uint8_t {
@@ -234,6 +259,7 @@ enum class FireResult : uint8_t {
 };
 struct FireReport {
   FireResult result = FireResult::Silent;
+  uint16_t tools = 0;             // E2-Z21 (item 6): the tools the fire offered, for its log line
   TurnOutcome outcome;            // the routine engine's turn (rounds, trip, status, end facts)
   std::string noteId;
   RoutineOutput output;           // for the state file (nextRoutineState)
@@ -251,7 +277,9 @@ Status runRoutine(const RoutineDeps& deps, const RoutineFire& fire, FireReport& 
 Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& id, uint64_t now, int16_t tzMinutes,
                    uint16_t dayStartMin);
 // What reaches the owner's transcript for a note: routineNoteText of its text, then on a new line
-// the stop line when it stopped at a limit.
+// the stop line when it stopped at a limit. A note whose fire read outside content (outside) has its
+// text whole inside the outside-content fence (jobs.h fenceOutsideContent; lane RB-RL), so it taints
+// the owner's next turn (plain/rails.h itemOutside).
 std::string heldNoteText(const HeldNote& n, int16_t tzMinutes, uint16_t dayStartMin);
 
 // The owner engine's side, registered once at boot in HookSlot::Routines: bootResume loads the

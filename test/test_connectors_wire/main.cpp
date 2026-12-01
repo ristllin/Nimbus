@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <unity.h>
 
 #include <functional>
@@ -2812,6 +2813,30 @@ static void test_catalog_mistral_client_setup_names_console_first() {
   TEST_ASSERT_TRUE(catalogText({}, off).find("Mistral's console") == std::string::npos);
 }
 
+// E2-Z32 (ruling 136 item 1): the not-set-up rule engine 1's catalog uses, shared with engine 2: catalog connectors a
+// keyed provider could run, minus the ones the owner has and keeps on; one he turned off is Off.
+static void test_e2z32_connector_setups_list_what_a_keyed_provider_could_run() {
+  nimbus::orch::ProviderState ps;
+  ps.anthropicKeyed = true;
+  std::vector<nimbus::orch::ConnectorInfo> cs(2);
+  cs[0].name = "github";
+  cs[0].enabled = true;
+  cs[1].name = "notion";
+  cs[1].enabled = false;
+  std::vector<std::string> notAdded, off;
+  for (const auto& s : nimbus::orch::connectorSetups(cs, ps))
+    (s.state == nimbus::orch::ConnectorSetup::Off ? off : notAdded).push_back(s.id);
+  TEST_ASSERT_TRUE(std::find(notAdded.begin(), notAdded.end(), "linear") != notAdded.end());
+  TEST_ASSERT_TRUE(std::find(notAdded.begin(), notAdded.end(), "github") == notAdded.end());   // set up and on
+  TEST_ASSERT_TRUE(std::find(notAdded.begin(), notAdded.end(), "gmail") == notAdded.end());    // no keyed provider
+  TEST_ASSERT_EQUAL(1, (int)off.size());
+  TEST_ASSERT_EQUAL_STRING("notion", off[0].c_str());
+  ps.openaiKeyed = true;
+  bool gmail = false;
+  for (const auto& s : nimbus::orch::connectorSetups(cs, ps)) gmail = gmail || s.id == "gmail";
+  TEST_ASSERT_TRUE(gmail);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_mistral_connector_id_shared_map);
@@ -2915,5 +2940,6 @@ int main() {
   RUN_TEST(test_refusing_head_makes_mistral_connectors_sub_only);
   RUN_TEST(test_refusing_head_sub_only_for_every_mistral_connector);
   RUN_TEST(test_catalog_mistral_client_setup_names_console_first);
+  RUN_TEST(test_e2z32_connector_setups_list_what_a_keyed_provider_could_run);
   return UNITY_END();
 }

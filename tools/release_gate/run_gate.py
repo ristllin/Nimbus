@@ -11,6 +11,10 @@ Usage:
     python3 tools/release_gate/run_gate.py            # host checks + print the battery
     python3 tools/release_gate/run_gate.py --host-only
     python3 tools/release_gate/run_gate.py --storm-evidence DIR --candidate SHA   # + the storm suite
+    python3 tools/release_gate/run_gate.py --engine 2 --candidate SHA ...         # the engine-2 live legs
+--engine 2 (lane E2-Z19, audit G76): the live legs read the engine-2 runs (owner regressions from
+runs/<sha>/engine2, storm runs of the engine-2 image) and the gate prints the engine-2 rows of
+tools/release_gate/e2_gate.json.
 Exit 0 = host-checkable gates passed; exit 1 = a host gate failed (release blocked).
 """
 
@@ -27,6 +31,7 @@ import check_budget_table
 import check_config_mapping
 import check_critical_sections
 import check_driver_pin
+import check_e2_gate
 import check_elf_symbols
 import check_engine_filter
 import check_fold_health
@@ -40,6 +45,7 @@ import check_owner_regressions
 import check_plain_ceilings
 import check_prompt_ceiling
 import check_release_notes
+import check_router_release
 import check_sram_staging
 import check_static_dram
 import check_storm_evidence
@@ -48,6 +54,29 @@ import check_tls_sni
 import check_tg_poll_stack
 import check_tool_result_imperatives
 import model_id_lint
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "engine"))
+import list_tool_registrations  # noqa: E402  (tools/engine)
+
+# The engine-2 images every gate run requires (lane RB-I0): the Freenove CYD product image on engine 2,
+# and (lane E2-Z4, audit G65) the classic board's product and test-console images on engine 2. Build
+# them with the engine-1 images: pio run -e esp32s3-cyd-e2 -e esp32s3-e2 -e test-e2 (the other e2 envs
+# are checked when built).
+E2_REQUIRED = ("esp32s3-cyd-e2", "esp32s3-e2", "test-e2")
+E2_ENVS = ("esp32s3-e2", "esp32s3-cyd-e2", "esp32s3-cyd-35-e2", "esp32s3-cyd-40-e2", "test-e2", "test-cyd-e2")
+
+
+def engine1_absent(argv: "list[str]") -> int:
+    """check_elf_symbols --engine1-absent on every built engine-2 image; the required ones must be built."""
+    rc = 0
+    for env in E2_ENVS:
+        elf = os.path.join(check_elf_symbols.REPO, ".pio", "build", env, "firmware.elf")
+        if env not in E2_REQUIRED and not os.path.exists(elf):
+            print(f"[gate:elf-symbols] {env}: not built here")
+            continue
+        rc |= check_elf_symbols.main(["--engine1-absent", "--elf", elf])
+    return rc
+
 
 HARDWARE_BATTERY = """\
 HARDWARE (bench, --allow-hardware; paste the real output):
@@ -70,6 +99,26 @@ HARDWARE (bench, --allow-hardware; paste the real output):
   # The fixture re-provisions Wi-Fi and clears the adversarial cal/flip, but the board is left
   # factory-fresh (re-onboard after):
   pytest tests/hil -m destructive --allow-hardware
+  # ENGINE 2 (lane E2-Z4, audit G14): the same battery on the engine-2 test consoles, on the classic
+  # (solide_s3) board and on the Freenove, sounds on and voice on. Until RB-FLIP the plain test and
+  # test-cyd build engine 1, so flash the -e2 envs by name; NIMBUS_HIL_ENGINE=2 makes the legs that
+  # name an env (test_ota.py, test_ota_freenove.py) read the -e2 build. After RB-FLIP the plain
+  # names above build engine 2 and this block repeats them.
+  pio run -e test-e2     -t upload --upload-port <port>   # engine 2, classic board
+  pio run -e test-cyd-e2 -t upload --upload-port <port>   # engine 2, freenove
+  export NIMBUS_HIL_ENGINE=2
+  pytest tests/hil/test_l29_release_gate.py -m hil --allow-hardware   # render to glass, touch, crash loop, OTA
+  pytest tests/hil/test_l36_voice_release.py -m hil --allow-hardware  # voice release (speaker volume above 0)
+  pytest tests/hil/test_l57_audio_inject.py -m "hil and agent" --allow-hardware   # hold-to-talk, spoken reply
+  pytest tests/hil/test_l31_ring_lights_out.py -m agent --allow-hardware   # the LED ring (a real turn)
+  pytest tests/hil/test_l34_sleep_wake.py -m hil --allow-hardware     # sleep and wake
+  pytest tests/hil/test_l70_sd_low_memory.py -m hil --allow-hardware  # SD low memory and no card
+  pytest tests/hil -m "hil and not manual and not destructive" --allow-hardware
+  pytest tests/hil -m "net and not manual" --allow-hardware          # test_ota*.py on the -e2 image
+  # Engine-2 bench holds on the classic board (record in the release record): import of the
+  # engine-1 state, a text turn, a tool turn, hold-to-talk with a spoken reply, LED states,
+  # sounds on, and /update back to the stable v5.2.x (the way back). OTA rehearsal on the
+  # classic board: tests/hil/ota_rehearsal.py --variants test,nimbus-tft ...
 """
 
 # program-2026-10-18 (v4.5.14) legs: each lands as a skeleton with lane N's
@@ -152,8 +201,10 @@ def run_host_checks() -> bool:
         ("image-size vs app partition (lane TESTFIT)", check_image_size.main),
         (
             "engine filter: no engine-2 object in a device image (RB-I0a)",
-            lambda argv: check_engine_filter.main(["--require-maps", "esp32s3", "esp32s3-cyd"]),
+            lambda argv: check_engine_filter.main(["--require-maps", "esp32s3", "esp32s3-cyd", *E2_REQUIRED]),
         ),
+        ("engine 2 links no engine-1 symbol (RB-I0)", engine1_absent),
+        ("no old-engine tool registers on engine 2 (RB-I0)", lambda argv: list_tool_registrations.main(["--check"])),
         ("sram-staging (CUM-24)", check_sram_staging.main),
         ("ota-nvs (CUM-237)", check_ota_preserves_nvs.main),
         ("config-mapping (CUM-388)", check_config_mapping.main),
@@ -174,6 +225,11 @@ def run_host_checks() -> bool:
         ("fold health: the summary never pauses for good (v5.1.2)", check_fold_health.main),
         ("request budget table: bounds, rounds, no field below v5.1.2", check_budget_table.main),
         ("no use case named in the core: the domain-words lint (RB-REC1)", lambda argv: check_no_domain_words.main([])),
+        ("the engine-2 release gate's data is whole and in step with its drivers (E2-Z19)", check_e2_gate.main),
+        (
+            "router release: no releasable provider on synthetic fixtures or unrecorded shapes (E2-R3b)",
+            check_router_release.main,
+        ),
     ):
         rc = fn([])
         results.append((name, rc == 0))
@@ -192,13 +248,14 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--storm-evidence", help="the storm suite's evidence directory for this candidate")
     ap.add_argument("--candidate", help="the release candidate's commit (with --storm-evidence)")
     ap.add_argument("--native-log", help="the candidate's native test log for the owner-regression gate")
+    ap.add_argument("--engine", type=int, choices=(1, 2), default=1, help="2: the engine-2 live legs (e2_gate.json)")
     args = ap.parse_args(argv)
 
     host_ok = run_host_checks()
     if args.candidate:
         print()
         print("OWNER REGRESSIONS - live run on the candidate sha (p18-REGR, LAUNCH-5.0.0 ruling 4 Nov 20:20Z)")
-        oargs = ["--candidate", args.candidate]
+        oargs = ["--candidate", args.candidate, "--engine", str(args.engine)]
         if args.native_log:
             oargs += ["--native-log", args.native_log]
         rc = check_owner_regressions.main(oargs)
@@ -210,11 +267,15 @@ def main(argv: "list[str] | None" = None) -> int:
             host_ok = False
         else:
             print("STORM SUITE - evidence for every leg on the candidate")
-            rc = check_storm_evidence.main(["--evidence", args.storm_evidence, "--candidate", args.candidate])
+            rc = check_storm_evidence.main(
+                ["--evidence", args.storm_evidence, "--candidate", args.candidate, "--engine", str(args.engine)]
+            )
             host_ok = host_ok and rc == 0
 
     if not args.host_only:
         print()
+        if args.engine == 2:
+            print(check_e2_gate.battery_text())
         print(HARDWARE_BATTERY)
         print(PROGRAM_2026_10_18_BATTERY)
         print(STORM_BATTERY)

@@ -21,9 +21,19 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/refloop/requirements.txt
 .venv/bin/python tools/refloop/compare.py run --evidence <dir> --env-file <dotenv>
 ```
 
-That one command is PAID (real provider turns on both arms). It stops starting new runs
-once `<dir>/spend.jsonl` reaches `--max-usd` (default 40), skips runs already stored, and
-ends with a scan of the evidence for key material that must find nothing.
+That one command is PAID (real provider turns on both arms). The money stop (lane E2-Z39, ruling 137): the
+ledger `<dir>/spend.jsonl` plus every running arm's requests so far is read before EVERY turn, and a run stops
+at `--max-usd` (marked `stopped: cap`, never graded, run again on a rerun); every daemon starts under the
+product's own monthly spend ceiling with `--run-cap-usd` of headroom (default 0.50; the ceiling's floor is 1 USD,
+so the month's count is seeded at the floor less the cap), and a run its ceiling paused is `stopped: ceiling`;
+`--parallel` defaults to 1, and the first repetition of each scenario with no finished run on this commit runs
+alone before anything else starts. Arm A on engine 2 reads `/api/state` and stops unless engine 2 answers; every
+record carries `commit` (the worktree the daemon binary lives in: nimbusd's build string has none) and what the
+daemon said (`daemon`). It skips runs already stored and ends with a scan of the evidence for key material that
+must find nothing. A stopped repetition is never graded (a rerun that stops drops the old grade); RESULTS.md and
+the console line print the stopped repetitions per arm and reason next to W/T/L, and the verdict line (the fixed
+rule: composite at least 0.03 ahead, checks not lower, coherence-30 not lost) reads "not decided: N repetitions
+stopped" while any arm-A repetition is stopped; a run whose last turn was answered stays finished. One-hour Anthropic cache writes are priced at 2x the input rate, five-minute ones at 1.25x.
 
 | Option | Meaning |
 |---|---|
@@ -31,20 +41,32 @@ ends with a scan of the evidence for key material that must find nothing.
 | `--reps N` | repetitions of every scenario (default 3) |
 | `--only id,id` | only these scenario ids |
 | `--arms A,B` | one arm alone, for a rerun |
-| `--parallel N` | runs at once, each on its own daemon and port (default 4) |
-| `--max-usd N` | the spend ceiling for the evidence dir's ledger |
+| `--engine 2` | arm A's nimbusd runs the owner chat on engine 2 (`NIMBUSD_ENGINE=2`); default `1` |
+| `--parallel N` | runs at once, each on its own daemon and port (default 1; a scenario's first repetition on a new commit always runs alone) |
+| `--max-usd N` | the leg's cap: the ledger and the running arms are read before every turn (also on `grade`: no judge pass past it) |
+| `--run-cap-usd N` | each daemon's own spend ceiling headroom (default 0.50) |
 | `--no-judge` | deterministic checks only |
 | `--force` | run and judge again what is already stored |
+
+The Z.ai default head `glm-5.3` (blind: text only) runs on arm A alone, engine 2: `--models glm-5.3 --arms A
+--engine 2`, with `Z_AI_TOKEN` in the env file. The rig's provider order holds only the head, and the photo caption
+walks that order, so set `REFLOOP_PROV_PRIORITY=zai,openai` (and an OpenAI key) for the photo to be read for it.
 
 Other commands:
 
 ```bash
 compare.py grade  --evidence <dir> --env-file <dotenv>   # grade stored runs again, no new turns
+compare.py pair   --evidence <pairs> --runs <dir> --stored <dir> --only id,id [--force]
+                                                         # a pair already holding another run is refused (STALE)
+REFLOOP_DAEMON=<path to a nimbusd> compare.py run ...    # another build, e.g. the released v5.2.0's daemon
 compare.py report --evidence <dir>                       # rebuild RESULTS.md and summary.json
 compare.py show   --run <dir>/<model>/<scenario>/rep1/A --turn 4 [--system] [--request N]
                                                          # what the model was shown on that turn
 mechanisms.py --evidence <dir>                           # count known harness behaviors in arm A's captures;
                                                          # writes MECHANISMS.md and LOSSES.md (one line per lost repetition)
+habits.py --evidence <dir> [--arm A]                     # per run: writes in turns that asked for nothing, calc on
+                                                         # one-step sums, a calc result restated as another figure,
+                                                         # and the failed checks (no model call)
 python3 tests/evals/refloop/test_refloop_offline.py      # the free self-test: no keys, no network
 refloop.py --mcp http://127.0.0.1:8787 --token <web token> --model claude-sonnet-5-5
                                                          # chat with the reference loop by hand
@@ -185,6 +207,12 @@ failed`. `meal-log-day` seeds one file so that defect is not what it measures.
   second time with X and Y swapped, and scored on the mean of the two passes. The judge sees
   owner messages, tool calls with results, replies, the daemon's own notices (labelled as the
   system's), and the memories the harness's automatic recall put in front of the model.
+- **Engine 2 on arm A** (`--engine 2`): its file tools count under the old engine's names in
+  `tool_called` checks (`read_file` as `files_read`, `grade.ENGINE2_NAMES`), and its notes
+  (`<data>/mem/notes/*.md`, the state's `notes`) are read as memory by `memory_regex`, and its pinned
+  notes block is shown to the judge as recalled memory. At a `new_conversation` step the rig sends
+  engine 2's own `/clear yes` on the web chat and requires its done line: engine 2 starts the new
+  conversation empty, with notes and files kept, as engine 1 and the loop do (lanes E2-H2H, E2-H2H2).
 - **composite** = half the share of checks passed + half the judge mean scaled to 0..1.
   The harness wins a repetition when its composite is more than 0.05 above the loop's,
   loses when more than 0.05 below, ties otherwise.

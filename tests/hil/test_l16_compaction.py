@@ -13,6 +13,12 @@ provider - marked ``agent`` (deselected by default) like the other paid suites.
 Everything it creates lives in the device's own web-chat history (episodic rows
 are retention-pruned; no cleanup path exists by design - the fold is idempotent).
 
+Engine 2 (lane E2-Z19, audit G64): the three engine-1 legs read engine 1's ev:compact rows, its
+prompt layout and its notices, so they are engine1_only with that reason. Their engine-2 versions
+(engine2_only, below) take the same claims through engine 2's own seams: the compaction result line
+of /api/test/ctx, the 202/409 of the staged /compact, and engine 2's own notices, read from
+lib/harness/include/nimbus/harness/plain/texts.h so the leg never drifts from the image.
+
 Markers: ``net`` + ``agent`` + ``hil``; needs ``--allow-hardware``, a LAN-reachable
 Orchestrator-mode board with a provider key, and the serial token (or
 ``NIMBUS_TEST_TOKEN``).
@@ -20,7 +26,9 @@ Orchestrator-mode board with a provider key, and the serial token (or
 
 from __future__ import annotations
 
+import re
 import time
+from pathlib import Path
 
 import pytest
 
@@ -68,6 +76,13 @@ def board():
     return ip, tok
 
 
+E1_FOLD = (
+    "engine-1 fold: reads engine 1's ev:compact rows, its prompt layout and its notices; engine 2's "
+    "version is the test_e2_* leg of the same claim"
+)
+
+
+@pytest.mark.engine1_only(E1_FOLD)
 def test_fold_cycle_end_to_end(board):
     """Marker → /compact → boundary row → fillers past the window → §5a recall."""
     ip, tok = board
@@ -122,6 +137,7 @@ def test_fold_cycle_end_to_end(board):
     )
 
 
+@pytest.mark.engine1_only(E1_FOLD)
 def test_compact_when_nothing_new_is_still_safe(board):
     """A second immediate /compact must not error, spam, or corrupt state."""
     ip, tok = board
@@ -173,6 +189,7 @@ def _wait_out(ip, chat, day, after: int, timeout_s: float, want=None) -> list:
         time.sleep(5)
 
 
+@pytest.mark.engine1_only(E1_FOLD)
 def test_fold_failure_is_bounded_and_recovers(board, bench):
     """Field bug 2026-08-11 ("triple message on Compaction then failure"): a
     failing fold episode must be BOUNDED in owner-visible messages and must
@@ -228,3 +245,94 @@ def test_fold_failure_is_bounded_and_recovers(board, bench):
     time.sleep(10)  # a second confirmation would land in this window
     texts = _out_texts(ip, chat, day)[seen:]
     assert sum("✓ Compacted." in t for t in texts) == 1, f"expected one confirmation, got {texts}"
+
+
+# --- engine 2 (lane E2-Z19, audit G64) ---------------------------------------------------------
+
+TEXTS_H = (
+    Path(__file__).resolve().parents[2] / "lib" / "harness" / "include" / "nimbus" / "harness" / "plain" / "texts.h"
+)
+
+
+def e2_text(name: str) -> str:
+    """One of engine 2's fixed lines, as the image carries it (plain/texts.h)."""
+    m = re.search(r"\b" + re.escape(name) + r'\[\] = "([^"]*)"', TEXTS_H.read_text(encoding="utf-8"))
+    assert m, f"{name} is not in {TEXTS_H}"
+    return m.group(1)
+
+
+def _e2_last_compaction(ip: str, chat: str = "web") -> str:
+    r = _S.get(f"http://{ip}/api/test/ctx", params={"chat": chat}, timeout=10)
+    assert r.status_code == 200 and "engine 2 last compaction" in r.text, f"/api/test/ctx: {r.text[:160]!r}"
+    return r.text
+
+
+def _e2_wait_compaction(ip: str, before: str, chat: str = "web", timeout_s: float = FOLD_WAIT_S) -> str:
+    deadline = time.time() + timeout_s
+    now = before
+    while time.time() < deadline and now == before:
+        time.sleep(5)
+        now = _e2_last_compaction(ip, chat)
+    return now
+
+
+@pytest.mark.engine2_only
+def test_e2_compact_cycle_keeps_the_fact(board):
+    """Engine 2: a marker, /compact, the compaction states result ok, fillers, and the marker is recalled."""
+    ip, tok = board
+    assert _chat(ip, tok, f"Remember this and reply OK only: my cat is called {MARKER}.")
+    before = _e2_last_compaction(ip)
+    assert _chat(ip, tok, "/compact").strip(), "/compact answered nothing"
+    now = _e2_wait_compaction(ip, before)
+    assert now != before and "result=ok" in now, f"no compaction ran to ok within {FOLD_WAIT_S}s: {now!r}"
+    for i in range(1, 8):
+        _chat(ip, tok, f"Reply with just the number {i}.")
+    answer = _chat(ip, tok, "What is my cat called? Reply with just the name.")
+    assert MARKER in answer, f"recall failed after the compaction: {answer[:200]!r}"
+
+
+@pytest.mark.engine2_only
+def test_e2_compact_when_nothing_new_is_still_safe(board):
+    """Engine 2: a second immediate /compact answers, and the device still serves turns."""
+    ip, tok = board
+    assert _chat(ip, tok, "/compact").strip()
+    time.sleep(30)
+    assert "alive" in _chat(ip, tok, "Reply with just the word alive.").lower()
+
+
+@pytest.mark.engine2_only
+def test_e2_compaction_failure_is_bounded_and_recovers(board, bench):
+    """Engine 2, the same claim as test_fold_failure_is_bounded_and_recovers: under a provider fault a
+    staged compaction sends at most one message (engine 2's kCompactFailed), and after the fault it
+    runs and its result says ok. A staged compaction answers 202 only when it was staged (G64)."""
+    ip, tok = board
+    _, chat = bench
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    failed = e2_text("kCompactFailed")
+
+    def fault(on):
+        r = _S.post(f"http://{ip}/api/fault", data={"cap": "provider", "on": "1" if on else "0"}, timeout=10)
+        assert r.status_code == 200, "FAULT provider needs a test build"
+
+    seen = len(_out_texts(ip, chat, day))
+    r = _S.post(
+        f"http://{ip}/api/test/inject", data={"chat": chat, "text": f"Seed {MARKER}: reply briefly."}, timeout=10
+    )
+    assert r.status_code == 202
+    assert _wait_out(ip, chat, day, seen, 120.0), "the seed turn never replied to the test chat"
+    seen = len(_out_texts(ip, chat, day))
+    try:
+        fault(True)
+        r = _S.post(f"http://{ip}/api/test/compact", data={"chat": chat}, timeout=10)
+        assert r.status_code == 202, f"not staged: {r.status_code} {r.text[:120]}"
+        time.sleep(45)
+        texts = _out_texts(ip, chat, day)[seen:]
+        assert len(texts) <= 1 and all(t == failed for t in texts), f"a failing compaction said: {texts}"
+        seen += len(texts)
+    finally:
+        fault(False)
+    before = _e2_last_compaction(ip, chat)
+    r = _S.post(f"http://{ip}/api/test/compact", data={"chat": chat}, timeout=10)
+    assert r.status_code in (202, 409), f"compact stage -> {r.status_code}"
+    now = _e2_wait_compaction(ip, before, chat)
+    assert "result=ok" in now, f"the compaction did not recover: {now!r}"

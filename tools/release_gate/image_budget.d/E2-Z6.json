@@ -1,0 +1,6 @@
+{
+  "lane": "E2-Z6",
+  "allowance_bytes": 0,
+  "envs": {"esp32s3-cyd-e2": 53248, "esp32s3-e2": 53248, "test-cyd-e2": 53248, "esp32s3-cyd": 128, "esp32s3": 128},
+  "why": "The 29 Nov parity audit, wave 2 (12 gaps). Same tree, base rb-main 754f4ddb7 against the lane tip, flash used: esp32s3-cyd-e2 6,284,678 -> 6,336,002 B (+51,324), esp32s3-e2 6,249,762 -> 6,301,110 B (+51,348). About 29 KB of it is the truth check (G35, a blocker): plain::installTruth and lib/core's truth module (the probe prompt, the receipt scan, the facts item, the state) were compiled but never called before, so the linker dropped them; binding them links them. The rest: the router refusal ladder (G30, about 3 KB), the turn-open recall over tx::search (G09, about 3 KB), memory.edit and openq.edit (G38, G04), the directive, open-questions, channel and voice text (G05, G04, G53, G52), the settings, principal and effort seams (G12, G60, G31) and the timeout class (G34). Over the lane's 16 KB allowance by about 35 KB, almost all of it the truth check; rounded up to 52 KB. esp32s3-cyd 6,281,034 -> 6,281,110 B (+76): lib/core's class row and access row for memory.edit and orch::openQEdit, no behaviour of engine 1 changed (engine 1 registers neither)."
+}

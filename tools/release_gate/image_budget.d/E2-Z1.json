@@ -1,0 +1,6 @@
+{
+  "lane": "E2-Z1",
+  "allowance_bytes": 0,
+  "envs": {"esp32s3-cyd-e2": 20480, "esp32s3-e2": 20480, "test-cyd-e2": 20480},
+  "why": "The 29 Nov parity audit, wave 1 (16 gaps on the device turn path). Same tree, base rb-main c35bc50b9 against the lane tip, flash used: esp32s3-cyd-e2 6,265,754 -> 6,284,666 B (+18,912), esp32s3-e2 6,230,966 -> about 6,249,754 B (+18,788). Most of it is engine 1's code newly linked into engine 2: agent::captureProviderFile and its provider downloads (G44, a sub-agent's produced file saved), the skill store's spawn capsule (G46), the brief's day-stream query (G45); the rest is the report-turn class and run origins (G10, G48), one report turn per chat (G47), the ring and sound wiring (G40), lastFail, providerPause, the heap floors, the send hint, the model notice and the arc reaper. Over the lane's 16 KB allowance by about 2.9 KB; rounded up to 20 KB. esp32s3-cyd 6,280,918 -> 6,281,034 B (+116): jobs.cpp's reportProject branch and the action rules reading the turn chat for engine 2's send, no behaviour of engine 1 changed (reportProject unset, no tool named send on engine 1)."
+}

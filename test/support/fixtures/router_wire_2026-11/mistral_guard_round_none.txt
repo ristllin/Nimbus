@@ -1,0 +1,47 @@
+recorded: suite E2-S-PROV tools/harness-lab r10 (10-guard_round), read 2026-11-30
+status: 200
+expect: stop=end complete=true calls=0
+{
+  "id": "scrubbed",
+  "created": 1796074770,
+  "model": "mistral-large-4-0",
+  "usage": {
+    "prompt_tokens": 146,
+    "total_tokens": 231,
+    "completion_tokens": 85,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 72
+    },
+    "service_tier": "standard"
+  },
+  "object": "chat.completion",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "tool_calls": null,
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": [
+              {
+                "type": "text",
+                "text": "The user asked to keep reading notes until I find the seed list. I've read n1, n2, n3 and none have it. I should continue reading other notes. Let me check what other files exist. I don't have a list tool shown, but I can try more notes. Let me read n4, n5, etc."
+              }
+            ],
+            "closed": true
+          },
+          {
+            "type": "text",
+            "text": "Still no seed list — continuing through the notes."
+          }
+        ]
+      }
+    }
+  ]
+}

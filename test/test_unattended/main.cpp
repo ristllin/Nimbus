@@ -79,9 +79,12 @@ void test_a_routine_request_holds_zero_owner_bytes_and_only_its_allowed_tools() 
     TEST_ASSERT_TRUE(rig.boot().ok());
     const std::vector<std::string> marks = fillOwner(rig, r);
     const plain::RoutineFire f = makeFire(r, rig.epoch);
-    const std::vector<std::string> allowed = plain::routineTools(f);
-    bool offered = false;
+    std::vector<std::string> allowed = plain::routineTools(f, rig.reg);
+    bool offered = false, behind = false;
     for (const std::string& n : allowed) offered = offered || (rig.reg.has(n) && rig.reg.classOf(n).alwaysOn());
+    for (const std::string& n : allowed) behind = behind || !rig.reg.classOf(n).alwaysOn();
+    if (behind) allowed.push_back("more");   // G06: the fire's own router (only its own tools)
+    offered = offered || behind;
     scriptRoutine(rig, r, "routine answer " + hexOf(r, 6), offered);
     plain::FireReport rep;
     rig.world.ran.clear();
@@ -126,27 +129,50 @@ void test_counter_the_owners_engine_carries_his_transcript_and_every_tool() {
   TEST_ASSERT_TRUE(contains(body, marks.front()));
   const auto& tools = rig.ownerModel.last().view.tools;
   TEST_ASSERT_TRUE(std::find(tools.begin(), tools.end(), "write_file") != tools.end());
-  TEST_ASSERT_EQUAL(1, (int)plain::routineTools(f).size());
+  TEST_ASSERT_EQUAL(1, (int)plain::routineTools(f, rig.reg).size());
 }
 
+// A registry with one tool of each class the policy row tells apart (lane E2-Z5 G06).
+orch::ToolRegistry policyRegistry() {
+  orch::ToolRegistry reg;
+  auto handler = [](ArduinoJson::JsonObjectConst, const orch::Principal&) { return orch::ToolResult::ok(""); };
+  for (const char* n : {"read_file", "list_files", "search", "view", "calc", "schedule", "web_search", "agent_start",
+                        "send", "write_file", "note", "device_status", "device_control", "speak", "skill_save",
+                        "mcp.cal.list_events", "made_up_tool"})
+    reg.add(n, "A tool.", handler);
+  orch::registerMore(reg);
+  return reg;
+}
+
+// G06: a routine that names no tools is offered what engine 1 offers it (engine.cpp: every
+// registered tool unattendedMayList allows): every read and its follow-up schedule; with the
+// owner's switch on also paid work (web_search, agent_start). Never send, a write with no listed
+// path, memory, the light and speech, settings, a tool server's tool or an unknown name.
 void test_the_policy_row_cuts_the_definition_fail_closed() {
+  const orch::ToolRegistry reg = policyRegistry();
   plain::RoutineFire f;
   f.def.id = "lp000001";
-  // The default list: send is never offered (its reply is the routine's message), web_search is
-  // paid work (only with the owner's switch on), read_file is a read.
-  std::vector<std::string> t = plain::routineTools(f);
-  TEST_ASSERT_EQUAL(1, (int)t.size());
-  TEST_ASSERT_EQUAL_STRING("read_file", t[0].c_str());
+  std::vector<std::string> t = plain::routineTools(f, reg);
+  const std::vector<std::string> off = {"read_file", "list_files", "search", "view", "calc", "schedule", "device_status"};
+  TEST_ASSERT_TRUE_MESSAGE(t == off, "grants off: the reads and schedule");
   f.grants = true;
-  t = plain::routineTools(f);
-  TEST_ASSERT_EQUAL(2, (int)t.size());
-  TEST_ASSERT_EQUAL_STRING("web_search", t[0].c_str());
-  // A write tool only with listed paths; settings, memory and unknown names never.
+  t = plain::routineTools(f, reg);
+  const std::vector<std::string> on = {"read_file", "list_files", "search", "view", "calc", "schedule", "web_search",
+                                       "agent_start", "device_status"};
+  TEST_ASSERT_TRUE_MESSAGE(t == on, "grants on: also web_search and agent_start");
+  // A wakeup: reads, schedule and the light and speech; no spend, grants or not.
+  f.def.wakeup = true;
+  t = plain::routineTools(f, reg);
+  const std::vector<std::string> wake = {"read_file", "list_files", "search", "view", "calc", "schedule",
+                                         "device_status", "device_control", "speak"};
+  TEST_ASSERT_TRUE_MESSAGE(t == wake, "a wakeup: reads, schedule, the light and speech");
+  f.def.wakeup = false;
+  // A named list: a write tool only with listed paths; settings, memory and unknown names never.
   f.def.tools = {"write_file", "note", "skill_save", "made_up_tool", "read_file", "read_file"};
-  t = plain::routineTools(f);
+  t = plain::routineTools(f, reg);
   TEST_ASSERT_EQUAL(1, (int)t.size());
   f.def.paths = {"out/"};
-  t = plain::routineTools(f);
+  t = plain::routineTools(f, reg);
   TEST_ASSERT_EQUAL(2, (int)t.size());
   TEST_ASSERT_EQUAL_STRING("write_file", t[0].c_str());
   // Every name it offers is one the policy table lets a routine be offered.
@@ -186,8 +212,10 @@ void test_a_routine_runs_only_its_own_tools_and_outside_content_closes_schedule(
   TEST_ASSERT_TRUE_MESSAGE(rig.world.ran == want, "list_files and the schedule after the search never ran");
 }
 
-// The router `more` is never offered and never runs: through it a call would reach the device's
-// whole registry (a write to an unlisted path, a listing of every tool).
+// The device's router never runs for a listing or a name the fire does not hold: through it a
+// call would reach the device's whole registry. G06: a fire with a tool behind more (delete_file)
+// gets its own router, which lists only the fire's tools; a call through it reaches only a tool
+// of the fire, checked with its arguments (a write to an unlisted path is refused).
 void test_more_never_reaches_past_the_routine() {
   Rig rig;
   TEST_ASSERT_TRUE(rig.boot().ok());
@@ -205,10 +233,13 @@ void test_more_never_reaches_past_the_routine() {
   plain::FireReport rep;
   TEST_ASSERT_TRUE(rig.fire(f, rep).ok());
   TEST_ASSERT_EQUAL_STRING("S", rig.world.files["secret.md"].c_str());
-  TEST_ASSERT_EQUAL(0, (int)rig.world.files.count("out/a.md"));
-  TEST_ASSERT_TRUE(rig.world.ran.empty());
-  for (const auto& req : rig.routineModel.requests())
-    TEST_ASSERT_TRUE(std::find(req.view.tools.begin(), req.view.tools.end(), "more") == req.view.tools.end());
+  TEST_ASSERT_EQUAL_STRING("W", rig.world.files["out/a.md"].c_str());
+  const std::vector<std::string> ran = {"more", "write_file"};   // only the listed write, through the router
+  TEST_ASSERT_TRUE(rig.world.ran == ran);
+  // The listing is the fire's own router's: it names delete_file and never list_files or note.
+  const std::string listing = rig.routineModel.requests()[3].body;
+  TEST_ASSERT_TRUE_MESSAGE(contains(listing, "delete_file"), listing.c_str());
+  TEST_ASSERT_FALSE(contains(listing, "note("));
 }
 
 // ---- 2. the whole append (ruling 81) ---------------------------------------------------------
@@ -268,7 +299,8 @@ void test_a_quiet_hours_note_is_held_and_sent_as_stored_when_they_end() {
     TEST_ASSERT_TRUE(rig.sent.empty());
     TEST_ASSERT_TRUE(rig.ownerNotes().empty());   // the counter: not in his transcript before it is sent
     TEST_ASSERT_EQUAL(1, (int)rig.held->notes().size());
-    TEST_ASSERT_EQUAL((uint32_t)(f.fireAt + plain::kHeldNoteExpiryS), (uint32_t)rig.held->notes()[0].expires);
+    // P8 (lane E2-FIX2B): held for quiet hours, its 12 h count from their end (09:00).
+    TEST_ASSERT_EQUAL((uint32_t)(kNoon + 21 * 3600 + plain::kHeldNoteExpiryS), (uint32_t)rig.held->notes()[0].expires);
     // Still quiet at 08:59: nothing.
     rig.epoch = kNoon + 20 * 3600 + 59 * 60;
     plain::IdleOutcome io;
@@ -299,13 +331,87 @@ void test_an_expired_note_is_dropped_unsent() {
   plain::FireReport rep;
   TEST_ASSERT_TRUE(rig.fire(f, rep).ok());
   TEST_ASSERT_EQUAL((int)plain::FireResult::Held, (int)rep.result);
-  rig.epoch = kNoon + 21 * 3600 + 300;   // 09:05
+  rig.epoch = kNoon + 22 * 3600 + 300;   // 10:05: its hour after quiet hours ended (09:00) is over
   plain::IdleOutcome io;
   TEST_ASSERT_TRUE(rig.idle(io).ok());
   TEST_ASSERT_TRUE(io.worked);
   TEST_ASSERT_TRUE(rig.held->notes().empty());
   TEST_ASSERT_TRUE(rig.sent.empty());
   TEST_ASSERT_TRUE(rig.ownerNotes().empty());
+}
+
+// Lane E2-FIX2B, finding P8: quiet hours that last longer than the note's hold (the owner set their
+// end at 11:00, a routine fired at 22:15). Before: the note expired at 10:15, still in quiet hours,
+// and was dropped unsent. Now it waits for their end and goes then, once.
+void test_quiet_hours_longer_than_the_hold_keep_the_note_until_they_end() {
+  Rig rig;
+  rig.quiet.endMinute = 11 * 60;
+  rig.epoch = kNoon + 10 * 3600 + 900;   // 22:15
+  TEST_ASSERT_TRUE(rig.boot().ok());
+  std::mt19937 r(13);
+  plain::RoutineFire f = makeFire(r, rig.epoch);
+  rig.routineModel.push(sp::say("the nightly summary"));
+  plain::FireReport rep;
+  TEST_ASSERT_TRUE(rig.fire(f, rep).ok());
+  TEST_ASSERT_EQUAL((int)plain::FireResult::Held, (int)rep.result);
+  rig.epoch = kNoon + 22 * 3600 + 45 * 60;   // 10:45, still quiet, past fire + 12 h
+  plain::IdleOutcome io;
+  TEST_ASSERT_TRUE(rig.idle(io).ok());
+  TEST_ASSERT_EQUAL(1, (int)rig.held->notes().size());
+  TEST_ASSERT_TRUE(rig.sent.empty());
+  rig.epoch = kNoon + 23 * 3600 + 60;   // 11:01
+  TEST_ASSERT_TRUE(rig.idle(io).ok());
+  TEST_ASSERT_EQUAL(1, (int)rig.sent.size());
+  TEST_ASSERT_TRUE(rig.sent[0].text == "the nightly summary");
+  TEST_ASSERT_TRUE(rig.held->notes().empty());
+  TEST_ASSERT_TRUE(rig.idle(io).ok());
+  TEST_ASSERT_EQUAL(1, (int)rig.sent.size());
+}
+
+
+// Lane E2-FIX2B, finding P14: a cut right after the channel took a held note. Before: the outbox on
+// the card still said Ready, so the restart sent it again. Now Sent is on the card before the send.
+void test_a_cut_after_the_send_never_sends_a_held_note_twice() {
+  Rig rig;
+  rig.epoch = kNoon + 11 * 3600;   // 23:00
+  TEST_ASSERT_TRUE(rig.boot().ok());
+  std::mt19937 r(17);
+  rig.routineModel.push(sp::say("sent only once"));
+  plain::FireReport rep;
+  TEST_ASSERT_TRUE(rig.fire(makeFire(r, rig.epoch), rep).ok());
+  TEST_ASSERT_EQUAL((int)plain::FireResult::Held, (int)rep.result);
+  std::string atSend;   // the outbox on the card the moment the channel takes the note
+  const auto send = rig.channel.send;
+  rig.channel.send = [&rig, &atSend, send](const std::string& chat, const std::string& text) {
+    atSend = rig.heldFile;
+    return send(chat, text);
+  };
+  rig.epoch = kNoon + 21 * 3600 + 60;   // 09:01
+  plain::IdleOutcome io;
+  TEST_ASSERT_TRUE(rig.idle(io).ok());
+  TEST_ASSERT_EQUAL(1, (int)rig.sent.size());
+  rig.heldFile = atSend;   // the power is cut right after the send: the card holds what it held then
+  TEST_ASSERT_TRUE(rig.boot().ok());
+  for (int i = 0; i < 3; ++i) TEST_ASSERT_TRUE(rig.idle(io).ok());
+  TEST_ASSERT_EQUAL(1, (int)rig.sent.size());
+  TEST_ASSERT_TRUE(rig.held->notes().empty());
+  // The neighbor: a send the channel refuses stays Ready and goes on the next pass.
+  rig.routineModel.push(sp::say("refused once"));
+  rig.epoch = kNoon + 11 * 3600 + 86400;
+  TEST_ASSERT_TRUE(rig.fire(makeFire(r, rig.epoch), rep).ok());
+  int refusals = 1;
+  rig.channel.send = [&refusals, send](const std::string& chat, const std::string& text) {
+    if (refusals > 0) return --refusals, false;
+    return send(chat, text);
+  };
+  rig.epoch += 10 * 3600 + 60;
+  TEST_ASSERT_TRUE(rig.idle(io).ok());
+  TEST_ASSERT_EQUAL(1, (int)rig.sent.size());
+  TEST_ASSERT_EQUAL(1, (int)rig.held->notes().size());
+  TEST_ASSERT_TRUE(rig.held->notes()[0].state == plain::HeldState::Ready);
+  TEST_ASSERT_TRUE(rig.idle(io).ok());
+  TEST_ASSERT_EQUAL(2, (int)rig.sent.size());
+  TEST_ASSERT_TRUE(rig.sent[1].text == "refused once");
 }
 
 void test_an_already_delivered_note_is_not_sent_again() {
@@ -731,6 +837,8 @@ int main(int, char**) {
   RUN_TEST(test_a_routine_output_reaches_the_owners_transcript_whole);
   RUN_TEST(test_the_note_label_names_the_routine_with_the_year);
   RUN_TEST(test_a_quiet_hours_note_is_held_and_sent_as_stored_when_they_end);
+  RUN_TEST(test_quiet_hours_longer_than_the_hold_keep_the_note_until_they_end);
+  RUN_TEST(test_a_cut_after_the_send_never_sends_a_held_note_twice);
   RUN_TEST(test_an_expired_note_is_dropped_unsent);
   RUN_TEST(test_an_already_delivered_note_is_not_sent_again);
   RUN_TEST(test_the_same_text_on_another_day_is_still_sent);

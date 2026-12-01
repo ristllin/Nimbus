@@ -40,6 +40,7 @@
 #include <nvs.h>         // raw NVS read/write to preserve identity across the wipe
 #include "agent/adapters/image_vision.h"   // R1: device.status visionLastErr, the photo idle step
 #include "agent/device_log_tool.h"         // CUM-646: the device.log tool (the durable log read)
+#include "agent/tools_plain_device.h"      // E2-P-TOOLS: the bound device handlers (tools::bound)
 #include "agent/agent_config.h"            // AKEY_* frozen NVS key macros
 #include "nimbus/config/identity_keys.h"  // keys that must survive a factory reset
 #include "nimbus/orch/danger_zone.h"      // CUM-15: device-name keep-list preserved across a reset
@@ -55,6 +56,7 @@
 #include "agent/adapters/tts_voices.h"        // live TTS voice catalog (/api/voices)
 #include "sys/agent_log.h"                  // alogf -> /api/log ring (voice diag)
 #include "agent/memory_subsystem.h"           // setDataFs(SD) - route orch data to the card
+#include "nimbus/sys/card_latch.h"            // E2-Z10: the card fault latch (usable())
 #include "agent/files_subsystem.h"            // E1: /mem/files artifact store
 #include "agent/orchestrator.h"
 #include "agent/prefs_subsystem.h"   // lane J: standing rules (seed + store)
@@ -67,7 +69,9 @@
 #include <esp_random.h>   // esp_random() - the web chat turn-id seed (unique across restarts)
 #include <mutex>          // g_webChatMx
 #include "agent/loops_subsystem.h"   // Local Loops scheduler (hooks wired below)
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: the dream turn (tools/engine/guard_files.txt)
 #include "agent/dream_subsystem.h"   // DREAMING: reserved nightly maintenance loop
+#endif
 #include "agent/store.h"                      // store::theme()
 #include "agent/connectors.h"                 // MCP OAuth pump on the main loop
 #include "nimbus/theme.h"                     // themeAccent - LED colour personality
@@ -88,6 +92,7 @@
 #include "nimbus/orch/voice_notes.h"    // voiceReasonUnconfirmed: an upload Telegram never confirmed
 #include "sys/tls_arbiter.h"
 #include "sys/heap_watch.h"   // failed-allocation ring, low-water ladder, spawn gate
+#include "sys/log_console.h"   // esp_log console writer (lane E2-STACK2)
 #include "sys/sd_dma_bounce.h"   // the card's reserved DMA buffer (before the mount)
 #include "nimbus/sd_recovery.h"     // the owner's one notice per memory-card outage
 #include "hw/hal_status.h"
@@ -145,6 +150,9 @@
 #include "sys/config_nvs.h"
 #include "test_console.h"  // no-op inline stubs unless -DNIMBUS_TEST (env:test)
 #include <WiFi.h>  // WiFi.status()/localIP() radio reads + the F8/F9 event echo (test)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "agent/commands_plain.h"   // e2cmd::compactNotStagedLine - the console COMPACT reply (G64, E2-Z15)
+#endif
 
 using namespace nimbus;
 
@@ -886,6 +894,13 @@ static uint32_t chatHash(const String& chatId) {
 // queue on the device; returns false when Telegram isn't provisioned OR the reply
 // queue is full, so the orchestrator can log a dropped message instead of losing it
 // silently.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-FIX13 (engine 2's seam, orchestrator_plain.cpp): a message kept during the read-in is being
+// answered now, outside any web turn, so its delivery to the web chat is async (tg_poll only).
+namespace agent::orchestrator {
+bool answeringKept();
+}
+#endif
 static bool orchSendSink(const String& chatId, const String& text) {
 #ifdef NIMBUS_NOTIFIER_DEBUG
   // Mirror every orchestrator reply to serial so a `TURN` test (no Telegram) can
@@ -919,7 +934,11 @@ static bool orchSendSink(const String& chatId, const String& text) {
     bool legacy;
     {
       std::lock_guard<std::mutex> lk(g_webChatMx);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // E2-FIX13: a kept message's answer is async too
+      legacy = agent::deliverToWebChat(g_webChat, reply, agent::loops::firing() || agent::orchestrator::answeringKept());
+#else
       legacy = agent::deliverToWebChat(g_webChat, reply, agent::loops::firing());
+#endif
       if (legacy) g_webSlot.deliver(reply);
     }
     if (legacy) {
@@ -938,7 +957,7 @@ static bool orchSendSink(const String& chatId, const String& text) {
 // chat on Telegram and the web chat, as the other device notices go. Runs on the poll
 // task (stagedWorkRun): never silent, and never a card-lock wait on the main loop.
 static void sendSdOutageNotice() {
-  const std::string text = nimbus::sdOutageNotice();
+  const std::string text = agent::memory::sdOutageNoticeText();
   const String owner = agent::orchestrator::firstAllowedChat();
   const bool tg = owner.length() && agent::telegram::send(owner, String(text.c_str()), /*block=*/false);
   agent::memory::captureMessage("web", "assistant", nimbus::orch::MsgKind::Message, String(text.c_str()),
@@ -1222,7 +1241,7 @@ static void fillHeaderCtx(render::ScreenCtx& c) {
   c.sfxLevel  = g_orchMode ? agent::store::sfxLevelOrch() : agent::store::sfxLevelNotif();
   c.sfxVolume = agent::store::sfxVolume();
   // Header L1 SD token (owner ask): in/out at a glance on every screen.
-  c.sdShort = agent::memory::sdLost() ? "lost"
+  c.sdShort = (agent::memory::sdLost() || !nimbus::card::usable()) ? "lost"
             : (solide::storage::available() ? "ok" : "none");
   // Battery telemetry for the header (invalid -> glyph hidden). Show the
   // BatteryModel's corrected SoC + charge state, not the raw driver percent (the
@@ -2408,7 +2427,7 @@ static void renderMenu() {
       // Overlay the Re-probe SD row (index 3) with the live card state (mounted /
       // absent / lost) so the owner sees why memory demoted before re-probing.
       if (c.menuItems.size() > 3) {
-        const char* sd = agent::memory::sdLost() ? "lost"
+        const char* sd = (agent::memory::sdLost() || !nimbus::card::usable()) ? "lost"
                        : (agent::memory::haveSd() ? "mounted" : "absent");
         c.menuItems[3] = std::string("Rescan SD card (") + sd + ")";
       }
@@ -2887,7 +2906,9 @@ static void orchestratorBegin() {
         // The reserved dream loop fires the nightly memory upkeep (no model call);
         // r.id rides as "loop:<id>", r.selfWakeup
         // (owner design 9/11 Nov) fires a self-wakeup's one-note turn.
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
         if (agent::dream::isReserved(r.id)) return agent::dream::fire();
+#endif
         return agent::orchestrator::injectScheduledTurn(
             String(r.chatId.c_str()), String(r.prompt.c_str()), String(r.name.c_str()),
             String(r.id.c_str()), /*quietOk=*/false, r.once, r.ownerReminder, r.selfWakeup);
@@ -2905,6 +2926,7 @@ static void orchestratorBegin() {
         if (owner.length()) agent::telegram::send(owner, String(msg.c_str()), /*block=*/false);
       });
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   // The reserved nightly memory upkeep (owner-visible "dream", daily 03:30 local):
   // decay, prune and dedup of long-term memories, no model call. Ensured every boot
   // (insert-if-missing; a persisted owner pause survives), reserved (pause-only, never
@@ -2926,6 +2948,7 @@ static void orchestratorBegin() {
   agent::loops::ensureLoop(agent::dream::reservedLoopRecord());
   agent::loops::setFireGate(
       [](const nimbus::orch::LoopRecord& l) { return agent::dream::gateDefer(l); });
+#endif
   // CUM-505: a loop the assistant creates (loop.create / wakeup.set) remembers the
   // chat of the turn that asked for it, so a reminder set in the web chat comes back
   // to the web chat instead of an empty Telegram default.
@@ -3128,6 +3151,189 @@ static nimbus::hw::SelfTestInputs buildSelfTestInputs() {
   return in;
 }
 
+// The device tools' handlers, named so engine 2's device group binds the same code (lane
+// E2-P-TOOLS, tools_plain_device.cpp); engine 1 registers them below.
+namespace agent {
+namespace tools {
+namespace bound {
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// G54 (E2-Z8): device.status on engine 2 carries the board's hardware as data.
+static void appendBoardFacts(String& s) {
+  // G54 (E2-Z8): the board's hardware as data (engine 1 tells it in its capabilities block): the board, its
+  // ring (LEDs or drawn on the screen), and the live display, mic, speaker and voice-replies facts.
+  const solide::Board& b = solide::board();
+  const nimbus::hw::HalHealth& hal = nimbus::hw::halHealth();
+  using nimbus::fault::active;
+  s += ",\"board\":\""; s += b.name; s += "\"";
+  s += ",\"ring\":\"";
+  s += b.hasRing ? (String(b.led.count) + "-LED") : String("on-screen");
+  s += "\",\"display\":"; s += hal.display && !active(nimbus::fault::SCREEN) ? "true" : "false";
+  s += ",\"mic\":"; s += !active(nimbus::fault::MIC) ? "true" : "false";
+  s += ",\"speaker\":"; s += !active(nimbus::fault::SPEAKER) ? "true" : "false";
+  s += ",\"voiceReplies\":"; s += agent::store::ttsEnabled() ? "true" : "false";
+}
+#endif
+
+nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+  // W11: the hw snapshot PLUS the agent-layer live state (composed here,
+  // the top layer - src/hw must not include src/agent subsystems). One
+  // comprehensive self-state answer instead of scattered partial ones.
+  String s = nimbus::hw::deviceStatusJson();
+  if (s.endsWith("}")) s.remove(s.length() - 1);
+  // Ring/display config the model can set but couldn't read.
+  {
+    net::ConfigLockGuard lk;
+    static const char* kPostures[] = {"dark", "calm", "full"};
+    int p = (int)g_cfg.effective(nimbus::Param::Posture);
+    s += ",\"posture\":\"";
+    s += kPostures[p >= 0 && p <= 2 ? p : 1];
+    s += "\",\"profile\":\"";
+    s += nimbus::profileName(g_selector.user());
+    s += "\",\"effectiveProfile\":\"";
+    s += nimbus::profileName(g_selector.resolve());
+    s += "\",\"attnHoldMs\":";
+    s += (uint32_t)g_cfg.effective(nimbus::Param::AttnHoldMs);
+  }
+  s += ",\"devName\":\""; s += nimbus::sys::deviceName(); s += "\"";
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  appendBoardFacts(s);   // G54 (E2-Z8)
+#endif
+  s += ",\"subPriority\":\""; s += agent::store::subPriority(); s += "\"";
+  // Clock/timezone (the tz knob is web-settable; the model had no read).
+  s += ",\"tz\":\""; s += agent::store::deviceTz(); s += "\"";
+  s += ",\"clockSynced\":"; s += agent::memory::clockSynced() ? "true" : "false";
+  // Storage tiers: LIVE sd state (the hw block's `sd` is the mount) +
+  // internal flash + the artifact store's real usage vs caps.
+  s += ",\"sdLost\":"; s += agent::memory::sdLost() ? "true" : "false";
+  s += ",\"fsTotal\":"; s += (uint32_t)LittleFS.totalBytes();
+  s += ",\"fsUsed\":";  s += (uint32_t)LittleFS.usedBytes();
+  {
+    bool fp; uint32_t fc; uint64_t fb; uint32_t ffree;
+    agent::files::stats(fp, fc, fb, ffree);
+    s += ",\"files\":{\"present\":"; s += fp ? "true" : "false";
+    s += ",\"count\":"; s += fc;
+    s += ",\"bytes\":"; s += (uint32_t)fb;
+    s += ",\"freeBytes\":"; s += ffree; s += "}";
+  }
+  // Memory tiers as NUMBERS (count vs effective cap - the cap depends
+  // on the storage tier, so the configured knob alone misleads).
+  {
+    agent::memory::Stats ms = agent::memory::stats();
+    s += ",\"memory\":{\"vectors\":"; s += ms.vectorCount;
+    s += ",\"maxVectors\":"; s += ms.maxVectors;
+    s += ",\"episodicMsgs\":"; s += ms.episodicMsgs;
+    s += ",\"scratchItems\":"; s += ms.scratchItems;
+    s += ",\"flashFull\":"; s += ms.flashFull ? "true" : "false"; s += "}";
+  }
+  // Sub-agent capacity: the live picture behind [SPAWN CAPACITY].
+  s += ",\"spawn\":{\"running\":"; s += agent::orchestrator::activeJobCount();
+  s += ",\"queued\":"; s += agent::orchestrator::pendingSpawnCount();
+  s += ",\"maxInflight\":"; s += nimbus::orch::kMaxActiveInflight;
+  s += ",\"maxQueue\":"; s += nimbus::orch::kMaxPendingSpawns; s += "}";
+  // Real billed token usage (last turn + since boot) + W16: the
+  // per-provider PERIOD ledger - in/out split, calls, the $ estimate
+  // and ceilings - so the model can plan work against the owner's
+  // budget instead of discovering a refusal at dispatch. The $ math is
+  // the ledger's own estCents(): the same number the web Usage page
+  // and the budget gate use.
+  {
+    nimbus::orch::TokenUsage lu = agent::orchestrator::lastTurnUsage();
+    nimbus::orch::TokenUsage su = agent::orchestrator::sessionUsage();
+    s += ",\"usage\":{\"lastIn\":"; s += lu.promptTokens;
+    s += ",\"lastOut\":"; s += lu.completionTokens;
+    s += ",\"sessIn\":"; s += su.promptTokens;
+    s += ",\"sessOut\":"; s += su.completionTokens;
+    s += ",\"budget\":"; s += agent::store::providerBudgetJson(); s += "}";
+  }
+  // The last failed turn since boot (RAM only): its id, source, age and the
+  // first cause first - read this before explaining any failure.
+  s += ",\"lastFail\":"; s += agent::orchestrator::lastFailJson();
+  // L19-9: settings-storage health and the Telegram offset cursor (lane
+  // A's getters), so the head can explain lost settings and repeated
+  // deliveries itself instead of blaming the owner's app.
+  {
+    nimbus::orch::StorageState st;
+    nimbus::store::NvsUsage nu;
+    st.nvsStats = nimbus::sys::nvsUsage(nu);
+    st.nvsFree = nu.freeBytes;
+    st.saveFails = nimbus::sys::persistFailures();
+    st.lastSaveFail = std::string(nimbus::sys::lastPersistFailKey().c_str());
+    st.tgOffsetSaved = agent::telegram::pollStatus().offsetSaved;
+    // L19-9 (lane P): the embedding park, from the same source as
+    // /api/mem/stats - true means new memories wait on the device.
+    const String why = agent::memory::embedParkedWhy();
+    st.embedParked = why.length() > 0;
+    st.embedParkedWhy = std::string(why.c_str());
+    // L19-9 (lane C): the NVS reserve - the same numbers /api/state
+    // reports as nvsReserve, so the head can name a starved device.
+    const nimbus::sys::NvsGuardStats gs = nimbus::sys::nvsGuardStats();
+    st.nvsReserveStarved = gs.starved;
+    st.nvsReserveRefused = gs.refused;
+    // L19-9 (lane E): the photo reader's last failure (typed, never a body).
+    const agent::vision::LastError ve = agent::vision::lastError();
+    if (ve.atMs) {
+      st.visionErrAtS = ve.atMs / 1000;
+      st.visionErrProvider = ve.provider;
+      st.visionErrClass = agent::vision::readFailSlug(ve.fail);
+      st.visionErrStatus = ve.status;
+    }
+    s += ","; s += nimbus::orch::storageStateJson(st).c_str();
+  }
+  s += ",\"sfxSync\":\""; s += sfxsync::statusStr(); s += "\"";
+  s += ",\"otaSlot\":\""; s += otaupd::runningSlot(); s += "\"";
+  s += ",\"autoUpdate\":"; s += agent::store::otaAutoUpdate() ? "true" : "false";
+  // W18: the URL-download trust policy + pending count, so the model
+  // can explain WHY a download waits ("pending owner approval").
+  s += ",\"fetchPol\":\"";
+  s += nimbus::orch::fetchPolicyName(
+      nimbus::orch::fetchPolicyFromInt(agent::store::fetchPolicy()));
+  s += "\",\"fetchPending\":"; s += agent::files::fetchPendingCount();
+  s += "}";
+  return nimbus::orch::ToolResult::ok(std::string(s.c_str()));
+}
+
+nimbus::orch::ToolResult otaStatus(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+  // ArduinoJson, not concatenation (prism): release notes are free text
+  // with quotes/newlines - hand-built JSON garbled exactly the "what
+  // changed?" answer this tool exists for. Also: while a check is IN
+  // FLIGHT the version/notes globals are being written by the check
+  // task - report "checking" and skip them for that window instead of
+  // racing the write.
+  JsonDocument d;
+  const char* st = otaupd::statusStr();
+  d["state"] = st;
+  d["running"] = NIMBUS_FW_VERSION " (" NIMBUS_FW_BUILD ")";
+  if (strcmp(st, "checking") != 0) {
+    String lat = otaupd::latestSeen();
+    if (lat.length()) d["latest"] = lat;
+    String notes = otaupd::latestNotes();
+    if (notes.length()) d["notes"] = notes;
+  }
+  String last = agent::store::otaLastResult();
+  if (last.length()) d["lastResult"] = last;
+  const char* err = otaupd::lastError();
+  if (err && err[0]) d["lastError"] = err;
+  std::string out;
+  serializeJson(d, out);
+  return nimbus::orch::ToolResult::ok(out);
+}
+
+nimbus::orch::ToolResult selfTest(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+  bool wantAudible = a["audible"].is<bool>() && a["audible"].as<bool>();
+  const bool allowed = wantAudible && !::sfx::isSilent() && agent::store::allowHwTests();
+  auto items = nimbus::hw::runNow(allowed);
+  std::string out = std::string(nimbus::hw::selfTestJson(items).c_str());
+  if (wantAudible && !allowed)
+    out += "  (audible tests skipped: device silent or owner-disabled)";
+  return nimbus::orch::ToolResult::ok(out);
+}
+
+}  // namespace bound
+}  // namespace tools
+}  // namespace agent
+
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
 // Register the orchestrator's device-introspection tools on the shared registry
 // (auto-advertised to the head tool-loop + reachable over /mcp). device.status
 // is a silent snapshot; device.selftest runs the health check, gating the
@@ -3161,120 +3367,7 @@ static void registerDeviceTools() {
           "it is true), and visionLastErr = the last time a photo could not be read "
           "(provider, class such as billing or network, HTTP status; null when none). "
           "Silent - never makes a sound.",
-          [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-            // W11: the hw snapshot PLUS the agent-layer live state (composed here,
-            // the top layer - src/hw must not include src/agent subsystems). One
-            // comprehensive self-state answer instead of scattered partial ones.
-            String s = nimbus::hw::deviceStatusJson();
-            if (s.endsWith("}")) s.remove(s.length() - 1);
-            // Ring/display config the model can set but couldn't read.
-            {
-              net::ConfigLockGuard lk;
-              static const char* kPostures[] = {"dark", "calm", "full"};
-              int p = (int)g_cfg.effective(nimbus::Param::Posture);
-              s += ",\"posture\":\"";
-              s += kPostures[p >= 0 && p <= 2 ? p : 1];
-              s += "\",\"profile\":\"";
-              s += nimbus::profileName(g_selector.user());
-              s += "\",\"effectiveProfile\":\"";
-              s += nimbus::profileName(g_selector.resolve());
-              s += "\",\"attnHoldMs\":";
-              s += (uint32_t)g_cfg.effective(nimbus::Param::AttnHoldMs);
-            }
-            s += ",\"devName\":\""; s += nimbus::sys::deviceName(); s += "\"";
-            s += ",\"subPriority\":\""; s += agent::store::subPriority(); s += "\"";
-            // Clock/timezone (the tz knob is web-settable; the model had no read).
-            s += ",\"tz\":\""; s += agent::store::deviceTz(); s += "\"";
-            s += ",\"clockSynced\":"; s += agent::memory::clockSynced() ? "true" : "false";
-            // Storage tiers: LIVE sd state (the hw block's `sd` is the mount) +
-            // internal flash + the artifact store's real usage vs caps.
-            s += ",\"sdLost\":"; s += agent::memory::sdLost() ? "true" : "false";
-            s += ",\"fsTotal\":"; s += (uint32_t)LittleFS.totalBytes();
-            s += ",\"fsUsed\":";  s += (uint32_t)LittleFS.usedBytes();
-            {
-              bool fp; uint32_t fc; uint64_t fb; uint32_t ffree;
-              agent::files::stats(fp, fc, fb, ffree);
-              s += ",\"files\":{\"present\":"; s += fp ? "true" : "false";
-              s += ",\"count\":"; s += fc;
-              s += ",\"bytes\":"; s += (uint32_t)fb;
-              s += ",\"freeBytes\":"; s += ffree; s += "}";
-            }
-            // Memory tiers as NUMBERS (count vs effective cap - the cap depends
-            // on the storage tier, so the configured knob alone misleads).
-            {
-              agent::memory::Stats ms = agent::memory::stats();
-              s += ",\"memory\":{\"vectors\":"; s += ms.vectorCount;
-              s += ",\"maxVectors\":"; s += ms.maxVectors;
-              s += ",\"episodicMsgs\":"; s += ms.episodicMsgs;
-              s += ",\"scratchItems\":"; s += ms.scratchItems;
-              s += ",\"flashFull\":"; s += ms.flashFull ? "true" : "false"; s += "}";
-            }
-            // Sub-agent capacity: the live picture behind [SPAWN CAPACITY].
-            s += ",\"spawn\":{\"running\":"; s += agent::orchestrator::activeJobCount();
-            s += ",\"queued\":"; s += agent::orchestrator::pendingSpawnCount();
-            s += ",\"maxInflight\":"; s += nimbus::orch::kMaxActiveInflight;
-            s += ",\"maxQueue\":"; s += nimbus::orch::kMaxPendingSpawns; s += "}";
-            // Real billed token usage (last turn + since boot) + W16: the
-            // per-provider PERIOD ledger - in/out split, calls, the $ estimate
-            // and ceilings - so the model can plan work against the owner's
-            // budget instead of discovering a refusal at dispatch. The $ math is
-            // the ledger's own estCents(): the same number the web Usage page
-            // and the budget gate use.
-            {
-              nimbus::orch::TokenUsage lu = agent::orchestrator::lastTurnUsage();
-              nimbus::orch::TokenUsage su = agent::orchestrator::sessionUsage();
-              s += ",\"usage\":{\"lastIn\":"; s += lu.promptTokens;
-              s += ",\"lastOut\":"; s += lu.completionTokens;
-              s += ",\"sessIn\":"; s += su.promptTokens;
-              s += ",\"sessOut\":"; s += su.completionTokens;
-              s += ",\"budget\":"; s += agent::store::providerBudgetJson(); s += "}";
-            }
-            // The last failed turn since boot (RAM only): its id, source, age and the
-            // first cause first - read this before explaining any failure.
-            s += ",\"lastFail\":"; s += agent::orchestrator::lastFailJson();
-            // L19-9: settings-storage health and the Telegram offset cursor (lane
-            // A's getters), so the head can explain lost settings and repeated
-            // deliveries itself instead of blaming the owner's app.
-            {
-              nimbus::orch::StorageState st;
-              nimbus::store::NvsUsage nu;
-              st.nvsStats = nimbus::sys::nvsUsage(nu);
-              st.nvsFree = nu.freeBytes;
-              st.saveFails = nimbus::sys::persistFailures();
-              st.lastSaveFail = std::string(nimbus::sys::lastPersistFailKey().c_str());
-              st.tgOffsetSaved = agent::telegram::pollStatus().offsetSaved;
-              // L19-9 (lane P): the embedding park, from the same source as
-              // /api/mem/stats - true means new memories wait on the device.
-              const String why = agent::memory::embedParkedWhy();
-              st.embedParked = why.length() > 0;
-              st.embedParkedWhy = std::string(why.c_str());
-              // L19-9 (lane C): the NVS reserve - the same numbers /api/state
-              // reports as nvsReserve, so the head can name a starved device.
-              const nimbus::sys::NvsGuardStats gs = nimbus::sys::nvsGuardStats();
-              st.nvsReserveStarved = gs.starved;
-              st.nvsReserveRefused = gs.refused;
-              // L19-9 (lane E): the photo reader's last failure (typed, never a body).
-              const agent::vision::LastError ve = agent::vision::lastError();
-              if (ve.atMs) {
-                st.visionErrAtS = ve.atMs / 1000;
-                st.visionErrProvider = ve.provider;
-                st.visionErrClass = agent::vision::readFailSlug(ve.fail);
-                st.visionErrStatus = ve.status;
-              }
-              s += ","; s += nimbus::orch::storageStateJson(st).c_str();
-            }
-            s += ",\"sfxSync\":\""; s += sfxsync::statusStr(); s += "\"";
-            s += ",\"otaSlot\":\""; s += otaupd::runningSlot(); s += "\"";
-            s += ",\"autoUpdate\":"; s += agent::store::otaAutoUpdate() ? "true" : "false";
-            // W18: the URL-download trust policy + pending count, so the model
-            // can explain WHY a download waits ("pending owner approval").
-            s += ",\"fetchPol\":\"";
-            s += nimbus::orch::fetchPolicyName(
-                nimbus::orch::fetchPolicyFromInt(agent::store::fetchPolicy()));
-            s += "\",\"fetchPending\":"; s += agent::files::fetchPendingCount();
-            s += "}";
-            return nimbus::orch::ToolResult::ok(std::string(s.c_str()));
-          },
+          agent::tools::bound::deviceStatus,
           R"({"type":"object","properties":{},"required":[]})");
   // The device's own durable log, for diagnosing failures that belong to no
   // turn (a settings save that failed, a scratchpad that could not be written,
@@ -3301,48 +3394,17 @@ static void registerDeviceTools() {
           "notes, and the last install outcome. Use when asked about updates or "
           "'what changed'. You cannot INSTALL updates - only the owner can "
           "(/update or the web UI); say so instead of promising to update.",
-          [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-            // ArduinoJson, not concatenation (prism): release notes are free text
-            // with quotes/newlines - hand-built JSON garbled exactly the "what
-            // changed?" answer this tool exists for. Also: while a check is IN
-            // FLIGHT the version/notes globals are being written by the check
-            // task - report "checking" and skip them for that window instead of
-            // racing the write.
-            JsonDocument d;
-            const char* st = otaupd::statusStr();
-            d["state"] = st;
-            d["running"] = NIMBUS_FW_VERSION " (" NIMBUS_FW_BUILD ")";
-            if (strcmp(st, "checking") != 0) {
-              String lat = otaupd::latestSeen();
-              if (lat.length()) d["latest"] = lat;
-              String notes = otaupd::latestNotes();
-              if (notes.length()) d["notes"] = notes;
-            }
-            String last = agent::store::otaLastResult();
-            if (last.length()) d["lastResult"] = last;
-            const char* err = otaupd::lastError();
-            if (err && err[0]) d["lastError"] = err;
-            std::string out;
-            serializeJson(d, out);
-            return nimbus::orch::ToolResult::ok(out);
-          },
+          agent::tools::bound::otaStatus,
           R"({"type":"object","properties":{},"required":[]})");
   reg.add("device.selftest",
           "Run a hardware self-test and return per-item PASS/FAIL/SKIP results. "
           "Set audible=true to also run the speaker+mic acoustic loopback and mic level; "
           "audible tests are refused when the device is on silent or the owner disabled "
           "hardware tests (the silent items always run).",
-          [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-            bool wantAudible = a["audible"].is<bool>() && a["audible"].as<bool>();
-            const bool allowed = wantAudible && !::sfx::isSilent() && agent::store::allowHwTests();
-            auto items = nimbus::hw::runNow(allowed);
-            std::string out = std::string(nimbus::hw::selfTestJson(items).c_str());
-            if (wantAudible && !allowed)
-              out += "  (audible tests skipped: device silent or owner-disabled)";
-            return nimbus::orch::ToolResult::ok(out);
-          },
+          agent::tools::bound::selfTest,
           R"({"type":"object","properties":{"audible":{"type":"boolean"}},"required":[]})");
 }
+#endif
 
 // ---- OTA wiring: owner notify + install UX + auto-install idle snapshot -----
 // The OTA module (src/sys/ota_update) is hook-injected like loops_subsystem so
@@ -3636,6 +3698,7 @@ void setup() {
   Serial.setRxBufferSize(nimbus::usbfw::kMaxChunk + 512);
 #endif
   Serial.begin(115200);
+  nimbus::logconsole::install();   // esp_log's lines without the deep stdout printf (E2-STACK2)
   // HWCDC (USB-serial-JTAG) TX must never block indefinitely: with no host
   // reading, buffered writes stall the writer - with our debug/heartbeat prints
   // that can wedge the loop and, observed live, the whole USB peripheral (a
@@ -4246,7 +4309,9 @@ void setup() {
   // orchestrator tools (memory::begin() ran inside beginWeb, so the registry
   // exists). Order-independent of the tool loop; also exposed over /mcp.
   nimbus::hw::setInputsProvider(buildSelfTestInputs);
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
   registerDeviceTools();
+#endif
   // R5: models.list and the model-list refresh queue, Orchestrator only (the head
   // and the web UI are its users; a refresh needs the verify task's heap).
   if (g_orchMode) agent::model_refresh::begin();
@@ -4257,7 +4322,12 @@ void setup() {
   ::sfx::begin(g_orchMode);
   // Music player (CUM-40): the media.* tools + /play are Orchestrator features, and
   // its dedicated task should not compete for Notifier mode's tight internal SRAM.
-  if (g_orchMode) { music::begin(); music::registerTools(); }
+  if (g_orchMode) {
+    music::begin();
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
+    music::registerTools();
+#endif
+  }
   g_router.setEventTap(&sfxEventTap);
   // Screensaver idle clock: threshold from NVS (default 60 min, 0 = off); boot
   // counts as activity so a freshly powered device never saver-jumps early.
@@ -4544,6 +4614,7 @@ void setup() {
       emitMenuActionFeedback(nimbus::action::MenuAction(uint8_t(action)),
                              nimbus::action::Outcome(uint8_t(outcome)));
     };
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
     h.dreamNow = [] () -> String {                                           // DREAM
       if (!g_orchMode) return String("ERR dream: Orchestrator mode only");
       // Queued for the turn task (tg_poll), which logs "DREAM fired ok=..." when the
@@ -4554,6 +4625,7 @@ void setup() {
         return String("DREAM already queued (one night runs; its result line follows)");
       return String("DREAM queued (the turn task runs the night; its result line follows)");
     };
+#endif
     h.battFlap = [](int moves, int stepMv) -> String {                       // BATTFLAP (C2)
       nimbus::store::NvsUsage before, after;
       sys::nvsUsage(before);
@@ -4581,7 +4653,12 @@ void setup() {
     };
     h.compactNow = [](const String& chat) -> String {                        // COMPACT
       if (!g_orchMode) return String("ERR compact: Orchestrator mode only");
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      // G64 (E2-Z8): engine 2's staged /compact; never "staged" when nothing was (the seam's own reply).
+      if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::e2cmd::compactNotStagedLine();
+#else
       agent::orchestrator::stageManualFold(chat.c_str());
+#endif
       return String("COMPACT staged chat=") + chat + " (poll CTX? " + chat + ")";
     };
     h.memFill = [](const String& kind, int n, int bytes) -> String {         // MEMFILL
@@ -4738,7 +4815,7 @@ void setup() {
 // the transient active profile a battery T1 / VBUS event forced into g_cfg).
 // Live SD status for the Main menu row: mounted -> free/total, else why not.
 static String sdStatusLine() {
-  if (agent::memory::sdLost()) return "dropped - click to retry";
+  if (agent::memory::sdLost() || !nimbus::card::usable()) return "dropped - click to retry";
   if (!solide::storage::available()) return "none - click to retry";
   const uint64_t total = solide::storage::cardSizeMB(), free = solide::storage::freeMB();
   char b[28];

@@ -15,7 +15,7 @@ import json
 import statistics
 from pathlib import Path
 
-from grade import RUBRIC
+from grade import RUBRIC, fixed_rule
 
 
 def _turns(rec: dict) -> list:
@@ -98,6 +98,59 @@ def collect(evidence: Path) -> dict:
     return data
 
 
+def stopped_reps(evidence: Path) -> dict:
+    """E2-Z42 (confirmed 12): {model: {scenario: {"reps": n, "A": {reason: k}, "B": {reason: k}}}} for every
+    repetition with an arm the money stop or the daemon's ceiling stopped. Such a repetition is never graded, so it
+    is counted here instead of dropping out of W/T/L without a word."""
+    out = {}
+    for path in sorted(evidence.glob("*/*/rep*/*/turns.json")):
+        try:
+            rec = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not rec.get("stopped"):
+            continue
+        model, sid, rep, arm = path.parts[-5], path.parts[-4], path.parts[-3], path.parts[-2]
+        cell = out.setdefault(model, {}).setdefault(sid, {"reps": set(), "A": {}, "B": {}})
+        cell["reps"].add(rep)
+        arm_cell = cell.setdefault(arm, {})  # E2-Z49: any arm (the counter-test arm X too)
+        arm_cell[rec["stopped"]] = arm_cell.get(rec["stopped"], 0) + 1
+    return {m: {sid: {**c, "reps": len(c["reps"])} for sid, c in cells.items()} for m, cells in out.items()}
+
+
+def _stopped_total(cells: dict) -> dict:
+    total = {"reps": 0, "A": {}, "B": {}}
+    for c in cells.values():
+        total["reps"] += c["reps"]
+        for arm in [a for a in c if a != "reps"]:
+            for why, k in c[arm].items():
+                total.setdefault(arm, {})[why] = total.get(arm, {}).get(why, 0) + k
+    return total
+
+
+def stopped_text(st: dict) -> str:
+    """'N reps stopped, A by ceiling: k, B by cap: k' (empty when none)."""
+    if not st or not st.get("reps"):
+        return ""
+    parts = [
+        f"{arm} by {why}: {k}" for arm in sorted(a for a in st if a != "reps") for why, k in sorted(st[arm].items())
+    ]
+    return f"{st['reps']} reps stopped, " + ", ".join(parts)
+
+
+def verdict(o: dict, stopped: dict, coherence: dict | None) -> str:
+    """The fixed rule of the head-to-head (E2-H2H, E2-H2H2: composite at least 0.03 ahead, checks not lower,
+    coherence-30 not lost), and never 'leads' while a repetition of the new-engine arm (A) was stopped: a stopped
+    run is the costliest kind and is left out of the grades."""
+    a_stopped = sum((stopped or {}).get("A", {}).values())
+    if a_stopped:
+        return f"not decided: {a_stopped} repetitions stopped"
+    if not o:
+        return "not decided: no graded repetition"
+    lost = bool(coherence) and coherence.get("loss", 0) > 0
+    return fixed_rule(o["A"]["composite"], o["B"]["composite"], o["A"]["check_rate"], o["B"]["check_rate"], lost)
+
+
 def _scope(cells: dict, ids) -> dict:
     """Grades and per-turn stats over the scenarios named in ids."""
     picked = [cells[i] for i in ids if i in cells]
@@ -127,6 +180,12 @@ def summarize(evidence: Path) -> dict:
             "scenarios": per,
             "losses": losses,
         }
+    for model, model_cells in stopped_reps(evidence).items():
+        m = summary["models"].setdefault(model, {"overall": {}, "common": {}, "scenarios": {}, "losses": []})
+        m["stopped"] = {"total": _stopped_total(model_cells), "scenarios": model_cells}
+    for m in summary["models"].values():
+        st = (m.get("stopped") or {}).get("total")
+        m["verdict"] = verdict(m["overall"], st, (m["scenarios"].get("coherence-30") or None))
     return summary
 
 
@@ -194,8 +253,15 @@ def markdown(summary: dict) -> str:
     ]
     for model, m in summary["models"].items():
         o = m["overall"]
+        st = (m.get("stopped") or {}).get("total")
+        out += [f"## {model}", "", f"Verdict (the fixed rule): {m['verdict']}."]
+        if stopped_text(st):
+            out += [f"Stopped, not graded (next to W/T/L): {stopped_text(st)}."]
+        out += [""]
+        if not o:
+            continue
         shared = f"the {len(summary['common_scenarios'])} scenarios every model ran"
-        out += [f"## {model}", "", HEAD.format(first="scope"), "|" + "---|" * 12, _row(shared, m["common"])]
+        out += [HEAD.format(first="scope"), "|" + "---|" * 12, _row(shared, m["common"])]
         out += [_row("all scenarios", o), ""]
         ja, jb = o["A"], o["B"]
         out += [
@@ -207,6 +273,8 @@ def markdown(summary: dict) -> str:
         ]
         out += [HEAD.format(first="scenario"), "|" + "---|" * 12]
         out += [_row(sid, s) for sid, s in m["scenarios"].items()]
+        for sid, c in ((m.get("stopped") or {}).get("scenarios") or {}).items():
+            out.append(f"- {sid}: {stopped_text(c)} (not in W/T/L, scores or cost)")
         out += ["", f"### Repetitions the harness lost on {model}", ""]
         if not m["losses"]:
             out.append("None.")
@@ -227,10 +295,14 @@ def write(evidence: Path) -> dict:
     (evidence / "RESULTS.md").write_text(markdown(summary))
     for model, m in summary["models"].items():
         o = m["overall"]
+        stopped = stopped_text((m.get("stopped") or {}).get("total"))
         if o:
             print(
-                f"{model}: {o['reps']} reps, A W/T/L {o['win']}/{o['tie']}/{o['loss']}, "
-                f"composite A {o['A']['composite']} B {o['B']['composite']}",
+                f"{model}: {o['reps']} reps, A W/T/L {o['win']}/{o['tie']}/{o['loss']}"
+                + (f" ({stopped})" if stopped else "")
+                + f", composite A {o['A']['composite']} B {o['B']['composite']}; verdict: {m['verdict']}",
                 flush=True,
             )
+        elif stopped:
+            print(f"{model}: no graded repetition ({stopped}); verdict: {m['verdict']}", flush=True)
     return summary

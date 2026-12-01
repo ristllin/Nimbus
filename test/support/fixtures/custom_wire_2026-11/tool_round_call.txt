@@ -1,0 +1,36 @@
+recorded: suite E2-S-PROV tools/harness-lab r10 (03-tool-round), read 2026-11-30
+status: 200
+expect: stop=tool complete=true calls=1
+{
+  "id": "chatcmpl_scrubbed",
+  "object": "chat.completion",
+  "created": 1796075623,
+  "model": "qwen2.5:3b",
+  "system_fingerprint": "fp_ollama",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_jkf77v3x",
+            "index": 0,
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "arguments": "{\"path\":\"notes/seeds.txt\"}"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1684,
+    "completion_tokens": 23,
+    "total_tokens": 1707
+  }
+}

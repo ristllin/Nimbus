@@ -12,6 +12,3 @@ parse is kept. It totals nothing: add the rows with `calc`. A `limit` under 2,04
 
 Corrections: `edit_file` with `line` changes only that line: `old` is the whole line or a
 part of it found there once; a stale number fails with the current lines.
-
-The old engine: `files.read` with `column`, `from`, `to` or `tail`; `files.edit` with
-`find`, `replace`, `line`.

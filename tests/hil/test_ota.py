@@ -43,7 +43,10 @@ pytestmark = [pytest.mark.net]
 
 REPO = Path(__file__).resolve().parents[2]
 TEST_KEY = REPO / "test" / "ota_test_key.pem"
-FW_BIN = REPO / ".pio" / "build" / "test" / "firmware.bin"
+# NIMBUS_HIL_ENGINE=2 runs the suite on the engine-2 test console, env test-e2 (lane E2-Z4); its OTA
+# variant is its twin's, "test". The default is the plain env, which builds the [engine_default] engine.
+HIL_ENV = "test-e2" if os.environ.get("NIMBUS_HIL_ENGINE") == "2" else "test"
+FW_BIN = REPO / ".pio" / "build" / HIL_ENV / "firmware.bin"
 MAKE_MANIFEST = REPO / "tools" / "make_manifest.py"
 SERVED_VERSION = "v99.0.0"  # always newer than the running firmware
 PORT = 8443
@@ -155,7 +158,7 @@ def _reachable_ip_or_skip(device, net, secrets, require_secret) -> str:
 @pytest.fixture
 def ota_board():
     """The board family under test: its firmware image, OTA variant and pio env."""
-    return {"fw_bin": FW_BIN, "variant": "test", "env": "test"}
+    return {"fw_bin": FW_BIN, "variant": "test", "env": HIL_ENV}
 
 
 def _served_fw(serve_dir: Path) -> Path:

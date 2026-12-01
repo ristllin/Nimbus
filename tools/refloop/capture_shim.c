@@ -24,7 +24,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char* const kHosts[] = {"api.anthropic.com", "api.openai.com", "api.mistral.ai"};
+static const char* const kHosts[] = {"api.anthropic.com", "api.openai.com", "api.mistral.ai", "api.z.ai",
+                                      "open.bigmodel.cn"};
 
 static int captured_host(const char* rest) {
   for (size_t i = 0; i < sizeof(kHosts) / sizeof(kHosts[0]); i++) {

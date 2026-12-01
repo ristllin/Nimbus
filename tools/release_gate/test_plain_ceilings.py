@@ -102,7 +102,7 @@ def test_a_logged_growth_over_the_class_ceiling_is_red(tmp_path):
         ("index", 513),
         ("system", 8193),
         ("tools", 15),
-        ("tools_bytes", 10241),
+        ("tools_bytes", 12289),
         ("longest_description", 241),
         ("digests", 6775),
     ],

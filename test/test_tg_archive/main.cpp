@@ -1355,7 +1355,9 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   // Lane RB-TS1: the reply queue's one drain (the poll loop and a turn's reply both call it).
   const auto drain = src::bodyOf(code, "static void drainReplyQueue(bool haveToken) {");
   const auto page = src::bodyOf(code, "static void fetchOnePage(");
-  for (auto b : {raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now})
+  // Lane E2-DEV: engine 2's one-part send (telegram::sendPart), hooked like sendNow.
+  const auto part = src::bodyOf(code, "bool sendPartImpl(const String& chatId, const std::string& part) {");
+  for (auto b : {raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part})
     TEST_ASSERT_TRUE(b.second > b.first);
 
   // 1. Every Telegram send method on the wire sits in one of the two wire functions.
@@ -1386,13 +1388,15 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   // Nothing else calls either.
   TEST_ASSERT_EQUAL_INT(2, (int)src::findAll(code, "doSendMessage(").size());
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessage(", drain));
-  TEST_ASSERT_EQUAL_INT(3, (int)src::findAll(code, "doSendMessageImpl(").size());
+  TEST_ASSERT_EQUAL_INT(4, (int)src::findAll(code, "doSendMessageImpl(").size());
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", wrap));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", direct));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", part));
 
   // 3. One archive hook per outbound entry point, and no other.
   const int hooks = (int)src::findAll(code, "tgarchive::onOutbound").size();
-  TEST_ASSERT_EQUAL_INT(4, hooks);
+  TEST_ASSERT_EQUAL_INT(5, hooks);
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", part));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", send));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", direct));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundMedia(", media));
@@ -1403,6 +1407,7 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   TEST_ASSERT_TRUE(code.find("uploadMedia(", now.first) < code.find("if (r.ok)", now.first));
   TEST_ASSERT_TRUE(code.find("if (r.ok)", now.first) < code.find("tgarchive::onOutboundMedia(", now.first));
   TEST_ASSERT_TRUE(code.find("tgarchive::onOutboundText(", direct.first) < code.find("doSendMessageImpl(", direct.first));
+  TEST_ASSERT_TRUE(code.find("tgarchive::onOutboundText(", part.first) < code.find("doSendMessageImpl(", part.first));
 
   // 4. Inbound: one hook, where the page is read, before the turn path parses it.
   TEST_ASSERT_EQUAL_INT(2, (int)src::findAll(code, "tgarchive::onInboundPage(").size());
@@ -1421,7 +1426,8 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   TEST_ASSERT_TRUE(code.find("tgarchive::onInboundPage(", page.first) < code.find("parsePageBody(", page.first));
 
   // 5. No other source file talks to the Telegram send API.
-  const char* others[] = {"src/main.cpp", "src/agent/orchestrator.cpp", "src/agent/files_subsystem.cpp",
+  const char* others[] = {"src/main.cpp", "src/agent/orchestrator_e1.cpp", "src/agent/orchestrator_common.cpp",
+                          "src/agent/files_subsystem.cpp",
                           "src/agent/memory_subsystem.cpp", "src/agent/adapters/http_multipart.cpp",
                           "src/agent/provider_verify.cpp", "src/net/webui.cpp", "src/test_console.cpp"};
   for (const char* f : others) {
@@ -1553,6 +1559,36 @@ static void test_factory_sweep_covers_the_archive_root() {
   }
   TEST_ASSERT_EQUAL_STRING(kRoot, nimbus::orch::kTgArchiveRoot);
   TEST_ASSERT_TRUE(nimbus::orch::isRetentionExempt(kRoot));
+}
+
+// Lane E2-Z3 (G37): with a card, Erase Storage wipes /mem on the card; engine 2 keeps the owner's notes
+// (pinned rules, facts, the unpinned shelf) on internal flash at /data/notes, so the erase wipes that
+// folder too, on engine 2 only, and a failure there fails the erase.
+static void test_erase_storage_wipes_engine_2s_notes() {
+  const std::string code = src::stripComments(src::readFile("src/agent/memory_subsystem.cpp"));
+  const auto erase = src::bodyOf(code, "bool eraseDurableStore() {");
+  TEST_ASSERT_TRUE(erase.second > erase.first);
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "ok = (!LittleFS.exists(kNotesRoot) || rmTree(LittleFS, kNotesRoot)) && ok;", erase));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "if (g_haveSd)", erase));
+  TEST_ASSERT_TRUE(code.find("constexpr char kNotesRoot[] = \"/data/notes\";") != std::string::npos);
+}
+
+// Lane E2-Z11 (review of wave 1): every writer under /data/notes takes the memory lock the erase holds and
+// refuses once an erase runs, so nothing is written between the wipe and the restart.
+static void test_the_notes_writers_wait_for_and_refuse_an_erase() {
+  const std::string notes = src::stripComments(src::readFile("src/agent/notes_device.cpp"));
+  // E2-Z15 item 12: the flash branch serves the owner and, on a no-card boot, a member (onFlash): the same writer.
+  const size_t owner = notes.find("if (onFlash(person)) {\n      memory::Lock g;\n      if (memory::erasing()) return false;");
+  TEST_ASSERT_TRUE_MESSAGE(owner != std::string::npos, "the owner branch of DeviceNotesIo::write");
+  TEST_ASSERT_TRUE(notes.find("writeFileAtomic(p.c_str(), bytes, \"notes\")", owner) != std::string::npos);
+  const std::string mig = src::stripComments(src::readFile("src/agent/migrate_device.cpp"));
+  const size_t marker = mig.find("saved = writeFileAtomic(kRulesMarkerPath, next, \"rules_import\");");
+  TEST_ASSERT_TRUE(marker != std::string::npos);
+  const size_t guard = mig.rfind("if (memory::erasing())", marker);
+  const size_t lock = mig.rfind("memory::Lock", marker);
+  TEST_ASSERT_TRUE_MESSAGE(guard != std::string::npos && marker - guard < 400 && lock != std::string::npos &&
+                               marker - lock < 400,
+                           "the rules-import marker write");
 }
 
 // ---- replays cost no index scan ----------------------------------------------
@@ -1917,6 +1953,8 @@ int main(int, char**) {
   RUN_TEST(test_every_outbound_send_site_passes_an_archive_hook);
   RUN_TEST(test_spontaneous_owner_notices_reach_the_unarmed_channel);
   RUN_TEST(test_factory_sweep_covers_the_archive_root);
+  RUN_TEST(test_erase_storage_wipes_engine_2s_notes);
+  RUN_TEST(test_the_notes_writers_wait_for_and_refuse_an_erase);
   RUN_TEST(test_tginject_media_is_test_build_only);
   RUN_TEST(test_replay_against_a_large_index_costs_no_scan);
   RUN_TEST(test_seen_ring_overflow_still_dedupes);

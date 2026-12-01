@@ -6,9 +6,59 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
-## v5.2.0 (release candidate, not released) - Every log is a plain file, and unattended turns stay in their lane
+## Unreleased (draft) - A new assistant engine (the owner fills the version: v5.9.0 or v6.0.0)
 
-The release candidate (rb-main 5639d4dc9 and the version commit) with the Mistral wire fix (lane RB-Q4b) and the Large 4 default. Figures are in tokens as the provider counts them,
+A draft for the release that ships the new assistant engine (engine 2). The version, the date and the
+figures of the comprehensive test run are still to come: every figure below was measured on the hosted
+daemon before that run, with the conditions it was measured under. The update line the device shows
+after the update is docs/release-notes/vX.Y.Z.txt (its draft line: "New assistant engine: keeps tool results, fewer tokens a turn; /update back returns to v5.2").
+
+- **A new engine behind the assistant.** The conversation is kept as one transcript: what you said, what
+  the assistant answered and every tool result it got stay in the conversation, so an earlier file read,
+  search or calculation is still there three turns later instead of being dropped and redone. A long
+  conversation is summarized in place, oldest part first, and nothing is cut silently.
+- **Better answers, measured against v5.2.0.** On the hosted daemon, head claude-sonnet-5-5, 13 scripted
+  scenarios, the same judge, judged directly against stored v5.2.0 runs:
+  - 24 Nov, three repetitions (39 pairs): judged quality 0.933 against 0.881, 15 wins, 18 ties and 6
+    losses, 289 of 291 fact checks against 291 of 291.
+  - 24 Nov, the feature-complete build (012fef9d8), one repetition: 0.946 against 0.870, 97 of 97 checks
+    on both sides, 7 wins, 5 ties and 1 loss (a confusing aside, no lost fact).
+  - Largest leads, the scenarios about remembered tool work: file lifecycle 1.000 against 0.863, tool
+    result recall 0.996 against 0.783, long tool result 0.912 against 0.721 (three-repetition means).
+- **Fewer tokens a turn.** Same run (012fef9d8, one repetition): about 7,500 input tokens a turn against
+  about 24,800 on v5.2.0, 87 output tokens against 238, 1.26 requests a turn against 1.42, 0.0034 USD a
+  turn against 0.0094, median latency 1.6 s against 2.9 s.
+- **Photos stay in view.** A photo goes to the model as an image and stays in the conversation: in the
+  photo follow-up scenario every later question about the receipt was answered without asking for the
+  photo again (8 of 8 checks, not judged against v5.2.0).
+- **What carries over.** At its first start the new engine imports v5.2.0's conversation and its
+  long-term memories; files, rules, routines and skills are the same ones on both engines. Nothing of
+  v5.2.0's own stores is rewritten.
+- **The way back.** `/update back`, then `/update back yes`, installs the latest v5.2.x release from the
+  stable channel; with no network, a cable flash of the engine-1 image (`esp32s3-e1`, `esp32s3-cyd-e1`)
+  does the same. v5.2.x reads its own stores, which the new engine never overwrote. Every engine-1
+  release stays below the new engine's version, so a device on the new engine is never offered an
+  engine-1 release as an update; going back is always your choice.
+- **Known limit when going back to v5.2.0 (`/update back`).** Files, your rules and the conversation stay
+  on the device and v5.2.0 uses them. Notes the new engine saved (its pinned rules and facts and the
+  unpinned shelf, in `/data/notes`) are kept on the device too, but v5.2.0 does not read them: what you or
+  the assistant saved as a note while on the new engine is not in v5.2.0's memory. The `/update back`
+  answer says so before you confirm.
+- **Not proven yet (the comprehensive test run).** Measured on the hosted daemon only so far, and on
+  Claude heads only. Still to run on the Nimbus Classic: the hardware battery with sound and voice on,
+  voice notes and speech, connectors against a real tool server, music, image generation and sending,
+  member and group chats, routines with no card, the first-start import on a real store and the way back,
+  two chats taking turns. Still to run against services: the hosted instance end to end, the Cumulo
+  router paths, a candidate release on a fork. The engine-2 release gate lists each leg
+  (tools/release_gate/e2_gate.json in the source).
+- **Held in this release (owner decisions).** Z.ai direct heads and custom endpoint heads stay marked not
+  releasable until a recorded run; a Mistral head does not get Mistral's hosted built-ins (web search,
+  code interpreter, image generation, document libraries); no head is qualified on the new engine yet;
+  the hosted Virtual Nimbus keeps the earlier engine until its default is moved.
+
+## v5.2.0 (22 Nov 2026) - Every log is a plain file, and unattended turns stay in their lane
+
+The release (tag v5.2.0: rb-main 5639d4dc9 and the version commit) with the Mistral wire fix (lane RB-Q4b) and the Large 4 default. Figures are in tokens as the provider counts them,
 bytes only where a device limit is in bytes. The update line the device shows after "Updated to v5.2.0" is
 docs/release-notes/v5.2.0.txt.
 

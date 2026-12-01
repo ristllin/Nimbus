@@ -228,6 +228,7 @@ def _loops() -> list:
     return r.get("loops", r) if isinstance(r, dict) else r
 
 
+@pytest.mark.engine1_only  # E2-Z15 item 11: its DREAM step and its refusal log lines are engine 1's
 def test_2_every_seam_refuses_with_zero_requests(board):
     """Run on an image that has lane K2's park (the photo caption and voice seams answer
     "paused" through it); every other seam is refused by this lane's gate."""

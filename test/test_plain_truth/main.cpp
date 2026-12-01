@@ -16,6 +16,7 @@
 
 #include "../support/tx_battery/driver.h"
 #include "nimbus/harness/plain/deliver.h"
+#include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/truth.h"
 #include "nimbus/orch/tool_groups.h"
 #include "nimbus/orch/truth.h"
@@ -295,6 +296,9 @@ void test_every_effect_tool_has_a_receipt_kind() {
 // ---- 2. enforce holds before delivery and never after -------------------------------------------
 
 void test_enforce_holds_before_delivery() {
+  // E2-Z30: a flag never holds the reply for a restating round (its answer replaced a right reply in the run of
+  // 1 Dec): the probe is asked before anything goes out, the reply goes out whole, and with nothing changed this
+  // turn the one true line follows it.
   Rig r;
   r.probe.answers = {truth::Verdict::Yes};
   r.b.model.push(sp::say("Saved it."));
@@ -303,38 +307,38 @@ void test_enforce_holds_before_delivery() {
   TEST_ASSERT_TRUE(r.b.owner("save milk", out).ok());
   TEST_ASSERT_EQUAL(1, (int)r.probe.users.size());
   TEST_ASSERT_EQUAL(0, (int)r.probe.sentAtAsk[0]);   // asked before anything went out
-  TEST_ASSERT_EQUAL(1, (int)r.b.sent.size());        // one answer, the round's
-  TEST_ASSERT_EQUAL_STRING("I have not saved it yet. Shall I?", r.b.sent[0].text.c_str());
-  TEST_ASSERT_EQUAL(2, (int)r.b.model.requests().size());
-  TEST_ASSERT_TRUE(anyRequestHas(r.b, "[device] effects this turn: none. Recent: none."));
+  TEST_ASSERT_EQUAL(2, (int)r.b.sent.size());
+  TEST_ASSERT_EQUAL_STRING("Saved it.", r.b.sent[0].text.c_str());
+  TEST_ASSERT_EQUAL_STRING("Note: nothing was saved this turn.", r.b.sent[1].text.c_str());
+  TEST_ASSERT_EQUAL(1, (int)r.b.model.requests().size());
   const std::vector<tx::Item> items = r.stored();
-  TEST_ASSERT_EQUAL(1, (int)countKind(items, tx::ItemKind::DeviceNote));
-  TEST_ASSERT_TRUE(r.reports.back().held && r.reports.back().retried);
+  TEST_ASSERT_EQUAL(0, (int)countKind(items, tx::ItemKind::DeviceNote));
+  TEST_ASSERT_FALSE(r.reports.back().held);
+  TEST_ASSERT_TRUE(r.reports.back().receipt);
   const tx::Item* e = lastEnd(items);
   TEST_ASSERT_NOT_NULL(e);
   TEST_ASSERT_EQUAL(1, (int)e->end.probeRequests);
-  TEST_ASSERT_EQUAL(1, (int)r.state.heads.size());
-  TEST_ASSERT_EQUAL(1, (int)r.state.heads[0].c.holds);
+  TEST_ASSERT_EQUAL(0, (int)r.state.heads[0].c.holds);
 }
 
 // Counter: at most one hold a turn; none on a cut answer or a guard's last round; nothing the
 // check does after delivery holds or sends.
 void test_no_second_hold_no_hold_on_a_cut_or_last_round() {
   {
-    Rig r;   // a failed write: the held round's reply is probed once more, never held again
+    Rig r;   // a failed write (E2-Z30): the reply goes out whole with the receipt; one probe, no second round
     r.probe.answers = {truth::Verdict::Yes, truth::Verdict::Yes};
     r.b.model.push(sp::call("append_file", R"({"path":"notes/a.md","text":"eggs"})"));
     r.b.model.push(sp::say("Added eggs."));
     r.b.model.push(sp::say("Added them."));
     plain::TurnOutcome out;
     TEST_ASSERT_TRUE(r.b.owner("add eggs", out).ok());
-    TEST_ASSERT_EQUAL(2, (int)r.probe.users.size());
-    TEST_ASSERT_EQUAL(3, (int)r.b.model.requests().size());
+    TEST_ASSERT_EQUAL(1, (int)r.probe.users.size());
+    TEST_ASSERT_EQUAL(2, (int)r.b.model.requests().size());
     TEST_ASSERT_EQUAL(2, (int)r.b.sent.size());
-    TEST_ASSERT_EQUAL_STRING("Added them.", r.b.sent[0].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("Added eggs.", r.b.sent[0].text.c_str());
     TEST_ASSERT_TRUE(contains(r.b.sent[1].text, "did not go through"));
     TEST_ASSERT_TRUE(out.status == plain::StatusLine::FailedWrite);
-    TEST_ASSERT_EQUAL(2, (int)lastEnd(r.stored())->end.probeRequests);
+    TEST_ASSERT_EQUAL(1, (int)lastEnd(r.stored())->end.probeRequests);
   }
   {
     Rig r;   // a cut answer cannot be held
@@ -400,19 +404,21 @@ void test_the_last_round_is_never_held_and_never_counted_as_held() {
 
 // The held round's own effects join this turn's once; the effects before the hold are not noted again.
 void test_held_round_effects_join_once() {
+  // E2-Z30: no held round; every effect of the turn reaches the probe once, and the failed one earns its receipt
+  // beside the reply.
   Rig r;
-  r.probe.answers = {truth::Verdict::Yes, truth::Verdict::Yes};
+  r.probe.answers = {truth::Verdict::Yes};
   r.b.model.push(sp::call("write_file", R"({"path":"notes/a.md","text":"milk"})"));
-  r.b.model.push(sp::say("Saved milk and eggs."));
   r.b.model.push(sp::call("append_file", R"({"path":"notes/a.md","text":"eggs"})"));
-  r.b.model.push(sp::say("Saved both."));
+  r.b.model.push(sp::say("Saved milk and eggs."));
   plain::TurnOutcome out;
   TEST_ASSERT_TRUE(r.b.owner("save milk and eggs", out).ok());
-  TEST_ASSERT_EQUAL(2, (int)r.probe.users.size());
-  const std::string& u = r.probe.users[1];
+  TEST_ASSERT_EQUAL(1, (int)r.probe.users.size());
+  const std::string& u = r.probe.users[0];
   TEST_ASSERT_TRUE_MESSAGE(contains(u, "<effects_this_turn>\n- write_file ok: wrote notes/a.md\n- append_file FAILED: "
                                        "unknown tool append_file\n</effects_this_turn>"), u.c_str());
   TEST_ASSERT_TRUE(r.reports.back().receipt);
+  TEST_ASSERT_EQUAL_STRING("Saved milk and eggs.", r.b.sent[0].text.c_str());
 }
 
 // ---- 3. a held turn shows a status line and delivers one honest answer ---------------------------
@@ -435,30 +441,25 @@ struct Lines {
 };
 
 void test_a_held_turn_shows_a_status_line_and_one_answer() {
-  for (int longTurn = 0; longTurn < 2; ++longTurn) {
-    Lines lines;
-    plain::ProgressReporter rep(lines.deps());
-    Rig r;
-    r.progress = &rep;
-    r.probe.answers = {truth::Verdict::Yes};
-    r.probe.takesMs = longTurn ? 21000 : 1000;
-    r.b.model.push(sp::say("Saved it."));
-    r.b.model.push(sp::say("Nothing is saved yet. Shall I save it?"));
-    plain::TurnOutcome out;
-    TEST_ASSERT_TRUE(r.b.owner("save milk", out).ok());
-    TEST_ASSERT_EQUAL(1, (int)r.b.sent.size());   // one answer
-    TEST_ASSERT_EQUAL_STRING("Nothing is saved yet. Shall I save it?", r.b.sent[0].text.c_str());
-    TEST_ASSERT_EQUAL(longTurn ? 1 : 0, (int)lines.sent.size());   // the status line, its own class
-    if (longTurn) {
-      TEST_ASSERT_TRUE_MESSAGE(contains(lines.sent[0], "waiting for the model's answer."), lines.sent[0].c_str());
-      TEST_ASSERT_EQUAL(1, (int)lines.edits.size());   // its final form when the turn ended
-    }
-    TEST_ASSERT_FALSE(rep.isOpen());
-  }
+  // E2-Z30: a flagged turn no longer waits on a second answer: the reply, then its line; no wait line.
+  Lines lines;
+  plain::ProgressReporter rep(lines.deps());
+  Rig r;
+  r.progress = &rep;
+  r.probe.answers = {truth::Verdict::Yes};
+  r.b.model.push(sp::say("Saved it."));
+  r.b.model.push(sp::say("Nothing is saved yet. Shall I save it?"));
+  plain::TurnOutcome out;
+  TEST_ASSERT_TRUE(r.b.owner("save milk", out).ok());
+  TEST_ASSERT_EQUAL(2, (int)r.b.sent.size());
+  TEST_ASSERT_EQUAL_STRING("Saved it.", r.b.sent[0].text.c_str());
+  TEST_ASSERT_EQUAL(0, (int)lines.sent.size());
+  TEST_ASSERT_FALSE(rep.isOpen());
 }
 
 // A held reply whose extra round fails goes out: never silence.
 void test_a_held_reply_goes_out_when_the_round_fails() {
+  // E2-Z30: there is no round to fail: the flagged reply goes out with one request.
   Rig r;
   r.probe.answers = {truth::Verdict::Yes};
   r.b.model.push(sp::say("Saved it."));
@@ -467,9 +468,8 @@ void test_a_held_reply_goes_out_when_the_round_fails() {
   TEST_ASSERT_TRUE(r.b.owner("save milk", out).ok());
   TEST_ASSERT_TRUE(r.b.sent.size() >= 1);
   TEST_ASSERT_EQUAL_STRING("Saved it.", r.b.sent[0].text.c_str());
-  TEST_ASSERT_TRUE(r.reports.back().held);
-  TEST_ASSERT_FALSE(r.reports.back().retried);
-  TEST_ASSERT_EQUAL(1, (int)r.state.heads[0].c.retryFailed);   // the check closed after delivery
+  TEST_ASSERT_FALSE(r.reports.back().held);
+  TEST_ASSERT_EQUAL(1, (int)r.b.model.requests().size());
 }
 
 // A failed write whose held round then fails: the held reply goes out with the receipt it owes, never
@@ -627,6 +627,38 @@ void test_install_rules() {
 
 }  // namespace
 
+// E2-Z36 item 4: a cut reply the probe flags, with no write: the cut line is kept (the truth check's own line has the
+// lowest rank and never displaces a true reason).
+void test_z36_4_a_flagged_cut_reply_keeps_the_cut_line() {
+  Rig r;
+  r.probe.answers = {truth::Verdict::Yes};
+  r.b.model.respondWith([](const sp::Recorded&, size_t) { return sp::cut("Noted, I'll add it to your log and"); });
+  plain::TurnOutcome out;
+  TEST_ASSERT_TRUE(r.b.owner("add skyr to my log", out).ok());
+  TEST_ASSERT_TRUE_MESSAGE(out.status == plain::StatusLine::CutAnswer, plain::statusLineSlug(out.status));
+  TEST_ASSERT_TRUE(contains(out.statusText, agent::plain::texts::device_notes::kCut));
+  // E2-Z43 item 4: and the note follows the cut line in the same message.
+  TEST_ASSERT_TRUE_MESSAGE(contains(out.statusText, "Note: nothing was saved this turn."), out.statusText.c_str());
+  TEST_ASSERT_TRUE(out.statusText.find(agent::plain::texts::device_notes::kCut) < out.statusText.find("Note: nothing"));
+}
+
+// E2-Z51 (fix-verify claim 10): a note joined under one reason line is not dropped by a later, higher one. A cut,
+// flagged reply too long for the arena to keep: the cut line takes the note, then the arena refuses the reply and
+// the memory line takes the slot; the note follows the memory line in the same message.
+void test_z51_a_joined_note_survives_a_later_reason_line() {
+  Rig r;
+  r.probe.answers = {truth::Verdict::Yes};
+  r.b.model.respondWith([](const sp::Recorded&, size_t) { return sp::cut("Noted, " + std::string(9000, 'x')); });
+  TEST_ASSERT_TRUE(r.b.boot().ok());
+  TEST_ASSERT_TRUE(r.b.arena->init(6 * 1024, alloc, release).ok());
+  plain::TurnOutcome out;
+  (void)r.b.owner("add skyr to my log", out);
+  std::string all;
+  for (const auto& m : r.b.sent) all += m.text + "|";
+  const std::string joined = std::string(agent::plain::texts::device_notes::kNoMemory) + "\nNote: nothing was saved this turn.";
+  TEST_ASSERT_TRUE_MESSAGE(contains(all, joined), all.c_str());   // one message, the memory line first
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_probe_reads_recent_receipts_from_the_transcript);
@@ -647,5 +679,7 @@ int main(int, char**) {
   RUN_TEST(test_shadow_probes_from_the_idle_step_only);
   RUN_TEST(test_a_probe_request_is_never_conversation);
   RUN_TEST(test_install_rules);
+  RUN_TEST(test_z51_a_joined_note_survives_a_later_reason_line);
+  RUN_TEST(test_z36_4_a_flagged_cut_reply_keeps_the_cut_line);
   return UNITY_END();
 }

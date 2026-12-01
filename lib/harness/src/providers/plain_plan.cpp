@@ -1,0 +1,1337 @@
+// plain_plan.cpp - the shared planner of engine 2's wires (plain_plan.h). Moved out of
+// plain_wire_anthropic.cpp by lane E2-R2b; the rules are the ones that file's header names
+// (messages after thru, pairing, send order, the stub rule, photos, the ladder, the cache marks).
+// Lane E2-P-CONN2 adds providerTools at the end: the provider-side connectors and sandbox.
+#include "plain_plan.h"
+
+#include <ArduinoJson.h>
+
+#include "nimbus/orch/tx/photo_text.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <new>
+#include <string>
+#include <vector>
+
+#include "nimbus/harness/log.h"
+#include "nimbus/harness/plain/exchange.h"   // providerSlugOf (lane E2-P-CONN2)
+#include "nimbus/harness/plain/history.h"   // viewedPhoto (lane E2-SRCH)
+#include "nimbus/harness/plain/route.h"     // the request's row (lane E2-R4b)
+#include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/connector_grant.h"    // whose connectors ride (CUM-828, lane E2-P-CONN2)
+#include "nimbus/orch/connectors_wire.h"    // engine 1's attach builders (lane E2-P-CONN2)
+#include "nimbus/orch/psram_alloc.h"   // workingAlloc: the plan state off the stack
+#include "nimbus/orch/tx/arena.h"
+#include "nimbus/orch/tx/item.h"
+#include "nimbus/orch/tx/rules.h"
+
+namespace agent {
+namespace plain {
+namespace plan {
+
+namespace {
+
+namespace tx = nimbus::orch::tx;
+namespace caps = nimbus::orch::caps;
+
+// ---- small rules ---------------------------------------------------------------------
+
+// The bytes of a blank character at s[i] (ASCII and Unicode white space), 0 when not blank.
+size_t blankAt(const std::string& s, size_t i) {
+  const unsigned char c = (unsigned char)s[i];
+  if (c == ' ' || (c >= '\t' && c <= '\r')) return 1;
+  static const char* const kBlanks[] = {
+      "\xC2\x85",     "\xC2\xA0",     "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81", "\xE2\x80\x82",
+      "\xE2\x80\x83", "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86", "\xE2\x80\x87", "\xE2\x80\x88",
+      "\xE2\x80\x89", "\xE2\x80\x8A", "\xE2\x80\xA8", "\xE2\x80\xA9", "\xE2\x80\xAF", "\xE2\x81\x9F",
+      "\xE3\x80\x80"};
+  for (const char* b : kBlanks) {
+    const size_t n = std::strlen(b);
+    if (s.compare(i, n, b) == 0) return n;
+  }
+  return 0;
+}
+// A provider refuses a text block that is empty or white space only.
+bool visible(const std::string& s) {
+  for (size_t i = 0; i < s.size();) {
+    const size_t b = blankAt(s, i);
+    if (!b) return true;
+    i += b;
+  }
+  return false;
+}
+
+// The id pattern a wire takes, ^[a-zA-Z0-9_-]+$.
+bool idChar(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+}
+// A stored call id a wire cannot take (another dialect's id, an empty one) is sent as
+// 'h' and its bytes in hex: one to one, so two ids never collide, and the result's
+// call id is mapped the same way.
+std::string wireId(const std::string& id) {
+  bool ok = !id.empty();
+  for (char c : id) ok = ok && idChar(c);
+  if (ok) return id;
+  static const char kHex[] = "0123456789abcdef";
+  std::string out = "h";
+  for (unsigned char c : id) {
+    out += kHex[c >> 4];
+    out += kHex[c & 15];
+  }
+  return out;
+}
+
+// Mistral's rule: exactly 9 alphanumerics; another id is a deterministic 9-character digest
+// (engine 1's mistralCallId, the same digest).
+std::string nineId(const std::string& id) {
+  bool ok = id.size() == 9;
+  for (char c : id) ok = ok && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'));
+  if (ok) return id;
+  static const char kAl[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+  uint32_t h = 2166136261u;   // FNV-1a
+  for (char c : id) {
+    h ^= (uint8_t)c;
+    h *= 16777619u;
+  }
+  std::string out(9, 'a');
+  for (int i = 0; i < 9; i++) {
+    out[i] = kAl[h % 36];
+    h /= 36;
+    h = h * 31 + 7;
+  }
+  return out;
+}
+
+// A stored call id as the request's row takes it (lane E2-R4b, router design section 5 item 5): mapped at
+// render time, identically for the call and its result; storage keeps the provider's own id.
+std::string mappedId(caps::IdRule rule, const std::string& id) {
+  switch (rule) {
+    case caps::IdRule::Passthrough: return id.empty() ? wireId(id) : id;
+    case caps::IdRule::Mistral9: return nineId(id);
+    case caps::IdRule::AnthropicPattern: break;
+  }
+  return wireId(id);
+}
+
+// What the request's row says about the planner's choices (lane E2-R4b). No route, or a host no table
+// slot names: the Anthropic Messages facts every request had before the router.
+struct RowRules {
+  caps::IdRule idRule = caps::IdRule::AnthropicPattern;
+  caps::ReplayScope replayScope = caps::ReplayScope::OpenTurn;
+  bool dropUnderRung = true;
+  bool tools = true;
+  uint8_t order = caps::order::kEndsOnUser | caps::order::kResultsFirstInUser | caps::order::kNoEmptyText |
+                  caps::order::kMergeUsers | caps::order::kNotOnlySystem;
+  uint32_t realBytesMax = 0;   // the route's real-byte limit (0 = none)
+  // Lane E2-REP4: the row's image limits (0 = none): photos a request carries as pixels, the largest
+  // one in bytes, the formats it takes (caps::imgfmt).
+  uint16_t imagesMax = 0;
+  uint32_t imageMaxBytes = 0;
+  uint8_t imageFormats = 0;
+};
+
+RowRules rowRules(const RenderInput& in) {
+  RowRules r;
+  if (!in.route) return r;
+  r.realBytesMax = in.route->realBytesMax;
+  if (!in.route->caps.provider) return r;
+  const caps::ModelRow& row = in.route->caps.row;
+  r.idRule = row.idRule;
+  r.replayScope = row.replayScope;
+  r.dropUnderRung = row.flags & caps::flag::kDropUnderRung;
+  r.imagesMax = row.imagesMax;
+  r.imageMaxBytes = (uint32_t)row.imageMaxKiB * 1024u;
+  r.imageFormats = row.imageFormats;
+  // Text-mode history only for a request that offers no tools: a row without tools whose codec or pre-flight
+  // sends none (a custom Messages head keeps its tools array until the verify step, lane R8).
+  r.tools = (row.flags & caps::flag::kTools) || (in.tools && !in.tools->empty());
+  r.order = row.orderRules;
+  return r;
+}
+
+size_t base64Of(size_t n);
+
+bool imageMime(const std::string& m) {
+  return m == "image/jpeg" || m == "image/png" || m == "image/gif" || m == "image/webp";
+}
+
+// ---- pass 1: the facts of the transcript ---------------------------------------------
+
+struct Row {
+  uint64_t q = 0;
+  uint64_t t = 0;
+  uint32_t turn = 0;
+  tx::ItemKind kind = tx::ItemKind::User;
+  bool keep = false;       // rendered
+  bool emits = true;       // writes a block (a blank text or a broken meta item does not)
+  std::string id;          // c and r: the stored call id
+  std::string wid;         // c: the id as sent
+  std::string tag;         // k: its replay tag ("" = stored before the tag)
+  size_t est = 0;          // the body bytes it may take
+};
+
+struct Facts {
+  std::vector<Row> rows;
+  uint64_t thru = 0;                  // the newest s item's thru
+  uint64_t pointer = 0;               // max(input pointer, newest x item's)
+  std::vector<uint64_t> superseded;   // the stub lists (tx::stubList x items' sup), sorted, unique
+  std::vector<std::string> photos;    // the open turn's visible photo refs (its t item)
+  size_t estimate = 0;                // body bytes the rows after thru not left out may take
+  FragmentOk sendable = nullptr;      // the codec's test of a stored fragment
+  std::vector<uint32_t> omitted;      // turns the omission line stands for, oldest first
+  RowRules rules;                     // the request's row
+  std::string tag;                    // the request's replay tag
+  std::vector<std::pair<uint32_t, std::string>> turnModel;   // each resident t item's model
+};
+
+// Whether a stored item writes a block at all (a blank text or a broken meta item does not).
+bool emitsBlock(const tx::Item& it, uint16_t dayStartMin, FragmentOk sendable, bool blankOut) {
+  switch (it.kind) {
+    case tx::ItemKind::User: {
+      char stamp[tx::kStampMaxBytes];
+      for (const tx::Part& p : it.parts)
+        if (p.kind == tx::PartKind::Image) return true;
+      return visible(it.x) || tx::messageStamp(it.t, it.tzMinutes, dayStartMin, stamp, sizeof stamp).ok();
+    }
+    case tx::ItemKind::Assistant:
+    case tx::ItemKind::DeviceNote:
+      return !blankOut || visible(it.x);
+    case tx::ItemKind::RoundMeta:
+      return sendable(it.x);
+    default:
+      return true;
+  }
+}
+
+// What one item tells the request beyond its own blocks.
+// Returns the body bytes it may take.
+size_t noteFacts(const RenderInput& in, const tx::Item& it, Facts& f) {
+  switch (it.kind) {
+    case tx::ItemKind::PointerMove:
+      f.pointer = std::max(f.pointer, it.stub);
+      if (tx::stubList(it)) f.superseded.insert(f.superseded.end(), it.sup.begin(), it.sup.end());
+      break;
+    case tx::ItemKind::Digest:
+      f.thru = std::max(f.thru, it.thru);
+      break;
+    case tx::ItemKind::TurnOpen: {
+      if (it.turn == in.turn->turn) f.photos = it.photos;
+      const size_t slash = it.head.find('/');   // "host/model"
+      if (slash != std::string::npos) f.turnModel.push_back({it.turn, it.head.substr(slash + 1)});
+      break;
+    }
+    default:
+      break;
+  }
+  size_t est = it.x.size() + it.args.size() + it.st.size() + 96;
+  if (it.kind == tx::ItemKind::Result && !it.handle.empty()) est += it.bytes;
+  return est;
+}
+
+Status readFacts(const RenderInput& in, const tx::TxArena& arena, Facts& f) {
+  const size_t n = arena.count();
+  f.rows.reserve(n);
+  f.pointer = std::max(in.stubPointer, in.ladder ? in.ladder->closedThrough : 0);
+  tx::Item it;
+  for (size_t i = 0; i < n; ++i) {
+    Row row;
+    if (!arena.get(i, it).ok()) {   // a line kept by the restart fill that cannot be read
+      row.kind = tx::ItemKind::Delivery;
+      f.rows.push_back(row);
+      continue;
+    }
+    row.q = it.q;
+    row.t = it.t;
+    row.turn = it.turn;
+    row.kind = it.kind;
+    if (it.kind == tx::ItemKind::Call || it.kind == tx::ItemKind::Result) row.id = it.id;
+    if (it.kind == tx::ItemKind::RoundMeta) row.tag = it.wr;
+    row.emits = emitsBlock(it, in.turn->dayStartMin, f.sendable, f.rules.order & caps::order::kNoEmptyText);
+    row.est = noteFacts(in, it, f);
+    f.rows.push_back(std::move(row));
+  }
+  std::sort(f.superseded.begin(), f.superseded.end());
+  f.superseded.erase(std::unique(f.superseded.begin(), f.superseded.end()), f.superseded.end());
+  return Status::success();
+}
+
+// Rung 3: every whole turn after thru whose items are all at or below omitThrough, never the
+// open turn; only when the engine wrote the line that stands in their place.
+void chooseOmitted(const RenderInput& in, Facts& f) {
+  if (!in.ladder || !in.ladder->omitThrough || in.ladder->omissionLine.empty()) return;
+  std::vector<std::pair<uint32_t, uint64_t>> last;   // turn -> its newest q, in first-seen order
+  for (const Row& r : f.rows) {
+    if (r.q <= f.thru || r.q == 0 || r.turn == 0) continue;   // turn 0 is never a whole turn to omit
+    auto it = std::find_if(last.begin(), last.end(), [&r](const std::pair<uint32_t, uint64_t>& t) { return t.first == r.turn; });
+    if (it == last.end()) last.push_back({r.turn, r.q});
+    else it->second = std::max(it->second, r.q);
+  }
+  for (const auto& t : last)
+    if (t.first != in.turn->turn && t.second <= in.ladder->omitThrough) f.omitted.push_back(t.first);
+}
+
+// The engine's omission line stands at the head of the request whenever its ladder names one,
+// even when no resident turn is left out by it (turns a full arena already dropped from RAM).
+bool omissionNamed(const RenderInput& in) {
+  return in.ladder && in.ladder->omitThrough && !in.ladder->omissionLine.empty();
+}
+
+bool omittedTurn(const Facts& f, uint32_t turn) {
+  return std::find(f.omitted.begin(), f.omitted.end(), turn) != f.omitted.end();
+}
+
+// The calls of the transcript, in q order: which row, answered yet.
+struct Pairs {
+  struct Open {
+    std::string id;
+    uint32_t turn;
+    size_t row;
+    bool answered;
+  };
+  std::vector<Open> calls;
+  std::vector<std::string> sent;   // wire ids already used
+  caps::IdRule rule = caps::IdRule::AnthropicPattern;
+
+  bool used(const std::string& wid) const { return std::find(sent.begin(), sent.end(), wid) != sent.end(); }
+  // Every call gets a wire id of its own: a stored id used again (a dialect that numbers its
+  // calls per answer, an empty id) is told apart by the call's q.
+  void call(Row& r, size_t row) {
+    r.wid = mappedId(rule, r.id);
+    for (std::string again = r.id; used(r.wid);) {   // Mistral's 9 characters: a digest of the id and its q
+      again += "-" + std::to_string(r.q);
+      r.wid = rule == caps::IdRule::Mistral9 ? nineId(again) : r.wid + "-" + std::to_string(r.q);
+    }
+    sent.push_back(r.wid);
+    calls.push_back(Open{r.id, r.turn, row, false});
+  }
+  // A result answers the earliest unanswered call of its id in its own turn (two calls of one
+  // round sharing an id get their results in order); any other is left out (an orphan, a
+  // second result).
+  void result(Row& r, std::vector<Row>& rows) {
+    for (size_t i = 0; i < calls.size(); ++i) {
+      Open& c = calls[i];
+      if (c.answered || c.id != r.id || c.turn != r.turn) continue;
+      c.answered = true;
+      r.keep = true;
+      r.wid = rows[c.row].wid;
+      return;
+    }
+  }
+};
+
+bool userKind(tx::ItemKind k) { return k == tx::ItemKind::User || k == tx::ItemKind::DeviceNote; }
+bool assistantKind(tx::ItemKind k) {
+  return k == tx::ItemKind::Assistant || k == tx::ItemKind::RoundMeta || k == tx::ItemKind::Call;
+}
+
+// Whether the open turn's signed thinking is sent: not once a ladder rung is applied. Settled live
+// by RB-W1b (evidence/LIVE-CONFORMANCE.md, claude-haiku-5-5, 19 Nov 2026): a signature binds the
+// block to every byte before it, a rung changes bytes before it (rungs 1 and 2 stub earlier
+// results, rung 3 replaces earlier turns), and where the API enforces that check (accounts made on
+// or after 31 Aug 2026, or a request that sets prefix_mismatch_behavior) the request is a 400
+// ("bound to a different conversation"); the same request with the open turn's thinking left out
+// is accepted, enforced or not, with no block reported dropped. The engine's ladder only climbs
+// inside a turn, so from the first rung on every request of the turn goes without it (leaving out
+// all of them keeps nothing that a later rung could invalidate).
+bool sendOpenTurnThinking(const RenderInput& in) {
+  const LadderState* l = in.ladder;
+  return !l || (!l->closedThrough && !l->stubThrough && !omissionNamed(in));
+}
+
+// The tag a k item was written under: its own, else (stored before the tag) Anthropic, direct, its
+// turn's model; a turn whose t item is not resident reads as the request's model.
+std::string storedTag(const Facts& f, const Row& r, const std::string& requestModel) {
+  if (!r.tag.empty()) return r.tag;
+  std::string model = requestModel;
+  for (const auto& tm : f.turnModel)
+    if (tm.first == r.turn) model = tm.second;
+  return replayTag(Dialect::AnthropicMessages, false, model);
+}
+
+// Lane E2-R4b (router design section 5 item 4): a stored k item goes back only to the request whose tag
+// equals the one it was written under, in the turns the row's replay scope covers, and under a ladder rung
+// only on a row that keeps it there. Anything else is left out at render time; storage is never rewritten.
+bool replays(const RenderInput& in, const Facts& f, const Row& r) {
+  if (f.rules.replayScope == caps::ReplayScope::OpenTurn && r.turn != in.turn->turn) return false;
+  if (f.rules.dropUnderRung && !sendOpenTurnThinking(in)) return false;
+  return storedTag(f, r, in.turn->model) == f.tag;
+}
+
+// What is rendered, and the pairing: a call with its one result. Assistant items before the
+// first user item after thru (a turn cut by compaction) are not sent: the request opens with
+// the user's turn.
+void chooseRows(const RenderInput& in, Facts& f) {
+  Pairs pairs;
+  pairs.rule = f.rules.idRule;
+  bool userSeen = omissionNamed(in);   // the omission line opens the request
+  for (size_t i = 0; i < f.rows.size(); ++i) {
+    Row& r = f.rows[i];
+    if (r.q == 0 || r.q <= f.thru || omittedTurn(f, r.turn)) continue;
+    f.estimate += r.est;
+    if (!r.emits) continue;
+    if (assistantKind(r.kind) && !userSeen) continue;
+    if (userKind(r.kind)) r.keep = userSeen = true;
+    else if (r.kind == tx::ItemKind::Assistant) r.keep = true;
+    else if (r.kind == tx::ItemKind::RoundMeta) r.keep = replays(in, f, r);
+    else if (r.kind == tx::ItemKind::Call) pairs.call(r, i);
+    else if (r.kind == tx::ItemKind::Result) pairs.result(r, f.rows);
+  }
+  for (const Pairs::Open& c : pairs.calls) f.rows[c.row].keep = c.answered;
+}
+
+bool waitingFor(const std::vector<std::string>& waiting, const std::string& id) {
+  return std::find(waiting.begin(), waiting.end(), id) != waiting.end();
+}
+
+// While calls wait: the round's next assistant item stored before its results (until the
+// first result is sent), else the first waiting result.
+size_t nextWhileWaiting(const Facts& f, const std::vector<size_t>& queue, const std::vector<bool>& done, size_t first,
+                        const std::vector<std::string>& waiting, bool answering) {
+  size_t join = queue.size();
+  for (size_t k = first; k < queue.size(); ++k) {
+    if (done[k]) continue;
+    const Row& r = f.rows[queue[k]];
+    if (r.kind == tx::ItemKind::Result && waitingFor(waiting, r.id)) return join < k ? join : k;
+    if (r.kind == tx::ItemKind::Result) answering = true;   // a later round's result: the round is over
+    else if (!answering && join == queue.size() && assistantKind(r.kind)) join = k;
+  }
+  return first;   // unreachable: every kept call has its result later
+}
+
+// Signed thinking goes back exactly where it was stored (before the text, between calls, after
+// the last call: wire.h MetaPart), in q order; only a run of one turn's assistant items made of
+// thinking alone (its round's calls all left out) is not sent.
+void dropThinkingAlone(const Facts& f, std::vector<size_t>& order) {
+  std::vector<size_t> out;
+  out.reserve(order.size());
+  for (size_t i = 0; i < order.size();) {
+    const Row& r = f.rows[order[i]];
+    size_t j = i;
+    while (j < order.size() && assistantKind(f.rows[order[j]].kind) && f.rows[order[j]].turn == r.turn) ++j;
+    if (j == i) {
+      out.push_back(order[i++]);
+      continue;
+    }
+    bool said = false;
+    for (size_t k = i; k < j; ++k) said = said || f.rows[order[k]].kind != tx::ItemKind::RoundMeta;
+    if (said) out.insert(out.end(), order.begin() + (long)i, order.begin() + (long)j);
+    i = j;
+  }
+  order.swap(out);
+}
+
+// The send order: q order, except while a round's calls wait for their results. Until the
+// first of those results is sent, the round's further assistant items (more calls, text,
+// meta) stored before it join the round; then only the waiting results are sent. Anything
+// else stored between a call and its result (a device note, a late owner message) waits.
+std::vector<size_t> sendOrder(const Facts& f) {
+  std::vector<size_t> queue;
+  for (size_t i = 0; i < f.rows.size(); ++i)
+    if (f.rows[i].keep) queue.push_back(i);
+  std::vector<size_t> order;
+  order.reserve(queue.size());
+  std::vector<bool> done(queue.size(), false);
+  std::vector<std::string> waiting;   // stored ids of calls sent, results not yet
+  bool answering = false;             // a result of the waiting round was sent
+  size_t first = 0;
+  while (order.size() < queue.size()) {
+    while (first < queue.size() && done[first]) ++first;
+    size_t pick = first;
+    if (!waiting.empty()) pick = nextWhileWaiting(f, queue, done, first, waiting, answering);
+    const Row& r = f.rows[queue[pick]];
+    if (r.kind == tx::ItemKind::Call) waiting.push_back(r.id);
+    if (r.kind == tx::ItemKind::Result) {
+      auto w = std::find(waiting.begin(), waiting.end(), r.id);
+      if (w != waiting.end()) waiting.erase(w);
+      answering = !waiting.empty();
+    }
+    done[pick] = true;
+    order.push_back(queue[pick]);
+  }
+  dropThinkingAlone(f, order);
+  // The request ends with the user's turn (a provider takes no assistant prefill): assistant
+  // text or meta left last by a round whose calls were all left out is not sent.
+  if (f.rules.order & caps::order::kEndsOnUser)
+    while (!order.empty() && assistantKind(f.rows[order.back()].kind)) order.pop_back();
+  return order;
+}
+
+// ---- pass 2: the pieces -------------------------------------------------------------------
+
+struct Builder {
+  const RenderInput& in;
+  const Facts& f;
+  Plan& out;
+  // Photos attached to this request so far and their stored bytes (E2-FIX4's caps also bound the
+  // photos a view result brings back, lane E2-SRCH).
+  size_t photosAttached = 0;
+  size_t photoBytesAttached = 0;
+  size_t viewsAttached = 0;        // photos the open turn's view results carry (lane E2-BFIX2)
+  size_t viewBytesAttached = 0;    // their stored bytes (a photo by file id counts 0)
+  // E2-Z33: the open turn's view results that carry their photo: the newest asked-for photos, each once (its
+  // newest view), within the caps; (ref, item) pairs, newest first (pickViews).
+  std::vector<std::pair<std::string, uint32_t>> viewPick;
+  std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever;   // E2-Z35: views no place could take (state d)
+  // E2-Z35: a state-d view's reason: u unreadable, r the row's limits, l larger than a place, n no place.
+  std::vector<std::pair<std::string, char>> viewWhy;
+  // E2-Z35 (ruling 138 item 1): the facts a photo's line reads: its place in its message ("k of n"), the photos each
+  // turn showed at its open (TurnOpen::photos: an arrival photo the turn sent), and the views each closed turn
+  // sent (its e item's "sent:p<ref>" events: every photo an answered request of the turn carried).
+  struct PhotoFact {
+    std::string ref, mime;
+    uint16_t k = 0, n = 0;   // its place in its message
+    uint32_t bytes = 0;      // stored size (0: unknown)
+    uint32_t turn = 0;       // its message's turn
+  };
+  std::vector<PhotoFact> facts;
+  std::vector<std::string> viewUnread;   // picked views whose copy could not be read (their line says so)
+  std::vector<std::string> viewNoMemory; // E2-Z45 item 9: picked views the host had no memory for in this request
+  // E2-Z47 claim 16: the "attached above" lines of in-view photos (ref, its head, its line), and the refs fitRealBytes
+  // shed after them: those lines are rewritten once the shedding is done.
+  std::vector<std::pair<std::string, std::pair<std::string, uint32_t>>> aboveLines;
+  std::vector<std::string> shed;
+  std::vector<std::pair<uint32_t, std::string>> openSeen, placedViews;
+  const PhotoFact* fact(const std::string& ref) const {
+    for (const PhotoFact& f : facts)
+      if (f.ref == ref) return &f;
+    return nullptr;
+  }
+  std::string kOfN(const std::string& ref) const {
+    const PhotoFact* f = fact(ref);
+    return f ? std::to_string(f->k) + texts::tool_results::kOf + std::to_string(f->n) : std::string();
+  }
+  // Turns whose e item says what its open's photos did ("sent", or "sent-open" from the boot: E2-Z45 item 6); of
+  // them, those whose "sent:" events are the whole truth for its views too ("sent" alone).
+  std::vector<uint32_t> sentKnown, sentWhole;
+  // A turn closed before E2-Z35 has no "sent" record: its open's photos are taken as sent (they were in view).
+  bool seenAtOpen(uint32_t turn, const std::string& ref) const {
+    if (std::find(sentKnown.begin(), sentKnown.end(), turn) != sentKnown.end()) return false;
+    return std::find(openSeen.begin(), openSeen.end(), std::make_pair(turn, ref)) != openSeen.end();
+  }
+  bool viewPlacedIn(uint32_t turn, const std::string& ref) const {
+    return std::find(placedViews.begin(), placedViews.end(), std::make_pair(turn, ref)) != placedViews.end();
+  }
+  // E2-Z45 item 7: a photo an answered request of ANY closed turn carried.
+  bool sentEver(const std::string& ref) const {
+    return std::any_of(placedViews.begin(), placedViews.end(), [&ref](const auto& v) { return v.second == ref; });
+  }
+  std::vector<std::string> refs;   // the ref of each photo attached, one to one with out.photos
+
+  Piece& add(PieceKind kind, uint32_t item, uint32_t turn) {
+    Piece p;
+    p.kind = kind;
+    p.item = item;
+    p.turn = turn;
+    out.pieces.push_back(p);
+    return out.pieces.back();
+  }
+  uint32_t line(std::string s) {
+    out.lines.push_back(std::move(s));
+    return (uint32_t)(out.lines.size() - 1);
+  }
+  uint32_t id(const std::string& wid) {
+    out.ids.push_back(wid);
+    return (uint32_t)(out.ids.size() - 1);
+  }
+  uint16_t photo(const PhotoBytes& px, const std::string& ref) {
+    ++photosAttached;
+    refs.push_back(ref);
+    Photo ph;
+    if (px.fileId.empty()) {
+      photoBytesAttached += px.len;
+      ph.bytes = px.bytes;
+      ph.len = px.len;
+    }
+    ph.text = line(px.fileId.empty() ? px.mime : px.fileId);
+    out.photos.push_back(ph);
+    return (uint16_t)(out.photos.size() - 1);
+  }
+};
+
+// A user text line of the planner's own (a photo's line, the omission line).
+void linePiece(Builder& b, uint32_t item, uint32_t turn, bool opens, std::string text) {
+  const uint32_t at = b.line(std::move(text));
+  Piece& p = b.add(PieceKind::Line, item, turn);
+  p.src = Src::Line;
+  p.line = at;
+  if (opens) p.flags |= kOpens;
+}
+
+// Lane E2-P-PHOTO: why this request may not carry `ref` as pixels at all (a head without image
+// input, a photo the provider refused in this chat); false when it may.
+bool photoAbsent(const RenderInput& in, const std::string& ref, tx::PhotoAbsent& why) {
+  const std::vector<std::string>* refused = in.refusedPhotos;
+  if (refused && std::find(refused->begin(), refused->end(), ref) != refused->end()) {
+    why = tx::PhotoAbsent::Refused;
+    return true;
+  }
+  why = tx::PhotoAbsent::Blind;
+  return in.turn && in.turn->photosBlind;
+}
+
+// The line of an owner message's photo sent without its pixels. Its note kept (RB-H81), else its stored
+// caption (lane E2-R4b, design section 7). E2-FIX5: names view only when the turn's registry binds it.
+// E2-Z35 (ruling 138 item 1): every photo line names the photo's place in its message ("k of n"); a photo its turn
+// sent (shown at the turn's open) reads as SEEN in every later request, with the way back when view is bound.
+bool photoLine(const Builder& b, const tx::Item& u, const tx::Part& p, bool absent, tx::PhotoAbsent why, std::string& stub) {
+  std::string when;
+  if (!tx::photoWhen(u.t, u.tzMinutes, when).ok()) when.clear();
+  const std::string kofn = b.kOfN(p.ref);
+  const std::string placed = kofn.empty() ? when : when.empty() ? kofn : kofn + " " + when;
+  const std::string& note = p.note.empty() ? p.cap : p.note;
+  if (!absent && u.turn != b.in.turn->turn && (b.seenAtOpen(u.turn, p.ref) || b.sentEver(p.ref))) {
+    stub = "[photo " + p.ref + (placed.empty() ? "" : " " + placed) + ": " + (note.empty() ? "" : note + "; ") +
+           texts::tool_results::kSeen;
+    if (b.in.bound.view) stub += std::string(tx::kPhotoViewOpen) + p.ref.substr(1) + tx::kPhotoViewClose;
+    stub += "]";
+    return true;
+  }
+  return absent ? tx::photoAbsentLine(p.ref.substr(1), placed, note, why, stub).ok()
+                : tx::photoStub(p.ref.substr(1), placed, note, stub, b.in.bound.view).ok();
+}
+
+// Lane E2-REP4: does the row take this photo as pixels: within its count (`rank` among the request's
+// visible photos, which list the open turn's own first, then the earlier ones newest first, so the
+// oldest go past it first), one of its formats, and within its size for inline bytes?
+bool rowTakes(const RowRules& r, size_t rank, const PhotoBytes& px) {
+  if (r.imagesMax && rank >= r.imagesMax) return false;
+  if (r.imageFormats) {
+    const uint8_t fmt = px.mime == "image/jpeg" ? caps::imgfmt::kJpeg : px.mime == "image/png" ? caps::imgfmt::kPng
+                        : px.mime == "image/gif"  ? caps::imgfmt::kGif  : px.mime == "image/webp" ? caps::imgfmt::kWebp : 0;
+    if (fmt && !(r.imageFormats & fmt)) return false;
+  }
+  return !(px.fileId.empty() && r.imageMaxBytes && px.len > r.imageMaxBytes);
+}
+
+// A photo of an owner message: pixels when the open turn shows it (by file id, else inline bytes
+// spliced at send time), else its stub line. False when nothing is sent (a part whose ref is not a
+// photo ref has nothing to name).
+constexpr size_t kFloorEarlierInView = 4;   // a floor head keeps four earlier photos in view and four views
+
+// E2-Z45 item 8: the photos in view were chosen at the turn's open against the opening head; on a floor head in
+// force (85,000 B, after a fall-over too) the earlier turns' photos past the newest four are not carried (a view can
+// place them).
+bool floorDrops(const Builder& b, const std::string& ref) {
+  if (!b.in.bodyCap || b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap) return false;
+  size_t earlier = 0;
+  for (const std::string& r : b.f.photos) {
+    const Builder::PhotoFact* f = b.fact(r);
+    const bool own = f && f->turn == b.in.turn->turn;
+    if (r == ref) return !own && earlier >= kFloorEarlierInView;
+    earlier += !own;
+  }
+  return false;
+}
+
+bool carriedInView(const Builder& b, std::vector<std::string>::const_iterator pos, const std::string& ref) {
+  return pos != b.f.photos.end() && !floorDrops(b, ref);
+}
+
+// A photo in view read for its piece; a failed read is kept by its reason (E2-Z47 claims 17, 19, 21, 24: memory is not
+// a bad copy): Err::Busy reads the memory line in a view of it, any other failure "stored copy unreadable".
+bool readInView(Builder& b, const std::string& ref, PhotoBytes& px) {
+  if (!b.in.photo) return false;
+  const Status st = b.in.photo(ref, px);
+  if (!st.ok()) (st.err == Err::Busy ? b.viewNoMemory : b.viewUnread).push_back(ref);
+  return st.ok();
+}
+
+bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, bool opens) {
+  tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
+  bool absent = photoAbsent(b.in, p.ref, why);
+  const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), p.ref);
+  const bool shown = !absent && carriedInView(b, pos, p.ref);
+  PhotoBytes px;
+  const bool got = shown && readInView(b, p.ref, px);
+  if (got && !rowTakes(b.f.rules, (size_t)(pos - b.f.photos.begin()), px)) {
+    absent = true;
+    why = tx::PhotoAbsent::OverLimit;
+  } else if (got && (!px.fileId.empty() || (px.bytes && px.len && imageMime(px.mime)))) {
+    const uint16_t at = b.photo(px, p.ref);
+    Piece& pc = b.add(PieceKind::Photo, idx, u.turn);
+    pc.photo = at;
+    if (opens) pc.flags |= kOpens;
+    return true;
+  }
+  if (p.ref.size() < 2 || p.ref[0] != 'p') return false;
+  std::string stub;
+  if (!photoLine(b, u, p, absent, why, stub)) return false;
+  linePiece(b, idx, u.turn, opens, std::move(stub));
+  return true;
+}
+
+// E2-Z35 (ruling 138 item 1): a migrated engine-1 row's media labels name image.look; in engine 2 they name view
+// with the label's ref ("; view id=p<ref> shows it"), or lose the pointer when view is not bound ("(kept)").
+// False when the text names no image.look (the message is sent as stored).
+// The words it searches are engine 1's (orch_media_label.cpp); the pointer is tx::kPhotoViewOpen's ("view id=p").
+constexpr char kEngine1Look[] = "image.look";
+constexpr char kEngine1Tag[] = "[image ";
+constexpr char kEngine1Ref[] = "ref=";
+constexpr char kEngine1Kept[] = "(kept;";
+constexpr char kEngine1Seen[] = "(seen";
+
+// E2-Z45 item 11: the ref of engine 1's label whose "image.look" is at `at`, "" when it is not one: the group opens
+// right after its "[image <k>/<n> ref=<16 hex>] " tag, starts "(kept;" or "(seen", and closes after the look.
+// E2-Z47 claims 20 and 23: the tag's 16 hex digits at h end it ("]"), or a late photo's ", sent <time>" follows
+// them; either way the tag's first "]" is the one right before the group at `open`.
+bool tagEndsAt(const std::string& x, size_t h, size_t open) {
+  const bool sent = h + 22 < open && x.compare(h + 16, 2, ", ") == 0 && x.compare(h + 18, 4, "sent") == 0 && x[h + 22] == ' ';
+  return h + 16 <= open - 2 && (h + 16 == open - 2 || sent) && x.find(']', h) == open - 2;
+}
+
+std::string engine1LabelRef(const std::string& x, size_t at, size_t& open, size_t& close) {
+  open = x.rfind('(', at);
+  close = x.find(')', at);
+  if (open == std::string::npos || open < 2 || close == std::string::npos || x[open - 1] != ' ' || x[open - 2] != ']')
+    return std::string();
+  if (x.compare(open, sizeof(kEngine1Kept) - 1, kEngine1Kept) != 0 && x.compare(open, sizeof(kEngine1Seen) - 1, kEngine1Seen) != 0)
+    return std::string();
+  if (x.find(')', open) < at) return std::string();
+  const size_t tag = x.rfind(kEngine1Tag, open);
+  const size_t r = tag == std::string::npos ? tag : x.find(kEngine1Ref, tag);
+  if (r == std::string::npos || r > open) return std::string();
+  const size_t h = r + sizeof(kEngine1Ref) - 1;
+  if (!tagEndsAt(x, h, open)) return std::string();
+  for (size_t i = h; i < h + 16; ++i)
+    if (!std::isxdigit((unsigned char)x[i])) return std::string();
+  return x.substr(h, 16);
+}
+
+bool engine1Labels(const std::string& x, bool viewBound, std::string& out) {
+  const size_t lookLen = sizeof(kEngine1Look) - 1;
+  out.clear();
+  size_t from = 0;
+  bool changed = false;
+  for (size_t at = x.find(kEngine1Look); at != std::string::npos; at = x.find(kEngine1Look, at + lookLen)) {
+    size_t open = 0, close = 0;
+    const std::string ref = engine1LabelRef(x, at, open, close);
+    if (ref.empty() || at < from) continue;   // not engine 1's label: the owner's own words, as stored
+    changed = true;
+    if (viewBound) {
+      out.append(x, from, at - from);
+      out += (tx::kPhotoViewOpen + 2) + ref;   // "view id=p" without its "; "
+      from = at + lookLen;
+      continue;
+    }
+    const size_t semi = x.rfind("; ", at);   // no pointer: "(kept; image.look shows it)" becomes "(kept)"
+    out.append(x, from, semi - from);
+    from = close;
+  }
+  if (!changed) return false;
+  out.append(x, from, std::string::npos);
+  return true;
+}
+
+// An owner message opens a user message of its own: the stamped text, then its photos.
+void ownerPieces(Builder& b, const tx::Item& u, uint32_t idx) {
+  char stamp[tx::kStampMaxBytes];
+  const bool stamped = tx::messageStamp(u.t, u.tzMinutes, b.in.turn->dayStartMin, stamp, sizeof stamp).ok();
+  bool first = true;
+  std::string relabeled;
+  if (engine1Labels(u.x, b.in.bound.view, relabeled)) {   // E2-Z35: a migrated row: its text as a line
+    linePiece(b, idx, u.turn, true, stamped ? std::string(stamp) + " " + relabeled : relabeled);
+    first = false;
+  } else if (stamped || visible(u.x)) {
+    const uint32_t at = stamped ? b.line(stamp) : 0;
+    Piece& p = b.add(PieceKind::OwnerText, idx, u.turn);
+    p.flags = kOpens | (stamped ? kStamp : 0);
+    p.line = at;
+    first = false;
+  }
+  for (const tx::Part& p : u.parts)
+    if (p.kind == tx::PartKind::Image && photoPiece(b, u, idx, p, first)) first = false;
+}
+
+// A bulk file that could not be read, in the device log once per turn (the request is rendered
+// again each round and on each ladder rung).
+void logUnread(const RenderInput& in, const tx::Item& it) {
+  static std::string s_logged;
+  const std::string key = in.turn->chatKey + "#" + std::to_string(in.turn->turn);
+  if (key == s_logged) return;
+  s_logged = key;
+  hlog::logf("wire(%s): the bulk result %s could not be read; its place says so", in.turn->chatKey.c_str(),
+             it.handle.c_str());
+}
+
+// The whole text of a result: inline (its x), or its bulk payload (into `own`). A bulk file that is
+// missing or short is never sent as less without a word (finding P11): the marker stands in its
+// place, then the stub.
+Src wholeText(const RenderInput& in, const tx::Item& it, std::string& own) {
+  if (it.handle.empty()) return Src::X;
+  if (!in.bulk) return Src::St;   // a render with no bulk reader (stubs by design)
+  if (in.bulk(it.handle, own).ok()) return Src::Line;
+  logUnread(in, it);
+  own = texts::stubs::kResultUnread;
+  if (!it.st.empty()) own += "\n" + it.st;
+  return Src::Line;
+}
+
+// The stub rule's facts for this request: the pointer (with ladder rung 1), the stub lists, rung 2.
+tx::ShowFacts showFacts(const RenderInput& in, const Facts& f) {
+  tx::ShowFacts sf;
+  sf.pointer = f.pointer;
+  sf.openTurn = in.turn->turn;
+  sf.superseded = &f.superseded;
+  sf.ladderStubThrough = in.ladder ? in.ladder->stubThrough : 0;
+  return sf;
+}
+
+// Lane E2-SRCH: a view result that names a photo of this conversation, while its turn is open,
+// carries the photo's pixels after its line (by file id, else inline bytes), as an owner message's
+// photo does. E2-Z35 (rulings 137 and 138): the places are the host's view caps (RenderInput::viewCap) within what
+// the provider row lets the WHOLE request carry; a photo the request carries as its message's photo takes no view
+// place; the views no earlier answered request of this turn placed go first, then the newest; each photo once (at
+// its newest view); after the turn's first refused view the places freeze. pickViews decides before the pieces.
+bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
+  if (std::find(b.viewPick.begin(), b.viewPick.end(), std::make_pair(ref, idx)) == b.viewPick.end()) return false;
+  PhotoBytes px;
+  const Status st = b.in.photo ? b.in.photo(ref, px) : Status::fail(Err::NotFound, "plan.photo");
+  if (!st.ok()) {   // picked by its stored size, then not read: its line says why (E2-Z45 item 9: memory or the copy)
+    (st.err == Err::Busy ? b.viewNoMemory : b.viewUnread).push_back(ref);
+    return false;
+  }
+  ++b.viewsAttached;
+  b.viewBytesAttached += px.fileId.empty() ? px.len : 0;
+  p.photo = b.photo(px, ref);
+  p.flags |= kViewed;
+  return true;
+}
+
+// The facts photo lines read (see Builder): one pass over the transcript.
+void photoFacts(Builder& b, tx::Item& it) {
+  const size_t n = b.in.items->count();
+  for (size_t i = 0; i < n; ++i) {
+    if (!b.in.items->get(i, it).ok()) continue;
+    if (it.kind == tx::ItemKind::User) {
+      size_t total = 0, k = 0;
+      for (const tx::Part& p : it.parts) total += p.kind == tx::PartKind::Image;
+      for (const tx::Part& p : it.parts)
+        if (p.kind == tx::PartKind::Image) {
+          b.facts.push_back(Builder::PhotoFact{p.ref, p.mime, (uint16_t)++k, (uint16_t)total, p.bytes, it.turn});
+        }
+    } else if (it.kind == tx::ItemKind::TurnOpen) {
+      for (const std::string& r : it.photos) b.openSeen.emplace_back(it.turn, r);
+    } else if (it.kind == tx::ItemKind::TurnEnd) {
+      for (const std::string& e : it.end.events) {
+        if (e.rfind("sent:", 0) == 0) b.placedViews.emplace_back(it.turn, e.substr(5));
+        if (e == "sent" || e == "sent-open") b.sentKnown.push_back(it.turn);
+        if (e == "sent") b.sentWhole.push_back(it.turn);
+      }
+    }
+  }
+}
+
+// E2-Z35 (ruling 138 item 2): the photo places this request leaves the views, every limit in one place, in the
+// priority order (the arrival turn's photos, then the in-view photos of earlier turns, then the views):
+// - the host's count (RenderInput::viewCap);
+// - the provider row's imagesMax, less what the photos in view already take (f.photos);
+// - the body cap: each photo splice counts tx::kPhotoCapBytes against it, so the photos in view and the views
+//   never push the request over it (no compaction, no ladder rung for a photo); a floor head (85,000 B) keeps
+//   four views as before.
+// The bytes (the host's view bytes, the route's real bytes) are pickViews' (they need each photo's size).
+// E2-Z45 item 8: the body's fixed part, the system blocks and the tool definitions, which the rows' estimate leaves
+// out (a tool as its name, description and schema, with its JSON frame).
+size_t fixedBytes(const Builder& b) {
+  const SystemBlocks& sys = *b.in.system;
+  size_t n = sys.core.size() + sys.notes.size() + sys.digests.size();
+  if (b.in.tools)
+    for (const ToolSpec& t : *b.in.tools) n += t.name.size() + t.description.size() + t.schemaJson.size() + 64;
+  return n;
+}
+
+size_t viewPlaces(const Builder& b) {
+  size_t places = b.in.viewCap.count;
+  const size_t cap = b.f.rules.imagesMax;
+  size_t carried = 0;   // the photos in view this request carries (a floor head's earlier ones past four are not)
+  for (const std::string& r : b.f.photos) carried += !floorDrops(b, r);
+  const size_t inView = cap ? std::min(carried, cap) : carried;
+  if (cap) places = std::min(places, cap - inView);
+  if (b.in.bodyCap) {
+    if (b.in.bodyCap <= nimbus::orch::tx::kFloorHeadBodyCap) places = std::min<size_t>(places, kFloorEarlierInView);
+    const size_t used = b.f.estimate + fixedBytes(b) + inView * nimbus::orch::tx::kPhotoCapBytes;
+    const size_t room = b.in.bodyCap > used ? (b.in.bodyCap - used) / nimbus::orch::tx::kPhotoCapBytes : 0;
+    places = std::min(places, room);
+  }
+  return places;
+}
+
+// The route's real bytes (base64 included) the views may use: its limit less the text (the body cap, else the
+// estimate) and the photos in view, which are never shed to keep a view. SIZE_MAX: no real-byte limit.
+size_t viewRealBytes(const Builder& b) {
+  const uint32_t limit = b.f.rules.realBytesMax;
+  if (!limit) return SIZE_MAX;
+  const SystemBlocks& sys = *b.in.system;
+  size_t used = b.in.bodyCap ? b.in.bodyCap : b.f.estimate + sys.core.size() + sys.notes.size() + sys.digests.size();
+  for (const std::string& ref : b.f.photos) {
+    const Builder::PhotoFact* f = b.fact(ref);
+    used += f ? base64Of(f->bytes) : 0;
+  }
+  return limit > used ? limit - used : 0;
+}
+
+bool everPlaced(const Builder& b, const std::string& ref) {
+  const TurnPhotos* tp = b.in.turnPhotos;
+  return tp && std::find(tp->everPlaced.begin(), tp->everPlaced.end(), ref) != tp->everPlaced.end();
+}
+
+// Before the pieces: the open turn's views that carry their photo. A view no place could take on this route (the
+// hook cannot give it, the row does not take it, larger than the view bytes by itself, no view place at all) is
+// state d; one the request carries as its message's photo takes no place (state c).
+struct ViewCand {
+  std::string ref;
+  uint32_t idx;
+  size_t bytes;
+  bool placedBefore;
+};
+
+// A viewed photo's size and type: the stored ones decide, before any read (only a photo that takes a place is read,
+// attachViewed); its stored bytes count, a file id or not (the host holds them while it is carried). False: unreadable.
+Status viewedSizeOf(const Builder& b, const std::string& ref, PhotoBytes& px) {
+  const Builder::PhotoFact* f = b.fact(ref);
+  if (f && f->bytes && !f->mime.empty()) {
+    px.len = f->bytes;
+    px.mime = f->mime;
+    return Status::success();
+  }
+  // E2-Z45 item 9: the size from the host without reading the photo (a migrated photo has no stored size).
+  if (b.in.photoSize && b.in.photoSize(ref, px.len, px.mime).ok()) return Status::success();
+  return b.in.photo ? b.in.photo(ref, px) : Status::fail(Err::NotFound, "plan.viewedSize");
+}
+bool viewedSize(const Builder& b, const std::string& ref, PhotoBytes& px) { return viewedSizeOf(b, ref, px).ok(); }
+
+// State d's reason for a view no place on this route can take (0: a place could): u unreadable, r the row's limits,
+// l larger than a place, n no place at all.
+char viewNoPlace(const Builder& b, const std::string& ref, size_t places, size_t realRoom, size_t& n) {
+  PhotoBytes px;
+  const Status st = viewedSizeOf(b, ref, px);
+  if (!st.ok()) return st.err == Err::Busy ? 'm' : 'u';
+  n = px.len;
+  if (!(px.fileId.empty() ? px.len && imageMime(px.mime) : true) || !rowTakes(b.f.rules, 0, px)) return 'r';
+  if (n > b.in.viewCap.bytes || (realRoom != SIZE_MAX && base64Of(n) > realRoom)) return 'l';
+  return places ? 0 : 'n';
+}
+
+// One open-turn view result as a candidate (newest first, each photo once), or its state d, or nothing (in view: c).
+void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, size_t realRoom, std::vector<ViewCand>& cands) {
+  const std::string ref = viewedPhoto(it.n, it.x);
+  if (ref.empty() || std::any_of(cands.begin(), cands.end(), [&](const ViewCand& c) { return c.ref == ref; }) ||
+      std::any_of(b.viewNever.begin(), b.viewNever.end(), [&](const auto& v) { return v.first == ref; }))
+    return;
+  tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
+  if (photoAbsent(b.in, ref, why)) {
+    b.viewNever.emplace_back(ref, why);
+    return;
+  }
+  // In view (E2-Z45 item 1): state c only where the row attaches it at its rank; past the row's count or refused by
+  // it, state d with its true reason (a photo whose read fails is placed by its message's piece: viewStateLine).
+  const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), ref);
+  if (pos != b.f.photos.end() && !floorDrops(b, ref)) {
+    const size_t rank = (size_t)(pos - b.f.photos.begin());
+    PhotoBytes px;
+    const bool known = viewedSize(b, ref, px);
+    const char d = b.f.rules.imagesMax && rank >= b.f.rules.imagesMax ? 'n' : known && !rowTakes(b.f.rules, rank, px) ? 'r' : 0;
+    if (!d) return;
+    b.viewWhy.emplace_back(ref, d);
+    b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
+    return;
+  }
+  size_t n = 0;
+  if (const char d = viewNoPlace(b, ref, places, realRoom, n)) {
+    b.viewWhy.emplace_back(ref, d);
+    b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
+    return;
+  }
+  cands.push_back(ViewCand{ref, idx, n, everPlaced(b, ref)});
+}
+
+// The places in order: the views not placed in this turn first, then the others; newest first within each.
+void placeViews(Builder& b, const std::vector<ViewCand>& cands, size_t places, size_t realRoom) {
+  size_t bytes = 0, real = 0;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (const ViewCand& c : cands) {
+      const bool fits = c.placedBefore == (pass == 1) && b.viewPick.size() < places && bytes + c.bytes <= b.in.viewCap.bytes &&
+                        (realRoom == SIZE_MAX || real + base64Of(c.bytes) <= realRoom);
+      if (!fits) continue;
+      bytes += c.bytes;
+      real += base64Of(c.bytes);
+      b.viewPick.emplace_back(c.ref, c.idx);
+    }
+  }
+}
+
+// Before the pieces: the open turn's views that carry their photo, not placed in this turn first, then newest, within
+// the places, the host's view bytes and the route's real bytes; once the turn froze, only last request's places.
+void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
+  const size_t places = viewPlaces(b), realRoom = viewRealBytes(b);
+  std::vector<ViewCand> cands;
+  for (auto at = order.rbegin(); at != order.rend(); ++at)
+    if (b.in.items->get(*at, it).ok() && it.kind == tx::ItemKind::Result && it.ok && it.turn == b.in.turn->turn)
+      viewCandidate(b, it, (uint32_t)*at, places, realRoom, cands);
+  const TurnPhotos* tp = b.in.turnPhotos;
+  if (tp && tp->frozen) {   // E2-Z45 item 3: the places that froze, through the head in force's limits
+    std::vector<ViewCand> kept;
+    for (const ViewCand& c : cands)
+      if (std::find(tp->placedLast.begin(), tp->placedLast.end(), c.ref) != tp->placedLast.end()) kept.push_back(c);
+    cands.swap(kept);
+  }
+  placeViews(b, cands, places, realRoom);
+}
+
+// The photos the views hold in this request, each with its place in its message.
+std::string heldList(const Builder& b) {
+  std::string out;
+  for (const auto& v : b.viewPick) {
+    const std::string kofn = b.kOfN(v.first);
+    out += (out.empty() ? "" : ", ") + v.first + (kofn.empty() ? "" : " (" + kofn + ")");
+  }
+  return out;
+}
+
+// State d's line: its true reason ("" with `never` set: the caller writes the absent line).
+std::string viewNoPlaceLine(const Builder& b, const std::string& ref, const std::string& head, tx::PhotoAbsent absent,
+                            tx::PhotoAbsent& never) {
+  namespace R = texts::tool_results;
+  if (absent != tx::PhotoAbsent::OverLimit) return never = absent, std::string();   // blind, refused
+  char why = 'r';
+  for (const auto& w : b.viewWhy)
+    if (w.first == ref) why = w.second;
+  if (why == 'u') return head + R::kViewPhotoUnread;
+  if (why == 'm') return head + R::kViewNoMemory;
+  if (why == 'r') return never = tx::PhotoAbsent::OverLimit, std::string();   // "over the model limit"
+  if (why == 'l') return head + R::kViewTooLarge;
+  if (b.f.rules.imagesMax && b.f.photos.size() >= b.f.rules.imagesMax)   // the message's photos fill the row
+    return head + R::kViewNoRoom + std::to_string(b.f.rules.imagesMax) + R::kViewNoRoomEnd;
+  return head + R::kViewNoPlace;   // the body has no room for one more photo
+}
+
+// E2-Z35 (PC-0523): the line of an open-turn view whose photo this request does not carry, in exactly one of four
+// states, decided for this request. "" for state d with an absent reason (the caller writes the absent line).
+std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx, tx::PhotoAbsent& never) {
+  namespace R = texts::tool_results;
+  const std::string kofn = b.kOfN(ref);
+  const std::string head = std::string(R::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
+  for (const auto& v : b.viewNever)
+    if (v.first == ref) return viewNoPlaceLine(b, ref, head, v.second, never);
+  if (std::find(b.viewNoMemory.begin(), b.viewNoMemory.end(), ref) != b.viewNoMemory.end())
+    return head + R::kViewNoMemory;   // d for this request: the host had no memory for it (tried again next request)
+  if (std::find(b.viewUnread.begin(), b.viewUnread.end(), ref) != b.viewUnread.end())
+    return head + R::kViewPhotoUnread;   // d: picked, its stored copy unreadable
+  const bool elsewhere = std::any_of(b.viewPick.begin(), b.viewPick.end(),
+                                     [&](const auto& v) { return v.first == ref && v.second != idx; });
+  if (elsewhere) return head + R::kViewAbove;   // c: at a newer view
+  if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end() && !floorDrops(b, ref))   // c: attached?
+    return head + (std::find(b.refs.begin(), b.refs.end(), ref) != b.refs.end() ? R::kViewAbove : R::kViewPhotoUnread);
+  if (everPlaced(b, ref)) return head + R::kViewEarlierStep;   // b
+  if (b.in.turnPhotos && b.in.turnPhotos->frozen) return head + R::kViewTurnFull;   // d: the turn's views are used up
+  return head + R::kViewNotAttached + std::to_string(b.viewPick.size()) + R::kViewHolds + heldList(b) + R::kViewReplace;   // a
+}
+
+// Otherwise its content is a line, so it never says "shown" when nothing is attached: in the open turn the four
+// states above; in a closed turn "seen in its turn" when a view of that turn placed it, else that it was not.
+// True when a line replaces the content; false when the result is not a viewed photo or keeps its text.
+// E2-Z47 claim 16: the head of an "attached above" line ("" for any other line), kept to rewrite it if the photo
+// is shed for real bytes after the line was written.
+std::string aboveHead(const std::string& line) {
+  const size_t n = sizeof(texts::tool_results::kViewAbove) - 1;
+  if (line.size() <= n || line.compare(line.size() - n, n, texts::tool_results::kViewAbove) != 0) return std::string();
+  return line.substr(0, line.size() - n);
+}
+
+bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std::string& text, Piece& p) {
+  const std::string ref = it.ok ? viewedPhoto(it.n, text) : std::string();
+  if (ref.empty()) return false;
+  const bool open = it.turn == b.in.turn->turn;
+  if (open && attachViewed(b, ref, idx, p)) return false;
+  // "photo p<ref> <when>: shown here": the line with the same time, the photo not attached.
+  const size_t from = std::min(text.size(), sizeof(texts::tool_results::kViewPhoto) - 1 + ref.size() + 1);
+  const size_t to = text.size() - (sizeof(texts::tool_results::kViewPhotoShown) - 1);
+  const std::string when = from < to ? text.substr(from, to - from) : std::string();
+  const std::string kofn = b.kOfN(ref);
+  std::string line;
+  tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
+  if (open) {
+    line = viewStateLine(b, ref, idx, why);
+    if (line.empty() && !tx::photoAbsentLine(ref.substr(1), kofn, std::string(), why, line).ok()) return false;
+  } else {
+    const std::string head = std::string(texts::tool_results::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
+    // E2-Z45 items 6 and 7: seen when any closed turn sent it; "not attached in its turn" only where the turn's
+    // record is whole (a turn the boot closed, or one from before E2-Z35, says nothing of its views: seen, as then).
+    const bool never = !b.sentEver(ref) && std::find(b.sentWhole.begin(), b.sentWhole.end(), it.turn) != b.sentWhole.end();
+    line = never ? head + texts::tool_results::kViewNeverSent
+                 : head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeen;
+  }
+  const std::string head = open ? aboveHead(line) : std::string();
+  p.src = Src::Line;
+  p.line = b.line(std::move(line));
+  if (!head.empty()) b.aboveLines.push_back({ref, {head, p.line}});   // E2-Z47 claim 16
+  return true;
+}
+
+// A result: whole or its stored stub (tx::showResult decides; the stub text is the one computed at
+// capture, never rewritten here); not ok is an error only with content (an empty one is refused).
+void resultPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
+  tx::ShowAs as = tx::ShowAs::Stub;
+  if (!tx::showResult(it, showFacts(b.in, b.f), as).ok()) as = tx::ShowAs::Stub;
+  std::string own;
+  Src src = Src::None;
+  if (as == tx::ShowAs::Whole) src = wholeText(b.in, it, own);
+  else if (!it.st.empty()) src = Src::St;
+  else if (it.cls != tx::ResultClass::Outside) src = wholeText(b.in, it, own);   // no stub stored: never outside content
+  const std::string& text = src == Src::X ? it.x : src == Src::St ? it.st : own;
+  if (!b.f.rules.tools) {   // a row without tools: the call and its result as one line in their place
+    linePiece(b, idx, it.turn, true, texts::stubs::kEarlierRan + it.n + texts::device_notes::kReasonSep + text);
+    return;
+  }
+  const uint32_t wid = b.id(row.wid);
+  Piece p;
+  p.kind = PieceKind::Result;
+  p.item = idx;
+  p.turn = it.turn;
+  p.id = wid;
+  if (!text.empty()) {
+    p.src = src;
+    if (!it.ok) p.flags |= kError;
+    if (!viewedPhotoContent(b, it, idx, text, p) && src == Src::Line) p.line = b.line(std::move(own));
+  }
+  b.out.pieces.push_back(p);
+}
+
+// A call: its arguments whole until the overflow path (E2-VERB); arguments that are not one JSON
+// object (a cut or broken call, a long-argument stub) are sent as an empty object.
+void callPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
+  const std::string& args = tx::shownArgs(it, showFacts(b.in, b.f));
+  const uint32_t wid = b.id(row.wid);
+  Piece& p = b.add(PieceKind::Call, idx, it.turn);
+  p.id = wid;
+  if (b.f.sendable(args)) p.src = &args == &it.st ? Src::St : Src::Args;
+}
+
+void itemPieces(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
+  switch (it.kind) {
+    case tx::ItemKind::User:
+      ownerPieces(b, it, idx);
+      return;
+    case tx::ItemKind::Assistant:   // blank text is not kept (emitsBlock)
+      b.add(PieceKind::AssistantText, idx, it.turn).src = Src::X;
+      return;
+    case tx::ItemKind::DeviceNote:
+      b.add(PieceKind::DeviceNote, idx, it.turn).src = Src::X;
+      return;
+    case tx::ItemKind::RoundMeta:   // the open turn's signed thinking, as stored; never a mark
+      if (b.f.sendable(it.x)) b.add(PieceKind::Meta, idx, it.turn).src = Src::X;
+      return;
+    case tx::ItemKind::Call:   // a row without tools: its result's line says it (resultPiece)
+      if (b.f.rules.tools) callPiece(b, it, idx, row);
+      return;
+    case tx::ItemKind::Result:
+      resultPiece(b, it, idx, row);
+      return;
+    default:
+      return;
+  }
+}
+
+size_t base64Of(size_t n) { return (n + 2) / 3 * 4; }
+
+// Lane E2-R4b (router design section 7): a route's real-byte limit (the router's 4,194,304 B, base64
+// included), kept apart from the body cap, which counts a photo as kPhotoCapBytes and climbs the ladder.
+// The text of the body is at most its body cap; while text and photos pass the limit, an owner message's
+// photo is sent as its line instead of its pixels, oldest first, never one of the open turn (the photo
+// that just arrived). The bytes stay stored, and the ladder never climbs for this.
+void fitRealBytes(Builder& b) {
+  const uint32_t limit = b.f.rules.realBytesMax;
+  if (!limit) return;
+  const SystemBlocks& sys = *b.in.system;
+  const size_t text = b.in.bodyCap ? b.in.bodyCap : b.out.estimate + sys.core.size() + sys.notes.size() + sys.digests.size();
+  size_t photos = 0;
+  for (const Piece& p : b.out.pieces)
+    if (p.kind == PieceKind::Photo || (p.flags & kViewed)) photos += base64Of(b.out.photos[p.photo].len);
+  tx::Item u;
+  for (Piece& p : b.out.pieces) {
+    if (text + photos <= limit) return;
+    if (p.kind != PieceKind::Photo || p.turn == b.in.turn->turn || !b.in.items->get(p.item, u).ok()) continue;
+    const std::string& ref = b.refs[p.photo];
+    auto part = std::find_if(u.parts.begin(), u.parts.end(), [&ref](const tx::Part& x) { return x.ref == ref; });
+    std::string stub;
+    if (part == u.parts.end() || !photoLine(b, u, *part, false, tx::PhotoAbsent::Blind, stub)) continue;
+    photos -= base64Of(b.out.photos[p.photo].len);
+    b.shed.push_back(ref);   // E2-Z47 claim 16
+    p.kind = PieceKind::Line;
+    p.src = Src::Line;
+    p.line = b.line(std::move(stub));
+    p.flags &= kOpens;
+    if (b.in.lateDropped) *b.in.lateDropped |= dropped::kPhotos;   // the e item's record (E2-REP5)
+  }
+}
+
+// The system blocks sent (a blank one is not) and their two marks: the end of the notes block (the
+// core when there are no notes) and the end of the digests block.
+void systemPlan(const SystemBlocks& s, SystemPlan& sp) {
+  sp.shown[0] = visible(s.core);
+  sp.shown[1] = visible(s.notes);
+  sp.shown[2] = visible(s.digests);
+  sp.stableAfter = sp.shown[1] ? 1 : sp.shown[0] ? 0 : -1;
+  sp.digestsMark = sp.shown[2];
+}
+
+// The two message marks: the last block of the previous turn (when it is not the last block) and the
+// moving last block. Reasoning is never a mark.
+void messageMarks(Plan& out, uint32_t openTurn) {
+  size_t last = out.pieces.size();
+  for (size_t i = out.pieces.size(); i-- > 0;)
+    if (out.pieces[i].kind != PieceKind::Meta) {
+      last = i;
+      break;
+    }
+  if (last == out.pieces.size()) return;
+  out.anyBlock = true;
+  for (size_t i = last + 1; i-- > 0;) {
+    const Piece& p = out.pieces[i];
+    if (p.kind == PieceKind::Meta || p.turn >= openTurn) continue;
+    if (i != last) out.pieces[i].flags |= kMarkStable;
+    break;
+  }
+  out.pieces[last].flags |= kMarkMoving;
+}
+
+}  // namespace
+
+namespace {
+// The plan's working state (the facts and one stored item) lives in the working set (PSRAM on the
+// device), not on the stack: a request is planned at the bottom of the Telegram task's deepest
+// chain (lane E2-STACK2). Freed on every way out.
+struct PlanState {
+  Facts f;
+  tx::Item it;
+};
+struct OwnedPlanState {
+  PlanState* p;
+  ~OwnedPlanState() {
+    if (!p) return;
+    p->~PlanState();
+    nimbus::orch::workingFree(p);
+  }
+};
+}  // namespace
+
+namespace {
+// E2-Z35: what this render attaches (the engine commits it once the request is answered).
+void planPhotosOf(const Builder& b, PlanPhotos& pp) {
+  pp = PlanPhotos{};
+  for (const Piece& p : b.out.pieces) {
+    if (p.kind != PieceKind::Photo && !(p.flags & kViewed)) continue;
+    pp.attached.push_back(b.refs[p.photo]);
+    if (p.flags & kViewed) pp.viewPlaced.push_back(b.refs[p.photo]);
+  }
+  pp.viewPlaces = (uint16_t)viewPlaces(b);
+  for (const auto& v : b.viewNever) pp.never.push_back(v.first);
+  // E2-Z45 item 1: a photo in view that this request does not carry (its read failed, or the real bytes shed it) is
+  // no place a view can give: a view of it is no progress.
+  for (const std::string& ref : b.f.photos)
+    if (!floorDrops(b, ref) && std::find(pp.attached.begin(), pp.attached.end(), ref) == pp.attached.end())
+      pp.never.push_back(ref);
+}
+}  // namespace
+
+Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
+  out = Plan{};
+  if (!in.turn || !in.system || !in.items || !sendable) return Status::fail(Err::InvalidArgument, "plain::plan");
+  void* mem = nimbus::orch::workingAlloc(sizeof(PlanState));
+  if (!mem) return Status::fail(Err::TooLarge, "plain::plan.noMemory");
+  const OwnedPlanState owned{new (mem) PlanState()};
+  Facts& f = owned.p->f;
+  f.sendable = sendable;
+  f.rules = rowRules(in);
+  f.tag = replayTag(in.turn->dialect, in.head && in.head->routed, in.turn->model);
+  Status st = readFacts(in, *in.items, f);
+  if (!st.ok()) return st;
+  chooseOmitted(in, f);
+  chooseRows(in, f);
+  const std::vector<size_t> order = sendOrder(f);
+  out.estimate = f.estimate;
+  systemPlan(*in.system, out.system);
+  out.pieces.reserve(order.size() + 1);
+  Builder b{in, f, out};
+  if (omissionNamed(in)) linePiece(b, 0, 0, true, in.ladder->omissionLine);   // it opens the request
+  tx::Item& it = owned.p->it;
+  photoFacts(b, it);         // E2-Z35: k of n, what each turn showed and placed
+  pickViews(b, order, it);   // E2-Z35: the views' places
+  for (size_t idx : order)
+    if (in.items->get(idx, it).ok()) itemPieces(b, it, (uint32_t)idx, f.rows[idx]);
+  fitRealBytes(b);
+  for (const auto& a : b.aboveLines)   // E2-Z47 claim 16: a photo shed for real bytes is not attached above
+    if (std::find(b.shed.begin(), b.shed.end(), a.first) != b.shed.end())
+      out.lines[a.second.second] = a.second.first + texts::tool_results::kViewNoPlace;
+  if (in.planPhotos) planPhotosOf(b, *in.planPhotos);
+  messageMarks(out, in.turn->turn);
+  return Status::success();
+}
+
+// ---- provider-side connectors and the sandbox (lane E2-P-CONN2) -----------------------------------
+
+namespace {
+
+namespace orch = nimbus::orch;
+
+// One JSON object onto the list.
+void joinOne(JsonVariantConst v, std::vector<std::string>& out) {
+  out.emplace_back();
+  serializeJson(v, out.back());
+}
+
+// The grant of the turn's person, never looser than the calling task's (a scope a routine set). A turn
+// with no person is no owner's: built-ins only.
+orch::ConnectorGrant turnGrant(const TurnCtx& turn) {
+  const orch::ConnectorGrant own = turn.who ? orch::connectorGrantFor(*turn.who) : orch::ConnectorGrant::BuiltinsOnly;
+  return std::max(own, orch::currentConnectorGrant());
+}
+
+void anthropicTools(const std::vector<orch::ConnectorInfo>& cs, const orch::BearerFn& bearer, ProviderTools& out) {
+  JsonDocument d;
+  orch::attachAnthropicWire(d, cs, bearer);
+  JsonDocument t;
+  for (JsonObjectConst s : d["mcp_servers"].as<JsonArrayConst>()) {
+    joinOne(s, out.servers);
+    t.clear();
+    t["type"] = "mcp_toolset";
+    t["mcp_server_name"] = s["name"];
+    joinOne(t.as<JsonVariantConst>(), out.tools);
+  }
+}
+
+void openaiTools(const std::vector<orch::ConnectorInfo>& cs, const orch::BearerFn& bearer, ProviderTools& out) {
+  JsonDocument d;
+  orch::attachOpenAIWire(d, cs, bearer);
+  for (JsonVariantConst t : d["tools"].as<JsonArrayConst>()) joinOne(t, out.tools);
+}
+
+// The head the request reaches, when it is one whose own connectors engine 1 attached: "anthropic" on
+// the Messages wire, "openai" on Responses; "" for every other head (Mistral, Z.ai, a custom endpoint).
+std::string attachingHead(const RenderInput& in) {
+  const Dialect d = in.route ? in.route->dialect : in.turn->dialect;
+  const std::string provider = in.route ? in.route->provider : providerSlugOf(*in.turn, *in.head);
+  if (d == Dialect::AnthropicMessages && provider == "anthropic") return provider;
+  return d == Dialect::OpenAIResponses && provider == "openai" ? provider : std::string();
+}
+
+}  // namespace
+
+void providerTools(const RenderInput& in, ProviderTools& out) {
+  out = ProviderTools{};
+  if (!in.turn || !in.head || !in.head->connectors || !in.tools || in.tools->empty()) return;
+  if (in.route ? in.route->routed : in.head->routed) return;   // engine 1's router route: no connector, no sandbox
+  const std::string head = attachingHead(in);
+  if (head.empty()) return;
+  const bool messages = head == "anthropic";
+  const orch::ConnectorGrantScope grant(turnGrant(*in.turn));
+  const std::vector<orch::ConnectorInfo> cs = in.head->connectors();
+  const orch::BearerFn bearer = in.head->bearer ? orch::BearerFn(in.head->bearer) : orch::BearerFn();
+  if (messages) anthropicTools(cs, bearer, out);
+  else openaiTools(cs, bearer, out);
+}
+
+}  // namespace plan
+}  // namespace plain
+}  // namespace agent

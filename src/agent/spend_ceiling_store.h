@@ -55,6 +55,8 @@ void addPending(const char* host, uint64_t micro);
 // The owner's overall ceiling (0 = off). setLimitMicro answers false when the file could
 // not be written (nothing changed: the route answers 507).
 uint64_t limitMicro();
+// Lane E2-Z41: the ceiling in force (0 when the overall ceiling is off): what bounds a turn's spend cap.
+uint64_t ceilingInForceMicro();
 bool     setLimitMicro(uint64_t micro);
 // The owner's daily warning (0 = the default per-provider rule); false when not stored.
 bool     setDailyWarnMicro(uint64_t micro);

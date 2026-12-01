@@ -1,0 +1,5 @@
+{
+  "lane": "E2-Z21",
+  "allowance_bytes": 15360,
+  "why": "closure re-check leftovers G38, G39, G95 on engine 2, measured against bb9637585 (esp32s3-e2 +14,384 B, esp32s3-cyd-e2 +14,384 B): the LAN memory.episodic pulls engine 1's doEpisodic handler into the engine-2 image (3,630 B by the map), files.search's device formatter (1,067 B), the LAN hooks, rows and held changes (about 3.5 KB with their std::function bodies), memory.edit's archive op and list_files' free line; the brief's 6 KB could not hold engine 1's own read handlers, which ruling 130 item 10 asks to keep working"
+}

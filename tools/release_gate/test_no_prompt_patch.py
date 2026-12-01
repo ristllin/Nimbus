@@ -267,7 +267,7 @@ def test_a_new_file_with_prose_outside_the_catalog_fails(tree, monkeypatch):
 
 def test_text_moved_behind_a_variable_in_a_wiring_file_is_counted(tree):
     before = stats(tree)["device_notes"]
-    path = "src/agent/orchestrator.cpp"
+    path = "src/agent/orchestrator_e1.cpp"
     src = read(tree, path)
     lit = next(x for x in cat.model_literals(path, src) if len(x.text) > 60 and '"' + x.text + '"' in src)
     hidden = 'std::string m = "missing action. You must call device.state first."'
@@ -375,6 +375,21 @@ def test_an_empty_file_named_for_the_scenario_does_not_resolve(tree):
     assert not gate.scenario_exists(tree, "lc-made-up")
     write(tree, "tests/evals/x/scenarios/lc-made-up.json", '{"id": "lc-made-up"}')
     assert gate.scenario_exists(tree, "lc-made-up")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_an_unreadable_scenario_fails_with_the_read_error_not_as_absent(tree):
+    # Lane E2-Z19: a read error is a red with its true cause, never "no scenario" (and never a pass).
+    path = os.path.join(tree, "tests/evals/owner_regressions/scenarios/lc-day-total.json")
+    _register(tree)
+    os.chmod(path, 0)
+    try:
+        errs = gate.check_register(tree)
+    finally:
+        os.chmod(path, 0o644)
+    assert any("OIR-56: the scenarios could not be read" in e and "lc-day-total.json" in e for e in errs), errs
+    assert not any("names no scenario" in e for e in errs), errs
+    assert gate.check_register(tree) == []
 
 
 def test_a_refloop_scenario_id_resolves(tree):

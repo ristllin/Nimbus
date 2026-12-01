@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "nimbus/orch/health_rows.h"   // parksJson: the park in /api/orch
+#include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the engine-2 panels' asks
 #include "posix_platform.h"
 #include "embed_check.h"
 #include "engine_thread.h"
@@ -26,6 +27,7 @@
 #include "nimbus/docs_pack.h"
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/directive.h"
+#include "nimbus/orch/e2_settings_rows.h"   // lane E2-Z16: engine 2's settings rows
 #include "nimbus/orch/provider_slots.h"        // kProviderSlots (usage models body)
 #include "nimbus/orch/usage_models_json.h"     // writeUsageModelsJson (usage models body)
 #include "nimbus/qr.h"
@@ -94,6 +96,138 @@ class WebApi {
 
  private:
   // Home + Assistant snapshots (instant: engine snapshot + immutable config).
+  // Lane E2-P-HOST2: the engine this instance runs and the one its next start takes.
+  bool tryEngine(const std::string& m, const std::string& base, const std::string& body, ApiResp& out) {
+    if (base != "/api/engine") return false;
+    out = m == "POST" ? enginePost(body) : engineGet();
+    return true;
+  }
+  // Lane E2-Z7 (G24): on an engine-2 instance the summary card, the last turn and the turn log are engine 2's
+  // (plain::surface, as the device's e2web routes answer them) and the tools list is its tool table. Summarize
+  // now keeps its 409 (lane E2-Z2), so no engine-1 fold is queued.
+  bool tryEngine2Panels(const std::string& m, const std::string& base, const std::string& path, const std::string& body,
+                        ApiResp& out) {
+    const NimbusdRig::Engine2Web* w = rig_->engine2Web();
+    if (w && base == "/api/prefs") return (out = m == "POST" ? prefsPost(*w, body) : prefsGet(*w)), true;
+    if (!w || m != "GET") return false;
+    namespace surf = agent::plain::surface;
+    static const char* kText = "text/plain; charset=utf-8";
+    auto ask = [this, w](surf::Ask kind, const std::string& chat, uint64_t arg, size_t round) {
+      auto fn = w->ask;
+      return engineRead([fn, kind, chat, arg, round] { return fn(int(kind), chat, arg, round); });
+    };
+    if (base == "/api/fold/status") {
+      out = ask(surf::Ask::Fold, queryParam(path, "chat"), 0, 0);
+    } else if (base == "/api/lastturn") {
+      out = ask(surf::Ask::LastTurn, std::string(), 0, size_t(atoiOr(queryParam(path, "round"), 0)));
+      if (out.status == 200) out.ctype = kText;
+    } else if (base == "/api/trace") {
+      const std::string turn = queryParam(path, "turn");
+      const uint64_t row = turn.size() > 1 && turn[0] == 'm' ? std::strtoull(turn.c_str() + 1, nullptr, 16) : 0;
+      out = ask(surf::Ask::Trace, std::string(), row, 0);
+      if (out.status == 200) out.ctype = kText;
+    } else if (base == "/api/tools") {
+      out = engine2Tools(w->tools);
+    } else {
+      return false;
+    }
+    return true;
+  }
+  // Lane E2-Z7 (E2-Z2 leftover a): the Rules page on an engine-2 instance: the standing rules (the rig's store,
+  // the device's prefsJson and prefsWebAction) and the owner's held notes as pending rows he approves or removes.
+  ApiResp prefsGet(const NimbusdRig::Engine2Web& w) {
+    NimbusdRig* rig = rig_;
+    auto held = w.heldRows;
+    return engineRead([rig, held] {
+      std::string body = "{}";
+      rig->prefsContext().withPrefs([&body](nimbus::orch::OwnerPrefs& p) {
+        body = nimbus::orch::prefsJson(p, uint32_t(vclock::epoch() / 3600));
+      });
+      JsonDocument d;
+      if (deserializeJson(d, body) != DeserializationError::Ok) return body;
+      JsonArray items = d["items"].is<JsonArray>() ? d["items"].as<JsonArray>() : d["items"].to<JsonArray>();
+      if (held)
+        for (const auto& r : held()) {
+          JsonObject o = items.add<JsonObject>();
+          o["id"] = r.first;
+          o["text"] = r.second;
+          o["state"] = "pending";
+          o["origin"] = "note";
+        }
+      std::string out;
+      serializeJson(d, out);
+      return out;
+    });
+  }
+  ApiResp prefsPost(const NimbusdRig::Engine2Web& w, const std::string& body) {
+    const std::string action = formValue(body, "action"), id = formValue(body, "id"), text = formValue(body, "text");
+    if (id.rfind("note-", 0) == 0) {
+      if (action != "approve" && action != "remove")
+        return ApiResp{400, "application/json", R"({"error":"A held note can be approved or removed."})"};
+      auto answer = w.answerHeld;
+      auto why = std::make_shared<std::string>();
+      ApiResp r = engineWrite([answer, action, id, why] {
+        *why = answer ? answer(action == "approve", id) : std::string("not available");
+        return std::string(R"({"ok":true})");
+      }, 5);
+      if (r.status == 200 && !why->empty()) {
+        JsonDocument d;
+        d["error"] = *why;
+        std::string out;
+        serializeJson(d, out);
+        return ApiResp{409, "application/json", out};
+      }
+      return r;
+    }
+    NimbusdRig* rig = rig_;
+    auto err = std::make_shared<nimbus::orch::PrefErr>(nimbus::orch::PrefErr::PersistFailed);
+    auto res = std::make_shared<nimbus::orch::WebActionOut>();
+    ApiResp r = engineWrite([rig, action, id, text, err, res] {
+      rig->prefsContext().withPrefs([&](nimbus::orch::OwnerPrefs& p) {
+        *err = nimbus::orch::prefsWebAction(p, action, id, text, uint32_t(vclock::epoch() / 3600), res.get());
+      });
+      return std::string(R"({"ok":true})");
+    }, 5);
+    if (r.status != 200 || *err == nimbus::orch::PrefErr::Ok) {
+      if (r.status == 200) {
+        JsonDocument d;
+        d["ok"] = true;
+        if (!res->id.empty()) d["id"] = res->id;
+        if (action == "add" || action == "import") d["message"] = "Saved.";
+        r.body.clear();
+        serializeJson(d, r.body);
+      }
+      return r;
+    }
+    JsonDocument d;
+    d["error"] = nimbus::orch::prefErrWords(*err);
+    if (!res->id.empty()) d["id"] = res->id;
+    std::string out;
+    serializeJson(d, out);
+    return ApiResp{nimbus::orch::prefErrHttpStatus(*err), "application/json", out};
+  }
+  ApiResp engine2Tools(const std::function<const nimbus::orch::ToolRegistry*()>& tools) {
+    return engineRead([this, tools] {
+      JsonDocument d;
+      JsonArray arr = d["tools"].to<JsonArray>();
+      int count = 0;
+      if (const nimbus::orch::ToolRegistry* reg = tools ? tools() : nullptr)
+        for (const auto& t : reg->toolSpecs()) {
+          JsonObject o = arr.add<JsonObject>();
+          o["name"] = t.name;
+          o["description"] = t.description;
+          o["group"] = "registry";
+          o["availability"] = "orchestrator-direct";
+          count++;
+        }
+      count += connectorToolRows(arr);
+      d["count"] = count;
+      std::string out;
+      serializeJson(d, out);
+      return out;
+    });
+  }
+
   bool tryStatus(const std::string& m, const std::string& base, const std::string& body,
                  ApiResp& out) {
     if (base == "/api/state" && m == "GET")   { out = stateResp();  return true; }
@@ -110,7 +244,8 @@ class WebApi {
   // read the ?turn=<id> the client polls its own turn's reply with.
   bool tryChat(const std::string& m, const std::string& base, const std::string& path,
                const std::string& body, ApiResp& out) {
-    if (base != "/api/chat") return false;
+    if (base != "/api/chat")   // lane E2-P-HOST2: /api/engine beside it; lane E2-Z7: engine 2's panels
+      return tryEngine2Panels(m, base, path, body, out) || tryEngine(m, base, body, out);
     out = m == "POST" ? chatPost(body) : chatGet(path);
     return true;
   }
@@ -130,8 +265,18 @@ class WebApi {
     if (base == "/api/tools")          { out = toolsResp();    return true; }
     return false;
   }
+  // Lane E2-Z18 (G83): engine 2 has no scratchpad; the earlier engine's stays readable (GET) and a change answers
+  // 410. Lane E2-Z26 (review item 12): the hosted daemon writes no export-pre-v2 copy, so the line names none.
+  bool scratchGone(const std::string& m, const std::string& base, ApiResp& out) const {
+    if (base != "/api/mem/scratchpad" || m == "GET" || rig_->engineNumber() != 2) return false;
+    out = {410, "application/json",
+           "{\"error\":\"The scratchpad is the earlier engine's only. It stays readable here but can no longer "
+           "be changed.\"}"};
+    return true;
+  }
   bool tryMemData(const std::string& m, const std::string& base, const std::string& path,
                   const std::string& body, ApiResp& out) {
+    if (scratchGone(m, base, out)) return true;
     if (base == "/api/mem/config" && m == "PUT")   { out = memConfigPut(body);  return true; }
     if (base == "/api/mem/vector" && m == "GET")   { out = memVectorGet(path);  return true; }
     if (base == "/api/mem/vector" && m == "POST")  { out = memVectorPost(path); return true; }
@@ -174,6 +319,9 @@ class WebApi {
       }, 5);
       if (out.status != 200) return true;   // busy or queued behind a turn: the engine's own answer
       if (*code == 404) out = noFoldChat();
+      else if (*code == 409)   // lane E2-Z2 (G25): engine 2 compacts on its own
+        out = ApiResp{409, "application/json",
+                      R"({"error":"The new engine summarizes this conversation on its own. Send /compact in the chat to do it now."})"};
       else if (*code == 429)
         out = ApiResp{429, "application/json", R"({"error":"Other summaries are waiting. Try again in a few minutes."})"};
       else out.status = 202;
@@ -817,11 +965,56 @@ class WebApi {
     // Session usage (real engine counters).
     d["turnInFlight"] = s.turnInFlight;
     d["turnCount"]    = s.turnCount;
+    fillEngine(d);   // lane E2-P-HOST2: which engine answers, and engine 2's own counters while it does
+    fillMemberModeration(d);
     d["params"].to<JsonArray>();   // ring/hardware overrides do not apply to a VN
     // NOTE: no d.ota* fields - ESP OTA does not apply; the platform rolls the image.
     std::string out;
     serializeJson(d, out);
     return okJson(out);
+  }
+
+  // Lane E2-P-HOST2: the engine this instance runs (`engine`, from `engineFrom`: instance, env or default), the
+  // one its next start takes (`engineNext`), and while engine 2 runs its version line (the device's engine-2
+  // image reports the same) and its turn count.
+  void fillEngine(JsonDocument& d) {
+    const EngineChoice next = engineChoice(rig_->cfg(), rig_->dataDir());
+    d["engine"] = rig_->engineNumber();
+    d["bootId"] = rig_->bootId();   // lane E2-Z9: one per process (engine_flip.py waits for a new one)
+    d["engineNext"] = next.engine;
+    d["engineFrom"] = next.from;
+    if (!rig_->engine2Refusal().empty()) d["engine2Refused"] = rig_->engine2Refusal();   // lane E2-Z2 (G33)
+    const Engine2Stats* e2 = rig_->engine2Stats();
+    if (!e2) return;
+    d["fw"] = NIMBUS_FW_VERSION_ENGINE2;
+    d["turnCount"] = e2->turns.load();
+  }
+  // Lane E2-REP3: the daemon has no moderation classifier, so on its own provider key (any head but the Cumulo
+  // router) nothing checks a member's messages or the replies to them; /api/state says so.
+  void fillMemberModeration(JsonDocument& d) {
+    const std::string head = rig_->hostBadge();
+    if (head.empty() || head == kCumuloSlug) return;
+    d["memberModeration"] =
+        "Members' messages and the replies to them are not checked by a moderation service: this instance runs on "
+        "its own provider key.";
+  }
+  ApiResp engineGet() {
+    JsonDocument d;
+    fillEngine(d);
+    d.remove("fw");
+    d.remove("turnCount");
+    std::string out;
+    serializeJson(d, out);
+    return okJson(out);
+  }
+  // POST /api/engine engine=1|2: the instance's choice for its next start (mem/engine.json); the running engine
+  // stays until the restart. Engine 1 reads every engine-2 turn from its own day stream (the way back).
+  ApiResp enginePost(const std::string& body) {
+    const std::string v = formValue(body, "engine");
+    if (v != "1" && v != "2") return ApiResp{400, "application/json", R"({"error":"Send engine=1 or engine=2."})"};
+    if (!storeEngineFile(rig_->dataDir(), v == "2" ? 2 : 1))
+      return ApiResp{500, "application/json", R"({"error":"The choice was not stored. Check the instance disk."})"};
+    return engineGet();
   }
 
   void fillDisk(JsonDocument& d) {
@@ -913,6 +1106,26 @@ class WebApi {
     d["subPrio"] = rig_->subPriority();
     d["orchLoop"] = st.toolLoop;   // device parity (store::orchToolLoop)
     d["orchTrace"] = st.trace;     // device parity: the box on Assistant > Tools
+    if (rig_->engineNumber() == 2) {   // lane E2-Z7 (G24): the device's inert list (webui.cpp, E2-P-SURF)
+      d["engine"] = 2;
+      JsonArray inert = d["inert"].to<JsonArray>();
+      auto add = [&inert](const char* id, const char* line) {
+        JsonArray a = inert.add<JsonArray>();
+        a.add(id);
+        a.add(line);
+        a.add(0);
+      };
+      add("orchTrace", "The new engine always keeps the record of each turn; this switch does nothing there.");
+      add("orchLoop", "The new engine always works through its tools; this switch does nothing there.");
+      // Lane E2-Z9 (G12): engine 1's turn controls, each with the setting the new engine reads instead.
+      add("loopRounds", "Not used by the new engine: its round limit is Max rounds.");
+      add("loopDeadline", "Not used by the new engine: its time limit is Hard time limit.");
+      add("compactKB", "Not used by the new engine: it compacts by Recent part and Summary budget.");
+      add("scratchview", "The new engine keeps no scratchpad: its notes are on the Rules page.");   // E2-Z18 (G83)
+      namespace tx = nimbus::orch::tx;
+      const tx::EngineSettings e2 = tx::clampSettings(st.e2);
+      nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e2);   // lane E2-Z16: the page's rows, as the device sends
+    }
     d["directive"] = st.directive;   // "" = the shipped default (the page pre-fills it)
     d["directiveDefault"] = nimbus::orch::kOwnerDirectiveDefault;
     d["directiveMax"] = nimbus::orch::kMemDirectiveMax;
@@ -930,6 +1143,13 @@ class WebApi {
     u["turns"] = s.turnCount;
     u["lastIn"] = s.lastTokensIn;
     u["lastOut"] = s.lastTokensOut;
+    if (const Engine2Stats* e2 = rig_->engine2Stats()) {   // lane E2-P-HOST2: engine 2 answers the turns
+      u["sessIn"] = e2->sessIn.load();
+      u["sessOut"] = e2->sessOut.load();
+      u["turns"] = e2->turns.load();
+      u["lastIn"] = e2->lastIn.load();
+      u["lastOut"] = e2->lastOut.load();
+    }
     u["byProvider"].to<JsonArray>();
     {
       JsonDocument cd;   // lane DEF: the Usage page's monthly ceiling meter
@@ -1141,6 +1361,30 @@ class WebApi {
       const bool on = hosted::normBool(formValue(body, "orchTrace")) == "1";
       w.settings.push_back([on](HostedSettings& s) { s.trace = on; });
     }
+    return collectE2Settings(body, names, w);
+  }
+
+  // Lane E2-Z9 (G12): engine 2's four settings, each a whole number (blank: unchanged), kept inside its bounds
+  // (tx::clampSettings) as the device stores them.
+  static std::string collectE2Settings(const std::string& body, const std::vector<std::string>& names, OrchWrites& w) {
+    namespace tx = nimbus::orch::tx;
+    const char* fields[] = {tx::kSettingRecentTokens, tx::kSettingSummaryTokens, tx::kSettingMaxRounds,
+                            tx::kSettingHardTimeS};
+    for (int i = 0; i < 4; ++i) {
+      if (!present(names, fields[i])) continue;
+      const std::string v = hosted::trim(formValue(body, fields[i]));
+      if (v.empty()) continue;
+      if (v.size() > 9 || v.find_first_not_of("0123456789") != std::string::npos)
+        return "Enter a whole number for " + std::string(fields[i]) + ".";
+      const uint32_t n = (uint32_t)std::strtoul(v.c_str(), nullptr, 10);
+      w.settings.push_back([i, n](HostedSettings& s) {
+        if (i == 0) s.e2.recentTokens = n;
+        if (i == 1) s.e2.summaryTokens = n;
+        if (i == 2) s.e2.maxRounds = (uint16_t)std::min<uint32_t>(n, 0xFFFF);
+        if (i == 3) s.e2.hardTimeS = n;
+        s.e2 = tx::clampSettings(s.e2);
+      });
+    }
     return std::string();
   }
 
@@ -1313,6 +1557,7 @@ class WebApi {
     d["devName"] = st.devName;
     d["devTz"] = st.devTz;
     d[nimbus::orch::day::kSettingKey] = st.dayStarts;
+    d["engine"] = rig_->engineNumber();   // lane E2-Z7 (G24)
     std::string out;
     serializeJson(d, out);
     return okJson(out);

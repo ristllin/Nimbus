@@ -126,6 +126,9 @@ def test_a_question_that_sends_nothing_reads_with_peek():
 # Who may ask the claiming question: each is about to send, and hands it back if it does not.
 _CLAIMERS = {
     "lib/core/src/orch_provider_park.cpp",  # pickOpenProvider: the walk of a seam about to send
+    # gateMessage: engine 2's message gate, right before the turn's first request; its callers hand the probe
+    # back when the turn sent nothing (orchestrator_plain.cpp, nimbusd engine2_host.h releaseProbe)
+    "lib/harness/include/nimbus/harness/plain/head_gate.h",
     "lib/harness/src/vision_caption.cpp",  # the caption walk, which releases on a skipped send
     "src/agent/provider_gate.cpp",  # gate::check
 }
@@ -148,7 +151,7 @@ def test_text_to_speech_reads_a_cut_refusal():
 
 
 def test_the_device_recheck_waits_for_the_owner_and_comes_first():
-    text = (_REPO / "src" / "agent" / "orchestrator.cpp").read_text()
+    text = (_REPO / "src" / "agent" / "orchestrator_e1.cpp").read_text()
     body = _function_body(text, "static void compactTick(")
     ask = body.find("recheckParkedHost()")
     gate = body.find("parkRecheckMayStart(")

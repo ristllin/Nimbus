@@ -82,11 +82,13 @@ enum class StatusLine : uint8_t {
   StorageState = 10,
   Stopped = 11,
   ModerationBlock = 12,
+  NothingSaved = 13,   // E2-Z36: the truth check's line on a flagged reply that no failed write explains
 };
 inline constexpr StatusLine kAllStatusLines[] = {
     StatusLine::UpdateNotice,  StatusLine::VoiceHeard,   StatusLine::LimitReached,      StatusLine::CutAnswer,
     StatusLine::ProviderError, StatusLine::CrashNotice,  StatusLine::PausedSpend,       StatusLine::FailedWrite,
     StatusLine::SummarizerTrouble, StatusLine::StorageState, StatusLine::Stopped,       StatusLine::ModerationBlock,
+    StatusLine::NothingSaved,
 };
 inline const char* statusLineSlug(StatusLine s) {
   switch (s) {
@@ -103,6 +105,7 @@ inline const char* statusLineSlug(StatusLine s) {
     case StatusLine::StorageState: return "storage-state";
     case StatusLine::Stopped: return "stopped";
     case StatusLine::ModerationBlock: return "moderation-block";
+    case StatusLine::NothingSaved: return "nothing-saved";
   }
   return "none";
 }
@@ -116,13 +119,31 @@ struct ToolCall {
 };
 // An effect a tool asks to run only after the turn is closed (PRD section 1 step 6): the reply
 // is delivered and the d and e items are stored first. The binding runs them in this order.
-enum class Deferred : uint8_t { None = 0, HeadSwitch = 1, Install = 2, Restart = 3 };
-inline constexpr size_t kDeferredKinds = 4;
+// Ask (lane E2-Z5 G42): a send with ask true; the binding raises the needs-you state after the turn.
+enum class Deferred : uint8_t { None = 0, HeadSwitch = 1, Install = 2, Restart = 3, Ask = 4 };
+inline constexpr size_t kDeferredKinds = 5;
 struct DeferredEffects {
   uint8_t mask = 0;                       // bit (1 << kind) for each effect to run
   std::string arg[kDeferredKinds];        // its argument (the head to switch to, the image), by kind
   bool has(Deferred d) const { return (mask >> static_cast<uint8_t>(d)) & 1u; }
 };
+// How a registry tool asks for one (lane E2-P-TOOLS): its ToolResult::code is "deferred:<kind>" or
+// "deferred:<kind>:<arg>"; the binding's dispatch reads it into ToolOutput::deferred. A code of any
+// other shape (stored, queued, ...) asks for nothing.
+inline std::string deferredCode(Deferred d, const std::string& arg = std::string()) {
+  return "deferred:" + std::to_string(static_cast<unsigned>(d)) + (arg.empty() ? std::string() : ":" + arg);
+}
+inline bool deferredFromCode(const std::string& code, Deferred& d, std::string& arg) {
+  static const char kLead[] = "deferred:";
+  const size_t lead = sizeof(kLead) - 1;
+  if (code.size() <= lead || code.compare(0, lead, kLead) != 0) return false;
+  const char k = code[lead];
+  if (k < '1' || k >= static_cast<char>('0' + kDeferredKinds)) return false;
+  if (code.size() > lead + 1 && code[lead + 1] != ':') return false;
+  d = static_cast<Deferred>(k - '0');
+  arg = code.size() > lead + 2 ? code.substr(lead + 2) : std::string();
+  return true;
+}
 
 struct ToolOutput {
   std::string id;        // echoes ToolCall::id
@@ -146,6 +167,44 @@ struct ToolSpec {
 inline constexpr uint16_t kDayStartDefaultMin = 240;       // 04:00
 
 // The turn every seam is told about. Borrowed by the hooks for the length of one call.
+// E2-Z35 (rulings 137 item 2, 138 item 2): the host's own photo caps, given by the binding: how many earlier-turn
+// photos stay in view and their stored bytes, how many viewed photos one request carries and their stored bytes.
+// The route's limits (the provider row, the body cap, the routed real-byte limit) bound the whole request on top.
+struct ViewCapacity {
+  uint16_t inView = 4;              // tx::kInlinePhotosInViewMax (the device)
+  uint32_t inViewBytes = 600000;    // tx::kInlinePhotoBytesInViewMax
+  uint16_t count = 4;               // viewed photos a request carries
+  uint32_t bytes = 600000;          // their stored bytes
+};
+
+// E2-Z35 (ruling 138 item 3): a turn's view placements, in the engine's turn state, counted from ANSWERED requests:
+// a placement is a viewed photo gaining a place in an answered request. At most kPlacementsPerPhoto a photo and
+// kPlacementsPerTurn a turn; after the first refusal the places freeze for the rest of the turn.
+inline constexpr uint8_t kPlacementsPerPhoto = 2;
+inline constexpr uint16_t kPlacementsPerTurn = 20;   // 2 x orch::kTurnImageMax
+struct TurnPhotos {
+  std::vector<std::pair<std::string, uint8_t>> placements;   // per photo ref
+  uint16_t total = 0;
+  bool frozen = false;
+  std::vector<std::string> placedLast;     // view refs that held a place in the last answered request
+  std::vector<std::string> attachedLast;   // every photo the last answered request carried
+  std::vector<std::string> everPlaced;     // view refs that held a place in an answered request of this turn
+  std::vector<std::string> everSent;       // every photo an answered request of this turn carried
+  uint16_t viewPlaces = 0;                 // the view places of the last plan (its route, its photos in view)
+  uint8_t placementsOf(const std::string& ref) const {
+    for (const auto& p : placements)
+      if (p.first == ref) return p.second;
+    return 0;
+  }
+};
+// What one render of the planner attached (the engine commits the last render of an answered request).
+struct PlanPhotos {
+  std::vector<std::string> attached;     // every photo the request carries
+  std::vector<std::string> viewPlaced;   // of them, the view results' photos
+  uint16_t viewPlaces = 0;
+  std::vector<std::string> never;        // the views no place on this route can take (state d)
+};
+
 struct TurnCtx {
   std::string chatKey;          // the transcript key (/mem/tx/<chatKey>)
   std::string chatId;           // the routing chat
@@ -160,6 +219,9 @@ struct TurnCtx {
   uint64_t startedAt = 0;       // epoch seconds; 0 = clock not set
   uint32_t startedMs = 0;       // monotonic
   bool tainted = false;         // the request carries an outside result whole
+  // Lane E2-P-PHOTO: the head takes no image input (orch::headTakesImages, the binding's call): no
+  // photo is shown as pixels; each renders as its line with the description stored at arrival.
+  bool photosBlind = false;
   uint16_t dayStartMin = kDayStartDefaultMin;   // every message stamp's running-day clause
   const nimbus::orch::Principal* who = nullptr;
 };

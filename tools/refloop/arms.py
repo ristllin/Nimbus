@@ -33,10 +33,10 @@ import fixtures
 import refloop
 from capture_proxy import CaptureProxy
 from costs import cold_cost_usd, cost_usd, virtual_costs
-from nimbusd_ctl import PROVIDER_ENV, Nimbusd
+from nimbusd_ctl import DEFAULT_RUN_CAP_USD, PROVIDER_ENV, Nimbusd, check_engine2
 from scenario import RIG_TZ, advance_target, needs_state, parse_advance
 
-HEAD_PATHS = ("/v1/messages", "/v1/responses", "/v1/chat/completions")
+HEAD_PATHS = ("/v1/messages", "/v1/responses", "/v1/chat/completions", "/api/paas/v4/chat/completions")
 PROVIDER_HOST = {"anthropic": "api.anthropic.com", "openai": "api.openai.com/v1", "mistral": "api.mistral.ai/v1"}
 TURN_TIMEOUT_S = 300
 SETTLE_MAX_S = 90
@@ -49,6 +49,14 @@ RESULT_KEEP = 4000  # characters of a tool result kept in a step record (the cap
 # Chat rows the daemon itself posts beside the turn's reply (fixed product copy, not the model's words):
 # the approval notice for a routine the assistant created, and the standing-rule notice.
 NOTICE_RE = re.compile(r"^(The assistant wants to schedule |Standing rule saved \()")
+# The product's fixed pause row (nimbusd/src/engine2_host.h kPausedLine): a turn the monthly ceiling cut off ends on
+# it. A daemon row, not an answer, kept apart like the notices above (E2-Z49: a last turn the ceiling cut off is a
+# stopped run, never graded). The engine's own refusal counter is not in /api/state, so the row is the signal.
+PAUSED_LINE = (
+    "Paid AI calls are paused: this month's spend ceiling is reached. Raise it on Assistant > Usage, or send the "
+    "/budget command from the pause message."
+)
+PAUSED_RE = re.compile(r"^" + re.escape(PAUSED_LINE.split(":")[0] + ":"))
 
 
 @dataclass
@@ -64,6 +72,8 @@ class Job:
     dir: Path
     env: dict = field(repr=False, default_factory=dict)
     loop_note: str = ""  # an experiment: one extra line on the reference loop's system prompt
+    engine: str = "1"  # arm A's engine: "2" starts its nimbusd with NIMBUSD_ENGINE=2 (the owner chat on engine 2)
+    run_cap_usd: float = DEFAULT_RUN_CAP_USD  # E2-Z39: the daemon's own spend ceiling headroom for this run
 
     @property
     def keys(self) -> dict:
@@ -192,10 +202,24 @@ def harness_calls(exchanges: list) -> tuple:
 
 
 RECALL_HEAD = "## RELEVANT MEMORIES"
+# Engine 2's notes reach the model as a pinned block in the system part (lib/harness texts.h core::kNotes).
+PINNED_HEAD = "Pinned notes:"
+
+
+def _pinned_notes(request: dict) -> list:
+    """Engine 2's pinned notes block, one entry per line, or [] when the request has none."""
+    system = request.get("system") or ""
+    texts = [system] if isinstance(system, str) else [b.get("text", "") for b in system if isinstance(b, dict)]
+    for text in texts:
+        if PINNED_HEAD in text:
+            block = text.split(PINNED_HEAD, 1)[1].lstrip("\n").split("\n\n", 1)[0]
+            return [line.strip() for line in block.splitlines() if line.strip()]
+    return []
 
 
 def recalled_memories(exchanges: list) -> list:
-    """The long-term memories the harness itself put into the turn's context (its automatic recall).
+    """The long-term memories the harness itself put into the turn's context (its automatic recall,
+    or engine 2's pinned notes).
 
     They reach the model with no tool call, so without this the record (and the judge) could not
     tell an answer from memory apart from a guess.
@@ -207,7 +231,7 @@ def recalled_memories(exchanges: list) -> list:
         if RECALL_HEAD in (text or ""):
             block = text.split(RECALL_HEAD, 1)[1].split("\n\n", 1)[0]
             return [line[2:].strip() for line in block.splitlines() if line.startswith("- ")]
-    return []
+    return _pinned_notes(request or {})
 
 
 def spawned(exchanges: list) -> bool:
@@ -223,7 +247,8 @@ def _clip(tools: list) -> list:
 
 def split_notices(texts: list) -> tuple:
     """(the assistant's replies, the daemon's own notices) among the chat rows a turn produced."""
-    return [t for t in texts if not NOTICE_RE.match(t)], [t for t in texts if NOTICE_RE.match(t)]
+    notice = lambda t: NOTICE_RE.match(t) or PAUSED_RE.match(t)  # noqa: E731
+    return [t for t in texts if not notice(t)], [t for t in texts if notice(t)]
 
 
 # ------------------------------------------------------------------------ state
@@ -237,12 +262,17 @@ def snapshot_state(d: Nimbusd) -> dict:
     memories = [e.get("content", "") for e in d.get_json("/api/mem/vector?limit=200").get("entries", [])]
     rules, _ = d.call_tool("prefs.edit", {"action": "list"})
     status, scratch = d.call("GET", "/api/mem/scratchpad")
+    # Engine 2 keeps long-term memory as notes (<data>/mem/notes/<person>.md and .more.md); an engine-1
+    # instance has none, so this is "" there.
+    notes_dir = Path(d.data_dir) / "mem" / "notes"
+    notes = "\n".join(p.read_text() for p in sorted(notes_dir.glob("*.md"))) if notes_dir.is_dir() else ""
     return {
         "files": files,
         "loops": d.get_json("/api/loops"),
         "memories": memories,
         "rules": rules,
         "scratchpad": scratch if status == 200 else "",
+        "notes": notes,
     }
 
 
@@ -258,6 +288,7 @@ class Arm:
         self.job, self.dir = job, job.dir / self.name
         self.proxy = CaptureProxy(self.dir / "requests.jsonl.gz", self.name, keep_bodies=self.name == "A")
         self.d = None
+        self.engine_seen = {}  # E2-Z39: what the daemon said it runs (/api/state engine, fw, build)
         self.turn = 0
         self.advances = 0
         self.restarts = 0
@@ -282,16 +313,34 @@ class Arm:
             shutil.rmtree(self.dir)
         self.proxy.start()
         self.proxy.mark(turn=0, phase="setup")
-        self.d = Nimbusd(self.dir / "data", self.job.keys, self.dir / "nimbusd.log", capture_url=self.proxy.url())
+        keys = dict(self.job.keys)
+        if self.name == "A" and self.job.engine == "2":
+            keys["NIMBUSD_ENGINE"] = "2"
+        self.d = Nimbusd(
+            self.dir / "data",
+            keys,
+            self.dir / "nimbusd.log",
+            capture_url=self.proxy.url(),
+            cap_usd=self.job.run_cap_usd,
+        )
         self.d.start(self.job.head)
         self.d.configure(self.job.head, self.job.model, self.job.sub_model)
+        if self.name == "A" and self.job.engine == "2":
+            # E2-Z46 item 5: engine 2 boots on the scenario's model, as for an owner who chose it long ago: the
+            # daemon starts again once on the stored model, so no session restart (and no import) runs inside the
+            # first turn after the first photo rows are written.
+            self.d.restart()
         self.d.wait_verified(self.job.head)
+        state = self.d.get_json("/api/state")
+        if self.name == "A" and self.job.engine == "2":
+            check_engine2(state)  # E2-Z39 (ruling 137 item 5): the new-engine arm really runs engine 2, or it stops
+        self.engine_seen = {"engine": state.get("engine"), "fw": state.get("fw"), "build": state.get("build")}
 
     def seed(self):
         seed = self.job.scenario.get("seed") or {}
         for f in seed.get("files", []):
             text = fixtures.text(f["fixture"]) if "fixture" in f else f["text"]
-            out, err = self.d.call_tool("artifact.save", {"project": f["project"], "name": f["name"], "text": text})
+            out, err = self.d.save_file(f["project"], f["name"], text)
             if err:
                 raise RuntimeError(f"seed file {f['project']}/{f['name']}: {out}")
         for fact in seed.get("memories", []):
@@ -508,6 +557,44 @@ class ArmA(Arm):
 
     def new_conversation(self):
         self.d.post_form("/api/orch", {"clearConv": "1"})
+        if self.job.engine == "2":
+            self._engine2_new_conversation()
+
+    def _engine2_new_conversation(self):
+        """clearConv clears engine 1's conversation only. Since E2-P-HOST1/E2-REP3 engine 2 on nimbusd has the
+        owner's own /clear (engine2_route.h, Engine2Host::clearCommand): the rig sends "/clear yes" on the web
+        chat, the device's two steps in one, and requires the done line. Notes, files and routines stay, as
+        they do for the other arms. (Lane E2-H2H2: the earlier move-aside of <data>/mem/tx now reads as a first
+        start, and engine 2 then tells the head the earlier engine kept a conversation, which is not so.)"""
+        seq0 = self._replies_seq()
+        self.proxy.mark(turn=self.turn, phase="new_conversation")
+        status, body = self.d.call("POST", "/api/chat", form={"text": "/clear yes"})
+        if status != 200:
+            raise RuntimeError(f"/clear yes answered {status}: {body[:200]}")
+        turn = json.loads(body).get("turn")
+        if turn is not None:
+            self._wait_turns([turn], time.time() + 30)
+        self._settle()
+        rows = self._chat_rows(seq0)
+        if not any(r.startswith("Started a new conversation.") for r in rows):
+            raise RuntimeError(f"/clear yes did not start a new conversation: {rows[-3:]}")
+
+    def _engine2_new_conversation_move_aside(self):
+        """Lane E2-H2H's emulation, kept for a build without /clear on engine 2: the daemon stops, its
+        transcript store (<data>/mem/tx) and compaction record move aside into this arm's folder (kept as
+        evidence), and it starts again."""
+        mem = Path(self.d.data_dir) / "mem"
+        aside = self.dir / f"engine2-cleared-c{self.conversations}"
+
+        def move_aside():
+            aside.mkdir(parents=True, exist_ok=True)
+            for name in ("tx", "compact_ctl.txt"):
+                if (mem / name).exists():
+                    shutil.move(str(mem / name), str(aside / name))
+
+        self.proxy.mark(turn=self.turn, phase="new_conversation")
+        self.d.restart(while_stopped=move_aside)
+        self._settle()
 
     def close(self):
         if self.d and self.d.proc:

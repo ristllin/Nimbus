@@ -17,7 +17,7 @@
 #include "../agent/orchestrator.h"        // toolRidesLoop - /api/tools rides_loop flag (P7)
 #include "../agent/connectors.h"          // provider connector catalog for /api/tools (P7)
 #include "nimbus/orch/connectors_wire.h"   // connectorScope - the orchestrator-direct/subsessions-only/unavailable badge (CUM-159)
-#include "../agent/skills.h"              // skill capsules surfaced in /api/tools (P7)
+#include "../agent/skills.h"              // skill capsules surfaced in /api/tools (P7); the store is shared (G93)
 #include "../agent/store.h"
 #include "nimbus/store/persist.h"          // storageFullJson - embedcfg answers 507 on a full NVS (CUM-479)
 #include "../sys/config_nvs.h"             // SaveScope - the scratchpad and memory-config routes answer 507
@@ -27,6 +27,15 @@
 #include "nimbus/orch/scratchpad.h"
 #include "nimbus/orch/vector_memory.h"
 #include "nimbus/orch/rbac.h"              // Role/Quota - per-namespace usage vs quota (CUM-232)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/orch/mcp_alias.h"         // E2-Z7 G39: engine 1's tool names on the LAN /mcp endpoint
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "../agent/history_tools_device.h"   // E2-Z8: the LAN memory.search alias
+#include "../agent/notes_device.h"           // E2-Z8: the LAN memory.write as a held note
+#include "../agent/skills_device.h"          // E2-Z21: the LAN skill.get, the approved skill's text
+#include "nimbus/orch/notes.h"
+#endif
+#endif
 
 namespace nimbus::net {
 
@@ -396,6 +405,13 @@ void handleScratchGet(AsyncWebServerRequest* r) {
 // flash file, so a full NVS partition neither fails the save nor adds that note.
 void handleScratchPost(AsyncWebServerRequest* r) {
   if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Engine 2 has no scratchpad (PRD section 9): the earlier engine's is exported once to
+  // export-pre-v2/scratchpad.md and kept read-only here (lane E2-Z3, G83).
+  sendJson(r, 410, "{\"error\":\"The scratchpad is the earlier engine's only. It was exported to "
+                   "export-pre-v2/scratchpad.md.\"}");
+  return;
+#endif
   nimbus::sys::SaveScope save;
   mem::WebLock card;   // memory.scratchpad dispatch + persist mutate the shared Scratchpad
   if (!card) return net::admission::sendCardBusy(r);
@@ -533,6 +549,10 @@ void handleEpisodicGet(AsyncWebServerRequest* r) {
   sendJsonPsram(r, d);
 }
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
+#define NIMBUS_E1_TOOL_ROWS 1   // the device.*, connector and Tavily rows are engine 1's (E2-P-SURF)
+#endif
+
 // ---- GET /api/tools ----
 // The live on-device tool surface, straight from the MCP registry manifest (so it
 // never drifts from what the orchestrator actually advertises to the model + what
@@ -594,6 +614,36 @@ void addConnectorRows(JsonArray& arr, const ProviderState& ps, const char* kUnav
   (void)kUnavail;
 }
 
+// The rows only engine 1 has (E2-P-SURF): the turn contract's device actions, the provider connectors and the
+// Tavily hint. On an engine-2 image both are empty: its tools are the registry's.
+template <class G>
+void addTurnContractRows(G& grp, const char* kDirect) {
+#ifdef NIMBUS_E1_TOOL_ROWS
+  grp("device", "device.*", ORCH_D_DEVICE, "turn contract", false, kDirect);
+  grp("device", "device.led", "Ring pattern: solid/spinner/pulse/flash/rainbow + RGB + brightness", "turn action", false, kDirect);
+  grp("device", "device.lights", "Turn the ring on (full) or off", "turn action", false, kDirect);
+  grp("device", "device.config", "Adjust ring level, brightness, theme, power profile, voice", "turn action", false, kDirect);
+  grp("device", "device.tts", "Speak text to the owner (Telegram voice / desk speaker)", "turn action", false, kDirect);
+#endif
+  (void)grp;
+  (void)kDirect;
+}
+
+template <class G>
+void addConnectorTail(JsonArray& arr, const ProviderState& ps, const char* kUnavail, G& grp) {
+#ifdef NIMBUS_E1_TOOL_ROWS
+  addConnectorRows(arr, ps, kUnavail);
+  // The same live gate the registry listing uses (CUM-508), so this hint and the web.search row never disagree.
+  if (!mem::registry().gateOpen("web.search"))
+    grp("connector", "web.search (Tavily)", "Live web search - add a Tavily key to enable.",
+        "needs Tavily key", false, kUnavail);
+#endif
+  (void)arr;
+  (void)ps;
+  (void)kUnavail;
+  (void)grp;
+}
+
 void handleToolsGet(AsyncWebServerRequest* r) {
   if (authBlocked(r)) return;  // strict gate (owner R2)
   mem::WebLock card;   // the stored skills are read off the card: tried (web_guard.h)
@@ -631,15 +681,16 @@ void handleToolsGet(AsyncWebServerRequest* r) {
   // One authoritative doc row generated from the ORCH_D_DEVICE macro - the same
   // string the model's schema carries, so this list can never drift from the wire
   // (the four rows below are just friendly headings).
-  grp("device", "device.*", ORCH_D_DEVICE, "turn contract", false, kDirect);
-  grp("device", "device.led", "Ring pattern: solid/spinner/pulse/flash/rainbow + RGB + brightness", "turn action", false, kDirect);
-  grp("device", "device.lights", "Turn the ring on (full) or off", "turn action", false, kDirect);
-  grp("device", "device.config", "Adjust ring level, brightness, theme, power profile, voice", "turn action", false, kDirect);
-  grp("device", "device.tts", "Speak text to the owner (Telegram voice / desk speaker)", "turn action", false, kDirect);
+  addTurnContractRows(grp, kDirect);
   // Skill capsules (readable via skill.get; stored skills also inject at spawn).
-  // Rendered in their own panel, not the availability-badged tool table.
+  // Rendered in their own panel, not the availability-badged tool table. Both engines
+  // (lane E2-Z3, G93): engine 2 reads a stored skill with read_file skills/<id>.md.
   const auto skillTag = [](const agent::SkillMeta& c) {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
     std::string tag = c.builtin() ? "skill.get" : c.source + " skill.get";
+#else
+    std::string tag = "read_file skills/" + c.id + ".md";
+#endif
     if (!c.builtin() && c.origin == "agent")
       tag += c.approved ? " agent" : " agent pending";
     if (c.pendingEdit) tag += " edit pending";
@@ -647,12 +698,7 @@ void handleToolsGet(AsyncWebServerRequest* r) {
   };
   for (const auto& c : agent::skills::list())
     grp("skill", ("skill:" + c.id).c_str(), c.title.c_str(), skillTag(c).c_str(), false, nullptr);
-  addConnectorRows(arr, ps, kUnavail);
-  // The same live gate the registry listing uses (CUM-508), so this hint and the
-  // web.search row can never disagree.
-  if (!mem::registry().gateOpen("web.search"))
-    grp("connector", "web.search (Tavily)", "Live web search - add a Tavily key to enable.",
-        "needs Tavily key", false, kUnavail);
+  addConnectorTail(arr, ps, kUnavail, grp);
   d["count"] = d["tools"].as<JsonArray>().size();
   String out; serializeJson(d, out); sendJson(r, 200, out);
 }
@@ -778,6 +824,50 @@ void handleEmbedCfgPost(AsyncWebServerRequest* r) {
 }
 
 }  // namespace
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// E2-Z8 (ruling 132 item 2): what the LAN /mcp answers itself on engine 2. memory.search: engine 1's search of
+// the connection's own memories (it has no conversation and no notes). memory.write: a note held on the
+// owner's pending shelf (origin tainted: outside content), never one that takes effect by itself.
+nimbus::orch::McpLocal lanLocal(const nimbus::orch::Principal& lan) {
+  nimbus::orch::McpLocal l;
+  l.search = [lan](const std::string& q, bool& failed) {
+    std::string out;
+    failed = !agent::historydev::lanMemorySearch(lan, q, out);
+    return out;
+  };
+  l.holdNote = [](const std::string& key, const std::string& content, bool& failed) {
+    ArduinoJson::JsonDocument args;
+    args["op"] = "set";
+    args["key"] = key;
+    args["value"] = content;
+    const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
+    const nimbus::orch::ToolResult r = agent::notesdev::notebook().keep(args.as<ArduinoJson::JsonObjectConst>(), owner,
+                                                                        nimbus::orch::notes::Origin::Tainted);
+    failed = !r.success;
+    return r.success ? r.output : r.error;
+  };
+  // E2-Z21 (G39): engine 1's other LAN names (files.search, skill.get, memory.episodic, memory.archive search
+  // and list), each read for the connection's own namespace as engine 1's LAN rows let it; memory.update,
+  // memory.pin and an archive restore go through holdNote above, held for the owner.
+  l.fileSearch = [lan](const std::string& q, const std::string& project, bool& failed) {
+    std::string out;
+    failed = !agent::historydev::lanFileSearch(lan, q, project, out);
+    return out;
+  };
+  l.skillGet = [](const std::string& id, bool& failed) {
+    std::string out;
+    failed = !agent::skillsdev::skillBody(id, out);
+    return failed ? std::string("unknown skill id (call skill_list)") : out;
+  };
+  l.readMemory = [lan](const std::string& name, const std::string& args, bool& failed) {
+    std::string out;
+    failed = !agent::historydev::lanReadMemory(lan, name, args, out);
+    return out;
+  };
+  return l;
+}
+#endif
 
 void registerMemoryRoutes(AsyncWebServer& server) {
   server.on("/api/mem/stats",      HTTP_GET,  handleStats);
@@ -995,7 +1085,21 @@ void registerMemoryRoutes(AsyncWebServer& server) {
               // take re-enters (web_guard.h). Busy is the JSON-RPC client's retry.
               mem::WebLock card;
               if (!card) return net::admission::sendCardBusy(r);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+              // Lane E2-Z14: the alias layer rewrites the request and the listing around the dispatch, which
+              // stays here, inside this route's WebLock (no callback runs it outside the guard's sight). E2-Z8:
+              // memory.search and memory.write are answered here too (lanLocal, ruling 132 item 2).
+              bool listing = false;
+              std::string resp;
+              const nimbus::orch::McpLocal local = lanLocal(who);
+              if (!nimbus::orch::mcpLocalAnswer(body, local, resp)) {
+                const std::string req = nimbus::orch::mcpAliasRequest(body, listing);
+                resp = nimbus::orch::mcpAliasResponse(mem::handleMcp(req, who), listing);
+                if (listing) resp = nimbus::orch::mcpWithSearchRow(resp, local);
+              }
+#else
               std::string resp = mem::handleMcp(body, who);
+#endif
               AsyncWebServerResponse* res =
                   r->beginResponse(200, "application/json", resp.c_str());
               res->addHeader("Cache-Control", "no-store");

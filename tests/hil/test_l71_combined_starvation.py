@@ -36,6 +36,12 @@ above the 12,000/5,000 floor, so admitting the turn was correct. The squeeze the
 request body, which ended honestly ("the device ran out of working memory", no panic, no
 retry storm). The firmware did what it promises; the leg's timing was stale.
 
+Engine 2 (lane E2-Z19, audit G64): the three legs above read the reply from engine 1's episodic
+history (session serial) and grade engine 1's memory-gate wordings, so they are engine1_only with that
+reason. Their engine-2 version (test_e2_starvation_never_panics_and_ends_readably) runs the same
+ballast recipe and the during-turn squeeze over the web chat, which reads a turn's own reply on either
+engine, and asserts the class: no restart, one readable reply (an answer or engine 2's kNoMemory line).
+
 The unit's monthly spend count is seeded for the legs when its ceiling is reached and put
 back after (SPENDSET, test builds); the head and the ballast are restored in a finally.
 
@@ -273,6 +279,13 @@ def _episode(device, net, squeeze: bool, first: bool = False) -> str:
     return reply
 
 
+E1_HISTORY = (
+    "engine-1 history and wordings: reads the reply from engine 1's episodic history (session serial) and "
+    "grades engine 1's memory-gate lines; engine 2's version is test_e2_starvation_never_panics_and_ends_readably"
+)
+
+
+@pytest.mark.engine1_only(E1_HISTORY)
 def test_l71_l24_recipe_runs_three_times_without_a_panic(device, net, starvation):
     for i in range(RUNS):
         reply = _episode(device, net, squeeze=False)
@@ -281,6 +294,7 @@ def test_l71_l24_recipe_runs_three_times_without_a_panic(device, net, starvation
         assert classify_end(reply) != "failed", f"run {i + 1}: the turn failed: {reply[:160]!r}"
 
 
+@pytest.mark.engine1_only(E1_HISTORY)
 def test_l71_under_the_floor_from_the_start_is_refused_three_times(device, net, starvation):
     for i in range(RUNS):
         reply = _episode(device, net, squeeze=False, first=True)
@@ -291,6 +305,7 @@ def test_l71_under_the_floor_from_the_start_is_refused_three_times(device, net, 
         assert reply == ADMIT_REPLY, f"run {i + 1}: not the honest admission refusal: {reply[:160]!r}"
 
 
+@pytest.mark.engine1_only(E1_HISTORY)
 def test_l71_a_squeeze_during_the_turn_ends_honestly_three_times(device, net, starvation):
     for i in range(RUNS):
         reply = _episode(device, net, squeeze=True)
@@ -298,3 +313,67 @@ def test_l71_a_squeeze_during_the_turn_ends_honestly_three_times(device, net, st
         print(f"\n[l71] squeeze run {i + 1}/{RUNS} ({kind}): {reply[:120]!r}")
         assert kind != "bad", f"run {i + 1}: nothing a person can read: {reply[:160]!r}"
         assert kind != "failed", f"run {i + 1}: the turn failed for a cause other than memory: {reply[:160]!r}"
+
+
+# --- engine 2 (lane E2-Z19, audit G64) ---------------------------------------------------------
+
+E2_PROMPT = "Read the device log and tell me what its oldest lines say."
+E2_SQUEEZE_HOLD_S = 20.0  # the squeeze is lifted after this, so the web chat can answer the poll
+
+
+def _e2_no_memory() -> str:
+    """Engine 2's own memory ending (plain/texts.h kNoMemory), as the image carries it."""
+    import pathlib
+
+    h = pathlib.Path(__file__).resolve().parents[2] / "lib/harness/include/nimbus/harness/plain/texts.h"
+    m = re.search(r'kNoMemory\[\] = "([^"]*)"', h.read_text(encoding="utf-8"))
+    assert m, "kNoMemory is not in plain/texts.h"
+    return m.group(1)
+
+
+def _e2_turn(net, text: str, squeeze_to: "int | None", device) -> str:
+    """One web-chat turn (its own reply by turn id); `squeeze_to` tightens the ballast during it."""
+    r = net.post("/api/chat", {"text": text}, timeout=10.0)
+    assert r.status_code == 200, f"/api/chat -> {r.status_code}"
+    turn = str(r.json().get("turn") or "")
+    assert turn, "/api/chat gave no turn id"
+    if squeeze_to is not None:
+        time.sleep(SQUEEZE_DELAY_S)
+        _ballast(device, squeeze_to)
+        time.sleep(E2_SQUEEZE_HOLD_S)
+    end = time.time() + TURN_BUDGET_S
+    while time.time() < end:
+        try:
+            j = net.get_json(f"/api/chat?turn={turn}", timeout=10.0)
+        except Exception:  # noqa: BLE001 - a starved device answers slowly: keep polling
+            j = {}
+        assert not j.get("gone"), f"turn {turn} is gone before it was answered"
+        if j.get("done"):
+            return str(j.get("reply") or "")
+        time.sleep(3.0)
+    pytest.fail(f"turn {turn} left no reply within {TURN_BUDGET_S:.0f}s (silence is not an honest end)")
+
+
+@pytest.mark.engine2_only
+def test_e2_starvation_never_panics_and_ends_readably(device, net, starvation):
+    no_memory = _e2_no_memory()
+    for squeeze in (False, True):
+        for i in range(RUNS):
+            boot0, fp0, up0 = _identity(net)
+            free = int(_state(net).get("heap") or 0)
+            assert free > 0, "the state carries no internal free figure"
+            hold = max(0, free - LEAVE_FREE)
+            free_after, _ = _ballast(device, hold)
+            tighter = hold + max(0, free_after - SQUEEZE_FREE)
+            try:
+                reply = _e2_turn(net, E2_PROMPT, tighter if squeeze else None, device)
+            finally:
+                _ballast(device, 0)
+            boot1, fp1, up1 = _identity(net)
+            print(f"\n[l71 e2] {'squeeze' if squeeze else 'recipe'} run {i + 1}/{RUNS}: {reply[:120]!r}")
+            assert boot1 == boot0 and fp1 == fp0 and up1 > up0, (
+                f"the device restarted under the starvation: boot {boot0}->{boot1}, crash {fp0}->{fp1}"
+            )
+            text = reply.strip()
+            assert text and not any(mark in text for mark in NOT_A_REPLY), f"nothing a person can read: {text[:160]!r}"
+            assert text == no_memory or not failure_notice(text), f"the turn failed for another cause: {text[:160]!r}"

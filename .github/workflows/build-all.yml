@@ -2,7 +2,9 @@ name: build-all
 
 # The full compile matrix (tools/build_all.sh): every environment and flag path
 # the fast PR gate never builds - notifierdbg, provision, the fuel-gauge and
-# battery-ADC flag rows, the test-console env, plus the harness-lab link check.
+# battery-ADC flag rows, the test-console env, the six engine-2 envs (lane RB-I0), the six
+# engine-1 envs by name (lane E2-Z4: the way-back images once the plain names build engine 2)
+# and the engine gates on them, plus the harness-lab link check.
 # Exists because matrix-only rows rotted red on main unseen: no workflow ran
 # build_all.sh, so nothing caught it (CUM-466; the rot itself was CUM-458).
 #
@@ -30,6 +32,20 @@ on:
       - 'platformio.ini'
       - 'tools/build_all.sh'
       - 'tools/harness-lab/**'
+      - 'tools/engine/**'
+      - 'tools/engine_filter.py'
+      - 'tools/release_gate/check_engine_filter.py'
+      - 'tools/release_gate/check_elf_symbols.py'
+      - 'tools/release_gate/check_tg_poll_stack.py'
+      - 'tools/release_gate/tg_poll_stack.json'
+      - 'tools/release_gate/tg_poll_stack.d/**'
+      - 'tools/release_gate/static_dram_ceilings.json'
+      - 'tools/release_gate/check_static_dram.py'
+      - 'tools/release_gate/check_image_size.py'
+      - 'tools/release_gate/image_baseline.json'
+      - 'tools/release_gate/image_budget.d/**'
+      - 'tools/release_gate/image_projection.py'
+      - 'tools/release_gate/parity_groups.json'
       - '.github/workflows/build-all.yml'
   push:
     branches: [main]
@@ -40,6 +56,20 @@ on:
       - 'platformio.ini'
       - 'tools/build_all.sh'
       - 'tools/harness-lab/**'
+      - 'tools/engine/**'
+      - 'tools/engine_filter.py'
+      - 'tools/release_gate/check_engine_filter.py'
+      - 'tools/release_gate/check_elf_symbols.py'
+      - 'tools/release_gate/check_tg_poll_stack.py'
+      - 'tools/release_gate/tg_poll_stack.json'
+      - 'tools/release_gate/tg_poll_stack.d/**'
+      - 'tools/release_gate/static_dram_ceilings.json'
+      - 'tools/release_gate/check_static_dram.py'
+      - 'tools/release_gate/check_image_size.py'
+      - 'tools/release_gate/image_baseline.json'
+      - 'tools/release_gate/image_budget.d/**'
+      - 'tools/release_gate/image_projection.py'
+      - 'tools/release_gate/parity_groups.json'
       - '.github/workflows/build-all.yml'
   schedule:
     # Weekly anti-rot sweep on main. Not at the top of the hour - that is when
@@ -62,7 +92,11 @@ jobs:
     runs-on: ubuntu-latest
     # Warm-cache runs finish well inside this; the bound exists so a hung
     # toolchain download fails loudly instead of idling to the 6 h default.
-    timeout-minutes: 120
+    # Lane RB-I0 added seven device builds (esp32s3-cyd and the six engine-2 envs); the three
+    # other engine-1 twins the symbols check reads make it seventeen rows, about 140 minutes warm.
+    # Lane E2-Z4 added the six *-e1 envs (the engine-1 way-back images, still built after
+    # RB-FLIP), and E2-Z4's fuel-gauge row on engine 2: twenty-four rows, about 200 minutes warm.
+    timeout-minutes: 300
     steps:
       # The native row and harness-lab consume ../solide-drivers as a sibling
       # checkout - recreate that layout inside the workspace (same shape as

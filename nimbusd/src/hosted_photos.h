@@ -78,7 +78,9 @@ class HostedPhotos {
  public:
   struct Hooks {
     // Store one photo row of `chat` (kind Image, its blob path) and return its id.
-    std::function<void(const std::string& chat, const std::string& text, const std::string& blobPath)> captureRow;
+    std::function<void(const std::string& chat, const std::string& text, const std::string& blobPath,
+                       const std::string& tags)>
+        captureRow;
     // The stored copy of a Files entry; false when it is not there.
     std::function<bool(const std::string& project, const std::string& name, std::string& out)> fetchFile;
     // Drop a Files entry the turn has taken (a chat photo, posix_files.h isChatPhoto).
@@ -100,8 +102,9 @@ class HostedPhotos {
 
   // Build the turn's images and return the text the turn runs with. The photos are
   // offered to the engine through the shared slot and taken when the turn starts.
+  // `rowTags`: the tags of each photo's row (lane E2-Z46: "e2" when an engine-2 turn takes the message).
   std::string offerTurn(const std::string& chat, const std::string& from, const std::string& caption,
-                        const std::vector<PhotoIn>& photos) {
+                        const std::vector<PhotoIn>& photos, const std::string& rowTags = std::string()) {
     auto set = std::unique_ptr<nimbus::orch::TurnImages>(new nimbus::orch::TurnImages());
     adopt(*set);
     nimbus::orch::MessageBatcher b;
@@ -113,7 +116,7 @@ class HostedPhotos {
       label.k = (int)i + 1;
       label.n = (int)photos.size();
       set->chatId = chat;
-      const std::string seg = takePhoto(*set, caption, photos[i], label, ref);
+      const std::string seg = takePhoto(*set, caption, photos[i], label, ref, rowTags);
       b.setMediaText(0, i, seg);
       refs.push_back(ref);
     }
@@ -173,7 +176,7 @@ class HostedPhotos {
   }
   // Keep one photo and write its row; returns its segment in the turn's text.
   std::string takePhoto(nimbus::orch::TurnImages& set, const std::string& caption, const PhotoIn& p,
-                        nimbus::orch::MediaLabel label, std::string& ref) {
+                        nimbus::orch::MediaLabel label, std::string& ref, const std::string& rowTags) {
     std::string bytes = p.bytes ? *p.bytes : std::string();
     if (bytes.empty() && (!p.why.empty() || !h_.fetchFile || !h_.fetchFile(p.project, p.name, bytes))) {
       label.cls = nimbus::orch::MediaClass::FetchFailed;
@@ -202,7 +205,7 @@ class HostedPhotos {
     if (kept && h_.captureRow) {
       nimbus::orch::MediaLabel stored = label;
       if (*real) stored.cls = nimbus::orch::MediaClass::Pending;
-      h_.captureRow(set.chatId, nimbus::orch::mediaSegment(stored), path);
+      h_.captureRow(set.chatId, nimbus::orch::mediaSegment(stored), path, rowTags);
     }
     return seg;
   }

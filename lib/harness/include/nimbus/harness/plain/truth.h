@@ -73,6 +73,7 @@ struct Receipt {
   bool ok = false;
   std::string text;      // the result's first line (the receipt, or the tool's error)
   bool routed = false;   // the call went through `more` (tool is the name it asked for)
+  std::string target;    // E2-Z23 (G35): what the call changed (truth::targetOfArgs of its arguments)
 };
 
 // Receipts stored before the arena's oldest resident item (the card): the newest `want` of them
@@ -135,6 +136,7 @@ class ReceiptScan {
     uint32_t turn;
     std::string id, tool;
     bool effect, routed;
+    std::string target;   // E2-Z23 (G35)
   };
   std::vector<Open> open_;
 };

@@ -135,12 +135,13 @@ def begin_unfinished(net, leg: str, started: float) -> None:
     if not leg:
         return
     try:
-        build = str(net.get_json("/api/state", timeout=8.0).get("build") or "")
+        st = net.get_json("/api/state", timeout=8.0)
     except Exception:  # noqa: BLE001 - unreachable: nothing to attribute
         return
+    build = str(st.get("build") or "")
     if not build or CONTROL_BUILD_RE.match(build):
         return
-    run = g.RunId(leg, g.CANDIDATE, build, commit_of(build), UNIT, started, time.time())
+    run = g.RunId(leg, g.CANDIDATE, build, commit_of(build), UNIT, started, time.time(), str(st.get("fw") or ""))
     g.write_evidence(EVIDENCE_DIR, g.unfinished_record(run))
 
 
@@ -361,6 +362,7 @@ class StormBench:
         self.mock = mock
         st = self.state()
         self.build = str(st.get("build") or st.get("fw") or "")
+        self.fw = str(st.get("fw") or "")
         self.commit = commit_of(self.build)
         self.role = g.CONTROL if CONTROL_BUILD_RE.match(self.build) else g.CANDIDATE
         self.unit = UNIT
@@ -892,7 +894,9 @@ class StormBench:
             metrics.extra.setdefault("historyWindows", self.history_windows)
         metrics.extra.setdefault("historyReads", self.read_summary())
         rec = g.evidence_record(
-            g.RunId(leg, self.role, self.build, self.commit, self.unit, self.started, time.time()), metrics, bounds
+            g.RunId(leg, self.role, self.build, self.commit, self.unit, self.started, time.time(), self.fw),
+            metrics,
+            bounds,
         )
         path = g.write_evidence(EVIDENCE_DIR, rec)
         with open(path[: -len(".json")] + ".log", "w", encoding="utf-8") as f:

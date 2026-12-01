@@ -154,13 +154,38 @@ def test_every_e1_class_has_text_and_a_ceiling():
 def test_e2_ceilings_are_the_prd_figures():
     assert cat.E2_CEILINGS == {
         "core": 3072,
-        "device_notes": 2048,
+        "device_notes": 2240,  # rulings 132 item 1 and 139 item 4
         "stubs": 512,
-        "tool_results": 6144,
+        "tool_results": 10752,  # rulings 111 item 2, 117, 124, 131 (10,240 B), then 138 (photo lines)
         "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1)
         "summarizer": 1024,
-        "tool_descriptions": 10240,
+        "tool_descriptions": 12288,  # ruling 131
     }
+
+
+def test_the_tool_results_ceiling_stays_inside_ruling_138():
+    # Ruling 111 let the class rise by 512 B over 6,144 B (schedule), ruling 117 by 512 B more (search and
+    # view); ruling 124 sets it to 9,216 B for the parity tools' result lines, ruling 131 to 10,240 B, ruling 138 to
+    # 10,752 B (E2-Z35's photo lines). No more
+    # without a ruling.
+    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 10752
+
+
+def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():
+    # E2-Z35 (ruling 138 item 1): a photo that went out in its turn reads as seen; the never-sent wording
+    # ("not attached to this request") and every state of a view result stay apart from the seen words.
+    with open(os.path.join(REPO, "test/golden/model_text_catalog.txt"), encoding="utf-8") as f:
+        texts = [line.rstrip("\n").split("\t")[4] for line in f if not line.startswith("#")]
+    seen = [t for t in texts if "seen in its turn" in t]
+    assert seen, "the seen line is catalogued"
+    for t in seen:
+        assert "not attached to this request" not in t
+    states = [
+        t for t in texts if "attached at an earlier step" in t or "attached above" in t or "this request has room" in t
+    ]
+    assert len(states) == 3
+    for t in states:
+        assert "not attached to this request" not in t and "error" not in t
 
 
 def test_the_goldens_are_fresh(capsys):

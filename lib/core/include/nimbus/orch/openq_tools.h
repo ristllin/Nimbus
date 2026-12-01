@@ -30,6 +30,8 @@ struct OpenQToolContext {
 
 // openq.edit: add | remove | list.
 void registerOpenQTools(ToolRegistry& reg, const OpenQToolContext& ctx);
+// openq.edit's handler alone, for engine 2's own declaration of the tool (plain/openq.h, lane E2-Z6).
+ToolResult openQEdit(const OpenQToolContext& ctx, ArduinoJson::JsonObjectConst args, const Principal& who);
 
 }  // namespace orch
 }  // namespace nimbus

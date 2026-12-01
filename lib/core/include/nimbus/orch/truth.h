@@ -125,7 +125,15 @@ struct TurnEffect {
   bool ok = false;       // it landed
   std::string receipt;   // its one-line receipt when ok, the tool's error when not
   Kind kind = Kind::Read;
+  // E2-Z23 (G35, ruling 41 item 5): what it changed (a path, a note key, a setting name; at most kTargetMax
+  // bytes; "" when the call names none). A failed write stands until a later write of the same kind AND target
+  // lands, so a good write to another file never clears it.
+  std::string target;
 };
+inline constexpr size_t kTargetMax = 64;
+// The target of a call from its arguments: path, else project/name, else key, else id, else name, else an
+// object action's type and first other field (a setting); bounded to kTargetMax. "" when it names none.
+std::string targetOfArgs(const std::string& argsJson);
 
 // The kind of one of the old engine's tool calls, from its tool name and its effect class
 // (fxKindForTool) alone, never its name: memory, scratchpad and skill writes Memory; file
@@ -134,7 +142,8 @@ struct TurnEffect {
 Kind kindOf(const std::string& tool, FxKind fx);
 // One of the old engine's tool calls as an effect of this turn: its first output line is the
 // receipt (or the error).
-TurnEffect effectOf(const std::string& tool, FxKind fx, bool isError, const std::string& output);
+TurnEffect effectOf(const std::string& tool, FxKind fx, bool isError, const std::string& output,
+                    const std::string& argsJson = std::string());
 
 // True when, for some write kind, the last effect of that kind this turn failed.
 bool writeFailed(const std::vector<TurnEffect>& now);

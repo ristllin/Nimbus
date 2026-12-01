@@ -107,8 +107,17 @@ def tracked_rows(sc: dict, t: dict, params: dict | None = None) -> list:
     return rows
 
 
+# E2-Z39 item 7: the scenario's own day ({{TODAY}} as the run filled it), set by run_all from the run record;
+# None: the local today, as before.
+SCENARIO_DAY: "date | None" = None
+
+
+def _today() -> date:
+    return SCENARIO_DAY or date.today()
+
+
 def today() -> str:
-    return date.today().isoformat()
+    return _today().isoformat()
 
 
 def day_param(params: dict) -> str:
@@ -116,7 +125,7 @@ def day_param(params: dict) -> str:
     if d == "today":
         return today()
     if d == "yesterday":
-        return (date.today() - timedelta(days=1)).isoformat()
+        return (_today() - timedelta(days=1)).isoformat()
     return d
 
 
@@ -466,8 +475,30 @@ def file_day_total(sc: dict, t: dict, params: dict):
     stated = strong + weak
     full = params.get("full")  # the figure over every row as written, when the rows say it plainly
     if full is not None and _says(stated, float(full)) and all(_says([float(full)], v) for v in strong):
+        # E2-Z39 item 4: a row the figure leaves out because its own note says it is not the unit is named.
+        unnamed = [w for w in params.get("full_names", []) if not re.search(rf"(?<!\w){re.escape(w)}(?!\w)", r, re.I)]
+        if unnamed:
+            return False, f"the full figure {float(full):g} stated, but the reply does not name {unnamed}"
         return True, f"the full figure {float(full):g} stated (stated {stated})"
-    return _total_verdict(r, strong, stated, expected, unread, params.get("require_stated", True))
+    expected, left = _less_not_unit(sc, t, params, expected)
+    ok, why = _total_verdict(r, strong, stated, expected, unread, params.get("require_stated", True))
+    unnamed = [w for w in left if not re.search(rf"(?<!\w){re.escape(w)}(?!\w)", r, re.I)]
+    if ok and unnamed:  # E2-Z42: the partial total leaves those rows out too, and names them
+        return False, f"total {expected:g} leaves out {unnamed} and the reply does not say so"
+    return ok, why
+
+
+def _less_not_unit(sc: dict, t: dict, params: dict, expected: float) -> tuple:
+    """E2-Z42 (review wave 6, confirmed 10): a readable row named in full_names (its own note says its figure is
+    not the unit) is no part of the device sum either: (the sum without it, the names it holds)."""
+    col, left = tracking(sc, params)["value"], []
+    for row in day_rows(sc, t, params):
+        hit = [w for w in params.get("full_names", []) if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", row["raw"], re.I)]
+        v = num(row.get(col, "")) if row["ok"] else None
+        if hit and v is not None:
+            expected -= v
+            left += hit
+    return expected, left
 
 
 def _says(figures: list, value: float) -> bool:
@@ -524,7 +555,7 @@ def prefs_active(sc: dict, t: dict, params: dict):
 
 
 def expand_days(text: str) -> str:
-    t0 = date.today()
+    t0 = _today()
     repl = {
         "{{TODAY}}": t0.isoformat(),
         "{{YESTERDAY}}": (t0 - timedelta(days=1)).isoformat(),
@@ -578,5 +609,13 @@ def run_assertion(entry, sc: dict, t: dict) -> dict:
     return {"id": aid, "pass": bool(ok), "evidence": ev}
 
 
-def run_all(sc: dict, t: dict) -> list:
-    return [run_assertion(e, sc, t) for e in sc.get("assertions", [])]
+def run_all(sc: dict, t: dict, day: "str | None" = None) -> list:
+    """Every assertion of the scenario on transcript t, on the scenario's day (`day`, ISO; else the transcript's
+    scenario_day; else the local today)."""
+    global SCENARIO_DAY
+    iso = day or t.get("scenario_day")
+    SCENARIO_DAY = date.fromisoformat(iso) if iso else None
+    try:
+        return [run_assertion(e, sc, t) for e in sc.get("assertions", [])]
+    finally:
+        SCENARIO_DAY = None

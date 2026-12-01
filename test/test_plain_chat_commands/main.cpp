@@ -1,0 +1,498 @@
+// test_plain_chat_commands - where each owner command goes on an engine-2 device (lane E2-CHAT,
+// nimbus/harness/plain/chat_commands.h). None reaches the model: every verb of the device's one
+// command table (nimbus::orch::kCommandVerbs) has a route, and a verb added to the table with no
+// route here fails the walk.
+#include <unity.h>
+
+#include <map>
+#include <string>
+
+#include "../support/tx_battery/mem_files.h"
+#include "nimbus/harness/plain/chat_commands.h"
+
+namespace plain = agent::plain;
+using R = plain::ChatCommandRoute;
+
+namespace {
+
+R routeOf(const std::string& text) { return plain::chatCommandRoute(nimbus::orch::parseCommand(text)); }
+
+struct Expect {
+  const char* verb;
+  R route;
+};
+// Every verb of the table and its route (a bare command).
+constexpr Expect kExpected[] = {
+    {"help", R::Shared},   {"start", R::Shared},   {"update", R::Shared},    {"loops", R::Shared},
+    {"loop", R::Shared},   {"compact", R::Compact}, {"skill", R::Shared},    {"fetch", R::Shared},
+    {"remind", R::Shared}, {"clear", R::Clear},     {"mcp", R::Shared},      {"play", R::Shared},
+    {"prefs", R::Shared},  {"usage", R::Shared},    {"budget", R::BudgetView}, {"model", R::Shared},
+    {"ota", R::Shared},
+};
+
+}  // namespace
+
+void setUp() {}
+void tearDown() {}
+
+static void test_every_verb_of_the_table_has_its_route() {
+  TEST_ASSERT_EQUAL(nimbus::orch::kCommandVerbCount, sizeof(kExpected) / sizeof(kExpected[0]));
+  for (const nimbus::orch::CommandVerb& v : nimbus::orch::kCommandVerbs) {
+    const Expect* e = nullptr;
+    for (const Expect& x : kExpected)
+      if (std::string(x.verb) == v.verb) e = &x;
+    TEST_ASSERT_NOT_NULL_MESSAGE(e, v.verb);   // a new verb needs its engine-2 route
+    const R r = routeOf(std::string("/") + v.verb);
+    TEST_ASSERT_TRUE_MESSAGE(r != R::Unknown, v.verb);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::chatCommandRouteSlug(e->route), plain::chatCommandRouteSlug(r), v.verb);
+  }
+}
+
+static void test_arguments_and_spellings() {
+  TEST_ASSERT_TRUE(routeOf("/budget anthropic 30") == R::Shared);   // a limit change: lane BUD's handler
+  TEST_ASSERT_TRUE(routeOf("/budget confirm") == R::Shared);
+  TEST_ASSERT_TRUE(routeOf("  /budget  ") == R::BudgetView);
+  TEST_ASSERT_TRUE(routeOf("/clear yes") == R::Clear);
+  TEST_ASSERT_TRUE(routeOf("/Compact@NimbusBot") == R::Compact);
+  TEST_ASSERT_TRUE(routeOf("/stop") == R::Unknown);     // not a command on either engine: "try /help"
+  TEST_ASSERT_TRUE(routeOf("/updates") == R::Unknown);  // exact verbs only
+  TEST_ASSERT_FALSE(nimbus::orch::parseCommand("clear the table").isCommand);   // plain text is a turn
+}
+
+
+// ---- /clear's generation file (lane E2-FIX2B, finding P7) ---------------------------------------
+namespace {
+
+// The card store with a read that answers nothing (a bad read, a refused allocation) and a listing
+// that may fail as well.
+struct FlakyFiles : txb::MemFiles {
+  bool refuseReads = false, refuseList = false;
+  bool readAt(const std::string& path, size_t offset, char* buf, size_t want, size_t& got) override {
+    got = 0;
+    if (refuseReads) return false;
+    return txb::MemFiles::readAt(path, offset, buf, want, got);
+  }
+  bool list(const std::string& dir, std::vector<std::string>& names) override {
+    names.clear();
+    if (refuseList) return false;
+    return txb::MemFiles::list(dir, names);
+  }
+};
+
+}  // namespace
+
+// Before: the number was rewritten in place and any failed read was generation 0, so a cut or one
+// bad read reopened the oldest conversation and the next /clear reused a number. Now: written whole
+// and renamed; a read that cannot tell is Unknown, never 0.
+static void test_the_generation_survives_a_cut_and_a_bad_read_is_never_zero() {
+  FlakyFiles f;
+  uint32_t g = 7;
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Absent, (int)plain::readGeneration(f, "web", g));   // never cleared
+  TEST_ASSERT_EQUAL(0u, g);
+  TEST_ASSERT_TRUE(plain::writeGeneration(f, "web", 3));
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", g));
+  TEST_ASSERT_EQUAL(3u, g);
+  // A cut inside the next write: the temp is torn, the number stays 3.
+  f.files["/mem/tx/web.gen.tmp"] = "";
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", g));
+  TEST_ASSERT_EQUAL(3u, g);
+  // A cut between the temp's write and its rename (the target already removed): the temp is whole.
+  f.files.erase("/mem/tx/web.gen");
+  f.files["/mem/tx/web.gen.tmp"] = "4\n";
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", g));
+  TEST_ASSERT_EQUAL(4u, g);
+  // A read that answers nothing is Unknown (the file is listed), never 0.
+  f.refuseReads = true;
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Unknown, (int)plain::readGeneration(f, "web", g));
+  f.refuseList = true;
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Unknown, (int)plain::readGeneration(f, "voice", g));   // no proof of absence
+  f.refuseReads = f.refuseList = false;
+  // An empty file (an older build's cut in place) is Unknown, not 0.
+  f.files["/mem/tx/tg.gen"] = "";
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Unknown, (int)plain::readGeneration(f, "tg", g));
+}
+
+// The neighbor: an older build's file ("1", no line end) still reads, and a write refused at the
+// rename leaves a whole temp that the next read takes.
+static void test_an_older_generation_file_reads_and_a_refused_rename_keeps_the_new_number() {
+  FlakyFiles f;
+  f.files["/mem/tx/web.gen"] = "1";
+  uint32_t g = 0;
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", g));
+  TEST_ASSERT_EQUAL(1u, g);
+  f.refuseRename = true;
+  TEST_ASSERT_FALSE(plain::writeGeneration(f, "web", 2));
+  f.refuseRename = false;
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", g));
+  TEST_ASSERT_EQUAL(2u, g);
+  f.files["/mem/tx/x.gen"] = "12abc";
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Unknown, (int)plain::readGeneration(f, "x", g));
+}
+
+// ---- lane E2-FIX3 (findings R2 and R4) ------------------------------------------------------------
+namespace {
+
+constexpr const char* kTmp = "/mem/tx/web.gen.tmp";
+constexpr const char* kMain = "/mem/tx/web.gen";
+
+// What a cut, an older build or a bad card can leave in each of the two files. nullptr: absent.
+constexpr const char* kTmpStates[] = {nullptr, "", "1", "12", "x\n", "9\n"};
+constexpr const char* kMainStates[] = {nullptr, "", "4", "4\n", "abc", "4x\n"};
+
+bool mainParses(const char* m) { return m && (std::string(m) == "4" || std::string(m) == "4\n"); }
+
+}  // namespace
+
+// Every pair of temp and main file a cut or an older build can leave: the next message is answered
+// (a number is read) unless the main file itself does not read as a number; then /clear moves the
+// chat to a number no transcript on the card holds, the number reads back, and the next message is
+// answered. Before: a torn temp beside an absent main file refused every message, and /clear too.
+static void test_every_torn_state_of_the_generation_files_lets_the_chat_go_on() {
+  for (const char* t : kTmpStates)
+    for (const char* m : kMainStates) {
+      FlakyFiles f;
+      if (t) f.files[kTmp] = t;
+      if (m) f.files[kMain] = m;
+      f.files["/mem/tx/web_c1/seg-00001.jsonl"] = "x\n";   // conversations already used
+      f.files["/mem/tx/web_c4/seg-00001.jsonl"] = "x\n";
+      f.files["/mem/tx/web_c5/seg-00001.jsonl"] = "x\n";
+      const std::string what = std::string("tmp=") + (t ? t : "(none)") + " main=" + (m ? m : "(none)");
+      uint32_t g = 77;
+      const plain::GenRead r = plain::readGeneration(f, "web", g);
+      const bool tmpWhole = t && std::string(t) == "9\n";
+      if (tmpWhole) {
+        TEST_ASSERT_EQUAL_MESSAGE((int)plain::GenRead::Value, (int)r, what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(9u, g, what.c_str());
+      } else if (mainParses(m)) {
+        TEST_ASSERT_EQUAL_MESSAGE((int)plain::GenRead::Value, (int)r, what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(4u, g, what.c_str());
+      } else if (!m) {
+        TEST_ASSERT_EQUAL_MESSAGE((int)plain::GenRead::Absent, (int)r, what.c_str());   // a chat never cleared
+        TEST_ASSERT_EQUAL_MESSAGE(0u, g, what.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(f.files.find(kTmp) == f.files.end(), what.c_str());   // the leftover is cleared
+      } else {
+        TEST_ASSERT_EQUAL_MESSAGE((int)plain::GenRead::Unknown, (int)r, what.c_str());   // the one "cannot tell"
+      }
+      // /clear: never a number a transcript holds, and above the number read.
+      uint32_t next = 0;
+      TEST_ASSERT_TRUE_MESSAGE(plain::freeGeneration(f, "web", r == plain::GenRead::Unknown ? 0 : g, next), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(next != 1 && next != 4 && next != 5, what.c_str());
+      if (r != plain::GenRead::Unknown) TEST_ASSERT_TRUE_MESSAGE(next > g, what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(plain::storeGeneration(f, "web", next), what.c_str());
+      uint32_t back = 0;
+      TEST_ASSERT_EQUAL_MESSAGE((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", back), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(next, back, what.c_str());
+    }
+}
+
+// A folder that cannot be listed cannot be ruled out: no number is handed out.
+static void test_a_folder_that_cannot_be_told_hands_out_no_number() {
+  FlakyFiles f;
+  f.refuseList = true;
+  uint32_t next = 0;
+  TEST_ASSERT_FALSE(plain::freeGeneration(f, "web", 2, next));
+  f.refuseList = false;
+  TEST_ASSERT_TRUE(plain::freeGeneration(f, "web", 2, next));
+  TEST_ASSERT_EQUAL(3u, next);
+}
+
+// R4: a /clear whose write the card refused did not happen: the card still holds the old number,
+// so the device keeps it too. Before: the device moved to the next number in RAM only, and after a
+// restart the same number was handed out again over the turns stored under it.
+static void test_a_refused_clear_write_keeps_the_number() {
+  FlakyFiles f;
+  TEST_ASSERT_TRUE(plain::writeGeneration(f, "web", 2));
+  f.refuseWholeWrites = true;
+  TEST_ASSERT_FALSE(plain::storeGeneration(f, "web", 3));
+  f.refuseWholeWrites = false;
+  uint32_t g = 0;
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", g));
+  TEST_ASSERT_EQUAL(2u, g);
+  // A torn temp (a cut inside the write) did not happen either.
+  f.files[kTmp] = "3";
+  f.refuseRename = true;
+  f.refuseWholeWrites = true;
+  TEST_ASSERT_FALSE(plain::storeGeneration(f, "web", 3));
+  f.refuseWholeWrites = false;
+  // A refused rename over a whole temp did happen: the temp is the number in force.
+  TEST_ASSERT_TRUE(plain::storeGeneration(f, "web", 3));
+  f.refuseRename = false;
+  TEST_ASSERT_EQUAL((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", g));
+  TEST_ASSERT_EQUAL(3u, g);
+}
+
+// Lane E2-FIX5, finding L1: the newest whole number always wins. Every state a refused or cut rename
+// can leave (the main file only; the whole temp only, after the card's rename removed the main file
+// and then refused; the whole temp beside an older main file), then the next /clear's temp write cut
+// at every length, or the next rename refused: the number read afterwards is the one in force before
+// or the new one, never a lower one. Before: the temp-only state lost its number (Absent, 0) when the
+// next temp write was cut, which would bring back the first conversation.
+namespace {
+struct CutFiles : FlakyFiles {
+  long cutAt = -1;   // the next whole write lands this many bytes, then the power is cut (false)
+  bool writeWhole(const std::string& path, const std::string& data) override {
+    if (cutAt < 0) return FlakyFiles::writeWhole(path, data);
+    files[path] = data.substr(0, (size_t)cutAt);
+    cutAt = -1;
+    return false;
+  }
+};
+}  // namespace
+
+static void test_the_newest_whole_generation_wins_after_any_cut_of_the_next_clear() {
+  struct Start {
+    const char* main;
+    const char* tmp;
+  };
+  const Start starts[] = {{"5\n", nullptr}, {nullptr, "5\n"}, {"4\n", "5\n"}};
+  for (const Start& st : starts)
+    for (long cut = -2; cut <= 2; ++cut) {   // -2: the rename refused; -1: no fault; 0..2: a cut write
+      CutFiles f;
+      if (st.main) f.files[kMain] = st.main;
+      if (st.tmp) f.files[kTmp] = st.tmp;
+      const std::string what = std::string("main=") + (st.main ? st.main : "-") + " tmp=" + (st.tmp ? st.tmp : "-") +
+                               " cut=" + std::to_string(cut);
+      uint32_t g = 0;
+      TEST_ASSERT_EQUAL_MESSAGE((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", g), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(5u, g, what.c_str());
+      f.cutAt = cut >= 0 ? cut : -1;
+      f.refuseRename = cut == -2;
+      const bool stored = plain::storeGeneration(f, "web", 6);
+      f.refuseRename = false;
+      uint32_t back = 0;
+      TEST_ASSERT_EQUAL_MESSAGE((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", back), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(stored ? 6u : 5u, back, what.c_str());
+      // And the /clear after that (no fault) moves on from there.
+      TEST_ASSERT_TRUE_MESSAGE(plain::storeGeneration(f, "web", back + 1), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE((int)plain::GenRead::Value, (int)plain::readGeneration(f, "web", g), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(back + 1, g, what.c_str());
+    }
+}
+
+// Lane E2-Z3 (G103): engine 1's nightly upkeep record ("dream", kept in /data/loops.json for the way back)
+// is hidden on engine 2: /loops, the web Loops tab and every /loop action pass it by as no routine.
+static void test_the_upkeep_routine_is_hidden_on_engine_2() {
+  TEST_ASSERT_TRUE(agent::plain::routineHidden("dream"));
+  TEST_ASSERT_FALSE(agent::plain::routineHidden("lp00ab12"));
+  TEST_ASSERT_FALSE(agent::plain::routineHidden(""));
+  TEST_ASSERT_FALSE(agent::plain::routineHidden("dreamy"));
+}
+
+// Lane E2-Z3 (G99): /remind answers in engine 1's words: the out-of-range sentence in place of the schedule
+// tool's terse error, and "Reminder set - in <span> I'll remind you: <note>  (cancel with /loop deny <id>)".
+static void test_remind_replies_are_engine_1s() {
+  TEST_ASSERT_EQUAL_STRING("that time is out of range - pick between 2 minutes and 7 days",
+                           agent::plain::remindErrorLine("when: 2 min to 7 days ahead").c_str());
+  TEST_ASSERT_EQUAL_STRING("text: empty", agent::plain::remindErrorLine("text: empty").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set - in 30 min I'll remind you: take the cake out  (cancel with /loop deny lp00ab12)",
+                           agent::plain::remindSetLine(1800, "take the cake out", "lp00ab12").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set - in 2h 5m I'll remind you: x  (cancel with /loop deny a)",
+                           agent::plain::remindSetLine(7500, "x", "a").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set - in 3h I'll remind you: x  (cancel with /loop deny a)",
+                           agent::plain::remindSetLine(10800, "x", "a").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set - in 2d I'll remind you: x  (cancel with /loop deny a)",
+                           agent::plain::remindSetLine(2 * 86400 + 60, "x", "a").c_str());
+}
+
+// Lane E2-FIX14 (D4), then E2-Z3 (G51): "/loop grants on" answers engine 1's line, true on engine 2 since
+// routines take the owner's connectors and may start sub-agents (plain_unattended.cpp, E2-P-CONN2); "off"
+// keeps engine 1's line. The web page's "Erase memory" says nothing was erased (engine 2 keeps no assistant
+// memory), never "Saved".
+static void test_the_grants_and_erase_memory_lines_are_true_on_engine_2() {
+  TEST_ASSERT_EQUAL_STRING("Routines may now use your connectors and start sub-agents.",
+                           agent::plain::routineGrantsLine(true));
+  TEST_ASSERT_EQUAL_STRING("Routines now only read, set their follow-up and reply.", agent::plain::routineGrantsLine(false));
+  const std::string mem = agent::plain::kNoAssistantMemoryLine;
+  TEST_ASSERT_TRUE(mem.find("nothing was erased") != std::string::npos);
+}
+
+namespace {
+// One person's three shelves each, in memory (a member's notes are not the owner's).
+class PerPersonNotes : public nimbus::orch::notes::NotesIo {
+ public:
+  std::map<std::string, std::string> files;
+  bool available(const std::string& person) override { return !person.empty(); }
+  bool read(const std::string& p, nimbus::orch::notes::Shelf s, std::string& out) override {
+    out = files[p + "/" + std::to_string((int)s)];
+    return true;
+  }
+  bool write(const std::string& p, nimbus::orch::notes::Shelf s, const std::string& b) override {
+    files[p + "/" + std::to_string((int)s)] = b;
+    return true;
+  }
+  nimbus::orch::notes::Caps caps(const std::string&) override { return nimbus::orch::notes::kOwnerCaps; }
+};
+bool held(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& who, const char* key) {
+  ArduinoJson::JsonDocument a;
+  a["op"] = "set";
+  a["key"] = key;
+  a["value"] = "something held";
+  return nb.keep(a.as<ArduinoJson::JsonObjectConst>(), who, nimbus::orch::notes::Origin::Tainted).success;
+}
+bool listed(const std::vector<plain::HeldRow>& rows, const std::string& id, const char* word) {
+  for (const auto& r : rows)
+    if (r.id == id) return r.text.find(word) != std::string::npos;
+  return false;
+}
+}  // namespace
+
+// E2-REP2: the Rules page lists members' held notes, and shows an answer as sent until the device has
+// applied it (the note leaves the list), keeping a refusal's reason on the row.
+static void test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did() {
+  PerPersonNotes io;
+  nimbus::orch::notes::Notebook nb(io);
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  const nimbus::orch::Principal member = nimbus::orch::principalForRole("2002", nimbus::orch::Role::User);
+  TEST_ASSERT_TRUE(held(nb, owner, "tea"));
+  TEST_ASSERT_TRUE(held(nb, member, "cake"));
+  plain::HeldNoteWeb web;
+  const std::vector<plain::HeldMember> members = {{"2002", "Ann"}};
+  auto rows = web.rows(nb, owner, members);
+  TEST_ASSERT_EQUAL(2, (int)rows.size());
+  TEST_ASSERT_TRUE(listed(rows, "note-p1", "set tea"));
+  TEST_ASSERT_TRUE(listed(rows, "note-2002/p1", "from Ann"));
+  // Answered on the page: still listed, and says only that the answer was sent.
+  TEST_ASSERT_TRUE(web.queue(true, "note-2002/p1"));
+  rows = web.rows(nb, owner, members);
+  TEST_ASSERT_TRUE(listed(rows, "note-2002/p1", "has not applied it yet"));
+  TEST_ASSERT_TRUE(web.pump(nb, owner).empty());
+  rows = web.rows(nb, owner, members);
+  TEST_ASSERT_EQUAL(1, (int)rows.size());   // applied: the member's note left the shelf
+  // A refused answer is returned (the owner is told); a denied one leaves the list.
+  TEST_ASSERT_TRUE(web.queue(true, "note-p9"));
+  TEST_ASSERT_EQUAL(1, (int)web.pump(nb, owner).size());
+  TEST_ASSERT_TRUE(web.queue(false, "note-p1"));
+  TEST_ASSERT_TRUE(web.pump(nb, owner).empty());
+  TEST_ASSERT_EQUAL(0, (int)web.rows(nb, owner, members).size());
+}
+
+// Lane E2-Z3 (G36): the owner sees the notes engine 2 keeps (the pinned ones that ride every request and
+// the unpinned shelf) in /prefs and on the Rules page, and removes one with "/prefs remove note <key>" or the
+// page's remove (queued, applied on the notes' only writer); the pinned block no longer holds it after.
+static void test_the_owner_lists_and_removes_his_notes() {
+  PerPersonNotes io;
+  nimbus::orch::notes::Notebook nb(io);
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  auto set = [&](const char* key, const char* value, bool pin) {
+    ArduinoJson::JsonDocument a;
+    a["op"] = "set";
+    a["key"] = key;
+    a["value"] = value;
+    a["pin"] = pin;
+    return nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success;
+  };
+  TEST_ASSERT_TRUE(set("tea", "green, no sugar", true));
+  TEST_ASSERT_TRUE(set("bike", "the blue one", false));
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("tea") != std::string::npos);
+  // /prefs lists both shelves and says how to remove one.
+  const std::string text = plain::ownerNotesText(nb, owner);
+  TEST_ASSERT_TRUE(text.find("tea: green, no sugar") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("bike: the blue one") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("/prefs remove note <key>") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("tea") < text.find("bike"));   // the pinned shelf first
+  // The Rules page: one active row per note.
+  plain::HeldNoteWeb web;
+  auto rows = web.noteRows(nb, owner);
+  TEST_ASSERT_EQUAL(2, (int)rows.size());
+  TEST_ASSERT_TRUE(listed(rows, "pin-tea", "green, no sugar"));
+  TEST_ASSERT_TRUE(listed(rows, "more-bike", "the blue one"));
+  TEST_ASSERT_TRUE(plain::HeldNoteWeb::isNoteRow("pin-tea") && plain::HeldNoteWeb::isNoteRow("more-bike"));
+  TEST_ASSERT_FALSE(plain::HeldNoteWeb::isNoteRow("note-p1"));
+  // /prefs remove note: the pinned block no longer holds it.
+  std::string reply;
+  TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note tea", reply));
+  TEST_ASSERT_TRUE_MESSAGE(reply.find("Removed") == 0, reply.c_str());
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("tea") == std::string::npos);
+  TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note tea", reply));
+  TEST_ASSERT_TRUE_MESSAGE(reply.find("Not changed") == 0, reply.c_str());
+  TEST_ASSERT_FALSE(plain::ownerNoteAnswer(nb, owner, "add always tea", reply));
+  // The page's remove: sent until the device applied it, then gone.
+  TEST_ASSERT_TRUE(web.queue(false, "more-bike"));
+  TEST_ASSERT_TRUE(listed(web.noteRows(nb, owner), "more-bike", "has not applied it yet"));
+  TEST_ASSERT_TRUE(web.pump(nb, owner).empty());
+  TEST_ASSERT_EQUAL(0, (int)web.noteRows(nb, owner).size());
+  std::vector<nimbus::orch::notes::Note> more;
+  TEST_ASSERT_TRUE(nb.unpinned(owner, more));
+  TEST_ASSERT_EQUAL(0, (int)more.size());
+  // Lane E2-Z11: the imported copy of a standing rule (rule-p<id>) belongs to the rules file. It is not
+  // listed as a removable note, and its removal is refused with the command that removes the rule.
+  {
+    ArduinoJson::JsonDocument a;
+    a["op"] = "set";
+    a["key"] = "rule-p3";
+    a["value"] = "never use em dashes";
+    a["kind"] = "rule";
+    a["pin"] = true;
+    TEST_ASSERT_TRUE(nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success);
+  }
+  TEST_ASSERT_TRUE(plain::ownerNotesText(nb, owner).find("rule-p3") == std::string::npos);
+  for (const auto& r : web.noteRows(nb, owner)) TEST_ASSERT_TRUE(r.id.find("rule-p3") == std::string::npos);
+  TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note rule-p3", reply));
+  TEST_ASSERT_EQUAL_STRING("Not changed: this note is your standing rule p3. Remove the rule with /prefs rm p3.",
+                           reply.c_str());
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("rule-p3") != std::string::npos);
+  TEST_ASSERT_TRUE(web.queue(false, "pin-rule-p3"));
+  TEST_ASSERT_EQUAL(1, (int)web.pump(nb, owner).size());   // the page's remove is refused too
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("rule-p3") != std::string::npos);
+  // A refused page remove stays on the row and is returned (the owner is told).
+  TEST_ASSERT_TRUE(web.queue(false, "pin-nosuch"));
+  TEST_ASSERT_EQUAL(1, (int)web.pump(nb, owner).size());
+}
+
+// Leftover a (E2-Z8): the owner edits one of his notes from the Rules page: queued, applied on the notes' writer,
+// the same key and pin with the new value.
+static void test_the_owner_edits_a_note_from_the_rules_page() {
+  PerPersonNotes io;
+  nimbus::orch::notes::Notebook nb(io);
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  ArduinoJson::JsonDocument a;
+  a["op"] = "set";
+  a["key"] = "tea";
+  a["value"] = "green, no sugar";
+  a["pin"] = true;
+  TEST_ASSERT_TRUE(nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success);
+  plain::HeldNoteWeb web;
+  auto rows = web.noteRows(nb, owner);
+  TEST_ASSERT_EQUAL_STRING("green, no sugar", rows[0].value.c_str());
+  TEST_ASSERT_TRUE(web.queue(false, "pin-tea", "black, one sugar"));
+  TEST_ASSERT_TRUE(web.pump(nb, owner).empty());
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("tea: black, one sugar") != std::string::npos);
+  TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("green") == std::string::npos);
+  std::string reply;
+  TEST_ASSERT_TRUE(plain::ownerNoteEdit(nb, owner, "nothing", "x", reply));
+  TEST_ASSERT_TRUE(reply.find("Not changed") == 0);
+}
+
+// E2-Z24 (review item 14): /compact staged for "web", then for the owner's chat: the owner's chat is staged too (not
+// told the web chat's summary is its own); the same chat twice is "already"; the pump takes them in order.
+static void test_a_second_chats_compact_waits_its_turn() {
+  plain::CompactQueue q;
+  TEST_ASSERT_TRUE(q.stage("web") == plain::CompactQueue::Stage::Staged);
+  TEST_ASSERT_TRUE(q.stage("1001") == plain::CompactQueue::Stage::Staged);
+  TEST_ASSERT_TRUE(q.stage("web") == plain::CompactQueue::Stage::Already);
+  TEST_ASSERT_EQUAL_STRING("web", q.take().c_str());
+  TEST_ASSERT_EQUAL_STRING("1001", q.take().c_str());
+  TEST_ASSERT_TRUE(q.empty());
+  for (size_t i = 0; i < plain::CompactQueue::kMax; ++i) TEST_ASSERT_TRUE(q.stage(std::to_string(i)) == plain::CompactQueue::Stage::Staged);
+  TEST_ASSERT_TRUE(q.stage("one more") == plain::CompactQueue::Stage::Full);
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_every_verb_of_the_table_has_its_route);
+  RUN_TEST(test_arguments_and_spellings);
+  RUN_TEST(test_the_generation_survives_a_cut_and_a_bad_read_is_never_zero);
+  RUN_TEST(test_an_older_generation_file_reads_and_a_refused_rename_keeps_the_new_number);
+  RUN_TEST(test_every_torn_state_of_the_generation_files_lets_the_chat_go_on);
+  RUN_TEST(test_a_folder_that_cannot_be_told_hands_out_no_number);
+  RUN_TEST(test_a_refused_clear_write_keeps_the_number);
+  RUN_TEST(test_the_newest_whole_generation_wins_after_any_cut_of_the_next_clear);
+  RUN_TEST(test_the_grants_and_erase_memory_lines_are_true_on_engine_2);
+  RUN_TEST(test_remind_replies_are_engine_1s);
+  RUN_TEST(test_the_upkeep_routine_is_hidden_on_engine_2);
+  RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
+  RUN_TEST(test_the_owner_lists_and_removes_his_notes);
+  RUN_TEST(test_the_owner_edits_a_note_from_the_rules_page);
+  RUN_TEST(test_a_second_chats_compact_waits_its_turn);
+  return UNITY_END();
+}

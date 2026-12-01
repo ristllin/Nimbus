@@ -729,10 +729,12 @@ void keepFileId(const std::string& chatKey, const std::string& ref, const std::s
     return;
   }
   auto& v = fileRefs();
-  if (v.size() >= kMaxFileRefs) {   // the bound: the longest unused one goes
-    auto oldest = std::max_element(v.begin(), v.end(), [nowMs](const FileRef& a, const FileRef& b) {
-      return nowMs - a.usedMs < nowMs - b.usedMs;
-    });
+  if (v.size() >= kMaxChatFileRefs) {   // the bound: this chat's longest unused goes first, else the longest unused
+    const auto older = [nowMs](const FileRef& a, const FileRef& b) { return nowMs - a.usedMs < nowMs - b.usedMs; };
+    auto oldest = v.end();
+    for (auto it = v.begin(); it != v.end(); ++it)
+      if (it->chat == chatKey.c_str() && (oldest == v.end() || older(*oldest, *it))) oldest = it;
+    if (oldest == v.end()) oldest = std::max_element(v.begin(), v.end(), older);
     queueDelete(oldest->id);
     v.erase(oldest);
   }
@@ -773,6 +775,26 @@ bool keptUploadsDue(uint32_t nowMs) {
 }
 
 int tendKeptUploads(uint32_t nowMs) { return imageparts::expireKept(nowMs); }
+
+int uploadTurnPhotos(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs) { return imageparts::antUploadImages(pd, imgs); }
+
+bool uploadsPhotosFor(const std::string& provider, bool routed) { return provider == "anthropic" && !routed; }
+
+std::string photoFileId(const std::string& chatKey, nimbus::orch::TurnImages* arriving, const std::string& ref,
+                        const std::function<int(nimbus::orch::TurnImages&)>& upload, uint32_t nowMs) {
+  const auto holds = [&ref](const nimbus::orch::TurnImage& it) { return it.bytes && it.len && "p" + it.ref == ref; };
+  if (arriving && upload && arriving->uploadOnce && !arriving->uploadTried &&
+      std::any_of(arriving->items.begin(), arriving->items.end(), holds)) {
+    arriving->uploadTried = true;
+    upload(*arriving);
+    for (nimbus::orch::TurnImage& it : arriving->items) {
+      if (it.fileId.empty() || it.fileHost != "anthropic") continue;
+      imageparts::keepFileId(chatKey, "p" + it.ref, it.fileId, nowMs);
+      it.fileId.clear();   // the kept list owns the id (its deletion included)
+    }
+  }
+  return imageparts::heldFileId(chatKey, ref, nowMs);
+}
 
 }  // namespace providers
 }  // namespace agent

@@ -70,6 +70,9 @@ struct SpendCeiling {
 
   // Whether the overall ceiling applies at all (see providerCaps).
   bool active() const { return ownerSet ? limitMicro > 0 : !providerCaps; }
+  // Lane E2-Z41 (review wave 6, finding 8): the ceiling in force: limitMicro while it applies, 0 when it is off
+  // (provider limits set and no overall ceiling chosen), so a turn's spend cap reads no inactive default.
+  uint64_t inForceMicro() const { return active() ? limitMicro : 0; }
   // The cap table changed: whether provider limits are set (re-decides the freeze).
   bool setProviderCaps(bool on);
 

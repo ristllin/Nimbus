@@ -83,6 +83,12 @@ def pytest_configure(config: "pytest.Config") -> None:
         ("connectors", "live provider-connector E2E lifecycle; gated + agent + net"),
         ("qa", "comprehensive pre-OTA connector + follow-up QA (recorded + judged); gated"),
         ("destructive", "factory-resets the board; runs only with -m destructive --allow-hardware"),
+        (
+            "engine1_only",
+            "drives a seam only the earlier engine has (HISTV2, TOOLS?, AIDREAD, DREAM, or an engine-1 store or "
+            "wording; the marker's argument says which); skipped on engine 2",
+        ),
+        ("engine2_only", "the engine-2 version of a leg (lane E2-Z19, G64); skipped on engine 1"),
     ):
         config.addinivalue_line("markers", f"{name}: {desc}")
     # One wedge sentinel per session, reachable from the runtest hooks below.
@@ -130,6 +136,13 @@ def pytest_addoption(parser: "pytest.Parser") -> None:
         "`-m manual`",
     )
     g.addoption(
+        "--engine",
+        action="store",
+        default=None,
+        help="E2-Z8 G64: the image's engine (1 or 2; default env NIMBUS_ENGINE, else 2 when --flash-env ends "
+        "in -e2, else 1); engine1_only legs are a reasoned skip on engine 2",
+    )
+    g.addoption(
         "--no-wedge-recovery",
         action="store_true",
         default=False,
@@ -143,12 +156,44 @@ def pytest_collection_modifyitems(config: "pytest.Config", items) -> None:
     """Attach a LOUD, REASONED skip to every hardware test when --allow-hardware
     is absent. This keeps ``--collect-only`` clean on a device-less box while making
     the skip explicit - never a silent green pass."""
+    _skip_engine1_only(config, items)
     if config.getoption("--allow-hardware"):
         return
     skip_gate = pytest.mark.skip(reason=GATE_REASON)
     for item in items:
         if any(item.get_closest_marker(m) for m in HARDWARE_MARKERS):
             item.add_marker(skip_gate)
+
+
+def image_engine(config: "pytest.Config") -> str:
+    """The engine of the image under test (E2-Z8, G64): --engine, else NIMBUS_ENGINE, else the flash env's name."""
+    # NIMBUS_HIL_ENGINE is the name run_gate.py's hardware battery exports (lane E2-Z4); either works.
+    given = (
+        config.getoption("--engine") or os.environ.get("NIMBUS_ENGINE", "") or os.environ.get("NIMBUS_HIL_ENGINE", "")
+    )
+    if given:
+        return str(given).strip()
+    env = config.getoption("--flash-env") or ""
+    return "2" if env.endswith("-e2") else "1"
+
+
+ENGINE1_ONLY_DEFAULT = (
+    "this leg drives a seam engine 2 does not have (HISTV2, TOOLS?, AIDREAD or DREAM); engine 2's own seams "
+    "are COMPACT, CTX? and E2STATE?"
+)
+
+
+def _skip_engine1_only(config: "pytest.Config", items) -> None:
+    """On engine 2 an engine1_only leg skips with its own reason (the marker's argument, lane E2-Z19);
+    on engine 1 an engine2_only leg (an engine-2 version) skips."""
+    engine2 = image_engine(config) == "2"
+    for item in items:
+        m = item.get_closest_marker("engine1_only")
+        if engine2 and m:
+            why = m.args[0] if m.args else ENGINE1_ONLY_DEFAULT
+            item.add_marker(pytest.mark.skip(reason=f"engine1_only: {why}"))
+        if not engine2 and item.get_closest_marker("engine2_only"):
+            item.add_marker(pytest.mark.skip(reason="engine2_only: the engine-2 version of this leg (--engine 2)"))
 
 
 def _is_hardware_item(item) -> bool:

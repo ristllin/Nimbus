@@ -22,6 +22,11 @@
 namespace nimbus::heapwatch {
 
 void install();
+#ifdef NIMBUS_TEST
+// Lane E2-Z22 (test builds): the call stacks of the last large (>= 4 KB) failed allocations, one line each
+// ("ALLOCBT n=<k> size=<B> caps=<x> task=<name> pcs=0x.. 0x.."), for the console's ALLOCBT?.
+void printAllocBacktraces();
+#endif
 void pump(uint32_t nowMs);
 
 // Failed allocations (any task) since boot. Exact: the hook counts every one, the

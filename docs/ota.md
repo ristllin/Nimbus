@@ -34,6 +34,7 @@ flowchart TD
 ```
 
 ## Trust model
+<!-- pack: exclude -->
 
 - **Signature** (the real gate): CI signs, per variant, the canonical message
   `nimbus-ota-v2\n<version>\n<type>\n<sha256-hex>\n` with ECDSA P-256. The
@@ -59,6 +60,7 @@ flowchart TD
   sign fixtures. Never flash `env:test` on a production unit.
 
 ## Typed manifests (v2)
+<!-- pack: exclude -->
 
 The manifest is **typed**: `schema: 2`, and each entry in `variants` is keyed on
 the device **type**, not the build tag. The four types are frozen:
@@ -104,6 +106,7 @@ The repo-layout decision (reuse `nimbus-fw-releases`, one manifest per release) 
 recorded in [`adr/0001-ota-releases-repo.md`](adr/0001-ota-releases-repo.md).
 
 ## Cutting a release
+<!-- pack: exclude -->
 
 Publishing a signed release (version bump and tag, the CI signing step, CI
 secrets, token and key rotation) is an operator task covered by the
@@ -111,6 +114,7 @@ maintainer-internal runbook. The sections below describe what a device does with
 a release once it is published.
 
 ## Release notes line
+<!-- pack: exclude -->
 
 Every OTA release carries one plain line for the people who own the devices, in
 `docs/release-notes/<tag>.txt` (a release candidate `vX.Y.Z-rcN` may use
@@ -131,6 +135,7 @@ one), in `run_gate.py`, and in the `tools/release_gate` tests on every push, so 
 version bump in `include/version.h` without its line fails CI before anyone tags it.
 
 ## The owner-regression gate
+<!-- pack: exclude -->
 
 Every owner-visible failure since 28 Oct 2026 is a row in
 `coverage/OWNER-ISSUES-REGISTER.md` with a deterministic guard
@@ -145,6 +150,7 @@ step), and its self-test runs in the `tools/release_gate` tests on every push, s
 register row that names a test which does not exist fails CI the day it is written.
 
 ## Release tags: firmware and Virtual Nimbus image
+<!-- pack: exclude -->
 
 One release workflow serves two channels, and the tag that is pushed picks the channel.
 They are controlled separately: a Virtual Nimbus image can ship without a firmware OTA
@@ -173,6 +179,21 @@ release, and no release moves running Virtual Nimbus instances by itself.
 - The tag gate is `tools/release_gate/tag_shape.py`. `python3 -m pytest
   tools/release_gate` tests it and checks that every release job runs only on its
   channel.
+- **One table names what a release builds.** `tools/release/variants.json` lists each
+  device type, the build that makes its image, the image's name and whether it gets a
+  web-flash image, plus the releases repository. The release workflow reads every list
+  from it (`tools/release/publish_candidate.py plan`) and names no variant itself; the
+  config-to-image gate (`tools/release_gate/check_config_mapping.py`) fails a workflow
+  that does. A run from any repository but the source repository is refused when the
+  table still names the public releases repository, so a test run on a fork can never
+  publish where devices download from.
+- **A candidate tag.** When a firmware tag equals the table's `candidate.tag`, the
+  release builds only the candidate's variants (each a device type and the build that
+  makes it, for example the engine-2 build of one board) and runs every gate on them.
+  It publishes them as a pre-release, which never becomes the latest release, with no
+  `manifest.json` and no web-flash images, and attaches `manifest-candidate.json` to the
+  current latest full release (below). Every other tag releases every variant of the
+  table. The Virtual Nimbus image for the tag is still built and pushed.
 - **Every OTA release keeps its ELF files.** A device's crash report can only be
   decoded against the exact ELF that built its image, so the release job stores each
   variant's `firmware.elf` (compressed, with an `elf-sha256.txt` record) as a CI
@@ -284,6 +305,17 @@ is ignored and the stable manifest decides. A missing or unreadable channel file
 or any other text in it, means the stable channel. Firmware before this change
 reads neither file, so only devices switched on take a candidate.
 
+A candidate is published by a candidate tag (see "Release tags" above).
+`manifest-candidate.json` is attached to the latest full release, next to its
+`manifest.json`, which is left byte for byte as it was. Each variant URL in it points
+at the candidate's own pre-release. The release refuses a candidate that is not newer
+than that latest release by the device's version order (a difference only in a
+suffix such as `-rc1` counts as the same version), a latest release without a
+`manifest.json`, a device type the table does not ship, a build for another board, and
+an image that does not fit the update slot. A candidate goes dark when the next
+stable release becomes the latest: that release carries no candidate file until a new
+candidate is attached to it.
+
 ### Switching the channel
 
 The owner switches the channel without a cable, from Telegram or the web API.
@@ -366,6 +398,20 @@ refuses rather than risk running out of memory during the TLS download and flash
 write. To update a Notifier-mode device, reflash it over USB or switch it to
 Orchestrator mode first.
 
+## Going back to the released engine
+
+On the new engine, `/update back` from the owner's chat is the way back to the stable release
+of the released engine (v5.2.0). The device first moves to the stable channel, so it reads only
+the stable release. `/update back` checks it and names it; when the check is still running it
+says so, and you send `/update back` again a minute later. `/update back yes` installs it, as a
+normal install does: the battery check applies, and the device restarts on the older release
+in about two minutes.
+
+What stays: files, your standing rules and the conversation stay on the device, and the
+released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and
+facts and the unpinned shelf) are kept on the device too, but the released engine does not read
+them. Going forward again later finds them as they were.
+
 ## Rollback
 
 Before the flip the device arms `otaPend/otaBoots/otaPrev` in NVS and reads them
@@ -424,6 +470,7 @@ easy to read amid ordinary log output.
   notifier-debug builds keep their own Serial readers.
 
 ## Testing
+<!-- pack: exclude -->
 
 - Host: `pio test -e native -f test_ota_logic` (version/manifest/policy core +
   the signed-message golden, cross-checked against `tools/make_manifest.py

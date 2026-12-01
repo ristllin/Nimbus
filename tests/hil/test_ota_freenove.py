@@ -10,6 +10,7 @@ Run it on a Freenove with: pytest tests/hil/test_ota_freenove.py -m net --allow-
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,9 @@ from test_ota import (  # noqa: F401 - pytest collects the imported tests and fi
 
 pytestmark = [pytest.mark.net]
 
-FW_BIN = Path(__file__).resolve().parents[2] / ".pio" / "build" / "test-cyd" / "firmware.bin"
+# NIMBUS_HIL_ENGINE=2: the engine-2 test console, env test-cyd-e2 (lane E2-Z4); OTA variant test-cyd.
+HIL_ENV = "test-cyd-e2" if os.environ.get("NIMBUS_HIL_ENGINE") == "2" else "test-cyd"
+FW_BIN = Path(__file__).resolve().parents[2] / ".pio" / "build" / HIL_ENV / "firmware.bin"
 
 
 @pytest.fixture
@@ -35,4 +38,4 @@ def ota_board(device):
     status = device.cmd("STATUS", "STATUS ", timeout=5.0)
     if "board=freenove_s3" not in status:
         pytest.skip(f"this suite is for a Freenove board; STATUS says: {status[-40:]}")
-    return {"fw_bin": FW_BIN, "variant": "test-cyd", "env": "test-cyd"}
+    return {"fw_bin": FW_BIN, "variant": "test-cyd", "env": HIL_ENV}

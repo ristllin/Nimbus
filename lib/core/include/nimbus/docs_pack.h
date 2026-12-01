@@ -59,5 +59,11 @@ std::string snippet(const DocSection& s, const std::string& query);
 // or ids containing the heading part), comma-separated; empty when none.
 std::string nearMisses(const std::string& id, size_t max);
 
+#if defined(NIMBUS_DOCS_SWITCHABLE)
+// The hosted daemon only (lane E2-Z9): the pack every call above reads from now on (engine 2's, when the
+// instance runs engine 2). Call before any other thread reads the pack.
+void usePack(const DocSection* sections, size_t sectionCount, const DocFile* files, size_t fileCount);
+#endif
+
 }  // namespace docs
 }  // namespace nimbus

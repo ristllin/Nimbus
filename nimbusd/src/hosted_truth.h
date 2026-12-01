@@ -101,8 +101,9 @@ class HostedTruth : public nimbus::orch::truth::Binding {
     save();
   }
 
-  // The probe over the instance's transport for a head on `host`; empty when there is no
-  // transport or no key (the check then counts the turn and stays receipt-only for it).
+  // The probe over the instance's transport for a head on `host` (the provider slug the probe wire
+  // names, truth::probeWire: "anthropic"); empty when there is no transport or no key (the check
+  // then counts the turn and stays receipt-only for it).
   nimbus::orch::truth::ProbeFn probeFor(const std::string& host) {
     std::string key = deps_.key ? deps_.key(host) : std::string();
     if (!deps_.http || key.empty() || !nimbus::orch::truth::probeWire(host.c_str())) return {};
@@ -110,6 +111,10 @@ class HostedTruth : public nimbus::orch::truth::Binding {
   }
 
   const nimbus::orch::truth::State& state() const { return state_; }
+  // Lane E2-Z9 (G35): engine 2's binding keeps the same state in RAM (ChatBindingDeps::truthState) and saves it
+  // after a turn changed it.
+  nimbus::orch::truth::State& mutableState() { return state_; }
+  void persist() { save(); }
   const std::string& statePath() const { return path_; }
 
  private:

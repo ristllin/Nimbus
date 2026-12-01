@@ -93,7 +93,8 @@ const ActionRuleRow* actionRuleTable(size_t& count);
 // The key a tool call stands for: its name, or a narrower key when an argument
 // changes what the call does (memory.config update, models.list refresh,
 // device.selftest audible, prefs.edit changes, a message or file sent to a chat
-// other than the caller's own).
+// other than the caller's own). Engine 2's names (schedule, note, speak, agent_*, skill_*) read as engine 1's
+// rows by tool family (E2-Z7 G08); the device and the hosted daemon share this mapping.
 std::string toolActionKey(const std::string& name, ArduinoJson::JsonObjectConst args,
                           const ActionCaller& c);
 

@@ -18,8 +18,10 @@
 #include "webui.h"
 
 #include <algorithm>   // std::min (heapMin vs the low-water mark)
+#include "nimbus/orch/e2_settings_rows.h"   // engine 2's settings rows (E2-Z16: shared with nimbusd)
 #include "nimbus/orch/health_rows.h"   // parksJson: the park in /api/orch
 #include "nimbus/orch/connectors_wire.h"   // /api/test/connwire grid seam
+#include "nimbus/orch/mcp_alias.h"        // E2-Z17 G64: /api/test/astool reads engine 1's names on engine 2
 
 #include "version.h"  // NIMBUS_FW_VERSION/BUILD -> /api/state fw/build
 #include "wifi_portal.h"
@@ -82,8 +84,13 @@
 #include "../sys/crash_report.h"        // /api/state boot object (reset reason, crash summary)
 #include "../agent/health.h"            // /api/health - device self-diagnosis (P5)
 #include "../agent/fs_atomic.h"         // flashMounted - /api/state fsMounted
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: the dream turn and the old skill store (tools/engine/guard_files.txt)
 #include "../agent/dream_subsystem.h"   // the last night - /api/state dream
+#endif
 #include "../agent/degraded_device.h"   // lane DEGRADE: /api/state degraded
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "web_engine2.h"               // lane E2-P-SURF: the turn inspector, the turn log
+#endif
 #include "../agent/spend_ceiling_store.h"   // lane DEF: the monthly spend ceiling (state + setting)
 #include "nimbus/orch/budget_command.h"      // lane BUD: runsWhilePaused (the paused web chat)
 #include "../agent/budget_command.h"         // lane BUD: the /budget changes the Usage page lists
@@ -115,7 +122,10 @@
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
 #include "web_memory.h"
 #include "web_files.h"                   // E1: /api/files* artifact-store routes
-#include "web_skills.h"
+#include "web_skills.h"                  // the Skills page routes (both engines since lane E2-P-SKILL)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/harness/plain/chat_commands.h"   // E2-FIX14: kNoAssistantMemoryLine
+#endif
 #include "web_prefs.h"   // lane J: the standing-rules routes                  // P2: /api/skills* dynamic-skill CRUD
 #include "errlog_routes.h"               // CUM-401: /api/errlog via the deferred-route registry
 #include "../agent/files_subsystem.h"      // E1: files::stats for /api/state
@@ -752,6 +762,7 @@ static void buildState(String& out) {
   // Whether that file area is mounted at all (settings, routines and the dream state
   // live there): a bench run reads it before and after a DREAM drill.
   d["fsMounted"]  = fsUp && agent::flashMounted();
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   {
     const agent::dream::Status ds = agent::dream::status();   // the last night this boot
     JsonObject dj = d["dream"].to<JsonObject>();
@@ -765,6 +776,7 @@ static void buildState(String& out) {
       dj["stateWhy"] = (const char*)ds.stateWhy;
     }
   }
+#endif
   bool cardBusy = false;
   const CardFacts card = readCardFacts(cardBusy);
   d["cardBusy"]   = cardBusy;   // true: the card figures below are the last ones read
@@ -1371,6 +1383,36 @@ static void buildOrchState(String& out) {
   // status line (the PdfRoute slugs in connectors_wire.h).
   d["pdfRoute"] = agent::connectors::pdfRouteSlug();
   d["orchTrace"] = agent::store::orchTrace();   // glass-box trace capture (A4)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-P-SURF: the settings engine 2 does not read; the page hides each and says so in one line
+  // ([control id, the line, how many label and hint rows above it go too]).
+  d["engine"] = 2;
+  {
+    JsonArray inert = d["inert"].to<JsonArray>();
+    auto add = [&](const char* id, const char* line, int up) {
+      JsonArray a = inert.add<JsonArray>();
+      a.add(id); a.add(line); a.add(up);
+    };
+    // Fail-over, both fallback orders, the connectors and the sandbox switch (OpenAI head) act on the new
+    // engine since E2-P-FO and E2-P-CONN2, so none is hidden.
+    add("orchTrace", "The new engine always keeps the record of each turn; this switch does nothing there.", 0);
+    // E2-Z8 G12 (ruling 130 item 5): engine 1's loop and compaction controls, each naming what replaces it.
+    add("orchLoop", "The new engine always uses its tools; Max rounds below bounds a turn.", 0);
+    add("loopDeadline", "Not used by the new engine: Hard time limit below bounds a turn.", 1);
+    add("compactKB", "Not used by the new engine: it compacts by the model's window, keeping Recent part below.", 2);
+    add("compactEff", "", 0);
+    // Leftover a (E2-Z8, G83): the Memory page's earlier-engine panels engine 2 does not use; the earlier
+    // memories themselves stay listed (search scope memories reads them, memory.edit changes them).
+    add("scratchview", "The new engine keeps no scratchpad: its notes are on the Rules page.", 2);
+    add("cfg_rc", "Not used by the new engine: it searches these memories when a message needs them.", 1);
+  }
+  {
+    // E2-Z8 G12: engine 2's own settings ([field, label, min, max, value]; the page draws one input each).
+    namespace tx = nimbus::orch::tx;
+    const tx::EngineSettings e = agent::store::e2Settings();
+    nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e);   // the same rows the hosted daemon sends (E2-Z16)
+  }
+#endif
   d["ttsOn"]    = agent::store::ttsEnabled();   // "Voice replies" toggle (P2.5)
   d["tgLive"]   = agent::telegram::enabled();   // poll task actually running with a
                                                 // token (false + hasTg => reboot needed)
@@ -1815,7 +1857,12 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
 
   // directive + memory + telegram + tts
   if (n == "sysPrompt") { agent::store::setSysPrompt(v); cfgDirty = true; return true; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-FIX14: engine 2 keeps no assistant memory to erase; the page says so instead of "Saved".
+  if (n == "clearMem")  { if (v == "1") err = agent::plain::kNoAssistantMemoryLine; return true; }
+#else
   if (n == "clearMem")  { if (v == "1") agent::orchestrator::requestMemoryClear(); return true; }
+#endif
   if (n == "tgToken")   {
     if (v.length() && agent::store::setTelegramToken(v)) {
       // Verify-on-save (owner: "first run a tiny verification"): reset the verdict and
@@ -1851,6 +1898,13 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   if (n == "orchTrace")    { agent::store::setOrchTrace(v == "1" || v == "true"); return true; }
   if (n == "ttsOn")        { agent::store::setTtsEnabled(v == "1" || v == "true"); return true; }
   if (n == "loopRounds")   { agent::store::setOrchLoopRounds(v.toInt()); return true; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-Z8 G12: engine 2's own settings (tx::kSetting*), clamped; read by the next turn and compaction.
+  if (n.startsWith("e2_")) {
+    if (!agent::store::setE2Setting(n, (int32_t)v.toInt())) err = "That setting could not be saved. Try again.";
+    return true;
+  }
+#endif
   // Lane DEF: the monthly spend ceiling in cents (1 to 100,000 USD; under 1 USD is
   // refused, over the top is held there), or "off" (lane DEF2: the owner's provider limits
   // alone apply). A write that did not land reports to the persist ledger, so the route
@@ -2357,7 +2411,11 @@ void beginWeb(const WebConfig& wc) {
     }
     String out; serializeJson(d, out);
     agent::loops::stageWebMutation(out);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // E2-FIX5: staged, applied by tg_poll's next tick
+    r->send(200, "application/json", "{\"ok\":true,\"queued\":true}");
+#else
     r->send(200, "application/json", "{\"ok\":true}");
+#endif
   });
 
   // --- Wake-ups (CUM-27; the Once-loop view, contract shared with lane N1) ---
@@ -2729,6 +2787,9 @@ void beginWeb(const WebConfig& wc) {
   // can be tens of KB - same rule as the usage history below).
   s_server.on("/api/lastturn", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    return nimbus::net::e2web::lastTurn(r);   // engine 2: the request rendered again from the stored turn
+#endif
     size_t len = 0;
     char* raw = agent::orchestrator::lastTurnDebugPs(len);
     if (!raw) { r->send(404, "text/plain", "no turn has run yet"); return; }
@@ -2752,6 +2813,9 @@ void beginWeb(const WebConfig& wc) {
   // chat can be honest instead of showing a blank panel.
   s_server.on("/api/trace", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    return nimbus::net::e2web::trace(r);   // engine 2: the turn log of the stored turn
+#endif
     agent::memory::WebLock card;   // the trace file is on the card: tried (web_guard.h)
     if (!card) return admission::sendCardBusy(r);
     if (!r->hasParam("turn")) { r->send(400, "text/plain", "turn required"); return; }
@@ -3174,7 +3238,7 @@ void beginWeb(const WebConfig& wc) {
     // and a provider stuck low-memory-"deferred" had no manual way back (CUM-451).
     // They are already in kRetryProv and provider_verify handles them, so accept them.
     if (p != "openai" && p != "anthropic" && p != "mistral" && p != "cumulo" &&
-        p != "zai" && p != "telegram" && p != "tavily") {
+        p != "zai" && p != "telegram" && p != "tavily" && p != "custom") {   // custom: E2-R8a
       r->send(400, "application/json", "{\"error\":\"unknown provider\"}");
       return;
     }
@@ -3293,8 +3357,13 @@ void beginWeb(const WebConfig& wc) {
     if (!s_wc.chatSend) { r->send(501, "application/json", "{\"error\":\"unsupported\"}"); return; }
     const String turn = s_wc.chatSend(text);
     if (!turn.length()) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // E2-FIX5: before the turn task's queue opens, nothing is busy
+      r->send(503, "application/json",
+              agent::chatRefusalJson(agent::telegram::inboxOpen() ? agent::ChatRefusal::Busy : agent::ChatRefusal::Starting));
+#else
       r->send(503, "application/json",
               "{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}");
+#endif
       return;
     }
     // CUM-482: the client polls GET /api/chat?turn=<turn> for THIS message's reply.
@@ -3359,6 +3428,16 @@ void beginWeb(const WebConfig& wc) {
       return;
     }
     if (!s_wc.sdReset) { r->send(501, "application/json", "{\"error\":\"unsupported\"}"); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-Z17 (B2): the erase runs later on the main loop and refuses while the card that holds the store is not
+    // answering; say so now, never "rebooting" for an erase that will not run.
+    if (agent::memory::eraseWouldRefuse()) {
+      r->send(409, "application/json",
+              "{\"error\":\"The memory card is not answering, so Erase Storage cannot run and nothing was erased. "
+              "Reseat or replace the card, restart, then try again.\"}");
+      return;
+    }
+#endif
     r->send(200, "application/json", "{\"ok\":true,\"rebooting\":true}");
     s_wc.sdReset();
   });
@@ -4164,7 +4243,15 @@ void beginWeb(const WebConfig& wc) {
     if (authBlocked(r)) return;
     String chat = r->hasParam("chat", true) ? r->getParam("chat", true)->value() : "";
     if (!chat.length()) { r->send(400, "application/json", "{\"error\":\"need chat\"}"); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // G64 (E2-Z8): engine 2's staged /compact (FoldSlot): 202 only when it was staged; 409 says why not.
+    if (!agent::orchestrator::stageManualFold(chat.c_str())) {
+      r->send(409, "application/json", "{\"ok\":false,\"error\":\"not staged: one waits already\"}");
+      return;
+    }
+#else
     agent::orchestrator::stageManualFold(chat.c_str());
+#endif
     r->send(202, "application/json", "{\"ok\":true}");
   });
   // Act as a given chat against the real tool surface. The point of this seam is
@@ -4187,7 +4274,18 @@ void beginWeb(const WebConfig& wc) {
     agent::orchestrator::tenantQuotaOf(id, q);
     const nimbus::orch::Principal who =
         nimbus::orch::principalForRole(id, agent::orchestrator::roleOfChat(chat), q);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-Z17 (G64): engine 1's tool names as the LAN /mcp reads them (the alias layer), so a leg that names
+    // files.read or memory.write reaches the engine-2 tool or hears that the name is not on this engine.
+    bool listing = false;
+    std::string resp;
+    if (!nimbus::orch::mcpLocalAnswer(std::string(body.c_str()), nimbus::orch::McpLocal{}, resp)) {
+      const std::string req = nimbus::orch::mcpAliasRequest(std::string(body.c_str()), listing);
+      resp = nimbus::orch::mcpAliasResponse(agent::memory::handleMcp(req, who), listing);
+    }
+#else
     std::string resp = agent::memory::handleMcp(std::string(body.c_str()), who);
+#endif
     AsyncWebServerResponse* res = r->beginResponse(200, "application/json", resp.c_str());
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
@@ -4200,6 +4298,11 @@ void beginWeb(const WebConfig& wc) {
   // prism CRITICAL namespace-scoping check - a miss).
   s_server.on("/api/test/resultput", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-Z17 (G64): engine 2 keeps a tool's whole result in its transcript (view r<q>), not in the results ring.
+    r->send(501, "application/json", "{\"error\":\"engine 1 only: engine 2 keeps results in the transcript (view)\"}");
+    return;
+#endif
     String chat = r->hasParam("chat", true) ? r->getParam("chat", true)->value() : "";
     String text = r->hasParam("text", true) ? r->getParam("text", true)->value() : "";
     if (!chat.length() || !text.length()) {
@@ -4229,6 +4332,11 @@ void beginWeb(const WebConfig& wc) {
   // the bytes that actually reach the model.
   s_server.on("/api/test/recall", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-Z17 (G64): engine 2 puts no memory recall into a prompt (its turn-open recall reads the transcript).
+    r->send(501, "application/json", "{\"error\":\"engine 1 only: engine 2 injects no memory recall\"}");
+    return;
+#endif
     agent::memory::WebLock card;   // recall reads the memory store: tried (web_guard.h)
     if (!card) return admission::sendCardBusy(r);
     String chat = r->hasParam("chat", true) ? r->getParam("chat", true)->value() : "";

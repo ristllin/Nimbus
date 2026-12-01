@@ -81,6 +81,10 @@ ToolResult doOpenQEdit(const OpenQToolContext& ctx, ArduinoJson::JsonObjectConst
 
 }  // namespace
 
+ToolResult openQEdit(const OpenQToolContext& ctx, ArduinoJson::JsonObjectConst args, const Principal& who) {
+  return doOpenQEdit(ctx, args, who);
+}
+
 void registerOpenQTools(ToolRegistry& reg, const OpenQToolContext& ctx) {
   reg.add("openq.edit",
           std::string("The owner's OPEN QUESTIONS: follow-ups the owner left open (a photo to "

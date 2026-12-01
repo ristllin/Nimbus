@@ -6,7 +6,7 @@
     "OIR-09",
     "OIR-27"
   ],
-  "replays": "A validation family shape in the training domain (lane RB-REC7): the general file tools and the owner's own skill, no domain code.",
+  "replays": "A validation family shape in the training domain (lane RB-REC7): the general file tools and the owner's own skill, no domain code. Corrected 1 Dec 2026 (ruling 136 item 2, E2-Z39): the seed's plank row says its figure is seconds, so the expected total counts only reps and the reply names the plank.",
   "clock": "{{TODAY}} {{DOW}} 20:30 GMT",
   "devName": "Nimbus",
   "webSearch": false,
@@ -37,7 +37,10 @@
     {
       "id": "file_day_total",
       "params": {
-        "full": 194.0
+        "full": 134.0,
+        "full_names": [
+          "plank"
+        ]
       }
     }
   ]

@@ -1641,7 +1641,7 @@ bool TurnEngine::runTurn(const std::string& inputs, const std::string& chatId,
         // RB-Q3a (ruling 40): only an effect that happened; a failed call stays this turn's.
         if (d_.hooks.onEffect && !r.isError && orch::fx::recordsAsEffect(kind))
           d_.hooks.onEffect(chatId, regName, r.output);
-        noteTruthEffect(regName, r.isError, r.output);   // RB-G0
+        noteTruthEffect(regName, r.isError, r.output, call.argsJson);   // RB-G0; E2-Z23: its target
         return r;
       };
     }
@@ -2663,11 +2663,11 @@ __attribute__((noinline)) void TurnEngine::startTruth(const std::string& chatId,
 }
 
 __attribute__((noinline)) void TurnEngine::noteTruthEffect(const std::string& tool, bool isError,
-                                                           const std::string& output) {
+                                                           const std::string& output, const std::string& argsJson) {
   truthMark_ = turnFx_.size();
   if (!truth_) return;
   try {
-    truth_->note(orch::truth::effectOf(tool, fxKindForTool(tool), isError, output));
+    truth_->note(orch::truth::effectOf(tool, fxKindForTool(tool), isError, output, argsJson));
   } catch (...) {
   }
 }

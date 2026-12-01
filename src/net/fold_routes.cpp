@@ -7,6 +7,11 @@
 #include "errlog_routes.h"            // registerDeferredWebRoute (self-registration)
 #include "webui.h"                    // nimbus::net::webAuthOk (token gate)
 #include "../agent/orchestrator.h"    // stageManualFold, foldStatusJsonFor
+#include "../agent/telegram.h"        // ownerChat - the chats Summarize now may run for
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "web_engine2.h"            // lane E2-P-SURF: engine 2's summary card
+#include "nimbus/harness/plain/surface.h"   // foldRunChat (E2-Z15 item 13)
+#endif
 
 namespace nimbus::net {
 namespace {
@@ -30,6 +35,9 @@ void sendNoChat(AsyncWebServerRequest* r) {
 
 void handleStatus(AsyncWebServerRequest* r) {
   if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return e2web::foldStatus(r);   // the conversation's current summary and when it was written
+#endif
   std::string body;
   if (!agent::orchestrator::foldStatusJsonFor(chatParam(r, false), body)) return sendNoChat(r);
   AsyncWebServerResponse* res = r->beginResponse(200, "application/json", String(body.c_str()));
@@ -39,6 +47,29 @@ void handleStatus(AsyncWebServerRequest* r) {
 
 void handleRun(AsyncWebServerRequest* r) {
   if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // G92: engine 2 stages the chat's compaction for the turn task (the arena is that task's), as /clear's
+  // handoff; the turn task runs it for a chat the device knows ("" = the conversation it holds).
+  {
+    // Review of wave 2: the chat the page posts (the form field, else the query), the owner's when none; only the
+    // web chat or the owner's (engine 1's known chats): any other is refused, never replaced by the resident one.
+    const std::string chat = agent::plain::surface::foldRunChat(chatParam(r, true), chatParam(r, false),
+                                                                 agent::telegram::ownerChat().c_str());
+    if (chat.empty()) return sendNoChat(r);
+    if (!agent::orchestrator::stageManualFold(chat.c_str())) {
+      r->send(429, "application/json", "{\"error\":\"Other summaries are waiting. Try again in a few minutes.\"}");
+      return;
+    }
+    JsonDocument d;
+    d["ok"] = true;
+    d["queued"] = true;
+    d["chat"] = chat;
+    String body;
+    serializeJson(d, body);
+    r->send(202, "application/json", body);
+    return;
+  }
+#endif
   std::string status;
   // Only a conversation the device knows (it has a fold state, or it is the owner's or
   // the web chat): a summary's notices go to that chat, never to a stranger's id.

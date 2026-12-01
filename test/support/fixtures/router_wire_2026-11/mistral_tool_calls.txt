@@ -1,0 +1,53 @@
+recorded: suite E2-S-PROV tools/harness-lab r10 (02-S2-tool), read 2026-11-30
+status: 200
+expect: stop=tool complete=true calls=1
+{
+  "id": "scrubbed",
+  "created": 1796074755,
+  "model": "mistral-large-4-0",
+  "usage": {
+    "prompt_tokens": 2116,
+    "total_tokens": 2169,
+    "completion_tokens": 53,
+    "prompt_tokens_details": {
+      "cached_tokens": 1536
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 31
+    },
+    "service_tier": "standard"
+  },
+  "object": "chat.completion",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "tool_calls",
+      "message": {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "B7SXast3j",
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "arguments": "{\"path\": \"notes/seeds.txt\", \"limit\": 20}"
+            },
+            "index": 0
+          }
+        ],
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": [
+              {
+                "type": "text",
+                "text": "The user wants me to read file notes/seeds.txt and tell first seed. Need use read_file. Then final concise. Let's call read_file."
+              }
+            ],
+            "closed": true
+          }
+        ]
+      }
+    }
+  ]
+}

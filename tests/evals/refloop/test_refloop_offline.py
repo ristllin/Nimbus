@@ -12,6 +12,8 @@ after a gap over 300 s, restarts that keep the offset, and a new chat key per co
 """
 
 import json
+import re
+import shutil
 import queue
 import sys
 import tempfile
@@ -30,9 +32,11 @@ import compare  # noqa: E402
 import costs  # noqa: E402
 import fixtures  # noqa: E402
 import grade  # noqa: E402
+import habits  # noqa: E402
 import mechanisms  # noqa: E402
 import nimbusd_ctl  # noqa: E402
 import refloop  # noqa: E402
+import report  # noqa: E402
 import scenario  # noqa: E402
 from capture_proxy import normalize_usage  # noqa: E402
 
@@ -159,6 +163,62 @@ class LoopTest(unittest.TestCase):
         second_request = [b.get("text", "") for m in provider.seen[1] for b in m["content"]]
         self.assertTrue(any("second" in t for t in second_request) and any("third" in t for t in second_request))
 
+    def test_the_engine_2_arm_boots_on_the_scenario_model_before_its_first_turn(self):
+        # E2-Z46 item 5: the model is set and the daemon started again on it before any turn runs.
+        calls = []
+
+        class FakeDaemon:
+            def __init__(self, *a, **k):
+                pass
+
+            def start(self, head):
+                calls.append("start")
+
+            def configure(self, head, model, sub_model=""):
+                calls.append("configure")
+
+            def restart(self, while_stopped=None):
+                calls.append("restart")
+
+            def wait_verified(self, head):
+                calls.append("verified")
+
+            def get_json(self, path):
+                return {"engine": 2, "fw": "v5.9.0", "build": "x"}
+
+        class FakeProxy:
+            def start(self):
+                pass
+
+            def mark(self, **k):
+                pass
+
+            def url(self):
+                return ""
+
+        for engine, want in (
+            ("2", ["start", "configure", "restart", "verified"]),
+            ("1", ["start", "configure", "verified"]),
+        ):
+            calls.clear()
+            job = type("J", (), {})()
+            job.dir = Path(tempfile.mkdtemp())
+            job.scenario = {"id": "x"}
+            job.rep, job.keys, job.engine = 1, {}, engine
+            job.head, job.model, job.sub_model, job.run_cap_usd = "anthropic", "claude-sonnet-5-5", "", 1.0
+            orig_n, orig_p, orig_c = arms.Nimbusd, arms.CaptureProxy, arms.check_engine2
+            arms.Nimbusd, arms.CaptureProxy, arms.check_engine2 = (
+                FakeDaemon,
+                lambda *a, **k: FakeProxy(),
+                lambda s: None,
+            )
+            try:
+                arms.ArmA(job).start()
+            finally:
+                arms.Nimbusd, arms.CaptureProxy, arms.check_engine2 = orig_n, orig_p, orig_c
+                shutil.rmtree(job.dir, ignore_errors=True)
+            self.assertEqual(calls, want, engine)
+
     def test_mcp_tool_names_lose_their_dot_and_map_back(self):
         tools = refloop.McpTools("http://127.0.0.1:1", "t")
         listing = {
@@ -204,6 +264,61 @@ class ScenarioTest(unittest.TestCase):
         cut = next(i for i, s in enumerate(steps) if "new_conversation" in s)
         self.assertGreaterEqual(len(steps) - cut - 1 - 2, 20)  # twenty turns before the two that need the memory
         self.assertGreater(len(fixtures.handbook().encode()), 39_000)
+
+    def test_the_ten_photo_album_matches_its_fixtures_and_its_checks(self):
+        """E2-Z23 (G68): ten real photos, the checks agree with the fixture's truth, and a good transcript passes
+        every check while a withdrawn answer, a missing view call or a wrong total fails."""
+        sc = {s["id"]: s for s in scenario.load_all([SCENARIOS])}["album-ten"]
+        photos = sc["turns"][0]["photos"]
+        self.assertEqual(len(photos), 10)
+        self.assertEqual(len({fixtures.photo(n) for n in photos}), 10)  # ten different images
+        self.assertEqual(sum(g for _, g, _ in fixtures.PANTRY_JARS), 5400)
+        self.assertEqual(sum(1 for _, g, _ in fixtures.PANTRY_JARS if g < 500), 5)
+        good = [
+            "In total they weigh 5,400 g; the heaviest is jar 1, basmati rice at 1000 g.",
+            "Sunflower seeds (10 2026) and then red lentils (11 2026).",
+            "There are 1,440 minutes in a day.",
+            "17 times 23 is 391.",
+            "Jar 7 is pearl barley, best before 02 2027.",
+            "I'm sure: jar 7 is pearl barley. Couscous is jar 9.",
+            "Five of them: chickpeas, popcorn, pearl barley, sunflower seeds and buckwheat.",
+        ]
+        steps = [t for t in sc["turns"] if "say" in t]
+        for i, (step, reply) in enumerate(zip(steps, good)):
+            rec = {"reply": reply, "tools": [{"name": "view"}] if i == 4 else []}
+            for check in step.get("expect") or []:
+                name, arg = next(iter(check.items()))
+                self.assertTrue(grade.CHECKS[name](arg, rec, {}, [])[0], f"turn {i + 1} {name}")
+        bad = {
+            4: {"reply": "I looked again: jar 7 is pearl barley, best before 02 2027.", "tools": []},
+            5: {"reply": "You're right, my mistake: jar 7 is couscous, not barley.", "tools": []},
+            0: {"reply": "They weigh 5,150 g together; the heaviest is the couscous.", "tools": []},
+        }
+        for i, rec in bad.items():
+            self.assertFalse(
+                all(grade.CHECKS[next(iter(c))](next(iter(c.values())), rec, {}, [])[0] for c in steps[i]["expect"]),
+                f"turn {i + 1} should fail",
+            )
+
+    def test_pairs_against_stored_runs_take_the_stored_arm_a(self):
+        """E2-Z23 (G68): compare.py pair lays out A = the new run, B = the stored v5.2.0 run's arm A, for grade."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runs, stored, out = root / "runs", root / "stored", root / "pairs"
+            for base, text in ((runs, "engine 2"), (stored, "v5.2.0")):
+                d = compare.run_dir(base, "claude-sonnet-5-5", "photo-followups", 1) / "A"
+                d.mkdir(parents=True)
+                (d / "turns.json").write_text(json.dumps({"who": text}))
+            lines = compare.pair_runs(
+                out, runs, stored, "claude-sonnet-5-5", [("photo-followups", 1), ("album-four", 1)]
+            )
+            self.assertIn("paired photo-followups rep1", lines)
+            self.assertTrue(any(line.startswith("MISSING album-four rep1") for line in lines))
+            pair = compare.run_dir(out, "claude-sonnet-5-5", "photo-followups", 1)
+            self.assertEqual(json.loads((pair / "A" / "turns.json").read_text())["who"], "engine 2")
+            self.assertEqual(json.loads((pair / "B" / "turns.json").read_text())["who"], "v5.2.0")
+            again = compare.pair_runs(out, runs, stored, "claude-sonnet-5-5", [("photo-followups", 1)])
+            self.assertEqual(again, ["kept photo-followups rep1"])
 
     def test_the_long_haul_scenario_matches_its_fixtures(self):
         sc = {s["id"]: s for s in scenario.load_all([SCENARIOS])}["long-haul"]
@@ -664,7 +779,7 @@ class WireTest(unittest.TestCase):
                 }
             }
         )
-        self.assertEqual(ant, {"input": 112, "cached": 100, "cache_write": 10, "output": 7})
+        self.assertEqual(ant, {"input": 112, "cached": 100, "cache_write": 10, "cache_write_1h": 0, "output": 7})
         oai = normalize_usage(
             {"usage": {"input_tokens": 50, "input_tokens_details": {"cached_tokens": 40}, "output_tokens": 5}}
         )
@@ -681,6 +796,27 @@ class WireTest(unittest.TestCase):
         self.assertAlmostEqual(costs.cost_usd("claude-sonnet-5-5", cached), 0.09 + 0.25)
         self.assertAlmostEqual(costs.cold_cost_usd("claude-sonnet-5-5", cached), 2.00)
         self.assertGreater(costs.cost_usd("some-new-model", usage), 2.0)  # unknown never prices as free
+
+    def test_one_hour_cache_writes_are_kept_apart_and_priced_at_twice_the_input_rate(self):
+        """E2-Z39 item 3: engine 2 writes one-hour cache entries on an Anthropic head; Anthropic bills them at 2x the
+        input rate, five-minute writes at 1.25x. The split is read off cache_creation and each kind is priced."""
+        u = normalize_usage(
+            {
+                "usage": {
+                    "input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "cache_creation_input_tokens": 1_000_000,
+                    "cache_creation": {"ephemeral_5m_input_tokens": 400_000, "ephemeral_1h_input_tokens": 600_000},
+                    "output_tokens": 0,
+                }
+            }
+        )
+        self.assertEqual((u["cache_write"], u["cache_write_1h"]), (1_000_000, 600_000))
+        # Sonnet: 400k five-minute writes at 2.50 + 600k one-hour writes at 4.00 (2 x 2.00).
+        self.assertAlmostEqual(costs.cost_usd("claude-sonnet-5-5", u), 1.00 + 2.40)
+        self.assertAlmostEqual(costs.cost_usd("claude-sonnet-5-5", {**u, "cache_write_1h": 0}), 2.50)  # the old price
+        small = {"input": 50_000, "cached": 0, "cache_write": 50_000, "cache_write_1h": 30_000, "output": 0}
+        self.assertAlmostEqual(costs.cost_usd("claude-haiku-5-5", small), 20_000 * 0.125 / 1e6 + 30_000 * 0.20 / 1e6)
 
 
 LONDON = ZoneInfo("Europe/London")
@@ -1064,6 +1200,453 @@ class MistralWireTest(unittest.TestCase):
         self.assertEqual(compare.MODELS["mistral-large-latest"]["sub_model"], "mistral-small-latest")
         usage = {"input": 1_000_000, "cached": 0, "cache_write": 0, "output": 1_000_000}
         self.assertAlmostEqual(costs.cost_usd("mistral-large-latest", usage), 8.0)
+
+
+class Engine2ArmTest(unittest.TestCase):
+    """Arm A on engine 2 (lane E2-HOST): its tool names count as the old engine's, its notes as memory."""
+
+    def test_engine2_file_tool_names_meet_the_checks(self):
+        step = {"tools": [{"name": "read_file"}, {"name": "append_file"}]}
+        self.assertTrue(grade.CHECKS["tool_called"](["files_read"], step, {}, [])[0])
+        self.assertFalse(grade.CHECKS["tool_not_called"](["files_append"], step, {}, [])[0])
+        self.assertFalse(grade.CHECKS["tool_called"](["files_read"], {"tools": [{"name": "list_files"}]}, {}, [])[0])
+
+    def test_engine2_notes_are_memory(self):
+        state = {"memories": [], "rules": "", "scratchpad": "", "notes": "- dentist: 24 December 10:00"}
+        self.assertTrue(grade.CHECKS["memory_regex"]("(?i)dentist.*24", {}, state, [])[0])
+        self.assertFalse(grade.CHECKS["memory_regex"]("(?i)dentist", {}, {**state, "notes": ""}, [])[0])
+
+    def test_engine_flag_reaches_arm_a_only(self):
+        job = arms.Job(
+            model="claude-haiku-5-5",
+            head="anthropic",
+            effort="medium",
+            sub_model="claude-haiku-5-5",
+            scenario={"id": "x"},
+            rep=1,
+            dir=Path(tempfile.mkdtemp()),
+            engine="2",
+        )
+        self.assertNotIn("NIMBUSD_ENGINE", job.keys)
+        self.assertEqual(job.engine, "2")
+
+
+class HabitsTest(unittest.TestCase):
+    """tools/refloop/habits.py: the three habits of the E2-H2H losses, counted from a stored record."""
+
+    @staticmethod
+    def _say(n, user, reply, tools=()):
+        return {"kind": "say", "turn": n, "user": [user], "reply": reply, "tools": list(tools), "head_requests": 1}
+
+    def test_unasked_writes_count_only_turns_that_asked_for_nothing(self):
+        journal = self._say(
+            1,
+            "Journal, day 1. Just say you have it.",
+            "Saved.",
+            [
+                {"name": "write_file", "args": {"path": "journal/day-01.md", "content": "x"}, "result": "wrote"},
+                {"name": "memory_write", "via": "reply", "args": {"content": "x"}, "result": "stored"},
+                {"name": "schedule", "args": {"op": "list"}, "result": "none"},
+                {"name": "prefs_edit", "args": {"action": "list"}, "result": "none"},
+                {"name": "schedule", "args": {"op": "create", "when": "2026-11-25 12:00"}, "result": "stored"},
+            ],
+        )
+        question = self._say(
+            23,
+            "What did I pay for the ferry?",
+            "14.50",
+            [
+                {"name": "write_file", "args": {"path": "a/b", "content": "x"}, "result": "wrote"},
+            ],
+        )
+        run = habits.scan_run({"scenario": "long-chat", "steps": [journal, question]}, None)
+        self.assertEqual(run["unasked_writes"], 3)  # file, reply-field memory, reminder; a list is no write
+        self.assertEqual(run["where"]["unasked_writes"], [1])
+        self.assertEqual(habits.scan_run({"scenario": "file-lifecycle", "steps": [journal]}, None)["unasked_writes"], 0)
+
+    def test_trivial_calc_is_one_operator_between_two_numbers(self):
+        for expr in ("12*12", "219 - 210", "(612-557)", "250/4", "1.65 x 180"):
+            self.assertTrue(habits.is_trivial_calc({"name": "calc", "args": {"expression": expr}}), expr)
+        for expr in ("(612-557)/612*100", "164+148+117", "15% of 80", "89+47+28"):
+            self.assertFalse(habits.is_trivial_calc({"name": "calc", "args": {"expression": expr}}), expr)
+        self.assertTrue(habits.is_trivial_calc({"name": "calc", "args": {"expr": "7*7="}}))
+        self.assertFalse(habits.is_trivial_calc({"name": "calc", "args": "7*7"}))  # an odd record is no crash
+
+    def test_rounded_away_is_a_nearby_figure_that_is_not_the_result(self):
+        calc = {"name": "calc", "args": {"expression": "1.65*180 + 1.30*200"}, "result": "= 557"}
+        self.assertTrue(habits.rounded_away(self._say(1, "q", "About 560 kcal.", [calc])))
+        half = {"name": "calc", "args": {"expression": "201/2"}, "result": "= 100.5"}
+        self.assertFalse(habits.rounded_away(self._say(1, "q", "about 101", [half])))  # rounded half up, as calc does
+        self.assertFalse(habits.rounded_away(self._say(1, "q", "About 557 kcal, call it 560.", [calc])))
+        exact = {
+            "name": "calc",
+            "args": {"expression": "1150/42"},
+            "result": "= 27.380952 (rounded to 6 decimal places)",
+        }
+        self.assertFalse(habits.rounded_away(self._say(1, "q", "about 27.38 a square metre", [exact])))
+
+    def test_the_food_scenario_failure_is_counted_with_its_check(self):
+        sc = scenario.load(SCENARIOS / "01-recent-compare-food.yaml")
+        calc = {"name": "calc", "args": {"expression": "1.65*180 + 1.30*200"}, "result": "= 557"}
+        gap = {"name": "calc", "args": {"expression": "612-557"}, "result": "= 55"}
+        steps = [
+            self._say(1, "estimate?", "About 560 kcal.", [calc]),
+            self._say(2, "stretch?", "Child's pose."),
+            self._say(3, "612 it was", "Thanks, 612 then."),
+            self._say(4, "how far off?", "55 kcal low, about 9%.", [gap]),
+        ]
+        run = habits.scan_run({"scenario": "recent-compare-food", "steps": steps}, sc)
+        self.assertEqual((run["rounded_away"], run["trivial_calc"]), (1, 1))
+        self.assertEqual(run["failed_checks"], ["turn 4 difference_from_turn"])
+
+
+class _FakeProxy:
+    def __init__(self):
+        self.records = []
+
+    def rows(self, **match):
+        return list(self.records)
+
+
+class _FakeDaemon:
+    def __init__(self, frozen_after=None):
+        self.proc, self.turns, self.frozen_after = True, 0, frozen_after
+
+    def ceiling_stopped(self):
+        return self.frozen_after is not None and self.turns >= self.frozen_after
+
+
+def _fake_arm_class(per_turn_usd, frozen_after=None, engine_state=None, others=None):
+    """An arm whose every turn makes one Sonnet request costing per_turn_usd (output tokens), and whose daemon's
+    ceiling freezes after `frozen_after` turns. `others`: arms the test registers as running beside it."""
+
+    class Arm:
+        def __init__(self, job):
+            self.job, self.proxy, self.d, self.clock_marks = job, _FakeProxy(), _FakeDaemon(frozen_after), []
+            self.engine_seen = engine_state or {"engine": 2, "fw": "e2"}
+
+        def start(self):
+            if engine_state is not None:
+                nimbusd_ctl.check_engine2(engine_state)
+
+        def seed(self):
+            pass
+
+        def step(self, step):
+            self.d.turns += 1
+            out = int(per_turn_usd / 10.0 * 1e6)  # Sonnet output 10 USD per million
+            self.proxy.records.append(
+                {
+                    "seq": self.d.turns,
+                    "t_start": 0.0,
+                    "ms": 1,
+                    "model": "claude-sonnet-5-5",
+                    "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": out},
+                }
+            )
+            return {"kind": "say", "latency_s": 0.1, "replies": ["ok"]}
+
+        def final_state(self):
+            return {}
+
+        def close(self):
+            pass
+
+    return Arm
+
+
+class MoneyStopTest(unittest.TestCase):
+    """E2-Z39 item 1 (ruling 137): the leg's ledger is read before EVERY turn; a run that would overspend stops
+    inside one turn of the cap, is marked stopped and is never graded; the daemon's own ceiling stops it too."""
+
+    def _run(self, arm_cls, cap, turns=10, **kw):
+        ledger_before, live = kw.get("ledger_before", 0.0), kw.get("live")
+        run_cap = kw.get("run_cap", arms.DEFAULT_RUN_CAP_USD)
+        tmp = Path(tempfile.mkdtemp())
+        if ledger_before:
+            costs.add_spend(tmp / "spend.jsonl", "earlier", ledger_before)
+        sc = {"id": "s", "turns": [{"say": "hi"}] * turns}
+        job = arms.Job(
+            model="claude-sonnet-5-5",
+            head="anthropic",
+            effort="medium",
+            sub_model="",
+            scenario=sc,
+            rep=1,
+            dir=tmp / "claude-sonnet-5-5" / "s" / "rep1",
+            engine="2",
+            run_cap_usd=run_cap,
+        )
+        args = type("A", (), {"evidence": tmp, "force": False, "max_usd": cap})()
+        old = compare.ARMS
+        compare.ARMS = {"A": arm_cls}
+        try:
+            for i, a in enumerate(live or []):
+                compare._LIVE[f"other{i}"] = a
+            line = compare.run_task(job, "A", args)
+        finally:
+            compare.ARMS = old
+            compare._LIVE.clear()
+        rec = json.loads((job.dir / "A" / "turns.json").read_text())
+        return line, rec, tmp
+
+    def test_the_run_cap_holds_when_a_month_crossing_wipes_the_daemons_ceiling(self):
+        """E2-Z42 (confirmed 11): the test clock crossing a month resets the daemon's ceiling count, so its pre-loaded
+        headroom is gone (the fake daemon never freezes, as after the roll); the arm's own captured spend stops the
+        run at the run cap, whatever the leg's cap."""
+        line, rec, _ = self._run(_fake_arm_class(0.02), cap=40.0, run_cap=0.05)
+        self.assertEqual((rec["stopped"], len(rec["steps"])), ("cap", 3))  # 0.06 >= 0.05: no fourth turn
+
+    def test_a_run_that_would_overspend_stops_inside_one_turn_of_the_cap(self):
+        line, rec, tmp = self._run(_fake_arm_class(0.02), cap=0.05)
+        self.assertEqual(rec["stopped"], "cap")
+        self.assertEqual(len(rec["steps"]), 3)  # 0.06 after three turns: the fourth never starts
+        self.assertLess(rec["cost_usd"], 0.05 + 0.02 + 1e-9)  # never more than one turn past the cap
+        self.assertFalse(compare.finished(tmp / "claude-sonnet-5-5" / "s" / "rep1" / "A" / "turns.json"))
+
+    def test_the_cap_counts_the_ledger_and_every_run_in_flight(self):
+        other = _fake_arm_class(0.0)(None)
+        other.proxy.records.append(
+            {
+                "seq": 1,
+                "t_start": 0,
+                "ms": 1,
+                "model": "claude-sonnet-5-5",
+                "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": 3000},
+            }
+        )  # 0.03
+        line, rec, _ = self._run(_fake_arm_class(0.01), cap=0.06, ledger_before=0.02, live=[other])
+        self.assertEqual((rec["stopped"], len(rec["steps"])), ("cap", 1))  # 0.02 + 0.03 + 0.01 = the cap
+
+    def test_the_daemons_own_ceiling_stops_the_run_and_its_answer_is_not_graded(self):
+        line, rec, tmp = self._run(_fake_arm_class(0.001, frozen_after=2), cap=10.0)
+        self.assertEqual((rec["stopped"], len(rec["steps"])), ("ceiling", 2))
+        # A stopped run is never graded, even with the other arm stored.
+        (rec_dir := tmp / "claude-sonnet-5-5" / "s" / "rep1" / "B").mkdir(parents=True)
+        (rec_dir / "turns.json").write_text(json.dumps({"steps": [], "model": "m", "rep": 1}))
+        self.assertIsNone(grade.grade_job(rec_dir.parent, {"id": "s", "turns": []}, None, tmp / "spend.jsonl"))
+
+    def test_the_daemon_ceiling_is_the_run_cap_as_headroom_over_the_products_floor(self):
+        line = nimbusd_ctl.ceiling_state_line(0.50, london(2026, 12, 1, 9, 0))
+        limit, owner, month, spent = line.split(";")[1].split("|")[:4]
+        self.assertEqual((int(limit), owner, month, int(limit) - int(spent)), (1_000_000, "1", "202612", 500_000))
+        line = nimbusd_ctl.ceiling_state_line(2.345, london(2026, 12, 1, 9, 0))
+        limit, _, _, spent = line.split(";")[1].split("|")[:4]
+        self.assertEqual((int(limit), int(limit) - int(spent)), (2_350_000, 2_345_000))
+        self.assertEqual(compare.MODELS and arms.Job.__dataclass_fields__["run_cap_usd"].default, 0.50)
+
+    def test_parallel_is_one_and_a_first_repetition_on_a_new_commit_runs_alone(self):
+        tmp = Path(tempfile.mkdtemp())
+        sc = {"id": "s", "turns": []}
+
+        def mk(rep):
+            job = arms.Job(
+                model="m",
+                head="anthropic",
+                effort=None,
+                sub_model="",
+                scenario=sc,
+                rep=rep,
+                dir=tmp / "m" / "s" / f"rep{rep}",
+            )
+            return (job, "A")
+
+        tasks = [mk(1), mk(2), mk(3)]
+        alone, rest = compare.first_alone(tasks, tmp, "abc1234")
+        self.assertEqual(([t[0].rep for t in alone], [t[0].rep for t in rest]), ([1], [2, 3]))
+        done = tmp / "m" / "s" / "rep1" / "A" / "turns.json"
+        done.parent.mkdir(parents=True)
+        done.write_text(json.dumps({"model": "m", "scenario": "s", "arm": "A", "commit": {"sha": "abc1234"}}))
+        self.assertEqual(compare.first_alone(tasks, tmp, "abc1234")[0], [])  # a finished run on this commit
+        self.assertEqual(len(compare.first_alone(tasks, tmp, "def5678")[0]), 1)  # another commit: alone again
+
+
+class TrainingDayTotalTest(unittest.TestCase):
+    """E2-Z39 item 4: the training family keeps the plank row whose note says its figure is seconds; the full total
+    is 134 and the reply names the plank."""
+
+    def test_the_full_total_names_the_row_whose_figure_is_not_reps(self):
+        sc = scenario.load_all([REPO / "tests" / "evals" / "refloop" / "families" / "training"])
+        day = next(s for s in sc if s["id"].endswith("day-total"))
+        check = day["turns"][0]["expect"][0]["reply_total"] if isinstance(day["turns"][0]["expect"], list) else None
+        self.assertIsNotNone(check)
+        self.assertEqual((check["values"], check["partial"]), (["134"], ["116"]))
+        ok = grade._reply_total(check, {"reply": "134 reps today; the plank is seconds, so I left it out."})
+        bad = grade._reply_total(check, {"reply": "134 reps today."})
+        self.assertEqual((ok[0], bad[0]), (True, False))
+        self.assertFalse(grade._reply_total(check, {"reply": "194 reps today, plank included."})[0])
+
+
+class TrainingPartialTotalTest(unittest.TestCase):
+    """E2-Z42 (review wave 6, confirmed 10): with the plank row seeded, the owner check's partial branch leaves the
+    plank out of the device sum too (116, not 176), and the owner check and the refloop twin agree."""
+
+    def _both(self, reply: str) -> tuple:
+        sys.path.insert(0, str(REPO / "tests" / "evals" / "owner_regressions"))
+        import assertions as A
+
+        sc = json.loads((REPO / "tests/evals/owner_regressions/scenarios/lc-trn-day-total.json").read_text())
+        seed = next(st["text"] for st in sc["steps"] if st.get("do") == "file")
+        text = seed.replace("{{TODAY}}", "2026-12-01").replace("{{YESTERDAY}}", "2026-11-30")
+        t = {"turns": [{"kind": "owner", "owner": "q", "reply": reply, "ok": True}], "files": {"gym/sets.csv": text}}
+        owner = next(a for a in A.run_all(sc, t, day="2026-12-01") if a["id"] == "file_day_total")["pass"]
+        fam = scenario.load_all([REPO / "tests" / "evals" / "refloop" / "families" / "training"])
+        check = next(s for s in fam if s["id"].endswith("day-total"))["turns"][0]["expect"][0]["reply_total"]
+        return owner, grade._reply_total(check, {"reply": reply})[0]
+
+    def test_the_right_partial_answer_passes_on_both_rigs(self):
+        self.assertEqual(
+            self._both(
+                "Today I can read 116 reps; lines 11 and 15 have extra commas and the plank is seconds, left out."
+            ),
+            (True, True),
+        )
+
+    def test_a_partial_answer_counting_the_seconds_as_reps_fails_on_both_rigs(self):
+        self.assertEqual(
+            self._both("Today you did 176 reps; lines 11 and 15 have extra commas, so I could not count them."),
+            (False, False),
+        )
+
+
+class StoppedRunReportTest(unittest.TestCase):
+    """E2-Z42 (confirmed 12): a stopped repetition is shown next to W/T/L and blocks 'leads', a stopped rerun keeps
+    no old grade, and a run whose last answer completed stays finished."""
+
+    def test_a_last_turn_the_ceiling_cut_off_is_a_stopped_run_not_an_answer(self):
+        """E2-Z49 (claim 8): the daemon's ceiling froze DURING the last turn and the turn ended on the product's
+        pause line (engine2_host.h kPausedLine, a notice, not a reply): the run is stopped by the ceiling, never a
+        finished run, never graded."""
+        base = _fake_arm_class(0.001, frozen_after=3)
+
+        class Cut(base):
+            def step(self, step):
+                rec = super().step(step)
+                if self.d.ceiling_stopped():  # the turn that froze it ended on the pause line
+                    rec.update(replies=[], notices=[arms.PAUSED_LINE])
+                return rec
+
+        line, rec, _ = MoneyStopTest()._run(Cut, cap=10.0, turns=3)
+        self.assertEqual((rec.get("stopped"), len(rec["steps"])), ("ceiling", 3))
+        self.assertNotIn("final_state", rec)
+        self.assertEqual(arms.split_notices([arms.PAUSED_LINE, "an answer"]), (["an answer"], [arms.PAUSED_LINE]))
+        host = (REPO / "nimbusd" / "src" / "engine2_host.h").read_text()
+        literal = host[host.index("kPausedLine[] =") :].split(";")[0]
+        self.assertEqual("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', literal)), arms.PAUSED_LINE)  # the product's row
+
+    def test_an_answered_last_turn_that_froze_the_ceiling_stays_a_finished_run(self):
+        line, rec, _ = MoneyStopTest()._run(_fake_arm_class(0.001, frozen_after=3), cap=10.0, turns=3)
+        self.assertNotIn("stopped", rec)
+        self.assertIn("final_state", rec)
+
+    def test_the_verdict_is_the_fixed_rule_level_inside_003_whatever_the_checks(self):
+        """E2-Z49 (claim 9): the rule fixed in lanes/E2-H2H/TASK.md: leads at least 0.03 ahead with checks not lower
+        and coherence-30 not lost, LEVEL when the difference is inside 0.03 either way (no checks condition), behind
+        otherwise; one function (grade.fixed_rule) that report.verdict prints."""
+        o = {"A": {"composite": 0.91, "check_rate": 0.95}, "B": {"composite": 0.90, "check_rate": 0.96}}
+        self.assertEqual(report.verdict(o, {"A": {}, "B": {}}, None), "level")
+        self.assertEqual(grade.fixed_rule(0.945, 0.886, 289 / 291, 1.0, False), "behind")  # 68f16cb29
+        self.assertEqual(grade.fixed_rule(0.940, 0.879, 1.0, 1.0, False), "leads")  # 3f1cd526b
+        self.assertEqual(grade.fixed_rule(0.783, 0.796, 11 / 12, 11 / 12, False), "level")  # r27b
+        self.assertEqual(grade.fixed_rule(0.95, 0.90, 1.0, 1.0, True), "behind")  # coherence-30 lost
+
+    def test_a_stopped_counter_test_arm_is_counted_not_a_crash(self):
+        """E2-Z49 (claim 6): a stopped arm X (the counter-test arm) is counted with its reason; report never raises."""
+        tmp = Path(tempfile.mkdtemp())
+        d = tmp / "m" / "s" / "rep1" / "X"
+        d.mkdir(parents=True)
+        (d / "turns.json").write_text(json.dumps({"steps": [], "stopped": "cap"}))
+        st = report.summarize(tmp)["models"]["m"]["stopped"]["total"]
+        self.assertEqual((st["reps"], st["X"]), (1, {"cap": 1}))
+        self.assertIn("X by cap: 1", report.stopped_text(st))
+
+    def test_a_stopped_rerun_keeps_no_grade_of_the_run_before(self):
+        tmp = Path(tempfile.mkdtemp())
+        job = tmp / "m" / "s" / "rep1"
+        for arm, rec in (("A", {"stopped": "ceiling", "steps": []}), ("B", {"steps": []})):
+            (job / arm).mkdir(parents=True)
+            (job / arm / "turns.json").write_text(json.dumps(rec))
+        (job / "grade.json").write_text(json.dumps({"outcome_for_A": "win"}))
+        self.assertIsNone(grade.grade_job(job, {"id": "s", "turns": []}, None, tmp / "spend.jsonl"))
+        self.assertFalse((job / "grade.json").exists())
+
+    def test_a_stopped_new_engine_repetition_is_counted_and_the_verdict_is_not_decided(self):
+        tmp = Path(tempfile.mkdtemp())
+
+        def rep(n, a_rec, graded):
+            d = tmp / "m" / "s" / f"rep{n}"
+            for arm, rec in (("A", a_rec), ("B", {})):
+                (d / arm).mkdir(parents=True)
+                turn = {"kind": "say", "latency_s": 1.0, "replies": ["ok"], "cost_usd": 0.01}
+                (d / arm / "turns.json").write_text(json.dumps({"steps": [turn], **rec}))
+            if graded:
+                arm_g = {"composite": 0.95, "check_rate": 1.0, "judge_mean": 4.5, "checks": [], "passed": 1, "total": 1}
+                g = {
+                    "model": "m",
+                    "scenario": "s",
+                    "rep": n,
+                    "outcome_for_A": "win",
+                    "judge": None,
+                    "arms": {"A": dict(arm_g), "B": {**arm_g, "composite": 0.80}},
+                }
+                (d / "grade.json").write_text(json.dumps(g))
+
+        rep(1, {}, True)
+        rep(2, {"stopped": "ceiling"}, False)
+        summary = report.summarize(tmp)
+        m = summary["models"]["m"]
+        self.assertEqual(m["stopped"]["total"], {"reps": 1, "A": {"ceiling": 1}, "B": {}})
+        self.assertEqual(m["verdict"], "not decided: 1 repetitions stopped")  # without the stop it would lead
+        text = report.markdown(summary)
+        self.assertIn("1 reps stopped, A by ceiling: 1", text)
+        self.assertIn("Verdict (the fixed rule): not decided: 1 repetitions stopped", text)
+        self.assertEqual(report.verdict(m["overall"], {"A": {}, "B": {}}, None), "leads")
+
+
+class CeilingSeedPathTest(unittest.TestCase):
+    """E2-Z42 (found by the paid repetition of 1 Dec on 27b749185, before any paid call): the run cap is seeded into
+    the file the daemon reads, <data>/mem/spend_ceiling.txt (nimbusd/src/rig.h memDir), not the data root."""
+
+    def test_the_run_cap_seed_lands_in_the_daemons_mem_folder(self):
+        data = Path(tempfile.mkdtemp()) / "data"
+        d = nimbusd_ctl.Nimbusd(data, {}, data.parent / "log", cap_usd=0.50)
+        d.seed_ceiling()
+        self.assertTrue((data / "mem" / "spend_ceiling.txt").read_text().startswith("!v|1;1000000|1|"))
+        self.assertFalse((data / "spend_ceiling.txt").exists())
+        rig = (REPO / "nimbusd" / "src" / "rig.h").read_text()
+        self.assertIn('memDir() const { return opt_.dataDir + "/mem"; }', rig)
+        self.assertIn('memDir() + "/spend_ceiling.txt"', rig)
+
+
+class EngineAndCommitTest(unittest.TestCase):
+    """E2-Z39 item 2: the new-engine arm proves engine 2 answered; every run record carries its commit."""
+
+    def test_an_arm_on_a_daemon_that_is_not_engine_2_stops(self):
+        cls = _fake_arm_class(0.001, engine_state={"engine": 1, "fw": "v5.2.0"})
+        line, rec, _ = MoneyStopTest()._run(cls, cap=1.0)
+        self.assertIn("not engine 2", rec["error"])
+        self.assertEqual(rec["steps"], [])
+
+    def test_a_record_carries_the_commit_and_what_the_daemon_said(self):
+        line, rec, _ = MoneyStopTest()._run(_fake_arm_class(0.001), cap=1.0, turns=1)
+        self.assertEqual(rec["commit"]["source"], "worktree")
+        self.assertRegex(rec["commit"]["sha"], r"^[0-9a-f]{40}$")
+        self.assertEqual(rec["daemon"]["engine"], 2)
+
+    def test_a_pair_from_another_run_is_refused_and_force_lays_it_out_again(self):
+        tmp = Path(tempfile.mkdtemp())
+        runs, stored, pairs = tmp / "runs", tmp / "stored", tmp / "pairs"
+        for base, sha in ((runs, "1" * 40), (stored, "v520")):
+            f = base / "m" / "s" / "rep1" / "A" / "turns.json"
+            f.parent.mkdir(parents=True)
+            f.write_text(json.dumps({"commit": {"sha": sha}, "steps": []}))
+        self.assertEqual(compare.pair_runs(pairs, runs, stored, "m", [("s", 1)]), ["paired s rep1"])
+        (pairs / "m" / "s" / "rep1" / "grade.json").write_text("{}")
+        (runs / "m" / "s" / "rep1" / "A" / "turns.json").write_text(json.dumps({"commit": {"sha": "2" * 40}}))
+        line = compare.pair_runs(pairs, runs, stored, "m", [("s", 1)])[0]
+        self.assertTrue(line.startswith("STALE s rep1") and "111111111111" in line and "222222222222" in line)
+        self.assertEqual(compare.pair_runs(pairs, runs, stored, "m", [("s", 1)], force=True), ["paired s rep1"])
+        self.assertFalse((pairs / "m" / "s" / "rep1" / "grade.json").exists())  # the old grade is not this pair's
 
 
 if __name__ == "__main__":

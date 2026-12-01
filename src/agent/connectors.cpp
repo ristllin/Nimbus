@@ -30,6 +30,9 @@
 #include "nimbus/orch/oauth_step_runner.h"   // network steps run off the watched loop
 #include "../sys/heap_watch.h"               // spawnGate, Scope - the step worker
 #include "nimbus/store/persist.h"            // kStorageFullMessage - a refresh token that did not store
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "tools_plain_connectors.h"   // E2-P-CONN1: engine 2 binds the registration
+#endif
 #include <esp_system.h>   // esp_random - retry jitter source
 #include <cstring>        // strcmp - non-allocating state compare in the OAuth callback
 #include <memory>
@@ -465,6 +468,10 @@ void attachAnthropic(JsonDocument& agentBody) {
   nimbus::orch::attachAnthropicWire(agentBody, portableList(), bearerClosure());
 }
 
+std::vector<nimbus::orch::ConnectorInfo> attachList() { return portableList(); }
+
+std::string attachBearer(const nimbus::orch::ConnectorInfo& c) { return bearerClosure()(c); }
+
 // ---- catalog ------------------------------------------------------------------
 
 // The keys, what holds each provider off for sub-agents (the Spawn seam: CUM-821, so the
@@ -487,6 +494,13 @@ static nimbus::orch::ProviderState routeState() {
 
 nimbus::orch::PdfRoute pdfRoute() {
   return nimbus::orch::pdfRoute(portableList(), routeState());
+}
+
+std::vector<std::string> notSetUp() {
+  std::vector<std::string> out;
+  for (const nimbus::orch::ConnectorSetup& s : nimbus::orch::connectorSetups(portableList(), routeState()))
+    out.push_back(s.id);
+  return out;
 }
 
 String catalog(bool headCallsTools) {
@@ -1003,20 +1017,26 @@ bool discover(const String& serverName, const UrlParts& u, const String& bearer,
   return true;
 }
 
+// The server's tools as they register: a tool with no description of its own reads "<slug> tool".
+std::vector<mc::ToolDef> described(const String& slug, const std::vector<mc::ToolDef>& tools) {
+  std::vector<mc::ToolDef> out = tools;
+  for (auto& t : out)
+    if (t.description.empty()) t.description = std::string(slug.c_str()) + " tool";
+  return out;
+}
+
 // Register a discovered server's tools into the registry. CALLER MUST HOLD
 // agent::memory::Lock (this is an in-RAM mutation of the shared registry, which
 // the AsyncTCP /mcp reader also touches under that Lock).
 void registerToolsLocked(ToolRegistry& reg, const String& slug, const std::vector<mc::ToolDef>& tools) {
   reg.removeByPrefix(prefixOf(slug));   // clear any stale set before re-adding
-  for (const auto& t : tools) {
-    std::string regName = mc::namespacedTool(std::string(slug.c_str()), t.name);
-    std::string s = slug.c_str();
-    std::string tn = t.name;
-    std::string desc = t.description.empty() ? (std::string(slug.c_str()) + " tool") : t.description;
-    reg.add(regName, desc,
-            [s, tn](ArduinoJson::JsonObjectConst a, const Principal& who) { return callTool(s, tn, a, who); },
-            t.inputSchemaJson);
-  }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
+  mc::registerServerTools(reg, std::string(slug.c_str()), described(slug, tools),
+                          [](const std::string& s, const std::string& tn, ArduinoJson::JsonObjectConst a,
+                             const Principal& who) { return callTool(s, tn, a, who); });
+#else
+  agent::tools::connectorsdev::addServer(reg, std::string(slug.c_str()), described(slug, tools));   // E2-P-CONN1
+#endif
 }
 
 }  // namespace
@@ -1183,17 +1203,20 @@ void sync(ToolRegistry& reg) {
   commitDiscovery(reg, pick, o);                   // phase 3 (Lock)
 }
 
+// Names of device-dialed servers that are enabled but NOT approved (pending).
+std::vector<std::string> pendingServers() {
+  std::vector<std::string> pending;
+  std::vector<nimbus::orch::ConnectorInfo> cs;
+  nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), cs, kMaxConnectors, nullptr);
+  for (const auto& c : cs)
+    if (c.kind == "mcp" && c.enabled && c.deviceDialed && !c.approved && !c.url.empty())
+      pending.push_back(c.name);
+  return pending;
+}
+
 std::string catalogSection() {
   std::vector<Desired> want = desiredServers();
-  // Names of device-dialed servers that are enabled but NOT approved (pending).
-  std::vector<std::string> pending;
-  {
-    std::vector<nimbus::orch::ConnectorInfo> cs;
-    nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), cs, kMaxConnectors, nullptr);
-    for (const auto& c : cs)
-      if (c.kind == "mcp" && c.enabled && c.deviceDialed && !c.approved && !c.url.empty())
-        pending.push_back(c.name);
-  }
+  const std::vector<std::string> pending = pendingServers();
   if (want.empty() && pending.empty()) return "";
 
   std::string out = "\n[DEVICE MCP SERVERS]\n"

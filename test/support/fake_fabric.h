@@ -2,6 +2,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "nimbus/harness/fabric.h"
@@ -39,6 +40,8 @@ struct FakeAdapter : agent::ManagedAgentAdapter {
   uint16_t toolRuns = 0, webRuns = 0;
   // Optional scripted tool names with counts (CUM-824), on the Done or Error poll.
   std::string toolNames;
+  // Optional scripted produced files (file id, file name), on the Done poll (a code sandbox's PDF).
+  std::vector<std::pair<std::string, std::string>> doneFiles;
   int pollCount = 0;
 
   const char* backendId() const override { return backend.c_str(); }
@@ -77,6 +80,13 @@ struct FakeAdapter : agent::ManagedAgentAdapter {
       env.toolRuns = toolRuns;
       env.webRuns = webRuns;
       strncpy(env.connectorAsked, connectorAsked.c_str(), sizeof(env.connectorAsked) - 1);
+      for (const auto& f : doneFiles) {
+        if (env.artifactCount >= nimbus::orch::kMaxArtifacts) break;
+        nimbus::orch::Artifact& a = env.artifacts[env.artifactCount++];
+        strncpy(a.type, "file", sizeof(a.type) - 1);
+        strncpy(a.url, f.first.c_str(), sizeof(a.url) - 1);
+        strncpy(a.label, f.second.c_str(), sizeof(a.label) - 1);
+      }
     }
     if (env.state == agent::JobState::Done || env.state == agent::JobState::Error)
       strncpy(env.toolNames, toolNames.c_str(), sizeof(env.toolNames) - 1);

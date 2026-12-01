@@ -7,6 +7,7 @@
 #include "nimbus/orch/budget_command.h"  // limitsViewFromJson - the ceiling's state, the device's shape
 #include "nimbus/orch/budget_governor.h"
 #include "nimbus/orch/spend_ceiling.h"   // NoticeChannel
+#include "nimbus/orch/tx/budget.h"       // tx::Profile (lane E2-Z9, G58)
 
 // hosted_budget - the owner's history profile and the nightly spending advice on a Virtual
 // Nimbus (lane RB-BG, parity with the device's src/agent/budget_profile_store.cpp; the rules are
@@ -25,6 +26,22 @@
 //
 // Thread-safe: the engine thread ticks, the HTTP thread may read the status.
 namespace nimbusd {
+
+// Lane E2-Z9 (G58, rulings 83 item 4 and 84 item 3): the owner's /budget profile as engine 2's, by figure: tiny
+// 24,000/12,000 is tight, small 40,000/20,000 lean, medium 60,000/30,000 standard, large 100,000/50,000 wide, and
+// full (or anything else) full, so engine 2 never keeps less dialogue than the owner's engine-1 choice gave.
+inline nimbus::orch::tx::Profile txProfileOf(nimbus::orch::HistoryProfile p) {
+  using H = nimbus::orch::HistoryProfile;
+  using P = nimbus::orch::tx::Profile;
+  switch (p) {
+    case H::Tiny: return P::Tight;
+    case H::Small: return P::Lean;
+    case H::Medium: return P::Standard;
+    case H::Large: return P::Wide;
+    case H::Full: break;
+  }
+  return P::Full;
+}
 
 // The head a hosted night sizes its advice for.
 struct HostedHead {

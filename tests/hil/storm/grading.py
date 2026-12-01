@@ -491,6 +491,7 @@ class RunId:
     unit: str
     started: float
     finished: float
+    fw: str = ""  # the version the image reports (/api/state fw): the engine-2 gate reads it (lane E2-Z19)
 
 
 def evidence_record(run: RunId, metrics: Metrics, bounds: Optional[Bounds]) -> dict:

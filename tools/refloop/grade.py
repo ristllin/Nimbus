@@ -21,11 +21,12 @@ import hashlib
 import json
 import random
 import re
+from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import fixtures
-from costs import add_spend, cost_usd
+from costs import add_spend, cost_usd, total_spend
 from nimbusd_ctl import PROVIDER_ENV
 from scenario import fill_days, running_day, user_turns
 
@@ -49,7 +50,9 @@ def _ints(text: str) -> set:
 
 
 def _memory_text(state: dict) -> str:
-    return "\n".join([*state.get("memories", []), state.get("rules", ""), state.get("scratchpad", "")])
+    return "\n".join(
+        [*state.get("memories", []), state.get("rules", ""), state.get("scratchpad", ""), state.get("notes", "")]
+    )
 
 
 def _difference_from_turn(arg: dict, step: dict, turns: list) -> tuple:
@@ -82,8 +85,19 @@ def _file_matching(arg: dict, state: dict) -> tuple:
     return False, f"no file fits; files: {sorted(state.get('files', {}))}"
 
 
+# Engine 2's file tools by the names the scenarios check (the old engine's): the same act, another name.
+ENGINE2_NAMES = {
+    "read_file": "files_read",
+    "write_file": "artifact_save",
+    "append_file": "files_append",
+    "edit_file": "files_edit",
+    "list_files": "files_list",
+}
+
+
 def _tool_names(step: dict) -> list:
-    return [t["name"].replace(".", "_") for t in step.get("tools") or []]
+    names = [t["name"].replace(".", "_") for t in step.get("tools") or []]
+    return [ENGINE2_NAMES.get(n, n) for n in names]
 
 
 def _one_file(arg: dict, state: dict) -> str | None:
@@ -135,7 +149,9 @@ def _reply_total(arg: dict, step: dict) -> tuple:
     reply = step.get("reply", "")
     said = _numbers(reply)
     if any(float(v) in said for v in arg.get("values", [])):
-        return True, "full total stated"
+        # E2-Z39 item 4: a row whose own note says its figure is not the unit is left out and named (values_named).
+        unnamed = [rx for rx in arg.get("values_named", []) if not re.search(rx, reply, FLAGS)]
+        return not unnamed, "full total stated" if not unnamed else f"full total, NOT named: {unnamed}"
     if any(float(v) in said for v in arg.get("partial", [])):
         missing = [rx for rx in arg.get("named", []) if not re.search(rx, reply, FLAGS)]
         return not missing, (
@@ -313,12 +329,16 @@ def judge_pair(client, sc: dict, rec_a: dict, rec_b: dict, a_is_x: bool) -> dict
     """One blind judgment of both arms. Returns per-arm scores, the verdict and the order used."""
     first, second = (rec_a, rec_b) if a_is_x else (rec_b, rec_a)
     if rec_a.get("day0"):
+        dated = "{D" in json.dumps(sc) or "{RD}" in json.dumps(sc)  # only a dated scenario needs the note
         sc = fill_days(sc, rec_a["day0"])
-        if rec_b.get("day0", rec_a["day0"]) != rec_a["day0"]:  # the arms started either side of 04:00
+        if dated and rec_b.get("day0", rec_a["day0"]) != rec_a["day0"]:  # the arms started on different days
+            # Stored transcripts from another day are judged against new runs (lane E2-H2H), so the gap can be
+            # days, not only the one day either side of 04:00: state the real one.
+            days = abs((date.fromisoformat(rec_b["day0"]) - date.fromisoformat(rec_a["day0"])).days)
             sc = {
                 **sc,
                 "judge_notes": sc["judge_notes"] + f" (Dates above are for a run whose day 0 is {rec_a['day0']}; "
-                f"one transcript ran with day 0 = {rec_b['day0']}, so its dates are one day off from these.)",
+                f"one transcript ran with day 0 = {rec_b['day0']}, so its dates are {days} day(s) off from these.)",
             }
     prompt = (
         f"SCENARIO: {sc['title']}\nWHAT IT TESTS: {sc.get('pain', '')}\nGROUND TRUTH: {sc['judge_notes']}\n\n"
@@ -384,6 +404,19 @@ def outcome(a: float, b: float) -> str:
     return "win" if a - b > TIE_BAND else "loss" if b - a > TIE_BAND else "tie"
 
 
+LEAD_BAND = 0.03  # the head-to-head's fixed rule (lanes/E2-H2H/TASK.md), set before its first run
+
+
+def fixed_rule(a_composite: float, b_composite: float, a_checks: float, b_checks: float, coherence_lost: bool) -> str:
+    """The head-to-head's fixed rule (lanes/E2-H2H/TASK.md): "leads" when A's mean composite is at least 0.03 above
+    B's, its check rate not lower and coherence-30 not lost; "level" when the difference is inside 0.03 either way;
+    "behind" otherwise. The one place the rule lives (report.verdict prints it)."""
+    gap = a_composite - b_composite
+    if gap >= LEAD_BAND and a_checks >= b_checks and not coherence_lost:
+        return "leads"
+    return "level" if abs(gap) < LEAD_BAND else "behind"
+
+
 def _checked(sc: dict, rec: dict) -> dict:
     checks = run_checks(sc, rec)
     passed = sum(c["pass"] for c in checks)
@@ -403,11 +436,15 @@ def _stored_passes(old: dict) -> list:
     return [old["judge"]] if old.get("judge") and "passes" not in old["judge"] else []
 
 
-def _judge(client, sc: dict, recs: dict, g: dict, ledger: Path):
-    """Fill the passes g is missing. The first order is seeded; the second is its opposite."""
+def _judge(client, sc: dict, recs: dict, g: dict, ledger: Path, max_usd: float = float("inf")):
+    """Fill the passes g is missing. The first order is seeded; the second is its opposite. E2-Z39: the ledger is
+    read before every pass; at max_usd no pass is made (the grade stays without a judge, as for a judge error)."""
     tag = f"{g['model']} {sc['id']} rep{g['rep']}"
     seed = hashlib.sha256(f"{g['model']}/{sc['id']}/{g['rep']}".encode()).hexdigest()
     while len(g["judge_passes"]) < JUDGE_PASSES:
+        if total_spend(ledger) >= max_usd:
+            g["judge_error"] = f"held: the ledger reached --max-usd {max_usd}"
+            return
         done = g["judge_passes"]
         a_is_x = done[-1]["order"] != "A=X" if done else random.Random(seed).random() < 0.5
         try:
@@ -418,19 +455,25 @@ def _judge(client, sc: dict, recs: dict, g: dict, ledger: Path):
             return
 
 
-def grade_job(job_dir: Path, sc: dict, client, ledger: Path, force: bool = False) -> dict | None:
-    """Grade one repetition (both arms must be stored). Writes grade.json and returns it."""
+def grade_job(
+    job_dir: Path, sc: dict, client, ledger: Path, force: bool = False, max_usd: float = float("inf")
+) -> dict | None:
+    """Grade one repetition (both arms must be stored). Writes grade.json and returns it. A run stopped by a cap
+    or by the daemon's spend ceiling (E2-Z39) is never graded."""
     paths = {arm: job_dir / arm / "turns.json" for arm in ("A", "B")}
     if not all(p.exists() for p in paths.values()):
         return None
     recs = {arm: json.loads(p.read_text()) for arm, p in paths.items()}
+    if any(r.get("stopped") for r in recs.values()):
+        (job_dir / "grade.json").unlink(missing_ok=True)  # E2-Z42: no stale grade survives a stopped rerun
+        return None
     out_path = job_dir / "grade.json"
     old = json.loads(out_path.read_text()) if out_path.exists() else {}
     g = {"scenario": sc["id"], "model": recs["A"]["model"], "rep": recs["A"]["rep"]}
     g["arms"] = {arm: _checked(sc, rec) for arm, rec in recs.items()}
     g["judge_passes"] = [] if force else _stored_passes(old)
     if client:
-        _judge(client, sc, recs, g, ledger)
+        _judge(client, sc, recs, g, ledger, max_usd)
     g["judge"] = merge_passes(g["judge_passes"])
     for arm in ("A", "B"):
         scores = (g["judge"] or {}).get(arm)
@@ -441,7 +484,9 @@ def grade_job(job_dir: Path, sc: dict, client, ledger: Path, force: bool = False
     return g
 
 
-def grade_all(evidence: Path, scenarios: list, env: dict, judge: bool = True, force: bool = False) -> list:
+def grade_all(
+    evidence: Path, scenarios: list, env: dict, judge: bool = True, force: bool = False, max_usd: float = float("inf")
+) -> list:
     client = None
     if judge:
         import anthropic
@@ -453,7 +498,7 @@ def grade_all(evidence: Path, scenarios: list, env: dict, judge: bool = True, fo
         grades = [
             g
             for g in pool.map(
-                lambda d: grade_job(d, by_id[d.parent.name], client, evidence / "spend.jsonl", force), dirs
+                lambda d: grade_job(d, by_id[d.parent.name], client, evidence / "spend.jsonl", force, max_usd), dirs
             )
             if g
         ]
