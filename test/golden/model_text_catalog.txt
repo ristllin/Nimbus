@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class core bytes=3070 ceiling=3072 entries=59 sha8=4cf4e69f
-# class device_notes bytes=2103 ceiling=2112 entries=82 sha8=f2312992
+# class device_notes bytes=2108 ceiling=2112 entries=85 sha8=1aceb128
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
 # class tool_results bytes=10190 ceiling=10240 entries=692 sha8=3e3a1319
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
@@ -148,7 +148,10 @@ device_notes	lib/harness/include/nimbus/harness/plain/texts.h	8f99f6bb	7	" steps
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	7863fbb0	6	" step)"
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	2e75737a	4	" min"
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	dd561b5e	9	"[routine "
-device_notes	lib/harness/include/nimbus/harness/plain/texts.h	9c0057e1	34	"Note: nothing was saved this turn."
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	4ced86a0	6	"Note: "
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	1785cfc3	7	"nothing"
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	73d49e10	5	"only "
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	14d24121	21	" was saved this turn."
 stubs	lib/core/include/nimbus/net/tg_inbox.h	2b588162	31	" (a PDF: it cannot be read yet)"
 stubs	lib/core/include/nimbus/orch/tx/photo_text.h	775c6514	64	"shown earlier in this conversation; not attached to this request"
 stubs	lib/core/include/nimbus/orch/tx/photo_text.h	f7faedee	11	"; view id=p"
