@@ -119,9 +119,10 @@ def spent_now(ledger: Path) -> float:
 
 
 def stop_reason(arm, ledger: Path, cap: float) -> str:
-    """'' to go on; 'cap' when the leg's spend reached --max-usd; 'ceiling' when the product's own spend ceiling
-    (the run cap, Nimbusd cap_usd) has paused the daemon's paid calls."""
-    if spent_now(ledger) >= cap:
+    """'' to go on; 'cap' when the leg's spend reached --max-usd or this arm's own captured spend reached the run
+    cap (E2-Z42: the daemon's ceiling headroom is wiped when its test clock crosses a month, so the run cap never
+    rests on it alone); 'ceiling' when the product's own spend ceiling has paused the daemon's paid calls."""
+    if spent_now(ledger) >= cap or rows_cost(list(arm.proxy.records)) >= arm.job.run_cap_usd:
         return "cap"
     if arm.d and arm.d.proc and arm.d.ceiling_stopped():
         return "ceiling"

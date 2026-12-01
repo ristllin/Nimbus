@@ -1300,7 +1300,7 @@ class MoneyStopTest(unittest.TestCase):
     """E2-Z39 item 1 (ruling 137): the leg's ledger is read before EVERY turn; a run that would overspend stops
     inside one turn of the cap, is marked stopped and is never graded; the daemon's own ceiling stops it too."""
 
-    def _run(self, arm_cls, cap, turns=10, ledger_before=0.0, live=None):
+    def _run(self, arm_cls, cap, turns=10, ledger_before=0.0, live=None, run_cap=arms.DEFAULT_RUN_CAP_USD):
         tmp = Path(tempfile.mkdtemp())
         if ledger_before:
             costs.add_spend(tmp / "spend.jsonl", "earlier", ledger_before)
@@ -1314,6 +1314,7 @@ class MoneyStopTest(unittest.TestCase):
             rep=1,
             dir=tmp / "claude-sonnet-5-5" / "s" / "rep1",
             engine="2",
+            run_cap_usd=run_cap,
         )
         args = type("A", (), {"evidence": tmp, "force": False, "max_usd": cap})()
         old = compare.ARMS
@@ -1327,6 +1328,13 @@ class MoneyStopTest(unittest.TestCase):
             compare._LIVE.clear()
         rec = json.loads((job.dir / "A" / "turns.json").read_text())
         return line, rec, tmp
+
+    def test_the_run_cap_holds_when_a_month_crossing_wipes_the_daemons_ceiling(self):
+        """E2-Z42 (confirmed 11): the test clock crossing a month resets the daemon's ceiling count, so its pre-loaded
+        headroom is gone (the fake daemon never freezes, as after the roll); the arm's own captured spend stops the
+        run at the run cap, whatever the leg's cap."""
+        line, rec, _ = self._run(_fake_arm_class(0.02), cap=40.0, run_cap=0.05)
+        self.assertEqual((rec["stopped"], len(rec["steps"])), ("cap", 3))  # 0.06 >= 0.05: no fourth turn
 
     def test_a_run_that_would_overspend_stops_inside_one_turn_of_the_cap(self):
         line, rec, tmp = self._run(_fake_arm_class(0.02), cap=0.05)
