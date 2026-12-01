@@ -14,16 +14,18 @@
 // plain/flash_carry.h - lane E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers again,
 // what the internal-flash tier kept meanwhile goes to the card, once, and nothing is dropped silently.
 //   - The conversations: each chat's flash folders (<chat>, <chat>_c<n>), in number order, are copied file by
-//     file to the card as that chat's next free conversation numbers after the card's own, as earlier
-//     conversations that search reaches. E2-Z24 (ruling 133 item 4 as written): when the card has a conversation
-//     of its own (its current folder holds anything) it STAYS the current one and the card's number does not
-//     move; only when the card has none does the newest flash conversation become current (the number moves to
-//     it, once every folder is on the card). A retry after a cut finds the card's current folder used (the
-//     carried one, or what the person said since) and so never puts an old flash conversation in front of it.
+//     file to the card as that chat's next free conversation numbers after the card's own. E2-Z24 (ruling 133
+//     item 4 as written): when the card has a conversation of its own (its current folder holds anything) it STAYS
+//     the current one; only when the card has none does the newest flash conversation become current (its number
+//     is stored before its flash copy leaves, E2-Z37). E2-Z37 (review item 4): the carried ones must be EARLIER
+//     conversations search reaches, so the card's own current conversation then moves above them (copied, the
+//     number moved, the old copy removed); its first conversation (number 0, which holds the earlier engine's rows)
+//     cannot move, and the owner is told search reaches the carried ones after the next /clear.
 //     The copy stops at the first failure (a later folder never goes ahead of an earlier one), and a failed
 //     copy's files on the card are removed again (no partial folder for search). A flash folder is removed only
-//     once every file of it is on the card byte for byte, its b/ payloads first and its head last; a chat whose
-//     card number cannot be read, or a copy that fails, stays on flash (tried again at the next boot).
+//     once every file of it is on the card byte for byte; a chat whose card number cannot be read, or a copy that
+//     fails, stays on flash (tried again at the next boot). E2-Z37 (review item 5): exactly once and restartable
+//     at every step, by a marker on the card and a byte comparison (see readCarryMark).
 //   - The members' notes: merged by key into the card's file (the flash copy is the newer, so its value wins;
 //     a key only the card has is kept), the result written before the flash file is removed.
 // Portable, host-tested (test_tx_card_files).
@@ -273,7 +275,8 @@ inline bool finishMove(nimbus::orch::tx::TxFiles& card, const std::string& chat,
     const CopyState c = copyState(card, a, files, card, b);
     if (c == CopyState::Unknown) return false;
     if (at == from && c != CopyState::Other) {   // the number has not moved: finish the copy, move it, drop the old
-      if (c != CopyState::Whole && !copyInto(card, a, files, card, b, bytes)) return false;
+      // copyInto also when whole: the head (compared by presence) is copied again, so a pin set since is kept.
+      if (!copyInto(card, a, files, card, b, bytes)) return false;
       if (!storeGeneration(card, chat, to)) return false;
       at = to;
       if (!dropCovered(card, chat, from, to)) return false;
