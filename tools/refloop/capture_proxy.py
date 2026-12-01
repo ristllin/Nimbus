@@ -34,7 +34,9 @@ UPSTREAM_TIMEOUT_S = 600
 
 
 def normalize_usage(body) -> dict | None:
-    """Provider usage as {input, cached, cache_write, output}: input is ALL prompt tokens."""
+    """Provider usage as {input, cached, cache_write, cache_write_1h, output}: input is ALL prompt tokens, and
+    cache_write_1h is the one-hour-TTL part of cache_write (Anthropic's cache_creation.ephemeral_1h_input_tokens,
+    billed at 2x the input rate where a five-minute write is 1.25x; 0 on every other wire)."""
     usage = body.get("usage") if isinstance(body, dict) else None
     if not isinstance(usage, dict):
         return None
@@ -42,10 +44,12 @@ def normalize_usage(body) -> dict | None:
         cached = usage.get("cache_read_input_tokens") or 0
         written = usage.get("cache_creation_input_tokens") or 0
         fresh = usage.get("input_tokens") or 0
+        split = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
         return {
             "input": fresh + cached + written,
             "cached": cached,
             "cache_write": written,
+            "cache_write_1h": min(split.get("ephemeral_1h_input_tokens") or 0, written),
             "output": usage.get("output_tokens") or 0,
         }
     details = usage.get("input_tokens_details") or usage.get("prompt_tokens_details") or {}

@@ -718,7 +718,7 @@ class WireTest(unittest.TestCase):
                 }
             }
         )
-        self.assertEqual(ant, {"input": 112, "cached": 100, "cache_write": 10, "output": 7})
+        self.assertEqual(ant, {"input": 112, "cached": 100, "cache_write": 10, "cache_write_1h": 0, "output": 7})
         oai = normalize_usage(
             {"usage": {"input_tokens": 50, "input_tokens_details": {"cached_tokens": 40}, "output_tokens": 5}}
         )
@@ -735,6 +735,27 @@ class WireTest(unittest.TestCase):
         self.assertAlmostEqual(costs.cost_usd("claude-sonnet-5-5", cached), 0.09 + 0.25)
         self.assertAlmostEqual(costs.cold_cost_usd("claude-sonnet-5-5", cached), 2.00)
         self.assertGreater(costs.cost_usd("some-new-model", usage), 2.0)  # unknown never prices as free
+
+    def test_one_hour_cache_writes_are_kept_apart_and_priced_at_twice_the_input_rate(self):
+        """E2-Z39 item 3: engine 2 writes one-hour cache entries on an Anthropic head; Anthropic bills them at 2x the
+        input rate, five-minute writes at 1.25x. The split is read off cache_creation and each kind is priced."""
+        u = normalize_usage(
+            {
+                "usage": {
+                    "input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "cache_creation_input_tokens": 1_000_000,
+                    "cache_creation": {"ephemeral_5m_input_tokens": 400_000, "ephemeral_1h_input_tokens": 600_000},
+                    "output_tokens": 0,
+                }
+            }
+        )
+        self.assertEqual((u["cache_write"], u["cache_write_1h"]), (1_000_000, 600_000))
+        # Sonnet: 400k five-minute writes at 2.50 + 600k one-hour writes at 4.00 (2 x 2.00).
+        self.assertAlmostEqual(costs.cost_usd("claude-sonnet-5-5", u), 1.00 + 2.40)
+        self.assertAlmostEqual(costs.cost_usd("claude-sonnet-5-5", {**u, "cache_write_1h": 0}), 2.50)  # the old price
+        small = {"input": 50_000, "cached": 0, "cache_write": 50_000, "cache_write_1h": 30_000, "output": 0}
+        self.assertAlmostEqual(costs.cost_usd("claude-haiku-5-5", small), 20_000 * 0.125 / 1e6 + 30_000 * 0.20 / 1e6)
 
 
 LONDON = ZoneInfo("Europe/London")

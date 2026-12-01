@@ -41,6 +41,9 @@ PRICES = {
 HAIKU_LONG_OVER = 100_000
 HAIKU_LONG = (0.50, 2.50, 0.05, 0.625)
 UNKNOWN = (3.00, 15.00, 0.30, 3.75)  # an unlisted model prices high, never free
+# A one-hour-TTL cache write (Anthropic, cache_control ttl 1h) is billed at 2x the input rate; the fourth price
+# column above is the five-minute write (1.25x). The product's own ledger does the same (usage_ledger.h estCents).
+LONG_WRITE_X = 2.0
 
 _lock = threading.Lock()
 # A provider prompt cache lives 5 minutes from its last use (the default write). A virtual gap
@@ -62,8 +65,15 @@ def cost_usd(model: str | None, usage: dict | None) -> float:
         return 0.0
     p_in, p_out, p_read, p_write = price_row(model, usage.get("input", 0))
     cached, written = usage.get("cached", 0), usage.get("cache_write", 0)
+    long_w = min(usage.get("cache_write_1h", 0), written)  # Anthropic one-hour writes: 2x the input rate
     fresh = max(usage.get("input", 0) - cached - written, 0)
-    return (fresh * p_in + cached * p_read + written * p_write + usage.get("output", 0) * p_out) / 1e6
+    return (
+        fresh * p_in
+        + cached * p_read
+        + (written - long_w) * p_write
+        + long_w * p_in * LONG_WRITE_X
+        + usage.get("output", 0) * p_out
+    ) / 1e6
 
 
 def cold_cost_usd(model: str | None, usage: dict | None) -> float:
