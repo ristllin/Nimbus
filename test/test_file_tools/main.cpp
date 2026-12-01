@@ -941,6 +941,24 @@ static void test_a_write_to_a_reserved_path_names_its_owner() {
   TEST_MESSAGE(("property: " + std::to_string(checked) + " writes to reserved paths, each naming its owner").c_str());
 }
 
+// E2-Z32 (ruling 136 item 1, ruling 41: the owner names the file): the owner's skill names a log that does not exist
+// yet while another log does. The skill's read gives its text with the path; the named path's read says it does not
+// exist yet and a write there creates it, never a bare "no file" that reads as "use the other one"; the append makes
+// it at that path and the other log is untouched.
+static void test_e2z32_a_skills_named_file_that_does_not_exist_yet_is_created_at_its_path() {
+  Rig rig;
+  rig.io.skills["my-log"] = "The log lives at `records/log.csv`, header date,item,value.\n";
+  seed(rig.io, "other", "log.csv", "date,item,value\n2026-11-30,a,1\n");
+  const ToolResult skill = rig.call("read_file", R"({"path":"skills/my-log.md"})");
+  TEST_ASSERT_TRUE_MESSAGE(skill.success && skill.output.find("records/log.csv") != std::string::npos, skill.output.c_str());
+  const ToolResult missing = rig.call("read_file", R"({"path":"records/log.csv"})");
+  TEST_ASSERT_FALSE(missing.success);
+  TEST_ASSERT_EQUAL_STRING("no file records/log.csv yet; a write to that path creates it", missing.error.c_str());
+  TEST_ASSERT_TRUE(rig.call("append_file", R"({"path":"records/log.csv","text":"date,item,value\n2026-12-01,b,2\n"})").success);
+  TEST_ASSERT_TRUE(cardOf(rig.io, "other/log.csv") == "date,item,value\n2026-11-30,a,1\n");
+  TEST_ASSERT_TRUE(cardOf(rig.io, "records/log.csv").find("2026-12-01,b,2") != std::string::npos);
+}
+
 static void test_skills_read_the_approved_version() {
   Rig rig;
   std::string body = "---\ntitle: Food coach\n---\n";
@@ -1441,6 +1459,7 @@ int main() {
   RUN_TEST(test_quotas_and_room_hold_for_every_write);
   RUN_TEST(test_a_write_to_a_reserved_path_names_its_owner);
   RUN_TEST(test_skills_read_the_approved_version);
+  RUN_TEST(test_e2z32_a_skills_named_file_that_does_not_exist_yet_is_created_at_its_path);
   RUN_TEST(test_every_hold_is_short_at_the_caps);
   RUN_TEST(test_the_hold_model_catches_the_old_whole_file_save);
   RUN_TEST(test_a_card_fault_at_every_step_leaves_old_or_new);
