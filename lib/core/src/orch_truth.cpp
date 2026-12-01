@@ -5,6 +5,8 @@
 
 #include <ArduinoJson.h>
 
+#include "nimbus/orch/path_rules.h"   // storePathFor: a path target in the store's own form (E2-Z36)
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -281,6 +283,28 @@ Kind kindOf(const std::string& tool, FxKind fx) {
   return (size_t)fx < (size_t)FxKind::kCount ? kKindOfFx[(size_t)fx] : Kind::Read;
 }
 
+namespace {
+// E2-Z36 item 1: a file target as the store keeps it, so one file under two spellings is one target: leading '/'
+// dropped, storePathFor's two segments (its character folding), ASCII lower case (the store's folded lookup). The
+// raw text when the store would refuse the path.
+std::string canonicalPath(std::string p) {
+  size_t i = 0;
+  while (i < p.size() && p[i] == '/') ++i;
+  const StorePath sp = storePathFor(std::string_view(p).substr(i));
+  if (!sp.ok()) return p;
+  std::string t = sp.str();
+  for (char& c : t) c = (char)std::tolower((unsigned char)c);
+  return t;
+}
+// E2-Z36 item 2: a schedule entry (kind, when, text) or a message (kind and chat) as its own target.
+std::string entryTarget(ArduinoJson::JsonObjectConst a) {
+  const std::string kind = a["kind"] | "";
+  if (a["when"].is<const char*>()) return kind + " " + (a["when"] | "") + " " + (a["text"] | "");
+  if (!kind.empty()) return kind + " " + (a["chat"] | "");
+  return std::string();
+}
+}  // namespace
+
 std::string targetOfArgs(const std::string& argsJson) {
   if (argsJson.empty()) return std::string();
   ArduinoJson::JsonDocument d;
@@ -289,9 +313,9 @@ std::string targetOfArgs(const std::string& argsJson) {
   ArduinoJson::JsonObjectConst a = d.as<ArduinoJson::JsonObjectConst>();
   if (a["args"].is<ArduinoJson::JsonObjectConst>()) a = a["args"];   // a `more` call: the arguments it carries
   std::string t;
-  if (a["path"].is<const char*>()) t = a["path"].as<const char*>();
+  if (a["path"].is<const char*>()) t = canonicalPath(a["path"].as<const char*>());
   else if (a["project"].is<const char*>() && a["name"].is<const char*>())
-    t = std::string(a["project"].as<const char*>()) + "/" + a["name"].as<const char*>();
+    t = canonicalPath(std::string(a["project"].as<const char*>()) + "/" + a["name"].as<const char*>());
   else if (a["key"].is<const char*>()) t = a["key"].as<const char*>();
   else if (a["id"].is<const char*>()) t = a["id"].as<const char*>();
   else if (a["name"].is<const char*>()) t = a["name"].as<const char*>();
@@ -303,6 +327,8 @@ std::string targetOfArgs(const std::string& argsJson) {
       t += std::string(" ") + kv.key().c_str();
       break;
     }
+  } else {
+    t = entryTarget(a);
   }
   return t.substr(0, kTargetMax);
 }

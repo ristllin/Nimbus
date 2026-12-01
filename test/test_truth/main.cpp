@@ -808,6 +808,34 @@ void test_a_failed_write_stands_until_its_own_target_lands_in_three_domains() {
                                                  at(d.tool, true, "done", d.kind, d.failed)};
     TEST_ASSERT_FALSE_MESSAGE(truth::writeFailed(same), d.tool);
   }
+  // E2-Z36 item 1: the same file under another spelling is the same target: a leading '/' the store refuses, a
+  // name the store folds ("Food Log" is kept as "Food-Log"), letter case.
+  const char* spellings[][2] = {{R"({"path":"/food/log.md"})", R"({"path":"food/log.md"})"},
+                                {R"({"path":"Food Log/jan.md"})", R"({"path":"Food-Log/jan.md"})"},
+                                {R"({"path":"Notes/A.md"})", R"({"project":"notes","name":"a.md"})"}};
+  for (const auto& sp : spellings)
+    TEST_ASSERT_FALSE_MESSAGE(truth::writeFailed({at("write_file", false, "refused", K::File, sp[0]),
+                                                  at("write_file", true, "done", K::File, sp[1])}),
+                              sp[0]);
+  // E2-Z36 item 2: a reminder or a message is its own target: a good one elsewhere never clears a failed one, and a
+  // write with no target at all clears nothing.
+  TEST_ASSERT_TRUE(truth::writeFailed(
+      {at("schedule", false, "refused", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})"),
+       at("schedule", true, "done", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-05 10:00","text":"water plants"})")}));
+  TEST_ASSERT_FALSE(truth::writeFailed(
+      {at("schedule", false, "refused", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})"),
+       at("schedule", true, "done", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})")}));
+  TEST_ASSERT_TRUE(truth::writeFailed({at("send", false, "refused", K::Other, R"({"kind":"text","chat":"555","text":"hi"})"),
+                                       at("send", true, "queued", K::Other, R"({"kind":"text","chat":"777","text":"hi"})")}));
+  // Engine 1's path: its loop notes each tool call through effectOf with the call's arguments (engine.cpp
+  // noteTruthEffect), so the same file under its two spellings is one target there too.
+  TEST_ASSERT_FALSE(truth::writeFailed(
+      {truth::effectOf("files.write", nimbus::orch::FxKind::FileWrite, true, "not a path", R"({"path":"/food/log.md"})"),
+       truth::effectOf("files.write", nimbus::orch::FxKind::FileWrite, false, "stored", R"({"path":"food/log.md"})")}));
+  // A write with no target never clears a failure that has one (engine 1's ledger effects carry none, and keep the
+  // kind rule among themselves).
+  TEST_ASSERT_TRUE(truth::writeFailed({at("send", false, "refused", K::Other, R"({"kind":"text","chat":"555"})"),
+                                       at("speak", true, "ok", K::Other, R"({})")}));
   // All three in one turn, each failure followed by a good write elsewhere: one line, each kind named once.
   const std::string line = truth::receiptLine(
       {at("write_file", false, "card full", K::File, domains[0].failed), at("write_file", true, "ok", K::File, domains[0].other),
