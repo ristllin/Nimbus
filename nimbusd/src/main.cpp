@@ -289,6 +289,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   nimbusd::Engine2Options o;
   o.dataDir = cfg.get("NIMBUSD_DATA_DIR", "/data");
   o.reportsWaitForQuiet = true;   // lane E2-Z38: a sub-agent's report waits through quiet hours
+  o.monthCeilingMicro = [&rig] { return rig.spendCeiling().limitMicro(); };   // lane E2-Z38: the turn's spend cap
   o.files = &rig.files();
   // Lane E2-R8b: the instance's head slot as engine 1 resolves it (a keyed provider, else the Cumulo router),
   // read on every turn so a change in the settings reaches the next turn; its model, sub-agent pick and key.

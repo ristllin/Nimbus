@@ -93,7 +93,16 @@ struct HeadCost {
   // (TurnSpend). longOver 0: no tier.
   uint32_t longOver = 0;
   uint64_t longInMicroPerM = 0, longOutMicroPerM = 0, longCacheReadMicroPerM = 0, longCacheWriteMicroPerM = 0;
+  // Lane E2-Z38 (ruling 137 item 3): the monthly spend ceiling in force (0: none set), read where the turn's
+  // limits are set, so the spend cap follows it from the next turn (turnSpendCapMicro).
+  uint64_t monthCeilingMicroUsd = 0;
 };
+
+// Lane E2-Z38 (ruling 137 item 3): a turn's spend cap. Today's figure is the larger of 0.50 USD and `rounds` warm
+// requests plus one cold; with a monthly ceiling set, the cap is the smaller of that and 5% of the ceiling, never
+// under 0.50 USD (1.00 USD at the default 20 USD).
+inline constexpr uint32_t kTurnSpendCeilingPercent = 5;
+uint32_t turnSpendCapMicro(const HeadCost& cost, uint16_t rounds);
 
 // The rates a head is billed at (micro-USD per 1M tokens; a cache rate of 0 as in HeadCost).
 struct HeadRates {

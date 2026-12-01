@@ -3910,8 +3910,34 @@ static void test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_ad
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());
 }
 
+// Lane E2-Z38 (ruling 137 item 3): a turn on a Sonnet head that spends past 5% of the monthly ceiling (1.00 USD at
+// the default 20 USD) trips the spend guard: the limit item and one tool-free last request. Red before: the cap
+// was today's 2.45 USD for this head, so three such requests ran and the turn answered as if nothing happened.
+static void test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard() {
+  Device dev;
+  dev.reg.add("calc", "Exact decimal arithmetic.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    return nimbus::orch::ToolResult::ok("4");
+  }, R"({"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"]})");
+  dev.moreDeps = [](plain::ChatBindingDeps& d) { d.monthCeilingMicro = [] { return (uint64_t)20000000; }; };
+  TEST_ASSERT_TRUE(dev.boot("claude-sonnet-5-5").ok());
+  for (int i = 0; i < 3; ++i) {
+    sp::Step st = sp::calls({{"calc", "{\"expression\":\"" + std::to_string(i) + "+2\"}", ""}});
+    st.usage.input = 200000;   // about 0.60 USD a request at Sonnet's input rate
+    dev.model.push(st);
+  }
+  dev.model.push(sp::say("I stopped at the spend limit."));
+  TEST_ASSERT_TRUE(dev.say("add these up for me").ok());
+  TEST_ASSERT_EQUAL_MESSAGE((int)plain::GuardTrip::Spend, (int)dev.out.trip, plain::guardTripSlug(dev.out.trip));
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("none", dev.model.last().view.toolChoice.c_str(), "the last request is tool-free");
+  int free = 0;
+  for (const auto& r : dev.model.requests()) free += r.view.toolChoice == "none";
+  TEST_ASSERT_EQUAL(1, free);   // one tool-free request
+  TEST_ASSERT_EQUAL(4, (int)dev.model.requests().size());   // three rounds (1.00 USD is not past the cap), then the tool-free one
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
   RUN_TEST(test_the_arena_and_the_cost_follow_the_head);
   RUN_TEST(test_an_outside_tool_taints_the_turn_and_recent_files_reach_the_request);

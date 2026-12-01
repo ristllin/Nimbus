@@ -92,6 +92,11 @@ class SpendCeilingVn {
     pending_ = nimbus::orch::addSatMicro(pending_, micro);
   }
 
+  // Lane E2-Z38: the ceiling in force (micro-USD; 0: none).
+  uint64_t limitMicro() {
+    std::lock_guard<std::mutex> lk(mu_);
+    return c_.limitMicro;
+  }
   // The owner's ceiling; false when the file could not be written (nothing changed).
   bool setLimitMicro(uint64_t micro) {
     std::lock_guard<std::mutex> lk(mu_);

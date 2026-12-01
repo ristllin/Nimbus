@@ -15,6 +15,7 @@
 #include "nimbus/orch/provider_slots.h"
 #include "nimbus/orch/spend_ceiling.h"
 #include "nimbus/orch/spend_guard.h"
+#include "nimbus/orch/tx/budget.h"
 #include "nimbus/orch/usage_ledger.h"
 
 // Lane QW4: no paid call escapes the monthly spend ceiling. The portable rules
@@ -730,6 +731,56 @@ static void test_no_breaker_changes_a_profile_or_the_window() {
   for (const char* w : {"rofile", "budgetFor", "chooseProfile", "marks", "HeadBudget"}) TEST_ASSERT_FALSE_MESSAGE(has(code, w), w);
 }
 
+// Lane E2-Z38 (ruling 137 item 3): a turn's spend cap is the smaller of today's figure (0.50 USD or 64 warm
+// requests and a cold one) and 5% of the monthly ceiling in force, never under 0.50 USD; no ceiling: today's.
+// One row per head the product offers, at the profile in force, attended (both hosts share this computation).
+static void test_a_turns_spend_cap_follows_the_monthly_ceiling() {
+  struct Offer {
+    const char* provider;
+    const char* model;
+  };
+  const Offer offers[] = {{"anthropic", "claude-sonnet-5-5"}, {"anthropic", "claude-haiku-5-5"}, {"openai", "gpt-6-luna"},
+                          {"zai", "glm-5.3"}, {"mistral", "mistral-large-4"}};
+  int rows = 0;
+  for (const Offer& o : offers) {
+    nimbus::orch::tx::HeadBudget b;
+    agent::plain::HeadRates r;
+    if (!nimbus::orch::tx::budgetFor(nimbus::orch::tx::HeadKey{o.provider, o.model, false},
+                                     nimbus::orch::tx::kDefaultProfile, b).ok() ||
+        !agent::plain::headRatesFor(o.provider, o.model, r))
+      continue;
+    ++rows;
+    agent::plain::HeadCost c = agent::plain::guardCostFor(b, r);
+    agent::plain::GuardLimits l;
+    uint32_t cap[4];
+    const uint64_t ceilings[4] = {0, 5000000, 20000000, 200000000};
+    for (int i = 0; i < 4; ++i) {
+      c.monthCeilingMicroUsd = ceilings[i];
+      TEST_ASSERT_TRUE(agent::plain::guardLimitsFor(0, c, true, l).ok());
+      cap[i] = l.maxSpendMicroUsd;
+    }
+    const uint64_t today =
+        std::max<uint64_t>(agent::plain::kMinSpendCapMicroUsd, (uint64_t)l.hardRounds * c.warmRequestMicroUsd + c.coldRequestMicroUsd);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE((uint32_t)today, cap[0], o.model);                                   // none set
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(500000u, cap[1], o.model);                                           // 5% of 5 USD under the floor
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE((uint32_t)std::min<uint64_t>(today, 1000000), cap[2], o.model);     // the default 20 USD
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE((uint32_t)std::min<uint64_t>(today, 10000000), cap[3], o.model);    // 200 USD
+    char row[200];
+    std::snprintf(row, sizeof row, "| %s | %.2f | %.2f | %.2f | %.2f |", o.model, cap[0] / 1e6, cap[1] / 1e6, cap[2] / 1e6,
+                  cap[3] / 1e6);
+    TEST_MESSAGE(row);
+  }
+  TEST_ASSERT_TRUE(rows >= 4);
+  // An unattended turn keeps its own rounds; the ceiling bounds it the same way.
+  agent::plain::HeadCost big;
+  big.warmRequestMicroUsd = 100000;
+  big.coldRequestMicroUsd = 300000;
+  big.monthCeilingMicroUsd = 20000000;
+  agent::plain::GuardLimits u;
+  TEST_ASSERT_TRUE(agent::plain::guardLimitsFor(0, big, false, u).ok());
+  TEST_ASSERT_EQUAL_UINT32(1000000u, u.maxSpendMicroUsd);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_custom_endpoint_local_is_only_the_devices_own_network);
@@ -755,6 +806,7 @@ int main(int, char**) {
   RUN_TEST(test_reports_land_in_state_order_and_park_checks_ask_the_ceiling_first);
   RUN_TEST(test_verify_probe_policy_and_its_metering);
   RUN_TEST(test_the_spend_rate_cap_scales_with_the_head_at_full);
+  RUN_TEST(test_a_turns_spend_cap_follows_the_monthly_ceiling);
   RUN_TEST(test_an_owners_own_messages_never_trip_a_breaker);
   RUN_TEST(test_15_ordinary_turns_in_an_hour_do_not_pause_and_more_than_20_in_10_minutes_do);
   RUN_TEST(test_unattended_spend_above_the_cap_pauses_with_one_line);

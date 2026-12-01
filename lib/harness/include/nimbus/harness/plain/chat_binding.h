@@ -102,6 +102,9 @@ struct ChatBindingDeps {
   // round limit of 1 to 8 never lowers it); compaction keeps their recent part and summary budget. Null: the
   // defaults (64 rounds, 1,200 s, 10,000 and 4,000 tokens).
   std::function<nimbus::orch::tx::EngineSettings()> e2Settings;
+  // Lane E2-Z38 (ruling 137 item 3): the monthly spend ceiling now (micro-USD, 0: none), read at each turn's setup
+  // so a changed ceiling bounds the next turn's spend cap. Null: ChatBindingConfig::monthlyCeilingMicro.
+  std::function<uint64_t()> monthCeilingMicro;
   // E2-Z6 G35: the truth check, installed on every chat in enforce mode with no automatic move to shadow
   // (v5.2.0's rule). truthProbe sends one probe request (device: truthdev's send, gated on the probe wire and
   // an Anthropic key; hosted: HostedTruth::probeFor); empty: every head is receipt-only, so a reply after a
@@ -1132,6 +1135,7 @@ class ChatBinding {
     return Status::success();
   }
 
+  uint64_t ceilingNow() const { return d_.monthCeilingMicro ? d_.monthCeilingMicro() : cfg_.monthlyCeilingMicro; }
   nimbus::orch::tx::HeadKey headKey() const { return nimbus::orch::tx::HeadKey{cfg_.provider, cfg_.model, cfg_.routed}; }
   // TurnCtx::host: a direct slot's API host, else the slot's name (HeadSlot::turnHost).
   std::string turnHost() const {
@@ -1189,6 +1193,7 @@ class ChatBinding {
     out.storedRounds = cfg_.storedRounds;
     if (d_.e2Settings && personTrigger(t.trigger)) out.ceiling = ownerCeiling(d_.e2Settings());   // G12
     out.cost = cost_;
+    out.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38: the turn's spend cap follows the monthly ceiling
     if (d_.moreSetup) d_.moreSetup(t, out);
     return Status::success();
   }
@@ -1336,6 +1341,7 @@ class ChatBinding {
       t.head = std::move(h.endpoint);
       t.head.effort = headEffortFor(h.provider, h.model, providers::RoundKind::ToolRound, background_);
       t.cost = guardCostFor(b, r);
+      t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
       // E2-CFIX1: the owner named this provider in his fall-back rules, so a head whose row takes images
       // sees what the head may see (the route's row rules still bound them; a file id never crosses).
       t.seesPhotos = nimbus::orch::headTakesImages(h.provider, h.model);
@@ -1364,6 +1370,7 @@ class ChatBinding {
     t.head = endpoint();
     t.head.effort = headEffortFor(cfg_.provider, fb, providers::RoundKind::ToolRound, background_);
     t.cost = guardCostFor(b, r);
+    t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
     t.seesPhotos = nimbus::orch::headTakesImages(cfg_.provider, fb);
     t.notice = step.notice;
     t.movesPick = step.movesPick;

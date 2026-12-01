@@ -173,6 +173,9 @@ struct Engine2Options {
   // fallback) until they end. The daemon sets it; quietNow (null: the instance's quiet hours now) for a test.
   bool reportsWaitForQuiet = false;
   std::function<bool()> quietNow;
+  // Lane E2-Z38 (ruling 137 item 3): the instance's monthly spend ceiling now (micro-USD; 0 or null: none), which
+  // bounds a turn's spend cap at 5% of it.
+  std::function<uint64_t()> monthCeilingMicro;
   Engine2Stats* stats = nullptr;      // the counters /api/state reads; null: none
   // Lane E2-REP3.
   // The instance's connectors (its connector store's view, NimbusdRig::connectorsView) and a connector's
@@ -1355,6 +1358,7 @@ class Engine2Host {
       d.observeOpenQ = o_.observeOpenQ;
     }
     d.e2Settings = o_.e2Settings;   // G12
+    d.monthCeilingMicro = o_.monthCeilingMicro;   // E2-Z38: the turn's spend cap follows the ceiling
     // G35 (lane E2-Z16): the probe wire is named by the provider slug, as on the device; a routed head sends none
     // (the router offers no probe route). Empty (receipt-only) with no key for that provider.
     d.truthProbe = truth_.probeFor(head_.slot.endpoint.routed ? std::string() : head_.slot.provider);

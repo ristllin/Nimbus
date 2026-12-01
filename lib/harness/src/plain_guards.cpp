@@ -41,8 +41,7 @@ namespace {
 void capsFor(const HeadCost& cost, uint16_t rounds, GuardLimits& out) {
   const uint64_t request = cost.requestTokensAtTrigger ? cost.requestTokensAtTrigger : kDefaultRequestTokens;
   out.maxPromptTokens = clamp32(std::max<uint64_t>(4ull * cost.targetTokens, (uint64_t)rounds * request));
-  out.maxSpendMicroUsd = clamp32(std::max<uint64_t>(
-      kMinSpendCapMicroUsd, (uint64_t)rounds * cost.warmRequestMicroUsd + cost.coldRequestMicroUsd));
+  out.maxSpendMicroUsd = turnSpendCapMicro(cost, rounds);
 }
 
 uint32_t fnv(uint32_t h, const std::string& s) {
@@ -67,6 +66,14 @@ uint32_t errorKey(const std::string& text) {
 constexpr size_t kProgressMemory = 512;
 
 }  // namespace
+
+uint32_t turnSpendCapMicro(const HeadCost& cost, uint16_t rounds) {
+  const uint64_t today =
+      std::max<uint64_t>(kMinSpendCapMicroUsd, (uint64_t)rounds * cost.warmRequestMicroUsd + cost.coldRequestMicroUsd);
+  if (!cost.monthCeilingMicroUsd) return clamp32(today);
+  const uint64_t share = cost.monthCeilingMicroUsd / 100 * kTurnSpendCeilingPercent;
+  return clamp32(std::max<uint64_t>(kMinSpendCapMicroUsd, std::min(today, share)));
+}
 
 Status guardLimitsFor(int storedRounds, const HeadCost& cost, bool attended, GuardLimits& out) {
   out = GuardLimits{};
