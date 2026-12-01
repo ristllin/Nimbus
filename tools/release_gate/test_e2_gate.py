@@ -526,3 +526,39 @@ def test_a_binary_older_than_its_commit_is_stale(tmp_path):
     assert rigcheck.build_commit(binary)["stale"] is False  # built after the commit
     os.utime(binary, (1_000_000_000, 1_000_000_000))  # 2001: older than the commit
     assert rigcheck.build_commit(binary)["stale"] is True
+
+
+def test_the_capture_proxy_refuses_past_the_run_cap_and_says_the_run_stopped(tmp_path):
+    """E2-Z42 item 5: the engine-1 driver (any release's binary) has no stop inside a repetition; its requests go
+    through the capture proxy, which refuses a request once the arm's captured spend is at the run cap, without
+    forwarding it, and marks the run stopped."""
+    import urllib.error
+    import urllib.request
+
+    from capture_proxy import CaptureProxy
+
+    proxy = CaptureProxy(tmp_path / "c.jsonl.gz", "E1", cap_usd=0.05)
+    proxy.start()
+    try:
+        # What the driver had already spent through it: one Sonnet exchange of 0.06 USD (6,000 output tokens).
+        proxy.records.append({"seq": 1, "model": "claude-sonnet-5-5", "ctx": {}, "t_start": 0, "ms": 1,
+                              "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": 6000}})
+        req = urllib.request.Request(proxy.url("api.anthropic.com") + "/v1/messages", data=b"{}", method="POST")
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=10)  # never forwarded: no provider request
+        assert e.value.code == 402 and b"run cap" in e.value.read()
+        assert proxy.stopped == "cap" and len(proxy.records) == 1
+    finally:
+        proxy.stop()
+
+
+def test_the_engine1_driver_runs_through_the_capped_proxy_and_a_refusal_is_a_stopped_rep(tmp_path, monkeypatch):
+    """E2-Z42 item 5: run_eval routes hon_driver's requests through the capture proxy (the capture shim, beside the
+    clock shim) and a proxy that refused at the run cap makes the rep stopped, never graded as a run."""
+    monkeypatch.setattr(OR_EVAL, "capture_shim", lambda: tmp_path / "capture_shim.dylib")
+    env = OR_EVAL.engine1_capture_env("http://127.0.0.1:1/E1", {"DYLD_INSERT_LIBRARIES": "/x/time_shim.dylib"})
+    assert env["REFLOOP_CAPTURE"] == "http://127.0.0.1:1/E1"
+    assert env["DYLD_INSERT_LIBRARIES"] == f"{tmp_path / 'capture_shim.dylib'}:/x/time_shim.dylib"
+    record = {"scenario": "x", "scenario_day": "2026-12-01"}
+    out = OR_EVAL.grade_record(record, {"id": "x", "assertions": ["reply_ok"]}, {"turns": [], "stopped": "cap"}, 1)
+    assert out["stopped"] == "cap" and out["pass"] is False and out["assertions"] == []

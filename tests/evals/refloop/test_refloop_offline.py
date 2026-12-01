@@ -1487,6 +1487,21 @@ class StoppedRunReportTest(unittest.TestCase):
         self.assertEqual(report.verdict(m["overall"], {"A": {}, "B": {}}, None), "leads")
 
 
+class CeilingSeedPathTest(unittest.TestCase):
+    """E2-Z42 (found by the paid repetition of 1 Dec on 27b749185, before any paid call): the run cap is seeded into
+    the file the daemon reads, <data>/mem/spend_ceiling.txt (nimbusd/src/rig.h memDir), not the data root."""
+
+    def test_the_run_cap_seed_lands_in_the_daemons_mem_folder(self):
+        data = Path(tempfile.mkdtemp()) / "data"
+        d = nimbusd_ctl.Nimbusd(data, {}, data.parent / "log", cap_usd=0.50)
+        d.seed_ceiling()
+        self.assertTrue((data / "mem" / "spend_ceiling.txt").read_text().startswith("!v|1;1000000|1|"))
+        self.assertFalse((data / "spend_ceiling.txt").exists())
+        rig = (REPO / "nimbusd" / "src" / "rig.h").read_text()
+        self.assertIn('memDir() const { return opt_.dataDir + "/mem"; }', rig)
+        self.assertIn('memDir() + "/spend_ceiling.txt"', rig)
+
+
 class EngineAndCommitTest(unittest.TestCase):
     """E2-Z39 item 2: the new-engine arm proves engine 2 answered; every run record carries its commit."""
 

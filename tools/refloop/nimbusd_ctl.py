@@ -145,9 +145,7 @@ class Nimbusd:
             raise RuntimeError(f"{DAEMON} is not built: run make -C nimbusd daemon (see tools/refloop/README.md)")
         self.head = head
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        ceiling = self.data_dir / "spend_ceiling.txt"
-        if self.cap_usd is not None and not ceiling.exists():  # first start only: a restart keeps the count
-            ceiling.write_text(ceiling_state_line(self.cap_usd, time.time()))
+        self.seed_ceiling()
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self.port = free_port()
         log = open(self.log_path, "ab")
@@ -156,6 +154,14 @@ class Nimbusd:
         )
         log.close()
         self.wait_ready()
+
+    def seed_ceiling(self):
+        """The run cap as the product's ceiling headroom, before the first start only (a restart keeps the count),
+        in the file the daemon reads: <data>/mem/spend_ceiling.txt (rig.h memDir; E2-Z42, the data root was wrong)."""
+        ceiling = self.data_dir / "mem" / "spend_ceiling.txt"
+        if self.cap_usd is not None and not ceiling.exists():
+            ceiling.parent.mkdir(parents=True, exist_ok=True)
+            ceiling.write_text(ceiling_state_line(self.cap_usd, time.time()))
 
     def stop(self):
         if not self.proc:

@@ -372,12 +372,36 @@ def driver_command(sc: dict, model: str, host: str, args, rep: int, rep_dir: Pat
     return cmd, clock_env, moment
 
 
+def capture_shim() -> Path:
+    """The libcurl capture shim (tools/refloop/capture_shim.c, built beside the daemon)."""
+    from nimbusd_ctl import build_shim
+
+    return build_shim()
+
+
+def engine1_capture_env(capture_url: str, clock_env: dict) -> dict:
+    """E2-Z42 item 5: hon_driver's provider requests through the capped capture proxy (the capture shim, before
+    the clock shim when the clock moves), so the run cap stops it inside a repetition with no change to any binary."""
+    shims = [str(capture_shim()), clock_env.get("DYLD_INSERT_LIBRARIES", "")]
+    return {**clock_env, "REFLOOP_CAPTURE": capture_url, "DYLD_INSERT_LIBRARIES": ":".join(x for x in shims if x)}
+
+
 def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> dict:
     rep_dir.mkdir(parents=True, exist_ok=True)
     rec = rep_dir / f"rep{rep}.rec"
     rec.mkdir(exist_ok=True)
     transcript_path = rep_dir / f"rep{rep}.transcript.json"
     cmd, clock_env, moment = driver_command(sc, model, host, args, rep, rep_dir)
+    engine = getattr(args, "engine", 1)
+    proxy = None
+    if engine == 1:  # E2-Z42 item 5: the engine-1 driver's stop inside a repetition is the capped proxy
+        from capture_proxy import CaptureProxy
+
+        cap = getattr(args, "run_cap_usd", rigcheck.DEFAULT_RUN_CAP_USD)
+        left = getattr(args, "cap_left", None)
+        proxy = CaptureProxy(rec / "requests.jsonl.gz", "E1", cap_usd=min(cap, left) if left is not None else cap)
+        proxy.start()
+        clock_env = engine1_capture_env(proxy.url(), clock_env)
     t0 = time.time()
     try:
         proc = subprocess.run(
@@ -385,6 +409,9 @@ def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> d
         )
     except subprocess.TimeoutExpired as e:
         proc = subprocess.CompletedProcess(cmd, 124, str(e.stdout or ""), "timed out after 900 s")
+    finally:
+        if proxy:
+            proxy.stop()
     (rep_dir / f"rep{rep}.driver.log").write_text(proc.stdout[-20000:] + "\n--- stderr ---\n" + proc.stderr[-20000:])
     record = {
         "scenario": sc["id"],
@@ -400,8 +427,9 @@ def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> d
     )
     record["transcript"] = transcript
     record["spend"] = price_usage(rec)
+    if proxy and proxy.stopped:  # the proxy refused at the run cap: the rep stopped, whatever the driver wrote
+        transcript["stopped"] = proxy.stopped
     # E2-Z39 item 2: the commit the answering binary was built from (the worktree's: neither binary carries one).
-    engine = getattr(args, "engine", 1)
     record["commit"] = transcript.get("commit") or rigcheck.build_commit(DRIVER if engine == 1 else None)
     record["scenario_day"] = transcript.get("scenario_day") or e2_driver.scenario_day(moment).isoformat()
     return grade_record(record, sc, transcript, proc.returncode)

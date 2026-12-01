@@ -27,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ALLOWED_HOSTS = ("api.anthropic.com", "api.openai.com", "api.mistral.ai")
+CAP_REFUSAL = b'{"type":"error","error":{"type":"rig_cap","message":"the rig refused: the run cap is reached"}}'
 # Request headers worth keeping in the record. Nothing that carries a credential.
 KEPT_HEADERS = ("content-type", "anthropic-version", "anthropic-beta", "openai-beta", "user-agent")
 HOP_HEADERS = {"host", "connection", "keep-alive", "proxy-connection", "transfer-encoding", "accept-encoding"}
@@ -100,8 +101,11 @@ class _Upstream:
 class CaptureProxy:
     """Start with start(), point clients at url(), read the records from `path` after stop()."""
 
-    def __init__(self, path: Path, label: str = "cap", keep_bodies: bool = False):
+    def __init__(self, path: Path, label: str = "cap", keep_bodies: bool = False, cap_usd: float | None = None):
         self.path, self.label = Path(path), label
+        # E2-Z42 item 5: with cap_usd, a request is refused (never forwarded) once what this proxy has captured costs
+        # that much, and `stopped` says so: the stop inside a repetition for a driver with no daemon ceiling.
+        self.cap_usd, self.stopped = cap_usd, ""
         self.ctx = {}
         self.records = []  # compact per-exchange rows (no bodies), for the runner
         self.keep_bodies = keep_bodies
@@ -181,6 +185,9 @@ class CaptureProxy:
             self._reply(handler, 404, [("Content-Type", "application/json")], b'{"error":"not a captured host"}')
             return
         host, path = parts[1], "/" + parts[2]
+        if self._over_cap():
+            self._reply(handler, 402, [("Content-Type", "application/json")], CAP_REFUSAL)
+            return
         headers = {k: v for k, v in handler.headers.items() if k.lower() not in HOP_HEADERS}
         headers["Accept-Encoding"] = "identity"  # plain bodies, so the record is readable
         with self._lock:
@@ -205,6 +212,17 @@ class CaptureProxy:
         kept = {k.lower(): v for k, v in handler.headers.items() if k.lower() in KEPT_HEADERS}
         self._record(row, kept, body, resp_body)
         self._reply(handler, status, resp_headers, resp_body)
+
+    def _over_cap(self) -> bool:
+        if self.cap_usd is None:
+            return False
+        from costs import rows_cost  # the rig's price table (same folder)
+
+        with self._lock:
+            spent = rows_cost(list(self.records))
+        if spent >= self.cap_usd:
+            self.stopped = "cap"
+        return bool(self.stopped)
 
     def _record(self, row: dict, kept_headers: dict, body: bytes, resp_body: bytes):
         request, response = _parse(body), _parse(resp_body)
