@@ -410,7 +410,10 @@ OWNER_ROWS = {  # the owner-issues register rows each shape stands for
 }
 # E2-Z32 (ruling 136 item 2): two checks the 1 Dec run showed to be wrong, corrected before any re-run.
 CORRECTED = {
-    ("training", "day-total"): " Corrected 1 Dec 2026 (ruling 136 item 2, E2-Z39): the seed's plank row says its figure "
+    (
+        "training",
+        "day-total",
+    ): " Corrected 1 Dec 2026 (ruling 136 item 2, E2-Z39): the seed's plank row says its figure "
     "is seconds, so the expected total counts only reps and the reply names the plank.",
     ("training", "unknown-empty"): " Corrected 1 Dec 2026 (ruling 136 item 2): the check reads the weight cell empty "
     "and the 12 reps given, not an empty reps cell.",

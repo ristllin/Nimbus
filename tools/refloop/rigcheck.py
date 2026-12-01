@@ -51,8 +51,11 @@ def build_commit(binary: Path | None = None) -> dict:
         where = where.parent
     git = ["git", "-C", str(where)]
     sha = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    dirty = bool(subprocess.run([*git, "status", "--porcelain", "--untracked-files=no"], capture_output=True,
-                                text=True).stdout.strip())
+    dirty = bool(
+        subprocess.run(
+            [*git, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True
+        ).stdout.strip()
+    )
     return {"sha": sha or "unknown", "dirty": dirty, "source": "worktree"}
 
 

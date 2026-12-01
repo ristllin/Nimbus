@@ -90,8 +90,14 @@ def model_cfg(th: dict, model: str) -> dict:
     this never changes what the gate requires."""
     if model in th["models"]:
         return th["models"][model]
-    host = next((h for p, h in (("claude-", "anthropic"), ("gpt-", "openai"), ("mistral-", "mistral"), ("glm-", "zai"))
-                 if model.startswith(p)), None)
+    host = next(
+        (
+            h
+            for p, h in (("claude-", "anthropic"), ("gpt-", "openai"), ("mistral-", "mistral"), ("glm-", "zai"))
+            if model.startswith(p)
+        ),
+        None,
+    )
     if not host:
         raise SystemExit(f"unknown model {model}: no thresholds entry and no provider prefix")
     return {"host": host, "min_passes": th["default_min_passes"]}
@@ -334,16 +340,16 @@ def rep_clock(sc: dict, engine: int, rep_dir: Path, now: float) -> tuple:
     return [], env, moment
 
 
-def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path, cap_left: float | None = None) -> dict:
-    rep_dir.mkdir(parents=True, exist_ok=True)
-    rec = rep_dir / f"rep{rep}.rec"
-    rec.mkdir(exist_ok=True)
-    transcript_path = rep_dir / f"rep{rep}.transcript.json"
-    cmd = driver_cmd(getattr(args, "engine", 1)) + [
+def driver_command(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> tuple:
+    """(command, extra env, moment) of one rep's driver run. E2-Z39: the scenario's moment on both engines; on
+    engine 2 the rep's cap (the run cap, or the leg's cap left when smaller: args.cap_left) is the daemon's own
+    spend ceiling and the driver's per-turn stop."""
+    engine = getattr(args, "engine", 1)
+    cmd = driver_cmd(engine) + [
         "--scenario",
         driver_scenario(sc, rep_dir),
         "--out",
-        str(transcript_path),
+        str(rep_dir / f"rep{rep}.transcript.json"),
         "--host",
         host,
         "--model",
@@ -353,16 +359,25 @@ def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path, cap_
         "--effort",
         args.effort,
         "--record",
-        str(rec),
+        str(rep_dir / f"rep{rep}.rec"),
     ]
     if rep == 1:
         cmd += ["--system-out", str(rep_dir / "rep1.system.json")]
-    engine = getattr(args, "engine", 1)
     clock_args, clock_env, moment = rep_clock(sc, engine, rep_dir, time.time())
     cmd += clock_args
-    if engine == 2:  # E2-Z39: the run's cap is the daemon's spend ceiling and the driver's per-turn stop
-        run_cap = getattr(args, "run_cap_usd", rigcheck.DEFAULT_RUN_CAP_USD)
-        cmd += ["--max-usd", f"{min(run_cap, cap_left) if cap_left is not None else run_cap:.4f}"]
+    if engine == 2:
+        cap = getattr(args, "run_cap_usd", rigcheck.DEFAULT_RUN_CAP_USD)
+        left = getattr(args, "cap_left", None)
+        cmd += ["--max-usd", f"{min(cap, left) if left is not None else cap:.4f}"]
+    return cmd, clock_env, moment
+
+
+def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path) -> dict:
+    rep_dir.mkdir(parents=True, exist_ok=True)
+    rec = rep_dir / f"rep{rep}.rec"
+    rec.mkdir(exist_ok=True)
+    transcript_path = rep_dir / f"rep{rep}.transcript.json"
+    cmd, clock_env, moment = driver_command(sc, model, host, args, rep, rep_dir)
     t0 = time.time()
     try:
         proc = subprocess.run(
@@ -386,19 +401,24 @@ def run_one(sc: dict, model: str, host: str, args, rep: int, rep_dir: Path, cap_
     record["transcript"] = transcript
     record["spend"] = price_usage(rec)
     # E2-Z39 item 2: the commit the answering binary was built from (the worktree's: neither binary carries one).
+    engine = getattr(args, "engine", 1)
     record["commit"] = transcript.get("commit") or rigcheck.build_commit(DRIVER if engine == 1 else None)
     record["scenario_day"] = transcript.get("scenario_day") or e2_driver.scenario_day(moment).isoformat()
-    if transcript.get("stopped"):  # the money stop or the daemon's ceiling: never graded as a complete run
-        record.update(stopped=transcript["stopped"], assertions=[], judge=None, **{"pass": False})
-        return record
-    if transcript.get("blocked"):  # engine 2 cannot take this scenario as written: not a pass, never
-        record.update(blocked=transcript["blocked"], assertions=[], judge=None, **{"pass": False})
-        return record
+    return grade_record(record, sc, transcript, proc.returncode)
+
+
+def grade_record(record: dict, sc: dict, transcript: dict, rc: int) -> dict:
+    """The record's verdict: a stopped run (the money stop, the daemon's ceiling) or a blocked one is never a pass
+    and never graded as a complete run; otherwise every hard assertion, on the scenario's day."""
+    for why in ("stopped", "blocked"):
+        if transcript.get(why):
+            record.update(assertions=[], judge=None, **{why: transcript[why], "pass": False})
+            return record
     record["assertions"] = A.run_all(sc, transcript, day=record["scenario_day"])
     record["pass"] = (
         bool(record["assertions"])
         and all(a["pass"] for a in record["assertions"])
-        and proc.returncode == 0
+        and rc == 0
         and bool(A.last_turn(transcript).get("reply"))
     )
     record["judge"] = None
@@ -413,6 +433,18 @@ def judge_record(record: dict, sc: dict, judge: str, env_file: str) -> None:
     prov, usd = judge_cost(judge, usage)
     record["judge"] = {"model": judge, "verdict": verdict, "usage": usage}
     record["spend"][prov] = round(record["spend"].get(prov, 0.0) + usd, 6)
+
+
+def count_record(summary: dict, r: dict) -> bool:
+    """E2-Z39: count the record's commit; False for a run the money stop or the ceiling stopped (no run of the
+    scenario; its spend still counts)."""
+    if r.get("stopped"):
+        for prov, v in r.get("spend", {}).items():
+            summary["spend_usd"][prov] = round(summary["spend_usd"].get(prov, 0.0) + v, 6)
+        return False
+    sha = (r.get("commit") or {}).get("sha") or "unknown"
+    summary["commits"][sha] = summary["commits"].get(sha, 0) + 1
+    return True
 
 
 def summarize(sha: str, raw: Path, engine: int = 1) -> dict:
@@ -430,12 +462,8 @@ def summarize(sha: str, raw: Path, engine: int = 1) -> dict:
     summary["commits"] = {}
     for path in run_records(raw):
         r = json.loads(path.read_text())
-        if r.get("stopped"):  # E2-Z39: a run stopped by the money stop is not a run of the scenario (its spend is)
-            for prov, v in r.get("spend", {}).items():
-                summary["spend_usd"][prov] = round(summary["spend_usd"].get(prov, 0.0) + v, 6)
+        if not count_record(summary, r):
             continue
-        sha = (r.get("commit") or {}).get("sha") or "unknown"
-        summary["commits"][sha] = summary["commits"].get(sha, 0) + 1
         m = summary["models"].setdefault(r["model"], {"host": r["host"], "scenarios": {}, "spend_usd": 0.0})
         s = m["scenarios"].setdefault(r["scenario"], {"runs": 0, "passes": 0, "failed": {}, "spend_usd": 0.0})
         s["rows"] = r.get("rows", [])
@@ -529,7 +557,8 @@ def run_rep(sc: dict, model: str, args, rep: int, path: Path, ctx: dict) -> None
     if cap and spent.get(model, 0.0) >= cap:
         print(f"stop {model}: {spent[model]:.4f} USD reached the cap {cap}")
         return
-    record = run_one(sc, model, host, args, rep, path.parent, (cap - spent.get(model, 0.0)) if cap else None)
+    args.cap_left = (cap - spent.get(model, 0.0)) if cap else None  # E2-Z39: the leg's cap left for this rep
+    record = run_one(sc, model, host, args, rep, path.parent)
     path.write_text(json.dumps(record, indent=2, ensure_ascii=False))
     spent[model] = spent.get(model, 0.0) + sum(record["spend"].values())
     if args.judge != "none":

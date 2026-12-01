@@ -308,7 +308,11 @@ class Arm:
         if self.name == "A" and self.job.engine == "2":
             keys["NIMBUSD_ENGINE"] = "2"
         self.d = Nimbusd(
-            self.dir / "data", keys, self.dir / "nimbusd.log", capture_url=self.proxy.url(), cap_usd=self.job.run_cap_usd
+            self.dir / "data",
+            keys,
+            self.dir / "nimbusd.log",
+            capture_url=self.proxy.url(),
+            cap_usd=self.job.run_cap_usd,
         )
         self.d.start(self.job.head)
         self.d.configure(self.job.head, self.job.model, self.job.sub_model)

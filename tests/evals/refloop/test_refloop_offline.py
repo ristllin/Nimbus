@@ -250,13 +250,15 @@ class ScenarioTest(unittest.TestCase):
                 d = compare.run_dir(base, "claude-sonnet-5-5", "photo-followups", 1) / "A"
                 d.mkdir(parents=True)
                 (d / "turns.json").write_text(json.dumps({"who": text}))
-            lines = compare.pair_runs(out, runs, stored, "claude-sonnet-5-5", ["photo-followups", "album-four"], [1])
+            lines = compare.pair_runs(
+                out, runs, stored, "claude-sonnet-5-5", [("photo-followups", 1), ("album-four", 1)]
+            )
             self.assertIn("paired photo-followups rep1", lines)
             self.assertTrue(any(line.startswith("MISSING album-four rep1") for line in lines))
             pair = compare.run_dir(out, "claude-sonnet-5-5", "photo-followups", 1)
             self.assertEqual(json.loads((pair / "A" / "turns.json").read_text())["who"], "engine 2")
             self.assertEqual(json.loads((pair / "B" / "turns.json").read_text())["who"], "v5.2.0")
-            again = compare.pair_runs(out, runs, stored, "claude-sonnet-5-5", ["photo-followups"], [1])
+            again = compare.pair_runs(out, runs, stored, "claude-sonnet-5-5", [("photo-followups", 1)])
             self.assertEqual(again, ["kept photo-followups rep1"])
 
     def test_the_long_haul_scenario_matches_its_fixtures(self):
@@ -1239,7 +1241,6 @@ class HabitsTest(unittest.TestCase):
         self.assertEqual(run["failed_checks"], ["turn 4 difference_from_turn"])
 
 
-
 class _FakeProxy:
     def __init__(self):
         self.records = []
@@ -1276,7 +1277,13 @@ def _fake_arm_class(per_turn_usd, frozen_after=None, engine_state=None, others=N
             self.d.turns += 1
             out = int(per_turn_usd / 10.0 * 1e6)  # Sonnet output 10 USD per million
             self.proxy.records.append(
-                {"seq": self.d.turns, "t_start": 0.0, "ms": 1, "model": "claude-sonnet-5-5", "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": out}}
+                {
+                    "seq": self.d.turns,
+                    "t_start": 0.0,
+                    "ms": 1,
+                    "model": "claude-sonnet-5-5",
+                    "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": out},
+                }
             )
             return {"kind": "say", "latency_s": 0.1, "replies": ["ok"]}
 
@@ -1298,8 +1305,16 @@ class MoneyStopTest(unittest.TestCase):
         if ledger_before:
             costs.add_spend(tmp / "spend.jsonl", "earlier", ledger_before)
         sc = {"id": "s", "turns": [{"say": "hi"}] * turns}
-        job = arms.Job(model="claude-sonnet-5-5", head="anthropic", effort="medium", sub_model="", scenario=sc, rep=1,
-                       dir=tmp / "claude-sonnet-5-5" / "s" / "rep1", engine="2")
+        job = arms.Job(
+            model="claude-sonnet-5-5",
+            head="anthropic",
+            effort="medium",
+            sub_model="",
+            scenario=sc,
+            rep=1,
+            dir=tmp / "claude-sonnet-5-5" / "s" / "rep1",
+            engine="2",
+        )
         args = type("A", (), {"evidence": tmp, "force": False, "max_usd": cap})()
         old = compare.ARMS
         compare.ARMS = {"A": arm_cls}
@@ -1322,8 +1337,15 @@ class MoneyStopTest(unittest.TestCase):
 
     def test_the_cap_counts_the_ledger_and_every_run_in_flight(self):
         other = _fake_arm_class(0.0)(None)
-        other.proxy.records.append({"seq": 1, "t_start": 0, "ms": 1, "model": "claude-sonnet-5-5",
-                                    "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": 3000}})  # 0.03
+        other.proxy.records.append(
+            {
+                "seq": 1,
+                "t_start": 0,
+                "ms": 1,
+                "model": "claude-sonnet-5-5",
+                "usage": {"input": 0, "cached": 0, "cache_write": 0, "output": 3000},
+            }
+        )  # 0.03
         line, rec, _ = self._run(_fake_arm_class(0.01), cap=0.06, ledger_before=0.02, live=[other])
         self.assertEqual((rec["stopped"], len(rec["steps"])), ("cap", 1))  # 0.02 + 0.03 + 0.01 = the cap
 
@@ -1347,8 +1369,19 @@ class MoneyStopTest(unittest.TestCase):
     def test_parallel_is_one_and_a_first_repetition_on_a_new_commit_runs_alone(self):
         tmp = Path(tempfile.mkdtemp())
         sc = {"id": "s", "turns": []}
-        mk = lambda rep: (arms.Job(model="m", head="anthropic", effort=None, sub_model="", scenario=sc, rep=rep,  # noqa: E731
-                                   dir=tmp / "m" / "s" / f"rep{rep}"), "A")
+
+        def mk(rep):
+            job = arms.Job(
+                model="m",
+                head="anthropic",
+                effort=None,
+                sub_model="",
+                scenario=sc,
+                rep=rep,
+                dir=tmp / "m" / "s" / f"rep{rep}",
+            )
+            return (job, "A")
+
         tasks = [mk(1), mk(2), mk(3)]
         alone, rest = compare.first_alone(tasks, tmp, "abc1234")
         self.assertEqual(([t[0].rep for t in alone], [t[0].rep for t in rest]), ([1], [2, 3]))
@@ -1397,12 +1430,12 @@ class EngineAndCommitTest(unittest.TestCase):
             f = base / "m" / "s" / "rep1" / "A" / "turns.json"
             f.parent.mkdir(parents=True)
             f.write_text(json.dumps({"commit": {"sha": sha}, "steps": []}))
-        self.assertEqual(compare.pair_runs(pairs, runs, stored, "m", ["s"], [1]), ["paired s rep1"])
+        self.assertEqual(compare.pair_runs(pairs, runs, stored, "m", [("s", 1)]), ["paired s rep1"])
         (pairs / "m" / "s" / "rep1" / "grade.json").write_text("{}")
         (runs / "m" / "s" / "rep1" / "A" / "turns.json").write_text(json.dumps({"commit": {"sha": "2" * 40}}))
-        line = compare.pair_runs(pairs, runs, stored, "m", ["s"], [1])[0]
+        line = compare.pair_runs(pairs, runs, stored, "m", [("s", 1)])[0]
         self.assertTrue(line.startswith("STALE s rep1") and "111111111111" in line and "222222222222" in line)
-        self.assertEqual(compare.pair_runs(pairs, runs, stored, "m", ["s"], [1], force=True), ["paired s rep1"])
+        self.assertEqual(compare.pair_runs(pairs, runs, stored, "m", [("s", 1)], force=True), ["paired s rep1"])
         self.assertFalse((pairs / "m" / "s" / "rep1" / "grade.json").exists())  # the old grade is not this pair's
 
 

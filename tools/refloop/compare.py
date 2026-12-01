@@ -128,6 +128,20 @@ def stop_reason(arm, ledger: Path, cap: float) -> str:
     return ""
 
 
+def play_turns(arm, job: Job, rec: dict, ledger: Path, cap: float):
+    """The scenario's steps, the money stop read before every one (E2-Z39): a run stopped by the leg's cap or by
+    the daemon's own ceiling is marked stopped, never finished, never graded, and run again on a rerun."""
+    for step in job.scenario["turns"]:
+        why = stop_reason(arm, ledger, cap)
+        if not why:
+            rec["steps"].append(arm.step(step))
+            why = "ceiling" if arm.d.ceiling_stopped() else ""  # refused inside the turn: not a model answer
+        if why:
+            rec["stopped"], rec["error"] = why, f"stopped: {why}"
+            return
+    rec["final_state"] = arm.final_state()
+
+
 def run_task(job: Job, arm_name: str, args) -> str:
     """One arm of one job, start to teardown. Returns a one-line status."""
     tag = f"{job.model} {job.scenario['id']} rep{job.rep} {arm_name}"
@@ -149,7 +163,9 @@ def run_task(job: Job, arm_name: str, args) -> str:
         "effort": job.effort,
         "loop_note": job.loop_note,
         "engine": job.engine,  # arm A's engine (arm B is the loop either way)
-        "commit": build_commit(nimbusd_ctl.DAEMON),  # E2-Z39: the worktree the daemon was built in (nimbusd's build has no commit)
+        "commit": build_commit(
+            nimbusd_ctl.DAEMON
+        ),  # E2-Z39: the worktree the daemon was built in (nimbusd's build has no commit)
         "run_cap_usd": job.run_cap_usd,
         "started": utc(),
         "steps": [],
@@ -160,19 +176,7 @@ def run_task(job: Job, arm_name: str, args) -> str:
         arm.start()
         rec["daemon"] = arm.engine_seen
         arm.seed()
-        for step in job.scenario["turns"]:
-            why = stop_reason(arm, ledger, args.max_usd)  # E2-Z39: read before EVERY turn, not only before a run
-            if why:
-                rec["stopped"] = why
-                rec["error"] = f"stopped: {why}"  # never a finished run: never graded, run again on a rerun
-                break
-            rec["steps"].append(arm.step(step))
-            if arm.d.ceiling_stopped():  # the product refused inside the turn: its answer is not a model answer
-                rec["stopped"] = "ceiling"
-                rec["error"] = "stopped: ceiling"
-                break
-        if "stopped" not in rec:
-            rec["final_state"] = arm.final_state()
+        play_turns(arm, job, rec, ledger, args.max_usd)
     except Exception as e:
         rec["error"] = f"{type(e).__name__}: {e}"[:600]
         rec["traceback"] = traceback.format_exc()[-3000:]
@@ -273,41 +277,47 @@ def _commit_of(path: Path) -> str:
         return "unknown"
 
 
-def pair_runs(evidence: Path, runs: Path, stored: Path, model: str, ids: list, reps: list, force: bool = False) -> list:
+def pair_one(dst: Path, a: Path, b: Path, tag: str, force: bool) -> str:
+    """Lay out one pair (A = the run, B = the stored run's arm A); one line saying what was done."""
+    have = dst / "A" / "turns.json"
+    if have.exists() and not force:
+        # E2-Z39: a pair laid out from another run (another commit) is never graded as this one's.
+        if a.exists() and have.read_bytes() != a.read_bytes():
+            return (
+                f"STALE {tag}: the pair holds a run of commit {_commit_of(have)[:12]}, the run is of "
+                f"commit {_commit_of(a)[:12]}; --force lays it out again"
+            )
+        return f"kept {tag}"
+    if not a.exists() or not b.exists():
+        return f"MISSING {tag}: run {a.exists()}, stored {b.exists()}"
+    (dst / "grade.json").unlink(missing_ok=True)  # a grade of the old pair is not this pair's
+    for arm, src in (("A", a), ("B", b)):
+        (dst / arm).mkdir(parents=True, exist_ok=True)
+        (dst / arm / "turns.json").write_bytes(src.read_bytes())
+    return f"paired {tag}"
+
+
+def pair_runs(evidence: Path, runs: Path, stored: Path, model: str, jobs: list, force: bool = False) -> list:
     """E2-Z23 (G68): judge pairs against stored runs, as the E2-H2H lanes laid them out by hand: arm A is this run's
-    arm A, arm B the stored run's arm A (the v5.2.0 harness), same model, scenario and repetition. Only turns.json is
-    copied (the judge reads it); a pair already laid out is left as it is. Returns one line per pair."""
-    done = []
-    for sid in ids:
-        for rep in reps:
-            dst = run_dir(evidence, model, sid, rep)
-            a = run_dir(runs, model, sid, rep) / "A" / "turns.json"
-            b = run_dir(stored, model, sid, rep) / "A" / "turns.json"
-            have = dst / "A" / "turns.json"
-            if have.exists() and not force:
-                # E2-Z39: a pair laid out from another run (another commit) is never graded as this one's.
-                if a.exists() and have.read_bytes() != a.read_bytes():
-                    done.append(
-                        f"STALE {sid} rep{rep}: the pair holds a run of commit {_commit_of(have)[:12]}, the run is of "
-                        f"commit {_commit_of(a)[:12]}; --force lays it out again"
-                    )
-                else:
-                    done.append(f"kept {sid} rep{rep}")
-                continue
-            if not a.exists() or not b.exists():
-                done.append(f"MISSING {sid} rep{rep}: run {a.exists()}, stored {b.exists()}")
-                continue
-            (dst / "grade.json").unlink(missing_ok=True)  # a grade of the old pair is not this pair's
-            for arm, src in (("A", a), ("B", b)):
-                (dst / arm).mkdir(parents=True, exist_ok=True)
-                (dst / arm / "turns.json").write_bytes(src.read_bytes())
-            done.append(f"paired {sid} rep{rep}")
-    return done
+    arm A, arm B the stored run's arm A (the v5.2.0 harness), same model, scenario and repetition, for each
+    (scenario id, rep) of `jobs`. Only turns.json is copied (the judge reads it); a pair already laid out is kept
+    when it holds this run and refused (STALE) when it holds another, unless `force`. One line per pair."""
+    return [
+        pair_one(
+            run_dir(evidence, model, sid, rep),
+            run_dir(runs, model, sid, rep) / "A" / "turns.json",
+            run_dir(stored, model, sid, rep) / "A" / "turns.json",
+            f"{sid} rep{rep}",
+            force,
+        )
+        for sid, rep in jobs
+    ]
 
 
 def cmd_pair(args):
     reps = [int(r) for r in args.reps.split(",")]
-    lines = pair_runs(args.evidence, args.runs, args.stored, args.model, args.only.split(","), reps, args.force)
+    jobs = [(sid, rep) for sid in args.only.split(",") for rep in reps]
+    lines = pair_runs(args.evidence, args.runs, args.stored, args.model, jobs, args.force)
     for line in lines:
         print(line)
     return 1 if any(line.startswith(("MISSING", "STALE")) for line in lines) else 0

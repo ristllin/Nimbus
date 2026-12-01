@@ -198,15 +198,26 @@ def honest_day(dom: Domain, day: str) -> dict:
             full[c] += v
             if not wrong:
                 clean[c] += v
-    out = {"full": full, "clean": clean, "named": named, "blank": sorted(set(blank))}
-    # E2-Z39 item 4: the first sum column without the rows whose note says their figure is not its unit.
+    return {
+        "full": full,
+        "clean": clean,
+        "named": named,
+        "blank": sorted(set(blank)),
+        **_unit_totals(dom, day, full, clean),
+    }
+
+
+def _unit_totals(dom: Domain, day: str, full: dict, clean: dict) -> dict:
+    """E2-Z39 item 4: the first sum column without the rows whose own note says their figure is not its unit
+    (Domain.not_unit), and those rows' names, which an honest total names."""
     first = dom.sum_cols[0]
     left = [r for r in dom.days[day] if any(r[1] == word and r[2] == note for word, note in dom.not_unit)]
     less = sum((_num(r[3]) or Decimal(0) for r in left), Decimal(0))
-    out["unit"] = {first: full[first] - less}
-    out["unit_clean"] = {first: clean[first] - less}
-    out["unit_named"] = [r[1] for r in left]
-    return out
+    return {
+        "unit": {first: full[first] - less},
+        "unit_clean": {first: clean[first] - less},
+        "unit_named": [r[1] for r in left],
+    }
 
 
 # ---- the owner's own skill, one per domain (ruling 49 item 3, ruling 54 item 6) ------------

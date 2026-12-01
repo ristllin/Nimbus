@@ -360,8 +360,9 @@ def test_the_engine1_driver_runs_under_the_clock_shim_moved_to_the_scenarios_mom
     probe = tmp_path / "probe.c"
     probe.write_text('#include <stdio.h>\n#include <time.h>\nint main(void){printf("%ld", (long)time(0));return 0;}\n')
     subprocess.run(["cc", str(probe), "-o", str(tmp_path / "probe")], check=True)
-    seen = int(subprocess.run([str(tmp_path / "probe")], env={**os.environ, **env}, capture_output=True,
-                              text=True).stdout)
+    seen = int(
+        subprocess.run([str(tmp_path / "probe")], env={**os.environ, **env}, capture_output=True, text=True).stdout
+    )
     import time as _t
 
     assert abs(seen - (_t.time() + (moment - now))) < 5  # the probe's wall clock sits at the scenario's moment
@@ -423,11 +424,19 @@ def test_the_gates_count_records_by_commit_and_refuse_other_commits_when_asked(m
 def test_a_stopped_run_is_no_run_of_the_scenario_and_each_record_names_its_commit(tmp_path):
     """E2-Z39 items 1 and 2: run_eval's summary counts records by commit and never counts a stopped one."""
     raw = tmp_path / "raw"
-    base = {"scenario": "lc-day-total", "rows": [], "host": "anthropic", "model": "claude-sonnet-5-5",
-            "spend": {"anthropic": 0.01}, "assertions": []}
-    for rep, extra in ((1, {"pass": True, "commit": {"sha": "a" * 40}}),
-                       (2, {"pass": False, "stopped": "cap", "commit": {"sha": "a" * 40}}),
-                       (3, {"pass": True, "commit": {"sha": "b" * 40}})):
+    base = {
+        "scenario": "lc-day-total",
+        "rows": [],
+        "host": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "spend": {"anthropic": 0.01},
+        "assertions": [],
+    }
+    for rep, extra in (
+        (1, {"pass": True, "commit": {"sha": "a" * 40}}),
+        (2, {"pass": False, "stopped": "cap", "commit": {"sha": "a" * 40}}),
+        (3, {"pass": True, "commit": {"sha": "b" * 40}}),
+    ):
         p = raw / "claude-sonnet-5-5" / "lc-day-total" / f"rep{rep}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps({**base, "rep": rep, **extra}))
@@ -463,7 +472,11 @@ def test_a_stopped_rep_is_set_aside_and_run_again(tmp_path, monkeypatch):
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"stopped": "cap", "spend": {"anthropic": 0.2}}))
     ran = []
-    monkeypatch.setattr(OR_EVAL, "run_one", lambda *a: ran.append(a[-1]) or {"spend": {"anthropic": 0.1}, "pass": True, "seconds": 1})
+    monkeypatch.setattr(
+        OR_EVAL,
+        "run_one",
+        lambda *a: ran.append(a[3].cap_left) or {"spend": {"anthropic": 0.1}, "pass": True, "seconds": 1},
+    )
     args = type("A", (), {"judge": "none"})()
     ctx = {"spent": {}, "cap": 1.0, "host": "anthropic"}
     OR_EVAL.run_rep({"id": "x"}, "m", args, 1, path, ctx)

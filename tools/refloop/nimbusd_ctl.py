@@ -331,20 +331,6 @@ class Nimbusd:
     def save_file(self, project: str, name: str, text: str) -> tuple:
         """(text, is_error) of seeding one file (rigcheck.save_file: artifact.save, or engine 2's write tools)."""
         return save_file(self.call_tool, project, name, text)
-        parts, cur = [], ""
-        for line in text.splitlines(keepends=True):
-            if cur and len((cur + line).encode()) > SEED_PART_BYTES:
-                parts.append(cur)
-                cur = ""
-            cur += line
-        parts.append(cur)
-        path = f"{project}/{name}"
-        out, err = self.call_tool("write_file", {"path": path, "content": parts[0]})
-        for part in parts[1:]:
-            if err:
-                break
-            out, err = self.call_tool("append_file", {"path": path, "text": part})
-        return out, err
 
     # ---------------------------------------------------------------- settings
     def configure(self, head: str, model: str, sub_model: str = "", ceiling_cents: int = 300):
