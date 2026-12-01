@@ -1947,3 +1947,12 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z26
 - prd: section 4 (tool results), ruling 130 (parity with the released engine), ruling 131 (ceiling 10,240 B), AGENTS.md rule 9
 - why: the review of wave 4, item 10. memory.edit on the hosted daemon changed only the in-RAM vector store, so a hard stop silently undid a delete, a pin or a replace. NimbusdRig::editMemoryFor now writes the store after a change; when that write fails the result ends with "; kept until restart only (saving failed)", engine 1's own words for the same case (orch_memory_tools.cpp kScratchRamOnlyNote). A fact, no order (check_tool_result_imperatives). Red scenario: nimbusd test_engine2_z26 (a).
+### PC-0507: a reply the truth probe flags keeps its content; one true line is added when the turn changed nothing (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2069 -> 2103
+- sha8: 02d26fa8 -> f2312992
+- lane: E2-Z30
+- prd: section 8 (rail 8, the truth check), ruling 130 item 9, AGENTS.md rule 9
+- why: the paid run of 1 Dec (suite/anthropic/RESULT.md): when the probe flagged a reply, the facts item went back to the head as a new message and its answer to it replaced the reply, 4 times in 375 turns, once a right answer (tool-result-recall rep3 turn 4: both failed fact checks of the run). lib/harness/src/plain_truth.cpp no longer holds a flagged reply for a restating round: the reply goes out whole; a failed write still gets its receipt line ("Note: ... did not go through"); a flag on a turn whose receipts show a write landed is overruled (nothing added); a flag on a turn that changed nothing adds texts.h device_notes::kNothingSaved "Note: nothing was saved this turn." (34 B) after the reply. No text reaches the head in place of the person. Red scenarios: test_plain_chat_binding test_z30_a_flagged_true_claim_goes_out_as_written and test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth; nimbusd/tests/test_engine2_z30.cpp (6 of 9 checks red before).

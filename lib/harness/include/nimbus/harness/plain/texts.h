@@ -364,6 +364,9 @@ inline constexpr char kProgressMinutes[] = " min";
 // stamp (tx::messageStamp, with the year), then the text: "[routine Morning brief Tue 17 Nov 2026 06:00] ...".
 inline constexpr char kRoutineNote[] = "[routine ";
 
+// E2-Z30 (PC-0507): the truth check's probe flagged a reply on a turn that changed nothing: the reply goes out as
+// written and this line follows it (no restating round: its answer replaced a right reply in the run of 1 Dec).
+inline constexpr char kNothingSaved[] = "Note: nothing was saved this turn.";
 }  // namespace device_notes
 
 // The classes other lanes fill (each starts empty; PRD section 4 ceilings).

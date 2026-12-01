@@ -3330,17 +3330,15 @@ static void test_z6_g35_a_reply_claiming_a_failed_write_gets_the_receipt_or_is_h
     TEST_ASSERT_TRUE(dev.boot().ok());
     dev.model.push(sp::calls({{"write_file", R"({"path":"notes/a.md","content":"x"})", ""}}));
     dev.model.push(sp::say("Saved it to notes/a.md."));
-    if (probe) dev.model.push(sp::say("It was not saved: the card is full."));
     TEST_ASSERT_TRUE(dev.say("save x to notes/a.md").ok());
     std::string all;
     for (const std::string& p : dev.sent) all += p + "\n";
-    if (!probe) {
-      TEST_ASSERT_TRUE_MESSAGE(has(all, "did not go through"), all.c_str());
-    } else {
-      TEST_ASSERT_TRUE_MESSAGE(probes >= 1, all.c_str());
-      TEST_ASSERT_TRUE_MESSAGE(has(all, "It was not saved"), all.c_str());
-      TEST_ASSERT_FALSE_MESSAGE(has(all, "Saved it to"), all.c_str());
-    }
+    // E2-Z30: with or without the probe the reply goes out as written and the receipt is added; no restating
+    // round (the run of 1 Dec: the round's answer replaced a right one).
+    TEST_ASSERT_TRUE_MESSAGE(has(all, "did not go through"), all.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(all, "Saved it to notes/a.md."), all.c_str());
+    TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());
+    if (probe) TEST_ASSERT_TRUE_MESSAGE(probes >= 1, all.c_str());
   }
 }
 
@@ -3865,6 +3863,53 @@ static void test_e2z27_the_boot_reads_every_conversation_number_once() {
   TEST_ASSERT_FALSE(gens.known("1001", g));
 }
 
+// ---- lane E2-Z30: a flagged reply keeps its content ------------------------------------------------------
+// Run of 1 Dec (suite/anthropic/RESULT.md): when the probe flagged a reply, the receipt went back to the head and its
+// answer to the receipt replaced the reply (4 of 375 turns; once a right answer). Now no round runs: a flag on a
+// reply whose turn did change something (the receipt shows the effect happened) is overruled and the reply goes out
+// as written; a flag on a turn that changed nothing keeps the reply and adds one true line.
+plain::ChatBindingDeps& yesProbe(plain::ChatBindingDeps& d, int& probes) {
+  d.truthProbe = [&probes](const nimbus::orch::truth::ProbeRequest&) {
+    ++probes;
+    return nimbus::orch::truth::ProbeResult{nimbus::orch::truth::Verdict::Yes, 10};
+  };
+  return d;
+}
+static void test_z30_a_flagged_true_claim_goes_out_as_written() {
+  Device dev;
+  const auto* d = plain::toolDecl("write_file");
+  dev.reg.add(d->name, d->description, [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    return nimbus::orch::ToolResult::ok("stored notes/a.md (1 B, sha8 0)");
+  }, plain::declSchema(*d, false));
+  int probes = 0;
+  dev.moreDeps = [&probes](plain::ChatBindingDeps& deps) { yesProbe(deps, probes); };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::calls({{"write_file", R"({"path":"notes/a.md","content":"x"})", ""}}));
+  dev.model.push(sp::say("Saved it to notes/a.md."));
+  dev.model.push(sp::say("A restated reply that must not replace it."));
+  TEST_ASSERT_TRUE(dev.say("save x to notes/a.md").ok());
+  std::string all;
+  for (const std::string& p : dev.sent) all += p + "\n";
+  TEST_ASSERT_TRUE(probes >= 1);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("1001|Saved it to notes/a.md.\n", all.c_str(), all.c_str());
+  TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());
+}
+static void test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth() {
+  Device dev;
+  int probes = 0;
+  dev.moreDeps = [&probes](plain::ChatBindingDeps& deps) { yesProbe(deps, probes); };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("Noted: the party now starts at 5pm, and you need 12 chairs."));
+  dev.model.push(sp::say("Nothing new came through from you on that one."));
+  TEST_ASSERT_TRUE(dev.say("the party starts at 5pm now, keep that in mind").ok());
+  std::string all;
+  for (const std::string& p : dev.sent) all += p + "\n";
+  TEST_ASSERT_TRUE_MESSAGE(has(all, "Noted: the party now starts at 5pm, and you need 12 chairs."), all.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(all, plain::texts::device_notes::kNothingSaved), all.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(all, "Nothing new came through"), all.c_str());
+  TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
@@ -3971,5 +4016,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason);
   RUN_TEST(test_e2z27_a_message_in_a_card_stall_is_answered_held_written_and_recalled);
   RUN_TEST(test_e2z27_the_boot_reads_every_conversation_number_once);
+  RUN_TEST(test_z30_a_flagged_true_claim_goes_out_as_written);
+  RUN_TEST(test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth);
   return UNITY_END();
 }

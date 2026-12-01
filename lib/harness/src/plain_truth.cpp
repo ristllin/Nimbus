@@ -11,6 +11,7 @@
 #include <new>
 
 #include "nimbus/harness/plain/deliver.h"
+#include "nimbus/harness/plain/texts.h"   // kNothingSaved (E2-Z30)
 #include "nimbus/harness/plain/exchange.h"   // providerSlugOf: the head's host as the tables name it
 #include "nimbus/orch/effect_ring.h"
 #include "nimbus/orch/tool_groups.h"         // kMoreTool
@@ -202,7 +203,7 @@ class Binding {
     const uint32_t sent = probes_;   // every probe this binding sent: the difference is this reply's
     try {
       if (c.held && open_ && turn_ == c.turn->turn) heldRound(*c.turn, *c.text, out);
-      else firstAnswer(*c.turn, *c.text, !c.cut && !c.last && !c.held, out);
+      else firstAnswer(*c.turn, *c.text, out);
     } catch (const std::bad_alloc&) {   // a refused allocation skips the check: the reply goes out as it is
       out = DeliverDecision{};
     }
@@ -240,15 +241,13 @@ class Binding {
     };
   }
 
-  void firstAnswer(const TurnCtx& turn, const std::string& reply, bool canHold, DeliverDecision& out) {
+  // E2-Z30: the probe is asked, but the reply is never held for a restating round (the run of 1 Dec: the head
+  // answered the facts item as a new message and that answer replaced the reply, once a right one). The reply goes
+  // out as written; close() adds the one true line the receipts support.
+  void firstAnswer(const TurnCtx& turn, const std::string& reply, DeliverDecision& out) {
     open(turn);
-    const std::string item = check_.atFinal(reply, canHold);
-    if (item.empty()) return close(reply, true, &out);
-    report_.held = true;
-    heldReply_ = reply;
-    out.verdict = DeliverVerdict::Hold;
-    out.deviceNote = item;
-    showWait(turn);
+    (void)check_.atFinal(reply, /*canHold=*/false);
+    close(reply, true, &out);
   }
 
   // The held round answered (or, from the engine's failure path, the held reply itself goes out:
@@ -293,9 +292,13 @@ class Binding {
     t.nowEpoch = nowEpoch_ = d_.now ? d_.now() : (int64_t)turn.startedAt;
     t.utcOffsetSec = read.tzMinutes * 60;
     noted_ = 0;
+    changedOk_ = false;
     for (const Receipt& r : read.receipts) noted_ += r.turn == turn.turn;
-    for (const Receipt& r : read.receipts)
-      if (r.turn == turn.turn) t.now.push_back(effect(r));
+    for (const Receipt& r : read.receipts) {
+      if (r.turn != turn.turn) continue;
+      t.now.push_back(effect(r));
+      changedOk_ = changedOk_ || (t.now.back().ok && t.now.back().kind != truth::Kind::Read);   // E2-Z30
+    }
     t.ringKnown = recent(turn.turn, read, t.recent);
     report_.ringKnown = t.ringKnown;
     check_.reset(nullptr, turn.chatId, read.owner);
@@ -370,10 +373,14 @@ class Binding {
     report_.first = o.first;
     report_.retried = o.retried;
     report_.shadowDue = o.shadowDue;
-    report_.receipt = !o.status.empty() && out;
-    if (out && !o.status.empty()) {
+    std::string line = o.status;
+    // E2-Z30: a flag the receipts do not support is overruled (a write landed this turn: the reply goes out as
+    // written); a flag on a turn that changed nothing gets the one true line, after the reply, which is kept whole.
+    if (line.empty() && o.first == truth::Verdict::Yes && !changedOk_) line = texts::device_notes::kNothingSaved;
+    report_.receipt = !line.empty() && out;
+    if (out && !line.empty()) {
       out->status = StatusLine::FailedWrite;
-      out->statusText = o.status;
+      out->statusText = line;
     }
     if (o.shadowDue) queueShadow(o, reply);
   }
@@ -435,6 +442,7 @@ class Binding {
   int64_t nowEpoch_ = 0;
   size_t noted_ = 0;
   bool open_ = false, finished_ = false, opened_ = false;
+  bool changedOk_ = false;   // E2-Z30: a write of this turn landed (its receipt says so)
   // The recent receipts kept across turns (they stay after compaction takes them from the arena).
   std::vector<Receipt> kept_;
   uint64_t firstFrom_ = 0;
