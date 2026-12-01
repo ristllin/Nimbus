@@ -324,7 +324,7 @@ void test_z24_the_flash_lines_are_true() {
   TEST_ASSERT_FALSE(has(src, "is not moved to it"));
   pins(kSeam, {"fit one and restart, and what is in internal memory now moves", "The conversation already on the card goes on.",
                "r.unreached ? kFlashCarriedLater : kFlashCarriedReach, carryEndingText(plain::carryEnding(r))",
-               "case plain::CarryEnding::Each: return kFlashCarriedEach;", "bulk != bulkSeen ? kFlashTierBulkLine"});
+               "{\"\", kFlashCarriedOwn, kFlashCarriedNewest, kFlashCarriedEach}", "bulk != bulkSeen ? kFlashTierBulkLine"});
 }
 
 // E2-Z32 (ruling 136 item 1): the device and the daemon bind the connectors to set up (behaviour: test_plain_request,

@@ -1655,13 +1655,9 @@ void takeModelNoticeFor(const String& chatId) {
 // E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers, the conversations and the members'
 // notes the flash tier kept go to the card once (plain/flash_carry.h), before any chat boots on the card, with one
 // line to the owner. Held routine notes on flash go by loadOutboxes (E2-Z12). tg_poll only.
-const char* carryEndingText(plain::CarryEnding e) {
-  switch (e) {
-    case plain::CarryEnding::Own: return kFlashCarriedOwn;
-    case plain::CarryEnding::Newest: return kFlashCarriedNewest;
-    case plain::CarryEnding::Each: return kFlashCarriedEach;
-    default: return "";
-  }
+const char* carryEndingText(plain::CarryEnding e) {   // None, Own, Newest, Each
+  static const char* const kEnding[] = {"", kFlashCarriedOwn, kFlashCarriedNewest, kFlashCarriedEach};
+  return kEnding[(uint8_t)e];
 }
 
 void carryFlashOnce() {
