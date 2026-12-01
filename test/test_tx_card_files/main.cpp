@@ -816,7 +816,6 @@ std::map<uint32_t, std::map<std::string, std::string>> cardFolders(FakeCard& c) 
     if (slash == std::string::npos) continue;
     uint32_t n = 0;
     if (!agent::plain::folderNumber("web", rest.substr(0, slash), n)) continue;
-    if (rest.substr(slash + 1) == agent::plain::kFlashNumberName) continue;   // E2-Z44: the carried one's note
     out[n][rest.substr(slash + 1)] = kv.second;
   }
   return out;

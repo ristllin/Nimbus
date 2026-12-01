@@ -345,8 +345,8 @@ NIMBUS_CARRY_STEP bool carryTarget(ChatCarry& c, const std::string& name, const 
 enum class FolderStep : uint8_t { Next, Stop, Undropped };
 
 // One flash folder to the card, then off flash.
-NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, uint32_t flashN,
-                                      const std::vector<std::string>& files, bool newest, CarryReport& r) {
+NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, const std::vector<std::string>& files, bool newest,
+                           CarryReport& r) {
   const std::string src = std::string(nimbus::orch::tx::kTxRoot) + "/" + name;
   uint32_t n = 0;
   CopyState st = CopyState::Empty;
@@ -358,11 +358,8 @@ NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, uin
   }
   // The card had none of its own: the newest becomes current, its number stored BEFORE its flash copy leaves
   // (a refused number keeps the flash copy and the owner gets the kept line).
-  // E2-Z44: it holds ids in flash numbering (c<g>r<q>, g below its flash number): its note names that number, so
-  // such an id is refused there, never opened in another conversation (plain_history.cpp).
   if (!c.cardOwn && newest) {
-    if ((flashN && !c.card.writeWhole(dst + "/" + kFlashNumberName, std::to_string(flashN) + "\n")) ||
-        !storeGeneration(c.card, c.chat, n)) {
+    if (!storeGeneration(c.card, c.chat, n)) {
       if (st != CopyState::Whole) uncarry(c.card, dst, files);
       return FolderStep::Stop;
     }
@@ -435,7 +432,7 @@ inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFile
     if (!lists[j].empty()) newest = j;
   FolderStep step = FolderStep::Next;
   for (; i < lists.size() && step == FolderStep::Next; ++i)
-    if (!lists[i].empty()) step = carryOne(c, mine[i].second, mine[i].first, lists[i], i == newest, r);
+    if (!lists[i].empty()) step = carryOne(c, mine[i].second, lists[i], i == newest, r);
   if (step != FolderStep::Next) --i;   // that folder stays on flash (or part of it: E2-Z44)
   r.kept += keptFrom(mine.size(), lists, i);
   if (step != FolderStep::Next || lists.size() < mine.size()) return false;

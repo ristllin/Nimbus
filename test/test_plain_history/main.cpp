@@ -548,21 +548,18 @@ static void test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reache
   TEST_ASSERT_TRUE(plain::readGeneration(card2, "1001", g) == plain::GenRead::Absent);
 }
 
-// E2-Z44 (review wave 6, the refuted carry item, older): the card had no conversation of its own, so the newest of
-// three flash conversations (flash numbers 0, 1, 2) goes on, carried to card numbers 1, 2, 3. Its own stored text
-// holds an id written on flash, c1r<q> (flash conversation 1, now card 2). On the card, number 1 is flash
-// conversation 0. The id never opens another conversation's rows: it is refused ("not in this conversation"), and
-// an id the card gives out (c2r<q>, at or above the flash number 2) still opens. Red before: c1r<q> opened the rows
-// of flash conversation 0.
-static void test_e2z44_an_id_written_on_flash_never_opens_another_conversation() {
+// E2-Z50 (ruling 140 item 4: E2-Z44's refusal of flash-numbered ids is withdrawn): the card had no conversation of
+// its own, so the newest of three flash conversations goes on (card numbers 1, 2, 3). A search from the current
+// conversation returns a hit of the oldest carried conversation, view opens it by the id the card gave, and a page
+// cursor into an earlier conversation continues the search. Red with the refusal (it refused c1r<q> and c1:).
+static void test_e2z50_ids_the_card_gives_open_in_a_carried_current_conversation() {
   txb::MemFiles card, flash;
   Past f0(flash, "1001"), f1(flash, "1001_c1"), f2(flash, "1001_c2");
   f0.weeks(6, "the gate code is 1111");
-  f1.weeks(6, "the gate code is 2222");
+  f1.weeks(6, "the bike lock is 2222");
   f2.turnOf("hello again", "Hello.", kNow - 600);
   TEST_ASSERT_TRUE(plain::storeGeneration(flash, "1001", 2));
-  const plain::CarryReport r = plain::carryConversations(flash, card, {"1001", "1001_c1", "1001_c2"});
-  TEST_ASSERT_EQUAL(1, (int)r.current);
+  TEST_ASSERT_EQUAL(1, (int)plain::carryConversations(flash, card, {"1001", "1001_c1", "1001_c2"}).current);
   uint32_t g = 0;
   TEST_ASSERT_TRUE(plain::readGeneration(card, "1001", g) == plain::GenRead::Value);
   TEST_ASSERT_EQUAL(3, (int)g);
@@ -571,13 +568,27 @@ static void test_e2z44_an_id_written_on_flash_never_opens_another_conversation()
   plain::HistoryTools h(d);
   const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
   const plain::TurnCtx t = turnOf("1001_c3", "1001", owner);
-  const plain::ToolOutput v = call(h, t, "view", "{\"id\":\"c1r" + std::to_string(f1.factQ) + "\"}");
-  TEST_ASSERT_FALSE_MESSAGE(has(v.text, "1111"), v.text.c_str());   // never flash conversation 0's rows
-  TEST_ASSERT_TRUE_MESSAGE(v.isError && has(v.text, plain::texts::tool_results::kViewNoItem), v.text.c_str());
-  const plain::ToolOutput c = call(h, t, "search", R"({"query":"gate code","before":"c1:1"})");
-  TEST_ASSERT_TRUE_MESSAGE(c.isError && !has(c.text, "1111"), c.text.c_str());
-  const plain::ToolOutput ok = call(h, t, "view", "{\"id\":\"c2r" + std::to_string(f1.factQ) + "\"}");
-  TEST_ASSERT_TRUE_MESSAGE(!ok.isError && has(ok.text, "2222"), ok.text.c_str());
+  const plain::ToolOutput s = call(h, t, "search", R"({"query":"gate code"})");
+  const std::string id = "c1r" + std::to_string(f0.factQ);
+  TEST_ASSERT_TRUE_MESSAGE(has(s.text, id + " "), s.text.c_str());
+  const plain::ToolOutput v = call(h, t, "view", "{\"id\":\"" + id + "\"}");
+  TEST_ASSERT_TRUE_MESSAGE(!v.isError && has(v.text, "gate code is 1111"), v.text.c_str());
+  // A page of one hit hands a cursor; following it reaches the oldest carried conversation.
+  plain::HistoryDeps small = d;
+  small.limits.maxHits = 1;
+  plain::HistoryTools hs(small);
+  std::string text = call(hs, t, "search", R"({"query":"ordinary message"})").text;
+  bool reached = false;
+  for (int i = 0; i < 40 && !reached; ++i) {
+    const size_t k = text.find("before=");
+    TEST_ASSERT_TRUE_MESSAGE(k != std::string::npos, text.c_str());
+    const std::string cur = text.substr(k + 7, text.find_first_of("\n ", k + 7) - k - 7);
+    const plain::ToolOutput p = call(hs, t, "search", "{\"query\":\"ordinary message\",\"before\":\"" + cur + "\"}");
+    TEST_ASSERT_FALSE_MESSAGE(p.isError, p.text.c_str());
+    reached = p.text.rfind("c1r", 0) == 0;
+    text = p.text;
+  }
+  TEST_ASSERT_TRUE_MESSAGE(reached, "the cursor reaches the oldest carried conversation");
 }
 
 static void test_outside_content_keeps_its_class_through_search_and_view() {
@@ -2144,7 +2155,7 @@ int main(int, char**) {
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);
   RUN_TEST(test_search_after_clear_finds_the_cleared_conversations_and_view_opens_the_hit);
   RUN_TEST(test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reaches_it);
-  RUN_TEST(test_e2z44_an_id_written_on_flash_never_opens_another_conversation);
+  RUN_TEST(test_e2z50_ids_the_card_gives_open_in_a_carried_current_conversation);
   RUN_TEST(test_outside_content_keeps_its_class_through_search_and_view);
   RUN_TEST(test_view_pages_exactly_and_search_bounds_its_result);
   RUN_TEST(test_a_photo_of_this_conversation_is_shown_again_in_the_view_result);

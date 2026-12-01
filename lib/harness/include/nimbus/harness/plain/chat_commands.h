@@ -111,10 +111,6 @@ inline constexpr char kNoAssistantMemoryLine[] =
 // (freeGeneration).
 enum class GenRead : uint8_t { Value = 0, Absent = 1, Unknown = 2 };
 
-// E2-Z44: the note in a conversation carried from the flash tier that became current: its flash number F. Ids it
-// holds in flash numbering (c<g>r<q>, g < F) name other conversations on the card, so there they are refused.
-inline constexpr char kFlashNumberName[] = "flash-number";
-
 inline std::string generationPath(const std::string& chatId) {
   return std::string(nimbus::orch::tx::kTxRoot) + "/" + chatId + ".gen";
 }

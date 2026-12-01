@@ -9,7 +9,6 @@
 #include <new>
 
 #include "nimbus/harness/log.h"
-#include "nimbus/harness/plain/chat_commands.h"   // kFlashNumberName (E2-Z44)
 #include "nimbus/harness/plain/rails.h"     // itemOutside - the rails' item rule
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
@@ -221,17 +220,6 @@ bool generationOf(const TurnCtx& t, uint32_t& g) {
 std::string keyOfGeneration(const TurnCtx& t, uint32_t g) {
   return g ? t.chatId + "_c" + std::to_string(g) : t.chatId;
 }
-// E2-Z44: true when the turn's conversation was carried from the flash tier and `g` is below its flash number: an
-// id it holds in flash numbering, which on the card names another conversation (refused, never opened).
-bool flashNumbered(tx::TxFiles* f, const TurnCtx& t, uint32_t g) {
-  std::string dir;
-  char buf[16] = {0};
-  size_t got = 0;
-  if (!f || !tx::txDir(t.chatKey, dir).ok() || !f->readAt(dir + "/" + kFlashNumberName, 0, buf, sizeof buf - 1, got))
-    return false;
-  return g < (uint32_t)std::strtoul(buf, nullptr, 10);
-}
-
 // "c<g>" then `sep` at `at`: the number (below the turn's own) and the text after it; false: not that form.
 bool earlierRef(const TurnCtx& t, const std::string& s, char sep, uint32_t& g, std::string& rest) {
   uint32_t cur = 0;
@@ -407,10 +395,7 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   uint32_t g = 0;
   const bool chained = generationOf(turn, g);
   std::string inner;
-  if (earlierRef(turn, ask.before, ':', g, inner)) {
-    if (flashNumbered(d_.files, turn, g)) return fail(R::kSearchBadArgs);
-    ask.before = inner;
-  }
+  if (earlierRef(turn, ask.before, ':', g, inner)) ask.before = inner;
   tx::SearchOutcome o;
   const tx::Status st = searchFrom(turn, chained, g, ask, o);
   card_ = o.card;
@@ -547,7 +532,6 @@ ToolOutput HistoryTools::view(const ToolCall&, const TurnCtx& turn, JsonObjectCo
   std::string rest;
   if (earlierRef(turn, id, 'r', g, rest) && rest.size() > 1 && rest.size() <= 20 &&
       rest.find_first_not_of("0123456789", 1) == std::string::npos) {
-    if (flashNumbered(d_.files, turn, g)) return fail(R::kViewNoItem);
     TurnCtx earlier = turn;
     earlier.chatKey = keyOfGeneration(turn, g);
     return viewItem(earlier, std::stoull(rest.substr(1)), offset, limit, "c" + std::to_string(g));
