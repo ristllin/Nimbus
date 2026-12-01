@@ -1570,6 +1570,81 @@ static void test_e2z35_greedy_on_a_four_image_row_with_four_in_view_ends_by_the_
   TEST_ASSERT_TRUE(r.shownFor.empty());
 }
 
+// B (ruling 138 item 2): a routed floor head (85,000 B) with four 60 KB photos in view and ten views: four views ride
+// the request, nothing is compacted and no turn is omitted (each photo counts 6,000 B against the cap, the floor keeps
+// four and four); the photos in view are "attached above".
+static void test_e2z35_a_floor_head_takes_four_and_four_without_compaction() {
+  g_albumBytes = 60000;
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, false);
+  std::vector<sp::Call> all;
+  for (int i = 0; i < 10; ++i) all.push_back(viewCall(i, "v" + std::to_string(i)));
+  dev.model.push(sp::calls(all));
+  dev.model.push(sp::say("Read."));
+  TEST_ASSERT_TRUE(dev.say("read every photo again").ok());
+  g_albumBytes = 6000;
+  const auto& reqs = dev.model.requests();
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)reqs.size(), "a request besides the head's two (a compaction)");
+  const std::string& r = reqs.back().body;
+  TEST_ASSERT_FALSE(has(r, " earlier turns, "));
+  int views = 0;
+  for (int i = 4; i < 10; ++i) views += viewCarries(r, i);
+  TEST_ASSERT_EQUAL(4, views);
+  for (int i = 0; i < 4; ++i)
+    TEST_ASSERT_TRUE(has(r, "photo " + albumRef(i) + " " + std::to_string(i + 1) + " of 10: attached above in this request"));
+  TEST_ASSERT_EQUAL(8, (int)imageBlocks(r));
+}
+
+// B: ten 400 KB views on a routed route with the hosted caps: the request stays under the router's 4,194,304 real
+// bytes; the photos in view are never shed for a view; the views take what is left.
+static void test_e2z35_ten_large_views_on_a_routed_route_stay_under_the_real_byte_limit() {
+  g_albumBytes = 400000;
+  const plain::ViewCapacity keep = g_viewCap;
+  g_viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, false);
+  std::vector<sp::Call> all;
+  for (int i = 0; i < 10; ++i) all.push_back(viewCall(i, "v" + std::to_string(i)));
+  dev.model.push(sp::calls(all));
+  dev.model.push(sp::say("Read."));
+  TEST_ASSERT_TRUE(dev.say("read every photo again").ok());
+  g_albumBytes = 6000, g_viewCap = keep;
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_TRUE_MESSAGE(r.size() <= 4194304u, std::to_string(r.size()).c_str());
+  for (int i = 0; i < 4; ++i) TEST_ASSERT_TRUE_MESSAGE(r.find(albumPixels(i)) != std::string::npos, "an in-view photo was shed");
+  int views = 0;
+  for (int i = 4; i < 10; ++i) views += viewCarries(r, i);
+  TEST_ASSERT_TRUE(views >= 1 && views < 6);
+  TEST_ASSERT_TRUE(has(r, "this request has room for " + std::to_string(views) + " viewed photos"));
+}
+
+// B: hosted direct (file ids, the daemon's caps): an album of ten stays in view at every later turn (engine 1's
+// parity) and a view of one of them points at it (state c).
+static void test_e2z35_hosted_keeps_an_album_of_ten_in_view_and_a_view_points_at_it() {
+  const plain::ViewCapacity keep = g_viewCap;
+  g_viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, true);
+  for (int turn = 2; turn <= 7; ++turn) {
+    dev.model.push(sp::say("Noted."));
+    TEST_ASSERT_TRUE(dev.say("turn " + std::to_string(turn)).ok());
+    const std::string& r = dev.model.requests().back().body;
+    for (int i = 0; i < 10; ++i)
+      TEST_ASSERT_TRUE_MESSAGE(has(r, "\"file_id\":\"file_" + albumRef(i).substr(1) + "\""),
+                               ("turn " + std::to_string(turn) + ": photo " + std::to_string(i)).c_str());
+  }
+  dev.model.push(sp::calls({viewCall(6, "v6")}));
+  dev.model.push(sp::say("Photo 7 shows g."));
+  TEST_ASSERT_TRUE(dev.say("what is on photo 7?").ok());
+  g_viewCap = keep;
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(6) + " 7 of 10: attached above in this request"), r.c_str());
+  agent::providers::imageparts::dropFileRefs();
+}
+
 // B (ruling 138 item 2): a row whose images_max the photos in view fill gives views no place and says so truly.
 static void test_e2z35_a_full_row_gives_views_no_place_and_says_so() {
   g_rowEight = true;
@@ -1725,6 +1800,9 @@ int main(int, char**) {
   RUN_TEST(test_e2z35_greedy_on_a_four_image_row_with_four_in_view_ends_by_the_loop_guard);
   RUN_TEST(test_e2z35_twelve_large_photos_keep_the_carried_bytes_under_the_cap);
   RUN_TEST(test_e2z35_a_full_row_gives_views_no_place_and_says_so);
+  RUN_TEST(test_e2z35_a_floor_head_takes_four_and_four_without_compaction);
+  RUN_TEST(test_e2z35_ten_large_views_on_a_routed_route_stay_under_the_real_byte_limit);
+  RUN_TEST(test_e2z35_hosted_keeps_an_album_of_ten_in_view_and_a_view_points_at_it);
   RUN_TEST(test_D2_red_without_the_tools);
   RUN_TEST(test_D2_search_then_view_brings_a_compacted_turn_back_whole);
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);

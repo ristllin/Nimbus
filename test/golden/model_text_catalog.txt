@@ -4,7 +4,7 @@
 # class core bytes=3070 ceiling=3072 entries=59 sha8=4cf4e69f
 # class device_notes bytes=2108 ceiling=2112 entries=85 sha8=1aceb128
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=10234 ceiling=10240 entries=695 sha8=4f515945
+# class tool_results bytes=10727 ceiling=10752 entries=703 sha8=8e5be2f2
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=11439 ceiling=12288 entries=128 sha8=d6f76ae5
@@ -717,12 +717,20 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	8537cefe	7	" B mor
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c908bbb4	2	" B"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e8f87898	6	"photo "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	645a153f	12	": shown here"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	06a95e33	17	": not shown yet; "
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b833a1f1	6	" fit: "
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	542f1fa8	23	"; a later view shows it"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5585a7cd	34	": shown earlier this turn, not now"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fa1d5c8c	31	": already shown in this request"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	62f38a19	23	": shown twice this turn"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a4282e4b	4	" of "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	18faf266	34	"seen in its turn; not attached now"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	383483b8	26	": not attached in its turn"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1973cd9e	42	": not attached; this request has room for "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	20bc183d	25	" viewed photos and holds "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	cb2e8c85	58	"; a later view attaches it in place of the oldest of these"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c16542c6	91	": attached at an earlier step of this turn; you saw it then; its place went to a newer view"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	ec3d690e	32	": attached above in this request"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d4bfa15d	52	": no place for a viewed photo here: the model takes "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	02bf03f0	52	" photos a request and the message's photos fill them"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	af400bef	45	": no place for a viewed photo in this request"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b60291d0	40	": larger than a view place on this route"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	846fedd6	62	": already sent twice in this turn; not sent again in this turn"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	da698c99	64	": this turn already sent its viewed photos; no more in this turn"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f63830e3	24	": stored copy unreadable"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	17d11ef3	11	"started id="
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	edeaa127	5	" job="

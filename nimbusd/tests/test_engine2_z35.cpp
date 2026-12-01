@@ -1,8 +1,7 @@
-// test_engine2_z33 - lane E2-Z33, offline (scripted provider, no model call, no network): on the hosted engine 2 more
-// photos viewed in one round than one request carries (the 1 Dec re-run, album-ten): the newest views take the
-// request's photo places, the others say how many fit and that they are shown when viewed in the next step, and
-// viewing them again shows them; a third round goes back to the first ones. Red before: the first four views kept
-// the places, so photos 5 and 6 answered "not attached" every time.
+// test_engine2_z35 - lane E2-Z35 (ruling 138 item 2), offline (scripted provider, no model call, no network): the
+// hosted engine 2 keeps an album of ten in view at every later turn (engine 1's parity on hosted: its stored v5.2.0
+// runs keep all ten), so a view of one of them points at it ("attached above in this request", state c) and sends no
+// second copy, and a view never reads "not attached to this request". Before (E2-Z33): four in view, six views.
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -47,7 +46,7 @@ struct Host {
     o.head = [] { return std::string("anthropic"); };
     o.model = [] { return std::string("claude-haiku-5-5"); };
     o.summarizerModel = [] { return std::string("claude-haiku-5-5"); };
-    o.key = [] { return std::string("sk-fake-e2z33"); };
+    o.key = [] { return std::string("sk-fake-e2z35"); };
     o.utcOffsetMin = [](uint32_t) { return 0; };
     o.dayStartMin = [] { return uint16_t(240); };
     o.transport = &model;
@@ -96,39 +95,30 @@ std::string pixels(int i) {
   for (int k = 18; k >= 0; k -= 6) g += kB64[(v >> k) & 63];
   return g + g + g;
 }
-// The view result of photo i in `body` carries its pixels (its line says "shown here").
-bool shown(const std::string& body, int i) {
-  const size_t at = body.rfind("photo p" + Host::ref(i, 'a') + " ");
-  const size_t here = at == std::string::npos ? at : body.find(": shown here", at);
-  return here != std::string::npos && here < at + 64 && body.find(pixels(i), here) != std::string::npos;
+// Photo i rides the request: its pixels, or its provider file id.
+bool rides(const std::string& body, int i) {
+  return body.find(pixels(i)) != std::string::npos || has(body, "\"file_id\":\"file_" + Host::ref(i, 'a'));
 }
-sp::Call view(int i, const std::string& id) { return sp::Call{"view", "{\"id\":\"p" + Host::ref(i, 'a') + "\"}", id}; }
 
-void caseSixInOneRound(ndtest::Ctx& c) {
-  std::printf("  (a) six views in one round, then the two left out, then two of the first\n");
-  const std::string dir = ndtest::scratchDir("e2z33six");
+void caseAlbumStaysInView(ndtest::Ctx& c) {
+  std::printf("  (a) an album of ten stays in view at turns 2 to 7; a view of one points at it\n");
+  const std::string dir = ndtest::scratchDir("e2z35album");
   Host h(dir);
   c.eq(h.start(), "", "the host starts");
-  h.album('a');
-  h.model.push(sp::calls({view(0, "v0"), view(1, "v1"), view(2, "v2"), view(3, "v3"), view(4, "v4"), view(5, "v5")}));
-  h.model.push(sp::calls({view(0, "w0"), view(1, "w1")}));
-  h.model.push(sp::calls({view(2, "x2"), view(3, "x3")}));
-  h.model.push(sp::say("Six jars read."));
-  (void)h.host->say("owner", "Read jars 1 to 6 again.", "web");
-  const auto& reqs = h.model.requests();
-  const size_t n = reqs.size();
-  c.ok(n >= 4, "four requests in the turn");
-  if (n < 4) return;
-  const std::string& r1 = reqs[n - 3].body;
-  const std::string& r2 = reqs[n - 2].body;
-  const std::string& r3 = reqs[n - 1].body;
-  c.ok(shown(r1, 2) && shown(r1, 3) && shown(r1, 4) && shown(r1, 5), "round 1: the newest four asked for are shown");
-  c.ok(has(r1, "photo p" + Host::ref(0, 'a') + ": one request carries 4 photos; shown now: "),
-       "the two left out say how many fit and which are shown");
-  const std::string views1 = r1.substr(r1.find("\"tool_use_id\":\"v0\""));
-  c.ok(!has(views1, "not attached to this request"), "...never 'not attached' for a view");
-  c.ok(shown(r2, 0) && shown(r2, 1), "round 2: the two left out are shown when asked for again");
-  c.ok(shown(r3, 2) && shown(r3, 3), "round 3: two of the first are shown again");
+  h.album('a');   // turn 1 and turn 2
+  bool all = true;
+  for (int turn = 3; turn <= 7; ++turn) {
+    h.model.push(sp::say("Noted."));
+    (void)h.host->say("owner", "Turn " + std::to_string(turn) + ".", "web");
+    const std::string& r = h.model.last().body;
+    for (int i = 0; i < 10; ++i) all = all && rides(r, i);
+  }
+  c.ok(all, "turns 2 to 7: all ten photos ride every request");
+  const std::string r = h.viewAfter("p" + Host::ref(6, 'a'));
+  c.ok(has(r, "photo p" + Host::ref(6, 'a') + " 7 of 10: attached above in this request"),
+       "the view of photo 7 points at it (state c)");
+  c.eqi((long)countOf(r, "\"type\":\"image\""), 10, "...and sends no second copy (ten photos, no eleventh)");
+  c.ok(!has(r, "not attached to this request"), "no line reads 'not attached to this request'");
   h.host.reset();
   ndtest::rmTree(dir);
 }
@@ -137,10 +127,10 @@ void caseSixInOneRound(ndtest::Ctx& c) {
 
 int main() {
   ndtest::Ctx c;
-  std::printf("test_engine2_z33\n");
+  std::printf("test_engine2_z35\n");
   for (const char* k : {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "TAVILY_API_KEY", "NIMBUSD_ENGINE"})
     unsetenv(k);
-  caseSixInOneRound(c);
+  caseAlbumStaysInView(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
