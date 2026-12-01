@@ -386,7 +386,8 @@ class Binding {
     if (o.shadowDue) queueShadow(o, reply);
   }
 
-  // E2-Z36: "Note: nothing was saved this turn." or "Note: only <tool>: <receipt>; ... was saved this turn."
+  // E2-Z36, E2-Z43: "Note: nothing was saved this turn." or "Note: only this was done this turn: <tool>: <receipt>;
+  // ... and N more" (each receipt cut at kLandedBytes with a cut mark).
   static constexpr size_t kLandedShown = 3, kLandedBytes = 80;
   std::string savedLine() const {
     namespace dn = texts::device_notes;
@@ -397,10 +398,13 @@ class Binding {
         size_t n = kLandedBytes;
         while (n > 0 && (static_cast<unsigned char>(one[n]) & 0xC0) == 0x80) n--;
         one.resize(n);
+        one += texts::tool_results::kCutMark;
       }
       what += (what.empty() ? "" : "; ") + one;
     }
-    return std::string(dn::kNotePrefix) + (what.empty() ? std::string(dn::kNothing) : dn::kOnly + what) + dn::kSavedThisTurn;
+    if (what.empty()) return std::string(dn::kNotePrefix) + dn::kNothing + dn::kSavedThisTurn;
+    if (landed_.size() > kLandedShown) what += dn::kAndMore + std::to_string(landed_.size() - kLandedShown) + dn::kMore;
+    return std::string(dn::kNotePrefix) + dn::kOnlyDone + what;
   }
 
   void queueShadow(const truth::Outcome&, const std::string& reply) {

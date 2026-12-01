@@ -378,7 +378,11 @@ inline constexpr char kRoutineNote[] = "[routine ";
 // this turn." (the reply still goes out whole). Built from the pieces below; kNothingSaved is their join.
 inline constexpr char kNotePrefix[] = "Note: ";
 inline constexpr char kNothing[] = "nothing";
-inline constexpr char kOnly[] = "only ";
+// E2-Z43 (PC-0540): a landed effect may be a send, an agent start or a device change, so the line says "done", never
+// "saved"; past three effects it counts the rest; a cut receipt ends with tool_results::kCutMark.
+inline constexpr char kOnlyDone[] = "only this was done this turn: ";
+inline constexpr char kAndMore[] = "; and ";
+inline constexpr char kMore[] = " more";
 inline constexpr char kSavedThisTurn[] = " was saved this turn.";
 }  // namespace device_notes
 

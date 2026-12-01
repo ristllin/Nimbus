@@ -3894,7 +3894,7 @@ static void test_z30_a_flagged_true_claim_goes_out_as_written() {
   TEST_ASSERT_TRUE(probes >= 1);
   // E2-Z36: the reply goes out whole and the line names what landed (the probe flagged it, so it is said).
   TEST_ASSERT_EQUAL_STRING_MESSAGE(
-      "1001|Saved it to notes/a.md.\n1001|Note: only write_file: stored notes/a.md (1 B, sha8 0) was saved this turn.\n",
+      "1001|Saved it to notes/a.md.\n1001|Note: only this was done this turn: write_file: stored notes/a.md (1 B, sha8 0)\n",
       all.c_str(), all.c_str());
   TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());
 }
@@ -3960,7 +3960,7 @@ static void test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed() {
     std::string all;
     for (const std::string& p : dev.sent) all += p + "\n";
     const std::string want = "1001|Saved your blood type and set the reminder for Friday 09:00.\n" +
-                             std::string(flag ? "1001|Note: only note: set blood-type was saved this turn.\n" : "");
+                             std::string(flag ? "1001|Note: only this was done this turn: note: set blood-type\n" : "");
     TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), all.c_str(), all.c_str());
   }
 }
@@ -4156,6 +4156,40 @@ static void test_e2z40_a_stand_in_whose_number_stays_unreadable_gets_out_with_cl
   nimbus::card::resetForTest();
 }
 
+// ---- lane E2-Z43: the truth line (review wave 6) ---------------------------------------------------------
+// A flagged turn with `n` landed calls of `tool`, each answering `receipt`: what the person is sent.
+std::string flaggedTurnWith(const char* tool, int n, const std::string& receipt) {
+  Device dev;
+  dev.reg.add(tool, "A tool.", [receipt](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    return nimbus::orch::ToolResult::ok(receipt);
+  }, R"({"type":"object","properties":{"key":{"type":"string"},"chat":{"type":"string"},"kind":{"type":"string"}}})");
+  dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.truthProbe = [](const nimbus::orch::truth::ProbeRequest&) {
+      return nimbus::orch::truth::ProbeResult{nimbus::orch::truth::Verdict::Yes, 10};
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (int i = 0; i < n; ++i) dev.model.push(sp::calls({{tool, "{\"key\":\"k" + std::to_string(i) + "\"}", ""}}));
+  dev.model.push(sp::say("All done, and I noted your birthday too."));
+  TEST_ASSERT_TRUE(dev.say("do these things").ok());
+  std::string all;
+  for (const std::string& p : dev.sent) all += p + "\n";
+  return all;
+}
+// Item 2: past three landed effects the line says how many more; a receipt cut at its bound shows a cut mark.
+static void test_z43_2_the_line_counts_what_it_does_not_show_and_marks_a_cut() {
+  const std::string five = flaggedTurnWith("note", 5, "set");
+  TEST_ASSERT_TRUE_MESSAGE(has(five, "; and 2 more"), five.c_str());
+  const std::string longer = flaggedTurnWith("note", 1, "set " + std::string(120, 'x'));
+  TEST_ASSERT_TRUE_MESSAGE(has(longer, "xxx...") , longer.c_str());
+}
+// Item 3: a send, an agent start or a device change is not called "saved".
+static void test_z43_3_a_send_is_not_called_saved() {
+  const std::string sent = flaggedTurnWith("send", 1, "queued for chat 555");
+  TEST_ASSERT_TRUE_MESSAGE(has(sent, "send: queued for chat 555"), sent.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(sent, "saved"), sent.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
@@ -4269,5 +4303,7 @@ int main(int, char**) {
   RUN_TEST(test_z30_a_flagged_true_claim_goes_out_as_written);
   RUN_TEST(test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth);
   RUN_TEST(test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed);
+  RUN_TEST(test_z43_2_the_line_counts_what_it_does_not_show_and_marks_a_cut);
+  RUN_TEST(test_z43_3_a_send_is_not_called_saved);
   return UNITY_END();
 }
