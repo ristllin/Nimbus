@@ -1046,9 +1046,10 @@ static void test_with_no_embedding_route_the_memories_scope_says_so_in_one_line(
 // although four earlier photos already ride the request; an id the provider no longer holds is sent
 // once more as bytes with no error the model sees; a route without file references gets the bytes.
 std::string albumRef(int i) { return "p00000000000000a" + std::to_string(i); }
+size_t g_albumBytes = 6000;   // E2-Z35: each stored photo's size (the property tests use 150 KB: four fit)
 std::string albumJpeg(int i) {
   std::string s("\xFF\xD8\xFF\xE0", 4);
-  s.resize(6000, (char)('a' + i));
+  s.resize(g_albumBytes, (char)('a' + i));
   return s;
 }
 // From byte 6 on every base64 group is three fill bytes: a body holds photo i's pixels when it holds this.
@@ -1082,7 +1083,7 @@ void seedAlbum(Device& dev) {
     part.kind = tx::PartKind::Image;
     part.ref = albumRef(i);
     part.mime = "image/jpeg";
-    part.bytes = 6000;
+    part.bytes = (uint32_t)g_albumBytes;
     album.parts.push_back(part);
   }
   p.put(album);
@@ -1099,7 +1100,7 @@ void seedAlbum(Device& dev) {
     it.ref = albumRef(i).substr(1);
     it.mime = "image/jpeg";
     it.bytes = reinterpret_cast<const uint8_t*>(store[albumRef(i)].data());
-    it.len = 6000;
+    it.len = g_albumBytes;
     arriving->items.push_back(it);
   }
   const auto upload = [](nimbus::orch::TurnImages& set) {
@@ -1238,6 +1239,87 @@ static void test_e2z33_the_newest_views_take_the_photo_places_and_asking_again_s
   TEST_ASSERT_TRUE(imageBlocks(r4) <= imageBlocks(r2) + 1);   // the cap per request stays
 }
 
+// ---- E2-Z35 (ruling 137 item 2d): models that never take notes cannot make a photo turn loop --------------------
+// What one request shows: for each view result (by its tool_use id) the album photo whose pixels it carries.
+struct ViewShow {
+  std::string id;
+  int photo = -1;
+};
+// By scanning, not parsing (a 150 KB photo's base64 is past the JSON reader's string length).
+std::vector<ViewShow> viewShows(const std::string& body) {
+  std::vector<ViewShow> out;
+  const std::string key = "\"tool_use_id\":\"";
+  for (size_t at = body.find(key); at != std::string::npos;) {
+    const size_t idAt = at + key.size(), idEnd = body.find('"', idAt);
+    const size_t next = body.find(key, idEnd);
+    const std::string seg = body.substr(idEnd, (next == std::string::npos ? body.size() : next) - idEnd);
+    for (int i = 0; i < 10; ++i)
+      if (seg.find(albumPixels(i)) != std::string::npos) out.push_back({body.substr(idAt, idEnd - idAt), i});
+    at = next;
+  }
+  return out;
+}
+bool offersTools(const std::string& body) { return body.find("\"tools\":[{") != std::string::npos; }
+struct LoopRun {
+  size_t requests = 0, views = 0;
+  std::map<int, std::set<std::string>> shownFor;   // photo -> the view calls whose result carried its pixels
+  std::set<int> sentEver;                           // photos whose pixels any request of the turn carried
+  bool lastToolFree = false, lastHasLimit = false;
+};
+// kind 0: greedy (every round, view every photo whose pixels are not in the request just answered);
+// kind 1: the cycle of the 1 Dec run (view six, then view exactly the ones of those six not shown, and again).
+LoopRun runNoNotes(int kind) {
+  g_albumBytes = 150000;   // four of them fill the device's 600,000 B
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, false);
+  LoopRun run;
+  dev.model.respondWith([&run, kind](const sp::Recorded& rec, size_t index) {
+    const std::vector<ViewShow> shows = viewShows(rec.body);
+    for (const ViewShow& v : shows) run.shownFor[v.photo].insert(v.id);
+    if (!offersTools(rec.body)) return sp::say("Done with what was read.");
+    std::set<int> inView;
+    for (int i = 0; i < 10; ++i)
+      if (rec.body.find(albumPixels(i)) != std::string::npos) inView.insert(i), run.sentEver.insert(i);
+    std::vector<int> want;
+    const bool first = run.views == 0;
+    for (int i = kind == 0 ? 0 : 4; i < 10; ++i)   // the cycle: photos 5 to 10 (the four first stay in view)
+      if ((kind == 1 && first) || !inView.count(i)) want.push_back(i);   // it opens with all six
+    if (want.empty()) return sp::say("All read.");
+    std::vector<sp::Call> cs;
+    for (int i : want)
+      cs.push_back(sp::Call{"view", "{\"id\":\"" + albumRef(i) + "\"}", "r" + std::to_string(index) + "v" + std::to_string(i)});
+    run.views += cs.size();
+    return sp::calls(cs);
+  });
+  const plain::Status said = dev.say("read me every photo of the album");
+  if (!said.ok()) TEST_MESSAGE((std::string("say: ") + tx::errSlug(said.err) + " " + (said.where ? said.where : "")).c_str());
+  g_albumBytes = 6000;
+  const auto& reqs = dev.model.requests();
+  run.requests = reqs.size();
+  if (!reqs.empty()) {
+    run.lastToolFree = !offersTools(reqs.back().body);
+    run.lastHasLimit = has(reqs.back().body, "[limit");
+  }
+  return run;
+}
+void expectEnds(const LoopRun& r, const char* name) {
+  const std::string tag = std::string(name) + ": " + std::to_string(r.requests) + " requests, " + std::to_string(r.views) + " views";
+  TEST_MESSAGE(tag.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(r.requests <= 12, tag.c_str());
+  for (int i = 0; i < 10; ++i)
+    TEST_ASSERT_TRUE_MESSAGE(r.sentEver.count(i), (tag + ": photo " + std::to_string(i) + " never sent").c_str());
+  for (const auto& kv : r.shownFor)
+    TEST_ASSERT_TRUE_MESSAGE(kv.second.size() <= 2, (tag + ": photo " + std::to_string(kv.first) + " sent for a third view").c_str());
+  if (r.lastHasLimit) TEST_ASSERT_TRUE_MESSAGE(r.lastToolFree, (tag + ": the limit's last request offers tools").c_str());
+}
+static void test_e2z35_a_greedy_model_that_never_takes_notes_ends_inside_twelve_requests() {
+  expectEnds(runNoNotes(0), "greedy");
+}
+static void test_e2z35_the_cycle_of_the_failed_run_ends_inside_twelve_requests() {
+  expectEnds(runNoNotes(1), "cycle");
+}
+
 // E2-Z6 G38: an earlier-engine memory is changed from chat through memory.edit behind more (engine 1's handlers
 // behind the memoryEdit seam): delete and replace reach them with the id and text; a replace with no text, a
 // member and an unknown op are refused before any handler runs.
@@ -1356,6 +1438,8 @@ int main(int, char**) {
   RUN_TEST(test_album_view_whose_id_the_provider_no_longer_holds_goes_as_bytes);
   RUN_TEST(test_album_view_on_a_route_without_file_references_goes_as_bytes);
   RUN_TEST(test_e2z33_the_newest_views_take_the_photo_places_and_asking_again_shows_them);
+  RUN_TEST(test_e2z35_a_greedy_model_that_never_takes_notes_ends_inside_twelve_requests);
+  RUN_TEST(test_e2z35_the_cycle_of_the_failed_run_ends_inside_twelve_requests);
   RUN_TEST(test_D2_red_without_the_tools);
   RUN_TEST(test_D2_search_then_view_brings_a_compacted_turn_back_whole);
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);
