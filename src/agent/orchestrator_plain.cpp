@@ -2629,7 +2629,7 @@ bool reportsQuiet() { return plain::inQuiet(quietNow(), (uint64_t)time(nullptr),
 // nothing stored, when no turn can run for that chat now: the report waits in the JobEngine.
 plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   const plain::Status busy = plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.reportTurn");
-  if (reportsQuiet()) return busy;
+  if (reportsQuiet() && !g_journal.unreportedNearFull()) return busy;   // E2-Z53: the job engine's own lapse
   const String chat(chatId.c_str());
   const String host = store::resolvedOrchHost();
   if (s_inTurn.load(std::memory_order_relaxed) || chat.length() == 0 || hasKept(chat) || refusalFor(host) ||

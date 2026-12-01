@@ -740,6 +740,11 @@ std::string JobEngine::ownerText(const FreshScope* scope) const {
 
 void JobEngine::deliverOwnerFallback() {
   hlog::log("orchestrator: synthesis stuck - delivering raw results (fallback)");
+  // Lane E2-Z53: a result the quiet-hours hold keeps (hosted: a routine's) is set aside and waits on.
+  std::vector<FreshResult> kept;
+  for (auto it = fresh_.begin(); it != fresh_.end();)
+    if (reportHeld(*it)) kept.push_back(std::move(*it)), it = fresh_.erase(it);
+    else ++it;
   if (d_.reportTurns)   // delivered raw below: none is reported again after a restart
     for (const FreshResult& f : fresh_) markReported(f.tag);
   // Each chat's results to that chat (CUM-830), consumed so nothing is delivered twice.
@@ -759,6 +764,7 @@ void JobEngine::deliverOwnerFallback() {
     }
     deliver(chatId, text);
   }
+  fresh_ = std::move(kept);
 }
 
 // ---- the spawn ledger (lane L, UNIFIED 3.17) ------------------------------------

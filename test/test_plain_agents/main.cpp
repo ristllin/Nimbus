@@ -234,7 +234,8 @@ struct Device {
     int ran = 0;
       (void)plain::deliverReports(*jobs, chat, [this](const std::string& c, const std::string& note) {
         (void)c;
-        if (quiet && !kept.hostedHold)   // the device's reportTurnIn gate; hosted: deliverReports filters
+        if (busyReports) return plain::Status::fail(tx::Err::Busy, "test.reportTurn.busy");
+        if (quiet && !kept.hostedHold && !journal.unreportedNearFull())   // the device's reportTurnIn gate (E2-Z53)
           return plain::Status::fail(tx::Err::Busy, "test.reportTurn.quiet");
         report = plain::TurnOutcome{};
         plain::ChatMessage m;   // the same turn function a person's message takes
@@ -251,6 +252,7 @@ struct Device {
       reportsRun += ran;
   }
   bool quiet = false;   // quiet hours (orchestrator_plain.cpp quietNow): reports wait (E2-Z38)
+  bool busyReports = false;   // E2-Z53: the report turn answers Busy (a paused or held head)
 
   plain::Status boot() {
     plain::ChatBindingConfig c;
@@ -1044,7 +1046,7 @@ static void test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end() {
   TEST_ASSERT_TRUE(dev.delivered.empty());
   // The device gates the report turn and holds the job engine's reports (source pins: device-only code).
   const std::string src = seamSource();
-  TEST_ASSERT_TRUE(has(src, "if (reportsQuiet()) return busy;"));
+  TEST_ASSERT_TRUE(has(src, "if (reportsQuiet() && !g_journal.unreportedNearFull()) return busy;"));
   TEST_ASSERT_TRUE(has(src, "d.holdReports = reportsQuiet;"));
 }
 
@@ -1123,6 +1125,66 @@ static void test_the_hold_lapses_near_a_full_ring_and_engine_one_keeps_none() {
   TEST_ASSERT_FALSE(dev2.jobs->reportHeld(f));   // engine 1: no hold
 }
 
+// Lane E2-Z53 (fix verification, claims 3 and 4): near a full job ring in quiet hours the device's hold lapses and
+// one real report turn runs: the device's report turn asks the same lapse, so no raw "summary step did not
+// complete" dump goes out instead.
+static void fillWaiting(Device& dev, int n) {
+  for (int i = 1; i <= n; ++i) {
+    char tag[16];
+    std::snprintf(tag, sizeof tag, "job%04d", 200 + i);
+    orch::JobRecord r{};
+    std::strncpy(r.tag, tag, sizeof r.tag - 1);
+    std::strncpy(r.jobId, "x", sizeof r.jobId - 1);
+    r.state = orch::JobState::Running;
+    TEST_ASSERT_TRUE(dev.journal.write(r));
+    orch::FinishedJob fj{};
+    fj.unreported = true;
+    TEST_ASSERT_TRUE(dev.journal.finish(tag, fj));
+    dev.journal.gc();
+  }
+}
+
+static void test_near_a_full_ring_in_quiet_hours_one_report_turn_runs() {
+  Kept kept;
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.quiet = true;
+  fillWaiting(dev, orch::kJournalFinishedMax - 1);
+  dev.jobs->addFreshResult("job0201", "claude-haiku-5-5", "The overnight count is 12.", std::string("chat:") + kChat);
+  dev.model.push(sp::say("Overnight: the count is 12."));
+  dev.pumps(6);
+  TEST_ASSERT_EQUAL(1, dev.reportsRun);   // one real report turn
+  TEST_ASSERT_TRUE(dev.delivered.empty());   // no raw fallback dump
+  TEST_ASSERT_EQUAL_STRING("1001|Overnight: the count is 12.", dev.sent.back().c_str());
+  TEST_ASSERT_TRUE(has(seamSource(), "if (reportsQuiet() && !g_journal.unreportedNearFull()) return busy;"));
+}
+
+// Lane E2-Z53 (claim 5, hosted): the raw fallback never takes a result the quiet-hours hold keeps: an attended
+// report whose turn keeps answering Busy goes out raw after 60 s, and the routine's held one waits on, unreported.
+static void test_the_raw_fallback_leaves_a_held_routine_report_waiting() {
+  Kept kept;
+  kept.hostedHold = true;
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.quiet = true;
+  dev.busyReports = true;   // the report turn keeps answering Busy (a paused or held head)
+  dev.jobs->addFreshResult("job0301", "claude-haiku-5-5", "The owner's own result.", std::string("chat:") + kChat);
+  dev.jobs->addFreshResult("job0302", "claude-haiku-5-5", "The routine's result.", std::string("chat:") + kChat);
+  agent::JobEngine::FreshScope scope = dev.jobs->freshScopeFor(kChat);
+  std::vector<agent::JobEngine::FreshResult> fr = dev.jobs->peekFreshFor(scope);
+  TEST_ASSERT_EQUAL(2, (int)fr.size());
+  dev.jobs->takeFreshResultsFor(scope, nullptr, nullptr, nullptr);
+  fr[1].routine = true;   // a routine's own spawn (RAM flag)
+  dev.jobs->restoreFresh(fr);
+  dev.pumps(6);   // past the 60 s raw fallback
+  TEST_ASSERT_EQUAL(1, (int)dev.delivered.size());
+  TEST_ASSERT_TRUE(has(dev.delivered[0], "The owner's own result."));
+  TEST_ASSERT_FALSE(has(dev.delivered[0], "The routine's result."));
+  const std::vector<agent::JobEngine::FreshResult> left = dev.jobs->peekFreshFor(scope);
+  TEST_ASSERT_EQUAL(1, (int)left.size());
+  TEST_ASSERT_TRUE(left[0].routine);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_report_path_is_agents_id_name);
@@ -1151,6 +1213,8 @@ int main(int, char**) {
   RUN_TEST(test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end);
   RUN_TEST(test_hosted_holds_only_a_routine_spawns_report_in_quiet_hours);
   RUN_TEST(test_the_hold_lapses_near_a_full_ring_and_engine_one_keeps_none);
+  RUN_TEST(test_near_a_full_ring_in_quiet_hours_one_report_turn_runs);
+  RUN_TEST(test_the_raw_fallback_leaves_a_held_routine_report_waiting);
   RUN_TEST(test_the_device_seam_wires_the_report_class_and_the_runs);
   RUN_TEST(test_the_device_seam_keeps_the_turn_floors_and_the_clear_cutoff);
   return UNITY_END();
