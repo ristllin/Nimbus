@@ -251,10 +251,14 @@ Status EpisodicRowSource::newest(uint64_t& id) {
   id = 0;
   // Lane E2-Z48: a trailing run of untagged owner photo rows has no deciding row after it yet (the photo turn's own
   // intake, before its "e2" row): the newest row accounted for stays below it, so the next start decides those rows.
+  // Lane E2-Z56: only once engine 2 has run in this chat (a row below the run is engine 2's, tagged "e2"): a store
+  // the earlier engine left, ending in a photo it never answered, has none, and its first import takes the photo.
   std::map<uint64_t, bool> seen;   // id -> an untagged owner photo row
-  const auto note = [&seen](const EpisodicMessage& m) {
+  bool engine2Ran = false;
+  const auto note = [&seen, &engine2Ran](const EpisodicMessage& m) {
     const DayRow r = dayRowOf(m);
     seen[r.id] = untaggedPhoto(r);
+    engine2Ran = engine2Ran || r.ours;
   };
   // The store's newest-first page is a starting point only: after a restart its RAM ring is in
   // arrival order, not id order (rows stored before the clock was set come back out of place), so
@@ -284,7 +288,7 @@ Status EpisodicRowSource::newest(uint64_t& id) {
       note(m);
     }
     if (!info.newerExists) {
-      for (auto it = seen.rbegin(); it != seen.rend() && it->second && it->first == id; ++it)
+      for (auto it = seen.rbegin(); engine2Ran && it != seen.rend() && it->second && it->first == id; ++it)
         id = std::next(it) == seen.rend() ? it->first - 1 : std::next(it)->first;
       return Status::success();
     }

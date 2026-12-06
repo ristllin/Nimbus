@@ -806,6 +806,45 @@ static void test_z48_a_boot_inside_the_photo_turn_does_not_import_its_own_photo_
   TEST_ASSERT_FALSE(has(dev.lastBody(), "answered by the earlier engine"));
 }
 
+// Lane E2-Z56 (a): an owner upgrading from v5.2.0 whose last stored rows are a photo engine 1 never started a turn
+// for: the first start imports it once (engine 2 has not run in this chat, so nothing is held back); an engine-2
+// message and a restart leave it there exactly once.
+static void test_z56_a_v520_store_ending_in_an_unanswered_photo_imports_it_once() {
+  Device dev;
+  const uint32_t h = kHour0 + 4;
+  dev.old.row("user", orch::MsgKind::Message, "an earlier text turn", h, "from:Owner");
+  dev.old.row("assistant", orch::MsgKind::Message, "Noted.", h);
+  dev.old.row("user", orch::MsgKind::Image, "a photo of a green bicycle", h, "from:Owner");   // never answered
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL(3u, dev.binding->migration().imported);
+  dev.old.row("user", orch::MsgKind::Message, "what did I send last?", h + 1, "from:Owner,e2");
+  TEST_ASSERT_TRUE(dev.say("what did I send last?").ok());
+  dev.old.row("assistant", orch::MsgKind::Message, "A green bicycle.", h + 1, "e2");
+  TEST_ASSERT_TRUE(dev.boot().ok());   // a restart
+  TEST_ASSERT_EQUAL(0u, dev.binding->migration().imported);
+  TEST_ASSERT_TRUE(dev.say("and now?").ok());
+  TEST_ASSERT_EQUAL(1u, count(dev.lastBody(), "a photo of a green bicycle"));
+}
+
+// Lane E2-Z56 (d), the corner the rules leave: a chat with no engine-2 row yet whose first message under engine 2 is
+// a photo, its binding booted inside that turn (a member's first message on the device). Nothing tells that photo
+// from an earlier-engine one, so the first start imports it as the earlier engine's: the photo is in that first
+// conversation twice (the imported row and the message itself); later starts import nothing more.
+static void test_z56_a_first_photo_message_booted_in_its_turn_is_imported_once_as_earlier() {
+  Device dev;
+  const uint32_t h = kHour0 + 5;
+  dev.old.row("user", orch::MsgKind::Image, "[image 1/1 ref=00000000000000b7] (kept; image.look shows it)", h, "sent:1796108135");
+  TEST_ASSERT_TRUE(dev.boot().ok());   // inside the photo turn, before its e2 row
+  TEST_ASSERT_EQUAL(1u, dev.binding->migration().imported);
+  dev.old.row("user", orch::MsgKind::Message, "one jar", h, "from:Owner,e2");
+  TEST_ASSERT_TRUE(dev.say("one jar").ok());
+  dev.old.row("assistant", orch::MsgKind::Message, "One jar.", h, "e2");
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL(0u, dev.binding->migration().imported);
+  TEST_ASSERT_TRUE(dev.say("and now?").ok());
+  TEST_ASSERT_EQUAL(1u, count(dev.lastBody(), "ref=00000000000000b7"));
+}
+
 static void test_a_second_boot_imports_only_what_the_earlier_engine_wrote_since() {
   Device dev;
   seed(dev);
@@ -1384,5 +1423,7 @@ int main(int, char**) {
   RUN_TEST(test_z46_untagged_photo_rows_answered_by_engine_2_are_engine_2s);
   RUN_TEST(test_z46_a_v520_photo_is_imported_once_and_engine_2s_own_never);
   RUN_TEST(test_z48_a_boot_inside_the_photo_turn_does_not_import_its_own_photo_rows);
+  RUN_TEST(test_z56_a_v520_store_ending_in_an_unanswered_photo_imports_it_once);
+  RUN_TEST(test_z56_a_first_photo_message_booted_in_its_turn_is_imported_once_as_earlier);
   return UNITY_END();
 }
