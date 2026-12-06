@@ -38,10 +38,11 @@ nimbus::card::Recovery s_rec;
 
 #if defined(NIMBUS_CARD_RECOVERY)
 // The hand init's bounds. The busy wait (a card still programming after a write) 150 ms; ACMD41, started after CMD0,
-// 500 ms (the bench card was ready in 18 ms; the driver allows 1,000 ms at power-up, a card already powered needs far
-// less). One failing pass in one task stays under the 8 s task watchdog: lanes/E2-Z57/PROGRESS.md, round two.
+// 300 ms (the bench card was ready in 18 ms; the driver allows 1,000 ms at power-up, a card already powered needs far
+// less; a card that needs longer is left as before the card recovery: its reads fail and the latch closes). Every
+// path of failing calls in one task stays under the 8 s task watchdog: lanes/E2-Z57/PROGRESS.md, round four.
 constexpr uint32_t kBusyBoundMs = 150;
-constexpr uint32_t kAcmd41BoundMs = 500;
+constexpr uint32_t kAcmd41BoundMs = 300;
 
 // The driver knows the card as SD or SDHC (not MMC, not released by SD.end()): only then a hand init.
 bool cardIsSd() {
