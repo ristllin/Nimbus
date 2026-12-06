@@ -4412,7 +4412,16 @@ static void test_e2z58_a_planned_restart_stores_held_turns_first_within_5_s() {
     return src;
   };
   const std::string orch = read("src/agent/orchestrator_plain.cpp"), main = read("src/main.cpp");
-  TEST_ASSERT_TRUE(has(orch, "esp_register_shutdown_handler(storeHeldBeforeRestart);"));
+  TEST_ASSERT_TRUE(has(orch, "nimbus::sys::setBeforeRestart(storeHeldBeforeRestart);"));
+  // The one handler (both engines): engine 2's step first, then the card part; registered in setup().
+  const std::string rc = read("src/sys/restart_card.cpp");
+  const size_t on = rc.find("void onRestart() {");
+  TEST_ASSERT_TRUE(on != std::string::npos && rc.find("if (s_before) s_before();", on) < rc.find("quiesceCard(o)", on));
+  TEST_ASSERT_TRUE(has(rc, "solide::storage::available() && nimbus::card::usable()"));
+  TEST_ASSERT_TRUE(has(rc, "agent::memory::tryLock(ms)") && has(rc, "nimbus::errlog::setSuspended(true)") &&
+                   has(rc, "solide::storage::end()"));
+  TEST_ASSERT_TRUE(has(rc, "esp_register_shutdown_handler(onRestart)"));
+  TEST_ASSERT_TRUE(has(main, "nimbus::sys::installRestartHandler();"));
   TEST_ASSERT_TRUE(has(orch, "constexpr uint32_t kRestartStoreMs = 5000;"));
   const size_t h = orch.find("void storeHeldBeforeRestart() {");
   const size_t hEnd = orch.find("\n}\n", h);

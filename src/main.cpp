@@ -32,6 +32,7 @@
 #include <esp_core_dump.h>   // factory reset erases any crash dump (stacks can hold secrets)
 #endif
 #include "sys/errlog_fs.h"   // setSuspended - the factory sweep's durable-log barrier; attachStorage
+#include "sys/restart_card.h"   // E2-Z58: every software restart leaves the card idle first
 #include "sys/crash_report.h"   // boot record, core dump reader, crash notice (crash forensics)
 #include "sys/poll_watch.h"     // the poll task's liveness guard (lane TGSTALL)
 #include "nimbus/sys/reset_reason.h"   // the one reset-reason table
@@ -4245,6 +4246,7 @@ void setup() {
   // Falls back to LittleFS with no card. (Voice clips stay on LittleFS: they're
   // temporary, deleted each turn, and don't need the space.)
   BOOT_STAGE(0, 120, 120, Net);   // CYAN: WiFi/portal up; about to mount the SD
+  nimbus::sys::installRestartHandler();   // E2-Z58: from here every software restart closes and unmounts the card
   if (solide::storage::begin()) {
     // activeFs() - NOT the SPI `SD` global directly. On an SDMMC board (Freenove)
     // the card is mounted via SD_MMC and `SD` is never begun (its pins are

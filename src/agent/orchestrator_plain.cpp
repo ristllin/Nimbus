@@ -54,7 +54,6 @@
 #include <time.h>     // localtime_r, gmtime_r - utcOffsetAt
 
 #include <atomic>
-#include <esp_system.h>    // esp_register_shutdown_handler - a planned restart stores held turns first (E2-Z58)
 #include <esp_task_wdt.h>  // esp_task_wdt_reset - its bounded wait on the watched main loop
 #include <memory>
 #include <mutex>
@@ -132,6 +131,7 @@
 #include "nimbus/orch/model_catalog.h"        // parseModelStore - an unknown model marked unusable (E2-R8a)
 #include "telegram.h"           // telegram::ownerChat, sendPart, turnUpdateIds, seenIndex
 #include "restart_store.h"      // E2-Z58: restartStoreAsked, restartStoreRun
+#include "../sys/restart_card.h"   // E2-Z58: the one restart handler (this step first, then the card part)
 #include "nimbus/harness/providers.h"   // uploadTurnPhotos, photoFileId (E2-REP4)
 #include "transport_tls.h"      // deviceTransport, deviceProviderDeps
 #include "tx_store_device.h"    // txdev::cardTxFiles
@@ -2870,7 +2870,7 @@ void begin(HeavyFabric* fabric, const Sinks& sinks) {
   g_fabric = fabric;
   g_sinks = sinks;
   s_lastRunMark = plain::takeAtBoot(s_heldMark);   // E2-Z58: the last run's mark, before this boot can mark
-  (void)esp_register_shutdown_handler(storeHeldBeforeRestart);   // E2-Z58 item 3: a planned restart stores first
+  nimbus::sys::setBeforeRestart(storeHeldBeforeRestart);   // E2-Z58 item 3: a planned restart stores first
   if (!g_sessMux) g_sessMux = xSemaphoreCreateMutex();   // guards the session snapshot
   if (g_fabric) beginAgents();                            // lane E2-P-SUB
   refreshSessionSnapshot();                               // from the restored journal
