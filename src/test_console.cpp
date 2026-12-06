@@ -2115,11 +2115,12 @@ void dispatch(String line) {
     const nimbus::card::CardLatch l = nimbus::card::snapshot();
     const nimbus::cardrec::Counters rc = nimbus::cardrec::counters();   // E2-Z57: the card recovery
     Serial.printf("CARD state=%s fails=%u closures=%u answered=%d inject=%u sdlost=%d havesd=%d rec=%s bus=%d "
-                  "inits=%lu retries=%lu initFails=%lu\n",
+                  "inits=%lu retries=%lu initFails=%lu disarmed=%d\n",
                   nimbus::card::stateName(), unsigned(l.fails()), unsigned(l.closures()),
                   int(l.answered()), unsigned(nimbus::card::inject()), int(agent::memory::sdLost()),
                   int(agent::memory::haveSd()), !rc.built ? "none" : rc.on ? "on" : "off", int(rc.bus),
-                  (unsigned long)rc.inits, (unsigned long)rc.retries, (unsigned long)rc.initFails);
+                  (unsigned long)rc.inits, (unsigned long)rc.retries, (unsigned long)rc.initFails,
+                  int(rc.disarmed));
     Serial.flush();
     return;
   }

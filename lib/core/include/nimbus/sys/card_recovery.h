@@ -11,11 +11,13 @@
 //
 // The decision, from the sequence of the card's DATA calls (a status or control call is no data call: the wedged
 // card still answers CMD13, so those calls neither start nor end the pattern):
-//   - a read that fails right after a write that returned OK, while the latch is open and recovery is off: run the
-//     hand init now and retry that read ONCE;
+//   - a read that fails right after a write that returned OK, while the latch is open: run the hand init now and
+//     retry that read ONCE (also while recovery is already on: an init after a write may have failed);
 //   - both passed: recovery is ON until the restart, and from then every write that returned OK is followed by a
-//     hand init (the card never sees a read in the wedged state again);
-//   - either failed: nothing differs from before (the latch counts the read's failure);
+//     hand init (the card never sees a read in the wedged state again); the owner's notice only the first time;
+//   - either failed: recovery attempts are DISARMED for the rest of the boot (no init after a write, no retry), and
+//     the latch counts the failures as before the lane;
+//   - a card the driver does not know as SD or SDHC (MMC, or released): no hand init at all (initAllowed false);
 //   - a healthy card never meets the trigger, so it never sees a hand init.
 // Pure and portable: the device's wrap (src/sys/card_latch_wrap.cpp) feeds it; the host suite drives it.
 
@@ -24,17 +26,17 @@ namespace nimbus::card {
 class Recovery {
  public:
   // A write call returned; true: a hand init is due now (recovery is on and the write returned OK).
-  bool afterWrite(bool ok) {
+  bool afterWrite(bool ok, bool initAllowed = true) {
     lastOkWrite_ = ok;
-    if (!(ok && on_)) return false;
+    if (!(ok && on_ && !disarmed_ && initAllowed)) return false;
     inits_++;
     return true;
   }
   // A read call returned OK.
   void readOk() { lastOkWrite_ = false; }
   // A read call failed; true: run the hand init and retry this read once (then report with retried()).
-  bool readFailed(bool latchOpen) {
-    const bool due = lastOkWrite_ && latchOpen && !on_;
+  bool readFailed(bool latchOpen, bool initAllowed = true) {
+    const bool due = lastOkWrite_ && latchOpen && !disarmed_ && initAllowed;
     lastOkWrite_ = false;
     return due;
   }
@@ -43,15 +45,19 @@ class Recovery {
     retries_++;
     inits_++;
     if (!initOk) initFails_++;
-    if (initOk && retryOk) {
-      on_ = true;
-      noticeDue_ = true;
+    if (!(initOk && retryOk)) {
+      disarmed_ = true;
+      return;
     }
+    if (!on_) noticeDue_ = true;   // once per boot: on_ never turns off
+    on_ = true;
   }
-  // An init that recovery ran after a write did not see the card ready again (counted, nothing else changes).
+  // An init that recovery ran after a write did not see the card ready again (counted; the next read that fails takes
+  // the init and retry).
   void initFailed() { initFails_++; }
 
   bool on() const { return on_; }
+  bool disarmed() const { return disarmed_; }
   uint32_t inits() const { return inits_; }
   uint32_t retries() const { return retries_; }
   uint32_t initFails() const { return initFails_; }
@@ -61,6 +67,7 @@ class Recovery {
 
  private:
   bool on_ = false;
+  bool disarmed_ = false;
   bool lastOkWrite_ = false;
   bool noticeDue_ = false;
   uint32_t inits_ = 0;
@@ -71,13 +78,13 @@ class Recovery {
 // One read call's whole path: the read; on a failure recovery takes, the hand init and one retry. Returns the call's
 // result; recovered: the retry passed (the latch then notes the call as a quick success: markRecovered()).
 template <class Read, class Init>
-bool readThrough(Recovery& r, Read read, Init init, bool latchOpen, bool& recovered) {
+bool readThrough(Recovery& r, Read read, Init init, bool latchOpen, bool& recovered, bool initAllowed = true) {
   recovered = false;
   if (read()) {
     r.readOk();
     return true;
   }
-  if (!r.readFailed(latchOpen)) return false;
+  if (!r.readFailed(latchOpen, initAllowed)) return false;
   const bool initOk = init();
   const bool ok = initOk && read();
   r.retried(initOk, ok);
@@ -87,9 +94,9 @@ bool readThrough(Recovery& r, Read read, Init init, bool latchOpen, bool& recove
 
 // One write call's whole path: the write, then the hand init when recovery is on and the write returned OK.
 template <class Write, class Init>
-bool writeThrough(Recovery& r, Write write, Init init) {
+bool writeThrough(Recovery& r, Write write, Init init, bool initAllowed = true) {
   const bool ok = write();
-  if (r.afterWrite(ok) && !init()) r.initFailed();
+  if (r.afterWrite(ok, initAllowed) && !init()) r.initFailed();
   return ok;
 }
 

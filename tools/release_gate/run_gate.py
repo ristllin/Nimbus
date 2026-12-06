@@ -28,6 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import check_budget_table
+import check_card_recovery_wrap
 import check_config_mapping
 import check_critical_sections
 import check_driver_pin
@@ -204,6 +205,7 @@ def run_host_checks() -> bool:
             lambda argv: check_engine_filter.main(["--require-maps", "esp32s3", "esp32s3-cyd", *E2_REQUIRED]),
         ),
         ("engine 2 links no engine-1 symbol (RB-I0)", engine1_absent),
+        ("card-recovery wrap (E2-Z57)", check_card_recovery_wrap.main),
         ("no old-engine tool registers on engine 2 (RB-I0)", lambda argv: list_tool_registrations.main(["--check"])),
         ("sram-staging (CUM-24)", check_sram_staging.main),
         ("ota-nvs (CUM-237)", check_ota_preserves_nvs.main),

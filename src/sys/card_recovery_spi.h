@@ -10,6 +10,7 @@ struct Counters {
   bool built = false;      // compiled into this image
   bool bus = false;        // the driver's SPIClass was captured at its init
   bool on = false;         // recovery turned on this boot
+  bool disarmed = false;   // an attempt failed: no more attempts this boot
   uint32_t inits = 0, retries = 0, initFails = 0;
 };
 

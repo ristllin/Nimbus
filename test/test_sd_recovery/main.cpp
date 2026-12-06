@@ -152,11 +152,15 @@ static void test_notice_copy() {
 
 // E2-Z57 (PC-0557): a card held from boot came back in two bench sessions only after the device was powered off
 // and on; a restart, a reflash and the rescan did not bring it back (lanes/E2-Z57/PROGRESS.md). The owner's notice
-// names the power cycle and never says a restart alone brings the card back. Both engines' held notices.
+// names unplugging the power, says the Power off setting (a deep sleep, the card stays powered) is not enough, and
+// never says a restart alone brings the card back. Both engines' held notices.
 static void test_e2z57_the_held_notice_names_the_power_cycle() {
   for (const char* n : {nimbus::sdHeldFromBootNoticeE2(), nimbus::sdHeldUntilRestartNotice()}) {
     const std::string s = n;
-    TEST_ASSERT_TRUE_MESSAGE(s.find("off") != std::string::npos && s.find("on again") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug the power (and the battery, if one is fitted), wait a few seconds") !=
+                                 std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("the Power off setting alone is not enough") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("Turn Nimbus off") == std::string::npos, n);   // the round-one words
     TEST_ASSERT_TRUE_MESSAGE(s.find("then restart") == std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(s.find("until Nimbus restarts") == std::string::npos, n);
     for (unsigned char c : s) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7F, "non-ASCII in the notice");

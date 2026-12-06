@@ -99,21 +99,23 @@ inline const char* sdOutageNotice() {
 // The card stopped responding before memory opened (or while it loaded), so this boot runs
 // without it and nothing of it is written over the card's own data (E2-Z10, PC-0445).
 // E2-Z57 (PC-0557): a card that stops answering this way came back only after a power cycle on the bench, never after a
-// restart alone, so the line names turning it off and on.
+// restart alone, so the line names unplugging the power. The product's Power off is a deep sleep that keeps the card
+// powered (enterPowerOffSleep in main.cpp), so it says that setting alone is not enough. True on both boards.
 inline const char* sdHeldUntilRestartNotice() {
   return "The memory card stopped responding while Nimbus was starting, so saved memories, "
          "history and files are out of reach for now, and anything new is not stored on the card. "
-         "Turn Nimbus off, wait a few seconds and turn it on again; if the card still does not answer, "
-         "reseat or replace it.";
+         "Unplug the power (and the battery, if one is fitted), wait a few seconds and plug it in again; the Power "
+         "off setting alone is not enough. If the card still does not answer, reseat or replace it.";
 }
 
-// E2-Z17 (B3, ruling 133 item 1; PC-0473; E2-Z57 PC-0557: off and on, not a restart): the same boot on engine 2, which keeps what is new on its internal-flash
+// E2-Z17 (B3, ruling 133 item 1; PC-0473; E2-Z57 PC-0557: unplug the power, not a restart): the same boot on engine 2, which keeps what is new on its internal-flash
 // tier and carries it to the card at the first restart where the card answers; the true reason and what to do.
 inline const char* sdHeldFromBootNoticeE2() {
   return "The memory card is fitted but did not answer while Nimbus was starting. Until it answers, this conversation, "
          "notes and routines are kept in the device's internal memory, and files and saved memories on the card are "
-         "out of reach. Turn Nimbus off, wait a few seconds and turn it on again; if the card still does not answer, "
-         "reseat or replace it. What was kept goes to the card at the first start where it answers.";
+         "out of reach. Unplug the power (and the battery, if one is fitted), wait a few seconds and plug it in "
+         "again; the Power off setting alone is not enough. If the card still does not answer, reseat or replace it. "
+         "What was kept goes to the card at the first start where it answers.";
 }
 
 // E2-Z57 (PC-0564): the card stopped sending data after writes and the card recovery brought it back (an SPI-card board;

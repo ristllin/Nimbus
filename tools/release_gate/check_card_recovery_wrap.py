@@ -27,7 +27,8 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 REAL = "_Z11sdcard_inithP8SPIClassi"
 WRAP = "__wrap_" + REAL
 BEGIN = "_ZN2fs4SDFS5beginEhR8SPIClassmPKchb"
-DEFAULT_ENVS = ("esp32s3", "esp32s3-e1", "esp32s3-e2", "test-e2")
+DEFAULT_ENVS = ("esp32s3", "esp32s3-e1", "esp32s3-e2", "test", "test-e1", "test-e2")
+REQUIRED_ENVS = ("esp32s3-e2", "test-e2")  # run_gate.py's E2_REQUIRED on the classic board
 
 
 def tool(name: str) -> str:
@@ -56,6 +57,8 @@ def begin_calls(objdump_text: str, target: int) -> bool:
 
 
 def check(elf: str) -> "list[str]":
+    if not os.path.exists(elf):
+        return ["the image is not built (build it first: a missing image fails this check)"]
     syms = symbols(subprocess.run([tool("nm"), elf], capture_output=True, text=True, check=True).stdout)
     errs = []
     if REAL not in syms:
@@ -84,8 +87,11 @@ def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--elf", action="append", help="a firmware.elf to check (repeatable)")
     args = ap.parse_args(argv)
+    # Without --elf (run_gate.py): the classic board's engine-2 images must be built, the others are checked when built.
     elfs = args.elf or [
-        p for p in (os.path.join(REPO, ".pio", "build", e, "firmware.elf") for e in DEFAULT_ENVS) if os.path.exists(p)
+        p
+        for e, p in ((e, os.path.join(REPO, ".pio", "build", e, "firmware.elf")) for e in DEFAULT_ENVS)
+        if e in REQUIRED_ENVS or os.path.exists(p)
     ]
     if not elfs:
         print("FAIL card recovery wrap: no SPI-card image is built")

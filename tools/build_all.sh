@@ -206,6 +206,12 @@ for env in "${E2_ENVS[@]}"; do
   gate "e1-absent $env" python3 tools/release_gate/check_elf_symbols.py --engine1-absent \
     --elf ".pio/build/$env/firmware.elf"
 done
+# E2-Z57: every env built with card_recovery_flags (platformio.ini [s3]) links the wrap of sdcard_init and SD.begin
+# calls it; a missing image fails too (no link error guards a renamed or uncalled wrap).
+for env in esp32s3 esp32s3-e1 esp32s3-e2 test test-e1 test-e2; do
+  gate "card recovery wrap $env" python3 tools/release_gate/check_card_recovery_wrap.py \
+    --elf ".pio/build/$env/firmware.elf"
+done
 gate "tg_poll stack" python3 tools/release_gate/check_tg_poll_stack.py --quiet
 gate "static DRAM" python3 tools/release_gate/check_static_dram.py
 # Report only (exit 0 unless a map cannot be read): the engine-1 feature code not yet in the

@@ -24,3 +24,9 @@ def test_sd_begin_calling_the_wrap_passes_and_the_bare_call_fails():
     wrap = w.symbols(NM)[w.WRAP]
     assert w.begin_calls(DIS_WRAPPED, wrap)
     assert not w.begin_calls(DIS_PLAIN, wrap)  # a framework that skips the wrapped init: the gate fails
+
+
+def test_a_missing_image_fails(tmp_path):
+    errs = w.check(str(tmp_path / "firmware.elf"))
+    assert errs and "not built" in errs[0]
+    assert w.main(["--elf", str(tmp_path / "firmware.elf")]) == 1
