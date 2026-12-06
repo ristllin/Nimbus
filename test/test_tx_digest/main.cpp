@@ -1614,12 +1614,44 @@ void test_e2z59_r2_a_closed_summary_shows_its_span_ids_with_the_prefix() {
                                        "Sun 6 Dec 2026 19:53); c0r4 person: Good evening, r2 is not an id.\n").c_str(),
                            tx::spanIdsPrefixed(text, "c0").c_str());
   TEST_ASSERT_EQUAL_STRING(text.c_str(), tx::spanIdsPrefixed(text, "").c_str());
-  // An excerpt that starts inside the line, and one that stops inside it.
-  TEST_ASSERT_EQUAL_STRING(":40 to Sun 6 Dec 2026 19:53); c2r4 person: Good evening",
-                           tx::spanIdsPrefixed(":40 to Sun 6 Dec 2026 19:53); r4 person: Good evening", "c2").c_str());
+  // An excerpt (lines joined) that stops inside the line: the ids it shows.
   TEST_ASSERT_EQUAL_STRING("F1 The r9 rule. Covers c2r1 to c2r71 (Sun 6 Dec",
                            tx::spanIdsPrefixed("F1 The r9 rule. Covers r1 to r71 (Sun 6 Dec", "c2").c_str());
   TEST_ASSERT_EQUAL_STRING("F1 no span here, r1 to r2.", tx::spanIdsPrefixed("F1 no span here, r1 to r2.", "c2").c_str());
+}
+
+// Round three (claims 1, 2, 6): the device's line only, found by the store's own parser; the person's words are
+// never touched. (a) A first message that holds "Covers " and r-words: all three device ids prefixed, the words as
+// written, whole body and excerpt. (b) An excerpt of plain fact lines that holds " person: " comes back unchanged.
+// (c) An excerpt that opens inside the line (no "Covers ") comes back unchanged.
+void test_e2z59_r3_only_the_devices_span_line_gets_the_prefix() {
+  const std::string line = "Covers r1 to r52 (Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08); r4 person: Covers for the boat, r2 or r3 size?";
+  const std::string want = "Covers c0r1 to c0r52 (Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08); c0r4 person: Covers for the boat, r2 or r3 size?";
+  TEST_ASSERT_EQUAL_STRING(("F1 The r9 rule.\n" + want + "\n").c_str(),
+                           tx::spanIdsPrefixed("F1 The r9 rule.\n" + line + "\n", "c0").c_str());
+  TEST_ASSERT_EQUAL_STRING(("F1 The r9 rule. " + want).c_str(), tx::spanIdsPrefixed("F1 The r9 rule. " + line, "c0").c_str());
+  TEST_ASSERT_EQUAL_STRING("F1 The r9 rule. F2 Ask the contact person: Dana",
+                           tx::spanIdsPrefixed("F1 The r9 rule. F2 Ask the contact person: Dana", "c2").c_str());
+  TEST_ASSERT_EQUAL_STRING(":40 to Sun 6 Dec 2026 19:53); r4 person: Good evening",
+                           tx::spanIdsPrefixed(":40 to Sun 6 Dec 2026 19:53); r4 person: Good evening", "c2").c_str());
+}
+
+// Round three (claim 5): a first person message with no words (a photo, a file or a voice message with no text) keeps
+// its id with kNoWords; the next update's person message is not named the first.
+void test_e2z59_r3_a_first_message_with_no_words_keeps_its_id() {
+  tx::Summary s;
+  tx::noteSummarySpan(s, spanUpdate(1, "Sun 6 Dec 2026 09:00", 1, "", 40, "Sun 6 Dec 2026 09:40"));
+  std::string text;
+  TEST_ASSERT_TRUE(tx::encodeSummary(s, text).ok());
+  tx::Summary back;
+  TEST_ASSERT_TRUE(tx::parseSummary(text, back).ok());
+  TEST_ASSERT_EQUAL(1, (int)back.span.person);
+  TEST_ASSERT_EQUAL_STRING(tx::digest_text::kNoWords, back.span.opening.c_str());
+  tx::noteSummarySpan(back, spanUpdate(41, "Sun 6 Dec 2026 10:00", 41, "What should I cook tonight?", 80, "Sun 6 Dec 2026 10:30"));
+  TEST_ASSERT_TRUE(tx::encodeSummary(back, text).ok());
+  TEST_ASSERT_TRUE(tx::parseSummary(text, back).ok());
+  TEST_ASSERT_EQUAL(1, (int)back.span.person);
+  TEST_ASSERT_TRUE_MESSAGE(text.find("; r1 person: [no words]") != std::string::npos, text.c_str());
 }
 
 void test_a_frame_line_is_no_change_and_never_a_line() {
@@ -1726,6 +1758,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_r2_the_first_words_are_cut_at_a_space_with_the_cut_mark);
   RUN_TEST(test_e2z59_r2_an_unclocked_update_keeps_the_stored_times);
   RUN_TEST(test_e2z59_r2_a_closed_summary_shows_its_span_ids_with_the_prefix);
+  RUN_TEST(test_e2z59_r3_only_the_devices_span_line_gets_the_prefix);
+  RUN_TEST(test_e2z59_r3_a_first_message_with_no_words_keeps_its_id);
   RUN_TEST(test_no_line_leaves_a_summary_without_going_to_the_archive);
   return UNITY_END();
 }

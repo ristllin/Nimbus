@@ -1008,8 +1008,9 @@ Status firstQ(TxFiles& files, const std::string& path, uint64_t& q) {
 
 // The index of the last segment whose first line is at or below q (segments roll in q order); segs.size()
 // when none is.
+// `below`, when given: the front segment holds a real first id above q (E2-Z59 round three: never a torn front).
 Status segmentOf(TxFiles& files, const std::string& chatKey, const std::vector<uint32_t>& segs, uint64_t q,
-                 size_t& pick) {
+                 size_t& pick, bool* below = nullptr) {
   pick = segs.size();
   for (size_t i = 0; i < segs.size(); ++i) {
     std::string path;
@@ -1017,7 +1018,10 @@ Status segmentOf(TxFiles& files, const std::string& chatKey, const std::vector<u
     if (!segmentPath(chatKey, segs[i], path).ok()) continue;
     const Status st = firstQ(files, path, first);
     if (!st.ok()) return st;
-    if (first > q) break;
+    if (first > q) {
+      if (below && i == 0) *below = true;
+      break;
+    }
     if (first) pick = i;
   }
   return Status::success();
@@ -1041,21 +1045,16 @@ bool carriesPhoto(const Line& ln, const std::string& quoted, const std::string& 
 
 }  // namespace
 
-namespace {
-// E2-Z59: q is below the oldest segment still there (segmentOf found none) and segments before it are gone.
-bool belowKept(const std::vector<uint32_t>& segs, size_t pick) {
-  return pick == segs.size() && !segs.empty() && segs.front() > 1;   // the first segment is 1
-}
-}  // namespace
 
 Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, bool* left) {
   if (!chatKeyOk(chatKey) || q == 0) return Status::fail(Err::InvalidArgument, "tx::findItem");
   std::vector<uint32_t> segs;
   size_t pick = 0;
   Status st = segmentsOf(files, chatKey, segs);
-  if (st.ok()) st = segmentOf(files, chatKey, segs, q, pick);
+  bool below = false;
+  if (st.ok()) st = segmentOf(files, chatKey, segs, q, pick, &below);
   if (!st.ok()) return st;
-  if (left) *left = belowKept(segs, pick);
+  if (left) *left = below && segs.front() > 1;   // segments before the front one are gone (the first is 1)
   bool found = false;
   for (size_t i = pick; i < segs.size() && !found && st.ok(); ++i) {
     std::string path;

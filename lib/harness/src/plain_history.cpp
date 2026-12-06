@@ -544,6 +544,14 @@ ToolOutput HistoryTools::view(const ToolCall&, const TurnCtx& turn, JsonObjectCo
 }
 
 namespace {
+// E2-Z59: why an id opens nothing: its words left the tier (a live conversation's summary keeps what it said; a
+// closed one may have no summary), else not in this conversation.
+std::string notFoundLine(bool left, bool live) {
+  if (!left) return R::kViewNoItem;
+  std::string line = R::kViewLeft;
+  if (live) line += R::kViewLeftKept;
+  return line;
+}
 // E2-Z59: a closed conversation's summary shows its span line's ids with that conversation's prefix.
 std::string closedSummaryText(const tx::Item& it, const std::string& body, const std::string& cleared) {
   return !cleared.empty() && it.kind == tx::ItemKind::Digest ? tx::spanIdsPrefixed(body, cleared) : body;
@@ -556,7 +564,8 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
   tx::Item it;
   bool left = false;   // E2-Z59: its segment left the tier (flash eviction): a true line, not "not in this conversation"
   tx::Status st = q ? tx::findItem(files, turn.chatKey, q, it, &left) : tx::Status::fail(tx::Err::NotFound, "view");
-  if (st.err == tx::Err::NotFound || (st.ok() && !opensAsText(it.kind))) return fail(left && !st.ok() ? R::kViewLeft : R::kViewNoItem);
+  if (st.err == tx::Err::NotFound || (st.ok() && !opensAsText(it.kind)))
+    return fail(notFoundLine(left && !st.ok(), cleared.empty()));
   std::string body;
   size_t total = 0;
   if (st.ok()) st = tx::itemText(files, turn.chatKey, it, tx::TextPage{offset, limit}, body, total);

@@ -685,6 +685,51 @@ static void test_e2z59_a_view_of_an_item_whose_segment_left_says_so() {
   TEST_ASSERT_FALSE_MESSAGE(still.isError, still.text.c_str());
 }
 
+// Round three (claims 3 and 4): a closed conversation with no summary whose first segment left answers the line
+// without "the summary"; a mistyped id answers "not in this conversation" also when the oldest segment kept has no
+// whole first line (a torn front is no proof that anything left).
+static void test_e2z59_r3_closed_evicted_and_mistyped_ids() {   // the closed, never summarized case
+  SmallSegments files;
+  Past p(files, "1001");   // generation 0, closed by a /clear: never summarized
+  const uint64_t first = p.turnOf("the first message " + std::string(1500, 'f'), "ok", kNow - 9000);
+  for (int i = 0; i < 12; ++i) p.turnOf("later message " + std::to_string(i) + " " + std::string(1500, 'l'), "ok", kNow - 8000 + i);
+  std::vector<std::string> segs;
+  for (const auto& kv : files.files)
+    if (kv.first.find("/1001/seg-") != std::string::npos) segs.push_back(kv.first);
+  TEST_ASSERT_TRUE(segs.size() >= 3);
+  TEST_ASSERT_TRUE(files.remove(segs[0]));   // seg-000001 left the tier
+  plain::HistoryDeps d;
+  d.files = &files;
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001_c1", "1001", owner);
+  const plain::ToolOutput gone = call(h, t, "view", "{\"id\":\"c0r" + std::to_string(first) + "\"}");
+  TEST_ASSERT_TRUE(gone.isError);
+  TEST_ASSERT_TRUE_MESSAGE(has(gone.text, plain::texts::tool_results::kViewLeft), gone.text.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(gone.text, "summary"), gone.text.c_str());
+}
+
+static void test_e2z59_r3_a_mistyped_id_beside_a_torn_front_segment_is_not_left() {
+  SmallSegments files;
+  Past p(files, "1001");
+  for (int i = 0; i < 13; ++i) p.turnOf("message " + std::to_string(i) + " " + std::string(1500, 'l'), "ok", kNow - 8000 + i);
+  std::vector<std::string> segs;
+  for (const auto& kv : files.files)
+    if (kv.first.find("/1001/seg-") != std::string::npos) segs.push_back(kv.first);
+  TEST_ASSERT_TRUE(segs.size() >= 3);
+  plain::HistoryDeps d;
+  d.files = &files;
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001_c1", "1001", owner);
+  // Only the newest segment is kept and it is torn (no whole first line): a mistyped id is not "left".
+  for (size_t i = 0; i + 1 < segs.size(); ++i) TEST_ASSERT_TRUE(files.remove(segs[i]));
+  files.files[segs.back()] = "torn";
+  const plain::ToolOutput never = call(h, t, "view", R"({"id":"c0r99999"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(never.text, plain::texts::tool_results::kViewNoItem), never.text.c_str());
+  TEST_ASSERT_FALSE(has(never.text, plain::texts::tool_results::kViewLeft));
+}
+
 static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result() {
   Device dev(true);
   Past p(dev.files, "1001");
@@ -2259,6 +2304,8 @@ int main(int, char**) {
   RUN_TEST(test_outside_content_keeps_its_class_through_search_and_view);
   RUN_TEST(test_view_pages_exactly_and_search_bounds_its_result);
   RUN_TEST(test_e2z59_a_view_of_an_item_whose_segment_left_says_so);
+  RUN_TEST(test_e2z59_r3_closed_evicted_and_mistyped_ids);
+  RUN_TEST(test_e2z59_r3_a_mistyped_id_beside_a_torn_front_segment_is_not_left);
   RUN_TEST(test_a_photo_of_this_conversation_is_shown_again_in_the_view_result);
   RUN_TEST(test_notes_scope_finds_unpinned_notes_by_words);
   RUN_TEST(test_the_excerpt_shows_the_line_that_matched);

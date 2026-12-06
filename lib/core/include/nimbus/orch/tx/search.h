@@ -223,8 +223,8 @@ Status verbatimFloor(TxFiles& files, const std::string& chatKey, uint64_t& floor
 // These read through `files` as given: a caller that measures wraps it in ReadOnlyCounted.
 // The stored item with this q (the first line of that q in file order). NotFound when the
 // conversation holds none; Io when a read was refused.
-// Lane E2-Z59: `left`, when given, is set on NotFound when q is below the first item of the oldest segment still
-// there and segments before that one are gone (a tier that lets summarized segments go to free space).
+// Lane E2-Z59: `left`, when given, is set when q is below the real first id of the oldest segment still there and
+// segments before that one are gone (a tier that lets segments go to free space).
 Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, bool* left = nullptr);
 
 // The whole text an item stands for: a result's bulk payload or inline text, a message's or a

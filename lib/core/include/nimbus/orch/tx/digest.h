@@ -89,7 +89,10 @@ inline constexpr char kCovers[] = "Covers ";
 inline constexpr char kTo[] = " to ";
 inline constexpr char kOpening[] = "; ";
 inline constexpr char kPerson[] = " person: ";
-inline constexpr uint32_t kOpeningMaxBytes = 160;   // the first message's words, cut at a sentence end or a space
+// Round three (review claim 5): the words of a first person message that has none (a photo, a file or a voice
+// message sent without text), so its id stays in the line and no later message is named as the first.
+inline constexpr char kNoWords[] = "[no words]";
+inline constexpr uint32_t kOpeningMaxBytes = 160;   // the first message's words, cut at a space, with a cut mark
 }  // namespace digest_text
 
 struct DigestEntry {
