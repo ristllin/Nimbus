@@ -157,9 +157,9 @@ static void test_notice_copy() {
 static void test_e2z57_the_held_notice_names_the_power_cycle() {
   for (const char* n : {nimbus::sdHeldFromBootNoticeE2(), nimbus::sdHeldUntilRestartNotice()}) {
     const std::string s = n;
-    TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug the power (and the battery, if one is fitted), wait a few seconds") !=
+    TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug the power and any battery, wait a few seconds and plug it in again") !=
                                  std::string::npos, n);
-    TEST_ASSERT_TRUE_MESSAGE(s.find("the Power off setting alone is not enough") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("(Power off alone is not enough)") != std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(s.find("Turn Nimbus off") == std::string::npos, n);   // the round-one words
     TEST_ASSERT_TRUE_MESSAGE(s.find("then restart") == std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(s.find("until Nimbus restarts") == std::string::npos, n);

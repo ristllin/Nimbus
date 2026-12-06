@@ -104,8 +104,8 @@ inline const char* sdOutageNotice() {
 inline const char* sdHeldUntilRestartNotice() {
   return "The memory card stopped responding while Nimbus was starting, so saved memories, "
          "history and files are out of reach for now, and anything new is not stored on the card. "
-         "Unplug the power (and the battery, if one is fitted), wait a few seconds and plug it in again; the Power "
-         "off setting alone is not enough. If the card still does not answer, reseat or replace it.";
+         "Unplug the power and any battery, wait a few seconds and plug it in again (Power off alone is not "
+         "enough). If the card still does not answer, reseat or replace it.";
 }
 
 // E2-Z17 (B3, ruling 133 item 1; PC-0473; E2-Z57 PC-0557: unplug the power, not a restart): the same boot on engine 2, which keeps what is new on its internal-flash
@@ -113,8 +113,8 @@ inline const char* sdHeldUntilRestartNotice() {
 inline const char* sdHeldFromBootNoticeE2() {
   return "The memory card is fitted but did not answer while Nimbus was starting. Until it answers, this conversation, "
          "notes and routines are kept in the device's internal memory, and files and saved memories on the card are "
-         "out of reach. Unplug the power (and the battery, if one is fitted), wait a few seconds and plug it in "
-         "again; the Power off setting alone is not enough. If the card still does not answer, reseat or replace it. "
+         "out of reach. Unplug the power and any battery, wait a few seconds and plug it in again (Power off alone "
+         "is not enough). If the card still does not answer, reseat or replace it. "
          "What was kept goes to the card at the first start where it answers.";
 }
 

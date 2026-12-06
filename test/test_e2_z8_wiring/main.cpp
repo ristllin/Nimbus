@@ -212,7 +212,7 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
   // E2-Z57 (PC-0557): unplug the power first, then reseat or replace; what was kept still goes to the card.
   {
     const std::string h = readFile("lib/core/include/nimbus/sd_recovery.h");
-    TEST_ASSERT_TRUE(has(h, "the Power off setting alone is not enough. If the card still does not answer, reseat or replace it. "));
+    TEST_ASSERT_TRUE(has(h, "enough). If the card still does not answer, reseat or replace it. "));
     TEST_ASSERT_TRUE(has(h, "\"What was kept goes to the card at the first start where it answers.\";"));
   }
   pins("src/agent/notes_device.cpp", {"static bool onFlash(const std::string& person) { return isOwner(person) || txdev::flashThisBoot(); }",
@@ -348,8 +348,8 @@ void test_e2z57_the_health_line_names_the_power_cycle() {
   TEST_ASSERT_FALSE(src.empty());
   TEST_ASSERT_FALSE_MESSAGE(has(src, "memory runs on flash until a restart"), "the old line");
   TEST_ASSERT_FALSE_MESSAGE(has(src, "turn Nimbus off and on again"), "the round-one line");
-  TEST_ASSERT_TRUE(has(src, "unplug the power and the battery, if fitted, "));
-  TEST_ASSERT_TRUE(has(src, "wait a few seconds and plug it in again: Power off alone is not enough)"));
+  TEST_ASSERT_TRUE(has(src, "unplug the power and any battery, "));
+  TEST_ASSERT_TRUE(has(src, "wait a few seconds, plug it in again: Power off alone is not enough)"));
 }
 
 int main(int, char**) {

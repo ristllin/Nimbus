@@ -198,8 +198,8 @@ std::string reportJson(const Env& env) {
                    nimbus::card::heldUntilRestart()
                        // E2-Z57 (PC-0556): only a power cycle brought such a card back on the bench; the product's
                        // Power off is a deep sleep that keeps the card powered.
-                       ? String("not answering (memory runs on flash; unplug the power and the battery, if fitted, "
-                                "wait a few seconds and plug it in again: Power off alone is not enough)")
+                       ? String("not answering (memory runs on flash; unplug the power and any battery, "
+                                "wait a few seconds, plug it in again: Power off alone is not enough)")
                        : String("not answering (checked again within a minute)")};
     else if (mounted && nimbus::cardrec::on())   // E2-Z57 (PC-0563): it works because the card recovery runs
       rows[n++] = {"sd_card", "microSD card", kDegraded, String(nimbus::sdRecoveryOnHealthLine())};
