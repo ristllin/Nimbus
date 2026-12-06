@@ -21,11 +21,18 @@ struct Boot {
   plain::HeldMark& rtc;
   plain::HeldMark last;
   explicit Boot(plain::HeldMark& r) : rtc(r), last(plain::takeAtBoot(r)) {}
-  void mark(const char* chat, bool held) { plain::markHeld(rtc, last, chat, held); }   // noteHeld
-  // One poll pass or a message's start: the line when one is due, then the mark is done.
+  std::string resident;    // the resident binding's chat ("" none)
+  bool residentHeld = false;
+  void mark(const char* chat, bool held) {   // noteHeld
+    if (resident == chat) residentHeld = held;
+    plain::markHeld(rtc, last, chat, held);
+  }
+  // One poll pass or a message's start, as tellHeldLost: the line when one is due, then the mark is done and the
+  // resident's held state is marked again (round 3: the slot is free now).
   int pass() {
     if (plain::heldLostDue(last).empty()) return 0;
     plain::heldLostTold(rtc, last);
+    if (!resident.empty()) plain::markHeld(rtc, last, resident, residentHeld);
     return 1;
   }
 };
@@ -70,11 +77,11 @@ static void test_the_previous_runs_mark_survives_this_boots_first_turns_until_to
   zero(rtc);
   plain::markHeld(rtc, kNone, "A", true);   // run 1: A's turn held, then a restart
   Boot b(rtc);
-  b.mark("B", true);    // run 2, first drain: another chat's turn is held
+  b.resident = "B";
+  b.mark("B", true);    // run 2, first drain: the resident chat B's turn is held (the slot keeps A untold)
   b.mark("A", false);   // and A's first turn stored fine
   TEST_ASSERT_EQUAL_STRING("A", plain::heldLostDue(b.last).c_str());
-  TEST_ASSERT_EQUAL(1, b.pass());
-  b.mark("B", true);    // the next noteHeld after the line marks B
+  TEST_ASSERT_EQUAL(1, b.pass());   // the line; B's held turns are marked again at once
   TEST_ASSERT_TRUE(rtc.magic == plain::kHeldMagic && std::string(rtc.chat) == "B");
   Boot next(rtc);
   TEST_ASSERT_EQUAL_STRING("B", plain::heldLostDue(next.last).c_str());

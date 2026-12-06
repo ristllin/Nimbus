@@ -220,6 +220,8 @@ bool sdMissingWithData();
 // edge for the user-facing CTA. noteSdIoResult(): fed by real SD writes for
 // responsive demote. demoteSd()/promoteSd(): explicit transitions (probe/button).
 bool sdLost();
+// E2-Z58: the card was the store when memory opened (the restart card step tries its lock only then).
+bool cardAtBoot();
 void tickSdHealth(uint32_t nowMs);
 void noteSdIoResult(bool ok);
 void demoteSd();

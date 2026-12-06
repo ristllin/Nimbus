@@ -1994,6 +1994,7 @@ static void applySdEdge(nimbus::SdHealthTracker::Event e) {
 }
 
 bool sdLost() { return g_haveSd && g_sdHealth.lost(); }
+bool cardAtBoot() { return g_haveSd; }
 
 // g_sdHealth's streak counters are a non-atomic read-modify-write shared between
 // the main loop (tickSdHealth/forceSdProbe) and the AsyncTCP web/MCP + Telegram
@@ -3205,6 +3206,11 @@ bool captureMediaFile(const char* sessionId, const char* role, nimbus::orch::Msg
   std::string path = nimbus::orch::blobPath(kBlobDir, hasher.hex(), ext ? ext : "");
   // Pass 2: stream-copy to the SD sidecar via a .part temp + rename (crash-atomic).
   // Content-addressed, so an identical blob already present is reused, not re-copied.
+  // E2-Z58 round 3: under the card lock, the whole copy (the source is on flash, no network wait; a 150 KB photo
+  // holds it about 1 s at the card's 4 MHz), so a restart's card step never unmounts in the middle of it, and once
+  // that step has the lock (it keeps it until the reset) no new copy starts.
+  Lock cardLock;
+  if (g_erasing) return false;
   if (!g_fs->exists(path.c_str())) {
     File src = LittleFS.open(srcPath, FILE_READ);
     std::string tmp = path + ".part";

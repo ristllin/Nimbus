@@ -13,6 +13,10 @@ void installRestartHandler();
 // Engine 2: its held-turns step, run first (null: none).
 void setBeforeRestart(void (*fn)());
 
+// E2-Z58 round 3: the card step alone (the card lock, the durable log closed, solide::storage::end(); 3 s at most),
+// for a restart's handler and just before a deep sleep (a wake is a chip reset with the card still powered).
+void quiesceCardNow();
+
 // E2-Z58 review A: the card was just formatted (or wiped): the restart that follows stores no held turns back onto it.
 void skipHeldStoreOnRestart();
 bool heldStoreSkipped();

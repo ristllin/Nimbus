@@ -1314,6 +1314,7 @@ void tellHeldLost() {
   const String chat(due.c_str());
   if (!sayInstead(chat, kHeldLostLine)) return;   // tried again at the next poll
   plain::heldLostTold(s_heldMark, s_lastRunMark);
+  if (s_chat) noteHeld(*s_chat);   // round 3: the slot is free now: this boot's held turns get their mark
   alogf("e2: %s told its last exchange was not kept (a restart came before the card took it)", chat.c_str());
 }
 
@@ -2053,7 +2054,10 @@ bool clearChat(const String& chatId, String& why) {
                                String(kClearRowTags));
   const std::string key = txKeyFor(chatId);
   const bool keepHeld = (standIn || moveHeld) && !heldIntoNew(*held, standIn, chatId, key);
-  if (held && !keepHeld) s_chat.reset();   // the arena goes back first
+  if (held && !keepHeld) {   // round 3: reload() or heldIntoNew stored what was held
+    heldStoredAndDropped(held->config().chatId);
+    s_chat.reset();   // the arena goes back first
+  }
   alogf("e2: /clear %s: conversation %s", chatId.c_str(), key.c_str());
   s_noStartWhy = nullptr;
   if (bindingFor(chatId)) return true;

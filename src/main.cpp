@@ -2563,6 +2563,8 @@ RTC_DATA_ATTR static uint8_t  s_rtcLastWasPowerOff = 0; // it was a deliberate p
   // Periodic charger sniff (no VBUS pin): wake, read the pack, stay up only if
   // it recovered - so plugging a charger in revives the device on its own.
   esp_sleep_enable_timer_wakeup(uint64_t(kLowBattWakeMinutes) * 60ULL * 1000000ULL);
+  esp_task_wdt_reset();
+  nimbus::sys::quiesceCardNow();   // E2-Z58: the wake is a chip reset with the card powered: leave it idle (3 s at most)
   esp_deep_sleep_start();
   __builtin_unreachable();
 }
@@ -2636,6 +2638,8 @@ static uint32_t s_testPowerOffWakeS = 0;
     esp_sleep_enable_timer_wakeup(uint64_t(s_testPowerOffWakeS) * 1000000ULL);
   }
 #endif
+  esp_task_wdt_reset();
+  nimbus::sys::quiesceCardNow();   // E2-Z58: the wake is a chip reset with the card powered: leave it idle (3 s at most)
   esp_deep_sleep_start();
   __builtin_unreachable();
 }

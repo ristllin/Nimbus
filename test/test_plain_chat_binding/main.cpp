@@ -4473,6 +4473,24 @@ static void test_e2z58_review_the_restart_store_skips_wipes_long_steps_and_clear
   const std::string into = body(orch, "bool heldIntoNew(plain::ChatBinding& held");
   TEST_ASSERT_TRUE(has(into, "if (ok) heldStoredAndDropped(") && has(into, "if (st.ok()) heldStoredAndDropped("));
   TEST_ASSERT_TRUE(has(body(orch, "bool clearChat(const String& chatId, String& why) {"), "heldIntoNew(*held"));
+  // Round 3. 1 (claim 1): after the last run's line the resident's held state is marked again.
+  const std::string tell = body(orch, "void tellHeldLost() {");
+  TEST_ASSERT_TRUE(tell.find("if (s_chat) noteHeld(*s_chat);") > tell.find("plain::heldLostTold(s_heldMark, s_lastRunMark);"));
+  // 2 (claim 2): clearChat's own drop clears the mark first.
+  const std::string cc = body(orch, "bool clearChat(const String& chatId, String& why) {");
+  TEST_ASSERT_TRUE(cc.find("heldStoredAndDropped(held->config().chatId);") < cc.find("s_chat.reset();   // the arena goes back first"));
+  // 3: the media copy runs under the card lock, the wipe checked again inside it.
+  const std::string mem = read("src/agent/memory_subsystem.cpp");
+  const std::string media = body(mem, "bool captureMediaFile(");
+  TEST_ASSERT_TRUE(media.find("Lock cardLock;") < media.find("File dst = g_fs->open(tmp.c_str(), FILE_WRITE);"));
+  // 5 (claim 6): both deep sleeps leave the card idle first, the watchdog fed.
+  int sleeps = 0;
+  for (size_t at = main.find("esp_deep_sleep_start();"); at != std::string::npos; at = main.find("esp_deep_sleep_start();", at + 1)) {
+    TEST_ASSERT_TRUE(main.rfind("nimbus::sys::quiesceCardNow();", at) != std::string::npos &&
+                     at - main.rfind("nimbus::sys::quiesceCardNow();", at) < 200);
+    ++sleeps;
+  }
+  TEST_ASSERT_EQUAL(2, sleeps);
 }
 
 int main(int, char**) {
