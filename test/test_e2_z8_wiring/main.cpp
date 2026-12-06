@@ -210,7 +210,11 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
                "if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);"});
   pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();"});
   // E2-Z57 (PC-0557): unplug the power first, then reseat or replace; what was kept still goes to the card.
-  TEST_ASSERT_TRUE(has(readFile("lib/core/include/nimbus/sd_recovery.h"), "reseat or replace it. What was kept goes to the card"));
+  {
+    const std::string h = readFile("lib/core/include/nimbus/sd_recovery.h");
+    TEST_ASSERT_TRUE(has(h, "the Power off setting alone is not enough. If the card still does not answer, reseat or replace it. "));
+    TEST_ASSERT_TRUE(has(h, "\"What was kept goes to the card at the first start where it answers.\";"));
+  }
   pins("src/agent/notes_device.cpp", {"static bool onFlash(const std::string& person) { return isOwner(person) || txdev::flashThisBoot(); }",
                                       "agent::plain::mergeNotes(onCard, fresh)"});
   pins("src/agent/history_tools_device.cpp", {"d.files = txdev::flashThisBoot() ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
