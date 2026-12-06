@@ -23,4 +23,4 @@ def test_symbols_are_read_from_nm():
 def test_sd_begin_calling_the_wrap_passes_and_the_bare_call_fails():
     wrap = w.symbols(NM)[w.WRAP]
     assert w.begin_calls(DIS_WRAPPED, wrap)
-    assert not w.begin_calls(DIS_PLAIN, wrap)   # a framework that skips the wrapped init: the gate fails
+    assert not w.begin_calls(DIS_PLAIN, wrap)  # a framework that skips the wrapped init: the gate fails

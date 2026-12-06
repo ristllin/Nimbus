@@ -74,7 +74,9 @@ def check(elf: str) -> "list[str]":
         check=True,
     ).stdout
     if not begin_calls(dis, syms[WRAP]):
-        errs.append("SD.begin does not call the card recovery's wrap of sdcard_init: the driver's bus would never be learned")
+        errs.append(
+            "SD.begin does not call the card recovery's wrap of sdcard_init: the driver's bus would never be learned"
+        )
     return errs
 
 
