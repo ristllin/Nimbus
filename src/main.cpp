@@ -3488,6 +3488,9 @@ static void otaEventHook(int ev, const char* a, const char* b) {
 // runs (memory writes queued during an embedding outage, lane P). Both run
 // between the task's own work, never inside a turn, one per cycle.
 static bool stagedWorkPending() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (agent::orchestrator::restartStoreAsked()) return true;   // E2-Z58: a restart waits for held turns (5 s at most)
+#endif
   return otaupd::onPollPending() ||
          (g_orchMode && (agent::memory::sdOutageNoticeDue(millis()) || agent::memory::sdRecoveryDue() ||
                          agent::memory::embedDrainDue() || agent::model_refresh::stagedPending() ||
@@ -3498,6 +3501,9 @@ static bool stagedWorkPending() {
 // land on the card. The notice writes a history row and so may wait for the card lock,
 // which the watched main loop must never do.
 static void stagedWorkRun() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (agent::orchestrator::restartStoreAsked()) return agent::orchestrator::restartStoreRun();   // E2-Z58
+#endif
   if (otaupd::onPollPending()) otaupd::runOnPoll();
   else if (g_orchMode && agent::memory::sdOutageNoticeDue(millis())) {
     agent::memory::sdOutageNoticeSent(millis());

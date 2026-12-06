@@ -54,6 +54,8 @@
 #include <time.h>     // localtime_r, gmtime_r - utcOffsetAt
 
 #include <atomic>
+#include <esp_system.h>    // esp_register_shutdown_handler - a planned restart stores held turns first (E2-Z58)
+#include <esp_task_wdt.h>  // esp_task_wdt_reset - its bounded wait on the watched main loop
 #include <memory>
 #include <mutex>
 
@@ -1174,6 +1176,7 @@ void logTurn(const plain::ChatBinding& b, const plain::TurnOutcome& out, const p
 // E2-Z58: the last run's mark is taken into RAM at engine start and told once; this boot's own marks are
 // never told in this boot (plain/held_mark.h). No random boot id decides it (board twelve, run ASH-43).
 RTC_NOINIT_ATTR plain::HeldMark s_heldMark;
+std::atomic<bool> s_heldNow{false};   // E2-Z58: the resident chat holds turns in RAM (noteHeld, any task reads)
 plain::HeldMark s_lastRunMark{};   // E2-Z58: the last run's mark, taken in begin() before anything of this boot marks
 uint32_t s_heldFlushAt = 0;    // tg_poll only: the last flush try
 uint8_t s_heldTellTries = 0;   // tg_poll only: the boot's line, tried a bounded number of times
@@ -1184,6 +1187,7 @@ void noteHeld(plain::ChatBinding& b) {
   // before this chat booted) is in RAM only as well: it counts until reload() stores it.
   const bool held = e && (e->heldItems() > 0 || b.unloaded());
   plain::markHeld(s_heldMark, b.config().chatId, held);
+  s_heldNow.store(held, std::memory_order_relaxed);   // E2-Z58: read by a restart's handler on another task
   if (!held) return;
   alogf("e2: %u item(s) of %s held for the card", (unsigned)e->heldItems(), b.config().chatId.c_str());
 }
@@ -1200,6 +1204,7 @@ bool attachStandIn(const std::string& key) {
         ok ? "stored in" : "wait for", key.c_str());
   if (!s_chat->moved()) return false;
   plain::markHeld(s_heldMark, chat, false);
+  s_heldNow.store(false, std::memory_order_relaxed);
   s_chat.reset();
   return true;
 }
@@ -1243,6 +1248,42 @@ void flushHeldItems(bool now = false) {
 void flushHeldNowIfCard() {
   if (txdev::cardUsable()) flushHeldItems(/*now=*/true);
 }
+
+// ---- a planned restart stores held turns first (lane E2-Z58 item 3) ----------------------
+// Every software restart (ESP.restart, esp_restart: the web restart, the chat command, an update, the console, the
+// settings menu) runs the shutdown handlers on the restarting task first. When the resident chat holds turns in
+// RAM and the card answers, the handler asks the poll task (the binding's only task) to store them through its
+// staged-work slot, which also ends a long poll at once, and waits at most kRestartStoreMs in all; then the restart
+// goes ahead, and turns still held keep their mark, so the next boot carries the line (item 1). A watchdog or a
+// crash runs no handler.
+constexpr uint32_t kRestartStoreMs = 5000;
+std::atomic<uint8_t> s_restartStore{0};   // 0 none, 1 asked, 2 done
+
+void storeHeldBeforeRestart() {
+  if (!s_begun || !s_heldNow.load(std::memory_order_relaxed) || !txdev::cardUsable()) return;
+  if (telegram::onTurnTask()) {   // the restart runs on the poll task itself: store here, unless inside a turn
+    if (!s_inTurn.load(std::memory_order_relaxed)) flushHeldItems(/*now=*/true);
+    return;
+  }
+  s_restartStore.store(1);
+  const uint32_t t0 = millis();
+  while (s_restartStore.load() != 2 && millis() - t0 < kRestartStoreMs) {
+    esp_task_wdt_reset();   // the main loop is watched (8 s); a task the watchdog does not watch is not hurt
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+  // Lane E2-Z57's "finish the card's writes and unmount" call (not written yet) goes here, after the store.
+}
+
+}  // namespace
+
+bool restartStoreAsked() { return s_restartStore.load() == 1; }
+
+void restartStoreRun() {
+  flushHeldNowIfCard();
+  s_restartStore.store(2);
+}
+
+namespace {
 
 // Once after a boot: a mark the last run left means its held items never reached the card.
 void tellHeldLost() {
@@ -2828,6 +2869,7 @@ void begin(HeavyFabric* fabric, const Sinks& sinks) {
   g_fabric = fabric;
   g_sinks = sinks;
   s_lastRunMark = plain::takeAtBoot(s_heldMark);   // E2-Z58: the last run's mark, before this boot can mark
+  (void)esp_register_shutdown_handler(storeHeldBeforeRestart);   // E2-Z58 item 3: a planned restart stores first
   if (!g_sessMux) g_sessMux = xSemaphoreCreateMutex();   // guards the session snapshot
   if (g_fabric) beginAgents();                            // lane E2-P-SUB
   refreshSessionSnapshot();                               // from the restored journal

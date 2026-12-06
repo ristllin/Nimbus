@@ -4397,6 +4397,34 @@ static void test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_
   TEST_ASSERT_TRUE(plain::heldLostDue(plain::takeAtBoot(rtc)).empty());
 }
 
+// E2-Z58 item 3: a planned restart stores turns held in RAM first (device code, pinned in its source): one shutdown
+// handler every software restart passes, registered at engine start; it asks the poll task through the staged-work
+// slot (which ends a long poll) and waits at most 5 s; the poll task runs the held step at once.
+static void test_e2z58_a_planned_restart_stores_held_turns_first_within_5_s() {
+  auto read = [](const char* path) {
+    std::string src;
+    if (FILE* fp = std::fopen(path, "rb")) {
+      char buf[4096];
+      size_t n = 0;
+      while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+      std::fclose(fp);
+    }
+    return src;
+  };
+  const std::string orch = read("src/agent/orchestrator_plain.cpp"), main = read("src/main.cpp");
+  TEST_ASSERT_TRUE(has(orch, "esp_register_shutdown_handler(storeHeldBeforeRestart);"));
+  TEST_ASSERT_TRUE(has(orch, "constexpr uint32_t kRestartStoreMs = 5000;"));
+  const size_t h = orch.find("void storeHeldBeforeRestart() {");
+  const size_t hEnd = orch.find("\n}\n", h);
+  TEST_ASSERT_TRUE(h != std::string::npos && orch.find("millis() - t0 < kRestartStoreMs", h) < hEnd);
+  TEST_ASSERT_TRUE(orch.find("!txdev::cardUsable()) return;", h) < hEnd);   // a card that does not answer: no wait
+  const size_t run = orch.find("void restartStoreRun() {");
+  TEST_ASSERT_TRUE(run != std::string::npos && orch.find("flushHeldNowIfCard();", run) < orch.find("\n}\n", run));
+  const size_t pend = main.find("static bool stagedWorkPending() {"), work = main.find("static void stagedWorkRun() {");
+  TEST_ASSERT_TRUE(main.find("agent::orchestrator::restartStoreAsked()", pend) < main.find("\n}\n", pend));
+  TEST_ASSERT_TRUE(main.find("agent::orchestrator::restartStoreRun()", work) < main.find("\n}\n", work));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
@@ -4509,6 +4537,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z40_a_stand_in_whose_number_stays_unreadable_gets_out_with_clear);
   RUN_TEST(test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear_attaches_first);
   RUN_TEST(test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_card_does);
+  RUN_TEST(test_e2z58_a_planned_restart_stores_held_turns_first_within_5_s);
   runTruthLineTests();
   return UNITY_END();
 }

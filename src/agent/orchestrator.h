@@ -198,6 +198,12 @@ bool   sendToChat(const String& chatId, const String& text, bool asVoice,
 // Execution only; the policy is device_apply.cpp's. Both engines fill their deps from it.
 void fillDeviceApplyDeps(DeviceApplyDeps& d);
 
+// Engine 2 (lane E2-Z58 item 3): a planned restart stores turns held in RAM first. Every software restart passes a
+// shutdown handler (esp_register_shutdown_handler, registered in begin()); when turns are held and the card answers
+// it asks the poll task to store them through its staged-work slot (asked/run here) and waits at most 5 s in all.
+bool restartStoreAsked();
+void restartStoreRun();
+
 }  // namespace orchestrator
 }  // namespace agent
 
