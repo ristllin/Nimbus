@@ -81,6 +81,11 @@ inline constexpr char kOpen[] = "Open items:";
 inline constexpr char kFiles[] = "Files changed:";
 inline constexpr char kArchived[] = "Older lines of this summary were archived; search finds what was said.";
 inline constexpr char kNothingYet[] = "Nothing to keep yet.";
+// Lane E2-Z59 (PC-0560): the summary's first line states what it covers, the first and the last item of the
+// conversation it took in (their ids and times), so the first message after it is never read as the first of the
+// conversation: "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08)" (the end's date only when it differs).
+inline constexpr char kCovers[] = "Covers ";
+inline constexpr char kTo[] = " to ";
 }  // namespace digest_text
 
 struct DigestEntry {
@@ -104,6 +109,7 @@ uint32_t blockCapFor(Profile profile);
 // It is stored as an s item like a day digest; its text is several lines and always ends with '\n'
 // (a day digest is one clean line and never does), so the two are told apart by the text alone:
 //
+//   Covers r4 to r56 (Tue 17 Nov 2026 09:02 to 13:40)
 //   Facts and standing preferences:
 //   F1 <one line>
 //   Decisions:
@@ -137,7 +143,15 @@ struct SummaryLine {
   uint32_t id = 0;
   std::string text;      // one clean line, at most kSummaryLineMaxBytes
 };
+// Lane E2-Z59: what a summary covers, written by the device (kCovers): the first person message it took in and
+// the last item, by id, with their times as photoWhen gives them ("" when not known). from 0: not stated (a
+// summary written before this field, until its next update).
+struct SummarySpan {
+  uint64_t from = 0, thru = 0;
+  std::string fromWhen, thruWhen;
+};
 struct Summary {
+  SummarySpan span;                 // the first line when stated (kCovers)
   std::vector<SummaryLine> lines;   // section order; oldest first inside a section
   bool archived = false;            // some line has left for the archive
   uint32_t nextId() const;          // one more than the highest id (1 when empty)
@@ -198,6 +212,9 @@ Status applySummaryEdits(Summary& s, const std::vector<SummaryEdit>& edits, Summ
 // `left`. A path that is not one clean line under kRecentPathMaxBytes is ignored.
 void noteSummaryFile(Summary& s, const std::string& path, const std::string& when, bool deleted,
                      std::vector<SummaryLine>& left);
+// Lane E2-Z59: the span after an update that took in items up to `thru` (at `thruWhen`): its start is kept
+// once stated; a summary with none yet starts at `from` (at `fromWhen`), the update's first person message.
+void noteSummarySpan(Summary& s, uint64_t from, const std::string& fromWhen, uint64_t thru, const std::string& thruWhen);
 // Fit the encoded summary under `capBytes`: while over, the section furthest over its share
 // (bytes / kSummaryShare) loses its oldest line to `left`, and `archived` is set.
 Status fitSummary(Summary& s, size_t capBytes, std::vector<SummaryLine>& left);

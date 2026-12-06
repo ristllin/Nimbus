@@ -53,6 +53,8 @@
 #include "nimbus/harness/plain/waiting.h"
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/harness/plain/history.h"   // E2-Z59: view of the summary span
+#include "nimbus/orch/tx/digest.h"
 #include "nimbus/orch/mcp_client.h"   // registerServerTools, the parsers (E2-P-CONN1)
 #include "nimbus/orch/connectors_wire.h"   // provider-side connectors (E2-P-CONN2)
 #include "nimbus/orch/media_label.h"
@@ -3663,6 +3665,72 @@ static void test_e2z17_g53_the_channel_note_comes_back_after_a_compaction() {
   TEST_ASSERT_EQUAL(1, (int)count(last, core::kChannelWeb));
 }
 
+// E2-Z59 (board-12 part D): after a compaction the request names what the summary covers (the first person message
+// and the last item, by id and time), and view of the first id reads turn 1 back: on the card tier and on the
+// internal-flash tier (the board ran on flash, card held). Before: the summary named no span, the first message
+// after it was the oldest one the head read, and "what did I ask first?" was answered with it.
+static void z59SpanAndStart(bool onFlash) {
+  Card flashCard;
+  tx::FlashTier tier(flashCard, tx::kTxRoot, 384 * 1024);
+  tx::CardTxFiles flash(tier);
+  flash.setSegmentRoll(48 * 1024);
+  Device dev;
+  if (onFlash) dev.card.card = false;   // no card: only the flash tier stores
+  tx::TxFiles* files = onFlash ? static_cast<tx::TxFiles*>(&flash) : static_cast<tx::TxFiles*>(&dev.files);
+  plain::HistoryDeps hd;
+  hd.files = files;
+  plain::HistoryTools hist(hd);
+  hist.registerInto(dev.reg);   // search and view are declared, as the device registers them
+  dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+    d.e2Settings = [] {
+      tx::EngineSettings s;
+      s.recentTokens = 2000;
+      s.summaryTokens = 1000;
+      return s;
+    };
+    if (onFlash) {
+      d.files = &flash;
+      d.noCard = [] { return false; };
+    }
+    d.turnTool = [&hist](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& o) {
+      return hist.answer(c, t, o);
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  const std::string longer(1600, 'x');
+  for (int i = 0; i < 9; ++i) {
+    dev.ms += 60000;
+    dev.model.push(sp::say("Reply " + std::to_string(i) + " " + longer));
+    TEST_ASSERT_TRUE(dev.say("Message " + std::to_string(i) + " about the garden. " + longer).ok());
+  }
+  dev.model.push(sp::say("+F The person talks about the garden."));
+  TEST_ASSERT_TRUE(dev.binding->compactNow().ok());
+  dev.ms += 60000;
+  dev.model.push(sp::say("ok"));
+  TEST_ASSERT_TRUE(dev.say("what did I ask first?").ok());
+  const std::string body = dev.model.last().body;
+  TEST_ASSERT_FALSE_MESSAGE(has(body, "Message 0 about"), "the first turn is still in the request: no compaction");
+  const size_t at = body.find(tx::digest_text::kCovers);
+  TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, "the summary names what it covers");
+  // "Covers r<first> to r<thru> (<day> <hh:mm> to <hh:mm>)": the first id, and both times.
+  const size_t r = at + std::strlen(tx::digest_text::kCovers);
+  const std::string first = body.substr(r, body.find(' ', r) - r);
+  TEST_ASSERT_TRUE_MESSAGE(first.size() > 1 && first[0] == 'r', body.substr(at, 80).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(body.substr(at, 80), " 2026 "), body.substr(at, 80).c_str());
+  // The span's first id read back by view is turn 1, word for word.
+  dev.ms += 60000;
+  dev.model.push(sp::calls({{"view", "{\"id\":\"" + first + "\"}", ""}}));
+  dev.model.push(sp::say("You asked about the garden first."));
+  const plain::Status vs = dev.say("look it up");
+  TEST_ASSERT_TRUE_MESSAGE(vs.ok(), vs.where ? vs.where : "say");
+  const std::string viewed = dev.model.last().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(viewed, "Message 0 about the garden."), viewed.substr(viewed.size() > 3000 ? viewed.size() - 3000 : 0).c_str());
+  TEST_ASSERT_TRUE(has(viewed, " person "));
+}
+
+static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the_card() { z59SpanAndStart(false); }
+static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash() { z59SpanAndStart(true); }
+
 // E2-Z17 (G31): a wake-up's turn whose head fails over to another provider asks the head it moves to to think low
 // too, as the background turn does (engine 1's BackgroundTurnScope covers the whole fire); a person's turn that
 // fails over the same way does not.
@@ -4594,6 +4662,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z15_compact_acknowledges_only_a_run_that_starts);
   RUN_TEST(test_e2z17_g53_the_first_message_of_each_channel_carries_its_form);
   RUN_TEST(test_e2z17_g53_the_channel_note_comes_back_after_a_compaction);
+  RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the_card);
+  RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
   RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
   RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);

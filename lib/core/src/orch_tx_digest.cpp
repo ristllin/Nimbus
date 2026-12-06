@@ -827,6 +827,57 @@ std::string bareFrame(const std::string& raw) {
   return line;
 }
 
+// Lane E2-Z59: the span line (kCovers). The day part of a photoWhen text ("Sun 6 Dec 2026" of "Sun 6 Dec 2026 18:55").
+std::string whenDay(const std::string& when) {
+  const size_t sp = when.rfind(' ');
+  return sp == std::string::npos ? std::string() : when.substr(0, sp);
+}
+std::string spanLine(const SummarySpan& sp) {
+  using namespace digest_text;
+  std::string out = std::string(kCovers) + "r" + std::to_string(sp.from) + kTo + "r" + std::to_string(sp.thru);
+  if (sp.fromWhen.empty() || sp.thruWhen.empty()) return out;
+  const bool sameDay = !whenDay(sp.fromWhen).empty() && whenDay(sp.fromWhen) == whenDay(sp.thruWhen);
+  return out + kWhenOpen + sp.fromWhen + kTo + (sameDay ? sp.thruWhen.substr(whenDay(sp.thruWhen).size() + 1) : sp.thruWhen) +
+         kWhenClose;
+}
+// "r<digits>" at `at`: its number and the index after it.
+bool refAt(const std::string& s, size_t at, uint64_t& n, size_t& end) {
+  if (at >= s.size() || s[at] != 'r') return false;
+  end = at + 1;
+  n = 0;
+  while (end < s.size() && end - at <= 19 && s[end] >= '0' && s[end] <= '9') n = n * 10 + uint64_t(s[end++] - '0');
+  return end > at + 1 && n > 0;
+}
+// The span line back (InvalidArgument-free: false for anything spanLine does not write; parseSummary then checks
+// the text encodes back byte for byte).
+bool readSpan(const std::string& line, SummarySpan& sp) {
+  using namespace digest_text;
+  const std::string head = kCovers, to = kTo, open = kWhenOpen, close = kWhenClose;
+  size_t at = 0;
+  if (line.compare(0, head.size(), head) != 0 || !refAt(line, head.size(), sp.from, at)) return false;
+  if (line.compare(at, to.size(), to) != 0 || !refAt(line, at + to.size(), sp.thru, at)) return false;
+  if (at == line.size()) return true;
+  if (line.compare(at, open.size(), open) != 0 || line.size() < at + open.size() + close.size() ||
+      line.compare(line.size() - close.size(), close.size(), close) != 0)
+    return false;
+  const std::string inner = line.substr(at + open.size(), line.size() - close.size() - at - open.size());
+  const size_t mid = inner.find(to);
+  if (mid == std::string::npos) return false;
+  sp.fromWhen = inner.substr(0, mid);
+  sp.thruWhen = inner.substr(mid + to.size());
+  if (sp.thruWhen.find(' ') == std::string::npos && !whenDay(sp.fromWhen).empty())
+    sp.thruWhen = whenDay(sp.fromWhen) + " " + sp.thruWhen;
+  return !sp.fromWhen.empty() && !sp.thruWhen.empty();
+}
+// A line that starts as the span line does, in any case (a summarizer that repeats it).
+bool coversLine(const std::string& line) {
+  const size_t n = std::strlen(digest_text::kCovers);
+  if (line.size() <= n) return false;
+  for (size_t i = 0; i < n; ++i)
+    if (std::tolower((unsigned char)line[i]) != std::tolower((unsigned char)digest_text::kCovers[i])) return false;
+  return line[n] == 'r' || line[n] == 'R';
+}
+
 // `line` is `frame` without its ':', in any case.
 bool sameFrame(const std::string& line, const char* frame) {
   size_t n = std::strlen(frame);
@@ -842,6 +893,7 @@ bool sameFrame(const std::string& line, const char* frame) {
 bool frameLine(const std::string& raw) {
   const std::string line = bareFrame(raw);
   if (line.empty()) return false;
+  if (coversLine(line)) return true;   // E2-Z59: the device's span line, repeated
   for (const char* t : kTitles)
     if (sameFrame(line, t)) return true;
   return sameFrame(line, digest_text::kArchived) || sameFrame(line, digest_text::kNothingYet);
@@ -889,6 +941,7 @@ namespace {
 // encodeSummary without its size cap (fitSummary measures with it).
 Status encodeLines(const Summary& s, std::string& out) {
   out.clear();
+  if (s.span.from && s.span.thru) out = spanLine(s.span) + "\n";   // E2-Z59: what it covers, first
   std::set<uint32_t> ids;
   int section = -1;
   for (const SummaryLine& l : s.lines) {
@@ -899,7 +952,7 @@ Status encodeLines(const Summary& s, std::string& out) {
     out += lineText(l) + "\n";
   }
   if (s.archived) out += std::string(digest_text::kArchived) + "\n";
-  if (out.empty()) out = std::string(digest_text::kNothingYet) + "\n";
+  if (s.lines.empty() && !s.archived) out += std::string(digest_text::kNothingYet) + "\n";
   return Status::success();
 }
 }  // namespace
@@ -918,6 +971,8 @@ namespace {
 // One stored line into `out`: a title moves `section` on, a device line sets its flag, an id line is a
 // line of the section in force. False for anything encodeSummary does not write.
 bool readStoredLine(const std::string& line, int& section, Summary& out) {
+  if (section < 0 && !out.span.from && out.lines.empty() && !out.archived && coversLine(line))
+    return readSpan(line, out.span);   // E2-Z59: only as the first line
   for (size_t i = (size_t)(section + 1); i < kSummarySections; ++i)
     if (line == kTitles[i]) return section = (int)i, true;
   if (line == digest_text::kNothingYet) return true;
@@ -1084,6 +1139,18 @@ Status encodeSummary(const Summary& s, std::string& out) {
 
 Status parseSummary(const std::string& text, Summary& out) {
   return guarded("tx::parseSummary: memory", [&] { return parseSummaryBody(text, out); }, [&] { out = Summary{}; });
+}
+
+void noteSummarySpan(Summary& s, uint64_t from, const std::string& fromWhen, uint64_t thru, const std::string& thruWhen) {
+  if (!thru) return;
+  if (!s.span.from) {
+    if (!from) return;
+    s.span.from = from;
+    s.span.fromWhen = fromWhen;
+  }
+  s.span.thru = thru;
+  s.span.thruWhen = thruWhen;
+  if (s.span.fromWhen.empty()) s.span.thruWhen.clear();   // times only as a pair
 }
 
 Status fitSummary(Summary& s, size_t capBytes, std::vector<SummaryLine>& left) {

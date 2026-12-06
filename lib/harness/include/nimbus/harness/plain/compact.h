@@ -283,6 +283,8 @@ struct FileNote {
 };
 struct SlicePlan {
   uint64_t thru = 0;             // the last q the slice covers (0: nothing to summarize)
+  uint64_t thruAt = 0;           // the epoch of its last clocked item (lane E2-Z59: the summary's span)
+  uint64_t firstQ = 0, firstAt = 0;   // its first person message, q and epoch (E2-Z59)
   std::string day;               // "YYYY-MM-DD", the local day of its newest turn
   std::string input;             // the summarizer's user message
   bool tainted = false;          // a turn of the slice read outside content
@@ -402,6 +404,7 @@ class CompactDriver {
   Status keep(const SlicePlan& plan, const std::string& answer, uint64_t now, bool prepareOnly, CompactOutcome& out);
   Status takeEdits(const SlicePlan& plan, const std::vector<nimbus::orch::tx::SummaryEdit>& edits,
                    nimbus::orch::tx::Summary& sum, std::vector<nimbus::orch::tx::SummaryLine>& left, size_t& unread) const;
+  std::string whenText(uint64_t epoch) const;   // E2-Z59: photoWhen's text in the driver's zone
   void addFiles(const SlicePlan& plan, nimbus::orch::tx::Summary& sum, std::vector<nimbus::orch::tx::SummaryLine>& left) const;
   Status archiveLeft(const SlicePlan& plan, const std::vector<nimbus::orch::tx::SummaryLine>& left) const;
   Status archiveLegacy();
