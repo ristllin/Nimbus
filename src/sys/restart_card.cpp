@@ -18,7 +18,8 @@ volatile bool s_skipHeld = false;
 
 void onRestart() {
   if (s_before) s_before();   // engine 2: held turns stored first (it takes the card lock and gives it back)
-  esp_task_wdt_reset();       // the main loop is watched (8 s): 5 s above at most, 3 s below at most
+  esp_task_wdt_reset();       // the main loop is watched (8 s): 5 s above at most; below, only the lock wait is
+                              // bounded (3 s), and the watchdog is fed again once the lock is had
   quiesceCardNow();
 }
 
@@ -28,7 +29,11 @@ void quiesceCardNow() {
   CardQuiesceOps o;
   o.mountedAtBoot = [] { return solide::storage::available() || agent::memory::cardAtBoot(); };
   o.cardUsable = [] { return solide::storage::available() && nimbus::card::usable(); };
-  o.tryLock = [](uint32_t ms) { return agent::memory::tryLock(ms); };
+  o.tryLock = [](uint32_t ms) {
+    const bool had = agent::memory::tryLock(ms);
+    if (had) esp_task_wdt_reset();   // E2-Z57: closing the files and the unmount get their own window
+    return had;
+  };
   o.closeFiles = [] { nimbus::errlog::setSuspended(true); };
   o.end = [] { solide::storage::end(); };
   const CardQuiesce r = quiesceCard(o);
