@@ -1,0 +1,213 @@
+// Lane E2-Z57: the card recovery of SPI-card boards (nimbus/sys/card_recovery.h) on the card latch
+// (nimbus/sys/card_latch.h), with a fake clock and a fake card that behaves like the bench's no-name card: after a
+// write it accepted, every read fails (1,500 ms: the driver's three waits) until it is initialized again.
+#include <unity.h>
+
+#include <cstdint>
+
+#include "nimbus/sys/card_latch.h"
+#include "nimbus/sys/card_recovery.h"
+
+namespace card = nimbus::card;
+
+static uint32_t g_now = 0;
+static uint32_t fakeNow() { return g_now; }
+static void fakeSleep(uint32_t ms) { g_now += ms; }
+
+// The card: answers (or not), wedges after a write (or not), the hand init ready again (or not).
+struct FakeCard {
+  card::WedgeSeam wedge;
+  bool gone = false;
+  bool initWorks = true;
+  int reads = 0, writes = 0, inits = 0;
+  bool read() {
+    reads++;
+    if (gone || wedge.readFails()) {
+      g_now += 1500;
+      return false;
+    }
+    g_now += 2;
+    return true;
+  }
+  bool write() {
+    writes++;
+    g_now += 3;
+    if (gone) return false;
+    wedge.afterWrite(true);
+    return true;
+  }
+  bool init() {
+    inits++;
+    g_now += 3;
+    if (!initWorks || gone) return false;
+    wedge.handInit();
+    return true;
+  }
+};
+
+static FakeCard g_card;
+static card::Recovery g_rec;
+
+void setUp() {
+  card::resetForTest();
+  g_now = 1000;
+  g_card = FakeCard();
+  g_rec = card::Recovery();
+}
+void tearDown() {}
+
+// The device wrap's two data calls, as src/sys/card_latch_wrap.cpp runs them through the latch's gate.
+static bool readCall() {
+  bool result = false;
+  auto op = [&] {
+    bool recovered = false;
+    result = card::readThrough(g_rec, [] { return g_card.read(); }, [] { return g_card.init(); }, card::usable(),
+                               recovered);
+    if (recovered) card::markRecovered();
+    return result;
+  };
+  const bool ran = card::gate([](void* c) { return (*static_cast<decltype(op)*>(c))(); }, &op, fakeNow, fakeSleep);
+  return ran && result;
+}
+static bool writeCall() {
+  bool result = false;
+  auto op = [&] {
+    result = card::writeThrough(g_rec, [] { return g_card.write(); }, [] { return g_card.init(); });
+    return result;
+  };
+  const bool ran = card::gate([](void* c) { return (*static_cast<decltype(op)*>(c))(); }, &op, fakeNow, fakeSleep);
+  return ran && result;
+}
+
+// A boot as the bench saw it: reads, the durable log's first write, then reads of the FAT and the folder.
+static void bootPattern() {
+  for (int i = 0; i < 8; i++) TEST_ASSERT_TRUE(readCall());
+  TEST_ASSERT_TRUE(writeCall());
+}
+
+// The wedged card: the first read after the write fails, the hand init and the retry pass, recovery is on, every
+// later write is followed by an init, the latch never closes and the slow first read is not counted against it.
+void test_a_wedged_card_is_recovered_once_and_then_after_every_write() {
+  g_card.wedge.set(true);
+  bootPattern();
+  TEST_ASSERT_TRUE(readCall());             // failed, init, retried: passes
+  // Over 1,000 ms (the failed try), yet no failure: the latch notes the recovered call as a quick success.
+  TEST_ASSERT_EQUAL_UINT8(0, card::snapshot().fails());
+  TEST_ASSERT_TRUE(g_rec.on());
+  TEST_ASSERT_EQUAL_UINT32(1, g_rec.retries());
+  TEST_ASSERT_TRUE(g_rec.noticeDue());
+  for (int i = 0; i < 20; i++) {
+    TEST_ASSERT_TRUE(writeCall());
+    TEST_ASSERT_TRUE(readCall());
+    TEST_ASSERT_TRUE(readCall());
+  }
+  TEST_ASSERT_EQUAL_UINT32(1 + 20, g_rec.inits());   // the retry's and one per write since
+  TEST_ASSERT_EQUAL_UINT32(1, g_rec.retries());
+  TEST_ASSERT_TRUE(card::usable());
+  TEST_ASSERT_EQUAL_UINT32(0, card::closures());
+  TEST_ASSERT_EQUAL_UINT8(0, card::snapshot().fails());
+}
+
+// Without recovery the same card closes the latch after three slow reads (what the bench saw).
+void test_without_recovery_the_wedged_card_closes_the_latch() {
+  g_card.wedge.set(true);
+  for (int i = 0; i < 8; i++) TEST_ASSERT_TRUE(readCall());
+  bool r = false;
+  auto plainRead = [&] {
+    auto op = [&] { r = g_card.read(); return r; };
+    card::gate([](void* c) { return (*static_cast<decltype(op)*>(c))(); }, &op, fakeNow, fakeSleep);
+  };
+  TEST_ASSERT_TRUE(writeCall());
+  for (int i = 0; i < 3; i++) plainRead();
+  TEST_ASSERT_FALSE(card::usable());
+  TEST_ASSERT_EQUAL_UINT32(1, card::closures());
+}
+
+// A healthy card never meets the trigger: no init, no retry, however many writes and reads.
+void test_a_healthy_card_never_sees_a_hand_init() {
+  for (int i = 0; i < 200; i++) {
+    TEST_ASSERT_TRUE(writeCall());
+    TEST_ASSERT_TRUE(readCall());
+  }
+  TEST_ASSERT_EQUAL_UINT32(0, g_rec.inits());
+  TEST_ASSERT_EQUAL_UINT32(0, g_rec.retries());
+  TEST_ASSERT_EQUAL_INT(0, g_card.inits);
+  TEST_ASSERT_FALSE(g_rec.on());
+  TEST_ASSERT_FALSE(g_rec.noticeDue());
+}
+
+// A card that is simply gone: its reads fail with no write before them, nothing is tried, the latch closes.
+void test_a_gone_card_is_not_recovered_and_the_latch_closes() {
+  for (int i = 0; i < 4; i++) TEST_ASSERT_TRUE(readCall());
+  g_card.gone = true;
+  for (int i = 0; i < 3; i++) TEST_ASSERT_FALSE(readCall());
+  TEST_ASSERT_EQUAL_INT(0, g_card.inits);
+  TEST_ASSERT_FALSE(card::usable());
+}
+
+// A read failure that does not follow a write (an OK read between) takes no recovery.
+void test_a_read_failure_that_does_not_follow_a_write_takes_no_recovery() {
+  for (int i = 0; i < 4; i++) TEST_ASSERT_TRUE(readCall());
+  TEST_ASSERT_TRUE(writeCall());
+  card::Recovery& r = g_rec;
+  r.readOk();   // an OK read came between the write and the failure
+  TEST_ASSERT_FALSE(r.readFailed(true));
+  TEST_ASSERT_EQUAL_UINT32(0, r.retries());
+  // And a failed write is no trigger either.
+  r.afterWrite(false);
+  TEST_ASSERT_FALSE(r.readFailed(true));
+}
+
+// The latch closed: no recovery attempt (the trigger asks for an open latch).
+void test_no_recovery_while_the_latch_is_closed() {
+  card::Recovery r;
+  r.afterWrite(true);
+  TEST_ASSERT_FALSE(r.readFailed(false));
+}
+
+// The hand init fails, or the retry fails: nothing differs from before; the latch counts the failure.
+void test_a_failed_init_or_retry_leaves_recovery_off_and_the_failure_counted() {
+  g_card.wedge.set(true);
+  g_card.initWorks = false;
+  bootPattern();
+  TEST_ASSERT_FALSE(readCall());
+  TEST_ASSERT_FALSE(g_rec.on());
+  TEST_ASSERT_EQUAL_UINT32(1, g_rec.retries());
+  TEST_ASSERT_EQUAL_UINT32(1, g_rec.initFails());
+  TEST_ASSERT_EQUAL_UINT8(1, card::snapshot().fails());
+  // The retry fails although the init passed (the card wedges again at once).
+  setUp();
+  g_card.gone = false;
+  bootPattern();
+  g_card.gone = true;   // the write landed, then the card left
+  TEST_ASSERT_FALSE(readCall());
+  TEST_ASSERT_FALSE(g_rec.on());
+  TEST_ASSERT_EQUAL_UINT8(1, card::snapshot().fails());
+}
+
+// The notice is owed once, the first time recovery turns on, and never again that boot.
+void test_the_notice_is_owed_once() {
+  g_card.wedge.set(true);
+  bootPattern();
+  TEST_ASSERT_TRUE(readCall());
+  TEST_ASSERT_TRUE(g_rec.noticeDue());
+  g_rec.noticeTaken();
+  for (int i = 0; i < 5; i++) {
+    TEST_ASSERT_TRUE(writeCall());
+    TEST_ASSERT_TRUE(readCall());
+  }
+  TEST_ASSERT_FALSE(g_rec.noticeDue());
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_a_wedged_card_is_recovered_once_and_then_after_every_write);
+  RUN_TEST(test_without_recovery_the_wedged_card_closes_the_latch);
+  RUN_TEST(test_a_healthy_card_never_sees_a_hand_init);
+  RUN_TEST(test_a_gone_card_is_not_recovered_and_the_latch_closes);
+  RUN_TEST(test_a_read_failure_that_does_not_follow_a_write_takes_no_recovery);
+  RUN_TEST(test_no_recovery_while_the_latch_is_closed);
+  RUN_TEST(test_a_failed_init_or_retry_leaves_recovery_off_and_the_failure_counted);
+  RUN_TEST(test_the_notice_is_owed_once);
+  return UNITY_END();
+}

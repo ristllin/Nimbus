@@ -80,6 +80,7 @@
 #include <memory>                          // unique_ptr (E2-Z22)
 #include "../sys/heap_watch.h"             // psramFirst: the scope's switch at boot (E2-Z22)
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope: the stores' rows off internal heap (E2-Z22)
+#include "../sys/card_recovery_spi.h"      // E2-Z57: the card recovery's notice
 
 // The Arduino core's loop task (setup() and loop() run on it); the core defines it in
 // its main.cpp and no header declares it.
@@ -2181,15 +2182,27 @@ void sdRecoveryStep() {
   g_sdRecovery.noteFlush(now, false);
 }
 
+// E2-Z57: the card recovery's one notice per boot (PC-0564) rides the same staged slot as the outage notice.
+static bool s_recoveryNoticeSending = false;
 bool sdOutageNoticeDue(uint32_t nowMs) {
+  if (nimbus::cardrec::noticeDue()) return true;
   if (g_cardFaultAtBoot) return !g_bootFaultTold;   // once per boot, no grace: it is not a blip
   return g_haveSd && g_sdRecovery.noticeDue(nowMs);
 }
 void sdOutageNoticeSent(uint32_t nowMs) {
+  if (nimbus::cardrec::noticeDue()) {
+    nimbus::cardrec::noticeTaken();
+    s_recoveryNoticeSending = true;   // sdOutageNoticeText() gives the recovery's notice next
+    return;
+  }
   g_bootFaultTold = true;
   g_sdRecovery.noteNoticeSent(nowMs);
 }
 std::string sdOutageNoticeText() {
+  if (s_recoveryNoticeSending) {
+    s_recoveryNoticeSending = false;
+    return nimbus::sdRecoveryOnNotice();
+  }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();   // E2-Z17 B3: reseat or replace
 #endif

@@ -21,6 +21,8 @@ extern "C" DRESULT __real_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT
 extern "C" uint8_t _rtc_noinit_start;
 extern "C" uint8_t _rtc_noinit_end;
 
+#include "card_recovery_spi.h"   // the driver's SPIClass, captured by the card recovery (SPI-card envs)
+
 namespace nimbus::carddiag {
 namespace {
 
@@ -121,20 +123,6 @@ void fsCheck() {
 SPIClass& bus() {
   static SPIClass s(FSPI);
   return s;
-}
-
-// The card again at a chosen bus frequency: the driver's end, then SD.begin on our own SPI instance.
-void reinit(const String& arg) {
-  const uint32_t hz = arg.length() ? strtoul(arg.c_str(), nullptr, 0) : 4000000u;
-  const auto& sd = solide::activeBoard().sd;
-  solide::storage::end();
-  bus().begin(sd.sck, sd.miso, sd.mosi, sd.cs);
-  const uint32_t t0 = millis();
-  const bool ok = SD.begin(sd.cs, bus(), hz, "/sd", 5, false);
-  const uint32_t ms = millis() - t0;
-  Serial.printf("CARDINIT hz=%lu ok=%d type=%u ms=%lu\n", (unsigned long)hz, int(ok), ok ? unsigned(SD.cardType()) : 0u,
-                (unsigned long)ms);
-  if (ok) Serial.printf("CARDINIT used=%llu total=%llu\n", (unsigned long long)SD.usedBytes(), (unsigned long long)SD.totalBytes());
 }
 
 uint8_t xfer(uint8_t b) { return bus().transfer(b); }
@@ -343,35 +331,6 @@ void manualRw(const String& arg) {
   bus().endTransaction();
 }
 
-// A raw single-block read with no init and the driver left as it is (CS low, CMD17, the token): what the card does
-// for a read right after the driver's write, without any reset of its state. 400 kHz on the same SPI peripheral.
-void read17(const String& arg) {
-  char* rest = nullptr;
-  const uint32_t sector = strtoul(arg.c_str(), &rest, 0);
-  const uint32_t hz = rest && *rest ? strtoul(rest, nullptr, 0) : 400000u;
-  const auto& sd = solide::activeBoard().sd;
-  bus().begin(sd.sck, sd.miso, sd.mosi, sd.cs);
-  bus().beginTransaction(SPISettings(hz ? hz : 400000u, MSBFIRST, SPI_MODE0));
-  digitalWrite(sd.cs, HIGH);
-  xfer(0xFF);
-  digitalWrite(sd.cs, LOW);
-  uint8_t pre = 0;
-  for (int i = 0; i < 64 && pre != 0xFF; i++) pre = xfer(0xFF);   // a card still busy holds MISO low
-  const uint8_t r13 = command(13, 0, 0x0D);
-  const uint8_t r13b = xfer(0xFF);
-  const uint8_t r17 = command(17, sector, 0xFF);
-  uint8_t tok = 0xFF;
-  const uint32_t t1 = millis();
-  while (tok == 0xFF && millis() - t1 < 500) tok = xfer(0xFF);
-  const uint32_t tokMs = millis() - t1;
-  for (int i = 0; i < 514 && tok == 0xFE; i++) xfer(0xFF);
-  digitalWrite(sd.cs, HIGH);
-  xfer(0xFF);
-  bus().endTransaction();
-  Serial.printf("CARDREAD17 hz=%lu sec=%lu pre=%02x cmd13=%02x/%02x cmd17=%02x token=%02x tokMs=%lu\n", (unsigned long)hz,
-                (unsigned long)sector, pre, r13, r13b, r17, tok, (unsigned long)tokMs);
-}
-
 void rtcClear() {
   const size_t n = size_t(&_rtc_noinit_end - &_rtc_noinit_start);
   memset(&_rtc_noinit_start, 0, n);
@@ -387,6 +346,91 @@ String argOf(const String& line, size_t at) {
   return a;
 }
 
+// ---- the card's identity on the driver's own bus (SPI-card envs) ---------------------------------------------
+uint8_t crc7(const uint8_t* d, int n) {
+  uint8_t crc = 0;
+  for (int i = 0; i < n; i++) {
+    uint8_t b = d[i];
+    for (int k = 0; k < 8; k++) {
+      crc <<= 1;
+      if ((b ^ crc) & 0x80) crc ^= 0x09;
+      b <<= 1;
+    }
+  }
+  return crc & 0x7F;
+}
+
+SPIClass* driverBus() {
+#if defined(NIMBUS_CARD_RECOVERY)
+  return static_cast<SPIClass*>(nimbus::cardrec::driverSpi());
+#else
+  return nullptr;
+#endif
+}
+
+uint8_t dx(uint8_t b) { return driverBus()->transfer(b); }
+
+uint8_t dcmd(uint8_t cmd, uint32_t arg) {
+  uint8_t p[6] = {uint8_t(0x40 | cmd), uint8_t(arg >> 24), uint8_t(arg >> 16), uint8_t(arg >> 8), uint8_t(arg), 0};
+  p[5] = uint8_t(crc7(p, 5) << 1 | 1);
+  for (uint8_t b : p) dx(b);
+  uint8_t r = 0xFF;
+  for (int i = 0; i < 16 && r == 0xFF; i++) r = dx(0xFF);
+  return r;
+}
+
+// Reads a data block after a command that sends one (CID, CSD, SD status): the token, then n bytes and the CRC.
+bool dblock(uint8_t* out, int n) {
+  uint8_t tok = 0xFF;
+  const uint32_t t0 = millis();
+  while (tok == 0xFF && millis() - t0 < 300) tok = dx(0xFF);
+  if (tok != 0xFE) return false;
+  for (int i = 0; i < n; i++) out[i] = dx(0xFF);
+  dx(0xFF);
+  dx(0xFF);
+  return true;
+}
+
+// The card's identity: CID (CMD10), CSD (CMD9), SD status (ACMD13: the speed class), on the driver's bus at 400 kHz.
+void identity() {
+  SPIClass* bus = driverBus();
+  if (!bus) { Serial.println("CARDID no driver bus"); return; }
+  const int cs = solide::activeBoard().sd.cs;
+  uint8_t cid[16] = {}, csd[16] = {}, sst[64] = {};
+  bus->beginTransaction(SPISettings(400000, MSBFIRST, SPI_MODE0));
+  digitalWrite(cs, LOW);
+  const uint8_t r10 = dcmd(10, 0);
+  const bool okCid = r10 == 0 && dblock(cid, 16);
+  const uint8_t r9 = dcmd(9, 0);
+  const bool okCsd = r9 == 0 && dblock(csd, 16);
+  dcmd(55, 0);
+  const uint8_t r13 = dcmd(13, 0);
+  dx(0xFF);   // the second byte of R2
+  const bool okSst = r13 == 0 && dblock(sst, 64);
+  digitalWrite(cs, HIGH);
+  dx(0xFF);
+  bus->endTransaction();
+  char hex[33];
+  for (int i = 0; i < 16; i++) snprintf(hex + 2 * i, 3, "%02x", cid[i]);
+  Serial.printf("CARDID cid ok=%d raw=%s\n", int(okCid), hex);
+  if (okCid) {
+    const uint16_t mdt = uint16_t((cid[13] & 0x0F) << 8 | cid[14]);
+    const uint32_t psn = uint32_t(cid[9]) << 24 | uint32_t(cid[10]) << 16 | uint32_t(cid[11]) << 8 | cid[12];
+    Serial.printf("CARDID mid=0x%02x oid=%c%c pnm=%c%c%c%c%c prv=%u.%u psn_last4=%04lu mdt=%u-%02u\n", cid[0], cid[1],
+                  cid[2], cid[3], cid[4], cid[5], cid[6], cid[7], cid[8] >> 4, cid[8] & 0x0F,
+                  (unsigned long)(psn % 10000), 2000 + (mdt >> 4), mdt & 0x0F);
+  }
+  for (int i = 0; i < 16; i++) snprintf(hex + 2 * i, 3, "%02x", csd[i]);
+  Serial.printf("CARDID csd ok=%d raw=%s\n", int(okCsd), hex);
+  if (okCsd) {
+    const uint32_t csize = uint32_t(csd[7] & 0x3F) << 16 | uint32_t(csd[8]) << 8 | csd[9];
+    Serial.printf("CARDID csd_ver=%u tran_speed=0x%02x c_size=%lu capacity_mb=%lu\n", csd[0] >> 6, csd[3],
+                  (unsigned long)csize, (unsigned long)((csize + 1) / 2));
+  }
+  Serial.printf("CARDID sdstatus ok=%d speed_class=%u uhs_grade=%u video_class=%u app_class=%u\n", int(okSst), sst[8],
+                sst[14] >> 4, sst[15], sst[21] & 0x0F);
+}
+
 }  // namespace
 
 void record(char op, uint32_t sector, uint16_t count, uint8_t res, uint32_t t0, uint32_t ms) {
@@ -400,10 +444,8 @@ bool handle(const String& line) {
   if (line.startsWith("CARDRING?")) { ring(argOf(line, 9)); return true; }
   if (line.startsWith("CARDRAW ")) { raw(argOf(line, 8)); return true; }
   if (line == "CARDFS?") { fsCheck(); return true; }
-  if (line.startsWith("CARDINIT")) { reinit(argOf(line, 8)); return true; }
   if (line == "CARDSPIRESET") { spiReset(); return true; }
   if (line.startsWith("CARDMANUAL")) { manualInit(argOf(line, 10)); return true; }
-  if (line.startsWith("CARDREAD17")) { read17(argOf(line, 10)); return true; }
   if (line.startsWith("CARDRW")) { manualRw(argOf(line, 6)); return true; }
   if (line.startsWith("CARDPATTERN")) { pattern(argOf(line, 11)); return true; }
   if (line == "CARDLATCH reset") {
@@ -412,6 +454,7 @@ bool handle(const String& line) {
     return true;
   }
   if (line == "RTCCLEAR") { rtcClear(); return true; }
+  if (line == "CARDID?") { identity(); return true; }
   return false;
 }
 

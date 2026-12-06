@@ -9,6 +9,7 @@
 #include <diskio.h>
 
 #include "nimbus/sys/card_latch.h"
+#include "card_recovery_spi.h"   // E2-Z57: the card recovery of SPI-card boards
 #if defined(NIMBUS_TEST)
 #include "card_diag.h"   // E2-Z57: the boot's card calls, for the console (test images only)
 #endif
@@ -63,18 +64,34 @@ extern "C" DSTATUS __wrap_ff_disk_status(BYTE pdrv) {
   return ran ? s : DSTATUS(STA_NOINIT);
 }
 
+// E2-Z57: the data calls pass the card recovery (src/sys/card_recovery_spi.h): on an SPI-card board a read that fails
+// right after a write gets one hand init and one retry, and once that worked every write is followed by a hand init.
+// Without NIMBUS_CARD_RECOVERY the recovery only runs the call.
 extern "C" DRESULT __wrap_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count) {
   DRESULT r = RES_NOTRDY;
-  auto f = [&] { r = __real_ff_disk_read(pdrv, buff, sector, count); return r == RES_OK; };
+  auto f = [&] {
+    return nimbus::cardrec::read(
+        [&] {
+          r = __real_ff_disk_read(pdrv, buff, sector, count);
+          return r == RES_OK;
+        },
+        nimbus::card::usable());
+  };
   const uint32_t t0 = millis();
   const bool ran = run(f);
+  if (ran && r == RES_NOTRDY) r = RES_ERROR;   // a read the wedge seam failed never reached the driver
   note('R', sector, count, ran, r, t0);
   return ran ? r : RES_NOTRDY;
 }
 
 extern "C" DRESULT __wrap_ff_disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count) {
   DRESULT r = RES_NOTRDY;
-  auto f = [&] { r = __real_ff_disk_write(pdrv, buff, sector, count); return r == RES_OK; };
+  auto f = [&] {
+    return nimbus::cardrec::write([&] {
+      r = __real_ff_disk_write(pdrv, buff, sector, count);
+      return r == RES_OK;
+    });
+  };
   const uint32_t t0 = millis();
   const bool ran = run(f);
   note('W', sector, count, ran, r, t0);

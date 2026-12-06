@@ -116,4 +116,17 @@ inline const char* sdHeldFromBootNoticeE2() {
          "reseat or replace it. What was kept goes to the card at the first start where it answers.";
 }
 
+// E2-Z57 (PC-0564): the card stopped sending data after writes and the card recovery brought it back (an SPI-card board;
+// nimbus/sys/card_recovery.h). Once per boot at most. True: it works, what is saved still goes to the card, and such a
+// card is not reliable.
+inline const char* sdRecoveryOnNotice() {
+  return "The memory card stopped answering after it saved something, and Nimbus brought it back with a recovery step. "
+         "It works, and what is saved still goes to the card, but this card is not reliable: replace it when you can.";
+}
+
+// E2-Z57 (PC-0563): the health page's line for the same card.
+inline const char* sdRecoveryOnHealthLine() {
+  return "works with a recovery step after each save; replace the card when you can";
+}
+
 }  // namespace nimbus

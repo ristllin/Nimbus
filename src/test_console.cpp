@@ -60,6 +60,7 @@
 #include <esp_sntp.h>                  // CLOCK - the SNTP sync callback that holds the skew
 #include "nimbus/clock_skew.h"         // CLOCK - parse, cap, next local HH:MM (host-tested)
 #include <nvs.h>                       // NVSFILL - raw scratch-namespace writes (bypass the reserve)
+#include "sys/card_recovery_spi.h"   // E2-Z57: FAULT sd wedge, CARD? recovery counters
 #include "sys/card_diag.h"           // E2-Z57: CARDRING?, CARDRAW, CARDFS?, CARDINIT, CARDSPIRESET, RTCCLEAR
 #include "nimbus/tg_updates.h"         // TGINJECT - parse a raw getUpdates page (host-tested)
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: HISTV2, TOOLS?, AIDREAD (tools/engine/guard_files.txt)
@@ -1481,6 +1482,21 @@ void dispatch(String line) {
     // E2-Z10: FAULT sd stall - every card call blocks kStallMs (1.5 s) and then fails, at
     // the one gate both engines' card calls pass (the bench incident; the latch closes
     // after three). FAULT sd on fails each call at once there too; off/clear end both.
+    // E2-Z57: FAULT sd wedge [boot] [ms]: after a write that returned OK every read fails (after ms, default 50)
+    // until the card recovery's hand init (SPI-card images); "boot" keeps it across a restart. FAULT sd off ends it.
+    if (rest.startsWith("sd wedge")) {
+#if defined(NIMBUS_CARD_RECOVERY)
+      String a = rest.substring(8); a.trim();
+      const bool boot = a.startsWith("boot");
+      if (boot) { a = a.substring(4); a.trim(); }
+      nimbus::cardrec::setWedge(true, boot, a.length() ? (uint32_t)a.toInt() : 50u);
+      Serial.printf("FAULT sd=wedge boot=%d card=%s\n", int(boot), nimbus::card::stateName());
+#else
+      Serial.println("FAULT sd wedge: no card recovery in this image (an SDMMC board)");
+#endif
+      Serial.flush();
+      return;
+    }
     if (rest == "sd stall") {
       nimbus::card::setInject(nimbus::card::Inject::Stall);
       Serial.printf("FAULT sd=stall card=%s\n", nimbus::card::stateName());
@@ -1537,6 +1553,9 @@ void dispatch(String line) {
     nimbus::fault::set(c, on);
     if (c == nimbus::fault::SD) {
       nimbus::card::setInject(on ? nimbus::card::Inject::Fail : nimbus::card::Inject::Off);
+#if defined(NIMBUS_CARD_RECOVERY)
+      if (!on) nimbus::cardrec::setWedge(false, false, 0);   // E2-Z57: FAULT sd off ends the wedge seam too
+#endif
       agent::memory::applyConfig();   // re-apply degraded cap live
     }
     Serial.printf("FAULT %s=%d mask=0x%02x\n", nimbus::fault::name(c), int(on),
@@ -2094,10 +2113,13 @@ void dispatch(String line) {
   if (line == "CARD?") {
     // E2-Z10: the card fault latch - state, consecutive failures, closures this boot.
     const nimbus::card::CardLatch l = nimbus::card::snapshot();
-    Serial.printf("CARD state=%s fails=%u closures=%u answered=%d inject=%u sdlost=%d havesd=%d\n",
+    const nimbus::cardrec::Counters rc = nimbus::cardrec::counters();   // E2-Z57: the card recovery
+    Serial.printf("CARD state=%s fails=%u closures=%u answered=%d inject=%u sdlost=%d havesd=%d rec=%s bus=%d "
+                  "inits=%lu retries=%lu initFails=%lu\n",
                   nimbus::card::stateName(), unsigned(l.fails()), unsigned(l.closures()),
                   int(l.answered()), unsigned(nimbus::card::inject()), int(agent::memory::sdLost()),
-                  int(agent::memory::haveSd()));
+                  int(agent::memory::haveSd()), !rc.built ? "none" : rc.on ? "on" : "off", int(rc.bus),
+                  (unsigned long)rc.inits, (unsigned long)rc.retries, (unsigned long)rc.initFails);
     Serial.flush();
     return;
   }

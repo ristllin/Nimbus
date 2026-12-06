@@ -129,6 +129,7 @@
 #include "web_prefs.h"   // lane J: the standing-rules routes                  // P2: /api/skills* dynamic-skill CRUD
 #include "errlog_routes.h"               // CUM-401: /api/errlog via the deferred-route registry
 #include "../agent/files_subsystem.h"      // E1: files::stats for /api/state
+#include "../sys/card_recovery_spi.h"       // E2-Z57: the card recovery's counters for /api/state
 
 using nimbus::Param;
 using nimbus::ProfileId;
@@ -1214,6 +1215,17 @@ static void buildState(String& out) {
   // This boot (crash forensics): boot number, reset reason + raw ROM code, the clock the
   // RTC kept, and the core dump's summary when one is stored (crash: null otherwise).
   nimbus::crash::fillBootState(d["boot"].to<JsonObject>());
+  {
+    // E2-Z57: the card recovery (SPI-card boards): built in, the driver's bus known, on this boot, its counters.
+    const nimbus::cardrec::Counters c = nimbus::cardrec::counters();
+    JsonObject cr = d["cardRecovery"].to<JsonObject>();
+    cr["built"] = c.built;
+    cr["bus"] = c.bus;
+    cr["on"] = c.on;
+    cr["inits"] = c.inits;
+    cr["retries"] = c.retries;
+    cr["initFails"] = c.initFails;
+  }
   serializeWhole(d, out);
 }
 

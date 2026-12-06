@@ -968,7 +968,7 @@ static void sendSdOutageNotice() {
     std::lock_guard<std::mutex> lk(g_webChatMx);
     agent::deliverToWebChat(g_webChat, text, /*routine=*/true);
   }
-  agent::alogf("memory: owner told the card is not answering (telegram %s)", tg ? "queued" : "not queued");
+  agent::alogf("memory: owner told about the card: %.48s (telegram %s)", text.c_str(), tg ? "queued" : "not queued");
 }
 
 // Lane DEF: the monthly spend ceiling's owner notices (the poll task). Telegram goes to

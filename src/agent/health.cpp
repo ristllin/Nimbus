@@ -23,6 +23,8 @@
 #include "nimbus/store/nvs_reserve.h"    // kNvsReserveEntries
 #include "../sys/config_nvs.h"           // persistFailures / lastPersistFailKey
 #include "../sys/nvs_guard.h"            // nvsAvailableEntries / nvsGuardStats
+#include "../sys/card_recovery_spi.h"     // E2-Z57: the card recovery's state
+#include "nimbus/sd_recovery.h"           // E2-Z57: sdRecoveryOnHealthLine (PC-0563)
 
 namespace agent::health {
 
@@ -198,6 +200,8 @@ std::string reportJson(const Env& env) {
                        ? String("not answering (memory runs on flash; "
                                 "if a restart does not bring it back, turn Nimbus off and on again)")
                        : String("not answering (checked again within a minute)")};
+    else if (mounted && nimbus::cardrec::on())   // E2-Z57 (PC-0563): it works because the card recovery runs
+      rows[n++] = {"sd_card", "microSD card", kDegraded, String(nimbus::sdRecoveryOnHealthLine())};
     else
       rows[n++] = {"sd_card", "microSD card",
                    mounted ? kOk : kAbsent,

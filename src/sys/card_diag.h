@@ -12,8 +12,10 @@ namespace nimbus::carddiag {
 // how long it took.
 void record(char op, uint32_t sector, uint16_t count, uint8_t res, uint32_t t0, uint32_t ms);
 
-// The console ops (CARDRING?, CARDRAW, CARDFS?, CARDINIT, CARDSPIRESET, CARDLATCH reset, RTCCLEAR); false: not ours.
+// The console ops (CARDRING?, CARDRAW, CARDFS?, CARDMANUAL, CARDRW, CARDPATTERN, CARDSPIRESET, CARDID?, CARDLATCH reset, RTCCLEAR); false: not ours.
 bool handle(const String& line);
+
+
 
 }  // namespace nimbus::carddiag
 #endif

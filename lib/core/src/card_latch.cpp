@@ -10,7 +10,10 @@ std::mutex g_mx;
 #if defined(NIMBUS_TEST) || defined(NIMBUS_NATIVE)
 std::atomic<uint8_t> g_inject{0};
 #endif
+thread_local bool t_recovered = false;   // E2-Z57: this task's op passed after a recovery (markRecovered)
 }  // namespace
+
+void markRecovered() { t_recovered = true; }
 
 bool gate(Op op, void* ctx, Clock now, Sleep sleep) {
   {
@@ -28,8 +31,10 @@ bool gate(Op op, void* ctx, Clock now, Sleep sleep) {
   ok = op(ctx);
 #endif
   const uint32_t t1 = now();
+  const bool recovered = t_recovered;
+  t_recovered = false;
   std::lock_guard<std::mutex> lk(g_mx);
-  g_latch.note(ok, t1 - t0, t1);
+  g_latch.note(ok, ok && recovered ? 0 : t1 - t0, t1);
   return true;
 }
 
