@@ -280,6 +280,7 @@ struct Unit {
   uint64_t at = 0;              // epoch of its first clocked item
   uint64_t lastAt = 0;          // epoch of its last clocked item (E2-Z59: the summary's span)
   uint64_t userQ = 0, userAt = 0;   // its first person message, q and epoch (E2-Z59)
+  std::string userText;             // and its words
   size_t bytes = 0;             // what a request renders of it (shownBytes)
   size_t stored = 0;            // what it holds of the arena (lines and headers)
   size_t text = 0;              // owner and assistant text (v5.1.2's unit: what its window counted)
@@ -299,7 +300,7 @@ void noteItem(const tx::Item& it, Unit& u) {
     case tx::ItemKind::User:
       u.owner = u.content = true;
       u.text += it.x.size();
-      if (!u.userQ) u.userQ = it.q, u.userAt = it.t;
+      if (!u.userQ) u.userQ = it.q, u.userAt = it.t, u.userText = it.x;
       break;
     case tx::ItemKind::Assistant:
       u.content = true;
@@ -336,7 +337,7 @@ void joinTurn(std::vector<Unit>& units) {
     head.last = u.last;
     head.lastQ = u.lastQ;
     if (u.lastAt) head.lastAt = u.lastAt;
-    if (!head.userQ) head.userQ = u.userQ, head.userAt = u.userAt;
+    if (!head.userQ) head.userQ = u.userQ, head.userAt = u.userAt, head.userText = u.userText;
   }
   units.resize(k);
 }
@@ -606,7 +607,7 @@ void take(const Unit& u, std::string& text, UnitFacts& facts, SlicePlan& out) {
   out.restText -= u.text;
   out.thru = u.lastQ;
   if (u.lastAt) out.thruAt = u.lastAt;
-  if (!out.firstQ && u.userQ) out.firstQ = u.userQ, out.firstAt = u.userAt;
+  if (!out.firstQ && u.userQ) out.firstQ = u.userQ, out.firstAt = u.userAt, out.firstText = u.userText;
   out.tainted |= u.tainted;
   if (!u.content) return;
   out.turns += 1;
@@ -1677,7 +1678,8 @@ Status CompactDriver::merge(const SlicePlan& plan, const std::string& answer, st
   // E2-Z59: what the summary covers. A summary or day digests from before the span existed cover an unknown start:
   // no span is claimed for them (a later conversation's summary has one from its first update).
   const bool startKnown = sum.span.from || (baseText.empty() && legacy.empty());
-  tx::noteSummarySpan(sum, startKnown ? plan.firstQ : 0, whenText(plan.firstAt), plan.thru, whenText(plan.thruAt));
+  tx::noteSummarySpan(sum, startKnown ? plan.firstQ : 0, whenText(plan.firstAt), inertLine(plan.firstText), plan.thru,
+                      whenText(plan.thruAt));
   const size_t cap = budget_.summaryBytes ? budget_.summaryBytes : tx::kSummaryMaxBytes;
   if (!(s = tx::fitSummary(sum, cap, left)).ok() || !(s = tx::encodeSummary(sum, text)).ok()) return s;
   if (unread + edits.unread)

@@ -2282,20 +2282,19 @@ plain::CompactStep compactNow(Chat& c, int max = 4) {
   return last;
 }
 
-// E2-Z59 (board-12 part D): the summary's lines are by kind, not by time; the summarizer is told to keep how the
-// conversation began (one clause of +F), and the stored summary ends with the device's span line, the first person
-// message and the last item it took in. Before: neither, and the first message after the summary was read as the first.
-void test_e2z59_the_summarizer_keeps_the_start_and_the_summary_states_its_span() {
+// E2-Z59 (board-12 part D): the summary's lines are by kind, not by time; the stored summary ends with the device's
+// span line: the first person message it took in (id, time and first words) and the last item. Before: none, and the
+// first message after the summary was read as the conversation's first.
+void test_e2z59_the_summary_states_its_span_and_how_it_began() {
   Chat c;
   oneSliceDays(c);
   c.answer([] { return sp::say(kSummary); });
   TEST_ASSERT_EQUAL(plain::CompactStep::Stored, c.step().step);
-  const std::string sys = c.model.last().view.system();
-  TEST_ASSERT_TRUE_MESSAGE(sys.find("how the conversation began") != std::string::npos, sys.c_str());
   const tx::Summary sum = summaryOf(c);
   TEST_ASSERT_TRUE(sum.span.from > 0);
   TEST_ASSERT_EQUAL(c.head.thru, sum.span.thru);
   TEST_ASSERT_FALSE(sum.span.fromWhen.empty());
+  TEST_ASSERT_FALSE(sum.span.opening.empty());
   std::string text;
   TEST_ASSERT_TRUE(tx::encodeSummary(sum, text).ok());
   const std::string last = text.substr(text.rfind('\n', text.size() - 2) + 1);
@@ -3428,7 +3427,7 @@ int main(int, char**) {
   RUN_TEST(test_the_input_holds_no_argument_result_or_outside_byte);
   RUN_TEST(test_a_turn_that_read_outside_content_is_framed_and_so_is_its_digest);
   RUN_TEST(test_the_request_is_the_summarizer_text_capped_at_its_block_under_the_psram_scope);
-  RUN_TEST(test_e2z59_the_summarizer_keeps_the_start_and_the_summary_states_its_span);
+  RUN_TEST(test_e2z59_the_summary_states_its_span_and_how_it_began);
   RUN_TEST(test_a_stored_digest_moves_thru_mirrors_chatsum_and_drops_the_arena);
   RUN_TEST(test_a_digest_takes_a_q_above_everything_resident);
   RUN_TEST(test_every_failed_answer_leaves_everything_as_it_was);

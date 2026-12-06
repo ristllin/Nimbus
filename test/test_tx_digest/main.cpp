@@ -1495,25 +1495,35 @@ void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
   tx::Summary back;
   TEST_ASSERT_TRUE(tx::parseSummary(before, back).ok());   // no span: as before
   TEST_ASSERT_EQUAL(0, (int)back.span.from);
-  tx::noteSummarySpan(s, 0, "", 56, "Sun 6 Dec 2026 19:08");
+  tx::noteSummarySpan(s, 0, "", "Hello.", 56, "Sun 6 Dec 2026 19:08");
   TEST_ASSERT_EQUAL(0, (int)s.span.thru);   // no start: nothing claimed
-  tx::noteSummarySpan(s, 4, "Sun 6 Dec 2026 18:55", 56, "Sun 6 Dec 2026 19:08");
+  tx::noteSummarySpan(s, 4, "Sun 6 Dec 2026 18:55", "Good evening.\nToday I want to plan meals (for the week); short answers.",
+                      56, "Sun 6 Dec 2026 19:08");
   TEST_ASSERT_TRUE(tx::encodeSummary(s, text).ok());
-  TEST_ASSERT_EQUAL_STRING((before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08)\n").c_str(), text.c_str());
+  TEST_ASSERT_EQUAL_STRING((before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08); r4 person: Good evening. Today I want "
+                                     "to plan meals (for the week); short answers.\n").c_str(),
+                           text.c_str());
   TEST_ASSERT_TRUE(tx::parseSummary(text, back).ok());
   TEST_ASSERT_EQUAL(4, (int)back.span.from);
   TEST_ASSERT_EQUAL_STRING("Sun 6 Dec 2026 19:08", back.span.thruWhen.c_str());
-  tx::noteSummarySpan(back, 90, "Mon 7 Dec 2026 08:00", 120, "Mon 7 Dec 2026 09:30");   // a later update
+  tx::noteSummarySpan(back, 90, "Mon 7 Dec 2026 08:00", "Later.", 120, "Mon 7 Dec 2026 09:30");   // a later update
   TEST_ASSERT_TRUE(tx::encodeSummary(back, text).ok());
-  TEST_ASSERT_EQUAL_STRING("Covers r4 to r120 (Sun 6 Dec 2026 18:55 to Mon 7 Dec 2026 09:30)\n",
+  TEST_ASSERT_EQUAL_STRING("Covers r4 to r120 (Sun 6 Dec 2026 18:55 to Mon 7 Dec 2026 09:30); r4 person: Good evening. "
+                           "Today I want to plan meals (for the week); short answers.\n",
                            text.substr(text.rfind('\n', text.size() - 2) + 1).c_str());
   tx::Summary again;
   TEST_ASSERT_TRUE(tx::parseSummary(text, again).ok());
   TEST_ASSERT_EQUAL_STRING("Mon 7 Dec 2026 09:30", again.span.thruWhen.c_str());
   tx::Summary empty;
-  tx::noteSummarySpan(empty, 1, "", 3, "");   // no clock: ids only
+  tx::noteSummarySpan(empty, 1, "", "", 3, "");   // no clock and no words: ids only
   TEST_ASSERT_TRUE(tx::encodeSummary(empty, text).ok());
   TEST_ASSERT_EQUAL_STRING("Nothing to keep yet.\nCovers r1 to r3\n", text.c_str());
+  TEST_ASSERT_TRUE(tx::parseSummary(text, again).ok());
+  // A long first message is cut at kOpeningMaxBytes, at a sentence end or a space.
+  tx::Summary longOne;
+  tx::noteSummarySpan(longOne, 2, "", std::string(300, 'a') + " tail", 5, "");
+  TEST_ASSERT_TRUE(longOne.span.opening.size() <= tx::digest_text::kOpeningMaxBytes);
+  TEST_ASSERT_TRUE(tx::encodeSummary(longOne, text).ok());
   TEST_ASSERT_TRUE(tx::parseSummary(text, again).ok());
   // Repeated by a summarizer: a frame line, never a change and never unread.
   const tx::SummaryEdits e = tx::parseSummaryEdits("Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08)\n+F The garden.");

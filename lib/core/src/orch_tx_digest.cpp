@@ -835,10 +835,12 @@ std::string whenDay(const std::string& when) {
 std::string spanLine(const SummarySpan& sp) {
   using namespace digest_text;
   std::string out = std::string(kCovers) + "r" + std::to_string(sp.from) + kTo + "r" + std::to_string(sp.thru);
-  if (sp.fromWhen.empty() || sp.thruWhen.empty()) return out;
   const bool sameDay = !whenDay(sp.fromWhen).empty() && whenDay(sp.fromWhen) == whenDay(sp.thruWhen);
-  return out + kWhenOpen + sp.fromWhen + kTo + (sameDay ? sp.thruWhen.substr(whenDay(sp.thruWhen).size() + 1) : sp.thruWhen) +
-         kWhenClose;
+  if (!sp.fromWhen.empty() && !sp.thruWhen.empty())
+    out += kWhenOpen + sp.fromWhen + kTo + (sameDay ? sp.thruWhen.substr(whenDay(sp.thruWhen).size() + 1) : sp.thruWhen) +
+           kWhenClose;
+  if (!sp.opening.empty()) out += std::string(kOpening) + "r" + std::to_string(sp.from) + kPerson + sp.opening;
+  return out;
 }
 // "r<digits>" at `at`: its number and the index after it.
 bool refAt(const std::string& s, size_t at, uint64_t& n, size_t& end) {
@@ -856,18 +858,24 @@ bool readSpan(const std::string& line, SummarySpan& sp) {
   size_t at = 0;
   if (line.compare(0, head.size(), head) != 0 || !refAt(line, head.size(), sp.from, at)) return false;
   if (line.compare(at, to.size(), to) != 0 || !refAt(line, at + to.size(), sp.thru, at)) return false;
+  if (line.compare(at, open.size(), open) == 0) {   // the times (no photoWhen text holds ')')
+    const size_t shut = line.find(close, at);
+    if (shut == std::string::npos) return false;
+    const std::string inner = line.substr(at + open.size(), shut - at - open.size());
+    const size_t mid = inner.find(to);
+    if (mid == std::string::npos) return false;
+    sp.fromWhen = inner.substr(0, mid);
+    sp.thruWhen = inner.substr(mid + to.size());
+    if (sp.thruWhen.find(' ') == std::string::npos && !whenDay(sp.fromWhen).empty())
+      sp.thruWhen = whenDay(sp.fromWhen) + " " + sp.thruWhen;
+    if (sp.fromWhen.empty() || sp.thruWhen.empty()) return false;
+    at = shut + close.size();
+  }
   if (at == line.size()) return true;
-  if (line.compare(at, open.size(), open) != 0 || line.size() < at + open.size() + close.size() ||
-      line.compare(line.size() - close.size(), close.size(), close) != 0)
-    return false;
-  const std::string inner = line.substr(at + open.size(), line.size() - close.size() - at - open.size());
-  const size_t mid = inner.find(to);
-  if (mid == std::string::npos) return false;
-  sp.fromWhen = inner.substr(0, mid);
-  sp.thruWhen = inner.substr(mid + to.size());
-  if (sp.thruWhen.find(' ') == std::string::npos && !whenDay(sp.fromWhen).empty())
-    sp.thruWhen = whenDay(sp.fromWhen) + " " + sp.thruWhen;
-  return !sp.fromWhen.empty() && !sp.thruWhen.empty();
+  const std::string lead = std::string(kOpening) + "r" + std::to_string(sp.from) + kPerson;   // the first words
+  if (line.compare(at, lead.size(), lead) != 0 || line.size() == at + lead.size()) return false;
+  sp.opening = line.substr(at + lead.size());
+  return true;
 }
 // A line that starts as the span line does, in any case (a summarizer that repeats it).
 bool coversLine(const std::string& line) {
@@ -1148,12 +1156,14 @@ Status parseSummary(const std::string& text, Summary& out) {
   return guarded("tx::parseSummary: memory", [&] { return parseSummaryBody(text, out); }, [&] { out = Summary{}; });
 }
 
-void noteSummarySpan(Summary& s, uint64_t from, const std::string& fromWhen, uint64_t thru, const std::string& thruWhen) {
+void noteSummarySpan(Summary& s, uint64_t from, const std::string& fromWhen, const std::string& opening, uint64_t thru,
+                     const std::string& thruWhen) {
   if (!thru) return;
   if (!s.span.from) {
     if (!from) return;
     s.span.from = from;
     s.span.fromWhen = fromWhen;
+    s.span.opening = summaryLineText(opening, digest_text::kOpeningMaxBytes);
   }
   s.span.thru = thru;
   s.span.thruWhen = thruWhen;

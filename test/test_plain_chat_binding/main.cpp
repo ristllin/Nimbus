@@ -3661,7 +3661,7 @@ static void test_e2z17_g53_the_channel_note_comes_back_after_a_compaction() {
   dev.model.push(sp::say("ok"));
   TEST_ASSERT_TRUE(dev.say("and now?").ok());
   const std::string last = dev.model.last().body;
-  TEST_ASSERT_FALSE_MESSAGE(has(last, "Message 0 about"), "the first turn is still in the request: no compaction");
+  TEST_ASSERT_FALSE_MESSAGE(has(last, "Message 0 about the garden. x"), "the first turn is still in the request: no compaction");
   TEST_ASSERT_EQUAL(1, (int)count(last, core::kChannelWeb));
 }
 
@@ -3709,7 +3709,7 @@ static void z59SpanAndStart(bool onFlash) {
   dev.model.push(sp::say("ok"));
   TEST_ASSERT_TRUE(dev.say("what did I ask first?").ok());
   const std::string body = dev.model.last().body;
-  TEST_ASSERT_FALSE_MESSAGE(has(body, "Message 0 about"), "the first turn is still in the request: no compaction");
+  TEST_ASSERT_FALSE_MESSAGE(has(body, "Message 0 about the garden. x"), "the first turn is still in the request: no compaction");
   const size_t at = body.find(tx::digest_text::kCovers);
   TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, "the summary names what it covers");
   // "Covers r<first> to r<thru> (<day> <hh:mm> to <hh:mm>)": the first id, and both times.
@@ -3717,6 +3717,8 @@ static void z59SpanAndStart(bool onFlash) {
   const std::string first = body.substr(r, body.find(' ', r) - r);
   TEST_ASSERT_TRUE_MESSAGE(first.size() > 1 && first[0] == 'r', body.substr(at, 80).c_str());
   TEST_ASSERT_TRUE_MESSAGE(has(body.substr(at, 80), " 2026 "), body.substr(at, 80).c_str());
+  // ... and the words the first message began with, after its id.
+  TEST_ASSERT_TRUE_MESSAGE(has(body.substr(at, 160), first + " person: Message 0 about the garden."), body.substr(at, 160).c_str());
   // The span's first id read back by view is turn 1, word for word.
   dev.ms += 60000;
   dev.model.push(sp::calls({{"view", "{\"id\":\"" + first + "\"}", ""}}));
@@ -3724,7 +3726,7 @@ static void z59SpanAndStart(bool onFlash) {
   const plain::Status vs = dev.say("look it up");
   TEST_ASSERT_TRUE_MESSAGE(vs.ok(), vs.where ? vs.where : "say");
   const std::string viewed = dev.model.last().body;
-  TEST_ASSERT_TRUE_MESSAGE(has(viewed, "Message 0 about the garden."), viewed.substr(viewed.size() > 3000 ? viewed.size() - 3000 : 0).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(viewed, "Message 0 about the garden. " + longer.substr(0, 64)), viewed.substr(viewed.size() > 3000 ? viewed.size() - 3000 : 0).c_str());
   TEST_ASSERT_TRUE(has(viewed, " person "));
 }
 
