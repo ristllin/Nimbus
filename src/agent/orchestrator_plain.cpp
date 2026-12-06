@@ -131,6 +131,7 @@
 #include "nimbus/orch/model_caps.h"           // caps::slotName - a slot's key (E2-R8a)
 #include "nimbus/orch/model_catalog.h"        // parseModelStore - an unknown model marked unusable (E2-R8a)
 #include "telegram.h"           // telegram::ownerChat, sendPart, turnUpdateIds, seenIndex
+#include "restart_store.h"      // E2-Z58: restartStoreAsked, restartStoreRun
 #include "nimbus/harness/providers.h"   // uploadTurnPhotos, photoFileId (E2-REP4)
 #include "transport_tls.h"      // deviceTransport, deviceProviderDeps
 #include "tx_store_device.h"    // txdev::cardTxFiles

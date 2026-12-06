@@ -152,6 +152,7 @@
 #include <WiFi.h>  // WiFi.status()/localIP() radio reads + the F8/F9 event echo (test)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "agent/commands_plain.h"   // e2cmd::compactNotStagedLine - the console COMPACT reply (G64, E2-Z15)
+#include "agent/restart_store.h"     // E2-Z58: a planned restart stores held turns first
 #endif
 
 using namespace nimbus;
