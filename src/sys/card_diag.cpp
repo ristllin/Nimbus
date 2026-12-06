@@ -11,7 +11,12 @@
 #include <sys/stat.h>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <new>
+
+#include <esp_heap_caps.h>
 
 #include "nimbus/sys/card_latch.h"
 #include "solide/boards/active_board.h"
@@ -34,9 +39,28 @@ struct Call {
 };
 constexpr size_t kFirst = 64;   // the boot's first calls
 constexpr size_t kLast = 32;    // and the latest ones, rolling
-Call s_first[kFirst];
-Call s_last[kLast];
 std::atomic<uint32_t> s_total{0};
+
+// E2-Z62: the ring lives in PSRAM (else the heap), made at the first recorded call, so a test image's static DRAM
+// stays at its baseline (the two arrays and the ops' block buffers were 4.2 KB of .bss). One block: the boot's
+// first kFirst calls, then the rolling kLast. Null when no memory could be had: then nothing is recorded.
+Call* ringCalls() {
+  static std::atomic<Call*> made{nullptr};
+  Call* r = made.load(std::memory_order_acquire);
+  if (r) return r;
+  Call* n = static_cast<Call*>(heap_caps_calloc(kFirst + kLast, sizeof(Call), MALLOC_CAP_SPIRAM));
+  if (!n) n = static_cast<Call*>(std::calloc(kFirst + kLast, sizeof(Call)));
+  if (!n) return nullptr;
+  Call* none = nullptr;
+  if (made.compare_exchange_strong(none, n, std::memory_order_acq_rel)) return n;
+  std::free(n);   // another task made it first
+  return none;
+}
+
+// One 512 B block buffer per use, from the heap (never static: see ringCalls).
+std::unique_ptr<uint8_t[]> blockBuf(size_t blocks = 1) {
+  return std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[512 * blocks]());
+}
 
 void printCall(size_t i, const Call& c) {
   Serial.printf("CARDRING %u t=%lu op=%c sec=%lu n=%u res=%u ms=%lu\n", unsigned(i), (unsigned long)c.t0, c.op,
@@ -63,11 +87,14 @@ void ring(const String& arg) {
   const uint32_t total = s_total.load();
   Serial.printf("CARDRING reset=%s total=%lu state=%s answered=%d closures=%lu\n", resetName(esp_reset_reason()),
                 (unsigned long)total, nimbus::card::stateName(), int(l.answered()), (unsigned long)l.closures());
-  if (arg == "last") {
+  const Call* calls = ringCalls();
+  if (!calls) {
+    Serial.println("CARDRING none: no memory for the ring");
+  } else if (arg == "last") {
     const uint32_t n = total < kLast ? total : kLast;
-    for (uint32_t k = 0; k < n; k++) printCall(total - n + k, s_last[(total - n + k) % kLast]);
+    for (uint32_t k = 0; k < n; k++) printCall(total - n + k, calls[kFirst + (total - n + k) % kLast]);
   } else {
-    for (uint32_t i = 0; i < total && i < kFirst; i++) printCall(i, s_first[i]);
+    for (uint32_t i = 0; i < total && i < kFirst; i++) printCall(i, calls[i]);
   }
   Serial.println("CARDRING end");
 }
@@ -77,7 +104,9 @@ uint32_t le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | 
 
 // A raw read of one sector through the driver, around the latch (it neither asks nor feeds it).
 void raw(const String& arg) {
-  static uint8_t buf[512];
+  const std::unique_ptr<uint8_t[]> hold = blockBuf();
+  if (!hold) { Serial.println("CARDRAW no memory"); return; }
+  uint8_t* const buf = hold.get();
   const uint32_t sector = strtoul(arg.c_str(), nullptr, 0);
   const uint32_t t0 = millis();
   const DRESULT r = __real_ff_disk_read(0, buf, sector, 1);
@@ -251,7 +280,11 @@ uint8_t handInit() {
 // Does a write land? On a block outside the used area: read it, write a pattern, init again, read it back, put the
 // first bytes back, init again, read back. The card is left as it was found.
 void pattern(const String& arg) {
-  static uint8_t orig[512], pat[512], back[512];
+  const std::unique_ptr<uint8_t[]> hold = blockBuf(3);
+  if (!hold) { Serial.println("CARDPATTERN no memory"); return; }
+  uint8_t* const orig = hold.get();
+  uint8_t* const pat = orig + 512;
+  uint8_t* const back = orig + 1024;
   const uint32_t sector = strtoul(arg.c_str(), nullptr, 0);
   const auto& sd = solide::activeBoard().sd;
   solide::storage::end();
@@ -290,7 +323,9 @@ void pattern(const String& arg) {
 
 // The card by hand, start to end: init, read a block, write the same bytes back, status, read again (twice).
 void manualRw(const String& arg) {
-  static uint8_t buf[512];
+  const std::unique_ptr<uint8_t[]> hold = blockBuf();
+  if (!hold) { Serial.println("CARDRW no memory"); return; }
+  uint8_t* const buf = hold.get();
   const uint32_t sector = strtoul(arg.c_str(), nullptr, 0);
   const auto& sd = solide::activeBoard().sd;
   solide::storage::end();
@@ -434,10 +469,12 @@ void identity() {
 }  // namespace
 
 void record(char op, uint32_t sector, uint16_t count, uint8_t res, uint32_t t0, uint32_t ms) {
+  Call* const calls = ringCalls();
+  if (!calls) return;
   const uint32_t i = s_total.fetch_add(1);
   const Call c{t0, ms, sector, count, op, res};
-  if (i < kFirst) s_first[i] = c;
-  s_last[i % kLast] = c;
+  if (i < kFirst) calls[i] = c;
+  calls[kFirst + i % kLast] = c;
 }
 
 bool handle(const String& line) {
