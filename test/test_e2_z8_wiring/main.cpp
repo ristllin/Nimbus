@@ -196,7 +196,7 @@ void test_leftover_a_and_g54_on_the_device_pages_and_status() {
 // E2-Z15 item 2: a rebuild of the resident chat (settings, model, provider, role, the import) never drops items
 // held in RAM: reload() writes them first and answers false while any is left (test_plain_chat_binding test_e2z15_*).
 void test_z15_a_rebuild_asks_reload_first() {
-  pins(kSeam, {"if (!s_chat->reload()) {", "if (noTier()) return noTierResident(chatId, same, keep);", "!s_chat->unloaded() && s_chat->reload()) s_chat.reset();"});
+  pins(kSeam, {"if (!s_chat->reload()) {", "if (noTier()) return noTierResident(chatId, same, keep);", "!s_chat->unloaded() && s_chat->reload()) {"});
 }
 
 // E2-Z15 item 12 (ruling 133): a card held from boot is no card for that boot (the conversation, the routines and a
