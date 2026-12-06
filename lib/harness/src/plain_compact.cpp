@@ -278,9 +278,6 @@ struct Unit {
   uint32_t turn = 0;
   uint64_t lastQ = 0;
   uint64_t at = 0;              // epoch of its first clocked item
-  uint64_t lastAt = 0;          // epoch of its last clocked item (E2-Z59: the summary's span)
-  uint64_t userQ = 0, userAt = 0;   // its first person message, q and epoch (E2-Z59)
-  std::string userText;             // and its words
   size_t bytes = 0;             // what a request renders of it (shownBytes)
   size_t stored = 0;            // what it holds of the arena (lines and headers)
   size_t text = 0;              // owner and assistant text (v5.1.2's unit: what its window counted)
@@ -300,7 +297,6 @@ void noteItem(const tx::Item& it, Unit& u) {
     case tx::ItemKind::User:
       u.owner = u.content = true;
       u.text += it.x.size();
-      if (!u.userQ) u.userQ = it.q, u.userAt = it.t, u.userText = it.x;
       break;
     case tx::ItemKind::Assistant:
       u.content = true;
@@ -336,8 +332,6 @@ void joinTurn(std::vector<Unit>& units) {
     head.intents.insert(head.intents.end(), u.intents.begin(), u.intents.end());
     head.last = u.last;
     head.lastQ = u.lastQ;
-    if (u.lastAt) head.lastAt = u.lastAt;
-    if (!head.userQ) head.userQ = u.userQ, head.userAt = u.userAt, head.userText = u.userText;
   }
   units.resize(k);
 }
@@ -364,7 +358,6 @@ Status scanUnits(const tx::TxArena& arena, uint64_t thru, std::vector<Unit>& uni
     u.last = i;
     u.lastQ = e.q;
     if (!u.at) u.at = e.t;
-    if (e.t) u.lastAt = e.t;
     u.stored += tx::recordBytes(e.lineBytes);
     u.closed |= e.kind == tx::ItemKind::TurnEnd;
     if (!decoded(e.kind)) continue;
@@ -518,6 +511,9 @@ bool fileCall(const tx::Item& c, std::string& path, bool& deleted) {
 // What renderUnit reads beside the text: the newest owner row, and the turn's file changes.
 struct UnitFacts {
   uint64_t lastRow = 0;
+  // E2-Z59 (the summary's span): its first person message (q, time, words) and its last clocked item's time.
+  uint64_t firstQ = 0, firstAt = 0, lastAt = 0;
+  std::string firstWords;
   std::vector<FileNote> files;
 };
 
@@ -528,6 +524,8 @@ Status renderUnit(const tx::TxArena& arena, const Unit& u, int16_t tz, std::stri
     Status s = arena.get(i, it);
     if (!s.ok()) return s;
     if (it.kind == tx::ItemKind::User && it.m > facts.lastRow) facts.lastRow = it.m;
+    if (it.kind == tx::ItemKind::User && !facts.firstQ) facts.firstQ = it.q, facts.firstAt = it.t, facts.firstWords = it.x;
+    if (it.t) facts.lastAt = it.t;
     FileNote f;
     if (it.kind == tx::ItemKind::Call && fileCall(it, f.path, f.deleted)) calls.emplace_back(it.id, f);
     for (const auto& c : calls)   // a successful result of such a call: the device's Files line
@@ -606,8 +604,8 @@ void take(const Unit& u, std::string& text, UnitFacts& facts, SlicePlan& out) {
   out.rest -= u.bytes;
   out.restText -= u.text;
   out.thru = u.lastQ;
-  if (u.lastAt) out.thruAt = u.lastAt;
-  if (!out.firstQ && u.userQ) out.firstQ = u.userQ, out.firstAt = u.userAt, out.firstText = u.userText;
+  if (facts.lastAt) out.thruAt = facts.lastAt;
+  if (!out.firstQ && facts.firstQ) out.firstQ = facts.firstQ, out.firstAt = facts.firstAt, out.firstText = std::move(facts.firstWords);
   out.tainted |= u.tainted;
   if (!u.content) return;
   out.turns += 1;

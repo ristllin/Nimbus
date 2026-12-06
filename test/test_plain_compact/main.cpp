@@ -2293,7 +2293,7 @@ void test_e2z59_the_summary_states_its_span_and_how_it_began() {
   const tx::Summary sum = summaryOf(c);
   TEST_ASSERT_TRUE(sum.span.from > 0);
   TEST_ASSERT_EQUAL(c.head.thru, sum.span.thru);
-  TEST_ASSERT_FALSE(sum.span.fromWhen.empty());
+  TEST_ASSERT_FALSE(sum.span.when.empty());
   TEST_ASSERT_FALSE(sum.span.opening.empty());
   std::string text;
   TEST_ASSERT_TRUE(tx::encodeSummary(sum, text).ok());

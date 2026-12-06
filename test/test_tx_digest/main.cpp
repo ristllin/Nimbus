@@ -1500,12 +1500,12 @@ void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
   tx::noteSummarySpan(s, 4, "Sun 6 Dec 2026 18:55", "Good evening.\nToday I want to plan meals (for the week); short answers.",
                       56, "Sun 6 Dec 2026 19:08");
   TEST_ASSERT_TRUE(tx::encodeSummary(s, text).ok());
-  TEST_ASSERT_EQUAL_STRING((before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08); r4 person: Good evening. Today I want "
+  TEST_ASSERT_EQUAL_STRING((before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08); r4 person: Good evening. Today I want "
                                      "to plan meals (for the week); short answers.\n").c_str(),
                            text.c_str());
   TEST_ASSERT_TRUE(tx::parseSummary(text, back).ok());
   TEST_ASSERT_EQUAL(4, (int)back.span.from);
-  TEST_ASSERT_EQUAL_STRING("Sun 6 Dec 2026 19:08", back.span.thruWhen.c_str());
+  TEST_ASSERT_EQUAL_STRING("Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08", back.span.when.c_str());
   tx::noteSummarySpan(back, 90, "Mon 7 Dec 2026 08:00", "Later.", 120, "Mon 7 Dec 2026 09:30");   // a later update
   TEST_ASSERT_TRUE(tx::encodeSummary(back, text).ok());
   TEST_ASSERT_EQUAL_STRING("Covers r4 to r120 (Sun 6 Dec 2026 18:55 to Mon 7 Dec 2026 09:30); r4 person: Good evening. "
@@ -1513,7 +1513,7 @@ void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
                            text.substr(text.rfind('\n', text.size() - 2) + 1).c_str());
   tx::Summary again;
   TEST_ASSERT_TRUE(tx::parseSummary(text, again).ok());
-  TEST_ASSERT_EQUAL_STRING("Mon 7 Dec 2026 09:30", again.span.thruWhen.c_str());
+  TEST_ASSERT_EQUAL_STRING("Sun 6 Dec 2026 18:55 to Mon 7 Dec 2026 09:30", again.span.when.c_str());
   tx::Summary empty;
   tx::noteSummarySpan(empty, 1, "", "", 3, "");   // no clock and no words: ids only
   TEST_ASSERT_TRUE(tx::encodeSummary(empty, text).ok());
@@ -1532,7 +1532,8 @@ void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
   TEST_ASSERT_EQUAL(0, (int)e.unread);
   // Anywhere but last, or written otherwise, it is not the summary's text.
   TEST_ASSERT_FALSE(tx::parseSummary("Covers r4 to r56\n" + before, again).ok());
-  TEST_ASSERT_FALSE(tx::parseSummary(before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55)\n", again).ok());
+  TEST_ASSERT_FALSE(tx::parseSummary(before + "Covers r4 and r56\n", again).ok());
+  TEST_ASSERT_FALSE(tx::parseSummary(before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55\n", again).ok());
 }
 
 void test_a_frame_line_is_no_change_and_never_a_line() {

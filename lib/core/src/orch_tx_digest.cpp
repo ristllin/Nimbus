@@ -828,62 +828,43 @@ std::string bareFrame(const std::string& raw) {
 }
 
 // Lane E2-Z59: the span line (kCovers). The day part of a photoWhen text ("Sun 6 Dec 2026" of "Sun 6 Dec 2026 18:55").
-std::string whenDay(const std::string& when) {
-  const size_t sp = when.rfind(' ');
-  return sp == std::string::npos ? std::string() : when.substr(0, sp);
-}
 std::string spanLine(const SummarySpan& sp) {
   using namespace digest_text;
-  std::string out = std::string(kCovers) + "r" + std::to_string(sp.from) + kTo + "r" + std::to_string(sp.thru);
-  const bool sameDay = !whenDay(sp.fromWhen).empty() && whenDay(sp.fromWhen) == whenDay(sp.thruWhen);
-  if (!sp.fromWhen.empty() && !sp.thruWhen.empty())
-    out += kWhenOpen + sp.fromWhen + kTo + (sameDay ? sp.thruWhen.substr(whenDay(sp.thruWhen).size() + 1) : sp.thruWhen) +
-           kWhenClose;
-  if (!sp.opening.empty()) out += std::string(kOpening) + "r" + std::to_string(sp.from) + kPerson + sp.opening;
+  const std::string from = std::to_string(sp.from);
+  std::string out(kCovers);
+  out.append(1, 'r').append(from).append(kTo).append(1, 'r').append(std::to_string(sp.thru));
+  if (!sp.when.empty()) out.append(kWhenOpen).append(sp.when).append(kWhenClose);
+  if (!sp.opening.empty()) out.append(kOpening).append(1, 'r').append(from).append(kPerson).append(sp.opening);
   return out;
 }
-// "r<digits>" at `at`: its number and the index after it.
-bool refAt(const std::string& s, size_t at, uint64_t& n, size_t& end) {
-  if (at >= s.size() || s[at] != 'r') return false;
-  end = at + 1;
-  n = 0;
-  while (end < s.size() && end - at <= 19 && s[end] >= '0' && s[end] <= '9') n = n * 10 + uint64_t(s[end++] - '0');
-  return end > at + 1 && n > 0;
-}
-// The span line back (InvalidArgument-free: false for anything spanLine does not write; parseSummary then checks
-// the text encodes back byte for byte).
-bool readSpan(const std::string& line, SummarySpan& sp) {
+// The span line's fields, read loosely: parseSummary then requires the text to encode back byte for byte, so
+// anything spanLine does not write is refused there.
+bool readSpanLine(const std::string& line, SummarySpan& sp) {
   using namespace digest_text;
-  const std::string head = kCovers, to = kTo, open = kWhenOpen, close = kWhenClose;
-  size_t at = 0;
-  if (line.compare(0, head.size(), head) != 0 || !refAt(line, head.size(), sp.from, at)) return false;
-  if (line.compare(at, to.size(), to) != 0 || !refAt(line, at + to.size(), sp.thru, at)) return false;
-  if (line.compare(at, open.size(), open) == 0) {   // the times (no photoWhen text holds ')')
-    const size_t shut = line.find(close, at);
-    if (shut == std::string::npos) return false;
-    const std::string inner = line.substr(at + open.size(), shut - at - open.size());
-    const size_t mid = inner.find(to);
-    if (mid == std::string::npos) return false;
-    sp.fromWhen = inner.substr(0, mid);
-    sp.thruWhen = inner.substr(mid + to.size());
-    if (sp.thruWhen.find(' ') == std::string::npos && !whenDay(sp.fromWhen).empty())
-      sp.thruWhen = whenDay(sp.fromWhen) + " " + sp.thruWhen;
-    if (sp.fromWhen.empty() || sp.thruWhen.empty()) return false;
-    at = shut + close.size();
-  }
-  if (at == line.size()) return true;
-  const std::string lead = std::string(kOpening) + "r" + std::to_string(sp.from) + kPerson;   // the first words
-  if (line.compare(at, lead.size(), lead) != 0 || line.size() == at + lead.size()) return false;
-  sp.opening = line.substr(at + lead.size());
-  return true;
+  const size_t to = std::strlen(kTo);
+  char* end = nullptr;
+  sp.from = std::strtoull(line.c_str() + std::strlen(kCovers) + 1, &end, 10);
+  size_t at = (size_t)(end - line.c_str());
+  if (!sp.from || line.compare(at, to + 1, std::string(kTo) + "r") != 0) return false;
+  sp.thru = std::strtoull(line.c_str() + at + to + 1, &end, 10);
+  at = (size_t)(end - line.c_str());
+  const size_t shut = line.find(kWhenClose, at);
+  if (line.compare(at, 2, kWhenOpen) == 0 && shut != std::string::npos) sp.when = line.substr(at + 2, shut - at - 2);
+  const size_t words = line.find(kPerson, at);
+  if (words != std::string::npos) sp.opening = line.substr(words + std::strlen(kPerson));
+  return sp.thru > 0;
+}
+// A line that starts as the span line does, in any case (a summarizer that repeats it).
+bool coversLine(const std::string& line);
+// The summary text's last line, from `at`, read as the span line when it is one.
+bool spanAt(const std::string& text, size_t at, SummarySpan& sp) {
+  const std::string last = text.substr(at, text.size() - 1 - at);
+  return coversLine(last) && readSpanLine(last, sp);
 }
 // A line that starts as the span line does, in any case (a summarizer that repeats it).
 bool coversLine(const std::string& line) {
   const size_t n = std::strlen(digest_text::kCovers);
-  if (line.size() <= n) return false;
-  for (size_t i = 0; i < n; ++i)
-    if (std::tolower((unsigned char)line[i]) != std::tolower((unsigned char)digest_text::kCovers[i])) return false;
-  return line[n] == 'r' || line[n] == 'R';
+  return line.size() > n && line.compare(0, n, digest_text::kCovers) == 0 && line[n] == 'r';
 }
 
 // `line` is `frame` without its ':', in any case.
@@ -1000,13 +981,9 @@ static Status parseSummaryBody(const std::string& text, Summary& out) {
   if (!validSummaryText(text)) return Status::fail(Err::InvalidArgument, "tx::parseSummary");
   int section = -1;
   // E2-Z59: the span line, only as the last line.
-  size_t end = text.size();
-  const size_t lastAt = text.rfind('\n', text.size() - 2) == std::string::npos ? 0 : text.rfind('\n', text.size() - 2) + 1;
-  const std::string last = text.substr(lastAt, text.size() - 1 - lastAt);
-  if (coversLine(last)) {
-    if (!readSpan(last, out.span)) return out = Summary{}, Status::fail(Err::InvalidArgument, "tx::parseSummary");
-    end = lastAt;
-  }
+  const size_t nl = text.size() > 1 ? text.rfind('\n', text.size() - 2) : std::string::npos;
+  size_t end = nl == std::string::npos ? 0 : nl + 1;
+  if (!spanAt(text, end, out.span)) end = text.size();
   for (size_t at = 0, nl; at < end && (nl = text.find('\n', at)) != std::string::npos; at = nl + 1)
     if (!readStoredLine(text.substr(at, nl - at), section, out))
       return out = Summary{}, Status::fail(Err::InvalidArgument, "tx::parseSummary");
@@ -1159,15 +1136,16 @@ Status parseSummary(const std::string& text, Summary& out) {
 void noteSummarySpan(Summary& s, uint64_t from, const std::string& fromWhen, const std::string& opening, uint64_t thru,
                      const std::string& thruWhen) {
   if (!thru) return;
+  std::string start = s.span.when.substr(0, s.span.when.find(digest_text::kTo));   // the start's time, kept
   if (!s.span.from) {
     if (!from) return;
     s.span.from = from;
-    s.span.fromWhen = fromWhen;
     s.span.opening = summaryLineText(opening, digest_text::kOpeningMaxBytes);
+    start = fromWhen;
   }
   s.span.thru = thru;
-  s.span.thruWhen = thruWhen;
-  if (s.span.fromWhen.empty()) s.span.thruWhen.clear();   // times only as a pair
+  s.span.when.clear();
+  if (!start.empty() && !thruWhen.empty()) s.span.when = start + digest_text::kTo + thruWhen;   // times only as a pair
 }
 
 Status fitSummary(Summary& s, size_t capBytes, std::vector<SummaryLine>& left) {

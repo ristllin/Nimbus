@@ -83,8 +83,8 @@ inline constexpr char kArchived[] = "Older lines of this summary were archived; 
 inline constexpr char kNothingYet[] = "Nothing to keep yet.";
 // Lane E2-Z59 (PC-0560): the summary's last line states what it covers, the first and the last item of the
 // conversation it took in (their ids and times), so the first message after it is never read as the first of the
-// conversation, and the words that first message began with: "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08);
-// r4 person: Good evening. Today I want to ..." (the end's date only when it differs).
+// conversation, and the words that first message began with: "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to Sun 6 Dec
+// 2026 19:08); r4 person: Good evening. Today I want to ...".
 inline constexpr char kCovers[] = "Covers ";
 inline constexpr char kTo[] = " to ";
 inline constexpr char kOpening[] = "; ";
@@ -124,7 +124,7 @@ uint32_t blockCapFor(Profile profile);
 //   Files changed:
 //   P5 notes/boat.md (Tue 17 Nov 2026 13:02)
 //   Older lines of this summary were archived; search finds what was said.
-//   Covers r4 to r56 (Tue 17 Nov 2026 09:02 to 13:40); r4 person: <its first words>
+//   Covers r4 to r56 (Tue 17 Nov 2026 09:02 to Tue 17 Nov 2026 13:40); r4 person: <its first words>
 //
 // A section with no line is left out; an empty summary is kNothingYet. Ids are a letter (the section)
 // and a number unique in the summary. A compaction UPDATES it: the summarizer answers changes only
@@ -148,11 +148,12 @@ struct SummaryLine {
   std::string text;      // one clean line, at most kSummaryLineMaxBytes
 };
 // Lane E2-Z59: what a summary covers, written by the device (kCovers): the first person message it took in and
-// the last item, by id, with their times as photoWhen gives them ("" when not known), and that first message's
-// words (one line, at most kOpeningMaxBytes; "" when none). from 0: not stated (a summary written before this field).
+// the last item, by id; their times ("Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08": photoWhen texts joined by kTo;
+// "" when not known); and that first message's words (one line, at most
+// kOpeningMaxBytes; "" when none). from 0: not stated (a summary written before this field).
 struct SummarySpan {
   uint64_t from = 0, thru = 0;
-  std::string fromWhen, thruWhen;
+  std::string when;
   std::string opening;
 };
 struct Summary {
