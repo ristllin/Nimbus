@@ -1041,6 +1041,13 @@ bool carriesPhoto(const Line& ln, const std::string& quoted, const std::string& 
 
 }  // namespace
 
+namespace {
+// E2-Z59: q is below the oldest segment still there (segmentOf found none) and segments before it are gone.
+bool belowKept(const std::vector<uint32_t>& segs, size_t pick) {
+  return pick == segs.size() && !segs.empty() && segs.front() > 1;   // the first segment is 1
+}
+}  // namespace
+
 Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, bool* left) {
   if (!chatKeyOk(chatKey) || q == 0) return Status::fail(Err::InvalidArgument, "tx::findItem");
   std::vector<uint32_t> segs;
@@ -1048,7 +1055,7 @@ Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& ou
   Status st = segmentsOf(files, chatKey, segs);
   if (st.ok()) st = segmentOf(files, chatKey, segs, q, pick);
   if (!st.ok()) return st;
-  if (left) *left = pick == segs.size() && !segs.empty() && segs.front() > 1;   // the first segment is 1
+  if (left) *left = belowKept(segs, pick);
   bool found = false;
   for (size_t i = pick; i < segs.size() && !found && st.ok(); ++i) {
     std::string path;
