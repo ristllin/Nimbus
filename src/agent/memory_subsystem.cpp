@@ -2201,6 +2201,7 @@ void sdOutageNoticeSent(uint32_t nowMs) {
 std::string sdOutageNoticeText() {
   if (s_recoveryNoticeSending) {
     s_recoveryNoticeSending = false;
+    alog("memory: card recovery is on this boot: the owner's notice (PC-0564) goes with the next line");
     return nimbus::sdRecoveryOnNotice();
   }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
