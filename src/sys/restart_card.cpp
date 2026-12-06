@@ -14,6 +14,7 @@ namespace nimbus::sys {
 namespace {
 
 void (*s_before)() = nullptr;
+volatile bool s_skipHeld = false;
 
 void onRestart() {
   if (s_before) s_before();   // engine 2: held turns stored first (it takes the card lock and gives it back)
@@ -38,5 +39,8 @@ void installRestartHandler() {
 }
 
 void setBeforeRestart(void (*fn)()) { s_before = fn; }
+
+void skipHeldStoreOnRestart() { s_skipHeld = true; }
+bool heldStoreSkipped() { return s_skipHeld; }
 
 }  // namespace nimbus::sys

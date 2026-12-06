@@ -8,9 +8,8 @@
 // watchdog keeps. The next boot tells the person once that the last exchange was not kept.
 // E2-Z58 (board twelve, run ASH-43): the rule rests on no random boot id. At engine start, before anything of this
 // boot can mark, the mark the last run left is copied into RAM (takeAtBoot): that copy alone is told, once, with the
-// boot's first turn, whatever the card does. This boot's own marks go to the RTC slot (each with the next number),
-// so they are never told in this boot, and an untold mark of the last run never stops this boot's marks. When the
-// line went out, the RTC slot is cleared only if it still holds that same mark.
+// boot's first turn, whatever the card does. Until it is told the RTC slot keeps it (another restart tells it then);
+// after that this boot's own marks go to the slot, each with the next number, never told in this boot.
 
 namespace agent {
 namespace plain {
@@ -23,7 +22,15 @@ struct HeldMark {
 inline constexpr uint32_t kHeldMagic = 0x48454c44u;   // "HELD"
 
 // After a turn or a flush step: mark the chat while it holds items in RAM only, clear its mark once none is left.
-inline void markHeld(HeldMark& m, const std::string& chat, bool held) {
+// `last` is the last run's mark taken at engine start (takeAtBoot). E2-Z58 review C: while the slot still holds that
+// mark untold, this boot leaves the slot alone, held or stored, so a line whose send failed survives another
+// restart; heldLostTold frees it.
+inline bool untoldInSlot(const HeldMark& m, const HeldMark& last) {
+  return last.magic == kHeldMagic && m.magic == kHeldMagic && m.seq == last.seq &&
+         strncmp(m.chat, last.chat, sizeof m.chat) == 0;
+}
+inline void markHeld(HeldMark& m, const HeldMark& last, const std::string& chat, bool held) {
+  if (untoldInSlot(m, last)) return;
   const bool mine = m.magic == kHeldMagic && strncmp(m.chat, chat.c_str(), sizeof m.chat) == 0;
   if (!held) {
     if (mine) m.magic = 0;
@@ -31,9 +38,8 @@ inline void markHeld(HeldMark& m, const std::string& chat, bool held) {
   }
   if (chat.size() >= sizeof m.chat) return;   // never a chat id cut short
   strncpy(m.chat, chat.c_str(), sizeof m.chat);
-  // A new number each time, also for a chat marked already: the last run's mark for the same chat, untold yet, is
-  // then not this boot's, and telling it leaves this boot's mark in place. Any start value (RTC memory after a
-  // power-on) works: only equality is ever asked.
+  // A new number each time, also for a chat marked already. Any start value (RTC memory after a power-on) works:
+  // only equality is ever asked.
   m.seq = m.seq + 1;
   m.magic = kHeldMagic;
 }

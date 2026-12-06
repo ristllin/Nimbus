@@ -13,4 +13,8 @@ void installRestartHandler();
 // Engine 2: its held-turns step, run first (null: none).
 void setBeforeRestart(void (*fn)());
 
+// E2-Z58 review A: the card was just formatted (or wiped): the restart that follows stores no held turns back onto it.
+void skipHeldStoreOnRestart();
+bool heldStoreSkipped();
+
 }  // namespace nimbus::sys

@@ -6218,6 +6218,7 @@ void loop() {
       renderScreen(attn::ScreenId::Ask, -1);
       Serial.flush();
       delay(50);
+      nimbus::sys::skipHeldStoreOnRestart();   // E2-Z58 review A: nothing goes back onto the card just formatted
       ESP.restart();
     } else {
       nimbus::errlog::setSuspended(false);

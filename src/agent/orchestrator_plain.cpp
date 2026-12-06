@@ -790,6 +790,7 @@ plain::ChatBinding* noTierResident(const String& chatId, bool same, bool& keep) 
 }
 
 bool attachStandIn(const std::string& key);   // E2-Z34, below (the held mark)
+void heldStoredAndDropped(const std::string& chat);   // E2-Z58 review D, below (the held mark)
 
 // E2-Z34: before a turn of the chat whose resident binding is a stand-in: its number, if the card tells it now,
 // and its held turns stored there (a binding on another key is dropped, and the chat boots on the right one).
@@ -824,6 +825,7 @@ plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& hea
     if (!same) s_noStartWhy = s_chat->elsewhereLine();   // E2-FIX3, E2-FIX5: the true cause, never a restart
     return same ? s_chat.get() : nullptr;
   }
+  heldStoredAndDropped(c.chatId);   // E2-Z58 review D: reload() stored what was held
   s_chat.reset();   // another chat, model or role: the arena goes back before the next one
   return nullptr;
 }
@@ -1178,17 +1180,28 @@ void logTurn(const plain::ChatBinding& b, const plain::TurnOutcome& out, const p
 // never told in this boot (plain/held_mark.h). No random boot id decides it (board twelve, run ASH-43).
 RTC_NOINIT_ATTR plain::HeldMark s_heldMark;
 std::atomic<bool> s_heldNow{false};   // E2-Z58: the resident chat holds turns in RAM (noteHeld, any task reads)
+// E2-Z58 review B: and storing them is short (the binding loaded, no import pending: only the RAM items' flush), the
+// only case a restart's handler stores; a reload with the earlier engine's import can take 35 s (run ASH-43).
+std::atomic<bool> s_heldShort{false};
 plain::HeldMark s_lastRunMark{};   // E2-Z58: the last run's mark, taken in begin() before anything of this boot marks
 uint32_t s_heldFlushAt = 0;    // tg_poll only: the last flush try
 uint8_t s_heldTellTries = 0;   // tg_poll only: the boot's line, tried a bounded number of times
+
+// E2-Z58 review D: the chat's held turns were stored and its binding is dropped next: no mark, nothing held.
+void heldStoredAndDropped(const std::string& chat) {
+  plain::markHeld(s_heldMark, s_lastRunMark, chat, false);
+  s_heldNow.store(false, std::memory_order_relaxed);
+  s_heldShort.store(false, std::memory_order_relaxed);
+}
 
 void noteHeld(plain::ChatBinding& b) {
   plain::PlainEngine* e = b.engine();
   // E2-Z27: a turn that ran while the stored conversation could not be loaded (the card stopped answering
   // before this chat booted) is in RAM only as well: it counts until reload() stores it.
   const bool held = e && (e->heldItems() > 0 || b.unloaded());
-  plain::markHeld(s_heldMark, b.config().chatId, held);
+  plain::markHeld(s_heldMark, s_lastRunMark, b.config().chatId, held);
   s_heldNow.store(held, std::memory_order_relaxed);   // E2-Z58: read by a restart's handler on another task
+  s_heldShort.store(held && !b.unloaded() && !b.importPending(), std::memory_order_relaxed);
   if (!held) return;
   alogf("e2: %u item(s) of %s held for the card", (unsigned)e->heldItems(), b.config().chatId.c_str());
 }
@@ -1204,8 +1217,7 @@ bool attachStandIn(const std::string& key) {
   alogf("e2: the turns of %s held while the card did not answer: %s conversation %s", chat.c_str(),
         ok ? "stored in" : "wait for", key.c_str());
   if (!s_chat->moved()) return false;
-  plain::markHeld(s_heldMark, chat, false);
-  s_heldNow.store(false, std::memory_order_relaxed);
+  heldStoredAndDropped(chat);
   s_chat.reset();
   return true;
 }
@@ -1260,19 +1272,26 @@ void flushHeldNowIfCard() {
 constexpr uint32_t kRestartStoreMs = 5000;
 std::atomic<uint8_t> s_restartStore{0};   // 0 none, 1 asked, 2 done
 
+// E2-Z58 review B: only the RAM items' flush of a loaded binding with no import pending; never a reload.
+void storeHeldShort() {
+  if (s_chat && !s_inTurn.load(std::memory_order_relaxed) && !s_chat->unloaded() && !s_chat->importPending())
+    flushHeldNowIfCard();
+}
+
 void storeHeldBeforeRestart() {
-  if (!s_begun || !s_heldNow.load(std::memory_order_relaxed) || !txdev::cardUsable()) return;
-  if (telegram::onTurnTask()) {   // the restart runs on the poll task itself: store here, unless inside a turn
-    if (!s_inTurn.load(std::memory_order_relaxed)) flushHeldItems(/*now=*/true);
-    return;
-  }
+  if (!s_begun || !txdev::cardUsable()) return;
+  // Review A: after Erase Storage, the card format or the factory reset nothing goes back onto the wiped store (the
+  // mark stays: those turns were not stored). Review B: a long step is never started here; the mark carries the line.
+  if (memory::erasing() || nimbus::sys::heldStoreSkipped()) return;
+  if (!s_heldShort.load(std::memory_order_relaxed)) return;
+  if (telegram::onTurnTask()) return storeHeldShort();   // the restart runs on the poll task itself
   s_restartStore.store(1);
   const uint32_t t0 = millis();
   while (s_restartStore.load() != 2 && millis() - t0 < kRestartStoreMs) {
     esp_task_wdt_reset();   // the main loop is watched (8 s); a task the watchdog does not watch is not hurt
     vTaskDelay(pdMS_TO_TICKS(20));
   }
-  // Lane E2-Z57's "finish the card's writes and unmount" call (not written yet) goes here, after the store.
+  // The card's part (close, unmount) follows in the same handler (src/sys/restart_card.cpp).
 }
 
 }  // namespace
@@ -1280,7 +1299,7 @@ void storeHeldBeforeRestart() {
 bool restartStoreAsked() { return s_restartStore.load() == 1; }
 
 void restartStoreRun() {
-  flushHeldNowIfCard();
+  storeHeldShort();
   s_restartStore.store(2);
 }
 
@@ -1317,7 +1336,10 @@ String captureOwnerRow(const String& text, const String& fromName, const String&
 // next boot, so a resident binding that holds nothing in RAM only is let go (the next message boots it).
 void leaveToImport(const String& chatId) {
   // E2-Z15: never with items held in RAM (reload writes them first; still held: the binding stays).
-  if (s_chat && s_chat->config().chatId == chatId.c_str() && !s_chat->unloaded() && s_chat->reload()) s_chat.reset();
+  if (s_chat && s_chat->config().chatId == chatId.c_str() && !s_chat->unloaded() && s_chat->reload()) {
+    heldStoredAndDropped(s_chat->config().chatId);   // E2-Z58 review D: reload() stored what was held
+    s_chat.reset();
+  }
 }
 
 // One device line instead of a turn (system provenance, never model text).
@@ -1994,11 +2016,13 @@ bool heldIntoNew(plain::ChatBinding& held, bool standIn, const String& chatId, c
     const bool ok = held.attach(key);
     alogf("e2: /clear %s: the turns held under a stand-in %s %s", chatId.c_str(), ok ? "stored in" : "not yet stored in",
           key.c_str());
+    if (ok) heldStoredAndDropped(held.config().chatId);   // E2-Z58 review D: stored; the caller drops the binding
     return ok;
   }
   const plain::Status st = held.storeHeldAs(key);
   alogf("e2: /clear %s: the turns held in RAM %s %s (%s)", chatId.c_str(), st.ok() ? "stored in" : "not yet stored in",
         key.c_str(), nimbus::orch::tx::errSlug(st.err));
+  if (st.ok()) heldStoredAndDropped(held.config().chatId);   // E2-Z58 review D
   return st.ok();
 }
 

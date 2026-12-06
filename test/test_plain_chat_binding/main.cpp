@@ -4345,9 +4345,10 @@ static void runTruthLineTests() {
 static void test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_card_does() {
   plain::HeldMark rtc;
   std::memset(&rtc, 0, sizeof rtc);
+  plain::HeldMark last{};   // the boot's copy of the last run's mark (takeAtBoot)
   auto note = [&](Device& d) {   // the device's noteHeld after a turn or a flush step
     plain::PlainEngine* e = d.binding->engine();
-    plain::markHeld(rtc, d.binding->config().chatId, e && (e->heldItems() > 0 || d.binding->unloaded()));
+    plain::markHeld(rtc, last, d.binding->config().chatId, e && (e->heldItems() > 0 || d.binding->unloaded()));
   };
   for (int cardInNextBoot = 0; cardInNextBoot < 2; ++cardInNextBoot) {
     std::memset(&rtc, 0, sizeof rtc);
@@ -4355,7 +4356,7 @@ static void test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_
     boot_with_one_turn(dev);
     dev.card.card = false;   // the card is out at this boot
     TEST_ASSERT_TRUE(dev.boot().ok());
-    plain::HeldMark last = plain::takeAtBoot(rtc);
+    last = plain::takeAtBoot(rtc);
     dev.model.push(sp::say("Got it: ASH-43."));
     TEST_ASSERT_TRUE(dev.say("the code is ASH-43").ok());
     note(dev);
@@ -4382,6 +4383,7 @@ static void test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_
   }
   // Stored before the restart: no line.
   std::memset(&rtc, 0, sizeof rtc);
+  last = plain::HeldMark{};
   Device ok;
   boot_with_one_turn(ok);
   ok.card.card = false;
@@ -4428,10 +4430,49 @@ static void test_e2z58_a_planned_restart_stores_held_turns_first_within_5_s() {
   TEST_ASSERT_TRUE(h != std::string::npos && orch.find("millis() - t0 < kRestartStoreMs", h) < hEnd);
   TEST_ASSERT_TRUE(orch.find("!txdev::cardUsable()) return;", h) < hEnd);   // a card that does not answer: no wait
   const size_t run = orch.find("void restartStoreRun() {");
-  TEST_ASSERT_TRUE(run != std::string::npos && orch.find("flushHeldNowIfCard();", run) < orch.find("\n}\n", run));
+  TEST_ASSERT_TRUE(run != std::string::npos && orch.find("storeHeldShort();", run) < orch.find("\n}\n", run));
   const size_t pend = main.find("static bool stagedWorkPending() {"), work = main.find("static void stagedWorkRun() {");
   TEST_ASSERT_TRUE(main.find("agent::orchestrator::restartStoreAsked()", pend) < main.find("\n}\n", pend));
   TEST_ASSERT_TRUE(main.find("agent::orchestrator::restartStoreRun()", work) < main.find("\n}\n", work));
+}
+
+// E2-Z58 review A, B and D (device code, pinned in its source; the rules are small and each pin has its claim).
+// A (claims 1, 4): after Erase Storage, the card format or the factory reset the restart stores nothing back onto the
+// wiped store. B (claims 2, 3, 6, 8, 9): the restart stores only when the step is short (the binding loaded, no import
+// pending: only the RAM items' flush), on the poll task and through the ask alike. D (claim 7): a path that stored the
+// held turns and drops the binding clears the mark.
+static void test_e2z58_review_the_restart_store_skips_wipes_long_steps_and_clears_marks() {
+  auto read = [](const char* path) {
+    std::string src;
+    if (FILE* fp = std::fopen(path, "rb")) {
+      char buf[4096];
+      size_t n = 0;
+      while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+      std::fclose(fp);
+    }
+    return src;
+  };
+  auto body = [](const std::string& src, const char* sig) {
+    const size_t a = src.find(sig);
+    return a == std::string::npos ? std::string() : src.substr(a, src.find("\n}\n", a) - a);
+  };
+  const std::string orch = read("src/agent/orchestrator_plain.cpp"), main = read("src/main.cpp");
+  const std::string h = body(orch, "void storeHeldBeforeRestart() {");
+  TEST_ASSERT_TRUE(has(h, "memory::erasing() || nimbus::sys::heldStoreSkipped()"));   // A
+  const std::string fmt = main.substr(main.find("if (g_sdFormatPending) {"), 3000);
+  TEST_ASSERT_TRUE(fmt.find("nimbus::sys::skipHeldStoreOnRestart();") < fmt.find("ESP.restart();"));   // A
+  TEST_ASSERT_TRUE(has(h, "if (!s_heldShort.load(std::memory_order_relaxed)") );   // B: both branches
+  TEST_ASSERT_TRUE(h.find("storeHeldShort()") != std::string::npos);
+  TEST_ASSERT_TRUE(has(body(orch, "void restartStoreRun() {"), "storeHeldShort()"));
+  const std::string shortStep = body(orch, "void storeHeldShort() {");
+  TEST_ASSERT_TRUE(has(shortStep, "!s_chat->unloaded() && !s_chat->importPending()"));
+  TEST_ASSERT_TRUE(has(body(orch, "void noteHeld(plain::ChatBinding& b) {"), "!b.unloaded() && !b.importPending()"));
+  // D: the three paths that store and then drop the binding clear the mark first.
+  TEST_ASSERT_TRUE(has(body(orch, "void leaveToImport(const String& chatId) {"), "heldStoredAndDropped("));
+  TEST_ASSERT_TRUE(has(body(orch, "plain::ChatBinding* residentFor("), "heldStoredAndDropped("));
+  const std::string into = body(orch, "bool heldIntoNew(plain::ChatBinding& held");
+  TEST_ASSERT_TRUE(has(into, "if (ok) heldStoredAndDropped(") && has(into, "if (st.ok()) heldStoredAndDropped("));
+  TEST_ASSERT_TRUE(has(body(orch, "bool clearChat(const String& chatId, String& why) {"), "heldIntoNew(*held"));
 }
 
 int main(int, char**) {
@@ -4547,6 +4588,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear_attaches_first);
   RUN_TEST(test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_card_does);
   RUN_TEST(test_e2z58_a_planned_restart_stores_held_turns_first_within_5_s);
+  RUN_TEST(test_e2z58_review_the_restart_store_skips_wipes_long_steps_and_clears_marks);
   runTruthLineTests();
   return UNITY_END();
 }
