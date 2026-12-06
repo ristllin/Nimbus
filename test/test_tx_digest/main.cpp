@@ -1485,7 +1485,7 @@ void expectKeptOrArchived(const tx::Summary& before, const tx::Summary& now, con
 // Lane E2-FIX9: a line of the summary's own frame (a title or a device line, alone, after at most one change sign,
 // with or without ':', any case) is no change and names no line; with nothing else it is a whole answer, beside
 // changes it is ignored, beside a rewrite's lines the answer is still not taken. The bench's answer, red before.
-// E2-Z59: the span line. It is the summary's first line, reads back byte for byte (the end's date only when it
+// E2-Z59: the span line. It is the summary's last line, reads back byte for byte (the end's date only when it
 // differs), keeps its start across updates, is claimed only with a start, and a summarizer that repeats it changes
 // nothing. A summary stored before it (no span) still reads and writes back as it was.
 void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
@@ -1499,29 +1499,30 @@ void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
   TEST_ASSERT_EQUAL(0, (int)s.span.thru);   // no start: nothing claimed
   tx::noteSummarySpan(s, 4, "Sun 6 Dec 2026 18:55", 56, "Sun 6 Dec 2026 19:08");
   TEST_ASSERT_TRUE(tx::encodeSummary(s, text).ok());
-  TEST_ASSERT_EQUAL_STRING(("Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08)\n" + before).c_str(), text.c_str());
+  TEST_ASSERT_EQUAL_STRING((before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08)\n").c_str(), text.c_str());
   TEST_ASSERT_TRUE(tx::parseSummary(text, back).ok());
   TEST_ASSERT_EQUAL(4, (int)back.span.from);
   TEST_ASSERT_EQUAL_STRING("Sun 6 Dec 2026 19:08", back.span.thruWhen.c_str());
   tx::noteSummarySpan(back, 90, "Mon 7 Dec 2026 08:00", 120, "Mon 7 Dec 2026 09:30");   // a later update
   TEST_ASSERT_TRUE(tx::encodeSummary(back, text).ok());
-  TEST_ASSERT_EQUAL_STRING("Covers r4 to r120 (Sun 6 Dec 2026 18:55 to Mon 7 Dec 2026 09:30)", text.substr(0, text.find('\n')).c_str());
+  TEST_ASSERT_EQUAL_STRING("Covers r4 to r120 (Sun 6 Dec 2026 18:55 to Mon 7 Dec 2026 09:30)\n",
+                           text.substr(text.rfind('\n', text.size() - 2) + 1).c_str());
   tx::Summary again;
   TEST_ASSERT_TRUE(tx::parseSummary(text, again).ok());
   TEST_ASSERT_EQUAL_STRING("Mon 7 Dec 2026 09:30", again.span.thruWhen.c_str());
   tx::Summary empty;
   tx::noteSummarySpan(empty, 1, "", 3, "");   // no clock: ids only
   TEST_ASSERT_TRUE(tx::encodeSummary(empty, text).ok());
-  TEST_ASSERT_EQUAL_STRING("Covers r1 to r3\nNothing to keep yet.\n", text.c_str());
+  TEST_ASSERT_EQUAL_STRING("Nothing to keep yet.\nCovers r1 to r3\n", text.c_str());
   TEST_ASSERT_TRUE(tx::parseSummary(text, again).ok());
   // Repeated by a summarizer: a frame line, never a change and never unread.
   const tx::SummaryEdits e = tx::parseSummaryEdits("Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08)\n+F The garden.");
   TEST_ASSERT_EQUAL(1, (int)e.edits.size());
   TEST_ASSERT_EQUAL(1, (int)e.frame);
   TEST_ASSERT_EQUAL(0, (int)e.unread);
-  // Anywhere but first, or written otherwise, it is not the summary's text.
-  TEST_ASSERT_FALSE(tx::parseSummary(before + "Covers r4 to r56\n", again).ok());
-  TEST_ASSERT_FALSE(tx::parseSummary("Covers r4 to r56 (Sun 6 Dec 2026 18:55)\n" + before, again).ok());
+  // Anywhere but last, or written otherwise, it is not the summary's text.
+  TEST_ASSERT_FALSE(tx::parseSummary("Covers r4 to r56\n" + before, again).ok());
+  TEST_ASSERT_FALSE(tx::parseSummary(before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55)\n", again).ok());
 }
 
 void test_a_frame_line_is_no_change_and_never_a_line() {

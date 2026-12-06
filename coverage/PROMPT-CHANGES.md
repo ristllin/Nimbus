@@ -2043,3 +2043,22 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z51
 - prd: section 8 (rail 8, the truth check), ruling 140 item 5, AGENTS.md rule 9
 - why: fix verification (analysis-2026-11-29/fix-verify-result.json, confirmed claim 12): "Note: only this was done this turn: ..." was false whenever a read (a search, a file read) ran in the same turn, since the list leaves reads out. texts.h device_notes kOnlyDone becomes "only this was changed, sent or started this turn: " (+20 B), true for every landed kind (a file or memory change, a reminder, a send, an agent start, a device change) with reads present; "Note: nothing was saved this turn." is unchanged. 2,164 of the 2,240 B ceiling. Red scenario: test_plain_chat_binding test_z51_the_line_stays_true_when_a_read_ran_too.
+### PC-0560: a summary states what it covers, by id and time, so the first message after it is not read as the conversation's first (engine 2)
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3070 -> 3063
+- sha8: 4cf4e69f -> ea1ffeeb
+- lane: E2-Z59
+- prd: section 3 (compaction, the cumulative summary), ruling 141 item 3, AGENTS.md rule 9
+- why: board session twelve part D (suite/board-12/RESULT.md): after /compact, "What was the first thing I asked you today?" was answered twice with turn 15's question. The offline repro (lanes/E2-Z59/evidence/offline-base) shows why: /compact summarized turns 1 to 14 and kept the newest six owner turns verbatim; the summary item said only "Summary of the earlier conversation:" and lines sorted by kind, with no turn, id or time, so the oldest stamped message the head read (turn 15, 19:09) was taken for the first. The device now writes the summary's span as its last line, tx::digest_text kCovers and kTo: "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08)", the first person message and the last item it took in, with their times (the end's date only when it differs); it moves on with each update, keeps its start, and a summary from before it states none. View reads those ids back (PC-0561). Paid for in the same class: kDigests "Summary of the earlier conversation:" (36 B) becomes "Summary of earlier turns:" (25 B), and kOlderDays loses "and your notes" and names view: "Earlier turns appear as one summary; view or search finds their exact words." (83 -> 76 B). +11 B new, -18 B reworded: 3,063 of 3,072 B (ceiling unchanged). Red scenarios: test_plain_chat_binding test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the_card and _on_flash (red at 33ba83cbc: "the summary names what it covers"); refloop scenario first-question-after-compact (gpt-6-luna, rb-main 33ba83cbc: 2 of 3 right).
+
+### PC-0561: view's description says ids count up in time order (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 11439 -> 11467
+- sha8: d6f76ae5 -> d8b19142
+- lane: E2-Z59
+- prd: section 4 (tools 7 and 9, search and view), ruling 141 item 3, AGENTS.md rule 9
+- why: after /clear, the closed conversation is stored whole, but nothing the head read said where it starts: search answers newest first (its first hit for "first" was the conversation's own wrong answer), and view r1 opened the new conversation's first item. A fact about the ids, no order: view's description reads "r... (message or result; ids count up in time order)". With the summary's span (PC-0560) the start of a compacted or closed conversation is read by id, oldest first (c<n>r<q> for a closed one, as search labels its hits). +28 B: 11,467 of 12,288 B. Red scenario: as PC-0560.

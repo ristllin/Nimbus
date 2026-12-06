@@ -941,7 +941,6 @@ namespace {
 // encodeSummary without its size cap (fitSummary measures with it).
 Status encodeLines(const Summary& s, std::string& out) {
   out.clear();
-  if (s.span.from && s.span.thru) out = spanLine(s.span) + "\n";   // E2-Z59: what it covers, first
   std::set<uint32_t> ids;
   int section = -1;
   for (const SummaryLine& l : s.lines) {
@@ -953,6 +952,8 @@ Status encodeLines(const Summary& s, std::string& out) {
   }
   if (s.archived) out += std::string(digest_text::kArchived) + "\n";
   if (s.lines.empty() && !s.archived) out += std::string(digest_text::kNothingYet) + "\n";
+  // E2-Z59: what it covers, last, next to the messages that follow it (a compaction changes the summary at its end).
+  if (s.span.from && s.span.thru) out += spanLine(s.span) + "\n";
   return Status::success();
 }
 }  // namespace
@@ -971,8 +972,6 @@ namespace {
 // One stored line into `out`: a title moves `section` on, a device line sets its flag, an id line is a
 // line of the section in force. False for anything encodeSummary does not write.
 bool readStoredLine(const std::string& line, int& section, Summary& out) {
-  if (section < 0 && !out.span.from && out.lines.empty() && !out.archived && coversLine(line))
-    return readSpan(line, out.span);   // E2-Z59: only as the first line
   for (size_t i = (size_t)(section + 1); i < kSummarySections; ++i)
     if (line == kTitles[i]) return section = (int)i, true;
   if (line == digest_text::kNothingYet) return true;
@@ -992,7 +991,15 @@ static Status parseSummaryBody(const std::string& text, Summary& out) {
   out = Summary{};
   if (!validSummaryText(text)) return Status::fail(Err::InvalidArgument, "tx::parseSummary");
   int section = -1;
-  for (size_t at = 0, nl; (nl = text.find('\n', at)) != std::string::npos; at = nl + 1)
+  // E2-Z59: the span line, only as the last line.
+  size_t end = text.size();
+  const size_t lastAt = text.rfind('\n', text.size() - 2) == std::string::npos ? 0 : text.rfind('\n', text.size() - 2) + 1;
+  const std::string last = text.substr(lastAt, text.size() - 1 - lastAt);
+  if (coversLine(last)) {
+    if (!readSpan(last, out.span)) return out = Summary{}, Status::fail(Err::InvalidArgument, "tx::parseSummary");
+    end = lastAt;
+  }
+  for (size_t at = 0, nl; at < end && (nl = text.find('\n', at)) != std::string::npos; at = nl + 1)
     if (!readStoredLine(text.substr(at, nl - at), section, out))
       return out = Summary{}, Status::fail(Err::InvalidArgument, "tx::parseSummary");
   std::string again;

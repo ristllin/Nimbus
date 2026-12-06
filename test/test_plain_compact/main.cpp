@@ -3007,7 +3007,8 @@ void test_a_title_alone_is_nothing_to_change_at_the_second_compaction() {
     for (int d = 0; d < 4; ++d) c.day(-30 + d, 10, 3000, "a" + std::to_string(d));
     TEST_ASSERT_EQUAL(plain::CompactStep::Stored, compactNow(c));
     std::string before;
-    TEST_ASSERT_TRUE(tx::encodeSummary(summaryOf(c), before).ok());
+    tx::Summary first = summaryOf(c);
+    TEST_ASSERT_TRUE(tx::encodeSummary(first, before).ok());
     const uint64_t thru = c.head.thru;
     for (int d = 0; d < 4; ++d) c.day(-20 + d, 10, 3000, "b" + std::to_string(d));
     const size_t sent = c.model.requests().size();
@@ -3016,13 +3017,24 @@ void test_a_title_alone_is_nothing_to_change_at_the_second_compaction() {
     for (size_t k = sent; k < c.model.requests().size(); ++k)   // every slice's answer taken at its first request
       TEST_ASSERT_TRUE_MESSAGE(c.model.requests()[k].answerSchema, "a second try in lines: the answer was not taken");
     TEST_ASSERT_TRUE(c.head.thru > thru);
-    std::string after;
-    TEST_ASSERT_TRUE(tx::encodeSummary(summaryOf(c), after).ok());
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(before.c_str(), after.c_str(), "nothing to change: the summary byte for byte");
+    // Nothing to change: every line byte for byte; only the device's span line (E2-Z59) moves on to the new thru.
+    tx::Summary second = summaryOf(c);
+    TEST_ASSERT_EQUAL(first.span.from, second.span.from);
+    TEST_ASSERT_EQUAL(c.head.thru, second.span.thru);
+    first.span = second.span = tx::SummarySpan{};
+    std::string lines0, after;
+    TEST_ASSERT_TRUE(tx::encodeSummary(first, lines0).ok());
+    TEST_ASSERT_TRUE(tx::encodeSummary(second, after).ok());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(lines0.c_str(), after.c_str(), "nothing to change: the summary byte for byte");
     // The second request carried the summary so far ahead of the prompt; the first had only the prompt.
     TEST_ASSERT_EQUAL(1, (int)blocks[0].size());
     TEST_ASSERT_EQUAL(2, (int)blocks[1].size());
-    TEST_ASSERT_EQUAL_STRING(before.c_str(), blocks[1][0].c_str());
+    tx::Summary sofar;   // its lines as the first compaction left them (its span line moves with each slice)
+    TEST_ASSERT_TRUE(tx::parseSummary(blocks[1][0], sofar).ok());
+    sofar.span = tx::SummarySpan{};
+    std::string sofarLines;
+    TEST_ASSERT_TRUE(tx::encodeSummary(sofar, sofarLines).ok());
+    TEST_ASSERT_EQUAL_STRING(lines0.c_str(), sofarLines.c_str());
     TEST_ASSERT_EQUAL_STRING(plain::texts::summarizer::kPrompt, blocks[1][1].c_str());
     expectCovered(c, answer);
   }

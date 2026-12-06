@@ -81,7 +81,7 @@ inline constexpr char kOpen[] = "Open items:";
 inline constexpr char kFiles[] = "Files changed:";
 inline constexpr char kArchived[] = "Older lines of this summary were archived; search finds what was said.";
 inline constexpr char kNothingYet[] = "Nothing to keep yet.";
-// Lane E2-Z59 (PC-0560): the summary's first line states what it covers, the first and the last item of the
+// Lane E2-Z59 (PC-0560): the summary's last line states what it covers, the first and the last item of the
 // conversation it took in (their ids and times), so the first message after it is never read as the first of the
 // conversation: "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08)" (the end's date only when it differs).
 inline constexpr char kCovers[] = "Covers ";
@@ -109,7 +109,6 @@ uint32_t blockCapFor(Profile profile);
 // It is stored as an s item like a day digest; its text is several lines and always ends with '\n'
 // (a day digest is one clean line and never does), so the two are told apart by the text alone:
 //
-//   Covers r4 to r56 (Tue 17 Nov 2026 09:02 to 13:40)
 //   Facts and standing preferences:
 //   F1 <one line>
 //   Decisions:
@@ -121,6 +120,7 @@ uint32_t blockCapFor(Profile profile);
 //   Files changed:
 //   P5 notes/boat.md (Tue 17 Nov 2026 13:02)
 //   Older lines of this summary were archived; search finds what was said.
+//   Covers r4 to r56 (Tue 17 Nov 2026 09:02 to 13:40)
 //
 // A section with no line is left out; an empty summary is kNothingYet. Ids are a letter (the section)
 // and a number unique in the summary. A compaction UPDATES it: the summarizer answers changes only
@@ -151,7 +151,7 @@ struct SummarySpan {
   std::string fromWhen, thruWhen;
 };
 struct Summary {
-  SummarySpan span;                 // the first line when stated (kCovers)
+  SummarySpan span;                 // the last line when stated (kCovers)
   std::vector<SummaryLine> lines;   // section order; oldest first inside a section
   bool archived = false;            // some line has left for the archive
   uint32_t nextId() const;          // one more than the highest id (1 when empty)

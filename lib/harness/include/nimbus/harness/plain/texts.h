@@ -71,7 +71,7 @@ inline constexpr char kOneQuestion[] = "Ask at most one question, and only when 
 // three shorter lines below (kStubs, kRecall, files_admin's words; PC-0515).
 inline constexpr char kNoPlumbing[] = "No internal plumbing in a reply (ids, file paths, tool steps): plain words.";
 inline constexpr char kStubs[] = "Long results from earlier turns show as stubs; view brings one back.";
-// E2-Z59 (PC-0560): view reads a summarized turn back by the ids the summary's first line names (digest.h kCovers);
+// E2-Z59 (PC-0560): view reads a summarized turn back by the ids the summary's last line names (digest.h kCovers);
 // "and your notes" left (kRecall and search's own description name the notes).
 inline constexpr char kOlderDays[] = "Earlier turns appear as one summary; view or search finds their exact words.";
 inline constexpr char kDeviceLines[] = "A line starting [device] is written by the device, not a person.";
