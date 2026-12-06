@@ -12,7 +12,7 @@ import threading
 
 import pytest
 
-from tests.hil.device import Device
+from device import Device
 
 pytestmark = pytest.mark.host
 
@@ -72,3 +72,14 @@ def test_no_pong_ends_at_the_deadline():
     assert not hung, "wait_console_ready did not stop at its deadline"
     assert ok is False
     assert d._pushback == ["only noise"]
+
+
+def test_hil_tests_import_the_kit_as_the_conftest_puts_it_on_the_path():
+    """Lane E2-Z58 item 4: `from tests.hil.device` stopped the collection of tests/hil when pytest ran from
+    tests/hil; every test imports the kit as `device` (conftest.py puts tests/hil on sys.path)."""
+    import pathlib
+
+    here = pathlib.Path(__file__).resolve().parent
+    bad = [p.name for p in here.glob("*.py") if "from tests.hil" in p.read_text() and p.name != pathlib.Path(__file__).name]
+    own = [line for line in pathlib.Path(__file__).read_text().splitlines() if line.startswith("from tests.hil")]
+    assert bad == [] and own == []
