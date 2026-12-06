@@ -238,8 +238,8 @@ bool earlierRef(const TurnCtx& t, const std::string& s, char sep, uint32_t& g, s
 // engine's rows are of a cleared conversation too), then its excerpt, framed when outside content.
 std::string hitLine(const tx::SearchHit& h, const std::string& when, bool afterClear) {
   // E2-Z59: a closed conversation's summary shows its span line's ids with that conversation's prefix ("c0r1").
-  const bool closedSummary = h.source == tx::HitSource::Summary && h.id[0] == 'c' && h.id.rfind('r') != std::string::npos;
-  const std::string text = closedSummary ? tx::spanIdsPrefixed(h.excerpt, h.id.substr(0, h.id.rfind('r'))) : h.excerpt;
+  const size_t r = h.source == tx::HitSource::Summary && h.id[0] == 'c' ? h.id.rfind('r') : std::string::npos;
+  const std::string text = r != std::string::npos ? tx::spanIdsPrefixed(h.excerpt, h.id.substr(0, r)) : h.excerpt;
   const std::string ex = (h.cutBefore ? R::kCutMark : "") + text + (h.cutAfter ? R::kCutMark : "");
   const bool old = h.source == tx::HitSource::OldPerson || h.source == tx::HitSource::OldAssistant;
   return label(h.id, when, h.source, h.tool, h.outside, h.id[0] == 'c' || (old && afterClear)) + ": " +
@@ -544,11 +544,6 @@ ToolOutput HistoryTools::view(const ToolCall&, const TurnCtx& turn, JsonObjectCo
 }
 
 namespace {
-// E2-Z59: why an id opens nothing: its segment left the tier (flash eviction), else not in this conversation.
-const char* notFoundLine(tx::TxFiles& files, const std::string& chatKey, uint64_t q) {
-  bool left = false;
-  return tx::itemLeft(files, chatKey, q, left).ok() && left ? R::kViewLeft : R::kViewNoItem;
-}
 // E2-Z59: a closed conversation's summary shows its span line's ids with that conversation's prefix.
 std::string closedSummaryText(const tx::Item& it, const std::string& body, const std::string& cleared) {
   return !cleared.empty() && it.kind == tx::ItemKind::Digest ? tx::spanIdsPrefixed(body, cleared) : body;
@@ -559,8 +554,9 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
                                   const std::string& cleared) {
   tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
   tx::Item it;
-  tx::Status st = q ? tx::findItem(files, turn.chatKey, q, it) : tx::Status::fail(tx::Err::NotFound, "view");
-  if (st.err == tx::Err::NotFound || (st.ok() && !opensAsText(it.kind))) return fail(notFoundLine(files, turn.chatKey, q));
+  bool left = false;   // E2-Z59: its segment left the tier (flash eviction): a true line, not "not in this conversation"
+  tx::Status st = q ? tx::findItem(files, turn.chatKey, q, it, &left) : tx::Status::fail(tx::Err::NotFound, "view");
+  if (st.err == tx::Err::NotFound || (st.ok() && !opensAsText(it.kind))) return fail(left && !st.ok() ? R::kViewLeft : R::kViewNoItem);
   std::string body;
   size_t total = 0;
   if (st.ok()) st = tx::itemText(files, turn.chatKey, it, tx::TextPage{offset, limit}, body, total);

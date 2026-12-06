@@ -1041,13 +1041,14 @@ bool carriesPhoto(const Line& ln, const std::string& quoted, const std::string& 
 
 }  // namespace
 
-Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out) {
+Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, bool* left) {
   if (!chatKeyOk(chatKey) || q == 0) return Status::fail(Err::InvalidArgument, "tx::findItem");
   std::vector<uint32_t> segs;
   size_t pick = 0;
   Status st = segmentsOf(files, chatKey, segs);
   if (st.ok()) st = segmentOf(files, chatKey, segs, q, pick);
   if (!st.ok()) return st;
+  if (left) *left = pick == segs.size() && !segs.empty() && segs.front() > 1;   // the first segment is 1
   bool found = false;
   for (size_t i = pick; i < segs.size() && !found && st.ok(); ++i) {
     std::string path;
@@ -1061,19 +1062,6 @@ Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& ou
   }
   if (!st.ok()) return st;
   return found ? Status::success() : Status::fail(Err::NotFound, "tx::findItem");
-}
-
-Status itemLeft(TxFiles& files, const std::string& chatKey, uint64_t q, bool& left) {
-  left = false;
-  std::vector<uint32_t> segs;
-  Status st = segmentsOf(files, chatKey, segs);
-  if (!st.ok() || segs.empty() || segs.front() <= 1 || q == 0) return st;   // the first segment is 1
-  std::string path;
-  uint64_t first = 0;
-  if (!segmentPath(chatKey, segs.front(), path).ok()) return Status::fail(Err::InvalidArgument, "tx::itemLeft");
-  if (!(st = firstQ(files, path, first)).ok()) return st;
-  left = first && q < first;
-  return Status::success();
 }
 
 Status itemText(TxFiles& files, const std::string& chatKey, const Item& it, const TextPage& page, std::string& out,

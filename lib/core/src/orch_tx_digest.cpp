@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <initializer_list>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -841,34 +840,32 @@ std::string spanLine(const SummarySpan& sp, const std::string& pre = std::string
 }
 // The span line's fields, read loosely: parseSummary then requires the text to encode back byte for byte, so
 // anything spanLine does not write is refused there.
-bool readSpanLine(const std::string& line, SummarySpan& sp) {
+// `line` ends at its '\n' or at the text's end.
+bool readSpanLine(const char* line, SummarySpan& sp) {
   using namespace digest_text;
-  const size_t to = std::strlen(kTo);
+  if (std::strncmp(line, kCovers, std::strlen(kCovers)) != 0 || line[std::strlen(kCovers)] != 'r') return false;
+  const char* p = line + std::strlen(kCovers) + 1;   // after "Covers r"
   char* end = nullptr;
-  sp.from = std::strtoull(line.c_str() + std::strlen(kCovers) + 1, &end, 10);
-  size_t at = (size_t)(end - line.c_str());
-  if (!sp.from || line.compare(at, to + 1, std::string(kTo) + "r") != 0) return false;
-  sp.thru = std::strtoull(line.c_str() + at + to + 1, &end, 10);
-  at = (size_t)(end - line.c_str());
-  const size_t shut = line.find(kWhenClose, at);
-  if (line.compare(at, 2, kWhenOpen) == 0 && shut != std::string::npos) {
-    sp.when = line.substr(at + 2, shut - at - 2);
-    at = shut + 1;
+  sp.from = std::strtoull(p, &end, 10);
+  if (!sp.from || std::strncmp(end, " to r", 5) != 0) return false;
+  sp.thru = std::strtoull(end + 5, &end, 10);
+  if (end[0] == ' ' && end[1] == '(') {
+    const char* shut = std::strchr(end, ')');
+    if (!shut) return false;
+    sp.when.assign(end + 2, (size_t)(shut - end - 2));
+    end = const_cast<char*>(shut + 1);
   }
-  if (line.compare(at, 3, std::string(kOpening) + "r") == 0) {
-    sp.person = std::strtoull(line.c_str() + at + 3, &end, 10);
-    const size_t words = (size_t)(end - line.c_str());
-    if (line.compare(words, std::strlen(kPerson), kPerson) == 0) sp.opening = line.substr(words + std::strlen(kPerson));
+  if (std::strncmp(end, "; r", 3) == 0) {
+    sp.person = std::strtoull(end + 3, &end, 10);
+    if (std::strncmp(end, kPerson, std::strlen(kPerson)) == 0) sp.opening = end + std::strlen(kPerson);
+    if (!sp.opening.empty() && sp.opening.back() == '\n') sp.opening.pop_back();
   }
   return sp.thru > 0;
 }
 // A line that starts as the span line does, in any case (a summarizer that repeats it).
 bool coversLine(const std::string& line);
 // The summary text's last line, from `at`, read as the span line when it is one.
-bool spanAt(const std::string& text, size_t at, SummarySpan& sp) {
-  const std::string last = text.substr(at, text.size() - 1 - at);
-  return coversLine(last) && readSpanLine(last, sp);
-}
+bool spanAt(const std::string& text, size_t at, SummarySpan& sp) { return readSpanLine(text.c_str() + at, sp); }
 // A line that starts as the span line does, in any case (a summarizer that repeats it).
 bool coversLine(const std::string& line) {
   const size_t n = std::strlen(digest_text::kCovers);
@@ -1155,17 +1152,6 @@ std::string openingWords(const std::string& words, const char* mark) {
   while (!t.empty() && t.back() == ' ') t.pop_back();
   return t + mark;
 }
-// "r<digits>" at `at` of `s`, ending at `end`, which is the end of `s` or one of `after` (a fragment's id).
-bool idThen(const std::string& s, size_t at, std::initializer_list<const char*> after) {
-  size_t end = at + 1;
-  if (at >= s.size() || s[at] != 'r') return false;
-  while (end < s.size() && std::isdigit((unsigned char)s[end])) ++end;
-  if (end == at + 1) return false;
-  if (end == s.size()) return true;
-  for (const char* a : after)
-    if (s.compare(end, std::strlen(a), a) == 0) return true;
-  return false;
-}
 }  // namespace
 
 void noteSummarySpan(Summary& s, const SpanUpdate& u) {
@@ -1187,41 +1173,22 @@ void noteSummarySpan(Summary& s, const SpanUpdate& u) {
 
 size_t summarySpanBytes(const Summary& s) { return s.span.from && s.span.thru ? spanLine(s.span).size() + 1 : 0; }
 
-namespace {
-// The whole span line at `at` of `text`, written back with `pre` on its ids; false when it is not one whole line.
-bool wholeSpanPrefixed(const std::string& text, size_t at, const std::string& pre, std::string& out) {
-  const size_t nl = text.find('\n', at);
-  const std::string line = text.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
-  SummarySpan sp;
-  if (!coversLine(line) || !readSpanLine(line, sp) || spanLine(sp) != line) return false;
-  out = text.substr(0, at) + spanLine(sp, pre) + (nl == std::string::npos ? std::string() : text.substr(nl));
-  return true;
-}
-// A part of the line (an excerpt or a page cut inside it): each id the part shows, found by the device's own pieces.
-std::string partSpanPrefixed(const std::string& text, size_t at, const std::string& pre) {
-  using namespace digest_text;
-  const std::string open = std::string(kOpening) + "r";
-  std::vector<size_t> ids;   // where an id's 'r' is, rising
-  const size_t words = text.find(kPerson);
-  const size_t personAt = words == std::string::npos ? std::string::npos : text.rfind(open, words);
-  const size_t limit = personAt == std::string::npos ? text.size() : personAt;
-  if (at != std::string::npos && idThen(text, at + std::strlen(kCovers), {kTo})) ids.push_back(at + std::strlen(kCovers));
-  const size_t thruAt = text.rfind(std::string(kTo) + "r", limit);
-  if (thruAt != std::string::npos && idThen(text, thruAt + std::strlen(kTo), {kWhenOpen, kOpening}))
-    ids.push_back(thruAt + std::strlen(kTo));
-  if (personAt != std::string::npos && idThen(text, personAt + 2, {kPerson})) ids.push_back(personAt + 2);
-  std::string out = text;
-  for (size_t i = ids.size(); i-- > 0;) out.insert(ids[i], pre);
-  return out;
-}
-}  // namespace
-
 std::string spanIdsPrefixed(const std::string& text, const std::string& pre) {
-  if (pre.empty()) return text;
-  const size_t at = text.rfind(digest_text::kCovers);
-  std::string whole;
-  if (at != std::string::npos && wholeSpanPrefixed(text, at, pre, whole)) return whole;
-  return partSpanPrefixed(text, at, pre);
+  using namespace digest_text;
+  // The span line's part the text shows: from kCovers (or the text's start, when it opens inside the line and
+  // shows the person's id) to the end of the person's id (or the text's end). In it only the ids are "r<digits>"
+  // words (the times are day names and numbers); the person's words after kPerson are never touched.
+  const size_t covers = text.rfind(kCovers);
+  const size_t words = text.find(kPerson, covers == std::string::npos ? 0 : covers);
+  if (pre.empty() || (covers == std::string::npos && words == std::string::npos)) return text;
+  const size_t from = covers == std::string::npos ? 0 : covers, to = words == std::string::npos ? text.size() : words;
+  std::string out = text.substr(0, from);
+  for (size_t i = from; i < to; ++i) {
+    const bool word = text[i] == 'r' && (i == 0 || text[i - 1] == ' ') && i + 1 < to && std::isdigit((unsigned char)text[i + 1]);
+    if (word) out += pre;
+    out += text[i];
+  }
+  return out + text.substr(to);
 }
 
 Status fitSummary(Summary& s, size_t capBytes, std::vector<SummaryLine>& left) {
