@@ -20,6 +20,7 @@ struct FakeCard {
   bool gone = false;
   bool initWorks = true;
   bool writeFails = false;
+  uint32_t initMs = 3;   // a hand init's time (455: at its bounds, the watchdog sums)
   int reads = 0, writes = 0, inits = 0;
   bool read() {
     reads++;
@@ -39,7 +40,7 @@ struct FakeCard {
   }
   bool init() {
     inits++;
-    g_now += 3;
+    g_now += initMs;
     if (!initWorks || gone) return false;
     wedge.handInit();
     return true;
@@ -63,10 +64,8 @@ void tearDown() {}
 static bool readCall() {
   bool result = false;
   auto op = [&] {
-    bool recovered = false;
     result = card::readThrough(g_rec, [] { return g_card.read(); }, [] { return g_card.init(); }, card::usable(),
-                               recovered, g_initAllowed);
-    if (recovered) card::markRecovered();
+                               g_initAllowed);
     return result;
   };
   const bool ran = card::gate([](void* c) { return (*static_cast<decltype(op)*>(c))(); }, &op, fakeNow, fakeSleep);
@@ -90,13 +89,15 @@ static void bootPattern() {
 }
 
 // The wedged card: the first read after the write fails, the hand init and the retry pass, recovery is on, every
-// later write is followed by an init, the latch never closes and the slow first read is not counted against it.
+// later write is followed by an init. Round four: the turn-on read is noted with its real time, one slow failure, and
+// the latch stays OPEN (the next quick calls reset the count; the window holds one failure): the board's boots.
 void test_a_wedged_card_is_recovered_once_and_then_after_every_write() {
   g_card.wedge.set(true);
   bootPattern();
   TEST_ASSERT_TRUE(readCall());             // failed, init, retried: passes
-  // Over 1,000 ms (the failed try), yet no failure: the latch notes the recovered call as a quick success.
-  TEST_ASSERT_EQUAL_UINT8(0, card::snapshot().fails());
+  // Over 1,000 ms (the failed try): one slow failure, the latch open.
+  TEST_ASSERT_EQUAL_UINT8(1, card::snapshot().fails());
+  TEST_ASSERT_TRUE(card::usable());
   TEST_ASSERT_TRUE(g_rec.on());
   TEST_ASSERT_EQUAL_UINT32(1, g_rec.retries());
   TEST_ASSERT_TRUE(g_rec.noticeDue());
@@ -305,6 +306,30 @@ void test_an_mmc_card_never_sees_a_hand_init() {
   TEST_ASSERT_FALSE(g_rec.on());
 }
 
+// Round four: every recovered read is noted with its real time. The turn-on read, then two cycles of an init after a
+// write that fails and a read recovered by the init and retry: three slow failures inside 10 s, the latch closes at
+// the third. With every hand init at its bounds (455 ms) the whole pass stays under the 8 s task watchdog.
+void test_the_turn_on_read_and_two_recovered_cycles_close_the_latch_under_the_watchdog() {
+  g_card.wedge.set(true);
+  bootPattern();
+  g_card.initMs = 455;
+  const uint32_t t0 = g_now;
+  TEST_ASSERT_TRUE(readCall());   // the turn-on: 1,500 + 455 + 2
+  TEST_ASSERT_TRUE(g_rec.on());
+  TEST_ASSERT_TRUE(card::usable());
+  for (int i = 0; i < 2; i++) {
+    g_card.initWorks = false;
+    TEST_ASSERT_TRUE(writeCall());   // 3 + 455, the init fails: the card stays wedged
+    g_card.initWorks = true;
+    const bool ok = readCall();      // 1,500 + 455 + 2: recovered, a slow failure
+    TEST_ASSERT_TRUE(ok);
+  }
+  TEST_ASSERT_FALSE(card::usable());
+  TEST_ASSERT_EQUAL_UINT32(1, card::closures());
+  TEST_ASSERT_EQUAL_UINT32(1957 + 2 * (458 + 1957), g_now - t0);   // 6,787 ms
+  TEST_ASSERT_TRUE(g_now - t0 < 8000);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_wedged_card_is_recovered_once_and_then_after_every_write);
@@ -319,5 +344,6 @@ int main(int, char**) {
   RUN_TEST(test_a_failed_attempt_disarms_recovery_for_the_boot);
   RUN_TEST(test_an_mmc_card_never_sees_a_hand_init);
   RUN_TEST(test_an_owed_init_survives_a_failed_write);
+  RUN_TEST(test_the_turn_on_read_and_two_recovered_cycles_close_the_latch_under_the_watchdog);
   return UNITY_END();
 }

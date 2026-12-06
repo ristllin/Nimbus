@@ -15,9 +15,9 @@
 //     failed; a failed write since keeps it owed), while the latch is open: run the hand init now and retry that
 //     read ONCE (also while recovery is already on);
 //   - both passed: recovery is ON until the restart, and from then every write that returned OK is followed by a
-//     hand init (the card never sees a read in the wedged state again); the owner's notice only the first time; only
-//     the retry that turns recovery on is noted by the latch as a quick call, later recovered reads with their real
-//     time, so the latch's rules bound repeats;
+//     hand init (the card never sees a read in the wedged state again); the owner's notice only the first time; the
+//     latch notes every recovered read with its real time (a slow call), so its rules bound repeats and a card that
+//     needs recovery is never hidden from it;
 //   - either failed: the read path is DISARMED for the rest of the boot (no more read-path inits or retries), and
 //     the latch counts the failures as before the lane; an ON recovery keeps its init after every OK write;
 //   - a card the driver does not know as SD or SDHC (MMC, or released): no hand init at all (initAllowed false);
@@ -85,21 +85,17 @@ class Recovery {
 };
 
 // One read call's whole path: the read; on a failure recovery takes, the hand init and one retry. Returns the call's
-// result; recovered: this retry passed and turned recovery ON (the latch then notes the call as a quick success:
-// markRecovered()); a read recovered while recovery was already on is noted with its real time.
+// result; the latch notes the whole call with its real time.
 template <class Read, class Init>
-bool readThrough(Recovery& r, Read read, Init init, bool latchOpen, bool& recovered, bool initAllowed = true) {
-  recovered = false;
+bool readThrough(Recovery& r, Read read, Init init, bool latchOpen, bool initAllowed = true) {
   if (read()) {
     r.readOk();
     return true;
   }
   if (!r.readFailed(latchOpen, initAllowed)) return false;
-  const bool wasOn = r.on();
   const bool initOk = init();
   const bool ok = initOk && read();
   r.retried(initOk, ok);
-  recovered = ok && !wasOn;
   return ok;
 }
 

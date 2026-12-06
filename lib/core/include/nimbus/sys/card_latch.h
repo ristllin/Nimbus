@@ -122,11 +122,6 @@ using Op = bool (*)(void* ctx);   // one call on the bus; true when it succeeded
 // (the op did not run). The latch lock is never held while op runs.
 bool gate(Op op, void* ctx, Clock now, Sleep sleep);
 
-// E2-Z57: the op of the gate call running on this task failed once and passed after the card recovery's hand init and
-// one retry (nimbus/sys/card_recovery.h). Its time is the wedged read's, not the card's answer time, so the latch notes
-// the call as a quick success. Called from inside the op; it applies to that one call only.
-void markRecovered();
-
 bool usable();
 bool heldUntilRestart();
 uint32_t closures();

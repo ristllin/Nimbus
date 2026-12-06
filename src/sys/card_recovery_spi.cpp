@@ -177,7 +177,6 @@ bool read(Call callFn, void* ctx, bool latchOpen) {
   auto call = [&] { return callFn(ctx); };
 #if defined(NIMBUS_CARD_RECOVERY)
   std::lock_guard<std::mutex> lk(s_mx);
-  bool recovered = false;
 #if defined(NIMBUS_TEST)
   loadWedge();
   auto seamCall = [&] {
@@ -187,11 +186,10 @@ bool read(Call callFn, void* ctx, bool latchOpen) {
     }
     return call();
   };
-  const bool ok = nimbus::card::readThrough(s_rec, seamCall, handInit, latchOpen, recovered, cardIsSd());
+  const bool ok = nimbus::card::readThrough(s_rec, seamCall, handInit, latchOpen, cardIsSd());
 #else
-  const bool ok = nimbus::card::readThrough(s_rec, call, handInit, latchOpen, recovered, cardIsSd());
+  const bool ok = nimbus::card::readThrough(s_rec, call, handInit, latchOpen, cardIsSd());
 #endif
-  if (recovered) nimbus::card::markRecovered();
   return ok;
 #else
   (void)latchOpen;
