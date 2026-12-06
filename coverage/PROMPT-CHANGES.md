@@ -2062,3 +2062,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z59
 - prd: section 4 (tools 7 and 9, search and view), ruling 141 item 3, AGENTS.md rule 9
 - why: after /clear, the closed conversation is stored whole, but nothing the head read said where it starts: search answers newest first (its first hit for "first" was the conversation's own wrong answer), and view r1 opened the new conversation's first item. A fact about the ids, no order: view's description reads "r... (message or result; ids count up in time order)". With the summary's span (PC-0560) the start of a compacted or closed conversation is read by id, oldest first (c<n>r<q> for a closed one, as search labels its hits). +28 B: 11,467 of 12,288 B. Red scenario: as PC-0560.
+
+### PC-0562: the summarizer keeps how the conversation began (engine 2)
+- catalog: e2
+- class: summarizer
+- kind: build
+- bytes: 1021 -> 1024
+- sha8: a9622cfe -> ed5d96c9
+- lane: E2-Z59
+- prd: section 3 (compaction, the cumulative summary), ruling 141 item 3, AGENTS.md rule 9
+- why: the summary's lines are sorted by kind (facts, decisions, quantities, open items), not by time, and the summarizer was told nothing about the order of what happened; in the first real-model check of PC-0560 (gpt-6-luna, lanes/E2-Z59/evidence/real/tip rep1) luna's summary of eight turns kept "The person prefers short answers" and "is planning meals for the week" with no sign that this was how the day began, and the head named the first verbatim message again. One clause in +F: "+F a fact, standing preference or how the conversation began". Paid for by shorter wording of the same instructions in the class: "Its lines come first, with ids such as F2; then the conversation since." (was "each with an id such as F2; the conversation since follows."), "=Q2 and the new text if it changed" (was "when it changed"), and kSince "Since the summary:" (was "Conversation since the summary:"). 1,024 of 1,024 B (ceiling unchanged). Red scenario: test_plain_compact test_e2z59_the_summarizer_keeps_the_start_and_the_summary_states_its_span; refloop first-question-after-compact.
