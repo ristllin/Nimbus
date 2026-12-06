@@ -60,6 +60,7 @@
 #include <esp_sntp.h>                  // CLOCK - the SNTP sync callback that holds the skew
 #include "nimbus/clock_skew.h"         // CLOCK - parse, cap, next local HH:MM (host-tested)
 #include <nvs.h>                       // NVSFILL - raw scratch-namespace writes (bypass the reserve)
+#include "sys/card_diag.h"           // E2-Z57: CARDRING?, CARDRAW, CARDFS?, CARDINIT, CARDSPIRESET, RTCCLEAR
 #include "nimbus/tg_updates.h"         // TGINJECT - parse a raw getUpdates page (host-tested)
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: HISTV2, TOOLS?, AIDREAD (tools/engine/guard_files.txt)
 #include "nimbus/harness/turn_inbox.h"  // HISTV2 - the turn-structured history switch
@@ -2088,6 +2089,8 @@ void dispatch(String line) {
     else Serial.println("OTASIM arm <slot>|crash|clear");
     return;
   }
+  if (line.startsWith("CARD") && nimbus::carddiag::handle(line)) return;   // E2-Z57: the card's diagnostics
+  if (line == "RTCCLEAR" && nimbus::carddiag::handle(line)) return;
   if (line == "CARD?") {
     // E2-Z10: the card fault latch - state, consecutive failures, closures this boot.
     const nimbus::card::CardLatch l = nimbus::card::snapshot();

@@ -209,7 +209,8 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
                "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);",
                "if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);"});
   pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();"});
-  TEST_ASSERT_TRUE(has(readFile("lib/core/include/nimbus/sd_recovery.h"), "Reseat or replace the card, then restart"));
+  // E2-Z57 (PC-0557): off and on first, then reseat or replace; what was kept still goes to the card.
+  TEST_ASSERT_TRUE(has(readFile("lib/core/include/nimbus/sd_recovery.h"), "reseat or replace it. What was kept goes to the card"));
   pins("src/agent/notes_device.cpp", {"static bool onFlash(const std::string& person) { return isOwner(person) || txdev::flashThisBoot(); }",
                                       "agent::plain::mergeNotes(onCard, fresh)"});
   pins("src/agent/history_tools_device.cpp", {"d.files = txdev::flashThisBoot() ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
@@ -335,6 +336,15 @@ void test_z32_connectors_to_add_are_bound() {
   pins("nimbusd/src/engine2_host.h", {"d.connectorsToAdd = o_.connectorsToAdd;"});
 }
 
+// E2-Z57 (PC-0556): the health page's line for a card held from boot names what brings it back (off and on), not a
+// restart alone (a restart did not, in two bench sessions).
+void test_e2z57_the_health_line_names_the_power_cycle() {
+  const std::string src = readFile("src/agent/health.cpp");
+  TEST_ASSERT_FALSE(src.empty());
+  TEST_ASSERT_FALSE_MESSAGE(has(src, "memory runs on flash until a restart"), "the old line");
+  TEST_ASSERT_TRUE(has(src, "if a restart does not bring it back, turn Nimbus off and on again"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -363,5 +373,6 @@ int main(int, char**) {
   RUN_TEST(test_z22_the_stores_rows_are_built_psram_first);
   RUN_TEST(test_z24_the_flash_lines_are_true);
   RUN_TEST(test_z32_connectors_to_add_are_bound);
+  RUN_TEST(test_e2z57_the_health_line_names_the_power_cycle);
   return UNITY_END();
 }

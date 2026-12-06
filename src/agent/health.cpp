@@ -194,7 +194,9 @@ std::string reportJson(const Env& env) {
     if (!nimbus::card::usable())
       rows[n++] = {"sd_card", "microSD card", kDegraded,
                    nimbus::card::heldUntilRestart()
-                       ? String("not answering (memory runs on flash until a restart)")
+                       // E2-Z57 (PC-0556): only a power cycle brought such a card back on the bench.
+                       ? String("not answering (memory runs on flash; "
+                                "if a restart does not bring it back, turn Nimbus off and on again)")
                        : String("not answering (checked again within a minute)")};
     else
       rows[n++] = {"sd_card", "microSD card",

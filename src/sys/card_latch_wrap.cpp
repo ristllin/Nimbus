@@ -9,6 +9,9 @@
 #include <diskio.h>
 
 #include "nimbus/sys/card_latch.h"
+#if defined(NIMBUS_TEST)
+#include "card_diag.h"   // E2-Z57: the boot's card calls, for the console (test images only)
+#endif
 
 extern "C" {
 DSTATUS __real_ff_disk_initialize(BYTE pdrv);
@@ -31,30 +34,51 @@ template <class F>
 bool run(F& f) {
   return nimbus::card::gate([](void* c) { return (*static_cast<F*>(c))(); }, &f, nowMs, sleepMs);
 }
+
+// E2-Z57: one call into the test image's diagnostic ring (0xEE: refused by a closed latch); nothing in a product image.
+inline void note(char op, uint32_t sector, uint32_t count, bool ran, uint8_t res, uint32_t t0) {
+#if defined(NIMBUS_TEST)
+  nimbus::carddiag::record(op, sector, uint16_t(count), ran ? res : 0xEE, t0, millis() - t0);
+#else
+  (void)op, (void)sector, (void)count, (void)ran, (void)res, (void)t0;
+#endif
+}
 }  // namespace
 
 extern "C" DSTATUS __wrap_ff_disk_initialize(BYTE pdrv) {
   DSTATUS s = STA_NOINIT;
   auto f = [&] { s = __real_ff_disk_initialize(pdrv); return !(s & STA_NOINIT); };
-  return run(f) ? s : DSTATUS(STA_NOINIT);
+  const uint32_t t0 = millis();
+  const bool ran = run(f);
+  note('I', 0, 0, ran, s, t0);
+  return ran ? s : DSTATUS(STA_NOINIT);
 }
 
 extern "C" DSTATUS __wrap_ff_disk_status(BYTE pdrv) {
   DSTATUS s = STA_NOINIT;
   auto f = [&] { s = __real_ff_disk_status(pdrv); return !(s & STA_NOINIT); };
-  return run(f) ? s : DSTATUS(STA_NOINIT);
+  const uint32_t t0 = millis();
+  const bool ran = run(f);
+  note('S', 0, 0, ran, s, t0);
+  return ran ? s : DSTATUS(STA_NOINIT);
 }
 
 extern "C" DRESULT __wrap_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count) {
   DRESULT r = RES_NOTRDY;
   auto f = [&] { r = __real_ff_disk_read(pdrv, buff, sector, count); return r == RES_OK; };
-  return run(f) ? r : RES_NOTRDY;
+  const uint32_t t0 = millis();
+  const bool ran = run(f);
+  note('R', sector, count, ran, r, t0);
+  return ran ? r : RES_NOTRDY;
 }
 
 extern "C" DRESULT __wrap_ff_disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count) {
   DRESULT r = RES_NOTRDY;
   auto f = [&] { r = __real_ff_disk_write(pdrv, buff, sector, count); return r == RES_OK; };
-  return run(f) ? r : RES_NOTRDY;
+  const uint32_t t0 = millis();
+  const bool ran = run(f);
+  note('W', sector, count, ran, r, t0);
+  return ran ? r : RES_NOTRDY;
 }
 
 extern "C" DRESULT __wrap_ff_disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
@@ -66,5 +90,8 @@ extern "C" DRESULT __wrap_ff_disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
     r = __real_ff_disk_ioctl(pdrv, cmd, buff);
     return r == RES_OK || r == RES_PARERR;
   };
-  return run(f) ? r : RES_NOTRDY;
+  const uint32_t t0 = millis();
+  const bool ran = run(f);
+  note('C', cmd, 0, ran, r, t0);
+  return ran ? r : RES_NOTRDY;
 }
