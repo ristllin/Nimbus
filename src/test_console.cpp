@@ -1529,6 +1529,9 @@ void dispatch(String line) {
       const bool embedWas = nimbus::fault::active(nimbus::fault::EMBED_FAIL);
       nimbus::fault::clearAll();
       nimbus::card::setInject(nimbus::card::Inject::Off);
+#if defined(NIMBUS_CARD_RECOVERY)
+      nimbus::cardrec::setWedge(false, false, 0);   // E2-Z61: and the wedge seam, its boot word included
+#endif
       if (embedWas && s_h.embedFail) s_h.embedFail(false);
       faultSramBallast(0);   // release any ballast too
       s_ttsMuted = false;    // and the AUDIOINJECT speech mute
