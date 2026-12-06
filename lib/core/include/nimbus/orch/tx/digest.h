@@ -147,13 +147,14 @@ struct SummaryLine {
   uint32_t id = 0;
   std::string text;      // one clean line, at most kSummaryLineMaxBytes
 };
-// Lane E2-Z59: what a summary covers, written by the device (kCovers): the first person message it took in and
-// the last item, by id; their times ("Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08": photoWhen texts joined by kTo;
-// "" when not known); and that first message's words (one line, at most
-// kOpeningMaxBytes; "" when none). from 0: not stated (a summary written before this field).
+// Lane E2-Z59: what a summary covers, written by the device (kCovers): the first and the last item it took in, by
+// id; their times ("Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08": photoWhen texts joined by kTo; "" when not
+// known); and the first person message it took in, by id (`person`, 0: none yet), with its words (one line, at most
+// kOpeningMaxBytes; a cut one ends with the caller's cut mark). from 0: not stated (a summary from before this field).
 struct SummarySpan {
   uint64_t from = 0, thru = 0;
   std::string when;
+  uint64_t person = 0;
   std::string opening;
 };
 struct Summary {
@@ -218,11 +219,23 @@ Status applySummaryEdits(Summary& s, const std::vector<SummaryEdit>& edits, Summ
 // `left`. A path that is not one clean line under kRecentPathMaxBytes is ignored.
 void noteSummaryFile(Summary& s, const std::string& path, const std::string& when, bool deleted,
                      std::vector<SummaryLine>& left);
-// Lane E2-Z59: the span after an update that took in items up to `thru` (at `thruWhen`): its start is kept
-// once stated; a summary with none yet starts at `from` (at `fromWhen`), the update's first person message,
-// whose words `opening` are kept as summaryLineText cuts them to kOpeningMaxBytes.
-void noteSummarySpan(Summary& s, uint64_t from, const std::string& fromWhen, const std::string& opening, uint64_t thru,
-                     const std::string& thruWhen);
+// Lane E2-Z59: what one update took in, for the span: its first item (q and time), its first person message (q
+// and words; 0 when it holds none) and its last item (q, and the time of its last clocked item).
+struct SpanUpdate {
+  uint64_t from = 0, person = 0, thru = 0;
+  std::string fromWhen, words, thruWhen;
+  const char* cutMark = nullptr;   // ends the words when they are cut (the caller's cut mark; null: none)
+};
+// The span after `u`: its start (id and time) is kept once stated; the first person message is named once one is
+// taken in (its words one line, cut at a space at or under kOpeningMaxBytes with the cut mark); the end moves to
+// u.thru, and its time only when u.thruWhen is known (else the stored times stay as they are).
+void noteSummarySpan(Summary& s, const SpanUpdate& u);
+// The bytes the span line takes in the encoded summary (0: none), so a fit can leave it outside the lines' cap.
+size_t summarySpanBytes(const Summary& s);
+// A closed conversation's stored text as shown after its /clear: the device's span line at its end, whole or the
+// part an excerpt or a page shows, with `pre` ("c0") before each of its ids, so they name that conversation's
+// items. Nothing else in `text` changes; text without a span line comes back as it is.
+std::string spanIdsPrefixed(const std::string& text, const std::string& pre);
 // Fit the encoded summary under `capBytes`: while over, the section furthest over its share
 // (bytes / kSummaryShare) loses its oldest line to `left`, and `archived` is set.
 Status fitSummary(Summary& s, size_t capBytes, std::vector<SummaryLine>& left);

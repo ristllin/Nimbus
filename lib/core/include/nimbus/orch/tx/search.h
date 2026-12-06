@@ -224,6 +224,9 @@ Status verbatimFloor(TxFiles& files, const std::string& chatKey, uint64_t& floor
 // The stored item with this q (the first line of that q in file order). NotFound when the
 // conversation holds none; Io when a read was refused.
 Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out);
+// Lane E2-Z59: `left` true when item q was stored and its segment has left (a tier that evicts summarized
+// segments): segments before the oldest one still there are gone and q is below that one's first item.
+Status itemLeft(TxFiles& files, const std::string& chatKey, uint64_t q, bool& left);
 
 // The whole text an item stands for: a result's bulk payload or inline text, a message's or a
 // note's text, a call's arguments. `total` is its size; `out` holds [offset, offset + limit) of it.

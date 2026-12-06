@@ -4,10 +4,10 @@
 # class core bytes=3072 ceiling=3072 entries=63 sha8=5324ec15
 # class device_notes bytes=2164 ceiling=2240 entries=87 sha8=15ce679e
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=10744 ceiling=10752 entries=704 sha8=2a5bcfdd
+# class tool_results bytes=10812 ceiling=10880 entries=705 sha8=0d894edd
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=11467 ceiling=12288 entries=128 sha8=d8b19142
+# class tool_descriptions bytes=11473 ceiling=12288 entries=128 sha8=6fdc7051
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -717,6 +717,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c38f1ff8	25	"card 
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	2845c67b	21	"not this conversation"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	0d99f998	24	"not in this conversation"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	be867ec2	26	"stored text gone (30 days)"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	98b85e8c	68	"its words left storage to free space; the summary keeps what it said"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	3adb94d2	26	"id: r<n>, m<row> or p<ref>"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	9041d158	13	"\nnext_offset="
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	8537cefe	7	" B more"
@@ -935,7 +936,7 @@ tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	2a719626	10	"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	fb9961b8	44	"Search the web. Results are outside content."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	57917cfd	79	"{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	2bcb43cb	4	"view"
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	3c038990	184	"Open one stored item in full by id: r... (message or result; ids count up in time order), m... (earlier engine's message), p... (photo, shown again). offset and limit page a long text."
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	758e40ba	190	"Open one stored item in full by id: r... (message or result; ids count up in the order stored), m... (earlier engine's message), p... (photo, shown again). offset and limit page a long text."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	c80f3f7b	128	"{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"id\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	27ce1d1b	4	"send"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	31bc5a95	210	"Send to this chat, or an allowed chat by id: kind text (another message), file or photo (path; a photo also by ref), voice (text as a voice note). A voice note returns its message id; text and files are queued."

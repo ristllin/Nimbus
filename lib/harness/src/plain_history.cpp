@@ -14,6 +14,7 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/action_rules.h"     // actionRefusal - the tools' rows
 #include "nimbus/orch/loops.h"              // daysFromCivil
+#include "nimbus/orch/tx/digest.h"          // spanIdsPrefixed (E2-Z59)
 #include "nimbus/orch/tx/old_engine.h"      // rowIdNumber, rowIdString
 #include "nimbus/orch/tx/rules.h"           // photoWhen
 #include "nimbus/utf8.h"
@@ -236,7 +237,10 @@ bool earlierRef(const TurnCtx& t, const std::string& s, char sep, uint32_t& g, s
 // One hit's line: its label (a cleared conversation's id starts with 'c'; after a /clear the earlier
 // engine's rows are of a cleared conversation too), then its excerpt, framed when outside content.
 std::string hitLine(const tx::SearchHit& h, const std::string& when, bool afterClear) {
-  const std::string ex = (h.cutBefore ? R::kCutMark : "") + h.excerpt + (h.cutAfter ? R::kCutMark : "");
+  // E2-Z59: a closed conversation's summary shows its span line's ids with that conversation's prefix ("c0r1").
+  const bool closedSummary = h.source == tx::HitSource::Summary && h.id[0] == 'c' && h.id.rfind('r') != std::string::npos;
+  const std::string text = closedSummary ? tx::spanIdsPrefixed(h.excerpt, h.id.substr(0, h.id.rfind('r'))) : h.excerpt;
+  const std::string ex = (h.cutBefore ? R::kCutMark : "") + text + (h.cutAfter ? R::kCutMark : "");
   const bool old = h.source == tx::HitSource::OldPerson || h.source == tx::HitSource::OldAssistant;
   return label(h.id, when, h.source, h.tool, h.outside, h.id[0] == 'c' || (old && afterClear)) + ": " +
          (h.outside ? framed(ex) : ex) + "\n";
@@ -539,12 +543,24 @@ ToolOutput HistoryTools::view(const ToolCall&, const TurnCtx& turn, JsonObjectCo
   return fail(R::kViewBadId);
 }
 
+namespace {
+// E2-Z59: why an id opens nothing: its segment left the tier (flash eviction), else not in this conversation.
+const char* notFoundLine(tx::TxFiles& files, const std::string& chatKey, uint64_t q) {
+  bool left = false;
+  return tx::itemLeft(files, chatKey, q, left).ok() && left ? R::kViewLeft : R::kViewNoItem;
+}
+// E2-Z59: a closed conversation's summary shows its span line's ids with that conversation's prefix.
+std::string closedSummaryText(const tx::Item& it, const std::string& body, const std::string& cleared) {
+  return !cleared.empty() && it.kind == tx::ItemKind::Digest ? tx::spanIdsPrefixed(body, cleared) : body;
+}
+}  // namespace
+
 ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset, size_t limit,
                                   const std::string& cleared) {
   tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
   tx::Item it;
   tx::Status st = q ? tx::findItem(files, turn.chatKey, q, it) : tx::Status::fail(tx::Err::NotFound, "view");
-  if (st.err == tx::Err::NotFound || (st.ok() && !opensAsText(it.kind))) return fail(R::kViewNoItem);
+  if (st.err == tx::Err::NotFound || (st.ok() && !opensAsText(it.kind))) return fail(notFoundLine(files, turn.chatKey, q));
   std::string body;
   size_t total = 0;
   if (st.ok()) st = tx::itemText(files, turn.chatKey, it, tx::TextPage{offset, limit}, body, total);
@@ -557,9 +573,10 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
   if (!st.ok()) return fail(std::string(R::kCardStopped));
   const std::string when = whenOf(it.t, it.kind == tx::ItemKind::User ? it.tzMinutes : tz(it.t));
   const std::string id = cleared + "r" + std::to_string(q);
+  const std::string shown = closedSummaryText(it, body, cleared);
   ToolOutput out = ok(page(label(id, when, sourceOfItem(it.kind), it.n, outside, !cleared.empty()) + " " +
                                std::to_string(total),
-                           outside ? framed(body) : body, offset, total, body.size()));
+                           outside ? framed(shown) : shown, offset, total, body.size()));
   out.outside = outside;   // outside content keeps its class when it comes back
   logCall(turn, card_, out.text.size(), CallLog{kView, id, 1, offset + body.size() < total, "ok"});
   return out;

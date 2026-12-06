@@ -156,7 +156,7 @@ def test_e2_ceilings_are_the_prd_figures():
         "core": 3072,
         "device_notes": 2240,  # rulings 132 item 1 and 139 item 4
         "stubs": 512,
-        "tool_results": 10752,  # rulings 111 item 2, 117, 124, 131 (10,240 B), then 138 (photo lines)
+        "tool_results": 10880,  # rulings 111 item 2, 117, 124, 131 (10,240 B), 138 (photo lines), 142 (E2-Z59)
         "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1)
         "summarizer": 1024,
         "tool_descriptions": 12288,  # ruling 131
@@ -166,9 +166,9 @@ def test_e2_ceilings_are_the_prd_figures():
 def test_the_tool_results_ceiling_stays_inside_ruling_138():
     # Ruling 111 let the class rise by 512 B over 6,144 B (schedule), ruling 117 by 512 B more (search and
     # view); ruling 124 sets it to 9,216 B for the parity tools' result lines, ruling 131 to 10,240 B, ruling 138 to
-    # 10,752 B (E2-Z35's photo lines). No more
+    # 10,752 B (E2-Z35's photo lines), ruling 142 to 10,880 B (E2-Z59's evicted-item line). No more
     # without a ruling.
-    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 10752
+    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 10880
 
 
 def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():

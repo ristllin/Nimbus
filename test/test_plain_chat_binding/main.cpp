@@ -211,6 +211,7 @@ struct Device {
   plain::Status boot(const std::string& model = "claude-haiku-5-5", const std::string& chat = "1001") {
     plain::ChatBindingConfig c;
     c.chatKey = chat;
+    c.chatId = chatId;   // E2-Z59: a conversation after /clear ("1001_c1" of chat "1001"); "" = the key
     // Lane E2-R8a: the head on its provider slot, as the device builds it (plain/head_slot.h).
     plain::HeadSlot slot;
     const std::string p = provider.empty() ? "anthropic" : provider;
@@ -388,6 +389,7 @@ struct Device {
   bool fileIds = false;
   int uploads = 0;
   std::string ch = "tg";   // lane E2-Z13: the next message's channel
+  std::string chatId;      // E2-Z59: the routing chat when the key is a later conversation's
   std::function<void(plain::ChatBindingConfig&)> moreCfg;   // lane E2-Z6
   std::function<void(plain::ChatBindingDeps&)> moreDeps;
   std::unique_ptr<plain::ChatBinding> binding;
@@ -3669,7 +3671,15 @@ static void test_e2z17_g53_the_channel_note_comes_back_after_a_compaction() {
 // and the last item, by id and time), and view of the first id reads turn 1 back: on the card tier and on the
 // internal-flash tier (the board ran on flash, card held). Before: the summary named no span, the first message
 // after it was the oldest one the head read, and "what did I ask first?" was answered with it.
-static void z59SpanAndStart(bool onFlash) {
+// The id an excerpt or a body names before " person: " ("r4", "c0r4").
+static std::string z59PersonId(const std::string& body, size_t from = 0) {
+  const size_t w = body.find(tx::digest_text::kPerson, from);
+  if (w == std::string::npos) return std::string();
+  const size_t lead = body.rfind(tx::digest_text::kOpening, w);
+  return lead == std::string::npos ? std::string() : body.substr(lead + 2, w - lead - 2);
+}
+
+static void z59SpanAndStart(bool onFlash, bool cleared) {
   Card flashCard;
   tx::FlashTier tier(flashCard, tx::kTxRoot, 384 * 1024);
   tx::CardTxFiles flash(tier);
@@ -3712,26 +3722,52 @@ static void z59SpanAndStart(bool onFlash) {
   TEST_ASSERT_FALSE_MESSAGE(has(body, "Message 0 about the garden. x"), "the first turn is still in the request: no compaction");
   const size_t at = body.find(tx::digest_text::kCovers);
   TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, "the summary names what it covers");
-  // "Covers r<first> to r<thru> (<day> <hh:mm> to <hh:mm>)": the first id, and both times.
-  const size_t r = at + std::strlen(tx::digest_text::kCovers);
-  const std::string first = body.substr(r, body.find(' ', r) - r);
-  TEST_ASSERT_TRUE_MESSAGE(first.size() > 1 && first[0] == 'r', body.substr(at, 80).c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(body.substr(at, 80), " 2026 "), body.substr(at, 80).c_str());
-  // ... and the words the first message began with, after its id.
-  TEST_ASSERT_TRUE_MESSAGE(has(body.substr(at, 160), first + " person: Message 0 about the garden."), body.substr(at, 160).c_str());
-  // The span's first id read back by view is turn 1, word for word.
+  // "Covers r<first> to r<thru> (<day> <hh:mm> to ...); r<person> person: <words>": both times, then the person's
+  // first message by its own id, with the words it began with.
+  TEST_ASSERT_TRUE_MESSAGE(has(body.substr(at, 90), " 2026 "), body.substr(at, 90).c_str());
+  const std::string person = z59PersonId(body, at);
+  TEST_ASSERT_TRUE_MESSAGE(person.size() > 1 && person[0] == 'r', body.substr(at, 200).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(body.substr(at, 200), person + " person: Message 0 about the garden."), body.substr(at, 200).c_str());
+  std::string viewId = person;
+  if (cleared) {
+    // Round two (claims 1, 7, 10): after /clear the closed summary, read through the tools, names its ids with that
+    // conversation's prefix, and the named id opens that conversation's turn 1, not the new conversation's r1.
+    dev.chatId = "1001";
+    TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", "1001_c1").ok());
+    dev.ms += 60000;
+    dev.model.push(sp::calls({{"search", R"({"query":"person talks garden"})", ""}}));
+    dev.model.push(sp::say("found"));
+    TEST_ASSERT_TRUE(dev.say("search the earlier conversation").ok());
+    const std::string found = dev.model.last().body;
+    const size_t hit = found.find("summary, before /clear");
+    TEST_ASSERT_TRUE_MESSAGE(hit != std::string::npos, found.substr(found.size() > 2000 ? found.size() - 2000 : 0).c_str());
+    const size_t idAt = found.rfind("c0r", hit);
+    const std::string summaryId = found.substr(idAt, found.find(' ', idAt) - idAt);
+    dev.ms += 60000;
+    dev.model.push(sp::calls({{"view", "{\"id\":\"" + summaryId + "\"}", ""}}));
+    dev.model.push(sp::say("read"));
+    TEST_ASSERT_TRUE(dev.say("open it").ok());
+    const std::string summary = dev.model.last().body;
+    const size_t covers = summary.rfind(tx::digest_text::kCovers);
+    TEST_ASSERT_TRUE_MESSAGE(covers != std::string::npos && summary.compare(covers + 7, 3, "c0r") == 0,
+                             summary.substr(summary.size() > 1500 ? summary.size() - 1500 : 0).c_str());
+    viewId = z59PersonId(summary, covers);
+    TEST_ASSERT_EQUAL_STRING(("c0" + person).c_str(), viewId.c_str());
+  }
+  // The person id read back by view is turn 1, word for word.
   dev.ms += 60000;
-  dev.model.push(sp::calls({{"view", "{\"id\":\"" + first + "\"}", ""}}));
+  dev.model.push(sp::calls({{"view", "{\"id\":\"" + viewId + "\"}", ""}}));
   dev.model.push(sp::say("You asked about the garden first."));
   const plain::Status vs = dev.say("look it up");
   TEST_ASSERT_TRUE_MESSAGE(vs.ok(), vs.where ? vs.where : "say");
   const std::string viewed = dev.model.last().body;
   TEST_ASSERT_TRUE_MESSAGE(has(viewed, "Message 0 about the garden. " + longer.substr(0, 64)), viewed.substr(viewed.size() > 3000 ? viewed.size() - 3000 : 0).c_str());
-  TEST_ASSERT_TRUE(has(viewed, " person "));
+  TEST_ASSERT_TRUE(has(viewed, " person"));
 }
 
-static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the_card() { z59SpanAndStart(false); }
-static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash() { z59SpanAndStart(true); }
+static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the_card() { z59SpanAndStart(false, false); }
+static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash() { z59SpanAndStart(true, false); }
+static void test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids() { z59SpanAndStart(false, true); }
 
 // E2-Z17 (G31): a wake-up's turn whose head fails over to another provider asks the head it moves to to think low
 // too, as the background turn does (engine 1's BackgroundTurnScope covers the whole fire); a person's turn that
@@ -4666,6 +4702,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z17_g53_the_channel_note_comes_back_after_a_compaction);
   RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the_card);
   RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash);
+  RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
   RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
   RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);

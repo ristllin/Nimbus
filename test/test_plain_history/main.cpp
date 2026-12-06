@@ -654,6 +654,37 @@ static void test_view_pages_exactly_and_search_bounds_its_result() {
   TEST_ASSERT_TRUE(call(h, t, "view", R"({"id":"q1"})").isError);
 }
 
+// E2-Z59 round two (claim 15, ruling 142 item 4): on a tier that lets summarized segments go to free space (the
+// flash tier), a view of an item whose segment left says so; it is not "not in this conversation". An id never
+// stored still answers that, and an item still stored opens as before.
+struct SmallSegments : txb::MemFiles {
+  size_t segmentRollBytes() const override { return 4096; }
+};
+static void test_e2z59_a_view_of_an_item_whose_segment_left_says_so() {
+  SmallSegments files;
+  Past p(files, "1001");
+  const uint64_t first = p.turnOf("the first message " + std::string(1500, 'f'), "ok", kNow - 9000);
+  uint64_t lastQ = 0;
+  for (int i = 0; i < 12; ++i) lastQ = p.turnOf("later message " + std::to_string(i) + " " + std::string(1500, 'l'), "ok", kNow - 8000 + i);
+  std::string seg1;
+  for (const auto& kv : files.files)
+    if (kv.first.find("/1001/seg-000001.jsonl") != std::string::npos) seg1 = kv.first;
+  TEST_ASSERT_FALSE_MESSAGE(seg1.empty(), "no first segment");
+  TEST_ASSERT_TRUE(files.remove(seg1));   // the tier let it go
+  plain::HistoryDeps d;
+  d.files = &files;
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001", "1001", owner);
+  const plain::ToolOutput gone = call(h, t, "view", "{\"id\":\"r" + std::to_string(first) + "\"}");
+  TEST_ASSERT_TRUE(gone.isError);
+  TEST_ASSERT_TRUE_MESSAGE(has(gone.text, plain::texts::tool_results::kViewLeft), gone.text.c_str());
+  const plain::ToolOutput never = call(h, t, "view", R"({"id":"r99999"})");
+  TEST_ASSERT_TRUE(has(never.text, plain::texts::tool_results::kViewNoItem));
+  const plain::ToolOutput still = call(h, t, "view", "{\"id\":\"r" + std::to_string(lastQ) + "\"}");
+  TEST_ASSERT_FALSE_MESSAGE(still.isError, still.text.c_str());
+}
+
 static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result() {
   Device dev(true);
   Past p(dev.files, "1001");
@@ -2227,6 +2258,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z50_ids_the_card_gives_open_in_a_carried_current_conversation);
   RUN_TEST(test_outside_content_keeps_its_class_through_search_and_view);
   RUN_TEST(test_view_pages_exactly_and_search_bounds_its_result);
+  RUN_TEST(test_e2z59_a_view_of_an_item_whose_segment_left_says_so);
   RUN_TEST(test_a_photo_of_this_conversation_is_shown_again_in_the_view_result);
   RUN_TEST(test_notes_scope_finds_unpinned_notes_by_words);
   RUN_TEST(test_the_excerpt_shows_the_line_that_matched);

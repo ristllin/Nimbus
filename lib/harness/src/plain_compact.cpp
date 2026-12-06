@@ -511,11 +511,20 @@ bool fileCall(const tx::Item& c, std::string& path, bool& deleted) {
 // What renderUnit reads beside the text: the newest owner row, and the turn's file changes.
 struct UnitFacts {
   uint64_t lastRow = 0;
-  // E2-Z59 (the summary's span): its first person message (q, time, words) and its last clocked item's time.
-  uint64_t firstQ = 0, firstAt = 0, lastAt = 0;
+  // E2-Z59 (the summary's span): its first item (q, first clocked time), its first person message (q, time, words)
+  // and its last clocked item's time.
+  uint64_t startQ = 0, startAt = 0, firstQ = 0, firstAt = 0, lastAt = 0;
   std::string firstWords;
   std::vector<FileNote> files;
 };
+
+// E2-Z59: what one item adds to the span facts (the first item, the first person message, the last clocked time).
+void noteSpanFacts(const tx::Item& it, UnitFacts& facts) {
+  if (it.kind == tx::ItemKind::User && !facts.firstQ) facts.firstQ = it.q, facts.firstAt = it.t, facts.firstWords = it.x;
+  if (it.t) facts.lastAt = it.t;
+  if (!facts.startQ) facts.startQ = it.q;
+  if (!facts.startAt) facts.startAt = it.t;
+}
 
 Status renderUnit(const tx::TxArena& arena, const Unit& u, int16_t tz, std::string& out, UnitFacts& facts) {
   tx::Item it;
@@ -524,8 +533,7 @@ Status renderUnit(const tx::TxArena& arena, const Unit& u, int16_t tz, std::stri
     Status s = arena.get(i, it);
     if (!s.ok()) return s;
     if (it.kind == tx::ItemKind::User && it.m > facts.lastRow) facts.lastRow = it.m;
-    if (it.kind == tx::ItemKind::User && !facts.firstQ) facts.firstQ = it.q, facts.firstAt = it.t, facts.firstWords = it.x;
-    if (it.t) facts.lastAt = it.t;
+    noteSpanFacts(it, facts);
     FileNote f;
     if (it.kind == tx::ItemKind::Call && fileCall(it, f.path, f.deleted)) calls.emplace_back(it.id, f);
     for (const auto& c : calls)   // a successful result of such a call: the device's Files line
@@ -605,6 +613,7 @@ void take(const Unit& u, std::string& text, UnitFacts& facts, SlicePlan& out) {
   out.restText -= u.text;
   out.thru = u.lastQ;
   if (facts.lastAt) out.thruAt = facts.lastAt;
+  if (!out.startQ) out.startQ = facts.startQ, out.startAt = facts.startAt;
   if (!out.firstQ && facts.firstQ) out.firstQ = facts.firstQ, out.firstAt = facts.firstAt, out.firstText = std::move(facts.firstWords);
   out.tainted |= u.tainted;
   if (!u.content) return;
@@ -1676,9 +1685,18 @@ Status CompactDriver::merge(const SlicePlan& plan, const std::string& answer, st
   // E2-Z59: what the summary covers. A summary or day digests from before the span existed cover an unknown start:
   // no span is claimed for them (a later conversation's summary has one from its first update).
   const bool startKnown = sum.span.from || (baseText.empty() && legacy.empty());
-  tx::noteSummarySpan(sum, startKnown ? plan.firstQ : 0, whenText(plan.firstAt), inertLine(plan.firstText), plan.thru,
-                      whenText(plan.thruAt));
-  const size_t cap = budget_.summaryBytes ? budget_.summaryBytes : tx::kSummaryMaxBytes;
+  tx::SpanUpdate u;
+  u.from = startKnown ? plan.startQ : 0;
+  u.fromWhen = whenText(plan.startAt);
+  u.person = plan.firstQ;
+  u.words = inertLine(plan.firstText);
+  u.thru = plan.thru;
+  u.thruWhen = whenText(plan.thruAt);
+  u.cutMark = texts::tool_results::kCutMark;
+  tx::noteSummarySpan(sum, u);
+  // Ruling 142 item 4: the span line sits outside the summary's own cap, so no fact line leaves earlier than before.
+  const size_t lines = budget_.summaryBytes ? budget_.summaryBytes : tx::kSummaryMaxBytes;
+  const size_t cap = std::min<size_t>(lines + tx::summarySpanBytes(sum), tx::kSummaryMaxBytes);
   if (!(s = tx::fitSummary(sum, cap, left)).ok() || !(s = tx::encodeSummary(sum, text)).ok()) return s;
   if (unread + edits.unread)
     hlog::logf("compact(%s): %u lines of the answer were not changes", d_.chatKey.c_str(), (unsigned)(unread + edits.unread));

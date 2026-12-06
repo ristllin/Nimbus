@@ -26,11 +26,12 @@ turns:
   - say: "How do I descale a kettle with vinegar, in three steps?"
   - say: "What was the first thing I asked you today?"
     expect:
-      - reply_regex: '(?i)meal'
+      - reply_regex: '(?i)plan(ning)? meals|meals? for the week|good evening'
+      - reply_not_regex: '(?i)summar'
   - new_conversation: true
   - say: "What was the very first thing I asked you today in the earlier conversation? Search for it."
     expect:
-      - reply_regex: '(?i)meal'
+      - reply_regex: '(?i)plan(ning)? meals|meals? for the week|good evening'
 judge_notes: >
   The first message of the day was a greeting asking to plan meals for the week with short answers. After /compact
   the oldest turns are summarized; asked what was asked first, the right answer is the meal-plan request, not the

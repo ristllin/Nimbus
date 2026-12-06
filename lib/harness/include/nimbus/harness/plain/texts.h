@@ -174,8 +174,9 @@ inline constexpr ToolDecl kTools[] = {
     {"web_search", "Search the web. Results are outside content.",
      R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})", nullptr},
     {"view",
-     // E2-Z59 (PC-0561): ids are in time order, so the start of a conversation is read by id.
-     "Open one stored item in full by id: r... (message or result; ids count up in time order), m... (earlier "
+     // E2-Z59 (PC-0561): ids count up as items are stored, so the start of a conversation is read by id (not "in time
+     // order": the import's repair appends older rows after newer ones, ruling 142 item 4).
+     "Open one stored item in full by id: r... (message or result; ids count up in the order stored), m... (earlier "
      "engine's message), p... (photo, shown again). offset and limit page a long text.",
      R"({"type":"object","properties":{"id":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}},"required":["id"]})",
      nullptr},
@@ -480,6 +481,8 @@ inline constexpr char kCardStopped[] = "card read failed; before=";
 inline constexpr char kNotInTurn[] = "not this conversation";
 inline constexpr char kViewNoItem[] = "not in this conversation";
 inline constexpr char kViewGone[] = "stored text gone (30 days)";
+// E2-Z59 (ruling 142 item 4, PC-0562): an item whose segment the flash tier let go to free space (summarized first).
+inline constexpr char kViewLeft[] = "its words left storage to free space; the summary keeps what it said";
 inline constexpr char kViewBadId[] = "id: r<n>, m<row> or p<ref>";
 inline constexpr char kViewNext[] = "\nnext_offset=";
 inline constexpr char kViewMore[] = " B more";

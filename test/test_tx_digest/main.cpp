@@ -1485,9 +1485,23 @@ void expectKeptOrArchived(const tx::Summary& before, const tx::Summary& now, con
 // Lane E2-FIX9: a line of the summary's own frame (a title or a device line, alone, after at most one change sign,
 // with or without ':', any case) is no change and names no line; with nothing else it is a whole answer, beside
 // changes it is ignored, beside a rewrite's lines the answer is still not taken. The bench's answer, red before.
-// E2-Z59: the span line. It is the summary's last line, reads back byte for byte (the end's date only when it
-// differs), keeps its start across updates, is claimed only with a start, and a summarizer that repeats it changes
-// nothing. A summary stored before it (no span) still reads and writes back as it was.
+// E2-Z59: one span update (the slice's first item, first person message, last item).
+static tx::SpanUpdate spanUpdate(uint64_t from, const char* fromWhen, uint64_t person, const std::string& words,
+                                 uint64_t thru, const char* thruWhen) {
+  tx::SpanUpdate u;
+  u.from = from;
+  u.fromWhen = fromWhen;
+  u.person = person;
+  u.words = words;
+  u.thru = thru;
+  u.thruWhen = thruWhen;
+  u.cutMark = "...";
+  return u;
+}
+
+// E2-Z59: the span line. It is the summary's last line, reads back byte for byte, keeps its start across updates,
+// is claimed only with a start, and a summarizer that repeats it changes nothing. A summary stored before it (no
+// span) still reads and writes back as it was.
 void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
   tx::Summary s = sampleSummary();
   std::string before, text;
@@ -1495,18 +1509,20 @@ void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
   tx::Summary back;
   TEST_ASSERT_TRUE(tx::parseSummary(before, back).ok());   // no span: as before
   TEST_ASSERT_EQUAL(0, (int)back.span.from);
-  tx::noteSummarySpan(s, 0, "", "Hello.", 56, "Sun 6 Dec 2026 19:08");
+  tx::noteSummarySpan(s, spanUpdate(0, "", 4, "Hello.", 56, "Sun 6 Dec 2026 19:08"));
   TEST_ASSERT_EQUAL(0, (int)s.span.thru);   // no start: nothing claimed
-  tx::noteSummarySpan(s, 4, "Sun 6 Dec 2026 18:55", "Good evening.\nToday I want to plan meals (for the week); short answers.",
-                      56, "Sun 6 Dec 2026 19:08");
+  tx::noteSummarySpan(s, spanUpdate(4, "Sun 6 Dec 2026 18:55", 4,
+                                    "Good evening.\nToday I want to plan meals (for the week); short answers.", 56,
+                                    "Sun 6 Dec 2026 19:08"));
   TEST_ASSERT_TRUE(tx::encodeSummary(s, text).ok());
   TEST_ASSERT_EQUAL_STRING((before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08); r4 person: Good evening. Today I want "
                                      "to plan meals (for the week); short answers.\n").c_str(),
                            text.c_str());
   TEST_ASSERT_TRUE(tx::parseSummary(text, back).ok());
   TEST_ASSERT_EQUAL(4, (int)back.span.from);
+  TEST_ASSERT_EQUAL(4, (int)back.span.person);
   TEST_ASSERT_EQUAL_STRING("Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08", back.span.when.c_str());
-  tx::noteSummarySpan(back, 90, "Mon 7 Dec 2026 08:00", "Later.", 120, "Mon 7 Dec 2026 09:30");   // a later update
+  tx::noteSummarySpan(back, spanUpdate(90, "Mon 7 Dec 2026 08:00", 91, "Later.", 120, "Mon 7 Dec 2026 09:30"));
   TEST_ASSERT_TRUE(tx::encodeSummary(back, text).ok());
   TEST_ASSERT_EQUAL_STRING("Covers r4 to r120 (Sun 6 Dec 2026 18:55 to Mon 7 Dec 2026 09:30); r4 person: Good evening. "
                            "Today I want to plan meals (for the week); short answers.\n",
@@ -1515,15 +1531,9 @@ void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
   TEST_ASSERT_TRUE(tx::parseSummary(text, again).ok());
   TEST_ASSERT_EQUAL_STRING("Sun 6 Dec 2026 18:55 to Mon 7 Dec 2026 09:30", again.span.when.c_str());
   tx::Summary empty;
-  tx::noteSummarySpan(empty, 1, "", "", 3, "");   // no clock and no words: ids only
+  tx::noteSummarySpan(empty, spanUpdate(1, "", 0, "", 3, ""));   // no clock and no person message: ids only
   TEST_ASSERT_TRUE(tx::encodeSummary(empty, text).ok());
   TEST_ASSERT_EQUAL_STRING("Nothing to keep yet.\nCovers r1 to r3\n", text.c_str());
-  TEST_ASSERT_TRUE(tx::parseSummary(text, again).ok());
-  // A long first message is cut at kOpeningMaxBytes, at a sentence end or a space.
-  tx::Summary longOne;
-  tx::noteSummarySpan(longOne, 2, "", std::string(300, 'a') + " tail", 5, "");
-  TEST_ASSERT_TRUE(longOne.span.opening.size() <= tx::digest_text::kOpeningMaxBytes);
-  TEST_ASSERT_TRUE(tx::encodeSummary(longOne, text).ok());
   TEST_ASSERT_TRUE(tx::parseSummary(text, again).ok());
   // Repeated by a summarizer: a frame line, never a change and never unread.
   const tx::SummaryEdits e = tx::parseSummaryEdits("Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08)\n+F The garden.");
@@ -1534,6 +1544,82 @@ void test_e2z59_the_span_line_round_trips_and_keeps_its_start() {
   TEST_ASSERT_FALSE(tx::parseSummary("Covers r4 to r56\n" + before, again).ok());
   TEST_ASSERT_FALSE(tx::parseSummary(before + "Covers r4 and r56\n", again).ok());
   TEST_ASSERT_FALSE(tx::parseSummary(before + "Covers r4 to r56 (Sun 6 Dec 2026 18:55\n", again).ok());
+}
+
+// Round two (claims 4 and 11): the span starts at the first item taken in, with its time; the first person message
+// has its own id. A slice that begins with a device note before turn 1 says so; a slice with no person message
+// names one at the next update that takes one in.
+void test_e2z59_r2_the_span_starts_at_the_first_item_and_names_the_person_message_apart() {
+  tx::Summary s;
+  tx::noteSummarySpan(s, spanUpdate(1, "Sun 6 Dec 2026 07:00", 5, "Good morning.", 60, "Sun 6 Dec 2026 09:10"));
+  std::string text;
+  TEST_ASSERT_TRUE(tx::encodeSummary(s, text).ok());
+  TEST_ASSERT_EQUAL_STRING("Nothing to keep yet.\nCovers r1 to r60 (Sun 6 Dec 2026 07:00 to Sun 6 Dec 2026 09:10); r5 person: Good morning.\n",
+                           text.c_str());
+  tx::Summary back;
+  TEST_ASSERT_TRUE(tx::parseSummary(text, back).ok());
+  TEST_ASSERT_EQUAL(1, (int)back.span.from);
+  TEST_ASSERT_EQUAL(5, (int)back.span.person);
+  tx::Summary routine;   // only device items so far, then the person's first message in the next update
+  tx::noteSummarySpan(routine, spanUpdate(1, "Sun 6 Dec 2026 07:00", 0, "", 4, "Sun 6 Dec 2026 07:01"));
+  tx::noteSummarySpan(routine, spanUpdate(5, "Sun 6 Dec 2026 08:30", 5, "Hello.", 9, "Sun 6 Dec 2026 08:40"));
+  TEST_ASSERT_TRUE(tx::encodeSummary(routine, text).ok());
+  TEST_ASSERT_EQUAL_STRING("Nothing to keep yet.\nCovers r1 to r9 (Sun 6 Dec 2026 07:00 to Sun 6 Dec 2026 08:40); r5 person: Hello.\n",
+                           text.c_str());
+}
+
+// Round two (claim 12): words over 160 B are cut at a space at or under 160 B (else at a whole character) and end
+// with the cut mark; never at an early sentence end.
+void test_e2z59_r2_the_first_words_are_cut_at_a_space_with_the_cut_mark() {
+  const std::string hi = "Hi! Can you help me plan a week of dinners for four with a nut allergy, a vegetarian teenager and "
+                         "a sixty-pound budget, using what's in the freezer and the spare tins?";
+  TEST_ASSERT_TRUE(hi.size() > tx::digest_text::kOpeningMaxBytes);
+  tx::Summary s;
+  tx::noteSummarySpan(s, spanUpdate(1, "", 1, hi, 3, ""));
+  TEST_ASSERT_TRUE_MESSAGE(s.span.opening.size() > 140 && s.span.opening.size() <= tx::digest_text::kOpeningMaxBytes,
+                           s.span.opening.c_str());
+  TEST_ASSERT_EQUAL_STRING("...", s.span.opening.substr(s.span.opening.size() - 3).c_str());
+  TEST_ASSERT_EQUAL(0, (int)hi.compare(0, s.span.opening.size() - 3, s.span.opening, 0, s.span.opening.size() - 3));
+  TEST_ASSERT_TRUE(s.span.opening[s.span.opening.size() - 4] != ' ');
+  tx::Summary word;   // no space at all: a whole character under the room
+  tx::noteSummarySpan(word, spanUpdate(1, "", 1, std::string(200, 'a'), 3, ""));
+  TEST_ASSERT_EQUAL(tx::digest_text::kOpeningMaxBytes, word.span.opening.size());
+  std::string text;
+  tx::Summary back;
+  TEST_ASSERT_TRUE(tx::encodeSummary(s, text).ok());
+  TEST_ASSERT_TRUE(tx::parseSummary(text, back).ok());
+  tx::Summary shortOne;   // under the bound: as written, no mark
+  tx::noteSummarySpan(shortOne, spanUpdate(1, "", 1, "Hi! Short.", 3, ""));
+  TEST_ASSERT_EQUAL_STRING("Hi! Short.", shortOne.span.opening.c_str());
+}
+
+// Round two (claims 6 and 14): an update whose end time is unknown keeps the stored times; the next clocked
+// update moves the end on from the same start.
+void test_e2z59_r2_an_unclocked_update_keeps_the_stored_times() {
+  tx::Summary s;
+  tx::noteSummarySpan(s, spanUpdate(1, "Sun 6 Dec 2026 09:00", 1, "Hi.", 9, "Sun 6 Dec 2026 09:30"));
+  tx::noteSummarySpan(s, spanUpdate(10, "", 10, "Later.", 20, ""));
+  TEST_ASSERT_EQUAL(20, (int)s.span.thru);
+  TEST_ASSERT_EQUAL_STRING("Sun 6 Dec 2026 09:00 to Sun 6 Dec 2026 09:30", s.span.when.c_str());
+  tx::noteSummarySpan(s, spanUpdate(21, "Sun 6 Dec 2026 11:00", 21, "Again.", 30, "Sun 6 Dec 2026 11:20"));
+  TEST_ASSERT_EQUAL_STRING("Sun 6 Dec 2026 09:00 to Sun 6 Dec 2026 11:20", s.span.when.c_str());
+}
+
+// Round two (claims 1, 7, 10): a closed conversation's summary shown after /clear names its ids with that
+// conversation's prefix: the whole line, and the parts an excerpt shows; nothing else changes.
+void test_e2z59_r2_a_closed_summary_shows_its_span_ids_with_the_prefix() {
+  const std::string line = "Covers r1 to r71 (Sun 6 Dec 2026 19:40 to Sun 6 Dec 2026 19:53); r4 person: Good evening, r2 is not an id.";
+  const std::string text = "Facts and standing preferences:\nF1 The r9 rule.\n" + line + "\n";
+  TEST_ASSERT_EQUAL_STRING(std::string("Facts and standing preferences:\nF1 The r9 rule.\nCovers c0r1 to c0r71 (Sun 6 Dec 2026 19:40 to "
+                                       "Sun 6 Dec 2026 19:53); c0r4 person: Good evening, r2 is not an id.\n").c_str(),
+                           tx::spanIdsPrefixed(text, "c0").c_str());
+  TEST_ASSERT_EQUAL_STRING(text.c_str(), tx::spanIdsPrefixed(text, "").c_str());
+  // An excerpt that starts inside the line, and one that stops inside it.
+  TEST_ASSERT_EQUAL_STRING(":40 to Sun 6 Dec 2026 19:53); c2r4 person: Good evening",
+                           tx::spanIdsPrefixed(":40 to Sun 6 Dec 2026 19:53); r4 person: Good evening", "c2").c_str());
+  TEST_ASSERT_EQUAL_STRING("F1 The r9 rule. Covers c2r1 to c2r71 (Sun 6 Dec",
+                           tx::spanIdsPrefixed("F1 The r9 rule. Covers r1 to r71 (Sun 6 Dec", "c2").c_str());
+  TEST_ASSERT_EQUAL_STRING("F1 no span here, r1 to r2.", tx::spanIdsPrefixed("F1 no span here, r1 to r2.", "c2").c_str());
 }
 
 void test_a_frame_line_is_no_change_and_never_a_line() {
@@ -1636,6 +1722,10 @@ int main(int, char**) {
   RUN_TEST(test_every_character_of_an_add_after_its_letter_is_stored);
   RUN_TEST(test_a_frame_line_is_no_change_and_never_a_line);
   RUN_TEST(test_e2z59_the_span_line_round_trips_and_keeps_its_start);
+  RUN_TEST(test_e2z59_r2_the_span_starts_at_the_first_item_and_names_the_person_message_apart);
+  RUN_TEST(test_e2z59_r2_the_first_words_are_cut_at_a_space_with_the_cut_mark);
+  RUN_TEST(test_e2z59_r2_an_unclocked_update_keeps_the_stored_times);
+  RUN_TEST(test_e2z59_r2_a_closed_summary_shows_its_span_ids_with_the_prefix);
   RUN_TEST(test_no_line_leaves_a_summary_without_going_to_the_archive);
   return UNITY_END();
 }

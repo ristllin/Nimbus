@@ -2283,8 +2283,8 @@ plain::CompactStep compactNow(Chat& c, int max = 4) {
 }
 
 // E2-Z59 (board-12 part D): the summary's lines are by kind, not by time; the stored summary ends with the device's
-// span line: the first person message it took in (id, time and first words) and the last item. Before: none, and the
-// first message after the summary was read as the conversation's first.
+// span line: the first and last item it took in (ids and times) and the first person message (id and words).
+// Before: none, and the first message after the summary was read as the conversation's first.
 void test_e2z59_the_summary_states_its_span_and_how_it_began() {
   Chat c;
   oneSliceDays(c);
@@ -2300,6 +2300,85 @@ void test_e2z59_the_summary_states_its_span_and_how_it_began() {
   const std::string last = text.substr(text.rfind('\n', text.size() - 2) + 1);
   TEST_ASSERT_EQUAL_STRING_MESSAGE(("Covers r" + std::to_string(sum.span.from)).c_str(),
                                    last.substr(0, last.find(' ', 7)).c_str(), text.c_str());
+}
+
+// Round two (claims 4 and 11): a device note stored before the first person message (a routine's fire, a notice)
+// is the span's start, with its own time; the person's first message has its own id and words.
+void test_e2z59_r2_a_device_note_before_turn_one_starts_the_span() {
+  Chat c;
+  c.now = kNoon - 4 * 3600 - 2 * kDay;   // 08:00, an hour before the first turn
+  tx::Item n;
+  n.kind = tx::ItemKind::DeviceNote;
+  n.note = tx::NoteClass::Routine;
+  n.x = "[device] routine: morning check";
+  c.store(n);
+  const uint64_t noteQ = c.head.nextQ - 1;
+  oneSliceDays(c);
+  c.answer([] { return sp::say(kSummary); });
+  TEST_ASSERT_EQUAL(plain::CompactStep::Stored, c.step().step);
+  const tx::Summary sum = summaryOf(c);
+  TEST_ASSERT_EQUAL((int)noteQ, (int)sum.span.from);
+  TEST_ASSERT_TRUE(sum.span.person > noteQ);
+  std::string when;
+  TEST_ASSERT_TRUE(tx::photoWhen(kNoon - 4 * 3600 - 2 * kDay, 0, when).ok());
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)sum.span.when.rfind(when, 0), sum.span.when.c_str());
+  TEST_ASSERT_TRUE(sum.span.opening.rfind("d1 ask 0", 0) == 0);
+}
+
+// Round two (ruling 142 item 4, from refuted claim 8): the span line sits outside the summary's own cap. A summary
+// at its cap keeps as many fact lines as it did before the span existed: the lines alone fill the cap, and the
+// stored text is over it by the span line only.
+void test_e2z59_r2_the_span_line_is_outside_the_summary_cap() {
+  Chat c;
+  c.profile = c.head.profile = "full";
+  c.settings.summaryTokens = tx::kSummaryTokensMin;
+  tx::HeadBudget b;
+  TEST_ASSERT_TRUE(tx::budgetFor(c.headKey, tx::Profile::Full, c.settings, b).ok());
+  int n = 0;
+  c.model.respondWith([&n](const sp::Recorded&, size_t) {
+    std::string a;
+    for (int k = 0; k < 12; ++k) a += "+D Decision " + std::to_string(++n) + " " + std::string(150, 'd') + ".\n";
+    return sp::say(a);
+  });
+  for (int d = 0; d < 6; ++d) c.day(-20 + d, 8, 3000, "b" + std::to_string(d));
+  TEST_ASSERT_EQUAL(plain::CompactStep::Stored, compactNow(c));
+  tx::Summary sum = summaryOf(c);
+  TEST_ASSERT_TRUE(sum.archived);   // at its cap: lines left for the archive
+  const size_t span = tx::summarySpanBytes(sum);
+  TEST_ASSERT_TRUE(span > 0);
+  TEST_ASSERT_EQUAL(c.live.back().text.size(), [&] {
+    std::string t;
+    TEST_ASSERT_TRUE(tx::encodeSummary(sum, t).ok());
+    return t.size();
+  }());
+  sum.span = tx::SummarySpan{};
+  std::string lines;
+  TEST_ASSERT_TRUE(tx::encodeSummary(sum, lines).ok());
+  TEST_ASSERT_TRUE(lines.size() <= b.summaryBytes);
+  TEST_ASSERT_TRUE_MESSAGE(lines.size() + span > b.summaryBytes, "the span took room from the fact lines");
+  TEST_ASSERT_EQUAL(lines.size() + span, c.live.back().text.size());
+}
+
+// Round two (refuted claim 3, its verifier's test): a stored summary from before the span (none stated) is updated
+// with no span claimed, and its lines stay byte for byte.
+void test_e2z59_r2_a_summary_without_a_span_stays_without_one() {
+  Chat c;
+  oneSliceDays(c);
+  c.answer([] { return sp::say(kSummary); });
+  TEST_ASSERT_EQUAL(plain::CompactStep::Stored, c.step().step);
+  tx::Summary old = summaryOf(c);   // as an older build stored it: no span
+  old.span = tx::SummarySpan{};
+  std::string oldText;
+  TEST_ASSERT_TRUE(tx::encodeSummary(old, oldText).ok());
+  c.live.back().text = oldText;
+  for (int d = 0; d < 3; ++d) c.day(1 + d, 8, 3000, "later" + std::to_string(d));
+  c.answer([] { return sp::say("="); });
+  TEST_ASSERT_EQUAL(plain::CompactStep::Stored, compactNow(c));
+  const tx::Summary now = summaryOf(c);
+  TEST_ASSERT_EQUAL(0, (int)now.span.from);
+  std::string nowText;
+  TEST_ASSERT_TRUE(tx::encodeSummary(now, nowText).ok());
+  TEST_ASSERT_EQUAL_STRING(oldText.c_str(), nowText.c_str());
 }
 
 // Each update gets the summary so far (with its ids) beside the prompt and only the turns since it; the
@@ -2408,7 +2487,8 @@ void test_over_its_budget_lines_leave_to_the_archive_and_the_summary_says_so() {
   for (int k = 0; k < 4; ++k) {
     for (int d = 0; d < 3; ++d) c.day(-20 + 3 * k + d, 8, 3000, "b" + std::to_string(k) + std::to_string(d));
     TEST_ASSERT_EQUAL(plain::CompactStep::Stored, compactNow(c));
-    TEST_ASSERT_TRUE(c.live.back().text.size() <= b.summaryBytes);
+    // E2-Z59 (ruling 142): the span line sits outside the cap.
+    TEST_ASSERT_TRUE(c.live.back().text.size() <= b.summaryBytes + tx::summarySpanBytes(summaryOf(c)));
   }
   TEST_ASSERT_TRUE(c.live.back().text.find(tx::digest_text::kArchived) != std::string::npos);
   std::string archive;
@@ -3428,6 +3508,9 @@ int main(int, char**) {
   RUN_TEST(test_a_turn_that_read_outside_content_is_framed_and_so_is_its_digest);
   RUN_TEST(test_the_request_is_the_summarizer_text_capped_at_its_block_under_the_psram_scope);
   RUN_TEST(test_e2z59_the_summary_states_its_span_and_how_it_began);
+  RUN_TEST(test_e2z59_r2_a_device_note_before_turn_one_starts_the_span);
+  RUN_TEST(test_e2z59_r2_the_span_line_is_outside_the_summary_cap);
+  RUN_TEST(test_e2z59_r2_a_summary_without_a_span_stays_without_one);
   RUN_TEST(test_a_stored_digest_moves_thru_mirrors_chatsum_and_drops_the_arena);
   RUN_TEST(test_a_digest_takes_a_q_above_everything_resident);
   RUN_TEST(test_every_failed_answer_leaves_everything_as_it_was);

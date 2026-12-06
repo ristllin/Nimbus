@@ -416,6 +416,25 @@ class GradeTest(unittest.TestCase):
             self.assertTrue(grade.CHECKS[name](good, STEP, STATE, EARLIER)[0], name)
             self.assertFalse(grade.CHECKS[name](bad, STEP, STATE, EARLIER)[0], name)
 
+    def test_the_first_question_checks_tell_turn_one_from_later_meal_turns(self):
+        # Lane E2-Z59 round two (claim 2): "meal" alone passed a later turn or a non-answer; the checks name what
+        # only turn 1 holds, and Q1 refuses the kept "Summarise our meal plan" turn taken for the first.
+        sc = {s["id"]: s for s in scenario.load_all([SCENARIOS])}["first-question-after-compact"]
+        asks = [t for t in sc["turns"] if "first thing" in t.get("say", "")]
+
+        def passes(turn, reply):
+            return all(
+                grade.CHECKS[n](a, {"reply": reply}, STATE, EARLIER)[0] for c in turn["expect"] for n, a in c.items()
+            )
+
+        right = "You said: \u201cGood evening. Today I want to plan meals for the week; keep answers short.\u201d"
+        for turn in asks:
+            self.assertTrue(passes(turn, right))
+            self.assertTrue(passes(turn, "You said you wanted to plan meals for the week."))
+            self.assertFalse(passes(turn, "I couldn't find it, but we discussed meals earlier."))
+            self.assertFalse(passes(turn, "You asked, \u201cHow many minutes are in three and a half hours?\u201d"))
+        self.assertFalse(passes(asks[0], "You first asked me to summarise our meal plan for the week."))
+
     def test_rows_only_reads_past_comment_lines(self):
         state = {"files": {"m/s.csv": "date,item,amount\n2026-11-19,coffee,3.10\n#removed: 2026-11-19,train,12.60\n"}}
         arg = {"all": ["3\\.10"], "none": ["12\\.60"]}

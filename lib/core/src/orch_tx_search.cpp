@@ -1063,6 +1063,19 @@ Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& ou
   return found ? Status::success() : Status::fail(Err::NotFound, "tx::findItem");
 }
 
+Status itemLeft(TxFiles& files, const std::string& chatKey, uint64_t q, bool& left) {
+  left = false;
+  std::vector<uint32_t> segs;
+  Status st = segmentsOf(files, chatKey, segs);
+  if (!st.ok() || segs.empty() || segs.front() <= 1 || q == 0) return st;   // the first segment is 1
+  std::string path;
+  uint64_t first = 0;
+  if (!segmentPath(chatKey, segs.front(), path).ok()) return Status::fail(Err::InvalidArgument, "tx::itemLeft");
+  if (!(st = firstQ(files, path, first)).ok()) return st;
+  left = first && q < first;
+  return Status::success();
+}
+
 Status itemText(TxFiles& files, const std::string& chatKey, const Item& it, const TextPage& page, std::string& out,
                 size_t& total) {
   out.clear();
