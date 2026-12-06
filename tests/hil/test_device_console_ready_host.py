@@ -80,6 +80,8 @@ def test_hil_tests_import_the_kit_as_the_conftest_puts_it_on_the_path():
     import pathlib
 
     here = pathlib.Path(__file__).resolve().parent
-    bad = [p.name for p in here.glob("*.py") if "from tests.hil" in p.read_text() and p.name != pathlib.Path(__file__).name]
+    bad = [
+        p.name for p in here.glob("*.py") if "from tests.hil" in p.read_text() and p.name != pathlib.Path(__file__).name
+    ]
     own = [line for line in pathlib.Path(__file__).read_text().splitlines() if line.startswith("from tests.hil")]
     assert bad == [] and own == []
