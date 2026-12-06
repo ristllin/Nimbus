@@ -3,48 +3,59 @@
 #include <cstring>
 #include <string>
 
-// plain/held_mark.h - the restart line's mark (lane E2-BFIX1; lane E2-Z34 item 2).
+// plain/held_mark.h - the restart line's mark (lane E2-BFIX1; lanes E2-Z34, E2-Z40, E2-Z58).
 // A chat whose turn items the engine holds in RAM only is marked in RTC memory, which a restart, a crash or a
-// watchdog keeps. The next boot tells the person once that the last exchange was not kept. The mark carries the
-// id of the boot that set it: a mark this boot set is this boot's own (its items may still be stored, and it is
-// cleared when they are) and is never told; only a mark the previous run left is, once a boot. Board session
-// eleven: without the boot id the line went out on every poll pass of the same boot, with no restart.
+// watchdog keeps. The next boot tells the person once that the last exchange was not kept.
+// E2-Z58 (board twelve, run ASH-43): the rule rests on no random boot id. At engine start, before anything of this
+// boot can mark, the mark the last run left is copied into RAM (takeAtBoot): that copy alone is told, once, with the
+// boot's first turn, whatever the card does. This boot's own marks go to the RTC slot (each with the next number),
+// so they are never told in this boot, and an untold mark of the last run never stops this boot's marks. When the
+// line went out, the RTC slot is cleared only if it still holds that same mark.
 
 namespace agent {
 namespace plain {
 
 struct HeldMark {
   uint32_t magic;
-  uint32_t boot;   // the id of the boot that set it
+  uint32_t seq;   // the mark's number: the next one each time a chat is marked
   char chat[40];
 };
 inline constexpr uint32_t kHeldMagic = 0x48454c44u;   // "HELD"
 
 // After a turn or a flush step: mark the chat while it holds items in RAM only, clear its mark once none is left.
-inline void markHeld(HeldMark& m, uint32_t boot, const std::string& chat, bool held) {
-  // E2-Z40 (review wave 6): a mark the previous run left stays until it is told (heldLostTold), whatever this boot's
-  // first turns hold or store: a message in the boot's first drain runs before the first poll pass tells it.
-  if (m.magic == kHeldMagic && m.boot != boot) return;
+inline void markHeld(HeldMark& m, const std::string& chat, bool held) {
+  const bool mine = m.magic == kHeldMagic && strncmp(m.chat, chat.c_str(), sizeof m.chat) == 0;
   if (!held) {
-    if (m.magic == kHeldMagic && strncmp(m.chat, chat.c_str(), sizeof m.chat) == 0) m.magic = 0;
+    if (mine) m.magic = 0;
     return;
   }
   if (chat.size() >= sizeof m.chat) return;   // never a chat id cut short
   strncpy(m.chat, chat.c_str(), sizeof m.chat);
-  m.boot = boot;
+  // A new number each time, also for a chat marked already: the last run's mark for the same chat, untold yet, is
+  // then not this boot's, and telling it leaves this boot's mark in place. Any start value (RTC memory after a
+  // power-on) works: only equality is ever asked.
+  m.seq = m.seq + 1;
   m.magic = kHeldMagic;
 }
 
-// The chat to tell now, "" for none: a mark the previous run left, at most once a boot (`toldThisBoot`).
-inline std::string heldLostDue(HeldMark& m, uint32_t boot, bool toldThisBoot) {
-  if (toldThisBoot || m.magic != kHeldMagic || m.boot == boot) return std::string();
-  m.chat[sizeof m.chat - 1] = '\0';
-  return std::string(m.chat);
+// Once at engine start, before anything marks: the mark the last run left (magic 0 in `last` when none).
+inline HeldMark takeAtBoot(const HeldMark& rtc) {
+  HeldMark last = rtc;
+  if (last.magic != kHeldMagic) last.magic = 0;
+  last.chat[sizeof last.chat - 1] = '\0';
+  return last;
 }
 
-// The line went out: the previous run's mark is done (a mark this boot set since is kept).
-inline void heldLostTold(HeldMark& m, uint32_t boot) {
-  if (m.magic == kHeldMagic && m.boot != boot) m.magic = 0;
+// The chat to tell now, "" for none: the last run's mark, once.
+inline std::string heldLostDue(const HeldMark& last) {
+  return last.magic == kHeldMagic ? std::string(last.chat) : std::string();
+}
+
+// The line went out: the last run's mark is done (the RTC slot too, unless this boot marked since).
+inline void heldLostTold(HeldMark& rtc, HeldMark& last) {
+  if (rtc.magic == kHeldMagic && rtc.seq == last.seq && strncmp(rtc.chat, last.chat, sizeof rtc.chat) == 0)
+    rtc.magic = 0;
+  last.magic = 0;
 }
 
 }  // namespace plain

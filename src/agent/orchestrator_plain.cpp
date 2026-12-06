@@ -47,7 +47,6 @@
 #error "orchestrator_plain.cpp is the engine-2 seam: build it only in an env with -DNIMBUS_ENGINE=2"
 #endif
 
-#include <esp_random.h>   // E2-Z34: the boot id
 #include <Arduino.h>
 #include <esp_attr.h>   // RTC_NOINIT_ATTR - the held-items mark (E2-BFIX1)
 #include <esp_heap_caps.h>
@@ -1172,10 +1171,10 @@ void logTurn(const plain::ChatBinding& b, const plain::TurnOutcome& out, const p
 // them in order once the card takes a line). The mark lives in RTC memory (48 B of RTC slow memory, no
 // DRAM): a restart, a crash or a watchdog keeps it, and the next boot tells the person once. A power
 // cut loses it; the turn's own storage line already said what is kept only until a restart.
-// E2-Z34: the mark carries this boot's id (plain/held_mark.h), so a mark this boot set is never told.
+// E2-Z58: the last run's mark is taken into RAM at engine start and told once; this boot's own marks are
+// never told in this boot (plain/held_mark.h). No random boot id decides it (board twelve, run ASH-43).
 RTC_NOINIT_ATTR plain::HeldMark s_heldMark;
-uint32_t s_bootId = 0;         // a random id per boot, set in begin() before the poll task starts
-bool s_heldTold = false;       // tg_poll only: the boot's one line went out
+plain::HeldMark s_lastRunMark{};   // E2-Z58: the last run's mark, taken in begin() before anything of this boot marks
 uint32_t s_heldFlushAt = 0;    // tg_poll only: the last flush try
 uint8_t s_heldTellTries = 0;   // tg_poll only: the boot's line, tried a bounded number of times
 
@@ -1184,7 +1183,7 @@ void noteHeld(plain::ChatBinding& b) {
   // E2-Z27: a turn that ran while the stored conversation could not be loaded (the card stopped answering
   // before this chat booted) is in RAM only as well: it counts until reload() stores it.
   const bool held = e && (e->heldItems() > 0 || b.unloaded());
-  plain::markHeld(s_heldMark, s_bootId, b.config().chatId, held);
+  plain::markHeld(s_heldMark, b.config().chatId, held);
   if (!held) return;
   alogf("e2: %u item(s) of %s held for the card", (unsigned)e->heldItems(), b.config().chatId.c_str());
 }
@@ -1200,7 +1199,7 @@ bool attachStandIn(const std::string& key) {
   alogf("e2: the turns of %s held while the card did not answer: %s conversation %s", chat.c_str(),
         ok ? "stored in" : "wait for", key.c_str());
   if (!s_chat->moved()) return false;
-  plain::markHeld(s_heldMark, s_bootId, chat, false);
+  plain::markHeld(s_heldMark, chat, false);
   s_chat.reset();
   return true;
 }
@@ -1248,13 +1247,12 @@ void flushHeldNowIfCard() {
 // Once after a boot: a mark the last run left means its held items never reached the card.
 void tellHeldLost() {
   if (s_heldTellTries >= 20) return;
-  const std::string due = plain::heldLostDue(s_heldMark, s_bootId, s_heldTold);
+  const std::string due = plain::heldLostDue(s_lastRunMark);
   if (due.empty()) return;   // none, this boot's own (E2-Z34), or told already this boot
   ++s_heldTellTries;
   const String chat(due.c_str());
   if (!sayInstead(chat, kHeldLostLine)) return;   // tried again at the next poll
-  s_heldTold = true;
-  plain::heldLostTold(s_heldMark, s_bootId);
+  plain::heldLostTold(s_heldMark, s_lastRunMark);
   alogf("e2: %s told its last exchange was not kept (a restart came before the card took it)", chat.c_str());
 }
 
@@ -2829,7 +2827,7 @@ __attribute__((noinline)) int pumpJobs() {
 void begin(HeavyFabric* fabric, const Sinks& sinks) {
   g_fabric = fabric;
   g_sinks = sinks;
-  while (!s_bootId) s_bootId = esp_random();   // E2-Z34: this boot's id for the restart line's mark
+  s_lastRunMark = plain::takeAtBoot(s_heldMark);   // E2-Z58: the last run's mark, before this boot can mark
   if (!g_sessMux) g_sessMux = xSemaphoreCreateMutex();   // guards the session snapshot
   if (g_fabric) beginAgents();                            // lane E2-P-SUB
   refreshSessionSnapshot();                               // from the restored journal

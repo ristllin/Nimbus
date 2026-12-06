@@ -67,6 +67,7 @@
 #include "nimbus/harness/plain/openq.h"   // lane E2-Z6 G04
 #include "nimbus/orch/open_questions.h"
 #include "nimbus/sys/card_latch.h"   // E2-Z27: the card stall replay
+#include "nimbus/harness/plain/held_mark.h"   // E2-Z58: the restart line's mark
 
 namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
@@ -4336,6 +4337,66 @@ static void runTruthLineTests() {
   RUN_TEST(test_z51_the_line_stays_true_when_a_read_ran_too);
 }
 
+// E2-Z58 (board twelve, run ASH-43) on the real binding with the fake card: the first message is answered while the
+// card is out (the chat runs in RAM, held for the card), the device marks it as noteHeld does; the card answers again
+// but the store has not run (or the card refuses part way) when a restart comes. Each next boot carries the line
+// exactly once, with its first turn, whatever its card does; a run whose turns were stored before the restart gives
+// none.
+static void test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_card_does() {
+  plain::HeldMark rtc;
+  std::memset(&rtc, 0, sizeof rtc);
+  auto note = [&](Device& d) {   // the device's noteHeld after a turn or a flush step
+    plain::PlainEngine* e = d.binding->engine();
+    plain::markHeld(rtc, d.binding->config().chatId, e && (e->heldItems() > 0 || d.binding->unloaded()));
+  };
+  for (int cardInNextBoot = 0; cardInNextBoot < 2; ++cardInNextBoot) {
+    std::memset(&rtc, 0, sizeof rtc);
+    Device dev;
+    boot_with_one_turn(dev);
+    dev.card.card = false;   // the card is out at this boot
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    plain::HeldMark last = plain::takeAtBoot(rtc);
+    dev.model.push(sp::say("Got it: ASH-43."));
+    TEST_ASSERT_TRUE(dev.say("the code is ASH-43").ok());
+    note(dev);
+    TEST_ASSERT_TRUE(plain::heldLostDue(last).empty());   // never in the boot that holds them
+    dev.card.card = true;     // the card answers again, then a restart before the store ran
+    dev.binding.reset();
+    dev.ms += 60000;
+    dev.card.card = cardInNextBoot == 1;
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    last = plain::takeAtBoot(rtc);
+    int lines = 0;
+    for (int turn = 0; turn < 3; ++turn) {   // every message's start, as handleMessage
+      const std::string due = plain::heldLostDue(last);
+      if (!due.empty()) {
+        TEST_ASSERT_EQUAL_STRING("1001", due.c_str());
+        ++lines;
+        plain::heldLostTold(rtc, last);
+      }
+      dev.model.push(sp::say("Ok."));
+      TEST_ASSERT_TRUE(dev.say("hello").ok());
+      note(dev);
+    }
+    TEST_ASSERT_EQUAL(1, lines);
+  }
+  // Stored before the restart: no line.
+  std::memset(&rtc, 0, sizeof rtc);
+  Device ok;
+  boot_with_one_turn(ok);
+  ok.card.card = false;
+  TEST_ASSERT_TRUE(ok.boot().ok());
+  ok.model.push(sp::say("Got it."));
+  TEST_ASSERT_TRUE(ok.say("the code is OAK-41").ok());
+  note(ok);
+  ok.card.card = true;
+  TEST_ASSERT_TRUE(ok.binding->reload());
+  note(ok);
+  ok.binding.reset();
+  TEST_ASSERT_TRUE(ok.boot().ok());
+  TEST_ASSERT_TRUE(plain::heldLostDue(plain::takeAtBoot(rtc)).empty());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
@@ -4447,6 +4508,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z34_a_card_that_never_answers_keeps_the_stand_in_turns_in_memory_only);
   RUN_TEST(test_e2z40_a_stand_in_whose_number_stays_unreadable_gets_out_with_clear);
   RUN_TEST(test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear_attaches_first);
+  RUN_TEST(test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_card_does);
   runTruthLineTests();
   return UNITY_END();
 }

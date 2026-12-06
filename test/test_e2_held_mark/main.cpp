@@ -1,6 +1,7 @@
-// The restart line's mark (plain/held_mark.h, lane E2-Z34 item 2). Board session eleven: the device told the
-// person "The device restarted before the card stored the last exchange" during the same boot, on every poll
-// pass, with no restart. A mark this boot set is never told; a mark the previous run left is told once.
+// The restart line's mark (plain/held_mark.h; lanes E2-Z34, E2-Z40, E2-Z58). Board session eleven: the line went out
+// during the same boot, on every poll pass. Board session twelve (run ASH-43): a restart lost a held turn and the line
+// did not come. The rule: the mark the last run left is taken at engine start and told once; this boot's own marks
+// are never told in this boot; no random boot id decides anything.
 #include <unity.h>
 
 #include <cstring>
@@ -13,67 +14,100 @@ namespace plain = agent::plain;
 void setUp() {}
 void tearDown() {}
 
-// One poll pass as the device runs it: the line when one is due, then the mark is done.
-static int pass(plain::HeldMark& m, uint32_t boot, bool& told) {
-  const std::string chat = plain::heldLostDue(m, boot, told);
-  if (chat.empty()) return 0;
-  told = true;
-  plain::heldLostTold(m, boot);
-  return 1;
-}
+// One boot as the device runs it: the last run's mark taken at engine start.
+struct Boot {
+  plain::HeldMark& rtc;
+  plain::HeldMark last;
+  explicit Boot(plain::HeldMark& r) : rtc(r), last(plain::takeAtBoot(r)) {}
+  // One poll pass or a message's start: the line when one is due, then the mark is done.
+  int pass() {
+    if (plain::heldLostDue(last).empty()) return 0;
+    plain::heldLostTold(rtc, last);
+    return 1;
+  }
+};
 
 static void test_a_mark_this_boot_set_is_never_told_on_any_pass() {
-  plain::HeldMark m;
-  std::memset(&m, 0, sizeof m);
-  bool told = false;
-  plain::markHeld(m, 46, "1001", true);   // 7 items held for the card (board boot 46)
+  plain::HeldMark rtc;
+  std::memset(&rtc, 0, sizeof rtc);
+  Boot b(rtc);
+  plain::markHeld(rtc, "1001", true);   // 7 items held for the card (board boot 46)
   int lines = 0;
-  for (int i = 0; i < 50; ++i) lines += pass(m, 46, told);
+  for (int i = 0; i < 50; ++i) lines += b.pass();
   TEST_ASSERT_EQUAL(0, lines);
-  plain::markHeld(m, 46, "1001", false);   // stored: the mark goes
-  TEST_ASSERT_TRUE(m.magic != plain::kHeldMagic);
+  plain::markHeld(rtc, "1001", false);   // stored: the mark goes
+  TEST_ASSERT_TRUE(rtc.magic != plain::kHeldMagic);
+  Boot next(rtc);   // a restart after the store: nothing was lost, no line
+  TEST_ASSERT_EQUAL(0, next.pass());
 }
 
 static void test_a_mark_the_previous_run_left_is_told_once() {
-  plain::HeldMark m;
-  std::memset(&m, 0, sizeof m);
-  plain::markHeld(m, 45, "1001", true);   // a restart came before the card took them
-  bool told = false;
+  plain::HeldMark rtc;
+  std::memset(&rtc, 0, sizeof rtc);
+  plain::markHeld(rtc, "1001", true);   // a restart came before the card took them
+  Boot b(rtc);
   int lines = 0;
-  for (int i = 0; i < 50; ++i) lines += pass(m, 46, told);
+  for (int i = 0; i < 50; ++i) lines += b.pass();
   TEST_ASSERT_EQUAL(1, lines);
-  // This boot holds items again: its own mark is set and still never told in this boot.
-  plain::markHeld(m, 46, "1001", true);
-  for (int i = 0; i < 50; ++i) lines += pass(m, 46, told);
+  plain::markHeld(rtc, "1001", true);   // this boot holds items again: its own mark, never told in this boot
+  for (int i = 0; i < 50; ++i) lines += b.pass();
   TEST_ASSERT_EQUAL(1, lines);
-  // The next boot tells that one, once.
-  bool told2 = false;
-  int next = 0;
-  for (int i = 0; i < 50; ++i) next += pass(m, 47, told2);
-  TEST_ASSERT_EQUAL(1, next);
+  Boot next(rtc);   // the next boot tells that one, once
+  int more = 0;
+  for (int i = 0; i < 50; ++i) more += next.pass();
+  TEST_ASSERT_EQUAL(1, more);
 }
 
-// E2-Z40 (review wave 6, confirmed 2): the previous run's mark is not overwritten, nor cleared, by this boot's first
-// turns before it is told (a message in the first drain runs before the first poll pass tells it).
+// E2-Z40: the last run's mark is not lost to this boot's first turns, held or stored, before it is told.
 static void test_the_previous_runs_mark_survives_this_boots_first_turns_until_told() {
-  plain::HeldMark m;
-  std::memset(&m, 0, sizeof m);
-  plain::markHeld(m, 1, "A", true);    // run 1: A's turn held, then a restart
-  plain::markHeld(m, 2, "B", true);    // run 2, first drain: another chat's turn is held
-  plain::markHeld(m, 2, "A", false);   // and A's first turn stored fine
-  bool told = false;
-  TEST_ASSERT_EQUAL_STRING("A", plain::heldLostDue(m, 2, told).c_str());
-  told = true;
-  plain::heldLostTold(m, 2);
-  plain::markHeld(m, 2, "B", true);   // after the line, this boot's own mark is set as before
-  TEST_ASSERT_TRUE(m.magic == plain::kHeldMagic && m.boot == 2 && std::string(m.chat) == "B");
-  TEST_ASSERT_TRUE(plain::heldLostDue(m, 2, false).empty());
+  plain::HeldMark rtc;
+  std::memset(&rtc, 0, sizeof rtc);
+  plain::markHeld(rtc, "A", true);   // run 1: A's turn held, then a restart
+  Boot b(rtc);
+  plain::markHeld(rtc, "B", true);    // run 2, first drain: another chat's turn is held
+  plain::markHeld(rtc, "A", false);   // and A's first turn stored fine
+  TEST_ASSERT_EQUAL_STRING("A", plain::heldLostDue(b.last).c_str());
+  TEST_ASSERT_EQUAL(1, b.pass());
+  TEST_ASSERT_TRUE(rtc.magic == plain::kHeldMagic && std::string(rtc.chat) == "B");   // B's own mark stays
+  Boot next(rtc);
+  TEST_ASSERT_EQUAL_STRING("B", plain::heldLostDue(next.last).c_str());   // and B is told after the next restart
+}
+
+// The same chat held again in this boot before the last run's line went out: telling the old one keeps the new one.
+static void test_the_same_chat_held_again_before_the_line_keeps_this_boots_mark() {
+  plain::HeldMark rtc;
+  std::memset(&rtc, 0, sizeof rtc);
+  plain::markHeld(rtc, "A", true);
+  Boot b(rtc);
+  plain::markHeld(rtc, "A", true);   // boot 2 holds A again before its line went out
+  TEST_ASSERT_EQUAL(1, b.pass());
+  TEST_ASSERT_TRUE(rtc.magic == plain::kHeldMagic);   // this boot's mark stays for the next restart
+  Boot next(rtc);
+  TEST_ASSERT_EQUAL(1, next.pass());
+}
+
+// E2-Z58 (board twelve, run ASH-43): nothing depends on a random boot id. Two restarts in a row with a mark: each
+// next boot tells the mark the run before it left, once, however the ids would have come out.
+static void test_the_line_comes_after_a_restart_even_when_the_boot_id_repeats() {
+  plain::HeldMark rtc;
+  std::memset(&rtc, 0, sizeof rtc);
+  plain::markHeld(rtc, "A", true);
+  Boot b2(rtc);
+  TEST_ASSERT_EQUAL_STRING("A", plain::heldLostDue(b2.last).c_str());
+  // A restart before the line went out (a crash in boot 2 before its first message): boot 3 still tells A, once.
+  Boot b3(rtc);
+  TEST_ASSERT_EQUAL(1, b3.pass());
+  TEST_ASSERT_EQUAL(0, b3.pass());
+  Boot b4(rtc);
+  TEST_ASSERT_EQUAL(0, b4.pass());
 }
 
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_the_line_comes_after_a_restart_even_when_the_boot_id_repeats);
   RUN_TEST(test_a_mark_this_boot_set_is_never_told_on_any_pass);
   RUN_TEST(test_a_mark_the_previous_run_left_is_told_once);
   RUN_TEST(test_the_previous_runs_mark_survives_this_boots_first_turns_until_told);
+  RUN_TEST(test_the_same_chat_held_again_before_the_line_keeps_this_boots_mark);
   return UNITY_END();
 }
