@@ -84,7 +84,7 @@ inline constexpr char kNothingYet[] = "Nothing to keep yet.";
 // Lane E2-Z59 (PC-0560): the summary's last line states what it covers, the first and the last item of the
 // conversation it took in (their ids and times), so the first message after it is never read as the first of the
 // conversation, and the words that first message began with: "Covers r4 to r56 (Sun 6 Dec 2026 18:55 to 19:08);
-// r4 person: Good evening. Today I want to plan meals ..." (the end's date only when it differs).
+// r4 person: Good evening. Today I want to ..." (the end's date only when it differs).
 inline constexpr char kCovers[] = "Covers ";
 inline constexpr char kTo[] = " to ";
 inline constexpr char kOpening[] = "; ";

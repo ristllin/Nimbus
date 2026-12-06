@@ -53,7 +53,7 @@ MODELS = {
     "claude-sonnet-5-5": {"head": "anthropic", "effort": "medium", "sub_model": "claude-haiku-5-5"},
     "claude-haiku-5-5": {"head": "anthropic", "effort": "medium", "sub_model": "claude-haiku-5-5"},
     "gpt-5.6-luna": {"head": "openai", "effort": None, "sub_model": ""},
-    "gpt-6-luna": {"head": "openai", "effort": None, "sub_model": ""},   # lane E2-Z59: the board's OpenAI head
+    "gpt-6-luna": {"head": "openai", "effort": None, "sub_model": ""},  # lane E2-Z59: the board's OpenAI head
     # The firmware's Mistral head and sub defaults (lib/core/include/nimbus/orch/model_defaults.h); the harness sends
     # no effort field on the Mistral wire (lane RB-R1, ruling 102).
     "mistral-medium-latest": {"head": "mistral", "effort": None, "sub_model": "mistral-small-latest"},
