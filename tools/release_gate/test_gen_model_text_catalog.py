@@ -153,7 +153,7 @@ def test_every_e1_class_has_text_and_a_ceiling():
 
 def test_e2_ceilings_are_the_prd_figures():
     assert cat.E2_CEILINGS == {
-        "core": 3072,
+        "core": 3104,  # ruling 144 (E2-Z59)
         "device_notes": 2240,  # rulings 132 item 1 and 139 item 4
         "stubs": 512,
         "tool_results": 10880,  # rulings 111 item 2, 117, 124, 131 (10,240 B), 138 (photo lines), 142 (E2-Z59)

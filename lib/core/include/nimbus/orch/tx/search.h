@@ -172,6 +172,9 @@ struct SearchDeps {
   std::function<bool(const Item& it)> itemOutside;
   std::function<uint32_t()> nowMs; // monotonic, the card time; null: none
   SearchLimits limits;
+  // E2-Z59 (ruling 144): a closed conversation's prefix ("c0"): its summary item is matched and cut from the text as
+  // shown (spanIdsPrefixed on the whole stored text). Empty: the live conversation, stored text as it is.
+  std::string idPrefix;
 };
 
 // One call reads a WINDOW of the conversation, newest first, from its start to its end: normally the

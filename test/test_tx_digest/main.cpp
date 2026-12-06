@@ -1614,26 +1614,31 @@ void test_e2z59_r2_a_closed_summary_shows_its_span_ids_with_the_prefix() {
                                        "Sun 6 Dec 2026 19:53); c0r4 person: Good evening, r2 is not an id.\n").c_str(),
                            tx::spanIdsPrefixed(text, "c0").c_str());
   TEST_ASSERT_EQUAL_STRING(text.c_str(), tx::spanIdsPrefixed(text, "").c_str());
-  // An excerpt (lines joined) that stops inside the line: the ids it shows.
-  TEST_ASSERT_EQUAL_STRING("F1 The r9 rule. Covers c2r1 to c2r71 (Sun 6 Dec",
+  // Ruling 144: the whole stored text only; text whose last line is not the span line comes back as it is.
+  TEST_ASSERT_EQUAL_STRING("F1 The r9 rule. Covers r1 to r71 (Sun 6 Dec",
                            tx::spanIdsPrefixed("F1 The r9 rule. Covers r1 to r71 (Sun 6 Dec", "c2").c_str());
   TEST_ASSERT_EQUAL_STRING("F1 no span here, r1 to r2.", tx::spanIdsPrefixed("F1 no span here, r1 to r2.", "c2").c_str());
 }
 
-// Round three (claims 1, 2, 6): the device's line only, found by the store's own parser; the person's words are
-// never touched. (a) A first message that holds "Covers " and r-words: all three device ids prefixed, the words as
-// written, whole body and excerpt. (b) An excerpt of plain fact lines that holds " person: " comes back unchanged.
-// (c) An excerpt that opens inside the line (no "Covers ") comes back unchanged.
-void test_e2z59_r3_only_the_devices_span_line_gets_the_prefix() {
-  const std::string line = "Covers r1 to r52 (Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08); r4 person: Covers for the boat, r2 or r3 size?";
-  const std::string want = "Covers c0r1 to c0r52 (Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08); c0r4 person: Covers for the boat, r2 or r3 size?";
-  TEST_ASSERT_EQUAL_STRING(("F1 The r9 rule.\n" + want + "\n").c_str(),
-                           tx::spanIdsPrefixed("F1 The r9 rule.\n" + line + "\n", "c0").c_str());
-  TEST_ASSERT_EQUAL_STRING(("F1 The r9 rule. " + want).c_str(), tx::spanIdsPrefixed("F1 The r9 rule. " + line, "c0").c_str());
-  TEST_ASSERT_EQUAL_STRING("F1 The r9 rule. F2 Ask the contact person: Dana",
-                           tx::spanIdsPrefixed("F1 The r9 rule. F2 Ask the contact person: Dana", "c2").c_str());
-  TEST_ASSERT_EQUAL_STRING(":40 to Sun 6 Dec 2026 19:53); r4 person: Good evening",
-                           tx::spanIdsPrefixed(":40 to Sun 6 Dec 2026 19:53); r4 person: Good evening", "c2").c_str());
+// Round four (ruling 144): the prefix is made on the whole stored text, by the store's parser on its last line. A
+// fact line "F3 Covers r2 to r5 in the old plan" and a first message "Covers r2 to r5 please" stay byte for byte; all
+// three device ids get the prefix; a summary with no span line, and a cut piece of one, come back as they are.
+void test_e2z59_r4_the_prefix_is_made_on_the_whole_stored_text() {
+  tx::Summary s;
+  s.lines.push_back(tx::SummaryLine{tx::SummarySection::Facts, 3, "Covers r2 to r5 in the old plan"});
+  std::string bare;
+  TEST_ASSERT_TRUE(tx::encodeSummary(s, bare).ok());
+  TEST_ASSERT_EQUAL_STRING(bare.c_str(), tx::spanIdsPrefixed(bare, "c0").c_str());   // no span line
+  tx::noteSummarySpan(s, spanUpdate(1, "Sun 6 Dec 2026 18:55", 4, "Covers r2 to r5 please", 52, "Sun 6 Dec 2026 19:08"));
+  std::string text;
+  TEST_ASSERT_TRUE(tx::encodeSummary(s, text).ok());
+  TEST_ASSERT_EQUAL_STRING((std::string("Facts and standing preferences:\nF3 Covers r2 to r5 in the old plan\n") +
+                            "Covers c0r1 to c0r52 (Sun 6 Dec 2026 18:55 to Sun 6 Dec 2026 19:08); c0r4 person: Covers r2 to r5 please\n")
+                               .c_str(),
+                           tx::spanIdsPrefixed(text, "c0").c_str());
+  TEST_ASSERT_EQUAL_STRING(text.c_str(), tx::spanIdsPrefixed(text, "").c_str());   // the live conversation
+  const std::string cut = text.substr(text.find("; r4 person:"));                   // a cut piece: never parsed
+  TEST_ASSERT_EQUAL_STRING(cut.c_str(), tx::spanIdsPrefixed(cut, "c0").c_str());
 }
 
 // Round three (claim 5): a first person message with no words (a photo, a file or a voice message with no text) keeps
@@ -1758,7 +1763,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_r2_the_first_words_are_cut_at_a_space_with_the_cut_mark);
   RUN_TEST(test_e2z59_r2_an_unclocked_update_keeps_the_stored_times);
   RUN_TEST(test_e2z59_r2_a_closed_summary_shows_its_span_ids_with_the_prefix);
-  RUN_TEST(test_e2z59_r3_only_the_devices_span_line_gets_the_prefix);
+  RUN_TEST(test_e2z59_r4_the_prefix_is_made_on_the_whole_stored_text);
   RUN_TEST(test_e2z59_r3_a_first_message_with_no_words_keeps_its_id);
   RUN_TEST(test_no_line_leaves_a_summary_without_going_to_the_archive);
   return UNITY_END();

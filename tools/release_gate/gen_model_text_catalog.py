@@ -254,7 +254,8 @@ E1_CEILINGS = {cls: size for cls, (size, _sha) in E1_BASELINE.items()}
 E2_TEXTS = "lib/harness/include/nimbus/harness/plain/texts.h"
 E2_CLASSES = ("core", "device_notes", "stubs", "tool_results", "probe", "summarizer", "tool_descriptions")
 E2_CEILINGS = {
-    "core": 3072,
+    # Ruling 144 (E2-Z59): 3,104 B so the measured kOlderDays wording stays beside the "[no words]" placeholder.
+    "core": 3104,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).

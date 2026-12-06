@@ -730,6 +730,95 @@ static void test_e2z59_r3_a_mistyped_id_beside_a_torn_front_segment_is_not_left(
   TEST_ASSERT_FALSE(has(never.text, plain::texts::tool_results::kViewLeft));
 }
 
+// Round four (ruling 144): a closed conversation's summary is matched, cut and paged from its text as shown, made from
+// the WHOLE stored text before any cut. A hit on the person's opening words shows "c0r4 person:" and "to c0r52"
+// with the 160 B and the 288 B excerpt and a spot at the line's end; a view page that opens inside the span line
+// shows the prefixed ids; "F3 Covers r2 to r5 in the old plan" and the words "Covers r2 to r5 please" stay byte for
+// byte; the live conversation's summary is never prefixed.
+static uint64_t z59ClosedSummary(Past& p, std::string& stored) {
+  tx::Summary s;
+  s.lines.push_back(tx::SummaryLine{tx::SummarySection::Facts, 3, "Covers r2 to r5 in the old plan"});
+  tx::SpanUpdate u;
+  u.from = 1;
+  u.fromWhen = "Sun 6 Dec 2026 18:55";
+  u.person = 4;
+  u.words = "Covers r2 to r5 please";
+  u.thru = 52;
+  u.thruWhen = "Sun 6 Dec 2026 19:08";
+  tx::noteSummarySpan(s, u);
+  TEST_ASSERT_TRUE(tx::encodeSummary(s, stored).ok());
+  for (int i = 0; i < 4; ++i) p.turnOf("message " + std::to_string(i), "ok", kNow - 9000 + i);
+  tx::Item d;
+  d.kind = tx::ItemKind::Digest;
+  d.day = "2026-12-06";
+  d.x = stored;
+  d.thru = p.q - 1;
+  d.t = kNow - 8000;
+  return p.put(d);
+}
+static void test_e2z59_r4_a_closed_summary_is_cut_from_its_prefixed_text() {
+  txb::MemFiles files;
+  Past p(files, "1001");
+  std::string stored;
+  const uint64_t sq = z59ClosedSummary(p, stored);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx closed = turnOf("1001_c1", "1001", owner);
+  for (size_t cap : {size_t(160), size_t(288)}) {
+    plain::HistoryDeps d;
+    d.files = &files;
+    d.limits.excerptBytes = cap;
+    plain::HistoryTools h(d);
+    const plain::ToolOutput hit = call(h, closed, "search", R"({"query":"please"})");   // the spot: the line's end
+    TEST_ASSERT_TRUE_MESSAGE(has(hit.text, "c0r4 person: Covers r2 to r5 please"), hit.text.c_str());
+    // Whatever the window shows of the span line, no id in it is bare (a window keeps cap/4 before the spot, so a
+    // spot at the line's end shows the person's id; a spot inside the line shows the end id too).
+    TEST_ASSERT_FALSE_MESSAGE(has(hit.text, "to r52") || has(hit.text, "Covers r1 ") || has(hit.text, "; r4 person"),
+                              hit.text.c_str());
+    const plain::ToolOutput mid = call(h, closed, "search", R"({"query":"Sun 6 Dec 2026 19:08"})");   // a spot inside it
+    TEST_ASSERT_TRUE_MESSAGE(has(mid.text, "to c0r52") && !has(mid.text, "to r52"), mid.text.c_str());
+    const plain::ToolOutput fact = call(h, closed, "search", R"({"query":"old plan"})");
+    TEST_ASSERT_TRUE_MESSAGE(has(fact.text, "F3 Covers r2 to r5 in the old plan"), fact.text.c_str());
+    // The live conversation (generation 0 itself): never prefixed.
+    const plain::ToolOutput live = call(h, turnOf("1001", "1001", owner), "search", R"({"query":"please"})");
+    TEST_ASSERT_TRUE_MESSAGE(has(live.text, "; r4 person: Covers r2 to r5 please"), live.text.c_str());
+    TEST_ASSERT_FALSE(has(live.text, "c0r"));
+  }
+  // A view page that opens inside the span line, and the whole item.
+  plain::HistoryDeps d;
+  d.files = &files;
+  plain::HistoryTools h(d);
+  const size_t inside = stored.find("Covers r1") + 10;   // inside "to r52"'s neighbourhood
+  const plain::ToolOutput page = call(h, closed, "view", "{\"id\":\"c0r" + std::to_string(sq) + "\",\"offset\":" +
+                                                         std::to_string(inside) + "}");
+  TEST_ASSERT_FALSE_MESSAGE(page.isError, page.text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(page.text, "c0r52 (Sun 6 Dec"), page.text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(page.text, "; c0r4 person: Covers r2 to r5 please"), page.text.c_str());
+  const plain::ToolOutput whole = call(h, closed, "view", "{\"id\":\"c0r" + std::to_string(sq) + "\"}");
+  TEST_ASSERT_TRUE_MESSAGE(has(whole.text, "F3 Covers r2 to r5 in the old plan\nCovers c0r1 to c0r52"), whole.text.c_str());
+}
+
+// Round four (claim 5): the eviction proof comes from the first REAL first id, also when torn segments sit before
+// it: segments 1 and 2 gone, segment 3 torn, an id below segment 4's first answers the eviction line.
+static void test_e2z59_r4_a_torn_segment_before_the_first_real_one_still_proves_eviction() {
+  SmallSegments files;
+  Past p(files, "1001");
+  std::vector<uint64_t> users;
+  for (int i = 0; i < 16; ++i) users.push_back(p.turnOf("message " + std::to_string(i) + " " + std::string(1500, 'l'), "ok", kNow - 8000 + i));
+  std::vector<std::string> segs;
+  for (const auto& kv : files.files)
+    if (kv.first.find("/1001/seg-") != std::string::npos) segs.push_back(kv.first);
+  TEST_ASSERT_TRUE(segs.size() >= 4);
+  TEST_ASSERT_TRUE(files.remove(segs[0]) && files.remove(segs[1]));
+  files.files[segs[2]] = "torn";
+  plain::HistoryDeps d;
+  d.files = &files;
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::ToolOutput gone = call(h, turnOf("1001", "1001", owner), "view", "{\"id\":\"r" + std::to_string(users[0]) + "\"}");
+  TEST_ASSERT_TRUE_MESSAGE(has(gone.text, plain::texts::tool_results::kViewLeft), gone.text.c_str());
+  TEST_ASSERT_TRUE(has(gone.text, plain::texts::tool_results::kViewLeftKept));
+}
+
 static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result() {
   Device dev(true);
   Past p(dev.files, "1001");
@@ -2306,6 +2395,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_a_view_of_an_item_whose_segment_left_says_so);
   RUN_TEST(test_e2z59_r3_closed_evicted_and_mistyped_ids);
   RUN_TEST(test_e2z59_r3_a_mistyped_id_beside_a_torn_front_segment_is_not_left);
+  RUN_TEST(test_e2z59_r4_a_closed_summary_is_cut_from_its_prefixed_text);
+  RUN_TEST(test_e2z59_r4_a_torn_segment_before_the_first_real_one_still_proves_eviction);
   RUN_TEST(test_a_photo_of_this_conversation_is_shown_again_in_the_view_result);
   RUN_TEST(test_notes_scope_finds_unpinned_notes_by_words);
   RUN_TEST(test_the_excerpt_shows_the_line_that_matched);

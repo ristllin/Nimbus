@@ -237,10 +237,7 @@ bool earlierRef(const TurnCtx& t, const std::string& s, char sep, uint32_t& g, s
 // One hit's line: its label (a cleared conversation's id starts with 'c'; after a /clear the earlier
 // engine's rows are of a cleared conversation too), then its excerpt, framed when outside content.
 std::string hitLine(const tx::SearchHit& h, const std::string& when, bool afterClear) {
-  // E2-Z59: a closed conversation's summary shows its span line's ids with that conversation's prefix ("c0r1").
-  const size_t r = h.source == tx::HitSource::Summary && h.id[0] == 'c' ? h.id.rfind('r') : std::string::npos;
-  const std::string text = r != std::string::npos ? tx::spanIdsPrefixed(h.excerpt, h.id.substr(0, r)) : h.excerpt;
-  const std::string ex = (h.cutBefore ? R::kCutMark : "") + text + (h.cutAfter ? R::kCutMark : "");
+  const std::string ex = (h.cutBefore ? R::kCutMark : "") + h.excerpt + (h.cutAfter ? R::kCutMark : "");
   const bool old = h.source == tx::HitSource::OldPerson || h.source == tx::HitSource::OldAssistant;
   return label(h.id, when, h.source, h.tool, h.outside, h.id[0] == 'c' || (old && afterClear)) + ": " +
          (h.outside ? framed(ex) : ex) + "\n";
@@ -431,6 +428,7 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
     sd.limits = d_.limits;
     sd.limits.maxHits = maxHits - all.hits.size();
     sd.itemOutside = storedOutside;
+    if (!own) sd.idPrefix = "c" + std::to_string(g);   // E2-Z59 (ruling 144): its summary matched and cut as shown
     if (!own) ask.openTurn = 0;   // the open turn is the new conversation's
     tx::SearchOutcome o;
     const tx::Status st = tx::search(sd, ask, o);
@@ -544,6 +542,11 @@ ToolOutput HistoryTools::view(const ToolCall&, const TurnCtx& turn, JsonObjectCo
 }
 
 namespace {
+// E2-Z59 (ruling 144): a closed conversation's summary is paged from its text as shown (the whole text prefixed
+// first, then the page is cut from it).
+void showClosedSummary(tx::Item& it, const std::string& cleared) {
+  if (!cleared.empty() && it.kind == tx::ItemKind::Digest) it.x = tx::spanIdsPrefixed(it.x, cleared);
+}
 // E2-Z59: why an id opens nothing: its words left the tier (a live conversation's summary keeps what it said; a
 // closed one may have no summary), else not in this conversation.
 std::string notFoundLine(bool left, bool live) {
@@ -551,10 +554,6 @@ std::string notFoundLine(bool left, bool live) {
   std::string line = R::kViewLeft;
   if (live) line += R::kViewLeftKept;
   return line;
-}
-// E2-Z59: a closed conversation's summary shows its span line's ids with that conversation's prefix.
-std::string closedSummaryText(const tx::Item& it, const std::string& body, const std::string& cleared) {
-  return !cleared.empty() && it.kind == tx::ItemKind::Digest ? tx::spanIdsPrefixed(body, cleared) : body;
 }
 }  // namespace
 
@@ -568,6 +567,7 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
     return fail(notFoundLine(left && !st.ok(), cleared.empty()));
   std::string body;
   size_t total = 0;
+  if (st.ok()) showClosedSummary(it, cleared);
   if (st.ok()) st = tx::itemText(files, turn.chatKey, it, tx::TextPage{offset, limit}, body, total);
   if (st.err == tx::Err::NotFound) return fail(R::kViewGone);
   // Outside when stored, whatever page is asked: the item's own class, or an assistant text of a turn
@@ -578,7 +578,7 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
   if (!st.ok()) return fail(std::string(R::kCardStopped));
   const std::string when = whenOf(it.t, it.kind == tx::ItemKind::User ? it.tzMinutes : tz(it.t));
   const std::string id = cleared + "r" + std::to_string(q);
-  const std::string shown = closedSummaryText(it, body, cleared);
+  const std::string& shown = body;
   ToolOutput out = ok(page(label(id, when, sourceOfItem(it.kind), it.n, outside, !cleared.empty()) + " " +
                                std::to_string(total),
                            outside ? framed(shown) : shown, offset, total, body.size()));

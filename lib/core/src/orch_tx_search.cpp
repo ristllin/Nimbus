@@ -1,6 +1,8 @@
 // tx/search.h - reading one chat's stored conversation back by words and by id (lane E2-SRCH).
 #include "nimbus/orch/tx/search.h"
 
+#include "nimbus/orch/tx/digest.h"   // spanIdsPrefixed (E2-Z59)
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
@@ -593,6 +595,9 @@ struct Scan {
     if (it.kind == ItemKind::User && it.m) mirrored.push_back(it.m);
   }
 
+  // E2-Z59 (ruling 144): a closed conversation's summary is matched and cut from its text as shown.
+  bool shownSummary(ItemKind k) const { return k == ItemKind::Digest && !d.idPrefix.empty(); }
+
   Status line(const Line& ln, const LineHeader& h) {
     bool decoded = false;
     note(ln, h, decoded);
@@ -600,13 +605,15 @@ struct Scan {
     // A result's payload, or the rest of an assistant text over the message cap, lives in the bulk file.
     const bool bulk = (h.kind == ItemKind::Result || h.kind == ItemKind::Assistant) &&
                       containsFolded(ln.data, ln.len, "\"hdl\":");
-    if (!bulk && !allIn(ln.data, ln.len, words)) return Status::success();   // a word missing: no decode
+    const bool shown = shownSummary(h.kind);   // E2-Z59: matched as shown
+    if (!bulk && !shown && !allIn(ln.data, ln.len, words)) return Status::success();   // a word missing: no decode
     if (!decoded && !decodeLine(ln.data, ln.len, it).ok()) return Status::success();
     if (it.kind == ItemKind::Result && ownResult(it.n)) return Status::success();
     SearchHit hit = hitOfItem();   // before textOf takes the item's text
     std::string text;
     bool searched = false;
     const Status st = textOf(bulk, text, searched);
+    if (shown) text = spanIdsPrefixed(text, d.idPrefix);   // the whole text first, then the excerpt is cut
     if (st.ok() && searched) match(ranked, order++, text, std::move(hit));
     return st;
   }
@@ -1008,10 +1015,11 @@ Status firstQ(TxFiles& files, const std::string& path, uint64_t& q) {
 
 // The index of the last segment whose first line is at or below q (segments roll in q order); segs.size()
 // when none is.
-// `below`, when given: the front segment holds a real first id above q (E2-Z59 round three: never a torn front).
+// `below`, when given: the first real first id read (torn segments before it skipped) is above q (E2-Z59).
 Status segmentOf(TxFiles& files, const std::string& chatKey, const std::vector<uint32_t>& segs, uint64_t q,
                  size_t& pick, bool* below = nullptr) {
   pick = segs.size();
+  bool seenReal = false;   // a real first id read (torn segments before it prove nothing)
   for (size_t i = 0; i < segs.size(); ++i) {
     std::string path;
     uint64_t first = 0;
@@ -1019,10 +1027,10 @@ Status segmentOf(TxFiles& files, const std::string& chatKey, const std::vector<u
     const Status st = firstQ(files, path, first);
     if (!st.ok()) return st;
     if (first > q) {
-      if (below && i == 0) *below = true;
+      if (below && !seenReal) *below = true;
       break;
     }
-    if (first) pick = i;
+    if (first) pick = i, seenReal = true;
   }
   return Status::success();
 }

@@ -235,9 +235,10 @@ struct SpanUpdate {
 void noteSummarySpan(Summary& s, const SpanUpdate& u);
 // The bytes the span line takes in the encoded summary (0: none), so a fit can leave it outside the lines' cap.
 size_t summarySpanBytes(const Summary& s);
-// A closed conversation's stored text as shown after its /clear: the device's span line at its end, whole or the
-// part an excerpt or a page shows, with `pre` ("c0") before each of its ids, so they name that conversation's
-// items. Nothing else in `text` changes; text without a span line comes back as it is.
+// A closed conversation's summary as shown after its /clear (ruling 144: made from the WHOLE stored text, before a
+// search excerpt or a view page is cut from it): the span line at its end, read by the store's parser, with `pre`
+// ("c0") before each of its three ids. Nothing else changes; text whose last line is not the span line comes back
+// as it is.
 std::string spanIdsPrefixed(const std::string& text, const std::string& pre);
 // Fit the encoded summary under `capBytes`: while over, the section furthest over its share
 // (bytes / kSummaryShare) loses its oldest line to `left`, and `archived` is set.
