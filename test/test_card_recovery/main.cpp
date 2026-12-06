@@ -20,11 +20,12 @@ struct FakeCard {
   bool gone = false;
   bool initWorks = true;
   bool writeFails = false;
+  bool retryFails = false;   // the card goes silent again: every read fails while the hand init still passes
   uint32_t initMs = 3;   // a hand init's time (455: at its bounds, the watchdog sums)
   int reads = 0, writes = 0, inits = 0;
   bool read() {
     reads++;
-    if (gone || wedge.readFails()) {
+    if (gone || retryFails || wedge.readFails()) {
       g_now += 1500;
       return false;
     }
@@ -89,7 +90,7 @@ static void bootPattern() {
 }
 
 // The wedged card: the first read after the write fails, the hand init and the retry pass, recovery is on, every
-// later write is followed by an init. Round four: the turn-on read is noted with its real time, one slow failure, and
+// later write is followed by an init. Round five: the turn-on read is noted with its real time, one slow failure, and
 // the latch stays OPEN (the next quick calls reset the count; the window holds one failure): the board's boots.
 void test_a_wedged_card_is_recovered_once_and_then_after_every_write() {
   g_card.wedge.set(true);
@@ -180,14 +181,43 @@ void test_a_failed_init_or_retry_leaves_recovery_off_and_the_failure_counted() {
   TEST_ASSERT_EQUAL_UINT32(1, g_rec.retries());
   TEST_ASSERT_EQUAL_UINT32(1, g_rec.initFails());
   TEST_ASSERT_EQUAL_UINT8(1, card::snapshot().fails());
-  // The retry fails although the init passed (the card wedges again at once).
+  // The init passes and the retry fails (the card silent again at once): one retry, no failed init, the read path
+  // disarmed, recovery not on, one latch failure.
   setUp();
-  g_card.gone = false;
+  g_card.wedge.set(true);
   bootPattern();
-  g_card.gone = true;   // the write landed, then the card left
+  g_card.retryFails = true;
   TEST_ASSERT_FALSE(readCall());
+  TEST_ASSERT_EQUAL_UINT32(1, g_rec.retries());
+  TEST_ASSERT_EQUAL_UINT32(0, g_rec.initFails());
+  TEST_ASSERT_EQUAL_INT(1, g_card.inits);
+  TEST_ASSERT_TRUE(g_rec.disarmed());
   TEST_ASSERT_FALSE(g_rec.on());
   TEST_ASSERT_EQUAL_UINT8(1, card::snapshot().fails());
+
+  // The same with recovery ON before it: the init after the next OK write still runs, the next failed reads get no
+  // attempt and close the latch (the turn-on, the failed retry and the next read: three slow failures inside 10 s).
+  setUp();
+  g_card.wedge.set(true);
+  bootPattern();
+  TEST_ASSERT_TRUE(readCall());    // the turn-on (init 1)
+  TEST_ASSERT_TRUE(g_rec.on());
+  TEST_ASSERT_TRUE(writeCall());   // init 2
+  g_card.retryFails = true;
+  TEST_ASSERT_FALSE(readCall());   // fails, init 3 passes, the retry fails: disarmed
+  TEST_ASSERT_EQUAL_INT(3, g_card.inits);
+  TEST_ASSERT_EQUAL_UINT32(2, g_rec.retries());
+  TEST_ASSERT_EQUAL_UINT32(0, g_rec.initFails());
+  TEST_ASSERT_TRUE(g_rec.disarmed());
+  TEST_ASSERT_TRUE(g_rec.on());
+  TEST_ASSERT_TRUE(writeCall());   // init 4: an ON recovery keeps its init after an OK write
+  TEST_ASSERT_EQUAL_INT(4, g_card.inits);
+  TEST_ASSERT_FALSE(readCall());   // no attempt
+  TEST_ASSERT_FALSE(readCall());
+  TEST_ASSERT_EQUAL_INT(4, g_card.inits);
+  TEST_ASSERT_EQUAL_UINT32(2, g_rec.retries());
+  TEST_ASSERT_FALSE(card::usable());
+  TEST_ASSERT_EQUAL_UINT32(1, card::closures());
 }
 
 // The notice is owed once, the first time recovery turns on, and never again that boot.
@@ -221,8 +251,8 @@ void test_recovery_on_a_failed_post_write_init_is_recovered_by_the_next_read_wit
   TEST_ASSERT_EQUAL_UINT32(3, g_rec.inits());   // the first retry's, the failed one after the write, this retry's
   TEST_ASSERT_EQUAL_INT(3, g_card.inits);
   TEST_ASSERT_FALSE(g_rec.noticeDue());
-  // Round three: while recovery is already on, the recovered read is noted with its real time (over 1,000 ms: a slow
-  // call), so the latch's rules bound repeats; only the retry that turned recovery on is noted as quick.
+  // Round five: every recovered read is noted with its real time (over 1,000 ms: a slow call), the turn-on read
+  // included, so the latch's rules bound repeats. The quick write between reset the consecutive count, so one here.
   TEST_ASSERT_EQUAL_UINT8(1, card::snapshot().fails());
   TEST_ASSERT_TRUE(writeCall());   // and the init after each write goes on
   TEST_ASSERT_TRUE(readCall());
@@ -330,6 +360,22 @@ void test_the_turn_on_read_and_two_recovered_cycles_close_the_latch_under_the_wa
   TEST_ASSERT_TRUE(g_now - t0 < 8000);
 }
 
+// Round six: recovery is on, then the driver no longer knows the card as SD or SDHC (MMC, or released by SD.end()):
+// no init after an OK write.
+void test_recovery_on_no_init_after_a_write_once_the_card_type_is_not_allowed() {
+  g_card.wedge.set(true);
+  bootPattern();
+  TEST_ASSERT_TRUE(readCall());
+  TEST_ASSERT_TRUE(g_rec.on());
+  const int cardInits = g_card.inits;
+  const uint32_t inits = g_rec.inits(), initFails = g_rec.initFails();
+  g_initAllowed = false;
+  for (int i = 0; i < 3; i++) TEST_ASSERT_TRUE(writeCall());
+  TEST_ASSERT_EQUAL_INT(cardInits, g_card.inits);
+  TEST_ASSERT_EQUAL_UINT32(inits, g_rec.inits());
+  TEST_ASSERT_EQUAL_UINT32(initFails, g_rec.initFails());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_wedged_card_is_recovered_once_and_then_after_every_write);
@@ -345,5 +391,6 @@ int main(int, char**) {
   RUN_TEST(test_an_mmc_card_never_sees_a_hand_init);
   RUN_TEST(test_an_owed_init_survives_a_failed_write);
   RUN_TEST(test_the_turn_on_read_and_two_recovered_cycles_close_the_latch_under_the_watchdog);
+  RUN_TEST(test_recovery_on_no_init_after_a_write_once_the_card_type_is_not_allowed);
   return UNITY_END();
 }

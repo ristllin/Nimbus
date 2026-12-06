@@ -39,8 +39,9 @@ nimbus::card::Recovery s_rec;
 #if defined(NIMBUS_CARD_RECOVERY)
 // The hand init's bounds. The busy wait (a card still programming after a write) 150 ms; ACMD41, started after CMD0,
 // 300 ms (the bench card was ready in 18 ms; the driver allows 1,000 ms at power-up, a card already powered needs far
-// less; a card that needs longer is left as before the card recovery: its reads fail and the latch closes). Every
-// path of failing calls in one task stays under the 8 s task watchdog: lanes/E2-Z57/PROGRESS.md, round four.
+// less; a card that needs longer is left as before the card recovery: its reads fail and the latch closes). The sums
+// of failing calls in one task against the 8 s task watchdog: lanes/E2-Z57/PROGRESS.md, round five; the accepted
+// worst case (every init at its full bounds three times in one pass) is 8,279 ms, over 8 s.
 constexpr uint32_t kBusyBoundMs = 150;
 constexpr uint32_t kAcmd41BoundMs = 300;
 
