@@ -129,7 +129,8 @@ bool on() {
   return s_rec.on();
 }
 
-bool write(const std::function<bool()>& call) {
+bool write(Call callFn, void* ctx) {
+  auto call = [&] { return callFn(ctx); };
 #if defined(NIMBUS_CARD_RECOVERY)
   std::lock_guard<std::mutex> lk(s_mx);
 #if defined(NIMBUS_TEST)
@@ -148,7 +149,8 @@ bool write(const std::function<bool()>& call) {
 #endif
 }
 
-bool read(const std::function<bool()>& call, bool latchOpen) {
+bool read(Call callFn, void* ctx, bool latchOpen) {
+  auto call = [&] { return callFn(ctx); };
 #if defined(NIMBUS_CARD_RECOVERY)
   std::lock_guard<std::mutex> lk(s_mx);
   bool recovered = false;

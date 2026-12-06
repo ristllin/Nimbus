@@ -10,7 +10,9 @@ std::mutex g_mx;
 #if defined(NIMBUS_TEST) || defined(NIMBUS_NATIVE)
 std::atomic<uint8_t> g_inject{0};
 #endif
-thread_local bool t_recovered = false;   // E2-Z57: this task's op passed after a recovery (markRecovered)
+// E2-Z57: the op running now passed after a recovery (markRecovered). The card's calls are serialized (one FAT
+// volume: FatFs holds its volume lock across each disk call), so one flag, read right after the op, is enough.
+bool t_recovered = false;
 }  // namespace
 
 void markRecovered() { t_recovered = true; }

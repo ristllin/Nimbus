@@ -69,13 +69,13 @@ extern "C" DSTATUS __wrap_ff_disk_status(BYTE pdrv) {
 // Without NIMBUS_CARD_RECOVERY the recovery only runs the call.
 extern "C" DRESULT __wrap_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count) {
   DRESULT r = RES_NOTRDY;
+  auto call = [&] {
+    r = __real_ff_disk_read(pdrv, buff, sector, count);
+    return r == RES_OK;
+  };
   auto f = [&] {
-    return nimbus::cardrec::read(
-        [&] {
-          r = __real_ff_disk_read(pdrv, buff, sector, count);
-          return r == RES_OK;
-        },
-        nimbus::card::usable());
+    return nimbus::cardrec::read([](void* c) { return (*static_cast<decltype(call)*>(c))(); }, &call,
+                                 nimbus::card::usable());
   };
   const uint32_t t0 = millis();
   const bool ran = run(f);
@@ -86,12 +86,11 @@ extern "C" DRESULT __wrap_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT
 
 extern "C" DRESULT __wrap_ff_disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count) {
   DRESULT r = RES_NOTRDY;
-  auto f = [&] {
-    return nimbus::cardrec::write([&] {
-      r = __real_ff_disk_write(pdrv, buff, sector, count);
-      return r == RES_OK;
-    });
+  auto call = [&] {
+    r = __real_ff_disk_write(pdrv, buff, sector, count);
+    return r == RES_OK;
   };
+  auto f = [&] { return nimbus::cardrec::write([](void* c) { return (*static_cast<decltype(call)*>(c))(); }, &call); };
   const uint32_t t0 = millis();
   const bool ran = run(f);
   note('W', sector, count, ran, r, t0);

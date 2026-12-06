@@ -120,8 +120,8 @@ inline const char* sdHeldFromBootNoticeE2() {
 // nimbus/sys/card_recovery.h). Once per boot at most. True: it works, what is saved still goes to the card, and such a
 // card is not reliable.
 inline const char* sdRecoveryOnNotice() {
-  return "The memory card stopped answering after it saved something, and Nimbus brought it back with a recovery step. "
-         "It works, and what is saved still goes to the card, but this card is not reliable: replace it when you can.";
+  return "The memory card stopped answering after saving, and Nimbus brought it back with a recovery step. It works "
+         "and saves still go to it, but the card is not reliable: replace it when you can.";
 }
 
 // E2-Z57 (PC-0563): the health page's line for the same card.

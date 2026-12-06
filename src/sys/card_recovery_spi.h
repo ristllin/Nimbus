@@ -3,7 +3,6 @@
 // board's env sets NIMBUS_CARD_RECOVERY (platformio.ini [s3] card_recovery_flags: SPI-card envs only; an SDMMC board
 // such as the Freenove never sets it). Everything here answers "off" without it.
 #include <cstdint>
-#include <functional>
 
 namespace nimbus::cardrec {
 
@@ -19,8 +18,9 @@ bool on();
 
 // The wrap's two data calls (src/sys/card_latch_wrap.cpp). `call` runs the driver's own read or write and returns
 // whether it succeeded. Without NIMBUS_CARD_RECOVERY they only run it.
-bool write(const std::function<bool()>& call);
-bool read(const std::function<bool()>& call, bool latchOpen);
+using Call = bool (*)(void* ctx);
+bool write(Call call, void* ctx);
+bool read(Call call, void* ctx, bool latchOpen);
 
 // The owner's one notice per boot that recovery is on (PC-0564): due, then taken by the notice path.
 bool noticeDue();

@@ -164,6 +164,19 @@ static void test_e2z57_the_held_notice_names_the_power_cycle() {
   }
 }
 
+// E2-Z57 (PC-0563, PC-0564): the card recovery's line and notice say it works, that a recovery step runs, and that
+// the card should be replaced; plain ASCII, the device is "it".
+static void test_e2z57_the_recovery_line_and_notice_are_true_and_plain() {
+  for (const char* n : {nimbus::sdRecoveryOnNotice(), nimbus::sdRecoveryOnHealthLine()}) {
+    const std::string s = n;
+    TEST_ASSERT_TRUE_MESSAGE(s.find("recovery step") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("replace") != std::string::npos, n);
+    for (unsigned char c : s) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7F, "non-ASCII");
+    for (const char* w : {" I ", " me ", " my ", "I'm", "!"}) TEST_ASSERT_TRUE(s.find(w) == std::string::npos);
+  }
+  TEST_ASSERT_TRUE(std::string(nimbus::sdRecoveryOnNotice()).find("works") != std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_no_remount_unless_lost_and_memory_ok);
@@ -175,5 +188,6 @@ int main() {
   RUN_TEST(test_flapping_card_is_rate_limited);
   RUN_TEST(test_notice_copy);
   RUN_TEST(test_e2z57_the_held_notice_names_the_power_cycle);
+  RUN_TEST(test_e2z57_the_recovery_line_and_notice_are_true_and_plain);
   return UNITY_END();
 }
