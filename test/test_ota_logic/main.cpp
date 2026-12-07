@@ -1063,8 +1063,29 @@ static void test_no_pack_on_sense_pin_allows_updates() {
   TEST_ASSERT_FALSE(nimbus::ota::autoInstallAllowed(driven));
 }
 
+// Closing check: a pack whose sense lead came loose also reads "not driven"; evidence a
+// pack once worked (a valid reading this boot or a counting stored model) keeps the gate.
+static void test_loose_lead_on_a_known_pack_keeps_the_gate() {
+  nimbus::ota::IdleSnapshot s;
+  s.battMonEnabled = true;
+  s.battPct = 0;
+  s.onExternalPower = false;
+  s.internalFreeB = 40u * 1024u;
+  nimbus::ota::IdleSnapshot known = s;
+  nimbus::ota::noPackOnSensePin(known, nimbus::ota::noPackProven(true, true, /*evidence=*/true));
+  TEST_ASSERT_EQUAL(int(nimbus::ota::InstallGate::NeedPower), int(gateOf(known)));
+  TEST_ASSERT_FALSE(nimbus::ota::autoInstallAllowed(known));
+  nimbus::ota::IdleSnapshot none = s;   // the classic: no pack ever read
+  nimbus::ota::noPackOnSensePin(none, nimbus::ota::noPackProven(true, true, false));
+  TEST_ASSERT_EQUAL(int(nimbus::ota::InstallGate::Allowed), int(gateOf(none)));
+  TEST_ASSERT_TRUE(nimbus::ota::autoInstallAllowed(none));
+  TEST_ASSERT_FALSE(nimbus::ota::noPackProven(false, true, false));   // monitoring off: not this path
+  TEST_ASSERT_FALSE(nimbus::ota::noPackProven(true, false, false));   // driven pin
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_loose_lead_on_a_known_pack_keeps_the_gate);
   RUN_TEST(test_no_pack_on_sense_pin_allows_updates);
   RUN_TEST(test_parse_version);
   RUN_TEST(test_compare_versions);

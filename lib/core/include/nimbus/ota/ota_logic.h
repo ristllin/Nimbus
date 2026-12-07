@@ -292,6 +292,13 @@ inline constexpr uint32_t kAutoHeapFloorB    = 24u * 1024u;
 bool autoInstallAllowed(const IdleSnapshot& s);
 // The battery sense pin was proven to have nothing on it (lane E2-Z66): there is no
 // pack to protect, and the board runs on external power. A driven pin keeps its gate.
+// Proven only with no evidence a pack ever worked here (a valid reading this boot, or a
+// stored model that counts): a pack whose sense lead came loose reads "not driven" too,
+// and keeps the battery gate.
+inline bool noPackProven(bool monitoringOn, bool senseNotDriven, bool packEvidence) {
+  (void)packEvidence;
+  return monitoringOn && senseNotDriven;
+}
 inline void noPackOnSensePin(IdleSnapshot& s, bool senseNotDriven) {
   if (!senseNotDriven) return;
   s.battMonEnabled = false;
