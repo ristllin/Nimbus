@@ -2,7 +2,9 @@
 
 #include <Arduino.h>
 
+#include <algorithm>
 #include <memory>
+#include <rom/ets_sys.h>
 #include <string>
 
 #include "nimbus/harness/plain/surface.h"
@@ -12,52 +14,37 @@ namespace {
 
 namespace surf = agent::plain::surface;
 
-// One response that waits for the turn task's answer to the staged ask. The headers go out at once;
-// the filler answers "try again" until the body is there, then streams it from PSRAM-backed memory.
-struct Waiter {
-  uint32_t id = 0;
-  uint32_t startMs = 0;
-  bool json = false;
-  bool done = false;
-  std::string body;
-  size_t sent = 0;
-};
-
+// Lane E2-Z72 (P-B): one answer per request, never a held response. The ask is staged by the first request; the
+// turn task answers it between turns; a later request of the same page takes the answer. Meanwhile the page is told
+// the truth with 503 and Retry-After (the page's script asks again): being prepared, or a turn is running. The held
+// chunked response this replaces ended with 0 bytes after about 5.3 s on the classic (its filler was not called
+// again once it answered "try again"), and the next read found the box still live (503).
 void serve(AsyncWebServerRequest* r, const surf::AskReq& q, bool json) {
-  const uint32_t id = surf::askBox().stage(q, millis());
-  if (!id) {
-    r->send(503, "text/plain", "Another page is being read. Try again in a moment.\n");
+  surf::AskAnswer a;
+  const surf::AskBox::Poll p = surf::askBox().poll(q, millis(), a);
+#ifdef NIMBUS_TEST
+  ets_printf("ASKDIAG poll kind=%u result=%u at=%u\n", unsigned(q.kind), unsigned(p), unsigned(millis()));
+#endif
+  const char* type = json ? "application/json" : "text/plain; charset=utf-8";
+  if (p == surf::AskBox::Poll::Ready) {
+    std::shared_ptr<std::string> body(new std::string(std::move(a.body)));
+    AsyncWebServerResponse* res = r->beginChunkedResponse(type, [body](uint8_t* buf, size_t maxLen, size_t index) -> size_t {
+      if (index >= body->size()) return 0;
+      const size_t take = std::min(maxLen, body->size() - index);
+      memcpy(buf, body->data() + index, take);
+      return take;
+    });
+    res->addHeader("Cache-Control", "no-store");
+    res->addHeader("X-Content-Type-Options", "nosniff");   // untrusted model and tool text
+    r->send(res);
     return;
   }
-  std::shared_ptr<Waiter> w(new Waiter());
-  w->id = id;
-  w->startMs = millis();
-  w->json = json;
-  AsyncWebServerResponse* res = r->beginChunkedResponse(
-      json ? "application/json" : "text/plain; charset=utf-8",
-      [w](uint8_t* buf, size_t maxLen, size_t) -> size_t {
-        if (!w->done) {
-          surf::AskAnswer a;
-          if (surf::askBox().take(w->id, a)) {
-            w->body = std::move(a.body);
-            w->done = true;
-          } else if (millis() - w->startMs > surf::kAskWaitMs) {
-            surf::askBox().abandon(w->id);
-            w->body = w->json ? surf::kBusyFoldJson : surf::kBusyText;
-            w->done = true;
-          } else {
-            return RESPONSE_TRY_AGAIN;   // the turn task answers between turns
-          }
-        }
-        if (w->sent >= w->body.size()) return 0;
-        size_t take = w->body.size() - w->sent;
-        if (take > maxLen) take = maxLen;
-        memcpy(buf, w->body.data() + w->sent, take);
-        w->sent += take;
-        return take;
-      });
+  const char* line = p == surf::AskBox::Poll::Waiting   ? (json ? surf::kBusyFoldJson : surf::kPreparingText)
+                     : p == surf::AskBox::Poll::TurnBusy ? (json ? surf::kBusyFoldJson : surf::kBusyText)
+                                                         : "Another page is being read. Try again in a moment.\n";
+  AsyncWebServerResponse* res = r->beginResponse(503, json && p != surf::AskBox::Poll::Other ? "application/json" : "text/plain", line);
+  if (p == surf::AskBox::Poll::Waiting) res->addHeader("Retry-After", "1");
   res->addHeader("Cache-Control", "no-store");
-  res->addHeader("X-Content-Type-Options", "nosniff");   // untrusted model and tool text
   r->send(res);
 }
 

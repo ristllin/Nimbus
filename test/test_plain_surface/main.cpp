@@ -426,34 +426,6 @@ static void test_summarize_now_is_one_staged_slot() {
   TEST_ASSERT_TRUE(has(route, "if (chat.empty()) return sendNoChat(r);"));
 }
 
-// The ask box the three pages share: one ask at a time, answered once, a late answer dropped.
-static void test_the_ask_box_holds_one_ask_and_answers_it_once() {
-  plain::surface::AskBox box;
-  plain::surface::AskReq q;
-  q.kind = plain::surface::Ask::Trace;
-  q.arg = 7;
-  const uint32_t id = box.stage(q, 1000);
-  TEST_ASSERT_TRUE(id != 0);
-  TEST_ASSERT_EQUAL(0u, box.stage(q, 2000));   // a second page while one is live
-  plain::surface::AskAnswer a;
-  TEST_ASSERT_FALSE(box.take(id, a));          // not answered yet
-  plain::surface::AskReq got;
-  TEST_ASSERT_TRUE(box.pending(got));
-  TEST_ASSERT_EQUAL(7u, (unsigned)got.arg);
-  TEST_ASSERT_FALSE(box.pending(got));         // taken once
-  box.answer(id, "the page");
-  TEST_ASSERT_TRUE(box.take(id, a));
-  TEST_ASSERT_EQUAL_STRING("the page", a.body.c_str());
-  const uint32_t id2 = box.stage(q, 3000);     // free again
-  TEST_ASSERT_TRUE(id2 != 0 && id2 != id);
-  box.abandon(id2);                            // the page gave up (a turn was running)
-  box.answer(id2, "late");
-  TEST_ASSERT_FALSE(box.take(id2, a));
-  const uint32_t id3 = box.stage(q, 4000);
-  TEST_ASSERT_EQUAL(0u, box.stage(q, 4000 + plain::surface::kAskStaleMs - 1));
-  TEST_ASSERT_TRUE(box.stage(q, 4000 + plain::surface::kAskStaleMs + 1) != 0);   // a stale one is dropped
-  (void)id3;
-}
 
 // Safety tab: a call the rails refused or kept for approval is told once, with the call.
 static void test_a_call_the_rails_refuse_is_told_for_the_safety_tab() {
@@ -579,6 +551,43 @@ static void test_summarize_now_runs_the_chat_it_names() {
   TEST_ASSERT_EQUAL_STRING("", sf::foldRunChat("", "", "").c_str());
 }
 
+
+// Lane E2-Z72 (P-B): the turn log page asks without holding its response open. On the classic the held chunked
+// response ended with 0 bytes after about 5.3 s while the turn task had answered within 0.9 s (its filler was not
+// called again), and the next read found the box live. Now each request is answered at once: Waiting (staged), the
+// answer once the turn task gave it (Ready, the box freed), TurnBusy when no turn task took it in kAskWaitMs, Other
+// while another page's ask is live.
+static void test_e2z72_the_page_asks_again_and_takes_the_answer() {
+  plain::surface::AskBox box;
+  using P = plain::surface::AskBox::Poll;
+  plain::surface::AskReq q;
+  q.kind = plain::surface::Ask::Trace;
+  q.arg = 77;
+  plain::surface::AskAnswer a;
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(q, 1000, a)));   // staged
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(q, 1500, a)));   // not answered yet
+  plain::surface::AskReq other = q;
+  other.arg = 78;
+  TEST_ASSERT_EQUAL(int(P::Other), int(box.poll(other, 1600, a)));
+  plain::surface::AskReq taken;
+  TEST_ASSERT_TRUE(box.pending(taken));                            // the turn task, between turns
+  box.answer(taken.id, "Engine 2 turn log, turn 77.\n");
+  TEST_ASSERT_EQUAL(int(P::Ready), int(box.poll(q, 2100, a)));
+  TEST_ASSERT_EQUAL_STRING("Engine 2 turn log, turn 77.\n", a.body.c_str());
+  // The box is free again: another page stages at once.
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(other, 2200, a)));
+  // No turn task takes it (a turn runs): after kAskWaitMs the page is told so and the ask is dropped.
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(other, 2200 + plain::surface::kAskWaitMs - 1, a)));
+  TEST_ASSERT_EQUAL(int(P::TurnBusy), int(box.poll(other, 2200 + plain::surface::kAskWaitMs, a)));
+  TEST_ASSERT_FALSE(box.pending(taken));                           // nothing left for a late turn task
+  // A taken ask is not abandoned while the turn task works on it; its late answer still reaches the page.
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(q, 20000, a)));
+  TEST_ASSERT_TRUE(box.pending(taken));
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(q, 20000 + plain::surface::kAskWaitMs + 100, a)));
+  box.answer(taken.id, "late");
+  TEST_ASSERT_EQUAL(int(P::Ready), int(box.poll(q, 20000 + plain::surface::kAskWaitMs + 200, a)));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_lastturn_renders_the_stored_turn_again_byte_for_byte);
@@ -588,12 +597,12 @@ int main(int, char**) {
   RUN_TEST(test_fold_status_shows_the_current_summary_and_its_day);
   RUN_TEST(test_summarize_now_is_one_staged_slot);
   RUN_TEST(test_a_turn_writes_one_turnend_row_with_its_turn_tag);
-  RUN_TEST(test_the_ask_box_holds_one_ask_and_answers_it_once);
   RUN_TEST(test_a_call_the_rails_refuse_is_told_for_the_safety_tab);
   RUN_TEST(test_usage_rows_carry_the_provider_and_the_served_model);
   RUN_TEST(test_tools_page_and_help_name_only_what_engine_2_has);
   RUN_TEST(test_the_tools_page_lists_skills_on_engine_2);
   RUN_TEST(test_a_setting_the_engine_reads_is_not_hidden_as_inert);
   RUN_TEST(test_summarize_now_runs_the_chat_it_names);
+  RUN_TEST(test_e2z72_the_page_asks_again_and_takes_the_answer);
   return UNITY_END();
 }

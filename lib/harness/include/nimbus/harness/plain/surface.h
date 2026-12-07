@@ -81,8 +81,8 @@ inline std::string foldRunChat(const std::string& form, const std::string& query
 
 // ---- the web page's ask, answered by the turn task ------------------------------------------------
 // The engine's arena and log belong to the task that runs the turns. A web page stages one ask here; that
-// task answers it between turns (orchestrator_plain.cpp pollJobs); the page's response waits for it up to
-// kAskWaitMs and says so when a turn keeps the task busy. One ask at a time: a second says "busy".
+// task answers it between turns (orchestrator_plain.cpp pollJobs); the page asks again until the answer is there
+// (poll), and is told when a turn keeps the task busy past kAskWaitMs. One ask at a time: a second says "busy".
 enum class Ask : uint8_t { None = 0, LastTurn = 1, Trace = 2, Fold = 3 };
 struct AskReq {
   Ask kind = Ask::None;
@@ -94,23 +94,11 @@ struct AskReq {
 struct AskAnswer {
   std::string body;
 };
-inline constexpr uint32_t kAskWaitMs = 8000;        // how long a page waits for the turn task
+inline constexpr uint32_t kAskWaitMs = 8000;        // how long an ask waits for the turn task to take it
 inline constexpr uint32_t kAskStaleMs = 12000;      // an ask nobody took or collected by then is dropped
 
 class AskBox {
  public:
-  // The page: stage an ask; its id, or 0 while another one is live.
-  uint32_t stage(const AskReq& q, uint32_t nowMs) {
-    std::lock_guard<std::mutex> lk(mx_);
-    if (live_ && nowMs - at_ < kAskStaleMs) return 0;
-    req_ = q;
-    req_.id = ++seq_ ? seq_ : ++seq_;
-    live_ = true;
-    taken_ = answered_ = false;
-    at_ = nowMs;
-    ans_.body.clear();
-    return req_.id;
-  }
   // The turn task: the staged ask, once (false: none).
   bool pending(AskReq& out) {
     std::lock_guard<std::mutex> lk(mx_);
@@ -126,21 +114,36 @@ class AskBox {
     ans_.body = std::move(body);
     answered_ = true;
   }
-  // The page: the answer when it is there (false: not yet). Takes it and frees the box.
-  bool take(uint32_t id, AskAnswer& out) {
+  // Lane E2-Z72 (P-B): one page request, never held open. The same ask answered: its answer (Ready, the box freed).
+  // The same ask not answered yet: Waiting (staged now when the box was free or stale), or TurnBusy once it sat
+  // untaken for kAskWaitMs (a turn keeps the task: the ask is dropped). Another ask live: Other. The page answers
+  // each at once; the browser asks again (the held chunked response ended empty after about 5 s on the classic,
+  // its filler never called again).
+  enum class Poll : uint8_t { Ready, Waiting, TurnBusy, Other };
+  Poll poll(const AskReq& q, uint32_t nowMs, AskAnswer& out) {
     std::lock_guard<std::mutex> lk(mx_);
-    if (!live_ || id != req_.id || !answered_) return false;
-    out = std::move(ans_);
-    live_ = false;
-    return true;
-  }
-  // The page gave up (a turn kept the task busy): the box is free again, a late answer is dropped.
-  void abandon(uint32_t id) {
-    std::lock_guard<std::mutex> lk(mx_);
-    if (live_ && id == req_.id) {
+    const bool same = live_ && sameAsk(req_, q);
+    if (live_ && !same && nowMs - at_ < kAskStaleMs) return Poll::Other;
+    if (same && answered_) {
+      out = std::move(ans_);
       live_ = false;
-      ans_.body = std::string();
+      return Poll::Ready;
     }
+    if (same && !taken_ && nowMs - at_ >= kAskWaitMs) {
+      live_ = false;
+      return Poll::TurnBusy;
+    }
+    if (same && nowMs - at_ < kAskStaleMs) return Poll::Waiting;
+    req_ = q;   // free, stale, or the same ask gone stale: staged afresh
+    req_.id = ++seq_ ? seq_ : ++seq_;
+    live_ = true;
+    taken_ = answered_ = false;
+    at_ = nowMs;
+    ans_.body.clear();
+    return Poll::Waiting;
+  }
+  static bool sameAsk(const AskReq& a, const AskReq& b) {
+    return a.kind == b.kind && a.arg == b.arg && a.round == b.round && a.chat == b.chat;
   }
 
  private:
@@ -153,6 +156,8 @@ class AskBox {
 };
 AskBox& askBox();
 
+// Lane E2-Z72 (P-B, PC-0576): the page's line while the turn task prepares the answer (the browser asks again).
+inline constexpr char kPreparingText[] = "The turn log is being prepared. It shows in a moment.\n";
 // The page's line when the turn task did not answer in time (a turn is running).
 inline constexpr char kBusyText[] = "A turn is running, so this page cannot be read now. Try again when it ends.\n";
 inline constexpr char kBusyFoldJson[] =

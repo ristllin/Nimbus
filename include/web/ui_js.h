@@ -2107,7 +2107,7 @@ function busyToast(){toast(HOSTED?'Waiting for the assistant':_busyCard?'Waiting
 // is waited out first (cardFetch, defined below and hoisted).
 R"=====(
 function _tfetch(url){
-  return cardFetch(url).then(r=>r.text().then(t=>{
+  return cardFetch(url,null,5).then(r=>r.text().then(t=>{
     if(r.ok)return t;
     const i=t.indexOf(': ');
     throw new Error((i>0?t.slice(i+2):t)||('Error '+r.status));
@@ -4875,7 +4875,7 @@ function renderFold(d){
 }
 function loadFold(){
   const i=$('foldInfo'),p=$('pane-mem'),c=_fc;clearTimeout(_ft);
-  fetch('/api/fold/status'+(c?'?chat='+encodeURIComponent(c):'')).then(jok).then(d=>{
+  cardFetch('/api/fold/status'+(c?'?chat='+encodeURIComponent(c):''),null,5).then(jok).then(d=>{
     if(c!==_fc)return;   // the owner picked another conversation meanwhile
     const n=JSON.stringify(d);if(n!==_fs){_fs=n;renderFold(d);}
     if((d.running||d.queued||d.cooldownS)&&p&&p.style.display!=='none')_ft=setTimeout(loadFold,4000);

@@ -143,6 +143,9 @@ agent::plain::HistoryTools& tools() {
     };
     d.tzAt = [](uint64_t t) { return (int16_t)orchestrator::utcOffsetAt((uint32_t)t); };
     d.nowMs = [] { return (uint32_t)millis(); };
+    // Lane E2-Z72 (P-A): a search yields one tick at each chunk boundary and stops at 2.5 s with its cursor.
+    d.pace = [] { vTaskDelay(1); };
+    d.limits.wallMs = tx::kSearchDeviceWallMs;
     d.photoReadable = photoOnCard;
     d.fileSearch = fileSearch;
     d.fileSearchIn = fileSearchIn;   // G95
