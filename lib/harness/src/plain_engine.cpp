@@ -800,7 +800,12 @@ class TurnRun {
     tx::Item it;
     for (size_t i = d_.arena->count(); i-- > 0;) {
       tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::TurnEnd || !d_.arena->get(i, it).ok()) continue;
+      if (!d_.arena->header(i, e).ok()) continue;
+      // E2-Z64 round two: a view made before the newest earlier message with photos does not lead past its photos.
+      if (e.kind == tx::ItemKind::User && e.turn != t_.ctx.turn && d_.arena->get(i, it).ok() &&
+          std::any_of(it.parts.begin(), it.parts.end(), [](const tx::Part& p) { return p.kind == tx::PartKind::Image; }))
+        break;
+      if (e.kind != tx::ItemKind::TurnEnd || !d_.arena->get(i, it).ok()) continue;
       for (const std::string& ev : it.end.events)
         if (ev.rfind("held:", 0) == 0 && std::find(used.begin(), used.end(), ev.substr(5)) == used.end())
           used.push_back(ev.substr(5));

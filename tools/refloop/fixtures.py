@@ -153,10 +153,14 @@ def photo(name: str) -> bytes:
     album = os.environ.get("REFLOOP_ALBUM_DIR")
     if album and name.startswith("jar") and name[3:].isdigit():
         path = os.path.join(album, f"p{name[3:]}.jpg")
-        if os.path.exists(path):
-            with open(path, "rb") as f:
-                return f.read()
+        with open(path, "rb") as f:  # E2-Z64 round two: a missing album photo is an error, never a synthetic one
+            return f.read()
     return PHOTOS[name]["make"]()
+
+
+def photo_mime(data: bytes) -> str:
+    """The image type from the bytes (E2-Z64 round two: the board's album is JPEG, the synthetic fixtures PNG)."""
+    return "image/jpeg" if data[:3] == b"\xff\xd8\xff" else "image/png"
 
 
 def photo_truth(name: str) -> str:

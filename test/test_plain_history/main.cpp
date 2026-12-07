@@ -1867,6 +1867,145 @@ static void test_e2z64_the_photos_used_last_stay_in_view() {
   TEST_ASSERT_EQUAL(4, (int)imageBlocks(r));
 }
 
+// ---- E2-Z64 round two ------------------------------------------------------------------------------------------
+// The view result of turn 2's view of photo `i`, as a later request reads it ("" when none).
+std::string viewResultOf(const std::string& body, int i) {
+  size_t at = body.find("\"content\":\"photo " + albumRef(i) + " ");
+  if (at == std::string::npos) at = body.find("\"content\":\"[photo " + albumRef(i) + " ");   // the absent line's form
+  return at == std::string::npos ? std::string() : body.substr(at, body.find('"', at + 12) - at);
+}
+// Turn 1 the album, turn 2 a view of photo `i` (placed), on the device's caps.
+void albumThenViewOf(Device& dev, int i) {
+  bindAlbum(dev, false);
+  plain::ChatMessage album = albumMessage();
+  dev.model.push(sp::say("Ten jars."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
+  dev.model.push(sp::calls({viewCall(i, "v" + std::to_string(i))}));
+  dev.model.push(sp::say("Read."));
+  TEST_ASSERT_TRUE(dev.say("read that jar").ok());
+}
+
+// Claims 1 and 5: on a head that cannot see photos the closed view result reads the absent line, never "shows it
+// again" (its message line says the same).
+static void test_e2z64_r2_a_blind_head_reads_no_way_back_on_a_closed_view() {
+  Device dev(true);
+  albumThenViewOf(dev, 8);
+  plain::ChatMessage m;
+  m.text = "and now?";
+  m.photosBlind = true;   // the turn's head takes no images (a fall-back head)
+  dev.model.push(sp::say("Ok."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+  const std::string line = viewResultOf(dev.model.requests().back().body, 8);
+  TEST_ASSERT_FALSE_MESSAGE(has(line, "shows it again"), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(line, "this model cannot see photos"), line.c_str());
+}
+
+// Claims 1 and 5: a photo the provider refused in this chat (turn 3) has no way back on its closed view result.
+static void test_e2z64_r2_a_refused_photo_reads_no_way_back_on_a_closed_view() {
+  Device dev(true);
+  albumThenViewOf(dev, 8);   // photo 9 is held: in view at turn 3's open
+  dev.model.push(sp::httpError(400, "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"invalid_image: "
+                                    "could not process image\"}}"));
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("and now?").ok());
+  const std::string line = viewResultOf(dev.model.requests().back().body, 8);
+  TEST_ASSERT_FALSE_MESSAGE(has(line, "shows it again"), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(line, "the provider refused this photo"), line.c_str());
+}
+
+// Claim 2: once the open turn's places froze, a closed view result names no way back ("not attached now").
+static void test_e2z64_r2_frozen_places_name_no_way_back() {
+  g_albumBytes = 6000;
+  Device dev(true);
+  albumThenViewOf(dev, 8);
+  // Turn 3: views until the turn freezes (photo 5 placed twice, then a third view is refused).
+  dev.model.push(sp::calls({viewCall(4, "w1")}));
+  dev.model.push(sp::calls({viewCall(5, "w2"), viewCall(6, "w3"), viewCall(7, "w4"), viewCall(9, "w5")}));
+  dev.model.push(sp::calls({viewCall(4, "w6")}));
+  dev.model.push(sp::calls({viewCall(5, "w7"), viewCall(6, "w8"), viewCall(7, "w9"), viewCall(9, "w10")}));
+  dev.model.push(sp::calls({viewCall(4, "w11")}));
+  dev.model.push(sp::say("Done."));
+  TEST_ASSERT_TRUE(dev.say("read them all").ok());
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(r, plain::texts::tool_results::kViewTwice), r.c_str());   // the turn froze
+  const std::string line = viewResultOf(r, 8);
+  TEST_ASSERT_FALSE_MESSAGE(has(line, "shows it again"), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn; not attached now"), line.c_str());
+}
+
+// Claim 3: a never-placed view's closed result reads as before this lane, no "again".
+static void test_e2z64_r2_a_never_placed_view_promises_nothing() {
+  const plain::ViewCapacity keep = g_viewCap;
+  g_viewCap = plain::ViewCapacity{4, 1, 10, 1};   // no photo in view, every view larger than its place
+  Device dev(true);
+  seedAlbum(dev);
+  bindAlbum(dev, false);
+  dev.model.push(sp::calls({viewCall(9, "v9")}));
+  dev.model.push(sp::say("Too large."));
+  TEST_ASSERT_TRUE(dev.say("what is jar 10?").ok());
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("thanks").ok());
+  g_viewCap = keep;
+  const std::string line = viewResultOf(dev.model.requests().back().body, 9);
+  TEST_ASSERT_TRUE_MESSAGE(has(line, ": not attached in its turn"), line.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(line, "shows it again"), line.c_str());
+}
+
+// Claim 4: a view made before a newer photo message does not lead past its photos: album A viewed, then album B:
+// B's first four are in view, not A's viewed ones.
+static void test_e2z64_r2_a_newer_album_takes_the_view_from_an_older_held_view() {
+  g_albumBytes = 143000;
+  Device dev(true);
+  albumThenViewOf(dev, 6);   // A7 held
+  plain::ChatMessage b = fourPhotos();   // album B: four new photos
+  dev.model.push(sp::say("Four more."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(b, o).ok());
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("the second of the new batch?").ok());
+  const std::string& r = dev.model.requests().back().body;
+  g_albumBytes = 6000;
+  TEST_ASSERT_FALSE_MESSAGE(has(r, albumPixels(6)), "the older album's held view leads past the newer album");
+  TEST_ASSERT_EQUAL(4, (int)imageBlocks(r));
+}
+
+// Claim 6: the seeking head finds the photo through its closed view line: jar 7 viewed in turn 2, four other photos
+// viewed in turn 3 (so jar 7 is out of view at turn 4's open), then the head looks for jar 7.
+static void test_e2z64_r2_the_seeking_head_follows_a_closed_view_line() {
+  g_albumBytes = 143000;
+  Device dev(true);
+  albumThenViewOf(dev, 6);
+  dev.model.push(sp::calls({viewCall(4, "x4"), viewCall(5, "x5"), viewCall(7, "x7"), viewCall(8, "x8")}));
+  dev.model.push(sp::say("Read."));
+  TEST_ASSERT_TRUE(dev.say("read jars 5, 6, 8 and 9").ok());
+  const size_t before = dev.model.requests().size();
+  int found = -1;
+  bool gaveUp = false, sawLine = false;
+  const std::string ref = albumRef(6);
+  dev.model.respondWith([&](const sp::Recorded& rec, size_t index) {
+    if (rec.body.find(albumPixels(6)) != std::string::npos) {
+      found = (int)(index - before);
+      return sp::say("Jar 7 is pearl barley.");
+    }
+    const std::string line = viewResultOf(rec.body, 6);
+    sawLine = !line.empty();
+    if (!line.empty() && line.find("not attached") != std::string::npos) {
+      gaveUp = true;   // its own earlier view reads as failed (the board's head)
+      return sp::say("I can't read jar 7.");
+    }
+    if (has(line, "view id=" + ref)) return sp::calls({sp::Call{"view", "{\"id\":\"" + ref + "\"}", "f7"}});
+    gaveUp = true;
+    return sp::say("I can't find jar 7.");
+  });
+  TEST_ASSERT_TRUE(dev.say("look at jar 7 again").ok());
+  g_albumBytes = 6000;
+  TEST_ASSERT_TRUE_MESSAGE(sawLine, "jar 7 was in view at the open: the closed view line was not exercised");
+  TEST_ASSERT_FALSE(gaveUp);
+  TEST_ASSERT_TRUE_MESSAGE(found == 1, std::to_string(found).c_str());
+}
+
 // Item 5: a cut answer is an answered request: the album it carried reads as seen in the next turn.
 static void test_e2z45_a_cut_answer_still_records_what_it_carried() {
   Device dev(true);
@@ -2499,6 +2638,12 @@ int main(int, char**) {
   RUN_TEST(test_e2z47_an_in_view_photo_short_of_memory_reads_the_memory_line);
   RUN_TEST(test_e2z64_a_head_finds_one_photo_among_ten_at_the_devices_capacity);
   RUN_TEST(test_e2z64_the_photos_used_last_stay_in_view);
+  RUN_TEST(test_e2z64_r2_a_blind_head_reads_no_way_back_on_a_closed_view);
+  RUN_TEST(test_e2z64_r2_a_refused_photo_reads_no_way_back_on_a_closed_view);
+  RUN_TEST(test_e2z64_r2_frozen_places_name_no_way_back);
+  RUN_TEST(test_e2z64_r2_a_never_placed_view_promises_nothing);
+  RUN_TEST(test_e2z64_r2_a_newer_album_takes_the_view_from_an_older_held_view);
+  RUN_TEST(test_e2z64_r2_the_seeking_head_follows_a_closed_view_line);
   RUN_TEST(test_e2z45_a_photo_with_no_stored_size_is_not_read_to_learn_it);
   RUN_TEST(test_e2z45_a_chats_uploads_never_evict_another_chats_ids);
   RUN_TEST(test_e2z45_the_owners_own_words_about_image_look_are_sent_as_stored);

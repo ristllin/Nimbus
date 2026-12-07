@@ -639,7 +639,10 @@ class ArmB(Arm):
         def on_tool(name, args, text, is_error):
             rec["tools"].append({"name": name, "args": args, "result": text[:RESULT_KEEP], "is_error": is_error})
 
-        images = [("image/png", base64.standard_b64encode(fixtures.photo(n)).decode()) for n in step.get("photos", [])]
+        images = [
+            (fixtures.photo_mime(b), base64.standard_b64encode(b).decode())
+            for b in (fixtures.photo(n) for n in step.get("photos", []))
+        ]
         started = time.time()
         if len(texts) == 1:
             rec["replies"] = [refloop.run_turn(self.conv, self.provider, self.tools, texts, images, on_tool)]

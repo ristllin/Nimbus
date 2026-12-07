@@ -29,6 +29,7 @@ import argparse
 import dataclasses
 import gzip
 import json
+import os
 import sys
 import threading
 import time
@@ -176,6 +177,9 @@ def run_task(job: Job, arm_name: str, args) -> str:
             nimbusd_ctl.DAEMON
         ),  # E2-Z39: the worktree the daemon was built in (nimbusd's build has no commit)
         "run_cap_usd": job.run_cap_usd,
+        # E2-Z64: the run's photo caps and album (the device's, the board's photos) are part of what it measured
+        "device_caps": os.environ.get("REFLOOP_DEVICE_CAPS") == "1",
+        "album_dir": os.environ.get("REFLOOP_ALBUM_DIR") or "",
         "started": utc(),
         "steps": [],
     }

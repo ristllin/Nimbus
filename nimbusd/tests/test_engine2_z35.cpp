@@ -145,6 +145,17 @@ void caseFirstAlbumAfterARestart(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// E2-Z64 round two: the test-only device photo caps only under the test clock's gate, and said either way.
+void caseDeviceCapsGate(ndtest::Ctx& c) {
+  std::printf("  (c) the device photo caps' gate\n");
+  std::string line;
+  c.ok(!nimbusd::deviceCapsGate("", true, "tok", "127.0.0.1", line) && line.empty(), "unset: off, nothing said");
+  c.ok(!nimbusd::deviceCapsGate("1", false, "tok", "127.0.0.1", line) && has(line, "ignored"), "no test clock: ignored, said");
+  c.ok(!nimbusd::deviceCapsGate("1", true, "", "127.0.0.1", line) && has(line, "ignored"), "no web token: ignored, said");
+  c.ok(!nimbusd::deviceCapsGate("1", true, "tok", "0.0.0.0", line) && has(line, "ignored"), "a public bind: ignored, said");
+  c.ok(nimbusd::deviceCapsGate("1", true, "tok", "127.0.0.1", line) && has(line, "TEST DEVICE CAPS ON"), "the gate: on, said");
+}
+
 }  // namespace
 
 int main() {
@@ -154,6 +165,7 @@ int main() {
     unsetenv(k);
   caseAlbumStaysInView(c);
   caseFirstAlbumAfterARestart(c);
+  caseDeviceCapsGate(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

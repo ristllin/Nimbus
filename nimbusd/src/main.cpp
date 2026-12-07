@@ -174,6 +174,16 @@ uint32_t testBodyCap(const nimbusd::Config& cfg) {
   return cap <= 0xFFFFFFFFull ? (uint32_t)cap : 0;
 }
 
+// Lane E2-Z64: the device binding's photo caps for a test rig (NIMBUSD_TEST_DEVICE_CAPS=1), behind the test clock's
+// own gate (the flag, a web token and a loopback bind); read once at startup, and said either way.
+bool testDeviceCaps(const nimbusd::Config& cfg) {
+  std::string line;
+  const bool on = nimbusd::deviceCapsGate(cfg.get("NIMBUSD_TEST_DEVICE_CAPS"), nimbusd::vclock::testClockEnabled(),
+                                          cfg.get("NIMBUSD_WEB_TOKEN"), cfg.get("NIMBUSD_CONTROL_ADDR", "127.0.0.1"), line);
+  if (!line.empty()) std::fprintf(stderr, "[nimbusd] %s\n", line.c_str());
+  return on;
+}
+
 // Lane E2-Z9: the hosted halves of lane E2-Z6's binding deps: the owner's directive, open questions and engine-2
 // settings from the instance's stores, the truth check's probe key (the probe wire is the Anthropic Messages host
 // only), the Members page's principal, the router ladder's default and pick, and the members' held notes.
@@ -340,6 +350,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   };
   o.profile = o.profileNow();
   o.bodyCapLimit = testBodyCap(cfg);
+  o.deviceCaps = testDeviceCaps(cfg);
   o.photoDir = rig.photoDir();   // E2-P-PHOTO: an earlier photo's stored copy (hosted_photos.h)
   o.deliver = std::move(deliver);
   o.chatId = nimbusd::kWebChatId;

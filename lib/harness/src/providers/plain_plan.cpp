@@ -575,6 +575,14 @@ bool photoAbsent(const RenderInput& in, const std::string& ref, tx::PhotoAbsent&
 // caption (lane E2-R4b, design section 7). E2-FIX5: names view only when the turn's registry binds it.
 // E2-Z35 (ruling 138 item 1): every photo line names the photo's place in its message ("k of n"); a photo its turn
 // sent (shown at the turn's open) reads as SEEN in every later request, with the way back when view is bound.
+// E2-Z64 round two: a seen photo's line names the way back only where a view can place the photo now: view bound,
+// and the open turn's places not frozen nor the photo's or the turn's placements used up.
+bool viewCanPlace(const Builder& b, const std::string& ref) {
+  const TurnPhotos* tp = b.in.turnPhotos;
+  return b.in.bound.view &&
+         !(tp && (tp->frozen || tp->placementsOf(ref) >= kPlacementsPerPhoto || tp->total >= kPlacementsPerTurn));
+}
+
 bool photoLine(const Builder& b, const tx::Item& u, const tx::Part& p, bool absent, tx::PhotoAbsent why, std::string& stub) {
   std::string when;
   if (!tx::photoWhen(u.t, u.tzMinutes, when).ok()) when.clear();
@@ -584,7 +592,8 @@ bool photoLine(const Builder& b, const tx::Item& u, const tx::Part& p, bool abse
   if (!absent && u.turn != b.in.turn->turn && (b.seenAtOpen(u.turn, p.ref) || b.sentEver(p.ref))) {
     stub = "[photo " + p.ref + (placed.empty() ? "" : " " + placed) + ": " + (note.empty() ? "" : note + "; ") +
            texts::tool_results::kSeenInTurn + texts::tool_results::kNotAttachedNow;
-    if (b.in.bound.view) stub += std::string(tx::kPhotoViewOpen) + p.ref.substr(1) + tx::kPhotoViewClose;
+    if (viewCanPlace(b, p.ref))   // the same rule as a closed view result (E2-Z64 round two)
+      stub += std::string(tx::kPhotoViewOpen) + p.ref.substr(1) + tx::kPhotoViewClose;
     stub += "]";
     return true;
   }
@@ -1036,12 +1045,17 @@ std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx
 // seen, as then). E2-Z64: it names the way back (the head read "not attached" there as a failed tool).
 std::string closedViewLine(const Builder& b, uint32_t turn, const std::string& ref, const std::string& kofn,
                            const std::string& when) {
+  // E2-Z64 round two: a photo absent from this request (the provider refused it, the head cannot see photos) reads
+  // its absent line with its reason, as its message line and an open-turn view of it do.
+  tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
+  std::string line;
+  if (photoAbsent(b.in, ref, why) && tx::photoAbsentLine(ref.substr(1), kofn, std::string(), why, line).ok()) return line;
   const std::string head = std::string(texts::tool_results::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
   const bool never = !b.sentEver(ref) && std::find(b.sentWhole.begin(), b.sentWhole.end(), turn) != b.sentWhole.end();
-  std::string line = never ? head + texts::tool_results::kViewNeverSent
-                           : head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeenInTurn;
-  if (b.in.bound.view) line += std::string(tx::kPhotoViewOpen) + ref.substr(1) + tx::kPhotoViewClose;
-  return line;
+  if (never) return head + texts::tool_results::kViewNeverSent;   // as before E2-Z64: no "again" for a photo never sent
+  line = head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeenInTurn;
+  return line + (viewCanPlace(b, ref) ? std::string(tx::kPhotoViewOpen) + ref.substr(1) + tx::kPhotoViewClose
+                                      : std::string(texts::tool_results::kNotAttachedNow));
 }
 
 // E2-Z47 claim 16: the head of an "attached above" line ("" for any other line), kept to rewrite it if the photo

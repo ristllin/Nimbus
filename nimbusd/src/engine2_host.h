@@ -94,6 +94,20 @@
 // The monthly ceiling stops a running turn: no request leaves while paid calls are paused (CeilingGate).
 namespace nimbusd {
 
+// Lane E2-Z64: the gate of the test-only device photo caps (NIMBUSD_TEST_DEVICE_CAPS=1): the test clock's own (the
+// flag, a web token and the 127.0.0.1 bind). `line` is what startup prints ("" when the flag is not set).
+inline bool deviceCapsGate(const std::string& flag, bool testClock, const std::string& token, const std::string& addr,
+                           std::string& line) {
+  line.clear();
+  if (flag != "1") return false;
+  if (!testClock || token.empty() || addr != "127.0.0.1") {
+    line = "NIMBUSD_TEST_DEVICE_CAPS=1 ignored: it needs the test clock, a web token and the 127.0.0.1 bind";
+    return false;
+  }
+  line = "TEST DEVICE CAPS ON (NIMBUSD_TEST_DEVICE_CAPS=1): photos in view 4 / 600000 B, views 10 / 600000 B";
+  return true;
+}
+
 struct Engine2Options {
   std::string dataDir;
   PosixFiles* files = nullptr;                       // the daemon's file store (engine 1's, shared)
@@ -113,6 +127,7 @@ struct Engine2Options {
   // back while an earlier photo is still in view. "": an earlier photo renders as its line.
   std::string photoDir;
   uint32_t bodyCapLimit = 0;   // lane E2-FIX9: a test rig's smaller request body cap (NIMBUSD_E2_BODY_CAP); 0: none
+  bool deviceCaps = false;     // lane E2-Z64: a test rig's device photo caps (NIMBUSD_TEST_DEVICE_CAPS, main.cpp)
   // A reply of the running turn, to the chat it came from (the web ring, Telegram).
   std::function<void(const std::string& chat, const std::string& text)> deliver;
   agent::HttpTransport* transport = nullptr;         // null: the host's own libcurl transport (tests script one)
@@ -1291,13 +1306,11 @@ class Engine2Host {
   }
 
   // The binding's parts for `chat`: the owner's conversation (`owner`) or a member's.
-  // E2-Z35: hosted: 10 in view, 10 views; the route limits bound the bytes. E2-Z64 (test-only):
-  // NIMBUSD_TEST_DEVICE_CAPS=1 gives the hosted daemon the device binding's photo caps (orchestrator_plain.cpp: in view
-  // 4 / 600,000 B, views 10 / 600,000 B), so the rig runs the real engine loop at the device's capacity with a real head.
-  static plain::ViewCapacity viewCapacity() {
-    const char* deviceCaps = std::getenv("NIMBUSD_TEST_DEVICE_CAPS");
-    if (deviceCaps && deviceCaps[0] == '1')
-      return plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u};
+  // E2-Z35: hosted: 10 in view, 10 views; the route limits bound the bytes. E2-Z64 (test-only, main.cpp
+  // testDeviceCaps): the device binding's photo caps (orchestrator_plain.cpp: in view 4 / 600,000 B, views 10 /
+  // 600,000 B), so the rig runs the real engine loop at the device's capacity with a real head.
+  plain::ViewCapacity viewCapacity() const {
+    if (o_.deviceCaps) return plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u};
     return plain::ViewCapacity{(uint16_t)nimbus::orch::kTurnImageMax, 2500000u, (uint16_t)nimbus::orch::kTurnImageMax, 2500000u};
   }
 

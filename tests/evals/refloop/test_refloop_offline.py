@@ -21,6 +21,7 @@ import threading
 import time
 import unittest
 from datetime import datetime
+import os
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -1645,6 +1646,26 @@ class EngineAndCommitTest(unittest.TestCase):
         line, rec, _ = MoneyStopTest()._run(cls, cap=1.0)
         self.assertIn("not engine 2", rec["error"])
         self.assertEqual(rec["steps"], [])
+
+    def test_the_album_dir_gives_the_board_photos_with_their_type_and_a_missing_one_is_an_error(self):
+        # E2-Z64 round two: JPEG bytes are labelled image/jpeg on the reference arm, and a missing pN.jpg is an error
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "p1.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"x" * 10)
+            old = os.environ.get("REFLOOP_ALBUM_DIR")
+            os.environ["REFLOOP_ALBUM_DIR"] = d
+            try:
+                data = fixtures.photo("jar1")
+                self.assertEqual(fixtures.photo_mime(data), "image/jpeg")
+                with self.assertRaises(FileNotFoundError):
+                    fixtures.photo("jar2")
+            finally:
+                if old is None:
+                    os.environ.pop("REFLOOP_ALBUM_DIR")
+                else:
+                    os.environ["REFLOOP_ALBUM_DIR"] = old
+        self.assertEqual(fixtures.photo_mime(fixtures.photo("jar1")), "image/png")
 
     def test_a_record_carries_the_commit_and_what_the_daemon_said(self):
         line, rec, _ = MoneyStopTest()._run(_fake_arm_class(0.001), cap=1.0, turns=1)
