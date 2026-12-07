@@ -1062,6 +1062,16 @@ bool carriesPhoto(const Line& ln, const std::string& quoted, const std::string& 
 }  // namespace
 
 
+namespace {
+// E2-Z59: below the first real first id, with a torn segment before it (unreadable) or with segments before the
+// front one gone (left; the first segment is 1).
+ItemGone goneOf(const FrontProof& p, const std::vector<uint32_t>& segs) {
+  if (!p.below) return ItemGone::No;
+  if (p.torn) return ItemGone::Unreadable;
+  return segs.front() > 1 ? ItemGone::Left : ItemGone::No;
+}
+}  // namespace
+
 Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, ItemGone* gone) {
   if (!chatKeyOk(chatKey) || q == 0) return Status::fail(Err::InvalidArgument, "tx::findItem");
   std::vector<uint32_t> segs;
@@ -1070,8 +1080,7 @@ Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& ou
   FrontProof proof;
   if (st.ok()) st = segmentOf(files, chatKey, segs, q, pick, &proof);
   if (!st.ok()) return st;
-  if (gone)   // below the first real first id: a torn segment before it (unreadable), or segments before it gone
-    *gone = !proof.below ? ItemGone::No : proof.torn ? ItemGone::Unreadable : segs.front() > 1 ? ItemGone::Left : ItemGone::No;
+  if (gone) *gone = goneOf(proof, segs);
   bool found = false;
   for (size_t i = pick; i < segs.size() && !found && st.ok(); ++i) {
     std::string path;
