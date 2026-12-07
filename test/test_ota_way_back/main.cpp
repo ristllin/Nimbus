@@ -102,6 +102,18 @@ void test_e2z65_r2_no_type_at_all_settles_as_no_image_and_says_not_set() {
   TEST_ASSERT_TRUE(backLine(backStep(a), "", "v5.9.0", a.type).find("(not set)") != std::string::npos);
 }
 
+// Closing check: on the candidate channel, a stable "no image" next to a candidate fetch that failed on the network
+// is an error (retried, the seen version kept, otaNoImage not set), never a settled "no image" that would tell the
+// owner to reinstall while an image for this type is published on the channel.
+void test_e2z65_r3_a_candidate_network_failure_stays_an_error() {
+  for (const char* netErr : {"fetch", "alloc", "url"})
+    TEST_ASSERT_EQUAL_INT_MESSAGE(int(CheckSettle::Error), int(settleOf(noPickReason("variant", netErr, true))), netErr);
+  TEST_ASSERT_EQUAL_INT(int(CheckSettle::NoRelease), int(settleOf(noPickReason("variant", "no-release", true))));
+  TEST_ASSERT_EQUAL_INT(int(CheckSettle::NoImage), int(settleOf(noPickReason("variant", "variant", true))));
+  TEST_ASSERT_EQUAL_INT(int(CheckSettle::NoImage), int(settleOf(noPickReason("variant", "stable channel", false))));
+  TEST_ASSERT_EQUAL_STRING("fetch", noPickReason("fetch", "variant", true));   // a stable error stays one
+}
+
 void test_no_install_without_a_fresh_settled_check() {
   for (const char* st : {"idle", "checking", "error", "downloading"}) {
     BackAsk a = settled("v5.2.1", true);
@@ -170,6 +182,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z65_r2_a_stale_candidate_version_never_reads_as_the_stable_release);
   RUN_TEST(test_e2z65_r2_no_stable_release_is_its_own_answer);
   RUN_TEST(test_e2z65_r2_no_type_at_all_settles_as_no_image_and_says_not_set);
+  RUN_TEST(test_e2z65_r3_a_candidate_network_failure_stays_an_error);
   RUN_TEST(test_the_way_back_checks_the_battery_like_a_normal_install);
   RUN_TEST(test_every_line_is_plain_and_names_the_versions);
   RUN_TEST(test_the_way_back_says_what_the_older_release_does_not_use);

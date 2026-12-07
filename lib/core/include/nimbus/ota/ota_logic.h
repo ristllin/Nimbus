@@ -171,6 +171,11 @@ CheckSettle settleOf(const char* err);
 // The refusal a check gives before any fetch when this build has no release type at all (a stored type of the wrong
 // family resolves to ""): "variant", so it settles as no image, never as a failed check. nullptr when a type exists.
 const char* typeRefusal(const char* type);
+// The reason a check returns when no manifest was picked (lane E2-Z65, closing check). Off the candidate channel:
+// the stable one. On it: a real error of the candidate fetch (a timeout, a 5xx) wins over a settled stable reason, so a
+// network failure stays an error that is retried, never a settled "no image"; a candidate "no-release" next to a stable
+// "variant" settles as "no-release". Otherwise the stable reason.
+const char* noPickReason(const char* stableErr, const char* candErr, bool onCandidate);
 
 struct TypeResolution {
   char type[24] = {0};

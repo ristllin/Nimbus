@@ -713,14 +713,16 @@ static const char* fetchManifest() {
 
   ManifestPtr cand;
   const char* candErr = "stable channel";
-  if (readChannel() == nimbus::ota::Channel::Candidate) {
+  const bool onCandidate = readChannel() == nimbus::ota::Channel::Candidate;
+  if (onCandidate) {
     cand = newManifest();
     candErr = cand ? fetchCandidate(*cand) : "alloc";
     if (candErr) agent::alogf("ota: candidate manifest not used (%s)", candErr);
   }
   const nimbus::ota::Pick pick = nimbus::ota::pickManifest(
       err == nullptr, st->version, candErr == nullptr, cand ? cand->version : "");
-  if (pick == nimbus::ota::Pick::None) return err;
+  if (pick == nimbus::ota::Pick::None)   // E2-Z65: the candidate's network failure stays an error
+    return nimbus::ota::noPickReason(err, candErr, onCandidate);
   g_manifest = (pick == nimbus::ota::Pick::Candidate) ? *cand : *st;
   g_haveManifest = true;
   return nullptr;

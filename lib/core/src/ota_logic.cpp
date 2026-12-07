@@ -377,6 +377,15 @@ CheckSettle settleOf(const char* err) {
 
 const char* typeRefusal(const char* type) { return (type && *type) ? nullptr : "variant"; }
 
+const char* noPickReason(const char* stableErr, const char* candErr, bool onCandidate) {
+  const CheckSettle st = settleOf(stableErr);
+  if (!onCandidate || !candErr || (st != CheckSettle::NoImage && st != CheckSettle::NoRelease)) return stableErr;
+  const CheckSettle cs = settleOf(candErr);
+  if (cs == CheckSettle::Error) return candErr;   // a network failure on the channel: retried, never settled
+  if (cs == CheckSettle::NoRelease && st == CheckSettle::NoImage) return candErr;
+  return stableErr;
+}
+
 TypeResolution resolveDeviceType(const char* storedType, const char* storedScreen, bool isFreenove,
                                  const char* buildTag, bool mayDerive) {
   TypeResolution r;
