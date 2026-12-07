@@ -1031,6 +1031,19 @@ std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx
 // Otherwise its content is a line, so it never says "shown" when nothing is attached: in the open turn the four
 // states above; in a closed turn "seen in its turn" when a view of that turn placed it, else that it was not.
 // True when a line replaces the content; false when the result is not a viewed photo or keeps its text.
+// A closed turn's view result. E2-Z45 items 6 and 7: seen when any closed turn sent it; "not attached in its turn"
+// only where the turn's record is whole (a turn the boot closed, or one from before E2-Z35, says nothing of its views:
+// seen, as then). E2-Z64: it names the way back (the head read "not attached" there as a failed tool).
+std::string closedViewLine(const Builder& b, uint32_t turn, const std::string& ref, const std::string& kofn,
+                           const std::string& when) {
+  const std::string head = std::string(texts::tool_results::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
+  const bool never = !b.sentEver(ref) && std::find(b.sentWhole.begin(), b.sentWhole.end(), turn) != b.sentWhole.end();
+  std::string line = never ? head + texts::tool_results::kViewNeverSent
+                           : head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeenInTurn;
+  if (b.in.bound.view) line += std::string(tx::kPhotoViewOpen) + ref.substr(1) + tx::kPhotoViewClose;
+  return line;
+}
+
 // E2-Z47 claim 16: the head of an "attached above" line ("" for any other line), kept to rewrite it if the photo
 // is shed for real bytes after the line was written.
 std::string aboveHead(const std::string& line) {
@@ -1055,14 +1068,7 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
     line = viewStateLine(b, ref, idx, why);
     if (line.empty() && !tx::photoAbsentLine(ref.substr(1), kofn, std::string(), why, line).ok()) return false;
   } else {
-    const std::string head = std::string(texts::tool_results::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
-    // E2-Z45 items 6 and 7: seen when any closed turn sent it; "not attached in its turn" only where the turn's
-    // record is whole (a turn the boot closed, or one from before E2-Z35, says nothing of its views: seen, as then).
-    const bool never = !b.sentEver(ref) && std::find(b.sentWhole.begin(), b.sentWhole.end(), it.turn) != b.sentWhole.end();
-    line = never ? head + texts::tool_results::kViewNeverSent
-                 : head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeenInTurn;
-    // E2-Z64: a closed turn's view result names the way back (the head read "not attached" there as a failed tool).
-    if (b.in.bound.view) line += std::string(tx::kPhotoViewOpen) + ref.substr(1) + tx::kPhotoViewClose;
+    line = closedViewLine(b, it.turn, ref, kofn, when);
   }
   const std::string head = open ? aboveHead(line) : std::string();
   p.src = Src::Line;

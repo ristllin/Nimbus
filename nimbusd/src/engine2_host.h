@@ -1291,6 +1291,16 @@ class Engine2Host {
   }
 
   // The binding's parts for `chat`: the owner's conversation (`owner`) or a member's.
+  // E2-Z35: hosted: 10 in view, 10 views; the route limits bound the bytes. E2-Z64 (test-only):
+  // NIMBUSD_TEST_DEVICE_CAPS=1 gives the hosted daemon the device binding's photo caps (orchestrator_plain.cpp: in view
+  // 4 / 600,000 B, views 10 / 600,000 B), so the rig runs the real engine loop at the device's capacity with a real head.
+  static plain::ViewCapacity viewCapacity() {
+    const char* deviceCaps = std::getenv("NIMBUSD_TEST_DEVICE_CAPS");
+    if (deviceCaps && deviceCaps[0] == '1')
+      return plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u};
+    return plain::ViewCapacity{(uint16_t)nimbus::orch::kTurnImageMax, 2500000u, (uint16_t)nimbus::orch::kTurnImageMax, 2500000u};
+  }
+
   plain::ChatBindingDeps bindingDeps(const std::string& chat, bool owner) {
     plain::ChatBindingDeps d;
     d.platform = &platform_;
@@ -1311,13 +1321,7 @@ class Engine2Host {
     d.photo = [this](const std::string& ref, plain::PhotoBytes& out) { return photoFor(ref, out); };
     // E2-Z35 (ruling 137 item 2a): no device to protect: the album limit, and 2,500,000 stored bytes (3.33 MB of
     // base64, inside the router's 4,194,304 B real-byte limit with the text beside it).
-    d.viewCapacity = plain::ViewCapacity{(uint16_t)nimbus::orch::kTurnImageMax, 2500000u, (uint16_t)nimbus::orch::kTurnImageMax, 2500000u};   // E2-Z35: hosted: 10 in view, 10 views; the route limits bound the bytes
-    // E2-Z64 (test-only): NIMBUSD_TEST_DEVICE_CAPS=1 gives the hosted daemon the device binding's photo caps
-    // (orchestrator_plain.cpp: in view 4 / 600,000 B, views 10 / 600,000 B), so the rig runs the real engine loop at
-    // the device's capacity with a real head.
-    const char* deviceCaps = std::getenv("NIMBUSD_TEST_DEVICE_CAPS");
-    if (deviceCaps && deviceCaps[0] == '1')
-      d.viewCapacity = plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u};
+    d.viewCapacity = viewCapacity();
     d.skills = [this](const nimbus::orch::Principal&) { return plain::chatSkillsOf(skillFiles()); };
     d.skillRefused = [this](const std::string& id, size_t bytes) {
       if (skillsTold_.insert(id).second) skillsLeftOut_.push_back({id, bytes});
