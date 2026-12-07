@@ -746,8 +746,36 @@ static void test_real_pack_reads_and_sleeps_as_before() {
   TEST_ASSERT_FALSE(dividerSample(3020, kNotProbed, 2, -1).valid);   // window still applies
 }
 
+// Round two (review claim 4): the probe is used only when the CONFIGURED divider holds
+// a pack at the window's low end over the threshold with the strongest and the weakest
+// pull-down. Stock 220k/100k at 5000 mV: 474 mV (30k), 618 mV (45k), 728 mV (60k); 741 mV at 6000 mV.
+static void test_probe_only_when_the_divider_can_tell() {
+  TEST_ASSERT_EQUAL_UINT32(618, heldNodeMvFor(5000, 220000, 100000, 45000));
+  TEST_ASSERT_EQUAL_UINT32(741, heldNodeMvFor(6000, 220000, 100000, 45000));
+  TEST_ASSERT_EQUAL_UINT32(474, heldNodeMvFor(5000, 220000, 100000, kPullDownStrongOhm));
+  TEST_ASSERT_TRUE(probeTellsPackFromNothing(220000, 100000, 2));
+  TEST_ASSERT_FALSE(probeTellsPackFromNothing(1000000, 330000, 2));   // 229 mV at 6.0 V
+  TEST_ASSERT_FALSE(probeTellsPackFromNothing(1000000, 470000, 2));
+  // The boundary with Rbot 100k: 300.4 mV held (probe on) and 299.6 mV (off).
+  TEST_ASSERT_TRUE(probeTellsPackFromNothing(361000, 100000, 2));
+  TEST_ASSERT_FALSE(probeTellsPackFromNothing(362000, 100000, 2));
+}
+
+// Round two (review claim 3): the stored model counts as evidence on a probed board only
+// when it was learned since the probe exists.
+static void test_stored_model_evidence_needs_the_probe_era() {
+  TEST_ASSERT_FALSE(storedModelIsEvidence(true, false, 54, 4100));   // the classic's junk
+  TEST_ASSERT_TRUE(storedModelIsEvidence(true, true, 3, 0));         // a real pack since
+  TEST_ASSERT_TRUE(storedModelIsEvidence(true, true, 0, 4100));
+  TEST_ASSERT_FALSE(storedModelIsEvidence(true, true, 0, 0));        // no history
+  TEST_ASSERT_TRUE(storedModelIsEvidence(false, false, 2, 0));       // not probed: as before
+  TEST_ASSERT_FALSE(storedModelIsEvidence(false, false, 0, 0));
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_probe_only_when_the_divider_can_tell);
+  RUN_TEST(test_stored_model_evidence_needs_the_probe_era);
   RUN_TEST(test_classic_floating_pin_is_no_battery);
   RUN_TEST(test_real_pack_reads_and_sleeps_as_before);
   RUN_TEST(test_liion_percent_curve);

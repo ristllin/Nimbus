@@ -1035,8 +1035,37 @@ static void test_rendered_table_holds_what_the_table_holds() {
   }
 }
 
+// Lane E2-Z66 round two (review claim 2): a board whose battery pin was proven to have
+// nothing on it has no pack to protect: the manual gate, the automatic install and the
+// way back's power check (the same snapshot) allow it. A driven pin, low: refused.
+static nimbus::ota::InstallGate gateOf(const nimbus::ota::IdleSnapshot& s) {
+  nimbus::ota::InstallGateInput gi;   // as ota_update.cpp powerRefusal() builds it
+  gi.battMonEnabled = s.battMonEnabled;
+  gi.onExternalPower = s.onExternalPower;
+  gi.battPct = s.battPct;
+  gi.healthPct = s.healthPct;
+  return nimbus::ota::installGate(gi);
+}
+
+static void test_no_pack_on_sense_pin_allows_updates() {
+  nimbus::ota::IdleSnapshot s;   // monitoring on, no valid sample: 0%, not external
+  s.battMonEnabled = true;
+  s.battPct = 0;
+  s.onExternalPower = false;
+  s.internalFreeB = 40u * 1024u;
+  nimbus::ota::IdleSnapshot nothing = s;
+  nimbus::ota::noPackOnSensePin(nothing, true);
+  TEST_ASSERT_EQUAL(int(nimbus::ota::InstallGate::Allowed), int(gateOf(nothing)));
+  TEST_ASSERT_TRUE(nimbus::ota::autoInstallAllowed(nothing));
+  nimbus::ota::IdleSnapshot driven = s;   // a real pack read low
+  nimbus::ota::noPackOnSensePin(driven, false);
+  TEST_ASSERT_EQUAL(int(nimbus::ota::InstallGate::NeedPower), int(gateOf(driven)));
+  TEST_ASSERT_FALSE(nimbus::ota::autoInstallAllowed(driven));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_no_pack_on_sense_pin_allows_updates);
   RUN_TEST(test_parse_version);
   RUN_TEST(test_compare_versions);
   RUN_TEST(test_decode_hex);

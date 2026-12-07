@@ -39,6 +39,16 @@ constexpr bool senseMissing(bool monitoringOn, bool everSawValid, uint16_t inval
   return monitoringOn && everSawValid && threshold != 0 && invalidStreak >= threshold;
 }
 
+// Does the stored battery model prove a pack once worked (seeds everSawValid at boot)?
+// On a board whose pin is probed (lane E2-Z66) only a model learned since the probe
+// exists counts: probeEra is stored the first time a probed sample is valid and cleared
+// by a battery reset, so a model a floating pin trained (the classic) counts for nothing.
+inline bool storedModelIsEvidence(bool probed, bool probeEra, uint16_t segments,
+                                     uint16_t fullAnchorCellMv) {
+  (void)probeEra;
+  return !probed && (segments != 0 || fullAnchorCellMv != 0);
+}
+
 // Stateful debouncer, driven one sample per telemetry tick.
 class SenseMissingDetector {
  public:

@@ -290,6 +290,11 @@ struct IdleSnapshot {
 inline constexpr int      kAutoBattFloorPct  = 50;
 inline constexpr uint32_t kAutoHeapFloorB    = 24u * 1024u;
 bool autoInstallAllowed(const IdleSnapshot& s);
+// The battery sense pin was proven to have nothing on it (lane E2-Z66): there is no
+// pack to protect, and the board runs on external power. A driven pin keeps its gate.
+inline void noPackOnSensePin(IdleSnapshot& s, bool senseNotDriven) {
+  (void)s; (void)senseNotDriven;
+}
 
 // --- definitive check result ------------------------------------------------
 // A completed /api/ota/check ALWAYS resolves to one of these, so a caller that

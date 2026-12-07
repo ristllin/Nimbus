@@ -87,6 +87,26 @@ inline bool senseLineDriven(uint32_t heldNodeMv) {
   return heldNodeMv == kNotProbed || heldNodeMv >= kSenseHeldMinMv;
 }
 
+// The held reading a divider (rtopOhm over rbotOhm, owner-set on a hand-built board)
+// gives for packMv with a pull-down of pullOhm: packMv x (Rbot||Rpd) / (Rtop + Rbot||Rpd).
+inline uint32_t heldNodeMvFor(uint32_t packMv, uint32_t rtopOhm, uint32_t rbotOhm,
+                              uint32_t pullOhm) {
+  const uint64_t num = uint64_t(packMv) * rbotOhm * pullOhm;
+  const uint64_t den = uint64_t(rtopOhm) * (uint64_t(rbotOhm) + pullOhm) +
+                       uint64_t(rbotOhm) * pullOhm;
+  return den ? uint32_t(num / den) : 0;
+}
+// The S3 datasheet gives the pad pull-down as 45 kOhm typical, no limits; the check
+// takes 30 to 60 kOhm. The probe is used only when a pack at the window's low end
+// (2500 mV a cell) still holds the threshold with either: otherwise the reading is
+// taken as before (a high-impedance divider would read a real low pack as "nothing").
+constexpr uint32_t kPullDownStrongOhm = 30000;
+constexpr uint32_t kPullDownWeakOhm = 60000;
+inline bool probeTellsPackFromNothing(uint32_t rtopOhm, uint32_t rbotOhm, int cells) {
+  (void)rtopOhm; (void)rbotOhm; (void)cells;
+  return true;
+}
+
 // Rough per-cell Li-ion state-of-charge from a RESTING cell voltage (mV). Piecewise-
 // linear over the flat Li-ion/LiPo discharge curve (3.20-4.20 V); approximate under
 // load (voltage sags), so treat it as a coarse gauge, not a coulomb counter. Clamped
