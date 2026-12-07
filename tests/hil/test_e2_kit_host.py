@@ -193,3 +193,16 @@ def test_the_mock_counts_only_this_turns_tool_results():
     assert note_call_answer(round2, {"op": "set", "key": "k"})[1] is None    # this turn's result: the final reply
     assert scripted_call_answer(round1, ("device_control", {"action": {}}))[1][0]["function"]["name"] == "device_control"
     assert scripted_call_answer(round2, ("device_control", {}))[1] is None
+
+
+def test_turn_log_calls_reads_a_call_made_through_more():
+    from e2_kit import turn_log_calls
+
+    log = (
+        'q76 c more {"name":"device_log","args":{"scan_kb":64,"lines":60}} [call_b3]\n'
+        'q77 r ok bulk [call_b3] 4073 B\n'
+        'q80 c more {"group":"device"} [call_c1]\n'
+    )
+    got = turn_log_calls(log, ("device.log", "device_log"))
+    assert len(got) == 1 and got[0].startswith("q76 c more")
+    assert turn_log_calls(log, ("view",)) == []

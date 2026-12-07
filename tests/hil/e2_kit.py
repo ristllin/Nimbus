@@ -117,13 +117,30 @@ _CALL_LINE = re.compile(r"^q\d+ c (\S+) ")
 
 
 def turn_log_calls(text: str, names: Tuple[str, ...]) -> List[str]:
-    """The call lines of a turn log whose tool is one of `names` (the registry spelling or the model's)."""
+    """The call lines of a turn log whose tool is one of `names` (the registry spelling or the model's), a call made
+    through `more` included: engine 2 offers a first set of tools and `more`, which calls any other by name
+    (lib/harness/include/nimbus/harness/plain/texts.h kTools; the line reads 'c more {"name":"device_log",...}',
+    measured on the classic by lane E2-Z67c)."""
     out = []
     for line in text.splitlines():
         m = _CALL_LINE.match(line)
-        if m and m.group(1) in names:
+        if not m:
+            continue
+        if m.group(1) in names or (m.group(1) == "more" and _more_target(line) in names):
             out.append(line)
     return out
+
+
+def _more_target(line: str) -> str:
+    """The tool a `more` call line names ("" for a listing or a line it cannot read)."""
+    start = line.find("{")
+    if start < 0:
+        return ""
+    try:
+        args, _ = json.JSONDecoder().raw_decode(line[start:])
+    except ValueError:
+        return ""
+    return str(args.get("name") or "") if isinstance(args, dict) else ""
 
 
 # ---- a leg's own bound --------------------------------------------------------------------------------------------

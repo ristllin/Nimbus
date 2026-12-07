@@ -395,11 +395,25 @@ def _turn_on_real_model(be, text: str, timeout: float = 120.0) -> str:
             time.sleep(2.0)
         time.sleep(SETTLE_S)
         got = the_one_reply(new_replies(before, _replies(be)), LIVE_MODEL)
-        trace = be.net.get("/api/trace", ip=be.ip, timeout=30.0)
-        _LAST_TRACE["text"] = trace.text if trace.status_code == 200 else ""
+        _LAST_TRACE["text"] = _read_trace(be)
         return got
     finally:
         _opost(be.net, be.ip, be.tok, {"orchHost": "custom", "convReset": "1"})
+
+
+def _read_trace(be, tries: int = 3) -> str:
+    """The turn log (GET /api/trace), read again when the device ends the response early (lane E2-Z67c: "Response
+    ended prematurely" on the classic, also seen on the album's ten-photo turn; reported as a product row)."""
+    import requests
+
+    for _ in range(tries):
+        try:
+            trace = be.net.get("/api/trace", ip=be.ip, timeout=30.0)
+        except requests.exceptions.RequestException:
+            time.sleep(3.0)
+            continue
+        return trace.text if trace.status_code == 200 else ""
+    return ""
 
 
 def _tool_rows(be, text: str = "", limit: int = 50) -> list:
