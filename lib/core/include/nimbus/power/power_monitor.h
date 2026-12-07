@@ -101,8 +101,7 @@ inline uint8_t liIonPercent(uint16_t cellMv);
 // a wired USB-present pin (1 high, 0 low), -1 when there is none.
 inline Sample dividerSample(uint32_t packMv, uint32_t heldNodeMv, int cells, int vbusLevel) {
   Sample s;
-  (void)heldNodeMv;
-  if (!plausibleLiIonPackMv(packMv, cells)) return s;
+  if (!senseLineDriven(heldNodeMv) || !plausibleLiIonPackMv(packMv, cells)) return s;
   s.valid = true;
   s.millivolts = uint16_t(packMv > 65535 ? 65535 : packMv);
   s.percent = liIonPercent(uint16_t(packMv / uint32_t(cells)));

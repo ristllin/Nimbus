@@ -551,6 +551,9 @@ static bool g_busLoad = false;
 static uint8_t  battCells()  { if (uint8_t o = agent::store::battCellsOvr()) return o; const uint8_t c = solide::board().batt.cells; return c ? c : uint8_t(NIMBUS_BATT_CELLS); }
 static int      battAdcPin() { return solide::board().batt.sense >= 0 ? int(solide::board().batt.sense) : int(NIMBUS_BATT_SENSE_PIN); }
 static uint16_t battDivX100() { return nimbus::effectiveBattDivX100(agent::store::battDividerX100()); }
+// The hand-built board's divider is an add-on (a board may have none): each reading
+// checks that something drives the pin (lane E2-Z66). A fixed onboard divider skips it.
+static bool     battProbeSense() { return !nimbus::boardHasFixedDivider(); }
 // Battery monitoring on/off. A hand-built board (Solide S3) ships WITH a pack, so
 // monitoring defaults ON; an all-in-one desk board (Freenove CYD) treats a battery as
 // an add-on, so it defaults OFF (opt-in) - otherwise the floating ADC reads "empty"
@@ -615,7 +618,11 @@ static void loadBattModel() {
   // invalid streak after such history is reported as the fault it is; a unit with
   // no such history keeps the honest "no gauge (desk-powered)" row. baselineRuntimeSec
   // is deliberately NOT evidence - the drain-campaign tooling can seed it.
-  if (st.fullAnchorCellMv != 0 || st.segments != 0) g_senseMissing.seedEverSawValid();
+  // Not on a board whose pin is checked for a divider (lane E2-Z66): there a floating
+  // pin trained the model before the check existed (the classic stored 54 segments
+  // with no pack), so only this boot's driven readings are evidence.
+  if (!battProbeSense() && (st.fullAnchorCellMv != 0 || st.segments != 0))
+    g_senseMissing.seedEverSawValid();
 }
 // The save itself goes through the store's reserve admission (battModel is telemetry:
 // refused below the reserve, never spending entries kept for the offset or the OTA
@@ -3940,7 +3947,7 @@ void setup() {
   // un-begun and reports invalid (desk-powered), so the glyph hides and the low-
   // battery sleep never fires on a board with no pack fitted.
   if (battMonOn())
-    g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN);
+    g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense());
   else
     Serial.println("power: battery monitoring off (opt-in) - no pack assumed");
   g_battModel.setCapacityMah(agent::store::battCapMah());
@@ -4076,7 +4083,7 @@ void setup() {
   wc.reconfigureBattery = [] {
 #if defined(NIMBUS_HAS_BATTERY_ADC) && !defined(NIMBUS_HAS_FUEL_GAUGE)
     if (battMonOn())
-      g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN);
+      g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense());
 #endif
     g_battModel.setCapacityMah(agent::store::battCapMah());
     applyBattChemConfig();   // chemistry + cells + custom SoC curve apply live

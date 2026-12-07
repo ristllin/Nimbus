@@ -24,7 +24,10 @@ class AdcBatteryMonitor : public power::Monitor {
   // dividerX100: (Rtop+Rbot)/Rbot * 100 - e.g. 320 for 220k+100k (÷3.2). >0.
   // cells:       series cell count (2 = 2S pack, 1 = single LiPo). >=1.
   // vbusPin:     digital pin HIGH when USB present, or -1 to infer from voltage.
-  bool begin(int adcPin, int dividerX100, int cells, int vbusPin = -1);
+  // probeSense:  check each sample that something drives the pin (the pin read with
+  //              the pull-down on, power::senseLineDriven); false for a fixed onboard
+  //              divider of unknown resistance, which takes the reading as before.
+  bool begin(int adcPin, int dividerX100, int cells, int vbusPin = -1, bool probeSense = false);
   power::Sample sample() override;
   // The last computed PACK mV, latched in sample() BEFORE the plausibility gate -
   // so an open sense line (reads ~0) is distinguishable from a low pack (~7000)
@@ -37,7 +40,9 @@ class AdcBatteryMonitor : public power::Monitor {
   int      cells_ = 1;
   int      vbusPin_ = -1;
   bool     ready_ = false;
+  int8_t   sense_ = -1;   // -1 not read yet, 0 nothing on the pin, 1 driven, 2 not probed
   uint16_t lastRawPackMv_ = 0;
+  uint32_t heldNodeMv();
 };
 
 }  // namespace nimbus::hw
