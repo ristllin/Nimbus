@@ -1207,6 +1207,9 @@ static void buildState(String& out) {
   d["otaPct"]   = otaupd::progressPct();   // -1 unless downloading
   d["otaLatest"]= otaupd::latestSeen();    // newest release seen ("" = none)
   d["otaNotes"] = otaupd::latestNotes();
+  // E2-Z65: the last check settled with no image for this device's release type (the page says so, with the type).
+  d["otaNoImage"] = otaupd::lastSettle() == nimbus::ota::CheckSettle::NoImage;
+  d["otaType"]  = otaupd::releaseType();
   d["otaErr"]   = otaupd::lastError();
   d["lastOta"]  = otaupd::lastResult();    // persisted outcome (ok/rollback/...)
   d["autoUpd"]  = agent::store::otaAutoUpdate();

@@ -412,7 +412,10 @@ in about two minutes.
 
 When the stable release has no image for the device's release type (a test image, or a board
 whose type is not known), `/update back` says so and names the type: go back over USB instead
-with the web flasher, which installs the stable release and sets the type.
+with the web flasher, which installs the stable release and sets the type. The Software update
+panel says the same in place of "You are on the latest version." When no stable release is
+published at all (a fork, or between releases), `/update back` says there is nothing to go back
+to yet.
 
 What stays: files, your standing rules and the conversation stay on the device, and the
 released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and

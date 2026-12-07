@@ -1015,6 +1015,7 @@ R"=====(
     var fm=$('fwMsg'), fmb=fm&&fm.getAttribute('data-fb');
     if(fm&&fmb!=='pending'&&fmb!=='error'){
       if(d.ota==='available')fbState(fm,'ok','Update available: '+(d.otaLatest||'a new version')+'.');
+      else if(d.ota==='up-to-date'&&d.otaNoImage)fbState(fm,'none',otaNoImageMsg(d.otaType));
       else if(d.ota==='up-to-date')fbState(fm,'none','You are on the latest version.');
       else if(d.ota==='downloading'||d.ota==='verifying'||d.ota==='rebooting')fbState(fm,'ok','Updating. Keep the device powered on; it restarts when done.');
       else if(d.ota==='unsupported')fbState(fm,'none','Updates aren\'t available on this build.');
@@ -1053,6 +1054,7 @@ R"=====(
         if(o.result==='unreachable')throw 'Couldn\'t reach the release server. Check the connection and try again.';
         if(o.result==='failed')throw 'the update check failed';   // -> error state
         if(o.result==='pending')return {none:true,msg:'Still checking. Give it a moment, then check again.'};
+        if(o.noImage)return {none:true,msg:otaNoImageMsg(o.type)};   // E2-Z65: no image for this release type
         return {none:true,msg:'You are on the latest version.'};},   // up-to-date
 )====="
       // A string here is the settled failure reason; anything else is a real
@@ -1678,13 +1680,17 @@ function loadState(){if(!canPoll())return;fetch('/api/state').then(r=>r.json()).
 // is still running after the budget, resolves result:'pending' so the caller can
 // honestly say "still checking" rather than guess a verdict.
 R"=====(
+// E2-Z65: the check settled with no image for this device's release type: say what is the case and the way.
+function otaNoImageMsg(type){
+  return 'No update for this device\'s release type ('+(type||'not set')+'). To install one, use the web flasher.';
+}
 function pollOtaResult(tries){
   tries=(tries==null)?15:tries;
   var again=()=>(tries<=0)?{result:'pending',latest:''}
     :new Promise(rs=>setTimeout(rs,700)).then(()=>pollOtaResult(tries-1));
   return fetch('/api/state').then(r=>r.json()).then(d=>{
     var res=d.otaResult||'';
-    if(res&&res!=='pending')return {result:res,latest:d.otaLatest||''};
+    if(res&&res!=='pending')return {result:res,latest:d.otaLatest||'',noImage:!!d.otaNoImage,type:d.otaType||''};
     return again();                 // still checking - wait and re-read
   }).catch(again);                  // transient blip - retry within the budget
 }

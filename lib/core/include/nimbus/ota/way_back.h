@@ -35,6 +35,7 @@ enum class BackStep : uint8_t {
   NothingOlder,  // the stable release is not older (or its version unreadable): nothing to go back to
   NeedPower,     // confirmed and older, but the battery gate a normal install applies refuses (E2-REP4)
   NoImage,       // E2-Z65: the settled check found no stable image for this device's release type
+  NoRelease,     // E2-Z65 round two: the settled check found no stable release published at all (HTTP 404)
 };
 
 struct BackAsk {
@@ -46,6 +47,7 @@ struct BackAsk {
   const char* latest = "";       // otaupd::latestSeen(): that check's stable version
   bool needPower = false;        // the battery gate of a normal install refuses now (installGate NeedPower)
   const char* type = "";         // E2-Z65: the release type the check matched (otaupd::releaseType())
+  CheckSettle settle = CheckSettle::Found;   // E2-Z65 round two: why the check settled (otaupd::lastSettle())
 };
 
 inline BackStep backStep(const BackAsk& a) {
@@ -55,11 +57,12 @@ inline BackStep backStep(const BackAsk& a) {
   if (!a.checkedOnStable || strcmp(st, "idle") == 0) return BackStep::StartCheck;
   if (strcmp(st, "checking") == 0) return BackStep::Waiting;
   if (strcmp(st, "up-to-date") != 0 && strcmp(st, "available") != 0) return BackStep::CheckFailed;
-  int ma = 0, mi = 0, pa = 0;
+  // E2-Z65: why the check settled decides first, so a version an earlier check left (a candidate's) never stands for
+  // the stable release; a settled check with no version at all found no image either.
+  if (a.settle == CheckSettle::NoRelease) return BackStep::NoRelease;
   const char* latest = a.latest ? a.latest : "";
-  // E2-Z65: a settled check with no stable version found no image for this release type (the manifest has no
-  // variant for it, or no release exists): never read as "nothing older".
-  if (!*latest) return BackStep::NoImage;
+  if (a.settle == CheckSettle::NoImage || !*latest) return BackStep::NoImage;
+  int ma = 0, mi = 0, pa = 0;
   if (!parseVersion(latest, ma, mi, pa) || compareVersions(latest, a.running) >= 0) return BackStep::NothingOlder;
   if (!a.confirm) return BackStep::Offer;
   return a.needPower ? BackStep::NeedPower : BackStep::Install;   // E2-REP4: the forced install checks the battery too
@@ -98,6 +101,8 @@ inline std::string backLine(BackStep s, const char* latest, const char* running,
       return "The battery is too low to install " + l + ". Connect power, then send /update back yes again.";
     case BackStep::NoImage:
       return noImageLine(type);
+    case BackStep::NoRelease:
+      return "There is no stable release published yet, so there is nothing to go back to over the air.";
   }
   return std::string();
 }

@@ -163,6 +163,15 @@ bool storedScreenIsTft(const char* stored);
 // mayDerive (a product build), the transition derivation from the stored screen model (derived = true: the
 // glue stores it); otherwise the build's own tag (buildTag: "esp32s3", "test", ...), which no typed
 // manifest carries.
+// Lane E2-Z65 round two: why a check settled. Found: a manifest for this type was read. NoImage: the manifest has no
+// image for this release type ("variant", or no type at all). NoRelease: no stable manifest is published (HTTP 404,
+// "no-release"). Error: any other failure (the check is retried).
+enum class CheckSettle : uint8_t { Found, NoImage, NoRelease, Error };
+CheckSettle settleOf(const char* err);
+// The refusal a check gives before any fetch when this build has no release type at all (a stored type of the wrong
+// family resolves to ""): "variant", so it settles as no image, never as a failed check. nullptr when a type exists.
+const char* typeRefusal(const char* type);
+
 struct TypeResolution {
   char type[24] = {0};
   bool derived = false;

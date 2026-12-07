@@ -263,6 +263,7 @@ String updateBack(bool confirm) {
   ask.latest = latest.c_str();
   ask.needPower = confirm && otaupd::installNeedsPower();   // E2-REP4: as a normal install
   ask.type = otaupd::releaseType();   // E2-Z65: named when the stable release has no image for it
+  ask.settle = otaupd::lastSettle();   // E2-Z65: why the check settled, not a version an earlier check left
   const nimbus::ota::BackStep step = nimbus::ota::backStep(ask);
   const char* why = "";
   if (step == nimbus::ota::BackStep::StartCheck) {

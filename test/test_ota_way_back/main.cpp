@@ -58,6 +58,50 @@ void test_e2z65_no_image_for_this_type_says_so_and_names_the_usb_way() {
   TEST_ASSERT_TRUE(backLine(BackStep::NoImage, "", "v5.9.0", "").find("(not set)") != std::string::npos);
 }
 
+// Round two, claims 1 and 3: a version an earlier check left (here a candidate's) never stands for the stable release.
+// The glue clears it when a check settles with no image; the step reads why the check settled, so even a stale
+// version gives the no-image answer, never "(v5.9.1) is not older than this firmware".
+void test_e2z65_r2_a_stale_candidate_version_never_reads_as_the_stable_release() {
+  BackAsk a = settled("v5.9.1", false);
+  a.type = "nimbus-tft";
+  a.settle = CheckSettle::NoImage;
+  TEST_ASSERT_EQUAL_INT(int(BackStep::NoImage), int(backStep(a)));
+  a = settled("v5.1.2", true);   // older than this firmware, but not the stable release: never offered or installed
+  a.settle = CheckSettle::NoImage;
+  TEST_ASSERT_EQUAL_INT(int(BackStep::NoImage), int(backStep(a)));
+}
+
+// Round two, claim 2: no stable release published (HTTP 404, a fork, between releases) is told apart from no image for
+// this type, and its line says that, not that the type has no image.
+void test_e2z65_r2_no_stable_release_is_its_own_answer() {
+  BackAsk a = settled("", false);
+  a.type = "nimbus-tft";
+  a.settle = CheckSettle::NoRelease;
+  TEST_ASSERT_EQUAL_INT(int(BackStep::NoRelease), int(backStep(a)));
+  const std::string line = backLine(BackStep::NoRelease, "", "v5.9.0", "nimbus-tft");
+  TEST_ASSERT_TRUE_MESSAGE(line.find("no stable release") != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(line.find("release type") == std::string::npos);
+  TEST_ASSERT_TRUE(line.find("none found") == std::string::npos);
+}
+
+// Round two, claim 5: a build with no release type at all (a stored type of the wrong family resolves to "") settles
+// as no image before any fetch, so the owner reads the line that names "(not set)" and the web flasher, not an
+// endless "Couldn't check the stable release".
+void test_e2z65_r2_no_type_at_all_settles_as_no_image_and_says_not_set() {
+  TEST_ASSERT_EQUAL_STRING("variant", typeRefusal(""));
+  TEST_ASSERT_EQUAL_STRING("variant", typeRefusal(nullptr));
+  TEST_ASSERT_NULL(typeRefusal("nimbus-tft"));
+  TEST_ASSERT_EQUAL_INT(int(CheckSettle::NoImage), int(settleOf("variant")));
+  TEST_ASSERT_EQUAL_INT(int(CheckSettle::NoRelease), int(settleOf("no-release")));
+  TEST_ASSERT_EQUAL_INT(int(CheckSettle::Found), int(settleOf(nullptr)));
+  TEST_ASSERT_EQUAL_INT(int(CheckSettle::Error), int(settleOf("schema")));
+  BackAsk a = settled("", false);
+  a.type = "";
+  a.settle = settleOf(typeRefusal(""));
+  TEST_ASSERT_EQUAL_INT(int(BackStep::NoImage), int(backStep(a)));
+  TEST_ASSERT_TRUE(backLine(backStep(a), "", "v5.9.0", a.type).find("(not set)") != std::string::npos);
+}
+
 void test_no_install_without_a_fresh_settled_check() {
   for (const char* st : {"idle", "checking", "error", "downloading"}) {
     BackAsk a = settled("v5.2.1", true);
@@ -95,7 +139,7 @@ void test_the_way_back_checks_the_battery_like_a_normal_install() {
 }
 
 void test_every_line_is_plain_and_names_the_versions() {
-  for (int s = int(BackStep::Busy); s <= int(BackStep::NoImage); ++s) {
+  for (int s = int(BackStep::Busy); s <= int(BackStep::NoRelease); ++s) {
     const std::string line = backLine(BackStep(s), "v5.2.1", "v5.9.0");
     TEST_ASSERT_FALSE(line.empty());
     TEST_ASSERT_TRUE(line.find('"') == std::string::npos);
@@ -123,6 +167,9 @@ int main(int, char**) {
   RUN_TEST(test_never_a_same_newer_or_unreadable_release);
   RUN_TEST(test_no_install_without_a_fresh_settled_check);
   RUN_TEST(test_e2z65_no_image_for_this_type_says_so_and_names_the_usb_way);
+  RUN_TEST(test_e2z65_r2_a_stale_candidate_version_never_reads_as_the_stable_release);
+  RUN_TEST(test_e2z65_r2_no_stable_release_is_its_own_answer);
+  RUN_TEST(test_e2z65_r2_no_type_at_all_settles_as_no_image_and_says_not_set);
   RUN_TEST(test_the_way_back_checks_the_battery_like_a_normal_install);
   RUN_TEST(test_every_line_is_plain_and_names_the_versions);
   RUN_TEST(test_the_way_back_says_what_the_older_release_does_not_use);

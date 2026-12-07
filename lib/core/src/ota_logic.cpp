@@ -368,6 +368,15 @@ size_t deriveDeviceType(char* buf, size_t cap, bool isFreenove,
 // cable that never stored the key is a TFT board. Only an explicit stored non-"tft" value is e-ink (lane E2-Z65).
 bool storedScreenIsTft(const char* stored) { return !stored || !*stored || strcmp(stored, "tft") == 0; }
 
+CheckSettle settleOf(const char* err) {
+  if (!err) return CheckSettle::Found;
+  if (strcmp(err, "variant") == 0) return CheckSettle::NoImage;
+  if (strcmp(err, "no-release") == 0) return CheckSettle::NoRelease;
+  return CheckSettle::Error;
+}
+
+const char* typeRefusal(const char* type) { return (type && *type) ? nullptr : "variant"; }
+
 TypeResolution resolveDeviceType(const char* storedType, const char* storedScreen, bool isFreenove,
                                  const char* buildTag, bool mayDerive) {
   TypeResolution r;

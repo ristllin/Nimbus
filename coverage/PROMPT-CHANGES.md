@@ -269,12 +269,20 @@ standing rule p<id>. Remove the rule with /prefs rm p<id>." so the rule and what
 to a model.
 
 PC-0570 (lane E2-Z65, board session thirteen Part A4; owner-facing device copy, outside the catalog:
-lib/core/include/nimbus/ota/way_back.h is in NON_MODEL_FILES): when the stable check settles with no stable version (the
-manifest has no image for this device's release type, or no release exists), /update back answers "The stable release
-has no image for this device's release type (<type>), so it can't go back over the air. Go back over USB instead: the
-web flasher installs the stable release and sets the release type." (<type> is "not set" when none resolves) in place
-of "The stable release (none found) is not older than this firmware (<version>), so there is nothing to go back to.",
-which named no cause and no way. docs/ota.md says the same. Never sent to a model. PC-0571: not used.
+lib/core/include/nimbus/ota/way_back.h is in NON_MODEL_FILES): when the stable check settles with no image for this
+device's release type (the manifest has no variant for it, or the build has no release type at all), /update back
+answers "The stable release has no image for this device's release type (<type>), so it can't go back over the air. Go
+back over USB instead: the web flasher installs the stable release and sets the release type." (<type> is "not set"
+when none resolves) in place of "The stable release (none found) is not older than this firmware (<version>), so there
+is nothing to go back to.", which named no cause and no way. docs/ota.md says the same. Never sent to a model.
+
+PC-0571 (lane E2-Z65 round two; owner-facing device copy, outside the catalog: way_back.h and the web page
+include/web/ui_js.h): when no stable release is published (the stable manifest answers 404: a fork, or between
+releases), /update back answers "There is no stable release published yet, so there is nothing to go back to over the
+air." (it was the no-image line, which named a wrong cause). The Software update panel, when the last check settled
+with no image for this device's release type, reads "No update for this device's release type (<type>). To install
+one, use the web flasher." in place of "You are on the latest version." (/api/state carries otaNoImage and otaType).
+Never sent to a model.
 
 ## Re-baselines
 

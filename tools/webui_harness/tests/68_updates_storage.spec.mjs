@@ -48,6 +48,22 @@ test('Check for updates shows "up to date" when current (nothing-found state)', 
 });
 
 // The CUM-249 regression guard: the engine reports AVAILABLE, so the Check verdict
+// Lane E2-Z65 round two (claim 4): a check that settled with no image for this device's release type (a test image,
+// an e-ink board, an unseeded Freenove) is not "the latest version": the panel says what is the case, with the type
+// and the web flasher as the way, both on load and after the Check button.
+test('no image for this release type is said as such, never "latest version" (E2-Z65)', async ({ page }) => {
+  await seedToken(page);
+  await stateOf(page, { ota: 'up-to-date', otaResult: 'up-to-date', otaLatest: '', otaNoImage: true, otaType: 'test' });
+  await acceptCheck(page);
+  await openUpdate(page);
+  await expect(page.locator('#fwMsg')).toContainText("No update for this device's release type (test)");
+  await expect(page.locator('#fwMsg')).toContainText('web flasher');
+  await expect(page.locator('#fwMsg')).not.toContainText('latest version');
+  await page.locator('#fwCheck').click();
+  await expect(page.locator('#fwMsg')).toContainText("No update for this device's release type (test)");
+  await expect(page.locator('#fwMsg')).not.toContainText('latest version');
+});
+
 // must NEVER read "latest version" - not even transiently while the async check is
 // still settling. We record every #fwMsg text the button renders and assert
 // "latest version" is never among them, and that it lands on "Update available".

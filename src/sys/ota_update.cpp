@@ -113,6 +113,8 @@ static void setLastError(const char* e) {
 // it moved.
 static nimbus::ota::ManifestInfo& g_manifest = ::nimbus::psramObject<nimbus::ota::ManifestInfo>();
 static bool   g_haveManifest = false;
+// E2-Z65: why the last check settled (found, no image for this type, no release published, error).
+static nimbus::ota::CheckSettle g_settle = nimbus::ota::CheckSettle::Error;
 // RB-OTA1: the last check found the release held for one of this device's heads
 // (g_manifest.holdHeads). Blocks only the automatic install; every manual path
 // (web page, /update, the menu, the console) installs as before.
@@ -631,6 +633,8 @@ static ManifestPtr newManifest() {
 // else a static reason ("fetch"/"no-release"/"schema"/"variant"/"holdHeads"/
 // "sig-fail"/...). *reached = any HTTP status came back.
 static const char* fetchOne(const char* url, nimbus::ota::ManifestInfo& out, bool* reached) {
+  // E2-Z65: no release type at all (a stored type of the wrong family): no image, settled, before any fetch.
+  if (const char* refused = nimbus::ota::typeRefusal(otaVariant())) return refused;
   PsBuf b;
   b.p = (char*)heap_caps_malloc(kManifestCap, MALLOC_CAP_SPIRAM);
   if (!b.p) b.p = (char*)malloc(kManifestCap);
@@ -797,10 +801,16 @@ static void checkRun() {
     err = fetchManifest();
     agent::arbiter::releaseWork();
   }
-  if (err && (strcmp(err, "no-release") == 0 || strcmp(err, "variant") == 0)) {
+  g_settle = nimbus::ota::settleOf(err);
+  if (g_settle == nimbus::ota::CheckSettle::NoRelease || g_settle == nimbus::ota::CheckSettle::NoImage) {
     // no-release: nothing published yet. variant: this device TYPE has no image
     // in the typed manifest (untyped/e-ink, or a family with no build). Both mean
-    // "no update for this device" - a settled state, never a scary Error.
+    // "no update for this device" - a settled state, never a scary Error. E2-Z65: what an
+    // earlier check saw (a candidate's version) is cleared, so the seen release always
+    // describes this check.
+    g_latestVersion = String();
+    g_latestNotes = String();
+    g_haveManifest = false;
     g_state = State::UpToDate;
   } else if (err) {
     setLastError(err);
@@ -1465,6 +1475,7 @@ const char* lastError() { return g_lastError; }
 int progressPct() { return g_progressPct; }
 String latestSeen() { return g_latestVersion; }
 const char* releaseType() { return otaVariant(); }
+nimbus::ota::CheckSettle lastSettle() { return g_settle; }
 String latestNotes() { return g_latestNotes; }
 String lastResult() {
   String r = agent::store::otaLastResult();
