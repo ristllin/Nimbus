@@ -575,13 +575,8 @@ bool photoAbsent(const RenderInput& in, const std::string& ref, tx::PhotoAbsent&
 // caption (lane E2-R4b, design section 7). E2-FIX5: names view only when the turn's registry binds it.
 // E2-Z35 (ruling 138 item 1): every photo line names the photo's place in its message ("k of n"); a photo its turn
 // sent (shown at the turn's open) reads as SEEN in every later request, with the way back when view is bound.
-// E2-Z64 round two: a seen photo's line names the way back only where a view can place the photo now: view bound,
-// and the open turn's places not frozen nor the photo's or the turn's placements used up.
-bool viewCanPlace(const Builder& b, const std::string& ref) {
-  const TurnPhotos* tp = b.in.turnPhotos;
-  return b.in.bound.view &&
-         !(tp && (tp->frozen || tp->placementsOf(ref) >= kPlacementsPerPhoto || tp->total >= kPlacementsPerTurn));
-}
+// E2-Z64: whether a seen photo's line may name the way back (defined after the places it reads).
+bool viewCanPlace(const Builder& b, const std::string& ref);
 
 bool photoLine(const Builder& b, const tx::Item& u, const tx::Part& p, bool absent, tx::PhotoAbsent why, std::string& stub) {
   std::string when;
@@ -880,6 +875,45 @@ size_t viewRealBytes(const Builder& b) {
   return limit > used ? limit - used : 0;
 }
 
+// E2-Z64 round three (closing check claim 1): the size and readability a seen line's way back reads, once a turn per
+// photo (TurnPhotos::sizes): the host's size hook (a stat on the device's card, no read of the photo), else the stored
+// size, else the photo hook. A busy answer (no memory now) is not kept and counts as placeable.
+Status lineSize(const Builder& b, const std::string& ref, PhotoBytes& px) {
+  const TurnPhotos* tp = b.in.turnPhotos;
+  if (tp)
+    for (const TurnPhotos::SizeSeen& s : tp->sizes)
+      if (s.ref == ref) {
+        px.len = s.len;
+        px.mime = s.mime;
+        return s.ok ? Status::success() : Status::fail(Err::NotFound, "plan.lineSize");
+      }
+  const Builder::PhotoFact* f = b.fact(ref);
+  Status st = Status::fail(Err::NotFound, "plan.lineSize");
+  if (b.in.photoSize) st = b.in.photoSize(ref, px.len, px.mime);
+  else if (f && f->bytes && !f->mime.empty()) px.len = f->bytes, px.mime = f->mime, st = Status::success();
+  else if (b.in.photo) st = b.in.photo(ref, px);
+  if (tp && st.err != Err::Busy) tp->sizes.push_back(TurnPhotos::SizeSeen{ref, st.ok(), px.len, px.mime});
+  return st;
+}
+
+// E2-Z64 round two and three: a seen photo's line names the way back only where a view can place the photo now:
+// view bound; the open turn's places not frozen nor the photo's or the turn's placements used up; and on this route a
+// view place exists and the photo can take one (readable, a format and size the row takes, inside the view bytes and
+// the real-byte room), the checks a view itself makes (viewPlaces, viewNoPlace).
+bool viewCanPlace(const Builder& b, const std::string& ref) {
+  const TurnPhotos* tp = b.in.turnPhotos;
+  if (!b.in.bound.view ||
+      (tp && (tp->frozen || tp->placementsOf(ref) >= kPlacementsPerPhoto || tp->total >= kPlacementsPerTurn)))
+    return false;
+  if (!viewPlaces(b)) return false;
+  PhotoBytes px;
+  const Status st = lineSize(b, ref, px);
+  if (!st.ok()) return st.err == Err::Busy;
+  const size_t realRoom = viewRealBytes(b);
+  return rowTakes(b.f.rules, 0, px) && px.len <= b.in.viewCap.bytes &&
+         (realRoom == SIZE_MAX || base64Of(px.len) <= realRoom);
+}
+
 bool everPlaced(const Builder& b, const std::string& ref) {
   const TurnPhotos* tp = b.in.turnPhotos;
   return tp && std::find(tp->everPlaced.begin(), tp->everPlaced.end(), ref) != tp->everPlaced.end();
@@ -1054,8 +1088,23 @@ std::string closedViewLine(const Builder& b, uint32_t turn, const std::string& r
   const bool never = !b.sentEver(ref) && std::find(b.sentWhole.begin(), b.sentWhole.end(), turn) != b.sentWhole.end();
   if (never) return head + texts::tool_results::kViewNeverSent;   // as before E2-Z64: no "again" for a photo never sent
   line = head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeenInTurn;
+  // E2-Z64 round three (closing check claim 3): the photo in this request: at its message, which comes before this
+  // line ("; attached above in this request"), or at an open-turn view's place, which comes after it.
+  if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end() && !floorDrops(b, ref) &&
+      std::find(b.refs.begin(), b.refs.end(), ref) != b.refs.end())
+    return line + "; " + (texts::tool_results::kViewAbove + 2);
+  if (std::any_of(b.viewPick.begin(), b.viewPick.end(), [&ref](const auto& v) { return v.first == ref; }))
+    return line + texts::tool_results::kViewAttachedHere;
   return line + (viewCanPlace(b, ref) ? std::string(tx::kPhotoViewOpen) + ref.substr(1) + tx::kPhotoViewClose
                                       : std::string(texts::tool_results::kNotAttachedNow));
+}
+
+// E2-Z64 round three: what a closed "attached above" line becomes if real bytes shed the photo after it was written
+// (seen, not attached now); "" for any other closed line.
+std::string closedAboveShed(const std::string& line) {
+  const std::string above = std::string("; ") + (texts::tool_results::kViewAbove + 2);
+  if (line.size() <= above.size() || line.compare(line.size() - above.size(), above.size(), above) != 0) return std::string();
+  return line.substr(0, line.size() - above.size()) + texts::tool_results::kNotAttachedNow;
 }
 
 // E2-Z47 claim 16: the head of an "attached above" line ("" for any other line), kept to rewrite it if the photo
@@ -1085,9 +1134,10 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
     line = closedViewLine(b, it.turn, ref, kofn, when);
   }
   const std::string head = open ? aboveHead(line) : std::string();
+  const std::string shedLine = head.empty() ? (open ? std::string() : closedAboveShed(line)) : head + texts::tool_results::kViewNoPlace;
   p.src = Src::Line;
   p.line = b.line(std::move(line));
-  if (!head.empty()) b.aboveLines.push_back({ref, {head, p.line}});   // E2-Z47 claim 16
+  if (!shedLine.empty()) b.aboveLines.push_back({ref, {shedLine, p.line}});   // E2-Z47 claim 16: the line if shed
   return true;
 }
 
@@ -1285,7 +1335,7 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
   fitRealBytes(b);
   for (const auto& a : b.aboveLines)   // E2-Z47 claim 16: a photo shed for real bytes is not attached above
     if (std::find(b.shed.begin(), b.shed.end(), a.first) != b.shed.end())
-      out.lines[a.second.second] = a.second.first + texts::tool_results::kViewNoPlace;
+      out.lines[a.second.second] = a.second.first;   // the line it becomes (viewedPhotoContent)
   if (in.planPhotos) planPhotosOf(b, *in.planPhotos);
   messageMarks(out, in.turn->turn);
   return Status::success();

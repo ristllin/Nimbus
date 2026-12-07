@@ -512,12 +512,15 @@ inline constexpr char kViewPhotoShown[] = ": shown here";
 // (c) this request carries it already: kViewAbove;
 // (d) no view can attach it on this route: kViewNoRoom <N> kViewNoRoomEnd, or kViewTooLarge, or the absent line.
 inline constexpr char kOf[] = " of ";
-// E2-Z64 (PC-0567): kSeen in two pieces, the same bytes. A message's photo line keeps both; a closed turn's view
+// E2-Z64 (PC-0569): kSeen in two pieces, the same bytes. A message's photo line keeps both; a closed turn's view
 // result keeps "seen in its turn" and the way back ("; view id=p<ref> shows it again", tx::kPhotoViewOpen): on the
 // device's small view, "not attached now" on a tool result read as the tool having failed, and the head stopped
 // viewing (lanes/E2-Z64/PROGRESS.md).
 inline constexpr char kSeenInTurn[] = "seen in its turn";
 inline constexpr char kNotAttachedNow[] = "; not attached now";
+// E2-Z64 round three (PC-0569): a closed turn's view result whose photo an open-turn view of this request carries
+// (its place comes after this line): "photo p<ref> <k> of <n> <when>: seen in its turn; attached in this request".
+inline constexpr char kViewAttachedHere[] = "; attached in this request";
 inline constexpr char kViewNeverSent[] = ": not attached in its turn";
 inline constexpr char kViewNotAttached[] = ": not attached; this request has room for ";
 inline constexpr char kViewHolds[] = " viewed photos and holds ";

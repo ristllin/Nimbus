@@ -191,6 +191,14 @@ struct TurnPhotos {
   std::vector<std::string> everPlaced;     // view refs that held a place in an answered request of this turn
   std::vector<std::string> everSent;       // every photo an answered request of this turn carried
   uint16_t viewPlaces = 0;                 // the view places of the last plan (its route, its photos in view)
+  // E2-Z64 round three: what the host said of a photo's size this turn (a seen line's way back reads it once a turn).
+  struct SizeSeen {
+    std::string ref;
+    bool ok = false;
+    size_t len = 0;
+    std::string mime;
+  };
+  mutable std::vector<SizeSeen> sizes;
   uint8_t placementsOf(const std::string& ref) const {
     for (const auto& p : placements)
       if (p.first == ref) return p.second;

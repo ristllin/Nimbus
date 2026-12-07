@@ -933,8 +933,9 @@ static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result(
   TEST_ASSERT_TRUE(dev.say("thanks").ok());
   const std::string next = dev.model.requests().back().body;
   TEST_ASSERT_EQUAL_MESSAGE((int)withView, (int)images(next), "a closed turn's view result carries no pixels");
-  TEST_ASSERT_TRUE_MESSAGE(has(next, "photo p0123456789abcdef 1 of 1 Tue 17 Nov 2026 12:02: seen in its turn; view id=p0123456789abcdef "
-                                      "shows it again\""),
+  // E2-Z64 round three: the photo is in view again at its message, so the closed view result points there.
+  TEST_ASSERT_TRUE_MESSAGE(has(next, "photo p0123456789abcdef 1 of 1 Tue 17 Nov 2026 12:02: seen in its turn; attached above in "
+                                      "this request\""),
                            next.c_str());
   TEST_ASSERT_FALSE(has(next, ": shown here"));
   // Over E2-FIX4's byte cap the view result in its own open turn is the photo's line too, no pixels.
@@ -1930,9 +1931,55 @@ static void test_e2z64_r2_frozen_places_name_no_way_back() {
   TEST_ASSERT_TRUE(dev.say("read them all").ok());
   const std::string& r = dev.model.requests().back().body;
   TEST_ASSERT_TRUE_MESSAGE(has(r, plain::texts::tool_results::kViewTwice), r.c_str());   // the turn froze
+  // Closing check claim 3: photo 9, held in view at this turn's open, is attached above: the closed line says so.
   const std::string line = viewResultOf(r, 8);
-  TEST_ASSERT_FALSE_MESSAGE(has(line, "shows it again"), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn; attached above in this request"), line.c_str());
+  // A photo out of view (4 of 10, never viewed): frozen, so its seen line names no way back.
+  const std::string out = photoLineOf(r, albumRef(3));
+  TEST_ASSERT_FALSE_MESSAGE(has(out, "shows it again"), out.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(out, ": seen in its turn; not attached now"), out.c_str());
+}
+
+// Closing check claim 1: a new message whose photos fill the row's image limit leaves views no place: the earlier
+// photos' seen lines name no way back (a view of one would answer "no place").
+static void test_e2z64_r3_photos_that_fill_the_row_leave_no_way_back() {
+  g_rowEight = true;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::ChatMessage album = albumMessage();
+  dev.model.push(sp::say("Ten jars."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
+  plain::ChatMessage eight;
+  eight.text = "eight more";
+  for (int i = 0; i < 8; ++i) {
+    const std::string ref = "p00000000000000e" + std::to_string(i);
+    albumStore()[ref] = albumJpeg(i);
+    tx::Part part;
+    part.kind = tx::PartKind::Image;
+    part.ref = ref;
+    part.mime = "image/jpeg";
+    part.bytes = (uint32_t)g_albumBytes;
+    eight.parts.push_back(part);
+  }
+  dev.model.push(sp::say("Eight more."));
+  TEST_ASSERT_TRUE(dev.binding->turn(eight, o).ok());
+  g_rowEight = false;
+  const std::string line = photoLineOf(dev.model.requests().back().body, albumRef(0));
   TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn; not attached now"), line.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(line, "shows it again"), line.c_str());
+}
+
+// Closing check claim 1: a photo whose stored file is gone names no way back (a view of it would answer unreadable).
+static void test_e2z64_r3_a_photo_whose_file_is_gone_names_no_way_back() {
+  Device dev(true);
+  albumThenViewOf(dev, 8);
+  albumStore().erase(albumRef(9));   // the card copy of photo 10 is gone (seen at the album's turn, out of view)
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("and now?").ok());
+  const std::string line = photoLineOf(dev.model.requests().back().body, albumRef(9));
+  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn; not attached now"), line.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(line, "shows it again"), line.c_str());
 }
 
 // Claim 3: a never-placed view's closed result reads as before this lane, no "again".
@@ -2131,9 +2178,9 @@ static void test_e2z35_photos_sent_in_their_turn_read_as_seen_later() {
     TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(i) + " " + std::to_string(i + 1) + " of 10 "), "the view result's line");
   const std::string seen8 = "photo " + albumRef(7) + " 8 of 10 ";
   const size_t v = r.find("\"content\":\"" + seen8);
-  // E2-Z64: a closed turn's view result reads seen with the way back, never "not attached" (read as a failed tool).
-  TEST_ASSERT_TRUE_MESSAGE(v != std::string::npos &&
-                               has(r.substr(v, 160), ": seen in its turn; view id=" + albumRef(7) + " shows it again\""),
+  // E2-Z64: a closed turn's view result reads seen, never "not attached" (read as a failed tool); round three: the
+  // photo turn 2 viewed is held in view at turn 3's open, so the line points at it above.
+  TEST_ASSERT_TRUE_MESSAGE(v != std::string::npos && has(r.substr(v, 160), ": seen in its turn; attached above in this request\""),
                            r.c_str());
   TEST_ASSERT_FALSE(has(r, "not attached to this request"));
   TEST_ASSERT_FALSE(has(r, ": shown here"));
@@ -2644,6 +2691,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z64_r2_a_never_placed_view_promises_nothing);
   RUN_TEST(test_e2z64_r2_a_newer_album_takes_the_view_from_an_older_held_view);
   RUN_TEST(test_e2z64_r2_the_seeking_head_follows_a_closed_view_line);
+  RUN_TEST(test_e2z64_r3_photos_that_fill_the_row_leave_no_way_back);
+  RUN_TEST(test_e2z64_r3_a_photo_whose_file_is_gone_names_no_way_back);
   RUN_TEST(test_e2z45_a_photo_with_no_stored_size_is_not_read_to_learn_it);
   RUN_TEST(test_e2z45_a_chats_uploads_never_evict_another_chats_ids);
   RUN_TEST(test_e2z45_the_owners_own_words_about_image_look_are_sent_as_stored);
