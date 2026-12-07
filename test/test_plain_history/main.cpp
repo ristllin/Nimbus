@@ -2993,6 +2993,46 @@ static void test_e2z72_five_maximal_searches_in_one_response_never_run_4s_withou
   TEST_ASSERT_TRUE_MESSAGE(w72.worst <= 4000, ("a stretch with no pace: " + std::to_string(w72.worst) + " ms").c_str());
 }
 
+
+// Closing round (review claim 6): one wall budget for the whole call, however many cleared conversations it reaches
+// (each had its own 2.5 s before, so three of them ran 7.5 s). Past it the page ends with the "c<g>:" cursor.
+struct SlowTx : tx::TxFiles {
+  tx::TxFiles& in;
+  uint32_t& ms;
+  SlowTx(tx::TxFiles& i, uint32_t& clock) : in(i), ms(clock) {}
+  bool append(const std::string& p, const char* d, size_t n) override { return in.append(p, d, n); }
+  bool readAt(const std::string& p, size_t off, char* buf, size_t want, size_t& got) override {
+    ms += 100;
+    return in.readAt(p, off, buf, want, got);
+  }
+  bool size(const std::string& p, size_t& out) override { return in.size(p, out); }
+  bool writeWhole(const std::string& p, const std::string& d) override { return in.writeWhole(p, d); }
+  bool rename(const std::string& a, const std::string& b) override { return in.rename(a, b); }
+  bool remove(const std::string& p) override { return in.remove(p); }
+  bool list(const std::string& dir, std::vector<std::string>& names) override { return in.list(dir, names); }
+};
+
+static void test_e2z72_one_call_over_cleared_conversations_keeps_one_budget() {
+  txb::MemFiles files;
+  Past c0(files, "1001"), c1(files, "1001_c1"), c2(files, "1001_c2");
+  c0.weeks(400, "the code is 1");
+  c1.weeks(400, "the code is 2");
+  c2.weeks(400, "the code is 3");
+  uint32_t ms = 1000;
+  SlowTx slow(files, ms);
+  plain::HistoryDeps d;
+  d.files = &slow;
+  d.nowMs = [&ms] { return ms; };
+  d.limits.wallMs = tx::kSearchDeviceWallMs;
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001_c2", "1001", owner);
+  const uint32_t t0 = ms;
+  const plain::ToolOutput s = call(h, t, "search", R"({"query":"zebra crossing"})");
+  TEST_ASSERT_TRUE_MESSAGE(ms - t0 <= tx::kSearchDeviceWallMs + 1000, ("the call ran " + std::to_string(ms - t0)).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(s.text, "before=c"), s.text.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -3049,6 +3089,7 @@ int main(int, char**) {
   RUN_TEST(test_D2_red_without_the_tools);
   RUN_TEST(test_D2_search_then_view_brings_a_compacted_turn_back_whole);
   RUN_TEST(test_e2z72_five_maximal_searches_in_one_response_never_run_4s_without_a_pace);
+  RUN_TEST(test_e2z72_one_call_over_cleared_conversations_keeps_one_budget);
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);
   RUN_TEST(test_search_after_clear_finds_the_cleared_conversations_and_view_opens_the_hit);
   RUN_TEST(test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reaches_it);

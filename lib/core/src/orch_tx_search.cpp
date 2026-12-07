@@ -486,12 +486,17 @@ struct Ranked {
 // Lane E2-Z72: with a memo, a segment read before is read again only from where it ended (segments only grow by
 // whole lines appended; one that shrank or is new is read whole), so the calls of one search sequence (and of the
 // turns after it) do not each read the whole transcript again before the earlier engine's rows.
-// One segment's owner lines from `from` on (the ids of the day rows they mirror) into `ids`.
-Status mirroredFrom(TxFiles& files, const std::string& path, size_t from, std::vector<uint64_t>& ids) {
+// One segment's owner lines from `from` on (the ids of the day rows they mirror) into `ids`; `upTo` gets how far the
+// whole lines read reach. Past `untilMs` (0: none) it stops at a line boundary and sets `cut` (closing round).
+Status mirroredFrom(TxFiles& files, const std::string& path, size_t from, std::vector<uint64_t>& ids, size_t& upTo,
+                    const std::function<uint32_t()>& now, uint32_t untilMs, bool& cut) {
   Item it;
+  upTo = from;
   return forwardLines(files, path, SIZE_MAX, [&](const char* p, size_t n) {
+    if (untilMs && now && int32_t(now() - untilMs) >= 0) return !(cut = true);
     LineHeader h;
     if (checkLine(p, n, h).ok() && h.kind == ItemKind::User && decodeLine(p, n, it).ok() && it.m) ids.push_back(it.m);
+    upTo += n;
     return true;
   }, from);
 }
@@ -524,14 +529,15 @@ Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64
     MirrorMemo::Seg& seg = fresh.read.back();
     seg.seg = segs[i];
     const MirrorMemo::Seg* was = memoSeg(memo, chatKey, segs[i], size);
-    if (!was && memo && untilMs && now && int32_t(now() - untilMs) >= 0) {
-      fresh.read.pop_back();
-      cut = true;
+    if (was) seg.ids = was->ids;
+    size_t upTo = 0;
+    st = mirroredFrom(files, path, was ? was->bytes : 0, seg.ids, upTo, now, memo ? untilMs : 0, cut);
+    seg.bytes = cut ? upTo : size;
+    if (cut) {   // the memo keeps how far this segment was read; the next call goes on from there
+      for (size_t k = i + 1; k < segs.size(); ++k)   // and what it knew of the later ones
+        if (const MirrorMemo::Seg* later = memoSeg(memo, chatKey, segs[k], SIZE_MAX)) fresh.read.push_back(*later);
       break;
     }
-    if (was) seg.ids = was->ids;
-    st = mirroredFrom(files, path, was ? was->bytes : 0, seg.ids);
-    seg.bytes = size;
     out.insert(out.end(), seg.ids.begin(), seg.ids.end());
   }
   if (st.ok() && memo) *memo = std::move(fresh);
@@ -807,6 +813,7 @@ Status Scan::step(const Line& ln, const Pos& here) {
 // oldest first. `finished` when the store's newest row was reached.
 Status Scan::oldRows(const Pos& from, bool& finished) {
   finished = false;
+  if (haveEnd && samePos(from, end)) return Status::success();   // the window ends where the old rows start
   out.oldRead = true;
   bool cut = false;
   Status st = wholeTranscript ? Status::success()

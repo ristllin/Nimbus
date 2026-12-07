@@ -802,13 +802,64 @@ static void test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_p
     TEST_ASSERT_TRUE(pages < 400);
   }
   TEST_ASSERT_TRUE_MESSAGE(budgetEnds >= 2, "the store is longer than one budget: a window ended there");
-  TEST_ASSERT_TRUE_MESSAGE(overBudget <= 1, "only the step into the earlier engine's rows passes the budget");
+  // Closing round (review claim 7): the step into the earlier engine's rows is bounded too (its mirror pass resumes
+  // from the memo in the next call).
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)overBudget, "a call passed its budget");
   TEST_ASSERT_EQUAL(299 + 120, (int)ids.size());   // every match of the transcript and the store, once
   std::vector<std::string> uniq = ids;
   std::sort(uniq.begin(), uniq.end());
   TEST_ASSERT_TRUE(std::unique(uniq.begin(), uniq.end()) == uniq.end());
   TEST_ASSERT_TRUE(g72.paces > 0);
   TEST_ASSERT_TRUE_MESSAGE(g72.worstGap <= 150, ("a stretch of the scan with no pace: " + std::to_string(g72.worstGap)).c_str());
+}
+
+
+// Closing round (review claim 5): a time cut inside a long earlier-engine store must not read every later row looking
+// for a /clear. Each call ends within its budget and one page; no row before the /clear (row 2,900 of 3,000) is ever
+// shown, every row after it is, once.
+static void test_e2z72_a_cut_in_a_long_old_store_reads_one_page_more_and_fails_closed() {
+  Chat c;
+  c.owner("kettle note in the transcript", kNow - 60);
+  g72 = Pace72{};
+  uint32_t& ms = g72.ms;
+  SlowFiles slow(c.files, ms);
+  SlowOld old;
+  old.ms = &ms;
+  for (uint64_t id = 1; id <= 3000; ++id) {
+    tx::DayRow r = oldRow(id, kStart + id * 60, tx::RowRole::Owner, "kettle note " + std::to_string(id));
+    if (id == 2900) r = oldRow(id, kStart + id * 60, tx::RowRole::Other, "cleared"), r.clearBoundary = true;
+    old.rows.push_back(r);
+  }
+  tx::SearchDeps d;
+  d.files = &slow;
+  d.chatKey = kChat;
+  d.old = &old;
+  d.nowMs = [&ms] { return ms; };
+  d.limits.wallMs = tx::kSearchDeviceWallMs;
+  d.limits.maxHits = 50;
+  tx::MirrorMemo memo;
+  tx::ClearMemo clears;
+  d.mirror = &memo;
+  d.clears = &clears;
+  tx::SearchAsk a;
+  a.query = "kettle note";
+  std::vector<std::string> ids;
+  for (int pages = 0; pages < 400; ++pages) {
+    tx::SearchOutcome o;
+    const uint32_t t0 = ms;
+    const tx::Status st = tx::search(d, a, o);
+    TEST_ASSERT_TRUE_MESSAGE(st.ok(), st.where);
+    TEST_ASSERT_TRUE_MESSAGE(ms - t0 <= tx::kSearchDeviceWallMs + 2 * 150 + 100, ("a call ran " + std::to_string(ms - t0)).c_str());
+    for (const auto& h : o.hits) ids.push_back(h.id);
+    if (o.next.empty()) break;
+    a.before = o.next;
+  }
+  for (const std::string& id : ids)
+    if (id[0] != 'r') TEST_ASSERT_TRUE_MESSAGE(tx::rowIdNumber(id) > 2900, id.c_str());   // nothing a /clear cleared
+  std::vector<std::string> uniq = ids;
+  std::sort(uniq.begin(), uniq.end());
+  TEST_ASSERT_TRUE(std::unique(uniq.begin(), uniq.end()) == uniq.end());
+  TEST_ASSERT_EQUAL(100 + 1, (int)ids.size());   // rows 2,901 to 3,000 and the transcript's line
 }
 
 int main(int, char**) {
@@ -822,6 +873,7 @@ int main(int, char**) {
   RUN_TEST(test_an_hour_stamped_row_is_kept_by_a_minute_bound);
   RUN_TEST(test_small_windows_keep_the_old_rows_true);
   RUN_TEST(test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_paces_its_scan);
+  RUN_TEST(test_e2z72_a_cut_in_a_long_old_store_reads_one_page_more_and_fails_closed);
   RUN_TEST(test_a_fact_three_weeks_and_600_turns_back_is_found_without_and_with_a_range);
   RUN_TEST(test_the_remainder_is_true_and_every_match_is_found_once);
   RUN_TEST(test_old_rows_below_the_import_floor_are_searched_after_the_transcript);

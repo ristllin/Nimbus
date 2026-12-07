@@ -24,6 +24,7 @@
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/card_files.h"
 #include "nimbus/orch/tx/flash_tier.h"
+#include "nimbus/orch/tx/capped_card.h"
 #include "nimbus/harness/plain/flash_carry.h"
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/log.h"
@@ -1025,8 +1026,33 @@ static void test_e2z44_a_move_that_fails_is_undone() {
   TEST_ASSERT_EQUAL(1, (int)unitAt(cardFolders(sc), "OWN"));
 }
 
+
+// Lane E2-Z72 closing round (review claim 10): a read through the flash tier or the capped card reaches the device's
+// one-tick pace (the card under it), as a read of the card itself does.
+static void test_e2z72_the_flash_tier_and_the_capped_card_forward_the_pace() {
+  struct Counting : FakeCard {
+    int paces = 0;
+    void pace() override { ++paces; }
+  };
+  Counting c;
+  tx::FlashTier tier(c, "/mem/tx", 4096);
+  tx::CardTxFiles f(tier);
+  TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/owner/seg-000001.jsonl", std::string("abc\n")));
+  char buf[8];
+  size_t got = 0;
+  TEST_ASSERT_TRUE(f.readAt("/mem/tx/owner/seg-000001.jsonl", 0, buf, sizeof buf, got));
+  TEST_ASSERT_EQUAL(1, c.paces);
+  Counting c2;
+  tx::CappedCard capped(c2, "/mem/tx", 4096);
+  tx::CardTxFiles g(capped);
+  TEST_ASSERT_TRUE(g.writeWhole("/mem/tx/owner/seg-000001.jsonl", std::string("abc\n")));
+  TEST_ASSERT_TRUE(g.readAt("/mem/tx/owner/seg-000001.jsonl", 0, buf, sizeof buf, got));
+  TEST_ASSERT_EQUAL(1, c2.paces);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_e2z72_the_flash_tier_and_the_capped_card_forward_the_pace);
   RUN_TEST(test_a_write_creates_every_missing_folder);
   RUN_TEST(test_refusals_write_nothing_and_are_counted);
   RUN_TEST(test_rename_replaces_its_target);

@@ -588,6 +588,26 @@ static void test_e2z72_the_page_asks_again_and_takes_the_answer() {
   TEST_ASSERT_EQUAL(int(P::Ready), int(box.poll(q, 20000 + plain::surface::kAskWaitMs + 200, a)));
 }
 
+
+// Closing round (review claims 1 and 3): an answer gone stale is never handed out (the ask is staged afresh), and the
+// summary card's waiting answer never says a turn is running.
+static void test_e2z72_a_stale_answer_is_not_handed_out_and_the_waiting_card_says_true() {
+  plain::surface::AskBox box;
+  using P = plain::surface::AskBox::Poll;
+  plain::surface::AskReq q;
+  q.kind = plain::surface::Ask::Trace;
+  plain::surface::AskAnswer a;
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(q, 1000, a)));
+  plain::surface::AskReq taken;
+  TEST_ASSERT_TRUE(box.pending(taken));
+  box.answer(taken.id, "turn 7's log");
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(q, 1000 + plain::surface::kAskStaleMs, a)));   // staged afresh
+  TEST_ASSERT_TRUE(a.body.empty());
+  const std::string card = plain::surface::kPreparingFoldJson;
+  TEST_ASSERT_TRUE(card.find("turn is running") == std::string::npos);
+  TEST_ASSERT_TRUE(card.find("\"state\":\"busy\"") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_lastturn_renders_the_stored_turn_again_byte_for_byte);
@@ -604,5 +624,6 @@ int main(int, char**) {
   RUN_TEST(test_a_setting_the_engine_reads_is_not_hidden_as_inert);
   RUN_TEST(test_summarize_now_runs_the_chat_it_names);
   RUN_TEST(test_e2z72_the_page_asks_again_and_takes_the_answer);
+  RUN_TEST(test_e2z72_a_stale_answer_is_not_handed_out_and_the_waiting_card_says_true);
   return UNITY_END();
 }
