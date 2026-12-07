@@ -791,6 +791,11 @@ class TurnRun {
   // first, a message's photos in its order). On the device's small view a photo viewed a turn ago stays in view, so the
   // head need not find it again (the board's "look at jar 7 again" turn, lanes/E2-Z64/PROGRESS.md).
   void lastUsedFirst(tx::PhotoFacts& f) const {
+    const std::vector<std::string> used = heldPhotos();
+    if (!used.empty()) reorderPhotos(f, used);
+  }
+  // The photos the closed turns held at their end, newest turn first (their "held:" events).
+  std::vector<std::string> heldPhotos() const {
     std::vector<std::string> used;
     tx::Item it;
     for (size_t i = d_.arena->count(); i-- > 0;) {
@@ -800,8 +805,10 @@ class TurnRun {
         if (ev.rfind("held:", 0) == 0 && std::find(used.begin(), used.end(), ev.substr(5)) == used.end())
           used.push_back(ev.substr(5));
     }
-    if (used.empty()) return;
-    // this turn's own photos stay first, then the used ones in use order, then the rest as they were
+    return used;
+  }
+  // This turn's own photos stay first, then the used ones in use order, then the rest as they were.
+  static void reorderPhotos(tx::PhotoFacts& f, const std::vector<std::string>& used) {
     std::vector<size_t> order;
     for (size_t i = 0; i < f.candidates.size(); ++i)
       if (f.ownerTurnsSince[i] == 0) order.push_back(i);
