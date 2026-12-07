@@ -449,9 +449,28 @@ def board_left_as_found(request, allow_hardware, secrets):
     order, sound and voice, the Telegram token, the clock, the spend ceiling and counter, the fault mask). The state
     is read before the leg and put back after it; what had to be put back is named in the leg's report
     (user property "board_restored") and in NIMBUS_BOARD_STATE_LOG when set."""
-    if not allow_hardware or request.node.get_closest_marker("hil") is None:
+    if (
+        not allow_hardware
+        or request.node.get_closest_marker("hil") is None
+        or getattr(request.module, "BOARD_STATE_PER_MODULE", False)
+    ):
         yield
         return
+    yield from _left_as_found(request, secrets)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def board_left_as_found_module(request, allow_hardware, secrets):
+    """Lane E2-Z67c: a module whose legs build on each other (L65: leg 1 freezes the spend, legs 3 to 6 read that
+    freeze) sets BOARD_STATE_PER_MODULE = True; its board is then read before the first leg and put back after the
+    last, not around each leg (the per-leg put-back undid leg 1's freeze before leg 3 ran)."""
+    if not allow_hardware or not getattr(request.module, "BOARD_STATE_PER_MODULE", False):
+        yield
+        return
+    yield from _left_as_found(request, secrets)
+
+
+def _left_as_found(request, secrets):
     ip, tok = os.environ.get("NIMBUS_TEST_IP"), os.environ.get("NIMBUS_TEST_TOKEN")
     if not (ip and tok):
         yield
@@ -473,7 +492,8 @@ def board_left_as_found(request, allow_hardware, secrets):
     try:
         after = _board_snapshot(device, session, ip)
     except Exception as exc:  # noqa: BLE001
-        request.node.user_properties.append(("board_restored", f"not checked: {type(exc).__name__}"))
+        if hasattr(request.node, "user_properties"):
+            request.node.user_properties.append(("board_restored", f"not checked: {type(exc).__name__}"))
         return
     _put_back(request, board_state.plan(before, after), device, session, ip, secrets)
 
@@ -500,7 +520,8 @@ def _put_back(request, steps, device, session, ip, secrets) -> None:
     if not done:
         return
     line = f"{request.node.nodeid}: put back: {'; '.join(done)}"
-    request.node.user_properties.append(("board_restored", line))
+    if hasattr(request.node, "user_properties"):   # a module (BOARD_STATE_PER_MODULE) has none
+        request.node.user_properties.append(("board_restored", line))
     log = os.environ.get("NIMBUS_BOARD_STATE_LOG")
     if log:
         with open(log, "a") as fh:

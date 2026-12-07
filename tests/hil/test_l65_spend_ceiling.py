@@ -48,6 +48,9 @@ from e2_kit import head_fake
 from webrig import LogFollower, ip_tok_or_skip, make_session, require_orchestrator
 
 pytestmark = [pytest.mark.hil, pytest.mark.net]
+# Lane E2-Z67c: the legs build on each other (leg 1's freeze is what legs 3 to 6 read), so the board is put back
+# once, after the module (conftest board_left_as_found_module), not after each leg.
+BOARD_STATE_PER_MODULE = True
 
 # The fake round's answer and its billed usage: e2_kit.head_fake (_arm_fake below).
 FREEZE_WORDS = "Paid AI calls are paused"
@@ -379,8 +382,19 @@ def test_3_telegram_gets_exactly_one_notice(board, secrets):
     day = time.strftime("%Y-%m-%d", time.gmtime())
 
     def notices() -> int:
-        page = _S.get(f"http://{_IP}/api/tg/archive", params={"chat": str(chat), "day": day, "limit": 200}, timeout=15)
-        rows = page.json().get("rows", [])
+        # Lane E2-Z67c: every page. The route returns a page of rows and "more"/"next" (85 rows on the first page on
+        # the classic, the day's later rows, this leg's notice among them, on the next).
+        rows, frm = [], 0
+        for _ in range(20):
+            page = _S.get(
+                f"http://{_IP}/api/tg/archive",
+                params={"chat": str(chat), "day": day, "limit": 200, "from": frm},
+                timeout=15,
+            ).json()
+            rows += page.get("rows", [])
+            if not page.get("more") or int(page.get("next", frm)) <= frm:
+                break
+            frm = int(page["next"])
         # An outbound ROW names its stored item; the text itself is served by
         # /api/tg/archive/item (the storm kit fetches it the same way). The old
         # substring check over the ROW json never matched, so a delivered
@@ -409,7 +423,10 @@ def test_3_telegram_gets_exactly_one_notice(board, secrets):
     r = _S.post(f"http://{_IP}/api/orch", data={"tgToken": str(token), "tgAllow": str(chat)}, timeout=10)
     assert r.status_code == 200
     try:
-        deadline, n = time.time() + 60.0, 0
+        # Lane E2-Z67c: 150 s. The token is verified first and the notice pump runs on the poll task after it; on
+        # the classic the device logged "telegram: send ok" about 42 s after the token landed, and the archive row
+        # follows the send.
+        deadline, n = time.time() + 150.0, 0
         while time.time() < deadline:
             n = notices()
             if n > before:
