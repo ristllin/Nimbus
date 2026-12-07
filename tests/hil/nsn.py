@@ -61,6 +61,24 @@ def _load_broker():
     return FrameSegment, encode_frame, State, Anim, BleTransport
 
 
+def ble_skip_reason(device, env=None):
+    """Why the Bluetooth fixture must not start in this run, or None to run it (lane E2-Z60 item 3).
+
+    The transport scans in a background thread from the moment it is built, and on this host its close() has
+    aborted the interpreter ("Fatal Python error: Aborted", board session twelve). So it is built only when the
+    device advertises: never on a LAN-only run, never when the run leaves Bluetooth out, never when BLE? says
+    Bluetooth is off (an engine-2 device in orchestrator mode)."""
+    env = os.environ if env is None else env
+    if env.get("NIMBUS_HIL_NO_BLE") == "1":
+        return "this run leaves Bluetooth out (NIMBUS_HIL_NO_BLE=1)"
+    if getattr(device, "lan_only", False):
+        return "Bluetooth legs need the serial console to check the radio; this run is LAN-only"
+    line = device.cmd("BLE?", "BLE ", timeout=5.0)
+    if "enabled=1" not in line:
+        return f"Bluetooth is off on the device ({line.strip()!r}): the nsn legs need Notifier mode with it on"
+    return None
+
+
 class NsnInjector:
     """Encode + write nsn frames to the device over BLE.
 

@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from device import Device, DeviceError  # noqa: E402
 from manual import ManualStep  # noqa: E402
 from net import IP_READY_WAIT_S, Net  # noqa: E402
-from nsn import BrokerUnavailable, NsnInjector  # noqa: E402
+from nsn import BrokerUnavailable, NsnInjector, ble_skip_reason  # noqa: E402
 from redact import scrub  # noqa: E402
 from secrets import Secrets, SecretsUnavailable  # noqa: E402
 
@@ -400,6 +400,9 @@ def nsn(device):
     exclusive (one central at a time, v1 has no pairing/bonding queue) - a
     leaked connection from one test would block every test after it from ever
     connecting, a much worse failure mode than the old serial fixture had."""
+    why = ble_skip_reason(device)   # lane E2-Z60: never start the transport when no leg can use it
+    if why:
+        pytest.skip(why)
     try:
         injector = NsnInjector(device)
     except BrokerUnavailable as exc:
