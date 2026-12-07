@@ -234,10 +234,12 @@ def test_get_past_busy_asks_again_while_the_page_is_prepared():
     # A 503 with no Retry-After (another page, a turn running) is returned at once.
     answers[:] = [R(503), R(200)]
     assert get_past_busy(lambda *a, **k: answers.pop(0), "/api/trace", timer=tick).status_code == 503
+
     # bench_driver's Reply has no headers: asked again on a 503 within the budget, then returned.
     class Reply:
         def __init__(self, code):
             self.code = code
+
     answers2 = [Reply(503)] * 100
     now[0] = 0.0
     assert get_past_busy(lambda *a, **k: answers2.pop(0), "/api/lastturn", budget=3.0, timer=tick).code == 503

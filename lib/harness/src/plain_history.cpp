@@ -423,19 +423,7 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
   const auto spentMs = [&] { return d_.nowMs ? d_.nowMs() - t0 : 0u; };
   for (;;) {
     const bool own = !chained || g == cur;
-    tx::SearchDeps sd;
-    sd.files = d_.files;
-    sd.chatKey = own ? turn.chatKey : keyOfGeneration(turn, g);
-    sd.old = sd.chatKey == turn.chatId ? oldFor(turn) : nullptr;   // the first conversation's
-    sd.nowMs = d_.nowMs;
-    sd.limits = d_.limits;
-    sd.limits.maxHits = maxHits - all.hits.size();
-    if (d_.limits.wallMs) sd.limits.wallMs = std::max<uint32_t>(1, d_.limits.wallMs - std::min(d_.limits.wallMs, spentMs()));
-    sd.pace = d_.pace;
-    Memos& memo = memosFor(sd.chatKey);   // E2-Z72: the mirrored rows and the /clear rows, read once then appended
-    sd.mirror = &memo.mirror;
-    sd.clears = &memo.clears;
-    sd.itemOutside = storedOutside;
+    tx::SearchDeps sd = depsFor(turn, own, g, maxHits - all.hits.size(), spentMs());
     if (!own) sd.idPrefix = "c" + std::to_string(g);   // E2-Z59 (ruling 144): its summary matched and cut as shown
     if (!own) ask.openTurn = 0;   // the open turn is the new conversation's
     tx::SearchOutcome o;
@@ -446,6 +434,24 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
     ask.before.clear();
     if (pageEnds(all, g, maxHits, d_.limits, d_.limits.wallMs && spentMs() >= d_.limits.wallMs)) return st;
   }
+}
+
+// One conversation's search deps: what is left of the call's budget (closing round) and its memos.
+tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, size_t hitsLeft, uint32_t spentMs) {
+  tx::SearchDeps sd;
+  sd.files = d_.files;
+  sd.chatKey = own ? turn.chatKey : keyOfGeneration(turn, g);
+  sd.old = sd.chatKey == turn.chatId ? oldFor(turn) : nullptr;   // the first conversation's
+  sd.nowMs = d_.nowMs;
+  sd.limits = d_.limits;
+  sd.limits.maxHits = hitsLeft;
+  if (d_.limits.wallMs) sd.limits.wallMs = std::max<uint32_t>(1, d_.limits.wallMs - std::min(d_.limits.wallMs, spentMs));
+  sd.pace = d_.pace;
+  Memos& memo = memosFor(sd.chatKey);   // E2-Z72: the mirrored rows and the /clear rows, read once then appended
+  sd.mirror = &memo.mirror;
+  sd.clears = &memo.clears;
+  sd.itemOutside = storedOutside;
+  return sd;
 }
 
 HistoryTools::Memos& HistoryTools::memosFor(const std::string& chatKey) {
