@@ -877,7 +877,7 @@ size_t viewRealBytes(const Builder& b) {
 
 // E2-Z64 round three (closing check claim 1): the size and readability a seen line's way back reads, once a turn per
 // photo (TurnPhotos::sizes): the host's size hook (a stat on the device's card, no read of the photo), else the stored
-// size, else the photo hook. A busy answer (no memory now) is not kept and counts as placeable.
+// size; a photo with neither is taken as placeable (no read to learn it: the view itself answers truly).
 Status lineSize(const Builder& b, const std::string& ref, PhotoBytes& px) {
   const TurnPhotos* tp = b.in.turnPhotos;
   if (tp)
@@ -885,14 +885,14 @@ Status lineSize(const Builder& b, const std::string& ref, PhotoBytes& px) {
       if (s.ref == ref) {
         px.len = s.len;
         px.mime = s.mime;
-        return s.ok ? Status::success() : Status::fail(Err::NotFound, "plan.lineSize");
+        return Status{s.err, nullptr};
       }
   const Builder::PhotoFact* f = b.fact(ref);
-  Status st = Status::fail(Err::NotFound, "plan.lineSize");
+  Status st = Status::success();
   if (b.in.photoSize) st = b.in.photoSize(ref, px.len, px.mime);
-  else if (f && f->bytes && !f->mime.empty()) px.len = f->bytes, px.mime = f->mime, st = Status::success();
-  else if (b.in.photo) st = b.in.photo(ref, px);
-  if (tp && st.err != Err::Busy) tp->sizes.push_back(TurnPhotos::SizeSeen{ref, st.ok(), px.len, px.mime});
+  else if (f && f->bytes) px.len = f->bytes, px.mime = f->mime;
+  else px.mime = "image/jpeg";   // unknown: placeable
+  if (tp && st.err != Err::Busy) tp->sizes.push_back(TurnPhotos::SizeSeen{ref, st.err, px.len, px.mime});
   return st;
 }
 

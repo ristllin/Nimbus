@@ -194,7 +194,7 @@ struct TurnPhotos {
   // E2-Z64 round three: what the host said of a photo's size this turn (a seen line's way back reads it once a turn).
   struct SizeSeen {
     std::string ref;
-    bool ok = false;
+    Err err = Err::None;
     size_t len = 0;
     std::string mime;
   };
