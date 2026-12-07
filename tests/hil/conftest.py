@@ -389,6 +389,20 @@ def bench(device, net, secrets, require_secret):
         yield bot
 
 
+@pytest.fixture(scope="module")
+def touch_gate_passed(device):
+    """Injected taps reach navigation (lane E2-Z60 item 2). A resistive panel with no stored calibration (the Nimbus
+    Classic out of the box) keeps the first-run calibration gate over the panel and no tap gets through. The gate is
+    passed as an owner passes it (CALGATE skip: the board's default calibration) once for the module, and the board
+    goes back to the state it was found in afterwards (CALGATE clear, a restart)."""
+    active, _kind, _stored = device.cal_gate()
+    if active:
+        device.cal_gate("skip")
+    yield
+    if active:
+        device.clear_touch_cal()
+
+
 @pytest.fixture()
 def nsn(device):
     """nsn frame injector over BLE (the tools/nsn_send.py encoder, driven through

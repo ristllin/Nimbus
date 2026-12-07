@@ -23,6 +23,10 @@ import time
 
 import pytest
 
+# Lane E2-Z60: every tap here needs the panel past the first-run calibration gate (the Nimbus Classic has a
+# resistive panel with no stored calibration); the fixture passes it once and restores it (conftest.py).
+pytestmark = pytest.mark.usefixtures("touch_gate_passed")
+
 from test_l4_network import lan_ip_or_skip
 
 # ⚠ Device.expect() is a SUBSTRING match, not a regex (tests/hil/device.py:408).

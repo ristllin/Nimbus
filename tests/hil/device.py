@@ -587,6 +587,25 @@ class Device:
         # well under a second, so a "boot noise" drain here would EAT the beacon
         # before wait_ready() runs (observed live: every post-reset wait_ready
         # timed out while the beacon sat in the drained bytes).
+        return self._follow_restart()
+
+    def _follow_restart(self) -> "Device":
+        """Lane E2-Z60: keep the open handle across the board's restart. On the Nimbus Classic the same handle
+        carries the next boot's lines (the reset marker first, board session thirteen); closing it and opening
+        again lost that marker, so reboot_and_confirm read "uptime 4429s -> None" and the session went LAN-only.
+        Only a handle that errors is reopened (by MAC, reopen_after_reenumerate)."""
+        try:
+            line = self._readline(time.time() + 3.0)
+        except (OSError, IOError):
+            return self.reopen_after_reenumerate(drain_boot=False)
+        if line is not None:
+            self._pushback.append(line)
+            return self
+        try:
+            if self._link_alive(2.5):   # silent so far: a PING proves the handle (its lines are pushed back)
+                return self
+        except (OSError, IOError):
+            pass
         return self.reopen_after_reenumerate(drain_boot=False)
 
     def reopen_after_reenumerate(self, drain_boot: bool = True) -> "Device":

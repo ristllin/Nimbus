@@ -98,3 +98,43 @@ def test_the_port_is_found_by_mac_on_every_reopen(monkeypatch):
     d.reopen_after_reenumerate(drain_boot=False)
     assert opened == ["/dev/cu.usbmodem3101"]
     assert d.port == "/dev/cu.usbmodem3101"
+
+
+class RebootingSerial:
+    """A console whose handle survives the board's restart (measured on the Nimbus Classic): PING answers PONG;
+    after REBOOT the same handle carries the next boot's lines, the reset marker first."""
+
+    def __init__(self):
+        self.queue = []
+
+    def write(self, data):
+        if data.strip() == b"PING":
+            self.queue.append(b"PONG\n")
+        elif data.strip() == b"REBOOT":
+            self.queue += [b"restart: card closed and idle\n", b"rst:0xc (RTC_SW_CPU_RST),boot:0x8\n", b"READY\n"]
+
+    def flush(self):
+        pass
+
+    def readline(self):
+        return self.queue.pop(0) if self.queue else b""
+
+    def close(self):
+        pass
+
+
+def test_a_restart_keeps_the_open_handle_and_its_reset_marker(monkeypatch):
+    d = Device.__new__(Device)
+    d._ser = RebootingSerial()
+    d._pushback = []
+    d._transcript = []
+    d.lan_only = False
+    d._pinned_port = d.port = "/dev/cu.usbmodem2101"
+    d.reset_settle = 0.0
+    d.enumerate_timeout = 1.0
+    reopened = []
+    monkeypatch.setattr(Device, "reopen_after_reenumerate", lambda self, drain_boot=True: reopened.append(1) or self)
+    d.reset()
+    assert reopened == []
+    seen = [d._readline(__import__("time").time() + 1.0) for _ in range(3)]
+    assert any(line and line.startswith("rst:") for line in seen), seen
