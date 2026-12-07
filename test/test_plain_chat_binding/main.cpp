@@ -4527,7 +4527,7 @@ static void test_e2z58_a_planned_restart_stores_held_turns_first_within_5_s() {
   TEST_ASSERT_TRUE(on != std::string::npos && rc.find("if (s_before) s_before();", on) < rc.find("quiesceCard(o)", on));
   TEST_ASSERT_TRUE(has(rc, "solide::storage::available() && nimbus::card::usable()"));
   TEST_ASSERT_TRUE(has(rc, "agent::memory::tryLock(ms)") && has(rc, "nimbus::errlog::setSuspended(true)") &&
-                   has(rc, "solide::storage::end()"));
+                   has(rc, "nimbus::card::stop()") && !has(rc, "solide::storage::end()"));
   TEST_ASSERT_TRUE(has(rc, "esp_register_shutdown_handler(onRestart)"));
   TEST_ASSERT_TRUE(has(main, "nimbus::sys::installRestartHandler();"));
   TEST_ASSERT_TRUE(has(orch, "constexpr uint32_t kRestartStoreMs = 5000;"));

@@ -13,6 +13,12 @@
 namespace nimbus::sys {
 namespace {
 
+uint32_t nowMs() { return millis(); }
+void sleepMs(uint32_t ms) {
+  esp_task_wdt_reset();   // the wait for the calls in flight is bounded too (3 s in all with the lock)
+  delay(ms);
+}
+
 void (*s_before)() = nullptr;
 volatile bool s_skipHeld = false;
 
@@ -31,15 +37,21 @@ void quiesceCardNow() {
   o.cardUsable = [] { return solide::storage::available() && nimbus::card::usable(); };
   o.tryLock = [](uint32_t ms) {
     const bool had = agent::memory::tryLock(ms);
-    if (had) esp_task_wdt_reset();   // E2-Z57: closing the files and the unmount get their own window
+    if (had) esp_task_wdt_reset();   // E2-Z57: closing the log and the wait get their own window
     return had;
   };
   o.closeFiles = [] { nimbus::errlog::setSuspended(true); };
-  o.end = [] { solide::storage::end(); };
+  // E2-Z63 (board thirteen, R3-2): the gate stops and the calls in flight end; no solide::storage::end(), no
+  // unregistering: another task may still be inside FatFs (the sound task's manifest read panicked on a null driver
+  // entry when this step unmounted).
+  o.stopGate = [] { nimbus::card::stop(); };
+  o.waitIdle = [](uint32_t ms) { return nimbus::card::waitIdle(ms, nowMs, sleepMs); };
+  o.now = nowMs;
   const CardQuiesce r = quiesceCard(o);
-  Serial.printf("restart: card %s\n", r == CardQuiesce::Done       ? "closed and idle"
-                                      : r == CardQuiesce::LockBusy ? "busy past 3 s: left as it is"
-                                                                   : "not mounted or not answering: no call");
+  Serial.printf("restart: card %s\n", r == CardQuiesce::Done       ? "stopped and idle"
+                                      : r == CardQuiesce::LockBusy ? "stopped and idle (the lock was busy: log left open)"
+                                      : r == CardQuiesce::InFlight ? "stopped, a call still in flight past 3 s"
+                                                                   : "not mounted this boot: no call");
   Serial.flush();
 }
 

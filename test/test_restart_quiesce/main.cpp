@@ -1,86 +1,170 @@
-// A planned restart leaves the card idle (nimbus/sys/restart_quiesce.h, lane E2-Z58 after E2-Z57's findings): the
-// card lock within the bound, then the durable log closed (RAM only from there), then the card unmounted; a lock that
-// is never free does not hold the restart past the bound and nothing more touches the card; a held or closed card
-// gets no call at all.
+// A planned restart leaves the card idle and tears nothing down (nimbus/sys/restart_quiesce.h; lanes E2-Z58, E2-Z63).
+// Board thirteen (R3-2): the sound task was inside FatFs reading the card with no card lock when the restart's card
+// step unmounted the card, and the driver's entry was gone under it (a panic in a planned restart). The step now:
+// the card lock (bounded); if had, the durable log closed; then, lock had or not, the card gate STOPPED (every later
+// call refused at once, as a closed latch refuses) and the calls in flight awaited, all inside 3 s; no unmount.
 #include <unity.h>
 
+#include <atomic>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "nimbus/sys/card_latch.h"
 #include "nimbus/sys/restart_quiesce.h"
 
 using nimbus::sys::CardQuiesce;
+namespace card = nimbus::card;
 
-void setUp() {}
+void setUp() { card::resetForTest(); }
 void tearDown() {}
 
-struct FakeCard {
+namespace {
+uint32_t realNow() {
+  using namespace std::chrono;
+  return (uint32_t)duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+void realSleep(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+
+// The step as the device wires it, around the real gate, with a fake lock and log.
+struct Step {
   bool mountedAtBoot = true;
-  bool usable = true;
-  bool probingUntilLocked = false;   // the latch probes (not usable) until the lock is had: the probe then ends
   bool lockFree = true;
-  uint32_t clock = 0;
   std::vector<std::string> ops;
   nimbus::sys::CardQuiesceOps ops_() {
     nimbus::sys::CardQuiesceOps o;
     o.mountedAtBoot = [this] { return mountedAtBoot; };
-    o.cardUsable = [this] { return usable; };
+    o.cardUsable = [] { return card::usable(); };
     o.tryLock = [this](uint32_t ms) {
       ops.push_back("lock");
-      if (probingUntilLocked) usable = true;   // the probe held the lock and finished: the card answers again
       if (lockFree) return true;
-      clock += ms;   // waited the whole bound
+      realSleep(ms);   // waited its share of the bound
       return false;
     };
     o.closeFiles = [this] { ops.push_back("close"); };
-    o.end = [this] { ops.push_back("end"); };
+    o.stopGate = [this] {
+      ops.push_back("stop");
+      card::stop();
+    };
+    o.waitIdle = [this](uint32_t ms) {
+      ops.push_back("wait");
+      return card::waitIdle(ms, realNow, realSleep);
+    };
+    o.now = realNow;
     return o;
   }
 };
 
-static void test_the_lock_then_the_files_then_the_unmount() {
-  FakeCard c;
-  TEST_ASSERT_TRUE(nimbus::sys::quiesceCard(c.ops_()) == CardQuiesce::Done);
-  TEST_ASSERT_EQUAL(3, (int)c.ops.size());
-  TEST_ASSERT_EQUAL_STRING("lock", c.ops[0].c_str());
-  TEST_ASSERT_EQUAL_STRING("close", c.ops[1].c_str());
-  TEST_ASSERT_EQUAL_STRING("end", c.ops[2].c_str());
+// A fake driver: each call takes `callMs`; `hang` keeps a call inside until it is cleared.
+std::atomic<int> g_driverCalls{0};
+std::atomic<int> g_callsAfterStep{0};
+std::atomic<bool> g_stepDone{false};
+std::atomic<bool> g_hang{false};
+std::atomic<bool> g_released{false};   // the device's end(): never called now
+
+bool driverRead(void*) {
+  ++g_driverCalls;
+  if (g_stepDone.load()) ++g_callsAfterStep;
+  realSleep(5);
+  while (g_hang.load()) realSleep(5);
+  return true;
 }
 
-static void test_a_lock_never_free_ends_at_the_bound_and_touches_nothing_more() {
-  FakeCard c;
-  c.lockFree = false;
-  TEST_ASSERT_TRUE(nimbus::sys::quiesceCard(c.ops_()) == CardQuiesce::LockBusy);
-  TEST_ASSERT_TRUE(c.clock <= nimbus::sys::kCardQuiesceMs);
-  TEST_ASSERT_EQUAL(1, (int)c.ops.size());   // no close, no unmount: nothing more written to the card
+void answerOnce() {   // the card answered at mount
+  TEST_ASSERT_TRUE(card::gate(driverRead, nullptr, realNow, realSleep));
+}
+}  // namespace
+
+// A second task reads through the gate in a loop while the step runs: the call in flight ends before the step
+// returns, no call reaches the driver after it, nothing is released.
+static void test_a_reader_in_flight_ends_first_and_none_reaches_the_driver_after() {
+  answerOnce();
+  g_driverCalls = 0;
+  g_callsAfterStep = 0;
+  g_stepDone = false;
+  std::atomic<bool> run{true};
+  std::atomic<int> refused{0};
+  std::thread reader([&] {
+    while (run.load())
+      if (!card::gate(driverRead, nullptr, realNow, realSleep)) ++refused;   // the error a caller sees
+  });
+  realSleep(30);
+  Step s;
+  const uint32_t t0 = realNow();
+  TEST_ASSERT_TRUE(nimbus::sys::quiesceCard(s.ops_()) == CardQuiesce::Done);
+  g_stepDone = true;
+  TEST_ASSERT_EQUAL_UINT32(0, card::inFlight());
+  TEST_ASSERT_TRUE(realNow() - t0 < nimbus::sys::kCardQuiesceMs);
+  realSleep(30);
+  run = false;
+  reader.join();
+  TEST_ASSERT_EQUAL(0, g_callsAfterStep.load());
+  TEST_ASSERT_TRUE(refused.load() > 0);
+  TEST_ASSERT_TRUE(g_driverCalls.load() > 0);
+  TEST_ASSERT_FALSE(g_released.load());
+  TEST_ASSERT_TRUE(card::stopped() && !card::usable());
+  TEST_ASSERT_EQUAL(4, (int)s.ops.size());   // lock, close, stop, wait: no unmount
+  TEST_ASSERT_EQUAL_STRING("lock", s.ops[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("close", s.ops[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("stop", s.ops[2].c_str());
+  TEST_ASSERT_EQUAL_STRING("wait", s.ops[3].c_str());
+  // No probe reopens a stopped gate.
+  TEST_ASSERT_FALSE(card::beginProbe(realNow() + 10u * 60u * 1000u, /*now=*/true));
 }
 
-static void test_a_card_that_does_not_answer_gets_no_call() {
-  FakeCard c;
-  c.usable = false;   // held from boot, or the latch closed
-  TEST_ASSERT_TRUE(nimbus::sys::quiesceCard(c.ops_()) == CardQuiesce::NoCard);
-  TEST_ASSERT_EQUAL(1, (int)c.ops.size());   // the lock only: decided under it, no close, no unmount
-  FakeCard none;
-  none.mountedAtBoot = false;   // no card mounted at boot: nothing at all
+// A call that never ends: the step still returns inside the bound (the restart goes ahead).
+static void test_a_call_that_never_ends_does_not_hold_the_step_past_the_bound() {
+  answerOnce();
+  g_hang = true;
+  std::thread stuck([] { (void)card::gate(driverRead, nullptr, realNow, realSleep); });
+  realSleep(30);
+  Step s;
+  const uint32_t t0 = realNow();
+  TEST_ASSERT_TRUE(nimbus::sys::quiesceCard(s.ops_()) == CardQuiesce::InFlight);
+  const uint32_t took = realNow() - t0;
+  TEST_ASSERT_TRUE_MESSAGE(took <= nimbus::sys::kCardQuiesceMs + 200, "the step outlived its bound");
+  g_hang = false;
+  stuck.join();
+}
+
+// The lock busy: no log close, but the gate still stops and the calls in flight are awaited.
+static void test_lock_busy_still_stops_the_gate_and_waits() {
+  answerOnce();
+  Step s;
+  s.lockFree = false;
+  const uint32_t t0 = realNow();
+  TEST_ASSERT_TRUE(nimbus::sys::quiesceCard(s.ops_(), 600) == CardQuiesce::LockBusy);
+  TEST_ASSERT_TRUE(realNow() - t0 <= 600 + 200);
+  TEST_ASSERT_EQUAL(3, (int)s.ops.size());   // lock, stop, wait
+  TEST_ASSERT_EQUAL_STRING("stop", s.ops[1].c_str());
+  TEST_ASSERT_TRUE(card::stopped());
+  TEST_ASSERT_FALSE(card::gate(driverRead, nullptr, realNow, realSleep));
+}
+
+// No card at boot: nothing at all. A card not usable under the lock (held, closed): no log close, the gate stopped.
+static void test_no_card_nothing_and_a_card_not_answering_only_stopped() {
+  Step none;
+  none.mountedAtBoot = false;
   TEST_ASSERT_TRUE(nimbus::sys::quiesceCard(none.ops_()) == CardQuiesce::NoCard);
   TEST_ASSERT_TRUE(none.ops.empty());
-}
-
-// E2-Z58 round 3 (claim 5): the latch probing is the moment the card is initialized again and written; the lock comes
-// first, so the probe ends, and the card that answers under the lock is closed and unmounted.
-static void test_a_probe_in_flight_is_waited_for_and_the_card_then_closed() {
-  FakeCard c;
-  c.usable = false;
-  c.probingUntilLocked = true;
-  TEST_ASSERT_TRUE(nimbus::sys::quiesceCard(c.ops_()) == CardQuiesce::Done);
-  TEST_ASSERT_EQUAL(3, (int)c.ops.size());
+  card::resetForTest();
+  answerOnce();
+  card::setInject(card::Inject::Fail);
+  for (int i = 0; i < 3; ++i) (void)card::gate(driverRead, nullptr, realNow, realSleep);   // the latch closes
+  card::setInject(card::Inject::Off);
+  TEST_ASSERT_FALSE(card::usable());
+  Step s;
+  TEST_ASSERT_TRUE(nimbus::sys::quiesceCard(s.ops_()) == CardQuiesce::Done);
+  for (const auto& op : s.ops) TEST_ASSERT_TRUE(op != "close");
+  TEST_ASSERT_TRUE(card::stopped());
 }
 
 int main(int, char**) {
   UNITY_BEGIN();
-  RUN_TEST(test_the_lock_then_the_files_then_the_unmount);
-  RUN_TEST(test_a_lock_never_free_ends_at_the_bound_and_touches_nothing_more);
-  RUN_TEST(test_a_card_that_does_not_answer_gets_no_call);
-  RUN_TEST(test_a_probe_in_flight_is_waited_for_and_the_card_then_closed);
+  RUN_TEST(test_a_reader_in_flight_ends_first_and_none_reaches_the_driver_after);
+  RUN_TEST(test_a_call_that_never_ends_does_not_hold_the_step_past_the_bound);
+  RUN_TEST(test_lock_busy_still_stops_the_gate_and_waits);
+  RUN_TEST(test_no_card_nothing_and_a_card_not_answering_only_stopped);
   return UNITY_END();
 }

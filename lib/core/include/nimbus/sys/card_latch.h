@@ -123,6 +123,15 @@ using Op = bool (*)(void* ctx);   // one call on the bus; true when it succeeded
 bool gate(Op op, void* ctx, Clock now, Sleep sleep);
 
 bool usable();
+// E2-Z63 (board thirteen, R3-2): a planned restart or a deep sleep STOPS the gate: every later card call is refused at
+// once without touching the driver (as a closed latch refuses), no probe reopens it; the calls inside the gate are
+// counted, and waitIdle() waits for them to end within its bound. Nothing is torn down: a task still inside its own
+// code gets the refused call's error, as on a closed latch. Only esp_restart() and esp_deep_sleep_start() follow, and
+// neither returns, so the gate is never reopened.
+void stop();
+bool stopped();
+uint32_t inFlight();
+bool waitIdle(uint32_t ms, Clock now, Sleep sleep);   // true: no call in flight
 bool heldUntilRestart();
 uint32_t closures();
 bool probeDue(uint32_t nowMs);
