@@ -310,6 +310,38 @@ static void test_trace_returns_the_turn_log_of_the_turn_a_row_started() {
   TEST_ASSERT_TRUE(has(gone, "no longer in memory"));
 }
 
+// E2-Z64 item 4: the turn log of a ten-photo turn names each photo (its ref, its place, its stored size) and
+// never carries the photos' bytes: it stays small whatever the photos weigh.
+static void test_e2z64_the_turn_log_of_a_ten_photo_turn_names_each_photo_without_its_bytes() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  std::vector<std::string> pixels(10);
+  nimbus::orch::TurnImages set;
+  for (int i = 0; i < 10; ++i) {
+    pixels[i] = std::string("\xFF\xD8\xFF\xE0", 4) + std::string(143000, (char)('a' + i));
+    nimbus::orch::TurnImage img;
+    img.ref = "00000000000000a" + std::to_string(i);
+    img.mime = "image/jpeg";
+    img.bytes = (const uint8_t*)pixels[i].data();
+    img.len = pixels[i].size();
+    img.k = i + 1;
+    img.n = 10;
+    set.items.push_back(img);
+  }
+  dev.photos = &set;
+  dev.model.push(sp::say("Ten jars."));
+  TEST_ASSERT_TRUE(dev.say("ten jars").ok());
+  dev.photos = nullptr;
+  bool found = false;
+  const std::string log = plain::surface::turnLogText(*dev.binding->engine(), 0, found);
+  TEST_ASSERT_TRUE(found);
+  for (int i = 0; i < 10; ++i)
+    TEST_ASSERT_TRUE_MESSAGE(has(log, "photo p00000000000000a" + std::to_string(i) + " " + std::to_string(i + 1) + " of 10, 143004 B"),
+                             log.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(log.size() < 8000, std::to_string(log.size()).c_str());
+  TEST_ASSERT_FALSE(has(log, std::string(64, 'a')));
+}
+
 // /api/fold/status: the summary in force and when it was written; a chat that is not loaded says so.
 static void test_fold_status_shows_the_current_summary_and_its_day() {
   Device dev;
@@ -552,6 +584,7 @@ int main(int, char**) {
   RUN_TEST(test_lastturn_renders_the_stored_turn_again_byte_for_byte);
   RUN_TEST(test_lastturn_says_so_before_any_turn_and_when_a_turn_is_gone);
   RUN_TEST(test_trace_returns_the_turn_log_of_the_turn_a_row_started);
+  RUN_TEST(test_e2z64_the_turn_log_of_a_ten_photo_turn_names_each_photo_without_its_bytes);
   RUN_TEST(test_fold_status_shows_the_current_summary_and_its_day);
   RUN_TEST(test_summarize_now_is_one_staged_slot);
   RUN_TEST(test_a_turn_writes_one_turnend_row_with_its_turn_tag);

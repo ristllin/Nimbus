@@ -137,10 +137,23 @@ std::string quietLine(const tx::Item& it) {
   }
 }
 
+// E2-Z64 item 4: a message's photos by their ids, places and stored sizes, never their bytes (the trace of an
+// album turn stays small and quick).
+std::string photoList(const tx::Item& it) {
+  size_t total = 0, k = 0;
+  for (const tx::Part& p : it.parts) total += p.kind == tx::PartKind::Image;
+  std::string out;
+  for (const tx::Part& p : it.parts)
+    if (p.kind == tx::PartKind::Image)
+      out += std::string(" [") + texts::tool_results::kViewPhoto + p.ref + " " + num(++k) + texts::tool_results::kOf +
+             num(total) + ", " + num(p.bytes) + texts::tool_results::kBytes + "]";
+  return out;
+}
+
 std::string itemLine(const tx::Item& it) {
   std::string out = "q" + num(it.q) + " " + std::string(1, static_cast<char>(it.kind)) + " ";
   switch (it.kind) {
-    case tx::ItemKind::User: out += "message via " + it.ch + ": " + oneLine(it.x, kItemTextMax); break;
+    case tx::ItemKind::User: out += "message via " + it.ch + ": " + oneLine(it.x, kItemTextMax) + photoList(it); break;
     case tx::ItemKind::TurnOpen:
       out += "open by " + it.trigger + ", head " + it.head + ", attempt " + num(it.attempt); break;
     case tx::ItemKind::Assistant:
