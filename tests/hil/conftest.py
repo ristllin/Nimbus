@@ -455,15 +455,21 @@ def board_left_as_found(request, allow_hardware, secrets):
     except Exception as exc:  # noqa: BLE001
         request.node.user_properties.append(("board_restored", f"not checked: {type(exc).__name__}"))
         return
-    steps = board_state.plan(before, after)
+    _put_back(request, board_state.plan(before, after), device, session, ip, secrets)
+
+
+def _put_back(request, steps, device, session, ip, secrets) -> None:
+    """Run board_state's plan and name what was put back in the leg's report and in NIMBUS_BOARD_STATE_LOG."""
+    import board_state
+
     done = []
     for kind, what in steps:
         try:
             if kind == "web":
-                form = dict(what)
-                for field, value in list(form.items()):
-                    if value == board_state.RESTORE_KEY:
-                        form[field] = str(secrets.get(_KEY_ENV.get(field, ""), ""))
+                form = {
+                    k: (str(secrets.get(_KEY_ENV.get(k, ""), "")) if v == board_state.RESTORE_KEY else v)
+                    for k, v in what.items()
+                }
                 session.post(f"http://{ip}/api/orch", data=form, timeout=15)
                 done.append("web " + ",".join(sorted(what)))
             elif device is not None and not device.lan_only:
@@ -471,14 +477,15 @@ def board_left_as_found(request, allow_hardware, secrets):
                 done.append(str(what))
         except Exception as exc:  # noqa: BLE001 - recorded; the next leg's snapshot shows what is left
             done.append(f"{what if kind == 'console' else ','.join(sorted(what))} FAILED ({type(exc).__name__})")
-    if done:
-        line = f"{request.node.nodeid}: put back: {'; '.join(done)}"
-        request.node.user_properties.append(("board_restored", line))
-        log = os.environ.get("NIMBUS_BOARD_STATE_LOG")
-        if log:
-            with open(log, "a") as fh:
-                fh.write(line + "\n")
-        print(f"\n[board_state] {line}")
+    if not done:
+        return
+    line = f"{request.node.nodeid}: put back: {'; '.join(done)}"
+    request.node.user_properties.append(("board_restored", line))
+    log = os.environ.get("NIMBUS_BOARD_STATE_LOG")
+    if log:
+        with open(log, "a") as fh:
+            fh.write(line + "\n")
+    print(f"\n[board_state] {line}")
 
 
 @pytest.fixture(scope="module")

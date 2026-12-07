@@ -39,16 +39,29 @@ class BoardState(NamedTuple):
     fault: Optional[str]
 
 
+def _clock(line: str) -> Tuple[Optional[int], Optional[int]]:
+    m = re.search(r"skew=(-?\d+)\s+epoch=(\d+)", line or "")
+    return (int(m.group(2)), int(m.group(1))) if m else (None, None)
+
+
+def _spend(text: str) -> dict:
+    try:
+        return json.loads(text) if text else {}
+    except ValueError:
+        return {}
+
+
+def _fault(line: str) -> Optional[str]:
+    f = re.search(r"mask=(0x[0-9a-fA-F]+)", line or "")
+    return f.group(1).lower() if f else None
+
+
 def snapshot(orch: dict, clock_line: str, spend_json: str, fault_line: str, host_now: int) -> BoardState:
     provs = orch.get("providers") or {}
     head = orch.get("orchHost") or ""
     keys = {p: (v.get("keyField") or "", bool(v.get("hasKey"))) for p, v in provs.items() if isinstance(v, dict)}
-    m = re.search(r"skew=(-?\d+)\s+epoch=(\d+)", clock_line or "")
-    try:
-        spend = json.loads(spend_json) if spend_json else {}
-    except ValueError:
-        spend = {}
-    f = re.search(r"mask=(0x[0-9a-fA-F]+)", fault_line or "")
+    epoch, skew = _clock(clock_line)
+    spend = _spend(spend_json)
     return BoardState(
         head=head,
         head_model=(provs.get(head) or {}).get("orchModel") or "",
@@ -57,43 +70,57 @@ def snapshot(orch: dict, clock_line: str, spend_json: str, fault_line: str, host
         sfx=orch.get("sfxVol"),
         tts=orch.get("ttsOn"),
         has_tg=orch.get("hasTg"),
-        epoch=int(m.group(2)) if m else None,
-        skew=int(m.group(1)) if m else None,
+        epoch=epoch,
+        skew=skew,
         host_now=int(host_now),
         spent=spend.get("spentCents"),
         limit=spend.get("limitCents"),
-        fault=f.group(1).lower() if f else None,
+        fault=_fault(fault_line),
     )
 
 
-def plan(before: BoardState, after: BoardState) -> List[Tuple[str, object]]:
-    """("web", form) posts to /api/orch; ("console", line) is one console command."""
+def _key_steps(before: BoardState, after: BoardState) -> List[Tuple[str, object]]:
     steps: List[Tuple[str, object]] = []
     for prov, (field, had) in before.keys.items():
         now = after.keys.get(prov, (field, had))[1]
-        if had and not now and field:
+        if field and had and not now:
             steps.append(("web", {field: RESTORE_KEY}))
-        elif now and not had and field:
+        elif field and now and not had:
             steps.append(("web", {"clr_" + field: "1"}))
-    if (after.head, after.head_model) != (before.head, before.head_model) and before.head:
+    return steps
+
+
+def _orch_steps(before: BoardState, after: BoardState) -> List[Tuple[str, object]]:
+    steps: List[Tuple[str, object]] = []
+    if before.head and (after.head, after.head_model) != (before.head, before.head_model):
         form = {"orchHost": before.head}
         if before.head_model:
             form["orchM_" + before.head] = before.head_model
         steps.append(("web", form))
-    if after.prio != before.prio and before.prio:
+    if before.prio and after.prio != before.prio:
         steps.append(("web", {"provPrio": before.prio}))
-    if (after.sfx, after.tts) != (before.sfx, before.tts) and before.sfx is not None:
+    if before.sfx is not None and (after.sfx, after.tts) != (before.sfx, before.tts):
         steps.append(("web", {"sfxVol": str(before.sfx), "ttsOn": "1" if before.tts else "0"}))
     if after.has_tg and not before.has_tg:
         steps.append(("web", {"clr_tgToken": "1", "tgAllow": ""}))
+    return steps
+
+
+def _console_steps(before: BoardState, after: BoardState) -> List[Tuple[str, object]]:
+    steps: List[Tuple[str, object]] = []
     if after.skew:
         steps.append(("console", "CLOCK off"))
     if after.epoch is not None and abs(after.epoch - after.host_now) > CLOCK_SLACK_S:
         steps.append(("console", f"CLOCK {after.host_now}"))
     if before.limit is not None and after.limit != before.limit:
         steps.append(("console", f"SPENDSET limit {before.limit}"))
-    if before.spent is not None and after.spent is not None and abs(after.spent - before.spent) > SPENT_SLACK:
+    if None not in (before.spent, after.spent) and abs(after.spent - before.spent) > SPENT_SLACK:
         steps.append(("console", f"SPENDSET {before.spent}"))
-    if after.fault and after.fault != (before.fault or "0x00") and after.fault != "0x00":
+    if after.fault not in (None, "0x00", before.fault or "0x00"):
         steps.append(("console", "FAULT clear"))
     return steps
+
+
+def plan(before: BoardState, after: BoardState) -> List[Tuple[str, object]]:
+    """("web", form) posts to /api/orch; ("console", line) is one console command."""
+    return _key_steps(before, after) + _orch_steps(before, after) + _console_steps(before, after)
