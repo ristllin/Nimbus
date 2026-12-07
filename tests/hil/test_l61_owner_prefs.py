@@ -32,6 +32,7 @@ import time
 import pytest
 
 from webrig import ip_tok_or_skip, make_session, require_orchestrator
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 pytestmark = [pytest.mark.net]
 
@@ -152,7 +153,7 @@ def test_standing_rules_ride_every_turn_kind(board):
     # the full instructions of the last completed turn (its docstring names it);
     # /api/chat?turn= is the status view (reply + pending) and has never carried
     # the prompt (item 1, J: the leg asserted on the wrong view).
-    r2 = _S.get(_u(ip, "/api/lastturn"), timeout=15)
+    r2 = get_past_busy(_S.get, _u(ip, "/api/lastturn"), timeout=15)
     assert r2.status_code == 200, f"/api/lastturn -> {r2.status_code} {r2.text[:120]!r}"
     trace = r2.text
     assert "STANDING RULES" in trace, "the rules block does not ride the web turn (/api/lastturn)"

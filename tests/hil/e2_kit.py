@@ -17,6 +17,8 @@ form through what engine 2 really has (never a guessed route):
 - turn_log_calls: the tool calls of engine 2's turn log (GET /api/trace, src/net/web_engine2.cpp:78; one line per
   item, lib/harness/src/plain_surface.cpp itemLine: "q<n> c <name> <args> [<id>]").
 - leg_alarm: a leg's own time bound (the leg_bound marker in conftest.py).
+- get_past_busy (lane E2-Z72): engine 2's turn log, last turn and summary status answer 503 with Retry-After while the
+  turn task prepares them (src/net/web_engine2.cpp serve); a reader asks again as the page does.
 - post_past_busy (lane E2-Z67c): the test routes /api/test/astool and /api/fault only TRY the card lock
   (src/net/webui.cpp:4280, admission::sendCardBusy) and answer 503 "busy" while a card step holds it, as the web
   page does (it retries); a leg posts again for a bounded time instead of failing on that answer.
@@ -164,6 +166,23 @@ def post_past_busy(post, url: str, data: dict, timeout: float = 20.0, budget: fl
         if r.status_code != 503 or clock() >= deadline:
             return r
         sleep(BUSY_PAUSE_S)
+
+
+def get_past_busy(get, *args, budget: float = 20.0, timer=None, **kwargs):
+    """GET through `get` (requests, the net fixture or bench_driver's), asking again while the device answers 503 with
+    Retry-After (lane E2-Z72: engine 2's turn log, last turn and summary status are prepared by the turn task and the
+    first request is told to come back). A response with no headers (bench_driver's Reply) is asked again on any 503.
+    Returns the last response."""
+    clock, sleep = timer or (time.monotonic, time.sleep)
+    deadline = clock() + budget
+    while True:
+        r = get(*args, **kwargs)
+        code = getattr(r, "status_code", getattr(r, "code", 0))
+        headers = getattr(r, "headers", None)
+        wait = headers.get("Retry-After") if headers is not None else "1"
+        if code != 503 or not wait or clock() >= deadline:
+            return r
+        sleep(min(max(float(wait), 0.5), 2.0))
 
 
 @contextlib.contextmanager

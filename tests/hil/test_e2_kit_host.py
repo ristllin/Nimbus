@@ -216,3 +216,28 @@ def test_turn_log_calls_reads_a_call_made_through_more():
     got = turn_log_calls(log, ("device.log", "device_log"))
     assert len(got) == 1 and got[0].startswith("q76 c more")
     assert turn_log_calls(log, ("view",)) == []
+
+
+def test_get_past_busy_asks_again_while_the_page_is_prepared():
+    from e2_kit import get_past_busy
+
+    class R:
+        def __init__(self, code, retry=None, headers=True):
+            self.status_code = code
+            if headers:
+                self.headers = {"Retry-After": retry} if retry else {}
+
+    now = [0.0]
+    tick = (lambda: now[0], lambda s: now.__setitem__(0, now[0] + s))
+    answers = [R(503, "1"), R(503, "1"), R(200)]
+    assert get_past_busy(lambda *a, **k: answers.pop(0), "/api/lastturn", timer=tick).status_code == 200
+    # A 503 with no Retry-After (another page, a turn running) is returned at once.
+    answers[:] = [R(503), R(200)]
+    assert get_past_busy(lambda *a, **k: answers.pop(0), "/api/trace", timer=tick).status_code == 503
+    # bench_driver's Reply has no headers: asked again on a 503 within the budget, then returned.
+    class Reply:
+        def __init__(self, code):
+            self.code = code
+    answers2 = [Reply(503)] * 100
+    now[0] = 0.0
+    assert get_past_busy(lambda *a, **k: answers2.pop(0), "/api/lastturn", budget=3.0, timer=tick).code == 503

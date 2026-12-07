@@ -47,6 +47,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from qa_judge import make_judge  # noqa: E402
 from qa_recorder import QARecorder, OracleResult  # noqa: E402
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 
 # --------------------------------------------------------------------------- net
@@ -415,7 +416,7 @@ def run_scenario_once(dev: Dev, sc: dict) -> Bundle:
     st = dev.state()
     b.heap_min = st.get("heapMin", 0)
     try:
-        b.raw = dev.get("/api/lastturn", timeout=10).text[:8000]
+        b.raw = get_past_busy(dev.get, "/api/lastturn", timeout=10).text[:8000]
     except Exception:
         pass
     return b

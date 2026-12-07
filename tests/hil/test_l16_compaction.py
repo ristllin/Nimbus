@@ -33,6 +33,7 @@ from pathlib import Path
 import pytest
 
 from webrig import chat_turn, ip_tok_or_skip, make_session, require_orchestrator
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 pytestmark = [pytest.mark.hil, pytest.mark.net, pytest.mark.agent]
 
@@ -122,7 +123,7 @@ def test_fold_cycle_end_to_end(board):
     #    a missing section; the verbatim window is the remaining [user]/[assistant]
     #    lines after it and must NOT contain the marker.
     url, _ = _api(ip, tok, "/api/lastturn")
-    dump = _S.get(url, timeout=15).text
+    dump = get_past_busy(_S.get, url, timeout=15).text
     assert "[CONVERSATION SUMMARY" in dump, "§5a summary missing from the live prompt"
     at = dump.find("[----- conversation history:")
     end = dump.find("[----- cached blocks end", at)

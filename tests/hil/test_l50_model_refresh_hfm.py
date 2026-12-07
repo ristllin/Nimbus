@@ -50,6 +50,7 @@ import time
 import pytest
 
 from webrig import ip_tok_or_skip, make_session, require_orchestrator
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 _S = None
 SLUGS = ("cumulo", "openai", "anthropic", "mistral", "zai")
@@ -226,7 +227,7 @@ def test_hfm_lastturn_names_the_concrete_model(board):
     try:
         _set_head(board, "mistral", {"mistral": "mistral-small-latest"})
         reply = _turn(board, "Reply with the single word ok.")
-        page = _S.get(f"http://{board}/api/lastturn", timeout=15).text
+        page = get_past_busy(_S.get, f"http://{board}/api/lastturn", timeout=15).text
         m = re.search(r"^model: (\S+)(?: \(asked for (\S+)\))?$", page, re.M)
         print(f"\n[L50hfm] reply {reply[:60]!r}; lastturn {m.group(0) if m else page[:300]!r}")
         assert m, "no model line in /api/lastturn"

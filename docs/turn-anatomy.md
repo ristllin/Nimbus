@@ -16,6 +16,11 @@ exact per-turn input, the model's raw `orch_turn` JSON, and (since v4.2.0) the
 **tool-loop transcript** - the mid-turn rounds, with each tool call's arguments
 and its result. Captured for a completed turn, success or failure.
 
+On engine 2 the turn task prepares the page: the first request may answer `503` with
+`Retry-After: 1` and "The turn log is being prepared. It shows in a moment."; ask again
+a second later (the web page does this itself), for example
+`until curl -sf -H "X-Nimbus-Token: <token>" http://<device>/api/lastturn; do sleep 1; done`.
+
 `/api/lastturn` is a single RAM slot that the next turn overwrites.
 `/api/trace?turn=<id>` is the same anatomy kept **per turn** on the SD card
 (`/mem/trace/<turnId>.txt`), so you can open a turn from hours ago.

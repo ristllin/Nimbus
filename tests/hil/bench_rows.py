@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench_driver as bd
 import bench_lock
 import port_guard
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 MIN_LOW_WATER = 8000
 POLL_STACK_ALLOWANCE = 512
@@ -349,7 +350,7 @@ def row_c05(b: Bench) -> Grade:
                 break
             b.sleep(b.poll_s)
         b.ev.write("errlog.txt", "\n".join(lines))
-        b.ev.write("reply.txt", b.api.get("/api/lastturn", 15.0).text)
+        b.ev.write("reply.txt", get_past_busy(b.api.get, "/api/lastturn", 15.0).text)
         fails = _no_restart(before, b.snap("state-after"))
         ended = [line for line in lines if "turn end:" in line]
         if not ended:

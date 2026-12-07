@@ -284,6 +284,15 @@ with no image for this device's release type, reads "No update for this device's
 one, use the web flasher." in place of "You are on the latest version." (/api/state carries otaNoImage and otaType).
 Never sent to a model.
 
+PC-0576 (lane E2-Z72, P-B; owner-facing device copy, outside the catalog: lib/harness/include/nimbus/harness/plain/surface.h
+kPreparingText and kPreparingFoldJson, served by src/net/web_engine2.cpp): while the turn task prepares a page the
+device answers at once with 503 and Retry-After: 1, the page's script asks again (include/web/ui_js.h _tfetch and
+cardFetch). /api/trace and /api/lastturn say "The turn log is being prepared. It shows in a moment." (54 B);
+/api/fold/status says, in its card's JSON, "The summary is being read. It shows in a moment." (48 B). The page shows
+them only while its retries run. They take the place of the held response (it ended with 0 bytes after about 5.3 s);
+kBusyText ("A turn is running ...") and kBusyFoldJson are unchanged and still answer when no turn task takes the ask
+in 8 s (the summary card's as a 200, as before). Never sent to a model.
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d
