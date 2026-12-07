@@ -720,7 +720,10 @@ def test_fed_frame_populates_and_holds_the_job_table(device):
     bug, so the delayed re-check is the point of this test.
     """
     _require_tft(device)
-    _require_notifier(device)
+    # Lane E2-Z67b: this module's autouse fixture pins Orchestrator mode, so the old _require_notifier skip fired on
+    # every run (engine 1 and engine 2 alike). NSNFEED needs Notifier mode, a device mode on both engines' images:
+    # the leg switches to it and puts Orchestrator mode back.
+    device.ensure_mode(0)
     _clear_jobs(device)
     try:
         line = device.cmd(f"NSNFEED {_nsn_frame_hex(CARD_SESSIONS)}", "NSNFEED<", timeout=10.0)
@@ -737,7 +740,10 @@ def test_fed_frame_populates_and_holds_the_job_table(device):
     finally:
         # Leave nothing behind: these sessions would otherwise sit on the panel
         # for 5 minutes and change what the next test measures.
-        _clear_jobs(device)
+        try:
+            _clear_jobs(device)
+        finally:
+            device.ensure_mode(1)
 
 
 @pytest.mark.net

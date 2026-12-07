@@ -25,9 +25,10 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from device import Device, DeviceError  # noqa: E402
+from e2_kit import leg_alarm  # noqa: E402
 from manual import ManualStep  # noqa: E402
 from net import IP_READY_WAIT_S, Net  # noqa: E402
-from nsn import BrokerUnavailable, NsnInjector, ble_skip_reason  # noqa: E402
+from nsn import BrokerUnavailable, NsnInjector, ble_skip_reason, notifier_first  # noqa: E402
 from redact import scrub  # noqa: E402
 from secrets import Secrets, SecretsUnavailable  # noqa: E402
 
@@ -89,6 +90,7 @@ def pytest_configure(config: "pytest.Config") -> None:
             "wording; the marker's argument says which); skipped on engine 2",
         ),
         ("engine2_only", "the engine-2 version of a leg (lane E2-Z19, G64); skipped on engine 1"),
+        ("leg_bound", "leg_bound(seconds): the leg's own time bound (E2-Z67b); past it the leg fails, teardown runs"),
     ):
         config.addinivalue_line("markers", f"{name}: {desc}")
     # One wedge sentinel per session, reachable from the runtest hooks below.
@@ -194,6 +196,24 @@ def _skip_engine1_only(config: "pytest.Config", items) -> None:
             item.add_marker(pytest.mark.skip(reason=f"engine1_only: {why}"))
         if not engine2 and item.get_closest_marker("engine2_only"):
             item.add_marker(pytest.mark.skip(reason="engine2_only: the engine-2 version of this leg (--engine 2)"))
+
+
+@pytest.fixture(scope="session")
+def engine(pytestconfig) -> str:
+    """The image's engine ("1" or "2", image_engine): a leg with an engine-2 form picks its seam by it."""
+    return image_engine(pytestconfig)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    """Lane E2-Z67b item 4: a leg marked leg_bound(<s>) fails at its own bound (e2_kit.leg_alarm) instead of
+    holding its part past the part's bound, and its fixtures still tear down (the board is put back)."""
+    m = item.get_closest_marker("leg_bound")
+    if m is None:
+        yield
+        return
+    with leg_alarm(float(m.args[0]), item.nodeid):
+        yield
 
 
 def _is_hardware_item(item) -> bool:
@@ -513,15 +533,20 @@ def nsn(device):
     exclusive (one central at a time, v1 has no pairing/bonding queue) - a
     leaked connection from one test would block every test after it from ever
     connecting, a much worse failure mode than the old serial fixture had."""
-    why = ble_skip_reason(device)  # lane E2-Z60: never start the transport when no leg can use it
-    if why:
-        pytest.skip(why)
+    back = notifier_first(device)  # lane E2-Z67b: the legs need Notifier mode; switch before the radio check
     try:
-        injector = NsnInjector(device)
-    except BrokerUnavailable as exc:
-        pytest.skip(str(exc))
-    yield injector
-    injector.close()
+        why = ble_skip_reason(device)  # lane E2-Z60: never start the transport when no leg can use it
+        if why:
+            pytest.skip(why)
+        try:
+            injector = NsnInjector(device)
+        except BrokerUnavailable as exc:
+            pytest.skip(str(exc))
+        yield injector
+        injector.close()
+    finally:
+        if back is not None:
+            device.ensure_mode(back)  # the board left as found (Orchestrator mode for every later leg)
 
 
 @pytest.fixture()

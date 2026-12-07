@@ -61,6 +61,22 @@ def _load_broker():
     return FrameSegment, encode_frame, State, Anim, BleTransport
 
 
+def notifier_first(device, env=None):
+    """Put the device in Notifier mode before the Bluetooth check (lane E2-Z67b): the nsn legs switch to Notifier
+    mode themselves, but the fixture read BLE? first, so on a board in Orchestrator mode (the engine-2 bench: the
+    radio is never started there, src/main.cpp:4009-4016) every nsn leg skipped before it could switch. Notifier mode
+    is a device mode on both engines' images; no decision drops it on engine 2. Returns the mode to put back after
+    the leg (1), or None when nothing was switched (already Notifier, a LAN-only run, or a run without Bluetooth)."""
+    env = os.environ if env is None else env
+    if env.get("NIMBUS_HIL_NO_BLE") == "1" or getattr(device, "lan_only", False):
+        return None
+    mode = int(device.status().group("mode"))
+    if mode == 0:
+        return None
+    device.ensure_mode(0)
+    return mode
+
+
 def ble_skip_reason(device, env=None):
     """Why the Bluetooth fixture must not start in this run, or None to run it (lane E2-Z60 item 3).
 
