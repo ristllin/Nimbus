@@ -160,11 +160,42 @@ static void test_no_card_nothing_and_a_card_not_answering_only_stopped() {
   TEST_ASSERT_TRUE(card::stopped());
 }
 
+// Round two (claims 1, 3, 7): the lock holder keeps writing the card for longer than the bound (a media copy holds the
+// lock for seconds). The lock wait leaves a reserve of the bound for the drain, so its call in flight still ends before
+// the step returns: lock-busy, nothing in flight, no driver call after the stop. The total stays 3 s.
+static void test_a_lock_holder_writing_past_the_bound_is_drained_inside_it() {
+  answerOnce();
+  g_callsAfterStep = 0;
+  g_stepDone = false;
+  std::atomic<bool> holderRuns{true};
+  std::thread holder([&] {   // holds the card lock and loops gated card calls of about 20 ms
+    const uint32_t t0 = realNow();
+    while (holderRuns.load() && realNow() - t0 < 6000)
+      (void)card::gate([](void*) { ++g_driverCalls; if (g_stepDone.load()) ++g_callsAfterStep; realSleep(20); return true; },
+                       nullptr, realNow, realSleep);
+  });
+  realSleep(30);
+  Step s;
+  s.lockFree = false;   // the holder has the lock for the whole bound
+  const uint32_t t0 = realNow();
+  const CardQuiesce r = nimbus::sys::quiesceCard(s.ops_());
+  g_stepDone = true;
+  const uint32_t took = realNow() - t0;
+  TEST_ASSERT_TRUE_MESSAGE(r == CardQuiesce::LockBusy, "the call in flight did not end inside the bound");
+  TEST_ASSERT_EQUAL_UINT32(0, card::inFlight());
+  TEST_ASSERT_TRUE(took <= nimbus::sys::kCardQuiesceMs + 200);
+  realSleep(60);
+  holderRuns = false;
+  holder.join();
+  TEST_ASSERT_EQUAL(0, g_callsAfterStep.load());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_reader_in_flight_ends_first_and_none_reaches_the_driver_after);
   RUN_TEST(test_a_call_that_never_ends_does_not_hold_the_step_past_the_bound);
   RUN_TEST(test_lock_busy_still_stops_the_gate_and_waits);
+  RUN_TEST(test_a_lock_holder_writing_past_the_bound_is_drained_inside_it);
   RUN_TEST(test_no_card_nothing_and_a_card_not_answering_only_stopped);
   return UNITY_END();
 }

@@ -31,12 +31,16 @@ struct CardQuiesceOps {
 enum class CardQuiesce : uint8_t { NoCard, Done, LockBusy, InFlight };
 
 inline constexpr uint32_t kCardQuiesceMs = 3000;
+// Round two (claims 1, 3, 7): the part of the bound kept for the drain: the lock wait never takes it, so a lock holder
+// that writes past the bound still has its call in flight end before the reset (one sector call takes milliseconds,
+// the card recovery's hand init up to about 450 ms). The total stays kCardQuiesceMs.
+inline constexpr uint32_t kCardDrainReserveMs = 1000;
 
 inline CardQuiesce quiesceCard(const CardQuiesceOps& o, uint32_t budgetMs = kCardQuiesceMs) {
   if (!o.mountedAtBoot || !o.mountedAtBoot()) return CardQuiesce::NoCard;   // no card this boot: nothing at all
   const uint32_t t0 = o.now();
   // The lock first (E2-Z58 round 3): a latch probe re-initializes and writes the card under it, so it ends first.
-  const bool locked = o.tryLock(budgetMs);
+  const bool locked = o.tryLock(budgetMs > kCardDrainReserveMs ? budgetMs - kCardDrainReserveMs : 0);
   if (locked && o.cardUsable && o.cardUsable()) o.closeFiles();   // under the lock, a card that answers
   // Lock had or not (E2-Z63): the gate stops and the calls in flight end, inside the same bound; nothing torn down.
   o.stopGate();
