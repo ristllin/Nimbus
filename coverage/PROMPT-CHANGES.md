@@ -2088,3 +2088,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z59
 - prd: section 4 (tools 7 and 9), ruling 142 item 4 (the class ceiling 10,752 -> 10,880 B for this line), AGENTS.md rule 9
 - why: review claim 15: on the flash tier a summarized segment can leave to free space; view of an id in it (one the summary's span names) answered kViewNoItem "not in this conversation", which is false. tx::itemLeft tells that case apart (segments before the oldest one still there are gone, and the id is below that segment's first item), and view answers kViewLeft "its words left storage to free space" (36 B), followed by kViewLeftKept "; the summary keeps what it said" (32 B) only for the live conversation (round three, closing check claim 4: a closed conversation may have no summary); "left" is decided only from the first real first id above the asked one (claim 3: a torn front segment is no proof); when a torn segment sits before that first real one, the id may have left or sit in the torn segment, and view answers kViewUnreadable "its stored words cannot be read" (31 B, round five), true in both. 10,843 of 10,880 B. A fact, no order (check_tool_result_imperatives). Red scenario: test_plain_history test_e2z59_a_view_of_an_item_whose_segment_left_says_so (red at e14ac9cf9: "not in this conversation").
+
+### PC-0565: the owner's storage line says the held items are kept in memory until stored (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2164 -> 2161
+- sha8: 15ce679e -> 936a03af
+- lane: E2-Z63
+- prd: section 5 (storage, the held items), ruling 145 item 2, rulings 112, 115, 116, AGENTS.md rule 9
+- why: board session thirteen (suite/board-13/RESULT.md, Part R2 try 5): the first turn of the boot after a lost-turn restart ended with "Storage refused part of this conversation; it is kept until the device restarts." while the card was open, and the poll task stored the four held items 25 s later ("e2: 4 held item(s) of web stored, 0 still held"). The held step (E2-BFIX1, the poll task every 5 s, and every turn's start) stores held items as soon as storage takes them again, and a restart before that gives the restart line at the next boot (E2-Z58), so "until the device restarts" was never the case. kStorageLine now reads "Storage refused part of this conversation; it is kept in memory until stored." (80 -> 77 B), true in every state the line is shown in (a turn whose items storage refused while the conversation was loaded). The model-facing kNotStored is not changed in this lane. 2,161 of the 2,240 B ceiling. Red scenario: test_plain_chat_binding test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later (red at 203de847e: the line names a restart while the held step stores the items).

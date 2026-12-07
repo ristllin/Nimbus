@@ -4599,8 +4599,33 @@ static void test_e2z58_review_the_restart_store_skips_wipes_long_steps_and_clear
   TEST_ASSERT_EQUAL(2, sleeps);
 }
 
+// E2-Z63 item 3 (board thirteen, R2 try 5): a turn whose items storage refused while the conversation was loaded told
+// the owner "it is kept until the device restarts", and the poll task stored the items 25 s later. The line says what
+// is the case in every state it is shown in: kept in memory until stored (the held step stores them when storage takes
+// them; a restart first gives the restart line at the next boot).
+static void test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later() {
+  Device dev;
+  boot_with_one_turn(dev);
+  TEST_ASSERT_TRUE(dev.boot().ok());   // loaded
+  dev.card.appendsLeft = 0;            // storage refuses this turn's items
+  dev.model.push(sp::say("Got it: ASPEN-75."));
+  TEST_ASSERT_TRUE(dev.say("the held code is ASPEN-75").ok());
+  TEST_ASSERT_TRUE(dev.binding->engine()->heldItems() > 0);
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::texts::device_notes::kStorageLine));
+  TEST_ASSERT_FALSE_MESSAGE(has(plain::texts::device_notes::kStorageLine, "until the device restarts"),
+                            "the line says the items go at a restart, and the held step stores them");
+  dev.card.appendsLeft = -1;   // storage takes them again: the held step (the device's poll task every 5 s)
+  TEST_ASSERT_TRUE(dev.binding->engine()->flushHeld().ok());
+  TEST_ASSERT_EQUAL_UINT32(0, dev.binding->engine()->heldItems());
+  std::string seg;
+  for (const auto& kv : dev.card.files)
+    if (kv.first.find("/seg-") != std::string::npos) seg += kv.second;
+  TEST_ASSERT_EQUAL(1, count(seg, "the held code is ASPEN-75"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
   RUN_TEST(test_the_arena_and_the_cost_follow_the_head);
