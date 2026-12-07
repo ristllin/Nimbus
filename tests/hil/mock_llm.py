@@ -184,7 +184,7 @@ def answered_this_turn(req: dict) -> bool:
     engine 2 sends the chat's history, so results of earlier turns are in every request and must not count."""
     msgs = [m for m in req.get("messages", []) or [] if isinstance(m, dict)]
     last_user = max((i for i, m in enumerate(msgs) if m.get("role") == "user"), default=-1)
-    return any(m.get("role") == "tool" for m in msgs[last_user + 1:])
+    return any(m.get("role") == "tool" for m in msgs[last_user + 1 :])
 
 
 def note_call_answer(req: dict, args: Optional[dict]) -> "tuple[str, Optional[list]]":
@@ -211,12 +211,16 @@ def scripted_call_answer(req: dict, call: Optional[tuple]) -> "tuple[str, Option
     if not call or answered_this_turn(req):
         return SCRIPTED_FINAL, None
     name, args = call
-    return "", [{"id": "call_scripted_1", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]
+    return "", [
+        {"id": "call_scripted_1", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+    ]
 
 
 def tool_results_of(req: dict) -> List[str]:
     """The tool results a chat-completions request carries back to the head (its role=tool messages)."""
-    return [str(m.get("content")) for m in req.get("messages", []) or [] if isinstance(m, dict) and m.get("role") == "tool"]
+    return [
+        str(m.get("content")) for m in req.get("messages", []) or [] if isinstance(m, dict) and m.get("role") == "tool"
+    ]
 
 
 # Lane E2-Z67c: engine 2 runs a custom endpoint in text mode (no tools offered) until its verify finds a served window

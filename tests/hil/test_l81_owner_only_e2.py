@@ -44,7 +44,7 @@ def _results(reqs: list) -> str:
         return ""
     msgs = [m for m in (reqs[-1].json or {}).get("messages", []) or [] if isinstance(m, dict)]
     last_user = max((i for i, m in enumerate(msgs) if m.get("role") == "user"), default=-1)
-    return "\n".join(tool_results_of({"messages": msgs[last_user + 1:]}))
+    return "\n".join(tool_results_of({"messages": msgs[last_user + 1 :]}))
 
 
 @pytest.fixture
@@ -109,8 +109,7 @@ def test_e2_the_owner_moves_the_main_model(e2_rbac_head):
     assert MORE in offered_tools(reqs[0].json or {}), "the owner's head was offered no `more`"
     results = _results(reqs)
     assert "only the" not in results, f"the owner was refused: {results[:300]}"
-    deadline = time.time() + 30.0   # the switch is written after the reply
+    deadline = time.time() + 30.0  # the switch is written after the reply
     while time.time() < deadline and be.orch().get("orchHost") != target:
         time.sleep(2.0)
     assert be.orch().get("orchHost") == target, f"the owner's switch did not apply: {results[:300]}"
-

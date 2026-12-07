@@ -151,47 +151,57 @@ def test_post_past_busy_retries_only_the_busy_answer_and_stops_at_its_budget():
         calls.append((url, data, timeout))
         return R(codes.pop(0))
 
-    r = post_past_busy(post, "u", {"a": 1}, clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+    tick = (lambda: now[0], lambda s: now.__setitem__(0, now[0] + s))
+    r = post_past_busy(post, "u", {"a": 1}, timer=tick)
     assert r.status_code == 200 and len(calls) == 3
     # Another error is returned at once, never retried.
     calls.clear()
     codes[:] = [400, 200]
-    assert post_past_busy(post, "u", {}, clock=lambda: now[0], sleep=lambda s: None).status_code == 400
+    assert post_past_busy(post, "u", {}, timer=(lambda: now[0], lambda s: None)).status_code == 400
     assert len(calls) == 1
     # Busy past the budget: the last busy answer comes back after about budget / pause tries.
     now[0] = 0.0
     calls.clear()
     codes[:] = [503] * 100
-    r = post_past_busy(post, "u", {}, budget=2.0, pause=0.5, clock=lambda: now[0],
-                       sleep=lambda s: now.__setitem__(0, now[0] + s))
+    r = post_past_busy(post, "u", {}, budget=2.0, timer=tick)
     assert r.status_code == 503 and len(calls) == 5
 
 
 def test_the_mock_answers_the_custom_verify_probe_and_serves_a_window():
     from mock_llm import MOCK_WINDOW, tool_probe_answer
 
-    probe = {"model": "mock-note-call", "tool_choice": "required",
-             "tools": [{"type": "function", "function": {"name": "probe_fn", "parameters": {"type": "object"}}}]}
+    probe = {
+        "model": "mock-note-call",
+        "tool_choice": "required",
+        "tools": [{"type": "function", "function": {"name": "probe_fn", "parameters": {"type": "object"}}}],
+    }
     calls = tool_probe_answer(probe)
     assert calls and calls[0]["function"]["name"] == "probe_fn"
     # A turn's request (tools offered, no required choice) is never taken for the probe.
     assert tool_probe_answer({"tools": probe["tools"] * 3}) is None
     assert tool_probe_answer({"tool_choice": "required", "tools": probe["tools"] * 2}) is None
-    assert MOCK_WINDOW >= 12000   # kCustomToolsMinWindow (lib/harness/include/nimbus/harness/plain/head_slot.h)
+    assert MOCK_WINDOW >= 12000  # kCustomToolsMinWindow (lib/harness/include/nimbus/harness/plain/head_slot.h)
 
 
 def test_the_mock_counts_only_this_turns_tool_results():
     from mock_llm import answered_this_turn, note_call_answer, scripted_call_answer
 
-    history = [{"role": "user", "content": "earlier"}, {"role": "assistant", "content": None},
-               {"role": "tool", "content": "saved, pinned"}, {"role": "assistant", "content": "Noted."}]
+    history = [
+        {"role": "user", "content": "earlier"},
+        {"role": "assistant", "content": None},
+        {"role": "tool", "content": "saved, pinned"},
+        {"role": "assistant", "content": "Noted."},
+    ]
     round1 = {"messages": history + [{"role": "user", "content": "please remember"}]}
-    round2 = {"messages": round1["messages"] + [{"role": "assistant", "content": None},
-                                                {"role": "tool", "content": "saved"}]}
+    round2 = {
+        "messages": round1["messages"] + [{"role": "assistant", "content": None}, {"role": "tool", "content": "saved"}]
+    }
     assert not answered_this_turn(round1) and answered_this_turn(round2)
-    assert note_call_answer(round1, {"op": "set", "key": "k"})[1]            # an earlier turn's result: call again
-    assert note_call_answer(round2, {"op": "set", "key": "k"})[1] is None    # this turn's result: the final reply
-    assert scripted_call_answer(round1, ("device_control", {"action": {}}))[1][0]["function"]["name"] == "device_control"
+    assert note_call_answer(round1, {"op": "set", "key": "k"})[1]  # an earlier turn's result: call again
+    assert note_call_answer(round2, {"op": "set", "key": "k"})[1] is None  # this turn's result: the final reply
+    assert (
+        scripted_call_answer(round1, ("device_control", {"action": {}}))[1][0]["function"]["name"] == "device_control"
+    )
     assert scripted_call_answer(round2, ("device_control", {}))[1] is None
 
 

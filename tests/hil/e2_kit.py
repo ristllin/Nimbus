@@ -150,16 +150,20 @@ class LegBoundExceeded(Exception):
     """The leg ran past its own bound: it fails here, and its fixtures still tear down."""
 
 
-def post_past_busy(post, url: str, data: dict, timeout: float = 20.0, budget: float = 15.0, pause: float = 0.5,
-                   clock=time.monotonic, sleep=time.sleep):
+BUSY_PAUSE_S = 0.5
+
+
+def post_past_busy(post, url: str, data: dict, timeout: float = 20.0, budget: float = 15.0, timer=None):
     """POST `data` to `url` through `post` (a requests-style session.post); while the answer is 503 (the card lock
-    was busy) post again every `pause` seconds for up to `budget` seconds. Returns the last response."""
+    was busy) post again every BUSY_PAUSE_S seconds for up to `budget` seconds. Returns the last response. `timer` is
+    (clock, sleep) for the host test; the real ones by default."""
+    clock, sleep = timer or (time.monotonic, time.sleep)
     deadline = clock() + budget
     while True:
         r = post(url, data=data, timeout=timeout)
         if r.status_code != 503 or clock() >= deadline:
             return r
-        sleep(pause)
+        sleep(BUSY_PAUSE_S)
 
 
 @contextlib.contextmanager

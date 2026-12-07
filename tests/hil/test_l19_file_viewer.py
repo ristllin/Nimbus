@@ -85,7 +85,10 @@ def _save(rig, name, text):
 
     if _ENGINE == "2":
         r = post_past_busy(
-            _S.post, _u(rig, "/api/test/astool"), {"chat": "web", "body": write_file_call(PROJECT, name, text)}, timeout=20
+            _S.post,
+            _u(rig, "/api/test/astool"),
+            {"chat": "web", "body": write_file_call(PROJECT, name, text)},
+            timeout=20,
         )
         assert r.status_code == 200, r.text
         return wrote(r.json())

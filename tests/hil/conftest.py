@@ -520,7 +520,7 @@ def _put_back(request, steps, device, session, ip, secrets) -> None:
     if not done:
         return
     line = f"{request.node.nodeid}: put back: {'; '.join(done)}"
-    if hasattr(request.node, "user_properties"):   # a module (BOARD_STATE_PER_MODULE) has none
+    if hasattr(request.node, "user_properties"):  # a module (BOARD_STATE_PER_MODULE) has none
         request.node.user_properties.append(("board_restored", line))
     log = os.environ.get("NIMBUS_BOARD_STATE_LOG")
     if log:
