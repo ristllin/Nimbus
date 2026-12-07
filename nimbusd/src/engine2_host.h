@@ -1310,7 +1310,9 @@ class Engine2Host {
   // testDeviceCaps): the device binding's photo caps (orchestrator_plain.cpp: in view 4 / 600,000 B, views 10 /
   // 600,000 B), so the rig runs the real engine loop at the device's capacity with a real head.
   plain::ViewCapacity viewCapacity() const {
-    if (o_.deviceCaps) return plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u};
+    if (o_.deviceCaps)   // the device's (orchestrator_plain.cpp), E2-Z68's wide views included
+      return plain::ViewCapacity{4,       600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u,
+                                 (uint16_t)nimbus::orch::kTurnImageMax, (uint32_t)nimbus::orch::kTurnImageBytes, 1500000u};
     return plain::ViewCapacity{(uint16_t)nimbus::orch::kTurnImageMax, 2500000u, (uint16_t)nimbus::orch::kTurnImageMax, 2500000u};
   }
 

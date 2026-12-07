@@ -175,6 +175,12 @@ struct ViewCapacity {
   uint32_t inViewBytes = 600000;    // tx::kInlinePhotoBytesInViewMax
   uint16_t count = 4;               // viewed photos a request carries
   uint32_t bytes = 600000;          // their stored bytes
+  // E2-Z68 (ruling 147 item 2): on a direct head that is not a floor head, the views of one request may carry up to
+  // the arrival turn's own limits less what is in view (arrivalCount photos, arrivalBytes stored bytes), and never
+  // more than viewsBytesMax stored bytes (the device's PSRAM bound). 0: the count and bytes above on every head.
+  uint16_t arrivalCount = 0;
+  uint32_t arrivalBytes = 0;
+  uint32_t viewsBytesMax = 0;
 };
 
 // E2-Z35 (ruling 138 item 3): a turn's view placements, in the engine's turn state, counted from ANSWERED requests:

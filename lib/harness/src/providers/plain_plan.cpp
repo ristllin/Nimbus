@@ -487,6 +487,7 @@ struct Builder {
   };
   std::vector<PhotoFact> facts;
   std::vector<std::string> viewUnread;   // picked views whose copy could not be read (their line says so)
+  bool turnPlacementsUsed = false;       // E2-Z68: this request's picks use the turn's last placements
   std::vector<std::string> viewNoMemory; // E2-Z45 item 9: picked views the host had no memory for in this request
   // E2-Z47 claim 16: the "attached above" lines of in-view photos (ref, its head, its line), and the refs fitRealBytes
   // shed after them: those lines are rewritten once the shedding is done.
@@ -845,8 +846,38 @@ size_t fixedBytes(const Builder& b) {
   return n;
 }
 
+// E2-Z68 (ruling 147 item 2): a direct head that is not a floor head takes views up to the arrival turn's own limits
+// less what is in view; a routed or floor head keeps the host's count and bytes (four and four on the device).
+bool wideViews(const Builder& b) {
+  return b.in.viewCap.arrivalBytes && b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap && !(b.in.head && b.in.head->routed) &&
+         !b.f.rules.realBytesMax;
+}
+// The photos and stored bytes in view this request carries (a floor head's earlier ones past four are not).
+void inViewCarried(const Builder& b, size_t& count, size_t& bytes) {
+  count = bytes = 0;
+  for (const std::string& r : b.f.photos) {
+    if (floorDrops(b, r)) continue;
+    ++count;
+    const Builder::PhotoFact* f = b.fact(r);
+    bytes += f ? f->bytes : 0;
+  }
+}
+size_t viewCountCap(const Builder& b) {
+  if (!wideViews(b)) return b.in.viewCap.count;
+  size_t count = 0, bytes = 0;
+  inViewCarried(b, count, bytes);
+  return b.in.viewCap.arrivalCount > count ? b.in.viewCap.arrivalCount - count : 0;
+}
+size_t viewBytesCap(const Builder& b) {
+  if (!wideViews(b)) return b.in.viewCap.bytes;
+  size_t count = 0, bytes = 0;
+  inViewCarried(b, count, bytes);
+  const size_t room = b.in.viewCap.arrivalBytes > bytes ? b.in.viewCap.arrivalBytes - bytes : 0;
+  return b.in.viewCap.viewsBytesMax ? std::min<size_t>(room, b.in.viewCap.viewsBytesMax) : room;
+}
+
 size_t viewPlaces(const Builder& b) {
-  size_t places = b.in.viewCap.count;
+  size_t places = viewCountCap(b);
   const size_t cap = b.f.rules.imagesMax;
   size_t carried = 0;   // the photos in view this request carries (a floor head's earlier ones past four are not)
   for (const std::string& r : b.f.photos) carried += !floorDrops(b, r);
@@ -910,7 +941,7 @@ bool viewCanPlace(const Builder& b, const std::string& ref) {
   const Status st = lineSize(b, ref, px);
   if (!st.ok()) return st.err == Err::Busy;
   const size_t realRoom = viewRealBytes(b);
-  return rowTakes(b.f.rules, 0, px) && px.len <= b.in.viewCap.bytes &&
+  return rowTakes(b.f.rules, 0, px) && px.len <= viewBytesCap(b) &&
          (realRoom == SIZE_MAX || base64Of(px.len) <= realRoom);
 }
 
@@ -952,7 +983,7 @@ char viewNoPlace(const Builder& b, const std::string& ref, size_t places, size_t
   if (!st.ok()) return st.err == Err::Busy ? 'm' : 'u';
   n = px.len;
   if (!(px.fileId.empty() ? px.len && imageMime(px.mime) : true) || !rowTakes(b.f.rules, 0, px)) return 'r';
-  if (n > b.in.viewCap.bytes || (realRoom != SIZE_MAX && base64Of(n) > realRoom)) return 'l';
+  if (n > viewBytesCap(b) || (realRoom != SIZE_MAX && base64Of(n) > realRoom)) return 'l';
   return places ? 0 : 'n';
 }
 
@@ -991,12 +1022,20 @@ void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, 
 
 // The places in order: the views not placed in this turn first, then the others; newest first within each.
 void placeViews(Builder& b, const std::vector<ViewCand>& cands, size_t places, size_t realRoom) {
-  size_t bytes = 0, real = 0;
+  size_t bytes = 0, real = 0, gained = 0;
+  const size_t bytesCap = viewBytesCap(b);
+  const TurnPhotos* tp = b.in.turnPhotos;
   for (int pass = 0; pass < 2; ++pass) {
     for (const ViewCand& c : cands) {
-      const bool fits = c.placedBefore == (pass == 1) && b.viewPick.size() < places && bytes + c.bytes <= b.in.viewCap.bytes &&
+      const bool fits = c.placedBefore == (pass == 1) && b.viewPick.size() < places && bytes + c.bytes <= bytesCap &&
                         (realRoom == SIZE_MAX || real + base64Of(c.bytes) <= realRoom);
       if (!fits) continue;
+      // E2-Z68: one request may place many views, so the turn's placements are bounded here too: a view that would
+      // gain a place (it held none in the last answered request) needs one left of the photo's 2 and the turn's 20.
+      const bool gains = tp && std::find(tp->placedLast.begin(), tp->placedLast.end(), c.ref) == tp->placedLast.end();
+      if (gains && (tp->placementsOf(c.ref) >= kPlacementsPerPhoto || tp->total + gained >= kPlacementsPerTurn)) continue;
+      gained += gains;
+      b.turnPlacementsUsed = tp && tp->total + gained >= kPlacementsPerTurn;
       bytes += c.bytes;
       real += base64Of(c.bytes);
       b.viewPick.emplace_back(c.ref, c.idx);
@@ -1067,7 +1106,8 @@ std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx
   if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end() && !floorDrops(b, ref))   // c: attached?
     return head + (std::find(b.refs.begin(), b.refs.end(), ref) != b.refs.end() ? R::kViewAbove : R::kViewPhotoUnread);
   if (everPlaced(b, ref)) return head + R::kViewEarlierStep;   // b
-  if (b.in.turnPhotos && b.in.turnPhotos->frozen) return head + R::kViewTurnFull;   // d: the turn's views are used up
+  if ((b.in.turnPhotos && b.in.turnPhotos->frozen) || b.turnPlacementsUsed)   // E2-Z68: no later view either
+    return head + R::kViewTurnFull;   // d: the turn's views are used up
   return head + R::kViewNotAttached + std::to_string(b.viewPick.size()) + R::kViewHolds + heldList(b) + R::kViewReplace;   // a
 }
 

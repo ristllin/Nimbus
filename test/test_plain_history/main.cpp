@@ -1409,6 +1409,7 @@ plain::ViewCapacity g_viewCap{4, 600000, 10, 600000};   // E2-Z35: the device's 
 // E2-Z35: a direct head whose row takes 8 images a request (the Mistral template; the rows that take 4, failsafe, GLM
 // and custom, take no images at all, so a view there is blind), with the host's in-view cap at 8.
 bool g_rowEight = false;
+bool g_inlineDirect = false;   // E2-Z68: a direct head's photos go as their bytes (no file ids), so the tests see pixels
 // E2-Z45: the 8-image row with the host's own caps (hosted: ten in view), not the in-view cap of 8. (The '*' rows
 // that take 4 images a request, openai and mistral among them, have no image input in the table: the route makes
 // the head blind there, so the seeing row with the smallest image count is the Mistral template's 8.)
@@ -1479,7 +1480,7 @@ void bindAlbum(Device& dev, bool fileRoute) {
     o.bytes = reinterpret_cast<const uint8_t*>(it->second.data());
     o.len = it->second.size();
     o.mime = "image/jpeg";
-    o.fileId = agent::providers::photoFileId("1001", nullptr, ref, nullptr, dp->ms);
+    if (!g_inlineDirect) o.fileId = agent::providers::photoFileId("1001", nullptr, ref, nullptr, dp->ms);
     return plain::Status::success();
   };
   bd.turnTool = [&dev](const plain::ToolCall& call, const plain::TurnCtx& t, plain::ToolOutput& out) {
@@ -2331,7 +2332,8 @@ std::string figures(const LoopRun& r, const char* name) {
 // Every run ends without the hard round guard, through the loop guard (the limit item, then a tool-free last round),
 // with no photo sent for a third view, and every photo the last request does not attach named as seen there.
 // The bytes bound: each request carries at most the host's in-view and view bytes (600,000 B each on the device).
-constexpr size_t kRequestPhotoBytesMax = 1200000;
+// E2-Z68: on a direct device head the views may carry 1,500,000 B beside the 600,000 B in view (old figure 1,200,000).
+size_t kRequestPhotoBytesMax = 1200000;
 void expectEnds(const LoopRun& r, const char* name, size_t maxRequests, bool seenCheck = true) {
   const std::string tag = figures(r, name);
   TEST_MESSAGE(tag.c_str());
@@ -2546,6 +2548,109 @@ static void test_e2z35_twelve_large_photos_keep_the_carried_bytes_under_the_cap(
   TEST_ASSERT_TRUE_MESSAGE(r.carriedPeak <= 3 * 450000, figures(r, "(vii)").c_str());
 }
 
+// ---- E2-Z68 (ruling 147 item 2): wide views on a direct device head --------------------------------------------------
+// The device's caps with E2-Z68's arrival limits (orchestrator_plain.cpp): in view 4 / 600,000 B; on a direct, non-floor
+// head views up to 10 photos and 2,097,152 B less what is in view, within 1,500,000 B.
+const plain::ViewCapacity kWideDevice{4, 600000, 10, 600000, 10, 2097152, 1500000};
+struct WideDevice {
+  plain::ViewCapacity keep = g_viewCap;
+  size_t keepMax = kRequestPhotoBytesMax;
+  WideDevice() {
+    g_viewCap = kWideDevice;
+    g_inlineDirect = true;
+    kRequestPhotoBytesMax = 600000 + 1500000;
+  }
+  ~WideDevice() {
+    g_viewCap = keep;
+    g_inlineDirect = false;
+    kRequestPhotoBytesMax = keepMax;
+  }
+};
+// Placements as the engine counts them: a photo a request's views carry that the request before did not.
+size_t placementsIn(const LoopRun& r) {
+  size_t n = 0;
+  for (size_t i = 0; i < r.viewSets.size(); ++i)
+    for (int p : r.viewSets[i]) n += i == 0 || !r.viewSets[i - 1].count(p);
+  return n;
+}
+// A run on wide views may end without the loop guard: the head has every photo and answers. It ends inside the
+// request bound, never by the hard round guard, with no request over the photo bytes and at most 20 placements.
+void expectEndsWide(const LoopRun& r, const char* name, size_t maxRequests) {
+  const std::string tag = figures(r, name);
+  TEST_MESSAGE(tag.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(r.hardGuard, (tag + ": the hard round guard").c_str());
+  TEST_ASSERT_TRUE_MESSAGE(r.requests <= maxRequests, tag.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(r.maxRequestPhotoBytes <= kRequestPhotoBytesMax, (tag + ": a request's photo bytes").c_str());
+  std::string sets;
+  for (const auto& v : r.viewSets) {
+    sets += " [";
+    for (int p : v) sets += std::to_string(p) + ",";
+    sets += "]";
+  }
+  TEST_ASSERT_TRUE_MESSAGE(placementsIn(r) <= plain::kPlacementsPerTurn,
+                           (tag + ": placements " + std::to_string(placementsIn(r)) + sets).c_str());
+  TEST_ASSERT_FALSE_MESSAGE(r.stateAInLast, (tag + ": the last request promises a later view").c_str());
+}
+size_t albumPixelsIn(const std::string& body) {
+  size_t n = 0;
+  for (int i = 0; i < 10; ++i) n += body.find(albumPixels(i)) != std::string::npos;
+  return n;
+}
+
+// A head that needs all ten (the album's turn 2) gets all ten in one request: four in view and six views.
+static void test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request() {
+  WideDevice wide;
+  g_albumBytes = 143000;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::ChatMessage album = albumMessage();
+  dev.model.push(sp::say("Ten jars."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
+  dev.model.push(sp::calls({viewCall(4, "v4"), viewCall(5, "v5"), viewCall(6, "v6"), viewCall(7, "v7"), viewCall(8, "v8"),
+                            viewCall(9, "v9")}));
+  dev.model.push(sp::say("Sunflower seeds and red lentils."));
+  TEST_ASSERT_TRUE(dev.say("which two go out of date first?").ok());
+  const std::string& r = dev.model.requests().back().body;
+  g_albumBytes = 6000;
+  TEST_ASSERT_EQUAL_MESSAGE(10, (int)albumPixelsIn(r), "not every photo in the request after the views");
+  TEST_ASSERT_EQUAL(10, (int)imageBlocks(r));
+  TEST_ASSERT_FALSE(has(r, "this request has room"));
+}
+// The greedy and cycling heads still end inside their bounds on the direct device head.
+static void test_e2z68_greedy_and_cycle_end_on_a_direct_device_head() {
+  WideDevice wide;
+  g_albumBytes = 150000;
+  LoopRun r = runNoNotes(Model::Greedy, false);
+  expectEndsWide(r, "(i) greedy, direct device head", 12);
+  expectAllSent(r, "(i) direct");
+  TEST_ASSERT_TRUE_MESSAGE(r.carriedPeak <= 600000 + 2 * 1500000, figures(r, "(i) direct").c_str());
+  g_albumBytes = 150000;
+  r = runNoNotes(Model::Cycle, false);
+  expectEndsWide(r, "(ii) cycle, direct device head", 12);
+  expectAllSent(r, "(ii) direct");
+}
+// Twenty stored photos and twelve 450 KB photos on the direct device head: the bounds of E2-Z35 hold; the carried
+// bytes stay under in view + two requests' views (600,000 + 2 x 1,500,000 B).
+static void test_e2z68_twenty_and_twelve_large_on_a_direct_device_head() {
+  WideDevice wide;
+  g_albumBytes = 150000, g_albumCount = 20;
+  LoopRun r = runNoNotes(Model::Greedy, false);
+  expectEndsWide(r, "(iii) greedy over 20, direct device head", 12);
+  g_albumBytes = 450000, g_albumCount = 12;
+  r = runNoNotes(Model::Greedy, false);
+  expectEndsWide(r, "(vii) twelve of 450 KB, direct device head", plain::kPlacementsPerTurn + 5);
+  TEST_ASSERT_TRUE_MESSAGE(r.carriedPeak <= 600000 + 2 * 1500000, figures(r, "(vii) direct").c_str());
+}
+static void test_e2z68_the_routed_floor_head_keeps_four_and_four() {
+  WideDevice wide;
+  kRequestPhotoBytesMax = 1200000;
+  g_albumBytes = 150000;
+  const LoopRun r = runNoNotes(Model::Greedy, true);
+  expectEnds(r, "(i) greedy, routed floor head, wide caps set", 12);
+  TEST_ASSERT_TRUE_MESSAGE(r.maxRequestPhotoBytes <= 8 * 150000, figures(r, "routed").c_str());
+}
+
 // E2-Z6 G38: an earlier-engine memory is changed from chat through memory.edit behind more (engine 1's handlers
 // behind the memoryEdit seam): delete and replace reach them with the id and text; a replace with no text, a
 // member and an unknown op are refused before any handler runs.
@@ -2674,6 +2779,10 @@ int main(int, char**) {
   RUN_TEST(test_e2z35_an_in_view_photo_viewed_every_round_ends_by_the_loop_guard);
   RUN_TEST(test_e2z35_greedy_on_a_four_image_row_with_four_in_view_ends_by_the_loop_guard);
   RUN_TEST(test_e2z35_twelve_large_photos_keep_the_carried_bytes_under_the_cap);
+  RUN_TEST(test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request);
+  RUN_TEST(test_e2z68_greedy_and_cycle_end_on_a_direct_device_head);
+  RUN_TEST(test_e2z68_twenty_and_twelve_large_on_a_direct_device_head);
+  RUN_TEST(test_e2z68_the_routed_floor_head_keeps_four_and_four);
   RUN_TEST(test_e2z35_a_full_row_gives_views_no_place_and_says_so);
   RUN_TEST(test_e2z45_an_in_view_photo_the_row_does_not_take_is_not_attached_above);
   RUN_TEST(test_e2z45_a_failing_view_every_round_ends_by_the_loop_guard);
