@@ -9,6 +9,7 @@ runner asks this module for its bytes, and the judge gets its `truth` line.
 from __future__ import annotations
 
 import io
+import os
 import random
 
 from PIL import Image, ImageDraw, ImageFont
@@ -147,6 +148,14 @@ PHOTOS = {
 
 
 def photo(name: str) -> bytes:
+    # E2-Z64: REFLOOP_ALBUM_DIR=<dir> takes jarN from <dir>/pN.jpg (the board's own 143 KB JPEGs, suite/board-13/album),
+    # so a run at the device's capacity carries the same bytes per photo as the board did.
+    album = os.environ.get("REFLOOP_ALBUM_DIR")
+    if album and name.startswith("jar") and name[3:].isdigit():
+        path = os.path.join(album, f"p{name[3:]}.jpg")
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                return f.read()
     return PHOTOS[name]["make"]()
 
 
