@@ -3976,7 +3976,8 @@ void setup() {
   // un-begun and reports invalid (desk-powered), so the glyph hides and the low-
   // battery sleep never fires on a board with no pack fitted.
   if (battMonOn())
-    g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense());
+    g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense(),
+                    agent::store::battRtop(), agent::store::battRbot());
   else
     Serial.println("power: battery monitoring off (opt-in) - no pack assumed");
   g_battModel.setCapacityMah(agent::store::battCapMah());
@@ -4114,7 +4115,8 @@ void setup() {
   wc.reconfigureBattery = [] {
 #if defined(NIMBUS_HAS_BATTERY_ADC) && !defined(NIMBUS_HAS_FUEL_GAUGE)
     if (battMonOn())
-      g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense());
+      g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense(),
+                    agent::store::battRtop(), agent::store::battRbot());
 #endif
     g_battModel.setCapacityMah(agent::store::battCapMah());
     applyBattChemConfig();   // chemistry + cells + custom SoC curve apply live

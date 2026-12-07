@@ -44,10 +44,15 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>             // TASKS? - task stack high-water map (CUM-448)
 #include "sfx/sfx_sync.h"              // sfxsync - sync status in STATUS
+#include "nimbus/power/power_monitor.h" // BATTPIN? - the held-fraction verdict (lane E2-Z69)
 #include "nimbus/power/power_policy.h" // SLEEPMV range/default derived per cell count (CUM-372)
 #include "nimbus/action_feedback.h"   // FEEDBACK? - outcome->cue mapping for ACTFB (CUM-309)
 #include <LittleFS.h>
 #include <esp_task_wdt.h>
+#include <driver/gpio.h>              // BATTPIN? - the battery pin with each pull (lane E2-Z69)
+#include <driver/rtc_io.h>
+#include <soc/io_mux_reg.h>
+#include <soc/rtc_io_reg.h>
 #include <solide/audio.h>
 #include <solide/leds.h>               // LEDSTATE - physical ring-layer diagnostic
 
@@ -719,6 +724,69 @@ void run() {
   Serial.flush();
 }
 }  // namespace heapwalk
+
+// BATTPIN? [n] [pin] (lane E2-Z69): the battery sense pin read n times (default 20) in each pull configuration, with
+// the pad's pull bits read back while the pull is set: plain, the digital pull-down, the RTC pad's pull-down, both,
+// both after a re-configuration of the ADC channel, the digital pull-up. min/avg/max mV each. No static buffer.
+void battPinProbe(String arg) {
+  arg.trim();
+  int n = 20, pin = 4;
+  if (arg.length()) {
+    const int sp = arg.indexOf(' ');
+    n = (sp < 0 ? arg : arg.substring(0, sp)).toInt();
+    if (sp > 0) pin = arg.substring(sp + 1).toInt();
+  }
+  if (n < 1) n = 1;
+  if (n > 200) n = 200;
+  const gpio_num_t g = gpio_num_t(pin);
+  auto pullBits = [&]() {
+    const uint32_t mux = REG_READ(IO_MUX_GPIO0_REG + 4 * pin);   // the S3's IO_MUX registers are 4 B apart
+    return int(((mux & FUN_PD) ? 1 : 0) | ((mux & FUN_PU) ? 2 : 0));
+  };
+  auto runOne = [&](const char* name, int mode) {
+    if (mode == 1 || mode == 3 || mode == 4) gpio_pulldown_en(g);
+    if (mode == 2 || mode == 3 || mode == 4) rtc_gpio_pulldown_en(g);
+    if (mode == 4) analogSetPinAttenuation(pin, ADC_11db);   // the core re-configures the channel
+    if (mode == 5) gpio_pullup_en(g);
+    delayMicroseconds(100);
+    const int bits = pullBits();
+    uint32_t mn = 0xFFFFFFFF, mx = 0, acc = 0;
+    for (int i = 0; i < n; i++) {
+      const uint32_t v = analogReadMilliVolts(pin);
+      acc += v;
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    }
+    gpio_pulldown_dis(g);
+    rtc_gpio_pulldown_dis(g);
+    gpio_pullup_dis(g);
+    Serial.printf("BATTPIN %s n=%d min=%lu avg=%lu max=%lu iomux_pd=%d iomux_pu=%d\n", name, n, (unsigned long)mn,
+                  (unsigned long)(acc / n), (unsigned long)mx, bits & 1, (bits >> 1) & 1);
+  };
+  // The firmware's own verdict on one open and one held reading (power::senseLineDivided, lane E2-Z69).
+  uint32_t open = 0, held = 0;
+  for (int i = 0; i < n; i++) open += analogReadMilliVolts(pin);
+  open /= uint32_t(n);
+  gpio_pulldown_en(g);
+  delayMicroseconds(100);
+  for (int i = 0; i < n; i++) held += analogReadMilliVolts(pin);
+  gpio_pulldown_dis(g);
+  held /= uint32_t(n);
+  const uint32_t rt = agent::store::battRtop(), rb = agent::store::battRbot();
+  Serial.printf("BATTPIN verdict open=%lu held=%lu permille=%lu min_permille=%lu divided=%d\n", (unsigned long)open,
+                (unsigned long)held, (unsigned long)(open ? held * 1000u / open : 0),
+                (unsigned long)nimbus::power::heldFractionMinPermille(rt, rb),
+                int(nimbus::power::senseLineDivided(open, held, rt, rb)));
+  runOne("plain", 0);
+  runOne("gpio_pd", 1);
+  runOne("rtc_pd", 2);
+  runOne("both_pd", 3);
+  runOne("both_pd_reconfig", 4);
+  runOne("gpio_pu", 5);
+  runOne("plain_after", 0);
+  Serial.printf("BATTPIN? done pin=%d\n", pin);
+  Serial.flush();
+}
 
 void parkTest(String arg) {
   arg.trim();
@@ -2924,6 +2992,10 @@ void dispatch(String line) {
   if (line == "LOGMS on" || line == "LOGMS off") {
     nimbus::linkTime::linkTimeLogMs = (line == "LOGMS on");
     Serial.printf("LOGMS %s now=%lu\n", nimbus::linkTime::linkTimeLogMs ? "on" : "off", (unsigned long)millis());
+    return;
+  }
+  if (line == "BATTPIN?" || line.startsWith("BATTPIN? ")) {   // lane E2-Z69: the battery pin with each pull
+    battPinProbe(line.length() > 8 ? line.substring(8) : String());
     return;
   }
   if (line == "CLOCK?" || line.startsWith("CLOCK ")) {

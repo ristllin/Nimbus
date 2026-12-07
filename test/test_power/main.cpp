@@ -727,6 +727,30 @@ static void test_classic_floating_pin_is_no_battery() {
   TEST_ASSERT_EQUAL_INT(0, t2EdgesOver(5430, 12, 30));      // never low, never asleep
 }
 
+// Lane E2-Z69, measured on the Nimbus Classic (BATTPIN?): GPIO4 is not floating. It reads 1,304 to 2,490 mV open,
+// 220 to 440 mV with the pad's pull-down on (0.177 of the open reading every time), and 2,820 to 3,117 mV with the
+// pull-up: a source behind about 220 kOhm (the divider's top resistor to a BAT+ net with no pack and no bottom
+// resistor), not a pin with nothing on it, and an unconnected pad of the same chip (GPIO5) reads 0 held low. So the
+// held reading alone cannot tell it from a fitted divider (440 mV is over 300). The fraction can: a fitted
+// 220k/100k divider (Thevenin 69 kOhm) holds 0.30 to 0.47 of the open node with a 30 to 60 kOhm pull-down; the top
+// resistor alone holds 0.12 to 0.21; nothing holds 0.
+static void test_e2z69_the_classic_top_resistor_only_is_no_battery() {
+  TEST_ASSERT_FALSE(senseLineDivided(2490, 440, 220000, 100000));   // the classic, the high level
+  TEST_ASSERT_FALSE(senseLineDivided(1304, 220, 220000, 100000));   // the classic, the low level
+  TEST_ASSERT_FALSE(senseLineDivided(2490, 0, 220000, 100000));     // nothing on the pin
+  // A fitted divider, every pack the window takes, either pull-down end: driven.
+  const uint32_t packs[] = {5000u, 6000u, 7400u, 8400u};
+  const uint32_t pulls[] = {kPullDownStrongOhm, 45000u, kPullDownWeakOhm};
+  for (uint32_t pack : packs) {
+    const uint32_t node = pack * 100u / 320u;
+    for (uint32_t pull : pulls) {
+      const uint32_t held = heldNodeMvFor(pack, 220000, 100000, pull);
+      TEST_ASSERT_TRUE_MESSAGE(senseLineDivided(node, held, 220000, 100000), "a fitted divider read as nothing");
+    }
+  }
+  TEST_ASSERT_TRUE(senseLineDivided(1000, kNotProbed, 220000, 100000));   // not probed: as before
+}
+
 static void test_real_pack_reads_and_sleeps_as_before() {
   // A fitted 220k/100k divider held by ~45k: about 0.4 of the node voltage.
   const uint32_t heldLow = 5800u * 100u / 320u * 45u / 114u;   // ~715 mV
@@ -777,6 +801,7 @@ int main() {
   RUN_TEST(test_probe_only_when_the_divider_can_tell);
   RUN_TEST(test_stored_model_evidence_needs_the_probe_era);
   RUN_TEST(test_classic_floating_pin_is_no_battery);
+  RUN_TEST(test_e2z69_the_classic_top_resistor_only_is_no_battery);
   RUN_TEST(test_real_pack_reads_and_sleeps_as_before);
   RUN_TEST(test_liion_percent_curve);
   RUN_TEST(test_board_battmon_defaults);

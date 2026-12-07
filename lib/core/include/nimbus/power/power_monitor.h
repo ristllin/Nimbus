@@ -110,6 +110,28 @@ inline bool probeTellsPackFromNothing(uint32_t rtopOhm, uint32_t rbotOhm, int ce
          heldNodeMvFor(lowPackMv, rtopOhm, rbotOhm, kPullDownWeakOhm) >= kSenseHeldMinMv;
 }
 
+// Lane E2-Z69: the held reading against the open one. Measured on the Nimbus Classic (no pack, no bottom
+// resistor): GPIO4 reads 1.3 to 2.5 V open and 0.177 of that with the pad's pull-down on, every time: a source
+// behind about 220 kOhm (the divider's top resistor to a BAT+ net with no pack), so the held reading (220 to
+// 440 mV) passes the 300 mV floor on its own. A fitted divider (Rtop over Rbot, Thevenin Rtop||Rbot) holds at least
+// Rpd / (Rpd + Rtop||Rbot) of the open node with the strongest pull-down; the top resistor alone holds at most
+// Rpd / (Rpd + Rtop) with the weakest. The reading counts when it is over the 300 mV floor AND its fraction is over
+// the midpoint of the two (stock 220k/100k: 304 and 214 per mille, so 259). A divider whose two cases overlap keeps
+// the floor alone. Pure fractions: the pack voltage cancels out.
+inline uint32_t heldFractionMinPermille(uint32_t rtopOhm, uint32_t rbotOhm) {
+  if (!rtopOhm || !rbotOhm) return 0;
+  const uint64_t rth = uint64_t(rtopOhm) * rbotOhm / (uint64_t(rtopOhm) + rbotOhm);
+  const uint64_t fitted = uint64_t(kPullDownStrongOhm) * 1000u / (kPullDownStrongOhm + rth);
+  const uint64_t topOnly = uint64_t(kPullDownWeakOhm) * 1000u / (kPullDownWeakOhm + uint64_t(rtopOhm));
+  return fitted > topOnly ? uint32_t((fitted + topOnly) / 2) : 0;
+}
+inline bool senseLineDivided(uint32_t nodeMv, uint32_t heldNodeMv, uint32_t rtopOhm, uint32_t rbotOhm) {
+  if (heldNodeMv == kNotProbed) return true;
+  if (!senseLineDriven(heldNodeMv)) return false;
+  const uint32_t minPermille = heldFractionMinPermille(rtopOhm, rbotOhm);
+  return !minPermille || uint64_t(heldNodeMv) * 1000u >= uint64_t(minPermille) * nodeMv;
+}
+
 // Rough per-cell Li-ion state-of-charge from a RESTING cell voltage (mV). Piecewise-
 // linear over the flat Li-ion/LiPo discharge curve (3.20-4.20 V); approximate under
 // load (voltage sags), so treat it as a coarse gauge, not a coulomb counter. Clamped

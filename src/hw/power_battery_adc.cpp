@@ -8,7 +8,9 @@
 namespace nimbus::hw {
 
 bool AdcBatteryMonitor::begin(int adcPin, int dividerX100, int cells, int vbusPin,
-                              bool probeSense) {
+                              bool probeSense, uint32_t rtopOhm, uint32_t rbotOhm) {
+  rtopOhm_ = rtopOhm;
+  rbotOhm_ = rbotOhm;
   adcPin_ = adcPin;
   sense_ = probeSense ? -1 : 2;
   dividerX100_ = dividerX100 > 0 ? dividerX100 : 320;
@@ -40,14 +42,17 @@ power::Sample AdcBatteryMonitor::sample() {
   // decision (power::dividerSample): a pin with nothing on it, or a reading no pack
   // gives, is an invalid Sample, which every consumer treats as desk power.
   const uint32_t held = sense_ == 2 ? power::kNotProbed : heldNodeMv();
-  const int8_t now = sense_ == 2 ? 2 : int8_t(power::senseLineDriven(held) ? 1 : 0);
+  // Lane E2-Z69: the held reading must also be the FRACTION of the open one that the configured divider gives
+  // (the classic's pin sits behind the divider's top resistor alone and held 440 mV, over the floor).
+  const bool divided = sense_ == 2 || power::senseLineDivided(nodeMv, held, rtopOhm_, rbotOhm_);
+  const int8_t now = sense_ == 2 ? 2 : int8_t(divided ? 1 : 0);
   if (now != sense_) {
-    Serial.printf("power: battery pin %d reads %u mV held low: %s\n", adcPin_, unsigned(held),
-                  now ? "a battery divider, readings used" : "nothing on it, no battery");
+    Serial.printf("power: battery pin %d reads %u mV held low of %u mV open: %s\n", adcPin_, unsigned(held),
+                  unsigned(nodeMv), now ? "a battery divider, readings used" : "nothing on it, no battery");
     sense_ = now;
   }
   const int vbus = vbusPin_ >= 0 ? (digitalRead(vbusPin_) == HIGH ? 1 : 0) : -1;
-  return power::dividerSample(packMv, held, cells_, vbus);
+  return power::dividerSample(packMv, divided ? held : 0, cells_, vbus);
 }
 
 // The pin read with the chip's pull-down on, AFTER the sample's reads so a divider's
@@ -60,7 +65,10 @@ uint32_t AdcBatteryMonitor::heldNodeMv() {
   if (rtc) rtc_gpio_pulldown_en(pin);
   gpio_pulldown_en(pin);
   delayMicroseconds(100);
-  const uint32_t mv = (analogReadMilliVolts(adcPin_) + analogReadMilliVolts(adcPin_)) / 2;
+  // The higher of two reads: a read the ADC lock refused returns 0 (esp32-hal-adc.c), which halved the old
+  // average (the classic logged 222 mV beside 444 mV).
+  const uint32_t a = analogReadMilliVolts(adcPin_), b = analogReadMilliVolts(adcPin_);
+  const uint32_t mv = a > b ? a : b;
   gpio_pulldown_dis(pin);
   if (rtc) rtc_gpio_pulldown_dis(pin);
   return mv;
