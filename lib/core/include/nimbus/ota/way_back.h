@@ -65,6 +65,14 @@ inline BackStep backStep(const BackAsk& a) {
   return a.needPower ? BackStep::NeedPower : BackStep::Install;   // E2-REP4: the forced install checks the battery too
 }
 
+// E2-Z65: the stable release has no image for this release type (type "" reads "not set").
+inline std::string noImageLine(const char* type) {
+  return "The stable release has no image for this device's release type (" +
+         std::string(type && *type ? type : "not set") +
+         "), so it can't go back over the air. Go back over USB instead: the web flasher installs the stable "
+         "release and sets the release type.";
+}
+
 // The owner's line for a step (Telegram copy: plain, no '"', names the next step).
 inline std::string backLine(BackStep s, const char* latest, const char* running, const char* type = "") {
   const std::string l = latest ? latest : "", r = running ? running : "";
@@ -89,10 +97,7 @@ inline std::string backLine(BackStep s, const char* latest, const char* running,
     case BackStep::NeedPower:
       return "The battery is too low to install " + l + ". Connect power, then send /update back yes again.";
     case BackStep::NoImage:
-      return "The stable release has no image for this device's release type (" +
-             std::string(type && *type ? type : "not set") +
-             "), so it can't go back over the air. Go back over USB instead: the web flasher installs the stable "
-             "release and sets the release type.";
+      return noImageLine(type);
   }
   return std::string();
 }
