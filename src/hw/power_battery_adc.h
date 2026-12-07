@@ -33,6 +33,8 @@ class AdcBatteryMonitor : public power::Monitor {
   // so an open sense line (reads ~0) is distinguishable from a low pack (~7000)
   // over HTTP even though both return an invalid Sample. Diagnostics only.
   uint16_t lastRawPackMv() const override { return lastRawPackMv_; }
+  // The last probe found nothing on the pin: no pack on this board (lane E2-Z66).
+  bool senseNotDriven() const { return sense_ == 0; }
 
  private:
   int      adcPin_ = -1;

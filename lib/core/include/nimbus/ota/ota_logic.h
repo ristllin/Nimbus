@@ -293,7 +293,9 @@ bool autoInstallAllowed(const IdleSnapshot& s);
 // The battery sense pin was proven to have nothing on it (lane E2-Z66): there is no
 // pack to protect, and the board runs on external power. A driven pin keeps its gate.
 inline void noPackOnSensePin(IdleSnapshot& s, bool senseNotDriven) {
-  (void)s; (void)senseNotDriven;
+  if (!senseNotDriven) return;
+  s.battMonEnabled = false;
+  s.onExternalPower = true;
 }
 
 // --- definitive check result ------------------------------------------------

@@ -511,6 +511,12 @@ static power::Manager g_power(
     power::PolicyConfig{NIMBUS_BATT_T1_PCT, NIMBUS_BATT_T2_PCT,
                         NIMBUS_BATT_HYST_PCT, NIMBUS_VBUS_DEBOUNCE_MS});
 static uint32_t g_lastPowerTick = 0;
+// What the web task reads for health and /api/state: the main task's last sample.
+class LastSampleMonitor : public power::Monitor {
+ public:
+  power::Sample sample() override { return g_power.last(); }
+  uint16_t lastRawPackMv() const override { return g_monitor->lastRawPackMv(); }
+};
 
 // Battery analytics: turns the raw Sample stream into time-to-empty + health +
 // a self-improving discharge rate (nimbus::power::BatteryModel, host-tested).
@@ -552,8 +558,13 @@ static uint8_t  battCells()  { if (uint8_t o = agent::store::battCellsOvr()) ret
 static int      battAdcPin() { return solide::board().batt.sense >= 0 ? int(solide::board().batt.sense) : int(NIMBUS_BATT_SENSE_PIN); }
 static uint16_t battDivX100() { return nimbus::effectiveBattDivX100(agent::store::battDividerX100()); }
 // The hand-built board's divider is an add-on (a board may have none): each reading
-// checks that something drives the pin (lane E2-Z66). A fixed onboard divider skips it.
-static bool     battProbeSense() { return !nimbus::boardHasFixedDivider(); }
+// checks that something drives the pin (lane E2-Z66), when the configured resistors let
+// the check tell a low pack from nothing. A fixed onboard divider skips it.
+static bool     battProbeSense() {
+  return !nimbus::boardHasFixedDivider() &&
+         nimbus::power::probeTellsPackFromNothing(agent::store::battRtop(),
+                                                  agent::store::battRbot(), battCells());
+}
 // Battery monitoring on/off. A hand-built board (Solide S3) ships WITH a pack, so
 // monitoring defaults ON; an all-in-one desk board (Freenove CYD) treats a battery as
 // an add-on, so it defaults OFF (opt-in) - otherwise the floating ADC reads "empty"
@@ -562,6 +573,14 @@ static bool     battProbeSense() { return !nimbus::boardHasFixedDivider(); }
 // epd.sck>=0 e-ink proxy that would silently flip if the deprecated epd pins were
 // cleaned out of the board table (CUM-202).
 static bool battMonOn() { return agent::store::battMon(nimbus::battMonDefaultForThisBoard()); }
+// The last probe found nothing on the battery pin: no pack on this board.
+static bool battSenseNotDriven() {
+#if defined(NIMBUS_HAS_BATTERY_ADC) && !defined(NIMBUS_HAS_FUEL_GAUGE)
+  return battMonOn() && g_battAdc.senseNotDriven();
+#else
+  return false;
+#endif
+}
 // BATTMODEL-CHURN: the battery model is saved at most hourly, and only for a completed
 // discharge segment or an anchor that moved by a real step (nimbus/store/write_pacing.h);
 // an owner action (calibrate, reset) saves at once. Seeded from the stored model.
@@ -595,9 +614,11 @@ static void loadBattModel() {
   String csv = agent::store::batteryModelState();
   if (!csv.length()) return;
   nimbus::power::BatteryModelState st;
-  // "learnedRate,segments,baselineMs,health[,fullAnchorCellMv[,baselineRuntimeSec]]"
+  // "learnedRate,segments,baselineMs,health[,fullAnchorCellMv[,baselineRuntimeSec[,probeEra]]]"
   // - the trailing fields are optional for forward-compat with older blobs (anchor
-  // landed with top-end calibration; runtime baseline with battery-measurement).
+  // landed with top-end calibration; runtime baseline with battery-measurement;
+  // probeEra with lane E2-Z66: 1 = saved after a valid reading this boot, so on a board
+  // whose pin is probed the model was learned from a driven pin).
   int a = csv.indexOf(','), b = csv.indexOf(',', a + 1), c = csv.indexOf(',', b + 1);
   if (a < 0 || b < 0 || c < 0) return;
   int d = csv.indexOf(',', c + 1);
@@ -608,7 +629,9 @@ static void loadBattModel() {
   st.healthPct = (uint8_t)csv.substring(c + 1, d < 0 ? csv.length() : d).toInt();
   if (d >= 0)
     st.fullAnchorCellMv = (uint16_t)csv.substring(d + 1, e < 0 ? csv.length() : e).toInt();
-  if (e >= 0) st.baselineRuntimeSec = (uint32_t)csv.substring(e + 1).toInt();
+  const int f = e < 0 ? -1 : csv.indexOf(',', e + 1);
+  if (e >= 0) st.baselineRuntimeSec = (uint32_t)csv.substring(e + 1, f < 0 ? csv.length() : f).toInt();
+  const bool probeEra = f >= 0 && csv.substring(f + 1).toInt() == 1;
   g_battModel.load(st);
   g_battSave.seed(st.segments, st.fullAnchorCellMv);
   // Durable pack evidence for the open-sense claim (battery_sense.h): a persisted
@@ -618,10 +641,11 @@ static void loadBattModel() {
   // invalid streak after such history is reported as the fault it is; a unit with
   // no such history keeps the honest "no gauge (desk-powered)" row. baselineRuntimeSec
   // is deliberately NOT evidence - the drain-campaign tooling can seed it.
-  // Not on a board whose pin is checked for a divider (lane E2-Z66): there a floating
-  // pin trained the model before the check existed (the classic stored 54 segments
-  // with no pack), so only this boot's driven readings are evidence.
-  if (!battProbeSense() && (st.fullAnchorCellMv != 0 || st.segments != 0))
+  // On a board whose pin is checked for a divider (lane E2-Z66) only a model learned
+  // since the check exists counts: a floating pin trained the classic's model (54
+  // segments with no pack, saved without probeEra).
+  if (nimbus::power::storedModelIsEvidence(battProbeSense(), probeEra,
+                                           st.segments, st.fullAnchorCellMv))
     g_senseMissing.seedEverSawValid();
 }
 // The save itself goes through the store's reserve admission (battModel is telemetry:
@@ -633,9 +657,11 @@ static void saveBattModel(bool ownerAction = true) {
   const uint32_t now = millis();
   if (!g_battSave.due(st.segments, st.fullAnchorCellMv, now, ownerAction)) return;
   char buf[88];
-  snprintf(buf, sizeof buf, "%.3f,%u,%lu,%u,%u,%lu", st.learnedRatePctPerHr,
+  // probeEra (E2-Z66): a valid reading this boot (or a model that already counted).
+  snprintf(buf, sizeof buf, "%.3f,%u,%lu,%u,%u,%lu,%u", st.learnedRatePctPerHr,
            (unsigned)st.segments, (unsigned long)st.baselineBandMs, (unsigned)st.healthPct,
-           (unsigned)st.fullAnchorCellMv, (unsigned long)st.baselineRuntimeSec);
+           (unsigned)st.fullAnchorCellMv, (unsigned long)st.baselineRuntimeSec,
+           g_senseMissing.everSawValid() ? 1u : 0u);
   const bool landed = agent::store::setBatteryModelState(String(buf));
   g_battSave.noteSave(st.segments, st.fullAnchorCellMv, landed, now);
 }
@@ -3540,6 +3566,7 @@ static bool otaIdleSnapshot(nimbus::ota::IdleSnapshot& s) {
   s.battMonEnabled = battMonOn();
   s.battPct = g_battEstimate.percent;
   s.healthPct = g_battEstimate.healthPct;
+  nimbus::ota::noPackOnSensePin(s, battSenseNotDriven());   // E2-Z66: no pack to protect
   s.internalFreeB = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   return true;
 }
@@ -4054,7 +4081,9 @@ void setup() {
   net::WebConfig wc;
   wc.config      = &g_cfg;
   wc.selector    = &g_selector;
-  wc.power       = g_monitor;  // NullMonitor (invalid) hides the battery header
+  // The web reads the main task's last sample: only the main task reads the battery pin
+  // (its probe switches the pin's pull-down). Heap, once: no static memory (E2-Z66).
+  wc.power       = new LastSampleMonitor();  // invalid hides the battery header
   wc.batteryEstimate = [] { return g_battEstimate; };   // analytics snapshot for /api/state
   // Owner-asserted full calibration (POST /api/battcal), applied on THIS main task
   // by loopWeb() - same path as the TEST-only BATTCAL console cmd. Anchors 100% to

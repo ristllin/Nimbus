@@ -80,7 +80,8 @@ inline bool plausibleLiIonPackMv(uint32_t packMv, int cells) {
 // own pull-down (about 45 kOhm) switched on: a floating pin falls to about 0, while
 // a fitted 220k/100k divider on any pack of 5.0 V or more still reads 600 mV or more
 // (the pull-down against the divider's 69 kOhm). kNotProbed skips the check (a board
-// with a fixed onboard divider of unknown resistance takes the reading as before).
+// with a fixed onboard divider of unknown resistance, or an owner-set divider too high in
+// impedance for the threshold, probeTellsPackFromNothing, takes the reading as before).
 constexpr uint32_t kSenseHeldMinMv = 300;
 constexpr uint32_t kNotProbed = 0xFFFFFFFFu;
 inline bool senseLineDriven(uint32_t heldNodeMv) {
@@ -103,8 +104,10 @@ inline uint32_t heldNodeMvFor(uint32_t packMv, uint32_t rtopOhm, uint32_t rbotOh
 constexpr uint32_t kPullDownStrongOhm = 30000;
 constexpr uint32_t kPullDownWeakOhm = 60000;
 inline bool probeTellsPackFromNothing(uint32_t rtopOhm, uint32_t rbotOhm, int cells) {
-  (void)rtopOhm; (void)rbotOhm; (void)cells;
-  return true;
+  if (cells <= 0) return false;
+  const uint32_t lowPackMv = 2500u * uint32_t(cells);
+  return heldNodeMvFor(lowPackMv, rtopOhm, rbotOhm, kPullDownStrongOhm) >= kSenseHeldMinMv &&
+         heldNodeMvFor(lowPackMv, rtopOhm, rbotOhm, kPullDownWeakOhm) >= kSenseHeldMinMv;
 }
 
 // Rough per-cell Li-ion state-of-charge from a RESTING cell voltage (mV). Piecewise-
