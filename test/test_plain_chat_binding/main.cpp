@@ -115,8 +115,10 @@ class Card : public tx::CardOps {
   }
   bool isDir(const std::string& p) override { return dirs.count(p) > 0; }
   bool mkdir(const std::string& p) override { return bus() && dirs.insert(p).second; }
+  std::string refuseWith;   // E2-Z63: refuse only a line holding this text (a refusal of that line alone)
   size_t append(const std::string& p, const char* d, size_t n) override {
     if (!bus()) return 0;
+    if (!refuseWith.empty() && std::string(d, n).find(refuseWith) != std::string::npos) return 0;
     if (appendsLeft == 0) return 0;
     if (appendsLeft > 0) --appendsLeft;
     files[p].append(d, n);
@@ -4624,7 +4626,24 @@ static void test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_l
 }
 
 // The card, held-turn and restart cases (lanes E2-Z27 to E2-Z63).
+// E2-Z63 round two (claim 4): storage refuses item A, then refuses only A again and takes B: the log gives A up (a hole on
+// storage: never written, and gone at the next restart). The owner's line for that state says so; "kept in memory
+// until stored" is shown only while the items are still held.
+static void test_e2z63_r2_items_given_up_get_their_own_true_line() {
+  Device dev;
+  boot_with_one_turn(dev);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.card.refuseWith = "ALDER-99";   // only the person's line of this turn is refused, every time
+  dev.model.push(sp::say("Noted."));
+  TEST_ASSERT_TRUE(dev.say("the code is ALDER-99").ok());
+  const uint32_t lost = dev.binding->engine()->heldItems();
+  (void)lost;
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::texts::device_notes::kStorageLostLine));
+  TEST_ASSERT_EQUAL(0, sentWith(dev.sent, plain::texts::device_notes::kStorageLine));
+}
+
 static void runCardAndRestartTests() {
+  RUN_TEST(test_e2z63_r2_items_given_up_get_their_own_true_line);
   RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
   RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
   RUN_TEST(test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason);

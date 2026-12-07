@@ -2465,8 +2465,9 @@ class TurnRun {
   void closingFacts() {
     if (t_.cause.empty()) t_.cause = "stopped";
     if (t_.storeFailed) refusedLine();
-    else if (t_.storageLineDue && !c_.unloaded && turnUnstored())
-      setStatus(StatusLine::StorageState, texts::device_notes::kStorageLine);
+    else if (t_.storageLineDue && !c_.unloaded && turnUnstored())   // E2-Z63: given up this turn, or still held
+      setStatus(StatusLine::StorageState, d_.log->lostCount() != t_.lostAtOpen ? texts::device_notes::kStorageLostLine
+                                                                               : texts::device_notes::kStorageLine);
     if (t_.sawOutside) event("change:outside");
     if (t_.sawMeta) event("change:thinking");   // closed-turn thinking is not replayed (ruling 13)
     if (t_.longArgs) event("change:long-args");   // its long arguments show as stubs from now (RB-H81)

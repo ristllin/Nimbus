@@ -337,11 +337,15 @@ inline constexpr char kCompactNoClock[] = "The summary waits until the clock is 
 inline constexpr char kLimitReached[] = "[device] limit reached (";
 inline constexpr char kLimitReachedEnd[] = "): no tool runs now; say what is done and what is left.";
 // Storage refused an item: the model is told once per episode, the owner once.
-inline constexpr char kNotStored[] =
-    "[device] storage refused part of this conversation: it is kept in memory until the device restarts.";
+// E2-Z63 round two (PC-0567): the held step stores the held items when storage takes them again, so "until the device
+// restarts" was not the case; given-up items get the gap the log names (tx/log.h).
+inline constexpr char kNotStored[] = "[device] storage refused part of this conversation: it is kept in memory until stored.";
 // E2-Z63 (PC-0565): kept in memory until stored: the held step stores the items when storage takes them again (board
 // thirteen: "until the device restarts" was read while the card answered and stored them 25 s later).
 inline constexpr char kStorageLine[] = "Storage refused part of this conversation; it is kept in memory until stored.";
+// E2-Z63 round two (PC-0566): items storage gave up this turn (refused again while a later line was taken): never written,
+// so they are not stored and leave memory with the next restart (or a reload).
+inline constexpr char kStorageLostLine[] = "Storage refused part of this conversation; that part was not stored.";
 // The device's memory refused this turn (an allocation, or the conversation's own memory):
 // what was already stored stays, nothing more of the turn is kept.
 inline constexpr char kNoMemory[] = "The device ran out of memory for this turn and stopped. Send the message again.";

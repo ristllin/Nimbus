@@ -2098,3 +2098,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z63
 - prd: section 5 (storage, the held items), ruling 145 item 2, rulings 112, 115, 116, AGENTS.md rule 9
 - why: board session thirteen (suite/board-13/RESULT.md, Part R2 try 5): the first turn of the boot after a lost-turn restart ended with "Storage refused part of this conversation; it is kept until the device restarts." while the card was open, and the poll task stored the four held items 25 s later ("e2: 4 held item(s) of web stored, 0 still held"). The held step (E2-BFIX1, the poll task every 5 s, and every turn's start) stores held items as soon as storage takes them again, and a restart before that gives the restart line at the next boot (E2-Z58), so "until the device restarts" was never the case. kStorageLine now reads "Storage refused part of this conversation; it is kept in memory until stored." (80 -> 77 B), true in every state the line is shown in (a turn whose items storage refused while the conversation was loaded). The model-facing kNotStored is not changed in this lane. 2,161 of the 2,240 B ceiling. Red scenario: test_plain_chat_binding test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later (red at 203de847e: the line names a restart while the held step stores the items).
+
+### PC-0566: the owner's line for items storage gave up says that part was not stored (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2161 -> 2229
+- sha8: 936a03af -> 4957c1fc
+- lane: E2-Z63
+- prd: section 5 (storage, the held items), ruling 145 item 2, rulings 112, 115, 116, AGENTS.md rule 9
+- why: review of lane E2-Z63 (analysis-2026-11-29/review-z63-result.json, claim 4): the turn's storage line was one text for two states. The log gives held items up (tx/log.h lostCount) when storage refuses the oldest held line again and takes a later one, or when the arena no longer has them: they are never written (a hole on storage, named by the gap note) and are not stored later. "It is kept in memory until stored" (PC-0565) was false for them. closingFacts now picks by state: given up this turn (lostCount moved since the turn opened) gets kStorageLostLine "Storage refused part of this conversation; that part was not stored." (68 B); still held gets kStorageLine. 2,229 of the 2,240 B ceiling. Red scenario: test_plain_chat_binding test_e2z63_r2_items_given_up_get_their_own_true_line (storage refuses only the person's line, every time: the given-up line, not the held one).
+
+### PC-0567: the model's not-stored note says the items are kept in memory until stored (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2229 -> 2216
+- sha8: 4957c1fc -> a658ef69
+- lane: E2-Z63
+- prd: section 5 (storage, the held items), ruling 145 item 2, AGENTS.md rule 9
+- why: review of lane E2-Z63 (claim 5): kNotStored, the gap note the model reads when storage starts refusing (and stored once storage is back), said "kept in memory until the device restarts", untrue for the same reason as the owner's line (the held step stores held items when storage takes them; board thirteen R2 try 5 stored them 25 s later), and it told the model something other than the owner's line. It now reads "[device] storage refused part of this conversation: it is kept in memory until stored." (99 -> 86 B), the same wording as kStorageLine; items the log gives up later are a gap on storage the note already names. 2,216 of the 2,240 B ceiling. Red scenario: as PC-0565 (test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later), whose held items are stored by the held step.
