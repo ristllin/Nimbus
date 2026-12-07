@@ -3052,7 +3052,9 @@ static void test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_
                                      "    if (!s_reportTurn.load(std::memory_order_relaxed)) telegram::turnTyping(chat);\n"
                                      "    (void)telegram::turnAckQueued();"),
                            "Telegram chats renew typing (a person's turn) and peek, the web chat does neither (G55)");
-  TEST_ASSERT_TRUE(has(orch, "void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {\n  if (localChat(chatId)) return;"));
+  // Lane E2-Z72: every chat's pace is set first (the web chat's too); the progress hooks stay Telegram's only.
+  TEST_ASSERT_TRUE(has(orch, "void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {\n"));
+  TEST_ASSERT_TRUE(has(orch, "  d.pace = [] { vTaskDelay(1); };\n  if (localChat(chatId)) return;"));
 }
 
 // The custom endpoint (design section 3.3): a LAN base is plain HTTP on its port; without a verified tool
