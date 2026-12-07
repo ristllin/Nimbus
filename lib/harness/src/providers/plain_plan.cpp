@@ -583,7 +583,7 @@ bool photoLine(const Builder& b, const tx::Item& u, const tx::Part& p, bool abse
   const std::string& note = p.note.empty() ? p.cap : p.note;
   if (!absent && u.turn != b.in.turn->turn && (b.seenAtOpen(u.turn, p.ref) || b.sentEver(p.ref))) {
     stub = "[photo " + p.ref + (placed.empty() ? "" : " " + placed) + ": " + (note.empty() ? "" : note + "; ") +
-           texts::tool_results::kSeen;
+           texts::tool_results::kSeenInTurn + texts::tool_results::kNotAttachedNow;
     if (b.in.bound.view) stub += std::string(tx::kPhotoViewOpen) + p.ref.substr(1) + tx::kPhotoViewClose;
     stub += "]";
     return true;
@@ -1060,7 +1060,9 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
     // record is whole (a turn the boot closed, or one from before E2-Z35, says nothing of its views: seen, as then).
     const bool never = !b.sentEver(ref) && std::find(b.sentWhole.begin(), b.sentWhole.end(), it.turn) != b.sentWhole.end();
     line = never ? head + texts::tool_results::kViewNeverSent
-                 : head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeen;
+                 : head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeenInTurn;
+    // E2-Z64: a closed turn's view result names the way back (the head read "not attached" there as a failed tool).
+    if (b.in.bound.view) line += std::string(tx::kPhotoViewOpen) + ref.substr(1) + tx::kPhotoViewClose;
   }
   const std::string head = open ? aboveHead(line) : std::string();
   p.src = Src::Line;

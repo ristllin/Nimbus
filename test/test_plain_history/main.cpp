@@ -933,7 +933,9 @@ static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result(
   TEST_ASSERT_TRUE(dev.say("thanks").ok());
   const std::string next = dev.model.requests().back().body;
   TEST_ASSERT_EQUAL_MESSAGE((int)withView, (int)images(next), "a closed turn's view result carries no pixels");
-  TEST_ASSERT_TRUE_MESSAGE(has(next, "photo p0123456789abcdef 1 of 1 Tue 17 Nov 2026 12:02: seen in its turn; not attached now\""), next.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(next, "photo p0123456789abcdef 1 of 1 Tue 17 Nov 2026 12:02: seen in its turn; view id=p0123456789abcdef "
+                                      "shows it again\""),
+                           next.c_str());
   TEST_ASSERT_FALSE(has(next, ": shown here"));
   // Over E2-FIX4's byte cap the view result in its own open turn is the photo's line too, no pixels.
   big.assign(700000, 0);
@@ -1798,6 +1800,48 @@ static void test_e2z45_the_owners_own_words_about_image_look_are_sent_as_stored(
   TEST_ASSERT_TRUE_MESSAGE(has(r, a) && has(r, b), r.c_str());
 }
 
+// E2-Z64: a head that looks for one photo among ten at the device's capacity (four in view, 600,000 B of views),
+// after an earlier turn viewed some of them. The scripted head reads its history as the board's head did: a view
+// result that says the photo is "not attached" means the view does not bring it, and it stops; a line that names
+// "view id=<ref>" is a way to it. It must reach the photo's pixels within two requests of the turn.
+static void test_e2z64_a_head_finds_one_photo_among_ten_at_the_devices_capacity() {
+  g_albumBytes = 143000;   // the board's photos (suite/board-13/album): four fill 600,000 B
+  Device dev(true);
+  bindAlbum(dev, false);
+  plain::ChatMessage album = albumMessage();
+  dev.model.push(sp::say("Ten jars."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
+  dev.model.push(sp::calls({viewCall(4, "v4"), viewCall(5, "v5"), viewCall(6, "v6"), viewCall(7, "v7"), viewCall(8, "v8"),
+                            viewCall(9, "v9")}));
+  dev.model.push(sp::say("Read."));
+  TEST_ASSERT_TRUE(dev.say("which two go out of date first?").ok());
+  dev.model.push(sp::say("1,440."));
+  TEST_ASSERT_TRUE(dev.say("how many minutes in a day?").ok());
+  const size_t before = dev.model.requests().size();
+  int found = -1;
+  bool gaveUp = false;
+  const std::string ref = albumRef(6);   // "7 of 10"
+  dev.model.respondWith([&](const sp::Recorded& rec, size_t index) {
+    if (rec.body.find(albumPixels(6)) != std::string::npos) {
+      found = (int)(index - before);
+      return sp::say("Jar 7 is pearl barley.");
+    }
+    const size_t closed = rec.body.find("\"content\":\"photo " + ref + " 7 of 10 ");
+    if (closed != std::string::npos && rec.body.substr(closed, 200).find("not attached") != std::string::npos) {
+      gaveUp = true;   // its own earlier view of the photo reads as failed: the board's head stopped here
+      return sp::say("I can't read jar 7 from the image here; could you resend it?");
+    }
+    if (has(rec.body, "view id=" + ref)) return sp::calls({sp::Call{"view", "{\"id\":\"" + ref + "\"}", "f7"}});
+    gaveUp = true;
+    return sp::say("I can't find jar 7.");
+  });
+  TEST_ASSERT_TRUE(dev.say("look at jar 7 again: what is in it?").ok());
+  g_albumBytes = 6000;
+  TEST_ASSERT_FALSE_MESSAGE(gaveUp, dev.model.requests().back().body.substr(0, 4000).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(found >= 0 && found < 2, std::to_string(found).c_str());
+}
+
 // Item 5: a cut answer is an answered request: the album it carried reads as seen in the next turn.
 static void test_e2z45_a_cut_answer_still_records_what_it_carried() {
   Device dev(true);
@@ -1923,7 +1967,10 @@ static void test_e2z35_photos_sent_in_their_turn_read_as_seen_later() {
     TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(i) + " " + std::to_string(i + 1) + " of 10 "), "the view result's line");
   const std::string seen8 = "photo " + albumRef(7) + " 8 of 10 ";
   const size_t v = r.find("\"content\":\"" + seen8);
-  TEST_ASSERT_TRUE_MESSAGE(v != std::string::npos && has(r.substr(v, 120), ": seen in its turn; not attached now\""), r.c_str());
+  // E2-Z64: a closed turn's view result reads seen with the way back, never "not attached" (read as a failed tool).
+  TEST_ASSERT_TRUE_MESSAGE(v != std::string::npos &&
+                               has(r.substr(v, 160), ": seen in its turn; view id=" + albumRef(7) + " shows it again\""),
+                           r.c_str());
   TEST_ASSERT_FALSE(has(r, "not attached to this request"));
   TEST_ASSERT_FALSE(has(r, ": shown here"));
 }
@@ -2425,6 +2472,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z47_a_migrated_label_with_a_sent_time_names_view);
   RUN_TEST(test_e2z47_a_refused_view_in_a_turn_with_no_photos_in_view_is_never_seen);
   RUN_TEST(test_e2z47_an_in_view_photo_short_of_memory_reads_the_memory_line);
+  RUN_TEST(test_e2z64_a_head_finds_one_photo_among_ten_at_the_devices_capacity);
   RUN_TEST(test_e2z45_a_photo_with_no_stored_size_is_not_read_to_learn_it);
   RUN_TEST(test_e2z45_a_chats_uploads_never_evict_another_chats_ids);
   RUN_TEST(test_e2z45_the_owners_own_words_about_image_look_are_sent_as_stored);
