@@ -272,8 +272,17 @@ ACTIVE_LOG = "nimbus.log"
 PREVIOUS_LOG = "nimbus.log.1"
 # A busy answer (503: internal memory short, e.g. right after a crash boot while the
 # TLS sessions come up) is the device protecting itself, not an empty log: retried.
-ERRLOG_BUSY_BUDGET_S = 45.0
-ERRLOG_RETRY_S = 3.0
+# Lane E2-Z67b: after a crash boot the device serves again once Wi-Fi has rejoined. No document or test states a
+# bound for that (docs/wifi-resilience.md bounds only the clock sync, 60 s); measured on the classic (E2-Z67,
+# 7 Dec 2026): READY 5.5 s after PANIC abort, /api/state at 21.4 s, /api/errlog 200 at 22.2 s. The old 45 s budget
+# failed four legs of five anyway: each try waited 15 s for a connection, so one try begun just before the station
+# came back used up most of the budget. Now a try gives up connecting after ERRLOG_CONNECT_S and the next one
+# follows ERRLOG_RETRY_S later, and the budget is 60 s from the first try: a 22 s serve passes with more than 30 s
+# to spare (test_l39_crash_forensics_host.py holds it).
+ERRLOG_BUSY_BUDGET_S = 60.0
+ERRLOG_RETRY_S = 2.0
+ERRLOG_CONNECT_S = 4.0
+ERRLOG_READ_S = 15.0
 
 
 def starts_mid_boot(text: str) -> bool:
@@ -333,7 +342,10 @@ def _errlog_file(net, ip: str, name: str = ACTIVE_LOG) -> str:
     status (it used to read as "no boot record")."""
     path = "/api/errlog" if name == ACTIVE_LOG else f"/api/errlog?file={name}"
     resp, err = poll_until(
-        lambda: net.get(path, ip=ip, timeout=15.0), lambda r: r.status_code != 503, ERRLOG_BUSY_BUDGET_S, ERRLOG_RETRY_S
+        lambda: net.get(path, ip=ip, timeout=(ERRLOG_CONNECT_S, ERRLOG_READ_S)),
+        lambda r: r.status_code != 503,
+        ERRLOG_BUSY_BUDGET_S,
+        ERRLOG_RETRY_S,
     )
     assert resp is not None, f"GET {path}: no answer ({err!r})"
     if name != ACTIVE_LOG and resp.status_code == 404:

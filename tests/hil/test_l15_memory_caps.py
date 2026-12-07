@@ -82,8 +82,8 @@ def _vec_stats(ip, tok):
 
 E1_STORES = (
     "engine-1 store: this row fills and reads engine 1's vector store, episodic ring or ev:compact rows; "
-    "engine 2 keeps memory as notes and its conversation in mem/tx (its version: "
-    "test_e2_degraded_compaction_states_its_outcome)"
+    "engine 2 keeps memory as notes and its conversation in mem/tx (rebuild/PRD.md section 2, the transcript; "
+    "section 9, /mem/vectors.bin read-only behind search) (its version: test_e2_degraded_compaction_states_its_outcome)"
 )
 
 

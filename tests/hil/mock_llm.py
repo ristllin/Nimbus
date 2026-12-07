@@ -172,6 +172,28 @@ DEVICE_CUST_TIMEOUT_S = 30.0
 BADJSON_BODY = b'{"choices":[{"message":{"content":"trunc'
 
 
+# Lane E2-Z67b (L18 on engine 2): one scripted call of engine 2's note tool, then a final reply. The test sets
+# MockLLMServer.note_call to the call's arguments before the person's message; engine 2 keeps memory as notes
+# (lib/core/src/orch_notes.cpp), and a note a person's own message asks for runs (Origin::Attended).
+NOTE_CALL_MODEL = "mock-note-call"
+NOTE_FINAL = "Noted."
+
+
+def note_call_answer(req: dict, args: Optional[dict]) -> "tuple[str, Optional[list]]":
+    """(content, tool_calls) of the note-call scenario: round 1 calls `note` with `args`; a request that already
+    carries a tool result (round 2), or one with no args set, gets the final reply."""
+    has_result = any(m.get("role") == "tool" for m in req.get("messages", []) or [])
+    if args is None or has_result:
+        return NOTE_FINAL, None
+    call = {"id": "call_note_1", "type": "function", "function": {"name": "note", "arguments": json.dumps(args)}}
+    return "", [call]
+
+
+def offered_tools(req: dict) -> List[str]:
+    """The tool names a chat-completions request offers."""
+    return [str((t.get("function") or {}).get("name", "")) for t in req.get("tools", []) or []]
+
+
 @dataclass
 class RecordedRequest:
     """One request as the device actually sent it (headers lowercased)."""
@@ -356,6 +378,11 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(200, self._completion(model, self._final_content(req, TOOLLOOP_FINAL)))
             return
 
+        if model == NOTE_CALL_MODEL:
+            content, calls = note_call_answer(req, owner.note_call)
+            self._send_json(200, self._completion(model, content, tool_calls=calls))
+            return
+
         if model in CLAIM_TURNS:
             rf = req.get("response_format") or {}
             turn = CLAIM_TURNS[model]
@@ -408,6 +435,7 @@ class MockLLMServer:
         self.slow_delay_s = float(os.environ.get("NIMBUS_MOCK_SLOW_S", str(DEVICE_CUST_TIMEOUT_S + 5.0)))
         self.hold_s = float(os.environ.get("NIMBUS_MOCK_HOLD_S", str(DEVICE_CUST_TIMEOUT_S - 5.0)))
         self.dump_path = dump_path
+        self.note_call: Optional[dict] = None  # NOTE_CALL_MODEL's note arguments (lane E2-Z67b)
 
     # -- lifecycle -------------------------------------------------------------
     @property

@@ -353,6 +353,10 @@ def test_state_answers_while_a_tool_holds_the_card(device, net):
 
 @pytest.mark.hil
 @pytest.mark.net
+@pytest.mark.engine1_only(
+    "reproduces the reset of the v4.6.0 test image only (NIMBUS_L68_BEFORE=1); v4.6.0 predates engine 2 (the "
+    "engine-2 images start at the v5.x engine-2 envs, rebuild/PRD.md section 9), so no engine-2 image is a before-fix image"
+)
 def test_before_fix_image_resets_on_the_web_task(device, net):
     """Run only against the v4.6.0 test image (NIMBUS_L68_BEFORE=1)."""
     from test_l39_crash_forensics import NoCrash, _await_crash_reboot, _boot_n, _lan_ip

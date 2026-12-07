@@ -281,7 +281,8 @@ def _episode(device, net, squeeze: bool, first: bool = False) -> str:
 
 E1_HISTORY = (
     "engine-1 history and wordings: reads the reply from engine 1's episodic history (session serial) and "
-    "grades engine 1's memory-gate lines; engine 2's version is test_e2_starvation_never_panics_and_ends_readably"
+    "grades engine 1's memory-gate lines; engine 2's conversation is its transcript in /mem/tx (rebuild/PRD.md "
+    "section 2); engine 2's version is test_e2_starvation_never_panics_and_ends_readably"
 )
 
 

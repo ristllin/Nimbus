@@ -181,6 +181,10 @@ def test_a_member_or_guest_cannot_move_the_main_model(rbac_head, chat):
     assert be.orch().get("orchHost") == "custom", "a member moved the owner's main model"
 
 
+# Lane E2-Z67b item 4: its own bound. In run A this leg held its part past the part's bound and the fixture's
+# teardown never ran (the head left on the mock, two synthetic tenants left). The routine's wait (240 s) and the
+# log wait (90 s) are 330 s; 420 s leaves room for the fixture's calls.
+@pytest.mark.leg_bound(420)
 def test_a_routine_cannot_move_the_main_model(rbac_head):
     be, _target, _model = rbac_head
     be.wait_idle()

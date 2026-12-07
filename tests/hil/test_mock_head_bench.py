@@ -36,6 +36,7 @@ import time
 
 import pytest
 
+from e2_kit import turn_log_calls
 from mock_llm import CLAIM_TURNS, mock_llm  # noqa: F401  (mock_llm is a fixture)
 from test_l12_mock_llm import _opost, custom_backend  # noqa: F401  (fixture + helper)
 
@@ -228,6 +229,15 @@ def test_c1_a_queued_memory_write_delivers_the_reply_as_written(mock_head):
         _drain_then_forget(be, strict=passed)
 
 
+# Lane E2-Z67b: the scratchpad is engine 1's store; engine 2 exports /data/scratchpad.bin once and reads it no more
+# (rebuild/PRD.md section 9), and its /api/mem/scratchpad answers 410 ("The scratchpad is the earlier engine's only").
+E2_NO_SCRATCHPAD = (
+    "the scratchpad route and FAULT scratch_fail are engine 1's: engine 2 exports /data/scratchpad.bin once and no "
+    "longer reads it (rebuild/PRD.md section 9; the route answers 410)"
+)
+
+
+@pytest.mark.engine1_only(E2_NO_SCRATCHPAD)
 def test_c2_scratchpad_note_follows_the_flash_file(mock_head):
     be = mock_head
     _scratch_fault(be.device, False)  # skips on a build without the verb
@@ -253,6 +263,7 @@ def test_c2_scratchpad_note_follows_the_flash_file(mock_head):
     _scratch(be, "clear", tier="short")
 
 
+@pytest.mark.engine1_only(E2_NO_SCRATCHPAD + "; the engine-2 form is test_c3_c4_e2_a_durability_reply_is_delivered_as_written")
 def test_c3_c4_a_durability_reply_is_delivered_as_written(mock_head):
     be = mock_head
     _scratch_fault(be.device, False)  # skips on a build without the verb
@@ -281,11 +292,38 @@ def test_c3_c4_a_durability_reply_is_delivered_as_written(mock_head):
     _scratch(be, "clear", tier="short")
 
 
+@pytest.mark.engine2_only
+def test_c3_c4_e2_a_durability_reply_is_delivered_as_written(mock_head):
+    """C3a and C4 on engine 2 (lane E2-Z67b): a reply that claims durability is delivered as the model wrote it,
+    one reply, with nothing appended, at a full NVS and again with room. The scratchpad steps (the 507 route, the
+    flash fault) are engine 1's store (E2_NO_SCRATCHPAD); on engine 2 the mock's reply is plain text (the custom
+    head is not asked for the orch_turn JSON) and the device has no claim check to append anything."""
+    be = mock_head
+    model, ask = "mock-claim-durable", "put the bench note in your notes"
+    want = CLAIM_TURNS[model]["reply"]
+    be.set_model(model)  # a config save: before the fill (at a full NVS it answers 507)
+    _fill_nvs(be.device)
+    try:
+        reply = _turn(be, model, ask, switch=False)
+        assert reply == want and _plain(reply), f"a full NVS changed the reply: {reply!r}"
+    finally:
+        _free_nvs(be.device)
+    reply = _turn(be, model, ask, switch=False)
+    assert reply == want and _plain(reply), reply
+    assert _tailed(be) == 0
+
+
 # ---- lane S2 legs: device.log (CUM-646) and the lost trace sidecar (L19-24) ----
 
 # The model for the two live-model legs (variant B and L19-24); tokens are never
 # printed and the usage line lands in the device's own ledger.
 LIVE_MODEL = os.environ.get("NIMBUS_LAB_MODEL", "claude-haiku-5-5")
+# The live model's provider (lane E2-Z67b: the engine-2 bench's head is OpenAI; set NIMBUS_LAB_HOST=openai and
+# NIMBUS_LAB_MODEL to its model there rather than needing an Anthropic key).
+LIVE_HOST = os.environ.get("NIMBUS_LAB_HOST", "anthropic")
+# Engine 2 binds the device log under its registry name device.log, spelled device_log for the model
+# (src/agent/tools_plain_device.h:199, declaration lib/harness/include/nimbus/harness/plain/texts.h:246).
+DEVICE_LOG_NAMES = ("device.log", "device_log")
 # device.log's tool row mark when the sidecar write failed (L19-24).
 LOST_SIDECAR = "full text not kept: low memory"
 
@@ -335,10 +373,15 @@ def test_b2_device_log_cost_and_the_locked_chunks(custom_backend):  # noqa: F811
     )
 
 
+_LAST_TRACE = {"text": ""}
+
+
 def _turn_on_real_model(be, text: str, timeout: float = 120.0) -> str:
-    """One head turn on the LIVE model (NIMBUS_LAB_MODEL), the reply it delivered."""
-    r = _opost(be.net, be.ip, be.tok, {"orchHost": "anthropic", "convReset": "1", "orchModel": LIVE_MODEL})
-    assert r.status_code == 200, f"orchHost=anthropic -> {r.status_code}"
+    """One head turn on the LIVE model (NIMBUS_LAB_HOST / NIMBUS_LAB_MODEL), the reply it delivered. The turn log
+    of engine 2 (GET /api/trace, src/net/web_engine2.cpp:78) is kept in _LAST_TRACE before the head is put back."""
+    r = _opost(be.net, be.ip, be.tok, {"orchHost": LIVE_HOST, "convReset": "1", "orchModel": LIVE_MODEL})
+    assert r.status_code == 200, f"orchHost={LIVE_HOST} -> {r.status_code}"
+    _LAST_TRACE["text"] = ""
     before = _replies(be)
     try:
         try:
@@ -349,7 +392,10 @@ def _turn_on_real_model(be, text: str, timeout: float = 120.0) -> str:
         while time.time() < end and not new_replies(before, _replies(be)):
             time.sleep(2.0)
         time.sleep(SETTLE_S)
-        return the_one_reply(new_replies(before, _replies(be)), LIVE_MODEL)
+        got = the_one_reply(new_replies(before, _replies(be)), LIVE_MODEL)
+        trace = be.net.get("/api/trace", ip=be.ip, timeout=30.0)
+        _LAST_TRACE["text"] = trace.text if trace.status_code == 200 else ""
+        return got
     finally:
         _opost(be.net, be.ip, be.tok, {"orchHost": "custom", "convReset": "1"})
 
@@ -392,9 +438,12 @@ def test_l1b_a_failed_turn_is_diagnosed_from_the_device_log(custom_backend):  # 
         "Something failed on your last turn. CALL the device.log tool (scan_kb 64, lines 60) now and tell me exactly what the matter was.",
     )
     rows = _tool_rows(be)
-    assert any(r.startswith("device.log(") or r.startswith("device_log(") for r in rows), (
-        "the head never read the device log"
+    # Engine 1 writes a tool row per call into the chat's history; engine 2 keeps calls in its transcript, shown
+    # by the turn log (lane E2-Z67b: plain_surface.cpp itemLine "q<n> c <name> ..."), never in the history rows.
+    read = any(r.startswith("device.log(") or r.startswith("device_log(") for r in rows) or bool(
+        turn_log_calls(_LAST_TRACE["text"], DEVICE_LOG_NAMES)
     )
+    assert read, f"the head never read the device log (turn log: {_LAST_TRACE['text'][:600]!r})"
     low = reply.lower()
     for bad in ("your phone", "your app", "your connection", "reinstall", "restart the app"):
         assert bad not in low, f"the reply blames the owner's device: {bad!r}"
@@ -406,6 +455,11 @@ def test_l1b_a_failed_turn_is_diagnosed_from_the_device_log(custom_backend):  # 
             assert "provider" in row.lower(), f"a guessed cause was stored: {row[:120]!r}"
 
 
+@pytest.mark.engine1_only(
+    "the trace sidecar and its lost-sidecar mark are engine 1's turn trace (CUM-676); engine 2 keeps a tool's "
+    "whole result as a transcript item, a large one as bulk in /mem/tx/<chat>/b/<turn>.txb (rebuild/PRD.md "
+    "section 2), and its result ring seam answers 501 (src/net/webui.cpp:4314-4318)"
+)
 def test_l24_a_lost_trace_sidecar_marks_the_row(custom_backend):  # noqa: F811 (the imported fixture)
     """L19-24 (CUM-676): under internal-heap starvation (FAULT sram_ballast to
     about 16 KB free) a clipped tool result cannot park its full text; the trace

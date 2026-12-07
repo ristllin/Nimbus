@@ -28,12 +28,35 @@ import uuid
 
 import pytest
 
+from e2_kit import write_file_call
 from webrig import ip_tok_or_skip, make_session, require_orchestrator
 
 pytestmark = [pytest.mark.hil, pytest.mark.net]
 
 # The shared header-authed session for this tier, built by the ``rig`` fixture.
 _S = None
+# The image's engine ("1" or "2"), set by the ``rig`` fixture: it picks how a file is written.
+_ENGINE = "1"
+
+# Lane E2-Z67b: why the memory legs below are engine 1's. Engine 2 keeps memory as notes, per person
+# (lib/core/src/orch_notes.cpp); a note this seam asks for is held for the owner, because no person's message
+# started it (orch_notes.cpp:523, kKeptUnattended), so these legs could never store on engine 2 and filled
+# tenant 918001's approval list instead. The earlier engine's vectors are read-only on engine 2
+# (rebuild/PRD.md section 9, "/mem/vectors.bin ... read-only behind search(scope=memories)"). Their engine-2 form,
+# with notes written from each tenant's own message: test_l18_notes_e2.py.
+E2_NOTES = (
+    "engine 2 keeps memory as per-person notes and holds a note this seam asks for (no person's message started "
+    "it); the earlier engine's vector store is read-only there (rebuild/PRD.md section 9); the engine-2 form is "
+    "test_l18_notes_e2.py"
+)
+
+
+def _write(rig, chat, project, name, text):
+    """Write one file as `chat`. Engine 1: artifact.save. Engine 2: write_file (src/agent/file_tools_device.cpp:43)
+    through the same /api/test/astool seam (src/net/webui.cpp:4291-4301), which runs it as principalForRole(chat)."""
+    if _ENGINE != "2":
+        return _call(rig, chat, "artifact.save", {"project": project, "name": name, "text": text})
+    return _rpc_body(rig, chat, write_file_call(project, name, text, replace=True))
 
 # Three synthetic principals. ALICE and BOB are ordinary users who must never see
 # each other; CARLA is a guest (tightest quotas, no sharing, no pins).
@@ -55,6 +78,12 @@ def _rpc(rig, chat, method, params=None, _id=1):
     body = json.dumps({"jsonrpc": "2.0", "id": _id, "method": method, "params": params or {}})
     r = _S.post(_u(rig, "/api/test/astool"), data={"chat": chat, "body": body}, timeout=20)
     assert r.status_code == 200, f"{method} as {chat}: HTTP {r.status_code} {r.text}"
+    return r.json()
+
+
+def _rpc_body(rig, chat, body):
+    r = _S.post(_u(rig, "/api/test/astool"), data={"chat": chat, "body": body}, timeout=20)
+    assert r.status_code == 200, f"astool as {chat}: HTTP {r.status_code} {r.text}"
     return r.json()
 
 
@@ -203,8 +232,9 @@ def _set_role(rig, chat, role):
 
 
 @pytest.fixture(scope="module")
-def rig():
-    global _S
+def rig(engine):
+    global _S, _ENGINE
+    _ENGINE = engine
     ip, tok = ip_tok_or_skip("L18")
     _S = make_session(tok)
     handle = (ip, tok)
@@ -252,6 +282,7 @@ def cast(rig):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.engine1_only(E2_NOTES)
 def test_vector_memory_is_not_readable_across_tenants(cast):
     """Alice's memory must not surface in Bob's or a guest's search.
 
@@ -279,6 +310,7 @@ def test_vector_memory_is_not_readable_across_tenants(cast):
         assert marker not in loose, f"LEAK: {who} retrieved Alice's memory by description"
 
 
+@pytest.mark.engine1_only(E2_NOTES)
 def test_memory_update_and_delete_cannot_reach_another_tenant(cast):
     """Writes are namespaced; so must be mutations addressed by raw id."""
     secret, marker = _store_secret(cast, ALICE)
@@ -301,6 +333,7 @@ def test_memory_update_and_delete_cannot_reach_another_tenant(cast):
     assert "OVERWRITTEN-BY-BOB" not in still
 
 
+@pytest.mark.engine1_only(E2_NOTES)
 def test_revoked_tenant_loses_reads_not_just_writes(cast):
     """Revocation that stops writing but keeps reading is not revocation."""
     secret, marker = _store_secret(cast, ALICE)
@@ -348,7 +381,7 @@ def test_files_are_private_until_explicitly_shared(cast):
     proj = "l18"
     name = f"note-{uuid.uuid4().hex[:8]}.txt"
     marker = f"MARLIN-{uuid.uuid4().hex[:10].upper()}"
-    saved = _text(_call(cast, ALICE, "artifact.save", {"project": proj, "name": name, "text": f"contents {marker}"}))
+    saved = _text(_write(cast, ALICE, proj, name, f"contents {marker}"))
     if "sd" in saved.lower() and "error" in saved.lower():
         pytest.skip("no SD card - the artifact store is unavailable on this board")
     assert "isError\": true" not in saved.replace(" ", "") or "true" not in saved, saved
@@ -373,14 +406,14 @@ def test_files_are_private_until_explicitly_shared(cast):
 
     # ...but must NOT be able to overwrite it. Shared means readable, never a
     # write grant - otherwise one tenant could rewrite what everyone else reads.
-    over = _text(_call(cast, BOB, "artifact.save", {"project": proj, "name": name, "text": "BOB-OVERWROTE-THIS"}))
+    over = _text(_write(cast, BOB, proj, name, "BOB-OVERWROTE-THIS"))
     assert "isError" in over and "true" in over.lower(), f"LEAK: a shared file was writable by another tenant: {over}"
     back = _text(_call(cast, ALICE, "files.stat", {"project": proj, "name": name}))
     assert "BOB-OVERWROTE" not in back, "Alice's shared file was overwritten by Bob"
 
     # A guest may not share at all (no shareOwn permission).
     gname = f"guest-{uuid.uuid4().hex[:8]}.txt"
-    _call(cast, CARLA, "artifact.save", {"project": proj, "name": gname, "text": "guest file"})
+    _write(cast, CARLA, proj, gname, "guest file")
     gs = _text(_call(cast, CARLA, "files.share", {"project": proj, "name": gname, "share": True}))
     assert "isError" in gs and "true" in gs.lower(), f"a guest was allowed to share: {gs}"
 
@@ -389,7 +422,7 @@ def test_a_shared_file_cannot_be_unshared_by_someone_else(cast):
     """Only the owner controls a file's sharing - not every reader of it."""
     proj = "l18"
     name = f"own-{uuid.uuid4().hex[:8]}.txt"
-    saved = _text(_call(cast, ALICE, "artifact.save", {"project": proj, "name": name, "text": "alice owns this"}))
+    saved = _text(_write(cast, ALICE, proj, name, "alice owns this"))
     if "sd" in saved.lower() and "error" in saved.lower():
         pytest.skip("no SD card - the artifact store is unavailable on this board")
     _call(cast, ALICE, "files.share", {"project": proj, "name": name, "share": True})
@@ -423,6 +456,7 @@ def test_non_admins_cannot_manage_people(cast):
         assert "error" in quota.lower() or "only an admin" in quota.lower(), f"{chat} raised its own quota"
 
 
+@pytest.mark.engine1_only(E2_NOTES)
 def test_the_prompt_itself_carries_no_other_tenants_data(cast):
     """The last line of defence: what actually reaches the model.
 
