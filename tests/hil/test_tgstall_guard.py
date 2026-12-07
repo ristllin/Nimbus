@@ -88,7 +88,11 @@ def _tgstall_status(device) -> str:
 @pytest.mark.hil
 @pytest.mark.net
 @pytest.mark.parametrize(
-    "kind", (pytest.param("spin", marks=pytest.mark.leg_bound(LEG_BOUND_S)), pytest.param("block", marks=pytest.mark.leg_bound(LEG_BOUND_S)))
+    "kind",
+    (
+        pytest.param("spin", marks=pytest.mark.leg_bound(LEG_BOUND_S)),
+        pytest.param("block", marks=pytest.mark.leg_bound(LEG_BOUND_S)),
+    ),
 )
 def test_silent_poll_task_restarts_and_says_why(device, net, kind):
     _require_tgstall_verb(device)

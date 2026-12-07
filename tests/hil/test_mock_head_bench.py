@@ -263,7 +263,9 @@ def test_c2_scratchpad_note_follows_the_flash_file(mock_head):
     _scratch(be, "clear", tier="short")
 
 
-@pytest.mark.engine1_only(E2_NO_SCRATCHPAD + "; the engine-2 form is test_c3_c4_e2_a_durability_reply_is_delivered_as_written")
+@pytest.mark.engine1_only(
+    E2_NO_SCRATCHPAD + "; the engine-2 form is test_c3_c4_e2_a_durability_reply_is_delivered_as_written"
+)
 def test_c3_c4_a_durability_reply_is_delivered_as_written(mock_head):
     be = mock_head
     _scratch_fault(be.device, False)  # skips on a build without the verb
@@ -413,6 +415,15 @@ def _tool_rows(be, text: str = "", limit: int = 50) -> list:
     return [str(e.get("text", "")) for e in rows]
 
 
+def _read_the_log(rows: list) -> bool:
+    """Did the last turn call the device log? Engine 1 writes a tool row per call into the chat's history; engine 2
+    keeps calls in its transcript, shown by the turn log (lane E2-Z67b: plain_surface.cpp itemLine "q<n> c <name>"),
+    never in the history rows."""
+    if any(r.startswith("device.log(") or r.startswith("device_log(") for r in rows):
+        return True
+    return bool(turn_log_calls(_LAST_TRACE["text"], DEVICE_LOG_NAMES))
+
+
 def test_l1b_a_failed_turn_is_diagnosed_from_the_device_log(custom_backend):  # noqa: F811 (the imported fixture)
     """L1 variant B (CUM-646): the head has the device_log tool, so a failure
     that belongs to no turn is diagnosed from the durable log, not guessed. The
@@ -438,12 +449,7 @@ def test_l1b_a_failed_turn_is_diagnosed_from_the_device_log(custom_backend):  # 
         "Something failed on your last turn. CALL the device.log tool (scan_kb 64, lines 60) now and tell me exactly what the matter was.",
     )
     rows = _tool_rows(be)
-    # Engine 1 writes a tool row per call into the chat's history; engine 2 keeps calls in its transcript, shown
-    # by the turn log (lane E2-Z67b: plain_surface.cpp itemLine "q<n> c <name> ..."), never in the history rows.
-    read = any(r.startswith("device.log(") or r.startswith("device_log(") for r in rows) or bool(
-        turn_log_calls(_LAST_TRACE["text"], DEVICE_LOG_NAMES)
-    )
-    assert read, f"the head never read the device log (turn log: {_LAST_TRACE['text'][:600]!r})"
+    assert _read_the_log(rows), f"the head never read the device log (turn log: {_LAST_TRACE['text'][:600]!r})"
     low = reply.lower()
     for bad in ("your phone", "your app", "your connection", "reinstall", "restart the app"):
         assert bad not in low, f"the reply blames the owner's device: {bad!r}"

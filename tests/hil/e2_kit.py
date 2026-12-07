@@ -35,7 +35,9 @@ def write_file_call(project: str, name: str, content: str, replace: bool = True)
     args = {"path": f"{project}/{name}", "content": content}
     if replace:
         args["if_exists"] = "replace"
-    return json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "write_file", "arguments": args}})
+    return json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "write_file", "arguments": args}}
+    )
 
 
 def tool_result(resp: dict) -> Tuple[bool, str]:

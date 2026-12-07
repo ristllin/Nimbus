@@ -67,7 +67,10 @@ def _bodies(reqs: list) -> str:
 
 def _tool_results(reqs: list) -> str:
     return "\n".join(
-        json.dumps(m.get("content")) for r in reqs for m in r.messages if isinstance(m, dict) and m.get("role") == "tool"
+        json.dumps(m.get("content"))
+        for r in reqs
+        for m in r.messages
+        if isinstance(m, dict) and m.get("role") == "tool"
     )
 
 
@@ -100,7 +103,9 @@ def test_e2_a_note_reaches_only_its_own_tenants_requests(notes_head):
     be, key, secret = notes_head
     reqs = _turn(be, ALICE, "please remember my locker code", {"op": "set", "key": key, "value": secret, "pin": True})
     assert reqs, "Alice's message never reached the head"
-    assert "note" in offered_tools(reqs[0].json or {}), f"the head was offered no note tool: {offered_tools(reqs[0].json or {})}"
+    assert "note" in offered_tools(reqs[0].json or {}), (
+        f"the head was offered no note tool: {offered_tools(reqs[0].json or {})}"
+    )
     assert "saved" in _tool_results(reqs), f"Alice's note was not saved: {_tool_results(reqs)[:300]}"
     mine = _turn(be, ALICE, "hello again", None)
     assert secret in _bodies(mine), "Alice's pinned note is not in her own next request: the negatives would be vacuous"

@@ -338,9 +338,15 @@ def test_2_e2_every_entry_refuses_and_nothing_is_sent(board):
     spent0 = _spend(device)["state"]["spentCents"]
     r = _S.post(f"http://{_IP}/api/chat", data={"text": "hello"}, timeout=10)
     assert r.status_code == 409 and "spend_ceiling" in r.text, f"{r.status_code} {r.text[:200]}"
-    floor = max((str(m.get("id") or "") for m in _S.get(
-        f"http://{_IP}/api/mem/episodic", params={"session": "serial", "limit": 50}, timeout=15
-    ).json().get("messages", [])), default="")
+    floor = max(
+        (
+            str(m.get("id") or "")
+            for m in _S.get(f"http://{_IP}/api/mem/episodic", params={"session": "serial", "limit": 50}, timeout=15)
+            .json()
+            .get("messages", [])
+        ),
+        default="",
+    )
     sched = json.dumps({"kind": "once", "in_seconds": 120})
     with LogFollower(_S, _IP) as log:
         device.drain(quiet=0.3)

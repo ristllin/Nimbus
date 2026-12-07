@@ -69,7 +69,9 @@ def _save_file(rig, chat, project, name, text):
     kNoCard)."""
     if _ENGINE != "2":
         return _call(rig, chat, "artifact.save", {"project": project, "name": name, "text": text})
-    r = _S.post(_u(rig, "/api/test/astool"), data={"chat": chat, "body": write_file_call(project, name, text)}, timeout=25)
+    r = _S.post(
+        _u(rig, "/api/test/astool"), data={"chat": chat, "body": write_file_call(project, name, text)}, timeout=25
+    )
     assert r.status_code == 200, r.text
     return json.dumps(r.json())
 

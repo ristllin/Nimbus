@@ -84,7 +84,9 @@ def _save(rig, name, text):
     import json
 
     if _ENGINE == "2":
-        r = _S.post(_u(rig, "/api/test/astool"), data={"chat": "web", "body": write_file_call(PROJECT, name, text)}, timeout=20)
+        r = _S.post(
+            _u(rig, "/api/test/astool"), data={"chat": "web", "body": write_file_call(PROJECT, name, text)}, timeout=20
+        )
         assert r.status_code == 200, r.text
         return wrote(r.json())
     body = json.dumps(

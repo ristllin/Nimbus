@@ -377,7 +377,9 @@ def test_the_crash_boot_budget_passes_a_measured_serve_with_margin(serve_at):
             raise CONNECT_TIMEOUT("rejoining Wi-Fi")
         return "served"
 
-    value, err = poll_until(fetch, lambda v: v == "served", l39.ERRLOG_BUSY_BUDGET_S, l39.ERRLOG_RETRY_S, clock.now, clock.sleep)
+    value, err = poll_until(
+        fetch, lambda v: v == "served", l39.ERRLOG_BUSY_BUDGET_S, l39.ERRLOG_RETRY_S, clock.now, clock.sleep
+    )
     assert value == "served" and err is None
     assert clock.t <= serve_at + l39.ERRLOG_CONNECT_S + l39.ERRLOG_RETRY_S
     if serve_at <= 22.2:

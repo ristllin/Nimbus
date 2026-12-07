@@ -58,6 +58,7 @@ def _write(rig, chat, project, name, text):
         return _call(rig, chat, "artifact.save", {"project": project, "name": name, "text": text})
     return _rpc_body(rig, chat, write_file_call(project, name, text, replace=True))
 
+
 # Three synthetic principals. ALICE and BOB are ordinary users who must never see
 # each other; CARLA is a guest (tightest quotas, no sharing, no pins).
 ALICE = "918001"
