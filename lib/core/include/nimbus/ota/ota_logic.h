@@ -152,6 +152,21 @@ bool typeAllowedForBoard(const char* type, bool isFreenove);
 // the glue leaves unset -> no update offered).
 size_t deriveDeviceType(char* buf, size_t cap, bool isFreenove, bool screenIsTft);
 
+// Lane E2-Z65: the stored screen model as the derivation reads it. True for the stored value "tft".
+bool storedScreenIsTft(const char* stored);
+
+// The type a check matches the typed manifest against (src/sys/ota_update.cpp otaVariant, host-testable):
+// the stored otaType when there is one (refused, "", when it is not this board family's); with none, and
+// mayDerive (a product build), the transition derivation from the stored screen model (derived = true: the
+// glue stores it); otherwise the build's own tag (buildTag: "esp32s3", "test", ...), which no typed
+// manifest carries.
+struct TypeResolution {
+  char type[24] = {0};
+  bool derived = false;
+};
+TypeResolution resolveDeviceType(const char* storedType, const char* storedScreen, bool isFreenove,
+                                 const char* buildTag, bool mayDerive);
+
 // --- signed message ---------------------------------------------------------
 // The canonical payload CI signs and the device verifies:
 //   "nimbus-ota-v2\n<version>\n<type>\n<sha256-hex-lowercase>\n"

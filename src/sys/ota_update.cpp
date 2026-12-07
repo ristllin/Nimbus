@@ -192,36 +192,28 @@ static const char* otaVariant() {
   if (resolved) return cached;
   char t[24] = {0};
   nvsGetStr(AKEY_OTA_TYPE, t, sizeof t);
+  char scr[8] = {0};
+  nvsGetStr(AKEY_SCREEN_MODEL, scr, sizeof scr);
 #ifndef NIMBUS_TEST
-  if (!t[0]) {
-    // Transition boot: a fielded production device that carries no type yet.
-    // Derive it once from stored hardware identity and persist it, so a TFT board
-    // starts matching "nimbus-tft" (an untyped fallback to the build tag would
-    // never match the typed manifest) and e-ink stays untyped -> frozen.
-    char scr[8] = {0};
-    nvsGetStr(AKEY_SCREEN_MODEL, scr, sizeof scr);
-    char derived[24];
-    if (nimbus::ota::deriveDeviceType(derived, sizeof derived, kBoardIsFreenove,
-                                      strcmp(scr, "tft") == 0)) {
-      nvs_handle_t h;
-      if (nvs_open(kNs, NVS_READWRITE, &h) == ESP_OK) {
-        rawSetStr(h, AKEY_OTA_TYPE, derived);
-        nvs_commit(h);
-        nvs_close(h);
-      }
-      snprintf(t, sizeof t, "%s", derived);
-    }
-    // e-ink AND an unseeded Freenove derive to "" -> left unset -> untyped ->
-    // no update (correct: an unseeded Freenove reflashes with an explicit size
-    // rather than guessing one, CUM-417).
-  }
+  constexpr bool kMayDerive = true;    // a product build derives its type at the transition boot
+#else
+  constexpr bool kMayDerive = false;   // a test image keeps its build tag (never OTA-delivered)
 #endif
-  if (t[0] && nimbus::ota::typeAllowedForBoard(t, kBoardIsFreenove))
-    snprintf(cached, sizeof cached, "%s", t);
-  else if (t[0])
-    cached[0] = '\0';                       // misseeded -> untyped -> no update
-  else
-    snprintf(cached, sizeof cached, "%s", NIMBUS_OTA_VARIANT);  // dev/HIL fallback
+  // nimbus::ota::resolveDeviceType (host-tested): the stored type, else the transition derivation
+  // (stored here once, so a classic starts matching "nimbus-tft"), else the build tag; a stored
+  // type from the wrong family resolves to "" (no update). e-ink and an unseeded Freenove derive
+  // "" and keep the build tag, which no typed manifest carries (no update, CUM-417).
+  const nimbus::ota::TypeResolution r =
+      nimbus::ota::resolveDeviceType(t, scr, kBoardIsFreenove, NIMBUS_OTA_VARIANT, kMayDerive);
+  if (r.derived) {
+    nvs_handle_t h;
+    if (nvs_open(kNs, NVS_READWRITE, &h) == ESP_OK) {
+      rawSetStr(h, AKEY_OTA_TYPE, r.type);
+      nvs_commit(h);
+      nvs_close(h);
+    }
+  }
+  snprintf(cached, sizeof cached, "%s", r.type);
   resolved = true;
   return cached;
 }

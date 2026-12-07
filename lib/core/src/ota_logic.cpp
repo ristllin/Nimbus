@@ -364,6 +364,24 @@ size_t deriveDeviceType(char* buf, size_t cap, bool isFreenove,
   return n;
 }
 
+bool storedScreenIsTft(const char* stored) { return stored && strcmp(stored, "tft") == 0; }
+
+TypeResolution resolveDeviceType(const char* storedType, const char* storedScreen, bool isFreenove,
+                                 const char* buildTag, bool mayDerive) {
+  TypeResolution r;
+  char t[sizeof r.type] = {0};
+  if (storedType) snprintf(t, sizeof t, "%s", storedType);
+  if (!t[0] && mayDerive && deriveDeviceType(t, sizeof t, isFreenove, storedScreenIsTft(storedScreen)) > 0)
+    r.derived = true;
+  if (t[0]) {
+    if (typeAllowedForBoard(t, isFreenove)) snprintf(r.type, sizeof r.type, "%s", t);
+    else r.derived = false;   // misseeded -> untyped -> no update
+  } else {
+    snprintf(r.type, sizeof r.type, "%s", buildTag ? buildTag : "");   // dev/HIL fallback
+  }
+  return r;
+}
+
 // --- signed message ---------------------------------------------------------
 
 size_t buildSigMessage(char* buf, size_t cap, const char* version,

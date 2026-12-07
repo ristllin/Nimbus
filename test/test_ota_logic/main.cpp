@@ -6,6 +6,7 @@
 
 #include "nimbus/ota/ota_logic.h"
 #include "nimbus/orch/head_qual.h"
+#include "published_v520_manifest.h"
 
 using namespace nimbus::ota;
 
@@ -105,6 +106,63 @@ static void test_type_allowed_for_board() {
   TEST_ASSERT_FALSE(typeAllowedForBoard(nullptr, false));
   TEST_ASSERT_FALSE(typeAllowedForBoard("esp32s3", false));   // legacy build tag
   TEST_ASSERT_FALSE(typeAllowedForBoard("freenove-99", true));
+}
+
+// Lane E2-Z65 (board session thirteen, Part A4): the classic answered "/update back" with "(none found)". The real
+// published v5.2.0 manifest offers nimbus-tft, freenove-28, -35 and -40; a classic whose type never resolved asks for
+// its build tag "esp32s3", which the manifest does not carry, so the check settles "variant" (up to date, no version).
+static void test_e2z65_the_published_manifest_has_no_image_for_the_build_tag() {
+  ManifestInfo m;
+  const char* err = nullptr;
+  TEST_ASSERT_FALSE(parseManifest(kPublishedV520Manifest, strlen(kPublishedV520Manifest), "esp32s3", m, &err));
+  TEST_ASSERT_EQUAL_STRING("variant", err);
+  TEST_ASSERT_FALSE(parseManifest(kPublishedV520Manifest, strlen(kPublishedV520Manifest), "test", m, &err));
+  TEST_ASSERT_EQUAL_STRING("variant", err);
+  ManifestInfo ok;
+  TEST_ASSERT_TRUE(parseManifest(kPublishedV520Manifest, strlen(kPublishedV520Manifest), "nimbus-tft", ok, &err));
+  TEST_ASSERT_EQUAL_STRING("v5.2.0", ok.version);
+}
+
+// The classic as the board agent described it: no otaType and no scrModel stored (flashed by cable, never through the
+// web flasher, the screen model never chosen). The firmware's own default for an absent scrModel is the colour panel
+// (store::screenModel: "tft" since v4.4), so the transition derivation must read it the same way and resolve
+// "nimbus-tft"; only an explicit stored non-"tft" value (a real e-ink board) stays untyped.
+static void test_e2z65_a_classic_with_nothing_stored_resolves_nimbus_tft() {
+  TypeResolution r = resolveDeviceType("", "", false, "esp32s3", true);
+  TEST_ASSERT_EQUAL_STRING("nimbus-tft", r.type);
+  TEST_ASSERT_TRUE(r.derived);   // stored once by the glue
+  r = resolveDeviceType(nullptr, nullptr, false, "esp32s3", true);
+  TEST_ASSERT_EQUAL_STRING("nimbus-tft", r.type);
+  r = resolveDeviceType("", "tft", false, "esp32s3", true);
+  TEST_ASSERT_EQUAL_STRING("nimbus-tft", r.type);
+  // A real e-ink board (an explicit stored value) stays untyped: its build tag, which no manifest carries.
+  r = resolveDeviceType("", "eink", false, "esp32s3", true);
+  TEST_ASSERT_EQUAL_STRING("esp32s3", r.type);
+  TEST_ASSERT_FALSE(r.derived);
+  // The web flasher's seed, and a stored type, win; a wrong family's stored type resolves to "" (no update).
+  r = resolveDeviceType("nimbus-tft", "", false, "esp32s3", true);
+  TEST_ASSERT_EQUAL_STRING("nimbus-tft", r.type);
+  TEST_ASSERT_FALSE(r.derived);
+  r = resolveDeviceType("freenove-28", "", false, "esp32s3", true);
+  TEST_ASSERT_EQUAL_STRING("", r.type);
+  // An unseeded Freenove never guesses a size (CUM-417).
+  r = resolveDeviceType("", "", true, "cyd", true);
+  TEST_ASSERT_EQUAL_STRING("cyd", r.type);
+  TEST_ASSERT_FALSE(r.derived);
+  // A test image never derives: it keeps its build tag (item 5: test images are never OTA-delivered).
+  r = resolveDeviceType("", "", false, "test", false);
+  TEST_ASSERT_EQUAL_STRING("test", r.type);
+}
+
+// The whole chain on the host: the classic's state, the resolution, the real manifest. Before the fix the resolution was
+// the build tag and the check settled "variant"; now it finds v5.2.0.
+static void test_e2z65_the_classic_finds_the_published_stable_release() {
+  const TypeResolution r = resolveDeviceType("", "", false, "esp32s3", true);
+  ManifestInfo m;
+  const char* err = nullptr;
+  TEST_ASSERT_TRUE_MESSAGE(parseManifest(kPublishedV520Manifest, strlen(kPublishedV520Manifest), r.type, m, &err),
+                           err ? err : "");
+  TEST_ASSERT_EQUAL_STRING("v5.2.0", m.version);
 }
 
 static void test_derive_device_type() {
@@ -1094,6 +1152,9 @@ int main(int, char**) {
   RUN_TEST(test_sig_message_golden);
   RUN_TEST(test_type_allowed_for_board);
   RUN_TEST(test_derive_device_type);
+  RUN_TEST(test_e2z65_the_published_manifest_has_no_image_for_the_build_tag);
+  RUN_TEST(test_e2z65_a_classic_with_nothing_stored_resolves_nimbus_tft);
+  RUN_TEST(test_e2z65_the_classic_finds_the_published_stable_release);
   RUN_TEST(test_derive_only_when_family_is_unambiguous);
   RUN_TEST(test_manifest_valid);
   RUN_TEST(test_manifest_uppercase_sha_canonicalized);
