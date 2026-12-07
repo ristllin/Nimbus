@@ -268,6 +268,14 @@ page as a note, and "/prefs remove note rule-p<id>" (or the page's Remove) answe
 standing rule p<id>. Remove the rule with /prefs rm p<id>." so the rule and what engine 2 applies never part. Never sent
 to a model.
 
+PC-0570 (lane E2-Z65, board session thirteen Part A4; owner-facing device copy, outside the catalog:
+lib/core/include/nimbus/ota/way_back.h is in NON_MODEL_FILES): when the stable check settles with no stable version (the
+manifest has no image for this device's release type, or no release exists), /update back answers "The stable release
+has no image for this device's release type (<type>), so it can't go back over the air. Go back over USB instead: the
+web flasher installs the stable release and sets the release type." (<type> is "not set" when none resolves) in place
+of "The stable release (none found) is not older than this firmware (<version>), so there is nothing to go back to.",
+which named no cause and no way. docs/ota.md says the same. Never sent to a model. PC-0571: not used.
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d

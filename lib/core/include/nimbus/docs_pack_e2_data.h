@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 102 sections, ~125 KB (from 135 KB of markdown).
+// 13 files, 102 sections, ~125 KB (from 136 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -792,6 +792,10 @@ the stable release. `/update back` checks it and names it; when the check is sti
 says so, and you send `/update back` again a minute later. `/update back yes` installs it, as a
 normal install does: the battery check applies, and the device restarts on the older release
 in about two minutes.
+
+When the stable release has no image for the device's release type (a test image, or a board
+whose type is not known), `/update back` says so and names the type: go back over USB instead
+with the web flasher, which installs the stable release and sets the type.
 
 What stays: files, your standing rules and the conversation stay on the device, and the
 released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and

@@ -96,7 +96,10 @@ own type.
   thereafter. Generate it with `tools/make_manifest.py --schema 1`; the typed
   releases use the default `--schema 2`.
 - **Derivation only guesses a single-type family.** A Solide + TFT board derives
-  `nimbus-tft` (the Solide family has exactly one type). A Freenove has three sizes
+  `nimbus-tft` (the Solide family has exactly one type). A board that never stored
+  `scrModel` (flashed over USB, not with the web flasher) counts as TFT, as the
+  firmware itself reads an absent screen model; only an explicit e-ink value stays
+  untyped. A Freenove has three sizes
   (`freenove-28` / `-35` / `-40`) that board identity cannot tell apart, so an
   unseeded Freenove derives no type and is offered no update: reflash it with its
   explicit size. The flasher seeds the exact size on every real install, so this
@@ -406,6 +409,10 @@ the stable release. `/update back` checks it and names it; when the check is sti
 says so, and you send `/update back` again a minute later. `/update back yes` installs it, as a
 normal install does: the battery check applies, and the device restarts on the older release
 in about two minutes.
+
+When the stable release has no image for the device's release type (a test image, or a board
+whose type is not known), `/update back` says so and names the type: go back over USB instead
+with the web flasher, which installs the stable release and sets the type.
 
 What stays: files, your standing rules and the conversation stay on the device, and the
 released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and
