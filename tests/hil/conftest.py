@@ -389,6 +389,93 @@ def bench(device, net, secrets, require_secret):
         yield bot
 
 
+_KEY_ENV = {"oaiKey": "OPENAI_API_KEY", "antKey": "ANTHROPIC_API_KEY", "mistKey": "MISTRAL_API_KEY", "zaiKey": "Z_AI_TOKEN"}
+
+
+def _board_snapshot(device, session, ip):
+    """The board's state as board_state.py reads it (lane E2-Z67): /api/orch and three console answers."""
+    import time as _t
+
+    import board_state
+
+    orch = session.get(f"http://{ip}/api/orch", timeout=15).json()
+
+    def ask(line, expect):
+        if device is None or device.lan_only:
+            return ""
+        try:
+            return device.cmd(line, expect, timeout=6.0)
+        except Exception:  # noqa: BLE001 - a console that does not answer leaves that part unchecked
+            return ""
+
+    spend = ""
+    if device is not None and not device.lan_only:
+        try:
+            device.send("SPENDSET?")
+            spend = device.expect_re(r"SPENDSET (\{.*\})", timeout=8.0).group(1)
+        except Exception:  # noqa: BLE001
+            spend = ""
+    return board_state.snapshot(orch, ask("CLOCK?", "CLOCK "), spend, ask("FAULT?", "FAULT "), int(_t.time()))
+
+
+@pytest.fixture(autouse=True)
+def board_left_as_found(request, allow_hardware, secrets):
+    """Lane E2-Z67 item 2: every hardware leg leaves the board as it found it (the head, the keys, the provider
+    order, sound and voice, the Telegram token, the clock, the spend ceiling and counter, the fault mask). The state
+    is read before the leg and put back after it; what had to be put back is named in the leg's report
+    (user property "board_restored") and in NIMBUS_BOARD_STATE_LOG when set."""
+    if not allow_hardware or request.node.get_closest_marker("hil") is None:
+        yield
+        return
+    ip, tok = os.environ.get("NIMBUS_TEST_IP"), os.environ.get("NIMBUS_TEST_TOKEN")
+    if not (ip and tok):
+        yield
+        return
+    import board_state
+    from webrig import make_session
+
+    try:
+        device = request.getfixturevalue("device")
+    except BaseException:  # noqa: BLE001 - a skipped or failed device fixture: the LAN part only
+        device = None
+    session = make_session(tok)
+    try:
+        before = _board_snapshot(device, session, ip)
+    except Exception:  # noqa: BLE001 - the board does not answer now: nothing to compare
+        yield
+        return
+    yield
+    try:
+        after = _board_snapshot(device, session, ip)
+    except Exception as exc:  # noqa: BLE001
+        request.node.user_properties.append(("board_restored", f"not checked: {type(exc).__name__}"))
+        return
+    steps = board_state.plan(before, after)
+    done = []
+    for kind, what in steps:
+        try:
+            if kind == "web":
+                form = dict(what)
+                for field, value in list(form.items()):
+                    if value == board_state.RESTORE_KEY:
+                        form[field] = str(secrets.get(_KEY_ENV.get(field, ""), ""))
+                session.post(f"http://{ip}/api/orch", data=form, timeout=15)
+                done.append("web " + ",".join(sorted(what)))
+            elif device is not None and not device.lan_only:
+                device.cmd(str(what), str(what).split()[0], timeout=8.0)
+                done.append(str(what))
+        except Exception as exc:  # noqa: BLE001 - recorded; the next leg's snapshot shows what is left
+            done.append(f"{what if kind == 'console' else ','.join(sorted(what))} FAILED ({type(exc).__name__})")
+    if done:
+        line = f"{request.node.nodeid}: put back: {'; '.join(done)}"
+        request.node.user_properties.append(("board_restored", line))
+        log = os.environ.get("NIMBUS_BOARD_STATE_LOG")
+        if log:
+            with open(log, "a") as fh:
+                fh.write(line + "\n")
+        print(f"\n[board_state] {line}")
+
+
 @pytest.fixture(scope="module")
 def touch_gate_passed(device):
     """Injected taps reach navigation (lane E2-Z60 item 2). A resistive panel with no stored calibration (the Nimbus
