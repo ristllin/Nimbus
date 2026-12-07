@@ -245,6 +245,14 @@ struct TextPage {
 Status itemText(TxFiles& files, const std::string& chatKey, const Item& it, const TextPage& page, std::string& out,
                 size_t& total);
 
+// E2-Z68 round two (PC-0574, ruling 137): an owner message's text as engine 2 shows it to any model. The receive
+// path's label of an attached photo, "[image k/n ref=<16 hex>] (attached: the photo itself is in this message)", is
+// true only in the request that carries the photo; everywhere else (a later request, a view or search of the message,
+// the summarizer, the truth probe) it says a photo is there that is not. Its "(attached: ...)" is left out, the
+// bracket kept, but only where the item holds an image part with that ref, so the owner's own words (a typed or
+// quoted bracket) are never changed. Any other item: its text as stored.
+std::string ownerTextShown(const Item& it);
+
 // An owner message of this conversation that carries the photo `ref` ("p<ref8>"), newest first.
 // found false: none in the conversation. Io when a read was refused; TooLarge past kPhotoScanBytes.
 // TooLarge ("tx::findPhoto.budget") when kPhotoScanBytes or `cardMs` of card time (with `nowMs`) were

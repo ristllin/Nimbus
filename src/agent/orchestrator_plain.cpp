@@ -430,7 +430,8 @@ size_t carriedBytes() {
 constexpr uint32_t kViewsBytesMax = 1500000;
 
 // E2-Z68 (ruling 147 item 2): in view 4 / 600,000 B; views up to 10 / 600,000 B on a routed head (the floor head keeps 4),
-// and on a direct, non-floor head up to the arrival turn's limits less what is in view, within kViewsBytesMax (the PSRAM bound).
+// and on a direct, non-floor head the larger of that and the arrival turn's limits less what is in view, within
+// kViewsBytesMax (the PSRAM bound).
 plain::ViewCapacity deviceViewCapacity() {
   return plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u, (uint16_t)nimbus::orch::kTurnImageMax,
                              (uint32_t)nimbus::orch::kTurnImageBytes, kViewsBytesMax};
@@ -1064,7 +1065,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
     return [who](std::vector<nimbus::orch::tx::RecentFile>& out) { return files::recentFiles(who, out); };
   };
   d.photo = photoFor, d.photoInline = photoInlineFor;   // E2-PARK1: no upload for a fall-back
-  d.photosHeld = holdCarried, d.photoSize = photoSizeFor;   // in view 4 / 600,000 B, views 10 / 600,000 B (E2-Z35/Z45)
+  d.photosHeld = holdCarried, d.photoSize = photoSizeFor;   // the carried copies and sizes (E2-Z35/Z45)
   d.viewCapacity = deviceViewCapacity();
   d.turnTool = historydev::answer;   // E2-SRCH: search and view read this turn's own conversation
   d.skills = [](const nimbus::orch::Principal&) { return skillsdev::chatSkills(); };

@@ -18,6 +18,7 @@
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/log.h"
+#include "nimbus/orch/tx/search.h"   // ownerTextShown (E2-Z68 round two)
 
 namespace agent {
 namespace plain {
@@ -188,7 +189,7 @@ void readArena(const tx::TxArena& arena, uint32_t turn, TurnRead& out) {
       scan.add(it, out.receipts);
     } else if (e.kind == tx::ItemKind::User || out.owner.empty()) {
       if (e.kind == tx::ItemKind::User) out.tzMinutes = it.tzMinutes;
-      out.owner += (out.owner.empty() ? "" : "\n") + it.x;
+      out.owner += (out.owner.empty() ? "" : "\n") + tx::ownerTextShown(it);   // E2-Z68: the probe has no photo
     }
   }
 }

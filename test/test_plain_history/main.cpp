@@ -31,6 +31,7 @@
 #include "nimbus/orch/tx/digest.h"
 #include "nimbus/orch/tx/log.h"
 #include "nimbus/orch/tx/old_engine.h"
+#include "nimbus/orch/tx/search.h"   // ownerTextShown (E2-Z68 closing round)
 #include "nimbus/orch/memory_tools.h"   // searchMemories (lane E2-P-MEM)
 #include "nimbus/orch/vector_memory.h"   // kMcpNs
 #include "nimbus/orch/tool_groups.h"   // registerMore (E2-Z6)
@@ -2119,7 +2120,9 @@ void bootClosedPhotoTurn(bool answered) {
   TEST_ASSERT_TRUE(dev.say("and the first jar?").ok());
   const std::string line = photoLineOf(dev.model.requests().back().body, albumRef(0));
   TEST_ASSERT_TRUE_MESSAGE(!line.empty(), dev.model.requests().back().body.c_str());
-  TEST_ASSERT_EQUAL_MESSAGE(answered, has(line, ": seen in its turn by you"), line.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(answered, has(line, ": seen in its turn"), line.c_str());
+  // E2-Z68 closing round (claim 8): the boot inferred the record ("sent-open"): never "by you".
+  TEST_ASSERT_FALSE_MESSAGE(has(line, " by you"), line.c_str());
 }
 static void test_e2z45_a_boot_closed_answered_photo_turn_reads_as_seen() { bootClosedPhotoTurn(true); }
 static void test_e2z45_a_boot_closed_unanswered_photo_turn_never_reads_as_seen() { bootClosedPhotoTurn(false); }
@@ -2225,6 +2228,8 @@ struct LoopRun {
   int refusalAt = -1;                    // the first request whose results hold a refusal (twice, or the turn's)
   std::vector<std::set<int>> viewSets;   // per request: the photos its view results carry
   bool stateAInLast = false;             // the last request still promises "a later view attaches it"
+  bool turnFullSeen = false;             // E2-Z68 closing round: a request said the turn's views are used up
+  bool wayBackWhenFull = false;          // ... and a photo line of that request still named the way back
 };
 // The scripted models of ruling 138 item 5; none ever writes a note.
 enum class Model { Greedy, Cycle, TooLarge, InView, Fixed, Fresh };
@@ -2237,6 +2242,12 @@ std::string viewRef(int i) { return i == kNoSuchPhoto ? std::string("p1a2b3c") :
 // round; InView views a photo the request carries in view every round.
 // One request as the scripted model reads it: what it carries (the photos whose pixels are in it) and their bytes.
 std::set<int> noteRequest(LoopRun& run, const std::string& body) {
+  if (has(body, plain::texts::tool_results::kViewTurnFull)) {   // E2-Z68 closing round (claims 2, 10)
+    run.turnFullSeen = true;
+    for (int i = 0; i < g_albumCount; ++i)
+      if (body.find(albumPixels(i)) == std::string::npos && has(photoLineOf(body, albumRef(i)), " shows it again"))
+        run.wayBackWhenFull = true;
+  }
   std::set<int> views;
   for (const ViewShow& v : viewShows(body)) run.shownFor[v.photo].insert(v.id), views.insert(v.photo);
   if (run.refusalAt < 0 && (has(body, plain::texts::tool_results::kViewTwice) || has(body, plain::texts::tool_results::kViewTurnFull)))
@@ -2290,8 +2301,9 @@ void readLast(LoopRun& run, const std::string& last) {
     if (last.find(albumPixels(i)) != std::string::npos) continue;
     const size_t at = last.find("[photo " + albumRef(i) + " ");
     const size_t end = at == std::string::npos ? at : last.find(']', at);
-    if (at == std::string::npos || last.substr(at, end - at).find(": seen in its turn by you; not attached now") == std::string::npos)
-      run.unseenLast.push_back(i);
+    // E2-Z68 closing round: "by you" where the record is whole, the old words where it is inferred (a seeded past).
+    const std::string l = at == std::string::npos ? std::string() : last.substr(at, end - at);
+    if (!has(l, ": seen in its turn") || !has(l, "; not attached now")) run.unseenLast.push_back(i);
   }
 }
 LoopRun runNoNotes(Model kind, bool routed = true) {
@@ -2590,6 +2602,11 @@ void expectEndsWide(const LoopRun& r, const char* name, size_t maxRequests) {
   TEST_ASSERT_TRUE_MESSAGE(placementsIn(r) <= plain::kPlacementsPerTurn,
                            (tag + ": placements " + std::to_string(placementsIn(r)) + sets).c_str());
   TEST_ASSERT_FALSE_MESSAGE(r.stateAInLast, (tag + ": the last request promises a later view").c_str());
+  // E2-Z68 closing round (claim 3): the per-photo bound and the freeze, as expectEnds and expectFrozen check them.
+  for (const auto& kv : r.shownFor)
+    TEST_ASSERT_TRUE_MESSAGE(kv.second.size() <= 2, (tag + ": photo " + std::to_string(kv.first) + " sent for a third view").c_str());
+  if (r.refusalAt >= 0) expectFrozen(r, name);
+  TEST_ASSERT_FALSE_MESSAGE(r.wayBackWhenFull, (tag + ": a way back in a request whose views were used up").c_str());
 }
 size_t albumPixelsIn(const std::string& body) {
   size_t n = 0;
@@ -2638,8 +2655,12 @@ std::vector<std::string> disowned(const std::string& body) {
 }
 void runDisowner(bool wide) {
   WideDevice* w = wide ? new WideDevice() : nullptr;
+  const bool keepInline = g_inlineDirect;
+  const size_t keepBytes = g_albumBytes;
+  g_inlineDirect = true;   // both arms direct with pixels inline; the four-and-four arm keeps the host's 4 / 600,000 B
+  g_albumBytes = 150000;   // four views fill 600,000 B; on the wide device all six fit (min(2,097,152 - 600,000, 1.5 MB))
   Device dev(true);
-  bindAlbum(dev, !wide);
+  bindAlbum(dev, true);
   plain::ChatMessage album = albumMessage();
   album.text = "[image 1/10 ref=" + albumRef(0).substr(1) + "] (attached: the photo itself is in this message)\n\nThey wrote: ten jars";
   dev.model.push(sp::say("Ten jars, 5,400 g."));
@@ -2652,6 +2673,8 @@ void runDisowner(bool wide) {
   dev.model.push(sp::say("Sunflower seeds and red lentils."));
   TEST_ASSERT_TRUE(dev.say("which two go out of date first?").ok());
   const size_t afterTurn2 = dev.model.requests().size();
+  const std::string& last2 = dev.model.requests().back().body;
+  TEST_ASSERT_EQUAL_MESSAGE(wide ? 10 : 8, (int)albumPixelsIn(last2), "turn 2's last request");   // 4 in view + 4 views
   for (const char* q : {"how many minutes in a day?", "look at jar 7 again", "are you sure it was not couscous?"}) {
     dev.model.push(sp::say("Answered."));
     TEST_ASSERT_TRUE(dev.say(q).ok());
@@ -2663,11 +2686,98 @@ void runDisowner(bool wide) {
     for (const std::string& x : bad) list += "\n  " + x;
     TEST_ASSERT_TRUE_MESSAGE(bad.empty(), list.c_str());
   }
+  g_inlineDirect = keepInline;
+  g_albumBytes = keepBytes;
   delete w;
 }
 static void test_e2z68_every_photo_sent_reads_as_seen_by_the_head_after_a_wide_turn() {
   runDisowner(true);
   runDisowner(false);
+}
+// E2-Z68 closing round (claim 9): the wide cap is never smaller than the host's: in the arrival turn of ten photos a
+// view of an earlier photo is attached, as at the base (before: 10 - 10 in view left no place).
+static void test_e2z68_r3_an_arrival_of_ten_leaves_a_view_of_an_earlier_photo_its_place() {
+  WideDevice wide;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::ChatMessage four = fourPhotos();   // p...c0 to c3
+  dev.model.push(sp::say("Four jars."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(four, o).ok());
+  plain::ChatMessage album = albumMessage();             // clears the store
+  albumStore()["p00000000000000c0"] = albumJpeg(12);     // the earlier photo, pixels of its own
+  dev.model.push(sp::calls({sp::Call{"view", "{\"id\":\"p00000000000000c0\"}", "v0"}}));
+  dev.model.push(sp::say("Jar 3 is not the one from before."));
+  TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_EQUAL_MESSAGE(10, (int)albumPixelsIn(r), "the arrival's ten");
+  TEST_ASSERT_TRUE_MESSAGE(has(r, albumPixels(12)), "the view of the earlier photo was not attached");
+  TEST_ASSERT_FALSE(has(r, plain::texts::tool_results::kViewNoPlace));
+}
+// E2-Z68 closing round (claims 2, 10): twenty stored photos on the direct device head: in a request whose views use
+// the turn's last placements, no photo line names a way back (the next view would be refused).
+static void test_e2z68_r3_no_way_back_where_the_turns_views_are_used_up() {
+  WideDevice wide;
+  g_albumBytes = 150000, g_albumCount = 20;
+  const LoopRun r = runNoNotes(Model::Greedy, false);
+  TEST_ASSERT_TRUE_MESSAGE(r.turnFullSeen, figures(r, "twenty, direct: the turn's views were never used up").c_str());
+  TEST_ASSERT_FALSE_MESSAGE(r.wayBackWhenFull, figures(r, "twenty, direct: a way back beside \"used up\"").c_str());
+}
+// E2-Z68 closing round (claim 6): the owner's own words keep a typed or quoted label: a text-only message, and a photo
+// message whose brackets name no photo of it (another ref, a ref that is not hex), come through byte for byte.
+static void test_e2z68_r3_the_owners_own_words_keep_a_quoted_label() {
+  Device dev(true);
+  bindAlbum(dev, true);
+  const std::string quoted =
+      "why does Sonnet read [image 1/10 ref=b11992c4937112c9] (attached: the photo itself is in this message) as a lie?";
+  dev.model.push(sp::say("It read the label."));
+  TEST_ASSERT_TRUE(dev.say(quoted).ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests().back().body, quoted), dev.model.requests().back().body.c_str());
+  const std::string other = "[image 1/1 ref=abcdefghijklmnop] (attached: the photo itself is in this message) and "
+                            "[image 1/1 ref=b11992c4937112c9] (attached: the photo itself is in this message)";
+  plain::ChatMessage one = onePhoto(other);   // its photo is p00000000000000a0
+  dev.model.push(sp::say("One jar."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(one, o).ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests().back().body, other), dev.model.requests().back().body.c_str());
+}
+// E2-Z68 closing round (claim 7): the stale label leaves every path a model reads the message by: a view of it (and
+// a search excerpt, the summarizer's input, the truth probe: tx::ownerTextShown); the owner's typed one stays.
+static void test_e2z68_r3_a_view_of_a_photo_message_drops_the_stale_label() {
+  const std::string label = "[image 1/1 ref=00000000000000a0] (attached: the photo itself is in this message)";
+  tx::Item u;
+  u.kind = tx::ItemKind::User;
+  u.t = kNow - 500;
+  u.x = label + "\n\nThey wrote: my pantry jar";
+  tx::Part part;
+  part.kind = tx::PartKind::Image;
+  part.ref = "p00000000000000a0";
+  part.mime = "image/jpeg";
+  part.bytes = 6000;
+  u.parts.push_back(part);
+  TEST_ASSERT_EQUAL_STRING("[image 1/1 ref=00000000000000a0]\n\nThey wrote: my pantry jar", tx::ownerTextShown(u).c_str());
+  tx::Item sent = u;   // a late photo's ", sent <time>" bracket
+  sent.x = "[image 1/1 ref=00000000000000a0, sent 21 Oct 09:58] (attached: the photo itself is in this message)";
+  TEST_ASSERT_EQUAL_STRING("[image 1/1 ref=00000000000000a0, sent 21 Oct 09:58]", tx::ownerTextShown(sent).c_str());
+  tx::Item typed = u;   // no image part: the owner's words
+  typed.parts.clear();
+  TEST_ASSERT_EQUAL_STRING(u.x.c_str(), tx::ownerTextShown(typed).c_str());
+  txb::MemFiles files;
+  Past p(files, "1001");
+  ++p.turn;
+  const uint64_t uq = p.put(u);
+  const uint64_t tq = p.turnOf(label + " is what I typed about the pantry", "ok", kNow - 400);
+  plain::HistoryDeps d;
+  d.files = &files;
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001", "1001", owner);
+  const plain::ToolOutput v = call(h, t, "view", "{\"id\":\"r" + std::to_string(uq) + "\"}");
+  TEST_ASSERT_TRUE_MESSAGE(has(v.text, "[image 1/1 ref=00000000000000a0]") && !has(v.text, "(attached:"), v.text.c_str());
+  const plain::ToolOutput w = call(h, t, "view", "{\"id\":\"r" + std::to_string(tq) + "\"}");
+  TEST_ASSERT_TRUE_MESSAGE(has(w.text, label), w.text.c_str());
+  const plain::ToolOutput s = call(h, t, "search", R"({"query":"jar"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s.text, "my pantry jar") && !has(s.text, "(attached:"), s.text.c_str());
 }
 // The greedy and cycling heads still end inside their bounds on the direct device head.
 static void test_e2z68_greedy_and_cycle_end_on_a_direct_device_head() {
@@ -2689,6 +2799,7 @@ static void test_e2z68_twenty_and_twelve_large_on_a_direct_device_head() {
   g_albumBytes = 150000, g_albumCount = 20;
   LoopRun r = runNoNotes(Model::Greedy, false);
   expectEndsWide(r, "(iii) greedy over 20, direct device head", 12);
+  TEST_ASSERT_TRUE_MESSAGE(viewSendsOf(r) <= plain::kPlacementsPerTurn, figures(r, "(iii) direct").c_str());
   g_albumBytes = 450000, g_albumCount = 12;
   r = runNoNotes(Model::Greedy, false);
   expectEndsWide(r, "(vii) twelve of 450 KB, direct device head", plain::kPlacementsPerTurn + 5);
@@ -2833,6 +2944,10 @@ int main(int, char**) {
   RUN_TEST(test_e2z35_twelve_large_photos_keep_the_carried_bytes_under_the_cap);
   RUN_TEST(test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request);
   RUN_TEST(test_e2z68_every_photo_sent_reads_as_seen_by_the_head_after_a_wide_turn);
+  RUN_TEST(test_e2z68_r3_an_arrival_of_ten_leaves_a_view_of_an_earlier_photo_its_place);
+  RUN_TEST(test_e2z68_r3_no_way_back_where_the_turns_views_are_used_up);
+  RUN_TEST(test_e2z68_r3_the_owners_own_words_keep_a_quoted_label);
+  RUN_TEST(test_e2z68_r3_a_view_of_a_photo_message_drops_the_stale_label);
   RUN_TEST(test_e2z68_greedy_and_cycle_end_on_a_direct_device_head);
   RUN_TEST(test_e2z68_twenty_and_twelve_large_on_a_direct_device_head);
   RUN_TEST(test_e2z68_the_routed_floor_head_keeps_four_and_four);

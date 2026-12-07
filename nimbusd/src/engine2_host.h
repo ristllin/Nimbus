@@ -1307,8 +1307,10 @@ class Engine2Host {
 
   // The binding's parts for `chat`: the owner's conversation (`owner`) or a member's.
   // E2-Z35: hosted: 10 in view, 10 views; the route limits bound the bytes. E2-Z64 (test-only, main.cpp
-  // testDeviceCaps): the device binding's photo caps (orchestrator_plain.cpp: in view 4 / 600,000 B, views 10 /
-  // 600,000 B), so the rig runs the real engine loop at the device's capacity with a real head.
+  // testDeviceCaps): the device binding's photo caps (orchestrator_plain.cpp deviceViewCapacity: in view 4 / 600,000 B;
+  // views 10 / 600,000 B on a routed or floor head; on a direct one the larger of that and the arrival turn's
+  // 10 / 2,097,152 B less what is in view, within 1,500,000 B: E2-Z68), so the rig runs the real engine loop at the
+  // device's capacity with a real head.
   plain::ViewCapacity viewCapacity() const {
     if (o_.deviceCaps)   // the device's (orchestrator_plain.cpp), E2-Z68's wide views included
       return plain::ViewCapacity{4,       600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u,

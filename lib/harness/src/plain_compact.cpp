@@ -27,6 +27,7 @@
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/log.h"
 #include "nimbus/orch/tx/rules.h"
+#include "nimbus/orch/tx/search.h"   // ownerTextShown (E2-Z68 round two)
 
 namespace agent {
 namespace plain {
@@ -460,7 +461,7 @@ void renderItem(const tx::Item& it, bool tainted, int16_t tz, std::string& out) 
   (void)tx::stubTime(it.t, tz, hhmm);
   switch (it.kind) {
     case tx::ItemKind::User:
-      out += "[" + hhmm + "]" + st::kOwner + it.x;
+      out += "[" + hhmm + "]" + st::kOwner + tx::ownerTextShown(it);   // E2-Z68: no stale "(attached: ...)"
       for (const tx::Part& p : it.parts)
         if (p.kind == tx::PartKind::Image) out += st::kPhoto + noteLine(p.note);
       out += "\n";
@@ -520,7 +521,7 @@ struct UnitFacts {
 
 // E2-Z59: what one item adds to the span facts (the first item, the first person message, the last clocked time).
 void noteSpanFacts(const tx::Item& it, UnitFacts& facts) {
-  if (it.kind == tx::ItemKind::User && !facts.firstQ) facts.firstQ = it.q, facts.firstAt = it.t, facts.firstWords = it.x;
+  if (it.kind == tx::ItemKind::User && !facts.firstQ) facts.firstQ = it.q, facts.firstAt = it.t, facts.firstWords = tx::ownerTextShown(it);   // E2-Z68: the span line
   if (it.t) facts.lastAt = it.t;
   if (!facts.startQ) facts.startQ = it.q;
   if (!facts.startAt) facts.startAt = it.t;

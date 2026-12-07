@@ -22,11 +22,11 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/connector_grant.h"    // whose connectors ride (CUM-828, lane E2-P-CONN2)
 #include "nimbus/orch/connectors_wire.h"    // engine 1's attach builders (lane E2-P-CONN2)
-#include "nimbus/orch/media_label.h"        // kAttachedSuffix: the receive path's label (E2-Z68 round two)
 #include "nimbus/orch/psram_alloc.h"   // workingAlloc: the plan state off the stack
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/rules.h"
+#include "nimbus/orch/tx/search.h"   // ownerTextShown (E2-Z68 round two)
 
 namespace agent {
 namespace plain {
@@ -519,6 +519,14 @@ struct Builder {
   bool sentEver(const std::string& ref) const {
     return std::any_of(placedViews.begin(), placedViews.end(), [&ref](const auto& v) { return v.second == ref; });
   }
+  // E2-Z68 closing round (claim 8): sent by an answered request of a turn whose record is whole ("sent"), so the
+  // head itself saw it: its seen words say "by you"; an inferred record keeps "seen in its turn".
+  const char* seenBy(const std::string& ref) const {
+    const bool whole = std::any_of(placedViews.begin(), placedViews.end(), [&](const auto& v) {
+      return v.second == ref && std::find(sentWhole.begin(), sentWhole.end(), v.first) != sentWhole.end();
+    });
+    return whole ? texts::tool_results::kSeenByYou : "";
+  }
   std::vector<std::string> refs;   // the ref of each photo attached, one to one with out.photos
 
   Piece& add(PieceKind kind, uint32_t item, uint32_t turn) {
@@ -588,7 +596,7 @@ bool photoLine(const Builder& b, const tx::Item& u, const tx::Part& p, bool abse
   const std::string& note = p.note.empty() ? p.cap : p.note;
   if (!absent && u.turn != b.in.turn->turn && (b.seenAtOpen(u.turn, p.ref) || b.sentEver(p.ref))) {
     stub = "[photo " + p.ref + (placed.empty() ? "" : " " + placed) + ": " + (note.empty() ? "" : note + "; ") +
-           texts::tool_results::kSeenInTurn + texts::tool_results::kNotAttachedNow;
+           texts::tool_results::kSeenInTurn + b.seenBy(p.ref) + texts::tool_results::kNotAttachedNow;
     if (viewCanPlace(b, p.ref))   // the same rule as a closed view result (E2-Z64 round two)
       stub += std::string(tx::kPhotoViewOpen) + p.ref.substr(1) + tx::kPhotoViewClose;
     stub += "]";
@@ -730,39 +738,17 @@ bool engine1Labels(const std::string& x, bool viewBound, std::string& out) {
   return true;
 }
 
-// E2-Z68 round two (ruling 137): the receive path's label of an attached photo ("[image k/n ref=<16 hex>] (attached:
-// the photo itself is in this message)") is true only in the arrival request; in every later one it said a photo was
-// in the message that was not, and a head read the photos that were not as never delivered. Engine 2 gives each
-// photo its own place (its pixels, or its line with its state), so the label keeps its bracket alone, in every
-// request alike (the cached prefix does not change). False when the text holds no such label (sent as stored).
-bool attachedLabels(const std::string& x, std::string& out) {
-  const std::string suffix = nimbus::orch::kAttachedSuffix;
-  out.clear();
-  size_t from = 0;
-  bool changed = false;
-  for (size_t at = x.find(suffix); at != std::string::npos; at = x.find(suffix, at + suffix.size())) {
-    const size_t tag = at < 2 ? std::string::npos : x.rfind(kEngine1Tag, at);
-    const size_t r = tag == std::string::npos ? tag : x.find(kEngine1Ref, tag);
-    if (r == std::string::npos || r > at || !tagEndsAt(x, r + sizeof(kEngine1Ref) - 1, at + 1)) continue;   // owner's words
-    out.append(x, from, at - from);
-    from = at + suffix.size();
-    changed = true;
-  }
-  if (!changed) return false;
-  out.append(x, from, std::string::npos);
-  return true;
-}
-
 // An owner message opens a user message of its own: the stamped text, then its photos.
 void ownerPieces(Builder& b, const tx::Item& u, uint32_t idx) {
   char stamp[tx::kStampMaxBytes];
   const bool stamped = tx::messageStamp(u.t, u.tzMinutes, b.in.turn->dayStartMin, stamp, sizeof stamp).ok();
   bool first = true;
-  std::string relabeled, bare;
-  const bool engine1 = engine1Labels(u.x, b.in.bound.view, relabeled);   // E2-Z35: a migrated row
-  const bool stripped = attachedLabels(engine1 ? relabeled : u.x, bare);
-  if (stripped) relabeled = bare;
-  if (engine1 || stripped) {   // its text as a line
+  // E2-Z68 round two: without the receive path's stale "(attached: ...)" (tx::ownerTextShown), in every request alike.
+  const std::string shown = tx::ownerTextShown(u);
+  std::string relabeled;
+  const bool engine1 = engine1Labels(shown, b.in.bound.view, relabeled);   // E2-Z35: a migrated row
+  if (!engine1 && shown.size() != u.x.size()) relabeled = shown;
+  if (engine1 || shown.size() != u.x.size()) {   // its text as a line
     linePiece(b, idx, u.turn, true, stamped ? std::string(stamp) + " " + relabeled : relabeled);
     first = false;
   } else if (stamped || visible(u.x)) {
@@ -874,7 +860,8 @@ size_t fixedBytes(const Builder& b) {
 }
 
 // E2-Z68 (ruling 147 item 2): a direct head that is not a floor head takes views up to the arrival turn's own limits
-// less what is in view; a routed or floor head keeps the host's count and bytes (four and four on the device).
+// less what is in view, and never fewer than the host's count and bytes (round two, claim 9: ten arrival photos in
+// view left no view place); a routed or floor head keeps the host's count and bytes (four and four on the device).
 bool wideViews(const Builder& b) {
   return b.in.viewCap.arrivalBytes && b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap && !(b.in.head && b.in.head->routed) &&
          !b.f.rules.realBytesMax;
@@ -893,14 +880,14 @@ size_t viewCountCap(const Builder& b) {
   if (!wideViews(b)) return b.in.viewCap.count;
   size_t count = 0, bytes = 0;
   inViewCarried(b, count, bytes);
-  return b.in.viewCap.arrivalCount > count ? b.in.viewCap.arrivalCount - count : 0;
+  return std::max<size_t>(b.in.viewCap.count, b.in.viewCap.arrivalCount > count ? b.in.viewCap.arrivalCount - count : 0);
 }
 size_t viewBytesCap(const Builder& b) {
   if (!wideViews(b)) return b.in.viewCap.bytes;
   size_t count = 0, bytes = 0;
   inViewCarried(b, count, bytes);
   const size_t room = b.in.viewCap.arrivalBytes > bytes ? b.in.viewCap.arrivalBytes - bytes : 0;
-  return b.in.viewCap.viewsBytesMax ? std::min<size_t>(room, b.in.viewCap.viewsBytesMax) : room;
+  return std::max<size_t>(b.in.viewCap.bytes, b.in.viewCap.viewsBytesMax ? std::min<size_t>(room, b.in.viewCap.viewsBytesMax) : room);
 }
 
 size_t viewPlaces(const Builder& b) {
@@ -962,6 +949,11 @@ bool viewCanPlace(const Builder& b, const std::string& ref) {
   const TurnPhotos* tp = b.in.turnPhotos;
   if (!b.in.bound.view ||
       (tp && (tp->frozen || tp->placementsOf(ref) >= kPlacementsPerPhoto || tp->total >= kPlacementsPerTurn)))
+    return false;
+  // E2-Z68 round two (claims 2, 10): this request's picks use the turn's last placements: a later view gains no place,
+  // except of a photo these views carry (viewing it again keeps its place).
+  if (b.turnPlacementsUsed &&
+      std::none_of(b.viewPick.begin(), b.viewPick.end(), [&ref](const auto& v) { return v.first == ref; }))
     return false;
   if (!viewPlaces(b)) return false;
   PhotoBytes px;
@@ -1154,7 +1146,7 @@ std::string closedViewLine(const Builder& b, uint32_t turn, const std::string& r
   const std::string head = std::string(texts::tool_results::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
   const bool never = !b.sentEver(ref) && std::find(b.sentWhole.begin(), b.sentWhole.end(), turn) != b.sentWhole.end();
   if (never) return head + texts::tool_results::kViewNeverSent;   // as before E2-Z64: no "again" for a photo never sent
-  line = head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeenInTurn;
+  line = head + (when.empty() ? "" : " " + when) + ": " + texts::tool_results::kSeenInTurn + b.seenBy(ref);
   // E2-Z64 round three (closing check claim 3): the photo in this request: at its message, which comes before this
   // line ("; attached above in this request"), or at an open-turn view's place, which comes after it.
   if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end() && !floorDrops(b, ref) &&

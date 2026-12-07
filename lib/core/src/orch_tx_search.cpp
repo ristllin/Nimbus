@@ -2,6 +2,7 @@
 #include "nimbus/orch/tx/search.h"
 
 #include "nimbus/orch/tx/digest.h"   // spanIdsPrefixed (E2-Z59)
+#include "nimbus/orch/media_label.h"   // kAttachedSuffix (E2-Z68 round two)
 
 #include <algorithm>
 #include <cctype>
@@ -554,7 +555,7 @@ struct Scan {
   Status textOf(bool bulk, std::string& text, bool& searched) {
     searched = true;
     if (!bulk || it.handle.empty()) {
-      text = std::move(it.x);
+      text = it.kind == ItemKind::User ? ownerTextShown(it) : std::move(it.x);   // E2-Z68: a search excerpt
       return Status::success();
     }
     TxLog log(files, d.chatKey);
@@ -1096,6 +1097,45 @@ Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& ou
   return found ? Status::success() : Status::fail(Err::NotFound, "tx::findItem");
 }
 
+namespace {
+// The ref of the "[image k/n ref=<16 hex>]" or "[image k/n ref=<16 hex>, sent <time>]" bracket that ends right before
+// `at` (its ']' at at - 1), "" when the text before `at` is no such bracket.
+std::string bracketRefBefore(const std::string& x, size_t at) {
+  if (at < 2 || x[at - 1] != ']') return std::string();
+  const size_t tag = x.rfind("[image ", at);
+  const size_t r = tag == std::string::npos ? tag : x.find("ref=", tag);
+  if (r == std::string::npos || r + 20 > at - 1 || x.find(']', tag) != at - 1) return std::string();
+  const size_t h = r + 4;
+  for (size_t i = h; i < h + 16; ++i)
+    if (!std::isxdigit((unsigned char)x[i])) return std::string();
+  if (h + 16 != at - 1 && x.compare(h + 16, 7, ", sent ") != 0) return std::string();
+  return x.substr(h, 16);
+}
+bool holdsImage(const Item& it, const std::string& hex) {
+  for (const Part& p : it.parts)
+    if (p.kind == PartKind::Image && p.ref.size() == hex.size() + 1 && p.ref[0] == 'p' && p.ref.compare(1, hex.size(), hex) == 0)
+      return true;
+  return false;
+}
+}  // namespace
+
+std::string ownerTextShown(const Item& it) {
+  if (it.kind != ItemKind::User || it.parts.empty()) return it.x;
+  const std::string suffix = kAttachedSuffix;
+  const std::string& x = it.x;
+  std::string out;
+  size_t from = 0;
+  for (size_t at = x.find(suffix); at != std::string::npos; at = x.find(suffix, at + suffix.size())) {
+    const std::string hex = bracketRefBefore(x, at);
+    if (hex.empty() || !holdsImage(it, hex)) continue;   // the owner's own words
+    out.append(x, from, at - from);
+    from = at + suffix.size();
+  }
+  if (!from) return x;
+  out.append(x, from, std::string::npos);
+  return out;
+}
+
 Status itemText(TxFiles& files, const std::string& chatKey, const Item& it, const TextPage& page, std::string& out,
                 size_t& total) {
   out.clear();
@@ -1105,7 +1145,7 @@ Status itemText(TxFiles& files, const std::string& chatKey, const Item& it, cons
     TxLog log(files, chatKey);
     return log.readBulk(it.handle, page.offset, page.limit, out);
   }
-  const std::string& whole = it.kind == ItemKind::Call ? it.args : it.x;
+  const std::string whole = it.kind == ItemKind::Call ? it.args : ownerTextShown(it);   // E2-Z68: a view of a message
   total = whole.size();
   if (page.offset < whole.size()) out = whole.substr(page.offset, page.limit);
   return Status::success();

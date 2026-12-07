@@ -517,8 +517,11 @@ inline constexpr char kOf[] = " of ";
 // device's small view, "not attached now" on a tool result read as the tool having failed, and the head stopped
 // viewing (lanes/E2-Z64/PROGRESS.md).
 // E2-Z68 round two (PC-0574): "by you": Sonnet read "seen in its turn; not attached now" (with the message's stale
-// "(attached: ...)" label) as a photo the system registered but never delivered, and withdrew right answers.
-inline constexpr char kSeenInTurn[] = "seen in its turn by you";
+// "(attached: ...)" label) as a photo the system registered but never delivered, and withdrew right answers. Closing
+// round (claim 8): only where the turn's record is whole (an answered request of a turn closed with "sent" carried
+// the photo); where it is inferred (a turn the boot closed, or one from before E2-Z35) the line keeps the old words.
+inline constexpr char kSeenInTurn[] = "seen in its turn";
+inline constexpr char kSeenByYou[] = " by you";
 inline constexpr char kNotAttachedNow[] = "; not attached now";
 // E2-Z64 round three (PC-0569): a closed turn's view result whose photo an open-turn view of this request carries
 // (its place comes after this line): "photo p<ref> <k> of <n> <when>: seen in its turn; attached in this request".
