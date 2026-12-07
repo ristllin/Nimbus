@@ -138,10 +138,16 @@ def _reopen_console_with_recovery(device, cycle: int) -> bool:
     bus-reset retries. True = console back; False = unrecoverable host wedge but the device
     is still alive on the LAN (host-only, not a device fault). Raises on a panic/reboot loop
     or a device gone from both the console and the LAN."""
-    try:
+    # Lane E2-Z60: the reopen no longer resets the chip (DTR held while RTS drops, device.py _open_quiet), so the
+    # boot's READY beacon went by during the LAN proof and never comes again: the console is ready when it answers.
+    def _ready():
         device.reopen_after_reenumerate(drain_boot=False)
-        device.wait_ready(timeout=40.0)
+        if not device.wait_console_ready(timeout=40.0):
+            raise ExpectTimeout("the console did not answer PING after the reopen")
         device.drain(quiet=0.3)
+
+    try:
+        _ready()
         return True
     except BootError as exc:
         pytest.fail(f"cycle {cycle}: panic/reboot-loop after the wake: {exc}")
@@ -155,9 +161,7 @@ def _reopen_console_with_recovery(device, cycle: int) -> bool:
             device.bus_reset()
             time.sleep(3.0 + 2.0 * attempt)
             try:
-                device.reopen_after_reenumerate(drain_boot=False)
-                device.wait_ready(timeout=40.0)
-                device.drain(quiet=0.3)
+                _ready()
                 return True
             except (ExpectTimeout, DeviceError) as exc2:
                 exc = exc2
