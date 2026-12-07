@@ -305,7 +305,10 @@ class _BootScan:
     # fresh cycle, not the continuation of a loop that never got off the ground).
     _APP_PROGRESS = ("orch:", "[agent]", "READY", "NSN ready", "PROVISION READY", "PONG")
 
-    def __init__(self) -> None:
+    def __init__(self, crash_expected: bool = False) -> None:
+        # Lane E2-Z67: a scan after a DELIBERATE crash (HANG, PANIC) on a console handle that survives the restart
+        # sees the crash's own panic lines before the reset marker: those are the cause, not a boot panic.
+        self.crash_expected = crash_expected
         self.rst_since_progress = 0
         # A reset marker (rst:) is the boot stream's own proof that the chip
         # actually restarted this cycle - the honest oracle _confirm_boot reads
@@ -316,6 +319,8 @@ class _BootScan:
         """Classify one line: ``("ready", mode, ip)`` / ``("legacy", None, None)``
         / ``"panic"`` / ``"loop"`` / ``"progress"``."""
         if any(marker in line for marker in PANIC_MARKERS) and not CRASH_REPORT_RE.search(line):
+            if self.crash_expected and not self.saw_reset:
+                return "progress"
             return "panic"
         if line.startswith("rst:"):
             self.saw_reset = True
@@ -1055,7 +1060,7 @@ class Device:
         return len(seen) == 3 and all(v == "OK" for v in seen.values())
 
     # -- boot capture + beacon ----------------------------------------------
-    def wait_ready(self, timeout: float = 20.0, max_total: "Optional[float]" = None):
+    def wait_ready(self, timeout: float = 20.0, max_total: "Optional[float]" = None, crash_expected: bool = False):
         """Read the boot stream after a reset; FAIL on a panic or reboot loop,
         SUCCEED on the ``READY mode=<n> ip=<..>`` beacon (or the older
         ``NSN ready`` / ``PROVISION READY`` markers). Returns (mode, ip) - mode is
@@ -1071,10 +1076,12 @@ class Device:
         loop cannot hang the suite.
 
         Reboot-loop detector: see _BootScan (>= 2 ``rst:`` with no app progress)."""
-        r = self._scan_boot(timeout, max_total)
+        r = self._scan_boot(timeout, max_total, crash_expected=crash_expected)
         return r.mode, r.ip
 
-    def _scan_boot(self, timeout: float = 20.0, max_total: "Optional[float]" = None) -> "_BootResult":
+    def _scan_boot(
+        self, timeout: float = 20.0, max_total: "Optional[float]" = None, crash_expected: bool = False
+    ) -> "_BootResult":
         """The boot-stream reader behind wait_ready, but REPORTING what the stream
         showed (a _BootResult) rather than only (mode, ip). Same failure contract:
         BootError on a panic / reboot loop, ExpectTimeout on a silent board. It
@@ -1084,7 +1091,7 @@ class Device:
         if max_total is None:
             max_total = max(timeout * 6, 120.0)
         hard_deadline = time.time() + max_total
-        scan = _BootScan()
+        scan = _BootScan(crash_expected=crash_expected)
         reset_at: Optional[float] = None
         while True:
             line = self._readline(min(time.time() + timeout, hard_deadline))
@@ -1131,7 +1138,7 @@ class Device:
         reflash tests). Reopens across the re-enumeration first, then waits READY."""
         # A watchdog reset re-enumerates the CDC endpoint just like a manual reset.
         self.reopen_after_reenumerate()
-        return self.wait_ready(timeout=timeout)
+        return self.wait_ready(timeout=timeout, crash_expected=True)
 
     # -- confirmed reboot (native USB-CDC) ----------------------------------
     def _uptime_or_none(self, timeout: float = 4.0) -> "Optional[int]":
