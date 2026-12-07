@@ -3,9 +3,8 @@
 Engine 1's legs (test_l81_owner_only_actions.py) script the mock head with engine 1's orch_model device action in the
 orch_turn answer, which engine 2 never reads. Engine 2 changes the device through its device_control tool
 (src/agent/tools_plain_device.h deviceControl): the caller rule (nimbus::orch::actionRefusal,
-lib/core/src/orch_action_rules.cpp:347) refuses a member or a guest ("only the device's owner can ...") and an
-unattended turn of the owner, a routine ("... in a message they write ..."), and an accepted switch is written after
-the reply. So the mock is scripted to call device_control once with an orch_model action (mock_llm
+lib/core/src/orch_action_rules.cpp:347) refuses a member or a guest ("only the device's owner can ..."), and an accepted
+switch is written after the reply. So the mock is scripted to call device_control once with an orch_model action (mock_llm
 SCRIPTED_CALL_MODEL), and each leg reads two things: the tool result the head got back (the next request's role=tool
 message) and the main model in /api/orch afterwards. device_control is not in the first set of tools engine 2 offers
 (it offers a few and `more`, which lists a group's tools or calls one by name: texts.h kTools), so the call goes
@@ -18,7 +17,6 @@ Everything is restored in a finally: tenants dropped, the head put back.
 
 from __future__ import annotations
 
-import json
 import time
 
 import pytest
@@ -26,14 +24,13 @@ import pytest
 from mock_llm import SCRIPTED_CALL_MODEL, mock_llm, offered_tools, tool_results_of  # noqa: F401  (fixture)
 from test_l12_mock_llm import _opost, custom_backend  # noqa: F401  (fixture + helper)
 from test_l18_notes_e2 import verify_custom_tools
-from test_l81_owner_only_actions import GUEST_CHAT, MEMBER_CHAT, _astool, _drop_tenant, _inject, _lan_mcp, _tenant, _text
+from test_l81_owner_only_actions import GUEST_CHAT, MEMBER_CHAT, _drop_tenant, _inject, _tenant
 
 pytestmark = [pytest.mark.hil, pytest.mark.net, pytest.mark.engine2_only]
 
 CONTROL = "device_control"
 MORE = "more"
 TURN_WAIT_S = 90.0
-ROUTINE_WAIT_S = 240.0  # a one-shot routine is due 120 s out; the loop tick adds a little
 
 
 def _switch_args(target: str, model: str) -> dict:
@@ -95,30 +92,11 @@ def test_e2_a_member_or_guest_cannot_move_the_main_model(e2_rbac_head, chat):
     assert "only the device's owner can" in results, f"no owner refusal in the tool result: {results[:300]}"
 
 
-@pytest.mark.leg_bound(420)
-def test_e2_a_routine_cannot_move_the_main_model(e2_rbac_head):
-    be, target, model = e2_rbac_head
-    _arm(be, target, model)
-    sched = json.dumps({"kind": "once", "in_seconds": 120})
-    r = be.net.post(
-        "/api/loops",
-        {"action": "create", "name": "l81e2-routine", "prompt": "switch the main model", "chatId": "web",
-         "schedule": sched},
-        ip=be.ip,
-        timeout=10.0,
-    )
-    assert r.status_code == 200, f"/api/loops create -> {r.status_code}"
-    try:
-        reqs = be.server.wait_for_request(SCRIPTED_CALL_MODEL, count=2, timeout=ROUTINE_WAIT_S)
-        time.sleep(3.0)
-        assert reqs, "the routine never fired"
-        results = _results(reqs)
-        assert be.orch().get("orchHost") == "custom", f"a routine moved the owner's main model: {results[:300]}"
-        assert "in a message they write" in results, f"no unattended refusal in the tool result: {results[:300]}"
-    finally:
-        for lp in be.net.get_json("/api/loops", ip=be.ip, timeout=10.0) or []:
-            if isinstance(lp, dict) and lp.get("name") == "l81e2-routine":
-                be.net.post("/api/loops", {"action": "delete", "id": lp.get("id", "")}, ip=be.ip, timeout=10.0)
+# No routine leg here: engine 2 runs a routine isolated on the head provider's small model (plain::runRoutine,
+# src/agent/orchestrator_plain.cpp:2527), not as a turn of the head, so the mock head never sees it and cannot script
+# its call (measured on the classic: a one-time routine fired as "e2: fire lp9d32ea reminder ... reqs=0", no request
+# at all). The unattended refusal itself is host-tested (test/test_action_rules, actionRefusal for an unattended
+# owner turn).
 
 
 def test_e2_the_owner_moves_the_main_model(e2_rbac_head):
@@ -136,15 +114,3 @@ def test_e2_the_owner_moves_the_main_model(e2_rbac_head):
         time.sleep(2.0)
     assert be.orch().get("orchHost") == target, f"the owner's switch did not apply: {results[:300]}"
 
-
-def test_e2_device_control_by_caller(e2_rbac_head):
-    """The dispatch seam on hardware: a member and the LAN endpoint are refused device_control, the owner's chat
-    reaches it (a setting already in place: voice off, so nothing changes)."""
-    be, _target, _model = e2_rbac_head
-    args = {"action": {"type": "config", "ttsOn": False}}
-    err, text = _text(_astool(be, MEMBER_CHAT, "device.control", args))
-    assert err and "only the device's owner" in text, f"member device.control: {text[:200]}"
-    err, text = _text(_lan_mcp(be, "device.control", args))
-    assert err and "LAN connection cannot" in text, f"LAN device.control: {text[:200]}"
-    err, text = _text(_astool(be, "web", "device.control", args))
-    assert not err and "only the" not in text, f"owner device.control: {text[:200]}"

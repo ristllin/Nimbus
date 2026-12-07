@@ -248,8 +248,9 @@ def test_the_owner_moves_the_main_model(rbac_head):
 
 
 @pytest.mark.engine1_only(
-    "engine 1's owner-only tools (memory.config, session.terminate) are not on engine 2 (unknown tool); engine 2's "
-    "form is test_l81_owner_only_e2.py::test_e2_device_control_by_caller"
+    "engine 1's owner-only tools (memory.config, session.terminate) are not on engine 2 (unknown tool), and its "
+    "device_control runs only inside the device's own turns, not through /api/test/astool or /mcp; the caller rule "
+    "is read through turns in test_l81_owner_only_e2.py"
 )
 def test_owner_only_tools_by_caller(rbac_head):
     """The dispatch seam on hardware: a member and the LAN endpoint are refused the
