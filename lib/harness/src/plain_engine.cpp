@@ -801,21 +801,24 @@ class TurnRun {
           used.push_back(ev.substr(5));
     }
     if (used.empty()) return;
-    std::vector<size_t> order(f.candidates.size());
-    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
-    const auto rank = [&](size_t i) {
-      if (f.ownerTurnsSince[i] == 0) return (size_t)0;   // this turn's own photos stay first
-      const auto at = std::find(used.begin(), used.end(), f.candidates[i]);
-      return at == used.end() ? used.size() + 1 : (size_t)(at - used.begin()) + 1;
-    };
-    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return rank(a) < rank(b); });
-    tx::PhotoFacts g = f;
-    for (size_t i = 0; i < order.size(); ++i) {
-      g.candidates[i] = f.candidates[order[i]];
-      g.ownerTurnsSince[i] = f.ownerTurnsSince[order[i]];
-      if (!f.bytes.empty()) g.bytes[i] = f.bytes[order[i]];
+    // this turn's own photos stay first, then the used ones in use order, then the rest as they were
+    std::vector<size_t> order;
+    for (size_t i = 0; i < f.candidates.size(); ++i)
+      if (f.ownerTurnsSince[i] == 0) order.push_back(i);
+    for (const std::string& ref : used)
+      for (size_t i = 0; i < f.candidates.size(); ++i)
+        if (f.ownerTurnsSince[i] != 0 && f.candidates[i] == ref) order.push_back(i);
+    for (size_t i = 0; i < f.candidates.size(); ++i)
+      if (f.ownerTurnsSince[i] != 0 && std::find(used.begin(), used.end(), f.candidates[i]) == used.end()) order.push_back(i);
+    tx::PhotoFacts g;
+    for (size_t i : order) {
+      g.candidates.push_back(f.candidates[i]);
+      g.ownerTurnsSince.push_back(f.ownerTurnsSince[i]);
+      if (!f.bytes.empty()) g.bytes.push_back(f.bytes[i]);
     }
-    f = g;
+    f.candidates.swap(g.candidates);
+    f.ownerTurnsSince.swap(g.ownerTurnsSince);
+    f.bytes.swap(g.bytes);
   }
 
   // The photos this turn shows as pixels (tx::visiblePhotos, PRD section 5): its own, and those of

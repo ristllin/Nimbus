@@ -143,10 +143,13 @@ std::string photoList(const tx::Item& it) {
   size_t total = 0, k = 0;
   for (const tx::Part& p : it.parts) total += p.kind == tx::PartKind::Image;
   std::string out;
-  for (const tx::Part& p : it.parts)
-    if (p.kind == tx::PartKind::Image)
-      out += std::string(" [") + texts::tool_results::kViewPhoto + p.ref + " " + num(++k) + texts::tool_results::kOf +
-             num(total) + ", " + num(p.bytes) + texts::tool_results::kBytes + "]";
+  char buf[96];
+  for (const tx::Part& p : it.parts) {
+    if (p.kind != tx::PartKind::Image) continue;
+    std::snprintf(buf, sizeof buf, " [%s%s %u%s%u, %u%s]", texts::tool_results::kViewPhoto, p.ref.c_str(), (unsigned)++k,
+                  texts::tool_results::kOf, (unsigned)total, (unsigned)p.bytes, texts::tool_results::kBytes);
+    out += buf;
+  }
   return out;
 }
 
