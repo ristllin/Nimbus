@@ -496,6 +496,14 @@ Status mirroredFrom(TxFiles& files, const std::string& path, size_t from, std::v
   }, from);
 }
 
+// The memo's record of segment `seg` when it still holds (the same chat, the segment no shorter now); else null.
+const MirrorMemo::Seg* memoSeg(const MirrorMemo* memo, const std::string& chatKey, uint32_t seg, size_t size) {
+  if (!memo || memo->chatKey != chatKey) return nullptr;
+  for (const MirrorMemo::Seg& s : memo->read)
+    if (s.seg == seg && s.bytes <= size) return &s;
+  return nullptr;
+}
+
 Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64_t>& out, MirrorMemo* memo) {
   out.clear();
   std::vector<uint32_t> segs;
@@ -503,7 +511,6 @@ Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64
   if (!st.ok()) return st;
   MirrorMemo fresh;
   fresh.chatKey = chatKey;
-  const bool same = memo && memo->chatKey == chatKey;
   for (size_t i = 0; st.ok() && i < segs.size(); ++i) {
     std::string path;
     size_t size = 0;
@@ -512,9 +519,7 @@ Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64
     fresh.read.emplace_back();
     MirrorMemo::Seg& seg = fresh.read.back();
     seg.seg = segs[i];
-    const MirrorMemo::Seg* was = nullptr;
-    for (size_t k = 0; same && k < memo->read.size() && !was; ++k)
-      if (memo->read[k].seg == segs[i] && memo->read[k].bytes <= size) was = &memo->read[k];
+    const MirrorMemo::Seg* was = memoSeg(memo, chatKey, segs[i], size);
     if (was) seg.ids = was->ids;
     st = mirroredFrom(files, path, was ? was->bytes : 0, seg.ids);
     seg.bytes = size;
