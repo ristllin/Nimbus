@@ -134,3 +134,47 @@ def test_the_mock_calls_note_once_then_answers():
     assert note_call_answer({"messages": []}, None) == (NOTE_FINAL, None)
     assert offered_tools({"tools": [{"function": {"name": "note"}}, {"type": "function"}]}) == ["note", ""]
     assert NOTE_CALL_MODEL.startswith("mock-")
+
+
+def test_post_past_busy_retries_only_the_busy_answer_and_stops_at_its_budget():
+    from e2_kit import post_past_busy
+
+    class R:
+        def __init__(self, code):
+            self.status_code = code
+
+    now = [0.0]
+    codes = [503, 503, 200]
+    calls = []
+
+    def post(url, data, timeout):
+        calls.append((url, data, timeout))
+        return R(codes.pop(0))
+
+    r = post_past_busy(post, "u", {"a": 1}, clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+    assert r.status_code == 200 and len(calls) == 3
+    # Another error is returned at once, never retried.
+    calls.clear()
+    codes[:] = [400, 200]
+    assert post_past_busy(post, "u", {}, clock=lambda: now[0], sleep=lambda s: None).status_code == 400
+    assert len(calls) == 1
+    # Busy past the budget: the last busy answer comes back after about budget / pause tries.
+    now[0] = 0.0
+    calls.clear()
+    codes[:] = [503] * 100
+    r = post_past_busy(post, "u", {}, budget=2.0, pause=0.5, clock=lambda: now[0],
+                       sleep=lambda s: now.__setitem__(0, now[0] + s))
+    assert r.status_code == 503 and len(calls) == 5
+
+
+def test_the_mock_answers_the_custom_verify_probe_and_serves_a_window():
+    from mock_llm import MOCK_WINDOW, tool_probe_answer
+
+    probe = {"model": "mock-note-call", "tool_choice": "required",
+             "tools": [{"type": "function", "function": {"name": "probe_fn", "parameters": {"type": "object"}}}]}
+    calls = tool_probe_answer(probe)
+    assert calls and calls[0]["function"]["name"] == "probe_fn"
+    # A turn's request (tools offered, no required choice) is never taken for the probe.
+    assert tool_probe_answer({"tools": probe["tools"] * 3}) is None
+    assert tool_probe_answer({"tool_choice": "required", "tools": probe["tools"] * 2}) is None
+    assert MOCK_WINDOW >= 12000   # kCustomToolsMinWindow (lib/harness/include/nimbus/harness/plain/head_slot.h)

@@ -28,7 +28,7 @@ import uuid
 
 import pytest
 
-from e2_kit import write_file_call
+from e2_kit import post_past_busy, write_file_call
 from webrig import ip_tok_or_skip, make_session, require_orchestrator
 
 pytestmark = [pytest.mark.hil, pytest.mark.net]
@@ -77,13 +77,13 @@ def _u(rig, path):
 def _rpc(rig, chat, method, params=None, _id=1):
     """One JSON-RPC tool call AS `chat`, through the real dispatcher."""
     body = json.dumps({"jsonrpc": "2.0", "id": _id, "method": method, "params": params or {}})
-    r = _S.post(_u(rig, "/api/test/astool"), data={"chat": chat, "body": body}, timeout=20)
+    r = post_past_busy(_S.post, _u(rig, "/api/test/astool"), {"chat": chat, "body": body}, timeout=20)
     assert r.status_code == 200, f"{method} as {chat}: HTTP {r.status_code} {r.text}"
     return r.json()
 
 
 def _rpc_body(rig, chat, body):
-    r = _S.post(_u(rig, "/api/test/astool"), data={"chat": chat, "body": body}, timeout=20)
+    r = post_past_busy(_S.post, _u(rig, "/api/test/astool"), {"chat": chat, "body": body}, timeout=20)
     assert r.status_code == 200, f"astool as {chat}: HTTP {r.status_code} {r.text}"
     return r.json()
 

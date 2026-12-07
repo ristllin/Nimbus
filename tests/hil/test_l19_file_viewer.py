@@ -21,7 +21,7 @@ import uuid
 
 import pytest
 
-from e2_kit import write_file_call, wrote
+from e2_kit import post_past_busy, write_file_call, wrote
 from webrig import ip_tok_or_skip, make_session, require_orchestrator
 
 pytestmark = [pytest.mark.hil, pytest.mark.net]
@@ -84,8 +84,8 @@ def _save(rig, name, text):
     import json
 
     if _ENGINE == "2":
-        r = _S.post(
-            _u(rig, "/api/test/astool"), data={"chat": "web", "body": write_file_call(PROJECT, name, text)}, timeout=20
+        r = post_past_busy(
+            _S.post, _u(rig, "/api/test/astool"), {"chat": "web", "body": write_file_call(PROJECT, name, text)}, timeout=20
         )
         assert r.status_code == 200, r.text
         return wrote(r.json())
@@ -97,7 +97,7 @@ def _save(rig, name, text):
             "params": {"name": "artifact.save", "arguments": {"project": PROJECT, "name": name, "text": text}},
         }
     )
-    r = _S.post(_u(rig, "/api/test/astool"), data={"chat": "web", "body": body}, timeout=20)
+    r = post_past_busy(_S.post, _u(rig, "/api/test/astool"), {"chat": "web", "body": body}, timeout=20)
     assert r.status_code == 200, r.text
     return "saved" in r.text
 

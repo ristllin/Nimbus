@@ -20,12 +20,11 @@ Markers: ``hil`` + ``net`` - pure LAN.
 from __future__ import annotations
 
 import json
-import time
 import uuid
 
 import pytest
 
-from e2_kit import write_file_call
+from e2_kit import post_past_busy, write_file_call
 from webrig import chat_turn, ip_tok_or_skip, make_session, require_orchestrator
 
 pytestmark = [pytest.mark.hil, pytest.mark.net]
@@ -46,14 +45,7 @@ def _u(rig, path):
 
 
 def _fault(rig, cap, on):
-    # The test fault route only TRIES the card lock and answers 503 busy while a card step holds it (lane E2-Z67c:
-    # the teardown right after a file leg met it): try again for up to 15 s, then fail with its answer.
-    deadline = time.monotonic() + 15.0
-    while True:
-        r = _S.post(_u(rig, "/api/fault"), data={"cap": cap, "on": "1" if on else "0"}, timeout=10)
-        if r.status_code != 503 or time.monotonic() > deadline:
-            break
-        time.sleep(0.5)
+    r = post_past_busy(_S.post, _u(rig, "/api/fault"), {"cap": cap, "on": "1" if on else "0"}, timeout=10)
     assert r.status_code == 200, f"fault {cap}={on}: {r.status_code} {r.text}"
 
 
@@ -65,7 +57,7 @@ def _call(rig, chat, tool, args=None):
     body = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args or {}}}
     )
-    r = _S.post(_u(rig, "/api/test/astool"), data={"chat": chat, "body": body}, timeout=25)
+    r = post_past_busy(_S.post, _u(rig, "/api/test/astool"), {"chat": chat, "body": body}, timeout=25)
     assert r.status_code == 200, r.text
     return json.dumps(r.json())
 
@@ -77,8 +69,8 @@ def _save_file(rig, chat, project, name, text):
     kNoCard)."""
     if _ENGINE != "2":
         return _call(rig, chat, "artifact.save", {"project": project, "name": name, "text": text})
-    r = _S.post(
-        _u(rig, "/api/test/astool"), data={"chat": chat, "body": write_file_call(project, name, text)}, timeout=25
+    r = post_past_busy(
+        _S.post, _u(rig, "/api/test/astool"), {"chat": chat, "body": write_file_call(project, name, text)}, timeout=25
     )
     assert r.status_code == 200, r.text
     return json.dumps(r.json())

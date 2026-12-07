@@ -29,7 +29,7 @@ import uuid
 import pytest
 
 from e2_kit import held_note_ids
-from mock_llm import NOTE_CALL_MODEL, mock_llm, offered_tools  # noqa: F401  (mock_llm is a fixture)
+from mock_llm import NOTE_CALL_MODEL, mock_llm, offered_tools, tool_probe_answer  # noqa: F401  (mock_llm is a fixture)
 from test_l12_mock_llm import _opost, custom_backend  # noqa: F401  (fixture + helper)
 from test_l81_owner_only_actions import _drop_tenant, _inject, _tenant
 
@@ -74,6 +74,26 @@ def _tool_results(reqs: list) -> str:
     )
 
 
+def _verify_tools(be) -> None:
+    """Engine 2 offers a custom endpoint tools only once its verify found a window and a tool call taken
+    (lib/harness/src/head_slot.cpp customSlot, src/agent/provider_verify.cpp runCustomVerify); run it now
+    (POST /api/verify provider=custom; 409 while another check runs) and wait for the mock to see its probe."""
+    deadline = time.time() + 60.0
+    while True:
+        r = be.net.post("/api/verify", {"provider": "custom"}, ip=be.ip, timeout=10.0)
+        if r.status_code == 200 or time.time() > deadline:
+            break
+        time.sleep(2.0)
+    assert r.status_code == 200, f"verify custom -> {r.status_code}"
+    probes = [q for q in be.server.wait_for_request(NOTE_CALL_MODEL, count=1, timeout=60.0) if tool_probe(q)]
+    assert probes, "the custom endpoint's verify never sent its tool probe"
+    time.sleep(3.0)  # the verdict is stored after the probe's answer
+
+
+def tool_probe(q) -> bool:
+    return tool_probe_answer(q.json or {}) is not None
+
+
 @pytest.fixture(scope="module")
 def notes_head(custom_backend):  # noqa: F811
     be = custom_backend
@@ -81,6 +101,7 @@ def notes_head(custom_backend):  # noqa: F811
     r = _opost(be.net, be.ip, be.tok, {"orchHost": "custom", "convReset": "1"})
     assert r.status_code == 200, f"orchHost=custom -> {r.status_code}"
     be.set_model(NOTE_CALL_MODEL)
+    _verify_tools(be)
     for chat in (ALICE, BOB, CARLA):
         _tenant(be, chat, "user")
     key = "l18-" + uuid.uuid4().hex[:8]

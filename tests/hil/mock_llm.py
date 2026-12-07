@@ -189,6 +189,22 @@ def note_call_answer(req: dict, args: Optional[dict]) -> "tuple[str, Optional[li
     return "", [call]
 
 
+# Lane E2-Z67c: engine 2 runs a custom endpoint in text mode (no tools offered) until its verify finds a served window
+# of at least 12,000 tokens at /models and a tool call taken (lib/harness/src/head_slot.cpp customSlot,
+# customVerify, customToolsFrom; kCustomToolsMinWindow). The mock serves both: every model lists MOCK_WINDOW, and
+# the verify's probe (one function offered, tool_choice "required") is answered with a call of that function.
+MOCK_WINDOW = 128000
+
+
+def tool_probe_answer(req: dict) -> Optional[list]:
+    """The tool_calls answering a verify probe (one tool, tool_choice "required"), else None."""
+    tools = req.get("tools") or []
+    if req.get("tool_choice") != "required" or len(tools) != 1:
+        return None
+    name = str((tools[0].get("function") or {}).get("name", ""))
+    return [{"id": "call_probe_1", "type": "function", "function": {"name": name, "arguments": "{}"}}] if name else None
+
+
 def offered_tools(req: dict) -> List[str]:
     """The tool names a chat-completions request offers."""
     return [str((t.get("function") or {}).get("name", "")) for t in req.get("tools", []) or []]
@@ -307,6 +323,11 @@ class _Handler(BaseHTTPRequestHandler):
         model = req.get("model", "")
         owner: "MockLLMServer" = self.server.owner  # type: ignore[attr-defined]
 
+        probe = tool_probe_answer(req)
+        if probe:
+            self._send_json(200, self._completion(model, "", tool_calls=probe))
+            return
+
         if model == "mock-badjson":
             # 200 with a truncated body: the device's stream deserializeJson
             # fails -> empty content -> FabricErr::ParseFail (never delivered raw).
@@ -401,7 +422,7 @@ class _Handler(BaseHTTPRequestHandler):
                 {
                     "object": "list",
                     "data": [
-                        {"id": m, "object": "model"}
+                        {"id": m, "object": "model", "context_length": MOCK_WINDOW}
                         for m in (
                             "mock-echo",
                             "mock-toolloop",
@@ -410,6 +431,7 @@ class _Handler(BaseHTTPRequestHandler):
                             "mock-slow",
                             "mock-usage",
                             "mock-hold",
+                            NOTE_CALL_MODEL,
                             *FAULT_TURNS,
                         )
                     ],

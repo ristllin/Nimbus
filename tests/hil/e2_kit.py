@@ -17,6 +17,9 @@ form through what engine 2 really has (never a guessed route):
 - turn_log_calls: the tool calls of engine 2's turn log (GET /api/trace, src/net/web_engine2.cpp:78; one line per
   item, lib/harness/src/plain_surface.cpp itemLine: "q<n> c <name> <args> [<id>]").
 - leg_alarm: a leg's own time bound (the leg_bound marker in conftest.py).
+- post_past_busy (lane E2-Z67c): the test routes /api/test/astool and /api/fault only TRY the card lock
+  (src/net/webui.cpp:4280, admission::sendCardBusy) and answer 503 "busy" while a card step holds it, as the web
+  page does (it retries); a leg posts again for a bounded time instead of failing on that answer.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ import contextlib
 import json
 import re
 import signal
+import time
 from typing import Iterator, List, Optional, Tuple
 
 # ---- file staging (write_file) -----------------------------------------------------------------------------------
@@ -127,6 +131,18 @@ def turn_log_calls(text: str, names: Tuple[str, ...]) -> List[str]:
 
 class LegBoundExceeded(Exception):
     """The leg ran past its own bound: it fails here, and its fixtures still tear down."""
+
+
+def post_past_busy(post, url: str, data: dict, timeout: float = 20.0, budget: float = 15.0, pause: float = 0.5,
+                   clock=time.monotonic, sleep=time.sleep):
+    """POST `data` to `url` through `post` (a requests-style session.post); while the answer is 503 (the card lock
+    was busy) post again every `pause` seconds for up to `budget` seconds. Returns the last response."""
+    deadline = clock() + budget
+    while True:
+        r = post(url, data=data, timeout=timeout)
+        if r.status_code != 503 or clock() >= deadline:
+            return r
+        sleep(pause)
 
 
 @contextlib.contextmanager
