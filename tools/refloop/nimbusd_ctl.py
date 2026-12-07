@@ -263,9 +263,14 @@ class Nimbusd:
         ).encode()
         body = head + content + f"\r\n--{boundary}--\r\n".encode()
         q = urllib.parse.urlencode({"project": project, "name": name})
-        status, text = self.call(
-            "POST", f"/api/files/upload?{q}", data=body, ctype=f"multipart/form-data; boundary={boundary}"
-        )
+        end = time.time() + 60  # E2-Z64: an upload waits out "instance busy" (503) like every other call here
+        while True:
+            status, text = self.call(
+                "POST", f"/api/files/upload?{q}", data=body, ctype=f"multipart/form-data; boundary={boundary}"
+            )
+            if status != 503 or time.time() >= end:
+                break
+            time.sleep(0.5)
         if not 200 <= status < 300:
             raise RuntimeError(f"upload {project}/{name} answered {status}: {text[:200]}")
 
