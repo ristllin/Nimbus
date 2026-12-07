@@ -89,6 +89,18 @@ def _require_wifi(net) -> None:
     pytest.skip("device is not on Wi-Fi; the tunnel-serving legs need the STA up")
 
 
+# The header's height and the smallest tap target (the UI's layout, as tests/hil/test_l21_touch_display.py uses).
+_HEADER_H = 44
+_MIN_TAP = 44
+
+
+def _panel_size(device):
+    """The panel's width and height as the driver states them: TAP refuses a point outside with the driver's own
+    size ("ERR tap out of range (320x240)")."""
+    line = device.cmd_re("TAP 9999 9999", r"ERR tap out of range \((\d+)x(\d+)\)", timeout=5.0)
+    return int(line.group(1)), int(line.group(2))
+
+
 def _board_family(device) -> str:
     """Return solide_s3 / freenove_s3 from the STATUS board= field ('' if absent)."""
     try:
@@ -360,15 +372,29 @@ class TestTouchCorrectness:
         # and positionally mirrored, so a name is not on the wire. MENU? open=1 is
         # what actually proves the gear tap landed on the menu (it is the same oracle
         # L21's passing test_tap_opens_and_closes_the_menu uses).
+        #
+        # Lane E2-Z60 (board session twelve, the Nimbus Classic): the tap did not miss. The classic's resistive
+        # panel has no stored calibration, so the first-run calibration gate owns the panel (CALGATE active=1
+        # kind=res stored=0) and no tap reaches navigation. The gate is passed the way an owner passes it (the
+        # long-hold skip, which stores the board's default calibration) and the out-of-box state is restored
+        # afterwards (CALGATE clear, a restart). The gear's place comes from the driver's panel size.
         device.ensure_status_idle()
-        device.cmd("TAP 300 22", "TAP<", timeout=4.0)  # gear target
-        time.sleep(0.6)
-        opened = device.cmd("MENU?", "MENU ", timeout=4.0)
-        assert "open=1" in opened, f"gear tap did not open the menu: {opened!r}"
-        device.cmd("TAP 20 22", "TAP<", timeout=4.0)  # Back
-        time.sleep(0.6)
-        closed = device.cmd("MENU?", "MENU ", timeout=4.0)
-        assert "open=0" in closed, f"Back did not close the menu: {closed!r}"
+        width, _height = _panel_size(device)
+        gate_active, _kind, _stored = device.cal_gate()
+        if gate_active:
+            device.cal_gate("skip")
+        try:
+            device.cmd(f"TAP {width - _MIN_TAP // 2} {_HEADER_H // 2}", "TAP<", timeout=4.0)  # gear target
+            time.sleep(0.6)
+            opened = device.cmd("MENU?", "MENU ", timeout=4.0)
+            assert "open=1" in opened, f"gear tap did not open the menu: {opened!r}"
+            device.cmd(f"TAP 20 {_HEADER_H // 2}", "TAP<", timeout=4.0)  # Back
+            time.sleep(0.6)
+            closed = device.cmd("MENU?", "MENU ", timeout=4.0)
+            assert "open=0" in closed, f"Back did not close the menu: {closed!r}"
+        finally:
+            if gate_active:
+                device.clear_touch_cal()  # the board as it was found: no stored calibration
         device.ensure_status_idle()
 
     @pytest.mark.manual
