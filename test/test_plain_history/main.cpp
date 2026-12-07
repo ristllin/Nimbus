@@ -170,6 +170,9 @@ struct Past {
 class Card : public tx::CardOps {
  public:
   std::map<std::string, std::string> files;
+  uint32_t* clock = nullptr;     // lane E2-Z72: each read advances it by readMs (a slow card); null: free
+  uint32_t readMs = 0;
+  std::function<void()> onRead;  // after each read (the fake watchdog's check)
   std::set<std::string> dirs{"/"};
   bool present() override { return true; }
   bool mayWrite() override { return true; }
@@ -186,6 +189,8 @@ class Card : public tx::CardOps {
   }
   bool readAt(const std::string& p, size_t off, char* buf, size_t want, size_t& got) override {
     got = 0;
+    if (clock) *clock += readMs;
+    if (onRead) onRead();
     auto it = files.find(p);
     if (it == files.end()) return false;
     if (off < it->second.size()) got = it->second.copy(buf, want, off);
@@ -268,6 +273,7 @@ struct Device {
       return true;
     };
     d.key = [] { return std::string("sk-fake-history"); };
+    d.pace = pace;   // lane E2-Z72: null unless a test sets it
     if (withTools)
       d.turnTool = [this](const plain::ToolCall& call, const plain::TurnCtx& t, plain::ToolOutput& out) {
         return history.answer(call, t, out);
@@ -290,6 +296,7 @@ struct Device {
   plain::HistoryTools history;
   bool withTools = false;
   bool recallAtOpen = false;   // E2-Z6 G09: these scenarios pin search and view alone
+  std::function<void()> pace;  // lane E2-Z72: ChatBindingDeps::pace
   std::vector<std::string> sent;
   std::unique_ptr<plain::ChatBinding> binding;
   plain::TurnOutcome out;
@@ -2934,6 +2941,52 @@ static void test_files_scope_takes_a_project() {
   TEST_ASSERT_TRUE(has(reqs[2].body, "file garden/plot-0.md"));   // no project: every project
 }
 
+
+// Lane E2-Z72 (P-A), on the real engine loop: one response with five searches over a long history on a slow card
+// (300 ms a read, a fake clock). The Nimbus Classic restarted by its 8 s task watchdog when the turn task ran its
+// searches back to back without a pause: the loop waited on a lock a task below the turn task held. A fake
+// watchdog is fed at every pace (the engine's after each call, the scan's at each chunk boundary) and checked at
+// every card read: no stretch of the turn's work runs past half the watchdog (4 s) without a pace.
+static void test_e2z72_five_maximal_searches_in_one_response_never_run_4s_without_a_pace() {
+  plain::HistoryDeps base;
+  base.limits.wallMs = tx::kSearchDeviceWallMs;
+  uint32_t lastFeed = 0, worst = 0, feeds = 0;
+  Device* devp = nullptr;
+  auto check = [&] {
+    if (devp && lastFeed) worst = std::max(worst, devp->ms - lastFeed);
+  };
+  auto feed = [&] {
+    check();
+    if (devp) lastFeed = devp->ms;
+    ++feeds;
+  };
+  base.pace = feed;
+  Device dev(true, base);
+  devp = &dev;
+  dev.pace = feed;
+  Past past(dev.files, "1001");
+  past.weeks(900, kFact);   // a long conversation: every search reads it all
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.card.clock = &dev.ms;
+  dev.card.readMs = 300;   // the classic: a 1.2 MB search took 5.2 to 6.6 s
+  dev.card.onRead = check;
+  std::vector<sp::Call> five;
+  for (const char* q : {"ordinary", "message", "ordinary message", "an ordinary", "message an ordinary"})
+    five.push_back(sp::Call{"search", std::string(R"({"query":")") + q + "\"}", ""});
+  dev.model.push(sp::calls(five));
+  dev.model.push(sp::say("Nothing about that in our chats."));
+  lastFeed = dev.ms;
+  const uint32_t t0 = dev.ms;
+  const plain::Status st = dev.say("search everything for the ordinary messages");
+  TEST_ASSERT_TRUE_MESSAGE(st.ok(), st.where);
+  const auto& reqs = dev.model.requests();
+  TEST_ASSERT_TRUE_MESSAGE(dev.ms - t0 > 8000, ("the five searches together run past the watchdog: the case is real; ran " +
+                                                std::to_string(dev.ms - t0) + " ms, " + std::to_string(reqs.size()) +
+                                                " requests; last: " + reqs.back().body.substr(reqs.back().body.size() > 1500 ? reqs.back().body.size() - 1500 : 0)).c_str());
+  TEST_ASSERT_TRUE(feeds >= 5);
+  TEST_ASSERT_TRUE_MESSAGE(worst <= 4000, ("a stretch with no pace: " + std::to_string(worst) + " ms").c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -2989,6 +3042,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z35_hosted_keeps_an_album_of_ten_in_view_and_a_view_points_at_it);
   RUN_TEST(test_D2_red_without_the_tools);
   RUN_TEST(test_D2_search_then_view_brings_a_compacted_turn_back_whole);
+  RUN_TEST(test_e2z72_five_maximal_searches_in_one_response_never_run_4s_without_a_pace);
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);
   RUN_TEST(test_search_after_clear_finds_the_cleared_conversations_and_view_opens_the_hit);
   RUN_TEST(test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reaches_it);
