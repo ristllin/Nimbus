@@ -291,9 +291,19 @@ class TestRenderToGlass:
             device.cmd("TFTBREAK", "TFTBREAK", timeout=8.0)
             time.sleep(3.0)
             assert device.ping(timeout=6.0), "console wedged after TFTBREAK (no in-place recovery)"
-            h1 = device.cmd_re("TFTHEALTH?", r"healthy=(\d+)\s+heals=(\d+)", timeout=6.0)
+            # Lane E2-Z67c: read until healthy for up to 10 s, not once at 3 s. Measured on the classic (TFTHEALTH?
+            # every 0.5 s after the break): unhealthy for 0, 2.2, 3.6 and 5.0 s, then healthy for the rest of 15 s;
+            # the one read at 3 s failed 8 of 10 runs on a panel that healed. A latch (never healthy again) still
+            # fails here, as before.
+            deadline = time.monotonic() + 10.0
+            while True:
+                h1 = device.cmd_re("TFTHEALTH?", r"healthy=(\d+)\s+heals=(\d+)", timeout=6.0)
+                if int(h1.group(1)) == 1 or time.monotonic() > deadline:
+                    break
+                time.sleep(0.5)
             assert int(h1.group(1)) == 1, (
-                "panel latched unhealthy after TFTBREAK - the repaint watchdog did not rearm the panel on a gated board"
+                "panel latched unhealthy after TFTBREAK - the repaint watchdog did not rearm the panel on a gated "
+                "board within 10 s"
             )
             st = device.cmd_re("TFTPWR?", r"rddst=0x([0-9A-Fa-f]+)", timeout=6.0)
             assert int(st.group(1), 16) != 0, "RDDST read back zero (panel not answering) after the break"
