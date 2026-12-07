@@ -445,7 +445,8 @@ void dropCarried() {
 
 // E2-Z35 (ruling 138 item 3): after an answered request, a carried copy that request did not hold (neither in view
 // nor holding a view place) is freed; a later view reads it from the card again. What stays is bounded by the
-// caps (in view 600,000 B, views 600,000 B), whatever the number of photos the turn views.
+// caps (in view 600,000 B; views 600,000 B, or up to kViewsBytesMax on a direct head: E2-Z68), whatever the
+// number of photos the turn views.
 void holdCarried(const std::vector<std::string>& held) {
   for (auto it = s_carried.begin(); it != s_carried.end();) {
     if (!it->bytes || std::find(held.begin(), held.end(), it->ref) != held.end()) {
