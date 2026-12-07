@@ -41,7 +41,7 @@ void quiesceCardNow() {
     return had;
   };
   o.closeFiles = [] { nimbus::errlog::setSuspended(true); };
-  // E2-Z63 (board thirteen, R3-2): the gate stops and the calls in flight end; no solide::storage::end(), no
+  // E2-Z63 (board thirteen, R3-2): the gate stops and the calls in flight end; no unmount of the storage, no
   // unregistering: another task may still be inside FatFs (the sound task's manifest read panicked on a null driver
   // entry when this step unmounted).
   o.stopGate = [] { nimbus::card::stop(); };
