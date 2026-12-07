@@ -1464,6 +1464,7 @@ const char* checkResultStr() {
 const char* lastError() { return g_lastError; }
 int progressPct() { return g_progressPct; }
 String latestSeen() { return g_latestVersion; }
+const char* releaseType() { return otaVariant(); }
 String latestNotes() { return g_latestNotes; }
 String lastResult() {
   String r = agent::store::otaLastResult();

@@ -142,6 +142,9 @@ int progressPct();
 // Version of the newest release seen by the last successful check ("" = none),
 // and its human notes line.
 String latestSeen();
+// The release type this build matches the typed manifest against ("nimbus-tft", "freenove-28", ...; the build tag
+// "esp32s3" or "test" when none resolves; "" for a stored type of the wrong family). Lane E2-Z65.
+const char* releaseType();
 String latestNotes();
 // Last OTA outcome from NVS ("ok vX" / "rollback vX" / "sha-fail vX" / ...).
 String lastResult();

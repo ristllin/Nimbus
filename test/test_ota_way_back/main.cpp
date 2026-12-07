@@ -36,10 +36,26 @@ void test_the_owner_walks_back_to_an_engine1_release() {
 }
 
 void test_never_a_same_newer_or_unreadable_release() {
-  for (const char* latest : {"v5.9.0", "v5.9.0-rc2", "v5.9.1", "v6.0.0", "", "garbage"}) {
+  for (const char* latest : {"v5.9.0", "v5.9.0-rc2", "v5.9.1", "v6.0.0", "garbage"}) {
     TEST_ASSERT_EQUAL_INT_MESSAGE(int(BackStep::NothingOlder), int(backStep(settled(latest, true))), latest);
     TEST_ASSERT_EQUAL_INT_MESSAGE(int(BackStep::NothingOlder), int(backStep(settled(latest, false))), latest);
   }
+}
+
+// Lane E2-Z65 (board session thirteen, Part A4): a settled check with no stable version means the manifest has no
+// image for this device's release type (or no release exists). It is never "(none found) is not older than this
+// firmware": the line names the type and the way that does work (USB, the web flasher, which also sets the type).
+void test_e2z65_no_image_for_this_type_says_so_and_names_the_usb_way() {
+  for (bool confirm : {false, true}) {
+    BackAsk a = settled("", confirm);
+    a.type = "esp32s3";
+    TEST_ASSERT_EQUAL_INT(int(BackStep::NoImage), int(backStep(a)));
+  }
+  const std::string line = backLine(BackStep::NoImage, "", "v5.9.0", "test");
+  TEST_ASSERT_TRUE_MESSAGE(line.find("(test)") != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(line.find("USB") != std::string::npos);
+  TEST_ASSERT_TRUE(line.find("none found") == std::string::npos);
+  TEST_ASSERT_TRUE(backLine(BackStep::NoImage, "", "v5.9.0", "").find("(not set)") != std::string::npos);
 }
 
 void test_no_install_without_a_fresh_settled_check() {
@@ -79,7 +95,7 @@ void test_the_way_back_checks_the_battery_like_a_normal_install() {
 }
 
 void test_every_line_is_plain_and_names_the_versions() {
-  for (int s = int(BackStep::Busy); s <= int(BackStep::NeedPower); ++s) {
+  for (int s = int(BackStep::Busy); s <= int(BackStep::NoImage); ++s) {
     const std::string line = backLine(BackStep(s), "v5.2.1", "v5.9.0");
     TEST_ASSERT_FALSE(line.empty());
     TEST_ASSERT_TRUE(line.find('"') == std::string::npos);
@@ -106,6 +122,7 @@ int main(int, char**) {
   RUN_TEST(test_the_owner_walks_back_to_an_engine1_release);
   RUN_TEST(test_never_a_same_newer_or_unreadable_release);
   RUN_TEST(test_no_install_without_a_fresh_settled_check);
+  RUN_TEST(test_e2z65_no_image_for_this_type_says_so_and_names_the_usb_way);
   RUN_TEST(test_the_way_back_checks_the_battery_like_a_normal_install);
   RUN_TEST(test_every_line_is_plain_and_names_the_versions);
   RUN_TEST(test_the_way_back_says_what_the_older_release_does_not_use);

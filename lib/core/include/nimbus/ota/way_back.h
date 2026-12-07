@@ -32,8 +32,9 @@ enum class BackStep : uint8_t {
   CheckFailed,   // that check failed: the next ask starts another
   Offer,         // the stable release is older: ask for `/update back yes`
   Install,       // confirmed and older: forced install of the stable release
-  NothingOlder,  // the stable release is not older (or unreadable): nothing to go back to
+  NothingOlder,  // the stable release is not older (or its version unreadable): nothing to go back to
   NeedPower,     // confirmed and older, but the battery gate a normal install applies refuses (E2-REP4)
+  NoImage,       // E2-Z65: the settled check found no stable image for this device's release type
 };
 
 struct BackAsk {
@@ -44,6 +45,7 @@ struct BackAsk {
   const char* running = "";      // NIMBUS_FW_VERSION
   const char* latest = "";       // otaupd::latestSeen(): that check's stable version
   bool needPower = false;        // the battery gate of a normal install refuses now (installGate NeedPower)
+  const char* type = "";         // E2-Z65: the release type the check matched (otaupd::releaseType())
 };
 
 inline BackStep backStep(const BackAsk& a) {
@@ -55,13 +57,16 @@ inline BackStep backStep(const BackAsk& a) {
   if (strcmp(st, "up-to-date") != 0 && strcmp(st, "available") != 0) return BackStep::CheckFailed;
   int ma = 0, mi = 0, pa = 0;
   const char* latest = a.latest ? a.latest : "";
+  // E2-Z65: a settled check with no stable version found no image for this release type (the manifest has no
+  // variant for it, or no release exists): never read as "nothing older".
+  if (!*latest) return BackStep::NoImage;
   if (!parseVersion(latest, ma, mi, pa) || compareVersions(latest, a.running) >= 0) return BackStep::NothingOlder;
   if (!a.confirm) return BackStep::Offer;
   return a.needPower ? BackStep::NeedPower : BackStep::Install;   // E2-REP4: the forced install checks the battery too
 }
 
 // The owner's line for a step (Telegram copy: plain, no '"', names the next step).
-inline std::string backLine(BackStep s, const char* latest, const char* running) {
+inline std::string backLine(BackStep s, const char* latest, const char* running, const char* type = "") {
   const std::string l = latest ? latest : "", r = running ? running : "";
   switch (s) {
     case BackStep::Busy: return "An update is already installing. Send /update back again when it is done.";
@@ -83,6 +88,11 @@ inline std::string backLine(BackStep s, const char* latest, const char* running)
              r + "), so there is nothing to go back to.";
     case BackStep::NeedPower:
       return "The battery is too low to install " + l + ". Connect power, then send /update back yes again.";
+    case BackStep::NoImage:
+      return "The stable release has no image for this device's release type (" +
+             std::string(type && *type ? type : "not set") +
+             "), so it can't go back over the air. Go back over USB instead: the web flasher installs the stable "
+             "release and sets the release type.";
   }
   return std::string();
 }
