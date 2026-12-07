@@ -786,9 +786,9 @@ class TurnRun {
     }
   }
 
-  // E2-Z64 (ruling 145 item 4): the earlier photos in the order the conversation used them last: the newest closed
-  // turn's held photos first (its last answered request's, views before message photos), then older turns', then
-  // the rest newest first by message. On the device's small view a photo viewed a turn ago stays in view, so the
+  // E2-Z64 (ruling 145 item 4): the earlier photos in the order the conversation used them last: the photos a view
+  // held at the end of the newest closed turn first, then older turns', then the rest in their order (newest message
+  // first, a message's photos in its order). On the device's small view a photo viewed a turn ago stays in view, so the
   // head need not find it again (the board's "look at jar 7 again" turn, lanes/E2-Z64/PROGRESS.md).
   void lastUsedFirst(tx::PhotoFacts& f) const {
     std::vector<std::string> used;
@@ -2640,12 +2640,9 @@ class TurnRun {
     // E2-Z35 (ruling 138 item 1): the turn records that its "sent:p<ref>" events are the whole truth of what went out
     // ("sent" alone: none did); a later request reads its photos' lines from them.
     event("sent");   // E2-Z47 claim 18: every turn the engine closes has a whole record
-    // E2-Z64: the photos the turn's last answered request carried ("held:p<ref>"), those a view placed first, then
-    // the message photos in their order: a later turn's open keeps the photos the conversation used last in view.
-    const TurnPhotos& tp = t_.photos;
-    for (const std::string& ref : tp.placedLast) event("held:" + ref);
-    for (const std::string& ref : tp.attachedLast)
-      if (std::find(tp.placedLast.begin(), tp.placedLast.end(), ref) == tp.placedLast.end()) event("held:" + ref);
+    // E2-Z64: the photos a view placed in the turn's last answered request ("held:p<ref>"): a later turn's open puts
+    // them first among the earlier photos in view (the photos the conversation used last); the rest keep their order.
+    for (const std::string& ref : t_.photos.placedLast) event("held:" + ref);
     tx::Item& e = blank(tx::ItemKind::TurnEnd);
     if (!turnEndItem(t_.ctx, t_.end, e).ok()) {   // RB-E3; until then the facts as they are
       blank(tx::ItemKind::TurnEnd);
