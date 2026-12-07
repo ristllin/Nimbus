@@ -429,8 +429,8 @@ size_t carriedBytes() {
 // 5.2 MB a booted device has free).
 constexpr uint32_t kViewsBytesMax = 1500000;
 
-// E2-Z68 (ruling 147 item 2): in view 4 / 600,000 B; views 10 / 600,000 B on a routed or floor head, and on a direct,
-// non-floor head up to the arrival turn's limits less what is in view, within kViewsBytesMax (the PSRAM bound).
+// E2-Z68 (ruling 147 item 2): in view 4 / 600,000 B; views up to 10 / 600,000 B on a routed head (the floor head keeps 4),
+// and on a direct, non-floor head up to the arrival turn's limits less what is in view, within kViewsBytesMax (the PSRAM bound).
 plain::ViewCapacity deviceViewCapacity() {
   return plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u, (uint16_t)nimbus::orch::kTurnImageMax,
                              (uint32_t)nimbus::orch::kTurnImageBytes, kViewsBytesMax};
