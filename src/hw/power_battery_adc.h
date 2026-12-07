@@ -27,10 +27,13 @@ class AdcBatteryMonitor : public power::Monitor {
   // probeSense:  check each sample that something drives the pin (the pin read with
   //              the pull-down on, power::senseLineDriven); false for a fixed onboard
   //              divider of unknown resistance, which takes the reading as before.
-  // rtopOhm/rbotOhm: the configured divider (lane E2-Z69: the held reading must be the fraction of the open one
-  //              that divider gives, power::senseLineDivided); 0 keeps the 300 mV floor alone.
-  bool begin(int adcPin, int dividerX100, int cells, int vbusPin = -1, bool probeSense = false,
-             uint32_t rtopOhm = 0, uint32_t rbotOhm = 0);
+  bool begin(int adcPin, int dividerX100, int cells, int vbusPin = -1, bool probeSense = false);
+  // The configured divider (lane E2-Z69: the held reading must be the fraction of the open one that divider
+  // gives, power::senseLineDivided); 0 keeps the 300 mV floor alone. Set before begin().
+  void setDivider(uint32_t rtopOhm, uint32_t rbotOhm) {
+    rtopOhm_ = rtopOhm;
+    rbotOhm_ = rbotOhm;
+  }
   power::Sample sample() override;
   // The last computed PACK mV, latched in sample() BEFORE the plausibility gate -
   // so an open sense line (reads ~0) is distinguishable from a low pack (~7000)

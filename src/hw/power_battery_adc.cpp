@@ -8,9 +8,7 @@
 namespace nimbus::hw {
 
 bool AdcBatteryMonitor::begin(int adcPin, int dividerX100, int cells, int vbusPin,
-                              bool probeSense, uint32_t rtopOhm, uint32_t rbotOhm) {
-  rtopOhm_ = rtopOhm;
-  rbotOhm_ = rbotOhm;
+                              bool probeSense) {
   adcPin_ = adcPin;
   sense_ = probeSense ? -1 : 2;
   dividerX100_ = dividerX100 > 0 ? dividerX100 : 320;

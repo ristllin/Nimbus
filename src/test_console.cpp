@@ -727,63 +727,54 @@ void run() {
 
 // BATTPIN? [n] [pin] (lane E2-Z69): the battery sense pin read n times (default 20) in each pull configuration, with
 // the pad's pull bits read back while the pull is set: plain, the digital pull-down, the RTC pad's pull-down, both,
-// both after a re-configuration of the ADC channel, the digital pull-up. min/avg/max mV each. No static buffer.
+// both after a re-configuration of the ADC channel, the digital pull-up; min/avg/max mV each; then the firmware's
+// held-fraction verdict (power::senseLineDivided). No static buffer.
+void battPinRun(int pin, int n, const char* name, int mode) {
+  const gpio_num_t g = gpio_num_t(pin);
+  if (mode == 1 || mode == 3 || mode == 4) gpio_pulldown_en(g);
+  if (mode == 2 || mode == 3 || mode == 4) rtc_gpio_pulldown_en(g);
+  if (mode == 4) analogSetPinAttenuation(pin, ADC_11db);   // the core re-configures the channel
+  if (mode == 5) gpio_pullup_en(g);
+  delayMicroseconds(100);
+  const uint32_t mux = REG_READ(IO_MUX_GPIO0_REG + 4 * pin);   // the S3's IO_MUX registers are 4 B apart
+  uint32_t mn = 0xFFFFFFFF, mx = 0, acc = 0;
+  for (int i = 0; i < n; i++) {
+    const uint32_t v = analogReadMilliVolts(pin);
+    acc += v;
+    mn = v < mn ? v : mn;
+    mx = v > mx ? v : mx;
+  }
+  gpio_pulldown_dis(g);
+  rtc_gpio_pulldown_dis(g);
+  gpio_pullup_dis(g);
+  Serial.printf("BATTPIN %s n=%d min=%lu avg=%lu max=%lu iomux_pd=%d iomux_pu=%d\n", name, n, (unsigned long)mn,
+                (unsigned long)(acc / n), (unsigned long)mx, int((mux & FUN_PD) != 0), int((mux & FUN_PU) != 0));
+}
+
+uint32_t battPinAvg(int pin, int n, bool pulledDown) {
+  if (pulledDown) gpio_pulldown_en(gpio_num_t(pin));
+  delayMicroseconds(100);
+  uint32_t acc = 0;
+  for (int i = 0; i < n; i++) acc += analogReadMilliVolts(pin);
+  if (pulledDown) gpio_pulldown_dis(gpio_num_t(pin));
+  return acc / uint32_t(n);
+}
+
 void battPinProbe(String arg) {
   arg.trim();
-  int n = 20, pin = 4;
-  if (arg.length()) {
-    const int sp = arg.indexOf(' ');
-    n = (sp < 0 ? arg : arg.substring(0, sp)).toInt();
-    if (sp > 0) pin = arg.substring(sp + 1).toInt();
-  }
-  if (n < 1) n = 1;
-  if (n > 200) n = 200;
-  const gpio_num_t g = gpio_num_t(pin);
-  auto pullBits = [&]() {
-    const uint32_t mux = REG_READ(IO_MUX_GPIO0_REG + 4 * pin);   // the S3's IO_MUX registers are 4 B apart
-    return int(((mux & FUN_PD) ? 1 : 0) | ((mux & FUN_PU) ? 2 : 0));
-  };
-  auto runOne = [&](const char* name, int mode) {
-    if (mode == 1 || mode == 3 || mode == 4) gpio_pulldown_en(g);
-    if (mode == 2 || mode == 3 || mode == 4) rtc_gpio_pulldown_en(g);
-    if (mode == 4) analogSetPinAttenuation(pin, ADC_11db);   // the core re-configures the channel
-    if (mode == 5) gpio_pullup_en(g);
-    delayMicroseconds(100);
-    const int bits = pullBits();
-    uint32_t mn = 0xFFFFFFFF, mx = 0, acc = 0;
-    for (int i = 0; i < n; i++) {
-      const uint32_t v = analogReadMilliVolts(pin);
-      acc += v;
-      if (v < mn) mn = v;
-      if (v > mx) mx = v;
-    }
-    gpio_pulldown_dis(g);
-    rtc_gpio_pulldown_dis(g);
-    gpio_pullup_dis(g);
-    Serial.printf("BATTPIN %s n=%d min=%lu avg=%lu max=%lu iomux_pd=%d iomux_pu=%d\n", name, n, (unsigned long)mn,
-                  (unsigned long)(acc / n), (unsigned long)mx, bits & 1, (bits >> 1) & 1);
-  };
-  // The firmware's own verdict on one open and one held reading (power::senseLineDivided, lane E2-Z69).
-  uint32_t open = 0, held = 0;
-  for (int i = 0; i < n; i++) open += analogReadMilliVolts(pin);
-  open /= uint32_t(n);
-  gpio_pulldown_en(g);
-  delayMicroseconds(100);
-  for (int i = 0; i < n; i++) held += analogReadMilliVolts(pin);
-  gpio_pulldown_dis(g);
-  held /= uint32_t(n);
+  const int sp = arg.indexOf(' ');
+  int n = arg.length() ? (sp < 0 ? arg : arg.substring(0, sp)).toInt() : 20;
+  const int pin = sp > 0 ? arg.substring(sp + 1).toInt() : 4;
+  n = n < 1 ? 1 : (n > 200 ? 200 : n);
+  const uint32_t open = battPinAvg(pin, n, false), held = battPinAvg(pin, n, true);
   const uint32_t rt = agent::store::battRtop(), rb = agent::store::battRbot();
   Serial.printf("BATTPIN verdict open=%lu held=%lu permille=%lu min_permille=%lu divided=%d\n", (unsigned long)open,
                 (unsigned long)held, (unsigned long)(open ? held * 1000u / open : 0),
                 (unsigned long)nimbus::power::heldFractionMinPermille(rt, rb),
                 int(nimbus::power::senseLineDivided(open, held, rt, rb)));
-  runOne("plain", 0);
-  runOne("gpio_pd", 1);
-  runOne("rtc_pd", 2);
-  runOne("both_pd", 3);
-  runOne("both_pd_reconfig", 4);
-  runOne("gpio_pu", 5);
-  runOne("plain_after", 0);
+  const char* const names[] = {"plain", "gpio_pd", "rtc_pd", "both_pd", "both_pd_reconfig", "gpio_pu"};
+  for (int m = 0; m < 6; m++) battPinRun(pin, n, names[m], m);
+  battPinRun(pin, n, "plain_after", 0);
   Serial.printf("BATTPIN? done pin=%d\n", pin);
   Serial.flush();
 }

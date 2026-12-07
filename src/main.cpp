@@ -3975,10 +3975,10 @@ void setup() {
   // Only bring the ADC up when monitoring is enabled; otherwise the monitor stays
   // un-begun and reports invalid (desk-powered), so the glyph hides and the low-
   // battery sleep never fires on a board with no pack fitted.
-  if (battMonOn())
-    g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense(),
-                    agent::store::battRtop(), agent::store::battRbot());
-  else
+  if (battMonOn()) {
+    g_battAdc.setDivider(agent::store::battRtop(), agent::store::battRbot());   // lane E2-Z69
+    g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense());
+  } else
     Serial.println("power: battery monitoring off (opt-in) - no pack assumed");
   g_battModel.setCapacityMah(agent::store::battCapMah());
   applyBattChemConfig();   // chemistry + cells + optional custom SoC curve (owner settings)
@@ -4114,9 +4114,10 @@ void setup() {
   // divider to re-arm and only the model half applies (CUM-458).
   wc.reconfigureBattery = [] {
 #if defined(NIMBUS_HAS_BATTERY_ADC) && !defined(NIMBUS_HAS_FUEL_GAUGE)
-    if (battMonOn())
-      g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense(),
-                    agent::store::battRtop(), agent::store::battRbot());
+    if (battMonOn()) {
+      g_battAdc.setDivider(agent::store::battRtop(), agent::store::battRbot());   // lane E2-Z69
+      g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense());
+    }
 #endif
     g_battModel.setCapacityMah(agent::store::battCapMah());
     applyBattChemConfig();   // chemistry + cells + custom SoC curve apply live
