@@ -94,6 +94,8 @@ struct HistoryDeps {
       memoryEdit;
   // Lane E2-SRCH: a test or a host may lower the card budget of one search call.
   nimbus::orch::tx::SearchLimits limits;
+  // Lane E2-Z72: SearchDeps::pace, at the scan's chunk boundaries (the device: one tick). Null: nothing.
+  std::function<void()> pace;
 };
 
 class HistoryTools {
@@ -111,6 +113,7 @@ class HistoryTools {
   const nimbus::orch::tx::ReadStats& lastCard() const { return card_; }
 
  private:
+  nimbus::orch::tx::MirrorMemo mirror_;   // lane E2-Z72: SearchDeps::mirror, kept between calls
   ToolOutput search(const ToolCall& call, const TurnCtx& turn, ArduinoJson::JsonObjectConst a);
   bool filesFound(const TurnCtx& turn, const std::string& project, const std::string& query, FileSearch& found) const;
   nimbus::orch::tx::Status searchFrom(const TurnCtx& turn, bool chained, uint32_t g, nimbus::orch::tx::SearchAsk ask,

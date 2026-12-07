@@ -194,6 +194,11 @@ struct EngineDeps {
   // about to leave (ProgressKind::ProviderWait). The binding forwards them to its
   // ProgressReporter (RB-E3's status-line class); null: nothing is reported.
   std::function<void(const ProgressEvent& e)> progress;
+  // Lane E2-Z72 (P-A): called where the turn's work has advanced: after each tool call (so between two calls of
+  // one response and between the last call and the next request) and at the chunk boundaries of the engine's own
+  // scan (the recall at open). The device yields the turn task for one tick, so the tasks below it on its core
+  // release what they hold (a lower task held the NVS lock the task watchdog's loop waited on). Null: nothing.
+  std::function<void()> pace;
   // True when the device has no card fitted at all: an Io from the log's open() then means
   // the chat runs from RAM by design. Null or false: an Io is an outage, the chat is unloaded
   // and reopen() loads it when storage answers (lane E2-STORE).

@@ -173,6 +173,8 @@ struct ChatBindingDeps {
   // True when no card is fitted at all (the chat runs from RAM by design); null: a card is
   // fitted, so a log that cannot open is an outage (EngineDeps::noCard, lane E2-STORE).
   std::function<bool()> noCard;
+  // Lane E2-Z72: EngineDeps::pace (after each tool call, at the engine's own scan's chunk boundaries). Null: none.
+  std::function<void()> pace;
   // Lane E2-FSAFE: RailsDeps::pending, the approval shelf for a tainted turn's pending calls (the
   // device: the notes' pending shelf). Null: a pending call is refused, nothing kept, nothing run.
   RailPendingFn railPending;
@@ -1344,6 +1346,7 @@ class ChatBinding {
         if (reporter_) (void)reporter_->tick(ev);
       };
     e.noCard = d_.noCard;
+    e.pace = d_.pace;
     e.holdUnloaded = [this] { return importPending_ || provisional_; };   // E2-Z34: a stand-in runs unloaded
     if (d_.pendingSpend)
       e.pendingSpend = [this](const std::string& p, const std::string& m, const nimbus::orch::TokenUsage& u) {

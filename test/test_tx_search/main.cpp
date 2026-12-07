@@ -720,6 +720,90 @@ static void test_small_windows_keep_the_old_rows_true() {
   for (const std::string& id : ids) TEST_ASSERT_TRUE_MESSAGE(id[0] == 'r', id.c_str());   // the store's are all before it
 }
 
+
+// Lane E2-Z72 (P-A): on the Nimbus Classic one search of the whole history (1.0 to 1.2 MB) ran 5.2 to 6.6 s on the
+// turn task without a pause, and the task watchdog's loop waited on a lock a task below it held the whole time.
+// A store whose reads take 100 ms each (a fake clock): every call ends inside its wall budget with a cursor, the
+// next call goes on from there, every match is returned once, and the pace runs at every chunk boundary.
+struct SlowFiles : tx::TxFiles {
+  tx::TxFiles& in;
+  uint32_t& ms;
+  SlowFiles(tx::TxFiles& i, uint32_t& clock) : in(i), ms(clock) {}
+  bool append(const std::string& p, const char* d, size_t n) override { return in.append(p, d, n); }
+  bool readAt(const std::string& p, size_t off, char* buf, size_t want, size_t& got) override {
+    ms += 100;
+    return in.readAt(p, off, buf, want, got);
+  }
+  bool size(const std::string& p, size_t& out) override { return in.size(p, out); }
+  bool writeWhole(const std::string& p, const std::string& d) override { return in.writeWhole(p, d); }
+  bool rename(const std::string& a, const std::string& b) override { return in.rename(a, b); }
+  bool remove(const std::string& p) override { return in.remove(p); }
+  bool list(const std::string& dir, std::vector<std::string>& names) override { return in.list(dir, names); }
+};
+struct SlowOld : FakeOld {
+  uint32_t* ms = nullptr;
+  tx::Status read(uint64_t after, size_t max, std::vector<tx::DayRow>& out, bool& end, tx::ReadStats& st) override {
+    *ms += 150;
+    return FakeOld::read(after, max, out, end, st);
+  }
+};
+
+static void test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_paces_its_scan() {
+  Chat c;
+  threeWeeks(c, 300);   // about 600 KB: 75 reads of 8 KB, 7.5 s of fake card time
+  uint32_t ms = 1000, lastPace = 1000, worstGap = 0, paces = 0;
+  SlowFiles slow(c.files, ms);
+  SlowOld old;
+  old.ms = &ms;
+  for (uint64_t id = 1; id <= 120; ++id)
+    old.rows.push_back(oldRow(id, kStart - kDay + id * 60, tx::RowRole::Owner, "garden row " + std::to_string(id)));
+  tx::SearchDeps d;
+  d.files = &slow;
+  d.chatKey = kChat;
+  d.old = &old;
+  d.nowMs = [&ms] { return ms; };
+  d.pace = [&] {
+    worstGap = std::max(worstGap, ms - lastPace);
+    lastPace = ms;
+    ++paces;
+  };
+  d.limits.wallMs = tx::kSearchDeviceWallMs;
+  d.limits.maxHits = 12;
+  tx::MirrorMemo memo;
+  d.mirror = &memo;
+  tx::SearchAsk a;
+  a.query = "garden";
+  std::vector<std::string> ids;
+  size_t pages = 0, budgetEnds = 0, overBudget = 0;
+  for (;;) {
+    tx::SearchOutcome o;
+    lastPace = ms;
+    const uint32_t t0 = ms;
+    const tx::Status st = tx::search(d, a, o);
+    TEST_ASSERT_TRUE_MESSAGE(st.ok(), st.where);
+    // One call: its budget plus the few reads that finish the line or page that crossed it. The one exception is
+    // the first call of the window that steps into the earlier engine's rows: it reads the transcript's owner
+    // lines once to know which rows they mirror (Scan's mirrored list); that pass is paced like the rest.
+    if (ms - t0 > tx::kSearchDeviceWallMs + 1000) ++overBudget;
+    TEST_ASSERT_TRUE_MESSAGE(ms - t0 <= 2 * tx::kSearchDeviceWallMs + 8000, ("a call ran " + std::to_string(ms - t0)).c_str());
+    for (const auto& h : o.hits) ids.push_back(h.id);
+    ++pages;
+    if (!o.complete && !o.next.empty()) ++budgetEnds;   // the call stopped with the range not all read
+    if (o.next.empty()) break;
+    TEST_ASSERT_TRUE(tx::cursorOk(o.next));
+    a.before = o.next;
+    TEST_ASSERT_TRUE(pages < 400);
+  }
+  TEST_ASSERT_TRUE_MESSAGE(budgetEnds >= 2, "the store is longer than one budget: a window ended there");
+  TEST_ASSERT_TRUE_MESSAGE(overBudget <= 1, "only the step into the earlier engine's rows passes the budget");
+  TEST_ASSERT_EQUAL(299 + 120, (int)ids.size());   // every match of the transcript and the store, once
+  std::vector<std::string> uniq = ids;
+  std::sort(uniq.begin(), uniq.end());
+  TEST_ASSERT_TRUE(std::unique(uniq.begin(), uniq.end()) == uniq.end());
+  TEST_ASSERT_TRUE(paces > 0);
+  TEST_ASSERT_TRUE_MESSAGE(worstGap <= 150, ("a stretch of the scan with no pace: " + std::to_string(worstGap)).c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_words_match_all_case_insensitive);
@@ -730,6 +814,7 @@ int main(int, char**) {
   RUN_TEST(test_an_unreadable_old_span_is_io);
   RUN_TEST(test_an_hour_stamped_row_is_kept_by_a_minute_bound);
   RUN_TEST(test_small_windows_keep_the_old_rows_true);
+  RUN_TEST(test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_paces_its_scan);
   RUN_TEST(test_a_fact_three_weeks_and_600_turns_back_is_found_without_and_with_a_range);
   RUN_TEST(test_the_remainder_is_true_and_every_match_is_found_once);
   RUN_TEST(test_old_rows_below_the_import_floor_are_searched_after_the_transcript);

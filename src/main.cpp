@@ -6329,6 +6329,7 @@ void loop() {
   LOOP_AT();
   {
     const bool ovr = agent::store::brightOvr();
+    LOOP_AT();
     hw::setBrightnessCap(ovr ? 255 : nimbus::power::kBrightCap);
     // Revoking the override must LOWER a live load, not just future ones (review:
     // an armed 255-bright drain otherwise burns at 255 for hours after the owner

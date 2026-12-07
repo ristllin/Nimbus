@@ -230,11 +230,11 @@ class Backward {
 
 // Every line of one segment from `off`, oldest first, until `cap` bytes were read or `fn` stops.
 template <typename Fn>
-Status forwardLines(TxFiles& files, const std::string& path, size_t cap, Fn fn) {
+Status forwardLines(TxFiles& files, const std::string& path, size_t cap, Fn fn, size_t start = 0) {
   size_t size = 0;
   if (!files.size(path, size)) return Status::fail(Err::Io, "tx::search.size");
   std::string carry, slice;
-  size_t at = 0;
+  size_t at = start;
   while (at < size && at < cap) {
     const size_t want = std::min(kSliceBytes, size - at);
     if (!readSpan(files, path, at, want, slice)) return Status::fail(Err::Io, "tx::search.read");
@@ -483,20 +483,38 @@ struct Ranked {
 };
 
 // The day rows the stored owner messages mirror (u.m), every segment read forward.
-Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64_t>& out) {
+// Lane E2-Z72: with a memo, a segment read before is read again only from where it ended (segments only grow by
+// whole lines appended; one that shrank or is new is read whole), so the calls of one search sequence (and of the
+// turns after it) do not each read the whole transcript again before the earlier engine's rows.
+Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64_t>& out, MirrorMemo* memo) {
   out.clear();
   std::vector<uint32_t> segs;
   Status st = segmentsOf(files, chatKey, segs);
+  if (!st.ok()) return st;
+  MirrorMemo fresh;
+  fresh.chatKey = chatKey;
+  const bool same = memo && memo->chatKey == chatKey;
   Item it;
   for (size_t i = 0; st.ok() && i < segs.size(); ++i) {
     std::string path;
     if (!segmentPath(chatKey, segs[i], path).ok()) continue;
+    size_t size = 0, from = 0;
+    if (!files.size(path, size)) return Status::fail(Err::Io, "tx::search.size");
+    const auto known = same ? memo->read.find(segs[i]) : MirrorMemo::Read::const_iterator();
+    if (same && known != memo->read.end() && known->second.bytes <= size) {
+      from = known->second.bytes;
+      fresh.read[segs[i]].ids = known->second.ids;
+    }
+    std::vector<uint64_t>& ids = fresh.read[segs[i]].ids;
     st = forwardLines(files, path, SIZE_MAX, [&](const char* p, size_t n) {
       LineHeader h;
-      if (checkLine(p, n, h).ok() && h.kind == ItemKind::User && decodeLine(p, n, it).ok() && it.m) out.push_back(it.m);
+      if (checkLine(p, n, h).ok() && h.kind == ItemKind::User && decodeLine(p, n, it).ok() && it.m) ids.push_back(it.m);
       return true;
-    });
+    }, from);
+    fresh.read[segs[i]].bytes = size;
+    out.insert(out.end(), ids.begin(), ids.end());
   }
+  if (st.ok() && memo) *memo = std::move(fresh);
   return st;
 }
 
@@ -523,11 +541,17 @@ struct Scan {
   uint32_t newestTurn = 0;          // ... the newest (a window that starts inside a turn reads part of it)
   bool wholeTranscript = false;     // this window read every line of the transcript (mirrored is whole)
   bool freshStart = true;           // the window starts at the conversation's newest line
+  uint32_t startMs = 0;             // when the call began (the wall budget, lane E2-Z72)
 
   // Does the window end at `p`? Its known end, else its budget (the first call of a window).
   bool endsAt(const Pos& p) {
     if (haveEnd) return samePos(p, end);
-    const bool over = consumed >= d.limits.windowBytes || (d.nowMs && out.card.totalMs >= d.limits.cardMs);
+    // A time budget ends a window only once it has read something (lane E2-Z72): the step into the earlier engine's
+    // rows reads the transcript's owner lines first, and a budget spent there must not end the window where it
+    // starts, or the cursor would never move.
+    const bool timeUp = (d.nowMs && out.card.totalMs >= d.limits.cardMs) ||
+                        (d.nowMs && d.limits.wallMs && d.nowMs() - startMs >= d.limits.wallMs);
+    const bool over = consumed >= d.limits.windowBytes || (consumed > 0 && timeUp);
     if (over) {
       end = p;
       haveEnd = true;
@@ -762,7 +786,7 @@ Status Scan::step(const Line& ln, const Pos& here) {
 Status Scan::oldRows(const Pos& from, bool& finished) {
   finished = false;
   out.oldRead = true;
-  Status st = wholeTranscript ? Status::success() : mirroredOf(files, d.chatKey, mirrored);
+  Status st = wholeTranscript ? Status::success() : mirroredOf(files, d.chatKey, mirrored, d.mirror);
   if (!st.ok()) return st;
   std::sort(mirrored.begin(), mirrored.end());
   uint64_t after = from.token.empty() ? 0 : rowIdNumber(from.token);
@@ -772,6 +796,7 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
     bool end = false;
     rows.clear();
     if (!(st = d.old->read(after, kOldPageRows, rows, end, out.card)).ok()) return st;
+    if (d.pace) d.pace();   // a page of the earlier engine's rows read (lane E2-Z72)
     for (DayRow& r : rows) {
       if (r.id <= after) return Status::fail(Err::Io, "tx::search.old-order");   // the store went back
       const Pos here = oPos(after ? rowIdString(after) : std::string(), 0);
@@ -797,6 +822,7 @@ Status Scan::clearedLater(uint64_t after) {
     rows.clear();
     const Status st = d.old->read(after, kOldPageRows, rows, end, out.card);
     if (!st.ok()) return st;
+    if (d.pace) d.pace();
     if (rows.empty()) break;
     for (const DayRow& r : rows) {
       if (r.id <= after) return Status::fail(Err::Io, "tx::search.old-order");
@@ -900,6 +926,7 @@ bool ReadOnlyCounted::readAt(const std::string& path, size_t offset, char* buf, 
   const uint32_t t0 = now_ ? now_() : 0;
   const bool ok = in_.readAt(path, offset, buf, want, got);
   st_.add(now_ ? now_() - t0 : 0, ok ? got : 0);
+  if (pace_) pace_();   // a chunk boundary of the scan: the card lock is not held here
   return ok;
 }
 
@@ -963,8 +990,9 @@ Status search(const SearchDeps& d, const SearchAsk& a, SearchOutcome& out) {
   const std::vector<std::string> words = queryWords(a.query);
   if (words.empty()) return Status::success();
   try {
-    ReadOnlyCounted files(*d.files, d.nowMs, out.card);
+    ReadOnlyCounted files(*d.files, d.nowMs, out.card, d.pace);
     Scan scan{d, files, a, words, out, Ranked{}, Ranked{}, Item{}};
+    scan.startMs = d.nowMs ? d.nowMs() : 0;
     scan.ranked.keep = std::min<size_t>(c.rank + d.limits.maxHits, d.limits.rankedMax + d.limits.maxHits);
     scan.oldRanked.keep = scan.ranked.keep;
     if (!c.fresh) {

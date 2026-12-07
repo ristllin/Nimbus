@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -79,8 +80,9 @@ struct ReadStats {
 // refused: nothing reached through it can change the card.
 class ReadOnlyCounted : public TxFiles {
  public:
-  ReadOnlyCounted(TxFiles& inner, std::function<uint32_t()> nowMs, ReadStats& stats)
-      : in_(inner), now_(std::move(nowMs)), st_(stats) {}
+  ReadOnlyCounted(TxFiles& inner, std::function<uint32_t()> nowMs, ReadStats& stats,
+                  std::function<void()> pace = nullptr)
+      : in_(inner), now_(std::move(nowMs)), st_(stats), pace_(std::move(pace)) {}
   bool append(const std::string&, const char*, size_t) override { return false; }
   bool readAt(const std::string& path, size_t offset, char* buf, size_t want, size_t& got) override;
   bool size(const std::string& path, size_t& out) override { return in_.size(path, out); }
@@ -93,6 +95,7 @@ class ReadOnlyCounted : public TxFiles {
   TxFiles& in_;
   std::function<uint32_t()> now_;
   ReadStats& st_;
+  std::function<void()> pace_;   // after each read (lane E2-Z72)
 };
 
 // ---- the earlier engine's rows of the chat ---------------------------------------------------
@@ -159,6 +162,25 @@ struct SearchLimits {
   uint32_t cardMs = kSearchCardMs;            // card time one window may spend (a safety stop)
   size_t excerptBytes = kSearchExcerptBytes;
   size_t rankedMax = kSearchRankedMax;        // the deepest rank a cursor reaches inside one window
+  // Lane E2-Z72: the wall time one call may take, card reads and the work between them (0: none). Past it the
+  // window ends where the reading is, as at the card budget: the cursor goes on and the answer says which dates
+  // were read. The device sets kSearchDeviceWallMs, well under its 8 s task watchdog.
+  uint32_t wallMs = 0;
+};
+// Lane E2-Z72 (P-A): measured on the Nimbus Classic, a search of the whole stored history (1.0 to 1.2 MB, the
+// transcript and the earlier engine's rows) took 5.2 to 6.6 s; one call now stops at 2.5 s and hands the cursor.
+inline constexpr uint32_t kSearchDeviceWallMs = 2500;
+
+// Lane E2-Z72: what a search learned of the transcript's owner lines (the day rows they mirror), kept by the caller
+// between calls: per segment, how far it was read and the ids found. A search reads only what was appended since.
+struct MirrorMemo {
+  struct Seg {
+    size_t bytes = 0;
+    std::vector<uint64_t> ids;
+  };
+  using Read = std::map<uint32_t, Seg>;
+  std::string chatKey;
+  Read read;
 };
 
 struct SearchDeps {
@@ -171,6 +193,12 @@ struct SearchDeps {
   // photo row (its class is not known: fail closed) is outside.
   std::function<bool(const Item& it)> itemOutside;
   std::function<uint32_t()> nowMs; // monotonic, the card time; null: none
+  // Lane E2-Z72: called at the scan's chunk boundaries (after each card read, after each page of the earlier
+  // engine's rows), never under the card lock. The device yields its task for one tick there, so the tasks below
+  // it on the same core finish what they hold (the task watchdog's loop waited 7.8 s on the NVS lock a lower task
+  // held while a search ran). Null: nothing.
+  std::function<void()> pace;
+  MirrorMemo* mirror = nullptr;    // lane E2-Z72: kept between calls by the caller; null: read whole each call
   SearchLimits limits;
   // E2-Z59 (ruling 144): a closed conversation's prefix ("c0"): its summary item is matched and cut from the text as
   // shown (spanIdsPrefixed on the whole stored text). Empty: the live conversation, stored text as it is.

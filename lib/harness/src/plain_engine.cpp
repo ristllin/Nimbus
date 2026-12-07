@@ -414,6 +414,7 @@ class TurnRun {
     sd.chatKey = d_.chatKey;
     sd.itemOutside = [](const tx::Item& it) { return itemOutside(it); };
     sd.nowMs = d_.platform->nowMs;
+    sd.pace = d_.pace;   // E2-Z72: the recall's scan yields at its chunk boundaries too
     sd.limits.maxHits = 8;
     sd.limits.windowBytes = kRecallWindowBytes;
     sd.limits.cardMs = kRecallCardMs;
@@ -2287,6 +2288,7 @@ class TurnRun {
       t_.curCallQ = callQOf(i);
       st = elapsedMs() < t_.limits.timeLimitMs ? runCall(step.calls[i])
                                                : answerUnrun(step.calls[i], texts::tool_results::kNotRunLimit);
+      if (d_.pace) d_.pace();   // E2-Z72: after a call, before the next call or the next request
     }
     ++t_.toolRounds;
     t_.progress.endRound();

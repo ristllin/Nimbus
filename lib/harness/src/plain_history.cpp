@@ -427,6 +427,8 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
     sd.nowMs = d_.nowMs;
     sd.limits = d_.limits;
     sd.limits.maxHits = maxHits - all.hits.size();
+    sd.pace = d_.pace;
+    sd.mirror = &mirror_;   // E2-Z72: the owner lines' mirrored rows, read once and then only what was appended
     sd.itemOutside = storedOutside;
     if (!own) sd.idPrefix = "c" + std::to_string(g);   // E2-Z59 (ruling 144): its summary matched and cut as shown
     if (!own) ask.openTurn = 0;   // the open turn is the new conversation's
