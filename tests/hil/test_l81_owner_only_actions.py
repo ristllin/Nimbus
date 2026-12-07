@@ -145,9 +145,13 @@ def _inject(be, chat: str, text: str, timeout_s: float = 90.0) -> None:
         "ok": True,
         "result": [
             {
-                "update_id": 81000 + int(time.time()) % 1000,
+                # Lane E2-Z67c: a new update id each time, counting up as Telegram's do. Engine 2 answers an update
+                # id once (src/agent/orchestrator_plain.cpp RB-TG1: "message to <chat> already taken before the
+                # restart: not answered again"); 81000 + seconds % 1000 repeated within the day and left a later
+                # run's message from the same chat unanswered.
+                "update_id": int(time.time() * 1000) % 2_000_000_000,
                 "message": {
-                    "message_id": 1,
+                    "message_id": int(time.time() * 1000) % 2_000_000_000,
                     "date": int(time.time()),
                     "chat": {"id": int(chat), "type": "private"},
                     "from": {"id": int(chat), "first_name": "L81"},
@@ -243,6 +247,10 @@ def test_the_owner_moves_the_main_model(rbac_head):
     assert be.orch().get("orchHost") == target
 
 
+@pytest.mark.engine1_only(
+    "engine 1's owner-only tools (memory.config, session.terminate) are not on engine 2 (unknown tool); engine 2's "
+    "form is test_l81_owner_only_e2.py::test_e2_device_control_by_caller"
+)
 def test_owner_only_tools_by_caller(rbac_head):
     """The dispatch seam on hardware: a member and the LAN endpoint are refused the
     owner-only tools, the owner's chat reaches the same handlers."""
