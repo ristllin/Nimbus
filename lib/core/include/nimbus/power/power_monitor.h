@@ -72,12 +72,47 @@ inline bool plausibleLiIonPackMv(uint32_t packMv, int cells) {
   return cellMv >= 2500 && cellMv <= 4500;
 }
 
+// Is anything driving the sense pin (lane E2-Z66)? The window above cannot tell a
+// pin with nothing on it from a pack: on the USB-powered Nimbus Classic (no divider,
+// no pack) GPIO4 floated anywhere from 0 to about 2.5 V, so one boot read "78%" and
+// another sent the owner "Battery low: ~0% (5.43 V)" (2715 mV a cell, inside the
+// window, under the 6000 mV sleep floor). heldNodeMv is the pin read with the chip's
+// own pull-down (about 45 kOhm) switched on: a floating pin falls to about 0, while
+// a fitted 220k/100k divider on any pack of 5.0 V or more still reads 600 mV or more
+// (the pull-down against the divider's 69 kOhm). kNotProbed skips the check (a board
+// with a fixed onboard divider of unknown resistance takes the reading as before).
+constexpr uint32_t kSenseHeldMinMv = 300;
+constexpr uint32_t kNotProbed = 0xFFFFFFFFu;
+inline bool senseLineDriven(uint32_t heldNodeMv) {
+  return heldNodeMv == kNotProbed || heldNodeMv >= kSenseHeldMinMv;
+}
+
 // Rough per-cell Li-ion state-of-charge from a RESTING cell voltage (mV). Piecewise-
 // linear over the flat Li-ion/LiPo discharge curve (3.20-4.20 V); approximate under
 // load (voltage sags), so treat it as a coarse gauge, not a coulomb counter. Clamped
 // 0-100. Portable + host-tested; the device's ADC monitor divides the pack voltage by
 // the series cell count and calls this. (An I2C fuel gauge like the MAX17048 does this
 // modelling in hardware - this is the resistor-divider approximation.)
+inline uint8_t liIonPercent(uint16_t cellMv);
+
+// The divider monitor's one decision, from the reading to the Sample the policy, the
+// battery model, the low-battery message and the health line all read. packMv: the
+// averaged reading times the divider. heldNodeMv: senseLineDriven's input. vbusLevel:
+// a wired USB-present pin (1 high, 0 low), -1 when there is none.
+inline Sample dividerSample(uint32_t packMv, uint32_t heldNodeMv, int cells, int vbusLevel) {
+  Sample s;
+  (void)heldNodeMv;
+  if (!plausibleLiIonPackMv(packMv, cells)) return s;
+  s.valid = true;
+  s.millivolts = uint16_t(packMv > 65535 ? 65535 : packMv);
+  s.percent = liIonPercent(uint16_t(packMv / uint32_t(cells)));
+  // Only a wired VBUS pin is authoritative; without one the BatteryModel infers the
+  // charge state from the voltage trend (power_battery_model.cpp).
+  s.onExternalPower = vbusLevel == 1;
+  s.charging = s.onExternalPower && s.percent < 99;
+  return s;
+}
+
 // The resting per-cell voltage→SoC curve, high-mV first. Both liIonPercent() and its
 // inverse read this ONE table.
 // ⚠ battery-measurement TODO: these are the generic Li-ion approximation. The

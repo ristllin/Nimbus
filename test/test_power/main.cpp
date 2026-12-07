@@ -704,8 +704,52 @@ static void test_sense_missing_default_threshold() {
   TEST_ASSERT_FALSE(d.update(true, false));  // first invalid never trips
 }
 
+// Lane E2-Z66: the Nimbus Classic (solide_s3, USB power, no divider, no pack) sent the
+// owner "Battery low: ~0% (5.43 V)" and showed "78%" in health: its floating GPIO4
+// read 5430 and 7800 mV "packs", both inside the plausibility window. Held by the
+// pull-down, that pin reads about 0. Readings in, "a battery, and is it low" out.
+static int t2EdgesOver(uint32_t packMv, uint32_t heldMv, int ticks) {
+  Policy p({});   // defaults: 6000 mV sleep floor, 3 samples
+  int t1 = 0, t2 = 0;
+  for (int i = 0; i < ticks; i++) {
+    const PolicyEvents ev = p.update(dividerSample(packMv, heldMv, 2, -1), uint32_t(i) * 2000u);
+    t1 += ev.enterT1 ? 1 : 0;
+    t2 += ev.enterT2 ? 1 : 0;
+  }
+  return t2 * 100 + t1;
+}
+
+static void test_classic_floating_pin_is_no_battery() {
+  const Sample lowFloat = dividerSample(5430, 12, 2, -1);
+  TEST_ASSERT_FALSE(lowFloat.valid);                        // no figure, no ping
+  TEST_ASSERT_FALSE(dividerSample(7800, 0, 2, -1).valid);   // the false "78%"
+  TEST_ASSERT_FALSE(dividerSample(5430, kSenseHeldMinMv - 1, 2, -1).valid);
+  TEST_ASSERT_EQUAL_INT(0, t2EdgesOver(5430, 12, 30));      // never low, never asleep
+}
+
+static void test_real_pack_reads_and_sleeps_as_before() {
+  // A fitted 220k/100k divider held by ~45k: about 0.4 of the node voltage.
+  const uint32_t heldLow = 5800u * 100u / 320u * 45u / 114u;   // ~715 mV
+  const Sample low = dividerSample(5800, heldLow, 2, -1);
+  TEST_ASSERT_TRUE(low.valid);
+  TEST_ASSERT_EQUAL_UINT16(5800, low.millivolts);
+  TEST_ASSERT_FALSE(low.onExternalPower);
+  TEST_ASSERT_EQUAL_INT(101, t2EdgesOver(5800, heldLow, 3));   // T2 (and T1) on the 3rd
+  const Sample mid = dividerSample(7600, 950, 2, -1);
+  TEST_ASSERT_TRUE(mid.valid);
+  TEST_ASSERT_EQUAL_UINT8(liIonPercent(3800), mid.percent);
+  const Sample plugged = dividerSample(7600, 950, 2, 1);
+  TEST_ASSERT_TRUE(plugged.onExternalPower);
+  TEST_ASSERT_TRUE(plugged.charging);
+  // A board with a fixed onboard divider skips the check: the reading as before.
+  TEST_ASSERT_TRUE(dividerSample(3700, kNotProbed, 1, -1).valid);
+  TEST_ASSERT_FALSE(dividerSample(3020, kNotProbed, 2, -1).valid);   // window still applies
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_classic_floating_pin_is_no_battery);
+  RUN_TEST(test_real_pack_reads_and_sleeps_as_before);
   RUN_TEST(test_liion_percent_curve);
   RUN_TEST(test_board_battmon_defaults);
   RUN_TEST(test_percell_threshold_seeds);
