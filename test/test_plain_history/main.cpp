@@ -1842,6 +1842,31 @@ static void test_e2z64_a_head_finds_one_photo_among_ten_at_the_devices_capacity(
   TEST_ASSERT_TRUE_MESSAGE(found >= 0 && found < 2, std::to_string(found).c_str());
 }
 
+// E2-Z64: the photos the conversation used last stay in view: a photo a view placed two turns ago (unrelated turns
+// between) and its turn's message photos ride the next turns at their message, without a new view; one never used
+// since the album does not.
+static void test_e2z64_the_photos_used_last_stay_in_view() {
+  g_albumBytes = 143000;
+  Device dev(true);
+  bindAlbum(dev, false);
+  plain::ChatMessage album = albumMessage();
+  dev.model.push(sp::say("Ten jars."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
+  dev.model.push(sp::calls({viewCall(6, "v6")}));
+  dev.model.push(sp::say("Jar 7 is pearl barley."));
+  TEST_ASSERT_TRUE(dev.say("what is jar 7?").ok());
+  dev.model.push(sp::say("1,440."));
+  TEST_ASSERT_TRUE(dev.say("how many minutes in a day?").ok());
+  dev.model.push(sp::say("391."));
+  TEST_ASSERT_TRUE(dev.say("17 times 23?").ok());
+  const std::string& r = dev.model.requests().back().body;
+  g_albumBytes = 6000;
+  TEST_ASSERT_TRUE_MESSAGE(has(r, albumPixels(6)), "the photo viewed two turns ago left the view");
+  TEST_ASSERT_FALSE_MESSAGE(has(r, albumPixels(9)), "a photo never used since the album is in view");
+  TEST_ASSERT_EQUAL(4, (int)imageBlocks(r));
+}
+
 // Item 5: a cut answer is an answered request: the album it carried reads as seen in the next turn.
 static void test_e2z45_a_cut_answer_still_records_what_it_carried() {
   Device dev(true);
@@ -2473,6 +2498,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z47_a_refused_view_in_a_turn_with_no_photos_in_view_is_never_seen);
   RUN_TEST(test_e2z47_an_in_view_photo_short_of_memory_reads_the_memory_line);
   RUN_TEST(test_e2z64_a_head_finds_one_photo_among_ten_at_the_devices_capacity);
+  RUN_TEST(test_e2z64_the_photos_used_last_stay_in_view);
   RUN_TEST(test_e2z45_a_photo_with_no_stored_size_is_not_read_to_learn_it);
   RUN_TEST(test_e2z45_a_chats_uploads_never_evict_another_chats_ids);
   RUN_TEST(test_e2z45_the_owners_own_words_about_image_look_are_sent_as_stored);

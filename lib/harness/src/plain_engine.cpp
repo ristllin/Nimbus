@@ -771,9 +771,8 @@ class TurnRun {
   // wire renders them), newest first, until the caps could take no more (lane E2-FIX4). Only user
   // items are read; a resumed turn's own stored message counts as this turn's (since 0).
   void earlierPhotos(tx::PhotoFacts& f) const {
-    const size_t enough = f.candidates.size() + (f.inViewMax ? f.inViewMax : tx::photosInViewMax(f.mode));
-    uint64_t thru = c_.head.thru;
-    for (size_t i = d_.arena->count(); i-- > 0 && f.candidates.size() < enough;) {
+    uint64_t thru = c_.head.thru;   // E2-Z64: every earlier photo the request shows, so the last used can lead
+    for (size_t i = d_.arena->count(); i-- > 0;) {
       tx::ArenaEntry e;
       if (!d_.arena->header(i, e).ok()) continue;
       const bool digest = e.kind == tx::ItemKind::Digest;
@@ -785,6 +784,38 @@ class TurnRun {
       else
         for (const tx::Part& p : it.parts) photoCandidate(f, p, e.turn == t_.ctx.turn ? 0 : 1);
     }
+  }
+
+  // E2-Z64 (ruling 145 item 4): the earlier photos in the order the conversation used them last: the newest closed
+  // turn's held photos first (its last answered request's, views before message photos), then older turns', then
+  // the rest newest first by message. On the device's small view a photo viewed a turn ago stays in view, so the
+  // head need not find it again (the board's "look at jar 7 again" turn, lanes/E2-Z64/PROGRESS.md).
+  void lastUsedFirst(tx::PhotoFacts& f) const {
+    std::vector<std::string> used;
+    tx::Item it;
+    for (size_t i = d_.arena->count(); i-- > 0;) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::TurnEnd || !d_.arena->get(i, it).ok()) continue;
+      for (const std::string& ev : it.end.events)
+        if (ev.rfind("held:", 0) == 0 && std::find(used.begin(), used.end(), ev.substr(5)) == used.end())
+          used.push_back(ev.substr(5));
+    }
+    if (used.empty()) return;
+    std::vector<size_t> order(f.candidates.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    const auto rank = [&](size_t i) {
+      if (f.ownerTurnsSince[i] == 0) return (size_t)0;   // this turn's own photos stay first
+      const auto at = std::find(used.begin(), used.end(), f.candidates[i]);
+      return at == used.end() ? used.size() + 1 : (size_t)(at - used.begin()) + 1;
+    };
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return rank(a) < rank(b); });
+    tx::PhotoFacts g = f;
+    for (size_t i = 0; i < order.size(); ++i) {
+      g.candidates[i] = f.candidates[order[i]];
+      g.ownerTurnsSince[i] = f.ownerTurnsSince[order[i]];
+      if (!f.bytes.empty()) g.bytes[i] = f.bytes[order[i]];
+    }
+    f = g;
   }
 
   // The photos this turn shows as pixels (tx::visiblePhotos, PRD section 5): its own, and those of
@@ -809,6 +840,7 @@ class TurnRun {
         f.ownerTurnsSince.erase(f.ownerTurnsSince.begin() + (long)i);
         f.bytes.erase(f.bytes.begin() + (long)i);
       }
+    lastUsedFirst(f);
     std::vector<std::string> out;
     if (tx::visiblePhotos(f, out).ok()) return out;
     out.clear();
@@ -2608,6 +2640,12 @@ class TurnRun {
     // E2-Z35 (ruling 138 item 1): the turn records that its "sent:p<ref>" events are the whole truth of what went out
     // ("sent" alone: none did); a later request reads its photos' lines from them.
     event("sent");   // E2-Z47 claim 18: every turn the engine closes has a whole record
+    // E2-Z64: the photos the turn's last answered request carried ("held:p<ref>"), those a view placed first, then
+    // the message photos in their order: a later turn's open keeps the photos the conversation used last in view.
+    const TurnPhotos& tp = t_.photos;
+    for (const std::string& ref : tp.placedLast) event("held:" + ref);
+    for (const std::string& ref : tp.attachedLast)
+      if (std::find(tp.placedLast.begin(), tp.placedLast.end(), ref) == tp.placedLast.end()) event("held:" + ref);
     tx::Item& e = blank(tx::ItemKind::TurnEnd);
     if (!turnEndItem(t_.ctx, t_.end, e).ok()) {   // RB-E3; until then the facts as they are
       blank(tx::ItemKind::TurnEnd);
