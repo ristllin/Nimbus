@@ -4,6 +4,7 @@
 #include "nimbus/orch/tx/digest.h"   // spanIdsPrefixed (E2-Z59)
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
@@ -428,10 +429,7 @@ size_t charStart(const std::string& s, size_t i) {
 }
 
 // The excerpt around `spot`, on one line, at most `cap` bytes.
-void excerptOf(const std::string& text, size_t spot, size_t cap, SearchHit& h) {
-  const size_t from = spot > cap / 4 ? charStart(text, spot - cap / 4) : 0;
-  size_t to = std::min(text.size(), from + cap);
-  if (to < text.size()) to = charStart(text, to);
+void excerptBetween(const std::string& text, size_t from, size_t to, SearchHit& h) {
   h.excerpt.clear();
   for (size_t i = from; i < to; ++i) {
     const char c = text[i];
@@ -439,6 +437,20 @@ void excerptOf(const std::string& text, size_t spot, size_t cap, SearchHit& h) {
   }
   h.cutBefore = from > 0;
   h.cutAfter = to < text.size();
+}
+void excerptOf(const std::string& text, size_t spot, size_t cap, SearchHit& h) {
+  const size_t from = spot > cap / 4 ? charStart(text, spot - cap / 4) : 0;
+  size_t to = std::min(text.size(), from + cap);
+  if (to < text.size()) to = charStart(text, to);
+  excerptBetween(text, from, to, h);
+}
+// E2-Z59 (round five): a closed conversation's shown summary: the same window, but it never opens or ends inside a
+// prefixed id: its start backs off to the id's start, and an id the end would cut is left out whole.
+void shownExcerptOf(const std::string& text, size_t spot, size_t cap, const std::string& pre, SearchHit& h) {
+  const size_t from = shownIdStart(text, spot > cap / 4 ? charStart(text, spot - cap / 4) : 0, pre);
+  size_t to = std::min(text.size(), from + cap);
+  if (to < text.size()) to = shownIdStart(text, charStart(text, to), pre);
+  excerptBetween(text, from, to, h);
 }
 
 // ---- the ranked hits of one window, in bounded memory ------------------------------------------
@@ -537,12 +549,13 @@ struct Scan {
   }
 
   // One match into `into`: kept with its excerpt when it ranks high enough, else counted.
-  void match(Ranked& into, uint32_t ord, const std::string& text, SearchHit&& h) {
+  void match(Ranked& into, uint32_t ord, const std::string& text, SearchHit&& h, bool shown = false) {
     size_t spot = 0;
     h.rank = rankOf(text, words, spot);
     if (h.rank == MatchRank::None) return;
     if (!into.wants(h.rank, ord)) return into.count(h.t);
-    excerptOf(text, spot, d.limits.excerptBytes, h);
+    if (shown) shownExcerptOf(text, spot, d.limits.excerptBytes, d.idPrefix, h);
+    else excerptOf(text, spot, d.limits.excerptBytes, h);
     into.offer(ord, std::move(h));
   }
 
@@ -614,7 +627,7 @@ struct Scan {
     bool searched = false;
     const Status st = textOf(bulk, text, searched);
     if (shown) text = spanIdsPrefixed(text, d.idPrefix);   // the whole text first, then the excerpt is cut
-    if (st.ok() && searched) match(ranked, order++, text, std::move(hit));
+    if (st.ok() && searched) match(ranked, order++, text, std::move(hit), shown);
     return st;
   }
 
@@ -1015,9 +1028,13 @@ Status firstQ(TxFiles& files, const std::string& path, uint64_t& q) {
 
 // The index of the last segment whose first line is at or below q (segments roll in q order); segs.size()
 // when none is.
-// `below`, when given: the first real first id read (torn segments before it skipped) is above q (E2-Z59).
+// E2-Z59: what segmentOf saw before the first real first id: that id is above q (below), and a segment with no whole
+// first line was skipped before it (torn).
+struct FrontProof {
+  bool below = false, torn = false;
+};
 Status segmentOf(TxFiles& files, const std::string& chatKey, const std::vector<uint32_t>& segs, uint64_t q,
-                 size_t& pick, bool* below = nullptr) {
+                 size_t& pick, FrontProof* proof = nullptr) {
   pick = segs.size();
   bool seenReal = false;   // a real first id read (torn segments before it prove nothing)
   for (size_t i = 0; i < segs.size(); ++i) {
@@ -1027,10 +1044,11 @@ Status segmentOf(TxFiles& files, const std::string& chatKey, const std::vector<u
     const Status st = firstQ(files, path, first);
     if (!st.ok()) return st;
     if (first > q) {
-      if (below && !seenReal) *below = true;
+      if (proof && !seenReal) proof->below = true;
       break;
     }
     if (first) pick = i, seenReal = true;
+    else if (proof && !seenReal) proof->torn = true;
   }
   return Status::success();
 }
@@ -1054,15 +1072,25 @@ bool carriesPhoto(const Line& ln, const std::string& quoted, const std::string& 
 }  // namespace
 
 
-Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, bool* left) {
+namespace {
+// E2-Z59: below the first real first id, with a torn segment before it (unreadable) or with segments before the
+// front one gone (left; the first segment is 1).
+ItemGone goneOf(bool below, bool torn, const std::vector<uint32_t>& segs) {
+  if (!below) return ItemGone::No;
+  if (torn) return ItemGone::Unreadable;
+  return segs.front() > 1 ? ItemGone::Left : ItemGone::No;
+}
+}  // namespace
+
+Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, ItemGone* gone) {
   if (!chatKeyOk(chatKey) || q == 0) return Status::fail(Err::InvalidArgument, "tx::findItem");
   std::vector<uint32_t> segs;
   size_t pick = 0;
   Status st = segmentsOf(files, chatKey, segs);
-  bool below = false;
-  if (st.ok()) st = segmentOf(files, chatKey, segs, q, pick, &below);
+  FrontProof proof;
+  if (st.ok()) st = segmentOf(files, chatKey, segs, q, pick, &proof);
   if (!st.ok()) return st;
-  if (left) *left = below && segs.front() > 1;   // segments before the front one are gone (the first is 1)
+  if (gone) *gone = goneOf(proof.below, proof.torn, segs);
   bool found = false;
   for (size_t i = pick; i < segs.size() && !found && st.ok(); ++i) {
     std::string path;
@@ -1091,6 +1119,25 @@ Status itemText(TxFiles& files, const std::string& chatKey, const Item& it, cons
   total = whole.size();
   if (page.offset < whole.size()) out = whole.substr(page.offset, page.limit);
   return Status::success();
+}
+
+namespace {
+// The end of the prefixed id "<pre>r<digits>" that starts at `s` of `text`, else 0.
+size_t prefixedIdEnd(const std::string& text, size_t s, const std::string& pre) {
+  size_t e = s + pre.size() + 1;
+  if (text.compare(s, pre.size(), pre) != 0 || e >= text.size() || text[e - 1] != 'r') return 0;
+  if (!std::isdigit((unsigned char)text[e])) return 0;
+  while (e < text.size() && std::isdigit((unsigned char)text[e])) ++e;
+  return e;
+}
+}  // namespace
+
+size_t shownIdStart(const std::string& text, size_t at, const std::string& pre) {
+  if (pre.empty() || at == 0 || at >= text.size()) return at;
+  size_t s = at;
+  while (s > 0 && at - s < 12 && std::isalnum((unsigned char)text[s - 1])) --s;
+  if (s > 0 && text[s - 1] != ' ' && text[s - 1] != '\n') return at;   // an id follows a space or opens a line
+  return at < prefixedIdEnd(text, s, pre) ? s : at;
 }
 
 Status findPhoto(TxFiles& files, const std::string& chatKey, const std::string& ref, Item& owner, bool& found,

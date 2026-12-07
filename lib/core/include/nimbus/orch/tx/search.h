@@ -226,9 +226,14 @@ Status verbatimFloor(TxFiles& files, const std::string& chatKey, uint64_t& floor
 // These read through `files` as given: a caller that measures wraps it in ReadOnlyCounted.
 // The stored item with this q (the first line of that q in file order). NotFound when the
 // conversation holds none; Io when a read was refused.
-// Lane E2-Z59: `left`, when given, is set when q is below the real first id of the oldest segment still there and
-// segments before that one are gone (a tier that lets segments go to free space).
-Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, bool* left = nullptr);
+// Lane E2-Z59: why an id below every real first id opens nothing. Left: segments before the oldest one still there
+// are gone and none kept before the first real one is torn (a tier that lets segments go to free space). Unreadable:
+// a torn segment sits before the first real one, so the id may have left or sit in it (round five).
+enum class ItemGone : uint8_t { No = 0, Left, Unreadable };
+Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, ItemGone* gone = nullptr);
+// Lane E2-Z59 (round five): in a closed conversation's shown summary `text`, the start of the prefixed id ("c0r52",
+// `pre` "c0") that position `at` falls strictly inside, else `at` (a cut never opens inside such an id).
+size_t shownIdStart(const std::string& text, size_t at, const std::string& pre);
 
 // The whole text an item stands for: a result's bulk payload or inline text, a message's or a
 // note's text, a call's arguments. `total` is its size; `out` holds [offset, offset + limit) of it.

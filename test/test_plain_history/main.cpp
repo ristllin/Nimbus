@@ -797,8 +797,11 @@ static void test_e2z59_r4_a_closed_summary_is_cut_from_its_prefixed_text() {
   TEST_ASSERT_TRUE_MESSAGE(has(whole.text, "F3 Covers r2 to r5 in the old plan\nCovers c0r1 to c0r52"), whole.text.c_str());
 }
 
-// Round four (claim 5): the eviction proof comes from the first REAL first id, also when torn segments sit before
-// it: segments 1 and 2 gone, segment 3 torn, an id below segment 4's first answers the eviction line.
+// Round four (claim 5), restated in round five: with a torn segment before the first real one, an id below that
+// segment's first id may have left or may sit in the torn segment: view answers kViewUnreadable (true in both),
+// never the eviction line and never "not in this conversation". Segments 1 and 2 gone, segment 3 torn: an id that
+// was in segment 1 and an id that sits in the torn segment 3 both read so; with no torn segment the eviction line
+// stands (test_e2z59_a_view_of_an_item_whose_segment_left_says_so).
 static void test_e2z59_r4_a_torn_segment_before_the_first_real_one_still_proves_eviction() {
   SmallSegments files;
   Past p(files, "1001");
@@ -808,15 +811,62 @@ static void test_e2z59_r4_a_torn_segment_before_the_first_real_one_still_proves_
   for (const auto& kv : files.files)
     if (kv.first.find("/1001/seg-") != std::string::npos) segs.push_back(kv.first);
   TEST_ASSERT_TRUE(segs.size() >= 4);
+  int inTorn = -1;   // a message stored in segment 3, the one about to be torn
+  for (int i = 0; i < 16 && inTorn < 0; ++i)
+    if (files.files[segs[2]].find("message " + std::to_string(i) + " ") != std::string::npos) inTorn = i;
+  TEST_ASSERT_TRUE(inTorn >= 0);
   TEST_ASSERT_TRUE(files.remove(segs[0]) && files.remove(segs[1]));
   files.files[segs[2]] = "torn";
   plain::HistoryDeps d;
   d.files = &files;
   plain::HistoryTools h(d);
   const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
-  const plain::ToolOutput gone = call(h, turnOf("1001", "1001", owner), "view", "{\"id\":\"r" + std::to_string(users[0]) + "\"}");
-  TEST_ASSERT_TRUE_MESSAGE(has(gone.text, plain::texts::tool_results::kViewLeft), gone.text.c_str());
-  TEST_ASSERT_TRUE(has(gone.text, plain::texts::tool_results::kViewLeftKept));
+  for (uint64_t q : {users[0], users[(size_t)inTorn]}) {
+    const plain::ToolOutput v = call(h, turnOf("1001", "1001", owner), "view", "{\"id\":\"r" + std::to_string(q) + "\"}");
+    TEST_ASSERT_TRUE_MESSAGE(has(v.text, plain::texts::tool_results::kViewUnreadable), v.text.c_str());
+    TEST_ASSERT_FALSE(has(v.text, plain::texts::tool_results::kViewLeft));
+    TEST_ASSERT_FALSE(has(v.text, plain::texts::tool_results::kViewNoItem));
+  }
+}
+
+// Round five (claim 1): a cut never opens or ends inside a prefixed id of a closed summary. The words "Good evening.
+// Today I want a meal plan for the week." and a search for "meal plan" at the 160 B cap: the window would open on
+// the "r" of "c0r4"; it opens at "c0r4". A view page whose offset lands on the "r" of "c0r52" opens at "c0r52".
+static void test_e2z59_r5_a_cut_never_splits_a_prefixed_id() {
+  txb::MemFiles files;
+  Past p(files, "1001");
+  tx::Summary s;
+  tx::SpanUpdate u;
+  u.from = 1;
+  u.fromWhen = "Sun 6 Dec 2026 18:55";
+  u.person = 4;
+  u.words = "Good evening. Today I want a meal plan for the week.";
+  u.thru = 52;
+  u.thruWhen = "Sun 6 Dec 2026 19:08";
+  tx::noteSummarySpan(s, u);
+  std::string stored;
+  TEST_ASSERT_TRUE(tx::encodeSummary(s, stored).ok());
+  for (int i = 0; i < 4; ++i) p.turnOf("message " + std::to_string(i), "ok", kNow - 9000 + i);
+  tx::Item dg;
+  dg.kind = tx::ItemKind::Digest;
+  dg.day = "2026-12-06";
+  dg.x = stored;
+  dg.thru = p.q - 1;
+  dg.t = kNow - 8000;
+  const uint64_t sq = p.put(dg);
+  plain::HistoryDeps d;
+  d.files = &files;
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx closed = turnOf("1001_c1", "1001", owner);
+  const plain::ToolOutput hit = call(h, closed, "search", R"({"query":"meal plan"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(hit.text, "c0r4 person: Good evening"), hit.text.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(hit.text, "...r4 person") || has(hit.text, "...0r4 person"), hit.text.c_str());
+  const std::string shown = tx::spanIdsPrefixed(stored, "c0");
+  const size_t onR = shown.find("c0r52") + 2;
+  const plain::ToolOutput page = call(h, closed, "view", "{\"id\":\"c0r" + std::to_string(sq) + "\",\"offset\":" +
+                                                         std::to_string(onR) + "}");
+  TEST_ASSERT_TRUE_MESSAGE(has(page.text, "\nc0r52 (Sun 6 Dec"), page.text.c_str());
 }
 
 static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result() {
@@ -2397,6 +2447,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_r3_a_mistyped_id_beside_a_torn_front_segment_is_not_left);
   RUN_TEST(test_e2z59_r4_a_closed_summary_is_cut_from_its_prefixed_text);
   RUN_TEST(test_e2z59_r4_a_torn_segment_before_the_first_real_one_still_proves_eviction);
+  RUN_TEST(test_e2z59_r5_a_cut_never_splits_a_prefixed_id);
   RUN_TEST(test_a_photo_of_this_conversation_is_shown_again_in_the_view_result);
   RUN_TEST(test_notes_scope_finds_unpinned_notes_by_words);
   RUN_TEST(test_the_excerpt_shows_the_line_that_matched);

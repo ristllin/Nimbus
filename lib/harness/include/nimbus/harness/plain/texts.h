@@ -485,6 +485,8 @@ inline constexpr char kViewGone[] = "stored text gone (30 days)";
 inline constexpr char kViewLeft[] = "its words left storage to free space";
 // Round three (review claim 4): only a live conversation's summary is said to keep it (a closed one may have none).
 inline constexpr char kViewLeftKept[] = "; the summary keeps what it said";
+// Round five: a torn segment sits before the first readable one, so the id's words may have left or sit there.
+inline constexpr char kViewUnreadable[] = "its stored words cannot be read";
 inline constexpr char kViewBadId[] = "id: r<n>, m<row> or p<ref>";
 inline constexpr char kViewNext[] = "\nnext_offset=";
 inline constexpr char kViewMore[] = " B more";

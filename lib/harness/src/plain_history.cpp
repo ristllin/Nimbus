@@ -544,13 +544,22 @@ ToolOutput HistoryTools::view(const ToolCall&, const TurnCtx& turn, JsonObjectCo
 namespace {
 // E2-Z59 (ruling 144): a closed conversation's summary is paged from its text as shown (the whole text prefixed
 // first, then the page is cut from it).
-void showClosedSummary(tx::Item& it, const std::string& cleared) {
-  if (!cleared.empty() && it.kind == tx::ItemKind::Digest) it.x = tx::spanIdsPrefixed(it.x, cleared);
+// Round five: the page never opens or ends inside a prefixed id ("c0r52"): its start backs off to the id's start,
+// and an id its end would cut is left to the next page.
+void showClosedSummary(tx::Item& it, const std::string& cleared, tx::TextPage& page) {
+  if (cleared.empty() || it.kind != tx::ItemKind::Digest) return;
+  it.x = tx::spanIdsPrefixed(it.x, cleared);
+  page.offset = tx::shownIdStart(it.x, page.offset, cleared);
+  const size_t end = page.offset + page.limit;
+  if (end < it.x.size() && tx::shownIdStart(it.x, end, cleared) > page.offset)
+    page.limit = tx::shownIdStart(it.x, end, cleared) - page.offset;
 }
 // E2-Z59: why an id opens nothing: its words left the tier (a live conversation's summary keeps what it said; a
-// closed one may have no summary), else not in this conversation.
-std::string notFoundLine(bool left, bool live) {
-  if (!left) return R::kViewNoItem;
+// closed one may have no summary); its stored words cannot be read (a torn segment sits before the first readable
+// one: it may have left or sit there, round five); else not in this conversation.
+std::string notFoundLine(tx::ItemGone gone, bool live) {
+  if (gone == tx::ItemGone::Unreadable) return R::kViewUnreadable;
+  if (gone != tx::ItemGone::Left) return R::kViewNoItem;
   std::string line = R::kViewLeft;
   if (live) line += R::kViewLeftKept;
   return line;
@@ -561,14 +570,16 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
                                   const std::string& cleared) {
   tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
   tx::Item it;
-  bool left = false;   // E2-Z59: its segment left the tier (flash eviction): a true line, not "not in this conversation"
-  tx::Status st = q ? tx::findItem(files, turn.chatKey, q, it, &left) : tx::Status::fail(tx::Err::NotFound, "view");
+  tx::ItemGone gone = tx::ItemGone::No;   // E2-Z59: why a stored id opens nothing (a true line for each case)
+  tx::Status st = q ? tx::findItem(files, turn.chatKey, q, it, &gone) : tx::Status::fail(tx::Err::NotFound, "view");
   if (st.err == tx::Err::NotFound || (st.ok() && !opensAsText(it.kind)))
-    return fail(notFoundLine(left && !st.ok(), cleared.empty()));
+    return fail(notFoundLine(st.ok() ? tx::ItemGone::No : gone, cleared.empty()));
   std::string body;
   size_t total = 0;
-  if (st.ok()) showClosedSummary(it, cleared);
-  if (st.ok()) st = tx::itemText(files, turn.chatKey, it, tx::TextPage{offset, limit}, body, total);
+  tx::TextPage pg{offset, limit};
+  if (st.ok()) showClosedSummary(it, cleared, pg);
+  offset = pg.offset;
+  if (st.ok()) st = tx::itemText(files, turn.chatKey, it, pg, body, total);
   if (st.err == tx::Err::NotFound) return fail(R::kViewGone);
   // Outside when stored, whatever page is asked: the item's own class, or an assistant text of a turn
   // that holds outside content.
