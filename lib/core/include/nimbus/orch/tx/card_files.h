@@ -54,6 +54,10 @@ class CardOps {
   // failure (a missing folder included), never a short listing: a name missing from a true
   // answer is positive evidence that the folder does not hold it (lane E2-STORE).
   virtual bool listNames(const std::string& dir, std::vector<std::string>& names) = 0;
+  // Lane E2-Z72 (P-A): after each read, outside the card lock: the device yields its task one tick there, so a
+  // long run of reads (a chat's boot, the recall at open, a search) lets the tasks below it on its core finish
+  // what they hold. The default does nothing (the host, the tests).
+  virtual void pace() {}
 };
 
 // The largest free internal block a card write needs left. Lane E2-BFIX1 (was 8 KB, lane E2-DEV):
@@ -96,10 +100,14 @@ class CardTxFiles : public TxFiles {
   bool readAt(const std::string& path, size_t offset, char* buf, size_t want, size_t& got) override {
     got = 0;
     if (!inside(path) || !card_.present()) return false;
-    Hold h(card_, holds_.readMs, &holds_.readTotalMs);
-    ++holds_.reads;
-    const bool ok = card_.readAt(path, offset, buf, want, got);
-    holds_.readBytes += static_cast<uint32_t>(got);
+    bool ok = false;
+    {
+      Hold h(card_, holds_.readMs, &holds_.readTotalMs);
+      ++holds_.reads;
+      ok = card_.readAt(path, offset, buf, want, got);
+      holds_.readBytes += static_cast<uint32_t>(got);
+    }
+    card_.pace();   // the lock is released: a chunk boundary of whatever reads
     return ok;
   }
   bool size(const std::string& path, size_t& out) override {

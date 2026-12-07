@@ -995,6 +995,9 @@ static bool orchSendSink(const String& chatId, const String& text) {
 // task (stagedWorkRun): never silent, and never a card-lock wait on the main loop.
 static void sendSdOutageNotice() {
   const std::string text = agent::memory::sdOutageNoticeText();
+  // Lane E2-Z72: the log names the notice that went (boot 330 logged "not answering" while the text sent was the
+  // recovery notice, PC-0564, and the card worked through the recovery).
+  const bool recovery = text == nimbus::sdRecoveryOnNotice();
   const String owner = agent::orchestrator::firstAllowedChat();
   const bool tg = owner.length() && agent::telegram::send(owner, String(text.c_str()), /*block=*/false);
   agent::memory::captureMessage("web", "assistant", nimbus::orch::MsgKind::Message, String(text.c_str()),
@@ -1003,7 +1006,8 @@ static void sendSdOutageNotice() {
     std::lock_guard<std::mutex> lk(g_webChatMx);
     agent::deliverToWebChat(g_webChat, text, /*routine=*/true);
   }
-  agent::alogf("memory: owner told the card is not answering (telegram %s)", tg ? "queued" : "not queued");
+  agent::alogf("memory: owner told %s (telegram %s)",
+               recovery ? "the card works with the recovery step" : "the card is not answering", tg ? "queued" : "not queued");
 }
 
 // Lane DEF: the monthly spend ceiling's owner notices (the poll task). Telegram goes to

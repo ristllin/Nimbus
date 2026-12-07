@@ -42,6 +42,7 @@ class SdCard : public nimbus::orch::tx::CardOps {
   uint32_t nowMs() override { return (uint32_t)millis(); }
   void lock() override { memory::lock(); }
   void unlock() override { memory::unlock(); }
+  void pace() override { vTaskDelay(1); }   // lane E2-Z72: one tick after each read, the lock released
   bool exists(const std::string& path) override { return fsOf_().exists(path.c_str()); }
   bool isDir(const std::string& path) override {
     File f = fsOf_().open(path.c_str(), FILE_READ);
@@ -157,6 +158,7 @@ class PsramFirstOps : public nimbus::orch::tx::CardOps {
   uint32_t nowMs() override { return in_.nowMs(); }
   void lock() override { in_.lock(); }
   void unlock() override { in_.unlock(); }
+  void pace() override { in_.pace(); }
   bool exists(const std::string& p) override { PsramFirstScope s; return in_.exists(p); }
   bool isDir(const std::string& p) override { PsramFirstScope s; return in_.isDir(p); }
   bool mkdir(const std::string& p) override { PsramFirstScope s; return in_.mkdir(p); }
