@@ -54,8 +54,7 @@
 #include <time.h>     // localtime_r, gmtime_r - utcOffsetAt
 
 #include <atomic>
-#include <esp_task_wdt.h>
-#include <rom/ets_sys.h>   // ets_printf: the test build's ask timing (lane E2-Z72)  // esp_task_wdt_reset - its bounded wait on the watched main loop
+#include <esp_task_wdt.h>  // esp_task_wdt_reset - its bounded wait on the watched main loop
 #include <memory>
 #include <mutex>
 
@@ -1080,12 +1079,12 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   };
   progressHooks(d, chatId);
   d.oldEngine = migratedev::fill;   // E2-MIG: the earlier engine's conversation, before the log opens
-  // No card fitted at all (none mounted at begin()): the chat runs from RAM by design. A card
-  // that is lost, faulted or not answering is an outage: the binding reloads it (E2-STORE).
   // Lane E2-Z72 (P-A): one tick after each tool call and at the engine's own scan's chunk boundaries. The turn task
   // (priority 3) ran five searches with no pause; the relay task (2) below it on core 0 held the NVS lock the whole
   // time, and the main loop waiting on that lock was restarted by the 8 s task watchdog.
   d.pace = [] { vTaskDelay(1); };
+  // No card fitted at all (none mounted at begin()): the chat runs from RAM by design. A card
+  // that is lost, faulted or not answering is an outage: the binding reloads it (E2-STORE).
   d.noCard = noTier;   // G61: with the flash tier the log is stored, so a log that cannot open is an outage
   // Lane E2-FIX12: the boot's crash resume (plain/resume.h) names the device in its plain notice and
   // hands back what it sent, for the chat's history rows.
@@ -3023,10 +3022,6 @@ nimbus::orch::FireOutcome injectScheduledTurn(const String& chatId, const String
 void serveWebAsks() {
   plain::surface::AskReq q;
   if (!plain::surface::askBox().pending(q)) return;
-#ifdef NIMBUS_TEST
-  const uint32_t tAsk = millis();
-  ets_printf("ASKDIAG taken id=%u at=%u\n", unsigned(q.id), unsigned(tAsk));
-#endif
   std::string body;
   {
     const PsramFirstScope psramFirst;   // a rendered request is large: it goes to PSRAM
@@ -3037,9 +3032,6 @@ void serveWebAsks() {
         [](size_t n) -> void* { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); },
         [](void* p) { heap_caps_free(p); });
   }
-#ifdef NIMBUS_TEST
-  ets_printf("ASKDIAG answered id=%u bytes=%u ms=%u\n", unsigned(q.id), unsigned(body.size()), unsigned(millis() - tAsk));
-#endif
   plain::surface::askBox().answer(q.id, std::move(body));
 }
 

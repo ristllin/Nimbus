@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <rom/ets_sys.h>
 #include <string>
 
 #include "nimbus/harness/plain/surface.h"
@@ -22,9 +21,6 @@ namespace surf = agent::plain::surface;
 void serve(AsyncWebServerRequest* r, const surf::AskReq& q, bool json) {
   surf::AskAnswer a;
   const surf::AskBox::Poll p = surf::askBox().poll(q, millis(), a);
-#ifdef NIMBUS_TEST
-  ets_printf("ASKDIAG poll kind=%u result=%u at=%u\n", unsigned(q.kind), unsigned(p), unsigned(millis()));
-#endif
   const char* type = json ? "application/json" : "text/plain; charset=utf-8";
   if (p == surf::AskBox::Poll::Ready) {
     std::shared_ptr<std::string> body(new std::string(std::move(a.body)));
