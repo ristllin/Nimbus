@@ -517,15 +517,9 @@ const MirrorMemo::Seg* memoSeg(const MirrorMemo* memo, const std::string& chatKe
   return nullptr;
 }
 
-// The memo's records of the segments after `i` (a cut keeps what it knew of them).
-void keepLater(const MirrorMemo* memo, const std::string& chatKey, const std::vector<uint32_t>& segs, size_t i,
-               MirrorMemo& fresh) {
-  for (size_t k = i + 1; k < segs.size(); ++k)
-    if (const MirrorMemo::Seg* later = memoSeg(memo, chatKey, segs[k], SIZE_MAX)) fresh.read.push_back(*later);
-}
-
-// Closing round (review claim 7): past the deadline (checked between lines) the memo keeps how far each segment was
-// read and `until.cut` is set (the caller ends its window where it stands; the next call goes on from the memo).
+// Closing round (review claim 7): past the deadline (checked between lines) the memo keeps how far each segment up to
+// the cut one was read and `until.cut` is set (the caller ends its window where it stands; the next call goes on from
+// the memo; a later segment is read whole then, so every call moves on by at least what it read).
 Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64_t>& out, MirrorMemo* memo,
                   Until& until) {
   out.clear();
@@ -547,10 +541,7 @@ Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64
     size_t upTo = 0;
     st = mirroredFrom(files, path, was ? was->bytes : 0, seg.ids, upTo, until);
     seg.bytes = until.cut ? upTo : size;
-    if (until.cut) {
-      keepLater(memo, chatKey, segs, i, fresh);
-      break;
-    }
+    if (until.cut) break;
     out.insert(out.end(), seg.ids.begin(), seg.ids.end());
   }
   if (st.ok() && memo) *memo = std::move(fresh);
@@ -864,7 +855,6 @@ Status Scan::clearedLater(uint64_t after) {
   // a time budget reads at most one page past its deadline; a window whose /clear is not known by then keeps none of
   // its old rows (fail closed: none shown that a later /clear may have cleared). Without a memo, as before.
   ClearMemo* m = d.clears;
-  if (m && m->chatKey != d.chatKey) *m = ClearMemo{d.chatKey, 0, 0};
   bool answered = false;
   if (m && m->lastClear > after) return clearedBefore(answered), Status::success();
   uint64_t at = m ? std::max(after, m->scannedTo) : after;

@@ -185,10 +185,9 @@ struct MirrorMemo {
 };
 
 // Lane E2-Z72 closing round: what a search learned of the earlier engine's /clear rows of a chat (kept by the
-// caller between calls): read up to row `scannedTo`; the newest /clear row met so far (0: none). A window whose rows
-// end below `lastClear` was cleared without reading the store again.
+// caller between calls, one per chat): read up to row `scannedTo`; the newest /clear row met so far (0: none). A
+// window whose rows end below `lastClear` was cleared without reading the store again.
 struct ClearMemo {
-  std::string chatKey;
   uint64_t scannedTo = 0;
   uint64_t lastClear = 0;
 };

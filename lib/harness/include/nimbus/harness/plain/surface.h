@@ -159,10 +159,9 @@ AskBox& askBox();
 // Lane E2-Z72 (P-B, PC-0576): the page's line while the turn task prepares the answer (the browser asks again).
 inline constexpr char kPreparingText[] = "The turn log is being prepared. It shows in a moment.\n";
 // Lane E2-Z72 closing round (PC-0576): the summary card's waiting answer (the page asks again; it never claims a turn).
+// Only engine, state and why: it goes with a 503 the page asks again on, and the card is drawn from the 200 after it.
 inline constexpr char kPreparingFoldJson[] =
-    "{\"engine\":2,\"state\":\"busy\",\"lastOk\":false,\"running\":false,\"queued\":false,\"cooldownS\":0,"
-    "\"canRun\":false,\"why\":\"The summary is being read. It shows in a moment.\","
-    "\"lines\":[\"The summary is being read. It shows in a moment.\"],\"chats\":[],\"summary\":\"\"}";
+    "{\"engine\":2,\"state\":\"busy\",\"why\":\"The summary is being read. It shows in a moment.\"}";
 // The page's line when the turn task did not answer in time (a turn is running).
 inline constexpr char kBusyText[] = "A turn is running, so this page cannot be read now. Try again when it ends.\n";
 inline constexpr char kBusyFoldJson[] =

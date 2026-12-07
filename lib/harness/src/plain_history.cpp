@@ -459,7 +459,8 @@ HistoryTools::Memos& HistoryTools::memosFor(const std::string& chatKey) {
     if (m.mirror.chatKey == chatKey) return m;
   Memos& m = memos_[memoNext_];
   memoNext_ = uint8_t((memoNext_ + 1) % 2);
-  m = Memos{};
+  m.mirror.read.clear();
+  m.clears = tx::ClearMemo{};
   m.mirror.chatKey = chatKey;
   return m;
 }
