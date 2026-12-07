@@ -398,6 +398,14 @@ class Device:
         """Pick the serial node. Prefer the pinned --port if present; else the
         sole match. Ambiguous multi-match without a pin -> LOUD error (never
         guess silently)."""
+        # Lane E2-Z60: a port name is never an identity; with the board's MAC known the node is found by it every
+        # time (it can come back under another name after a restart).
+        mac = os.environ.get("NIMBUS_HIL_TARGET_SERIAL") or os.environ.get("NIMBUS_BENCH_MAC")
+        if mac:
+            found = port_guard.port_for_mac(mac, "HIL harness")
+            if not found:
+                raise DeviceLostError(f"no serial node with the board's MAC {mac} (yet)")
+            return found
         ports = self._glob_ports()
         if self._pinned_port:
             if self._pinned_port in ports or os.path.exists(self._pinned_port):
@@ -441,14 +449,14 @@ class Device:
 
     @staticmethod
     def _open_quiet(port: str, baud: int):
-        """Open the port WITHOUT asserting DTR/RTS.
+        """Open the port without a reset (DTR held while RTS drops, then DTR dropped).
 
         pySerial's default open asserts both control lines; on the S3's native
         USB-serial-JTAG that strobes the chip's reset circuitry - sometimes a
         spurious reboot, sometimes a WEDGED USB peripheral that only a physical
         replug recovers (this was the root cause behind the 'orchestrator hard
         hang' brick and every zombie-port episode; observed live 2026-07-02).
-        Clearing dtr/rts BEFORE open makes attach a pure listen.
+        The order of the lines matters (lane E2-Z60): see the comment below.
 
         A forbidden board is refused here, before any open (tools/bench_guard.py), and that
         refusal is never retried. A port with no serial string reads as lost: the callers' reopen
@@ -461,9 +469,14 @@ class Device:
         ser.port = port
         ser.baudrate = baud
         ser.timeout = 0.2
-        ser.dtr = False
+        # Lane E2-Z60 (board session thirteen, measured on the Nimbus Classic): pyserial applies DTR, then RTS,
+        # after the OS has raised both at open. Clearing both made the moment (DTR low, RTS high), which the
+        # USB-serial-JTAG takes as a chip reset (rst:0x15 USB_UART_CHIP_RESET): every console open was a reset.
+        # Keep DTR high while RTS drops, then drop DTR: no reset.
+        ser.dtr = True
         ser.rts = False
         ser.open()
+        ser.dtr = False
         return ser
 
     def open(self) -> "Device":
