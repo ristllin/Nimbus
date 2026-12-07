@@ -4802,6 +4802,9 @@ void setup() {
   // setup() finished - NOW arm the F12 watchdog on the loop task (configured above).
   // loop() feeds it every iteration; a hung loop panics + reboots in ~8 s.
   esp_task_wdt_add(nullptr);
+#ifdef NIMBUS_TEST
+  nimbus::loopwatch::startStallWatch();   // lane E2-Z72: a stalled pass names its loop() line on the serial port
+#endif
   // Risk overrides DO NOT survive a reboot (review: a forgotten override outlives
   // the conversation that justified it - the heat cap and the deep-discharge guard
   // must fail back to SAFE). Cleared with a log line so the change is visible.
@@ -6115,10 +6118,15 @@ static bool runFactoryResetStep(nimbus::orch::ResetStep step) {
 
 void loop() {
   esp_task_wdt_reset();
+  LOOP_AT();
   if (g_orchMode) orchBootDegradedTick();   // a degraded boot tells the owner once (cheap otherwise)
+  LOOP_AT();
   nimbus::loopwatch::notePass();       // a slow pass names itself before the watchdog must
+  LOOP_AT();
   nimbus::heapwatch::pump(millis());   // alloc-failure lines + the 1 Hz low-water ladder
+  LOOP_AT();
   nimbus::crash::breadcrumbTick();   // RTC breadcrumb: uptime + heap low-water every 5 s
+  LOOP_AT();
   nimbus::pollwatch::tick();   // lane TGSTALL: a poll task silent 5 min restarts the device
 #ifdef NIMBUS_NOTIFIER_DEBUG
   // CUM-185: steady-state contiguous-SRAM sampler (test/debug builds only, so the
@@ -6126,6 +6134,7 @@ void loop() {
   // snaps every ~20 s, so the Orchestrator-mode steady-state intLargest floor is
   // captured on Serial even while the web server is unreachable. /api/state gives
   // the same numbers over HTTP once it binds; this is the pre-bind / soak backup.
+  LOOP_AT();
   {
     static uint32_t s_nextSramMs = 8000;   // first sample ~8 s after boot
     if ((int32_t)(millis() - s_nextSramMs) >= 0) {
@@ -6135,6 +6144,7 @@ void loop() {
   }
 #endif
 #ifdef NIMBUS_TEST
+  LOOP_AT();
   if (g_orchMode && agent::orchestrator::testRebootRequested()) {
     agent::alog("test: staged restart (HIL persistence proof)");
     Serial.flush();
@@ -6142,15 +6152,20 @@ void loop() {
     ESP.restart();
   }
 #endif  // feed the F12 watchdog every iteration
+  LOOP_AT();
   otaupd::tick();        // OTA: mark-valid once healthy + check/auto-install cadence
+  LOOP_AT();
   otaLoopUx();           // OTA install panel/ring UX (no-op unless installing)
 #if !defined(NIMBUS_TEST) && !defined(NIMBUS_NOTIFIER_DEBUG)
+  LOOP_AT();
   usbupd::pump();        // USB serial firmware update (CUM-390): inert until the marker
 #endif
+  LOOP_AT();
   if (g_orchMode)
     agent::connectors::mcp::oauth::pump();  // advance any armed MCP OAuth flow, one
                                             // bounded TLS step (shared work arbiter)
 
+  LOOP_AT();
   if (g_powerOffPending) {
     // Web "Power off" (CUM-224): the AsyncTCP task can't sleep the chip inline
     // (mode rule) so it set this flag; enter the shared clean-shutdown + deep-sleep
@@ -6158,6 +6173,7 @@ void loop() {
     g_powerOffPending = false;
     enterPowerOffSleep();
   }
+  LOOP_AT();
   if (g_factoryResetPending) {  // web/menu factory reset: scrap everything, keep only the panel identity
     g_factoryResetPending = false;   // consume the request either way (a refusal must not re-fire)
     // CUM-50 + CUM-230: factoryResetPreserveIdentity() keeps ONLY the hardware identity
@@ -6224,6 +6240,7 @@ void loop() {
       }
     }
   }
+  LOOP_AT();
   if (g_sdResetPending) {  // web SD reset: erase the durable /mem store, keep config, reboot
     g_sdResetPending = false;             // consume the request either way (no re-fire)
     Serial.println("SD RESET -> erase durable store + restart");
@@ -6242,6 +6259,7 @@ void loop() {
       renderScreen(attn::ScreenId::Ask, -1);
     }
   }
+  LOOP_AT();
   if (g_sdFormatPending) {  // web full-card format: reformat the whole SD, then reboot
     g_sdFormatPending = false;            // consume the request either way (no re-fire)
     Serial.println("SD FORMAT -> reformat whole card + restart");
@@ -6281,6 +6299,7 @@ void loop() {
       renderScreen(attn::ScreenId::Ask, -1);
     }
   }
+  LOOP_AT();
   if (g_rebootPending) {  // web mode change / orchestrator reboot action
     Serial.println("REBOOT pending -> restart");
     if (g_modeSwitchTo >= 0) {
@@ -6302,10 +6321,12 @@ void loop() {
     delay(50);
     ESP.restart();
   }
+  LOOP_AT();
   const uint32_t now = millis();
 
   // LED safety cap: 60% unless the owner/AI accepted the heat risk. Refreshed
   // every iteration (one volatile write) so a config change can't be missed.
+  LOOP_AT();
   {
     const bool ovr = agent::store::brightOvr();
     hw::setBrightnessCap(ovr ? 255 : nimbus::power::kBrightCap);
@@ -6336,7 +6357,9 @@ void loop() {
   // on the watchdog-fed MAIN loop - which cannot stall - and ages out any
   // attention source past AttnHoldMs + a grace, guaranteeing recovery regardless
   // of the reap path's health. Cheap (a snapshot); throttled to ~5 s.
+  LOOP_AT();
   static uint32_t s_attnSweepAt = 0;
+  LOOP_AT();
   if ((int32_t)(now - s_attnSweepAt) >= 0) {
     s_attnSweepAt = now + 5000;
     const uint32_t cap = uint32_t(g_cfg.effective(Param::AttnHoldMs)) + 60000;
@@ -6434,6 +6457,7 @@ void loop() {
   // (non-blocking) one provider per wake, round-robin, spread so each keyed
   // provider refreshes about every capProbeHours. Orchestrator-only (verify needs
   // the TLS heap); a reboot resets the RAM timer (re-probes soon, harmless).
+  LOOP_AT();
   if (g_orchMode && agent::store::capProbe() == 2 &&
       !agent::provider_verify::pending() &&
       // Never open the probe's TLS beside a live turn: with tlsSlots=2 the
@@ -6469,14 +6493,17 @@ void loop() {
   // due. Self-gated (online, no turn in flight, internally throttled) and reuses the
   // same self-deleting, TLS-arbited verify task as the capProbe tick above - no new
   // task, no new TLS slot. Runs in either mode (deferrals bite hardest in Notifier).
+  LOOP_AT();
   agent::provider_verify::pumpRetry();
   // R5: one queued model-list refresh (head, dropdown or passive check) starts here
   // when the device is free, on the same self-deleting verify task; never in a turn.
+  LOOP_AT();
   agent::model_refresh::tick(now);
 
   // Auto-revert a POST /api/preview once its window elapses: nothing else
   // necessarily calls refreshRing() again on its own, so this is the one place
   // that proactively drops back to the live composed state.
+  LOOP_AT();
   if (g_previewActive && int32_t(now - g_previewUntil) >= 0) {
     g_previewActive = false;
     if (!g_menu.isOpen()) refreshRing();
@@ -6484,6 +6511,7 @@ void loop() {
 
   // Pump the captive DNS / mDNS and apply any staged web config on the main task.
   // Orchestrator-only: in Notifier the radio (and the web server) never came up.
+  LOOP_AT();
   if (g_orchMode) {
     net::process();
     net::loopWeb();
@@ -6509,6 +6537,7 @@ void loop() {
   //   • g_storageTargetMv == 0 gates it to a campaign drain; STORAGE is a production
   //     op with no host and its own voltage auto-stop.
   //   • unsigned-difference compare = millis()-rollover correct.
+  LOOP_AT();
   if (g_highLoadActive && g_drainTtlMs && g_storageTargetMv == 0 &&
       uint32_t(millis() - g_drainRefreshedMs) >= g_drainTtlMs) {
     const unsigned aliveS = unsigned(g_drainTtlMs / 1000u);
@@ -6519,6 +6548,7 @@ void loop() {
 #endif
   // A web theme switch asks for an immediate ring re-compose so the new colour
   // shows on the device instantly (not only at the next ring event).
+  LOOP_AT();
   if (net::consumeRingRefresh() && !g_menu.isOpen()) refreshRing();
 
   // CUM-452: the setup network was just published (web button or device menu).
@@ -6527,6 +6557,7 @@ void loop() {
   // network name, password, join QR and, on a provisioned device, the sign-in code
   // the setup network's page will ask for. Runs BEFORE the LED confirm below: a
   // publish closes an open menu, and the confirm only plays with the menu closed.
+  LOOP_AT();
   if (net::consumeSetupInfoRequest() || g_setupInfoReq) {
     g_setupInfoReq = false;
     showSetupAfterPublish(now);
@@ -6535,6 +6566,7 @@ void loop() {
   // back (joining resumed, or a network was joined) or the hold elapsed. The network
   // password and a live sign-in code must not stay on the glass indefinitely, and
   // the screensaver only arms from the status screen.
+  LOOP_AT();
   if (g_setupHoldUntilMs) {
     const bool sta = net::staConnected();
     if (!sta) g_setupHoldSawStaDown = true;   // the publish has taken the link down
@@ -6556,6 +6588,7 @@ void loop() {
   // 2026-07-16: even one-shot confirms swell, they don't strobe.) Respects
   // every LED silence: never in Dark posture, lights-off, or over a model-
   // painted ring, and never while the menu owns the interaction.
+  LOOP_AT();
   if (net::consumeLedConfirm() && !g_menu.isOpen() && !g_lightsOff &&
       !g_ledOverrideActive && g_cfg.posture() != Posture::Dark) {
     nimbus::ThemeColor th =
@@ -6564,6 +6597,7 @@ void loop() {
     solide::leds::show(solide::leds::Pattern::Pulse, th.r, th.g, th.b);
     g_ledConfirmUntilMs = now + 1200;
   }
+  LOOP_AT();
   if (g_ledConfirmUntilMs != 0 && int32_t(now - g_ledConfirmUntilMs) >= 0) {
     g_ledConfirmUntilMs = 0;
     // Restore the ring the confirm swell borrowed. A menu-action confirm can fire
@@ -6580,6 +6614,7 @@ void loop() {
   }
   // The menu-action toast line is transient: once its window elapses, repaint the
   // menu so the help pane returns to its normal text.
+  LOOP_AT();
   if (g_menuToastUntilMs != 0 && int32_t(now - g_menuToastUntilMs) >= 0) {
     g_menuToastUntilMs = 0;
     g_menuToast.clear();
@@ -6590,6 +6625,7 @@ void loop() {
   // config page, so surface the Config QR on the panel unprompted (buildCtx
   // carries configUrl on every render since P2). Foreground menu wins. Held
   // TRANSIENTLY (kAuthQrHoldMs) so a bad-token poller can't park the panel here.
+  LOOP_AT();
   if (net::consumeAuthQrRequest() && !g_menu.isOpen() &&
       g_lastScreen != uint8_t(attn::ScreenId::Screensaver)) {
     // (The request is consumed either way; we just don't clobber a deep-idle
@@ -6600,6 +6636,7 @@ void loop() {
   // Auth-QR hold elapsed: fall back to ambient status (unless the menu is now
   // deliberately showing the QR, or a later screen already replaced it) so the
   // panel returns to idle and the screensaver can arm.
+  LOOP_AT();
   if (g_authQrUntilMs && int32_t(now - g_authQrUntilMs) >= 0) {
     g_authQrUntilMs = 0;
     if (!g_menu.isOpen() && g_lastScreen == uint8_t(attn::ScreenId::ConfigQr))
@@ -6607,18 +6644,21 @@ void loop() {
   }
 
   // Resistive touch liveness (FIX 4): self-rate-limited (~2 s), resistive-only.
+  LOOP_AT();
   serviceTouchLiveness(now);
 
   // Colour-panel controller liveness (honest display verdict): self-rate-limited
   // (~2 s) and idle-bus-gated inside. Reads the controller id so the health row
   // and /api/state report a panel that has gone off the SPI bus as a fault
   // instead of the boot begin() result's hardwired "up" (the owner's black glass).
+  LOOP_AT();
   if (g_screenIsTft) hw::tft::pollControllerLiveness(now);
 
   // One-shot boot panel beacon (CUM-388): once the liveness verdict has settled,
   // emit the loud "wrong variant / dead panel" line + machine token, or confirm
   // the panel is up. Runs unconditionally (an init-failed panel leaves g_screenIsTft
   // false, and that case must still be surfaced).
+  LOOP_AT();
   emitBootPanelSignalOnce(now);
 
   // Battery: sample + two-threshold policy at a low cadence. Inert with
@@ -6626,6 +6666,7 @@ void loop() {
   // attention Router as job attention and forces the Battery Saver profile;
   // recovery/VBUS re-resolves the profile; T2 persists + clean deep-sleeps
   // (waking on VBUS when the sense pin exists).
+  LOOP_AT();
   if (uint32_t(now - g_lastPowerTick) >= 2000) {
     g_lastPowerTick = now;
     // Owner control over the T1 battery-mode switch, re-synced every tick (NOT
@@ -6758,6 +6799,7 @@ void loop() {
   // wakeMv (default 7200, above any rested-empty reading) or a positive charging
   // inference; the reading is taken FRESH (g_power.last() can be minutes stale
   // at battery-saver telemetry cadence).
+  LOOP_AT();
   if (s_wokeFromLowBatt && s_lowBattGraceUntil && now > s_lowBattGraceUntil) {
     s_lowBattGraceUntil = 0;
     const power::Sample fresh = g_monitor ? g_monitor->sample() : power::Sample{};
@@ -6786,6 +6828,7 @@ void loop() {
   // when a card that was present at boot vanishes (cold joint / pull) and promotes
   // it back on recovery - all WITHOUT a reboot (episodic appends are held and written
   // once it answers, vectors re-cap). The tick self-rate-limits; the edge drives the cue.
+  LOOP_AT();
   {
     static bool s_prevSdLost = false;
     agent::memory::tickSdHealth(now);
@@ -6816,6 +6859,7 @@ void loop() {
   // repainted StatusIdle - a real panel refresh per bounce. A change must now
   // hold for the debounce window before it repaints; a boot-time link-up still
   // shows within ~2.5 s.
+  LOOP_AT();
   {
     static int s_lastWifi = -1, s_lastBt = -1;
     static int s_pendWifi = -2, s_pendBt = -2;
@@ -6852,6 +6896,7 @@ void loop() {
   // screen or rewrites the open details card. A status line, not an alert: no sound, no
   // popup, no message.
   // A device still in first-run setup is not degraded, it is not set up yet: no lines then.
+  LOOP_AT();
   if (agent::degraded::tick(now, g_orchMode && !deviceNeedsSetup(), net::staConnected())) onDegradedChanged(now);
 
   // While the Software update submenu is showing, reseed its live status line
@@ -6862,6 +6907,7 @@ void loop() {
   // result (prism v3.1.0 finding). The kick-grace guard keeps the drain's
   // "Checking..." on screen through the async checkTask spin-up instead of
   // overwriting it with the PRE-check state.
+  LOOP_AT();
   if (g_menu.isOpen() && g_menu.showingUpdate()) {
     static uint32_t s_lastUpdSeed = 0;
     if (now - s_lastUpdSeed > 1000) {
@@ -6890,6 +6936,7 @@ void loop() {
   // While the ConfigQr screen is showing, ask for a repaint once the code goes stale
   // - renderMenu() -> configUrl() -> panelSigninCode() then re-mints it, so the QR
   // rotates ~once per TTL-window rather than per frame. Cheap poll (a millis compare).
+  LOOP_AT();
   if (g_menu.isOpen() && g_menu.showingConfigQr() && net::panelCodeStale())
     g_menuNeedsPaint = true;
 
@@ -6900,6 +6947,7 @@ void loop() {
   // moment it stops working (expired, redeemed, evicted), so a dead code never sits
   // on screen as if valid. renderMenu() reads net::showCode()/showCodeSecsLeft(), so
   // a repaint is what actually re-mints and re-ticks.
+  LOOP_AT();
   {
     static bool     s_tokenDetailWasOpen = false;
     static uint32_t s_tokenDetailTickMs = 0;
@@ -6921,6 +6969,7 @@ void loop() {
     s_tokenDetailWasOpen = tdOpen;
   }
 
+  LOOP_AT();
   repaintIfShownCodeDead();
 
   // Flush a coalesced menu repaint once the menu's OWN refresh window elapses.
@@ -6929,6 +6978,7 @@ void loop() {
   // which is elapsed in the common open case, so this fires on the next loop
   // (~3 ms) and the menu appears within one refresh. When a menu frame is still
   // streaming, it waits for that frame (protecting g_menuFb), never for status.
+  LOOP_AT();
   if (g_menu.isOpen() && g_menuNeedsPaint && int32_t(now - g_menuDoneAt) >= 0)
     renderMenu();
 
@@ -6948,6 +6998,7 @@ void loop() {
   // trips -> op aborted); the global backstop kills ANY ring output at
   // kGlobalLedKillC so a model-driven `led` pattern can't cook the panel either.
   // (Born from the fried e-ink, 2026-07-15 - see thermal_guard.h.)
+  LOOP_AT();
   {
     const uint32_t tn = millis();
     if (uint32_t(tn - g_thermTickMs) >= 2000) {
@@ -6999,6 +7050,7 @@ void loop() {
   // for a few seconds to sample a NEAR-RESTING voltage (the calibration-grade reading),
   // then resume - or, for STORAGE, stop and hold once the resting voltage hits target.
   // Main task owns the LEDs + the ADC, so this is race-free.
+  LOOP_AT();
   if (g_highLoadActive) {
     const uint32_t hnow = millis();
     if (!g_hlSettling && uint32_t(hnow - g_hlLastSettleMs) >= kHlSettleIntervalMs) {
@@ -7019,6 +7071,7 @@ void loop() {
     }
   }
 
+  LOOP_AT();
   if (g_orchMode) {
 #ifdef NIMBUS_NOTIFIER_DEBUG
     static uint32_t s_hb = 0;
@@ -7289,6 +7342,7 @@ void loop() {
   // turn stack + cross-task NVS handle; backtrace decoded 2026-08-04). loop() is the
   // only task that renders, so the paint happens here. Mode-agnostic (both Notifier
   // and Orchestrator saverKick the same way).
+  LOOP_AT();
   if (g_saverRestoreReq) {
     g_saverRestoreReq = false;
     if (g_lastScreen == uint8_t(attn::ScreenId::Screensaver) && !g_menu.isOpen())
@@ -7307,6 +7361,7 @@ void loop() {
   // OWNS the panel while active, so the setup-return and render-scheduler blocks below
   // are suppressed. Cal FIRST, then the normal first-run flow resumes when the gate
   // opens. Capacitive panels are never gated and take the normal drainTouch path.
+  LOOP_AT();
   if (g_screenIsTft) {
     if (g_calGateActive) serviceCalGate(now);
     else                 drainTouch(now);
@@ -7316,6 +7371,7 @@ void loop() {
   // Setup - the owner backed out of Setup and would otherwise sit on a screen that
   // looks onboarded with no way back. Skipped while the menu or a held reply owns the
   // panel; both re-arm the dwell when they release it. renderScreen disarms the timer.
+  LOOP_AT();
   if (!g_calGateActive && g_setupReturnAtMs && !g_menu.isOpen() && !g_askSticky &&
       int32_t(now - g_setupReturnAtMs) >= 0)
     renderScreen(attn::ScreenId::SetupInfo, -1);
@@ -7327,8 +7383,10 @@ void loop() {
   // While the post-publish Setup screen holds (CUM-452), an AMBIENT status refresh -
   // a turn ending because the publish cut the link, a telemetry tick - must not
   // replace it. Attention intents (a job waiting on the owner) still paint.
+  LOOP_AT();
   if (g_setupHoldUntilMs && g_lastScreen == uint8_t(attn::ScreenId::SetupInfo))
     g_sched.clearPendingAmbient();
+  LOOP_AT();
   if (!g_calGateActive && !g_menu.isOpen() && !g_askSticky) {
     render::RenderCommand cmd = g_sched.tick(now);
     if (cmd.render) {
@@ -7347,6 +7405,7 @@ void loop() {
   // attention Badge (the reason itself already went out on serial). Only when
   // the menu isn't holding the panel. This keeps the "no silent hang" contract:
   // a wrong PSK produces a visible error surface, not a dead screen.
+  LOOP_AT();
   if (int r; tc::errorBadgePending(r) && !g_menu.isOpen()) {
     g_askSticky = false; g_askPage = 0; g_askOverride = "";  // dismiss a held reply
     // before painting over it (review: same wedge as the menu-close path).
@@ -7360,10 +7419,12 @@ void loop() {
   // shot edge; skip the repaint while the menu holds the panel - it'll restore
   // when the menu closes (refreshRing() there) or on the next status render.
   // Theme flourish expired -> hand the ring back to live status.
+  LOOP_AT();
   if (g_themePreviewUntilMs && int32_t(now - g_themePreviewUntilMs) >= 0) {
     g_themePreviewUntilMs = 0;
     if (!g_menu.isOpen()) refreshRing();
   }
+  LOOP_AT();
   if (g_revealUntilMs && int32_t(now - g_revealUntilMs) >= 0) {
     g_revealUntilMs = 0;
     hw::setBrightnessHold(false);   // envelope done -> plan brightness owns again (P2.4)
@@ -7389,6 +7450,7 @@ void loop() {
 #ifdef NIMBUS_TEST
   // Console SAVER command: bare SAVER forces the saver screen now (HIL/demo);
   // SAVER <min> sets + persists the idle threshold (0 disables).
+  LOOP_AT();
   {
     int sv;
     if (tc::popSaverCmd(sv)) {
@@ -7410,11 +7472,13 @@ void loop() {
   // AP+STA alive just long enough for the wizard to receive the exact LAN IP and
   // token-bearing URL. The explicit handoff acknowledgement shortens the fallback
   // window to four seconds (long enough to flush its HTTP response).
+  LOOP_AT();
   if (g_orchMode && g_screenIsTft && net::consumeWifiJoinStarted()) {
     const bool alreadyUp = WiFi.status() == WL_CONNECTED && (uint32_t)WiFi.localIP() != 0u;
     g_apHandoffArmed = !alreadyUp;
     g_dropApAfterMs = alreadyUp ? now + 20000UL : 0;
   }
+  LOOP_AT();
   if (g_orchMode && g_screenIsTft && net::consumeWifiHandoffReady()) {
     g_apHandoffArmed = false;
     g_dropApAfterMs = now + 4000UL;
@@ -7435,6 +7499,7 @@ void loop() {
   // per-tick decision lives in the pure, host-tested decideSetupAp() (CUM-190): the
   // white-screen DROP stays TFT-only, but RESTORE now runs on any board, and a stalled
   // first-run join that is starving the AP is re-published without a physical restart.
+  LOOP_AT();
   if (g_orchMode && (g_dropApPending || g_restoreApPending ||
                      int32_t(now - g_lastApReconcileMs) >= 3000)) {
     g_dropApPending = false;
@@ -7503,6 +7568,7 @@ void loop() {
   // idle device composes an IDENTICAL frame forever, nothing would ever repaint
   // it. This is the ONLY periodic render trigger on a TFT board, so it must stay
   // in loop(); the check itself is a few bytes over SPI when the panel is fine.
+  LOOP_AT();
   if (g_screenIsTft && hw::tft::tickHealth(now)) {
     // ⚠ Route through the SAME renderer the foreground path uses.
     //
@@ -7527,6 +7593,7 @@ void loop() {
   // loop so a finger-free touch diagnostic can be exercised under worst-case bus
   // traffic (the case where a concurrent blit could contend the shared bus). Inert
   // unless the operator turned it on; g_busLoad only ever flips from the test hook.
+  LOOP_AT();
   if (g_busLoad && g_screenIsTft && !g_calGateActive) {
     hw::tft::forceRepaint();
     if (g_menu.isOpen()) renderMenu();
@@ -7545,7 +7612,9 @@ void loop() {
   // repaint would not bring them back. The gate holds the cal surface lit until it is
   // resolved (a solve or a deliberate hold-to-skip); a fresh unit is an owner-present
   // event, so the gate does not idle-dim.
+  LOOP_AT();
   const bool ringIsTheScreen = g_screenIsTft && !solide::board().hasRing && !g_orchMode;
+  LOOP_AT();
   if (!g_calGateActive && !g_menu.isOpen() && !ringIsTheScreen && g_saver.due(now) &&
       g_lastScreen == uint8_t(attn::ScreenId::StatusIdle)) {
 #ifdef NIMBUS_TEST
@@ -7575,6 +7644,7 @@ void loop() {
   // deepDimExtraMs()==0. The `backlight() > 0` guard makes the transition fire
   // exactly once (no repaint/blank thrash), and drawing nothing new keeps the
   // logo underneath ready for an instant, re-init-free wake.
+  LOOP_AT();
   if (g_screenIsTft && !g_menu.isOpen() &&
       g_lastScreen == uint8_t(attn::ScreenId::Screensaver) &&
       hw::tft::backlightAttached() && hw::tft::backlight() > 0 &&
@@ -7591,6 +7661,7 @@ void loop() {
   // glow exists to prevent). Fires once (backlight then > 0); a tap still wakes
   // it fully. Mutually exclusive with the deep-dim entry above (that needs
   // backlight > 0 and returns early on external power).
+  LOOP_AT();
   if (g_screenIsTft && !g_menu.isOpen() &&
       g_lastScreen == uint8_t(attn::ScreenId::Screensaver) &&
       hw::tft::backlightAttached() && hw::tft::backlight() == 0 &&
@@ -7599,6 +7670,7 @@ void loop() {
   }
 
   // Boot breathe-flourish window elapsed: recompose to the normal status ring.
+  LOOP_AT();
   if (g_bootBreatheUntilMs && int32_t(now - g_bootBreatheUntilMs) >= 0) {
     g_bootBreatheUntilMs = 0;
     // Graceful handoff (owner: boot color jumps felt abrupt): ride the reveal
@@ -7621,6 +7693,7 @@ void loop() {
   // driver's ~500 ms staleness watchdog. Whatever override was latched shows
   // through naturally once the menu closes (the menu-close path runs clearFrame
   // + refreshRing, which re-establishes status / honours the override).
+  LOOP_AT();
   if (g_menu.isOpen()) {
     menuRingRepaint(false);
   } else if (g_themePreviewUntilMs && int32_t(now - g_themePreviewUntilMs) < 0 &&
@@ -7665,7 +7738,9 @@ void loop() {
   // event (which is why it looked frozen). Region-only, so it never runs the
   // ~31 ms full-frame blit; skipped over the menu or while the saver has blanked
   // the panel. tickAnimation() above already refreshed the ring frame it reads.
+  LOOP_AT();
   static uint32_t s_lastRingPaint = 0;
+  LOOP_AT();
   if (g_screenIsTft && !solide::board().hasRing && !g_menu.isOpen() &&
       g_lastScreen == uint8_t(attn::ScreenId::StatusIdle) &&
       hw::tft::backlight() > nimbus::kBacklightRestPct &&
@@ -7674,5 +7749,6 @@ void loop() {
     hw::tft::repaintRingRegion(buildCtx(-1, /*fullPaint=*/false));
   }
 
+  LOOP_AT();
   delay(3);
 }
