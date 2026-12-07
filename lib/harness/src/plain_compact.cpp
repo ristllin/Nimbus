@@ -1727,9 +1727,7 @@ std::string CompactDriver::whenText(uint64_t epoch) const {
 void CompactDriver::addFiles(const SlicePlan& plan, tx::Summary& sum, std::vector<tx::SummaryLine>& left) const {
   for (const FileNote& f : plan.files) {
     if (f.path.find_first_of("<>") != std::string::npos) continue;
-    std::string when;
-    if (!tx::photoWhen(f.at, tz_, when).ok()) when.clear();
-    tx::noteSummaryFile(sum, f.path, when, f.deleted, left);
+    tx::noteSummaryFile(sum, f.path, whenText(f.at), f.deleted, left);
   }
 }
 

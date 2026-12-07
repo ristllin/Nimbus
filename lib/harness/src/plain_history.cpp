@@ -550,9 +550,8 @@ void showClosedSummary(tx::Item& it, const std::string& cleared, tx::TextPage& p
   if (cleared.empty() || it.kind != tx::ItemKind::Digest) return;
   it.x = tx::spanIdsPrefixed(it.x, cleared);
   page.offset = tx::shownIdStart(it.x, page.offset, cleared);
-  const size_t end = page.offset + page.limit;
-  if (end < it.x.size() && tx::shownIdStart(it.x, end, cleared) > page.offset)
-    page.limit = tx::shownIdStart(it.x, end, cleared) - page.offset;
+  const size_t end = tx::shownIdStart(it.x, page.offset + page.limit, cleared);
+  if (end > page.offset) page.limit = end - page.offset;
 }
 // E2-Z59: why an id opens nothing: its words left the tier (a live conversation's summary keeps what it said; a
 // closed one may have no summary); its stored words cannot be read (a torn segment sits before the first readable

@@ -1191,10 +1191,10 @@ std::string spanIdsPrefixed(const std::string& text, const std::string& pre) {
   const size_t end = text.back() == '\n' ? text.size() - 1 : text.size();
   const size_t nl = end ? text.rfind('\n', end - 1) : std::string::npos;
   const size_t last = nl == std::string::npos ? 0 : nl + 1;
-  const std::string line = text.substr(last, end - last);
-  SummarySpan sp;
-  if (!coversLine(line) || !readSpanLine(line.c_str(), sp) || spanLine(sp) != line) return text;
-  return text.substr(0, last) + spanLine(sp, pre) + text.substr(end);
+  SummarySpan sp;   // readSpanLine reads to the line's end ('\n' or the text's end) and checks "Covers r"
+  if (!readSpanLine(text.c_str() + last, sp) || text.compare(last, end - last, spanLine(sp)) != 0) return text;
+  std::string out = text;
+  return out.replace(last, end - last, spanLine(sp, pre));
 }
 
 Status fitSummary(Summary& s, size_t capBytes, std::vector<SummaryLine>& left) {

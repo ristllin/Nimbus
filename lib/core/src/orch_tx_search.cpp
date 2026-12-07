@@ -429,7 +429,12 @@ size_t charStart(const std::string& s, size_t i) {
 }
 
 // The excerpt around `spot`, on one line, at most `cap` bytes.
-void excerptBetween(const std::string& text, size_t from, size_t to, SearchHit& h) {
+// `pre` (E2-Z59 round five, a closed conversation's shown summary only): the window never opens or ends inside a
+// prefixed id: its start backs off to the id's start, and an id the end would cut is left out whole.
+void excerptOf(const std::string& text, size_t spot, size_t cap, SearchHit& h, const std::string& pre = std::string()) {
+  const size_t from = shownIdStart(text, spot > cap / 4 ? charStart(text, spot - cap / 4) : 0, pre);
+  size_t to = std::min(text.size(), from + cap);
+  if (to < text.size()) to = shownIdStart(text, charStart(text, to), pre);
   h.excerpt.clear();
   for (size_t i = from; i < to; ++i) {
     const char c = text[i];
@@ -437,20 +442,6 @@ void excerptBetween(const std::string& text, size_t from, size_t to, SearchHit& 
   }
   h.cutBefore = from > 0;
   h.cutAfter = to < text.size();
-}
-void excerptOf(const std::string& text, size_t spot, size_t cap, SearchHit& h) {
-  const size_t from = spot > cap / 4 ? charStart(text, spot - cap / 4) : 0;
-  size_t to = std::min(text.size(), from + cap);
-  if (to < text.size()) to = charStart(text, to);
-  excerptBetween(text, from, to, h);
-}
-// E2-Z59 (round five): a closed conversation's shown summary: the same window, but it never opens or ends inside a
-// prefixed id: its start backs off to the id's start, and an id the end would cut is left out whole.
-void shownExcerptOf(const std::string& text, size_t spot, size_t cap, const std::string& pre, SearchHit& h) {
-  const size_t from = shownIdStart(text, spot > cap / 4 ? charStart(text, spot - cap / 4) : 0, pre);
-  size_t to = std::min(text.size(), from + cap);
-  if (to < text.size()) to = shownIdStart(text, charStart(text, to), pre);
-  excerptBetween(text, from, to, h);
 }
 
 // ---- the ranked hits of one window, in bounded memory ------------------------------------------
@@ -554,8 +545,7 @@ struct Scan {
     h.rank = rankOf(text, words, spot);
     if (h.rank == MatchRank::None) return;
     if (!into.wants(h.rank, ord)) return into.count(h.t);
-    if (shown) shownExcerptOf(text, spot, d.limits.excerptBytes, d.idPrefix, h);
-    else excerptOf(text, spot, d.limits.excerptBytes, h);
+    excerptOf(text, spot, d.limits.excerptBytes, h, shown ? d.idPrefix : std::string());
     into.offer(ord, std::move(h));
   }
 
@@ -1072,16 +1062,6 @@ bool carriesPhoto(const Line& ln, const std::string& quoted, const std::string& 
 }  // namespace
 
 
-namespace {
-// E2-Z59: below the first real first id, with a torn segment before it (unreadable) or with segments before the
-// front one gone (left; the first segment is 1).
-ItemGone goneOf(bool below, bool torn, const std::vector<uint32_t>& segs) {
-  if (!below) return ItemGone::No;
-  if (torn) return ItemGone::Unreadable;
-  return segs.front() > 1 ? ItemGone::Left : ItemGone::No;
-}
-}  // namespace
-
 Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& out, ItemGone* gone) {
   if (!chatKeyOk(chatKey) || q == 0) return Status::fail(Err::InvalidArgument, "tx::findItem");
   std::vector<uint32_t> segs;
@@ -1090,7 +1070,8 @@ Status findItem(TxFiles& files, const std::string& chatKey, uint64_t q, Item& ou
   FrontProof proof;
   if (st.ok()) st = segmentOf(files, chatKey, segs, q, pick, &proof);
   if (!st.ok()) return st;
-  if (gone) *gone = goneOf(proof.below, proof.torn, segs);
+  if (gone)   // below the first real first id: a torn segment before it (unreadable), or segments before it gone
+    *gone = !proof.below ? ItemGone::No : proof.torn ? ItemGone::Unreadable : segs.front() > 1 ? ItemGone::Left : ItemGone::No;
   bool found = false;
   for (size_t i = pick; i < segs.size() && !found && st.ok(); ++i) {
     std::string path;
