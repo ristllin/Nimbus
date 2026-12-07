@@ -52,8 +52,8 @@ def test_the_head_the_keys_the_clock_and_the_counter_are_put_back():
     }
     steps = bs.plan(snap(), snap(orch=after_orch, epoch=1798848141, spent=453, limit=100000, fault="0x01"))
     kinds = [s[0] for s in steps]
-    assert ("web", {"oaiKey": bs.RESTORE_KEY}) in [(s[0], s[1]) for s in steps]   # the key that was there
-    assert ("web", {"clr_antKey": "1"}) in [(s[0], s[1]) for s in steps]           # the key that was not
+    assert ("web", {"oaiKey": bs.RESTORE_KEY}) in [(s[0], s[1]) for s in steps]  # the key that was there
+    assert ("web", {"clr_antKey": "1"}) in [(s[0], s[1]) for s in steps]  # the key that was not
     assert ("web", {"orchHost": "openai", "orchM_openai": "gpt-6-luna"}) in [(s[0], s[1]) for s in steps]
     assert ("console", "CLOCK 1796610000") in [(s[0], s[1]) for s in steps]
     assert ("console", "SPENDSET limit 2000") in [(s[0], s[1]) for s in steps]

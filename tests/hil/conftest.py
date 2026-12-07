@@ -389,7 +389,12 @@ def bench(device, net, secrets, require_secret):
         yield bot
 
 
-_KEY_ENV = {"oaiKey": "OPENAI_API_KEY", "antKey": "ANTHROPIC_API_KEY", "mistKey": "MISTRAL_API_KEY", "zaiKey": "Z_AI_TOKEN"}
+_KEY_ENV = {
+    "oaiKey": "OPENAI_API_KEY",
+    "antKey": "ANTHROPIC_API_KEY",
+    "mistKey": "MISTRAL_API_KEY",
+    "zaiKey": "Z_AI_TOKEN",
+}
 
 
 def _board_snapshot(device, session, ip):
