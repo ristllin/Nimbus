@@ -184,6 +184,15 @@ struct MirrorMemo {
   std::vector<Seg> read;   // in segment order (a chat has a few segments: a vector, not a map, for the image size)
 };
 
+// Lane E2-Z72 closing round: what a search learned of the earlier engine's /clear rows of a chat (kept by the
+// caller between calls): read up to row `scannedTo`; the newest /clear row met so far (0: none). A window whose rows
+// end below `lastClear` was cleared without reading the store again.
+struct ClearMemo {
+  std::string chatKey;
+  uint64_t scannedTo = 0;
+  uint64_t lastClear = 0;
+};
+
 struct SearchDeps {
   TxFiles* files = nullptr;
   std::string chatKey;
@@ -200,6 +209,7 @@ struct SearchDeps {
   // held while a search ran). Null: nothing.
   PaceFn pace = nullptr;
   MirrorMemo* mirror = nullptr;    // lane E2-Z72: kept between calls by the caller; null: read whole each call
+  ClearMemo* clears = nullptr;     // closing round: kept between calls by the caller; null: none (no time bound there)
   SearchLimits limits;
   // E2-Z59 (ruling 144): a closed conversation's prefix ("c0"): its summary item is matched and cut from the text as
   // shown (spanIdsPrefixed on the whole stored text). Empty: the live conversation, stored text as it is.

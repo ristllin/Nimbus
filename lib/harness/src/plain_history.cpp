@@ -278,8 +278,8 @@ void absorb(tx::SearchOutcome& all, tx::SearchOutcome& o, const std::string& pre
 }
 
 // The page is full or the window's card budget is spent: the next call starts at conversation `g`.
-bool pageEnds(tx::SearchOutcome& all, uint32_t g, size_t maxHits, const tx::SearchLimits& lim) {
-  const bool spent = all.card.bytes >= lim.windowBytes || all.card.totalMs >= lim.cardMs;
+bool pageEnds(tx::SearchOutcome& all, uint32_t g, size_t maxHits, const tx::SearchLimits& lim, bool timeSpent) {
+  const bool spent = timeSpent || all.card.bytes >= lim.windowBytes || all.card.totalMs >= lim.cardMs;
   if (all.hits.size() < maxHits && !spent) return false;
   all.complete = false;
   all.next = "c" + std::to_string(g) + ":";
@@ -418,6 +418,9 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
   if (chained) (void)generationOf(turn, cur);
   const size_t maxHits = d_.limits.maxHits;
   all = tx::SearchOutcome{};
+  // Closing round (review claim 6): one wall budget for the whole call, however many conversations it goes through.
+  const uint32_t t0 = d_.nowMs ? d_.nowMs() : 0;
+  const auto spentMs = [&] { return d_.nowMs ? d_.nowMs() - t0 : 0u; };
   for (;;) {
     const bool own = !chained || g == cur;
     tx::SearchDeps sd;
@@ -427,8 +430,11 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
     sd.nowMs = d_.nowMs;
     sd.limits = d_.limits;
     sd.limits.maxHits = maxHits - all.hits.size();
+    if (d_.limits.wallMs) sd.limits.wallMs = std::max<uint32_t>(1, d_.limits.wallMs - std::min(d_.limits.wallMs, spentMs()));
     sd.pace = d_.pace;
-    sd.mirror = &mirror_;   // E2-Z72: the owner lines' mirrored rows, read once and then only what was appended
+    Memos& memo = memosFor(sd.chatKey);   // E2-Z72: the mirrored rows and the /clear rows, read once then appended
+    sd.mirror = &memo.mirror;
+    sd.clears = &memo.clears;
     sd.itemOutside = storedOutside;
     if (!own) sd.idPrefix = "c" + std::to_string(g);   // E2-Z59 (ruling 144): its summary matched and cut as shown
     if (!own) ask.openTurn = 0;   // the open turn is the new conversation's
@@ -438,8 +444,18 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
     if (!st.ok() || !o.next.empty() || !chained || g == 0) return st;
     --g;
     ask.before.clear();
-    if (pageEnds(all, g, maxHits, d_.limits)) return st;
+    if (pageEnds(all, g, maxHits, d_.limits, d_.limits.wallMs && spentMs() >= d_.limits.wallMs)) return st;
   }
+}
+
+HistoryTools::Memos& HistoryTools::memosFor(const std::string& chatKey) {
+  for (Memos& m : memos_)
+    if (m.mirror.chatKey == chatKey) return m;
+  Memos& m = memos_[memoNext_];
+  memoNext_ = uint8_t((memoNext_ + 1) % 2);
+  m = Memos{};
+  m.mirror.chatKey = chatKey;
+  return m;
 }
 
 ToolOutput HistoryTools::searchNotes(const TurnCtx& turn, JsonObjectConst a, const std::string& query) {

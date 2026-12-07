@@ -35,10 +35,14 @@ void serve(AsyncWebServerRequest* r, const surf::AskReq& q, bool json) {
     r->send(res);
     return;
   }
-  const char* line = p == surf::AskBox::Poll::Waiting   ? (json ? surf::kBusyFoldJson : surf::kPreparingText)
+  const char* line = p == surf::AskBox::Poll::Waiting   ? (json ? surf::kPreparingFoldJson : surf::kPreparingText)
                      : p == surf::AskBox::Poll::TurnBusy ? (json ? surf::kBusyFoldJson : surf::kBusyText)
                                                          : "Another page is being read. Try again in a moment.\n";
-  AsyncWebServerResponse* res = r->beginResponse(503, json && p != surf::AskBox::Poll::Other ? "application/json" : "text/plain", line);
+  // Closing round: the summary card renders its busy state from a 200 (as before this lane), so TurnBusy stays a
+  // 200 there; every other answer is a 503 (Waiting carries Retry-After: the page asks again).
+  const int code = json && p == surf::AskBox::Poll::TurnBusy ? 200 : 503;
+  AsyncWebServerResponse* res =
+      r->beginResponse(code, json && p != surf::AskBox::Poll::Other ? "application/json" : "text/plain", line);
   if (p == surf::AskBox::Poll::Waiting) res->addHeader("Retry-After", "1");
   res->addHeader("Cache-Control", "no-store");
   r->send(res);

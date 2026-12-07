@@ -1733,6 +1733,9 @@ bool searchText(const std::string& qy, const std::string& proj, const nimbus::or
       ++scanned;
       out.oldestAt = e->createdAt;
       std::string body = readWhole(e->project, e->name, 64 * 1024);
+      // Lane E2-Z72 closing round: one tick after each file. The task this scan kept off its core held the NVS lock,
+      // not the card lock, so the card lock this loop holds need not be released for it to finish.
+      vTaskDelay(1);
       int sc = nimbus::orch::textMatchScore(body, qy);
       if (sc <= 0) continue;
       // Snippet: a window around the earliest word that MATCHED, single-

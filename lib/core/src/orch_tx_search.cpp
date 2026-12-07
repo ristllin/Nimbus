@@ -504,8 +504,12 @@ const MirrorMemo::Seg* memoSeg(const MirrorMemo* memo, const std::string& chatKe
   return nullptr;
 }
 
-Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64_t>& out, MirrorMemo* memo) {
+// Closing round (review claim 7): `untilMs` (0: none), checked before each segment not read whole yet: past it the
+// memo keeps the segments read and `cut` is set (the caller ends its window where it stands; the next call goes on).
+Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64_t>& out, MirrorMemo* memo,
+                  const std::function<uint32_t()>& now, uint32_t untilMs, bool& cut) {
   out.clear();
+  cut = false;
   std::vector<uint32_t> segs;
   Status st = segmentsOf(files, chatKey, segs);
   if (!st.ok()) return st;
@@ -520,6 +524,11 @@ Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64
     MirrorMemo::Seg& seg = fresh.read.back();
     seg.seg = segs[i];
     const MirrorMemo::Seg* was = memoSeg(memo, chatKey, segs[i], size);
+    if (!was && memo && untilMs && now && int32_t(now() - untilMs) >= 0) {
+      fresh.read.pop_back();
+      cut = true;
+      break;
+    }
     if (was) seg.ids = was->ids;
     st = mirroredFrom(files, path, was ? was->bytes : 0, seg.ids);
     seg.bytes = size;
@@ -553,6 +562,8 @@ struct Scan {
   bool wholeTranscript = false;     // this window read every line of the transcript (mirrored is whole)
   bool freshStart = true;           // the window starts at the conversation's newest line
   uint32_t startMs = 0;             // when the call began (the wall budget, lane E2-Z72)
+  uint32_t deadline() const { return d.nowMs && d.limits.wallMs ? (startMs + d.limits.wallMs) | 1u : 0; }
+  bool pastDeadline() const { return deadline() && int32_t(d.nowMs() - deadline()) >= 0; }
 
   // Does the window end at `p`? Its known end, else its budget (the first call of a window).
   bool endsAt(const Pos& p) {
@@ -797,8 +808,15 @@ Status Scan::step(const Line& ln, const Pos& here) {
 Status Scan::oldRows(const Pos& from, bool& finished) {
   finished = false;
   out.oldRead = true;
-  Status st = wholeTranscript ? Status::success() : mirroredOf(files, d.chatKey, mirrored, d.mirror);
+  bool cut = false;
+  Status st = wholeTranscript ? Status::success()
+                              : mirroredOf(files, d.chatKey, mirrored, d.mirror, d.nowMs, haveEnd ? 0 : deadline(), cut);
   if (!st.ok()) return st;
+  if (cut) {   // the budget went on the mirror pass: the window ends here, the next call goes on from the memo
+    end = from;
+    haveEnd = true;
+    return Status::success();
+  }
   std::sort(mirrored.begin(), mirrored.end());
   uint64_t after = from.token.empty() ? 0 : rowIdNumber(from.token);
   bool answered = std::binary_search(mirrored.begin(), mirrored.end(), after);   // the row before the window
@@ -826,25 +844,33 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
 // A window that ends inside the old rows: a /clear row after its end clears every row it read, so the
 // rest of the store is looked through for one (rows only, bounded) before its hits are kept.
 Status Scan::clearedLater(uint64_t after) {
+  // Closing round (review claim 5): with a memo the store is read from where an earlier call left off, and a call with
+  // a time budget reads at most one page past its deadline; a window whose /clear is not known by then keeps none of
+  // its old rows (fail closed: none shown that a later /clear may have cleared). Without a memo, as before.
+  ClearMemo* m = d.clears;
+  if (m && m->chatKey != d.chatKey) *m = ClearMemo{d.chatKey, 0, 0};
+  bool answered = false;
+  if (m && m->lastClear > after) return clearedBefore(answered), Status::success();
+  uint64_t at = m ? std::max(after, m->scannedTo) : after;
   std::vector<DayRow> rows;
   uint64_t read = 0;
   bool end = false;
   while (!end) {
     rows.clear();
-    const Status st = d.old->read(after, kOldPageRows, rows, end, out.card);
+    const Status st = d.old->read(at, kOldPageRows, rows, end, out.card);
     if (!st.ok()) return st;
     if (d.pace) d.pace();
-    if (rows.empty()) break;
     for (const DayRow& r : rows) {
-      if (r.id <= after) return Status::fail(Err::Io, "tx::search.old-order");
+      if (r.id <= at) return Status::fail(Err::Io, "tx::search.old-order");
       read += r.text.size() + 64;
-      after = r.id;
-      if (r.clearBoundary) {
-        bool answered = false;
-        clearedBefore(answered);
-        return Status::success();
-      }
+      at = r.id;
+      if (!r.clearBoundary) continue;
+      if (m) m->lastClear = m->scannedTo = r.id;
+      return clearedBefore(answered), Status::success();
     }
+    if (m) m->scannedTo = at;
+    if (rows.empty()) break;
+    if (m && pastDeadline() && !end) return clearedBefore(answered), Status::success();
     if (read > 4 * kSearchWindowBytes) return Status::fail(Err::TooLarge, "tx::search.clear-scan");
   }
   return Status::success();

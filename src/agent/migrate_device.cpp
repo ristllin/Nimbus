@@ -161,8 +161,11 @@ bool fill(tx::MigrateDeps& m) {
   s_rows.reset(new (std::nothrow) tx::EpisodicRowSource(
       m.chatKey, [](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
         std::vector<nimbus::orch::EpisodicMessage> rows;
-        memory::Lock lk;
-        rows = memory::episodic().query(q, &info);
+        {
+          memory::Lock lk;
+          rows = memory::episodic().query(q, &info);
+        }
+        vTaskDelay(1);   // lane E2-Z72 closing round: one tick between the import's pages, outside the lock
         return rows;
       }));
   if (!s_rows) return false;

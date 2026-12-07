@@ -23,6 +23,7 @@ class CappedCard : public CardOps {
   uint32_t nowMs() override { return in_.nowMs(); }
   void lock() override { in_.lock(); }
   void unlock() override { in_.unlock(); }
+  void pace() override { in_.pace(); }   // lane E2-Z72 closing round: the reads under it yield too
   bool exists(const std::string& p) override { return in_.exists(p); }
   bool isDir(const std::string& p) override { return in_.isDir(p); }
   bool mkdir(const std::string& p) override { return in_.mkdir(p); }

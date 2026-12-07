@@ -113,7 +113,15 @@ class HistoryTools {
   const nimbus::orch::tx::ReadStats& lastCard() const { return card_; }
 
  private:
-  nimbus::orch::tx::MirrorMemo mirror_;   // lane E2-Z72: SearchDeps::mirror, kept between calls
+  // Lane E2-Z72: SearchDeps::mirror and ::clears, kept between calls; two chats' (closing round: the web chat's and
+  // the owner's both stay when they take turns), the older one given up for a third.
+  struct Memos {
+    nimbus::orch::tx::MirrorMemo mirror;
+    nimbus::orch::tx::ClearMemo clears;
+  };
+  Memos memos_[2];
+  uint8_t memoNext_ = 0;
+  Memos& memosFor(const std::string& chatKey);
   ToolOutput search(const ToolCall& call, const TurnCtx& turn, ArduinoJson::JsonObjectConst a);
   bool filesFound(const TurnCtx& turn, const std::string& project, const std::string& query, FileSearch& found) const;
   nimbus::orch::tx::Status searchFrom(const TurnCtx& turn, bool chained, uint32_t g, nimbus::orch::tx::SearchAsk ask,
