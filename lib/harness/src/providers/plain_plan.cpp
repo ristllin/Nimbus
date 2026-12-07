@@ -22,6 +22,7 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/connector_grant.h"    // whose connectors ride (CUM-828, lane E2-P-CONN2)
 #include "nimbus/orch/connectors_wire.h"    // engine 1's attach builders (lane E2-P-CONN2)
+#include "nimbus/orch/media_label.h"        // kAttachedSuffix: the receive path's label (E2-Z68 round two)
 #include "nimbus/orch/psram_alloc.h"   // workingAlloc: the plan state off the stack
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/item.h"
@@ -729,13 +730,39 @@ bool engine1Labels(const std::string& x, bool viewBound, std::string& out) {
   return true;
 }
 
+// E2-Z68 round two (ruling 137): the receive path's label of an attached photo ("[image k/n ref=<16 hex>] (attached:
+// the photo itself is in this message)") is true only in the arrival request; in every later one it said a photo was
+// in the message that was not, and a head read the photos that were not as never delivered. Engine 2 gives each
+// photo its own place (its pixels, or its line with its state), so the label keeps its bracket alone, in every
+// request alike (the cached prefix does not change). False when the text holds no such label (sent as stored).
+bool attachedLabels(const std::string& x, std::string& out) {
+  const std::string suffix = nimbus::orch::kAttachedSuffix;
+  out.clear();
+  size_t from = 0;
+  bool changed = false;
+  for (size_t at = x.find(suffix); at != std::string::npos; at = x.find(suffix, at + suffix.size())) {
+    const size_t tag = at < 2 ? std::string::npos : x.rfind(kEngine1Tag, at);
+    const size_t r = tag == std::string::npos ? tag : x.find(kEngine1Ref, tag);
+    if (r == std::string::npos || r > at || !tagEndsAt(x, r + sizeof(kEngine1Ref) - 1, at + 1)) continue;   // owner's words
+    out.append(x, from, at - from);
+    from = at + suffix.size();
+    changed = true;
+  }
+  if (!changed) return false;
+  out.append(x, from, std::string::npos);
+  return true;
+}
+
 // An owner message opens a user message of its own: the stamped text, then its photos.
 void ownerPieces(Builder& b, const tx::Item& u, uint32_t idx) {
   char stamp[tx::kStampMaxBytes];
   const bool stamped = tx::messageStamp(u.t, u.tzMinutes, b.in.turn->dayStartMin, stamp, sizeof stamp).ok();
   bool first = true;
-  std::string relabeled;
-  if (engine1Labels(u.x, b.in.bound.view, relabeled)) {   // E2-Z35: a migrated row: its text as a line
+  std::string relabeled, bare;
+  const bool engine1 = engine1Labels(u.x, b.in.bound.view, relabeled);   // E2-Z35: a migrated row
+  const bool stripped = attachedLabels(engine1 ? relabeled : u.x, bare);
+  if (stripped) relabeled = bare;
+  if (engine1 || stripped) {   // its text as a line
     linePiece(b, idx, u.turn, true, stamped ? std::string(stamp) + " " + relabeled : relabeled);
     first = false;
   } else if (stamped || visible(u.x)) {

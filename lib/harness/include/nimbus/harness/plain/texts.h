@@ -516,7 +516,9 @@ inline constexpr char kOf[] = " of ";
 // result keeps "seen in its turn" and the way back ("; view id=p<ref> shows it again", tx::kPhotoViewOpen): on the
 // device's small view, "not attached now" on a tool result read as the tool having failed, and the head stopped
 // viewing (lanes/E2-Z64/PROGRESS.md).
-inline constexpr char kSeenInTurn[] = "seen in its turn";
+// E2-Z68 round two (PC-0574): "by you": Sonnet read "seen in its turn; not attached now" (with the message's stale
+// "(attached: ...)" label) as a photo the system registered but never delivered, and withdrew right answers.
+inline constexpr char kSeenInTurn[] = "seen in its turn by you";
 inline constexpr char kNotAttachedNow[] = "; not attached now";
 // E2-Z64 round three (PC-0569): a closed turn's view result whose photo an open-turn view of this request carries
 // (its place comes after this line): "photo p<ref> <k> of <n> <when>: seen in its turn; attached in this request".

@@ -934,7 +934,7 @@ static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result(
   const std::string next = dev.model.requests().back().body;
   TEST_ASSERT_EQUAL_MESSAGE((int)withView, (int)images(next), "a closed turn's view result carries no pixels");
   // E2-Z64 round three: the photo is in view again at its message, so the closed view result points there.
-  TEST_ASSERT_TRUE_MESSAGE(has(next, "photo p0123456789abcdef 1 of 1 Tue 17 Nov 2026 12:02: seen in its turn; attached above in "
+  TEST_ASSERT_TRUE_MESSAGE(has(next, "photo p0123456789abcdef 1 of 1 Tue 17 Nov 2026 12:02: seen in its turn by you; attached above in "
                                       "this request\""),
                            next.c_str());
   TEST_ASSERT_FALSE(has(next, ": shown here"));
@@ -1934,11 +1934,11 @@ static void test_e2z64_r2_frozen_places_name_no_way_back() {
   TEST_ASSERT_TRUE_MESSAGE(has(r, plain::texts::tool_results::kViewTwice), r.c_str());   // the turn froze
   // Closing check claim 3: photo 9, held in view at this turn's open, is attached above: the closed line says so.
   const std::string line = viewResultOf(r, 8);
-  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn; attached above in this request"), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn by you; attached above in this request"), line.c_str());
   // A photo out of view (4 of 10, never viewed): frozen, so its seen line names no way back.
   const std::string out = photoLineOf(r, albumRef(3));
   TEST_ASSERT_FALSE_MESSAGE(has(out, "shows it again"), out.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(out, ": seen in its turn; not attached now"), out.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(out, ": seen in its turn by you; not attached now"), out.c_str());
 }
 
 // Closing check claim 1: a new message whose photos fill the row's image limit leaves views no place: the earlier
@@ -1967,7 +1967,7 @@ static void test_e2z64_r3_photos_that_fill_the_row_leave_no_way_back() {
   TEST_ASSERT_TRUE(dev.binding->turn(eight, o).ok());
   g_rowEight = false;
   const std::string line = photoLineOf(dev.model.requests().back().body, albumRef(0));
-  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn; not attached now"), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn by you; not attached now"), line.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(line, "shows it again"), line.c_str());
 }
 
@@ -1979,7 +1979,7 @@ static void test_e2z64_r3_a_photo_whose_file_is_gone_names_no_way_back() {
   dev.model.push(sp::say("Ok."));
   TEST_ASSERT_TRUE(dev.say("and now?").ok());
   const std::string line = photoLineOf(dev.model.requests().back().body, albumRef(9));
-  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn; not attached now"), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn by you; not attached now"), line.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(line, "shows it again"), line.c_str());
 }
 
@@ -2066,7 +2066,7 @@ static void test_e2z45_a_cut_answer_still_records_what_it_carried() {
   TEST_ASSERT_TRUE(dev.say("and the rest?").ok());
   const std::string& r = dev.model.requests().back().body;
   for (int i = 4; i < 10; ++i)
-    TEST_ASSERT_TRUE_MESSAGE(has(photoLineOf(r, albumRef(i)), ": seen in its turn; not attached now"), photoLineOf(r, albumRef(i)).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(photoLineOf(r, albumRef(i)), ": seen in its turn by you; not attached now"), photoLineOf(r, albumRef(i)).c_str());
 }
 
 // Item 6: a turn the boot closed. Answered (its reply delivered) before the restart: its photo reads as seen. Never
@@ -2119,7 +2119,7 @@ void bootClosedPhotoTurn(bool answered) {
   TEST_ASSERT_TRUE(dev.say("and the first jar?").ok());
   const std::string line = photoLineOf(dev.model.requests().back().body, albumRef(0));
   TEST_ASSERT_TRUE_MESSAGE(!line.empty(), dev.model.requests().back().body.c_str());
-  TEST_ASSERT_EQUAL_MESSAGE(answered, has(line, ": seen in its turn"), line.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(answered, has(line, ": seen in its turn by you"), line.c_str());
 }
 static void test_e2z45_a_boot_closed_answered_photo_turn_reads_as_seen() { bootClosedPhotoTurn(true); }
 static void test_e2z45_a_boot_closed_unanswered_photo_turn_never_reads_as_seen() { bootClosedPhotoTurn(false); }
@@ -2145,7 +2145,7 @@ static void test_e2z45_a_photo_first_answered_in_a_later_turn_reads_as_seen() {
   dev.model.push(sp::say("Yes."));
   TEST_ASSERT_TRUE(dev.say("and the first jar?").ok());
   const std::string line = photoLineOf(dev.model.requests().back().body, albumRef(0));
-  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn; not attached now"), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(line, ": seen in its turn by you; not attached now"), line.c_str());
 }
 
 // E2-Z35 (ruling 138 item 1): turn 1 shows ten photos, turn 2 views two of those past the four in view; in turn 3
@@ -2173,7 +2173,7 @@ static void test_e2z35_photos_sent_in_their_turn_read_as_seen_later() {
     TEST_ASSERT_TRUE_MESSAGE(line != std::string::npos, at.c_str());
     const size_t end = r.find(']', line);
     const std::string l = r.substr(line, end - line);
-    TEST_ASSERT_TRUE_MESSAGE(has(l, ": seen in its turn; not attached now; view id=" + albumRef(i) + " shows it again"), l.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(l, ": seen in its turn by you; not attached now; view id=" + albumRef(i) + " shows it again"), l.c_str());
   }
   for (int i : {7, 8})
     TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(i) + " " + std::to_string(i + 1) + " of 10 "), "the view result's line");
@@ -2181,7 +2181,7 @@ static void test_e2z35_photos_sent_in_their_turn_read_as_seen_later() {
   const size_t v = r.find("\"content\":\"" + seen8);
   // E2-Z64: a closed turn's view result reads seen, never "not attached" (read as a failed tool); round three: the
   // photo turn 2 viewed is held in view at turn 3's open, so the line points at it above.
-  TEST_ASSERT_TRUE_MESSAGE(v != std::string::npos && has(r.substr(v, 160), ": seen in its turn; attached above in this request\""),
+  TEST_ASSERT_TRUE_MESSAGE(v != std::string::npos && has(r.substr(v, 160), ": seen in its turn by you; attached above in this request\""),
                            r.c_str());
   TEST_ASSERT_FALSE(has(r, "not attached to this request"));
   TEST_ASSERT_FALSE(has(r, ": shown here"));
@@ -2290,7 +2290,7 @@ void readLast(LoopRun& run, const std::string& last) {
     if (last.find(albumPixels(i)) != std::string::npos) continue;
     const size_t at = last.find("[photo " + albumRef(i) + " ");
     const size_t end = at == std::string::npos ? at : last.find(']', at);
-    if (at == std::string::npos || last.substr(at, end - at).find(": seen in its turn; not attached now") == std::string::npos)
+    if (at == std::string::npos || last.substr(at, end - at).find(": seen in its turn by you; not attached now") == std::string::npos)
       run.unseenLast.push_back(i);
   }
 }
@@ -2617,6 +2617,58 @@ static void test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request() {
   TEST_ASSERT_EQUAL(10, (int)imageBlocks(r));
   TEST_ASSERT_FALSE(has(r, "this request has room"));
 }
+// E2-Z68 round two (ruling 137): a head that disowns any photo it was sent unless every line about it says it saw it.
+// Turn 1 sends the ten with the receive path's text, turn 2 views six (all ten in one request on the wide device),
+// turns 3 to 5 ask again: in each later request every photo either rides as pixels or each line about it (its
+// message's line, turn 2's closed view result) reads "seen in its turn by you", and no request says a photo is
+// "in this message" (the stale "(attached: ...)" label). The same on the four-and-four device.
+std::vector<std::string> disowned(const std::string& body) {
+  std::vector<std::string> out;
+  if (has(body, "(attached: the photo itself is in this message)")) out.push_back("the attached label");
+  for (int i = 0; i < 10; ++i) {
+    const std::string at = "photo " + albumRef(i) + " " + std::to_string(i + 1) + " of 10 ";
+    size_t lines = 0;
+    for (size_t k = body.find(at); k != std::string::npos; k = body.find(at, k + 1)) {
+      ++lines;
+      if (body.substr(k, 140).find(": seen in its turn by you") == std::string::npos) out.push_back(body.substr(k, 140));
+    }
+    if (!lines && body.find(albumPixels(i)) == std::string::npos) out.push_back("jar " + std::to_string(i + 1) + ": no line, no pixels");
+  }
+  return out;
+}
+void runDisowner(bool wide) {
+  WideDevice* w = wide ? new WideDevice() : nullptr;
+  Device dev(true);
+  bindAlbum(dev, !wide);
+  plain::ChatMessage album = albumMessage();
+  album.text = "[image 1/10 ref=" + albumRef(0).substr(1) + "] (attached: the photo itself is in this message)\n\nThey wrote: ten jars";
+  dev.model.push(sp::say("Ten jars, 5,400 g."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.model.requests().back().body, "(attached: the photo itself"), "the arrival request");
+  dev.model.push(sp::calls({viewCall(4, "v4"), viewCall(5, "v5"), viewCall(6, "v6"), viewCall(7, "v7"), viewCall(8, "v8"),
+                            viewCall(9, "v9")}));
+  if (!wide) dev.model.push(sp::calls({viewCall(8, "w8"), viewCall(9, "w9")}));
+  dev.model.push(sp::say("Sunflower seeds and red lentils."));
+  TEST_ASSERT_TRUE(dev.say("which two go out of date first?").ok());
+  const size_t afterTurn2 = dev.model.requests().size();
+  for (const char* q : {"how many minutes in a day?", "look at jar 7 again", "are you sure it was not couscous?"}) {
+    dev.model.push(sp::say("Answered."));
+    TEST_ASSERT_TRUE(dev.say(q).ok());
+  }
+  TEST_ASSERT_TRUE(dev.model.requests().size() > afterTurn2);
+  for (size_t n = afterTurn2; n < dev.model.requests().size(); ++n) {
+    const std::vector<std::string> bad = disowned(dev.model.requests()[n].body);
+    std::string list = (wide ? "wide, request " : "four and four, request ") + std::to_string(n + 1) + ":";
+    for (const std::string& x : bad) list += "\n  " + x;
+    TEST_ASSERT_TRUE_MESSAGE(bad.empty(), list.c_str());
+  }
+  delete w;
+}
+static void test_e2z68_every_photo_sent_reads_as_seen_by_the_head_after_a_wide_turn() {
+  runDisowner(true);
+  runDisowner(false);
+}
 // The greedy and cycling heads still end inside their bounds on the direct device head.
 static void test_e2z68_greedy_and_cycle_end_on_a_direct_device_head() {
   WideDevice wide;
@@ -2780,6 +2832,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z35_greedy_on_a_four_image_row_with_four_in_view_ends_by_the_loop_guard);
   RUN_TEST(test_e2z35_twelve_large_photos_keep_the_carried_bytes_under_the_cap);
   RUN_TEST(test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request);
+  RUN_TEST(test_e2z68_every_photo_sent_reads_as_seen_by_the_head_after_a_wide_turn);
   RUN_TEST(test_e2z68_greedy_and_cycle_end_on_a_direct_device_head);
   RUN_TEST(test_e2z68_twenty_and_twelve_large_on_a_direct_device_head);
   RUN_TEST(test_e2z68_the_routed_floor_head_keeps_four_and_four);
