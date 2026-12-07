@@ -2228,7 +2228,8 @@ struct LoopRun {
   int refusalAt = -1;                    // the first request whose results hold a refusal (twice, or the turn's)
   std::vector<std::set<int>> viewSets;   // per request: the photos its view results carry
   bool stateAInLast = false;             // the last request still promises "a later view attaches it"
-  bool turnFullSeen = false;             // E2-Z68 closing round: a request said the turn's views are used up
+  size_t placed = 0;                     // E2-Z68 closing round: the turn's placements so far, as the engine counts
+  bool turnFullSeen = false;             // a request used the turn's last placements or said they are used up
   bool wayBackWhenFull = false;          // ... and a photo line of that request still named the way back
 };
 // The scripted models of ruling 138 item 5; none ever writes a note.
@@ -2242,14 +2243,18 @@ std::string viewRef(int i) { return i == kNoSuchPhoto ? std::string("p1a2b3c") :
 // round; InView views a photo the request carries in view every round.
 // One request as the scripted model reads it: what it carries (the photos whose pixels are in it) and their bytes.
 std::set<int> noteRequest(LoopRun& run, const std::string& body) {
-  if (has(body, plain::texts::tool_results::kViewTurnFull)) {   // E2-Z68 closing round (claims 2, 10)
+  std::set<int> views;
+  for (const ViewShow& v : viewShows(body)) run.shownFor[v.photo].insert(v.id), views.insert(v.photo);
+  // E2-Z68 closing round (claims 2, 10): from the request whose views use the turn's last placements on (a view of a
+  // photo the request before did not carry is one), or one that says the views are used up, no photo line not
+  // attached names a way back: the next view would be refused.
+  for (int p : views) run.placed += run.viewSets.empty() || !run.viewSets.back().count(p);
+  if (run.placed >= plain::kPlacementsPerTurn || has(body, plain::texts::tool_results::kViewTurnFull)) {
     run.turnFullSeen = true;
     for (int i = 0; i < g_albumCount; ++i)
       if (body.find(albumPixels(i)) == std::string::npos && has(photoLineOf(body, albumRef(i)), " shows it again"))
         run.wayBackWhenFull = true;
   }
-  std::set<int> views;
-  for (const ViewShow& v : viewShows(body)) run.shownFor[v.photo].insert(v.id), views.insert(v.photo);
   if (run.refusalAt < 0 && (has(body, plain::texts::tool_results::kViewTwice) || has(body, plain::texts::tool_results::kViewTurnFull)))
     run.refusalAt = (int)run.viewSets.size();
   run.viewSets.push_back(views);
@@ -2714,14 +2719,17 @@ static void test_e2z68_r3_an_arrival_of_ten_leaves_a_view_of_an_earlier_photo_it
   TEST_ASSERT_TRUE_MESSAGE(has(r, albumPixels(12)), "the view of the earlier photo was not attached");
   TEST_ASSERT_FALSE(has(r, plain::texts::tool_results::kViewNoPlace));
 }
-// E2-Z68 closing round (claims 2, 10): twenty stored photos on the direct device head: in a request whose views use
-// the turn's last placements, no photo line names a way back (the next view would be refused).
+// E2-Z68 closing round (claims 2, 10): thirty stored photos on the direct device head, a head that views five photos
+// never carried yet every round (each one a new placement: 5, 10, 15, then 20 inside one request): in the request
+// whose views use the turn's last placements, no photo line names a way back (the next view would be refused). The
+// twenty-photo greedy runs check the same in expectEndsWide.
 static void test_e2z68_r3_no_way_back_where_the_turns_views_are_used_up() {
   WideDevice wide;
-  g_albumBytes = 150000, g_albumCount = 20;
-  const LoopRun r = runNoNotes(Model::Greedy, false);
-  TEST_ASSERT_TRUE_MESSAGE(r.turnFullSeen, figures(r, "twenty, direct: the turn's views were never used up").c_str());
-  TEST_ASSERT_FALSE_MESSAGE(r.wayBackWhenFull, figures(r, "twenty, direct: a way back beside \"used up\"").c_str());
+  g_albumBytes = 30000, g_albumCount = 30;
+  const LoopRun r = runNoNotes(Model::Fresh, false);
+  TEST_ASSERT_TRUE_MESSAGE(r.turnFullSeen, figures(r, "thirty, direct: the turn's views were never used up").c_str());
+  TEST_ASSERT_FALSE_MESSAGE(r.wayBackWhenFull, figures(r, "thirty, direct: a way back beside \"used up\"").c_str());
+  TEST_ASSERT_TRUE_MESSAGE(viewSendsOf(r) <= plain::kPlacementsPerTurn, figures(r, "thirty, direct").c_str());
 }
 // E2-Z68 closing round (claim 6): the owner's own words keep a typed or quoted label: a text-only message, and a photo
 // message whose brackets name no photo of it (another ref, a ref that is not hex), come through byte for byte.
