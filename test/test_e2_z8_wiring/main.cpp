@@ -247,7 +247,12 @@ void test_z15_the_truth_probe_is_gated() {
 void test_z15_the_hil_marker_is_on_the_engine1_step_only() {
   const std::string l65 = readFile("tests/hil/test_l65_spend_ceiling.py");
   TEST_ASSERT_TRUE(has(l65, "pytestmark = [pytest.mark.hil, pytest.mark.net]\n"));
-  TEST_ASSERT_TRUE(has(l65, "@pytest.mark.engine1_only  # E2-Z15 item 11"));
+  // E2-Z70: lane E2-Z67b gave the marker its reason and leg 2 an engine-2 form; the engine-1 step still carries it.
+  TEST_ASSERT_TRUE(has(l65, "@pytest.mark.engine1_only(\n"));
+  TEST_ASSERT_TRUE(has(l65, "(E2-Z15 item 11); \"\n"));
+  TEST_ASSERT_TRUE(has(l65, ")\ndef test_2_every_seam_refuses_with_zero_requests(board):"));
+  TEST_ASSERT_TRUE(has(l65, "@pytest.mark.engine2_only\n"));
+  TEST_ASSERT_TRUE(has(l65, "\ndef test_2_e2_every_entry_refuses_and_nothing_is_sent("));
   const std::string storm = readFile("tests/hil/storm/test_storm_e_low_heap.py");
   TEST_ASSERT_FALSE(has(storm, "pytest.mark.engine1_only"));
   TEST_ASSERT_TRUE(has(storm, "dream = \"\" if engine2 else _dream(storm)"));
