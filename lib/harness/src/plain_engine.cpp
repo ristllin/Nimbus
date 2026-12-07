@@ -299,7 +299,9 @@ class TurnRun {
   void heldWritten() {
     if (!d_.log->isOpen() || d_.log->heldCount()) return;
     c_.storageEpisode = false;   // storage took a line since the refusal
-    if (c_.noteDue && d_.log->lostCount() == c_.lostAtEpisode) c_.noteDue = false;
+    // No hole: no note owed. A hole (items given up since the episode began): the "was not stored" note is owed,
+    // also when the episode's note was stored before the give-up (E2-Z63 closing round).
+    c_.noteDue = d_.log->lostCount() != c_.lostAtEpisode;
   }
   // The turn left an item off storage: one still held in RAM, or one given up this turn.
   bool turnUnstored() const { return d_.log->heldCount() || d_.log->lostCount() != t_.lostAtOpen || !d_.log->isOpen(); }
@@ -1053,16 +1055,19 @@ class TurnRun {
       Status st = note(texts::device_notes::kNotStored, tx::NoteClass::Gap, &stored);
       if (!st.ok()) return st;
       c_.noteShown = true;
-      c_.noteDue = !stored;
+      c_.noteDue = !stored || c_.noteDue;   // a give-up inside this store owes the "was not stored" note (holeWritten)
     } else if (c_.noteDue && !c_.storageEpisode) {   // storage is back: the owed note to storage only
       tx::Item& h = blank(tx::ItemKind::DeviceNote);
-      h.x = texts::device_notes::kNotStored;
+      h.x = texts::device_notes::kNotStoredLost;   // E2-Z63: reached only after a give-up: the hole is not stored
       h.note = tx::NoteClass::Gap;
       h.q = c_.nextQ++;
       h.turn = t_.ctx.turn;
       h.t = epoch();
       tx::StoreState state = tx::StoreState::NotStored;
-      if (d_.log->append(h, state).ok() && state == tx::StoreState::Stored) c_.noteDue = false;
+      if (d_.log->append(h, state).ok() && state == tx::StoreState::Stored) {
+        c_.noteDue = false;
+        c_.lostAtEpisode = d_.log->lostCount();   // this hole is named now
+      }
     }
     if (t_.lastRound) return Status::success();
     const GuardTrip trip = guardTrip();
@@ -2836,7 +2841,7 @@ Status PlainEngine::flushHeld() {
   const Status st = deps_.log->flushHeld(*deps_.arena);
   if (deps_.log->isOpen() && !deps_.log->heldCount()) {   // written whole: the episode is over, no hole to name
     chat_->storageEpisode = false;
-    if (chat_->noteDue && deps_.log->lostCount() == chat_->lostAtEpisode) chat_->noteDue = false;
+    chat_->noteDue = deps_.log->lostCount() != chat_->lostAtEpisode;   // a hole owes its note (E2-Z63)
   }
   return st;
 }

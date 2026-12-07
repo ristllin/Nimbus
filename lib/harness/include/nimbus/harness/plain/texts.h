@@ -340,6 +340,9 @@ inline constexpr char kLimitReachedEnd[] = "): no tool runs now; say what is don
 // E2-Z63 round two (PC-0567): the held step stores the held items when storage takes them again, so "until the device
 // restarts" was not the case; given-up items get the gap the log names (tx/log.h).
 inline constexpr char kNotStored[] = "[device] storage refused part of this conversation: it is kept in memory until stored.";
+// E2-Z63 closing round (PC-0568): the owed note written to storage once storage is back, a branch reached only after
+// the log gave items up: they were never stored and nothing will store them (the hole beside this note).
+inline constexpr char kNotStoredLost[] = "[device] storage refused part of this conversation: that part was not stored.";
 // E2-Z63 (PC-0565): kept in memory until stored: the held step stores the items when storage takes them again (board
 // thirteen: "until the device restarts" was read while the card answered and stored them 25 s later).
 inline constexpr char kStorageLine[] = "Storage refused part of this conversation; it is kept in memory until stored.";

@@ -2118,3 +2118,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-Z63
 - prd: section 5 (storage, the held items), ruling 145 item 2, AGENTS.md rule 9
 - why: review of lane E2-Z63 (claim 5): kNotStored, the gap note the model reads when storage starts refusing (and stored once storage is back), said "kept in memory until the device restarts", untrue for the same reason as the owner's line (the held step stores held items when storage takes them; board thirteen R2 try 5 stored them 25 s later), and it told the model something other than the owner's line. It now reads "[device] storage refused part of this conversation: it is kept in memory until stored." (99 -> 86 B), the same wording as kStorageLine; items the log gives up later are a gap on storage the note already names. 2,216 of the 2,240 B ceiling. Red scenario: as PC-0565 (test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later), whose held items are stored by the held step.
+
+### PC-0568: the note stored for items storage gave up says that part was not stored (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2216 -> 2293
+- sha8: a658ef69 -> ee0bbc3a
+- lane: E2-Z63
+- prd: section 5 (storage, the held items), ruling 145 item 2, the coordinator's ruling of the closing round (device_notes ceiling 2,240 -> 2,336 B for this text), AGENTS.md rule 9
+- why: closing check of lane E2-Z63: the gap note written to storage once storage is back (boundary's owed branch) is reached only after the log gave items up (a hole that nothing will ever fill), and with PC-0567 it said "it is kept in memory until stored", which is false exactly there: after a reload the model read that sentence beside the hole. Two texts by state now: kNotStored (shown in the request while storage refuses and the items are held: "kept in memory until stored") and kNotStoredLost "[device] storage refused part of this conversation: that part was not stored." (77 B), the owed note written after a give-up. A give-up after the episode's note was already stored (the store that took the note, or a later line, gave the held items up) now owes the "was not stored" note too (heldWritten and flushHeld: a hole owes its note), so the stored transcript names the hole truly in both orders. 2,293 of the 2,336 B ceiling. Red scenarios: test_plain_chat_binding test_e2z63_c_the_owed_note_after_a_give_up_says_not_stored (the card out for a turn, then only the held person's line refused, storage back, a reload: the stored note says "was not stored", none says "until stored"; red at 47c227e8b: the owed note said "until stored") and test_e2z63_r2_items_given_up_get_their_own_true_line (the note's own store and the reply's store give the item up: the "was not stored" note follows and a reload reads it).

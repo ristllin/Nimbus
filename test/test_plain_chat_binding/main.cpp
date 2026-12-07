@@ -4614,6 +4614,9 @@ static void test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_l
   TEST_ASSERT_TRUE(dev.say("the held code is ASPEN-75").ok());
   TEST_ASSERT_TRUE(dev.binding->engine()->heldItems() > 0);
   TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::texts::device_notes::kStorageLine));
+  // E2-Z63 closing round, 2: the note the model read in that turn's request says the same, never a restart.
+  TEST_ASSERT_TRUE(has(dev.model.last().body, "it is kept in memory until stored"));
+  TEST_ASSERT_FALSE(has(dev.model.last().body, "until the device restarts"));
   TEST_ASSERT_FALSE_MESSAGE(has(plain::texts::device_notes::kStorageLine, "until the device restarts"),
                             "the line says the items go at a restart, and the held step stores them");
   dev.card.appendsLeft = -1;   // storage takes them again: the held step (the device's poll task every 5 s)
@@ -4640,6 +4643,20 @@ static void test_e2z63_r2_items_given_up_get_their_own_true_line() {
   (void)lost;
   TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::texts::device_notes::kStorageLostLine));
   TEST_ASSERT_EQUAL(0, sentWith(dev.sent, plain::texts::device_notes::kStorageLine));
+  // Closing round, 1 (PC-0568): the stored transcript after the give-up carries the note that the part was not stored
+  // (here the shown note's own store gave A up, so the "was not stored" note is owed after it); a reload reads it.
+  dev.card.refuseWith.clear();
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("and now?").ok());
+  std::string seg;
+  for (const auto& kv : dev.card.files)
+    if (kv.first.find("/seg-") != std::string::npos) seg += kv.second;
+  TEST_ASSERT_TRUE_MESSAGE(has(seg, "that part was not stored"), "the stored gap note");
+  dev.binding.reset();
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("after the reload").ok());
+  TEST_ASSERT_TRUE(has(dev.model.last().body, "[device] storage refused part of this conversation: that part was not stored."));
 }
 
 // E2-Z63 round two (the coordinator's item 4): a turn's refused writes with the card mounted log which check said no
@@ -4663,7 +4680,40 @@ static void test_e2z63_r2_refused_writes_with_the_card_mounted_name_the_check() 
   TEST_ASSERT_TRUE(src.find("noteRefusedWhy(b, e->heldItems());", nh) < src.find("\n}\n", nh));
 }
 
+// E2-Z63 closing round, 1 (PC-0568), the owed branch as the coordinator named it: the card is out for a turn (its items
+// held, the note shown in the request but not stored), then storage refuses only the held person's line while it takes
+// the next one (the log gives it up), storage is back, a reload: the stored gap note says "was not stored", and no
+// stored note says "until stored".
+static void test_e2z63_c_the_owed_note_after_a_give_up_says_not_stored() {
+  Device dev;
+  boot_with_one_turn(dev);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.card.appendsLeft = 0;   // the card out for this turn: everything held
+  dev.model.push(sp::say("Noted."));
+  TEST_ASSERT_TRUE(dev.say("the code is CEDAR-55").ok());
+  TEST_ASSERT_TRUE(has(dev.model.last().body, "it is kept in memory until stored"));   // the note in the request
+  dev.card.appendsLeft = -1;
+  dev.card.refuseWith = "CEDAR-55";   // the held person's line alone is refused: the log gives the held items up
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("next").ok());
+  dev.card.refuseWith.clear();       // storage is back for every line
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("again").ok());
+  std::string seg;
+  for (const auto& kv : dev.card.files)
+    if (kv.first.find("/seg-") != std::string::npos) seg += kv.second;
+  TEST_ASSERT_TRUE_MESSAGE(has(seg, "that part was not stored"), "the owed gap note");
+  TEST_ASSERT_FALSE_MESSAGE(has(seg, "kept in memory until stored"), "a stored note promising a store");
+  dev.binding.reset();
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("Ok."));
+  TEST_ASSERT_TRUE(dev.say("after the reload").ok());
+  TEST_ASSERT_TRUE(has(dev.model.last().body, "that part was not stored"));
+  TEST_ASSERT_FALSE(has(dev.model.last().body, "kept in memory until stored"));
+}
+
 static void runCardAndRestartTests() {
+  RUN_TEST(test_e2z63_c_the_owed_note_after_a_give_up_says_not_stored);
   RUN_TEST(test_e2z63_r2_refused_writes_with_the_card_mounted_name_the_check);
   RUN_TEST(test_e2z63_r2_items_given_up_get_their_own_true_line);
   RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
