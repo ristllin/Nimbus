@@ -91,6 +91,14 @@ class CardLatch {
     probes_ = 0;   // the next outage starts the schedule again at 5 s
   }
   void holdUntilRestart() { held_ = true; }
+#if defined(NIMBUS_TEST) || defined(NIMBUS_NATIVE)
+  // E2-Z63: the test seam FAULT sd on boot: this boot runs as one whose card stopped answering before memory opened.
+  void heldFromBootForTest() {
+    if (state_ != State::Closed) closures_++;
+    state_ = State::Closed;
+    held_ = true;
+  }
+#endif
 
  private:
   void close(uint32_t nowMs) {
@@ -150,6 +158,7 @@ static constexpr uint32_t kStallMs = 1500;
 void setInject(Inject m);
 Inject inject();
 void resetForTest();   // host suite only: a fresh latch
+void heldFromBootForTest();   // E2-Z63: FAULT sd on boot (test images): the card held from boot, before memory opens
 #endif
 
 }  // namespace nimbus::card

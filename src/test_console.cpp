@@ -110,6 +110,11 @@ volatile bool linkTimeLogMs = false;
 namespace nimbus::tc {
 namespace {
 
+// E2-Z63: FAULT sd on boot (RTC memory keeps it across a restart, a power cut does not).
+constexpr uint32_t kSdHeldBootMagic = 0x53444842u;   // "SDHB"
+RTC_NOINIT_ATTR uint32_t s_sdHeldBoot;
+void setSdHeldAtBoot(bool on) { s_sdHeldBoot = on ? kSdHeldBootMagic : 0; }
+
 Hooks    s_h;                 // captured by begin()
 String   s_line;             // command-line accumulator (also the frame-tee prefix buffer)
 bool     s_badge = false;     // F9 error badge armed
@@ -1497,6 +1502,14 @@ void dispatch(String line) {
       Serial.flush();
       return;
     }
+    // E2-Z63: FAULT sd on boot: from the next boot on, the card is held before memory opens (the flash tier with the
+    // card present), until FAULT sd off or FAULT clear. This boot is not changed.
+    if (rest.startsWith("sd on boot")) {
+      setSdHeldAtBoot(true);
+      Serial.println("FAULT sd=on boot: the card is held from the next boot on");
+      Serial.flush();
+      return;
+    }
     if (rest == "sd stall") {
       nimbus::card::setInject(nimbus::card::Inject::Stall);
       Serial.printf("FAULT sd=stall card=%s\n", nimbus::card::stateName());
@@ -1532,6 +1545,7 @@ void dispatch(String line) {
 #if defined(NIMBUS_CARD_RECOVERY)
       nimbus::cardrec::setWedge(false, false, 0);   // E2-Z61: and the wedge seam, its boot word included
 #endif
+      setSdHeldAtBoot(false);   // E2-Z63: and the card held from boot
       if (embedWas && s_h.embedFail) s_h.embedFail(false);
       faultSramBallast(0);   // release any ballast too
       s_ttsMuted = false;    // and the AUDIOINJECT speech mute
@@ -1556,6 +1570,7 @@ void dispatch(String line) {
     nimbus::fault::set(c, on);
     if (c == nimbus::fault::SD) {
       nimbus::card::setInject(on ? nimbus::card::Inject::Fail : nimbus::card::Inject::Off);
+      if (!on) setSdHeldAtBoot(false);   // E2-Z63: FAULT sd off ends the card held from boot
 #if defined(NIMBUS_CARD_RECOVERY)
       if (!on) nimbus::cardrec::setWedge(false, false, 0);   // E2-Z57: FAULT sd off ends the wedge seam too
 #endif
@@ -3241,6 +3256,7 @@ bool errorBadgePending(int& reasonOut) {
 
 void clearErrorBadge() { s_badge = false; }
 
+bool sdHeldAtBoot() { return s_sdHeldBoot == kSdHeldBootMagic; }
 bool ttsMuted() { return s_ttsMuted; }
 void setTtsMuted(bool on) { s_ttsMuted = on; }
 

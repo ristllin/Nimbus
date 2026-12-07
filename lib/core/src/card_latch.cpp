@@ -71,6 +71,7 @@ const char* stateName() {
 #if defined(NIMBUS_TEST) || defined(NIMBUS_NATIVE)
 void setInject(Inject m) { g_inject.store(uint8_t(m)); }
 Inject inject() { return Inject(g_inject.load()); }
+void heldFromBootForTest() { std::lock_guard<std::mutex> lk(g_mx); g_latch.heldFromBootForTest(); }
 void resetForTest() {
   std::lock_guard<std::mutex> lk(g_mx);
   g_latch = CardLatch();

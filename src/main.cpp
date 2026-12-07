@@ -4288,7 +4288,7 @@ void setup() {
   // Falls back to LittleFS with no card. (Voice clips stay on LittleFS: they're
   // temporary, deleted each turn, and don't need the space.)
   BOOT_STAGE(0, 120, 120, Net);   // CYAN: WiFi/portal up; about to mount the SD
-  nimbus::sys::installRestartHandler();   // E2-Z58: from here every software restart closes and unmounts the card
+  nimbus::sys::installRestartHandler();   // E2-Z58, E2-Z63: from here every software restart leaves the card idle
   if (solide::storage::begin()) {
     // activeFs() - NOT the SPI `SD` global directly. On an SDMMC board (Freenove)
     // the card is mounted via SD_MMC and `SD` is never begun (its pins are
@@ -4318,6 +4318,13 @@ void setup() {
                  ct == 0 ? "Card not seen on the bus -> reseat it / check the slot solder."
                          : "Card seen but FAT mount failed -> reformat it FAT32.");
   }
+#if defined(NIMBUS_TEST)
+  // E2-Z63: FAULT sd on boot (test images): the card held before memory opens, as when it stops answering then.
+  if (nimbus::tc::sdHeldAtBoot()) {
+    nimbus::card::heldFromBootForTest();
+    agent::alogf("[sd] FAULT sd on boot: the card is held from boot (FAULT sd off or FAULT clear ends it)");
+  }
+#endif
   BOOT_STAGE(120, 0, 120, Storage);   // MAGENTA: SD stage done; entering web + memory::begin
   sramSnap("pre-web");    // CUM-185: after SD mount, before memory::begin + web bind
   ORCH_MARK("setup: beginWeb");
