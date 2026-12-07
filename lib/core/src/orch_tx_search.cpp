@@ -486,6 +486,16 @@ struct Ranked {
 // Lane E2-Z72: with a memo, a segment read before is read again only from where it ended (segments only grow by
 // whole lines appended; one that shrank or is new is read whole), so the calls of one search sequence (and of the
 // turns after it) do not each read the whole transcript again before the earlier engine's rows.
+// One segment's owner lines from `from` on (the ids of the day rows they mirror) into `ids`.
+Status mirroredFrom(TxFiles& files, const std::string& path, size_t from, std::vector<uint64_t>& ids) {
+  Item it;
+  return forwardLines(files, path, SIZE_MAX, [&](const char* p, size_t n) {
+    LineHeader h;
+    if (checkLine(p, n, h).ok() && h.kind == ItemKind::User && decodeLine(p, n, it).ok() && it.m) ids.push_back(it.m);
+    return true;
+  }, from);
+}
+
 Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64_t>& out, MirrorMemo* memo) {
   out.clear();
   std::vector<uint32_t> segs;
@@ -493,26 +503,19 @@ Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64
   if (!st.ok()) return st;
   MirrorMemo fresh;
   fresh.chatKey = chatKey;
-  const bool same = memo && memo->chatKey == chatKey;
-  Item it;
+  const MirrorMemo::Read* known = memo && memo->chatKey == chatKey ? &memo->read : nullptr;
   for (size_t i = 0; st.ok() && i < segs.size(); ++i) {
     std::string path;
+    size_t size = 0;
     if (!segmentPath(chatKey, segs[i], path).ok()) continue;
-    size_t size = 0, from = 0;
     if (!files.size(path, size)) return Status::fail(Err::Io, "tx::search.size");
-    const auto known = same ? memo->read.find(segs[i]) : MirrorMemo::Read::const_iterator();
-    if (same && known != memo->read.end() && known->second.bytes <= size) {
-      from = known->second.bytes;
-      fresh.read[segs[i]].ids = known->second.ids;
-    }
-    std::vector<uint64_t>& ids = fresh.read[segs[i]].ids;
-    st = forwardLines(files, path, SIZE_MAX, [&](const char* p, size_t n) {
-      LineHeader h;
-      if (checkLine(p, n, h).ok() && h.kind == ItemKind::User && decodeLine(p, n, it).ok() && it.m) ids.push_back(it.m);
-      return true;
-    }, from);
-    fresh.read[segs[i]].bytes = size;
-    out.insert(out.end(), ids.begin(), ids.end());
+    MirrorMemo::Seg& seg = fresh.read[segs[i]];
+    const auto was = known ? known->find(segs[i]) : MirrorMemo::Read::const_iterator();
+    const bool grew = known && was != known->end() && was->second.bytes <= size;
+    if (grew) seg.ids = was->second.ids;
+    st = mirroredFrom(files, path, grew ? was->second.bytes : 0, seg.ids);
+    seg.bytes = size;
+    out.insert(out.end(), seg.ids.begin(), seg.ids.end());
   }
   if (st.ok() && memo) *memo = std::move(fresh);
   return st;

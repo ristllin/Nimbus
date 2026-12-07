@@ -923,6 +923,10 @@ void limitsInTurn(plain::ChatBindingDeps& d) {
 
 // A Telegram chat's turn hooks (the web chat shows its own spinner).
 void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
+  // Lane E2-Z72 (P-A), every chat: one tick after each tool call and at the engine's own scan's chunk boundaries. The
+  // turn task (priority 3) ran five searches with no pause; the relay task (2) below it on core 0 held the NVS lock
+  // the whole time, and the main loop waiting on that lock was restarted by the 8 s task watchdog.
+  d.pace = [] { vTaskDelay(1); };
   if (localChat(chatId)) return;
   // E2-P-TOOLS: each step peeks for a message that arrived meanwhile and acknowledges it (turnAckQueued, 10 s apart).
   // G55: and renews the typing indicator first on a turn a person started (engine 1's keepAlive; at most one
@@ -1079,10 +1083,6 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   };
   progressHooks(d, chatId);
   d.oldEngine = migratedev::fill;   // E2-MIG: the earlier engine's conversation, before the log opens
-  // Lane E2-Z72 (P-A): one tick after each tool call and at the engine's own scan's chunk boundaries. The turn task
-  // (priority 3) ran five searches with no pause; the relay task (2) below it on core 0 held the NVS lock the whole
-  // time, and the main loop waiting on that lock was restarted by the 8 s task watchdog.
-  d.pace = [] { vTaskDelay(1); };
   // No card fitted at all (none mounted at begin()): the chat runs from RAM by design. A card
   // that is lost, faulted or not answering is an outage: the binding reloads it (E2-STORE).
   d.noCard = noTier;   // G61: with the flash tier the log is stored, so a log that cannot open is an outage
