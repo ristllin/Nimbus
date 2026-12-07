@@ -141,7 +141,7 @@ bool typeAllowedForBoard(const char* type, bool isFreenove);
 
 // Derive the OTA device type from hardware identity during the transition boot
 // (existing devices that carry no otaType yet). isFreenove = SOLIDE_BOARD==
-// freenove_s3; screenIsTft = stored scrModel=="tft". Solide+tft -> "nimbus-tft"
+// freenove_s3; screenIsTft = storedScreenIsTft(stored scrModel). Solide+tft -> "nimbus-tft"
 // (the Solide family has exactly one type, so hardware identity fixes it);
 // Solide+eink -> "" (frozen: e-ink gets no more updates); Freenove -> "" as well,
 // because the Freenove family has three sizes (28/35/40) that identity cannot
@@ -152,7 +152,10 @@ bool typeAllowedForBoard(const char* type, bool isFreenove);
 // the glue leaves unset -> no update offered).
 size_t deriveDeviceType(char* buf, size_t cap, bool isFreenove, bool screenIsTft);
 
-// Lane E2-Z65: the stored screen model as the derivation reads it. True for the stored value "tft".
+// Lane E2-Z65: the stored screen model as the derivation reads it, the same rule as store::screenModel: absent
+// ("" or null) or "tft" is the colour panel; any other stored value (a real e-ink board) is not. Before E2-Z65 an
+// absent key read as e-ink, so a classic that never stored scrModel (flashed by cable, not by the web flasher) kept
+// its build tag "esp32s3" and found no image in the typed manifest ("(none found)" on /update back).
 bool storedScreenIsTft(const char* stored);
 
 // The type a check matches the typed manifest against (src/sys/ota_update.cpp otaVariant, host-testable):

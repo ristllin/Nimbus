@@ -364,7 +364,9 @@ size_t deriveDeviceType(char* buf, size_t cap, bool isFreenove,
   return n;
 }
 
-bool storedScreenIsTft(const char* stored) { return stored && strcmp(stored, "tft") == 0; }
+// An absent scrModel is the colour panel, as store::screenModel reads it (e-ink left in v4.4): a classic flashed by
+// cable that never stored the key is a TFT board. Only an explicit stored non-"tft" value is e-ink (lane E2-Z65).
+bool storedScreenIsTft(const char* stored) { return !stored || !*stored || strcmp(stored, "tft") == 0; }
 
 TypeResolution resolveDeviceType(const char* storedType, const char* storedScreen, bool isFreenove,
                                  const char* buildTag, bool mayDerive) {
