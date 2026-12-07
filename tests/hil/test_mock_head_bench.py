@@ -401,16 +401,20 @@ def _turn_on_real_model(be, text: str, timeout: float = 120.0) -> str:
         _opost(be.net, be.ip, be.tok, {"orchHost": "custom", "convReset": "1"})
 
 
-def _read_trace(be, tries: int = 3) -> str:
-    """The turn log (GET /api/trace), read again when the device ends the response early (lane E2-Z67c: "Response
-    ended prematurely" on the classic, also seen on the album's ten-photo turn; reported as a product row)."""
+def _read_trace(be, budget_s: float = 20.0) -> str:
+    """The turn log (GET /api/trace), read as the page reads it (lane E2-Z72): while the turn task prepares it the
+    device answers 503 with Retry-After, and the page asks again a second later; a cut response is read again."""
     import requests
 
-    for _ in range(tries):
+    end = time.time() + budget_s
+    while time.time() < end:
         try:
-            trace = be.net.get("/api/trace", ip=be.ip, timeout=30.0)
+            trace = be.net.get("/api/trace", ip=be.ip, timeout=15.0)
         except requests.exceptions.RequestException:
-            time.sleep(3.0)
+            time.sleep(1.0)
+            continue
+        if trace.status_code == 503 and trace.headers.get("Retry-After"):
+            time.sleep(1.0)
             continue
         return trace.text if trace.status_code == 200 else ""
     return ""
