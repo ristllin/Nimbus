@@ -50,13 +50,8 @@ struct BackAsk {
   CheckSettle settle = CheckSettle::Found;   // E2-Z65 round two: why the check settled (otaupd::lastSettle())
 };
 
-inline BackStep backStep(const BackAsk& a) {
-  const char* st = a.state ? a.state : "";
-  if (a.installing) return BackStep::Busy;
-  if (strcmp(st, "unsupported") == 0) return BackStep::Unsupported;
-  if (!a.checkedOnStable || strcmp(st, "idle") == 0) return BackStep::StartCheck;
-  if (strcmp(st, "checking") == 0) return BackStep::Waiting;
-  if (strcmp(st, "up-to-date") != 0 && strcmp(st, "available") != 0) return BackStep::CheckFailed;
+// The step once the stable check has settled (up-to-date or available).
+inline BackStep settledStep(const BackAsk& a) {
   // E2-Z65: why the check settled decides first, so a version an earlier check left (a candidate's) never stands for
   // the stable release; a settled check with no version at all found no image either.
   if (a.settle == CheckSettle::NoRelease) return BackStep::NoRelease;
@@ -66,6 +61,16 @@ inline BackStep backStep(const BackAsk& a) {
   if (!parseVersion(latest, ma, mi, pa) || compareVersions(latest, a.running) >= 0) return BackStep::NothingOlder;
   if (!a.confirm) return BackStep::Offer;
   return a.needPower ? BackStep::NeedPower : BackStep::Install;   // E2-REP4: the forced install checks the battery too
+}
+
+inline BackStep backStep(const BackAsk& a) {
+  const char* st = a.state ? a.state : "";
+  if (a.installing) return BackStep::Busy;
+  if (strcmp(st, "unsupported") == 0) return BackStep::Unsupported;
+  if (!a.checkedOnStable || strcmp(st, "idle") == 0) return BackStep::StartCheck;
+  if (strcmp(st, "checking") == 0) return BackStep::Waiting;
+  if (strcmp(st, "up-to-date") != 0 && strcmp(st, "available") != 0) return BackStep::CheckFailed;
+  return settledStep(a);
 }
 
 // E2-Z65: the stable release has no image for this release type (type "" reads "not set").
