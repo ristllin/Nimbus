@@ -296,8 +296,7 @@ bool autoInstallAllowed(const IdleSnapshot& s);
 // stored model that counts): a pack whose sense lead came loose reads "not driven" too,
 // and keeps the battery gate.
 inline bool noPackProven(bool monitoringOn, bool senseNotDriven, bool packEvidence) {
-  (void)packEvidence;
-  return monitoringOn && senseNotDriven;
+  return monitoringOn && senseNotDriven && !packEvidence;
 }
 inline void noPackOnSensePin(IdleSnapshot& s, bool senseNotDriven) {
   if (!senseNotDriven) return;

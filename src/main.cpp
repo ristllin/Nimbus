@@ -573,10 +573,12 @@ static bool     battProbeSense() {
 // epd.sck>=0 e-ink proxy that would silently flip if the deprecated epd pins were
 // cleaned out of the board table (CUM-202).
 static bool battMonOn() { return agent::store::battMon(nimbus::battMonDefaultForThisBoard()); }
-// The last probe found nothing on the battery pin: no pack on this board.
+// The last probe found nothing on the battery pin and nothing shows a pack ever worked
+// here (a loose lead on a real pack reads the same and keeps the battery gate).
 static bool battSenseNotDriven() {
 #if defined(NIMBUS_HAS_BATTERY_ADC) && !defined(NIMBUS_HAS_FUEL_GAUGE)
-  return battMonOn() && g_battAdc.senseNotDriven();
+  return nimbus::ota::noPackProven(battMonOn(), g_battAdc.senseNotDriven(),
+                                   g_senseMissing.everSawValid());
 #else
   return false;
 #endif
