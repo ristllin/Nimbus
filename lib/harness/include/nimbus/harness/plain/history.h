@@ -95,7 +95,7 @@ struct HistoryDeps {
   // Lane E2-SRCH: a test or a host may lower the card budget of one search call.
   nimbus::orch::tx::SearchLimits limits;
   // Lane E2-Z72: SearchDeps::pace, at the scan's chunk boundaries (the device: one tick). Null: nothing.
-  std::function<void()> pace;
+  nimbus::orch::tx::PaceFn pace = nullptr;
 };
 
 class HistoryTools {

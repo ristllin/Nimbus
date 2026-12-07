@@ -79,8 +79,7 @@ struct ReadStats {
 // refused: nothing reached through it can change the card.
 class ReadOnlyCounted : public TxFiles {
  public:
-  ReadOnlyCounted(TxFiles& inner, std::function<uint32_t()> nowMs, ReadStats& stats,
-                  std::function<void()> pace = nullptr)
+  ReadOnlyCounted(TxFiles& inner, std::function<uint32_t()> nowMs, ReadStats& stats, void (*pace)() = nullptr)
       : in_(inner), now_(std::move(nowMs)), st_(stats), pace_(std::move(pace)) {}
   bool append(const std::string&, const char*, size_t) override { return false; }
   bool readAt(const std::string& path, size_t offset, char* buf, size_t want, size_t& got) override;
@@ -94,7 +93,7 @@ class ReadOnlyCounted : public TxFiles {
   TxFiles& in_;
   std::function<uint32_t()> now_;
   ReadStats& st_;
-  std::function<void()> pace_;   // after each read (lane E2-Z72)
+  void (*pace_)();   // after each read (lane E2-Z72)
 };
 
 // ---- the earlier engine's rows of the chat ---------------------------------------------------
@@ -172,6 +171,9 @@ inline constexpr uint32_t kSearchDeviceWallMs = 2500;
 
 // Lane E2-Z72: what a search learned of the transcript's owner lines (the day rows they mirror), kept by the caller
 // between calls: per segment, how far it was read and the ids found. A search reads only what was appended since.
+// Lane E2-Z72: a plain function, not a std::function (the image allowance): the device's is one tick.
+using PaceFn = void (*)();
+
 struct MirrorMemo {
   struct Seg {
     uint32_t seg = 0;
@@ -196,7 +198,7 @@ struct SearchDeps {
   // engine's rows), never under the card lock. The device yields its task for one tick there, so the tasks below
   // it on the same core finish what they hold (the task watchdog's loop waited 7.8 s on the NVS lock a lower task
   // held while a search ran). Null: nothing.
-  std::function<void()> pace;
+  PaceFn pace = nullptr;
   MirrorMemo* mirror = nullptr;    // lane E2-Z72: kept between calls by the caller; null: read whole each call
   SearchLimits limits;
   // E2-Z59 (ruling 144): a closed conversation's prefix ("c0"): its summary item is matched and cut from the text as

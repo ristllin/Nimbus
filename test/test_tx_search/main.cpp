@@ -748,10 +748,17 @@ struct SlowOld : FakeOld {
   }
 };
 
+// The pace is a plain function (tx::PaceFn): its state lives here.
+struct Pace72 {
+  uint32_t ms = 1000, lastPace = 1000, worstGap = 0, paces = 0;
+};
+Pace72 g72;
+
 static void test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_paces_its_scan() {
   Chat c;
   threeWeeks(c, 300);   // about 600 KB: 75 reads of 8 KB, 7.5 s of fake card time
-  uint32_t ms = 1000, lastPace = 1000, worstGap = 0, paces = 0;
+  uint32_t& ms = g72.ms;
+  g72 = Pace72{};
   SlowFiles slow(c.files, ms);
   SlowOld old;
   old.ms = &ms;
@@ -762,10 +769,10 @@ static void test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_p
   d.chatKey = kChat;
   d.old = &old;
   d.nowMs = [&ms] { return ms; };
-  d.pace = [&] {
-    worstGap = std::max(worstGap, ms - lastPace);
-    lastPace = ms;
-    ++paces;
+  d.pace = [] {
+    g72.worstGap = std::max(g72.worstGap, g72.ms - g72.lastPace);
+    g72.lastPace = g72.ms;
+    ++g72.paces;
   };
   d.limits.wallMs = tx::kSearchDeviceWallMs;
   d.limits.maxHits = 12;
@@ -777,7 +784,7 @@ static void test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_p
   size_t pages = 0, budgetEnds = 0, overBudget = 0;
   for (;;) {
     tx::SearchOutcome o;
-    lastPace = ms;
+    g72.lastPace = ms;
     const uint32_t t0 = ms;
     const tx::Status st = tx::search(d, a, o);
     TEST_ASSERT_TRUE_MESSAGE(st.ok(), st.where);
@@ -800,8 +807,8 @@ static void test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_p
   std::vector<std::string> uniq = ids;
   std::sort(uniq.begin(), uniq.end());
   TEST_ASSERT_TRUE(std::unique(uniq.begin(), uniq.end()) == uniq.end());
-  TEST_ASSERT_TRUE(paces > 0);
-  TEST_ASSERT_TRUE_MESSAGE(worstGap <= 150, ("a stretch of the scan with no pace: " + std::to_string(worstGap)).c_str());
+  TEST_ASSERT_TRUE(g72.paces > 0);
+  TEST_ASSERT_TRUE_MESSAGE(g72.worstGap <= 150, ("a stretch of the scan with no pace: " + std::to_string(g72.worstGap)).c_str());
 }
 
 int main(int, char**) {

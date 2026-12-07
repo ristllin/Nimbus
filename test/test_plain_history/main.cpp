@@ -296,7 +296,7 @@ struct Device {
   plain::HistoryTools history;
   bool withTools = false;
   bool recallAtOpen = false;   // E2-Z6 G09: these scenarios pin search and view alone
-  std::function<void()> pace;  // lane E2-Z72: ChatBindingDeps::pace
+  void (*pace)() = nullptr;    // lane E2-Z72: ChatBindingDeps::pace
   std::vector<std::string> sent;
   std::unique_ptr<plain::ChatBinding> binding;
   plain::TurnOutcome out;
@@ -2947,35 +2947,41 @@ static void test_files_scope_takes_a_project() {
 // searches back to back without a pause: the loop waited on a lock a task below the turn task held. A fake
 // watchdog is fed at every pace (the engine's after each call, the scan's at each chunk boundary) and checked at
 // every card read: no stretch of the turn's work runs past half the watchdog (4 s) without a pace.
+// The pace is a plain function (tx::PaceFn): the fake watchdog's state lives here.
+struct Watch72 {
+  const uint32_t* clock = nullptr;
+  uint32_t lastFeed = 0, worst = 0, feeds = 0;
+  void check() {
+    if (clock && lastFeed) worst = std::max(worst, *clock - lastFeed);
+  }
+};
+Watch72 w72;
+void feed72() {
+  w72.check();
+  if (w72.clock) w72.lastFeed = *w72.clock;
+  ++w72.feeds;
+}
+
 static void test_e2z72_five_maximal_searches_in_one_response_never_run_4s_without_a_pace() {
+  w72 = Watch72{};
   plain::HistoryDeps base;
   base.limits.wallMs = tx::kSearchDeviceWallMs;
-  uint32_t lastFeed = 0, worst = 0, feeds = 0;
-  Device* devp = nullptr;
-  auto check = [&] {
-    if (devp && lastFeed) worst = std::max(worst, devp->ms - lastFeed);
-  };
-  auto feed = [&] {
-    check();
-    if (devp) lastFeed = devp->ms;
-    ++feeds;
-  };
-  base.pace = feed;
+  base.pace = feed72;
   Device dev(true, base);
-  devp = &dev;
-  dev.pace = feed;
+  w72.clock = &dev.ms;
+  dev.pace = feed72;
   Past past(dev.files, "1001");
   past.weeks(900, kFact);   // a long conversation: every search reads it all
   TEST_ASSERT_TRUE(dev.boot().ok());
   dev.card.clock = &dev.ms;
   dev.card.readMs = 300;   // the classic: a 1.2 MB search took 5.2 to 6.6 s
-  dev.card.onRead = check;
+  dev.card.onRead = [] { w72.check(); };
   std::vector<sp::Call> five;
   for (const char* q : {"ordinary", "message", "ordinary message", "an ordinary", "message an ordinary"})
     five.push_back(sp::Call{"search", std::string(R"({"query":")") + q + "\"}", ""});
   dev.model.push(sp::calls(five));
   dev.model.push(sp::say("Nothing about that in our chats."));
-  lastFeed = dev.ms;
+  w72.lastFeed = dev.ms;
   const uint32_t t0 = dev.ms;
   const plain::Status st = dev.say("search everything for the ordinary messages");
   TEST_ASSERT_TRUE_MESSAGE(st.ok(), st.where);
@@ -2983,8 +2989,8 @@ static void test_e2z72_five_maximal_searches_in_one_response_never_run_4s_withou
   TEST_ASSERT_TRUE_MESSAGE(dev.ms - t0 > 8000, ("the five searches together run past the watchdog: the case is real; ran " +
                                                 std::to_string(dev.ms - t0) + " ms, " + std::to_string(reqs.size()) +
                                                 " requests; last: " + reqs.back().body.substr(reqs.back().body.size() > 1500 ? reqs.back().body.size() - 1500 : 0)).c_str());
-  TEST_ASSERT_TRUE(feeds >= 5);
-  TEST_ASSERT_TRUE_MESSAGE(worst <= 4000, ("a stretch with no pace: " + std::to_string(worst) + " ms").c_str());
+  TEST_ASSERT_TRUE(w72.feeds >= 5);
+  TEST_ASSERT_TRUE_MESSAGE(w72.worst <= 4000, ("a stretch with no pace: " + std::to_string(w72.worst) + " ms").c_str());
 }
 
 int main(int, char**) {
