@@ -135,6 +135,9 @@ class Nimbusd:
             "NIMBUSD_EMBED_DIMS": "256",
             **self.keys,
         }
+        # E2-Z64: REFLOOP_DEVICE_CAPS=1 runs the daemon with the device binding's photo caps (test-only).
+        if os.environ.get("REFLOOP_DEVICE_CAPS") == "1":
+            env["NIMBUSD_TEST_DEVICE_CAPS"] = "1"
         if self.capture_url:
             env["REFLOOP_CAPTURE"] = self.capture_url
             env["DYLD_INSERT_LIBRARIES"] = str(build_shim())
