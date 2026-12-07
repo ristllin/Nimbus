@@ -316,7 +316,9 @@ def custom_backend(device, net, secrets, mock_llm):  # noqa: F811 - fixture name
         r = _opost(net, ip, tok, fields)
         assert r.status_code == 200, f"RESTORE POST /api/orch -> {r.status_code}"
         device.reset()
-        device.wait_ready(timeout=25.0)
+        # Lane E2-Z67c: 60 s, not 25: on the classic a reset sent while a turn is still closing waits out the
+        # card step first (S1 l18n6: "restart: card stopped and idle", then no READY inside 25 s).
+        device.wait_ready(timeout=60.0)
         _wait_http(net, ip)
         restored = _oget(net, ip, tok, "/api/orch").get("cust", {})
         assert restored.get("base", "") == prior_cust.get("base", ""), f"custBase not restored: {restored}"

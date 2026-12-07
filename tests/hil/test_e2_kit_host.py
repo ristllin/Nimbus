@@ -178,3 +178,18 @@ def test_the_mock_answers_the_custom_verify_probe_and_serves_a_window():
     assert tool_probe_answer({"tools": probe["tools"] * 3}) is None
     assert tool_probe_answer({"tool_choice": "required", "tools": probe["tools"] * 2}) is None
     assert MOCK_WINDOW >= 12000   # kCustomToolsMinWindow (lib/harness/include/nimbus/harness/plain/head_slot.h)
+
+
+def test_the_mock_counts_only_this_turns_tool_results():
+    from mock_llm import answered_this_turn, note_call_answer, scripted_call_answer
+
+    history = [{"role": "user", "content": "earlier"}, {"role": "assistant", "content": None},
+               {"role": "tool", "content": "saved, pinned"}, {"role": "assistant", "content": "Noted."}]
+    round1 = {"messages": history + [{"role": "user", "content": "please remember"}]}
+    round2 = {"messages": round1["messages"] + [{"role": "assistant", "content": None},
+                                                {"role": "tool", "content": "saved"}]}
+    assert not answered_this_turn(round1) and answered_this_turn(round2)
+    assert note_call_answer(round1, {"op": "set", "key": "k"})[1]            # an earlier turn's result: call again
+    assert note_call_answer(round2, {"op": "set", "key": "k"})[1] is None    # this turn's result: the final reply
+    assert scripted_call_answer(round1, ("device_control", {"action": {}}))[1][0]["function"]["name"] == "device_control"
+    assert scripted_call_answer(round2, ("device_control", {}))[1] is None

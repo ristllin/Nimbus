@@ -23,6 +23,7 @@ Markers: ``hil`` + ``net`` (serial for TGINJECT and the mock fixture). The test 
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 
@@ -65,6 +66,12 @@ def _bodies(reqs: list) -> str:
     return "\n".join(r.body.decode("utf-8", "replace") for r in reqs)
 
 
+def _system_text(reqs: list) -> str:
+    return "\n".join(
+        str(m.get("content")) for r in reqs[:1] for m in r.messages if isinstance(m, dict) and m.get("role") == "system"
+    )
+
+
 def _tool_results(reqs: list) -> str:
     return "\n".join(
         json.dumps(m.get("content"))
@@ -74,7 +81,7 @@ def _tool_results(reqs: list) -> str:
     )
 
 
-def _verify_tools(be) -> None:
+def verify_custom_tools(be, model: str) -> None:
     """Engine 2 offers a custom endpoint tools only once its verify found a window and a tool call taken
     (lib/harness/src/head_slot.cpp customSlot, src/agent/provider_verify.cpp runCustomVerify); run it now
     (POST /api/verify provider=custom; 409 while another check runs) and wait for the mock to see its probe."""
@@ -85,9 +92,18 @@ def _verify_tools(be) -> None:
             break
         time.sleep(2.0)
     assert r.status_code == 200, f"verify custom -> {r.status_code}"
-    probes = [q for q in be.server.wait_for_request(NOTE_CALL_MODEL, count=1, timeout=60.0) if tool_probe(q)]
+    probes = [q for q in be.server.wait_for_request(model, count=1, timeout=60.0) if tool_probe(q)]
     assert probes, "the custom endpoint's verify never sent its tool probe"
     time.sleep(3.0)  # the verdict is stored after the probe's answer
+
+
+def _drop_stale_notes(be) -> None:
+    """Remove pinned l18-* notes an earlier run left on Alice's shelf (her pinned notes ride her system text): a full
+    shelf would turn this run's pin into an unpinned note and the first leg would fail for that."""
+    for chat in (ALICE, BOB):
+        stale = sorted(set(re.findall(r"\b(l18-[0-9a-f]{8}):", _system_text(_turn(be, chat, "hello", None)))))
+        for k in stale:
+            _turn(be, chat, "forget that note", {"op": "remove", "key": k})
 
 
 def tool_probe(q) -> bool:
@@ -101,9 +117,10 @@ def notes_head(custom_backend):  # noqa: F811
     r = _opost(be.net, be.ip, be.tok, {"orchHost": "custom", "convReset": "1"})
     assert r.status_code == 200, f"orchHost=custom -> {r.status_code}"
     be.set_model(NOTE_CALL_MODEL)
-    _verify_tools(be)
+    verify_custom_tools(be, NOTE_CALL_MODEL)
     for chat in (ALICE, BOB, CARLA):
         _tenant(be, chat, "user")
+    _drop_stale_notes(be)
     key = "l18-" + uuid.uuid4().hex[:8]
     secret = f"L18 locker code {uuid.uuid4().hex[:10].upper()}"
     try:
@@ -120,16 +137,21 @@ def notes_head(custom_backend):  # noqa: F811
             _opost(be.net, be.ip, be.tok, {"orchHost": prior, "convReset": "1"})
 
 
-def test_e2_a_note_reaches_only_its_own_tenants_requests(notes_head):
+def test_e2_a_note_reaches_only_its_own_tenants_requests(notes_head, tmp_path):
     be, key, secret = notes_head
     reqs = _turn(be, ALICE, "please remember my locker code", {"op": "set", "key": key, "value": secret, "pin": True})
+    (tmp_path / "note-turn.txt").write_text(_bodies(reqs))
     assert reqs, "Alice's message never reached the head"
     assert "note" in offered_tools(reqs[0].json or {}), (
         f"the head was offered no note tool: {offered_tools(reqs[0].json or {})}"
     )
     assert "saved" in _tool_results(reqs), f"Alice's note was not saved: {_tool_results(reqs)[:300]}"
     mine = _turn(be, ALICE, "hello again", None)
-    assert secret in _bodies(mine), "Alice's pinned note is not in her own next request: the negatives would be vacuous"
+    (tmp_path / "next-turn.txt").write_text(_bodies(mine))
+    assert secret in _bodies(mine), (
+        f"Alice's pinned note is not in her own next request (the negatives would be vacuous); the note call "
+        f"answered: {_tool_results(reqs)[:300]}; her next request's system text: {_system_text(mine)[:600]}"
+    )
     theirs = _turn(be, BOB, "what do you know about lockers?", None)
     assert theirs, "Bob's message never reached the head"
     assert secret not in _bodies(theirs), "LEAK: Alice's note reached Bob's request"
@@ -152,4 +174,5 @@ def test_e2_a_revoked_tenant_gets_no_turn_and_keeps_its_notes(notes_head):
     finally:
         _tenant(be, ALICE, "user")
     back = _turn(be, ALICE, "hello", None)
+    assert back, "the tenant's first message after its role came back never reached the head"
     assert secret in _bodies(back), "restoring the role lost the tenant's note"
