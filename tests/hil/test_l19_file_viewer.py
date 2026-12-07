@@ -154,6 +154,11 @@ def test_client_view_links_match_the_server_allowlist(rig):
     """
     ip, _tok = rig
     page = _S.get(f"http://{ip}/", timeout=30).text  # token via the _S header
+    # The page's script rides a separate file (<script src="app.js">, measured on the classic by lane E2-Z67c): read
+    # every script the page loads as well, so the function is found where the browser finds it.
+    for src in re.findall(r'<script[^>]*\bsrc="([^"]+)"', page):
+        if "://" not in src:
+            page += "\n" + _S.get(f"http://{ip}/{src.lstrip('/')}", timeout=30).text
     m = re.search(r"function _fviewable\(name\)\{(.*?)\n\}", page, re.S)
     assert m, "the file explorer's _fviewable() is not in the served page"
 
