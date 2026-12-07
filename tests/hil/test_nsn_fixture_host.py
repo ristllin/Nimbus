@@ -34,7 +34,9 @@ def test_bluetooth_on_runs_the_leg():
 
 
 def test_a_run_can_leave_bluetooth_out():
-    assert "NIMBUS_HIL_NO_BLE" in nsn.ble_skip_reason(FakeConsole("BLE enabled=1 connected=0"), {"NIMBUS_HIL_NO_BLE": "1"})
+    assert "NIMBUS_HIL_NO_BLE" in nsn.ble_skip_reason(
+        FakeConsole("BLE enabled=1 connected=0"), {"NIMBUS_HIL_NO_BLE": "1"}
+    )
 
 
 def test_a_lan_only_run_skips_it():

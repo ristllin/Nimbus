@@ -138,6 +138,7 @@ def _reopen_console_with_recovery(device, cycle: int) -> bool:
     bus-reset retries. True = console back; False = unrecoverable host wedge but the device
     is still alive on the LAN (host-only, not a device fault). Raises on a panic/reboot loop
     or a device gone from both the console and the LAN."""
+
     # Lane E2-Z60: the reopen no longer resets the chip (DTR held while RTS drops, device.py _open_quiet), so the
     # boot's READY beacon went by during the LAN proof and never comes again: the console is ready when it answers.
     def _ready():

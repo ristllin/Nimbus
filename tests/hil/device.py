@@ -602,7 +602,7 @@ class Device:
             self._pushback.append(line)
             return self
         try:
-            if self._link_alive(2.5):   # silent so far: a PING proves the handle (its lines are pushed back)
+            if self._link_alive(2.5):  # silent so far: a PING proves the handle (its lines are pushed back)
                 return self
         except (OSError, IOError):
             pass
