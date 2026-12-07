@@ -39,25 +39,31 @@ power::Sample AdcBatteryMonitor::sample() {
   // The plausibility window and the driven check (lane E2-Z66) are one host-tested
   // decision (power::dividerSample): a pin with nothing on it, or a reading no pack
   // gives, is an invalid Sample, which every consumer treats as desk power.
-  const uint32_t held = sense_ == 2 ? power::kNotProbed : heldNodeMv();
+  uint32_t openAfter = nodeMv;
+  const uint32_t held = sense_ == 2 ? power::kNotProbed : heldNodeMv(openAfter);
   // Lane E2-Z69: the held reading must also be the FRACTION of the open one that the configured divider gives
-  // (the classic's pin sits behind the divider's top resistor alone and held 440 mV, over the floor).
-  const bool divided = sense_ == 2 || power::senseLineDivided(nodeMv, held, rtopOhm_, rbotOhm_);
+  // (the classic's pin sits behind the divider's top resistor alone and held 440 mV, over the floor), judged
+  // against the higher of the open levels before and after the held reads (its source steps between two levels).
+  const bool divided = sense_ == 2 || power::senseLineDivided(nodeMv, held, openAfter, rtopOhm_, rbotOhm_);
   const int8_t now = sense_ == 2 ? 2 : int8_t(divided ? 1 : 0);
   if (now != sense_) {
-    Serial.printf("power: battery pin %d reads %u mV held low of %u mV open: %s\n", adcPin_, unsigned(held),
-                  unsigned(nodeMv), now ? "a battery divider, readings used" : "nothing on it, no battery");
+    Serial.printf("power: battery pin %d reads %u mV held low of %u mV open: %s%s\n", adcPin_, unsigned(held),
+                  unsigned(nodeMv > openAfter ? nodeMv : openAfter),
+                  now ? "a battery divider, readings used" : "nothing on it, no battery",
+                  power::fractionBoundUnavailable(rtopOhm_, rbotOhm_)
+                      ? " (this divider cannot tell a lone top resistor from a divider: the 300 mV floor alone)"
+                      : "");
     sense_ = now;
   }
   const int vbus = vbusPin_ >= 0 ? (digitalRead(vbusPin_) == HIGH ? 1 : 0) : -1;
   return power::dividerSample(packMv, divided ? held : 0, cells_, vbus);
 }
 
-// The pin read with the chip's pull-down on, AFTER the sample's reads so a divider's
+// The pin read with the chip's pull-down on (openAfterMv: one open read after it), AFTER the sample's reads so a divider's
 // filter capacitor (if any) is not pulled before them. A floating pin falls to ~0 in
 // microseconds; a fitted divider holds its node near 0.4 of its voltage. The ADC pad
 // is under the RTC mux on the S3, so both pull controls are set and both cleared.
-uint32_t AdcBatteryMonitor::heldNodeMv() {
+uint32_t AdcBatteryMonitor::heldNodeMv(uint32_t& openAfterMv) {
   const gpio_num_t pin = gpio_num_t(adcPin_);
   const bool rtc = rtc_gpio_is_valid_gpio(pin);
   if (rtc) rtc_gpio_pulldown_en(pin);
@@ -69,6 +75,10 @@ uint32_t AdcBatteryMonitor::heldNodeMv() {
   const uint32_t mv = a > b ? a : b;
   gpio_pulldown_dis(pin);
   if (rtc) rtc_gpio_pulldown_dis(pin);
+  // The open level again right after the pull is released, so a step of the source during the probe is seen
+  // (lane E2-Z69 closing round); 100 us lets the node climb back through the source's 220 kOhm.
+  delayMicroseconds(100);
+  openAfterMv = analogReadMilliVolts(adcPin_);
   return mv;
 }
 

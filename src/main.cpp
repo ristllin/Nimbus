@@ -6639,6 +6639,8 @@ void loop() {
     // starved the detector on the one board it was built for (open divider =
     // invalid every tick, so "desk-powered" was shown forever). A valid sample
     // still clears it at once.
+    // This boot's evidence a pack was seen: three valid samples in a row, every probe (lane E2-Z69 closing round).
+    g_senseMissing.noteSample(g_power.last().valid);
     if (pa.senseTelemetryDue) g_senseMissing.update(battMonOn(), g_power.last().valid);
     // Re-resolve the ACTIVE profile (forced > VBUS > user) into g_cfg so the
     // presets take effect live. The user's authoritative pick lives in the

@@ -767,11 +767,13 @@ void battPinProbe(String arg) {
   const int pin = sp > 0 ? arg.substring(sp + 1).toInt() : 4;
   n = n < 1 ? 1 : (n > 200 ? 200 : n);
   const uint32_t open = battPinAvg(pin, n, false), held = battPinAvg(pin, n, true);
+  const uint32_t after = battPinAvg(pin, n, false);   // the open level after, as the probe brackets it
   const uint32_t rt = agent::store::battRtop(), rb = agent::store::battRbot();
-  Serial.printf("BATTPIN verdict open=%lu held=%lu permille=%lu min_permille=%lu divided=%d\n", (unsigned long)open,
-                (unsigned long)held, (unsigned long)(open ? held * 1000u / open : 0),
+  Serial.printf("BATTPIN verdict open=%lu held=%lu after=%lu permille=%lu min_permille=%lu divided=%d\n",
+                (unsigned long)open, (unsigned long)held, (unsigned long)after,
+                (unsigned long)(open ? held * 1000u / open : 0),
                 (unsigned long)nimbus::power::heldFractionMinPermille(rt, rb),
-                int(nimbus::power::senseLineDivided(open, held, rt, rb)));
+                int(nimbus::power::senseLineDivided(open, held, after, rt, rb)));
   const char* const names[] = {"plain", "gpio_pd", "rtc_pd", "both_pd", "both_pd_reconfig", "gpio_pu"};
   for (int m = 0; m < 6; m++) battPinRun(pin, n, names[m], m);
   battPinRun(pin, n, "plain_after", 0);

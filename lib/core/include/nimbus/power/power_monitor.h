@@ -131,6 +131,20 @@ inline bool senseLineDivided(uint32_t nodeMv, uint32_t heldNodeMv, uint32_t rtop
   const uint32_t minPermille = heldFractionMinPermille(rtopOhm, rbotOhm);
   return !minPermille || uint64_t(heldNodeMv) * 1000u >= uint64_t(minPermille) * nodeMv;
 }
+// Closing round (review claim 2): the classic's source steps between two levels (about 1,304 and 2,490 mV open), so
+// an open average taken before a low-to-high step and held reads after it can pass the fraction. One more open read
+// right after the pull-down is released brackets the held reads; the fraction is judged against the HIGHER open
+// level. A real pack's node is steady across the probe, so nothing changes for it.
+inline bool senseLineDivided(uint32_t openBeforeMv, uint32_t heldNodeMv, uint32_t openAfterMv, uint32_t rtopOhm,
+                             uint32_t rbotOhm) {
+  return senseLineDivided(openBeforeMv > openAfterMv ? openBeforeMv : openAfterMv, heldNodeMv, rtopOhm, rbotOhm);
+}
+// Review claim 3: a configured divider with Rtop <= Rbot has no fraction bound (a lone top resistor and the divider
+// overlap over the 30 to 60 kOhm pull-down spread), so the probe runs on the 300 mV floor alone. The boot's log line
+// says so; the spread is not narrowed (the datasheet gives no limits).
+inline bool fractionBoundUnavailable(uint32_t rtopOhm, uint32_t rbotOhm) {
+  return rtopOhm && rbotOhm && heldFractionMinPermille(rtopOhm, rbotOhm) == 0;
+}
 
 // Rough per-cell Li-ion state-of-charge from a RESTING cell voltage (mV). Piecewise-
 // linear over the flat Li-ion/LiPo discharge curve (3.20-4.20 V); approximate under

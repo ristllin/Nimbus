@@ -52,7 +52,7 @@ class AdcBatteryMonitor : public power::Monitor {
   bool     ready_ = false;
   int8_t   sense_ = -1;   // -1 not read yet, 0 nothing on the pin, 1 driven, 2 not probed
   uint16_t lastRawPackMv_ = 0;
-  uint32_t heldNodeMv();
+  uint32_t heldNodeMv(uint32_t& openAfterMv);
 };
 
 }  // namespace nimbus::hw

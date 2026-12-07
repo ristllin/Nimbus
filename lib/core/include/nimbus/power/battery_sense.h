@@ -17,8 +17,8 @@
 // (the pack is part of that build, board_power.h) and its floating sense GPIO
 // reads invalid forever - a legitimate configuration, not a fault. The degraded
 // verdict therefore requires monitoring on AND a debounced invalid streak AND
-// everSawValid: proof a pack once produced a valid sample, either this boot or
-// via a durable anchor the device seeds at load (see loadBattModel in main.cpp).
+// everSawValid: proof a pack once worked, either this boot (three valid samples in
+// a row, noteSample) or via a durable anchor the device seeds at load (see loadBattModel in main.cpp).
 // Without that evidence the honest verdict stays "no gauge (desk-powered)".
 //
 // Pure + host-tested (no Arduino). The device feeds one (monitoringOn, sampleValid)
@@ -67,12 +67,26 @@ class SenseMissingDetector {
   //   monitoringOn - battery monitoring is enabled (the board expects a pack).
   //   sampleValid  - this tick's Sample.valid.
   bool update(bool monitoringOn, bool sampleValid) {
-    if (sampleValid) everSawValid_ = true;
     if (!monitoringOn || sampleValid) invalidStreak_ = 0;
     else if (invalidStreak_ != 0xFFFF) invalidStreak_++;
     missing_ = senseMissing(monitoringOn, everSawValid_, invalidStreak_, threshold_);
     return missing_;
   }
+
+  // Lane E2-Z69 closing round: this boot's evidence that a pack was seen. One valid sample is not enough (a source
+  // that steps between two levels can give one): it needs kValidRunForEvidence valid samples IN A ROW, fed on every
+  // probe (the 2 s power tick). A real pack gives a valid sample on every probe, so it counts at its third sample,
+  // 4 s after the first (three in a row within six seconds).
+  static constexpr uint8_t kValidRunForEvidence = 3;
+  void noteSample(bool valid) {
+    if (!valid) {
+      validRun_ = 0;
+      return;
+    }
+    if (validRun_ < kValidRunForEvidence) validRun_++;
+    if (validRun_ >= kValidRunForEvidence) everSawValid_ = true;
+  }
+  uint8_t validRun() const { return validRun_; }
 
   // Durable evidence a pack once worked on this unit: the device calls this at
   // boot when the persisted battery model proves it (a full-charge anchor or a
@@ -90,6 +104,7 @@ class SenseMissingDetector {
   uint16_t invalidStreak_ = 0;
   bool     everSawValid_ = false;
   bool     missing_ = false;
+  uint8_t  validRun_ = 0;
 };
 
 }  // namespace nimbus::power

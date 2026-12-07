@@ -648,7 +648,10 @@ static void test_sense_missing_desk_solide_without_pack_never_trips() {
 // pins the healthy-pack case (freenove or solide with a real pack): never trips.
 static void test_sense_missing_trips_after_pack_once_worked() {
   nimbus::power::SenseMissingDetector d(3);
-  for (int i = 0; i < 10; i++) TEST_ASSERT_FALSE(d.update(true, true));  // healthy pack
+  for (int i = 0; i < 10; i++) {  // healthy pack: valid on every probe
+    d.noteSample(true);
+    TEST_ASSERT_FALSE(d.update(true, true));
+  }
   TEST_ASSERT_TRUE(d.everSawValid());
   TEST_ASSERT_FALSE(d.update(true, false));  // 1
   TEST_ASSERT_FALSE(d.update(true, false));  // 2
@@ -671,10 +674,11 @@ static void test_sense_missing_seeded_anchor_trips_from_boot() {
 
 // It does not flip on a single invalid sample; it trips only after the debounce
 // window of consecutive invalid samples while monitoring is on (evidence via a
-// prior valid sample, the boot-session path).
+// prior run of three valid samples, the boot-session path).
 static void test_sense_missing_needs_debounce_then_trips() {
   nimbus::power::SenseMissingDetector d(3);
-  TEST_ASSERT_FALSE(d.update(true, true));   // pack works: evidence, no streak
+  for (int i = 0; i < 3; i++) d.noteSample(true);   // pack works: three valid probes in a row
+  TEST_ASSERT_FALSE(d.update(true, true));   // evidence, no streak
   TEST_ASSERT_FALSE(d.update(true, false));  // 1
   TEST_ASSERT_FALSE(d.update(true, false));  // 2
   TEST_ASSERT_TRUE(d.update(true, false));   // 3 -> tripped
@@ -751,6 +755,67 @@ static void test_e2z69_the_classic_top_resistor_only_is_no_battery() {
   TEST_ASSERT_TRUE(senseLineDivided(1000, kNotProbed, 220000, 100000));   // not probed: as before
 }
 
+// Closing round, review claim 2: the classic's source steps between two levels (1,304 mV open / 220 held and
+// 2,490 open / 440 held). Open reads taken before a low-to-high step and held reads after it gave 1,600 open with
+// 440 held: 275 per mille, over the 258 bound, a VALID 5.1 V pack at 0%. The open read after the held reads catches
+// the step; a real pack's steady node passes as before.
+static void test_e2z69_a_stepping_source_is_no_battery() {
+  TEST_ASSERT_FALSE(senseLineDivided(1600, 440, 2490, 220000, 100000));   // 6 of 8 open reads before the step
+  TEST_ASSERT_FALSE(senseLineDivided(1571, 440, 2490, 220000, 100000));   // all 8 low, step in the pull's delay
+  TEST_ASSERT_FALSE(senseLineDivided(2490, 220, 1304, 220000, 100000));   // a high-to-low step: already refused
+  const uint32_t packs[] = {5000u, 7400u, 8400u};
+  const uint32_t pulls[] = {kPullDownStrongOhm, 45000u, kPullDownWeakOhm};
+  for (uint32_t pack : packs) {
+    const uint32_t node = pack * 100u / 320u;
+    for (uint32_t pull : pulls) {
+      const uint32_t held = heldNodeMvFor(pack, 220000, 100000, pull);
+      TEST_ASSERT_TRUE_MESSAGE(senseLineDivided(node, held, node, 220000, 100000), "a steady pack read as nothing");
+      TEST_ASSERT_TRUE_MESSAGE(senseLineDivided(node, held, node - 20u, 220000, 100000), "ADC noise refused a pack");
+    }
+  }
+}
+
+// Closing round, hardening: one valid sample is not "a pack was seen" for the update gate and the health row; this
+// boot's evidence needs three valid samples in a row, fed on every 2 s probe. A real pack is valid on every probe.
+static void test_e2z69_one_valid_sample_is_not_a_pack() {
+  SenseMissingDetector d(3);
+  d.noteSample(true);
+  TEST_ASSERT_FALSE(d.update(true, true));   // the 30 s telemetry tick on that one valid sample
+  TEST_ASSERT_FALSE(d.everSawValid());
+  d.noteSample(true);
+  d.noteSample(false);                       // the run breaks
+  d.noteSample(true);
+  d.noteSample(true);
+  TEST_ASSERT_FALSE(d.everSawValid());
+  // Three valid samples in a row among invalid ones, as a stepping source never gives in practice.
+  d.noteSample(true);
+  TEST_ASSERT_TRUE(d.everSawValid());
+  // A real pack: valid on every probe at the 2 s power tick, evidence at the third sample, 4 s after the first.
+  SenseMissingDetector pack(3);
+  uint32_t at = 0xFFFFFFFFu;
+  for (uint32_t t = 0; t <= 10000; t += 2000) {
+    pack.noteSample(true);
+    if (pack.everSawValid() && at == 0xFFFFFFFFu) at = t;
+  }
+  TEST_ASSERT_EQUAL_UINT32(4000, at);
+  TEST_ASSERT_TRUE(at < 6000);
+}
+
+// Closing round, review claim 3: a configured divider with Rtop <= Rbot has no fraction bound, so the probe runs on
+// the 300 mV floor alone; the boot's log line says the configuration cannot tell a lone top resistor from a
+// divider. Today's behaviour pinned: 100k/100k with the top resistor alone at the classic's 1,304 mV and its 47.3k
+// pull-down (419 mV held) still reads as driven.
+static void test_e2z69_a_divider_with_no_fraction_bound_keeps_the_floor() {
+  TEST_ASSERT_EQUAL_UINT32(0, heldFractionMinPermille(100000, 100000));
+  TEST_ASSERT_TRUE(fractionBoundUnavailable(100000, 100000));
+  TEST_ASSERT_TRUE(fractionBoundUnavailable(100000, 220000));
+  TEST_ASSERT_TRUE(senseLineDivided(1304, 419, 1304, 100000, 100000));
+  TEST_ASSERT_FALSE(senseLineDivided(1304, 290, 1304, 100000, 100000));    // the floor still holds
+  TEST_ASSERT_FALSE(fractionBoundUnavailable(220000, 100000));               // stock: bound 258
+  TEST_ASSERT_FALSE(fractionBoundUnavailable(0, 0));                         // not configured: not this line
+  TEST_ASSERT_TRUE(heldFractionMinPermille(120000, 100000) > 0);
+}
+
 static void test_real_pack_reads_and_sleeps_as_before() {
   // A fitted 220k/100k divider held by ~45k: about 0.4 of the node voltage.
   const uint32_t heldLow = 5800u * 100u / 320u * 45u / 114u;   // ~715 mV
@@ -802,6 +867,9 @@ int main() {
   RUN_TEST(test_stored_model_evidence_needs_the_probe_era);
   RUN_TEST(test_classic_floating_pin_is_no_battery);
   RUN_TEST(test_e2z69_the_classic_top_resistor_only_is_no_battery);
+  RUN_TEST(test_e2z69_a_stepping_source_is_no_battery);
+  RUN_TEST(test_e2z69_one_valid_sample_is_not_a_pack);
+  RUN_TEST(test_e2z69_a_divider_with_no_fraction_bound_keeps_the_floor);
   RUN_TEST(test_real_pack_reads_and_sleeps_as_before);
   RUN_TEST(test_liion_percent_curve);
   RUN_TEST(test_board_battmon_defaults);
