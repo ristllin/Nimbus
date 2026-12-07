@@ -99,6 +99,8 @@
 #include "migrate_device.h"     // migratedev::fill, importRulesOnce - the earlier engine's history and rules
 #include "history_tools_device.h"   // E2-SRCH: search and view
 #include "nimbus/fault.h"       // FAULT sd: a card that is fitted but faulted
+#include "nimbus/sys/card_latch.h"   // E2-Z63: the latch and the gate, named when storage refuses with the card mounted
+#include <solide/storage.h>          // E2-Z63: available(): the card is mounted
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/chat_commands.h"   // readGeneration, writeGeneration - /clear (P7)
 #include "nimbus/harness/plain/held_mark.h"       // E2-Z34: the restart line's mark carries its boot
@@ -1194,6 +1196,21 @@ void heldStoredAndDropped(const std::string& chat) {
   s_heldShort.store(false, std::memory_order_relaxed);
 }
 
+// E2-Z63 round two (board thirteen, R2 try 5: a turn held while the card was mounted and answering): when storage
+// refuses more items while the card is mounted, one line names every check that decides it: the latch, the gate,
+// memory's own card flags, the SD fault and the binding's kind. A log line only; nothing changes.
+void noteRefusedWhy(plain::ChatBinding& b, uint32_t held) {
+  static uint32_t s_lastHeld = 0;
+  const bool more = held > s_lastHeld;
+  s_lastHeld = held;
+  if (!more || !solide::storage::available()) return;
+  alogf("e2: storage refused %u item(s) of %s with the card mounted: latch=%s gate=%s cardAtBoot=%d sdLost=%d "
+        "sdFault=%d haveSd=%d binding=%s", (unsigned)held, b.config().chatId.c_str(), nimbus::card::stateName(),
+        nimbus::card::stopped() ? "stopped" : "open", (int)memory::cardAtBoot(), (int)memory::sdLost(),
+        (int)nimbus::fault::active(nimbus::fault::SD), (int)memory::haveSd(),
+        b.provisional() ? "stand-in" : b.unloaded() ? "unloaded" : "loaded");
+}
+
 void noteHeld(plain::ChatBinding& b) {
   plain::PlainEngine* e = b.engine();
   // E2-Z27: a turn that ran while the stored conversation could not be loaded (the card stopped answering
@@ -1202,6 +1219,7 @@ void noteHeld(plain::ChatBinding& b) {
   plain::markHeld(s_heldMark, s_lastRunMark, b.config().chatId, held);
   s_heldNow.store(held, std::memory_order_relaxed);   // E2-Z58: read by a restart's handler on another task
   s_heldShort.store(held && !b.unloaded() && !b.importPending(), std::memory_order_relaxed);
+  if (e) noteRefusedWhy(b, e->heldItems());
   if (!held) return;
   alogf("e2: %u item(s) of %s held for the card", (unsigned)e->heldItems(), b.config().chatId.c_str());
 }

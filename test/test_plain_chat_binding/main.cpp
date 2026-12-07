@@ -4642,7 +4642,29 @@ static void test_e2z63_r2_items_given_up_get_their_own_true_line() {
   TEST_ASSERT_EQUAL(0, sentWith(dev.sent, plain::texts::device_notes::kStorageLine));
 }
 
+// E2-Z63 round two (the coordinator's item 4): a turn's refused writes with the card mounted log which check said no
+// (device code, pinned in its source; a log line, no behaviour).
+static void test_e2z63_r2_refused_writes_with_the_card_mounted_name_the_check() {
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
+    std::fclose(fp);
+  }
+  const size_t why = src.find("void noteRefusedWhy(plain::ChatBinding& b, uint32_t held) {");
+  TEST_ASSERT_TRUE(why != std::string::npos);
+  const std::string body = src.substr(why, src.find("\n}\n", why) - why);
+  for (const char* named : {"nimbus::card::stateName()", "nimbus::card::stopped()", "memory::cardAtBoot()",
+                            "memory::sdLost()", "nimbus::fault::SD", "memory::haveSd()", "b.provisional()",
+                            "solide::storage::available()"})
+    TEST_ASSERT_TRUE_MESSAGE(body.find(named) != std::string::npos, named);
+  const size_t nh = src.find("void noteHeld(plain::ChatBinding& b) {");
+  TEST_ASSERT_TRUE(src.find("noteRefusedWhy(b, e->heldItems());", nh) < src.find("\n}\n", nh));
+}
+
 static void runCardAndRestartTests() {
+  RUN_TEST(test_e2z63_r2_refused_writes_with_the_card_mounted_name_the_check);
   RUN_TEST(test_e2z63_r2_items_given_up_get_their_own_true_line);
   RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
   RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
