@@ -4623,6 +4623,22 @@ static void test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_l
   TEST_ASSERT_EQUAL(1, count(seg, "the held code is ASPEN-75"));
 }
 
+// The card, held-turn and restart cases (lanes E2-Z27 to E2-Z63).
+static void runCardAndRestartTests() {
+  RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
+  RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
+  RUN_TEST(test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason);
+  RUN_TEST(test_e2z27_a_message_in_a_card_stall_is_answered_held_written_and_recalled);
+  RUN_TEST(test_e2z27_the_boot_reads_every_conversation_number_once);
+  RUN_TEST(test_e2z34_a_first_message_before_the_number_is_read_is_answered_and_stored_where_it_belongs);
+  RUN_TEST(test_e2z34_a_card_that_never_answers_keeps_the_stand_in_turns_in_memory_only);
+  RUN_TEST(test_e2z40_a_stand_in_whose_number_stays_unreadable_gets_out_with_clear);
+  RUN_TEST(test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear_attaches_first);
+  RUN_TEST(test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_card_does);
+  RUN_TEST(test_e2z58_a_planned_restart_stores_held_turns_first_within_5_s);
+  RUN_TEST(test_e2z58_review_the_restart_store_skips_wipes_long_steps_and_clears_marks);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
@@ -4729,18 +4745,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash);
   RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
-  RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
-  RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
-  RUN_TEST(test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason);
-  RUN_TEST(test_e2z27_a_message_in_a_card_stall_is_answered_held_written_and_recalled);
-  RUN_TEST(test_e2z27_the_boot_reads_every_conversation_number_once);
-  RUN_TEST(test_e2z34_a_first_message_before_the_number_is_read_is_answered_and_stored_where_it_belongs);
-  RUN_TEST(test_e2z34_a_card_that_never_answers_keeps_the_stand_in_turns_in_memory_only);
-  RUN_TEST(test_e2z40_a_stand_in_whose_number_stays_unreadable_gets_out_with_clear);
-  RUN_TEST(test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear_attaches_first);
-  RUN_TEST(test_e2z58_a_restart_that_lost_held_turns_is_told_once_whatever_the_card_does);
-  RUN_TEST(test_e2z58_a_planned_restart_stores_held_turns_first_within_5_s);
-  RUN_TEST(test_e2z58_review_the_restart_store_skips_wipes_long_steps_and_clears_marks);
   runTruthLineTests();
+  runCardAndRestartTests();   // E2-Z27 to E2-Z63 (main stays under the length gate)
   return UNITY_END();
 }
