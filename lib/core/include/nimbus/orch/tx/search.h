@@ -2,7 +2,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -175,12 +174,12 @@ inline constexpr uint32_t kSearchDeviceWallMs = 2500;
 // between calls: per segment, how far it was read and the ids found. A search reads only what was appended since.
 struct MirrorMemo {
   struct Seg {
+    uint32_t seg = 0;
     size_t bytes = 0;
     std::vector<uint64_t> ids;
   };
-  using Read = std::map<uint32_t, Seg>;
   std::string chatKey;
-  Read read;
+  std::vector<Seg> read;   // in segment order (a chat has a few segments: a vector, not a map, for the image size)
 };
 
 struct SearchDeps {

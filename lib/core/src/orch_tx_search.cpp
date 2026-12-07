@@ -503,17 +503,20 @@ Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64
   if (!st.ok()) return st;
   MirrorMemo fresh;
   fresh.chatKey = chatKey;
-  const MirrorMemo::Read* known = memo && memo->chatKey == chatKey ? &memo->read : nullptr;
+  const bool same = memo && memo->chatKey == chatKey;
   for (size_t i = 0; st.ok() && i < segs.size(); ++i) {
     std::string path;
     size_t size = 0;
     if (!segmentPath(chatKey, segs[i], path).ok()) continue;
     if (!files.size(path, size)) return Status::fail(Err::Io, "tx::search.size");
-    MirrorMemo::Seg& seg = fresh.read[segs[i]];
-    const auto was = known ? known->find(segs[i]) : MirrorMemo::Read::const_iterator();
-    const bool grew = known && was != known->end() && was->second.bytes <= size;
-    if (grew) seg.ids = was->second.ids;
-    st = mirroredFrom(files, path, grew ? was->second.bytes : 0, seg.ids);
+    fresh.read.emplace_back();
+    MirrorMemo::Seg& seg = fresh.read.back();
+    seg.seg = segs[i];
+    const MirrorMemo::Seg* was = nullptr;
+    for (size_t k = 0; same && k < memo->read.size() && !was; ++k)
+      if (memo->read[k].seg == segs[i] && memo->read[k].bytes <= size) was = &memo->read[k];
+    if (was) seg.ids = was->ids;
+    st = mirroredFrom(files, path, was ? was->bytes : 0, seg.ids);
     seg.bytes = size;
     out.insert(out.end(), seg.ids.begin(), seg.ids.end());
   }
