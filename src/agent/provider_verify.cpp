@@ -1486,6 +1486,21 @@ static bool pumpOneRetry(int i, uint32_t now, uint32_t resting) {
 // saved, the page's Refresh) start it; then one request a pass on the verify task. The
 // started worker settles the request itself (the generation it read). True when this pass
 // started (or tried to start) the worker.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The slow clock (the base's recheck interval): a sweep whose queue gave up its tries (refused
+// before any request: the slot busy, low memory) is asked again, never while one is queued.
+static void pumpDiscoverySlowClock(uint32_t now) {
+  static uint32_t s_slowAt = 0;
+  if (!s_slowAt) {
+    s_slowAt = now + nimbus::orch::kWorkspaceRecheckMs;
+    return;
+  }
+  if ((int32_t)(now - s_slowAt) < 0) return;
+  s_slowAt = now + nimbus::orch::kWorkspaceRecheckMs;
+  if (discovery::active() && !g_wsq.queued()) g_wsq.request(now, 0);
+}
+#endif
+
 static bool pumpDiscovery(uint32_t now, bool inTurn, bool online) {
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
   // Engine 1: the CUM-537 workspace probe queued by a connector save or boot goes first - it
@@ -1506,15 +1521,7 @@ static bool pumpDiscovery(uint32_t now, bool inTurn, bool online) {
     (void)discovery::requestSweep();
   }
   if (discovery::applyFlags()) g_wsq.request(now, 0);
-  // The slow clock (the base's recheck interval): a sweep whose queue gave up its tries (refused
-  // before any request: the slot busy, low memory) is asked again, never while one is queued.
-  static uint32_t s_slowAt = 0;
-  if (!s_slowAt) {
-    s_slowAt = now + nimbus::orch::kWorkspaceRecheckMs;
-  } else if ((int32_t)(now - s_slowAt) >= 0) {
-    s_slowAt = now + nimbus::orch::kWorkspaceRecheckMs;
-    if (discovery::active() && !g_wsq.queued()) g_wsq.request(now, 0);
-  }
+  pumpDiscoverySlowClock(now);
   if (!g_wsq.due(now) || inTurn || !online) return false;
   const uint32_t gen = g_wsq.generation();
   if (!startTask("mistral", /*wsOnly=*/true))

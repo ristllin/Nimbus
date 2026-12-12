@@ -618,6 +618,12 @@ void DiscoveryJob::feed(const char* p, size_t n) { scan_.feed(p, n); }
 //   list:        {items:[{name,id,protocol,visibility,locale:{name:{en}}}], pagination:{next_cursor}}
 //   credentials: {credentials:[{name,title,is_default}]}
 //   tools:       [{name, annotations:{readOnlyHint}}]
+// A list item's literal fields: Mistral's sign-in hint and its active mark.
+void DiscoveryJob::onListFlag(const std::string& key, const std::string& text) {
+  if (key == "is_authenticated") item_.signedIn = text == "true";
+  else if (key == "active") item_.active = text != "false";
+}
+
 void DiscoveryJob::onListValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString,
                                bool clipped) {
   const int d = s.depth();
@@ -628,8 +634,7 @@ void DiscoveryJob::onListValue(const JsonScan& s, const std::string& key, const 
   }
   if (!s.keyAt(1, "items")) return;
   if (!isString) {
-    if (d == 3 && key == "is_authenticated") item_.signedIn = text == "true";
-    if (d == 3 && key == "active") item_.active = text != "false";
+    if (d == 3) onListFlag(key, text);
     return;
   }
   if (d == 3 && !s.frame(2).array) {

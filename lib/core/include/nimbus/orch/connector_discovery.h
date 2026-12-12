@@ -147,6 +147,7 @@ class DiscoveryJob : private JsonScan::Sink {
                bool clipped) override;
   void onClose(const JsonScan& s) override;
   void onListValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString, bool clipped);
+  void onListFlag(const std::string& key, const std::string& text);
   void onCredentialValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString);
   void onListClose(const JsonScan& s);
   bool seenName(const std::string& name) const;
