@@ -287,16 +287,16 @@ gracefully instead of firing a doomed TLS call.
 | Key | Type | Default | Holds | Read back? |
 |---|---|---|---|---|
 | `oaiKey` | string | `""` | OpenAI API key | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
-| `antKey` | string | `""` | Anthropic API key | No - write-only |
-| `mistralKey` | string | `""` | Mistral API key (`== Nuage store::hasKey()`) | No - write-only |
-| `tavilyKey` | string | `""` | Tavily API key for the orchestrator `web.search` / deep-research tool | No - write-only |
+| `antKey` | string | `""` | Anthropic API key | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
+| `mistralKey` | string | `""` | Mistral API key (`== Nuage store::hasKey()`) | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
+| `tavilyKey` | string | `""` | Tavily API key for the orchestrator `web.search` / deep-research tool | No - write-only; UI exposes a "has key" flag and the last four characters (`tavTail`) |
 | `custBase` | string | `""` | Custom / proxy endpoint base (registers backend `custom` when non-empty) | Yes |
-| `custKey` | string | `""` | Custom endpoint key | No - write-only |
+| `custKey` | string | `""` | Custom endpoint key | No - write-only; UI exposes a "has key" flag and the last four characters (`cust.keyTail`) |
 | `custConv` | string | `"openai"` | Custom wire convention: `openai\|mistral\|anthropic` | Yes |
 | `custModel` | string | `""` | Custom endpoint model | Yes |
-| `zaiKey` | string | `""` | Z.ai (GLM) API key | No - write-only |
+| `zaiKey` | string | `""` | Z.ai (GLM) API key | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
 | `zaiBase` | string | `""` | Z.ai probed working host (`api.z.ai \| open.bigmodel.cn`) | Yes |
-| `cumuloKey` | string | `""` | Cumulo router key (one key, every upstream); see [Use your Cumulo key](../cloud/cumulo-key.md) | No - write-only |
+| `cumuloKey` | string | `""` | Cumulo router key (one key, every upstream); see [Use your Cumulo key](../cloud/cumulo-key.md) | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
 | `cumuloBase` | string | `""` | Cumulo router host or full base URL; `""` uses the built-in default host (`app.cumulo-nimbus.ai`). Minting a key from the Cloud access card also sends the device pairing credential to this host, so an override must point only at a trusted router | Yes |
 
 Writing or clearing a provider key **resets that provider's verify cache** to
