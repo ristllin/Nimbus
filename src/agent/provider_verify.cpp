@@ -32,6 +32,7 @@
 #include "provider_verify_retry.h" // pure backoff policy (host-tested)
 #include "workspace_probe.h"       // CUM-537 probe queue + yielding fetch (host-tested)
 #include "connector_discovery_dev.h" // lane E2-C1: the discovery job one request a pass
+#include "connector_tools_dev.h"   // lane E2-C6: the one Mistral request writer (sendRequest, readSome)
 #include "nimbus/orch/connector_discovery.h"  // HttpAnswer, kYielded
 #include "nimbus/orch/connectors_wire.h"     // kWorkspaceRecheckMs: engine 2's slow clock
 #include "model_refresh.h"         // a deferred LLM verify still gets its model list
@@ -829,22 +830,12 @@ static FetchIo discoveryIo(WiFiClientSecure& client, const String& key, const st
   io.turnInFlight = [] { return orchestrator::turnInFlight(); };
   io.connect = [&client, &key, &method, &path, &body]() {
     if (!connectHost(client, MISTRAL_HOST, 443)) return false;
-    // Lane E2-C2: the page's check is a POST with a small JSON body; the sweep and whoami are GETs.
-    String head = String(method.c_str()) + " " + path.c_str() + " HTTP/1.0\r\nHost: " + MISTRAL_HOST +
-                  "\r\nAuthorization: Bearer " + key +
-                  "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Nimbus\r\n"
-                  "Connection: close\r\n";
-    if (!body.empty())
-      head += String("Content-Type: application/json\r\nContent-Length: ") + String((unsigned)body.size()) + "\r\n";
-    client.print(head + "\r\n");
-    if (!body.empty()) client.write((const uint8_t*)body.data(), body.size());
+    // Lane E2-C2: the page's check is a POST with a small JSON body; the sweep and whoami are GETs. Lane E2-C6:
+    // the connector call's own writer.
+    agent::connectortools::sendRequest(client, key, method, path, body);
     return true;
   };
-  io.read = [&client](char* dst, size_t want) -> int {
-    const int r = client.read((uint8_t*)dst, want);
-    if (r > 0) return r;
-    return (!client.connected() && client.available() == 0) ? -1 : 0;
-  };
+  io.read = [&client](char* dst, size_t want) -> int { return agent::connectortools::readSome(client, dst, want); };
   io.close = [&client] { tlsClose(client); };
   io.nowMs = [] { return (uint32_t)millis(); };
   io.idle = [] { delay(2); };
@@ -855,10 +846,9 @@ static FetchIo discoveryIo(WiFiClientSecure& client, const String& key, const st
 // slot. It yields to a turn that starts mid-answer (the same request is asked again later, no
 // try spent). `ran` is set once a request was sent.
 static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
-  std::string method, path, body;
-  uint32_t readMs = 0;
-  size_t maxBytes = 0;
-  if (!discovery::nextRequest(method, path, body, readMs, maxBytes)) return SyncOutcome::Landed;   // extras first
+  agent::plain::ConnectorRequest q;
+  if (!discovery::nextRequest(q)) return SyncOutcome::Landed;   // lane E2-C2: extras first
+  const std::string &method = q.method, &path = q.path, &body = q.body;
   const uint32_t keyGen = agent::connectors::mistralProbeGeneration();
   const size_t kChunk = 2048;   // one read at a time, in PSRAM
   char* buf = (char*)heap_caps_malloc(kChunk, MALLOC_CAP_SPIRAM);
@@ -870,11 +860,11 @@ static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
   FetchIo io = discoveryIo(client, key, method, path, body);
   nimbus::orch::HttpAnswer answer([](const char* p, size_t n) { discovery::feed(p, n); });
   io.sink = [&answer](const char* p, size_t n) { answer.feed(p, n); };
-  io.sinkMax = maxBytes;   // one answer's bytes (a list page of 4 is ~200 KB; a check's call reads further)
+  io.sinkMax = q.maxBytes;   // one answer's bytes (a list page of 4 is ~200 KB; a check's call reads further)
   discovery::beginAnswer();
   ran = true;
   size_t bytes = 0;
-  const FetchResult fr = fetchBody(io, buf, kChunk, readMs, /*yieldToTurn=*/true, bytes);
+  const FetchResult fr = fetchBody(io, buf, kChunk, q.readMs, /*yieldToTurn=*/true, bytes);
   free(buf);
   const int status = fr == FetchResult::TurnStarted ? nimbus::orch::kYielded : answer.status();
   (void)discovery::finishAnswer(status, fr == FetchResult::Ok, keyGen);

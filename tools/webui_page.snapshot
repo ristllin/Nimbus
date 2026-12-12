@@ -3854,310 +3854,321 @@ _fillProvSelect($('price_prov'),'openai');
 
 function loadOrch(){if(!canPoll())return;fetch('/api/orch').then(r=>r.json()).then(applyOrch).catch(()=>{});}
 
+function connRe(t){window._connPolls=0;t?setTimeout(loadConnectors,t):loadConnectors();}
+function connPost(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(b).toString()});}
 function connEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 function connAvail(prov,host,keyed,auth,ws){
-  if(prov==='any')prov=host||'openai';
-  if(!keyed||!keyed[prov])return{cls:'unk',txt:prov+' key missing'};
-  if(prov==='openai')return host==='openai'?{cls:'ok',txt:'live on your turns'}:{cls:'ext',txt:'via sessions'};
-  if(prov==='anthropic')return{cls:'ext',txt:'via sessions'};
-  if(prov==='mistral'){
+if(prov==='any')prov=host||'openai';
+if(!keyed||!keyed[prov])return{cls:'unk',txt:prov+' key missing'};
+if(prov==='openai')return host==='openai'?{cls:'ok',txt:'live on your turns'}:{cls:'ext',txt:'via sessions'};
+if(prov==='anthropic')return{cls:'ext',txt:'via sessions'};
+if(prov==='mistral'){
 
-    if(ws==='checking')return{cls:'unk',txt:'checking your Mistral workspace'};
-    if(ws==='unchecked')return{cls:'unk',txt:'Mistral workspace not checked'};
-    if(auth===2)return{cls:'unk',txt:'connect it in Mistral'};
-    return host==='mistral'&&!window._connRefuses?{cls:'ok',txt:'live on your turns'}:{cls:'ext',txt:'via sessions'};
-  }
-  return{cls:'unk',txt:'configured'};
+if(ws==='checking')return{cls:'unk',txt:'checking your Mistral workspace'};
+if(ws==='unchecked')return{cls:'unk',txt:'Mistral workspace not checked'};
+if(auth===2)return{cls:'unk',txt:'connect it in Mistral'};
+return host==='mistral'&&!window._connRefuses?{cls:'ok',txt:'live on your turns'}:{cls:'ext',txt:'via sessions'};
+}
+return{cls:'unk',txt:'configured'};
 }
 
 var MISTRAL_BUILTINS={web_search:1,web_search_premium:1,code_interpreter:1,image_generation:1,document_library:1};
 function connKindFor(prov,k){
-  if(prov==='mistral')return MISTRAL_BUILTINS[k.id]?'builtin':'connector'; // hosted tool vs Studio connector
-  if(prov==='openai'&&k.cid)return 'connector';                            // OpenAI first-party connector_id
-  return 'mcp';                                                            // BYO remote MCP by URL (+ token)
+
+if(prov==='mistral')return MISTRAL_BUILTINS[k.id]?'builtin':'connector';
+
+if(prov==='openai'&&k.cid)return 'connector';
+
+return 'mcp';
 }
 
 function connCidDefault(prov,k){ return prov==='mistral'?(k.mcid||k.id):(k.cid||''); }
 function loadConnectors(poll){
 
-  if(poll===true&&!canPoll())return;
-  fetch('/api/connectors').then(r=>r.json()).then(d=>{
-  if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};       // legacy-shape guard
-  const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];
-  const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
-  const knownIds={};known.forEach(k=>knownIds[k.id]=1);
+if(poll===true&&!canPoll())return;
+fetch('/api/connectors').then(r=>r.json()).then(d=>{
 
-  const CS='code_interpreter';
-  const extra=cfg.filter(c=>!knownIds[c.type]&&!knownIds[c.name]&&c.type!==CS&&c.name!==CS);
-  known=known.filter(k=>k.id!==CS);
-  const cards=known.map(k=>[k,byId[k.id]]).concat(extra.map(c=>[{id:c.name,name:c.name,providers:c.prov,kind:c.kind,cid:c.cid||'',cred:'Credential / token',desc:'Custom connector.',docs:''},c]));
+if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
+const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];
+const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
+const knownIds={};known.forEach(k=>knownIds[k.id]=1);
 
-  window._connWs={miss:d.wsMiss,recheck:d.wsRecheckS};
-  window._connRefuses=!!d.hostRefuses;
-  connDisc(d);
-  connWarn(d.mistralTools|0,d.mistralToolsAdvised||2);
-  if(poll===true){
-    cards.forEach(([k,c])=>{const st=$('cc_'+k.id+'_st');
-      if(st)st.innerHTML=window._connDrafts[k.id]?'<span class="badge vfy unk">not saved</span>':connStatus(k,c,keyed,host);
-      const w=$('cc_'+k.id+'_ws');if(w)w.innerHTML=connWsLine(k,c);});
-  }else{
-    $('connhost').textContent=host?((host==='mistral'&&window._connRefuses)
-      ?('The assistant is running on '+host+' on a model that refuses its built-in connectors, so every connector is reachable through sessions it spawns.')
-      :('The assistant is running on '+host+'. Connectors on '+host+' are live on its own turns; the others are reachable through sessions it spawns.')) :'';
-    window._connKnown=known;
-    window._connCtx={keyed:keyed,host:host,cards:{}};
-    cards.forEach(([k,c])=>{window._connCtx.cards[k.id]={k:k,c:c};});
-    $('conncards').innerHTML=cards.map(([k,c])=>connCard(k,c,keyed,host)).join('')||'<p class=hint>No connectors available.</p>';
-    connRestoreDrafts();
-  }
-  $('connstat').textContent=cfg.length?(cfg.length+' configured'):'';
+const CS='code_interpreter';
+const extra=cfg.filter(c=>!knownIds[c.type]&&!knownIds[c.name]&&c.type!==CS&&c.name!==CS);
+known=known.filter(k=>k.id!==CS);
+const cards=known.map(k=>[k,byId[k.id]]).concat(extra.map(c=>[{id:c.name,name:c.name,providers:c.prov,kind:c.kind,cid:c.cid||'',cred:'Credential / token',desc:'Custom connector.',docs:''},c]));
 
-  clearTimeout(window._connPoll);
-  const _ck=d.discovered&&d.discovered.mistral?d.discovered.mistral.checked:-1;   // E2-C1: progress restarts the count
-  if(_ck!==window._connLastChk){window._connLastChk=_ck;window._connPolls=0;}
-  if(d.wsChecking&&(window._connPolls=(window._connPolls||0)+1)<=100)window._connPoll=setTimeout(()=>loadConnectors(true),4000);
-  else if(!d.wsChecking)window._connPolls=0;
-  else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}   // E2-C1: past the poll cap
+window._connWs={miss:d.wsMiss,recheck:d.wsRecheckS};
+window._connRefuses=!!d.hostRefuses;
+connDisc(d);
+connWarn(d.mistralTools|0,d.mistralToolsAdvised||2);
+if(poll===true){
+cards.forEach(([k,c])=>{const st=$('cc_'+k.id+'_st');
+if(st)st.innerHTML=window._connDrafts[k.id]?'<span class="badge vfy unk">not saved</span>':connStatus(k,c,keyed,host);
+const w=$('cc_'+k.id+'_ws');if(w)w.innerHTML=connWsLine(k,c);});
+}else{
+$('connhost').textContent=host?((host==='mistral'&&window._connRefuses)
+?('The assistant is running on '+host+' on a model that refuses its built-in connectors, so every connector is reachable through sessions it spawns.')
+:('The assistant is running on '+host+'. Connectors on '+host+' are live on its own turns; the others are reachable through sessions it spawns.')) :'';
+window._connKnown=known;
+window._connCtx={keyed:keyed,host:host,cards:{}};
+cards.forEach(([k,c])=>{window._connCtx.cards[k.id]={k:k,c:c};});
+$('conncards').innerHTML=cards.map(([k,c])=>connCard(k,c,keyed,host)).join('')||'<p class=hint>No connectors available.</p>';
+connRestoreDrafts();
+}
+$('connstat').textContent=cfg.length?(cfg.length+' configured'):'';
+
+clearTimeout(window._connPoll);
+
+const _ck=d.discovered&&d.discovered.mistral?d.discovered.mistral.checked:-1;
+if(_ck!==window._connLastChk){window._connLastChk=_ck;window._connPolls=0;}
+if(d.wsChecking&&(window._connPolls=(window._connPolls||0)+1)<=100)window._connPoll=setTimeout(()=>loadConnectors(true),4000);
+else if(!d.wsChecking)window._connPolls=0;
+
+else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
 }).catch(()=>{});}
 function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p.length)p.push('any');return p;}
 
 var CONN_STOP={'no answer':'Mistral did not answer'},CONN_SUM={};
 function connN(n,w){return n+' '+w+(n===1?'':'s');}
 function connDiscStatus(x,keyed,ck){
-  if(!keyed.mistral)return 'Add a Mistral key on the Models tab to find the connectors it reaches.';
-  const at=x?(x.checked+' of '+x.total+' checked'):'';
-  if(ck&&x)return x.phase==='list'||!x.total?'Reading the connector list.':at;
-  if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key on the Models tab.';
-  if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+(HOSTED?'this Virtual Nimbus':'the device')+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to check again.';
-  if(x&&x.phase!=='idle')return 'Paused at '+at+'. Press Refresh to go on.';
-  if(!x||!x.refreshed)return 'Not checked yet. Press Refresh to look.';
-  return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleString():'before the clock was set')+'.'+(x.cut?' There were more connectors or accounts than '+(HOSTED?'this Virtual Nimbus':'the device')+' keeps, so some are not shown.':'');
+if(!keyed.mistral)return 'Add a Mistral key on the Models tab to find the connectors it reaches.';
+const at=x?(x.checked+' of '+x.total+' checked'):'';
+if(ck&&x)return x.phase==='list'||!x.total?'Reading the connector list.':at;
+if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key on the Models tab.';
+if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+(HOSTED?'this Virtual Nimbus':'the device')+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to check again.';
+if(x&&x.phase!=='idle')return 'Paused at '+at+'. Press Refresh to go on.';
+if(!x||!x.refreshed)return 'Not checked yet. Press Refresh to look.';
+return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleString():'before the clock was set')+'.'+(x.cut?' There were more connectors or accounts than '+(HOSTED?'this Virtual Nimbus':'the device')+' keeps, so some are not shown.':'');
 }
 function connB(t,c){return '<span class="badge '+(c||'ext')+'">'+connEsc(t)+'</span>';}
-// Lane E2-C2: the Check button (one read-only tool that needs no input; never by itself), what a tool error asks
-// for, each connector's tools with the ones that change data marked, and the owner's switch for answers going to
-// a model on another provider.
+
 function connCanCheck(c){return !c.marksRead||(c.marks||[]).some(t=>t.noArgs);}
 function connAcct(a,c){
-  const busy=!!a.checking;   // the device says its Check is queued or running
-  return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>'+(a.handle?'<span class=hint>'+connEsc(a.handle)+'</span>':'')
-    +connB(a.scope)+(a.default?connB('default'):'')+connB(busy?'checking':a.state,a.state==='answers'&&!busy?' ':'un')
-    +(connCanCheck(c)?'<button type=button class=small data-c="'+connEsc(c.name)+'" data-a="'+connEsc(a.cred)+'" onclick="connCheck(this)"'+(busy?' disabled':'')+'>Check</button>':'')+'</div>'
-    +(a.state==='tool error'?'<div class=hint style="margin-left:12px">'+(a.note?connEsc(a.note)+' ':'')+'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.</div>':'');
+
+const busy=!!a.checking;
+return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>'+(a.handle?'<span class=hint>'+connEsc(a.handle)+'</span>':'')
++connB(a.scope)+(a.default?connB('default'):'')+connB(busy?'checking':a.state,a.state==='answers'&&!busy?' ':'un')
++(connCanCheck(c)?'<button type=button class=small data-c="'+connEsc(c.name)+'" data-a="'+connEsc(a.cred)+'" onclick="connCheck(this)"'+(busy?' disabled':'')+'>Check</button>':'')+'</div>'
++(a.state==='tool error'?'<div class=hint style="margin-left:12px">'+(a.note?connEsc(a.note)+' ':'')+'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.</div>':'')
++(a.unfinished&&!busy?'<div class=hint style="margin-left:12px">The last check got no whole answer in 30 s.</div>':'');
 }
 function connTools(c){
-  if(!c.marksRead)return '';
-  const m=c.marks||[],dev=HOSTED?'this Virtual Nimbus':'the device',chg=Math.max(0,(c.tools|0)-(c.readOnly|0));
-  const why=connCanCheck(c)?'':(c.marksFull?' '+(HOSTED?'This Virtual Nimbus':'The device')+' keeps no more tool lists, so its accounts cannot be checked here.':' None of its read-only tools works without input, so its accounts cannot be checked here.');
-  return '<div class=hint style="margin:2px 0 2px 12px">'+(m.length?'Read-only tools: '+m.map(t=>connEsc(t.name)).join(', ')+(c.marksCut?', and more not kept':'')+'.':'No read-only tools kept.')
-    +(chg?' '+chg+(chg===1?' more changes data and is':' more change data and are')+' not used by '+dev+' yet.':'')+why+'</div>';
+if(!c.marksRead)return '';
+const m=c.marks||[],dev=HOSTED?'this Virtual Nimbus':'the device',chg=Math.max(0,(c.tools|0)-(c.readOnly|0));
+const why=connCanCheck(c)?'':(c.marksFull?' '+(HOSTED?'This Virtual Nimbus':'The device')+' keeps no more tool lists, so its accounts cannot be checked here.':' None of its read-only tools works without input, so its accounts cannot be checked here.');
+return '<div class=hint style="margin:2px 0 2px 12px">'+(m.length?'Read-only tools: '+m.map(t=>connEsc(t.name)).join(', ')+(c.marksCut?', and more not kept':'')+'.':'No read-only tools kept.')
++(chg?' '+chg+(chg===1?' more changes data and is':' more change data and are')+' not used by '+dev+' yet.':'')+why+'</div>';
 }
 function connShareBox(x,keyed,d){
-  const el=$('connshare');if(!el)return;
-  if(!keyed.mistral||!x){el.innerHTML='';return;}
-  const now=d.headNow||'',lbl=PROVLBL[now]||now||'not set';
-  el.innerHTML='<label class=pr style="text-transform:none;letter-spacing:normal;font-weight:400"><input type=checkbox id=connShareBox'+(x.share?' checked':'')+' onchange="connShare(this.checked)"> <span>Let answers from Mistral connectors go to the assistant\'s model when it runs on another provider</span></label>'
-    +'<p class=hint>The assistant\'s model runs on '+connEsc(lbl)+' now. '+(now==='mistral'?'Mistral connectors need no switch while it does.':(x.share?'Answers from Mistral connectors go to it.':'It cannot read through Mistral connectors while this is off.'))+'</p>'
-    +'<p class=hint>What the assistant writes about these answers stays in the conversation, and any model it runs on later reads it.</p>';
+const el=$('connshare');if(!el)return;
+if(!keyed.mistral||!x){el.innerHTML='';return;}
+const now=d.headNow||'',lbl=PROVLBL[now]||now||'not set';
+el.innerHTML='<label class=pr style="text-transform:none;letter-spacing:normal;font-weight:400"><input type=checkbox id=connShareBox'+(x.share?' checked':'')+' onchange="connShare(this.checked)"> <span>Let answers from Mistral connectors go to the assistant\'s model when it runs on another provider</span></label>'
++'<p class=hint>The assistant\'s model runs on '+connEsc(lbl)+' now. '+(now==='mistral'?'Mistral connectors need no switch while it does.':(x.share?'Answers from Mistral connectors go to it.':'It cannot read through Mistral connectors while this is off.'))+'</p>'
++'<p class=hint>What the assistant writes about these answers stays in the conversation, and any model it runs on later reads it.</p>';
 }
 function connShare(on){
-  fetch('/api/connectors/share',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({on:on?'1':'0'}).toString()})
-    .then(r=>{if(!r.ok)throw 0;toast(on?'Switch turned on':'Switch turned off');setTimeout(loadConnectors,1500);}).catch(failToast);
+connPost('/api/connectors/share',{on:on?'1':'0'})
+.then(r=>{if(!r.ok)throw 0;toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);}).catch(failToast);
 }
 function connCheck(b){
-  const c=b.dataset.c,a=b.dataset.a;
-  fetch('/api/connectors/account',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({connector:c,cred:a}).toString()})
-    .then(r=>{if(!r.ok)throw 0;toast('Checking account');b.disabled=true;window._connPolls=0;setTimeout(loadConnectors,1500);}).catch(failToast);
+const c=b.dataset.c,a=b.dataset.a;
+connPost('/api/connectors/account',{connector:c,cred:a})
+.then(r=>{if(!r.ok)throw 0;toast('Checking account');b.disabled=true;connRe(1500);}).catch(failToast);
 }
 function connDisc(d){
-  const el=$('conndisc'),sec=$('conndiscsec');if(!el)return;
-  if(sec)sec.style.display=d.discovered?'':'none';   // an engine-1 device finds none: no section
-  if(!d.discovered)return;
-  const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{},ck=!!d.wsChecking,cs=(x&&x.connectors)||[],hand={};
-  $('connstore').textContent='A connector\'s results become part of the conversation: they are stored with it '+(HOSTED?'on this Virtual Nimbus':'on the SD card, or in the device\'s own storage without one')+', and leave with /clear. They are not written to the '+(HOSTED?'log.':'device log.');
-  $('conndiscst').textContent=connDiscStatus(x,keyed,ck);
-  connShareBox(x,keyed,d);   // lane E2-C2
-  $('connRefresh').disabled=!keyed.mistral||ck;
-  const off=cs.filter(c=>!c.accounts.length).map(c=>connEsc(c.title||c.name));
-  el.innerHTML=cs.filter(c=>c.accounts.length).map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap"><b>'+connEsc(c.title||c.name)+'</b>'+connB('mistral')+'<span class=hint>'
-    +(c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join('')+'</div>').join('')
-    +(off.length?'<p class=hint>Also offered, no account connected: '+off.join(', ')+'.</p>':'');
-  (d.configured||[]).forEach(c=>{if(c.type!=='code_interpreter'&&c.name!=='code_interpreter')hand[c.prov]=(hand[c.prov]||0)+1;});
-  CONN_SUM={hand:hand,m:x&&x.total?connN(x.connected,'connector')+', '+connN(x.accounts,'account')+(ck?' (checking)':''):''};
-  Object.keys(PROVLBL).forEach(connSumLine);
+const el=$('conndisc'),sec=$('conndiscsec');if(!el)return;
+
+if(sec)sec.style.display=d.discovered?'':'none';
+if(!d.discovered)return;
+const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{},ck=!!d.wsChecking,cs=(x&&x.connectors)||[],hand={};
+$('connstore').textContent='A connector\'s results are stored with the conversation '+(HOSTED?'on this Virtual Nimbus.':'on the SD card (without one, in the device\'s own storage, where the oldest closed conversations leave first when it fills). Erase Storage deletes them.')+' /clear starts a new conversation and keeps the earlier one, where the assistant can still look them up as the switch allows. They are not written to the '+(HOSTED?'log.':'device log.');
+$('conndiscst').textContent=connDiscStatus(x,keyed,ck);
+
+connShareBox(x,keyed,d);
+$('connRefresh').disabled=!keyed.mistral||ck;
+
+const ttl=c=>c.title||c.name,lc=v=>v.toLowerCase(),seen={},off=[],R=window._connReached={},on=cs.filter(c=>c.accounts.length);
+on.forEach(c=>{seen[lc(ttl(c))]=1;R[lc(c.name)]=1;});
+cs.forEach(c=>{const t=ttl(c),l=lc(t);if(!c.accounts.length&&!seen[l]){seen[l]=1;off.push(connEsc(t));}});
+el.innerHTML=on.map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap"><b>'+connEsc(ttl(c))+'</b>'+connB('mistral')+'<span class=hint>'
++(c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join('')+'</div>').join('')
++(off.length?'<p class=hint>Also offered, no account connected: '+off.join(', ')+'.</p>':'');
+(d.configured||[]).forEach(c=>{if(c.type!=='code_interpreter'&&c.name!=='code_interpreter')hand[c.prov]=(hand[c.prov]||0)+1;});
+CONN_SUM={hand:hand,m:x&&x.total?connN(x.connected,'connector')+', '+connN(x.accounts,'account')+(ck?' (checking)':''):''};
+Object.keys(PROVLBL).forEach(connSumLine);
 }
 function connSumLine(p){
-  const el=$('conn_'+p),n=(CONN_SUM.hand||{})[p],t=[];if(!el)return;
-  if(p==='mistral'&&CONN_SUM.m)t.push(CONN_SUM.m);
-  if(n)t.push(connN(n,'connector')+' set up by hand');
-  el.textContent=t.length?'Connectors: '+t.join('; '):'';
+const el=$('conn_'+p),n=(CONN_SUM.hand||{})[p],t=[];if(!el)return;
+if(p==='mistral'&&CONN_SUM.m)t.push(CONN_SUM.m);
+if(n)t.push(connN(n,'connector')+' set up by hand');
+el.textContent=t.length?'Connectors: '+t.join('; '):'';
 }
 function connRefresh(){
-  fetch('/api/connectors/check',{method:'POST'}).then(r=>{if(!r.ok)throw 0;toast('Refreshing connectors');window._connPolls=0;setTimeout(loadConnectors,1500);}).catch(failToast);
+fetch('/api/connectors/check',{method:'POST'}).then(r=>{if(!r.ok)throw 0;toast('Refreshing connectors');connRe(1500);}).catch(failToast);
 }
 
 function connWarn(n,adv){const w=$('connwarn');if(!w)return;
-  w.textContent=n>adv?(n+' Mistral connectors and built-ins are on. Mistral answers slowly with more than '+adv+' at once, so turn off the ones you don\'t use.'):'';
-  w.style.display=n>adv?'block':'none';}
+w.textContent=n>adv?(n+' Mistral connectors and built-ins are on. Mistral answers slowly with more than '+adv+' at once, so turn off the ones you don\'t use.'):'';
+w.style.display=n>adv?'block':'none';}
 
 var CONN_MISS={memory:'the device was low on memory',busy:'the assistant was busy',network:'the connection was busy',noanswer:'Mistral did not answer'};
 function connWsLine(k,c){
-  if(!c||c.prov!=='mistral'||c.kind!=='connector'||!(c.en==1||c.en===true))return '';
-  if(c.ws!=='unchecked'&&c.ws!=='unlisted')return '';
-  const ws=window._connWs||{},why=CONN_MISS[ws.miss];
-  let t=c.ws==='unlisted'?('Your Mistral workspace does not offer '+(k.name||c.name)+' yet. Connect it in Mistral Studio, then press Check Now.')
-                        :('Not checked yet.'+(why?(' The last check did not finish: '+why+'.'):''));
-  if(ws.recheck!=null)t+=' Next automatic check in '+Math.max(1,Math.round(ws.recheck/60))+' min.';
-  return connEsc(t)+' <button type=button onclick="connCheckNow(\''+connEsc(k.id)+'\')">Check Now</button>';
+if(!c||c.prov!=='mistral'||c.kind!=='connector'||!(c.en==1||c.en===true))return '';
+if(c.ws!=='unchecked'&&c.ws!=='unlisted')return '';
+const ws=window._connWs||{},why=CONN_MISS[ws.miss];
+let t=c.ws==='unlisted'?('Your Mistral workspace does not offer '+(k.name||c.name)+' yet. Connect it in Mistral Studio, then press Check Now.')
+:('Not checked yet.'+(why?(' The last check did not finish: '+why+'.'):''));
+if(ws.recheck!=null)t+=' Next automatic check in '+Math.max(1,Math.round(ws.recheck/60))+' min.';
+return connEsc(t)+' <button type=button onclick="connCheckNow(\''+connEsc(k.id)+'\')">Check Now</button>';
 }
 function connCheckNow(id){
-  const el=$('cc_'+id+'_ws');
-  fetch('/api/connectors/check',{method:'POST'}).then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j}))).then(x=>{
-    if(x.s===409){if(el)el.textContent=x.j.message||'Add your Mistral key first.';return;}
-    if(x.s!==200){failToast();return;}
-    toast(x.j.queued?'Checking workspace':'Already confirmed');window._connPolls=0;loadConnectors();
-  }).catch(failToast);
+const el=$('cc_'+id+'_ws');
+fetch('/api/connectors/check',{method:'POST'}).then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j}))).then(x=>{
+if(x.s===409){if(el)el.textContent=x.j.message||'Add your Mistral key first.';return;}
+if(x.s!==200){failToast();return;}
+toast(x.j.queued?'Checking workspace':'Already confirmed');connRe();
+}).catch(failToast);
 }
 
 function connStatus(k,c,keyed,host){
-  const set=!!c,en=set&&(c.en==1||c.en===true);
-  if(!set)return '<span class="badge vfy unk">not set</span>';
-  if(!en)return '<span class="badge vfy unk">off</span>';
-  const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
-  return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
+const set=!!c,en=set&&(c.en==1||c.en===true);
+if(!set)return '<span class="badge vfy unk">not set</span>';
+if(!en)return '<span class="badge vfy unk">off</span>';
+const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
+return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
 function connCard(k,c,keyed,host,provPick){
-  const set=!!c,en=set&&(c.en==1||c.en===true);
-  const provs=connProvs(k);
-  const curProv=provPick||(set?c.prov:provs[0]);
-  const id=k.id,kind=connKindFor(curProv,k);
-  const badges=provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
-  const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
-  let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
-  h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
-  h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://ristllin.github.io/Nimbus/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
-  h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
+const set=!!c,en=set&&(c.en==1||c.en===true);
+const provs=connProvs(k);
+const curProv=provPick||(set?c.prov:provs[0]);
+const id=k.id,kind=connKindFor(curProv,k);
+const badges=provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
+const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
+let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
+h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
+if(c&&c.prov==='mistral'&&(window._connReached||{})[String(c.name).toLowerCase()])h+='<p class=hint style="margin:4px 0">Already reached through your Mistral key above.</p>';
+h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://ristllin.github.io/Nimbus/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
+h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
 
-  if(curProv==='mistral'&&kind!=='mcp'){
-    h+='<p class=hint style="margin:6px 0;color:var(--amber)">'+(kind==='builtin'
-      ?'This runs inside Mistral with your Mistral key. There is nothing to paste here.'
-      :'This runs on Mistral. Authorize '+connEsc(k.name)+' in Mistral\'s console (Studio &rsaquo; Connectors), then enable it here with Mistral as the provider: it is referenced by name, so there is nothing to paste.')+'</p>';
-  }
+if(curProv==='mistral'&&kind!=='mcp'){
+h+='<p class=hint style="margin:6px 0;color:var(--amber)">'+(kind==='builtin'
+?'This runs inside Mistral with your Mistral key. There is nothing to paste here.'
+:'This runs on Mistral. Authorize '+connEsc(k.name)+' in Mistral\'s console (Studio &rsaquo; Connectors), then enable it here with Mistral as the provider: it is referenced by name, so there is nothing to paste.')+'</p>';
+}
 
-  const showUrl=kind==='mcp',showCid=kind==='connector',showTok=kind==='mcp';
-  h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" placeholder="MCP server URL (e.g. https://api.githubcopilot.com/mcp/)" value="'+connEsc(set?(c.url||''):'')+'"></div>';
-  h+='<div class=row id="cc_'+id+'_cidrow" style="margin-top:6px;display:'+(showCid?'flex':'none')+'"><input id="cc_'+id+'_cid" placeholder="Connector name or ID" value="'+connEsc(set&&c.cid?c.cid:connCidDefault(curProv,k))+'"></div>';
-  const ph=(set&&c.hasTok)?'•••• saved - leave blank to keep':(k.cred||'Credential / token');
-  h+='<div class=row id="cc_'+id+'_tokrow" style="margin-top:6px;display:'+(showTok?'flex':'none')+'"><input id="cc_'+id+'_tok" type=password placeholder="'+connEsc(ph)+'"></div>';
+const showUrl=kind==='mcp',showCid=kind==='connector',showTok=kind==='mcp';
+h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" placeholder="MCP server URL (e.g. https://api.githubcopilot.com/mcp/)" value="'+connEsc(set?(c.url||''):'')+'"></div>';
+h+='<div class=row id="cc_'+id+'_cidrow" style="margin-top:6px;display:'+(showCid?'flex':'none')+'"><input id="cc_'+id+'_cid" placeholder="Connector name or ID" value="'+connEsc(set&&c.cid?c.cid:connCidDefault(curProv,k))+'"></div>';
+const ph=(set&&c.hasTok)?'•••• saved - leave blank to keep':(k.cred||'Credential / token');
+h+='<div class=row id="cc_'+id+'_tokrow" style="margin-top:6px;display:'+(showTok?'flex':'none')+'"><input id="cc_'+id+'_tok" type=password placeholder="'+connEsc(ph)+'"></div>';
 
-  if(showTok&&set&&c.url){
-    h+='<div class=row id="cc_'+id+'_oauthrow" style="margin-top:6px;align-items:center;gap:8px">';
-    h+='<button type=button onclick="mcpOauthStart(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\')">Sign in</button>';
-    h+='<span class=hint>For a hosted server that signs in through your browser.</span></div>';
-    h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
-  }
+if(showTok&&set&&c.url){
+h+='<div class=row id="cc_'+id+'_oauthrow" style="margin-top:6px;align-items:center;gap:8px">';
+h+='<button type=button onclick="mcpOauthStart(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\')">Sign in</button>';
+h+='<span class=hint>For a hosted server that signs in through your browser.</span></div>';
+h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
+}
 
-  if(set&&(c.dev==1||c.dev===true)){
-    const appr=(c.appr==1||c.appr===true);
-    h+='<div class=row style="margin-top:6px;align-items:center;gap:8px">';
-    h+= appr
-      ? '<span class="badge vfy ok">approved</span><button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Revoke</button>'
-      : '<span class="badge" style="background:var(--amber-soft);color:var(--amber)">pending approval</span>'+
-        '<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',1)">Approve</button> '+
-        '<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Deny</button>';
-    h+='</div><div class=hint id="cc_'+id+'_apprmsg"></div>';
-  }
-  h+='<div class=row style="margin-top:6px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
-  h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';
-  if(set)h+='<button type=button onclick="delConn(\''+connEsc(c.name)+'\')">Remove</button>';
-  h+='</div>';
-  return '<div class=tile id="cc_'+connEsc(id)+'_tile" style="margin:8px 0" oninput="connDraftNote(\''+connEsc(id)+'\')" onchange="connDraftNote(\''+connEsc(id)+'\')">'+h+'</div>';
+if(set&&(c.dev==1||c.dev===true)){
+const appr=(c.appr==1||c.appr===true);
+h+='<div class=row style="margin-top:6px;align-items:center;gap:8px">';
+h+= appr
+? '<span class="badge vfy ok">approved</span><button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Revoke</button>'
+: '<span class="badge" style="background:var(--amber-soft);color:var(--amber)">pending approval</span>'+
+'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',1)">Approve</button> '+
+'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Deny</button>';
+h+='</div><div class=hint id="cc_'+id+'_apprmsg"></div>';
+}
+h+='<div class=row style="margin-top:6px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
+h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';
+if(set)h+='<button type=button onclick="delConn(\''+connEsc(c.name)+'\')">Remove</button>';
+h+='</div>';
+return '<div class=tile id="cc_'+connEsc(id)+'_tile" style="margin:8px 0" oninput="connDraftNote(\''+connEsc(id)+'\')" onchange="connDraftNote(\''+connEsc(id)+'\')">'+h+'</div>';
 }
 
 window._connDrafts=window._connDrafts||{};
 function connDraftRead(id){const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
-  const en=$('cc_'+id+'_en');return {prov:g('prov'),url:g('url'),cid:g('cid'),tok:g('tok'),en:en?en.checked:false};}
+const en=$('cc_'+id+'_en');return {prov:g('prov'),url:g('url'),cid:g('cid'),tok:g('tok'),en:en?en.checked:false};}
 function connDraftNote(id){window._connDrafts[id]=connDraftRead(id);
-  const st=$('cc_'+id+'_st');if(st)st.innerHTML='<span class="badge vfy unk">not saved</span>';}
+const st=$('cc_'+id+'_st');if(st)st.innerHTML='<span class="badge vfy unk">not saved</span>';}
 function connDraftApply(id,d){const put=(s,v)=>{const e=$('cc_'+id+'_'+s);if(e&&v!=null)e.value=v;};
-  put('url',d.url);put('cid',d.cid);put('tok',d.tok);
-  const en=$('cc_'+id+'_en');if(en)en.checked=!!d.en;
-  const st=$('cc_'+id+'_st');if(st)st.innerHTML='<span class="badge vfy unk">not saved</span>';}
+put('url',d.url);put('cid',d.cid);put('tok',d.tok);
+const en=$('cc_'+id+'_en');if(en)en.checked=!!d.en;
+const st=$('cc_'+id+'_st');if(st)st.innerHTML='<span class="badge vfy unk">not saved</span>';}
 function connRestoreDrafts(){const ctx=window._connCtx||{cards:{}};
-  Object.keys(window._connDrafts).forEach(id=>{const d=window._connDrafts[id],e=ctx.cards[id];
-    if(!e||!$('cc_'+id+'_tile'))return;
-    if(d.prov&&$('cc_'+id+'_prov')&&$('cc_'+id+'_prov').value!==d.prov)connRedraw(id,d.prov);
-    connDraftApply(id,d);});}
+Object.keys(window._connDrafts).forEach(id=>{const d=window._connDrafts[id],e=ctx.cards[id];
+if(!e||!$('cc_'+id+'_tile'))return;
+if(d.prov&&$('cc_'+id+'_prov')&&$('cc_'+id+'_prov').value!==d.prov)connRedraw(id,d.prov);
+connDraftApply(id,d);});}
 
 function connRedraw(id,prov){const ctx=window._connCtx,e=ctx&&ctx.cards[id],tile=$('cc_'+id+'_tile');
-  if(!e||!tile)return false;
-  tile.outerHTML=connCard(e.k,e.c,ctx.keyed,ctx.host,prov);return true;}
+if(!e||!tile)return false;
+tile.outerHTML=connCard(e.k,e.c,ctx.keyed,ctx.host,prov);return true;}
 
 function mcpApprove(name,id,bit){
-  run({status:'cc_'+id+'_apprmsg',pending:(bit?'Approving ':'Denying ')+name+'…',
-    work:()=>fetch('/api/connectors',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-      body:new URLSearchParams({patch:JSON.stringify({name:name,appr:bit})}).toString()})
-      .then(r=>{if(!r.ok)return jok(r);return r;}),
-    ok:()=>{setTimeout(loadConnectors,300);
-      return (bit?'Approved ':'Denied ')+name+'. The device applies this on its next turn.';},
-    error:e=>saveFailText(e,'Couldn\'t update '+name+(e?(' ('+e+')'):'')+' - try again.')});
+run({status:'cc_'+id+'_apprmsg',pending:(bit?'Approving ':'Denying ')+name+'…',
+work:()=>connPost('/api/connectors',{patch:JSON.stringify({name:name,appr:bit})})
+.then(r=>{if(!r.ok)return jok(r);return r;}),
+ok:()=>{setTimeout(loadConnectors,300);
+return (bit?'Approved ':'Denied ')+name+'. The device applies this on its next turn.';},
+error:e=>saveFailText(e,'Couldn\'t update '+name+(e?(' ('+e+')'):'')+' - try again.')});
 }
 
 function mcpOauthStart(name,id){
-  var el=$('cc_'+id+'_oauth');if(el)el.textContent='Starting sign-in…';
-  fetch('/api/connectors/oauth/start',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:new URLSearchParams({name:name}).toString()})
-   .then(r=>r.json()).then(x=>{if(x.error){if(el)el.textContent=x.error;return;}mcpOauthPoll(id);})
-   .catch(()=>{if(el)el.textContent='Could not start sign-in.';});
+var el=$('cc_'+id+'_oauth');if(el)el.textContent='Starting sign-in…';
+connPost('/api/connectors/oauth/start',{name:name})
+.then(r=>r.json()).then(x=>{if(x.error){if(el)el.textContent=x.error;return;}mcpOauthPoll(id);})
+.catch(()=>{if(el)el.textContent='Could not start sign-in.';});
 }
 function mcpOauthPoll(id){
-  var el=$('cc_'+id+'_oauth');if(!el)return;
-  fetch('/api/connectors/oauth/status').then(r=>r.json()).then(s=>{
-    if(!s.active){el.textContent=s.error||'';return;}
-    if(s.phase==='awaiting-consent'&&s.verifyUrl){
-      el.innerHTML='Open this on your phone or laptop to sign in:<br>'+
-        '<a href="'+connEsc(s.verifyUrl)+'" target=_blank>'+connEsc(s.verifyUrl)+'</a>'+
-        (s.userCode?(' (code '+connEsc(s.userCode)+')'):'')+
-        '<br><img alt="sign-in QR" style="width:160px;height:160px" src="/api/qr?data='+encodeURIComponent(s.verifyUrl)+'">';
-      setTimeout(()=>mcpOauthPoll(id),2000);
-    }else if(s.phase==='connected'){el.textContent='Signed in. This connector is ready.';setTimeout(loadConnectors,600);}
-    else if(s.phase==='failed'){el.textContent=s.error||'Sign-in failed.';}
-    else{el.textContent=(s.phase||'working')+'…';setTimeout(()=>mcpOauthPoll(id),1500);}
-  }).catch(()=>{el.textContent='Lost contact during sign-in.';});
+var el=$('cc_'+id+'_oauth');if(!el)return;
+fetch('/api/connectors/oauth/status').then(r=>r.json()).then(s=>{
+if(!s.active){el.textContent=s.error||'';return;}
+if(s.phase==='awaiting-consent'&&s.verifyUrl){
+el.innerHTML='Open this on your phone or laptop to sign in:<br>'+
+'<a href="'+connEsc(s.verifyUrl)+'" target=_blank>'+connEsc(s.verifyUrl)+'</a>'+
+(s.userCode?(' (code '+connEsc(s.userCode)+')'):'')+
+'<br><img alt="sign-in QR" style="width:160px;height:160px" src="/api/qr?data='+encodeURIComponent(s.verifyUrl)+'">';
+setTimeout(()=>mcpOauthPoll(id),2000);
+}else if(s.phase==='connected'){el.textContent='Signed in. This connector is ready.';setTimeout(loadConnectors,600);}
+else if(s.phase==='failed'){el.textContent=s.error||'Sign-in failed.';}
+else{el.textContent=(s.phase||'working')+'…';setTimeout(()=>mcpOauthPoll(id),1500);}
+}).catch(()=>{el.textContent='Lost contact during sign-in.';});
 }
 function connFindKnown(id){return (window._connKnown||[]).find(k=>k.id===id)||{id:id,kind:'mcp',cid:''};}
 function connProvChange(id){
-  const k=connFindKnown(id),prov=$('cc_'+id+'_prov').value,kind=connKindFor(prov,k);
-  const was=connDraftRead(id);
+const k=connFindKnown(id),prov=$('cc_'+id+'_prov').value,kind=connKindFor(prov,k);
+const was=connDraftRead(id);
 
-  if(!connRedraw(id,prov)){
-    const set=(row,on)=>{const e=$('cc_'+id+'_'+row);if(e)e.style.display=on?'flex':'none';};
-    set('urlrow',kind==='mcp');set('cidrow',kind==='connector');set('tokrow',kind==='mcp');}
-  if(!was.cid||was.cid===(k.cid||'')||was.cid===(k.mcid||k.id))was.cid=connCidDefault(prov,k);
-  was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
+if(!connRedraw(id,prov)){
+const set=(row,on)=>{const e=$('cc_'+id+'_'+row);if(e)e.style.display=on?'flex':'none';};
+set('urlrow',kind==='mcp');set('cidrow',kind==='connector');set('tokrow',kind==='mcp');}
+if(!was.cid||was.cid===(k.cid||'')||was.cid===(k.mcid||k.id))was.cid=connCidDefault(prov,k);
+was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
 }
 function saveConnCard(id){
-  const k=connFindKnown(id),prov=$('cc_'+id+'_prov').value,kind=connKindFor(prov,k);
-  const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
-  const patch={name:id,type:id,prov:prov,kind:kind,en:$('cc_'+id+'_en').checked?1:0};
-  if(kind==='mcp')patch.url=g('url');
-  if(kind==='connector')patch.cid=g('cid');
-  if(kind!=='builtin'){const t=g('tok');if(t)patch.tok=t;}
-  fetch('/api/connectors',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({patch:JSON.stringify(patch)}).toString()})
-   .then(jok).then(x=>{toast(x.ok?'Saved':'Rejected');if(x.ok)delete window._connDrafts[id];window._connPolls=0;loadConnectors();}).catch(failToast);
+const k=connFindKnown(id),prov=$('cc_'+id+'_prov').value,kind=connKindFor(prov,k);
+const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
+const patch={name:id,type:id,prov:prov,kind:kind,en:$('cc_'+id+'_en').checked?1:0};
+if(kind==='mcp')patch.url=g('url');
+if(kind==='connector')patch.cid=g('cid');
+if(kind!=='builtin'){const t=g('tok');if(t)patch.tok=t;}
+connPost('/api/connectors',{patch:JSON.stringify(patch)})
+.then(jok).then(x=>{toast(x.ok?'Saved':'Rejected');if(x.ok)delete window._connDrafts[id];connRe();}).catch(failToast);
 }
 function delConn(name){uiConfirm('Remove the '+name+' connector?',{ok:'Remove Connector',danger:true}).then(ok=>{ if(!ok)return;
-  fetch('/api/connectors',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({del:name}).toString()})
-   .then(jok).then(x=>{toast('Removed');delete window._connDrafts[name];window._connPolls=0;loadConnectors();}).catch(failToast);});
+connPost('/api/connectors',{del:name})
+.then(jok).then(x=>{toast('Removed');delete window._connDrafts[name];connRe();}).catch(failToast);});
 }
 function saveConnectors(){
-  const v=$('connBlob').value.trim(); if(!v){toast('Paste a JSON array first');return;}
-  try{const p=JSON.parse(v); if(!Array.isArray(p))throw 0;}catch(e){toast('Not a JSON array');return;}
-  fetch('/api/connectors',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:new URLSearchParams({blob:v}).toString()})
-   .then(jok).then(d=>{toast(d.ok?'Connectors saved':'Rejected');$('connBlob').value='';window._connPolls=0;loadConnectors();})
-   .catch(failToast);
+const v=$('connBlob').value.trim(); if(!v){toast('Paste a JSON array first');return;}
+try{const p=JSON.parse(v); if(!Array.isArray(p))throw 0;}catch(e){toast('Not a JSON array');return;}
+connPost('/api/connectors',{blob:v})
+.then(jok).then(d=>{toast(d.ok?'Connectors saved':'Rejected');$('connBlob').value='';connRe();})
+.catch(failToast);
 }
 function orchApply(body){
 

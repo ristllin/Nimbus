@@ -2248,3 +2248,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-C6
 - prd: section 4 (the connector line), the lane brief's item 4 (the owner's order: the head knows all the access it has), AGENTS.md rule 9 (facts, no orders)
 - why: the line gave each account's label only, while connector_call takes the account's own name (its credential name, or the name shown for it); a head had to call connector_tools to learn it. Each account now reads "label" = name, or the name alone when the label is that name or a slug of it, and kConnFound says so. The line's bound rises from 600 B to 1,664 B of entries (8 connectors with 3 accounts each at 27-character labels and names take 1,616 B; 600 held 2 of them), with the true count of the rest past it; the bytes grow only when the registry holds that much. Test: test_plain_connectors test_c6_the_line_holds_the_owners_size.
+
+### PC-0585: a connector call's answer says how many entries its structured content holds (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 11734 -> 11770
+- sha8: 938bbbe3 -> 4b828fee
+- lane: E2-C6
+- prd: section 4 (tool results), the lane brief's item 6 (ruling 165: built only inside the image floor), ruling 158 (tool results to 12,032 B), AGENTS.md rule 9 (facts, no orders)
+- why: on the board (12 Dec) a Mistral Large head asked how many labels a call returned answered 80 where the answer held 73 entries. When the provider's metadata.mcp_meta.structuredContent is one JSON array, or an object whose only member is an array, connector_call's answer now starts with "<n> entries in its structured content." before the fenced text; decided by the answer's structure only, never by a tool's or a field's name, and absent for a tool error or any other shape. Test: test_plain_connectors test_c6_a_call_says_how_many_entries_its_structured_content_holds.

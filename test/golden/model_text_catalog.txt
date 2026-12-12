@@ -4,7 +4,7 @@
 # class core bytes=3082 ceiling=3104 entries=64 sha8=b6ccc8a8
 # class device_notes bytes=2293 ceiling=2336 entries=89 sha8=ee0bbc3a
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=11734 ceiling=12032 entries=740 sha8=938bbbe3
+# class tool_results bytes=11770 ceiling=12032 entries=741 sha8=4b828fee
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12580 ceiling=13312 entries=142 sha8=f397f6e8
@@ -804,6 +804,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c3c757a2	17	"; not
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	81346646	30	"no answer in 20 s, not retried"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	bbca0c34	31	"tool error (account state set):"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	9b89c533	51	" B left out; paging or narrower arguments reach it]"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	6631212c	36	" entries in its structured content.\n"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	62259dbb	12	"[not shown: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d3c54074	25	"accounts (label = name): "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	869146b3	35	"tools (ro: runs; changes: not run):"

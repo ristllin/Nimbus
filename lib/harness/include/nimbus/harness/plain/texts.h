@@ -639,6 +639,9 @@ inline constexpr char kConnNoRetry[] = "; not tried again";
 inline constexpr char kConnTimeout[] = "no answer in 20 s, not retried";
 inline constexpr char kConnToolError[] = "tool error (account state set):";
 inline constexpr char kConnLeft[] = " B left out; paging or narrower arguments reach it]";
+// Lane E2-C6 (PC-0585): before a call's fenced answer when its structured content is one array, or an object whose
+// one member is an array (by structure only): the number of entries first.
+inline constexpr char kConnEntries[] = " entries in its structured content.\n";
 inline constexpr char kConnHidden[] = "[not shown: ";
 inline constexpr char kConnAccounts[] = "accounts (label = name): ";
 inline constexpr char kConnTools[] = "tools (ro: runs; changes: not run):";

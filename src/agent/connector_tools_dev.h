@@ -1,4 +1,6 @@
 #pragma once
+#include <WiFiClientSecure.h>
+
 #include <string>
 
 #include "nimbus/harness/plain/connectors.h"
@@ -30,5 +32,12 @@ agent::plain::ConnectorFacts facts();
 bool share(const std::string& connectorProvider);
 // Lane E2-Z72's pace (the binding's EngineDeps::pace): the call yields with it.
 void usePace(nimbus::orch::tx::PaceFn pace);
+
+// Lane E2-C6: the one request writer of the connector call and the discovery request (provider_verify.cpp) on an
+// open connection to api.mistral.ai (HTTP/1.0, Connection: close, a JSON body when there is one), and the one read
+// (>0 bytes, 0 nothing yet, -1 closed and drained).
+void sendRequest(WiFiClientSecure& client, const String& key, const std::string& method, const std::string& path,
+                 const std::string& body);
+int readSome(WiFiClientSecure& client, char* dst, size_t want);
 
 }  // namespace agent::connectortools

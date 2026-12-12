@@ -80,25 +80,32 @@ plain::ConnectorToolDeps deps(DevIo& io) {
     if (!connectHost(client, MISTRAL_HOST, 443, (int32_t)left)) return plain::ConnectorOpen::NoConnect;
     io.client.setConnectionTimeout(kReadWaitMs);   // each read of the answer waits at most this: paced between
     io.open = true;
-    String req = String(method.c_str()) + " " + path.c_str() + " HTTP/1.0\r\nHost: " MISTRAL_HOST
-                 "\r\nAuthorization: Bearer " + store::mistralKey() +
-                 "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Nimbus\r\nConnection: close\r\n";
-    if (!body.empty()) req += String("Content-Type: application/json\r\nContent-Length: ") + String((unsigned)body.size()) + "\r\n";
-    req += "\r\n";
-    io.client.print(req);
-    if (!body.empty()) io.client.write((const uint8_t*)body.data(), body.size());
+    sendRequest(io.client, store::mistralKey(), method, path, body);
     return plain::ConnectorOpen::Sent;
   };
-  d.io.read = [&io](char* dst, size_t want) -> int {
-    const int r = io.client.read((uint8_t*)dst, want);
-    if (r > 0) return r;
-    return (!io.client.connected() && io.client.available() == 0) ? -1 : 0;
-  };
+  d.io.read = [&io](char* dst, size_t want) -> int { return readSome(io.client, dst, want); };
   d.io.close = [&io] { io.end(); };
   return d;
 }
 
 }  // namespace
+
+void sendRequest(WiFiClientSecure& client, const String& key, const std::string& method, const std::string& path,
+                 const std::string& body) {
+  String req = String(method.c_str()) + " " + path.c_str() + " HTTP/1.0\r\nHost: " MISTRAL_HOST
+               "\r\nAuthorization: Bearer " + key +
+               "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Nimbus\r\nConnection: close\r\n";
+  if (!body.empty()) req += String("Content-Type: application/json\r\nContent-Length: ") + String((unsigned)body.size()) + "\r\n";
+  req += "\r\n";
+  client.print(req);
+  if (!body.empty()) client.write((const uint8_t*)body.data(), body.size());
+}
+
+int readSome(WiFiClientSecure& client, char* dst, size_t want) {
+  const int r = client.read((uint8_t*)dst, want);
+  if (r > 0) return r;
+  return (!client.connected() && client.available() == 0) ? -1 : 0;
+}
 
 void registerTools(orch::ToolRegistry& reg) {
   // Their registry handlers refuse (the two are answered through the turn, never by the LAN or outside a turn).

@@ -1019,7 +1019,7 @@ bool pass(plain::DiscoveryExtras& x, ConnectorRegistry& r, const std::map<std::s
   std::pair<int, std::string> a{503, R"({"detail":"x"})"};
   for (const auto& kv : by)
     if (q.method == "GET" ? kv.first == "GET" : has(q.path, kv.first)) a = kv.second;
-  const size_t n = std::min(a.second.size(), q.maxBytes);
+  const size_t n = q.maxBytes ? std::min(a.second.size(), q.maxBytes) : a.second.size();   // 0: no byte bound
   x.begin();
   for (size_t at = 0; at < n; at += 4096) x.feed(a.second.data() + at, std::min<size_t>(4096, n - at));
   x.finish(a.first, n == a.second.size(), r);
@@ -1068,11 +1068,88 @@ static void test_c6_two_accounts_of_one_connector_each_end_their_own_check() {
     const std::string o = "order " + std::to_string(order);
     TEST_ASSERT_EQUAL_MESSAGE(AccountState::Answers, acct(r, 0).state, o.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(AccountState::ToolError, acct(r, 1).state, o.c_str());
+    TEST_ASSERT_EQUAL_STRING("made-up refusal", acct(r, 1).note.c_str());   // {"detail": "..."}: its one string
     TEST_ASSERT_FALSE_MESSAGE(acct(r, 0).checking || acct(r, 1).checking, o.c_str());
     TEST_ASSERT_FALSE(x.pending());
     TEST_ASSERT_EQUAL_MESSAGE(3, (int)sent.size(), o.c_str());   // tools once, then one call per account
     for (size_t i = 0; i < sent.size(); ++i)
       for (size_t k = i + 1; k < sent.size(); ++k) TEST_ASSERT_TRUE_MESSAGE(sent[i] != sent[k], sent[i].c_str());
+  }
+}
+
+// The coordinator's finding (board, 12 Dec): the calendar's first read-only tool with no REQUIRED argument (an events
+// list with optional ones) answers about 600 KB. The check prefers a read-only tool that takes no parameter at all,
+// by structure; the 600 KB tool, when it is the only one, is read through to its end (its size never decides).
+static void test_c6_the_check_prefers_a_tool_with_no_parameters() {
+  const std::string tools =
+      R"([{"name":"list_events","description":"x","inputSchema":{"type":"object","properties":{"q":{"type":"string"},"max":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":[]},"annotations":{"readOnlyHint":true}},)"
+      R"({"name":"get_event","description":"x","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]},"annotations":{"readOnlyHint":true}},)"
+      R"({"name":"list_calendars","description":"x","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}}])";
+  std::string big = bigCalendarAnswer();
+  big.insert(big.find("\"}],"), std::string(600 * 1024 - big.size(), 'e'));
+  for (bool onlyBig : {false, true}) {
+    ConnectorRegistry r = registry();
+    plain::DiscoveryExtras x;
+    std::vector<std::string> sent;
+    const std::string list = onlyBig ? tools.substr(0, tools.find(",{\"name\":\"get_event\"")) + "]" : tools;
+    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
+    while (pass(x, r, {{"GET", {200, list}}, {"list_events/", {200, big}}, {"list_calendars/", {200, callBody({"two calendars"})}}}, sent)) {}
+    TEST_ASSERT_EQUAL(2, (int)sent.size());
+    TEST_ASSERT_TRUE_MESSAGE(has(sent[1], onlyBig ? "/tools/list_events/call" : "/tools/list_calendars/call"), sent[1].c_str());
+    TEST_ASSERT_EQUAL(AccountState::Answers, acct(r, 0).state);
+    TEST_ASSERT_FALSE(acct(r, 0).unfinished || acct(r, 0).checking);
+  }
+}
+
+// The provider's words on the page: an object with exactly one string member is that string; any other body as it came.
+static void test_c6_a_tool_errors_words_are_the_one_string_of_its_body() {
+  const std::pair<std::string, std::string> cases[] = {
+      {R"({"detail":"Made-up words"})", "Made-up words"},
+      {R"({"detail":"a","code":1})", R"({"detail":"a","code":1})"},
+      {R"({"detail":{"msg":"x"}})", R"({"detail":{"msg":"x"}})"},
+      {"plain words", "plain words"},
+      {R"(["x"])", R"(["x"])"}};
+  for (const auto& k : cases) {
+    ConnectorRegistry r = registry();
+    giveMarks(r);
+    plain::DiscoveryExtras x;
+    std::vector<std::string> sent;
+    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
+    while (pass(x, r, {{"calx_cred_1", {403, k.first}}}, sent)) {}
+    TEST_ASSERT_EQUAL_STRING(k.second.c_str(), acct(r, 0).note.c_str());
+  }
+}
+
+// Item 6: when the structured content is one array, or an object with exactly one member that is an array, the
+// result says its length in one line before the fenced text; decided by structure only (no name is read).
+static void test_c6_a_call_says_how_many_entries_its_structured_content_holds() {
+  auto body = [](const std::string& sc, bool isError = false) {
+    return std::string("{\"content\":[{\"type\":\"text\",\"text\":\"made-up\"}],\"metadata\":{\"mcp_meta\":{\"isError\":") +
+           (isError ? "true" : "false") + ",\"structuredContent\":" + sc + ",\"_meta\":{}}}}";
+  };
+  std::string arr = "[";
+  for (int i = 0; i < 73; ++i) arr += std::string(i ? "," : "") + "{\"id\":\"l" + std::to_string(i) + "\",\"n\":[1,2]}";
+  arr += "]";
+  const std::pair<std::string, std::string> cases[] = {
+      {body("{\"zzz\":" + arr + "}"), "73 entries"},
+      {body(arr), "73 entries"},
+      {body("[1,\"two\",null]"), "3 entries"},
+      {body("{\"a\":[],\"b\":1}"), ""},
+      {body("{\"a\":{\"b\":[1]}}"), ""},
+      {body("{\"a\":\"x\"}"), ""},
+      {body("null"), ""},
+      {body("{\"zzz\":" + arr + "}", true), ""}};
+  for (const auto& k : cases) {
+    Fake f;
+    giveMarks(f.reg);
+    f.answer = http(200, k.first);
+    const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
+    if (k.second.empty()) {
+      TEST_ASSERT_FALSE_MESSAGE(has(o.text, " entries in"), o.text.c_str());
+    } else {
+      TEST_ASSERT_TRUE_MESSAGE(o.text.rfind(k.second + " in", 0) == 0, o.text.substr(0, 80).c_str());
+      TEST_ASSERT_TRUE(has(o.text, agent::kOutsideContentOpen));
+    }
   }
 }
 
@@ -1148,5 +1225,8 @@ int main(int, char**) {
   RUN_TEST(test_r2_a_failed_call_with_words_and_an_image_past_the_cap);
   RUN_TEST(test_c6_two_accounts_of_one_connector_each_end_their_own_check);
   RUN_TEST(test_c6_a_check_without_an_answer_ends_and_says_so);
+  RUN_TEST(test_c6_the_check_prefers_a_tool_with_no_parameters);
+  RUN_TEST(test_c6_a_tool_errors_words_are_the_one_string_of_its_body);
+  RUN_TEST(test_c6_a_call_says_how_many_entries_its_structured_content_holds);
   return UNITY_END();
 }

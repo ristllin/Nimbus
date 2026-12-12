@@ -148,21 +148,27 @@ struct Entries {
   }
 };
 
-// Lowercase letters and digits only: "Work Cal", "work_cal" and "work-cal" are one name.
-std::string folded(const std::string& s) {
-  std::string out;
-  for (char ch : s)
-    if (std::isalnum((unsigned char)ch)) out += (char)std::tolower((unsigned char)ch);
-  return out;
+// The same name but for case and the characters between letters and digits ("Work Cal", "work_cal", "work-cal").
+bool sameName(const std::string& a, const std::string& b) {
+  size_t i = 0, j = 0;
+  for (;;) {
+    while (i < a.size() && !std::isalnum((unsigned char)a[i])) ++i;
+    while (j < b.size() && !std::isalnum((unsigned char)b[j])) ++j;
+    if (i == a.size() || j == b.size()) return i == a.size() && j == b.size();
+    if (std::tolower((unsigned char)a[i++]) != std::tolower((unsigned char)b[j++])) return false;
+  }
 }
 
 // Lane E2-C6: each account as "label" = the name the call takes, or that name alone when the two are one.
 std::string foundEntry(const FoundConnector& c) {
   std::string e = safeName(c.name) + " (";
-  for (size_t i = 0; i < c.labels.size(); ++i) {
-    const std::string& n = i < c.names.size() ? c.names[i] : std::string();
-    const bool one = n.empty() || folded(c.labels[i]) == folded(n);
-    e += (i ? ", \"" : "\"") + (one && !n.empty() ? n : c.labels[i]) + "\"" + (one ? "" : " = " + n);
+  for (size_t i = 0; i < c.labels.size(); ++i) {   // connectorFacts gives each label its name
+    const std::string& n = c.names[i];
+    const bool one = n.empty() || sameName(c.labels[i], n);
+    e += i ? ", \"" : "\"";
+    e += one && !n.empty() ? n : c.labels[i];
+    e += '"';
+    if (!one) e += " = " + n;
   }
   return e + ")";
 }
@@ -334,8 +340,25 @@ struct CallReader : JsonScan::Sink {
   size_t peak = 0;
   bool isError = false;
   bool sawContent = false;
+  // Lane E2-C6: metadata.mcp_meta.structuredContent's shape: its members (or elements), how many are arrays, the
+  // last array's length, the one being counted; kind 1 an array, 2 an object.
+  int scKind = 0;
+  size_t scTop = 0, scArrays = 0, scLen = 0, scCur = 0;
 
   static bool inItem(const JsonScan& s) { return keyOf(s, 1) == "content" && arrayAt(s, 1); }
+  static bool inStructured(const JsonScan& s) {
+    return keyOf(s, 1) == "metadata" && keyOf(s, 2) == "mcp_meta" && keyOf(s, 3) == "structuredContent";
+  }
+  // One value or container inside the structured content ends at `d` (the depth around it, itself included).
+  void structuredEnds(const JsonScan& s, int d) {
+    if (d == 4) ++scTop;
+    else if (d == 5 && arrayAt(s, 4)) ++scCur;
+  }
+  // The entries the structured content holds when it is one array or an object whose one member is an array; -1 not.
+  long entries() const {
+    if (scKind == 1) return (long)scTop;
+    return scKind == 2 && scTop == 1 && scArrays == 1 ? (long)scLen : -1;
+  }
   bool streams(const JsonScan& s, const std::string& key) override {
     if (!inItem(s)) return false;
     if (s.depth() == 3) return key == "text" || key == "data";
@@ -355,6 +378,17 @@ struct CallReader : JsonScan::Sink {
     if (s.depth() == 3 && inItem(s) && key == "type" && isStr) type = clipUtf8(t, 24);
     if (s.depth() == 3 && keyOf(s, 1) == "metadata" && keyOf(s, 2) == "mcp_meta" && key == "isError")
       isError = !isStr && t == "true";
+    if (s.depth() >= 4 && inStructured(s)) structuredEnds(s, s.depth());
+  }
+  void closeStructured(const JsonScan& s) {
+    const int d = s.depth();   // the closing container is frame(d - 1)
+    if (d == 4) scKind = arrayAt(s, 3) ? 1 : 2;
+    if (d == 5 && arrayAt(s, 4)) {
+      ++scArrays;
+      scLen = scCur;
+      scCur = 0;
+    }
+    if (d >= 5) structuredEnds(s, d - 1);
   }
   void add(const std::string& piece, size_t pieceBytes) {
     const size_t sep = shown.empty() ? 0 : 1;
@@ -370,6 +404,7 @@ struct CallReader : JsonScan::Sink {
     }
   }
   void onClose(const JsonScan& s) override {
+    if (s.depth() >= 4 && inStructured(s)) closeStructured(s);
     if (s.depth() == 2 && arrayAt(s, 1) && keyOf(s, 1) == "content") sawContent = true;
     if (!(s.depth() == 3 && inItem(s) && !arrayAt(s, 2))) return;
     if (!curBytes && type != "text") {
@@ -500,14 +535,12 @@ struct DiscoveryExtras::Readers {
 };
 
 namespace {
-// The checking flag the page reads (ruling 158 B6): set while an account's Check is queued or running.
-void markChecking(orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred, bool on) {
+// The checking flag the page reads (ruling 158 B6): set while an account's Check is queued or running; a new press
+// clears the last one's "did not finish" (lane E2-C6).
+void markChecking(orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred) {
   if (orch::DiscoveredConnector* c = r.find(connector))
     for (auto& a : c->accounts)
-      if (a.cred == cred) {
-        a.checking = on;
-        if (on) a.unfinished = false;
-      }
+      if (a.cred == cred) a.checking = true, a.unfinished = false;
 }
 }  // namespace
 
@@ -517,7 +550,7 @@ bool DiscoveryExtras::askCheck(orch::ConnectorRegistry& r, const std::string& co
   if (c && c->active)
     for (const auto& a : c->accounts) known = known || a.cred == cred;
   if (!known) return false;
-  markChecking(r, connector, cred, true);   // and a new press clears the last one's "did not finish"
+  markChecking(r, connector, cred);
   for (const Ask& a : checks_)
     if (a.connector == connector && a.cred == cred) return true;
   if (checks_.size() < 8) checks_.push_back({connector, cred});
@@ -525,20 +558,20 @@ bool DiscoveryExtras::askCheck(orch::ConnectorRegistry& r, const std::string& co
 }
 
 void DiscoveryExtras::dropCheck(orch::ConnectorRegistry& r) {
-  if (checks_.empty()) return;
-  markChecking(r, checks_.front().connector, checks_.front().cred, false);
-  checks_.erase(checks_.begin());
+  if (!checks_.empty()) endAsk(r, 0, false);
+}
+
+// One ask ends: its account's checking flag clears and `unfinished` says whether it got no answer.
+void DiscoveryExtras::endAsk(orch::ConnectorRegistry& r, size_t i, bool unfinished) {
+  if (orch::DiscoveredConnector* c = r.find(checks_[i].connector))
+    for (auto& a : c->accounts)
+      if (a.cred == checks_[i].cred) a.checking = false, a.unfinished = unfinished;
+  checks_.erase(checks_.begin() + (std::ptrdiff_t)i);
 }
 
 void DiscoveryExtras::endChecks(orch::ConnectorRegistry& r, const std::string& connector, bool unfinished) {
-  for (size_t i = checks_.size(); i-- > 0;) {
-    if (checks_[i].connector != connector) continue;
-    markChecking(r, connector, checks_[i].cred, false);
-    if (orch::DiscoveredConnector* c = r.find(connector))
-      for (auto& a : c->accounts)
-        if (a.cred == checks_[i].cred) a.unfinished = unfinished;
-    checks_.erase(checks_.begin() + (std::ptrdiff_t)i);
-  }
+  for (size_t i = checks_.size(); i-- > 0;)
+    if (checks_[i].connector == connector) endAsk(r, i, unfinished);
 }
 
 bool DiscoveryExtras::checking(const std::string& connector, const std::string& cred) const {
@@ -602,26 +635,55 @@ void DiscoveryExtras::feed(const char* p, size_t n) {
 namespace {
 
 // Each tool's mark from a tools answer: read-only by the provider's mark, "no argument" when nothing is required.
+// Lane E2-C6: a tool that takes no parameter at all comes first (the Check runs the first one it may), then the rest
+// in the provider's order.
 std::vector<orch::ConnectorToolMark> marksOf(const ToolsReader& rd) {
   std::vector<orch::ConnectorToolMark> marks;
-  for (const auto& t : rd.rows) {
-    bool noArgs = t.required.empty();
-    for (const auto& p : t.params) noArgs = noArgs && !p.required;
-    if (t.nameWhole) marks.push_back({t.name, t.readOnly, noArgs});   // a clipped name is never a mark
-  }
+  for (int bare = 1; bare >= 0; --bare)
+    for (const auto& t : rd.rows) {
+      bool noArgs = t.required.empty();
+      for (const auto& p : t.params) noArgs = noArgs && !p.required;
+      const bool none = noArgs && t.params.empty() && !t.paramsCut;
+      if (t.nameWhole && none == (bare == 1)) marks.push_back({t.name, t.readOnly, noArgs});   // a clipped name: none
+    }
   return marks;
 }
 
 bool whole(int status, bool complete, const JsonScan& js) { return scanWhole(status, complete, js); }
 
 // A check's answer: "answers" or "tool error" by the mark; a 401 or 403 is the account's sign-in (12 Dec).
+// Lane E2-C6: the provider's words: a JSON object with exactly one member that is a string is that string (a
+// {"detail": "..."} body), anything else the text as it came; one line, bounded.
+struct OneString : JsonScan::Sink {
+  size_t members = 0;
+  bool str = false, object = false;
+  std::string text;
+  void onValue(const JsonScan& s, const std::string&, const std::string& t, bool isStr, bool clipped) override {
+    if (s.depth() != 1) return;
+    ++members;
+    str = isStr && !clipped;
+    text = t;
+  }
+  void onClose(const JsonScan& s) override {
+    if (s.depth() == 2) ++members, str = false;   // a member that is an object or an array
+    if (s.depth() == 1) object = !s.frame(0).array;
+  }
+};
+std::string providerWords(const std::string& t) {
+  OneString one;
+  JsonScan js(one);
+  js.feed(t.data(), t.size());
+  const bool single = js.done() && !js.failed() && one.object && one.members == 1 && one.str;
+  return orch::regClip(oneLine(single ? one.text : t), orch::kRegMaxNote);
+}
+
 void checkAnswered(orch::DiscoveredAccount& acct, int status, bool ok, const CallReader& call, const std::string& errBody) {
   if (ok) {
     acct.state = call.isError ? orch::AccountState::ToolError : orch::AccountState::Answers;
-    acct.note = call.isError ? orch::regClip(oneLine(call.shown), orch::kRegMaxNote) : std::string();
+    acct.note = call.isError ? providerWords(call.shown) : std::string();
   } else if (status == 401 || status == 403) {
     acct.state = orch::AccountState::ToolError;
-    acct.note = orch::regClip(oneLine(errBody), orch::kRegMaxNote);
+    acct.note = providerWords(errBody);
   }
 }
 
@@ -931,6 +993,9 @@ void ConnectorTools::callTool(const ToolCall& call, const TurnCtx& turn, ToolOut
     return;
   }
   answered(rd.isError, rd.shown, rd.leftOut, conn, cred, out);
+  if (rd.isError || rd.entries() < 0) return;
+  out.text = std::to_string(rd.entries()) + tr::kConnEntries + out.text;   // lane E2-C6 (PC-0585)
+  last_.text = out.text;
 }
 
 // (g) a whole 200: the content items in order, bounded; the tool error by its mark.
