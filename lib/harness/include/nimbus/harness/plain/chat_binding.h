@@ -1215,6 +1215,10 @@ class ChatBinding {
     return e;
   }
 
+  // Lane E2-C2: the connector line's facts, on the owner's own turns only.
+  void connectorFacts(const TurnCtx& t, RequestFacts& f) const {
+    if (d_.connectorFacts && who_.owner && personTrigger(t.trigger)) f.connectors = d_.connectorFacts();
+  }
   Status setup(const TurnCtx& t, TurnSetup& out) {
     out.facts.reg = d_.registry;
     out.facts.admin = who_.owner;
@@ -1224,7 +1228,7 @@ class ChatBinding {
     if (d_.voiceReplies) out.facts.voice = d_.voiceReplies() ? RequestFacts::Voice::On : RequestFacts::Voice::Off;   // G52
     if (d_.toolServersWaiting) out.facts.toolServersWaiting = d_.toolServersWaiting();
     if (d_.connectorsToAdd && who_.owner) out.facts.connectorsToAdd = d_.connectorsToAdd();   // E2-Z32
-    if (d_.connectorFacts && who_.owner && personTrigger(t.trigger)) out.facts.connectors = d_.connectorFacts();   // E2-C2
+    connectorFacts(t, out.facts);   // E2-C2
     skillFacts(t, out.facts);
     if (d_.openQuestions && who_.owner && personTrigger(t.trigger)) out.facts.openQuestions = d_.openQuestions();
     out.photo = d_.photo;

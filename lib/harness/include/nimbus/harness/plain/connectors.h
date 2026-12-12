@@ -2,6 +2,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+
+#include <ArduinoJson.h>
 #include <memory>
 #include <string>
 #include <utility>
@@ -110,6 +112,11 @@ struct ConnectorIo {
   std::function<void()> pace;
 };
 
+// One request to the provider: method, path (with its query) and body ("" none).
+struct ConnectorRequest {
+  std::string method, path, body;
+};
+
 struct ConnectorToolDeps {
   // A copy of the registry now, true only when it belongs to the key stored now (false: none, or another key's).
   std::function<bool(nimbus::orch::ConnectorRegistry& out)> snapshot;
@@ -144,11 +151,32 @@ class ConnectorTools {
   const CallAnswer& last() const { return last_; }
 
  private:
-  void listTools(const ToolCall& call, const TurnCtx& turn, ToolOutput& out);
+  // What one request came to: the status (0 none), whether the answer arrived whole, the deadline passed, and the
+  // rate-limit headers.
+  struct Sent {
+    int status = 0;
+    bool whole = false;
+    bool timedOut = false;
+    HeaderList rate;
+  };
+  void listTools(const ToolCall& call, ToolOutput& out);
   void callTool(const ToolCall& call, const TurnCtx& turn, ToolOutput& out);
-  // One request; true when it was sent and an answer began (status set).
-  bool exchange(const std::string& method, const std::string& path, const std::string& body,
-                const std::function<void(const char*, size_t)>& onBody, int& status, HeaderList& rate, bool& timedOut);
+  // (b) the connector in a registry of the key stored now (`reg` is filled); null with `out` refused.
+  const nimbus::orch::DiscoveredConnector* resolve(const std::string& name, nimbus::orch::ConnectorRegistry& reg,
+                                                   ToolOutput& out);
+  // (c) to (f): the tool's mark, the consent (mayGo: the head is the connector's provider, or the owner's switch
+  // is on), money, the arguments; "" when the call may go (`argJson` set), else the refusal's reason.
+  std::string admitted(const nimbus::orch::DiscoveredConnector& c, const std::string& tool, bool mayGo,
+                       ArduinoJson::JsonVariantConst given, std::string& argJson);
+  // The provider's answer as the head reads it: its shown text (bounded), the bytes left out, or its tool error.
+  void answered(bool isError, const std::string& shown, size_t leftOut, const std::string& conn, const std::string& cred,
+                ToolOutput& out);
+  Sent exchange(const ConnectorRequest& q, const std::function<void(const char*, size_t)>& onBody);
+  void note(const Sent& s, const std::string& line);
+  void setAccount(const std::string& conn, const std::string& cred, nimbus::orch::AccountState st,
+                  const std::string& providerText);
+  void failed(const Sent& s, const std::string& errBody, const std::string& conn, const std::string& cred,
+              ToolOutput& out);
   ConnectorToolDeps d_;
   CallAnswer last_;
 };
@@ -163,9 +191,7 @@ class ConnectorTools {
 //     no arguments. Only the answer's error mark is read (and a refusal's text, bounded): "answers" or "tool error".
 class DiscoveryExtras {
  public:
-  struct Request {
-    std::string method, path, body;
-  };
+  using Request = ConnectorRequest;
   void sweepStarted() { whoami_ = true; }
   // Queue the check of `cred` on `connector`; false (nothing queued) when the registry has no such account.
   bool askCheck(const nimbus::orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred);

@@ -1387,11 +1387,7 @@ class Engine2Host {
     // agents/, or of another person's file: the device's rule) taints the turn.
     plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return fireHops(); }) : notes_.dispatch();
     d.turnTool = [this, inner](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& out) {
-      if (o_.connectorToolDeps && (c.name == plain::kConnectorToolsName || c.name == plain::kConnectorCallName)) {
-        plain::ConnectorTools tools(o_.connectorToolDeps());   // lane E2-C2
-        return tools.answer(c, t, out);
-      }
-      if (history_.answer(c, t, out)) return true;
+      if (turnAnswer(c, t, out)) return true;   // lane E2-C2: the connector tools, then search and view
       out = inner(c, t);
       const nimbus::orch::Principal who =
           t.who ? *t.who : nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
@@ -1413,6 +1409,15 @@ class Engine2Host {
     return d;
   }
 
+  // Lane E2-C2: connector_tools and connector_call, then search and view, answered through the turn (false for
+  // any other tool).
+  bool turnAnswer(const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& out) {
+    if (o_.connectorToolDeps) {
+      plain::ConnectorTools tools(o_.connectorToolDeps());
+      if (tools.answer(c, t, out)) return true;
+    }
+    return history_.answer(c, t, out);
+  }
   // Lane E2-C2: connector_tools and connector_call on the instance's registry, as the device's
   // (src/agent/connector_tools_dev.cpp): owner only for the listing, answered through the turn.
   void registerConnectorTools() {

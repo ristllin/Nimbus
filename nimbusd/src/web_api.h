@@ -712,9 +712,7 @@ class WebApi {
                           R"({"error":"OAuth sign-in is not available on a hosted instance yet. Use a pasted token or a Studio connector."})"};
       return true;
     }
-    if (base == "/api/connectors/catalog" || base == "/api/connectors/check") return connectorsSubroute(get, base, out);
-    if (base == "/api/connectors/share" || base == "/api/connectors/account") return connectorsOwnerRoute(get, base, body, out);
-    if (base != "/api/connectors") return false;
+    if (base != "/api/connectors") return connectorsSubroute(get, base, body, out);
     if (get) {
       JsonDocument outDoc;
       // Each entry carries the derived `auth` (device parity, webui.cpp GET): the
@@ -1263,7 +1261,9 @@ class WebApi {
 
   // Lane E2-C1 (device parity, webui.cpp): the Connectors pane's Refresh asks for a discovery sweep.
   // GET /api/connectors/catalog and POST /api/connectors/check; false (not handled) otherwise.
-  bool connectorsSubroute(bool get, const std::string& base, ApiResp& out) {
+  bool connectorsSubroute(bool get, const std::string& base, const std::string& body, ApiResp& out) {
+    if (connectorsOwnerRoute(get, base, body, out)) return true;   // lane E2-C2: share, account (engine 2)
+    if (base != "/api/connectors/catalog" && base != "/api/connectors/check") return false;
     if (base == "/api/connectors/catalog") {
       if (!get) return false;
       // The model-facing "[PROVIDERS & CONNECTORS]" block exactly as the next turn's
@@ -1284,6 +1284,7 @@ class WebApi {
   // Lane E2-C2 (device parity, webui.cpp): the owner's switch (on=1|0) and the Check of one found account
   // (connector, cred), both run on the engine thread where the registry lives.
   bool connectorsOwnerRoute(bool get, const std::string& base, const std::string& body, ApiResp& out) {
+    if (base != "/api/connectors/share" && base != "/api/connectors/account") return false;
     if (get || rig_->engineNumber() != 2) return false;   // engine 1: no such route, as at the base
     NimbusdRig* rig = rig_;
     if (base == "/api/connectors/share") {

@@ -1377,6 +1377,12 @@ class TurnRun {
                exchangeErrSlug(ex.err));
     return false;
   }
+  // Lane E2-C2: the providers whose connector answers this turn holds (each once).
+  void noteConnector(const std::string& provider) {
+    if (provider.empty()) return;
+    if (std::find(t_.connectorFrom.begin(), t_.connectorFrom.end(), provider) == t_.connectorFrom.end())
+      t_.connectorFrom.push_back(provider);
+  }
   // Lane E2-C2 (ruling 152 item 2, objection 2): a turn that holds a connector's answer moves only to a head of
   // that connector's provider, or to another provider's with the owner's consent (connectorShare). A routed head
   // counts as another provider.
@@ -2421,9 +2427,7 @@ class TurnRun {
       t_.sawOutside = true;
       t_.ctx.tainted = true;   // the request now carries an outside result whole
     }
-    if (!out.connector.empty() &&
-        std::find(t_.connectorFrom.begin(), t_.connectorFrom.end(), out.connector) == t_.connectorFrom.end())
-      t_.connectorFrom.push_back(out.connector);
+    noteConnector(out.connector);
     if (r.ok && orch::tx::changesFileSet(view.name)) t_.fileSetChanged = true;
     if (r.ok && stored && t_.callRan && view.cls.effect == orch::EffectClass::Effect) keepOwn(out.text, view.args);
     if (r.ok && stored && out.deferred != Deferred::None) {   // a stored success only; run once the turn is closed

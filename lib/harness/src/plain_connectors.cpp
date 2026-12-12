@@ -305,95 +305,111 @@ class JsonStream {
     stack_.pop_back();
     endValue();
   }
-  void put(char c) {
-    switch (st_) {
-      case St::Str:
-        if (c == '"') {
-          flush();
-          if (isKey_) {
-            if (!over_ && !stack_.empty()) stack_.back().member = chunk_;
-            chunk_.clear();
-          } else {
-            sink_.onStrEnd(*this);
-            endValue();
-          }
-          isKey_ = false;
-          st_ = St::Value;
-        } else if (c == '\\') {
-          st_ = St::Esc;
-        } else {
-          emit(&c, 1);
-        }
-        return;
-      case St::Esc: {
-        st_ = St::Str;
-        const char* from = "\"\\/bfnrt";
-        const char* to = "\"\\/\b\f\n\r\t";
-        const char* at = std::strchr(from, c);
-        if (c == 'u') {
-          st_ = St::Uni;
-          uni_ = 0;
-          uniLeft_ = 4;
-        } else if (at && c) {
-          emit(&to[at - from], 1);
-        } else {
-          failed_ = true;
-        }
-        return;
-      }
-      case St::Uni: {
-        int v = (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
-        if (v < 0) {
-          failed_ = true;
-          return;
-        }
-        uni_ = (uni_ << 4) | (uint32_t)v;
-        if (--uniLeft_) return;
-        st_ = St::Str;
-        if (uni_ >= 0xD800 && uni_ < 0xDC00) {
-          high_ = uni_;
-        } else if (uni_ >= 0xDC00 && uni_ < 0xE000 && high_) {
-          code(0x10000 + ((high_ - 0xD800) << 10) + (uni_ - 0xDC00));
-          high_ = 0;
-        } else {
-          code(uni_);
-          high_ = 0;
-        }
-        return;
-      }
-      case St::Lit:
-        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '.' || c == '-' || c == '+' || c == 'E') {
-          if (lit_.size() < 32) lit_ += c;
-          return;
-        }
-        sink_.onScalar(*this, lit_);
-        endValue();
-        st_ = St::Value;
-        break;   // c is structural: read below
-      default: break;
+  void endString() {
+    flush();
+    if (isKey_) {
+      if (!over_ && !stack_.empty()) stack_.back().member = chunk_;
+      chunk_.clear();
+    } else {
+      sink_.onStrEnd(*this);
+      endValue();
     }
-    if (c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' || c == ':') return;
-    if (c == '{' || c == '[') return open(c == '[');
-    if (c == '}' || c == ']') return close(c == ']');
-    if (c == '"') {
-      isKey_ = !over_ && !stack_.empty() && !stack_.back().array && stack_.back().expectKey;
-      if (isKey_) {
-        stack_.back().expectKey = false;   // the value comes next
-        chunk_.clear();
-      } else {
-        beginValue();
-        sink_.onStrBegin(*this);
-      }
-      st_ = St::Str;
+    isKey_ = false;
+    st_ = St::Value;
+  }
+  void putStr(char c) {
+    if (c == '"') endString();
+    else if (c == '\\') st_ = St::Esc;
+    else emit(&c, 1);
+  }
+  void putEsc(char c) {
+    static const char kFrom[] = "\"\\/bfnrt";
+    static const char kTo[] = "\"\\/\b\f\n\r\t";
+    const char* at = c ? std::strchr(kFrom, c) : nullptr;
+    st_ = St::Str;
+    if (c == 'u') {
+      st_ = St::Uni;
+      uni_ = 0;
+      uniLeft_ = 4;
+    } else if (at) {
+      emit(&kTo[at - kFrom], 1);
+    } else {
+      failed_ = true;
+    }
+  }
+  static int hexOf(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
+  }
+  void putUni(char c) {
+    const int v = hexOf(c);
+    if (v < 0) {
+      failed_ = true;
       return;
     }
-    if ((c >= '0' && c <= '9') || c == '-' || c == 't' || c == 'f' || c == 'n') {
+    uni_ = (uni_ << 4) | (uint32_t)v;
+    if (--uniLeft_) return;
+    st_ = St::Str;
+    if (uni_ >= 0xD800 && uni_ < 0xDC00) {
+      high_ = uni_;
+      return;
+    }
+    if (uni_ >= 0xDC00 && uni_ < 0xE000 && high_) code(0x10000 + ((high_ - 0xD800) << 10) + (uni_ - 0xDC00));
+    else code(uni_);
+    high_ = 0;
+  }
+  static bool litChar(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '.' || c == '-' || c == '+' || c == 'E';
+  }
+  // A literal's next byte; false when the literal ended (the byte is then read as structure).
+  bool putLit(char c) {
+    if (litChar(c)) {
+      if (lit_.size() < 32) lit_ += c;
+      return true;
+    }
+    sink_.onScalar(*this, lit_);
+    endValue();
+    st_ = St::Value;
+    return false;
+  }
+  void beginString() {
+    isKey_ = !over_ && !stack_.empty() && !stack_.back().array && stack_.back().expectKey;
+    if (isKey_) {
+      stack_.back().expectKey = false;   // the value comes next
+      chunk_.clear();
+    } else {
+      beginValue();
+      sink_.onStrBegin(*this);
+    }
+    st_ = St::Str;
+  }
+  static bool skipped(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' || c == ':'; }
+  static bool litStart(char c) { return (c >= '0' && c <= '9') || c == '-' || c == 't' || c == 'f' || c == 'n'; }
+  void putValue(char c) {
+    if (skipped(c)) return;
+    if (c == '{' || c == '[') return open(c == '[');
+    if (c == '}' || c == ']') return close(c == ']');
+    if (c == '"') return beginString();
+    if (litStart(c)) {
       beginValue();
       lit_.assign(1, c);
       st_ = St::Lit;
       return;
     }
     failed_ = true;
+  }
+  void put(char c) {
+    switch (st_) {
+      case St::Str: return putStr(c);
+      case St::Esc: return putEsc(c);
+      case St::Uni: return putUni(c);
+      case St::Lit:
+        if (putLit(c)) return;
+        break;   // the literal ended: c is structure
+      default: break;
+    }
+    putValue(c);
   }
   Sink& sink_;
   std::vector<Frame> stack_;
@@ -442,15 +458,21 @@ struct ToolsReader : JsonStream::Sink {
   void onStrBegin(const JsonStream& s) override {
     into = nullptr;
     const size_t d = s.depth();
+    if (d == 2) return toolField(s.member());
+    if (d == 4 && s.keyAt(2) == "inputSchema" && s.keyAt(3) == "required") return target(&scratch, 64, nullptr);
+    if (inProps(s)) paramField(s, d);
+  }
+  void toolField(const std::string& m) {
+    if (m == "name") target(&cur.name, 64, nullptr);
+    else if (m == "description") target(&cur.desc, descMax, &cur.descCut);
+  }
+  void paramField(const JsonStream& s, size_t d) {
     const std::string& m = s.member();
-    if (d == 2 && m == "name") target(&cur.name, 64, nullptr);
-    else if (d == 2 && m == "description") target(&cur.desc, descMax, &cur.descCut);
-    else if (d == 4 && s.keyAt(2) == "inputSchema" && s.keyAt(3) == "required") target(&scratch, 64, nullptr);
-    else if (d == 5 && inProps(s) && m == "type") target(&param.type, 24, nullptr);
-    else if (d == 7 && inProps(s) && s.keyAt(5) == "anyOf" && m == "type") target(&scratch, 24, nullptr);
-    else if (d == 5 && inProps(s) && m == "description" && wantThis()) target(&param.desc, kConnectorParamDescMax, &param.descCut);
-    else if ((d == 6 && inProps(s) && s.keyAt(5) == "enum") || (d == 8 && inProps(s) && s.keyAt(7) == "enum"))
-      target(&scratch, 32, nullptr);
+    const bool enumValue = (d == 6 && s.keyAt(5) == "enum") || (d == 8 && s.keyAt(7) == "enum");
+    if (d == 5 && m == "type") target(&param.type, 24, nullptr);
+    else if (d == 7 && s.keyAt(5) == "anyOf" && m == "type") target(&scratch, 24, nullptr);
+    else if (d == 5 && m == "description" && wantThis()) target(&param.desc, kConnectorParamDescMax, &param.descCut);
+    else if (enumValue) target(&scratch, 32, nullptr);
   }
   static bool inProps(const JsonStream& s) { return s.keyAt(2) == "inputSchema" && s.keyAt(3) == "properties"; }
   bool wantThis() const { return !want.empty(); }   // kept for every tool while one is asked for (name order)
@@ -485,21 +507,25 @@ struct ToolsReader : JsonStream::Sink {
   void onClose(const JsonStream& s, const JsonStream::Frame& f) override {
     const size_t d = s.depth();   // the closing frame is the last one
     if (d == 1 && f.array) sawArray = true;
-    if (d == 5 && inProps(s)) {
-      param.name = f.key;
-      if (cur.params.size() < kConnectorParamsMax) cur.params.push_back(param);
-      else cur.paramsCut = true;
-      param = Param();
-    } else if (d == 2 && !f.array && s.arrayAt(0)) {
-      ++listed;
-      if (cur.readOnly) ++readOnly;
-      for (auto& p : cur.params)
-        p.required = std::find(cur.required.begin(), cur.required.end(), p.name) != cur.required.end();
-      if (!want.empty() && cur.name != want)
-        for (auto& p : cur.params) p.desc.clear();   // only the asked tool's parameter descriptions are kept
-      if (rows.size() < orch::kRegMaxToolsPerConnector && !cur.name.empty()) rows.push_back(std::move(cur));
-      cur = ToolRow();
+    if (d == 5 && inProps(s)) closeParam(f.key);
+    else if (d == 2 && !f.array && s.arrayAt(0)) closeTool();
+  }
+  void closeParam(const std::string& name) {
+    param.name = name;
+    if (cur.params.size() < kConnectorParamsMax) cur.params.push_back(param);
+    else cur.paramsCut = true;
+    param = Param();
+  }
+  void closeTool() {
+    ++listed;
+    if (cur.readOnly) ++readOnly;
+    const bool keepDescs = want.empty() || cur.name == want;   // only the asked tool's parameter descriptions
+    for (auto& p : cur.params) {
+      p.required = std::find(cur.required.begin(), cur.required.end(), p.name) != cur.required.end();
+      if (!keepDescs) p.desc.clear();
     }
+    if (rows.size() < orch::kRegMaxToolsPerConnector && !cur.name.empty()) rows.push_back(std::move(cur));
+    cur = ToolRow();
   }
 };
 
@@ -747,6 +773,34 @@ void DiscoveryExtras::feed(const char* p, size_t n) {
   }
 }
 
+namespace {
+
+// Each tool's mark from a tools answer: read-only by the provider's mark, "no argument" when nothing is required.
+std::vector<orch::ConnectorToolMark> marksOf(const ToolsReader& rd) {
+  std::vector<orch::ConnectorToolMark> marks;
+  for (const auto& t : rd.rows) {
+    bool noArgs = t.required.empty();
+    for (const auto& p : t.params) noArgs = noArgs && !p.required;
+    marks.push_back({t.name, t.readOnly, noArgs});
+  }
+  return marks;
+}
+
+bool whole(int status, bool complete, const JsonStream& js) { return status == 200 && complete && !js.failed() && js.done(); }
+
+// A check's answer: "answers" or "tool error" by the mark; a 401 or 403 is the account's sign-in (12 Dec).
+void checkAnswered(orch::DiscoveredAccount& acct, int status, bool ok, const CallReader& call, const std::string& errBody) {
+  if (ok) {
+    acct.state = call.isError ? orch::AccountState::ToolError : orch::AccountState::Answers;
+    acct.note = call.isError ? orch::regClip(oneLine(call.shown), orch::kRegMaxNote) : std::string();
+  } else if (status == 401 || status == 403) {
+    acct.state = orch::AccountState::ToolError;
+    acct.note = orch::regClip(oneLine(errBody), orch::kRegMaxNote);
+  }
+}
+
+}  // namespace
+
 void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry& r) {
   const Kind k = cur_;
   cur_ = Kind::None;
@@ -755,41 +809,26 @@ void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry&
   if (k == Kind::None || !rd) return;
   if (k == Kind::Whoami) {
     whoami_ = false;
-    const bool ok = status == 200 && complete && !rd->whoJs.failed() && rd->whoJs.done() && rd->who.sawRoot;
+    const bool ok = whole(status, complete, rd->whoJs) && rd->who.sawRoot;
     r.orgName = ok ? orch::regClip(oneLine(rd->who.org), orch::kRegMaxOrgName) : std::string();
     r.workspaceName = ok ? orch::regClip(oneLine(rd->who.ws), orch::kRegMaxOrgName) : std::string();
     return;
   }
   if (checks_.empty()) return;
   const Ask a = checks_.front();
-  if (k == Kind::Tools) {
-    const bool ok = status == 200 && complete && !rd->toolsJs.failed() && rd->toolsJs.done() && rd->tools.sawArray;
-    if (ok) {
-      std::vector<orch::ConnectorToolMark> marks;
-      for (const auto& t : rd->tools.rows) {
-        bool noArgs = t.required.empty();
-        for (const auto& p : t.params) noArgs = noArgs && !p.required;
-        marks.push_back({t.name, t.readOnly, noArgs});
-      }
-      (void)orch::setToolMarks(r, a.connector, marks, rd->tools.listed, rd->tools.readOnly);
-    } else {
-      checks_.erase(checks_.begin());   // no tools: the check is given up; the page's button asks again
-    }
-    return;   // the check itself goes on the next pass
+  if (k == Kind::Tools) {   // the check itself goes on the next pass; no tools: given up (the button asks again)
+    if (whole(status, complete, rd->toolsJs) && rd->tools.sawArray)
+      (void)orch::setToolMarks(r, a.connector, marksOf(rd->tools), rd->tools.listed, rd->tools.readOnly);
+    else
+      checks_.erase(checks_.begin());
+    return;
   }
   checks_.erase(checks_.begin());
   orch::DiscoveredConnector* c = r.find(a.connector);
-  if (!c) return;
-  for (auto& acct : c->accounts) {
-    if (acct.cred != a.cred) continue;
-    if (status == 200 && complete && !rd->callJs.failed() && rd->callJs.done() && rd->call.sawContent) {
-      acct.state = rd->call.isError ? orch::AccountState::ToolError : orch::AccountState::Answers;
-      acct.note = rd->call.isError ? orch::regClip(oneLine(rd->call.shown), orch::kRegMaxNote) : std::string();
-    } else if (status == 401 || status == 403) {   // the account's sign-in (12 Dec): its state, the key unmarked
-      acct.state = orch::AccountState::ToolError;
-      acct.note = orch::regClip(oneLine(rd->errBody), orch::kRegMaxNote);
-    }
-  }
+  const bool ok = whole(status, complete, rd->callJs) && rd->call.sawContent;
+  if (c)
+    for (auto& acct : c->accounts)
+      if (acct.cred == a.cred) checkAnswered(acct, status, ok, rd->call, rd->errBody);
 }
 
 // ---- the two tools ------------------------------------------------------------------------------------------
@@ -805,231 +844,273 @@ bool ConnectorTools::answer(const ToolCall& call, const TurnCtx& turn, ToolOutpu
     refuse(out, tr::kConnOwner);
     return true;
   }
-  if (lister) listTools(call, turn, out);
+  if (lister) listTools(call, out);
   else callTool(call, turn, out);
   return true;
 }
 
-bool ConnectorTools::exchange(const std::string& method, const std::string& path, const std::string& body,
-                              const std::function<void(const char*, size_t)>& onBody, int& status, HeaderList& rate,
-                              bool& timedOut) {
-  const ConnectorIo& io = d_.io;
-  status = 0;
-  timedOut = false;
-  const uint32_t deadline = io.nowMs() + kConnectorCallDeadlineMs;
-  if (!io.open || !io.open(method, path, body, deadline)) {
-    timedOut = (int32_t)(io.nowMs() - deadline) >= 0;
-    return false;
-  }
-  if (io.pace) io.pace();   // one tick after the request (the E2-Z72 rule)
+namespace {
+
+// The answer's bytes until it closes (true) or the deadline passes; a pace at every chunk and at least every
+// kConnectorPaceGapMs while waiting.
+bool readLoop(const ConnectorIo& io, uint32_t deadline, HeadSplit& head,
+              const std::function<void(const char*, size_t)>& onBody, bool& timedOut) {
   uint32_t lastPace = io.nowMs();
-  HeadSplit head;
   char buf[1024];
-  bool closed = false;
-  while (true) {
+  for (;;) {
     if ((int32_t)(io.nowMs() - deadline) >= 0) {
       timedOut = true;
-      break;
+      return false;
     }
     const int r = io.read(buf, sizeof buf);
-    if (r < 0) {
-      closed = true;
-      break;
-    }
+    if (r < 0) return true;
     if (r > 0) head.feed(buf, (size_t)r, onBody);
     else if (io.idle) io.idle();
-    if (io.pace && (r > 0 || (uint32_t)(io.nowMs() - lastPace) >= kConnectorPaceGapMs)) {   // chunk boundaries
+    if (io.pace && (r > 0 || (uint32_t)(io.nowMs() - lastPace) >= kConnectorPaceGapMs)) {
       io.pace();
       lastPace = io.nowMs();
     }
   }
-  io.close();
-  status = head.inBody ? head.status : 0;
-  rate = head.rate;
-  return closed && head.inBody;
 }
 
-void ConnectorTools::listTools(const ToolCall& call, const TurnCtx& turn, ToolOutput& out) {
-  (void)turn;
-  JsonDocument a;
-  if (deserializeJson(a, call.argsJson) || !a.is<JsonObject>()) a.to<JsonObject>();
-  const std::string name = argString(a.as<JsonObjectConst>(), "connector");
-  const std::string want = argString(a.as<JsonObjectConst>(), "tool");
-  orch::ConnectorRegistry reg;
-  if (!d_.snapshot || !d_.snapshot(reg)) {
-    if (d_.requestSweep) d_.requestSweep();
-    return refuse(out, tr::kConnOtherKey);
+// connector_tools' line for one tool: its name, ro or changes, its parameters (* required).
+std::string toolLine(const ToolRow& t) {
+  std::string line = "- " + safeName(t.name) + (t.readOnly ? tr::kConnRo : tr::kConnChanges) + ":";
+  for (const auto& p : t.params)
+    line += " " + safeName(p.name) + " " + safeName(p.type.empty() ? std::string("any") : p.type) + (p.required ? "*" : "");
+  return t.paramsCut ? line + " ..." : line;
+}
+
+// The provider's words for one tool (outside text, fenced by the caller); with `full`, each parameter's too.
+std::string toolWords(const ToolRow& t, bool full) {
+  std::string d = safeName(t.name) + ": " + oneLine(t.desc) + (t.descCut ? "..." : "");
+  if (!full) return d;
+  for (const auto& p : t.params) {
+    d += "\n  " + safeName(p.name) + ": " + oneLine(p.desc) + (p.descCut ? "..." : "");
+    for (size_t i = 0; i < p.oneOf.size(); ++i)
+      d += (i ? "|" : " [") + oneLine(p.oneOf[i]) + (i + 1 == p.oneOf.size() ? "]" : "");
   }
-  const orch::DiscoveredConnector* c = connectorOf(reg, name);
-  if (!c) return refuse(out, tr::kConnUnknown + foundNames(reg));
-  ToolsReader rd;
-  rd.want = want;
-  JsonStream js(rd);
-  int status = 0;
-  HeaderList rate;
-  bool timedOut = false;
-  const bool whole = exchange("GET", "/v1/connectors/" + orch::pathSegment(c->name) + "/tools", std::string(),
-                              [&js](const char* p, size_t n) { js.feed(p, n); }, status, rate, timedOut);
-  if (d_.noteHeaders && !rate.empty()) d_.noteHeaders(rate);
-  if (d_.log) d_.log("connector_tools " + safeName(c->name) + " -> " + std::to_string(status));
-  if (!whole || status != 200 || js.failed() || !js.done() || !rd.sawArray) {
-    if (status && status != 200) return refuse(out, tr::kConnHttp + std::to_string(status) + tr::kConnNoRetry);
-    return refuse(out, status == 0 && !timedOut ? tr::kConnBusy : tr::kConnTimeout);
-  }
-  std::vector<orch::ConnectorToolMark> marks;
-  for (const auto& t : rd.rows) {
-    bool noArgs = true;
-    for (const auto& p : t.params) noArgs = noArgs && !p.required;
-    noArgs = noArgs && t.required.empty();
-    marks.push_back({t.name, t.readOnly, noArgs});
-  }
-  const std::string conn = c->name;
-  if (d_.update)
-    d_.update([&](orch::ConnectorRegistry& r) { (void)orch::setToolMarks(r, conn, marks, rd.listed, rd.readOnly); });
-  // The device's part: names, marks, parameters; the provider's descriptions after it, fenced.
-  std::string own = safeName(conn) + ": " + accountsLine(*c) + "\n" + tr::kConnTools + "\n";
-  std::string descs;
+  return d;
+}
+
+// Not a whole answer: another status by its number; a 200 cut short or the deadline: no answer in time; else the
+// connection (no slot, no connect).
+// connector_tools' answer: the device's part (names, marks, parameters), then the provider's descriptions fenced.
+void renderTools(const orch::DiscoveredConnector& c, const ToolsReader& rd, const std::string& want, ToolOutput& out) {
+  std::string own = safeName(c.name) + ": " + accountsLine(c) + "\n" + tr::kConnTools + "\n", descs;
   for (const auto& t : rd.rows) {
     if (!want.empty() && t.name != want) continue;
-    std::string line = "- " + safeName(t.name) + (t.readOnly ? tr::kConnRo : tr::kConnChanges) + ":";
-    for (const auto& p : t.params)
-      line += " " + safeName(p.name) + " " + safeName(p.type.empty() ? std::string("any") : p.type) + (p.required ? "*" : "");
-    if (t.paramsCut) line += " ...";
-    if (own.size() + line.size() + 1 > kConnectorListMax / 2) break;
+    const std::string line = toolLine(t), d = toolWords(t, !want.empty());
+    if (own.size() + line.size() + 1 > kConnectorListMax / 2 || descs.size() + d.size() + 1 > kConnectorListMax / 2) break;
     own += line + "\n";
-    std::string d = safeName(t.name) + ": " + oneLine(t.desc) + (t.descCut ? "..." : "");
-    if (!want.empty())
-      for (const auto& p : t.params) {
-        d += "\n  " + safeName(p.name) + ": " + oneLine(p.desc) + (p.descCut ? "..." : "");
-        for (size_t i = 0; i < p.oneOf.size(); ++i) d += (i ? "|" : " [") + oneLine(p.oneOf[i]) + (i + 1 == p.oneOf.size() ? "]" : "");
-      }
-    if (descs.size() + d.size() + 1 > kConnectorListMax / 2) break;
     descs += (descs.empty() ? "" : "\n") + d;
   }
-  if (want.empty() && rd.listed > rd.rows.size())
-    own += std::to_string(rd.listed - rd.rows.size()) + tr::kConnMoreTools + "\n";
+  if (want.empty() && rd.listed > rd.rows.size()) own += std::to_string(rd.listed - rd.rows.size()) + tr::kConnMoreTools + "\n";
   if (!want.empty() && descs.empty()) return refuse(out, tr::kConnNoTool);
   out.text = own + agent::fenceOutsideContent(descs);
   out.outside = true;   // the descriptions were written by a third party
+}
+
+// (c) the provider's read-only mark, never the tool's name ("" when the tool may run).
+std::string markRefusal(const orch::DiscoveredConnector& c, const std::string& tool) {
+  const orch::ConnectorToolMark* m = c.mark(tool);
+  if (c.marks.empty()) return tr::kConnUnread;
+  if (!m) return std::string(tr::kConnNoTool) + (c.marksCut ? std::string(";") + tr::kConnMoreTools : std::string());
+  return m->readOnly ? std::string() : std::string(tr::kConnChanging);
+}
+
+// The account a call names, or the only one; null when there are several and none (or an unknown one) is named.
+const orch::DiscoveredAccount* pickAccount(const orch::DiscoveredConnector& c, const std::string& account) {
+  for (const auto& x : c.accounts)
+    if (x.cred == account) return &x;
+  return account.empty() && c.accounts.size() == 1 ? &c.accounts[0] : nullptr;
+}
+
+std::string failureLine(int status, bool timedOut) {
+  if (status > 0 && status != 200) return tr::kConnHttp + std::to_string(status) + tr::kConnNoRetry;
+  return status == 200 || timedOut ? tr::kConnTimeout : tr::kConnBusy;
+}
+
+}  // namespace
+
+ConnectorTools::Sent ConnectorTools::exchange(const ConnectorRequest& q,
+                                              const std::function<void(const char*, size_t)>& onBody) {
+  const ConnectorIo& io = d_.io;
+  Sent s;
+  const uint32_t deadline = io.nowMs() + kConnectorCallDeadlineMs;
+  if (!io.open || !io.open(q.method, q.path, q.body, deadline)) {
+    s.timedOut = (int32_t)(io.nowMs() - deadline) >= 0;
+    return s;
+  }
+  if (io.pace) io.pace();   // one tick after the request (the E2-Z72 rule)
+  HeadSplit head;
+  const bool closed = readLoop(io, deadline, head, onBody, s.timedOut);
+  io.close();
+  s.status = head.inBody ? head.status : 0;
+  s.rate = head.rate;
+  s.whole = closed && head.inBody;
+  return s;
+}
+
+void ConnectorTools::note(const Sent& s, const std::string& line) {
+  if (d_.noteHeaders && !s.rate.empty()) d_.noteHeaders(s.rate);
+  if (d_.log) d_.log(line + " -> " + std::to_string(s.status));   // statuses and counts only, never content
+}
+
+const orch::DiscoveredConnector* ConnectorTools::resolve(const std::string& name, orch::ConnectorRegistry& reg,
+                                                         ToolOutput& out) {
+  if (!d_.snapshot || !d_.snapshot(reg)) {
+    if (d_.requestSweep) d_.requestSweep();
+    refuse(out, tr::kConnOtherKey);
+    return nullptr;
+  }
+  const orch::DiscoveredConnector* c = connectorOf(reg, name);
+  if (!c) refuse(out, tr::kConnUnknown + foundNames(reg));
+  return c;
+}
+
+void ConnectorTools::listTools(const ToolCall& call, ToolOutput& out) {
+  JsonDocument a;
+  if (deserializeJson(a, call.argsJson) || !a.is<JsonObject>()) a.to<JsonObject>();
+  const std::string want = argString(a.as<JsonObjectConst>(), "tool");
+  orch::ConnectorRegistry reg;
+  const orch::DiscoveredConnector* c = resolve(argString(a.as<JsonObjectConst>(), "connector"), reg, out);
+  if (!c) return;
+  ToolsReader rd;
+  rd.want = want;
+  JsonStream js(rd);
+  const Sent s = exchange({"GET", "/v1/connectors/" + orch::pathSegment(c->name) + "/tools", std::string()},
+                          [&js](const char* p, size_t n) { js.feed(p, n); });
+  note(s, "connector_tools " + safeName(c->name));
+  if (!whole(s.status, s.whole, js) || !rd.sawArray) return refuse(out, failureLine(s.status, s.timedOut));
+  const std::string conn = c->name;
+  const std::vector<orch::ConnectorToolMark> marks = marksOf(rd);
+  if (d_.update)
+    d_.update([&](orch::ConnectorRegistry& r) { (void)orch::setToolMarks(r, conn, marks, rd.listed, rd.readOnly); });
+  renderTools(*c, rd, want, out);
+}
+
+// (c) the provider's read-only mark, never the tool's name. Tools never read: refused, sent to the lister (the tools
+// answer is up to 127 KB and the call's own up to 600 KB: one request a tool call keeps each within its deadline).
+// (d) consent: the head this turn really uses, not the stored pin. (e) the spend ceiling and the monthly limit.
+// (f) the arguments as the head gave them: one object under kConnectorArgsMax.
+std::string ConnectorTools::admitted(const orch::DiscoveredConnector& c, const std::string& tool, bool mayGo,
+                                     JsonVariantConst given, std::string& argJson) {
+  std::string why = markRefusal(c, tool);
+  if (!why.empty()) return why;
+  if (!mayGo) why = tr::kConnConsent;
+  else if (!orch::paidCallAllowed(orch::SpendSeam::Wire)) why = orch::kSpendFrozenError;
+  else if (d_.overBudget && d_.overBudget(kConnectorProvider)) why = tr::kConnLimitMonth;
+  else if (!given.isNull() && !given.is<JsonObjectConst>()) why = tr::kConnArgs;
+  if (why.empty()) {
+    argJson = "{}";
+    if (!given.isNull()) {
+      argJson.clear();
+      serializeJson(given, argJson);
+    }
+    if (argJson.size() > kConnectorArgsMax) why = tr::kConnArgs;
+  }
+  return why;
+}
+
+void ConnectorTools::setAccount(const std::string& conn, const std::string& cred, orch::AccountState st,
+                                const std::string& providerText) {
+  if (!d_.update) return;
+  d_.update([&](orch::ConnectorRegistry& r) {
+    if (orch::DiscoveredConnector* rc = r.find(conn))
+      for (auto& x : rc->accounts)
+        if (x.cred == cred) {
+          x.state = st;
+          x.note = orch::regClip(oneLine(providerText), orch::kRegMaxNote);
+        }
+  });
+}
+
+// (g) every answer but a whole 200, by its status.
+void ConnectorTools::failed(const Sent& s, const std::string& errBody, const std::string& conn, const std::string& cred,
+                            ToolOutput& out) {
+  const std::string http = tr::kConnHttp + std::to_string(s.status);
+  const std::string said =
+      errBody.empty() ? std::string() : "\n" + agent::fenceOutsideContent(clipUtf8(oneLine(errBody), kConnectorErrorMax));
+  if (s.status == 401 || s.status == 403) {   // the account's sign-in, as the 12 Dec probe saw: the key is not marked
+    setAccount(conn, cred, orch::AccountState::ToolError, errBody);
+    refuse(out, http + tr::kConnKeyKept + said);
+  } else if (s.status == 404) {
+    if (d_.update)
+      d_.update([&](orch::ConnectorRegistry& r) {
+        if (orch::DiscoveredConnector* rc = r.find(conn)) rc->stale = true;
+      });
+    if (d_.requestSweep) d_.requestSweep();
+    return refuse(out, http + tr::kConnStale);
+  } else if (s.status == 429) {
+    std::string wait;
+    for (const auto& h : s.rate)
+      if (h.first == "retry-after") wait = tr::kConnWait + safeName(h.second);
+    return refuse(out, http + tr::kConnWindow + rateLimitSlug(rateLimitFromHeaders(s.rate)) + wait);
+  } else if (s.status > 0 && s.status != 200) {
+    refuse(out, failureLine(s.status, false) + said);
+  } else {
+    return refuse(out, failureLine(s.status, s.timedOut));
+  }
+  out.outside = !said.empty();   // the provider's own words are outside text
 }
 
 void ConnectorTools::callTool(const ToolCall& call, const TurnCtx& turn, ToolOutput& out) {
   JsonDocument a;
   if (deserializeJson(a, call.argsJson) || !a.is<JsonObject>()) a.to<JsonObject>();
   JsonObjectConst args = a.as<JsonObjectConst>();
-  const std::string name = argString(args, "connector"), tool = argString(args, "tool"),
-                    account = argString(args, "account");
-  // (b) the connector and the account, in a registry of the key stored now.
+  const std::string tool = argString(args, "tool"), account = argString(args, "account");
   orch::ConnectorRegistry reg;
-  if (!d_.snapshot || !d_.snapshot(reg)) {
-    if (d_.requestSweep) d_.requestSweep();
-    return refuse(out, tr::kConnOtherKey);
-  }
-  const orch::DiscoveredConnector* c = connectorOf(reg, name);
-  if (!c) return refuse(out, tr::kConnUnknown + foundNames(reg));
-  const orch::DiscoveredAccount* acct = nullptr;
-  for (const auto& x : c->accounts)
-    if (x.cred == account) acct = &x;
-  if (!acct && account.empty() && c->accounts.size() == 1) acct = &c->accounts[0];
+  const orch::DiscoveredConnector* c = resolve(argString(args, "connector"), reg, out);
+  if (!c) return;
+  const orch::DiscoveredAccount* acct = pickAccount(*c, account);   // (b) the account: named, or the only one
   if (!acct) return refuse(out, tr::kConnPick + accountsLine(*c).substr(std::strlen(tr::kConnAccounts)));
-  // (c) the provider's read-only mark; never by the tool's name. Tools never read: refused, sent to the lister
-  // (the tools answer is up to 127 KB and the call's own up to 600 KB: one request a tool call keeps each within
-  // its 20 s deadline).
-  if (c->marks.empty()) return refuse(out, tr::kConnUnread);
-  const orch::ConnectorToolMark* m = c->mark(tool);
-  if (!m) return refuse(out, std::string(tr::kConnNoTool) + (c->marksCut ? std::string(";") + tr::kConnMoreTools : std::string()));
-  if (!m->readOnly) return refuse(out, tr::kConnChanging);
-  // (d) consent: the head this turn really uses, not the stored pin.
-  if (turnHeadProvider(turn) != kConnectorProvider && !reg.shareOtherHeads) return refuse(out, tr::kConnConsent);
-  // (e) money: the monthly spend ceiling and the provider's own monthly limit.
-  if (!orch::paidCallAllowed(orch::SpendSeam::Wire)) return refuse(out, orch::kSpendFrozenError);
-  if (d_.overBudget && d_.overBudget(kConnectorProvider)) return refuse(out, tr::kConnLimitMonth);
-  // (f) the request: the path from the registry's entries, the arguments as the head gave them (one object).
-  JsonVariantConst given = args["arguments"];
-  std::string argJson = "{}";
-  if (!given.isNull()) {
-    if (!given.is<JsonObjectConst>()) return refuse(out, tr::kConnArgs);
-    argJson.clear();
-    serializeJson(given, argJson);
-    if (argJson.size() > kConnectorArgsMax) return refuse(out, tr::kConnArgs);
-  }
-  const std::string path = "/v1/connectors/" + orch::pathSegment(c->name) + "/tools/" + orch::pathSegment(m->name) +
-                           "/call?credentials_name=" + orch::pathSegment(acct->cred);
+  std::string argJson;   // (d) the head this turn really uses (a fall-back changes it), not the stored pin
+  const bool mayGo = turnHeadProvider(turn) == kConnectorProvider || reg.shareOtherHeads;
+  const std::string why = admitted(*c, tool, mayGo, args["arguments"], argJson);
+  if (!why.empty()) return refuse(out, why);
+  const std::string conn = c->name, cred = acct->cred, toolName = c->mark(tool)->name;   // the path: registry entries
   CallReader rd;
   JsonStream js(rd);
   std::string errBody;   // a non-200 answer's first bytes, as the provider gave them
-  int status = 0;
-  bool timedOut = false;
-  HeaderList rate;
-  const bool whole = exchange(
-      "POST", path, "{\"arguments\":" + argJson + "}",
-      [&](const char* p, size_t n) {
-        js.feed(p, n);
-        if (errBody.size() < kConnectorErrorMax) errBody.append(p, std::min(n, kConnectorErrorMax - errBody.size()));
-      },
-      status, rate, timedOut);
-  last_.status = status;
-  last_.rateHeaders = rate;
+  const Sent s = exchange({"POST",
+                           "/v1/connectors/" + orch::pathSegment(conn) + "/tools/" + orch::pathSegment(toolName) +
+                               "/call?credentials_name=" + orch::pathSegment(cred),
+                           "{\"arguments\":" + argJson + "}"},
+                          [&](const char* p, size_t n) {
+                            js.feed(p, n);
+                            if (errBody.size() < kConnectorErrorMax)
+                              errBody.append(p, std::min(n, kConnectorErrorMax - errBody.size()));
+                          });
+  last_.status = s.status;
+  last_.rateHeaders = s.rate;
   last_.peakHeld = std::max(rd.peak, errBody.size());
-  if (d_.noteHeaders && !rate.empty()) d_.noteHeaders(rate);
-  if (d_.log)
-    d_.log("connector_call " + safeName(c->name) + "/" + safeName(m->name) + " -> " + std::to_string(status) + ", " +
-           std::to_string(rd.items) + " items");
-  const std::string conn = c->name, cred = acct->cred;
-  auto setState = [&](orch::AccountState st, const std::string& note) {
-    if (!d_.update) return;
-    d_.update([&](orch::ConnectorRegistry& r) {
-      if (orch::DiscoveredConnector* rc = r.find(conn))
-        for (auto& x : rc->accounts)
-          if (x.cred == cred) {
-            x.state = st;
-            x.note = orch::regClip(oneLine(note), orch::kRegMaxNote);
-          }
-    });
-  };
-  // (g) the answer, by structure.
-  if (status == 200 && whole && !js.failed() && js.done() && rd.sawContent) {
-    last_.whole = true;
-    last_.isError = rd.isError;
-    last_.leftOut = rd.leftOut;
-    if (rd.isError) {
-      setState(orch::AccountState::ToolError, rd.shown);
-      out.text = std::string(tr::kConnToolError) + "\n" + agent::fenceOutsideContent(clipUtf8(rd.shown, kConnectorErrorMax));
-      out.isError = true;
-    } else {
-      setState(orch::AccountState::Answers, std::string());
-      out.text = agent::fenceOutsideContent(rd.shown);
-      if (rd.leftOut) out.text += "\n[" + std::to_string(rd.leftOut) + tr::kConnLeft;
-    }
-    out.outside = true;
-    out.connector = kConnectorProvider;
+  note(s, "connector_call " + safeName(conn) + "/" + safeName(toolName) + ", " + std::to_string(rd.items) + " items");
+  if (!(whole(s.status, s.whole, js) && rd.sawContent)) {
+    failed(s, errBody, conn, cred, out);
     last_.text = out.text;
     return;
   }
-  const std::string http = tr::kConnHttp + std::to_string(status);
-  const std::string said = errBody.empty() ? std::string() : "\n" + agent::fenceOutsideContent(clipUtf8(oneLine(errBody), kConnectorErrorMax));
-  if (status == 401 || status == 403) {   // the account's sign-in, as the 12 Dec probe saw: the key is not marked
-    setState(orch::AccountState::ToolError, errBody);
-    refuse(out, http + tr::kConnKeyKept + said);
-    out.outside = !said.empty();
-  } else if (status == 404) {
-    if (d_.update)
-      d_.update([&](orch::ConnectorRegistry& r) {
-        if (orch::DiscoveredConnector* rc = r.find(conn)) rc->stale = true;
-      });
-    if (d_.requestSweep) d_.requestSweep();
-    refuse(out, http + tr::kConnStale);
-  } else if (status == 429) {
-    std::string wait;
-    for (const auto& h : rate)
-      if (h.first == "retry-after") wait = tr::kConnWait + safeName(h.second);
-    refuse(out, http + tr::kConnWindow + rateLimitSlug(rateLimitFromHeaders(rate)) + wait);
-  } else if (status > 0 && status != 200) {
-    refuse(out, http + tr::kConnNoRetry + said);
-    out.outside = !said.empty();
+  answered(rd.isError, rd.shown, rd.leftOut, conn, cred, out);
+}
+
+// (g) a whole 200: the content items in order, bounded; the tool error by its mark.
+void ConnectorTools::answered(bool isError, const std::string& shown, size_t leftOut, const std::string& conn,
+                              const std::string& cred, ToolOutput& out) {
+  last_.whole = true;
+  last_.isError = isError;
+  last_.leftOut = leftOut;
+  setAccount(conn, cred, isError ? orch::AccountState::ToolError : orch::AccountState::Answers,
+             isError ? shown : std::string());
+  if (isError) {
+    out.text = std::string(tr::kConnToolError) + "\n" + agent::fenceOutsideContent(clipUtf8(shown, kConnectorErrorMax));
+    out.isError = true;
   } else {
-    refuse(out, status == 0 && !timedOut ? std::string(tr::kConnBusy) : std::string(tr::kConnTimeout));
+    out.text = agent::fenceOutsideContent(shown);
+    if (leftOut) out.text += "\n[" + std::to_string(leftOut) + tr::kConnLeft;
   }
+  out.outside = true;
+  out.connector = kConnectorProvider;
   last_.text = out.text;
 }
 

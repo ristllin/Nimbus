@@ -1011,6 +1011,16 @@ void parityDeps(plain::ChatBindingDeps& d, const std::string& provider) {
 
 // The chat's binding for the configured head (its provider slot and model) and this role, booted
 // (null when it could not start).
+// E2-SRCH: search and view read the turn's own conversation; lane E2-C2: the two connector tools are answered
+// first, and the line comes from the last finished sweep and the working cards.
+void bindTurnTools(plain::ChatBindingDeps& d) {
+  d.turnTool = [](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& o) {
+    return connectortools::answer(c, t, o) || historydev::answer(c, t, o);
+  };
+  d.connectorFacts = connectortools::facts;
+  d.connectorShare = connectortools::share;
+}
+
 plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   s_noStartWhy = nullptr;
   const plain::SlotSettings set = slotSettings();
@@ -1072,12 +1082,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   d.photo = photoFor, d.photoInline = photoInlineFor;   // E2-PARK1: no upload for a fall-back
   d.photosHeld = holdCarried, d.photoSize = photoSizeFor;   // the carried copies and sizes (E2-Z35/Z45)
   d.viewCapacity = deviceViewCapacity();
-  // E2-SRCH: search and view read this turn's own conversation; lane E2-C2: the two connector tools first.
-  d.turnTool = [](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& o) {
-    return connectortools::answer(c, t, o) || historydev::answer(c, t, o);
-  };
-  d.connectorFacts = connectortools::facts;   // E2-C2: the line, from the last finished sweep and the cards
-  d.connectorShare = connectortools::share;
+  bindTurnTools(d);   // E2-SRCH: search and view; lane E2-C2: the connector line and tools
   d.skills = [](const nimbus::orch::Principal&) { return skillsdev::chatSkills(); };
   d.skillRefused = noteSkillRefused;
   d.usage = [provider, model](const plain::TurnOutcome& out) { recordUsage(out, provider, model); };

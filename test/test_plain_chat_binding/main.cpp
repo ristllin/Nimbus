@@ -211,6 +211,10 @@ struct Device {
     model.clock = &ms;
     (void)seen.init([](size_t n) { return std::malloc(n); }, [](void* p) { std::free(p); });
   }
+  void connectorDeps(plain::ChatBindingDeps& d) {
+    if (turnToolHook) d.turnTool = turnToolHook;
+    d.connectorShare = connectorShare;
+  }
   plain::Status boot(const std::string& model = "claude-haiku-5-5", const std::string& chat = "1001") {
     plain::ChatBindingConfig c;
     c.chatKey = chat;
@@ -276,8 +280,7 @@ struct Device {
     d.paidHeld = paidHeld;
     d.limitChat = ownerOnly;   // E2-CFIX3: as the device, the owner's chat 1001 gets the freeze notice
     d.railPending = railPending;
-    if (turnToolHook) d.turnTool = turnToolHook;   // E2-C2
-    d.connectorShare = connectorShare;
+    connectorDeps(d);   // E2-C2
     if (!fallbacks.empty())   // lane E2-P-FO: as the device's fallbacksFor, by the shipped rule set
       d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) {
         if (!midFail && !ask.held) return;   // E2-PARK1 R4: the start past a held head ignores the setting

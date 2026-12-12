@@ -1071,9 +1071,12 @@ class NimbusdRig {
   // is released when it does not.
   bool discoveryStep() {
     loadRegistryOnce();
+    if (extrasStep(cfg_.providerKey("mistral"))) return discoveryWants();   // lane E2-C2: whoami, the checks first
+    return jobStep();
+  }
+  bool jobStep() {
     const std::string key = cfg_.providerKey("mistral");
     std::string path;
-    if (!key.empty() && extrasStep(key)) return job_.running() || extras_.pending();   // lane E2-C2
     if (key.empty() || !job_.next(path)) {
       chainLive_ = false;
       sweeping_.store(false);
@@ -1100,7 +1103,7 @@ class NimbusdRig {
     std::fprintf(stderr, "[nimbusd] connectors: discovery GET %s HTTP %d (%zu bytes)%s\n", path.c_str(),
                  sent ? resp.status : 0, resp.body.size(),
                  step == decltype(step)::Stopped ? (" - stopped: " + connReg_.stopped).c_str() : "");
-    const bool more = job_.running() || extras_.pending();
+    const bool more = discoveryWants();
     if (!more) chainLive_ = false;
     sweeping_.store(more);
     // The next pass waits, as the device's does: a moment after an answer, a minute after a
@@ -4063,9 +4066,10 @@ class NimbusdRig {
     return req;
   }
   // One extra request (whoami, a check's tools read or its call), as the device's step: true when one was sent.
+  bool discoveryWants() const { return job_.running() || extras_.pending(); }
   bool extrasStep(const std::string& key) {
     agent::plain::DiscoveryExtras::Request q;
-    if (!extras_.next(connReg_, q)) return false;
+    if (key.empty() || !extras_.next(connReg_, q)) return false;
     const agent::HttpRequest req = discoveryRequest(q.method, q.path, q.body, key);
     agent::HttpResponse resp;
     std::string err;
@@ -4080,7 +4084,7 @@ class NimbusdRig {
     persistRegistry();
     publishRegistry();
     std::fprintf(stderr, "[nimbusd] connectors: discovery %s -> HTTP %d\n", q.method.c_str(), sent ? resp.status : 0);
-    const bool more = job_.running() || extras_.pending();
+    const bool more = discoveryWants();
     if (!more) chainLive_ = false;
     sweeping_.store(more);
     nextDiscoveryMs_ = steadyMs() + opt_.discoveryGapMs;

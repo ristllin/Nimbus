@@ -143,6 +143,15 @@ void onKeyChanged() {
   if (store::hasMistralKey()) s_wantSweep = true;
 }
 
+// Lane E2-C2: the page's switch, on the key's own registry only, persisted and published.
+void applyShare() {
+  const uint8_t share = s_wantShare.exchange(0);
+  if (!share || !s_st || !store::hasMistralKey() || st().reg.keyTag != keyTag()) return;
+  st().reg.shareOtherHeads = share == 1;
+  persist();
+  publish();
+}
+
 bool applyFlags() {
   if ((s_loaded || !flashMounted()) && !s_wantReset.load() && !s_wantSweep.load() && !s_wantPass.load() &&
       !s_wantShare.load())
@@ -173,12 +182,7 @@ bool applyFlags() {
     publish();
   }
   if (s_wantPass.exchange(false)) changed = true;
-  const uint8_t share = s_wantShare.exchange(0);
-  if (share && s_st && st().reg.keyTag == keyTag() && store::hasMistralKey()) {   // the key's own registry only
-    st().reg.shareOtherHeads = share == 1;
-    persist();
-    publish();
-  }
+  applyShare();
   return changed;
 }
 
