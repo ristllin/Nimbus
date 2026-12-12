@@ -580,6 +580,7 @@ class AppendLogEpisodicStore : public EpisodicStore {
   bool indexSpan(AfterPage& p, const IdxRec& r, long from, long to, AfterReads& rd) const;
   bool loadBlock(AfterPage& p, size_t pos, AfterReads& rd, bool& go) const;
   bool blockRead(AfterPage& p, const IdxRec& r, long len, bool answered, AfterReads& rd, bool& go) const;
+  long runEnd(const IdxRec& r) const;
   // The card is failing (rows held): the ring answers only when it covers the cursor.
   void queryAfterFailing(const MsgQuery& q, const EpiAfterFilter& f, uint32_t from,
                          std::vector<EpisodicMessage>& out, EpiQueryInfo& info) const;

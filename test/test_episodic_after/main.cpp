@@ -901,6 +901,82 @@ static void test_e2z75_r2_a_held_span_is_named_when_a_second_one_is_met() {
   TEST_ASSERT_TRUE(d2Named);
 }
 
+// Closing (spans-and-engine1:1): a failed cold window on the floor day (part cold, part indexed, a truncated hydrate)
+// is remembered to the cold walk's own end: engine 2's read gets that day's indexed rows back.
+std::vector<std::string> walkNamed(const EpisodicStore& s, const std::string& start, std::vector<std::string>& spans) {
+  std::vector<std::string> out;
+  std::string cursor = start;
+  for (int p = 0; p < 400; p++) {
+    EpiQueryInfo info;
+    MsgQuery q = chatAfter(cursor, 1000, true);
+    q.nameIndexSpans = true;
+    for (const auto& m : s.query(q, &info)) out.push_back(m.id);
+    if (!info.unreadable.empty()) spans.push_back(info.unreadable);
+    if (!info.newerExists) break;
+    cursor = info.nextAfter;
+  }
+  return out;
+}
+static void test_e2z75_c_a_cold_span_on_the_floor_day_leaves_its_indexed_rows() {
+  const Corpus c = Corpus::make(5, 10, 600);
+  BlockFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 8);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 8);
+  s.hydrate(30, 0);   // the newest 30 rows: day 4 is part cold (its first 10 rows), part indexed
+  TEST_ASSERT_TRUE(s.hydrateTruncated());
+  fs.badPath = s.dayFile(kDay0 + 4);
+  fs.badLo = 0;
+  fs.badHi = 50;   // the floor day's first record will not read
+  std::vector<std::string> spans;
+  const auto got = walkNamed(s, idOf(2), spans);
+  TEST_ASSERT_FALSE_MESSAGE(spans.empty(), "the cold span is named");
+  // Every conversation row of day 4 among the newest 30 (the indexed ones) comes back.
+  int indexed = 0, back = 0;
+  for (size_t i = c.all.size() - 30; i < c.all.size(); ++i) {
+    const auto& m = c.all[i];
+    if (m.sessionId != "c1" || m.kind != MsgKind::Message || m.tsHours / 24 != kDay0 + 4) continue;
+    ++indexed;
+    back += std::find(got.begin(), got.end(), m.id) != got.end();
+  }
+  TEST_ASSERT_TRUE(indexed > 0);
+  TEST_ASSERT_EQUAL_MESSAGE(indexed, back, "the floor day's indexed rows were dropped");
+}
+
+// Closing (spans-and-engine1:0): 300 touching failed blocks of the indexed region, then readable rows: one span is
+// named, the rows after it come back, the run's end is found in a few reads (a gallop and a bisection), and a second
+// walk reads none of the run.
+static void test_e2z75_c_a_run_of_failed_blocks_is_one_span() {
+  const Corpus c = Corpus::make(1, 200, 9000);   // rows of 9 KB: each its own block
+  BlockFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 8);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 8);
+  s.hydrate(100000, 0);
+  TEST_ASSERT_FALSE(s.hydrateTruncated());
+  fs.badPath = s.dayFile(kDay0);
+  const long size = fs.size(fs.badPath);
+  fs.badLo = size / 20;
+  fs.badHi = size * 2 / 5;   // about 300 rows (all sessions) in a row will not read
+  std::vector<std::string> spans;
+  const auto got = walkNamed(s, idOf(2), spans);
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)spans.size(), "one span for the run");
+  TEST_ASSERT_TRUE_MESSAGE(fs.badReads <= 24, ("reads of the run: " + std::to_string(fs.badReads)).c_str());
+  printf("E2Z75C a run of about 300 failed rows: %d failing reads\n", fs.badReads);
+  // The rows after the run come back.
+  const auto want = c.expectAfter(idOf(2));
+  TEST_ASSERT_EQUAL_STRING(want.back().c_str(), got.back().c_str());
+  TEST_ASSERT_TRUE(got.size() > want.size() / 2);
+  const int first = fs.badReads;
+  spans.clear();
+  (void)walkNamed(s, idOf(2), spans);
+  TEST_ASSERT_EQUAL_MESSAGE(first, fs.badReads, "the second walk read the run again");
+}
+
 // The photo-record overlay applies to after-reads like any other read.
 static void test_the_overlay_patches_after_reads() {
   const Corpus c = Corpus::make(1, 6);
@@ -953,6 +1029,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z75_an_indexed_block_that_will_not_read_is_named_once);
   RUN_TEST(test_e2z75_r2_an_indexed_span_that_reads_on_its_retry_is_forgotten);
   RUN_TEST(test_e2z75_r2_a_held_span_is_named_when_a_second_one_is_met);
+  RUN_TEST(test_e2z75_c_a_cold_span_on_the_floor_day_leaves_its_indexed_rows);
+  RUN_TEST(test_e2z75_c_a_run_of_failed_blocks_is_one_span);
   RUN_TEST(test_the_overlay_patches_after_reads);
   RUN_TEST(test_text_filter_keeps_the_order);
   return UNITY_END();

@@ -1024,9 +1024,38 @@ bool AppendLogEpisodicStore::blockRead(AfterPage& p, const IdxRec& r, long len, 
     if (retry >= 0 && rd.blk.start <= retry && retry < rd.blk.end) forgetBad(r.dayNum);
     return true;
   }
+  // Closing (spans-and-engine1:0): a run of touching failed blocks is one span: its end found by a gallop of
+  // one-row probes and a bisection (about 2 log2 K reads for K failed rows), never K pages of one block each.
   const long off = (long)r.offset;
-  rememberBad(r.dayNum, off, answered, off + len);
-  return go = indexSpan(p, r, off, off + len, rd), false;
+  const long to = std::max(off + len, runEnd(r));
+  rememberBad(r.dayNum, off, answered, to);
+  return go = indexSpan(p, r, off, to, rd), false;
+}
+
+// Where a run of unreadable rows that starts at `r` ends: the offset of the first row of its day-stream in the index
+// that reads again, else the end of the day's last indexed row. Probes read one row's own bytes.
+long AppendLogEpisodicStore::runEnd(const IdxRec& r) const {
+  size_t pos = 0;
+  while (pos < index_.size() && !(index_[pos].dayNum == r.dayNum && index_[pos].offset == r.offset)) ++pos;
+  if (pos == index_.size()) return (long)r.offset + (long)r.len;
+  const std::string path = dayFile(r.dayNum);
+  const auto reads = [&](size_t j) { return !readCard(path, (long)index_[j].offset, (long)index_[j].len).empty(); };
+  size_t last = pos;   // the newest row of the day in the index
+  while (last + 1 < index_.size() && index_[last + 1].dayNum == r.dayNum) ++last;
+  size_t bad = pos, good = last + 1;   // bad: known to fail; good: known to read (last + 1: none)
+  for (size_t step = 1; bad + step <= last; step *= 2) {
+    if (reads(bad + step)) {
+      good = bad + step;
+      break;
+    }
+    bad += step;
+  }
+  if (good == last + 1 && bad < last) good = reads(last) ? last : last + 1, bad = good == last ? bad : last;
+  while (good <= last && good - bad > 1) {
+    const size_t mid = bad + (good - bad) / 2;
+    (reads(mid) ? good : bad) = mid;
+  }
+  return good <= last ? (long)index_[good].offset : (long)index_[last].offset + (long)index_[last].len;
 }
 
 // Lane E2-Z75 (z73-span-naming:2): a block of the indexed region that would not read is named like a cold span (one a
@@ -1208,7 +1237,7 @@ bool AppendLogEpisodicStore::coldDay(AfterPage& p, uint32_t day, long off, long 
     size_t last = 0;
     const bool answered = fs_.cardAnswers();   // before the read: its own failure may close the latch
     if (off >= stop || !coldWindow(path, off, stop, buf, last, bytes)) {   // the card would not give it back
-      if (off < stop) rememberBad(day, off, answered);
+      if (off < stop) rememberBad(day, off, answered, end);   // closing: the cold walk's own end, never the index
       // The rest of this day's cold bytes: named (one span a page), and the walk goes on with the next day-stream's
       // first whole row (ruling 154: a resync inside the stream is a stated limit).
       return !spanMet(p, day, off, end);
@@ -1269,7 +1298,8 @@ void AppendLogEpisodicStore::rememberBad(uint32_t day, long from, bool answered,
   const uint32_t now = fs_.cardEpoch();
   for (BadSpan& b : badSpans_) {
     if (b.day != day) continue;
-    if (!(from < b.to && to > b.from)) return (void)(b = BadSpan{day, from, to, now, false});
+    const bool overlap = from < b.to && to > b.from, touch = from <= b.to && to >= b.from;
+    if (!(overlap || (touch && b.epoch == now))) return (void)(b = BadSpan{day, from, to, now, false});
     if (b.epoch != now && answered) b.confirmed = true;   // the one retry failed too, the card answering
     b.epoch = now;
     b.from = std::min(b.from, from);
