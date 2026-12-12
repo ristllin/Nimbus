@@ -1359,6 +1359,29 @@ static bool pumpOneRetry(int i, uint32_t now, uint32_t resting) {
   return request(kRetryProv[i]);
 }
 
+// Lane E2-C1: the connector discovery job (it replaced the CUM-537 workspace probe). Once
+// after boot, when the device has been up 90 s, a sweep is asked for; raised flags (a key
+// saved, the page's Refresh) start it; then one request a pass on the verify task. The
+// started worker settles the request itself (the generation it read). True when this pass
+// started (or tried to start) the worker.
+static bool pumpDiscovery(uint32_t now, bool inTurn, bool online) {
+  static bool s_bootArmed = false;
+  if (!s_bootArmed && store::hasMistralKey()) {
+    s_bootArmed = true;
+    armSweep(90000);
+  }
+  if (g_sweepArmed && (int32_t)(now - g_sweepAt.load()) >= 0) {
+    g_sweepArmed = false;
+    (void)discovery::requestSweep();
+  }
+  if (discovery::applyFlags()) g_wsq.request(now, 0);
+  if (!g_wsq.due(now) || inTurn || !online) return false;
+  const uint32_t gen = g_wsq.generation();
+  if (!startTask("mistral", /*wsOnly=*/true))
+    rearmWorkspaceProbe(gen, "could not start the worker", /*countsTry=*/true);
+  return true;
+}
+
 // Re-arm a low-memory-deferred verify when its backoff comes due and the device is
 // free (CUM-447). Called from the main loop; enqueues at most one verify per pass
 // through the SAME self-deleting, TLS-arbited task the Verify button uses. The task
@@ -1375,26 +1398,7 @@ void pumpRetry() {
   s_nextPump = now + 1000;
   const bool     inTurn = orchestrator::turnInFlight();
   const bool     online = (WiFi.status() == WL_CONNECTED);
-  // Lane E2-C1: the connector discovery job (it replaced the CUM-537 workspace probe). Once
-  // after boot, when the device has been up 90 s, a sweep is asked for; raised flags (a key
-  // saved, the page's Refresh) start it; then one request a pass on the verify task. The
-  // started worker settles the request itself (the generation it read).
-  static bool s_bootArmed = false;
-  if (!s_bootArmed && store::hasMistralKey()) {
-    s_bootArmed = true;
-    armSweep(90000);
-  }
-  if (g_sweepArmed && (int32_t)(now - g_sweepAt.load()) >= 0) {
-    g_sweepArmed = false;
-    (void)discovery::requestSweep();
-  }
-  if (discovery::applyFlags()) g_wsq.request(now, 0);
-  if (g_wsq.due(now) && !inTurn && online) {
-    const uint32_t gen = g_wsq.generation();
-    if (!startTask("mistral", /*wsOnly=*/true))
-      rearmWorkspaceProbe(gen, "could not start the worker", /*countsTry=*/true);
-    return;
-  }
+  if (pumpDiscovery(now, inTurn, online)) return;
   if (pumpRouterPriceRefill(now, inTurn, online)) return;
   if (inTurn || !online) return;
   const uint32_t resting = nimbus::heapwatch::restingLargest();

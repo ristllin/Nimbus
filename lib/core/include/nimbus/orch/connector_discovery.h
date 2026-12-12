@@ -64,6 +64,13 @@ class JsonScan {
  private:
   enum class St : uint8_t { Value, Str, Esc, Uni, Lit };
   void put(char c);
+  void putString(char c);
+  void putEscape(char c);
+  void putUnicode(char c);
+  void putStructural(char c);
+  void putComma();
+  void beginString();
+  void beginLiteral(char c);
   void beginContainer(bool array);
   void endContainer(bool array);
   void endScalar(bool isString);
@@ -137,6 +144,10 @@ class DiscoveryJob : private JsonScan::Sink {
   void onValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString,
                bool clipped) override;
   void onClose(const JsonScan& s) override;
+  void onListValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString, bool clipped);
+  void onCredentialValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString);
+  void onListClose(const JsonScan& s);
+  void onCredentialClose(const JsonScan& s);
   Step finishList(uint64_t nowEpoch);
   Step finishCredentials(uint64_t nowEpoch);
   Step finishTools();

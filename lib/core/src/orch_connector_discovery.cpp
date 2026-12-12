@@ -152,8 +152,30 @@ std::string registryJson(const ConnectorRegistry& r, bool forFile) {
   return j;
 }
 
-// Read back with the same streaming scanner the answers use (no document is built).
 namespace {
+SweepPhase phaseOf(const std::string& v) {
+  if (v == "list") return SweepPhase::List;
+  return v == "accounts" ? SweepPhase::Credentials : SweepPhase::Idle;
+}
+AccountState stateOf(const std::string& v) {
+  if (v == "answers") return AccountState::Answers;
+  return v == "tool error" ? AccountState::ToolError : AccountState::NotChecked;
+}
+// Set the string field named `k` of `fields` (a nullptr-ended table) to `v`; true when one matched.
+struct StrField {
+  const char* key;
+  std::string* to;
+  size_t max;
+};
+bool setField(const StrField* fields, const std::string& k, const std::string& v) {
+  for (const StrField* f = fields; f->key; ++f)
+    if (k == f->key) {
+      *f->to = regClip(v, f->max);
+      return true;
+    }
+  return false;
+}
+
 // Reads a stored file back (registryJson(r, true)) with the scanner the answers use.
 struct FileReader : JsonScan::Sink {
   ConnectorRegistry r;
@@ -162,34 +184,43 @@ struct FileReader : JsonScan::Sink {
   std::string tag;
   bool tagSeen = false;
   size_t accounts = 0;
+  void onTop(const std::string& k, const std::string& v) {
+    const StrField f[] = {{"provider", &r.provider, kRegMaxField}, {"stopped", &r.stopped, kRegMaxField}, {nullptr, nullptr, 0}};
+    if (setField(f, k, v)) return;
+    if (k == "tag") {
+      tag = v;
+      tagSeen = true;
+    } else if (k == "phase") {
+      r.phase = phaseOf(v);
+    } else if (k == "at") {
+      r.at = (uint16_t)std::strtol(v.c_str(), nullptr, 10);
+    } else if (k == "refreshed") {
+      r.refreshed = std::strtoull(v.c_str(), nullptr, 10);
+    }
+  }
+  void onConnector(const std::string& k, const std::string& v, bool isStr) {
+    const StrField f[] = {{"name", &cur.name, kRegMaxField}, {"id", &cur.id, kRegMaxField},
+                          {"title", &cur.title, kRegMaxField}, {"protocol", &cur.protocol, kRegMaxField},
+                          {"visibility", &cur.visibility, kRegMaxField}, {nullptr, nullptr, 0}};
+    if (setField(f, k, v)) return;
+    if (k == "checked") cur.checked = !isStr && v == "true";
+    else if (k == "tools") cur.tools = (int)std::strtol(v.c_str(), nullptr, 10);
+    else if (k == "readOnly") cur.readOnly = (int)std::strtol(v.c_str(), nullptr, 10);
+  }
+  void onAccount(const std::string& k, const std::string& v, bool isStr) {
+    const StrField f[] = {{"cred", &acct.cred, kRegMaxField}, {"title", &acct.title, kRegMaxField},
+                          {"handle", &acct.handle, kRegMaxField}, {"note", &acct.note, kRegMaxNote},
+                          {nullptr, nullptr, 0}};
+    if (setField(f, k, v)) return;
+    if (k == "scope") acct.scope = v.empty() ? 'u' : v[0];
+    else if (k == "default") acct.isDefault = !isStr && v == "true";
+    else if (k == "state") acct.state = stateOf(v);
+  }
   void onValue(const JsonScan& sc, const std::string& k, const std::string& v, bool isStr, bool) override {
     const int d = sc.depth();
-    const long n = std::strtol(v.c_str(), nullptr, 10);
-    if (d == 1) {
-      if (k == "tag") { tag = v; tagSeen = true; }
-      else if (k == "provider") r.provider = regClip(v, kRegMaxField);
-      else if (k == "phase") r.phase = v == "list" ? SweepPhase::List : v == "accounts" ? SweepPhase::Credentials : SweepPhase::Idle;
-      else if (k == "at") r.at = (uint16_t)n;
-      else if (k == "refreshed") r.refreshed = std::strtoull(v.c_str(), nullptr, 10);
-      else if (k == "stopped") r.stopped = regClip(v, kRegMaxField);
-    } else if (d == 3 && sc.keyAt(1, "connectors")) {
-      if (k == "name") cur.name = regClip(v, kRegMaxField);
-      else if (k == "id") cur.id = regClip(v, kRegMaxField);
-      else if (k == "title") cur.title = regClip(v, kRegMaxField);
-      else if (k == "protocol") cur.protocol = regClip(v, kRegMaxField);
-      else if (k == "visibility") cur.visibility = regClip(v, kRegMaxField);
-      else if (k == "checked") cur.checked = !isStr && v == "true";
-      else if (k == "tools") cur.tools = (int)n;
-      else if (k == "readOnly") cur.readOnly = (int)n;
-    } else if (d == 5 && sc.keyAt(3, "accounts")) {
-      if (k == "cred") acct.cred = regClip(v, kRegMaxField);
-      else if (k == "title") acct.title = regClip(v, kRegMaxField);
-      else if (k == "scope") acct.scope = v.empty() ? 'u' : v[0];
-      else if (k == "default") acct.isDefault = !isStr && v == "true";
-      else if (k == "state") acct.state = v == "answers" ? AccountState::Answers : v == "tool error" ? AccountState::ToolError : AccountState::NotChecked;
-      else if (k == "handle") acct.handle = regClip(v, kRegMaxField);
-      else if (k == "note") acct.note = regClip(v, kRegMaxNote);
-    }
+    if (d == 1) onTop(k, v);
+    else if (d == 3 && sc.keyAt(1, "connectors")) onConnector(k, v, isStr);
+    else if (d == 5 && sc.keyAt(3, "accounts")) onAccount(k, v, isStr);
   }
   void onClose(const JsonScan& sc) override {
     const int d = sc.depth();
@@ -303,74 +334,99 @@ void JsonScan::endScalar(bool isString) {
   st_ = St::Value;
 }
 
-void JsonScan::put(char c) {
-  switch (st_) {
-    case St::Str:
-      if (c == '"') {
-        endScalar(true);
-      } else if (c == '\\') {
-        st_ = St::Esc;
-      } else {
-        const size_t cap = strIsKey_ ? kMaxKey : kMaxStr;
-        if (buf_.size() < cap) buf_ += c;
-        else clipped_ = true;
-      }
-      return;
-    case St::Esc: {
-      st_ = St::Str;
-      char out = 0;
-      switch (c) {
-        case 'n': out = '\n'; break;
-        case 't': out = '\t'; break;
-        case 'r': out = '\r'; break;
-        case 'b': out = '\b'; break;
-        case 'f': out = '\f'; break;
-        case 'u':
-          st_ = St::Uni;
-          uni_ = 0;
-          uniLeft_ = 4;
-          return;
-        default: out = c; break;   // \" \\ \/
-      }
-      appendCode((unsigned char)out);
-      return;
-    }
-    case St::Uni: {
-      int v = -1;
-      if (c >= '0' && c <= '9') v = c - '0';
-      else if (c >= 'a' && c <= 'f') v = c - 'a' + 10;
-      else if (c >= 'A' && c <= 'F') v = c - 'A' + 10;
-      if (v < 0) {
-        failed_ = true;
-        return;
-      }
-      uni_ = (uni_ << 4) | (uint32_t)v;
-      if (--uniLeft_ > 0) return;
-      st_ = St::Str;
-      if (uni_ >= 0xD800 && uni_ < 0xDC00) {
-        highSurrogate_ = uni_;
-        return;
-      }
-      if (uni_ >= 0xDC00 && uni_ < 0xE000 && highSurrogate_) {
-        appendCode(0x10000 + ((highSurrogate_ - 0xD800) << 10) + (uni_ - 0xDC00));
-      } else {
-        appendCode(uni_);
-      }
-      highSurrogate_ = 0;
-      return;
-    }
-    case St::Lit:
-      if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '-' || c == '+' || c == '.' || c == 'E') {
-        if (buf_.size() < 32) buf_ += c;
-        return;
-      }
-      endScalar(false);
-      if (failed_) return;
-      break;   // the delimiter is read below
-    case St::Value:
-      break;
+namespace {
+bool isSpace(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t'; }
+bool isLitChar(char c) {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '-' || c == '+' || c == '.' || c == 'E';
+}
+bool startsLit(char c) { return (c >= '0' && c <= '9') || c == '-' || c == 't' || c == 'f' || c == 'n'; }
+int hexValue(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+char escaped(char c) {
+  switch (c) {
+    case 'n': return '\n';
+    case 't': return '\t';
+    case 'r': return '\r';
+    case 'b': return '\b';
+    case 'f': return '\f';
+    default: return c;   // \" \\ \/
   }
-  if (c == ' ' || c == '\n' || c == '\r' || c == '\t') return;
+}
+}  // namespace
+
+void JsonScan::putString(char c) {
+  if (c == '"') {
+    endScalar(true);
+  } else if (c == '\\') {
+    st_ = St::Esc;
+  } else if (buf_.size() < (strIsKey_ ? kMaxKey : kMaxStr)) {
+    buf_ += c;
+  } else {
+    clipped_ = true;
+  }
+}
+
+void JsonScan::putEscape(char c) {
+  st_ = St::Str;
+  if (c != 'u') {
+    appendCode((unsigned char)escaped(c));
+    return;
+  }
+  st_ = St::Uni;
+  uni_ = 0;
+  uniLeft_ = 4;
+}
+
+void JsonScan::putUnicode(char c) {
+  const int v = hexValue(c);
+  if (v < 0) {
+    failed_ = true;
+    return;
+  }
+  uni_ = (uni_ << 4) | (uint32_t)v;
+  if (--uniLeft_ > 0) return;
+  st_ = St::Str;
+  if (uni_ >= 0xD800 && uni_ < 0xDC00) {
+    highSurrogate_ = uni_;
+    return;
+  }
+  const bool low = uni_ >= 0xDC00 && uni_ < 0xE000 && highSurrogate_;
+  appendCode(low ? 0x10000 + ((highSurrogate_ - 0xD800) << 10) + (uni_ - 0xDC00) : uni_);
+  highSurrogate_ = 0;
+}
+
+void JsonScan::putComma() {
+  if (stack_.empty()) {
+    failed_ = true;
+  } else if (!stack_.back().array) {
+    stack_.back().member.clear();
+    stack_.back().expectKey = true;
+  }
+}
+
+void JsonScan::beginString() {
+  st_ = St::Str;
+  strIsKey_ = !stack_.empty() && !stack_.back().array && stack_.back().expectKey;
+  buf_.clear();
+  clipped_ = false;
+}
+
+void JsonScan::beginLiteral(char c) {
+  if (!startsLit(c) || (!stack_.empty() && !stack_.back().array && stack_.back().expectKey)) {
+    failed_ = true;   // not JSON, or a key that is not a string
+    return;
+  }
+  st_ = St::Lit;
+  strIsKey_ = false;
+  buf_.assign(1, c);
+}
+
+void JsonScan::putStructural(char c) {
+  if (isSpace(c)) return;
   if (done_) {
     failed_ = true;
     return;
@@ -380,36 +436,32 @@ void JsonScan::put(char c) {
     case '[': beginContainer(true); return;
     case '}': endContainer(false); return;
     case ']': endContainer(true); return;
-    case ',':
-      if (stack_.empty()) {
-        failed_ = true;
-      } else if (!stack_.back().array) {
-        stack_.back().member.clear();
-        stack_.back().expectKey = true;
-      }
-      return;
+    case ',': putComma(); return;
     case ':':
       if (stack_.empty() || stack_.back().array || stack_.back().member.empty()) failed_ = true;
       return;
-    case '"':
-      st_ = St::Str;
-      strIsKey_ = !stack_.empty() && !stack_.back().array && stack_.back().expectKey;
-      buf_.clear();
-      clipped_ = false;
-      return;
-    default:
-      if ((c >= '0' && c <= '9') || c == '-' || c == 't' || c == 'f' || c == 'n') {
-        if (!stack_.empty() && !stack_.back().array && stack_.back().expectKey) {
-          failed_ = true;   // a key must be a string
-          return;
-        }
-        st_ = St::Lit;
-        strIsKey_ = false;
-        buf_.assign(1, c);
+    case '"': beginString(); return;
+    default: beginLiteral(c);
+  }
+}
+
+void JsonScan::put(char c) {
+  switch (st_) {
+    case St::Str: putString(c); return;
+    case St::Esc: putEscape(c); return;
+    case St::Uni: putUnicode(c); return;
+    case St::Lit:
+      if (isLitChar(c)) {
+        if (buf_.size() < 32) buf_ += c;
         return;
       }
-      failed_ = true;
+      endScalar(false);
+      if (failed_) return;
+      break;   // the delimiter is read below
+    case St::Value:
+      break;
   }
+  putStructural(c);
 }
 
 // ---- one HTTP answer --------------------------------------------------------------------------
@@ -535,66 +587,84 @@ void DiscoveryJob::feed(const char* p, size_t n) { scan_.feed(p, n); }
 //   list:        {items:[{name,id,protocol,visibility,locale:{name:{en}}}], pagination:{next_cursor}}
 //   credentials: {credentials:[{name,title,is_default}]}
 //   tools:       [{name, annotations:{readOnlyHint}}]
-void DiscoveryJob::onValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString,
-                           bool clipped) {
+void DiscoveryJob::onListValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString,
+                               bool clipped) {
   const int d = s.depth();
-  switch (current()) {
-    case Ask::List:
-      if (d == 3 && s.keyAt(1, "items") && !s.frame(2).array && isString) {
-        if (key == "name") item_.name = regClip(text, kRegMaxField);
-        else if (key == "id") item_.id = regClip(text, kRegMaxField);
-        else if (key == "protocol") item_.protocol = regClip(text, kRegMaxField);
-        else if (key == "visibility") item_.visibility = regClip(text, kRegMaxField);
-      } else if (d == 5 && s.keyAt(1, "items") && s.keyAt(3, "locale") && s.keyAt(4, "name") && key == "en" &&
-                 isString) {
-        item_.title = regClip(text, kRegMaxField);
-      } else if (d == 2 && s.keyAt(1, "pagination") && key == "next_cursor") {
-        nextCursor_ = isString ? text : std::string();
-        cursorClipped_ = clipped;
-      }
-      return;
-    case Ask::Credentials:
-      if (d == 3 && s.keyAt(1, "credentials") && !s.frame(2).array) {
-        if (key == "name" && isString) acct_.cred = regClip(text, kRegMaxField);
-        else if (key == "title" && isString) acct_.title = regClip(text, kRegMaxField);
-        else if (key == "is_default") acct_.isDefault = !isString && text == "true";
-      }
-      return;
-    case Ask::Tools:
-      if (d == 3 && s.frame(0).array && s.keyAt(2, "annotations") && key == "readOnlyHint" && !isString &&
-          text == "true")
-        ++readOnlyCount_;
-      return;
-    default:
-      return;
+  if (d == 2 && s.keyAt(1, "pagination") && key == "next_cursor") {
+    nextCursor_ = isString ? text : std::string();
+    cursorClipped_ = clipped;
+    return;
+  }
+  if (!isString || !s.keyAt(1, "items")) return;
+  if (d == 3 && !s.frame(2).array) {
+    const StrField f[] = {{"name", &item_.name, kRegMaxField}, {"id", &item_.id, kRegMaxField},
+                          {"protocol", &item_.protocol, kRegMaxField}, {"visibility", &item_.visibility, kRegMaxField},
+                          {nullptr, nullptr, 0}};
+    setField(f, key, text);
+  } else if (d == 5 && s.keyAt(3, "locale") && s.keyAt(4, "name") && key == "en") {
+    item_.title = regClip(text, kRegMaxField);
   }
 }
 
-void DiscoveryJob::onClose(const JsonScan& s) {
-  const int d = s.depth();
+void DiscoveryJob::onCredentialValue(const JsonScan& s, const std::string& key, const std::string& text,
+                                     bool isString) {
+  if (s.depth() != 3 || !s.keyAt(1, "credentials") || s.frame(2).array) return;
+  if (key == "is_default") {
+    acct_.isDefault = !isString && text == "true";
+    return;
+  }
+  if (!isString) return;
+  const StrField f[] = {{"name", &acct_.cred, kRegMaxField}, {"title", &acct_.title, kRegMaxField}, {nullptr, nullptr, 0}};
+  setField(f, key, text);
+}
+
+// The values each answer is read for; everything else streams past unheld.
+//   list:        {items:[{name,id,protocol,visibility,locale:{name:{en}}}], pagination:{next_cursor}}
+//   credentials: {credentials:[{name,title,is_default}]}
+//   tools:       [{name, annotations:{readOnlyHint}}]
+void DiscoveryJob::onValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString,
+                           bool clipped) {
   switch (current()) {
-    case Ask::List:
-      if (d == 2 && s.keyAt(1, "items") && s.frame(1).array) sawShape_ = true;
-      if (d == 3 && s.keyAt(1, "items") && !s.frame(2).array) {
-        if (!item_.name.empty() && staged_.size() + answer_.size() < kRegMaxConnectors) answer_.push_back(item_);
-        item_ = DiscoveredConnector();
-      }
-      return;
-    case Ask::Credentials:
-      if (d == 2 && s.keyAt(1, "credentials") && s.frame(1).array) sawShape_ = true;
-      if (d == 3 && s.keyAt(1, "credentials") && !s.frame(2).array) {
-        acct_.scope = kScopes[scope_][0];
-        if (!acct_.cred.empty() && found_.size() + answerAccts_.size() < kRegMaxAccountsPerConnector)
-          answerAccts_.push_back(acct_);
-        acct_ = DiscoveredAccount();
-      }
-      return;
+    case Ask::List: onListValue(s, key, text, isString, clipped); return;
+    case Ask::Credentials: onCredentialValue(s, key, text, isString); return;
     case Ask::Tools:
-      if (d == 1 && s.frame(0).array) sawShape_ = true;
-      if (d == 2 && s.frame(0).array && !s.frame(1).array) ++toolCount_;
+      if (s.depth() == 3 && s.frame(0).array && s.keyAt(2, "annotations") && key == "readOnlyHint" && !isString &&
+          text == "true")
+        ++readOnlyCount_;
       return;
-    default:
+    default: return;
+  }
+}
+
+void DiscoveryJob::onListClose(const JsonScan& s) {
+  const int d = s.depth();
+  if (!s.keyAt(1, "items")) return;
+  if (d == 2 && s.frame(1).array) sawShape_ = true;
+  if (d != 3 || s.frame(2).array) return;
+  if (!item_.name.empty() && staged_.size() + answer_.size() < kRegMaxConnectors) answer_.push_back(item_);
+  item_ = DiscoveredConnector();
+}
+
+void DiscoveryJob::onCredentialClose(const JsonScan& s) {
+  const int d = s.depth();
+  if (!s.keyAt(1, "credentials")) return;
+  if (d == 2 && s.frame(1).array) sawShape_ = true;
+  if (d != 3 || s.frame(2).array) return;
+  acct_.scope = kScopes[scope_][0];
+  if (!acct_.cred.empty() && found_.size() + answerAccts_.size() < kRegMaxAccountsPerConnector)
+    answerAccts_.push_back(acct_);
+  acct_ = DiscoveredAccount();
+}
+
+void DiscoveryJob::onClose(const JsonScan& s) {
+  switch (current()) {
+    case Ask::List: onListClose(s); return;
+    case Ask::Credentials: onCredentialClose(s); return;
+    case Ask::Tools:
+      if (s.depth() == 1 && s.frame(0).array) sawShape_ = true;
+      if (s.depth() == 2 && s.frame(0).array && !s.frame(1).array) ++toolCount_;
       return;
+    default: return;
   }
 }
 

@@ -712,23 +712,7 @@ class WebApi {
                           R"({"error":"OAuth sign-in is not available on a hosted instance yet. Use a pasted token or a Studio connector."})"};
       return true;
     }
-    if (base == "/api/connectors/catalog" && get) {
-      // The model-facing "[PROVIDERS & CONNECTORS]" block exactly as the next turn's
-      // context carries it, so an operator (and the e2e) can confirm the catalog and
-      // the badges below agree. Token-gated like every /api/* route; no secrets in it.
-      out = ApiResp{200, "text/plain; charset=utf-8", rig_->connectorsCatalogForHead()};
-      return true;
-    }
-    // Lane E2-C1 (device parity, webui.cpp): the Connectors pane's Refresh asks for a discovery sweep.
-    if (base == "/api/connectors/check" && !get) {
-      if (!rig_->wantsWorkspaceProbe()) {
-        out = ApiResp{409, "application/json", R"({"error":"no_key","message":"Add your Mistral key first."})"};
-        return true;
-      }
-      kickProbe();
-      out = okJson(R"({"ok":true,"queued":true})");
-      return true;
-    }
+    if (base == "/api/connectors/catalog" || base == "/api/connectors/check") return connectorsSubroute(get, base, out);
     if (base != "/api/connectors") return false;
     if (get) {
       JsonDocument outDoc;
@@ -737,10 +721,7 @@ class WebApi {
       rig_->connectors().sanitizedConfigured(
           outDoc["configured"].to<JsonArray>(),
           [this](const nimbus::orch::ConnectorInfo& ci) { return rig_->connectorAuth(ci); });
-      for (JsonObject c : outDoc["configured"].as<JsonArray>()) c["byHand"] = true;   // typed by the owner
-      // Lane E2-C1: what the Mistral key was found to reach, and whether a sweep runs.
-      outDoc["wsChecking"] = rig_->discoveryChecking();
-      outDoc["discovered"]["mistral"] = serialized(rig_->discoveredJson());
+      addDiscovered(outDoc);
       JsonDocument known;
       if (!deserializeJson(known, nimbus::orch::knownCatalogJson())) outDoc["known"] = known;
       JsonObject keyed = outDoc["keyed"].to<JsonObject>();
@@ -1272,6 +1253,34 @@ class WebApi {
       kickProbe();
       return;
     }
+  }
+
+  // Lane E2-C1 (device parity, webui.cpp): the Connectors pane's Refresh asks for a discovery sweep.
+  // GET /api/connectors/catalog and POST /api/connectors/check; false (not handled) otherwise.
+  bool connectorsSubroute(bool get, const std::string& base, ApiResp& out) {
+    if (base == "/api/connectors/catalog") {
+      if (!get) return false;
+      // The model-facing "[PROVIDERS & CONNECTORS]" block exactly as the next turn's
+      // context carries it, so an operator (and the e2e) can confirm the catalog and
+      // the badges below agree. Token-gated like every /api/* route; no secrets in it.
+      out = ApiResp{200, "text/plain; charset=utf-8", rig_->connectorsCatalogForHead()};
+      return true;
+    }
+    if (get) return false;
+    if (!rig_->wantsWorkspaceProbe()) {
+      out = ApiResp{409, "application/json", R"({"error":"no_key","message":"Add your Mistral key first."})"};
+      return true;
+    }
+    kickProbe();
+    out = okJson(R"({"ok":true,"queued":true})");
+    return true;
+  }
+  // Lane E2-C1: GET /api/connectors marks the hand-entered cards and adds what the Mistral key
+  // was found to reach, and whether a sweep runs.
+  void addDiscovered(JsonDocument& outDoc) {
+    for (JsonObject c : outDoc["configured"].as<JsonArray>()) c["byHand"] = true;
+    outDoc["wsChecking"] = rig_->discoveryChecking();
+    outDoc["discovered"]["mistral"] = serialized(rig_->discoveredJson());
   }
 
   // Queue ONE background discovery sweep (coalesced: none while one is queued), one request a
