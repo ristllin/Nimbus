@@ -999,33 +999,41 @@ bool AppendLogEpisodicStore::serveAfterRow(AfterPage& p, size_t pos, AfterReads&
 // knows is named without a read.
 bool AppendLogEpisodicStore::loadBlock(AfterPage& p, size_t pos, AfterReads& rd, bool& go) const {
   const IdxRec& r = index_[pos];
-  if (r.dayNum == rd.failDay && (long)r.offset >= rd.failFrom) return go = true, false;
-  const long bad = badFrom(r.dayNum);
-  if (bad >= 0 && (long)r.offset >= bad) return go = indexSpan(p, r, rd), false;
+  const bool naming = p.q.nameIndexSpans;   // round 2: the earlier engine's readers read as before (the row drops out)
+  const long off = (long)r.offset;
+  if (naming && r.dayNum == rd.failDay && off >= rd.failFrom && off < rd.failTo) return go = true, false;
+  if (naming && badAt(r.dayNum, off)) return go = indexSpan(p, r, off, badTo(r.dayNum), rd), false;
   if (rd.reads > 0 && (rd.reads >= kIndexReadsPerCall || rd.bytes >= kIndexBytesPerCall)) {
     p.info.newerExists = true;
     p.info.nextAfter = idCursor(r.idSfx ? r.idSfx - 1 : 0);
     return go = false, false;
   }
   const bool answered = fs_.cardAnswers();
-  rd.bytes += loadRecBlockFwd(p.q, p.f, pos, rd.blk);
+  const long len = (long)loadRecBlockFwd(p.q, p.f, pos, rd.blk);
+  rd.bytes += (size_t)len;
   rd.reads++;
-  if (!rd.blk.buf.empty()) return true;
-  rememberBad(r.dayNum, (long)r.offset, answered);
-  return go = indexSpan(p, r, rd), false;
+  if (!naming) return true;
+  if (!rd.blk.buf.empty()) {   // round 2: a span that reads on its one retry is forgotten here too
+    const long retry = retryFrom(r.dayNum);
+    if (retry >= 0 && rd.blk.start <= retry && retry < rd.blk.end) forgetBad(r.dayNum);
+    return true;
+  }
+  rememberBad(r.dayNum, off, answered, off + len);   // round 2: the failed block's own byte range only
+  return go = indexSpan(p, r, off, off + len, rd), false;
 }
 
 // Lane E2-Z75 (z73-span-naming:2): a block of the indexed region that would not read is named like a cold span (one a
 // page: at a second the page ends before this row, and the next page names it); its rows are not read again.
-bool AppendLogEpisodicStore::indexSpan(AfterPage& p, const IdxRec& r, AfterReads& rd) const {
+bool AppendLogEpisodicStore::indexSpan(AfterPage& p, const IdxRec& r, long from, long to, AfterReads& rd) const {
   if (!p.info.unreadable.empty()) {
     p.info.newerExists = true;
     p.info.nextAfter = idCursor(r.idSfx ? r.idSfx - 1 : 0);
     return false;
   }
   rd.failDay = r.dayNum;
-  rd.failFrom = (long)r.offset;
-  noteUnreadable(p.info, r.dayNum, rd.failFrom, fs_.size(dayFile(r.dayNum)), p.out.size());
+  rd.failFrom = from;
+  rd.failTo = to;
+  noteUnreadable(p.info, r.dayNum, from, to, p.out.size());
   return true;
 }
 
@@ -1223,6 +1231,19 @@ long AppendLogEpisodicStore::badFrom(uint32_t day) const {
   return -1;
 }
 
+// Round 2: a known span's end (LONG_MAX: the rest of the day-stream, the cold walk's; a block's end in the indexed
+// region), and whether `off` lies in a known span.
+long AppendLogEpisodicStore::badTo(uint32_t day) const {
+  for (const BadSpan& b : badSpans_)
+    if (b.day == day) return b.to;
+  return LONG_MAX;
+}
+
+bool AppendLogEpisodicStore::badAt(uint32_t day, long off) const {
+  const long from = badFrom(day);
+  return from >= 0 && off >= from && off < badTo(day);
+}
+
 long AppendLogEpisodicStore::retryFrom(uint32_t day) const {
   for (const BadSpan& b : badSpans_)
     if (b.day == day && !b.confirmed && b.epoch != fs_.cardEpoch()) return b.from;
@@ -1234,22 +1255,34 @@ void AppendLogEpisodicStore::forgetBad(uint32_t day) const {
     if (badSpans_[i].day == day) return (void)badSpans_.erase(badSpans_.begin() + (long)i);
 }
 
-void AppendLogEpisodicStore::rememberBad(uint32_t day, long from, bool answered) const {
+// Round 2 (span-memory-latch:0): a failure confirms a span from an earlier epoch only where the two overlap (a cold
+// span runs to the day-stream's end); a failure elsewhere in that day replaces it, unconfirmed, so a block that read
+// is never confirmed from its old start.
+void AppendLogEpisodicStore::rememberBad(uint32_t day, long from, bool answered, long to) const {
   const uint32_t now = fs_.cardEpoch();
   for (BadSpan& b : badSpans_) {
     if (b.day != day) continue;
+    if (!(from < b.to && to > b.from)) return (void)(b = BadSpan{day, from, to, now, false});
     if (b.epoch != now && answered) b.confirmed = true;   // the one retry failed too, the card answering
     b.epoch = now;
     b.from = std::min(b.from, from);
+    b.to = std::max(b.to, to);
     return;
   }
-  if (badSpans_.size() < kBadSpansMax) badSpans_.push_back(BadSpan{day, from, now, false});
-  else badSpans_[day % kBadSpansMax] = BadSpan{day, from, now, false};   // full: one given up
+  if (badSpans_.size() < kBadSpansMax) badSpans_.push_back(BadSpan{day, from, to, now, false});
+  else badSpans_[day % kBadSpansMax] = BadSpan{day, from, to, now, false};   // full: one given up
 }
 
 bool AppendLogEpisodicStore::spanMet(AfterPage& p, uint32_t day, long from, long to) {
-  if (!p.passed) {   // decided by the next record (heldDecided); E2-Z75: the latest one, the only one that can hold
-    p.held = AfterPage::Held{true, day, from, to};   // rows after the cursor (the walk only moves forward)
+  if (!p.passed && p.held.set) {   // round 2 (span-memory-latch:1): never a held span dropped: it is named, and the
+    noteUnreadable(p.info, p.held.day, p.held.from, p.held.to, p.out.size());   // page ends at the new one
+    p.held.set = false;
+    p.info.newerExists = true;
+    p.info.nextAfter = byteCursor(day, from);
+    return true;
+  }
+  if (!p.passed) {   // decided by the next record (heldDecided)
+    p.held = AfterPage::Held{true, day, from, to};
     return false;
   }
   if (!p.info.unreadable.empty()) {   // a second span: the page ends at it and the next one names it

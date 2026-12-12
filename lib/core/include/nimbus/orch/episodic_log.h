@@ -1,4 +1,5 @@
 #pragma once
+#include <climits>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -562,7 +563,9 @@ class AppendLogEpisodicStore : public EpisodicStore {
   long coldBound(uint32_t day, long end) const;   // `end`, or a known bad span's start before it
   long retryFrom(uint32_t day) const;              // a span tried once more after a reopening (-1: none)
   void forgetBad(uint32_t day) const;
-  void rememberBad(uint32_t day, long from, bool answered) const;
+  void rememberBad(uint32_t day, long from, bool answered, long to = LONG_MAX) const;
+  long badTo(uint32_t day) const;
+  bool badAt(uint32_t day, long off) const;
   bool coldDay(AfterPage& p, uint32_t day, long off, long end, size_t& bytes) const;
   static bool emitColdLines(AfterPage& p, const std::string& buf, size_t last, uint32_t day, long off);
   // The index tier's card reads within one call (the per-call budget), and its current block.
@@ -570,11 +573,11 @@ class AppendLogEpisodicStore : public EpisodicStore {
     int reads = 0;
     size_t bytes = 0;
     RecBlock blk;
-    uint32_t failDay = UINT32_MAX;   // E2-Z75: the day-stream whose block would not read (named from failFrom on)
-    long failFrom = 0;
+    uint32_t failDay = UINT32_MAX;   // E2-Z75: the block that would not read, [failFrom, failTo) (named)
+    long failFrom = 0, failTo = 0;
   };
   bool serveAfterRow(AfterPage& p, size_t pos, AfterReads& rd) const;
-  bool indexSpan(AfterPage& p, const IdxRec& r, AfterReads& rd) const;
+  bool indexSpan(AfterPage& p, const IdxRec& r, long from, long to, AfterReads& rd) const;
   bool loadBlock(AfterPage& p, size_t pos, AfterReads& rd, bool& go) const;
   // The card is failing (rows held): the ring answers only when it covers the cursor.
   void queryAfterFailing(const MsgQuery& q, const EpiAfterFilter& f, uint32_t from,
@@ -604,6 +607,7 @@ class AppendLogEpisodicStore : public EpisodicStore {
   struct BadSpan {
     uint32_t day;
     long from;
+    long to;           // round 2: LONG_MAX (the rest of the day-stream, the cold walk) or a failed block's end
     uint32_t epoch;    // the latch epoch it last failed in
     bool confirmed;    // E2-Z75 (ruling 156 item 4): it failed again, the card answering, after a reopening
   };

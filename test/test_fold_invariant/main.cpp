@@ -977,9 +977,12 @@ struct FakeFs : orch::EpiFs {
     auto it = files.find(p);
     return it == files.end() ? std::string() : it->second;
   }
+  std::string badPath;          // lane E2-Z75 round 2: reads touching [badLo, badHi) of it fail
+  long badLo = 0, badHi = 0;
   std::string readRange(const std::string& p, long off, long len) const override {
     auto it = files.find(p);
     if (it == files.end() || off < 0 || len < 0 || (size_t)(off + len) > it->second.size()) return std::string();
+    if (p == badPath && off < badHi && off + len > badLo) return std::string();
     return it->second.substr((size_t)off, (size_t)len);
   }
   void forEachName(const std::string& dir, const std::function<void(const char*)>& fn) const override {
@@ -1131,6 +1134,65 @@ static void test_production_device_shape_folds_forward_with_no_gap() {
   std::printf("production shape: %u folds to %s\n", (unsigned)done.size(), folds.get(chat).thru.c_str());
 }
 
+// Lane E2-Z75 round 2 (ruling 157 item 5): the earlier engine's fold over a card with one failed block in the indexed
+// region reads as at 6d0653c92: the block's rows drop out and the fold goes on (no "unreadable" stop), and the
+// backlog is folded as it is with a healthy card.
+static void test_e2z75_r2_a_failed_indexed_block_does_not_stop_the_fold() {
+  FakeFs fs;
+  orch::AppendLogEpisodicStore log(fs, "/mem/episodic", 512);
+  orch::RowTextOverlay overlay;
+  overlay.bind(&log);
+  std::ifstream bf("test/support/fixtures/fold_blob_v5_1_1_lumi.txt", std::ios::binary);
+  std::stringstream ss;
+  ss << bf.rdbuf();
+  BlobIO blob;
+  blob.blob = ss.str();
+  orch::FoldStore folds;
+  folds.begin(&blob);
+  std::string chat;
+  for (const std::string& c : folds.chatIds())
+    if (folds.get(c).thru == "m000017d9") chat = c;
+  TEST_ASSERT_FALSE(chat.empty());
+  writeLumiCard(overlay, chat);
+  log.hydrate(300, 0);   // the newest 300 rows indexed
+  // One block of the indexed region will not read: the record of m00001c40.
+  for (const auto& f : fs.files) {
+    const size_t at = f.second.find("\"m00001c40\"");
+    if (at == std::string::npos) continue;
+    fs.badPath = f.first;
+    fs.badLo = (long)f.second.rfind('\n', at) + 1;
+    fs.badHi = fs.badLo + 64;
+  }
+  TEST_ASSERT_FALSE(fs.badPath.empty());
+  FakePlatform plat;
+  plat.epoch = kT0;
+  FakeConfig cfg;
+  TurnEngine eng(lumiDeps(plat, cfg, overlay, folds));
+  std::vector<agent::FoldDone> done;
+  FoldDriverHooks h;
+  h.triggerBytes = [] { return 94464u; };
+  h.foldCycleBytes = [] { return (size_t)35424; };
+  h.folded = [&](const agent::FoldDone& fd) { done.push_back(fd); };
+  std::string ctl;
+  orch::FoldCtlIO io;
+  io.load = [&] { return ctl; };
+  io.save = [&](const std::string& t) {
+    ctl = t;
+    return true;
+  };
+  FoldDriver drv(eng, folds, io, h);
+  drv.begin();
+  uint32_t ms = 1000, epoch = kT0;
+  for (int pass = 0; pass < 2000 && agent::rowIdAfter("m00001c96", folds.get(chat).thru); pass++) {
+    ms += 60000;
+    epoch += 60;
+    drv.tick(ms, epoch);
+    eng.historyIdleStep();
+  }
+  TEST_ASSERT_FALSE_MESSAGE(agent::rowIdAfter("m00001c96", folds.get(chat).thru), "the fold stopped at the failed block");
+  TEST_ASSERT_TRUE(done.size() > 3);
+}
+
 // Bench B11 on candidate 2 (d5afa30a): the serial chat, a v5.1.1 plant with about 1,200 rows
 // hidden behind its anchor, an index that stops at its 20,000-row cap (it never completes), and
 // six paid folds already counted that local day. The automatic fold never started: the binding
@@ -1267,6 +1329,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_restart_with_hidden_rows_folds_them_first);
   RUN_TEST(test_production_device_shape_folds_forward_with_no_gap);
+  RUN_TEST(test_e2z75_r2_a_failed_indexed_block_does_not_stop_the_fold);
   RUN_TEST(test_clear_bounds_the_fold);
   RUN_TEST(test_steady_state_folds_come_before_any_shift);
   RUN_TEST(test_one_summarize_now_reaches_the_newest_row);

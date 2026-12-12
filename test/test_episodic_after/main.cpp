@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -761,11 +762,35 @@ static void test_e2z75_a_remount_with_the_latch_open_forgets_the_spans() {
   assertSame(c.expectAfter(idOf(2)), back);
 }
 
-// Lane E2-Z75 (z73-span-naming:2): a block of the indexed region that will not read is named as a span, and the rows
-// that follow in the same block are not read again.
+// Lane E2-Z75 (z73-span-naming:2, round 2 item 5): for engine 2's reads (MsgQuery::nameIndexSpans) a block of the
+// indexed region that will not read is named as a span of its own byte range only and not read again for the rows
+// that follow; the rows after it, and rows appended later, come back. The earlier engine's reads (no flag) are as at
+// the base: the rows of the block drop out, nothing is named, the rest comes back.
+struct BlockFs : FakeFs {
+  std::string badPath;
+  long badLo = 0, badHi = 0;   // reads that touch [badLo, badHi) fail
+  std::string readRange(const std::string& path, long offset, long len) const override {
+    if (path == badPath && offset < badHi && offset + len > badLo) return badReads++, std::string();
+    return FakeFs::readRange(path, offset, len);
+  }
+};
+std::vector<std::string> pageAllNamed(const EpisodicStore& s, const std::string& start, bool name, std::string& span) {
+  std::vector<std::string> out;
+  std::string cursor = start;
+  for (int p = 0; p < 400; p++) {
+    EpiQueryInfo info;
+    MsgQuery q = chatAfter(cursor, 1000, false);
+    q.nameIndexSpans = name;
+    for (const auto& m : s.query(q, &info)) out.push_back(m.id);
+    if (!info.unreadable.empty() && span.empty()) span = info.unreadable;
+    if (!info.newerExists) break;
+    cursor = info.nextAfter;
+  }
+  return out;
+}
 static void test_e2z75_an_indexed_block_that_will_not_read_is_named_once() {
   const Corpus c = Corpus::make(3, 20, 300);
-  FakeFs fs;
+  BlockFs fs;
   {
     AppendLogEpisodicStore w(fs, "/mem/episodic", 8);
     for (const auto& m : c.all) w.addMessage(m);
@@ -773,14 +798,107 @@ static void test_e2z75_an_indexed_block_that_will_not_read_is_named_once() {
   AppendLogEpisodicStore s(fs, "/mem/episodic", 8);
   s.hydrate(100000, 0);   // every row indexed; the ring holds the newest 8
   TEST_ASSERT_FALSE(s.hydrateTruncated());
-  const std::string day = s.dayFile(kDay0 + 1);
-  fs.badFrom[day] = fs.size(day) / 3;
+  fs.badPath = s.dayFile(kDay0 + 1);
+  fs.badLo = fs.size(fs.badPath) / 3;
+  fs.badHi = fs.badLo + 200;
+  // The earlier engine's read: as at the base.
   std::string span;
-  const auto got = pageAll(s, idOf(2), 1000, false, nullptr, &span);
+  const auto base = pageAllNamed(s, idOf(2), false, span);
+  TEST_ASSERT_TRUE_MESSAGE(span.empty(), ("named for the earlier engine: " + span).c_str());
+  // Engine 2's read: named, its own range only, the block read once.
+  fs.badReads = 0;
+  const auto got = pageAllNamed(s, idOf(2), true, span);
   TEST_ASSERT_FALSE_MESSAGE(span.empty(), "the block that would not read is named");
   TEST_ASSERT_TRUE_MESSAGE(span.find(std::to_string(kDay0 + 1) + ":") == 0, span.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(fs.badReads <= 2, ("the failed block read again: " + std::to_string(fs.badReads)).c_str());
-  TEST_ASSERT_TRUE(rowsOnDay(c, got, kDay0 + 2) > 0);   // the rows after it come back
+  const long to = std::atol(span.c_str() + span.find('-') + 1);
+  TEST_ASSERT_TRUE_MESSAGE(to < fs.size(fs.badPath), ("named to the day's end: " + span).c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1, fs.badReads, "the failed block read again");
+  // The rows outside that block come back: what is missing against the base read lies in the bad day (in the block).
+  for (const auto& id : base)
+    if (std::find(got.begin(), got.end(), id) == got.end()) {
+      bool onBad = false;
+      for (const auto& m : c.all)
+        if (m.id == id) onBad = m.tsHours / 24 == kDay0 + 1;
+      TEST_ASSERT_TRUE_MESSAGE(onBad, ("a row outside the block lost: " + id).c_str());
+    }
+  TEST_ASSERT_EQUAL(rowsOnDay(c, base, kDay0 + 2), rowsOnDay(c, got, kDay0 + 2));
+}
+
+// Round 2 (span-memory-latch:0): in the indexed region a span that reads on its one retry after a reopening is
+// forgotten; a later failure elsewhere in that day is a span of its own, never the old one confirmed from its start.
+static void test_e2z75_r2_an_indexed_span_that_reads_on_its_retry_is_forgotten() {
+  const Corpus c = Corpus::make(3, 20, 300);
+  struct EpochBlockFs : BlockFs {
+    uint32_t epoch = 0;
+    uint32_t cardEpoch() const override { return epoch; }
+  } fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 8);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 8);
+  s.hydrate(100000, 0);
+  fs.badPath = s.dayFile(kDay0 + 1);
+  const long size = fs.size(fs.badPath);
+  fs.badLo = size / 4;
+  fs.badHi = fs.badLo + 200;
+  std::string span;
+  (void)pageAllNamed(s, idOf(2), true, span);
+  TEST_ASSERT_EQUAL(1, (int)s.badSpanCount());
+  fs.epoch++;          // the latch reopened
+  fs.badLo = fs.badHi = 0;   // the block reads now
+  span.clear();
+  (void)pageAllNamed(s, idOf(2), true, span);
+  TEST_ASSERT_TRUE_MESSAGE(span.empty(), span.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)s.badSpanCount(), "it read on its retry: forgotten");
+  // A later failure elsewhere in that day: named from its own start.
+  fs.badLo = size * 3 / 4;
+  fs.badHi = fs.badLo + 200;
+  span.clear();
+  (void)pageAllNamed(s, idOf(2), true, span);
+  const long from = std::atol(span.c_str() + span.find(':') + 1);
+  TEST_ASSERT_TRUE_MESSAGE(from > size / 2, ("confirmed from the old start: " + span).c_str());
+}
+
+// Round 2 (span-memory-latch:1): a held span is never dropped. The cursor is the last readable row before day 1's bad
+// region, day 2 is bad from 0, day 3 reads: day 1's span (which holds the cursor's successors) is named, and then day
+// 2's.
+static void test_e2z75_r2_a_held_span_is_named_when_a_second_one_is_met() {
+  const Corpus c = Corpus::make(5, 10, 600);
+  FakeFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(40, 0);
+  const std::string d1 = s.dayFile(kDay0 + 1), d2 = s.dayFile(kDay0 + 2);
+  // Day 1 bad from the line after its middle record: the cursor is that record (the last one that reads).
+  const std::string& f1 = fs.files[d1];
+  size_t mid = f1.find('\n', f1.size() / 2);
+  const size_t lineStart = f1.rfind('\n', mid - 1) + 1;
+  const size_t idAt = f1.find("\"id\":\"", lineStart) + 6;
+  const std::string cursor = f1.substr(idAt, f1.find('"', idAt) - idAt);
+  fs.badFrom[d1] = (long)mid + 1;
+  fs.badFrom[d2] = 0;
+  std::string span;
+  (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);   // both remembered
+  std::vector<std::string> spans;
+  std::string at = cursor;
+  for (int p = 0; p < 50; p++) {
+    EpiQueryInfo info;
+    (void)s.query(chatAfter(at, 1000, true), &info);
+    if (!info.unreadable.empty()) spans.push_back(info.unreadable);
+    if (!info.newerExists) break;
+    at = info.nextAfter;
+  }
+  bool d1Named = false, d2Named = false;
+  for (const auto& sp : spans) {
+    d1Named = d1Named || sp.find(std::to_string(kDay0 + 1) + ":") == 0;
+    d2Named = d2Named || sp.find(std::to_string(kDay0 + 2) + ":") == 0;
+  }
+  TEST_ASSERT_TRUE_MESSAGE(d1Named, "day 1's span, which holds the rows after the cursor, was dropped");
+  TEST_ASSERT_TRUE(d2Named);
 }
 
 // The photo-record overlay applies to after-reads like any other read.
@@ -833,6 +951,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z75_the_latest_held_span_is_the_one_named);
   RUN_TEST(test_e2z75_a_remount_with_the_latch_open_forgets_the_spans);
   RUN_TEST(test_e2z75_an_indexed_block_that_will_not_read_is_named_once);
+  RUN_TEST(test_e2z75_r2_an_indexed_span_that_reads_on_its_retry_is_forgotten);
+  RUN_TEST(test_e2z75_r2_a_held_span_is_named_when_a_second_one_is_met);
   RUN_TEST(test_the_overlay_patches_after_reads);
   RUN_TEST(test_text_filter_keeps_the_order);
   return UNITY_END();

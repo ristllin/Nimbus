@@ -87,6 +87,10 @@ struct MsgQuery {
   // a query into walking those day-streams from disk, under its own per-call
   // budget. OFF by default: the hot per-turn windows must stay zero-read.
   bool coldScan = false;
+  // Lane E2-Z75 round 2 (ruling 157 item 5): an `after` read that wants a block of the indexed region that will not read
+  // named as a span (engine 2's row source asks for it). Without it the read is as it was: the row drops out, which is
+  // what the earlier engine's readers (the fold, the carry-over) are built on.
+  bool nameIndexSpans = false;
   // Paging cursor: return only rows STRICTLY OLDER than this position. Accepts
   // a row id ("m0000a1f3") for the indexed range, or a byte cursor
   // "<dayNum>:<offset>" for the cold range. Empty = start at the newest row.

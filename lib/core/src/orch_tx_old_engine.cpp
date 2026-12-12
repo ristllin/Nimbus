@@ -172,6 +172,7 @@ MsgQuery forwardQuery(const std::string& sid, const std::string& cursor, size_t 
   q.coldScan = true;
   q.after = cursor;
   q.limit = (int)limit;
+  q.nameIndexSpans = true;   // lane E2-Z75 round 2: engine 2's reads name a failed indexed block
   return q;
 }
 
