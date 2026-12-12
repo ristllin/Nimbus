@@ -727,6 +727,7 @@ struct Scan {
   Status oldStart(const Pos& from, uint64_t& after, bool& answered, bool& stop);
   Status clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found);
   Status mirrorStep(const Pos& from, bool& cut);
+  Status oldPage(std::vector<DayRow>& rows, uint64_t& after, bool& answered, bool& stop);
 };
 
 // A date range on a fresh query: the segments that cannot hold it are not read. Lines are stored in
@@ -843,6 +844,23 @@ Status Scan::oldStart(const Pos& from, uint64_t& after, bool& answered, bool& st
   return Status::success();
 }
 
+// One page of the earlier engine's rows into the window; `stop` when the window ended in it (the rest decided by
+// clearedLater).
+Status Scan::oldPage(std::vector<DayRow>& rows, uint64_t& after, bool& answered, bool& stop) {
+  for (DayRow& r : rows) {
+    if (r.id <= after) return Status::fail(Err::Io, "tx::search.old-order");   // the store went back
+    const Pos here = oPos(after ? rowIdString(after) : std::string(), 0);
+    at(here);
+    if (endsAt(here)) return stop = true, clearedLater(after);
+    consumed += r.text.size() + 64;
+    after = r.id;
+    if (r.gapBefore) gapUpTo(r.t);
+    if (r.t) lastOldT = r.t;
+    oldRow(r, answered);
+  }
+  return Status::success();
+}
+
 // The earlier engine's rows from `from` (O: rows after its token, "" for every row of the chat),
 // oldest first. `finished` when the store's newest row was reached.
 Status Scan::oldRows(const Pos& from, bool& finished) {
@@ -860,17 +878,7 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
     rows.clear();
     if (!(st = d.old->read(after, kOldPageRows, rows, end, out.card)).ok()) return st;
     if (d.pace) d.pace();   // a page of the earlier engine's rows read (lane E2-Z72)
-    for (DayRow& r : rows) {
-      if (r.id <= after) return Status::fail(Err::Io, "tx::search.old-order");   // the store went back
-      const Pos here = oPos(after ? rowIdString(after) : std::string(), 0);
-      at(here);
-      if (endsAt(here)) return clearedLater(after);
-      consumed += r.text.size() + 64;
-      after = r.id;
-      if (r.gapBefore) gapUpTo(r.t);
-      if (r.t) lastOldT = r.t;
-      oldRow(r, answered);
-    }
+    if (!(st = oldPage(rows, after, answered, stop)).ok() || stop) return st;
     if (end || rows.empty()) break;
   }
   if (out.card.gaps != gaps0) gapUpTo(0);   // a span after the last row read (no-op when one was placed)
