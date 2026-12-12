@@ -793,6 +793,7 @@ tx::ShowFacts showFacts(const RenderInput& in, const Facts& f) {
   sf.openTurn = in.turn->turn;
   sf.superseded = &f.superseded;
   sf.ladderStubThrough = in.ladder ? in.ladder->stubThrough : 0;
+  sf.stubConnectors = in.ladder ? &in.ladder->stubConnectors : nullptr;   // lane E2-C2 round 3
   return sf;
 }
 

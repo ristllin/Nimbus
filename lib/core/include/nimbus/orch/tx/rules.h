@@ -248,6 +248,9 @@ struct ShowFacts {
                                                        // (may be null)
   uint64_t ladderStubThrough = 0;         // ladder rung 2: open-turn tier-2 results at or below
                                           // this q (older than the newest two rounds) are stubs
+  // Lane E2-C2 round 3: a result marked with one of these connector providers (Item::cp) is a stub, its own open
+  // turn included (null or empty: none).
+  const std::vector<std::string>* stubConnectors = nullptr;
 };
 // How a stored r item renders: Stub when superseded; a receipt otherwise Whole (Ruling 16);
 // a tier-2 result at or below the pointer, an outside result outside its own open turn, or

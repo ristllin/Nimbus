@@ -119,6 +119,9 @@ struct LadderState {
   uint64_t omitThrough = 0;     // rung 3: whole turns whose items are all at or below this q are
                                 // left out, and omissionLine stands in their place as user text
   std::string omissionLine;     // tx::omissionLine's text (set together with omitThrough)
+  // Lane E2-C2 round 3: the connector providers whose stored answers this request shows as stubs (a resumed turn
+  // whose head may not get them and that no head of theirs could take: tx::ShowFacts::stubConnectors).
+  std::vector<std::string> stubConnectors;
 };
 
 struct RenderInput {

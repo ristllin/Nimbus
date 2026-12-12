@@ -578,6 +578,7 @@ class TurnRun {
     if (!(st = d_.setup(t_.ctx, t_.setup)).ok() || !(st = sized()).ok()) return fail(st);
     if (!(st = storeOpen(in)).ok() || !(st = openChanges()).ok()) return st;
     if (in.startPast.held && !(st = startPast(in)).ok()) return fail(st);   // E2-PARK1
+    connectorStart();   // lane E2-C2 round 3: a resumed turn's connector answers reach only a head that may get them
     if (!(st = compose()).ok() || !(st = wired()).ok()) return fail(st);
     clampLimits();
     return Status::success();
@@ -1396,6 +1397,35 @@ class TurnRun {
     if (std::find(t_.connectorFrom.begin(), t_.connectorFrom.end(), provider) == t_.connectorFrom.end())
       t_.connectorFrom.push_back(provider);
   }
+  // Lane E2-C2 round 3 (ruling 158 A1, the closing check): the first request of a turn that already holds connector
+  // answers (a resumed turn) passes the fail-over's check. A head that may not get them hands the turn to the first
+  // open head of the binding's order that may (the fail-over's path, takeHead); with none, the answers go as stubs
+  // in every request of the turn (their stub's view is refused by the history tools' own gate).
+  void connectorStart() {
+    if (t_.connectorFrom.empty() || connectorResultsMayGo(slotNow())) return;
+    if (d_.failover) {
+      FailoverAsk ask;
+      ask.provider = slotNow();
+      ask.model = t_.ctx.model;
+      ask.err = ExchangeErr::Other;
+      std::vector<FailoverTarget> order;
+      d_.failover(ask, order);
+      for (FailoverTarget& tg : order) {
+        tx::HeadBudget b;
+        if (!connectorResultsMayGo(tg.provider) ||
+            !tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok())
+          continue;
+        event("connector-start:" + ask.provider + ">" + tg.provider);
+        t_.tried.push_back(ask.provider + "/" + ask.model);
+        takeHead(tg, t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap);
+        return;
+      }
+    }
+    const std::string head = slotNow();
+    for (const std::string& from : t_.connectorFrom)
+      if (from != head && !(d_.connectorShare && d_.connectorShare(from))) t_.ladder.stubConnectors.push_back(from);
+    event("connector-stubs");
+  }
   // Lane E2-C2 (ruling 152 item 2, objection 2): a turn that holds a connector's answer moves only to a head of
   // that connector's provider, or to another provider's with the owner's consent (connectorShare). A routed head
   // counts as another provider.
@@ -1491,6 +1521,7 @@ class TurnRun {
     for (FailoverTarget& tg : order) {
       tx::HeadBudget b;
       if (!tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok()) continue;
+      if (!connectorResultsMayGo(tg.provider)) continue;   // lane E2-C2 round 3: the same check as a fail-over
       closeShare(ask.provider, ask.model);   // nothing billed: its share is empty
       t_.switchLines = in.startLine;
       t_.switchStored = in.startStored;
@@ -1837,6 +1868,7 @@ class TurnRun {
     f.pointer = std::max(c_.head.stub, t_.ladder.closedThrough);
     f.openTurn = t_.ctx.turn;
     f.ladderStubThrough = t_.ladder.stubThrough;
+    f.stubConnectors = &t_.ladder.stubConnectors;   // lane E2-C2 round 3
     return f;
   }
   // A result as it shows: its stub when stubbed or outside, else the receipt or the whole bulk.

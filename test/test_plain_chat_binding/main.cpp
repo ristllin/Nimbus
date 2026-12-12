@@ -2524,6 +2524,59 @@ static void test_e2c2r2_a_resumed_turn_keeps_its_connector_answer_from_another_p
   for (const std::string& h : hostsAsked(dev)) TEST_ASSERT_FALSE_MESSAGE(h == "api.openai.com", "no fail-over to OpenAI");
 }
 
+// Lane E2-C2 round 3 (the closing check, stored-answers:0): a turn that failed over from Anthropic to Mistral, read a
+// connector there and was cut, resumes on the binding's head (Anthropic). Its first request passes the fail-over's
+// check: it starts on Mistral when a Mistral head is open; with none, the answer goes as a stub. No request to the
+// Anthropic host ever carries the answer's text.
+static void test_e2c2r3_a_resumed_turn_never_starts_with_its_connector_answer_on_another_provider() {
+  for (int withMistral = 1; withMistral >= 0; --withMistral) {
+    Device dev;
+    dev.fallbacks = {{"mistral", "mistral-large-4-0"}};
+    addAppend(dev.reg);
+    dev.turnToolHook = [](const plain::ToolCall& c, const plain::TurnCtx&, plain::ToolOutput& o) {
+      if (c.name != "append_file") return false;
+      o.id = c.id;
+      o.name = c.name;
+      o.text = agent::fenceOutsideContent("MARK-RESUME-99 three threads");
+      o.outside = true;
+      o.connector = "mistral";
+      return true;
+    };
+    dev.connectorShare = [](const std::string&) { return false; };
+    TEST_ASSERT_TRUE(dev.boot().ok());   // the binding's head: Anthropic
+    int mistral = 0;
+    dev.model.respondWith([&mistral](const sp::Recorded& r, size_t) {
+      if (r.req.host == "api.anthropic.com") return sp::httpError(500);   // the turn fails over to Mistral
+      if (mistral++ == 0) return sp::call("append_file", R"({"path":"a/b.txt","text":"x"})");
+      throw Cut{};   // the unit restarts after the answer is stored
+    });
+    bool cut = false;
+    try {
+      (void)dev.say("How many threads?");
+    } catch (const Cut&) {
+      cut = true;
+    }
+    TEST_ASSERT_TRUE(cut);
+    const size_t before = dev.model.requests().size();
+    dev.binding.release();
+    dev.ms += 30000;
+    if (!withMistral) dev.fallbacks.clear();
+    dev.model.respondWith([](const sp::Recorded& r, size_t) {
+      return sp::say(r.req.host == "api.anthropic.com" ? "From Anthropic." : "From Mistral.");
+    });
+    (void)dev.boot();   // the resume
+    TEST_ASSERT_TRUE(dev.model.requests().size() > before);
+    bool toMistral = false;
+    for (size_t i = before; i < dev.model.requests().size(); ++i) {
+      const sp::Recorded& r = dev.model.requests()[i];
+      toMistral = toMistral || r.req.host == "api.mistral.ai";
+      if (r.req.host == "api.anthropic.com")
+        TEST_ASSERT_FALSE_MESSAGE(has(r.body, "MARK-RESUME-99"), withMistral ? "with Mistral open" : "with no Mistral head");
+    }
+    TEST_ASSERT_EQUAL_MESSAGE((bool)withMistral, toMistral, "the resumed turn starts on Mistral when one is open");
+  }
+}
+
 // E2-REP1 (E2-P-FO's "Not done"): a fallback head that refuses its key during fail-over is parked in the
 // shared park as the head is, so no seam sends to it until its re-check; the round moves on.
 static void test_a_fallback_that_refuses_its_key_is_parked() {
@@ -4998,6 +5051,7 @@ int main(int, char**) {
   RUN_TEST(test_e2c2_a_connector_answer_never_fails_over_to_another_provider_without_consent);
   RUN_TEST(test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_may_get_it);
   RUN_TEST(test_e2c2r2_a_resumed_turn_keeps_its_connector_answer_from_another_provider);
+  RUN_TEST(test_e2c2r3_a_resumed_turn_never_starts_with_its_connector_answer_on_another_provider);
   RUN_TEST(test_a_fallback_that_refuses_its_key_is_parked);
   RUN_TEST(test_no_switch_to_a_smaller_body);
   RUN_TEST(test_no_switch_with_the_setting_off);

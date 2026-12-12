@@ -530,6 +530,9 @@ Status showResult(const Item& r, const ShowFacts& f, ShowAs& out) {
   if (r.kind != ItemKind::Result || (f.superseded && !std::is_sorted(f.superseded->begin(), f.superseded->end())))
     return Status::fail(Err::InvalidArgument, "tx::showResult");
   if (f.superseded && std::binary_search(f.superseded->begin(), f.superseded->end(), r.q)) out = ShowAs::Stub;
+  else if (!r.cp.empty() && f.stubConnectors &&   // lane E2-C2 round 3: its head may not get it
+           std::find(f.stubConnectors->begin(), f.stubConnectors->end(), r.cp) != f.stubConnectors->end())
+    out = ShowAs::Stub;
   else if (r.cls == ResultClass::Receipt) out = ShowAs::Whole;   // tier 1: verbatim until compacted
   else if (r.q <= f.pointer) out = ShowAs::Stub;
   else if (r.cls == ResultClass::Outside && r.turn != f.openTurn) out = ShowAs::Stub;

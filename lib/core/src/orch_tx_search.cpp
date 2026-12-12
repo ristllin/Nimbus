@@ -679,18 +679,23 @@ struct Scan {
     return true;
   }
 
+  // A line this search does not read: a kind it does not search, outside the range, or (lane E2-C2) withheld, which
+  // is decided before any word is looked at.
+  bool outOfScope(const Line& ln, const LineHeader& h, bool& decoded) {
+    return !searchedKind(h.kind) || !inRange(h.t, a) || withheldLine(ln, h, decoded);
+  }
+
   // E2-Z59 (ruling 144): a closed conversation's summary is matched and cut from its text as shown.
   bool shownSummary(ItemKind k) const { return k == ItemKind::Digest && !d.idPrefix.empty(); }
 
   Status line(const Line& ln, const LineHeader& h) {
     bool decoded = false;
     note(ln, h, decoded);
-    if (!searchedKind(h.kind) || !inRange(h.t, a)) return Status::success();
+    if (outOfScope(ln, h, decoded)) return Status::success();
     // A result's payload, or the rest of an assistant text over the message cap, lives in the bulk file.
     const bool bulk = (h.kind == ItemKind::Result || h.kind == ItemKind::Assistant) &&
                       containsFolded(ln.data, ln.len, "\"hdl\":");
     const bool shown = shownSummary(h.kind);   // E2-Z59: matched as shown
-    if (withheldLine(ln, h, decoded)) return Status::success();   // lane E2-C2: before any word is looked at
     if (!bulk && !shown && !allIn(ln.data, ln.len, words)) return Status::success();   // a word missing: no decode
     if (!decoded && !decodeLine(ln.data, ln.len, it).ok()) return Status::success();
     if (it.kind == ItemKind::Result && ownResult(it.n)) return Status::success();
