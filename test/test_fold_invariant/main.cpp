@@ -1139,7 +1139,7 @@ static void test_production_device_shape_folds_forward_with_no_gap() {
 // backlog is folded as it is with a healthy card.
 static void test_e2z75_r2_a_failed_indexed_block_does_not_stop_the_fold() {
   FakeFs fs;
-  orch::AppendLogEpisodicStore log(fs, "/mem/episodic", 512);
+  orch::AppendLogEpisodicStore log(fs, "/mem/episodic", 64);   // the ring holds 64: the rest read off the card
   orch::RowTextOverlay overlay;
   overlay.bind(&log);
   std::ifstream bf("test/support/fixtures/fold_blob_v5_1_1_lumi.txt", std::ios::binary);
