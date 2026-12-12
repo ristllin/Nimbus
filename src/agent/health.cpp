@@ -13,13 +13,18 @@
 #include "../sys/errlog_fs.h"         // durableSkipped()/durableBytes() - durable log row (CUM-407/409)
 #include "hw/hal_status.h"
 #include "fs_atomic.h"                // flashMounted() - internal storage row
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: the dream turn (tools/engine/guard_files.txt)
 #include "dream_subsystem.h"          // status() - did the last night save its state
+#endif
 #include "nimbus/fault.h"
+#include "nimbus/sys/card_latch.h"     // E2-Z10: the card fault latch (not answering)
 #include "nimbus/orch/provider_park.h"  // the one per-provider park - the Providers row (L19-8)
 #include "nimbus/orch/health_rows.h"     // the Settings storage and Providers rows (portable)
 #include "nimbus/store/nvs_reserve.h"    // kNvsReserveEntries
 #include "../sys/config_nvs.h"           // persistFailures / lastPersistFailKey
 #include "../sys/nvs_guard.h"            // nvsAvailableEntries / nvsGuardStats
+#include "../sys/card_recovery_spi.h"     // E2-Z57: the card recovery's state
+#include "nimbus/sd_recovery.h"           // E2-Z57: sdRecoveryOnHealthLine (PC-0563)
 
 namespace agent::health {
 
@@ -83,10 +88,12 @@ Row flashRow() {
   if (!agent::flashMounted())
     return {key, label, kDegraded,
             "not mounted: settings, routines and nightly memory upkeep cannot be saved"};
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   const agent::dream::Status ds = agent::dream::status();
   if (ds.known && !ds.stateSaved)
     return {key, label, kDegraded,
             String("mounted; the last nightly upkeep could not save its state (") + ds.stateWhy + ")"};
+#endif
   return {key, label, kOk, "mounted"};
 }
 }  // namespace
@@ -184,10 +191,23 @@ std::string reportJson(const Env& env) {
   // Storage: the SD reader/card + the memory tier it backs.
   {
     const bool mounted = solide::storage::available();
-    rows[n++] = {"sd_card", "microSD card",
-                 mounted ? kOk : kAbsent,
-                 mounted ? (String((double)solide::storage::cardSizeMB() / 1024.0, 1) + " GB")
-                         : String("not detected (memory runs degraded on flash)")};
+    // E2-Z10: a card that answered this boot and then stopped is not answering, never
+    // "ok" (still mounted) or "absent" (a failed remount unmounts it). PC-0446.
+    if (!nimbus::card::usable())
+      rows[n++] = {"sd_card", "microSD card", kDegraded,
+                   nimbus::card::heldUntilRestart()
+                       // E2-Z57 (PC-0556): only a power cycle brought such a card back on the bench; the product's
+                       // Power off is a deep sleep that keeps the card powered.
+                       ? String("not answering (memory runs on flash; unplug the power and any battery, "
+                                "wait a few seconds, plug it in again: Power off alone is not enough)")
+                       : String("not answering (checked again within a minute)")};
+    else if (mounted && nimbus::cardrec::on())   // E2-Z57 (PC-0563): it works because the card recovery runs
+      rows[n++] = {"sd_card", "microSD card", kDegraded, String(nimbus::sdRecoveryOnHealthLine())};
+    else
+      rows[n++] = {"sd_card", "microSD card",
+                   mounted ? kOk : kAbsent,
+                   mounted ? (String((double)solide::storage::cardSizeMB() / 1024.0, 1) + " GB")
+                           : String("not detected (memory runs degraded on flash)")};
   }
   {
     agent::memory::Stats ms = agent::memory::stats();

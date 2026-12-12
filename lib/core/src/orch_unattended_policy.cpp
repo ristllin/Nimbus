@@ -69,6 +69,7 @@ const UseRow kUses[] = {
     {"memory.pin", U::Memory},
     {"memory.scratchpad", U::Scratch},
     {"memory.archive", U::Memory},   // a restore writes
+    {"memory.edit", U::Memory},      // engine 2 (lane E2-Z6, G38)
     {"openq.edit.change", U::Memory},
     {"image.note", U::Memory},   // records what a photo showed
     {"turn.scratchpad", U::Scratch},
@@ -79,6 +80,7 @@ const UseRow kUses[] = {
     {"files.send", U::Send},
     {"files.send.other_chat", U::Send},
     {"send", U::Send},
+    {"send.other_chat", U::Send},   // E2-REP1: send's narrowed key (action_rules.cpp) stays a send
     // paid work beyond the turn
     {"session.spawn", U::Spend},
     {"session.tell", U::Spend},
@@ -103,6 +105,10 @@ const UseRow kUses[] = {
     {"media.play", U::Ambient},
     {"media.pause", U::Ambient},
     {"media.stop", U::Ambient},
+    {"media_play", U::Ambient},   // engine 2's names (E2-P-OUT2), the same class
+    {"media_pause", U::Ambient},
+    {"media_stop", U::Ambient},
+    {"media_list", U::Read},
     {"device.selftest.audible", U::Ambient},
     // settings, skills, people, the head
     {"device.reboot", U::Control},
@@ -116,6 +122,7 @@ const UseRow kUses[] = {
     {"skill_delete", U::Control},
     {"tenant.set_role", U::Control},
     {"tenant.set_quota", U::Control},
+    {"tenant.list", U::Control},   // engine 1's OwnerAttended row: never in a turn nobody writes (review of wave 2)
     {"session.terminate", U::Control},
     {"agent_stop", U::Control},
     {"files.share", U::Control},   // makes a file readable by everyone who talks to the device
@@ -168,7 +175,10 @@ ToolUse useOfConfig(const ValidatedAction& va) {
 // A device action by its kind: light, sound and speech Ambient, config by knob, the rest Control.
 ToolUse useOfDeviceAction(ArduinoJson::JsonVariantConst el) {
   const ValidatedAction va = validateAction(el);
-  if (va.kind == ActionKind::Config) return useOfConfig(va);
+  // Review of wave 2: a config action that does not validate, or names a key that is no knob (the key/value
+  // forms the handler translates), is a setting: fail closed.
+  if (va.kind == ActionKind::Config)
+    return va.allowed && unknownConfigKeys(el).empty() ? useOfConfig(va) : U::Control;
   const char* key = deviceActionKey(va.kind);
   return key && *key ? useOfKey(key) : U::Control;
 }
@@ -272,6 +282,12 @@ ToolUse toolUseFor(const std::string& name, ArduinoJson::JsonObjectConst args) {
     if (!args["action"].is<ArduinoJson::JsonObjectConst>()) return U::Control;
     return useOfDeviceAction(args["action"]);
   }
+  // Engine 2's own names keep their own class: toolActionKey reads them as engine 1's rows for access only
+  // (E2-Z7 G08), and schedule stays one class whatever its operation (plain_rails.cpp decides by op).
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (name.find('.') == std::string::npos)
+    if (const UseRow* r = useRow(name)) return r->use;
+#endif
   // The narrowed key (a change to the standing rules, an audible self test, a refresh);
   // the send narrowing (another chat) stays Send. No caller facts: a class, not a verdict.
   return useOfKey(toolActionKey(name, args, ActionCaller{}));
@@ -309,6 +325,10 @@ bool unattendedGranted(const UnattendedFacts& f, ToolUse u, bool pathListedNow) 
 
 std::string unattendedRefusal(const UnattendedFacts& f, const std::string& name, ArduinoJson::JsonObjectConst args) {
   if (f.cls == TurnClass::Attended) return std::string();
+  // Lane E2-Z28: device control with no action is the registry asking whether to list it (a call without one does
+  // nothing): judged as it is listed, so a reminder or wake-up sees the light it may set.
+  if ((name == "device.control" || name == "device_control") && !args["action"].is<ArduinoJson::JsonObjectConst>())
+    return unattendedMayList(f, name) ? std::string() : refusalFor(f.cls, U::Control);
   const ToolUse u = toolUseFor(name, args);
   const bool listedNow = u == U::Write && f.listed && pathListed(callPath(name, args), *f.listed);
   bool ok = unattendedGranted(f, u, listedNow);

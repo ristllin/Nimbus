@@ -21,13 +21,18 @@ BUILD     := $(CURDIR)/build
 AJ_SRC    := $(firstword $(wildcard $(REPO)/.pio/libdeps/native/ArduinoJson/src) \
                          $(wildcard $(REPO)/.pio/libdeps/esp32s3/ArduinoJson/src))
 
+# Unity's header only (test/support/tx_battery/pending.h names it; no Unity function is linked):
+# the native libdeps tree, or the copy the Dockerfile clones beside ArduinoJson.
+UNITY_SRC := $(firstword $(wildcard $(REPO)/.pio/libdeps/native/Unity/src))
+
 INCLUDES  := -I$(CURDIR)/src \
              -I$(CURDIR)/tests \
              -I$(REPO)/lib/harness/include \
              -I$(REPO)/lib/core/include \
              -I$(REPO)/include \
              -I$(REPO)/../solide-drivers/include \
-             -I$(AJ_SRC)
+             -I$(AJ_SRC) \
+             $(if $(UNITY_SRC),-I$(UNITY_SRC))
 
 # curl: system default on macOS; miniconda/homebrew otherwise. curl-config, when
 # present, supplies the right -I/-L for a non-system libcurl.
@@ -40,11 +45,12 @@ ifneq ($(CURL_PREFIX),)
 CURL_LIBS   += -Wl,-rpath,$(CURL_PREFIX)/lib
 endif
 
+# -DNIMBUS_DOCS_SWITCHABLE (lane E2-Z9): one daemon serves either engine's docs pack (docs_pack_e2.h).
 # -MMD -MP is load-bearing (header-dep tracking): several composition headers are
 # header-only, so without it an edit to one rebuilds only the .cpp that changed
 # and the other TU keeps a stale inline definition (harness-lab paid for this).
 CXXFLAGS  := -std=gnu++17 -O1 -g -Wall -Wextra -Wno-unused-parameter \
-             -DNIMBUS_NATIVE $(CURL_CFLAGS) -MMD -MP $(INCLUDES)
+             -DNIMBUS_NATIVE -DNIMBUS_DOCS_SWITCHABLE $(CURL_CFLAGS) -MMD -MP $(INCLUDES)
 LDFLAGS   := $(CURL_LIBS) -lpthread
 
 # The portable engine + memory sources (identical to what harness-lab links).
@@ -60,6 +66,7 @@ CORE_SRCS := $(wildcard $(REPO)/lib/harness/src/*.cpp) \
              $(REPO)/lib/core/src/docs_pack.cpp \
              $(REPO)/lib/core/src/tg_updates.cpp \
              $(REPO)/lib/core/src/tg_html.cpp \
+             $(REPO)/lib/core/src/tg_inbox.cpp \
              $(wildcard $(REPO)/../solide-drivers/src/portable/ring.cpp)
 
 CORE_OBJS := $(patsubst %,$(BUILD)/core/%.o,$(notdir $(basename $(CORE_SRCS))))

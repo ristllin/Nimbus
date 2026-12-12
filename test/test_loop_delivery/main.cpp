@@ -417,9 +417,36 @@ static void test_hasstanding_uses_the_delivery_rule() {
                            "hasStanding must not treat an owner-default loop as standing for any chat");
 }
 
+// Lane E2-Z3 (G81): a web delete (the Routines page, the Wake-ups cancel) forgets the routine's state
+// file on engine 2 as /loop delete does (cancelLoop, then scheduledev::forget), and only after the
+// loops lock is released (forget takes the card lock). A pin: the seam is Arduino-only.
+static void test_a_web_delete_forgets_the_routine_state_after_the_lock() {
+  FILE* f = std::fopen("src/agent/loops_subsystem.cpp", "rb");
+  if (!f) { TEST_FAIL_MESSAGE("src/agent/loops_subsystem.cpp not readable"); return; }
+  std::string src;
+  char buf[4096];
+  size_t n;
+  while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) src.append(buf, n);
+  std::fclose(f);
+  const size_t fn = src.find("void drainWebMutations() {");
+  TEST_ASSERT_TRUE_MESSAGE(fn != std::string::npos, "drainWebMutations not found");
+  const size_t end = src.find("\n}\n", fn);
+  TEST_ASSERT_TRUE(end != std::string::npos);
+  const std::string body = src.substr(fn, end - fn);
+  const size_t cancel = body.find("webDelete(id);");
+  TEST_ASSERT_TRUE(src.find("if (cancelLoop(id)) s_forgotten.push_back(id);") != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("for (const String& fid : s_forgotten) scheduledev::forget(std::string(fid.c_str()));") != std::string::npos);
+  const size_t unlock = body.find("}   // the loops lock is released here");
+  const size_t forget = body.find("forgetStates();");
+  TEST_ASSERT_TRUE_MESSAGE(cancel != std::string::npos, "a web delete must record the id cancelLoop removed");
+  TEST_ASSERT_TRUE_MESSAGE(unlock != std::string::npos && unlock > cancel, "the batch must end the lock's scope");
+  TEST_ASSERT_TRUE_MESSAGE(forget != std::string::npos && forget > unlock, "forget must run after the lock is released");
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_channel_of_every_slug);
+  RUN_TEST(test_a_web_delete_forgets_the_routine_state_after_the_lock);
   RUN_TEST(test_every_channel_has_a_label);
   RUN_TEST(test_world_owner_rule);
   RUN_TEST(test_every_channel_every_world);

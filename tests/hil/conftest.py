@@ -25,9 +25,10 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from device import Device, DeviceError  # noqa: E402
+from e2_kit import leg_alarm  # noqa: E402
 from manual import ManualStep  # noqa: E402
 from net import IP_READY_WAIT_S, Net  # noqa: E402
-from nsn import BrokerUnavailable, NsnInjector  # noqa: E402
+from nsn import BrokerUnavailable, NsnInjector, ble_skip_reason, notifier_first  # noqa: E402
 from redact import scrub  # noqa: E402
 from secrets import Secrets, SecretsUnavailable  # noqa: E402
 
@@ -83,6 +84,13 @@ def pytest_configure(config: "pytest.Config") -> None:
         ("connectors", "live provider-connector E2E lifecycle; gated + agent + net"),
         ("qa", "comprehensive pre-OTA connector + follow-up QA (recorded + judged); gated"),
         ("destructive", "factory-resets the board; runs only with -m destructive --allow-hardware"),
+        (
+            "engine1_only",
+            "drives a seam only the earlier engine has (HISTV2, TOOLS?, AIDREAD, DREAM, or an engine-1 store or "
+            "wording; the marker's argument says which); skipped on engine 2",
+        ),
+        ("engine2_only", "the engine-2 version of a leg (lane E2-Z19, G64); skipped on engine 1"),
+        ("leg_bound", "leg_bound(seconds): the leg's own time bound (E2-Z67b); past it the leg fails, teardown runs"),
     ):
         config.addinivalue_line("markers", f"{name}: {desc}")
     # One wedge sentinel per session, reachable from the runtest hooks below.
@@ -130,6 +138,13 @@ def pytest_addoption(parser: "pytest.Parser") -> None:
         "`-m manual`",
     )
     g.addoption(
+        "--engine",
+        action="store",
+        default=None,
+        help="E2-Z8 G64: the image's engine (1 or 2; default env NIMBUS_ENGINE, else 2 when --flash-env ends "
+        "in -e2, else 1); engine1_only legs are a reasoned skip on engine 2",
+    )
+    g.addoption(
         "--no-wedge-recovery",
         action="store_true",
         default=False,
@@ -143,12 +158,62 @@ def pytest_collection_modifyitems(config: "pytest.Config", items) -> None:
     """Attach a LOUD, REASONED skip to every hardware test when --allow-hardware
     is absent. This keeps ``--collect-only`` clean on a device-less box while making
     the skip explicit - never a silent green pass."""
+    _skip_engine1_only(config, items)
     if config.getoption("--allow-hardware"):
         return
     skip_gate = pytest.mark.skip(reason=GATE_REASON)
     for item in items:
         if any(item.get_closest_marker(m) for m in HARDWARE_MARKERS):
             item.add_marker(skip_gate)
+
+
+def image_engine(config: "pytest.Config") -> str:
+    """The engine of the image under test (E2-Z8, G64): --engine, else NIMBUS_ENGINE, else the flash env's name."""
+    # NIMBUS_HIL_ENGINE is the name run_gate.py's hardware battery exports (lane E2-Z4); either works.
+    given = (
+        config.getoption("--engine") or os.environ.get("NIMBUS_ENGINE", "") or os.environ.get("NIMBUS_HIL_ENGINE", "")
+    )
+    if given:
+        return str(given).strip()
+    env = config.getoption("--flash-env") or ""
+    return "2" if env.endswith("-e2") else "1"
+
+
+ENGINE1_ONLY_DEFAULT = (
+    "this leg drives a seam engine 2 does not have (HISTV2, TOOLS?, AIDREAD or DREAM); engine 2's own seams "
+    "are COMPACT, CTX? and E2STATE?"
+)
+
+
+def _skip_engine1_only(config: "pytest.Config", items) -> None:
+    """On engine 2 an engine1_only leg skips with its own reason (the marker's argument, lane E2-Z19);
+    on engine 1 an engine2_only leg (an engine-2 version) skips."""
+    engine2 = image_engine(config) == "2"
+    for item in items:
+        m = item.get_closest_marker("engine1_only")
+        if engine2 and m:
+            why = m.args[0] if m.args else ENGINE1_ONLY_DEFAULT
+            item.add_marker(pytest.mark.skip(reason=f"engine1_only: {why}"))
+        if not engine2 and item.get_closest_marker("engine2_only"):
+            item.add_marker(pytest.mark.skip(reason="engine2_only: the engine-2 version of this leg (--engine 2)"))
+
+
+@pytest.fixture(scope="session")
+def engine(pytestconfig) -> str:
+    """The image's engine ("1" or "2", image_engine): a leg with an engine-2 form picks its seam by it."""
+    return image_engine(pytestconfig)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    """Lane E2-Z67b item 4: a leg marked leg_bound(<s>) fails at its own bound (e2_kit.leg_alarm) instead of
+    holding its part past the part's bound, and its fixtures still tear down (the board is put back)."""
+    m = item.get_closest_marker("leg_bound")
+    if m is None:
+        yield
+        return
+    with leg_alarm(float(m.args[0]), item.nodeid):
+        yield
 
 
 def _is_hardware_item(item) -> bool:
@@ -344,6 +409,140 @@ def bench(device, net, secrets, require_secret):
         yield bot
 
 
+_KEY_ENV = {
+    "oaiKey": "OPENAI_API_KEY",
+    "antKey": "ANTHROPIC_API_KEY",
+    "mistKey": "MISTRAL_API_KEY",
+    "zaiKey": "Z_AI_TOKEN",
+}
+
+
+def _board_snapshot(device, session, ip):
+    """The board's state as board_state.py reads it (lane E2-Z67): /api/orch and three console answers."""
+    import time as _t
+
+    import board_state
+
+    orch = session.get(f"http://{ip}/api/orch", timeout=15).json()
+
+    def ask(line, expect):
+        if device is None or device.lan_only:
+            return ""
+        try:
+            return device.cmd(line, expect, timeout=6.0)
+        except Exception:  # noqa: BLE001 - a console that does not answer leaves that part unchecked
+            return ""
+
+    spend = ""
+    if device is not None and not device.lan_only:
+        try:
+            device.send("SPENDSET?")
+            spend = device.expect_re(r"SPENDSET (\{.*\})", timeout=8.0).group(1)
+        except Exception:  # noqa: BLE001
+            spend = ""
+    return board_state.snapshot(orch, ask("CLOCK?", "CLOCK "), spend, ask("FAULT?", "FAULT "), int(_t.time()))
+
+
+@pytest.fixture(autouse=True)
+def board_left_as_found(request, allow_hardware, secrets):
+    """Lane E2-Z67 item 2: every hardware leg leaves the board as it found it (the head, the keys, the provider
+    order, sound and voice, the Telegram token, the clock, the spend ceiling and counter, the fault mask). The state
+    is read before the leg and put back after it; what had to be put back is named in the leg's report
+    (user property "board_restored") and in NIMBUS_BOARD_STATE_LOG when set."""
+    if (
+        not allow_hardware
+        or request.node.get_closest_marker("hil") is None
+        or getattr(request.module, "BOARD_STATE_PER_MODULE", False)
+    ):
+        yield
+        return
+    yield from _left_as_found(request, secrets)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def board_left_as_found_module(request, allow_hardware, secrets):
+    """Lane E2-Z67c: a module whose legs build on each other (L65: leg 1 freezes the spend, legs 3 to 6 read that
+    freeze) sets BOARD_STATE_PER_MODULE = True; its board is then read before the first leg and put back after the
+    last, not around each leg (the per-leg put-back undid leg 1's freeze before leg 3 ran)."""
+    if not allow_hardware or not getattr(request.module, "BOARD_STATE_PER_MODULE", False):
+        yield
+        return
+    yield from _left_as_found(request, secrets)
+
+
+def _left_as_found(request, secrets):
+    ip, tok = os.environ.get("NIMBUS_TEST_IP"), os.environ.get("NIMBUS_TEST_TOKEN")
+    if not (ip and tok):
+        yield
+        return
+    import board_state
+    from webrig import make_session
+
+    try:
+        device = request.getfixturevalue("device")
+    except BaseException:  # noqa: BLE001 - a skipped or failed device fixture: the LAN part only
+        device = None
+    session = make_session(tok)
+    try:
+        before = _board_snapshot(device, session, ip)
+    except Exception:  # noqa: BLE001 - the board does not answer now: nothing to compare
+        yield
+        return
+    yield
+    try:
+        after = _board_snapshot(device, session, ip)
+    except Exception as exc:  # noqa: BLE001
+        if hasattr(request.node, "user_properties"):
+            request.node.user_properties.append(("board_restored", f"not checked: {type(exc).__name__}"))
+        return
+    _put_back(request, board_state.plan(before, after), device, session, ip, secrets)
+
+
+def _put_back(request, steps, device, session, ip, secrets) -> None:
+    """Run board_state's plan and name what was put back in the leg's report and in NIMBUS_BOARD_STATE_LOG."""
+    import board_state
+
+    done = []
+    for kind, what in steps:
+        try:
+            if kind == "web":
+                form = {
+                    k: (str(secrets.get(_KEY_ENV.get(k, ""), "")) if v == board_state.RESTORE_KEY else v)
+                    for k, v in what.items()
+                }
+                session.post(f"http://{ip}/api/orch", data=form, timeout=15)
+                done.append("web " + ",".join(sorted(what)))
+            elif device is not None and not device.lan_only:
+                device.cmd(str(what), str(what).split()[0], timeout=8.0)
+                done.append(str(what))
+        except Exception as exc:  # noqa: BLE001 - recorded; the next leg's snapshot shows what is left
+            done.append(f"{what if kind == 'console' else ','.join(sorted(what))} FAILED ({type(exc).__name__})")
+    if not done:
+        return
+    line = f"{request.node.nodeid}: put back: {'; '.join(done)}"
+    if hasattr(request.node, "user_properties"):  # a module (BOARD_STATE_PER_MODULE) has none
+        request.node.user_properties.append(("board_restored", line))
+    log = os.environ.get("NIMBUS_BOARD_STATE_LOG")
+    if log:
+        with open(log, "a") as fh:
+            fh.write(line + "\n")
+    print(f"\n[board_state] {line}")
+
+
+@pytest.fixture(scope="module")
+def touch_gate_passed(device):
+    """Injected taps reach navigation (lane E2-Z60 item 2). A resistive panel with no stored calibration (the Nimbus
+    Classic out of the box) keeps the first-run calibration gate over the panel and no tap gets through. The gate is
+    passed as an owner passes it (CALGATE skip: the board's default calibration) once for the module, and the board
+    goes back to the state it was found in afterwards (CALGATE clear, a restart)."""
+    active, _kind, _stored = device.cal_gate()
+    if active:
+        device.cal_gate("skip")
+    yield
+    if active:
+        device.clear_touch_cal()
+
+
 @pytest.fixture()
 def nsn(device):
     """nsn frame injector over BLE (the tools/nsn_send.py encoder, driven through
@@ -355,12 +554,20 @@ def nsn(device):
     exclusive (one central at a time, v1 has no pairing/bonding queue) - a
     leaked connection from one test would block every test after it from ever
     connecting, a much worse failure mode than the old serial fixture had."""
+    back = notifier_first(device)  # lane E2-Z67b: the legs need Notifier mode; switch before the radio check
     try:
-        injector = NsnInjector(device)
-    except BrokerUnavailable as exc:
-        pytest.skip(str(exc))
-    yield injector
-    injector.close()
+        why = ble_skip_reason(device)  # lane E2-Z60: never start the transport when no leg can use it
+        if why:
+            pytest.skip(why)
+        try:
+            injector = NsnInjector(device)
+        except BrokerUnavailable as exc:
+            pytest.skip(str(exc))
+        yield injector
+        injector.close()
+    finally:
+        if back is not None:
+            device.ensure_mode(back)  # the board left as found (Orchestrator mode for every later leg)
 
 
 @pytest.fixture()

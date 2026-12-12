@@ -26,28 +26,37 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ALLOWED_HOSTS = ("api.anthropic.com", "api.openai.com", "api.mistral.ai")
+ALLOWED_HOSTS = ("api.anthropic.com", "api.openai.com", "api.mistral.ai", "api.z.ai", "open.bigmodel.cn")
+CAP_REFUSAL = b'{"type":"error","error":{"type":"rig_cap","message":"the rig refused: the run cap is reached"}}'
 # Request headers worth keeping in the record. Nothing that carries a credential.
 KEPT_HEADERS = ("content-type", "anthropic-version", "anthropic-beta", "openai-beta", "user-agent")
 HOP_HEADERS = {"host", "connection", "keep-alive", "proxy-connection", "transfer-encoding", "accept-encoding"}
 UPSTREAM_TIMEOUT_S = 600
 
 
+def _anthropic_usage(usage: dict) -> dict:
+    cached = usage.get("cache_read_input_tokens") or 0
+    written = usage.get("cache_creation_input_tokens") or 0
+    fresh = usage.get("input_tokens") or 0
+    split = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
+    return {
+        "input": fresh + cached + written,
+        "cached": cached,
+        "cache_write": written,
+        "cache_write_1h": min(split.get("ephemeral_1h_input_tokens") or 0, written),
+        "output": usage.get("output_tokens") or 0,
+    }
+
+
 def normalize_usage(body) -> dict | None:
-    """Provider usage as {input, cached, cache_write, output}: input is ALL prompt tokens."""
+    """Provider usage as {input, cached, cache_write, cache_write_1h, output}: input is ALL prompt tokens, and
+    cache_write_1h is the one-hour-TTL part of cache_write (Anthropic's cache_creation.ephemeral_1h_input_tokens,
+    billed at 2x the input rate where a five-minute write is 1.25x; 0 on every other wire)."""
     usage = body.get("usage") if isinstance(body, dict) else None
     if not isinstance(usage, dict):
         return None
     if "cache_read_input_tokens" in usage or "cache_creation_input_tokens" in usage:  # Anthropic
-        cached = usage.get("cache_read_input_tokens") or 0
-        written = usage.get("cache_creation_input_tokens") or 0
-        fresh = usage.get("input_tokens") or 0
-        return {
-            "input": fresh + cached + written,
-            "cached": cached,
-            "cache_write": written,
-            "output": usage.get("output_tokens") or 0,
-        }
+        return _anthropic_usage(usage)
     details = usage.get("input_tokens_details") or usage.get("prompt_tokens_details") or {}
     total_in = usage.get("input_tokens", usage.get("prompt_tokens")) or 0
     out = usage.get("output_tokens", usage.get("completion_tokens")) or 0
@@ -92,8 +101,11 @@ class _Upstream:
 class CaptureProxy:
     """Start with start(), point clients at url(), read the records from `path` after stop()."""
 
-    def __init__(self, path: Path, label: str = "cap", keep_bodies: bool = False):
+    def __init__(self, path: Path, label: str = "cap", keep_bodies: bool = False, cap_usd: float | None = None):
         self.path, self.label = Path(path), label
+        # E2-Z42 item 5: with cap_usd, a request is refused (never forwarded) once what this proxy has captured costs
+        # that much, and `stopped` says so: the stop inside a repetition for a driver with no daemon ceiling.
+        self.cap_usd, self.stopped = cap_usd, ""
         self.ctx = {}
         self.records = []  # compact per-exchange rows (no bodies), for the runner
         self.keep_bodies = keep_bodies
@@ -173,6 +185,9 @@ class CaptureProxy:
             self._reply(handler, 404, [("Content-Type", "application/json")], b'{"error":"not a captured host"}')
             return
         host, path = parts[1], "/" + parts[2]
+        if self._over_cap():
+            self._reply(handler, 402, [("Content-Type", "application/json")], CAP_REFUSAL)
+            return
         headers = {k: v for k, v in handler.headers.items() if k.lower() not in HOP_HEADERS}
         headers["Accept-Encoding"] = "identity"  # plain bodies, so the record is readable
         with self._lock:
@@ -197,6 +212,17 @@ class CaptureProxy:
         kept = {k.lower(): v for k, v in handler.headers.items() if k.lower() in KEPT_HEADERS}
         self._record(row, kept, body, resp_body)
         self._reply(handler, status, resp_headers, resp_body)
+
+    def _over_cap(self) -> bool:
+        if self.cap_usd is None:
+            return False
+        from costs import rows_cost  # the rig's price table (same folder)
+
+        with self._lock:
+            spent = rows_cost(list(self.records))
+        if spent >= self.cap_usd:
+            self.stopped = "cap"
+        return bool(self.stopped)
 
     def _record(self, row: dict, kept_headers: dict, body: bytes, resp_body: bytes):
         request, response = _parse(body), _parse(resp_body)

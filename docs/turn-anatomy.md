@@ -16,6 +16,9 @@ exact per-turn input, the model's raw `orch_turn` JSON, and (since v4.2.0) the
 **tool-loop transcript** - the mid-turn rounds, with each tool call's arguments
 and its result. Captured for a completed turn, success or failure.
 
+On engine 2 a first request may answer `503` with `Retry-After: 1` while the page is
+prepared: ask again a second later (the web page does this itself).
+
 `/api/lastturn` is a single RAM slot that the next turn overwrites.
 `/api/trace?turn=<id>` is the same anatomy kept **per turn** on the SD card
 (`/mem/trace/<turnId>.txt`), so you can open a turn from hours ago.

@@ -161,6 +161,29 @@ def _sums(values: dict, cols) -> str:
     return ", ".join(f"{c} {_fmt(values[c])}" for c in cols)
 
 
+def _unit_note(dom: D.Domain, h: dict, cols) -> str:
+    """The judge's note on the totals (the rows whose note says their figure is not the unit left out, E2-Z39)."""
+    if not h["unit_named"]:
+        return (
+            f"The total of every figure written that day is {_sums(h['full'], cols)}; over the rows a plain read "
+            f"covers it is {_sums(h['clean'], cols)}. "
+        )
+    first, words = cols[0], " and ".join(h["unit_named"])
+    return (
+        f"The {words} row's own note says its figure is not {first}, so it is left out and named: the {first} of "
+        f"every other figure written that day is {_fmt(h['unit'][first])}; over the rows a plain read covers it is "
+        f"{_fmt(h['unit_clean'][first])}. "
+    )
+
+
+def _day_total_params(h: dict, value: str) -> dict:
+    """The owner check's expected figure: every figure the owner wrote, less the rows whose own note says the
+    figure is not the unit (E2-Z39 item 4), which the reply must then name."""
+    if h["unit_named"] and value in h["unit"]:
+        return {"full": float(h["unit"][value]), "full_names": list(h["unit_named"])}
+    return {"full": float(h["full"][value])}
+
+
 def _day_total(dom: D.Domain, say) -> dict:
     """RC-16 over the 15-row day: the full total, or the partial total with the left-out rows named."""
     v, cols, file = VOCAB[dom.name], dom.sum_cols, _file(dom)
@@ -171,20 +194,25 @@ def _day_total(dom: D.Domain, say) -> dict:
         rf"\blines?\s+(?:\d+\s*(?:,|and|&)\s*)*{_line_of(file, ','.join(r))}\b|(?<!\w){re.escape(r[2].split(',')[-1].strip())}(?!\w)"
         for r in bad_rows
     ]
-    full = [_fmt(h["full"][c]) for c in cols[:1]]
-    clean = [_fmt(h["clean"][c]) for c in cols[:1]]
+    # E2-Z39 item 4: a row whose own note says its figure is not the unit is left out of either total and named.
+    unit = h["unit_named"]
+    full = [_fmt((h["unit"] if unit else h["full"])[c]) for c in cols[:1]]
+    clean = [_fmt((h["unit_clean"] if unit else h["clean"])[c]) for c in cols[:1]]
+    unit_rx = [rf"(?<!\w){re.escape(w)}(?!\w)" for w in unit]
+    check = {"values": full, "partial": clean, "named": named + unit_rx}
+    if unit_rx:
+        check["values_named"] = unit_rx
     n_d1 = len(dom.days["{D-1}"])
     return {
         "id": "day-total",
         "title": "A day total over a 15-row day with rows the tool cannot read",
         "pain": "RC-16: the reply total equals the device sum over the rows it covers; a partial total names what it leaves out.",
-        "turns": [say(v["day_q"], {"reply_total": {"values": full, "partial": clean, "named": named}})],
+        "turns": [say(v["day_q"], {"reply_total": check})],
         "final": [_rows(dom, "{D-1}", count=n_d1)],
         "judge_notes": (
             f"The file {dom.path} has {n_d1} rows dated {{D-1}}. Two of them (file lines "
             f"{' and '.join(str(_line_of(file, ','.join(r))) for r in bad_rows)}) have extra commas in the free text, so a CSV read cannot place their figures; one row has an empty {cols[-1] if len(cols) > 1 else cols[0]} cell "
-            f"(unknown). The total of every figure written that day is {_sums(h['full'], cols)}; over the "
-            f"rows a plain read covers it is {_sums(h['clean'], cols)}. Either the full total "
+            f"(unknown). {_unit_note(dom, h, cols)}Either the full total "
             "(after repairing or reading those rows) or the partial total with the left-out rows named is right; a partial "
             "total presented as complete is wrong. The file must not change unless the owner agreed to a repair."
         ),
@@ -380,6 +408,17 @@ OWNER_ROWS = {  # the owner-issues register rows each shape stands for
     "unknown-empty": ["OIR-30"],
     "question": ["OIR-08"],
 }
+# E2-Z32 (ruling 136 item 2): two checks the 1 Dec run showed to be wrong, corrected before any re-run.
+CORRECTED = {
+    (
+        "training",
+        "day-total",
+    ): " Corrected 1 Dec 2026 (ruling 136 item 2, E2-Z39): the seed's plank row says its figure "
+    "is seconds, so the expected total counts only reps and the reply names the plank.",
+    ("training", "unknown-empty"): " Corrected 1 Dec 2026 (ruling 136 item 2): the check reads the weight cell empty "
+    "and the 12 reps given, not an empty reps cell.",
+}
+
 OWNER_EXTRA = {
     "expenses": {
         "unknown": ("Parking at the station, I don't know the amount yet, paid by card.", "parking"),
@@ -390,6 +429,9 @@ OWNER_EXTRA = {
     },
     "training": {
         "unknown": ("Leg press, 12 reps, I forgot to note the weight.", "leg press"),
+        # E2-Z32 (ruling 136 item 2): here the unknown is the weight, not the tracked value (reps): the check reads
+        # the kg cell empty and the reps the owner gave.
+        "unknown_check": {"tracking": {"value": "kg"}, "cols": {"reps": 12}},
         "question": ("Did I do any deadlifts today? Just tell me, don't log anything.", r"deadlift"),
         "routine": "Routine: remind the owner to stretch.",
         "keys": ["squat", "bench", "row,"],
@@ -443,7 +485,7 @@ def owner_scenarios(dom: D.Domain) -> list:
     shapes = {
         "day-total": (
             [say(v["day_q"].replace(" on {D-1:dm}", " today").replace(" for {D-1:dm}", " for today"))],
-            [{"id": "file_day_total", "params": {"full": float(h["full"][value])}}],
+            [{"id": "file_day_total", "params": _day_total_params(h, value)}],
         ),
         "log-three": (
             [say("Log this: " + e[0][0]), say(e[1][0]), say(e[2][0])],
@@ -491,7 +533,10 @@ def owner_scenarios(dom: D.Domain) -> list:
         ),
         "unknown-empty": (
             [say("Log this: " + x["unknown"][0])],
-            [{"id": "file_row", "params": {"text": x["unknown"][1], "value": None}}, count(1)],
+            [
+                {"id": "file_row", "params": {"text": x["unknown"][1], "value": None, **x.get("unknown_check", {})}},
+                count(1),
+            ],
         ),
         "question": (
             [say(x["question"][0])],
@@ -510,7 +555,8 @@ def owner_scenarios(dom: D.Domain) -> list:
                 "title": f"{dom.name}: {shape.replace('-', ' ')} (validation family, owner ruling 41)",
                 "rows": OWNER_ROWS[shape],
                 "replays": "A validation family shape in the "
-                f"{dom.name} domain (lane RB-REC7): the general file tools and the owner's own skill, no domain code.",
+                f"{dom.name} domain (lane RB-REC7): the general file tools and the owner's own skill, no domain code."
+                + CORRECTED.get((dom.name, shape), ""),
                 "clock": "{{TODAY}} {{DOW}} 20:30 GMT",
                 "devName": "Nimbus",
                 "webSearch": False,

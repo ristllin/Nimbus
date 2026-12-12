@@ -150,6 +150,37 @@ static void test_notice_copy() {
   TEST_ASSERT_TRUE(s.size() < 300);
 }
 
+// E2-Z57 (PC-0557): a card held from boot came back in two bench sessions only after the device was powered off
+// and on; a restart, a reflash and the rescan did not bring it back (lanes/E2-Z57/PROGRESS.md). The owner's notice
+// names unplugging the power, says the Power off setting (a deep sleep, the card stays powered) is not enough, and
+// never says a restart alone brings the card back. Both engines' held notices.
+static void test_e2z57_the_held_notice_names_the_power_cycle() {
+  for (const char* n : {nimbus::sdHeldFromBootNoticeE2(), nimbus::sdHeldUntilRestartNotice()}) {
+    const std::string s = n;
+    TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug the power and any battery, wait a few seconds and plug it in again") !=
+                                 std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("(Power off alone is not enough)") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("Turn Nimbus off") == std::string::npos, n);   // the round-one words
+    TEST_ASSERT_TRUE_MESSAGE(s.find("then restart") == std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("until Nimbus restarts") == std::string::npos, n);
+    for (unsigned char c : s) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7F, "non-ASCII in the notice");
+    for (const char* w : {" I ", " me ", " my ", "I'm", "!"}) TEST_ASSERT_TRUE(s.find(w) == std::string::npos);
+  }
+}
+
+// E2-Z57 (PC-0563, PC-0564): the card recovery's line and notice say it works, that a recovery step runs, and that
+// the card should be replaced; plain ASCII, the device is "it".
+static void test_e2z57_the_recovery_line_and_notice_are_true_and_plain() {
+  for (const char* n : {nimbus::sdRecoveryOnNotice(), nimbus::sdRecoveryOnHealthLine()}) {
+    const std::string s = n;
+    TEST_ASSERT_TRUE_MESSAGE(s.find("recovery step") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("replace") != std::string::npos, n);
+    for (unsigned char c : s) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7F, "non-ASCII");
+    for (const char* w : {" I ", " me ", " my ", "I'm", "!"}) TEST_ASSERT_TRUE(s.find(w) == std::string::npos);
+  }
+  TEST_ASSERT_TRUE(std::string(nimbus::sdRecoveryOnNotice()).find("works") != std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_no_remount_unless_lost_and_memory_ok);
@@ -160,5 +191,7 @@ int main() {
   RUN_TEST(test_one_notice_per_outage_after_the_grace);
   RUN_TEST(test_flapping_card_is_rate_limited);
   RUN_TEST(test_notice_copy);
+  RUN_TEST(test_e2z57_the_held_notice_names_the_power_cycle);
+  RUN_TEST(test_e2z57_the_recovery_line_and_notice_are_true_and_plain);
   return UNITY_END();
 }

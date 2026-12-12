@@ -290,6 +290,11 @@ namespace nimbus::tc {
 bool ttsMuted();
 void setTtsMuted(bool on);
 
+// E2-Z63: FAULT sd on boot keeps a word in RTC memory; main.cpp reads it after the card mounted and before memory
+// opens, and the boot then runs with the card held (the flash tier, the card present). FAULT sd off and FAULT clear
+// end it. Test images only.
+bool sdHeldAtBoot();
+
 #else  // !NIMBUS_TEST - production: every symbol is a no-op inline, so callers
        // stay unguarded and the calls optimize away to nothing.
 
@@ -305,6 +310,7 @@ inline bool errorBadgePending(int&) { return false; }
 inline void clearErrorBadge() {}
 inline bool ttsMuted() { return false; }
 inline void setTtsMuted(bool) {}
+inline bool sdHeldAtBoot() { return false; }
 
 #endif  // NIMBUS_TEST
 

@@ -253,6 +253,8 @@ strands it again.
 | `GET /api/state` | `spend.limitCents`, `.spentCents`, `.frozen`, `.ownerSet`, `.active`, `.month`, `.resetsOn`, `.saved` | The monthly spend ceiling: the ceiling and this month's estimate in cents, whether paid calls are paused, whether the owner set the ceiling, whether it applies (`false` when the owner turned it off, or set provider limits and never chose a ceiling), the month it counts (YYYYMM, device time zone) and the day it starts again, and `false` while its file write is being retried. `setupDefaults` is the setup wizard's line about the default models and the ceiling |
 | `GET /api/state` | `spend.dailyWarnCents`, `.todayCents` | The owner's daily spend warning (0 = the built-in per-provider warning) and today's estimate across all providers (device date) |
 | `GET /api/state` | `spend.providers[]` | Each counted provider: `p`, its monthly limit `capCents` (the budget's `$ per month`, 0 = none), this period's count `spentCents` (every paid call), `frozen` and `resetsOn` |
+| `GET /api/orch` (sign-in required) | `providers.<slug>.keyTail`, `cust.keyTail`, `tavTail` | The last four characters of each stored key, so the Models page can say which key is set ("Key set, ends in abcd."). Absent for a key shorter than twelve characters (the page then says "Key set.") and for no key. Read from the stored key on each request; nothing more of a key is ever sent, logged or stored |
+| `GET /api/orch` (sign-in required) | `providers.<slug>.keyOrg`, `providers.<slug>.keyWs`, `orchHostEff` | Whose key it is, where the provider says so on the answers the device already gets: Anthropic's `anthropic-organization-id` and `anthropic-workspace-id` response headers, OpenAI's `openai-organization`. Kept in RAM for this boot and tied to the key they came with (a replaced key shows nothing until its own answer). Mistral, Z.ai and the Cumulo router document no such header, so nothing is shown for them. `orchHostEff` is the provider a turn runs on, for the page's "In use" line |
 | `GET /api/orch` | `usage.ceiling.changes[]` | The newest 3 limit changes made with `/budget` (`t` epoch seconds, 0 when the clock was not set; `src` `telegram`, `web` or `serial`; `text`), from `/data/budget_log.txt`; the Usage page lists them |
 | `GET /api/orch` | `usage.ceiling` | The same object, for the Usage page's meter. `POST /api/orch` `spendCeil=<cents>` sets the ceiling (1 to 100,000 USD; under 1 USD answers 400 and changes nothing) or `spendCeil=off` turns it off; `dailyWarn=<cents>` sets the daily warning (1 cent to 100,000 USD; 0 = the built-in one); a write that does not land answers 507. A provider's limit is the `budget=<prov>:<tokens>:<calls>:<resetDay>:<cents>` field, applied at once |
 | `POST /api/chat` | `409 {"code":"spend_ceiling"}` | Paid calls are paused: the send is answered at once instead of waiting for a reply that will not come. `/usage`, `/budget`, `/model` and `/help` still go through (they never call a model) |
@@ -284,17 +286,17 @@ gracefully instead of firing a doomed TLS call.
 
 | Key | Type | Default | Holds | Read back? |
 |---|---|---|---|---|
-| `oaiKey` | string | `""` | OpenAI API key | No - write-only; UI exposes only a "has key" flag |
-| `antKey` | string | `""` | Anthropic API key | No - write-only |
-| `mistralKey` | string | `""` | Mistral API key (`== Nuage store::hasKey()`) | No - write-only |
-| `tavilyKey` | string | `""` | Tavily API key for the orchestrator `web.search` / deep-research tool | No - write-only |
+| `oaiKey` | string | `""` | OpenAI API key | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
+| `antKey` | string | `""` | Anthropic API key | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
+| `mistralKey` | string | `""` | Mistral API key (`== Nuage store::hasKey()`) | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
+| `tavilyKey` | string | `""` | Tavily API key for the orchestrator `web.search` / deep-research tool | No - write-only; UI exposes a "has key" flag and the last four characters (`tavTail`) |
 | `custBase` | string | `""` | Custom / proxy endpoint base (registers backend `custom` when non-empty) | Yes |
-| `custKey` | string | `""` | Custom endpoint key | No - write-only |
+| `custKey` | string | `""` | Custom endpoint key | No - write-only; UI exposes a "has key" flag and the last four characters (`cust.keyTail`) |
 | `custConv` | string | `"openai"` | Custom wire convention: `openai\|mistral\|anthropic` | Yes |
 | `custModel` | string | `""` | Custom endpoint model | Yes |
-| `zaiKey` | string | `""` | Z.ai (GLM) API key | No - write-only |
+| `zaiKey` | string | `""` | Z.ai (GLM) API key | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
 | `zaiBase` | string | `""` | Z.ai probed working host (`api.z.ai \| open.bigmodel.cn`) | Yes |
-| `cumuloKey` | string | `""` | Cumulo router key (one key, every upstream); see [Use your Cumulo key](../cloud/cumulo-key.md) | No - write-only |
+| `cumuloKey` | string | `""` | Cumulo router key (one key, every upstream); see [Use your Cumulo key](../cloud/cumulo-key.md) | No - write-only; UI exposes a "has key" flag and the last four characters (`keyTail`) |
 | `cumuloBase` | string | `""` | Cumulo router host or full base URL; `""` uses the built-in default host (`app.cumulo-nimbus.ai`). Minting a key from the Cloud access card also sends the device pairing credential to this host, so an override must point only at a trusted router | Yes |
 
 Writing or clearing a provider key **resets that provider's verify cache** to

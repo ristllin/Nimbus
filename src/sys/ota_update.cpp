@@ -113,6 +113,8 @@ static void setLastError(const char* e) {
 // it moved.
 static nimbus::ota::ManifestInfo& g_manifest = ::nimbus::psramObject<nimbus::ota::ManifestInfo>();
 static bool   g_haveManifest = false;
+// E2-Z65: why the last check settled (found, no image for this type, no release published, error).
+static nimbus::ota::CheckSettle g_settle = nimbus::ota::CheckSettle::Error;
 // RB-OTA1: the last check found the release held for one of this device's heads
 // (g_manifest.holdHeads). Blocks only the automatic install; every manual path
 // (web page, /update, the menu, the console) installs as before.
@@ -192,36 +194,28 @@ static const char* otaVariant() {
   if (resolved) return cached;
   char t[24] = {0};
   nvsGetStr(AKEY_OTA_TYPE, t, sizeof t);
+  char scr[8] = {0};
+  nvsGetStr(AKEY_SCREEN_MODEL, scr, sizeof scr);
 #ifndef NIMBUS_TEST
-  if (!t[0]) {
-    // Transition boot: a fielded production device that carries no type yet.
-    // Derive it once from stored hardware identity and persist it, so a TFT board
-    // starts matching "nimbus-tft" (an untyped fallback to the build tag would
-    // never match the typed manifest) and e-ink stays untyped -> frozen.
-    char scr[8] = {0};
-    nvsGetStr(AKEY_SCREEN_MODEL, scr, sizeof scr);
-    char derived[24];
-    if (nimbus::ota::deriveDeviceType(derived, sizeof derived, kBoardIsFreenove,
-                                      strcmp(scr, "tft") == 0)) {
-      nvs_handle_t h;
-      if (nvs_open(kNs, NVS_READWRITE, &h) == ESP_OK) {
-        rawSetStr(h, AKEY_OTA_TYPE, derived);
-        nvs_commit(h);
-        nvs_close(h);
-      }
-      snprintf(t, sizeof t, "%s", derived);
-    }
-    // e-ink AND an unseeded Freenove derive to "" -> left unset -> untyped ->
-    // no update (correct: an unseeded Freenove reflashes with an explicit size
-    // rather than guessing one, CUM-417).
-  }
+  constexpr bool kMayDerive = true;    // a product build derives its type at the transition boot
+#else
+  constexpr bool kMayDerive = false;   // a test image keeps its build tag (never OTA-delivered)
 #endif
-  if (t[0] && nimbus::ota::typeAllowedForBoard(t, kBoardIsFreenove))
-    snprintf(cached, sizeof cached, "%s", t);
-  else if (t[0])
-    cached[0] = '\0';                       // misseeded -> untyped -> no update
-  else
-    snprintf(cached, sizeof cached, "%s", NIMBUS_OTA_VARIANT);  // dev/HIL fallback
+  // nimbus::ota::resolveDeviceType (host-tested): the stored type, else the transition derivation
+  // (stored here once, so a classic starts matching "nimbus-tft"), else the build tag; a stored
+  // type from the wrong family resolves to "" (no update). e-ink and an unseeded Freenove derive
+  // "" and keep the build tag, which no typed manifest carries (no update, CUM-417).
+  const nimbus::ota::TypeResolution r =
+      nimbus::ota::resolveDeviceType(t, scr, kBoardIsFreenove, NIMBUS_OTA_VARIANT, kMayDerive);
+  if (r.derived) {
+    nvs_handle_t h;
+    if (nvs_open(kNs, NVS_READWRITE, &h) == ESP_OK) {
+      rawSetStr(h, AKEY_OTA_TYPE, r.type);
+      nvs_commit(h);
+      nvs_close(h);
+    }
+  }
+  snprintf(cached, sizeof cached, "%s", r.type);
   resolved = true;
   return cached;
 }
@@ -639,6 +633,8 @@ static ManifestPtr newManifest() {
 // else a static reason ("fetch"/"no-release"/"schema"/"variant"/"holdHeads"/
 // "sig-fail"/...). *reached = any HTTP status came back.
 static const char* fetchOne(const char* url, nimbus::ota::ManifestInfo& out, bool* reached) {
+  // E2-Z65: no release type at all (a stored type of the wrong family): no image, settled, before any fetch.
+  if (const char* refused = nimbus::ota::typeRefusal(otaVariant())) return refused;
   PsBuf b;
   b.p = (char*)heap_caps_malloc(kManifestCap, MALLOC_CAP_SPIRAM);
   if (!b.p) b.p = (char*)malloc(kManifestCap);
@@ -717,14 +713,16 @@ static const char* fetchManifest() {
 
   ManifestPtr cand;
   const char* candErr = "stable channel";
-  if (readChannel() == nimbus::ota::Channel::Candidate) {
+  const bool onCandidate = readChannel() == nimbus::ota::Channel::Candidate;
+  if (onCandidate) {
     cand = newManifest();
     candErr = cand ? fetchCandidate(*cand) : "alloc";
     if (candErr) agent::alogf("ota: candidate manifest not used (%s)", candErr);
   }
   const nimbus::ota::Pick pick = nimbus::ota::pickManifest(
       err == nullptr, st->version, candErr == nullptr, cand ? cand->version : "");
-  if (pick == nimbus::ota::Pick::None) return err;
+  if (pick == nimbus::ota::Pick::None)   // E2-Z65: the candidate's network failure stays an error
+    return nimbus::ota::noPickReason(err, candErr, onCandidate);
   g_manifest = (pick == nimbus::ota::Pick::Candidate) ? *cand : *st;
   g_haveManifest = true;
   return nullptr;
@@ -805,10 +803,16 @@ static void checkRun() {
     err = fetchManifest();
     agent::arbiter::releaseWork();
   }
-  if (err && (strcmp(err, "no-release") == 0 || strcmp(err, "variant") == 0)) {
+  g_settle = nimbus::ota::settleOf(err);
+  if (g_settle == nimbus::ota::CheckSettle::NoRelease || g_settle == nimbus::ota::CheckSettle::NoImage) {
     // no-release: nothing published yet. variant: this device TYPE has no image
     // in the typed manifest (untyped/e-ink, or a family with no build). Both mean
-    // "no update for this device" - a settled state, never a scary Error.
+    // "no update for this device" - a settled state, never a scary Error. E2-Z65: what an
+    // earlier check saw (a candidate's version) is cleared, so the seen release always
+    // describes this check.
+    g_latestVersion = String();
+    g_latestNotes = String();
+    g_haveManifest = false;
     g_state = State::UpToDate;
   } else if (err) {
     setLastError(err);
@@ -1095,6 +1099,19 @@ static void installTask(void*) {
   vTaskDelete(nullptr);
 }
 
+// The battery gate alone (lane E2-REP4: the way back's forced install applies it too).
+static const char* powerRefusal() {
+  nimbus::ota::IdleSnapshot snap;
+  if (!g_idleProvider || !g_idleProvider(snap)) return nullptr;
+  nimbus::ota::InstallGateInput gi;
+  gi.battMonEnabled  = snap.battMonEnabled;
+  gi.onExternalPower = snap.onExternalPower;
+  gi.battPct         = snap.battPct;
+  gi.healthPct       = snap.healthPct;
+  const nimbus::ota::InstallGate g = nimbus::ota::installGate(gi);
+  return g != nimbus::ota::InstallGate::Allowed ? nimbus::ota::installGateStr(g) : nullptr;  // need-power
+}
+
 // The refusals force skips: not strictly newer (or below minVersion), and the battery
 // gate (manual path): an interrupted write on a dying pack can brick a slot. force
 // bypasses it - that is the "Install anyway, I am charging" escape hatch the UI
@@ -1108,16 +1125,10 @@ static const char* unforcedRefusal(bool force) {
     if (e != Eligibility::Newer)
       return (e == Eligibility::BlockedMinVersion) ? "min-version" : "not-newer";
   }
-  nimbus::ota::IdleSnapshot snap;
-  if (!g_idleProvider || !g_idleProvider(snap)) return nullptr;
-  nimbus::ota::InstallGateInput gi;
-  gi.battMonEnabled  = snap.battMonEnabled;
-  gi.onExternalPower = snap.onExternalPower;
-  gi.battPct         = snap.battPct;
-  gi.healthPct       = snap.healthPct;
-  const nimbus::ota::InstallGate g = nimbus::ota::installGate(gi);
-  return g != nimbus::ota::InstallGate::Allowed ? nimbus::ota::installGateStr(g) : nullptr;  // need-power
+  return powerRefusal();
 }
+
+bool installNeedsPower() { return powerRefusal() != nullptr; }
 
 static bool requestInstallImpl(bool dryRun, bool force, bool autoPath, const char** whyOut) {
   // Atomic single-flight claim FIRST, so a web-UI install and the main-loop
@@ -1465,6 +1476,8 @@ const char* checkResultStr() {
 const char* lastError() { return g_lastError; }
 int progressPct() { return g_progressPct; }
 String latestSeen() { return g_latestVersion; }
+const char* releaseType() { return otaVariant(); }
+nimbus::ota::CheckSettle lastSettle() { return g_settle; }
 String latestNotes() { return g_latestNotes; }
 String lastResult() {
   String r = agent::store::otaLastResult();

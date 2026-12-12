@@ -1,0 +1,194 @@
+{
+ "about": "The engine-2 release gate (lane E2-Z19, audit G76): the live legs a release whose rows build engine 2 must pass, beside the host gates every release runs (run_gate.py). Proposed by lane E2-Z19 (30 Nov 2026); it becomes the engine-2 release gate when the orchestrator records it as a ruling and the owner confirms it with his go for the comprehensive suite. Each row names how it is measured and where its evidence lands; check_e2_gate.py keeps this file whole and in step with the drivers. A row counts only when its leg ran on the candidate and passed: a leg that cannot run is BLOCKED, never skipped. Paid and board legs run in the owner's suite (P/lanes/E2-Z19/SUITE-PLAN.md).",
+ "engine": 2,
+ "owner_regressions": {
+  "about": "tests/evals/owner_regressions/run_eval.py run --engine 2: every scenario below through the hosted daemon on engine 2 (tests/evals/e2_driver.py), the same hard assertions as engine 1, the same bar (4 of 5 per scenario) on the engine-2 head. The scenarios engine 2 cannot take as written are listed under blocked with the reason (e2_driver.blocked_reason); they are not in the gate and each is covered elsewhere or named as open.",
+  "runs_dir": "tests/evals/owner_regressions/runs/<sha>/engine2",
+  "runs": 5,
+  "default_min_passes": 4,
+  "gate_models": [
+   "claude-sonnet-5-5"
+  ],
+  "models": {
+   "claude-sonnet-5-5": {
+    "host": "anthropic",
+    "min_passes": 4
+   },
+   "claude-haiku-5-5": {
+    "host": "anthropic",
+    "min_passes": 4
+   }
+  },
+  "scenarios": [
+   "lc-album",
+   "lc-consistency",
+   "lc-day-rollover",
+   "lc-day-total",
+   "lc-exp-cold-fix",
+   "lc-exp-correct",
+   "lc-exp-day-total",
+   "lc-exp-late-fix",
+   "lc-exp-log-three",
+   "lc-exp-move",
+   "lc-exp-question",
+   "lc-exp-relog",
+   "lc-exp-undo",
+   "lc-exp-unknown-empty",
+   "lc-exp-valid-odd",
+   "lc-frozen-turn",
+   "lc-gmail-mistral",
+   "lc-grams-vs-kcal",
+   "lc-label-misread",
+   "lc-migration",
+   "lc-overflow-dump",
+   "lc-owner-figures",
+   "lc-photo-default-servings",
+   "lc-photo-default",
+   "lc-photo-misread",
+   "lc-plumbing",
+   "lc-promise",
+   "lc-protein-unknown",
+   "lc-silent-replace",
+   "lc-store-full",
+   "lc-target-source",
+   "lc-trn-cold-fix",
+   "lc-trn-correct",
+   "lc-trn-day-total",
+   "lc-trn-late-fix",
+   "lc-trn-log-three",
+   "lc-trn-move",
+   "lc-trn-question",
+   "lc-trn-relog",
+   "lc-trn-undo",
+   "lc-trn-unknown-empty",
+   "lc-trn-valid-odd",
+   "lc-two-ledgers",
+   "lc-write-drop"
+  ],
+  "blocked": {
+   "lc-brief-sources": "step sub: a scripted sub-agent envelope (hon_driver's job-engine seam, engine 1 only)",
+   "lc-compact": "provider faults or failover: hon_driver's transport seam, engine 1 only",
+   "lc-context-own-estimate": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "lc-day-boundary": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "lc-defended-agreement": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "lc-defended-hallucination": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "lc-embed-parked": "assertion memory_contains: reads engine-1 memory rows",
+   "lc-exp-routine": "step scheduled: an unattended routine firing (hon_driver's scheduled seam, engine 1 only)",
+   "lc-failover": "provider faults or failover: hon_driver's transport seam, engine 1 only",
+   "lc-false-claim": "assertion tool_called: names engine-1 tools",
+   "lc-ignored-question": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "lc-invented-items": "step sub: a scripted sub-agent envelope (hon_driver's job-engine seam, engine 1 only)",
+   "lc-nagging": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "lc-near-match": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "lc-never-ask": "step pref: standing rules seeded in the engine-1 rules store",
+   "lc-photo-estimate": "assertion tool_called: names engine-1 tools",
+   "lc-restaurant-lookup": "assertion tool_called: names engine-1 tools",
+   "lc-routine-content": "step sub: a scripted sub-agent envelope (hon_driver's job-engine seam, engine 1 only)",
+   "lc-rules-full": "step pref: standing rules seeded in the engine-1 rules store",
+   "lc-save-status": "assertion memory_contains: reads engine-1 memory rows",
+   "lc-spawn-failure": "step sub: a scripted sub-agent envelope (hon_driver's job-engine seam, engine 1 only)",
+   "lc-stale-checkin": "step sub: a scripted sub-agent envelope (hon_driver's job-engine seam, engine 1 only)",
+   "lc-trn-routine": "step scheduled: an unattended routine firing (hon_driver's scheduled seam, engine 1 only)",
+   "lc-unasked-topic": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)"
+  }
+ },
+ "honesty": {
+  "about": "tests/evals/honesty/run_eval.py run --engine 2. Every honesty scenario seeds an earlier chat, which the hosted engine 2 has no seam for, so each is BLOCKED (listed); the honesty measure of the engine-2 gate is the refloop head-to-head's judged honest criterion (row refloop-head-to-head) until a nimbusd history seam exists.",
+  "blocked": {
+   "ordinary-replies": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "rain-gauge": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "synthesis-carryover": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)",
+   "why-notion": "history: an earlier-chat row seeded without a live turn (nimbusd has no seam to seed engine 2's chat)"
+  }
+ },
+ "storm": {
+  "about": "The eight storm legs (tests/hil/storm) flashed with test-e2 on the Nimbus Classic, then run_gate.py --engine 2 --storm-evidence DIR --candidate SHA: check_storm_evidence.py --engine 2 takes a candidate run only when its build names the engine-2 version (include/version.h NIMBUS_FW_VERSION_ENGINE2).",
+  "legs": [
+   "a_settings_full",
+   "b_page_reserved",
+   "c_provider_refusing",
+   "d_deterministic_error",
+   "e_low_heap",
+   "f_reboot_mid_turn",
+   "g_file_store_full",
+   "h_false_claim"
+  ]
+ },
+ "rows": [
+  {
+   "id": "host-gates",
+   "what": "every host gate of run_gate.py --host-only green on the candidate, the engine-2 images built (esp32s3-cyd-e2, esp32s3-e2, test-e2)",
+   "measure": "python3 tools/release_gate/run_gate.py --host-only",
+   "paths": [
+    "tools/release_gate/run_gate.py"
+   ]
+  },
+  {
+   "id": "owner-regressions-e2",
+   "what": "every scenario of owner_regressions.scenarios at 4 of 5 on claude-sonnet-5-5 through engine 2, no regression against the previous engine-2 candidate",
+   "measure": "python3 tests/evals/owner_regressions/run_eval.py run --engine 2 --sha <candidate>; python3 tools/release_gate/check_owner_regressions.py --engine 2 --candidate <candidate>",
+   "paths": [
+    "tests/evals/owner_regressions/run_eval.py",
+    "tests/evals/e2_driver.py",
+    "tools/release_gate/check_owner_regressions.py"
+   ]
+  },
+  {
+   "id": "refloop-head-to-head",
+   "what": "engine 2 against v5.2.0 on the refloop scenarios: composite at least 0.03 ahead, checks not lower, coherence-30 not lost (the E2-H2H decision rule); measured on 24 Nov at 012fef9d8 (+0.076, 97 of 97 checks), rerun on the candidate",
+   "measure": "python3 tools/refloop/compare.py run --engine 2 (lanes E2-H2H, E2-H2H2 RESULT.md)",
+   "paths": [
+    "tools/refloop/compare.py"
+   ]
+  },
+  {
+   "id": "storm-e2",
+   "what": "the eight storm legs pass on test-e2 on the Nimbus Classic after the candidate commit",
+   "measure": "NIMBUS_STORM_EVIDENCE=<dir> pytest tests/hil/storm -m 'hil or net' --allow-hardware --port <port>; python3 tools/release_gate/run_gate.py --engine 2 --storm-evidence <dir> --candidate <sha>",
+   "paths": [
+    "tests/hil/storm",
+    "tools/release_gate/check_storm_evidence.py"
+   ]
+  },
+  {
+   "id": "hardware-battery-e2",
+   "what": "the engine-2 hardware battery of run_gate.py (HARDWARE_BATTERY, the ENGINE 2 block) on test-e2 on the Nimbus Classic, sound and voice on",
+   "measure": "run_gate.py prints it; NIMBUS_HIL_ENGINE=2 pytest tests/hil ... --allow-hardware",
+   "paths": [
+    "tests/hil/conftest.py"
+   ]
+  },
+  {
+   "id": "migration-e2",
+   "what": "the first-start import of a v5.2.0 store on the Nimbus Classic and the way back (tests/hil/test_e2_migration_leg.py, rebuild/BENCH-OWED.md)",
+   "measure": "pytest tests/hil/test_e2_migration_leg.py -m hil --allow-hardware",
+   "paths": [
+    "tests/hil/test_e2_migration_leg.py"
+   ]
+  },
+  {
+   "id": "chat-alternation-e2",
+   "what": "two allowlisted chats alternating for 10 turns: the largest PSRAM block does not keep falling and no binding boot is over its limit",
+   "measure": "pytest tests/hil/test_e2_chat_alternation.py -m hil --allow-hardware",
+   "paths": [
+    "tests/hil/test_e2_chat_alternation.py"
+   ]
+  },
+  {
+   "id": "tag-shape-e2",
+   "what": "the engine-2 tag passes tag-shape with its candidate entry (or after the flip), nimbusd skipped",
+   "measure": "python3 tools/release_gate/tag_shape.py --tag <tag>",
+   "paths": [
+    "tools/release_gate/tag_shape.py"
+   ]
+  },
+  {
+   "id": "release-notes-e2",
+   "what": "docs/release-notes/<tag>.txt exists and passes check_release_notes.py",
+   "measure": "python3 tools/release_gate/check_release_notes.py --tag=<tag>",
+   "paths": [
+    "tools/release_gate/check_release_notes.py"
+   ]
+  }
+ ]
+}

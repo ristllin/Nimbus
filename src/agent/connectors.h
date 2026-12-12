@@ -2,9 +2,12 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
+#include <string>
+#include <vector>
+
 // Forward declaration so the outbound-MCP sync() can take the registry by
 // reference without this widely-included header pulling the whole registry TU.
-namespace nimbus { namespace orch { class ToolRegistry; struct ConnectorInfo; struct PdfRoute; } }
+namespace nimbus { namespace orch { class ToolRegistry; struct ConnectorInfo; struct MistralWorkspace; struct PdfRoute; struct ToolResult; struct Principal; } }
 
 // connectors - per-provider external-tool wiring (Phase C). The OWNER configures
 // connectors once (web UI -> one NVS JSON blob, store::connectorsJson); the
@@ -72,14 +75,15 @@ String bearerFor(const Info& c);
 // 0 = mint FAILED (credential needs the owner), -1 = no signal yet.
 int8_t authStateOf(const String& name);
 
-// Fold a Mistral GET /v1/connectors response body into the live workspace answer:
-// a Mistral Studio connector (gcal/notion/slack: no device credential by design) is
-// usable once the configured key's workspace LISTS it as active (is_authenticated is
-// kept only as a catalog hint - it reads false for connectors that demonstrably
-// work). Called from the Mistral provider-verify path. A bad/empty body is ignored
-// (keeps the last good answer) and returns false. No-op-safe to call with garbage.
-// `generation` is mistralProbeGeneration() read BEFORE the fetch: if the Mistral key
-// changed meanwhile (resetMistralConnectorsProbe), the stale answer is dropped.
+// Publish the live workspace answer: a Mistral Studio connector (gcal/notion/slack: no
+// device credential by design) is usable once the configured key's workspace LISTS it.
+// Engine 2 builds it from the discovered registry (connector_discovery_dev.cpp, lane E2-C1:
+// listed = every connector the key's list gave, signed in = Mistral's is_authenticated). Returns
+// false when `generation` (mistralProbeGeneration() read BEFORE the request) is stale:
+// the Mistral key changed meanwhile (resetMistralConnectorsProbe) and the answer is dropped.
+bool noteMistralWorkspace(nimbus::orch::MistralWorkspace& fresh, uint32_t generation);   // consumes `fresh`
+// Engine 1 (CUM-537, unchanged): fold one GET /v1/connectors body into the workspace answer;
+// a bad body keeps the last good answer. Same generation rule as above.
 bool noteMistralConnectorsProbe(const char* v1ConnectorsBody, uint32_t generation);
 uint32_t mistralProbeGeneration();
 
@@ -119,12 +123,12 @@ void resetMistralConnectorsProbe();
 // the reason provider_verify logs ("low memory", "a turn is running", "tls busy",
 // "no answer", ...). The card shows it as plain words until a check lands.
 void noteWorkspaceCheckMiss(const char* why);
-// The slow re-check: while an enabled Studio connector is unconfirmed, queue a fresh
-// workspace check every 30 minutes (the probe queue gives up after a few quick
-// tries). Called on every main-loop pass from mcp::oauth::pump().
+// Engine 1: the slow re-check: while an enabled Studio connector is unconfirmed, queue a
+// fresh workspace check every 30 minutes (the probe queue gives up after a few quick
+// tries). Called on every main-loop pass from mcp::oauth::pump(). Engine 2 has none.
 void pumpWorkspaceRecheck();
 // The connectors card's live status for GET /api/connectors: the last check miss
-// (wsMiss slug + wsMissAgeS), seconds to the next slow re-check (wsRecheckS), and how
+// (wsMiss slug + wsMissAgeS), on engine 1 seconds to the next slow re-check (wsRecheckS), and how
 // many tools a Mistral request carries (mistralTools, warned on above
 // mistralToolsAdvised).
 void webStatusInto(JsonObject out);
@@ -154,6 +158,10 @@ const char* pdfRouteSlug();
 void attachOpenAI(JsonDocument& d);
 void attachMistral(JsonDocument& d);
 void attachAnthropic(JsonDocument& agentBody);
+// Lane E2-P-CONN2: what those three read, for engine 2's codecs (HeadEndpoint::connectors and
+// ::bearer): the parsed list with the Code sandbox switch applied, and each entry's bearer.
+std::vector<nimbus::orch::ConnectorInfo> attachList();
+std::string attachBearer(const nimbus::orch::ConnectorInfo& c);
 
 // "[PROVIDERS & CONNECTORS]" - the honest, provider-aware capability catalog for
 // the model's context: key present/verified, native tool surface, enabled
@@ -162,6 +170,9 @@ void attachAnthropic(JsonDocument& agentBody);
 // `headCallsTools`: the head runs a tool loop on the config's tool list (the engine's
 // models.list rule), so its own web.search can be offered.
 String catalog(bool headCallsTools = true);
+// E2-Z32 (ruling 136 item 1): the catalog connectors a keyed provider could run that are not set up on this device
+// (orch::connectorSetups' ids), for engine 2's request.
+std::vector<std::string> notSetUp();
 
 // The known-connector catalog (Tier-1 + Mistral built-ins) as a JSON array, for
 // GET /api/connectors so the UI can describe/link not-yet-configured connectors.
@@ -192,6 +203,19 @@ void sync(nimbus::orch::ToolRegistry& reg);
 // are ready (with a tool count), pending owner approval, or cooling down after
 // failures - appended to catalog() so the model plans around real state.
 std::string catalogSection();
+// The enabled, device-dialed servers the owner has not approved yet (engine 2 names them in his tools index).
+std::vector<std::string> pendingServers();
+
+// One call of a discovered tool on its server (registered as mcp.<slug>.<tool>): write access, an
+// enabled, device-dialed, approved server, the per-server breaker, then one tools/call exchange
+// under the work slot. The turn task only.
+nimbus::orch::ToolResult callTool(const std::string& slug, const std::string& toolName,
+                                  ArduinoJson::JsonObjectConst args, const nimbus::orch::Principal& who);
+
+// The owner's /mcp approve|deny <name> (CUM-33): flips the `appr` bit of the named mcp entry in
+// the connectors blob (the same NVS rail as the /api/connectors write) and answers the owner's
+// line, written only after the change landed. Enforcement is sync()'s. Both engines' /mcp.
+std::string approvalCommand(const std::string& args);
 
 // ---- OAuth 2.1 acquisition (CUM-256) -----------------------------------------
 // The FRONT half of OAuth: getting a refresh token for a hosted, OAuth-only MCP

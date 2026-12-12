@@ -28,7 +28,9 @@ Legs (unit L, the TEST build, in order; each reads the state the previous one le
      first-boot notice about the ceiling, and not again after a restart
 
 Markers: ``hil`` + ``net``. Needs --allow-hardware, NIMBUS_TEST_IP and NIMBUS_TEST_TOKEN
-for the same board, an Anthropic head (the fake answers on api.anthropic.com).
+for the same board. Engine 1: an Anthropic head (the fake answers on api.anthropic.com). Engine 2 (lane
+E2-Z67b): an Anthropic or an OpenAI head; the fake answers on the configured head's own host, and leg 2's
+engine-2 form (test_2_e2_...) reads engine 2's refusals.
 """
 
 from __future__ import annotations
@@ -42,22 +44,39 @@ import time
 import pytest
 
 from device import ExpectTimeout
-from webrig import ip_tok_or_skip, make_session, require_orchestrator
+from e2_kit import head_fake
+from webrig import LogFollower, ip_tok_or_skip, make_session, require_orchestrator
 
 pytestmark = [pytest.mark.hil, pytest.mark.net]
+# Lane E2-Z67c: the legs build on each other (leg 1's freeze is what legs 3 to 6 read), so the board is put back
+# once, after the module (conftest board_left_as_found_module), not after each leg.
+BOARD_STATE_PER_MODULE = True
 
-# One fake round: the terminal orch_turn, billed 200K input tokens (about $0.10 on
-# claude-haiku-5-5's long-context rate): enough to cross a count seeded 10 cents short.
-FAKE_TURN = (
-    '{"content":[{"type":"tool_use","id":"tu_1","name":"orch_turn","input":{"reply":"ok"}}],'
-    '"stop_reason":"tool_use","usage":{"input_tokens":200000,"output_tokens":10}}'
-)
+# The fake round's answer and its billed usage: e2_kit.head_fake (_arm_fake below).
 FREEZE_WORDS = "Paid AI calls are paused"
 MIGRATION_WORDS = "New in this update: a monthly spend ceiling"
 LIMIT_CENTS = 2000
 
 _S = None
 _IP = ""
+_ENGINE = "1"
+# Lane E2-Z67b: engine 2's fake is billed for the head that is configured, whose price the leg does not know: three
+# million input tokens cross a count seeded 10 cents short at gpt-6-luna's 0.10 USD per million (the cheapest
+# built-in row, lib/core/include/nimbus/orch/model_price_defaults.h:59). Only the device's counter moves: the
+# fake answers at the transport (test_answer_transport.h) and nothing is sent.
+E2_FAKE_INPUT_TOKENS = 3_000_000
+
+
+def _arm_fake(device) -> None:
+    """PROVFAULT the configured head's API host with one terminal answer (e2_kit.head_fake). Engine 1: the orch_turn
+    answer on api.anthropic.com, as before. Engine 2: the head's own codec (OpenAI Responses or Anthropic Messages);
+    run A's legs failed with an OpenAI head because the fake answered on api.anthropic.com, a host the turn never
+    asked. A head this kit has no fake for skips and says which."""
+    host = str(_S.get(f"http://{_IP}/api/orch", timeout=10).json().get("orchHost") or "")
+    fake = head_fake(_ENGINE, host, E2_FAKE_INPUT_TOKENS if _ENGINE == "2" else 200000)
+    if fake is None:
+        pytest.skip(f"no fake answer in this kit for a {host!r} head on engine {_ENGINE} (anthropic or openai)")
+    _console(device, f"PROVFAULT {fake[0]} 200 {fake[1]}", "PROVFAULT")
 
 
 def _spend(device) -> dict:
@@ -166,8 +185,9 @@ def _mcp_as_owner(tool: str, args: dict) -> str:
 
 
 @pytest.fixture(scope="module")
-def board(device):
-    global _S, _IP
+def board(device, engine):
+    global _S, _IP, _ENGINE
+    _ENGINE = engine
     _IP, tok = ip_tok_or_skip("L65")
     _S = make_session(tok)
     require_orchestrator(_S, _IP, "L65")
@@ -205,7 +225,7 @@ def test_1_the_crossing_freezes_and_tells_the_web_chat_once(board):
     _console(device, f"SPENDSET limit {LIMIT_CENTS}", "SPENDSET")
     _console(device, f"SPENDSET {LIMIT_CENTS - 10}", "SPENDSET")
     assert _spend(device)["state"]["frozen"] is False
-    _console(device, f"PROVFAULT api.anthropic.com 200 {FAKE_TURN}", "PROVFAULT")
+    _arm_fake(device)
     status, reply = _web_turn("Say ok.")
     assert status == 200 and reply, f"the crossing turn did not answer: {status} {reply[:120]}"
     st = _spend(device)["state"]
@@ -228,6 +248,10 @@ def _loops() -> list:
     return r.get("loops", r) if isinstance(r, dict) else r
 
 
+@pytest.mark.engine1_only(
+    "its DREAM step, its refusal log lines and the SPENDGATE seam counters are engine 1's (E2-Z15 item 11); "
+    "the engine-2 form is test_2_e2_every_entry_refuses_and_nothing_is_sent"
+)
 def test_2_every_seam_refuses_with_zero_requests(board):
     """Run on an image that has lane K2's park (the photo caption and voice seams answer
     "paused" through it); every other seam is refused by this lane's gate."""
@@ -294,6 +318,62 @@ def test_2_every_seam_refuses_with_zero_requests(board):
         assert gate1[seam][1] > gate0.get(seam, (0, 0))[1], f"the {seam} seam was not refused: {gate1}"
 
 
+FROZEN_LINE = "The monthly spend limit is reached"  # src/agent/orchestrator_plain.cpp:155 (kFrozenLine)
+
+
+def _serial_rows_since(floor: str) -> list:
+    r = _S.get(f"http://{_IP}/api/mem/episodic", params={"session": "serial", "limit": 50}, timeout=15)
+    return [str(m.get("text") or "") for m in r.json().get("messages", []) if str(m.get("id") or "") > floor]
+
+
+@pytest.mark.engine2_only
+@pytest.mark.leg_bound(480)
+def test_2_e2_every_entry_refuses_and_nothing_is_sent(board):
+    """Leg 2 on engine 2 (lane E2-Z67b): while frozen every way a turn can start is refused before a request, and
+    nothing reaches the provider. Engine 2's seams: a web send answers 409 at once (src/net/webui.cpp:3358-3369);
+    a person's message (here the serial TURN) is answered with the limit line before any turn
+    (refusalFor, src/agent/orchestrator_plain.cpp:1340-1343 and 1795-1799); a routine's fire is deferred
+    (routineHeld, 2376-2383). The fake stays armed the whole leg, so a request that leaked would be answered and
+    logged ("TEST override answered", test_answer_transport.h) and would move the counter."""
+    device = board
+    assert _spend(device)["state"]["frozen"] is True, "leg 1 must leave the board frozen"
+    _arm_fake(device)
+    spent0 = _spend(device)["state"]["spentCents"]
+    r = _S.post(f"http://{_IP}/api/chat", data={"text": "hello"}, timeout=10)
+    assert r.status_code == 409 and "spend_ceiling" in r.text, f"{r.status_code} {r.text[:200]}"
+    floor = max(
+        (
+            str(m.get("id") or "")
+            for m in _S.get(f"http://{_IP}/api/mem/episodic", params={"session": "serial", "limit": 50}, timeout=15)
+            .json()
+            .get("messages", [])
+        ),
+        default="",
+    )
+    sched = json.dumps({"kind": "once", "in_seconds": 120})
+    with LogFollower(_S, _IP) as log:
+        device.drain(quiet=0.3)
+        device.send("TURN what is two plus two")
+        console = _lines(device, 20.0)
+        told = FROZEN_LINE in console or any(FROZEN_LINE in t for t in _serial_rows_since(floor))
+        assert told, f"the serial message was not answered with the limit line: {console[-400:]!r}"
+        _S.post(
+            f"http://{_IP}/api/loops",
+            data={"action": "create", "name": "l65-routine", "prompt": "Say ok.", "chatId": "web", "schedule": sched},
+            timeout=10,
+        )
+        try:
+            time.sleep(200.0)  # the one-time routine is due at 120 s; its fire is deferred while frozen
+        finally:
+            for lp in _loops():
+                if isinstance(lp, dict) and lp.get("name") == "l65-routine":
+                    _S.post(f"http://{_IP}/api/loops", data={"action": "delete", "id": lp.get("id", "")}, timeout=10)
+        seen = log.text
+    assert "TEST override answered" not in seen + console, "a request reached the provider while frozen"
+    st = _spend(device)["state"]
+    assert st["frozen"] is True and st["spentCents"] == spent0, f"the count moved while frozen: {spent0} -> {st}"
+
+
 def test_3_telegram_gets_exactly_one_notice(board, secrets):
     """The owner chat's notice (the bench bot; run under locks/tg-bot)."""
     token, chat = getattr(secrets, "tg_test_token", ""), getattr(secrets, "tg_test_chat", "")
@@ -302,8 +382,19 @@ def test_3_telegram_gets_exactly_one_notice(board, secrets):
     day = time.strftime("%Y-%m-%d", time.gmtime())
 
     def notices() -> int:
-        page = _S.get(f"http://{_IP}/api/tg/archive", params={"chat": str(chat), "day": day, "limit": 200}, timeout=15)
-        rows = page.json().get("rows", [])
+        # Lane E2-Z67c: every page. The route returns a page of rows and "more"/"next" (85 rows on the first page on
+        # the classic, the day's later rows, this leg's notice among them, on the next).
+        rows, frm = [], 0
+        for _ in range(20):
+            page = _S.get(
+                f"http://{_IP}/api/tg/archive",
+                params={"chat": str(chat), "day": day, "limit": 200, "from": frm},
+                timeout=15,
+            ).json()
+            rows += page.get("rows", [])
+            if not page.get("more") or int(page.get("next", frm)) <= frm:
+                break
+            frm = int(page["next"])
         # An outbound ROW names its stored item; the text itself is served by
         # /api/tg/archive/item (the storm kit fetches it the same way). The old
         # substring check over the ROW json never matched, so a delivered
@@ -332,7 +423,10 @@ def test_3_telegram_gets_exactly_one_notice(board, secrets):
     r = _S.post(f"http://{_IP}/api/orch", data={"tgToken": str(token), "tgAllow": str(chat)}, timeout=10)
     assert r.status_code == 200
     try:
-        deadline, n = time.time() + 60.0, 0
+        # Lane E2-Z67c: 150 s. The token is verified first and the notice pump runs on the poll task after it; on
+        # the classic the device logged "telegram: send ok" about 42 s after the token landed, and the archive row
+        # follows the send.
+        deadline, n = time.time() + 150.0, 0
         while time.time() < deadline:
             n = notices()
             if n > before:
@@ -359,7 +453,7 @@ def test_5_a_full_settings_store_changes_nothing(board):
     device = board
     # PROVFAULT is RAM-only and leg 4's reboot cleared it: re-arm the fake
     # provider, or this leg's turn runs on the live one (item 2, leg 5).
-    _console(device, f"PROVFAULT api.anthropic.com 200 {FAKE_TURN}", "PROVFAULT")
+    _arm_fake(device)
     fill = _console(device, "NVSFILL 4000", "NVSFILL", timeout=30.0)
     assert "full=1" in fill, f"NVSFILL did not fill the settings store: {fill}"
     try:

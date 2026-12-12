@@ -28,6 +28,7 @@ import sys
 import time
 
 import pytest
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "storm"))
 
@@ -88,7 +89,7 @@ def test_last_nights_estimate_is_in_the_request_after_midnight(device, net):
             for at, text in EVENING:
                 assert _turn(bench, net, at, text), f"no reply to the turn at {at}"
             assert _turn(bench, net, QUESTION_AT, QUESTION), "no reply to the 00:05 question"
-            dump = net.get("/api/lastturn", timeout=15.0).text
+            dump = get_past_busy(net.get, "/api/lastturn", timeout=15.0).text
         finally:
             bench.post_orch({"convReset": "1"}, ok=(200, 507))
     hist = _history(dump)

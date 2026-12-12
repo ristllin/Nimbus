@@ -24,20 +24,35 @@ class AdcBatteryMonitor : public power::Monitor {
   // dividerX100: (Rtop+Rbot)/Rbot * 100 - e.g. 320 for 220k+100k (÷3.2). >0.
   // cells:       series cell count (2 = 2S pack, 1 = single LiPo). >=1.
   // vbusPin:     digital pin HIGH when USB present, or -1 to infer from voltage.
-  bool begin(int adcPin, int dividerX100, int cells, int vbusPin = -1);
+  // probeSense:  check each sample that something drives the pin (the pin read with
+  //              the pull-down on, power::senseLineDriven); false for a fixed onboard
+  //              divider of unknown resistance, which takes the reading as before.
+  bool begin(int adcPin, int dividerX100, int cells, int vbusPin = -1, bool probeSense = false);
+  // The configured divider (lane E2-Z69: the held reading must be the fraction of the open one that divider
+  // gives, power::senseLineDivided); 0 keeps the 300 mV floor alone. Set before begin().
+  void setDivider(uint32_t rtopOhm, uint32_t rbotOhm) {
+    rtopOhm_ = rtopOhm;
+    rbotOhm_ = rbotOhm;
+  }
   power::Sample sample() override;
   // The last computed PACK mV, latched in sample() BEFORE the plausibility gate -
   // so an open sense line (reads ~0) is distinguishable from a low pack (~7000)
   // over HTTP even though both return an invalid Sample. Diagnostics only.
   uint16_t lastRawPackMv() const override { return lastRawPackMv_; }
+  // The last probe found nothing on the pin: no pack on this board (lane E2-Z66).
+  bool senseNotDriven() const { return sense_ == 0; }
 
  private:
   int      adcPin_ = -1;
   int      dividerX100_ = 320;
   int      cells_ = 1;
   int      vbusPin_ = -1;
+  uint32_t rtopOhm_ = 0;
+  uint32_t rbotOhm_ = 0;
   bool     ready_ = false;
+  int8_t   sense_ = -1;   // -1 not read yet, 0 nothing on the pin, 1 driven, 2 not probed
   uint16_t lastRawPackMv_ = 0;
+  uint32_t heldNodeMv(uint32_t& openAfterMv);
 };
 
 }  // namespace nimbus::hw

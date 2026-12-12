@@ -107,6 +107,7 @@ const std::map<std::string, std::string> kPlan = {
     {"delete_file", "files_admin"}, {"move_file", "files_admin"}, {"fetch_url", "files_admin"},
     {"share_file", "files_admin"},  {"file_stat", "files_admin"}, {"read_pdf", "files_admin"},
     {"pdf_write", "files_admin"},   {"image_generate", "media"},  {"speak", "media"},
+    {"media_play", "media"},       {"media_pause", "media"},     {"media_stop", "media"}, {"media_list", "media"},   // E2-P-OUT2 (parity)
     {"skill_list", "skills"},
     {"skill_save", "skills"},       {"skill_delete", "skills"}};
 
@@ -195,7 +196,13 @@ std::string moreJson(const std::string& name, const char* args = "{\"path\":\"a/
 }
 
 bool listedIn(const std::string& listing, const std::string& spelled) {
-  return listing.find("\n" + spelled + "(") != std::string::npos || listing.rfind(spelled + "(", 0) == 0;
+  if (listing.find("\n" + spelled + "(") != std::string::npos || listing.rfind(spelled + "(", 0) == 0) return true;
+  // Lane E2-Z6: a group past kMoreListMax names the rest on its "not shown: " line (fitLines); a tool named
+  // there is listed by name. (This rig registers every engine's memory tools in one group.)
+  const size_t tail = listing.rfind("not shown: ");
+  if (tail == std::string::npos) return false;
+  const std::string rest = ", " + listing.substr(tail + 11) + ",";
+  return rest.find(", " + spelled + ",") != std::string::npos;
 }
 
 // The scoping property, over every registered tool x caller class x admin-only mark.

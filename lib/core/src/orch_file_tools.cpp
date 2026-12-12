@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "nimbus/orch/rbac.h"   // effectiveQuota - the per-person byte limit
+#include "nimbus/orch/tx/rules.h"   // looksLikeStub - a stub line is never content (E2-VERB)
 #include "nimbus/utf8.h"        // utf8Lead, utf8CapLen - cuts on character boundaries
 
 namespace nimbus::orch {
@@ -33,6 +34,9 @@ const char kNoCard[] = "no file store (no card)";
 const char kCardRead[] = "card read failed";
 const char kCardWrite[] = "card write failed; nothing changed";
 const char kNoFile[] = "no file {}";
+// E2-Z32 (ruling 136 item 1, PC-0516): a read of a path nobody has written yet says so, and that a write makes it:
+// a bare "no file" read as "that file is gone, use another" when the owner's skill named it.
+const char kNoFileYet[] = "no file {} yet; a write to that path creates it";
 const char kNoSkill[] = "no approved skill {}";
 const char kReadOnly[] = "{} is read-only here: {}";
 const char kOwnerSkill[] = "skill_save changes skills (group skills)";
@@ -46,13 +50,15 @@ const char kTooLongMore[] = "; append_file adds more";
 const char kQuota[] = "{} B of files would pass your {} B";
 const char kRoom[] = "file store full: {}";
 const char kPastEnd[] = "offset {} is past the end (size={})";
-const char kNotText[] = "{} is not text ({})";
-const char kPdf[] = "{} is a PDF; its text is not readable yet";
+const char kNotText[] = "{} is not text ({}, {} B)";
+const char kPdf[] = "{} is a PDF ({} B); its text is not readable yet";
 const char kBinary[] = "binary data";
 const char kEmptyText[] = "text is empty";
 const char kEditTooBig[] = "{} is {} B; edit_file takes files up to {} B";
 const char kChanged[] = "{} changed during the edit; nothing written";
 const char kAfter[] = "after: {} is not listed";
+// E2-VERB: a stub line stands for text the request did not show; it is never the text itself.
+const char kStubText[] = "{} is a stub line, not text; nothing written: only real text is stored";
 // results
 const char kReadHead[] = "{} size={} lines={} sha8={} bytes {}-{}";
 const char kTornNote[] = "; {}";
@@ -72,9 +78,15 @@ const char kListLine[] = "{} {} B {}";
 const char kShared[] = " shared";
 const char kMore[] = "more: {}";
 const char kMoreAfter[] = "more: {} (after={})";
+const char kDeleted[] = "deleted {} ({} B)";
 const char kNoFiles[] = "no files";
 const char kNoFilesUnder[] = "no files under {}";
 const char kTimeUnknown[] = "time?";
+// E2-Z8 G95: list_files' totals (every file it matched, not only the page), and the person's limit.
+const char kTotals[] = "; total {} files, {} B";
+const char kYourLimit[] = "; yours {} of {} B";
+const char kStoreFree[] = "; free {} of {} B";   // E2-Z21 (G95): the owner's store, as engine 1 showed it
+const char kTailOffset[] = "tail with offset: one of the two";
 }  // namespace tool_results
 }  // namespace texts
 
@@ -84,11 +96,12 @@ namespace R = texts::tool_results;
 using ArduinoJson::JsonObjectConst;
 using ArduinoJson::JsonVariantConst;
 
-const std::vector<const char*> kReadArgs = {"path", "offset", "limit", "column", "from", "to"};
+const std::vector<const char*> kReadArgs = {"path", "offset", "limit", "column", "from", "to", "tail"};
 const std::vector<const char*> kWriteArgs = {"path", "content", "if_exists"};
 const std::vector<const char*> kAppendArgs = {"path", "text"};
-const std::vector<const char*> kEditArgs = {"path", "old", "new", "all", "line"};
+const std::vector<const char*> kEditArgs = {"path", "old", "new", "all", "line", "count"};
 const std::vector<const char*> kListArgs = {"prefix", "after"};
+const std::vector<const char*> kDeleteArgs = {"path"};
 
 // A template with each "{}" replaced by the next value.
 std::string fill(const char* tpl, std::initializer_list<std::string> vals) {
@@ -318,6 +331,37 @@ struct FileTools::WriteMode {
   uint32_t at = 0;   // every write stamps its time, so a same-size change of a file with no hash shows too
 };
 
+// What an append's first hold saw of the entry; its commit hold writes only while the entry is
+// still exactly that (lane E2-FSAFE: the newline fence is never decided on a tail another writer
+// replaced in between).
+struct FileTools::Stamp {
+  bool had = false;
+  uint32_t bytes = 0, at = 0;
+  uint64_t hash = 0;
+  static Stamp of(const FileEntry* e) {
+    Stamp s;
+    if (!e) return s;
+    s.had = true;
+    s.bytes = e->bytes;
+    s.at = e->createdAt;
+    s.hash = e->hash;
+    return s;
+  }
+  bool same(const FileEntry* e) const {
+    const Stamp now = of(e);
+    return now.had == had && now.bytes == bytes && now.at == at && now.hash == hash;
+  }
+};
+
+// One append's bytes and what its holds found: the stamp step 1 saw, whether the entry moved
+// before the commit, whether the call created the file, the size after.
+struct FileTools::AppendPlan {
+  std::string bytes;
+  Stamp seen;
+  bool moved = false, fresh = false;
+  uint64_t size = 0;
+};
+
 bool FileTools::resolve(JsonObjectConst args, Target& t, std::string& err) const {
   const ArduinoJson::JsonString js = args["path"].as<ArduinoJson::JsonString>();
   t.asked.assign(js.c_str(), js.size());
@@ -335,6 +379,7 @@ bool FileTools::resolve(JsonObjectConst args, Target& t, std::string& err) const
 bool FileTools::lookup(Target& t, const Principal& who, int& state) {
   state = 0;
   return io_.locked([&] {
+    io_.sync(t.sp.project, t.sp.name);
     FileStore& s = io_.index();
     const FileEntry* e = s.find(t.sp.project, t.sp.name);
     if (!e) return;
@@ -405,8 +450,8 @@ namespace {
 // read_file's arguments; table: column, from or to was given.
 struct ReadCall {
   std::string path;
-  uint64_t offset = 0, limit = 0;
-  bool hasOffset = false, hasLimit = false, table = false;
+  uint64_t offset = 0, limit = 0, tail = 0;
+  bool hasOffset = false, hasLimit = false, table = false, hasTail = false;
   aids::CsvQuery q;
 };
 
@@ -415,9 +460,11 @@ bool readArgs(JsonObjectConst args, ReadCall& c, std::string& err) {
   bool col = false, from = false, to = false;
   const bool ok = in.str("path", true, c.path) && in.count("offset", c.offset, c.hasOffset) &&
                   in.count("limit", c.limit, c.hasLimit) && in.str("column", false, c.q.column, &col) &&
-                  in.str("from", false, c.q.from, &from) && in.str("to", false, c.q.to, &to);
+                  in.str("from", false, c.q.from, &from) && in.str("to", false, c.q.to, &to) &&
+                  in.count("tail", c.tail, c.hasTail);
   c.table = col || from || to;
   err = in.err;
+  if (ok && c.hasTail && c.hasOffset) return (err = R::kTailOffset).empty();   // G95: one of the two
   return ok;
 }
 
@@ -443,6 +490,8 @@ ToolResult FileTools::read(JsonObjectConst args, const Principal& who) {
     err = aids::checkCsvQuery(c.q);
     return err.empty() ? readTable(t, who, c.q, note) : ToolResult::fail(err);
   }
+  ToolResult tail;
+  if (c.hasTail && readTail(t, who, c.tail, eff, note, tail)) return tail;   // G95: the last rows
   if (t.rule.kind != Reserved::Skill) return readStored(t, who, c.offset, eff, note);
   ToolResult r = readSkill(t, offset, eff);
   if (r.success) r.output.insert(r.output.find('\n'), note);
@@ -454,14 +503,51 @@ ToolResult FileTools::read(JsonObjectConst args, const Principal& who) {
 bool FileTools::textFile(Target& t, const Principal& who, std::string& err) {
   int state = 0;
   if (!lookup(t, who, state)) return (err = R::kNoCard).empty();
-  if (state != 1) return (err = fill(R::kNoFile, {t.path()})).empty();
+  // Absent, or another person's (which reads exactly like a missing one: its existence is never told).
+  // E2-Z36: the write is offered only where this caller may write (the path's rule and the caller's own right, never
+  // the lookup's state, so a hidden file still reads exactly like a missing one).
+  if (state != 1)
+    return (err = fill(t.rule.writable && callerWrites(who) ? R::kNoFileYet : R::kNoFile, {t.path()})).empty();
   const FileKind kind = fileKindForName(t.sp.name);
-  if (isPdf(t.sp.name)) return (err = fill(R::kPdf, {t.path()})).empty();
+  const std::string size = num(t.entry.bytes);
+  if (isPdf(t.sp.name)) return (err = fill(R::kPdf, {t.path(), size})).empty();
   if (kind == FileKind::Image || kind == FileKind::Audio)
-    return (err = fill(R::kNotText, {t.path(), fileKindName(kind)})).empty();
+    return (err = fill(R::kNotText, {t.path(), fileKindName(kind), size})).empty();
   std::string head;
   if (!readSpan(t, 0, std::min<uint64_t>(t.entry.bytes, kTextSniffBytes), head)) return (err = R::kCardRead).empty();
-  if (!fileReadableAsText(t.sp.name, head)) return (err = fill(R::kNotText, {t.path(), R::kBinary})).empty();
+  if (!fileReadableAsText(t.sp.name, head)) return (err = fill(R::kNotText, {t.path(), R::kBinary, size})).empty();
+  return true;
+}
+
+// read_file with tail: the stored file's last rows (false for an approved skill: read whole as before).
+bool FileTools::readTail(Target& t, const Principal& who, uint64_t rows, size_t limit, const std::string& note,
+                         ToolResult& out) {
+  if (t.rule.kind == Reserved::Skill) return false;
+  uint64_t from = 0;
+  std::string err;
+  out = tailOffset(t, who, rows, limit, from, err) ? readStored(t, who, from, limit, note) : ToolResult::fail(err);
+  return true;
+}
+
+// G95 (E2-Z8, engine 1's files.read tail): where the last `rows` lines start, scanning back over at most
+// `limit` bytes from the end (a final line end is not a row); fewer found: the page holds the end.
+bool FileTools::tailOffset(Target& t, const Principal& who, uint64_t rows, size_t limit, uint64_t& from,
+                           std::string& err) {
+  if (!textFile(t, who, err)) return false;
+  const uint64_t size = t.entry.bytes;
+  const uint64_t start = size > limit ? size - limit : 0;
+  std::string window;
+  if (!readSpan(t, start, size, window)) return (err = R::kCardRead).empty();
+  size_t end = window.size();
+  if (end && window[end - 1] == '\n') --end;
+  from = start;
+  for (uint64_t seen = 0; end > 0 && rows > 0; --end) {
+    if (window[end - 1] != '\n') continue;
+    if (++seen == rows) {
+      from = start + end;
+      return true;
+    }
+  }
   return true;
 }
 
@@ -472,6 +558,8 @@ ToolResult FileTools::readStored(Target& t, const Principal& who, uint64_t offse
   const uint64_t size = t.entry.bytes;
   if (offset > size) return ToolResult::fail(fill(R::kPastEnd, {num(offset), num(size)}));
   if (!readSpan(t, offset, std::min<uint64_t>(size, offset + limit), window)) return ToolResult::fail(R::kCardRead);
+  // E2-P-OUT2: binary bytes past the sniffed head are never sent as text; the one line says what the file is.
+  if (window.find('\0') != std::string::npos) return ToolResult::fail(fill(R::kNotText, {t.path(), R::kBinary, num(size)}));
   const bool atEnd = offset + window.size() >= size;
   if (atEnd && !window.empty()) last = window.substr(window.size() - 1);
   else if (size && !readSpan(t, size - 1, size, last)) return ToolResult::fail(R::kCardRead);
@@ -601,6 +689,11 @@ FileEntry entryAfter(const FileEntry* cur, const StorePath& sp, const Principal&
 // Inside a hold: may this caller put newBytes at the target now?
 bool FileTools::writeCheck(Target& t, const Principal& who, const WriteMode& m, uint64_t newBytes,
                            std::string& err) {
+  if (io_.writeBusy()) {   // a web upload may commit over this file later: no change starts (as engine 1)
+    err = R::kCardWrite;   // E2-INTEG: the class had 2 B left; the existing line is true here
+    return false;
+  }
+  io_.sync(t.sp.project, t.sp.name);
   FileStore& s = io_.index();
   const FileEntry* cur = s.find(t.sp.project, t.sp.name);
   if (!s.writeAllowed(t.sp.project, t.sp.name, who.ns, who.owner)) {
@@ -640,6 +733,20 @@ bool FileTools::writePart(const Target& t, const std::string& bytes) {
   return ok;
 }
 
+namespace {
+// The change a commit hold makes, for the binding's journal (FileToolsIo::journal).
+FileToolsIo::Change changeOf(char op, const StorePath& sp, const Principal& who, const FileEntry* cur, uint64_t bytes) {
+  FileToolsIo::Change c;
+  c.op = op;
+  c.person = who.ns;
+  c.project = sp.project;
+  c.name = sp.name;
+  c.before = cur ? int64_t(cur->bytes) : -1;
+  c.bytes = bytes;
+  return c;
+}
+}  // namespace
+
 // The index rewrite, alone in its hold. "" when saved.
 std::string FileTools::persisted() {
   bool saved = false;
@@ -675,7 +782,7 @@ ToolResult FileTools::writeBytes(Target& t, const std::string& bytes, const Prin
     if (!ok) return;
     FileStore& s = io_.index();
     const FileEntry* cur = s.find(t.sp.project, t.sp.name);
-    if (!io_.partSwap(t.sp.project, t.sp.name)) {
+    if (!io_.journal(changeOf('w', t.sp, who, cur, bytes.size())) || !io_.partSwap(t.sp.project, t.sp.name)) {
       err = R::kCardWrite;
       ok = false;
       return;
@@ -713,10 +820,24 @@ bool writeTarget(const Principal& who, const PathRule& rule, const std::string& 
   return false;
 }
 
+// A stub line as content (E2-VERB): refused, so a model that copied one from its history is told
+// to send the text it meant.
+bool notStub(const char* key, const std::string& text, std::string& err) {
+  if (!tx::looksLikeStub(text)) return true;
+  err = fill(R::kStubText, {key});
+  return false;
+}
+
 bool withinCap(const char* key, size_t size, size_t cap, std::string& err, bool more = false) {
   if (size <= cap) return true;
   err = fill(R::kTooLong, {key, num(size), num(cap)}) + (more ? R::kTooLongMore : "");
   return false;
+}
+
+// edit_file's old and new within the cap, and new not a stub line.
+bool editTextsOk(const aids::EditRequest& e, size_t cap, std::string& err) {
+  return withinCap("old", e.oldText.size(), cap, err) && withinCap("new", e.newText.size(), cap, err) &&
+         notStub("new", e.newText, err);
 }
 
 }  // namespace
@@ -731,7 +852,7 @@ ToolResult FileTools::write(JsonObjectConst args, const Principal& who) {
     return ToolResult::fail(in.err);
   if (ifExists != "fail" && ifExists != "replace") return ToolResult::fail(fill(R::kIfExists, {shown(ifExists)}));
   if (!resolve(args, t, err) || !withinCap("content", content.size(), cfg_.contentCap, err, true) ||
-      !writeTarget(who, t.rule, t.path(), err))
+      !notStub("content", content, err) || !writeTarget(who, t.rule, t.path(), err))
     return ToolResult::fail(err);
   WriteMode m;
   m.replace = ifExists == "replace";
@@ -747,13 +868,16 @@ std::string FileTools::linesNote(const Target& t, uint64_t size) {
 
 // Step 1 of an append, one hold: the checks and room for `add` more bytes; before is the
 // stored size. False with err (no card is kNoCard).
-bool FileTools::appendRoom(Target& t, const Principal& who, uint64_t add, uint64_t& before, std::string& err) {
+bool FileTools::appendRoom(Target& t, const Principal& who, uint64_t add, uint64_t& before, Stamp& seen,
+                           std::string& err) {
   WriteMode m;
   m.replace = true;
   bool ok = false;
   const bool card = io_.locked([&] {
+    io_.sync(t.sp.project, t.sp.name);
     const FileEntry* cur = io_.index().find(t.sp.project, t.sp.name);
     before = cur ? cur->bytes : 0;
+    seen = Stamp::of(cur);
     std::string why;
     ok = writeCheck(t, who, m, before + add, err);
     if (ok && !io_.roomFor(t.sp.project, t.sp.name, before + add, why)) ok = (err = fill(R::kRoom, {why})).empty();
@@ -762,21 +886,34 @@ bool FileTools::appendRoom(Target& t, const Principal& who, uint64_t add, uint64
   return card && ok;
 }
 
-// Step 3, one hold: the checks again, the append, the index entry. size is the new size.
-bool FileTools::appendBytes(Target& t, const Principal& who, const std::string& bytes, bool& fresh, uint64_t& size,
-                            std::string& err) {
+// Step 3, one hold: the checks again, the append, the index entry. size is the new size. When the
+// entry is no longer what step 1 saw (another writer changed the file in between), nothing is
+// written and moved is set: the fence and the tail are decided again.
+bool FileTools::appendBytes(Target& t, const Principal& who, AppendPlan& a, std::string& err) {
   WriteMode m;
   m.replace = true;
   bool ok = false;
+  a.moved = false;
+  const std::string& bytes = a.bytes;
   io_.locked([&] {
+    io_.sync(t.sp.project, t.sp.name);
     FileStore& s = io_.index();
     const FileEntry* cur = s.find(t.sp.project, t.sp.name);
-    size = uint64_t(cur ? cur->bytes : 0) + bytes.size();
-    if (!writeCheck(t, who, m, size, err)) return;
-    if (!io_.append(t.sp.project, t.sp.name, bytes)) return void(err = R::kCardWrite);
-    fresh = cur == nullptr;
+    if (!a.seen.same(cur)) return void(a.moved = true);
+    a.size = uint64_t(cur ? cur->bytes : 0) + bytes.size();
+    if (!writeCheck(t, who, m, a.size, err)) return;
+    uint64_t landed = 0;
+    if (!io_.journal(changeOf('a', t.sp, who, cur, bytes.size()))) return void(err = R::kCardWrite);
+    if (!io_.appendCounted(t.sp.project, t.sp.name, bytes, landed)) {
+      // the bytes this call left at the end when the card refused the cut back, never "nothing changed":
+      // an error that names what landed and the file's size now (E2-INTEG: kAppended, no new text)
+      const uint64_t now = uint64_t(cur ? cur->bytes : 0) + landed;
+      err = landed ? fill(R::kAppended, {num(landed), t.path(), num(now)}) : std::string(R::kCardWrite);
+      return;
+    }
+    a.fresh = cur == nullptr;
     const uint64_t hash = cur ? (cur->hash ? fnvContinue(cur->hash, bytes) : 0) : hashOf(bytes);
-    const FileEntry e = entryAfter(cur, t.sp, who, size, hash, io_.now());
+    const FileEntry e = entryAfter(cur, t.sp, who, a.size, hash, io_.now());
     t.sp.project = plainCopy(e.project);
     t.sp.name = plainCopy(e.name);
     std::string addErr;
@@ -788,15 +925,24 @@ bool FileTools::appendBytes(Target& t, const Principal& who, const std::string& 
 
 ToolResult FileTools::appendText(Target& t, const std::string& text, const Principal& who) {
   std::string err, tail;
-  uint64_t before = 0, size = 0;
-  bool fresh = false;
-  if (!appendRoom(t, who, text.size(), before, err)) return ToolResult::fail(err);   // the commit checks the fence too
-  // Step 2, one hold: the file's last bytes, for the newline fence and the identical-line fact.
-  const uint64_t from = before - std::min<uint64_t>(before, aids::kAppendTailBytes);
-  if (before && !readSpan(t, from, before, tail)) return ToolResult::fail(R::kCardRead);
-  const bool fence = aids::endsTorn(before, tail.empty() ? '\n' : tail.back());
-  const std::string bytes = fence ? "\n" + text : text;
-  if (!appendBytes(t, who, bytes, fresh, size, err)) return ToolResult::fail(err);
+  uint64_t before = 0, from = 0;
+  AppendPlan a;
+  // Steps 1 to 3 again when another writer moved the entry between them (S7); three tries.
+  for (int attempt = 0;; ++attempt) {
+    tail.clear();
+    if (!appendRoom(t, who, text.size(), before, a.seen, err)) return ToolResult::fail(err);
+    // Step 2, one hold: the file's last bytes, for the newline fence and the identical-line fact.
+    from = before - std::min<uint64_t>(before, aids::kAppendTailBytes);
+    if (before && !readSpan(t, from, before, tail)) return ToolResult::fail(R::kCardRead);
+    const bool fence = aids::endsTorn(before, tail.empty() ? '\n' : tail.back());
+    a.bytes = fence ? "\n" + text : text;
+    if (appendBytes(t, who, a, err)) break;
+    if (!a.moved) return ToolResult::fail(err);
+    if (attempt == 2) return ToolResult::fail(fill(R::kChanged, {t.path()}));
+  }
+  const std::string& bytes = a.bytes;
+  const uint64_t size = a.size;
+  const bool fresh = a.fresh;
   const std::string index = persisted();
   const std::string lines = linesNote(t, size);
   std::string out = fill(R::kAppended, {num(bytes.size()), t.path(), num(size)});
@@ -819,7 +965,8 @@ ToolResult FileTools::append(JsonObjectConst args, const Principal& who) {
   if (!in.str("path", true, path) || !in.str("text", true, text)) return ToolResult::fail(in.err);
   if (!resolve(args, t, err)) return ToolResult::fail(err);
   if (text.empty()) return ToolResult::fail(R::kEmptyText);
-  if (!withinCap("text", text.size(), cfg_.contentCap, err) || !writeTarget(who, t.rule, t.path(), err))
+  if (!withinCap("text", text.size(), cfg_.contentCap, err) || !notStub("text", text, err) ||
+      !writeTarget(who, t.rule, t.path(), err))
     return ToolResult::fail(err);
   return appendText(t, text, who);
 }
@@ -889,8 +1036,10 @@ ToolResult FileTools::editText(Target& t, const aids::EditRequest& e, const Prin
     if (!writeCheck(t, who, m, bytes, why)) return false;
     std::string room;
     if (!io_.roomFor(t.sp.project, t.sp.name, bytes, room)) return (why = fill(R::kRoom, {room})).empty();
-    if (!io_.partSwap(t.sp.project, t.sp.name)) return false;
     FileStore& s = io_.index();
+    if (!io_.journal(changeOf('w', t.sp, who, s.find(t.sp.project, t.sp.name), bytes)) ||
+        !io_.partSwap(t.sp.project, t.sp.name))
+      return false;
     const FileEntry next = entryAfter(s.find(t.sp.project, t.sp.name), t.sp, who, bytes, hash, io_.now());
     std::string addErr;
     s.add(next, addErr);   // cannot refuse: writeCheck ran wouldExceed in this same hold
@@ -904,23 +1053,22 @@ ToolResult FileTools::editText(Target& t, const aids::EditRequest& e, const Prin
 ToolResult FileTools::edit(JsonObjectConst args, const Principal& who) {
   std::string err, path;
   aids::EditRequest e;
-  uint64_t line = 0;
-  bool hasLine = false;
+  uint64_t line = 0, count = 0;
+  bool hasLine = false, hasCount = false;
   Target t;
   t.tool = "edit_file";
   if (!onlyKnown(args, t.tool, kEditArgs, err)) return ToolResult::fail(err);
   ArgReader in{args, t.tool, kEditArgs, ""};
   if (!in.str("path", true, path) || !in.str("old", true, e.oldText) || !in.str("new", true, e.newText) ||
-      !in.flag("all", e.all) || !in.count("line", line, hasLine))
+      !in.flag("all", e.all) || !in.count("line", line, hasLine) || !in.count("count", count, hasCount))
     return ToolResult::fail(in.err);
   if (hasLine && (line == 0 || line > UINT32_MAX)) return ToolResult::fail(R::kNotLine);
   e.line = uint32_t(line);
+  e.count = uint32_t(std::min<uint64_t>(count, UINT32_MAX));   // E2-Z17 G95: engine 1's first-N replace
   if (!resolve(args, t, err)) return ToolResult::fail(err);
   err = aids::checkEdit(e);
   if (!err.empty()) return ToolResult::fail(err);
-  if (!withinCap("old", e.oldText.size(), cfg_.contentCap, err) ||
-      !withinCap("new", e.newText.size(), cfg_.contentCap, err) || !writeTarget(who, t.rule, t.path(), err))
-    return ToolResult::fail(err);
+  if (!editTextsOk(e, cfg_.contentCap, err) || !writeTarget(who, t.rule, t.path(), err)) return ToolResult::fail(err);
   return editText(t, e, who);
 }
 
@@ -941,6 +1089,26 @@ std::vector<Listed> visibleFiles(FileStore& s, const Principal& who, const std::
 
 bool sameFolded(const std::string& a, const std::string& b) { return a.size() == b.size() && startsFolded(a, b); }
 
+}  // namespace
+
+namespace {
+// G95 (E2-Z8): what list_files matched in all, and a member's own use against the limit set for them.
+std::string listTotals(const std::vector<Listed>& files, const Principal& who, FileToolsIo& io) {
+  uint64_t bytes = 0;
+  for (const Listed& l : files) bytes += l.bytes;
+  std::string out = fill(R::kTotals, {num(files.size()), num(bytes)});
+  const Quota q = effectiveQuota(who.role, who.quota);
+  if (who.owner) {   // E2-Z21 (G95): the owner sees the store's free space against its size
+    uint64_t used = 0, cap = 0;
+    if (io.locked([&] { used = io.index().totalBytes(), cap = io.index().limits().maxTotalBytes; }))
+      out += fill(R::kStoreFree, {num(cap > used ? cap - used : 0), num(cap)});
+    return out;
+  }
+  if (!q.maxBytes) return out;
+  uint64_t mine = 0;
+  if (io.locked([&] { mine = io.index().bytesFor(who.ns); })) out += fill(R::kYourLimit, {num(mine), num(q.maxBytes)});
+  return out;
+}
 }  // namespace
 
 ToolResult FileTools::list(JsonObjectConst args, const Principal& who) {
@@ -971,7 +1139,40 @@ ToolResult FileTools::list(JsonObjectConst args, const Principal& who) {
   if (from == to && from == 0) out += (want.empty() ? std::string(R::kNoFiles) : fill(R::kNoFilesUnder, {shown(want)})) + "\n";
   const size_t more = files.size() - to;
   out += more ? fill(R::kMoreAfter, {num(more), files[to - 1].path}) : fill(R::kMore, {num(0)});
-  return ToolResult::ok(out);
+  return ToolResult::ok(out + listTotals(files, who, io_));
+}
+
+// ---- delete ----------------------------------------------------------------------------
+
+ToolResult FileTools::remove(JsonObjectConst args, const Principal& who) {
+  std::string err, path;
+  Target t;
+  t.tool = "delete_file";
+  if (!onlyKnown(args, t.tool, kDeleteArgs, err)) return ToolResult::fail(err);
+  ArgReader in{args, t.tool, kDeleteArgs, ""};
+  if (!in.str("path", true, path)) return ToolResult::fail(in.err);
+  if (!resolve(args, t, err) || !writeTarget(who, t.rule, t.path(), err)) return ToolResult::fail(err);
+  // One hold: whose file, then the card and the index entry together.
+  uint64_t bytes = 0;
+  bool ok = false;
+  const bool card = io_.locked([&] {
+    io_.sync(t.sp.project, t.sp.name);
+    FileStore& s = io_.index();
+    const FileEntry* e = s.find(t.sp.project, t.sp.name);
+    if (!e || !s.readableBy(*e, who.ns, who.owner, mayReadShared(who))) return void(err = fill(R::kNoFile, {t.path()}));
+    if (io_.writeBusy()) return void(err = R::kCardWrite);   // a web upload holds the store
+    if (!s.writeAllowed(t.sp.project, t.sp.name, who.ns, who.owner)) return void(err = fill(R::kOthers, {t.path()}));
+    t.sp.project = plainCopy(e->project);   // the stored letter case
+    t.sp.name = plainCopy(e->name);
+    bytes = e->bytes;
+    if (!io_.journal(changeOf('d', t.sp, who, e, 0)) || !io_.remove(t.sp.project, t.sp.name))
+      return void(err = R::kCardWrite);
+    s.remove(t.sp.project, t.sp.name);
+    ok = true;
+  });
+  if (!card) return ToolResult::fail(R::kNoCard);
+  if (!ok) return ToolResult::fail(err);
+  return ToolResult::ok(fill(R::kDeleted, {t.path(), num(bytes)}) + persisted());
 }
 
 // ---- registration ----------------------------------------------------------------------
@@ -984,6 +1185,7 @@ const std::vector<const char*>& fileToolArgs(const char* tool) {
   if (t == "append_file") return kAppendArgs;
   if (t == "edit_file") return kEditArgs;
   if (t == "list_files") return kListArgs;
+  if (t == "delete_file") return kDeleteArgs;
   return none;
 }
 
@@ -999,6 +1201,8 @@ void FileTools::registerInto(ToolRegistry& reg, const FileToolDeclFn& decl) {
   reg.add("edit_file", d.description, [this](A a, const Principal& w) { return edit(a, w); }, d.schema);
   d = decl("list_files");
   reg.add("list_files", d.description, [this](A a, const Principal& w) { return list(a, w); }, d.schema);
+  d = decl("delete_file");
+  reg.add("delete_file", d.description, [this](A a, const Principal& w) { return remove(a, w); }, d.schema);
 }
 
 }  // namespace nimbus::orch

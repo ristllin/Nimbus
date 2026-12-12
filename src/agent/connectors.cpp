@@ -5,6 +5,7 @@
 #include "memory_subsystem.h"                // memory::registry(), memory::Lock
 #include "orchestrator.h"                    // orchestrator::inScheduledTurn()
 #include "provider_verify.h"                 // workspaceProbePending() (CUM-537)
+#include "connector_discovery_dev.h"          // engine 2: a key change empties the discovered registry (E2-C1)
 #include "../sys/agent_log.h"
 #include "../sys/net_util.h"
 #include "../sys/tls_arbiter.h"
@@ -30,6 +31,9 @@
 #include "nimbus/orch/oauth_step_runner.h"   // network steps run off the watched loop
 #include "../sys/heap_watch.h"               // spawnGate, Scope - the step worker
 #include "nimbus/store/persist.h"            // kStorageFullMessage - a refresh token that did not store
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "tools_plain_connectors.h"   // E2-P-CONN1: engine 2 binds the registration
+#endif
 #include <esp_system.h>   // esp_random - retry jitter source
 #include <cstring>        // strcmp - non-allocating state compare in the OAuth callback
 #include <memory>
@@ -158,10 +162,12 @@ void ensureWsLoadedLocked() {
 // none failed since boot), as a slug the card turns into words, and when.
 static char s_wsMiss[12] = "";
 static uint32_t s_wsMissMs = 0;
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // engine 1 keeps the slow re-check (engine 2 sweeps instead, lane E2-C1)
 // The slow re-check: while an enabled Studio connector is unconfirmed, a fresh check
 // is queued every kWorkspaceRecheckMs (the probe queue itself gives up after a few
 // quick tries). s_wsRecheckAt is the next one (millis), 0 until the first pump.
 static uint32_t s_wsRecheckAt = 0;
+#endif
 
 // POST a form-encoded refresh grant to the token URL, parse {access_token,
 // expires_in}. One bounded TLS exchange under the work arbiter (same discipline
@@ -246,11 +252,41 @@ int8_t authStateOf(const String& name) {
   return -1;   // no live signal since boot
 }
 
+// The workspace answer's file, written outside the lock (flash I/O); "" writes nothing, and a
+// failed write keeps the answer in RAM. Both engines' publish paths share it.
+static void writeWsDump(const std::string& dump) {
+  if (!dump.empty() && writeFileAtomic(kWsPath, dump, "mistral workspace")) {
+    WsLock lk;
+    s_wsLastDump = dump;
+  }
+}
+
 uint32_t mistralProbeGeneration() {
   WsLock lk;
   return s_wsGen;
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+bool noteMistralWorkspace(nimbus::orch::MistralWorkspace& fresh, uint32_t generation) {
+  // Built OUTSIDE the lock from the discovered registry, then published with a swap, so
+  // the lock is held for pointer moves only.
+  std::string dump;
+  {
+    WsLock lk;
+    if (generation != s_wsGen) return false;   // the key changed mid-probe: stale answer
+    s_ws.listed.swap(fresh.listed);     // a full replace: removed in Mistral => drops out
+    s_ws.signedIn.swap(fresh.signedIn);
+    s_ws.probed = true;
+    s_wsFileLoaded = true;              // the fresh answer outranks any stored one
+    s_wsMiss[0] = 0;
+    dump = nimbus::orch::dumpMistralWorkspace(
+        s_ws, nimbus::orch::mistralKeyTag(store::mistralKey().c_str()));
+    if (dump == s_wsLastDump) dump.clear();   // unchanged: no flash write
+  }
+  writeWsDump(dump);
+  return true;
+}
+#else
 bool noteMistralConnectorsProbe(const char* v1ConnectorsBody, uint32_t generation) {
   // Parse OUTSIDE the lock into a scratch answer, then publish with a swap, so the
   // lock is held for pointer moves only (never across the parse).
@@ -270,13 +306,10 @@ bool noteMistralConnectorsProbe(const char* v1ConnectorsBody, uint32_t generatio
         s_ws, nimbus::orch::mistralKeyTag(store::mistralKey().c_str()));
     if (dump == s_wsLastDump) dump.clear();   // unchanged: no flash write
   }
-  // Written outside the lock (flash I/O); a failed write keeps the answer in RAM.
-  if (!dump.empty() && writeFileAtomic(kWsPath, dump, "mistral workspace")) {
-    WsLock lk;
-    s_wsLastDump = dump;
-  }
+  writeWsDump(dump);
   return true;
 }
+#endif
 
 void noteWorkspaceCheckMiss(const char* why) {
   const char* slug = "noanswer";
@@ -288,6 +321,7 @@ void noteWorkspaceCheckMiss(const char* why) {
   s_wsMissMs = millis();
 }
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
 void pumpWorkspaceRecheck() {
   const uint32_t now = millis();
   if (!s_wsRecheckAt) { s_wsRecheckAt = now + nimbus::orch::kWorkspaceRecheckMs; return; }
@@ -296,6 +330,7 @@ void pumpWorkspaceRecheck() {
   if (provider_verify::workspaceProbePending()) return;   // one is queued or running already
   provider_verify::queueWorkspaceProbeIfStale(0);          // no key / nothing unconfirmed: no-op
 }
+#endif
 
 // W12: the honest per-connector credential state, one place so the model catalog,
 // the wire-side capability scope, and GET /api/connectors all agree. The rule is
@@ -322,6 +357,9 @@ void resetMistralConnectorsProbe() {
     s_wsMiss[0] = 0;
   }
   if (flashMounted()) LittleFS.remove(kWsPath);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  discovery::onKeyChanged();   // the discovered connectors were the old key's too (E2-C1)
+#endif
 }
 
 bool wantsMistralWorkspaceProbe() {
@@ -465,6 +503,10 @@ void attachAnthropic(JsonDocument& agentBody) {
   nimbus::orch::attachAnthropicWire(agentBody, portableList(), bearerClosure());
 }
 
+std::vector<nimbus::orch::ConnectorInfo> attachList() { return portableList(); }
+
+std::string attachBearer(const nimbus::orch::ConnectorInfo& c) { return bearerClosure()(c); }
+
 // ---- catalog ------------------------------------------------------------------
 
 // The keys, what holds each provider off for sub-agents (the Spawn seam: CUM-821, so the
@@ -487,6 +529,13 @@ static nimbus::orch::ProviderState routeState() {
 
 nimbus::orch::PdfRoute pdfRoute() {
   return nimbus::orch::pdfRoute(portableList(), routeState());
+}
+
+std::vector<std::string> notSetUp() {
+  std::vector<std::string> out;
+  for (const nimbus::orch::ConnectorSetup& s : nimbus::orch::connectorSetups(portableList(), routeState()))
+    out.push_back(s.id);
+  return out;
 }
 
 String catalog(bool headCallsTools) {
@@ -572,10 +621,12 @@ void webStatusInto(JsonObject out) {
       out["wsMissAgeS"] = (now - s_wsMissMs) / 1000;
     }
   }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
   if (store::hasMistralKey() && mistralWorkspaceStale() && s_wsRecheckAt) {
     const int32_t remainMs = (int32_t)(s_wsRecheckAt - now);
     out["wsRecheckS"] = remainMs > 0 ? remainMs / 1000 : 0;
   }
+#endif
   out["mistralTools"] = nimbus::orch::mistralWireToolCount(portableList());
   out["mistralToolsAdvised"] = nimbus::orch::kMistralToolsAdvised;
 }
@@ -1003,20 +1054,26 @@ bool discover(const String& serverName, const UrlParts& u, const String& bearer,
   return true;
 }
 
+// The server's tools as they register: a tool with no description of its own reads "<slug> tool".
+std::vector<mc::ToolDef> described(const String& slug, const std::vector<mc::ToolDef>& tools) {
+  std::vector<mc::ToolDef> out = tools;
+  for (auto& t : out)
+    if (t.description.empty()) t.description = std::string(slug.c_str()) + " tool";
+  return out;
+}
+
 // Register a discovered server's tools into the registry. CALLER MUST HOLD
 // agent::memory::Lock (this is an in-RAM mutation of the shared registry, which
 // the AsyncTCP /mcp reader also touches under that Lock).
 void registerToolsLocked(ToolRegistry& reg, const String& slug, const std::vector<mc::ToolDef>& tools) {
   reg.removeByPrefix(prefixOf(slug));   // clear any stale set before re-adding
-  for (const auto& t : tools) {
-    std::string regName = mc::namespacedTool(std::string(slug.c_str()), t.name);
-    std::string s = slug.c_str();
-    std::string tn = t.name;
-    std::string desc = t.description.empty() ? (std::string(slug.c_str()) + " tool") : t.description;
-    reg.add(regName, desc,
-            [s, tn](ArduinoJson::JsonObjectConst a, const Principal& who) { return callTool(s, tn, a, who); },
-            t.inputSchemaJson);
-  }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
+  mc::registerServerTools(reg, std::string(slug.c_str()), described(slug, tools),
+                          [](const std::string& s, const std::string& tn, ArduinoJson::JsonObjectConst a,
+                             const Principal& who) { return callTool(s, tn, a, who); });
+#else
+  agent::tools::connectorsdev::addServer(reg, std::string(slug.c_str()), described(slug, tools));   // E2-P-CONN1
+#endif
 }
 
 }  // namespace
@@ -1183,17 +1240,20 @@ void sync(ToolRegistry& reg) {
   commitDiscovery(reg, pick, o);                   // phase 3 (Lock)
 }
 
+// Names of device-dialed servers that are enabled but NOT approved (pending).
+std::vector<std::string> pendingServers() {
+  std::vector<std::string> pending;
+  std::vector<nimbus::orch::ConnectorInfo> cs;
+  nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), cs, kMaxConnectors, nullptr);
+  for (const auto& c : cs)
+    if (c.kind == "mcp" && c.enabled && c.deviceDialed && !c.approved && !c.url.empty())
+      pending.push_back(c.name);
+  return pending;
+}
+
 std::string catalogSection() {
   std::vector<Desired> want = desiredServers();
-  // Names of device-dialed servers that are enabled but NOT approved (pending).
-  std::vector<std::string> pending;
-  {
-    std::vector<nimbus::orch::ConnectorInfo> cs;
-    nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), cs, kMaxConnectors, nullptr);
-    for (const auto& c : cs)
-      if (c.kind == "mcp" && c.enabled && c.deviceDialed && !c.approved && !c.url.empty())
-        pending.push_back(c.name);
-  }
+  const std::vector<std::string> pending = pendingServers();
   if (want.empty() && pending.empty()) return "";
 
   std::string out = "\n[DEVICE MCP SERVERS]\n"
@@ -1729,9 +1789,11 @@ bool spawnStepWorker() {
 }  // namespace
 
 void pump() {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
   // This is the connectors subsystem's one main-loop hook, so it also runs the slow
-  // Mistral workspace re-check (a timestamp compare on most passes).
+  // Mistral workspace re-check (a timestamp compare on most passes). Engine 1 only.
   pumpWorkspaceRecheck();
+#endif
   // A step worker owns the flow: requests wait in their slots until it is done.
   if (s_runner.busy()) return;
   // Drain the cross-task requests first (cheap, always).

@@ -24,7 +24,8 @@ import uuid
 
 import pytest
 
-from webrig import ip_tok_or_skip, make_session, require_orchestrator
+from e2_kit import post_past_busy, write_file_call
+from webrig import chat_turn, ip_tok_or_skip, make_session, require_orchestrator
 
 pytestmark = [pytest.mark.hil, pytest.mark.net]
 
@@ -32,6 +33,8 @@ CHAT = "920001"
 
 # The shared header-authed session for this tier, built by the ``rig`` fixture.
 _S = None
+# The image's engine ("1" or "2"), set by the ``rig`` fixture.
+_ENGINE = "1"
 
 
 def _u(rig, path):
@@ -42,7 +45,7 @@ def _u(rig, path):
 
 
 def _fault(rig, cap, on):
-    r = _S.post(_u(rig, "/api/fault"), data={"cap": cap, "on": "1" if on else "0"}, timeout=10)
+    r = post_past_busy(_S.post, _u(rig, "/api/fault"), {"cap": cap, "on": "1" if on else "0"}, timeout=10)
     assert r.status_code == 200, f"fault {cap}={on}: {r.status_code} {r.text}"
 
 
@@ -54,14 +57,29 @@ def _call(rig, chat, tool, args=None):
     body = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args or {}}}
     )
-    r = _S.post(_u(rig, "/api/test/astool"), data={"chat": chat, "body": body}, timeout=25)
+    r = post_past_busy(_S.post, _u(rig, "/api/test/astool"), {"chat": chat, "body": body}, timeout=25)
+    assert r.status_code == 200, r.text
+    return json.dumps(r.json())
+
+
+def _save_file(rig, chat, project, name, text):
+    """Write one file as `chat`; the JSON-RPC answer as text. Engine 1: artifact.save. Engine 2 (lane E2-Z67b):
+    write_file (src/agent/file_tools_device.cpp:43) through the same /api/test/astool seam (engine-2 branch
+    src/net/webui.cpp:4291-4301); with no card it answers "no file store (no card)" (lib/core/src/orch_file_tools.cpp
+    kNoCard)."""
+    if _ENGINE != "2":
+        return _call(rig, chat, "artifact.save", {"project": project, "name": name, "text": text})
+    r = post_past_busy(
+        _S.post, _u(rig, "/api/test/astool"), {"chat": chat, "body": write_file_call(project, name, text)}, timeout=25
+    )
     assert r.status_code == 200, r.text
     return json.dumps(r.json())
 
 
 @pytest.fixture(scope="module")
-def rig():
-    global _S
+def rig(engine):
+    global _S, _ENGINE
+    _ENGINE = engine
     ip, tok = ip_tok_or_skip("L20")
     _S = make_session(tok)
     handle = (ip, tok)
@@ -121,7 +139,7 @@ def test_the_device_keeps_serving_with_no_card(sd_lost):
 
 def test_files_are_refused_clearly_rather_than_half_accepted(sd_lost, tenant):
     """The owner's rule: no card, no file - and say so."""
-    out = _call(sd_lost, CHAT, "artifact.save", {"project": "l20", "name": "x.txt", "text": "should not land"})
+    out = _save_file(sd_lost, CHAT, "l20", "x.txt", "should not land")
     assert "isError" in out and "true" in out.lower(), f"a file was accepted with no card to keep it on: {out}"
     # The refusal must be legible, not a bare code.
     assert any(w in out.lower() for w in ("sd", "card", "storage")), out
@@ -133,6 +151,14 @@ def test_files_are_refused_clearly_rather_than_half_accepted(sd_lost, tenant):
 
 def test_conversation_still_works_without_the_card(sd_lost, tenant):
     """Losing storage must not lose the ability to talk."""
+    if _ENGINE == "2":
+        # Lane E2-Z67b: engine 2 has no memory.episodic (orch_mcp_alias.cpp kNotOnEngine2) and holds a memory.write
+        # no person's message started (lib/core/src/orch_notes.cpp:523), so the talking itself is checked: a web
+        # turn with the card gone gets its answer (the chat runs held in memory: src/agent/orchestrator_plain.cpp:376
+        # and 1224, "e2: chat <c>: no storage, served" at 787). One short turn on the configured head.
+        reply = chat_turn(_S, sd_lost[0], "Reply with the single word ok.", timeout_s=150.0)
+        assert reply.strip(), "the web chat got no answer with the card gone"
+        return
     out = _call(sd_lost, CHAT, "memory.episodic", {"limit": 5})
     assert "isError" not in out or "true" not in out.lower(), out
     # And a memory write still lands somewhere (the RAM ring / capped store).
@@ -142,13 +168,26 @@ def test_conversation_still_works_without_the_card(sd_lost, tenant):
     )
 
 
-def test_roles_survive_a_missing_card(sd_lost, tenant):
+def test_roles_survive_a_missing_card(rig, tenant):
     """Tenancy lives on internal flash, NOT the card - losing the card must not
     silently drop everyone's role, which would either lock the owner out or open
-    the device up. Both are worse than the missing card."""
-    tenants = _S.get(_u(sd_lost, "/api/tenant"), timeout=15).json()
-    assert tenants.get("admins", 0) >= 1, "no admin while the card is gone"
-    roles = {t["id"]: t["role"] for t in tenants.get("tenants", [])}
+    the device up. Both are worse than the missing card.
+
+    Lane E2-Z67b: the table is read before the fault and compared with the table
+    during it. The old leg asked for at least one admin row, which a board whose
+    owner is only the web page (no Telegram owner, so no admin row: run A read
+    admins 0 with the card in as well) can never give; the table lives on LittleFS
+    (/data/tenants.txt, src/agent/orch_persist.cpp:37) on both engines
+    (src/agent/orchestrator_common.cpp:311 and 370; v5.2.0 src/agent/orchestrator.cpp:2630)."""
+    before = _S.get(_u(rig, "/api/tenant"), timeout=15).json()
+    _fault(rig, "sd", True)
+    try:
+        during = _S.get(_u(rig, "/api/tenant"), timeout=15).json()
+    finally:
+        _fault(rig, "all", False)
+    assert during.get("admins") == before.get("admins"), f"the admins changed with the card gone: {before} -> {during}"
+    roles = {t["id"]: t["role"] for t in during.get("tenants", [])}
+    assert roles == {t["id"]: t["role"] for t in before.get("tenants", [])}, "a role changed with the card gone"
     assert roles.get(CHAT) == "user", "a tenant's role vanished with the card"
 
 
@@ -176,7 +215,7 @@ def test_recovery_restores_the_card_and_the_files(rig, tenant):
     """Promote back: what was written before the fault is still there."""
     name = f"pre-{uuid.uuid4().hex[:8]}.txt"
     marker = f"L20-{uuid.uuid4().hex[:8]}"
-    before = _call(rig, CHAT, "artifact.save", {"project": "l20", "name": name, "text": f"kept {marker}"})
+    before = _save_file(rig, CHAT, "l20", name, f"kept {marker}")
     if "isError" in before and "true" in before.lower():
         pytest.skip("no SD card on this board - nothing to lose or recover")
     try:

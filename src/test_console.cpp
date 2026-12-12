@@ -29,11 +29,13 @@
 #include "agent/safety_activity_store.h"  // SAFETY? - activity log + allowlist summary (CUM-215)
 #include "nimbus_board_flip.h"    // per-board display-flip base (CUM-189)
 #include "version.h"
+#include <mbedtls/base64.h>
 #include "agent/memory_subsystem.h"    // STATUS - storage tier + vector stats
 #include "sys/agent_log.h"           // alogf - MEDIATEST result to /api/log
 #include "agent/adapters/audio_tts.h"  // SPKSAY - TTS + speaker test
 #include "agent/adapters/audio_stt.h"  // MICREC - mic + STT test
 #include "nimbus/fault.h"              // FAULT - resilience capability injection
+#include "nimbus/sys/card_latch.h"     // FAULT sd stall, CARD? - the card fault latch (E2-Z10)
 #include "sfx/sound_fx.h"              // SFX - play a sound clip by slug
 #include "sfx/music.h"                 // PLAY - music player drill (CUM-40); SPKSAY MP3 play
 #include "nimbus/tts_catalog.h"        // SPKSAY - provider -> speaker format routing
@@ -43,10 +45,15 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>             // TASKS? - task stack high-water map (CUM-448)
 #include "sfx/sfx_sync.h"              // sfxsync - sync status in STATUS
+#include "nimbus/power/power_monitor.h" // BATTPIN? - the held-fraction verdict (lane E2-Z69)
 #include "nimbus/power/power_policy.h" // SLEEPMV range/default derived per cell count (CUM-372)
 #include "nimbus/action_feedback.h"   // FEEDBACK? - outcome->cue mapping for ACTFB (CUM-309)
 #include <LittleFS.h>
 #include <esp_task_wdt.h>
+#include <driver/gpio.h>              // BATTPIN? - the battery pin with each pull (lane E2-Z69)
+#include <driver/rtc_io.h>
+#include <soc/io_mux_reg.h>
+#include <soc/rtc_io_reg.h>
 #include <solide/audio.h>
 #include <solide/leds.h>               // LEDSTATE - physical ring-layer diagnostic
 
@@ -59,11 +66,17 @@
 #include <esp_sntp.h>                  // CLOCK - the SNTP sync callback that holds the skew
 #include "nimbus/clock_skew.h"         // CLOCK - parse, cap, next local HH:MM (host-tested)
 #include <nvs.h>                       // NVSFILL - raw scratch-namespace writes (bypass the reserve)
+#include "sys/card_recovery_spi.h"   // E2-Z57: FAULT sd wedge, CARD? recovery counters
+#include "sys/card_diag.h"           // E2-Z57: CARDRING?, CARDRAW, CARDFS?, CARDINIT, CARDSPIRESET, RTCCLEAR
 #include "nimbus/tg_updates.h"         // TGINJECT - parse a raw getUpdates page (host-tested)
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: HISTV2, TOOLS?, AIDREAD (tools/engine/guard_files.txt)
 #include "nimbus/harness/turn_inbox.h"  // HISTV2 - the turn-structured history switch
+#endif
 #include "nimbus/harness/output_caps.h"  // CAPTEST - the first-attempt cap (test builds)
 #include "nimbus/harness/providers.h"    // PROVFAULT, BUDGET - the canned answer, the budget pin (test builds)
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
 #include "nimbus/harness/compose.h"      // TOOLS? - loopToolHidden / loopToolName, as the head advertises
+#endif
 #include "agent/spend_ceiling_store.h"   // SPENDSET - seed the monthly spend ceiling's count
 #include <solide/selftest.h>
 #include "hw/selftest.h"               // SELFTEST - firmware health-check engine
@@ -73,13 +86,20 @@
 #include <solide/storage.h>            // activeFs(): the mounted card (SD_MMC on Freenove)
 #include <mbedtls/sha256.h>            // FSPUT/FSTAT - hash the on-card bytes as we write/read
 #include "nimbus/util/b64_decode.h"    // portable streaming base64 decoder (host-tested)
+#include "sys/heap_watch.h"           // ALLOCBT? (lane E2-Z22)
 #include "nimbus/test_ballast.h"       // FAULT sram_ballast - multi-block ballast (host-tested)
 #include "agent/adapters/image_vision.h"  // VISIONCHECK - one caption request through the park (L19-8)
 #include "agent/model_refresh.h"   // MODELS? / MODELS passive - the model list refresh (R5)
 #include "nimbus/orch/provider_slots.h"
 #include "nimbus/orch/provider_park.h"   // PARK? / PARK clear - the one per-provider park (L19-8)
 #include "agent/transport_tls.h"          // LINKX - the device's one provider transport (lane RB-M2)
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
 #include "nimbus/orch/file_aids_e1.h"     // AIDREAD: the query, as files.read reads it
+#endif
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "agent/migrate_device.h"        // TXASIDE - a chat's engine-2 transcript set aside (E2-MIG bench)
+#include "agent/tx_store_device.h"       // E2STATE? - the flash tier's figures (E2-Z17 B4)
+#endif
 #include "agent/files_subsystem.h"       // CARDTIME replace - the file store's whole-file replace; CUTARM
 #include "nimbus/orch/psram_alloc.h"     // ALLOCREFUSE - the working allocator hooks
 #include "sys/link_time.h"               // LINKX phase marks, LOGMS serial stamps (lane RB-M2)
@@ -95,6 +115,11 @@ volatile bool linkTimeLogMs = false;
 
 namespace nimbus::tc {
 namespace {
+
+// E2-Z63: FAULT sd on boot (RTC memory keeps it across a restart, a power cut does not).
+constexpr uint32_t kSdHeldBootMagic = 0x53444842u;   // "SDHB"
+RTC_NOINIT_ATTR uint32_t s_sdHeldBoot;
+void setSdHeldAtBoot(bool on) { s_sdHeldBoot = on ? kSdHeldBootMagic : 0; }
 
 Hooks    s_h;                 // captured by begin()
 String   s_line;             // command-line accumulator (also the frame-tee prefix buffer)
@@ -261,6 +286,175 @@ void fsputPump() {
     });
   }
   if (s_fsWritten >= s_fsTarget) fsputFinish();
+}
+
+// Lane E2-Z73: the earlier engine's day-streams as the card gives them back. EPISCAN [name]: each file of
+// /mem/episodic (or one) read in 4 KB windows, every window that fails printed with its span and time, then the
+// file's readable bytes and whole lines; EPIDUMP <name> <off> <len>: those bytes in base64 (3 KB a line) so the host
+// can rebuild the readable parts. Test builds only; the watchdog is fed between windows (this runs on the loop).
+// No static buffer: one heap window per call.
+// The output of the long scans goes to /z73walk.txt (EPIOUT prints it): lines printed while a long loop op ran were
+// lost on this bench's console.
+void epiAddf(std::string& o, const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  va_list ap2;
+  va_copy(ap2, ap);
+  const int n = vsnprintf(nullptr, 0, fmt, ap);
+  va_end(ap);
+  if (n > 0) {
+    const size_t at = o.size();
+    o.resize(at + size_t(n) + 1);
+    vsnprintf(&o[at], size_t(n) + 1, fmt, ap2);
+    o.resize(at + size_t(n));
+  }
+  va_end(ap2);
+}
+void epiSave(const char* what, const std::string& out) {
+  {
+    agent::memory::LoopLock lk(5000);   // the loop's timed take (test_loop_guard)
+    File f = lk ? agent::memory::dataFs().open("/z73walk.txt", FILE_WRITE) : File();
+    if (f) { f.write((const uint8_t*)out.data(), out.size()); f.close(); }
+  }
+  Serial.printf("%s saved %u B\n", what, unsigned(out.size()));
+}
+void epiScanFile(fs::FS& fs, const String& name, std::string& out) {
+  File f = fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ);
+  if (!f) { Serial.printf("EPISCAN %s open failed\n", name.c_str()); return; }
+  const size_t size = f.size();
+  f.close();
+  std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[4096]);
+  if (!buf) { Serial.println("EPISCAN no memory"); return; }
+  size_t good = 0, bad = 0, lines = 0;
+  for (size_t off = 0; off < size; off += 4096) {
+    esp_task_wdt_reset();
+    const size_t want = std::min<size_t>(4096, size - off);
+    const uint32_t t0 = millis();
+    int n = -1;
+    {
+      agent::memory::LoopLock lk(5000);
+      File g = lk ? fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ) : File();
+      if (g && g.seek(off)) n = g.read(buf.get(), want);
+      if (g) g.close();
+    }
+    if (n != int(want)) {
+      bad += want;
+      epiAddf(out, "EPISCAN %s bad=%u-%u got=%d ms=%lu\n", name.c_str(), unsigned(off), unsigned(off + want), n,
+                    (unsigned long)(millis() - t0));
+      continue;
+    }
+    good += want;
+    for (size_t i = 0; i < want; i++) lines += buf[i] == '\n';
+    if ((off / 4096) % 64 == 0) epiAddf(out, "EPISCAN %s at=%u\n", name.c_str(), unsigned(off));
+  }
+  epiAddf(out, "EPISCAN %s size=%u readable=%u unreadable=%u lines=%u\n", name.c_str(), unsigned(size),
+                unsigned(good), unsigned(bad), unsigned(lines));
+}
+void epiScan(String arg) {
+  arg.trim();
+  fs::FS& fs = agent::memory::dataFs();
+  if (arg.length()) { std::string out; epiScanFile(fs, arg, out); return epiSave("EPISCAN", out); }
+  std::string out;
+  File d = fs.open("/mem/episodic");
+  if (!d || !d.isDirectory()) { Serial.println("EPISCAN no folder"); return; }
+  for (File e = d.openNextFile(); e; e = d.openNextFile()) {   // the listing only; EPISCAN <name> scans one
+    esp_task_wdt_reset();
+    epiAddf(out, "EPISCAN file %s size=%u dir=%d\n", e.name(), unsigned(e.size()), int(e.isDirectory()));
+    e.close();
+  }
+  d.close();
+  epiAddf(out, "EPISCAN end\n");
+  epiSave("EPISCAN", out);
+}
+// EPIWALK <session> [cursor]: the earlier engine's rows walked forward as the search's row source asks for them
+// (cold, after a cursor, 40 a page): per page the rows, the first and last id, the next cursor, newerExists,
+// cursorStale and the unreadable span the store named. Test builds only; the lock is held per page only.
+void epiWalk(String arg) {
+  arg.trim();
+  const int sp = arg.indexOf(' ');
+  const std::string sid = (sp < 0 ? arg : arg.substring(0, sp)).c_str();
+  std::string cursor = sp < 0 ? "m00000000" : arg.substring(sp + 1).c_str();
+  std::string out;   // written to /z73walk.txt at the end (EPIOUT prints it): the console stays quiet meanwhile
+  char line[400];
+  const uint32_t start = millis();
+  for (int page = 0; page < 400; ++page) {
+    esp_task_wdt_reset();
+    nimbus::orch::MsgQuery q;
+    q.sessionId = sid;
+    q.coldScan = true;
+    q.after = cursor;
+    q.limit = 40;
+    nimbus::orch::EpiQueryInfo info;
+    std::vector<nimbus::orch::EpisodicMessage> rows;
+    const uint32_t t0 = millis();
+    {
+      agent::memory::LoopLock lk(5000);
+      if (lk) rows = agent::memory::episodic().query(q, &info);
+    }
+    snprintf(line, sizeof line,
+             "EPIWALK p=%d after=%s rows=%u first=%s last=%s next=%s newer=%d stale=%d unreadable=%s ms=%lu\n", page,
+             cursor.c_str(), unsigned(rows.size()), rows.empty() ? "-" : rows.front().id.c_str(),
+             rows.empty() ? "-" : rows.back().id.c_str(), info.nextAfter.c_str(), int(info.newerExists),
+             int(info.cursorStale), info.unreadable.empty() ? "-" : info.unreadable.c_str(),
+             (unsigned long)(millis() - t0));
+    out += line;
+    if (!info.newerExists) break;
+    const std::string next = info.nextAfter.empty() ? (rows.empty() ? std::string() : rows.back().id) : info.nextAfter;
+    if (next.empty() || next == cursor) break;
+    cursor = next;
+    vTaskDelay(1);
+  }
+  snprintf(line, sizeof line, "EPIWALK end ms=%lu\n", (unsigned long)(millis() - start));
+  out += line;
+  {
+    agent::memory::LoopLock lk(5000);   // the loop's timed take (test_loop_guard)
+    File f = lk ? agent::memory::dataFs().open("/z73walk.txt", FILE_WRITE) : File();
+    if (f) { f.write((const uint8_t*)out.data(), out.size()); f.close(); }
+  }
+  Serial.printf("EPIWALK saved %u B\n", unsigned(out.size()));
+}
+
+// EPIOUT: the last EPIWALK's lines (test builds only).
+void epiOut() {
+  std::string text;
+  {
+    agent::memory::LoopLock lk(5000);
+    File f = lk ? agent::memory::dataFs().open("/z73walk.txt", FILE_READ) : File();
+    if (f) { while (f.available()) text += char(f.read()); f.close(); }
+  }
+  Serial.print(text.c_str());
+  Serial.println("EPIOUT end");
+}
+
+void epiDump(String arg) {
+  arg.trim();
+  const int a = arg.indexOf(' '), b = arg.indexOf(' ', a + 1);
+  if (a < 0 || b < 0) { Serial.println("EPIDUMP usage: EPIDUMP <name> <off> <len>"); return; }
+  const String name = arg.substring(0, a);
+  size_t off = strtoul(arg.substring(a + 1, b).c_str(), nullptr, 0);
+  const size_t end = off + strtoul(arg.substring(b + 1).c_str(), nullptr, 0);
+  std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[3072]);
+  std::unique_ptr<unsigned char[]> b64(new (std::nothrow) unsigned char[4200]);
+  if (!buf || !b64) { Serial.println("EPIDUMP no memory"); return; }
+  fs::FS& fs = agent::memory::dataFs();
+  std::string out;
+  for (; off < end; off += 3072) {
+    esp_task_wdt_reset();
+    const size_t want = std::min<size_t>(3072, end - off);
+    int n = -1;
+    {
+      agent::memory::LoopLock lk(5000);
+      File g = lk ? fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ) : File();
+      if (g && g.seek(off)) n = g.read(buf.get(), want);
+      if (g) g.close();
+    }
+    if (n <= 0) { epiAddf(out, "EPIDUMP %u fail\n", unsigned(off)); continue; }
+    size_t olen = 0;
+    mbedtls_base64_encode(b64.get(), 4200, &olen, buf.get(), size_t(n));
+    epiAddf(out, "EPIDUMP %u %.*s\n", unsigned(off), int(olen), (const char*)b64.get());
+  }
+  epiAddf(out, "EPIDUMP end\n");
+  epiSave("EPIDUMP", out);
 }
 
 void fstat(String path) {
@@ -437,6 +631,7 @@ void budgetTest(String arg) {
   reply(String("BUDGET ") + n);
 }
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
 // AIDREAD <project> <name> <column> <from> <to> <sum>: files.read's CSV form run the way the tool
 // runs it (files::tableReadNow: the scan takes the card lock per 4 KB read, never across it);
 // prints the reply's tail line and the longest hold of one read (RB-REC4's bench row: under
@@ -502,6 +697,7 @@ void toolsManifest() {
   Serial.print("TOOLS END\n");
   Serial.flush();
 }
+#endif
 
 // CAPTEST <tokens> | CAPTEST 0: cap the first attempt of every provider request, so a
 // live turn is cut on demand and the retry-with-headroom path runs; 0 ends the cap.
@@ -594,6 +790,167 @@ void imgMode(String arg) {
 // kind, HTTP status, closed seams, seconds to the re-check, pause causes), or end every
 // park and latch and save the file without them (pauses stay), so a bench leg leaves
 // no closed provider behind for the next one.
+// HEAPWALK? (lane E2-Z22): the internal heap's used blocks by size, how many hold a file path (by content:
+// "/mem", "/data", "/log", "/littlefs", "/sd", never any other content, which may be a key), up to ten sample
+// paths, and the twelve largest used blocks. The walker runs with the heap locked: it only fills static tables.
+namespace heapwalk {
+constexpr int kBuckets = 12;   // <=16, 32, 64, 128, 256, 512, 1K, 2K, 4K, 8K, 16K, more
+struct Tally { uint32_t n[kBuckets] = {0}, bytes[kBuckets] = {0}; uint32_t pathN = 0, pathBytes = 0;
+               uint32_t usedN = 0, usedBytes = 0, freeN = 0, freeBytes = 0;
+               char sample[10][48] = {{0}}; uint32_t sampleSize[10] = {0}; int samples = 0;
+               uint32_t bigSize[12] = {0}; uintptr_t bigPtr[12] = {0}; bool bigPath[12] = {false};
+               char text[48][64] = {{0}}; uint32_t textSize[48] = {0}; int texts = 0; uint32_t textN = 0; };
+Tally* s_t = nullptr;   // PSRAM, taken at the first walk (no internal .bss for a test verb)
+int bucketOf(size_t n) { int b = 0; size_t lim = 16; while (b < kBuckets - 1 && n > lim) { ++b; lim <<= 1; } return b; }
+const char* pathIn(const uint8_t* p, size_t n) {
+  static const char* kRoots[] = {"/mem/", "/data", "/log/", "/littlefs", "/sd/"};
+  const size_t lim = n < 64 ? n : 64;
+  for (size_t i = 0; i + 4 < lim; ++i) {
+    if (p[i] != '/') continue;
+    for (const char* r : kRoots) {
+      const size_t rl = strlen(r);
+      if (i + rl <= lim && memcmp(p + i, r, rl) == 0) return reinterpret_cast<const char*>(p + i);
+    }
+  }
+  return nullptr;
+}
+// A small block that reads as text (24 or more printable bytes in a row from its start, after an optional
+// 4 B length): counted, and up to 48 kept with every run of 16 or more letters or digits replaced by "#",
+// so no key or token can be printed.
+size_t printableRun(const uint8_t* p, size_t n, size_t start) {
+  size_t run = 0;
+  while (start + run < n && p[start + run] >= 0x20 && p[start + run] < 0x7f) ++run;
+  return run;
+}
+bool wordChar(char c) { return isalnum((unsigned char)c) || c == '_' || c == '-'; }
+// Copies `run` bytes into `out` (63 B), every run of 16 or more word characters cut to one "#".
+void redactInto(char* out, const uint8_t* p, size_t run) {
+  int o = 0, word = 0;
+  for (size_t i = 0; i < run && o < 62; ++i) {
+    const char c = (char)p[i];
+    word = wordChar(c) ? word + 1 : 0;
+    if (word == 16) { o -= 15; out[o++] = '#'; continue; }
+    if (word < 16) out[o++] = c;
+  }
+  out[o] = 0;
+}
+void noteText(Tally& t, const uint8_t* p, size_t n) {
+  for (size_t start : {(size_t)0, (size_t)4, (size_t)8}) {
+    const size_t run = printableRun(p, n, start);
+    if (run < 24) continue;
+    t.textN++;
+    if (t.texts < 48) {
+      redactInto(t.text[t.texts], p + start, run);
+      t.textSize[t.texts++] = (uint32_t)n;
+    }
+    return;
+  }
+}
+bool walkCb(walker_heap_into_t, walker_block_info_t b, void*) {
+  Tally& t = *s_t;
+  if (!b.used) { t.freeN++; t.freeBytes += b.size; return true; }
+  t.usedN++; t.usedBytes += b.size;
+  const int k = bucketOf(b.size);
+  t.n[k]++; t.bytes[k] += b.size;
+  const char* path = pathIn(static_cast<const uint8_t*>(b.ptr), b.size);
+  if (path) {
+    t.pathN++; t.pathBytes += b.size;
+    if (t.samples < 10) {
+      int j = 0;
+      const char* end = static_cast<const char*>(b.ptr) + b.size;
+      for (; j < 47 && path + j < end && path[j] >= 0x20 && path[j] < 0x7f; ++j) t.sample[t.samples][j] = path[j];
+      t.sample[t.samples][j] = 0;
+      t.sampleSize[t.samples++] = b.size;
+    }
+  }
+  if (!path && b.size >= 24 && b.size <= 128) noteText(t, static_cast<const uint8_t*>(b.ptr), b.size);
+  for (int i = 0; i < 12; ++i) {
+    if (b.size > t.bigSize[i]) {
+      for (int m = 11; m > i; --m) { t.bigSize[m] = t.bigSize[m - 1]; t.bigPtr[m] = t.bigPtr[m - 1]; t.bigPath[m] = t.bigPath[m - 1]; }
+      t.bigSize[i] = b.size; t.bigPtr[i] = (uintptr_t)b.ptr; t.bigPath[i] = path != nullptr;
+      break;
+    }
+  }
+  return true;
+}
+void run() {
+  if (!s_t) s_t = static_cast<Tally*>(heap_caps_malloc(sizeof(Tally), MALLOC_CAP_SPIRAM));
+  if (!s_t) { Serial.printf("HEAPWALK? no PSRAM\n"); return; }
+  *s_t = Tally();
+  heap_caps_walk(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, walkCb, nullptr);
+  const Tally& t = *s_t;
+  Serial.printf("HEAPWALK used=%u/%uB free=%u/%uB pathBlocks=%u/%uB\n", (unsigned)t.usedN, (unsigned)t.usedBytes,
+                (unsigned)t.freeN, (unsigned)t.freeBytes, (unsigned)t.pathN, (unsigned)t.pathBytes);
+  Serial.printf("HEAPWALK buckets(n:bytes) ");
+  size_t lim = 16;
+  for (int k = 0; k < kBuckets; ++k, lim <<= 1) Serial.printf("<=%u:%u:%u ", (unsigned)lim, (unsigned)t.n[k], (unsigned)t.bytes[k]);
+  Serial.printf("\n");
+  for (int i = 0; i < t.samples; ++i) Serial.printf("HEAPWALK path %u B %s\n", (unsigned)t.sampleSize[i], t.sample[i]);
+  Serial.printf("HEAPWALK textBlocks=%u (<=128 B)\n", (unsigned)t.textN);
+  for (int i = 0; i < t.texts; ++i) Serial.printf("HEAPWALK text %u B %s\n", (unsigned)t.textSize[i], t.text[i]);
+  for (int i = 0; i < 12 && t.bigSize[i]; ++i)
+    Serial.printf("HEAPWALK big %u B at 0x%08x%s\n", (unsigned)t.bigSize[i], (unsigned)t.bigPtr[i], t.bigPath[i] ? " path" : "");
+  Serial.printf("HEAPWALK? done\n");
+  Serial.flush();
+}
+}  // namespace heapwalk
+
+// BATTPIN? [n] [pin] (lane E2-Z69): the battery sense pin read n times (default 20) in each pull configuration, with
+// the pad's pull bits read back while the pull is set: plain, the digital pull-down, the RTC pad's pull-down, both,
+// both after a re-configuration of the ADC channel, the digital pull-up; min/avg/max mV each; then the firmware's
+// held-fraction verdict (power::senseLineDivided). No static buffer.
+void battPinRun(int pin, int n, const char* name, int mode) {
+  const gpio_num_t g = gpio_num_t(pin);
+  if (mode == 1 || mode == 3 || mode == 4) gpio_pulldown_en(g);
+  if (mode == 2 || mode == 3 || mode == 4) rtc_gpio_pulldown_en(g);
+  if (mode == 4) analogSetPinAttenuation(pin, ADC_11db);   // the core re-configures the channel
+  if (mode == 5) gpio_pullup_en(g);
+  delayMicroseconds(100);
+  const uint32_t mux = REG_READ(IO_MUX_GPIO0_REG + 4 * pin);   // the S3's IO_MUX registers are 4 B apart
+  uint32_t mn = 0xFFFFFFFF, mx = 0, acc = 0;
+  for (int i = 0; i < n; i++) {
+    const uint32_t v = analogReadMilliVolts(pin);
+    acc += v;
+    mn = v < mn ? v : mn;
+    mx = v > mx ? v : mx;
+  }
+  gpio_pulldown_dis(g);
+  rtc_gpio_pulldown_dis(g);
+  gpio_pullup_dis(g);
+  Serial.printf("BATTPIN %s n=%d min=%lu avg=%lu max=%lu iomux_pd=%d iomux_pu=%d\n", name, n, (unsigned long)mn,
+                (unsigned long)(acc / n), (unsigned long)mx, int((mux & FUN_PD) != 0), int((mux & FUN_PU) != 0));
+}
+
+uint32_t battPinAvg(int pin, int n, bool pulledDown) {
+  if (pulledDown) gpio_pulldown_en(gpio_num_t(pin));
+  delayMicroseconds(100);
+  uint32_t acc = 0;
+  for (int i = 0; i < n; i++) acc += analogReadMilliVolts(pin);
+  if (pulledDown) gpio_pulldown_dis(gpio_num_t(pin));
+  return acc / uint32_t(n);
+}
+
+void battPinProbe(String arg) {
+  arg.trim();
+  const int sp = arg.indexOf(' ');
+  int n = arg.length() ? (sp < 0 ? arg : arg.substring(0, sp)).toInt() : 20;
+  const int pin = sp > 0 ? arg.substring(sp + 1).toInt() : 4;
+  n = n < 1 ? 1 : (n > 200 ? 200 : n);
+  const uint32_t open = battPinAvg(pin, n, false), held = battPinAvg(pin, n, true);
+  const uint32_t after = battPinAvg(pin, n, false);   // the open level after, as the probe brackets it
+  const uint32_t rt = agent::store::battRtop(), rb = agent::store::battRbot();
+  Serial.printf("BATTPIN verdict open=%lu held=%lu after=%lu permille=%lu min_permille=%lu divided=%d\n",
+                (unsigned long)open, (unsigned long)held, (unsigned long)after,
+                (unsigned long)(open ? held * 1000u / open : 0),
+                (unsigned long)nimbus::power::heldFractionMinPermille(rt, rb),
+                int(nimbus::power::senseLineDivided(open, held, after, rt, rb)));
+  const char* const names[] = {"plain", "gpio_pd", "rtc_pd", "both_pd", "both_pd_reconfig", "gpio_pu"};
+  for (int m = 0; m < 6; m++) battPinRun(pin, n, names[m], m);
+  battPinRun(pin, n, "plain_after", 0);
+  Serial.printf("BATTPIN? done pin=%d\n", pin);
+  Serial.flush();
+}
+
 void parkTest(String arg) {
   arg.trim();
   const uint32_t now = (uint32_t)millis();
@@ -1222,6 +1579,10 @@ void dispatch(String line) {
   if (line.length() == 0) return;
   if (line.startsWith("FSPUT ")) { fsputBegin(line.substring(6)); return; }
   if (line.startsWith("FSTAT ")) { fstat(line.substring(6)); return; }
+  if (line == "EPISCAN" || line.startsWith("EPISCAN ")) { epiScan(line.substring(7)); return; }   // lane E2-Z73
+  if (line.startsWith("EPIDUMP ")) { epiDump(line.substring(8)); return; }
+  if (line.startsWith("EPIWALK ")) { epiWalk(line.substring(8)); return; }
+  if (line == "EPIOUT") { epiOut(); return; }
 
   if (line == "PING") {
     reply("PONG");                                       // F13 liveness / reconnect probe
@@ -1358,6 +1719,38 @@ void dispatch(String line) {
     //   FAULT embed_fail <on|off>  an embedding-only outage (lane P wires it).
     //   FAULT scratch_fail <on|off>  the scratchpad file write fails.
     String rest = line.substring(6); rest.trim();
+    // E2-Z10: FAULT sd stall - every card call blocks kStallMs (1.5 s) and then fails, at
+    // the one gate both engines' card calls pass (the bench incident; the latch closes
+    // after three). FAULT sd on fails each call at once there too; off/clear end both.
+    // E2-Z57: FAULT sd wedge [boot] [ms]: after a write that returned OK every read fails (after ms, default 50)
+    // until the card recovery's hand init (SPI-card images); "boot" keeps it across a restart. FAULT sd off ends it.
+    if (rest.startsWith("sd wedge")) {
+#if defined(NIMBUS_CARD_RECOVERY)
+      String a = rest.substring(8); a.trim();
+      const bool boot = a.startsWith("boot");
+      if (boot) { a = a.substring(4); a.trim(); }
+      nimbus::cardrec::setWedge(true, boot, a.length() ? (uint32_t)a.toInt() : 50u);
+      Serial.printf("FAULT sd=wedge boot=%d card=%s\n", int(boot), nimbus::card::stateName());
+#else
+      Serial.println("FAULT sd wedge: no card recovery in this image (an SDMMC board)");
+#endif
+      Serial.flush();
+      return;
+    }
+    // E2-Z63: FAULT sd on boot: from the next boot on, the card is held before memory opens (the flash tier with the
+    // card present), until FAULT sd off or FAULT clear. This boot is not changed.
+    if (rest.startsWith("sd on boot")) {
+      setSdHeldAtBoot(true);
+      Serial.println("FAULT sd=on boot: the card is held from the next boot on");
+      Serial.flush();
+      return;
+    }
+    if (rest == "sd stall") {
+      nimbus::card::setInject(nimbus::card::Inject::Stall);
+      Serial.printf("FAULT sd=stall card=%s\n", nimbus::card::stateName());
+      Serial.flush();
+      return;
+    }
     if (rest.startsWith("sram_ballast")) {
       String a = rest.substring(12); a.trim();
       faultSramBallast((size_t)a.toInt());
@@ -1383,6 +1776,11 @@ void dispatch(String line) {
       // "FAULT embed_fail off" does, so the queue drains at once.
       const bool embedWas = nimbus::fault::active(nimbus::fault::EMBED_FAIL);
       nimbus::fault::clearAll();
+      nimbus::card::setInject(nimbus::card::Inject::Off);
+#if defined(NIMBUS_CARD_RECOVERY)
+      nimbus::cardrec::setWedge(false, false, 0);   // E2-Z61: and the wedge seam, its boot word included
+#endif
+      setSdHeldAtBoot(false);   // E2-Z63: and the card held from boot
       if (embedWas && s_h.embedFail) s_h.embedFail(false);
       faultSramBallast(0);   // release any ballast too
       s_ttsMuted = false;    // and the AUDIOINJECT speech mute
@@ -1405,7 +1803,14 @@ void dispatch(String line) {
       return;
     }
     nimbus::fault::set(c, on);
-    if (c == nimbus::fault::SD) agent::memory::applyConfig();   // re-apply degraded cap live
+    if (c == nimbus::fault::SD) {
+      nimbus::card::setInject(on ? nimbus::card::Inject::Fail : nimbus::card::Inject::Off);
+      if (!on) setSdHeldAtBoot(false);   // E2-Z63: FAULT sd off ends the card held from boot
+#if defined(NIMBUS_CARD_RECOVERY)
+      if (!on) nimbus::cardrec::setWedge(false, false, 0);   // E2-Z57: FAULT sd off ends the wedge seam too
+#endif
+      agent::memory::applyConfig();   // re-apply degraded cap live
+    }
     Serial.printf("FAULT %s=%d mask=0x%02x\n", nimbus::fault::name(c), int(on),
                   unsigned(nimbus::fault::mask()));
     Serial.flush();
@@ -1821,6 +2226,14 @@ void dispatch(String line) {
     Serial.flush();
     return;
   }
+  if (line == "HEAPWALK?") {   // lane E2-Z22: the internal heap's used blocks
+    heapwalk::run();
+    return;
+  }
+  if (line == "ALLOCBT?") {   // lane E2-Z22: the call stacks of the last large failed allocations
+    nimbus::heapwatch::printAllocBacktraces();
+    return;
+  }
   if (line == "HEAPINFO?" || line == "HEAPINFO") {
     // CUM-448 SRAM investigation: the per-capability heap picture the web /api/state
     // mem block only summarizes. One line per region class, then the free-block size
@@ -1946,6 +2359,22 @@ void dispatch(String line) {
     else if (a == "crash") { otaupd::simCrash(true); Serial.println("OTASIM crash-on-boot ARMED (while pending)"); }
     else if (a == "clear") { otaupd::simClear(); Serial.println("OTASIM cleared"); }
     else Serial.println("OTASIM arm <slot>|crash|clear");
+    return;
+  }
+  if (line.startsWith("CARD") && nimbus::carddiag::handle(line)) return;   // E2-Z57: the card's diagnostics
+  if (line == "RTCCLEAR" && nimbus::carddiag::handle(line)) return;
+  if (line == "CARD?") {
+    // E2-Z10: the card fault latch - state, consecutive failures, closures this boot.
+    const nimbus::card::CardLatch l = nimbus::card::snapshot();
+    const nimbus::cardrec::Counters rc = nimbus::cardrec::counters();   // E2-Z57: the card recovery
+    Serial.printf("CARD state=%s fails=%u closures=%u answered=%d inject=%u sdlost=%d havesd=%d rec=%s bus=%d "
+                  "inits=%lu retries=%lu initFails=%lu disarmed=%d\n",
+                  nimbus::card::stateName(), unsigned(l.fails()), unsigned(l.closures()),
+                  int(l.answered()), unsigned(nimbus::card::inject()), int(agent::memory::sdLost()),
+                  int(agent::memory::haveSd()), !rc.built ? "none" : rc.on ? "on" : "off", int(rc.bus),
+                  (unsigned long)rc.inits, (unsigned long)rc.retries, (unsigned long)rc.initFails,
+                  int(rc.disarmed));
+    Serial.flush();
     return;
   }
   if (line == "SDCHECK") {
@@ -2707,10 +3136,33 @@ void dispatch(String line) {
   }
   if (line.startsWith("LINKX ")) { linkTimeCmd(line.substring(6)); return; }
   if (line.startsWith("CARDTIME ")) { cardTimeCmd(line.substring(9)); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2STATE? (E2-Z17 B4: and the flash tier's bytes, cap and evictions) (E2-Z8, G64 leftover e): what engine 2 drives on the screen and the ring, in one line: the turn
+  // (its chat), the screen and posture, the ring's segments, and the last manual compaction.
+  if (line == "E2STATE?") {
+    int seg; bool single; bool dark; uint8_t bright;
+    ringSummary(seg, single, dark, bright);
+    Serial.printf("E2STATE turn=%d chat=%s screen=%d posture=%d seg=%d single=%d dark=%d %s %s\n",
+                  int(agent::orchestrator::turnInFlight()), agent::orchestrator::currentChat().c_str(),
+                  int(s_h.curScreen ? s_h.curScreen() : 0), int(s_h.posture ? s_h.posture() : 0), seg, int(single),
+                  int(dark), agent::txdev::tierLine().c_str(), agent::orchestrator::foldStatusText().c_str());
+    Serial.flush();
+    return;
+  }
+  // TXASIDE <chat>: the chat's /mem/tx folder renamed into /mem/tx-aside (kept whole), so the next
+  // boot of that chat is a first engine-2 start (E2-MIG bench: a unit an earlier test image ran on).
+  if (line.startsWith("TXASIDE ")) { Serial.println(agent::migratedev::setAside(line.substring(8).c_str()).c_str()); return; }
+#endif
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   if (line.startsWith("AIDREAD ")) { aidReadCmd(line.substring(8)); return; }
+#endif
   if (line == "LOGMS on" || line == "LOGMS off") {
     nimbus::linkTime::linkTimeLogMs = (line == "LOGMS on");
     Serial.printf("LOGMS %s now=%lu\n", nimbus::linkTime::linkTimeLogMs ? "on" : "off", (unsigned long)millis());
+    return;
+  }
+  if (line == "BATTPIN?" || line.startsWith("BATTPIN? ")) {   // lane E2-Z69: the battery pin with each pull
+    battPinProbe(line.length() > 8 ? line.substring(8) : String());
     return;
   }
   if (line == "CLOCK?" || line.startsWith("CLOCK ")) {
@@ -2735,10 +3187,12 @@ void dispatch(String line) {
     budgetTest(line.substring(7));
     return;
   }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   if (line == "TOOLS?") {
     toolsManifest();
     return;
   }
+#endif
   if (line.startsWith("PROVFAULT ")) {
     provFault(line.substring(10));
     return;
@@ -2884,6 +3338,7 @@ void dispatch(String line) {
   if (line == "TGGUARD?") { tgGuardStatus(); return; }
   if (line == "WEBGUARD?") { webGuardStatus(); return; }
   if (line == "MODELS?" || line == "MODELS passive") { modelsTest(line.substring(line.indexOf(' ') + 1)); return; }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   if (line == "HISTV2" || line.startsWith("HISTV2 ")) {
     // HISTV2 [0|1]: the turn-structured history switch (RAM only, on at boot).
     // 0 restores the previous window and capture byte for byte (the bench's
@@ -2895,6 +3350,7 @@ void dispatch(String line) {
     Serial.flush();
     return;
   }
+#endif
 
   if (line.startsWith("HISTADD ")) {
     // HISTADD <chat> <n> <text>: capture <n> owner rows of <text> in <chat>, as a
@@ -3039,6 +3495,7 @@ bool errorBadgePending(int& reasonOut) {
 
 void clearErrorBadge() { s_badge = false; }
 
+bool sdHeldAtBoot() { return s_sdHeldBoot == kSdHeldBootMagic; }
 bool ttsMuted() { return s_ttsMuted; }
 void setTtsMuted(bool on) { s_ttsMuted = on; }
 

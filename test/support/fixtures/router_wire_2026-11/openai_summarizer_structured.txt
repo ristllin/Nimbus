@@ -1,0 +1,135 @@
+recorded: suite E2-S-PROV tools/harness-lab r10 (14-summarizer_structured), read 2026-11-30
+status: 200
+expect: stop=end complete=true calls=0
+{
+  "access_programs": null,
+  "background": false,
+  "billing": {
+    "payer": "developer"
+  },
+  "completed_at": 1796074746,
+  "created_at": 1796074744,
+  "error": null,
+  "frequency_penalty": 0.0,
+  "id": "resp_scrubbed",
+  "image": {
+    "context_compression": "disabled"
+  },
+  "incomplete_details": null,
+  "input_transformations": [],
+  "instructions": "Summary so far: the owner plans three garden beds.\n\nA reply never starts with the time a message was sent.",
+  "max_output_tokens": 25000,
+  "max_tool_calls": null,
+  "model": "gpt-5.6-luna",
+  "moderation": null,
+  "object": "response",
+  "output": [
+    {
+      "content": [],
+      "encrypted_content": "gAAAAABrDez5ZUbVSLpFksO-mHBTUIYom3Z04q8QihB0KutjqnQLmuuqU5Z6B_Ywcnw_SH3uK3nzqpl97XD6KWZq8xGH67Zpx22XNhI4dLon22yzNrwQKkGgvXuBsWwND9r-IkUc_scRauQ22Y_sMC4HUkEZrA1Bv09lJIvMHDBGI-11NfRpplJJUbL44n0XvbLM0wAOHzuHW9SFZ1eskUD3z9R0yKBEJ1Yq0yQWREG1-0guhToZ-fjLyNmgSl6sxgXQ8GsxjVL7b2UzCGvo88EEg49m7h9q-unZyyBZHLsusrVAqKMQHLcog_jYz_QGaPO_mrezkqeW6MDLhFTn1N5Hg-xjiT96pNCBnIqHt6yIKJkA86zpsbODykcFARIXMJGgrbF-dmt40d880f1D78AcwWElu9UNKUNQ2LcW8usMbAHEKH6MHz-evARqx4RKJuaPDWfrQf38I14ENzlX9bg7_SmGO6ErsRovRVJEgKyPsms7T8YqdvbukC1WlrYCYwJMPvMBsOBaJ0NuQPsUWBSFABR8uxZ2iWgJULUS1p7YIc3Y8atzSk7QTOmNfBQlaKcjIqH20VjEBTP_vNX040H5ZsENTaH3Nrf1ypquUniGMfHsj_zGhpgnQ-piFMnkKy4ZmNc8ugXO97FVb0yohchQa4_lNUSAOErVc4jLgMddzXWfn8nYzLMRyAroZWeWtxY2dQUT91dQiprT1p2uTCTVtg61yerkurb_LSgfnwY3VSNu4hp1fju9qtRa3wV64WpD5oZDdnYS_Wm9q4RrmuA0tfZ3O2j8a6cJkpD6-UZEy-83XT-RIKHfcYEdtHYfwi-Zj9ZG4tHi1YxVV0R7qSnQmUP4gS-NAvCT2_bKhKDlp41QrUqxTEL8sL5o-UbFvBftH5hbdOPJipDzPA8xRWP2J8-tvcss0wlZnYk3qxUX9fD_YBEzGsWY9UFzZ26JKE-R-JBv5kJZ7Ma0cvLm5V8El4Ajz9oJEBM6iroUgScvrfJ-bQZHPV7u4dCutdqsPVv__6Zc7el7aIhJgcKcLAR8JDQNbaYv2UCNjZweLtuNhXZ9xwHbYvr18DrQEV8qExxZgt6kUWVoQHx5E-81qFhqyfLjpw5sLDI7o_tzoPjsxDbttpJc77whkrjbR7-sWrnRRQTVL2JDpoUMUtXt6WfwU1X-GuOe3ip0bg4-grsitCnJ4tdSbp_1-T5OFue9Kv2_0nEfp4GzwFN2oStjdwD7pUWdowbeI4VK5JxIVGjHzBb4PIJHYYwvoj5bMBhfKKZnEEtEoSmJbBfuW6HkDFcEG3K5wuvfuPn8hG4m6_Q6yuHO9jeu-I0aAbEUnW3m1552XkCowvkk42Y7oH_Sg163-8CoI9m2-AZXjKvd9GuPW6HOEHT1BKGSoxMr_IafmkZ7iixiMKPTtmBIIJHYVSSfAvjjJMISJSck62RnsUxe4-TKLPrFeqzM_wuYFiSPZnSaMKnot9BHeAkSJCwmz75M9xkWgMluZNbDs-8g-A6BBOiUOLZEq-ujC9HnD3YTrKyEE_oG29qGvJ173F0kBHx0PKIe9jiatrtkIpuSHCfdLsRQXI-L1A9lFC6jEZziZBDhXOvhUfFxlSmRVy4FUz4h_n0jmUboG59alxT52rkwxDBcs1ukquisnv144QSA8TnYr6tCdQ4ZZnHkpXWD6VI2a3ouJBYogXGnP4eRNKs1RK_n1cuFmFGYLKU_G-_sI9tGVecd8q3h2p69mJ2LDeWI3Df_kIqmO2rcPdL_7GxmJfVT-bmGTK-wyKK7jEKY19eUOpfaCH4BZNnAcY9HV6e6sP3V7286lN6--cNT50jexT7-KMvhZsV_kYD5zTRm95JqtckHton2TkZVAJq3i5i6Hyh8L81C6BWC2dYX3dUu19PqU231Nqq1gsS4x4LHWQnhmei5Un-Tme5rz1YdzCrq62DKkEh31MH_wRMSBIajmEFNIMNH0rP6P36OP6LcLy4FS9j1Fq3bAqUfQgy7QrYKsBUKXyg7j36vhxwd3W-mvz2lxs2uhJyNmTaRqT1BprNsSi_64ddQC_O9HjMqkO--85EZJNWn2m_lFnkIRfGlanyyF9tgGb4HWfWvL1G5w8-yoyU7FLQ71a3Ldt50cLQBAW_FfvoHz6Fh6FFvtQMFaU0OiHoX9J2nC7IBWL0-ldjx0kgM_tRhIghFuGK0UtkHTQoXTmj3C3aqjzOeuK_50qzV4EeQg3qsrntY1QBXJ3_NH3xe1-J0-B4PWp5HOf8p-28I6aAhnghn-SbtJaCq1noS1EvMjQAO1ErpHHJFw3MWEAU4yJ3VE85Obou-QGioTIQ9eLAc-9FSSE7oOhS4Z5z3aXAZGyhk6BBVx-OvwSIgFkvfxhLPS-KrfFu3hLPmweXh73-ZfopMVgZaR6zRRW24ufEBqiv3ivXtlrvzzdDKRYxE9n2JFX6CWdgUfG03NSTk2K_R9TkoU2Qj8C7LNaABbA_q5ef7guURcY4ZUUiuwnrlUSWo-LC5J4lr2G4IJNUNKh0dMNA6T65HOZvFBYC48aEjrls7PrKU57-II2Pni-Jh2UIg40q2nZq6Sv1Dt7kweYCaOOQcMga4e01a_LWzz7bKCW4PLsiEQloRvt539qvY1TnLEVxmGWXn0XuuCvlLJb32fPQv1h3NmmJGzzSxe8q2IbRBffakUrcC190SXjfA_8wVhXX-aoZr7zQAUexMz3m4XUUEHPG46EVKhMG28BWSyRX7EHASw9rG497Tp--q-I9l7W3f2SeEfEyqhcCngTHIrIraseuK7oeKWU5vDAFaVoxIPWjMKMN73tmc8XNTrWrNV5IftuJXsStZgEN9SChqbQjREtsCPk_VaAusLuzjB9cWwpMAsml7AGCkJHGmBV6t7A8WOdB13d4HPsL8XRUzbzk9F05B3TFrvOapIPofckAYaRLLPO-YYDm0DNkyzF-rTej7ZJLtr14SVzLTz2V0Oa-wfzShxJ6cjNlaWOjfSrQt6IWlG75DEEdaGX79zGhLbPAguRezCE5h3gGCbzPHdteM0Rer9vQjimRDSONGfAGLXR2KWoPGlGOvEbhfjbVRFE3E-DiHUNGACQAwksqYa9wkn00K7sy_rAL1LJ8JCiU=",
+      "id": "rs_scrubbed",
+      "summary": [],
+      "type": "reasoning"
+    },
+    {
+      "content": [
+        {
+          "annotations": [],
+          "logprobs": [],
+          "text": "{\"changes\":[\"The owner asked about beds 1 to 3.\",\"The garden has three beds in total.\",\"Bed 3 will contain chard.\"]}",
+          "type": "output_text"
+        }
+      ],
+      "id": "msg_scrubbed",
+      "phase": "final_answer",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+    }
+  ],
+  "parallel_tool_calls": true,
+  "presence_penalty": 0.0,
+  "previous_response_id": null,
+  "prompt_cache_key": "nb-8fefae20ef9b4bcb",
+  "prompt_cache_options": {
+    "mode": "implicit",
+    "ttl": "30m"
+  },
+  "prompt_cache_retention": "24h",
+  "reasoning": {
+    "context": "all_turns",
+    "effort": "medium",
+    "mode": "standard",
+    "summary": null
+  },
+  "safety_identifier": null,
+  "service_tier": "default",
+  "status": "completed",
+  "store": false,
+  "temperature": 1.0,
+  "text": {
+    "format": {
+      "description": null,
+      "name": "answer",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "strict": true,
+      "type": "json_schema"
+    },
+    "verbosity": "medium"
+  },
+  "tool_choice": "auto",
+  "tool_usage": {
+    "image_gen": {
+      "input_tokens": 0,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "total_tokens": 0
+    },
+    "web_search": {
+      "num_requests": 0
+    }
+  },
+  "tools": [],
+  "top_logprobs": 0,
+  "top_p": 0.98,
+  "truncation": "disabled",
+  "usage": {
+    "input_tokens": 117,
+    "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+        "ttl_12h_tokens": 0,
+        "ttl_30m_tokens": 0
+      },
+      "cached_tokens": 0
+    },
+    "output_tokens": 87,
+    "output_tokens_details": {
+      "reasoning_tokens": 46
+    },
+    "total_tokens": 204
+  },
+  "user": null,
+  "metadata": {}
+}

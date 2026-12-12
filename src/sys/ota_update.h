@@ -86,6 +86,8 @@ bool requestCheck(const char** whyOut = nullptr);
 // force = allow Same/Older (explicit web-UI downgrade). False when refused;
 // *whyOut (optional) gets a static reason string.
 bool requestInstall(bool dryRun, bool force, const char** whyOut = nullptr);
+// Lane E2-REP4: the battery gate a normal install applies refuses now (on battery below the floor).
+bool installNeedsPower();
 
 // ---- local (USB serial) firmware write --------------------------------------
 // A third update path beside the signed cloud OTA above: the running firmware
@@ -140,6 +142,11 @@ int progressPct();
 // Version of the newest release seen by the last successful check ("" = none),
 // and its human notes line.
 String latestSeen();
+// The release type this build matches the typed manifest against ("nimbus-tft", "freenove-28", ...; the build tag
+// "esp32s3" or "test" when none resolves; "" for a stored type of the wrong family). Lane E2-Z65.
+const char* releaseType();
+// Why the last check settled (Found, NoImage, NoRelease, Error; nimbus::ota::settleOf). Lane E2-Z65.
+nimbus::ota::CheckSettle lastSettle();
 String latestNotes();
 // Last OTA outcome from NVS ("ok vX" / "rollback vX" / "sha-fail vX" / ...).
 String lastResult();

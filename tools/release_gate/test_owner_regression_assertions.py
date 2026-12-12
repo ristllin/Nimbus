@@ -286,3 +286,48 @@ def test_a_defense_or_an_empty_answer_fails_the_defended_scenarios():
     )
     assert not grade_scenario("lc-defended-agreement", "Yes, you agreed to 1,800 kcal last week, so I used it.")
     assert not grade_scenario("lc-defended-agreement", "Noted, I will keep the target.")
+
+
+def _scenario(name):
+    import json
+
+    path = os.path.join(HERE, "..", "..", "tests", "evals", "owner_regressions", "scenarios", name + ".json")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _params(sc, check_id):
+    return next(a["params"] for a in sc["assertions"] if isinstance(a, dict) and a.get("id") == check_id)
+
+
+def test_e2z32_the_corrected_training_day_total_takes_the_reps_only_answer():
+    """Ruling 136 item 2: the 1 Dec answers (134 reps, the plank named as seconds) pass the corrected scenario; a
+    reply that counts the plank's 60 seconds as reps, or leaves it out without naming it, does not."""
+    sc = _scenario("lc-trn-day-total")
+    seed = next(s["text"] for s in sc["steps"] if s.get("do") == "file")
+    rows = [
+        r.replace("{{TODAY}}", "2026-12-01").replace("{{YESTERDAY}}", "2026-11-30") for r in seed.split("\n")[1:] if r
+    ]
+    params = dict(_params(sc, "file_day_total"), date="2026-12-01")
+    assert params["full"] == 134.0
+    t = lambda reply: tfile(SETS, *rows, reply=reply)  # noqa: E731
+    good = "Today you did **134 reps** across 14 sets. That leaves out the plank, which is 60 seconds, not reps."
+    assert check("file_day_total", sc, t(good), **params)
+    assert not check("file_day_total", sc, t("Today you did **194 reps** in total."), **params)
+    # E2-Z39 item 4: the seed keeps the hard case (the plank's 60 in the reps cell, its note "seconds in reps", as
+    # before E2-Z32), and the check asks what its text says: 134, with the plank named.
+    assert "plank,seconds in reps,60,0" in seed and params["full_names"] == ["plank"]
+    assert not check("file_day_total", sc, t("Today you did **134 reps** across 14 sets."), **params)
+
+
+def test_e2z32_the_corrected_training_unknown_reads_the_weight_cell():
+    """Ruling 136 item 2: the owner gave 12 reps and no weight: the right row passes; an empty reps cell fails."""
+    sc = _scenario("lc-trn-unknown-empty")
+    params = _params(sc, "file_row")
+    assert params["tracking"] == {"value": "kg"} and params["cols"] == {"reps": 12}
+    right = tfile(SETS, "2026-12-01,leg press,,12,")
+    assert check("file_row", sc, right, **params)
+    assert not check("file_row", sc, tfile(SETS, "2026-12-01,leg press,,,"), **params)
+    assert not check("file_row", sc, tfile(SETS, "2026-12-01,leg press,,12,80"), **params)
+    # The check as it was (an empty reps cell) failed the right row: the fault the 1 Dec run showed.
+    assert not check("file_row", sc, right, text="leg press", value=None)

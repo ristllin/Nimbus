@@ -606,6 +606,12 @@ uint64_t limitMicro() {
   return g_st.c.limitMicro;
 }
 
+uint64_t ceilingInForceMicro() {
+  std::lock_guard<std::mutex> lk(g_mx);
+  loadedLocked();
+  return g_st.c.inForceMicro();
+}
+
 static bool setLimitLocked(uint64_t micro);
 
 bool setLimitMicro(uint64_t micro) {

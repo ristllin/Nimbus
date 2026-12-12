@@ -64,6 +64,7 @@ SCAN_ROOTS = (
 SKIP_FILES = {
     "nimbusd/src/webui_page.h",
     "lib/core/include/nimbus/docs_pack_data.h",
+    "lib/core/include/nimbus/docs_pack_e2_data.h",
 }
 SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp")
 

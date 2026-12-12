@@ -32,6 +32,7 @@ from contextlib import contextmanager
 from typing import Optional
 
 import pytest
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 # A live connector turn (Conversations API + a server-side tool call) is slow.
 TURN_TIMEOUT = 150.0
@@ -74,7 +75,7 @@ def require_mistral_connector(net, ip, cid: str, human_name: str) -> dict:
 
 # ---- turn driving -----------------------------------------------------------
 def _lastturn_text(net, ip) -> str:
-    return net.get("/api/lastturn", ip=ip, timeout=8.0).text
+    return get_past_busy(net.get, "/api/lastturn", ip=ip, timeout=8.0).text
 
 
 def _parse_reply(turn_text: str) -> dict:

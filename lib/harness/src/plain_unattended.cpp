@@ -9,9 +9,11 @@
 #include <memory>
 #include <new>
 
+#include "nimbus/harness/jobs.h"   // fenceOutsideContent: the one fence (RB-Q2a)
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/platform.h"
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/connector_grant.h"   // a routine's connector grant (lane E2-P-CONN2)
 #include "nimbus/orch/self_wakeup.h"
 #include "nimbus/orch/tool_groups.h"
 #include "nimbus/orch/tool_registry.h"
@@ -25,8 +27,6 @@ namespace plain {
 
 namespace tx = nimbus::orch::tx;
 namespace orch = nimbus::orch;
-
-const char* const kDefaultRoutineTools[3] = {"web_search", "read_file", "send"};
 
 namespace {
 
@@ -108,16 +108,19 @@ bool isRoutineChat(const std::string& chatKey) {
 
 orch::UnattendedFacts routineFacts(const RoutineFire& f, bool outside) {
   orch::UnattendedFacts facts;
-  facts.cls = orch::TurnClass::Routine;
+  facts.cls = f.def.wakeup ? orch::TurnClass::Wakeup : orch::TurnClass::Routine;
   facts.routineGrants = f.grants;
   facts.outside = outside;
   facts.listed = &f.def.paths;
   return facts;
 }
 
-std::vector<std::string> routineTools(const RoutineFire& f) {
+std::vector<std::string> routineTools(const RoutineFire& f, const orch::ToolRegistry& base) {
   std::vector<std::string> named = f.def.tools;
-  if (named.empty()) named.assign(std::begin(kDefaultRoutineTools), std::end(kDefaultRoutineTools));
+  // G06: none named is engine 1's rule: every tool of the device the policy row lets the class be offered.
+  if (named.empty())
+    for (const orch::ToolInfo& t : base.manifest())
+      if (!base.isRouter(t.name)) named.push_back(t.name);
   const orch::UnattendedFacts facts = routineFacts(f);
   std::vector<std::string> out;
   for (const std::string& n : named)
@@ -127,10 +130,10 @@ std::vector<std::string> routineTools(const RoutineFire& f) {
 
 Status routineRegistry(const orch::ToolRegistry& base, const RoutineFire& f, orch::ToolRegistry& out) {
   try {
-    const std::vector<std::string> allowed = routineTools(f);
+    const std::vector<std::string> allowed = routineTools(f, base);
     out = base;
     // `more` never stays: a copy's `more` still reaches the base registry (tool_groups.h
-    // registerMore), so a routine is offered only always-on tools it names.
+    // registerMore). The fire registers its own on its copy (Fire::build).
     for (const orch::ToolInfo& t : base.manifest())
       if (!listedName(allowed, t.name) || base.isRouter(t.name) || t.name == orch::kMoreTool) out.remove(t.name);
     return Status::success();
@@ -138,6 +141,12 @@ Status routineRegistry(const orch::ToolRegistry& base, const RoutineFire& f, orc
     out = orch::ToolRegistry();
     return Status::fail(Err::TooLarge, "plain::routineRegistry");
   }
+}
+
+bool behindMore(const orch::ToolRegistry& reg, const std::vector<std::string>& names) {
+  for (const std::string& n : names)
+    if (!reg.classOf(n).alwaysOn()) return true;
+  return false;
 }
 
 TurnCeiling routineCeiling() {
@@ -215,10 +224,13 @@ std::string routineInputText(const RoutineFire& f, int16_t tzMinutes, uint16_t d
   return out;
 }
 
+// A reply written after the fire read outside content enters the owner's transcript whole inside the
+// one outside-content fence (jobs.h, RB-Q2a's), so his later turns read it as data (lane RB-RL).
 std::string heldNoteText(const HeldNote& n, int16_t tzMinutes, uint16_t dayStartMin) {
-  if (n.stop.empty()) return routineNoteText(n.name, n.at, tzMinutes, dayStartMin, n.text);
-  if (n.text.empty()) return routineNoteText(n.name, n.at, tzMinutes, dayStartMin, stopLine(n.stop));
-  return routineNoteText(n.name, n.at, tzMinutes, dayStartMin, n.text) + '\n' + stopLine(n.stop);
+  const std::string text = n.outside && !n.text.empty() ? fenceOutsideContent(n.text) : n.text;
+  if (n.stop.empty()) return routineNoteText(n.name, n.at, tzMinutes, dayStartMin, text);
+  if (text.empty()) return routineNoteText(n.name, n.at, tzMinutes, dayStartMin, stopLine(n.stop));
+  return routineNoteText(n.name, n.at, tzMinutes, dayStartMin, text) + '\n' + stopLine(n.stop);
 }
 
 bool inQuiet(const QuietHours& q, uint64_t now, int16_t tzMinutes) {
@@ -227,6 +239,15 @@ bool inQuiet(const QuietHours& q, uint64_t now, int16_t tzMinutes) {
   const int64_t local = static_cast<int64_t>(now) + static_cast<int64_t>(tzMinutes) * 60;
   const uint16_t minute = static_cast<uint16_t>(((local % 86400) + 86400) % 86400 / 60);
   return orch::inQuietHours(minute, q.endMinute);
+}
+
+uint64_t quietEndAfter(const QuietHours& q, uint64_t now, int16_t tzMinutes) {
+  if (!now || !inQuiet(q, now, tzMinutes)) return now;
+  const int64_t local = static_cast<int64_t>(now) + static_cast<int64_t>(tzMinutes) * 60;
+  const int64_t sec = ((local % 86400) + 86400) % 86400;
+  const int64_t end = static_cast<int64_t>(q.endMinute % 1440) * 60;
+  const int64_t wait = ((end - sec) % 86400 + 86400) % 86400;
+  return now + static_cast<uint64_t>(wait ? wait : 86400);
 }
 
 // ---- the outbox -------------------------------------------------------------------------
@@ -250,6 +271,7 @@ void noteToJson(const HeldNote& n, JsonObject o) {
   o["x"] = n.text;
   if (!n.stop.empty()) o["stop"] = n.stop;
   if (n.outside) o["o"] = true;
+  if (n.rechecked) o["rc"] = true;
   o["s"] = static_cast<int>(n.state);
 }
 
@@ -264,6 +286,7 @@ bool noteFromJson(JsonObjectConst o, HeldNote& n) {
   n.text = o["x"].as<const char*>();
   n.stop = o["stop"] | "";
   n.outside = o["o"] | false;
+  n.rechecked = o["rc"] | false;
   const int s = o["s"] | 1;
   n.state = s == 2 ? HeldState::Sent : HeldState::Ready;   // a Pending note's fire is gone
   return !n.id.empty();
@@ -367,7 +390,8 @@ Status noteBody(tx::TxLog& log, tx::Item& it, const std::string& note) {
   }
   Status st = log.appendBulk(it.turn, note, it.handle);
   if (!st.ok()) return st;
-  return tx::longTextHead(note, tx::kInlineMessageCap, tx::viewPointer(it.q), it.x);
+  // E2-FIX5: no turn (and so no registry) here: the head names no view call until one is bound.
+  return tx::longTextHead(note, tx::kInlineMessageCap, tx::viewPointer(it.q, tx::BoundTools()), it.x, true);
 }
 
 }  // namespace
@@ -399,12 +423,40 @@ Status appendOwnerNote(PlainEngine& owner, const std::string& note, uint64_t at)
 }
 
 // ---- delivery of one note ---------------------------------------------------------------
+namespace {
+bool blank(const std::string& s) { return s.find_first_not_of(" \t\r\n") == std::string::npos; }
+
+// E2-Z17 (G102): a note held kHeldRecheckAfterS or longer is re-read before it goes: true when it was stale and is
+// dropped; a rewrite replaces `n`'s text; a check that could not run leaves it as stored. Review of wave 4: at most
+// once per note (n.rechecked, stored before the send, so a failed send keeps it); the check sees the note with its
+// name and the time it was noticed; a blank rewrite never replaces the text.
+bool rechecked(HeldStore& held, const OwnerSink& owner, HeldNote& n, uint64_t now, int16_t tzMinutes,
+               uint16_t dayStartMin) {
+  if (n.rechecked || n.state == HeldState::Sent || !owner.recheck || n.text.empty() || now < n.at + kHeldRecheckAfterS)
+    return false;
+  std::string fresh;
+  const OwnerSink::Recheck r = owner.recheck(routineNoteText(n.name, n.at, tzMinutes, dayStartMin, n.text), fresh);
+  if (r == OwnerSink::Recheck::Drop) return (void)held.remove(n.id), true;
+  if (r == OwnerSink::Recheck::Rewrite && !blank(fresh)) n.text = fresh;
+  n.rechecked = true;
+  (void)held.put(n);   // the answer is kept with the note: no second request, after a restart either
+  return false;
+}
+}  // namespace
+
+OwnerSink::Recheck recheckVerdict(bool answered, bool endTurn, const std::string& text) {
+  if (!answered || !endTurn) return OwnerSink::Recheck::AsStored;
+  if (text.empty()) return OwnerSink::Recheck::Drop;
+  return blank(text) ? OwnerSink::Recheck::AsStored : OwnerSink::Recheck::Rewrite;
+}
+
 Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& id, uint64_t now, int16_t tzMinutes,
                    uint16_t dayStartMin) {
   const HeldNote* found = held.find(id);
   if (!found) return Status::fail(Err::NotFound, "plain::deliverHeld");
   HeldNote n = *found;
   if (!owner.deliver || !owner.append) return Status::fail(Err::InvalidArgument, "plain::deliverHeld");
+  if (rechecked(held, owner, n, now, tzMinutes, dayStartMin)) return Status::success();   // E2-Z17 G102: dropped as stale
   if (n.state != HeldState::Sent) {
     TurnCtx ctx;
     ctx.chatKey = owner.chatKey;
@@ -418,12 +470,19 @@ Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& i
       in.status = StatusLine::LimitReached;
       in.statusText = &line;
     }
+    // P14 (lane E2-FIX2B): Sent is stored before the send, so a cut right after it never sends the
+    // note twice; what is owed then is only the append (the note still reaches his transcript).
+    HeldNote sending = n;
+    sending.state = HeldState::Sent;
+    (void)held.put(sending);
     DeliverOutcome o;
     (void)owner.deliver(in, o);
     // The text is the note: it must have gone (a stop line alone, when there is no text). Stays; tried again.
-    if (n.text.empty() ? !o.statusSent : !o.sent) return Status::fail(Err::Io, "plain::deliverHeld.send");
-    n.state = HeldState::Sent;   // never sent twice: what is owed now is the append
-    (void)held.put(n);
+    if (n.text.empty() ? !o.statusSent : !o.sent) {
+      (void)held.put(n);   // back to its state before: tried again
+      return Status::fail(Err::Io, "plain::deliverHeld.send");
+    }
+    n.state = HeldState::Sent;
   }
   const Status st = owner.append(heldNoteText(n, tzMinutes, dayStartMin), n.at);
   if (!st.ok() && st.err != Err::TooLarge) return st;   // owed: the idle step appends it later
@@ -463,15 +522,28 @@ struct Fire {
   std::unique_ptr<PlainEngine> engine;
   HeldNote note;
   bool captured = false;
+  TurnInput input;   // the fire's turn, here and not on the tg_poll stack (lane E2-FIX2B)
 
   std::string noteId() const { return fire.def.id + "-" + std::to_string(fire.fireAt); }
+
+  // A router call that reaches no tool of this fire (a listing, a name it does not hold) never runs: the
+  // router dispatched would be the device's whole one. The fire's own router answers it.
+  bool routerAnswer(const DispatchCtx& c, DispatchDecision& d) const {
+    if (c.target || !reg.isRouter(c.call->name) || !listedName(allowed, c.call->name)) return false;
+    JsonDocument a;
+    if (deserializeJson(a, c.call->argsJson) || !a.is<JsonObject>()) a.to<JsonObject>();
+    const orch::ToolResult r = reg.dispatch(c.call->name, a.as<JsonObjectConst>(), c.turn->who ? *c.turn->who : orch::Principal());
+    d.verdict = r.success ? DispatchVerdict::Answer : DispatchVerdict::Refuse;
+    d.text = r.success ? r.output : r.error;
+    return true;
+  }
 
   DispatchDecision policy(const DispatchCtx& c) const {
     DispatchDecision d;
     if (!c.call || !c.turn) return d;
     const ToolCall& tc = c.target ? *c.target : *c.call;
-    // A router call is refused whatever it names: its target is resolved against this fire's
-    // registry, but the router itself would run against the device's whole one.
+    if (routerAnswer(c, d)) return d;
+    // Any other call is refused unless both it and the tool it reaches are this fire's.
     if (!listedName(allowed, c.call->name) || !listedName(allowed, tc.name)) {
       d.verdict = DispatchVerdict::Refuse;
       d.text = reg.unknownToolText(tc.name, c.turn->who ? *c.turn->who : orch::Principal());
@@ -531,14 +603,25 @@ struct Fire {
     };
     e.deliver = [this](const DeliverInput& in, DeliverOutcome& out) { return capture(in, out); };
     e.noCompaction = "routine-fires-start-from-their-state";   // nothing older is resident to compact
+    e.failover = deps.failover;   // R8: a held head's fire starts on its stand-in
     return e;
   }
 
   Status build() {
     Status st = routineChatKey(fire.def.id, key);
     if (!st.ok()) return st;
-    allowed = routineTools(fire);
+    allowed = routineTools(fire, *deps.reg);
     if (!(st = routineRegistry(*deps.reg, fire, reg)).ok()) return st;
+    // G06, G07: a tool behind more is reached through the fire's own router, which lists and
+    // resolves only this copy's tools (`reg` is never copied after this).
+    if (behindMore(reg, allowed)) {
+      orch::registerMore(reg);
+      allowed.push_back(orch::kMoreTool);
+    }
+    std::string names;   // E2-Z17 (B1): the tools this fire offers and whether grants applied, for its log
+    for (const std::string& n : allowed) names += (names.empty() ? "" : ",") + n;
+    hlog::logf("routines: %s grants=%d tools=%u %.200s", key.c_str(), (int)fire.grants, (unsigned)allowed.size(),
+               names.c_str());
     tx::ArenaAllocFn alloc = deps.platform->allocLarge ? deps.platform->allocLarge : [](size_t n) { return std::malloc(n); };
     tx::ArenaFreeFn release = deps.platform->freeLarge ? deps.platform->freeLarge : [](void* p) { std::free(p); };
     if (!(st = arena.init(deps.arenaBytes, alloc, release)).ok()) return st;
@@ -568,6 +651,9 @@ FireResult finish(Fire& f, const TurnOutcome& o, uint64_t now, FireReport& out) 
   if (tripped) f.note.stop = guardTripSlug(o.trip);
   f.note.outside = std::find(o.end.events.begin(), o.end.events.end(), "change:outside") != o.end.events.end();
   f.note.state = HeldState::Ready;
+  // P8: held for quiet hours, it lives its whole hold after they end.
+  const uint64_t hold = f.fire.def.holdS ? f.fire.def.holdS : kHeldNoteExpiryS;
+  f.note.expires = std::max(f.note.expires, quietEndAfter(f.deps.quiet, now, f.deps.tzMinutes) + hold);
   out.noteId = f.note.id;
   (void)f.deps.held->dropExpired(now);   // room for this one before the outbox counts as full
   const Status put = f.deps.held->put(f.note);
@@ -604,7 +690,7 @@ Status runRoutine(const RoutineDeps& deps, const RoutineFire& fire, FireReport& 
       out.result = FireResult::Failed;
       return out.status = st;
     }
-    TurnInput in;
+    TurnInput& in = f->input;
     in.ctx = deps.head;
     in.ctx.chatKey = f->key;
     in.ctx.chatId = deps.owner.chatId;
@@ -612,8 +698,15 @@ Status runRoutine(const RoutineDeps& deps, const RoutineFire& fire, FireReport& 
     in.ctx.turn = turn;
     in.tzMinutes = deps.tzMinutes;
     in.text = routineInputText(f->fire, deps.tzMinutes, deps.head.dayStartMin);
+    in.startPast = deps.startPast;   // R8
+    // Lane E2-P-CONN2: engine 1's connector grant for a turn nobody is writing (engine.cpp runTurn,
+    // RB-Q2a): the owner's connectors only with his routine switch on, nothing at all otherwise.
+    const orch::ConnectorGrantScope grant(orch::unattendedGranted(routineFacts(fire), orch::ToolUse::Spend)
+                                              ? orch::ConnectorGrant::Owner
+                                              : orch::ConnectorGrant::None);
     st = f->engine->runTurn(in, out.outcome);
     out.output = RoutineOutput{fire.fireAt, f->captured ? f->note.text : std::string()};
+    out.tools = static_cast<uint16_t>(f->allowed.size());
     const uint64_t now = deps.platform->nowEpoch ? deps.platform->nowEpoch() : fire.fireAt;
     out.result = finish(*f, out.outcome, now, out);
     if (!st.ok() && out.result == FireResult::Silent) out.result = FireResult::Failed;

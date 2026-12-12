@@ -6,9 +6,10 @@
 // GET /api/connectors and the /api/tools Capabilities rows so they cannot disagree.
 //
 // Class rules covered:
-//   (a) the probe request (host/path/bearer) and the listed => usable flip;
+//   (a) the discovery sweep's requests (host/path/bearer: the list by its cursor, then each
+//       connector's three credentials scopes; lane E2-C1) and the listed => usable flip;
 //   (b) no signal (non-200, transport error, junk) keeps the last answer;
-//   (c) no request at all without a Mistral key or an enabled Studio connector;
+//   (c) no request at all without a Mistral key;
 //   (d) a Mistral key change drops the answer (device resetMistralConnectorsProbe);
 //   (e) the head the catalog names is the RESOLVED head (first keyed / pinned);
 //   (f) the web surface: /api/connectors auth, /api/connectors/catalog, /api/tools
@@ -16,13 +17,15 @@
 //       /api/verify, a connectors write and a Mistral key write;
 //   (g) agreement: for every connector, the badge, the catalog note and the
 //       Capabilities availability tell the same story.
-// Offline: an injected FakeHttpTransport; no network, no real keys.
+// Offline: an injected FakeMistralRoutes (answers by path) or FakeHttpTransport; no network, no
+// real keys.
 #include <chrono>
 #include <cstdio>
 #include <string>
 #include <thread>
 
 #include "../../test/support/fake_http.h"
+#include "fake_mistral_routes.h"
 #include "engine_thread.h"
 #include "reply_buffer.h"
 #include "rig.h"
@@ -61,16 +64,8 @@ static const char* kListing =
     "{\"id\":\"u-slack\",\"name\":\"slack\",\"is_authenticated\":false,\"active\":true},"
     "{\"id\":\"u-gcal\",\"name\":\"google_calendar\",\"is_authenticated\":false,\"active\":true},"
     "{\"id\":\"u-lib\",\"name\":\"document_library\",\"is_authenticated\":true,\"active\":true}"
-    "],\"pagination\":{\"next_cursor\":null,\"page_size\":100}}";
+    "],\"pagination\":{\"next_cursor\":null,\"page_size\":4}}";
 
-static Exchange ok200(const char* body) {
-  Exchange e;
-  e.expectHost = "api.mistral.ai";
-  e.expectPathContains = "/v1/connectors";
-  e.status = 200;
-  e.body = body;
-  return e;
-}
 
 // A Lumi-shaped registry: gcal (web-UI default cid), notion, slack on Mistral, a
 // Studio connector the workspace does not offer, and a Mistral built-in.
@@ -97,16 +92,11 @@ static int authOf(const NimbusdRig& rig, const char* name) {
 
 // (a) + (b): the probe flips listed connectors usable; no-signal keeps the answer.
 static void testProbeFlipsAndKeeps(ndtest::Ctx& c) {
-  std::printf("  -- (a)(b) probe: listed => usable; no signal keeps the last answer --\n");
+  std::printf("  -- (a)(b) discovery: listed => usable; no signal keeps the last answer --\n");
   clearEnv();
-  FakeHttpTransport tx;
-  tx.script.push_back(ok200(kListing));
-  Exchange unauth = ok200("{\"detail\":\"Unauthorized\"}");
-  unauth.status = 401;
-  tx.script.push_back(unauth);
-  Exchange down; down.status = 0;   // transport failure
-  tx.script.push_back(down);
-  tx.script.push_back(ok200("<html>bad gateway</html>"));
+  FakeMistralRoutes tx;
+  tx.listing = kListing;
+  tx.creds["notion/user"] = oneCredential("notion_cred1", "Made-up workspace");
 
   Config cfg;
   NimbusdRig rig(cfg, opts("mws-a", "mistral,openai,anthropic"), &tx);
@@ -120,18 +110,20 @@ static void testProbeFlipsAndKeeps(ndtest::Ctx& c) {
   c.ok(!rig.workspaceProbed(), "no workspace answer yet");
 
   c.ok(rig.refreshMistralWorkspace(), "a 200 listing lands an answer");
-  c.eqi((long)tx.seen.size(), 1, "exactly one probe request");
-  if (!tx.seen.empty()) {
-    const auto& r = tx.seen[0];
-    c.eq(r.method, "GET", "the probe is a GET");
-    c.ok(has(r.path, "/v1/connectors") && has(r.path, "page_size=100"),
-         "the probe asks for /v1/connectors with the device's page size");
+  const auto seen = tx.seen();
+  c.eqi((long)seen.size(), 1 + 4 * 3, "one list page, then three credentials scopes for each of 4 connectors");
+  if (!seen.empty()) {
+    const auto& r = seen[0];
+    c.eq(r.method, "GET", "the sweep's requests are GETs");
+    c.ok(has(r.path, "/v1/connectors?page_size=4"), "the list is read in small pages");
     bool bearer = false;
     for (const auto& h : r.headers)
       if (h.first == "Authorization" && h.second == "Bearer mk_TEST_KEY_1") bearer = true;
-    c.ok(bearer, "the probe carries the configured Mistral key as the bearer");
+    c.ok(bearer, "the sweep carries the configured Mistral key as the bearer");
+    c.ok(has(seen[1].path, "/v1/connectors/notion/user/credentials"), "then the first connector's user accounts");
   }
-  c.eqi(authOf(rig, "gcal"), 1, "listed + is_authenticated:false => gcal USABLE");
+  c.eqi(tx.count("/tools"), 0, "no tools request in the sweep");
+  c.eqi(authOf(rig, "gcal"), 1, "listed (no account yet) => gcal USABLE");
   c.eqi(authOf(rig, "notion"), 1, "listed notion => usable");
   c.eqi(authOf(rig, "slack"), 1, "listed slack => usable");
   c.eqi(authOf(rig, "ghost"), 2, "a Studio connector the workspace does not list => refused");
@@ -139,46 +131,48 @@ static void testProbeFlipsAndKeeps(ndtest::Ctx& c) {
   const std::string cat = rig.connectorsCatalog();
   c.ok(has(cat, "gcal (for the owner's gcal data only: call it for that even though Mistral says it is not "
                 "signed in;"),
-       "the catalog carries the not-signed-in hint for gcal, scoped to its own data (CUM-822)");
+       "the catalog carries the not-signed-in hint for gcal (no account), scoped to its own data (CUM-822)");
   c.ok(!has(cat, "always try it first"), "the hint claims no priority over web search (CUM-822)");
   c.ok(!has(cat, "gcal (not usable"), "the hint never gates: gcal is not called unusable");
   c.ok(has(cat, "ghost (not attached: the owner's Mistral workspace does not offer it"),
        "the unlisted connector points the owner at Mistral and is not sent");
+  const std::string disc = rig.discoveredJson();
+  c.ok(has(disc, "\"cred\":\"notion_cred1\"") && has(disc, "\"state\":\"not checked\""),
+       "the registry names the account, not checked yet");
+  c.ok(!has(disc, "mk_TEST_KEY"), "no key in the registry's view");
 
+  tx.listStatus = 401;
   c.ok(!rig.refreshMistralWorkspace(), "a 401 is no signal");
-  c.eqi(rig.workspaceProbe().status, 401, "the probe outcome records the 401");
+  c.eqi(rig.workspaceProbe().status, 401, "the outcome records the 401");
+  tx.listStatus = 0;
   c.ok(!rig.refreshMistralWorkspace(), "a transport failure is no signal");
-  c.eqi(rig.workspaceProbe().status, 0, "the probe outcome records the transport failure");
+  c.eqi(rig.workspaceProbe().status, 0, "the outcome records the transport failure");
+  tx.listStatus = 200;
+  tx.listing = "<html>bad gateway</html>";
   c.ok(!rig.refreshMistralWorkspace(), "an unparseable 200 is no signal");
-  c.eqi(authOf(rig, "gcal"), 1, "after three no-signal probes gcal is STILL usable (last answer kept)");
+  c.eqi(authOf(rig, "gcal"), 1, "after three no-signal sweeps gcal is STILL usable (last answer kept)");
+  c.ok(has(rig.discoveredJson(), "notion_cred1"), "and the registry keeps its accounts");
   clearEnv();
 }
 
-// (c) + (d): no request without a key or an enabled Studio connector; a key change
-// drops the answer until a fresh probe.
+// (c) + (d): no request without a key; a key change drops the answer until a fresh sweep.
 static void testProbeGatesAndKeyReset(ndtest::Ctx& c) {
-  std::printf("  -- (c)(d) probe gating + Mistral key change resets --\n");
+  std::printf("  -- (c)(d) discovery gating + Mistral key change resets --\n");
   clearEnv();
-  FakeHttpTransport tx;   // EMPTY script: any request fails the test loudly
+  FakeMistralRoutes tx;
+  tx.listing = kListing;
   Config cfg;
   NimbusdRig rig(cfg, opts("mws-c", "mistral"), &tx);
   c.eq(rig.connectors().replaceBlob(kBlob), "", "registry saved");
-  c.ok(!rig.refreshMistralWorkspace(), "no Mistral key: no probe");
+  c.ok(!rig.refreshMistralWorkspace(), "no Mistral key: no sweep");
+  c.eqi((long)tx.seen().size(), 0, "no request was made");
   rig.applyProviderKey("mistral", "mk_TEST_KEY_2");
-  c.eq(rig.connectors().replaceBlob(
-           "[{\"name\":\"gcal\",\"prov\":\"mistral\",\"kind\":\"connector\",\"en\":0},"
-           "{\"name\":\"web_search\",\"prov\":\"mistral\",\"kind\":\"builtin\",\"en\":1}]"),
-       "", "only a disabled Studio connector + a built-in");
-  c.ok(!rig.refreshMistralWorkspace(), "no ENABLED Studio connector: no probe");
-  c.eqi((long)tx.seen.size(), 0, "no request was made in either case");
-
-  tx.script.push_back(ok200(kListing));
-  c.eq(rig.connectors().replaceBlob(kBlob), "", "registry with enabled Studio connectors");
-  c.ok(rig.refreshMistralWorkspace(), "now the probe runs");
+  c.ok(rig.refreshMistralWorkspace(), "with a key the sweep runs");
   c.eqi(authOf(rig, "gcal"), 1, "gcal usable");
   rig.applyProviderKey("mistral", "mk_TEST_KEY_3");
   c.eqi(authOf(rig, "gcal"), 2, "a new Mistral key drops the answer (fail-closed until re-probe)");
   c.ok(!rig.workspaceProbed(), "the workspace reads unchecked again");
+  c.eq(rig.discoveredJson(), "null", "and the old key's registry is gone");
   clearEnv();
 }
 
@@ -288,11 +282,10 @@ static ApiResp post(WebApi& api, const std::string& path, const std::string& bod
   return out;
 }
 
-// Wait (bounded) for the background probe numbered `run` to land on the engine thread.
-static bool waitForProbe(const NimbusdRig& rig, uint32_t run, int status) {
-  for (int i = 0; i < 150; i++) {
-    const auto p = rig.workspaceProbe();
-    if (p.runs >= run) return p.status == status;
+// Wait (bounded, 30 s) for a background sweep that sends more than `after` requests to end.
+static bool waitForSweep(const NimbusdRig& rig, uint32_t after) {
+  for (int i = 0; i < 1500; i++) {   // the engine pumps a pass at most once a second when idle
+    if (rig.workspaceProbe().runs > after && !rig.discoveryChecking()) return true;
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
   return false;
@@ -363,20 +356,13 @@ static void checkSurfacesAgree(ndtest::Ctx& c, WebApi& api, const std::string& c
 static void testWebSurface(ndtest::Ctx& c) {
   std::printf("  -- (f)(g) web surface: badges, catalog, capabilities, background probes --\n");
   clearEnv();
-  FakeHttpTransport tx;
-  // Since CUM-545 a verify and a key write also read the key's model list (the
-  // badge + the picker catalog), queued right after the workspace probe.
-  Exchange models;
-  models.expectHost = "api.mistral.ai";
-  models.expectPathContains = "/v1/models";
-  models.body = "{\"data\":[]}";
-  tx.script.push_back(ok200("{\"items\":[]}"));   // probe #1 (connectors write): empty workspace
-  tx.script.push_back(ok200(kListing));           // probe #2 (/api/verify)
-  tx.script.push_back(models);                    // the verify's model-list read
-  tx.script.push_back(ok200(kListing));           // probe #3 (after a Mistral key write)
-  tx.script.push_back(models);                    // the new key's model-list read
+  // Since CUM-545 a verify and a key write also read the key's model list (the badge + the
+  // picker catalog); the routes answer by path, so the interleaving with the sweep is free.
+  FakeMistralRoutes tx;   // sweep #1 (connectors write): an empty workspace
   Config cfg;
   NimbusdRig::Options o = opts("mws-f", "openai,anthropic,mistral,cumulo");
+  o.discoveryGapMs = 1;   // whole sweeps within the test's waits
+  o.discoveryRetryMs = 1;
   o.subPriority = "openai,mistral,anthropic";
   NimbusdRig rig(cfg, o, &tx);
   rig.applyProviderKey("mistral", "mk_TEST_KEY_6");
@@ -401,32 +387,39 @@ static void testWebSurface(ndtest::Ctx& c) {
          "the refusal carries the device's sentence for the page to show");
   }
   c.eqi(post(api, "/api/connectors", formEncode("blob", kBlob)).status, 200, "POST /api/connectors saves the registry");
-  c.ok(waitForProbe(rig, 1, 200), "the write queued a workspace probe (it was unchecked)");
+  c.ok(waitForSweep(rig, 0), "the write queued a discovery sweep (it was unchecked)");
   c.eqi(badgeAuthOf(get(api, "/api/connectors"), "gcal"), 2,
         "an empty workspace: the gcal badge reads refused (auth 2)");
 
   // POST /api/verify provider=mistral re-probes; the live-shaped listing flips gcal.
+  tx.listing = kListing;   // sweep #2 (/api/verify)
+  uint32_t runs = rig.workspaceProbe().runs;
   c.eqi(post(api, "/api/verify", "provider=mistral").status, 200, "POST /api/verify accepted");
-  c.ok(waitForProbe(rig, 2, 200) && rig.workspaceProbe().noted, "verify ran the workspace probe");
+  c.ok(waitForSweep(rig, runs) && rig.workspaceProbe().noted, "verify ran a discovery sweep");
   c.eqi(post(api, "/api/verify", "provider=openai").status, 200, "a verify for an unkeyed provider is acknowledged");
   const std::string conns = get(api, "/api/connectors");
   c.eqi(badgeAuthOf(conns, "gcal"), 1, "after verify the gcal badge reads usable (auth 1)");
   c.ok(has(conns, "\"host\":\"mistral\""), "the badge host is the resolved head (mistral)");
   c.ok(!has(conns, "mk_TEST_KEY"), "no key material in the connectors view");
+  c.ok(!has(conns, "\"discovered\""), "an engine-1 instance serves no discovered list (round 3)");
 
   checkSurfacesAgree(c, api, conns);
 
   // A Mistral key write resets the answer and queues a fresh probe.
+  runs = rig.workspaceProbe().runs;
   c.eqi(post(api, "/api/orch", "mistKey=mk_TEST_KEY_7_WEB").status, 200, "POST /api/orch mistKey saves");
-  c.ok(waitForProbe(rig, 3, 200), "the key write queued a fresh workspace probe");
-  c.eqi(authOf(rig, "gcal"), 1, "the re-probe under the new key restores gcal");
+  c.ok(waitForSweep(rig, runs), "the key write queued a fresh discovery sweep");
+  c.eqi(authOf(rig, "gcal"), 1, "the sweep under the new key restores gcal");
   bool newBearer = false;
-  for (const auto& h : tx.seen.back().headers)
-    if (h.first == "Authorization" && h.second == "Bearer mk_TEST_KEY_7_WEB") newBearer = true;
-  c.ok(newBearer, "the re-probe used the NEW key");
-  for (int i = 0; i < 150 && tx.seen.size() < 5; i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  c.eqi((long)tx.seen.size(), 5,
-        "three workspace probes + two model-list reads (verify, key change); no stray requests");
+  const auto seen = tx.seen();
+  for (const auto& r : seen)
+    if (has(r.path, "/v1/connectors"))
+      for (const auto& h : r.headers)
+        if (h.first == "Authorization" && h.second == "Bearer mk_TEST_KEY_7_WEB") newBearer = true;
+  c.ok(newBearer, "the sweep used the NEW key");
+  for (int i = 0; i < 150 && tx.count("/v1/models") < 2; i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  c.eqi((long)tx.count("/v1/connectors?"), 3, "three list reads (write, verify, key change)");
+  c.eqi((long)tx.count("/v1/models"), 2, "two model-list reads (verify, key change); no stray requests");
   eng.stop();
   clearEnv();
 }
@@ -479,6 +472,95 @@ static void testCoalesceTagAndQueuedSave(ndtest::Ctx& c) {
   clearEnv();
 }
 
+
+// (i) lane E2-C1 review: the daemon spaces its passes like the device (about 1.5 s apart, a
+// minute after a failure), so a short outage or a 429 never spends the three tries at once.
+static void testSweepIsSpaced(ndtest::Ctx& c) {
+  std::printf("  -- (i) the hosted sweep is spaced, and a failure waits before its retry --\n");
+  clearEnv();
+  FakeMistralRoutes tx;
+  tx.listing = kListing;
+  Config cfg;
+  NimbusdRig::Options oi = opts("mws-i", "mistral");   // default spacing
+  oi.engine = 2;   // the Connectors pane's Refresh is engine 2's
+  NimbusdRig rig(cfg, oi, &tx);
+  rig.applyProviderKey("mistral", "mk_TEST_KEY_9");
+  c.eq(rig.connectors().replaceBlob(kBlob), "", "Studio cards (engine 1 sweeps only with one)");
+  EngineThread eng(&rig);
+  eng.start();
+  ReplyBuffer replies;
+  WebApi api(&rig, &eng, &replies);
+  ApiResp r;
+  api.handle("POST", "/api/connectors/check", "", r);
+  c.eqi(r.status, 200, "Refresh accepted");
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  c.ok(tx.count("/v1/connectors") <= 2, "one request, not the whole sweep, within 0.6 s");
+  c.ok(rig.discoveryChecking(), "and the sweep is still running");
+  eng.stop();
+  FakeMistralRoutes down;
+  down.listStatus = 0;
+  NimbusdRig::Options oi2 = opts("mws-i2", "mistral");
+  oi2.engine = 2;
+  NimbusdRig rig2(cfg, oi2, &down);
+  rig2.applyProviderKey("mistral", "mk_TEST_KEY_9");
+  rig2.connectors().replaceBlob(kBlob);
+  EngineThread eng2(&rig2);
+  eng2.start();
+  WebApi api2(&rig2, &eng2, &replies);
+  api2.handle("POST", "/api/connectors/check", "", r);
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  c.eqi((long)down.count("/v1/connectors"), 1, "a failed request is not retried at once");
+  c.ok(!has(rig2.discoveredJson(), "\"stopped\":\"no answer\""), "so one blip does not stop the sweep");
+  eng2.stop();
+  clearEnv();
+}
+
+
+// (j) round 3: a default (engine-1) hosted instance with a Mistral key and no Studio card sends
+// nothing at start or in the one-shot CLI, and its page gets no engine-2 fields.
+static void testEngine1KeepsTheOldRule(ndtest::Ctx& c) {
+  std::printf("  -- (j) engine 1: no sweep without a Studio card, no engine-2 fields --\n");
+  clearEnv();
+  FakeMistralRoutes tx;
+  tx.listing = kListing;
+  Config cfg;
+  NimbusdRig rig(cfg, opts("mws-j", "mistral"), &tx);   // engine 1, the default
+  rig.applyProviderKey("mistral", "mk_TEST_KEY_10");
+  c.ok(!rig.refreshMistralWorkspace(), "the one-shot path sends no sweep");
+  EngineThread eng(&rig);
+  eng.start();
+  if (rig.claimProbe()) postDiscovery(&rig, &eng, /*start=*/true);   // as queueStartupChecks does
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  c.eqi((long)tx.count("/v1/connectors"), 0, "the startup post sends zero requests");
+  ReplyBuffer replies;
+  WebApi api(&rig, &eng, &replies);
+  const std::string conns = get(api, "/api/connectors");
+  c.ok(!has(conns, "\"discovered\"") && !has(conns, "\"byHand\""), "GET /api/connectors carries no engine-2 field");
+  eng.stop();
+  // Engine 2: the same rig shape sweeps (no Studio card needed) and serves the list.
+  NimbusdRig::Options o2 = opts("mws-j2", "mistral");
+  o2.engine = 2;
+  o2.discoveryGapMs = 1;
+  FakeMistralRoutes tx2;
+  tx2.listing = kListing;
+  NimbusdRig rig2(cfg, o2, &tx2);
+  rig2.applyProviderKey("mistral", "mk_TEST_KEY_10");
+  rig2.connectors().replaceBlob(kBlob);
+  EngineThread eng2(&rig2);
+  eng2.start();
+  WebApi api2(&rig2, &eng2, &replies);
+  ApiResp chk;
+  api2.handle("POST", "/api/connectors/check", "", chk);
+  c.eqi(chk.status, 200, "engine 2: the pane's Refresh is accepted");
+  c.ok(waitForSweep(rig2, 0), "and runs a sweep");
+  const std::string conns2 = get(api2, "/api/connectors");
+  c.ok(has(conns2, "\"discovered\":{\"mistral\":{") && has(conns2, "\"name\":\"google_calendar\"") &&
+           has(conns2, "\"byHand\":true"),
+       "engine 2: GET /api/connectors serves the discovered list beside the hand-entered cards");
+  eng2.stop();
+  clearEnv();
+}
+
 int main() {
   ndtest::Ctx c;
   c.suite = "mistral workspace gating (device parity)";
@@ -490,6 +572,8 @@ int main() {
   testWebRouteFollowsTheHead(c);
   testWebSurface(c);
   testCoalesceTagAndQueuedSave(c);
+  testSweepIsSpaced(c);
+  testEngine1KeepsTheOldRule(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

@@ -11,12 +11,14 @@
 #include <new>
 
 #include "nimbus/harness/plain/deliver.h"
+#include "nimbus/harness/plain/texts.h"   // kNothingSaved (E2-Z30)
 #include "nimbus/harness/plain/exchange.h"   // providerSlugOf: the head's host as the tables name it
 #include "nimbus/orch/effect_ring.h"
 #include "nimbus/orch/tool_groups.h"         // kMoreTool
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/log.h"
+#include "nimbus/orch/tx/search.h"   // ownerTextShown (E2-Z68 round two)
 
 namespace agent {
 namespace plain {
@@ -73,7 +75,8 @@ std::string firstLine(const std::string& s) { return s.substr(0, s.find('\n')); 
 void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   if (!open_.empty() && it.turn != open_.front().turn) open_.clear();
   if (it.kind == tx::ItemKind::Call) {
-    open_.push_back(Open{it.turn, it.id, targetOf(it), it.eff, it.n == nimbus::orch::kMoreTool});
+    open_.push_back(Open{it.turn, it.id, targetOf(it), it.eff, it.n == nimbus::orch::kMoreTool,
+                         it.eff ? truth::targetOfArgs(it.args) : std::string()});
     return;
   }
   if (it.kind != tx::ItemKind::Result || open_.empty()) return;
@@ -88,6 +91,7 @@ void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   r.epoch = it.t;
   r.tool = call.tool;
   r.routed = call.routed;
+  r.target = call.target;
   r.ok = it.ok;
   r.text = firstLine(it.x.empty() ? it.st : it.x);
   out.push_back(std::move(r));
@@ -185,7 +189,7 @@ void readArena(const tx::TxArena& arena, uint32_t turn, TurnRead& out) {
       scan.add(it, out.receipts);
     } else if (e.kind == tx::ItemKind::User || out.owner.empty()) {
       if (e.kind == tx::ItemKind::User) out.tzMinutes = it.tzMinutes;
-      out.owner += (out.owner.empty() ? "" : "\n") + it.x;
+      out.owner += (out.owner.empty() ? "" : "\n") + tx::ownerTextShown(it);   // E2-Z68: the probe has no photo
     }
   }
 }
@@ -200,7 +204,7 @@ class Binding {
     const uint32_t sent = probes_;   // every probe this binding sent: the difference is this reply's
     try {
       if (c.held && open_ && turn_ == c.turn->turn) heldRound(*c.turn, *c.text, out);
-      else firstAnswer(*c.turn, *c.text, !c.cut && !c.last && !c.held, out);
+      else firstAnswer(*c.turn, *c.text, out);
     } catch (const std::bad_alloc&) {   // a refused allocation skips the check: the reply goes out as it is
       out = DeliverDecision{};
     }
@@ -238,15 +242,13 @@ class Binding {
     };
   }
 
-  void firstAnswer(const TurnCtx& turn, const std::string& reply, bool canHold, DeliverDecision& out) {
+  // E2-Z30: the probe is asked, but the reply is never held for a restating round (the run of 1 Dec: the head
+  // answered the facts item as a new message and that answer replaced the reply, once a right one). The reply goes
+  // out as written; close() adds the one true line the receipts support.
+  void firstAnswer(const TurnCtx& turn, const std::string& reply, DeliverDecision& out) {
     open(turn);
-    const std::string item = check_.atFinal(reply, canHold);
-    if (item.empty()) return close(reply, true, &out);
-    report_.held = true;
-    heldReply_ = reply;
-    out.verdict = DeliverVerdict::Hold;
-    out.deviceNote = item;
-    showWait(turn);
+    (void)check_.atFinal(reply, /*canHold=*/false);
+    close(reply, true, &out);
   }
 
   // The held round answered (or, from the engine's failure path, the held reply itself goes out:
@@ -291,9 +293,13 @@ class Binding {
     t.nowEpoch = nowEpoch_ = d_.now ? d_.now() : (int64_t)turn.startedAt;
     t.utcOffsetSec = read.tzMinutes * 60;
     noted_ = 0;
+    landed_.clear();
     for (const Receipt& r : read.receipts) noted_ += r.turn == turn.turn;
-    for (const Receipt& r : read.receipts)
-      if (r.turn == turn.turn) t.now.push_back(effect(r));
+    for (const Receipt& r : read.receipts) {
+      if (r.turn != turn.turn) continue;
+      t.now.push_back(effect(r));
+      if (t.now.back().ok && t.now.back().kind != truth::Kind::Read) landed_.push_back(t.now.back());   // E2-Z36
+    }
     t.ringKnown = recent(turn.turn, read, t.recent);
     report_.ringKnown = t.ringKnown;
     check_.reset(nullptr, turn.chatId, read.owner);
@@ -316,6 +322,7 @@ class Binding {
     e.receipt = r.text;
     const bool reached = !r.routed || (d_.resolves ? d_.resolves(r.tool) : nimbus::orch::toolClassRow(r.tool) != nullptr);
     e.kind = receiptKind(r.tool, reached);
+    e.target = r.target;   // E2-Z23 (G35): a failed write stands until the same target lands
     return e;
   }
 
@@ -367,12 +374,38 @@ class Binding {
     report_.first = o.first;
     report_.retried = o.retried;
     report_.shadowDue = o.shadowDue;
-    report_.receipt = !o.status.empty() && out;
-    if (out && !o.status.empty()) {
-      out->status = StatusLine::FailedWrite;
-      out->statusText = o.status;
+    // E2-Z30, E2-Z36: a flagged reply goes out whole; no failed write explains the flag, so one true line follows
+    // it: what did land this turn and that nothing else was saved (or that nothing was), at its own low rank so a
+    // cut, limit, storage or memory line set first is kept. A reply the probe did not flag gets no line.
+    const bool flagged = o.status.empty() && o.first == truth::Verdict::Yes;
+    const std::string line = flagged ? savedLine() : o.status;
+    report_.receipt = !line.empty() && out;
+    if (out && !line.empty()) {
+      out->status = flagged ? StatusLine::NothingSaved : StatusLine::FailedWrite;
+      out->statusText = line;
     }
     if (o.shadowDue) queueShadow(o, reply);
+  }
+
+  // E2-Z36, E2-Z43: "Note: nothing was saved this turn." or "Note: only this was done this turn: <tool>: <receipt>;
+  // ... and N more" (each receipt cut at kLandedBytes with a cut mark).
+  static constexpr size_t kLandedShown = 3, kLandedBytes = 80;
+  std::string savedLine() const {
+    namespace dn = texts::device_notes;
+    std::string what;
+    for (size_t i = 0; i < landed_.size() && i < kLandedShown; ++i) {
+      std::string one = landed_[i].tool + dn::kReasonSep + landed_[i].receipt;
+      if (one.size() > kLandedBytes) {
+        size_t n = kLandedBytes;
+        while (n > 0 && (static_cast<unsigned char>(one[n]) & 0xC0) == 0x80) n--;
+        one.resize(n);
+        one += texts::tool_results::kCutMark;
+      }
+      what += (what.empty() ? "" : "; ") + one;
+    }
+    if (what.empty()) return std::string(dn::kNotePrefix) + dn::kNothing + dn::kSavedThisTurn;
+    if (landed_.size() > kLandedShown) what += dn::kAndMore + std::to_string(landed_.size() - kLandedShown) + dn::kMore;
+    return std::string(dn::kNotePrefix) + dn::kOnlyDone + what;
   }
 
   void queueShadow(const truth::Outcome&, const std::string& reply) {
@@ -432,6 +465,7 @@ class Binding {
   int64_t nowEpoch_ = 0;
   size_t noted_ = 0;
   bool open_ = false, finished_ = false, opened_ = false;
+  std::vector<truth::TurnEffect> landed_;   // E2-Z36: this turn's writes that landed (their receipts say so)
   // The recent receipts kept across turns (they stay after compaction takes them from the arena).
   std::vector<Receipt> kept_;
   uint64_t firstFrom_ = 0;

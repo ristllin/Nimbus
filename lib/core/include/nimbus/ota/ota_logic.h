@@ -141,7 +141,7 @@ bool typeAllowedForBoard(const char* type, bool isFreenove);
 
 // Derive the OTA device type from hardware identity during the transition boot
 // (existing devices that carry no otaType yet). isFreenove = SOLIDE_BOARD==
-// freenove_s3; screenIsTft = stored scrModel=="tft". Solide+tft -> "nimbus-tft"
+// freenove_s3; screenIsTft = storedScreenIsTft(stored scrModel). Solide+tft -> "nimbus-tft"
 // (the Solide family has exactly one type, so hardware identity fixes it);
 // Solide+eink -> "" (frozen: e-ink gets no more updates); Freenove -> "" as well,
 // because the Freenove family has three sizes (28/35/40) that identity cannot
@@ -151,6 +151,38 @@ bool typeAllowedForBoard(const char* type, bool isFreenove);
 // being guessed. Writes buf, returns its length (0 for every untyped case, which
 // the glue leaves unset -> no update offered).
 size_t deriveDeviceType(char* buf, size_t cap, bool isFreenove, bool screenIsTft);
+
+// Lane E2-Z65: the stored screen model as the derivation reads it, the same rule as store::screenModel: absent
+// ("" or null) or "tft" is the colour panel; any other stored value (a real e-ink board) is not. Before E2-Z65 an
+// absent key read as e-ink, so a classic that never stored scrModel (flashed by cable, not by the web flasher) kept
+// its build tag "esp32s3" and found no image in the typed manifest ("(none found)" on /update back).
+bool storedScreenIsTft(const char* stored);
+
+// The type a check matches the typed manifest against (src/sys/ota_update.cpp otaVariant, host-testable):
+// the stored otaType when there is one (refused, "", when it is not this board family's); with none, and
+// mayDerive (a product build), the transition derivation from the stored screen model (derived = true: the
+// glue stores it); otherwise the build's own tag (buildTag: "esp32s3", "test", ...), which no typed
+// manifest carries.
+// Lane E2-Z65 round two: why a check settled. Found: a manifest for this type was read. NoImage: the manifest has no
+// image for this release type ("variant", or no type at all). NoRelease: no stable manifest is published (HTTP 404,
+// "no-release"). Error: any other failure (the check is retried).
+enum class CheckSettle : uint8_t { Found, NoImage, NoRelease, Error };
+CheckSettle settleOf(const char* err);
+// The refusal a check gives before any fetch when this build has no release type at all (a stored type of the wrong
+// family resolves to ""): "variant", so it settles as no image, never as a failed check. nullptr when a type exists.
+const char* typeRefusal(const char* type);
+// The reason a check returns when no manifest was picked (lane E2-Z65, closing check). Off the candidate channel:
+// the stable one. On it: a real error of the candidate fetch (a timeout, a 5xx) wins over a settled stable reason, so a
+// network failure stays an error that is retried, never a settled "no image"; a candidate "no-release" next to a stable
+// "variant" settles as "no-release". Otherwise the stable reason.
+const char* noPickReason(const char* stableErr, const char* candErr, bool onCandidate);
+
+struct TypeResolution {
+  char type[24] = {0};
+  bool derived = false;
+};
+TypeResolution resolveDeviceType(const char* storedType, const char* storedScreen, bool isFreenove,
+                                 const char* buildTag, bool mayDerive);
 
 // --- signed message ---------------------------------------------------------
 // The canonical payload CI signs and the device verifies:
@@ -290,6 +322,19 @@ struct IdleSnapshot {
 inline constexpr int      kAutoBattFloorPct  = 50;
 inline constexpr uint32_t kAutoHeapFloorB    = 24u * 1024u;
 bool autoInstallAllowed(const IdleSnapshot& s);
+// The battery sense pin was proven to have nothing on it (lane E2-Z66): there is no
+// pack to protect, and the board runs on external power. A driven pin keeps its gate.
+// Proven only with no evidence a pack ever worked here (a valid reading this boot, or a
+// stored model that counts): a pack whose sense lead came loose reads "not driven" too,
+// and keeps the battery gate.
+inline bool noPackProven(bool monitoringOn, bool senseNotDriven, bool packEvidence) {
+  return monitoringOn && senseNotDriven && !packEvidence;
+}
+inline void noPackOnSensePin(IdleSnapshot& s, bool senseNotDriven) {
+  if (!senseNotDriven) return;
+  s.battMonEnabled = false;
+  s.onExternalPower = true;
+}
 
 // --- definitive check result ------------------------------------------------
 // A completed /api/ota/check ALWAYS resolves to one of these, so a caller that

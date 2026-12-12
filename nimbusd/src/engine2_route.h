@@ -1,0 +1,128 @@
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+#include <sys/statvfs.h>
+
+#include "engine2_host.h"
+#include "engine_thread.h"
+#include "nimbus/harness/plain/agents.h"          // deliverReports
+#include "nimbus/harness/plain/chat_commands.h"   // chatCommandRoute
+#include "nimbus/orch/command.h"
+#include "rig.h"
+
+// engine2_route - lane E2-P-HOST2: which messages engine 2 takes on a hosted instance and how, built once at
+// start while engine 2 runs (main.cpp startEngine2):
+//   * every approved chat: the owner's (the web chat and the owner's Telegram chats, one conversation) and each
+//     member's (a conversation of their own, on their role; Engine2Host::say);
+//   * the slash commands as on the device (commands_plain.cpp, plain::chatCommandRoute): /clear, /compact and a
+//     bare /budget act on engine 2 for the owner; every other command, and a member's owner verb, gets the
+//     instance's own engine-agnostic answer (NimbusdRig::handleCommand), never a model turn;
+//   * a finished sub-agent's report as an engine-2 turn in the chat that started it (plain::deliverReports).
+namespace nimbusd {
+
+// Lane E2-REP3: the instance's live state for engine 2's device.status (hosted_e2_device.h), `provider` and `model` the head the chats run on.
+inline std::string engine2StatusJson(NimbusdRig& rig, const std::string& provider, const std::string& model) {
+  JsonDocument d;
+  d["name"] = rig.settings().devName;
+  d["host"] = "nimbusd";
+  d["fw"] = NIMBUS_FW_VERSION_ENGINE2;
+  d["engine"] = 2;
+  JsonObject clock = d["clock"].to<JsonObject>();
+  clock["local"] = hosted::localTime(vclock::now(), "%Y-%m-%d %H:%M");
+  clock["tz"] = rig.clockTz();
+  JsonObject head = d["head"].to<JsonObject>();
+  head["provider"] = provider;
+  head["model"] = model;
+  JsonObject disk = d["disk"].to<JsonObject>();
+  struct statvfs v;
+  if (::statvfs(rig.dataDir().c_str(), &v) == 0) {
+    disk["totalBytes"] = (double)v.f_blocks * (double)v.f_frsize;
+    disk["freeBytes"] = (double)v.f_bavail * (double)v.f_frsize;
+  }
+  JsonDocument spend;
+  if (deserializeJson(spend, rig.spendCeiling().stateJson()) == DeserializationError::Ok)
+    d["spend"] = spend.as<JsonObject>();
+  if (const Engine2Stats* s = rig.engine2Stats()) d["turnCount"] = s->turns.load();
+  std::string out;
+  serializeJson(d, out);
+  return out;
+}
+
+using Engine2Deliver = std::function<void(const std::string& chat, const std::string& text)>;
+
+// One slash command on engine 2. The owner is the web chat or an Admin chat.
+inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deliver& deliver, const std::string& chat,
+                           const std::string& text) {
+  const nimbus::orch::Command c = nimbus::orch::parseCommand(text);
+  const bool owner = rig.telegramAccess().principalFor(chat).owner;
+  using R = agent::plain::ChatCommandRoute;
+  const R route = agent::plain::chatCommandRoute(c);
+  std::fprintf(stderr, "[nimbusd] engine2: /%s from %s: %s\n", c.verb.c_str(), chat.c_str(),
+               agent::plain::chatCommandRouteSlug(route));
+  if (owner && deliver && route == R::Clear) return deliver(chat, host.clearCommand(c.args));
+  if (owner && deliver && route == R::Compact) return deliver(chat, host.compactCommand());
+  // Lane E2-Z2 (G02): /prefs as on the device: the rules and the held notes, answered on engine 2's notes.
+  if (owner && deliver && c.verb == "prefs") return deliver(chat, host.prefsCommand(rig.prefsContext(), c.args));
+  if (owner && deliver && route == R::BudgetView) {
+    const std::string view = host.budgetViewText(chat);
+    return deliver(chat, view.empty() ? std::string(kNoStartLine) : view);
+  }
+  (void)rig.handleCommand(chat, text);
+}
+
+// G38 (E2-Z18, tested since E2-Z21): memory.edit and scope memories over this instance's long-term memories,
+// through engine 1's handlers on the rig (editMemoryFor: its archive op lists or searches the cold archive, which
+// a hosted instance does not keep, so it says so in engine 1's words).
+inline void bindEngine2Memory(NimbusdRig& rig, Engine2Options& o) {
+  o.memoryEdit = [&rig](const nimbus::orch::Principal& who, const std::string& op, const std::string& id,
+                        const std::string& text, std::string& out) { return rig.editMemoryFor(who, op, id, text, out); };
+  o.memories = [&rig](const nimbus::orch::Principal& who, const std::string& q, std::string& out) {
+    return rig.searchMemoriesFor(who, q, out);
+  };
+}
+
+inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deliver deliver) {
+  Engine2Route r;
+  r.takes = [&rig](const std::string& chat, const std::string&, bool) {
+    return chat == kWebChatId || rig.telegramAccess().mayConverse(chat);
+  };
+  r.say = [&rig, &host, deliver](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
+    if (nimbus::orch::parseCommand(text).isCommand) return engine2Command(rig, host, deliver, chat, text);
+    const char* ch = chat == kWebChatId ? "web" : "tg";
+    if (photos.empty()) {
+      (void)host.say(chat, text, ch);
+      return;
+    }
+    // E2-P-PHOTO: the photos as engine 1's channel offers them (kept, rows written), taken by engine 2. Lane E2-Z46:
+    // the offer runs inside say, where the turn is taken, and its rows carry "e2" when an engine-2 turn takes them.
+    (void)host.say(chat, text, ch, [&rig, &chat, &text, &photos](const std::string& tags) {
+      return rig.offerPhotoTurn(chat, text, photos, tags);
+    });
+    nimbus::orch::dropTurnImages();   // a set the turn never took
+  };
+  r.idle = [&host](bool waiting) { return host.idle(waiting); };
+  r.recheck = [&host] { return host.parkUpkeep(); };
+  r.mcp = [&host](const std::string& rpc, const nimbus::orch::Principal& who) { return host.mcpCall(rpc, who); };   // G26   // lane E2-Z2 (G01): engine 2's re-check and back line
+  NimbusdRig::Engine2Web web;   // lane E2-Z7 (G24): the web panels read engine 2
+  web.ask = [&host](int kind, const std::string& chat, uint64_t arg, size_t round) {
+    return host.webAsk(kind, chat, arg, round);
+  };
+  web.tools = [&host] { return &host.registry(); };
+  web.heldRows = [&host] { return host.heldNoteRows(); };
+  web.answerHeld = [&host](bool approve, const std::string& row) { return host.answerHeldNote(approve, row); };
+  rig.setEngine2Web(std::move(web));
+  rig.setEngine2Reports([&rig, &host](const std::string& chat) {
+    int ran = 0;
+    const agent::plain::Status st = agent::plain::deliverReports(
+        rig.jobs(), chat, [&host](const std::string& c, const std::string& note) { return host.reportTurn(c, note); },
+        ran);
+    if (ran || !st.ok())
+      std::fprintf(stderr, "[nimbusd] engine2: agent reports for %s: %d ran, %s\n", chat.c_str(), ran,
+                   nimbus::orch::tx::errSlug(st.err));
+  });
+  return r;
+}
+
+}  // namespace nimbusd

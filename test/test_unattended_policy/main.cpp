@@ -195,9 +195,10 @@ static void test_every_registered_tool_has_a_class() {
       TEST_ASSERT_TRUE_MESSAGE(u != ToolUse::Read, rows[i].name);
     else if (paid)
       TEST_ASSERT_EQUAL_MESSAGE((int)ToolUse::Spend, (int)u, rows[i].name);
-    else if (name != "image.note")
+    else if (name != "image.note" && name != "tenant.list")
       TEST_ASSERT_TRUE_MESSAGE(u == ToolUse::Read, rows[i].name);
   }
+  TEST_ASSERT_EQUAL((int)ToolUse::Control, (int)useOf("tenant.list"));   // review of wave 2: OwnerAttended on engine 1
   TEST_ASSERT_EQUAL((int)ToolUse::Control, (int)useOf("mcp.gmail.send_mail"));
   TEST_ASSERT_EQUAL((int)ToolUse::Control, (int)useOf("no_such_tool"));
   TEST_ASSERT_EQUAL((int)ToolUse::Memory, (int)useOf("image.note"));
@@ -243,6 +244,8 @@ static void test_the_named_classes() {
 static void test_every_class_refuses_writes_and_sends_in_plain_words() {
   for (TurnClass c : kUnattended) {
     for (const std::string& name : everyToolName()) {
+      // device control with no action is the listing question (lane E2-Z28): its own test below.
+      if (name == "device.control" || name == "device_control") continue;
       Args none("{}");
       const ToolUse u = toolUseFor(name, none.view());
       const std::string why = unattendedRefusal(F(c), name, none.view());
@@ -310,6 +313,8 @@ static void test_writes_only_to_listed_paths() {
 static void test_the_offered_list_follows_the_table() {
   for (TurnClass c : kUnattended)
     for (const std::string& name : everyToolName()) {
+      // device control with no action is the listing question (lane E2-Z28): its own test below.
+      if (name == "device.control" || name == "device_control") continue;
       Args none("{}");
       if (name == "device.control" || name == "device_control") continue;   // offered by its action's class (below)
       const bool listedOk = unattendedMayList(F(c), name);
@@ -934,7 +939,7 @@ static void test_the_device_notice_path_calls_no_model() {
   for (const char* banned : {"injectScheduledTurn", "injectBoundedTurn", "stageSystemTurn", "handleMessage",
                              "injectMessage", "ownerChat()", "telegram::send("})
     TEST_ASSERT_TRUE_MESSAGE(onValidated.find(banned) == std::string::npos, banned);
-  const std::string orch = readSource("src/agent/orchestrator.cpp");
+  const std::string orch = readSource("src/agent/orchestrator_e1.cpp");
   const std::string drain = between(orch, "static void drainUpdateNotice()", "\n}\n");
   for (const char* needed : {"agent::telegram::ownerChat()", "telegram::send(chat, text", "g_engine->recordNotice(",
                              "loops::hasRoutines()", "/loop grants on"})
@@ -942,11 +947,48 @@ static void test_the_device_notice_path_calls_no_model() {
   for (const char* banned : {"injectScheduledTurn", "injectBoundedTurn", "handleMessage", "runTurn", "systemTurnMayStart"})
     TEST_ASSERT_TRUE_MESSAGE(drain.find(banned) == std::string::npos, banned);
   TEST_ASSERT_TRUE(orch.find("stageSystemTurn") == std::string::npos);
+  TEST_ASSERT_TRUE(readSource("src/agent/orchestrator_common.cpp").find("stageSystemTurn") == std::string::npos);
   // Both registries consult the policy at the access seam, the LAN endpoint excepted.
   const std::string mem = readSource("src/agent/memory_subsystem.cpp");
   TEST_ASSERT_TRUE(mem.find("unattendedRefusal(orchestrator::unattendedFacts(), name, args)") != std::string::npos);
   const std::string rig = readSource("nimbusd/src/rig.h");
   TEST_ASSERT_TRUE(rig.find("unattendedRefusal(eng_->unattendedFacts(), name, args)") != std::string::npos);
+}
+
+// Review of wave 2, item 8: device_control's key/value forms of a config action ({"action":{"type":"config",
+// "key":...,"value":...}} and {"config":{"key":...}}) do not validate as an ambient knob: on a reminder or wake-up
+// they are settings and refused; the light stays open.
+static void test_a_config_key_value_form_is_a_setting_on_an_unattended_turn() {
+  for (TurnClass c : {TurnClass::Reminder, TurnClass::Wakeup}) {
+    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","key":"profile","value":1}})").empty());
+    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","config":{"key":"posture","value":2}}})").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device_control", R"({"action":{"type":"lights","value":"off"}})").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device_control", R"({"action":{"type":"config","ledBrightness":40}})").empty());
+  }
+}
+
+// Review of wave 2, item 9: tenant.list (engine 1's OwnerAttended row) is never offered or run in a turn nobody
+// writes, so a routine that names no tools does not get it.
+static void test_tenant_list_is_closed_to_every_unattended_turn() {
+  for (TurnClass c : kUnattended) {
+    TEST_ASSERT_FALSE(unattendedMayList(F(c), "tenant.list"));
+    TEST_ASSERT_FALSE(refusal(c, "tenant.list").empty());
+  }
+}
+
+// Lane E2-Z28 (board session 10, step 5): a reminder "turn the ring light blue" answered that it cannot set a
+// colour. device.control (led: r, g, b) was hidden from the reminder: the registry lists a tool by asking the
+// access seam with no arguments, and with no action device.control read as a setting. With no action it is
+// judged as it is listed (the light and speech row); a call still names its action and is classed by it.
+static void test_device_control_is_listed_where_the_light_is_open() {
+  for (TurnClass c : {TurnClass::Reminder, TurnClass::Wakeup}) {
+    TEST_ASSERT_TRUE(refusal(c, "device.control").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device_control").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device.control", R"({"action":{"type":"led","r":0,"g":0,"b":255}})").empty());
+    TEST_ASSERT_FALSE(refusal(c, "device.control", R"({"action":{"type":"reboot"}})").empty());
+  }
+  for (TurnClass c : {TurnClass::Routine, TurnClass::SubagentReport})   // no light: still closed
+    TEST_ASSERT_FALSE(refusal(c, "device.control").empty());
 }
 
 int main(int, char**) {
@@ -974,5 +1016,8 @@ int main(int, char**) {
   RUN_TEST(test_no_paid_call_where_the_row_says_no_spend);
   RUN_TEST(test_the_notice_row_carries_no_earlier_effects);
   RUN_TEST(test_the_routine_switch_grants_connectors_never_an_attach);
+  RUN_TEST(test_a_config_key_value_form_is_a_setting_on_an_unattended_turn);
+  RUN_TEST(test_tenant_list_is_closed_to_every_unattended_turn);
+  RUN_TEST(test_device_control_is_listed_where_the_light_is_open);
   return UNITY_END();
 }

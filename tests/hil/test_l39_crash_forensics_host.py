@@ -363,6 +363,29 @@ def test_poll_gives_up_at_the_budget_with_the_last_error():
     assert clock.t >= 120.0 and len(calls) == 25  # every 5 s from 0 through 120
 
 
+@pytest.mark.parametrize("serve_at", [21.4, 22.2, 30.0])
+def test_the_crash_boot_budget_passes_a_measured_serve_with_margin(serve_at):
+    """Lane E2-Z67b: the device answered 21.4 to 22.2 s after a PANIC (E2-Z67's measurement). Every try that starts
+    before the station is back costs its connect timeout; the read of the durable log must still land inside the
+    budget, with at least half the budget to spare at the measured 22.2 s."""
+    clock, calls = _Clock(), []
+
+    def fetch():
+        calls.append(clock.t)
+        if clock.t < serve_at:
+            clock.t += l39.ERRLOG_CONNECT_S  # a try waits out its connect timeout
+            raise CONNECT_TIMEOUT("rejoining Wi-Fi")
+        return "served"
+
+    value, err = poll_until(
+        fetch, lambda v: v == "served", l39.ERRLOG_BUSY_BUDGET_S, l39.ERRLOG_RETRY_S, clock.now, clock.sleep
+    )
+    assert value == "served" and err is None
+    assert clock.t <= serve_at + l39.ERRLOG_CONNECT_S + l39.ERRLOG_RETRY_S
+    if serve_at <= 22.2:
+        assert l39.ERRLOG_BUSY_BUDGET_S - clock.t >= l39.ERRLOG_BUSY_BUDGET_S / 2
+
+
 def test_poll_lets_a_real_error_through():
     def fetch():
         raise ValueError("a bug in the test, not the network")

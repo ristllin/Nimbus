@@ -41,6 +41,7 @@ import time
 import pytest
 
 from webrig import LogFollower, chat_turn, ip_tok_or_skip, make_session, require_orchestrator
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 pytestmark = [pytest.mark.net, pytest.mark.agent]
 
@@ -88,7 +89,7 @@ def replay_cache_verdict(cache_r: int, cache_w: int, prefix: int, per_turn: int)
 
 def _per_turn_text(ip: str) -> str:
     """The per-turn block plus the per-turn input of the last turn (/api/lastturn)."""
-    page = _S.get(f"http://{ip}/api/lastturn", timeout=10).text
+    page = get_past_busy(_S.get, f"http://{ip}/api/lastturn", timeout=10).text
     assert SPLIT in page, "/api/lastturn shows no layout split - is this build older than the layout?"
     dyn = page.split(SPLIT, 1)[1].split("===== 2.", 1)[0]
     inp = page.split("===== 2.", 1)[1].split("===== 3.", 1)[0]
@@ -98,7 +99,7 @@ def _per_turn_text(ip: str) -> str:
 def _history_line(ip: str) -> str:
     """The 'device history this turn:' line of the last turn's anatomy header
     (L19-28): what the device itself sent as history in the system prompt."""
-    page = _S.get(f"http://{ip}/api/lastturn", timeout=10).text
+    page = get_past_busy(_S.get, f"http://{ip}/api/lastturn", timeout=10).text
     m = re.search(r"^device history this turn: (.*)$", page, re.M)
     assert m, "/api/lastturn shows no device history line - is this build older than the L19-28 header?"
     return m.group(1)

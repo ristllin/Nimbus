@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "nimbus/harness/plain/deliver.h"
+#include "nimbus/harness/plain/rails.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/turn_journal.h"
 #include "nimbus/orch/tx/arena.h"
@@ -73,8 +74,8 @@ class BootResume {
   Status act(ResumeReport& rep, const intents::OpenTurn& open) {
     switch (rep.action) {
       case BootAction::Close: return close(kCauseClosed, false);
-      case BootAction::SendStored: return sendStored(open);
-      case BootAction::Notice: return notice(open);
+      case BootAction::SendStored: return sendStored(open, rep.text);
+      case BootAction::Notice: return notice(open, rep.text);
       case BootAction::Resume: return resume(open, rep.outcome);
       case BootAction::None: break;
     }
@@ -174,21 +175,44 @@ class BootResume {
   bool readOutside(uint32_t turn) {
     for (size_t i = 0; i < d_.arena->count(); ++i) {
       tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.turn != turn || e.kind != tx::ItemKind::Result) continue;
-      if (d_.arena->get(i, item_).ok() && item_.cls == tx::ResultClass::Outside) return true;
+      if (!d_.arena->header(i, e).ok() || e.turn != turn) continue;
+      if (d_.arena->get(i, item_).ok() && itemOutside(item_)) return true;   // one item rule (RB-RL)
     }
     return false;
   }
 
+  // E2-Z45 item 6: what the boot can know of the turn's photos. When a request of the turn was answered (a call or a
+  // final answer is stored), its first request carried the photos its open showed ("sent:p<ref>"); "sent-open" says
+  // the open's photos are known (none went out when nothing was answered) while its views are not.
+  void photoEvents(tx::TurnEndFacts& f) {
+    std::vector<std::string> photos;
+    bool answered = false;
+    for (size_t i = d_.arena->count(); i-- > 0;) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok()) continue;
+      if (e.turn != ctx_.turn) {
+        if (e.turn < ctx_.turn) break;
+        continue;
+      }
+      if (e.kind == tx::ItemKind::Call || e.kind == tx::ItemKind::Assistant || e.kind == tx::ItemKind::Delivery) answered = true;
+      if (e.kind == tx::ItemKind::TurnOpen && d_.arena->get(i, item_).ok()) photos = item_.photos;
+    }
+    if (photos.empty()) return;
+    if (answered)
+      for (const std::string& ref : photos) f.events.push_back("sent:" + ref);
+    f.events.push_back("sent-open");
+  }
+
   // The e item and head.json: the turn is closed, nothing of it runs again.
   Status close(const char* cause, bool namedSend) {
+    tx::TurnEndFacts f;
+    f.cause = cause;
+    if (namedSend) f.events.push_back(kCauseSent);   // a reply that went out before the cut goes out twice
+    photoEvents(f);   // reads the turn's t item into item_: before item_ becomes the e item
     item_ = tx::Item{};
     item_.kind = tx::ItemKind::TurnEnd;
     item_.turn = ctx_.turn;
     item_.q = nextQ();   // turnEndItem measures the line at its q
-    tx::TurnEndFacts f;
-    f.cause = cause;
-    if (namedSend) f.events.push_back(kCauseSent);   // a reply that went out before the cut goes out twice
     Status st = turnEndItem(ctx_, f, item_);
     if (st.ok()) st = put(item_);
     if (!st.ok()) return st;
@@ -198,7 +222,7 @@ class BootResume {
     return Status::success();
   }
 
-  Status sendStored(const intents::OpenTurn& open) {
+  Status sendStored(const intents::OpenTurn& open, std::string& sentText) {
     if (!readAt(open.answerQ)) return Status::fail(Err::NotFound, "plain::resume.answer");
     std::string text = item_.x;   // a long reply: its whole text from the bulk file (RB-H81)
     if (!item_.handle.empty() && !d_.log->readBulk(item_.handle, 0, tx::kBulkMaxBytes, text).ok())
@@ -212,6 +236,7 @@ class BootResume {
       (void)count(open.turn, made_);
       return sent.ok() ? Status::fail(Err::Io, "plain::resume.send") : sent;
     }
+    sentText = text;
     item_ = tx::Item{};
     item_.kind = tx::ItemKind::Delivery;
     item_.turn = ctx_.turn;
@@ -223,7 +248,7 @@ class BootResume {
 
   // The plain crash notice (the released engine's own words), as the one status line. A notice
   // the channel refused leaves the turn open: a later boot sends it.
-  Status notice(const intents::OpenTurn& open) {
+  Status notice(const intents::OpenTurn& open, std::string& sentText) {
     nimbus::orch::TurnJournal j;
     j.chat = ctx_.chatId;
     j.kind = "message";
@@ -242,6 +267,7 @@ class BootResume {
     DeliverOutcome out;
     const Status sent = d_.deliver(in, out);
     if (!out.statusSent) return sent.ok() ? Status::fail(Err::Io, "plain::resume.notice") : sent;
+    sentText = line;
     return close(kCauseNotice, false);
   }
 

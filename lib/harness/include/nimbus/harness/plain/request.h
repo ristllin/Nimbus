@@ -6,6 +6,7 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/harness/plain/wire.h"
+#include "nimbus/orch/tx/rules.h"   // BoundTools (E2-FIX5)
 
 namespace nimbus {
 namespace orch {
@@ -34,6 +35,12 @@ inline constexpr uint32_t kWriteContentMax = 12000;  // write_file content on a 
 inline constexpr uint32_t kWriteContentMaxShort = 4096;  // on a 60 s host
 inline constexpr size_t kTimeZoneMax = 48;           // longer names are clipped
 inline constexpr size_t kModelNameMax = 64;
+inline constexpr size_t kConnectorNamesMax = 240;   // E2-Z32: the connector names after more's description
+// E2-Z6 G05: the owner's directive, at most nimbus::orch::kMemDirectiveMax bytes, on its own allowance beside
+// kSystemBytesCeiling (ruling 130 item 2: it never squeezes the pinned notes).
+inline constexpr size_t kDirectiveMax = 1500;
+// E2-Z6 G04: the open-questions band (5 items of 160 B with their marks), its own allowance as the directive's.
+inline constexpr size_t kOpenQuestionsMax = 1024;
 
 // Everything composition reads. The same facts give the same bytes (byte-stable): no
 // clock, no turn number, no attempt, nothing random is read. No fact names a use case:
@@ -41,18 +48,28 @@ inline constexpr size_t kModelNameMax = 64;
 struct RequestFacts {
   const TurnCtx* turn = nullptr;   // reads turn->model and turn->who only
   const nimbus::orch::ToolRegistry* reg = nullptr;  // the registered tools (with `more`)
+  std::string directive;       // the owner's directive as shown (effectiveDirective); "" = none (G05)
   std::string pinnedNotes;     // the person's pinned notes, one 'key: value' per line
+  std::string openQuestions;   // the owner's open questions (OpenQuestions::renderBlock); "" = none (G04)
   std::string skillsIndex;     // one line per approved skill, newest used first
   std::string digestBlock;     // tx::digestBlock
   std::string recentFiles;     // tx::recentFilesList
+  std::vector<std::string> toolServersWaiting;   // the owner's tool servers not yet approved (owner's turn only)
+  // E2-Z32: the catalog connectors not set up (orch::connectorSetups' ids), named after more's description on the
+  // owner's turns; it changes only when the connector set or the keys change, so the cached part stays stable.
+  std::vector<std::string> connectorsToAdd;
   std::string timeZone;        // IANA name ("Europe/London"); "" when not set
+  // E2-Z6 G52: the Voice replies setting (Unknown: not told, no sentence).
+  enum class Voice : uint8_t { Unknown = 0, Off, On };
+  Voice voice = Voice::Unknown;
   bool admin = false;          // the person is the owner
   bool shortHost = false;      // the head host answers within 60 s (write_file 4,096 B)
 };
 
 // The three system blocks: core (identity ... tools index, at most kCoreCeiling), notes
-// (skills index, at most kSkillsIndexCeiling, then pinned notes, at most
-// kPinnedNotesCeiling, clipped at whole lines so core + notes <= kSystemBytesCeiling),
+// (the owner's directive under kOwnerPrefs, at most kDirectiveMax on its own allowance, then the skills index, at most kSkillsIndexCeiling, then pinned notes, at most
+// kPinnedNotesCeiling, clipped at whole lines so core + notes <= kSystemBytesCeiling, then the owner's open
+// questions, at most kOpenQuestionsMax on their own allowance),
 // digests (digest block and recent files, as given). InvalidArgument without turn,
 // turn->who or reg; TooLarge if the core would pass its ceiling, or when an allocation is
 // refused (ruling 30: `out` is left empty, never part of a request).
@@ -64,6 +81,9 @@ Status composeSystem(const RequestFacts& facts, SystemBlocks& out);
 // kToolsBytesCeiling, or when an allocation is refused (`out` is left empty: no partial
 // array is ever sent).
 Status toolManifest(const RequestFacts& facts, std::vector<ToolSpec>& out);
+// Lane E2-FIX5: the tools a stub, an omission line or an import note may name: `search` and `view`
+// when the registry holds a tool of that name (none without a registry).
+nimbus::orch::tx::BoundTools boundTools(const nimbus::orch::ToolRegistry* reg);
 
 // The declaration of an always-on tool (description and schema as the manifest shows
 // them) or of a tool declared here for its group behind more (kBehindMore), or nullptr. A

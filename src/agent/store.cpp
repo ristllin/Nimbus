@@ -457,6 +457,29 @@ bool setOrchLoopDeadlineS(int v) { return putIntDef(AKEY_LOOP_DEADLINE, clampI(v
 bool setOrchLoopResultCap(int v) { return putIntDef(AKEY_LOOP_RESCAP, v <= 0 ? 0 : clampI(v, 512, 65536), 0); }
 bool setOrchLoopTotalCap(int v)  { return putIntDef(AKEY_LOOP_TOTCAP, v <= 0 ? 0 : clampI(v, 2048, 1048576), 0); }
 
+nimbus::orch::tx::EngineSettings e2Settings() {
+  namespace tx = nimbus::orch::tx;
+  tx::EngineSettings s;
+  s.recentTokens = (uint32_t)solide::memory::getInt(tx::kNvsRecentTokens, 0);
+  s.summaryTokens = (uint32_t)solide::memory::getInt(tx::kNvsSummaryTokens, 0);
+  s.maxRounds = (uint16_t)solide::memory::getInt(tx::kNvsMaxRounds, 0);
+  s.hardTimeS = (uint32_t)solide::memory::getInt(tx::kNvsHardTimeS, 0);
+  return tx::clampSettings(s);
+}
+
+bool setE2Setting(const String& field, int32_t v) {
+  namespace tx = nimbus::orch::tx;
+  tx::EngineSettings s;   // the asked figure inside its bounds (clampSettings), the rest unused
+  s.recentTokens = s.summaryTokens = s.hardTimeS = (uint32_t)(v > 0 ? v : 0);
+  s.maxRounds = (uint16_t)(v > 0 && v < 65536 ? v : 0);
+  const tx::EngineSettings c = tx::clampSettings(s);
+  if (field == tx::kSettingRecentTokens) return putInt(tx::kNvsRecentTokens, (int32_t)c.recentTokens);
+  if (field == tx::kSettingSummaryTokens) return putInt(tx::kNvsSummaryTokens, (int32_t)c.summaryTokens);
+  if (field == tx::kSettingMaxRounds) return putInt(tx::kNvsMaxRounds, (int32_t)c.maxRounds);
+  if (field == tx::kSettingHardTimeS) return putInt(tx::kNvsHardTimeS, (int32_t)c.hardTimeS);
+  return false;
+}
+
 // Local Loops governor overrides (CUM-73). Stored raw (0 = no override); the
 // tighten-only fold against the caps.h defaults happens in clampLoopCaps at the
 // loops subsystem. Getters guard against a negative NVS value (treated as unset)

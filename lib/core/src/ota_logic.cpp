@@ -364,6 +364,44 @@ size_t deriveDeviceType(char* buf, size_t cap, bool isFreenove,
   return n;
 }
 
+// An absent scrModel is the colour panel, as store::screenModel reads it (e-ink left in v4.4): a classic flashed by
+// cable that never stored the key is a TFT board. Only an explicit stored non-"tft" value is e-ink (lane E2-Z65).
+bool storedScreenIsTft(const char* stored) { return !stored || !*stored || strcmp(stored, "tft") == 0; }
+
+CheckSettle settleOf(const char* err) {
+  if (!err) return CheckSettle::Found;
+  if (strcmp(err, "variant") == 0) return CheckSettle::NoImage;
+  if (strcmp(err, "no-release") == 0) return CheckSettle::NoRelease;
+  return CheckSettle::Error;
+}
+
+const char* typeRefusal(const char* type) { return (type && *type) ? nullptr : "variant"; }
+
+const char* noPickReason(const char* stableErr, const char* candErr, bool onCandidate) {
+  const CheckSettle st = settleOf(stableErr);
+  if (!onCandidate || !candErr || (st != CheckSettle::NoImage && st != CheckSettle::NoRelease)) return stableErr;
+  const CheckSettle cs = settleOf(candErr);
+  if (cs == CheckSettle::Error) return candErr;   // a network failure on the channel: retried, never settled
+  if (cs == CheckSettle::NoRelease && st == CheckSettle::NoImage) return candErr;
+  return stableErr;
+}
+
+TypeResolution resolveDeviceType(const char* storedType, const char* storedScreen, bool isFreenove,
+                                 const char* buildTag, bool mayDerive) {
+  TypeResolution r;
+  char t[sizeof r.type] = {0};
+  if (storedType) snprintf(t, sizeof t, "%s", storedType);
+  if (!t[0] && mayDerive && deriveDeviceType(t, sizeof t, isFreenove, storedScreenIsTft(storedScreen)) > 0)
+    r.derived = true;
+  if (t[0]) {
+    if (typeAllowedForBoard(t, isFreenove)) snprintf(r.type, sizeof r.type, "%s", t);
+    else r.derived = false;   // misseeded -> untyped -> no update
+  } else {
+    snprintf(r.type, sizeof r.type, "%s", buildTag ? buildTag : "");   // dev/HIL fallback
+  }
+  return r;
+}
+
 // --- signed message ---------------------------------------------------------
 
 size_t buildSigMessage(char* buf, size_t cap, const char* version,

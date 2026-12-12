@@ -1,14 +1,312 @@
-// Sub-agents (plain/agents.h).
-// Stub bodies from lane RB-B0a: each answers Err::NotImplemented until lane RB-U2 writes them.
+// Sub-agents on engine 2 (plain/agents.h), lane E2-P-SUB: the model's agent tools and the report
+// turn over the kept JobEngine.
 #include "nimbus/harness/plain/agents.h"
+
+#include <ArduinoJson.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <memory>
+#include <set>
+#include <utility>
+
+#include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
+#include "nimbus/harness/plain/texts.h"
+#include "nimbus/mem_cap.h"   // utf8CapLen - a brief row cut on a character boundary
+#include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal sees no job (engine 1's sessionVisible)
 
 namespace agent {
 namespace plain {
 
-Status agentReportPath(const std::string&, const std::string&, std::string&) {
-  return Status::pending("plain::agentReportPath");
+namespace {
+
+namespace orch = nimbus::orch;
+namespace tr = texts::tool_results;
+namespace dn = texts::stubs;
+using Err = orch::tx::Err;
+
+constexpr size_t kNameMax = 24;
+
+// A file-name segment of a-z0-9- from `in` (other characters become '-', runs of '-' fold).
+std::string segment(const std::string& in, size_t max) {
+  std::string out;
+  for (char c : in) {
+    if (out.size() >= max) break;
+    const unsigned char u = (unsigned char)c;
+    const char lc = (char)std::tolower(u);
+    if (std::isalnum(u) && u < 0x80) out += lc;
+    else if (!out.empty() && out.back() != '-') out += '-';
+  }
+  while (!out.empty() && out.back() == '-') out.pop_back();
+  return out;
 }
-Status installAgents(PlainHooks&, const AgentsDeps&) { return Status::pending("plain::installAgents"); }
+
+std::string str(ArduinoJson::JsonObjectConst a, const char* key) {
+  const char* v = a[key].is<const char*>() ? a[key].as<const char*>() : nullptr;
+  return v ? std::string(v) : std::string();
+}
+
+// Every key of `a` is one of `allowed`.
+bool onlyKeys(ArduinoJson::JsonObjectConst a, std::initializer_list<const char*> allowed) {
+  for (ArduinoJson::JsonPairConst kv : a) {
+    bool ok = false;
+    for (const char* k : allowed) ok = ok || kv.key() == k;
+    if (!ok) return false;
+  }
+  return true;
+}
+
+// The journal record of `idOrJob` (its tag or its provider job id), false when none.
+bool findRecord(const orch::Journal* j, const std::string& idOrJob, orch::JobRecord& out) {
+  if (!j || idOrJob.empty()) return false;
+  for (int i = 0; i < j->count(); ++i)
+    if (j->get(i, out) && (idOrJob == out.tag || idOrJob == out.jobId)) return true;
+  return false;
+}
+
+std::set<std::string> openTags(const orch::Journal* j) {
+  std::set<std::string> tags;
+  orch::JobRecord r;
+  for (int i = 0; j && i < j->count(); ++i)
+    if (j->get(i, r)) tags.insert(r.tag);
+  return tags;
+}
+
+struct Tools {
+  AgentsDeps d;
+  const orch::Journal* journal() const { return d.jobs ? d.jobs->journal() : nullptr; }
+  std::string chat() const { return d.chat ? d.chat() : std::string(); }
+
+  // G43, G46: the provider, the kind and the skill slot of agent_start; false when they conflict.
+  bool choicesOf(ArduinoJson::JsonObjectConst a, orch::Spawn& s) const {
+    // A connector of the owner's the task needs: engine 1's spawn skill, so the JobEngine runs the job on
+    // the connector's provider (a Mistral Studio connector: a Mistral sub on Conversations, which attaches
+    // it) under engine 1's refusals (keyless, router, someone else's turn). Lane E2-REP5, PC-0275.
+    // G46: or a saved skill the JobEngine puts in front of the brief (resolveSkill); one slot, so not both.
+    const std::string skill = str(a, "skill"), connector = str(a, "connector");
+    if (!skill.empty() && !connector.empty()) return false;
+    s.skill = skill.empty() ? connector : skill;
+    // G43: the head may name the provider (engine 1's spawn op: the explicit hint wins, lowercased); a
+    // binding held to one backend refuses another.
+    std::string provider = str(a, "provider");
+    for (char& c : provider) c = (char)std::tolower((unsigned char)c);
+    if (!d.backend.empty() && !provider.empty() && provider != d.backend) return false;
+    s.provider = d.backend.empty() ? provider : d.backend;
+    const std::string category = str(a, "category");
+    s.category = category == "code" || category == "ops" ? category : std::string("research");
+    return true;
+  }
+
+  // The brief's files (project/name, at most kAgentMaxFiles); false when one is not valid.
+  static bool filesOf(ArduinoJson::JsonVariantConst v, orch::Spawn& s) {
+    if (v.isNull()) return true;
+    ArduinoJson::JsonArrayConst files = v.as<ArduinoJson::JsonArrayConst>();
+    if (files.isNull() || files.size() > kAgentMaxFiles) return false;
+    for (ArduinoJson::JsonVariantConst f : files) {
+      const char* p = f.is<const char*>() ? f.as<const char*>() : nullptr;
+      if (!p || !std::strchr(p, '/')) return false;
+      s.attach.push_back(p);
+    }
+    return true;
+  }
+
+  // agent_start's arguments as a spawn; false when one is not valid.
+  bool spawnOf(ArduinoJson::JsonObjectConst a, orch::Spawn& s) const {
+    if (!onlyKeys(a, {"name", "task", "files", "provider", "model", "category", "skill", "connector"})) return false;
+    s.name = str(a, "name");
+    s.task = str(a, "task");
+    s.model = str(a, "model");
+    s.project = kAgentsProject;
+    if (s.name.empty() || s.task.empty() || !choicesOf(a, s)) return false;
+    return filesOf(a["files"], s);
+  }
+
+  orch::ToolResult start(ArduinoJson::JsonObjectConst a) {
+    const std::string chatId = chat();
+    if (chatId.empty()) return orch::ToolResult::fail(tr::kAgentNotStarted);
+    orch::Spawn s;
+    if (!spawnOf(a, s)) return orch::ToolResult::fail(tr::kAgentArgs);
+    const std::set<std::string> before = openTags(journal());
+    if (!d.jobs->enqueueSpawn(s, chatId, /*quiet=*/true)) return refused(chatId);
+    if (d.dispatchNow) {
+      d.jobs->noteSpawned();
+      d.dispatchNow();
+    }
+    orch::JobRecord r;
+    const orch::Journal* j = journal();
+    for (int i = 0; j && i < j->count(); ++i)
+      if (j->get(i, r) && !before.count(r.tag) && chatId == r.chatId)
+        return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId);
+    const std::string notes = d.jobs->takeSpawnNotes(chatId);
+    if (!notes.empty()) return orch::ToolResult::fail(tr::kAgentNotStarted + notes);
+    return orch::ToolResult::ok(tr::kAgentQueued);
+  }
+
+  orch::ToolResult refused(const std::string& chatId) {
+    const std::string notes = d.jobs->takeSpawnNotes(chatId);
+    return orch::ToolResult::fail(tr::kAgentNotStarted + notes);
+  }
+
+  orch::ToolResult list(const orch::Principal& who) {
+    const std::string chatId = who.ns == orch::kMcpNs ? std::string() : chat();   // E2-Z7 G08: never the LAN
+    if (chatId.empty()) return orch::ToolResult::ok(tr::kAgentNone);
+    std::string ledger = d.jobs->spawnLedgerText(chatId);
+    const size_t nl = ledger.find('\n');   // the ledger's head line is the old engine's framing
+    std::string out = nl == std::string::npos ? std::string() : ledger.substr(nl + 1);
+    orch::JobRecord r;
+    const orch::Journal* j = journal();
+    for (int i = 0; j && i < j->count(); ++i) {   // a job a restart left open has no ledger line
+      if (!j->get(i, r) || chatId != r.chatId || out.find(std::string("(") + r.tag + ",") != std::string::npos) continue;
+      out += std::string("- ") + (r.name[0] ? r.name : r.tag) + " (" + r.tag + ", " + r.backend + "/" + r.model + ")" +
+             tr::kAgentOpen;
+    }
+    return orch::ToolResult::ok(out.empty() ? std::string(tr::kAgentNone) : out);
+  }
+
+  orch::ToolResult stop(ArduinoJson::JsonObjectConst a, const orch::Principal& who) {
+    const std::string chatId = chat();
+    if (chatId.empty()) return orch::ToolResult::fail(tr::kAgentNoJob);
+    const std::string id = str(a, "id");
+    if (id.empty() || !onlyKeys(a, {"id"})) return orch::ToolResult::fail(tr::kAgentArgs);
+    orch::JobRecord r;
+    const bool open = findRecord(journal(), id, r);
+    const bool mine = open && (chatId == r.chatId || who.owner);
+    if (mine ? d.jobs->cancel(r.tag)
+             : (!open && (d.jobs->stopping(id.c_str()) || d.jobs->cancelQueued(chatId, id))))
+      return orch::ToolResult::ok(std::string(tr::kAgentStopping) + (open ? r.tag : id.c_str()));
+    return orch::ToolResult::fail(std::string(tr::kAgentNoJob) + id);
+  }
+};
+
+}  // namespace
+
+Status agentReportPath(const std::string& id, const std::string& name, std::string& out) {
+  const std::string sid = segment(id, kNameMax);
+  if (sid.empty() || sid != id) return Status::fail(Err::InvalidArgument, "plain::agentReportPath");
+  std::string n = segment(name, kNameMax);
+  if (n.empty()) n = "report";
+  out = std::string(kAgentsProject) + "/" + sid + "-" + n + ".md";
+  return Status::success();
+}
+
+Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {
+  if (!d.jobs || !d.chat) return Status::fail(Err::InvalidArgument, "plain::registerAgentTools");
+  auto tools = std::make_shared<Tools>();
+  tools->d = d;
+  const auto add = [&reg](const char* name, orch::ToolHandler h) {
+    const auto* decl = toolDecl(name);
+    if (decl) reg.add(decl->name, decl->description, std::move(h), declSchema(*decl, false));
+    return decl != nullptr;
+  };
+  const bool ok =
+      add("agent_start", [tools](ArduinoJson::JsonObjectConst a, const orch::Principal&) { return tools->start(a); }) &&
+      add("agent_list", [tools](ArduinoJson::JsonObjectConst, const orch::Principal& who) { return tools->list(who); }) &&
+      add("agent_stop", [tools](ArduinoJson::JsonObjectConst a, const orch::Principal& who) { return tools->stop(a, who); });
+  return ok ? Status::success() : Status::fail(Err::NotFound, "plain::registerAgentTools.decl");
+}
+
+std::string agentReportNote(const JobEngine::FreshResult& f) {
+  std::string head = std::string(dn::kAgentReport) + (f.model.empty() ? f.tag : f.model) + dn::kAgentId + f.tag;
+  if (f.failed) head += dn::kAgentFailed;
+  for (const std::string& p : f.saved) head += std::string(dn::kAgentSaved) + p;
+  return head + "\n" + fenceOutsideContent(f.text + f.hint + f.provenance);
+}
+
+namespace {
+
+// The chat a result reports to: the one that started it, else the arrival's.
+const std::string& reportChat(const JobEngine::FreshResult& f, const std::string& chatId) {
+  return f.chatId.empty() ? chatId : f.chatId;
+}
+
+// Every result of `chat`, its report notes one after another.
+std::string joinedNotes(const std::vector<JobEngine::FreshResult>& taken, const std::string& chatId,
+                        const std::string& chat) {
+  std::string note;
+  for (const JobEngine::FreshResult& f : taken)
+    if (reportChat(f, chatId) == chat) note += (note.empty() ? "" : "\n") + agentReportNote(f);
+  return note;
+}
+
+}  // namespace
+
+Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTurnFn& turn, int& ran) {
+  ran = 0;
+  if (!turn) return Status::fail(Err::InvalidArgument, "plain::deliverReports");
+  const JobEngine::FreshScope scope = jobs.freshScopeFor(chatId);
+  std::vector<JobEngine::FreshResult> taken = jobs.peekFreshFor(scope);
+  if (taken.empty()) return Status::success();
+  // Lane E2-Z41: a result the quiet-hours hold keeps (on hosted a routine's only) waits; the others run now.
+  std::vector<JobEngine::FreshResult> kept;
+  for (auto it = taken.begin(); it != taken.end();)
+    if (jobs.reportHeld(*it)) kept.push_back(std::move(*it)), it = taken.erase(it);
+    else ++it;
+  if (taken.empty()) return Status::success();
+  (void)jobs.takeFreshResultsFor(scope, nullptr, nullptr, nullptr);   // consumed here, put back below if not run
+  jobs.restoreFresh(std::move(kept));
+  // One turn per chat, in the order each chat's first result came (results kept in their order).
+  std::vector<std::string> chats;
+  for (const JobEngine::FreshResult& f : taken)
+    if (std::find(chats.begin(), chats.end(), reportChat(f, chatId)) == chats.end()) chats.push_back(reportChat(f, chatId));
+  for (size_t c = 0; c < chats.size(); ++c) {
+    jobs.setSpawnOrigin(JobEngine::SpawnOrigin{true, true, false, jobs.takenRun()});   // one wave of the run
+    const Status st = turn(chats[c], joinedNotes(taken, chatId, chats[c]));
+    jobs.setSpawnOrigin(JobEngine::SpawnOrigin{});
+    std::vector<JobEngine::FreshResult> rest;
+    for (const JobEngine::FreshResult& f : taken) {
+      const auto at = std::find(chats.begin(), chats.end(), reportChat(f, chatId)) - chats.begin();
+      if (at > (long)c || (at == (long)c && st.err == Err::Busy)) rest.push_back(f);
+      else if (at == (long)c) jobs.markReported(f.tag), ++ran;
+    }
+    if (st.err == Err::Busy) {
+      jobs.restoreFresh(std::move(rest));
+      return st;
+    }
+  }
+  return Status::success();
+}
+
+// Engine 1's /clear boundary row, or engine 2's /clear cutoff (the newest row of the closed conversation).
+static bool clearBoundary(const orch::EpisodicMessage& m, const std::string& clearedThru) {
+  if (("," + m.tags + ",").find(",ev:clear,") != std::string::npos) return true;
+  return !clearedThru.empty() && m.id == clearedThru;
+}
+
+std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes,
+                         const std::string& clearedThru) {
+  constexpr size_t kRowMax = 300;   // engine 1's preview row
+  std::vector<std::string> lines;   // newest first
+  size_t total = sizeof(tr::kBriefContext) - 1;
+  for (const orch::EpisodicMessage& m : newestFirst) {
+    if (lines.size() >= maxRows) break;
+    if (clearBoundary(m, clearedThru)) break;
+    if ((m.role != "user" && m.role != "assistant") || isJobDelivery(m.tags) || m.text.empty()) continue;
+    std::string text = m.text.substr(0, (size_t)nimbus::utf8CapLen(m.text.data(), (int)m.text.size(), (int)kRowMax));
+    for (char& c : text)
+      if (c == '\n' || c == '\r') c = ' ';
+    std::string line = m.role + ": " + text + "\n";
+    if (total + line.size() > capBytes) break;
+    total += line.size();
+    lines.push_back(std::move(line));
+  }
+  if (lines.empty()) return std::string();
+  std::string out = tr::kBriefContext;
+  for (auto it = lines.rbegin(); it != lines.rend(); ++it) out += *it;
+  return out;
+}
+
+void beginPersonRun(JobEngine& jobs, const std::string& chatId) {
+  jobs.setSpawnOrigin(JobEngine::SpawnOrigin{false, false, false, jobs.beginRun(chatId)});
+}
+
+orch::UnattendedFacts reportTurnFacts(const std::vector<std::string>* artifacts) {
+  orch::UnattendedFacts f;
+  f.cls = orch::TurnClass::SubagentReport;
+  f.outside = true;
+  f.artifacts = artifacts;
+  return f;
+}
 
 }  // namespace plain
 }  // namespace agent

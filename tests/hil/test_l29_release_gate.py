@@ -89,6 +89,18 @@ def _require_wifi(net) -> None:
     pytest.skip("device is not on Wi-Fi; the tunnel-serving legs need the STA up")
 
 
+# The header's height and the smallest tap target (the UI's layout, as tests/hil/test_l21_touch_display.py uses).
+_HEADER_H = 44
+_MIN_TAP = 44
+
+
+def _panel_size(device):
+    """The panel's width and height as the driver states them: TAP refuses a point outside with the driver's own
+    size ("ERR tap out of range (320x240)")."""
+    line = device.cmd_re("TAP 9999 9999", r"ERR tap out of range \((\d+)x(\d+)\)", timeout=5.0)
+    return int(line.group(1)), int(line.group(2))
+
+
 def _board_family(device) -> str:
     """Return solide_s3 / freenove_s3 from the STATUS board= field ('' if absent)."""
     try:
@@ -279,9 +291,19 @@ class TestRenderToGlass:
             device.cmd("TFTBREAK", "TFTBREAK", timeout=8.0)
             time.sleep(3.0)
             assert device.ping(timeout=6.0), "console wedged after TFTBREAK (no in-place recovery)"
-            h1 = device.cmd_re("TFTHEALTH?", r"healthy=(\d+)\s+heals=(\d+)", timeout=6.0)
+            # Lane E2-Z67c: read until healthy for up to 10 s, not once at 3 s. Measured on the classic (TFTHEALTH?
+            # every 0.5 s after the break): unhealthy for 0, 2.2, 3.6 and 5.0 s, then healthy for the rest of 15 s;
+            # the one read at 3 s failed 8 of 10 runs on a panel that healed. A latch (never healthy again) still
+            # fails here, as before.
+            deadline = time.monotonic() + 10.0
+            while True:
+                h1 = device.cmd_re("TFTHEALTH?", r"healthy=(\d+)\s+heals=(\d+)", timeout=6.0)
+                if int(h1.group(1)) == 1 or time.monotonic() > deadline:
+                    break
+                time.sleep(0.5)
             assert int(h1.group(1)) == 1, (
-                "panel latched unhealthy after TFTBREAK - the repaint watchdog did not rearm the panel on a gated board"
+                "panel latched unhealthy after TFTBREAK - the repaint watchdog did not rearm the panel on a gated "
+                "board within 10 s"
             )
             st = device.cmd_re("TFTPWR?", r"rddst=0x([0-9A-Fa-f]+)", timeout=6.0)
             assert int(st.group(1), 16) != 0, "RDDST read back zero (panel not answering) after the break"
@@ -351,7 +373,7 @@ class TestRenderToGlass:
 # ============================================================================
 @pytest.mark.hil
 class TestTouchCorrectness:
-    def test_injected_tap_opens_and_closes_the_menu(self, device):
+    def test_injected_tap_opens_and_closes_the_menu(self, device, touch_gate_passed):
         # Tap the gear (top-right) to open the menu, Back to leave. Proves the
         # tap coordinate resolves to the right on-screen target.
         #
@@ -360,12 +382,18 @@ class TestTouchCorrectness:
         # and positionally mirrored, so a name is not on the wire. MENU? open=1 is
         # what actually proves the gear tap landed on the menu (it is the same oracle
         # L21's passing test_tap_opens_and_closes_the_menu uses).
+        #
+        # Lane E2-Z60 (board session twelve, the Nimbus Classic): the tap did not miss. The classic's resistive
+        # panel has no stored calibration, so the first-run calibration gate owned the panel (CALGATE active=1
+        # kind=res stored=0) and no tap reached navigation: touch_gate_passed (conftest.py) passes it and restores
+        # it. The gear's place comes from the driver's panel size.
         device.ensure_status_idle()
-        device.cmd("TAP 300 22", "TAP<", timeout=4.0)  # gear target
+        width, _height = _panel_size(device)
+        device.cmd(f"TAP {width - _MIN_TAP // 2} {_HEADER_H // 2}", "TAP<", timeout=4.0)  # gear target
         time.sleep(0.6)
         opened = device.cmd("MENU?", "MENU ", timeout=4.0)
         assert "open=1" in opened, f"gear tap did not open the menu: {opened!r}"
-        device.cmd("TAP 20 22", "TAP<", timeout=4.0)  # Back
+        device.cmd(f"TAP 20 {_HEADER_H // 2}", "TAP<", timeout=4.0)  # Back
         time.sleep(0.6)
         closed = device.cmd("MENU?", "MENU ", timeout=4.0)
         assert "open=0" in closed, f"Back did not close the menu: {closed!r}"

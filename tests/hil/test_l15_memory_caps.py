@@ -6,6 +6,13 @@ COMPACT seams + the LAN API - with the E2E bar's rules: synthetic-only damage
 hiltest-* rows, never the owner's real memories), finally-restore on every knob
 and fault, loud skips.
 
+Engine 2 (lane E2-Z19, audit G64): the vector store, the episodic ring and the ev:compact row are
+engine 1's stores; engine 2 keeps memory as notes and its conversation in mem/tx, so those three rows
+are engine1_only with that reason. Their engine-2 version is the degraded compaction row below
+(test_e2_degraded_compaction_states_its_outcome): with the card faulted out the staged /compact is
+202 (staged) or 409 (one waits already), never a 202 for nothing; the compaction result /api/test/ctx
+reports (engine 2's real noteCompaction line) moves, and the device keeps serving.
+
 ORDER MATTERS: the degraded-fold row runs FIRST - the episodic fill loads the
 PSRAM ring with 512 small-string rows whose sub-128 B allocations land in
 INTERNAL SRAM (~30 K held; measured heapMin 10.4 K during the fill), leaving
@@ -73,6 +80,14 @@ def _vec_stats(ip, tok):
     return r
 
 
+E1_STORES = (
+    "engine-1 store: this row fills and reads engine 1's vector store, episodic ring or ev:compact rows; "
+    "engine 2 keeps memory as notes and its conversation in mem/tx (rebuild/PRD.md section 2, the transcript; "
+    "section 9, /mem/vectors.bin read-only behind search) (its version: test_e2_degraded_compaction_states_its_outcome)"
+)
+
+
+@pytest.mark.engine1_only(E1_STORES)
 def test_degraded_fold_completes_from_ram_ring(rig):
     device, ip, tok = rig
     # Needs a keyed provider (the fold is an LLM call) - probe via /api/orch.
@@ -139,6 +154,7 @@ def test_degraded_fold_completes_from_ram_ring(rig):
             time.sleep(3)
 
 
+@pytest.mark.engine1_only(E1_STORES)
 def test_vector_cap_clamps_and_evicts_synthetic_only(rig):
     device, ip, tok = rig
     cfg = _vec_stats(ip, tok)
@@ -164,6 +180,7 @@ def test_vector_cap_clamps_and_evicts_synthetic_only(rig):
         _S.put(_url(ip, tok, "/api/mem/config"), data={"max_vectors": str(orig_cap)}, timeout=10)
 
 
+@pytest.mark.engine1_only(E1_STORES)
 def test_episodic_past_ring_still_queryable_from_sd(rig):
     device, ip, tok = rig
     st = _S.get(_url(ip, tok, "/api/state"), timeout=10).json()
@@ -203,3 +220,42 @@ def test_episodic_past_ring_still_queryable_from_sd(rig):
     for _ in range(3):
         _memfill((ip, tok), "epi", 200, 256)
         time.sleep(2)
+
+
+def _e2_compaction(ip, tok) -> str:
+    """Engine 2's last compaction as /api/test/ctx states it ("fold: engine 2 last compaction chat=..
+    result=.. reqs=.."), or "" when the route answers otherwise."""
+    r = _S.get(_url(ip, tok, "/api/test/ctx"), params={"chat": "web"}, timeout=10)
+    return r.text if r.status_code == 200 and "engine 2 last compaction" in r.text else ""
+
+
+@pytest.mark.engine2_only
+def test_e2_degraded_compaction_states_its_outcome(rig):
+    """Engine 2, the card faulted out: a staged /compact says whether it was staged (202 or 409, G64),
+    a staged one runs and its result is stated (the ctx line moves), and the device keeps serving."""
+    device, ip, tok = rig
+    keyed = _S.get(_url(ip, tok, "/api/connectors"), timeout=10).json().get("keyed", {})
+    if not any(keyed.get(k) for k in ("openai", "anthropic", "mistral")):
+        pytest.skip("no provider key on the board - a compaction needs one")
+    try:
+        r = _S.post(_url(ip, tok, "/api/fault"), data={"cap": "sd", "on": "1"}, timeout=10)
+        assert r.status_code == 200, "FAULT sd on failed"
+        chat_turn(_S, ip, "Reply OK only: engine-2 degraded compaction marker.", timeout_s=90)
+        before = _e2_compaction(ip, tok)
+        assert before, "/api/test/ctx does not state engine 2's compaction (G64)"
+        r = _S.post(_url(ip, tok, "/api/test/compact"), data={"chat": "web"}, timeout=10)
+        assert r.status_code in (202, 409), f"compact stage -> {r.status_code}: {r.text[:120]}"
+        if r.status_code == 409:
+            assert "not staged" in r.text, f"a 409 that does not say why: {r.text[:120]}"
+        deadline = time.time() + 300
+        now = before
+        while time.time() < deadline and now == before:
+            time.sleep(5)
+            now = _e2_compaction(ip, tok) or now
+        assert now != before, f"no compaction result was stated within 300 s (still {before!r})"
+        assert "result=" in now, f"the compaction line names no result: {now!r}"
+        assert _S.get(_url(ip, tok, "/api/state"), timeout=10).status_code == 200
+        assert chat_turn(_S, ip, "Reply with just the word alive.", timeout_s=90).strip()
+    finally:
+        _S.post(_url(ip, tok, "/api/fault"), data={"cap": "all", "t": tok}, timeout=10)
+        _S.post(_url(ip, tok, "/api/sdprobe"), data={"t": tok}, timeout=20)

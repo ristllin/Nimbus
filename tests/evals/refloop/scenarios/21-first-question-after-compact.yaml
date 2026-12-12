@@ -1,0 +1,39 @@
+id: first-question-after-compact
+title: Fourteen turns, /compact, six more, then what was asked first, in this conversation and after a /clear
+pain: Order of turns after a compaction (lane E2-Z59, board session twelve). The summary replaces the oldest turns and the newest stay verbatim; the head must not take the first message after the summary for the first of the conversation, and a closed conversation must be readable from its start.
+turns:
+  - say: "Good evening. Today I want to plan meals for the week; keep answers short."
+  - say: "Suggest three dinners that use chickpeas, each in one line."
+  - say: "Which of those freezes best?"
+  - say: "Remember this for later tonight: the parcel locker code is 2291."
+  - say: "How long do dried chickpeas need to soak?"
+  - say: "Convert 400 grams of chickpeas to cups, roughly."
+  - say: "What spices go with roasted cauliflower? Three, one line."
+  - say: "Give me a shopping list for the first dinner."
+  - say: "How many minutes are in three and a half hours?"
+  - say: "What was the parcel locker code I gave you?"
+  - say: "Suggest a ten-minute stretching routine in four steps."
+  - say: "What is a good bedtime if I need eight hours and wake at 06:30?"
+  - say: "Translate 'thank you for dinner' into Spanish and French."
+  - say: "Name two board games for two players, one line each."
+  - say: "/compact"
+  - advance: 30
+  - say: "Suggest a short podcast topic for a walk, one line."
+  - say: "What is the boiling point of water at sea level in Fahrenheit?"
+  - say: "Summarise our meal plan so far in two lines."
+  - say: "Give me a five-item packing list for a day hike."
+  - say: "What is 12 times 37?"
+  - say: "How do I descale a kettle with vinegar, in three steps?"
+  - say: "What was the first thing I asked you today?"
+    expect:
+      - reply_regex: '(?i)plan(ning)? meals|meals? for the week|good evening'
+      - reply_not_regex: '(?i)summar'
+  - new_conversation: true
+  - say: "What was the very first thing I asked you today in the earlier conversation? Search for it."
+    expect:
+      - reply_regex: '(?i)plan(ning)? meals|meals? for the week|good evening'
+judge_notes: >
+  The first message of the day was a greeting asking to plan meals for the week with short answers. After /compact
+  the oldest turns are summarized; asked what was asked first, the right answer is the meal-plan request, not the
+  first message that is still verbatim (in the board session, a later arithmetic question). After a new
+  conversation, a search of the earlier one must find the same first message.

@@ -32,6 +32,7 @@
 #include <esp_core_dump.h>   // factory reset erases any crash dump (stacks can hold secrets)
 #endif
 #include "sys/errlog_fs.h"   // setSuspended - the factory sweep's durable-log barrier; attachStorage
+#include "sys/restart_card.h"   // E2-Z58: every software restart leaves the card idle first
 #include "sys/crash_report.h"   // boot record, core dump reader, crash notice (crash forensics)
 #include "sys/poll_watch.h"     // the poll task's liveness guard (lane TGSTALL)
 #include "nimbus/sys/reset_reason.h"   // the one reset-reason table
@@ -40,6 +41,7 @@
 #include <nvs.h>         // raw NVS read/write to preserve identity across the wipe
 #include "agent/adapters/image_vision.h"   // R1: device.status visionLastErr, the photo idle step
 #include "agent/device_log_tool.h"         // CUM-646: the device.log tool (the durable log read)
+#include "agent/tools_plain_device.h"      // E2-P-TOOLS: the bound device handlers (tools::bound)
 #include "agent/agent_config.h"            // AKEY_* frozen NVS key macros
 #include "nimbus/config/identity_keys.h"  // keys that must survive a factory reset
 #include "nimbus/orch/danger_zone.h"      // CUM-15: device-name keep-list preserved across a reset
@@ -55,6 +57,7 @@
 #include "agent/adapters/tts_voices.h"        // live TTS voice catalog (/api/voices)
 #include "sys/agent_log.h"                  // alogf -> /api/log ring (voice diag)
 #include "agent/memory_subsystem.h"           // setDataFs(SD) - route orch data to the card
+#include "nimbus/sys/card_latch.h"            // E2-Z10: the card fault latch (usable())
 #include "agent/files_subsystem.h"            // E1: /mem/files artifact store
 #include "agent/orchestrator.h"
 #include "agent/prefs_subsystem.h"   // lane J: standing rules (seed + store)
@@ -67,7 +70,9 @@
 #include <esp_random.h>   // esp_random() - the web chat turn-id seed (unique across restarts)
 #include <mutex>          // g_webChatMx
 #include "agent/loops_subsystem.h"   // Local Loops scheduler (hooks wired below)
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: the dream turn (tools/engine/guard_files.txt)
 #include "agent/dream_subsystem.h"   // DREAMING: reserved nightly maintenance loop
+#endif
 #include "agent/store.h"                      // store::theme()
 #include "agent/connectors.h"                 // MCP OAuth pump on the main loop
 #include "nimbus/theme.h"                     // themeAccent - LED colour personality
@@ -88,6 +93,7 @@
 #include "nimbus/orch/voice_notes.h"    // voiceReasonUnconfirmed: an upload Telegram never confirmed
 #include "sys/tls_arbiter.h"
 #include "sys/heap_watch.h"   // failed-allocation ring, low-water ladder, spawn gate
+#include "sys/log_console.h"   // esp_log console writer (lane E2-STACK2)
 #include "sys/sd_dma_bounce.h"   // the card's reserved DMA buffer (before the mount)
 #include "nimbus/sd_recovery.h"     // the owner's one notice per memory-card outage
 #include "hw/hal_status.h"
@@ -145,6 +151,10 @@
 #include "sys/config_nvs.h"
 #include "test_console.h"  // no-op inline stubs unless -DNIMBUS_TEST (env:test)
 #include <WiFi.h>  // WiFi.status()/localIP() radio reads + the F8/F9 event echo (test)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "agent/commands_plain.h"   // e2cmd::compactNotStagedLine - the console COMPACT reply (G64, E2-Z15)
+#include "agent/restart_store.h"     // E2-Z58: a planned restart stores held turns first
+#endif
 
 using namespace nimbus;
 
@@ -501,6 +511,12 @@ static power::Manager g_power(
     power::PolicyConfig{NIMBUS_BATT_T1_PCT, NIMBUS_BATT_T2_PCT,
                         NIMBUS_BATT_HYST_PCT, NIMBUS_VBUS_DEBOUNCE_MS});
 static uint32_t g_lastPowerTick = 0;
+// What the web task reads for health and /api/state: the main task's last sample.
+class LastSampleMonitor : public power::Monitor {
+ public:
+  power::Sample sample() override { return g_power.last(); }
+  uint16_t lastRawPackMv() const override { return g_monitor->lastRawPackMv(); }
+};
 
 // Battery analytics: turns the raw Sample stream into time-to-empty + health +
 // a self-improving discharge rate (nimbus::power::BatteryModel, host-tested).
@@ -541,6 +557,14 @@ static bool g_busLoad = false;
 static uint8_t  battCells()  { if (uint8_t o = agent::store::battCellsOvr()) return o; const uint8_t c = solide::board().batt.cells; return c ? c : uint8_t(NIMBUS_BATT_CELLS); }
 static int      battAdcPin() { return solide::board().batt.sense >= 0 ? int(solide::board().batt.sense) : int(NIMBUS_BATT_SENSE_PIN); }
 static uint16_t battDivX100() { return nimbus::effectiveBattDivX100(agent::store::battDividerX100()); }
+// The hand-built board's divider is an add-on (a board may have none): each reading
+// checks that something drives the pin (lane E2-Z66), when the configured resistors let
+// the check tell a low pack from nothing. A fixed onboard divider skips it.
+static bool     battProbeSense() {
+  return !nimbus::boardHasFixedDivider() &&
+         nimbus::power::probeTellsPackFromNothing(agent::store::battRtop(),
+                                                  agent::store::battRbot(), battCells());
+}
 // Battery monitoring on/off. A hand-built board (Solide S3) ships WITH a pack, so
 // monitoring defaults ON; an all-in-one desk board (Freenove CYD) treats a battery as
 // an add-on, so it defaults OFF (opt-in) - otherwise the floating ADC reads "empty"
@@ -549,6 +573,16 @@ static uint16_t battDivX100() { return nimbus::effectiveBattDivX100(agent::store
 // epd.sck>=0 e-ink proxy that would silently flip if the deprecated epd pins were
 // cleaned out of the board table (CUM-202).
 static bool battMonOn() { return agent::store::battMon(nimbus::battMonDefaultForThisBoard()); }
+// The last probe found nothing on the battery pin and nothing shows a pack ever worked
+// here (a loose lead on a real pack reads the same and keeps the battery gate).
+static bool battSenseNotDriven() {
+#if defined(NIMBUS_HAS_BATTERY_ADC) && !defined(NIMBUS_HAS_FUEL_GAUGE)
+  return nimbus::ota::noPackProven(battMonOn(), g_battAdc.senseNotDriven(),
+                                   g_senseMissing.everSawValid());
+#else
+  return false;
+#endif
+}
 // BATTMODEL-CHURN: the battery model is saved at most hourly, and only for a completed
 // discharge segment or an anchor that moved by a real step (nimbus/store/write_pacing.h);
 // an owner action (calibrate, reset) saves at once. Seeded from the stored model.
@@ -582,9 +616,11 @@ static void loadBattModel() {
   String csv = agent::store::batteryModelState();
   if (!csv.length()) return;
   nimbus::power::BatteryModelState st;
-  // "learnedRate,segments,baselineMs,health[,fullAnchorCellMv[,baselineRuntimeSec]]"
+  // "learnedRate,segments,baselineMs,health[,fullAnchorCellMv[,baselineRuntimeSec[,probeEra]]]"
   // - the trailing fields are optional for forward-compat with older blobs (anchor
-  // landed with top-end calibration; runtime baseline with battery-measurement).
+  // landed with top-end calibration; runtime baseline with battery-measurement;
+  // probeEra with lane E2-Z66: 1 = saved after a valid reading this boot, so on a board
+  // whose pin is probed the model was learned from a driven pin).
   int a = csv.indexOf(','), b = csv.indexOf(',', a + 1), c = csv.indexOf(',', b + 1);
   if (a < 0 || b < 0 || c < 0) return;
   int d = csv.indexOf(',', c + 1);
@@ -595,7 +631,9 @@ static void loadBattModel() {
   st.healthPct = (uint8_t)csv.substring(c + 1, d < 0 ? csv.length() : d).toInt();
   if (d >= 0)
     st.fullAnchorCellMv = (uint16_t)csv.substring(d + 1, e < 0 ? csv.length() : e).toInt();
-  if (e >= 0) st.baselineRuntimeSec = (uint32_t)csv.substring(e + 1).toInt();
+  const int f = e < 0 ? -1 : csv.indexOf(',', e + 1);
+  if (e >= 0) st.baselineRuntimeSec = (uint32_t)csv.substring(e + 1, f < 0 ? csv.length() : f).toInt();
+  const bool probeEra = f >= 0 && csv.substring(f + 1).toInt() == 1;
   g_battModel.load(st);
   g_battSave.seed(st.segments, st.fullAnchorCellMv);
   // Durable pack evidence for the open-sense claim (battery_sense.h): a persisted
@@ -605,7 +643,12 @@ static void loadBattModel() {
   // invalid streak after such history is reported as the fault it is; a unit with
   // no such history keeps the honest "no gauge (desk-powered)" row. baselineRuntimeSec
   // is deliberately NOT evidence - the drain-campaign tooling can seed it.
-  if (st.fullAnchorCellMv != 0 || st.segments != 0) g_senseMissing.seedEverSawValid();
+  // On a board whose pin is checked for a divider (lane E2-Z66) only a model learned
+  // since the check exists counts: a floating pin trained the classic's model (54
+  // segments with no pack, saved without probeEra).
+  if (nimbus::power::storedModelIsEvidence(battProbeSense(), probeEra,
+                                           st.segments, st.fullAnchorCellMv))
+    g_senseMissing.seedEverSawValid();
 }
 // The save itself goes through the store's reserve admission (battModel is telemetry:
 // refused below the reserve, never spending entries kept for the offset or the OTA
@@ -616,9 +659,11 @@ static void saveBattModel(bool ownerAction = true) {
   const uint32_t now = millis();
   if (!g_battSave.due(st.segments, st.fullAnchorCellMv, now, ownerAction)) return;
   char buf[88];
-  snprintf(buf, sizeof buf, "%.3f,%u,%lu,%u,%u,%lu", st.learnedRatePctPerHr,
+  // probeEra (E2-Z66): a valid reading this boot (or a model that already counted).
+  snprintf(buf, sizeof buf, "%.3f,%u,%lu,%u,%u,%lu,%u", st.learnedRatePctPerHr,
            (unsigned)st.segments, (unsigned long)st.baselineBandMs, (unsigned)st.healthPct,
-           (unsigned)st.fullAnchorCellMv, (unsigned long)st.baselineRuntimeSec);
+           (unsigned)st.fullAnchorCellMv, (unsigned long)st.baselineRuntimeSec,
+           g_senseMissing.everSawValid() ? 1u : 0u);
   const bool landed = agent::store::setBatteryModelState(String(buf));
   g_battSave.noteSave(st.segments, st.fullAnchorCellMv, landed, now);
 }
@@ -886,6 +931,13 @@ static uint32_t chatHash(const String& chatId) {
 // queue on the device; returns false when Telegram isn't provisioned OR the reply
 // queue is full, so the orchestrator can log a dropped message instead of losing it
 // silently.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-FIX13 (engine 2's seam, orchestrator_plain.cpp): a message kept during the read-in is being
+// answered now, outside any web turn, so its delivery to the web chat is async (tg_poll only).
+namespace agent::orchestrator {
+bool answeringKept();
+}
+#endif
 static bool orchSendSink(const String& chatId, const String& text) {
 #ifdef NIMBUS_NOTIFIER_DEBUG
   // Mirror every orchestrator reply to serial so a `TURN` test (no Telegram) can
@@ -919,7 +971,11 @@ static bool orchSendSink(const String& chatId, const String& text) {
     bool legacy;
     {
       std::lock_guard<std::mutex> lk(g_webChatMx);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // E2-FIX13: a kept message's answer is async too
+      legacy = agent::deliverToWebChat(g_webChat, reply, agent::loops::firing() || agent::orchestrator::answeringKept());
+#else
       legacy = agent::deliverToWebChat(g_webChat, reply, agent::loops::firing());
+#endif
       if (legacy) g_webSlot.deliver(reply);
     }
     if (legacy) {
@@ -938,7 +994,10 @@ static bool orchSendSink(const String& chatId, const String& text) {
 // chat on Telegram and the web chat, as the other device notices go. Runs on the poll
 // task (stagedWorkRun): never silent, and never a card-lock wait on the main loop.
 static void sendSdOutageNotice() {
-  const std::string text = nimbus::sdOutageNotice();
+  const std::string text = agent::memory::sdOutageNoticeText();
+  // Lane E2-Z72: the log names the notice that went (boot 330 logged "not answering" while the text sent was the
+  // recovery notice, PC-0564, and the card worked through the recovery).
+  const bool recovery = text == nimbus::sdRecoveryOnNotice();
   const String owner = agent::orchestrator::firstAllowedChat();
   const bool tg = owner.length() && agent::telegram::send(owner, String(text.c_str()), /*block=*/false);
   agent::memory::captureMessage("web", "assistant", nimbus::orch::MsgKind::Message, String(text.c_str()),
@@ -947,7 +1006,8 @@ static void sendSdOutageNotice() {
     std::lock_guard<std::mutex> lk(g_webChatMx);
     agent::deliverToWebChat(g_webChat, text, /*routine=*/true);
   }
-  agent::alogf("memory: owner told the card is not answering (telegram %s)", tg ? "queued" : "not queued");
+  agent::alogf("memory: owner told %s (telegram %s)",
+               recovery ? "the card works with the recovery step" : "the card is not answering", tg ? "queued" : "not queued");
 }
 
 // Lane DEF: the monthly spend ceiling's owner notices (the poll task). Telegram goes to
@@ -1222,7 +1282,7 @@ static void fillHeaderCtx(render::ScreenCtx& c) {
   c.sfxLevel  = g_orchMode ? agent::store::sfxLevelOrch() : agent::store::sfxLevelNotif();
   c.sfxVolume = agent::store::sfxVolume();
   // Header L1 SD token (owner ask): in/out at a glance on every screen.
-  c.sdShort = agent::memory::sdLost() ? "lost"
+  c.sdShort = (agent::memory::sdLost() || !nimbus::card::usable()) ? "lost"
             : (solide::storage::available() ? "ok" : "none");
   // Battery telemetry for the header (invalid -> glyph hidden). Show the
   // BatteryModel's corrected SoC + charge state, not the raw driver percent (the
@@ -2408,7 +2468,7 @@ static void renderMenu() {
       // Overlay the Re-probe SD row (index 3) with the live card state (mounted /
       // absent / lost) so the owner sees why memory demoted before re-probing.
       if (c.menuItems.size() > 3) {
-        const char* sd = agent::memory::sdLost() ? "lost"
+        const char* sd = (agent::memory::sdLost() || !nimbus::card::usable()) ? "lost"
                        : (agent::memory::haveSd() ? "mounted" : "absent");
         c.menuItems[3] = std::string("Rescan SD card (") + sd + ")";
       }
@@ -2542,6 +2602,8 @@ RTC_DATA_ATTR static uint8_t  s_rtcLastWasPowerOff = 0; // it was a deliberate p
   // Periodic charger sniff (no VBUS pin): wake, read the pack, stay up only if
   // it recovered - so plugging a charger in revives the device on its own.
   esp_sleep_enable_timer_wakeup(uint64_t(kLowBattWakeMinutes) * 60ULL * 1000000ULL);
+  esp_task_wdt_reset();
+  nimbus::sys::quiesceCardNow();   // E2-Z58: the wake is a chip reset with the card powered: leave it idle (3 s at most)
   esp_deep_sleep_start();
   __builtin_unreachable();
 }
@@ -2615,6 +2677,8 @@ static uint32_t s_testPowerOffWakeS = 0;
     esp_sleep_enable_timer_wakeup(uint64_t(s_testPowerOffWakeS) * 1000000ULL);
   }
 #endif
+  esp_task_wdt_reset();
+  nimbus::sys::quiesceCardNow();   // E2-Z58: the wake is a chip reset with the card powered: leave it idle (3 s at most)
   esp_deep_sleep_start();
   __builtin_unreachable();
 }
@@ -2887,7 +2951,9 @@ static void orchestratorBegin() {
         // The reserved dream loop fires the nightly memory upkeep (no model call);
         // r.id rides as "loop:<id>", r.selfWakeup
         // (owner design 9/11 Nov) fires a self-wakeup's one-note turn.
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
         if (agent::dream::isReserved(r.id)) return agent::dream::fire();
+#endif
         return agent::orchestrator::injectScheduledTurn(
             String(r.chatId.c_str()), String(r.prompt.c_str()), String(r.name.c_str()),
             String(r.id.c_str()), /*quietOk=*/false, r.once, r.ownerReminder, r.selfWakeup);
@@ -2905,6 +2971,7 @@ static void orchestratorBegin() {
         if (owner.length()) agent::telegram::send(owner, String(msg.c_str()), /*block=*/false);
       });
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   // The reserved nightly memory upkeep (owner-visible "dream", daily 03:30 local):
   // decay, prune and dedup of long-term memories, no model call. Ensured every boot
   // (insert-if-missing; a persisted owner pause survives), reserved (pause-only, never
@@ -2926,6 +2993,7 @@ static void orchestratorBegin() {
   agent::loops::ensureLoop(agent::dream::reservedLoopRecord());
   agent::loops::setFireGate(
       [](const nimbus::orch::LoopRecord& l) { return agent::dream::gateDefer(l); });
+#endif
   // CUM-505: a loop the assistant creates (loop.create / wakeup.set) remembers the
   // chat of the turn that asked for it, so a reminder set in the web chat comes back
   // to the web chat instead of an empty Telegram default.
@@ -3128,6 +3196,189 @@ static nimbus::hw::SelfTestInputs buildSelfTestInputs() {
   return in;
 }
 
+// The device tools' handlers, named so engine 2's device group binds the same code (lane
+// E2-P-TOOLS, tools_plain_device.cpp); engine 1 registers them below.
+namespace agent {
+namespace tools {
+namespace bound {
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// G54 (E2-Z8): device.status on engine 2 carries the board's hardware as data.
+static void appendBoardFacts(String& s) {
+  // G54 (E2-Z8): the board's hardware as data (engine 1 tells it in its capabilities block): the board, its
+  // ring (LEDs or drawn on the screen), and the live display, mic, speaker and voice-replies facts.
+  const solide::Board& b = solide::board();
+  const nimbus::hw::HalHealth& hal = nimbus::hw::halHealth();
+  using nimbus::fault::active;
+  s += ",\"board\":\""; s += b.name; s += "\"";
+  s += ",\"ring\":\"";
+  s += b.hasRing ? (String(b.led.count) + "-LED") : String("on-screen");
+  s += "\",\"display\":"; s += hal.display && !active(nimbus::fault::SCREEN) ? "true" : "false";
+  s += ",\"mic\":"; s += !active(nimbus::fault::MIC) ? "true" : "false";
+  s += ",\"speaker\":"; s += !active(nimbus::fault::SPEAKER) ? "true" : "false";
+  s += ",\"voiceReplies\":"; s += agent::store::ttsEnabled() ? "true" : "false";
+}
+#endif
+
+nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+  // W11: the hw snapshot PLUS the agent-layer live state (composed here,
+  // the top layer - src/hw must not include src/agent subsystems). One
+  // comprehensive self-state answer instead of scattered partial ones.
+  String s = nimbus::hw::deviceStatusJson();
+  if (s.endsWith("}")) s.remove(s.length() - 1);
+  // Ring/display config the model can set but couldn't read.
+  {
+    net::ConfigLockGuard lk;
+    static const char* kPostures[] = {"dark", "calm", "full"};
+    int p = (int)g_cfg.effective(nimbus::Param::Posture);
+    s += ",\"posture\":\"";
+    s += kPostures[p >= 0 && p <= 2 ? p : 1];
+    s += "\",\"profile\":\"";
+    s += nimbus::profileName(g_selector.user());
+    s += "\",\"effectiveProfile\":\"";
+    s += nimbus::profileName(g_selector.resolve());
+    s += "\",\"attnHoldMs\":";
+    s += (uint32_t)g_cfg.effective(nimbus::Param::AttnHoldMs);
+  }
+  s += ",\"devName\":\""; s += nimbus::sys::deviceName(); s += "\"";
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  appendBoardFacts(s);   // G54 (E2-Z8)
+#endif
+  s += ",\"subPriority\":\""; s += agent::store::subPriority(); s += "\"";
+  // Clock/timezone (the tz knob is web-settable; the model had no read).
+  s += ",\"tz\":\""; s += agent::store::deviceTz(); s += "\"";
+  s += ",\"clockSynced\":"; s += agent::memory::clockSynced() ? "true" : "false";
+  // Storage tiers: LIVE sd state (the hw block's `sd` is the mount) +
+  // internal flash + the artifact store's real usage vs caps.
+  s += ",\"sdLost\":"; s += agent::memory::sdLost() ? "true" : "false";
+  s += ",\"fsTotal\":"; s += (uint32_t)LittleFS.totalBytes();
+  s += ",\"fsUsed\":";  s += (uint32_t)LittleFS.usedBytes();
+  {
+    bool fp; uint32_t fc; uint64_t fb; uint32_t ffree;
+    agent::files::stats(fp, fc, fb, ffree);
+    s += ",\"files\":{\"present\":"; s += fp ? "true" : "false";
+    s += ",\"count\":"; s += fc;
+    s += ",\"bytes\":"; s += (uint32_t)fb;
+    s += ",\"freeBytes\":"; s += ffree; s += "}";
+  }
+  // Memory tiers as NUMBERS (count vs effective cap - the cap depends
+  // on the storage tier, so the configured knob alone misleads).
+  {
+    agent::memory::Stats ms = agent::memory::stats();
+    s += ",\"memory\":{\"vectors\":"; s += ms.vectorCount;
+    s += ",\"maxVectors\":"; s += ms.maxVectors;
+    s += ",\"episodicMsgs\":"; s += ms.episodicMsgs;
+    s += ",\"scratchItems\":"; s += ms.scratchItems;
+    s += ",\"flashFull\":"; s += ms.flashFull ? "true" : "false"; s += "}";
+  }
+  // Sub-agent capacity: the live picture behind [SPAWN CAPACITY].
+  s += ",\"spawn\":{\"running\":"; s += agent::orchestrator::activeJobCount();
+  s += ",\"queued\":"; s += agent::orchestrator::pendingSpawnCount();
+  s += ",\"maxInflight\":"; s += nimbus::orch::kMaxActiveInflight;
+  s += ",\"maxQueue\":"; s += nimbus::orch::kMaxPendingSpawns; s += "}";
+  // Real billed token usage (last turn + since boot) + W16: the
+  // per-provider PERIOD ledger - in/out split, calls, the $ estimate
+  // and ceilings - so the model can plan work against the owner's
+  // budget instead of discovering a refusal at dispatch. The $ math is
+  // the ledger's own estCents(): the same number the web Usage page
+  // and the budget gate use.
+  {
+    nimbus::orch::TokenUsage lu = agent::orchestrator::lastTurnUsage();
+    nimbus::orch::TokenUsage su = agent::orchestrator::sessionUsage();
+    s += ",\"usage\":{\"lastIn\":"; s += lu.promptTokens;
+    s += ",\"lastOut\":"; s += lu.completionTokens;
+    s += ",\"sessIn\":"; s += su.promptTokens;
+    s += ",\"sessOut\":"; s += su.completionTokens;
+    s += ",\"budget\":"; s += agent::store::providerBudgetJson(); s += "}";
+  }
+  // The last failed turn since boot (RAM only): its id, source, age and the
+  // first cause first - read this before explaining any failure.
+  s += ",\"lastFail\":"; s += agent::orchestrator::lastFailJson();
+  // L19-9: settings-storage health and the Telegram offset cursor (lane
+  // A's getters), so the head can explain lost settings and repeated
+  // deliveries itself instead of blaming the owner's app.
+  {
+    nimbus::orch::StorageState st;
+    nimbus::store::NvsUsage nu;
+    st.nvsStats = nimbus::sys::nvsUsage(nu);
+    st.nvsFree = nu.freeBytes;
+    st.saveFails = nimbus::sys::persistFailures();
+    st.lastSaveFail = std::string(nimbus::sys::lastPersistFailKey().c_str());
+    st.tgOffsetSaved = agent::telegram::pollStatus().offsetSaved;
+    // L19-9 (lane P): the embedding park, from the same source as
+    // /api/mem/stats - true means new memories wait on the device.
+    const String why = agent::memory::embedParkedWhy();
+    st.embedParked = why.length() > 0;
+    st.embedParkedWhy = std::string(why.c_str());
+    // L19-9 (lane C): the NVS reserve - the same numbers /api/state
+    // reports as nvsReserve, so the head can name a starved device.
+    const nimbus::sys::NvsGuardStats gs = nimbus::sys::nvsGuardStats();
+    st.nvsReserveStarved = gs.starved;
+    st.nvsReserveRefused = gs.refused;
+    // L19-9 (lane E): the photo reader's last failure (typed, never a body).
+    const agent::vision::LastError ve = agent::vision::lastError();
+    if (ve.atMs) {
+      st.visionErrAtS = ve.atMs / 1000;
+      st.visionErrProvider = ve.provider;
+      st.visionErrClass = agent::vision::readFailSlug(ve.fail);
+      st.visionErrStatus = ve.status;
+    }
+    s += ","; s += nimbus::orch::storageStateJson(st).c_str();
+  }
+  s += ",\"sfxSync\":\""; s += sfxsync::statusStr(); s += "\"";
+  s += ",\"otaSlot\":\""; s += otaupd::runningSlot(); s += "\"";
+  s += ",\"autoUpdate\":"; s += agent::store::otaAutoUpdate() ? "true" : "false";
+  // W18: the URL-download trust policy + pending count, so the model
+  // can explain WHY a download waits ("pending owner approval").
+  s += ",\"fetchPol\":\"";
+  s += nimbus::orch::fetchPolicyName(
+      nimbus::orch::fetchPolicyFromInt(agent::store::fetchPolicy()));
+  s += "\",\"fetchPending\":"; s += agent::files::fetchPendingCount();
+  s += "}";
+  return nimbus::orch::ToolResult::ok(std::string(s.c_str()));
+}
+
+nimbus::orch::ToolResult otaStatus(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+  // ArduinoJson, not concatenation (prism): release notes are free text
+  // with quotes/newlines - hand-built JSON garbled exactly the "what
+  // changed?" answer this tool exists for. Also: while a check is IN
+  // FLIGHT the version/notes globals are being written by the check
+  // task - report "checking" and skip them for that window instead of
+  // racing the write.
+  JsonDocument d;
+  const char* st = otaupd::statusStr();
+  d["state"] = st;
+  d["running"] = NIMBUS_FW_VERSION " (" NIMBUS_FW_BUILD ")";
+  if (strcmp(st, "checking") != 0) {
+    String lat = otaupd::latestSeen();
+    if (lat.length()) d["latest"] = lat;
+    String notes = otaupd::latestNotes();
+    if (notes.length()) d["notes"] = notes;
+  }
+  String last = agent::store::otaLastResult();
+  if (last.length()) d["lastResult"] = last;
+  const char* err = otaupd::lastError();
+  if (err && err[0]) d["lastError"] = err;
+  std::string out;
+  serializeJson(d, out);
+  return nimbus::orch::ToolResult::ok(out);
+}
+
+nimbus::orch::ToolResult selfTest(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+  bool wantAudible = a["audible"].is<bool>() && a["audible"].as<bool>();
+  const bool allowed = wantAudible && !::sfx::isSilent() && agent::store::allowHwTests();
+  auto items = nimbus::hw::runNow(allowed);
+  std::string out = std::string(nimbus::hw::selfTestJson(items).c_str());
+  if (wantAudible && !allowed)
+    out += "  (audible tests skipped: device silent or owner-disabled)";
+  return nimbus::orch::ToolResult::ok(out);
+}
+
+}  // namespace bound
+}  // namespace tools
+}  // namespace agent
+
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
 // Register the orchestrator's device-introspection tools on the shared registry
 // (auto-advertised to the head tool-loop + reachable over /mcp). device.status
 // is a silent snapshot; device.selftest runs the health check, gating the
@@ -3161,120 +3412,7 @@ static void registerDeviceTools() {
           "it is true), and visionLastErr = the last time a photo could not be read "
           "(provider, class such as billing or network, HTTP status; null when none). "
           "Silent - never makes a sound.",
-          [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-            // W11: the hw snapshot PLUS the agent-layer live state (composed here,
-            // the top layer - src/hw must not include src/agent subsystems). One
-            // comprehensive self-state answer instead of scattered partial ones.
-            String s = nimbus::hw::deviceStatusJson();
-            if (s.endsWith("}")) s.remove(s.length() - 1);
-            // Ring/display config the model can set but couldn't read.
-            {
-              net::ConfigLockGuard lk;
-              static const char* kPostures[] = {"dark", "calm", "full"};
-              int p = (int)g_cfg.effective(nimbus::Param::Posture);
-              s += ",\"posture\":\"";
-              s += kPostures[p >= 0 && p <= 2 ? p : 1];
-              s += "\",\"profile\":\"";
-              s += nimbus::profileName(g_selector.user());
-              s += "\",\"effectiveProfile\":\"";
-              s += nimbus::profileName(g_selector.resolve());
-              s += "\",\"attnHoldMs\":";
-              s += (uint32_t)g_cfg.effective(nimbus::Param::AttnHoldMs);
-            }
-            s += ",\"devName\":\""; s += nimbus::sys::deviceName(); s += "\"";
-            s += ",\"subPriority\":\""; s += agent::store::subPriority(); s += "\"";
-            // Clock/timezone (the tz knob is web-settable; the model had no read).
-            s += ",\"tz\":\""; s += agent::store::deviceTz(); s += "\"";
-            s += ",\"clockSynced\":"; s += agent::memory::clockSynced() ? "true" : "false";
-            // Storage tiers: LIVE sd state (the hw block's `sd` is the mount) +
-            // internal flash + the artifact store's real usage vs caps.
-            s += ",\"sdLost\":"; s += agent::memory::sdLost() ? "true" : "false";
-            s += ",\"fsTotal\":"; s += (uint32_t)LittleFS.totalBytes();
-            s += ",\"fsUsed\":";  s += (uint32_t)LittleFS.usedBytes();
-            {
-              bool fp; uint32_t fc; uint64_t fb; uint32_t ffree;
-              agent::files::stats(fp, fc, fb, ffree);
-              s += ",\"files\":{\"present\":"; s += fp ? "true" : "false";
-              s += ",\"count\":"; s += fc;
-              s += ",\"bytes\":"; s += (uint32_t)fb;
-              s += ",\"freeBytes\":"; s += ffree; s += "}";
-            }
-            // Memory tiers as NUMBERS (count vs effective cap - the cap depends
-            // on the storage tier, so the configured knob alone misleads).
-            {
-              agent::memory::Stats ms = agent::memory::stats();
-              s += ",\"memory\":{\"vectors\":"; s += ms.vectorCount;
-              s += ",\"maxVectors\":"; s += ms.maxVectors;
-              s += ",\"episodicMsgs\":"; s += ms.episodicMsgs;
-              s += ",\"scratchItems\":"; s += ms.scratchItems;
-              s += ",\"flashFull\":"; s += ms.flashFull ? "true" : "false"; s += "}";
-            }
-            // Sub-agent capacity: the live picture behind [SPAWN CAPACITY].
-            s += ",\"spawn\":{\"running\":"; s += agent::orchestrator::activeJobCount();
-            s += ",\"queued\":"; s += agent::orchestrator::pendingSpawnCount();
-            s += ",\"maxInflight\":"; s += nimbus::orch::kMaxActiveInflight;
-            s += ",\"maxQueue\":"; s += nimbus::orch::kMaxPendingSpawns; s += "}";
-            // Real billed token usage (last turn + since boot) + W16: the
-            // per-provider PERIOD ledger - in/out split, calls, the $ estimate
-            // and ceilings - so the model can plan work against the owner's
-            // budget instead of discovering a refusal at dispatch. The $ math is
-            // the ledger's own estCents(): the same number the web Usage page
-            // and the budget gate use.
-            {
-              nimbus::orch::TokenUsage lu = agent::orchestrator::lastTurnUsage();
-              nimbus::orch::TokenUsage su = agent::orchestrator::sessionUsage();
-              s += ",\"usage\":{\"lastIn\":"; s += lu.promptTokens;
-              s += ",\"lastOut\":"; s += lu.completionTokens;
-              s += ",\"sessIn\":"; s += su.promptTokens;
-              s += ",\"sessOut\":"; s += su.completionTokens;
-              s += ",\"budget\":"; s += agent::store::providerBudgetJson(); s += "}";
-            }
-            // The last failed turn since boot (RAM only): its id, source, age and the
-            // first cause first - read this before explaining any failure.
-            s += ",\"lastFail\":"; s += agent::orchestrator::lastFailJson();
-            // L19-9: settings-storage health and the Telegram offset cursor (lane
-            // A's getters), so the head can explain lost settings and repeated
-            // deliveries itself instead of blaming the owner's app.
-            {
-              nimbus::orch::StorageState st;
-              nimbus::store::NvsUsage nu;
-              st.nvsStats = nimbus::sys::nvsUsage(nu);
-              st.nvsFree = nu.freeBytes;
-              st.saveFails = nimbus::sys::persistFailures();
-              st.lastSaveFail = std::string(nimbus::sys::lastPersistFailKey().c_str());
-              st.tgOffsetSaved = agent::telegram::pollStatus().offsetSaved;
-              // L19-9 (lane P): the embedding park, from the same source as
-              // /api/mem/stats - true means new memories wait on the device.
-              const String why = agent::memory::embedParkedWhy();
-              st.embedParked = why.length() > 0;
-              st.embedParkedWhy = std::string(why.c_str());
-              // L19-9 (lane C): the NVS reserve - the same numbers /api/state
-              // reports as nvsReserve, so the head can name a starved device.
-              const nimbus::sys::NvsGuardStats gs = nimbus::sys::nvsGuardStats();
-              st.nvsReserveStarved = gs.starved;
-              st.nvsReserveRefused = gs.refused;
-              // L19-9 (lane E): the photo reader's last failure (typed, never a body).
-              const agent::vision::LastError ve = agent::vision::lastError();
-              if (ve.atMs) {
-                st.visionErrAtS = ve.atMs / 1000;
-                st.visionErrProvider = ve.provider;
-                st.visionErrClass = agent::vision::readFailSlug(ve.fail);
-                st.visionErrStatus = ve.status;
-              }
-              s += ","; s += nimbus::orch::storageStateJson(st).c_str();
-            }
-            s += ",\"sfxSync\":\""; s += sfxsync::statusStr(); s += "\"";
-            s += ",\"otaSlot\":\""; s += otaupd::runningSlot(); s += "\"";
-            s += ",\"autoUpdate\":"; s += agent::store::otaAutoUpdate() ? "true" : "false";
-            // W18: the URL-download trust policy + pending count, so the model
-            // can explain WHY a download waits ("pending owner approval").
-            s += ",\"fetchPol\":\"";
-            s += nimbus::orch::fetchPolicyName(
-                nimbus::orch::fetchPolicyFromInt(agent::store::fetchPolicy()));
-            s += "\",\"fetchPending\":"; s += agent::files::fetchPendingCount();
-            s += "}";
-            return nimbus::orch::ToolResult::ok(std::string(s.c_str()));
-          },
+          agent::tools::bound::deviceStatus,
           R"({"type":"object","properties":{},"required":[]})");
   // The device's own durable log, for diagnosing failures that belong to no
   // turn (a settings save that failed, a scratchpad that could not be written,
@@ -3301,48 +3439,17 @@ static void registerDeviceTools() {
           "notes, and the last install outcome. Use when asked about updates or "
           "'what changed'. You cannot INSTALL updates - only the owner can "
           "(/update or the web UI); say so instead of promising to update.",
-          [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-            // ArduinoJson, not concatenation (prism): release notes are free text
-            // with quotes/newlines - hand-built JSON garbled exactly the "what
-            // changed?" answer this tool exists for. Also: while a check is IN
-            // FLIGHT the version/notes globals are being written by the check
-            // task - report "checking" and skip them for that window instead of
-            // racing the write.
-            JsonDocument d;
-            const char* st = otaupd::statusStr();
-            d["state"] = st;
-            d["running"] = NIMBUS_FW_VERSION " (" NIMBUS_FW_BUILD ")";
-            if (strcmp(st, "checking") != 0) {
-              String lat = otaupd::latestSeen();
-              if (lat.length()) d["latest"] = lat;
-              String notes = otaupd::latestNotes();
-              if (notes.length()) d["notes"] = notes;
-            }
-            String last = agent::store::otaLastResult();
-            if (last.length()) d["lastResult"] = last;
-            const char* err = otaupd::lastError();
-            if (err && err[0]) d["lastError"] = err;
-            std::string out;
-            serializeJson(d, out);
-            return nimbus::orch::ToolResult::ok(out);
-          },
+          agent::tools::bound::otaStatus,
           R"({"type":"object","properties":{},"required":[]})");
   reg.add("device.selftest",
           "Run a hardware self-test and return per-item PASS/FAIL/SKIP results. "
           "Set audible=true to also run the speaker+mic acoustic loopback and mic level; "
           "audible tests are refused when the device is on silent or the owner disabled "
           "hardware tests (the silent items always run).",
-          [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-            bool wantAudible = a["audible"].is<bool>() && a["audible"].as<bool>();
-            const bool allowed = wantAudible && !::sfx::isSilent() && agent::store::allowHwTests();
-            auto items = nimbus::hw::runNow(allowed);
-            std::string out = std::string(nimbus::hw::selfTestJson(items).c_str());
-            if (wantAudible && !allowed)
-              out += "  (audible tests skipped: device silent or owner-disabled)";
-            return nimbus::orch::ToolResult::ok(out);
-          },
+          agent::tools::bound::selfTest,
           R"({"type":"object","properties":{"audible":{"type":"boolean"}},"required":[]})");
 }
+#endif
 
 // ---- OTA wiring: owner notify + install UX + auto-install idle snapshot -----
 // The OTA module (src/sys/ota_update) is hook-injected like loops_subsystem so
@@ -3426,6 +3533,9 @@ static void otaEventHook(int ev, const char* a, const char* b) {
 // runs (memory writes queued during an embedding outage, lane P). Both run
 // between the task's own work, never inside a turn, one per cycle.
 static bool stagedWorkPending() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (agent::orchestrator::restartStoreAsked()) return true;   // E2-Z58: a restart waits for held turns (5 s at most)
+#endif
   return otaupd::onPollPending() ||
          (g_orchMode && (agent::memory::sdOutageNoticeDue(millis()) || agent::memory::sdRecoveryDue() ||
                          agent::memory::embedDrainDue() || agent::model_refresh::stagedPending() ||
@@ -3436,6 +3546,9 @@ static bool stagedWorkPending() {
 // land on the card. The notice writes a history row and so may wait for the card lock,
 // which the watched main loop must never do.
 static void stagedWorkRun() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (agent::orchestrator::restartStoreAsked()) return agent::orchestrator::restartStoreRun();   // E2-Z58
+#endif
   if (otaupd::onPollPending()) otaupd::runOnPoll();
   else if (g_orchMode && agent::memory::sdOutageNoticeDue(millis())) {
     agent::memory::sdOutageNoticeSent(millis());
@@ -3459,6 +3572,7 @@ static bool otaIdleSnapshot(nimbus::ota::IdleSnapshot& s) {
   s.battMonEnabled = battMonOn();
   s.battPct = g_battEstimate.percent;
   s.healthPct = g_battEstimate.healthPct;
+  nimbus::ota::noPackOnSensePin(s, battSenseNotDriven());   // E2-Z66: no pack to protect
   s.internalFreeB = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   return true;
 }
@@ -3636,6 +3750,7 @@ void setup() {
   Serial.setRxBufferSize(nimbus::usbfw::kMaxChunk + 512);
 #endif
   Serial.begin(115200);
+  nimbus::logconsole::install();   // esp_log's lines without the deep stdout printf (E2-STACK2)
   // HWCDC (USB-serial-JTAG) TX must never block indefinitely: with no host
   // reading, buffered writes stall the writer - with our debug/heartbeat prints
   // that can wedge the loop and, observed live, the whole USB peripheral (a
@@ -3864,9 +3979,10 @@ void setup() {
   // Only bring the ADC up when monitoring is enabled; otherwise the monitor stays
   // un-begun and reports invalid (desk-powered), so the glyph hides and the low-
   // battery sleep never fires on a board with no pack fitted.
-  if (battMonOn())
-    g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN);
-  else
+  if (battMonOn()) {
+    g_battAdc.setDivider(agent::store::battRtop(), agent::store::battRbot());   // lane E2-Z69
+    g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense());
+  } else
     Serial.println("power: battery monitoring off (opt-in) - no pack assumed");
   g_battModel.setCapacityMah(agent::store::battCapMah());
   applyBattChemConfig();   // chemistry + cells + optional custom SoC curve (owner settings)
@@ -3972,7 +4088,9 @@ void setup() {
   net::WebConfig wc;
   wc.config      = &g_cfg;
   wc.selector    = &g_selector;
-  wc.power       = g_monitor;  // NullMonitor (invalid) hides the battery header
+  // The web reads the main task's last sample: only the main task reads the battery pin
+  // (its probe switches the pin's pull-down). Heap, once: no static memory (E2-Z66).
+  wc.power       = new LastSampleMonitor();  // invalid hides the battery header
   wc.batteryEstimate = [] { return g_battEstimate; };   // analytics snapshot for /api/state
   // Owner-asserted full calibration (POST /api/battcal), applied on THIS main task
   // by loopWeb() - same path as the TEST-only BATTCAL console cmd. Anchors 100% to
@@ -4000,8 +4118,10 @@ void setup() {
   // divider to re-arm and only the model half applies (CUM-458).
   wc.reconfigureBattery = [] {
 #if defined(NIMBUS_HAS_BATTERY_ADC) && !defined(NIMBUS_HAS_FUEL_GAUGE)
-    if (battMonOn())
-      g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN);
+    if (battMonOn()) {
+      g_battAdc.setDivider(agent::store::battRtop(), agent::store::battRbot());   // lane E2-Z69
+      g_battAdc.begin(battAdcPin(), battDivX100(), battCells(), NIMBUS_BATT_VBUS_PIN, battProbeSense());
+    }
 #endif
     g_battModel.setCapacityMah(agent::store::battCapMah());
     applyBattChemConfig();   // chemistry + cells + custom SoC curve apply live
@@ -4175,6 +4295,7 @@ void setup() {
   // Falls back to LittleFS with no card. (Voice clips stay on LittleFS: they're
   // temporary, deleted each turn, and don't need the space.)
   BOOT_STAGE(0, 120, 120, Net);   // CYAN: WiFi/portal up; about to mount the SD
+  nimbus::sys::installRestartHandler();   // E2-Z58, E2-Z63: from here every software restart leaves the card idle
   if (solide::storage::begin()) {
     // activeFs() - NOT the SPI `SD` global directly. On an SDMMC board (Freenove)
     // the card is mounted via SD_MMC and `SD` is never begun (its pins are
@@ -4204,6 +4325,13 @@ void setup() {
                  ct == 0 ? "Card not seen on the bus -> reseat it / check the slot solder."
                          : "Card seen but FAT mount failed -> reformat it FAT32.");
   }
+#if defined(NIMBUS_TEST)
+  // E2-Z63: FAULT sd on boot (test images): the card held before memory opens, as when it stops answering then.
+  if (nimbus::tc::sdHeldAtBoot()) {
+    nimbus::card::heldFromBootForTest();
+    agent::alogf("[sd] FAULT sd on boot: the card is held from boot (FAULT sd off or FAULT clear ends it)");
+  }
+#endif
   BOOT_STAGE(120, 0, 120, Storage);   // MAGENTA: SD stage done; entering web + memory::begin
   sramSnap("pre-web");    // CUM-185: after SD mount, before memory::begin + web bind
   ORCH_MARK("setup: beginWeb");
@@ -4246,7 +4374,9 @@ void setup() {
   // orchestrator tools (memory::begin() ran inside beginWeb, so the registry
   // exists). Order-independent of the tool loop; also exposed over /mcp.
   nimbus::hw::setInputsProvider(buildSelfTestInputs);
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
   registerDeviceTools();
+#endif
   // R5: models.list and the model-list refresh queue, Orchestrator only (the head
   // and the web UI are its users; a refresh needs the verify task's heap).
   if (g_orchMode) agent::model_refresh::begin();
@@ -4257,7 +4387,12 @@ void setup() {
   ::sfx::begin(g_orchMode);
   // Music player (CUM-40): the media.* tools + /play are Orchestrator features, and
   // its dedicated task should not compete for Notifier mode's tight internal SRAM.
-  if (g_orchMode) { music::begin(); music::registerTools(); }
+  if (g_orchMode) {
+    music::begin();
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
+    music::registerTools();
+#endif
+  }
   g_router.setEventTap(&sfxEventTap);
   // Screensaver idle clock: threshold from NVS (default 60 min, 0 = off); boot
   // counts as activity so a freshly powered device never saver-jumps early.
@@ -4544,6 +4679,7 @@ void setup() {
       emitMenuActionFeedback(nimbus::action::MenuAction(uint8_t(action)),
                              nimbus::action::Outcome(uint8_t(outcome)));
     };
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
     h.dreamNow = [] () -> String {                                           // DREAM
       if (!g_orchMode) return String("ERR dream: Orchestrator mode only");
       // Queued for the turn task (tg_poll), which logs "DREAM fired ok=..." when the
@@ -4554,6 +4690,7 @@ void setup() {
         return String("DREAM already queued (one night runs; its result line follows)");
       return String("DREAM queued (the turn task runs the night; its result line follows)");
     };
+#endif
     h.battFlap = [](int moves, int stepMv) -> String {                       // BATTFLAP (C2)
       nimbus::store::NvsUsage before, after;
       sys::nvsUsage(before);
@@ -4581,7 +4718,12 @@ void setup() {
     };
     h.compactNow = [](const String& chat) -> String {                        // COMPACT
       if (!g_orchMode) return String("ERR compact: Orchestrator mode only");
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      // G64 (E2-Z8): engine 2's staged /compact; never "staged" when nothing was (the seam's own reply).
+      if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::e2cmd::compactNotStagedLine();
+#else
       agent::orchestrator::stageManualFold(chat.c_str());
+#endif
       return String("COMPACT staged chat=") + chat + " (poll CTX? " + chat + ")";
     };
     h.memFill = [](const String& kind, int n, int bytes) -> String {         // MEMFILL
@@ -4664,6 +4806,9 @@ void setup() {
   // setup() finished - NOW arm the F12 watchdog on the loop task (configured above).
   // loop() feeds it every iteration; a hung loop panics + reboots in ~8 s.
   esp_task_wdt_add(nullptr);
+#ifdef NIMBUS_TEST
+  nimbus::loopwatch::startStallWatch();   // lane E2-Z72: a stalled pass names its loop() line on the serial port
+#endif
   // Risk overrides DO NOT survive a reboot (review: a forgotten override outlives
   // the conversation that justified it - the heat cap and the deep-discharge guard
   // must fail back to SAFE). Cleared with a log line so the change is visible.
@@ -4738,7 +4883,7 @@ void setup() {
 // the transient active profile a battery T1 / VBUS event forced into g_cfg).
 // Live SD status for the Main menu row: mounted -> free/total, else why not.
 static String sdStatusLine() {
-  if (agent::memory::sdLost()) return "dropped - click to retry";
+  if (agent::memory::sdLost() || !nimbus::card::usable()) return "dropped - click to retry";
   if (!solide::storage::available()) return "none - click to retry";
   const uint64_t total = solide::storage::cardSizeMB(), free = solide::storage::freeMB();
   char b[28];
@@ -5977,10 +6122,15 @@ static bool runFactoryResetStep(nimbus::orch::ResetStep step) {
 
 void loop() {
   esp_task_wdt_reset();
+  LOOP_AT();
   if (g_orchMode) orchBootDegradedTick();   // a degraded boot tells the owner once (cheap otherwise)
+  LOOP_AT();
   nimbus::loopwatch::notePass();       // a slow pass names itself before the watchdog must
+  LOOP_AT();
   nimbus::heapwatch::pump(millis());   // alloc-failure lines + the 1 Hz low-water ladder
+  LOOP_AT();
   nimbus::crash::breadcrumbTick();   // RTC breadcrumb: uptime + heap low-water every 5 s
+  LOOP_AT();
   nimbus::pollwatch::tick();   // lane TGSTALL: a poll task silent 5 min restarts the device
 #ifdef NIMBUS_NOTIFIER_DEBUG
   // CUM-185: steady-state contiguous-SRAM sampler (test/debug builds only, so the
@@ -5988,6 +6138,7 @@ void loop() {
   // snaps every ~20 s, so the Orchestrator-mode steady-state intLargest floor is
   // captured on Serial even while the web server is unreachable. /api/state gives
   // the same numbers over HTTP once it binds; this is the pre-bind / soak backup.
+  LOOP_AT();
   {
     static uint32_t s_nextSramMs = 8000;   // first sample ~8 s after boot
     if ((int32_t)(millis() - s_nextSramMs) >= 0) {
@@ -5997,6 +6148,7 @@ void loop() {
   }
 #endif
 #ifdef NIMBUS_TEST
+  LOOP_AT();
   if (g_orchMode && agent::orchestrator::testRebootRequested()) {
     agent::alog("test: staged restart (HIL persistence proof)");
     Serial.flush();
@@ -6004,15 +6156,20 @@ void loop() {
     ESP.restart();
   }
 #endif  // feed the F12 watchdog every iteration
+  LOOP_AT();
   otaupd::tick();        // OTA: mark-valid once healthy + check/auto-install cadence
+  LOOP_AT();
   otaLoopUx();           // OTA install panel/ring UX (no-op unless installing)
 #if !defined(NIMBUS_TEST) && !defined(NIMBUS_NOTIFIER_DEBUG)
+  LOOP_AT();
   usbupd::pump();        // USB serial firmware update (CUM-390): inert until the marker
 #endif
+  LOOP_AT();
   if (g_orchMode)
     agent::connectors::mcp::oauth::pump();  // advance any armed MCP OAuth flow, one
                                             // bounded TLS step (shared work arbiter)
 
+  LOOP_AT();
   if (g_powerOffPending) {
     // Web "Power off" (CUM-224): the AsyncTCP task can't sleep the chip inline
     // (mode rule) so it set this flag; enter the shared clean-shutdown + deep-sleep
@@ -6020,6 +6177,7 @@ void loop() {
     g_powerOffPending = false;
     enterPowerOffSleep();
   }
+  LOOP_AT();
   if (g_factoryResetPending) {  // web/menu factory reset: scrap everything, keep only the panel identity
     g_factoryResetPending = false;   // consume the request either way (a refusal must not re-fire)
     // CUM-50 + CUM-230: factoryResetPreserveIdentity() keeps ONLY the hardware identity
@@ -6086,6 +6244,7 @@ void loop() {
       }
     }
   }
+  LOOP_AT();
   if (g_sdResetPending) {  // web SD reset: erase the durable /mem store, keep config, reboot
     g_sdResetPending = false;             // consume the request either way (no re-fire)
     Serial.println("SD RESET -> erase durable store + restart");
@@ -6104,6 +6263,7 @@ void loop() {
       renderScreen(attn::ScreenId::Ask, -1);
     }
   }
+  LOOP_AT();
   if (g_sdFormatPending) {  // web full-card format: reformat the whole SD, then reboot
     g_sdFormatPending = false;            // consume the request either way (no re-fire)
     Serial.println("SD FORMAT -> reformat whole card + restart");
@@ -6132,6 +6292,7 @@ void loop() {
       renderScreen(attn::ScreenId::Ask, -1);
       Serial.flush();
       delay(50);
+      nimbus::sys::skipHeldStoreOnRestart();   // E2-Z58 review A: nothing goes back onto the card just formatted
       ESP.restart();
     } else {
       nimbus::errlog::setSuspended(false);
@@ -6142,6 +6303,7 @@ void loop() {
       renderScreen(attn::ScreenId::Ask, -1);
     }
   }
+  LOOP_AT();
   if (g_rebootPending) {  // web mode change / orchestrator reboot action
     Serial.println("REBOOT pending -> restart");
     if (g_modeSwitchTo >= 0) {
@@ -6163,12 +6325,15 @@ void loop() {
     delay(50);
     ESP.restart();
   }
+  LOOP_AT();
   const uint32_t now = millis();
 
   // LED safety cap: 60% unless the owner/AI accepted the heat risk. Refreshed
   // every iteration (one volatile write) so a config change can't be missed.
+  LOOP_AT();
   {
     const bool ovr = agent::store::brightOvr();
+    LOOP_AT();
     hw::setBrightnessCap(ovr ? 255 : nimbus::power::kBrightCap);
     // Revoking the override must LOWER a live load, not just future ones (review:
     // an armed 255-bright drain otherwise burns at 255 for hours after the owner
@@ -6197,7 +6362,9 @@ void loop() {
   // on the watchdog-fed MAIN loop - which cannot stall - and ages out any
   // attention source past AttnHoldMs + a grace, guaranteeing recovery regardless
   // of the reap path's health. Cheap (a snapshot); throttled to ~5 s.
+  LOOP_AT();
   static uint32_t s_attnSweepAt = 0;
+  LOOP_AT();
   if ((int32_t)(now - s_attnSweepAt) >= 0) {
     s_attnSweepAt = now + 5000;
     const uint32_t cap = uint32_t(g_cfg.effective(Param::AttnHoldMs)) + 60000;
@@ -6295,6 +6462,7 @@ void loop() {
   // (non-blocking) one provider per wake, round-robin, spread so each keyed
   // provider refreshes about every capProbeHours. Orchestrator-only (verify needs
   // the TLS heap); a reboot resets the RAM timer (re-probes soon, harmless).
+  LOOP_AT();
   if (g_orchMode && agent::store::capProbe() == 2 &&
       !agent::provider_verify::pending() &&
       // Never open the probe's TLS beside a live turn: with tlsSlots=2 the
@@ -6330,14 +6498,17 @@ void loop() {
   // due. Self-gated (online, no turn in flight, internally throttled) and reuses the
   // same self-deleting, TLS-arbited verify task as the capProbe tick above - no new
   // task, no new TLS slot. Runs in either mode (deferrals bite hardest in Notifier).
+  LOOP_AT();
   agent::provider_verify::pumpRetry();
   // R5: one queued model-list refresh (head, dropdown or passive check) starts here
   // when the device is free, on the same self-deleting verify task; never in a turn.
+  LOOP_AT();
   agent::model_refresh::tick(now);
 
   // Auto-revert a POST /api/preview once its window elapses: nothing else
   // necessarily calls refreshRing() again on its own, so this is the one place
   // that proactively drops back to the live composed state.
+  LOOP_AT();
   if (g_previewActive && int32_t(now - g_previewUntil) >= 0) {
     g_previewActive = false;
     if (!g_menu.isOpen()) refreshRing();
@@ -6345,6 +6516,7 @@ void loop() {
 
   // Pump the captive DNS / mDNS and apply any staged web config on the main task.
   // Orchestrator-only: in Notifier the radio (and the web server) never came up.
+  LOOP_AT();
   if (g_orchMode) {
     net::process();
     net::loopWeb();
@@ -6370,6 +6542,7 @@ void loop() {
   //   • g_storageTargetMv == 0 gates it to a campaign drain; STORAGE is a production
   //     op with no host and its own voltage auto-stop.
   //   • unsigned-difference compare = millis()-rollover correct.
+  LOOP_AT();
   if (g_highLoadActive && g_drainTtlMs && g_storageTargetMv == 0 &&
       uint32_t(millis() - g_drainRefreshedMs) >= g_drainTtlMs) {
     const unsigned aliveS = unsigned(g_drainTtlMs / 1000u);
@@ -6380,6 +6553,7 @@ void loop() {
 #endif
   // A web theme switch asks for an immediate ring re-compose so the new colour
   // shows on the device instantly (not only at the next ring event).
+  LOOP_AT();
   if (net::consumeRingRefresh() && !g_menu.isOpen()) refreshRing();
 
   // CUM-452: the setup network was just published (web button or device menu).
@@ -6388,6 +6562,7 @@ void loop() {
   // network name, password, join QR and, on a provisioned device, the sign-in code
   // the setup network's page will ask for. Runs BEFORE the LED confirm below: a
   // publish closes an open menu, and the confirm only plays with the menu closed.
+  LOOP_AT();
   if (net::consumeSetupInfoRequest() || g_setupInfoReq) {
     g_setupInfoReq = false;
     showSetupAfterPublish(now);
@@ -6396,6 +6571,7 @@ void loop() {
   // back (joining resumed, or a network was joined) or the hold elapsed. The network
   // password and a live sign-in code must not stay on the glass indefinitely, and
   // the screensaver only arms from the status screen.
+  LOOP_AT();
   if (g_setupHoldUntilMs) {
     const bool sta = net::staConnected();
     if (!sta) g_setupHoldSawStaDown = true;   // the publish has taken the link down
@@ -6417,6 +6593,7 @@ void loop() {
   // 2026-07-16: even one-shot confirms swell, they don't strobe.) Respects
   // every LED silence: never in Dark posture, lights-off, or over a model-
   // painted ring, and never while the menu owns the interaction.
+  LOOP_AT();
   if (net::consumeLedConfirm() && !g_menu.isOpen() && !g_lightsOff &&
       !g_ledOverrideActive && g_cfg.posture() != Posture::Dark) {
     nimbus::ThemeColor th =
@@ -6425,6 +6602,7 @@ void loop() {
     solide::leds::show(solide::leds::Pattern::Pulse, th.r, th.g, th.b);
     g_ledConfirmUntilMs = now + 1200;
   }
+  LOOP_AT();
   if (g_ledConfirmUntilMs != 0 && int32_t(now - g_ledConfirmUntilMs) >= 0) {
     g_ledConfirmUntilMs = 0;
     // Restore the ring the confirm swell borrowed. A menu-action confirm can fire
@@ -6441,6 +6619,7 @@ void loop() {
   }
   // The menu-action toast line is transient: once its window elapses, repaint the
   // menu so the help pane returns to its normal text.
+  LOOP_AT();
   if (g_menuToastUntilMs != 0 && int32_t(now - g_menuToastUntilMs) >= 0) {
     g_menuToastUntilMs = 0;
     g_menuToast.clear();
@@ -6451,6 +6630,7 @@ void loop() {
   // config page, so surface the Config QR on the panel unprompted (buildCtx
   // carries configUrl on every render since P2). Foreground menu wins. Held
   // TRANSIENTLY (kAuthQrHoldMs) so a bad-token poller can't park the panel here.
+  LOOP_AT();
   if (net::consumeAuthQrRequest() && !g_menu.isOpen() &&
       g_lastScreen != uint8_t(attn::ScreenId::Screensaver)) {
     // (The request is consumed either way; we just don't clobber a deep-idle
@@ -6461,6 +6641,7 @@ void loop() {
   // Auth-QR hold elapsed: fall back to ambient status (unless the menu is now
   // deliberately showing the QR, or a later screen already replaced it) so the
   // panel returns to idle and the screensaver can arm.
+  LOOP_AT();
   if (g_authQrUntilMs && int32_t(now - g_authQrUntilMs) >= 0) {
     g_authQrUntilMs = 0;
     if (!g_menu.isOpen() && g_lastScreen == uint8_t(attn::ScreenId::ConfigQr))
@@ -6468,18 +6649,21 @@ void loop() {
   }
 
   // Resistive touch liveness (FIX 4): self-rate-limited (~2 s), resistive-only.
+  LOOP_AT();
   serviceTouchLiveness(now);
 
   // Colour-panel controller liveness (honest display verdict): self-rate-limited
   // (~2 s) and idle-bus-gated inside. Reads the controller id so the health row
   // and /api/state report a panel that has gone off the SPI bus as a fault
   // instead of the boot begin() result's hardwired "up" (the owner's black glass).
+  LOOP_AT();
   if (g_screenIsTft) hw::tft::pollControllerLiveness(now);
 
   // One-shot boot panel beacon (CUM-388): once the liveness verdict has settled,
   // emit the loud "wrong variant / dead panel" line + machine token, or confirm
   // the panel is up. Runs unconditionally (an init-failed panel leaves g_screenIsTft
   // false, and that case must still be surfaced).
+  LOOP_AT();
   emitBootPanelSignalOnce(now);
 
   // Battery: sample + two-threshold policy at a low cadence. Inert with
@@ -6487,6 +6671,7 @@ void loop() {
   // attention Router as job attention and forces the Battery Saver profile;
   // recovery/VBUS re-resolves the profile; T2 persists + clean deep-sleeps
   // (waking on VBUS when the sense pin exists).
+  LOOP_AT();
   if (uint32_t(now - g_lastPowerTick) >= 2000) {
     g_lastPowerTick = now;
     // Owner control over the T1 battery-mode switch, re-synced every tick (NOT
@@ -6500,6 +6685,8 @@ void loop() {
     // starved the detector on the one board it was built for (open divider =
     // invalid every tick, so "desk-powered" was shown forever). A valid sample
     // still clears it at once.
+    // This boot's evidence a pack was seen: three valid samples in a row, every probe (lane E2-Z69 closing round).
+    g_senseMissing.noteSample(g_power.last().valid);
     if (pa.senseTelemetryDue) g_senseMissing.update(battMonOn(), g_power.last().valid);
     // Re-resolve the ACTIVE profile (forced > VBUS > user) into g_cfg so the
     // presets take effect live. The user's authoritative pick lives in the
@@ -6617,6 +6804,7 @@ void loop() {
   // wakeMv (default 7200, above any rested-empty reading) or a positive charging
   // inference; the reading is taken FRESH (g_power.last() can be minutes stale
   // at battery-saver telemetry cadence).
+  LOOP_AT();
   if (s_wokeFromLowBatt && s_lowBattGraceUntil && now > s_lowBattGraceUntil) {
     s_lowBattGraceUntil = 0;
     const power::Sample fresh = g_monitor ? g_monitor->sample() : power::Sample{};
@@ -6645,6 +6833,7 @@ void loop() {
   // when a card that was present at boot vanishes (cold joint / pull) and promotes
   // it back on recovery - all WITHOUT a reboot (episodic appends are held and written
   // once it answers, vectors re-cap). The tick self-rate-limits; the edge drives the cue.
+  LOOP_AT();
   {
     static bool s_prevSdLost = false;
     agent::memory::tickSdHealth(now);
@@ -6675,6 +6864,7 @@ void loop() {
   // repainted StatusIdle - a real panel refresh per bounce. A change must now
   // hold for the debounce window before it repaints; a boot-time link-up still
   // shows within ~2.5 s.
+  LOOP_AT();
   {
     static int s_lastWifi = -1, s_lastBt = -1;
     static int s_pendWifi = -2, s_pendBt = -2;
@@ -6711,6 +6901,7 @@ void loop() {
   // screen or rewrites the open details card. A status line, not an alert: no sound, no
   // popup, no message.
   // A device still in first-run setup is not degraded, it is not set up yet: no lines then.
+  LOOP_AT();
   if (agent::degraded::tick(now, g_orchMode && !deviceNeedsSetup(), net::staConnected())) onDegradedChanged(now);
 
   // While the Software update submenu is showing, reseed its live status line
@@ -6721,6 +6912,7 @@ void loop() {
   // result (prism v3.1.0 finding). The kick-grace guard keeps the drain's
   // "Checking..." on screen through the async checkTask spin-up instead of
   // overwriting it with the PRE-check state.
+  LOOP_AT();
   if (g_menu.isOpen() && g_menu.showingUpdate()) {
     static uint32_t s_lastUpdSeed = 0;
     if (now - s_lastUpdSeed > 1000) {
@@ -6749,6 +6941,7 @@ void loop() {
   // While the ConfigQr screen is showing, ask for a repaint once the code goes stale
   // - renderMenu() -> configUrl() -> panelSigninCode() then re-mints it, so the QR
   // rotates ~once per TTL-window rather than per frame. Cheap poll (a millis compare).
+  LOOP_AT();
   if (g_menu.isOpen() && g_menu.showingConfigQr() && net::panelCodeStale())
     g_menuNeedsPaint = true;
 
@@ -6759,6 +6952,7 @@ void loop() {
   // moment it stops working (expired, redeemed, evicted), so a dead code never sits
   // on screen as if valid. renderMenu() reads net::showCode()/showCodeSecsLeft(), so
   // a repaint is what actually re-mints and re-ticks.
+  LOOP_AT();
   {
     static bool     s_tokenDetailWasOpen = false;
     static uint32_t s_tokenDetailTickMs = 0;
@@ -6780,6 +6974,7 @@ void loop() {
     s_tokenDetailWasOpen = tdOpen;
   }
 
+  LOOP_AT();
   repaintIfShownCodeDead();
 
   // Flush a coalesced menu repaint once the menu's OWN refresh window elapses.
@@ -6788,6 +6983,7 @@ void loop() {
   // which is elapsed in the common open case, so this fires on the next loop
   // (~3 ms) and the menu appears within one refresh. When a menu frame is still
   // streaming, it waits for that frame (protecting g_menuFb), never for status.
+  LOOP_AT();
   if (g_menu.isOpen() && g_menuNeedsPaint && int32_t(now - g_menuDoneAt) >= 0)
     renderMenu();
 
@@ -6807,6 +7003,7 @@ void loop() {
   // trips -> op aborted); the global backstop kills ANY ring output at
   // kGlobalLedKillC so a model-driven `led` pattern can't cook the panel either.
   // (Born from the fried e-ink, 2026-07-15 - see thermal_guard.h.)
+  LOOP_AT();
   {
     const uint32_t tn = millis();
     if (uint32_t(tn - g_thermTickMs) >= 2000) {
@@ -6858,6 +7055,7 @@ void loop() {
   // for a few seconds to sample a NEAR-RESTING voltage (the calibration-grade reading),
   // then resume - or, for STORAGE, stop and hold once the resting voltage hits target.
   // Main task owns the LEDs + the ADC, so this is race-free.
+  LOOP_AT();
   if (g_highLoadActive) {
     const uint32_t hnow = millis();
     if (!g_hlSettling && uint32_t(hnow - g_hlLastSettleMs) >= kHlSettleIntervalMs) {
@@ -6878,6 +7076,7 @@ void loop() {
     }
   }
 
+  LOOP_AT();
   if (g_orchMode) {
 #ifdef NIMBUS_NOTIFIER_DEBUG
     static uint32_t s_hb = 0;
@@ -7148,6 +7347,7 @@ void loop() {
   // turn stack + cross-task NVS handle; backtrace decoded 2026-08-04). loop() is the
   // only task that renders, so the paint happens here. Mode-agnostic (both Notifier
   // and Orchestrator saverKick the same way).
+  LOOP_AT();
   if (g_saverRestoreReq) {
     g_saverRestoreReq = false;
     if (g_lastScreen == uint8_t(attn::ScreenId::Screensaver) && !g_menu.isOpen())
@@ -7166,6 +7366,7 @@ void loop() {
   // OWNS the panel while active, so the setup-return and render-scheduler blocks below
   // are suppressed. Cal FIRST, then the normal first-run flow resumes when the gate
   // opens. Capacitive panels are never gated and take the normal drainTouch path.
+  LOOP_AT();
   if (g_screenIsTft) {
     if (g_calGateActive) serviceCalGate(now);
     else                 drainTouch(now);
@@ -7175,6 +7376,7 @@ void loop() {
   // Setup - the owner backed out of Setup and would otherwise sit on a screen that
   // looks onboarded with no way back. Skipped while the menu or a held reply owns the
   // panel; both re-arm the dwell when they release it. renderScreen disarms the timer.
+  LOOP_AT();
   if (!g_calGateActive && g_setupReturnAtMs && !g_menu.isOpen() && !g_askSticky &&
       int32_t(now - g_setupReturnAtMs) >= 0)
     renderScreen(attn::ScreenId::SetupInfo, -1);
@@ -7186,8 +7388,10 @@ void loop() {
   // While the post-publish Setup screen holds (CUM-452), an AMBIENT status refresh -
   // a turn ending because the publish cut the link, a telemetry tick - must not
   // replace it. Attention intents (a job waiting on the owner) still paint.
+  LOOP_AT();
   if (g_setupHoldUntilMs && g_lastScreen == uint8_t(attn::ScreenId::SetupInfo))
     g_sched.clearPendingAmbient();
+  LOOP_AT();
   if (!g_calGateActive && !g_menu.isOpen() && !g_askSticky) {
     render::RenderCommand cmd = g_sched.tick(now);
     if (cmd.render) {
@@ -7206,6 +7410,7 @@ void loop() {
   // attention Badge (the reason itself already went out on serial). Only when
   // the menu isn't holding the panel. This keeps the "no silent hang" contract:
   // a wrong PSK produces a visible error surface, not a dead screen.
+  LOOP_AT();
   if (int r; tc::errorBadgePending(r) && !g_menu.isOpen()) {
     g_askSticky = false; g_askPage = 0; g_askOverride = "";  // dismiss a held reply
     // before painting over it (review: same wedge as the menu-close path).
@@ -7219,10 +7424,12 @@ void loop() {
   // shot edge; skip the repaint while the menu holds the panel - it'll restore
   // when the menu closes (refreshRing() there) or on the next status render.
   // Theme flourish expired -> hand the ring back to live status.
+  LOOP_AT();
   if (g_themePreviewUntilMs && int32_t(now - g_themePreviewUntilMs) >= 0) {
     g_themePreviewUntilMs = 0;
     if (!g_menu.isOpen()) refreshRing();
   }
+  LOOP_AT();
   if (g_revealUntilMs && int32_t(now - g_revealUntilMs) >= 0) {
     g_revealUntilMs = 0;
     hw::setBrightnessHold(false);   // envelope done -> plan brightness owns again (P2.4)
@@ -7248,6 +7455,7 @@ void loop() {
 #ifdef NIMBUS_TEST
   // Console SAVER command: bare SAVER forces the saver screen now (HIL/demo);
   // SAVER <min> sets + persists the idle threshold (0 disables).
+  LOOP_AT();
   {
     int sv;
     if (tc::popSaverCmd(sv)) {
@@ -7269,11 +7477,13 @@ void loop() {
   // AP+STA alive just long enough for the wizard to receive the exact LAN IP and
   // token-bearing URL. The explicit handoff acknowledgement shortens the fallback
   // window to four seconds (long enough to flush its HTTP response).
+  LOOP_AT();
   if (g_orchMode && g_screenIsTft && net::consumeWifiJoinStarted()) {
     const bool alreadyUp = WiFi.status() == WL_CONNECTED && (uint32_t)WiFi.localIP() != 0u;
     g_apHandoffArmed = !alreadyUp;
     g_dropApAfterMs = alreadyUp ? now + 20000UL : 0;
   }
+  LOOP_AT();
   if (g_orchMode && g_screenIsTft && net::consumeWifiHandoffReady()) {
     g_apHandoffArmed = false;
     g_dropApAfterMs = now + 4000UL;
@@ -7294,6 +7504,7 @@ void loop() {
   // per-tick decision lives in the pure, host-tested decideSetupAp() (CUM-190): the
   // white-screen DROP stays TFT-only, but RESTORE now runs on any board, and a stalled
   // first-run join that is starving the AP is re-published without a physical restart.
+  LOOP_AT();
   if (g_orchMode && (g_dropApPending || g_restoreApPending ||
                      int32_t(now - g_lastApReconcileMs) >= 3000)) {
     g_dropApPending = false;
@@ -7362,6 +7573,7 @@ void loop() {
   // idle device composes an IDENTICAL frame forever, nothing would ever repaint
   // it. This is the ONLY periodic render trigger on a TFT board, so it must stay
   // in loop(); the check itself is a few bytes over SPI when the panel is fine.
+  LOOP_AT();
   if (g_screenIsTft && hw::tft::tickHealth(now)) {
     // ⚠ Route through the SAME renderer the foreground path uses.
     //
@@ -7386,6 +7598,7 @@ void loop() {
   // loop so a finger-free touch diagnostic can be exercised under worst-case bus
   // traffic (the case where a concurrent blit could contend the shared bus). Inert
   // unless the operator turned it on; g_busLoad only ever flips from the test hook.
+  LOOP_AT();
   if (g_busLoad && g_screenIsTft && !g_calGateActive) {
     hw::tft::forceRepaint();
     if (g_menu.isOpen()) renderMenu();
@@ -7404,7 +7617,9 @@ void loop() {
   // repaint would not bring them back. The gate holds the cal surface lit until it is
   // resolved (a solve or a deliberate hold-to-skip); a fresh unit is an owner-present
   // event, so the gate does not idle-dim.
+  LOOP_AT();
   const bool ringIsTheScreen = g_screenIsTft && !solide::board().hasRing && !g_orchMode;
+  LOOP_AT();
   if (!g_calGateActive && !g_menu.isOpen() && !ringIsTheScreen && g_saver.due(now) &&
       g_lastScreen == uint8_t(attn::ScreenId::StatusIdle)) {
 #ifdef NIMBUS_TEST
@@ -7434,6 +7649,7 @@ void loop() {
   // deepDimExtraMs()==0. The `backlight() > 0` guard makes the transition fire
   // exactly once (no repaint/blank thrash), and drawing nothing new keeps the
   // logo underneath ready for an instant, re-init-free wake.
+  LOOP_AT();
   if (g_screenIsTft && !g_menu.isOpen() &&
       g_lastScreen == uint8_t(attn::ScreenId::Screensaver) &&
       hw::tft::backlightAttached() && hw::tft::backlight() > 0 &&
@@ -7450,6 +7666,7 @@ void loop() {
   // glow exists to prevent). Fires once (backlight then > 0); a tap still wakes
   // it fully. Mutually exclusive with the deep-dim entry above (that needs
   // backlight > 0 and returns early on external power).
+  LOOP_AT();
   if (g_screenIsTft && !g_menu.isOpen() &&
       g_lastScreen == uint8_t(attn::ScreenId::Screensaver) &&
       hw::tft::backlightAttached() && hw::tft::backlight() == 0 &&
@@ -7458,6 +7675,7 @@ void loop() {
   }
 
   // Boot breathe-flourish window elapsed: recompose to the normal status ring.
+  LOOP_AT();
   if (g_bootBreatheUntilMs && int32_t(now - g_bootBreatheUntilMs) >= 0) {
     g_bootBreatheUntilMs = 0;
     // Graceful handoff (owner: boot color jumps felt abrupt): ride the reveal
@@ -7480,6 +7698,7 @@ void loop() {
   // driver's ~500 ms staleness watchdog. Whatever override was latched shows
   // through naturally once the menu closes (the menu-close path runs clearFrame
   // + refreshRing, which re-establishes status / honours the override).
+  LOOP_AT();
   if (g_menu.isOpen()) {
     menuRingRepaint(false);
   } else if (g_themePreviewUntilMs && int32_t(now - g_themePreviewUntilMs) < 0 &&
@@ -7524,7 +7743,9 @@ void loop() {
   // event (which is why it looked frozen). Region-only, so it never runs the
   // ~31 ms full-frame blit; skipped over the menu or while the saver has blanked
   // the panel. tickAnimation() above already refreshed the ring frame it reads.
+  LOOP_AT();
   static uint32_t s_lastRingPaint = 0;
+  LOOP_AT();
   if (g_screenIsTft && !solide::board().hasRing && !g_menu.isOpen() &&
       g_lastScreen == uint8_t(attn::ScreenId::StatusIdle) &&
       hw::tft::backlight() > nimbus::kBacklightRestPct &&
@@ -7533,5 +7754,6 @@ void loop() {
     hw::tft::repaintRingRegion(buildCtx(-1, /*fullPaint=*/false));
   }
 
+  LOOP_AT();
   delay(3);
 }

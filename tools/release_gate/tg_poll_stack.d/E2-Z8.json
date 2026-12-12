@@ -1,0 +1,15 @@
+{
+  "about": "Lane E2-Z8 (G61): the no-card conversation tier tx::FlashTier wraps the device's SdCard over LittleFS, as E2-Z5's tx::CappedCard wraps it for the routine files.",
+  "impossible_cycles": [
+    {
+      "caller": "^nimbus::orch::tx::(FlashTier|CappedCard)::",
+      "callee": "^nimbus::orch::tx::(FlashTier|CappedCard)::",
+      "why": "tx/flash_tier.h and tx/capped_card.h: each wraps the device's SdCard (src/agent/tx_store_device.cpp flashTier, flashRoutineFiles), never another FlashTier or CappedCard; their inner_ calls are SdCard's"
+    },
+    {
+      "caller": "^agent::txdev::\\(anonymous namespace\\)::SdCard::present\\(",
+      "callee": "^(nimbus::orch::tx::(FlashTier|CappedCard)|agent::txdev::\\(anonymous namespace\\)::SdCard)::present\\(",
+      "why": "SdCard::present calls its mount check (memory::haveSd or flashMounted, a bool() function pointer), never a card object's present"
+    }
+  ]
+}

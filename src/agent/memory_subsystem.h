@@ -42,6 +42,9 @@ fs::FS&   dataFs();   // the active store (SD when mounted, else LittleFS)
 // every vector blob, episodic day-stream, file, and media blob. A reboot must
 // follow so the in-RAM engines reload empty. Web Danger-zone action only.
 bool      eraseDurableStore();
+// E2-Z17 (B2): would eraseDurableStore() refuse now (the card that holds the store went away, or the latch held it
+// from boot)? The web route asks first, so it answers the refusal instead of saying the device restarts.
+bool      eraseWouldRefuse();
 // Factory-reset sweep: eraseDurableStore() PLUS every private sidecar (the
 // authoritative path list lives in this function's body - LittleFS /data,
 // loose audio, /log on both tiers, SD /music + settings mirror). Works in BOTH
@@ -217,6 +220,8 @@ bool sdMissingWithData();
 // edge for the user-facing CTA. noteSdIoResult(): fed by real SD writes for
 // responsive demote. demoteSd()/promoteSd(): explicit transitions (probe/button).
 bool sdLost();
+// E2-Z58: the card was the store when memory opened (the restart card step tries its lock only then).
+bool cardAtBoot();
 void tickSdHealth(uint32_t nowMs);
 void noteSdIoResult(bool ok);
 void demoteSd();
@@ -237,6 +242,9 @@ bool sdRecoveryDue();
 void sdRecoveryStep();
 bool sdOutageNoticeDue(uint32_t nowMs);
 void sdOutageNoticeSent(uint32_t nowMs);
+// The notice's words: the outage line, or (the card stopped answering before memory
+// opened, so this boot runs without it) the until-a-restart line (E2-Z10).
+std::string sdOutageNoticeText();
 
 // Append one battery telemetry row to the SD discharge log (/mem/battery/d<N>.jsonl,
 // day-partitioned). SD-gated (no-op with no card / while demoted). The caller logs

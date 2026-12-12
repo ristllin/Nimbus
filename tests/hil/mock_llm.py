@@ -172,6 +172,78 @@ DEVICE_CUST_TIMEOUT_S = 30.0
 BADJSON_BODY = b'{"choices":[{"message":{"content":"trunc'
 
 
+# Lane E2-Z67b (L18 on engine 2): one scripted call of engine 2's note tool, then a final reply. The test sets
+# MockLLMServer.note_call to the call's arguments before the person's message; engine 2 keeps memory as notes
+# (lib/core/src/orch_notes.cpp), and a note a person's own message asks for runs (Origin::Attended).
+NOTE_CALL_MODEL = "mock-note-call"
+NOTE_FINAL = "Noted."
+
+
+def answered_this_turn(req: dict) -> bool:
+    """Does the request carry a tool result AFTER the person's last message (this turn's round 2)? Lane E2-Z67c:
+    engine 2 sends the chat's history, so results of earlier turns are in every request and must not count."""
+    msgs = [m for m in req.get("messages", []) or [] if isinstance(m, dict)]
+    last_user = max((i for i, m in enumerate(msgs) if m.get("role") == "user"), default=-1)
+    return any(m.get("role") == "tool" for m in msgs[last_user + 1 :])
+
+
+def note_call_answer(req: dict, args: Optional[dict]) -> "tuple[str, Optional[list]]":
+    """(content, tool_calls) of the note-call scenario: round 1 calls `note` with `args`; a request that already
+    carries this turn's tool result (round 2), or one with no args set, gets the final reply."""
+    has_result = answered_this_turn(req)
+    if args is None or has_result:
+        return NOTE_FINAL, None
+    call = {"id": "call_note_1", "type": "function", "function": {"name": "note", "arguments": json.dumps(args)}}
+    return "", [call]
+
+
+# Lane E2-Z67c (L81 on engine 2): one scripted call of any tool, then a final reply. The test sets
+# MockLLMServer.scripted_call to (tool name, arguments) before the message; engine 2's custom head answers with tool
+# calls only once its tools are verified (below), and a device action is engine 2's device_control tool
+# (src/agent/tools_plain_device.h deviceControl), not engine 1's orch_turn device list.
+SCRIPTED_CALL_MODEL = "mock-scripted-call"
+SCRIPTED_FINAL = "Done."
+
+
+def scripted_call_answer(req: dict, call: Optional[tuple]) -> "tuple[str, Optional[list]]":
+    """(content, tool_calls) of the scripted-call scenario: round 1 calls `call` (name, args); a request that already
+    carries a tool result, or one with no call set, gets the final reply."""
+    if not call or answered_this_turn(req):
+        return SCRIPTED_FINAL, None
+    name, args = call
+    return "", [
+        {"id": "call_scripted_1", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+    ]
+
+
+def tool_results_of(req: dict) -> List[str]:
+    """The tool results a chat-completions request carries back to the head (its role=tool messages)."""
+    return [
+        str(m.get("content")) for m in req.get("messages", []) or [] if isinstance(m, dict) and m.get("role") == "tool"
+    ]
+
+
+# Lane E2-Z67c: engine 2 runs a custom endpoint in text mode (no tools offered) until its verify finds a served window
+# of at least 12,000 tokens at /models and a tool call taken (lib/harness/src/head_slot.cpp customSlot,
+# customVerify, customToolsFrom; kCustomToolsMinWindow). The mock serves both: every model lists MOCK_WINDOW, and
+# the verify's probe (one function offered, tool_choice "required") is answered with a call of that function.
+MOCK_WINDOW = 128000
+
+
+def tool_probe_answer(req: dict) -> Optional[list]:
+    """The tool_calls answering a verify probe (one tool, tool_choice "required"), else None."""
+    tools = req.get("tools") or []
+    if req.get("tool_choice") != "required" or len(tools) != 1:
+        return None
+    name = str((tools[0].get("function") or {}).get("name", ""))
+    return [{"id": "call_probe_1", "type": "function", "function": {"name": name, "arguments": "{}"}}] if name else None
+
+
+def offered_tools(req: dict) -> List[str]:
+    """The tool names a chat-completions request offers."""
+    return [str((t.get("function") or {}).get("name", "")) for t in req.get("tools", []) or []]
+
+
 @dataclass
 class RecordedRequest:
     """One request as the device actually sent it (headers lowercased)."""
@@ -285,6 +357,11 @@ class _Handler(BaseHTTPRequestHandler):
         model = req.get("model", "")
         owner: "MockLLMServer" = self.server.owner  # type: ignore[attr-defined]
 
+        probe = tool_probe_answer(req)
+        if probe:
+            self._send_json(200, self._completion(model, "", tool_calls=probe))
+            return
+
         if model == "mock-badjson":
             # 200 with a truncated body: the device's stream deserializeJson
             # fails -> empty content -> FabricErr::ParseFail (never delivered raw).
@@ -356,6 +433,16 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(200, self._completion(model, self._final_content(req, TOOLLOOP_FINAL)))
             return
 
+        if model == SCRIPTED_CALL_MODEL:
+            content, calls = scripted_call_answer(req, owner.scripted_call)
+            self._send_json(200, self._completion(model, content, tool_calls=calls))
+            return
+
+        if model == NOTE_CALL_MODEL:
+            content, calls = note_call_answer(req, owner.note_call)
+            self._send_json(200, self._completion(model, content, tool_calls=calls))
+            return
+
         if model in CLAIM_TURNS:
             rf = req.get("response_format") or {}
             turn = CLAIM_TURNS[model]
@@ -374,7 +461,7 @@ class _Handler(BaseHTTPRequestHandler):
                 {
                     "object": "list",
                     "data": [
-                        {"id": m, "object": "model"}
+                        {"id": m, "object": "model", "context_length": MOCK_WINDOW}
                         for m in (
                             "mock-echo",
                             "mock-toolloop",
@@ -383,6 +470,8 @@ class _Handler(BaseHTTPRequestHandler):
                             "mock-slow",
                             "mock-usage",
                             "mock-hold",
+                            NOTE_CALL_MODEL,
+                            SCRIPTED_CALL_MODEL,
                             *FAULT_TURNS,
                         )
                     ],
@@ -408,6 +497,8 @@ class MockLLMServer:
         self.slow_delay_s = float(os.environ.get("NIMBUS_MOCK_SLOW_S", str(DEVICE_CUST_TIMEOUT_S + 5.0)))
         self.hold_s = float(os.environ.get("NIMBUS_MOCK_HOLD_S", str(DEVICE_CUST_TIMEOUT_S - 5.0)))
         self.dump_path = dump_path
+        self.note_call: Optional[dict] = None  # NOTE_CALL_MODEL's note arguments (lane E2-Z67b)
+        self.scripted_call: Optional[tuple] = None  # SCRIPTED_CALL_MODEL's (tool, arguments) (lane E2-Z67c)
 
     # -- lifecycle -------------------------------------------------------------
     @property

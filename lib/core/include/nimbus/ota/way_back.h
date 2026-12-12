@@ -1,0 +1,116 @@
+#pragma once
+// The way back (lane E2-P-REL): the owner's `/update back` on an engine-2 device installs the
+// stable release when it is older than the running firmware, which is how an engine-2 device
+// (the v5.9.x line) goes back to a release of the earlier engine (v5.2.x) over the air.
+//
+// The rule: never automatic, never a version trick. The owner asks; the device leaves the
+// candidate channel (the glue sets the stable channel first, fail closed, nimbus/ota/
+// ota_channel.h), runs a fresh check of the stable manifest, says what it found, and on
+// `/update back yes` installs it as a forced manual install (requestInstall force: the
+// same path as the web page's force=1 and the cable, signature and type still checked).
+// A forced install writes only the other app slot: the card, the files, the notes and the
+// conversation stay; the earlier engine reads its own stores, which engine 2 never wrote
+// over (src/agent/migrate_device.h).
+//
+// Header-only and portable: the decision and its owner lines, host-tested in
+// test/test_ota_way_back; the glue is src/agent/commands_plain.cpp (engine 2 only).
+
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+#include "nimbus/ota/ota_logic.h"   // compareVersions, parseVersion
+
+namespace nimbus {
+namespace ota {
+
+enum class BackStep : uint8_t {
+  Busy,          // an install runs
+  Unsupported,   // this build cannot update itself
+  StartCheck,    // no check of the stable manifest since the ask: start one
+  Waiting,       // that check is still running
+  CheckFailed,   // that check failed: the next ask starts another
+  Offer,         // the stable release is older: ask for `/update back yes`
+  Install,       // confirmed and older: forced install of the stable release
+  NothingOlder,  // the stable release is not older (or its version unreadable): nothing to go back to
+  NeedPower,     // confirmed and older, but the battery gate a normal install applies refuses (E2-REP4)
+  NoImage,       // E2-Z65: the settled check found no stable image for this device's release type
+  NoRelease,     // E2-Z65 round two: the settled check found no stable release published at all (HTTP 404)
+};
+
+struct BackAsk {
+  bool confirm = false;          // the owner sent `/update back yes`
+  bool installing = false;       // an install runs or waits on the poll task
+  bool checkedOnStable = false;  // a check started by `/update back` on the stable channel
+  const char* state = "";        // otaupd::statusStr()
+  const char* running = "";      // NIMBUS_FW_VERSION
+  const char* latest = "";       // otaupd::latestSeen(): that check's stable version
+  bool needPower = false;        // the battery gate of a normal install refuses now (installGate NeedPower)
+  const char* type = "";         // E2-Z65: the release type the check matched (otaupd::releaseType())
+  CheckSettle settle = CheckSettle::Found;   // E2-Z65 round two: why the check settled (otaupd::lastSettle())
+};
+
+// The step once the stable check has settled (up-to-date or available).
+inline BackStep settledStep(const BackAsk& a) {
+  // E2-Z65: why the check settled decides first, so a version an earlier check left (a candidate's) never stands for
+  // the stable release; a settled check with no version at all found no image either.
+  if (a.settle == CheckSettle::NoRelease) return BackStep::NoRelease;
+  const char* latest = a.latest ? a.latest : "";
+  if (a.settle == CheckSettle::NoImage || !*latest) return BackStep::NoImage;
+  int ma = 0, mi = 0, pa = 0;
+  if (!parseVersion(latest, ma, mi, pa) || compareVersions(latest, a.running) >= 0) return BackStep::NothingOlder;
+  if (!a.confirm) return BackStep::Offer;
+  return a.needPower ? BackStep::NeedPower : BackStep::Install;   // E2-REP4: the forced install checks the battery too
+}
+
+inline BackStep backStep(const BackAsk& a) {
+  const char* st = a.state ? a.state : "";
+  if (a.installing) return BackStep::Busy;
+  if (strcmp(st, "unsupported") == 0) return BackStep::Unsupported;
+  if (!a.checkedOnStable || strcmp(st, "idle") == 0) return BackStep::StartCheck;
+  if (strcmp(st, "checking") == 0) return BackStep::Waiting;
+  if (strcmp(st, "up-to-date") != 0 && strcmp(st, "available") != 0) return BackStep::CheckFailed;
+  return settledStep(a);
+}
+
+// E2-Z65: the stable release has no image for this release type (type "" reads "not set").
+inline std::string noImageLine(const char* type) {
+  return "The stable release has no image for this device's release type (" +
+         std::string(type && *type ? type : "not set") +
+         "), so it can't go back over the air. Go back over USB instead: the web flasher installs the stable "
+         "release and sets the release type.";
+}
+
+// The owner's line for a step (Telegram copy: plain, no '"', names the next step).
+inline std::string backLine(BackStep s, const char* latest, const char* running, const char* type = "") {
+  const std::string l = latest ? latest : "", r = running ? running : "";
+  switch (s) {
+    case BackStep::Busy: return "An update is already installing. Send /update back again when it is done.";
+    case BackStep::Unsupported: return "This build can't update itself. Go back over USB instead.";
+    case BackStep::StartCheck:
+      return "Switched to the stable channel and checking the stable release. Send /update back again in a minute.";
+    case BackStep::Waiting: return "Still checking the stable release. Send /update back again in a minute.";
+    case BackStep::CheckFailed: return "Couldn't check the stable release. Send /update back to try again.";
+    case BackStep::Offer:
+      return "The stable release is " + l + ", older than this firmware (" + r +
+             "). Send /update back yes to install it. Files, rules and the conversation stay on the device. Notes saved "
+             "on this firmware are kept, but " + l + " does not use them.";
+    case BackStep::Install:
+      return "Installing " + l + ". The device downloads, verifies and restarts in about two minutes. Keep it "
+             "powered on. Files, rules and the conversation stay on the device. Notes saved on this firmware are kept, "
+             "but " + l + " does not use them.";
+    case BackStep::NothingOlder:
+      return "The stable release (" + (l.empty() ? std::string("none found") : l) + ") is not older than this firmware (" +
+             r + "), so there is nothing to go back to.";
+    case BackStep::NeedPower:
+      return "The battery is too low to install " + l + ". Connect power, then send /update back yes again.";
+    case BackStep::NoImage:
+      return noImageLine(type);
+    case BackStep::NoRelease:
+      return "There is no stable release published yet, so there is nothing to go back to over the air.";
+  }
+  return std::string();
+}
+
+}  // namespace ota
+}  // namespace nimbus

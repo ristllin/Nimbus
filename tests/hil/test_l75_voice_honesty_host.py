@@ -114,8 +114,10 @@ def test_the_tts_summary_regexes_read_what_apply_logs():
 
 
 def test_the_expected_words_are_the_ones_the_firmware_produces():
+    # The device-action applier (and its refusal words) moved, byte for byte, from apply.cpp to device_apply.cpp
+    # (lane E2-P-TOOLS, c4f7844cb), which both engines link.
+    assert "the speaker volume is 0, so speech would play as silence" in _src("lib/harness/src/device_apply.cpp")
     apply_cpp = _src("lib/harness/src/apply.cpp")
-    assert "the speaker volume is 0, so speech would play as silence" in apply_cpp
     assert VOLUME_ZERO == "tts(not-spoken: the speaker volume is 0, so speech would play as silence)"
     assert SPOKEN_LINE == "(Correction: that was not spoken aloud.)"
     # The claim check that wrote it is gone (lane RB-Q1b): no source may write it again.

@@ -30,7 +30,11 @@
 #include "memory_restore.h"               // CUM-406: portable restore parse/apply core
 #include "../sys/ps_json.h"               // CUM-406: PSRAM JsonDocument for a large restore body
 #include "health.h"                       // system.health tool (P5)
+#include "tools_plain_device.h"           // E2-P-TOOLS: the bound handlers (memory::bound)
+#include "engine_tools.h"                 // the engine's tool families (tools_e1.cpp)
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: the old skill store, the dream turn, session.* (tools/engine/guard_files.txt)
 #include "skills.h"                        // skill.list/get/save/delete tools (P7 + v4)
+#endif
 #include "telegram.h"                      // owner alert on agent skill.save
 #include "agent_config.h"
 #include "../sys/agent_log.h"
@@ -38,13 +42,16 @@
 #include "../sys/tls_arbiter.h"           // the index backfill yields to any open TLS session
 #include "orchestrator.h"
 #include "loops_subsystem.h"   // loop.create/list/cancel tools -> Local Loops
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
 #include "nimbus/harness/dream.h"  // DREAMING: reserved-loop cancel refusal
+#endif
 #include "store.h"
 #include "nimbus/docs_pack.h"             // docs.list/search/read - embedded device docs (W13)
 #include "nimbus/fault.h"                 // resilience: simulated SD/memory faults
 #include "nimbus/sd_health.h"             // SD demote/promote debounce (graceful degradation)
 #include "nimbus/sd_recovery.h"           // SD outage: remount gate + the owner's one notice
 #include "storage_tier.h"                 // CUM-405: pure storage-tier decision (host-tested)
+#include "nimbus/sys/card_latch.h"       // E2-Z10: a card that stops answering fails at once
 #include "fs_atomic.h"                    // writeFileAtomic - the scratchpad file
 #include "nimbus/store/moved_store.h"     // the scratchpad's move out of NVS (load/persist/retire)
 #include "../sys/config_nvs.h"            // notePersist + the NVS reserve (nvsAdmit)
@@ -62,12 +69,18 @@
 #include "provider_verify.h"                // the last check's reason (nocredits, router_outdated)
 #include "nimbus/orch/action_rules.h"   // installActionRules - who may call each tool (CUM-813)
 #include "nimbus/orch/result_store.h"   // registerResultTools (results.get/list)
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
 #include "nimbus/orch/session_tools.h"
+#endif
 #include "nimbus/orch/pending_events.h"   // pre-sync events survive a reset (crash forensics F3)
 #include "nimbus/sys/loop_guard.h"        // the loop never waits for the card lock
 #include "nimbus/sys/web_guard.h"         // nor does the web task; no network under it
 #include "../sys/web_task.h"              // onWebTask, webTask
 #include "nimbus/sys/boot_record.h"       // fieldValue: a tool name is model text
+#include <memory>                          // unique_ptr (E2-Z22)
+#include "../sys/heap_watch.h"             // psramFirst: the scope's switch at boot (E2-Z22)
+#include "nimbus/harness/turn_memory.h"   // PsramFirstScope: the stores' rows off internal heap (E2-Z22)
+#include "../sys/card_recovery_spi.h"      // E2-Z57: the card recovery's notice
 
 // The Arduino core's loop task (setup() and loop() run on it); the core defines it in
 // its main.cpp and no header declares it.
@@ -76,7 +89,9 @@ extern TaskHandle_t loopTaskHandle;
 namespace agent {
 namespace memory {
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
 static void registerTenantTools();   // v3.7.0 admin-by-conversation (defined below)
+#endif
 static void loadPending();           // the pending-embed queue (defined below)
 
 using namespace nimbus::orch;
@@ -136,6 +151,10 @@ bool                  g_tierResolved = false;  // begin() has resolved g_haveSd
 // card. Resolved once in begin() and surfaced as the loud Memory-panel banner so a
 // flaky/undetected card never reads as a silent empty store (looks like data loss).
 bool                  g_sdMissing = false;
+// E2-Z10: the card latch closed before begin() opened the stores, so this boot runs on
+// flash and the card stays untouched until a restart (the owner is told once).
+bool                  g_cardFaultAtBoot = false;
+bool                  g_bootFaultTold = false;
 bool                  g_flashFull = false;// degraded LittleFS persist hit the free-space floor
 // Set true just before wiping the durable store (Erase Storage). EVERY SD writer
 // checks it and refuses, so the media lane and any raced persist can't write a
@@ -453,13 +472,19 @@ static bool rmTree(fs::FS& fs, const String& path) {
   return ok;
 }
 
+bool eraseWouldRefuse() { return durableEraseMustRefuse(g_haveSd, effHaveSd(), g_cardFaultAtBoot); }
+
 bool eraseDurableStore() {
   Lock lk;   // block turn/web access to the engines during the wipe
   // Refuse honestly when the card that HELD the store is gone (demoted/pulled): a
   // hardcoded-success no-op would tell the owner their data is wiped while every
   // memory, file and photo survives on the reseatable card. Returning false lets
   // the caller surface the failure and NOT reboot into a "clean" device that isn't.
-  if (g_haveSd && !effHaveSd()) { alog("memory: erase refused - storage not available"); return false; }
+  // Review of wave 2: also when the card latch held the card at boot (the wipe would clear flash only).
+  if (durableEraseMustRefuse(g_haveSd, effHaveSd(), g_cardFaultAtBoot)) {
+    alog("memory: erase refused - storage not available");
+    return false;
+  }
   // Arm the barrier BEFORE any delete so the Lock-free media lane and any raced
   // persist refuse for the rest of this boot (a reboot follows immediately).
   g_erasing = true;
@@ -473,7 +498,18 @@ bool eraseDurableStore() {
   g_scratch.clearAll();
   LittleFS.remove(kPendLfsPath);   // the cardless fallback copy outlives a /mem wipe otherwise
   const char* root = g_haveSd ? "/mem" : "/data";
-  const bool ok = !g_fs->exists(root) || rmTree(*g_fs, root);
+  bool ok = !g_fs->exists(root) || rmTree(*g_fs, root);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Engine 2 keeps the owner's notes on internal flash (notes_device.cpp kOwnerDir), which the
+  // card's /mem wipe does not reach; Erase Storage deletes them too, as the page says (lane E2-Z3,
+  // G37; ruling 130 item 8). Cardless, the /data wipe above already took them.
+  constexpr char kNotesRoot[] = "/data/notes";
+  if (g_haveSd) ok = (!LittleFS.exists(kNotesRoot) || rmTree(LittleFS, kNotesRoot)) && ok;
+  // E2-Z15 item 4: the conversation tier on internal flash (a no-card boot's, lane E2-Z8 G61) is conversation
+  // history too: card or no card, Erase Storage deletes it, or the restart reloads it.
+  constexpr char kFlashTxRoot[] = "/mem/tx";   // tx/log.h kTxRoot on LittleFS
+  ok = (!LittleFS.exists(kFlashTxRoot) || rmTree(LittleFS, kFlashTxRoot)) && ok;
+#endif
   g_fs->mkdir(root);   // recreate the empty parent so post-reboot persists work
   alogf("memory: durable store erased (%s) ok=%d", root, (int)ok);
   // A partial wipe must not read as clean (2026-09-29 review): the caller
@@ -921,6 +957,17 @@ void begin() {
   // mounted) makes g_fs the SD card. On SD, bulk blobs live under /mem; with no
   // card they stay on the legacy LittleFS /data paths (also the migration source).
   g_haveSd = (g_fs != &LittleFS);
+  // E2-Z10: a card that stopped answering before the stores open is not read as an
+  // empty store (that would later write over its data): this boot runs on flash.
+  if (g_haveSd && !nimbus::card::usable()) {
+    nimbus::card::holdUntilRestart();
+    g_fs = &LittleFS;
+    g_haveSd = false;
+    g_cardFaultAtBoot = true;
+    alog("memory: the card stopped answering before memory opened - running on flash, the card is "
+         "left untouched until a restart");
+  }
+  const uint32_t closuresAtBegin = nimbus::card::closures();
   g_tierResolved = true;
   // No card: the durable log's storage is LittleFS, ready now (with a card, main.cpp
   // attached it at the SD mount). Flushes the boot's early backlog.
@@ -950,9 +997,9 @@ void begin() {
     TierInputs ti;
     ti.mountedSd = g_haveSd;
     ti.prevSdSeen = prevSdSeen;
-    ti.cardHoldsData = g_haveSd ? false : cardHoldsVectorData();
+    ti.cardHoldsData = g_cardFaultAtBoot || (g_haveSd ? false : cardHoldsVectorData());
     g_sdMissing = decideStorageTier(ti).sdMissingWithData;
-    if (g_haveSd != prevSdSeen) {   // only touch flash when the state actually flipped
+    if (g_haveSd != prevSdSeen && !g_cardFaultAtBoot) {   // only touch flash when the state actually flipped
       Preferences p;
       if (p.begin(kScratchNs, false)) {
         const bool admitted = nimbus::sys::nvsAdmit(kScratchNs, kSdSeenKey, nimbus::store::NvsValKind::Int, 0);
@@ -981,6 +1028,15 @@ void begin() {
     return b;
   };
 
+  // Lane E2-Z22: the stores' rows (each row's id, tags and short text are std::string blocks under the
+  // 128 B PSRAM threshold) are built PSRAM-first, so up to 500 episodic rows (512 on the card's recent
+  // window), the vectors' and the archive's entries do not hold internal heap for the whole boot. On the
+  // classic with a held card the 500-row store took 14 KB of internal heap and the largest block fell from
+  // 14,324 B to 8,180 B. Ended after the episodic store is loaded (storesScope.reset() below).
+  // The scope's switch is installed by the orchestrator's begin, after this: set it here too (the same switch),
+  // or the scope does nothing at boot.
+  setPsramFirstSwitch([](bool on) { nimbus::heapwatch::psramFirst(on); });
+  std::unique_ptr<PsramFirstScope> storesScope(new (std::nothrow) PsramFirstScope());
   // Load persisted vectors.
   {
     String blob = loadBlob(kVecSdPath, kVecLfsPath);
@@ -1111,6 +1167,13 @@ void begin() {
     // Resume the id counter past the loaded history so new ids stay unique.
     g_epiSeq = (uint32_t)g_epi.messageCount();
   }
+  storesScope.reset();   // E2-Z22: the rows are loaded
+  // E2-Z10: the card stopped answering while the stores loaded: what they hold may be
+  // partial, so nothing of this boot is written over the card (held until a restart).
+  if (g_haveSd && nimbus::card::closures() != closuresAtBegin) {
+    nimbus::card::holdUntilRestart();
+    alog("memory: the card stopped answering while memory loaded - the card is left untouched until a restart");
+  }
 
   MemoryContext ctx;
   ctx.vec = &g_vec;
@@ -1171,12 +1234,13 @@ void begin() {
     return nimbus::orch::prefsSaveStanding(prefs::context(), text, who, handled);
   };
   g_ctx = ctx;
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
   nimbus::orch::registerCalcTool(g_reg);   // RB-REC8: calc, always on (ruling 42 item 3)
-  registerMemoryTools(g_reg, ctx);
-  nimbus::orch::registerPrefsTools(g_reg, prefs::context());
-  nimbus::orch::registerOpenQTools(g_reg, prefs::openQContext());   // lane POL2: openq.edit
+#endif
+  tools::registerMemoryFamilies(g_reg, ctx);   // memory.*, prefs.edit, openq.edit (tools_e1.cpp)
   applyConfig();   // capacity cap (score-based eviction on add); tier-aware (§degraded)
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   // session.* tools for external MCP clients. list + terminate are live over the
   // journal/fabric; spawn is model-only (via the turn's session_ops[]/spawn[], which
   // assign an id at dispatch - the synchronous MCP contract can't return one), and
@@ -1197,7 +1261,9 @@ void begin() {
     return true;
   };
   registerSessionTools(g_reg, sh);
+#endif
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
   // results.get / results.list - the recent-results ring (Context Fabric Stage 1:
   // a clipped tool result or overflowed sub-agent result is a VIEW; the full text
   // stays fetchable). Handlers route through orchestrator:: accessors, which take
@@ -1235,6 +1301,7 @@ void begin() {
     wd.recordCall = [] { agent::store::recordProviderCall("tavily"); };
     agent::websearch::registerWebSearchTool(g_reg, wd);
   }
+#endif
   // CUM-508: every provider-gated tool (nimbus/orch/tool_gates.h) is listed
   // exactly while its key is present - evaluated live on each listing and call,
   // so adding or removing a key never needs a restart. image.generate registers
@@ -1249,6 +1316,7 @@ void begin() {
     return false;
   });
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
   // Local Loops - schedule recurring/timed tasks that fire as future turns. A loop
   // the MODEL creates is stored PENDING until the owner approves it (prism: defuses
   // prompt-injection persistence). A scheduled turn can't create loops (fork-bomb guard).
@@ -1361,10 +1429,12 @@ void begin() {
                     "only an admin can change this device's routines");
               std::string id = a["id"] | "";
               if (id.empty()) return nimbus::orch::ToolResult::fail("missing 'id'");
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
               // DREAMING: the reserved system loop is pause-only - refuse with
               // the reason (a bare "no loop with that id" would be a lie).
               std::string refusal = agent::dream::cancelRefusal(id);
               if (!refusal.empty()) return nimbus::orch::ToolResult::fail(refusal);
+#endif
               return loops::cancelLoop(String(id.c_str()))
                        ? nimbus::orch::ToolResult::ok("loop cancelled")
                        : nimbus::orch::ToolResult::fail("no loop with that id");
@@ -1449,6 +1519,7 @@ void begin() {
             },
             R"({"type":"object","properties":{"text":{"type":"string"},"chat_id":{"type":"string"},"voice":{"type":"boolean"}},"required":["text"]})");
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   // skills (lane I) - task playbooks the model pulls and can edit, over the
   // host-tested portable SkillStore (see src/agent/skills.h for the file layout).
   g_reg.add("skill.list",
@@ -1485,6 +1556,7 @@ void begin() {
               return nimbus::orch::ToolResult::ok(body);
             },
             R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})");
+#endif
   // docs.* (W13) - the device's OWN documentation, embedded in the firmware
   // image (tools/gen_docs_pack.py -> nimbus/docs_pack_data.h), so an OTA update
   // ships matching docs and they can never version-skew. Read-only, no admin
@@ -1494,77 +1566,21 @@ void begin() {
             "Browse your own device documentation - search it before saying what you can "
             "or cannot do. No arguments: the doc files (slug, title, section count). With "
             "file: one file's sections (id + title) for docs.read.",
-            [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-              std::string want = a["file"].is<const char*>() ? std::string(a["file"].as<const char*>()) : std::string();
-              JsonDocument d;
-              JsonArray arr = d.to<JsonArray>();
-              if (want.empty()) {
-                for (size_t i = 0; i < nimbus::docs::fileCount(); i++) {
-                  const nimbus::docs::DocFile& f = nimbus::docs::file(i);
-                  JsonObject o = arr.add<JsonObject>();
-                  o["file"] = f.slug; o["title"] = f.title; o["sections"] = f.count;
-                }
-              } else {
-                const nimbus::docs::DocFile* f = nimbus::docs::findFile(want);
-                if (!f)
-                  return nimbus::orch::ToolResult::fail(
-                      "unknown doc file '" + want + "' (call docs.list with no arguments for the file index)");
-                for (size_t i = f->first; i < (size_t)(f->first + f->count); i++) {
-                  const nimbus::docs::DocSection& s = nimbus::docs::section(i);
-                  JsonObject o = arr.add<JsonObject>();
-                  o["id"] = s.id; o["title"] = s.title;
-                }
-              }
-              std::string s; serializeJson(d, s);
-              return nimbus::orch::ToolResult::ok(s);
-            },
+            bound::docsList,
             R"({"type":"object","properties":{"file":{"type":"string"}}})");
   g_reg.add("docs.search",
             "Search your own device documentation (ranked keyword match over titles + "
             "bodies: any of the words, sections holding more of them first) - use it "
             "BEFORE saying what you can or cannot do, or how a feature of yours works. "
             "Returns section ids + a snippet; read the full section with docs.read.",
-            [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-              std::string q = a["query"].is<const char*>() ? std::string(a["query"].as<const char*>()) : std::string();
-              if (q.empty()) return nimbus::orch::ToolResult::fail("missing 'query'");
-              const nimbus::docs::DocSection* hits[8];
-              size_t n = nimbus::docs::search(q, hits, 8);
-              if (n == 0)
-                return nimbus::orch::ToolResult::ok(
-                    "no sections match - try different keywords, or browse docs.list");
-              JsonDocument d;
-              JsonArray arr = d.to<JsonArray>();
-              for (size_t i = 0; i < n; i++) {
-                JsonObject o = arr.add<JsonObject>();
-                o["id"] = hits[i]->id; o["title"] = hits[i]->title;
-                o["snippet"] = nimbus::docs::snippet(*hits[i], q);
-              }
-              std::string s; serializeJson(d, s);
-              return nimbus::orch::ToolResult::ok(s);
-            },
+            bound::docsSearch,
             R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})");
   g_reg.add("docs.read",
             "Read ONE section of your own device documentation by id (from docs.list or "
             "docs.search) - the authoritative answer to what you can do and how it works.",
-            [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-              std::string id = a["id"].is<const char*>() ? std::string(a["id"].as<const char*>()) : std::string();
-              if (id.empty()) return nimbus::orch::ToolResult::fail("missing 'id'");
-              const nimbus::docs::DocSection* s = nimbus::docs::find(id);
-              if (!s) {
-                std::string near = nimbus::docs::nearMisses(id, 5);
-                if (near.empty())
-                  return nimbus::orch::ToolResult::fail(
-                      "unknown doc id '" + id + "' (call docs.list or docs.search)");
-                return nimbus::orch::ToolResult::fail(
-                    "unknown doc id '" + id + "' - did you mean: " + near + "?");
-              }
-              std::string out = "## ";
-              out += s->title;
-              out += "\n\n";
-              out += s->body;   // rodata appended straight into the result string
-              return nimbus::orch::ToolResult::ok(out);
-            },
+            bound::docsRead,
             R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})");
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   // Lane I: the model edits skills through the portable SkillStore - staged
   // revisions (an approved skill keeps running until the owner approves the
   // edit), the save lint, the pending cap, the owner-origin guard and the
@@ -1633,6 +1649,7 @@ void begin() {
               return nimbus::orch::ToolResult::ok("skill '" + id + "' deleted");
             },
             R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})");
+#endif
 
   // system.health (P5) - the model can query live hardware/subsystem status
   // (a passive snapshot; never actuates hardware, so it is safe on the turn task).
@@ -1641,11 +1658,7 @@ void begin() {
             "Report the device's live hardware + subsystem health (LED ring or status LED, display, mic, "
             "speaker, SD card, memory, PSRAM, Wi-Fi, Telegram). Use it to answer questions "
             "about what hardware you have or whether a component is working.",
-            [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) -> nimbus::orch::ToolResult {
-              agent::health::Env env;
-              env.wifiKnown = true; env.wifiUp = true;   // a turn only runs with WiFi up
-              return nimbus::orch::ToolResult::ok(agent::health::reportJson(env));
-            },
+            bound::systemHealth,
             R"({"type":"object","properties":{}})");
 
   // ToolPolicy resolver - dispatch-level enforcement (defuses the fork-bomb the
@@ -1654,6 +1667,7 @@ void begin() {
   // loops; SAME refusal string the handler carried. Default-allow otherwise, so
   // behavior is identical outside scheduled turns.
   registerTenantTools();   // fwd-declared above
+#endif
 
   g_reg.setPolicyResolver([](const std::string& name) -> ToolRegistry::Verdict {
     if (name == "loop.create" && orchestrator::inScheduledTurn())
@@ -1697,83 +1711,160 @@ void begin() {
         agent::tavily::available() ? "on" : "off", (int)g_pending.size());
 }
 
+// The handlers of docs.*, system.health and tenant.*, named so engine 2's docs, device and people
+// groups bind the same code (lane E2-P-TOOLS, tools_plain_device.cpp); engine 1 registers them in
+// begin() and registerTenantTools(). Each tenant handler re-checks the caller is an admin.
+namespace bound {
+
+nimbus::orch::ToolResult docsList(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+  std::string want = a["file"].is<const char*>() ? std::string(a["file"].as<const char*>()) : std::string();
+  JsonDocument d;
+  JsonArray arr = d.to<JsonArray>();
+  if (want.empty()) {
+    for (size_t i = 0; i < nimbus::docs::fileCount(); i++) {
+      const nimbus::docs::DocFile& f = nimbus::docs::file(i);
+      JsonObject o = arr.add<JsonObject>();
+      o["file"] = f.slug; o["title"] = f.title; o["sections"] = f.count;
+    }
+  } else {
+    const nimbus::docs::DocFile* f = nimbus::docs::findFile(want);
+    if (!f)
+      return nimbus::orch::ToolResult::fail(
+          "unknown doc file '" + want + "' (call docs.list with no arguments for the file index)");
+    for (size_t i = f->first; i < (size_t)(f->first + f->count); i++) {
+      const nimbus::docs::DocSection& s = nimbus::docs::section(i);
+      JsonObject o = arr.add<JsonObject>();
+      o["id"] = s.id; o["title"] = s.title;
+    }
+  }
+  std::string s; serializeJson(d, s);
+  return nimbus::orch::ToolResult::ok(s);
+}
+
+nimbus::orch::ToolResult docsSearch(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+  std::string q = a["query"].is<const char*>() ? std::string(a["query"].as<const char*>()) : std::string();
+  if (q.empty()) return nimbus::orch::ToolResult::fail("missing 'query'");
+  const nimbus::docs::DocSection* hits[8];
+  size_t n = nimbus::docs::search(q, hits, 8);
+  if (n == 0)
+    return nimbus::orch::ToolResult::ok(
+        "no sections match - try different keywords, or browse docs.list");
+  JsonDocument d;
+  JsonArray arr = d.to<JsonArray>();
+  for (size_t i = 0; i < n; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["id"] = hits[i]->id; o["title"] = hits[i]->title;
+    o["snippet"] = nimbus::docs::snippet(*hits[i], q);
+  }
+  std::string s; serializeJson(d, s);
+  return nimbus::orch::ToolResult::ok(s);
+}
+
+nimbus::orch::ToolResult docsRead(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+  std::string id = a["id"].is<const char*>() ? std::string(a["id"].as<const char*>()) : std::string();
+  if (id.empty()) return nimbus::orch::ToolResult::fail("missing 'id'");
+  const nimbus::docs::DocSection* s = nimbus::docs::find(id);
+  if (!s) {
+    std::string near = nimbus::docs::nearMisses(id, 5);
+    if (near.empty())
+      return nimbus::orch::ToolResult::fail(
+          "unknown doc id '" + id + "' (call docs.list or docs.search)");
+    return nimbus::orch::ToolResult::fail(
+        "unknown doc id '" + id + "' - did you mean: " + near + "?");
+  }
+  std::string out = "## ";
+  out += s->title;
+  out += "\n\n";
+  out += s->body;   // rodata appended straight into the result string
+  return nimbus::orch::ToolResult::ok(out);
+}
+
+nimbus::orch::ToolResult systemHealth(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+  agent::health::Env env;
+  env.wifiKnown = true; env.wifiUp = true;   // a turn only runs with WiFi up
+  return nimbus::orch::ToolResult::ok(agent::health::reportJson(env));
+}
+
+nimbus::orch::ToolResult tenantList(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal& who) {
+  if (!who.perms().manageTenants) return ToolResult::fail("only an admin can see the people list");
+  std::string out;
+  Lock g;   // countIn/pinsIn read the shared VDB
+  for (const auto& t : orchestrator::tenantSnapshot()) {
+    const auto q = nimbus::orch::effectiveQuota(t.role, t.quota);
+    // W11: usage BESIDE the ceiling - the list used to show only the
+    // quota, so "is anyone near their limit?" was unanswerable.
+    const std::string ns =
+        nimbus::orch::nsForChat(t.chatId, t.role == nimbus::orch::Role::Admin);
+    out += t.chatId + " - " + nimbus::orch::roleName(t.role) +
+           " (memories " + std::to_string(g_vec.countIn(ns)) + "/" +
+           std::to_string(q.maxVectors) +
+           ", pins " + std::to_string(g_vec.pinsIn(ns)) + "/" +
+           std::to_string(q.maxPins) +
+           ", files " + std::to_string(q.maxBytes / 1024) + "KB" +
+           ", ttl " + std::to_string(q.maxTtlHours) + "h)\n";
+  }
+  return ToolResult::ok(out.empty() ? "No one is registered yet." : out);
+}
+
+nimbus::orch::ToolResult tenantSetRole(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
+  if (!who.perms().manageTenants) return ToolResult::fail("only an admin can change roles");
+  const char* chat = a["chat"] | "";
+  const char* role = a["role"] | "";
+  if (!chat[0] || !role[0]) return ToolResult::fail("need 'chat' and 'role'");
+  Role r;
+  if (!nimbus::orch::roleFromName(role, r))
+    return ToolResult::fail("role must be admin, user, guest or unknown");
+  std::string err;
+  if (!orchestrator::tenantSetRole(chat, r, err))
+    return ToolResult::fail(err);
+  return ToolResult::ok(std::string(chat) + " is now " + nimbus::orch::roleName(r));
+}
+
+nimbus::orch::ToolResult tenantSetQuota(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
+  if (!who.perms().manageTenants) return ToolResult::fail("only an admin can change quotas");
+  const char* chat = a["chat"] | "";
+  if (!chat[0]) return ToolResult::fail("need 'chat'");
+  nimbus::orch::Quota q;
+  if (!orchestrator::tenantQuotaOf(chat, q))
+    return ToolResult::fail("no such person - approve them first");
+  if (a["vectors"].is<unsigned>())  q.maxVectors  = a["vectors"];
+  if (a["bytes"].is<unsigned>())    q.maxBytes    = a["bytes"];
+  if (a["ttl_hours"].is<unsigned>())q.maxTtlHours = a["ttl_hours"];
+  if (a["pins"].is<unsigned>())     q.maxPins     = (uint16_t)(unsigned)a["pins"];
+  std::string err;
+  if (!orchestrator::tenantSetQuota(chat, q, err)) return ToolResult::fail(err);
+  return ToolResult::ok(std::string("updated quotas for ") + chat);
+}
+
+}  // namespace bound
+
 // ---- v3.7.0 admin-by-conversation -------------------------------------------
 // The owner asked to manage people by talking to the device ("approve X",
 // "make Y a guest"). These are ADMIN-only at DISPATCH: hiding a tool from the
 // advertisement is not a boundary, so each handler re-checks the caller's role
 // and the policy resolver additionally refuses them in scheduled turns.
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
 static void registerTenantTools() {
   using nimbus::orch::Role;
-  auto adminOnly = [](const nimbus::orch::Principal& who) -> bool {
-    return who.perms().manageTenants;
-  };
 
   g_reg.add("tenant.list",
             "List the people who can talk to this device: chat id, role "
             "(admin/user/guest/unknown), and their USAGE vs quota (memories "
             "stored/allowed, pins used/allowed, file limits).",
-            [adminOnly](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal& who)
-                -> ToolResult {
-              if (!adminOnly(who)) return ToolResult::fail("only an admin can see the people list");
-              std::string out;
-              Lock g;   // countIn/pinsIn read the shared VDB
-              for (const auto& t : orchestrator::tenantSnapshot()) {
-                const auto q = nimbus::orch::effectiveQuota(t.role, t.quota);
-                // W11: usage BESIDE the ceiling - the list used to show only the
-                // quota, so "is anyone near their limit?" was unanswerable.
-                const std::string ns =
-                    nimbus::orch::nsForChat(t.chatId, t.role == nimbus::orch::Role::Admin);
-                out += t.chatId + " - " + nimbus::orch::roleName(t.role) +
-                       " (memories " + std::to_string(g_vec.countIn(ns)) + "/" +
-                       std::to_string(q.maxVectors) +
-                       ", pins " + std::to_string(g_vec.pinsIn(ns)) + "/" +
-                       std::to_string(q.maxPins) +
-                       ", files " + std::to_string(q.maxBytes / 1024) + "KB" +
-                       ", ttl " + std::to_string(q.maxTtlHours) + "h)\n";
-              }
-              return ToolResult::ok(out.empty() ? "No one is registered yet." : out);
-            },
+            bound::tenantList,
             R"({"type":"object","properties":{}})");
 
   g_reg.add("tenant.set_role",
             "Approve someone or change what they may do: role is admin, user, "
             "guest, or unknown (revokes access). The last admin cannot be demoted.",
-            [adminOnly](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who)
-                -> ToolResult {
-              if (!adminOnly(who)) return ToolResult::fail("only an admin can change roles");
-              const char* chat = a["chat"] | "";
-              const char* role = a["role"] | "";
-              if (!chat[0] || !role[0]) return ToolResult::fail("need 'chat' and 'role'");
-              Role r;
-              if (!nimbus::orch::roleFromName(role, r))
-                return ToolResult::fail("role must be admin, user, guest or unknown");
-              std::string err;
-              if (!orchestrator::tenantSetRole(chat, r, err))
-                return ToolResult::fail(err);
-              return ToolResult::ok(std::string(chat) + " is now " + nimbus::orch::roleName(r));
-            },
+            bound::tenantSetRole,
             R"({"type":"object","properties":{"chat":{"type":"string"},"role":{"type":"string","enum":["admin","user","guest","unknown"]}},"required":["chat","role"]})");
 
   g_reg.add("tenant.set_quota",
             "Set how much one person may store: vectors (memories), bytes "
             "(files), ttl_hours (how long their memories live), pins. 0 restores "
             "the default for their role.",
-            [adminOnly](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who)
-                -> ToolResult {
-              if (!adminOnly(who)) return ToolResult::fail("only an admin can change quotas");
-              const char* chat = a["chat"] | "";
-              if (!chat[0]) return ToolResult::fail("need 'chat'");
-              nimbus::orch::Quota q;
-              if (!orchestrator::tenantQuotaOf(chat, q))
-                return ToolResult::fail("no such person - approve them first");
-              if (a["vectors"].is<unsigned>())  q.maxVectors  = a["vectors"];
-              if (a["bytes"].is<unsigned>())    q.maxBytes    = a["bytes"];
-              if (a["ttl_hours"].is<unsigned>())q.maxTtlHours = a["ttl_hours"];
-              if (a["pins"].is<unsigned>())     q.maxPins     = (uint16_t)(unsigned)a["pins"];
-              std::string err;
-              if (!orchestrator::tenantSetQuota(chat, q, err)) return ToolResult::fail(err);
-              return ToolResult::ok(std::string("updated quotas for ") + chat);
-            },
+            bound::tenantSetQuota,
             R"({"type":"object","properties":{"chat":{"type":"string"},"vectors":{"type":"integer"},"bytes":{"type":"integer"},"ttl_hours":{"type":"integer"},"pins":{"type":"integer"}},"required":["chat"]})");
 
   // W14 - ADVERTISEMENT scope, not the boundary. Each handler above already
@@ -1786,6 +1877,7 @@ static void registerTenantTools() {
                         "tenant.list", "tenant.set_role", "tenant.set_quota"})
     g_reg.setAdminOnly(n);
 }
+#endif
 
 // Effective SD presence: the real mount AND not simulated-lost by a resilience
 // fault (FAULT sd). Every DEGRADED-path decision (capacity cap, the LittleFS
@@ -1794,7 +1886,8 @@ static void registerTenantTools() {
 // physical unplug. The begin-time PATH resolution (g_vecPath/g_epiPath) stays put
 // - blobs keep landing where they were mounted; only the safety limits tighten.
 static inline bool effHaveSd() {
-  return g_haveSd && !nimbus::fault::active(nimbus::fault::SD) && !g_sdHealth.lost();
+  return g_haveSd && !nimbus::fault::active(nimbus::fault::SD) && !g_sdHealth.lost() &&
+         nimbus::card::usable();
 }
 
 bool haveSd()    { return effHaveSd(); }
@@ -1902,6 +1995,7 @@ static void applySdEdge(nimbus::SdHealthTracker::Event e) {
 }
 
 bool sdLost() { return g_haveSd && g_sdHealth.lost(); }
+bool cardAtBoot() { return g_haveSd; }
 
 // g_sdHealth's streak counters are a non-atomic read-modify-write shared between
 // the main loop (tickSdHealth/forceSdProbe) and the AsyncTCP web/MCP + Telegram
@@ -1929,6 +2023,9 @@ bool promoteSd() {
   // loop) a busy lock answers "not promoted" instead of waiting (loop_guard.h).
   LoopLock g;
   if (!g) return false;
+  // E2-Z10: the owner's Rescan SD probes a closed card latch at once (never while held).
+  const bool probe = !nimbus::card::usable();
+  if (probe && !nimbus::card::beginProbe(millis(), /*now=*/true)) return false;
   // Attempt a real re-mount first (a physical pull leaves stale handles); then a
   // write probe confirms the card answers before we clear the latch. end() clears
   // the driver's idempotent "already mounted" latch so begin() actually re-probes
@@ -1938,7 +2035,9 @@ bool promoteSd() {
     solide::storage::end();
     solide::storage::begin();
   }
-  if (!probeSdWrite()) return false;
+  const bool answered = probeSdWrite();
+  if (probe) nimbus::card::endProbe(answered, millis());
+  if (!answered) return false;
   applySdEdge(g_sdHealth.forcePromote());
   return !g_sdHealth.lost();
 }
@@ -1997,6 +2096,9 @@ void tickSdHealth(uint32_t nowMs) {
   drainParkedEvents();    // timeline events the loop parked while the lock was busy
   flushPendingEvents();   // pre-SNTP timeline rows flush once the clock syncs
   if (!g_haveSd) return;   // no card at boot: nothing to demote/promote
+  // E2-Z10: the card latch closed (a card that stopped answering): demote at once; the
+  // probe below then fails without touching the card until the latch opens again.
+  if (!nimbus::card::usable() && !g_sdHealth.lost()) applySdEdge(g_sdHealth.forceDemote());
   // Probe cadence: slow when healthy (idle detection of a pull), fast when lost
   // (responsive recovery). Live writes also feed noteSdIoResult() in real time.
   const uint32_t interval = sdLost() ? 4000u : 20000u;   // benign single-bool read
@@ -2028,11 +2130,12 @@ static bool rowsHeld() { return g_epiLog && g_epiLog->heldCount() > 0; }   // be
 bool sdRecoveryDue() {
   if (!g_begun || !g_haveSd || g_erasing) return false;
   const uint32_t now = millis();
+  if (sdLost() && !nimbus::card::usable()) return nimbus::card::probeDue(now) && roomForDriverSetup();
   if (sdLost()) return g_sdRecovery.remountDue(roomForDriverSetup(), now);
   return effHaveSd() && g_sdRecovery.flushDue(rowsHeld(), g_vecOwed, now);
 }
 
-static void remountLostCard() {
+static bool remountLostCard() {
   g_sdRecovery.noteRemount(millis());
   nimbus::errlog::releaseHandle();   // never keep the log file open across a remount
   solide::storage::end();
@@ -2041,6 +2144,19 @@ static void remountLostCard() {
   alogf("memory: lost card remounted (internal memory is fine): %s",
         ok ? "answering" : up ? "mounted, not answering" : "not mounted");
   applySdEdge(g_sdHealth.note(ok));
+  return ok;
+}
+
+// One remount attempt while the card is lost. With the card latch closed (E2-Z10) the
+// remount is the latch's probe (5, 10, 20, 40 s apart, then once a minute): its first
+// failing card call closes the latch again at once, so it costs one driver timeout at most.
+static void remountStep(uint32_t now) {
+  if (!nimbus::card::usable()) {
+    if (roomForDriverSetup() && nimbus::card::beginProbe(now))
+      nimbus::card::endProbe(remountLostCard(), millis());
+    return;
+  }
+  if (g_sdRecovery.remountDue(roomForDriverSetup(), now)) remountLostCard();
 }
 
 void sdRecoveryStep() {
@@ -2048,7 +2164,7 @@ void sdRecoveryStep() {
   if (!g_begun || !g_haveSd || g_erasing) return;
   const uint32_t now = millis();
   if (sdLost()) {
-    if (g_sdRecovery.remountDue(roomForDriverSetup(), now)) remountLostCard();
+    remountStep(now);
     return;
   }
   if (!effHaveSd() || !g_sdRecovery.flushDue(rowsHeld(), g_vecOwed, now)) return;
@@ -2066,8 +2182,33 @@ void sdRecoveryStep() {
   g_sdRecovery.noteFlush(now, false);
 }
 
-bool sdOutageNoticeDue(uint32_t nowMs) { return g_haveSd && g_sdRecovery.noticeDue(nowMs); }
-void sdOutageNoticeSent(uint32_t nowMs) { g_sdRecovery.noteNoticeSent(nowMs); }
+// E2-Z57: the card recovery's one notice per boot (PC-0564) rides the same staged slot as the outage notice.
+static bool s_recoveryNoticeSending = false;
+bool sdOutageNoticeDue(uint32_t nowMs) {
+  if (nimbus::cardrec::noticeDue()) return true;
+  if (g_cardFaultAtBoot) return !g_bootFaultTold;   // once per boot, no grace: it is not a blip
+  return g_haveSd && g_sdRecovery.noticeDue(nowMs);
+}
+void sdOutageNoticeSent(uint32_t nowMs) {
+  if (nimbus::cardrec::noticeDue()) {
+    nimbus::cardrec::noticeTaken();
+    s_recoveryNoticeSending = true;   // sdOutageNoticeText() gives the recovery's notice next
+    return;
+  }
+  g_bootFaultTold = true;
+  g_sdRecovery.noteNoticeSent(nowMs);
+}
+std::string sdOutageNoticeText() {
+  if (s_recoveryNoticeSending) {
+    s_recoveryNoticeSending = false;
+    alog("memory: card recovery is on this boot: the owner's notice (PC-0564) goes with the next line");
+    return nimbus::sdRecoveryOnNotice();
+  }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();   // E2-Z17 B3: reseat or replace
+#endif
+  return nimbus::card::heldUntilRestart() ? nimbus::sdHeldUntilRestartNotice() : nimbus::sdOutageNotice();
+}
 
 // Write a blob to `path` atomically: to `<path>.tmp`, then rename over `path`, so a
 // crash mid-write leaves the previous good blob intact (single-writer; FAT + LittleFS
@@ -2160,6 +2301,7 @@ std::string embedderNow() {
 }  // namespace
 
 void warmRecall(const String& text) {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   if (nimbus::fault::active(nimbus::fault::MEMORY) || text.length() == 0) return;
   {
     Lock g;   // g_warm: any task's recall may read it (recallFor)
@@ -2187,6 +2329,9 @@ void warmRecall(const String& text) {
     g_warm.put(std::string(text.c_str()), madeBy, std::move(v), at);
   }
   alogf("memory: recall embedded ahead of its turn in %u ms", (unsigned)(at - t0));
+#else
+  (void)text;   // engine 2 reads no recall vector (lane E2-Z3, G67)
+#endif
 }
 
 nimbus::orch::RecallOut recallFor(const String& queryText, int k,
@@ -2723,6 +2868,7 @@ void captureSession(const char* sessionId, const char* provider, const String& t
   s.provider = provider ? provider : "";
   s.title = std::string(title.c_str());
   s.status = "active";
+  PsramFirstScope psram;   // E2-Z22: the stored copy's strings in PSRAM
   g_epiActive->addSession(s);
   // session rows persist with the next message capture (cheap to defer).
 }
@@ -2757,7 +2903,10 @@ static String captureMessageAt(const char* sessionId, const char* role, nimbus::
   // the row (RAM ring + held queue, written once the card answers) - the sudden-loss
   // signal.
   const bool watch = effHaveSd() && g_epiLog;
-  g_epiActive->addMessage(m);
+  {
+    PsramFirstScope psram;   // E2-Z22: the stored row's strings (tags, id, short text) in PSRAM, not internal heap
+    g_epiActive->addMessage(m);
+  }
   if (watch) noteSdIoResult(g_epiLog->lastAppendOk());
   persistEpisodic();   // no-op for the SD append-log (addMessage already durable)
   return String(m.id.c_str());
@@ -3071,6 +3220,11 @@ bool captureMediaFile(const char* sessionId, const char* role, nimbus::orch::Msg
   std::string path = nimbus::orch::blobPath(kBlobDir, hasher.hex(), ext ? ext : "");
   // Pass 2: stream-copy to the SD sidecar via a .part temp + rename (crash-atomic).
   // Content-addressed, so an identical blob already present is reused, not re-copied.
+  // E2-Z58 round 3: under the card lock, the whole copy (the source is on flash, no network wait; a 150 KB photo
+  // holds it about 1 s at the card's 4 MHz), so a restart's card step never unmounts in the middle of it, and once
+  // that step has the lock (it keeps it until the reset) no new copy starts.
+  Lock cardLock;
+  if (g_erasing) return false;
   if (!g_fs->exists(path.c_str())) {
     File src = LittleFS.open(srcPath, FILE_READ);
     std::string tmp = path + ".part";

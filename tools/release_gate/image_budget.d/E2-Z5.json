@@ -1,0 +1,8 @@
+{
+  "lane": "E2-Z5",
+  "allowance_bytes": 0,
+  "envs": {"esp32s3-cyd-e2": 16384, "esp32s3-e2": 16384, "test-cyd-e2": 16384, "test-e2": 16384,
+           "esp32s3": 1024, "esp32s3-cyd": 1024, "test": 1024, "test-cyd": 1024},
+  "static_dram_bytes": 256,
+  "why": "The 29 Nov parity audit, wave 2 (9 gaps: G06, G07, G13, G41, G42, G50, G57, G92, G97) and three review-of-wave-1 items. Same tree, base rb-main b562a7fdb against the lane tip, firmware.bin: esp32s3-cyd-e2 5,997,696 -> 6,011,920 B (+14,224), esp32s3-e2 5,962,784 -> 5,977,248 B (+14,464): the wake-up and reminder turns in their chat, the routine policy walk with its own router, the 64 KB capped flash tier for no-card routines, the turn cues, the send ask, the live tool gates, the turn-end row, Summarize now and the clear cutoff. Over 8,192 B, inside the lane's 16 KB. esp32s3-cyd 6,281,568 -> 6,282,224 B and esp32s3 6,246,608 -> 6,247,264 B (+656 each): the shared page script only (ui_js.h: the Turn anatomy button split into _anatomy, _e2Turn, the engine-2 trace hint); engine 1 writes no e2 turn-end row, so its page behaves as before. Static DRAM: a few new statics (the fire turn's facts, the fold slot, the clear cutoffs, the flash tier's objects), measured from the symbols at the tip as about 240 B (s_fireFacts 12, s_fireTurn 1, s_clearCut 12, foldSlot 32, the flash tier's three objects 128, their guards 32, SdCard's two pointers), declared at 256 B; check_static_dram.py --lane reads +568 B because engine2_baseline_sha (681321d62) is stale, the rest is other lanes' since then."
+}

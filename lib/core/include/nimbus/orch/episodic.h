@@ -142,6 +142,8 @@ struct EpiQueryInfo {
   // A span the card would not give back ("<day>:<from>-<to>", byte offsets in that
   // day-stream; "" = none): its rows are skipped, and the caller names the gap.
   std::string unreadable;
+  // How many rows of the page came before that span (lane E2-Z73): the rest come after it.
+  size_t unreadableAt = 0;
   // An `after` read from a byte cursor ("day:off") the store no longer serves: its index has
   // no cold region left, so the cursor names a position that is gone (lane CTXR1). The page
   // is empty and means nothing; the reader starts again from its anchor id. Never set for an

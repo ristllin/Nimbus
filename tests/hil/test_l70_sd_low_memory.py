@@ -97,7 +97,8 @@ def _carries_wrap(name: str, envs: dict, seen=()) -> bool:
     body = envs[name]
     if "${s3.sd_wrap_flags}" in body:
         return True
-    parent = re.search(r"\$\{env:([\w-]+)\.build_flags\}", body)
+    # An *-e1 or *-e2 twin builds from its plain env's custom_base_flags (lane E2-P-REL).
+    parent = re.search(r"\$\{env:([\w-]+)\.(?:build_flags|custom_base_flags)\}", body)
     return bool(parent and parent.group(1) not in seen and _carries_wrap(parent.group(1), envs, seen + (name,)))
 
 
@@ -123,6 +124,8 @@ def test_every_full_firmware_env_wraps_the_card_transfers():
     assert not missing, f"full-firmware envs without ${{s3.sd_wrap_flags}}: {missing}"
     # Counter-test: the parser saw the envs the release and the bench build.
     assert {"esp32s3", "esp32s3-cyd", "test", "test-cyd"} <= set(full)
+    # ...and the engine twins, the engine-2 test consoles the hardware battery flashes among them (lane E2-Z4).
+    assert {"esp32s3-e2", "test-e2", "test-cyd-e2", "esp32s3-e1", "test-e1", "test-cyd-e1"} <= set(full)
 
 
 def test_wrappers_defined_and_buffer_reserved_before_the_mount():

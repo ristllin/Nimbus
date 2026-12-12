@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "../../test/support/fake_http.h"
+#include "fake_mistral_routes.h"
 #include "engine_thread.h"
 #include "reply_buffer.h"
 #include "rig.h"
@@ -341,22 +342,10 @@ static void testKeySavedWhileVerifyQueued(ndtest::Ctx& c) {
   clearEnv();
   setenv("MISTRAL_API_KEY", "mk_test_OLDKEY", 1);
   {
-    // The sibling check: the Mistral workspace probe of an enabled Studio connector.
-    FakeHttpTransport tx;
-    auto probe = [] {
-      Exchange e;
-      e.expectHost = "api.mistral.ai";
-      e.expectPathContains = "/v1/connectors";
-      e.body = "{\"items\":[{\"id\":\"u-gcal\",\"name\":\"google_calendar\",\"active\":true}]}";
-      return e;
-    };
-    tx.script.push_back(probe());
-    tx.script.push_back(probe());
-    Exchange models;
-    models.expectHost = "api.mistral.ai";
-    models.expectPathContains = "/v1/models";
-    models.body = "{\"data\":[{\"id\":\"mistral-large-latest\"}]}";
-    tx.script.push_back(models);
+    // The sibling check: the connector discovery sweep (lane E2-C1), answered by path.
+    FakeMistralRoutes tx;
+    tx.listing = "{\"items\":[{\"id\":\"u-gcal\",\"name\":\"google_calendar\"}],\"pagination\":{\"next_cursor\":null}}";
+    tx.models = "{\"data\":[{\"id\":\"mistral-large-latest\"}]}";
     Config cfg;
     NimbusdRig rig(cfg, opts("pv-f2"), &tx);
     rig.connectors().replaceBlob(
@@ -369,9 +358,10 @@ static void testKeySavedWhileVerifyQueued(ndtest::Ctx& c) {
     c.eqi(web.call("POST", "/api/orch", "mistKey=mk_test_NEWKEY_WEB").status, 200, "the Mistral key save answers 200");
     c.ok(drained(web.eng), "the engine thread ran everything queued");
     web.eng.stop();
-    c.ok(tx.seen.size() >= 2 && bearerIs(tx.seen[1], "mk_test_NEWKEY_WEB") &&
-             tx.seen[1].path.find("/v1/connectors") != std::string::npos,
-         "the workspace is probed again with the NEW key");
+    bool newKeySweep = false;
+    for (const auto& r : tx.seen())
+      if (r.path.find("/v1/connectors?") == 0 && bearerIs(r, "mk_test_NEWKEY_WEB")) newKeySweep = true;
+    c.ok(newKeySweep, "the workspace is probed again with the NEW key");
     c.ok(rig.workspaceProbed(), "so the Studio connector's answer is the new key's");
   }
   clearEnv();

@@ -74,6 +74,12 @@ class EpiFs {
   // is still on disk would let hydrate() replay the "pruned" rows on reboot.
   virtual bool exists(const std::string& path) const = 0;
 
+  // Lane E2-Z73 round 3: does the card answer now (its latch open), and its epoch, which moves each time the latch
+  // reopens after a probe that answered or the card is mounted again. A failed read is remembered as a bad span only
+  // while the card answers, and the memory is forgotten when the epoch moves. A store with no card: always, 0.
+  virtual bool cardAnswers() const { return true; }
+  virtual uint32_t cardEpoch() const { return 0; }
+
   // Visit the basename of every regular file directly under `dir` (no recursion,
   // no dirs) without building a list. Retention and the index backfill walk
   // directories that hold hundreds of entries; a materialized list of short
@@ -483,6 +489,7 @@ class AppendLogEpisodicStore : public EpisodicStore {
   // Did the boot scan stop at its budget? True means older rows are on disk but
   // not indexed - surfaced so "where did my old history go" has an answer.
   bool hydrateTruncated() const { return hydrateTruncated_; }
+  size_t badSpanCount() const { return badSpans_.size(); }   // lane E2-Z73: the bad-span memory's entries
 
  private:
   // Offer every ring row (newest-first) to `col` until it says done. Returns the
@@ -532,7 +539,25 @@ class AppendLogEpisodicStore : public EpisodicStore {
     const EpiAfterFilter& f;
     std::vector<EpisodicMessage>& out;
     EpiQueryInfo& info;
+    // Lane E2-Z73 round 3: an id cursor's walk may start in an earlier day; a span met before it passed the cursor
+    // is held until the next record shows whether rows after the cursor can lie in it (a later record still at or
+    // before the cursor: the span lies wholly before it and is not named).
+    uint32_t afterSfx = 0;
+    bool passed = true;
+    struct Held {
+      bool set = false;
+      uint32_t day = 0;
+      long from = 0, to = 0;
+    } held;
   };
+  // A span the walk could not read: named (one a page: a second one ends the page at it, true), or held (above).
+  static bool spanMet(AfterPage& p, uint32_t day, long from, long to);
+  static void heldDecided(AfterPage& p, uint32_t sfx);
+  // The memory of bad spans (a span runs from `from` to the day-stream's cold end): where the known one of `day`
+  // starts (-1: none), forgotten when the card's epoch moved; and a new one, kept only while the card answers.
+  long badFrom(uint32_t day) const;
+  long coldBound(uint32_t day, long end) const;   // `end`, or a known bad span's start before it
+  void rememberBad(uint32_t day, long from) const;
   bool coldDay(AfterPage& p, uint32_t day, long off, long end, size_t& bytes) const;
   static bool emitColdLines(AfterPage& p, const std::string& buf, size_t last, uint32_t day, long off);
   // The index tier's card reads within one call (the per-call budget), and its current block.
@@ -564,6 +589,16 @@ class AppendLogEpisodicStore : public EpisodicStore {
 
   EpiFs& fs_;
   std::string dir_;
+  // Lane E2-Z73: a day-stream's span the card would not give back, from its first failed window to the stream's
+  // cold end (the walk skips the rest of that day): not read again this boot, named again each time it is met.
+  // Bounded (kBadSpansMax, one given up when full); a span on a day-stream re-created since is a different file and day.
+  struct BadSpan {
+    uint32_t day;
+    long from;
+  };
+  static constexpr size_t kBadSpansMax = 8;
+  mutable std::vector<BadSpan> badSpans_;   // one a day (the smallest `from`)
+  mutable uint32_t badEpoch_ = 0;
   int recentCap_;
   std::vector<IdxRec, WorkingAllocator<IdxRec>>       index_;   // one per message, oldest-first (PSRAM)
   std::vector<CachedMsg, WorkingAllocator<CachedMsg>> recent_;  // last <=recentCap_ full messages (PSRAM)

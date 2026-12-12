@@ -4,6 +4,7 @@
 // turn text could differ from the held text is not embedded ahead at all.
 #include <unity.h>
 
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -111,9 +112,46 @@ static void test_any_difference_is_a_miss_and_empties_the_slot() {
   TEST_ASSERT_TRUE(w.take("hello", "openai|m|256", 200u, out));   // across the millis wrap
 }
 
+// Lane E2-Z3 (G67): engine 2 reads no recall vector, so the device makes none: warmHeldText (telegram.cpp)
+// and warmRecall (memory_subsystem.cpp) do their work only on engine 1. A pin: both seams are Arduino-only.
+static std::string slurp(const char* path) {
+  std::string out;
+  FILE* f = std::fopen(path, "rb");
+  if (!f) return out;
+  char buf[4096];
+  size_t n;
+  while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+  std::fclose(f);
+  return out;
+}
+
+static void test_engine_2_makes_no_recall_embedding() {
+  const char* kGuard = "#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1";
+  const struct {
+    const char* path;
+    const char* fn;
+    const char* call;
+  } seams[] = {
+      {"src/agent/telegram.cpp", "static void warmHeldText(", "agent::memory::warmRecall("},
+      {"src/agent/memory_subsystem.cpp", "void warmRecall(const String& text) {", "embedRaw("},
+  };
+  for (const auto& s : seams) {
+    const std::string src = slurp(s.path);
+    TEST_ASSERT_FALSE_MESSAGE(src.empty(), s.path);
+    const size_t fn = src.find(s.fn);
+    TEST_ASSERT_TRUE_MESSAGE(fn != std::string::npos, s.fn);
+    const std::string body = src.substr(fn, src.find("\n}\n", fn) - fn);
+    const size_t guard = body.find(kGuard);
+    const size_t call = body.find(s.call);
+    TEST_ASSERT_TRUE_MESSAGE(guard != std::string::npos && call != std::string::npos && guard < call, s.fn);
+    TEST_ASSERT_TRUE_MESSAGE(body.find("#endif", call) != std::string::npos, s.fn);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_one_plain_allowed_text_is_embedded_ahead);
+  RUN_TEST(test_engine_2_makes_no_recall_embedding);
   RUN_TEST(test_every_page_whose_turn_text_could_differ_is_not);
   RUN_TEST(test_one_on_time_text_renders_as_itself);
   RUN_TEST(test_the_vector_is_taken_once_for_its_exact_text_and_embedder);

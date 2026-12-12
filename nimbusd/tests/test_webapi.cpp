@@ -89,6 +89,8 @@ static void checkStatus(ndtest::Ctx& c, DaemonHttpTransport& cl, int port, const
   c.ok(has(h.body, "\"label\":\"Battery\"") && has(h.body, "\"state\":\"absent\""),
        "hardware components are honestly absent, not faked ok");
 
+  // Lane E2-Z74: the answer that carries each key's last four characters is the owner's only.
+  c.ok(G(cl, port, "/api/orch", "").status == 401, "GET /api/orch without a token -> 401");
   Out o = G(cl, port, "/api/orch", tok);
   c.ok(o.status == 200 && has(o.body, "\"running\":true"), "GET /api/orch -> running");
   c.ok(has(o.body, "\"mistral\"") && has(o.body, "\"hasKey\":false"),

@@ -1522,6 +1522,43 @@ static void registerOptionalMemoryTools(ToolRegistry& reg, const MemoryContext& 
   }
 }
 
+// Lane E2-Z8 G38: engine 2's memory.edit over engine 1's own handlers: delete, pin and unpin are
+// memory.pin's, replace is memory.update by id, restore is memory.archive's (only with a cold store).
+bool editMemory(const MemoryContext& ctx, const std::string& op, const std::string& id, const std::string& text,
+                const Principal& who, ToolResult& out) {
+  ArduinoJson::JsonDocument args;
+  args["id"] = id;
+  if (op == "delete" || op == "pin" || op == "unpin") {
+    args["action"] = op;
+    return out = doPin(ctx, args.as<ArduinoJson::JsonObjectConst>(), who), true;
+  }
+  if (op == "replace") {
+    args["content"] = text;
+    return out = countUpdate(ctx.ops, doUpdate(ctx, args.as<ArduinoJson::JsonObjectConst>(), who)), true;
+  }
+  if (op != "archive" && (op != "restore" || !ctx.archive)) return false;   // no such op, or no cold store (no card)
+  // E2-Z21 (G38): archive is engine 1's memory.archive list, or its search with text as the query, so the owner
+  // finds the id a restore needs.
+  args["action"] = op == "restore" ? "restore" : text.empty() ? "list" : "search";
+  if (op == "archive" && !text.empty()) args["query"] = text;
+  return out = doArchive(ctx, args.as<ArduinoJson::JsonObjectConst>(), who), true;
+}
+
+// E2-Z21 (G39): engine 1's read-only LAN names on engine 2: memory.episodic and memory.archive's search and list,
+// through their own handlers unchanged; an archive restore is a change (held by the host, never run here).
+bool lanReadMemory(const MemoryContext& ctx, const std::string& name, JsonObjectConst a, const Principal& who,
+                   ToolResult& out) {
+  if (name == "memory.episodic") return out = doEpisodic(ctx, a, who), true;
+  if (name == "memory.archive" && strArg(a, "action", "search") != "restore") return out = doArchive(ctx, a, who), true;
+  return false;
+}
+
+ToolResult searchMemories(const MemoryContext& ctx, const std::string& query, const Principal& who) {
+  ArduinoJson::JsonDocument args;
+  args["query"] = query;
+  return doSearch(ctx, args.as<ArduinoJson::JsonObjectConst>(), who);
+}
+
 // ---- degraded automatic recall ------------------------------------------------
 const char kRecallLowMemoryTail[] = "; keyword recall skipped, the device is low on memory";
 

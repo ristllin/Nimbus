@@ -5,6 +5,12 @@
 
 #include <ArduinoJson.h>
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/orch/path_rules.h"   // storePathFor: a path target in the store's own form (E2-Z36)
+#define NIMBUS_TRUTH_STORE_PATHS 1   // engine 2 and the host builds link the store's path rules
+#endif
+
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -280,49 +286,111 @@ Kind kindOf(const std::string& tool, FxKind fx) {
   return (size_t)fx < (size_t)FxKind::kCount ? kKindOfFx[(size_t)fx] : Kind::Read;
 }
 
-TurnEffect effectOf(const std::string& tool, FxKind fx, bool isError, const std::string& output) {
+namespace {
+// E2-Z36 item 1: a file target as the store keeps it, so one file under two spellings is one target: leading '/'
+// dropped, storePathFor's two segments (its character folding), ASCII lower case (the store's folded lookup). The
+// raw text when the store would refuse the path.
+// An engine-1 device image does not link the store's path rules (orch_path_rules.cpp is engine 2's): there the
+// leading '/' is dropped and the case folded, which is the store's own lookup for engine 1's paths.
+std::string canonicalPath(std::string p) {
+  size_t i = 0;
+  while (i < p.size() && p[i] == '/') ++i;
+  std::string t = p.substr(i);
+#ifdef NIMBUS_TRUTH_STORE_PATHS
+  const StorePath sp = storePathFor(t);
+  if (!sp.ok()) return p;
+  t = sp.str();
+#endif
+  for (char& c : t) c = (char)std::tolower((unsigned char)c);
+  return t;
+}
+// E2-Z36 item 2: a schedule entry (kind and text) or a message (kind and chat) as its own target. E2-Z43: the time
+// is left out, so a retry that only corrects the time clears its own failure; another reminder (other text) does not.
+std::string entryTarget(ArduinoJson::JsonObjectConst a) {
+  const std::string kind = a["kind"] | "";
+  if (a["when"].is<const char*>()) return kind + " " + (a["text"] | "");
+  if (!kind.empty()) return kind + " " + (a["chat"] | "");
+  return std::string();
+}
+}  // namespace
+
+std::string targetOfArgs(const std::string& argsJson) {
+  if (argsJson.empty()) return std::string();
+  ArduinoJson::JsonDocument d;
+  if (deserializeJson(d, argsJson, ArduinoJson::DeserializationOption::NestingLimit(8)) || !d.is<ArduinoJson::JsonObject>())
+    return std::string();
+  ArduinoJson::JsonObjectConst a = d.as<ArduinoJson::JsonObjectConst>();
+  if (a["args"].is<ArduinoJson::JsonObjectConst>()) a = a["args"];   // a `more` call: the arguments it carries
+  std::string t;
+  if (a["path"].is<const char*>()) t = canonicalPath(a["path"].as<const char*>());
+  else if (a["project"].is<const char*>() && a["name"].is<const char*>())
+    t = canonicalPath(std::string(a["project"].as<const char*>()) + "/" + a["name"].as<const char*>());
+  else if (a["key"].is<const char*>()) t = a["key"].as<const char*>();
+  else if (a["id"].is<const char*>()) t = a["id"].as<const char*>();
+  else if (a["name"].is<const char*>()) t = a["name"].as<const char*>();
+  else if (a["action"].is<ArduinoJson::JsonObjectConst>()) {   // device_control: its type and the field it sets
+    ArduinoJson::JsonObjectConst act = a["action"];
+    t = act["type"] | "";
+    for (ArduinoJson::JsonPairConst kv : act) {
+      if (std::strcmp(kv.key().c_str(), "type") == 0) continue;
+      t += std::string(" ") + kv.key().c_str();
+      break;
+    }
+  } else {
+    t = entryTarget(a);
+  }
+  return t.substr(0, kTargetMax);
+}
+
+TurnEffect effectOf(const std::string& tool, FxKind fx, bool isError, const std::string& output,
+                    const std::string& argsJson) {
   TurnEffect e;
   e.tool = tool;
   e.ok = !isError;
   e.receipt = output.substr(0, output.find('\n'));
   e.kind = kindOf(tool, fx);
+  e.target = targetOfArgs(argsJson);
   return e;
 }
 
 namespace {
-constexpr size_t kKinds = (size_t)Kind::Other + 1;
-// For each write kind, the index of its last effect when that effect failed, else -1.
-void lastFailures(const std::vector<TurnEffect>& now, int (&last)[kKinds]) {
-  for (int& v : last) v = -1;
-  for (size_t i = 0; i < now.size(); ++i) {
-    const size_t k = (size_t)now[i].kind;
-    if (now[i].kind == Kind::Read || k >= kKinds) continue;
-    last[k] = now[i].ok ? -1 : (int)i;
+// E2-Z23 (G35, ruling 41 item 5): the failed writes that still stand, in the order they happened: a write whose
+// later attempt of the same kind AND target is not there (a later landed one clears it, a later failed one takes
+// its place). At most kStanding of them, as many as there are write kinds (the bound the kind-only rule had).
+constexpr size_t kStanding = (size_t)Kind::Other;
+void lastFailures(const std::vector<TurnEffect>& now, std::vector<size_t>& order) {
+  order.clear();
+  for (size_t i = 0; i < now.size() && order.size() < kStanding; ++i) {
+    const TurnEffect& e = now[i];
+    if (e.kind == Kind::Read || e.ok) continue;
+    bool superseded = false;
+    for (size_t j = i + 1; j < now.size() && !superseded; ++j)
+      superseded = now[j].kind == e.kind && now[j].target == e.target;
+    if (!superseded) order.push_back(i);
   }
 }
 }  // namespace
 
 bool writeFailed(const std::vector<TurnEffect>& now) {
-  int last[kKinds];
-  lastFailures(now, last);
-  for (int v : last)
-    if (v >= 0) return true;
-  return false;
+  std::vector<size_t> order;
+  lastFailures(now, order);
+  return !order.empty();
 }
 
 std::string receiptLine(const std::vector<TurnEffect>& now) {
-  int last[kKinds];
-  lastFailures(now, last);
-  std::vector<size_t> order;   // the failed effects, in the order they happened
-  for (size_t i = 0; i < now.size(); ++i)
-    for (int v : last)
-      if (v == (int)i) order.push_back(i);
+  std::vector<size_t> order;   // the failed effects that stand, in the order they happened
+  lastFailures(now, order);
   if (order.empty()) return "";
+  std::vector<Kind> named;   // each kind's noun once (two files: "the file change", both errors)
+  for (size_t i : order)
+    if (std::find(named.begin(), named.end(), now[i].kind) == named.end()) named.push_back(now[i].kind);
   std::string nouns, errors;
+  for (size_t j = 0; j < named.size(); ++j) {
+    nouns += j == 0 ? "" : (j + 1 == named.size() ? " and " : ", ");
+    nouns += kindNoun(named[j]);
+  }
   for (size_t j = 0; j < order.size(); ++j) {
     const TurnEffect& e = now[order[j]];
-    nouns += j == 0 ? "" : (j + 1 == order.size() ? " and " : ", ");
-    nouns += kindNoun(e.kind);
     const std::string err = oneLine(e.receipt, kErrorMax);
     if (!err.empty()) errors += (errors.empty() ? "" : "; ") + err;
   }

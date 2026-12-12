@@ -38,6 +38,7 @@ import time
 from typing import List, Optional, Tuple
 
 import pytest
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "storm"))
 
@@ -121,7 +122,7 @@ def test_history_days_across_the_london_clock_change(device, net):
                 reply = _turn(bench, net, at, f"{mark(i)}: reply with just OK.")
                 assert reply, f"turn {i} got no reply"
             _turn(bench, net, PROBE_AT, f"{RUN}: say OK.")
-            dump = net.get("/api/lastturn", timeout=15.0).text
+            dump = get_past_busy(net.get, "/api/lastturn", timeout=15.0).text
             rows = _owner_rows(net)
         finally:
             bench.post_orch({"convReset": "1"}, ok=(200, 507))

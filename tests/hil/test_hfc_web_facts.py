@@ -36,6 +36,7 @@ import time
 import pytest
 
 from webrig import chat_turn, ip_tok_or_skip, make_session, require_orchestrator
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 _S = None
 SLUGS = ("cumulo", "openai", "anthropic", "mistral", "zai")
@@ -362,7 +363,7 @@ def _one_ask(board: str, i: int, question: str) -> list:
     time.sleep(3)
     log0, ram0 = _log(board), _ram_log(board)
     replies = _ask(board, question)
-    lastturn = _S.get(f"http://{board}/api/lastturn", timeout=20).text
+    lastturn = get_past_busy(_S.get, f"http://{board}/api/lastturn", timeout=20).text
     # Each log anchored on its own (the RAM ring rolls faster than the durable log).
     lines = _new_lines(log0, _log(board)) + _new_lines(ram0, _ram_log(board))
     _evidence(f"ask{i}-replies.txt", "\n\n----- delivery -----\n\n".join(replies))

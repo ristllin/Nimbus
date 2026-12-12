@@ -2,11 +2,42 @@
 
 #include <cstring>
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/docs_pack_e2_data.h"   // GENERATED: engine 2's pages only (CURATED_E2, lane E2-Z3)
+#else
 #include "nimbus/docs_pack_data.h"   // GENERATED table (tools/gen_docs_pack.py)
+#endif
 #include "nimbus/orch/lexical.h"     // the shared word-match rule (CUM-515)
 
 namespace nimbus {
 namespace docs {
+#if defined(NIMBUS_DOCS_SWITCHABLE)
+// Lane E2-Z9: the hosted daemon (nimbusd) is one binary for both engines, so it links the pack above and
+// switches to engine 2's at start when engine 2 runs (usePack). A device image is built for one engine and
+// never defines NIMBUS_DOCS_SWITCHABLE: the names below then are the table's own, byte for byte.
+namespace {
+const DocSection* gSections = kDocsSections;
+size_t gSectionCount = kDocsSectionCount;
+const DocFile* gFiles = kDocsFiles;
+size_t gFileCount = kDocsFileCount;
+}  // namespace
+void usePack(const DocSection* sections, size_t sectionCount, const DocFile* files, size_t fileCount) {
+  gSections = sections;
+  gSectionCount = sectionCount;
+  gFiles = files;
+  gFileCount = fileCount;
+}
+#define NIMBUS_DOCS_SECTIONS gSections
+#define NIMBUS_DOCS_SECTION_COUNT gSectionCount
+#define NIMBUS_DOCS_FILES gFiles
+#define NIMBUS_DOCS_FILE_COUNT gFileCount
+#else
+#define NIMBUS_DOCS_SECTIONS kDocsSections
+#define NIMBUS_DOCS_SECTION_COUNT kDocsSectionCount
+#define NIMBUS_DOCS_FILES kDocsFiles
+#define NIMBUS_DOCS_FILE_COUNT kDocsFileCount
+#endif
+
 
 namespace {
 
@@ -47,20 +78,20 @@ size_t utf8Floor(const char* s, size_t pos) {
 
 }  // namespace
 
-size_t sectionCount() { return kDocsSectionCount; }
-const DocSection& section(size_t i) { return kDocsSections[i]; }
-size_t fileCount() { return kDocsFileCount; }
-const DocFile& file(size_t i) { return kDocsFiles[i]; }
+size_t sectionCount() { return NIMBUS_DOCS_SECTION_COUNT; }
+const DocSection& section(size_t i) { return NIMBUS_DOCS_SECTIONS[i]; }
+size_t fileCount() { return NIMBUS_DOCS_FILE_COUNT; }
+const DocFile& file(size_t i) { return NIMBUS_DOCS_FILES[i]; }
 
 const DocSection* find(const std::string& id) {
-  for (size_t i = 0; i < kDocsSectionCount; i++)
-    if (id == kDocsSections[i].id) return &kDocsSections[i];
+  for (size_t i = 0; i < NIMBUS_DOCS_SECTION_COUNT; i++)
+    if (id == NIMBUS_DOCS_SECTIONS[i].id) return &NIMBUS_DOCS_SECTIONS[i];
   return nullptr;
 }
 
 const DocFile* findFile(const std::string& slug) {
-  for (size_t i = 0; i < kDocsFileCount; i++)
-    if (slug == kDocsFiles[i].slug) return &kDocsFiles[i];
+  for (size_t i = 0; i < NIMBUS_DOCS_FILE_COUNT; i++)
+    if (slug == NIMBUS_DOCS_FILES[i].slug) return &NIMBUS_DOCS_FILES[i];
   return nullptr;
 }
 
@@ -70,9 +101,9 @@ size_t search(const std::string& query, const DocSection** out, size_t max) {
   const orch::LexQuery q = orch::lexParse(query);
   int ranks[kSearchMax];
   size_t n = 0;
-  for (size_t i = 0; i < kDocsSectionCount; i++) {
-    const int r = sectionRank(kDocsSections[i], q);
-    if (r > 0) insertRanked(out, ranks, n, max, &kDocsSections[i], r);
+  for (size_t i = 0; i < NIMBUS_DOCS_SECTION_COUNT; i++) {
+    const int r = sectionRank(NIMBUS_DOCS_SECTIONS[i], q);
+    if (r > 0) insertRanked(out, ranks, n, max, &NIMBUS_DOCS_SECTIONS[i], r);
   }
   return n;
 }
@@ -117,16 +148,16 @@ std::string nearMisses(const std::string& id, size_t max) {
     n++;
   };
   // Same file first (the most likely mistake is a wrong heading slug)...
-  for (size_t i = 0; i < kDocsSectionCount && n < max; i++) {
-    const char* sid = kDocsSections[i].id;
+  for (size_t i = 0; i < NIMBUS_DOCS_SECTION_COUNT && n < max; i++) {
+    const char* sid = NIMBUS_DOCS_SECTIONS[i].id;
     if (std::strncmp(sid, fileSlug.c_str(), fileSlug.size()) == 0 &&
         sid[fileSlug.size()] == '#')
       push(sid);
   }
   // ...then any id containing the heading part.
   if (!head.empty()) {
-    for (size_t i = 0; i < kDocsSectionCount && n < max; i++) {
-      const char* sid = kDocsSections[i].id;
+    for (size_t i = 0; i < NIMBUS_DOCS_SECTION_COUNT && n < max; i++) {
+      const char* sid = NIMBUS_DOCS_SECTIONS[i].id;
       if (std::strncmp(sid, fileSlug.c_str(), fileSlug.size()) == 0 &&
           sid[fileSlug.size()] == '#')
         continue;   // already offered above

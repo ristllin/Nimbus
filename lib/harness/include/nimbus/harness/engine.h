@@ -964,7 +964,8 @@ class TurnEngine {
   // appended to `into` after the memory facts. The store's ring and index (a bounded card read); no paid call.
   void earlierRecall(const std::string& chatId, const std::string& text, const std::string& summary,
                      std::vector<std::string>& into);
-  void noteTruthEffect(const std::string& tool, bool isError, const std::string& output);
+  // E2-Z23 (G35): `argsJson` names the call's target, so a failed write stands until the same target lands.
+  void noteTruthEffect(const std::string& tool, bool isError, const std::string& output, const std::string& argsJson);
   std::string truthAtFinal(const std::string& finalTurn, bool prose, const std::string& host);
   void truthFinishAndSend(const std::string& chatId, const std::string& reply, const std::string& host,
                           bool captureWakeReply);

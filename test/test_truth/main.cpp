@@ -776,6 +776,93 @@ void test_the_receipt_names_each_kind_whose_last_attempt_failed() {
   TEST_ASSERT_EQUAL_STRING("", truth::kindNoun(K::Read));
 }
 
+// E2-Z23 (G35, ruling 41 item 5): a failed write is remembered by kind AND target, in each domain: a file, a note and
+// a setting. A later landed write to another target of the same kind leaves it standing; one to the same target
+// clears it. Red before: the receipt was keyed on the kind alone.
+void test_a_failed_write_stands_until_its_own_target_lands_in_three_domains() {
+  using K = truth::Kind;
+  auto at = [](const char* tool, bool ok, const char* text, K k, const char* args) {
+    truth::TurnEffect e = eff(tool, ok, text, k);
+    e.target = truth::targetOfArgs(args);
+    return e;
+  };
+  struct Domain {
+    const char* tool;
+    K kind;
+    const char* failed;
+    const char* other;
+    const char* noun;
+  };
+  const Domain domains[] = {
+      {"write_file", K::File, R"({"path":"notes/a.md"})", R"({"path":"notes/b.md"})", "the file change"},
+      {"note", K::Memory, R"({"op":"set","key":"tea"})", R"({"op":"set","key":"coffee"})", "the memory change"},
+      {"device_control", K::Setting, R"({"action":{"type":"config","sfxVol":40}})",
+       R"({"action":{"type":"config","ttsOn":true}})", "the setting change"},
+  };
+  for (const Domain& d : domains) {
+    const std::vector<truth::TurnEffect> other = {at(d.tool, false, "refused", d.kind, d.failed),
+                                                  at(d.tool, true, "done", d.kind, d.other)};
+    TEST_ASSERT_TRUE_MESSAGE(truth::writeFailed(other), d.tool);
+    TEST_ASSERT_TRUE_MESSAGE(truth::receiptLine(other).find(d.noun) != std::string::npos, d.tool);
+    const std::vector<truth::TurnEffect> same = {at(d.tool, false, "refused", d.kind, d.failed),
+                                                 at(d.tool, true, "done", d.kind, d.failed)};
+    TEST_ASSERT_FALSE_MESSAGE(truth::writeFailed(same), d.tool);
+  }
+  // E2-Z36 item 1: the same file under another spelling is the same target: a leading '/' the store refuses, a
+  // name the store folds ("Food Log" is kept as "Food-Log"), letter case.
+  const char* spellings[][2] = {{R"({"path":"/food/log.md"})", R"({"path":"food/log.md"})"},
+                                {R"({"path":"Food Log/jan.md"})", R"({"path":"Food-Log/jan.md"})"},
+                                {R"({"path":"Notes/A.md"})", R"({"project":"notes","name":"a.md"})"}};
+  for (const auto& sp : spellings)
+    TEST_ASSERT_FALSE_MESSAGE(truth::writeFailed({at("write_file", false, "refused", K::File, sp[0]),
+                                                  at("write_file", true, "done", K::File, sp[1])}),
+                              sp[0]);
+  // E2-Z36 item 2: a reminder or a message is its own target: a good one elsewhere never clears a failed one, and a
+  // write with no target at all clears nothing.
+  TEST_ASSERT_TRUE(truth::writeFailed(
+      {at("schedule", false, "refused", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})"),
+       at("schedule", true, "done", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-05 10:00","text":"water plants"})")}));
+  TEST_ASSERT_FALSE(truth::writeFailed(
+      {at("schedule", false, "refused", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})"),
+       at("schedule", true, "done", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})")}));
+  // E2-Z43 item 1: a corrected retry (only the time fixed) of the same reminder clears its own failure.
+  TEST_ASSERT_FALSE(truth::writeFailed(
+      {at("schedule", false, "when: YYYY-MM-DD HH:MM", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04T09:00","text":"call the clinic"})"),
+       at("schedule", true, "done", K::Other, R"({"op":"create","kind":"reminder","when":"2026-12-04 09:00","text":"call the clinic"})")}));
+  TEST_ASSERT_TRUE(truth::writeFailed({at("send", false, "refused", K::Other, R"({"kind":"text","chat":"555","text":"hi"})"),
+                                       at("send", true, "queued", K::Other, R"({"kind":"text","chat":"777","text":"hi"})")}));
+  // Engine 1's path: its loop notes each tool call through effectOf with the call's arguments (engine.cpp
+  // noteTruthEffect), so the same file under its two spellings is one target there too.
+  TEST_ASSERT_FALSE(truth::writeFailed(
+      {truth::effectOf("files.write", nimbus::orch::FxKind::FileWrite, true, "not a path", R"({"path":"/food/log.md"})"),
+       truth::effectOf("files.write", nimbus::orch::FxKind::FileWrite, false, "stored", R"({"path":"food/log.md"})")}));
+  // A write with no target never clears a failure that has one (engine 1's ledger effects carry none, and keep the
+  // kind rule among themselves).
+  TEST_ASSERT_TRUE(truth::writeFailed({at("send", false, "refused", K::Other, R"({"kind":"text","chat":"555"})"),
+                                       at("speak", true, "ok", K::Other, R"({})")}));
+  // All three in one turn, each failure followed by a good write elsewhere: one line, each kind named once.
+  const std::string line = truth::receiptLine(
+      {at("write_file", false, "card full", K::File, domains[0].failed), at("write_file", true, "ok", K::File, domains[0].other),
+       at("note", false, "notes full", K::Memory, domains[1].failed), at("note", true, "ok", K::Memory, domains[1].other),
+       at("device_control", false, "locked", K::Setting, domains[2].failed),
+       at("device_control", true, "ok", K::Setting, domains[2].other)});
+  TEST_ASSERT_EQUAL_STRING(
+      "Note: the file change, the memory change and the setting change in this reply did not go through "
+      "(card full; notes full; locked)",
+      line.c_str());
+  // Two failed files: the kind once, both errors.
+  TEST_ASSERT_EQUAL_STRING("Note: the file change in this reply did not go through (a full; b full)",
+                           truth::receiptLine({at("write_file", false, "a full", K::File, R"({"path":"a"})"),
+                                               at("write_file", false, "b full", K::File, R"({"path":"b"})")})
+                               .c_str());
+  // The targets: bounded, from the call's own arguments (a `more` call's carried args too).
+  TEST_ASSERT_EQUAL_STRING("p/n.md", truth::targetOfArgs(R"({"project":"p","name":"n.md"})").c_str());
+  TEST_ASSERT_EQUAL_STRING("notes/a.md", truth::targetOfArgs(R"({"name":"write_file","args":{"path":"notes/a.md"}})").c_str());
+  TEST_ASSERT_EQUAL_STRING("config sfxVol", truth::targetOfArgs(domains[2].failed).c_str());
+  TEST_ASSERT_EQUAL(truth::kTargetMax, truth::targetOfArgs("{\"path\":\"" + std::string(300, 'x') + "\"}").size());
+  TEST_ASSERT_EQUAL_STRING("", truth::targetOfArgs("not json").c_str());
+}
+
 // Enforce: the receipt follows only when a probe says the delivered reply reports success.
 void test_the_receipt_follows_only_a_probe_yes_in_enforce() {
   struct Case {
@@ -1313,6 +1400,7 @@ int main(int, char**) {
   RUN_TEST(test_the_retry_item_is_bounded_and_keeps_this_turn_whole);
   RUN_TEST(test_the_hold_sends_the_facts_item_of_this_turn);
   RUN_TEST(test_the_receipt_names_each_kind_whose_last_attempt_failed);
+  RUN_TEST(test_a_failed_write_stands_until_its_own_target_lands_in_three_domains);
   RUN_TEST(test_the_receipt_follows_only_a_probe_yes_in_enforce);
   RUN_TEST(test_shadow_never_holds_and_probes_now_only_for_a_failed_write);
   RUN_TEST(test_a_tainted_turn_never_probes);

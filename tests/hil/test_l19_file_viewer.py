@@ -21,6 +21,7 @@ import uuid
 
 import pytest
 
+from e2_kit import post_past_busy, write_file_call, wrote
 from webrig import ip_tok_or_skip, make_session, require_orchestrator
 
 pytestmark = [pytest.mark.hil, pytest.mark.net]
@@ -29,6 +30,8 @@ PROJECT = "l19"
 
 # The shared header-authed session for this tier, built by the ``rig`` fixture.
 _S = None
+# The image's engine ("1" or "2"), set by the ``rig`` fixture: it picks how a file is staged.
+_ENGINE = "1"
 
 # (filename, may it render inline?)
 CASES = [
@@ -54,8 +57,9 @@ def _u(rig, path):
 
 
 @pytest.fixture(scope="module")
-def rig():
-    global _S
+def rig(engine):
+    global _S, _ENGINE
+    _ENGINE = engine
     ip, tok = ip_tok_or_skip("L19")
     _S = make_session(tok)
     handle = (ip, tok)
@@ -74,8 +78,20 @@ def rig():
 
 
 def _save(rig, name, text):
+    """Stage one file as the web chat. Engine 1: artifact.save. Engine 2 (lane E2-Z67b): write_file, the file tool
+    a turn writes with (src/agent/file_tools_device.cpp:43), through the same /api/test/astool seam (engine-2
+    branch src/net/webui.cpp:4291-4301); it has no artifact.save (the alias table, lib/core/src/orch_mcp_alias.cpp)."""
     import json
 
+    if _ENGINE == "2":
+        r = post_past_busy(
+            _S.post,
+            _u(rig, "/api/test/astool"),
+            {"chat": "web", "body": write_file_call(PROJECT, name, text)},
+            timeout=20,
+        )
+        assert r.status_code == 200, r.text
+        return wrote(r.json())
     body = json.dumps(
         {
             "jsonrpc": "2.0",
@@ -84,7 +100,7 @@ def _save(rig, name, text):
             "params": {"name": "artifact.save", "arguments": {"project": PROJECT, "name": name, "text": text}},
         }
     )
-    r = _S.post(_u(rig, "/api/test/astool"), data={"chat": "web", "body": body}, timeout=20)
+    r = post_past_busy(_S.post, _u(rig, "/api/test/astool"), {"chat": "web", "body": body}, timeout=20)
     assert r.status_code == 200, r.text
     return "saved" in r.text
 
@@ -141,6 +157,11 @@ def test_client_view_links_match_the_server_allowlist(rig):
     """
     ip, _tok = rig
     page = _S.get(f"http://{ip}/", timeout=30).text  # token via the _S header
+    # The page's script rides a separate file (<script src="app.js">, measured on the classic by lane E2-Z67c): read
+    # every script the page loads as well, so the function is found where the browser finds it.
+    for src in re.findall(r'<script[^>]*\bsrc="([^"]+)"', page):
+        if "://" not in src:
+            page += "\n" + _S.get(f"http://{ip}/{src.lstrip('/')}", timeout=30).text
     m = re.search(r"function _fviewable\(name\)\{(.*?)\n\}", page, re.S)
     assert m, "the file explorer's _fviewable() is not in the served page"
 

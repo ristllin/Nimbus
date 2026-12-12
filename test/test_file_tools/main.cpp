@@ -123,6 +123,12 @@ struct FakeIo : FileToolsIo {
     persisted = store.dump();
     return true;
   }
+  bool removable = false;   // delete_file's removal (FileToolsIo::remove; a binding opts in)
+  bool remove(const std::string& p, const std::string& n) override {
+    if (!removable || !op('x', 0)) return false;
+    card.erase(lowerKey(p, n));
+    return true;
+  }
   uint32_t now() override { return clock++; }
   bool skillBody(const std::string& id, std::string& out) override {
     const auto it = skills.find(id);
@@ -181,7 +187,7 @@ FileToolDecl measuredDecl(const char* tool, size_t cap) {
   const std::string t = tool;
   if (t == "read_file")
     return {"Read a file by path (project/name) with exact paging.",
-            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["path"]})"};
+            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"tail":{"type":"integer"}},"required":["path"]})"};
   if (t == "write_file")
     return {"Create or replace a file (project/name).",
             R"({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string","maxLength":)" +
@@ -192,7 +198,9 @@ FileToolDecl measuredDecl(const char* tool, size_t cap) {
             R"({"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"]})"};
   if (t == "edit_file")
     return {"Exact find and replace in a file.",
-            R"({"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"all":{"type":"boolean"},"line":{"type":"integer"}},"required":["path","old","new"]})"};
+            R"({"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"all":{"type":"boolean"},"line":{"type":"integer"},"count":{"type":"integer"}},"required":["path","old","new"]})"};
+  if (t == "delete_file")
+    return {"Delete a file by path (project/name).", R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})"};
   return {"List files newest first.", R"({"type":"object","properties":{"prefix":{"type":"string"},"after":{"type":"string"}}})"};
 }
 
@@ -528,10 +536,10 @@ struct ToolCase {
   std::vector<const char*> accepted;
 };
 const std::vector<ToolCase> kTools = {
-    {"read_file", R"("path":"notes/a.md")", {"path", "offset", "limit", "column", "from", "to"}},
+    {"read_file", R"("path":"notes/a.md")", {"path", "offset", "limit", "column", "from", "to", "tail"}},
     {"write_file", R"("path":"notes/new.md","content":"hi")", {"path", "content", "if_exists"}},
     {"append_file", R"("path":"notes/a.md","text":"more")", {"path", "text"}},
-    {"edit_file", R"("path":"notes/a.md","old":"hello","new":"bye")", {"path", "old", "new", "all", "line"}},
+    {"edit_file", R"("path":"notes/a.md","old":"hello","new":"bye")", {"path", "old", "new", "all", "line", "count"}},
     {"list_files", R"("prefix":"notes")", {"prefix", "after"}},
 };
 }  // namespace
@@ -847,6 +855,9 @@ static void test_per_person_scoping_class() {
   rig.io.locked(
       [&] { TEST_ASSERT_EQUAL_STRING("chat:3003", plainCopy(rig.io.store.find("notes", "b.md")->owner).c_str()); });
   TEST_ASSERT_FALSE(rig.call("read_file", R"({"path":"notes/b.md"})", kMemberA).success);
+  // E2-Z32: another person's file reads exactly like a missing one (the property below checks every cell).
+  TEST_ASSERT_EQUAL_STRING("no file notes/b.md yet; a write to that path creates it",
+                           rig.call("read_file", R"({"path":"notes/b.md"})", kMemberA).error.c_str());
   TEST_MESSAGE(("property: " + std::to_string(checked) + " (tool, caller, file state) cells match the rule table").c_str());
 }
 
@@ -928,6 +939,24 @@ static void test_a_write_to_a_reserved_path_names_its_owner() {
     TEST_ASSERT_TRUE(own.call("read_file", "{\"path\":" + path + "}").output.find("2026-11-19,x,2") != std::string::npos);
   }
   TEST_MESSAGE(("property: " + std::to_string(checked) + " writes to reserved paths, each naming its owner").c_str());
+}
+
+// E2-Z32 (ruling 136 item 1, ruling 41: the owner names the file): the owner's skill names a log that does not exist
+// yet while another log does. The skill's read gives its text with the path; the named path's read says it does not
+// exist yet and a write there creates it, never a bare "no file" that reads as "use the other one"; the append makes
+// it at that path and the other log is untouched.
+static void test_e2z32_a_skills_named_file_that_does_not_exist_yet_is_created_at_its_path() {
+  Rig rig;
+  rig.io.skills["my-log"] = "The log lives at `records/log.csv`, header date,item,value.\n";
+  seed(rig.io, "other", "log.csv", "date,item,value\n2026-11-30,a,1\n");
+  const ToolResult skill = rig.call("read_file", R"({"path":"skills/my-log.md"})");
+  TEST_ASSERT_TRUE_MESSAGE(skill.success && skill.output.find("records/log.csv") != std::string::npos, skill.output.c_str());
+  const ToolResult missing = rig.call("read_file", R"({"path":"records/log.csv"})");
+  TEST_ASSERT_FALSE(missing.success);
+  TEST_ASSERT_EQUAL_STRING("no file records/log.csv yet; a write to that path creates it", missing.error.c_str());
+  TEST_ASSERT_TRUE(rig.call("append_file", R"({"path":"records/log.csv","text":"date,item,value\n2026-12-01,b,2\n"})").success);
+  TEST_ASSERT_TRUE(cardOf(rig.io, "other/log.csv") == "date,item,value\n2026-11-30,a,1\n");
+  TEST_ASSERT_TRUE(cardOf(rig.io, "records/log.csv").find("2026-12-01,b,2") != std::string::npos);
 }
 
 static void test_skills_read_the_approved_version() {
@@ -1183,8 +1212,11 @@ static void test_read_file_filters_csv_rows_and_totals_nothing() {
   TEST_ASSERT_EQUAL_STRING("column needs from", rig.call("read_file", R"({"path":"log/2026.csv","column":"date"})").error.c_str());
   TEST_ASSERT_EQUAL_STRING("column day is not in the header: date,occasion,note,qty,amount",
                            rig.call("read_file", R"({"path":"log/2026.csv","column":"day","from":"x"})").error.c_str());
-  TEST_ASSERT_EQUAL_STRING("no file log/none.csv",
+  // E2-Z32 (ruling 136 item 1): a path nobody wrote yet says so, and that a write creates it (red before: "no file").
+  TEST_ASSERT_EQUAL_STRING("no file log/none.csv yet; a write to that path creates it",
                            rig.call("read_file", R"({"path":"log/none.csv","column":"a","from":"x"})").error.c_str());
+  TEST_ASSERT_EQUAL_STRING("no file food/log.csv yet; a write to that path creates it",
+                           rig.call("read_file", R"({"path":"food/log.csv"})").error.c_str());
 }
 
 static void test_edit_file_line_picks_one_of_identical_rows() {
@@ -1290,8 +1322,139 @@ static void test_shared_fixtures_match_the_golden_transcript() {
   TEST_ASSERT_EQUAL_STRING(want.c_str(), got.c_str());
 }
 
+// ---- E2-VERB: a stub is never content; delete_file -------------------------------------------
+
+// A stub line a model copied from its history (its own earlier call shown as its stub) is refused as
+// write_file content, append_file text and edit_file new, with a line that says to send the real
+// text; nothing is written. Text that only mentions a stub, or holds one among other lines, is text.
+void test_a_stub_line_is_refused_as_content_and_the_refusal_names_the_real_text() {
+  Rig r;
+  seed(r.io, "journal", "day-1", "Journal, day 1, Porto.\n");
+  const char* stubs[] = {"[stub 1720B sha:c4091c8e: view id=r4]",
+                         "[stub 1720B sha:c4091c8e: an argument sent earlier, not content; read_file path=journal/day-1 shows the file]",
+                         "  [stub read_file r43 2221B 3L 20:44] journal/day-1 size=2507 ... (full: view id=r43)\n"};
+  for (const char* st : stubs) {
+    const size_t writes = r.io.writeOps();
+    const ToolResult w = r.call("write_file", R"({"path":"journal/day-2","content":)" + jsonStr(st) + "}");
+    TEST_ASSERT_FALSE_MESSAGE(w.success, st);
+    TEST_ASSERT_TRUE_MESSAGE(w.error.find("stub line, not text") != std::string::npos && w.error.find("only real text is stored") != std::string::npos,
+                             w.error.c_str());
+    TEST_ASSERT_TRUE(r.call("append_file", R"({"path":"journal/day-1","text":)" + jsonStr(st) + "}").error.find("only real text is stored") != std::string::npos);
+    TEST_ASSERT_TRUE(r.call("edit_file", R"({"path":"journal/day-1","old":"Porto","new":)" + jsonStr(st) + "}").error.find("only real text is stored") != std::string::npos);
+    TEST_ASSERT_EQUAL_MESSAGE(int(writes), int(r.io.writeOps()), "a refused stub wrote something");
+  }
+  TEST_ASSERT_EQUAL_STRING("<none>", cardOf(r.io, "journal/day-2").c_str());
+  TEST_ASSERT_EQUAL_STRING("Journal, day 1, Porto.\n", cardOf(r.io, "journal/day-1").c_str());
+  TEST_ASSERT_TRUE(r.call("write_file", R"({"path":"journal/day-2","content":"[stub] marks a placeholder in my notes."})").success);
+  TEST_ASSERT_TRUE(r.call("write_file", R"({"path":"journal/day-3","content":"line one\n[stub 1720B sha:c4091c8e: view id=r4]"})").success);
+}
+
+// delete_file removes the caller's own file, bytes and index entry in one hold, and persists the
+// index; another person's file, a missing file and a reserved path are refused and nothing changes.
+void test_delete_file_removes_only_the_callers_own_file() {
+  Rig r;
+  r.io.removable = true;
+  seed(r.io, "docs", "old.csv", "a,b\n1,2\n");
+  seed(r.io, "docs", "theirs.txt", "not yours", "chat:2002");
+  const ToolResult d = r.call("delete_file", R"({"path":"docs/old.csv"})");
+  TEST_ASSERT_TRUE_MESSAGE(d.success, d.error.c_str());
+  TEST_ASSERT_EQUAL_STRING("deleted docs/old.csv (8 B)", d.output.c_str());
+  TEST_ASSERT_EQUAL_STRING("<none>", cardOf(r.io, "docs/old.csv").c_str());
+  TEST_ASSERT_NULL(r.io.store.find("docs", "old.csv"));
+  TEST_ASSERT_TRUE_MESSAGE(r.io.persisted.find("old.csv") == std::string::npos, "the index was not persisted");
+  TEST_ASSERT_FALSE(r.call("read_file", R"({"path":"docs/old.csv"})").success);
+  TEST_ASSERT_FALSE(r.call("delete_file", R"({"path":"docs/old.csv"})").success);
+  const ToolResult other = r.call("delete_file", R"({"path":"docs/theirs.txt"})", kMemberA);
+  TEST_ASSERT_TRUE(other.success);   // member A owns it
+  seed(r.io, "docs", "theirs.txt", "not yours", "chat:2002");
+  TEST_ASSERT_FALSE(r.call("delete_file", R"({"path":"docs/theirs.txt"})", kMemberB).success);
+  TEST_ASSERT_EQUAL_STRING("not yours", cardOf(r.io, "docs/theirs.txt").c_str());
+  TEST_ASSERT_FALSE(r.call("delete_file", R"({"path":"docs/old.csv","force":true})").success);
+  // A binding that cannot remove says so and changes nothing.
+  r.io.removable = false;
+  seed(r.io, "docs", "kept.txt", "kept");
+  const ToolResult no = r.call("delete_file", R"({"path":"docs/kept.txt"})");
+  TEST_ASSERT_FALSE(no.success);
+  TEST_ASSERT_EQUAL_STRING("kept", cardOf(r.io, "docs/kept.txt").c_str());
+  TEST_ASSERT_NOT_NULL(r.io.store.find("docs", "kept.txt"));
+}
+
+// E2-P-OUT2: a binary file read answers one true line, what it is and its size, never its bytes; a file whose
+// first 4 KB pass as text and whose page further on holds a NUL is the same line.
+void test_a_binary_read_is_one_line_with_kind_and_size() {
+  Rig r;
+  seed(r.io, "photos", "cat.jpg", std::string("\xff\xd8\xff\xe0\0\x10 jpeg", 11));
+  seed(r.io, "inbox", "1-report.pdf", "%PDF-1.4 ...");
+  const std::string late = std::string(5000, 'a') + std::string("\0\x01\x02", 3) + std::string(100, 'b');
+  seed(r.io, "notes", "late.dat", late);
+  const ToolResult img = r.call("read_file", R"({"path":"photos/cat.jpg"})");
+  TEST_ASSERT_EQUAL_STRING("photos/cat.jpg is not text (image, 11 B)", img.error.c_str());
+  const ToolResult pdf = r.call("read_file", R"({"path":"inbox/1-report.pdf"})");
+  TEST_ASSERT_EQUAL_STRING("inbox/1-report.pdf is a PDF (12 B); its text is not readable yet", pdf.error.c_str());
+  const ToolResult page = r.call("read_file", R"({"path":"notes/late.dat","offset":4096})");
+  TEST_ASSERT_FALSE(page.success);
+  TEST_ASSERT_EQUAL_STRING("notes/late.dat is not text (binary data, 5103 B)", page.error.c_str());
+  TEST_ASSERT_TRUE(page.output.find('\0') == std::string::npos);
+}
+
+// Lane E2-Z8 G95: engine 1's files.read tail, list totals, and edits of files up to 1 MB.
+void test_tail_totals_and_a_one_megabyte_edit() {
+  Rig rig;
+  seed(rig.io, "logs", "day.csv", "t,v\n1,a\n2,b\n3,c\n4,d\n");
+  const ToolResult t = rig.call("read_file", R"({"path":"logs/day.csv","tail":2})");
+  TEST_ASSERT_TRUE_MESSAGE(t.success, t.error.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(t.output.find("3,c\n4,d\n") != std::string::npos, t.output.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(t.output.find("2,b") == std::string::npos, t.output.c_str());
+  const ToolResult all = rig.call("read_file", R"({"path":"logs/day.csv","tail":50})");
+  TEST_ASSERT_TRUE(all.success && all.output.find("t,v\n1,a") != std::string::npos);
+  TEST_ASSERT_FALSE(rig.call("read_file", R"({"path":"logs/day.csv","tail":2,"offset":3})").success);
+  const ToolResult l = rig.call("list_files", "{}", kOwner);
+  TEST_ASSERT_TRUE_MESSAGE(l.output.find("more: 0; total 1 files, 20 B") != std::string::npos, l.output.c_str());
+  // E2-Z21 (G95): the owner sees the store's free space against its size (engine 1 showed the card's storage);
+  // a member sees only their own use against their limit.
+  uint64_t cap = 0;
+  TEST_ASSERT_TRUE(rig.io.locked([&] { cap = rig.io.index().limits().maxTotalBytes; }));
+  const std::string free = "; free " + std::to_string(cap - 20) + " of " + std::to_string(cap) + " B";
+  TEST_ASSERT_TRUE_MESSAGE(l.output.find(free) != std::string::npos, l.output.c_str());
+  const ToolResult m = rig.call("list_files", "{}", kMemberA);
+  TEST_ASSERT_TRUE_MESSAGE(m.success && m.output.find("; free ") == std::string::npos, m.output.c_str());
+  FileToolsConfig c;
+  TEST_ASSERT_EQUAL(1048576, (int)c.editMax);
+  Rig big;
+  seed(big.io, "notes", "big.md", std::string(900000, 'a') + "needle\n");
+  const ToolResult e = big.call("edit_file", R"({"path":"notes/big.md","old":"needle","new":"pin"})");
+  TEST_ASSERT_TRUE_MESSAGE(e.success, e.error.c_str());
+  TEST_ASSERT_TRUE(cardOf(big.io, "notes/big.md").size() == 900004);
+}
+
+// E2-Z17 (G95): edit_file's count replaces the first N matches, as engine 1's files.edit count did.
+void test_edit_file_count_replaces_the_first_n() {
+  Rig rig;
+  seed(rig.io, "notes", "c.md", "a\na\na\n");
+  const ToolResult r = rig.call("edit_file", R"({"path":"notes/c.md","old":"a","new":"b","count":2})");
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  TEST_ASSERT_EQUAL_STRING("b\nb\na\n", cardOf(rig.io, "notes/c.md").c_str());
+}
+
+// E2-Z36 item 5 (review wave 5, finding 9): the read of a missing file offers the write only where the caller may
+// write: a reserved read-only path (inbox/ the device writes, agents/ the jobs write) gets the plain "no file" line
+// for the owner and a member alike; a path the caller may write keeps the hint. The wording never depends on
+// whether another's file exists (a hidden file reads exactly like a missing one).
+static void test_z36_5_a_missing_file_offers_the_write_only_to_who_may_write_there() {
+  Rig rig;
+  TEST_ASSERT_EQUAL_STRING("no file inbox/x.md", rig.call("read_file", R"({"path":"inbox/x.md"})", kOwner).error.c_str());
+  TEST_ASSERT_EQUAL_STRING("no file agents/x.md", rig.call("read_file", R"({"path":"agents/x.md"})", kMemberA).error.c_str());
+  TEST_ASSERT_EQUAL_STRING("no file notes/x.md yet; a write to that path creates it",
+                           rig.call("read_file", R"({"path":"notes/x.md"})", kMemberA).error.c_str());
+  TEST_ASSERT_EQUAL_STRING("no file notes/x.md yet; a write to that path creates it",
+                           rig.call("read_file", R"({"path":"notes/x.md"})", kOwner).error.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_a_binary_read_is_one_line_with_kind_and_size);
+  RUN_TEST(test_tail_totals_and_a_one_megabyte_edit);
+  RUN_TEST(test_edit_file_count_replaces_the_first_n);
   RUN_TEST(test_following_next_offset_rebuilds_every_file_at_every_budget);
   RUN_TEST(test_page_cut_rule);
   RUN_TEST(test_read_states_size_lines_and_sha8);
@@ -1310,6 +1473,7 @@ int main() {
   RUN_TEST(test_quotas_and_room_hold_for_every_write);
   RUN_TEST(test_a_write_to_a_reserved_path_names_its_owner);
   RUN_TEST(test_skills_read_the_approved_version);
+  RUN_TEST(test_e2z32_a_skills_named_file_that_does_not_exist_yet_is_created_at_its_path);
   RUN_TEST(test_every_hold_is_short_at_the_caps);
   RUN_TEST(test_the_hold_model_catches_the_old_whole_file_save);
   RUN_TEST(test_a_card_fault_at_every_step_leaves_old_or_new);
@@ -1319,5 +1483,8 @@ int main() {
   RUN_TEST(test_append_file_states_the_fence_and_identical_lines);
   RUN_TEST(test_a_refused_allocation_in_a_filtered_read_or_a_line_edit_changes_nothing);
   RUN_TEST(test_shared_fixtures_match_the_golden_transcript);
+  RUN_TEST(test_a_stub_line_is_refused_as_content_and_the_refusal_names_the_real_text);
+  RUN_TEST(test_delete_file_removes_only_the_callers_own_file);
+  RUN_TEST(test_z36_5_a_missing_file_offers_the_write_only_to_who_may_write_there);
   return UNITY_END();
 }

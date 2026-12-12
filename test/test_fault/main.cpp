@@ -4,6 +4,8 @@
 // covered in test_orch_vector; here we pin the registry mechanics themselves.
 #include <unity.h>
 
+#include <algorithm>
+
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -102,7 +104,9 @@ static void test_every_console_fault_verb_is_ended_by_fault_clear() {
   TEST_ASSERT_TRUE(clear.find("nimbus::fault::clearAll()") != std::string::npos);
   struct Released { const char* verb; const char* release; };
   static const Released kSelfHeld[] = {{"sram_ballast", "faultSramBallast(0)"},
-                                       {"scratch_fail", "s_h.scratchFail(false)"}};
+                                       {"scratch_fail", "s_h.scratchFail(false)"},
+                                       {"sd wedge", "nimbus::cardrec::setWedge(false, false, 0)"},
+                                       {"sd on boot", "setSdHeldAtBoot(false)"}};
   std::vector<std::string> verbs;
   const std::string open = "rest.startsWith(\"";
   for (size_t i = block.find(open); i != std::string::npos; i = block.find(open, i + 1)) {
@@ -110,6 +114,10 @@ static void test_every_console_fault_verb_is_ended_by_fault_clear() {
     verbs.push_back(block.substr(a, block.find('"', a) - a));
   }
   TEST_ASSERT_TRUE(verbs.size() >= 2);
+  // E2-Z63: the card held from boot is a console verb (test images): FAULT clear ends it, FAULT sd off too.
+  TEST_ASSERT_TRUE_MESSAGE(std::find(verbs.begin(), verbs.end(), "sd on boot") != verbs.end(), "FAULT sd on boot");
+  const std::string sdOff = sliceBetween(block, "if (c == nimbus::fault::SD) {", "agent::memory::applyConfig();");
+  TEST_ASSERT_TRUE_MESSAGE(sdOff.find("if (!on) setSdHeldAtBoot(false);") != std::string::npos, "FAULT sd off");
   for (const std::string& v : verbs) {
     Cap c = SD;
     bool ended = parse(v.c_str(), c);

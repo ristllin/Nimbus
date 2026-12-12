@@ -43,6 +43,9 @@ SWITCH_MODEL = "mock-rbac-switch"  # the scripted head turn: one orch_model acti
 REFUSED = "orch_model(refused)"
 TURN_WAIT_S = 90.0
 ROUTINE_WAIT_S = 240.0  # a one-shot routine is due 120 s out; the loop tick adds a little
+# Lane E2-Z67c: the three turn legs script engine 1's orch_model device action in the orch_turn answer, which engine
+# 2 never reads (its device change is the device_control tool); their engine-2 form is test_l81_owner_only_e2.py.
+E2_FORM = "the mock scripts engine 1's orch_turn device action; engine 2's form is test_l81_owner_only_e2.py"
 
 
 def _tenant(be, chat: str, role: str) -> None:
@@ -142,9 +145,13 @@ def _inject(be, chat: str, text: str, timeout_s: float = 90.0) -> None:
         "ok": True,
         "result": [
             {
-                "update_id": 81000 + int(time.time()) % 1000,
+                # Lane E2-Z67c: a new update id each time, counting up as Telegram's do. Engine 2 answers an update
+                # id once (src/agent/orchestrator_plain.cpp RB-TG1: "message to <chat> already taken before the
+                # restart: not answered again"); 81000 + seconds % 1000 repeated within the day and left a later
+                # run's message from the same chat unanswered.
+                "update_id": int(time.time() * 1000) % 2_000_000_000,
                 "message": {
-                    "message_id": 1,
+                    "message_id": int(time.time() * 1000) % 2_000_000_000,
                     "date": int(time.time()),
                     "chat": {"id": int(chat), "type": "private"},
                     "from": {"id": int(chat), "first_name": "L81"},
@@ -165,6 +172,7 @@ def _inject(be, chat: str, text: str, timeout_s: float = 90.0) -> None:
     assert "injected=1" in out or "text=1" in out, f"the message was not injected: {out}"
 
 
+@pytest.mark.engine1_only(E2_FORM)
 @pytest.mark.parametrize("chat", [MEMBER_CHAT, GUEST_CHAT], ids=["member", "guest"])
 def test_a_member_or_guest_cannot_move_the_main_model(rbac_head, chat):
     be, _target, _model = rbac_head
@@ -181,6 +189,11 @@ def test_a_member_or_guest_cannot_move_the_main_model(rbac_head, chat):
     assert be.orch().get("orchHost") == "custom", "a member moved the owner's main model"
 
 
+# Lane E2-Z67b item 4: its own bound. In run A this leg held its part past the part's bound and the fixture's
+# teardown never ran (the head left on the mock, two synthetic tenants left). The routine's wait (240 s) and the
+# log wait (90 s) are 330 s; 420 s leaves room for the fixture's calls.
+@pytest.mark.engine1_only(E2_FORM)
+@pytest.mark.leg_bound(420)
 def test_a_routine_cannot_move_the_main_model(rbac_head):
     be, _target, _model = rbac_head
     be.wait_idle()
@@ -213,6 +226,7 @@ def test_a_routine_cannot_move_the_main_model(rbac_head):
                 be.net.post("/api/loops", {"action": "delete", "id": lp.get("id", "")}, ip=be.ip, timeout=10.0)
 
 
+@pytest.mark.engine1_only(E2_FORM)
 def test_the_owner_moves_the_main_model(rbac_head):
     be, target, model = rbac_head
     be.wait_idle()
@@ -233,6 +247,11 @@ def test_the_owner_moves_the_main_model(rbac_head):
     assert be.orch().get("orchHost") == target
 
 
+@pytest.mark.engine1_only(
+    "engine 1's owner-only tools (memory.config, session.terminate) are not on engine 2 (unknown tool), and its "
+    "device_control runs only inside the device's own turns, not through /api/test/astool or /mcp; the caller rule "
+    "is read through turns in test_l81_owner_only_e2.py"
+)
 def test_owner_only_tools_by_caller(rbac_head):
     """The dispatch seam on hardware: a member and the LAN endpoint are refused the
     owner-only tools, the owner's chat reaches the same handlers."""

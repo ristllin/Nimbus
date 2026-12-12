@@ -1,0 +1,141 @@
+recorded: suite E2-S-PROV tools/harness-lab r10 (15-S5-cap64), read 2026-11-30
+status: 200
+expect: stop=cut complete=false calls=0
+{
+  "access_programs": null,
+  "background": false,
+  "billing": {
+    "payer": "developer"
+  },
+  "completed_at": null,
+  "created_at": 1796074746,
+  "error": null,
+  "frequency_penalty": 0.0,
+  "id": "resp_scrubbed",
+  "image": {
+    "context_compression": "disabled"
+  },
+  "incomplete_details": {
+    "reason": "max_output_tokens"
+  },
+  "input_transformations": [],
+  "instructions": "You are a test assistant for the route goldens. Answer briefly.\n\nA reply never starts with the time a message was sent.",
+  "max_output_tokens": 64,
+  "max_tool_calls": null,
+  "model": "gpt-5.6-luna",
+  "moderation": null,
+  "object": "response",
+  "output": [
+    {
+      "content": [],
+      "encrypted_content": "gAAAAABrDez7jf-ym9ORXuuAoCcr9ev7wNUsF368BfWHoemSuhgrydaem0V98jP-rH5vf5FhUtdtAjHT46hlS1raWoSj55B4JF0tkQw2xXJ8OKRxKqafXZYm85vvemf_CTr7NfZpofgG19NM7nED2nmJEiUUOXvwbMZf6JzFxkr84xyjEkSTbgddUhf-2I5qoyR1oeIAs85IVYv6MbeFqBO33vmbrTePIBITm831i_SpfoE99rPEcGpgAUcD414T9uWy5WNuoTKSce-Mz_QjOEdTqhMWZDGENaZI4l4Rpmtl8i_fwv7sEMC85P8nFX-eunumy-eeEA4b9Trx-tQ2wU9abrRtyCzs2k-6OSUqAaebr8wlWkmdrWGzYgXu8Laky8my0HB665U5MEhoKwOXgURScusI1fzsfiXlyPCl9ECILZt7gGCXVp_mKR3tNP8bOaLYIc3zinZ-cw6nXzDcQessNj7bZTzWq_AJ2k0in7km-XH-WZL5vX3KIiFet0q13ukPj8Q5Vyc2txBPhDplnx3yj0KH_1V-drmdYKRKzJsBivsNaua2WGNEwCOOBxgA4tnFfA97Z1tP8B0VvUkalKNW3E8xKxYWgvYETr6vy85db6xUtI6G-x5aI2xfRUVK_nXwMkatxjRHubLJZIr3Eu-005GHcYbGmBZiaU9YrT6Q_yqOFzn42tyBLEvK5S13CIBjgQkmz3ed1lR5XrXinTea_Le40z3R_FGGmtikU8XvmyQJOOc2xtDLM_9Rrlq5QxXxbWhTts22FhpjJm-_aBirNQzHQ-ccAHBx6DjKoHAi3yFFdkuTGbZpnInj3BadK6_XLaZgLNQy6GtucnGDaBxDSxxnDl7qDyEFl8gdlfdpMG2O5z0-d8k9PjIBZoPxXSIQhvX0znHnQVEngoCNGJm69sbXSy-lofox224hspmMIjJSbV2bbCmFC3nd0vK4LB0wXnOvjUkMVbBfkrwXfVRo6DiUBhLPrHpMvRtOWKbQxqlyoJdhKt4rtwSeXRenGxmHQAPogNgcSIeNqpOly3WUIozRlhzSEtDXMyWRDYkQUOpShX81tOmf2uAtpSdg8guUqZwJTmNbYS-sUmrNfThQUU4Zen9Uew6XS3YFXQLJIJhGOGTwTch1Ue4UkuatCBhPMg4wXDIC99VGztcM_3uE7zTd1FdSVwcnWl3TbRWNcVLjj_FzoOd01nOrrIjMQsKYAcsMe7DLf9ardmWXdU3mchdpCD7D6ZolyaiExxH6ikeE4IpTaeUlDKcjR58f9lBcT8ZpCaQayfzfECdASxWfYu1iz5zio5dMVGDyrgsOneygUmOXARR2xQMjk05uqpWGIA887wxWTrJtxACJWs53_ajyWad0DvGiRhQnLmQl3Mu7N8fQdSL5gLP1end7MOxxOufnqRicZG5AvzWegwKIJE1-mDktZ48sZexfU6ykvsBAcGeBE3UeksyWk21ZJHMmE4zra1v-Onq2hNbCUtG320NM20ZPZBtyAkpGt9g_sRDVJvooFLMbAaMEeoidXARPLHmVYaX8Fwwal26kAlQ0DdCiZKxwTaUHndqqxPe7b7oCumHOGEfzOyjQ-j4sT9kA7a7Zba1Bva9ZPmElHqzO-HHAlbZYmlKYnvdN1nXChFCAuJVXa1eTMC7zWtYs_If9Sy2ssoGytQDPsph1kOdj7Jj7WKbPhZmbInHryzM4iBvMrrWAOB0A8-pj-g40un8psbZ-Qk_En3rrh9Qxz0Bjas_khJ-UkL4WHw_P44hbP8RLXDRK3Y3pbyzAOMG7Mrc8g77xNaPPIQxUqmgNZZ6FjOEJnKEFhvJeieoXnhEtagGa8Qn3-5X0KkqSA88AAO87e1hsjKqa6C5mhz8GukJ3l5Wd4tStFguAqOxqp3hEQ1Soey0ReSk6lzXHR3HaHf1pt1h9zdm4SBbhHRJqrT79UAJ5BLBWC6RcPRt-m_K9OSP3_DBV8HMUdjlCi_15p6N_YqUgB0HpJ3OrM1ip4xWaobwTn1gIK03l7puq0veRzwgzU_zIhWD9AzqKYKR2wz4joRcHrJ_cEOHMOFdjFZlFHuDcIpyG4QyMzZhDrqZKZEi4u7KQjU67J7vEFqfW4-ScI9p4psnAyXOLhUnAlQ6GcBJb2rU0DPozQjgXd1fMhMxBiWwdMy-2Q6NL92IpxTDV1CfyoKXz56HjuA39jq5k1jZZTU-fAAErhOy2Ppx5XpFGqMIe3gqzWvtOXrV_TesiScqRW2XCa2xJAlTRPeNnsArvzmoZDNRyuPIQywp6ukGyLUruT9g5tfSJxO9ea2_vSl5qLK4yUhBe-ka-m3tNOcKuY7R6IDlCs0Sl8lNHNPFm_GSAADHCiPCarAC59jPaRTjzyNy3zXNx4nQdlb35VxtcZ0eUhWHDS9IvAsTn8wNqSKBQWz7j7qpzWE1Ly_nIxcs4sv2_rRUKj2hE2rMRRfzgOy7rpv9f2POjZ4cF8FCH4jcu4juGArFd8vxS2Qnx9IOcxAa_GuuYqOKryXyEqLvc4_0vfrAPY2KiPDNJrnE90B3hjeEO6q20TsaQMb3crQodeEnFuwP1F7JTPiazeHohtRUNMFtlQySdzRfYTjGPg1Y6Uy391tzvWAVc05l10AE6rNAITHDDmQLUPiRMMEP4VRmCQ6sBT96Jp3WdJbXoim4NjmF9L7L8u80nYRG3hI4pQgullPfiEv-I6IpW7ulVEF8sWJ4gTHOH0dTdWIrh-L1hy46EqQlCrHRsxwaIu4oL5dZ4SyGHQA5h9gKTreon-pGwOl_GWJOG1v2VFznXTAEUq7n9zIxHDIU8kqbp0ZGknb6BMPtsTL4P7m6LnjAmmeMr0g==",
+      "id": "rs_scrubbed",
+      "summary": [],
+      "type": "reasoning"
+    }
+  ],
+  "parallel_tool_calls": true,
+  "presence_penalty": 0.0,
+  "previous_response_id": null,
+  "prompt_cache_key": "nb-8fefae20ef9b4bcb",
+  "prompt_cache_options": {
+    "mode": "implicit",
+    "ttl": "30m"
+  },
+  "prompt_cache_retention": "24h",
+  "reasoning": {
+    "context": "all_turns",
+    "effort": "medium",
+    "mode": "standard",
+    "summary": null
+  },
+  "safety_identifier": null,
+  "service_tier": "default",
+  "status": "incomplete",
+  "store": false,
+  "temperature": 1.0,
+  "text": {
+    "format": {
+      "type": "text"
+    },
+    "verbosity": "medium"
+  },
+  "tool_choice": "auto",
+  "tool_usage": {
+    "image_gen": {
+      "input_tokens": 0,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "total_tokens": 0
+    },
+    "web_search": {
+      "num_requests": 0
+    }
+  },
+  "tools": [
+    {
+      "description": "Read one note by its path.",
+      "name": "read_note",
+      "output_schema": null,
+      "parameters": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "strict": false,
+      "type": "function"
+    },
+    {
+      "description": "Show an earlier result or photo again by its id.",
+      "name": "view",
+      "output_schema": null,
+      "parameters": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "strict": false,
+      "type": "function"
+    }
+  ],
+  "top_logprobs": 0,
+  "top_p": 0.98,
+  "truncation": "disabled",
+  "usage": {
+    "input_tokens": 150,
+    "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+        "ttl_12h_tokens": 0,
+        "ttl_30m_tokens": 0
+      },
+      "cached_tokens": 0
+    },
+    "output_tokens": 64,
+    "output_tokens_details": {
+      "reasoning_tokens": 64
+    },
+    "total_tokens": 214
+  },
+  "user": null,
+  "metadata": {}
+}

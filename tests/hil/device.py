@@ -305,7 +305,10 @@ class _BootScan:
     # fresh cycle, not the continuation of a loop that never got off the ground).
     _APP_PROGRESS = ("orch:", "[agent]", "READY", "NSN ready", "PROVISION READY", "PONG")
 
-    def __init__(self) -> None:
+    def __init__(self, crash_expected: bool = False) -> None:
+        # Lane E2-Z67: a scan after a DELIBERATE crash (HANG, PANIC) on a console handle that survives the restart
+        # sees the crash's own panic lines before the reset marker: those are the cause, not a boot panic.
+        self.crash_expected = crash_expected
         self.rst_since_progress = 0
         # A reset marker (rst:) is the boot stream's own proof that the chip
         # actually restarted this cycle - the honest oracle _confirm_boot reads
@@ -316,6 +319,8 @@ class _BootScan:
         """Classify one line: ``("ready", mode, ip)`` / ``("legacy", None, None)``
         / ``"panic"`` / ``"loop"`` / ``"progress"``."""
         if any(marker in line for marker in PANIC_MARKERS) and not CRASH_REPORT_RE.search(line):
+            if self.crash_expected and not self.saw_reset:
+                return "progress"
             return "panic"
         if line.startswith("rst:"):
             self.saw_reset = True
@@ -398,6 +403,14 @@ class Device:
         """Pick the serial node. Prefer the pinned --port if present; else the
         sole match. Ambiguous multi-match without a pin -> LOUD error (never
         guess silently)."""
+        # Lane E2-Z60: a port name is never an identity; with the board's MAC known the node is found by it every
+        # time (it can come back under another name after a restart).
+        mac = os.environ.get("NIMBUS_HIL_TARGET_SERIAL") or os.environ.get("NIMBUS_BENCH_MAC")
+        if mac:
+            found = port_guard.port_for_mac(mac, "HIL harness")
+            if not found:
+                raise DeviceLostError(f"no serial node with the board's MAC {mac} (yet)")
+            return found
         ports = self._glob_ports()
         if self._pinned_port:
             if self._pinned_port in ports or os.path.exists(self._pinned_port):
@@ -441,14 +454,14 @@ class Device:
 
     @staticmethod
     def _open_quiet(port: str, baud: int):
-        """Open the port WITHOUT asserting DTR/RTS.
+        """Open the port without a reset (DTR held while RTS drops, then DTR dropped).
 
         pySerial's default open asserts both control lines; on the S3's native
         USB-serial-JTAG that strobes the chip's reset circuitry - sometimes a
         spurious reboot, sometimes a WEDGED USB peripheral that only a physical
         replug recovers (this was the root cause behind the 'orchestrator hard
         hang' brick and every zombie-port episode; observed live 2026-07-02).
-        Clearing dtr/rts BEFORE open makes attach a pure listen.
+        The order of the lines matters (lane E2-Z60): see the comment below.
 
         A forbidden board is refused here, before any open (tools/bench_guard.py), and that
         refusal is never retried. A port with no serial string reads as lost: the callers' reopen
@@ -461,9 +474,14 @@ class Device:
         ser.port = port
         ser.baudrate = baud
         ser.timeout = 0.2
-        ser.dtr = False
+        # Lane E2-Z60 (board session thirteen, measured on the Nimbus Classic): pyserial applies DTR, then RTS,
+        # after the OS has raised both at open. Clearing both made the moment (DTR low, RTS high), which the
+        # USB-serial-JTAG takes as a chip reset (rst:0x15 USB_UART_CHIP_RESET): every console open was a reset.
+        # Keep DTR high while RTS drops, then drop DTR: no reset.
+        ser.dtr = True
         ser.rts = False
         ser.open()
+        ser.dtr = False
         return ser
 
     def open(self) -> "Device":
@@ -574,6 +592,25 @@ class Device:
         # well under a second, so a "boot noise" drain here would EAT the beacon
         # before wait_ready() runs (observed live: every post-reset wait_ready
         # timed out while the beacon sat in the drained bytes).
+        return self._follow_restart()
+
+    def _follow_restart(self) -> "Device":
+        """Lane E2-Z60: keep the open handle across the board's restart. On the Nimbus Classic the same handle
+        carries the next boot's lines (the reset marker first, board session thirteen); closing it and opening
+        again lost that marker, so reboot_and_confirm read "uptime 4429s -> None" and the session went LAN-only.
+        Only a handle that errors is reopened (by MAC, reopen_after_reenumerate)."""
+        try:
+            line = self._readline(time.time() + 3.0)
+        except (OSError, IOError):
+            return self.reopen_after_reenumerate(drain_boot=False)
+        if line is not None:
+            self._pushback.append(line)
+            return self
+        try:
+            if self._link_alive(2.5):  # silent so far: a PING proves the handle (its lines are pushed back)
+                return self
+        except (OSError, IOError):
+            pass
         return self.reopen_after_reenumerate(drain_boot=False)
 
     def reopen_after_reenumerate(self, drain_boot: bool = True) -> "Device":
@@ -759,22 +796,29 @@ class Device:
         a following wait_ready()/expect() still sees it. False on timeout: the
         caller's first command then fails loudly, exactly as before."""
         deadline = time.time() + timeout
-        while time.time() < deadline:
-            try:
-                self.send("PING")
-            except (OSError, IOError):
-                return False
-            # Our own probe's replies (either console) are consumed; anything
-            # else (boot stream) is replayed for whoever reads the stream next.
-            line = self._readline(time.time() + 2.0)
-            while line is not None:
-                if "PONG" in line:
-                    if "boot console" not in line:
-                        return True  # the full console answered
-                else:
-                    self._pushback.append(line)
-                line = self._readline(time.time() + 0.5)
-        return False
+        # Lane E2-Z34 (board eleven): a stray line pushed back at once was read again at once from
+        # the pushback queue, for ever. Skipped lines wait here and go back in order at the end;
+        # every read is bounded by the deadline.
+        kept = []
+        try:
+            while time.time() < deadline:
+                try:
+                    self.send("PING")
+                except (OSError, IOError):
+                    return False
+                # Our own probe's replies (either console) are consumed; anything
+                # else (boot stream) is replayed for whoever reads the stream next.
+                line = self._readline(min(deadline, time.time() + 2.0))
+                while line is not None:
+                    if "PONG" in line:
+                        if "boot console" not in line:
+                            return True  # the full console answered
+                    else:
+                        kept.append(line)
+                    line = self._readline(min(deadline, time.time() + 0.5))
+            return False
+        finally:
+            self._pushback.extend(kept)
 
     def status(self, timeout: float = 3.0) -> "re.Match[str]":
         """``STATUS`` -> parsed ``STATUS mode=.. wifi=.. ip=.. rssi=.. heap=..
@@ -1016,7 +1060,7 @@ class Device:
         return len(seen) == 3 and all(v == "OK" for v in seen.values())
 
     # -- boot capture + beacon ----------------------------------------------
-    def wait_ready(self, timeout: float = 20.0, max_total: "Optional[float]" = None):
+    def wait_ready(self, timeout: float = 20.0, max_total: "Optional[float]" = None, crash_expected: bool = False):
         """Read the boot stream after a reset; FAIL on a panic or reboot loop,
         SUCCEED on the ``READY mode=<n> ip=<..>`` beacon (or the older
         ``NSN ready`` / ``PROVISION READY`` markers). Returns (mode, ip) - mode is
@@ -1032,10 +1076,12 @@ class Device:
         loop cannot hang the suite.
 
         Reboot-loop detector: see _BootScan (>= 2 ``rst:`` with no app progress)."""
-        r = self._scan_boot(timeout, max_total)
+        r = self._scan_boot(timeout, max_total, crash_expected=crash_expected)
         return r.mode, r.ip
 
-    def _scan_boot(self, timeout: float = 20.0, max_total: "Optional[float]" = None) -> "_BootResult":
+    def _scan_boot(
+        self, timeout: float = 20.0, max_total: "Optional[float]" = None, crash_expected: bool = False
+    ) -> "_BootResult":
         """The boot-stream reader behind wait_ready, but REPORTING what the stream
         showed (a _BootResult) rather than only (mode, ip). Same failure contract:
         BootError on a panic / reboot loop, ExpectTimeout on a silent board. It
@@ -1045,7 +1091,7 @@ class Device:
         if max_total is None:
             max_total = max(timeout * 6, 120.0)
         hard_deadline = time.time() + max_total
-        scan = _BootScan()
+        scan = _BootScan(crash_expected=crash_expected)
         reset_at: Optional[float] = None
         while True:
             line = self._readline(min(time.time() + timeout, hard_deadline))
@@ -1092,7 +1138,7 @@ class Device:
         reflash tests). Reopens across the re-enumeration first, then waits READY."""
         # A watchdog reset re-enumerates the CDC endpoint just like a manual reset.
         self.reopen_after_reenumerate()
-        return self.wait_ready(timeout=timeout)
+        return self.wait_ready(timeout=timeout, crash_expected=True)
 
     # -- confirmed reboot (native USB-CDC) ----------------------------------
     def _uptime_or_none(self, timeout: float = 4.0) -> "Optional[int]":

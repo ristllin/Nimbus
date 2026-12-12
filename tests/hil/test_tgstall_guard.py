@@ -35,6 +35,10 @@ from test_l39_crash_forensics import (
 
 GUARD_LIMIT_S = 300
 GUARD_SLACK_S = 30  # the guard checks once a second; the beat before the stall is the loop top
+# Lane E2-Z67b item 4: each leg's own bound. Run A's [block] leg held its part past the part's ten-minute bound,
+# so the part's teardowns never ran. A leg is the guard (300 s), the crash reboot it waits for (up to 120 s more),
+# the report over the LAN and the status line: 540 s leaves a minute and a half of margin over that sum.
+LEG_BOUND_S = 540
 STALL_WHY_RE = re.compile(
     r"^poll watchdog: tg_poll silent (?P<silent>\d+) s after (?P<step>[^,]+), "
     r"(?P<judge>on the CPU (?P<on>\d+)/(?P<n>\d+) \((?P<kind>a spin|waiting)\)|the task is gone)"
@@ -83,7 +87,13 @@ def _tgstall_status(device) -> str:
 
 @pytest.mark.hil
 @pytest.mark.net
-@pytest.mark.parametrize("kind", ("spin", "block"))
+@pytest.mark.parametrize(
+    "kind",
+    (
+        pytest.param("spin", marks=pytest.mark.leg_bound(LEG_BOUND_S)),
+        pytest.param("block", marks=pytest.mark.leg_bound(LEG_BOUND_S)),
+    ),
+)
 def test_silent_poll_task_restarts_and_says_why(device, net, kind):
     _require_tgstall_verb(device)
     ip = _lan_ip(None)

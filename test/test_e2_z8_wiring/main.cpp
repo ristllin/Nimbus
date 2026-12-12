@@ -1,0 +1,390 @@
+// test_e2_z8_wiring - lane E2-Z8 (CUM-1012, ruling 130): the device halves of the engine-2 parity gaps.
+// The library halves are tested in their own suites (test_plain_chat_binding test_z6_*, and the rest); the
+// device seam (src/agent/*.cpp, src/net/*.cpp) links Arduino and cannot run here, so each wiring is pinned in
+// its source: a pin missing means the device does not pass that dep, and the gap is open again.
+#include <unity.h>
+
+#include <cstdio>
+#include <string>
+
+#include "nimbus/harness/conversation.h"
+#include "nimbus/orch/tx/old_engine.h"
+#include "nimbus/orch/e2_settings_rows.h"
+#include "nimbus/orch/tool_registry.h"
+#include "nimbus/harness/plain/texts.h"
+#include <ArduinoJson.h>
+
+namespace {
+
+std::string readFile(const char* path) {
+  std::string text;
+  FILE* fp = std::fopen(path, "rb");
+  if (!fp) return text;
+  char buf[4096];
+  for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) text.append(buf, n);
+  std::fclose(fp);
+  return text;
+}
+
+bool has(const std::string& src, const char* pin) { return src.find(pin) != std::string::npos; }
+
+void pins(const char* path, std::initializer_list<const char*> list) {
+  const std::string src = readFile(path);
+  TEST_ASSERT_FALSE_MESSAGE(src.empty(), path);
+  for (const char* p : list) TEST_ASSERT_TRUE_MESSAGE(has(src, p), p);
+}
+
+constexpr const char* kSeam = "src/agent/orchestrator_plain.cpp";
+
+}  // namespace
+
+// G04: the owner's open questions ride his turns, the raise-once check runs after each, openq.edit is bound.
+void test_g04_open_questions_are_wired_on_the_device() {
+  pins(kSeam, {"d.openQuestions = [] { return prefs::openQBlockForRole(true); };",
+               "d.observeOpenQ = [](const std::string& o, const std::string& r) {"});
+  pins("src/agent/tools_plain.cpp", {"plain::bindOpenQ(reg, prefs::openQContext());"});
+}
+
+// G05: the owner's directive (Assistant > Directive) reaches each engine-2 request.
+void test_g05_the_directive_is_wired_on_the_device() {
+  pins(kSeam, {"d.directive = [] { return std::string(store::sysPrompt().c_str()); };"});
+}
+
+// G12: engine 2's own settings are stored (tx::kNvs*), shown and taken on the web page, read each turn; the
+// controls engine 2 does not read are on the inert list with their replacement.
+void test_g12_the_engine2_settings_are_stored_shown_and_read() {
+  pins(kSeam, {"d.e2Settings = [] { return store::e2Settings(); };"});
+  pins("src/agent/store.cpp", {"solide::memory::getInt(tx::kNvsMaxRounds, 0)", "return tx::clampSettings(s);",
+                               "if (field == tx::kSettingHardTimeS) return putInt(tx::kNvsHardTimeS"});
+  pins("src/net/webui.cpp", {"add(\"orchLoop\",", "add(\"loopDeadline\",", "add(\"compactKB\",",
+                             // E2-Z16: the rows come from the helper nimbusd shares (orch/e2_settings_rows.h)
+                             "nimbus::orch::e2SettingRows(d[\"e2\"].to<JsonArray>(), e);",
+                             "agent::store::setE2Setting(n, (int32_t)v.toInt())"});
+  pins("lib/core/include/nimbus/orch/e2_settings_rows.h", {"ArduinoJson::JsonArray a = rows.add<ArduinoJson::JsonArray>();",
+                                                           "row(tx::kSettingHardTimeS,"});
+  pins("include/web/ui_js.h", {"if(d.e2)d.e2.forEach(r=>set(r[0],r[4]));", "document.querySelectorAll('[data-e2]')"});
+  // E2-Z17 (G12): the rows the page draws, as the shared helper builds them: each field the name applyOrchField
+  // takes, its bounds and the stored (clamped) value.
+  namespace tx = nimbus::orch::tx;
+  tx::EngineSettings set;
+  set.recentTokens = 12000;
+  set.maxRounds = 40;
+  ArduinoJson::JsonDocument d;
+  nimbus::orch::e2SettingRows(d["e2"].to<ArduinoJson::JsonArray>(), tx::clampSettings(set));
+  ArduinoJson::JsonArrayConst rows = d["e2"].as<ArduinoJson::JsonArrayConst>();
+  TEST_ASSERT_EQUAL(4, (int)rows.size());
+  TEST_ASSERT_EQUAL_STRING(tx::kSettingRecentTokens, rows[0][0].as<const char*>());
+  TEST_ASSERT_EQUAL(12000, rows[0][4].as<int>());
+  TEST_ASSERT_EQUAL_STRING(tx::kSettingMaxRounds, rows[2][0].as<const char*>());
+  TEST_ASSERT_EQUAL((int)tx::kMaxRoundsMin, rows[2][2].as<int>());
+  TEST_ASSERT_EQUAL(40, rows[2][4].as<int>());
+  TEST_ASSERT_EQUAL((int)tx::kHardTimeDefaultS, rows[3][4].as<int>());
+}
+
+// G35: the truth check's probe (Anthropic heads with a key) and its state file reach every engine-2 chat.
+void test_g35_the_truth_check_has_its_probe_and_state() {
+  pins(kSeam, {"d.truthProbe = truthdev::plainProbe(provider);", "d.truthState = truthdev::plainState();",
+               "d.truthSave = truthdev::savePlainState;"});
+  pins("src/agent/truth_device.cpp", {"if (!truth::probeWire(headProvider.c_str())) return truth::ProbeFn();",
+                                      "if (probeMaySend()) return send(r);"});
+}
+
+// G61: with no card fitted at boot the conversation, its /clear number and search use the flash tier,
+// and the person is told (the tier's own rules: test_tx_card_files test_the_flash_tier_*).
+void test_g61_no_card_runs_the_conversation_on_the_flash_tier() {
+  pins(kSeam, {"return txdev::flashThisBoot() ? txdev::flashTxFiles() : txdev::cardTxFiles();",
+               "d.files = &txFiles();", "d.noCard = noTier;", "plain::readGeneration(txFiles(), chatId.c_str(), g)",
+               "tellFlashTier(chatId);   // G61"});
+  pins("src/agent/tx_store_device.cpp", {"kFlashTxCap = 384 * 1024", "f->setSegmentRoll(kFlashTxRoll);"});
+  pins("src/agent/history_tools_device.cpp", {"d.files = txdev::flashThisBoot() ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
+}
+
+// G58, G59: the owner's history profile reaches the binding, and a changed zone, day start, round limit,
+// ceiling or profile rebuilds the resident binding before the next turn (the mapping: test_tx_budget).
+void test_g58_g59_the_profile_and_live_settings_reach_the_binding() {
+  pins(kSeam, {"cfg.profile = ownerProfile();", "settingsSame(c);",
+               "c.timeZone == store::deviceTz().c_str() && c.dayStartMin == store::dayStartMin()",
+               "c.storedRounds == store::orchLoopRounds() && c.monthlyCeilingMicro == spend::ceilingInForceMicro()"});
+}
+
+// G74: /clear writes engine 1's boundary row (ev:clear, tagged e2) once the new conversation number is stored.
+void test_g74_clear_writes_the_boundary_row() {
+  const std::string src = readFile(kSeam);
+  const size_t gen = src.find("if (!advanceGeneration(chatId)) {");
+  const size_t row = src.find("String(kClearRowTags));");
+  TEST_ASSERT_TRUE(has(src, (std::string("kClearRowText = \"") + agent::kClearBoundaryText + "\";").c_str()));
+  TEST_ASSERT_TRUE(has(src, (std::string("kClearRowTags = \"") + agent::kClearBoundaryTag + ",e2\";").c_str()));
+  TEST_ASSERT_TRUE(gen != std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(row != std::string::npos, "no boundary row");
+  TEST_ASSERT_TRUE(row > gen);
+  // The row as engine 2's history import and search read it: its own (never imported), and a boundary.
+  nimbus::orch::EpisodicMessage m;
+  m.id = "m00000010";
+  m.role = "system";
+  m.text = agent::kClearBoundaryText;
+  m.tags = std::string(agent::kClearBoundaryTag) + ",e2";
+  const nimbus::orch::tx::DayRow r = nimbus::orch::tx::dayRowOf(m);
+  TEST_ASSERT_TRUE(r.ours);
+  TEST_ASSERT_FALSE(r.clearBoundary);   // E2-Z15 item 3: engine 2's row does not hide the earlier engine's rows
+  m.tags = agent::kClearBoundaryTag;     // the earlier engine's own /clear row still does
+  TEST_ASSERT_TRUE(nimbus::orch::tx::dayRowOf(m).clearBoundary);
+  TEST_ASSERT_TRUE(r.role == nimbus::orch::tx::RowRole::Other);
+}
+
+// G100: /compact says it started before the summary runs (the summary's line comes after it).
+void test_g100_compact_acknowledges_first() {
+  // E2-Z17 (G100): /compact stages the summary (the command says it started and returns), the next pump pass runs
+  // it; nothing calls compactNow from the command path.
+  const std::string cmd = readFile("src/agent/commands_plain.cpp");
+  TEST_ASSERT_TRUE(cmd.find("\"Compacting this conversation now.\"") == std::string::npos);
+  const std::string src = readFile(kSeam);
+  const size_t c = src.find("bool compactChat(const String& chatId) {   // /compact");
+  const size_t d = src.find("void drainStagedCompact() {");
+  TEST_ASSERT_TRUE(c != std::string::npos && d != std::string::npos);
+  const std::string body = src.substr(c, d - c);
+  TEST_ASSERT_TRUE(has(body, "s_compactStaged.stage(chatId.c_str());"));   // E2-Z24: a queue, one per chat
+  TEST_ASSERT_TRUE(has(body, "(void)sayInstead(chatId, kCompactStartedLine);"));
+  TEST_ASSERT_FALSE(has(body, "compactNow"));
+  pins(kSeam, {"drainStagedCompact();   // E2-Z17 G100", "(void)compactChatWith(chat, true);"});
+}
+
+// G86: engine 1's head-switch guard reaches engine 2's device_control (the guard itself: test_harness_apply),
+// and an accepted switch carries the fitness note.
+void test_g86_the_head_switch_guard_and_the_fit_note() {
+  pins("src/agent/tools_plain_device.cpp", {"d.headHost = [] { return std::string(store::resolvedOrchHost().c_str()); };",
+                                            "nimbus::orch::parkPause(p, nimbus::orch::PaidSeam::Chat, (uint32_t)millis(), false);",
+                                            "d.ownerMessage = [] { return orchestrator::turnOwnerMessage(); };"});
+  pins("src/agent/tools_plain_device.h", {"providers::modelFitNote(head.substr(0, slash), head.substr(slash + 1));"});
+  pins(kSeam, {"noteTurnOwner(text, chatId);   // G86", "nimbus::orch::ownerChannel(std::string(chatId.c_str())"});
+}
+
+// G60, G52, G30: the member's quota principal, the voice setting and the router ladder's deps reach the binding.
+void test_g60_g52_g30_quota_voice_and_router_deps() {
+  pins(kSeam, {"d.principalFor = chatPrincipal;", "d.voiceReplies = [] { return store::ttsEnabled(); };",
+               "d.routerDefault = CUMULO_MODEL;", "d.routerLastGood = &s_cumuloLastGood;",
+               "store::setOrchModel(\"cumulo\", String(used.c_str()))"});
+}
+
+// G64: the engine-2 test seams report what really happened (a staged compaction, its result), and the console
+// reads engine 2's screen and ring state (E2STATE?); the HIL legs of engine 1's seams skip with a reason.
+void test_g64_the_test_seams_tell_the_truth_on_engine2() {
+  pins("src/net/webui.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) {"});
+  pins("src/main.cpp", {"if (!agent::orchestrator::stageManualFold(chat.c_str())) return agent::orchestrator::e2cmd::compactNotStagedLine();"});
+  pins(kSeam, {"noteCompaction(*b, chatId, st);", "return String(\"fold: engine 2 last compaction \") + s_compactLast.c_str();"});
+  pins("src/test_console.cpp", {"if (line == \"E2STATE?\") {", "agent::txdev::tierLine().c_str()"});
+  pins("src/agent/tx_store_device.cpp", {"\"tier=flash%s used=%u cap=%u left=%u evicted=%u files=%u closed=%u\""});   // E2-Z17 B4, E2-Z22
+  pins("tests/hil/conftest.py", {"def _skip_engine1_only(config", "\"engine1_only\""});
+  TEST_ASSERT_TRUE(readFile(kSeam).find("compacts on its own\")") == std::string::npos);
+}
+
+// G95: search's project narrows a files search on the device (the tool rules: test_file_tools test_tail_*).
+void test_g95_search_takes_a_project() {
+  pins("lib/harness/src/plain_history.cpp", {"d_.fileSearchIn(*turn.who, query, project, found)"});
+  pins("src/agent/history_tools_device.cpp", {"d.fileSearchIn = fileSearchIn;", "files::searchText(query, project, who, found)"});
+}
+
+// Leftover a: the Rules page edits the owner's notes (the rule: test_plain_chat_commands), and the Memory page
+// marks the earlier engine's panels engine 2 does not use. G54: device.status names the board's hardware.
+void test_leftover_a_and_g54_on_the_device_pages_and_status() {
+  pins("src/agent/tools_plain_skills.cpp", {"o[\"edit\"] = r.value;", "s_web.queue(false, id, edit ? text : std::string())"});
+  pins("src/net/web_prefs.cpp", {"s_rows.act(action, id, text, message)"});
+  pins("include/web/ui_js.h", {"data-pact=\"edit\"", "uiPrompt('Edit note'"});
+  pins("src/net/webui.cpp", {"add(\"scratchview\",", "add(\"cfg_rc\","});
+  pins("src/main.cpp", {"s += \",\\\"board\\\":\\\"\"; s += b.name;", "b.hasRing ? (String(b.led.count) + \"-LED\") : String(\"on-screen\")", "s += \",\\\"mic\\\":\";"});
+}
+
+// E2-Z15 item 2: a rebuild of the resident chat (settings, model, provider, role, the import) never drops items
+// held in RAM: reload() writes them first and answers false while any is left (test_plain_chat_binding test_e2z15_*).
+void test_z15_a_rebuild_asks_reload_first() {
+  pins(kSeam, {"if (!s_chat->reload()) {", "if (noTier()) return noTierResident(chatId, same, keep);", "!s_chat->unloaded() && s_chat->reload()) {"});
+}
+
+// E2-Z15 item 12 (ruling 133): a card held from boot is no card for that boot (the conversation, the routines and a
+// member's notes on flash), routines then run without grants, and the first boot with the card carries it over.
+void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
+  pins("src/agent/tx_store_device.cpp", {"bool cardHeldFromBoot() { return !memory::haveSd() && nimbus::card::heldUntilRestart(); }",
+                                         "bool flashThisBoot() { return noCardAtBoot() || cardHeldFromBoot(); }",
+                                         "sch::routineTier(cardUsable(), flashThisBoot(),"});
+  pins(kSeam, {"bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }",
+               "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);",
+               "if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);"});
+  pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();"});
+  // E2-Z57 (PC-0557): unplug the power first, then reseat or replace; what was kept still goes to the card.
+  {
+    const std::string h = readFile("lib/core/include/nimbus/sd_recovery.h");
+    TEST_ASSERT_TRUE(has(h, "enough). If the card still does not answer, reseat or replace it. "));
+    TEST_ASSERT_TRUE(has(h, "\"What was kept goes to the card at the first start where it answers.\";"));
+  }
+  pins("src/agent/notes_device.cpp", {"static bool onFlash(const std::string& person) { return isOwner(person) || txdev::flashThisBoot(); }",
+                                      "agent::plain::mergeNotes(onCard, fresh)"});
+  pins("src/agent/history_tools_device.cpp", {"d.files = txdev::flashThisBoot() ? &txdev::flashTxFiles() : &txdev::cardTxFiles();"});
+}
+
+// E2-Z15 item 4: Erase Storage deletes the flash conversation tier too, card or no card.
+void test_z15_erase_storage_takes_the_flash_conversation() {
+  pins("src/agent/memory_subsystem.cpp", {"constexpr char kFlashTxRoot[] = \"/mem/tx\";",
+                                          "ok = (!LittleFS.exists(kFlashTxRoot) || rmTree(LittleFS, kFlashTxRoot)) && ok;"});
+}
+
+// E2-Z15 item 6: every tg_poll read-modify-write of the notes holds the card lock, as the web task's held LAN note
+// does under its WebLock, so the two never interleave.
+void test_z15_the_notes_writers_hold_the_card_lock() {
+  pins("src/agent/tools_plain_skills.cpp", {"    memory::Lock lk;\n    refused = s_web.pump(notesdev::notebook(), owner());",
+                                            "memory::Lock g;   // E2-Z15 item 6: /prefs answers"});
+  pins(kSeam, {"memory::Lock lk;   // E2-Z15 item 6: one writer at a time"});
+  pins("src/agent/notes_device.cpp", {"memory::Lock lk;   // E2-Z15 item 6: the notes' read-modify-write"});
+  pins("src/agent/migrate_device.cpp", {"memory::Lock lk;   // E2-Z15 item 6: the pinned notes'"});
+}
+
+// E2-Z15 item 9: the truth probe is gated as a paid request (key, spend ceiling, provider limit, hold).
+void test_z15_the_truth_probe_is_gated() {
+  pins("src/agent/truth_device.cpp", {"nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire)",
+                                      "!store::providerOverBudget(\"anthropic\")", "!nimbus::orch::pauseHolds(nimbus::orch::parkPause(\"anthropic\""});
+}
+
+// E2-Z15 item 11: only the engine-1 steps carry the marker: spend-ceiling leg 2 (its DREAM step), and the storm leg
+// runs on engine 2 without its DREAM drill.
+void test_z15_the_hil_marker_is_on_the_engine1_step_only() {
+  const std::string l65 = readFile("tests/hil/test_l65_spend_ceiling.py");
+  TEST_ASSERT_TRUE(has(l65, "pytestmark = [pytest.mark.hil, pytest.mark.net]\n"));
+  // E2-Z70: lane E2-Z67b gave the marker its reason and leg 2 an engine-2 form; the engine-1 step still carries it.
+  TEST_ASSERT_TRUE(has(l65, "@pytest.mark.engine1_only(\n"));
+  TEST_ASSERT_TRUE(has(l65, "(E2-Z15 item 11); \"\n"));
+  TEST_ASSERT_TRUE(has(l65, ")\ndef test_2_every_seam_refuses_with_zero_requests(board):"));
+  TEST_ASSERT_TRUE(has(l65, "@pytest.mark.engine2_only\n"));
+  TEST_ASSERT_TRUE(has(l65, "\ndef test_2_e2_every_entry_refuses_and_nothing_is_sent("));
+  const std::string storm = readFile("tests/hil/storm/test_storm_e_low_heap.py");
+  TEST_ASSERT_FALSE(has(storm, "pytest.mark.engine1_only"));
+  TEST_ASSERT_TRUE(has(storm, "dream = \"\" if engine2 else _dream(storm)"));
+}
+
+// E2-Z17 G102: the device binds the held-note staleness check inside its money gates and the park.
+void test_z17_g102_the_held_note_recheck_is_bound_and_gated() {
+  pins(kSeam, {"d.heldRecheck = heldRecheck;", "nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire)",
+               "plain::headHeld(provider, keyOf(provider), store::providerOverBudget(host), (uint32_t)millis(), held)",
+               "st = plain::staleAsk(devicePlatform(), s_transport, plain::rungOf(slot), note, ex);"});
+}
+
+// E2-Z17 (G64): every /api/test route on engine 2 either works there or answers engine 1 only: inject, connwire,
+// memfill and epiprune use code both engines share; astool reads engine 1's names through the alias layer;
+// resultput and recall answer 501 with the reason.
+void test_z17_g64_every_test_route_works_or_says_engine1_only() {
+  const std::string web = readFile("src/net/webui.cpp");
+  for (const char* route : {"/api/test/inject", "/api/test/connwire", "/api/test/memfill", "/api/test/epiprune",
+                            "/api/test/astool", "/api/test/resultput", "/api/test/recall", "/api/test/compact",
+                            "/api/test/ctx"})
+    TEST_ASSERT_TRUE_MESSAGE(has(web, route), route);
+  pins("src/net/webui.cpp", {"engine 1 only: engine 2 keeps results in the transcript (view)",
+                             "engine 1 only: engine 2 injects no memory recall",
+                             "resp = nimbus::orch::mcpAliasResponse(agent::memory::handleMcp(req, who), listing);"});
+}
+
+// E2-Z17 (B2, B5): Erase Storage on a card that does not answer is refused by the route with its true reason
+// (the refusal rule: test_storage_tier), and a photo with no usable card takes the shared intake's refusal on
+// both engines (the reason and the reply: test_media_label).
+void test_z17_b2_b5_erase_refusal_and_the_no_card_photo() {
+  pins("src/net/webui.cpp", {"if (agent::memory::eraseWouldRefuse()) {", "Erase Storage cannot run and nothing was erased."});
+  pins("src/agent/memory_subsystem.cpp", {"bool eraseWouldRefuse() { return durableEraseMustRefuse(g_haveSd, effHaveSd(), g_cardFaultAtBoot); }"});
+  pins("src/agent/telegram.cpp", {"if (!agent::memory::haveSd()) return nimbus::orch::kMediaNoCard;",
+                                  "const char* why = refusalOf(m, who);\n  if (why[0]) return failedSegment(label, why, slot, seg);"});
+  TEST_ASSERT_TRUE(has(readFile("include/web/ui_js.h"), "uiAlert(j.error"));
+}
+
+// E2-Z17 (G97): the device gates web_search on a search key (engine 1's web.search gate): with no key it is out of
+// every listing and a call is refused with kWebSearchNoKey; with a key it is listed and runs. The gate as the device
+// sets it on its registry (tools_plain.cpp), and the registry's behaviour under it.
+void test_z17_g97_web_search_is_gated_on_a_key() {
+  pins("src/agent/tools_plain.cpp", {"reg.setGate(\"web_search\", searchKey, agent::plain::texts::tool_results::kWebSearchNoKey);"});
+  nimbus::orch::ToolRegistry reg;
+  bool key = false;
+  reg.add("web_search", "Search the web.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    return nimbus::orch::ToolResult::ok("results");
+  }, R"({"type":"object","properties":{"query":{"type":"string"}}})");
+  reg.setGate("web_search", [&key] { return key; }, agent::plain::texts::tool_results::kWebSearchNoKey);
+  ArduinoJson::JsonDocument args;
+  args["query"] = "x";
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  TEST_ASSERT_FALSE(reg.gateOpen("web_search"));
+  const nimbus::orch::ToolResult shut = reg.dispatch("web_search", args.as<ArduinoJson::JsonObjectConst>(), owner);
+  TEST_ASSERT_FALSE(shut.success);
+  TEST_ASSERT_EQUAL_STRING(agent::plain::texts::tool_results::kWebSearchNoKey, shut.error.c_str());
+  key = true;
+  TEST_ASSERT_TRUE(reg.gateOpen("web_search"));
+  TEST_ASSERT_TRUE(reg.dispatch("web_search", args.as<ArduinoJson::JsonObjectConst>(), owner).success);
+}
+
+// Lane E2-Z22: the memory stores' rows are built PSRAM-first. On the classic with a held card the 500-row no-card
+// episodic store held 14 KB of internal heap as std::string blocks under the 128 B threshold (largest block 8,180 B);
+// the boot load and each captured row now run under PsramFirstScope, whose switch memory::begin installs first
+// (the orchestrator installs it only later, so a scope at boot did nothing).
+static void test_z22_the_stores_rows_are_built_psram_first() {
+  pins("src/agent/memory_subsystem.cpp",
+       {"setPsramFirstSwitch([](bool on) { nimbus::heapwatch::psramFirst(on); });",
+        "std::unique_ptr<PsramFirstScope> storesScope(new (std::nothrow) PsramFirstScope());",
+        "storesScope.reset();   // E2-Z22: the rows are loaded",
+        "PsramFirstScope psram;   // E2-Z22: the stored row's strings (tags, id, short text) in PSRAM, not internal heap",
+        "PsramFirstScope psram;   // E2-Z22: the stored copy's strings in PSRAM"});
+}
+
+// E2-Z24 (review item 4, ruling 133 item 4): the no-card line says what a card fitted later does (what is in internal
+// memory moves to it), and the carry's line follows what happened: the card's conversation goes on, or, where the
+// card had none, the newest carried one does; a flash tier that sheds attachments says so.
+void test_z24_the_flash_lines_are_true() {
+  const std::string src = readFile(kSeam);
+  TEST_ASSERT_FALSE(has(src, "is not moved to it"));
+  pins(kSeam, {"fit one and restart, and what is in internal memory now moves", "The conversation already on the card goes on.",
+               "r.unreached ? kFlashCarriedLater : kFlashCarriedReach, carryEndingText(plain::carryEnding(r))",
+               "{\"\", kFlashCarriedOwn, kFlashCarriedNewest, kFlashCarriedEach}", "bulk != bulkSeen ? kFlashTierBulkLine"});
+}
+
+// E2-Z32 (ruling 136 item 1): the device and the daemon bind the connectors to set up (behaviour: test_plain_request,
+// nimbusd test_engine2_z18 (i)).
+void test_z32_connectors_to_add_are_bound() {
+  pins(kSeam, {"d.connectorsToAdd = [] { return connectors::notSetUp(); };"});
+  pins("nimbusd/src/main.cpp", {"o.connectorsToAdd = [&rig] { return rig.connectorsToAdd(); };"});
+  pins("nimbusd/src/engine2_host.h", {"d.connectorsToAdd = o_.connectorsToAdd;"});
+}
+
+// E2-Z57 (PC-0556): the health page's line for a card held from boot names what brings it back (unplugging the power),
+// not a restart alone (a restart did not, in two bench sessions), and not the Power off setting (a deep sleep that
+// keeps the card powered).
+void test_e2z57_the_health_line_names_the_power_cycle() {
+  const std::string src = readFile("src/agent/health.cpp");
+  TEST_ASSERT_FALSE(src.empty());
+  TEST_ASSERT_FALSE_MESSAGE(has(src, "memory runs on flash until a restart"), "the old line");
+  TEST_ASSERT_FALSE_MESSAGE(has(src, "turn Nimbus off and on again"), "the round-one line");
+  TEST_ASSERT_TRUE(has(src, "unplug the power and any battery, "));
+  TEST_ASSERT_TRUE(has(src, "wait a few seconds, plug it in again: Power off alone is not enough)"));
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
+  RUN_TEST(test_g05_the_directive_is_wired_on_the_device);
+  RUN_TEST(test_g12_the_engine2_settings_are_stored_shown_and_read);
+  RUN_TEST(test_g35_the_truth_check_has_its_probe_and_state);
+  RUN_TEST(test_g61_no_card_runs_the_conversation_on_the_flash_tier);
+  RUN_TEST(test_g58_g59_the_profile_and_live_settings_reach_the_binding);
+  RUN_TEST(test_g74_clear_writes_the_boundary_row);
+  RUN_TEST(test_g100_compact_acknowledges_first);
+  RUN_TEST(test_g86_the_head_switch_guard_and_the_fit_note);
+  RUN_TEST(test_g60_g52_g30_quota_voice_and_router_deps);
+  RUN_TEST(test_g64_the_test_seams_tell_the_truth_on_engine2);
+  RUN_TEST(test_g95_search_takes_a_project);
+  RUN_TEST(test_leftover_a_and_g54_on_the_device_pages_and_status);
+  RUN_TEST(test_z15_a_rebuild_asks_reload_first);
+  RUN_TEST(test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back);
+  RUN_TEST(test_z15_erase_storage_takes_the_flash_conversation);
+  RUN_TEST(test_z15_the_notes_writers_hold_the_card_lock);
+  RUN_TEST(test_z15_the_truth_probe_is_gated);
+  RUN_TEST(test_z15_the_hil_marker_is_on_the_engine1_step_only);
+  RUN_TEST(test_z17_g102_the_held_note_recheck_is_bound_and_gated);
+  RUN_TEST(test_z17_g64_every_test_route_works_or_says_engine1_only);
+  RUN_TEST(test_z17_g97_web_search_is_gated_on_a_key);
+  RUN_TEST(test_z17_b2_b5_erase_refusal_and_the_no_card_photo);
+  RUN_TEST(test_z22_the_stores_rows_are_built_psram_first);
+  RUN_TEST(test_z24_the_flash_lines_are_true);
+  RUN_TEST(test_z32_connectors_to_add_are_bound);
+  RUN_TEST(test_e2z57_the_health_line_names_the_power_cycle);
+  return UNITY_END();
+}

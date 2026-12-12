@@ -174,3 +174,17 @@ def test_wait_ready_propagates_a_boot_loop():
     lines = ["rst:0x8 (WDT)", "load:0x1", "rst:0x8 (WDT)"]
     with pytest.raises(BootError):
         _BootRig(lines).wait_ready(timeout=20.0)
+
+
+# Lane E2-Z67: the console handle now survives a restart (lane E2-Z60), so a deliberate crash's own panic lines
+# (HANG's watchdog backtrace) arrive BEFORE the reset marker. They are the expected cause, not a boot panic.
+def test_a_deliberate_crash_before_the_reset_is_not_a_boot_panic():
+    scan = _BootScan(crash_expected=True)
+    assert scan.feed("E (8123) task_wdt: Task watchdog got triggered.") == "progress"
+    assert scan.feed("Backtrace: 0x423ec884:0x3fceb880") == "progress"
+    assert scan.feed("rst:0xc (RTC_SW_CPU_RST),boot:0x8") == "progress"
+    assert scan.feed("Backtrace: 0x40000000:0x3fce0000") == "panic"  # a panic AFTER the reset is one
+
+
+def test_without_the_expectation_a_backtrace_is_a_panic():
+    assert _BootScan().feed("Backtrace: 0x423ec884:0x3fceb880") == "panic"

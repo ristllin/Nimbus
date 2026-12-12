@@ -31,7 +31,8 @@ models without any other provider account.
    select **Save & Verify**. In Notifier mode the button reads **Save Key**: the
    key is saved now and can be verified once you switch to Orchestrator mode.
 3. Once it verifies, pick the **Orchestrator model** and **Session model**. The
-   key is stored write-only: it shows as "set" and is never displayed again.
+   key is stored write-only: the row shows "Key set, ends in" and its last four
+   characters, and the whole key is never displayed again.
 
 The model lists show only models the router can run, also right after an update
 from an older version that saved a longer list: a router id that no provider can

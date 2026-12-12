@@ -8,6 +8,7 @@
 #include "nimbus/orch/model_ledger.h"   // TokenDelta, ModelRate, RateEdit (per-model prices)
 #include "nimbus/orch/model_selectable.h"   // PickRole - the one model check (lane F)
 #include "nimbus/orch/turn_spend.h"     // TurnSpend - recordProviderSpend
+#include "nimbus/orch/tx/budget.h"     // tx::EngineSettings - engine 2's own settings (E2-Z8 G12)
 #include "nimbus/orch/usage_ledger.h"   // EffRate - modelRate (models.list)
 #include "nimbus/profile.h"   // nimbus::ProfileId for applyProfileDefaults (CUM-395)
 
@@ -192,6 +193,12 @@ int    orchLoopTotalCap();   // 2048..1048576 (~256K tok ceiling; default 65536)
 [[nodiscard]] bool   setOrchLoopDeadlineS(int v);
 [[nodiscard]] bool   setOrchLoopResultCap(int v);
 [[nodiscard]] bool   setOrchLoopTotalCap(int v);
+// Lane E2-Z8 G12: engine 2's own settings under the frozen NVS keys tx::kNvs* (recent part, summary
+// budget, max rounds, hard time limit), read through tx::clampSettings (unset: the defaults). The setter
+// takes one by its web field name (tx::kSetting*), clamped; false when the name is not one of them or
+// the value was not stored.
+nimbus::orch::tx::EngineSettings e2Settings();
+[[nodiscard]] bool setE2Setting(const String& field, int32_t v);
 // Local Loops governor (routines) owner overrides (CUM-73). 0 = no override,
 // keep the caps.h default; a set value may only TIGHTEN (the actual folding is
 // nimbus::orch::clampLoopCaps). Getters report the raw stored override.

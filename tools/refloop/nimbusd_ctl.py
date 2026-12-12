@@ -31,7 +31,9 @@ from pathlib import Path
 from scenario import MAX_ADVANCE_S, RIG_TZ
 
 REPO = Path(__file__).resolve().parents[2]
-DAEMON = REPO / "nimbusd" / "build" / "nimbusd"
+# REFLOOP_DAEMON (E2-Z39 item 6, from suite E2-S-ANT): another build of nimbusd, for example the released v5.2.0's
+# (a worktree at the tag, its daemon built there), so a comparison arm can run a release that has no stored run.
+DAEMON = Path(os.environ.get("REFLOOP_DAEMON") or REPO / "nimbusd" / "build" / "nimbusd")
 SHIM_SRC = Path(__file__).resolve().parent / "capture_shim.c"
 SHIM_OUT = REPO / "nimbusd" / "build" / "capture_shim.dylib"
 HTTP_TIMEOUT_S = 60
@@ -42,8 +44,24 @@ CLOCK_TIMEOUT_S = 630
 # or queued, up to the cap, so the compaction a gap makes due has finished before the next turn.
 IDLE_TICKS_MIN = 2
 IDLE_TICKS_MAX = 60
+# Lane E2-Z39: the run cap, the engine check and the build commit live in rigcheck (no yaml, so the gate's own
+# environment imports them too).
+from rigcheck import (  # noqa: E402
+    CEILING_FLOOR_MICRO,  # noqa: F401
+    DEFAULT_RUN_CAP_USD,  # noqa: F401
+    build_commit,  # noqa: F401
+    ceiling_state_line,
+    check_engine2,  # noqa: F401
+    save_file,
+)
+
 # The slug -> env name pairs the daemon reads (nimbusd/src/daemon_config.h).
-PROVIDER_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "mistral": "MISTRAL_API_KEY"}
+PROVIDER_ENV = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "zai": "Z_AI_TOKEN",  # suite E2-S-PROV (G17): the Z.ai direct head, engine 2 only
+}
 
 
 def load_env(path: str | Path) -> dict:
@@ -83,8 +101,9 @@ def build_shim() -> Path:
 class Nimbusd:
     """One daemon process on one data dir, over the routes the web app uses."""
 
-    def __init__(self, data_dir: Path, keys: dict, log_path: Path, capture_url: str = ""):
+    def __init__(self, data_dir: Path, keys: dict, log_path: Path, capture_url: str = "", cap_usd: float | None = None):
         self.data_dir, self.log_path, self.capture_url = Path(data_dir), Path(log_path), capture_url
+        self.cap_usd = cap_usd  # the run's cap: the product's spend ceiling headroom (None: the old 3 USD ceiling)
         self.keys = {k: v for k, v in keys.items() if v}
         self.token = secrets.token_urlsafe(24)
         self.port = 0
@@ -106,7 +125,9 @@ class Nimbusd:
             "NIMBUSD_DEVICE_NAME": "Nimbus",
             # One head provider and no other in the failover order: a turn that fails
             # must fail, not be answered by another model.
-            "NIMBUSD_PRIORITY": head,
+            # REFLOOP_PROV_PRIORITY (suite E2-S-PROV, G17) widens it for a blind head: the photo caption walks
+            # this same order, so "zai,openai" lets a glm-5.3 head get its captions from OpenAI.
+            "NIMBUSD_PRIORITY": os.environ.get("REFLOOP_PROV_PRIORITY") or head,
             "NIMBUSD_ORCH_HOST": head,
             # Memory embeddings on the one embedding provider the rig has a working key for.
             "NIMBUSD_EMBED_HOST": "openai",
@@ -114,6 +135,9 @@ class Nimbusd:
             "NIMBUSD_EMBED_DIMS": "256",
             **self.keys,
         }
+        # E2-Z64: REFLOOP_DEVICE_CAPS=1 runs the daemon with the device binding's photo caps (test-only).
+        if os.environ.get("REFLOOP_DEVICE_CAPS") == "1":
+            env["NIMBUSD_TEST_DEVICE_CAPS"] = "1"
         if self.capture_url:
             env["REFLOOP_CAPTURE"] = self.capture_url
             env["DYLD_INSERT_LIBRARIES"] = str(build_shim())
@@ -124,6 +148,7 @@ class Nimbusd:
             raise RuntimeError(f"{DAEMON} is not built: run make -C nimbusd daemon (see tools/refloop/README.md)")
         self.head = head
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.seed_ceiling()
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self.port = free_port()
         log = open(self.log_path, "ab")
@@ -132,6 +157,14 @@ class Nimbusd:
         )
         log.close()
         self.wait_ready()
+
+    def seed_ceiling(self):
+        """The run cap as the product's ceiling headroom, before the first start only (a restart keeps the count),
+        in the file the daemon reads: <data>/mem/spend_ceiling.txt (rig.h memDir; E2-Z42, the data root was wrong)."""
+        ceiling = self.data_dir / "mem" / "spend_ceiling.txt"
+        if self.cap_usd is not None and not ceiling.exists():
+            ceiling.parent.mkdir(parents=True, exist_ok=True)
+            ceiling.write_text(ceiling_state_line(self.cap_usd, time.time()))
 
     def stop(self):
         if not self.proc:
@@ -144,13 +177,16 @@ class Nimbusd:
             self.proc.wait(timeout=10)
         self.proc = None
 
-    def restart(self):
+    def restart(self, while_stopped=None):
         """Stop cleanly and start again on the same data dir, as a container restart does.
 
         The new process starts at the host clock, so the offset the scenario had reached is put
-        back before anything else runs on it (one idle step, like any advance)."""
+        back before anything else runs on it (one idle step, like any advance). `while_stopped`,
+        when given, runs between the stop and the start (the rig's engine-2 new conversation)."""
         offset = self.offset_s
         self.stop()
+        if while_stopped:
+            while_stopped()
         self.start(self.head)
         self.offset_s = 0
         while self.offset_s < offset:  # one POST moves at most MAX_ADVANCE_S
@@ -227,9 +263,14 @@ class Nimbusd:
         ).encode()
         body = head + content + f"\r\n--{boundary}--\r\n".encode()
         q = urllib.parse.urlencode({"project": project, "name": name})
-        status, text = self.call(
-            "POST", f"/api/files/upload?{q}", data=body, ctype=f"multipart/form-data; boundary={boundary}"
-        )
+        end = time.time() + 60  # E2-Z64: an upload waits out "instance busy" (503) like every other call here
+        while True:
+            status, text = self.call(
+                "POST", f"/api/files/upload?{q}", data=body, ctype=f"multipart/form-data; boundary={boundary}"
+            )
+            if status != 503 or time.time() >= end:
+                break
+            time.sleep(0.5)
         if not 200 <= status < 300:
             raise RuntimeError(f"upload {project}/{name} answered {status}: {text[:200]}")
 
@@ -301,17 +342,39 @@ class Nimbusd:
         text = "\n".join(c.get("text", "") for c in result.get("content", []) if c.get("type") == "text")
         return text, bool(result.get("isError"))
 
+    def save_file(self, project: str, name: str, text: str) -> tuple:
+        """(text, is_error) of seeding one file (rigcheck.save_file: artifact.save, or engine 2's write tools)."""
+        return save_file(self.call_tool, project, name, text)
+
     # ---------------------------------------------------------------- settings
     def configure(self, head: str, model: str, sub_model: str = "", ceiling_cents: int = 300):
-        """The web app's own posts, then a readback: a setting that did not take stops the run."""
+        """The web app's own posts, then a readback: a setting that did not take stops the run. With a run cap the
+        ceiling is the one start() seeded (its limit posted again, so the owner-set limit holds) and is read back:
+        a daemon whose headroom is not the cap stops the run before a paid turn."""
         self.post_form("/api/orch", {f"orchM_{head}": model})
         if sub_model:
             self.post_form("/api/orch", {f"subM_{head}": sub_model})
+        if self.cap_usd is not None:
+            want = ceiling_state_line(self.cap_usd, time.time()).split(";")[1].split("|")
+            ceiling_cents = int(want[0]) // 10_000
         self.post_form("/api/orch", {"spendCeil": str(ceiling_cents)})
+        if self.cap_usd is not None:
+            spend = self.ceiling()
+            headroom = spend.get("limitCents", 0) - spend.get("spentCents", 0)
+            if spend.get("frozen") or abs(headroom - round(self.cap_usd * 100)) > 1:
+                raise RuntimeError(f"the daemon's spend ceiling is not the run cap {self.cap_usd} USD: {spend}")
         orch = self.get_json("/api/orch")
         got = orch.get("providers", {}).get(head, {}).get("orchModel")
         if got != model or orch.get("orchHost") != head:
             raise RuntimeError(f"head not as configured: host {orch.get('orchHost')} model {got}")
+
+    def ceiling(self) -> dict:
+        """The product's monthly spend ceiling as /api/state reports it (limitCents, spentCents, frozen, ...)."""
+        return self.get_json("/api/state").get("spend") or {}
+
+    def ceiling_stopped(self) -> bool:
+        """True when the product's ceiling has paused paid calls (the run's cap reached inside the daemon)."""
+        return bool(self.ceiling().get("frozen"))
 
     def wait_verified(self, head: str, timeout_s: float = 60):
         """The key's background verify must land as verified before a paid turn."""

@@ -108,6 +108,11 @@ struct FetchIo {
   std::function<void()> close;
   std::function<uint32_t()> nowMs;
   std::function<void()> idle;                    // a short pause between empty reads
+  // Optional (lane E2-C1): each read is handed here and `buf` is reused for the next, so the
+  // answer streams through a small buffer of any size and never Truncates; `len` counts
+  // every byte read.
+  std::function<void(const char*, size_t)> sink;
+  size_t sinkMax = 0;   // with a sink: the most bytes passed on (0 no bound); past it, Truncated
 };
 
 enum class FetchResult : uint8_t { Ok, Truncated, Deadline, TurnStarted, ConnectFailed };
@@ -125,7 +130,8 @@ inline FetchResult fetchBody(const FetchIo& io, char* buf, size_t cap, uint32_t 
   if (!io.connect()) return FetchResult::ConnectFailed;
   const uint32_t deadline = io.nowMs() + bodyMs;   // the body gets its whole budget
   FetchResult res = FetchResult::Truncated;
-  while (len < cap - 1) {
+  size_t at = 0;   // where the next read lands in buf (0 with a sink)
+  while (io.sink || at < cap - 1) {
     if ((int32_t)(io.nowMs() - deadline) >= 0) {
       res = FetchResult::Deadline;
       break;
@@ -134,10 +140,13 @@ inline FetchResult fetchBody(const FetchIo& io, char* buf, size_t cap, uint32_t 
       res = FetchResult::TurnStarted;
       break;
     }
-    const size_t room = cap - 1 - len;
-    const int r = io.read(buf + len, room < 4096 ? room : 4096);
+    const size_t room = cap - 1 - at;
+    const int r = io.read(buf + at, room < 4096 ? room : 4096);
     if (r > 0) {
+      if (io.sink && io.sinkMax && len + (size_t)r > io.sinkMax) break;   // Truncated: bounded by bytes
       len += (size_t)r;
+      if (io.sink) io.sink(buf, (size_t)r);
+      else at += (size_t)r;
       continue;
     }
     if (r < 0) {
@@ -147,7 +156,7 @@ inline FetchResult fetchBody(const FetchIo& io, char* buf, size_t cap, uint32_t 
     io.idle();
   }
   io.close();
-  buf[len] = 0;
+  buf[at] = 0;
   return res;
 }
 

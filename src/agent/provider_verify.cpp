@@ -31,9 +31,14 @@
 #include "nimbus/orch/spend_guard.h"  // lane QW4: verifyProbeAllowed, httpBodyOf
 #include "provider_verify_retry.h" // pure backoff policy (host-tested)
 #include "workspace_probe.h"       // CUM-537 probe queue + yielding fetch (host-tested)
+#include "connector_discovery_dev.h" // lane E2-C1: the discovery job one request a pass
+#include "nimbus/orch/connector_discovery.h"  // HttpAnswer, kYielded
+#include "nimbus/orch/connectors_wire.h"     // kWorkspaceRecheckMs: engine 2's slow clock
 #include "model_refresh.h"         // a deferred LLM verify still gets its model list
 #include "nimbus/orch/model_refresh.h"  // kRefreshMinLargest - a list refresh's floor
 #include "nimbus/harness/turn_memory.h"  // PsramFirstScope - a worker's small blocks off internal SRAM
+#include "nimbus/harness/plain/head_slot.h"  // lane E2-R8a: the custom endpoint's window and tool probe
+#include "nimbus/orch/key_owner.h"     // lane E2-Z74: the documented key-owner headers of the check's answer
 
 // The Arduino core's loop task (cores/esp32/main.cpp): the device's own re-checks start
 // there (lane QW4, askedByOwner).
@@ -289,10 +294,25 @@ InlineRun runRefreshHere(const String& provider) {
 
 bool pending() { return g_pending; }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // lane E2-C1: discovery is engine 2 only
+// Lane E2-C1: a sweep asked for after a delay (boot, a connector save), started by the pump.
+static std::atomic<bool> g_sweepArmed{false};
+static std::atomic<uint32_t> g_sweepAt{0};
+static void armSweep(uint32_t delayMs) {
+  g_sweepAt = (uint32_t)millis() + delayMs;
+  g_sweepArmed = true;
+}
+
+void queueWorkspaceProbeIfStale(uint32_t delayMs) {
+  if (!store::hasMistralKey() || !agent::connectors::mistralWorkspaceStale()) return;
+  armSweep(delayMs);
+}
+#else   // engine 1: the CUM-537 single workspace probe, unchanged
 void queueWorkspaceProbeIfStale(uint32_t delayMs) {
   if (!store::hasMistralKey() || !agent::connectors::mistralWorkspaceStale()) return;
   g_wsq.request((uint32_t)millis(), delayMs);
 }
+#endif
 
 // A queued probe (generation `gen`) that could not run: try again on the slow
 // clock, at most kMaxTries attempts (a running turn defers without spending one),
@@ -381,6 +401,36 @@ static bool streamModelPage(WiFiClientSecure& client, nimbus::orch::ModelHarvest
   h.oversize += rd.oversize();
   lastId = rd.lastId();
   return rd.hasMore();
+}
+
+// Lane E2-Z74: the header block of the key check's answer (its status line already read),
+// handed line by line to the key-owner book: the organization / workspace a provider
+// documents on its answers, kept in RAM for the Models page, never logged. Reads up to the
+// blank line, so the body that follows starts at its '{' (ModelsBodyReader takes either).
+static void readOwnerHeaders(WiFiClientSecure& client, const char* host, const String& key, uint32_t deadline) {
+  const uint64_t print = nimbus::orch::keyowner::keyPrint(key.c_str(), key.length());
+  char line[112];   // an owner header is under 100 bytes; small, as this may run on the Telegram task
+  size_t n = 0;
+  bool over = false;
+  for (int lines = 0; lines < 64 && (int32_t)(millis() - deadline) < 0;) {
+    if (!client.available()) {
+      if (!client.connected()) return;
+      delay(2);
+      continue;
+    }
+    const char c = client.read();
+    if (c == '\r') continue;
+    if (c != '\n') {
+      if (n < sizeof(line) - 1) line[n++] = c;
+      else over = true;
+      continue;
+    }
+    if (n == 0) return;   // the blank line: the body follows
+    if (!over) nimbus::orch::keyowner::noteHeaderLine(host, print, line, n);
+    n = 0;
+    over = false;
+    ++lines;
+  }
 }
 
 // The HTTP status code off a response's first line (0 when none arrived in time).
@@ -769,6 +819,92 @@ static void syncCumuloFallbacks(const char* host, const String& key) {
   alogf("verify: cumulo fallback rules synced (%u rules)", (unsigned)rs.rules.size());
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // lane E2-C1: discovery is engine 2 only
+// Lane E2-C1: the hooks over one WiFiClientSecure for one discovery request (a GET on
+// api.mistral.ai): connect and send it, bulk reads (not byte-by-byte), RST-close on every path.
+// The body never lands whole anywhere: `sink` hands each read to the streaming parse.
+static FetchIo discoveryIo(WiFiClientSecure& client, const String& key, const std::string& path) {
+  FetchIo io;
+  io.turnInFlight = [] { return orchestrator::turnInFlight(); };
+  io.connect = [&client, &key, &path]() {
+    if (!connectHost(client, MISTRAL_HOST, 443)) return false;
+    client.print(String("GET ") + path.c_str() + " HTTP/1.0\r\nHost: " + MISTRAL_HOST +
+                 "\r\nAuthorization: Bearer " + key +
+                 "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Nimbus\r\n"
+                 "Connection: close\r\n\r\n");
+    return true;
+  };
+  io.read = [&client](char* dst, size_t want) -> int {
+    const int r = client.read((uint8_t*)dst, want);
+    if (r > 0) return r;
+    return (!client.connected() && client.available() == 0) ? -1 : 0;
+  };
+  io.close = [&client] { tlsClose(client); };
+  io.nowMs = [] { return (uint32_t)millis(); };
+  io.idle = [] { delay(2); };
+  return io;
+}
+
+// One request of the connector discovery job (connector_discovery_dev.h), on the held work
+// slot. It yields to a turn that starts mid-answer (the same request is asked again later, no
+// try spent). `ran` is set once a request was sent.
+static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
+  std::string path;
+  if (!discovery::nextPath(path)) return SyncOutcome::Landed;
+  const uint32_t keyGen = agent::connectors::mistralProbeGeneration();
+  const size_t kChunk = 2048;   // one read at a time, in PSRAM
+  char* buf = (char*)heap_caps_malloc(kChunk, MALLOC_CAP_SPIRAM);
+  if (!buf) return SyncOutcome::NoAnswer;
+  WiFiClientSecure client;
+  tlsSetup(client);
+  client.setHandshakeTimeout(12);
+  client.setConnectionTimeout(15000);
+  FetchIo io = discoveryIo(client, key, path);
+  nimbus::orch::HttpAnswer answer([](const char* p, size_t n) { discovery::feed(p, n); });
+  io.sink = [&answer](const char* p, size_t n) { answer.feed(p, n); };
+  io.sinkMax = 512 * 1024;   // one answer's bytes, as the model-list read is bounded (a page of 4 is ~200 KB)
+  discovery::beginAnswer();
+  ran = true;
+  size_t bytes = 0;
+  const FetchResult fr = fetchBody(io, buf, kChunk, 25000, /*yieldToTurn=*/true, bytes);
+  free(buf);
+  const int status = fr == FetchResult::TurnStarted ? nimbus::orch::kYielded : answer.status();
+  (void)discovery::finishAnswer(status, fr == FetchResult::Ok, keyGen);
+  alogf("discovery: GET %s -> %d (%u bytes%s)", path.c_str(), status, (unsigned)bytes,
+        fr == FetchResult::TurnStarted ? ", stopped for a turn" : fr == FetchResult::Deadline ? ", timed out" : "");
+  if (fr == FetchResult::TurnStarted) return SyncOutcome::TurnStarted;
+  return discovery::answerTaken() ? SyncOutcome::Landed : SyncOutcome::NoAnswer;   // paced by the job's step
+}
+
+// Lane E2-C1: one pass of the connector discovery job, alone (no /v1/models, no model probes,
+// no verdict write): same task, same internal-memory gate and work slot as a verify, one
+// request, the slot released before the next. While the job wants more, the next request is
+// queued a moment later (longer after a failure); a pass that could not run at all re-queues
+// itself on the slow clock, at most kMaxTries times (a later request or the page's Refresh
+// continues the sweep where it stopped).
+static void runDiscoveryStep() {
+  const uint32_t gen = g_wsq.generation();
+  discovery::applyFlags();
+  const String key = store::mistralKey();
+  if (!key.length() || !discovery::active()) { g_wsq.served(gen); return; }   // nothing to do
+  ProbeGate gate;
+  gate.lowMemory = [] { return nimbus::heapwatch::restingLargest() < VERIFY_MIN_MAX8; };
+  gate.turnInFlight = [] { return orchestrator::turnInFlight(); };
+  gate.acquireSlot = [] { return arbiter::acquireWork(5000); };
+  gate.releaseSlot = [] { arbiter::releaseWork(); };
+  bool ran = false;
+  const char* why = attemptProbe(gate, [&] { return runDiscoveryRequest(key, ran); });
+  if (!ran) {
+    if (why) rearmWorkspaceProbe(gen, why, countsAsTry(why));
+    else g_wsq.served(gen);
+    return;
+  }
+  g_wsq.served(gen);
+  if (why) agent::connectors::noteWorkspaceCheckMiss(why);   // the card shows why
+  if (discovery::active())
+    g_wsq.request((uint32_t)millis(), !why ? 1500u : why == kWhyTurn ? 5000u : 60000u);
+}
+#else   // engine 1: the CUM-537 single workspace probe, unchanged
 // The fetch hooks over one WiFiClientSecure for GET /v1/connectors: connect and
 // send the request, bulk reads (not byte-by-byte), RST-close on every path.
 static FetchIo mistralConnectorsIo(WiFiClientSecure& client, const String& key) {
@@ -870,6 +1006,7 @@ static void runWorkspaceProbeOnly() {
   const char* why = attemptProbe(gate, [&] { return syncMistralConnectors(key, true, gen); });
   if (why) rearmWorkspaceProbe(gen, why, countsAsTry(why));
 }
+#endif
 
 // Record a verify result. A transient "couldn't verify" (-1) must not DEMOTE a
 // definitive VERIFIED (1): the capProbe=2 tick re-verifies unattended (WiFi still
@@ -941,14 +1078,131 @@ static void deferLowMemory(const String& provider, uint32_t max8) {
     (void)model_refresh::request(provider.c_str(), ask == DeferralAsk::Forced ? "verify" : "verify-deferred");
 }
 
+// ---- the custom endpoint's verify step (lane E2-R8a, router design section 3.3) -------------
+// One HTTP/1.0 exchange on an open client: the status code and up to `maxBody` bytes of the body.
+template <class C>
+static int customExchange(C& client, const String& req, std::string& body, size_t maxBody) {
+  client.print(req);
+  const uint32_t deadline = millis() + 15000;
+  String head;
+  bool inBody = false;
+  int code = 0;
+  while ((int32_t)(millis() - deadline) < 0 && body.size() < maxBody) {
+    if (!client.available()) {
+      if (!client.connected()) break;
+      delay(2);
+      continue;
+    }
+    const char c = (char)client.read();
+    if (inBody) {
+      body += c;
+      continue;
+    }
+    head += c;
+    if (!code && head.endsWith("\r\n")) code = head.substring(head.indexOf(' ') + 1).toInt();
+    inBody = head.endsWith("\r\n\r\n");
+  }
+  return code;
+}
+
+static void closeClient(WiFiClientSecure& c) { tlsClose(c); }
+static void closeClient(WiFiClient& c) { c.stop(); }
+
+// The verify's requests (plain::customVerify) over `client` (plain TCP or TLS by the base), one
+// connection each; a connection that does not open answers 0.
+template <class C>
+static int8_t customRound(C& client, const agent::plain::HeadSlot& slot, const String& key, uint32_t& window,
+                          bool& tools, bool& cleartext) {   // slot: the endpoint and model only (no table is read here)
+  const String host(slot.endpoint.host.c_str());
+  const String tail = "Accept-Encoding: identity\r\nUser-Agent: Nimbus\r\nConnection: close\r\n\r\n";
+  auto exchange = [&](const agent::HttpRequest& req, std::string& body) {
+    if (!connectHost(client, host.c_str(), slot.endpoint.port)) return 0;
+    String text = String(req.method.c_str()) + " " + req.path.c_str() + " HTTP/1.0\r\nHost: " + host + "\r\n";
+    for (const auto& h : req.headers) text += String(h.first.c_str()) + ": " + h.second.c_str() + "\r\n";
+    if (!req.body.empty()) text += "Content-Length: " + String((unsigned)req.body.size()) + "\r\n";
+    text += tail + req.body.c_str();
+    const int code = customExchange(client, text, body, req.body.empty() ? 64 * 1024 : 16 * 1024);
+    closeClient(client);
+    return code;
+  };
+  const agent::plain::CustomVerify v =
+      agent::plain::customVerify(slot, std::string(key.c_str()), store::customConv() == "anthropic", exchange);
+  window = v.window;
+  tools = v.tools;
+  cleartext = v.cleartextKey;
+  return v.result;
+}
+
+// The custom endpoint: its key at /models, the window it serves for the model, and whether it takes a
+// tool call; kept as the model's one row in the custom model store (the listed window the budget reads,
+// CapTools for the binding's tools). With no window the head runs in text mode (orchestrator_plain.cpp).
+static void runCustomVerify(bool refreshOnly) {
+  agent::plain::HeadSlot slot;
+  slot.model = store::customModel().c_str();
+  const String key = store::customKey();
+  if (slot.model.empty() || !agent::plain::customEndpointOf(std::string(store::customBase().c_str()), slot.endpoint)) {
+    alog("verify: custom endpoint has no base or model - not verified");
+    return;
+  }
+  if (!arbiter::acquireWork(35000)) {
+    recordOutcome("custom", -1, "tlsbusy", refreshOnly);
+    return;
+  }
+  uint32_t window = 0;
+  bool tools = false, cleartext = false;
+  int8_t result = -1;
+  if (slot.endpoint.tls) {
+    WiFiClientSecure client;
+    tlsSetup(client);
+    client.setConnectionTimeout(15000);
+    result = customRound(client, slot, key, window, tools, cleartext);
+  } else {
+    WiFiClient client;
+    client.setConnectionTimeout(15000);
+    result = customRound(client, slot, key, window, tools, cleartext);
+  }
+  arbiter::releaseWork();
+  recordOutcome("custom", result, cleartext ? "cleartext" : "", refreshOnly);
+  if (cleartext) alog("verify: custom endpoint is http:// and has a key: the key is never sent in clear, not verified");
+  if (result != 1) return;
+  nimbus::orch::ModelInfo row;
+  row.id = slot.model;
+  row.roles = nimbus::orch::RoleOrchestrator;
+  row.apiCaps = true;
+  row.ctxTokens = window;
+  if (tools) row.caps |= nimbus::orch::CapTools;
+  nimbus::orch::ModelStoreMeta meta;
+  meta.fetchedAt = nimbus::orch::calendarNowOrZero(time(nullptr));
+  meta.fw = NIMBUS_FW_VERSION;
+  meta.total = 1;
+  meta.src = "api";
+  const bool kept = store::setModelStoreText("custom", nimbus::orch::serializeModelStore(meta, {row}));
+  alogf("verify: custom %s window %u tokens%s, tool call %s, %s", slot.model.c_str(), (unsigned)window,
+        window ? "" : " (unknown: it runs in text mode until a window is set in settings)", tools ? "taken" : "not taken",
+        kept ? "kept" : "not stored");
+}
+
+bool customToolsVerified() {
+  return agent::plain::customToolsFrom(store::modelStoreText("custom"), std::string(store::customModel().c_str()));
+}
+
 static void runOne() {
   // Small blocks to PSRAM for the whole run, as a turn does (turn_memory.h): this worker's own
   // stack took 8.5 KB of the 31 KB at rest, and the rest of the run lives on what is left.
   const PsramFirstScope psramFirst;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (g_wsOnly) { runDiscoveryStep(); g_pending = false; return; }   // lane E2-C1 (was CUM-537)
+#else
   if (g_wsOnly) { runWorkspaceProbeOnly(); g_pending = false; return; }   // CUM-537
+#endif
   String provider = g_provider;
   const bool refreshOnly = g_refreshOnly;   // R5: the model list only
   if (refreshOnly) alogf("verify: %s model list refresh (GET only)", provider.c_str());
+  if (provider == "custom") {   // lane E2-R8a: the endpoint's window and tool call
+    runCustomVerify(refreshOnly);
+    g_pending = false;
+    return;
+  }
 
   String hostBuf;               // backs a dynamic host (zai probe result / cumulo base)
   const char* host = nullptr;
@@ -1110,6 +1364,7 @@ static void runOne() {
       // FIRST still costs nothing and keeps it ahead of any later write. The
       // recordVerify at the end is then idempotent.
       if (result != -1) recordOutcome(provider, result, rsn, refreshOnly);
+      if (code == 200 && nimbus::orch::keyowner::providerForHost(host)) readOwnerHeaders(client, host, key, deadline);
       // LLM providers: the verify already fetched the model list - store it (lane F:
       // the whole list, streamed, in the provider's model store; no NVS write).
       // Between the status line and the body: an owner message that arrived meanwhile goes
@@ -1158,9 +1413,15 @@ static void runOne() {
     probeSelectedModels(provider);
   // On a Cumulo key, pull the admin master fallback rule set (provisional; CUM-41).
   if (fullVerify && provider == "cumulo" && host) syncCumuloFallbacks(host, key);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // On a Mistral key, learn which connectors and accounts it reaches: the discovery job runs
+  // afterwards, one request a pass, never inside this verify (lane E2-C1).
+  if (fullVerify && provider == "mistral") (void)discovery::requestSweep();
+#else
   // On a Mistral key, learn which Studio connectors are authenticated in the owner's
   // Mistral account, so gcal/notion/slack become usable only once connected there.
   if (fullVerify && provider == "mistral") (void)syncMistralConnectors(key);
+#endif
   arbiter::releaseWork();
   recordOutcome(provider, result, rsn, refreshOnly);
   // A verify verdict is tiny and load-bearing. On a maxed NVS the verdict write
@@ -1221,6 +1482,55 @@ static bool pumpOneRetry(int i, uint32_t now, uint32_t resting) {
   return request(kRetryProv[i]);
 }
 
+// Lane E2-C1: the connector discovery job (it replaced the CUM-537 workspace probe). Once
+// after boot, when the device has been up 90 s, a sweep is asked for; raised flags (a key
+// saved, the page's Refresh) start it; then one request a pass on the verify task. The
+// started worker settles the request itself (the generation it read). True when this pass
+// started (or tried to start) the worker.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The slow clock (the base's recheck interval): a sweep whose queue gave up its tries (refused
+// before any request: the slot busy, low memory) is asked again, never while one is queued.
+static void pumpDiscoverySlowClock(uint32_t now) {
+  static uint32_t s_slowAt = 0;
+  if (!s_slowAt) {
+    s_slowAt = now + nimbus::orch::kWorkspaceRecheckMs;
+    return;
+  }
+  if ((int32_t)(now - s_slowAt) < 0) return;
+  s_slowAt = now + nimbus::orch::kWorkspaceRecheckMs;
+  if (discovery::active() && !g_wsq.queued()) g_wsq.request(now, 0);
+}
+#endif
+
+static bool pumpDiscovery(uint32_t now, bool inTurn, bool online) {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
+  // Engine 1: the CUM-537 workspace probe queued by a connector save or boot goes first - it
+  // is what turns an owner-visible "connect it in Mistral" into the truth (unchanged).
+  if (!g_wsq.due(now) || inTurn || !online) return false;
+  const uint32_t gen = g_wsq.generation();
+  if (!startTask("mistral", /*wsOnly=*/true))
+    rearmWorkspaceProbe(gen, "could not start the worker", /*countsTry=*/true);
+  return true;
+#else
+  static bool s_bootArmed = false;
+  if (!s_bootArmed && store::hasMistralKey()) {
+    s_bootArmed = true;
+    armSweep(90000);
+  }
+  if (g_sweepArmed && (int32_t)(now - g_sweepAt.load()) >= 0) {
+    g_sweepArmed = false;
+    (void)discovery::requestSweep();
+  }
+  if (discovery::applyFlags()) g_wsq.request(now, 0);
+  pumpDiscoverySlowClock(now);
+  if (!g_wsq.due(now) || inTurn || !online) return false;
+  const uint32_t gen = g_wsq.generation();
+  if (!startTask("mistral", /*wsOnly=*/true))
+    rearmWorkspaceProbe(gen, "could not start the worker", /*countsTry=*/true);
+  return true;
+#endif
+}
+
 // Re-arm a low-memory-deferred verify when its backoff comes due and the device is
 // free (CUM-447). Called from the main loop; enqueues at most one verify per pass
 // through the SAME self-deleting, TLS-arbited task the Verify button uses. The task
@@ -1237,15 +1547,7 @@ void pumpRetry() {
   s_nextPump = now + 1000;
   const bool     inTurn = orchestrator::turnInFlight();
   const bool     online = (WiFi.status() == WL_CONNECTED);
-  // CUM-537: a queued workspace probe (connector save / boot) goes first - it is
-  // what turns an owner-visible "connect it in Mistral" into the truth.
-  // The started worker settles the request itself (the generation it read).
-  if (g_wsq.due(now) && !inTurn && online) {
-    const uint32_t gen = g_wsq.generation();
-    if (!startTask("mistral", /*wsOnly=*/true))
-      rearmWorkspaceProbe(gen, "could not start the worker", /*countsTry=*/true);
-    return;
-  }
+  if (pumpDiscovery(now, inTurn, online)) return;
   if (pumpRouterPriceRefill(now, inTurn, online)) return;
   if (inTurn || !online) return;
   const uint32_t resting = nimbus::heapwatch::restingLargest();

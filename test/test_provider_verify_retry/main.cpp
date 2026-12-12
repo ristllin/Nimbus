@@ -346,6 +346,39 @@ static void test_probe_fetch_checks_right_after_the_connect() {
 // The owner-initiated verify (yieldToTurn off) and an undisturbed probe read the
 // whole body; the byte cap and the deadline still bound it, each reported as such,
 // and the body's time budget starts after the connect (a slow connect never eats it).
+// Lane E2-C1: with a sink, an answer far larger than the buffer streams through it whole, in
+// order, never Truncated; a turn still stops it at the next read.
+static void test_probe_fetch_streams_through_a_small_buffer_with_a_sink() {
+  FakeExec f;
+  f.chunks = {"HTTP/1.0 200 OK\r\n\r\n", std::string(300, 'a'), std::string(300, 'b')};
+  FetchIo io = f.io();
+  std::string got;
+  io.sink = [&got](const char* p, size_t n) { got.append(p, n); };
+  char buf[320];   // smaller than the whole answer: without a sink it would Truncate
+  size_t len = 0;
+  TEST_ASSERT_EQUAL((int)FetchResult::Ok, (int)fetchBody(io, buf, sizeof buf, 25000, true, len));
+  TEST_ASSERT_EQUAL(19 + 600, (int)len);
+  TEST_ASSERT_EQUAL_STRING(("HTTP/1.0 200 OK\r\n\r\n" + std::string(300, 'a') + std::string(300, 'b')).c_str(), got.c_str());
+  TEST_ASSERT_EQUAL(1, f.closes);
+}
+
+// Review of E2-C1: a streamed answer is bounded by bytes too (as the model-list read is): past
+// sinkMax the read stops as Truncated and the connection is closed.
+static void test_probe_fetch_sink_is_bounded_by_bytes() {
+  FakeExec f;
+  for (int i = 0; i < 50; ++i) f.chunks.push_back(std::string(300, '['));
+  FetchIo io = f.io();
+  size_t got = 0;
+  io.sink = [&got](const char*, size_t n) { got += n; };
+  io.sinkMax = 1000;
+  char buf[320];
+  size_t len = 0;
+  TEST_ASSERT_EQUAL((int)FetchResult::Truncated, (int)fetchBody(io, buf, sizeof buf, 25000, true, len));
+  TEST_ASSERT_TRUE(got <= 1000);
+  TEST_ASSERT_TRUE(f.reads < 10);
+  TEST_ASSERT_EQUAL(1, f.closes);
+}
+
 static void test_probe_fetch_reads_the_body_and_stays_bounded() {
   FakeExec f;
   f.chunks = {"HTTP/1.0 200 OK\r\n\r\n", "{\"items\":[]}"};
@@ -603,6 +636,8 @@ int main() {
   RUN_TEST(test_probe_fetch_yields_to_a_turn_mid_body);
   RUN_TEST(test_probe_fetch_checks_right_after_the_connect);
   RUN_TEST(test_probe_fetch_reads_the_body_and_stays_bounded);
+  RUN_TEST(test_probe_fetch_streams_through_a_small_buffer_with_a_sink);
+  RUN_TEST(test_probe_fetch_sink_is_bounded_by_bytes);
   RUN_TEST(test_recovery_rearms_once_per_deferral);
   RUN_TEST(test_hovering_heap_never_storms_verifies);
   RUN_TEST(test_low_memory_defer_retries_verified_providers_too);

@@ -66,6 +66,7 @@ from typing import List, Optional
 import pytest
 
 import bench_lock
+from e2_kit import get_past_busy  # noqa: E402  (lane E2-Z72: the engine-2 pages answer 503 while prepared)
 
 RESERVE = 24  # nimbus::store::kNvsReserveEntries
 ENTRY_BYTES = 32
@@ -412,7 +413,7 @@ def test_l43_finished_jobs_listed_after_restart(device, net, orch, secrets):
     device.drain(quiet=0.3)
     device.turn("Unrelated question: what's a good name for a grey kitten?")
     device.expect_re(r"turn end: ", timeout=180.0)
-    turn = net.get("/api/lastturn", timeout=10.0).text
+    turn = get_past_busy(net.get, "/api/lastturn", timeout=10.0).text
     assert "Finished before the device last restarted" in turn, "no finished jobs in the turn context"
     for name in ("tide-research", "moon-facts"):
         assert name in turn, f"{name} is not listed after the restart"
