@@ -166,6 +166,9 @@ def test_menu_edit_persists_and_applies_tap(device):
         # xfail the reboot half rather than re-red-flagging a documented gap.
         sd_absent = "sd=absent" in device.cmd("STATUS", "STATUS ", timeout=8.0)
         device.reset()
+        # Lane E2-Z67d: the boot pump answers PING and DISCARDS every other line until the full console is up;
+        # the boot's own "RENDER screen=0" read as idle, so the gear tap below was sent into the boot pump.
+        device.wait_console_ready()
         device.ensure_status_idle()
         device.cmd(f"TAP {GEAR_TAP[0]} {GEAR_TAP[1]}", "TAP<", timeout=5.0)
         time.sleep(0.7)
