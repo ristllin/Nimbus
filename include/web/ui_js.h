@@ -3797,15 +3797,16 @@ function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p
 R"=====(
 var CONN_STOP={'no answer':'Mistral did not answer'},CONN_SUM={};
 function connN(n,w){return n+' '+w+(n===1?'':'s');}
+function connDev(){return HOSTED?'this Virtual Nimbus':'the device';}
 function connDiscStatus(x,keyed,ck){
 if(!keyed.mistral)return 'Add a Mistral key on the Models tab to find the connectors it reaches.';
 const at=x?(x.checked+' of '+x.total+' checked'):'';
 if(ck&&x)return x.phase==='list'||!x.total?'Reading the connector list.':at;
 if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key on the Models tab.';
-if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+(HOSTED?'this Virtual Nimbus':'the device')+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to check again.';
+if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+connDev()+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to check again.';
 if(x&&x.phase!=='idle')return 'Paused at '+at+'. Press Refresh to go on.';
 if(!x||!x.refreshed)return 'Not checked yet. Press Refresh to look.';
-return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleString():'before the clock was set')+'.'+(x.cut?' There were more connectors or accounts than '+(HOSTED?'this Virtual Nimbus':'the device')+' keeps, so some are not shown.':'');
+return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleString():'before the clock was set')+'.'+(x.cut?' There were more connectors or accounts than '+connDev()+' keeps, so some are not shown.':'');
 }
 function connB(t,c){return '<span class="badge '+(c||'ext')+'">'+connEsc(t)+'</span>';}
 )====="
@@ -3827,7 +3828,7 @@ return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><spa
 }
 function connTools(c){
 if(!c.marksRead)return '';
-const m=c.marks||[],dev=HOSTED?'this Virtual Nimbus':'the device',chg=Math.max(0,(c.tools|0)-(c.readOnly|0));
+const m=c.marks||[],dev=connDev(),chg=Math.max(0,(c.tools|0)-(c.readOnly|0));
 const why=connCanCheck(c)?'':(c.marksFull?' '+(HOSTED?'This Virtual Nimbus':'The device')+' keeps no more tool lists, so its accounts cannot be checked here.':' None of its read-only tools works without input, so its accounts cannot be checked here.');
 return '<div class=hint style="margin:2px 0 2px 12px">'+(m.length?'Read-only tools: '+m.map(t=>connEsc(t.name)).join(', ')+(c.marksCut?', and more not kept':'')+'.':'No read-only tools kept.')
 +(chg?' '+chg+(chg===1?' more changes data and is':' more change data and are')+' not used by '+dev+' yet.':'')+why+'</div>';
@@ -3934,7 +3935,7 @@ const badges=provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+con
 const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
 let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
-if(c&&c.prov==='mistral'&&(window._connReached||{})[String(c.name).toLowerCase()])h+='<p class=hint style="margin:4px 0">Already reached through your Mistral key above.</p>';
+const R=window._connReached||{};if(R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()])h+='<p class=hint style="margin:4px 0">Already reached through your Mistral key above.</p>';
 h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://ristllin.github.io/Nimbus/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
 h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
 )====="
