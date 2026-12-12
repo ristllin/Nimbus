@@ -123,10 +123,12 @@ class FakeOld : public tx::OldRows {
   bool refuse = false;
   uint64_t watch = 0;   // E2-Z75: rows handed out past this id are counted in `past`
   uint32_t past = 0;
+  uint32_t unbounded = 0;   // E2-Z75 round 2: reads with no bound (the catch-up's past `seen`, or the fallback)
   tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,
                   tx::ReadStats& st) override {
     if (refuse) return tx::Status::fail(tx::Err::Io, "fake.old");
     ++reads;
+    unbounded += upTo == 0;
     std::vector<tx::DayRow> sorted = rows;
     std::sort(sorted.begin(), sorted.end(), [](const tx::DayRow& x, const tx::DayRow& y) { return x.id < y.id; });
     out.clear();
@@ -972,6 +974,7 @@ struct Chain75 {
   int loseAt = -1;
   int calls = 0;
   uint32_t past = 0;
+  uint32_t unbounded = 0;
   std::vector<std::string> ids;
   tx::ClearMemo clears;
 };
@@ -986,7 +989,7 @@ static void chain75(Chain75& k) {
     old.rows.push_back(oldRow(id, kStart + id * 60, tx::RowRole::Owner, (id % 10 ? "plain row " : "kettle note ") + std::to_string(id)));
   for (uint64_t id = 6001; id <= 6000 + k.ours; ++id)
     old.rows.push_back(oldRow(id, kStart + id * 60, tx::RowRole::Owner, "kettle note of engine two", true));
-  if (k.record) TEST_ASSERT_TRUE(tx::writeOldRecord(c.files, kChat, tx::OldRecord{6000, 0, 0}).ok());
+  if (k.record) TEST_ASSERT_TRUE(tx::writeOldRecord(c.files, kChat, tx::OldRecord{6000, 0, 0, 6000 + k.ours}).ok());
   tx::MirrorMemo memo;
   tx::SearchDeps d;
   d.files = &slow;
@@ -1011,6 +1014,7 @@ static void chain75(Chain75& k) {
   }
   ++k.calls;
   k.past = old.past;
+  k.unbounded = old.unbounded;
 }
 
 static void test_e2z75_with_the_record_no_row_past_the_bound_is_read() {
@@ -1021,6 +1025,7 @@ static void test_e2z75_with_the_record_no_row_past_the_bound_is_read() {
   chain75(k);
   assertOnce72(k.ids, 1, 6000, 0);
   TEST_ASSERT_EQUAL_MESSAGE(0, (int)k.past, "rows of engine 2 past the bound were read");
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)k.unbounded, "a record whose seen is the newest row: no scan read");
   printf("E2Z75 6000 old rows + 20000 engine-2 rows, with the record: %d calls\n", k.calls);
 }
 

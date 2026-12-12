@@ -3236,6 +3236,104 @@ static void test_e2z75_the_record_survives_a_restart_and_a_bad_record_is_written
   TEST_ASSERT_EQUAL_UINT64(40, r.bnd);
 }
 
+// Lane E2-Z75 round 2 (ruling 157 item 1): the record is a checkpoint. The owner cleared under engine 2 (generation
+// c1), went back to engine 1, wrote rows and a /clear there, and returned: no import runs in a later generation, so
+// the record is stale. A search from c1 reads the rows past `seen` first: the new rows are searched, and no row the
+// new /clear cleared comes back.
+static void test_e2z75_r2_rows_and_a_clear_past_the_record_are_read_from_a_later_generation() {
+  txb::MemFiles files;
+  Past c0(files, "1001"), c1(files, "1001_c1");
+  c0.weeks(2, "nothing here");
+  c1.weeks(2, "nothing here either");
+  FakeOld old;
+  auto add = [&](uint64_t id, const std::string& text, bool ours = false, bool clear = false) {
+    tx::DayRow r;
+    r.id = id;
+    r.t = kNow - 300 * kDay + id * 3600;
+    r.role = clear ? tx::RowRole::Other : tx::RowRole::Owner;
+    r.text = text;
+    r.ours = ours;
+    r.clearBoundary = clear;
+    old.rows.push_back(r);
+  };
+  for (uint64_t id = 1; id <= 40; ++id) add(id, "harbour note " + std::to_string(id));   // the earlier engine
+  for (uint64_t id = 41; id <= 60; ++id) add(id, "engine two row", true);
+  TEST_ASSERT_TRUE(tx::writeOldRecord(files, "1001", tx::OldRecord{40, 0, 0, 60}).ok());   // the import's record
+  add(61, "harbour note 61");                                                           // back on engine 1
+  add(62, "conversation cleared", false, true);
+  for (uint64_t id = 63; id <= 66; ++id) add(id, "harbour note " + std::to_string(id));
+  plain::HistoryDeps d;
+  d.files = &files;
+  d.oldRows = [&old](const std::string&) -> tx::OldRows* { return &old; };
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001_c1", "1001", owner);
+  std::string all, before;
+  for (int i = 0; i < 20; ++i) {
+    const plain::ToolOutput s = call(h, t, "search", R"({"query":"harbour note")" +
+                                                         (before.empty() ? std::string() : ",\"before\":\"" + before + "\"") + "}");
+    all += s.text;
+    const size_t b = s.text.find("before=");
+    if (b == std::string::npos) break;
+    before = s.text.substr(b + 7, s.text.find('\n', b) - b - 7);
+  }
+  for (uint64_t id = 63; id <= 66; ++id)
+    TEST_ASSERT_TRUE_MESSAGE(has(all, "harbour note " + std::to_string(id)), ("not searched: " + std::to_string(id)).c_str());
+  for (uint64_t id = 1; id <= 40; ++id)
+    TEST_ASSERT_FALSE_MESSAGE(has(all, "harbour note " + std::to_string(id) + "\n"), ("cleared row returned: " + std::to_string(id)).c_str());
+  TEST_ASSERT_FALSE(has(all, "harbour note 61\n"));
+  tx::OldRecord r;
+  TEST_ASSERT_TRUE(tx::readOldRecord(files, "1001", r));
+  TEST_ASSERT_EQUAL_UINT64(66, r.bnd);
+  TEST_ASSERT_EQUAL_UINT64(62, r.clr);
+  TEST_ASSERT_EQUAL_UINT64(66, r.seen);
+}
+
+// Ruling 157 item 1: 20,000 engine-2 rows appended since `seen`: the first search reads them once and writes the
+// record; the next search and the next boot read none of them.
+static void test_e2z75_r2_rows_appended_since_seen_are_read_once() {
+  txb::MemFiles files;
+  Past c0(files, "1001");
+  c0.weeks(2, "nothing");
+  struct CountOld : FakeOld {
+    uint64_t rowsPast = 0;   // rows handed out with id > 40
+    tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,
+                    tx::ReadStats& st) override {
+      const tx::Status s = FakeOld::read(after, upTo, max, out, end, st);
+      for (const tx::DayRow& r : out) rowsPast += r.id > 40;
+      return s;
+    }
+  } old;
+  for (uint64_t id = 1; id <= 20040; ++id) {
+    tx::DayRow r;
+    r.id = id;
+    r.t = kNow - 300 * kDay + id * 60;
+    r.role = tx::RowRole::Owner;
+    r.text = id <= 40 ? "lantern " + std::to_string(id) : "engine two";
+    r.ours = id > 40;
+    old.rows.push_back(r);
+  }
+  TEST_ASSERT_TRUE(tx::writeOldRecord(files, "1001", tx::OldRecord{40, 0, 0, 40}).ok());
+  plain::HistoryDeps d;
+  d.files = &files;
+  d.oldRows = [&old](const std::string&) -> tx::OldRows* { return &old; };
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001", "1001", owner);
+  plain::HistoryTools h(d);
+  (void)call(h, t, "search", R"({"query":"lantern"})");
+  TEST_ASSERT_EQUAL_MESSAGE(20000, (int)old.rowsPast, "the rows appended since seen, read once");
+  tx::OldRecord r;
+  TEST_ASSERT_TRUE(tx::readOldRecord(files, "1001", r));
+  TEST_ASSERT_EQUAL_UINT64(20040, r.seen);
+  TEST_ASSERT_EQUAL_UINT64(40, r.bnd);
+  old.rowsPast = 0;
+  (void)call(h, t, "search", R"({"query":"lantern"})");
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)old.rowsPast, "the next search reads none of them");
+  plain::HistoryTools boot(d);
+  (void)call(boot, t, "search", R"({"query":"lantern"})");
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)old.rowsPast, "the next boot reads none of them");
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -3295,6 +3393,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z72_one_call_over_cleared_conversations_keeps_one_budget);
   RUN_TEST(test_e2z72_r3_a_chat_cleared_twice_keeps_its_old_rows_memo_between_searches);
   RUN_TEST(test_e2z75_the_record_survives_a_restart_and_a_bad_record_is_written_again);
+  RUN_TEST(test_e2z75_r2_rows_and_a_clear_past_the_record_are_read_from_a_later_generation);
+  RUN_TEST(test_e2z75_r2_rows_appended_since_seen_are_read_once);
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);
   RUN_TEST(test_search_after_clear_finds_the_cleared_conversations_and_view_opens_the_hit);
   RUN_TEST(test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reaches_it);

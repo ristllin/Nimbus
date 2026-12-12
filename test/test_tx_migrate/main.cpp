@@ -20,6 +20,8 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/platform.h"
 #include "nimbus/orch/request_budget.h"
+#include "nimbus/orch/tx/old_engine.h"
+#include "nimbus/orch/tx/search.h"
 #include "world.h"
 
 namespace sp = harness_test::scripted;
@@ -379,6 +381,45 @@ void test_e2z75_the_import_keeps_the_bound_and_the_last_clear_and_a_reentry_move
   TEST_ASSERT_EQUAL_UINT64(last2, r.bnd);
   TEST_ASSERT_EQUAL_UINT64(clr2, r.clr);
   TEST_ASSERT_EQUAL_UINT64(0, r.unseen);
+}
+
+// Lane E2-Z75 round 2 (ruling 157 item 1): a re-entry batch planned, cut before it is applied, and resumed walks
+// nothing and writes no record (a gap from `seen`). Correctness never rests on the import: a search reads the rows
+// past the record's `seen` first, so the batch's rows are searched and no row its /clear cleared comes back.
+void test_e2z75_r2_a_resumed_reentry_batch_leaves_the_catch_up_to_the_search() {
+  World w;
+  const uint64_t t0 = kMonthStart + kDay;
+  for (int i = 0; i < 10; ++i) w.old.add(kChat, t0 + i * kHour, i % 2 ? "assistant" : "user", "message", "harbour note early");
+  w.done("first");
+  tx::OldRecord before;
+  TEST_ASSERT_TRUE(tx::readOldRecord(w.files, kChatKey, before));
+  // Back on engine 1: a /clear and rows after it; the return's re-entry is cut at its first append.
+  const uint64_t clr = w.old.add(kChat, t0 + 20 * kHour, "system", "event", "conversation cleared", "ev:clear");
+  for (int i = 0; i < 4; ++i) w.old.add(kChat, t0 + (21 + i) * kHour, "user", "message", "harbour note late");
+  w.files.refuseAppend = (long)w.files.appends;
+  tx::MigrationOutcome cut;
+  TEST_ASSERT_FALSE(w.run(cut).ok());
+  w.files.refuseAppend = -1;
+  w.done("resumed");
+  tx::OldRecord after;
+  TEST_ASSERT_TRUE(tx::readOldRecord(w.files, kChatKey, after));
+  TEST_ASSERT_EQUAL_UINT64_MESSAGE(before.seen, after.seen, "the resumed batch walked nothing: no record written");
+  // The search: the rows past `seen` are read first; the /clear is learned before any old row's hit.
+  tx::RowSourceRows rows(*w.src, nullptr);
+  tx::ClearMemo memo;
+  tx::SearchDeps d;
+  d.files = &w.files;
+  d.chatKey = kChatKey;
+  d.old = &rows;
+  d.clears = &memo;
+  tx::SearchAsk a;
+  a.query = "harbour note";
+  tx::SearchOutcome o;
+  TEST_ASSERT_TRUE(tx::search(d, a, o).ok());
+  TEST_ASSERT_EQUAL_UINT64(clr, memo.lastClear);
+  for (const tx::SearchHit& h : o.hits)
+    if (h.id[0] == 'm') TEST_ASSERT_TRUE_MESSAGE(tx::rowIdNumber(h.id) > clr, ("a cleared row came back: " + h.id).c_str());
+  TEST_ASSERT_TRUE(memo.known && memo.dirty);
 }
 
 void test_rows_with_no_old_pointer_are_imported_without_digest0() {
@@ -1271,6 +1312,7 @@ int main(int, char**) {
   gPlatform.delayMs = [](uint32_t ms) { gClock += ms; };
   gPlatform.nowEpoch = [] { return (uint64_t)0; };
   UNITY_BEGIN();
+  RUN_TEST(test_e2z75_r2_a_resumed_reentry_batch_leaves_the_catch_up_to_the_search);
   RUN_TEST(test_e2z75_the_import_keeps_the_bound_and_the_last_clear_and_a_reentry_moves_them);
   RUN_TEST(test_a_migrated_photo_keeps_its_note_on_its_part);
   RUN_TEST(test_the_import_budget_is_each_heads_full_due_mark);
