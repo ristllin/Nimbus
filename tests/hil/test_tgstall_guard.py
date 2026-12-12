@@ -98,6 +98,10 @@ def test_silent_poll_task_restarts_and_says_why(device, net, kind):
     _require_tgstall_verb(device)
     ip = _lan_ip(None)
     before: Optional[int] = _boot_n(net, ip)
+    # Lane E2-Z67d: a streak of guard restarts ends only after a healthy half hour (src/sys/poll_watch.cpp), so
+    # [block] right after [spin] counts 2: the new boot's streak is the one before plus one.
+    m = re.search(r"streak=(\d+)", _tgstall_status(device))
+    streak0 = int(m.group(1)) if m else 0
     device.drain(quiet=0.2)
     device.send(f"TGSTALL {kind}")
     line = device.expect("TGSTALL", timeout=5.0)
@@ -108,4 +112,6 @@ def test_silent_poll_task_restarts_and_says_why(device, net, kind):
     ok, why = stall_verdict(rep, kind)
     assert ok, f"TGSTALL {kind}: {why}"
     status = _tgstall_status(device)
-    assert "afterStall=1" in status and "streak=1" in status, f"the new boot does not know: {status!r}"
+    assert "afterStall=1" in status and f"streak={streak0 + 1}" in status, (
+        f"the new boot does not know: {status!r} (streak before {streak0})"
+    )
