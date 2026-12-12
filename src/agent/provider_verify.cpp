@@ -33,6 +33,7 @@
 #include "workspace_probe.h"       // CUM-537 probe queue + yielding fetch (host-tested)
 #include "connector_discovery_dev.h" // lane E2-C1: the discovery job one request a pass
 #include "nimbus/orch/connector_discovery.h"  // HttpAnswer, kYielded
+#include "nimbus/orch/connectors_wire.h"     // kWorkspaceRecheckMs: engine 2's slow clock
 #include "model_refresh.h"         // a deferred LLM verify still gets its model list
 #include "nimbus/orch/model_refresh.h"  // kRefreshMinLargest - a list refresh's floor
 #include "nimbus/harness/turn_memory.h"  // PsramFirstScope - a worker's small blocks off internal SRAM
