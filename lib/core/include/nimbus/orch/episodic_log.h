@@ -591,7 +591,7 @@ class AppendLogEpisodicStore : public EpisodicStore {
   std::string dir_;
   // Lane E2-Z73: a day-stream's span the card would not give back, from its first failed window to the stream's
   // cold end (the walk skips the rest of that day): not read again this boot, named again each time it is met.
-  // Bounded (kBadSpansMax, the oldest given up); a span on a day-stream re-created since is a different file and day.
+  // Bounded (kBadSpansMax, one given up when full); a span on a day-stream re-created since is a different file and day.
   struct BadSpan {
     uint32_t day;
     long from;

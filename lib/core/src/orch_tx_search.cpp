@@ -575,8 +575,8 @@ struct Scan {
   uint64_t lastOldT = 0;            // the stamp of the last earlier-engine row read (lane E2-Z73)
   uint32_t gapsPlaced = 0;          // spans placed before a row this call (round 3)
   bool gapUpTo(uint64_t toT) {      // a span the store could not read, up to the row at `toT` (0: the end)
-    if (out.gaps.size() >= kSearchGapsMax) return false;   // no room: the window ends at it
-    out.gaps.push_back(SearchOutcome::Gap{lastOldT, toT});
+    if (out.gapCount >= kSearchGapsMax) return false;   // no room: the window ends at it
+    out.gaps[out.gapCount++] = SearchOutcome::Gap{lastOldT, toT};
     return true;
   }
   uint32_t deadline() const { return d.nowMs && d.limits.wallMs ? (startMs + d.limits.wallMs) | 1u : 0; }

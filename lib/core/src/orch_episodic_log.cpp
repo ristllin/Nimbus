@@ -1190,8 +1190,8 @@ void AppendLogEpisodicStore::rememberBad(uint32_t day, long from) const {
   if (!fs_.cardAnswers()) return;   // the whole card failing is not this span's fault
   for (BadSpan& b : badSpans_)
     if (b.day == day) return (void)(b.from = std::min(b.from, from));
-  if (badSpans_.size() >= kBadSpansMax) badSpans_.erase(badSpans_.begin());
-  badSpans_.push_back(BadSpan{day, from});
+  if (badSpans_.size() < kBadSpansMax) badSpans_.push_back(BadSpan{day, from});
+  else badSpans_[day % kBadSpansMax] = BadSpan{day, from};   // full: one given up
 }
 
 bool AppendLogEpisodicStore::spanMet(AfterPage& p, uint32_t day, long from, long to) {

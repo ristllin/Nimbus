@@ -272,7 +272,7 @@ void absorb(tx::SearchOutcome& all, tx::SearchOutcome& o, const std::string& pre
   all.oldRead = all.oldRead || o.oldRead;
   all.unreadBulk += o.unreadBulk;
   all.card.gaps += o.card.gaps;
-  for (const tx::SearchOutcome::Gap& g : o.gaps) all.gaps.push_back(g);   // every span named (round 3)
+  for (uint8_t i = 0; i < o.gapCount && all.gapCount < tx::kSearchGapsMax; ++i) all.gaps[all.gapCount++] = o.gaps[i];
   all.further = o.further;
   all.furtherFromT = o.furtherFromT;
   all.furtherToT = o.furtherToT;
@@ -377,8 +377,13 @@ bool HistoryTools::askOf(const TurnCtx& turn, JsonObjectConst a, tx::SearchAsk& 
 // around it, from existing literals only: "<when> to <when> (earlier engine) results unreadable" ("..." for a side
 // with no row read). The hits found around it stand.
 std::string HistoryTools::gapLine(const tx::SearchOutcome::Gap& g) const {
-  const auto side = [this](uint64_t t) { return t ? hourOf(t, tz(t)) : std::string(R::kCutMark); };   // hour stamps
-  return side(g.fromT) + R::kSearchTo + side(g.toT) + R::kSrcEarlier + R::kSearchUnread + "\n";
+  std::string s = g.fromT ? hourOf(g.fromT, tz(g.fromT)) : std::string(R::kCutMark);   // hour stamps
+  s += R::kSearchTo;
+  s += g.toT ? hourOf(g.toT, tz(g.toT)) : std::string(R::kCutMark);
+  s += R::kSrcEarlier;
+  s += R::kSearchUnread;
+  s += '\n';
+  return s;
 }
 
 // The hits, best first, then the rest: how many more matches the window holds and their dates, or
@@ -394,7 +399,7 @@ std::string HistoryTools::answerText(const tx::SearchOutcome& o, const tx::Statu
   }
   if (o.hits.empty()) text += std::string(R::kSearchNone) + "\n";
   if (o.unreadBulk) text += std::to_string(o.unreadBulk) + R::kSearchUnread + "\n";
-  for (const tx::SearchOutcome::Gap& g : o.gaps) text += gapLine(g);   // one line a span
+  for (uint8_t i = 0; i < o.gapCount; ++i) text += gapLine(o.gaps[i]);   // one line a span (round 3)
   return text + restText(o, [this](uint64_t t) { return whenOf(t, tz(t)); });
 }
 
