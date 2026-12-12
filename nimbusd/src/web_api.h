@@ -719,6 +719,16 @@ class WebApi {
       out = ApiResp{200, "text/plain; charset=utf-8", rig_->connectorsCatalogForHead()};
       return true;
     }
+    // Lane E2-C1 (device parity, webui.cpp): the Connectors pane's Refresh asks for a discovery sweep.
+    if (base == "/api/connectors/check" && !get) {
+      if (!rig_->wantsWorkspaceProbe()) {
+        out = ApiResp{409, "application/json", R"({"error":"no_key","message":"Add your Mistral key first."})"};
+        return true;
+      }
+      kickProbe();
+      out = okJson(R"({"ok":true,"queued":true})");
+      return true;
+    }
     if (base != "/api/connectors") return false;
     if (get) {
       JsonDocument outDoc;
@@ -727,6 +737,10 @@ class WebApi {
       rig_->connectors().sanitizedConfigured(
           outDoc["configured"].to<JsonArray>(),
           [this](const nimbus::orch::ConnectorInfo& ci) { return rig_->connectorAuth(ci); });
+      for (JsonObject c : outDoc["configured"].as<JsonArray>()) c["byHand"] = true;   // typed by the owner
+      // Lane E2-C1: what the Mistral key was found to reach, and whether a sweep runs.
+      outDoc["wsChecking"] = rig_->discoveryChecking();
+      outDoc["discovered"]["mistral"] = serialized(rig_->discoveredJson());
       JsonDocument known;
       if (!deserializeJson(known, nimbus::orch::knownCatalogJson())) outDoc["known"] = known;
       JsonObject keyed = outDoc["keyed"].to<JsonObject>();
@@ -1260,11 +1274,11 @@ class WebApi {
     }
   }
 
-  // Queue ONE background workspace probe (coalesced: none while one is queued).
+  // Queue ONE background discovery sweep (coalesced: none while one is queued), one request a
+  // pass on the engine thread (lane E2-C1).
   void kickProbe() {
     if (!rig_->claimProbe()) return;
-    NimbusdRig* rig = rig_;
-    eng_->postWork([rig] { rig->refreshMistralWorkspace(); });
+    postDiscovery(rig_, eng_, /*start=*/true);
   }
 
   // tgAllow=<csv> (device /api/orch): replace the Telegram allowlist, persisted on the

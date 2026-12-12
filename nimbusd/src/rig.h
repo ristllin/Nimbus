@@ -73,6 +73,7 @@
 #include "nimbus/orch/wire_limits.h"     // foldDigestCap
 #include "posix_files.h"
 #include "posix_fs.h"
+#include "nimbus/orch/connector_discovery.h"   // lane E2-C1: the discovery job and registry
 #include "posix_platform.h"
 #include "provider_verify.h"
 #include "router_head.h"
@@ -1001,33 +1002,32 @@ class NimbusdRig {
     return foldDriver_->requestManual(chat) == agent::FoldDriver::Manual::Full ? 429 : 202;
   }
 
-  // ---- Mistral workspace probe (device parity: provider_verify syncMistralConnectors)
-  // A Mistral Studio connector is usable once the key's workspace LISTS it as active
-  // in GET /v1/connectors (the portable rule in connectors_wire.h). The device runs
-  // this after each Mistral verify; a hosted instance has no verify button, so the
-  // daemon runs it at startup, after a Mistral key is set, after a connectors write
-  // that finds it unchecked, and on POST /api/verify provider=mistral. Skipped (no
-  // request) unless an enabled Studio connector exists and a Mistral key is set.
-  // Returns whether a definitive answer landed. Engine thread only (it uses the
-  // engine's transport); readers take the snapshot under wsMu_.
+  // ---- connector discovery (lane E2-C1; device parity: connector_discovery_dev.cpp and
+  // provider_verify runDiscoveryStep). What the Mistral key reaches is DISCOVERED by the portable
+  // job (connector_discovery.h): the connector list read by its cursor, then each connector's
+  // accounts at the user, workspace and organization scopes, one request a pass. The web layer
+  // and the startup checks post one pass at a time on the engine thread (postDiscovery below), so
+  // a turn posted meanwhile runs between two requests. The hand-entered Mistral cards tick from
+  // the registry (workspaceFromRegistry). The registry is a file in the data folder, bound to the
+  // key's tag: a changed or removed key empties it.
   struct WorkspaceProbe {
     int status = -1;        // last HTTP status (0 transport failure, -1 never ran)
     size_t bytes = 0;       // size of the last response body
-    bool noted = false;     // the last body parsed into an answer
+    bool noted = false;     // the last sweep landed the connector list
     uint64_t epoch = 0;     // when it ran
-    uint32_t runs = 0;      // probes attempted since start (lets a poller see a new one)
+    uint32_t runs = 0;      // requests sent since start (lets a poller see a new one)
   };
-  // Whether a probe would do anything: a Mistral key (or `assumeKey`, for a caller
-  // about to apply one) and an enabled Studio connector. Lets the web layer skip
-  // queueing a no-op behind the engine.
+  // Whether a sweep would do anything: a Mistral key (or `assumeKey`, for a caller about to
+  // apply one).
   bool wantsWorkspaceProbe(bool assumeKey = false) const {
-    return (assumeKey || !cfg_.providerKey("mistral").empty()) &&
-           nimbus::orch::wantsMistralWorkspaceProbe(conns_.parsed());
+    return assumeKey || !cfg_.providerKey("mistral").empty();
   }
-  // Coalescing: at most one probe queued at a time. claimProbe() is true for the
-  // caller that should post one; the probe releases the claim as it starts, so a
-  // request that lands mid-probe queues exactly one follow-up.
+  // Coalescing: at most one sweep request queued at a time. claimProbe() is true for the caller
+  // that should post one; the sweep releases the claim as it starts, so a request that lands
+  // mid-sweep queues exactly one follow-up (which goes on with the same sweep).
   bool claimProbe() { return !probeQueued_.exchange(true); }
+  // A sweep is queued or running (the page's "N of M checked").
+  bool discoveryChecking() const { return probeQueued_.load() || sweeping_.load(); }
   // Whether the answer is worth refreshing on a connectors write: none yet, or an
   // enabled Studio connector the last answer did not list (the owner may have just
   // added it in Mistral). A hosted page has no verify button to force this.
@@ -1039,32 +1039,76 @@ class NimbusdRig {
         return true;
     return false;
   }
-  bool refreshMistralWorkspace() {
-    probeQueued_.store(false);   // a request arriving from now on queues a fresh probe
+  // Engine thread only: begin a sweep (a running one goes on where it stood). True when the
+  // caller should drive it: no chain of passes is running already.
+  bool startDiscovery() {
+    probeQueued_.store(false);   // a request arriving from now on queues a follow-up
+    loadRegistryOnce();
     const std::string key = cfg_.providerKey("mistral");
-    if (!wantsWorkspaceProbe()) return false;
+    if (!key.empty()) {
+      connReg_.keyTag = nimbus::orch::mistralKeyTag(key);
+      job_.start();
+      publishRegistry();
+    }
+    sweeping_.store(job_.running());
+    if (chainLive_) return false;
+    chainLive_ = true;
+    return true;
+  }
+  // Engine thread only: one request of the sweep. True while the job wants another; the claim
+  // is released when it does not.
+  bool discoveryStep() {
+    loadRegistryOnce();
+    const std::string key = cfg_.providerKey("mistral");
+    std::string path;
+    if (key.empty() || !job_.next(path)) {
+      chainLive_ = false;
+      sweeping_.store(false);
+      return false;
+    }
     agent::HttpRequest req;
     req.method = "GET";
     req.host = "api.mistral.ai";
-    req.path = "/v1/connectors?page_size=100";
+    req.path = path;
     req.timeoutMs = 25000;
     req.headers.push_back({"Authorization", "Bearer " + key});
     req.headers.push_back({"Accept", "application/json"});
     agent::HttpResponse resp;
     std::string err;
     const bool sent = http_->exec(req, resp, err);
-    nimbus::orch::MistralWorkspace fresh;
-    // Only a 200 carries a listing; anything else is "no signal" (keep the last).
-    const bool noted = sent && resp.status == 200 &&
-                       nimbus::orch::noteMistralWorkspaceProbe(fresh, resp.body.c_str());
+    const bool listing = connReg_.phase == nimbus::orch::SweepPhase::List;
+    job_.begin();
+    if (sent) job_.feed(resp.body.data(), resp.body.size());
+    const auto step = job_.finish(sent ? resp.status : 0, sent, vclock::epoch());
+    const bool listLanded = listing && connReg_.phase != nimbus::orch::SweepPhase::List && step != decltype(step)::Stopped;
+    if (step != decltype(step)::Retry) {
+      persistRegistry();
+      publishRegistry();
+    }
+    {
+      std::lock_guard<std::mutex> lk(wsMu_);
+      wsProbe_ = WorkspaceProbe{sent ? resp.status : 0, resp.body.size(), listLanded || (wsProbe_.noted && !listing),
+                                vclock::epoch(), wsProbe_.runs + 1};
+    }
+    std::fprintf(stderr, "[nimbusd] connectors: discovery GET %s HTTP %d (%zu bytes)%s\n", path.c_str(),
+                 sent ? resp.status : 0, resp.body.size(),
+                 step == decltype(step)::Stopped ? (" - stopped: " + connReg_.stopped).c_str() : "");
+    const bool more = job_.running();
+    if (!more) chainLive_ = false;
+    sweeping_.store(more);
+    return more;
+  }
+  // A whole sweep inline (the one-shot CLI): true when the connector list landed.
+  bool refreshMistralWorkspace() {
+    startDiscovery();
+    bool landed = false;
+    while (discoveryStep()) landed = landed || wsProbe_.noted;
+    return landed || workspaceProbe().noted;
+  }
+  // GET /api/connectors discovered.mistral ("null" before anything was found).
+  std::string discoveredJson() const {
     std::lock_guard<std::mutex> lk(wsMu_);
-    if (noted) ws_ = std::move(fresh);
-    wsProbe_ = WorkspaceProbe{sent ? resp.status : 0, resp.body.size(), noted,
-                              vclock::epoch(), wsProbe_.runs + 1};
-    std::fprintf(stderr, "[nimbusd] connectors: mistral workspace probe HTTP %d (%zu bytes)%s\n",
-                 wsProbe_.status, wsProbe_.bytes,
-                 noted ? "" : " - no answer, kept the last one");
-    return noted;
+    return regView_.empty() ? std::string("null") : regView_;
   }
   WorkspaceProbe workspaceProbe() const {
     std::lock_guard<std::mutex> lk(wsMu_);
@@ -1302,8 +1346,13 @@ class NimbusdRig {
     // listed under the OLD key's workspace must not read usable under the new key
     // until a fresh probe lands (the web layer kicks one right after).
     if (host == "mistral") {
+      job_.abandon();   // lane E2-C1: the discovered connectors were the old key's too
+      connReg_ = nimbus::orch::ConnectorRegistry();
+      regLoaded_ = true;
+      std::remove(registryPath().c_str());
       std::lock_guard<std::mutex> lk(wsMu_);
       ws_ = nimbus::orch::MistralWorkspace();
+      regView_.clear();
     }
     applyEmbedPick();             // memory follows the keys this instance now holds
     buildEngine();                // re-register heads for the new key set
@@ -3914,7 +3963,40 @@ class NimbusdRig {
   mutable std::mutex wsMu_;
   nimbus::orch::MistralWorkspace ws_;
   WorkspaceProbe wsProbe_;
-  std::atomic<bool> probeQueued_{false};   // one workspace probe queued at a time
+  std::atomic<bool> probeQueued_{false};   // one discovery sweep queued at a time
+  // Lane E2-C1: the discovery job and its registry (engine thread only); regView_ is the
+  // route's JSON, under wsMu_.
+  nimbus::orch::ConnectorRegistry connReg_;
+  nimbus::orch::DiscoveryJob job_{connReg_};
+  bool regLoaded_ = false;
+  bool chainLive_ = false;              // a chain of passes is posted (engine thread)
+  std::atomic<bool> sweeping_{false};   // the job wants more requests
+  std::string regView_;
+  std::string registryPath() const { return opt_.dataDir + "/conn_reg.json"; }
+  void loadRegistryOnce() {
+    if (regLoaded_) return;
+    regLoaded_ = true;
+    std::string text;
+    if (!fsutil::readFile(registryPath(), text)) return;
+    const std::string key = cfg_.providerKey("mistral");
+    if (!key.empty() && nimbus::orch::loadRegistry(text, nimbus::orch::mistralKeyTag(key), connReg_)) {
+      job_.resume();
+      publishRegistry();
+    } else {
+      std::remove(registryPath().c_str());   // another key's, or unreadable: never shown
+    }
+  }
+  void persistRegistry() { (void)fsutil::writeFileAtomic(registryPath(), nimbus::orch::registryJson(connReg_, true)); }
+  void publishRegistry() {
+    std::string j = nimbus::orch::registryJson(connReg_, false);
+    nimbus::orch::MistralWorkspace ws;
+    // Once a list has landed (an empty one is an answer too), never mid-list.
+    const bool tick = connReg_.phase != nimbus::orch::SweepPhase::List && (connReg_.refreshed || !connReg_.connectors.empty());
+    if (tick) nimbus::orch::workspaceFromRegistry(connReg_, ws);
+    std::lock_guard<std::mutex> lk(wsMu_);
+    regView_.swap(j);
+    if (tick) ws_ = std::move(ws);
+  }
   std::map<std::string, std::string> memory_;   // running memory per chat (engine thread)
   std::string bgNs_;   // the data namespace that owns the in-flight sub-agent work
   std::string convId_, antEnv_, antAgents_, lastHost_, lastServedBy_;
@@ -3927,5 +4009,15 @@ class NimbusdRig {
   std::vector<TurnRecord> turns_;
   std::atomic<uint32_t> keyGen_{0};   // bumps on each in-app key change (engine thread; the web layer reads it)
 };
+
+// Lane E2-C1: post a discovery sweep one request at a time on the engine thread (`start` asks for
+// the sweep first). A turn posted between two passes runs before the next one.
+template <class Eng>
+void postDiscovery(NimbusdRig* rig, Eng* eng, bool start) {
+  eng->postWork([rig, eng, start] {
+    if (start && !rig->startDiscovery()) return;   // a chain already drives the sweep
+    if (rig->discoveryStep()) postDiscovery(rig, eng, false);
+  });
+}
 
 }  // namespace nimbusd

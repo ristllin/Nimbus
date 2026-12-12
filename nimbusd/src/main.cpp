@@ -424,13 +424,13 @@ void logStartupConfig(const nimbusd::Config& cfg, const nimbusd::NimbusdRig::Opt
 }
 
 // Background checks queued on the engine thread at start, before any turn:
-//  * the Mistral workspace answer is RAM state, so probe it and an enabled Studio
-//    connector (gcal/notion/slack) is usable after a restart without anyone pressing
-//    verify (a no-op without a Mistral key or an enabled Studio connector);
+//  * one connector discovery sweep (lane E2-C1): what the Mistral key reaches, and the
+//    hand-entered Studio cards tick from it, without anyone pressing verify (a no-op
+//    without a Mistral key);
 //  * verify every keyed provider once (CUM-545): the badge and the model pickers
 //    read the verdict and the harvested catalog (unmetered model-list reads).
 void queueStartupChecks(nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng) {
-  if (rig.claimProbe()) eng.postWork([&rig] { rig.refreshMistralWorkspace(); });
+  if (rig.claimProbe()) nimbusd::postDiscovery(&rig, &eng, /*start=*/true);   // lane E2-C1
   for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; i++) {
     const std::string slug = nimbus::orch::kProviderSlots[i].slug;
     if (rig.keyedForEngine(slug) && rig.claimVerify(slug))

@@ -98,12 +98,36 @@ which is skipped rather than sent a request that cannot succeed. A bare name
 means no known problem; a successful OAuth refresh since the last restart is
 positive proof the credential works.
 
+## Connectors found from your Mistral key
+
+A Mistral key tells which connectors it may use and which accounts are connected
+to each; an OpenAI, Anthropic or Z.ai key tells nothing, so those stay cards you
+set up by hand. The top of **Assistant → Connectors**, **Found from your keys**,
+lists what the device found: every connector with an account (its accounts by the
+title you gave them in Mistral, user, workspace or organization, the default one
+marked, and each account's state, **not checked** until you check it), how many
+tools the connector has once they were read, the connectors Mistral offers with
+no account yet, and when the list was last refreshed. While it reads, the line
+says **N of M checked**; **Refresh** reads it again. On the Models tab, a line
+under each key sums it up ("Connectors: 3 connectors, 4 accounts"; a provider's
+hand-entered cards count as "set up by hand").
+
+The device reads the list itself, one request at a time: the connector list in
+small pages, then each connector's accounts (`GET /v1/connectors`, then the user,
+workspace and organization credentials of each). For 18 connectors that is 59
+small requests. It starts when you save or verify a Mistral key, once about 90
+seconds after a restart, and from **Refresh**. A message you send while it reads
+goes first: the read stops and goes on where it stopped. A connector's tools are
+not read in this sweep. What it found is kept in a small file on the device's own
+storage (at most 32 KB; no SD card needed) under a tag of the key, never the key;
+a new or removed Mistral key empties it. A connector's results, once the
+assistant uses one, become part of the conversation and are stored with it (on
+the SD card, or the device's own storage without one) until /clear; they are not
+written to the device log.
+
 **Mistral Studio connectors: the workspace listing decides.** A Studio connector
 (Google Calendar, Notion, Slack, ...) has no credential on the device, so its
-state comes from Mistral. The device asks Mistral which connectors the key's
-workspace offers (`GET /v1/connectors`) on each Mistral **Verify**, and on its own
-when you **Save** a connector card and after a restart, whenever a Studio
-connector is not listed yet. That check needs no click from you:
+state comes from Mistral: the same list above. That check needs no click from you:
 
 - **Listed and active:** usable. The assistant is told it can use it, and the
   Connectors tab shows where it runs.
@@ -117,12 +141,12 @@ connector is not listed yet. That check needs no click from you:
   workspace** and updates by itself when the check lands. Only the status
   updates, so a token you are typing or a provider you are picking on another
   card stays as it is. The check also steps aside for the assistant: if you send
-  a message while it runs, it stops and tries again two minutes later.
+  a message while it runs, it stops and goes on a few seconds after the reply.
 - **Not checked** (no Mistral key yet, or the check could not run): the card
   shows **Mistral workspace not checked**, says why the last check did not
   finish (the device was low on memory, the assistant was busy, the connection
-  was busy, or Mistral did not answer) and when the next automatic check runs,
-  with a **Check Now** button that runs the check alone, without a full Verify.
+  was busy, or Mistral did not answer), with a **Check Now** button that runs the
+  check alone, without a full Verify.
   The connector still rides Mistral sub-agents, and the assistant is told it is
   **unconfirmed**: it may try it through a Mistral sub-agent, and if the result
   says the connector was not called, it tells you it is not connected yet.
@@ -130,8 +154,7 @@ connector is not listed yet. That check needs no click from you:
 The last good answer is kept on the device (a small file in internal storage,
 tied to the Mistral key it was learned with, never the key itself), so a restart
 or a check that cannot finish never drops a confirmed connector back to "not
-checked". While a Studio connector is unconfirmed, the device checks again every
-30 minutes on its own. With more than two Mistral connectors and built-ins on at
+checked". With more than two Mistral connectors and built-ins on at
 once, the Connectors tab warns that Mistral answers slowly: each one rides the same
 Mistral call, which the device stops waiting for after about a minute. When you
 pick Mistral on a card, the connector-id field fills in Mistral's own name for it

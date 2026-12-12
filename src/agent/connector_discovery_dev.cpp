@@ -163,7 +163,8 @@ bool finishAnswer(int status, bool complete, uint32_t keyGeneration) {
     publish();
     // The hand-entered Mistral cards tick from what the sweep found (it replaces the single
     // /v1/connectors probe); never mid-list, when only a partial page is known.
-    if (st().reg.phase != nimbus::orch::SweepPhase::List && !st().reg.connectors.empty()) {
+    // Once a list has landed (an empty one is an answer too).
+    if (st().reg.phase != nimbus::orch::SweepPhase::List && (st().reg.refreshed || !st().reg.connectors.empty())) {
       nimbus::orch::MistralWorkspace ws;
       nimbus::orch::workspaceFromRegistry(st().reg, ws);
       connectors::noteMistralWorkspace(ws, keyGeneration);
