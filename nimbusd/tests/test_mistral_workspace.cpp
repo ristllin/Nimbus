@@ -1,3 +1,4 @@
+#include <sys/stat.h>
 // test_mistral_workspace - offline (T1/T2) proof that a hosted instance gates
 // Mistral Studio connectors exactly like the device: usable once the key's
 // workspace LISTS the connector as active in GET /v1/connectors (is_authenticated is
@@ -520,6 +521,47 @@ static void testSweepIsSpaced(ndtest::Ctx& c) {
 
 // (j) round 3: a default (engine-1) hosted instance with a Mistral key and no Studio card sends
 // nothing at start or in the one-shot CLI, and its page gets no engine-2 fields.
+// Lane E2-C2 round 2 (ruling 158 A6): a restart in the middle of a refresh keeps the last finished registry serving
+// the head's line and the tools until the resumed sweep ends.
+static void testCutRefreshKeepsTheLine(ndtest::Ctx& c) {
+  std::printf("  -- (k) a refresh a restart cut short: the last finished registry still serves the line --\n");
+  clearEnv();
+  NimbusdRig::Options o = opts("mws-k", "mistral");
+  o.engine = 2;
+  FakeMistralRoutes tx;
+  Config cfg;
+  {
+    nimbus::orch::ConnectorRegistry r;
+    r.keyTag = nimbus::orch::mistralKeyTag(std::string("mk_TEST_KEY_11"));
+    r.refreshed = 1700000000;
+    r.phase = nimbus::orch::SweepPhase::Credentials;   // the refresh was reading accounts when the restart came
+    r.at = 1;
+    nimbus::orch::DiscoveredConnector cal;
+    cal.name = "google_calendar";
+    nimbus::orch::DiscoveredAccount a;
+    a.cred = "cal_cred";
+    a.title = "Made-up calendar";
+    cal.accounts.push_back(a);
+    nimbus::orch::DiscoveredConnector two;
+    two.name = "notion";
+    r.connectors = {cal, two};
+    ::mkdir(o.dataDir.substr(0, o.dataDir.rfind('/')).c_str(), 0755);
+    ::mkdir(o.dataDir.c_str(), 0755);
+    FILE* f = std::fopen((o.dataDir + "/conn_reg.json").c_str(), "wb");
+    c.ok(f != nullptr, "the registry file is written");
+    if (!f) return;
+    const std::string dump = nimbus::orch::registryJson(r, true);
+    std::fwrite(dump.data(), 1, dump.size(), f);
+    std::fclose(f);
+  }
+  setenv("MISTRAL_API_KEY", "mk_TEST_KEY_11", 1);   // the key the file was written under (no key change)
+  Config cfg2;
+  NimbusdRig rig(cfg2, o, &tx);
+  const agent::plain::ConnectorFacts f = rig.connectorFacts();
+  c.ok(f.state == agent::plain::FoundState::Finished && f.hasAccount(), "the line names the accounts found before");
+  clearEnv();
+}
+
 static void testEngine1KeepsTheOldRule(ndtest::Ctx& c) {
   std::printf("  -- (j) engine 1: no sweep without a Studio card, no engine-2 fields --\n");
   clearEnv();
@@ -590,6 +632,7 @@ int main() {
   testCoalesceTagAndQueuedSave(c);
   testSweepIsSpaced(c);
   testEngine1KeepsTheOldRule(c);
+  testCutRefreshKeepsTheLine(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

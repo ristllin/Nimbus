@@ -23,10 +23,23 @@ namespace {
 // The fake provider: by path. Every fixture is made up; the shapes are those recorded on 12 Dec 2026.
 struct FakeConnectors : agent::HttpTransport {
   std::vector<std::string> asked;
+  bool limited = false;          // round 2: the call answers 429, its limit headers as the daemon's transport gives them
+  size_t maxBytesAsked = 0;      // the read bound the request carried
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string&) override {
     std::lock_guard<std::mutex> lk(mu_);
     asked.push_back(req.method + " " + req.path);
+    maxBytesAsked = req.maxResponseBytes;
     out.status = 200;
+    if (limited && req.path.find("/call?") != std::string::npos) {
+      // As DaemonHttpTransport: out.headers stays empty; an error's headers reach only req.errHeaders.
+      out.status = 429;
+      out.body = R"({"detail":"made-up limit"})";
+      for (const auto& h : agent::HeaderList{{"x-ratelimit-limit-mcp-minute", "60"},
+                                             {"x-ratelimit-remaining-mcp-minute", "0"},
+                                             {"retry-after", "9"}})
+        agent::captureErrHeader(req, out.status, h.first, h.second);
+      return true;
+    }
     out.headers = {{"x-ratelimit-limit-mcp-minute", "60"}, {"x-ratelimit-remaining-mcp-minute", "59"}};
     if (req.path == "/v1/connectors/calx/tools") {
       out.body =
@@ -149,7 +162,7 @@ void caseOwnerReadsThroughAConnector(ndtest::Ctx& c) {
   }
   c.ok(h.mistral.calls() == 1, "one direct call reached the provider");
   std::lock_guard<std::mutex> lk(h.regMu);
-  c.ok(h.reg.connectors[0].marks.size() == 2 && h.reg.connectors[0].accounts[0].state == nimbus::orch::AccountState::Answers,
+  c.ok(h.reg.connectors[0].marks.size() == 1 && h.reg.connectors[0].accounts[0].state == nimbus::orch::AccountState::Answers,
        "the registry keeps the tools' marks and the account's state");
   ndtest::rmTree(dir);
 }
@@ -175,6 +188,26 @@ void caseSwitchOffRefuses(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Round 2 (ruling 158 A6): the daemon bounds an answer's bytes and gives the reader an error's limit headers, so a
+// 429 tells the hosted head its window and wait as the device's does.
+void caseLimitHeadersAndBound(ndtest::Ctx& c) {
+  std::printf("  (c) a 429 on the daemon names its window and the provider's wait; the answer's bytes are bounded\n");
+  const std::string dir = ndtest::scratchDir("e2c2c");
+  Host h(dir);
+  h.reg.shareOtherHeads = true;
+  h.mistral.limited = true;
+  nimbus::orch::setToolMarks(h.reg, "calx", {{"list_cals", true, true}}, 1, 1);
+  h.model.push(sp::call("connector_call", R"({"connector":"calx","tool":"list_cals","account":"calx_home"})"));
+  h.model.push(sp::say("Later."));
+  c.eq(h.start(), "", "the host starts");
+  (void)h.host->say("owner", "How many calendars do I have?", "web");
+  const auto& reqs = h.model.requests();
+  c.ok(reqs.size() == 2 && has(reqs[1].body, std::string(tr::kConnWindow) + "minute" + tr::kConnWait + "9"),
+       "the head reads the window and the wait");
+  c.ok(h.mistral.maxBytesAsked == nimbusd::kHostedConnectorAnswerMax, "the request carries the read bound");
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -182,6 +215,7 @@ int main() {
   std::printf("test_engine2_connectors\n");
   caseOwnerReadsThroughAConnector(c);
   caseSwitchOffRefuses(c);
+  caseLimitHeadersAndBound(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
