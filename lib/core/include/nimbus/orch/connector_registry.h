@@ -1,0 +1,91 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// connector_registry - what a provider key was found to reach (ruling 152 items 3, 4, 5, 7, 11;
+// lane E2-C1). Mistral is the one provider whose key alone tells its connectors (GET
+// /v1/connectors) and the accounts connected to each (the user, workspace and organization
+// credentials endpoints); OpenAI, Anthropic and Z.ai keys tell nothing, so their connectors stay
+// the owner's hand-entered cards. The registry is DISCOVERED, never typed: the discovery job
+// (connector_discovery.h) fills it one request at a time.
+//
+// Bound to the key that discovered it: the dump carries the key's SHA-256 tag
+// (mistralKeyTag, never the key), and a load under another key yields an empty registry.
+// Stored as one small text file on the flash's /data partition (never NVS, never the card), so a
+// device with no card keeps it; at most kRegistryMaxBytes.
+//
+// An account's state and handle are FIELDS this lane only reads and shows ("not checked" for
+// every account); the read-only check that sets them comes with lane E2-C2.
+namespace nimbus {
+namespace orch {
+
+constexpr size_t kRegMaxConnectors = 48;        // the owner's key lists 18 today
+constexpr size_t kRegMaxAccountsPerConnector = 8;
+constexpr size_t kRegMaxAccounts = 32;          // across every connector
+constexpr size_t kRegMaxField = 64;             // bytes kept of a name, title or handle
+constexpr size_t kRegMaxNote = 128;             // bytes kept of a provider's tool-error text
+constexpr size_t kRegistryMaxBytes = 32 * 1024; // the dump's worst case is about 25 KB
+
+enum class AccountState : uint8_t { NotChecked = 0, Answers = 1, ToolError = 2 };
+const char* accountStateWords(AccountState s);   // "not checked", "answers", "tool error"
+
+struct DiscoveredAccount {
+  std::string cred;     // the provider's credential name (Mistral's credentials_name)
+  std::string title;    // the owner's label for it ("" when none)
+  char scope = 'u';     // u user, w workspace, o organization
+  bool isDefault = false;
+  AccountState state = AccountState::NotChecked;
+  std::string handle;   // the account's own address or id, once learned (lane E2-C2)
+  std::string note;     // the provider's own text for a tool error, shown verbatim (lane E2-C2)
+};
+
+struct DiscoveredConnector {
+  std::string name;        // the provider's connector name (gmail, google_calendar)
+  std::string id;          // the provider's id (a custom connector rides by it)
+  std::string title;       // the provider's display name ("Gmail"), "" when none
+  std::string protocol;    // mcp or http
+  std::string visibility;  // shared_global, shared_org, shared_workspace, private
+  bool checked = false;    // its accounts were read in the current sweep
+  int tools = -1;          // tools the provider lists for it; -1 not fetched yet
+  int readOnly = -1;       // of those, the ones it marks read-only; -1 not fetched yet
+  std::vector<DiscoveredAccount> accounts;
+};
+
+// Where a sweep stands. Persisted with the registry, so a restart resumes the credentials
+// phase at the connector it reached (the list phase, a few requests, starts again).
+enum class SweepPhase : uint8_t { Idle = 0, List = 1, Credentials = 2 };
+
+struct ConnectorRegistry {
+  std::string provider = "mistral";
+  std::string keyTag;             // mistralKeyTag of the key that discovered it
+  uint64_t refreshed = 0;         // epoch seconds of the last finished sweep (0 never)
+  SweepPhase phase = SweepPhase::Idle;
+  uint16_t at = 0;                // the connector the credentials phase reached
+  std::string stopped;            // why the last sweep stopped early ("" it did not)
+  std::vector<DiscoveredConnector> connectors;
+
+  bool empty() const { return connectors.empty() && refreshed == 0 && phase == SweepPhase::Idle; }
+  size_t accountCount() const;
+  size_t connectedCount() const;  // connectors with at least one account
+  size_t checkedCount() const;
+  const DiscoveredConnector* find(const std::string& name) const;
+};
+
+// Clip to `max` bytes on a UTF-8 boundary, with tabs and line breaks turned to spaces (the
+// dump is one record per line, tab-separated).
+std::string regClip(const std::string& s, size_t max);
+
+// The file text (at most kRegistryMaxBytes; past it the last connectors are left out).
+std::string dumpRegistry(const ConnectorRegistry& r);
+// Parse a dump. False (and `out` reset with `keyTag`) when the text is torn, foreign, too
+// large, or was written under another key: a changed key empties the registry.
+bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out);
+
+// The registry as the JSON object GET /api/connectors serves under discovered.<provider>
+// (no key, no tag). `checking`: a sweep is running or queued.
+std::string registryJson(const ConnectorRegistry& r, bool checking);
+
+}  // namespace orch
+}  // namespace nimbus
