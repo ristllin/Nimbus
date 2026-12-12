@@ -272,6 +272,7 @@ void absorb(tx::SearchOutcome& all, tx::SearchOutcome& o, const std::string& pre
   all.oldRead = all.oldRead || o.oldRead;
   all.unreadBulk += o.unreadBulk;
   all.held = all.held || o.held;
+  all.withheldRead = all.withheldRead || o.withheldRead;   // lane E2-C2
   all.card.gaps += o.card.gaps;
   for (uint8_t i = 0; i < o.gapCount && all.gapCount < tx::kSearchGapsMax; ++i) all.gaps[all.gapCount++] = o.gaps[i];
   all.further = o.further;
@@ -412,21 +413,12 @@ bool HistoryTools::connectorHeld(const std::string& cp, const TurnCtx& turn) con
   return !cp.empty() && !(d_.connectorShown && d_.connectorShown(cp, turn));
 }
 
-// Lane E2-C2 (ruling 158 A1): a hit from a connector's answer stays in only where its provider may get it on this
-// turn; the rest are left out and counted. `connector`: the provider of a hit left in ("" none).
-size_t HistoryTools::connectorHits(const TurnCtx& turn, std::vector<tx::SearchHit>& hits, std::string& connector) const {
-  const size_t before = hits.size();
-  hits.erase(std::remove_if(hits.begin(), hits.end(), [&](const tx::SearchHit& h) { return connectorHeld(h.cp, turn); }),
-             hits.end());
-  for (const tx::SearchHit& h : hits)
-    if (!h.cp.empty()) connector = h.cp;
-  return before - hits.size();
+// Lane E2-C2 round 3: one fixed line, the same whatever the query, when the range read held a connector's answer this
+// turn's head may not get (never searched).
+static std::string withheldLine(bool held) {
+  return held ? "\n" + std::string(texts::tool_results::kSrcConnHeld) + texts::tool_results::kConnConsent + "]" : std::string();
 }
 
-static std::string heldBackLine(size_t n) {
-  if (!n) return std::string();
-  return "\n[" + std::to_string(n) + texts::tool_results::kSrcConnHeld + texts::tool_results::kConnConsent + "]";
-}
 
 ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObjectConst a) {
   const std::string query = str(a, "query");
@@ -444,10 +436,9 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   tx::SearchOutcome o;
   const tx::Status st = searchFrom(turn, chained, g, ask, o);
   card_ = o.card;
-  std::string connector;
-  const size_t heldBack = connectorHits(turn, o.hits, connector);   // E2-C2 (ruling 158 A1)
-  ToolOutput out = ok(answerText(o, st, turn.chatKey != turn.chatId) + heldBackLine(heldBack));
-  out.connector = connector;
+  ToolOutput out = ok(answerText(o, st, turn.chatKey != turn.chatId) + withheldLine(o.withheldRead));
+  for (const tx::SearchHit& h : o.hits)   // E2-C2: a connector's answer shown holds the turn's fail-over
+    if (!h.cp.empty()) out.connector = h.cp;
   out.isError = !st.ok() && o.hits.empty();
   // An excerpt of outside content is outside content.
   out.outside = std::any_of(o.hits.begin(), o.hits.end(), [](const tx::SearchHit& h) { return h.outside; });
@@ -511,6 +502,7 @@ tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, 
     sd.clears = &memo.clears;
   }
   sd.itemOutside = storedOutside;
+  sd.withheld = [this, turn](const tx::Item& it) { return connectorHeld(it.cp, turn); };   // E2-C2 round 3
   return sd;
 }
 

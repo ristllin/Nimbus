@@ -233,6 +233,10 @@ struct SearchDeps {
   // frame, from an assistant text of a turn that holds one, or from an earlier engine's assistant or
   // photo row (its class is not known: fail closed) is outside.
   std::function<bool(const Item& it)> itemOutside;
+  // Lane E2-C2 round 3 (ruling 158 A1 as amended): a stored item this call may not search at all (a connector's
+  // answer the turn's head may not get). It is never matched, ranked or counted; the outcome only says the range
+  // read held one (SearchOutcome::withheldRead). Null: none.
+  std::function<bool(const Item& it)> withheld;
   std::function<uint32_t()> nowMs; // monotonic, the card time; null: none
   // Lane E2-Z72: called at the scan's chunk boundaries (after each card read, after each page of the earlier
   // engine's rows), never under the card lock. The device yields its task for one tick there, so the tasks below
@@ -266,6 +270,7 @@ struct SearchOutcome {
   std::string next;                // the cursor of the next call ("" = nothing more)
   bool oldRead = false;            // the earlier engine's rows were reached
   uint32_t unreadBulk = 0;         // results whose stored text was gone (not searched)
+  bool withheldRead = false;       // lane E2-C2: the range read held an item SearchDeps::withheld left unsearched
   // Lane E2-Z73: spans of the earlier engine's rows that could not be read, each between the row read before it and
   // the row read after it (0: none on that side). The hits around them stand. Round 3: every span is named; past
   // kSearchGapsMax in one call the window ends at the next one and the following call names it.

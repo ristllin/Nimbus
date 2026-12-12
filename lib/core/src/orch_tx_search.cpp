@@ -669,6 +669,16 @@ struct Scan {
     if (it.kind == ItemKind::User && it.m) mirrored.push_back(it.m);
   }
 
+  // Lane E2-C2 round 3: a result marked with a connector's provider ("cp") the caller withholds is decided before
+  // any word is looked at: never matched, ranked or counted; the outcome only notes that the range held one.
+  bool withheldLine(const Line& ln, const LineHeader& h, bool& decoded) {
+    if (!d.withheld || h.kind != ItemKind::Result || !containsFolded(ln.data, ln.len, "\"cp\":")) return false;
+    if (!decoded && !(decoded = decodeLine(ln.data, ln.len, it).ok())) return false;
+    if (!d.withheld(it)) return false;
+    out.withheldRead = true;
+    return true;
+  }
+
   // E2-Z59 (ruling 144): a closed conversation's summary is matched and cut from its text as shown.
   bool shownSummary(ItemKind k) const { return k == ItemKind::Digest && !d.idPrefix.empty(); }
 
@@ -680,6 +690,7 @@ struct Scan {
     const bool bulk = (h.kind == ItemKind::Result || h.kind == ItemKind::Assistant) &&
                       containsFolded(ln.data, ln.len, "\"hdl\":");
     const bool shown = shownSummary(h.kind);   // E2-Z59: matched as shown
+    if (withheldLine(ln, h, decoded)) return Status::success();   // lane E2-C2: before any word is looked at
     if (!bulk && !shown && !allIn(ln.data, ln.len, words)) return Status::success();   // a word missing: no decode
     if (!decoded && !decodeLine(ln.data, ln.len, it).ok()) return Status::success();
     if (it.kind == ItemKind::Result && ownResult(it.n)) return Status::success();

@@ -2418,6 +2418,35 @@ static void test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_
   dev.model.push(sp::call("append_file", R"({"path":"a/b.txt","text":"x"})"));
   dev.model.push(sp::say("Three threads."));
   TEST_ASSERT_TRUE(dev.say("How many threads?").ok());
+  // Round 3 (ruling 158 A1 as amended): a withheld answer is never matched or counted: a query whose words occur only
+  // in it and one whose words occur nowhere give the same result (the query itself read the same way); with the
+  // switch on the first finds it.
+  {
+    nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+    auto searchFor = [&](const std::string& q) {
+      plain::TurnCtx t;
+      t.chatKey = t.chatId = "1001";
+      t.host = "api.anthropic.com";
+      t.trigger = plain::Trigger::Owner;
+      t.turn = 99;
+      t.who = &owner;
+      plain::ToolCall c;
+      c.id = "s";
+      c.name = "search";
+      c.argsJson = "{\"query\":\"" + q + "\"}";
+      plain::ToolOutput o;
+      TEST_ASSERT_TRUE(hist.answer(c, t, o));
+      std::string text = o.text;
+      for (size_t at = text.find(q); at != std::string::npos; at = text.find(q)) text.replace(at, q.size(), "<q>");
+      return text;
+    };
+    const std::string held = searchFor("SECRET-MAIL-77"), none = searchFor("NOWHERE-QQ-55");
+    TEST_ASSERT_EQUAL_STRING(none.c_str(), held.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(held, plain::texts::tool_results::kSrcConnHeld), held.c_str());
+    share = true;
+    TEST_ASSERT_TRUE(has(searchFor("SECRET-MAIL-77"), "<q> three"));
+    share = false;
+  }
   // A later turn on `prov`: the head views the stored answer by its stub's id, then searches for its words.
   auto again = [&](const std::string& prov, const std::string& model, std::string& viewed, std::string& searched) {
     dev.binding.reset();

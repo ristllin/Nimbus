@@ -642,8 +642,9 @@ inline constexpr char kConnHidden[] = "[not shown: ";
 inline constexpr char kConnAccounts[] = "accounts (label = name): ";
 inline constexpr char kConnTools[] = "tools (ro: runs; changes: not run):";
 inline constexpr char kConnMoreTools[] = " more not kept";
-// Lane E2-C2 (ruling 158 A1; PC-0582): search's count of hits from connector answers it left out, then kConnConsent.
-inline constexpr char kSrcConnHeld[] = " hits from connector answers left out: ";
+// Lane E2-C2 (ruling 158 A1 as amended in round 3; PC-0583): search's one fixed line when the range it read holds a
+// connector's answer this turn may not get (never searched, never counted), then kConnConsent and "]".
+inline constexpr char kSrcConnHeld[] = "[connector answers in this range were not searched; ";
 inline constexpr char kConnRo[] = " ro";
 inline constexpr char kConnChanges[] = " changes";
 // E2-BFIX4 (PC-0285): an unknown key's answer, "not applied: unsupported; action keys: " and the action
