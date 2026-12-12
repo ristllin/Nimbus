@@ -276,6 +276,21 @@ Status headPath(const std::string& chatKey, std::string& out);
 Status bulkPath(const std::string& chatKey, uint32_t turn, std::string& out);
 Status digestArchivePath(const std::string& chatKey, const std::string& yyyymm, std::string& out);
 Status migratedPath(const std::string& chatKey, std::string& out);
+
+// Lane E2-Z75 (ruling 156 item 1): what the device knows of a chat's earlier-engine rows, kept with the chat
+// (<chat dir>/oldrows.rec, one line under 100 B: "oldrows 1 <bnd> <clr> <unseen> <crc32 hex>"). `bnd`: the newest
+// earlier-engine row (no row past it is read by the old-row search); `clr`: the newest earlier-engine /clear row
+// known (0: none); `unseen`: rows at or below it were not yet looked through for a /clear (0: every row up to bnd
+// was). Written by the import (first and re-entry) and by the search's fallback scan when it finishes; a record
+// that will not read is no record.
+struct OldRecord {
+  uint64_t bnd = 0;
+  uint64_t clr = 0;
+  uint64_t unseen = 0;
+};
+Status oldRecordPath(const std::string& chatKey, std::string& out);
+bool readOldRecord(TxFiles& files, const std::string& chatKey, OldRecord& r);
+Status writeOldRecord(TxFiles& files, const std::string& chatKey, const OldRecord& r);
 // Is `chatKey` one the paths accept?
 bool chatKeyOk(const std::string& chatKey);
 

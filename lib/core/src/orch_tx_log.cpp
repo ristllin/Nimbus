@@ -503,6 +503,39 @@ Status migratedPath(const std::string& chatKey, std::string& out) {
   return chatFile(chatKey, "migrated.json", "tx::migratedPath", out);
 }
 
+Status oldRecordPath(const std::string& chatKey, std::string& out) {
+  return chatFile(chatKey, "oldrows.rec", "tx::oldRecordPath", out);
+}
+
+bool readOldRecord(TxFiles& files, const std::string& chatKey, OldRecord& r) {
+  std::string path;
+  size_t n = 0, got = 0;
+  char buf[128];
+  if (!oldRecordPath(chatKey, path).ok() || !files.size(path, n) || n == 0 || n >= sizeof buf) return false;
+  if (!files.readAt(path, 0, buf, n, got) || got != n) return false;
+  buf[n] = '\0';
+  unsigned long long b = 0, c = 0, u = 0;
+  unsigned z = 0;
+  int used = 0;
+  if (std::sscanf(buf, "oldrows 1 %llu %llu %llu %n", &b, &c, &u, &used) != 3 || used <= 0) return false;
+  if (std::sscanf(buf + used, "%8x", &z) != 1 || z != crc32(buf, (size_t)used)) return false;
+  r = OldRecord{b, c, u};
+  return true;
+}
+
+Status writeOldRecord(TxFiles& files, const std::string& chatKey, const OldRecord& r) {
+  std::string path;
+  Status s = oldRecordPath(chatKey, path);
+  if (!s.ok()) return s;
+  char buf[128];
+  int n = std::snprintf(buf, sizeof buf, "oldrows 1 %llu %llu %llu ", (unsigned long long)r.bnd,
+                        (unsigned long long)r.clr, (unsigned long long)r.unseen);
+  n += std::snprintf(buf + n, sizeof buf - (size_t)n, "%08x\n", (unsigned)crc32(buf, (size_t)n));
+  if (!files.writeWhole(path + ".tmp", std::string(buf, (size_t)n)) || !files.rename(path + ".tmp", path))
+    return Status::fail(Err::Io, "tx::writeOldRecord");
+  return Status::success();
+}
+
 // ==== open and head.json =================================================================
 
 Status TxLog::segments(std::vector<uint32_t>& out) {

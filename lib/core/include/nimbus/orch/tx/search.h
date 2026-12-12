@@ -105,10 +105,12 @@ class ReadOnlyCounted : public TxFiles {
 class OldRows {
  public:
   virtual ~OldRows() = default;
-  // At most `max` rows of this chat with id > after, oldest first; `end` when none follows. Io when the
+  // At most `max` rows of this chat with id > after and, when upTo is set, id <= upTo (lane E2-Z75: nothing past
+  // it is read), oldest first; `end` when none follows. Io when the
   // store did not answer. A span it would not read is skipped and counted in stats.gaps, the row after it
   // marked gapBefore (lane E2-Z73): the caller says so ("cannot read" is never "no rows").
-  virtual Status read(uint64_t after, size_t max, std::vector<DayRow>& out, bool& end, ReadStats& stats) = 0;
+  virtual Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end,
+                      ReadStats& stats) = 0;
 };
 
 // The binding over the import's row source (tx::RowSource; on the device EpisodicRowSource over the
@@ -118,7 +120,8 @@ class RowSourceRows : public OldRows {
  public:
   RowSourceRows(RowSource& src, std::function<uint32_t()> nowMs, std::function<size_t()> unreadable = nullptr)
       : src_(src), now_(std::move(nowMs)), unreadable_(std::move(unreadable)) {}
-  Status read(uint64_t after, size_t max, std::vector<DayRow>& out, bool& end, ReadStats& stats) override;
+  Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end,
+              ReadStats& stats) override;
 
  private:
   RowSource& src_;
@@ -191,9 +194,19 @@ struct MirrorMemo {
 // one per chat): the store read from its first row up to row `scannedTo`; the newest /clear row met (0: none). Round
 // 3 (ruling 154): old-row windows return hits only once the scan has reached the store's newest row, and start after
 // `lastClear`.
+// Lane E2-Z75 (ruling 156 item 1): with the chat's record (tx::OldRecord, read once) no scan runs and the windows end
+// at its bound; without one (an import by an earlier build, or a record that will not read) the scan is the
+// fallback, bounded at the record's `unseen` when it has one, and learns the bound itself; the caller writes the
+// record when `dirty`.
 struct ClearMemo {
   uint64_t scannedTo = 0;
   uint64_t lastClear = 0;
+  bool loaded = false;     // the record was looked for
+  bool known = false;      // the bound and the place of the last /clear are known
+  uint64_t bnd = 0;        // the newest earlier-engine row (when known)
+  uint64_t unseen = 0;     // the scan's end (0: the store's end)
+  uint64_t newestOld = 0;  // the newest earlier-engine row the scan met
+  bool dirty = false;      // the scan finished: the caller writes the record
 };
 
 struct SearchDeps {
@@ -247,6 +260,8 @@ struct SearchOutcome {
   };
   Gap gaps[3];               // kSearchGapsMax (a fixed array: image size)
   uint8_t gapCount = 0;
+  // Lane E2-Z75: a continued window whose /clear scan is not done: no hits, the same cursor (`next`).
+  bool held = false;
   ReadStats card;
 };
 

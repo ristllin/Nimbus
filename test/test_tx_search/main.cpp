@@ -116,7 +116,8 @@ class FakeOld : public tx::OldRows {
   std::vector<tx::DayRow> rows;   // any order
   uint32_t reads = 0;
   bool refuse = false;
-  tx::Status read(uint64_t after, size_t max, std::vector<tx::DayRow>& out, bool& end, tx::ReadStats& st) override {
+  tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,
+                  tx::ReadStats& st) override {
     if (refuse) return tx::Status::fail(tx::Err::Io, "fake.old");
     ++reads;
     std::vector<tx::DayRow> sorted = rows;
@@ -125,6 +126,7 @@ class FakeOld : public tx::OldRows {
     end = true;
     for (const tx::DayRow& r : sorted) {
       if (r.id <= after) continue;
+      if (upTo && r.id > upTo) break;   // E2-Z75: nothing past the bound
       if (out.size() == max) {
         end = false;
         break;
@@ -793,9 +795,10 @@ struct SlowFiles : tx::TxFiles {
 };
 struct SlowOld : FakeOld {
   uint32_t* ms = nullptr;
-  tx::Status read(uint64_t after, size_t max, std::vector<tx::DayRow>& out, bool& end, tx::ReadStats& st) override {
+  tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,
+                  tx::ReadStats& st) override {
     *ms += 150;
-    return FakeOld::read(after, max, out, end, st);
+    return FakeOld::read(after, upTo, max, out, end, st);
   }
 };
 

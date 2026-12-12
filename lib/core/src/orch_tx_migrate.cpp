@@ -748,7 +748,21 @@ struct Run {
   TxLog log;
   HeadState head;
   Marker m;
+  // Lane E2-Z75 (ruling 156 item 1): what this run's walks saw of the earlier engine's rows, for the chat's record.
+  uint64_t recLo = UINT64_MAX, recBnd = 0, recClr = 0;
   Run(const MigrateDeps& deps, MigrationOutcome& o) : d(deps), out(o), log(*deps.files, deps.chatKey) {}
+
+  // The record moved by what this run walked: the newest earlier-engine row and /clear among the rows above its
+  // start; with no record before, the rows at or below that start were not looked through (the search's fallback
+  // scan reads them once). A refused write leaves the record as it was: the search falls back.
+  void keepRecord() {
+    if (recLo == UINT64_MAX) return;
+    OldRecord r;
+    if (!readOldRecord(*d.files, d.chatKey, r)) r = OldRecord{0, 0, recLo};
+    r.bnd = std::max(r.bnd, recBnd);
+    r.clr = std::max(r.clr, recClr);
+    (void)writeOldRecord(*d.files, d.chatKey, r);
+  }
 
   uint64_t nextQ() const {
     uint64_t q = std::max<uint64_t>(head.nextQ, log.lastQ() + 1);
@@ -1096,7 +1110,10 @@ struct Run {
     uint64_t bytes = 0, rows = 0, lastOwner = 0, lastRow = 0;
   };
   Status totals(uint64_t lo, uint64_t hi, uint64_t oursUpTo, Totals& t) {
+    recLo = std::min(recLo, lo);
     return eachRow(lo, hi, [&](const DayRow& r) {
+      if (!r.ours) recBnd = std::max(recBnd, r.id);   // E2-Z75: the chat's record
+      if (r.clearBoundary) recClr = std::max(recClr, r.id);
       if (!importable(r, oursUpTo)) return;
       t.bytes += rowCost(r);
       ++t.rows;
@@ -1272,7 +1289,9 @@ struct Run {
           m.hi = hi;
           m.step = MigrationStep::Done;
           m.reentry = true;
-          return save();
+          const Status sv = save();
+          if (sv.ok()) keepRecord();
+          return sv;
         }
         m.batch = true;
         m.seg = log.segment();
@@ -1293,7 +1312,9 @@ struct Run {
       m.batch = false;
       m.step = MigrationStep::Done;
       m.reentry = true;
-      return save();
+      const Status sv = save();
+      if (sv.ok()) keepRecord();
+      return sv;
     }
   }
 

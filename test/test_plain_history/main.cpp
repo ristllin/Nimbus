@@ -354,12 +354,14 @@ class FakeOld : public tx::OldRows {
  public:
   std::vector<tx::DayRow> rows;   // id order
   bool refuse = false;
-  tx::Status read(uint64_t after, size_t max, std::vector<tx::DayRow>& out, bool& end, tx::ReadStats& st) override {
+  tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,
+                  tx::ReadStats& st) override {
     if (refuse) return tx::Status::fail(tx::Err::Io, "fake.old");
     out.clear();
     end = true;
     for (const tx::DayRow& r : rows) {
       if (r.id <= after) continue;
+      if (upTo && r.id > upTo) break;   // E2-Z75: nothing past the bound
       if (out.size() == max) {
         end = false;
         break;
@@ -3142,9 +3144,10 @@ static void test_e2z72_r3_a_chat_cleared_twice_keeps_its_old_rows_memo_between_s
   c2.weeks(20, "the code is 3");
   struct CountOld : FakeOld {
     int fromStart = 0;
-    tx::Status read(uint64_t after, size_t max, std::vector<tx::DayRow>& out, bool& end, tx::ReadStats& st) override {
+    tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,
+                  tx::ReadStats& st) override {
       fromStart += after == 0;
-      return FakeOld::read(after, max, out, end, st);
+      return FakeOld::read(after, upTo, max, out, end, st);
     }
   } old;
   for (uint64_t id = 1; id <= 40; ++id) {

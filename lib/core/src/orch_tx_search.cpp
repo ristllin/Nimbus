@@ -574,6 +574,8 @@ struct Scan {
   uint32_t startMs = 0;             // when the call began (the wall budget, lane E2-Z72)
   uint64_t lastOldT = 0;            // the stamp of the last earlier-engine row read (lane E2-Z73)
   uint32_t gapsPlaced = 0;          // spans placed before a row this call (round 3)
+  bool continued = false;           // E2-Z75: the window came from a cursor with a known end or a rank
+  bool hold = false;                // ... and its /clear scan is not done: no hits, the same cursor
   bool gapUpTo(uint64_t toT) {      // a span the store could not read, up to the row at `toT` (0: the end)
     if (out.gapCount >= kSearchGapsMax) return false;   // no room: the window ends at it
     out.gaps[out.gapCount++] = SearchOutcome::Gap{lastOldT, toT};
@@ -724,6 +726,7 @@ struct Scan {
   Status oldRows(const Pos& from, bool& finished);
   Status clearedLater(uint64_t after);
   Status clearScan(bool& pending);
+  void loadRecord(ClearMemo& m);
   Status oldStart(const Pos& from, uint64_t& after, bool& answered, bool& stop);
   Status clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found);
   Status mirrorStep(const Pos& from, bool& cut);
@@ -831,6 +834,7 @@ Status Scan::oldStart(const Pos& from, uint64_t& after, bool& answered, bool& st
   bool pending = false;
   Status st = clearScan(pending);
   if (!st.ok()) return st;
+  if (pending && continued) return hold = true, stop = true, Status::success();   // E2-Z75: the same cursor again
   if (pending) {   // no old row's hit before the place of the last /clear is known: the next call goes on
     end = from;
     haveEnd = true;
@@ -878,10 +882,11 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
   if (!st.ok() || stop) return st;
   std::vector<DayRow> rows;
   const uint32_t gaps0 = out.card.gaps;
-  while (true) {
+  const uint64_t bound = d.clears && d.clears->known ? d.clears->bnd : 0;   // E2-Z75: no row past it is read
+  while (!d.clears || !d.clears->known || after < bound) {
     bool end = false;
     rows.clear();
-    if (!(st = d.old->read(after, kOldPageRows, rows, end, out.card)).ok()) return st;
+    if (!(st = d.old->read(after, bound, kOldPageRows, rows, end, out.card)).ok()) return st;
     if (d.pace) d.pace();   // a page of the earlier engine's rows read (lane E2-Z72)
     if (!(st = oldPage(rows, after, answered, stop)).ok() || stop) return st;
     if (end || rows.empty()) break;
@@ -910,27 +915,43 @@ Status Scan::clearedLater(uint64_t after) {
 }
 
 // Round 3 (ruling 154): the place of the chat's last earlier-engine /clear, before any old-row window returns a hit.
-// The scan reads the store forward from where the memo left it (from its first row, once a boot; afterwards only the
-// rows appended since), at least one page a call; `pending` when the call's deadline came first (the window ends
-// where the old rows start and the next call goes on from the memo). No memo: nothing here (clearedLater decides).
+// Lane E2-Z75 (ruling 156 item 1): the chat's record names it and the bound, and then nothing is scanned. Without
+// one the scan reads the store forward from where the memo left it (up to the record's `unseen`, else to the store's
+// end, learning the bound), at least one page a call; `pending` when the call's deadline came first (the window ends
+// where the old rows start, or a continued window keeps its cursor, and the next call goes on). No memo: nothing
+// here (clearedLater decides).
 Status Scan::clearScan(bool& pending) {
   pending = false;
   ClearMemo* m = d.clears;
   if (!m) return Status::success();
+  if (!m->loaded) loadRecord(*m);
+  if (m->known) return Status::success();
   uint64_t read = 0;
   for (bool end = false, found = false, first = true; !end; first = false) {
     if (!first && pastDeadline()) return pending = true, Status::success();
     const Status st = clearPage(m, m->scannedTo, read, end, found);
     if (!st.ok()) return st;
   }
+  if (!m->bnd) m->bnd = m->newestOld;   // no record: the bound the scan learned
+  m->known = m->dirty = true;
   return Status::success();
 }
 
-// One page of the store after `at` looked through for /clear rows (`found`; the memo keeps the newest one and how far
-// it read).
+void Scan::loadRecord(ClearMemo& m) {
+  m.loaded = true;
+  OldRecord r;
+  if (!readOldRecord(files, d.chatKey, r)) return;   // no record, or one that will not read: the fallback scan
+  m.bnd = r.bnd;
+  m.lastClear = std::max(m.lastClear, r.clr);
+  m.unseen = r.unseen;
+  m.known = r.unseen == 0;
+}
+
+// One page of the store after `at` looked through for /clear rows (`found`; the memo keeps the newest one, how far
+// it read and the newest earlier-engine row it met).
 Status Scan::clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found) {
   std::vector<DayRow> rows;
-  const Status st = d.old->read(at, kOldPageRows, rows, end, out.card);
+  const Status st = d.old->read(at, m ? m->unseen : 0, kOldPageRows, rows, end, out.card);
   if (!st.ok()) return st;
   if (d.pace) d.pace();
   if (rows.empty()) end = true;
@@ -938,8 +959,9 @@ Status Scan::clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bo
     if (r.id <= at) return Status::fail(Err::Io, "tx::search.old-order");
     read += r.text.size() + 64;
     at = r.id;
+    if (m && !r.ours) m->newestOld = std::max(m->newestOld, r.id);
     if (!r.clearBoundary) continue;
-    if (m) m->lastClear = r.id;
+    if (m) m->lastClear = std::max(m->lastClear, r.id);
     found = true;
   }
   return Status::success();
@@ -1030,10 +1052,11 @@ void finish(Scan& scan, uint32_t rank) {
 
 }  // namespace
 
-Status RowSourceRows::read(uint64_t after, size_t max, std::vector<DayRow>& out, bool& end, ReadStats& stats) {
+Status RowSourceRows::read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end,
+                           ReadStats& stats) {
   const size_t badBefore = unreadable_ ? unreadable_() : 0;
   const uint32_t t0 = now_ ? now_() : 0;
-  const Status st = src_.read(after, 0, max, out, end);
+  const Status st = src_.read(after, upTo, max, out, end);
   uint64_t bytes = 0;
   for (const DayRow& r : out) bytes += r.text.size();
   stats.add(now_ ? now_() - t0 : 0, bytes);
@@ -1121,12 +1144,21 @@ Status search(const SearchDeps& d, const SearchAsk& a, SearchOutcome& out) {
       scan.haveStart = true;
       scan.haveEnd = c.haveEnd;
       scan.end = c.end;
+      scan.continued = c.haveEnd || c.rank > 0;
     }
     const Pos from = c.fresh ? tPos(0, 0) : c.start;
     const Status st = (from.kind == Pos::O && !d.old) ? Status::success() : scanWindow(scan, from);
     if (!st.ok()) {
       out.next = a.before;   // the same call again: nothing of a window is returned half-ranked
       return st;
+    }
+    if (scan.hold) {   // E2-Z75 (z72-clear-scan:0): never a continued window's end rewritten, nor its ranks
+      const ReadStats card = out.card;
+      out = SearchOutcome{};
+      out.card = card;
+      out.held = true;
+      out.next = a.before;
+      return Status::success();
     }
     finish(scan, c.rank);
     return Status::success();

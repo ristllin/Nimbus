@@ -271,6 +271,7 @@ void absorb(tx::SearchOutcome& all, tx::SearchOutcome& o, const std::string& pre
   all.card.longestMs = std::max(all.card.longestMs, o.card.longestMs);
   all.oldRead = all.oldRead || o.oldRead;
   all.unreadBulk += o.unreadBulk;
+  all.held = all.held || o.held;
   all.card.gaps += o.card.gaps;
   for (uint8_t i = 0; i < o.gapCount && all.gapCount < tx::kSearchGapsMax; ++i) all.gaps[all.gapCount++] = o.gaps[i];
   all.further = o.further;
@@ -397,6 +398,9 @@ std::string HistoryTools::answerText(const tx::SearchOutcome& o, const tx::Statu
     const int16_t zone = h.hasTz ? h.tzMinutes : tz(h.t);
     text += hitLine(h, h.hourOnly ? hourOf(h.t, zone) : whenOf(h.t, zone), afterClear);
   }
+  // E2-Z75 (PC-0578): a continued window that waits on the earlier engine's /clear scan returns nothing and its own
+  // cursor: no "no match" (its matches are not known yet), only that older rows are unread.
+  if (o.held && o.hits.empty()) return std::string(R::kSearchBefore + 2) + R::kBeforeEq + o.next;
   if (o.hits.empty()) text += std::string(R::kSearchNone) + "\n";
   if (o.unreadBulk) text += std::to_string(o.unreadBulk) + R::kSearchUnread + "\n";
   for (uint8_t i = 0; i < o.gapCount; ++i) text += gapLine(o.gaps[i]);   // one line a span (round 3)
@@ -447,12 +451,21 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
     if (!own) ask.openTurn = 0;   // the open turn is the new conversation's
     tx::SearchOutcome o;
     const tx::Status st = tx::search(sd, ask, o);
+    keepRecord(sd);
     absorb(all, o, own ? std::string() : "c" + std::to_string(g));
     if (!st.ok() || !o.next.empty() || !chained || g == 0) return st;
     --g;
     ask.before.clear();
     if (pageEnds(all, g, maxHits, d_.limits, d_.limits.wallMs && spentMs() >= d_.limits.wallMs)) return st;
   }
+}
+
+// Lane E2-Z75 (ruling 156 item 1): the fallback scan finished: the chat's record is written (a refused write is
+// retried by the next search that finishes the scan; the memo already knows).
+void HistoryTools::keepRecord(tx::SearchDeps& sd) {
+  if (!sd.clears || !sd.clears->dirty || !d_.files) return;
+  const tx::ClearMemo& m = *sd.clears;
+  if (tx::writeOldRecord(*d_.files, sd.chatKey, tx::OldRecord{m.bnd, m.lastClear, 0}).ok()) sd.clears->dirty = false;
 }
 
 // One conversation's search deps: what is left of the call's budget (closing round) and its memos.
@@ -648,7 +661,7 @@ namespace {
 tx::Status rowById(tx::OldRows& old, uint64_t id, tx::DayRow& out, bool& found, tx::ReadStats& stats) {
   std::vector<tx::DayRow> rows;
   bool end = false;
-  const tx::Status st = old.read(id - 1, 1, rows, end, stats);
+  const tx::Status st = old.read(id - 1, 0, 1, rows, end, stats);
   found = st.ok() && !rows.empty() && rows[0].id == id;
   if (found) out = rows[0];
   return st;
@@ -662,7 +675,7 @@ tx::Status clearedAfter(tx::OldRows& old, uint64_t id, bool& cleared, tx::ReadSt
   const uint64_t bytes0 = stats.bytes;
   for (uint64_t after = id; st.ok() && !end && !cleared;) {
     rows.clear();
-    st = old.read(after, tx::kOldPageRows, rows, end, stats);
+    st = old.read(after, 0, tx::kOldPageRows, rows, end, stats);
     for (const tx::DayRow& n : rows) cleared = cleared || n.clearBoundary;
     if (rows.empty()) break;
     if (rows.back().id <= after || stats.bytes - bytes0 > tx::kSearchWindowBytes || stats.totalMs > tx::kSearchCardMs)
