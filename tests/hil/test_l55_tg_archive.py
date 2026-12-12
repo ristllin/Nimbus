@@ -57,7 +57,10 @@ def _bench_env():
 
 
 def _get(ip, tok, path, **params):
-    return requests.get(f"http://{ip}{path}", params=params, headers={"X-Nimbus-Token": tok}, timeout=20)
+    # Lane E2-Z67d: the archive routes only try the card lock and answer 503 busy (Retry-After) while it is held.
+    from e2_kit import get_past_busy
+
+    return get_past_busy(requests.get, f"http://{ip}{path}", params=params, headers={"X-Nimbus-Token": tok}, timeout=20)
 
 
 def _rows(ip, tok, chat, day):
@@ -79,6 +82,7 @@ def _today_utc() -> str:
 def _inject(device, page_json: str):
     # TGINJECT feeds one raw getUpdates body into the receive path (lane N's verb). Lane E2-Z67d: a page whose
     # line is over the console's 4096 B (the media page is 5.9 KB) goes as several pages, in order.
+    device.wait_console_ready()   # Lane E2-Z67d: the boot pump discards a TGINJECT sent while it runs
     for part in _console_pages(page_json):
         device.cmd("TGINJECT " + part, "TGINJECT", timeout=10.0)
 
@@ -340,7 +344,9 @@ def test_streamed_download_heap_low_water(device, net, secrets, require_secret, 
     s1 = _state(ip, tok)
     print(f"heapMin {base_low} -> {s1['heapMin']}, pollStackMin {base_stack} -> {s1['mem']['pollStackMin']}")
     assert s1["heapMin"] >= base_low - 512
-    assert s1["mem"]["pollStackMin"] == base_stack
+    # Lane E2-Z67d: right after a boot the poll task has no low yet (4294967295, the unset mark): compare a real one.
+    if base_stack != 0xFFFFFFFF:
+        assert s1["mem"]["pollStackMin"] == base_stack
     _, n = _item_sha(ip, tok, chat, day, f"{uid}.mp3")
     assert n == len(mp3)
 
