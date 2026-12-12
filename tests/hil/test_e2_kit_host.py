@@ -252,6 +252,8 @@ def test_a_summary_request_is_not_the_turns_request():
     import mock_llm as m
 
     summary = SimpleNamespace(json={"messages": [{"role": "user", "content": m.SUMMARY_FRAME + "\nF1 ..."}]})
-    turn = SimpleNamespace(json={"messages": [{"role": "system", "content": "You are"}], "tools": [{"type": "function"}]})
+    turn = SimpleNamespace(
+        json={"messages": [{"role": "system", "content": "You are"}], "tools": [{"type": "function"}]}
+    )
     assert m.is_summary_request(summary.json) and not m.is_summary_request(turn.json)
     assert m.turn_requests([summary, turn]) == [turn]
