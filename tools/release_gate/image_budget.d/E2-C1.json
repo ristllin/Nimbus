@@ -1,7 +1,7 @@
 {
   "lane": "E2-C1",
-  "allowance_bytes": 22528,
-  "envs": {"esp32s3-e2": 22528, "test-e2": 22528},
+  "allowance_bytes": 23808,
+  "envs": {"esp32s3-e2": 23808, "test-e2": 23808, "esp32s3": 6656},
   "static_dram_bytes": 256,
-  "why": "Connectors discovered from the Mistral key (ruling 152 items 3, 4, 5, 7, 11). The brief's estimate was 6 KB. Measured: lane tip against rb-main e9fb2bdf2, both built in the same tree: esp32s3-e2 +22,448 B, test-e2 +22,384 B (docs pack apart), rounded up to the next 256 B; static DRAM +144 B and +152 B. By symbol on esp32s3-e2: the page script and markup about 3.7 KB, the streaming scanner, the job and the registry JSON about 9 KB, the device seam about 3.5 KB, the rest strings; the old workspace probe (about 4 KB) is gone. Pending the orchestrator's acceptance, as every allowance is."
+  "why": "Connectors discovered from the Mistral key on engine 2 (ruling 152 items 3, 4, 5, 7, 11), growth accepted by the coordinator in the closing round. Measured: lane tip against rb-main 25151bbc7, both built in the same tree: esp32s3-e2 +23,632 B, test-e2 +23,440 B (docs pack apart), rounded up to the next 256 B; static DRAM +144 B and +152 B. The engine-1 image esp32s3 grows +6,432 B, all of it the shared web page (UI_JS +4,114 B, UI_AGENT +394 B, strings) and FetchIo's sink field: every discovery path is engine 2 only (#if NIMBUS_ENGINE == 2), and its static DRAM is unchanged."
 }
