@@ -67,7 +67,8 @@ plain::ConnectorToolDeps deps(DevIo& io) {
     tlsSetup(io.client);
     io.client.setHandshakeTimeout(kStepMs / 1000);
     io.client.setConnectionTimeout(kStepMs);
-    if (!connectHost(io.client, MISTRAL_HOST, 443, (int32_t)kStepMs)) return false;
+    WiFiClientSecure& client = io.client;   // the request's one TLS client (net_util.h connectHost: SNI)
+    if (!connectHost(client, MISTRAL_HOST, 443, (int32_t)kStepMs)) return false;
     io.open = true;
     String req = String(method.c_str()) + " " + path.c_str() + " HTTP/1.0\r\nHost: " MISTRAL_HOST
                  "\r\nAuthorization: Bearer " + store::mistralKey() +

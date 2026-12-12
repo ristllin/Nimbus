@@ -151,6 +151,8 @@ NON_MODEL_FILES: dict = {
     "never sent to a model",
     "lib/core/include/nimbus/orch/connector_registry.h": "E2-C2: the discovery job's stop word for a refused key, "
     "a machine word stored in the registry file, never sent to a model",
+    "nimbusd/src/hosted_connectors.h": "E2-C2: the daemon's connector tools over its own client; its literals are "
+    "the HTTP request's header names and auth scheme, never sent to a model (the tools' text is texts.h)",
     "src/agent/connector_tools_dev.cpp": "E2-C2: the device binding of connector_tools and connector_call; its "
     "literals are the two tool names it registers, the provider's host and the HTTP request's header lines, never "
     "sent to a model (the tools' text is texts.h)",

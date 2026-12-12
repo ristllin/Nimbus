@@ -1079,13 +1079,7 @@ class NimbusdRig {
       sweeping_.store(false);
       return false;
     }
-    agent::HttpRequest req;
-    req.method = "GET";
-    req.host = "api.mistral.ai";
-    req.path = path;
-    req.timeoutMs = 25000;
-    req.headers.push_back({"Authorization", "Bearer " + key});
-    req.headers.push_back({"Accept", "application/json"});
+    const agent::HttpRequest req = discoveryRequest("GET", path, std::string(), key);
     agent::HttpResponse resp;
     std::string err;
     const bool sent = http_->exec(req, resp, err);
@@ -4054,19 +4048,25 @@ class NimbusdRig {
   agent::plain::DiscoveryExtras extras_;
   nimbus::orch::ConnectorRegistry connFinished_;
   std::string regOrg_, regWs_;
+  // One request of the discovery job or its extras (lane E2-C2: a check's call is a POST with a small body).
+  static agent::HttpRequest discoveryRequest(const std::string& method, const std::string& path, const std::string& body,
+                                             const std::string& key) {
+    agent::HttpRequest req;
+    req.method = method;
+    req.host = "api.mistral.ai";
+    req.path = path;
+    req.body = body;
+    req.timeoutMs = 25000;
+    req.headers.push_back({"Authorization", "Bearer " + key});
+    req.headers.push_back({"Accept", "application/json"});
+    if (!body.empty()) req.headers.push_back({"Content-Type", "application/json"});
+    return req;
+  }
   // One extra request (whoami, a check's tools read or its call), as the device's step: true when one was sent.
   bool extrasStep(const std::string& key) {
     agent::plain::DiscoveryExtras::Request q;
     if (!extras_.next(connReg_, q)) return false;
-    agent::HttpRequest req;
-    req.method = q.method;
-    req.host = "api.mistral.ai";
-    req.path = q.path;
-    req.body = q.body;
-    req.timeoutMs = 25000;
-    req.headers.push_back({"Authorization", "Bearer " + key});
-    req.headers.push_back({"Accept", "application/json"});
-    if (!q.body.empty()) req.headers.push_back({"Content-Type", "application/json"});
+    const agent::HttpRequest req = discoveryRequest(q.method, q.path, q.body, key);
     agent::HttpResponse resp;
     std::string err;
     const bool sent = http_->exec(req, resp, err);
