@@ -197,7 +197,11 @@ def with_registry_serial(devs, serials, serial: str, platform: str, ioreg=None) 
     if loc is None:
         return serials
     bus, ports = location_path(loc)
-    at = [i for i, d in enumerate(devs) if not serials[i] and d.bus == bus and list(getattr(d, "port_numbers", None) or []) == ports]
+    at = [
+        i
+        for i, d in enumerate(devs)
+        if not serials[i] and d.bus == bus and list(getattr(d, "port_numbers", None) or []) == ports
+    ]
     if len(at) != 1:
         return serials
     out = list(serials)

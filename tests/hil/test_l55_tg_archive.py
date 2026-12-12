@@ -82,7 +82,7 @@ def _today_utc() -> str:
 def _inject(device, page_json: str):
     # TGINJECT feeds one raw getUpdates body into the receive path (lane N's verb). Lane E2-Z67d: a page whose
     # line is over the console's 4096 B (the media page is 5.9 KB) goes as several pages, in order.
-    device.wait_console_ready()   # Lane E2-Z67d: the boot pump discards a TGINJECT sent while it runs
+    device.wait_console_ready()  # Lane E2-Z67d: the boot pump discards a TGINJECT sent while it runs
     for part in _console_pages(page_json):
         device.cmd("TGINJECT " + part, "TGINJECT", timeout=10.0)
 

@@ -468,9 +468,9 @@ def test_l43_otasim_rollback_at_reserve(device, net, orch):
     try:
         device.send("REBOOT")
         # Each pending boot aborts before mark-valid; the guard must give up within 3.
-        assert wait_until(lambda: device.ping(timeout=3.0) and rolled_back(_ota_state_or_none(device)), 120, every=4.0), (
-            "the bad image did not roll back within its attempt budget at reserve+1"
-        )
+        assert wait_until(
+            lambda: device.ping(timeout=3.0) and rolled_back(_ota_state_or_none(device)), 120, every=4.0
+        ), "the bad image did not roll back within its attempt budget at reserve+1"
         assert int(ota_state(device)["boots"]) == 0
     finally:
         device.send("OTASIM clear")
