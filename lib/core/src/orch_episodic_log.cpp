@@ -1038,24 +1038,31 @@ long AppendLogEpisodicStore::runEnd(const IdxRec& r) const {
   size_t pos = 0;
   while (pos < index_.size() && !(index_[pos].dayNum == r.dayNum && index_[pos].offset == r.offset)) ++pos;
   if (pos == index_.size()) return (long)r.offset + (long)r.len;
-  const std::string path = dayFile(r.dayNum);
-  const auto reads = [&](size_t j) { return !readCard(path, (long)index_[j].offset, (long)index_[j].len).empty(); };
   size_t last = pos;   // the newest row of the day in the index
   while (last + 1 < index_.size() && index_[last + 1].dayNum == r.dayNum) ++last;
-  size_t bad = pos, good = last + 1;   // bad: known to fail; good: known to read (last + 1: none)
-  for (size_t step = 1; bad + step <= last; step *= 2) {
-    if (reads(bad + step)) {
-      good = bad + step;
-      break;
-    }
-    bad += step;
+  const size_t good = firstReadable(pos, last);
+  return good <= last ? (long)index_[good].offset : (long)index_[last].offset + (long)index_[last].len;
+}
+
+// The first index position after `bad` (whose row will not read) up to `last` whose row reads (last + 1: none): a
+// gallop of one-row probes, then a bisection between the last failing and the first reading probe.
+size_t AppendLogEpisodicStore::firstReadable(size_t bad, size_t last) const {
+  const std::string path = dayFile(index_[bad].dayNum);
+  const auto reads = [&](size_t j) { return !readCard(path, (long)index_[j].offset, (long)index_[j].len).empty(); };
+  size_t good = last + 1;
+  for (size_t step = 1; bad + step <= last && good > last; step *= 2) {
+    if (reads(bad + step)) good = bad + step;
+    else bad += step;
   }
-  if (good == last + 1 && bad < last) good = reads(last) ? last : last + 1, bad = good == last ? bad : last;
+  if (good > last && bad < last) {
+    if (!reads(last)) return last + 1;
+    good = last;
+  }
   while (good <= last && good - bad > 1) {
     const size_t mid = bad + (good - bad) / 2;
     (reads(mid) ? good : bad) = mid;
   }
-  return good <= last ? (long)index_[good].offset : (long)index_[last].offset + (long)index_[last].len;
+  return good;
 }
 
 // Lane E2-Z75 (z73-span-naming:2): a block of the indexed region that would not read is named like a cold span (one a
