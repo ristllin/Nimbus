@@ -142,6 +142,8 @@ E1_SOURCES = {
 # added under SCAN_DIRS with prose literals outside a log call must be in a catalog or here
 # (check_no_prompt_patch.py, with a git base).
 NON_MODEL_FILES: dict = {
+    "lib/core/src/orch_key_owner.cpp": "E2-Z74: the provider header names it reads and the 'Bearer ' auth scheme it "
+    "matches on a request, wire tokens for the Models page's key facts, never sent to a model",
     "src/sys/card_diag.cpp": "E2-Z57: the memory card's diagnostic console ops of test images (CARDRING?, CARDID?, "
     "...): lines printed on the serial console for the bench, never sent to a model",
     "lib/core/include/nimbus/orch/e2_settings_rows.h": "E2-Z16: the four engine-2 settings' field labels of the "
