@@ -14,6 +14,7 @@
 #include "nimbus/orch/connector_registry.h"
 #include "nimbus/orch/connectors_wire.h"   // ConnectorInfo
 #include "nimbus/orch/tool_registry.h"     // ToolHandler
+#include "nimbus/orch/tx/search.h"         // PaceFn (lane E2-Z72)
 
 // plain/connectors.h - lane E2-C2 (rulings 152 and 153): the head knows every connector its keys reach and can
 // read through the ones a key found, whichever provider the head is.
@@ -109,7 +110,7 @@ struct ConnectorIo {
   std::function<void()> close;
   std::function<uint32_t()> nowMs;
   std::function<void()> idle;
-  std::function<void()> pace;
+  nimbus::orch::tx::PaceFn pace = nullptr;   // lane E2-Z72's pace hook (EngineDeps::pace); null: none
 };
 
 // One request to the provider: method, path (with its query) and body ("" none).

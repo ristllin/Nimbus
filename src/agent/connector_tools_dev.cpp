@@ -26,7 +26,8 @@ namespace plain = agent::plain;
 
 namespace {
 
-constexpr uint32_t kStepMs = 3000;   // a handshake or one socket wait: under the 4 s pace rule
+constexpr uint32_t kStepMs = 3000;
+nimbus::orch::tx::PaceFn s_pace = nullptr;   // the binding's pace (orchestrator_plain.cpp turnPace)   // a handshake or one socket wait: under the 4 s pace rule
 
 bool keyed(const std::string& p) {
   if (p == "mistral") return store::hasMistralKey();
@@ -57,7 +58,7 @@ plain::ConnectorToolDeps deps(DevIo& io) {
   d.overBudget = [](const std::string& p) { return store::providerOverBudget(p.c_str()); };
   d.log = [](const std::string& line) { alog(line.c_str()); };   // statuses and counts only
   d.io.nowMs = [] { return (uint32_t)millis(); };
-  d.io.pace = [] { vTaskDelay(1); };
+  d.io.pace = s_pace;
   d.io.idle = [] { delay(5); };
   d.io.open = [&io](const std::string& method, const std::string& path, const std::string& body, uint32_t deadline) {
     const uint32_t left = (uint32_t)(deadline - millis());
@@ -114,6 +115,8 @@ plain::ConnectorFacts facts() {
   const PsramFirstScope psram;
   return discovery::facts(plain::workingCards(connectors::attachList(), keyed));
 }
+
+void usePace(nimbus::orch::tx::PaceFn pace) { s_pace = pace; }
 
 bool share(const std::string& connectorProvider) {
   return connectorProvider == plain::kConnectorProvider && discovery::shareOtherHeads();

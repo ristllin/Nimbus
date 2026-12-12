@@ -77,6 +77,8 @@ void giveMarks(ConnectorRegistry& r) {
   setToolMarks(r, "calx", {{"list_cals", true, true}}, 1, 1);
 }
 
+struct Fake;
+Fake* s_paced = nullptr;
 struct Fake {
   uint32_t now = 0;
   // The answer, raw (head and body), handed out in `chunk` pieces, `stepMs` apart.
@@ -128,7 +130,8 @@ struct Fake {
     d.io.close = [] {};
     d.io.nowMs = [this] { return now; };
     d.io.idle = [this] { now += 20; };
-    d.io.pace = [this] { pace(); };
+    s_paced = this;   // the pace hook is a plain function pointer (lane E2-Z72's PaceFn)
+    d.io.pace = [] { s_paced->pace(); };
     return d;
   }
 };

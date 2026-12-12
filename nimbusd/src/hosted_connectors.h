@@ -43,7 +43,7 @@ inline agent::plain::ConnectorToolDeps hostedConnectorDeps(const HostedConnector
   d.log = [](const std::string& line) { std::fprintf(stderr, "[nimbusd] connectors: %s\n", line.c_str()); };
   d.io.nowMs = hostedSteadyMs;
   d.io.idle = [] {};
-  d.io.pace = [] {};   // the engine thread is not watched by a task watchdog
+  d.io.pace = nullptr;   // the engine thread is not watched by a task watchdog
   d.io.open = [p, ans](const std::string& method, const std::string& path, const std::string& body, uint32_t deadline) {
     ans->raw.clear();
     ans->at = 0;

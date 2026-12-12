@@ -2,6 +2,7 @@
 #include <string>
 
 #include "nimbus/harness/plain/connectors.h"
+#include "nimbus/orch/tx/search.h"   // PaceFn (lane E2-Z72)
 #include "nimbus/orch/tool_registry.h"
 
 // connector_tools_dev - the device binding of lane E2-C2's connector line and its two tools
@@ -25,5 +26,7 @@ bool answer(const agent::plain::ToolCall& call, const agent::plain::TurnCtx& tur
 agent::plain::ConnectorFacts facts();
 // ChatBindingDeps::connectorShare.
 bool share(const std::string& connectorProvider);
+// Lane E2-Z72's pace (the binding's EngineDeps::pace): the call yields with it.
+void usePace(nimbus::orch::tx::PaceFn pace);
 
 }  // namespace agent::connectortools

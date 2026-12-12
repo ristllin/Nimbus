@@ -922,12 +922,15 @@ void limitsInTurn(plain::ChatBindingDeps& d) {
   };
 }
 
+// Lane E2-Z72: the turn task's pace, one tick (the connector tools pace with it too, lane E2-C2).
+void turnPace() { vTaskDelay(1); }
+
 // A Telegram chat's turn hooks (the web chat shows its own spinner).
 void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
   // Lane E2-Z72 (P-A), every chat: one tick after each tool call and at the engine's own scan's chunk boundaries. The
   // turn task (priority 3) ran five searches with no pause; the relay task (2) below it on core 0 held the NVS lock
   // the whole time, and the main loop waiting on that lock was restarted by the 8 s task watchdog.
-  d.pace = [] { vTaskDelay(1); };
+  d.pace = turnPace;
   if (localChat(chatId)) return;
   // E2-P-TOOLS: each step peeks for a message that arrived meanwhile and acknowledges it (turnAckQueued, 10 s apart).
   // G55: and renews the typing indicator first on a turn a person started (engine 1's keepAlive; at most one
@@ -1019,6 +1022,7 @@ void bindTurnTools(plain::ChatBindingDeps& d) {
   };
   d.connectorFacts = connectortools::facts;
   d.connectorShare = connectortools::share;
+  connectortools::usePace(turnPace);   // E2-Z72's pace: after the request and at every chunk of the answer
 }
 
 plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
