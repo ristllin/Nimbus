@@ -369,6 +369,10 @@ static void test_role_matrix_only_the_owners_own_turn_holds_the_line_and_tools()
   Req full(rig, Role::Admin, plain::Trigger::Owner, cf);
   TEST_ASSERT_EQUAL((int)(plain::kMaxAlwaysOnTools + plain::kConnectorToolSlots), (int)full.tools().size());
   TEST_ASSERT_EQUAL_STRING("more", full.tools().back().name.c_str());
+  // The array with both tools and a full line stays inside the tools ceiling; each description inside 240 B.
+  TEST_ASSERT_TRUE(plain::toolsBytes(full.tools()) <= plain::kToolsBytesCeiling);
+  for (const auto& t : full.tools())
+    if (t.name != "more") TEST_ASSERT_TRUE_MESSAGE(t.description.size() <= plain::kToolDescriptionMax, t.name.c_str());
 }
 
 static void test_line_bytes_are_identical_between_turns_and_move_only_with_the_registry_or_cards() {
@@ -706,6 +710,68 @@ static void test_registry_keeps_marks_and_the_switch_bound_to_its_key() {
   TEST_ASSERT_TRUE(registryJson(r, true).size() <= kRegistryMaxBytes);
 }
 
+// ---- the sweep's extra requests: whoami, the page's check --------------------------------------------------------
+namespace {
+void serve(plain::DiscoveryExtras& x, ConnectorRegistry& r, int status, const std::string& body, std::string& asked,
+           size_t chunk = 5) {
+  plain::DiscoveryExtras::Request q;
+  TEST_ASSERT_TRUE(x.next(r, q));
+  asked = q.method + " " + q.path + " " + q.body;
+  x.begin();
+  for (size_t at = 0; at < body.size(); at += chunk) x.feed(body.data() + at, std::min(chunk, body.size() - at));
+  x.finish(status, true, r);
+}
+}  // namespace
+
+static void test_whoami_names_and_a_refusal_leaves_them_out() {
+  ConnectorRegistry r = registry();
+  plain::DiscoveryExtras x;
+  x.sweepStarted();
+  std::string asked;
+  serve(x, r, 200,
+        R"({"principal":{"principal_type":"user","id":"u","email":"e","first_name":"f","last_name":"l","name":"NOT ME"},)"
+        R"("customer_id":"c","organization":{"id":"o","name":"Made-up Org","org_tier":"t","internal":false,"kind":"S",)"
+        R"("principal":{"name":"nested, not read"}},"workspace":{"id":"w","name":"Made-up\nSpace"}})",
+        asked);
+  TEST_ASSERT_EQUAL_STRING("GET /v1/whoami ", asked.c_str());
+  TEST_ASSERT_EQUAL_STRING("Made-up Org", r.orgName.c_str());
+  TEST_ASSERT_EQUAL_STRING("Made-up Space", r.workspaceName.c_str());
+  TEST_ASSERT_FALSE(x.pending());
+  x.sweepStarted();
+  serve(x, r, 403, R"({"detail":"no"})", asked);
+  TEST_ASSERT_TRUE(r.orgName.empty() && r.workspaceName.empty());
+  x.sweepStarted();
+  serve(x, r, 200, R"([1,2])", asked);   // an unknown shape
+  TEST_ASSERT_TRUE(r.orgName.empty());
+}
+
+static void test_check_reads_tools_then_runs_one_read_only_tool_with_no_argument() {
+  ConnectorRegistry r = registry();
+  plain::DiscoveryExtras x;
+  TEST_ASSERT_FALSE(x.askCheck(r, "mailx", "not-an-account"));
+  TEST_ASSERT_TRUE(x.askCheck(r, "mailx", "mailx_cred_1"));
+  TEST_ASSERT_TRUE(x.checking("mailx", "mailx_cred_1"));
+  std::string asked;
+  serve(x, r, 200, toolsBody("Lists."), asked);
+  TEST_ASSERT_EQUAL_STRING("GET /v1/connectors/mailx/tools ", asked.c_str());
+  TEST_ASSERT_EQUAL(3, (int)r.find("mailx")->marks.size());
+  serve(x, r, 200, callBody({"x"}, true), asked);
+  TEST_ASSERT_EQUAL_STRING("POST /v1/connectors/mailx/tools/list_things/call?credentials_name=mailx_cred_1 {\"arguments\":{}}", asked.c_str());
+  TEST_ASSERT_EQUAL(AccountState::ToolError, r.find("mailx")->accounts[0].state);
+  TEST_ASSERT_EQUAL_STRING("x", r.find("mailx")->accounts[0].note.c_str());
+  TEST_ASSERT_TRUE(x.askCheck(r, "mailx", "mailx_cred_1"));
+  serve(x, r, 200, callBody({"fine"}), asked);
+  TEST_ASSERT_EQUAL(AccountState::Answers, r.find("mailx")->accounts[0].state);
+  TEST_ASSERT_TRUE(r.find("mailx")->accounts[0].note.empty());
+  // A connector whose read-only tools all need an argument: no request, it stays not checked.
+  setToolMarks(r, "calx", {{"get_one", true, false}, {"make_one", false, true}}, 2, 1);
+  TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx-work"));
+  plain::DiscoveryExtras::Request q;
+  TEST_ASSERT_FALSE(x.next(r, q));
+  TEST_ASSERT_EQUAL(AccountState::NotChecked, r.find("calx")->accounts[1].state);
+  TEST_ASSERT_EQUAL_STRING("", checkTool(*r.find("calx")).c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_line_states_say_only_what_is_known);
@@ -723,5 +789,7 @@ int main(int, char**) {
   RUN_TEST(test_nothing_of_a_result_reaches_the_log);
   RUN_TEST(test_lister_reads_marks_and_fences_the_descriptions);
   RUN_TEST(test_registry_keeps_marks_and_the_switch_bound_to_its_key);
+  RUN_TEST(test_whoami_names_and_a_refusal_leaves_them_out);
+  RUN_TEST(test_check_reads_tools_then_runs_one_read_only_tool_with_no_argument);
   return UNITY_END();
 }

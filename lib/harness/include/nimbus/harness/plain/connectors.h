@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "nimbus/harness/http.h"   // HeaderList
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/orch/connector_registry.h"
+#include "nimbus/orch/connectors_wire.h"   // ConnectorInfo
 
 // plain/connectors.h - lane E2-C2 (rulings 152 and 153): the head knows every connector its keys reach and can
 // read through the ones a key found, whichever provider the head is.
@@ -78,6 +80,10 @@ std::string safeName(const std::string& s);
 // (named once).
 ConnectorFacts connectorFacts(const nimbus::orch::ConnectorRegistry* finished, FoundState state,
                               std::vector<HandCard> cards);
+// The working hand-entered cards of a connectors list (connectors_wire.h): enabled, not a provider built-in, its
+// credential present (auth 1), its provider's key present (`keyed`).
+std::vector<HandCard> workingCards(const std::vector<nimbus::orch::ConnectorInfo>& list,
+                                   const std::function<bool(const std::string& provider)>& keyed);
 // The line ("" when nothing is to be said). toolsOffered: connector_tools and connector_call are in this turn's
 // list; cardsReachable: agent_start is.
 std::string connectorLine(const ConnectorFacts& f, bool toolsOffered, bool cardsReachable);
@@ -144,6 +150,45 @@ class ConnectorTools {
                 const std::function<void(const char*, size_t)>& onBody, int& status, HeaderList& rate, bool& timedOut);
   ConnectorToolDeps d_;
   CallAnswer last_;
+};
+
+// ---- the discovery sweep's extra requests (lane E2-C2; ruling 153 items 1 and 5) ------------------------------
+// One request a pass, asked before the sweep's own (the device's verify task and the daemon's engine thread send
+// them as they send the sweep's: the TLS slot taken for that request only):
+//   - at a sweep's start, GET /v1/whoami: the key's organization and workspace names (section D; free). A refusal
+//     or an unknown shape leaves both names empty and the sweep goes on;
+//   - the page's check of one account (owner only, never at boot, never by itself): its connector's tools first
+//     when they were never read, then ONE read-only tool that takes no required argument (checkTool), called with
+//     no arguments. Only the answer's error mark is read (and a refusal's text, bounded): "answers" or "tool error".
+class DiscoveryExtras {
+ public:
+  struct Request {
+    std::string method, path, body;
+  };
+  void sweepStarted() { whoami_ = true; }
+  // Queue the check of `cred` on `connector`; false (nothing queued) when the registry has no such account.
+  bool askCheck(const nimbus::orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred);
+  bool pending() const { return whoami_ || !checks_.empty(); }
+  // The request to send now; false when none (a check whose connector has no such tool is dropped here).
+  bool next(nimbus::orch::ConnectorRegistry& r, Request& out);
+  void begin();
+  void feed(const char* p, size_t n);
+  // The answer's HTTP status (0: none) and whether its body arrived whole; the registry learns what it said.
+  void finish(int status, bool complete, nimbus::orch::ConnectorRegistry& r);
+  // The account the page asked about is being checked (connector, cred), for the page's "checking" line.
+  bool checking(const std::string& connector, const std::string& cred) const;
+
+ private:
+  enum class Kind : uint8_t { None, Whoami, Tools, Check };
+  struct Ask {
+    std::string connector, cred;
+  };
+  bool whoami_ = false;
+  std::vector<Ask> checks_;
+  Kind cur_ = Kind::None;
+  std::string tool_;
+  struct Readers;
+  std::shared_ptr<Readers> rd_;
 };
 
 // The provider's slug for a turn's head: what the turn uses now (a fall-back changes it).

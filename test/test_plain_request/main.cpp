@@ -88,6 +88,7 @@ const GroupTool kGroupTools[] = {
 };
 
 ToolResult okHandler(JsonObjectConst, const Principal&) { return ToolResult::ok("done"); }
+ToolResult refuseHandler(JsonObjectConst, const Principal&) { return ToolResult::fail("not run"); }
 
 enum class Who { Owner, Member, Guest };
 const Who kAllWho[] = {Who::Owner, Who::Member, Who::Guest};
@@ -109,7 +110,10 @@ struct Rig {
   explicit Rig(bool shortHost_) : shortHost(shortHost_) {
     for (const td::ToolDecl& d : td::kTools) {
       if (std::string(d.name) == "more") continue;
-      reg.add(d.name, d.description, okHandler, plain::declSchema(d, shortHost));
+      // E2-C2: the connector tools are answered through the turn; their registry handlers refuse (as the device's).
+      const bool conn = std::string(d.name) == plain::kConnectorToolsName || std::string(d.name) == plain::kConnectorCallName;
+      reg.add(d.name, d.description, conn ? refuseHandler : okHandler, plain::declSchema(d, shortHost));
+      if (conn) reg.setAdminOnly(d.name);
     }
     for (const td::ToolDecl& d : td::kBehindMore) reg.add(d.name, d.description, okHandler, plain::declSchema(d, shortHost));
     for (const GroupTool& g : kGroupTools) {
@@ -341,7 +345,13 @@ static void test_every_declaration_fits() {
   // The array's declarations are always on by the class table; those behind more are not.
   for (const td::ToolDecl& d : td::kTools) TEST_ASSERT_TRUE_MESSAGE(toolClassFor(d.name).alwaysOn(), d.name);
   for (const td::ToolDecl& d : td::kBehindMore) TEST_ASSERT_FALSE_MESSAGE(toolClassFor(d.name).alwaysOn(), d.name);
-  TEST_ASSERT_TRUE(total <= plain::kToolsBytesCeiling);
+  // E2-C2: the array's own declarations fit the tools ceiling (those behind more ride only their group's listing;
+  // the composed array with the connector tools is measured in test_plain_connectors).
+  size_t array = 0;
+  for (const td::ToolDecl& d : td::kTools)
+    array += std::strlen(d.name) + std::strlen(d.description) + std::strlen(d.schema) + (d.schemaTail ? std::strlen(d.schemaTail) : 0);
+  TEST_ASSERT_TRUE(array <= plain::kToolsBytesCeiling);
+  TEST_ASSERT_TRUE_MESSAGE(total <= plain::kToolsBytesCeiling + 1024, std::to_string(total).c_str());
   // write_file states its host's cap in the schema.
   const td::ToolDecl* w = plain::toolDecl("write_file");
   TEST_ASSERT_NOT_NULL(w);
@@ -445,7 +455,8 @@ static void test_one_fixed_pack_in_a_fixed_order() {
     const Composed c = compose(s->facts);
     TEST_ASSERT_EQUAL(14, (int)c.tools.size());
     for (size_t i = 0; i < 14; i++) TEST_ASSERT_EQUAL_STRING(want[i], c.tools[i].name.c_str());
-    TEST_ASSERT_EQUAL((int)td::kToolCount, (int)c.tools.size());
+    // E2-C2: the two connector tools join only while a key's registry holds an account (test_plain_connectors).
+    TEST_ASSERT_EQUAL((int)(td::kToolCount - plain::kConnectorToolSlots), (int)c.tools.size());
     // The tools index never repeats a tool of the array, and lists what is behind more.
     const std::string idx = toolsIndex(rig.reg, s->who);
     TEST_ASSERT_TRUE(idx.size() > 0);

@@ -1,0 +1,126 @@
+#include "connector_tools_dev.h"
+
+// Lane E2-C2: engine 2 only.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+
+#include <Arduino.h>
+#include <WiFiClientSecure.h>
+#include <freertos/FreeRTOS.h>
+
+#include <memory>
+
+#include "../sys/agent_log.h"
+#include "../sys/net_util.h"      // tlsSetup, connectHost, tlsClose
+#include "../sys/tls_arbiter.h"   // the one work slot
+#include "agent_config.h"         // MISTRAL_HOST
+#include "connector_discovery_dev.h"
+#include "connectors.h"           // attachList: the hand-entered cards
+#include "nimbus/harness/plain/texts.h"
+#include "nimbus/harness/turn_memory.h"   // PsramFirstScope
+#include "store.h"
+
+namespace agent::connectortools {
+
+namespace orch = nimbus::orch;
+namespace plain = agent::plain;
+
+namespace {
+
+constexpr uint32_t kStepMs = 3000;   // a handshake or one socket wait: under the 4 s pace rule
+
+bool keyed(const std::string& p) {
+  if (p == "mistral") return store::hasMistralKey();
+  if (p == "openai") return store::hasOpenaiKey();
+  if (p == "anthropic") return store::hasAnthropicKey();
+  if (p == "zai") return store::hasZaiKey();
+  return p == "any";
+}
+
+// One request's TLS session and work slot, released on every path (the guard's destructor included).
+struct DevIo {
+  std::unique_ptr<arbiter::WorkSlot> slot;
+  WiFiClientSecure client;
+  bool open = false;
+  ~DevIo() { end(); }
+  void end() {
+    if (open) tlsClose(client);
+    open = false;
+    slot.reset();
+  }
+};
+
+plain::ConnectorToolDeps deps(DevIo& io) {
+  plain::ConnectorToolDeps d;
+  d.snapshot = [](orch::ConnectorRegistry& out) { return discovery::snapshot(out); };
+  d.update = [](const std::function<void(orch::ConnectorRegistry&)>& fn) { discovery::update(fn); };
+  d.requestSweep = [] { (void)discovery::requestSweep(); };   // the pump starts it between turns
+  d.overBudget = [](const std::string& p) { return store::providerOverBudget(p.c_str()); };
+  d.log = [](const std::string& line) { alog(line.c_str()); };   // statuses and counts only
+  d.io.nowMs = [] { return (uint32_t)millis(); };
+  d.io.pace = [] { vTaskDelay(1); };
+  d.io.idle = [] { delay(5); };
+  d.io.open = [&io](const std::string& method, const std::string& path, const std::string& body, uint32_t deadline) {
+    const uint32_t left = (uint32_t)(deadline - millis());
+    if ((int32_t)left <= 0) return false;
+    io.slot.reset(new arbiter::WorkSlot(left < 5000 ? left : 5000));
+    if (!*io.slot) return false;
+    tlsSetup(io.client);
+    io.client.setHandshakeTimeout(kStepMs / 1000);
+    io.client.setConnectionTimeout(kStepMs);
+    if (!connectHost(io.client, MISTRAL_HOST, 443, (int32_t)kStepMs)) return false;
+    io.open = true;
+    String req = String(method.c_str()) + " " + path.c_str() + " HTTP/1.0\r\nHost: " MISTRAL_HOST
+                 "\r\nAuthorization: Bearer " + store::mistralKey() +
+                 "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Nimbus\r\nConnection: close\r\n";
+    if (!body.empty()) req += String("Content-Type: application/json\r\nContent-Length: ") + String((unsigned)body.size()) + "\r\n";
+    req += "\r\n";
+    io.client.print(req);
+    if (!body.empty()) io.client.write((const uint8_t*)body.data(), body.size());
+    return true;
+  };
+  d.io.read = [&io](char* dst, size_t want) -> int {
+    const int r = io.client.read((uint8_t*)dst, want);
+    if (r > 0) return r;
+    return (!io.client.connected() && io.client.available() == 0) ? -1 : 0;
+  };
+  d.io.close = [&io] { io.end(); };
+  return d;
+}
+
+}  // namespace
+
+void registerTools(orch::ToolRegistry& reg) {
+  // Their registry handlers refuse (the two are answered through the turn, never by the LAN or outside a turn).
+  const orch::ToolHandler refuse = [](ArduinoJson::JsonObjectConst, const orch::Principal&) {
+    return orch::ToolResult::fail(std::string(plain::texts::tool_results::kConnNot) +
+                                  plain::texts::tool_results::kConnOwner);
+  };
+  const auto* lister = plain::toolDecl(plain::kConnectorToolsName);
+  const auto* caller = plain::toolDecl(plain::kConnectorCallName);
+  if (!lister || !caller) return;
+  reg.add("connector_tools", lister->description, refuse, plain::declSchema(*lister, false));
+  reg.add("connector_call", caller->description, refuse, plain::declSchema(*caller, false));
+  reg.setAdminOnly(plain::kConnectorToolsName);   // never offered to the LAN or a member
+  reg.setAdminOnly(plain::kConnectorCallName);
+}
+
+bool answer(const plain::ToolCall& call, const plain::TurnCtx& turn, plain::ToolOutput& out) {
+  if (call.name != plain::kConnectorToolsName && call.name != plain::kConnectorCallName) return false;
+  const PsramFirstScope psram;   // the registry copy and the answer's bounded text off internal SRAM
+  DevIo io;
+  plain::ConnectorTools tools(deps(io));
+  return tools.answer(call, turn, out);
+}
+
+plain::ConnectorFacts facts() {
+  const PsramFirstScope psram;
+  return discovery::facts(plain::workingCards(connectors::attachList(), keyed));
+}
+
+bool share(const std::string& connectorProvider) {
+  return connectorProvider == plain::kConnectorProvider && discovery::shareOtherHeads();
+}
+
+}  // namespace agent::connectortools
+
+#endif   // NIMBUS_ENGINE == 2

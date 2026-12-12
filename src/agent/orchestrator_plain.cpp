@@ -97,6 +97,7 @@
 #include "file_tools_device.h"  // tools::takeOutsideCall - the call just dispatched read outside content (E2-FSAFE)
 #include "memory_subsystem.h"   // memory::captureMessage, memory::registry
 #include "migrate_device.h"     // migratedev::fill, importRulesOnce - the earlier engine's history and rules
+#include "connector_tools_dev.h"     // lane E2-C2: the connector line and tools
 #include "history_tools_device.h"   // E2-SRCH: search and view
 #include "nimbus/fault.h"       // FAULT sd: a card that is fitted but faulted
 #include "nimbus/sys/card_latch.h"   // E2-Z63: the latch and the gate, named when storage refuses with the card mounted
@@ -1071,7 +1072,12 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   d.photo = photoFor, d.photoInline = photoInlineFor;   // E2-PARK1: no upload for a fall-back
   d.photosHeld = holdCarried, d.photoSize = photoSizeFor;   // the carried copies and sizes (E2-Z35/Z45)
   d.viewCapacity = deviceViewCapacity();
-  d.turnTool = historydev::answer;   // E2-SRCH: search and view read this turn's own conversation
+  // E2-SRCH: search and view read this turn's own conversation; lane E2-C2: the two connector tools first.
+  d.turnTool = [](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& o) {
+    return connectortools::answer(c, t, o) || historydev::answer(c, t, o);
+  };
+  d.connectorFacts = connectortools::facts;   // E2-C2: the line, from the last finished sweep and the cards
+  d.connectorShare = connectortools::share;
   d.skills = [](const nimbus::orch::Principal&) { return skillsdev::chatSkills(); };
   d.skillRefused = noteSkillRefused;
   d.usage = [provider, model](const plain::TurnOutcome& out) { recordUsage(out, provider, model); };

@@ -1,0 +1,29 @@
+#pragma once
+#include <string>
+
+#include "nimbus/harness/plain/connectors.h"
+#include "nimbus/orch/tool_registry.h"
+
+// connector_tools_dev - the device binding of lane E2-C2's connector line and its two tools
+// (nimbus/harness/plain/connectors.h). Engine 2 only (tools/engine/engine2_only.txt).
+//
+// The tools run on the turn task, inside the turn like every other tool and outside the memory lock (the
+// binding's turnTool runs before any registry dispatch). Each request takes the one TLS work slot for its length
+// only: the head's own request has finished and closed its connection before a tool runs (every provider
+// exchange is Connection: close and gives the slot back when it ends), so the call never opens a second session.
+// The deadline is 20 s in all, the slot wait and the TLS handshake included (handshake at most 3 s, each socket
+// wait at most 3 s, the read loop checks the clock), with a one-tick yield after the request and at every chunk
+// (the E2-Z72 rule).
+namespace agent::connectortools {
+
+// The two tools on `reg`, owner only for the listing (their registry handlers refuse: they are answered through
+// the turn, never by the LAN or a call outside a turn).
+void registerTools(nimbus::orch::ToolRegistry& reg);
+// ChatBindingDeps::turnTool, ahead of search and view.
+bool answer(const agent::plain::ToolCall& call, const agent::plain::TurnCtx& turn, agent::plain::ToolOutput& out);
+// ChatBindingDeps::connectorFacts: the last finished sweep and the working hand-entered cards.
+agent::plain::ConnectorFacts facts();
+// ChatBindingDeps::connectorShare.
+bool share(const std::string& connectorProvider);
+
+}  // namespace agent::connectortools

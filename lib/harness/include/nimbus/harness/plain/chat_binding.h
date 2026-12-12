@@ -140,6 +140,12 @@ struct ChatBindingDeps {
   std::function<void(const std::vector<std::string>&)> photosHeld;
   // E2-Z32 (ruling 136 item 1): the catalog connectors not set up (orch::connectorSetups' ids). Null: none named.
   std::function<std::vector<std::string>()> connectorsToAdd;
+  // Lane E2-C2 (rulings 152, 153): what the device knows of connectors (the last finished sweep and the working
+  // hand-entered cards), read at each owner's turn setup; the line and the two tools come from it. Null: nothing.
+  std::function<ConnectorFacts()> connectorFacts;
+  // Lane E2-C2: the owner's switch for a provider's connector answers going to a head of another provider (read
+  // when a turn holding one would fail over). Null: never.
+  std::function<bool(const std::string& connectorProvider)> connectorShare;
   TextIO compactCtl;                             // unset: kept in RAM
   nimbus::orch::SeenIndex* seen = nullptr;       // null: no rebuild (not a Telegram chat)
   // One line each; null: silent. A std::string, not a const char*: the tg_poll stack gate resolves
@@ -1218,6 +1224,7 @@ class ChatBinding {
     if (d_.voiceReplies) out.facts.voice = d_.voiceReplies() ? RequestFacts::Voice::On : RequestFacts::Voice::Off;   // G52
     if (d_.toolServersWaiting) out.facts.toolServersWaiting = d_.toolServersWaiting();
     if (d_.connectorsToAdd && who_.owner) out.facts.connectorsToAdd = d_.connectorsToAdd();   // E2-Z32
+    if (d_.connectorFacts && who_.owner && personTrigger(t.trigger)) out.facts.connectors = d_.connectorFacts();   // E2-C2
     skillFacts(t, out.facts);
     if (d_.openQuestions && who_.owner && personTrigger(t.trigger)) out.facts.openQuestions = d_.openQuestions();
     out.photo = d_.photo;
@@ -1356,6 +1363,7 @@ class ChatBinding {
     e.limitChat = d_.limitChat;
     if (d_.fallbacks)
       e.failover = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { failoverTargets(ask, out); };
+    e.connectorShare = d_.connectorShare;   // E2-C2
     if (cfg_.provider == "cumulo" && !d_.routerDefault.empty())   // G30
       e.routerFallback = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { routerTargets(ask, out); };
     if (d_.parkHead)   // E2-PARK1 item 6: the account check, at most once per provider per ten minutes

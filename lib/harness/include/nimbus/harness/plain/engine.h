@@ -220,6 +220,9 @@ struct EngineDeps {
   bool recallAtOpen = false;
   // Lane E2-P-FO: the heads a failed round may move to (FailoverFn). Null: no fail-over.
   FailoverFn failover;
+  // Lane E2-C2: may a connector answer of `connectorProvider` go to a head of another provider (the owner's switch,
+  // read now)? A turn holding such an answer never fails over to another provider without it. Null: never.
+  std::function<bool(const std::string& connectorProvider)> connectorShare;
   // E2-Z6 G30 (engine 1's CUM-539 refusal ladder): a routed head ("cumulo") the router refused for the model
   // (Selector) or its upstream (Upstream) asks this for the same slot's next selector (the last good one,
   // else the router default; then the default once more), before the cross-provider failover and whatever

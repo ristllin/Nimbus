@@ -101,7 +101,7 @@ const std::map<std::string, std::string> kPlan = {
     {"read_file", ""},          {"write_file", ""},         {"append_file", ""},      {"edit_file", ""},
     {"list_files", ""},         {"note", ""},               {"search", ""},           {"web_search", ""},
     {"view", ""},               {"send", ""},               {"schedule", ""},         {"calc", ""},
-    {"agent_start", ""},        {"more", ""},               {"device_status", "device"},
+    {"agent_start", ""},        {"connector_tools", ""},    {"connector_call", ""},     {"more", ""},               {"device_status", "device"},
     {"device_control", "device"}, {"ota_status", "device"}, {"selftest", "device"},   {"system_health", "device"},
     {"device_log", "device"},   {"agent_list", "agents"}, {"agent_stop", "agents"},
     {"delete_file", "files_admin"}, {"move_file", "files_admin"}, {"fetch_url", "files_admin"},

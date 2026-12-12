@@ -137,6 +137,7 @@ struct Turn {
   bool storageLineDue = false;
   bool fileSetChanged = false;
   bool sawOutside = false;
+  std::vector<std::string> connectorFrom;   // lane E2-C2: providers whose connector answers this turn holds
   bool sawMeta = false;
   bool longArgs = false;               // a call kept a long argument whole: its stub shows from the close
   // Lane E2-FIX6: what this turn's own calls did, for the frozen system part (seeOwnChanges). notStored:
@@ -1363,6 +1364,7 @@ class TurnRun {
     for (FailoverTarget& tg : order) {
       const std::string id = tg.provider + "/" + tg.model;
       if (std::find(t_.tried.begin(), t_.tried.end(), id) != t_.tried.end()) continue;
+      if (!connectorResultsMayGo(tg.provider)) continue;   // lane E2-C2 (objection 2): never without consent
       tx::HeadBudget b;
       if (!tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok()) continue;
       uint32_t cap = 0;
@@ -1374,6 +1376,20 @@ class TurnRun {
     hlog::logf("plain(%s): %s failed (%s): no head to fail over to", d_.chatKey.c_str(), ask.provider.c_str(),
                exchangeErrSlug(ex.err));
     return false;
+  }
+  // Lane E2-C2 (ruling 152 item 2, objection 2): a turn that holds a connector's answer moves only to a head of
+  // that connector's provider, or to another provider's with the owner's consent (connectorShare). A routed head
+  // counts as another provider.
+  bool connectorResultsMayGo(const std::string& provider) const {
+    for (const std::string& from : t_.connectorFrom) {
+      if (provider == from) continue;
+      if (!d_.connectorShare || !d_.connectorShare(from)) {
+        hlog::logf("plain(%s): fail-over skips %s: the turn holds a %s connector answer", d_.chatKey.c_str(),
+                   provider.c_str(), from.c_str());
+        return false;
+      }
+    }
+    return true;
   }
   // E2-Z6 G30 (engine 1's CUM-539 ladder): a routed head the router refused for its model or upstream moves the
   // same round to the selector the binding names on the same slot (the last good one, else the router default;
@@ -2405,6 +2421,9 @@ class TurnRun {
       t_.sawOutside = true;
       t_.ctx.tainted = true;   // the request now carries an outside result whole
     }
+    if (!out.connector.empty() &&
+        std::find(t_.connectorFrom.begin(), t_.connectorFrom.end(), out.connector) == t_.connectorFrom.end())
+      t_.connectorFrom.push_back(out.connector);
     if (r.ok && orch::tx::changesFileSet(view.name)) t_.fileSetChanged = true;
     if (r.ok && stored && t_.callRan && view.cls.effect == orch::EffectClass::Effect) keepOwn(out.text, view.args);
     if (r.ok && stored && out.deferred != Deferred::None) {   // a stored success only; run once the turn is closed

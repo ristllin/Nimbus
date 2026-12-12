@@ -198,6 +198,8 @@ const Expect kExpect[] = {
     {"send", kTurn},                   // E2-REP1: engine 1's reply.telegram and files.send
     {"send.other_chat", kOwnerNow},
     {"agent_start", kTurn},            // E2-REP1: engine 1's session.spawn
+    {"connector_tools", kOwnerNow},    // E2-C2 (ruling 152 item 1): the owner writing now only
+    {"connector_call", kOwnerNow},
     {"agent_stop", kTurn},             // E2-Z7 G08: a member stops only its own job (the handler's line)
     // E2-P-OUT2: engine 1's handlers under engine-2 names, their engine-1 rules
     {"file_stat", kOpen},

@@ -7,6 +7,7 @@
 #include "engine_tools.h"
 #include "adapters/tavily.h"                // tavily::available, tavily::search - the old engine's search
 #include "file_tools_device.h"              // lanes RB-N2b, E2-TOOLS: the plain file tools
+#include "connector_tools_dev.h"           // lane E2-C2: connector_tools, connector_call
 #include "history_tools_device.h"           // lane E2-SRCH: search and view
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"     // tool_results::kWebSearchNoKey
@@ -125,6 +126,7 @@ void registerMemoryFamilies(nimbus::orch::ToolRegistry& reg, const nimbus::orch:
   filetoolsdev::registerFileTools(reg);
   nimbus::orch::registerCalcTool(reg);
   registerWebSearch(reg);
+  connectortools::registerTools(reg);      // E2-C2: connector_tools and connector_call (answered in the turn)
   historydev::registerHistory(reg, ctx);   // E2-SRCH: answered through the turn; E2-P-MEM: scope memories reads ctx
   registerSend(reg);                         // E2-P-OUT1: send and speak (tools_plain_send.cpp)
   plainfiles::registerDevice(reg);         // E2-P-OUT2: image, PDF, share, stat, fetch, music (behind more)

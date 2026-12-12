@@ -93,12 +93,25 @@ ConnectorFacts connectorFacts(const orch::ConnectorRegistry* finished, FoundStat
       for (const auto& a : c.accounts) one.labels.push_back(accountLabel(a));
       f.found.push_back(std::move(one));
     }
+  auto lower = [](std::string v) {
+    for (char& ch : v) ch = (char)std::tolower((unsigned char)ch);
+    return v;
+  };
   for (auto& card : cards) {
     bool named = false;
-    for (const auto& c : f.found) named = named || c.name == card.name;
+    for (const auto& c : f.found) named = named || lower(c.name) == lower(card.name);
     if (!named) f.cards.push_back(std::move(card));
   }
   return f;
+}
+
+std::vector<HandCard> workingCards(const std::vector<orch::ConnectorInfo>& list,
+                                   const std::function<bool(const std::string& provider)>& keyed) {
+  std::vector<HandCard> out;
+  for (const auto& c : list)
+    if (c.enabled && c.kind != "builtin" && c.auth == 1 && keyed && keyed(c.prov))
+      out.push_back({c.name, c.prov});
+  return out;
 }
 
 FoundState foundState(const orch::ConnectorRegistry& current, const orch::ConnectorRegistry* finished,
@@ -627,7 +640,151 @@ std::string argString(JsonObjectConst a, const char* k) {
   return v.is<const char*>() ? std::string(v.as<const char*>()) : std::string();
 }
 
+// GET /v1/whoami: {organization:{name, ...}, workspace:{name, ...}, ...}; only the two names are read.
+struct WhoamiReader : JsonStream::Sink {
+  std::string org, ws, *into = nullptr;
+  bool sawRoot = false;
+  void onStrBegin(const JsonStream& s) override {
+    into = nullptr;
+    if (s.depth() != 2 || s.member() != "name") return;
+    if (s.keyAt(1) == "organization") into = &org;
+    else if (s.keyAt(1) == "workspace") into = &ws;
+    if (into) into->clear();
+  }
+  void onStrBytes(const JsonStream&, const char* p, size_t n) override {
+    if (into && into->size() < orch::kRegMaxOrgName + 4) into->append(p, std::min(n, orch::kRegMaxOrgName + 4 - into->size()));
+  }
+  void onStrEnd(const JsonStream&) override { into = nullptr; }
+  void onClose(const JsonStream& s, const JsonStream::Frame& f) override {
+    if (s.depth() == 1 && !f.array) sawRoot = true;
+  }
+};
+
 }  // namespace
+
+// ---- the discovery sweep's extra requests ------------------------------------------------------------------
+struct DiscoveryExtras::Readers {
+  ToolsReader tools;
+  CallReader call;
+  WhoamiReader who;
+  JsonStream toolsJs{tools}, callJs{call}, whoJs{who};
+  std::string errBody;
+};
+
+bool DiscoveryExtras::askCheck(const orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred) {
+  const orch::DiscoveredConnector* c = r.find(connector);
+  bool known = false;
+  if (c)
+    for (const auto& a : c->accounts) known = known || a.cred == cred;
+  if (!known) return false;
+  for (const Ask& a : checks_)
+    if (a.connector == connector && a.cred == cred) return true;
+  if (checks_.size() < 8) checks_.push_back({connector, cred});
+  return true;
+}
+
+bool DiscoveryExtras::checking(const std::string& connector, const std::string& cred) const {
+  for (const Ask& a : checks_)
+    if (a.connector == connector && a.cred == cred) return true;
+  return false;
+}
+
+bool DiscoveryExtras::next(orch::ConnectorRegistry& r, Request& out) {
+  cur_ = Kind::None;
+  if (whoami_) {
+    cur_ = Kind::Whoami;
+    out = {"GET", "/v1/whoami", std::string()};
+    return true;
+  }
+  while (!checks_.empty()) {
+    const Ask& a = checks_.front();
+    const orch::DiscoveredConnector* c = r.find(a.connector);
+    if (!c) {
+      checks_.erase(checks_.begin());
+      continue;
+    }
+    if (c->marks.empty()) {
+      cur_ = Kind::Tools;
+      out = {"GET", "/v1/connectors/" + orch::pathSegment(c->name) + "/tools", std::string()};
+      return true;
+    }
+    tool_ = orch::checkTool(*c);
+    if (tool_.empty()) {   // no read-only tool that needs no argument: it stays "not checked" (the page says why)
+      checks_.erase(checks_.begin());
+      continue;
+    }
+    cur_ = Kind::Check;
+    out = {"POST",
+           "/v1/connectors/" + orch::pathSegment(c->name) + "/tools/" + orch::pathSegment(tool_) +
+               "/call?credentials_name=" + orch::pathSegment(a.cred),
+           "{\"arguments\":{}}"};
+    return true;
+  }
+  return false;
+}
+
+void DiscoveryExtras::begin() {
+  rd_ = std::make_shared<Readers>();
+  rd_->call.cap = orch::kRegMaxNote;   // only the error mark and a tool error's first words are kept
+}
+
+void DiscoveryExtras::feed(const char* p, size_t n) {
+  if (!rd_) return;
+  switch (cur_) {
+    case Kind::Whoami: rd_->whoJs.feed(p, n); break;
+    case Kind::Tools: rd_->toolsJs.feed(p, n); break;
+    case Kind::Check:
+      rd_->callJs.feed(p, n);
+      if (rd_->errBody.size() < orch::kRegMaxNote) rd_->errBody.append(p, std::min(n, orch::kRegMaxNote - rd_->errBody.size()));
+      break;
+    default: break;
+  }
+}
+
+void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry& r) {
+  const Kind k = cur_;
+  cur_ = Kind::None;
+  std::shared_ptr<Readers> rd;
+  rd.swap(rd_);
+  if (k == Kind::None || !rd) return;
+  if (k == Kind::Whoami) {
+    whoami_ = false;
+    const bool ok = status == 200 && complete && !rd->whoJs.failed() && rd->whoJs.done() && rd->who.sawRoot;
+    r.orgName = ok ? orch::regClip(oneLine(rd->who.org), orch::kRegMaxOrgName) : std::string();
+    r.workspaceName = ok ? orch::regClip(oneLine(rd->who.ws), orch::kRegMaxOrgName) : std::string();
+    return;
+  }
+  if (checks_.empty()) return;
+  const Ask a = checks_.front();
+  if (k == Kind::Tools) {
+    const bool ok = status == 200 && complete && !rd->toolsJs.failed() && rd->toolsJs.done() && rd->tools.sawArray;
+    if (ok) {
+      std::vector<orch::ConnectorToolMark> marks;
+      for (const auto& t : rd->tools.rows) {
+        bool noArgs = t.required.empty();
+        for (const auto& p : t.params) noArgs = noArgs && !p.required;
+        marks.push_back({t.name, t.readOnly, noArgs});
+      }
+      (void)orch::setToolMarks(r, a.connector, marks, rd->tools.listed, rd->tools.readOnly);
+    } else {
+      checks_.erase(checks_.begin());   // no tools: the check is given up; the page's button asks again
+    }
+    return;   // the check itself goes on the next pass
+  }
+  checks_.erase(checks_.begin());
+  orch::DiscoveredConnector* c = r.find(a.connector);
+  if (!c) return;
+  for (auto& acct : c->accounts) {
+    if (acct.cred != a.cred) continue;
+    if (status == 200 && complete && !rd->callJs.failed() && rd->callJs.done() && rd->call.sawContent) {
+      acct.state = rd->call.isError ? orch::AccountState::ToolError : orch::AccountState::Answers;
+      acct.note = rd->call.isError ? orch::regClip(oneLine(rd->call.shown), orch::kRegMaxNote) : std::string();
+    } else if (status == 401 || status == 403) {   // the account's sign-in (12 Dec): its state, the key unmarked
+      acct.state = orch::AccountState::ToolError;
+      acct.note = orch::regClip(oneLine(rd->errBody), orch::kRegMaxNote);
+    }
+  }
+}
 
 // ---- the two tools ------------------------------------------------------------------------------------------
 

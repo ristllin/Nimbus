@@ -7,6 +7,7 @@
 # (tools/release_gate/check_engine_filter.py fails otherwise, and on an entry that does not exist).
 # A lane that adds an engine-2 source adds its line here in the same commit.
 
+lib/core/src/orch_connector_marks.cpp
 lib/core/src/orch_file_tools.cpp
 lib/core/src/orch_file_card_io.cpp
 lib/core/src/orch_intents.cpp
@@ -30,6 +31,7 @@ lib/core/src/tg_inbox.cpp
 
 lib/harness/src/plain_agents.cpp
 lib/harness/src/plain_compact.cpp
+lib/harness/src/plain_connectors.cpp
 lib/harness/src/plain_deliver.cpp
 lib/harness/src/plain_docs.cpp
 lib/harness/src/plain_engine.cpp
@@ -84,6 +86,7 @@ src/agent/tools_plain_skills.cpp
 src/agent/migrate_device.cpp
 
 # E2-SRCH: the device binding of search and view.
+src/agent/connector_tools_dev.cpp
 src/agent/history_tools_device.cpp
 src/agent/tools_plain_send.cpp
 

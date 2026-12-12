@@ -1,7 +1,12 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <vector>
+
+#include "nimbus/harness/plain/connectors.h"   // ConnectorFacts (lane E2-C2)
+#include "nimbus/orch/connector_registry.h"
 
 // connector_discovery_dev - the device's one discovery job and registry (lane E2-C1; the portable
 // job is nimbus/orch/connector_discovery.h). The job is touched by two parties that never run at
@@ -39,6 +44,19 @@ bool answerTaken();
 // Published copy, any task: the JSON GET /api/connectors serves under discovered.mistral
 // ("null" before the registry is loaded or after a key change).
 std::string json();
+
+// ---- lane E2-C2: the turn task's and the web task's access (the registry's own mutex, never held across I/O) --
+// A copy of the registry now, true only when it belongs to the Mistral key stored now.
+bool snapshot(nimbus::orch::ConnectorRegistry& out);
+// Change the registry under its mutex (a turn's tool marks, an account's state, the stale mark, the owner's
+// switch); persisted and published after.
+void update(const std::function<void(nimbus::orch::ConnectorRegistry&)>& fn);
+// What the head's line is built from: the last FINISHED sweep's registry (a sweep in progress never moves it)
+// and the state of the search under the key stored now.
+agent::plain::ConnectorFacts facts(std::vector<agent::plain::HandCard> cards);
+// The owner's switch (ruling 152 item 2): Mistral's connector answers may go to a head of another provider.
+bool shareOtherHeads();
+void setShareOtherHeads(bool on);
 
 }  // namespace discovery
 }  // namespace agent

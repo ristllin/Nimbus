@@ -46,6 +46,20 @@ size_t s_lastHash = 0;   // of what the file holds (0 unknown)
 std::atomic<bool> s_wantSweep{false};
 std::atomic<bool> s_wantReset{false};
 
+// Lane E2-C2: the registry's own mutex. The step task and the pump hold it while they change the registry (one
+// chunk's parse, a finish, a flag); the turn task (connector_call's marks and states) and the web task (the
+// switch) take it for a copy or one small change. Never held across a network read.
+StaticSemaphore_t s_regMuxBuf;
+SemaphoreHandle_t s_regMux = xSemaphoreCreateRecursiveMutexStatic(&s_regMuxBuf);
+struct RegLock {
+  RegLock() { xSemaphoreTakeRecursive(s_regMux, portMAX_DELAY); }
+  ~RegLock() { xSemaphoreGiveRecursive(s_regMux); }
+  RegLock(const RegLock&) = delete;
+  RegLock& operator=(const RegLock&) = delete;
+};
+// The last finished sweep's registry, the line's only source (published with the view, under its lock).
+nimbus::orch::ConnectorRegistry* s_finished = nullptr;
+
 // The published copy the web task reads (a short mutex, never held across I/O): the route's JSON.
 std::string s_viewJson;
 StaticSemaphore_t s_viewMuxBuf;
@@ -66,8 +80,15 @@ uint64_t epochNow() {
 
 void publish() {
   std::string j = nimbus::orch::registryJson(st().reg, false);   // built outside the lock
+  // Lane E2-C2: a registry at rest (no sweep running) is the line's new source; a running sweep keeps the last.
+  nimbus::orch::ConnectorRegistry* fin = nullptr;
+  if (st().reg.phase == nimbus::orch::SweepPhase::Idle) fin = new nimbus::orch::ConnectorRegistry(st().reg);
   ViewLock lk;
   s_viewJson.swap(j);
+  if (fin) {
+    delete s_finished;
+    s_finished = fin;
+  }
 }
 
 void persist() {
@@ -120,7 +141,8 @@ void onKeyChanged() {
 
 bool applyFlags() {
   if ((s_loaded || !flashMounted()) && !s_wantReset.load() && !s_wantSweep.load()) return false;   // most passes
-  const PsramFirstScope psramFirst;   // the registry's small blocks go to PSRAM (see st().reg)
+  const PsramFirstScope psramFirst;
+  RegLock rl;   // the registry's small blocks go to PSRAM (see st().reg)
   loadOnce();
   bool changed = false;
   if (s_wantReset.exchange(false)) {
@@ -130,6 +152,11 @@ bool applyFlags() {
     st().reg.keyTag = keyTag();
     s_lastHash = 0;
     if (flashMounted()) LittleFS.remove(kPath);
+    {
+      ViewLock lk;   // lane E2-C2: the old key's connectors leave the line too (the switch goes with them)
+      delete s_finished;
+      s_finished = nullptr;
+    }
     publish();
   }
   if (s_wantSweep.exchange(false) && store::hasMistralKey()) {
@@ -141,19 +168,32 @@ bool applyFlags() {
   return changed;
 }
 
-bool active() { return s_st && st().job.running(); }
+bool active() {
+  RegLock rl;
+  return s_st && st().job.running();
+}
 
-bool nextPath(std::string& path) { return s_st && st().job.next(path); }
+bool nextPath(std::string& path) {
+  RegLock rl;
+  return s_st && st().job.next(path);
+}
 
-void beginAnswer() { st().job.begin(); }
+void beginAnswer() {
+  RegLock rl;
+  st().job.begin();
+}
 
-void feed(const char* p, size_t n) { st().job.feed(p, n); }
+void feed(const char* p, size_t n) {
+  RegLock rl;
+  st().job.feed(p, n);
+}
 
 static bool s_taken = false;
 bool answerTaken() { return s_taken; }
 
 bool finishAnswer(int status, bool complete, uint32_t keyGeneration) {
   using Step = nimbus::orch::DiscoveryJob::Step;
+  RegLock rl;
   const Step step = st().job.finish(status, complete, epochNow());
   s_taken = step != Step::Retry && step != Step::Stopped;
   if (s_wantReset.load() || keyGeneration != connectors::mistralProbeGeneration()) {
@@ -183,6 +223,51 @@ bool finishAnswer(int status, bool complete, uint32_t keyGeneration) {
 std::string json() {
   ViewLock lk;
   return s_viewJson.empty() ? std::string("null") : s_viewJson;
+}
+
+bool snapshot(nimbus::orch::ConnectorRegistry& out) {
+  (void)applyFlags();   // loads the file once; a raised key change empties it first
+  if (!store::hasMistralKey()) return false;
+  const std::string tag = keyTag();
+  RegLock rl;
+  if (!s_st || st().reg.keyTag != tag) return false;
+  out = st().reg;
+  return true;
+}
+
+void update(const std::function<void(nimbus::orch::ConnectorRegistry&)>& fn) {
+  const PsramFirstScope psramFirst;
+  RegLock rl;
+  if (!s_st) return;
+  fn(st().reg);
+  persist();
+  publish();
+}
+
+agent::plain::ConnectorFacts facts(std::vector<agent::plain::HandCard> cards) {
+  (void)applyFlags();
+  const std::string tag = store::hasMistralKey() ? keyTag() : std::string();
+  nimbus::orch::ConnectorRegistry cur;
+  {
+    RegLock rl;
+    if (s_st) {
+      cur.keyTag = st().reg.keyTag;
+      cur.phase = st().reg.phase;
+      cur.stopped = st().reg.stopped;
+    }
+  }
+  ViewLock lk;   // the finished copy is read under the view's lock (publish replaces it there)
+  const agent::plain::FoundState state = agent::plain::foundState(cur, s_finished, tag);
+  return agent::plain::connectorFacts(s_finished, state, std::move(cards));
+}
+
+bool shareOtherHeads() {
+  RegLock rl;
+  return s_st && st().reg.shareOtherHeads;
+}
+
+void setShareOtherHeads(bool on) {
+  update([on](nimbus::orch::ConnectorRegistry& r) { r.shareOtherHeads = on; });
 }
 
 }  // namespace discovery
