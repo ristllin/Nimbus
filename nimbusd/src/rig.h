@@ -4054,13 +4054,13 @@ class NimbusdRig {
   std::string regOrg_, regWs_;
   // One request of the discovery job or its extras (lane E2-C2: a check's call is a POST with a small body).
   static agent::HttpRequest discoveryRequest(const std::string& method, const std::string& path, const std::string& body,
-                                             const std::string& key) {
+                                             const std::string& key, uint32_t readMs = agent::plain::kDiscoveryReadMs) {
     agent::HttpRequest req;
     req.method = method;
     req.host = "api.mistral.ai";
     req.path = path;
     req.body = body;
-    req.timeoutMs = 25000;
+    req.timeoutMs = readMs;
     req.headers.push_back({"Authorization", "Bearer " + key});
     req.headers.push_back({"Accept", "application/json"});
     if (!body.empty()) req.headers.push_back({"Content-Type", "application/json"});
@@ -4071,7 +4071,7 @@ class NimbusdRig {
   bool extrasStep(const std::string& key) {
     agent::plain::DiscoveryExtras::Request q;
     if (key.empty() || !extras_.next(connReg_, q)) return false;
-    const agent::HttpRequest req = discoveryRequest(q.method, q.path, q.body, key);
+    const agent::HttpRequest req = discoveryRequest(q.method, q.path, q.body, key, q.readMs);
     agent::HttpResponse resp;
     std::string err;
     const bool sent = http_->exec(req, resp, err);

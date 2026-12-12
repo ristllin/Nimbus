@@ -197,11 +197,13 @@ bool active() {
   return s_st && (st().job.running() || st().extras.pending());
 }
 
-bool nextRequest(std::string& method, std::string& path, std::string& body) {
+bool nextRequest(std::string& method, std::string& path, std::string& body, uint32_t& readMs, size_t& maxBytes) {
   RegLock rl;
   if (!s_st) return false;
   agent::plain::DiscoveryExtras::Request q;
   st().extraCur = st().extras.next(st().reg, q);
+  readMs = q.readMs;
+  maxBytes = q.maxBytes;
   if (st().extraCur) {
     method = q.method;
     path = q.path;

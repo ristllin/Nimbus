@@ -36,7 +36,8 @@ bool active();
 bool nextPath(std::string& path);
 // Lane E2-C2: the request to send, extras first (GET /v1/whoami at a sweep's start, the page's checks: a tools
 // GET, then one POST call), then the sweep's own (GET). beginAnswer, feed and finishAnswer route to the same one.
-bool nextRequest(std::string& method, std::string& path, std::string& body);
+// Lane E2-C6: with the answer's time and byte bounds.
+bool nextRequest(std::string& method, std::string& path, std::string& body, uint32_t& readMs, size_t& maxBytes);
 // Lane E2-C2: the page's Check of one account (owner only): queued for the next pass; false when the registry has
 // no such account.
 bool requestCheck(const std::string& connector, const std::string& cred);

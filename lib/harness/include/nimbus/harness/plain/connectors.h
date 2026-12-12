@@ -115,9 +115,16 @@ struct ConnectorIo {
   nimbus::orch::tx::PaceFn pace = nullptr;   // lane E2-Z72's pace hook (EngineDeps::pace); null: none
 };
 
-// One request to the provider: method, path (with its query) and body ("" none).
+// One request to the provider: method, path (with its query) and body ("" none), with the most time its answer may
+// take and the most bytes of it read (lane E2-C6: a check's answer is scanned, never kept, so it reads further).
+constexpr uint32_t kDiscoveryReadMs = 25000;
+constexpr size_t kDiscoveryReadMax = 512 * 1024;
+constexpr uint32_t kCheckReadMs = 60000;          // a check's call (a calendar's answered 592,524 B on 12 Dec)
+constexpr size_t kCheckReadMax = 2 * 1024 * 1024;
 struct ConnectorRequest {
   std::string method, path, body;
+  uint32_t readMs = kDiscoveryReadMs;
+  size_t maxBytes = kDiscoveryReadMax;
 };
 
 struct ConnectorToolDeps {
@@ -215,6 +222,8 @@ class DiscoveryExtras {
     std::string connector, cred;
   };
   void dropCheck(nimbus::orch::ConnectorRegistry& r);   // the front ask ends; its account's flag clears
+  // Lane E2-C6: every ask of `connector` ends (they share its one tools read); `unfinished` marks their accounts.
+  void endChecks(nimbus::orch::ConnectorRegistry& r, const std::string& connector, bool unfinished);
   struct Readers;
   void finishWhoami(Readers& rd, int status, bool complete, nimbus::orch::ConnectorRegistry& r);
   void finishTools(Readers& rd, int status, bool complete, nimbus::orch::ConnectorRegistry& r);

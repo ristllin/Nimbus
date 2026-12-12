@@ -856,7 +856,9 @@ static FetchIo discoveryIo(WiFiClientSecure& client, const String& key, const st
 // try spent). `ran` is set once a request was sent.
 static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
   std::string method, path, body;
-  if (!discovery::nextRequest(method, path, body)) return SyncOutcome::Landed;   // lane E2-C2: extras first
+  uint32_t readMs = 0;
+  size_t maxBytes = 0;
+  if (!discovery::nextRequest(method, path, body, readMs, maxBytes)) return SyncOutcome::Landed;   // extras first
   const uint32_t keyGen = agent::connectors::mistralProbeGeneration();
   const size_t kChunk = 2048;   // one read at a time, in PSRAM
   char* buf = (char*)heap_caps_malloc(kChunk, MALLOC_CAP_SPIRAM);
@@ -868,11 +870,11 @@ static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
   FetchIo io = discoveryIo(client, key, method, path, body);
   nimbus::orch::HttpAnswer answer([](const char* p, size_t n) { discovery::feed(p, n); });
   io.sink = [&answer](const char* p, size_t n) { answer.feed(p, n); };
-  io.sinkMax = 512 * 1024;   // one answer's bytes, as the model-list read is bounded (a page of 4 is ~200 KB)
+  io.sinkMax = maxBytes;   // one answer's bytes (a list page of 4 is ~200 KB; a check's call reads further)
   discovery::beginAnswer();
   ran = true;
   size_t bytes = 0;
-  const FetchResult fr = fetchBody(io, buf, kChunk, 25000, /*yieldToTurn=*/true, bytes);
+  const FetchResult fr = fetchBody(io, buf, kChunk, readMs, /*yieldToTurn=*/true, bytes);
   free(buf);
   const int status = fr == FetchResult::TurnStarted ? nimbus::orch::kYielded : answer.status();
   (void)discovery::finishAnswer(status, fr == FetchResult::Ok, keyGen);

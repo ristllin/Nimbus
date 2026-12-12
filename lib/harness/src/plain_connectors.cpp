@@ -487,7 +487,10 @@ namespace {
 void markChecking(orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred, bool on) {
   if (orch::DiscoveredConnector* c = r.find(connector))
     for (auto& a : c->accounts)
-      if (a.cred == cred) a.checking = on;
+      if (a.cred == cred) {
+        a.checking = on;
+        if (on) a.unfinished = false;
+      }
 }
 }  // namespace
 
@@ -497,7 +500,7 @@ bool DiscoveryExtras::askCheck(orch::ConnectorRegistry& r, const std::string& co
   if (c && c->active)
     for (const auto& a : c->accounts) known = known || a.cred == cred;
   if (!known) return false;
-  markChecking(r, connector, cred, true);
+  markChecking(r, connector, cred, true);   // and a new press clears the last one's "did not finish"
   for (const Ask& a : checks_)
     if (a.connector == connector && a.cred == cred) return true;
   if (checks_.size() < 8) checks_.push_back({connector, cred});
@@ -508,6 +511,17 @@ void DiscoveryExtras::dropCheck(orch::ConnectorRegistry& r) {
   if (checks_.empty()) return;
   markChecking(r, checks_.front().connector, checks_.front().cred, false);
   checks_.erase(checks_.begin());
+}
+
+void DiscoveryExtras::endChecks(orch::ConnectorRegistry& r, const std::string& connector, bool unfinished) {
+  for (size_t i = checks_.size(); i-- > 0;) {
+    if (checks_[i].connector != connector) continue;
+    markChecking(r, connector, checks_[i].cred, false);
+    if (orch::DiscoveredConnector* c = r.find(connector))
+      for (auto& a : c->accounts)
+        if (a.cred == checks_[i].cred) a.unfinished = unfinished;
+    checks_.erase(checks_.begin() + (std::ptrdiff_t)i);
+  }
 }
 
 bool DiscoveryExtras::checking(const std::string& connector, const std::string& cred) const {
@@ -530,7 +544,7 @@ bool DiscoveryExtras::next(orch::ConnectorRegistry& r, Request& out) {
       dropCheck(r);
       continue;
     }
-    if (c->marks.empty()) {
+    if (!c->marksRead) {   // lane E2-C6: read once; a read list with nothing to run is never asked again
       cur_ = Kind::Tools;
       out = {"GET", "/v1/connectors/" + orch::pathSegment(c->name) + "/tools", std::string()};
       return true;
@@ -544,7 +558,7 @@ bool DiscoveryExtras::next(orch::ConnectorRegistry& r, Request& out) {
     out = {"POST",
            "/v1/connectors/" + orch::pathSegment(c->name) + "/tools/" + orch::pathSegment(tool_) +
                "/call?credentials_name=" + orch::pathSegment(a.cred),
-           "{\"arguments\":{}}"};
+           "{\"arguments\":{}}", kCheckReadMs, kCheckReadMax};   // its answer is scanned, never kept
     return true;
   }
   return false;
@@ -611,7 +625,10 @@ void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry&
   const bool ok = whole(status, complete, rd->callJs) && rd->call.sawContent;
   if (c)
     for (auto& acct : c->accounts)
-      if (acct.cred == a.cred) checkAnswered(acct, status, ok, rd->call, rd->errBody);
+      if (acct.cred == a.cred) {
+        checkAnswered(acct, status, ok, rd->call, rd->errBody);
+        acct.unfinished = !ok && status != 401 && status != 403;   // lane E2-C6: no verdict, said so
+      }
 }
 
 void DiscoveryExtras::finishWhoami(Readers& rd, int status, bool complete, orch::ConnectorRegistry& r) {
@@ -628,7 +645,8 @@ void DiscoveryExtras::finishTools(Readers& rd, int status, bool complete, orch::
   const bool read = whole(status, complete, rd.toolsJs) && rd.tools.sawArray &&
                     orch::setToolMarks(r, conn, marksOf(rd.tools), rd.tools.listed, rd.tools.readOnly);
   const orch::DiscoveredConnector* c = r.find(conn);
-  if (!read || !c || orch::checkTool(*c).empty()) dropCheck(r);
+  if (!read) endChecks(r, conn, true);   // lane E2-C6: one tools read for all of its asks
+  else if (!c || orch::checkTool(*c).empty()) endChecks(r, conn, false);
 }
 
 // ---- the two tools ------------------------------------------------------------------------------------------

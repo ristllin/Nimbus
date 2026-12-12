@@ -934,6 +934,121 @@ static void test_r2_a_failed_call_with_words_and_an_image_past_the_cap() {
   TEST_ASSERT_TRUE_MESSAGE(has(p.text, "[" + std::to_string(1000 + 70000) + tr::kConnLeft), p.text.substr(p.text.size() - 100).c_str());
 }
 
+// ---- lane E2-C6 item 1: Check on two accounts of one connector ---------------------------------------------------
+namespace {
+// One pass as the device and the daemon send it: the answer is read up to the request's own byte bound (the device's
+// sink stops there and the answer is not whole); `sent` gathers every request. A GET is the tools read (key "GET"),
+// a call is answered by the first key its path holds; anything else answers 503.
+bool pass(plain::DiscoveryExtras& x, ConnectorRegistry& r, const std::map<std::string, std::pair<int, std::string>>& by,
+          std::vector<std::string>& sent) {
+  plain::DiscoveryExtras::Request q;
+  if (!x.next(r, q)) return false;
+  sent.push_back(q.method + " " + q.path);
+  std::pair<int, std::string> a{503, R"({"detail":"x"})"};
+  for (const auto& kv : by)
+    if (q.method == "GET" ? kv.first == "GET" : has(q.path, kv.first)) a = kv.second;
+  const size_t n = std::min(a.second.size(), q.maxBytes);
+  x.begin();
+  for (size_t at = 0; at < n; at += 4096) x.feed(a.second.data() + at, std::min<size_t>(4096, n - at));
+  x.finish(a.first, n == a.second.size(), r);
+  return true;
+}
+// The recorded calendar call's size (12 Dec, lanes/E2-C2/PROGRESS.md): 592,524 B, the text and its structured copy.
+std::string bigCalendarAnswer() {
+  const std::string t(280000, 'e');
+  return "{\"content\":[{\"type\":\"text\",\"text\":\"" + t + "\"}],\"metadata\":{\"mcp_meta\":{\"isError\":false,"
+         "\"structuredContent\":{\"items\":\"" + t + t.substr(0, 32000) + "\"},\"_meta\":{}}}}";
+}
+const DiscoveredAccount& acct(const ConnectorRegistry& r, size_t i) { return r.find("calx")->accounts[i]; }
+}  // namespace
+
+// Two accounts of one connector, pressed in both orders and both at once: each check ends in its own state, each
+// account's checking flag clears, the tools list is read once and no request is sent twice. The default account's
+// answer has the recorded calendar size (past the sweep's 512 KB bound); the other is refused (401).
+static void test_c6_two_accounts_of_one_connector_each_end_their_own_check() {
+  const std::map<std::string, std::pair<int, std::string>> by = {
+      {"GET", {200, R"([{"name":"list_cals","description":"Lists.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}}])"}},
+      {"credentials_name=calx_cred_1", {200, bigCalendarAnswer()}},
+      {"credentials_name=calx-work", {401, R"({"detail":"made-up refusal"})"}}};
+  TEST_ASSERT_TRUE(bigCalendarAnswer().size() > 592000);
+  for (int order = 0; order < 3; ++order) {
+    ConnectorRegistry r = registry();
+    r.connectors[1].accounts[0].isDefault = true;
+    plain::DiscoveryExtras x;
+    std::vector<std::string> sent;
+    auto press = [&](const std::string& cred) {
+      TEST_ASSERT_TRUE(x.askCheck(r, "calx", cred));
+      while (pass(x, r, by, sent)) {}
+    };
+    if (order == 0) {
+      press("calx_cred_1");
+      press("calx-work");
+    } else if (order == 1) {
+      press("calx-work");
+      press("calx_cred_1");
+    } else {
+      TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
+      TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx-work"));
+      TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));   // pressed twice: one ask
+      TEST_ASSERT_TRUE(acct(r, 0).checking && acct(r, 1).checking);
+      while (pass(x, r, by, sent)) {}
+    }
+    const std::string o = "order " + std::to_string(order);
+    TEST_ASSERT_EQUAL_MESSAGE(AccountState::Answers, acct(r, 0).state, o.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(AccountState::ToolError, acct(r, 1).state, o.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(acct(r, 0).checking || acct(r, 1).checking, o.c_str());
+    TEST_ASSERT_FALSE(x.pending());
+    TEST_ASSERT_EQUAL_MESSAGE(3, (int)sent.size(), o.c_str());   // tools once, then one call per account
+    for (size_t i = 0; i < sent.size(); ++i)
+      for (size_t k = i + 1; k < sent.size(); ++k) TEST_ASSERT_TRUE_MESSAGE(sent[i] != sent[k], sent[i].c_str());
+  }
+}
+
+// A check that gets no whole answer (cut, a server error, no connection) ends and says so on its account; a tools
+// read that fails ends every ask of that connector (one request, never one per account); a connector whose tools
+// were read and hold none to run sends nothing at all.
+static void test_c6_a_check_without_an_answer_ends_and_says_so() {
+  {
+    ConnectorRegistry r = registry();
+    giveMarks(r);
+    plain::DiscoveryExtras x;
+    std::vector<std::string> sent;
+    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
+    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx-work"));
+    while (pass(x, r, {{"calx_cred_1", {503, R"({"detail":"x"})"}}, {"calx-work", {200, "{\"content\":[{\"type\":\"text\""}}}, sent)) {}
+    TEST_ASSERT_EQUAL(2, (int)sent.size());
+    TEST_ASSERT_TRUE(acct(r, 0).unfinished && acct(r, 1).unfinished);
+    TEST_ASSERT_EQUAL(AccountState::NotChecked, acct(r, 0).state);
+    TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 1).checking);
+    TEST_ASSERT_TRUE(has(registryJson(r, false), "\"unfinished\":true"));
+    TEST_ASSERT_FALSE(has(registryJson(r, true), "unfinished"));   // served, never stored
+    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));   // a new press clears it
+    TEST_ASSERT_FALSE(acct(r, 0).unfinished);
+  }
+  {
+    ConnectorRegistry r = registry();
+    plain::DiscoveryExtras x;
+    std::vector<std::string> sent;
+    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
+    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx-work"));
+    while (pass(x, r, {}, sent)) {}   // the tools read answers 503
+    TEST_ASSERT_EQUAL(1, (int)sent.size());
+    TEST_ASSERT_FALSE(x.pending());
+    TEST_ASSERT_TRUE(acct(r, 0).unfinished && acct(r, 1).unfinished);
+    TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 1).checking);
+  }
+  {
+    ConnectorRegistry r = registry();
+    setToolMarks(r, "calx", {}, 2, 0);   // read: nothing read-only
+    plain::DiscoveryExtras x;
+    std::vector<std::string> sent;
+    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
+    while (pass(x, r, {}, sent)) {}
+    TEST_ASSERT_EQUAL(0, (int)sent.size());
+    TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 0).unfinished);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_line_states_say_only_what_is_known);
@@ -958,5 +1073,7 @@ int main(int, char**) {
   RUN_TEST(test_r2_a_check_with_nothing_to_run_ends);
   RUN_TEST(test_r2_the_shown_account_name_is_accepted);
   RUN_TEST(test_r2_a_failed_call_with_words_and_an_image_past_the_cap);
+  RUN_TEST(test_c6_two_accounts_of_one_connector_each_end_their_own_check);
+  RUN_TEST(test_c6_a_check_without_an_answer_ends_and_says_so);
   return UNITY_END();
 }
