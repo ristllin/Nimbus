@@ -48,6 +48,7 @@ struct DiscoveredConnector {
   std::string protocol;    // mcp or http
   std::string visibility;  // shared_global, shared_org, shared_workspace, private
   bool checked = false;    // its accounts were read in the current sweep
+  bool signedIn = false;   // Mistral's own is_authenticated on the list item (a hint, never a check)
   int tools = -1;          // tools the provider lists for it; -1 not fetched yet
   int readOnly = -1;       // of those, the ones it marks read-only; -1 not fetched yet
   std::vector<DiscoveredAccount> accounts;
@@ -64,6 +65,7 @@ struct ConnectorRegistry {
   SweepPhase phase = SweepPhase::Idle;
   uint16_t at = 0;                // the connector the credentials phase reached
   std::string stopped;            // why the last sweep stopped early ("" it did not)
+  bool cut = false;               // the last sweep found more than the bounds keep
   std::vector<DiscoveredConnector> connectors;
 
   bool empty() const { return connectors.empty() && refreshed == 0 && phase == SweepPhase::Idle; }

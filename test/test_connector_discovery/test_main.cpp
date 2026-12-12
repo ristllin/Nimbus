@@ -379,9 +379,132 @@ static void test_the_card_answer_follows_the_registry() {
   TEST_ASSERT_TRUE(ws.probed);
   TEST_ASSERT_TRUE(ws.isListed("alpha"));
   TEST_ASSERT_TRUE(ws.isListed(reg.find("alpha")->id));
-  TEST_ASSERT_TRUE(ws.isSignedIn("cal"));
+  TEST_ASSERT_FALSE(ws.isSignedIn("cal"));   // Mistral's is_authenticated (false here), not the accounts
   TEST_ASSERT_FALSE(ws.isSignedIn("alpha"));
   TEST_ASSERT_FALSE(ws.isListed("absent"));
+}
+
+
+// ---- closing round (review of 799dab061) -------------------------------------------------------
+// Deep nesting from the provider never grows the scanner's stack past kMaxDepth: the containers
+// are walked, not stored, and the scan still ends cleanly.
+static void test_deep_nesting_is_walked_not_stored() {
+  struct Count : JsonScan::Sink {
+    int maxDepth = 0, values = 0;
+    void onValue(const JsonScan& s, const std::string&, const std::string&, bool, bool) override {
+      ++values;
+      if (s.depth() > maxDepth) maxDepth = s.depth();
+    }
+    void onClose(const JsonScan& s) override {
+      if (s.depth() > maxDepth) maxDepth = s.depth();
+    }
+  } sink;
+  JsonScan scan(sink);
+  const std::string open(100000, '['), close(100000, ']');
+  scan.feed("{\"a\":", 5);
+  scan.feed(open.data(), open.size());
+  scan.feed("1", 1);
+  scan.feed(close.data(), close.size());
+  scan.feed(",\"b\":2}", 7);
+  TEST_ASSERT_TRUE(scan.depth() <= JsonScan::kMaxDepth);
+  TEST_ASSERT_TRUE(sink.maxDepth <= JsonScan::kMaxDepth);
+  TEST_ASSERT_FALSE(scan.failed());
+  TEST_ASSERT_TRUE(scan.done());
+  TEST_ASSERT_EQUAL(1, sink.values);   // only "b": the value too deep is skipped, not misplaced
+}
+
+// A cursor that cycles never pages forever, and a name listed twice is kept once.
+static void test_list_paging_is_bounded_and_deduplicated() {
+  FakeMistral f;
+  f.answers["/v1/connectors?page_size=4"] = {200, page({item("alpha", "Alpha")}, "QQ")};
+  f.answers["/v1/connectors?page_size=4&cursor=QQ"] = {200, page({item("alpha", "Alpha"), item("beta", "Beta")}, "UlI")};
+  f.answers["/v1/connectors?page_size=4&cursor=UlI"] = {200, page({}, "QQ")};
+  for (const char* n : {"alpha", "beta"})
+    for (const char* sc : {"user", "workspace", "organization"})
+      f.answers[std::string("/v1/connectors/") + n + "/" + sc + "/credentials"] = {200, kEmptyCreds};
+  ConnectorRegistry reg;
+  DiscoveryJob job(reg);
+  job.start();
+  const int n = f.runToEnd(job);
+  TEST_ASSERT_TRUE(n < 40);
+  TEST_ASSERT_FALSE(job.running());
+  TEST_ASSERT_EQUAL_STRING("no answer", reg.stopped.c_str());
+  // The second shape: a repeat inside a finite list is dropped.
+  FakeMistral g;
+  g.answers["/v1/connectors?page_size=4"] = {200, page({item("alpha", "Alpha"), item("alpha", "Alpha")}, "")};
+  for (const char* sc : {"user", "workspace", "organization"})
+    g.answers[std::string("/v1/connectors/alpha/") + sc + "/credentials"] = {200, kEmptyCreds};
+  ConnectorRegistry r2;
+  DiscoveryJob j2(r2);
+  j2.start();
+  g.runToEnd(j2);
+  TEST_ASSERT_EQUAL(1, (int)r2.connectors.size());
+}
+
+// Items past the bounds are not dropped silently, and the account cap counts this sweep only.
+static void test_cut_lists_are_marked_and_the_cap_counts_this_sweep() {
+  FakeMistral f;
+  std::vector<std::string> items;
+  for (int i = 0; i < 50; ++i) items.push_back(item("c" + std::to_string(i), "T"));
+  f.answers["/v1/connectors?page_size=4"] = {200, page(items, "")};
+  ConnectorRegistry reg;
+  DiscoveryJob job(reg);
+  job.start();
+  f.runToEnd(job);
+  TEST_ASSERT_TRUE(reg.cut);
+  TEST_ASSERT_NOT_NULL(strstr(registryJson(reg, false).c_str(), "\"cut\":true"));
+  // The cap: 32 accounts last time, 8 of them on the last connector; they move to the first.
+  FakeMistral g;
+  std::vector<std::string> five;
+  for (int i = 0; i < 5; ++i) five.push_back(item("k" + std::to_string(i), "K"));
+  g.answers["/v1/connectors?page_size=4"] = {200, page(five, "")};
+  auto eight = [](const std::string& p) {
+    std::vector<std::string> rows;
+    for (int i = 0; i < 8; ++i) rows.push_back(cred(p + std::to_string(i), "t", i == 0));
+    return creds(rows);
+  };
+  for (int i = 0; i < 5; ++i)
+    for (const char* sc : {"user", "workspace", "organization"})
+      g.answers["/v1/connectors/k" + std::to_string(i) + "/" + sc + "/credentials"] = {200, kEmptyCreds};
+  for (int i = 1; i < 5; ++i) g.answers["/v1/connectors/k" + std::to_string(i) + "/user/credentials"] = {200, eight("a" + std::to_string(i))};
+  ConnectorRegistry r2;
+  DiscoveryJob j2(r2);
+  j2.start();
+  g.runToEnd(j2);
+  TEST_ASSERT_EQUAL(32, (int)r2.accountCount());
+  g.answers["/v1/connectors/k0/user/credentials"] = {200, eight("m")};
+  g.answers["/v1/connectors/k4/user/credentials"] = {200, kEmptyCreds};
+  j2.start();
+  g.runToEnd(j2);
+  TEST_ASSERT_EQUAL(8, (int)r2.find("k0")->accounts.size());
+  TEST_ASSERT_EQUAL(32, (int)r2.accountCount());
+  TEST_ASSERT_FALSE(r2.cut);
+}
+
+// The cards' signed-in hint keeps Mistral's own is_authenticated meaning (no model line changes).
+static void test_signed_in_follows_is_authenticated_not_accounts() {
+  FakeMistral f = sixConnectors();
+  std::string p1 = page({item("alpha", "Alpha"), item("mail", "Mail"), item("beta", "Beta"), item("cal", "Calendar")},
+                        "Y3Vyc29yLTE=");
+  const std::string from = "\"name\":\"beta\"";
+  const size_t at = p1.find("\"is_authenticated\":false", p1.find(from));
+  p1.replace(at, strlen("\"is_authenticated\":false"), "\"is_authenticated\":true");
+  f.answers["/v1/connectors?page_size=4"] = {200, p1};
+  ConnectorRegistry reg;
+  reg.keyTag = "t";
+  DiscoveryJob job(reg);
+  job.start();
+  f.runToEnd(job);
+  MistralWorkspace ws;
+  workspaceFromRegistry(reg, ws);
+  TEST_ASSERT_TRUE(ws.isSignedIn("beta"));   // Mistral says so, no account
+  TEST_ASSERT_FALSE(ws.isSignedIn("cal"));   // accounts, but Mistral says not signed in
+  TEST_ASSERT_TRUE(ws.isListed("cal"));
+  ConnectorRegistry back;
+  TEST_ASSERT_TRUE(loadRegistry(registryJson(reg, true), "t", back));
+  MistralWorkspace ws2;
+  workspaceFromRegistry(back, ws2);
+  TEST_ASSERT_TRUE(ws2.isSignedIn("beta"));
 }
 
 int main(int, char**) {
@@ -398,5 +521,9 @@ int main(int, char**) {
   RUN_TEST(test_the_registry_is_bounded_in_entries_and_bytes);
   RUN_TEST(test_the_route_json_says_not_checked_and_counts);
   RUN_TEST(test_the_card_answer_follows_the_registry);
+  RUN_TEST(test_deep_nesting_is_walked_not_stored);
+  RUN_TEST(test_list_paging_is_bounded_and_deduplicated);
+  RUN_TEST(test_cut_lists_are_marked_and_the_cap_counts_this_sweep);
+  RUN_TEST(test_signed_in_follows_is_authenticated_not_accounts);
   return UNITY_END();
 }
