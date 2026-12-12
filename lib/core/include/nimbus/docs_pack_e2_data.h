@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 102 sections, ~126 KB (from 136 KB of markdown).
+// 13 files, 102 sections, ~126 KB (from 137 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -154,6 +154,8 @@ commands are in [Tools and commands](e2-tools-and-commands.md).)NIMBUSDOC"},
 | `schedule` | `op`, `kind` reminder, routine or wakeup, `id`, `when`, `every`, `text`; `chat` for another allowed chat (the owner's word only). |
 | `calc` | `expression`. |
 | `agent_start` | `name`, `task`, up to 4 `files`, optionally `model` or `connector`. |
+| `connector_tools` | `connector`, optionally `tool`. A found connector's accounts and tools (read-only or not, parameters); on the owner's own messages while a key's connectors are known. |
+| `connector_call` | `connector`, `tool`, `account` (needed when there are several), `arguments`. Runs one read-only tool; the answer comes back in the same turn, at most about 12,000 bytes. |
 | `more` | `group`, or `name` with `args`. |)NIMBUSDOC"},
   {"e2-tool-catalog#behind-more", "Behind more",
    R"NIMBUSDOC(| Group | Tools |

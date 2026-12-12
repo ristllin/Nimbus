@@ -305,6 +305,14 @@ rules.
 | **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Assistant, Usage, Budgets - the dollar cap counts every model at its price, built-in estimates included | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor. |
 | **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |
 
+
+## Connector settings (the new engine)
+<!-- pack: exclude -->
+
+| Setting | Canonical home | Other surface |
+|---|---|---|
+| **Let answers from Mistral connectors go to the assistant's model when it runs on another provider** (off by default) | Web app: Assistant > Connectors, under the connectors found from the Mistral key | Device menu: not shown there. A Virtual Nimbus page has the same switch. Kept with the found connectors, so a changed or removed Mistral key and a factory reset clear it. |
+
 ## 5. The status language - colors, motion, themes
 
 One rule to remember: **movement means it needs you or it is working; still

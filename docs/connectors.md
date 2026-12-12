@@ -359,6 +359,65 @@ Mistral turns.
 
 ---
 
+## Found from your keys (the new engine) {#found-from-keys}
+<!-- pack: exclude -->
+
+On the new engine the device finds what your **Mistral key** reaches by itself:
+nothing is typed in. A search runs when the key is saved or checked, once a
+minute and a half after a restart, and from **Refresh** under Assistant >
+Connectors. It lists every connector the key can see and the accounts connected
+to each (your personal Gmail, a work calendar), one small request at a time, and
+keeps the result on the device's own flash, tied to that key: change or remove
+the key and the list, and everything below, is gone with it. The same search
+first asks Mistral for the key's organization and workspace names, shown beside
+the key on the Models page.
+
+OpenAI, Anthropic and Z.ai keys tell nothing about connectors; their connectors
+stay the cards you set up by hand.
+
+**What the assistant knows.** On your own messages (never a member's or a
+guest's, a routine's, or a sub-agent's report) the assistant reads one line
+naming every connector the device knows: the ones found from the key with the
+labels you gave their accounts in Mistral, and the working hand-set-up cards with
+their provider. It can then use two tools on those turns: one lists a found
+connector's accounts and tools, the other runs one tool for one account and
+reads the answer in the same turn. A connector with several accounts needs the
+account named; the assistant is told the names when it leaves it out.
+
+**Read-only only.** The device runs a tool only when Mistral marks it read-only.
+Tools that change something (send a mail, create or delete an event, label a
+message) are listed as such and refused: the device does not run tools that
+change data yet.
+
+**Answers on another provider's model.** An answer from a Mistral connector goes
+into the conversation, and so to the assistant's model. When that model runs on
+Mistral, nothing else is needed. When it runs on another provider (Anthropic,
+OpenAI, Z.ai, or through the Cumulo router), the call is refused until you turn
+on **Let answers from Mistral connectors go to the assistant's model when it
+runs on another provider** under Assistant > Connectors. It is off by default,
+kept with the found list (so it goes with the key), and cleared by a factory
+reset. A turn that already holds such an answer never moves to another
+provider's model on a failure while the switch is off.
+
+**Checking an account.** Each account shows "not checked" until you press
+**Check** beside it. The device then calls one of that connector's read-only
+tools that needs no input and reads only whether it answered: "answers", or
+"tool error" with Mistral's own words. A tool error usually means the account's
+sign-in expired: reconnect it in Mistral Studio (Connectors, the connector,
+Credentials). A connector with no such tool has no Check button. Nothing is
+checked at a restart or by itself.
+
+**Where answers go.** An answer is part of the conversation: stored with it on
+the card (or the flash when there is no card), found by search, shown in the
+turn log to you, and gone with /clear or when old history is dropped. It is not
+written to the device log or a crash record. A long answer is cut to about
+12,000 bytes; the assistant is told how much was left out.
+
+The product plan once listed "no calendar connector" among its non-goals; your
+order of 12 Dec 2026 overrides it for connectors reached through a provider key.
+
+---
+
 ## Operational notes
 
 - **Mistral connectors attach on single-shot turns** (tool loop off) **and on
