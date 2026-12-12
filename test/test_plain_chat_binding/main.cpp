@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "../support/scripted_provider/scripted_provider.h"
+#include "nimbus/harness/jobs.h"   // fenceOutsideContent (E2-C2)
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/head_slot.h"
 #include "nimbus/orch/model_catalog.h"
@@ -275,6 +276,8 @@ struct Device {
     d.paidHeld = paidHeld;
     d.limitChat = ownerOnly;   // E2-CFIX3: as the device, the owner's chat 1001 gets the freeze notice
     d.railPending = railPending;
+    if (turnToolHook) d.turnTool = turnToolHook;   // E2-C2
+    d.connectorShare = connectorShare;
     if (!fallbacks.empty())   // lane E2-P-FO: as the device's fallbacksFor, by the shipped rule set
       d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) {
         if (!midFail && !ask.held) return;   // E2-PARK1 R4: the start past a held head ignores the setting
@@ -336,6 +339,9 @@ struct Device {
 
   agent::Platform platform;
   std::string provider;   // "" = anthropic
+  // Lane E2-C2: a tool the turn answers (connector_call's stand-in) and the owner's switch.
+  std::function<bool(const plain::ToolCall&, const plain::TurnCtx&, plain::ToolOutput&)> turnToolHook;
+  std::function<bool(const std::string&)> connectorShare;
   std::string summarizerModel = "claude-haiku-5-5";
   std::vector<std::pair<std::string, std::string>> rungs;   // the compaction ladder (provider, model); empty: one rung
   std::string customConv = "openai";                         // the custom endpoint's convention
@@ -2337,6 +2343,44 @@ static void test_two_switches_then_the_plain_failure_line() {
   TEST_ASSERT_FALSE(dev.out.delivered);
   TEST_ASSERT_EQUAL_STRING("No reply: Mistral had a server error (HTTP 500). Try again in a minute.", dev.out.statusText.c_str());
   TEST_ASSERT_FALSE(has(dev.sent.back(), "this answer came from"));
+}
+
+static void addAppend(nimbus::orch::ToolRegistry& reg);
+// Lane E2-C2 (ruling 152 item 2, objection 2): a turn that holds a Mistral connector's answer fails over only to a
+// Mistral head unless the owner's switch lets it go to another provider; without either, the plain failure line.
+static void test_e2c2_a_connector_answer_never_fails_over_to_another_provider_without_consent() {
+  for (int mode = 0; mode < 3; ++mode) {   // 0: no switch, Mistral after OpenAI; 1: the switch on; 2: no switch, no Mistral
+    Device dev;
+    dev.fallbacks = mode == 2 ? std::vector<std::pair<std::string, std::string>>{{"openai", "gpt-5.6-luna"}}
+                              : std::vector<std::pair<std::string, std::string>>{{"openai", "gpt-5.6-luna"}, {"mistral", "mistral-large-4-0"}};
+    dev.turnToolHook = [](const plain::ToolCall& c, const plain::TurnCtx&, plain::ToolOutput& o) {
+      if (c.name != "append_file") return false;   // a listed tool stands in for connector_call (the fixture has no registry)
+      o.id = c.id;
+      o.name = c.name;
+      o.text = agent::fenceOutsideContent("3 calendars");
+      o.outside = true;
+      o.connector = "mistral";
+      return true;
+    };
+    dev.connectorShare = [mode](const std::string& p) { return mode == 1 && p == "mistral"; };
+    addAppend(dev.reg);   // a listed tool the hook answers in connector_call's place
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.model.push(sp::call("append_file", R"({"path":"a/b.txt","text":"x"})"));
+    dev.model.respondWith([](const sp::Recorded& r, size_t) {
+      return r.req.host == "api.anthropic.com" ? sp::httpError(500) : sp::say("From the fall-back.");
+    });
+    (void)dev.say("How many calendars do I have?");
+    std::set<std::string> asked;
+    for (const std::string& h : hostsAsked(dev)) asked.insert(h);
+    TEST_ASSERT_EQUAL_MESSAGE(mode == 1, asked.count("api.openai.com") == 1, std::to_string(mode).c_str());
+    std::string all;
+    for (const std::string& h : hostsAsked(dev)) all += h + " ";
+    all += dev.out.statusText;
+    for (const auto& f : dev.model.failures()) all += " | " + f;
+    if (!dev.model.requests().empty()) all += " | status " + std::to_string(dev.model.requests().size());
+    TEST_ASSERT_EQUAL_MESSAGE(mode == 0, asked.count("api.mistral.ai") == 1, all.c_str());
+    TEST_ASSERT_EQUAL(mode != 2, dev.out.delivered);
+  }
 }
 
 // E2-REP1 (E2-P-FO's "Not done"): a fallback head that refuses its key during fail-over is parked in the
@@ -4807,6 +4851,7 @@ int main(int, char**) {
   RUN_TEST(test_a_server_error_moves_the_round_to_the_next_provider);
   RUN_TEST(test_a_cut_answer_moves_the_round_to_the_next_provider);
   RUN_TEST(test_two_switches_then_the_plain_failure_line);
+  RUN_TEST(test_e2c2_a_connector_answer_never_fails_over_to_another_provider_without_consent);
   RUN_TEST(test_a_fallback_that_refuses_its_key_is_parked);
   RUN_TEST(test_no_switch_to_a_smaller_body);
   RUN_TEST(test_no_switch_with_the_setting_off);
