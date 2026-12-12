@@ -122,6 +122,22 @@ std::string connectorJson(const DiscoveredConnector& c) {
   j += "\"accounts\":[";
   for (const auto& a : c.accounts) j += accountJson(a) + ",";
   closeWith(j, ']');
+  // Lane E2-C2: the tools' marks (name, read-only, takes no required argument) and the stale mark.
+  if (!c.marks.empty() || c.marksCut || c.stale) {
+    j += ",";
+    jsonBool(j, "marksCut", c.marksCut);
+    jsonBool(j, "stale", c.stale);
+    j += "\"marks\":[";
+    for (const auto& m : c.marks) {
+      j += "{";
+      jsonStr(j, "name", m.name);
+      jsonBool(j, "ro", m.readOnly);
+      jsonBool(j, "noArgs", m.noArgs);
+      closeWith(j, '}');
+      j += ",";
+    }
+    closeWith(j, ']');
+  }
   j += '}';
   return j;
 }
@@ -144,6 +160,9 @@ std::string registryJson(const ConnectorRegistry& r, bool forFile) {
   jsonNum(j, "refreshed", (long long)r.refreshed);
   jsonStr(j, "stopped", r.stopped);
   jsonBool(j, "cut", r.cut);
+  jsonBool(j, "share", r.shareOtherHeads);   // lane E2-C2: the consent switch
+  jsonStr(j, "org", r.orgName);              // lane E2-C2 section D
+  jsonStr(j, "workspace", r.workspaceName);
   j += "\"connectors\":[";
   for (const auto& c : r.connectors) {
     std::string one = connectorJson(c);
@@ -184,11 +203,15 @@ struct FileReader : JsonScan::Sink {
   ConnectorRegistry r;
   DiscoveredConnector cur;
   DiscoveredAccount acct;
+  ConnectorToolMark mk;
+  size_t marks = 0;
   std::string tag;
   bool tagSeen = false;
   size_t accounts = 0;
   void onTop(const std::string& k, const std::string& v) {
-    const StrField f[] = {{"provider", &r.provider, kRegMaxField}, {"stopped", &r.stopped, kRegMaxField}, {nullptr, nullptr, 0}};
+    const StrField f[] = {{"provider", &r.provider, kRegMaxField}, {"stopped", &r.stopped, kRegMaxField},
+                          {"org", &r.orgName, kRegMaxOrgName}, {"workspace", &r.workspaceName, kRegMaxOrgName},
+                          {nullptr, nullptr, 0}};
     if (setField(f, k, v)) return;
     if (k == "tag") {
       tag = v;
@@ -201,6 +224,8 @@ struct FileReader : JsonScan::Sink {
       r.refreshed = std::strtoull(v.c_str(), nullptr, 10);
     } else if (k == "cut") {
       r.cut = v == "true";
+    } else if (k == "share") {
+      r.shareOtherHeads = v == "true";
     }
   }
   void onConnector(const std::string& k, const std::string& v, bool isStr) {
@@ -213,6 +238,13 @@ struct FileReader : JsonScan::Sink {
     else if (k == "active") cur.active = isStr || v != "false";
     else if (k == "tools") cur.tools = (int)std::strtol(v.c_str(), nullptr, 10);
     else if (k == "readOnly") cur.readOnly = (int)std::strtol(v.c_str(), nullptr, 10);
+    else if (k == "marksCut") cur.marksCut = !isStr && v == "true";
+    else if (k == "stale") cur.stale = !isStr && v == "true";
+  }
+  void onMark(const std::string& k, const std::string& v, bool isStr) {
+    if (k == "name" && isStr) mk.name = regClip(v, kRegMaxToolName);
+    else if (k == "ro") mk.readOnly = !isStr && v == "true";
+    else if (k == "noArgs") mk.noArgs = !isStr && v == "true";
   }
   void onAccount(const std::string& k, const std::string& v, bool isStr) {
     const StrField f[] = {{"cred", &acct.cred, kRegMaxField}, {"title", &acct.title, kRegMaxField},
@@ -228,6 +260,7 @@ struct FileReader : JsonScan::Sink {
     if (d == 1) onTop(k, v);
     else if (d == 3 && sc.keyAt(1, "connectors")) onConnector(k, v, isStr);
     else if (d == 5 && sc.keyAt(3, "accounts")) onAccount(k, v, isStr);
+    else if (d == 5 && sc.keyAt(3, "marks")) onMark(k, v, isStr);
   }
   void onClose(const JsonScan& sc) override {
     const int d = sc.depth();
@@ -237,6 +270,12 @@ struct FileReader : JsonScan::Sink {
         ++accounts;
       }
       acct = DiscoveredAccount();
+    } else if (d == 5 && sc.keyAt(3, "marks")) {
+      if (!mk.name.empty() && cur.marks.size() < kRegMaxToolsPerConnector && marks < kRegMaxToolMarks) {
+        cur.marks.push_back(mk);
+        ++marks;
+      }
+      mk = ConnectorToolMark();
     } else if (d == 3 && sc.keyAt(1, "connectors")) {
       if (!cur.name.empty() && r.connectors.size() < kRegMaxConnectors) r.connectors.push_back(std::move(cur));
       cur = DiscoveredConnector();
@@ -803,6 +842,8 @@ DiscoveryJob::Step DiscoveryJob::finishList(uint64_t nowEpoch) {
       c.accounts = old->accounts;
       c.tools = old->tools;
       c.readOnly = old->readOnly;
+      c.marks = old->marks;   // lane E2-C2: a connector's tools stay known across sweeps
+      c.marksCut = old->marksCut;
     }
     c.checked = false;
   }

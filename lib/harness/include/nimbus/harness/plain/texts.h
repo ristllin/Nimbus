@@ -204,6 +204,18 @@ inline constexpr ToolDecl kTools[] = {
      "Returns its id.",
      R"({"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"provider":{"type":"string"},"model":{"type":"string"},"category":{"type":"string"},"skill":{"type":"string"},"connector":{"type":"string"}},"required":["name","task"]})",
      nullptr},
+    // Lane E2-C2 (ruling 153 item 2, PC-0580): the connectors found from a provider key, on the owner's own turns
+    // only and only while the registry holds an account (plain/connectors.h).
+    {"connector_tools",
+     "A found connector's accounts and tools: each tool's name, ro (read-only) or changes, its parameters and a "
+     "short description; with tool, that tool's parameters in full.",
+     R"({"type":"object","properties":{"connector":{"type":"string"},"tool":{"type":"string"}},"required":["connector"]})",
+     nullptr},
+    {"connector_call",
+     "Run a read-only tool of a found connector for one account; its answer comes back in this turn. account: the "
+     "account's name from connector_tools, needed when there are several.",
+     R"({"type":"object","properties":{"connector":{"type":"string"},"tool":{"type":"string"},"account":{"type":"string"},"arguments":{"type":"object"}},"required":["connector","tool"]})",
+     nullptr},
     // The same bytes as RB-N4's kMoreDescription and kMoreSchema (test_plain_request).
     {"more", "List a group's tools with their arguments (group), or call one (name, args).",
      R"({"type":"object","properties":{"group":{"type":"string"},"name":{"type":"string"},"args":{"type":"object"}}})",
@@ -214,6 +226,19 @@ inline constexpr size_t kToolCount = sizeof(kTools) / sizeof(kTools[0]);
 // keyed provider could run that the owner has not set up (or turned off), named after more's description on his
 // turns, so "can you reach my mail?" is answered with what to set up and where. The names follow, then ".".
 inline constexpr char kMoreConnectors[] = " Connectors the owner can still set up on the device web page (Assistant > Connectors):";
+// Lane E2-C2 (ruling 153 item 3, PC-0581): the one line, after the above on the owner's own turns, naming every
+// connector the device knows and how each is reached. A found connector lists its accounts' labels in quotes; a
+// state of the search stands alone. Built by plain/connectors.h connectorLine (bounded; a true count of the rest).
+inline constexpr char kConnFound[] =
+    " Connectors found from the Mistral key, with their accounts' labels (the names the owner gave the accounts at "
+    "Mistral), reached with connector_tools and connector_call:";
+inline constexpr char kConnLead[] = " Connectors from the Mistral key:";
+inline constexpr char kConnNotYet[] = " not looked for yet.";
+inline constexpr char kConnNow[] = " the device is looking for them now.";
+inline constexpr char kConnRefused[] = " none known, Mistral refused the key.";
+inline constexpr char kConnChanged[] = " none known, the key changed since the last search.";
+inline constexpr char kConnCards[] = " Connectors set up by hand, reached with agent_start (connector, provider):";
+inline constexpr char kConnMore[] = " more not shown";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.
@@ -587,6 +612,35 @@ inline constexpr char kControlApplied[] = "applied: ";
 inline constexpr char kControlNotApplied[] = "not applied: ";
 inline constexpr char kControlNoAction[] = "action must be an object";
 inline constexpr char kControlAfterReply[] = " (runs after this reply is sent)";
+// connector_tools and connector_call (lane E2-C2, plain/connectors.h; PC-0582). Facts only: each refusal is
+// kConnNot and one reason; a provider's own text follows fenced as outside content.
+inline constexpr char kConnNot[] = "not run: ";
+inline constexpr char kConnOwner[] = "owner's own turns only";
+inline constexpr char kConnUnknown[] = "no such connector; found: ";
+inline constexpr char kConnOtherKey[] = "found under another key; the device is looking again";
+inline constexpr char kConnPick[] = "several accounts; account is one of: ";
+inline constexpr char kConnUnread[] = "its tools are not read yet; connector_tools reads them";
+inline constexpr char kConnNoTool[] = "no such tool";
+inline constexpr char kConnChanging[] = "it changes data (not marked read-only by the provider); the device runs read-only tools only";
+inline constexpr char kConnConsent[] =
+    "its answer would reach a model of another provider; that needs the owner's switch on the device web page "
+    "(Assistant > Connectors)";
+inline constexpr char kConnArgs[] = "arguments must be one JSON object under 4096 bytes";
+inline constexpr char kConnLimitMonth[] = "Mistral's monthly limit is reached";
+inline constexpr char kConnBusy[] = "the network connection stayed busy";
+inline constexpr char kConnHttp[] = "Mistral answered HTTP ";
+inline constexpr char kConnKeyKept[] = "; the key is not marked refused";
+inline constexpr char kConnStale[] = "; marked for the next search";
+inline constexpr char kConnWindow[] = "; window ";
+inline constexpr char kConnWait[] = "; wait s ";
+inline constexpr char kConnNoRetry[] = "; not tried again";
+inline constexpr char kConnTimeout[] = "no whole answer within 20 s; not tried again";
+inline constexpr char kConnToolError[] = "tool error for this account (its state is now tool error):";
+inline constexpr char kConnLeft[] = " bytes left out; narrower or paging arguments reach the rest]";
+inline constexpr char kConnHidden[] = "[not shown: ";
+inline constexpr char kConnAccounts[] = "accounts (label = account): ";
+inline constexpr char kConnTools[] = "tools (ro runs; changes is not run by the device):";
+inline constexpr char kConnMoreTools[] = " more tools not kept";
 // E2-BFIX4 (PC-0285): an unknown key's answer, "not applied: unsupported; action keys: " and the action
 // argument's own description (the declaration's words).
 inline constexpr char kControlKeys[] = "; action keys: ";

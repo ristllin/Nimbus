@@ -53,6 +53,9 @@ const ToolClassRow kRows[] = {
     {"schedule", "", EC::Effect},
     {"calc", "", EC::Pure},          // RB-REC8 registers it (ruling 42 item 3)
     {"agent_start", "", EC::Effect},  // always on in every pack; its jobs are behind more (agents)
+    // Lane E2-C2: a found connector's tools and one read-only call (a changing tool is refused by its mark).
+    {"connector_tools", "", EC::Read},
+    {"connector_call", "", EC::Read},
     {"more", "", EC::Read},   // a router: callClass reads the class of the tool it reaches
     {"device_status", "device", EC::Read},
     {"device_control", "device", EC::Effect},

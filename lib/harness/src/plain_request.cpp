@@ -312,16 +312,36 @@ Status composeBody(const RequestFacts& facts, SystemBlocks& out) {
   return Status::success();
 }
 
+// Lane E2-C2: the owner's own turn (a person's message, never a routine, a report or an unattended turn).
+bool connectorTurn(const RequestFacts& f) { return f.turn->who->owner && personTrigger(f.turn->trigger); }
+
+bool listed(const std::vector<ToolSpec>& tools, const char* name) {
+  for (const ToolSpec& t : tools)
+    if (t.name == name) return true;
+  return false;
+}
+
 // E2-Z32: the connectors the owner can still set up, after more's description (his turns only; "" when none).
-std::string connectorsLine(const RequestFacts& f) {
-  if (!f.turn->who->owner || f.connectorsToAdd.empty()) return std::string();
+// Lane E2-C2: then the one line naming the connectors the device knows and how each is reached.
+std::string connectorsLine(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
+  const std::string known = connectorTurn(f) ? connectorLine(f.connectors, listed(tools, kConnectorToolsName) &&
+                                                                                 listed(tools, kConnectorCallName),
+                                                             listed(tools, "agent_start"))
+                                             : std::string();
+  if (!f.turn->who->owner || f.connectorsToAdd.empty()) return known;
   std::string names;
   for (const std::string& n : f.connectorsToAdd) {
     const std::string one = oneLine(n, 32);
     if (names.size() + one.size() > kConnectorNamesMax) break;
     names += (names.empty() ? " " : ", ") + one;
   }
-  return std::string(td::kMoreConnectors) + names + ".";
+  return std::string(td::kMoreConnectors) + names + "." + known;
+}
+
+// Lane E2-C2: the two connector tools are offered only on the owner's own turn while a registry holds an account.
+bool connectorToolShown(const RequestFacts& f, const char* name) {
+  const bool conn = std::strcmp(name, kConnectorToolsName) == 0 || std::strcmp(name, kConnectorCallName) == 0;
+  return !conn || (connectorTurn(f) && f.connectors.hasAccount());
 }
 
 Status manifestBody(const RequestFacts& facts, std::vector<ToolSpec>& out) {
@@ -329,10 +349,12 @@ Status manifestBody(const RequestFacts& facts, std::vector<ToolSpec>& out) {
   if (!validFacts(facts)) return Status::fail(Err::InvalidArgument, "plain::toolManifest");
   for (const td::ToolDecl& d : td::kTools) {
     if (!alwaysOn(*facts.reg, d.name) || !offered(*facts.reg, d.name, *facts.turn->who)) continue;
+    if (!connectorToolShown(facts, d.name)) continue;
     out.push_back(ToolSpec{d.name, d.description, declSchema(d, facts.shortHost)});
-    if (std::strcmp(d.name, nimbus::orch::kMoreTool) == 0) out.back().description += connectorsLine(facts);
+    if (std::strcmp(d.name, nimbus::orch::kMoreTool) == 0) out.back().description += connectorsLine(facts, out);
   }
-  if (out.size() > kMaxAlwaysOnTools || toolsBytes(out) > kToolsBytesCeiling) {
+  const size_t slots = kMaxAlwaysOnTools + (listed(out, kConnectorToolsName) ? 1 : 0) + (listed(out, kConnectorCallName) ? 1 : 0);
+  if (out.size() > slots || toolsBytes(out) > kToolsBytesCeiling) {
     out.clear();
     return Status::fail(Err::TooLarge, "plain::toolManifest");
   }

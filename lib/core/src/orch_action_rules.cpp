@@ -128,6 +128,9 @@ const ActionRuleRow kRows[] = {
     {"send", R::TurnOnly, "send a message or a file"},
     {"send.other_chat", R::OwnerAttended, "send to another chat"},
     {"agent_start", R::TurnOnly, "start a sub-agent"},
+    // Lane E2-C2 (ruling 152 item 1): the owner's connectors, the owner writing now only.
+    {"connector_tools", R::OwnerAttended, "list a connector's tools"},
+    {"connector_call", R::OwnerAttended, "read through a connector"},
     // E2-Z7 G08 (ruling 130 item 3): a member stops only its own job (plain_agents.cpp's line); the owner's
     // agent_stop is engine 1's session.terminate.
     {"agent_stop", R::TurnOnly, "stop a sub-agent"},

@@ -26,7 +26,14 @@ constexpr size_t kRegMaxAccountsPerConnector = 8;
 constexpr size_t kRegMaxAccounts = 32;          // across every connector
 constexpr size_t kRegMaxField = 64;             // bytes kept of a name, title or handle
 constexpr size_t kRegMaxNote = 128;             // bytes kept of a provider's tool-error text
-constexpr size_t kRegistryMaxBytes = 32 * 1024; // the file's worst case is about 30 KB
+constexpr size_t kRegistryMaxBytes = 48 * 1024; // the file's worst case is about 45 KB (with tool marks)
+// Lane E2-C2: what a later call needs to decide, per connector: each tool's name, the provider's read-only
+// mark and whether it takes no required argument (the page's check). Descriptions and schemas are not kept:
+// they reach the head as connector_tools' result, in the conversation.
+constexpr size_t kRegMaxToolsPerConnector = 24;  // gmail lists 15, google_calendar 7
+constexpr size_t kRegMaxToolMarks = 96;          // across every connector
+constexpr size_t kRegMaxToolName = 48;
+constexpr size_t kRegMaxOrgName = 64;            // a Mistral key's organization and workspace names (section D)
 
 enum class AccountState : uint8_t { NotChecked = 0, Answers = 1, ToolError = 2 };
 const char* accountStateWords(AccountState s);   // "not checked", "answers", "tool error"
@@ -41,6 +48,12 @@ struct DiscoveredAccount {
   std::string note;     // the provider's own text for a tool error, shown verbatim (lane E2-C2)
 };
 
+struct ConnectorToolMark {
+  std::string name;
+  bool readOnly = false;   // the provider's annotations.readOnlyHint, true only when it says so
+  bool noArgs = false;     // its input schema names no required property
+};
+
 struct DiscoveredConnector {
   std::string name;        // the provider's connector name (gmail, google_calendar)
   std::string id;          // the provider's id (a custom connector rides by it)
@@ -53,6 +66,13 @@ struct DiscoveredConnector {
   int tools = -1;          // tools the provider lists for it; -1 not fetched yet
   int readOnly = -1;       // of those, the ones it marks read-only; -1 not fetched yet
   std::vector<DiscoveredAccount> accounts;
+  // Lane E2-C2: the tools' marks, filled when connector_tools first read the tools answer (empty: never
+  // read); marksCut when the provider listed more than kRegMaxToolsPerConnector; stale when a call found
+  // the connector or account gone (HTTP 404): the next sweep reads it again.
+  std::vector<ConnectorToolMark> marks;
+  bool marksCut = false;
+  bool stale = false;
+  const ConnectorToolMark* mark(const std::string& tool) const;
 };
 
 // Where a sweep stands. Persisted with the registry, so a restart resumes the credentials
@@ -68,13 +88,29 @@ struct ConnectorRegistry {
   std::string stopped;            // why the last sweep stopped early ("" it did not)
   bool cut = false;               // the last sweep found more than the bounds keep
   std::vector<DiscoveredConnector> connectors;
+  // Lane E2-C2: the owner's consent that this provider's connector results may go to a head of another
+  // provider (off by default; gone with the registry when the key changes or is removed).
+  bool shareOtherHeads = false;
+  // Lane E2-C2 section D: the key's organization and workspace names (GET /v1/whoami), "" unknown.
+  std::string orgName;
+  std::string workspaceName;
 
   bool empty() const { return connectors.empty() && refreshed == 0 && phase == SweepPhase::Idle; }
   size_t accountCount() const;
   size_t connectedCount() const;  // connectors with at least one account
   size_t checkedCount() const;
   const DiscoveredConnector* find(const std::string& name) const;
+  DiscoveredConnector* find(const std::string& name);
+  size_t markCount() const;
 };
+
+// Lane E2-C2: store a connector's tool marks within the bounds (kRegMaxToolsPerConnector, kRegMaxToolMarks
+// across the registry); `listed` and `readOnlyListed` are what the provider listed in all. Sets marksCut when
+// some were left out. False when the connector is not in the registry.
+bool setToolMarks(ConnectorRegistry& r, const std::string& connector, const std::vector<ConnectorToolMark>& marks,
+                  size_t listed, int readOnlyListed);
+// The page's check: the first read-only tool that takes no required argument, "" when none (or never read).
+std::string checkTool(const DiscoveredConnector& c);
 
 // Clip to `max` bytes on a UTF-8 boundary, with tabs and line breaks turned to spaces (a title is
 // shown on one line).

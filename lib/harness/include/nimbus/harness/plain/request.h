@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/harness/plain/connectors.h"   // ConnectorFacts (lane E2-C2)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/harness/plain/wire.h"
@@ -24,6 +25,9 @@ namespace agent {
 namespace plain {
 
 inline constexpr size_t kMaxAlwaysOnTools = 14;
+// Lane E2-C2 (ruling 153 item 2): connector_tools and connector_call sit in the owner's list beside the 14 while
+// a key's registry holds an account; they never take one of the 14 places.
+inline constexpr size_t kConnectorToolSlots = 2;
 inline constexpr size_t kToolDescriptionMax = 240;
 inline constexpr size_t kCoreCeiling = 3072;        // core, including the 512 B tools index
 inline constexpr size_t kSkillsIndexCeiling = 1024;
@@ -58,6 +62,9 @@ struct RequestFacts {
   // E2-Z32: the catalog connectors not set up (orch::connectorSetups' ids), named after more's description on the
   // owner's turns; it changes only when the connector set or the keys change, so the cached part stays stable.
   std::vector<std::string> connectorsToAdd;
+  // Lane E2-C2: what the device knows of connectors (the last finished sweep and the working hand-entered cards),
+  // for the line after more's description and the two connector tools; the owner's own turns only.
+  ConnectorFacts connectors;
   std::string timeZone;        // IANA name ("Europe/London"); "" when not set
   // E2-Z6 G52: the Voice replies setting (Unknown: not told, no sentence).
   enum class Voice : uint8_t { Unknown = 0, Off, On };

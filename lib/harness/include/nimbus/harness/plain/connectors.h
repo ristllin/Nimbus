@@ -1,0 +1,153 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "nimbus/harness/http.h"   // HeaderList
+#include "nimbus/harness/plain/turn.h"
+#include "nimbus/orch/connector_registry.h"
+
+// plain/connectors.h - lane E2-C2 (rulings 152 and 153): the head knows every connector its keys reach and can
+// read through the ones a key found, whichever provider the head is.
+//
+// THE LINE (connectorLine): one stable line after `more`'s description, on the owner's own turns only, naming
+// the connectors found from the Mistral key (name, its accounts' labels) and the working hand-entered cards (name,
+// provider), each with the way to reach it. It is built from ConnectorFacts, which the host makes from the LAST
+// FINISHED sweep (never from a sweep in progress) and the cards: no state of an account, no count of tools, no
+// time, so its bytes change only when the registry's connectors and accounts or the cards change. The found and
+// card entries share kConnectorLineMax bytes, with a true count of what did not fit.
+//
+// THE TOOLS (ConnectorTools): connector_tools lists a found connector's accounts and tools (it reads the provider's
+// tools answer streamed and stores each tool's read-only mark in the registry); connector_call runs one read-only
+// tool for one account through the provider's direct call (POST /v1/connectors/<name>/tools/<tool>/call) and
+// returns its answer in the same turn, fenced as outside content, bounded, never held whole. Refusals, in order:
+// (a) not the owner's own turn; (b) unknown connector or account, or a registry of another key; (c) a tool the
+// provider does not mark read-only, or tools never read; (d) a head of another provider without the owner's
+// consent; (e) the monthly spend ceiling or the provider's monthly limit; then the request.
+namespace agent {
+namespace plain {
+
+inline constexpr char kConnectorToolsName[] = "connector_tools";
+inline constexpr char kConnectorCallName[] = "connector_call";
+inline constexpr char kConnectorProvider[] = "mistral";   // the one provider whose key tells its connectors
+
+inline constexpr size_t kConnectorLineMax = 600;        // the line's changing part (entries)
+inline constexpr size_t kConnectorLabelMax = 48;        // one account label
+inline constexpr uint32_t kConnectorCallDeadlineMs = 20000;   // one call or listing, TLS included
+inline constexpr uint32_t kConnectorPaceGapMs = 250;     // the most time between two paces while reading
+inline constexpr size_t kConnectorResultMax = 12000;    // a call's answer text shown to the head
+inline constexpr size_t kConnectorErrorMax = 512;       // a provider's error text shown to the head
+inline constexpr size_t kConnectorArgsMax = 4096;       // a call's arguments object, serialized
+inline constexpr size_t kConnectorDescMax = 160;        // a tool's description in the list
+inline constexpr size_t kConnectorParamDescMax = 200;   // a parameter's description (one tool)
+inline constexpr size_t kConnectorListMax = 8000;       // connector_tools' answer
+inline constexpr size_t kConnectorParamsMax = 24;       // parameters shown for one tool
+
+// ---- the line ---------------------------------------------------------------------------------------
+enum class FoundState : uint8_t {
+  NoKey = 0,    // no Mistral key: nothing about found connectors is said
+  NotRun,       // a key, no sweep has run under it yet
+  Running,      // a sweep under this key is running and none has finished
+  KeyRefused,   // the last sweep stopped: Mistral refused the key
+  KeyChanged,   // what is known was found under another key
+  Finished,     // a sweep finished: `found` is what it found (empty: no line part at all)
+};
+struct FoundConnector {
+  std::string name;
+  std::vector<std::string> labels;   // accountLabel of each account
+};
+struct HandCard {
+  std::string name;
+  std::string provider;
+};
+struct ConnectorFacts {
+  FoundState state = FoundState::NoKey;
+  std::vector<FoundConnector> found;   // connectors with at least one account, in the registry's order
+  std::vector<HandCard> cards;         // working hand-entered cards (enabled, credential and key present)
+  bool hasAccount() const;
+};
+// The label the line and the page show for an account: its title, else its credential name; one line, no
+// control bytes, quotes made single (it can never close the line's quotes), at most kConnectorLabelMax bytes.
+std::string accountLabel(const nimbus::orch::DiscoveredAccount& a);
+// A name a model reads outside a fence (connector, tool, parameter, provider): [A-Za-z0-9_.-] only, at most 48.
+std::string safeName(const std::string& s);
+// The facts of a registry (a finished snapshot) in `state`; a card whose name a found connector has is left out
+// (named once).
+ConnectorFacts connectorFacts(const nimbus::orch::ConnectorRegistry* finished, FoundState state,
+                              std::vector<HandCard> cards);
+// The line ("" when nothing is to be said). toolsOffered: connector_tools and connector_call are in this turn's
+// list; cardsReachable: agent_start is.
+std::string connectorLine(const ConnectorFacts& f, bool toolsOffered, bool cardsReachable);
+// The state a host's registry is in, from its fields: `current` the registry now, `finished` the snapshot of the
+// last finished sweep (null none), `keyTag` the key stored now ("" none).
+FoundState foundState(const nimbus::orch::ConnectorRegistry& current, const nimbus::orch::ConnectorRegistry* finished,
+                      const std::string& keyTag);
+
+// ---- the request --------------------------------------------------------------------------------------
+// One HTTPS request to the provider, streamed. open() connects and sends the request (at most until
+// `deadlineMs` on nowMs's clock); read() gives the raw answer, head and body, >0 bytes, 0 nothing yet, <0 closed
+// and drained; close() ends it on every path that opened it. pace() yields the task one tick (the E2-Z72 rule:
+// after the request is sent and at the chunk boundaries of the read, never 4 s without one). idle() waits a
+// moment between empty reads.
+struct ConnectorIo {
+  std::function<bool(const std::string& method, const std::string& path, const std::string& body,
+                     uint32_t deadlineMs)>
+      open;
+  std::function<int(char* dst, size_t want)> read;
+  std::function<void()> close;
+  std::function<uint32_t()> nowMs;
+  std::function<void()> idle;
+  std::function<void()> pace;
+};
+
+struct ConnectorToolDeps {
+  // A copy of the registry now, true only when it belongs to the key stored now (false: none, or another key's).
+  std::function<bool(nimbus::orch::ConnectorRegistry& out)> snapshot;
+  // Change the registry (marks, an account's state, the stale mark) under its lock; the host persists it.
+  std::function<void(const std::function<void(nimbus::orch::ConnectorRegistry&)>&)> update;
+  std::function<void()> requestSweep;                        // a 404: look again (null: none)
+  std::function<bool(const std::string& provider)> overBudget;   // the provider's own monthly limit (null: none)
+  std::function<void(const HeaderList& rateHeaders)> noteHeaders;   // x-ratelimit-* of an answer (null: none)
+  std::function<void(const std::string& line)> log;          // counts and statuses only, never content
+  ConnectorIo io;
+};
+
+// What one streamed call answer came to (host tests read it).
+struct CallAnswer {
+  int status = 0;
+  bool whole = false;      // the body arrived and parsed to its end
+  bool isError = false;    // metadata.mcp_meta.isError
+  std::string text;        // what the head reads (bounded)
+  size_t leftOut = 0;      // bytes of text not shown
+  size_t peakHeld = 0;     // the most answer bytes held at once while reading
+  HeaderList rateHeaders;  // x-ratelimit-* and retry-after
+};
+
+class ConnectorTools {
+ public:
+  explicit ConnectorTools(ConnectorToolDeps d) : d_(std::move(d)) {}
+  // True when `call` is connector_tools or connector_call; `out` is its answer.
+  bool answer(const ToolCall& call, const TurnCtx& turn, ToolOutput& out);
+  // The owner's own turn: an owner (connectorGrantFor Owner), a person trigger, and the calling task's grant.
+  static bool ownerTurn(const TurnCtx& turn);
+  // The last call's answer (host tests).
+  const CallAnswer& last() const { return last_; }
+
+ private:
+  void listTools(const ToolCall& call, const TurnCtx& turn, ToolOutput& out);
+  void callTool(const ToolCall& call, const TurnCtx& turn, ToolOutput& out);
+  // One request; true when it was sent and an answer began (status set).
+  bool exchange(const std::string& method, const std::string& path, const std::string& body,
+                const std::function<void(const char*, size_t)>& onBody, int& status, HeaderList& rate, bool& timedOut);
+  ConnectorToolDeps d_;
+  CallAnswer last_;
+};
+
+// The provider's slug for a turn's head: what the turn uses now (a fall-back changes it).
+std::string turnHeadProvider(const TurnCtx& turn);
+
+}  // namespace plain
+}  // namespace agent

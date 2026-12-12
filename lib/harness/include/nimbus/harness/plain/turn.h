@@ -151,6 +151,9 @@ struct ToolOutput {
   std::string text;      // what the model sees
   bool isError = false;
   bool outside = false;  // outside content (web, fetch, connectors): taints the turn
+  // Lane E2-C2: the provider whose connector answered (connector_call): the turn's request may then go only to
+  // that provider's head, or to another's with the owner's consent (a fall-back included). "" for every other tool.
+  std::string connector;
   Deferred deferred = Deferred::None;   // run after the turn is closed (a restart, an install, a head switch)
   std::string deferredArg;
 };
