@@ -1,0 +1,129 @@
+// Lane E2-C2: on the Connectors pane, the owner's switch for Mistral connector answers going to a model on another
+// provider (off by default), each found account's Check button and the state it leaves (an account that answers, a
+// tool error with the provider's words and what to do), each connector's tools with the ones that change data
+// marked, a connector that cannot be checked; and the Mistral key's organization and workspace on the Models tab.
+// Every name, title, label and text below is made up. Screenshots land in screenshots/ (or EVIDENCE_DIR).
+import { test, expect } from '@playwright/test';
+import { seedToken, openApp } from './_helpers.mjs';
+import { STATE, ORCH, CONNECTORS } from '../fixtures.mjs';
+
+const DIR = process.env.EVIDENCE_DIR || 'screenshots';
+const shot = (page, testInfo, name) =>
+  page.screenshot({ path: `${DIR}/E2-C2-${name}-${testInfo.project.name}.png`, fullPage: true });
+
+const acct = (cred, title, extra = {}) =>
+  ({ cred, title, scope: 'user', default: false, state: 'not checked', handle: '', note: '', ...extra });
+const conn = (name, title, accounts, extra = {}) =>
+  ({ name, id: 'id-' + name, title, protocol: 'mcp', visibility: 'shared_global', checked: true, active: true,
+     tools: -1, readOnly: -1, accounts, ...extra });
+const mark = (name, ro, noArgs) => ({ name, ro, noArgs });
+
+function registry(share) {
+  return {
+    provider: 'mistral', phase: 'idle', checked: 3, total: 3, connected: 3, accounts: 4, refreshed: 1797000000,
+    stopped: '', share, org: 'Made-up Org', workspace: 'Made-up Space', connectors: [
+      conn('mail_made_up', 'Made-up Mail', [acct('mail_cred_1', 'home@example.test', { default: true, state: 'answers' })],
+           { tools: 3, readOnly: 2, marks: [mark('list_boxes', true, true), mark('find_threads', true, false), mark('send_one', false, false)] }),
+      conn('cal_made_up', 'Made-up Calendar', [
+        acct('cal_cred_1', 'Home calendar', { default: true, state: 'answers' }),
+        acct('cal-work', 'Work calendar', { state: 'tool error', note: 'Made-up provider words: the sign-in has expired.' })],
+           { tools: 2, readOnly: 1, marks: [mark('list_cals', true, true), mark('make_event', false, false)] }),
+      conn('notes_made_up', 'Made-up Notes', [acct('notes_cred', 'Team notes')],
+           { tools: 2, readOnly: 1, marks: [mark('read_page', true, false), mark('write_page', false, false)] }),
+    ] };
+}
+
+function payload(share, headNow = 'anthropic') {
+  return {
+    configured: [], known: CONNECTORS.known || [], keyed: { mistral: true, openai: true, anthropic: true },
+    host: headNow, headNow, wsChecking: false, mistralTools: 0, mistralToolsAdvised: 2,
+    discovered: { mistral: registry(share) } };
+}
+
+async function setup(page, body, hosted = false) {
+  if (hosted) await page.addInitScript(() => { window.NIMBUS_HOSTED = true; });
+  const json = (b) => (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
+  await page.route('**/api/state', json(STATE));
+  await page.route('**/api/orch', json({ ...ORCH, providers: { ...ORCH.providers,
+    mistral: { present: true, hasKey: true, keyTail: 'AB12', keyOrg: 'Made-up Org', keyWs: 'Made-up Space',
+               verify: 'ok', model: 'mistral-large-4', models: ['mistral-large-4'] } } }));
+  await page.route('**/api/connectors', json(body));
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  await page.locator('.subtab[data-sp=connectors]').click();
+  await expect(page.locator('#conndiscst')).not.toBeEmpty();
+}
+
+const SWITCH = "Let answers from Mistral connectors go to the assistant's model when it runs on another provider";
+
+test('the switch is off by default, says the head now, and turns on through the device', async ({ page }, testInfo) => {
+  await setup(page, payload(false));
+  const box = page.locator('#connshare');
+  await expect(box).toContainText(SWITCH);
+  await expect(page.locator('#connShareBox')).not.toBeChecked();
+  await expect(box).toContainText("The assistant's model runs on Anthropic now. It cannot read through Mistral connectors while this is off.");
+  // The storage line stays below the switch.
+  const below = await page.evaluate(() => {
+    const a = document.getElementById('connshare'), b = document.getElementById('connstore');
+    return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(below).toBe(true);
+  await shot(page, testInfo, 'switch-off');
+  let sent = '';
+  await page.route('**/api/connectors/share', (r) => { sent = r.request().postData(); r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"share":true}' }); });
+  await page.locator('#connShareBox').check();
+  await expect.poll(() => sent).toBe('on=1');
+});
+
+test('the switch on, and a Mistral head needs none', async ({ page }, testInfo) => {
+  await setup(page, payload(true));
+  await expect(page.locator('#connShareBox')).toBeChecked();
+  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
+  await shot(page, testInfo, 'switch-on');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await setup(page, payload(false, 'mistral'));
+  await expect(page.locator('#connshare')).toContainText('runs on Mistral now. Mistral connectors need no switch while it does.');
+});
+
+test('accounts: answers, a tool error with what to do, Check, tools, and a connector with no check', async ({ page }, testInfo) => {
+  await setup(page, payload(false));
+  const disc = page.locator('#conndisc');
+  await expect(disc.locator('.badge', { hasText: 'answers' })).toHaveCount(2);
+  await expect(disc.locator('.badge', { hasText: 'tool error' })).toHaveCount(1);
+  await expect(disc).toContainText('Made-up provider words: the sign-in has expired. Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.');
+  await expect(disc).toContainText('Tools: list_boxes, find_threads, send_one (changes data, not used by the device yet).');
+  await expect(disc).toContainText('None of its read-only tools works without input, so its accounts cannot be checked here.');
+  // A Check button for each account of a checkable connector (mail 1, calendar 2), none for the notes.
+  await expect(disc.locator('button', { hasText: 'Check' })).toHaveCount(3);
+  await shot(page, testInfo, 'accounts');
+  let sent = '';
+  await page.route('**/api/connectors/account', (r) => { sent = r.request().postData(); r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"queued":true}' }); });
+  await disc.locator('button[data-a="cal-work"]').click();
+  await expect.poll(() => sent).toBe('connector=cal_made_up&cred=cal-work');
+});
+
+test('a label that looks like markup is shown as text', async ({ page }) => {
+  const body = payload(false);
+  body.discovered.mistral.connectors[0].accounts[0].title = '<img src=x onerror=alert(1)>';
+  body.discovered.mistral.connectors[1].accounts[1].note = '<b>bold</b> words';
+  await setup(page, body);
+  await expect(page.locator('#conndisc img')).toHaveCount(0);
+  await expect(page.locator('#conndisc')).toContainText('<img src=x onerror=alert(1)>');
+  await expect(page.locator('#conndisc b', { hasText: 'bold' })).toHaveCount(0);
+});
+
+test('Models: the Mistral key names its organization and workspace', async ({ page }, testInfo) => {
+  await setup(page, payload(false));
+  await page.locator('.subtab[data-sp=llm]').click();
+  await expect(page.locator('#kown_mistral')).toHaveText('Organization: Made-up Org, workspace: Made-up Space');
+  await page.locator('#provs').evaluate((e) => { const g = e.closest('details'); if (g) g.open = true; });
+  await page.locator('#prov_mistral').scrollIntoViewIfNeeded();
+  await shot(page, testInfo, 'models-org');
+});
+
+test('Virtual Nimbus: the same switch and words, "this Virtual Nimbus" for the tools', async ({ page }) => {
+  await setup(page, payload(false), true);
+  await expect(page.locator('#connshare')).toContainText(SWITCH);
+  await expect(page.locator('#conndisc')).toContainText('send_one (changes data, not used by this Virtual Nimbus yet)');
+});

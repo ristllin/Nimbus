@@ -3810,7 +3810,7 @@ function connShareBox(x,keyed,d){
   const el=$('connshare');if(!el)return;
   if(!keyed.mistral||!x){el.innerHTML='';return;}
   const now=d.headNow||'',lbl=PROVLBL[now]||now||'not set';
-  el.innerHTML='<label class=row style="gap:8px;align-items:flex-start"><input type=checkbox id=connShareBox'+(x.share?' checked':'')+' onchange="connShare(this.checked)"><span>Let answers from Mistral connectors go to the assistant\'s model when it runs on another provider</span></label>'
+  el.innerHTML='<label class=pr style="text-transform:none;letter-spacing:normal;font-weight:400"><input type=checkbox id=connShareBox'+(x.share?' checked':'')+' onchange="connShare(this.checked)"> <span>Let answers from Mistral connectors go to the assistant\'s model when it runs on another provider</span></label>'
     +'<p class=hint>The assistant\'s model runs on '+connEsc(lbl)+' now. '+(now==='mistral'?'Mistral connectors need no switch while it does.':(x.share?'Answers from Mistral connectors go to it.':'It cannot read through Mistral connectors while this is off.'))+'</p>';
 }
 function connShare(on){

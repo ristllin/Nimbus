@@ -111,18 +111,18 @@ static void testProbeFlipsAndKeeps(ndtest::Ctx& c) {
 
   c.ok(rig.refreshMistralWorkspace(), "a 200 listing lands an answer");
   const auto seen = tx.seen();
-  // Lane E2-C2: the key's organization and workspace (GET /v1/whoami) come first, one request like the rest.
-  c.eqi((long)seen.size(), 1 + 1 + 4 * 3, "whoami, one list page, then three credentials scopes for each of 4 connectors");
-  c.ok(!seen.empty() && seen[0].path == "/v1/whoami", "the sweep asks whose key it is first");
-  if (seen.size() > 2) {
-    const auto& r = seen[1];
+  // Engine 1 (this rig): no GET /v1/whoami; lane E2-C2 asks it first on engine 2 only (test_engine2_connectors).
+  c.eqi((long)seen.size(), 1 + 4 * 3, "one list page, then three credentials scopes for each of 4 connectors");
+  c.ok(tx.count("/v1/whoami") == 0, "an engine-1 sweep never asks whose key it is");
+  if (!seen.empty()) {
+    const auto& r = seen[0];
     c.eq(r.method, "GET", "the sweep's requests are GETs");
     c.ok(has(r.path, "/v1/connectors?page_size=4"), "the list is read in small pages");
     bool bearer = false;
     for (const auto& h : r.headers)
       if (h.first == "Authorization" && h.second == "Bearer mk_TEST_KEY_1") bearer = true;
     c.ok(bearer, "the sweep carries the configured Mistral key as the bearer");
-    c.ok(has(seen[2].path, "/v1/connectors/notion/user/credentials"), "then the first connector's user accounts");
+    c.ok(has(seen[1].path, "/v1/connectors/notion/user/credentials"), "then the first connector's user accounts");
   }
   c.eqi(tx.count("/tools"), 0, "no tools request in the sweep");
   c.eqi(authOf(rig, "gcal"), 1, "listed (no account yet) => gcal USABLE");
@@ -559,6 +559,20 @@ static void testEngine1KeepsTheOldRule(ndtest::Ctx& c) {
   c.ok(has(conns2, "\"discovered\":{\"mistral\":{") && has(conns2, "\"name\":\"google_calendar\"") &&
            has(conns2, "\"byHand\":true"),
        "engine 2: GET /api/connectors serves the discovered list beside the hand-entered cards");
+  // Lane E2-C2 section D: an engine-2 sweep asks whose key it is first; the names reach the Models answer only.
+  {
+    const auto seen2 = tx2.seen();
+    c.ok(!seen2.empty() && seen2[0].path == "/v1/whoami", "engine 2: the sweep's first request is GET /v1/whoami");
+    std::string org, ws;
+    c.ok(rig2.mistralKeyNames(org, ws) && org == "Made-up Org" && ws == "Made-up Space",
+         "engine 2: the key's organization and workspace are kept with the registry");
+    c.ok(has(conns2, "\"headNow\":"), "engine 2: the pane is told the head a turn runs on now");
+    ApiResp sh;
+    api2.handle("POST", "/api/connectors/share", "on=1", sh);
+    c.eqi(sh.status, 200, "engine 2: the owner's switch is accepted");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    c.ok(has(get(api2, "/api/connectors"), "\"share\":true"), "...applied on the engine thread and served back");
+  }
   eng2.stop();
   clearEnv();
 }

@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -9,6 +8,7 @@
 
 #include "nimbus/harness/http.h"
 #include "nimbus/harness/plain/connectors.h"
+#include "posix_platform.h"   // vclock::steadyMs
 
 // hosted_connectors - lane E2-C2 on a Virtual Nimbus: connector_tools and connector_call through the daemon's own
 // HTTP client (the same agent::HttpTransport its discovery sweep uses), with the shared rules of
@@ -27,11 +27,7 @@ struct HostedConnectorParts {
   std::string host = "api.mistral.ai";
 };
 
-inline uint32_t hostedSteadyMs() {
-  return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(
-             std::chrono::steady_clock::now().time_since_epoch())
-      .count();
-}
+inline uint32_t hostedSteadyMs() { return uint32_t(vclock::steadyMs()); }   // the daemon's one clock
 
 inline agent::plain::ConnectorToolDeps hostedConnectorDeps(const HostedConnectorParts& p) {
   struct Answer {
