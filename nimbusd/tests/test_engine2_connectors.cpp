@@ -152,7 +152,8 @@ void caseOwnerReadsThroughAConnector(ndtest::Ctx& c) {
   if (reqs.size() == 3) {
     const std::string& first = reqs[0].body;
     c.ok(has(first, "\"connector_tools\"") && has(first, "\"connector_call\""), "the owner's request lists both tools");
-    c.ok(has(first, "calx (\\\"Home calendar\\\", \\\"Work calendar\\\")"), "the line names the connector and its labels");
+    c.ok(has(first, "calx (\\\"Home calendar\\\" = calx_home, \\\"Work calendar\\\" = calx_work)"),
+         "the line names the connector, its labels and the names the call takes");
     c.ok(has(reqs[1].body, "- list_cals ro: pageSize integer") && has(reqs[1].body, "- make_event changes: title string*"),
          "the head reads the tools with their marks and parameters");
     const std::string& third = reqs[2].body;
