@@ -244,6 +244,21 @@ def offered_tools(req: dict) -> List[str]:
     return [str((t.get("function") or {}).get("name", "")) for t in req.get("tools", []) or []]
 
 
+# Lane E2-Z67d: the summarizer's frame (tx::kFacts, lib/core/include/nimbus/orch/tx/digest.h). After a /clear the
+# closed conversation is summarized at the next turn; that request goes to the head first and offers no tools.
+SUMMARY_FRAME = "Facts and standing preferences:"
+
+
+def is_summary_request(req: Optional[dict]) -> bool:
+    msgs = [m for m in (req or {}).get("messages", []) or [] if isinstance(m, dict)]
+    return bool(msgs) and str(msgs[0].get("content") or "").startswith(SUMMARY_FRAME)
+
+
+def turn_requests(reqs: list) -> list:
+    """The requests of the turn itself: summary requests left out."""
+    return [r for r in reqs if not is_summary_request(getattr(r, "json", None))]
+
+
 @dataclass
 class RecordedRequest:
     """One request as the device actually sent it (headers lowercased)."""
@@ -556,6 +571,16 @@ class MockLLMServer:
     def completions(self) -> List[RecordedRequest]:
         with self._lock:
             return [r for r in self.requests if r.path.endswith("/chat/completions")]
+
+    def wait_for_turn_requests(self, model: str, count: int = 1, timeout: float = 90.0) -> List[RecordedRequest]:
+        """As wait_for_request, counting only a turn's own requests: a summary request (the summarizer's frame,
+        SUMMARY_FRAME, sent first after a /clear and offering no tools by design) is left out (lane E2-Z67d)."""
+        deadline = time.time() + timeout
+        while True:
+            got = turn_requests(self.requests_for(model))
+            if len(got) >= count or time.time() >= deadline:
+                return got
+            time.sleep(0.5)
 
     def wait_for_request(self, model: str, count: int = 1, timeout: float = 90.0) -> List[RecordedRequest]:
         """Block until >= ``count`` chat-completion requests for ``model`` have

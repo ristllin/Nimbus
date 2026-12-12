@@ -83,7 +83,7 @@ def test_e2_a_member_or_guest_cannot_move_the_main_model(e2_rbac_head, chat):
     be, target, model = e2_rbac_head
     _arm(be, target, model)
     _inject(be, chat, "switch your main model please")
-    reqs = be.server.wait_for_request(SCRIPTED_CALL_MODEL, count=2, timeout=TURN_WAIT_S)
+    reqs = be.server.wait_for_turn_requests(SCRIPTED_CALL_MODEL, count=2, timeout=TURN_WAIT_S)
     time.sleep(3.0)
     assert reqs, "the person's turn never reached the head"
     results = _results(reqs)
@@ -104,7 +104,7 @@ def test_e2_the_owner_moves_the_main_model(e2_rbac_head):
     _arm(be, target, model)
     r = be.net.post("/api/chat", {"text": "switch your main model"}, ip=be.ip, timeout=10.0)
     assert r.status_code == 200, f"/api/chat -> {r.status_code}"
-    reqs = be.server.wait_for_request(SCRIPTED_CALL_MODEL, count=2, timeout=TURN_WAIT_S)
+    reqs = be.server.wait_for_turn_requests(SCRIPTED_CALL_MODEL, count=2, timeout=TURN_WAIT_S)
     assert reqs, "the owner's turn never reached the head"
     assert MORE in offered_tools(reqs[0].json or {}), "the owner's head was offered no `more`"
     results = _results(reqs)

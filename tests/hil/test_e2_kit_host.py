@@ -6,6 +6,7 @@ import json
 import re
 import signal
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -243,3 +244,14 @@ def test_get_past_busy_asks_again_while_the_page_is_prepared():
     answers2 = [Reply(503)] * 100
     now[0] = 0.0
     assert get_past_busy(lambda *a, **k: answers2.pop(0), "/api/lastturn", budget=3.0, timer=tick).code == 503
+
+
+def test_a_summary_request_is_not_the_turns_request():
+    """Lane E2-Z67d: after a /clear the summarizer's request (tx::kFacts frame, no tools) reaches the head first; the
+    legs that judge a turn's request leave it out."""
+    import mock_llm as m
+
+    summary = SimpleNamespace(json={"messages": [{"role": "user", "content": m.SUMMARY_FRAME + "\nF1 ..."}]})
+    turn = SimpleNamespace(json={"messages": [{"role": "system", "content": "You are"}], "tools": [{"type": "function"}]})
+    assert m.is_summary_request(summary.json) and not m.is_summary_request(turn.json)
+    assert m.turn_requests([summary, turn]) == [turn]

@@ -57,7 +57,7 @@ def _turn(be, chat: str, text: str, note: "dict | None") -> list:
     be.server.note_call = note
     _inject(be, chat, text)
     want = 2 if note else 1
-    got = be.server.wait_for_request(NOTE_CALL_MODEL, count=want, timeout=TURN_WAIT_S)
+    got = be.server.wait_for_turn_requests(NOTE_CALL_MODEL, count=want, timeout=TURN_WAIT_S)
     time.sleep(3.0)  # the turn closes before the next one starts
     return got
 
