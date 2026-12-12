@@ -16,6 +16,7 @@
 
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/connectors.h"
+#include "nimbus/harness/plain/head_slot.h"   // round 2: a real head slot
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/connector_registry.h"
@@ -795,6 +796,144 @@ static void test_check_reads_tools_then_runs_one_read_only_tool_with_no_argument
   TEST_ASSERT_EQUAL_STRING("", checkTool(*r.find("calx")).c_str());
 }
 
+// ---- round 2 (ruling 158) ---------------------------------------------------------------------------------------
+namespace {
+plain::TurnCtx slotTurn(const std::string& provider, const std::string& model, plain::HeadSlot& slot) {
+  plain::SlotSettings ss;
+  ss.key = [](const std::string&) { return std::string("k"); };
+  ss.customBase = "https://api.mistral.ai/v1";   // a custom endpoint is never Mistral, whatever its host or dialect
+  ss.routerHost = "https://app.cumulo-nimbus.ai";
+  TEST_ASSERT_TRUE(plain::headSlotFor(ss, provider, model, slot).ok());
+  plain::TurnCtx t;
+  t.host = slot.turnHost();
+  t.dialect = slot.dialect;
+  t.trigger = plain::Trigger::Owner;
+  return t;
+}
+}  // namespace
+
+// A2: the head's provider from its host (the table), never the dialect: a real Mistral slot calls with the switch
+// off; a custom endpoint (even one pointed at Mistral's host) and the router are other providers.
+static void test_r2_a_real_mistral_head_calls_with_the_switch_off() {
+  struct Case {
+    const char* provider;
+    const char* model;
+    bool goes;
+  } cases[] = {{"mistral", "mistral-large-4-0", true},
+               {"custom", "my-model", false},
+               {"cumulo", "mistral/mistral-large-4-0", false},
+               {"anthropic", "claude-haiku-5-5", false}};
+  for (const Case& k : cases) {
+    Fake f;
+    giveMarks(f.reg);
+    f.answer = http(200, callBody({"ok"}));
+    plain::HeadSlot slot;
+    plain::TurnCtx t = slotTurn(k.provider, k.model, slot);
+    Principal who = ownerP();
+    t.who = &who;
+    plain::ConnectorTools tools(f.deps());
+    plain::ToolCall c;
+    c.name = plain::kConnectorCallName;
+    c.argsJson = R"({"connector":"mailx","tool":"list_things"})";
+    plain::ToolOutput o;
+    TEST_ASSERT_TRUE(tools.answer(c, t, o));
+    TEST_ASSERT_EQUAL_MESSAGE(k.goes, !o.isError, k.provider);
+    TEST_ASSERT_EQUAL_MESSAGE(k.goes ? 1 : 0, (int)f.asked.size(), k.provider);
+  }
+}
+
+// A4: only whole names of read-only tools are kept; a call runs on an exact name only. B = X + "_preview"
+// (read-only, 56 B) listed before A = X (changing, 48 B): neither can run.
+static void test_r2_a_long_name_never_borrows_a_read_only_mark() {
+  const std::string x(48, 'x');
+  Fake f;
+  f.answer = http(200, std::string("[") + R"({"name":")" + x + R"(_preview","description":"Reads.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},)" +
+                           R"({"name":")" + x + R"(","description":"Changes.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":false}},)" +
+                           R"({"name":"ok_tool","description":"Reads.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}}])");
+  (void)run(f, plain::kConnectorToolsName, R"({"connector":"mailx"})");
+  const DiscoveredConnector* c = f.reg.find("mailx");
+  TEST_ASSERT_EQUAL(1, (int)c->marks.size());   // ok_tool: the 56 B name is not kept, the changing one never is
+  TEST_ASSERT_TRUE(c->marksCut);
+  f.asked.clear();
+  for (const std::string& tool : {x, x + "_preview"}) {
+    const auto o = run(f, plain::kConnectorCallName, "{\"connector\":\"mailx\",\"tool\":\"" + tool + "\"}");
+    TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnNotHeld).c_str(), o.text.c_str());
+  }
+  TEST_ASSERT_TRUE(f.asked.empty());
+  // A full store says so, never "tools unread".
+  ConnectorRegistry r = registry();
+  for (int i = 0; i < 4; ++i) {
+    DiscoveredConnector big;
+    big.name = "big" + std::to_string(i);
+    r.connectors.push_back(big);
+    std::vector<ConnectorToolMark> m;
+    for (size_t k = 0; k < kRegMaxToolsPerConnector; ++k) m.push_back({"t" + std::to_string(k), true, true});
+    setToolMarks(r, big.name, m, m.size(), (int)m.size());
+  }
+  TEST_ASSERT_TRUE(setToolMarks(r, "mailx", {{"list_things", true, true}}, 1, 1));
+  TEST_ASSERT_TRUE(r.find("mailx")->marksRead && r.find("mailx")->marksFull && r.find("mailx")->marks.empty());
+  Fake g;
+  g.reg = r;
+  const auto o = run(g, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
+  TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnFull).c_str(), o.text.c_str());
+}
+
+// A5: a Check whose tools answer leaves no tool it can run ends (an empty list, or a full store), its account's
+// checking flag cleared; the next pass sends nothing.
+static void test_r2_a_check_with_nothing_to_run_ends() {
+  for (const std::string body : {std::string("[]"), toolsBody("Lists.")}) {
+    ConnectorRegistry r = registry();
+    if (body != "[]")   // the store is full: nothing of this connector can be kept
+      for (int i = 0; i < 4; ++i) {
+        DiscoveredConnector big;
+        big.name = "big" + std::to_string(i);
+        r.connectors.push_back(big);
+        std::vector<ConnectorToolMark> m;
+        for (size_t k = 0; k < kRegMaxToolsPerConnector; ++k) m.push_back({"t" + std::to_string(k), true, true});
+        setToolMarks(r, big.name, m, m.size(), (int)m.size());
+      }
+    plain::DiscoveryExtras x;
+    TEST_ASSERT_TRUE(x.askCheck(r, "mailx", "mailx_cred_1"));
+    TEST_ASSERT_TRUE(r.find("mailx")->accounts[0].checking);
+    std::string asked;
+    serve(x, r, 200, body, asked);
+    TEST_ASSERT_FALSE(x.pending());
+    TEST_ASSERT_FALSE(r.find("mailx")->accounts[0].checking);
+    plain::DiscoveryExtras::Request q;
+    TEST_ASSERT_FALSE(x.next(r, q));
+  }
+}
+
+// A6 (outside-text-and-injection:0): the account name the head is shown is one the call accepts.
+static void test_r2_the_shown_account_name_is_accepted() {
+  Fake f;
+  giveMarks(f.reg);
+  f.reg.connectors[1].accounts[1].cred = "work cal";
+  f.answer = http(200, callBody({"ok"}));
+  const auto pick = run(f, plain::kConnectorCallName, R"({"connector":"calx","tool":"list_cals"})");
+  TEST_ASSERT_TRUE(has(pick.text, "= workcal"));
+  const auto o = run(f, plain::kConnectorCallName, R"({"connector":"calx","tool":"list_cals","account":"workcal"})");
+  TEST_ASSERT_FALSE_MESSAGE(o.isError, o.text.c_str());
+  TEST_ASSERT_TRUE(has(f.asked.back(), "credentials_name=work%20cal "));
+}
+
+// A6 (:4): a failed call that carries the provider's words holds the fail-over guard; (:3) past the cap an image
+// counts its real size.
+static void test_r2_a_failed_call_with_words_and_an_image_past_the_cap() {
+  Fake f;
+  giveMarks(f.reg);
+  f.answer = http(503, R"({"detail":"made-up upstream words"})");
+  const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
+  TEST_ASSERT_EQUAL_STRING("mistral", o.connector.c_str());
+  Fake g;
+  giveMarks(g.reg);
+  const std::string big(plain::kConnectorResultMax + 1000, 'a');
+  g.answer = http(200, "{\"content\":[{\"type\":\"text\",\"text\":\"" + big + "\"},{\"type\":\"image\",\"data\":\"" +
+                           std::string(70000, 'B') + "\",\"mimeType\":\"image/png\"}],\"metadata\":{\"mcp_meta\":{\"isError\":false}}}");
+  const auto p = run(g, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(p.text, "[" + std::to_string(1000 + 70000) + tr::kConnLeft), p.text.substr(p.text.size() - 100).c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_line_states_say_only_what_is_known);
@@ -814,5 +953,10 @@ int main(int, char**) {
   RUN_TEST(test_registry_keeps_marks_and_the_switch_bound_to_its_key);
   RUN_TEST(test_whoami_names_and_a_refusal_leaves_them_out);
   RUN_TEST(test_check_reads_tools_then_runs_one_read_only_tool_with_no_argument);
+  RUN_TEST(test_r2_a_real_mistral_head_calls_with_the_switch_off);
+  RUN_TEST(test_r2_a_long_name_never_borrows_a_read_only_mark);
+  RUN_TEST(test_r2_a_check_with_nothing_to_run_ends);
+  RUN_TEST(test_r2_the_shown_account_name_is_accepted);
+  RUN_TEST(test_r2_a_failed_call_with_words_and_an_image_past_the_cap);
   return UNITY_END();
 }
