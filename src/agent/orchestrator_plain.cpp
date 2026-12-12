@@ -2906,6 +2906,7 @@ void beginAgents() {
   static JobEngine& engine = ::nimbus::psramObject<JobEngine>(
       buildJobDeps(), JobEngine::Tuning{AGENT_MAX_ACTIVE_INFLIGHT, ORCH_DISPATCH_MIN_HEAP, AGENT_POLL_INTERVAL_MS});
   g_jobs = &engine;
+  g_jobs->setAttnHoldMs(g_attnHoldMs);   // E2-Z76: the owner's attention-hold setting, latched before this boot step
   plain::AgentsDeps a;
   a.jobs = g_jobs;
   // E2-Z28: a routine fire is no turn; its spawns belong to its own chat (the board's grants-on routine).
@@ -2950,6 +2951,11 @@ void begin(HeavyFabric* fabric, const Sinks& sinks) {
   // E2-Z76: the stored roles, as engine 1's boot loads them. Without this every restart left the table empty: a
   // guest or a revoked chat still on the allowlist read as a user, and the next role change saved over the rest.
   loadTenants();
+  // E2-Z76 (the boot audit): two more steps only engine 1's boot took. An enabled Code Interpreter card of a release
+  // before v4.6.0 becomes the Code sandbox switch (a no-op once done); one Cumulo price fetch is asked for 150 s
+  // after boot when no router prices are stored (the passive list refresh covers an upgrade only after 10 minutes).
+  connectors::migrateCodeInterpreterCards();
+  provider_verify::queueRouterPriceRefill(150000);
   s_begun = true;
   // E2-Z34: the conversation numbers as early as the card allows, before the poll task starts (its first pass
   // waits for the first long poll, 20 to 38 s on the board). A carry at the first pass drops this copy and the

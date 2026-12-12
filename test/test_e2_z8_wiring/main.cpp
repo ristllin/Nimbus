@@ -373,6 +373,24 @@ void test_e2z76_engine2_boot_loads_the_stored_roles() {
   pins("src/agent/orchestrator_e1.cpp", {"  loadTenants();"});   // engine 1's boot, the model
 }
 
+// E2-Z76 (the boot audit, analysis-2026-12-12/boot-audit-result.json): three more steps only engine 1's boot took.
+void test_e2z76_engine2_boot_takes_engine1s_other_boot_steps() {
+  const std::string src = readFile(kSeam);
+  TEST_ASSERT_FALSE(src.empty());
+  const size_t agents = src.find("void beginAgents() {");
+  const size_t begin = src.find("void begin(HeavyFabric* fabric, const Sinks& sinks) {");
+  TEST_ASSERT_TRUE(agents != std::string::npos && begin != std::string::npos && agents < begin);
+  const size_t hold = src.find("g_jobs->setAttnHoldMs(g_attnHoldMs);", agents);
+  TEST_ASSERT_TRUE_MESSAGE(hold != std::string::npos && hold < begin, "the attention-hold latch reaches the job engine");
+  const size_t ready = src.find("alog(\"orchestrator: engine 2 ready", begin);
+  for (const char* step : {"connectors::migrateCodeInterpreterCards();", "provider_verify::queueRouterPriceRefill(150000);"}) {
+    const size_t at = src.find(step, begin);
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos && at < ready, step);
+  }
+  pins("src/agent/orchestrator_e1.cpp", {"g_jobs->setAttnHoldMs(g_attnHoldMs);", "connectors::migrateCodeInterpreterCards();",
+                                           "provider_verify::queueRouterPriceRefill(150000);"});
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -403,5 +421,6 @@ int main(int, char**) {
   RUN_TEST(test_z32_connectors_to_add_are_bound);
   RUN_TEST(test_e2z57_the_health_line_names_the_power_cycle);
   RUN_TEST(test_e2z76_engine2_boot_loads_the_stored_roles);
+  RUN_TEST(test_e2z76_engine2_boot_takes_engine1s_other_boot_steps);
   return UNITY_END();
 }

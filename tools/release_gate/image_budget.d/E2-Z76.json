@@ -1,0 +1,11 @@
+{
+  "lane": "E2-Z76",
+  "allowance_bytes": 4352,
+  "envs": {
+    "esp32s3-e2": 4352,
+    "test-e2": 4352,
+    "esp32s3": 0
+  },
+  "static_dram_bytes": 0,
+  "why": "Engine 2's boot loads the stored roles and takes three more boot steps only engine 1's boot took (the attention-hold latch, the Code Interpreter card migration, the router price refill): ruling 161 and analysis-2026-12-12/boot-audit-result.json. Measured: esp32s3-e2 6,267,984 -> 6,272,208 B (+4,224 B) against rb-main 6d0653c92 in the same tree, rounded up to the next 128 B; the code was in the tree already and was dropped by the linker on engine 2 because nothing called it. No engine-1 source changes."
+}
