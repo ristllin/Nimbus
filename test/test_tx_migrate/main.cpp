@@ -350,6 +350,37 @@ void test_a_chat_with_nothing_old_gets_a_marker_and_no_item() {
   TEST_ASSERT_TRUE(files == w.files.files);
 }
 
+// Lane E2-Z75 (ruling 156 item 1): the import writes the chat's record: the newest earlier-engine row (engine 2's own
+// rows after it do not move it) and the newest earlier-engine /clear; a re-entry batch (the owner went back to engine
+// 1 and returned) moves the bound, and a /clear in it moves the place.
+void test_e2z75_the_import_keeps_the_bound_and_the_last_clear_and_a_reentry_moves_them() {
+  World w;
+  const uint64_t t0 = kMonthStart + kDay;
+  uint64_t last = 0, clr = 0;
+  for (int i = 0; i < 20; ++i) last = w.old.add(kChat, t0 + i * kHour, i % 2 ? "assistant" : "user", "message", "row");
+  clr = w.old.add(kChat, t0 + 21 * kHour, "system", "event", "conversation cleared", "ev:clear");
+  for (int i = 0; i < 4; ++i) last = w.old.add(kChat, t0 + (22 + i) * kHour, "user", "message", "after the clear");
+  w.done("first");
+  tx::OldRecord r;
+  TEST_ASSERT_TRUE_MESSAGE(tx::readOldRecord(w.files, kChatKey, r), "the import wrote the record");
+  TEST_ASSERT_EQUAL_UINT64(last, r.bnd);
+  TEST_ASSERT_EQUAL_UINT64(clr, r.clr);
+  TEST_ASSERT_EQUAL_UINT64(0, r.unseen);
+  // Engine 2's rows after it: the bound stays.
+  for (int i = 0; i < 6; ++i) w.old.add(kChat, t0 + (30 + i) * kHour, "user", "message", "engine two", "e2");
+  w.done("engine 2 rows");
+  TEST_ASSERT_TRUE(tx::readOldRecord(w.files, kChatKey, r));
+  TEST_ASSERT_EQUAL_UINT64(last, r.bnd);
+  // The owner goes back to engine 1, clears there and writes on; the return's re-entry moves both.
+  const uint64_t clr2 = w.old.add(kChat, t0 + 40 * kHour, "system", "event", "conversation cleared", "ev:clear");
+  const uint64_t last2 = w.old.add(kChat, t0 + 41 * kHour, "user", "message", "back on engine one");
+  w.done("re-entry");
+  TEST_ASSERT_TRUE(tx::readOldRecord(w.files, kChatKey, r));
+  TEST_ASSERT_EQUAL_UINT64(last2, r.bnd);
+  TEST_ASSERT_EQUAL_UINT64(clr2, r.clr);
+  TEST_ASSERT_EQUAL_UINT64(0, r.unseen);
+}
+
 void test_rows_with_no_old_pointer_are_imported_without_digest0() {
   World w;
   w.m = month(w.old, {3, 300, 5, 0, 0, 0});
@@ -1240,6 +1271,7 @@ int main(int, char**) {
   gPlatform.delayMs = [](uint32_t ms) { gClock += ms; };
   gPlatform.nowEpoch = [] { return (uint64_t)0; };
   UNITY_BEGIN();
+  RUN_TEST(test_e2z75_the_import_keeps_the_bound_and_the_last_clear_and_a_reentry_moves_them);
   RUN_TEST(test_a_migrated_photo_keeps_its_note_on_its_part);
   RUN_TEST(test_the_import_budget_is_each_heads_full_due_mark);
   RUN_TEST(test_a_full_old_summary_is_carried_in_parts_that_fit_the_block);

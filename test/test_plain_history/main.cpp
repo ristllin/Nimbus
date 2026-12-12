@@ -3172,6 +3172,65 @@ static void test_e2z72_r3_a_chat_cleared_twice_keeps_its_old_rows_memo_between_s
                                               "starts at the first row)");
 }
 
+// Lane E2-Z75 (ruling 156 item 1): the first search of a chat with no record runs the fallback scan and writes the
+// record; after a restart (a new HistoryTools, the record on the fake storage) the first search scans nothing and no
+// row past the bound is read. A record that will not read falls back and is written again.
+static void test_e2z75_the_record_survives_a_restart_and_a_bad_record_is_written_again() {
+  txb::MemFiles files;
+  Past c0(files, "1001");
+  c0.weeks(5, "the code is 1");
+  struct WatchOld : FakeOld {
+    int unbounded = 0;   // reads with no bound: the fallback scan's
+    int past = 0;        // rows handed out past the earlier engine's newest row
+    tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,
+                    tx::ReadStats& st) override {
+      unbounded += upTo == 0;
+      const tx::Status s = FakeOld::read(after, upTo, max, out, end, st);
+      for (const tx::DayRow& r : out) past += r.id > 40;
+      return s;
+    }
+  } old;
+  for (uint64_t id = 1; id <= 60; ++id) {
+    tx::DayRow r;
+    r.id = id;
+    r.t = kNow - 200 * kDay + id * 3600;
+    r.role = tx::RowRole::Owner;
+    r.text = "old row " + std::to_string(id);
+    r.ours = id > 40;   // engine 2 appended rows 41 to 60
+    old.rows.push_back(r);
+  }
+  plain::HistoryDeps d;
+  d.files = &files;
+  d.oldRows = [&old](const std::string&) -> tx::OldRows* { return &old; };
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001", "1001", owner);
+  {
+    plain::HistoryTools h(d);
+    (void)call(h, t, "search", R"({"query":"zebra crossing"})");
+  }
+  tx::OldRecord r;
+  TEST_ASSERT_TRUE_MESSAGE(tx::readOldRecord(files, "1001", r), "the fallback scan wrote the record");
+  TEST_ASSERT_EQUAL_UINT64(40, r.bnd);
+  old.unbounded = old.past = 0;
+  {
+    plain::HistoryTools h(d);   // a restart
+    (void)call(h, t, "search", R"({"query":"zebra crossing"})");
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(0, old.unbounded, "after a restart the first search scans nothing");
+  TEST_ASSERT_EQUAL_MESSAGE(0, old.past, "no row past the bound");
+  // A record that will not read: the fallback scan runs and writes it again.
+  std::string path;
+  TEST_ASSERT_TRUE(tx::oldRecordPath("1001", path).ok());
+  files.files[path][12] ^= 1;
+  TEST_ASSERT_FALSE(tx::readOldRecord(files, "1001", r));
+  {
+    plain::HistoryTools h(d);
+    (void)call(h, t, "search", R"({"query":"zebra crossing"})");
+  }
+  TEST_ASSERT_TRUE(tx::readOldRecord(files, "1001", r));
+  TEST_ASSERT_EQUAL_UINT64(40, r.bnd);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -3230,6 +3289,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z72_five_maximal_searches_in_one_response_never_run_4s_without_a_pace);
   RUN_TEST(test_e2z72_one_call_over_cleared_conversations_keeps_one_budget);
   RUN_TEST(test_e2z72_r3_a_chat_cleared_twice_keeps_its_old_rows_memo_between_searches);
+  RUN_TEST(test_e2z75_the_record_survives_a_restart_and_a_bad_record_is_written_again);
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);
   RUN_TEST(test_search_after_clear_finds_the_cleared_conversations_and_view_opens_the_hit);
   RUN_TEST(test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reaches_it);

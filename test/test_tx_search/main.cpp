@@ -116,6 +116,8 @@ class FakeOld : public tx::OldRows {
   std::vector<tx::DayRow> rows;   // any order
   uint32_t reads = 0;
   bool refuse = false;
+  uint64_t watch = 0;   // E2-Z75: rows handed out past this id are counted in `past`
+  uint32_t past = 0;
   tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,
                   tx::ReadStats& st) override {
     if (refuse) return tx::Status::fail(tx::Err::Io, "fake.old");
@@ -132,6 +134,7 @@ class FakeOld : public tx::OldRows {
         break;
       }
       out.push_back(r);
+      past += watch && r.id > watch;
     }
     st.add(1, 64 * out.size());
     return tx::Status::success();
@@ -955,6 +958,90 @@ static void test_e2z72_r3_a_clear_at_row_2900_returns_only_the_rows_after_it_onc
   assertOnce72(ids, 2901, 6000, 0);
 }
 
+// Lane E2-Z75 (ruling 156 item 1): a cursor chain over 6,000 earlier-engine rows followed by `ours` rows engine 2
+// appended. `record`: the chat's record names the bound (the import wrote it); `loseAt`: the memo is lost (a restart)
+// before that call. Every match comes back exactly once; `past` counts rows the store handed out past the bound.
+struct Chain75 {
+  uint64_t ours = 0;
+  bool record = false;
+  int loseAt = -1;
+  int calls = 0;
+  uint32_t past = 0;
+  std::vector<std::string> ids;
+  tx::ClearMemo clears;
+};
+static void chain75(Chain75& k) {
+  Chat c;
+  c.owner("kettle note in the transcript", kNow - 60);
+  uint32_t& ms = g72.ms;
+  SlowFiles slow(c.files, ms);
+  SlowOld old;
+  old.ms = &ms;
+  for (uint64_t id = 1; id <= 6000; ++id)
+    old.rows.push_back(oldRow(id, kStart + id * 60, tx::RowRole::Owner, (id % 10 ? "plain row " : "kettle note ") + std::to_string(id)));
+  for (uint64_t id = 6001; id <= 6000 + k.ours; ++id)
+    old.rows.push_back(oldRow(id, kStart + id * 60, tx::RowRole::Owner, "kettle note of engine two", true));
+  if (k.record) TEST_ASSERT_TRUE(tx::writeOldRecord(c.files, kChat, tx::OldRecord{6000, 0, 0}).ok());
+  tx::MirrorMemo memo;
+  tx::SearchDeps d;
+  d.files = &slow;
+  d.chatKey = kChat;
+  d.old = &old;
+  d.nowMs = [&ms] { return ms; };
+  d.limits.wallMs = tx::kSearchDeviceWallMs;
+  d.limits.maxHits = 50;
+  d.mirror = &memo;
+  d.clears = &k.clears;
+  tx::SearchAsk a;
+  a.query = "kettle note";
+  for (k.calls = 0; k.calls < 3000; ++k.calls) {
+    if (k.calls == k.loseAt) k.clears = tx::ClearMemo{}, memo = tx::MirrorMemo{};
+    old.watch = k.clears.known ? 6000 : 0;   // the scan may read to the end once; nothing else past the bound
+    tx::SearchOutcome o;
+    const tx::Status st = tx::search(d, a, o);
+    TEST_ASSERT_TRUE_MESSAGE(st.ok(), st.where);
+    for (const auto& h : o.hits) k.ids.push_back(h.id);
+    if (o.next.empty()) break;
+    a.before = o.next;
+  }
+  ++k.calls;
+  k.past = old.past;
+}
+
+static void test_e2z75_with_the_record_no_row_past_the_bound_is_read() {
+  g72 = Pace72{};
+  Chain75 k;
+  k.ours = 20000;
+  k.record = true;
+  chain75(k);
+  assertOnce72(k.ids, 1, 6000, 0);
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)k.past, "rows of engine 2 past the bound were read");
+  printf("E2Z75 6000 old rows + 20000 engine-2 rows, with the record: %d calls\n", k.calls);
+}
+
+static void test_e2z75_without_a_record_the_scan_learns_the_bound_once() {
+  g72 = Pace72{};
+  Chain75 k;
+  k.ours = 2000;
+  chain75(k);
+  assertOnce72(k.ids, 1, 6000, 0);
+  TEST_ASSERT_TRUE(k.clears.known);
+  TEST_ASSERT_EQUAL_UINT64_MESSAGE(6000, k.clears.bnd, "the bound is the newest earlier-engine row");
+  TEST_ASSERT_TRUE_MESSAGE(k.clears.dirty, "the caller writes the record");
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)k.past, "after the scan, no window read past the bound");
+  printf("E2Z75 6000 old rows + 2000 engine-2 rows, no record: %d calls\n", k.calls);
+}
+
+static void test_e2z75_a_memo_lost_in_the_middle_of_the_chain_returns_every_match_once() {
+  for (int lose : {3, 8, 14}) {
+    g72 = Pace72{};
+    Chain75 k;
+    k.loseAt = lose;
+    chain75(k);
+    assertOnce72(k.ids, 1, 6000, 0);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_words_match_all_case_insensitive);
@@ -969,6 +1056,9 @@ int main(int, char**) {
   RUN_TEST(test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_paces_its_scan);
   RUN_TEST(test_e2z72_r3_a_long_store_with_no_clear_returns_every_match_once);
   RUN_TEST(test_e2z72_r3_a_clear_at_row_2900_returns_only_the_rows_after_it_once);
+  RUN_TEST(test_e2z75_with_the_record_no_row_past_the_bound_is_read);
+  RUN_TEST(test_e2z75_without_a_record_the_scan_learns_the_bound_once);
+  RUN_TEST(test_e2z75_a_memo_lost_in_the_middle_of_the_chain_returns_every_match_once);
   RUN_TEST(test_a_fact_three_weeks_and_600_turns_back_is_found_without_and_with_a_range);
   RUN_TEST(test_the_remainder_is_true_and_every_match_is_found_once);
   RUN_TEST(test_old_rows_below_the_import_floor_are_searched_after_the_transcript);
