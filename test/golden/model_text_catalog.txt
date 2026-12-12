@@ -7,7 +7,7 @@
 # class tool_results bytes=11734 ceiling=12032 entries=740 sha8=938bbbe3
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=12568 ceiling=13312 entries=142 sha8=1385cd6c
+# class tool_descriptions bytes=12580 ceiling=13312 entries=142 sha8=f397f6e8
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -998,7 +998,7 @@ tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	187897ce	4	"m
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	def3a27e	76	"List a group's tools with their arguments (group), or call one (name, args)."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	6995d4ba	108	"{\"type\":\"object\",\"properties\":{\"group\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"args\":{\"type\":\"object\"}}}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	82a91d69	87	" Connectors the owner can still set up on the device web page (Assistant > Connectors):"
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	00ced6b5	168	" Connectors found from the Mistral key, with their accounts' labels (the names the owner gave the accounts at Mistral), reached with connector_tools and connector_call:"
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	bf01a180	180	" Connectors found from the Mistral key, reached with connector_tools and connector_call; each account as \"its label at Mistral\" = the name the call takes, one name when they match:"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	20b65c39	33	" Connectors from the Mistral key:"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	d744437c	20	" not looked for yet."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	e888c021	36	" the device is looking for them now."

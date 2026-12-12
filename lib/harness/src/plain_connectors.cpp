@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 #include "nimbus/harness/jobs.h"   // fenceOutsideContent: the one outside-content fence
@@ -91,7 +92,10 @@ ConnectorFacts connectorFacts(const orch::ConnectorRegistry* finished, FoundStat
       if (c.accounts.empty() || !c.active) continue;   // no account, or listed inactive: not reachable, not named
       FoundConnector one;
       one.name = c.name;
-      for (const auto& a : c.accounts) one.labels.push_back(accountLabel(a));
+      for (const auto& a : c.accounts) {
+        one.labels.push_back(accountLabel(a));
+        one.names.push_back(safeName(a.cred));
+      }
       f.found.push_back(std::move(one));
     }
   auto lower = [](std::string v) {
@@ -144,9 +148,22 @@ struct Entries {
   }
 };
 
+// Lowercase letters and digits only: "Work Cal", "work_cal" and "work-cal" are one name.
+std::string folded(const std::string& s) {
+  std::string out;
+  for (char ch : s)
+    if (std::isalnum((unsigned char)ch)) out += (char)std::tolower((unsigned char)ch);
+  return out;
+}
+
+// Lane E2-C6: each account as "label" = the name the call takes, or that name alone when the two are one.
 std::string foundEntry(const FoundConnector& c) {
   std::string e = safeName(c.name) + " (";
-  for (size_t i = 0; i < c.labels.size(); ++i) e += (i ? ", \"" : "\"") + c.labels[i] + "\"";
+  for (size_t i = 0; i < c.labels.size(); ++i) {
+    const std::string& n = i < c.names.size() ? c.names[i] : std::string();
+    const bool one = n.empty() || folded(c.labels[i]) == folded(n);
+    e += (i ? ", \"" : "\"") + (one && !n.empty() ? n : c.labels[i]) + "\"" + (one ? "" : " = " + n);
+  }
   return e + ")";
 }
 

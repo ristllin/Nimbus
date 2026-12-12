@@ -229,9 +229,10 @@ inline constexpr char kMoreConnectors[] = " Connectors the owner can still set u
 // Lane E2-C2 (ruling 153 item 3, PC-0581): the one line, after the above on the owner's own turns, naming every
 // connector the device knows and how each is reached. A found connector lists its accounts' labels in quotes; a
 // state of the search stands alone. Built by plain/connectors.h connectorLine (bounded; a true count of the rest).
+// Lane E2-C6 (PC-0584): an account is "its label at Mistral" = the name connector_call takes, one name when they match.
 inline constexpr char kConnFound[] =
-    " Connectors found from the Mistral key, with their accounts' labels (the names the owner gave the accounts at "
-    "Mistral), reached with connector_tools and connector_call:";
+    " Connectors found from the Mistral key, reached with connector_tools and connector_call; each account as "
+    "\"its label at Mistral\" = the name the call takes, one name when they match:";
 inline constexpr char kConnLead[] = " Connectors from the Mistral key:";
 inline constexpr char kConnNotYet[] = " not looked for yet.";
 inline constexpr char kConnNow[] = " the device is looking for them now.";

@@ -416,8 +416,13 @@ Credentials). A connector with no such tool has no Check button. Nothing is
 checked at a restart or by itself.
 
 **Where answers go.** An answer is part of the conversation: stored with it on
-the card (or the flash when there is no card), found by search, shown in the
-turn log to you, and gone with /clear or when old history is dropped. It is not
+the card (or the device's own storage when there is no card), found by search,
+and shown in the turn log to you. /clear starts a new conversation and keeps
+the earlier one stored, answers included: `view` and search still reach them,
+under the same switch as a new call. Erase Storage deletes them, and so does a
+factory reset that erases storage. On the card nothing else removes them;
+without a card, the device's own storage holds about 384 KB of conversations,
+and when it fills, the closed conversations leave first, oldest first. It is not
 written to the device log or a crash record. A long answer is cut to about
 12,000 bytes; the assistant is told how much was left out.
 

@@ -507,6 +507,37 @@ static void test_signed_in_follows_is_authenticated_not_accounts() {
   TEST_ASSERT_TRUE(ws2.isSignedIn("beta"));
 }
 
+// Lane E2-C6 item 5: a list item's own title is the heading; locale.name.en only when it has none (either order);
+// neither: the raw name (the page's fallback, an empty title here).
+static void test_the_title_is_the_items_own_then_its_locale_name() {
+  FakeMistral f = sixConnectors();
+  std::string p1 = page({item("alpha", "Alpha"), item("mail", ""), item("beta", "Beta"), item("cal", "Calendar")},
+                        "Y3Vyc29yLTE=");
+  // A title before the locale (in place of the null), or after it (the null left where it was).
+  auto retitle = [&p1](const std::string& name, const std::string& title, bool after) {
+    const size_t at = p1.find("\"name\":\"" + name + "\"");
+    if (after) {
+      p1.insert(p1.find(",\"is_custom\"", at), ",\"title\":\"" + title + "\"");
+      return;
+    }
+    const size_t t = p1.find("\"title\":null", at);
+    p1.replace(t, strlen("\"title\":null"), "\"title\":\"" + title + "\"");
+  };
+  retitle("mail", "Gmail", false);
+  retitle("cal", "Google Calendar", true);
+  f.answers["/v1/connectors?page_size=4"] = {200, p1};
+  f.answers["/v1/connectors/mail/user/credentials"] = {200, kEmptyCreds};
+  ConnectorRegistry reg;
+  reg.keyTag = "t";
+  DiscoveryJob job(reg);
+  job.start();
+  f.runToEnd(job);
+  TEST_ASSERT_EQUAL_STRING("Gmail", reg.find("mail")->title.c_str());
+  TEST_ASSERT_EQUAL_STRING("Google Calendar", reg.find("cal")->title.c_str());
+  TEST_ASSERT_EQUAL_STRING("Alpha", reg.find("alpha")->title.c_str());
+  TEST_ASSERT_TRUE(registryJson(reg, false).find("\"title\":\"Gmail\"") != std::string::npos);
+}
+
 // ---- round 3 (closing check of 82a17607d) --------------------------------------------------------
 // Mistral lists a connector as inactive: it is not usable, as the single probe's parser ruled.
 static void test_an_inactive_connector_is_not_listed_for_the_cards() {
@@ -606,5 +637,6 @@ int main(int, char**) {
   RUN_TEST(test_an_empty_member_key_is_legal_json);
   RUN_TEST(test_a_stuck_cursor_stops_and_keeps_the_last_list);
   RUN_TEST(test_the_cut_flag_survives_a_restart);
+  RUN_TEST(test_the_title_is_the_items_own_then_its_locale_name);
   return UNITY_END();
 }

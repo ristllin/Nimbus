@@ -40,7 +40,9 @@ inline constexpr char kConnectorToolsName[] = "connector_tools";
 inline constexpr char kConnectorCallName[] = "connector_call";
 inline constexpr char kConnectorProvider[] = "mistral";   // the one provider whose key tells its connectors
 
-inline constexpr size_t kConnectorLineMax = 600;        // the line's changing part (entries)
+// The line's changing part (entries). Lane E2-C6: 8 connectors with 3 accounts each, labels and names of 27
+// characters, take 1,616 B; 600 held 2 of them.
+inline constexpr size_t kConnectorLineMax = 1664;
 inline constexpr size_t kConnectorLabelMax = 48;        // one account label
 inline constexpr uint32_t kConnectorCallDeadlineMs = 20000;   // one call or listing, TLS included
 inline constexpr uint32_t kConnectorPaceGapMs = 250;     // the most time between two paces while reading
@@ -64,6 +66,7 @@ enum class FoundState : uint8_t {
 struct FoundConnector {
   std::string name;
   std::vector<std::string> labels;   // accountLabel of each account
+  std::vector<std::string> names;    // lane E2-C6: the name connector_call takes for each (safeName of its cred)
 };
 struct HandCard {
   std::string name;

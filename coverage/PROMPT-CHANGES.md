@@ -2238,3 +2238,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-C2
 - prd: section 4 (tool results), ruling 158 A1 as amended by the coordinator after the closing check (stored-answers:1), AGENTS.md rule 9 (facts, no orders)
 - why: the round-2 line "[<n> hits from connector answers left out: ...]" counted the withheld answers that matched the query, so a head on another provider could learn, one query at a time, which words the owner's mail holds. Now an answer the turn's head may not get is decided inside the scan (tx::SearchDeps::withheld, before any word is looked at): never matched, ranked or counted in any number, and the result carries ONE line that does not depend on the query, only when the range read holds such an answer: "[connector answers in this range were not searched; " + kConnConsent + "]". States: no such answer in the range read: no line; one or more: the line, the same bytes for every query. Red scenario: test_plain_chat_binding test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_may_get_it (two queries, one whose words occur only in a withheld answer, one whose words occur nowhere: byte-identical; red with the round-2 code: "[1 hits from connector answers left out ..." for the first only). 11,734 of the 12,032 B ceiling.
+
+### PC-0584: the connector line names each account's call name beside its label (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12568 -> 12580
+- sha8: 1385cd6c -> f397f6e8
+- lane: E2-C6
+- prd: section 4 (the connector line), the lane brief's item 4 (the owner's order: the head knows all the access it has), AGENTS.md rule 9 (facts, no orders)
+- why: the line gave each account's label only, while connector_call takes the account's own name (its credential name, or the name shown for it); a head had to call connector_tools to learn it. Each account now reads "label" = name, or the name alone when the label is that name or a slug of it, and kConnFound says so. The line's bound rises from 600 B to 1,664 B of entries (8 connectors with 3 accounts each at 27-character labels and names take 1,616 B; 600 held 2 of them), with the true count of the rest past it; the bytes grow only when the registry holds that much. Test: test_plain_connectors test_c6_the_line_holds_the_owners_size.

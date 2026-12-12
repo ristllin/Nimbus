@@ -3797,7 +3797,8 @@ function connAcct(a,c){
   return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>'+(a.handle?'<span class=hint>'+connEsc(a.handle)+'</span>':'')
     +connB(a.scope)+(a.default?connB('default'):'')+connB(busy?'checking':a.state,a.state==='answers'&&!busy?' ':'un')
     +(connCanCheck(c)?'<button type=button class=small data-c="'+connEsc(c.name)+'" data-a="'+connEsc(a.cred)+'" onclick="connCheck(this)"'+(busy?' disabled':'')+'>Check</button>':'')+'</div>'
-    +(a.state==='tool error'?'<div class=hint style="margin-left:12px">'+(a.note?connEsc(a.note)+' ':'')+'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.</div>':'');
+    +(a.state==='tool error'?'<div class=hint style="margin-left:12px">'+(a.note?connEsc(a.note)+' ':'')+'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.</div>':'')
+    +(a.unfinished&&!busy?'<div class=hint style="margin-left:12px">The last check did not finish. Try again later.</div>':'');
 }
 function connTools(c){
   if(!c.marksRead)return '';
@@ -3828,11 +3829,14 @@ function connDisc(d){
   if(sec)sec.style.display=d.discovered?'':'none';   // an engine-1 device finds none: no section
   if(!d.discovered)return;
   const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{},ck=!!d.wsChecking,cs=(x&&x.connectors)||[],hand={};
-  $('connstore').textContent='A connector\'s results become part of the conversation: they are stored with it '+(HOSTED?'on this Virtual Nimbus':'on the SD card, or in the device\'s own storage without one')+', and leave with /clear. They are not written to the '+(HOSTED?'log.':'device log.');
+  $('connstore').textContent='A connector\'s results are stored with the conversation '+(HOSTED?'on this Virtual Nimbus.':'on the SD card (without one, in the device\'s own storage, where the oldest closed conversations leave first when it fills). Erase Storage deletes them.')+' /clear starts a new conversation and keeps the earlier one, where the assistant can still look them up as the switch allows. They are not written to the '+(HOSTED?'log.':'device log.');
   $('conndiscst').textContent=connDiscStatus(x,keyed,ck);
   connShareBox(x,keyed,d);   // lane E2-C2
   $('connRefresh').disabled=!keyed.mistral||ck;
-  const off=cs.filter(c=>!c.accounts.length).map(c=>connEsc(c.title||c.name));
+  // Lane E2-C6: a title shown once, and never again under "no account" when a connector with one shows it.
+  const ttl=c=>c.title||c.name,seen={},off=[];window._connReached={};
+  cs.forEach(c=>{if(c.accounts.length){seen[ttl(c).toLowerCase()]=1;window._connReached[c.name.toLowerCase()]=1;}});
+  cs.forEach(c=>{const t=ttl(c),l=t.toLowerCase();if(!c.accounts.length&&!seen[l]){seen[l]=1;off.push(connEsc(t));}});
   el.innerHTML=cs.filter(c=>c.accounts.length).map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap"><b>'+connEsc(c.title||c.name)+'</b>'+connB('mistral')+'<span class=hint>'
     +(c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join('')+'</div>').join('')
     +(off.length?'<p class=hint>Also offered, no account connected: '+off.join(', ')+'.</p>':'');
@@ -3897,6 +3901,7 @@ function connCard(k,c,keyed,host,provPick){
   const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
   let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
   h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
+  if(c&&c.prov==='mistral'&&(window._connReached||{})[String(c.name).toLowerCase()])h+='<p class=hint style="margin:4px 0">Already reached through your Mistral key above.</p>';
   h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://ristllin.github.io/Nimbus/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
   h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
 )====="
