@@ -3951,7 +3951,7 @@ function connTools(c){
   const m=c.marks||[],dev=HOSTED?'this Virtual Nimbus':'the device',chg=Math.max(0,(c.tools|0)-(c.readOnly|0));
   const why=connCanCheck(c)?'':(c.marksFull?' '+(HOSTED?'This Virtual Nimbus':'The device')+' keeps no more tool lists, so its accounts cannot be checked here.':' None of its read-only tools works without input, so its accounts cannot be checked here.');
   return '<div class=hint style="margin:2px 0 2px 12px">'+(m.length?'Read-only tools: '+m.map(t=>connEsc(t.name)).join(', ')+(c.marksCut?', and more not kept':'')+'.':'No read-only tools kept.')
-    +(chg?' '+chg+' more change data and are not used by '+dev+' yet.':'')+why+'</div>';
+    +(chg?' '+chg+(chg===1?' more changes data and is':' more change data and are')+' not used by '+dev+' yet.':'')+why+'</div>';
 }
 function connShareBox(x,keyed,d){
   const el=$('connshare');if(!el)return;

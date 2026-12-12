@@ -384,10 +384,11 @@ connector's accounts and tools, the other runs one tool for one account and
 reads the answer in the same turn. A connector with several accounts needs the
 account named; the assistant is told the names when it leaves it out.
 
-**Read-only only.** The device runs a tool only when Mistral marks it read-only.
+**Read-only only.** The device runs a tool only when Mistral marks it read-only,
+and only by its exact name: it keeps the names of the read-only tools alone.
 Tools that change something (send a mail, create or delete an event, label a
-message) are listed as such and refused: the device does not run tools that
-change data yet.
+message) are counted on the page and refused: the device does not run tools
+that change data yet.
 
 **Answers on another provider's model.** An answer from a Mistral connector goes
 into the conversation, and so to the assistant's model. When that model runs on
@@ -397,12 +398,19 @@ on **Let answers from Mistral connectors go to the assistant's model when it
 runs on another provider** under Assistant > Connectors. It is off by default,
 kept with the found list (so it goes with the key), and cleared by a factory
 reset. A turn that already holds such an answer never moves to another
-provider's model on a failure while the switch is off.
+provider's model on a failure while the switch is off, and an answer stored on
+an earlier turn is not shown again (by view or search) to another provider's
+model while the switch is off.
+
+What the assistant writes about these answers stays in the conversation, and
+any model it runs on later reads it, whatever the switch says.
 
 **Checking an account.** Each account shows "not checked" until you press
-**Check** beside it. The device then calls one of that connector's read-only
+**Check** beside it, and "checking" while the device has that check queued or
+running. The device then calls one of that connector's read-only
 tools that needs no input and reads only whether it answered: "answers", or
-"tool error" with Mistral's own words. A tool error usually means the account's
+"tool error" with Mistral's own words (only the Check keeps those words; a
+tool error from the assistant's own call keeps only the state). A tool error usually means the account's
 sign-in expired: reconnect it in Mistral Studio (Connectors, the connector,
 Credentials). A connector with no such tool has no Check button. Nothing is
 checked at a restart or by itself.

@@ -4,7 +4,7 @@
 # class core bytes=3082 ceiling=3104 entries=64 sha8=b6ccc8a8
 # class device_notes bytes=2293 ceiling=2336 entries=89 sha8=ee0bbc3a
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=11520 ceiling=11520 entries=737 sha8=ff62a597
+# class tool_results bytes=11721 ceiling=12032 entries=740 sha8=abda4ae9
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12568 ceiling=13312 entries=142 sha8=1385cd6c
@@ -788,11 +788,13 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b9008a53	30	"anoth
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d894e8d1	19	"account is one of: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	8665f89f	40	"tools unread; connector_tools reads them"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	4748c458	12	"no such tool"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	280018ac	45	"changes data; only tools marked read-only run"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	94678f19	84	"not a read-only tool the device holds for this connector; connector_tools lists them"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	0e096289	82	"the device's list of read-only tools is full, so it holds none of this connector's"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	4c13ebb0	88	"another provider's model would get it; needs the owner's switch (Assistant > Connectors)"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	772dc62e	39	"arguments: one JSON object under 4096 B"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	330d509a	21	"monthly limit reached"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e157ba67	15	"connection busy"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	71366663	41	"could not connect to Mistral, not retried"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c5af6902	13	"Mistral HTTP "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	84410433	24	"; key not marked refused"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	daf53334	14	"; marked stale"
@@ -806,6 +808,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	62259dbb	12	"[not 
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d3c54074	25	"accounts (label = name): "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	869146b3	35	"tools (ro: runs; changes: not run):"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	7fb688c9	14	" more not kept"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a5a73183	39	" hits from connector answers left out: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e094ec15	3	" ro"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	aaaa912b	8	" changes"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	477269a4	15	"; action keys: "

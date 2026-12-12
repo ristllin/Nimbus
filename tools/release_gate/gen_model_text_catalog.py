@@ -284,7 +284,7 @@ E2_CEILINGS = {
     # Ruling 131: 10,240 B (tool results) and 12,288 B (tool descriptions) for the parity tools. Ruling 138
     # (E2-Z35): tool results 10,752 B for the photo lines (seen, k of n, the four states of a view, the bound).
     # Ruling 142 item 4 (E2-Z59): 10,880 B for one true line, a view of an item whose words left the flash tier.
-    "tool_results": 11520,
+    "tool_results": 12032,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

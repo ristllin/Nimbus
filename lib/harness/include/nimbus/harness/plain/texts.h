@@ -622,7 +622,7 @@ inline constexpr char kConnPick[] = "account is one of: ";
 inline constexpr char kConnUnread[] = "tools unread; connector_tools reads them";
 inline constexpr char kConnNoTool[] = "no such tool";
 inline constexpr char kConnNotHeld[] = "not a read-only tool the device holds for this connector; connector_tools lists them";
-inline constexpr char kConnFull[] = "the device's store of read-only tools is full; it holds none for this one";
+inline constexpr char kConnFull[] = "the device's list of read-only tools is full, so it holds none of this connector's";
 inline constexpr char kConnConsent[] =
     "another provider's model would get it; needs the owner's switch (Assistant > Connectors)";
 inline constexpr char kConnArgs[] = "arguments: one JSON object under 4096 B";

@@ -16,20 +16,21 @@ const acct = (cred, title, extra = {}) =>
 const conn = (name, title, accounts, extra = {}) =>
   ({ name, id: 'id-' + name, title, protocol: 'mcp', visibility: 'shared_global', checked: true, active: true,
      tools: -1, readOnly: -1, accounts, ...extra });
-const mark = (name, ro, noArgs) => ({ name, ro, noArgs });
+const mark = (name, noArgs) => ({ name, ro: true, noArgs });   // the registry keeps read-only tools only
 
 function registry(share) {
   return {
     provider: 'mistral', phase: 'idle', checked: 3, total: 3, connected: 3, accounts: 4, refreshed: 1797000000,
     stopped: '', share, org: 'Made-up Org', workspace: 'Made-up Space', connectors: [
       conn('mail_made_up', 'Made-up Mail', [acct('mail_cred_1', 'home@example.test', { default: true, state: 'answers' })],
-           { tools: 3, readOnly: 2, marks: [mark('list_boxes', true, true), mark('find_threads', true, false), mark('send_one', false, false)] }),
+           { tools: 3, readOnly: 2, marksRead: true, marks: [mark('list_boxes', true), mark('find_threads', false)] }),
       conn('cal_made_up', 'Made-up Calendar', [
         acct('cal_cred_1', 'Home calendar', { default: true, state: 'answers' }),
         acct('cal-work', 'Work calendar', { state: 'tool error', note: 'Made-up provider words: the sign-in has expired.' })],
-           { tools: 2, readOnly: 1, marks: [mark('list_cals', true, true), mark('make_event', false, false)] }),
+           { tools: 2, readOnly: 1, marksRead: true, marks: [mark('list_cals', true)] }),
       conn('notes_made_up', 'Made-up Notes', [acct('notes_cred', 'Team notes')],
-           { tools: 2, readOnly: 1, marks: [mark('read_page', true, false), mark('write_page', false, false)] }),
+           { tools: 2, readOnly: 1, marksRead: true, marks: [mark('read_page', false)] }),
+      conn('tasks_made_up', 'Made-up Tasks', [acct('tasks_cred', 'Work tasks', { checking: true })]),
     ] };
 }
 
@@ -63,6 +64,7 @@ test('the switch is off by default, says the head now, and turns on through the 
   await expect(box).toContainText(SWITCH);
   await expect(page.locator('#connShareBox')).not.toBeChecked();
   await expect(box).toContainText("The assistant's model runs on Anthropic now. It cannot read through Mistral connectors while this is off.");
+  await expect(box).toContainText('What the assistant writes about these answers stays in the conversation, and any model it runs on later reads it.');
   // The storage line stays below the switch.
   const below = await page.evaluate(() => {
     const a = document.getElementById('connshare'), b = document.getElementById('connstore');
@@ -90,12 +92,16 @@ test('accounts: answers, a tool error with what to do, Check, tools, and a conne
   await setup(page, payload(false));
   const disc = page.locator('#conndisc');
   await expect(disc.locator('.badge', { hasText: 'answers' })).toHaveCount(2);
+  // "checking" only where the device says that account's check is queued or running (tools not read yet: it reads
+  // them first).
+  await expect(disc.locator('.badge', { hasText: 'checking' })).toHaveCount(1);
+  await expect(disc.locator('button[data-a="tasks_cred"]')).toBeDisabled();
   await expect(disc.locator('.badge', { hasText: 'tool error' })).toHaveCount(1);
   await expect(disc).toContainText('Made-up provider words: the sign-in has expired. Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.');
-  await expect(disc).toContainText('Tools: list_boxes, find_threads, send_one (changes data, not used by the device yet).');
+  await expect(disc).toContainText('Read-only tools: list_boxes, find_threads. 1 more changes data and is not used by the device yet.');
   await expect(disc).toContainText('None of its read-only tools works without input, so its accounts cannot be checked here.');
-  // A Check button for each account of a checkable connector (mail 1, calendar 2), none for the notes.
-  await expect(disc.locator('button', { hasText: 'Check' })).toHaveCount(3);
+  // A Check button for each account of a checkable connector (mail 1, calendar 2, tasks 1), none for the notes.
+  await expect(disc.locator('button', { hasText: 'Check' })).toHaveCount(4);
   await shot(page, testInfo, 'accounts');
   let sent = '';
   await page.route('**/api/connectors/account', (r) => { sent = r.request().postData(); r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"queued":true}' }); });
@@ -125,5 +131,5 @@ test('Models: the Mistral key names its organization and workspace', async ({ pa
 test('Virtual Nimbus: the same switch and words, "this Virtual Nimbus" for the tools', async ({ page }) => {
   await setup(page, payload(false), true);
   await expect(page.locator('#connshare')).toContainText(SWITCH);
-  await expect(page.locator('#conndisc')).toContainText('send_one (changes data, not used by this Virtual Nimbus yet)');
+  await expect(page.locator('#conndisc')).toContainText('1 more changes data and is not used by this Virtual Nimbus yet.');
 });
