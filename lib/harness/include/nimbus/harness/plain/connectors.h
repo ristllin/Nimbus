@@ -172,7 +172,7 @@ class ConnectorTools {
   void answered(bool isError, const std::string& shown, size_t leftOut, const std::string& conn, const std::string& cred,
                 ToolOutput& out);
   Sent exchange(const ConnectorRequest& q, const std::function<void(const char*, size_t)>& onBody);
-  void note(const Sent& s, const std::string& line);
+  void log(const Sent& s, const std::string& line);
   void setAccount(const std::string& conn, const std::string& cred, nimbus::orch::AccountState st,
                   const std::string& providerText);
   void failed(const Sent& s, const std::string& errBody, const std::string& conn, const std::string& cred,

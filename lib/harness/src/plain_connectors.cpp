@@ -952,7 +952,7 @@ ConnectorTools::Sent ConnectorTools::exchange(const ConnectorRequest& q,
   return s;
 }
 
-void ConnectorTools::note(const Sent& s, const std::string& line) {
+void ConnectorTools::log(const Sent& s, const std::string& line) {
   if (d_.noteHeaders && !s.rate.empty()) d_.noteHeaders(s.rate);
   if (d_.log) d_.log(line + " -> " + std::to_string(s.status));   // statuses and counts only, never content
 }
@@ -981,7 +981,7 @@ void ConnectorTools::listTools(const ToolCall& call, ToolOutput& out) {
   JsonStream js(rd);
   const Sent s = exchange({"GET", "/v1/connectors/" + orch::pathSegment(c->name) + "/tools", std::string()},
                           [&js](const char* p, size_t n) { js.feed(p, n); });
-  note(s, "connector_tools " + safeName(c->name));
+  log(s, "connector_tools " + safeName(c->name));
   if (!whole(s.status, s.whole, js) || !rd.sawArray) return refuse(out, failureLine(s.status, s.timedOut));
   const std::string conn = c->name;
   const std::vector<orch::ConnectorToolMark> marks = marksOf(rd);
@@ -1085,7 +1085,7 @@ void ConnectorTools::callTool(const ToolCall& call, const TurnCtx& turn, ToolOut
   last_.status = s.status;
   last_.rateHeaders = s.rate;
   last_.peakHeld = std::max(rd.peak, errBody.size());
-  note(s, "connector_call " + safeName(conn) + "/" + safeName(toolName) + ", " + std::to_string(rd.items) + " items");
+  log(s, "connector_call " + safeName(conn) + "/" + safeName(toolName) + ", " + std::to_string(rd.items) + " items");
   if (!(whole(s.status, s.whole, js) && rd.sawContent)) {
     failed(s, errBody, conn, cred, out);
     last_.text = out.text;
