@@ -569,6 +569,7 @@ class TurnRun {
     t_.firstQ = own;
     if (st.ok()) makeRoom();
     t_.firstQ = own ? own : c_.nextQ;
+    if (own) resumedConnectors();   // lane E2-C2 (ruling 158 A3)
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
     channelNote(in);         // E2-Z13: the channel's form, after the cache point, when it changed
@@ -651,6 +652,17 @@ class TurnRun {
     for (size_t i = 0; i < d_.arena->count(); ++i)
       if (d_.arena->header(i, e).ok() && e.turn == turn) return e.q;
     return c_.nextQ;
+  }
+
+  // Lane E2-C2 (ruling 158 A3): a resumed turn holds the connector answers its cut run stored: the fail-over
+  // guard knows them again from the stored results' provider marks.
+  void resumedConnectors() {
+    tx::Item& it = t_.read;
+    for (size_t i = 0; i < d_.arena->count(); ++i) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn || e.kind != tx::ItemKind::Result) continue;
+      if (d_.arena->get(i, it).ok()) noteConnector(it.cp);
+    }
   }
 
   // An outside item stored since the last closed turn (a routine's reply after outside content,
@@ -2420,6 +2432,7 @@ class TurnRun {
     r.n = call.name;
     r.ok = !out.isError;
     r.cls = out.outside ? tx::ResultClass::Outside : tx::ResultClass::Receipt;
+    r.cp = out.connector;   // lane E2-C2: a connector's answer keeps its provider (ruling 158 A1)
     bool stored = true;
     Status st = capture(r, out.text, &call, &stored);
     if (!st.ok()) return st;

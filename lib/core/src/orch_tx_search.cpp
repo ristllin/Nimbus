@@ -651,6 +651,7 @@ struct Scan {
     hit.hasTz = it.kind == ItemKind::User;
     if (hit.hasTz) hit.tzMinutes = it.tzMinutes;
     if (it.kind == ItemKind::Result) hit.tool = it.n;
+    if (it.kind == ItemKind::Result) hit.cp = it.cp;   // lane E2-C2: shown only where its provider may get it
     hit.outside = outsideItem();
     return hit;
   }

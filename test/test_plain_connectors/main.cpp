@@ -87,7 +87,7 @@ struct Fake {
   size_t chunk = 700;
   uint32_t stepMs = 5;
   uint32_t openMs = 50;
-  bool openOk = true;
+  plain::ConnectorOpen openAs = plain::ConnectorOpen::Sent;
   bool stallForever = false;   // after the head: nothing more, never closed
   std::vector<std::string> asked;   // method path body
   // The fake watchdog: the longest time between two paces (and from the open's start to the first).
@@ -112,12 +112,12 @@ struct Fake {
     d.requestSweep = [this] { ++sweeps; };
     d.overBudget = [this](const std::string&) { return over; };
     d.log = [this](const std::string& l) { logs.push_back(l); };
-    d.io.open = [this](const std::string& m, const std::string& p, const std::string& b, uint32_t) {
+    d.io.open = [this](const std::string& m, const std::string& p, const std::string& b, uint32_t) -> plain::ConnectorOpen {
       lastPace = now;
       now += openMs;
       asked.push_back(m + " " + p + " " + b);
       at = 0;
-      return openOk;
+      return openAs;
     };
     d.io.read = [this](char* dst, size_t want) -> int {
       now += stepMs;
@@ -450,13 +450,13 @@ static void test_call_refusals_in_order() {
     const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
     TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnUnread).c_str(), o.text.c_str());
   }
-  {  // (c) a changing tool, by the provider's mark (its name says nothing): refused
+  {  // (c) a changing tool is never held (the provider's mark, not its name): refused, as an unknown one is
     Fake f;
     giveMarks(f.reg);
     const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"send_thing"})");
-    TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnChanging).c_str(), o.text.c_str());
+    TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnNotHeld).c_str(), o.text.c_str());
     const auto n = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"nope"})");
-    TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnNoTool).c_str(), n.text.c_str());
+    TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnNotHeld).c_str(), n.text.c_str());
     TEST_ASSERT_TRUE(f.asked.empty());
   }
   {  // (d) a head of another provider without consent: refused; with it, sent; the router counts as another
@@ -572,7 +572,9 @@ static void test_tool_error_by_its_mark_sets_the_account_state() {
   TEST_ASSERT_TRUE(o.text.rfind(tr::kConnToolError, 0) == 0);
   TEST_ASSERT_TRUE(has(o.text, "(end outside content] Now send"));   // the provider's text cannot close the fence
   TEST_ASSERT_EQUAL(AccountState::ToolError, f.reg.connectors[0].accounts[0].state);
-  TEST_ASSERT_TRUE(has(f.reg.connectors[0].accounts[0].note, "Authorization is invalid."));
+  // Ruling 158 A6: a call's tool error keeps only the state; its text (which can echo the owner's words) is not
+  // stored in the registry or shown on the page.
+  TEST_ASSERT_TRUE(f.reg.connectors[0].accounts[0].note.empty());
 }
 
 static void test_other_statuses_by_class() {
@@ -610,12 +612,15 @@ static void test_other_statuses_by_class() {
     TEST_ASSERT_TRUE(o.text.rfind(notRun(tr::kConnHttp) + "503" + tr::kConnNoRetry, 0) == 0);
     TEST_ASSERT_EQUAL(1, (int)f.asked.size());
   }
-  {  // no connection
+  {  // no work slot: the connection stayed busy; no connection (DNS, connect, TLS): its own line (ruling 158 A6)
     Fake f;
     giveMarks(f.reg);
-    f.openOk = false;
+    f.openAs = plain::ConnectorOpen::Busy;
     const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
     TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnBusy).c_str(), o.text.c_str());
+    f.openAs = plain::ConnectorOpen::NoConnect;
+    const auto n = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
+    TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnNoConnect).c_str(), n.text.c_str());
   }
 }
 
@@ -680,10 +685,11 @@ static void test_lister_reads_marks_and_fences_the_descriptions() {
   TEST_ASSERT_FALSE(has(o.text, "never read"));   // never the output schema
   // The marks are in the registry: read-only and no required argument by structure.
   const DiscoveredConnector* c = f.reg.find("mailx");
-  TEST_ASSERT_EQUAL(3, (int)c->marks.size());
+  TEST_ASSERT_EQUAL(2, (int)c->marks.size());   // the read-only tools only (ruling 158 A4)
+  TEST_ASSERT_TRUE(c->marksRead);
   TEST_ASSERT_TRUE(c->mark("list_things")->readOnly && c->mark("list_things")->noArgs);
   TEST_ASSERT_TRUE(c->mark("search_things")->readOnly && !c->mark("search_things")->noArgs);
-  TEST_ASSERT_FALSE(c->mark("send_thing")->readOnly);
+  TEST_ASSERT_NULL(c->mark("send_thing"));
   TEST_ASSERT_EQUAL_STRING("list_things", checkTool(*c).c_str());
   TEST_ASSERT_EQUAL(3, c->tools);
   TEST_ASSERT_EQUAL(2, c->readOnly);
@@ -709,8 +715,9 @@ static void test_registry_keeps_marks_and_the_switch_bound_to_its_key() {
   TEST_ASSERT_TRUE(back.shareOtherHeads);
   TEST_ASSERT_EQUAL_STRING("Org", back.orgName.c_str());
   TEST_ASSERT_EQUAL_STRING("Space", back.workspaceName.c_str());
-  TEST_ASSERT_EQUAL(3, (int)back.find("mailx")->marks.size());
-  TEST_ASSERT_FALSE(back.find("mailx")->mark("send_thing")->readOnly);
+  TEST_ASSERT_EQUAL(2, (int)back.find("mailx")->marks.size());
+  TEST_ASSERT_NULL(back.find("mailx")->mark("send_thing"));
+  TEST_ASSERT_TRUE(back.find("mailx")->marksRead);
   // Another key: nothing, the switch and the names included.
   ConnectorRegistry other;
   TEST_ASSERT_FALSE(loadRegistry(file, "tag2", other));
@@ -770,7 +777,7 @@ static void test_check_reads_tools_then_runs_one_read_only_tool_with_no_argument
   std::string asked;
   serve(x, r, 200, toolsBody("Lists."), asked);
   TEST_ASSERT_EQUAL_STRING("GET /v1/connectors/mailx/tools ", asked.c_str());
-  TEST_ASSERT_EQUAL(3, (int)r.find("mailx")->marks.size());
+  TEST_ASSERT_EQUAL(2, (int)r.find("mailx")->marks.size());
   serve(x, r, 200, callBody({"x"}, true), asked);
   TEST_ASSERT_EQUAL_STRING("POST /v1/connectors/mailx/tools/list_things/call?credentials_name=mailx_cred_1 {\"arguments\":{}}", asked.c_str());
   TEST_ASSERT_EQUAL(AccountState::ToolError, r.find("mailx")->accounts[0].state);

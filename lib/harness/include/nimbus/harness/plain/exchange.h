@@ -255,6 +255,10 @@ ExchangeErr classifyAnswer(int status, const std::string& body, bool routed);
 // logs), a compatible dialect "custom" (what a custom endpoint is configured as). Empty when the turn
 // names no host and the endpoint none: nothing to size. The budget and the exchange's caps read it.
 std::string headSlugOf(const TurnCtx& turn, const HeadEndpoint& head, bool* byDialect = nullptr);
+// Lane E2-C2 (ruling 158 A2): the provider a turn's request reaches, by its host only: TurnCtx::host when it is
+// a slug ("custom", "cumulo" as configured), else a known API host's provider, else "" (an unknown host is no
+// known provider). Never the dialect: a custom endpoint or the router is never Mistral, whatever it speaks.
+std::string providerOfHost(const TurnCtx& turn);
 // The provider an owner's line names: headSlugOf, but "custom" where only the dialect named it (a
 // proxy is not the provider).
 std::string providerSlugOf(const TurnCtx& turn, const HeadEndpoint& head);

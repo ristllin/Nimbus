@@ -211,6 +211,10 @@ struct Item {
                                    // lives (b/<turn>.txb + offset)
   uint32_t bytes = 0;              // r: payload size
   uint32_t lines = 0;              // r: payload lines
+  // r (lane E2-C2, ruling 158 A1): the provider whose connector answered ("mistral"); "" for every other result,
+  // and for every result stored before it. view and search show such a result only where connector_call itself
+  // would be allowed on the turn that asks.
+  std::string cp;
   std::string st;                  // r: the stub text, computed once at capture (<= 400 B); c: the
                                    // arguments with each long string as its stub (tx::shownArgs)
 

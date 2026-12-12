@@ -585,6 +585,12 @@ std::string headSlugOf(const TurnCtx& turn, const HeadEndpoint& head, bool* byDi
   return slug;
 }
 
+std::string providerOfHost(const TurnCtx& turn) {
+  for (const char* s : kSlugs)
+    if (turn.host == s) return s;
+  return knownHostSlug(turn.host);
+}
+
 std::string providerSlugOf(const TurnCtx& turn, const HeadEndpoint& head) {
   bool byDialect = false;
   const std::string s = headSlugOf(turn, head, &byDialect);

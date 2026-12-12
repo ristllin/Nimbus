@@ -94,7 +94,7 @@ void closeWith(std::string& out, char c) {
 const char* const kPhaseWords[3] = {"idle", "list", "accounts"};
 const char* scopeWord(char s) { return s == 'w' ? "workspace" : s == 'o' ? "organization" : "user"; }
 
-std::string accountJson(const DiscoveredAccount& a) {
+std::string accountJson(const DiscoveredAccount& a, bool forFile) {
   std::string j = "{";
   jsonStr(j, "cred", a.cred);
   jsonStr(j, "title", a.title);
@@ -103,11 +103,12 @@ std::string accountJson(const DiscoveredAccount& a) {
   jsonStr(j, "state", accountStateWords(a.state));
   jsonStr(j, "handle", a.handle);
   jsonStr(j, "note", a.note);
+  if (!forFile && a.checking) jsonBool(j, "checking", true);   // lane E2-C2: served while a Check is queued
   closeWith(j, '}');
   return j;
 }
 
-std::string connectorJson(const DiscoveredConnector& c) {
+std::string connectorJson(const DiscoveredConnector& c, bool forFile) {
   std::string j = "{";
   jsonStr(j, "name", c.name);
   jsonStr(j, "id", c.id);
@@ -120,12 +121,14 @@ std::string connectorJson(const DiscoveredConnector& c) {
   jsonNum(j, "tools", c.tools);
   jsonNum(j, "readOnly", c.readOnly);
   j += "\"accounts\":[";
-  for (const auto& a : c.accounts) j += accountJson(a) + ",";
+  for (const auto& a : c.accounts) j += accountJson(a, forFile) + ",";
   closeWith(j, ']');
   // Lane E2-C2: the tools' marks (name, read-only, takes no required argument) and the stale mark.
-  if (!c.marks.empty() || c.marksCut || c.stale) {
+  if (c.marksRead || !c.marks.empty() || c.marksCut || c.stale) {
     j += ",";
     jsonBool(j, "marksCut", c.marksCut);
+    jsonBool(j, "marksRead", c.marksRead);
+    jsonBool(j, "marksFull", c.marksFull);
     jsonBool(j, "stale", c.stale);
     j += "\"marks\":[";
     for (const auto& m : c.marks) {
@@ -165,7 +168,7 @@ std::string registryJson(const ConnectorRegistry& r, bool forFile) {
   jsonStr(j, "workspace", r.workspaceName);
   j += "\"connectors\":[";
   for (const auto& c : r.connectors) {
-    std::string one = connectorJson(c);
+    std::string one = connectorJson(c, forFile);
     if (j.size() + one.size() + 4 > kRegistryMaxBytes) break;   // bounded: the rest is left out
     j += one + ",";
   }
@@ -239,10 +242,12 @@ struct FileReader : JsonScan::Sink {
     else if (k == "tools") cur.tools = (int)std::strtol(v.c_str(), nullptr, 10);
     else if (k == "readOnly") cur.readOnly = (int)std::strtol(v.c_str(), nullptr, 10);
     else if (k == "marksCut") cur.marksCut = !isStr && v == "true";
+    else if (k == "marksRead") cur.marksRead = !isStr && v == "true";
+    else if (k == "marksFull") cur.marksFull = !isStr && v == "true";
     else if (k == "stale") cur.stale = !isStr && v == "true";
   }
   void onMark(const std::string& k, const std::string& v, bool isStr) {
-    if (k == "name" && isStr) mk.name = regClip(v, kRegMaxToolName);
+    if (k == "name" && isStr) mk.name = v.size() <= kRegMaxToolName ? v : std::string();   // whole or not at all
     else if (k == "ro") mk.readOnly = !isStr && v == "true";
     else if (k == "noArgs") mk.noArgs = !isStr && v == "true";
   }
@@ -271,7 +276,7 @@ struct FileReader : JsonScan::Sink {
       }
       acct = DiscoveredAccount();
     } else if (d == 5 && sc.keyAt(3, "marks")) {
-      if (!mk.name.empty() && cur.marks.size() < kRegMaxToolsPerConnector && marks < kRegMaxToolMarks) {
+      if (!mk.name.empty() && mk.readOnly && cur.marks.size() < kRegMaxToolsPerConnector && marks < kRegMaxToolMarks) {
         cur.marks.push_back(mk);
         ++marks;
       }
@@ -303,7 +308,7 @@ void JsonScan::reset() {
   stack_.clear();
   overDepth_ = 0;
   st_ = St::Value;
-  strIsKey_ = clipped_ = failed_ = done_ = false;
+  strIsKey_ = clipped_ = failed_ = done_ = streaming_ = false;
   buf_.clear();
   uni_ = 0;
   uniLeft_ = 0;
@@ -333,6 +338,11 @@ void JsonScan::appendCode(uint32_t cp) {
     b[n++] = (char)(0x80 | (cp & 0x3F));
   }
   const size_t cap = strIsKey_ ? kMaxKey : kMaxStr;
+  if (streaming_) {
+    buf_.append(b, n);
+    if (buf_.size() >= kPart) flushPart();
+    return;
+  }
   if (buf_.size() + n > cap) {
     clipped_ = true;
     return;
@@ -377,6 +387,8 @@ void JsonScan::endScalar(bool isString) {
     st_ = St::Value;
     return;
   }
+  if (streaming_) flushPart();   // lane E2-C2: the last piece, then an empty value
+  streaming_ = false;
   if (stack_.empty()) {   // a bare scalar root
     sink_.onValue(*this, std::string(), buf_, isString, clipped_);
     done_ = true;
@@ -420,11 +432,21 @@ char escaped(char c) {
 }
 }  // namespace
 
+// Lane E2-C2: a streamed string's decoded bytes so far go to the sink.
+void JsonScan::flushPart() {
+  if (buf_.empty()) return;
+  sink_.onPart(*this, stack_.back().array ? std::string() : stack_.back().member, buf_.data(), buf_.size());
+  buf_.clear();
+}
+
 void JsonScan::putString(char c) {
   if (c == '"') {
     endScalar(true);
   } else if (c == '\\') {
     st_ = St::Esc;
+  } else if (streaming_) {
+    buf_ += c;
+    if (buf_.size() >= kPart) flushPart();
   } else if (buf_.size() < (strIsKey_ ? kMaxKey : kMaxStr)) {
     buf_ += c;
   } else {
@@ -477,6 +499,9 @@ void JsonScan::beginString() {
   strIsKey_ = overDepth_ == 0 && !stack_.empty() && !stack_.back().array && stack_.back().expectKey;
   buf_.clear();
   clipped_ = false;
+  streaming_ = !strIsKey_ && overDepth_ == 0 && !stack_.empty() &&
+               (stack_.back().array || stack_.back().haveMember) &&
+               sink_.streams(*this, stack_.back().array ? std::string() : stack_.back().member);
 }
 
 void JsonScan::beginLiteral(char c) {
@@ -844,6 +869,8 @@ DiscoveryJob::Step DiscoveryJob::finishList(uint64_t nowEpoch) {
       c.readOnly = old->readOnly;
       c.marks = old->marks;   // lane E2-C2: a connector's tools stay known across sweeps
       c.marksCut = old->marksCut;
+      c.marksRead = old->marksRead;
+      c.marksFull = old->marksFull;
     }
     c.checked = false;
   }

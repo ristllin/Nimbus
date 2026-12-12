@@ -1169,6 +1169,7 @@ class NimbusdRig {
   bool requestConnectorCheck(const std::string& connector, const std::string& cred) {   // engine thread
     loadRegistryOnce();
     if (!extras_.askCheck(connReg_, connector, cred)) return false;
+    publishRegistry();   // the page reads the account's checking flag
     if (!chainLive_) {
       chainLive_ = true;
       (void)discoveryStep();
@@ -4098,6 +4099,7 @@ class NimbusdRig {
     if (!fsutil::readFile(registryPath(), text)) return;
     const std::string key = cfg_.providerKey("mistral");
     if (!key.empty() && nimbus::orch::loadRegistry(text, nimbus::orch::mistralKeyTag(key), connReg_)) {
+      if (connReg_.refreshed) connFinished_ = connReg_;   // ruling 158 A6: a cut refresh: the last finished one serves
       job_.resume();
       publishRegistry();
     } else {

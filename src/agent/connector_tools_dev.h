@@ -12,8 +12,10 @@
 // binding's turnTool runs before any registry dispatch). Each request takes the one TLS work slot for its length
 // only: the head's own request has finished and closed its connection before a tool runs (every provider
 // exchange is Connection: close and gives the slot back when it ends), so the call never opens a second session.
-// The deadline is 20 s in all, the slot wait and the TLS handshake included (handshake at most 3 s, each socket
-// wait at most 3 s, the read loop checks the clock), with a one-tick yield after the request and at every chunk
+// The deadline is 20 s in all, the slot wait (at most 5 s) and the connection included (the head's own transport's
+// bounds: a 12 s handshake; the turn task is not watched by the task watchdog, as for the head's own request);
+// each socket wait while reading is at most 3 s and the read loop checks the clock, with E2-Z72's one-tick pace
+// after the request and at every chunk
 // (the E2-Z72 rule).
 namespace agent::connectortools {
 

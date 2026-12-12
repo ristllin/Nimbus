@@ -116,6 +116,12 @@ void loadOnce() {
   }
   if (nimbus::orch::loadRegistry(text, keyTag(), st().reg)) {
     s_lastHash = std::hash<std::string>{}(text);
+    if (st().reg.refreshed) {   // ruling 158 A6: a refresh a restart cut short: the last finished one serves on
+      nimbus::orch::ConnectorRegistry* fin = new nimbus::orch::ConnectorRegistry(st().reg);
+      ViewLock lk;
+      delete s_finished;
+      s_finished = fin;
+    }
     st().job.resume();   // a sweep a restart cut short goes on where it stood
     alogf("discovery: registry restored (%u connectors, %u accounts)", (unsigned)st().reg.connectors.size(),
           (unsigned)st().reg.accountCount());
@@ -212,6 +218,7 @@ bool requestCheck(const std::string& connector, const std::string& cred) {
   {
     RegLock rl;
     queued = s_st && st().extras.askCheck(st().reg, connector, cred);
+    if (queued) publish();   // the page reads the account's checking flag (no file is touched)
   }
   if (queued) s_wantPass = true;
   return queued;

@@ -3791,27 +3791,28 @@ function connB(t,c){return '<span class="badge '+(c||'ext')+'">'+connEsc(t)+'</s
 // Lane E2-C2: the Check button (one read-only tool that needs no input; never by itself), what a tool error asks
 // for, each connector's tools with the ones that change data marked, and the owner's switch for answers going to
 // a model on another provider.
-var CONN_CK={};
-function connCanCheck(c){const m=c.marks||[];return !m.length||m.some(t=>t.ro&&t.noArgs);}
+function connCanCheck(c){return !c.marksRead||(c.marks||[]).some(t=>t.noArgs);}
 function connAcct(a,c){
-  const k=c.name+'/'+a.cred,busy=CONN_CK[k]&&Date.now()-CONN_CK[k]<20000;
+  const busy=!!a.checking;   // the device says its Check is queued or running
   return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>'+(a.handle?'<span class=hint>'+connEsc(a.handle)+'</span>':'')
     +connB(a.scope)+(a.default?connB('default'):'')+connB(busy?'checking':a.state,a.state==='answers'&&!busy?' ':'un')
     +(connCanCheck(c)?'<button type=button class=small data-c="'+connEsc(c.name)+'" data-a="'+connEsc(a.cred)+'" onclick="connCheck(this)"'+(busy?' disabled':'')+'>Check</button>':'')+'</div>'
     +(a.state==='tool error'?'<div class=hint style="margin-left:12px">'+(a.note?connEsc(a.note)+' ':'')+'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.</div>':'');
 }
-function connTools(c){const m=c.marks||[];
-  if(!m.length)return '';
-  const dev=HOSTED?'this Virtual Nimbus':'the device';
-  return '<div class=hint style="margin:2px 0 2px 12px">Tools: '+m.map(t=>connEsc(t.name)+(t.ro?'':' (changes data, not used by '+dev+' yet)')).join(', ')+(c.marksCut?', and more not shown':'')+'.'
-    +(connCanCheck(c)?'':' None of its read-only tools works without input, so its accounts cannot be checked here.')+'</div>';
+function connTools(c){
+  if(!c.marksRead)return '';
+  const m=c.marks||[],dev=HOSTED?'this Virtual Nimbus':'the device',chg=Math.max(0,(c.tools|0)-(c.readOnly|0));
+  const why=connCanCheck(c)?'':(c.marksFull?' '+(HOSTED?'This Virtual Nimbus':'The device')+' keeps no more tool lists, so its accounts cannot be checked here.':' None of its read-only tools works without input, so its accounts cannot be checked here.');
+  return '<div class=hint style="margin:2px 0 2px 12px">'+(m.length?'Read-only tools: '+m.map(t=>connEsc(t.name)).join(', ')+(c.marksCut?', and more not kept':'')+'.':'No read-only tools kept.')
+    +(chg?' '+chg+' more change data and are not used by '+dev+' yet.':'')+why+'</div>';
 }
 function connShareBox(x,keyed,d){
   const el=$('connshare');if(!el)return;
   if(!keyed.mistral||!x){el.innerHTML='';return;}
   const now=d.headNow||'',lbl=PROVLBL[now]||now||'not set';
   el.innerHTML='<label class=pr style="text-transform:none;letter-spacing:normal;font-weight:400"><input type=checkbox id=connShareBox'+(x.share?' checked':'')+' onchange="connShare(this.checked)"> <span>Let answers from Mistral connectors go to the assistant\'s model when it runs on another provider</span></label>'
-    +'<p class=hint>The assistant\'s model runs on '+connEsc(lbl)+' now. '+(now==='mistral'?'Mistral connectors need no switch while it does.':(x.share?'Answers from Mistral connectors go to it.':'It cannot read through Mistral connectors while this is off.'))+'</p>';
+    +'<p class=hint>The assistant\'s model runs on '+connEsc(lbl)+' now. '+(now==='mistral'?'Mistral connectors need no switch while it does.':(x.share?'Answers from Mistral connectors go to it.':'It cannot read through Mistral connectors while this is off.'))+'</p>'
+    +'<p class=hint>What the assistant writes about these answers stays in the conversation, and any model it runs on later reads it.</p>';
 }
 function connShare(on){
   fetch('/api/connectors/share',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({on:on?'1':'0'}).toString()})
@@ -3820,7 +3821,7 @@ function connShare(on){
 function connCheck(b){
   const c=b.dataset.c,a=b.dataset.a;
   fetch('/api/connectors/account',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({connector:c,cred:a}).toString()})
-    .then(r=>{if(!r.ok)throw 0;CONN_CK[c+'/'+a]=Date.now();toast('Checking account');b.disabled=true;window._connPolls=0;setTimeout(loadConnectors,3000);}).catch(failToast);
+    .then(r=>{if(!r.ok)throw 0;toast('Checking account');b.disabled=true;window._connPolls=0;setTimeout(loadConnectors,1500);}).catch(failToast);
 }
 function connDisc(d){
   const el=$('conndisc'),sec=$('conndiscsec');if(!el)return;

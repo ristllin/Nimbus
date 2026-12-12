@@ -29,11 +29,18 @@ bool setToolMarks(ConnectorRegistry& r, const std::string& connector, const std:
   if (!c) return false;
   const size_t others = r.markCount() - c->marks.size();
   const size_t room = others >= kRegMaxToolMarks ? 0 : kRegMaxToolMarks - others;
-  const size_t keep = marks.size() < kRegMaxToolsPerConnector ? marks.size() : kRegMaxToolsPerConnector;
-  const size_t n = keep < room ? keep : room;
-  c->marks.assign(marks.begin(), marks.begin() + (long)n);
-  for (auto& m : c->marks) m.name = regClip(m.name, kRegMaxToolName);
-  c->marksCut = n < listed;
+  const size_t bound = room < kRegMaxToolsPerConnector ? room : kRegMaxToolsPerConnector;
+  c->marks.clear();
+  size_t eligible = 0;
+  for (const auto& m : marks) {
+    if (!m.readOnly) continue;   // a changing tool is never kept: it can never run
+    ++eligible;
+    const bool whole = !m.name.empty() && m.name.size() <= kRegMaxToolName;   // whole or not at all
+    if (whole && c->marks.size() < bound) c->marks.push_back(m);
+  }
+  c->marksCut = c->marks.size() < eligible;
+  c->marksFull = room < eligible && c->marks.size() == room;
+  c->marksRead = true;
   c->tools = (int)listed;
   c->readOnly = readOnlyListed;
   return true;

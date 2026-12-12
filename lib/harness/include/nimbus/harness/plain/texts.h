@@ -621,12 +621,14 @@ inline constexpr char kConnOtherKey[] = "another key's; searching again";
 inline constexpr char kConnPick[] = "account is one of: ";
 inline constexpr char kConnUnread[] = "tools unread; connector_tools reads them";
 inline constexpr char kConnNoTool[] = "no such tool";
-inline constexpr char kConnChanging[] = "changes data; only tools marked read-only run";
+inline constexpr char kConnNotHeld[] = "not a read-only tool the device holds for this connector; connector_tools lists them";
+inline constexpr char kConnFull[] = "the device's store of read-only tools is full; it holds none for this one";
 inline constexpr char kConnConsent[] =
     "another provider's model would get it; needs the owner's switch (Assistant > Connectors)";
 inline constexpr char kConnArgs[] = "arguments: one JSON object under 4096 B";
 inline constexpr char kConnLimitMonth[] = "monthly limit reached";
 inline constexpr char kConnBusy[] = "connection busy";
+inline constexpr char kConnNoConnect[] = "could not connect to Mistral, not retried";
 inline constexpr char kConnHttp[] = "Mistral HTTP ";
 inline constexpr char kConnKeyKept[] = "; key not marked refused";
 inline constexpr char kConnStale[] = "; marked stale";
@@ -640,6 +642,8 @@ inline constexpr char kConnHidden[] = "[not shown: ";
 inline constexpr char kConnAccounts[] = "accounts (label = name): ";
 inline constexpr char kConnTools[] = "tools (ro: runs; changes: not run):";
 inline constexpr char kConnMoreTools[] = " more not kept";
+// Lane E2-C2 (ruling 158 A1; PC-0582): search's count of hits from connector answers it left out, then kConnConsent.
+inline constexpr char kSrcConnHeld[] = " hits from connector answers left out: ";
 inline constexpr char kConnRo[] = " ro";
 inline constexpr char kConnChanges[] = " changes";
 // E2-BFIX4 (PC-0285): an unknown key's answer, "not applied: unsupported; action keys: " and the action

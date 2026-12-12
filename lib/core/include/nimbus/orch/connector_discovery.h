@@ -32,6 +32,7 @@ class JsonScan {
   static constexpr int kMaxDepth = 10;
   static constexpr size_t kMaxStr = 512;
   static constexpr size_t kMaxKey = 40;
+  static constexpr size_t kPart = 256;   // a streamed string's piece (lane E2-C2)
   struct Frame {
     bool array = false;
     bool expectKey = false;   // an object's next string is a member key
@@ -47,6 +48,20 @@ class JsonScan {
                          bool clipped) = 0;
     // A container about to close; frame(depth()-1) is the one closing.
     virtual void onClose(const JsonScan& s) = 0;
+    // Lane E2-C2: a string value the sink wants in parts (an answer's long text, a payload it only counts):
+    // true here and its decoded bytes come to onPart in pieces of at most kPart, never held whole and never
+    // clipped; onValue then follows with an empty text.
+    virtual bool streams(const JsonScan& s, const std::string& key) {
+      (void)s;
+      (void)key;
+      return false;
+    }
+    virtual void onPart(const JsonScan& s, const std::string& key, const char* p, size_t n) {
+      (void)s;
+      (void)key;
+      (void)p;
+      (void)n;
+    }
 
    protected:
     ~Sink() = default;
@@ -76,7 +91,9 @@ class JsonScan {
   void endContainer(bool array);
   void endScalar(bool isString);
   void appendCode(uint32_t cp);
+  void flushPart();
   Sink& sink_;
+  bool streaming_ = false;   // the string being read goes to onPart (lane E2-C2)
   std::vector<Frame> stack_;
   St st_ = St::Value;
   bool strIsKey_ = false;

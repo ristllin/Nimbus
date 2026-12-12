@@ -14,6 +14,7 @@
 #include "engine_api.h"                       // utcOffsetAt
 #include "files_subsystem.h"                  // files::searchText, readsOthersFile (lane E2-P-MEM)
 #include "memory_subsystem.h"                 // memory::Lock, memory::episodic, haveSd, dataFs
+#include "connector_tools_dev.h"   // lane E2-C2: share (the owner's switch)
 #include "nimbus/harness/plain/history.h"
 #include "nimbus/harness/plain/texts.h"   // kMemBadArgs (G38)
 #include "nimbus/harness/plain/rails.h"       // readsOutsidePath
@@ -143,6 +144,9 @@ agent::plain::HistoryTools& tools() {
       return notesdev::notebook().unpinned(who, out);
     };
     d.tzAt = [](uint64_t t) { return (int16_t)orchestrator::utcOffsetAt((uint32_t)t); };
+    d.connectorShown = [](const std::string& p, const agent::plain::TurnCtx& t) {   // E2-C2 (ruling 158 A1)
+      return agent::plain::connectorAnswerShown(p, t, agent::connectortools::share);
+    };
     d.nowMs = [] { return (uint32_t)millis(); };
     // Lane E2-Z72 (P-A): a search yields one tick at each chunk boundary and stops at 2.5 s with its cursor.
     d.pace = [] { vTaskDelay(1); };

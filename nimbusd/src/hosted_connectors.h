@@ -27,6 +27,9 @@ struct HostedConnectorParts {
   std::string host = "api.mistral.ai";
 };
 
+// The most bytes of one answer the daemon reads (the device streams any size; the owner's calendar answered 593 KB).
+constexpr size_t kHostedConnectorAnswerMax = 8u * 1024u * 1024u;
+
 inline uint32_t hostedSteadyMs() { return uint32_t(vclock::steadyMs()); }   // the daemon's one clock
 
 inline agent::plain::ConnectorToolDeps hostedConnectorDeps(const HostedConnectorParts& p) {
@@ -44,28 +47,36 @@ inline agent::plain::ConnectorToolDeps hostedConnectorDeps(const HostedConnector
   d.io.nowMs = hostedSteadyMs;
   d.io.idle = [] {};
   d.io.pace = nullptr;   // the engine thread is not watched by a task watchdog
-  d.io.open = [p, ans](const std::string& method, const std::string& path, const std::string& body, uint32_t deadline) {
+  d.io.open = [p, ans](const std::string& method, const std::string& path, const std::string& body,
+                       uint32_t deadline) -> agent::plain::ConnectorOpen {
     ans->raw.clear();
     ans->at = 0;
     const std::string key = p.key ? p.key() : std::string();
     const int32_t left = (int32_t)(deadline - hostedSteadyMs());
-    if (!p.http || key.empty() || left <= 0) return false;
+    if (!p.http || key.empty() || left <= 0) return agent::plain::ConnectorOpen::Busy;
     agent::HttpRequest req;
     req.method = method;
     req.host = p.host;
     req.path = path;
     req.body = body;
     req.timeoutMs = (uint32_t)left;
+    req.maxResponseBytes = kHostedConnectorAnswerMax;   // ruling 158 A6: an answer's bytes are bounded here too
+    agent::HeaderList errHeaders;                       // ... and an error's limit headers reach the reader
+    req.errHeaders = &errHeaders;
+    req.errHeaderPrefix = "";
     req.headers.push_back({"Authorization", "Bearer " + key});
     req.headers.push_back({"Accept", "application/json"});
     if (!body.empty()) req.headers.push_back({"Content-Type", "application/json"});
     agent::HttpResponse resp;
     std::string err;
-    if (!p.http->exec(req, resp, err) || resp.status == 0) return false;
+    if (!p.http->exec(req, resp, err) || resp.status == 0) return agent::plain::ConnectorOpen::NoConnect;
+    for (const auto& h : resp.headers) errHeaders.push_back(h);   // a transport that fills them (the tests' fake)
+    ans->raw.reserve(64 + resp.body.size());
     ans->raw = "HTTP/1.1 " + std::to_string(resp.status) + " X\r\n";
-    for (const auto& h : resp.headers) ans->raw += h.first + ": " + h.second + "\r\n";
-    ans->raw += "\r\n" + resp.body;
-    return true;
+    for (const auto& h : errHeaders) ans->raw += h.first + ": " + h.second + "\r\n";
+    ans->raw += "\r\n";
+    ans->raw.append(resp.body);
+    return agent::plain::ConnectorOpen::Sent;
   };
   d.io.read = [ans](char* dst, size_t want) -> int {
     if (ans->at >= ans->raw.size()) return -1;

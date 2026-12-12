@@ -407,6 +407,25 @@ std::string HistoryTools::answerText(const tx::SearchOutcome& o, const tx::Statu
   return text + restText(o, [this](uint64_t t) { return whenOf(t, tz(t)); });
 }
 
+// Lane E2-C2 (ruling 158 A1): a hit from a connector's answer stays in only where its provider may get it on this
+// turn; the rest are left out and counted. `connector`: the provider of a hit left in ("" none).
+size_t HistoryTools::connectorHits(const TurnCtx& turn, std::vector<tx::SearchHit>& hits, std::string& connector) const {
+  const size_t before = hits.size();
+  hits.erase(std::remove_if(hits.begin(), hits.end(),
+                            [&](const tx::SearchHit& h) {
+                              return !h.cp.empty() && !(d_.connectorShown && d_.connectorShown(h.cp, turn));
+                            }),
+             hits.end());
+  for (const tx::SearchHit& h : hits)
+    if (!h.cp.empty()) connector = h.cp;
+  return before - hits.size();
+}
+
+static std::string heldBackLine(size_t n) {
+  if (!n) return std::string();
+  return "\n[" + std::to_string(n) + texts::tool_results::kSrcConnHeld + texts::tool_results::kConnConsent + "]";
+}
+
 ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObjectConst a) {
   const std::string query = str(a, "query");
   if (tx::queryWords(query).empty()) return fail(R::kSearchNoWords);
@@ -423,7 +442,10 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   tx::SearchOutcome o;
   const tx::Status st = searchFrom(turn, chained, g, ask, o);
   card_ = o.card;
-  ToolOutput out = ok(answerText(o, st, turn.chatKey != turn.chatId));
+  std::string connector;
+  const size_t heldBack = connectorHits(turn, o.hits, connector);   // E2-C2 (ruling 158 A1)
+  ToolOutput out = ok(answerText(o, st, turn.chatKey != turn.chatId) + heldBackLine(heldBack));
+  out.connector = connector;
   out.isError = !st.ok() && o.hits.empty();
   // An excerpt of outside content is outside content.
   out.outside = std::any_of(o.hits.begin(), o.hits.end(), [](const tx::SearchHit& h) { return h.outside; });
@@ -637,6 +659,8 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
   std::string body;
   size_t total = 0;
   tx::TextPage pg{offset, limit};
+  if (st.ok() && !it.cp.empty() && !(d_.connectorShown && d_.connectorShown(it.cp, turn)))   // E2-C2 (ruling 158 A1)
+    return fail(std::string(texts::tool_results::kConnNot) + texts::tool_results::kConnConsent);
   if (st.ok()) showClosedSummary(it, cleared, pg);
   offset = pg.offset;
   if (st.ok()) st = tx::itemText(files, turn.chatKey, it, pg, body, total);
@@ -654,6 +678,7 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
                                std::to_string(total),
                            outside ? framed(shown) : shown, offset, total, body.size()));
   out.outside = outside;   // outside content keeps its class when it comes back
+  out.connector = it.cp;   // E2-C2: shown again, it holds the turn's fail-over as a fresh answer does
   logCall(turn, card_, out.text.size(), CallLog{kView, id, 1, offset + body.size() < total, "ok"});
   return out;
 }

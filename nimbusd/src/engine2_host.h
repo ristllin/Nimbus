@@ -1600,6 +1600,9 @@ class Engine2Host {
   plain::HistoryDeps historyDeps() {
     plain::HistoryDeps d;
     d.files = &txFiles_;
+    d.connectorShown = [this](const std::string& p, const plain::TurnCtx& t) {   // E2-C2 (ruling 158 A1)
+      return plain::connectorAnswerShown(p, t, o_.connectorShare);
+    };
     d.notes = [this](const nimbus::orch::Principal& who, std::vector<nimbus::orch::notes::Note>& out) {
       return notes_.unpinned(who, out);
     };

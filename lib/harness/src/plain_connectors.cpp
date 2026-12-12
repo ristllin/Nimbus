@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "nimbus/harness/jobs.h"   // fenceOutsideContent: the one outside-content fence
+#include "nimbus/harness/plain/exchange.h"   // providerOfHost (ruling 158 A2)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/rate_limit.h"   // the window of a 429, from its headers
 #include "nimbus/orch/connector_discovery.h"   // pathSegment
@@ -184,7 +185,12 @@ std::string connectorLine(const ConnectorFacts& f, bool toolsOffered, bool cards
   return out;
 }
 
-std::string turnHeadProvider(const TurnCtx& turn) { return turn.host; }
+std::string turnHeadProvider(const TurnCtx& turn) { return providerOfHost(turn); }
+
+bool connectorAnswerShown(const std::string& provider, const TurnCtx& turn,
+                          const std::function<bool(const std::string& provider)>& share) {
+  return turnHeadProvider(turn) == provider || (share && share(provider));
+}
 
 orch::ToolHandler connectorRegistryHandler() {
   return [](JsonObjectConst, const orch::Principal&) {
@@ -198,230 +204,19 @@ bool ConnectorTools::ownerTurn(const TurnCtx& turn) {
          orch::currentConnectorGrant() == orch::ConnectorGrant::Owner;
 }
 
-// ---- a streaming JSON reader for the provider's answers ------------------------------------------------
-// It walks JSON fed in arbitrary chunks and hands each string's bytes on as they arrive (a 280 KB text is never
-// held), each other scalar whole (short), and each container's close. The path is the chain of member keys.
+// ---- the provider's answers, read with the discovery job's streaming scanner (nimbus/orch JsonScan) -------
+// Each scalar arrives with its member key; a string the reader wants in parts (an answer's text, a payload it only
+// counts) arrives in pieces, never held whole. depth() is the number of open containers around the value.
 namespace {
 
-class JsonStream {
- public:
-  struct Frame {
-    bool array = false;
-    bool expectKey = false;
-    std::string key;      // the member key that named this container ("" in an array)
-    std::string member;   // an object's member being read
-  };
-  struct Sink {
-    virtual void onStrBegin(const JsonStream&) {}
-    virtual void onStrBytes(const JsonStream&, const char*, size_t) {}
-    virtual void onStrEnd(const JsonStream&) {}
-    virtual void onScalar(const JsonStream&, const std::string&) {}
-    virtual void onClose(const JsonStream&, const Frame&) {}
+using orch::JsonScan;
 
-   protected:
-    ~Sink() = default;
-  };
-  static constexpr size_t kMaxDepth = 16;
-  explicit JsonStream(Sink& s) : sink_(s) {}
-  void feed(const char* p, size_t n) {
-    for (size_t i = 0; i < n && !failed_; ++i) put(p[i]);
-    flush();
-  }
-  bool failed() const { return failed_; }
-  bool done() const { return done_; }
-  size_t depth() const { return stack_.size() + over_; }
-  // frame(i).key, "" past the stored frames.
-  const std::string& keyAt(size_t i) const { return i < stack_.size() ? stack_[i].key : empty_; }
-  bool arrayAt(size_t i) const { return i < stack_.size() && stack_[i].array; }
-  // The member key of the value being read ("" in an array or past the stored frames).
-  const std::string& member() const {
-    return (over_ || stack_.empty() || stack_.back().array) ? empty_ : stack_.back().member;
-  }
-
- private:
-  enum class St : uint8_t { Value, Str, Esc, Uni, Lit };
-  void flush() {
-    if (!chunk_.empty() && !isKey_) sink_.onStrBytes(*this, chunk_.data(), chunk_.size());
-    if (!isKey_) chunk_.clear();
-  }
-  void emit(const char* p, size_t n) {
-    if (isKey_) {
-      if (chunk_.size() + n <= 64) chunk_.append(p, n);
-      return;
-    }
-    chunk_.append(p, n);
-    if (chunk_.size() >= 256) flush();
-  }
-  void code(uint32_t cp) {
-    char b[4];
-    size_t n = 0;
-    if (cp < 0x80) b[n++] = (char)cp;
-    else if (cp < 0x800) {
-      b[n++] = (char)(0xC0 | (cp >> 6));
-      b[n++] = (char)(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-      b[n++] = (char)(0xE0 | (cp >> 12));
-      b[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-      b[n++] = (char)(0x80 | (cp & 0x3F));
-    } else {
-      b[n++] = (char)(0xF0 | (cp >> 18));
-      b[n++] = (char)(0x80 | ((cp >> 12) & 0x3F));
-      b[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-      b[n++] = (char)(0x80 | (cp & 0x3F));
-    }
-    emit(b, n);
-  }
-  void beginValue() {
-    if (done_) failed_ = true;
-  }
-  void endValue() {
-    if (stack_.empty() && !over_) done_ = true;
-    else if (!over_ && !stack_.back().array) stack_.back().expectKey = true;   // a member's value ended
-  }
-  void open(bool array) {
-    beginValue();
-    if (stack_.size() >= kMaxDepth || over_) {
-      ++over_;
-      return;
-    }
-    Frame f;
-    f.array = array;
-    f.expectKey = !array;
-    f.key = (!stack_.empty() && !stack_.back().array) ? stack_.back().member : std::string();
-    stack_.push_back(std::move(f));
-  }
-  void close(bool array) {
-    if (over_) {
-      --over_;
-      if (!over_) endValue();
-      return;
-    }
-    if (stack_.empty() || stack_.back().array != array) {
-      failed_ = true;
-      return;
-    }
-    const Frame f = stack_.back();
-    sink_.onClose(*this, f);
-    stack_.pop_back();
-    endValue();
-  }
-  void endString() {
-    flush();
-    if (isKey_) {
-      if (!over_ && !stack_.empty()) stack_.back().member = chunk_;
-      chunk_.clear();
-    } else {
-      sink_.onStrEnd(*this);
-      endValue();
-    }
-    isKey_ = false;
-    st_ = St::Value;
-  }
-  void putStr(char c) {
-    if (c == '"') endString();
-    else if (c == '\\') st_ = St::Esc;
-    else emit(&c, 1);
-  }
-  void putEsc(char c) {
-    static const char kFrom[] = "\"\\/bfnrt";
-    static const char kTo[] = "\"\\/\b\f\n\r\t";
-    const char* at = c ? std::strchr(kFrom, c) : nullptr;
-    st_ = St::Str;
-    if (c == 'u') {
-      st_ = St::Uni;
-      uni_ = 0;
-      uniLeft_ = 4;
-    } else if (at) {
-      emit(&kTo[at - kFrom], 1);
-    } else {
-      failed_ = true;
-    }
-  }
-  static int hexOf(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
-  }
-  void putUni(char c) {
-    const int v = hexOf(c);
-    if (v < 0) {
-      failed_ = true;
-      return;
-    }
-    uni_ = (uni_ << 4) | (uint32_t)v;
-    if (--uniLeft_) return;
-    st_ = St::Str;
-    if (uni_ >= 0xD800 && uni_ < 0xDC00) {
-      high_ = uni_;
-      return;
-    }
-    if (uni_ >= 0xDC00 && uni_ < 0xE000 && high_) code(0x10000 + ((high_ - 0xD800) << 10) + (uni_ - 0xDC00));
-    else code(uni_);
-    high_ = 0;
-  }
-  static bool litChar(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '.' || c == '-' || c == '+' || c == 'E';
-  }
-  // A literal's next byte; false when the literal ended (the byte is then read as structure).
-  bool putLit(char c) {
-    if (litChar(c)) {
-      if (lit_.size() < 32) lit_ += c;
-      return true;
-    }
-    sink_.onScalar(*this, lit_);
-    endValue();
-    st_ = St::Value;
-    return false;
-  }
-  void beginString() {
-    isKey_ = !over_ && !stack_.empty() && !stack_.back().array && stack_.back().expectKey;
-    if (isKey_) {
-      stack_.back().expectKey = false;   // the value comes next
-      chunk_.clear();
-    } else {
-      beginValue();
-      sink_.onStrBegin(*this);
-    }
-    st_ = St::Str;
-  }
-  static bool skipped(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' || c == ':'; }
-  static bool litStart(char c) { return (c >= '0' && c <= '9') || c == '-' || c == 't' || c == 'f' || c == 'n'; }
-  void putValue(char c) {
-    if (skipped(c)) return;
-    if (c == '{' || c == '[') return open(c == '[');
-    if (c == '}' || c == ']') return close(c == ']');
-    if (c == '"') return beginString();
-    if (litStart(c)) {
-      beginValue();
-      lit_.assign(1, c);
-      st_ = St::Lit;
-      return;
-    }
-    failed_ = true;
-  }
-  void put(char c) {
-    switch (st_) {
-      case St::Str: return putStr(c);
-      case St::Esc: return putEsc(c);
-      case St::Uni: return putUni(c);
-      case St::Lit:
-        if (putLit(c)) return;
-        break;   // the literal ended: c is structure
-      default: break;
-    }
-    putValue(c);
-  }
-  Sink& sink_;
-  std::vector<Frame> stack_;
-  size_t over_ = 0;
-  St st_ = St::Value;
-  bool isKey_ = false;
-  bool failed_ = false;
-  bool done_ = false;
-  std::string chunk_, lit_, empty_;
-  uint32_t uni_ = 0, high_ = 0;
-  int uniLeft_ = 0;
-};
+const std::string& keyOf(const JsonScan& s, int i) {
+  static const std::string kNone;
+  return i >= 0 && i < s.depth() ? s.frame(i).key : kNone;
+}
+bool arrayAt(const JsonScan& s, int i) { return i >= 0 && i < s.depth() && s.frame(i).array; }
+bool scanWhole(int status, bool complete, const JsonScan& js) { return status == 200 && complete && !js.failed() && js.done(); }
 
 // ---- the tools answer: [{name, description, inputSchema{properties, required}, annotations{readOnlyHint}}]
 struct Param {
@@ -432,6 +227,7 @@ struct Param {
 };
 struct ToolRow {
   std::string name, desc;
+  bool nameWhole = true;   // the provider's whole name (a clipped one is never kept as a mark)
   bool descCut = false;
   bool readOnly = false;
   std::vector<Param> params;
@@ -439,76 +235,49 @@ struct ToolRow {
   bool paramsCut = false;
 };
 
-struct ToolsReader : JsonStream::Sink {
+std::string cutTo(const std::string& t, size_t max, bool clipped, bool* cut) {
+  if (cut) *cut = clipped || t.size() > max;
+  return clipUtf8(t, max);
+}
+
+// The one reader of a connector's tools answer (connector_tools and the page's Check).
+struct ToolsReader : JsonScan::Sink {
   std::string want;          // one tool's full parameters ("" none)
-  size_t descMax = kConnectorDescMax;
-  std::vector<ToolRow> rows;   // bounded at kRegMaxToolsPerConnector (names and marks kept for every tool)
+  std::vector<ToolRow> rows;   // bounded at kRegMaxToolsPerConnector
   size_t listed = 0;
   int readOnly = 0;
   ToolRow cur;
   Param param;
-  std::string* into = nullptr;   // the string being collected
-  size_t intoMax = 0;
-  bool* intoCut = nullptr;
-  std::string scratch;
   bool sawArray = false;
 
-  static bool isType(const std::string& t) { return t != "null"; }
-  // Where the value at the stream's position belongs.
-  void onStrBegin(const JsonStream& s) override {
-    into = nullptr;
-    const size_t d = s.depth();
-    if (d == 2) return toolField(s.member());
-    if (d == 4 && s.keyAt(2) == "inputSchema" && s.keyAt(3) == "required") return target(&scratch, 64, nullptr);
-    if (inProps(s)) paramField(s, d);
+  static bool inProps(const JsonScan& s) { return keyOf(s, 2) == "inputSchema" && keyOf(s, 3) == "properties"; }
+  void onValue(const JsonScan& s, const std::string& key, const std::string& t, bool isStr, bool clipped) override {
+    const int d = s.depth();
+    if (d == 2 && isStr) return toolField(key, t, clipped);
+    if (d == 3 && keyOf(s, 2) == "annotations" && key == "readOnlyHint") cur.readOnly = !isStr && t == "true";
+    else if (d == 4 && isStr && keyOf(s, 2) == "inputSchema" && keyOf(s, 3) == "required") cur.required.push_back(t);
+    else if (isStr && inProps(s)) paramField(s, d, key, t, clipped);
   }
-  void toolField(const std::string& m) {
-    if (m == "name") target(&cur.name, 64, nullptr);
-    else if (m == "description") target(&cur.desc, descMax, &cur.descCut);
-  }
-  void paramField(const JsonStream& s, size_t d) {
-    const std::string& m = s.member();
-    const bool enumValue = (d == 6 && s.keyAt(5) == "enum") || (d == 8 && s.keyAt(7) == "enum");
-    if (d == 5 && m == "type") target(&param.type, 24, nullptr);
-    else if (d == 7 && s.keyAt(5) == "anyOf" && m == "type") target(&scratch, 24, nullptr);
-    else if (d == 5 && m == "description" && wantThis()) target(&param.desc, kConnectorParamDescMax, &param.descCut);
-    else if (enumValue) target(&scratch, 32, nullptr);
-  }
-  static bool inProps(const JsonStream& s) { return s.keyAt(2) == "inputSchema" && s.keyAt(3) == "properties"; }
-  bool wantThis() const { return !want.empty(); }   // kept for every tool while one is asked for (name order)
-  void target(std::string* to, size_t max, bool* cut) {
-    into = to;
-    intoMax = max;
-    intoCut = cut;
-    into->clear();
-  }
-  void onStrBytes(const JsonStream&, const char* p, size_t n) override {
-    if (!into) return;
-    const size_t room = into->size() < intoMax + 1 ? intoMax + 1 - into->size() : 0;
-    into->append(p, n < room ? n : room);
-  }
-  void onStrEnd(const JsonStream& s) override {
-    if (!into) return;
-    if (into->size() > intoMax) {
-      *into = clipUtf8(*into, intoMax);
-      if (intoCut) *intoCut = true;
+  void toolField(const std::string& key, const std::string& t, bool clipped) {
+    if (key == "name") {
+      cur.name = t;
+      cur.nameWhole = !clipped;
+    } else if (key == "description") {
+      cur.desc = cutTo(t, kConnectorDescMax, clipped, &cur.descCut);
     }
-    const size_t d = s.depth();
-    if (into == &scratch) {
-      if (d == 4) cur.required.push_back(scratch);
-      else if (d == 7 && isType(scratch) && param.type.empty()) param.type = scratch;
-      else if ((d == 6 || d == 8) && param.oneOf.size() < 8) param.oneOf.push_back(scratch);
-    }
-    into = nullptr;
   }
-  void onScalar(const JsonStream& s, const std::string& v) override {
-    if (s.depth() == 3 && s.keyAt(2) == "annotations" && s.member() == "readOnlyHint") cur.readOnly = v == "true";
+  void paramField(const JsonScan& s, int d, const std::string& key, const std::string& t, bool clipped) {
+    const bool enumValue = (d == 6 && keyOf(s, 5) == "enum") || (d == 8 && keyOf(s, 7) == "enum");
+    if (d == 5 && key == "type") param.type = clipUtf8(t, 24);
+    else if (d == 7 && keyOf(s, 5) == "anyOf" && key == "type" && t != "null" && param.type.empty()) param.type = clipUtf8(t, 24);
+    else if (d == 5 && key == "description" && !want.empty()) param.desc = cutTo(t, kConnectorParamDescMax, clipped, &param.descCut);
+    else if (enumValue && param.oneOf.size() < 8) param.oneOf.push_back(clipUtf8(t, 32));
   }
-  void onClose(const JsonStream& s, const JsonStream::Frame& f) override {
-    const size_t d = s.depth();   // the closing frame is the last one
-    if (d == 1 && f.array) sawArray = true;
-    if (d == 5 && inProps(s)) closeParam(f.key);
-    else if (d == 2 && !f.array && s.arrayAt(0)) closeTool();
+  void onClose(const JsonScan& s) override {
+    const int d = s.depth();   // the closing frame is frame(d - 1)
+    if (d == 1 && arrayAt(s, 0)) sawArray = true;
+    if (d == 5 && inProps(s)) closeParam(s.frame(4).key);
+    else if (d == 2 && !arrayAt(s, 1) && arrayAt(s, 0)) closeTool();
   }
   void closeParam(const std::string& name) {
     param.name = name;
@@ -530,14 +299,13 @@ struct ToolsReader : JsonStream::Sink {
 };
 
 // ---- the call answer: {content:[{type, text | data | resource{...}}], metadata:{mcp_meta:{isError}}} -------
-struct CallReader : JsonStream::Sink {
+struct CallReader : JsonScan::Sink {
   size_t cap = kConnectorResultMax;
   std::string shown;     // whole items in order (the first one cut at a UTF-8 boundary when alone too long)
   std::string cur;       // the item being read, at most what may still be shown (+1 to see it overflow)
   size_t curBytes = 0;   // the item's text bytes, all of them
   size_t dataBytes = 0;  // an image's, a sound's or a resource's bytes (never kept)
   std::string type;
-  bool inText = false;
   bool stopped = false;  // an item did not fit: the rest is counted only
   size_t items = 0;
   size_t leftOut = 0;
@@ -545,32 +313,26 @@ struct CallReader : JsonStream::Sink {
   bool isError = false;
   bool sawContent = false;
 
-  static bool inItem(const JsonStream& s) { return s.keyAt(1) == "content" && s.arrayAt(1); }
-  void onStrBegin(const JsonStream& s) override {
-    inText = false;
-    if (s.depth() == 3 && inItem(s) && s.member() == "text") inText = true;
-    if (s.depth() == 3 && inItem(s) && s.member() == "type") type.clear();
+  static bool inItem(const JsonScan& s) { return keyOf(s, 1) == "content" && arrayAt(s, 1); }
+  bool streams(const JsonScan& s, const std::string& key) override {
+    if (!inItem(s)) return false;
+    if (s.depth() == 3) return key == "text" || key == "data";
+    return s.depth() == 4 && keyOf(s, 3) == "resource" && (key == "blob" || key == "text");
   }
-  void onStrBytes(const JsonStream& s, const char* p, size_t n) override {
-    if (s.depth() == 3 && inItem(s) && s.member() == "type") {
-      if (type.size() < 24) type.append(p, std::min(n, (size_t)24 - type.size()));
+  void onPart(const JsonScan& s, const std::string& key, const char* p, size_t n) override {
+    if (s.depth() != 3 || key != "text") {
+      dataBytes += n;   // a payload: counted, never kept
       return;
     }
-    if (inText) {
-      curBytes += n;
-      const size_t limit = stopped ? 0 : cap - std::min(cap, shown.size()) + 1;
-      if (cur.size() < limit) cur.append(p, std::min(n, limit - cur.size()));
-      peak = std::max(peak, shown.size() + cur.size());
-      return;
-    }
-    const std::string& m = s.member();
-    const bool payload = (s.depth() == 3 && m == "data") || (s.depth() == 4 && s.keyAt(3) == "resource" && (m == "blob" || m == "text"));
-    if (payload && inItem(s)) dataBytes += n;   // an image's, a sound's or a resource's bytes: counted, never kept
+    curBytes += n;
+    const size_t limit = stopped ? 0 : cap - std::min(cap, shown.size()) + 1;
+    if (cur.size() < limit) cur.append(p, std::min(n, limit - cur.size()));
+    peak = std::max(peak, shown.size() + cur.size());
   }
-  void onStrEnd(const JsonStream&) override { inText = false; }
-  void onScalar(const JsonStream& s, const std::string& v) override {
-    if (s.depth() == 3 && s.keyAt(1) == "metadata" && s.keyAt(2) == "mcp_meta" && s.member() == "isError")
-      isError = v == "true";
+  void onValue(const JsonScan& s, const std::string& key, const std::string& t, bool isStr, bool) override {
+    if (s.depth() == 3 && inItem(s) && key == "type" && isStr) type = clipUtf8(t, 24);
+    if (s.depth() == 3 && keyOf(s, 1) == "metadata" && keyOf(s, 2) == "mcp_meta" && key == "isError")
+      isError = !isStr && t == "true";
   }
   void add(const std::string& piece, size_t pieceBytes) {
     const size_t sep = shown.empty() ? 0 : 1;
@@ -585,13 +347,14 @@ struct CallReader : JsonStream::Sink {
       stopped = true;
     }
   }
-  void onClose(const JsonStream& s, const JsonStream::Frame& f) override {
-    if (s.depth() == 2 && f.array && f.key == "content") sawContent = true;
-    if (!(s.depth() == 3 && inItem(s) && !f.array)) return;
+  void onClose(const JsonScan& s) override {
+    if (s.depth() == 2 && arrayAt(s, 1) && keyOf(s, 1) == "content") sawContent = true;
+    if (!(s.depth() == 3 && inItem(s) && !arrayAt(s, 2))) return;
     if (!curBytes && type != "text") {
-      std::string kind = safeName(type.empty() ? std::string("item") : type);
-      const std::string mark = std::string(tr::kConnHidden) + kind + ", " + std::to_string(dataBytes) + " B]";
-      add(mark, mark.size());
+      const std::string mark = std::string(tr::kConnHidden) + safeName(type.empty() ? std::string("item") : type) + ", " +
+                               std::to_string(dataBytes) + " B]";
+      if (stopped) leftOut += dataBytes;   // past the cap: the item's real size is what was left out
+      else add(mark, mark.size());
     } else {
       add(cur, curBytes);
     }
@@ -662,8 +425,25 @@ std::string foundNames(const orch::ConnectorRegistry& r) {
 }
 
 // The connector named by the call, when the registry has it with an account.
+// One entry by its name, or by the shown form of it (safeName) when exactly one entry shows that way: the name a
+// model is shown always resolves back (ruling 158 A6, outside-text-and-injection:0).
+template <class T, class NameOf>
+const T* byShownName(const std::vector<T>& all, const std::string& asked, NameOf nameOf) {
+  const T* shown = nullptr;
+  size_t matches = 0;
+  for (const T& x : all) {
+    if (nameOf(x) == asked) return &x;
+    if (safeName(nameOf(x)) == asked) {
+      shown = &x;
+      ++matches;
+    }
+  }
+  return matches == 1 ? shown : nullptr;
+}
+
 const orch::DiscoveredConnector* connectorOf(const orch::ConnectorRegistry& r, const std::string& name) {
-  const orch::DiscoveredConnector* c = r.find(name);
+  const orch::DiscoveredConnector* c =
+      byShownName(r.connectors, name, [](const orch::DiscoveredConnector& x) { return x.name; });
   return c && !c->accounts.empty() && c->active ? c : nullptr;   // an inactive connector is not offered
 }
 
@@ -673,22 +453,16 @@ std::string argString(JsonObjectConst a, const char* k) {
 }
 
 // GET /v1/whoami: {organization:{name, ...}, workspace:{name, ...}, ...}; only the two names are read.
-struct WhoamiReader : JsonStream::Sink {
-  std::string org, ws, *into = nullptr;
+struct WhoamiReader : JsonScan::Sink {
+  std::string org, ws;
   bool sawRoot = false;
-  void onStrBegin(const JsonStream& s) override {
-    into = nullptr;
-    if (s.depth() != 2 || s.member() != "name") return;
-    if (s.keyAt(1) == "organization") into = &org;
-    else if (s.keyAt(1) == "workspace") into = &ws;
-    if (into) into->clear();
+  void onValue(const JsonScan& s, const std::string& key, const std::string& t, bool isStr, bool) override {
+    if (s.depth() != 2 || key != "name" || !isStr) return;
+    if (keyOf(s, 1) == "organization") org = t;
+    else if (keyOf(s, 1) == "workspace") ws = t;
   }
-  void onStrBytes(const JsonStream&, const char* p, size_t n) override {
-    if (into && into->size() < orch::kRegMaxOrgName + 4) into->append(p, std::min(n, orch::kRegMaxOrgName + 4 - into->size()));
-  }
-  void onStrEnd(const JsonStream&) override { into = nullptr; }
-  void onClose(const JsonStream& s, const JsonStream::Frame& f) override {
-    if (s.depth() == 1 && !f.array) sawRoot = true;
+  void onClose(const JsonScan& s) override {
+    if (s.depth() == 1 && !arrayAt(s, 0)) sawRoot = true;
   }
 };
 
@@ -699,20 +473,36 @@ struct DiscoveryExtras::Readers {
   ToolsReader tools;
   CallReader call;
   WhoamiReader who;
-  JsonStream toolsJs{tools}, callJs{call}, whoJs{who};
+  JsonScan toolsJs{tools}, callJs{call}, whoJs{who};
   std::string errBody;
 };
 
-bool DiscoveryExtras::askCheck(const orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred) {
+namespace {
+// The checking flag the page reads (ruling 158 B6): set while an account's Check is queued or running.
+void markChecking(orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred, bool on) {
+  if (orch::DiscoveredConnector* c = r.find(connector))
+    for (auto& a : c->accounts)
+      if (a.cred == cred) a.checking = on;
+}
+}  // namespace
+
+bool DiscoveryExtras::askCheck(orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred) {
   const orch::DiscoveredConnector* c = r.find(connector);
   bool known = false;
   if (c && c->active)
     for (const auto& a : c->accounts) known = known || a.cred == cred;
   if (!known) return false;
+  markChecking(r, connector, cred, true);
   for (const Ask& a : checks_)
     if (a.connector == connector && a.cred == cred) return true;
   if (checks_.size() < 8) checks_.push_back({connector, cred});
   return true;
+}
+
+void DiscoveryExtras::dropCheck(orch::ConnectorRegistry& r) {
+  if (checks_.empty()) return;
+  markChecking(r, checks_.front().connector, checks_.front().cred, false);
+  checks_.erase(checks_.begin());
 }
 
 bool DiscoveryExtras::checking(const std::string& connector, const std::string& cred) const {
@@ -732,7 +522,7 @@ bool DiscoveryExtras::next(orch::ConnectorRegistry& r, Request& out) {
     const Ask& a = checks_.front();
     const orch::DiscoveredConnector* c = r.find(a.connector);
     if (!c) {
-      checks_.erase(checks_.begin());
+      dropCheck(r);
       continue;
     }
     if (c->marks.empty()) {
@@ -742,7 +532,7 @@ bool DiscoveryExtras::next(orch::ConnectorRegistry& r, Request& out) {
     }
     tool_ = orch::checkTool(*c);
     if (tool_.empty()) {   // no read-only tool that needs no argument: it stays "not checked" (the page says why)
-      checks_.erase(checks_.begin());
+      dropCheck(r);
       continue;
     }
     cur_ = Kind::Check;
@@ -781,12 +571,12 @@ std::vector<orch::ConnectorToolMark> marksOf(const ToolsReader& rd) {
   for (const auto& t : rd.rows) {
     bool noArgs = t.required.empty();
     for (const auto& p : t.params) noArgs = noArgs && !p.required;
-    marks.push_back({t.name, t.readOnly, noArgs});
+    if (t.nameWhole) marks.push_back({t.name, t.readOnly, noArgs});   // a clipped name is never a mark
   }
   return marks;
 }
 
-bool whole(int status, bool complete, const JsonStream& js) { return status == 200 && complete && !js.failed() && js.done(); }
+bool whole(int status, bool complete, const JsonScan& js) { return scanWhole(status, complete, js); }
 
 // A check's answer: "answers" or "tool error" by the mark; a 401 or 403 is the account's sign-in (12 Dec).
 void checkAnswered(orch::DiscoveredAccount& acct, int status, bool ok, const CallReader& call, const std::string& errBody) {
@@ -816,14 +606,14 @@ void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry&
   }
   if (checks_.empty()) return;
   const Ask a = checks_.front();
-  if (k == Kind::Tools) {   // the check itself goes on the next pass; no tools: given up (the button asks again)
-    if (whole(status, complete, rd->toolsJs) && rd->tools.sawArray)
-      (void)orch::setToolMarks(r, a.connector, marksOf(rd->tools), rd->tools.listed, rd->tools.readOnly);
-    else
-      checks_.erase(checks_.begin());
+  if (k == Kind::Tools) {   // the check itself goes on the next pass, when there is a tool it can run
+    const bool read = whole(status, complete, rd->toolsJs) && rd->tools.sawArray &&
+                      orch::setToolMarks(r, a.connector, marksOf(rd->tools), rd->tools.listed, rd->tools.readOnly);
+    const orch::DiscoveredConnector* c = r.find(a.connector);
+    if (!read || !c || orch::checkTool(*c).empty()) dropCheck(r);   // ends (ruling 158 A5): the page says why
     return;
   }
-  checks_.erase(checks_.begin());
+  dropCheck(r);
   orch::DiscoveredConnector* c = r.find(a.connector);
   const bool ok = whole(status, complete, rd->callJs) && rd->call.sawContent;
   if (c)
@@ -911,24 +701,24 @@ void renderTools(const orch::DiscoveredConnector& c, const ToolsReader& rd, cons
   out.outside = true;   // the descriptions were written by a third party
 }
 
-// (c) the provider's read-only mark, never the tool's name ("" when the tool may run).
+// (c) only a tool the registry holds as read-only runs, on its exact whole name ("" when it may run). The registry
+// keeps no other tool, so a changing tool, a name over the bound or a tool past a full store is never held.
 std::string markRefusal(const orch::DiscoveredConnector& c, const std::string& tool) {
-  const orch::ConnectorToolMark* m = c.mark(tool);
-  if (c.marks.empty()) return tr::kConnUnread;
-  if (!m) return std::string(tr::kConnNoTool) + (c.marksCut ? std::string(";") + tr::kConnMoreTools : std::string());
-  return m->readOnly ? std::string() : std::string(tr::kConnChanging);
+  if (!c.marksRead) return tr::kConnUnread;
+  if (c.mark(tool)) return std::string();
+  return c.marksFull ? tr::kConnFull : tr::kConnNotHeld;
 }
 
 // The account a call names, or the only one; null when there are several and none (or an unknown one) is named.
 const orch::DiscoveredAccount* pickAccount(const orch::DiscoveredConnector& c, const std::string& account) {
-  for (const auto& x : c.accounts)
-    if (x.cred == account) return &x;
-  return account.empty() && c.accounts.size() == 1 ? &c.accounts[0] : nullptr;
+  if (account.empty()) return c.accounts.size() == 1 ? &c.accounts[0] : nullptr;
+  return byShownName(c.accounts, account, [](const orch::DiscoveredAccount& x) { return x.cred; });
 }
 
-std::string failureLine(int status, bool timedOut) {
+std::string failureLine(int status, bool timedOut, bool noConnect = false) {
   if (status > 0 && status != 200) return tr::kConnHttp + std::to_string(status) + tr::kConnNoRetry;
-  return status == 200 || timedOut ? tr::kConnTimeout : tr::kConnBusy;
+  if (status == 200 || timedOut) return tr::kConnTimeout;
+  return noConnect ? tr::kConnNoConnect : tr::kConnBusy;
 }
 
 }  // namespace
@@ -938,8 +728,10 @@ ConnectorTools::Sent ConnectorTools::exchange(const ConnectorRequest& q,
   const ConnectorIo& io = d_.io;
   Sent s;
   const uint32_t deadline = io.nowMs() + kConnectorCallDeadlineMs;
-  if (!io.open || !io.open(q.method, q.path, q.body, deadline)) {
+  const ConnectorOpen opened = io.open ? io.open(q.method, q.path, q.body, deadline) : ConnectorOpen::Busy;
+  if (opened != ConnectorOpen::Sent) {
     s.timedOut = (int32_t)(io.nowMs() - deadline) >= 0;
+    s.noConnect = opened == ConnectorOpen::NoConnect;
     return s;
   }
   if (io.pace) io.pace();   // one tick after the request (the E2-Z72 rule)
@@ -978,11 +770,11 @@ void ConnectorTools::listTools(const ToolCall& call, ToolOutput& out) {
   if (!c) return;
   ToolsReader rd;
   rd.want = want;
-  JsonStream js(rd);
+  JsonScan js(rd);
   const Sent s = exchange({"GET", "/v1/connectors/" + orch::pathSegment(c->name) + "/tools", std::string()},
                           [&js](const char* p, size_t n) { js.feed(p, n); });
   log(s, "connector_tools " + safeName(c->name));
-  if (!whole(s.status, s.whole, js) || !rd.sawArray) return refuse(out, failureLine(s.status, s.timedOut));
+  if (!whole(s.status, s.whole, js) || !rd.sawArray) return refuse(out, failureLine(s.status, s.timedOut, s.noConnect));
   const std::string conn = c->name;
   const std::vector<orch::ConnectorToolMark> marks = marksOf(rd);
   if (d_.update)
@@ -1033,7 +825,7 @@ void ConnectorTools::failed(const Sent& s, const std::string& errBody, const std
   const std::string said =
       errBody.empty() ? std::string() : "\n" + agent::fenceOutsideContent(clipUtf8(oneLine(errBody), kConnectorErrorMax));
   if (s.status == 401 || s.status == 403) {   // the account's sign-in, as the 12 Dec probe saw: the key is not marked
-    setAccount(conn, cred, orch::AccountState::ToolError, errBody);
+    setAccount(conn, cred, orch::AccountState::ToolError, std::string());
     refuse(out, http + tr::kConnKeyKept + said);
   } else if (s.status == 404) {
     if (d_.update)
@@ -1050,9 +842,10 @@ void ConnectorTools::failed(const Sent& s, const std::string& errBody, const std
   } else if (s.status > 0 && s.status != 200) {
     refuse(out, failureLine(s.status, false) + said);
   } else {
-    return refuse(out, failureLine(s.status, s.timedOut));
+    return refuse(out, failureLine(s.status, s.timedOut, s.noConnect));
   }
   out.outside = !said.empty();   // the provider's own words are outside text
+  if (out.outside) out.connector = kConnectorProvider;   // ... from the connector's provider: the fail-over guard
 }
 
 void ConnectorTools::callTool(const ToolCall& call, const TurnCtx& turn, ToolOutput& out) {
@@ -1066,12 +859,13 @@ void ConnectorTools::callTool(const ToolCall& call, const TurnCtx& turn, ToolOut
   const orch::DiscoveredAccount* acct = pickAccount(*c, account);   // (b) the account: named, or the only one
   if (!acct) return refuse(out, tr::kConnPick + accountsLine(*c).substr(std::strlen(tr::kConnAccounts)));
   std::string argJson;   // (d) the head this turn really uses (a fall-back changes it), not the stored pin
-  const bool mayGo = turnHeadProvider(turn) == kConnectorProvider || reg.shareOtherHeads;
+  const bool share = reg.shareOtherHeads;
+  const bool mayGo = connectorAnswerShown(kConnectorProvider, turn, [share](const std::string&) { return share; });
   const std::string why = admitted(*c, tool, mayGo, args["arguments"], argJson);
   if (!why.empty()) return refuse(out, why);
   const std::string conn = c->name, cred = acct->cred, toolName = c->mark(tool)->name;   // the path: registry entries
   CallReader rd;
-  JsonStream js(rd);
+  JsonScan js(rd);
   std::string errBody;   // a non-200 answer's first bytes, as the provider gave them
   const Sent s = exchange({"POST",
                            "/v1/connectors/" + orch::pathSegment(conn) + "/tools/" + orch::pathSegment(toolName) +
@@ -1100,8 +894,9 @@ void ConnectorTools::answered(bool isError, const std::string& shown, size_t lef
   last_.whole = true;
   last_.isError = isError;
   last_.leftOut = leftOut;
-  setAccount(conn, cred, isError ? orch::AccountState::ToolError : orch::AccountState::Answers,
-             isError ? shown : std::string());
+  // Only the state: a call's tool error can echo the owner's words, so its text stays in the conversation
+  // alone (ruling 158 A6, outside-text-and-injection:1); the page's Check keeps its own text.
+  setAccount(conn, cred, isError ? orch::AccountState::ToolError : orch::AccountState::Answers, std::string());
   if (isError) {
     out.text = std::string(tr::kConnToolError) + "\n" + agent::fenceOutsideContent(clipUtf8(shown, kConnectorErrorMax));
     out.isError = true;

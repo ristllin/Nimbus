@@ -26,7 +26,9 @@ namespace plain = agent::plain;
 
 namespace {
 
-constexpr uint32_t kStepMs = 3000;
+constexpr uint32_t kSlotMs = 5000;     // the work slot's wait, inside the 20 s
+constexpr uint32_t kHandshakeS = 12;
+constexpr uint32_t kReadWaitMs = 3000;   // one socket wait while reading (under the 4 s pace rule)   // the head's own transport's handshake bound (transport_tls.cpp)
 nimbus::orch::tx::PaceFn s_pace = nullptr;   // the binding's pace (orchestrator_plain.cpp turnPace)   // a handshake or one socket wait: under the 4 s pace rule
 
 bool keyed(const std::string& p) {
@@ -60,16 +62,23 @@ plain::ConnectorToolDeps deps(DevIo& io) {
   d.io.nowMs = [] { return (uint32_t)millis(); };
   d.io.pace = s_pace;
   d.io.idle = [] { delay(5); };
-  d.io.open = [&io](const std::string& method, const std::string& path, const std::string& body, uint32_t deadline) {
-    const uint32_t left = (uint32_t)(deadline - millis());
-    if ((int32_t)left <= 0) return false;
-    io.slot.reset(new arbiter::WorkSlot(left < 5000 ? left : 5000));
-    if (!*io.slot) return false;
+  d.io.open = [&io](const std::string& method, const std::string& path, const std::string& body,
+                    uint32_t deadline) -> plain::ConnectorOpen {
+    const uint32_t start = millis();
+    if ((int32_t)(deadline - start) <= 0) return plain::ConnectorOpen::Busy;
+    io.slot.reset(new arbiter::WorkSlot(deadline - start < kSlotMs ? deadline - start : kSlotMs));
+    if (!*io.slot) return plain::ConnectorOpen::Busy;
+    // Ruling 158 A6: the head's own transport bounds (transport_tls.cpp: a 12 s handshake, the socket's wait to
+    // what is left), inside the call's 20 s. The turn task is not watched by the task watchdog (E2-Z72): the
+    // head's own connection blocks the same task the same way; the pace runs again once the request is sent.
+    const uint32_t left = deadline - millis();
+    if ((int32_t)left <= 0) return plain::ConnectorOpen::Busy;
     tlsSetup(io.client);
-    io.client.setHandshakeTimeout(kStepMs / 1000);
-    io.client.setConnectionTimeout(kStepMs);
+    io.client.setHandshakeTimeout(left / 1000 < kHandshakeS ? (left + 999) / 1000 : kHandshakeS);
+    io.client.setConnectionTimeout(left);
     WiFiClientSecure& client = io.client;   // the request's one TLS client (net_util.h connectHost: SNI)
-    if (!connectHost(client, MISTRAL_HOST, 443, (int32_t)kStepMs)) return false;
+    if (!connectHost(client, MISTRAL_HOST, 443, (int32_t)left)) return plain::ConnectorOpen::NoConnect;
+    io.client.setConnectionTimeout(kReadWaitMs);   // each read of the answer waits at most this: paced between
     io.open = true;
     String req = String(method.c_str()) + " " + path.c_str() + " HTTP/1.0\r\nHost: " MISTRAL_HOST
                  "\r\nAuthorization: Bearer " + store::mistralKey() +
@@ -78,7 +87,7 @@ plain::ConnectorToolDeps deps(DevIo& io) {
     req += "\r\n";
     io.client.print(req);
     if (!body.empty()) io.client.write((const uint8_t*)body.data(), body.size());
-    return true;
+    return plain::ConnectorOpen::Sent;
   };
   d.io.read = [&io](char* dst, size_t want) -> int {
     const int r = io.client.read((uint8_t*)dst, want);

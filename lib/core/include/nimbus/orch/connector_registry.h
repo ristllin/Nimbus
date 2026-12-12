@@ -30,8 +30,8 @@ constexpr size_t kRegistryMaxBytes = 48 * 1024; // the file's worst case is abou
 // Lane E2-C2: what a later call needs to decide, per connector: each tool's name, the provider's read-only
 // mark and whether it takes no required argument (the page's check). Descriptions and schemas are not kept:
 // they reach the head as connector_tools' result, in the conversation.
-constexpr size_t kRegMaxToolsPerConnector = 24;  // gmail lists 15, google_calendar 7
-constexpr size_t kRegMaxToolMarks = 96;          // across every connector
+constexpr size_t kRegMaxToolsPerConnector = 24;  // read-only tools kept a connector (gmail lists 5, calendar 3)
+constexpr size_t kRegMaxToolMarks = 96;          // read-only tools kept across every connector
 constexpr size_t kRegMaxToolName = 48;
 constexpr size_t kRegMaxOrgName = 64;            // a Mistral key's organization and workspace names (section D)
 
@@ -49,6 +49,7 @@ struct DiscoveredAccount {
   AccountState state = AccountState::NotChecked;
   std::string handle;   // the account's own address or id, once learned (lane E2-C2)
   std::string note;     // the provider's own text for a tool error, shown verbatim (lane E2-C2)
+  bool checking = false;   // lane E2-C2: the page's Check is queued or running (served, never stored)
 };
 
 struct ConnectorToolMark {
@@ -69,11 +70,15 @@ struct DiscoveredConnector {
   int tools = -1;          // tools the provider lists for it; -1 not fetched yet
   int readOnly = -1;       // of those, the ones it marks read-only; -1 not fetched yet
   std::vector<DiscoveredAccount> accounts;
-  // Lane E2-C2: the tools' marks, filled when connector_tools first read the tools answer (empty: never
-  // read); marksCut when the provider listed more than kRegMaxToolsPerConnector; stale when a call found
+  // Lane E2-C2 (ruling 158 A4): ONLY the tools the provider marks read-only, each name whole or not at all (a
+  // name over kRegMaxToolName is never kept, so never callable); a call runs only on an exact name. marksRead:
+  // the tools answer was read; marksCut: read-only tools the device does not hold (too long, or past a bound);
+  // marksFull: the registry-wide bound left this connector short. stale when a call found
   // the connector or account gone (HTTP 404): the next sweep reads it again.
   std::vector<ConnectorToolMark> marks;
   bool marksCut = false;
+  bool marksRead = false;
+  bool marksFull = false;
   bool stale = false;
   const ConnectorToolMark* mark(const std::string& tool) const;
 };

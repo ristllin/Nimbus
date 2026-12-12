@@ -96,6 +96,9 @@ struct HistoryDeps {
   nimbus::orch::tx::SearchLimits limits;
   // Lane E2-Z72: SearchDeps::pace, at the scan's chunk boundaries (the device: one tick). Null: nothing.
   nimbus::orch::tx::PaceFn pace = nullptr;
+  // Lane E2-C2 (ruling 158 A1): may a connector's stored answer from `provider` be shown on this turn (the turn's
+  // head is that provider, or the owner's switch is on: plain/connectors.h connectorAnswerShown)? Null: never.
+  std::function<bool(const std::string& provider, const TurnCtx& turn)> connectorShown;
 };
 
 class HistoryTools {
@@ -124,6 +127,7 @@ class HistoryTools {
   Memos& memosFor(const std::string& chatKey);
   nimbus::orch::tx::SearchDeps depsFor(const TurnCtx& turn, bool own, uint32_t g, size_t hitsLeft, uint32_t spentMs);
   ToolOutput search(const ToolCall& call, const TurnCtx& turn, ArduinoJson::JsonObjectConst a);
+  size_t connectorHits(const TurnCtx& turn, std::vector<nimbus::orch::tx::SearchHit>& hits, std::string& connector) const;
   bool filesFound(const TurnCtx& turn, const std::string& project, const std::string& query, FileSearch& found) const;
   nimbus::orch::tx::Status searchFrom(const TurnCtx& turn, bool chained, uint32_t g, nimbus::orch::tx::SearchAsk ask,
                                       nimbus::orch::tx::SearchOutcome& all);

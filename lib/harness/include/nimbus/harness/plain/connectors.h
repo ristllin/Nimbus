@@ -102,9 +102,11 @@ FoundState foundState(const nimbus::orch::ConnectorRegistry& current, const nimb
 // and drained; close() ends it on every path that opened it. pace() yields the task one tick (the E2-Z72 rule:
 // after the request is sent and at the chunk boundaries of the read, never 4 s without one). idle() waits a
 // moment between empty reads.
+// open()'s outcome: the request was sent, no work slot (the connection stayed busy), or no connection.
+enum class ConnectorOpen : uint8_t { Sent = 0, Busy, NoConnect };
 struct ConnectorIo {
-  std::function<bool(const std::string& method, const std::string& path, const std::string& body,
-                     uint32_t deadlineMs)>
+  std::function<ConnectorOpen(const std::string& method, const std::string& path, const std::string& body,
+                              uint32_t deadlineMs)>
       open;
   std::function<int(char* dst, size_t want)> read;
   std::function<void()> close;
@@ -158,6 +160,7 @@ class ConnectorTools {
     int status = 0;
     bool whole = false;
     bool timedOut = false;
+    bool noConnect = false;   // no connection to the provider (DNS, connect, TLS), not a busy slot
     HeaderList rate;
   };
   void listTools(const ToolCall& call, ToolOutput& out);
@@ -195,7 +198,7 @@ class DiscoveryExtras {
   using Request = ConnectorRequest;
   void sweepStarted() { whoami_ = true; }
   // Queue the check of `cred` on `connector`; false (nothing queued) when the registry has no such account.
-  bool askCheck(const nimbus::orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred);
+  bool askCheck(nimbus::orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred);
   bool pending() const { return whoami_ || !checks_.empty(); }
   // The request to send now; false when none (a check whose connector has no such tool is dropped here).
   bool next(nimbus::orch::ConnectorRegistry& r, Request& out);
@@ -211,6 +214,7 @@ class DiscoveryExtras {
   struct Ask {
     std::string connector, cred;
   };
+  void dropCheck(nimbus::orch::ConnectorRegistry& r);   // the front ask ends; its account's flag clears
   bool whoami_ = false;
   std::vector<Ask> checks_;
   Kind cur_ = Kind::None;
@@ -223,8 +227,12 @@ class DiscoveryExtras {
 // a call outside a turn).
 nimbus::orch::ToolHandler connectorRegistryHandler();
 
-// The provider's slug for a turn's head: what the turn uses now (a fall-back changes it).
+// The provider's slug for a turn's head: what the turn uses now (a fall-back changes it), by its host only.
 std::string turnHeadProvider(const TurnCtx& turn);
+// Ruling 158 A1: whether a connector answer of `provider` may reach this turn's head: the head is that provider,
+// or the owner's switch (`share`) is on. connector_call, view and search all ask this one rule.
+bool connectorAnswerShown(const std::string& provider, const TurnCtx& turn,
+                          const std::function<bool(const std::string& provider)>& share);
 
 }  // namespace plain
 }  // namespace agent

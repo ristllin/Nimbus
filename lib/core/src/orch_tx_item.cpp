@@ -232,6 +232,7 @@ void encodeResult(Writer& w, const Item& it) {
   fieldU64(w, "b", it.bytes);
   fieldU64(w, "l", it.lines);
   fieldStr(w, "st", it.st);
+  fieldStr(w, "cp", it.cp);   // lane E2-C2: written only for a connector's answer
 }
 
 void encodeTurnEnd(Writer& w, const Item& it) {
@@ -809,6 +810,7 @@ const FieldRule kFields[] = {
     TX_NUM("b", R, bytes),
     TX_NUM("l", R, lines),
     TX_STR("st", C | R, st),
+    TX_STR("cp", R, cp),
     TX_STR("day", S, day),
     TX_NUM("thru", S, thru),
     TX_BOOL("ext", S, ext),
