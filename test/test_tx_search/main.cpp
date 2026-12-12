@@ -113,6 +113,11 @@ struct Chat {
 // The earlier engine's rows of the chat, newest first by row id (the store's `before` cursor).
 class FakeOld : public tx::OldRows {
  public:
+  tx::Status newest(uint64_t& id) override {   // E2-Z75: the chat's newest row
+    id = 0;
+    for (const tx::DayRow& r : rows) id = std::max(id, r.id);
+    return tx::Status::success();
+  }
   std::vector<tx::DayRow> rows;   // any order
   uint32_t reads = 0;
   bool refuse = false;

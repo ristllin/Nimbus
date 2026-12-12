@@ -113,6 +113,8 @@ class OldRows {
                       ReadStats& stats) = 0;
   // Lane E2-Z75 (z73-span-naming:1): a span was named after the last row handed out (the trailing line).
   virtual bool gapPending() const { return false; }
+  // Lane E2-Z75 (ruling 157): the chat's newest row id (0: none), engine 2's included.
+  virtual Status newest(uint64_t& id) = 0;
 };
 
 // The binding over the import's row source (tx::RowSource; on the device EpisodicRowSource over the
@@ -125,6 +127,7 @@ class RowSourceRows : public OldRows {
   Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end,
               ReadStats& stats) override;
   bool gapPending() const override { return src_.gapPending(); }
+  Status newest(uint64_t& id) override { return src_.newest(id); }
 
  private:
   RowSource& src_;
@@ -201,15 +204,20 @@ struct MirrorMemo {
 // at its bound; without one (an import by an earlier build, or a record that will not read) the scan is the
 // fallback, bounded at the record's `unseen` when it has one, and learns the bound itself; the caller writes the
 // record when `dirty`.
+// Ruling 157 item 1: the record is a checkpoint. Each call asks the store for the chat's newest row; rows past
+// `seen` (or below `unseen`) are read forward first, and the windows return old hits only once that read is done.
 struct ClearMemo {
-  uint64_t scannedTo = 0;
+  uint64_t scannedTo = 0;  // where the read stands (in the unseen part, or past seen)
   uint64_t lastClear = 0;
   bool loaded = false;     // the record was looked for
-  bool known = false;      // the bound and the place of the last /clear are known
-  uint64_t bnd = 0;        // the newest earlier-engine row (when known)
-  uint64_t unseen = 0;     // the scan's end (0: the store's end)
-  uint64_t newestOld = 0;  // the newest earlier-engine row the scan met
-  bool dirty = false;      // the scan finished: the caller writes the record
+  bool known = false;      // read to the chat's newest row: the bound and the place of the last /clear are known
+  uint64_t bnd = 0;        // the newest earlier-engine row looked at
+  uint64_t unseen = 0;     // rows at or below it not yet looked at (0: none)
+  uint64_t seen = 0;       // every row from `unseen` up to it was looked at
+  uint64_t newestOld = 0;  // the newest earlier-engine row the read met
+  uint32_t rows = 0;       // rows read since the record was last written
+  bool changed = false;    // bnd or the /clear moved since then
+  bool dirty = false;      // the caller writes the record (see Scan::clearScan for when)
 };
 
 struct SearchDeps {

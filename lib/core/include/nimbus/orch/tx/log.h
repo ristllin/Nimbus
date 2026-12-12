@@ -277,16 +277,17 @@ Status bulkPath(const std::string& chatKey, uint32_t turn, std::string& out);
 Status digestArchivePath(const std::string& chatKey, const std::string& yyyymm, std::string& out);
 Status migratedPath(const std::string& chatKey, std::string& out);
 
-// Lane E2-Z75 (ruling 156 item 1): what the device knows of a chat's earlier-engine rows, kept with the chat
-// (<chat dir>/oldrows.rec, one line under 100 B: "oldrows 1 <bnd> <clr> <unseen> <crc32 hex>"). `bnd`: the newest
-// earlier-engine row (no row past it is read by the old-row search); `clr`: the newest earlier-engine /clear row
-// known (0: none); `unseen`: rows at or below it were not yet looked through for a /clear (0: every row up to bnd
-// was). Written by the import (first and re-entry) and by the search's fallback scan when it finishes; a record
-// that will not read is no record.
+// Lane E2-Z75 (ruling 156 item 1, ruling 157 item 1): a checkpoint of what the device looked through of a chat's
+// day store, kept with the chat (<chat dir>/oldrows.rec, one line under 120 B: "oldrows 2 <bnd> <clr> <unseen>
+// <seen> <crc32 hex>"). Every row in (unseen, seen] was looked at: `bnd` and `clr` are the newest earlier-engine row
+// and /clear among them (0: none); `unseen` > 0: the rows at or below it were not (below the first import's start).
+// No reader trusts it past `seen`: a search reads the rows appended since first. Written by the import (for a walk
+// with no gap from `seen`) and by the search's catch-up; a record that will not read is no record.
 struct OldRecord {
   uint64_t bnd = 0;
   uint64_t clr = 0;
   uint64_t unseen = 0;
+  uint64_t seen = 0;
 };
 Status oldRecordPath(const std::string& chatKey, std::string& out);
 bool readOldRecord(TxFiles& files, const std::string& chatKey, OldRecord& r);

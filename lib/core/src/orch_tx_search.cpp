@@ -732,7 +732,7 @@ struct Scan {
   Status clearScan(bool& pending);
   void loadRecord(ClearMemo& m);
   Status oldStart(const Pos& from, uint64_t& after, bool& answered, bool& stop);
-  Status clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found);
+  Status clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found, uint64_t upTo = 0);
   Status mirrorStep(const Pos& from, bool& cut);
   Status oldPage(std::vector<DayRow>& rows, uint64_t& after, bool& answered, bool& stop);
 };
@@ -917,43 +917,58 @@ Status Scan::clearedLater(uint64_t after) {
 }
 
 // Round 3 (ruling 154): the place of the chat's last earlier-engine /clear, before any old-row window returns a hit.
-// Lane E2-Z75 (ruling 156 item 1): the chat's record names it and the bound, and then nothing is scanned. Without
-// one the scan reads the store forward from where the memo left it (up to the record's `unseen`, else to the store's
-// end, learning the bound), at least one page a call; `pending` when the call's deadline came first (the window ends
-// where the old rows start, or a continued window keeps its cursor, and the next call goes on). No memo: nothing
-// here (clearedLater decides).
+// Lane E2-Z75 (rulings 156 and 157): the chat's record is a checkpoint. Each call asks the store for the chat's
+// newest row; rows the record has not looked at (below `unseen`, or past `seen`: engine 2's own appended since, or a
+// return to engine 1) are read forward first, resumable through the memo, at least one page a call, learning a moved
+// bound and a new /clear. `pending` when the call's deadline came first (the window ends where the old rows start, or
+// a continued window keeps its cursor). With no record the read starts at the store's first row (the fallback).
+// When it reaches the newest row, the caller writes the record if the bound or the /clear moved, if there was no
+// record, or once kOldPageRows rows were read since the last write (a catch-up of a few rows is read again next boot
+// rather than written): at most one card write a search call. No memo: nothing here (clearedLater decides).
 Status Scan::clearScan(bool& pending) {
   pending = false;
   ClearMemo* m = d.clears;
   if (!m) return Status::success();
   if (!m->loaded) loadRecord(*m);
-  if (m->known) return Status::success();
+  uint64_t newest = 0;
+  Status st = d.old->newest(newest);
+  if (!st.ok()) return st;
+  if (!m->unseen && m->seen >= newest) return m->known = true, Status::success();
+  m->known = false;
   uint64_t read = 0;
-  for (bool end = false, found = false, first = true; !end; first = false) {
+  for (bool first = true;; first = false) {
     if (!first && pastDeadline()) return pending = true, Status::success();
-    const Status st = clearPage(m, m->scannedTo, read, end, found);
-    if (!st.ok()) return st;
+    bool end = false, found = false;
+    if (!(st = clearPage(m, m->scannedTo, read, end, found, m->unseen)).ok()) return st;
+    if (!end) continue;
+    if (!m->unseen) break;
+    m->unseen = 0;   // the rows below the first import's start are looked at: on past `seen`
+    m->scannedTo = std::max(m->scannedTo, m->seen);
+    m->changed = true;
   }
-  if (!m->bnd) m->bnd = m->newestOld;   // no record: the bound the scan learned
-  m->known = m->dirty = true;
+  m->seen = std::max(m->seen, m->scannedTo);
+  m->bnd = std::max(m->bnd, m->newestOld);
+  m->known = true;
+  m->dirty = m->dirty || m->changed || m->rows >= kOldPageRows;
   return Status::success();
 }
 
 void Scan::loadRecord(ClearMemo& m) {
   m.loaded = true;
   OldRecord r;
-  if (!readOldRecord(files, d.chatKey, r)) return;   // no record, or one that will not read: the fallback scan
+  if (!readOldRecord(files, d.chatKey, r)) return (void)(m.changed = true);   // none, or one that will not read
   m.bnd = r.bnd;
   m.lastClear = std::max(m.lastClear, r.clr);
   m.unseen = r.unseen;
-  m.known = r.unseen == 0;
+  m.seen = r.seen;
+  m.scannedTo = r.unseen ? 0 : r.seen;
 }
 
-// One page of the store after `at` looked through for /clear rows (`found`; the memo keeps the newest one, how far
-// it read and the newest earlier-engine row it met).
-Status Scan::clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found) {
+// One page of the store after `at` (up to `upTo` when set) looked through for /clear rows (`found`; the memo keeps
+// the newest one, how far it read, the newest earlier-engine row it met and whether either moved).
+Status Scan::clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found, uint64_t upTo) {
   std::vector<DayRow> rows;
-  const Status st = d.old->read(at, m ? m->unseen : 0, kOldPageRows, rows, end, out.card);
+  const Status st = d.old->read(at, upTo, kOldPageRows, rows, end, out.card);
   if (!st.ok()) return st;
   if (d.pace) d.pace();
   if (rows.empty()) end = true;
@@ -961,10 +976,15 @@ Status Scan::clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bo
     if (r.id <= at) return Status::fail(Err::Io, "tx::search.old-order");
     read += r.text.size() + 64;
     at = r.id;
-    if (m && !r.ours) m->newestOld = std::max(m->newestOld, r.id);
-    if (!r.clearBoundary) continue;
-    if (m) m->lastClear = std::max(m->lastClear, r.id);
-    found = true;
+    if (!m) {
+      found = found || r.clearBoundary;
+      continue;
+    }
+    ++m->rows;
+    if (!r.ours && r.id > std::max(m->bnd, m->newestOld)) m->newestOld = r.id, m->changed = true;
+    if (!r.clearBoundary || r.id <= m->lastClear) continue;
+    m->lastClear = r.id;
+    m->changed = found = true;
   }
   return Status::success();
 }

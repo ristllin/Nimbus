@@ -460,12 +460,14 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
   }
 }
 
-// Lane E2-Z75 (ruling 156 item 1): the fallback scan finished: the chat's record is written (a refused write is
-// retried by the next search that finishes the scan; the memo already knows).
+// Lane E2-Z75 (rulings 156 and 157): the search's read reached the chat's newest row and the record needs writing
+// (see tx::Scan::clearScan): it is written; a refused write is tried again after the next call (the memo knows).
 void HistoryTools::keepRecord(tx::SearchDeps& sd) {
   if (!sd.clears || !sd.clears->dirty || !d_.files) return;
-  const tx::ClearMemo& m = *sd.clears;
-  if (tx::writeOldRecord(*d_.files, sd.chatKey, tx::OldRecord{m.bnd, m.lastClear, 0}).ok()) sd.clears->dirty = false;
+  tx::ClearMemo& m = *sd.clears;
+  if (!tx::writeOldRecord(*d_.files, sd.chatKey, tx::OldRecord{m.bnd, m.lastClear, m.unseen, m.seen}).ok()) return;
+  m.dirty = m.changed = false;
+  m.rows = 0;
 }
 
 // One conversation's search deps: what is left of the call's budget (closing round) and its memos.

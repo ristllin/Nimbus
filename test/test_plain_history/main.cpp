@@ -352,6 +352,11 @@ plain::ToolOutput call(plain::HistoryTools& h, const plain::TurnCtx& t, const st
 // The earlier engine's rows of one chat (newest first by id).
 class FakeOld : public tx::OldRows {
  public:
+  tx::Status newest(uint64_t& id) override {   // E2-Z75: the chat's newest row
+    id = 0;
+    for (const tx::DayRow& r : rows) id = std::max(id, r.id);
+    return tx::Status::success();
+  }
   std::vector<tx::DayRow> rows;   // id order
   bool refuse = false;
   tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,

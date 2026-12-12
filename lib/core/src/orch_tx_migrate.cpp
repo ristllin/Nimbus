@@ -749,18 +749,22 @@ struct Run {
   HeadState head;
   Marker m;
   // Lane E2-Z75 (ruling 156 item 1): what this run's walks saw of the earlier engine's rows, for the chat's record.
-  uint64_t recLo = UINT64_MAX, recBnd = 0, recClr = 0;
+  uint64_t recLo = UINT64_MAX, recHi = 0, recBnd = 0, recClr = 0;
   Run(const MigrateDeps& deps, MigrationOutcome& o) : d(deps), out(o), log(*deps.files, deps.chatKey) {}
 
-  // The record moved by what this run walked: the newest earlier-engine row and /clear among the rows above its
-  // start; with no record before, the rows at or below that start were not looked through (the search's fallback
-  // scan reads them once). A refused write leaves the record as it was: the search falls back.
+  // The record moved by what this run walked (lo, hi], only when that walk joins the record's `seen` without a gap
+  // (ruling 157): the newest earlier-engine row and /clear among them, seen = hi. With no record before, the rows at
+  // or below lo were not looked through (unseen = lo). A resumed batch walked nothing and writes nothing; a refused
+  // write leaves the record as it was. Either way the search reads what the record has not seen: correctness never
+  // rests on this write, it only saves the search a read.
   void keepRecord() {
     if (recLo == UINT64_MAX) return;
     OldRecord r;
-    if (!readOldRecord(*d.files, d.chatKey, r)) r = OldRecord{0, 0, recLo};
+    if (!readOldRecord(*d.files, d.chatKey, r)) r = OldRecord{0, 0, recLo, recLo};
+    if (r.seen < recLo) return;   // a gap from what the record has seen: the search's read covers it
     r.bnd = std::max(r.bnd, recBnd);
     r.clr = std::max(r.clr, recClr);
+    r.seen = std::max(r.seen, recHi);
     (void)writeOldRecord(*d.files, d.chatKey, r);
   }
 
@@ -1111,6 +1115,7 @@ struct Run {
   };
   Status totals(uint64_t lo, uint64_t hi, uint64_t oursUpTo, Totals& t) {
     recLo = std::min(recLo, lo);
+    recHi = std::max(recHi, hi);
     return eachRow(lo, hi, [&](const DayRow& r) {
       if (!r.ours) recBnd = std::max(recBnd, r.id);   // E2-Z75: the chat's record
       if (r.clearBoundary) recClr = std::max(recClr, r.id);
