@@ -91,10 +91,7 @@ plain::ConnectorToolDeps deps(DevIo& io) {
 
 void registerTools(orch::ToolRegistry& reg) {
   // Their registry handlers refuse (the two are answered through the turn, never by the LAN or outside a turn).
-  const orch::ToolHandler refuse = [](ArduinoJson::JsonObjectConst, const orch::Principal&) {
-    return orch::ToolResult::fail(std::string(plain::texts::tool_results::kConnNot) +
-                                  plain::texts::tool_results::kConnOwner);
-  };
+  const orch::ToolHandler refuse = plain::connectorRegistryHandler();
   const auto* lister = plain::toolDecl(plain::kConnectorToolsName);
   const auto* caller = plain::toolDecl(plain::kConnectorCallName);
   if (!lister || !caller) return;

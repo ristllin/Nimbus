@@ -35,6 +35,9 @@ constexpr size_t kRegMaxToolMarks = 96;          // across every connector
 constexpr size_t kRegMaxToolName = 48;
 constexpr size_t kRegMaxOrgName = 64;            // a Mistral key's organization and workspace names (section D)
 
+// ConnectorRegistry::stopped when Mistral refused the key (the discovery job's word; lane E2-C2 reads it).
+constexpr char kStoppedKeyRefused[] = "key refused";
+
 enum class AccountState : uint8_t { NotChecked = 0, Answers = 1, ToolError = 2 };
 const char* accountStateWords(AccountState s);   // "not checked", "answers", "tool error"
 

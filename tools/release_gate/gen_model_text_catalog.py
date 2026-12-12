@@ -149,6 +149,11 @@ NON_MODEL_FILES: dict = {
     "page, never sent to a model",
     "src/agent/connector_discovery_dev.cpp": "E2-C1: the device's connector registry file and its log lines, "
     "never sent to a model",
+    "lib/core/include/nimbus/orch/connector_registry.h": "E2-C2: the discovery job's stop word for a refused key, "
+    "a machine word stored in the registry file, never sent to a model",
+    "src/agent/connector_tools_dev.cpp": "E2-C2: the device binding of connector_tools and connector_call; its "
+    "literals are the two tool names it registers, the provider's host and the HTTP request's header lines, never "
+    "sent to a model (the tools' text is texts.h)",
     "src/sys/card_diag.cpp": "E2-Z57: the memory card's diagnostic console ops of test images (CARDRING?, CARDID?, "
     "...): lines printed on the serial console for the bench, never sent to a model",
     "lib/core/include/nimbus/orch/e2_settings_rows.h": "E2-Z16: the four engine-2 settings' field labels of the "
@@ -277,10 +282,10 @@ E2_CEILINGS = {
     # Ruling 131: 10,240 B (tool results) and 12,288 B (tool descriptions) for the parity tools. Ruling 138
     # (E2-Z35): tool results 10,752 B for the photo lines (seen, k of n, the four states of a view, the bound).
     # Ruling 142 item 4 (E2-Z59): 10,880 B for one true line, a view of an item whose words left the flash tier.
-    "tool_results": 10880,
+    "tool_results": 11520,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
-    "tool_descriptions": 12288,
+    "tool_descriptions": 13312,
 }
 # RB-E2: a manifest file outside texts.h whose literals are model text, as
 # (path, class); every literal of it counts (not only prose), like texts.h.

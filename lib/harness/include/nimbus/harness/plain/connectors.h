@@ -11,6 +11,7 @@
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/orch/connector_registry.h"
 #include "nimbus/orch/connectors_wire.h"   // ConnectorInfo
+#include "nimbus/orch/tool_registry.h"     // ToolHandler
 
 // plain/connectors.h - lane E2-C2 (rulings 152 and 153): the head knows every connector its keys reach and can
 // read through the ones a key found, whichever provider the head is.
@@ -190,6 +191,10 @@ class DiscoveryExtras {
   struct Readers;
   std::shared_ptr<Readers> rd_;
 };
+
+// The two tools' registry handler: it refuses (they are answered through the turn, never by the LAN, a member or
+// a call outside a turn).
+nimbus::orch::ToolHandler connectorRegistryHandler();
 
 // The provider's slug for a turn's head: what the turn uses now (a fall-back changes it).
 std::string turnHeadProvider(const TurnCtx& turn);

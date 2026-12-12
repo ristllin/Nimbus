@@ -615,32 +615,33 @@ inline constexpr char kControlAfterReply[] = " (runs after this reply is sent)";
 // connector_tools and connector_call (lane E2-C2, plain/connectors.h; PC-0582). Facts only: each refusal is
 // kConnNot and one reason; a provider's own text follows fenced as outside content.
 inline constexpr char kConnNot[] = "not run: ";
-inline constexpr char kConnOwner[] = "owner's own turns only";
-inline constexpr char kConnUnknown[] = "no such connector; found: ";
-inline constexpr char kConnOtherKey[] = "found under another key; the device is looking again";
-inline constexpr char kConnPick[] = "several accounts; account is one of: ";
-inline constexpr char kConnUnread[] = "its tools are not read yet; connector_tools reads them";
+inline constexpr char kConnOwner[] = "owner only";
+inline constexpr char kConnUnknown[] = "unknown; found: ";
+inline constexpr char kConnOtherKey[] = "another key's; searching again";
+inline constexpr char kConnPick[] = "account is one of: ";
+inline constexpr char kConnUnread[] = "tools unread; connector_tools reads them";
 inline constexpr char kConnNoTool[] = "no such tool";
-inline constexpr char kConnChanging[] = "it changes data (not marked read-only by the provider); the device runs read-only tools only";
+inline constexpr char kConnChanging[] = "changes data; only tools marked read-only run";
 inline constexpr char kConnConsent[] =
-    "its answer would reach a model of another provider; that needs the owner's switch on the device web page "
-    "(Assistant > Connectors)";
-inline constexpr char kConnArgs[] = "arguments must be one JSON object under 4096 bytes";
-inline constexpr char kConnLimitMonth[] = "Mistral's monthly limit is reached";
-inline constexpr char kConnBusy[] = "the network connection stayed busy";
-inline constexpr char kConnHttp[] = "Mistral answered HTTP ";
-inline constexpr char kConnKeyKept[] = "; the key is not marked refused";
-inline constexpr char kConnStale[] = "; marked for the next search";
+    "another provider's model would get it; needs the owner's switch (Assistant > Connectors)";
+inline constexpr char kConnArgs[] = "arguments: one JSON object under 4096 B";
+inline constexpr char kConnLimitMonth[] = "monthly limit reached";
+inline constexpr char kConnBusy[] = "connection busy";
+inline constexpr char kConnHttp[] = "Mistral HTTP ";
+inline constexpr char kConnKeyKept[] = "; key not marked refused";
+inline constexpr char kConnStale[] = "; marked stale";
 inline constexpr char kConnWindow[] = "; window ";
-inline constexpr char kConnWait[] = "; wait s ";
+inline constexpr char kConnWait[] = "; Retry-After ";
 inline constexpr char kConnNoRetry[] = "; not tried again";
-inline constexpr char kConnTimeout[] = "no whole answer within 20 s; not tried again";
-inline constexpr char kConnToolError[] = "tool error for this account (its state is now tool error):";
-inline constexpr char kConnLeft[] = " bytes left out; narrower or paging arguments reach the rest]";
+inline constexpr char kConnTimeout[] = "no answer in 20 s, not retried";
+inline constexpr char kConnToolError[] = "tool error (account state set):";
+inline constexpr char kConnLeft[] = " B left out; paging or narrower arguments reach it]";
 inline constexpr char kConnHidden[] = "[not shown: ";
-inline constexpr char kConnAccounts[] = "accounts (label = account): ";
-inline constexpr char kConnTools[] = "tools (ro runs; changes is not run by the device):";
-inline constexpr char kConnMoreTools[] = " more tools not kept";
+inline constexpr char kConnAccounts[] = "accounts (label = name): ";
+inline constexpr char kConnTools[] = "tools (ro: runs; changes: not run):";
+inline constexpr char kConnMoreTools[] = " more not kept";
+inline constexpr char kConnRo[] = " ro";
+inline constexpr char kConnChanges[] = " changes";
 // E2-BFIX4 (PC-0285): an unknown key's answer, "not applied: unsupported; action keys: " and the action
 // argument's own description (the declaration's words).
 inline constexpr char kControlKeys[] = "; action keys: ";

@@ -119,7 +119,7 @@ FoundState foundState(const orch::ConnectorRegistry& current, const orch::Connec
   if (keyTag.empty()) return FoundState::NoKey;
   if (finished && !finished->keyTag.empty() && finished->keyTag != keyTag) return FoundState::KeyChanged;
   if (!current.keyTag.empty() && current.keyTag != keyTag) return FoundState::KeyChanged;
-  if (current.phase == orch::SweepPhase::Idle && current.stopped == "key refused") return FoundState::KeyRefused;
+  if (current.phase == orch::SweepPhase::Idle && current.stopped == orch::kStoppedKeyRefused) return FoundState::KeyRefused;
   if (finished && finished->refreshed) return FoundState::Finished;
   if (current.phase != orch::SweepPhase::Idle) return FoundState::Running;
   return FoundState::NotRun;
@@ -185,6 +185,12 @@ std::string connectorLine(const ConnectorFacts& f, bool toolsOffered, bool cards
 }
 
 std::string turnHeadProvider(const TurnCtx& turn) { return turn.host; }
+
+orch::ToolHandler connectorRegistryHandler() {
+  return [](JsonObjectConst, const orch::Principal&) {
+    return orch::ToolResult::fail(std::string(tr::kConnNot) + tr::kConnOwner);
+  };
+}
 
 bool ConnectorTools::ownerTurn(const TurnCtx& turn) {
   if (!turn.who || !turn.who->owner || !personTrigger(turn.trigger)) return false;
@@ -885,7 +891,7 @@ void ConnectorTools::listTools(const ToolCall& call, const TurnCtx& turn, ToolOu
   std::string descs;
   for (const auto& t : rd.rows) {
     if (!want.empty() && t.name != want) continue;
-    std::string line = "- " + safeName(t.name) + (t.readOnly ? " ro" : " changes") + ":";
+    std::string line = "- " + safeName(t.name) + (t.readOnly ? tr::kConnRo : tr::kConnChanges) + ":";
     for (const auto& p : t.params)
       line += " " + safeName(p.name) + " " + safeName(p.type.empty() ? std::string("any") : p.type) + (p.required ? "*" : "");
     if (t.paramsCut) line += " ...";
