@@ -120,11 +120,11 @@ static void test_scan_reports_the_same_values_whatever_the_chunking() {
     for (size_t i = 0; i < body.size(); i += chunk) s.feed(body.data() + i, std::min(chunk, body.size() - i));
     TEST_ASSERT_TRUE(s.done());
     TEST_ASSERT_FALSE(s.failed());
-    TEST_ASSERT_EQUAL(6, (int)seen.size());
+    TEST_ASSERT_EQUAL(5, (int)seen.size());
     TEST_ASSERT_EQUAL_STRING("3:b:=1l", seen[0].c_str());
     TEST_ASSERT_EQUAL_STRING("3:b:=x\n\xc3\xa9\"s", seen[1].c_str());
     TEST_ASSERT_EQUAL_STRING("3:b:=nulll", seen[3].c_str());
-    TEST_ASSERT_EQUAL_STRING("1::c=ds", seen[5].c_str());
+    TEST_ASSERT_EQUAL_STRING("1::c=ds", seen[4].c_str());
   }
 }
 

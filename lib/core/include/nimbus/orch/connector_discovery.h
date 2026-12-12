@@ -146,11 +146,13 @@ class DiscoveryJob {
   std::string cursor_;
   std::string nextCursor_;
   bool cursorClipped_ = false;
-  std::vector<DiscoveredConnector> staged_;
+  std::vector<DiscoveredConnector> staged_;   // the whole pages read so far
+  std::vector<DiscoveredConnector> answer_;   // the page being read
   DiscoveredConnector item_;
   // credentials phase (RAM only)
   uint8_t scope_ = 0;   // 0 user, 1 workspace, 2 organization
-  std::vector<DiscoveredAccount> found_;
+  std::vector<DiscoveredAccount> found_;         // the scopes read whole so far
+  std::vector<DiscoveredAccount> answerAccts_;   // the scope being read
   DiscoveredAccount acct_;
   // tools (RAM only)
   std::vector<std::string> toolsWanted_;
