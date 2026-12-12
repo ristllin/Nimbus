@@ -241,10 +241,23 @@ struct FileReader : JsonScan::Sink {
     else if (k == "active") cur.active = isStr || v != "false";
     else if (k == "tools") cur.tools = (int)std::strtol(v.c_str(), nullptr, 10);
     else if (k == "readOnly") cur.readOnly = (int)std::strtol(v.c_str(), nullptr, 10);
-    else if (k == "marksCut") cur.marksCut = !isStr && v == "true";
-    else if (k == "marksRead") cur.marksRead = !isStr && v == "true";
-    else if (k == "marksFull") cur.marksFull = !isStr && v == "true";
-    else if (k == "stale") cur.stale = !isStr && v == "true";
+    else onMarkFlag(k, !isStr && v == "true");
+  }
+  // Lane E2-C2: the tool marks' flags of a connector.
+  void onMarkFlag(const std::string& k, bool on) {
+    static const struct {
+      const char* key;
+      bool DiscoveredConnector::*field;
+    } kFlags[] = {{"marksCut", &DiscoveredConnector::marksCut},
+                  {"marksRead", &DiscoveredConnector::marksRead},
+                  {"marksFull", &DiscoveredConnector::marksFull},
+                  {"stale", &DiscoveredConnector::stale}};
+    for (const auto& f : kFlags)
+      if (k == f.key) cur.*(f.field) = on;
+  }
+  // Lane E2-C2: a stored mark is kept only as it was written: a read-only tool's whole name, within the bounds.
+  bool keepMark() const {
+    return !mk.name.empty() && mk.readOnly && cur.marks.size() < kRegMaxToolsPerConnector && marks < kRegMaxToolMarks;
   }
   void onMark(const std::string& k, const std::string& v, bool isStr) {
     if (k == "name" && isStr) mk.name = v.size() <= kRegMaxToolName ? v : std::string();   // whole or not at all
@@ -276,7 +289,7 @@ struct FileReader : JsonScan::Sink {
       }
       acct = DiscoveredAccount();
     } else if (d == 5 && sc.keyAt(3, "marks")) {
-      if (!mk.name.empty() && mk.readOnly && cur.marks.size() < kRegMaxToolsPerConnector && marks < kRegMaxToolMarks) {
+      if (keepMark()) {
         cur.marks.push_back(mk);
         ++marks;
       }

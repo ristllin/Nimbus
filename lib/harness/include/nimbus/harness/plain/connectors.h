@@ -215,11 +215,13 @@ class DiscoveryExtras {
     std::string connector, cred;
   };
   void dropCheck(nimbus::orch::ConnectorRegistry& r);   // the front ask ends; its account's flag clears
+  struct Readers;
+  void finishWhoami(Readers& rd, int status, bool complete, nimbus::orch::ConnectorRegistry& r);
+  void finishTools(Readers& rd, int status, bool complete, nimbus::orch::ConnectorRegistry& r);
   bool whoami_ = false;
   std::vector<Ask> checks_;
   Kind cur_ = Kind::None;
   std::string tool_;
-  struct Readers;
   std::shared_ptr<Readers> rd_;
 };
 

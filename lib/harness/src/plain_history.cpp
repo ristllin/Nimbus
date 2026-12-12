@@ -407,14 +407,16 @@ std::string HistoryTools::answerText(const tx::SearchOutcome& o, const tx::Statu
   return text + restText(o, [this](uint64_t t) { return whenOf(t, tz(t)); });
 }
 
+// Lane E2-C2 (ruling 158 A1): a connector's stored answer (its provider `cp`) this turn's head may not get.
+bool HistoryTools::connectorHeld(const std::string& cp, const TurnCtx& turn) const {
+  return !cp.empty() && !(d_.connectorShown && d_.connectorShown(cp, turn));
+}
+
 // Lane E2-C2 (ruling 158 A1): a hit from a connector's answer stays in only where its provider may get it on this
 // turn; the rest are left out and counted. `connector`: the provider of a hit left in ("" none).
 size_t HistoryTools::connectorHits(const TurnCtx& turn, std::vector<tx::SearchHit>& hits, std::string& connector) const {
   const size_t before = hits.size();
-  hits.erase(std::remove_if(hits.begin(), hits.end(),
-                            [&](const tx::SearchHit& h) {
-                              return !h.cp.empty() && !(d_.connectorShown && d_.connectorShown(h.cp, turn));
-                            }),
+  hits.erase(std::remove_if(hits.begin(), hits.end(), [&](const tx::SearchHit& h) { return connectorHeld(h.cp, turn); }),
              hits.end());
   for (const tx::SearchHit& h : hits)
     if (!h.cp.empty()) connector = h.cp;
@@ -648,6 +650,14 @@ std::string notFoundLine(tx::ItemGone gone, bool live) {
 }
 }  // namespace
 
+namespace {
+// An assistant text is outside when its turn holds outside content (the rest keep their stored class).
+tx::Status assistantOutside(tx::TxFiles& files, const TurnCtx& turn, const tx::Item& it, bool& outside) {
+  if (outside || it.kind != tx::ItemKind::Assistant) return tx::Status::success();
+  return tx::turnHoldsOutside(files, turn.chatKey, it.turn, storedOutside, outside);
+}
+}  // namespace
+
 ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset, size_t limit,
                                   const std::string& cleared) {
   tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
@@ -659,17 +669,18 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
   std::string body;
   size_t total = 0;
   tx::TextPage pg{offset, limit};
-  if (st.ok() && !it.cp.empty() && !(d_.connectorShown && d_.connectorShown(it.cp, turn)))   // E2-C2 (ruling 158 A1)
-    return fail(std::string(texts::tool_results::kConnNot) + texts::tool_results::kConnConsent);
-  if (st.ok()) showClosedSummary(it, cleared, pg);
+  if (st.ok()) {
+    if (connectorHeld(it.cp, turn))   // E2-C2 (ruling 158 A1): a connector's answer this head may not get
+      return fail(std::string(texts::tool_results::kConnNot) + texts::tool_results::kConnConsent);
+    showClosedSummary(it, cleared, pg);
+  }
   offset = pg.offset;
   if (st.ok()) st = tx::itemText(files, turn.chatKey, it, pg, body, total);
   if (st.err == tx::Err::NotFound) return fail(R::kViewGone);
   // Outside when stored, whatever page is asked: the item's own class, or an assistant text of a turn
   // that holds outside content.
   bool outside = storedOutside(it);
-  if (st.ok() && !outside && it.kind == tx::ItemKind::Assistant)
-    st = tx::turnHoldsOutside(files, turn.chatKey, it.turn, storedOutside, outside);
+  if (st.ok()) st = assistantOutside(files, turn, it, outside);
   if (!st.ok()) return fail(std::string(R::kCardStopped));
   const std::string when = whenOf(it.t, it.kind == tx::ItemKind::User ? it.tzMinutes : tz(it.t));
   const std::string id = cleared + "r" + std::to_string(q);

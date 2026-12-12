@@ -266,12 +266,17 @@ struct ToolsReader : JsonScan::Sink {
       cur.desc = cutTo(t, kConnectorDescMax, clipped, &cur.descCut);
     }
   }
+  static bool enumValue(const JsonScan& s, int d) {
+    return (d == 6 && keyOf(s, 5) == "enum") || (d == 8 && keyOf(s, 7) == "enum");
+  }
+  // A type inside anyOf names the parameter's type unless it is the null branch.
+  static bool anyOfType(const JsonScan& s, int d, const std::string& key, const std::string& t) {
+    return d == 7 && keyOf(s, 5) == "anyOf" && key == "type" && t != "null";
+  }
   void paramField(const JsonScan& s, int d, const std::string& key, const std::string& t, bool clipped) {
-    const bool enumValue = (d == 6 && keyOf(s, 5) == "enum") || (d == 8 && keyOf(s, 7) == "enum");
-    if (d == 5 && key == "type") param.type = clipUtf8(t, 24);
-    else if (d == 7 && keyOf(s, 5) == "anyOf" && key == "type" && t != "null" && param.type.empty()) param.type = clipUtf8(t, 24);
+    if ((d == 5 && key == "type") || (anyOfType(s, d, key, t) && param.type.empty())) param.type = clipUtf8(t, 24);
     else if (d == 5 && key == "description" && !want.empty()) param.desc = cutTo(t, kConnectorParamDescMax, clipped, &param.descCut);
-    else if (enumValue && param.oneOf.size() < 8) param.oneOf.push_back(clipUtf8(t, 32));
+    else if (enumValue(s, d) && param.oneOf.size() < 8) param.oneOf.push_back(clipUtf8(t, 32));
   }
   void onClose(const JsonScan& s) override {
     const int d = s.depth();   // the closing frame is frame(d - 1)
@@ -597,28 +602,33 @@ void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry&
   std::shared_ptr<Readers> rd;
   rd.swap(rd_);
   if (k == Kind::None || !rd) return;
-  if (k == Kind::Whoami) {
-    whoami_ = false;
-    const bool ok = whole(status, complete, rd->whoJs) && rd->who.sawRoot;
-    r.orgName = ok ? orch::regClip(oneLine(rd->who.org), orch::kRegMaxOrgName) : std::string();
-    r.workspaceName = ok ? orch::regClip(oneLine(rd->who.ws), orch::kRegMaxOrgName) : std::string();
-    return;
-  }
+  if (k == Kind::Whoami) return finishWhoami(*rd, status, complete, r);
   if (checks_.empty()) return;
+  if (k == Kind::Tools) return finishTools(*rd, status, complete, r);
   const Ask a = checks_.front();
-  if (k == Kind::Tools) {   // the check itself goes on the next pass, when there is a tool it can run
-    const bool read = whole(status, complete, rd->toolsJs) && rd->tools.sawArray &&
-                      orch::setToolMarks(r, a.connector, marksOf(rd->tools), rd->tools.listed, rd->tools.readOnly);
-    const orch::DiscoveredConnector* c = r.find(a.connector);
-    if (!read || !c || orch::checkTool(*c).empty()) dropCheck(r);   // ends (ruling 158 A5): the page says why
-    return;
-  }
   dropCheck(r);
   orch::DiscoveredConnector* c = r.find(a.connector);
   const bool ok = whole(status, complete, rd->callJs) && rd->call.sawContent;
   if (c)
     for (auto& acct : c->accounts)
       if (acct.cred == a.cred) checkAnswered(acct, status, ok, rd->call, rd->errBody);
+}
+
+void DiscoveryExtras::finishWhoami(Readers& rd, int status, bool complete, orch::ConnectorRegistry& r) {
+  whoami_ = false;
+  const bool ok = whole(status, complete, rd.whoJs) && rd.who.sawRoot;
+  r.orgName = ok ? orch::regClip(oneLine(rd.who.org), orch::kRegMaxOrgName) : std::string();
+  r.workspaceName = ok ? orch::regClip(oneLine(rd.who.ws), orch::kRegMaxOrgName) : std::string();
+}
+
+// A check's tools answer: the check itself goes on the next pass when there is a tool it can run; otherwise it
+// ends (ruling 158 A5) and the page says why.
+void DiscoveryExtras::finishTools(Readers& rd, int status, bool complete, orch::ConnectorRegistry& r) {
+  const std::string conn = checks_.front().connector;
+  const bool read = whole(status, complete, rd.toolsJs) && rd.tools.sawArray &&
+                    orch::setToolMarks(r, conn, marksOf(rd.tools), rd.tools.listed, rd.tools.readOnly);
+  const orch::DiscoveredConnector* c = r.find(conn);
+  if (!read || !c || orch::checkTool(*c).empty()) dropCheck(r);
 }
 
 // ---- the two tools ------------------------------------------------------------------------------------------

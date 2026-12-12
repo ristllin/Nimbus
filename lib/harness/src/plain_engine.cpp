@@ -569,7 +569,7 @@ class TurnRun {
     t_.firstQ = own;
     if (st.ok()) makeRoom();
     t_.firstQ = own ? own : c_.nextQ;
-    if (own) resumedConnectors();   // lane E2-C2 (ruling 158 A3)
+    resumedConnectors(own);   // lane E2-C2 (ruling 158 A3)
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
     channelNote(in);         // E2-Z13: the channel's form, after the cache point, when it changed
@@ -656,7 +656,8 @@ class TurnRun {
 
   // Lane E2-C2 (ruling 158 A3): a resumed turn holds the connector answers its cut run stored: the fail-over
   // guard knows them again from the stored results' provider marks.
-  void resumedConnectors() {
+  void resumedConnectors(uint64_t resumedFrom) {
+    if (!resumedFrom) return;   // not a resumed run
     tx::Item& it = t_.read;
     for (size_t i = 0; i < d_.arena->count(); ++i) {
       tx::ArenaEntry e;
