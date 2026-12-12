@@ -64,10 +64,13 @@ def _code(line: str) -> str:
 # (src/sys/net_util.h) every host-based connect now goes through.
 _TLS_CONNECT = re.compile(r"(?:(?:\.|->)connect|connectHost)\s*\(")
 # Taking the work slot: the scope guard (arbiter::WorkSlot, or a nimbus::HeldSlot built
-# on acquireWork) or the hand-held call. A declaration only: `WorkSlot& s` or a
-# parameter does not take it.
+# on acquireWork), the hand-held call, or (lane E2-C6) a scope guard made into an owning
+# pointer that a request's own holder keeps until it closes (`x.reset(new arbiter::WorkSlot(ms))`,
+# connector_tools_dev.cpp's DevIo). A declaration only: `WorkSlot& s` or a parameter does not
+# take it, and neither does a bare `new WorkSlot(...)` nobody owns.
 _TAKES_SLOT = re.compile(
     r"\bacquireWork\s*\(|\bWorkSlot\s+\w+\s*[({]|\bHeldSlot\s+\w+\s*[({]\s*&?\s*(?:\w+::)*acquireWork\b"
+    r"|\.reset\s*\(\s*new\s+(?:\w+::)*WorkSlot\s*\("
 )
 
 
@@ -104,6 +107,9 @@ _HELD_BY_CALLER = {
     # Lane SNI: the MCP dial takes the TLS client by its type (so it names the host); both
     # callers, exchange and httpDo, hold the slot with the scope guard.
     ("agent/connectors.cpp", "mcpConnect"): ["exchange"],
+    # Lane E2-C6: the connector discovery's one request runs inside attemptProbe, whose gate takes the slot
+    # (acquireWork) before the request and gives it back after it (test_discovery_request_runs_inside_the_gate).
+    ("agent/provider_verify.cpp", "discoveryIo"): ["runDiscoveryRequest", "runDiscoveryStep"],
 }
 
 # Files whose TLS is outside the work slot by design.
@@ -208,6 +214,42 @@ def test_guard_flags_a_raw_connect_and_accepts_the_slot_forms():
     guarded_host = _GUARDED.replace("return c.connect(\"h\", 443);", "return connectHost(c, \"h\", 443);")
     for ok in (_GUARDED, held, by_hand, guarded_host):
         assert _tls_offenders("agent/x.cpp", ok) == [], ok
+
+
+def test_guard_accepts_an_owned_slot_and_nothing_looser():
+    """Lane E2-C6 counter-test: a slot made into an owning pointer before the connect passes; the same slot made
+    after the connect, a bare `new` nobody keeps, and one named only in a comment still fail."""
+    flagged = ["src/agent/x.cpp:1 fetchIt() opens TLS without the work slot"]
+    owned = _RAW.replace(
+        "  WiFiClientSecure c;", "  io.slot.reset(new arbiter::WorkSlot(5000));\n  if (!*io.slot) return false;\n  WiFiClientSecure c;"
+    )
+    assert _tls_offenders("agent/x.cpp", owned) == []
+    late = _RAW.replace(
+        "  return c.connect(\"h\", 443);",
+        "  bool ok = c.connect(\"h\", 443);\n  io.slot.reset(new arbiter::WorkSlot(1));\n  return ok;",
+    )
+    assert _tls_offenders("agent/x.cpp", late) == flagged
+    bare = _RAW.replace("  WiFiClientSecure c;", "  new arbiter::WorkSlot(5000);\n  WiFiClientSecure c;")
+    assert _tls_offenders("agent/x.cpp", bare) == flagged
+    commented = _RAW.replace("  WiFiClientSecure c;", "  // io.slot.reset(new arbiter::WorkSlot(5000));\n  WiFiClientSecure c;")
+    assert _tls_offenders("agent/x.cpp", commented) == flagged
+
+
+def test_discovery_request_runs_inside_the_gate():
+    """Lane E2-C6: discoveryIo's one caller is runDiscoveryRequest, whose one caller is runDiscoveryStep, which runs
+    it only as attemptProbe's sync with a gate that takes the slot (attemptProbe takes it before sync and gives it back
+    on every path: test/test_provider_verify_retry)."""
+    fns = _fn_map("agent/provider_verify.cpp")
+    for callee, caller in (("discoveryIo", "runDiscoveryRequest"), ("runDiscoveryRequest", "runDiscoveryStep")):
+        users = [n for n, (_, b) in fns.items() if n != callee and re.search(rf"\b{callee}\s*\(", _strip(b))]
+        assert users == [caller], f"{callee}() is called from {users}"
+    step = _strip(fns["runDiscoveryStep"][1])
+    assert re.search(r"gate\.acquireSlot\s*=\s*\[\]\s*\{\s*return\s+arbiter::acquireWork\(", step)
+    assert re.search(r"attemptProbe\(\s*gate\s*,\s*\[&\]\s*\{\s*return\s+runDiscoveryRequest\(", step)
+    probe = (_REPO / "src" / "agent" / "workspace_probe.h").read_text()
+    body = probe[probe.index("inline const char* attemptProbe(") :]
+    body = body[: body.index("\n}\n")]
+    assert body.index("gate.acquireSlot()") < body.index("sync()") < body.rindex("gate.releaseSlot()")
 
 
 def test_archive_tls_runs_only_on_the_poll_task():
