@@ -1415,7 +1415,6 @@ class TurnRun {
         if (!connectorResultsMayGo(tg.provider) ||
             !tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok())
           continue;
-        event("connector-start:" + ask.provider + ">" + tg.provider);
         t_.tried.push_back(ask.provider + "/" + ask.model);
         takeHead(tg, t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap);
         return;
@@ -1424,7 +1423,6 @@ class TurnRun {
     const std::string head = slotNow();
     for (const std::string& from : t_.connectorFrom)
       if (from != head && !(d_.connectorShare && d_.connectorShare(from))) t_.ladder.stubConnectors.push_back(from);
-    event("connector-stubs");
   }
   // Lane E2-C2 (ruling 152 item 2, objection 2): a turn that holds a connector's answer moves only to a head of
   // that connector's provider, or to another provider's with the owner's consent (connectorShare). A routed head

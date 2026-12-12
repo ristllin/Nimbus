@@ -502,7 +502,8 @@ tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, 
     sd.clears = &memo.clears;
   }
   sd.itemOutside = storedOutside;
-  sd.withheld = [this, turn](const tx::Item& it) { return connectorHeld(it.cp, turn); };   // E2-C2 round 3
+  // E2-C2 round 3: the deps live only inside this call, while `turn` does: no copy of the turn is kept.
+  sd.withheld = [this, t = &turn](const tx::Item& it) { return connectorHeld(it.cp, *t); };
   return sd;
 }
 
