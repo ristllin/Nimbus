@@ -26,6 +26,7 @@ provider (pin claude-haiku-5-5, effort low).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import time
 
@@ -76,8 +77,24 @@ def _today_utc() -> str:
 
 
 def _inject(device, page_json: str):
-    # TGINJECT feeds one raw getUpdates body into the receive path (lane N's verb).
-    device.cmd("TGINJECT " + page_json, "TGINJECT", timeout=10.0)
+    # TGINJECT feeds one raw getUpdates body into the receive path (lane N's verb). Lane E2-Z67d: a page whose
+    # line is over the console's 4096 B (the media page is 5.9 KB) goes as several pages, in order.
+    for part in _console_pages(page_json):
+        device.cmd("TGINJECT " + part, "TGINJECT", timeout=10.0)
+
+
+def _console_pages(page_json: str, cap: int = 4000) -> list:
+    """The page as one or more getUpdates bodies whose TGINJECT line fits the console, updates kept in order."""
+    if len("TGINJECT " + page_json) <= cap:
+        return [page_json]
+    pages, cur = [], []
+    for up in json.loads(page_json)["result"]:
+        if cur and len("TGINJECT " + json.dumps({"ok": True, "result": cur + [up]}, separators=(",", ":"))) > cap:
+            pages.append(cur)
+            cur = []
+        cur.append(up)
+    pages.append(cur)
+    return [json.dumps({"ok": True, "result": p}, separators=(",", ":")) for p in pages]
 
 
 def _wait_for(pred, timeout=180.0, every=3.0):
@@ -200,7 +217,9 @@ def _check_full_size(at, uid, sent, big, rows):
 
 @pytest.mark.net
 @pytest.mark.hil
-def test_inbound_media_full_size_then_replay_and_retention(device, net, secrets, require_secret):
+def test_inbound_media_full_size_then_replay_and_retention(device, net, secrets, require_secret, bench):
+    # Lane E2-Z67d: the media is fetched with the bot's token (getFile); the bench fixture sets the test bot
+    # on the unit for the leg and clears it after (the unit has no token otherwise).
     ip = lan_ip_or_skip(device, net, secrets, require_secret)
     tok = _webtok(device)
     token, chat = _bench_env()
@@ -303,7 +322,9 @@ def test_device_replies_are_saved_whole(device, net, secrets, require_secret):
 
 @pytest.mark.net
 @pytest.mark.hil
-def test_streamed_download_heap_low_water(device, net, secrets, require_secret):
+def test_streamed_download_heap_low_water(device, net, secrets, require_secret, bench):
+    # Lane E2-Z67d: the media is fetched with the bot's token (getFile); the bench fixture sets the test bot
+    # on the unit for the leg and clears it after (the unit has no token otherwise).
     ip = lan_ip_or_skip(device, net, secrets, require_secret)
     tok = _webtok(device)
     token, chat = _bench_env()

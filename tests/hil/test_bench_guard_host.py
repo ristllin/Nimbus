@@ -660,3 +660,29 @@ def test_no_runner_or_doc_names_a_forbidden_mac():
         if any(p.search(text) for p in patterns):
             offenders.append(os.path.relpath(path, REPO))
     assert offenders == []
+
+
+IOREG = (
+    '+-o USB JTAG/serial debug unit@02100000  <class IOUSBHostDevice>\n'
+    '      "locationID" = 34603008\n'
+    f'      "USB Serial Number" = "{BENCH_MAC}"\n'
+    '+-o USB JTAG/serial debug unit@01100000  <class IOUSBHostDevice>\n'
+    '      "locationID" = 17825792\n'
+    '      "USB Serial Number" = "84:C7:BB:00:00:01"\n'
+)
+
+
+def test_usb_reset_serial_finds_a_wedged_board_by_its_registry_place(usb):
+    """Lane E2-Z67d: a wedged classic reads '' to libusb; --serial finds it at the place the registry gives its
+    serial, and only there (never the board beside it, never off macOS, never a second match)."""
+    assert usb.location_path(34603008) == (2, [1])
+    assert usb.location_path(0x02130000) == (2, [1, 3])
+    wedged = SimpleNamespace(bus=2, port_numbers=(1,))
+    other = SimpleNamespace(bus=1, port_numbers=(1,))
+    got = usb.with_registry_serial([other, wedged], ["84:C7:BB:00:00:01", ""], BENCH_MAC, "darwin", ioreg=IOREG)
+    assert got == ["84:C7:BB:00:00:01", BENCH_MAC]
+    assert usb.select_targets(got, serial=BENCH_MAC) == ([1], None)
+    assert usb.with_registry_serial([other, wedged], ["84", ""], BENCH_MAC, "linux", ioreg=IOREG) == ["84", ""]
+    elsewhere = SimpleNamespace(bus=3, port_numbers=(1,))
+    assert usb.with_registry_serial([elsewhere], [""], BENCH_MAC, "darwin", ioreg=IOREG) == [""]
+    assert usb.registry_location(IOREG + IOREG, BENCH_MAC) is None

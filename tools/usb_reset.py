@@ -156,6 +156,55 @@ def _serial(dev) -> str:
         return ""
 
 
+def registry_location(ioreg_text: str, serial: str) -> "int | None":
+    """The macOS registry's locationID of the one USB device whose serial is exactly `serial` (None when it is not
+    there once). A wedged S3 answers no serial string to libusb, while the registry keeps what it read at
+    enumeration."""
+    import re
+
+    want, found = _norm(serial), []
+    for block in re.split(r"\+-o ", ioreg_text):
+        sn = re.search(r'"USB Serial Number" = "([^"]*)"', block)
+        lo = re.search(r'"locationID" = (\d+)', block)
+        if sn and lo and _norm(sn.group(1)) == want:
+            found.append(int(lo.group(1)))
+    return found[0] if len(found) == 1 else None
+
+
+def location_path(location: int) -> "tuple[int, list[int]]":
+    """A macOS locationID as (bus, port path): 0x02130000 is bus 2, ports [1, 3]."""
+    ports = []
+    for shift in (20, 16, 12, 8, 4, 0):
+        n = (location >> shift) & 0xF
+        if n == 0:
+            break
+        ports.append(n)
+    return location >> 24, ports
+
+
+def with_registry_serial(devs, serials, serial: str, platform: str, ioreg=None) -> "list[str]":
+    """Lane E2-Z67d: --serial names a board libusb reads as '' (a wedged USB). On macOS the registry still holds its
+    serial and location; the one device at that bus and port path gets the serial back, so --serial finds it by
+    its own serial, never by skipping another board. Elsewhere, or when the registry does not place it once, the
+    serials are as libusb read them."""
+    if platform != "darwin" or any(_norm(serial) in _norm(s) for s in serials):
+        return serials
+    if ioreg is None:
+        import subprocess
+
+        ioreg = subprocess.run(["ioreg", "-p", "IOUSB", "-l", "-w0"], capture_output=True, text=True).stdout
+    loc = registry_location(ioreg, serial)
+    if loc is None:
+        return serials
+    bus, ports = location_path(loc)
+    at = [i for i, d in enumerate(devs) if not serials[i] and d.bus == bus and list(getattr(d, "port_numbers", None) or []) == ports]
+    if len(at) != 1:
+        return serials
+    out = list(serials)
+    out[at[0]] = serial
+    return out
+
+
 def _norm(s: str) -> str:
     return (s or "").upper().replace(":", "")
 
@@ -253,6 +302,8 @@ def main(argv: "list[str] | None" = None) -> int:
             return 1
 
     serials = [_serial(d) for d in devs]
+    if args.serial and not bench_guard.forbidden_label(args.serial):
+        serials = with_registry_serial(devs, serials, args.serial, current_platform())
     sel, err = select_targets(serials, all_=args.all, serial=args.serial, skip=args.skip)
     if err:
         print(err)
