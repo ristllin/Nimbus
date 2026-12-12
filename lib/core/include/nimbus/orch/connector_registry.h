@@ -49,6 +49,7 @@ struct DiscoveredConnector {
   std::string visibility;  // shared_global, shared_org, shared_workspace, private
   bool checked = false;    // its accounts were read in the current sweep
   bool signedIn = false;   // Mistral's own is_authenticated on the list item (a hint, never a check)
+  bool active = true;      // false when Mistral lists it as inactive: not usable (the single probe's rule)
   int tools = -1;          // tools the provider lists for it; -1 not fetched yet
   int readOnly = -1;       // of those, the ones it marks read-only; -1 not fetched yet
   std::vector<DiscoveredAccount> accounts;

@@ -116,6 +116,7 @@ std::string connectorJson(const DiscoveredConnector& c) {
   jsonStr(j, "visibility", c.visibility);
   jsonBool(j, "checked", c.checked);
   jsonBool(j, "signedIn", c.signedIn);
+  jsonBool(j, "active", c.active);
   jsonNum(j, "tools", c.tools);
   jsonNum(j, "readOnly", c.readOnly);
   j += "\"accounts\":[";
@@ -209,6 +210,7 @@ struct FileReader : JsonScan::Sink {
     if (setField(f, k, v)) return;
     if (k == "checked") cur.checked = !isStr && v == "true";
     else if (k == "signedIn") cur.signedIn = !isStr && v == "true";
+    else if (k == "active") cur.active = isStr || v != "false";
     else if (k == "tools") cur.tools = (int)std::strtol(v.c_str(), nullptr, 10);
     else if (k == "readOnly") cur.readOnly = (int)std::strtol(v.c_str(), nullptr, 10);
   }
@@ -342,8 +344,9 @@ void JsonScan::endScalar(bool isString) {
   } else if (isString && strIsKey_) {
     stack_.back().member = buf_;
     stack_.back().expectKey = false;
+    stack_.back().haveMember = true;
   } else {
-    if (!stack_.back().array && stack_.back().member.empty()) {
+    if (!stack_.back().array && !stack_.back().haveMember) {
       failed_ = true;   // a value with no key inside an object
       return;
     }
@@ -426,6 +429,7 @@ void JsonScan::putComma() {
   } else if (!stack_.back().array) {
     stack_.back().member.clear();
     stack_.back().expectKey = true;
+    stack_.back().haveMember = false;
   }
 }
 
@@ -460,7 +464,7 @@ void JsonScan::putStructural(char c) {
     case ',': putComma(); return;
     case ':':
       if (overDepth_ > 0) return;
-      if (stack_.empty() || stack_.back().array || stack_.back().member.empty()) failed_ = true;
+      if (stack_.empty() || stack_.back().array || !stack_.back().haveMember) failed_ = true;
       return;
     case '"': beginString(); return;
     default: beginLiteral(c);
@@ -546,6 +550,8 @@ void DiscoveryJob::resume() {
     pages_ = 0;
   } else if (reg_.phase == SweepPhase::Credentials && reg_.at >= reg_.connectors.size()) {
     reg_.phase = SweepPhase::Idle;
+  } else if (reg_.phase == SweepPhase::Credentials) {
+    cut_ = reg_.cut;   // what the list found before the restart
   }
   scope_ = 0;
   found_.clear();
@@ -623,6 +629,7 @@ void DiscoveryJob::onListValue(const JsonScan& s, const std::string& key, const 
   if (!s.keyAt(1, "items")) return;
   if (!isString) {
     if (d == 3 && key == "is_authenticated") item_.signedIn = text == "true";
+    if (d == 3 && key == "active") item_.active = text != "false";
     return;
   }
   if (d == 3 && !s.frame(2).array) {
@@ -694,7 +701,7 @@ void DiscoveryJob::onCredentialClose(const JsonScan& s) {
   if (!acct_.cred.empty() && found_.size() + answerAccts_.size() < kRegMaxAccountsPerConnector)
     answerAccts_.push_back(acct_);
   else if (!acct_.cred.empty())
-    cut_ = true;
+    cut_ = reg_.cut = true;
   acct_ = DiscoveredAccount();
 }
 
@@ -768,6 +775,7 @@ DiscoveryJob::Step DiscoveryJob::finishTools() {
 
 DiscoveryJob::Step DiscoveryJob::finishList(uint64_t nowEpoch) {
   if (cursorClipped_) return stop("no answer");   // a cursor cut short would page wrongly
+  if (!nextCursor_.empty() && nextCursor_ == cursor_) return stop("no answer");   // a stuck cursor: keep the last list
   // Only a whole page counts: a page cut short and asked again never adds an item twice.
   for (auto& c : answer_) staged_.push_back(std::move(c));
   answer_.clear();
@@ -797,6 +805,7 @@ DiscoveryJob::Step DiscoveryJob::finishList(uint64_t nowEpoch) {
   cursor_.clear();
   reg_.phase = SweepPhase::Credentials;
   reg_.at = 0;
+  reg_.cut = cut_;   // saved with the phase, so a restart keeps it
   scope_ = 0;
   found_.clear();
   if (reg_.connectors.empty()) return endSweep(nowEpoch);
@@ -818,7 +827,7 @@ void DiscoveryJob::mergeAccounts(DiscoveredConnector& c) {
   for (size_t i = 0; i < reg_.at; ++i) others += reg_.connectors[i].accounts.size();
   if (others + found_.size() > kRegMaxAccounts) {
     found_.resize(others >= kRegMaxAccounts ? 0 : kRegMaxAccounts - others);
-    cut_ = true;
+    cut_ = reg_.cut = true;
   }
   c.accounts.swap(found_);
   found_.clear();
@@ -851,6 +860,7 @@ void workspaceFromRegistry(const ConnectorRegistry& r, MistralWorkspace& ws) {
   ws.listed = "\n";
   ws.signedIn = "\n";
   for (const auto& c : r.connectors) {
+    if (!c.active) continue;   // listed as inactive: not usable, as parseMistralWorkspaceConnectors rules
     ws.listed += c.name + "\n";
     if (!c.id.empty()) ws.listed += c.id + "\n";
     if (!c.signedIn) continue;   // Mistral's own hint, as the single probe read it (connectors_wire.h)

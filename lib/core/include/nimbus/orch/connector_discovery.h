@@ -35,6 +35,7 @@ class JsonScan {
   struct Frame {
     bool array = false;
     bool expectKey = false;   // an object's next string is a member key
+    bool haveMember = false;  // a member key was read ("" is a legal key)
     std::string key;          // the member key that named this container ("" for an array element)
     std::string member;       // an object's member being read
   };
