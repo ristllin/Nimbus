@@ -323,7 +323,7 @@ def test_l42_v4513_control_loops(device, net, bench, require_manual):
     assert n >= 3, f"v4.5.13 did not loop on a full NVS (dispatched {n} times)"
 
 
-def injected_page(chat_id: str, texts: Iterable[str], first_id: int = 900000001) -> str:
+def injected_page(chat_id: str, texts: Iterable[str], first_id: int = 900000001, date0: int = 1760000000) -> str:
     """A raw getUpdates body carrying ``texts`` from ``chat_id``, one update each."""
     result = []
     for i, t in enumerate(texts):
@@ -333,7 +333,7 @@ def injected_page(chat_id: str, texts: Iterable[str], first_id: int = 900000001)
                 "update_id": uid,
                 "message": {
                     "message_id": uid,
-                    "date": 1760000000 + i,
+                    "date": date0 + i,
                     "chat": {"id": int(chat_id), "type": "private"},
                     "from": {"id": int(chat_id), "is_bot": False, "first_name": "Bench"},
                     "text": t,
@@ -350,7 +350,12 @@ def test_l42_injected_burst_splits_commands(device, net, bench):
     watch = Watch(net)
     before = watch.state()["tgPoll"]
     texts = ("inject one", "inject two", "/help", "inject four")
-    line = os.environ.get("NIMBUS_L42_INJECT", "TGINJECT {json}").format(json=injected_page(chat, texts))
+    # Lane E2-Z67d: engine 2 answers an update id once, across restarts ("already taken before the restart: not
+    # answered again"), and the storm guard drops a message seen before ("3 duplicates dropped"), so the fixed ids
+    # and dates of an earlier run left this run's turns unanswered: the ids and the dates rise.
+    first = int(time.time() * 1000) % 2_000_000_000
+    page = injected_page(chat, texts, first_id=first, date0=int(time.time()))
+    line = os.environ.get("NIMBUS_L42_INJECT", "TGINJECT {json}").format(json=page)
     device.cmd(line, expect="TGINJECT", timeout=10.0)
     device.expect("telegram: injected page: 4 messages batched into 3 turns", timeout=120.0)
     assert wait_until(lambda: dispatch_counts(episodic(net), texts)["inject four"] >= 1, 120)
