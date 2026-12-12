@@ -64,3 +64,14 @@ def test_the_head_the_keys_the_clock_and_the_counter_are_put_back():
 
 def test_a_clock_within_two_minutes_is_left_alone():
     assert bs.plan(snap(), snap(epoch=1796610000 + 90)) == []
+
+
+def test_an_allowlist_left_behind_is_put_back_even_with_the_token_cleared():
+    """Lane E2-Z67d: a leg cleared its bot token but left the test chat on the allowlist; has_tg read false before
+    and after, so nothing was put back and the board kept a chat on its allowlist."""
+    before = snap(dict(ORCH, tgAllow=""))
+    after = snap(dict(ORCH, tgAllow="900000001"))
+    assert bs.plan(before, after) == [("web", {"tgAllow": ""})]
+    with_token = snap(dict(ORCH, hasTg=True, tgAllow="900000001"))
+    assert bs.plan(before, with_token) == [("web", {"clr_tgToken": "1", "tgAllow": ""})]
+    assert bs.plan(before, snap(dict(ORCH, tgAllow=""))) == []

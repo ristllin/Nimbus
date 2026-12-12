@@ -37,6 +37,9 @@ class BoardState(NamedTuple):
     spent: Optional[int]
     limit: Optional[int]
     fault: Optional[str]
+    # Lane E2-Z67d: the Telegram allowlist as /api/orch reads it (tgAllow). A leg that cleared its token but left
+    # the test chat on the allowlist went unnoticed: has_tg alone was false before and after.
+    allow: Optional[str] = None
 
 
 def _clock(line: str) -> Tuple[Optional[int], Optional[int]]:
@@ -76,6 +79,7 @@ def snapshot(orch: dict, clock_line: str, spend_json: str, fault_line: str, host
         spent=spend.get("spentCents"),
         limit=spend.get("limitCents"),
         fault=_fault(fault_line),
+        allow=orch.get("tgAllow"),
     )
 
 
@@ -102,7 +106,9 @@ def _orch_steps(before: BoardState, after: BoardState) -> List[Tuple[str, object
     if before.sfx is not None and (after.sfx, after.tts) != (before.sfx, before.tts):
         steps.append(("web", {"sfxVol": str(before.sfx), "ttsOn": "1" if before.tts else "0"}))
     if after.has_tg and not before.has_tg:
-        steps.append(("web", {"clr_tgToken": "1", "tgAllow": ""}))
+        steps.append(("web", {"clr_tgToken": "1", "tgAllow": before.allow or ""}))
+    elif before.allow is not None and after.allow is not None and after.allow != before.allow:
+        steps.append(("web", {"tgAllow": before.allow}))
     return steps
 
 
