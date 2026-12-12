@@ -112,6 +112,7 @@ struct FetchIo {
   // answer streams through a small buffer of any size and never Truncates; `len` counts
   // every byte read.
   std::function<void(const char*, size_t)> sink;
+  size_t sinkMax = 0;   // with a sink: the most bytes passed on (0 no bound); past it, Truncated
 };
 
 enum class FetchResult : uint8_t { Ok, Truncated, Deadline, TurnStarted, ConnectFailed };
