@@ -146,6 +146,17 @@ def ota_state(device) -> dict:
     return m.groupdict()
 
 
+def _ota_state_or_none(device) -> Optional[dict]:
+    """OTA? while the board may still be starting: None when it is not answered. Lane E2-Z67d: the boot pump
+    answers PING ("PONG (boot console)") and discards OTA?, so one unanswered read failed the whole wait."""
+    from device import ExpectTimeout
+
+    try:
+        return ota_state(device)
+    except ExpectTimeout:
+        return None
+
+
 def wait_until(pred, timeout: float, every: float = 2.0) -> bool:
     end = time.time() + timeout
     while time.time() < end:
@@ -457,7 +468,7 @@ def test_l43_otasim_rollback_at_reserve(device, net, orch):
     try:
         device.send("REBOOT")
         # Each pending boot aborts before mark-valid; the guard must give up within 3.
-        assert wait_until(lambda: device.ping(timeout=3.0) and rolled_back(ota_state(device)), 120, every=4.0), (
+        assert wait_until(lambda: device.ping(timeout=3.0) and rolled_back(_ota_state_or_none(device)), 120, every=4.0), (
             "the bad image did not roll back within its attempt budget at reserve+1"
         )
         assert int(ota_state(device)["boots"]) == 0
