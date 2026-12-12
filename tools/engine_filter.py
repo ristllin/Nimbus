@@ -12,6 +12,13 @@ compiled, so its object, and the unwind tables --gc-sections keeps for a loaded 
 (.eh_frame), never reach the link. The host builds (pio test -e native, nimbusd, harness-lab)
 do not run this script and compile both engines.
 
+Engine 2 also compiles with -fno-ipa-sra (lane E2-SZ1, CODEGEN_FLAGS below). GCC's IPA-SRA makes a
+private copy of a COMDAT template function (ArduinoJson's parser and serializer, std::string members)
+in every object that calls it, and the linker cannot fold private copies: on esp32s3-cyd-e2 at
+215a2189d they were about 300 KB of the image. Without the pass each instantiation stays one COMDAT
+copy. It is a code generation choice only: what the code does is the same. The flag joins CCFLAGS, so
+src/, every library and the framework sources of the env compile with it; engine 1 is not touched.
+
 Fails closed: an unknown engine number or a missing list stops the build.
 tools/release_gate/check_engine_filter.py checks the lists against the tree and the built maps.
 """
@@ -27,6 +34,8 @@ DEFAULT_ENGINE = 1
 LIST_DIR = os.path.join("tools", "engine")
 # The list of sources an env of engine N must NOT compile.
 DROP_LIST = {1: "engine2_only.txt", 2: "engine1_only.txt"}
+# Compiler flags an env of engine N adds to every C and C++ compile (see the module text).
+CODEGEN_FLAGS = {1: [], 2: ["-fno-ipa-sra"]}
 
 
 class EngineFilterError(Exception):
@@ -97,8 +106,12 @@ def install(env) -> int:
     drop = dropped_paths(root, engine)
     middleware = make_middleware(drop)
     env.AddBuildMiddleware(middleware)
+    if CODEGEN_FLAGS[engine]:
+        env.Append(CCFLAGS=list(CODEGEN_FLAGS[engine]))
     name = env["PIOENV"]
     print(f"engine_filter: {name} builds engine {engine}, drops the {len(drop)} sources of the other engine")
+    if CODEGEN_FLAGS[engine]:
+        print(f"engine_filter: {name} compiles with {' '.join(CODEGEN_FLAGS[engine])}")
     # The count of files the build actually collected and dropped (a library the env never
     # builds drops none), printed once the SConscripts have run.
     atexit.register(

@@ -45,6 +45,7 @@ class FakeEnv(dict):
         super().__init__(PROJECT_DIR=root, PIOENV="esp32s3-cyd")
         self.engine = engine
         self.middlewares = []
+        self.appended = {}
         self.exit_code = None
 
     def GetProjectOption(self, name, default=None):  # noqa: N802 - PlatformIO's name
@@ -53,6 +54,10 @@ class FakeEnv(dict):
 
     def AddBuildMiddleware(self, callback, pattern=None):  # noqa: N802
         self.middlewares.append((callback, pattern))
+
+    def Append(self, **kw):  # noqa: N802
+        for key, value in kw.items():
+            self.appended.setdefault(key, []).extend(value)
 
     def Exit(self, code):  # noqa: N802
         self.exit_code = code
@@ -128,6 +133,20 @@ class ExtraScriptTests(unittest.TestCase):
         callback, pattern = env.middlewares[0]
         self.assertIsNone(pattern)
         self.assertIsNone(callback(FakeNode(os.path.join(root, "lib", "x", "plain_y.cpp"))))
+
+    def test_engine1_adds_no_compiler_flag(self):
+        env = FakeEnv(make_tree({"engine2_only.txt": ""}), engine="1")
+        run_as_extra_script(env)
+        self.assertIsNone(env.exit_code)
+        self.assertEqual(env.appended, {})
+
+    def test_engine2_compiles_without_ipa_sra(self):
+        # Lane E2-SZ1: IPA-SRA's private clones of COMDAT templates were ~300 KB of the cyd-e2 image.
+        env = FakeEnv(make_tree({"engine1_only.txt": "src/agent/x_e1.cpp\n"}), engine="2")
+        run_as_extra_script(env)
+        self.assertIsNone(env.exit_code)
+        self.assertEqual(len(env.middlewares), 1)
+        self.assertEqual(env.appended, {"CCFLAGS": ["-fno-ipa-sra"]})
 
     def test_script_stops_the_build_on_a_bad_engine(self):
         root = make_tree({"engine2_only.txt": ""})
