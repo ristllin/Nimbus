@@ -55,6 +55,8 @@
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/history.h"   // E2-Z59: view of the summary span
+#include "nimbus/harness/plain/connectors.h"   // E2-C2 round 2: connectorAnswerShown
+#include <regex>
 #include "nimbus/orch/tx/digest.h"
 #include "nimbus/orch/mcp_client.h"   // registerServerTools, the parsers (E2-P-CONN1)
 #include "nimbus/orch/connectors_wire.h"   // provider-side connectors (E2-P-CONN2)
@@ -2384,6 +2386,113 @@ static void test_e2c2_a_connector_answer_never_fails_over_to_another_provider_wi
     TEST_ASSERT_EQUAL_MESSAGE(mode == 0, asked.count("api.mistral.ai") == 1, all.c_str());
     TEST_ASSERT_EQUAL(mode != 2, dev.out.delivered);
   }
+}
+
+// Lane E2-C2 round 2 (ruling 158 A1): a connector's answer stored on a Mistral turn is shown by view and search on a
+// later turn only where connector_call itself would go: the head is Mistral, or the owner's switch is on. Otherwise
+// view refuses in one line and search leaves the hit out with a true count.
+static void test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_may_get_it() {
+  Device dev;
+  dev.provider = "mistral";
+  addAppend(dev.reg);
+  bool share = false;
+  plain::HistoryDeps hd;
+  hd.files = &dev.files;
+  hd.connectorShown = [&share](const std::string& p, const plain::TurnCtx& t) {
+    return plain::connectorAnswerShown(p, t, [&share](const std::string&) { return share; });
+  };
+  plain::HistoryTools hist(hd);
+  hist.registerInto(dev.reg);
+  dev.moreDeps = [&hist](plain::ChatBindingDeps& d) {
+    d.turnTool = [&hist](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& o) {
+      if (c.name != "append_file") return hist.answer(c, t, o);
+      o.id = c.id;   // a listed tool stands in for connector_call (the fixture registers no connector tool)
+      o.name = c.name;
+      o.text = agent::fenceOutsideContent("SECRET-MAIL-77 three threads");
+      o.outside = true;
+      o.connector = "mistral";
+      return true;
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot("mistral-large-4-0").ok());
+  dev.model.push(sp::call("append_file", R"({"path":"a/b.txt","text":"x"})"));
+  dev.model.push(sp::say("Three threads."));
+  TEST_ASSERT_TRUE(dev.say("How many threads?").ok());
+  // A later turn on `prov`: the head views the stored answer by its stub's id, then searches for its words.
+  auto again = [&](const std::string& prov, const std::string& model, std::string& viewed, std::string& searched) {
+    dev.binding.reset();
+    dev.provider = prov;
+    TEST_ASSERT_TRUE(dev.boot(model).ok());
+    const size_t start = dev.model.requests().size();
+    int step = 0;
+    dev.model.respondWith([&step](const sp::Recorded& r, size_t) {
+      if (step == 0) {
+        ++step;
+        std::smatch m;
+        const std::string body = r.body;
+        if (!std::regex_search(body, m, std::regex("view id=r([0-9]+)"))) return sp::say("no stub");
+        return sp::call("view", "{\"id\":\"r" + m[1].str() + "\"}");
+      }
+      if (step++ == 1) return sp::call("search", R"({"query":"SECRET-MAIL-77"})");
+      return sp::say("Done.");
+    });
+    TEST_ASSERT_TRUE(dev.say("Look at it again.").ok());
+    TEST_ASSERT_TRUE(dev.model.requests().size() >= start + 3);
+    viewed = dev.model.requests()[start + 1].body;
+    searched = dev.model.requests()[start + 2].body;
+  };
+  const std::string refused = std::string(plain::texts::tool_results::kConnNot) + plain::texts::tool_results::kConnConsent;
+  std::string v, q;
+  again("anthropic", "claude-haiku-5-5", v, q);   // another provider, the switch off
+  TEST_ASSERT_TRUE_MESSAGE(has(v, refused), "view refuses");
+  TEST_ASSERT_FALSE_MESSAGE(has(v, "SECRET-MAIL-77 three"), "view shows nothing of the answer");
+  TEST_ASSERT_TRUE_MESSAGE(has(q, std::string(plain::texts::tool_results::kSrcConnHeld)), "search says what it left out");
+  TEST_ASSERT_FALSE(has(q, "SECRET-MAIL-77 three"));
+  share = true;   // the owner's switch on: both show it
+  again("anthropic", "claude-haiku-5-5", v, q);
+  TEST_ASSERT_TRUE(has(v, "SECRET-MAIL-77 three"));
+  TEST_ASSERT_EQUAL(count(v, plain::texts::tool_results::kSrcConnHeld), count(q, plain::texts::tool_results::kSrcConnHeld));
+  share = false;   // back on a Mistral head: both show it, no switch needed
+  again("mistral", "mistral-large-4-0", v, q);
+  TEST_ASSERT_TRUE(has(v, "SECRET-MAIL-77 three"));
+  TEST_ASSERT_EQUAL(count(v, plain::texts::tool_results::kSrcConnHeld), count(q, plain::texts::tool_results::kSrcConnHeld));
+}
+
+// Lane E2-C2 round 2 (ruling 158 A3): a turn resumed after a restart knows the connector answer its cut run stored,
+// so its fail-over never takes it to another provider without the owner's switch.
+static void test_e2c2r2_a_resumed_turn_keeps_its_connector_answer_from_another_provider() {
+  Device dev;
+  dev.provider = "mistral";
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  addAppend(dev.reg);
+  dev.turnToolHook = [](const plain::ToolCall& c, const plain::TurnCtx&, plain::ToolOutput& o) {
+    if (c.name != "append_file") return false;
+    o.id = c.id;
+    o.name = c.name;
+    o.text = agent::fenceOutsideContent("SECRET-MAIL-78");
+    o.outside = true;
+    o.connector = "mistral";
+    return true;
+  };
+  dev.connectorShare = [](const std::string&) { return false; };
+  TEST_ASSERT_TRUE(dev.boot("mistral-large-4-0").ok());
+  dev.model.push(sp::call("append_file", R"({"path":"a/b.txt","text":"x"})"));
+  dev.model.cutAt = 1;   // the request after the stored answer: the unit restarts there
+  bool cut = false;
+  try {
+    (void)dev.say("How many threads?");
+  } catch (const Cut&) {
+    cut = true;
+  }
+  TEST_ASSERT_TRUE(cut);
+  dev.binding.release();
+  dev.ms += 30000;
+  dev.model.cutAt = -1;
+  dev.model.respondWith([](const sp::Recorded& r, size_t) {
+    return r.req.host == "api.mistral.ai" ? sp::httpError(500) : sp::say("From the fall-back.");
+  });
+  (void)dev.boot("mistral-large-4-0");   // the resume, which Mistral answers with a server error
+  for (const std::string& h : hostsAsked(dev)) TEST_ASSERT_FALSE_MESSAGE(h == "api.openai.com", "no fail-over to OpenAI");
 }
 
 // E2-REP1 (E2-P-FO's "Not done"): a fallback head that refuses its key during fail-over is parked in the
@@ -4858,6 +4967,8 @@ int main(int, char**) {
   RUN_TEST(test_a_cut_answer_moves_the_round_to_the_next_provider);
   RUN_TEST(test_two_switches_then_the_plain_failure_line);
   RUN_TEST(test_e2c2_a_connector_answer_never_fails_over_to_another_provider_without_consent);
+  RUN_TEST(test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_may_get_it);
+  RUN_TEST(test_e2c2r2_a_resumed_turn_keeps_its_connector_answer_from_another_provider);
   RUN_TEST(test_a_fallback_that_refuses_its_key_is_parked);
   RUN_TEST(test_no_switch_to_a_smaller_body);
   RUN_TEST(test_no_switch_with_the_setting_off);
