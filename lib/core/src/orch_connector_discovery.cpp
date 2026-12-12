@@ -75,11 +75,9 @@ void jsonStr(std::string& out, const char* key, const std::string& s) {
 }
 
 void jsonNum(std::string& out, const char* key, long long v) {
-  out += '"';
-  out += key;
-  out += "\":";
-  out += std::to_string(v);
-  out += ',';
+  char b[48];
+  std::snprintf(b, sizeof b, "\"%s\":%lld,", key, v);
+  out += b;
 }
 
 void jsonBool(std::string& out, const char* key, bool v) {
@@ -126,9 +124,6 @@ std::string connectorJson(const DiscoveredConnector& c) {
   return j;
 }
 
-std::string field(JsonObjectConst o, const char* k, size_t max = kRegMaxField) {
-  return regClip(o[k] | "", max);
-}
 
 }  // namespace
 
@@ -157,55 +152,71 @@ std::string registryJson(const ConnectorRegistry& r, bool forFile) {
   return j;
 }
 
-bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out,
-                  ArduinoJson::Allocator* alloc) {
+// Read back with the same streaming scanner the answers use (no document is built).
+namespace {
+// Reads a stored file back (registryJson(r, true)) with the scanner the answers use.
+struct FileReader : JsonScan::Sink {
+  ConnectorRegistry r;
+  DiscoveredConnector cur;
+  DiscoveredAccount acct;
+  std::string tag;
+  bool tagSeen = false;
+  size_t accounts = 0;
+  void onValue(const JsonScan& sc, const std::string& k, const std::string& v, bool isStr, bool) override {
+    const int d = sc.depth();
+    const long n = std::strtol(v.c_str(), nullptr, 10);
+    if (d == 1) {
+      if (k == "tag") { tag = v; tagSeen = true; }
+      else if (k == "provider") r.provider = regClip(v, kRegMaxField);
+      else if (k == "phase") r.phase = v == "list" ? SweepPhase::List : v == "accounts" ? SweepPhase::Credentials : SweepPhase::Idle;
+      else if (k == "at") r.at = (uint16_t)n;
+      else if (k == "refreshed") r.refreshed = std::strtoull(v.c_str(), nullptr, 10);
+      else if (k == "stopped") r.stopped = regClip(v, kRegMaxField);
+    } else if (d == 3 && sc.keyAt(1, "connectors")) {
+      if (k == "name") cur.name = regClip(v, kRegMaxField);
+      else if (k == "id") cur.id = regClip(v, kRegMaxField);
+      else if (k == "title") cur.title = regClip(v, kRegMaxField);
+      else if (k == "protocol") cur.protocol = regClip(v, kRegMaxField);
+      else if (k == "visibility") cur.visibility = regClip(v, kRegMaxField);
+      else if (k == "checked") cur.checked = !isStr && v == "true";
+      else if (k == "tools") cur.tools = (int)n;
+      else if (k == "readOnly") cur.readOnly = (int)n;
+    } else if (d == 5 && sc.keyAt(3, "accounts")) {
+      if (k == "cred") acct.cred = regClip(v, kRegMaxField);
+      else if (k == "title") acct.title = regClip(v, kRegMaxField);
+      else if (k == "scope") acct.scope = v.empty() ? 'u' : v[0];
+      else if (k == "default") acct.isDefault = !isStr && v == "true";
+      else if (k == "state") acct.state = v == "answers" ? AccountState::Answers : v == "tool error" ? AccountState::ToolError : AccountState::NotChecked;
+      else if (k == "handle") acct.handle = regClip(v, kRegMaxField);
+      else if (k == "note") acct.note = regClip(v, kRegMaxNote);
+    }
+  }
+  void onClose(const JsonScan& sc) override {
+    const int d = sc.depth();
+    if (d == 5 && sc.keyAt(3, "accounts")) {
+      if (!acct.cred.empty() && cur.accounts.size() < kRegMaxAccountsPerConnector && accounts < kRegMaxAccounts) {
+        cur.accounts.push_back(acct);
+        ++accounts;
+      }
+      acct = DiscoveredAccount();
+    } else if (d == 3 && sc.keyAt(1, "connectors")) {
+      if (!cur.name.empty() && r.connectors.size() < kRegMaxConnectors) r.connectors.push_back(std::move(cur));
+      cur = DiscoveredConnector();
+    }
+  }
+};
+}  // namespace
+
+bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out) {
   out = ConnectorRegistry();
   out.keyTag = keyTag;
   if (text.empty() || text.size() > kRegistryMaxBytes) return false;
-  JsonDocument d = alloc ? JsonDocument(alloc) : JsonDocument();
-  if (deserializeJson(d, text) || keyTag != (d["tag"] | "")) return false;   // torn, or another key's
-  JsonArrayConst cs = d["connectors"];
-  if (cs.isNull()) return false;
-  ConnectorRegistry r;
-  r.keyTag = keyTag;
-  r.provider = field(d.as<JsonObjectConst>(), "provider");
-  r.refreshed = d["refreshed"] | (uint64_t)0;
-  const std::string ph = d["phase"] | "";
-  r.phase = ph == "list" ? SweepPhase::List : ph == "accounts" ? SweepPhase::Credentials : SweepPhase::Idle;
-  r.at = d["at"] | 0;
-  r.stopped = field(d.as<JsonObjectConst>(), "stopped");
-  size_t accounts = 0;
-  for (JsonObjectConst c : cs) {
-    if (r.connectors.size() >= kRegMaxConnectors) break;
-    DiscoveredConnector dc;
-    dc.name = field(c, "name");
-    if (dc.name.empty()) return false;
-    dc.id = field(c, "id");
-    dc.title = field(c, "title");
-    dc.protocol = field(c, "protocol");
-    dc.visibility = field(c, "visibility");
-    dc.checked = c["checked"] | false;
-    dc.tools = c["tools"] | -1;
-    dc.readOnly = c["readOnly"] | -1;
-    for (JsonObjectConst a : c["accounts"].as<JsonArrayConst>()) {
-      if (dc.accounts.size() >= kRegMaxAccountsPerConnector || accounts >= kRegMaxAccounts) break;
-      DiscoveredAccount da;
-      da.cred = field(a, "cred");
-      if (da.cred.empty()) continue;
-      da.title = field(a, "title");
-      da.scope = field(a, "scope")[0] ? field(a, "scope")[0] : 'u';
-      da.isDefault = a["default"] | false;
-      const std::string st = a["state"] | "";
-      da.state = st == "answers" ? AccountState::Answers : st == "tool error" ? AccountState::ToolError
-                                                                              : AccountState::NotChecked;
-      da.handle = field(a, "handle");
-      da.note = field(a, "note", kRegMaxNote);
-      dc.accounts.push_back(std::move(da));
-      ++accounts;
-    }
-    r.connectors.push_back(std::move(dc));
-  }
-  out = std::move(r);
+  FileReader fr;
+  JsonScan scan(fr);
+  scan.feed(text.data(), text.size());
+  if (!scan.done() || scan.failed() || !fr.tagSeen || fr.tag != keyTag) return false;   // torn, or another key's
+  fr.r.keyTag = keyTag;
+  out = std::move(fr.r);
   return true;
 }
 
@@ -213,8 +224,6 @@ bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorR
 
 void JsonScan::reset() {
   stack_.clear();
-  memberKey_.clear();
-  expectKey_.clear();
   st_ = St::Value;
   strIsKey_ = clipped_ = failed_ = done_ = false;
   buf_.clear();
@@ -260,10 +269,9 @@ void JsonScan::beginContainer(bool array) {
   }
   Frame f;
   f.array = array;
-  if (!stack_.empty() && !stack_.back().array) f.key = memberKey_.back();
-  stack_.push_back(f);
-  memberKey_.emplace_back();
-  expectKey_.push_back(!array);
+  f.expectKey = !array;
+  if (!stack_.empty() && !stack_.back().array) f.key = stack_.back().member;
+  stack_.push_back(std::move(f));
 }
 
 void JsonScan::endContainer(bool array) {
@@ -271,26 +279,24 @@ void JsonScan::endContainer(bool array) {
     failed_ = true;   // a closer that does not match its opener
     return;
   }
-  if (onClose_) onClose_(*this);
+  sink_.onClose(*this);
   stack_.pop_back();
-  memberKey_.pop_back();
-  expectKey_.pop_back();
   if (stack_.empty()) done_ = true;
 }
 
 void JsonScan::endScalar(bool isString) {
   if (stack_.empty()) {   // a bare scalar root
-    if (onValue_) onValue_(*this, std::string(), buf_, isString, clipped_);
+    sink_.onValue(*this, std::string(), buf_, isString, clipped_);
     done_ = true;
   } else if (isString && strIsKey_) {
-    memberKey_.back() = buf_;
-    expectKey_.back() = false;
+    stack_.back().member = buf_;
+    stack_.back().expectKey = false;
   } else {
-    if (!stack_.back().array && memberKey_.back().empty()) {
+    if (!stack_.back().array && stack_.back().member.empty()) {
       failed_ = true;   // a value with no key inside an object
       return;
     }
-    if (onValue_) onValue_(*this, stack_.back().array ? std::string() : memberKey_.back(), buf_, isString, clipped_);
+    sink_.onValue(*this, stack_.back().array ? std::string() : stack_.back().member, buf_, isString, clipped_);
   }
   buf_.clear();
   clipped_ = false;
@@ -378,22 +384,22 @@ void JsonScan::put(char c) {
       if (stack_.empty()) {
         failed_ = true;
       } else if (!stack_.back().array) {
-        memberKey_.back().clear();
-        expectKey_.back() = true;
+        stack_.back().member.clear();
+        stack_.back().expectKey = true;
       }
       return;
     case ':':
-      if (stack_.empty() || stack_.back().array || memberKey_.back().empty()) failed_ = true;
+      if (stack_.empty() || stack_.back().array || stack_.back().member.empty()) failed_ = true;
       return;
     case '"':
       st_ = St::Str;
-      strIsKey_ = !stack_.empty() && !stack_.back().array && expectKey_.back();
+      strIsKey_ = !stack_.empty() && !stack_.back().array && stack_.back().expectKey;
       buf_.clear();
       clipped_ = false;
       return;
     default:
       if ((c >= '0' && c <= '9') || c == '-' || c == 't' || c == 'f' || c == 'n') {
-        if (!stack_.empty() && !stack_.back().array && expectKey_.back()) {
+        if (!stack_.empty() && !stack_.back().array && stack_.back().expectKey) {
           failed_ = true;   // a key must be a string
           return;
         }
@@ -445,10 +451,7 @@ static const char* const kScopes[3] = {"user", "workspace", "organization"};
 
 DiscoveryJob::DiscoveryJob(ConnectorRegistry& reg)
     : reg_(reg),
-      scan_([this](const JsonScan& s, const std::string& k, const std::string& t, bool isStr, bool clipped) {
-              onValue(s, k, t, isStr, clipped);
-            },
-            [this](const JsonScan& s) { onClose(s); }) {}
+      scan_(*this) {}
 
 void DiscoveryJob::start() {
   if (reg_.phase != SweepPhase::Idle) return;   // a running sweep goes on

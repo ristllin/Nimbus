@@ -1,5 +1,4 @@
 #pragma once
-#include <ArduinoJson.h>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -84,10 +83,8 @@ std::string regClip(const std::string& s, size_t max);
 // are left out).
 std::string registryJson(const ConnectorRegistry& r, bool forFile);
 // Parse a stored file. False (and `out` reset with `keyTag`) when the text is torn, foreign, too
-// large, or was written under another key: a changed key empties the registry. `alloc`: where the
-// parse lives (the device passes its PSRAM allocator).
-bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out,
-                  ArduinoJson::Allocator* alloc = nullptr);
+// large, or was written under another key: a changed key empties the registry.
+bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out);
 
 }  // namespace orch
 }  // namespace nimbus

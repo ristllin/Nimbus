@@ -34,17 +34,24 @@ class JsonScan {
   static constexpr size_t kMaxKey = 40;
   struct Frame {
     bool array = false;
-    std::string key;   // the member key that named this container ("" for an array element)
+    bool expectKey = false;   // an object's next string is a member key
+    std::string key;          // the member key that named this container ("" for an array element)
+    std::string member;       // an object's member being read
   };
-  // A scalar: `key` is its member key ("" inside an array); `text` the decoded string, or the
-  // literal's text (true, false, null, a number) when !isString; `clipped` when longer than
-  // kMaxStr.
-  using OnValue = std::function<void(const JsonScan&, const std::string& key, const std::string& text,
-                                     bool isString, bool clipped)>;
-  // A container about to close; frame(depth()-1) is the one closing.
-  using OnClose = std::function<void(const JsonScan&)>;
+  struct Sink {
+    // A scalar: `key` is its member key ("" inside an array); `text` the decoded string, or the
+    // literal's text (true, false, null, a number) when !isString; `clipped` when longer than
+    // kMaxStr.
+    virtual void onValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString,
+                         bool clipped) = 0;
+    // A container about to close; frame(depth()-1) is the one closing.
+    virtual void onClose(const JsonScan& s) = 0;
 
-  JsonScan(OnValue v, OnClose c) : onValue_(std::move(v)), onClose_(std::move(c)) {}
+   protected:
+    ~Sink() = default;
+  };
+
+  explicit JsonScan(Sink& sink) : sink_(sink) {}
   void reset();
   void feed(const char* p, size_t n);
   bool failed() const { return failed_; }
@@ -61,11 +68,8 @@ class JsonScan {
   void endContainer(bool array);
   void endScalar(bool isString);
   void appendCode(uint32_t cp);
-  OnValue onValue_;
-  OnClose onClose_;
+  Sink& sink_;
   std::vector<Frame> stack_;
-  std::vector<std::string> memberKey_;   // per frame: the key of the member being read
-  std::vector<bool> expectKey_;          // per frame: the next string is a key
   St st_ = St::Value;
   bool strIsKey_ = false;
   bool clipped_ = false;
@@ -98,7 +102,7 @@ class HttpAnswer {
 constexpr int kListPageSize = 4;
 constexpr int kDiscoveryMaxFailures = 3;   // in a row on one request, then the sweep stops
 
-class DiscoveryJob {
+class DiscoveryJob : private JsonScan::Sink {
  public:
   explicit DiscoveryJob(ConnectorRegistry& reg);
   // Begin a sweep (a key saved or verified, once after boot, the page's button). A sweep that
@@ -130,8 +134,9 @@ class DiscoveryJob {
  private:
   enum class Ask : uint8_t { None, List, Credentials, Tools };
   Ask current() const;
-  void onValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString, bool clipped);
-  void onClose(const JsonScan& s);
+  void onValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString,
+               bool clipped) override;
+  void onClose(const JsonScan& s) override;
   Step finishList(uint64_t nowEpoch);
   Step finishCredentials(uint64_t nowEpoch);
   Step finishTools();

@@ -111,12 +111,16 @@ static FakeMistral sixConnectors() {
 static void test_scan_reports_the_same_values_whatever_the_chunking() {
   const std::string body = "{\"a\":{\"b\":[1,\"x\\n\\u00e9\\\"\",true,null]},\"c\":\"d\"}";
   for (size_t chunk : {1u, 2u, 5u, 1000u}) {
-    std::vector<std::string> seen;
-    JsonScan s([&](const JsonScan& sc, const std::string& k, const std::string& t, bool isStr, bool) {
-                 seen.push_back(std::to_string(sc.depth()) + ":" + sc.frame(sc.depth() - 1).key + ":" + k + "=" +
-                                t + (isStr ? "s" : "l"));
-               },
-               [](const JsonScan&) {});
+    struct Seen : JsonScan::Sink {
+      std::vector<std::string> v;
+      void onValue(const JsonScan& sc, const std::string& k, const std::string& t, bool isStr, bool) override {
+        v.push_back(std::to_string(sc.depth()) + ":" + sc.frame(sc.depth() - 1).key + ":" + k + "=" + t +
+                    (isStr ? "s" : "l"));
+      }
+      void onClose(const JsonScan&) override {}
+    } sink;
+    std::vector<std::string>& seen = sink.v;
+    JsonScan s(sink);
     for (size_t i = 0; i < body.size(); i += chunk) s.feed(body.data() + i, std::min(chunk, body.size() - i));
     TEST_ASSERT_TRUE(s.done());
     TEST_ASSERT_FALSE(s.failed());
@@ -129,7 +133,11 @@ static void test_scan_reports_the_same_values_whatever_the_chunking() {
 }
 
 static void test_scan_marks_broken_input_failed() {
-  JsonScan s([](const JsonScan&, const std::string&, const std::string&, bool, bool) {}, [](const JsonScan&) {});
+  struct None : JsonScan::Sink {
+    void onValue(const JsonScan&, const std::string&, const std::string&, bool, bool) override {}
+    void onClose(const JsonScan&) override {}
+  } sink;
+  JsonScan s(sink);
   s.feed("{\"a\":]", 6);
   TEST_ASSERT_TRUE(s.failed());
 }
