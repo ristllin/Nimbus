@@ -401,15 +401,7 @@ static void testWebSurface(ndtest::Ctx& c) {
   c.eqi(badgeAuthOf(conns, "gcal"), 1, "after verify the gcal badge reads usable (auth 1)");
   c.ok(has(conns, "\"host\":\"mistral\""), "the badge host is the resolved head (mistral)");
   c.ok(!has(conns, "mk_TEST_KEY"), "no key material in the connectors view");
-  c.ok(has(conns, "\"discovered\":{\"mistral\":{") && has(conns, "\"name\":\"google_calendar\"") &&
-           has(conns, "\"byHand\":true"),
-       "GET /api/connectors serves the discovered list beside the hand-entered cards");
-  {
-    ApiResp chk;
-    api.handle("POST", "/api/connectors/check", "", chk);
-    c.eqi(chk.status, 200, "the pane's Refresh is accepted");
-    c.ok(waitForSweep(rig, rig.workspaceProbe().runs), "and runs a sweep");
-  }
+  c.ok(!has(conns, "\"discovered\""), "an engine-1 instance serves no discovered list (round 3)");
 
   checkSurfacesAgree(c, api, conns);
 
@@ -426,7 +418,7 @@ static void testWebSurface(ndtest::Ctx& c) {
         if (h.first == "Authorization" && h.second == "Bearer mk_TEST_KEY_7_WEB") newBearer = true;
   c.ok(newBearer, "the sweep used the NEW key");
   for (int i = 0; i < 150 && tx.count("/v1/models") < 2; i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  c.eqi((long)tx.count("/v1/connectors?"), 4, "four list reads (write, verify, Refresh, key change)");
+  c.eqi((long)tx.count("/v1/connectors?"), 3, "three list reads (write, verify, key change)");
   c.eqi((long)tx.count("/v1/models"), 2, "two model-list reads (verify, key change); no stray requests");
   eng.stop();
   clearEnv();
@@ -489,7 +481,9 @@ static void testSweepIsSpaced(ndtest::Ctx& c) {
   FakeMistralRoutes tx;
   tx.listing = kListing;
   Config cfg;
-  NimbusdRig rig(cfg, opts("mws-i", "mistral"), &tx);   // default spacing
+  NimbusdRig::Options oi = opts("mws-i", "mistral");   // default spacing
+  oi.engine = 2;   // the Connectors pane's Refresh is engine 2's
+  NimbusdRig rig(cfg, oi, &tx);
   rig.applyProviderKey("mistral", "mk_TEST_KEY_9");
   c.eq(rig.connectors().replaceBlob(kBlob), "", "Studio cards (engine 1 sweeps only with one)");
   EngineThread eng(&rig);
@@ -505,7 +499,9 @@ static void testSweepIsSpaced(ndtest::Ctx& c) {
   eng.stop();
   FakeMistralRoutes down;
   down.listStatus = 0;
-  NimbusdRig rig2(cfg, opts("mws-i2", "mistral"), &down);
+  NimbusdRig::Options oi2 = opts("mws-i2", "mistral");
+  oi2.engine = 2;
+  NimbusdRig rig2(cfg, oi2, &down);
   rig2.applyProviderKey("mistral", "mk_TEST_KEY_9");
   rig2.connectors().replaceBlob(kBlob);
   EngineThread eng2(&rig2);
@@ -515,6 +511,52 @@ static void testSweepIsSpaced(ndtest::Ctx& c) {
   std::this_thread::sleep_for(std::chrono::milliseconds(600));
   c.eqi((long)down.count("/v1/connectors"), 1, "a failed request is not retried at once");
   c.ok(!has(rig2.discoveredJson(), "\"stopped\":\"no answer\""), "so one blip does not stop the sweep");
+  eng2.stop();
+  clearEnv();
+}
+
+
+// (j) round 3: a default (engine-1) hosted instance with a Mistral key and no Studio card sends
+// nothing at start or in the one-shot CLI, and its page gets no engine-2 fields.
+static void testEngine1KeepsTheOldRule(ndtest::Ctx& c) {
+  std::printf("  -- (j) engine 1: no sweep without a Studio card, no engine-2 fields --\n");
+  clearEnv();
+  FakeMistralRoutes tx;
+  tx.listing = kListing;
+  Config cfg;
+  NimbusdRig rig(cfg, opts("mws-j", "mistral"), &tx);   // engine 1, the default
+  rig.applyProviderKey("mistral", "mk_TEST_KEY_10");
+  c.ok(!rig.refreshMistralWorkspace(), "the one-shot path sends no sweep");
+  EngineThread eng(&rig);
+  eng.start();
+  if (rig.claimProbe()) postDiscovery(&rig, &eng, /*start=*/true);   // as queueStartupChecks does
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  c.eqi((long)tx.count("/v1/connectors"), 0, "the startup post sends zero requests");
+  ReplyBuffer replies;
+  WebApi api(&rig, &eng, &replies);
+  const std::string conns = get(api, "/api/connectors");
+  c.ok(!has(conns, "\"discovered\"") && !has(conns, "\"byHand\""), "GET /api/connectors carries no engine-2 field");
+  eng.stop();
+  // Engine 2: the same rig shape sweeps (no Studio card needed) and serves the list.
+  NimbusdRig::Options o2 = opts("mws-j2", "mistral");
+  o2.engine = 2;
+  o2.discoveryGapMs = 1;
+  FakeMistralRoutes tx2;
+  tx2.listing = kListing;
+  NimbusdRig rig2(cfg, o2, &tx2);
+  rig2.applyProviderKey("mistral", "mk_TEST_KEY_10");
+  rig2.connectors().replaceBlob(kBlob);
+  EngineThread eng2(&rig2);
+  eng2.start();
+  WebApi api2(&rig2, &eng2, &replies);
+  ApiResp chk;
+  api2.handle("POST", "/api/connectors/check", "", chk);
+  c.eqi(chk.status, 200, "engine 2: the pane's Refresh is accepted");
+  c.ok(waitForSweep(rig2, 0), "and runs a sweep");
+  const std::string conns2 = get(api2, "/api/connectors");
+  c.ok(has(conns2, "\"discovered\":{\"mistral\":{") && has(conns2, "\"name\":\"google_calendar\"") &&
+           has(conns2, "\"byHand\":true"),
+       "engine 2: GET /api/connectors serves the discovered list beside the hand-entered cards");
   eng2.stop();
   clearEnv();
 }
@@ -531,6 +573,7 @@ int main() {
   testWebSurface(c);
   testCoalesceTagAndQueuedSave(c);
   testSweepIsSpaced(c);
+  testEngine1KeepsTheOldRule(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

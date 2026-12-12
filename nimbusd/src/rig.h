@@ -1049,6 +1049,10 @@ class NimbusdRig {
   // caller should drive it: no chain of passes is running already.
   bool startDiscovery() {
     probeQueued_.store(false);   // a request arriving from now on queues a follow-up
+    if (!wantsWorkspaceProbe()) {   // engine 1's rule (a key and an enabled Studio card) for every caller
+      sweeping_.store(false);
+      return false;
+    }
     loadRegistryOnce();
     const std::string key = cfg_.providerKey("mistral");
     if (!key.empty()) {

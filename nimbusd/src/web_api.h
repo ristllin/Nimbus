@@ -1266,7 +1266,7 @@ class WebApi {
       out = ApiResp{200, "text/plain; charset=utf-8", rig_->connectorsCatalogForHead()};
       return true;
     }
-    if (get) return false;
+    if (get || rig_->engineNumber() != 2) return false;   // engine 1: no such route, as at the base
     if (!rig_->wantsWorkspaceProbe()) {
       out = ApiResp{409, "application/json", R"({"error":"no_key","message":"Add your Mistral key first."})"};
       return true;
@@ -1278,8 +1278,9 @@ class WebApi {
   // Lane E2-C1: GET /api/connectors marks the hand-entered cards and adds what the Mistral key
   // was found to reach, and whether a sweep runs.
   void addDiscovered(JsonDocument& outDoc) {
-    for (JsonObject c : outDoc["configured"].as<JsonArray>()) c["byHand"] = true;
     outDoc["wsChecking"] = rig_->discoveryChecking();
+    if (rig_->engineNumber() != 2) return;   // engine 1: the page hides the section, as on the device
+    for (JsonObject c : outDoc["configured"].as<JsonArray>()) c["byHand"] = true;
     outDoc["discovered"]["mistral"] = serialized(rig_->discoveredJson());
   }
 
