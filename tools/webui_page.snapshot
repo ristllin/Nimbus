@@ -3855,7 +3855,8 @@ _fillProvSelect($('price_prov'),'openai');
 function loadOrch(){if(!canPoll())return;fetch('/api/orch').then(r=>r.json()).then(applyOrch).catch(()=>{});}
 
 function connRe(t){window._connPolls=0;t?setTimeout(loadConnectors,t):loadConnectors();}
-function connPost(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(b).toString()});}
+var CONN_NS='<span class="badge vfy unk">not saved</span>';
+function connPost(b,u){return fetch(u||'/api/connectors',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(b).toString()});}
 function connEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 function connAvail(prov,host,keyed,auth,ws){
@@ -3905,7 +3906,7 @@ connDisc(d);
 connWarn(d.mistralTools|0,d.mistralToolsAdvised||2);
 if(poll===true){
 cards.forEach(([k,c])=>{const st=$('cc_'+k.id+'_st');
-if(st)st.innerHTML=window._connDrafts[k.id]?'<span class="badge vfy unk">not saved</span>':connStatus(k,c,keyed,host);
+if(st)st.innerHTML=window._connDrafts[k.id]?CONN_NS:connStatus(k,c,keyed,host);
 const w=$('cc_'+k.id+'_ws');if(w)w.innerHTML=connWsLine(k,c);});
 }else{
 $('connhost').textContent=host?((host==='mistral'&&window._connRefuses)
@@ -3945,20 +3946,20 @@ return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleStr
 }
 function connB(t,c){return '<span class="badge '+(c||'ext')+'">'+connEsc(t)+'</span>';}
 
-function connCanCheck(c){return !c.marksRead||(c.marks||[]).some(t=>t.noArgs);}
+function connCanCheck(c){return c.active!==false&&(!c.marksRead||(c.marks||[]).some(t=>t.noArgs));}
 function connAcct(a,c){
 
-const busy=!!a.checking;
+const busy=!!a.checking,H=t=>'<div class=hint style="margin-left:12px">'+t+'</div>';
 return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>'+(a.handle?'<span class=hint>'+connEsc(a.handle)+'</span>':'')
 +connB(a.scope)+(a.default?connB('default'):'')+connB(busy?'checking':a.state,a.state==='answers'&&!busy?' ':'un')
 +(connCanCheck(c)?'<button type=button class=small data-c="'+connEsc(c.name)+'" data-a="'+connEsc(a.cred)+'" onclick="connCheck(this)"'+(busy?' disabled':'')+'>Check</button>':'')+'</div>'
-+(a.state==='tool error'?'<div class=hint style="margin-left:12px">'+(a.note?connEsc(a.note)+' ':'')+'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.</div>':'')
-+(a.unfinished&&!busy?'<div class=hint style="margin-left:12px">The last check got no whole answer in 30 s.</div>':'');
++(a.state==='tool error'?H((a.note?connEsc(a.note)+' ':'')+'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.'):'')
++(a.miss&&!busy?H(a.miss>1?'The provider answered HTTP '+a.miss+'.':'The last check got no whole answer in 30 s.'):'');
 }
 function connTools(c){
 if(!c.marksRead)return '';
 const m=c.marks||[],dev=connDev(),chg=Math.max(0,(c.tools|0)-(c.readOnly|0));
-const why=connCanCheck(c)?'':(c.marksFull?' '+(HOSTED?'This Virtual Nimbus':'The device')+' keeps no more tool lists, so its accounts cannot be checked here.':' None of its read-only tools works without input, so its accounts cannot be checked here.');
+const why=connCanCheck(c)||c.active===false?'':' '+(c.marksFull?(HOSTED?'This Virtual Nimbus':'The device')+' keeps no more tool lists':'None of its read-only tools works without input')+', so its accounts cannot be checked here.';
 return '<div class=hint style="margin:2px 0 2px 12px">'+(m.length?'Read-only tools: '+m.map(t=>connEsc(t.name)).join(', ')+(c.marksCut?', and more not kept':'')+'.':'No read-only tools kept.')
 +(chg?' '+chg+(chg===1?' more changes data and is':' more change data and are')+' not used by '+dev+' yet.':'')+why+'</div>';
 }
@@ -3971,12 +3972,12 @@ el.innerHTML='<label class=pr style="text-transform:none;letter-spacing:normal;f
 +'<p class=hint>What the assistant writes about these answers stays in the conversation, and any model it runs on later reads it.</p>';
 }
 function connShare(on){
-connPost('/api/connectors/share',{on:on?'1':'0'})
+connPost({on:on?'1':'0'},'/api/connectors/share')
 .then(r=>{if(!r.ok)throw 0;toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);}).catch(failToast);
 }
 function connCheck(b){
 const c=b.dataset.c,a=b.dataset.a;
-connPost('/api/connectors/account',{connector:c,cred:a})
+connPost({connector:c,cred:a},'/api/connectors/account')
 .then(r=>{if(!r.ok)throw 0;toast('Checking account');b.disabled=true;connRe(1500);}).catch(failToast);
 }
 function connDisc(d){
@@ -3992,13 +3993,13 @@ connShareBox(x,keyed,d);
 $('connRefresh').disabled=!keyed.mistral||ck;
 
 const ttl=c=>c.title||c.name,lc=v=>v.toLowerCase(),seen={},off=[],R=window._connReached={},on=cs.filter(c=>c.accounts.length);
-on.forEach(c=>{seen[lc(ttl(c))]=1;R[lc(c.name)]=1;});
+let nA=0,nC=0;on.forEach(c=>{seen[lc(ttl(c))]=1;if(c.active!==false){R[lc(c.name)]=1;nC++;nA+=c.accounts.length;}});
 cs.forEach(c=>{const t=ttl(c),l=lc(t);if(!c.accounts.length&&!seen[l]){seen[l]=1;off.push(connEsc(t));}});
 el.innerHTML=on.map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap"><b>'+connEsc(ttl(c))+'</b>'+connB('mistral')+'<span class=hint>'
-+(c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join('')+'</div>').join('')
++(c.active===false?'Mistral lists it as inactive':c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join('')+'</div>').join('')
 +(off.length?'<p class=hint>Also offered, no account connected: '+off.join(', ')+'.</p>':'');
 (d.configured||[]).forEach(c=>{if(c.type!=='code_interpreter'&&c.name!=='code_interpreter')hand[c.prov]=(hand[c.prov]||0)+1;});
-CONN_SUM={hand:hand,m:x&&x.total?connN(x.connected,'connector')+', '+connN(x.accounts,'account')+(ck?' (checking)':''):''};
+CONN_SUM={hand:hand,m:x&&x.total?connN(nC,'connector')+', '+connN(nA,'account')+(ck?' (checking)':''):''};
 Object.keys(PROVLBL).forEach(connSumLine);
 }
 function connSumLine(p){
@@ -4094,11 +4095,11 @@ window._connDrafts=window._connDrafts||{};
 function connDraftRead(id){const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
 const en=$('cc_'+id+'_en');return {prov:g('prov'),url:g('url'),cid:g('cid'),tok:g('tok'),en:en?en.checked:false};}
 function connDraftNote(id){window._connDrafts[id]=connDraftRead(id);
-const st=$('cc_'+id+'_st');if(st)st.innerHTML='<span class="badge vfy unk">not saved</span>';}
+const st=$('cc_'+id+'_st');if(st)st.innerHTML=CONN_NS;}
 function connDraftApply(id,d){const put=(s,v)=>{const e=$('cc_'+id+'_'+s);if(e&&v!=null)e.value=v;};
 put('url',d.url);put('cid',d.cid);put('tok',d.tok);
 const en=$('cc_'+id+'_en');if(en)en.checked=!!d.en;
-const st=$('cc_'+id+'_st');if(st)st.innerHTML='<span class="badge vfy unk">not saved</span>';}
+const st=$('cc_'+id+'_st');if(st)st.innerHTML=CONN_NS;}
 function connRestoreDrafts(){const ctx=window._connCtx||{cards:{}};
 Object.keys(window._connDrafts).forEach(id=>{const d=window._connDrafts[id],e=ctx.cards[id];
 if(!e||!$('cc_'+id+'_tile'))return;
@@ -4111,7 +4112,7 @@ tile.outerHTML=connCard(e.k,e.c,ctx.keyed,ctx.host,prov);return true;}
 
 function mcpApprove(name,id,bit){
 run({status:'cc_'+id+'_apprmsg',pending:(bit?'Approving ':'Denying ')+name+'…',
-work:()=>connPost('/api/connectors',{patch:JSON.stringify({name:name,appr:bit})})
+work:()=>connPost({patch:JSON.stringify({name:name,appr:bit})})
 .then(r=>{if(!r.ok)return jok(r);return r;}),
 ok:()=>{setTimeout(loadConnectors,300);
 return (bit?'Approved ':'Denied ')+name+'. The device applies this on its next turn.';},
@@ -4120,7 +4121,7 @@ error:e=>saveFailText(e,'Couldn\'t update '+name+(e?(' ('+e+')'):'')+' - try aga
 
 function mcpOauthStart(name,id){
 var el=$('cc_'+id+'_oauth');if(el)el.textContent='Starting sign-in…';
-connPost('/api/connectors/oauth/start',{name:name})
+connPost({name:name},'/api/connectors/oauth/start')
 .then(r=>r.json()).then(x=>{if(x.error){if(el)el.textContent=x.error;return;}mcpOauthPoll(id);})
 .catch(()=>{if(el)el.textContent='Could not start sign-in.';});
 }
@@ -4157,17 +4158,17 @@ const patch={name:id,type:id,prov:prov,kind:kind,en:$('cc_'+id+'_en').checked?1:
 if(kind==='mcp')patch.url=g('url');
 if(kind==='connector')patch.cid=g('cid');
 if(kind!=='builtin'){const t=g('tok');if(t)patch.tok=t;}
-connPost('/api/connectors',{patch:JSON.stringify(patch)})
+connPost({patch:JSON.stringify(patch)})
 .then(jok).then(x=>{toast(x.ok?'Saved':'Rejected');if(x.ok)delete window._connDrafts[id];connRe();}).catch(failToast);
 }
 function delConn(name){uiConfirm('Remove the '+name+' connector?',{ok:'Remove Connector',danger:true}).then(ok=>{ if(!ok)return;
-connPost('/api/connectors',{del:name})
+connPost({del:name})
 .then(jok).then(x=>{toast('Removed');delete window._connDrafts[name];connRe();}).catch(failToast);});
 }
 function saveConnectors(){
 const v=$('connBlob').value.trim(); if(!v){toast('Paste a JSON array first');return;}
 try{const p=JSON.parse(v); if(!Array.isArray(p))throw 0;}catch(e){toast('Not a JSON array');return;}
-connPost('/api/connectors',{blob:v})
+connPost({blob:v})
 .then(jok).then(d=>{toast(d.ok?'Connectors saved':'Rejected');$('connBlob').value='';connRe();})
 .catch(failToast);
 }

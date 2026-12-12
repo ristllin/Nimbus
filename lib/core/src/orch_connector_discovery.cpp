@@ -104,7 +104,7 @@ std::string accountJson(const DiscoveredAccount& a, bool forFile) {
   jsonStr(j, "handle", a.handle);
   jsonStr(j, "note", a.note);
   if (!forFile && a.checking) jsonBool(j, "checking", true);   // lane E2-C2: served while a Check is queued
-  if (!forFile && a.unfinished) jsonBool(j, "unfinished", true);   // lane E2-C6: the last Check got no answer
+  if (!forFile && a.miss) jsonNum(j, "miss", a.miss);   // lane E2-C6: why the last Check gave no verdict
   closeWith(j, '}');
   return j;
 }
@@ -910,7 +910,7 @@ void DiscoveryJob::mergeAccounts(DiscoveredConnector& c) {
         a.handle = old.handle;
         a.note = old.note;
         a.checking = old.checking;   // lane E2-C6: a Check queued during the sweep keeps its flag
-        a.unfinished = old.unfinished;
+        a.miss = old.miss;
       }
   // The cap counts the accounts this sweep has read so far, never the last sweep's.
   size_t others = 0;

@@ -50,7 +50,9 @@ struct DiscoveredAccount {
   std::string handle;   // the account's own address or id, once learned (lane E2-C2)
   std::string note;     // the provider's own text for a tool error, shown verbatim (lane E2-C2)
   bool checking = false;   // lane E2-C2: the page's Check is queued or running (served, never stored)
-  bool unfinished = false;   // lane E2-C6: the last Check got no whole answer (served, never stored)
+  // Lane E2-C6: why the last Check gave no verdict (served, never stored): 0 it did (or none ran), 1 no whole answer
+  // came (a timeout, a dropped connection, a cut body), else the HTTP status the provider answered.
+  uint16_t miss = 0;
 };
 
 struct ConnectorToolMark {

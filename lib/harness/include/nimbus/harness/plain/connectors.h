@@ -123,7 +123,7 @@ struct ConnectorIo {
 constexpr uint32_t kDiscoveryReadMs = 25000;
 constexpr size_t kDiscoveryReadMax = 512 * 1024;
 // A check's call is read to its end within kCheckReadMs, with no byte bound (only its status and its error mark
-// are kept; a calendar's events list answered 592,524 B on 12 Dec): past the time it ends unfinished, said so.
+// are kept; a calendar's events list answered 592,524 B on 12 Dec): past the time it ends with no verdict, said so.
 constexpr uint32_t kCheckReadMs = 30000;
 constexpr size_t kCheckReadMax = 0;
 struct ConnectorRequest {
@@ -227,9 +227,10 @@ class DiscoveryExtras {
     std::string connector, cred;
   };
   void dropCheck(nimbus::orch::ConnectorRegistry& r);   // the front ask ends; its account's flag clears
-  // Lane E2-C6: every ask of `connector` ends (they share its one tools read); `unfinished` marks their accounts.
-  void endChecks(nimbus::orch::ConnectorRegistry& r, const std::string& connector, bool unfinished);
-  void endAsk(nimbus::orch::ConnectorRegistry& r, size_t i, bool unfinished);
+  // Lane E2-C6: every ask of `connector` ends (they share its one tools read); `miss` (DiscoveredAccount::miss) says
+  // why none gave a verdict, 0 when that is not a miss (nothing to run).
+  void endChecks(nimbus::orch::ConnectorRegistry& r, const std::string& connector, uint16_t miss);
+  void endAsk(nimbus::orch::ConnectorRegistry& r, size_t i, uint16_t miss);
   struct Readers;
   void finishWhoami(Readers& rd, int status, bool complete, nimbus::orch::ConnectorRegistry& r);
   void finishTools(Readers& rd, int status, bool complete, nimbus::orch::ConnectorRegistry& r);

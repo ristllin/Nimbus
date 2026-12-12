@@ -23,9 +23,11 @@ function registry() {
     stopped: '', share: false, org: 'Made-up Org', workspace: 'Made-up Space', connectors: [
       conn('mail_made_up', 'Made-up Mail', [acct('mail_cred_1', 'home@example.test', { default: true, state: 'answers' })]),
       conn('cal_made_up', 'Made-up Calendar', [
-        acct('cal_cred_1', 'Home calendar', { default: true, unfinished: true }),
+        acct('cal_cred_1', 'Home calendar', { default: true, miss: 1 }),
         acct('cal-work', 'Work calendar', { state: 'tool error', note: 'Made-up words: the sign-in has expired.' })]),
-      conn('code_host_made_up', 'Made-Up Code Host', [acct('code_cred', 'my-handle')]),
+      conn('code_host_made_up', 'Made-Up Code Host', [acct('code_cred', 'my-handle', { miss: 404 })]),
+      // Round 2: listed as inactive by the provider while it holds an account: never "reached", no Check.
+      conn('drive_made_up', 'Made-up Drive', [acct('drive_cred', 'Shared drive')], { active: false }),
       conn('chat_made_up', 'made-up chat', []),
       conn('chat_made_up_2', 'Made-up Chat', []),
       conn('code_host_2', 'MADE-UP CODE HOST', []),
@@ -39,7 +41,9 @@ function payload() {
                  { name: 'other_made_up', type: 'other_made_up', prov: 'mistral', kind: 'connector', en: 1 }],
     // A catalog card not set up (the board's Gmail card read "not set"): Mistral's own name for it is mcid.
     known: [...(CONNECTORS.known || []), { id: 'mailx', name: 'Made-up Mail card', providers: 'mistral,openai', kind: 'connector',
-             mcid: 'mail_made_up', cid: '', cred: '', desc: 'Made-up.', docs: '' }],
+             mcid: 'mail_made_up', cid: '', cred: '', desc: 'Made-up.', docs: '' },
+            { id: 'drivex', name: 'Made-up Drive card', providers: 'mistral,openai', kind: 'connector',
+              mcid: 'drive_made_up', cid: '', cred: '', desc: 'Made-up.', docs: '' }],
     keyed: { mistral: true, anthropic: true },
     host: 'mistral', headNow: 'mistral', wsChecking: false, mistralTools: 0, mistralToolsAdvised: 2,
     discovered: { mistral: registry() } };
@@ -67,6 +71,11 @@ test('titles first, each offered title once, a reached card says so, an unfinish
   await expect(disc).toContainText('Also offered, no account connected: made-up chat, raw_name_only.');
   await expect(disc).toContainText('The last check got no whole answer in 30 s.');
   await expect(disc.locator('.hint', { hasText: 'The last check got no whole answer' })).toHaveCount(1);
+  // Round 2: an HTTP error says its status; the inactive connector says so and offers no Check.
+  await expect(disc.locator('.hint', { hasText: 'The provider answered HTTP 404.' })).toHaveCount(1);
+  await expect(disc).toContainText('Mistral lists it as inactive');
+  await expect(disc.locator('button[data-a="drive_cred"]')).toHaveCount(0);
+  await expect(page.locator('#cc_drivex_ws ~ p.hint', { hasText: 'Already reached' })).toHaveCount(0);
   const cards = page.locator('#conncards');
   await expect(cards.locator('p', { hasText: 'Already reached through your Mistral key above.' })).toHaveCount(2);
   await expect(page.locator('#cc_mailx_ws ~ p.hint', { hasText: 'Already reached' })).toHaveCount(1);

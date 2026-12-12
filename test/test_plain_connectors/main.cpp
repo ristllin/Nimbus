@@ -1022,7 +1022,8 @@ bool pass(plain::DiscoveryExtras& x, ConnectorRegistry& r, const std::map<std::s
   const size_t n = q.maxBytes ? std::min(a.second.size(), q.maxBytes) : a.second.size();   // 0: no byte bound
   x.begin();
   for (size_t at = 0; at < n; at += 4096) x.feed(a.second.data() + at, std::min<size_t>(4096, n - at));
-  x.finish(a.first, n == a.second.size(), r);
+  // A status below 0: that status's head came, then no whole body (a timeout or a dropped connection); 0 none.
+  x.finish(a.first < 0 ? -a.first : a.first, a.first > 0 && n == a.second.size(), r);
   return true;
 }
 // The recorded calendar call's size (12 Dec, lanes/E2-C2/PROGRESS.md): 592,524 B, the text and its structured copy.
@@ -1097,7 +1098,7 @@ static void test_c6_the_check_prefers_a_tool_with_no_parameters() {
     TEST_ASSERT_EQUAL(2, (int)sent.size());
     TEST_ASSERT_TRUE_MESSAGE(has(sent[1], onlyBig ? "/tools/list_events/call" : "/tools/list_calendars/call"), sent[1].c_str());
     TEST_ASSERT_EQUAL(AccountState::Answers, acct(r, 0).state);
-    TEST_ASSERT_FALSE(acct(r, 0).unfinished || acct(r, 0).checking);
+    TEST_ASSERT_FALSE(acct(r, 0).miss || acct(r, 0).checking);
   }
 }
 
@@ -1153,37 +1154,47 @@ static void test_c6_a_call_says_how_many_entries_its_structured_content_holds() 
   }
 }
 
-// A check that gets no whole answer (cut, a server error, no connection) ends and says so on its account; a tools
-// read that fails ends every ask of that connector (one request, never one per account); a connector whose tools
-// were read and hold none to run sends nothing at all.
+// A check that gets no verdict ends and says why on its account (round 2, c6-check-writer:0): an HTTP error status
+// is that status; no whole answer (a timeout, a dropped connection, a cut body) is 1. Either way an older "answers"
+// state does not stand beside it: the account shows "not checked". A tools read that fails ends every ask of that
+// connector (one request); a connector whose tools were read and hold none to run sends nothing at all.
 static void test_c6_a_check_without_an_answer_ends_and_says_so() {
-  {
+  struct Case {
+    int status;
+    uint16_t miss;
+  } cases[] = {{404, 404}, {422, 422}, {503, 503}, {-200, 1}, {0, 1}};
+  for (const Case& k : cases) {
     ConnectorRegistry r = registry();
     giveMarks(r);
+    r.find("calx")->accounts[0].state = AccountState::Answers;   // an earlier check's verdict
     plain::DiscoveryExtras x;
     std::vector<std::string> sent;
     TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
     TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx-work"));
-    while (pass(x, r, {{"calx_cred_1", {503, R"({"detail":"x"})"}}, {"calx-work", {200, "{\"content\":[{\"type\":\"text\""}}}, sent)) {}
-    TEST_ASSERT_EQUAL(2, (int)sent.size());
-    TEST_ASSERT_TRUE(acct(r, 0).unfinished && acct(r, 1).unfinished);
-    TEST_ASSERT_EQUAL(AccountState::NotChecked, acct(r, 0).state);
+    while (pass(x, r, {{"calx_cred_1", {k.status, R"({"detail":"x"})"}}, {"calx-work", {200, callBody({"ok"})}}}, sent)) {}
+    const std::string m = std::to_string(k.status);
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)sent.size(), m.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(k.miss, acct(r, 0).miss, m.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(AccountState::NotChecked, acct(r, 0).state, m.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, acct(r, 1).miss, m.c_str());   // the other account's own verdict
+    TEST_ASSERT_EQUAL(AccountState::Answers, acct(r, 1).state);
     TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 1).checking);
-    TEST_ASSERT_TRUE(has(registryJson(r, false), "\"unfinished\":true"));
-    TEST_ASSERT_FALSE(has(registryJson(r, true), "unfinished"));   // served, never stored
+    TEST_ASSERT_TRUE(has(registryJson(r, false), "\"miss\":" + std::to_string(k.miss)));
+    TEST_ASSERT_FALSE(has(registryJson(r, true), "miss"));   // served, never stored
     TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));   // a new press clears it
-    TEST_ASSERT_FALSE(acct(r, 0).unfinished);
+    TEST_ASSERT_EQUAL(0, acct(r, 0).miss);
   }
-  {
+  for (int status : {503, -200}) {   // the tools read fails: one request, every ask ends with its reason
     ConnectorRegistry r = registry();
     plain::DiscoveryExtras x;
     std::vector<std::string> sent;
     TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
     TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx-work"));
-    while (pass(x, r, {}, sent)) {}   // the tools read answers 503
+    while (pass(x, r, {{"GET", {status, "[]"}}}, sent)) {}
     TEST_ASSERT_EQUAL(1, (int)sent.size());
     TEST_ASSERT_FALSE(x.pending());
-    TEST_ASSERT_TRUE(acct(r, 0).unfinished && acct(r, 1).unfinished);
+    const uint16_t want = status > 0 ? (uint16_t)status : 1;
+    TEST_ASSERT_TRUE(acct(r, 0).miss == want && acct(r, 1).miss == want);
     TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 1).checking);
   }
   {
@@ -1194,7 +1205,7 @@ static void test_c6_a_check_without_an_answer_ends_and_says_so() {
     TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
     while (pass(x, r, {}, sent)) {}
     TEST_ASSERT_EQUAL(0, (int)sent.size());
-    TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 0).unfinished);
+    TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 0).miss);
   }
 }
 

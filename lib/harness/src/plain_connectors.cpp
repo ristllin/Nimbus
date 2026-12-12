@@ -540,7 +540,7 @@ namespace {
 void markChecking(orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred) {
   if (orch::DiscoveredConnector* c = r.find(connector))
     for (auto& a : c->accounts)
-      if (a.cred == cred) a.checking = true, a.unfinished = false;
+      if (a.cred == cred) a.checking = true, a.miss = 0;
 }
 }  // namespace
 
@@ -558,20 +558,24 @@ bool DiscoveryExtras::askCheck(orch::ConnectorRegistry& r, const std::string& co
 }
 
 void DiscoveryExtras::dropCheck(orch::ConnectorRegistry& r) {
-  if (!checks_.empty()) endAsk(r, 0, false);
+  if (!checks_.empty()) endAsk(r, 0, 0);
 }
 
-// One ask ends: its account's checking flag clears and `unfinished` says whether it got no answer.
-void DiscoveryExtras::endAsk(orch::ConnectorRegistry& r, size_t i, bool unfinished) {
+// One ask ends: its account's checking flag clears; a miss (no verdict) says why and leaves no older state standing.
+void DiscoveryExtras::endAsk(orch::ConnectorRegistry& r, size_t i, uint16_t miss) {
   if (orch::DiscoveredConnector* c = r.find(checks_[i].connector))
     for (auto& a : c->accounts)
-      if (a.cred == checks_[i].cred) a.checking = false, a.unfinished = unfinished;
+      if (a.cred == checks_[i].cred) {
+        a.checking = false;
+        a.miss = miss;
+        if (miss) a.state = orch::AccountState::NotChecked, a.note.clear();
+      }
   checks_.erase(checks_.begin() + (std::ptrdiff_t)i);
 }
 
-void DiscoveryExtras::endChecks(orch::ConnectorRegistry& r, const std::string& connector, bool unfinished) {
+void DiscoveryExtras::endChecks(orch::ConnectorRegistry& r, const std::string& connector, uint16_t miss) {
   for (size_t i = checks_.size(); i-- > 0;)
-    if (checks_[i].connector == connector) endAsk(r, i, unfinished);
+    if (checks_[i].connector == connector) endAsk(r, i, miss);
 }
 
 bool DiscoveryExtras::checking(const std::string& connector, const std::string& cred) const {
@@ -687,6 +691,10 @@ void checkAnswered(orch::DiscoveredAccount& acct, int status, bool ok, const Cal
   }
 }
 
+// Lane E2-C6: why a request gave no verdict: the status a whole answer came with, else 1 (no whole answer: a
+// timeout, a dropped connection, a cut body).
+uint16_t missOf(int status, bool complete) { return complete && status > 0 ? (uint16_t)status : 1; }
+
 }  // namespace
 
 void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry& r) {
@@ -698,16 +706,13 @@ void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry&
   if (k == Kind::Whoami) return finishWhoami(*rd, status, complete, r);
   if (checks_.empty()) return;
   if (k == Kind::Tools) return finishTools(*rd, status, complete, r);
+  const bool ok = whole(status, complete, rd->callJs) && rd->call.sawContent;
+  if (!ok && status != 401 && status != 403) return endAsk(r, 0, missOf(status, complete));   // lane E2-C6
   const Ask a = checks_.front();
   dropCheck(r);
-  orch::DiscoveredConnector* c = r.find(a.connector);
-  const bool ok = whole(status, complete, rd->callJs) && rd->call.sawContent;
-  if (c)
+  if (orch::DiscoveredConnector* c = r.find(a.connector))
     for (auto& acct : c->accounts)
-      if (acct.cred == a.cred) {
-        checkAnswered(acct, status, ok, rd->call, rd->errBody);
-        acct.unfinished = !ok && status != 401 && status != 403;   // lane E2-C6: no verdict, said so
-      }
+      if (acct.cred == a.cred) checkAnswered(acct, status, ok, rd->call, rd->errBody);
 }
 
 void DiscoveryExtras::finishWhoami(Readers& rd, int status, bool complete, orch::ConnectorRegistry& r) {
@@ -724,8 +729,8 @@ void DiscoveryExtras::finishTools(Readers& rd, int status, bool complete, orch::
   const bool read = whole(status, complete, rd.toolsJs) && rd.tools.sawArray &&
                     orch::setToolMarks(r, conn, marksOf(rd.tools), rd.tools.listed, rd.tools.readOnly);
   const orch::DiscoveredConnector* c = r.find(conn);
-  if (!read) endChecks(r, conn, true);   // lane E2-C6: one tools read for all of its asks
-  else if (!c || orch::checkTool(*c).empty()) endChecks(r, conn, false);
+  if (!read) endChecks(r, conn, missOf(status, complete));   // lane E2-C6: one tools read for all of its asks
+  else if (!c || orch::checkTool(*c).empty()) endChecks(r, conn, 0);
 }
 
 // ---- the two tools ------------------------------------------------------------------------------------------
