@@ -252,6 +252,15 @@ int8_t authStateOf(const String& name) {
   return -1;   // no live signal since boot
 }
 
+// The workspace answer's file, written outside the lock (flash I/O); "" writes nothing, and a
+// failed write keeps the answer in RAM. Both engines' publish paths share it.
+static void writeWsDump(const std::string& dump) {
+  if (!dump.empty() && writeFileAtomic(kWsPath, dump, "mistral workspace")) {
+    WsLock lk;
+    s_wsLastDump = dump;
+  }
+}
+
 uint32_t mistralProbeGeneration() {
   WsLock lk;
   return s_wsGen;
@@ -274,11 +283,7 @@ bool noteMistralWorkspace(nimbus::orch::MistralWorkspace& fresh, uint32_t genera
         s_ws, nimbus::orch::mistralKeyTag(store::mistralKey().c_str()));
     if (dump == s_wsLastDump) dump.clear();   // unchanged: no flash write
   }
-  // Written outside the lock (flash I/O); a failed write keeps the answer in RAM.
-  if (!dump.empty() && writeFileAtomic(kWsPath, dump, "mistral workspace")) {
-    WsLock lk;
-    s_wsLastDump = dump;
-  }
+  writeWsDump(dump);
   return true;
 }
 #else
@@ -301,11 +306,7 @@ bool noteMistralConnectorsProbe(const char* v1ConnectorsBody, uint32_t generatio
         s_ws, nimbus::orch::mistralKeyTag(store::mistralKey().c_str()));
     if (dump == s_wsLastDump) dump.clear();   // unchanged: no flash write
   }
-  // Written outside the lock (flash I/O); a failed write keeps the answer in RAM.
-  if (!dump.empty() && writeFileAtomic(kWsPath, dump, "mistral workspace")) {
-    WsLock lk;
-    s_wsLastDump = dump;
-  }
+  writeWsDump(dump);
   return true;
 }
 #endif
