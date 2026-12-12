@@ -56,6 +56,24 @@ def _u(rig, path):
     return f"http://{ip}{path}"
 
 
+def _files_list_after_boot(handle, wait_s: float = 90.0):
+    """GET /api/files/list, waited out while the board is still starting (lane E2-Z67d: the session's device
+    fixture restarts the board just before, and the first read timed out at 10 s while the file index loaded)."""
+    import time
+
+    end = time.time() + wait_s
+    while True:
+        try:
+            # its own project only: the whole-store listing hangs on this board (PRODUCT row in lane E2-Z67d)
+            lst = _S.get(_u(handle, "/api/files/list?project=" + PROJECT), timeout=10)
+            if lst.status_code != 503 or time.time() > end:
+                return lst
+        except Exception:  # noqa: BLE001 - still starting
+            if time.time() > end:
+                raise
+        time.sleep(3)
+
+
 @pytest.fixture(scope="module")
 def rig(engine):
     global _S, _ENGINE
@@ -64,7 +82,7 @@ def rig(engine):
     _S = make_session(tok)
     handle = (ip, tok)
     require_orchestrator(_S, ip, "L19")
-    lst = _S.get(_u(handle, "/api/files/list"), timeout=10)
+    lst = _files_list_after_boot(handle)
     if lst.status_code != 200:
         pytest.skip("file routes unavailable")
     if not lst.json().get("present"):
