@@ -4732,6 +4732,20 @@ static void runCardAndRestartTests() {
   RUN_TEST(test_e2z58_review_the_restart_store_skips_wipes_long_steps_and_clears_marks);
 }
 
+// Lane E2-Z72 closing round (review claims 4 and 5, device only, pinned in the source): the files-scope search ticks
+// once after each file it reads, and the import ticks between the earlier engine's pages outside the memory lock.
+static void test_e2z72_the_files_search_and_the_import_tick_between_reads() {
+  const std::string files = sourceOf("src/agent/files_subsystem.cpp"), mig = sourceOf("src/agent/migrate_device.cpp");
+  const size_t at = files.find("std::string body = readWhole(e->project, e->name, 64 * 1024);\n");
+  TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, "the files search reads each file whole");
+  const size_t tick = files.find("vTaskDelay(1);", at);
+  TEST_ASSERT_TRUE_MESSAGE(tick != std::string::npos && tick < files.find("textMatchScore(body, qy)", at),
+                           "a tick after each file read, before it is scored");
+  TEST_ASSERT_TRUE_MESSAGE(files.find("held the NVS lock", at - 400) < tick, "the comment names the NVS lock");
+  TEST_ASSERT_TRUE_MESSAGE(has(mig, "          rows = memory::episodic().query(q, &info);\n        }\n        vTaskDelay(1);"),
+                           "the import ticks after each page, the lock released first");
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
@@ -4838,6 +4852,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash);
   RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
+  RUN_TEST(test_e2z72_the_files_search_and_the_import_tick_between_reads);
   runTruthLineTests();
   runCardAndRestartTests();   // E2-Z27 to E2-Z63 (main stays under the length gate)
   return UNITY_END();
