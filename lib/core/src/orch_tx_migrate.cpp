@@ -1287,11 +1287,7 @@ struct Run {
           const uint64_t hi = std::max(m.hi, std::max(lo, newest));
           if (m.reentry && hi == m.hi && m.step == MigrationStep::Done) return Status::success();
           m.hi = hi;
-          m.step = MigrationStep::Done;
-          m.reentry = true;
-          const Status sv = save();
-          if (sv.ok()) keepRecord();
-          return sv;
+          return done();
         }
         m.batch = true;
         m.seg = log.segment();
@@ -1310,12 +1306,17 @@ struct Run {
       out.named += m.plan.named;
       m.hi = std::max(m.hi, m.plan.hi);
       m.batch = false;
-      m.step = MigrationStep::Done;
-      m.reentry = true;
-      const Status sv = save();
-      if (sv.ok()) keepRecord();
-      return sv;
+      return done();
     }
+  }
+
+  // The rows step is done: the marker saved, then the chat's record (lane E2-Z75).
+  Status done() {
+    m.step = MigrationStep::Done;
+    m.reentry = true;
+    const Status sv = save();
+    if (sv.ok()) keepRecord();
+    return sv;
   }
 
   Status digest0Step() {

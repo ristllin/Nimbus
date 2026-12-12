@@ -982,20 +982,8 @@ bool AppendLogEpisodicStore::serveAfterRow(AfterPage& p, size_t pos, AfterReads&
     return true;
   }
   if (!rd.blk.covers(r)) {
-    // E2-Z75 (z73-span-naming:2): a row past a block that would not read is in the span already named (the rest of
-    // that day-stream, as on the cold side); one the memory knows is named without a read.
-    if (r.dayNum == rd.failDay && (long)r.offset >= rd.failFrom) return true;
-    const long bad = badFrom(r.dayNum);
-    if (bad >= 0 && (long)r.offset >= bad) return indexSpan(p, r, rd);
-    if (rd.reads > 0 && (rd.reads >= kIndexReadsPerCall || rd.bytes >= kIndexBytesPerCall)) {
-      p.info.newerExists = true;
-      p.info.nextAfter = idCursor(r.idSfx ? r.idSfx - 1 : 0);
-      return false;
-    }
-    const bool answered = fs_.cardAnswers();
-    rd.bytes += loadRecBlockFwd(p.q, p.f, pos, rd.blk);
-    rd.reads++;
-    if (rd.blk.buf.empty()) return rememberBad(r.dayNum, (long)r.offset, answered), indexSpan(p, r, rd);
+    bool go = true;
+    if (!loadBlock(p, pos, rd, go)) return go;
   }
   EpisodicMessage m;
   if (!decodeFromBlock(rd.blk, r, m)) return true;   // tolerant: a torn line drops out
@@ -1003,6 +991,28 @@ bool AppendLogEpisodicStore::serveAfterRow(AfterPage& p, size_t pos, AfterReads&
   p.out.push_back(std::move(m));
   p.info.matched++;
   return true;
+}
+
+// The block holding the row at `pos`, read unless the budget is spent or the row lies in a span known unreadable.
+// False: the row is not served from it (`go`: the page goes on). E2-Z75 (z73-span-naming:2): a row past a block that
+// would not read is in the span already named (the rest of that day-stream, as on the cold side); one the memory
+// knows is named without a read.
+bool AppendLogEpisodicStore::loadBlock(AfterPage& p, size_t pos, AfterReads& rd, bool& go) const {
+  const IdxRec& r = index_[pos];
+  if (r.dayNum == rd.failDay && (long)r.offset >= rd.failFrom) return go = true, false;
+  const long bad = badFrom(r.dayNum);
+  if (bad >= 0 && (long)r.offset >= bad) return go = indexSpan(p, r, rd), false;
+  if (rd.reads > 0 && (rd.reads >= kIndexReadsPerCall || rd.bytes >= kIndexBytesPerCall)) {
+    p.info.newerExists = true;
+    p.info.nextAfter = idCursor(r.idSfx ? r.idSfx - 1 : 0);
+    return go = false, false;
+  }
+  const bool answered = fs_.cardAnswers();
+  rd.bytes += loadRecBlockFwd(p.q, p.f, pos, rd.blk);
+  rd.reads++;
+  if (!rd.blk.buf.empty()) return true;
+  rememberBad(r.dayNum, (long)r.offset, answered);
+  return go = indexSpan(p, r, rd), false;
 }
 
 // Lane E2-Z75 (z73-span-naming:2): a block of the indexed region that would not read is named like a cold span (one a

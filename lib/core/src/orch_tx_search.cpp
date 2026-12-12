@@ -573,6 +573,11 @@ struct Scan {
   bool freshStart = true;           // the window starts at the conversation's newest line
   uint32_t startMs = 0;             // when the call began (the wall budget, lane E2-Z72)
   uint64_t lastOldT = 0;            // the stamp of the last earlier-engine row read (lane E2-Z73)
+  // E2-Z75: the newest earlier-engine row when known (UINT64_MAX: none to read), else 0 (no bound).
+  uint64_t windowBound() const {
+    if (!d.clears || !d.clears->known) return 0;
+    return d.clears->bnd ? d.clears->bnd : UINT64_MAX;
+  }
   bool continued = false;           // E2-Z75: the window came from a cursor with a known end or a rank
   bool hold = false;                // ... and its /clear scan is not done: no hits, the same cursor
   bool gapUpTo(uint64_t toT) {      // a span the store could not read, up to the row at `toT` (0: the end)
@@ -879,8 +884,8 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
   Status st = oldStart(from, after, answered, stop);
   if (!st.ok() || stop) return st;
   std::vector<DayRow> rows;
-  const uint64_t bound = d.clears && d.clears->known ? d.clears->bnd : 0;   // E2-Z75: no row past it is read
-  while (!d.clears || !d.clears->known || after < bound) {
+  const uint64_t bound = windowBound();   // E2-Z75: no row past it is read
+  while (bound != UINT64_MAX && (!bound || after < bound)) {
     bool end = false;
     rows.clear();
     if (!(st = d.old->read(after, bound, kOldPageRows, rows, end, out.card)).ok()) return st;
@@ -1122,6 +1127,27 @@ MatchRank rankOf(const std::string& text, const std::vector<std::string>& words,
   return matchesNear(text, words) ? MatchRank::Near : MatchRank::None;
 }
 
+namespace {
+// A window continued from its cursor.
+void restore(Scan& scan, const Cursor& c) {
+  scan.freshStart = false;
+  scan.start = c.start;
+  scan.haveStart = true;
+  scan.haveEnd = c.haveEnd;
+  scan.end = c.end;
+  scan.continued = c.haveEnd || c.rank > 0;
+}
+// E2-Z75 (z72-clear-scan:0): a continued window waiting on the /clear scan: no hits, the same cursor; never its end
+// rewritten, nor its ranks.
+void held(SearchOutcome& out, const std::string& cursor) {
+  const ReadStats card = out.card;
+  out = SearchOutcome{};
+  out.card = card;
+  out.held = true;
+  out.next = cursor;
+}
+}  // namespace
+
 Status search(const SearchDeps& d, const SearchAsk& a, SearchOutcome& out) {
   out = SearchOutcome{};
   Cursor c;
@@ -1135,28 +1161,14 @@ Status search(const SearchDeps& d, const SearchAsk& a, SearchOutcome& out) {
     scan.startMs = d.nowMs ? d.nowMs() : 0;
     scan.ranked.keep = std::min<size_t>(c.rank + d.limits.maxHits, d.limits.rankedMax + d.limits.maxHits);
     scan.oldRanked.keep = scan.ranked.keep;
-    if (!c.fresh) {
-      scan.freshStart = false;
-      scan.start = c.start;
-      scan.haveStart = true;
-      scan.haveEnd = c.haveEnd;
-      scan.end = c.end;
-      scan.continued = c.haveEnd || c.rank > 0;
-    }
+    if (!c.fresh) restore(scan, c);
     const Pos from = c.fresh ? tPos(0, 0) : c.start;
     const Status st = (from.kind == Pos::O && !d.old) ? Status::success() : scanWindow(scan, from);
     if (!st.ok()) {
       out.next = a.before;   // the same call again: nothing of a window is returned half-ranked
       return st;
     }
-    if (scan.hold) {   // E2-Z75 (z72-clear-scan:0): never a continued window's end rewritten, nor its ranks
-      const ReadStats card = out.card;
-      out = SearchOutcome{};
-      out.card = card;
-      out.held = true;
-      out.next = a.before;
-      return Status::success();
-    }
+    if (scan.hold) return held(out, a.before), Status::success();
     finish(scan, c.rank);
     return Status::success();
   } catch (const std::bad_alloc&) {

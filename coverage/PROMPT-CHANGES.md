@@ -320,6 +320,21 @@ Round 3 (ruling 154): the words are unchanged; what the head reads in each state
   that spent its time on the /clear scan (lane E2-Z72 round 3) reads no old rows and names no span.
 Red: test_plain_history test_e2z73_r3_every_unread_span_is_named (one line for two spans before this round).
 
+PC-0578 (lane E2-Z75, ruling 156 item 2; the search tool's result, catalog e2 tool results,
+lib/harness/src/plain_history.cpp answerText): a continued call (a cursor with a known end or a rank) whose window
+waits on the earlier engine's /clear scan (no record of the chat's earlier-engine rows yet, and the scan's memo lost
+by a restart) returns no hits and its own cursor: "older unread; before=<the same cursor>" (kSearchBefore without
+its lead ", ", and kBeforeEq). Before this lane that call rewrote the window's end and returned another window's
+ranks: hits lost or repeated. No "no match" in that state (its matches are not known yet). No new literal; tool
+results stay at 10,876 of 10,880 B. What the head reads in each state of the earlier engine's rows now:
+- the chat's record present (written by the import, or by the fallback scan once): the hits, the span lines
+  (PC-0577), the rest line as before; no row past the newest earlier-engine row is read;
+- no record, a fresh call whose scan is not done: the newer rows' hits and "older unread; before=<cursor>" (lane
+  E2-Z72 round 3);
+- no record, a continued call whose scan is not done: only "older unread; before=<the same cursor>" (this entry).
+A fact, no order. Red: test_tx_search test_e2z75_a_memo_lost_in_the_middle_of_the_chain_returns_every_match_once ("a
+row came back twice" with the code before this lane).
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d
