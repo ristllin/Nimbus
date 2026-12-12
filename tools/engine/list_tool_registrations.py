@@ -53,6 +53,7 @@ ENGINE2_REGISTRATION_FILES: Tuple[str, ...] = (
     "src/agent/file_tools_device.cpp",
     "src/agent/schedule_device.cpp",
     "src/agent/history_tools_device.cpp",
+    "src/agent/connector_tools_dev.cpp",   # lane E2-C2: connector_tools, connector_call
     "src/agent/tools_plain_send.h",
     "src/agent/tools_plain_send.cpp",
     "src/agent/tools_plain_files.cpp",
