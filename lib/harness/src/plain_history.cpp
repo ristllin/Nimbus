@@ -247,7 +247,10 @@ std::string hitLine(const tx::SearchHit& h, const std::string& when, bool afterC
 // `when` names an instant in its own zone.
 template <typename When>
 std::string restText(const tx::SearchOutcome& o, const When& when) {
-  const std::string readTo = R::kSearchMore + when(o.readFromT) + R::kSearchBefore;
+  // Round 3: a call that read no stamped line (it went on with the old rows' /clear scan) says only that older rows
+  // are unread ("older unread", kSearchBefore's own words), never "searched to" an empty date.
+  const std::string readTo =
+      o.readFromT ? R::kSearchMore + when(o.readFromT) + R::kSearchBefore : std::string(R::kSearchBefore + 2);
   if (!o.further) return o.complete ? std::string(R::kSearchEnd) : readTo + R::kBeforeEq + o.next;
   std::string text = std::to_string(o.further) + R::kSearchFurther;
   if (o.furtherFromT) text += ", " + when(o.furtherFromT) + R::kSearchTo + when(o.furtherToT);
@@ -447,9 +450,11 @@ tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, 
   sd.limits.maxHits = hitsLeft;
   if (d_.limits.wallMs) sd.limits.wallMs = std::max<uint32_t>(1, d_.limits.wallMs - std::min(d_.limits.wallMs, spentMs));
   sd.pace = d_.pace;
-  Memos& memo = memosFor(sd.chatKey);   // E2-Z72: the mirrored rows and the /clear rows, read once then appended
-  sd.mirror = &memo.mirror;
-  sd.clears = &memo.clears;
+  if (sd.old) {   // round 3: a slot only for the conversation with old rows (the only one that uses it)
+    Memos& memo = memosFor(sd.chatKey);   // E2-Z72: the mirrored rows and the /clear rows, read once then appended
+    sd.mirror = &memo.mirror;
+    sd.clears = &memo.clears;
+  }
   sd.itemOutside = storedOutside;
   return sd;
 }

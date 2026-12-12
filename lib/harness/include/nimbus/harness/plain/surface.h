@@ -142,6 +142,14 @@ class AskBox {
     ans_.body.clear();
     return Poll::Waiting;
   }
+  // Round 3: a turn ended. An ask answered before it and not collected is dropped (its page named the turn that was
+  // last then), so the next request stages it again; an ask not answered yet stays.
+  void invalidate() {
+    std::lock_guard<std::mutex> lk(mx_);
+    if (!answered_) return;
+    live_ = taken_ = answered_ = false;
+    ans_.body.clear();
+  }
   static bool sameAsk(const AskReq& a, const AskReq& b) {
     return a.kind == b.kind && a.arg == b.arg && a.round == b.round && a.chat == b.chat;
   }

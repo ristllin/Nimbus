@@ -1767,6 +1767,7 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
   (void)turnFor(*b, chatId, msg);
   dropCarried();   // the earlier photos this turn read from the card, freed with it (as handleMessage does)
   s_turns.fetch_add(1, std::memory_order_relaxed);
+  plain::surface::askBox().invalidate();   // round 3: no earlier turn's page served as the last one
   return plain::WaitingAnswer::Done;
 }
 
@@ -2431,6 +2432,7 @@ nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat
   s_fireTurn.store(false, std::memory_order_relaxed);
   s_fireFacts = nimbus::orch::UnattendedFacts{};
   s_turns.fetch_add(1, std::memory_order_relaxed);
+  plain::surface::askBox().invalidate();   // round 3: no earlier turn's page served as the last one
   s_turnChat = String();
   s_inTurn.store(false, std::memory_order_relaxed);
   return sch::chatTurnOutcome(st, replied, (uint64_t)time(nullptr));   // review of wave 2: a status line is no answer
@@ -2771,6 +2773,7 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   s_reportTurn.store(false, std::memory_order_relaxed);
   s_reportArtifacts.clear();
   s_turns.fetch_add(1, std::memory_order_relaxed);
+  plain::surface::askBox().invalidate();   // round 3: no earlier turn's page served as the last one
   s_turnChat = String();
   s_inTurn.store(false, std::memory_order_relaxed);
   return st;
@@ -2999,6 +3002,7 @@ void handleMessage(const String& text, const String& fromName, const String& cha
     noteTurnOwner(String(), String());
     if (voice) s_voiceOk.store(sent, std::memory_order_relaxed);
     s_turns.fetch_add(1, std::memory_order_relaxed);
+    plain::surface::askBox().invalidate();   // round 3: no earlier turn's page served as the last one
     s_turnChat = String();
     s_inTurn.store(false, std::memory_order_relaxed);
   }

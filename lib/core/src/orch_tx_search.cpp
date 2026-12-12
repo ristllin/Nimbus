@@ -716,6 +716,7 @@ struct Scan {
   Status step(const Line& ln, const Pos& here);
   Status oldRows(const Pos& from, bool& finished);
   Status clearedLater(uint64_t after);
+  Status clearScan(bool& pending);
   Status clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found);
   Status mirrorStep(const Pos& from, bool& cut);
 };
@@ -821,12 +822,20 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
   finished = false;
   if (haveEnd && samePos(from, end)) return Status::success();   // the window ends where the old rows start
   out.oldRead = true;
+  bool pending = false;
+  Status st = clearScan(pending);
+  if (!st.ok()) return st;
+  if (pending) {   // no old row's hit before the place of the last /clear is known: the next call goes on
+    end = from;
+    haveEnd = true;
+    return Status::success();
+  }
   bool cut = false;
-  Status st = mirrorStep(from, cut);
-  if (!st.ok() || cut) return st;
+  if (!(st = mirrorStep(from, cut)).ok() || cut) return st;
   std::sort(mirrored.begin(), mirrored.end());
   uint64_t after = from.token.empty() ? 0 : rowIdNumber(from.token);
   bool answered = std::binary_search(mirrored.begin(), mirrored.end(), after);   // the row before the window
+  if (d.clears && d.clears->lastClear > after) after = d.clears->lastClear, answered = false;   // cleared: unread
   std::vector<DayRow> rows;
   while (true) {
     bool end = false;
@@ -848,27 +857,43 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
   return Status::success();
 }
 
-// A window that ends inside the old rows: a /clear row after its end clears every row it read, so the
-// rest of the store is looked through for one (rows only, bounded) before its hits are kept.
+// A window that ends inside the old rows: a /clear row after its end clears every row it read. With the memo the
+// scan before the window found the last /clear and the window starts after it: none lies after its end (round 3,
+// ruling 154: time never decides whether an old row's hit is returned). Without one the rest of the store is looked
+// through for a /clear (rows only, bounded) before its hits are kept.
 Status Scan::clearedLater(uint64_t after) {
-  // Closing round (review claim 5): with a memo the store is read from where an earlier call left off, and a call with
-  // a time budget reads at most one page past its deadline; a window whose /clear is not known by then keeps none of
-  // its old rows (fail closed: none shown that a later /clear may have cleared). Without a memo, as before.
-  ClearMemo* m = d.clears;
+  if (d.clears) return Status::success();
   bool answered = false;
-  if (m && m->lastClear > after) return clearedBefore(answered), Status::success();
-  uint64_t at = m ? std::max(after, m->scannedTo) : after;
+  uint64_t at = after;
   uint64_t read = 0;
   for (bool end = false, found = false; !end;) {
-    const Status st = clearPage(m, at, read, end, found);
+    const Status st = clearPage(nullptr, at, read, end, found);
     if (!st.ok()) return st;
-    if (found || (m && pastDeadline() && !end)) return clearedBefore(answered), Status::success();
+    if (found) return clearedBefore(answered), Status::success();
     if (read > 4 * kSearchWindowBytes) return Status::fail(Err::TooLarge, "tx::search.clear-scan");
   }
   return Status::success();
 }
 
-// One page of the store after `at` looked through for a /clear row (`found`); the memo follows how far it read.
+// Round 3 (ruling 154): the place of the chat's last earlier-engine /clear, before any old-row window returns a hit.
+// The scan reads the store forward from where the memo left it (from its first row, once a boot; afterwards only the
+// rows appended since), at least one page a call; `pending` when the call's deadline came first (the window ends
+// where the old rows start and the next call goes on from the memo). No memo: nothing here (clearedLater decides).
+Status Scan::clearScan(bool& pending) {
+  pending = false;
+  ClearMemo* m = d.clears;
+  if (!m) return Status::success();
+  uint64_t read = 0;
+  for (bool end = false, found = false, first = true; !end; first = false) {
+    if (!first && pastDeadline()) return pending = true, Status::success();
+    const Status st = clearPage(m, m->scannedTo, read, end, found);
+    if (!st.ok()) return st;
+  }
+  return Status::success();
+}
+
+// One page of the store after `at` looked through for /clear rows (`found`; the memo keeps the newest one and how far
+// it read).
 Status Scan::clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found) {
   std::vector<DayRow> rows;
   const Status st = d.old->read(at, kOldPageRows, rows, end, out.card);
@@ -882,9 +907,7 @@ Status Scan::clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bo
     if (!r.clearBoundary) continue;
     if (m) m->lastClear = r.id;
     found = true;
-    break;
   }
-  if (m) m->scannedTo = at;
   return Status::success();
 }
 

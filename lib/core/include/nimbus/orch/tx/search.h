@@ -184,9 +184,10 @@ struct MirrorMemo {
   std::vector<Seg> read;   // in segment order (a chat has a few segments: a vector, not a map, for the image size)
 };
 
-// Lane E2-Z72 closing round: what a search learned of the earlier engine's /clear rows of a chat (kept by the
-// caller between calls, one per chat): read up to row `scannedTo`; the newest /clear row met so far (0: none). A
-// window whose rows end below `lastClear` was cleared without reading the store again.
+// Lane E2-Z72: what a search learned of the earlier engine's /clear rows of a chat (kept by the caller between calls,
+// one per chat): the store read from its first row up to row `scannedTo`; the newest /clear row met (0: none). Round
+// 3 (ruling 154): old-row windows return hits only once the scan has reached the store's newest row, and start after
+// `lastClear`.
 struct ClearMemo {
   uint64_t scannedTo = 0;
   uint64_t lastClear = 0;

@@ -814,20 +814,23 @@ static void test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_p
 }
 
 
-// Closing round (review claim 5): a time cut inside a long earlier-engine store must not read every later row looking
-// for a /clear. Each call ends within its budget and one page; no row before the /clear (row 2,900 of 3,000) is ever
-// shown, every row after it is, once.
-static void test_e2z72_a_cut_in_a_long_old_store_reads_one_page_more_and_fails_closed() {
+// Round 3 (ruling 154, review z72-closing:0): time never decides whether an old row's hit is returned or dropped. A
+// cursor chain over a 6,000-row earlier-engine store under the device's wall budget, a fake card at 150 ms a page of
+// 64 rows: every call ends within its budget and a page; with no /clear every matching row comes back exactly once;
+// with a /clear at row 2,900 no row before it ever does, every one after it once (a match in every tenth row: a
+// window holds fewer than its 600 ranks). `calls` counts the chain.
+static void chain72(uint64_t rows, uint64_t clearAt, std::vector<std::string>& ids, int& calls, tx::ClearMemo& clears,
+                    tx::MirrorMemo& memo) {
   Chat c;
   c.owner("kettle note in the transcript", kNow - 60);
-  g72 = Pace72{};
   uint32_t& ms = g72.ms;
   SlowFiles slow(c.files, ms);
   SlowOld old;
   old.ms = &ms;
-  for (uint64_t id = 1; id <= 3000; ++id) {
-    tx::DayRow r = oldRow(id, kStart + id * 60, tx::RowRole::Owner, "kettle note " + std::to_string(id));
-    if (id == 2900) r = oldRow(id, kStart + id * 60, tx::RowRole::Other, "cleared"), r.clearBoundary = true;
+  for (uint64_t id = 1; id <= rows; ++id) {
+    const std::string text = (id % 10 ? "plain row " : "kettle note ") + std::to_string(id);   // a match in ten
+    tx::DayRow r = oldRow(id, kStart + id * 60, tx::RowRole::Owner, text);
+    if (id == clearAt) r = oldRow(id, kStart + id * 60, tx::RowRole::Other, "cleared"), r.clearBoundary = true;
     old.rows.push_back(r);
   }
   tx::SearchDeps d;
@@ -837,14 +840,12 @@ static void test_e2z72_a_cut_in_a_long_old_store_reads_one_page_more_and_fails_c
   d.nowMs = [&ms] { return ms; };
   d.limits.wallMs = tx::kSearchDeviceWallMs;
   d.limits.maxHits = 50;
-  tx::MirrorMemo memo;
-  tx::ClearMemo clears;
   d.mirror = &memo;
   d.clears = &clears;
   tx::SearchAsk a;
   a.query = "kettle note";
-  std::vector<std::string> ids;
-  for (int pages = 0; pages < 400; ++pages) {
+  calls = 0;
+  for (; calls < 2000; ++calls) {
     tx::SearchOutcome o;
     const uint32_t t0 = ms;
     const tx::Status st = tx::search(d, a, o);
@@ -852,14 +853,52 @@ static void test_e2z72_a_cut_in_a_long_old_store_reads_one_page_more_and_fails_c
     TEST_ASSERT_TRUE_MESSAGE(ms - t0 <= tx::kSearchDeviceWallMs + 2 * 150 + 100, ("a call ran " + std::to_string(ms - t0)).c_str());
     for (const auto& h : o.hits) ids.push_back(h.id);
     if (o.next.empty()) break;
+    TEST_ASSERT_TRUE_MESSAGE(o.next != a.before || !o.hits.empty() || ms - t0 >= 150, "a call that moved nothing on");
     a.before = o.next;
   }
+  ++calls;
+}
+
+static void assertOnce72(const std::vector<std::string>& ids, uint64_t from, uint64_t to, uint64_t skip) {
+  std::vector<uint64_t> got;
   for (const std::string& id : ids)
-    if (id[0] != 'r') TEST_ASSERT_TRUE_MESSAGE(tx::rowIdNumber(id) > 2900, id.c_str());   // nothing a /clear cleared
-  std::vector<std::string> uniq = ids;
-  std::sort(uniq.begin(), uniq.end());
-  TEST_ASSERT_TRUE(std::unique(uniq.begin(), uniq.end()) == uniq.end());
-  TEST_ASSERT_EQUAL(100 + 1, (int)ids.size());   // rows 2,901 to 3,000 and the transcript's line
+    if (id[0] == 'm') got.push_back(tx::rowIdNumber(id));
+  std::sort(got.begin(), got.end());
+  TEST_ASSERT_TRUE_MESSAGE(std::unique(got.begin(), got.end()) == got.end(), "a row came back twice");
+  std::vector<uint64_t> want;
+  for (uint64_t id = from; id <= to; ++id)
+    if (id != skip && id % 10 == 0) want.push_back(id);
+  TEST_ASSERT_EQUAL_MESSAGE((int)want.size(), (int)got.size(), "every matching row, once");
+  TEST_ASSERT_TRUE(want == got);
+}
+
+static void test_e2z72_r3_a_long_store_with_no_clear_returns_every_match_once() {
+  g72 = Pace72{};
+  std::vector<std::string> ids;
+  int calls = 0;
+  tx::ClearMemo clears;
+  tx::MirrorMemo memo;
+  chain72(6000, 0, ids, calls, clears, memo);
+  assertOnce72(ids, 1, 6000, 0);
+  TEST_ASSERT_TRUE_MESSAGE(calls > 2, "the store is longer than one budget");
+  printf("E2Z72R3 6000 rows: first search %d calls\n", calls);
+  // The same boot, a second search: the /clear scan is known, only the windows remain.
+  std::vector<std::string> again;
+  int calls2 = 0;
+  chain72(6000, 0, again, calls2, clears, memo);
+  assertOnce72(again, 1, 6000, 0);
+  TEST_ASSERT_TRUE_MESSAGE(calls2 < calls, "the second search does not scan again");
+  printf("E2Z72R3 6000 rows: second search %d calls\n", calls2);
+}
+
+static void test_e2z72_r3_a_clear_at_row_2900_returns_only_the_rows_after_it_once() {
+  g72 = Pace72{};
+  std::vector<std::string> ids;
+  int calls = 0;
+  tx::ClearMemo clears;
+  tx::MirrorMemo memo;
+  chain72(6000, 2900, ids, calls, clears, memo);
+  assertOnce72(ids, 2901, 6000, 0);
 }
 
 int main(int, char**) {
@@ -873,7 +912,8 @@ int main(int, char**) {
   RUN_TEST(test_an_hour_stamped_row_is_kept_by_a_minute_bound);
   RUN_TEST(test_small_windows_keep_the_old_rows_true);
   RUN_TEST(test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_paces_its_scan);
-  RUN_TEST(test_e2z72_a_cut_in_a_long_old_store_reads_one_page_more_and_fails_closed);
+  RUN_TEST(test_e2z72_r3_a_long_store_with_no_clear_returns_every_match_once);
+  RUN_TEST(test_e2z72_r3_a_clear_at_row_2900_returns_only_the_rows_after_it_once);
   RUN_TEST(test_a_fact_three_weeks_and_600_turns_back_is_found_without_and_with_a_range);
   RUN_TEST(test_the_remainder_is_true_and_every_match_is_found_once);
   RUN_TEST(test_old_rows_below_the_import_floor_are_searched_after_the_transcript);
