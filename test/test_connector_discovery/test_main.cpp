@@ -507,6 +507,83 @@ static void test_signed_in_follows_is_authenticated_not_accounts() {
   TEST_ASSERT_TRUE(ws2.isSignedIn("beta"));
 }
 
+// ---- round 3 (closing check of 82a17607d) --------------------------------------------------------
+// Mistral lists a connector as inactive: it is not usable, as the single probe's parser ruled.
+static void test_an_inactive_connector_is_not_listed_for_the_cards() {
+  FakeMistral f = sixConnectors();
+  std::string p1 = page({item("alpha", "Alpha"), item("mail", "Mail"), item("beta", "Beta"), item("cal", "Calendar")},
+                        "Y3Vyc29yLTE=");
+  const size_t at = p1.find("\"is_custom\":true", p1.find("\"name\":\"beta\""));
+  p1.insert(at, "\"active\":false,");
+  f.answers["/v1/connectors?page_size=4"] = {200, p1};
+  ConnectorRegistry reg;
+  reg.keyTag = "t";
+  DiscoveryJob job(reg);
+  job.start();
+  f.runToEnd(job);
+  MistralWorkspace ws;
+  workspaceFromRegistry(reg, ws);
+  TEST_ASSERT_FALSE(ws.isListed("beta"));
+  TEST_ASSERT_TRUE(ws.isListed("alpha"));
+  ConnectorRegistry back;   // kept across a restart
+  TEST_ASSERT_TRUE(loadRegistry(registryJson(reg, true), "t", back));
+  MistralWorkspace ws2;
+  workspaceFromRegistry(back, ws2);
+  TEST_ASSERT_FALSE(ws2.isListed("beta"));
+}
+
+// "" is a legal member key (a custom connector's schema may carry one): the sweep goes on.
+static void test_an_empty_member_key_is_legal_json() {
+  FakeMistral f = sixConnectors();
+  std::string p2 = page({item("gamma", "Gamma", 1), item("delta", "Delta")}, "");
+  const size_t at = p2.find("\"properties\":{\"q\":");
+  TEST_ASSERT_TRUE(at != std::string::npos);
+  p2.insert(at + strlen("\"properties\":{"), "\"\":{\"type\":\"string\"},");
+  f.answers["/v1/connectors?page_size=4&cursor=Y3Vyc29yLTE%3D"] = {200, p2};
+  ConnectorRegistry reg;
+  DiscoveryJob job(reg);
+  job.start();
+  f.runToEnd(job);
+  TEST_ASSERT_EQUAL_STRING("", reg.stopped.c_str());
+  TEST_ASSERT_EQUAL(6, (int)reg.connectors.size());
+}
+
+// A page that answers its own cursor again stops with a reason and keeps the last list.
+static void test_a_stuck_cursor_stops_and_keeps_the_last_list() {
+  FakeMistral f = sixConnectors();
+  ConnectorRegistry reg;
+  DiscoveryJob job(reg);
+  job.start();
+  f.runToEnd(job);
+  TEST_ASSERT_EQUAL(6, (int)reg.connectors.size());
+  f.answers["/v1/connectors?page_size=4&cursor=Y3Vyc29yLTE%3D"] = {200, page({item("gamma", "Gamma")}, "Y3Vyc29yLTE=")};
+  job.start();
+  f.runToEnd(job);
+  TEST_ASSERT_EQUAL_STRING("no answer", reg.stopped.c_str());
+  TEST_ASSERT_EQUAL(6, (int)reg.connectors.size());
+  TEST_ASSERT_EQUAL(3, (int)reg.find("cal")->accounts.size());
+}
+
+// The cut flag found in the list survives a restart in the credentials phase.
+static void test_the_cut_flag_survives_a_restart() {
+  FakeMistral f;
+  std::vector<std::string> items;
+  for (int i = 0; i < 50; ++i) items.push_back(item("c" + std::to_string(i), "T"));
+  f.answers["/v1/connectors?page_size=4"] = {200, page(items, "")};
+  ConnectorRegistry reg;
+  reg.keyTag = "t";
+  DiscoveryJob job(reg);
+  job.start();
+  f.serve(job);   // the list lands; credentials next
+  ConnectorRegistry back;
+  TEST_ASSERT_TRUE(loadRegistry(registryJson(reg, true), "t", back));
+  DiscoveryJob again(back);
+  again.resume();
+  f.runToEnd(again);
+  TEST_ASSERT_TRUE(back.phase == SweepPhase::Idle);
+  TEST_ASSERT_TRUE(back.cut);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_scan_reports_the_same_values_whatever_the_chunking);
@@ -525,5 +602,9 @@ int main(int, char**) {
   RUN_TEST(test_list_paging_is_bounded_and_deduplicated);
   RUN_TEST(test_cut_lists_are_marked_and_the_cap_counts_this_sweep);
   RUN_TEST(test_signed_in_follows_is_authenticated_not_accounts);
+  RUN_TEST(test_an_inactive_connector_is_not_listed_for_the_cards);
+  RUN_TEST(test_an_empty_member_key_is_legal_json);
+  RUN_TEST(test_a_stuck_cursor_stops_and_keeps_the_last_list);
+  RUN_TEST(test_the_cut_flag_survives_a_restart);
   return UNITY_END();
 }
