@@ -318,6 +318,17 @@ def _call(api, name: str, args: dict, timeout: float = 60.0) -> str:
     return api.tool(name, {"project": PROJECT, **args}, timeout=timeout).text
 
 
+def _upload(api, name: str, data: bytes):
+    """Upload into the bench project. The upload route only tries the card lock and answers 503 busy while the
+    card is held (lane E2-Z67d: a boot's own card work held it); waited out for up to 30 s."""
+    for _ in range(15):
+        r = api.upload(PROJECT, name, data)
+        if r.code != 503:
+            return r
+        time.sleep(2)
+    return r
+
+
 def _file(api, name: str) -> bytes:
     """The stored bytes. A unit still busy with its boot (503, or no answer) is waited out for up to 2 minutes;
     any other answer is no file."""
@@ -354,7 +365,7 @@ def test_cut_during_append_leaves_the_old_bytes_and_a_fenced_tail(unit):
     for k in (0, 1, 17, len(text) // 2, len(text) - 1):
         name = f"append-cut-{k}.csv"
         before = HEADER + csv_rows(300)
-        assert unit.api.upload(PROJECT, name, before).code == 200
+        assert _upload(unit.api, name, before).code == 200
         _cut(unit, f"append {k}", lambda: _call(unit.api, "files.append", {"name": name, "text": text.decode()}, 20))
         after = _file(unit.api, name)
         state = after_append(before, text, after)
@@ -383,7 +394,7 @@ def test_cut_during_edit_leaves_old_or_new_never_mixed(unit):
     arms = [f"part {k}" for k in (0, 4096, len(new) // 2, len(new) - 1)] + [f"swap {i}" for i in range(6)]
     for arm in arms:
         name = "edit-cut-" + arm.replace(" ", "-") + ".csv"
-        assert unit.api.upload(PROJECT, name, old).code == 200
+        assert _upload(unit.api, name, old).code == 200
         _cut(
             unit,
             arm,
@@ -402,7 +413,7 @@ def test_cut_during_edit_leaves_old_or_new_never_mixed(unit):
 def test_round_trip_with_one_row_added(unit):
     name = "roundtrip.csv"
     before = HEADER + csv_rows(200)
-    assert unit.api.upload(PROJECT, name, before).code == 200
+    assert _upload(unit.api, name, before).code == 200
     row = b"2026-11-19,coffee,kiosk,2.40,card\n"
     result = _call(unit.api, "files.append", {"name": name, "text": row.decode()})
     after = _file(unit.api, name)
@@ -421,7 +432,7 @@ def test_refused_allocation_changes_nothing_and_says_so(unit):
     ALLOCREFUSE 1 refuses its first block of 1 KB or more."""
     name = "refused.csv"
     before = HEADER + csv_rows(200)
-    assert unit.api.upload(PROJECT, name, before).code == 200
+    assert _upload(unit.api, name, before).code == 200
     big = csv_rows(150, 5000).decode()  # over 4 KB, so the plan's copy is a refusable block
     assert len(big) > 4096
     for tool, args, arm, field in (
@@ -456,7 +467,7 @@ def test_up_down_up_keeps_engine_two_rows(request, unit):
     assert not missing, f"BLOCKED: missing images {missing}"
     name = "rollback.csv"
     rows = HEADER + csv_rows(12)
-    assert unit.api.upload(PROJECT, name, rows).code == 200
+    assert _upload(unit.api, name, rows).code == 200
     held = _file(unit.api, name)
     assert held == rows
     record("rollback.log", f"candidate seeded {name}: {len(held)} B sha8 {sha8(held)}")
