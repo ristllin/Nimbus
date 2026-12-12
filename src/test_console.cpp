@@ -312,8 +312,8 @@ void epiAddf(std::string& o, const char* fmt, ...) {
 }
 void epiSave(const char* what, const std::string& out) {
   {
-    agent::memory::Lock lk;
-    File f = agent::memory::dataFs().open("/z73walk.txt", FILE_WRITE);
+    agent::memory::LoopLock lk(5000);   // the loop's timed take (test_loop_guard)
+    File f = lk ? agent::memory::dataFs().open("/z73walk.txt", FILE_WRITE) : File();
     if (f) { f.write((const uint8_t*)out.data(), out.size()); f.close(); }
   }
   Serial.printf("%s saved %u B\n", what, unsigned(out.size()));
@@ -332,8 +332,8 @@ void epiScanFile(fs::FS& fs, const String& name, std::string& out) {
     const uint32_t t0 = millis();
     int n = -1;
     {
-      agent::memory::Lock lk;
-      File g = fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ);
+      agent::memory::LoopLock lk(5000);
+      File g = lk ? fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ) : File();
       if (g && g.seek(off)) n = g.read(buf.get(), want);
       if (g) g.close();
     }
@@ -388,8 +388,8 @@ void epiWalk(String arg) {
     std::vector<nimbus::orch::EpisodicMessage> rows;
     const uint32_t t0 = millis();
     {
-      agent::memory::Lock lk;
-      rows = agent::memory::episodic().query(q, &info);
+      agent::memory::LoopLock lk(5000);
+      if (lk) rows = agent::memory::episodic().query(q, &info);
     }
     snprintf(line, sizeof line,
              "EPIWALK p=%d after=%s rows=%u first=%s last=%s next=%s newer=%d stale=%d unreadable=%s ms=%lu\n", page,
@@ -407,8 +407,8 @@ void epiWalk(String arg) {
   snprintf(line, sizeof line, "EPIWALK end ms=%lu\n", (unsigned long)(millis() - start));
   out += line;
   {
-    agent::memory::Lock lk;
-    File f = agent::memory::dataFs().open("/z73walk.txt", FILE_WRITE);
+    agent::memory::LoopLock lk(5000);   // the loop's timed take (test_loop_guard)
+    File f = lk ? agent::memory::dataFs().open("/z73walk.txt", FILE_WRITE) : File();
     if (f) { f.write((const uint8_t*)out.data(), out.size()); f.close(); }
   }
   Serial.printf("EPIWALK saved %u B\n", unsigned(out.size()));
@@ -418,8 +418,8 @@ void epiWalk(String arg) {
 void epiOut() {
   std::string text;
   {
-    agent::memory::Lock lk;
-    File f = agent::memory::dataFs().open("/z73walk.txt", FILE_READ);
+    agent::memory::LoopLock lk(5000);
+    File f = lk ? agent::memory::dataFs().open("/z73walk.txt", FILE_READ) : File();
     if (f) { while (f.available()) text += char(f.read()); f.close(); }
   }
   Serial.print(text.c_str());
@@ -443,8 +443,8 @@ void epiDump(String arg) {
     const size_t want = std::min<size_t>(3072, end - off);
     int n = -1;
     {
-      agent::memory::Lock lk;
-      File g = fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ);
+      agent::memory::LoopLock lk(5000);
+      File g = lk ? fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ) : File();
       if (g && g.seek(off)) n = g.read(buf.get(), want);
       if (g) g.close();
     }
