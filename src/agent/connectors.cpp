@@ -5,7 +5,7 @@
 #include "memory_subsystem.h"                // memory::registry(), memory::Lock
 #include "orchestrator.h"                    // orchestrator::inScheduledTurn()
 #include "provider_verify.h"                 // workspaceProbePending() (CUM-537)
-#include "connector_discovery_dev.h"          // a key change empties the discovered registry (E2-C1)
+#include "connector_discovery_dev.h"          // engine 2: a key change empties the discovered registry (E2-C1)
 #include "../sys/agent_log.h"
 #include "../sys/net_util.h"
 #include "../sys/tls_arbiter.h"
@@ -162,6 +162,12 @@ void ensureWsLoadedLocked() {
 // none failed since boot), as a slug the card turns into words, and when.
 static char s_wsMiss[12] = "";
 static uint32_t s_wsMissMs = 0;
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // engine 1 keeps the slow re-check (engine 2 sweeps instead, lane E2-C1)
+// The slow re-check: while an enabled Studio connector is unconfirmed, a fresh check
+// is queued every kWorkspaceRecheckMs (the probe queue itself gives up after a few
+// quick tries). s_wsRecheckAt is the next one (millis), 0 until the first pump.
+static uint32_t s_wsRecheckAt = 0;
+#endif
 
 // POST a form-encoded refresh grant to the token URL, parse {access_token,
 // expires_in}. One bounded TLS exchange under the work arbiter (same discipline
@@ -251,6 +257,7 @@ uint32_t mistralProbeGeneration() {
   return s_wsGen;
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 bool noteMistralWorkspace(nimbus::orch::MistralWorkspace& fresh, uint32_t generation) {
   // Built OUTSIDE the lock from the discovered registry, then published with a swap, so
   // the lock is held for pointer moves only.
@@ -274,6 +281,34 @@ bool noteMistralWorkspace(nimbus::orch::MistralWorkspace& fresh, uint32_t genera
   }
   return true;
 }
+#else
+bool noteMistralConnectorsProbe(const char* v1ConnectorsBody, uint32_t generation) {
+  // Parse OUTSIDE the lock into a scratch answer, then publish with a swap, so the
+  // lock is held for pointer moves only (never across the parse).
+  nimbus::orch::MistralWorkspace fresh;
+  if (!nimbus::orch::noteMistralWorkspaceProbe(fresh, v1ConnectorsBody))
+    return false;   // unparseable body (HTTP/transient error): keep the last good answer
+  std::string dump;
+  {
+    WsLock lk;
+    if (generation != s_wsGen) return false;   // the key changed mid-probe: stale answer
+    s_ws.listed.swap(fresh.listed);     // a full replace: removed in Mistral => drops out
+    s_ws.signedIn.swap(fresh.signedIn);
+    s_ws.probed = true;
+    s_wsFileLoaded = true;              // the fresh answer outranks any stored one
+    s_wsMiss[0] = 0;
+    dump = nimbus::orch::dumpMistralWorkspace(
+        s_ws, nimbus::orch::mistralKeyTag(store::mistralKey().c_str()));
+    if (dump == s_wsLastDump) dump.clear();   // unchanged: no flash write
+  }
+  // Written outside the lock (flash I/O); a failed write keeps the answer in RAM.
+  if (!dump.empty() && writeFileAtomic(kWsPath, dump, "mistral workspace")) {
+    WsLock lk;
+    s_wsLastDump = dump;
+  }
+  return true;
+}
+#endif
 
 void noteWorkspaceCheckMiss(const char* why) {
   const char* slug = "noanswer";
@@ -284,6 +319,17 @@ void noteWorkspaceCheckMiss(const char* why) {
   strlcpy(s_wsMiss, slug, sizeof(s_wsMiss));
   s_wsMissMs = millis();
 }
+
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
+void pumpWorkspaceRecheck() {
+  const uint32_t now = millis();
+  if (!s_wsRecheckAt) { s_wsRecheckAt = now + nimbus::orch::kWorkspaceRecheckMs; return; }
+  if ((int32_t)(now - s_wsRecheckAt) < 0) return;
+  s_wsRecheckAt = now + nimbus::orch::kWorkspaceRecheckMs;
+  if (provider_verify::workspaceProbePending()) return;   // one is queued or running already
+  provider_verify::queueWorkspaceProbeIfStale(0);          // no key / nothing unconfirmed: no-op
+}
+#endif
 
 // W12: the honest per-connector credential state, one place so the model catalog,
 // the wire-side capability scope, and GET /api/connectors all agree. The rule is
@@ -310,7 +356,9 @@ void resetMistralConnectorsProbe() {
     s_wsMiss[0] = 0;
   }
   if (flashMounted()) LittleFS.remove(kWsPath);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   discovery::onKeyChanged();   // the discovered connectors were the old key's too (E2-C1)
+#endif
 }
 
 bool wantsMistralWorkspaceProbe() {
@@ -572,6 +620,12 @@ void webStatusInto(JsonObject out) {
       out["wsMissAgeS"] = (now - s_wsMissMs) / 1000;
     }
   }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
+  if (store::hasMistralKey() && mistralWorkspaceStale() && s_wsRecheckAt) {
+    const int32_t remainMs = (int32_t)(s_wsRecheckAt - now);
+    out["wsRecheckS"] = remainMs > 0 ? remainMs / 1000 : 0;
+  }
+#endif
   out["mistralTools"] = nimbus::orch::mistralWireToolCount(portableList());
   out["mistralToolsAdvised"] = nimbus::orch::kMistralToolsAdvised;
 }
@@ -1734,6 +1788,11 @@ bool spawnStepWorker() {
 }  // namespace
 
 void pump() {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
+  // This is the connectors subsystem's one main-loop hook, so it also runs the slow
+  // Mistral workspace re-check (a timestamp compare on most passes). Engine 1 only.
+  pumpWorkspaceRecheck();
+#endif
   // A step worker owns the flow: requests wait in their slots until it is done.
   if (s_runner.busy()) return;
   // Drain the cross-task requests first (cheap, always).

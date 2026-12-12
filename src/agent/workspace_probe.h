@@ -143,6 +143,7 @@ inline FetchResult fetchBody(const FetchIo& io, char* buf, size_t cap, uint32_t 
     const size_t room = cap - 1 - at;
     const int r = io.read(buf + at, room < 4096 ? room : 4096);
     if (r > 0) {
+      if (io.sink && io.sinkMax && len + (size_t)r > io.sinkMax) break;   // Truncated: bounded by bytes
       len += (size_t)r;
       if (io.sink) io.sink(buf, (size_t)r);
       else at += (size_t)r;

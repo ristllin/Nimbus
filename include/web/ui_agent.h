@@ -26,7 +26,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 </div>
 
 <div class=subpane id=subpane-connectors style="display:none">
-<div class=sec>
+<div class=sec id=conndiscsec style="display:none">
 <h2>Found from your keys</h2>
 <p class=hint id=conndiscst></p>
 <div id=conndisc></div>

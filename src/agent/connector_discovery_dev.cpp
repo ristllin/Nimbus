@@ -1,5 +1,8 @@
 #include "connector_discovery_dev.h"
 
+// Lane E2-C1: engine 2 only (an engine-1 image keeps the CUM-537 single probe, unchanged).
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+
 #include <LittleFS.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -180,3 +183,5 @@ std::string json() {
 
 }  // namespace discovery
 }  // namespace agent
+
+#endif   // NIMBUS_ENGINE == 2

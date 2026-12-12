@@ -3032,12 +3032,24 @@ void beginWeb(const WebConfig& wc) {
   // key reaches (lane E2-C1; no full Verify). Registered before /api/connectors (CUM-718).
   s_server.on("/api/connectors/check", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     if (!agent::discovery::requestSweep()) {
       r->send(409, "application/json",
               "{\"error\":\"no_key\",\"message\":\"Add your Mistral key first.\"}");
       return;
     }
     r->send(200, "application/json", "{\"ok\":true,\"queued\":true}");
+#else   // engine 1: the CUM-537 check alone, unchanged
+    if (!agent::store::hasMistralKey()) {
+      r->send(409, "application/json",
+              "{\"error\":\"no_key\",\"message\":\"Add your Mistral key first.\"}");
+      return;
+    }
+    agent::provider_verify::queueWorkspaceProbeIfStale(0);   // only when something is unconfirmed
+    r->send(200, "application/json",
+            agent::provider_verify::workspaceProbePending() ? "{\"ok\":true,\"queued\":true}"
+                                                            : "{\"ok\":true,\"queued\":false}");
+#endif
   });
 
   // ---- connectors (Phase C) - OWNER-ONLY registry of per-provider external
@@ -3076,12 +3088,17 @@ void beginWeb(const WebConfig& wc) {
         ci.hasOauth    = !c["oauth"].isNull();
         o["auth"]      = agent::connectors::connectorAuthState(ci);
         o["ws"]        = agent::connectors::studioCardState(ci, wsChecking);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
         o["byHand"]    = true;   // lane E2-C1: typed by the owner, beside the discovered list
+#endif
       }
     }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     // Lane E2-C1: what the Mistral key was found to reach (the registry; no secret, no tag).
-    // Not behind a heap threshold: one small string from the published copy.
+    // Not behind a heap threshold: one small string from the published copy. Engine 2 only:
+    // without it the page hides the section.
     out["discovered"]["mistral"] = serialized(agent::discovery::json());   // copied into the doc
+#endif
     // known[]: the Tier-1 + built-ins catalog (descriptions/links) so the UI can
     // offer not-yet-configured connectors and join metadata onto configured ones.
     JsonDocument known;

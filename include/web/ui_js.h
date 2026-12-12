@@ -3739,7 +3739,7 @@ R"=====(
   // would wipe a token being typed or a provider being picked (focused or not); a
   // card that is new since the last full load waits for the next one.
 R"=====(
-  window._connWs={miss:d.wsMiss};
+  window._connWs={miss:d.wsMiss,recheck:d.wsRecheckS};
   window._connRefuses=!!d.hostRefuses;
   connDisc(d);
   connWarn(d.mistralTools|0,d.mistralToolsAdvised||2);
@@ -3763,6 +3763,8 @@ R"=====(
   // their real state without a reload. Bounded (~7 min) to cover the device's retries.
 R"=====(
   clearTimeout(window._connPoll);
+  const _ck=d.discovered&&d.discovered.mistral?d.discovered.mistral.checked:-1;   // E2-C1: progress restarts the count
+  if(_ck!==window._connLastChk){window._connLastChk=_ck;window._connPolls=0;}
   if(d.wsChecking&&(window._connPolls=(window._connPolls||0)+1)<=100)window._connPoll=setTimeout(()=>loadConnectors(true),4000);
   else if(!d.wsChecking)window._connPolls=0;
 }).catch(()=>{});}
@@ -3772,16 +3774,17 @@ function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p
 // /api/connectors discovered.mistral), "N of M checked" while a sweep runs, a Refresh, and
 // one line per provider on the Models tab. Rebuilt on every load and poll: it holds no input.
 R"=====(
-var CONN_STOP={'key refused':'Mistral refused the key','no answer':'Mistral did not answer','rate limited':'Mistral asked the device to slow down'},CONN_SUM={};
+var CONN_STOP={'no answer':'Mistral did not answer'},CONN_SUM={};
 function connN(n,w){return n+' '+w+(n===1?'':'s');}
 function connDiscStatus(x,keyed,ck){
   if(!keyed.mistral)return 'Add a Mistral key on the Models tab to find the connectors it reaches.';
   const at=x?(x.checked+' of '+x.total+' checked'):'';
   if(ck&&x)return x.phase==='list'||!x.total?'Reading the connector list.':at;
-  if(x&&x.stopped)return 'Stopped at '+at+': '+(CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to go on.';
+  if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key on the Models tab.';
+  if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+(HOSTED?'this Virtual Nimbus':'the device')+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to go on.';
   if(x&&x.phase!=='idle')return 'Paused at '+at+'. Press Refresh to go on.';
   if(!x||!x.refreshed)return 'Not checked yet. Press Refresh to look.';
-  return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleString():'before the clock was set')+'.';
+  return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleString():'before the clock was set')+'.'+(x.cut?' There were more connectors or accounts than '+(HOSTED?'this Virtual Nimbus':'the device')+' keeps, so some are not shown.':'');
 }
 function connB(t,c){return '<span class="badge '+(c||'ext')+'">'+connEsc(t)+'</span>';}
 function connAcct(a){
@@ -3790,7 +3793,9 @@ function connAcct(a){
     +(a.state==='tool error'&&a.note?'<div class=hint style="margin-left:12px">'+connEsc(a.note)+'</div>':'');
 }
 function connDisc(d){
-  const el=$('conndisc');if(!el)return;
+  const el=$('conndisc'),sec=$('conndiscsec');if(!el)return;
+  if(sec)sec.style.display=d.discovered?'':'none';   // an engine-1 device finds none: no section
+  if(!d.discovered)return;
   const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{},ck=!!d.wsChecking,cs=(x&&x.connectors)||[],hand={};
   $('connstore').textContent='A connector\'s results become part of the conversation: they are stored with it '+(HOSTED?'on this Virtual Nimbus':'on the SD card, or in the device\'s own storage without one')+', and leave with /clear. They are not written to the '+(HOSTED?'log.':'device log.');
   $('conndiscst').textContent=connDiscStatus(x,keyed,ck);
@@ -3830,6 +3835,7 @@ function connWsLine(k,c){
   const ws=window._connWs||{},why=CONN_MISS[ws.miss];
   let t=c.ws==='unlisted'?('Your Mistral workspace does not offer '+(k.name||c.name)+' yet. Connect it in Mistral Studio, then press Check Now.')
                         :('Not checked yet.'+(why?(' The last check did not finish: '+why+'.'):''));
+  if(ws.recheck!=null)t+=' Next automatic check in '+Math.max(1,Math.round(ws.recheck/60))+' min.';
   return connEsc(t)+' <button type=button onclick="connCheckNow(\''+connEsc(k.id)+'\')">Check Now</button>';
 }
 function connCheckNow(id){
@@ -3857,7 +3863,7 @@ function connCard(k,c,keyed,host,provPick){
   const id=k.id,kind=connKindFor(curProv,k);
   const badges=provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
   const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
-  let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(set?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
+  let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
   h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
   h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://ristllin.github.io/Nimbus/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
   h+='<div class=row style="margin-top:6px">'+provSel+'</div>';

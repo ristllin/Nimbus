@@ -478,6 +478,43 @@ static void testCoalesceTagAndQueuedSave(ndtest::Ctx& c) {
   clearEnv();
 }
 
+
+// (i) lane E2-C1 review: the daemon spaces its passes like the device (about 1.5 s apart, a
+// minute after a failure), so a short outage or a 429 never spends the three tries at once.
+static void testSweepIsSpaced(ndtest::Ctx& c) {
+  std::printf("  -- (i) the hosted sweep is spaced, and a failure waits before its retry --\n");
+  clearEnv();
+  FakeMistralRoutes tx;
+  tx.listing = kListing;
+  Config cfg;
+  NimbusdRig rig(cfg, opts("mws-i", "mistral"), &tx);   // default spacing
+  rig.applyProviderKey("mistral", "mk_TEST_KEY_9");
+  EngineThread eng(&rig);
+  eng.start();
+  ReplyBuffer replies;
+  WebApi api(&rig, &eng, &replies);
+  ApiResp r;
+  api.handle("POST", "/api/connectors/check", "", r);
+  c.eqi(r.status, 200, "Refresh accepted");
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  c.ok(tx.count("/v1/connectors") <= 2, "one request, not the whole sweep, within 0.6 s");
+  c.ok(rig.discoveryChecking(), "and the sweep is still running");
+  eng.stop();
+  FakeMistralRoutes down;
+  down.listStatus = 0;
+  NimbusdRig rig2(cfg, opts("mws-i2", "mistral"), &down);
+  rig2.applyProviderKey("mistral", "mk_TEST_KEY_9");
+  EngineThread eng2(&rig2);
+  eng2.start();
+  WebApi api2(&rig2, &eng2, &replies);
+  api2.handle("POST", "/api/connectors/check", "", r);
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  c.eqi((long)down.count("/v1/connectors"), 1, "a failed request is not retried at once");
+  c.ok(!has(rig2.discoveredJson(), "\"stopped\":\"no answer\""), "so one blip does not stop the sweep");
+  eng2.stop();
+  clearEnv();
+}
+
 int main() {
   ndtest::Ctx c;
   c.suite = "mistral workspace gating (device parity)";
@@ -489,6 +526,7 @@ int main() {
   testWebRouteFollowsTheHead(c);
   testWebSurface(c);
   testCoalesceTagAndQueuedSave(c);
+  testSweepIsSpaced(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;
