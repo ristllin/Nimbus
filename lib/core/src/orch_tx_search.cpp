@@ -573,11 +573,11 @@ struct Scan {
   bool freshStart = true;           // the window starts at the conversation's newest line
   uint32_t startMs = 0;             // when the call began (the wall budget, lane E2-Z72)
   uint64_t lastOldT = 0;            // the stamp of the last earlier-engine row read (lane E2-Z73)
-  void gapUpTo(uint64_t toT) {      // a span the store could not read, up to the row at `toT` (0: the end)
-    if (out.gap) return;
-    out.gap = true;
-    out.gapFromT = lastOldT;
-    out.gapToT = toT;
+  uint32_t gapsPlaced = 0;          // spans placed before a row this call (round 3)
+  bool gapUpTo(uint64_t toT) {      // a span the store could not read, up to the row at `toT` (0: the end)
+    if (out.gaps.size() >= kSearchGapsMax) return false;   // no room: the window ends at it
+    out.gaps.push_back(SearchOutcome::Gap{lastOldT, toT});
+    return true;
   }
   uint32_t deadline() const { return d.nowMs && d.limits.wallMs ? (startMs + d.limits.wallMs) | 1u : 0; }
   bool pastDeadline() const { return deadline() && int32_t(d.nowMs() - deadline()) >= 0; }
@@ -852,9 +852,14 @@ Status Scan::oldPage(std::vector<DayRow>& rows, uint64_t& after, bool& answered,
     const Pos here = oPos(after ? rowIdString(after) : std::string(), 0);
     at(here);
     if (endsAt(here)) return stop = true, clearedLater(after);
+    if (r.gapBefore && !gapUpTo(r.t)) {   // round 3: a span past the names this call holds: the next call names it
+      end = here;
+      haveEnd = true;
+      return stop = true, clearedLater(after);
+    }
+    gapsPlaced += r.gapBefore;
     consumed += r.text.size() + 64;
     after = r.id;
-    if (r.gapBefore) gapUpTo(r.t);
     if (r.t) lastOldT = r.t;
     oldRow(r, answered);
   }
@@ -881,7 +886,7 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
     if (!(st = oldPage(rows, after, answered, stop)).ok() || stop) return st;
     if (end || rows.empty()) break;
   }
-  if (out.card.gaps != gaps0) gapUpTo(0);   // a span after the last row read (no-op when one was placed)
+  if (out.card.gaps - gaps0 > gapsPlaced) gapUpTo(0);   // a span after the last row read
   finished = true;
   return Status::success();
 }

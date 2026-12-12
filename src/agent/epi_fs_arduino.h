@@ -10,6 +10,7 @@
 
 #include "nimbus/orch/episodic_log.h"
 #include "nimbus/fault.h"   // FAULT sd_io - simulate a mid-op SD write failure
+#include "nimbus/sys/card_latch.h"   // lane E2-Z73 round 3: the latch's state and epoch for the bad-span memory
 
 // ArduinoEpiFs - device backing for the portable EpiFs byte-file seam
 // (docs/orchestrator-storage.md §3), over an Arduino fs::FS (LittleFS or the SD
@@ -106,6 +107,10 @@ class ArduinoEpiFs : public nimbus::orch::EpiFs {
   }
 
   bool remove(const std::string& path) override { return fs_.remove(path.c_str()); }
+
+  // Lane E2-Z73 round 3 (the card latch, a mutex, no spinlock): the card answers while its latch is open.
+  bool cardAnswers() const override { return nimbus::card::usable(); }
+  uint32_t cardEpoch() const override { return nimbus::card::epoch(); }
 
   bool exists(const std::string& path) const override {
     char vp[kVfsPathMax];

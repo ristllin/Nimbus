@@ -128,7 +128,7 @@ class HistoryTools {
   nimbus::orch::tx::Status searchFrom(const TurnCtx& turn, bool chained, uint32_t g, nimbus::orch::tx::SearchAsk ask,
                                       nimbus::orch::tx::SearchOutcome& all);
   bool askOf(const TurnCtx& turn, ArduinoJson::JsonObjectConst a, nimbus::orch::tx::SearchAsk& ask) const;
-  std::string gapLine(const nimbus::orch::tx::SearchOutcome& o) const;
+  std::string gapLine(const nimbus::orch::tx::SearchOutcome::Gap& g) const;
   std::string answerText(const nimbus::orch::tx::SearchOutcome& o, const nimbus::orch::tx::Status& st,
                          bool afterClear) const;
   ToolOutput searchNotes(const TurnCtx& turn, ArduinoJson::JsonObjectConst a, const std::string& query);

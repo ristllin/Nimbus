@@ -682,9 +682,9 @@ static void test_an_unreadable_old_span_keeps_the_hits_around_it_and_says_so() {
   }
   TEST_ASSERT_EQUAL_MESSAGE(1, seen1111, "the hit before the span, once");
   TEST_ASSERT_EQUAL_MESSAGE(1, seen2222, "the hit after the span, once");
-  TEST_ASSERT_TRUE(o.gap);
-  TEST_ASSERT_EQUAL_UINT64((uint64_t)(h0 + 10) * 3600ULL, o.gapFromT);   // the row read before it
-  TEST_ASSERT_EQUAL_UINT64((uint64_t)(h0 + 19) * 3600ULL, o.gapToT);     // the row read after it
+  TEST_ASSERT_EQUAL(1, (int)o.gaps.size());
+  TEST_ASSERT_EQUAL_UINT64((uint64_t)(h0 + 10) * 3600ULL, o.gaps[0].fromT);   // the row read before it
+  TEST_ASSERT_EQUAL_UINT64((uint64_t)(h0 + 19) * 3600ULL, o.gaps[0].toT);     // the row read after it
   TEST_ASSERT_TRUE(o.card.gaps >= 1);
   // A store with no bad span: no gap, the same hits.
   tx::EpisodicRowSource clean(kChat, [&](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo&) {
@@ -697,7 +697,7 @@ static void test_an_unreadable_old_span_keeps_the_hits_around_it_and_says_so() {
   d.old = &cleanOld;
   tx::SearchOutcome o2;
   TEST_ASSERT_TRUE(tx::search(d, a, o2).ok());
-  TEST_ASSERT_FALSE(o2.gap);
+  TEST_ASSERT_TRUE(o2.gaps.empty());
   TEST_ASSERT_EQUAL(0, (int)o2.card.gaps);
   TEST_ASSERT_EQUAL(2, (int)o2.hits.size());
 }

@@ -47,6 +47,9 @@ class CardLatch {
   bool answered() const { return answered_; }
   uint8_t fails() const { return fails_; }
   uint32_t closures() const { return closures_; }
+  // Lane E2-Z73 round 3: how many times the latch reopened after a probe that answered (the card mounted again):
+  // what was learned of the card before (a span that would not read) may be stale since.
+  uint32_t epoch() const { return opens_; }
 
   // The outcome of one call that reached the bus.
   void note(bool ok, uint32_t elapsedMs, uint32_t nowMs) {
@@ -89,6 +92,7 @@ class CardLatch {
     state_ = State::Open;
     fails_ = 0;
     probes_ = 0;   // the next outage starts the schedule again at 5 s
+    ++opens_;
   }
   void holdUntilRestart() { held_ = true; }
 #if defined(NIMBUS_TEST) || defined(NIMBUS_NATIVE)
@@ -114,6 +118,7 @@ class CardLatch {
   bool held_ = false;
   uint8_t fails_ = 0;
   uint32_t closures_ = 0;
+  uint32_t opens_ = 0;
   uint32_t lastProbeMs_ = 0;
   uint8_t probes_ = 0;        // probes since the latch last opened (the backoff step)
   uint8_t windowFails_ = 0;   // failures recorded in failAt_ (up to kFailsToClose)
@@ -142,6 +147,7 @@ uint32_t inFlight();
 bool waitIdle(uint32_t ms, Clock now, Sleep sleep);   // true: no call in flight
 bool heldUntilRestart();
 uint32_t closures();
+uint32_t epoch();   // lane E2-Z73 round 3: CardLatch::epoch()
 bool probeDue(uint32_t nowMs);
 bool beginProbe(uint32_t nowMs, bool now = false);
 void endProbe(bool ok, uint32_t nowMs);

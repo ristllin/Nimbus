@@ -1062,7 +1062,7 @@ void AppendLogEpisodicStore::coldAfterStart(const EpiPsVec<uint32_t>& days, uint
     long s = 0;
     uint32_t sfx = 0;
     const std::string path = dayFile(days[mid]);
-    if (probeRecordAt(path, 0, fs_.size(path), s, sfx, bytes) && sfx <= afterSfx) {
+    if (probeRecordAt(path, 0, coldBound(days[mid], fs_.size(path)), s, sfx, bytes) && sfx <= afterSfx) {
       dayIdx = mid;
       lo = mid + 1;
     } else {
@@ -1071,7 +1071,7 @@ void AppendLogEpisodicStore::coldAfterStart(const EpiPsVec<uint32_t>& days, uint
   }
   // Inside the day: a record start at or before the cursor, within a window of it.
   const std::string path = dayFile(days[dayIdx]);
-  long lowOff = 0, highOff = fs_.size(path);
+  long lowOff = 0, highOff = coldBound(days[dayIdx], fs_.size(path));   // never into a known bad span
   while (highOff - lowOff > (long)kColdWindow) {
     const long mid = lowOff + (highOff - lowOff) / 2;
     long s = 0;
@@ -1132,6 +1132,7 @@ bool AppendLogEpisodicStore::emitColdLines(AfterPage& p, const std::string& buf,
     EpisodicMessage m;
     const bool ok = e > s && decodeEpisodicLine(buf.data() + s, e - s, m);
     s = e + 1;
+    if (ok) heldDecided(p, epiIdSuffix(m.id));
     if (!ok || !p.f.passes(m)) continue;
     if (pageFull(p.q, p.out)) {
       p.info.newerExists = true;
@@ -1146,6 +1147,10 @@ bool AppendLogEpisodicStore::emitColdLines(AfterPage& p, const std::string& buf,
 
 bool AppendLogEpisodicStore::coldDay(AfterPage& p, uint32_t day, long off, long end, size_t& bytes) const {
   const std::string path = dayFile(day);
+  // Lane E2-Z73: a span that failed before is not read again (each failed read can cost the card's timeouts): the
+  // walk reads up to its start and names it there (round 3: whatever offset the walk came in at).
+  const long bad = badFrom(day);
+  const long stop = bad >= 0 ? std::min(end, bad) : end;
   while (off < end) {
     if (bytes >= kColdMaxBytes) {
       p.info.newerExists = true;
@@ -1154,22 +1159,61 @@ bool AppendLogEpisodicStore::coldDay(AfterPage& p, uint32_t day, long off, long 
     }
     std::string buf;
     size_t last = 0;
-    // Lane E2-Z73: a span that failed before this boot is not read again (each failed read can cost the card's
-    // timeouts); it is named again, and the walk goes on with the next day-stream's first whole row.
-    const bool knownBad = std::any_of(badSpans_.begin(), badSpans_.end(),
-                                      [&](const BadSpan& b) { return b.day == day && b.from <= off; });
-    if (knownBad || !coldWindow(path, off, end, buf, last, bytes)) {   // the card would not give it back
-      if (!knownBad) {
-        if (badSpans_.size() >= kBadSpansMax) badSpans_.erase(badSpans_.begin());
-        badSpans_.push_back(BadSpan{day, off});
-      }
-      noteUnreadable(p.info, day, off, end, p.out.size());
-      return true;   // the rest of this day's cold bytes: named, and the walk goes on
+    if (off >= stop || !coldWindow(path, off, stop, buf, last, bytes)) {   // the card would not give it back
+      if (off < stop) rememberBad(day, off);
+      // The rest of this day's cold bytes: named (one span a page), and the walk goes on with the next day-stream's
+      // first whole row (ruling 154: a resync inside the stream is a stated limit).
+      return !spanMet(p, day, off, end);
     }
     if (emitColdLines(p, buf, last, day, off)) return false;
     off += (long)last + 1;
   }
   return true;
+}
+
+long AppendLogEpisodicStore::coldBound(uint32_t day, long end) const {
+  const long bad = badFrom(day);
+  return bad >= 0 ? std::min(end, bad) : end;
+}
+
+long AppendLogEpisodicStore::badFrom(uint32_t day) const {
+  if (fs_.cardEpoch() != badEpoch_) {   // the latch reopened after a probe that answered, or a remount
+    badSpans_.clear();
+    badEpoch_ = fs_.cardEpoch();
+  }
+  for (const BadSpan& b : badSpans_)
+    if (b.day == day) return b.from;
+  return -1;
+}
+
+void AppendLogEpisodicStore::rememberBad(uint32_t day, long from) const {
+  if (!fs_.cardAnswers()) return;   // the whole card failing is not this span's fault
+  for (BadSpan& b : badSpans_)
+    if (b.day == day) return (void)(b.from = std::min(b.from, from));
+  if (badSpans_.size() >= kBadSpansMax) badSpans_.erase(badSpans_.begin());
+  badSpans_.push_back(BadSpan{day, from});
+}
+
+bool AppendLogEpisodicStore::spanMet(AfterPage& p, uint32_t day, long from, long to) {
+  if (!p.passed) {   // decided by the next record (heldDecided)
+    if (!p.held.set) p.held = AfterPage::Held{true, day, from, to};
+    return false;
+  }
+  if (!p.info.unreadable.empty()) {   // a second span: the page ends at it and the next one names it
+    p.info.newerExists = true;
+    p.info.nextAfter = byteCursor(day, from);
+    return true;
+  }
+  noteUnreadable(p.info, day, from, to, p.out.size());
+  return false;
+}
+
+void AppendLogEpisodicStore::heldDecided(AfterPage& p, uint32_t sfx) {
+  if (p.passed) return;
+  if (sfx && sfx <= p.afterSfx) return (void)(p.held.set = false);   // the span lies wholly before the cursor
+  p.passed = true;
+  if (p.held.set) noteUnreadable(p.info, p.held.day, p.held.from, p.held.to, p.out.size());
+  p.held.set = false;
 }
 
 long AppendLogEpisodicStore::coldEndOf(uint32_t day, const std::map<uint32_t, uint32_t>& floorOfDay) const {
@@ -1181,6 +1225,8 @@ long AppendLogEpisodicStore::coldEndOf(uint32_t day, const std::map<uint32_t, ui
 // The id suffix of the newest cold row of a day-stream (the last whole record before `end`;
 // 0 = unknown): one window read at the end of its cold bytes.
 uint32_t AppendLogEpisodicStore::newestColdSfx(uint32_t day, long end) const {
+  end = coldBound(day, end);   // lane E2-Z73 round 3: the rows before a known bad span only
+  if (end <= 0) return 0;
   const long from = std::max(0L, end - (long)kColdWindow);
   const std::string buf = readCard(dayFile(day), from, end - from);
   if (buf.empty()) return 0;
@@ -1230,22 +1276,29 @@ bool AppendLogEpisodicStore::queryAfterCold(const MsgQuery& q, const EpiAfterFil
   long off = 0;
   coldStart(q, days, afterSfx, di, off, bytes);
   int files = 0;
-  for (; di < days.size(); ++di, off = 0) {
+  AfterPage page{q, f, out, info};
+  page.afterSfx = afterSfx;
+  page.passed = q.after.find(':') != std::string::npos;   // a byte cursor starts right after its row
+  bool whole = true;
+  for (; di < days.size() && whole; ++di, off = 0) {
     const uint32_t day = days[di];
     const long end = coldEndOf(day, floorOfDay);
     if (end <= off) continue;   // no cold bytes left in this day
     if (files >= kColdMaxFiles || bytes >= kColdMaxBytes) {
       info.newerExists = true;
       info.nextAfter = byteCursor(day, off);
-      return false;
+      whole = false;
+      break;
     }
     files++;
-    AfterPage page{q, f, out, info};
-    if (!coldDay(page, day, off, end, bytes)) return false;
+    whole = coldDay(page, day, off, end, bytes);
   }
+  // A span still held when the page ends: no record after it said where it lies, so it is named (lane E2-Z73).
+  if (page.held.set && info.unreadable.empty())
+    noteUnreadable(info, page.held.day, page.held.from, page.held.to, out.size());
   info.coldFiles = files;
   info.coldBytes = bytes;
-  return true;
+  return whole;
 }
 
 // ---- hydrate ----------------------------------------------------------------
@@ -1256,6 +1309,7 @@ int AppendLogEpisodicStore::hydrate(int maxRows, size_t maxBytes,
   sessions_.clear();
   maxIdSuffix_ = 0;
   resetBackfill();
+  badSpans_.clear();   // lane E2-Z73 round 3: a new read-in starts with no memory of bad spans
 
   // Replay sessions first (LWW by id). This file is small and bounded by the
   // number of sub-agent sessions, not by message volume.

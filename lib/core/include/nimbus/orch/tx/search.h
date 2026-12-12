@@ -59,6 +59,7 @@ inline constexpr size_t kSearchExcerptBytes = 160;
 inline constexpr size_t kSearchRankedMax = 600;
 inline constexpr size_t kVerbatimFloorScan = 256 * 1024; // verbatimFloor reads at most this much
 inline constexpr size_t kOldPageRows = 64;
+inline constexpr size_t kSearchGapsMax = 3;   // lane E2-Z73 round 3: unreadable spans one call names
 inline constexpr size_t kPhotoScanBytes = 8 * 1024 * 1024;   // findPhoto reads at most this much (TooLarge)
 
 // What the card cost a call (the bench's measure).
@@ -237,11 +238,14 @@ struct SearchOutcome {
   std::string next;                // the cursor of the next call ("" = nothing more)
   bool oldRead = false;            // the earlier engine's rows were reached
   uint32_t unreadBulk = 0;         // results whose stored text was gone (not searched)
-  // Lane E2-Z73: a span of the earlier engine's rows could not be read: between the row read before it and the row
-  // read after it (0: none on that side). The hits around it stand.
-  bool gap = false;
-  uint64_t gapFromT = 0;
-  uint64_t gapToT = 0;
+  // Lane E2-Z73: spans of the earlier engine's rows that could not be read, each between the row read before it and
+  // the row read after it (0: none on that side). The hits around them stand. Round 3: every span is named; past
+  // kSearchGapsMax in one call the window ends at the next one and the following call names it.
+  struct Gap {
+    uint64_t fromT = 0;
+    uint64_t toT = 0;
+  };
+  std::vector<Gap> gaps;
   ReadStats card;
 };
 
