@@ -716,11 +716,11 @@ void DiscoveryJob::onListValue(const JsonScan& s, const std::string& key, const 
     return;
   }
   if (d == 3 && !s.frame(2).array) {
+    // Lane E2-C6: the item's own title first; its locale.name.en only while it has none (either order).
     const StrField f[] = {{"name", &item_.name, kRegMaxField}, {"id", &item_.id, kRegMaxField},
                           {"protocol", &item_.protocol, kRegMaxField}, {"visibility", &item_.visibility, kRegMaxField},
-                          {nullptr, nullptr, 0}};
+                          {"title", &item_.title, kRegMaxField}, {nullptr, nullptr, 0}};
     setField(f, key, text);
-    if (key == "title" && !text.empty()) item_.title = regClip(text, kRegMaxField);   // lane E2-C6: the item's own first
   } else if (d == 5 && s.keyAt(3, "locale") && s.keyAt(4, "name") && key == "en" && item_.title.empty()) {
     item_.title = regClip(text, kRegMaxField);
   }

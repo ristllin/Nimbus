@@ -64,7 +64,10 @@ test('Connectors: every connector found, its accounts, state, tools and last ref
   await expect(disc).toContainText('Also offered, no account connected: Made-up Wiki, Made-up Tracker.');
   await expect(page.locator('#conndiscst')).toContainText('Last refreshed ');
   await expect(page.locator('#connstore')).toHaveText(
-    "A connector's results become part of the conversation: they are stored with it on the SD card, or in the device's own storage without one, and leave with /clear. They are not written to the device log.");
+    "A connector's results are stored with the conversation on the SD card (without one, in the device's own storage, " +
+    'where the oldest closed conversations leave first when it fills). Erase Storage deletes them. /clear starts a new ' +
+    'conversation and keeps the earlier one, where the assistant can still look them up as the switch allows. They are ' +
+    'not written to the device log.');   // lane E2-C6: what /clear keeps
   await expect(page.locator('#connRefresh')).toBeEnabled();
   await expect(page.locator('#conncards .badge', { hasText: 'set up by hand' })).toHaveCount(1);
   await shot(page, testInfo, 'connectors');
@@ -120,7 +123,9 @@ test('Virtual Nimbus: the storage line names the instance', async ({ page }) => 
   await setup(page, payload(DONE), true);
   await openConnectors(page);
   await expect(page.locator('#connstore')).toHaveText(
-    "A connector's results become part of the conversation: they are stored with it on this Virtual Nimbus, and leave with /clear. They are not written to the log.");
+    "A connector's results are stored with the conversation on this Virtual Nimbus. /clear starts a new conversation " +
+    'and keeps the earlier one, where the assistant can still look them up as the switch allows. They are not written ' +
+    'to the log.');
 });
 
 test('Connectors: a cut list says so, and the hosted page never says "device"', async ({ page }) => {

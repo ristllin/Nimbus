@@ -221,7 +221,8 @@ def test_guard_accepts_an_owned_slot_and_nothing_looser():
     after the connect, a bare `new` nobody keeps, and one named only in a comment still fail."""
     flagged = ["src/agent/x.cpp:1 fetchIt() opens TLS without the work slot"]
     owned = _RAW.replace(
-        "  WiFiClientSecure c;", "  io.slot.reset(new arbiter::WorkSlot(5000));\n  if (!*io.slot) return false;\n  WiFiClientSecure c;"
+        "  WiFiClientSecure c;",
+        "  io.slot.reset(new arbiter::WorkSlot(5000));\n  if (!*io.slot) return false;\n  WiFiClientSecure c;",
     )
     assert _tls_offenders("agent/x.cpp", owned) == []
     late = _RAW.replace(
@@ -231,7 +232,9 @@ def test_guard_accepts_an_owned_slot_and_nothing_looser():
     assert _tls_offenders("agent/x.cpp", late) == flagged
     bare = _RAW.replace("  WiFiClientSecure c;", "  new arbiter::WorkSlot(5000);\n  WiFiClientSecure c;")
     assert _tls_offenders("agent/x.cpp", bare) == flagged
-    commented = _RAW.replace("  WiFiClientSecure c;", "  // io.slot.reset(new arbiter::WorkSlot(5000));\n  WiFiClientSecure c;")
+    commented = _RAW.replace(
+        "  WiFiClientSecure c;", "  // io.slot.reset(new arbiter::WorkSlot(5000));\n  WiFiClientSecure c;"
+    )
     assert _tls_offenders("agent/x.cpp", commented) == flagged
 
 
