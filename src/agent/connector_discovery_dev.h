@@ -34,6 +34,12 @@ bool applyFlags();
 bool active();
 // The step task only: the request to send, then the answer, as in DiscoveryJob.
 bool nextPath(std::string& path);
+// Lane E2-C2: the request to send, extras first (GET /v1/whoami at a sweep's start, the page's checks: a tools
+// GET, then one POST call), then the sweep's own (GET). beginAnswer, feed and finishAnswer route to the same one.
+bool nextRequest(std::string& method, std::string& path, std::string& body);
+// Lane E2-C2: the page's Check of one account (owner only): queued for the next pass; false when the registry has
+// no such account.
+bool requestCheck(const std::string& connector, const std::string& cred);
 void beginAnswer();
 void feed(const char* p, size_t n);
 // Returns true while the job still wants another request.
@@ -55,6 +61,7 @@ void update(const std::function<void(nimbus::orch::ConnectorRegistry&)>& fn);
 // and the state of the search under the key stored now.
 agent::plain::ConnectorFacts facts(std::vector<agent::plain::HandCard> cards);
 // The owner's switch (ruling 152 item 2): Mistral's connector answers may go to a head of another provider.
+// Set from the web task: a flag the pump applies, persists and publishes (no file write on the web task).
 bool shareOtherHeads();
 void setShareOtherHeads(bool on);
 

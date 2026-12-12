@@ -3052,6 +3052,32 @@ void beginWeb(const WebConfig& wc) {
 #endif
   });
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-C2 (rulings 152 item 2, 153 item 1): the owner's switch for Mistral connector answers going to a model
+  // of another provider (on=1|0), and the Check of one found account (connector, cred). Owner only; both are
+  // applied by the next discovery pass (the pump), never on this task. Registered before /api/connectors.
+  s_server.on("/api/connectors/share", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (authBlocked(r)) return;
+    if (!agent::store::hasMistralKey()) {
+      r->send(409, "application/json", "{\"error\":\"no_key\",\"message\":\"Add your Mistral key first.\"}");
+      return;
+    }
+    const bool on = r->hasParam("on", true) && r->getParam("on", true)->value() == "1";
+    agent::discovery::setShareOtherHeads(on);
+    r->send(200, "application/json", on ? "{\"ok\":true,\"share\":true}" : "{\"ok\":true,\"share\":false}");
+  });
+  s_server.on("/api/connectors/account", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (authBlocked(r)) return;
+    const String conn = r->hasParam("connector", true) ? r->getParam("connector", true)->value() : String();
+    const String cred = r->hasParam("cred", true) ? r->getParam("cred", true)->value() : String();
+    if (!agent::discovery::requestCheck(std::string(conn.c_str()), std::string(cred.c_str()))) {
+      r->send(404, "application/json", "{\"error\":\"no_account\",\"message\":\"That account is not in the list. Refresh and try again.\"}");
+      return;
+    }
+    r->send(200, "application/json", "{\"ok\":true,\"queued\":true}");
+  });
+#endif
+
   // ---- connectors (Phase C) - OWNER-ONLY registry of per-provider external
   // tools (MCP servers / OpenAI first-party connectors / Mistral built-ins).
   // GET returns a SANITIZED view (secrets never echoed - tok/oauth become

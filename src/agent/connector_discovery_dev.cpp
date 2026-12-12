@@ -33,6 +33,8 @@ constexpr char kPath[] = "/data/conn_reg.txt";
 struct State {
   nimbus::orch::ConnectorRegistry reg;
   nimbus::orch::DiscoveryJob job{reg};
+  agent::plain::DiscoveryExtras extras;   // lane E2-C2: whoami at a sweep's start, the page's checks
+  bool extraCur = false;                  // the request in flight is an extra one
 };
 State* s_st = nullptr;
 State& st() {
@@ -45,6 +47,8 @@ size_t s_lastHash = 0;   // of what the file holds (0 unknown)
 // Raised by any task, applied by the pump or the step task.
 std::atomic<bool> s_wantSweep{false};
 std::atomic<bool> s_wantReset{false};
+std::atomic<bool> s_wantPass{false};
+std::atomic<uint8_t> s_wantShare{0};   // lane E2-C2: the page's switch, 1 on, 2 off (applied by the pump)   // lane E2-C2: a check was queued: the pump runs a pass
 
 // Lane E2-C2: the registry's own mutex. The step task and the pump hold it while they change the registry (one
 // chunk's parse, a finish, a flag); the turn task (connector_call's marks and states) and the web task (the
@@ -140,7 +144,9 @@ void onKeyChanged() {
 }
 
 bool applyFlags() {
-  if ((s_loaded || !flashMounted()) && !s_wantReset.load() && !s_wantSweep.load()) return false;   // most passes
+  if ((s_loaded || !flashMounted()) && !s_wantReset.load() && !s_wantSweep.load() && !s_wantPass.load() &&
+      !s_wantShare.load())
+    return false;   // most passes
   const PsramFirstScope psramFirst;
   RegLock rl;   // the registry's small blocks go to PSRAM (see st().reg)
   loadOnce();
@@ -163,6 +169,14 @@ bool applyFlags() {
     changed = true;
     st().reg.keyTag = keyTag();
     st().job.start();
+    st().extras.sweepStarted();   // lane E2-C2: the key's organization and workspace first
+    publish();
+  }
+  if (s_wantPass.exchange(false)) changed = true;
+  const uint8_t share = s_wantShare.exchange(0);
+  if (share && s_st && st().reg.keyTag == keyTag() && store::hasMistralKey()) {   // the key's own registry only
+    st().reg.shareOtherHeads = share == 1;
+    persist();
     publish();
   }
   return changed;
@@ -170,7 +184,33 @@ bool applyFlags() {
 
 bool active() {
   RegLock rl;
-  return s_st && st().job.running();
+  return s_st && (st().job.running() || st().extras.pending());
+}
+
+bool nextRequest(std::string& method, std::string& path, std::string& body) {
+  RegLock rl;
+  if (!s_st) return false;
+  agent::plain::DiscoveryExtras::Request q;
+  st().extraCur = st().extras.next(st().reg, q);
+  if (st().extraCur) {
+    method = q.method;
+    path = q.path;
+    body = q.body;
+    return true;
+  }
+  method = "GET";
+  body.clear();
+  return st().job.next(path);
+}
+
+bool requestCheck(const std::string& connector, const std::string& cred) {
+  bool queued = false;
+  {
+    RegLock rl;
+    queued = s_st && st().extras.askCheck(st().reg, connector, cred);
+  }
+  if (queued) s_wantPass = true;
+  return queued;
 }
 
 bool nextPath(std::string& path) {
@@ -180,12 +220,14 @@ bool nextPath(std::string& path) {
 
 void beginAnswer() {
   RegLock rl;
-  st().job.begin();
+  if (st().extraCur) st().extras.begin();
+  else st().job.begin();
 }
 
 void feed(const char* p, size_t n) {
   RegLock rl;
-  st().job.feed(p, n);
+  if (st().extraCur) st().extras.feed(p, n);
+  else st().job.feed(p, n);
 }
 
 static bool s_taken = false;
@@ -194,6 +236,19 @@ bool answerTaken() { return s_taken; }
 bool finishAnswer(int status, bool complete, uint32_t keyGeneration) {
   using Step = nimbus::orch::DiscoveryJob::Step;
   RegLock rl;
+  if (st().extraCur) {   // lane E2-C2: whoami or a check; a yielded one is asked again
+    st().extraCur = false;
+    if (status == nimbus::orch::kYielded) return active();
+    st().extras.finish(status, complete, st().reg);
+    if (s_wantReset.load() || keyGeneration != connectors::mistralProbeGeneration()) {
+      (void)applyFlags();
+      return active();
+    }
+    alogf("discovery: extra request -> %d", status);   // the status only, never a name or a text
+    persist();
+    publish();
+    return active();
+  }
   const Step step = st().job.finish(status, complete, epochNow());
   s_taken = step != Step::Retry && step != Step::Stopped;
   if (s_wantReset.load() || keyGeneration != connectors::mistralProbeGeneration()) {
@@ -266,9 +321,7 @@ bool shareOtherHeads() {
   return s_st && st().reg.shareOtherHeads;
 }
 
-void setShareOtherHeads(bool on) {
-  update([on](nimbus::orch::ConnectorRegistry& r) { r.shareOtherHeads = on; });
-}
+void setShareOtherHeads(bool on) { s_wantShare = on ? 1 : 2; }
 
 }  // namespace discovery
 }  // namespace agent
