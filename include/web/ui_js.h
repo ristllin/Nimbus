@@ -2768,6 +2768,26 @@ R"=====(
 function keyPlaceholder(name,p){return p.hasKey?'Key set - type to replace'
   :(name==='cumulo'?'cumulo_sk_ key':'API key');}
 )====="
+// Lane E2-Z74: which key is set (its last four characters, the most the device sends) and
+// where it is used now, then whose it is when the provider said so this boot. A provider
+// that tells nothing shows no owner line at all.
+R"=====(
+function keySetText(tail){return tail?'Key set, ends in '+tail+'.':'Key set.';}
+function keyUse(name){const d=ORCH||{},u=[];
+  const has=csv=>(csv||'').split(',').map(s=>s.trim()).indexOf(name)>=0;
+  if((d.orchHostEff||d.orchHost)===name)u.push('primary provider');
+  if(has(d.provPrio))u.push('fallback order');
+  if(has(d.subPrio))u.push('sessions');
+  return u.length?' In use: '+u.join(', ')+'.':'';}
+function keyOwnerText(p){if(!p)return '';
+  const o=p.keyOrg?'Organization: '+p.keyOrg:'',w=p.keyWs?(o?', workspace: ':'Workspace: ')+p.keyWs:'';
+  return o+w;}
+function setKeyInfo(name,p){
+  const e=$('kinfo_'+name),o=$('kown_'+name);
+  if(e)e.textContent=p&&p.hasKey?keySetText(p.keyTail)+keyUse(name):'';
+  if(o){const t=p&&p.hasKey?keyOwnerText(p):'';o.textContent=t;o.style.display=t?'':'none';}
+}
+)====="
 // CUM-447: reflect a live low-memory deferral in the hint under the key field. The
 // full sentence is shown; the measured number rides the hover (title) with the pill.
 R"=====(
@@ -2807,6 +2827,9 @@ R"=====(
   const cb=document.createElement('button'); cb.type='button'; cb.textContent='Clear';
   cb.onclick=()=>{uiConfirm('Remove the '+(PROVLBL[name]||name)+' key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({['clr_'+keyField(name)]:1});});};
   row.appendChild(cb); w.appendChild(row);
+  const ki=document.createElement('div'); ki.className='hint'; ki.id='kinfo_'+name; w.appendChild(ki);
+  const ko=document.createElement('div'); ko.className='hint'; ko.id='kown_'+name; w.appendChild(ko);
+  setKeyInfo(name,p);
   const pm=document.createElement('div'); pm.className='hint'; pm.id='pmsg_'+name; w.appendChild(pm);
 )====="
   // CUM-447: a persistent one-line hint under the field for a low-memory deferral,
@@ -2859,6 +2882,7 @@ function provSync(name,p){
   if(vb&&!vb.disabled){const canV=(!ORCH||ORCH.running)&&!HOSTED;
     vb.textContent=canV?(p.hasKey?'Verify':'Save & Verify'):'Save Key';}
   setDeferHint(name,p);
+  setKeyInfo(name,p);
   syncModelSel('orchM_'+name,p.orchModelName||p.orchModel,p.choices,p.verify===1);
   syncModelSel('subM_'+name,p.subModelName||p.subModel,p.choices,p.verify===1);
 }
@@ -2958,6 +2982,7 @@ R"=====(
   const set=(id,v)=>{const e=$(id);if(e&&document.activeElement!==e)e.value=v;};
   set('custBase',d.cust.base||''); set('custConv',d.cust.conv); set('custModel',d.cust.model||'');
   $('custKey').placeholder=d.cust.hasKey?'Key set - type to replace':'API key';
+  if($('custKeyInfo'))$('custKeyInfo').textContent=d.cust.hasKey?keySetText(d.cust.keyTail)+keyUse('custom'):'';
   _orchHostSync(d.orchHost||'');
   renderPrio('provPrioList','provPrio',d.provPrio||'');
   renderPrio('subPrioList','subPrio',d.subPrio||'');
@@ -2990,6 +3015,7 @@ R"=====(
       :d.tavVts>0?'⚠ Key saved but not yet verified - save again to retry'
       :'⏳ Key saved - verifying…';
     $('tavstat').textContent=tv;
+    if($('tavKeyInfo'))$('tavKeyInfo').textContent=d.hasTav?keySetText(d.tavTail):'';
     $('tavstat').style.color=!d.hasTav?'':d.tavVerify===1?'#7fd1c8':d.tavVerify===0?'#f0687a':'#e0b870';}
   $('tgToken').placeholder=d.hasTg?'Token set - type to replace':'Bot token';
 )====="

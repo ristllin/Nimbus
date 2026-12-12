@@ -35,6 +35,7 @@
 #include "nimbus/orch/model_refresh.h"  // kRefreshMinLargest - a list refresh's floor
 #include "nimbus/harness/turn_memory.h"  // PsramFirstScope - a worker's small blocks off internal SRAM
 #include "nimbus/harness/plain/head_slot.h"  // lane E2-R8a: the custom endpoint's window and tool probe
+#include "nimbus/orch/key_owner.h"     // lane E2-Z74: the documented key-owner headers of the check's answer
 
 // The Arduino core's loop task (cores/esp32/main.cpp): the device's own re-checks start
 // there (lane QW4, askedByOwner).
@@ -382,6 +383,36 @@ static bool streamModelPage(WiFiClientSecure& client, nimbus::orch::ModelHarvest
   h.oversize += rd.oversize();
   lastId = rd.lastId();
   return rd.hasMore();
+}
+
+// Lane E2-Z74: the header block of the key check's answer (its status line already read),
+// handed line by line to the key-owner book: the organization / workspace a provider
+// documents on its answers, kept in RAM for the Models page, never logged. Reads up to the
+// blank line, so the body that follows starts at its '{' (ModelsBodyReader takes either).
+static void readOwnerHeaders(WiFiClientSecure& client, const char* host, const String& key, uint32_t deadline) {
+  const uint64_t print = nimbus::orch::keyowner::keyPrint(key.c_str(), key.length());
+  char line[112];   // an owner header is under 100 bytes; small, as this may run on the Telegram task
+  size_t n = 0;
+  bool over = false;
+  for (int lines = 0; lines < 64 && (int32_t)(millis() - deadline) < 0;) {
+    if (!client.available()) {
+      if (!client.connected()) return;
+      delay(2);
+      continue;
+    }
+    const char c = client.read();
+    if (c == '\r') continue;
+    if (c != '\n') {
+      if (n < sizeof(line) - 1) line[n++] = c;
+      else over = true;
+      continue;
+    }
+    if (n == 0) return;   // the blank line: the body follows
+    if (!over) nimbus::orch::keyowner::noteHeaderLine(host, print, line, n);
+    n = 0;
+    over = false;
+    ++lines;
+  }
 }
 
 // The HTTP status code off a response's first line (0 when none arrived in time).
@@ -1224,6 +1255,7 @@ static void runOne() {
       // FIRST still costs nothing and keeps it ahead of any later write. The
       // recordVerify at the end is then idempotent.
       if (result != -1) recordOutcome(provider, result, rsn, refreshOnly);
+      if (code == 200 && nimbus::orch::keyowner::providerForHost(host)) readOwnerHeaders(client, host, key, deadline);
       // LLM providers: the verify already fetched the model list - store it (lane F:
       // the whole list, streamed, in the provider's model store; no NVS write).
       // Between the status line and the body: an owner message that arrived meanwhile goes

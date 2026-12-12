@@ -28,6 +28,7 @@
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/directive.h"
 #include "nimbus/orch/e2_settings_rows.h"   // lane E2-Z16: engine 2's settings rows
+#include "nimbus/orch/key_owner.h"          // lane E2-Z74: the key tail and owner facts
 #include "nimbus/orch/provider_slots.h"        // kProviderSlots (usage models body)
 #include "nimbus/orch/usage_models_json.h"     // writeUsageModelsJson (usage models body)
 #include "nimbus/qr.h"
@@ -1085,6 +1086,9 @@ class WebApi {
       // does not see it - report it from hasCumulo() (CUM-286). Every other slot
       // (including Z.ai's Z_AI_TOKEN) is a real env key hostAvailable() reads.
       o["hasKey"] = rig_->keyedForEngine(slug);
+      // Lane E2-Z74 (device parity): the key's last four characters and, when the provider
+      // said so this run, whose it is. The key itself never leaves.
+      nimbus::orch::keyowner::keyFacts(o, slot.slug, rig_->engineKey(slug));
       if (slot.recommended) o["recommended"] = true;
       // The real verdict (CUM-545): the provider's model-list read on start, on a
       // key save and on POST /api/verify, or a turn that answered on this head.
@@ -1102,6 +1106,7 @@ class WebApi {
     }
     const HostedSettings st = rig_->settings();
     d["orchHost"] = st.orchHost;   // device parity ("" = first keyed)
+    d["orchHostEff"] = rig_->hostBadge();   // E2-Z74: the head a turn runs on (marks the key in use)
     d["provPrio"] = st.provPrio;
     d["subPrio"] = rig_->subPriority();
     d["orchLoop"] = st.toolLoop;   // device parity (store::orchToolLoop)
@@ -1131,6 +1136,10 @@ class WebApi {
     d["directiveMax"] = nimbus::orch::kMemDirectiveMax;
     fillHostedKnobs(d);
     d["hasTav"] = rig_->cfg().has("TAVILY_API_KEY");
+    {
+      const std::string tail = nimbus::orch::keyowner::keyTail(rig_->cfg().get("TAVILY_API_KEY"));
+      if (!tail.empty()) d["tavTail"] = tail;   // E2-Z74: the web-search key's last four characters
+    }
     d["hasTg"] = rig_->cfg().has("TELEGRAM_BOT_TOKEN");
     d["tgLive"] = rig_->cfg().has("TELEGRAM_BOT_TOKEN");
     // The Telegram allowlist (device /api/orch tgAllow): the readiness line reads it

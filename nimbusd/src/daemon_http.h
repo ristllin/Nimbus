@@ -7,6 +7,7 @@
 #include <string>
 
 #include "nimbus/harness/http.h"
+#include "nimbus/orch/key_owner.h"   // lane E2-Z74: the documented key-owner headers (RAM only)
 
 // daemon_http - the daemon's agent::HttpTransport over libcurl.
 //
@@ -81,8 +82,10 @@ class DaemonHttpTransport : public agent::HttpTransport {
     // quota window, since its body reads the same for all of them (CUM-465). The sink
     // lives for this exchange only; curl_easy_reset above clears it from the
     // persistent handle before the next one.
+    // Lane E2-Z74: a provider's answer is read for its documented key-owner headers too
+    // (key_owner.h), so the header callback is set for every TLS exchange.
     HeaderSink sink{&req, 0};
-    if (req.errHeaders && req.errHeaderPrefix) {
+    if ((req.errHeaders && req.errHeaderPrefix) || (req.tls && nimbus::orch::keyowner::providerForHost(req.host))) {
       curl_easy_setopt(handle_, CURLOPT_HEADERFUNCTION, &DaemonHttpTransport::onHeader);
       curl_easy_setopt(handle_, CURLOPT_HEADERDATA, &sink);
     }
@@ -220,6 +223,8 @@ class DaemonHttpTransport : public agent::HttpTransport {
       sink->status = sp == std::string::npos ? 0 : std::atoi(line.c_str() + sp + 1);
       return n;
     }
+    if (sink->req->tls)
+      nimbus::orch::keyowner::noteResponseHeader(sink->req->host, sink->req->headers, line.c_str(), line.size());
     if (!agent::wantsErrHeader(*sink->req, sink->status, line.c_str())) return n;
     const size_t colon = line.find(':');
     if (colon == std::string::npos) return n;

@@ -73,6 +73,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <button type=button onclick="orchApply({tavKey:$('tavKey').value})">Save</button>
 <button type=button onclick="uiConfirm('Remove the Tavily key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_tavKey:1})})">Clear</button>
 </div>
+<p class=hint id=tavKeyInfo></p>
 <p class=hint id=tavstat></p>
 </div>
 
@@ -123,7 +124,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <details class=setgroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
-<p class=hint>Keys are write-only - a saved key shows as &quot;set&quot; and is never displayed again. Model choices unlock after the key verifies.</p>
+<p class=hint>Keys are write-only: a saved key shows only its last four characters and is never displayed whole again. Model choices unlock after the key verifies.</p>
 <div id=provs></div>
 </div>
 </details>
@@ -134,6 +135,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <p class="hint tip">Point the assistant at any OpenAI-, Anthropic-, or Mistral-compatible server. An <b>http://</b> base uses plain HTTP for a LAN server - e.g. a local Ollama at <code>http://192.168.1.50:11434/v1</code> with the openai wire, model <code>qwen2.5</code>, and a blank key. An https:// or bare host stays TLS.</p>
 <input id=custBase placeholder="https://proxy.example/v1">
 <div class=row><input id=custKey type=password placeholder="API key (blank for a keyless LAN endpoint)"><button type=button onclick="orchApply({clr_custKey:1})">Clear</button></div>
+<p class=hint id=custKeyInfo></p>
 <div class=row>
 <select id=custConv><option value=openai>openai wire</option><option value=anthropic>anthropic wire</option><option value=mistral>mistral wire</option></select>
 <input id=custModel placeholder="Model ID">

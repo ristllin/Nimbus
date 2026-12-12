@@ -19,6 +19,7 @@
 #include "nimbus/fault.h"
 #include "nimbus/harness/test_answer_transport.h"   // the bench's scripted answer (test builds)
 #include "nimbus/orch/spend_guard.h"   // noteHttpDateHeader - a time base without NTP (lane QW4)
+#include "nimbus/orch/key_owner.h"     // lane E2-Z74: the documented key-owner headers (RAM, never logged)
 #include "connectors.h"
 #include "store.h"
 
@@ -299,6 +300,9 @@ struct TlsIo {
           if (req.tls && line.length() > 5 && strncasecmp(line.c_str(), "Date:", 5) == 0 &&
               nimbus::orch::trustedDateHost(req.host))
             nimbus::orch::noteHttpDateHeader(line.c_str() + 5, millis());
+          // Lane E2-Z74: the organization / workspace a documented provider names for the
+          // key this request carried, kept in RAM for the Models page (one compare elsewhere).
+          if (req.tls) nimbus::orch::keyowner::noteResponseHeader(req.host, req.headers, line.c_str(), line.length());
           line = "";
         }
         else if (c != '\r') line += c;

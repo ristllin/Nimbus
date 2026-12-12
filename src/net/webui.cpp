@@ -75,6 +75,7 @@
 #include <solide/board.h>                       // board identity + panel-fixed capability
 #include "nimbus/touch_cal.h"                 // tchCal validation (shared with the console)
 #include "solide/touch.h"                     // live-apply a new calibration + touch::health()
+#include "nimbus/orch/key_owner.h"   // lane E2-Z74: the key tail and owner facts on /api/orch
 #include "nimbus/net/soak_state.h"            // CUM-257: uptime + soak counters onto /api/state
 #include "nimbus/net/page_split.h"            // CUM-565: the page and its script as two responses
 #include "../sys/ota_update.h"          // /api/ota/* + /api/state ota fields
@@ -1350,6 +1351,21 @@ static void applyModelRateField(const String& v, String& err) {
 // accessors; defined below, forward-declared for the registry-driven emitter).
 static bool providerKeyed(const char* p);
 
+// Lane E2-Z74: the stored key of a provider slot, read only to derive what the owner's
+// Models page may see of it (its last four characters, and whose it is when the provider
+// said so this boot: nimbus/orch/key_owner.h). Never sent, logged or kept.
+static String providerKeyOf(const char* p) {
+  if (!strcmp(p, "openai")) return agent::store::openaiKey();
+  if (!strcmp(p, "anthropic")) return agent::store::anthropicKey();
+  if (!strcmp(p, "mistral")) return agent::store::mistralKey();
+  if (!strcmp(p, "zai")) return agent::store::zaiKey();
+  if (!strcmp(p, "cumulo")) return agent::store::cumuloKey();
+  return String();
+}
+static void keyFactsOf(JsonObject o, const char* provider, const String& key) {
+  nimbus::orch::keyowner::keyFacts(o, provider, std::string(key.c_str(), key.length()));
+}
+
 // Sanitize a comma-separated priority list: keep only known provider tokens,
 // drop duplicates/whitespace. Returns "" if nothing valid survives (caller
 // then ignores the field rather than persisting an empty routing list).
@@ -1389,6 +1405,7 @@ static void buildOrchState(String& out) {
   d["tgBot"]    = agent::store::tgBotName();                // @username from getMe ("" = unknown)
   d["tgAllow"]  = agent::store::telegramAllowlist();
   d["orchHost"] = agent::store::orchHost();
+  d["orchHostEff"] = agent::store::resolvedOrchHost();   // E2-Z74: the head a turn runs on (marks the key in use)
   d["provPrio"] = agent::store::providerPriority();
   d["subPrio"]  = agent::store::subPriority();
   d["orchLoop"] = agent::store::orchToolLoop();
@@ -1524,6 +1541,7 @@ static void buildOrchState(String& out) {
   cust["conv"]   = agent::store::customConv();
   cust["model"]  = agent::store::customModel();
   cust["hasKey"] = agent::store::customKey().length() > 0;
+  keyFactsOf(cust, nullptr, agent::store::customKey());   // E2-Z74: its last four characters only
 
   // The provider ROWS the Models UI renders come from this object. Derived from the
   // canonical registry (nimbus::orch::kProviderSlots) so every provider - present and
@@ -1540,6 +1558,7 @@ static void buildOrchState(String& out) {
     o["keyField"]    = slot.keyField;
     o["recommended"] = slot.recommended;
     o["hasKey"]      = providerKeyed(slot.slug);
+    keyFactsOf(o, slot.slug, providerKeyOf(slot.slug));   // E2-Z74: keyTail, keyOrg, keyWs
     o["verify"]      = agent::store::verifyResult(slot.slug);
     o["vts"]         = agent::store::verifyTs(slot.slug);
     o["vfyReason"]   = agent::provider_verify::reason(slot.slug);  // CUM-77 x1 §4 badge (L1 contract)
@@ -1573,6 +1592,11 @@ static void buildOrchState(String& out) {
   }
 
   d["hasTav"]    = agent::store::hasTavilyKey();   // web-search tool configured
+  {
+    const String tk = agent::store::tavilyKey();
+    const std::string tail = nimbus::orch::keyowner::keyTail(std::string(tk.c_str(), tk.length()));
+    if (!tail.empty()) d["tavTail"] = tail;   // E2-Z74: the web-search key's last four characters
+  }
   d["tavVerify"] = agent::store::verifyResult("tavily");   // 1 ok / 0 rejected / -1 unknown
   d["tavVts"]    = agent::store::verifyTs("tavily");
 

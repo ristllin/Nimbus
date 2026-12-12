@@ -712,6 +712,7 @@ a.mdlk{color:var(--teal)}
 <button type=button onclick="orchApply({tavKey:$('tavKey').value})">Save</button>
 <button type=button onclick="uiConfirm('Remove the Tavily key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_tavKey:1})})">Clear</button>
 </div>
+<p class=hint id=tavKeyInfo></p>
 <p class=hint id=tavstat></p>
 </div>
 
@@ -762,7 +763,7 @@ a.mdlk{color:var(--teal)}
 
 <details class=setgroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
-<p class=hint>Keys are write-only - a saved key shows as &quot;set&quot; and is never displayed again. Model choices unlock after the key verifies.</p>
+<p class=hint>Keys are write-only: a saved key shows only its last four characters and is never displayed whole again. Model choices unlock after the key verifies.</p>
 <div id=provs></div>
 </div>
 </details>
@@ -773,6 +774,7 @@ a.mdlk{color:var(--teal)}
 <p class="hint tip">Point the assistant at any OpenAI-, Anthropic-, or Mistral-compatible server. An <b>http://</b> base uses plain HTTP for a LAN server - e.g. a local Ollama at <code>http://192.168.1.50:11434/v1</code> with the openai wire, model <code>qwen2.5</code>, and a blank key. An https:// or bare host stays TLS.</p>
 <input id=custBase placeholder="https://proxy.example/v1">
 <div class=row><input id=custKey type=password placeholder="API key (blank for a keyless LAN endpoint)"><button type=button onclick="orchApply({clr_custKey:1})">Clear</button></div>
+<p class=hint id=custKeyInfo></p>
 <div class=row>
 <select id=custConv><option value=openai>openai wire</option><option value=anthropic>anthropic wire</option><option value=mistral>mistral wire</option></select>
 <input id=custModel placeholder="Model ID">
@@ -3120,6 +3122,22 @@ function provHeadHtml(name,p){return '<b>'+(p.label||PROVLBL[name]||name)+'</b>'
 function keyPlaceholder(name,p){return p.hasKey?'Key set - type to replace'
   :(name==='cumulo'?'cumulo_sk_ key':'API key');}
 
+function keySetText(tail){return tail?'Key set, ends in '+tail+'.':'Key set.';}
+function keyUse(name){const d=ORCH||{},u=[];
+  const has=csv=>(csv||'').split(',').map(s=>s.trim()).indexOf(name)>=0;
+  if((d.orchHostEff||d.orchHost)===name)u.push('primary provider');
+  if(has(d.provPrio))u.push('fallback order');
+  if(has(d.subPrio))u.push('sessions');
+  return u.length?' In use: '+u.join(', ')+'.':'';}
+function keyOwnerText(p){if(!p)return '';
+  const o=p.keyOrg?'Organization: '+p.keyOrg:'',w=p.keyWs?(o?', workspace: ':'Workspace: ')+p.keyWs:'';
+  return o+w;}
+function setKeyInfo(name,p){
+  const e=$('kinfo_'+name),o=$('kown_'+name);
+  if(e)e.textContent=p&&p.hasKey?keySetText(p.keyTail)+keyUse(name):'';
+  if(o){const t=p&&p.hasKey?keyOwnerText(p):'';o.textContent=t;o.style.display=t?'':'none';}
+}
+
 function setDeferHint(name,p){
   const e=$('dhint_'+name); if(!e)return;
   if(p&&p.verify===-1&&p.vfyReason==='low-memory'){
@@ -3149,6 +3167,9 @@ function provRow(name,p){
   const cb=document.createElement('button'); cb.type='button'; cb.textContent='Clear';
   cb.onclick=()=>{uiConfirm('Remove the '+(PROVLBL[name]||name)+' key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({['clr_'+keyField(name)]:1});});};
   row.appendChild(cb); w.appendChild(row);
+  const ki=document.createElement('div'); ki.className='hint'; ki.id='kinfo_'+name; w.appendChild(ki);
+  const ko=document.createElement('div'); ko.className='hint'; ko.id='kown_'+name; w.appendChild(ko);
+  setKeyInfo(name,p);
   const pm=document.createElement('div'); pm.className='hint'; pm.id='pmsg_'+name; w.appendChild(pm);
 
   const dh=document.createElement('div'); dh.className='hint'; dh.id='dhint_'+name; w.appendChild(dh);
@@ -3183,6 +3204,7 @@ function provSync(name,p){
   if(vb&&!vb.disabled){const canV=(!ORCH||ORCH.running)&&!HOSTED;
     vb.textContent=canV?(p.hasKey?'Verify':'Save & Verify'):'Save Key';}
   setDeferHint(name,p);
+  setKeyInfo(name,p);
   syncModelSel('orchM_'+name,p.orchModelName||p.orchModel,p.choices,p.verify===1);
   syncModelSel('subM_'+name,p.subModelName||p.subModel,p.choices,p.verify===1);
 }
@@ -3256,6 +3278,7 @@ function applyOrch(d){
   const set=(id,v)=>{const e=$(id);if(e&&document.activeElement!==e)e.value=v;};
   set('custBase',d.cust.base||''); set('custConv',d.cust.conv); set('custModel',d.cust.model||'');
   $('custKey').placeholder=d.cust.hasKey?'Key set - type to replace':'API key';
+  if($('custKeyInfo'))$('custKeyInfo').textContent=d.cust.hasKey?keySetText(d.cust.keyTail)+keyUse('custom'):'';
   _orchHostSync(d.orchHost||'');
   renderPrio('provPrioList','provPrio',d.provPrio||'');
   renderPrio('subPrioList','subPrio',d.subPrio||'');
@@ -3276,6 +3299,7 @@ function applyOrch(d){
       :d.tavVts>0?'⚠ Key saved but not yet verified - save again to retry'
       :'⏳ Key saved - verifying…';
     $('tavstat').textContent=tv;
+    if($('tavKeyInfo'))$('tavKeyInfo').textContent=d.hasTav?keySetText(d.tavTail):'';
     $('tavstat').style.color=!d.hasTav?'':d.tavVerify===1?'#7fd1c8':d.tavVerify===0?'#f0687a':'#e0b870';}
   $('tgToken').placeholder=d.hasTg?'Token set - type to replace':'Bot token';
 

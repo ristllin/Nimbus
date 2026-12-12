@@ -624,6 +624,30 @@ static void testWebKeyStoredTrimmed(ndtest::Ctx& c) {
   clearProviderEnv();
 }
 
+// Lane E2-Z74: GET /api/orch shows each set key's last four characters (none for a key
+// shorter than twelve) and never the key itself; a provider that said nothing about the
+// key's owner shows no owner fields. Made-up keys, split so they do not read as real ones.
+static void testOrchShowsKeyTail(ndtest::Ctx& c) {
+  std::printf("  -- E2-Z74: GET /api/orch carries the key's last four characters only --\n");
+  clearProviderEnv();
+  const std::string longKey = std::string("made") + "-up-" + "key-0000" + "wxyz";
+  const std::string shortKey = std::string("short") + "-key1";
+  FakeHttpTransport tx;
+  Config cfg;
+  NimbusdRig rig(cfg, baseOpt("ik-tail"), &tx);
+  Web web(rig);
+  web.call("POST", "/api/orch", "oaiKey=" + longKey);
+  web.call("POST", "/api/orch", "mistKey=" + shortKey);
+  const ApiResp r = web.call("GET", "/api/orch");
+  c.ok(r.status == 200, "GET /api/orch answers");
+  c.ok(has(r.body, "\"keyTail\":\"wxyz\""), "the OpenAI key shows its last four characters");
+  c.ok(!has(r.body, longKey.substr(0, 12)) && !has(r.body, longKey.substr(8)), "no more of the key than four characters");
+  c.ok(!has(r.body, shortKey.substr(6)), "a key shorter than twelve characters shows no characters");
+  c.ok(!has(r.body, "\"keyOrg\"") && !has(r.body, "\"keyWs\""), "nothing about the owner before a provider says it");
+  c.ok(has(r.body, "\"orchHostEff\":\""), "the head a turn runs on is named for the in-use mark");
+  clearProviderEnv();
+}
+
 int main() {
   ndtest::Ctx c;
   c.suite = "in-app provider keys (CUM-279)";
@@ -645,6 +669,7 @@ int main() {
   testSecretsFileGuards(c);
   testSpacedKeysSurviveTheUpdate(c);
   testWebKeyStoredTrimmed(c);
+  testOrchShowsKeyTail(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;
