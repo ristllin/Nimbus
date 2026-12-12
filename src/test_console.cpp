@@ -3152,6 +3152,8 @@ void dispatch(String line) {
   // TXASIDE <chat>: the chat's /mem/tx folder renamed into /mem/tx-aside (kept whole), so the next
   // boot of that chat is a first engine-2 start (E2-MIG bench: a unit an earlier test image ran on).
   if (line.startsWith("TXASIDE ")) { Serial.println(agent::migratedev::setAside(line.substring(8).c_str()).c_str()); return; }
+  // TXDROP <chat>: that chat's stored engine-2 conversations erased, card and flash tier (lane E2-Z77); restart after.
+  if (line.startsWith("TXDROP ")) { Serial.println(agent::migratedev::dropChat(line.substring(7).c_str()).c_str()); return; }
 #endif
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   if (line.startsWith("AIDREAD ")) { aidReadCmd(line.substring(8)); return; }

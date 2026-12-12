@@ -43,6 +43,12 @@ bool historyReady(const std::string& chatKey, bool quiet = false);
 // nothing removed; the reply line names what happened. Refused while a turn runs: send it after a
 // boot and before the chat's first message, so the chat is not resident.
 std::string setAside(const std::string& chat);
+// Test builds (the TXDROP console verb, lane E2-Z77): ONE chat's stored engine-2 conversations removed, on the card
+// and on the flash tier: /mem/tx/<chat> and every closed generation /mem/tx/<chat>_c<N> (segments, head, bulk
+// payloads, the import marker, oldrows.rec: whole folders), and the chat's kept waiting list
+// /mem/tx/<chat>.wait.json*. Nothing else. Refused while a turn runs; the engine's RAM still describes the
+// conversation, so the line says a restart is needed. One line: folders, files, bytes, what failed.
+std::string dropChat(const std::string& chat);
 #endif
 
 }  // namespace agent::migratedev

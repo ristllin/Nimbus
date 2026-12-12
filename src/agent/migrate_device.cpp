@@ -294,6 +294,97 @@ std::string setAside(const std::string& chatIn) {
   const bool ok = fs.rename(from.c_str(), to.c_str());
   return std::string(ok ? "TXASIDE OK " : "TXASIDE ERR rename ") + from + " -> " + to;
 }
+
+namespace {
+
+// A name in /mem/tx that belongs to `chat`: its base folder, a closed generation <chat>_c<digits>, or its kept
+// waiting list <chat>.wait.json (and that file's .tmp and .unread-N companions).
+bool dropName(const std::string& name, const std::string& chat) {
+  if (name == chat) return true;
+  if (name.compare(0, chat.size(), chat) != 0) return false;
+  const std::string rest = name.substr(chat.size());
+  if (rest.size() > 2 && rest.compare(0, 2, "_c") == 0 && rest.find_first_not_of("0123456789", 2) == std::string::npos)
+    return true;
+  return rest.compare(0, 10, ".wait.json") == 0;
+}
+
+struct DropCount {
+  unsigned folders = 0, files = 0, failed = 0;
+  unsigned long long bytes = 0;
+};
+
+// One path removed, a folder with everything in it; the card lock taken per file (the loop's timed take) and a
+// yield between files.
+void dropPath(fs::FS& fs, const std::string& path, DropCount& c, int depth = 0) {
+  bool dir = false;
+  std::vector<std::pair<std::string, bool>> kids;
+  {
+    memory::LoopLock lk(5000);
+    if (!lk) { ++c.failed; return; }
+    File f = fs.open(path.c_str());
+    if (!f) { ++c.failed; return; }
+    dir = f.isDirectory();
+    if (dir)
+      for (File e = f.openNextFile(); e; e = f.openNextFile()) {
+        std::string n = e.name();
+        const size_t slash = n.rfind('/');
+        if (slash != std::string::npos) n = n.substr(slash + 1);
+        kids.emplace_back(path + "/" + n, e.isDirectory());
+        e.close();
+      }
+    if (!dir) {
+      const size_t size = f.size();
+      f.close();
+      if (fs.remove(path.c_str())) ++c.files, c.bytes += size;
+      else ++c.failed;
+    }
+  }
+  if (!dir) { delay(1); return; }
+  for (const auto& k : kids)
+    if (depth < 4) dropPath(fs, k.first, c, depth + 1);
+    else ++c.failed;
+  memory::LoopLock lk(5000);
+  if (lk && fs.rmdir(path.c_str())) ++c.folders;
+  else ++c.failed;
+  delay(1);
+}
+
+void dropIn(fs::FS& fs, const std::string& chat, DropCount& c) {
+  std::vector<std::string> hits;
+  {
+    memory::LoopLock lk(5000);
+    if (!lk) { ++c.failed; return; }
+    File d = fs.open(tx::kTxRoot);
+    if (!d || !d.isDirectory()) return;
+    for (File e = d.openNextFile(); e; e = d.openNextFile()) {
+      std::string n = e.name();
+      const size_t slash = n.rfind('/');
+      if (slash != std::string::npos) n = n.substr(slash + 1);
+      if (dropName(n, chat)) hits.push_back(std::string(tx::kTxRoot) + "/" + n);
+      e.close();
+    }
+  }
+  for (const std::string& h : hits) dropPath(fs, h, c);
+}
+
+}  // namespace
+
+std::string dropChat(const std::string& chatIn) {
+  std::string chat = chatIn;
+  while (!chat.empty() && (chat.back() == ' ' || chat.back() == '\r' || chat.back() == '\n')) chat.pop_back();
+  if (!tx::chatKeyOk(chat)) return "TXDROP ERR bad chat key";
+  if (orchestrator::turnInFlight()) return "TXDROP ERR a turn is running";
+  DropCount card, flash;
+  if (memory::haveSd()) dropIn(memory::dataFs(), chat, card);
+  if (flashMounted()) dropIn(LittleFS, chat, flash);
+  char line[200];
+  std::snprintf(line, sizeof line,
+                "TXDROP %s card folders=%u files=%u bytes=%llu failed=%u flash folders=%u files=%u bytes=%llu "
+                "failed=%u restart needed",
+                chat.c_str(), card.folders, card.files, card.bytes, card.failed, flash.folders, flash.files,
+                flash.bytes, flash.failed);
+  return line;
+}
 #endif
 
 }  // namespace agent::migratedev
