@@ -28,13 +28,20 @@ struct Slot {
   std::string org, workspace;
 };
 // One slot per provider that documents an owner header; read by the web task, written by the
-// turn and verify tasks.
-Slot g_slots[] = {{"anthropic"}, {"openai"}};
-std::mutex g_mx;
+// turn and verify tasks. Allocated on first use (heap, not the device's static internal RAM),
+// never freed.
+struct Book {
+  Slot slots[2] = {{"anthropic"}, {"openai"}};
+  std::mutex mx;
+};
+Book& book() {
+  static Book* b = new Book();
+  return *b;
+}
 
-Slot* slotFor(const char* provider) {
+Slot* slotFor(Book& b, const char* provider) {
   if (!provider) return nullptr;
-  for (Slot& s : g_slots)
+  for (Slot& s : b.slots)
     if (!std::strcmp(s.provider, provider)) return &s;
   return nullptr;
 }
@@ -103,8 +110,9 @@ uint64_t requestKeyPrint(const std::vector<std::pair<std::string, std::string>>&
 
 void note(const char* provider, uint64_t print, Part part, const std::string& value) {
   if (!print || part == Part::None || value.empty()) return;
-  std::lock_guard<std::mutex> lk(g_mx);
-  Slot* s = slotFor(provider);
+  Book& b = book();
+  std::lock_guard<std::mutex> lk(b.mx);
+  Slot* s = slotFor(b, provider);
   if (!s) return;
   if (s->print != print) {
     s->print = print;
@@ -118,8 +126,9 @@ void note(const char* provider, uint64_t print, Part part, const std::string& va
 Owner heard(const char* provider, uint64_t print) {
   Owner o;
   if (!print) return o;
-  std::lock_guard<std::mutex> lk(g_mx);
-  const Slot* s = slotFor(provider);
+  Book& b = book();
+  std::lock_guard<std::mutex> lk(b.mx);
+  const Slot* s = slotFor(b, provider);
   if (!s || s->print != print) return o;
   o.org = s->org;
   o.workspace = s->workspace;
@@ -127,8 +136,9 @@ Owner heard(const char* provider, uint64_t print) {
 }
 
 void forgetAll() {
-  std::lock_guard<std::mutex> lk(g_mx);
-  for (Slot& s : g_slots) {
+  Book& b = book();
+  std::lock_guard<std::mutex> lk(b.mx);
+  for (Slot& s : b.slots) {
     s.print = 0;
     s.org.clear();
     s.workspace.clear();
