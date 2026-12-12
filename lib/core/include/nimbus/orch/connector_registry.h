@@ -1,4 +1,5 @@
 #pragma once
+#include <ArduinoJson.h>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -11,9 +12,9 @@
 // the owner's hand-entered cards. The registry is DISCOVERED, never typed: the discovery job
 // (connector_discovery.h) fills it one request at a time.
 //
-// Bound to the key that discovered it: the dump carries the key's SHA-256 tag
+// Bound to the key that discovered it: the file carries the key's SHA-256 tag
 // (mistralKeyTag, never the key), and a load under another key yields an empty registry.
-// Stored as one small text file on the flash's /data partition (never NVS, never the card), so a
+// Stored as one small JSON file on the flash's /data partition (never NVS, never the card), so a
 // device with no card keeps it; at most kRegistryMaxBytes.
 //
 // An account's state and handle are FIELDS this lane only reads and shows ("not checked" for
@@ -26,7 +27,7 @@ constexpr size_t kRegMaxAccountsPerConnector = 8;
 constexpr size_t kRegMaxAccounts = 32;          // across every connector
 constexpr size_t kRegMaxField = 64;             // bytes kept of a name, title or handle
 constexpr size_t kRegMaxNote = 128;             // bytes kept of a provider's tool-error text
-constexpr size_t kRegistryMaxBytes = 32 * 1024; // the dump's worst case is about 25 KB
+constexpr size_t kRegistryMaxBytes = 32 * 1024; // the file's worst case is about 30 KB
 
 enum class AccountState : uint8_t { NotChecked = 0, Answers = 1, ToolError = 2 };
 const char* accountStateWords(AccountState s);   // "not checked", "answers", "tool error"
@@ -73,19 +74,20 @@ struct ConnectorRegistry {
   const DiscoveredConnector* find(const std::string& name) const;
 };
 
-// Clip to `max` bytes on a UTF-8 boundary, with tabs and line breaks turned to spaces (the
-// dump is one record per line, tab-separated).
+// Clip to `max` bytes on a UTF-8 boundary, with tabs and line breaks turned to spaces (a title is
+// shown on one line).
 std::string regClip(const std::string& s, size_t max);
 
-// The file text (at most kRegistryMaxBytes; past it the last connectors are left out).
-std::string dumpRegistry(const ConnectorRegistry& r);
-// Parse a dump. False (and `out` reset with `keyTag`) when the text is torn, foreign, too
-// large, or was written under another key: a changed key empties the registry.
-bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out);
-
-// The registry as the JSON object GET /api/connectors serves under discovered.<provider>
-// (no key, no tag). `checking`: a sweep is running or queued.
-std::string registryJson(const ConnectorRegistry& r, bool checking);
+// The registry as JSON. forFile=false: the object GET /api/connectors serves under
+// discovered.<provider> (no key, no tag). forFile=true: the stored file, which adds the key's tag
+// and the credentials phase's position. At most kRegistryMaxBytes (past it the last connectors
+// are left out).
+std::string registryJson(const ConnectorRegistry& r, bool forFile);
+// Parse a stored file. False (and `out` reset with `keyTag`) when the text is torn, foreign, too
+// large, or was written under another key: a changed key empties the registry. `alloc`: where the
+// parse lives (the device passes its PSRAM allocator).
+bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out,
+                  ArduinoJson::Allocator* alloc = nullptr);
 
 }  // namespace orch
 }  // namespace nimbus

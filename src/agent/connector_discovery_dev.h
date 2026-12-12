@@ -33,10 +33,9 @@ void beginAnswer();
 void feed(const char* p, size_t n);
 // Returns true while the job still wants another request.
 bool finishAnswer(int status, bool complete, uint32_t keyGeneration);
-// Published copy, any task: the JSON GET /api/connectors serves under discovered.mistral.
-std::string json(bool checking);
-// Published copy, any task: connectors with an account, and accounts (Models page line).
-void counts(size_t& connected, size_t& accounts, bool& known);
+// Published copy, any task: the JSON GET /api/connectors serves under discovered.mistral
+// ("null" before the registry is loaded or after a key change).
+std::string json();
 
 }  // namespace discovery
 }  // namespace agent

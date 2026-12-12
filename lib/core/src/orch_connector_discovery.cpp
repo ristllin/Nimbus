@@ -57,187 +57,156 @@ std::string regClip(const std::string& s, size_t max) {
 
 namespace {
 
-constexpr char kMagic[] = "NCR1";
-
-void splitTabs(const std::string& line, std::vector<std::string>& out) {
-  out.clear();
-  size_t from = 0;
-  for (;;) {
-    const size_t t = line.find('\t', from);
-    out.push_back(line.substr(from, t == std::string::npos ? std::string::npos : t - from));
-    if (t == std::string::npos) return;
-    from = t + 1;
-  }
-}
-
-long toLong(const std::string& s) { return std::strtol(s.c_str(), nullptr, 10); }
-
-std::string connectorLine(const DiscoveredConnector& c) {
-  return "C\t" + c.name + "\t" + c.id + "\t" + c.title + "\t" + c.protocol + "\t" + c.visibility + "\t" +
-         (c.checked ? "1" : "0") + "\t" + std::to_string(c.tools) + "\t" + std::to_string(c.readOnly) + "\n";
-}
-
-std::string accountLine(const DiscoveredAccount& a) {
-  return std::string("A\t") + a.cred + "\t" + a.title + "\t" + a.scope + "\t" + (a.isDefault ? "1" : "0") + "\t" +
-         std::to_string((int)a.state) + "\t" + a.handle + "\t" + a.note + "\n";
-}
-
-bool parseConnector(const std::vector<std::string>& f, DiscoveredConnector& c) {
-  if (f.size() != 9 || f[1].empty()) return false;
-  c.name = regClip(f[1], kRegMaxField);
-  c.id = regClip(f[2], kRegMaxField);
-  c.title = regClip(f[3], kRegMaxField);
-  c.protocol = regClip(f[4], kRegMaxField);
-  c.visibility = regClip(f[5], kRegMaxField);
-  c.checked = f[6] == "1";
-  c.tools = (int)toLong(f[7]);
-  c.readOnly = (int)toLong(f[8]);
-  return true;
-}
-
-bool parseAccount(const std::vector<std::string>& f, DiscoveredAccount& a) {
-  if (f.size() != 8 || f[1].empty() || f[3].size() != 1) return false;
-  a.cred = regClip(f[1], kRegMaxField);
-  a.title = regClip(f[2], kRegMaxField);
-  a.scope = f[3][0];
-  a.isDefault = f[4] == "1";
-  const long st = toLong(f[5]);
-  a.state = st == 1 ? AccountState::Answers : st == 2 ? AccountState::ToolError : AccountState::NotChecked;
-  a.handle = regClip(f[6], kRegMaxField);
-  a.note = regClip(f[7], kRegMaxNote);
-  return true;
-}
-
-void jsonStr(std::string& out, const std::string& s) {
+void jsonStr(std::string& out, const char* key, const std::string& s) {
   out += '"';
+  out += key;
+  out += "\":\"";
   for (unsigned char c : s) {
     if (c == '"' || c == '\\') {
       out += '\\';
       out += (char)c;
     } else if (c < 0x20) {
-      char b[8];
-      std::snprintf(b, sizeof b, "\\u%04x", c);
-      out += b;
+      out += ' ';   // regClip already keeps control characters out
     } else {
       out += (char)c;
     }
   }
-  out += '"';
+  out += "\",";
 }
 
+void jsonNum(std::string& out, const char* key, long long v) {
+  out += '"';
+  out += key;
+  out += "\":";
+  out += std::to_string(v);
+  out += ',';
+}
+
+void jsonBool(std::string& out, const char* key, bool v) {
+  out += '"';
+  out += key;
+  out += v ? "\":true," : "\":false,";
+}
+
+void closeWith(std::string& out, char c) {
+  if (!out.empty() && out.back() == ',') out.back() = c;
+  else out += c;
+}
+
+const char* const kPhaseWords[3] = {"idle", "list", "accounts"};
 const char* scopeWord(char s) { return s == 'w' ? "workspace" : s == 'o' ? "organization" : "user"; }
+
+std::string accountJson(const DiscoveredAccount& a) {
+  std::string j = "{";
+  jsonStr(j, "cred", a.cred);
+  jsonStr(j, "title", a.title);
+  jsonStr(j, "scope", scopeWord(a.scope));
+  jsonBool(j, "default", a.isDefault);
+  jsonStr(j, "state", accountStateWords(a.state));
+  jsonStr(j, "handle", a.handle);
+  jsonStr(j, "note", a.note);
+  closeWith(j, '}');
+  return j;
+}
+
+std::string connectorJson(const DiscoveredConnector& c) {
+  std::string j = "{";
+  jsonStr(j, "name", c.name);
+  jsonStr(j, "id", c.id);
+  jsonStr(j, "title", c.title);
+  jsonStr(j, "protocol", c.protocol);
+  jsonStr(j, "visibility", c.visibility);
+  jsonBool(j, "checked", c.checked);
+  jsonNum(j, "tools", c.tools);
+  jsonNum(j, "readOnly", c.readOnly);
+  j += "\"accounts\":[";
+  for (const auto& a : c.accounts) j += accountJson(a) + ",";
+  closeWith(j, ']');
+  j += '}';
+  return j;
+}
+
+std::string field(JsonObjectConst o, const char* k, size_t max = kRegMaxField) {
+  return regClip(o[k] | "", max);
+}
 
 }  // namespace
 
-std::string dumpRegistry(const ConnectorRegistry& r) {
-  std::string out = std::string(kMagic) + "\t" + r.provider + "\t" + r.keyTag + "\t" + std::to_string(r.refreshed) +
-                    "\t" + std::to_string((int)r.phase) + "\t" + std::to_string(r.at) + "\t" + r.stopped + "\n";
-  for (const auto& c : r.connectors) {
-    std::string block = connectorLine(c);
-    for (const auto& a : c.accounts) block += accountLine(a);
-    if (out.size() + block.size() > kRegistryMaxBytes) break;   // bounded: the rest is left out
-    out += block;
+std::string registryJson(const ConnectorRegistry& r, bool forFile) {
+  std::string j = "{";
+  if (forFile) {
+    jsonStr(j, "tag", r.keyTag);
+    jsonNum(j, "at", r.at);
   }
-  return out;
+  jsonStr(j, "provider", r.provider);
+  jsonStr(j, "phase", kPhaseWords[(int)r.phase < 3 ? (int)r.phase : 0]);
+  jsonNum(j, "checked", (long long)r.checkedCount());
+  jsonNum(j, "total", (long long)r.connectors.size());
+  jsonNum(j, "connected", (long long)r.connectedCount());
+  jsonNum(j, "accounts", (long long)r.accountCount());
+  jsonNum(j, "refreshed", (long long)r.refreshed);
+  jsonStr(j, "stopped", r.stopped);
+  j += "\"connectors\":[";
+  for (const auto& c : r.connectors) {
+    std::string one = connectorJson(c);
+    if (j.size() + one.size() + 4 > kRegistryMaxBytes) break;   // bounded: the rest is left out
+    j += one + ",";
+  }
+  closeWith(j, ']');
+  j += '}';
+  return j;
 }
 
-bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out) {
+bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out,
+                  ArduinoJson::Allocator* alloc) {
   out = ConnectorRegistry();
   out.keyTag = keyTag;
   if (text.empty() || text.size() > kRegistryMaxBytes) return false;
+  JsonDocument d = alloc ? JsonDocument(alloc) : JsonDocument();
+  if (deserializeJson(d, text) || keyTag != (d["tag"] | "")) return false;   // torn, or another key's
+  JsonArrayConst cs = d["connectors"];
+  if (cs.isNull()) return false;
   ConnectorRegistry r;
-  std::vector<std::string> f;
-  size_t from = 0;
-  bool first = true;
+  r.keyTag = keyTag;
+  r.provider = field(d.as<JsonObjectConst>(), "provider");
+  r.refreshed = d["refreshed"] | (uint64_t)0;
+  const std::string ph = d["phase"] | "";
+  r.phase = ph == "list" ? SweepPhase::List : ph == "accounts" ? SweepPhase::Credentials : SweepPhase::Idle;
+  r.at = d["at"] | 0;
+  r.stopped = field(d.as<JsonObjectConst>(), "stopped");
   size_t accounts = 0;
-  while (from < text.size()) {
-    const size_t nl = text.find('\n', from);
-    if (nl == std::string::npos) return false;   // torn: every record ends its line
-    splitTabs(text.substr(from, nl - from), f);
-    from = nl + 1;
-    if (first) {
-      if (f.size() != 7 || f[0] != kMagic || f[2] != keyTag) return false;
-      r.provider = f[1];
-      r.keyTag = f[2];
-      r.refreshed = (uint64_t)std::strtoull(f[3].c_str(), nullptr, 10);
-      const long ph = toLong(f[4]);
-      r.phase = ph == 1 ? SweepPhase::List : ph == 2 ? SweepPhase::Credentials : SweepPhase::Idle;
-      r.at = (uint16_t)toLong(f[5]);
-      r.stopped = regClip(f[6], kRegMaxField);
-      first = false;
-      continue;
+  for (JsonObjectConst c : cs) {
+    if (r.connectors.size() >= kRegMaxConnectors) break;
+    DiscoveredConnector dc;
+    dc.name = field(c, "name");
+    if (dc.name.empty()) return false;
+    dc.id = field(c, "id");
+    dc.title = field(c, "title");
+    dc.protocol = field(c, "protocol");
+    dc.visibility = field(c, "visibility");
+    dc.checked = c["checked"] | false;
+    dc.tools = c["tools"] | -1;
+    dc.readOnly = c["readOnly"] | -1;
+    for (JsonObjectConst a : c["accounts"].as<JsonArrayConst>()) {
+      if (dc.accounts.size() >= kRegMaxAccountsPerConnector || accounts >= kRegMaxAccounts) break;
+      DiscoveredAccount da;
+      da.cred = field(a, "cred");
+      if (da.cred.empty()) continue;
+      da.title = field(a, "title");
+      da.scope = field(a, "scope")[0] ? field(a, "scope")[0] : 'u';
+      da.isDefault = a["default"] | false;
+      const std::string st = a["state"] | "";
+      da.state = st == "answers" ? AccountState::Answers : st == "tool error" ? AccountState::ToolError
+                                                                              : AccountState::NotChecked;
+      da.handle = field(a, "handle");
+      da.note = field(a, "note", kRegMaxNote);
+      dc.accounts.push_back(std::move(da));
+      ++accounts;
     }
-    if (f[0] == "C") {
-      if (r.connectors.size() >= kRegMaxConnectors) return false;
-      DiscoveredConnector c;
-      if (!parseConnector(f, c)) return false;
-      r.connectors.push_back(std::move(c));
-    } else if (f[0] == "A") {
-      DiscoveredAccount a;
-      if (r.connectors.empty() || !parseAccount(f, a)) return false;
-      if (r.connectors.back().accounts.size() >= kRegMaxAccountsPerConnector || ++accounts > kRegMaxAccounts)
-        return false;
-      r.connectors.back().accounts.push_back(std::move(a));
-    } else {
-      return false;
-    }
+    r.connectors.push_back(std::move(dc));
   }
-  if (first) return false;
   out = std::move(r);
   return true;
-}
-
-std::string registryJson(const ConnectorRegistry& r, bool checking) {
-  std::string j = "{\"provider\":";
-  jsonStr(j, r.provider);
-  j += ",\"checking\":";
-  j += checking ? "true" : "false";
-  j += ",\"phase\":";
-  j += r.phase == SweepPhase::List ? "\"list\"" : r.phase == SweepPhase::Credentials ? "\"accounts\"" : "\"idle\"";
-  j += ",\"checked\":" + std::to_string(r.checkedCount()) + ",\"total\":" + std::to_string(r.connectors.size()) +
-       ",\"connected\":" + std::to_string(r.connectedCount()) + ",\"accounts\":" + std::to_string(r.accountCount()) +
-       ",\"refreshed\":" + std::to_string(r.refreshed) + ",\"stopped\":";
-  jsonStr(j, r.stopped);
-  j += ",\"connectors\":[";
-  bool firstC = true;
-  for (const auto& c : r.connectors) {
-    if (!firstC) j += ',';
-    firstC = false;
-    j += "{\"name\":";
-    jsonStr(j, c.name);
-    j += ",\"title\":";
-    jsonStr(j, c.title);
-    j += ",\"protocol\":";
-    jsonStr(j, c.protocol);
-    j += ",\"visibility\":";
-    jsonStr(j, c.visibility);
-    j += ",\"checked\":";
-    j += c.checked ? "true" : "false";
-    j += ",\"tools\":" + std::to_string(c.tools) + ",\"readOnly\":" + std::to_string(c.readOnly) + ",\"accounts\":[";
-    bool firstA = true;
-    for (const auto& a : c.accounts) {
-      if (!firstA) j += ',';
-      firstA = false;
-      j += "{\"cred\":";
-      jsonStr(j, a.cred);
-      j += ",\"title\":";
-      jsonStr(j, a.title);
-      j += ",\"scope\":\"";
-      j += scopeWord(a.scope);
-      j += "\",\"default\":";
-      j += a.isDefault ? "true" : "false";
-      j += ",\"state\":\"";
-      j += accountStateWords(a.state);
-      j += "\",\"handle\":";
-      jsonStr(j, a.handle);
-      j += ",\"note\":";
-      jsonStr(j, a.note);
-      j += '}';
-    }
-    j += "]}";
-  }
-  j += "]}";
-  return j;
 }
 
 // ---- the streaming scanner ----------------------------------------------------------------------

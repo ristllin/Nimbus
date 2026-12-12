@@ -3772,62 +3772,45 @@ function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p
 // /api/connectors discovered.mistral), "N of M checked" while a sweep runs, a Refresh, and
 // one line per provider on the Models tab. Rebuilt on every load and poll: it holds no input.
 R"=====(
-var CONN_STOP={'key refused':'Mistral refused the key','no answer':'Mistral did not answer','rate limited':'Mistral asked the device to slow down'};
-var CONN_SUM={};
-function connPlural(n,w){return n+' '+w+(n===1?'':'s');}
-function connWhen(t){if(!t||t<1000000000)return 'since the clock was set';return new Date(t*1000).toLocaleString();}
-function connDiscStatus(x,keyed){
+var CONN_STOP={'key refused':'Mistral refused the key','no answer':'Mistral did not answer','rate limited':'Mistral asked the device to slow down'},CONN_SUM={};
+function connN(n,w){return n+' '+w+(n===1?'':'s');}
+function connDiscStatus(x,keyed,ck){
   if(!keyed.mistral)return 'Add a Mistral key on the Models tab to find the connectors it reaches.';
-  if(!x)return 'Not checked yet. Press Refresh to look.';
-  if(x.checking)return x.phase==='list'||!x.total?'Reading the connector list.':(x.checked+' of '+x.total+' checked');
-  if(x.stopped)return 'Stopped at '+x.checked+' of '+x.total+' checked: '+(CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to go on.';
-  if(x.phase!=='idle')return 'Paused at '+x.checked+' of '+x.total+' checked. Press Refresh to go on.';
-  if(!x.refreshed)return 'Not checked yet. Press Refresh to look.';
-  return 'Last refreshed '+connWhen(x.refreshed)+'.';
+  const at=x?(x.checked+' of '+x.total+' checked'):'';
+  if(ck&&x)return x.phase==='list'||!x.total?'Reading the connector list.':at;
+  if(x&&x.stopped)return 'Stopped at '+at+': '+(CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to go on.';
+  if(x&&x.phase!=='idle')return 'Paused at '+at+'. Press Refresh to go on.';
+  if(!x||!x.refreshed)return 'Not checked yet. Press Refresh to look.';
+  return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleString():'before the clock was set')+'.';
 }
-function connAcctRow(a){
-  let h='<div class=row style="gap:6px;flex-wrap:wrap;align-items:center;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>';
-  if(a.handle)h+='<span class=hint>'+connEsc(a.handle)+'</span>';
-  h+='<span class="badge ext">'+connEsc(a.scope)+'</span>';
-  if(a.default)h+='<span class="badge ext">default</span>';
-  h+='<span class="badge '+(a.state==='answers'?'':'un')+'">'+connEsc(a.state)+'</span></div>';
-  if(a.state==='tool error'&&a.note)h+='<div class=hint style="margin-left:12px">'+connEsc(a.note)+'</div>';
-  return h;
-}
-function connTools(c){
-  if(c.tools<0)return 'tools not read yet';
-  return connPlural(c.tools,'tool')+(c.readOnly>=0?(', '+c.readOnly+' read-only'):'');
+function connB(t,c){return '<span class="badge '+(c||'ext')+'">'+connEsc(t)+'</span>';}
+function connAcct(a){
+  return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>'+(a.handle?'<span class=hint>'+connEsc(a.handle)+'</span>':'')
+    +connB(a.scope)+(a.default?connB('default'):'')+connB(a.state,a.state==='answers'?' ':'un')+'</div>'
+    +(a.state==='tool error'&&a.note?'<div class=hint style="margin-left:12px">'+connEsc(a.note)+'</div>':'');
 }
 function connDisc(d){
   const el=$('conndisc');if(!el)return;
-  const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{};
-  $('connstore').textContent=HOSTED?'A connector\'s results become part of the conversation: they are stored with it on this Virtual Nimbus and leave with /clear. They are not written to its log.'
-    :'A connector\'s results become part of the conversation: they are stored with it on the SD card, or in the device\'s own storage without one, and leave with /clear. They are not written to the device log.';
-  $('conndiscst').textContent=connDiscStatus(x,keyed);
-  const rb=$('connRefresh');if(rb)rb.disabled=!keyed.mistral||!!(x&&x.checking);
-  const cs=(x&&x.connectors)||[];
-  const on=cs.filter(c=>c.accounts&&c.accounts.length),off=cs.filter(c=>!c.accounts||!c.accounts.length);
-  let h=on.map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap;align-items:center"><b>'+connEsc(c.title||c.name)+'</b><span class="badge ext">mistral</span><span class=hint>'+connEsc(connTools(c))+'</span></div>'+c.accounts.map(connAcctRow).join('')+'</div>').join('');
-  if(off.length)h+='<p class=hint>Also offered, no account connected: '+off.map(c=>connEsc(c.title||c.name)).join(', ')+'.</p>';
-  el.innerHTML=h;
-  const hand={};(d.configured||[]).forEach(c=>{if(c&&c.type!=='code_interpreter'&&c.name!=='code_interpreter')hand[c.prov]=(hand[c.prov]||0)+1;});
-  CONN_SUM={hand:hand,mistral:x&&x.total?{n:x.connected,a:x.accounts,checking:!!x.checking}:null};
+  const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{},ck=!!d.wsChecking,cs=(x&&x.connectors)||[],hand={};
+  $('connstore').textContent='A connector\'s results become part of the conversation: they are stored with it '+(HOSTED?'on this Virtual Nimbus':'on the SD card, or in the device\'s own storage without one')+', and leave with /clear. They are not written to the '+(HOSTED?'log.':'device log.');
+  $('conndiscst').textContent=connDiscStatus(x,keyed,ck);
+  $('connRefresh').disabled=!keyed.mistral||ck;
+  const off=cs.filter(c=>!c.accounts.length).map(c=>connEsc(c.title||c.name));
+  el.innerHTML=cs.filter(c=>c.accounts.length).map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap"><b>'+connEsc(c.title||c.name)+'</b>'+connB('mistral')+'<span class=hint>'
+    +(c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+c.accounts.map(connAcct).join('')+'</div>').join('')
+    +(off.length?'<p class=hint>Also offered, no account connected: '+off.join(', ')+'.</p>':'');
+  (d.configured||[]).forEach(c=>{if(c.type!=='code_interpreter'&&c.name!=='code_interpreter')hand[c.prov]=(hand[c.prov]||0)+1;});
+  CONN_SUM={hand:hand,m:x&&x.total?connN(x.connected,'connector')+', '+connN(x.accounts,'account')+(ck?' (checking)':''):''};
   Object.keys(PROVLBL).forEach(connSumLine);
 }
 function connSumLine(p){
-  const el=$('conn_'+p);if(!el)return;
-  const m=p==='mistral'?CONN_SUM.mistral:null,n=(CONN_SUM.hand||{})[p]||0;
-  const parts=[];
-  if(m)parts.push(connPlural(m.n,'connector')+', '+connPlural(m.a,'account')+(m.checking?' (checking)':''));
-  if(n)parts.push(connPlural(n,'connector')+' set up by hand');
-  el.textContent=parts.length?('Connectors: '+parts.join('; ')):'';
+  const el=$('conn_'+p),n=(CONN_SUM.hand||{})[p],t=[];if(!el)return;
+  if(p==='mistral'&&CONN_SUM.m)t.push(CONN_SUM.m);
+  if(n)t.push(connN(n,'connector')+' set up by hand');
+  el.textContent=t.length?'Connectors: '+t.join('; '):'';
 }
 function connRefresh(){
-  fetch('/api/connectors/check',{method:'POST'}).then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j}))).then(x=>{
-    if(x.s===409){$('conndiscst').textContent=x.j.message||'Add your Mistral key first.';return;}
-    if(x.s!==200){failToast();return;}
-    toast('Refreshing connectors');window._connPolls=0;setTimeout(()=>loadConnectors(),1500);
-  }).catch(failToast);
+  fetch('/api/connectors/check',{method:'POST'}).then(r=>{if(!r.ok)throw 0;toast('Refreshing connectors');window._connPolls=0;setTimeout(loadConnectors,1500);}).catch(failToast);
 }
 )====="
 // Too many tools on one Mistral request make its turns slow (each rides the same

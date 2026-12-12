@@ -3081,7 +3081,7 @@ void beginWeb(const WebConfig& wc) {
     }
     // Lane E2-C1: what the Mistral key was found to reach (the registry; no secret, no tag).
     // Not behind a heap threshold: one small string from the published copy.
-    out["discovered"]["mistral"] = serialized(agent::discovery::json(wsChecking));   // copied into the doc
+    out["discovered"]["mistral"] = serialized(agent::discovery::json());   // copied into the doc
     // known[]: the Tier-1 + built-ins catalog (descriptions/links) so the UI can
     // offer not-yet-configured connectors and join metadata onto configured ones.
     JsonDocument known;

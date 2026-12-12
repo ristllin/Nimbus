@@ -13,6 +13,7 @@
 #include "nimbus/orch/connector_discovery.h"
 #include "nimbus/orch/connectors_wire.h"   // mistralKeyTag, MistralWorkspace
 #include "store.h"
+#include "../sys/ps_json.h"   // PsramJsonAllocator: the stored file is parsed off internal SRAM
 
 namespace agent {
 namespace discovery {
@@ -30,8 +31,11 @@ std::string s_lastDump;   // what the file holds ("" unknown)
 std::atomic<bool> s_wantSweep{false};
 std::atomic<bool> s_wantReset{false};
 
-// The published copy the web task reads (a short mutex, never held across I/O).
-nimbus::orch::ConnectorRegistry s_view;
+// The published copy the web task reads (a short mutex, never held across I/O): the route's JSON
+// and the Models line's counts.
+std::string s_viewJson;
+size_t s_viewConnected = 0, s_viewAccounts = 0;
+bool s_viewKnown = false;
 StaticSemaphore_t s_viewMuxBuf;
 SemaphoreHandle_t s_viewMux = xSemaphoreCreateMutexStatic(&s_viewMuxBuf);
 struct ViewLock {
@@ -49,12 +53,16 @@ uint64_t epochNow() {
 }
 
 void publish() {
+  std::string j = nimbus::orch::registryJson(s_reg, false);   // built outside the lock
   ViewLock lk;
-  s_view = s_reg;
+  s_viewJson.swap(j);
+  s_viewConnected = s_reg.connectedCount();
+  s_viewAccounts = s_reg.accountCount();
+  s_viewKnown = s_reg.refreshed != 0 || !s_reg.connectors.empty();
 }
 
 void persist() {
-  const std::string dump = nimbus::orch::dumpRegistry(s_reg);
+  const std::string dump = nimbus::orch::registryJson(s_reg, true);
   if (dump == s_lastDump) return;
   if (writeFileAtomic(kPath, dump, "connector registry")) s_lastDump = dump;
 }
@@ -71,7 +79,7 @@ void loadOnce() {
     }
     f.close();
   }
-  if (nimbus::orch::loadRegistry(text, keyTag(), s_reg)) {
+  if (nimbus::orch::loadRegistry(text, keyTag(), s_reg, &PsramJsonAllocator::instance())) {
     s_lastDump = text;
     s_job.resume();   // a sweep a restart cut short goes on where it stood
     alogf("discovery: registry restored (%u connectors, %u accounts)", (unsigned)s_reg.connectors.size(),
@@ -95,7 +103,9 @@ void onKeyChanged() {
   s_wantReset = true;
   {
     ViewLock lk;
-    s_view = nimbus::orch::ConnectorRegistry();   // the old key's connectors leave the page now
+    s_viewJson.clear();   // the old key's connectors leave the page now
+    s_viewConnected = s_viewAccounts = 0;
+    s_viewKnown = false;
   }
   if (store::hasMistralKey()) s_wantSweep = true;
 }
@@ -155,16 +165,9 @@ bool finishAnswer(int status, bool complete, uint32_t keyGeneration) {
   return active();
 }
 
-std::string json(bool checking) {
+std::string json() {
   ViewLock lk;
-  return nimbus::orch::registryJson(s_view, checking);
-}
-
-void counts(size_t& connected, size_t& accounts, bool& known) {
-  ViewLock lk;
-  connected = s_view.connectedCount();
-  accounts = s_view.accountCount();
-  known = s_view.refreshed != 0 || !s_view.connectors.empty();
+  return s_viewJson.empty() ? std::string("null") : s_viewJson;
 }
 
 }  // namespace discovery

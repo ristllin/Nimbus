@@ -285,7 +285,7 @@ static void test_the_registry_is_bound_to_its_key_and_resumes_after_a_restart() 
   DiscoveryJob job(reg);
   job.start();
   for (int i = 0; i < 2 + 3 * 2; ++i) f.serve(job);   // list + two connectors' accounts
-  const std::string dump = dumpRegistry(reg);
+  const std::string dump = registryJson(reg, true);
   TEST_ASSERT_NULL(strstr(dump.c_str(), "tagB"));
   ConnectorRegistry other;
   TEST_ASSERT_FALSE(loadRegistry(dump, "tagB", other));   // another key: nothing of it
@@ -332,7 +332,7 @@ static void test_the_registry_is_bounded_in_entries_and_bytes() {
       acc.note = regClip(acc.note, kRegMaxNote);
       c.accounts.push_back(acc);
     }
-  const std::string dump = dumpRegistry(reg);
+  const std::string dump = registryJson(reg, true);
   TEST_ASSERT_TRUE(dump.size() <= kRegistryMaxBytes);
   ConnectorRegistry back;
   TEST_ASSERT_TRUE(loadRegistry(dump, "", back));
@@ -352,11 +352,11 @@ static void test_the_route_json_says_not_checked_and_counts() {
   f.runToEnd(job);
   const std::string j = registryJson(reg, false);
   TEST_ASSERT_NOT_NULL(strstr(j.c_str(), "\"state\":\"not checked\""));
+  TEST_ASSERT_NOT_NULL(strstr(j.c_str(), "\"scope\":\"workspace\""));
   TEST_ASSERT_NOT_NULL(strstr(j.c_str(), "\"checked\":6"));
   TEST_ASSERT_NOT_NULL(strstr(j.c_str(), "\"total\":6"));
   TEST_ASSERT_NOT_NULL(strstr(j.c_str(), "\"accounts\":4"));
   TEST_ASSERT_NOT_NULL(strstr(j.c_str(), "\"connected\":2"));
-  TEST_ASSERT_NOT_NULL(strstr(j.c_str(), "\"checking\":false"));
   TEST_ASSERT_NULL(strstr(j.c_str(), "secret-tag"));
 }
 
