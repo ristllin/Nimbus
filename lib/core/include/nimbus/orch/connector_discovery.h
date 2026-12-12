@@ -82,6 +82,7 @@ class JsonScan {
   bool clipped_ = false;
   bool failed_ = false;
   bool done_ = false;
+  int overDepth_ = 0;   // containers open past kMaxDepth: walked, not stored
   std::string buf_;
   uint32_t uni_ = 0;
   int uniLeft_ = 0;
@@ -147,6 +148,7 @@ class DiscoveryJob : private JsonScan::Sink {
   void onListValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString, bool clipped);
   void onCredentialValue(const JsonScan& s, const std::string& key, const std::string& text, bool isString);
   void onListClose(const JsonScan& s);
+  bool seenName(const std::string& name) const;
   void onCredentialClose(const JsonScan& s);
   Step finishList(uint64_t nowEpoch);
   Step finishCredentials(uint64_t nowEpoch);
@@ -177,6 +179,8 @@ class DiscoveryJob : private JsonScan::Sink {
   // the answer being read
   bool sawShape_ = false;
   int failures_ = 0;
+  int pages_ = 0;      // list pages read in this sweep (bounded)
+  bool cut_ = false;   // this sweep found more than the bounds keep
 };
 
 constexpr int kYielded = -1;
