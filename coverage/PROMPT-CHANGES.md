@@ -308,6 +308,17 @@ on the classic, whose 6 Dec day-stream reads to 64 KiB and no further). Built on
 no order. Red: test_plain_history test_e2z73_an_unread_span_keeps_the_hits_and_names_the_part (the line absent with
 the code before this entry), test_tx_search test_an_unreadable_old_span_keeps_the_hits_around_it_and_says_so (the
 call was Io).
+Round 3 (ruling 154): the words are unchanged; what the head reads in each state:
+- one span: the hits, one line "<hour> to <hour> (earlier engine) results unreadable" between the rows read around
+  it, then the rest line as before;
+- two or three spans in one call: one such line each, in the order met (a rank page of the same window says them
+  again); a fourth or later span: the call ends before it with its cursor ("more: searched to ..., older unread;
+  before=..." as before) and the next call's line names it;
+- a span skipped from the memory (not read again this boot): the same line as when it was read and failed; a span
+  that lies wholly before the call's cursor is not named;
+- a call also cut by the wall budget: the line(s) for the spans it passed, then the rest line with the cursor; a call
+  that spent its time on the /clear scan (lane E2-Z72 round 3) reads no old rows and names no span.
+Red: test_plain_history test_e2z73_r3_every_unread_span_is_named (one line for two spans before this round).
 
 ## Re-baselines
 

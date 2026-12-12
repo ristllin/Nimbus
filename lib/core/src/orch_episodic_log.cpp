@@ -1290,7 +1290,7 @@ bool AppendLogEpisodicStore::queryAfterCold(const MsgQuery& q, const EpiAfterFil
       whole = false;
       break;
     }
-    files++;
+    if (coldBound(day, end) > off) files++;   // a day known bad from here reads nothing: not one of the files
     whole = coldDay(page, day, off, end, bytes);
   }
   // A span still held when the page ends: no record after it said where it lies, so it is named (lane E2-Z73).

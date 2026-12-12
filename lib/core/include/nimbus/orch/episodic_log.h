@@ -489,6 +489,7 @@ class AppendLogEpisodicStore : public EpisodicStore {
   // Did the boot scan stop at its budget? True means older rows are on disk but
   // not indexed - surfaced so "where did my old history go" has an answer.
   bool hydrateTruncated() const { return hydrateTruncated_; }
+  size_t badSpanCount() const { return badSpans_.size(); }   // lane E2-Z73: the bad-span memory's entries
 
  private:
   // Offer every ring row (newest-first) to `col` until it says done. Returns the

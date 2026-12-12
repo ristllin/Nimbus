@@ -1206,6 +1206,67 @@ static void test_e2z73_an_unread_span_keeps_the_hits_and_names_the_part() {
   TEST_ASSERT_FALSE(has(clean.text, plain::texts::tool_results::kSearchUnread));
 }
 
+// Lane E2-Z73 round 3 (review z73-scan:2, z73-text-and-seams:0): two unreadable spans with readable rows between them:
+// every readable row's hit comes back once, and the head reads one true line for each span. Four spans: the call
+// names three and its cursor goes on; the next call names the fourth.
+static void test_e2z73_r3_every_unread_span_is_named() {
+  txb::MemFiles files;
+  FakeOld old;
+  const uint64_t t0 = kNow - 90 * kDay;
+  auto rows = [&](std::initializer_list<uint64_t> gapsAt) {
+    old.rows.clear();
+    for (uint64_t id = 10; id < 80; ++id) {
+      tx::DayRow r;
+      r.id = id;
+      r.t = t0 + id * 3600;
+      r.role = tx::RowRole::Owner;
+      r.text = id % 5 ? "row " + std::to_string(id) : "the bike lock code note " + std::to_string(id);
+      for (uint64_t g : gapsAt) r.gapBefore = r.gapBefore || id == g;
+      old.rows.push_back(r);
+    }
+  };
+  plain::HistoryDeps d;
+  d.files = &files;
+  d.oldRows = [&old](const std::string&) -> tx::OldRows* { return &old; };
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001", "1001", owner);
+  const std::string unread = std::string(plain::texts::tool_results::kSrcEarlier) + plain::texts::tool_results::kSearchUnread;
+  auto count = [](const std::string& s, const std::string& w) {
+    int n = 0;
+    for (size_t p = s.find(w); p != std::string::npos; p = s.find(w, p + 1)) ++n;
+    return n;
+  };
+  rows({30, 55});
+  std::string all;
+  std::string before;
+  for (int i = 0; i < 20; ++i) {
+    const plain::ToolOutput s = call(h, t, "search", R"({"query":"bike lock code note")" +
+                                                         (before.empty() ? std::string() : ",\"before\":\"" + before + "\"") + "}");
+    TEST_ASSERT_FALSE_MESSAGE(s.isError, s.text.c_str());
+    all += s.text;
+    const size_t b = s.text.find("before=");
+    if (b == std::string::npos) break;
+    before = s.text.substr(b + 7, s.text.find('\n', b) - b - 7);
+  }
+  std::set<std::string> lines;   // a rank page of the same window says its spans again: distinct lines
+  for (size_t p = 0, e; (e = all.find('\n', p)) != std::string::npos; p = e + 1)
+    if (all.compare(p, e - p, "") != 0 && all.substr(p, e - p).find(unread) != std::string::npos) lines.insert(all.substr(p, e - p));
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)lines.size(), all.c_str());
+  for (uint64_t id = 10; id < 80; id += 5)
+    TEST_ASSERT_EQUAL_MESSAGE(1, count(all, "note " + std::to_string(id) + "\n") + count(all, "note " + std::to_string(id) + "..."),
+                              ("hit " + std::to_string(id)).c_str());
+  // Four spans: three named in the first call, the fourth by the next.
+  rows({20, 30, 40, 50});
+  const plain::ToolOutput first = call(h, t, "search", R"({"query":"bike lock code note"})");
+  TEST_ASSERT_EQUAL_MESSAGE(3, count(first.text, unread), first.text.c_str());
+  const size_t b = first.text.find("before=");
+  TEST_ASSERT_TRUE_MESSAGE(b != std::string::npos, first.text.c_str());
+  const std::string cur = first.text.substr(b + 7, first.text.find('\n', b) - b - 7);
+  const plain::ToolOutput next = call(h, t, "search", R"({"query":"bike lock code note","before":")" + cur + "\"}");
+  TEST_ASSERT_EQUAL_MESSAGE(1, count(next.text, unread), next.text.c_str());
+}
+
 // Finding 6: a photo the bounded scan did not reach says how far back it read, not "card read failed".
 static void test_a_photo_beyond_the_scan_says_how_far_it_read() {
   txb::MemFiles files;
@@ -3185,6 +3246,7 @@ int main(int, char**) {
   RUN_TEST(test_outside_content_keeps_its_class_over_every_kind);
   RUN_TEST(test_view_opens_an_earlier_row_and_never_a_cleared_one);
   RUN_TEST(test_e2z73_an_unread_span_keeps_the_hits_and_names_the_part);
+  RUN_TEST(test_e2z73_r3_every_unread_span_is_named);
   RUN_TEST(test_a_photo_beyond_the_scan_says_how_far_it_read);
   RUN_TEST(test_files_scope_finds_words_inside_stored_text_files);
   RUN_TEST(test_files_scope_takes_a_project);

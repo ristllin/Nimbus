@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -32,6 +33,10 @@ struct FakeFs : EpiFs {
   std::set<std::string> unreadable;   // paths whose reads fail (a bad sector)
   std::map<std::string, long> badFrom;   // lane E2-Z73: a path's reads that reach this offset fail (a broken span)
   mutable int badReads = 0;              // reads that reached such a span
+  bool answers = true;                   // round 3: the card's latch open
+  uint32_t epoch = 0;                    // round 3: bumped when the latch reopens after a probe that answered
+  bool cardAnswers() const override { return answers; }
+  uint32_t cardEpoch() const override { return epoch; }
   mutable int readRanges = 0;
   mutable long bytesRead = 0;
 
@@ -477,6 +482,171 @@ static void test_a_failed_span_is_read_once_a_boot_and_named_each_time() {
   TEST_ASSERT_TRUE(page[info.unreadableAt - 1].tsHours / 24 <= kDay0 + 1);
 }
 
+// Round 3 helpers: the c1 conversation rows on day `day` of the corpus, and the walk's rows that lie on it.
+int rowsOnDay(const Corpus& c, const std::vector<std::string>& got, uint32_t day) {
+  int n = 0;
+  for (const auto& id : got)
+    for (const auto& m : c.all)
+      if (m.id == id && m.tsHours / 24 == day) ++n;
+  return n;
+}
+std::string lastIdOnDay(const Corpus& c, uint32_t day, size_t fromEnd = 0) {
+  std::vector<std::string> ids;
+  for (const auto& m : c.all)
+    if (m.sessionId == "c1" && m.kind == MsgKind::Message && m.tsHours / 24 == day) ids.push_back(m.id);
+  return ids[ids.size() - 1 - fromEnd];
+}
+
+// Round 3 (review z73-scan:0): a read that failed while the whole card was failing is not remembered, and the memory
+// is forgotten when the latch reopens after a probe that answered: the day is read again and its rows come back.
+static void test_e2z73_r3_a_failure_of_the_whole_card_is_not_remembered_and_a_reopen_forgets() {
+  const Corpus c = Corpus::make(5, 10, 600);
+  FakeFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(40, 0);
+  const std::string day1 = s.dayFile(kDay0 + 1);
+  // The latch closes during the walk: the reads fail and the card does not answer.
+  fs.badFrom[day1] = 0;
+  fs.answers = false;
+  std::string span;
+  (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_FALSE_MESSAGE(span.empty(), "the walk names what it could not read");
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)s.badSpanCount(), "a failure of the whole card is not this day's");
+  // The card answers again: the day is read and its rows come back.
+  fs.badFrom.clear();
+  fs.answers = true;
+  span.clear();
+  const auto back = pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_TRUE_MESSAGE(span.empty(), span.c_str());
+  TEST_ASSERT_TRUE(rowsOnDay(c, back, kDay0 + 1) > 0);
+  // A span remembered while the card answered is forgotten when the latch reopens (the epoch moves).
+  fs.badFrom[day1] = 0;
+  (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_EQUAL(1, (int)s.badSpanCount());
+  fs.badFrom.clear();
+  fs.epoch++;
+  span.clear();
+  const auto again = pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_TRUE_MESSAGE(span.empty(), span.c_str());
+  TEST_ASSERT_TRUE(rowsOnDay(c, again, kDay0 + 1) > 0);
+  TEST_ASSERT_EQUAL(0, (int)s.badSpanCount());
+  // hydrate starts with no memory either.
+  fs.badFrom[day1] = 0;
+  (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_EQUAL(1, (int)s.badSpanCount());
+  s.hydrate(40, 0);
+  TEST_ASSERT_EQUAL(0, (int)s.badSpanCount());
+}
+
+// Round 3 (review z73-scan:1 and z73-text-and-seams:2): a second walk from an id cursor inside the bad day (the more-
+// cursor path) reads none of the bad range: its probes and its windows stop at the span's start. The rows before the
+// span are served, and the memory holds one entry.
+static void test_e2z73_r3_a_walk_from_a_cursor_inside_the_bad_day_never_reads_the_span() {
+  const Corpus c = Corpus::make(5, 10, 600);
+  FakeFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(40, 0);
+  const std::string bad = s.dayFile(kDay0 + 1);
+  fs.badFrom[bad] = fs.size(bad) / 2;
+  std::string span;
+  const auto first = pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_FALSE(span.empty());
+  const int readsBefore = fs.badReads;
+  const int servedOnBad = rowsOnDay(c, first, kDay0 + 1);
+  TEST_ASSERT_TRUE(servedOnBad > 1);
+  // A cursor inside the bad day, before the span: the rows from it to the span, then the span named again.
+  const std::string cursor = lastIdOnDay(c, kDay0 + 1, 0);   // a row near the day's end: inside the span
+  std::string early;
+  for (const auto& id : first)
+    for (const auto& m : c.all)
+      if (m.id == id && m.tsHours / 24 == kDay0 + 1) early = early.empty() ? id : early;
+  span.clear();
+  const auto second = pageAll(s, early, 1000, true, nullptr, &span);
+  TEST_ASSERT_EQUAL_MESSAGE(readsBefore, fs.badReads, "no read of the bad range");
+  TEST_ASSERT_EQUAL_MESSAGE(servedOnBad - 1, rowsOnDay(c, second, kDay0 + 1), "the rows before the span, after the cursor");
+  TEST_ASSERT_FALSE(span.empty());
+  span.clear();
+  (void)pageAll(s, cursor, 1000, true, nullptr, &span);
+  TEST_ASSERT_EQUAL_MESSAGE(readsBefore, fs.badReads, "no read of the bad range from a cursor inside it");
+  TEST_ASSERT_EQUAL(1, (int)s.badSpanCount());
+}
+
+// Round 3 (review z73-scan:2 and z73-text-and-seams:0): two bad spans with readable rows between them. Every page
+// names at most one; the page ends at the second, and the next page names it: no span is left unnamed, and every
+// readable row comes back once.
+static void test_e2z73_r3_two_bad_spans_are_both_named_and_every_readable_row_comes_back() {
+  const Corpus c = Corpus::make(5, 10, 600);
+  FakeFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(40, 0);
+  const std::string b1 = s.dayFile(kDay0 + 1), b2 = s.dayFile(kDay0 + 2);
+  fs.badFrom[b1] = fs.size(b1) / 2;
+  fs.badFrom[b2] = fs.size(b2) / 2;
+  std::vector<std::string> spans, got;
+  // From a row early on the first bad day: one cold query reaches both day-streams (two files a query).
+  std::string cursor = lastIdOnDay(c, kDay0 + 1, 19);   // the day's first conversation row
+  const std::vector<std::string> want = c.expectAfter(cursor);
+  for (int p = 0; p < 400; p++) {
+    EpiQueryInfo info;
+    const auto rows = s.query(chatAfter(cursor, 1000, true), &info);
+    for (const auto& m : rows) got.push_back(m.id);
+    if (!info.unreadable.empty()) spans.push_back(info.unreadable);
+    if (!info.newerExists) break;
+    cursor = info.nextAfter;
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)spans.size(), "both spans named");
+  TEST_ASSERT_TRUE(spans[0].find(std::to_string(kDay0 + 1)) == 0);
+  TEST_ASSERT_TRUE(spans[1].find(std::to_string(kDay0 + 2)) == 0);
+  std::vector<std::string> uniq = got;
+  std::sort(uniq.begin(), uniq.end());
+  TEST_ASSERT_TRUE_MESSAGE(std::unique(uniq.begin(), uniq.end()) == uniq.end(), "no row twice");
+  TEST_ASSERT_TRUE(rowsOnDay(c, got, kDay0 + 1) > 0 && rowsOnDay(c, got, kDay0 + 2) > 0);
+  for (const auto& id : want)
+    if (std::find(got.begin(), got.end(), id) == got.end()) {
+      bool onSpan = false;
+      for (const auto& m : c.all)
+        if (m.id == id) onSpan = m.tsHours / 24 == kDay0 + 1 || m.tsHours / 24 == kDay0 + 2;
+      TEST_ASSERT_TRUE_MESSAGE(onSpan, ("a readable row lost: " + id).c_str());
+    }
+}
+
+// Round 3 (review z73-text-and-seams:1): a day bad from byte 0 that lies wholly before the cursor is not named again
+// after it, and is not probed on the card again.
+static void test_e2z73_r3_a_span_before_the_cursor_is_not_named_after_it() {
+  const Corpus c = Corpus::make(5, 10, 600);
+  FakeFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(40, 0);
+  const std::string bad = s.dayFile(kDay0 + 2);   // the day search's first probe
+  fs.badFrom[bad] = 0;
+  std::string span;
+  (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_FALSE(span.empty());
+  const int reads = fs.badReads;
+  span.clear();
+  const std::string cursor = lastIdOnDay(c, kDay0 + 3, 5);   // a row in a later day
+  const auto got = pageAll(s, cursor, 1000, true, nullptr, &span);
+  TEST_ASSERT_TRUE_MESSAGE(span.empty(), ("named after the cursor: " + span).c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(reads, fs.badReads, "the bad day was not probed again");
+  assertSame(c.expectAfter(cursor), got);
+}
+
 // The photo-record overlay applies to after-reads like any other read.
 static void test_the_overlay_patches_after_reads() {
   const Corpus c = Corpus::make(1, 6);
@@ -519,6 +689,10 @@ int main(int, char**) {
   RUN_TEST(test_a_no_clock_stream_does_not_move_the_cold_start);
   RUN_TEST(test_an_unreadable_span_is_reported);
   RUN_TEST(test_a_failed_span_is_read_once_a_boot_and_named_each_time);
+  RUN_TEST(test_e2z73_r3_a_failure_of_the_whole_card_is_not_remembered_and_a_reopen_forgets);
+  RUN_TEST(test_e2z73_r3_a_walk_from_a_cursor_inside_the_bad_day_never_reads_the_span);
+  RUN_TEST(test_e2z73_r3_two_bad_spans_are_both_named_and_every_readable_row_comes_back);
+  RUN_TEST(test_e2z73_r3_a_span_before_the_cursor_is_not_named_after_it);
   RUN_TEST(test_the_overlay_patches_after_reads);
   RUN_TEST(test_text_filter_keeps_the_order);
   return UNITY_END();

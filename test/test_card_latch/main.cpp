@@ -368,6 +368,24 @@ static void test_dead_card_cost_per_minute() {
   for (size_t i = 5; i < at.size(); i++) TEST_ASSERT_TRUE(at[i] - at[i - 1] >= 60000);
 }
 
+// Lane E2-Z73 round 3: a card that is really gone still closes the latch (three failures), its epoch does not move
+// while probes fail, and it moves once when a probe answers (the store then forgets its bad spans).
+static void test_e2z73_r3_a_gone_card_still_closes_and_the_epoch_moves_only_on_a_reopen() {
+  nimbus::card::CardLatch l;
+  l.note(true, 5, 0);   // the card answered once
+  for (uint32_t t = 1; t <= 3; ++t) l.note(false, 5, t * 100);
+  TEST_ASSERT_FALSE(l.usable());
+  TEST_ASSERT_EQUAL(0u, l.epoch());
+  TEST_ASSERT_TRUE(l.beginProbe(10000));
+  l.endProbe(false, 10001);   // still gone
+  TEST_ASSERT_FALSE(l.usable());
+  TEST_ASSERT_EQUAL(0u, l.epoch());
+  TEST_ASSERT_TRUE(l.beginProbe(30000));
+  l.endProbe(true, 30001);    // it answers
+  TEST_ASSERT_TRUE(l.usable());
+  TEST_ASSERT_EQUAL(1u, l.epoch());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_closes_after_three_failures_then_refuses_without_the_bus);
@@ -386,5 +404,6 @@ int main(int, char**) {
   RUN_TEST(test_reinserted_card_back_within_seconds_and_schedule_restarts);
   RUN_TEST(test_rescan_probes_at_once);
   RUN_TEST(test_dead_card_cost_per_minute);
+  RUN_TEST(test_e2z73_r3_a_gone_card_still_closes_and_the_epoch_moves_only_on_a_reopen);
   return UNITY_END();
 }
