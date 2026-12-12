@@ -43,6 +43,7 @@
 #include "daemon_http.h"
 #include "docs_pack_e2.h"   // lane E2-Z9: engine 2's docs pack on an engine-2 instance
 #include "engine2_host.h"
+#include "hosted_connectors.h"   // lane E2-C2
 #include "engine2_route.h"   // lane E2-P-HOST2: what engine 2 takes, the commands, the reports
 #include "engine_thread.h"
 #include "http_control.h"
@@ -289,6 +290,19 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
     rig.notePlainRefusal(slot, status, body);
   };
   o.headWorked = [&rig](const std::string& slot) { rig.notePlainWorked(slot); };
+  // Lane E2-C2: the connector line from the last finished sweep and the working cards, the two tools over the
+  // instance's own client and registry (engine thread: the turn runs there), and the owner's switch.
+  o.connectorFacts = [&rig] { return rig.connectorFacts(); };
+  o.connectorShare = [&rig](const std::string& p) { return rig.connectorShare(p); };
+  o.connectorToolDeps = [&rig] {
+    nimbusd::HostedConnectorParts p;
+    p.http = rig.httpTransport();
+    p.key = [&rig] { return rig.engineKey("mistral"); };
+    p.snapshot = [&rig](nimbus::orch::ConnectorRegistry& out) { return rig.connectorSnapshot(out); };
+    p.update = [&rig](const std::function<void(nimbus::orch::ConnectorRegistry&)>& fn) { rig.connectorUpdate(fn); };
+    p.requestSweep = [&rig] { (void)rig.startDiscovery(); };
+    return nimbusd::hostedConnectorDeps(p);
+  };
   bindEngine2Z9(rig, o);
 }
 

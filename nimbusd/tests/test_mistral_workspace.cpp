@@ -111,16 +111,18 @@ static void testProbeFlipsAndKeeps(ndtest::Ctx& c) {
 
   c.ok(rig.refreshMistralWorkspace(), "a 200 listing lands an answer");
   const auto seen = tx.seen();
-  c.eqi((long)seen.size(), 1 + 4 * 3, "one list page, then three credentials scopes for each of 4 connectors");
-  if (!seen.empty()) {
-    const auto& r = seen[0];
+  // Lane E2-C2: the key's organization and workspace (GET /v1/whoami) come first, one request like the rest.
+  c.eqi((long)seen.size(), 1 + 1 + 4 * 3, "whoami, one list page, then three credentials scopes for each of 4 connectors");
+  c.ok(!seen.empty() && seen[0].path == "/v1/whoami", "the sweep asks whose key it is first");
+  if (seen.size() > 2) {
+    const auto& r = seen[1];
     c.eq(r.method, "GET", "the sweep's requests are GETs");
     c.ok(has(r.path, "/v1/connectors?page_size=4"), "the list is read in small pages");
     bool bearer = false;
     for (const auto& h : r.headers)
       if (h.first == "Authorization" && h.second == "Bearer mk_TEST_KEY_1") bearer = true;
     c.ok(bearer, "the sweep carries the configured Mistral key as the bearer");
-    c.ok(has(seen[1].path, "/v1/connectors/notion/user/credentials"), "then the first connector's user accounts");
+    c.ok(has(seen[2].path, "/v1/connectors/notion/user/credentials"), "then the first connector's user accounts");
   }
   c.eqi(tx.count("/tools"), 0, "no tools request in the sweep");
   c.eqi(authOf(rig, "gcal"), 1, "listed (no account yet) => gcal USABLE");
@@ -509,7 +511,7 @@ static void testSweepIsSpaced(ndtest::Ctx& c) {
   WebApi api2(&rig2, &eng2, &replies);
   api2.handle("POST", "/api/connectors/check", "", r);
   std::this_thread::sleep_for(std::chrono::milliseconds(600));
-  c.eqi((long)down.count("/v1/connectors"), 1, "a failed request is not retried at once");
+  c.eqi((long)down.count("/v1/"), 1, "a failed request is not retried at once");
   c.ok(!has(rig2.discoveredJson(), "\"stopped\":\"no answer\""), "so one blip does not stop the sweep");
   eng2.stop();
   clearEnv();

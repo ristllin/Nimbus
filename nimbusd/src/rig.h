@@ -73,6 +73,7 @@
 #include "nimbus/orch/wire_limits.h"     // foldDigestCap
 #include "posix_files.h"
 #include "posix_fs.h"
+#include "nimbus/harness/plain/connectors.h"   // lane E2-C2: the line, the tools, the extras
 #include "nimbus/orch/connector_discovery.h"   // lane E2-C1: the discovery job and registry
 #include "posix_platform.h"
 #include "provider_verify.h"
@@ -1058,6 +1059,7 @@ class NimbusdRig {
     if (!key.empty()) {
       connReg_.keyTag = nimbus::orch::mistralKeyTag(key);
       job_.start();
+      extras_.sweepStarted();   // lane E2-C2: the key's organization and workspace first
       publishRegistry();
     }
     sweeping_.store(job_.running());
@@ -1071,6 +1073,7 @@ class NimbusdRig {
     loadRegistryOnce();
     const std::string key = cfg_.providerKey("mistral");
     std::string path;
+    if (!key.empty() && extrasStep(key)) return job_.running() || extras_.pending();   // lane E2-C2
     if (key.empty() || !job_.next(path)) {
       chainLive_ = false;
       sweeping_.store(false);
@@ -1103,7 +1106,7 @@ class NimbusdRig {
     std::fprintf(stderr, "[nimbusd] connectors: discovery GET %s HTTP %d (%zu bytes)%s\n", path.c_str(),
                  sent ? resp.status : 0, resp.body.size(),
                  step == decltype(step)::Stopped ? (" - stopped: " + connReg_.stopped).c_str() : "");
-    const bool more = job_.running();
+    const bool more = job_.running() || extras_.pending();
     if (!more) chainLive_ = false;
     sweeping_.store(more);
     // The next pass waits, as the device's does: a moment after an answer, a minute after a
@@ -1132,6 +1135,56 @@ class NimbusdRig {
   WorkspaceProbe workspaceProbe() const {
     std::lock_guard<std::mutex> lk(wsMu_);
     return wsProbe_;
+  }
+  // ---- lane E2-C2: the connector line, the two tools and the page (device parity: connector_discovery_dev.h) ----
+  // Engine thread only (turns and discovery both run there): a copy of the registry when it is the key's now.
+  bool connectorSnapshot(nimbus::orch::ConnectorRegistry& out) {
+    loadRegistryOnce();
+    const std::string key = cfg_.providerKey("mistral");
+    if (key.empty() || connReg_.keyTag != nimbus::orch::mistralKeyTag(key)) return false;
+    out = connReg_;
+    return true;
+  }
+  void connectorUpdate(const std::function<void(nimbus::orch::ConnectorRegistry&)>& fn) {
+    loadRegistryOnce();
+    fn(connReg_);
+    persistRegistry();
+    publishRegistry();
+  }
+  agent::plain::ConnectorFacts connectorFacts() {
+    loadRegistryOnce();
+    const std::string key = cfg_.providerKey("mistral");
+    const std::string tag = key.empty() ? std::string() : nimbus::orch::mistralKeyTag(key);
+    const auto cards = agent::plain::workingCards(connectorsView(), [this](const std::string& p) {
+      return p == "any" || (!p.empty() && !cfg_.providerKey(p).empty());
+    });
+    const nimbus::orch::ConnectorRegistry* fin = connFinished_.refreshed || !connFinished_.keyTag.empty() ? &connFinished_ : nullptr;
+    return agent::plain::connectorFacts(fin, agent::plain::foundState(connReg_, fin, tag), cards);
+  }
+  bool connectorShare(const std::string& provider) {
+    return provider == agent::plain::kConnectorProvider && connReg_.shareOtherHeads;
+  }
+  void setConnectorShare(bool on) {   // engine thread (the web layer posts it)
+    const std::string key = cfg_.providerKey("mistral");
+    if (key.empty()) return;
+    connectorUpdate([on](nimbus::orch::ConnectorRegistry& r) { r.shareOtherHeads = on; });
+  }
+  bool requestConnectorCheck(const std::string& connector, const std::string& cred) {   // engine thread
+    loadRegistryOnce();
+    if (!extras_.askCheck(connReg_, connector, cred)) return false;
+    if (!chainLive_) {
+      chainLive_ = true;
+      (void)discoveryStep();
+    }
+    return true;
+  }
+  agent::HttpTransport* httpTransport() const { return http_; }   // lane E2-C2: the connector tools' client
+  // The Mistral key's organization and workspace names (any thread).
+  bool mistralKeyNames(std::string& org, std::string& ws) const {
+    std::lock_guard<std::mutex> lk(wsMu_);
+    org = regOrg_;
+    ws = regWs_;
+    return !org.empty() || !ws.empty();
   }
   bool workspaceProbed() const {
     std::lock_guard<std::mutex> lk(wsMu_);
@@ -1367,11 +1420,15 @@ class NimbusdRig {
     if (host == "mistral") {
       job_.abandon();   // lane E2-C1: the discovered connectors were the old key's too
       connReg_ = nimbus::orch::ConnectorRegistry();
+      connFinished_ = nimbus::orch::ConnectorRegistry();   // lane E2-C2: the line, the switch and the names go too
+      extras_ = agent::plain::DiscoveryExtras();
       regLoaded_ = true;
       std::remove(registryPath().c_str());
       std::lock_guard<std::mutex> lk(wsMu_);
       ws_ = nimbus::orch::MistralWorkspace();
       regView_.clear();
+      regOrg_.clear();   // lane E2-C2
+      regWs_.clear();
     }
     applyEmbedPick();             // memory follows the keys this instance now holds
     buildEngine();                // re-register heads for the new key set
@@ -3992,6 +4049,43 @@ class NimbusdRig {
   uint32_t nextDiscoveryMs_ = 0;        // when discoveryTick may send the next pass
   std::atomic<bool> sweeping_{false};   // the job wants more requests
   std::string regView_;
+  // Lane E2-C2 (engine thread): the sweep's extra requests, the last finished sweep's registry (the line's only
+  // source), and the key's organization and workspace names for the web layer (under wsMu_).
+  agent::plain::DiscoveryExtras extras_;
+  nimbus::orch::ConnectorRegistry connFinished_;
+  std::string regOrg_, regWs_;
+  // One extra request (whoami, a check's tools read or its call), as the device's step: true when one was sent.
+  bool extrasStep(const std::string& key) {
+    agent::plain::DiscoveryExtras::Request q;
+    if (!extras_.next(connReg_, q)) return false;
+    agent::HttpRequest req;
+    req.method = q.method;
+    req.host = "api.mistral.ai";
+    req.path = q.path;
+    req.body = q.body;
+    req.timeoutMs = 25000;
+    req.headers.push_back({"Authorization", "Bearer " + key});
+    req.headers.push_back({"Accept", "application/json"});
+    if (!q.body.empty()) req.headers.push_back({"Content-Type", "application/json"});
+    agent::HttpResponse resp;
+    std::string err;
+    const bool sent = http_->exec(req, resp, err);
+    if (connReg_.phase == nimbus::orch::SweepPhase::List) {   // a sweep starting: its list has not landed yet
+      std::lock_guard<std::mutex> lk(wsMu_);
+      wsProbe_.noted = false;
+    }
+    extras_.begin();
+    if (sent) extras_.feed(resp.body.data(), resp.body.size());
+    extras_.finish(sent ? resp.status : 0, sent, connReg_);
+    persistRegistry();
+    publishRegistry();
+    std::fprintf(stderr, "[nimbusd] connectors: discovery %s -> HTTP %d\n", q.method.c_str(), sent ? resp.status : 0);
+    const bool more = job_.running() || extras_.pending();
+    if (!more) chainLive_ = false;
+    sweeping_.store(more);
+    nextDiscoveryMs_ = steadyMs() + opt_.discoveryGapMs;
+    return true;
+  }
   std::string registryPath() const { return opt_.dataDir + "/conn_reg.json"; }
   void loadRegistryOnce() {
     if (regLoaded_) return;
@@ -4009,6 +4103,12 @@ class NimbusdRig {
   void persistRegistry() { (void)fsutil::writeFileAtomic(registryPath(), nimbus::orch::registryJson(connReg_, true)); }
   void publishRegistry() {
     std::string j = nimbus::orch::registryJson(connReg_, false);
+    if (connReg_.phase == nimbus::orch::SweepPhase::Idle) connFinished_ = connReg_;   // lane E2-C2: the line's source
+    {
+      std::lock_guard<std::mutex> lk(wsMu_);
+      regOrg_ = connReg_.orgName;
+      regWs_ = connReg_.workspaceName;
+    }
     nimbus::orch::MistralWorkspace ws;
     // Once a list has landed (an empty one is an answer too), never mid-list.
     const bool tick = connReg_.phase != nimbus::orch::SweepPhase::List && (connReg_.refreshed || !connReg_.connectors.empty());

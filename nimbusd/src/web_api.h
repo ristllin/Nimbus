@@ -713,6 +713,7 @@ class WebApi {
       return true;
     }
     if (base == "/api/connectors/catalog" || base == "/api/connectors/check") return connectorsSubroute(get, base, out);
+    if (base == "/api/connectors/share" || base == "/api/connectors/account") return connectorsOwnerRoute(get, base, body, out);
     if (base != "/api/connectors") return false;
     if (get) {
       JsonDocument outDoc;
@@ -1084,6 +1085,11 @@ class WebApi {
       // Lane E2-Z74 (device parity): the key's last four characters and, when the provider
       // said so this run, whose it is. The key itself never leaves.
       nimbus::orch::keyowner::keyFacts(o, slot.slug, rig_->engineKey(slug));
+      std::string org, ws;   // lane E2-C2 section D: Mistral names them only on its own endpoint (the sweep reads it)
+      if (slug == "mistral" && !rig_->engineKey(slug).empty() && rig_->mistralKeyNames(org, ws)) {
+        if (!org.empty()) o["keyOrg"] = org;
+        if (!ws.empty()) o["keyWs"] = ws;
+      }
       if (slot.recommended) o["recommended"] = true;
       // The real verdict (CUM-545): the provider's model-list read on start, on a
       // key save and on POST /api/verify, or a turn that answered on this head.
@@ -1275,6 +1281,30 @@ class WebApi {
     out = okJson(R"({"ok":true,"queued":true})");
     return true;
   }
+  // Lane E2-C2 (device parity, webui.cpp): the owner's switch (on=1|0) and the Check of one found account
+  // (connector, cred), both run on the engine thread where the registry lives.
+  bool connectorsOwnerRoute(bool get, const std::string& base, const std::string& body, ApiResp& out) {
+    if (get) return false;
+    NimbusdRig* rig = rig_;
+    if (base == "/api/connectors/share") {
+      if (rig->engineKey("mistral").empty()) {
+        out = ApiResp{409, "application/json", R"({"error":"no_key","message":"Add your Mistral key first."})"};
+        return true;
+      }
+      const bool on = formValue(body, "on") == "1";
+      eng_->postWork([rig, on] { rig->setConnectorShare(on); });
+      out = okJson(on ? R"({"ok":true,"share":true})" : R"({"ok":true,"share":false})");
+      return true;
+    }
+    const std::string conn = formValue(body, "connector"), cred = formValue(body, "cred");
+    if (conn.empty() || cred.empty()) {
+      out = ApiResp{404, "application/json", R"({"error":"no_account","message":"That account is not in the list. Refresh and try again."})"};
+      return true;
+    }
+    eng_->postWork([rig, conn, cred] { (void)rig->requestConnectorCheck(conn, cred); });
+    out = okJson(R"({"ok":true,"queued":true})");
+    return true;
+  }
   // Lane E2-C1: GET /api/connectors marks the hand-entered cards and adds what the Mistral key
   // was found to reach, and whether a sweep runs.
   void addDiscovered(JsonDocument& outDoc) {
@@ -1282,6 +1312,7 @@ class WebApi {
     if (rig_->engineNumber() != 2) return;   // engine 1: the page hides the section, as on the device
     for (JsonObject c : outDoc["configured"].as<JsonArray>()) c["byHand"] = true;
     outDoc["discovered"]["mistral"] = serialized(rig_->discoveredJson());
+    outDoc["headNow"] = rig_->hostBadge();   // lane E2-C2: the head a turn runs on now (the switch's line)
   }
 
   // Queue ONE background discovery sweep (coalesced: none while one is queued), one request a

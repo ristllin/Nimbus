@@ -31,6 +31,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <p class=hint id=conndiscst></p>
 <div id=conndisc></div>
 <div class=row><button type=button id=connRefresh onclick="connRefresh()">Refresh</button></div>
+<div id=connshare></div>
 <p class=hint id=connstore></p>
 <p class=hint>OpenAI, Anthropic and Z.ai keys do not tell which connectors they reach: set those up by hand below.</p>
 </div>

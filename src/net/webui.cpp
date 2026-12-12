@@ -3151,6 +3151,9 @@ void beginWeb(const WebConfig& wc) {
       host = pri.substring(0, e);
     }
     out["host"] = host;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    out["headNow"] = agent::store::resolvedOrchHost();   // lane E2-C2: the head a turn runs on now (the switch's line)
+#endif
     // Lane CONN: a head model that refuses Mistral's built-in connectors
     // (mistral-large-4-0) can never run them on its own turns, so the page must
     // badge every Mistral connector "via sessions", never "live on your turns".

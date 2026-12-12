@@ -24,6 +24,13 @@ struct FakeMistralRoutes : agent::HttpTransport {
     out.status = 200;
     if (p.find("/v1/models") == 0) {
       out.body = models;
+    } else if (p == "/v1/whoami") {   // lane E2-C2: the sweep's first request (made-up names)
+      if (listStatus == 0) {
+        err = "scripted transport error";
+        out.status = 0;
+        return false;
+      }
+      out.body = R"({"organization":{"id":"o1","name":"Made-up Org"},"workspace":{"id":"w1","name":"Made-up Space"}})";
     } else if (p.find("/v1/connectors?") == 0) {
       if (listStatus == 0) {
         err = "scripted transport error";

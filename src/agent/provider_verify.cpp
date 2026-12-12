@@ -823,15 +823,21 @@ static void syncCumuloFallbacks(const char* host, const String& key) {
 // Lane E2-C1: the hooks over one WiFiClientSecure for one discovery request (a GET on
 // api.mistral.ai): connect and send it, bulk reads (not byte-by-byte), RST-close on every path.
 // The body never lands whole anywhere: `sink` hands each read to the streaming parse.
-static FetchIo discoveryIo(WiFiClientSecure& client, const String& key, const std::string& path) {
+static FetchIo discoveryIo(WiFiClientSecure& client, const String& key, const std::string& method,
+                           const std::string& path, const std::string& body) {
   FetchIo io;
   io.turnInFlight = [] { return orchestrator::turnInFlight(); };
-  io.connect = [&client, &key, &path]() {
+  io.connect = [&client, &key, &method, &path, &body]() {
     if (!connectHost(client, MISTRAL_HOST, 443)) return false;
-    client.print(String("GET ") + path.c_str() + " HTTP/1.0\r\nHost: " + MISTRAL_HOST +
-                 "\r\nAuthorization: Bearer " + key +
-                 "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Nimbus\r\n"
-                 "Connection: close\r\n\r\n");
+    // Lane E2-C2: the page's check is a POST with a small JSON body; the sweep and whoami are GETs.
+    String head = String(method.c_str()) + " " + path.c_str() + " HTTP/1.0\r\nHost: " + MISTRAL_HOST +
+                  "\r\nAuthorization: Bearer " + key +
+                  "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Nimbus\r\n"
+                  "Connection: close\r\n";
+    if (!body.empty())
+      head += String("Content-Type: application/json\r\nContent-Length: ") + String((unsigned)body.size()) + "\r\n";
+    client.print(head + "\r\n");
+    if (!body.empty()) client.write((const uint8_t*)body.data(), body.size());
     return true;
   };
   io.read = [&client](char* dst, size_t want) -> int {
@@ -849,8 +855,8 @@ static FetchIo discoveryIo(WiFiClientSecure& client, const String& key, const st
 // slot. It yields to a turn that starts mid-answer (the same request is asked again later, no
 // try spent). `ran` is set once a request was sent.
 static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
-  std::string path;
-  if (!discovery::nextPath(path)) return SyncOutcome::Landed;
+  std::string method, path, body;
+  if (!discovery::nextRequest(method, path, body)) return SyncOutcome::Landed;   // lane E2-C2: extras first
   const uint32_t keyGen = agent::connectors::mistralProbeGeneration();
   const size_t kChunk = 2048;   // one read at a time, in PSRAM
   char* buf = (char*)heap_caps_malloc(kChunk, MALLOC_CAP_SPIRAM);
@@ -859,7 +865,7 @@ static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
   tlsSetup(client);
   client.setHandshakeTimeout(12);
   client.setConnectionTimeout(15000);
-  FetchIo io = discoveryIo(client, key, path);
+  FetchIo io = discoveryIo(client, key, method, path, body);
   nimbus::orch::HttpAnswer answer([](const char* p, size_t n) { discovery::feed(p, n); });
   io.sink = [&answer](const char* p, size_t n) { answer.feed(p, n); };
   io.sinkMax = 512 * 1024;   // one answer's bytes, as the model-list read is bounded (a page of 4 is ~200 KB)
@@ -870,7 +876,9 @@ static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
   free(buf);
   const int status = fr == FetchResult::TurnStarted ? nimbus::orch::kYielded : answer.status();
   (void)discovery::finishAnswer(status, fr == FetchResult::Ok, keyGen);
-  alogf("discovery: GET %s -> %d (%u bytes%s)", path.c_str(), status, (unsigned)bytes,
+  // Lane E2-C2: a check's path names an account's credential: the method and the status only for those.
+  const bool check = method != "GET";
+  alogf("discovery: %s %s -> %d (%u bytes%s)", method.c_str(), check ? "(a check)" : path.c_str(), status, (unsigned)bytes,
         fr == FetchResult::TurnStarted ? ", stopped for a turn" : fr == FetchResult::Deadline ? ", timed out" : "");
   if (fr == FetchResult::TurnStarted) return SyncOutcome::TurnStarted;
   return discovery::answerTaken() ? SyncOutcome::Landed : SyncOutcome::NoAnswer;   // paced by the job's step

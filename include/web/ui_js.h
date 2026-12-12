@@ -3788,10 +3788,39 @@ function connDiscStatus(x,keyed,ck){
   return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleString():'before the clock was set')+'.'+(x.cut?' There were more connectors or accounts than '+(HOSTED?'this Virtual Nimbus':'the device')+' keeps, so some are not shown.':'');
 }
 function connB(t,c){return '<span class="badge '+(c||'ext')+'">'+connEsc(t)+'</span>';}
-function connAcct(a){
+// Lane E2-C2: the Check button (one read-only tool that needs no input; never by itself), what a tool error asks
+// for, each connector's tools with the ones that change data marked, and the owner's switch for answers going to
+// a model on another provider.
+var CONN_CK={};
+function connCanCheck(c){const m=c.marks||[];return !m.length||m.some(t=>t.ro&&t.noArgs);}
+function connAcct(a,c){
+  const k=c.name+'/'+a.cred,busy=CONN_CK[k]&&Date.now()-CONN_CK[k]<20000;
   return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>'+(a.handle?'<span class=hint>'+connEsc(a.handle)+'</span>':'')
-    +connB(a.scope)+(a.default?connB('default'):'')+connB(a.state,a.state==='answers'?' ':'un')+'</div>'
-    +(a.state==='tool error'&&a.note?'<div class=hint style="margin-left:12px">'+connEsc(a.note)+'</div>':'');
+    +connB(a.scope)+(a.default?connB('default'):'')+connB(busy?'checking':a.state,a.state==='answers'&&!busy?' ':'un')
+    +(connCanCheck(c)?'<button type=button class=small data-c="'+connEsc(c.name)+'" data-a="'+connEsc(a.cred)+'" onclick="connCheck(this)"'+(busy?' disabled':'')+'>Check</button>':'')+'</div>'
+    +(a.state==='tool error'?'<div class=hint style="margin-left:12px">'+(a.note?connEsc(a.note)+' ':'')+'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.</div>':'');
+}
+function connTools(c){const m=c.marks||[];
+  if(!m.length)return '';
+  const dev=HOSTED?'this Virtual Nimbus':'the device';
+  return '<div class=hint style="margin:2px 0 2px 12px">Tools: '+m.map(t=>connEsc(t.name)+(t.ro?'':' (changes data, not used by '+dev+' yet)')).join(', ')+(c.marksCut?', and more not shown':'')+'.'
+    +(connCanCheck(c)?'':' None of its read-only tools works without input, so its accounts cannot be checked here.')+'</div>';
+}
+function connShareBox(x,keyed,d){
+  const el=$('connshare');if(!el)return;
+  if(!keyed.mistral||!x){el.innerHTML='';return;}
+  const now=d.headNow||'',lbl=PROVLBL[now]||now||'not set';
+  el.innerHTML='<label class=row style="gap:8px;align-items:flex-start"><input type=checkbox id=connShareBox'+(x.share?' checked':'')+' onchange="connShare(this.checked)"><span>Let answers from Mistral connectors go to the assistant\'s model when it runs on another provider</span></label>'
+    +'<p class=hint>The assistant\'s model runs on '+connEsc(lbl)+' now. '+(now==='mistral'?'Mistral connectors need no switch while it does.':(x.share?'Answers from Mistral connectors go to it.':'It cannot read through Mistral connectors while this is off.'))+'</p>';
+}
+function connShare(on){
+  fetch('/api/connectors/share',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({on:on?'1':'0'}).toString()})
+    .then(r=>{if(!r.ok)throw 0;toast(on?'Switch turned on':'Switch turned off');setTimeout(loadConnectors,1500);}).catch(failToast);
+}
+function connCheck(b){
+  const c=b.dataset.c,a=b.dataset.a;
+  fetch('/api/connectors/account',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({connector:c,cred:a}).toString()})
+    .then(r=>{if(!r.ok)throw 0;CONN_CK[c+'/'+a]=Date.now();toast('Checking account');b.disabled=true;window._connPolls=0;setTimeout(loadConnectors,3000);}).catch(failToast);
 }
 function connDisc(d){
   const el=$('conndisc'),sec=$('conndiscsec');if(!el)return;
@@ -3800,10 +3829,11 @@ function connDisc(d){
   const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{},ck=!!d.wsChecking,cs=(x&&x.connectors)||[],hand={};
   $('connstore').textContent='A connector\'s results become part of the conversation: they are stored with it '+(HOSTED?'on this Virtual Nimbus':'on the SD card, or in the device\'s own storage without one')+', and leave with /clear. They are not written to the '+(HOSTED?'log.':'device log.');
   $('conndiscst').textContent=connDiscStatus(x,keyed,ck);
+  connShareBox(x,keyed,d);   // lane E2-C2
   $('connRefresh').disabled=!keyed.mistral||ck;
   const off=cs.filter(c=>!c.accounts.length).map(c=>connEsc(c.title||c.name));
   el.innerHTML=cs.filter(c=>c.accounts.length).map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap"><b>'+connEsc(c.title||c.name)+'</b>'+connB('mistral')+'<span class=hint>'
-    +(c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+c.accounts.map(connAcct).join('')+'</div>').join('')
+    +(c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join('')+'</div>').join('')
     +(off.length?'<p class=hint>Also offered, no account connected: '+off.join(', ')+'.</p>':'');
   (d.configured||[]).forEach(c=>{if(c.type!=='code_interpreter'&&c.name!=='code_interpreter')hand[c.prov]=(hand[c.prov]||0)+1;});
   CONN_SUM={hand:hand,m:x&&x.total?connN(x.connected,'connector')+', '+connN(x.accounts,'account')+(ck?' (checking)':''):''};
