@@ -202,3 +202,30 @@ def leg_alarm(seconds: float, what: str) -> Iterator[None]:
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, old)
+
+
+# Lane E2-Z77: TXDROP <chat> (test images): one chat's stored engine-2 conversations erased on the card and the flash
+# tier; the engine's RAM still describes them, so the board is restarted after.
+TXDROP_RE = re.compile(
+    r"TXDROP (?P<chat>\S+) card folders=(?P<cfold>\d+) files=(?P<cfiles>\d+) bytes=(?P<cbytes>\d+) failed=(?P<cfail>\d+)"
+    r" flash folders=(?P<ffold>\d+) files=(?P<ffiles>\d+) bytes=(?P<fbytes>\d+) failed=(?P<ffail>\d+) restart needed"
+)
+
+
+def parse_txdrop(line: str) -> dict:
+    """The TXDROP answer as numbers; raises ValueError on a refusal ("TXDROP ERR ...") or an unknown shape."""
+    m = TXDROP_RE.search(line or "")
+    if not m:
+        raise ValueError(f"TXDROP did not run: {line!r}")
+    d = {k: (v if k == "chat" else int(v)) for k, v in m.groupdict().items()}
+    d["failed"] = d["cfail"] + d["ffail"]
+    return d
+
+
+def drop_chat(device, chat: str, timeout: float = 120.0) -> dict:
+    """Erase `chat`'s stored conversations (TXDROP), then restart the board so its RAM forgets them."""
+    line = device.cmd(f"TXDROP {chat}", "TXDROP ", timeout=timeout)
+    got = parse_txdrop(line)
+    device.reset()
+    device.wait_console_ready()
+    return got

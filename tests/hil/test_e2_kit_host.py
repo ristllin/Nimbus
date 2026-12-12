@@ -257,3 +257,16 @@ def test_a_summary_request_is_not_the_turns_request():
     )
     assert m.is_summary_request(summary.json) and not m.is_summary_request(turn.json)
     assert m.turn_requests([summary, turn]) == [turn]
+
+
+def test_txdrop_answer_is_read_as_numbers_and_a_refusal_raises():
+    """Lane E2-Z77: the TXDROP line as the console prints it; a refusal is never read as a drop."""
+    import e2_kit
+
+    d = e2_kit.parse_txdrop(
+        "TXDROP web card folders=3 files=12 bytes=81920 failed=0 flash folders=0 files=0 bytes=0 failed=1 restart needed"
+    )
+    assert (d["chat"], d["cfold"], d["cfiles"], d["cbytes"], d["failed"]) == ("web", 3, 12, 81920, 1)
+    for bad in ("TXDROP ERR a turn is running", "TXDROP ERR bad chat key", ""):
+        with pytest.raises(ValueError):
+            e2_kit.parse_txdrop(bad)
