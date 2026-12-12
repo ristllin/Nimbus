@@ -108,9 +108,19 @@ def _await_wait_line(device, timeout: float, seen: list) -> tuple[str, int]:
     pytest.fail(f"tg_poll never took the inject within {timeout} s (no 'waited' line); tail: {seen[-15:]}")
 
 
+def _await_turn_end(device, timeout: float, seen: list) -> None:
+    """Lane E2-Z67d: with a keyed head each probe runs a real turn (6.5 s measured on the classic), and turns run
+    one at a time by design (AGENTS.md section 4), so the next probe's delay counts from that turn's end: the
+    next inject then measures the long-poll, not the turn before it (inject 1 waited 2,122 ms for turn 0's end)."""
+    deadline = time.time() + timeout
+    while (line := _next_line(device, deadline, seen)) is not None:
+        if "e2: turn chat=voice" in line:
+            return
+
+
 @pytest.mark.hil
 @pytest.mark.net
-def test_voice_inject_never_waits_on_the_long_poll(token_device):
+def test_voice_inject_never_waits_on_the_long_poll(token_device, engine):
     device = token_device
     seen: list = []  # every serial line this test read, for the 409 / cut-short checks
     waits = []
@@ -123,6 +133,8 @@ def test_voice_inject_never_waits_on_the_long_poll(token_device):
         assert ms < LOCAL_TURN_MAX_WAIT_MS, (
             f"inject {i} (after {delay} s) waited {ms} ms for tg_poll - the long-poll held it (CUM-462); all waits: {waits}"
         )
+        if engine == "2":
+            _await_turn_end(device, 90.0, seen)
     # The poll after the last cut-short one must come back clean too.
     deadline = time.time() + 10.0
     while _next_line(device, deadline, seen) is not None:
