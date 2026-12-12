@@ -548,11 +548,15 @@ def test_l48_guard_is_fresh_after_a_flash():
         pytest.skip("reads the durable log over HTTP: set NIMBUS_TEST_IP and NIMBUS_TEST_TOKEN")
     hdr, base = {"X-Nimbus-Token": tok}, f"http://{ip}"
     build = requests.get(base + "/api/state", headers=hdr, timeout=8).json()["build"]
-    names = [f["name"] for f in requests.get(base + "/api/errlog?list=1", headers=hdr, timeout=8).json()["files"]]
+    # Lane E2-Z67d: the log routes only try the card lock and answer 503 busy (Retry-After) while it is held.
+    from e2_kit import get_past_busy
+
+    listing = get_past_busy(requests.get, base + "/api/errlog?list=1", headers=hdr, timeout=8)
+    names = [f["name"] for f in listing.json()["files"]]
     text = ""
     for name in log_files_oldest_first(names):
         q = "" if name == "nimbus.log" else f"?file={name}"
-        text += requests.get(base + "/api/errlog" + q, headers=hdr, timeout=30).text
+        text += get_past_busy(requests.get, base + "/api/errlog" + q, headers=hdr, timeout=30).text
     line = first_boot_guard_line(text, build)
     print(f"build {build}: {line}")
     if line is None:
