@@ -1024,45 +1024,21 @@ bool AppendLogEpisodicStore::blockRead(AfterPage& p, const IdxRec& r, long len, 
     if (retry >= 0 && rd.blk.start <= retry && retry < rd.blk.end) forgetBad(r.dayNum);
     return true;
   }
-  // Closing (spans-and-engine1:0): a run of touching failed blocks is one span: its end found by a gallop of
-  // one-row probes and a bisection (about 2 log2 K reads for K failed rows), never K pages of one block each.
+  // Closing (spans-and-engine1:0, ruling 159): a block that will not read gives up the rest of that day's indexed rows
+  // for the epoch: one span, one failing read a day, never a page per failed block.
   const long off = (long)r.offset;
   const long to = std::max(off + len, runEnd(r));
   rememberBad(r.dayNum, off, answered, to);
   return go = indexSpan(p, r, off, to, rd), false;
 }
 
-// Where a run of unreadable rows that starts at `r` ends: the offset of the first row of its day-stream in the index
-// that reads again, else the end of the day's last indexed row. Probes read one row's own bytes.
+// Ruling 159 (the cold walk's rule in the indexed region): the end of `r`'s day-stream's last indexed row as it is
+// now. No probe and no further read of that day this epoch; rows appended after the fault lie past it.
 long AppendLogEpisodicStore::runEnd(const IdxRec& r) const {
-  size_t pos = 0;
-  while (pos < index_.size() && !(index_[pos].dayNum == r.dayNum && index_[pos].offset == r.offset)) ++pos;
-  if (pos == index_.size()) return (long)r.offset + (long)r.len;
-  size_t last = pos;   // the newest row of the day in the index
-  while (last + 1 < index_.size() && index_[last + 1].dayNum == r.dayNum) ++last;
-  const size_t good = firstReadable(pos, last);
-  return good <= last ? (long)index_[good].offset : (long)index_[last].offset + (long)index_[last].len;
-}
-
-// The first index position after `bad` (whose row will not read) up to `last` whose row reads (last + 1: none): a
-// gallop of one-row probes, then a bisection between the last failing and the first reading probe.
-size_t AppendLogEpisodicStore::firstReadable(size_t bad, size_t last) const {
-  const std::string path = dayFile(index_[bad].dayNum);
-  const auto reads = [&](size_t j) { return !readCard(path, (long)index_[j].offset, (long)index_[j].len).empty(); };
-  size_t good = last + 1;
-  for (size_t step = 1; bad + step <= last && good > last; step *= 2) {
-    if (reads(bad + step)) good = bad + step;
-    else bad += step;
-  }
-  if (good > last && bad < last) {
-    if (!reads(last)) return last + 1;
-    good = last;
-  }
-  while (good <= last && good - bad > 1) {
-    const size_t mid = bad + (good - bad) / 2;
-    (reads(mid) ? good : bad) = mid;
-  }
-  return good;
+  long end = (long)r.offset + (long)r.len;
+  for (const IdxRec& x : index_)
+    if (x.dayNum == r.dayNum) end = std::max(end, (long)x.offset + (long)x.len);
+  return end;
 }
 
 // Lane E2-Z75 (z73-span-naming:2): a block of the indexed region that would not read is named like a cold span (one a

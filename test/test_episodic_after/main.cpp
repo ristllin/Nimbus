@@ -788,7 +788,7 @@ std::vector<std::string> pageAllNamed(const EpisodicStore& s, const std::string&
   }
   return out;
 }
-static void test_e2z75_an_indexed_block_that_will_not_read_is_named_once() {
+static void test_e2z75_an_indexed_block_that_will_not_read_names_the_rest_of_that_days_indexed_rows() {
   const Corpus c = Corpus::make(3, 20, 300);
   BlockFs fs;
   {
@@ -810,16 +810,17 @@ static void test_e2z75_an_indexed_block_that_will_not_read_is_named_once() {
   const auto got = pageAllNamed(s, idOf(2), true, span);
   TEST_ASSERT_FALSE_MESSAGE(span.empty(), "the block that would not read is named");
   TEST_ASSERT_TRUE_MESSAGE(span.find(std::to_string(kDay0 + 1) + ":") == 0, span.c_str());
+  // Ruling 159: the span runs to the day's last indexed row (here the end of the day file); one failing read.
   const long to = std::atol(span.c_str() + span.find('-') + 1);
-  TEST_ASSERT_TRUE_MESSAGE(to < fs.size(fs.badPath), ("named to the day's end: " + span).c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(fs.size(fs.badPath) - 1, to, span.c_str());   // the last row's bytes, its newline after
   TEST_ASSERT_EQUAL_MESSAGE(1, fs.badReads, "the failed block read again");
-  // The rows outside that block come back: what is missing against the base read lies in the bad day (in the block).
+  // The rows outside that day come back: what is missing against the base read lies in the bad day.
   for (const auto& id : base)
     if (std::find(got.begin(), got.end(), id) == got.end()) {
       bool onBad = false;
       for (const auto& m : c.all)
         if (m.id == id) onBad = m.tsHours / 24 == kDay0 + 1;
-      TEST_ASSERT_TRUE_MESSAGE(onBad, ("a row outside the block lost: " + id).c_str());
+      TEST_ASSERT_TRUE_MESSAGE(onBad, ("a row of another day lost: " + id).c_str());
     }
   TEST_ASSERT_EQUAL(rowsOnDay(c, base, kDay0 + 2), rowsOnDay(c, got, kDay0 + 2));
 }
@@ -945,11 +946,11 @@ static void test_e2z75_c_a_cold_span_on_the_floor_day_leaves_its_indexed_rows() 
   TEST_ASSERT_EQUAL_MESSAGE(indexed, back, "the floor day's indexed rows were dropped");
 }
 
-// Closing (spans-and-engine1:0): 300 touching failed blocks of the indexed region, then readable rows: one span is
-// named, the rows after it come back, the run's end is found in a few reads (a gallop and a bisection), and a second
-// walk reads none of the run.
-static void test_e2z75_c_a_run_of_failed_blocks_is_one_span() {
-  const Corpus c = Corpus::make(1, 200, 9000);   // rows of 9 KB: each its own block
+// Closing (spans-and-engine1:0, ruling 159): about 300 touching failed blocks of the indexed region: ONE span named to
+// the day's indexed end, exactly one failing card read for that day in the walk and none in the next, the next day's
+// rows returned, and a row appended to the same day after the fault returned.
+static void test_e2z75_c_a_run_of_failed_blocks_is_one_span_to_the_days_indexed_end() {
+  const Corpus c = Corpus::make(2, 100, 9000);   // rows of 9 KB: each its own block; two days
   BlockFs fs;
   {
     AppendLogEpisodicStore w(fs, "/mem/episodic", 8);
@@ -961,20 +962,29 @@ static void test_e2z75_c_a_run_of_failed_blocks_is_one_span() {
   fs.badPath = s.dayFile(kDay0);
   const long size = fs.size(fs.badPath);
   fs.badLo = size / 20;
-  fs.badHi = size * 2 / 5;   // about 300 rows (all sessions) in a row will not read
+  fs.badHi = size * 4 / 5;   // about 300 rows (all sessions) in a row will not read
   std::vector<std::string> spans;
   const auto got = walkNamed(s, idOf(2), spans);
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)spans.size(), "one span for the run");
-  TEST_ASSERT_TRUE_MESSAGE(fs.badReads <= 24, ("reads of the run: " + std::to_string(fs.badReads)).c_str());
-  printf("E2Z75C a run of about 300 failed rows: %d failing reads\n", fs.badReads);
-  // The rows after the run come back.
-  const auto want = c.expectAfter(idOf(2));
-  TEST_ASSERT_EQUAL_STRING(want.back().c_str(), got.back().c_str());
-  TEST_ASSERT_TRUE(got.size() > want.size() / 2);
-  const int first = fs.badReads;
+  TEST_ASSERT_EQUAL_MESSAGE(size - 1, std::atol(spans[0].c_str() + spans[0].find('-') + 1), spans[0].c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1, fs.badReads, "exactly one failing read for that day");
+  TEST_ASSERT_EQUAL_MESSAGE(rowsOnDay(c, c.expectAfter(idOf(2)), kDay0 + 1), rowsOnDay(c, got, kDay0 + 1),
+                            "the next day's rows");
   spans.clear();
   (void)walkNamed(s, idOf(2), spans);
-  TEST_ASSERT_EQUAL_MESSAGE(first, fs.badReads, "the second walk read the run again");
+  TEST_ASSERT_EQUAL_MESSAGE(1, fs.badReads, "the next walk read the day again");
+  // A row appended to the faulty day after the fault lies past the span: it reads.
+  EpisodicMessage m;
+  m.id = idOf(100000);
+  m.sessionId = "c1";
+  m.tsHours = kDay0 * 24 + 23;
+  m.role = "user";
+  m.kind = MsgKind::Message;
+  m.text = "written after the fault";
+  s.addMessage(m);
+  spans.clear();
+  const auto after = walkNamed(s, idOf(2), spans);
+  TEST_ASSERT_TRUE_MESSAGE(std::find(after.begin(), after.end(), m.id) != after.end(), "the row appended after it");
 }
 
 // The photo-record overlay applies to after-reads like any other read.
@@ -1026,11 +1036,11 @@ int main(int, char**) {
   RUN_TEST(test_e2z75_three_bad_regions_settle_after_two_latch_cycles);
   RUN_TEST(test_e2z75_the_latest_held_span_is_the_one_named);
   RUN_TEST(test_e2z75_a_remount_with_the_latch_open_forgets_the_spans);
-  RUN_TEST(test_e2z75_an_indexed_block_that_will_not_read_is_named_once);
+  RUN_TEST(test_e2z75_an_indexed_block_that_will_not_read_names_the_rest_of_that_days_indexed_rows);
   RUN_TEST(test_e2z75_r2_an_indexed_span_that_reads_on_its_retry_is_forgotten);
   RUN_TEST(test_e2z75_r2_a_held_span_is_named_when_a_second_one_is_met);
   RUN_TEST(test_e2z75_c_a_cold_span_on_the_floor_day_leaves_its_indexed_rows);
-  RUN_TEST(test_e2z75_c_a_run_of_failed_blocks_is_one_span);
+  RUN_TEST(test_e2z75_c_a_run_of_failed_blocks_is_one_span_to_the_days_indexed_end);
   RUN_TEST(test_the_overlay_patches_after_reads);
   RUN_TEST(test_text_filter_keeps_the_order);
   return UNITY_END();
