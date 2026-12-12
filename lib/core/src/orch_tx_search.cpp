@@ -717,6 +717,7 @@ struct Scan {
   Status oldRows(const Pos& from, bool& finished);
   Status clearedLater(uint64_t after);
   Status clearScan(bool& pending);
+  Status oldStart(const Pos& from, uint64_t& after, bool& answered, bool& stop);
   Status clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found);
   Status mirrorStep(const Pos& from, bool& cut);
 };
@@ -816,26 +817,35 @@ Status Scan::step(const Line& ln, const Pos& here) {
   return line(ln, h);
 }
 
-// The earlier engine's rows from `from` (O: rows after its token, "" for every row of the chat),
-// oldest first. `finished` when the store's newest row was reached.
-Status Scan::oldRows(const Pos& from, bool& finished) {
-  finished = false;
-  if (haveEnd && samePos(from, end)) return Status::success();   // the window ends where the old rows start
-  out.oldRead = true;
+// Before the old rows of a window: the /clear scan (round 3), the mirror pass, where the window starts (after the
+// last /clear) and whether the row before it is answered. `stop`: the window ends where the old rows start.
+Status Scan::oldStart(const Pos& from, uint64_t& after, bool& answered, bool& stop) {
   bool pending = false;
   Status st = clearScan(pending);
   if (!st.ok()) return st;
   if (pending) {   // no old row's hit before the place of the last /clear is known: the next call goes on
     end = from;
     haveEnd = true;
-    return Status::success();
+    return stop = true, Status::success();
   }
-  bool cut = false;
-  if (!(st = mirrorStep(from, cut)).ok() || cut) return st;
+  if (!(st = mirrorStep(from, stop)).ok() || stop) return st;
   std::sort(mirrored.begin(), mirrored.end());
-  uint64_t after = from.token.empty() ? 0 : rowIdNumber(from.token);
-  bool answered = std::binary_search(mirrored.begin(), mirrored.end(), after);   // the row before the window
+  after = from.token.empty() ? 0 : rowIdNumber(from.token);
+  answered = std::binary_search(mirrored.begin(), mirrored.end(), after);   // the row before the window
   if (d.clears && d.clears->lastClear > after) after = d.clears->lastClear, answered = false;   // cleared: unread
+  return Status::success();
+}
+
+// The earlier engine's rows from `from` (O: rows after its token, "" for every row of the chat),
+// oldest first. `finished` when the store's newest row was reached.
+Status Scan::oldRows(const Pos& from, bool& finished) {
+  finished = false;
+  if (haveEnd && samePos(from, end)) return Status::success();   // the window ends where the old rows start
+  out.oldRead = true;
+  uint64_t after = 0;
+  bool answered = false, stop = false;
+  Status st = oldStart(from, after, answered, stop);
+  if (!st.ok() || stop) return st;
   std::vector<DayRow> rows;
   while (true) {
     bool end = false;
