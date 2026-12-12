@@ -282,9 +282,9 @@ static ApiResp post(WebApi& api, const std::string& path, const std::string& bod
   return out;
 }
 
-// Wait (bounded) for a background sweep that sends more than `after` requests to end.
+// Wait (bounded, 30 s) for a background sweep that sends more than `after` requests to end.
 static bool waitForSweep(const NimbusdRig& rig, uint32_t after) {
-  for (int i = 0; i < 250; i++) {
+  for (int i = 0; i < 1500; i++) {   // the engine pumps a pass at most once a second when idle
     if (rig.workspaceProbe().runs > after && !rig.discoveryChecking()) return true;
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
@@ -361,6 +361,8 @@ static void testWebSurface(ndtest::Ctx& c) {
   FakeMistralRoutes tx;   // sweep #1 (connectors write): an empty workspace
   Config cfg;
   NimbusdRig::Options o = opts("mws-f", "openai,anthropic,mistral,cumulo");
+  o.discoveryGapMs = 1;   // whole sweeps within the test's waits
+  o.discoveryRetryMs = 1;
   o.subPriority = "openai,mistral,anthropic";
   NimbusdRig rig(cfg, o, &tx);
   rig.applyProviderKey("mistral", "mk_TEST_KEY_6");
@@ -489,6 +491,7 @@ static void testSweepIsSpaced(ndtest::Ctx& c) {
   Config cfg;
   NimbusdRig rig(cfg, opts("mws-i", "mistral"), &tx);   // default spacing
   rig.applyProviderKey("mistral", "mk_TEST_KEY_9");
+  c.eq(rig.connectors().replaceBlob(kBlob), "", "Studio cards (engine 1 sweeps only with one)");
   EngineThread eng(&rig);
   eng.start();
   ReplyBuffer replies;
@@ -504,6 +507,7 @@ static void testSweepIsSpaced(ndtest::Ctx& c) {
   down.listStatus = 0;
   NimbusdRig rig2(cfg, opts("mws-i2", "mistral"), &down);
   rig2.applyProviderKey("mistral", "mk_TEST_KEY_9");
+  rig2.connectors().replaceBlob(kBlob);
   EngineThread eng2(&rig2);
   eng2.start();
   WebApi api2(&rig2, &eng2, &replies);

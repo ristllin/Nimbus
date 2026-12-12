@@ -254,6 +254,7 @@ class EngineThread {
     if (running_.load()) routinesTick();   // at most one due routine or wake-up
     if (running_.load()) rig_->drainTick();   // memory writes queued during an embedding outage
     if (running_.load()) rig_->spendTick();   // lane DEF: the month rollover and owed notices
+    if (running_.load()) rig_->discoveryTick();   // lane E2-C1: the next spaced pass of a connector sweep
     // A parked provider nothing else is calling. It blocks this thread, so it waits for
     // a quiet moment: a client's next message comes first (device parity, owner_first.h).
     if (running_.load() && ownerFirst_.parkRecheckMayStart(false, vclock::steadyMs())) {

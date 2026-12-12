@@ -225,6 +225,9 @@ class NimbusdRig {
     // Lane E2-P-HOST2: the engine this instance runs (engine2_parity.h engineChoice). 2: the sub-agents' brief
     // files and reports are engine 2's (the device's), and a finished job's report runs as an engine-2 turn.
     int engine = 1;
+    // Lane E2-C1: the discovery sweep's spacing, as on the device (tests shorten it).
+    uint32_t discoveryGapMs = 1500;     // after a request that answered
+    uint32_t discoveryRetryMs = 60000;  // after a failure, before the same request again
   };
 
   // `httpOverride` lets a host test inject a FakeHttpTransport in place of the
@@ -1020,7 +1023,10 @@ class NimbusdRig {
   // Whether a sweep would do anything: a Mistral key (or `assumeKey`, for a caller about to
   // apply one).
   bool wantsWorkspaceProbe(bool assumeKey = false) const {
-    return assumeKey || !cfg_.providerKey("mistral").empty();
+    const bool keyed = assumeKey || !cfg_.providerKey("mistral").empty();
+    if (opt_.engine != 2)   // engine 1 keeps the old rule: only for an enabled Studio connector
+      return keyed && nimbus::orch::wantsMistralWorkspaceProbe(conns_.parsed());
+    return keyed;
   }
   // Coalescing: at most one sweep request queued at a time. claimProbe() is true for the caller
   // that should post one; the sweep releases the claim as it starts, so a request that lands
@@ -1096,7 +1102,16 @@ class NimbusdRig {
     const bool more = job_.running();
     if (!more) chainLive_ = false;
     sweeping_.store(more);
+    // The next pass waits, as the device's does: a moment after an answer, a minute after a
+    // failure (discoveryTick runs it between turns).
+    nextDiscoveryMs_ = steadyMs() + (step == decltype(step)::Retry ? opt_.discoveryRetryMs : opt_.discoveryGapMs);
     return more;
+  }
+  // Engine thread, between tasks (EngineThread::pumpPeriodic): the next pass of a running sweep
+  // once its spacing has passed.
+  void discoveryTick() {
+    if (!chainLive_ || (int32_t)(steadyMs() - nextDiscoveryMs_) < 0) return;
+    (void)discoveryStep();
   }
   // A whole sweep inline (the one-shot CLI): true when the connector list landed.
   bool refreshMistralWorkspace() {
@@ -3969,7 +3984,8 @@ class NimbusdRig {
   nimbus::orch::ConnectorRegistry connReg_;
   nimbus::orch::DiscoveryJob job_{connReg_};
   bool regLoaded_ = false;
-  bool chainLive_ = false;              // a chain of passes is posted (engine thread)
+  bool chainLive_ = false;              // a sweep is being driven (engine thread)
+  uint32_t nextDiscoveryMs_ = 0;        // when discoveryTick may send the next pass
   std::atomic<bool> sweeping_{false};   // the job wants more requests
   std::string regView_;
   std::string registryPath() const { return opt_.dataDir + "/conn_reg.json"; }
@@ -4010,13 +4026,14 @@ class NimbusdRig {
   std::atomic<uint32_t> keyGen_{0};   // bumps on each in-app key change (engine thread; the web layer reads it)
 };
 
-// Lane E2-C1: post a discovery sweep one request at a time on the engine thread (`start` asks for
-// the sweep first). A turn posted between two passes runs before the next one.
+// Lane E2-C1: start a discovery sweep on the engine thread (`start` asks for the sweep first). A
+// turn posted between two passes runs before the next one.
+// The first request goes at once; discoveryTick sends the rest, spaced.
 template <class Eng>
 void postDiscovery(NimbusdRig* rig, Eng* eng, bool start) {
-  eng->postWork([rig, eng, start] {
-    if (start && !rig->startDiscovery()) return;   // a chain already drives the sweep
-    if (rig->discoveryStep()) postDiscovery(rig, eng, false);
+  eng->postWork([rig, start] {
+    if (start && !rig->startDiscovery()) return;   // a sweep is already being driven
+    (void)rig->discoveryStep();
   });
 }
 
