@@ -81,7 +81,8 @@ test('Connectors: "N of M checked" while a sweep runs, and the Refresh waits', a
 test('Connectors: the other states say what happened and the next step', async ({ page }) => {
   const cases = [
     [payload({ ...DONE, phase: 'list', checked: 0, total: 0, connectors: [] }, { wsChecking: true }), 'Reading the connector list.'],
-    [payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'key refused' }), 'Stopped at 2 of 4 checked: Mistral refused the key. Press Refresh to go on.'],
+    [payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'key refused' }), 'Stopped at 2 of 4 checked: Mistral refused the key. Check or replace the Mistral key on the Models tab.'],
+    [payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'rate limited' }), 'Stopped at 2 of 4 checked: Mistral asked the device to slow down. Press Refresh to go on.'],
     [payload({ ...DONE, phase: 'accounts', checked: 2 }), 'Paused at 2 of 4 checked. Press Refresh to go on.'],
     [payload(null), 'Not checked yet. Press Refresh to look.'],
     [payload(null, { keyed: { openai: true } }), 'Add a Mistral key on the Models tab to find the connectors it reaches.'],
@@ -120,4 +121,39 @@ test('Virtual Nimbus: the storage line names the instance', async ({ page }) => 
   await openConnectors(page);
   await expect(page.locator('#connstore')).toHaveText(
     "A connector's results become part of the conversation: they are stored with it on this Virtual Nimbus, and leave with /clear. They are not written to the log.");
+});
+
+test('Connectors: a cut list says so, and the hosted page never says "device"', async ({ page }) => {
+  await setup(page, payload({ ...DONE, cut: true }));
+  await openConnectors(page);
+  await expect(page.locator('#conndiscst')).toContainText('There were more connectors or accounts than the device keeps, so some are not shown.');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await setup(page, payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'rate limited' }), true);
+  await openConnectors(page);
+  await expect(page.locator('#conndiscst')).toHaveText('Stopped at 2 of 4 checked: Mistral asked this Virtual Nimbus to slow down. Press Refresh to go on.');
+});
+
+test('Connectors: an engine-1 device (no discovered field) shows no section and no Models line', async ({ page }) => {
+  const body = payload(DONE);
+  delete body.discovered;
+  body.configured = body.configured.map(({ byHand, ...c }) => c);   // engine 1 sends neither
+  await setup(page, body);
+  await page.locator('.subtab[data-sp=connectors]').click();
+  await expect(page.locator('#conncards')).not.toBeEmpty();
+  await expect(page.locator('#conndiscsec')).toBeHidden();
+  await expect(page.locator('#conn_mistral')).toHaveText('');
+  await expect(page.locator('#conncards .badge', { hasText: 'set up by hand' })).toHaveCount(0);
+});
+
+test('Connectors: progress keeps the page polling past the old 100-poll cap', async ({ page }) => {
+  let n = 0;
+  await setup(page, payload({ ...DONE, phase: 'accounts', checked: 1, total: 4 }, { wsChecking: true }));
+  await page.unroute('**/api/connectors');
+  await page.route('**/api/connectors', (r) => { n++;
+    r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify(payload({ ...DONE, phase: 'accounts', checked: Math.min(n, 3), total: 4 }, { wsChecking: true })) }); });
+  await openConnectors(page);
+  await page.evaluate(() => { window._connPolls = 100; });
+  await page.evaluate(() => loadConnectors(true));
+  await expect.poll(() => page.evaluate(() => window._connPolls)).toBe(1);   // progress restarted the count
 });
