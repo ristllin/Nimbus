@@ -169,7 +169,7 @@ test('a Save on one card keeps the unsaved edits on another', async ({ page }) =
   await expect(page.locator('#cc_github_st')).toContainText('not saved');
 });
 
-test('an unchecked Mistral connector says why, when it is checked next, and offers Check Now', async ({ page }) => {
+test('an unchecked Mistral connector says why and offers Check Now (no timed re-check since lane E2-C1)', async ({ page }) => {
   await seedToken(page);
   const checks = [];
   await page.route('**/api/connectors/check', (r) => {
@@ -180,7 +180,7 @@ test('an unchecked Mistral connector says why, when it is checked next, and offe
   await openSub(page, 'connectors');
   const line = page.locator('#cc_gcal_ws');
   await expect(line).toContainText('The last check did not finish: the device was low on memory.');
-  await expect(line).toContainText('Next automatic check in 25 min.');
+  await expect(line).not.toContainText('Next automatic check');
   await line.locator('button', { hasText: 'Check Now' }).click();
   await expect.poll(() => checks.length).toBe(1);
   expect(checks[0]).toBe('POST');
