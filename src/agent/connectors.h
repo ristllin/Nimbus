@@ -7,7 +7,7 @@
 
 // Forward declaration so the outbound-MCP sync() can take the registry by
 // reference without this widely-included header pulling the whole registry TU.
-namespace nimbus { namespace orch { class ToolRegistry; struct ConnectorInfo; struct PdfRoute; struct ToolResult; struct Principal; } }
+namespace nimbus { namespace orch { class ToolRegistry; struct ConnectorInfo; struct MistralWorkspace; struct PdfRoute; struct ToolResult; struct Principal; } }
 
 // connectors - per-provider external-tool wiring (Phase C). The OWNER configures
 // connectors once (web UI -> one NVS JSON blob, store::connectorsJson); the
@@ -75,15 +75,13 @@ String bearerFor(const Info& c);
 // 0 = mint FAILED (credential needs the owner), -1 = no signal yet.
 int8_t authStateOf(const String& name);
 
-// Fold a Mistral GET /v1/connectors response body into the live workspace answer:
-// a Mistral Studio connector (gcal/notion/slack: no device credential by design) is
-// usable once the configured key's workspace LISTS it as active (is_authenticated is
-// kept only as a catalog hint - it reads false for connectors that demonstrably
-// work). Called from the Mistral provider-verify path. A bad/empty body is ignored
-// (keeps the last good answer) and returns false. No-op-safe to call with garbage.
-// `generation` is mistralProbeGeneration() read BEFORE the fetch: if the Mistral key
-// changed meanwhile (resetMistralConnectorsProbe), the stale answer is dropped.
-bool noteMistralConnectorsProbe(const char* v1ConnectorsBody, uint32_t generation);
+// Publish the live workspace answer: a Mistral Studio connector (gcal/notion/slack: no
+// device credential by design) is usable once the configured key's workspace LISTS it.
+// Built from the discovered registry (connector_discovery_dev.cpp, lane E2-C1: listed =
+// every connector the key's list gave, signed in = the ones with an account). Returns
+// false when `generation` (mistralProbeGeneration() read BEFORE the request) is stale:
+// the Mistral key changed meanwhile (resetMistralConnectorsProbe) and the answer is dropped.
+bool noteMistralWorkspace(nimbus::orch::MistralWorkspace& fresh, uint32_t generation);   // consumes `fresh`
 uint32_t mistralProbeGeneration();
 
 // Whether an enabled Mistral Studio connector exists, i.e. whether the (large)
@@ -122,12 +120,8 @@ void resetMistralConnectorsProbe();
 // the reason provider_verify logs ("low memory", "a turn is running", "tls busy",
 // "no answer", ...). The card shows it as plain words until a check lands.
 void noteWorkspaceCheckMiss(const char* why);
-// The slow re-check: while an enabled Studio connector is unconfirmed, queue a fresh
-// workspace check every 30 minutes (the probe queue gives up after a few quick
-// tries). Called on every main-loop pass from mcp::oauth::pump().
-void pumpWorkspaceRecheck();
 // The connectors card's live status for GET /api/connectors: the last check miss
-// (wsMiss slug + wsMissAgeS), seconds to the next slow re-check (wsRecheckS), and how
+// (wsMiss slug + wsMissAgeS), and how
 // many tools a Mistral request carries (mistralTools, warned on above
 // mistralToolsAdvised).
 void webStatusInto(JsonObject out);

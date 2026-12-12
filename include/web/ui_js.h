@@ -2831,6 +2831,7 @@ R"=====(
   const ko=document.createElement('div'); ko.className='hint'; ko.id='kown_'+name; w.appendChild(ko);
   setKeyInfo(name,p);
   const pm=document.createElement('div'); pm.className='hint'; pm.id='pmsg_'+name; w.appendChild(pm);
+  const cn=document.createElement('div'); cn.className='hint'; cn.id='conn_'+name; w.appendChild(cn); connSumLine(name);
 )====="
   // CUM-447: a persistent one-line hint under the field for a low-memory deferral,
   // separate from the transient pmsg so the 5s poll can keep it in sync with state.
@@ -3738,8 +3739,9 @@ R"=====(
   // would wipe a token being typed or a provider being picked (focused or not); a
   // card that is new since the last full load waits for the next one.
 R"=====(
-  window._connWs={miss:d.wsMiss,recheck:d.wsRecheckS};
+  window._connWs={miss:d.wsMiss};
   window._connRefuses=!!d.hostRefuses;
+  connDisc(d);
   connWarn(d.mistralTools|0,d.mistralToolsAdvised||2);
   if(poll===true){
     cards.forEach(([k,c])=>{const st=$('cc_'+k.id+'_st');
@@ -3766,6 +3768,68 @@ R"=====(
 }).catch(()=>{});}
 function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p.length)p.push('any');return p;}
 )====="
+// Lane E2-C1: the connectors and accounts the Mistral key was found to reach (GET
+// /api/connectors discovered.mistral), "N of M checked" while a sweep runs, a Refresh, and
+// one line per provider on the Models tab. Rebuilt on every load and poll: it holds no input.
+R"=====(
+var CONN_STOP={'key refused':'Mistral refused the key','no answer':'Mistral did not answer','rate limited':'Mistral asked the device to slow down'};
+var CONN_SUM={};
+function connPlural(n,w){return n+' '+w+(n===1?'':'s');}
+function connWhen(t){if(!t||t<1000000000)return 'since the clock was set';return new Date(t*1000).toLocaleString();}
+function connDiscStatus(x,keyed){
+  if(!keyed.mistral)return 'Add a Mistral key on the Models tab to find the connectors it reaches.';
+  if(!x)return 'Not checked yet. Press Refresh to look.';
+  if(x.checking)return x.phase==='list'||!x.total?'Reading the connector list.':(x.checked+' of '+x.total+' checked');
+  if(x.stopped)return 'Stopped at '+x.checked+' of '+x.total+' checked: '+(CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to go on.';
+  if(x.phase!=='idle')return 'Paused at '+x.checked+' of '+x.total+' checked. Press Refresh to go on.';
+  if(!x.refreshed)return 'Not checked yet. Press Refresh to look.';
+  return 'Last refreshed '+connWhen(x.refreshed)+'.';
+}
+function connAcctRow(a){
+  let h='<div class=row style="gap:6px;flex-wrap:wrap;align-items:center;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>';
+  if(a.handle)h+='<span class=hint>'+connEsc(a.handle)+'</span>';
+  h+='<span class="badge ext">'+connEsc(a.scope)+'</span>';
+  if(a.default)h+='<span class="badge ext">default</span>';
+  h+='<span class="badge '+(a.state==='answers'?'':'un')+'">'+connEsc(a.state)+'</span></div>';
+  if(a.state==='tool error'&&a.note)h+='<div class=hint style="margin-left:12px">'+connEsc(a.note)+'</div>';
+  return h;
+}
+function connTools(c){
+  if(c.tools<0)return 'tools not read yet';
+  return connPlural(c.tools,'tool')+(c.readOnly>=0?(', '+c.readOnly+' read-only'):'');
+}
+function connDisc(d){
+  const el=$('conndisc');if(!el)return;
+  const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{};
+  $('connstore').textContent=HOSTED?'A connector\'s results become part of the conversation: they are stored with it on this Virtual Nimbus and leave with /clear. They are not written to its log.'
+    :'A connector\'s results become part of the conversation: they are stored with it on the SD card, or in the device\'s own storage without one, and leave with /clear. They are not written to the device log.';
+  $('conndiscst').textContent=connDiscStatus(x,keyed);
+  const rb=$('connRefresh');if(rb)rb.disabled=!keyed.mistral||!!(x&&x.checking);
+  const cs=(x&&x.connectors)||[];
+  const on=cs.filter(c=>c.accounts&&c.accounts.length),off=cs.filter(c=>!c.accounts||!c.accounts.length);
+  let h=on.map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap;align-items:center"><b>'+connEsc(c.title||c.name)+'</b><span class="badge ext">mistral</span><span class=hint>'+connEsc(connTools(c))+'</span></div>'+c.accounts.map(connAcctRow).join('')+'</div>').join('');
+  if(off.length)h+='<p class=hint>Also offered, no account connected: '+off.map(c=>connEsc(c.title||c.name)).join(', ')+'.</p>';
+  el.innerHTML=h;
+  const hand={};(d.configured||[]).forEach(c=>{if(c&&c.type!=='code_interpreter'&&c.name!=='code_interpreter')hand[c.prov]=(hand[c.prov]||0)+1;});
+  CONN_SUM={hand:hand,mistral:x&&x.total?{n:x.connected,a:x.accounts,checking:!!x.checking}:null};
+  Object.keys(PROVLBL).forEach(connSumLine);
+}
+function connSumLine(p){
+  const el=$('conn_'+p);if(!el)return;
+  const m=p==='mistral'?CONN_SUM.mistral:null,n=(CONN_SUM.hand||{})[p]||0;
+  const parts=[];
+  if(m)parts.push(connPlural(m.n,'connector')+', '+connPlural(m.a,'account')+(m.checking?' (checking)':''));
+  if(n)parts.push(connPlural(n,'connector')+' set up by hand');
+  el.textContent=parts.length?('Connectors: '+parts.join('; ')):'';
+}
+function connRefresh(){
+  fetch('/api/connectors/check',{method:'POST'}).then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j}))).then(x=>{
+    if(x.s===409){$('conndiscst').textContent=x.j.message||'Add your Mistral key first.';return;}
+    if(x.s!==200){failToast();return;}
+    toast('Refreshing connectors');window._connPolls=0;setTimeout(()=>loadConnectors(),1500);
+  }).catch(failToast);
+}
+)====="
 // Too many tools on one Mistral request make its turns slow (each rides the same
 // synchronous call the device stops waiting for at about a minute).
 R"=====(
@@ -3783,7 +3847,6 @@ function connWsLine(k,c){
   const ws=window._connWs||{},why=CONN_MISS[ws.miss];
   let t=c.ws==='unlisted'?('Your Mistral workspace does not offer '+(k.name||c.name)+' yet. Connect it in Mistral Studio, then press Check Now.')
                         :('Not checked yet.'+(why?(' The last check did not finish: '+why+'.'):''));
-  if(ws.recheck!=null)t+=' Next automatic check in '+Math.max(1,Math.round(ws.recheck/60))+' min.';
   return connEsc(t)+' <button type=button onclick="connCheckNow(\''+connEsc(k.id)+'\')">Check Now</button>';
 }
 function connCheckNow(id){
@@ -3811,7 +3874,7 @@ function connCard(k,c,keyed,host,provPick){
   const id=k.id,kind=connKindFor(curProv,k);
   const badges=provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
   const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
-  let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
+  let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(set?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
   h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
   h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://ristllin.github.io/Nimbus/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
   h+='<div class=row style="margin-top:6px">'+provSel+'</div>';

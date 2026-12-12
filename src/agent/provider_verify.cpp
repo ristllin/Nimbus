@@ -31,6 +31,8 @@
 #include "nimbus/orch/spend_guard.h"  // lane QW4: verifyProbeAllowed, httpBodyOf
 #include "provider_verify_retry.h" // pure backoff policy (host-tested)
 #include "workspace_probe.h"       // CUM-537 probe queue + yielding fetch (host-tested)
+#include "connector_discovery_dev.h" // lane E2-C1: the discovery job one request a pass
+#include "nimbus/orch/connector_discovery.h"  // HttpAnswer, kYielded
 #include "model_refresh.h"         // a deferred LLM verify still gets its model list
 #include "nimbus/orch/model_refresh.h"  // kRefreshMinLargest - a list refresh's floor
 #include "nimbus/harness/turn_memory.h"  // PsramFirstScope - a worker's small blocks off internal SRAM
@@ -291,9 +293,17 @@ InlineRun runRefreshHere(const String& provider) {
 
 bool pending() { return g_pending; }
 
+// Lane E2-C1: a sweep asked for after a delay (boot, a connector save), started by the pump.
+static std::atomic<bool> g_sweepArmed{false};
+static std::atomic<uint32_t> g_sweepAt{0};
+static void armSweep(uint32_t delayMs) {
+  g_sweepAt = (uint32_t)millis() + delayMs;
+  g_sweepArmed = true;
+}
+
 void queueWorkspaceProbeIfStale(uint32_t delayMs) {
   if (!store::hasMistralKey() || !agent::connectors::mistralWorkspaceStale()) return;
-  g_wsq.request((uint32_t)millis(), delayMs);
+  armSweep(delayMs);
 }
 
 // A queued probe (generation `gen`) that could not run: try again on the slow
@@ -801,16 +811,18 @@ static void syncCumuloFallbacks(const char* host, const String& key) {
   alogf("verify: cumulo fallback rules synced (%u rules)", (unsigned)rs.rules.size());
 }
 
-// The fetch hooks over one WiFiClientSecure for GET /v1/connectors: connect and
-// send the request, bulk reads (not byte-by-byte), RST-close on every path.
-static FetchIo mistralConnectorsIo(WiFiClientSecure& client, const String& key) {
+// Lane E2-C1: the hooks over one WiFiClientSecure for one discovery request (a GET on
+// api.mistral.ai): connect and send it, bulk reads (not byte-by-byte), RST-close on every path.
+// The body never lands whole anywhere: `sink` hands each read to the streaming parse.
+static FetchIo discoveryIo(WiFiClientSecure& client, const String& key, const std::string& path) {
   FetchIo io;
   io.turnInFlight = [] { return orchestrator::turnInFlight(); };
-  io.connect = [&client, &key]() {
+  io.connect = [&client, &key, &path]() {
     if (!connectHost(client, MISTRAL_HOST, 443)) return false;
-    client.print(String("GET /v1/connectors?page_size=100 HTTP/1.0\r\nHost: ") + MISTRAL_HOST +
+    client.print(String("GET ") + path.c_str() + " HTTP/1.0\r\nHost: " + MISTRAL_HOST +
                  "\r\nAuthorization: Bearer " + key +
-                 "\r\nAccept-Encoding: identity\r\nUser-Agent: Nimbus\r\nConnection: close\r\n\r\n");
+                 "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Nimbus\r\n"
+                 "Connection: close\r\n\r\n");
     return true;
   };
   io.read = [&client](char* dst, size_t want) -> int {
@@ -824,83 +836,63 @@ static FetchIo mistralConnectorsIo(WiFiClientSecure& client, const String& key) 
   return io;
 }
 
-// Parse a fetched /v1/connectors response and publish it; true when a fresh answer
-// was published. A body cut by the byte cap or the deadline, an unparseable one,
-// or one fetched with a key that has since changed keeps the last good answer.
-static bool publishConnectorsBody(const char* buf, size_t blen, FetchResult fr, uint32_t keyGen) {
-  if (fr != FetchResult::Ok) {
-    alogf("verify: mistral connectors probed (%u bytes, %s - kept last answer)", (unsigned)blen,
-          fr == FetchResult::Truncated ? "TRUNCATED" : "TIMED OUT");
-    return false;
-  }
-  // Skip the HTTP headers to the JSON body (only compact status/header text precedes it).
-  const char* jbody = strstr(buf, "\r\n\r\n");
-  jbody = jbody ? jbody + 4 : (strstr(buf, "\n\n") ? strstr(buf, "\n\n") + 2 : buf);
-  const bool noted = agent::connectors::noteMistralConnectorsProbe(jbody, keyGen);
-  alogf("verify: mistral connectors probed (%u bytes%s)", (unsigned)blen,
-        noted ? "" : ", unparseable or key changed - not published");
-  return noted;
-}
-
-// Ask Mistral which Studio connectors the key's workspace lists (GET /v1/connectors),
-// so a Studio connector (gcal/notion/slack: no device credential by design) is
-// offered to the model once the workspace lists it as active. Runs on the held work
-// slot: right after a successful Mistral verify, or as the automatic probe-only run.
-// The body (~300 KB of connector metadata) is read into PSRAM; the portable
-// workspace parse filters it to the listed ids (+ the is_authenticated hint). Any
-// failure leaves the last good answer untouched (before the first answer a Studio
-// connector reads "not checked yet", never usable by guess). `gen` is the probe
-// request this fetch answers (read before it starts, so a save made during it stays
-// queued). With `yieldToTurn` (the automatic probe) a turn that starts mid-fetch
-// aborts it at the next read and gets the work slot back (TurnStarted).
-static SyncOutcome syncMistralConnectors(const String& key, bool yieldToTurn = false,
-                                         uint32_t gen = g_wsq.generation()) {
-  if (!agent::connectors::wantsMistralWorkspaceProbe()) {   // skip the large fetch
-    g_wsq.served(gen);
-    return SyncOutcome::Landed;
-  }
-  // Captured before the fetch: a Mistral key saved while this probe runs bumps it,
-  // and the old key's answer is then dropped instead of published for the new key.
+// One request of the connector discovery job (connector_discovery_dev.h), on the held work
+// slot. It yields to a turn that starts mid-answer (the same request is asked again later, no
+// try spent). `ran` is set once a request was sent.
+static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
+  std::string path;
+  if (!discovery::nextPath(path)) return SyncOutcome::Landed;
   const uint32_t keyGen = agent::connectors::mistralProbeGeneration();
-  const size_t kCap = 512 * 1024;   // headroom over the ~300 KB body; all in PSRAM
-  char* buf = (char*)heap_caps_malloc(kCap, MALLOC_CAP_SPIRAM);
+  const size_t kChunk = 2048;   // one read at a time, in PSRAM
+  char* buf = (char*)heap_caps_malloc(kChunk, MALLOC_CAP_SPIRAM);
   if (!buf) return SyncOutcome::NoAnswer;
   WiFiClientSecure client;
   tlsSetup(client);
   client.setHandshakeTimeout(12);
   client.setConnectionTimeout(15000);
-  const FetchIo io = mistralConnectorsIo(client, key);
-  size_t blen = 0;
-  const FetchResult fr = fetchBody(io, buf, kCap, 25000, yieldToTurn, blen);   // 25 s for the body
-  bool noted = false;
-  if (fr == FetchResult::TurnStarted)
-    alogf("verify: mistral connectors probe stopped for a turn (%u bytes read)", (unsigned)blen);
-  else if (fr != FetchResult::ConnectFailed)
-    noted = publishConnectorsBody(buf, blen, fr, keyGen);
+  FetchIo io = discoveryIo(client, key, path);
+  nimbus::orch::HttpAnswer answer([](const char* p, size_t n) { discovery::feed(p, n); });
+  io.sink = [&answer](const char* p, size_t n) { answer.feed(p, n); };
+  discovery::beginAnswer();
+  ran = true;
+  size_t bytes = 0;
+  const FetchResult fr = fetchBody(io, buf, kChunk, 25000, /*yieldToTurn=*/true, bytes);
   free(buf);
-  if (noted) g_wsq.served(gen);   // the fresh answer covers every request up to gen
+  const int status = fr == FetchResult::TurnStarted ? nimbus::orch::kYielded : answer.status();
+  (void)discovery::finishAnswer(status, fr == FetchResult::Ok, keyGen);
+  alogf("discovery: GET %s -> %d (%u bytes%s)", path.c_str(), status, (unsigned)bytes,
+        fr == FetchResult::TurnStarted ? ", stopped for a turn" : fr == FetchResult::Deadline ? ", timed out" : "");
   if (fr == FetchResult::TurnStarted) return SyncOutcome::TurnStarted;
-  return noted ? SyncOutcome::Landed : SyncOutcome::NoAnswer;
+  return status == 200 && fr == FetchResult::Ok ? SyncOutcome::Landed : SyncOutcome::NoAnswer;
 }
 
-// CUM-537: the workspace half of a Mistral verify, alone (queued by a connector
-// save or at boot): same task, same internal-memory gate and work slot as a
-// verify, but no /v1/models, no model probes and no verdict write. One attempt
-// (workspace_probe.h attemptProbe): it yields to the owner, never waiting long for
-// the work slot and backing off when a turn starts before or during the fetch,
-// rather than make that turn queue behind a ~300 KB fetch on the single slot. A
-// probe that cannot run re-queues itself on a slow clock, at most kMaxTries times.
-static void runWorkspaceProbeOnly() {
+// Lane E2-C1: one pass of the connector discovery job, alone (no /v1/models, no model probes,
+// no verdict write): same task, same internal-memory gate and work slot as a verify, one
+// request, the slot released before the next. While the job wants more, the next request is
+// queued a moment later (longer after a failure); a pass that could not run at all re-queues
+// itself on the slow clock, at most kMaxTries times (a later request or the page's Refresh
+// continues the sweep where it stopped).
+static void runDiscoveryStep() {
   const uint32_t gen = g_wsq.generation();
+  discovery::applyFlags();
   const String key = store::mistralKey();
-  if (!key.length()) { g_wsq.served(gen); return; }   // nothing to probe with
+  if (!key.length() || !discovery::active()) { g_wsq.served(gen); return; }   // nothing to do
   ProbeGate gate;
   gate.lowMemory = [] { return nimbus::heapwatch::restingLargest() < VERIFY_MIN_MAX8; };
   gate.turnInFlight = [] { return orchestrator::turnInFlight(); };
   gate.acquireSlot = [] { return arbiter::acquireWork(5000); };
   gate.releaseSlot = [] { arbiter::releaseWork(); };
-  const char* why = attemptProbe(gate, [&] { return syncMistralConnectors(key, true, gen); });
-  if (why) rearmWorkspaceProbe(gen, why, countsAsTry(why));
+  bool ran = false;
+  const char* why = attemptProbe(gate, [&] { return runDiscoveryRequest(key, ran); });
+  if (!ran) {
+    if (why) rearmWorkspaceProbe(gen, why, countsAsTry(why));
+    else g_wsq.served(gen);
+    return;
+  }
+  g_wsq.served(gen);
+  if (why) agent::connectors::noteWorkspaceCheckMiss(why);   // the card shows why
+  if (discovery::active())
+    g_wsq.request((uint32_t)millis(), !why ? 1500u : why == kWhyTurn ? 5000u : 60000u);
 }
 
 // Record a verify result. A transient "couldn't verify" (-1) must not DEMOTE a
@@ -1085,7 +1077,7 @@ static void runOne() {
   // Small blocks to PSRAM for the whole run, as a turn does (turn_memory.h): this worker's own
   // stack took 8.5 KB of the 31 KB at rest, and the rest of the run lives on what is left.
   const PsramFirstScope psramFirst;
-  if (g_wsOnly) { runWorkspaceProbeOnly(); g_pending = false; return; }   // CUM-537
+  if (g_wsOnly) { runDiscoveryStep(); g_pending = false; return; }   // lane E2-C1 (was CUM-537)
   String provider = g_provider;
   const bool refreshOnly = g_refreshOnly;   // R5: the model list only
   if (refreshOnly) alogf("verify: %s model list refresh (GET only)", provider.c_str());
@@ -1304,9 +1296,9 @@ static void runOne() {
     probeSelectedModels(provider);
   // On a Cumulo key, pull the admin master fallback rule set (provisional; CUM-41).
   if (fullVerify && provider == "cumulo" && host) syncCumuloFallbacks(host, key);
-  // On a Mistral key, learn which Studio connectors are authenticated in the owner's
-  // Mistral account, so gcal/notion/slack become usable only once connected there.
-  if (fullVerify && provider == "mistral") (void)syncMistralConnectors(key);
+  // On a Mistral key, learn which connectors and accounts it reaches: the discovery job runs
+  // afterwards, one request a pass, never inside this verify (lane E2-C1).
+  if (fullVerify && provider == "mistral") (void)discovery::requestSweep();
   arbiter::releaseWork();
   recordOutcome(provider, result, rsn, refreshOnly);
   // A verify verdict is tiny and load-bearing. On a maxed NVS the verdict write
@@ -1383,9 +1375,20 @@ void pumpRetry() {
   s_nextPump = now + 1000;
   const bool     inTurn = orchestrator::turnInFlight();
   const bool     online = (WiFi.status() == WL_CONNECTED);
-  // CUM-537: a queued workspace probe (connector save / boot) goes first - it is
-  // what turns an owner-visible "connect it in Mistral" into the truth.
-  // The started worker settles the request itself (the generation it read).
+  // Lane E2-C1: the connector discovery job (it replaced the CUM-537 workspace probe). Once
+  // after boot, when the device has been up 90 s, a sweep is asked for; raised flags (a key
+  // saved, the page's Refresh) start it; then one request a pass on the verify task. The
+  // started worker settles the request itself (the generation it read).
+  static bool s_bootArmed = false;
+  if (!s_bootArmed && store::hasMistralKey()) {
+    s_bootArmed = true;
+    armSweep(90000);
+  }
+  if (g_sweepArmed && (int32_t)(now - g_sweepAt.load()) >= 0) {
+    g_sweepArmed = false;
+    (void)discovery::requestSweep();
+  }
+  if (discovery::applyFlags()) g_wsq.request(now, 0);
   if (g_wsq.due(now) && !inTurn && online) {
     const uint32_t gen = g_wsq.generation();
     if (!startTask("mistral", /*wsOnly=*/true))

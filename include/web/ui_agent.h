@@ -27,6 +27,14 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class=subpane id=subpane-connectors style="display:none">
 <div class=sec>
+<h2>Found from your keys</h2>
+<p class=hint id=conndiscst></p>
+<div id=conndisc></div>
+<div class=row><button type=button id=connRefresh onclick="connRefresh()">Refresh</button></div>
+<p class=hint id=connstore></p>
+<p class=hint>OpenAI, Anthropic and Z.ai keys do not tell which connectors they reach: set those up by hand below.</p>
+</div>
+<div class=sec>
 <h2>Connectors <button class=qh type=button aria-expanded=false aria-label="About connectors">?</button></h2>
 <p class="hint tip">Tools that run in your AI provider's cloud - on the assistant's own turns and on the sessions it starts. Create each credential once and paste it here. <a href="https://ristllin.github.io/Nimbus/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
 <p class=hint id=connhost></p>

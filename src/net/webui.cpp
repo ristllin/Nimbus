@@ -121,6 +121,7 @@
 #include "nimbus/orch/posix_tz.h"        // QW5: a timezone rule the device cannot read is refused
 #include "nimbus/orch/day_start.h"       // RB-REC5: the day start setting
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
+#include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
 #include "web_files.h"                   // E1: /api/files* artifact-store routes
 #include "web_skills.h"                  // the Skills page routes (both engines since lane E2-P-SKILL)
@@ -3027,19 +3028,16 @@ void beginWeb(const WebConfig& wc) {
     agent::connectors::mcp::oauth::cancel();
     r->send(200, "application/json", "{\"ok\":true}");
   });
-  // 22 Oct honesty (2): "Check now" on a Mistral connector card queues the workspace
-  // check alone (no full Verify). Registered before /api/connectors (CUM-718).
+  // The Connectors pane's Refresh and a card's Check Now: a discovery sweep of what the Mistral
+  // key reaches (lane E2-C1; no full Verify). Registered before /api/connectors (CUM-718).
   s_server.on("/api/connectors/check", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
-    if (!agent::store::hasMistralKey()) {
+    if (!agent::discovery::requestSweep()) {
       r->send(409, "application/json",
               "{\"error\":\"no_key\",\"message\":\"Add your Mistral key first.\"}");
       return;
     }
-    agent::provider_verify::queueWorkspaceProbeIfStale(0);   // only when something is unconfirmed
-    r->send(200, "application/json",
-            agent::provider_verify::workspaceProbePending() ? "{\"ok\":true,\"queued\":true}"
-                                                            : "{\"ok\":true,\"queued\":false}");
+    r->send(200, "application/json", "{\"ok\":true,\"queued\":true}");
   });
 
   // ---- connectors (Phase C) - OWNER-ONLY registry of per-provider external
@@ -3078,8 +3076,12 @@ void beginWeb(const WebConfig& wc) {
         ci.hasOauth    = !c["oauth"].isNull();
         o["auth"]      = agent::connectors::connectorAuthState(ci);
         o["ws"]        = agent::connectors::studioCardState(ci, wsChecking);
+        o["byHand"]    = true;   // lane E2-C1: typed by the owner, beside the discovered list
       }
     }
+    // Lane E2-C1: what the Mistral key was found to reach (the registry; no secret, no tag).
+    // Not behind a heap threshold: one small string from the published copy.
+    out["discovered"]["mistral"] = serialized(agent::discovery::json(wsChecking));   // copied into the doc
     // known[]: the Tier-1 + built-ins catalog (descriptions/links) so the UI can
     // offer not-yet-configured connectors and join metadata onto configured ones.
     JsonDocument known;
