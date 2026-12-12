@@ -1101,6 +1101,117 @@ static void test_e2z75_two_adjacent_spans_make_one_line_and_no_trailing_one() {
   TEST_ASSERT_EQUAL_UINT64((uint64_t)(h0 + 19) * 3600ULL, o.gaps[0].toT);
 }
 
+// Round 2 (record-bound:2): a span the store met past the bound (in engine 2's rows after the earlier engine's newest
+// row) is never named as the earlier engine's.
+static void test_e2z75_r2_a_span_past_the_bound_is_not_named() {
+  std::vector<nimbus::orch::EpisodicMessage> all;
+  for (uint32_t i = 1; i <= 20; ++i) {
+    nimbus::orch::EpisodicMessage m;
+    m.id = tx::rowIdString(i);
+    m.sessionId = kChat;
+    m.tsHours = 491000 + i;
+    m.role = "user";
+    m.kind = nimbus::orch::MsgKind::Message;
+    m.text = "marsh row " + std::to_string(i);
+    if (i > 10) m.tags = "e2";
+    all.push_back(m);
+  }
+  tx::EpisodicRowSource src(kChat, [&](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+    std::vector<nimbus::orch::EpisodicMessage> out;
+    for (const auto& m : all)
+      if (tx::rowIdNumber(m.id) > tx::rowIdNumber(q.after) && out.size() < (size_t)q.limit) out.push_back(m);
+    for (size_t i = 0; i < out.size(); ++i)   // a span in engine 2's rows, before row 16
+      if (tx::rowIdNumber(out[i].id) == 16) info.unreadable = "20454:9000-9500", info.unreadableAt = i;
+    return out;
+  });
+  tx::RowSourceRows old(src, nullptr, [&src] { return src.unreadable().size(); });
+  Chat c;
+  TEST_ASSERT_TRUE(tx::writeOldRecord(c.files, kChat, tx::OldRecord{10, 0, 0, 20}).ok());
+  tx::ClearMemo memo;
+  tx::SearchDeps d;
+  d.files = &c.files;
+  d.chatKey = kChat;
+  d.old = &old;
+  d.clears = &memo;
+  tx::SearchAsk a;
+  a.query = "marsh row";
+  tx::SearchOutcome o;
+  TEST_ASSERT_TRUE(tx::search(d, a, o).ok());
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)o.gapCount, "a span past the bound named");
+}
+
+// Round 2 (fallback-held-call:1): no record; the earlier engine's rows end in a /clear, and the fallback scan's last
+// page names a span with no row after it (in engine 2's rows): the windows read no old row, and no trailing span
+// line is printed from the row source's left-over state.
+static void test_e2z75_r2_no_trailing_line_without_a_read_of_this_call() {
+  std::vector<nimbus::orch::EpisodicMessage> all;
+  for (uint32_t i = 1; i <= 15; ++i) {
+    nimbus::orch::EpisodicMessage m;
+    m.id = tx::rowIdString(i);
+    m.sessionId = kChat;
+    m.tsHours = 491000 + i;
+    m.role = i == 10 ? "system" : "user";
+    m.kind = i == 10 ? nimbus::orch::MsgKind::Log : nimbus::orch::MsgKind::Message;
+    m.text = i == 10 ? "conversation cleared" : "fen row " + std::to_string(i);
+    m.tags = i == 10 ? "ev:clear" : i > 10 ? "e2" : "";
+    all.push_back(m);
+  }
+  tx::EpisodicRowSource src(kChat, [&](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+    std::vector<nimbus::orch::EpisodicMessage> out;
+    for (const auto& m : all)
+      if (tx::rowIdNumber(m.id) > tx::rowIdNumber(q.after) && out.size() < (size_t)q.limit) out.push_back(m);
+    if (q.after.find(':') == std::string::npos && !out.empty() && tx::rowIdNumber(out.back().id) == 15)
+      info.unreadable = "20454:9000-9500", info.unreadableAt = out.size();   // a torn tail after the newest row
+    return out;
+  });
+  tx::RowSourceRows old(src, nullptr, [&src] { return src.unreadable().size(); });
+  Chat c;
+  tx::ClearMemo memo;
+  tx::SearchDeps d;
+  d.files = &c.files;
+  d.chatKey = kChat;
+  d.old = &old;
+  d.clears = &memo;
+  tx::SearchAsk a;
+  a.query = "fen row";
+  tx::SearchOutcome o;
+  TEST_ASSERT_TRUE(tx::search(d, a, o).ok());
+  TEST_ASSERT_TRUE(memo.known);
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)o.gapCount, "a trailing span line from another read's state");
+}
+
+// Round 2 (fallback-held-call:2): a continued window (its end in the old rows, a rank) whose /clear scan is not done
+// (the memo lost) gives the call's budget to the scan: held at once, the transcript part not read again.
+static void test_e2z75_r2_a_held_continued_call_spends_its_budget_on_the_scan() {
+  g72 = Pace72{};
+  uint32_t& ms = g72.ms;
+  Chat c;
+  threeWeeks(c, 300);   // about 7.5 s of fake card time for the transcript
+  SlowFiles slow(c.files, ms);
+  SlowOld old;
+  old.ms = &ms;
+  for (uint64_t id = 1; id <= 6000; ++id) old.rows.push_back(oldRow(id, kStart - kDay + id, tx::RowRole::Owner, "pebble " + std::to_string(id)));
+  tx::ClearMemo memo;
+  tx::SearchDeps d;
+  d.files = &slow;
+  d.chatKey = kChat;
+  d.old = &old;
+  d.nowMs = [&ms] { return ms; };
+  d.limits.wallMs = tx::kSearchDeviceWallMs;
+  d.clears = &memo;
+  tx::SearchAsk a;
+  a.query = "pebble";
+  a.before = "t" + std::to_string(c.log.segment()) + "." + std::to_string(c.log.segmentBytes()) + ",om00000100~0,12";
+  TEST_ASSERT_TRUE(tx::cursorOk(a.before));
+  const uint32_t t0 = ms, reads0 = old.reads;
+  tx::SearchOutcome o;
+  TEST_ASSERT_TRUE(tx::search(d, a, o).ok());
+  TEST_ASSERT_TRUE(o.held);
+  TEST_ASSERT_EQUAL_STRING(a.before.c_str(), o.next.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(old.reads - reads0 >= 10, ("the scan got " + std::to_string(old.reads - reads0) + " pages").c_str());
+  TEST_ASSERT_TRUE_MESSAGE(ms - t0 <= tx::kSearchDeviceWallMs + 400, ("the call ran " + std::to_string(ms - t0)).c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_words_match_all_case_insensitive);
@@ -1116,6 +1227,9 @@ int main(int, char**) {
   RUN_TEST(test_e2z72_r3_a_long_store_with_no_clear_returns_every_match_once);
   RUN_TEST(test_e2z72_r3_a_clear_at_row_2900_returns_only_the_rows_after_it_once);
   RUN_TEST(test_e2z75_two_adjacent_spans_make_one_line_and_no_trailing_one);
+  RUN_TEST(test_e2z75_r2_a_span_past_the_bound_is_not_named);
+  RUN_TEST(test_e2z75_r2_no_trailing_line_without_a_read_of_this_call);
+  RUN_TEST(test_e2z75_r2_a_held_continued_call_spends_its_budget_on_the_scan);
   RUN_TEST(test_e2z75_with_the_record_no_row_past_the_bound_is_read);
   RUN_TEST(test_e2z75_without_a_record_the_scan_learns_the_bound_once);
   RUN_TEST(test_e2z75_a_memo_lost_in_the_middle_of_the_chain_returns_every_match_once);

@@ -242,6 +242,7 @@ std::string EpisodicRowSource::page(const std::string& cursor, uint64_t after, u
   EpiQueryInfo info;
   const std::vector<EpisodicMessage> rows = query_(forwardQuery(sid_, cursor, max - out.size()), info);
   ++queries_;
+  if (pastBound(info, rows, upTo)) info.unreadable.clear();   // round 2 (record-bound:2): not this read's to name
   if (!info.unreadable.empty()) unreadable_.push_back(info.unreadable);
   // A stale byte cursor names a region that is gone: the row id again.
   if (info.cursorStale) return rowIdString(newestOf(out, after));
@@ -249,6 +250,15 @@ std::string EpisodicRowSource::page(const std::string& cursor, uint64_t after, u
   end = takeRows(rows, after, upTo, out) || !info.newerExists;
   markGap(info, rows, out, was);
   return nextCursor(info, newestOf(out, after));
+}
+
+// Lane E2-Z75 round 2 (record-bound:2): a span the store met past the read's bound (a row past it comes before the
+// span) lies in rows the read does not want (engine 2's own past the earlier engine's newest row): never named.
+bool EpisodicRowSource::pastBound(const EpiQueryInfo& info, const std::vector<EpisodicMessage>& rows, uint64_t upTo) {
+  if (!upTo || info.unreadable.empty()) return false;
+  for (size_t i = 0; i < rows.size() && i < info.unreadableAt; ++i)
+    if (rowIdNumber(rows[i].id) > upTo) return true;
+  return false;
 }
 
 void EpisodicRowSource::markGap(const EpiQueryInfo& info, const std::vector<EpisodicMessage>& rows,

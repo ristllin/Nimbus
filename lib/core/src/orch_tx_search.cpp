@@ -885,15 +885,17 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
   if (!st.ok() || stop) return st;
   std::vector<DayRow> rows;
   const uint64_t bound = windowBound();   // E2-Z75: no row past it is read
+  bool readAny = false;                   // round 2 (fallback-held-call:1): the trailing line only after this read
   while (bound != UINT64_MAX && (!bound || after < bound)) {
     bool end = false;
     rows.clear();
     if (!(st = d.old->read(after, bound, kOldPageRows, rows, end, out.card)).ok()) return st;
+    readAny = true;
     if (d.pace) d.pace();   // a page of the earlier engine's rows read (lane E2-Z72)
     if (!(st = oldPage(rows, after, answered, stop)).ok() || stop) return st;
     if (end || rows.empty()) break;
   }
-  if (d.old->gapPending()) gapUpTo(0);   // E2-Z75: a span named after the last row read, by position
+  if (readAny && d.old->gapPending()) gapUpTo(0);   // E2-Z75: a span named after the last row read, by position
   finished = true;
   return Status::success();
 }
@@ -1182,6 +1184,14 @@ Status search(const SearchDeps& d, const SearchAsk& a, SearchOutcome& out) {
     scan.ranked.keep = std::min<size_t>(c.rank + d.limits.maxHits, d.limits.rankedMax + d.limits.maxHits);
     scan.oldRanked.keep = scan.ranked.keep;
     if (!c.fresh) restore(scan, c);
+    // Round 2 (fallback-held-call:2): a continued window whose /clear scan is not done gives the call's budget to the
+    // scan before the transcript part is read again; still not done: held at once with the same cursor.
+    bool pending = false;
+    if (scan.continued && d.old) {
+      const Status ps = scan.clearScan(pending);
+      if (!ps.ok()) return out.next = a.before, ps;
+      if (pending) return held(out, a.before), Status::success();
+    }
     const Pos from = c.fresh ? tPos(0, 0) : c.start;
     const Status st = (from.kind == Pos::O && !d.old) ? Status::success() : scanWindow(scan, from);
     if (!st.ok()) {

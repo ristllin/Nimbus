@@ -106,6 +106,7 @@ class EpisodicRowSource : public RowSource {
   uint64_t gapId_ = 0;
   void markGap(const EpiQueryInfo& info, const std::vector<EpisodicMessage>& rows, std::vector<DayRow>& out,
                size_t was);
+  static bool pastBound(const EpiQueryInfo& info, const std::vector<EpisodicMessage>& rows, uint64_t upTo);
 };
 
 // ---- the standing rules -----------------------------------------------------------------
