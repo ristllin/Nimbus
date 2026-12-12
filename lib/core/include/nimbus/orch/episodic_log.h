@@ -564,6 +564,15 @@ class AppendLogEpisodicStore : public EpisodicStore {
 
   EpiFs& fs_;
   std::string dir_;
+  // Lane E2-Z73: a day-stream's span the card would not give back, from its first failed window to the stream's
+  // cold end (the walk skips the rest of that day): not read again this boot, named again each time it is met.
+  // Bounded (kBadSpansMax, the oldest given up); a span on a day-stream re-created since is a different file and day.
+  struct BadSpan {
+    uint32_t day;
+    long from;
+  };
+  static constexpr size_t kBadSpansMax = 8;
+  mutable std::vector<BadSpan> badSpans_;
   int recentCap_;
   std::vector<IdxRec, WorkingAllocator<IdxRec>>       index_;   // one per message, oldest-first (PSRAM)
   std::vector<CachedMsg, WorkingAllocator<CachedMsg>> recent_;  // last <=recentCap_ full messages (PSRAM)

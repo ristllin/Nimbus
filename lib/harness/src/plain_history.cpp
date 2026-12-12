@@ -271,6 +271,8 @@ void absorb(tx::SearchOutcome& all, tx::SearchOutcome& o, const std::string& pre
   all.card.longestMs = std::max(all.card.longestMs, o.card.longestMs);
   all.oldRead = all.oldRead || o.oldRead;
   all.unreadBulk += o.unreadBulk;
+  all.card.gaps += o.card.gaps;
+  if (o.gap && !all.gap) all.gap = true, all.gapFromT = o.gapFromT, all.gapToT = o.gapToT;
   all.further = o.further;
   all.furtherFromT = o.furtherFromT;
   all.furtherToT = o.furtherToT;
@@ -371,6 +373,14 @@ bool HistoryTools::askOf(const TurnCtx& turn, JsonObjectConst a, tx::SearchAsk& 
   return tx::cursorOk(own) && !(ask.fromT && ask.toT && ask.fromT > ask.toT);
 }
 
+// Lane E2-Z73 (PC-0577): a span of the earlier engine's rows the card would not give back, named by the rows read
+// around it, from existing literals only: "<when> to <when> (earlier engine) results unreadable" ("..." for a side
+// with no row read). The hits found around it stand.
+std::string HistoryTools::gapLine(const tx::SearchOutcome& o) const {
+  const auto side = [this](uint64_t t) { return t ? hourOf(t, tz(t)) : std::string(R::kCutMark); };   // hour stamps
+  return side(o.gapFromT) + R::kSearchTo + side(o.gapToT) + R::kSrcEarlier + R::kSearchUnread + "\n";
+}
+
 // The hits, best first, then the rest: how many more matches the window holds and their dates, or
 // how far the reading went and that older parts were not read, with the cursor; or that it reached
 // the start of the range.
@@ -384,6 +394,7 @@ std::string HistoryTools::answerText(const tx::SearchOutcome& o, const tx::Statu
   }
   if (o.hits.empty()) text += std::string(R::kSearchNone) + "\n";
   if (o.unreadBulk) text += std::to_string(o.unreadBulk) + R::kSearchUnread + "\n";
+  if (o.gap) text += gapLine(o);
   return text + restText(o, [this](uint64_t t) { return whenOf(t, tz(t)); });
 }
 

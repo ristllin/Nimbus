@@ -99,6 +99,12 @@ class EpisodicRowSource : public RowSource {
   std::string resume_;        // the store's continuation token after it ("" = the row id)
   uint32_t queries_ = 0;
   std::vector<std::string> unreadable_;
+  // Lane E2-Z73: a span was named and the row after it is not handed out yet: the first row taken with an id from
+  // gapId_ on gets gapBefore (UINT64_MAX: the span came after the page's rows, the next page's first row).
+  bool gapPending_ = false;
+  uint64_t gapId_ = 0;
+  void markGap(const EpiQueryInfo& info, const std::vector<EpisodicMessage>& rows, std::vector<DayRow>& out,
+               size_t was);
 };
 
 // ---- the standing rules -----------------------------------------------------------------

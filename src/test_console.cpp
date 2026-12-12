@@ -293,7 +293,32 @@ void fsputPump() {
 // file's readable bytes and whole lines; EPIDUMP <name> <off> <len>: those bytes in base64 (3 KB a line) so the host
 // can rebuild the readable parts. Test builds only; the watchdog is fed between windows (this runs on the loop).
 // No static buffer: one heap window per call.
-void epiScanFile(fs::FS& fs, const String& name) {
+// The output of the long scans goes to /z73walk.txt (EPIOUT prints it): lines printed while a long loop op ran were
+// lost on this bench's console.
+void epiAddf(std::string& o, const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  va_list ap2;
+  va_copy(ap2, ap);
+  const int n = vsnprintf(nullptr, 0, fmt, ap);
+  va_end(ap);
+  if (n > 0) {
+    const size_t at = o.size();
+    o.resize(at + size_t(n) + 1);
+    vsnprintf(&o[at], size_t(n) + 1, fmt, ap2);
+    o.resize(at + size_t(n));
+  }
+  va_end(ap2);
+}
+void epiSave(const char* what, const std::string& out) {
+  {
+    agent::memory::Lock lk;
+    File f = agent::memory::dataFs().open("/z73walk.txt", FILE_WRITE);
+    if (f) { f.write((const uint8_t*)out.data(), out.size()); f.close(); }
+  }
+  Serial.printf("%s saved %u B\n", what, unsigned(out.size()));
+}
+void epiScanFile(fs::FS& fs, const String& name, std::string& out) {
   File f = fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ);
   if (!f) { Serial.printf("EPISCAN %s open failed\n", name.c_str()); return; }
   const size_t size = f.size();
@@ -314,31 +339,93 @@ void epiScanFile(fs::FS& fs, const String& name) {
     }
     if (n != int(want)) {
       bad += want;
-      Serial.printf("EPISCAN %s bad=%u-%u got=%d ms=%lu\n", name.c_str(), unsigned(off), unsigned(off + want), n,
+      epiAddf(out, "EPISCAN %s bad=%u-%u got=%d ms=%lu\n", name.c_str(), unsigned(off), unsigned(off + want), n,
                     (unsigned long)(millis() - t0));
       continue;
     }
     good += want;
     for (size_t i = 0; i < want; i++) lines += buf[i] == '\n';
+    if ((off / 4096) % 64 == 0) epiAddf(out, "EPISCAN %s at=%u\n", name.c_str(), unsigned(off));
   }
-  Serial.printf("EPISCAN %s size=%u readable=%u unreadable=%u lines=%u\n", name.c_str(), unsigned(size),
+  epiAddf(out, "EPISCAN %s size=%u readable=%u unreadable=%u lines=%u\n", name.c_str(), unsigned(size),
                 unsigned(good), unsigned(bad), unsigned(lines));
 }
 void epiScan(String arg) {
   arg.trim();
   fs::FS& fs = agent::memory::dataFs();
-  if (arg.length()) return epiScanFile(fs, arg);
+  if (arg.length()) { std::string out; epiScanFile(fs, arg, out); return epiSave("EPISCAN", out); }
+  std::string out;
   File d = fs.open("/mem/episodic");
   if (!d || !d.isDirectory()) { Serial.println("EPISCAN no folder"); return; }
-  std::vector<String> names;
-  for (File e = d.openNextFile(); e; e = d.openNextFile()) {
-    if (!e.isDirectory()) names.push_back(String(e.name()));
+  for (File e = d.openNextFile(); e; e = d.openNextFile()) {   // the listing only; EPISCAN <name> scans one
+    esp_task_wdt_reset();
+    epiAddf(out, "EPISCAN file %s size=%u dir=%d\n", e.name(), unsigned(e.size()), int(e.isDirectory()));
     e.close();
   }
   d.close();
-  for (const String& n : names) epiScanFile(fs, n);
-  Serial.println("EPISCAN end");
+  epiAddf(out, "EPISCAN end\n");
+  epiSave("EPISCAN", out);
 }
+// EPIWALK <session> [cursor]: the earlier engine's rows walked forward as the search's row source asks for them
+// (cold, after a cursor, 40 a page): per page the rows, the first and last id, the next cursor, newerExists,
+// cursorStale and the unreadable span the store named. Test builds only; the lock is held per page only.
+void epiWalk(String arg) {
+  arg.trim();
+  const int sp = arg.indexOf(' ');
+  const std::string sid = (sp < 0 ? arg : arg.substring(0, sp)).c_str();
+  std::string cursor = sp < 0 ? "m00000000" : arg.substring(sp + 1).c_str();
+  std::string out;   // written to /z73walk.txt at the end (EPIOUT prints it): the console stays quiet meanwhile
+  char line[400];
+  const uint32_t start = millis();
+  for (int page = 0; page < 400; ++page) {
+    esp_task_wdt_reset();
+    nimbus::orch::MsgQuery q;
+    q.sessionId = sid;
+    q.coldScan = true;
+    q.after = cursor;
+    q.limit = 40;
+    nimbus::orch::EpiQueryInfo info;
+    std::vector<nimbus::orch::EpisodicMessage> rows;
+    const uint32_t t0 = millis();
+    {
+      agent::memory::Lock lk;
+      rows = agent::memory::episodic().query(q, &info);
+    }
+    snprintf(line, sizeof line,
+             "EPIWALK p=%d after=%s rows=%u first=%s last=%s next=%s newer=%d stale=%d unreadable=%s ms=%lu\n", page,
+             cursor.c_str(), unsigned(rows.size()), rows.empty() ? "-" : rows.front().id.c_str(),
+             rows.empty() ? "-" : rows.back().id.c_str(), info.nextAfter.c_str(), int(info.newerExists),
+             int(info.cursorStale), info.unreadable.empty() ? "-" : info.unreadable.c_str(),
+             (unsigned long)(millis() - t0));
+    out += line;
+    if (!info.newerExists) break;
+    const std::string next = info.nextAfter.empty() ? (rows.empty() ? std::string() : rows.back().id) : info.nextAfter;
+    if (next.empty() || next == cursor) break;
+    cursor = next;
+    vTaskDelay(1);
+  }
+  snprintf(line, sizeof line, "EPIWALK end ms=%lu\n", (unsigned long)(millis() - start));
+  out += line;
+  {
+    agent::memory::Lock lk;
+    File f = agent::memory::dataFs().open("/z73walk.txt", FILE_WRITE);
+    if (f) { f.write((const uint8_t*)out.data(), out.size()); f.close(); }
+  }
+  Serial.printf("EPIWALK saved %u B\n", unsigned(out.size()));
+}
+
+// EPIOUT: the last EPIWALK's lines (test builds only).
+void epiOut() {
+  std::string text;
+  {
+    agent::memory::Lock lk;
+    File f = agent::memory::dataFs().open("/z73walk.txt", FILE_READ);
+    if (f) { while (f.available()) text += char(f.read()); f.close(); }
+  }
+  Serial.print(text.c_str());
+  Serial.println("EPIOUT end");
+}
+
 void epiDump(String arg) {
   arg.trim();
   const int a = arg.indexOf(' '), b = arg.indexOf(' ', a + 1);
@@ -350,6 +437,7 @@ void epiDump(String arg) {
   std::unique_ptr<unsigned char[]> b64(new (std::nothrow) unsigned char[4200]);
   if (!buf || !b64) { Serial.println("EPIDUMP no memory"); return; }
   fs::FS& fs = agent::memory::dataFs();
+  std::string out;
   for (; off < end; off += 3072) {
     esp_task_wdt_reset();
     const size_t want = std::min<size_t>(3072, end - off);
@@ -360,12 +448,13 @@ void epiDump(String arg) {
       if (g && g.seek(off)) n = g.read(buf.get(), want);
       if (g) g.close();
     }
-    if (n <= 0) { Serial.printf("EPIDUMP %u fail\n", unsigned(off)); continue; }
+    if (n <= 0) { epiAddf(out, "EPIDUMP %u fail\n", unsigned(off)); continue; }
     size_t olen = 0;
     mbedtls_base64_encode(b64.get(), 4200, &olen, buf.get(), size_t(n));
-    Serial.printf("EPIDUMP %u %.*s\n", unsigned(off), int(olen), (const char*)b64.get());
+    epiAddf(out, "EPIDUMP %u %.*s\n", unsigned(off), int(olen), (const char*)b64.get());
   }
-  Serial.println("EPIDUMP end");
+  epiAddf(out, "EPIDUMP end\n");
+  epiSave("EPIDUMP", out);
 }
 
 void fstat(String path) {
@@ -1492,6 +1581,8 @@ void dispatch(String line) {
   if (line.startsWith("FSTAT ")) { fstat(line.substring(6)); return; }
   if (line == "EPISCAN" || line.startsWith("EPISCAN ")) { epiScan(line.substring(7)); return; }   // lane E2-Z73
   if (line.startsWith("EPIDUMP ")) { epiDump(line.substring(8)); return; }
+  if (line.startsWith("EPIWALK ")) { epiWalk(line.substring(8)); return; }
+  if (line == "EPIOUT") { epiOut(); return; }
 
   if (line == "PING") {
     reply("PONG");                                       // F13 liveness / reconnect probe

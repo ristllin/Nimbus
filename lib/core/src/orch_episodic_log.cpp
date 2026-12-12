@@ -834,9 +834,10 @@ std::string idCursor(uint32_t sfx) {
 }
 // A span the card would not give back: the first one a call meets is kept (the caller
 // pages on and meets the next).
-void noteUnreadable(EpiQueryInfo& info, uint32_t day, long from, long to) {
-  if (info.unreadable.empty())
-    info.unreadable = byteCursor(day, from) + "-" + std::to_string((long long)to);
+void noteUnreadable(EpiQueryInfo& info, uint32_t day, long from, long to, size_t at = 0) {
+  if (!info.unreadable.empty()) return;
+  info.unreadable = byteCursor(day, from) + "-" + std::to_string((long long)to);
+  info.unreadableAt = at;
 }
 bool pageFull(const MsgQuery& q, const std::vector<EpisodicMessage>& out) {
   return q.limit > 0 && (int)out.size() >= q.limit;
@@ -1153,8 +1154,16 @@ bool AppendLogEpisodicStore::coldDay(AfterPage& p, uint32_t day, long off, long 
     }
     std::string buf;
     size_t last = 0;
-    if (!coldWindow(path, off, end, buf, last, bytes)) {   // the card would not give it back
-      noteUnreadable(p.info, day, off, end);
+    // Lane E2-Z73: a span that failed before this boot is not read again (each failed read can cost the card's
+    // timeouts); it is named again, and the walk goes on with the next day-stream's first whole row.
+    const bool knownBad = std::any_of(badSpans_.begin(), badSpans_.end(),
+                                      [&](const BadSpan& b) { return b.day == day && b.from <= off; });
+    if (knownBad || !coldWindow(path, off, end, buf, last, bytes)) {   // the card would not give it back
+      if (!knownBad) {
+        if (badSpans_.size() >= kBadSpansMax) badSpans_.erase(badSpans_.begin());
+        badSpans_.push_back(BadSpan{day, off});
+      }
+      noteUnreadable(p.info, day, off, end, p.out.size());
       return true;   // the rest of this day's cold bytes: named, and the walk goes on
     }
     if (emitColdLines(p, buf, last, day, off)) return false;

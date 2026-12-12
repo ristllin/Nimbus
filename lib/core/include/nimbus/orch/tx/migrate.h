@@ -138,6 +138,7 @@ struct DayRow {
   std::string photoRef;
   bool ours = false;      // engine 2 wrote it (tag "e2"): never imported
   bool clearBoundary = false;   // the earlier engine's /clear row (tag "ev:clear"): older rows were cleared
+  bool gapBefore = false;   // lane E2-Z73: a span the store could not read lies between the row before and this one
   std::string text;
 };
 

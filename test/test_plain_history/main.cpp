@@ -354,7 +354,7 @@ class FakeOld : public tx::OldRows {
  public:
   std::vector<tx::DayRow> rows;   // id order
   bool refuse = false;
-  tx::Status read(uint64_t after, size_t max, std::vector<tx::DayRow>& out, bool& end, tx::ReadStats&) override {
+  tx::Status read(uint64_t after, size_t max, std::vector<tx::DayRow>& out, bool& end, tx::ReadStats& st) override {
     if (refuse) return tx::Status::fail(tx::Err::Io, "fake.old");
     out.clear();
     end = true;
@@ -365,6 +365,7 @@ class FakeOld : public tx::OldRows {
         break;
       }
       out.push_back(r);
+      st.gaps += r.gapBefore;   // lane E2-Z73: the store skipped a span before this row
     }
     return tx::Status::success();
   }
@@ -1167,6 +1168,42 @@ static void test_view_opens_an_earlier_row_and_never_a_cleared_one() {
   TEST_ASSERT_TRUE(failed.isError);
   TEST_ASSERT_FALSE(has(failed.text, "no match"));
   TEST_ASSERT_TRUE(has(failed.text, "card read failed"));
+}
+
+// Lane E2-Z73 (PC-0577): a span of the earlier engine's rows the card would not give back: the hits before and after it
+// come back, and one true line names the unread part between the rows read around it (existing literals only), never
+// "card read failed".
+static void test_e2z73_an_unread_span_keeps_the_hits_and_names_the_part() {
+  txb::MemFiles files;
+  FakeOld old;
+  const uint64_t t0 = kNow - 90 * kDay;
+  for (uint64_t id = 10; id < 40; ++id) {
+    tx::DayRow r;
+    r.id = id;
+    r.t = t0 + id * 3600;
+    r.role = tx::RowRole::Owner;
+    r.text = id == 12 ? "the bike lock code is 1111" : id == 35 ? "the new bike lock code is 2222" : "row " + std::to_string(id);
+    r.gapBefore = id == 30;   // rows 20 to 29 lay in the span: not handed out
+    if (id < 20 || id >= 30) old.rows.push_back(r);
+  }
+  plain::HistoryDeps d;
+  d.files = &files;
+  d.oldRows = [&old](const std::string&) -> tx::OldRows* { return &old; };
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001", "1001", owner);
+  const plain::ToolOutput s = call(h, t, "search", R"({"query":"bike lock code"})");
+  TEST_ASSERT_FALSE_MESSAGE(s.isError, s.text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(s.text, "1111") && has(s.text, "2222"), s.text.c_str());
+  TEST_ASSERT_FALSE(has(s.text, "card read failed"));
+  TEST_ASSERT_TRUE_MESSAGE(has(s.text, std::string(plain::texts::tool_results::kSearchTo)) &&
+                               has(s.text, std::string(plain::texts::tool_results::kSrcEarlier) +
+                                               plain::texts::tool_results::kSearchUnread + "\n"),
+                           s.text.c_str());
+  // No span: no such line.
+  for (auto& r : old.rows) r.gapBefore = false;
+  const plain::ToolOutput clean = call(h, t, "search", R"({"query":"bike lock code"})");
+  TEST_ASSERT_FALSE(has(clean.text, plain::texts::tool_results::kSearchUnread));
 }
 
 // Finding 6: a photo the bounded scan did not reach says how far back it read, not "card read failed".
@@ -3147,6 +3184,7 @@ int main(int, char**) {
   RUN_TEST(test_with_search_and_view_registered_every_text_naming_them_is_true);
   RUN_TEST(test_outside_content_keeps_its_class_over_every_kind);
   RUN_TEST(test_view_opens_an_earlier_row_and_never_a_cleared_one);
+  RUN_TEST(test_e2z73_an_unread_span_keeps_the_hits_and_names_the_part);
   RUN_TEST(test_a_photo_beyond_the_scan_says_how_far_it_read);
   RUN_TEST(test_files_scope_finds_words_inside_stored_text_files);
   RUN_TEST(test_files_scope_takes_a_project);

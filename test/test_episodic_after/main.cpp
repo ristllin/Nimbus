@@ -30,6 +30,8 @@ namespace {
 struct FakeFs : EpiFs {
   std::map<std::string, std::string> files;
   std::set<std::string> unreadable;   // paths whose reads fail (a bad sector)
+  std::map<std::string, long> badFrom;   // lane E2-Z73: a path's reads that reach this offset fail (a broken span)
+  mutable int badReads = 0;              // reads that reached such a span
   mutable int readRanges = 0;
   mutable long bytesRead = 0;
 
@@ -51,6 +53,8 @@ struct FakeFs : EpiFs {
     readRanges++;
     auto it = files.find(path);
     if (it == files.end() || unreadable.count(path) || offset < 0 || len < 0) return std::string();
+    const auto bf = badFrom.find(path);
+    if (bf != badFrom.end() && offset + len > bf->second) return badReads++, std::string();
     if ((size_t)(offset + len) > it->second.size()) return std::string();
     bytesRead += len;
     return it->second.substr((size_t)offset, (size_t)len);
@@ -436,6 +440,43 @@ static void test_an_unreadable_span_is_reported() {
   assertSame(want, got);
 }
 
+// Lane E2-Z73: a span of a day-stream that fails (the classic's card: its 6 Dec stream reads to 64 KiB and no
+// further) is named each time it is met, with the rows before it in the page counted, and read only once a boot:
+// the second walk does not touch it. The rows before it and every other day's come back each time.
+static void test_a_failed_span_is_read_once_a_boot_and_named_each_time() {
+  const Corpus c = Corpus::make(5, 10, 600);
+  FakeFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(40, 0);
+  const std::string bad = s.dayFile(kDay0 + 1);
+  fs.badFrom[bad] = fs.size(bad) / 2;
+  std::string span1, span2;
+  const auto first = pageAll(s, idOf(2), 1000, true, nullptr, &span1);
+  const int badAfterFirst = fs.badReads;
+  TEST_ASSERT_TRUE_MESSAGE(badAfterFirst >= 1, "the span was tried once");
+  TEST_ASSERT_TRUE_MESSAGE(span1.find(std::to_string(kDay0 + 1)) == 0, span1.c_str());
+  const auto second = pageAll(s, idOf(2), 1000, true, nullptr, &span2);
+  TEST_ASSERT_EQUAL_MESSAGE(badAfterFirst, fs.badReads, "the second walk does not read the failed span again");
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(span1.c_str(), span2.c_str(), "and names it again");
+  assertSame(first, second);
+  // The rows of that day before the span came back (the first half of the stream is readable).
+  int onBadDay = 0;
+  for (const auto& id : first)
+    for (const auto& m : c.all)
+      if (m.id == id && m.tsHours / 24 == kDay0 + 1) ++onBadDay;
+  TEST_ASSERT_TRUE_MESSAGE(onBadDay > 0, "the rows before the span stand");
+  // Where the span fell in its page: the rows the page held before it.
+  EpiQueryInfo info;
+  const auto page = s.query(chatAfter(idOf(2), 1000, true), &info);
+  TEST_ASSERT_FALSE(info.unreadable.empty());
+  TEST_ASSERT_TRUE(info.unreadableAt > 0 && info.unreadableAt <= page.size());
+  TEST_ASSERT_TRUE(page[info.unreadableAt - 1].tsHours / 24 <= kDay0 + 1);
+}
+
 // The photo-record overlay applies to after-reads like any other read.
 static void test_the_overlay_patches_after_reads() {
   const Corpus c = Corpus::make(1, 6);
@@ -477,6 +518,7 @@ int main(int, char**) {
   RUN_TEST(test_the_store_names_a_stale_byte_cursor_and_only_that);
   RUN_TEST(test_a_no_clock_stream_does_not_move_the_cold_start);
   RUN_TEST(test_an_unreadable_span_is_reported);
+  RUN_TEST(test_a_failed_span_is_read_once_a_boot_and_named_each_time);
   RUN_TEST(test_the_overlay_patches_after_reads);
   RUN_TEST(test_text_filter_keeps_the_order);
   return UNITY_END();

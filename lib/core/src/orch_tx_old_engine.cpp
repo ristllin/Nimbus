@@ -226,6 +226,7 @@ Status EpisodicRowSource::read(uint64_t after, uint64_t upTo, size_t max, std::v
   // A read that goes on where the previous one stopped continues from the store's own token (a
   // cold byte cursor); any other start is the row id.
   const bool goesOn = after && after == lastServed_ && !resume_.empty();
+  if (!goesOn) gapPending_ = false;
   std::string cursor = goesOn ? resume_ : rowIdString(after);
   for (uint32_t n = 0; n < kMaxQueriesPerRead && !end && out.size() < max; ++n) cursor = page(cursor, after, upTo, max, out, end);
   if (!end && out.empty()) return Status::fail(Err::Io, "tx::EpisodicRowSource::read");
@@ -243,8 +244,21 @@ std::string EpisodicRowSource::page(const std::string& cursor, uint64_t after, u
   if (!info.unreadable.empty()) unreadable_.push_back(info.unreadable);
   // A stale byte cursor names a region that is gone: the row id again.
   if (info.cursorStale) return rowIdString(newestOf(out, after));
+  const size_t was = out.size();
   end = takeRows(rows, after, upTo, out) || !info.newerExists;
+  markGap(info, rows, out, was);
   return nextCursor(info, newestOf(out, after));
+}
+
+void EpisodicRowSource::markGap(const EpiQueryInfo& info, const std::vector<EpisodicMessage>& rows,
+                                std::vector<DayRow>& out, size_t was) {
+  if (!info.unreadable.empty()) {
+    gapPending_ = true;
+    gapId_ = info.unreadableAt < rows.size() ? dayRowOf(rows[info.unreadableAt]).id : UINT64_MAX;
+  }
+  for (size_t i = was; gapPending_ && i < out.size(); ++i)
+    if (out[i].id >= gapId_) out[i].gapBefore = true, gapPending_ = false;
+  if (gapPending_ && gapId_ == UINT64_MAX) gapId_ = 0;   // the next page's first row is the one after it
 }
 
 Status EpisodicRowSource::newest(uint64_t& id) {

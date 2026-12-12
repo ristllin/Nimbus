@@ -298,6 +298,17 @@ before any old-row window returns hits) ends "older unread; before=<cursor>" (kS
 lead ", ") instead of "more: searched to , older unread; before=<cursor>" with an empty date. No new literal; tool
 results stay at 10,876 of 10,880 B. A fact, no order.
 
+PC-0577 (lane E2-Z73, P-C; the search tool's result, catalog e2 tool results, lib/harness/src/plain_history.cpp
+HistoryTools::gapLine): when the earlier engine's store skips a span of its rows the card will not give back, the
+search result keeps its hits and adds one line, "<hour> to <hour> (earlier engine) results unreadable" ("..." on a
+side with no row read), naming the rows read just before and after the span; it took the place of the whole call
+failing with "card read failed; before=" (the head then searched again and again: five searches in one recall turn
+on the classic, whose 6 Dec day-stream reads to 64 KiB and no further). Built only from existing literals
+(kSearchTo, kSrcEarlier, kSearchUnread, kCutMark): no new bytes, tool results stay at 10,876 of 10,880 B. A fact,
+no order. Red: test_plain_history test_e2z73_an_unread_span_keeps_the_hits_and_names_the_part (the line absent with
+the code before this entry), test_tx_search test_an_unreadable_old_span_keeps_the_hits_around_it_and_says_so (the
+call was Io).
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d

@@ -33,8 +33,9 @@ namespace {
 
 // The earlier engine's rows of one chat through the import's own forward reader (EpisodicRowSource:
 // the store's `after` query, cold scan on, ring and cold regions alike, a stale byte cursor re-read
-// from the row id), each store query one card-lock hold; a span it could not read is Io (lane
-// E2-SRCH2: the newest-first page query stopped after one page on a ring-resident store).
+// from the row id), each store query one card-lock hold; a span it could not read is skipped and said (lane
+// E2-Z73; it was Io), the store not reading it again this boot (lane E2-SRCH2: the newest-first page query stopped
+// after one page on a ring-resident store).
 struct OldBinding {
   std::string chat;
   std::unique_ptr<tx::EpisodicRowSource> src;

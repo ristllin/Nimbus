@@ -630,28 +630,79 @@ static void test_rows_a_reentry_named_are_searched() {
   TEST_ASSERT_EQUAL_STRING("m0000002d", o.hits[0].id.c_str());
 }
 
-// Finding 7: a store that reports a span it could not read is a failed read, not fewer rows.
-static void test_an_unreadable_old_span_is_io() {
-  struct Src : tx::RowSource {
-    size_t bad = 0;
-    tx::Status read(uint64_t, uint64_t, size_t, std::vector<tx::DayRow>& out, bool& end) override {
-      out.clear();
-      end = true;
-      ++bad;   // the store skipped a span it would not give back
-      return tx::Status::success();
+// Finding 7, amended by lane E2-Z73 (the classic's card): a span the store could not read is skipped and said, the hits
+// before and after it come back once each, and the gap lies between the rows read around it (it was Io before, and
+// the head searched again and again). Through the device's row source over a store that names the span mid-page.
+static void test_an_unreadable_old_span_keeps_the_hits_around_it_and_says_so() {
+  const uint32_t h0 = 491000;   // hours since 1970
+  std::vector<nimbus::orch::EpisodicMessage> all;
+  for (uint32_t i = 1; i <= 30; ++i) {
+    nimbus::orch::EpisodicMessage m;
+    m.id = tx::rowIdString(0x100 + i);
+    m.sessionId = kChat;
+    m.tsHours = h0 + i;
+    m.role = i % 2 ? "user" : "assistant";
+    m.kind = nimbus::orch::MsgKind::Message;
+    m.text = i == 5 ? "the bike lock code is 1111" : i == 25 ? "the new bike lock code is 2222" : "row " + std::to_string(i);
+    all.push_back(m);
+  }
+  // Rows 11 to 18 lie in the span the card will not give back: the store hands out 1-10, names the span with 10 rows
+  // before it, then 19-30 (as the device's cold walk does: the rest of that day-stream skipped, the next one read).
+  tx::EpisodicRowSource src(kChat, [&](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+    std::vector<nimbus::orch::EpisodicMessage> out;
+    const uint64_t after = tx::rowIdNumber(q.after);
+    bool spanned = false;
+    for (const auto& m : all) {
+      const uint64_t id = tx::rowIdNumber(m.id);
+      if (id <= after) continue;
+      if (id >= 0x100 + 11 && id <= 0x100 + 18) {
+        if (!spanned && info.unreadable.empty()) info.unreadable = "20454:4096-8192", info.unreadableAt = out.size();
+        spanned = true;
+        continue;
+      }
+      out.push_back(m);
     }
-    tx::Status newest(uint64_t& id) override { return id = 0, tx::Status::success(); }
-  } src;
-  tx::RowSourceRows old(src, nullptr, [&src] { return src.bad; });
+    return out;
+  });
+  tx::RowSourceRows old(src, nullptr, [&src] { return src.unreadable().size(); });
   Chat c;
   tx::SearchDeps d;
   d.files = &c.files;
   d.chatKey = kChat;
   d.old = &old;
   tx::SearchAsk a;
-  a.query = "anything";
+  a.query = "bike lock code";
   tx::SearchOutcome o;
-  TEST_ASSERT_TRUE(tx::search(d, a, o).err == tx::Err::Io);
+  TEST_ASSERT_TRUE_MESSAGE(tx::search(d, a, o).ok(), "the call stands: a span it could not read is said, not Io");
+  TEST_ASSERT_EQUAL(2, (int)o.hits.size());
+  int seen1111 = 0, seen2222 = 0;
+  for (const auto& h : o.hits) {
+    seen1111 += h.excerpt.find("1111") != std::string::npos;
+    seen2222 += h.excerpt.find("2222") != std::string::npos;
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(1, seen1111, "the hit before the span, once");
+  TEST_ASSERT_EQUAL_MESSAGE(1, seen2222, "the hit after the span, once");
+  TEST_ASSERT_TRUE(o.gap);
+  TEST_ASSERT_EQUAL_UINT64((uint64_t)(h0 + 10) * 3600ULL, o.gapFromT);   // the row read before it
+  TEST_ASSERT_EQUAL_UINT64((uint64_t)(h0 + 19) * 3600ULL, o.gapToT);     // the row read after it
+  TEST_ASSERT_TRUE(o.card.gaps >= 1);
+  // A store with no bad span: no gap, the same hits.
+  tx::EpisodicRowSource clean(kChat, [&](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo&) {
+    std::vector<nimbus::orch::EpisodicMessage> out;
+    for (const auto& m : all)
+      if (tx::rowIdNumber(m.id) > tx::rowIdNumber(q.after)) out.push_back(m);
+    return out;
+  });
+  tx::RowSourceRows cleanOld(clean, nullptr, [&clean] { return clean.unreadable().size(); });
+  d.old = &cleanOld;
+  tx::SearchOutcome o2;
+  TEST_ASSERT_TRUE(tx::search(d, a, o2).ok());
+  TEST_ASSERT_FALSE(o2.gap);
+  TEST_ASSERT_EQUAL(0, (int)o2.card.gaps);
+  TEST_ASSERT_EQUAL(2, (int)o2.hits.size());
+}
+
+static void test_a_bulk_file_the_card_cannot_stat_is_io() {
   // A bulk file the card cannot stat, in a folder it cannot list, is Io, not "gone".
   struct NoStat : txb::MemFiles {
     bool size(const std::string&, size_t&) override { return false; }
@@ -908,7 +959,8 @@ int main(int, char**) {
   RUN_TEST(test_every_earlier_row_below_the_import_is_read);
   RUN_TEST(test_rows_before_an_earlier_clear_are_never_read);
   RUN_TEST(test_rows_a_reentry_named_are_searched);
-  RUN_TEST(test_an_unreadable_old_span_is_io);
+  RUN_TEST(test_an_unreadable_old_span_keeps_the_hits_around_it_and_says_so);
+  RUN_TEST(test_a_bulk_file_the_card_cannot_stat_is_io);
   RUN_TEST(test_an_hour_stamped_row_is_kept_by_a_minute_bound);
   RUN_TEST(test_small_windows_keep_the_old_rows_true);
   RUN_TEST(test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_paces_its_scan);

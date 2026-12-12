@@ -67,6 +67,7 @@ struct ReadStats {
   uint64_t bytes = 0;       // bytes read
   uint32_t totalMs = 0;     // card time summed
   uint32_t longestMs = 0;   // the longest single read
+  uint32_t gaps = 0;        // lane E2-Z73: spans of the earlier engine's rows the store could not read (skipped)
   void add(uint32_t ms, uint64_t b) {
     ++reads;
     bytes += b;
@@ -104,13 +105,14 @@ class OldRows {
  public:
   virtual ~OldRows() = default;
   // At most `max` rows of this chat with id > after, oldest first; `end` when none follows. Io when the
-  // store did not answer or a span of it would not read ("cannot read" is never "no rows").
+  // store did not answer. A span it would not read is skipped and counted in stats.gaps, the row after it
+  // marked gapBefore (lane E2-Z73): the caller says so ("cannot read" is never "no rows").
   virtual Status read(uint64_t after, size_t max, std::vector<DayRow>& out, bool& end, ReadStats& stats) = 0;
 };
 
 // The binding over the import's row source (tx::RowSource; on the device EpisodicRowSource over the
 // day streams): its reads timed into `stats`, and a span the store reports it could not read
-// (`unreadable`, counted before and after) is Io, never fewer rows.
+// (`unreadable`, counted before and after) counted in stats.gaps (lane E2-Z73; it was Io before).
 class RowSourceRows : public OldRows {
  public:
   RowSourceRows(RowSource& src, std::function<uint32_t()> nowMs, std::function<size_t()> unreadable = nullptr)
@@ -235,6 +237,11 @@ struct SearchOutcome {
   std::string next;                // the cursor of the next call ("" = nothing more)
   bool oldRead = false;            // the earlier engine's rows were reached
   uint32_t unreadBulk = 0;         // results whose stored text was gone (not searched)
+  // Lane E2-Z73: a span of the earlier engine's rows could not be read: between the row read before it and the row
+  // read after it (0: none on that side). The hits around it stand.
+  bool gap = false;
+  uint64_t gapFromT = 0;
+  uint64_t gapToT = 0;
   ReadStats card;
 };
 

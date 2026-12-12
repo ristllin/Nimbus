@@ -572,6 +572,13 @@ struct Scan {
   bool wholeTranscript = false;     // this window read every line of the transcript (mirrored is whole)
   bool freshStart = true;           // the window starts at the conversation's newest line
   uint32_t startMs = 0;             // when the call began (the wall budget, lane E2-Z72)
+  uint64_t lastOldT = 0;            // the stamp of the last earlier-engine row read (lane E2-Z73)
+  void gapUpTo(uint64_t toT) {      // a span the store could not read, up to the row at `toT` (0: the end)
+    if (out.gap) return;
+    out.gap = true;
+    out.gapFromT = lastOldT;
+    out.gapToT = toT;
+  }
   uint32_t deadline() const { return d.nowMs && d.limits.wallMs ? (startMs + d.limits.wallMs) | 1u : 0; }
   bool pastDeadline() const { return deadline() && int32_t(d.nowMs() - deadline()) >= 0; }
 
@@ -847,6 +854,7 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
   Status st = oldStart(from, after, answered, stop);
   if (!st.ok() || stop) return st;
   std::vector<DayRow> rows;
+  const uint32_t gaps0 = out.card.gaps;
   while (true) {
     bool end = false;
     rows.clear();
@@ -859,10 +867,13 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
       if (endsAt(here)) return clearedLater(after);
       consumed += r.text.size() + 64;
       after = r.id;
+      if (r.gapBefore) gapUpTo(r.t);
+      if (r.t) lastOldT = r.t;
       oldRow(r, answered);
     }
     if (end || rows.empty()) break;
   }
+  if (out.card.gaps != gaps0) gapUpTo(0);   // a span after the last row read (no-op when one was placed)
   finished = true;
   return Status::success();
 }
@@ -1014,7 +1025,7 @@ Status RowSourceRows::read(uint64_t after, size_t max, std::vector<DayRow>& out,
   for (const DayRow& r : out) bytes += r.text.size();
   stats.add(now_ ? now_() - t0 : 0, bytes);
   if (!st.ok()) return st;
-  if (unreadable_ && unreadable_() != badBefore) return Status::fail(Err::Io, "tx::RowSourceRows.unreadable");
+  if (unreadable_) stats.gaps += uint32_t(unreadable_() - badBefore);   // lane E2-Z73: skipped, said, not Io
   return Status::success();
 }
 
