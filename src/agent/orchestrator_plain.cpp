@@ -2947,6 +2947,9 @@ void begin(HeavyFabric* fabric, const Sinks& sinks) {
   // installs it: without a sink every such line is dropped (lane E2-BENCH: a failed /compact left no cause).
   hlog::setSink([](const char* line) { alog(line); });
   nimbus::crash::ownerTurnsResumed();   // E2-FIX12: a person's cut turn is this engine's to answer
+  // E2-Z76: the stored roles, as engine 1's boot loads them. Without this every restart left the table empty: a
+  // guest or a revoked chat still on the allowlist read as a user, and the next role change saved over the rest.
+  loadTenants();
   s_begun = true;
   // E2-Z34: the conversation numbers as early as the card allows, before the poll task starts (its first pass
   // waits for the first long poll, 20 to 38 s on the board). A carry at the first pass drops this copy and the

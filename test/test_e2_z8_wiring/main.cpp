@@ -357,6 +357,22 @@ void test_e2z57_the_health_line_names_the_power_cycle() {
   TEST_ASSERT_TRUE(has(src, "wait a few seconds, plug it in again: Power off alone is not enough)"));
 }
 
+// E2-Z76 (lane E2-Z67d, row P1: "roles survive a restart" failed on the board): engine 2's boot loads the stored roles
+// before it reports ready, as engine 1's does. Without it a restart left the table empty: a guest or a revoked chat
+// that is still on the allowlist read as a user (roleOfChat's no-row rule), and the next role change saved a table
+// holding only that one row.
+void test_e2z76_engine2_boot_loads_the_stored_roles() {
+  const std::string src = readFile(kSeam);
+  TEST_ASSERT_FALSE(src.empty());
+  const size_t begin = src.find("void begin(HeavyFabric* fabric, const Sinks& sinks) {");
+  TEST_ASSERT_TRUE_MESSAGE(begin != std::string::npos, "engine 2's begin");
+  const size_t load = src.find("  loadTenants();", begin);
+  const size_t ready = src.find("alog(\"orchestrator: engine 2 ready", begin);
+  TEST_ASSERT_TRUE_MESSAGE(load != std::string::npos, "the roles are loaded");
+  TEST_ASSERT_TRUE_MESSAGE(ready != std::string::npos && load < ready, "before the engine reports ready");
+  pins("src/agent/orchestrator_e1.cpp", {"  loadTenants();"});   // engine 1's boot, the model
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
@@ -386,5 +402,6 @@ int main(int, char**) {
   RUN_TEST(test_z24_the_flash_lines_are_true);
   RUN_TEST(test_z32_connectors_to_add_are_bound);
   RUN_TEST(test_e2z57_the_health_line_names_the_power_cycle);
+  RUN_TEST(test_e2z76_engine2_boot_loads_the_stored_roles);
   return UNITY_END();
 }
