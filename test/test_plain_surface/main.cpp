@@ -608,8 +608,34 @@ static void test_e2z72_a_stale_answer_is_not_handed_out_and_the_waiting_card_say
   TEST_ASSERT_TRUE(card.find("\"state\":\"busy\"") != std::string::npos);
 }
 
+// Round 3 (review z72-closing:2): an ask answered and not collected is dropped when a turn ends, so turn N's page is
+// never served as the last turn after turn N+1; an ask not answered yet stays.
+static void test_e2z72_r3_an_uncollected_answer_is_dropped_when_a_turn_ends() {
+  using P = plain::surface::AskBox::Poll;
+  plain::surface::AskBox box;
+  plain::surface::AskReq q;
+  q.kind = plain::surface::Ask::LastTurn;
+  plain::surface::AskAnswer a;
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(q, 0, a)));
+  plain::surface::AskReq taken;
+  TEST_ASSERT_TRUE(box.pending(taken));
+  box.answer(taken.id, "turn 7's log");
+  box.invalidate();   // turn 8 ended
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(q, 7000, a)));
+  TEST_ASSERT_TRUE(a.body.empty());
+  TEST_ASSERT_TRUE(box.pending(taken));   // staged again for the turn task
+  box.answer(taken.id, "turn 8's log");
+  TEST_ASSERT_EQUAL(int(P::Ready), int(box.poll(q, 7300, a)));
+  TEST_ASSERT_EQUAL_STRING("turn 8's log", a.body.c_str());
+  // Not answered yet: a turn's end leaves it.
+  TEST_ASSERT_EQUAL(int(P::Waiting), int(box.poll(q, 8000, a)));
+  box.invalidate();
+  TEST_ASSERT_TRUE(box.pending(taken));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_e2z72_r3_an_uncollected_answer_is_dropped_when_a_turn_ends);
   RUN_TEST(test_lastturn_renders_the_stored_turn_again_byte_for_byte);
   RUN_TEST(test_lastturn_says_so_before_any_turn_and_when_a_turn_is_gone);
   RUN_TEST(test_trace_returns_the_turn_log_of_the_turn_a_row_started);

@@ -292,6 +292,11 @@ cardFetch). /api/trace and /api/lastturn say "The turn log is being prepared. It
 moment." (48 B). The page shows the text ones only while its retries run; the summary card is drawn from the 200 after. They take the place of the held response (it ended with 0 bytes after about 5.3 s);
 kBusyText ("A turn is running ...") and kBusyFoldJson are unchanged and still answer when no turn task takes the ask
 in 8 s (the summary card's as a 200, as before). Never sent to a model.
+Round 3 (lane E2-Z72, ruling 154; the search tool's result, catalog e2 tool results, lib/harness/src/plain_history.cpp
+restText): a call that read no stamped line (it spent its time on the earlier engine's /clear scan, which now runs
+before any old-row window returns hits) ends "older unread; before=<cursor>" (kSearchBefore's own words without its
+lead ", ") instead of "more: searched to , older unread; before=<cursor>" with an empty date. No new literal; tool
+results stay at 10,876 of 10,880 B. A fact, no order.
 
 ## Re-baselines
 

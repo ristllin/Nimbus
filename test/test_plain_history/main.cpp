@@ -3033,6 +3033,44 @@ static void test_e2z72_one_call_over_cleared_conversations_keeps_one_budget() {
   TEST_ASSERT_TRUE_MESSAGE(has(s.text, "before=c"), s.text.c_str());
 }
 
+// Round 3 (review z72-closing:1): a chat cleared twice; two searches in a row. Only the conversation with the earlier
+// engine's rows takes a memo slot, so the second search does not start the /clear scan from the store's first row
+// again (with a slot for every conversation of the chain the base conversation's memo was pushed out each time).
+static void test_e2z72_r3_a_chat_cleared_twice_keeps_its_old_rows_memo_between_searches() {
+  txb::MemFiles files;
+  Past c0(files, "1001"), c1(files, "1001_c1"), c2(files, "1001_c2");
+  c0.weeks(20, "the code is 1");
+  c1.weeks(20, "the code is 2");
+  c2.weeks(20, "the code is 3");
+  struct CountOld : FakeOld {
+    int fromStart = 0;
+    tx::Status read(uint64_t after, size_t max, std::vector<tx::DayRow>& out, bool& end, tx::ReadStats& st) override {
+      fromStart += after == 0;
+      return FakeOld::read(after, max, out, end, st);
+    }
+  } old;
+  for (uint64_t id = 1; id <= 40; ++id) {
+    tx::DayRow r;
+    r.id = id;
+    r.t = kNow - 200 * kDay + id * 3600;
+    r.role = tx::RowRole::Owner;
+    r.text = "old row " + std::to_string(id);
+    old.rows.push_back(r);
+  }
+  plain::HistoryDeps d;
+  d.files = &files;
+  d.oldRows = [&old](const std::string&) -> tx::OldRows* { return &old; };
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001_c2", "1001", owner);
+  (void)call(h, t, "search", R"({"query":"zebra crossing"})");
+  TEST_ASSERT_TRUE_MESSAGE(old.fromStart >= 1, "the first search reached the old rows");
+  old.fromStart = 0;
+  (void)call(h, t, "search", R"({"query":"zebra crossing"})");
+  TEST_ASSERT_EQUAL_MESSAGE(1, old.fromStart, "the second search's /clear scan goes on from the memo (only its window "
+                                              "starts at the first row)");
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -3090,6 +3128,7 @@ int main(int, char**) {
   RUN_TEST(test_D2_search_then_view_brings_a_compacted_turn_back_whole);
   RUN_TEST(test_e2z72_five_maximal_searches_in_one_response_never_run_4s_without_a_pace);
   RUN_TEST(test_e2z72_one_call_over_cleared_conversations_keeps_one_budget);
+  RUN_TEST(test_e2z72_r3_a_chat_cleared_twice_keeps_its_old_rows_memo_between_searches);
   RUN_TEST(test_D1_nothing_from_another_person_or_a_cleared_conversation);
   RUN_TEST(test_search_after_clear_finds_the_cleared_conversations_and_view_opens_the_hit);
   RUN_TEST(test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reaches_it);
