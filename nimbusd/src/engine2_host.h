@@ -24,6 +24,7 @@
 #include "hosted_web_search.h"   // web_search (lane E2-P-HOST1)
 #include <cstdlib>   // malloc, free - the web panel's render (lane E2-Z7)
 #include "nimbus/harness/conversation.h"   // kClearBoundaryText, kClearBoundaryTag (lane E2-Z9, G74)
+#include "nimbus/harness/plain/connectors.h"   // lane E2-C2
 #include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the web panels
 #include "nimbus/harness/plain/chat_binding.h"   // the device's binding (lane E2-P-HOST1)
 #include "nimbus/harness/plain/chat_commands.h"   // /clear's generation
@@ -234,6 +235,11 @@ struct Engine2Options {
   std::function<std::string()> directive;   // G05: settings.json directive ("" = the shipped default); null: none
   // E2-Z32 (ruling 136 item 1): the catalog connectors not set up on this instance (orch::connectorSetups' ids).
   std::function<std::vector<std::string>()> connectorsToAdd;
+  // Lane E2-C2 (rulings 152, 153): the connectors a key found and the working cards (the head's line), the two
+  // connector tools' deps over the daemon's own client (null: no tools), and the owner's switch.
+  std::function<agent::plain::ConnectorFacts()> connectorFacts;
+  std::function<agent::plain::ConnectorToolDeps()> connectorToolDeps;
+  std::function<bool(const std::string& connectorProvider)> connectorShare;
   // G04: the owner's open questions (the rig's openq_ under its lock): the band, the raise-once check after each
   // delivered owner turn, and openq.edit on engine 2's registry (withOpenQ unset: no tool).
   std::function<std::string()> openQuestions;
@@ -376,6 +382,7 @@ class Engine2Host {
     nimbus::orch::registerCalcTool(reg_);
     fileTools_.attach(reg_);
     history_.registerInto(reg_);
+    registerConnectorTools();   // lane E2-C2: answered through the turn (turnTool); their registry handlers refuse
     registerHostedWebSearch(reg_, webInner_, o_.webSearch, o_.webSearchOpen);
     if (o_.loops) {
       o_.loops->attachSchedule(reg_);
@@ -1380,6 +1387,10 @@ class Engine2Host {
     // agents/, or of another person's file: the device's rule) taints the turn.
     plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return fireHops(); }) : notes_.dispatch();
     d.turnTool = [this, inner](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& out) {
+      if (o_.connectorToolDeps && (c.name == plain::kConnectorToolsName || c.name == plain::kConnectorCallName)) {
+        plain::ConnectorTools tools(o_.connectorToolDeps());   // lane E2-C2
+        return tools.answer(c, t, out);
+      }
       if (history_.answer(c, t, out)) return true;
       out = inner(c, t);
       const nimbus::orch::Principal who =
@@ -1402,6 +1413,18 @@ class Engine2Host {
     return d;
   }
 
+  // Lane E2-C2: connector_tools and connector_call on the instance's registry, as the device's
+  // (src/agent/connector_tools_dev.cpp): owner only for the listing, answered through the turn.
+  void registerConnectorTools() {
+    const auto* lister = plain::toolDecl(plain::kConnectorToolsName);
+    const auto* caller = plain::toolDecl(plain::kConnectorCallName);
+    if (!lister || !caller || !o_.connectorToolDeps) return;
+    reg_.add("connector_tools", lister->description, plain::connectorRegistryHandler(), plain::declSchema(*lister, false));
+    reg_.add("connector_call", caller->description, plain::connectorRegistryHandler(), plain::declSchema(*caller, false));
+    reg_.setAdminOnly(plain::kConnectorToolsName);
+    reg_.setAdminOnly(plain::kConnectorCallName);
+  }
+
   // Lane E2-Z9: the hosted halves of lane E2-Z6's binding deps. The directive, the open questions and the
   // engine-2 settings are the owner's (the binding reads the band on the owner's person turns only); the truth
   // check's probe and state are the instance's; a member's principal is the Members page's; the router ladder
@@ -1409,6 +1432,8 @@ class Engine2Host {
   void laneZ9Deps(plain::ChatBindingDeps& d, bool owner) {
     d.directive = o_.directive;   // G05
     d.connectorsToAdd = o_.connectorsToAdd;   // E2-Z32
+    d.connectorFacts = o_.connectorFacts;     // E2-C2: the binding reads it on the owner's own turns only
+    d.connectorShare = o_.connectorShare;
     if (owner) {   // G04: the owner's list, never a member's
       d.openQuestions = o_.openQuestions;
       d.observeOpenQ = o_.observeOpenQ;
