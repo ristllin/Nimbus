@@ -620,11 +620,11 @@ void DiscoveryJob::onListValue(const JsonScan& s, const std::string& key, const 
     cursorClipped_ = clipped;
     return;
   }
-  if (d == 3 && s.keyAt(1, "items") && key == "is_authenticated") {
-    item_.signedIn = !isString && text == "true";
+  if (!s.keyAt(1, "items")) return;
+  if (!isString) {
+    if (d == 3 && key == "is_authenticated") item_.signedIn = text == "true";
     return;
   }
-  if (!isString || !s.keyAt(1, "items")) return;
   if (d == 3 && !s.frame(2).array) {
     const StrField f[] = {{"name", &item_.name, kRegMaxField}, {"id", &item_.id, kRegMaxField},
                           {"protocol", &item_.protocol, kRegMaxField}, {"visibility", &item_.visibility, kRegMaxField},
