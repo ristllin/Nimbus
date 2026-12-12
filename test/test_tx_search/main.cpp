@@ -1042,6 +1042,55 @@ static void test_e2z75_a_memo_lost_in_the_middle_of_the_chain_returns_every_matc
   }
 }
 
+// Lane E2-Z75 (z73-span-naming:1): two spans with no row of the chat between them fold into one gap before the row
+// after them; no trailing span line is made up from the count (the line after the last row only when a span was
+// named after it).
+static void test_e2z75_two_adjacent_spans_make_one_line_and_no_trailing_one() {
+  const uint32_t h0 = 491000;
+  std::vector<nimbus::orch::EpisodicMessage> all;
+  for (uint32_t i = 1; i <= 30; ++i) {
+    nimbus::orch::EpisodicMessage m;
+    m.id = tx::rowIdString(0x100 + i);
+    m.sessionId = kChat;
+    m.tsHours = h0 + i;
+    m.role = "user";
+    m.kind = nimbus::orch::MsgKind::Message;
+    m.text = "lantern row " + std::to_string(i);
+    all.push_back(m);
+  }
+  tx::EpisodicRowSource src(kChat, [&](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+    std::vector<nimbus::orch::EpisodicMessage> out;
+    if (q.after.find(':') == std::string::npos) {   // the first page: rows 1-10, then span 1 (no row after it)
+      for (const auto& m : all)
+        if (tx::rowIdNumber(m.id) <= 0x100 + 10 && tx::rowIdNumber(m.id) > tx::rowIdNumber(q.after)) out.push_back(m);
+      info.unreadable = "20454:4096-8192";
+      info.unreadableAt = out.size();
+      info.newerExists = true;
+      info.nextAfter = "20455:0";
+      return out;
+    }
+    info.unreadable = "20455:0-9000";   // the second page: span 2 at once, then rows 19-30
+    info.unreadableAt = 0;
+    for (const auto& m : all)
+      if (tx::rowIdNumber(m.id) >= 0x100 + 19) out.push_back(m);
+    return out;
+  });
+  tx::RowSourceRows old(src, nullptr, [&src] { return src.unreadable().size(); });
+  Chat c;
+  tx::SearchDeps d;
+  d.files = &c.files;
+  d.chatKey = kChat;
+  d.old = &old;
+  tx::SearchAsk a;
+  a.query = "lantern row";
+  a.before.clear();
+  tx::SearchOutcome o;
+  TEST_ASSERT_TRUE(tx::search(d, a, o).ok());
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)o.gapCount, "one line for the two adjacent spans, none trailing");
+  TEST_ASSERT_EQUAL_UINT64((uint64_t)(h0 + 10) * 3600ULL, o.gaps[0].fromT);
+  TEST_ASSERT_EQUAL_UINT64((uint64_t)(h0 + 19) * 3600ULL, o.gaps[0].toT);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_words_match_all_case_insensitive);
@@ -1056,6 +1105,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z72_a_search_longer_than_its_time_budget_hands_a_cursor_and_paces_its_scan);
   RUN_TEST(test_e2z72_r3_a_long_store_with_no_clear_returns_every_match_once);
   RUN_TEST(test_e2z72_r3_a_clear_at_row_2900_returns_only_the_rows_after_it_once);
+  RUN_TEST(test_e2z75_two_adjacent_spans_make_one_line_and_no_trailing_one);
   RUN_TEST(test_e2z75_with_the_record_no_row_past_the_bound_is_read);
   RUN_TEST(test_e2z75_without_a_record_the_scan_learns_the_bound_once);
   RUN_TEST(test_e2z75_a_memo_lost_in_the_middle_of_the_chain_returns_every_match_once);
