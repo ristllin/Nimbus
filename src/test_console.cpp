@@ -29,6 +29,7 @@
 #include "agent/safety_activity_store.h"  // SAFETY? - activity log + allowlist summary (CUM-215)
 #include "nimbus_board_flip.h"    // per-board display-flip base (CUM-189)
 #include "version.h"
+#include <mbedtls/base64.h>
 #include "agent/memory_subsystem.h"    // STATUS - storage tier + vector stats
 #include "sys/agent_log.h"           // alogf - MEDIATEST result to /api/log
 #include "agent/adapters/audio_tts.h"  // SPKSAY - TTS + speaker test
@@ -285,6 +286,86 @@ void fsputPump() {
     });
   }
   if (s_fsWritten >= s_fsTarget) fsputFinish();
+}
+
+// Lane E2-Z73: the earlier engine's day-streams as the card gives them back. EPISCAN [name]: each file of
+// /mem/episodic (or one) read in 4 KB windows, every window that fails printed with its span and time, then the
+// file's readable bytes and whole lines; EPIDUMP <name> <off> <len>: those bytes in base64 (3 KB a line) so the host
+// can rebuild the readable parts. Test builds only; the watchdog is fed between windows (this runs on the loop).
+// No static buffer: one heap window per call.
+void epiScanFile(fs::FS& fs, const String& name) {
+  File f = fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ);
+  if (!f) { Serial.printf("EPISCAN %s open failed\n", name.c_str()); return; }
+  const size_t size = f.size();
+  f.close();
+  std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[4096]);
+  if (!buf) { Serial.println("EPISCAN no memory"); return; }
+  size_t good = 0, bad = 0, lines = 0;
+  for (size_t off = 0; off < size; off += 4096) {
+    esp_task_wdt_reset();
+    const size_t want = std::min<size_t>(4096, size - off);
+    const uint32_t t0 = millis();
+    int n = -1;
+    {
+      agent::memory::Lock lk;
+      File g = fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ);
+      if (g && g.seek(off)) n = g.read(buf.get(), want);
+      if (g) g.close();
+    }
+    if (n != int(want)) {
+      bad += want;
+      Serial.printf("EPISCAN %s bad=%u-%u got=%d ms=%lu\n", name.c_str(), unsigned(off), unsigned(off + want), n,
+                    (unsigned long)(millis() - t0));
+      continue;
+    }
+    good += want;
+    for (size_t i = 0; i < want; i++) lines += buf[i] == '\n';
+  }
+  Serial.printf("EPISCAN %s size=%u readable=%u unreadable=%u lines=%u\n", name.c_str(), unsigned(size),
+                unsigned(good), unsigned(bad), unsigned(lines));
+}
+void epiScan(String arg) {
+  arg.trim();
+  fs::FS& fs = agent::memory::dataFs();
+  if (arg.length()) return epiScanFile(fs, arg);
+  File d = fs.open("/mem/episodic");
+  if (!d || !d.isDirectory()) { Serial.println("EPISCAN no folder"); return; }
+  std::vector<String> names;
+  for (File e = d.openNextFile(); e; e = d.openNextFile()) {
+    if (!e.isDirectory()) names.push_back(String(e.name()));
+    e.close();
+  }
+  d.close();
+  for (const String& n : names) epiScanFile(fs, n);
+  Serial.println("EPISCAN end");
+}
+void epiDump(String arg) {
+  arg.trim();
+  const int a = arg.indexOf(' '), b = arg.indexOf(' ', a + 1);
+  if (a < 0 || b < 0) { Serial.println("EPIDUMP usage: EPIDUMP <name> <off> <len>"); return; }
+  const String name = arg.substring(0, a);
+  size_t off = strtoul(arg.substring(a + 1, b).c_str(), nullptr, 0);
+  const size_t end = off + strtoul(arg.substring(b + 1).c_str(), nullptr, 0);
+  std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[3072]);
+  std::unique_ptr<unsigned char[]> b64(new (std::nothrow) unsigned char[4200]);
+  if (!buf || !b64) { Serial.println("EPIDUMP no memory"); return; }
+  fs::FS& fs = agent::memory::dataFs();
+  for (; off < end; off += 3072) {
+    esp_task_wdt_reset();
+    const size_t want = std::min<size_t>(3072, end - off);
+    int n = -1;
+    {
+      agent::memory::Lock lk;
+      File g = fs.open((String("/mem/episodic/") + name).c_str(), FILE_READ);
+      if (g && g.seek(off)) n = g.read(buf.get(), want);
+      if (g) g.close();
+    }
+    if (n <= 0) { Serial.printf("EPIDUMP %u fail\n", unsigned(off)); continue; }
+    size_t olen = 0;
+    mbedtls_base64_encode(b64.get(), 4200, &olen, buf.get(), size_t(n));
+    Serial.printf("EPIDUMP %u %.*s\n", unsigned(off), int(olen), (const char*)b64.get());
+  }
+  Serial.println("EPIDUMP end");
 }
 
 void fstat(String path) {
@@ -1409,6 +1490,8 @@ void dispatch(String line) {
   if (line.length() == 0) return;
   if (line.startsWith("FSPUT ")) { fsputBegin(line.substring(6)); return; }
   if (line.startsWith("FSTAT ")) { fstat(line.substring(6)); return; }
+  if (line == "EPISCAN" || line.startsWith("EPISCAN ")) { epiScan(line.substring(7)); return; }   // lane E2-Z73
+  if (line.startsWith("EPIDUMP ")) { epiDump(line.substring(8)); return; }
 
   if (line == "PING") {
     reply("PONG");                                       // F13 liveness / reconnect probe
