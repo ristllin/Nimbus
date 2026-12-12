@@ -60,6 +60,9 @@ void update(const std::function<void(nimbus::orch::ConnectorRegistry&)>& fn);
 // What the head's line is built from: the last FINISHED sweep's registry (a sweep in progress never moves it)
 // and the state of the search under the key stored now.
 agent::plain::ConnectorFacts facts(std::vector<agent::plain::HandCard> cards);
+// Section D: the Mistral key's organization and workspace names as the last sweep read them (GET /v1/whoami),
+// false when none are known for the key stored now. Any task (no file is touched).
+bool keyNames(std::string& org, std::string& ws);
 // The owner's switch (ruling 152 item 2): Mistral's connector answers may go to a head of another provider.
 // Set from the web task: a flag the pump applies, persists and publishes (no file write on the web task).
 bool shareOtherHeads();

@@ -1365,6 +1365,15 @@ static String providerKeyOf(const char* p) {
 }
 static void keyFactsOf(JsonObject o, const char* provider, const String& key) {
   nimbus::orch::keyowner::keyFacts(o, provider, std::string(key.c_str(), key.length()));
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-C2 section D: Mistral names its key's organization and workspace only on its own endpoint (read by
+  // the discovery sweep, kept with the key's registry); the page shows them as text, bounded at 64 B each.
+  std::string org, ws;
+  if (provider && std::strcmp(provider, "mistral") == 0 && agent::discovery::keyNames(org, ws)) {
+    if (!org.empty()) o["keyOrg"] = org;
+    if (!ws.empty()) o["keyWs"] = ws;
+  }
+#endif
 }
 
 // Sanitize a comma-separated priority list: keep only known provider tokens,

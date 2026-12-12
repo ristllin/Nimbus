@@ -15,7 +15,7 @@
 #include "agent_config.h"         // MISTRAL_HOST
 #include "connector_discovery_dev.h"
 #include "connectors.h"           // attachList: the hand-entered cards
-#include "nimbus/harness/plain/texts.h"
+#include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope
 #include "store.h"
 

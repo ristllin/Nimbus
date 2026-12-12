@@ -316,6 +316,18 @@ agent::plain::ConnectorFacts facts(std::vector<agent::plain::HandCard> cards) {
   return agent::plain::connectorFacts(s_finished, state, std::move(cards));
 }
 
+bool keyNames(std::string& org, std::string& ws) {
+  org.clear();
+  ws.clear();
+  if (!store::hasMistralKey()) return false;
+  const std::string tag = keyTag();
+  RegLock rl;   // no file is touched: a copy of two short fields (any task, the web task included)
+  if (!s_st || st().reg.keyTag != tag) return false;
+  org = st().reg.orgName;
+  ws = st().reg.workspaceName;
+  return !org.empty() || !ws.empty();
+}
+
 bool shareOtherHeads() {
   RegLock rl;
   return s_st && st().reg.shareOtherHeads;
