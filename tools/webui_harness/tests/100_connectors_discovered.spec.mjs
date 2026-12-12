@@ -82,7 +82,7 @@ test('Connectors: the other states say what happened and the next step', async (
   const cases = [
     [payload({ ...DONE, phase: 'list', checked: 0, total: 0, connectors: [] }, { wsChecking: true }), 'Reading the connector list.'],
     [payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'key refused' }), 'Stopped at 2 of 4 checked: Mistral refused the key. Check or replace the Mistral key on the Models tab.'],
-    [payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'rate limited' }), 'Stopped at 2 of 4 checked: Mistral asked the device to slow down. Press Refresh to go on.'],
+    [payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'rate limited' }), 'Stopped at 2 of 4 checked: Mistral asked the device to slow down. Press Refresh to check again.'],
     [payload({ ...DONE, phase: 'accounts', checked: 2 }), 'Paused at 2 of 4 checked. Press Refresh to go on.'],
     [payload(null), 'Not checked yet. Press Refresh to look.'],
     [payload(null, { keyed: { openai: true } }), 'Add a Mistral key on the Models tab to find the connectors it reaches.'],
@@ -130,7 +130,7 @@ test('Connectors: a cut list says so, and the hosted page never says "device"', 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await setup(page, payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'rate limited' }), true);
   await openConnectors(page);
-  await expect(page.locator('#conndiscst')).toHaveText('Stopped at 2 of 4 checked: Mistral asked this Virtual Nimbus to slow down. Press Refresh to go on.');
+  await expect(page.locator('#conndiscst')).toHaveText('Stopped at 2 of 4 checked: Mistral asked this Virtual Nimbus to slow down. Press Refresh to check again.');
 });
 
 test('Connectors: an engine-1 device (no discovered field) shows no section and no Models line', async ({ page }) => {
@@ -156,4 +156,14 @@ test('Connectors: progress keeps the page polling past the old 100-poll cap', as
   await page.evaluate(() => { window._connPolls = 100; });
   await page.evaluate(() => loadConnectors(true));
   await expect.poll(() => page.evaluate(() => window._connPolls)).toBe(1);   // progress restarted the count
+});
+
+test('Connectors: past the poll cap the page says it stopped updating and Refresh works again', async ({ page }) => {
+  await setup(page, payload({ ...DONE, phase: 'accounts', checked: 1, total: 4 }, { wsChecking: true }));
+  await openConnectors(page);
+  await expect(page.locator('#connRefresh')).toBeDisabled();
+  await page.evaluate(() => { window._connPolls = 100; window._connLastChk = 1; });
+  await page.evaluate(() => loadConnectors(true));
+  await expect(page.locator('#conndiscst')).toHaveText('The check is still going, but this page stopped updating. Press Refresh to see the latest.');
+  await expect(page.locator('#connRefresh')).toBeEnabled();
 });

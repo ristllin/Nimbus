@@ -872,7 +872,7 @@ static SyncOutcome runDiscoveryRequest(const String& key, bool& ran) {
   alogf("discovery: GET %s -> %d (%u bytes%s)", path.c_str(), status, (unsigned)bytes,
         fr == FetchResult::TurnStarted ? ", stopped for a turn" : fr == FetchResult::Deadline ? ", timed out" : "");
   if (fr == FetchResult::TurnStarted) return SyncOutcome::TurnStarted;
-  return status == 200 && fr == FetchResult::Ok ? SyncOutcome::Landed : SyncOutcome::NoAnswer;
+  return discovery::answerTaken() ? SyncOutcome::Landed : SyncOutcome::NoAnswer;   // paced by the job's step
 }
 
 // Lane E2-C1: one pass of the connector discovery job, alone (no /v1/models, no model probes,
@@ -1506,6 +1506,15 @@ static bool pumpDiscovery(uint32_t now, bool inTurn, bool online) {
     (void)discovery::requestSweep();
   }
   if (discovery::applyFlags()) g_wsq.request(now, 0);
+  // The slow clock (the base's recheck interval): a sweep whose queue gave up its tries (refused
+  // before any request: the slot busy, low memory) is asked again, never while one is queued.
+  static uint32_t s_slowAt = 0;
+  if (!s_slowAt) {
+    s_slowAt = now + nimbus::orch::kWorkspaceRecheckMs;
+  } else if ((int32_t)(now - s_slowAt) >= 0) {
+    s_slowAt = now + nimbus::orch::kWorkspaceRecheckMs;
+    if (discovery::active() && !g_wsq.queued()) g_wsq.request(now, 0);
+  }
   if (!g_wsq.due(now) || inTurn || !online) return false;
   const uint32_t gen = g_wsq.generation();
   if (!startTask("mistral", /*wsOnly=*/true))

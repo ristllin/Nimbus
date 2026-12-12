@@ -3767,6 +3767,7 @@ R"=====(
   if(_ck!==window._connLastChk){window._connLastChk=_ck;window._connPolls=0;}
   if(d.wsChecking&&(window._connPolls=(window._connPolls||0)+1)<=100)window._connPoll=setTimeout(()=>loadConnectors(true),4000);
   else if(!d.wsChecking)window._connPolls=0;
+  else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}   // E2-C1: past the poll cap
 }).catch(()=>{});}
 function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p.length)p.push('any');return p;}
 )====="
@@ -3781,7 +3782,7 @@ function connDiscStatus(x,keyed,ck){
   const at=x?(x.checked+' of '+x.total+' checked'):'';
   if(ck&&x)return x.phase==='list'||!x.total?'Reading the connector list.':at;
   if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key on the Models tab.';
-  if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+(HOSTED?'this Virtual Nimbus':'the device')+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to go on.';
+  if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+(HOSTED?'this Virtual Nimbus':'the device')+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to check again.';
   if(x&&x.phase!=='idle')return 'Paused at '+at+'. Press Refresh to go on.';
   if(!x||!x.refreshed)return 'Not checked yet. Press Refresh to look.';
   return 'Last refreshed '+(x.refreshed>1e9?new Date(x.refreshed*1000).toLocaleString():'before the clock was set')+'.'+(x.cut?' There were more connectors or accounts than '+(HOSTED?'this Virtual Nimbus':'the device')+' keeps, so some are not shown.':'');

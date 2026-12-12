@@ -149,9 +149,13 @@ void beginAnswer() { st().job.begin(); }
 
 void feed(const char* p, size_t n) { st().job.feed(p, n); }
 
+static bool s_taken = false;
+bool answerTaken() { return s_taken; }
+
 bool finishAnswer(int status, bool complete, uint32_t keyGeneration) {
   using Step = nimbus::orch::DiscoveryJob::Step;
   const Step step = st().job.finish(status, complete, epochNow());
+  s_taken = step != Step::Retry && step != Step::Stopped;
   if (s_wantReset.load() || keyGeneration != connectors::mistralProbeGeneration()) {
     (void)applyFlags();   // the key changed during the request: its answer is dropped
     return active();

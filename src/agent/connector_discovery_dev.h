@@ -33,6 +33,9 @@ void beginAnswer();
 void feed(const char* p, size_t n);
 // Returns true while the job still wants another request.
 bool finishAnswer(int status, bool complete, uint32_t keyGeneration);
+// The last finishAnswer's answer was taken by the job (not a retry, not a stop): a 403 or 404
+// on a credentials scope is such an answer. The next pass is paced by it.
+bool answerTaken();
 // Published copy, any task: the JSON GET /api/connectors serves under discovered.mistral
 // ("null" before the registry is loaded or after a key change).
 std::string json();
