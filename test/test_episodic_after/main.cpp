@@ -11,6 +11,7 @@
 
 #include "nimbus/orch/episodic.h"
 #include "nimbus/orch/episodic_log.h"
+#include "nimbus/sys/card_latch.h"
 #include "nimbus/orch/row_overlay.h"
 
 // The episodic `after` cursor (lane H of the history fix): rows STRICTLY NEWER than a
@@ -499,7 +500,7 @@ std::string lastIdOnDay(const Corpus& c, uint32_t day, size_t fromEnd = 0) {
 
 // Round 3 (review z73-scan:0): a read that failed while the whole card was failing is not remembered, and the memory
 // is forgotten when the latch reopens after a probe that answered: the day is read again and its rows come back.
-static void test_e2z73_r3_a_failure_of_the_whole_card_is_not_remembered_and_a_reopen_forgets() {
+static void test_e2z73_r3_a_failure_of_the_whole_card_is_tried_again_after_the_reopen() {
   const Corpus c = Corpus::make(5, 10, 600);
   FakeFs fs;
   {
@@ -515,14 +516,17 @@ static void test_e2z73_r3_a_failure_of_the_whole_card_is_not_remembered_and_a_re
   std::string span;
   (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);
   TEST_ASSERT_FALSE_MESSAGE(span.empty(), "the walk names what it could not read");
-  TEST_ASSERT_EQUAL_MESSAGE(0, (int)s.badSpanCount(), "a failure of the whole card is not this day's");
-  // The card answers again: the day is read and its rows come back.
+  // Lane E2-Z75 (ruling 156 item 4): it is held, not confirmed: tried once after the latch reopens.
+  TEST_ASSERT_EQUAL(1, (int)s.badSpanCount());
+  // The latch reopens and the card answers: the day is read once more, its rows come back, and it is forgotten.
   fs.badFrom.clear();
   fs.answers = true;
+  fs.epoch++;
   span.clear();
   const auto back = pageAll(s, idOf(2), 1000, true, nullptr, &span);
   TEST_ASSERT_TRUE_MESSAGE(span.empty(), span.c_str());
   TEST_ASSERT_TRUE(rowsOnDay(c, back, kDay0 + 1) > 0);
+  TEST_ASSERT_EQUAL(0, (int)s.badSpanCount());
   // A span remembered while the card answered is forgotten when the latch reopens (the epoch moves).
   fs.badFrom[day1] = 0;
   (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);
@@ -647,6 +651,138 @@ static void test_e2z73_r3_a_span_before_the_cursor_is_not_named_after_it() {
   assertSame(c.expectAfter(cursor), got);
 }
 
+// Lane E2-Z75 (ruling 156 item 4): three bad regions on a card that answers; their failed reads close the latch, and
+// it reopens, twice. A span is tried once after a reopening and confirmed when it fails again: after the second cycle
+// no bad region is read again and the latch stays open. A remount that answered with the latch open forgets them.
+struct LatchFs : FakeFs {
+  nimbus::card::CardLatch latch;
+  mutable uint32_t now = 1000;
+  mutable int refused = 0;
+  bool cardAnswers() const override { return latch.usable(); }
+  uint32_t cardEpoch() const override { return latch.epoch(); }
+  uint32_t mounts = 0;
+  uint32_t cardMounts() const override { return mounts; }
+  std::string readRange(const std::string& path, long offset, long len) const override {
+    if (!latch.admit()) return refused++, std::string();
+    const int before = badReads;
+    std::string s = FakeFs::readRange(path, offset, len);
+    now += 50;
+    const_cast<nimbus::card::CardLatch&>(latch).note(badReads == before, 5, now);
+    return s;
+  }
+  void reopen() {
+    now += 6000;
+    TEST_ASSERT_TRUE(latch.beginProbe(now, true));
+    latch.endProbe(true, now);
+  }
+};
+static void test_e2z75_three_bad_regions_settle_after_two_latch_cycles() {
+  const Corpus c = Corpus::make(6, 10, 600);
+  LatchFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(40, 0);
+  for (uint32_t d : {1u, 2u, 3u}) fs.badFrom[s.dayFile(kDay0 + d)] = fs.size(s.dayFile(kDay0 + d)) / 2;
+  fs.latch.note(true, 5, fs.now);   // the card answered once
+  int cycles = 0;
+  for (int walk = 0; walk < 6; ++walk) {
+    const int reads = fs.badReads;
+    std::string span;
+    (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);
+    if (!fs.latch.usable()) {
+      fs.reopen();
+      ++cycles;
+      continue;
+    }
+    if (cycles >= 2) {
+      TEST_ASSERT_EQUAL_MESSAGE(reads, fs.badReads, "a bad region read again after the second cycle");
+      TEST_ASSERT_TRUE(fs.latch.usable());
+    }
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(2, cycles, "the latch closed and reopened twice, then stayed open");
+  // A remount that answered with the latch open: every span is forgotten (the card may be another one).
+  fs.mounts++;
+  fs.badFrom.clear();
+  std::string span;
+  const auto back = pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_TRUE_MESSAGE(span.empty(), span.c_str());
+  TEST_ASSERT_TRUE(rowsOnDay(c, back, kDay0 + 2) > 0);
+}
+
+// Lane E2-Z75 (z73-span-memory:2): an id-cursor walk keeps the latest span held before the cursor is decided: D1 bad
+// from its middle, D2 bad from 0, the cursor in D2's readable start... D2 is named, not D1.
+static void test_e2z75_the_latest_held_span_is_the_one_named() {
+  const Corpus c = Corpus::make(5, 10, 600);
+  FakeFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(40, 0);
+  const std::string d1 = s.dayFile(kDay0 + 1), d2 = s.dayFile(kDay0 + 2);
+  fs.badFrom[d1] = fs.size(d1) / 2;
+  fs.badFrom[d2] = 0;
+  std::string span;
+  (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);   // both remembered
+  // A cursor whose row lies in D2 (its rows are unreadable now, but the cursor names one of them).
+  const std::string cursor = lastIdOnDay(c, kDay0 + 2, 10);
+  span.clear();
+  (void)pageAll(s, cursor, 1000, true, nullptr, &span);
+  TEST_ASSERT_TRUE_MESSAGE(span.find(std::to_string(kDay0 + 2) + ":") == 0, ("named: " + span).c_str());
+}
+
+// Lane E2-Z75 (z73-span-memory:1): a remount that answered while the latch stayed open forgets the spans (the card
+// may be another one): the day is read again.
+static void test_e2z75_a_remount_with_the_latch_open_forgets_the_spans() {
+  const Corpus c = Corpus::make(5, 10, 600);
+  LatchFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(40, 0);
+  fs.latch.note(true, 5, fs.now);
+  const std::string bad = s.dayFile(kDay0 + 1);
+  fs.badFrom[bad] = fs.size(bad) / 2;
+  std::string span;
+  (void)pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_EQUAL(1, (int)s.badSpanCount());
+  TEST_ASSERT_TRUE(fs.latch.usable());
+  fs.badFrom.clear();   // a good card in the slot
+  fs.mounts++;
+  span.clear();
+  const auto back = pageAll(s, idOf(2), 1000, true, nullptr, &span);
+  TEST_ASSERT_TRUE_MESSAGE(span.empty(), span.c_str());
+  assertSame(c.expectAfter(idOf(2)), back);
+}
+
+// Lane E2-Z75 (z73-span-naming:2): a block of the indexed region that will not read is named as a span, and the rows
+// that follow in the same block are not read again.
+static void test_e2z75_an_indexed_block_that_will_not_read_is_named_once() {
+  const Corpus c = Corpus::make(3, 20, 300);
+  FakeFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 8);
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 8);
+  s.hydrate(100000, 0);   // every row indexed; the ring holds the newest 8
+  TEST_ASSERT_FALSE(s.hydrateTruncated());
+  const std::string day = s.dayFile(kDay0 + 1);
+  fs.badFrom[day] = fs.size(day) / 3;
+  std::string span;
+  const auto got = pageAll(s, idOf(2), 1000, false, nullptr, &span);
+  TEST_ASSERT_FALSE_MESSAGE(span.empty(), "the block that would not read is named");
+  TEST_ASSERT_TRUE_MESSAGE(span.find(std::to_string(kDay0 + 1) + ":") == 0, span.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(fs.badReads <= 2, ("the failed block read again: " + std::to_string(fs.badReads)).c_str());
+  TEST_ASSERT_TRUE(rowsOnDay(c, got, kDay0 + 2) > 0);   // the rows after it come back
+}
+
 // The photo-record overlay applies to after-reads like any other read.
 static void test_the_overlay_patches_after_reads() {
   const Corpus c = Corpus::make(1, 6);
@@ -689,10 +825,14 @@ int main(int, char**) {
   RUN_TEST(test_a_no_clock_stream_does_not_move_the_cold_start);
   RUN_TEST(test_an_unreadable_span_is_reported);
   RUN_TEST(test_a_failed_span_is_read_once_a_boot_and_named_each_time);
-  RUN_TEST(test_e2z73_r3_a_failure_of_the_whole_card_is_not_remembered_and_a_reopen_forgets);
+  RUN_TEST(test_e2z73_r3_a_failure_of_the_whole_card_is_tried_again_after_the_reopen);
   RUN_TEST(test_e2z73_r3_a_walk_from_a_cursor_inside_the_bad_day_never_reads_the_span);
   RUN_TEST(test_e2z73_r3_two_bad_spans_are_both_named_and_every_readable_row_comes_back);
   RUN_TEST(test_e2z73_r3_a_span_before_the_cursor_is_not_named_after_it);
+  RUN_TEST(test_e2z75_three_bad_regions_settle_after_two_latch_cycles);
+  RUN_TEST(test_e2z75_the_latest_held_span_is_the_one_named);
+  RUN_TEST(test_e2z75_a_remount_with_the_latch_open_forgets_the_spans);
+  RUN_TEST(test_e2z75_an_indexed_block_that_will_not_read_is_named_once);
   RUN_TEST(test_the_overlay_patches_after_reads);
   RUN_TEST(test_text_filter_keeps_the_order);
   return UNITY_END();

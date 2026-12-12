@@ -79,6 +79,9 @@ class EpiFs {
   // while the card answers, and the memory is forgotten when the epoch moves. A store with no card: always, 0.
   virtual bool cardAnswers() const { return true; }
   virtual uint32_t cardEpoch() const { return 0; }
+  // Lane E2-Z75: remounts that answered while the latch stayed open (the card may be another one): the bad-span
+  // memory is forgotten whole.
+  virtual uint32_t cardMounts() const { return 0; }
 
   // Visit the basename of every regular file directly under `dir` (no recursion,
   // no dirs) without building a list. Retention and the index backfill walk
@@ -557,7 +560,9 @@ class AppendLogEpisodicStore : public EpisodicStore {
   // starts (-1: none), forgotten when the card's epoch moved; and a new one, kept only while the card answers.
   long badFrom(uint32_t day) const;
   long coldBound(uint32_t day, long end) const;   // `end`, or a known bad span's start before it
-  void rememberBad(uint32_t day, long from) const;
+  long retryFrom(uint32_t day) const;              // a span tried once more after a reopening (-1: none)
+  void forgetBad(uint32_t day) const;
+  void rememberBad(uint32_t day, long from, bool answered) const;
   bool coldDay(AfterPage& p, uint32_t day, long off, long end, size_t& bytes) const;
   static bool emitColdLines(AfterPage& p, const std::string& buf, size_t last, uint32_t day, long off);
   // The index tier's card reads within one call (the per-call budget), and its current block.
@@ -565,8 +570,11 @@ class AppendLogEpisodicStore : public EpisodicStore {
     int reads = 0;
     size_t bytes = 0;
     RecBlock blk;
+    uint32_t failDay = UINT32_MAX;   // E2-Z75: the day-stream whose block would not read (named from failFrom on)
+    long failFrom = 0;
   };
   bool serveAfterRow(AfterPage& p, size_t pos, AfterReads& rd) const;
+  bool indexSpan(AfterPage& p, const IdxRec& r, AfterReads& rd) const;
   // The card is failing (rows held): the ring answers only when it covers the cursor.
   void queryAfterFailing(const MsgQuery& q, const EpiAfterFilter& f, uint32_t from,
                          std::vector<EpisodicMessage>& out, EpiQueryInfo& info) const;
@@ -595,10 +603,12 @@ class AppendLogEpisodicStore : public EpisodicStore {
   struct BadSpan {
     uint32_t day;
     long from;
+    uint32_t epoch;    // the latch epoch it last failed in
+    bool confirmed;    // E2-Z75 (ruling 156 item 4): it failed again, the card answering, after a reopening
   };
   static constexpr size_t kBadSpansMax = 8;
   mutable std::vector<BadSpan> badSpans_;   // one a day (the smallest `from`)
-  mutable uint32_t badEpoch_ = 0;
+  mutable uint32_t badMounts_ = 0;
   int recentCap_;
   std::vector<IdxRec, WorkingAllocator<IdxRec>>       index_;   // one per message, oldest-first (PSRAM)
   std::vector<CachedMsg, WorkingAllocator<CachedMsg>> recent_;  // last <=recentCap_ full messages (PSRAM)

@@ -41,6 +41,8 @@ bool usable() { std::lock_guard<std::mutex> lk(g_mx); return !g_stopped && g_lat
 bool heldUntilRestart() { std::lock_guard<std::mutex> lk(g_mx); return g_latch.heldUntilRestart(); }
 uint32_t closures() { std::lock_guard<std::mutex> lk(g_mx); return g_latch.closures(); }
 uint32_t epoch() { std::lock_guard<std::mutex> lk(g_mx); return g_latch.epoch(); }
+uint32_t mounts() { std::lock_guard<std::mutex> lk(g_mx); return g_latch.mounts(); }
+void noteRemounted() { std::lock_guard<std::mutex> lk(g_mx); g_latch.noteRemounted(); }
 bool probeDue(uint32_t nowMs) { std::lock_guard<std::mutex> lk(g_mx); return !g_stopped && g_latch.probeDue(nowMs); }
 bool beginProbe(uint32_t nowMs, bool now) {
   std::lock_guard<std::mutex> lk(g_mx);

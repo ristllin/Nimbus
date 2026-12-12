@@ -111,6 +111,7 @@ class ArduinoEpiFs : public nimbus::orch::EpiFs {
   // Lane E2-Z73 round 3 (the card latch, a mutex, no spinlock): the card answers while its latch is open.
   bool cardAnswers() const override { return nimbus::card::usable(); }
   uint32_t cardEpoch() const override { return nimbus::card::epoch(); }
+  uint32_t cardMounts() const override { return nimbus::card::mounts(); }
 
   bool exists(const std::string& path) const override {
     char vp[kVfsPathMax];

@@ -50,6 +50,10 @@ class CardLatch {
   // Lane E2-Z73 round 3: how many times the latch reopened after a probe that answered (the card mounted again):
   // what was learned of the card before (a span that would not read) may be stale since.
   uint32_t epoch() const { return opens_; }
+  // Lane E2-Z75 (ruling 156 item 4): remounts that answered while the latch stayed open (the owner's Rescan SD, the
+  // recovery's timed remount): the card may be another one, so what was learned of it is forgotten.
+  uint32_t mounts() const { return mounts_; }
+  void noteRemounted() { ++mounts_; }
 
   // The outcome of one call that reached the bus.
   void note(bool ok, uint32_t elapsedMs, uint32_t nowMs) {
@@ -119,6 +123,7 @@ class CardLatch {
   uint8_t fails_ = 0;
   uint32_t closures_ = 0;
   uint32_t opens_ = 0;
+  uint32_t mounts_ = 0;
   uint32_t lastProbeMs_ = 0;
   uint8_t probes_ = 0;        // probes since the latch last opened (the backoff step)
   uint8_t windowFails_ = 0;   // failures recorded in failAt_ (up to kFailsToClose)
@@ -148,6 +153,8 @@ bool waitIdle(uint32_t ms, Clock now, Sleep sleep);   // true: no call in flight
 bool heldUntilRestart();
 uint32_t closures();
 uint32_t epoch();   // lane E2-Z73 round 3: CardLatch::epoch()
+uint32_t mounts();   // lane E2-Z75: CardLatch::mounts()
+void noteRemounted();
 bool probeDue(uint32_t nowMs);
 bool beginProbe(uint32_t nowMs, bool now = false);
 void endProbe(bool ok, uint32_t nowMs);

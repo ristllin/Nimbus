@@ -2030,13 +2030,15 @@ bool promoteSd() {
   // write probe confirms the card answers before we clear the latch. end() clears
   // the driver's idempotent "already mounted" latch so begin() actually re-probes
   // the bus - without it a re-seated card is never re-detected (begin() no-ops).
-  if (sdLost()) {
+  const bool remount = sdLost();
+  if (remount) {
     nimbus::errlog::releaseHandle();   // never keep the log file open across a remount
     solide::storage::end();
     solide::storage::begin();
   }
   const bool answered = probeSdWrite();
   if (probe) nimbus::card::endProbe(answered, millis());
+  if (remount && answered && !probe) nimbus::card::noteRemounted();   // E2-Z75: the latch stayed open
   if (!answered) return false;
   applySdEdge(g_sdHealth.forcePromote());
   return !g_sdHealth.lost();
@@ -2156,7 +2158,8 @@ static void remountStep(uint32_t now) {
       nimbus::card::endProbe(remountLostCard(), millis());
     return;
   }
-  if (g_sdRecovery.remountDue(roomForDriverSetup(), now)) remountLostCard();
+  // E2-Z75: a remount that answers with the latch open: the card may be another one (the span memory forgets).
+  if (g_sdRecovery.remountDue(roomForDriverSetup(), now) && remountLostCard()) nimbus::card::noteRemounted();
 }
 
 void sdRecoveryStep() {

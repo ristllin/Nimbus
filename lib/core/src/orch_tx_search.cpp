@@ -573,7 +573,6 @@ struct Scan {
   bool freshStart = true;           // the window starts at the conversation's newest line
   uint32_t startMs = 0;             // when the call began (the wall budget, lane E2-Z72)
   uint64_t lastOldT = 0;            // the stamp of the last earlier-engine row read (lane E2-Z73)
-  uint32_t gapsPlaced = 0;          // spans placed before a row this call (round 3)
   bool continued = false;           // E2-Z75: the window came from a cursor with a known end or a rank
   bool hold = false;                // ... and its /clear scan is not done: no hits, the same cursor
   bool gapUpTo(uint64_t toT) {      // a span the store could not read, up to the row at `toT` (0: the end)
@@ -861,7 +860,6 @@ Status Scan::oldPage(std::vector<DayRow>& rows, uint64_t& after, bool& answered,
       haveEnd = true;
       return stop = true, clearedLater(after);
     }
-    gapsPlaced += r.gapBefore;
     consumed += r.text.size() + 64;
     after = r.id;
     if (r.t) lastOldT = r.t;
@@ -881,7 +879,6 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
   Status st = oldStart(from, after, answered, stop);
   if (!st.ok() || stop) return st;
   std::vector<DayRow> rows;
-  const uint32_t gaps0 = out.card.gaps;
   const uint64_t bound = d.clears && d.clears->known ? d.clears->bnd : 0;   // E2-Z75: no row past it is read
   while (!d.clears || !d.clears->known || after < bound) {
     bool end = false;
@@ -891,7 +888,7 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
     if (!(st = oldPage(rows, after, answered, stop)).ok() || stop) return st;
     if (end || rows.empty()) break;
   }
-  if (out.card.gaps - gaps0 > gapsPlaced) gapUpTo(0);   // a span after the last row read
+  if (d.old->gapPending()) gapUpTo(0);   // E2-Z75: a span named after the last row read, by position
   finished = true;
   return Status::success();
 }

@@ -79,6 +79,7 @@ class EpisodicRowSource : public RowSource {
   // Store calls made, and spans the card would not give back (named in the device log).
   uint32_t queries() const { return queries_; }
   const std::vector<std::string>& unreadable() const { return unreadable_; }
+  bool gapPending() const override { return gapPending_; }
 
   static constexpr uint32_t kMaxQueriesPerRead = 256;   // a read that gets no row this often: Io
   // Lane E2-Z46: the look past a page's last untagged photo row for the row that decides whose it is.

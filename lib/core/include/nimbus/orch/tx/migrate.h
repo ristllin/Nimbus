@@ -151,6 +151,8 @@ class RowSource {
   virtual Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end) = 0;
   // The newest row id of this chat (0: none).
   virtual Status newest(uint64_t& id) = 0;
+  // Lane E2-Z75: a span the store could not read was named after the last row handed out (no row after it yet).
+  virtual bool gapPending() const { return false; }
 };
 
 // The old engine's summary record of this chat (FoldStore, /data/chatsum.txt), copied.

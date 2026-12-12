@@ -111,6 +111,8 @@ class OldRows {
   // marked gapBefore (lane E2-Z73): the caller says so ("cannot read" is never "no rows").
   virtual Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end,
                       ReadStats& stats) = 0;
+  // Lane E2-Z75 (z73-span-naming:1): a span was named after the last row handed out (the trailing line).
+  virtual bool gapPending() const { return false; }
 };
 
 // The binding over the import's row source (tx::RowSource; on the device EpisodicRowSource over the
@@ -122,6 +124,7 @@ class RowSourceRows : public OldRows {
       : src_(src), now_(std::move(nowMs)), unreadable_(std::move(unreadable)) {}
   Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end,
               ReadStats& stats) override;
+  bool gapPending() const override { return src_.gapPending(); }
 
  private:
   RowSource& src_;
