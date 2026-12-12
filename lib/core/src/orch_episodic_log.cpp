@@ -1012,13 +1012,20 @@ bool AppendLogEpisodicStore::loadBlock(AfterPage& p, size_t pos, AfterReads& rd,
   const long len = (long)loadRecBlockFwd(p.q, p.f, pos, rd.blk);
   rd.bytes += (size_t)len;
   rd.reads++;
-  if (!naming) return true;
-  if (!rd.blk.buf.empty()) {   // round 2: a span that reads on its one retry is forgotten here too
+  return !naming || blockRead(p, r, len, answered, rd, go);
+}
+
+// Engine 2's read of an indexed block: one that reads forgets a span it retried (round 2, as the cold walk does);
+// one that will not read is remembered and named for its own byte range only.
+bool AppendLogEpisodicStore::blockRead(AfterPage& p, const IdxRec& r, long len, bool answered, AfterReads& rd,
+                                       bool& go) const {
+  if (!rd.blk.buf.empty()) {
     const long retry = retryFrom(r.dayNum);
     if (retry >= 0 && rd.blk.start <= retry && retry < rd.blk.end) forgetBad(r.dayNum);
     return true;
   }
-  rememberBad(r.dayNum, off, answered, off + len);   // round 2: the failed block's own byte range only
+  const long off = (long)r.offset;
+  rememberBad(r.dayNum, off, answered, off + len);
   return go = indexSpan(p, r, off, off + len, rd), false;
 }
 

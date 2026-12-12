@@ -735,6 +735,7 @@ struct Scan {
   Status clearPage(ClearMemo* m, uint64_t& at, uint64_t& read, bool& end, bool& found, uint64_t upTo = 0);
   Status mirrorStep(const Pos& from, bool& cut);
   Status oldPage(std::vector<DayRow>& rows, uint64_t& after, bool& answered, bool& stop);
+  Status oldPages(uint64_t& after, bool& answered, bool& stop, bool& readAny);
 };
 
 // A date range on a fresh query: the segments that cannot hold it are not read. Lines are stored in
@@ -883,9 +884,18 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
   bool answered = false, stop = false;
   Status st = oldStart(from, after, answered, stop);
   if (!st.ok() || stop) return st;
+  bool readAny = false;   // round 2 (fallback-held-call:1): the trailing line only after this call's read
+  if (!(st = oldPages(after, answered, stop, readAny)).ok() || stop) return st;
+  if (readAny && d.old->gapPending()) gapUpTo(0);   // E2-Z75: a span named after the last row read, by position
+  finished = true;
+  return Status::success();
+}
+
+// The window's pages of old rows, up to the bound (E2-Z75: no row past it is read).
+Status Scan::oldPages(uint64_t& after, bool& answered, bool& stop, bool& readAny) {
   std::vector<DayRow> rows;
-  const uint64_t bound = windowBound();   // E2-Z75: no row past it is read
-  bool readAny = false;                   // round 2 (fallback-held-call:1): the trailing line only after this read
+  const uint64_t bound = windowBound();
+  Status st;
   while (bound != UINT64_MAX && (!bound || after < bound)) {
     bool end = false;
     rows.clear();
@@ -895,8 +905,6 @@ Status Scan::oldRows(const Pos& from, bool& finished) {
     if (!(st = oldPage(rows, after, answered, stop)).ok() || stop) return st;
     if (end || rows.empty()) break;
   }
-  if (readAny && d.old->gapPending()) gapUpTo(0);   // E2-Z75: a span named after the last row read, by position
-  finished = true;
   return Status::success();
 }
 
@@ -1159,6 +1167,12 @@ void restore(Scan& scan, const Cursor& c) {
   scan.end = c.end;
   scan.continued = c.haveEnd || c.rank > 0;
 }
+// Round 2 (fallback-held-call:2): a continued window whose /clear scan is not done gives the call's budget to the scan
+// before the transcript part is read again; still not done (`pending`): held at once with the same cursor.
+Status scanFirst(Scan& scan, bool& pending) {
+  pending = false;
+  return scan.continued && scan.d.old ? scan.clearScan(pending) : Status::success();
+}
 // E2-Z75 (z72-clear-scan:0): a continued window waiting on the /clear scan: no hits, the same cursor; never its end
 // rewritten, nor its ranks.
 void held(SearchOutcome& out, const std::string& cursor) {
@@ -1167,6 +1181,26 @@ void held(SearchOutcome& out, const std::string& cursor) {
   out.card = card;
   out.held = true;
   out.next = cursor;
+}
+}  // namespace
+
+namespace {
+// One call's window from its cursor: the scan first for a continued one (round 2), then the window, then its page.
+Status runWindow(Scan& scan, const Cursor& c, const std::string& before, SearchOutcome& out) {
+  if (!c.fresh) restore(scan, c);
+  bool pending = false;
+  const Status ps = scanFirst(scan, pending);
+  if (!ps.ok()) return out.next = before, ps;
+  if (pending) return held(out, before), Status::success();
+  const Pos from = c.fresh ? tPos(0, 0) : c.start;
+  const Status st = (from.kind == Pos::O && !scan.d.old) ? Status::success() : scanWindow(scan, from);
+  if (!st.ok()) {
+    out.next = before;   // the same call again: nothing of a window is returned half-ranked
+    return st;
+  }
+  if (scan.hold) return held(out, before), Status::success();
+  finish(scan, c.rank);
+  return Status::success();
 }
 }  // namespace
 
@@ -1183,24 +1217,7 @@ Status search(const SearchDeps& d, const SearchAsk& a, SearchOutcome& out) {
     scan.startMs = d.nowMs ? d.nowMs() : 0;
     scan.ranked.keep = std::min<size_t>(c.rank + d.limits.maxHits, d.limits.rankedMax + d.limits.maxHits);
     scan.oldRanked.keep = scan.ranked.keep;
-    if (!c.fresh) restore(scan, c);
-    // Round 2 (fallback-held-call:2): a continued window whose /clear scan is not done gives the call's budget to the
-    // scan before the transcript part is read again; still not done: held at once with the same cursor.
-    bool pending = false;
-    if (scan.continued && d.old) {
-      const Status ps = scan.clearScan(pending);
-      if (!ps.ok()) return out.next = a.before, ps;
-      if (pending) return held(out, a.before), Status::success();
-    }
-    const Pos from = c.fresh ? tPos(0, 0) : c.start;
-    const Status st = (from.kind == Pos::O && !d.old) ? Status::success() : scanWindow(scan, from);
-    if (!st.ok()) {
-      out.next = a.before;   // the same call again: nothing of a window is returned half-ranked
-      return st;
-    }
-    if (scan.hold) return held(out, a.before), Status::success();
-    finish(scan, c.rank);
-    return Status::success();
+    return runWindow(scan, c, a.before, out);
   } catch (const std::bad_alloc&) {
     return Status::fail(Err::TooLarge, "tx::search.memory");
   }

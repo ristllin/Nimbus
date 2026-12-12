@@ -26,9 +26,12 @@
 // Which conversation is read is the caller's: chatKey and the OldRows of that chat. No argument a
 // model writes picks one (a cursor only positions inside it, and is checked).
 //
-// Reads only: TxFiles::readAt (at most kSliceBytes a call: each is one short card hold), size and
-// list. Nothing is written, moved or rebuilt. A slice the card refuses ends the call with Io, and
-// the caller says so ("cannot read" is never "absent", ruling 116).
+// tx::search reads only: TxFiles::readAt (at most kSliceBytes a call: each is one short card hold), size and
+// list; nothing is moved or rebuilt. Lane E2-Z75 (ruling 157): the search TOOL may write one small file a call, the
+// chat's record of its earlier-engine rows (tx::OldRecord, under 120 B, written by HistoryTools after tx::search
+// when its read past the record's `seen` finished and moved the bound or the /clear, found no record, or read
+// kOldPageRows rows since the last write). A slice the card refuses ends the call with Io, and the caller says so
+// ("cannot read" is never "absent", ruling 116).
 //
 // Order of reading: newest first. The transcript is read backward in slices, then the old rows
 // through their own newest-first cursor. Order of the hits (lane E2-SRCH2): by how well they match
