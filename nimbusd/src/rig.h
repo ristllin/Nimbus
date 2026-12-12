@@ -1059,7 +1059,7 @@ class NimbusdRig {
     if (!key.empty()) {
       connReg_.keyTag = nimbus::orch::mistralKeyTag(key);
       job_.start();
-      extras_.sweepStarted();   // lane E2-C2: the key's organization and workspace first
+      if (opt_.engine == 2) extras_.sweepStarted();   // lane E2-C2: the key's organization and workspace first
       publishRegistry();
     }
     sweeping_.store(job_.running());

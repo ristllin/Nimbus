@@ -87,7 +87,7 @@ ConnectorFacts connectorFacts(const orch::ConnectorRegistry* finished, FoundStat
   f.state = state;
   if (finished && state == FoundState::Finished)
     for (const auto& c : finished->connectors) {
-      if (c.accounts.empty()) continue;
+      if (c.accounts.empty() || !c.active) continue;   // no account, or listed inactive: not reachable, not named
       FoundConnector one;
       one.name = c.name;
       for (const auto& a : c.accounts) one.labels.push_back(accountLabel(a));
@@ -631,14 +631,14 @@ std::string accountsLine(const orch::DiscoveredConnector& c) {
 std::string foundNames(const orch::ConnectorRegistry& r) {
   std::string s;
   for (const auto& c : r.connectors)
-    if (!c.accounts.empty()) s += (s.empty() ? "" : ", ") + safeName(c.name);
+    if (!c.accounts.empty() && c.active) s += (s.empty() ? "" : ", ") + safeName(c.name);
   return s;
 }
 
 // The connector named by the call, when the registry has it with an account.
 const orch::DiscoveredConnector* connectorOf(const orch::ConnectorRegistry& r, const std::string& name) {
   const orch::DiscoveredConnector* c = r.find(name);
-  return c && !c->accounts.empty() ? c : nullptr;
+  return c && !c->accounts.empty() && c->active ? c : nullptr;   // an inactive connector is not offered
 }
 
 std::string argString(JsonObjectConst a, const char* k) {
@@ -680,7 +680,7 @@ struct DiscoveryExtras::Readers {
 bool DiscoveryExtras::askCheck(const orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred) {
   const orch::DiscoveredConnector* c = r.find(connector);
   bool known = false;
-  if (c)
+  if (c && c->active)
     for (const auto& a : c->accounts) known = known || a.cred == cred;
   if (!known) return false;
   for (const Ask& a : checks_)

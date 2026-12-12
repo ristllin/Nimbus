@@ -195,6 +195,19 @@ static void test_line_states_say_only_what_is_known() {
       (std::string(td::kConnFound) + " mailx (\"Personal box\"), calx (\"Home calendar\", \"calx-work\").").c_str(),
       done.c_str());
   TEST_ASSERT_FALSE(has(done, "nobody"));   // no account: not reachable, not named
+  // A connector Mistral lists as inactive is neither named nor offered by the tools.
+  ConnectorRegistry off = r;
+  off.connectors[0].active = false;
+  TEST_ASSERT_FALSE(has(plain::connectorLine(plain::connectorFacts(&off, plain::FoundState::Finished, {}), true, true), "mailx"));
+  {
+    Fake f;
+    f.reg.connectors[0].active = false;
+    giveMarks(f.reg);
+    const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
+    TEST_ASSERT_EQUAL_STRING((notRun(tr::kConnUnknown) + "calx").c_str(), o.text.c_str());
+    plain::DiscoveryExtras x;
+    TEST_ASSERT_FALSE(x.askCheck(f.reg, "mailx", "mailx_cred_1"));
+  }
   // A sweep that finished with none: no line at all (never "no connectors").
   ConnectorRegistry empty;
   empty.refreshed = 1;

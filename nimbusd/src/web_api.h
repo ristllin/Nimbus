@@ -1086,7 +1086,7 @@ class WebApi {
       // said so this run, whose it is. The key itself never leaves.
       nimbus::orch::keyowner::keyFacts(o, slot.slug, rig_->engineKey(slug));
       std::string org, ws;   // lane E2-C2 section D: Mistral names them only on its own endpoint (the sweep reads it)
-      if (slug == "mistral" && !rig_->engineKey(slug).empty() && rig_->mistralKeyNames(org, ws)) {
+      if (slug == "mistral" && rig_->engineNumber() == 2 && !rig_->engineKey(slug).empty() && rig_->mistralKeyNames(org, ws)) {
         if (!org.empty()) o["keyOrg"] = org;
         if (!ws.empty()) o["keyWs"] = ws;
       }
@@ -1284,7 +1284,7 @@ class WebApi {
   // Lane E2-C2 (device parity, webui.cpp): the owner's switch (on=1|0) and the Check of one found account
   // (connector, cred), both run on the engine thread where the registry lives.
   bool connectorsOwnerRoute(bool get, const std::string& base, const std::string& body, ApiResp& out) {
-    if (get) return false;
+    if (get || rig_->engineNumber() != 2) return false;   // engine 1: no such route, as at the base
     NimbusdRig* rig = rig_;
     if (base == "/api/connectors/share") {
       if (rig->engineKey("mistral").empty()) {

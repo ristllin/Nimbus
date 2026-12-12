@@ -240,6 +240,7 @@ bool finishAnswer(int status, bool complete, uint32_t keyGeneration) {
     st().extraCur = false;
     if (status == nimbus::orch::kYielded) return active();
     st().extras.finish(status, complete, st().reg);
+    s_taken = true;   // an extra request is asked once a press (or once a sweep): never a retry on the fast clock
     if (s_wantReset.load() || keyGeneration != connectors::mistralProbeGeneration()) {
       (void)applyFlags();
       return active();
