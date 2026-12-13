@@ -10,7 +10,10 @@ the token-gated HTTP API into a dated folder:
                                  Telegram media, only as the rows the paged listing names
                                  (telegram-<chat>/<day>/<file>, through /api/files/dl): no
                                  other route (no day ZIP, no index records); a row the
-                                 listing skips or doubles (its stated limit) is so here too
+                                 listing skips or doubles (its stated limit) is so here too.
+                                 Firmware before v5.2.1 lists only its newest 50 saved
+                                 Telegram media: the rest are not in such a backup, and
+                                 MANIFEST.json "warnings" says so
     vectors.json                 the full vector DB (content + metadata, paged)
     episodic.jsonl               the full episodic history (day-streams, paged)
     scratchpad.json              goal tiers
@@ -98,12 +101,17 @@ def list_all_files(base, tok, manifest, wait=time.sleep):
     one bounded page per cursor until its state is "done" (lane E2-Z78): a "busy" page is asked again after a
     short wait (at most 10 times in a row); an "error", a cursor that does not move, a listing that cannot be
     finished and a page that passed an unreadable folder ("unread") are said in the manifest, naming the phase, and
-    what was listed is returned. A device released before the paged listing sends no "archive" field: its archive
-    rows ride the first page."""
+    what was listed is returned. A device released before the paged listing (before v5.2.1) sends no "archive"
+    field: its archive rows ride the first page and are only its newest 50 saved Telegram media, so the rest are
+    not in the backup; manifest["warnings"] says so."""
     files, seen, arc = [], {}, None
     try:
         page = _listing_page(base, tok, {"limit": 1000, "offset": 0}, wait)
         files, arc = list(page.get("files", [])), page.get("archive")
+        if arc is None and any(f.get("readOnly") for f in files):
+            manifest.setdefault("warnings", []).append(
+                "this device's firmware lists only its newest 50 saved Telegram media; the rest are not in this backup"
+            )
         while page.get("more") and page.get("nextOffset"):
             page = _listing_page(base, tok, {"limit": 1000, "offset": page["nextOffset"]}, wait)
             files.extend(f for f in page.get("files", []) if not f.get("readOnly"))
@@ -181,7 +189,15 @@ def main():
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M")
     root = pathlib.Path(a.dest).expanduser() / dev / stamp
     root.mkdir(parents=True, exist_ok=True)
-    manifest = {"device": dev, "ip": a.ip, "fw": state.get("fw"), "when": stamp, "files": [], "errors": []}
+    manifest = {
+        "device": dev,
+        "ip": a.ip,
+        "fw": state.get("fw"),
+        "when": stamp,
+        "files": [],
+        "errors": [],
+        "warnings": [],
+    }
 
     (root / "state.json").write_bytes(json.dumps(state, indent=1).encode())
 
@@ -247,6 +263,8 @@ def main():
     (root / "MANIFEST.json").write_bytes(json.dumps(manifest, indent=1).encode())
     print(f"backup -> {root}")
     print(f"{len(files)} files, {len(vectors)} vectors, {episodic} episodic, {len(manifest['errors'])} errors")
+    for w in manifest["warnings"]:
+        print("  WARNING:", w, file=sys.stderr)
     if manifest["errors"]:
         for e in manifest["errors"]:
             print("  ERROR:", e, file=sys.stderr)

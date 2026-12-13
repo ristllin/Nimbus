@@ -6,7 +6,13 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
-## v5.2.0 (release candidate, not released) - Every log is a plain file, and unattended turns stay in their lane
+## v5.2.1 - The Files page and search no longer stall or restart the device
+
+A patch on top of v5.2.0, with one change.
+
+- **Saved Telegram files are listed in pages.** With many Telegram files saved on the card, opening the Files page or typing in the search box could leave every page waiting for a minute, and the device could restart. The Files page now lists saved Telegram files a page at a time, newest day first, with "Show more" for the rest, and says when a list is not complete. The search box says when not every file was searched. Neither stalls the other pages or restarts the device. The update line the device shows is docs/release-notes/v5.2.1.txt.
+
+## v5.2.0 - Every log is a plain file, and unattended turns stay in their lane
 
 The release candidate (rb-main 5639d4dc9 and the version commit) with the Mistral wire fix (lane RB-Q4b) and the Large 4 default. Figures are in tokens as the provider counts them,
 bytes only where a device limit is in bytes. The update line the device shows after "Updated to v5.2.0" is

@@ -87,6 +87,10 @@ def test_a_released_device_without_the_archive_field_reads_as_before(monkeypatch
     manifest = {"errors": []}
     assert len(BACKUP.list_all_files("http://x", "t", manifest)) == 2
     assert manifest["errors"] == []
+    # The old route lists only its newest 50 saved Telegram media: the backup says it is partial.
+    assert manifest["warnings"] == [
+        "this device's firmware lists only its newest 50 saved Telegram media; the rest are not in this backup"
+    ]
 
 
 def test_a_busy_archive_is_bounded_and_said(monkeypatch):
