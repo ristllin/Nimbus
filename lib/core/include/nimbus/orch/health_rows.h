@@ -68,8 +68,8 @@ struct SdCardInputs {
 inline HealthRow sdCardRow(const SdCardInputs& in) {
   HealthRow r{"sd_card", "microSD card", "degraded", ""};
   if (!in.usable)
-    r.detail = in.held ? "not answering (memory runs on flash; unplug the power and any battery, wait a few seconds, "
-                         "plug it in again: Power off alone is not enough)"
+    r.detail = in.held ? "not answering (memory runs on flash; unplug the power and any battery, "
+                         "wait a few seconds, plug it in again: Power off alone is not enough)"
                        : "not answering (checked again within a minute)";
   else if (in.mounted && in.recoveryOn)
     r.detail = sdRecoveryOnHealthLine();

@@ -332,7 +332,11 @@ static void test_z22_the_stores_rows_are_built_psram_first() {
 void test_z24_the_flash_lines_are_true() {
   const std::string src = readFile(kSeam);
   TEST_ASSERT_FALSE(has(src, "is not moved to it"));
-  pins(kSeam, {"fit one and restart, and what is in internal memory now moves", "The conversation already on the card goes on.",
+  // E2-B4 (ruling 187): the flash-tier line moved to nimbus/sd_recovery.h (sdFlashTierLineE2, behaviour in
+  // test_sd_recovery); the seam reads it from there, and the line still says what a card answering later does.
+  pins(kSeam, {"const char* const kFlashTierLine = nimbus::sdFlashTierLineE2();"});
+  pins("lib/core/include/nimbus/sd_recovery.h", {"in internal memory moves to the card at the first start where one answers."});
+  pins(kSeam, {"The conversation already on the card goes on.",
                "r.unreached ? kFlashCarriedLater : kFlashCarriedReach, carryEndingText(plain::carryEnding(r))",
                "{\"\", kFlashCarriedOwn, kFlashCarriedNewest, kFlashCarriedEach}", "bulk != bulkSeen ? kFlashTierBulkLine"});
 }
@@ -349,8 +353,10 @@ void test_z32_connectors_to_add_are_bound() {
 // not a restart alone (a restart did not, in two bench sessions), and not the Power off setting (a deep sleep that
 // keeps the card powered).
 void test_e2z57_the_health_line_names_the_power_cycle() {
-  const std::string src = readFile("src/agent/health.cpp");
+  // E2-B4: the microSD row by state moved to nimbus/orch/health_rows.h (sdCardRow, behaviour in test_health_rows).
+  const std::string src = readFile("lib/core/include/nimbus/orch/health_rows.h");
   TEST_ASSERT_FALSE(src.empty());
+  TEST_ASSERT_TRUE(has(readFile("src/agent/health.cpp"), "nimbus::orch::sdCardRow(ci)"));
   TEST_ASSERT_FALSE_MESSAGE(has(src, "memory runs on flash until a restart"), "the old line");
   TEST_ASSERT_FALSE_MESSAGE(has(src, "turn Nimbus off and on again"), "the round-one line");
   TEST_ASSERT_TRUE(has(src, "unplug the power and any battery, "));
