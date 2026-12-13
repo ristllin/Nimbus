@@ -161,7 +161,9 @@ def run_task(job: Job, arm_name: str, args) -> str:
         return f"skip  {tag} (already run)"
     if total_spend(ledger) >= args.max_usd:
         return f"HELD  {tag}: the spend ledger reached --max-usd {args.max_usd}"
-    day0 = scenario.running_day(time.time())  # the run's day 0 ({D0}); the clock starts at real time
+    day0 = scenario.running_day(
+        nimbusd_ctl.rig_now()
+    )  # the run's day 0 ({D0}); the daemon's clock (E2-G2: REFLOOP_CLOCK_DAY)
     job = dataclasses.replace(job, scenario=scenario.fill_days(job.scenario, day0))
     arm = ARMS[arm_name](job)
     rec = {

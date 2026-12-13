@@ -84,6 +84,39 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+TIME_SHIM_SRC = Path(__file__).resolve().parent / "time_shim.c"
+TIME_SHIM_OUT = REPO / "nimbusd" / "build" / "time_shim.dylib"
+
+
+def clock_offset_s(now: float | None = None) -> int:
+    """E2-G2 third pass (ruling 189 item 1): REFLOOP_CLOCK_DAY=YYYY-MM-DD runs the daemon's wall clock on that day
+    (the stored v5.2.0 arm's start day, for a scenario that names a fixed date), at the same time of day: the whole
+    days between today (RIG_TZ) and that day, as seconds (negative for a past day). 0 when unset."""
+    day = os.environ.get("REFLOOP_CLOCK_DAY")
+    if not day:
+        return 0
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    today = datetime.fromtimestamp(time.time() if now is None else now, ZoneInfo(RIG_TZ)).date()
+    return (date.fromisoformat(day) - today).days * 86400
+
+
+def rig_now(now: float | None = None) -> float:
+    """The wall clock the daemon under test reads: real time, moved by clock_offset_s."""
+    t = time.time() if now is None else now
+    return t + clock_offset_s(t)
+
+
+def build_time_shim() -> Path:
+    """Compile the wall-clock shim (tools/refloop/time_shim.c) next to the daemon (rebuilt when its source is newer)."""
+    if TIME_SHIM_OUT.exists() and TIME_SHIM_OUT.stat().st_mtime >= TIME_SHIM_SRC.stat().st_mtime:
+        return TIME_SHIM_OUT
+    TIME_SHIM_OUT.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["cc", "-O1", "-Wall", "-dynamiclib", str(TIME_SHIM_SRC), "-o", str(TIME_SHIM_OUT)], check=True)
+    return TIME_SHIM_OUT
+
+
 def build_shim() -> Path:
     """Compile the libcurl capture shim next to the daemon (rebuilt when its source is newer)."""
     if SHIM_OUT.exists() and SHIM_OUT.stat().st_mtime >= SHIM_SRC.stat().st_mtime:
@@ -141,6 +174,11 @@ class Nimbusd:
         if self.capture_url:
             env["REFLOOP_CAPTURE"] = self.capture_url
             env["DYLD_INSERT_LIBRARIES"] = str(build_shim())
+        offset = clock_offset_s()
+        if offset:  # E2-G2 third pass: the daemon's wall clock on the stored arm's day (the shim, no product change)
+            env["NIMBUS_TIME_OFFSET_S"] = str(offset)
+            shims = [env.get("DYLD_INSERT_LIBRARIES", ""), str(build_time_shim())]
+            env["DYLD_INSERT_LIBRARIES"] = ":".join(x for x in shims if x)
         return env
 
     def start(self, head: str):
@@ -164,7 +202,7 @@ class Nimbusd:
         ceiling = self.data_dir / "mem" / "spend_ceiling.txt"
         if self.cap_usd is not None and not ceiling.exists():
             ceiling.parent.mkdir(parents=True, exist_ok=True)
-            ceiling.write_text(ceiling_state_line(self.cap_usd, time.time()))
+            ceiling.write_text(ceiling_state_line(self.cap_usd, rig_now()))
 
     def stop(self):
         if not self.proc:

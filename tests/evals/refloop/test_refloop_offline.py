@@ -1638,6 +1638,37 @@ class CeilingSeedPathTest(unittest.TestCase):
         self.assertIn('memDir() + "/spend_ceiling.txt"', rig)
 
 
+class StoredDayClockTest(unittest.TestCase):
+    """E2-G2 third pass (ruling 189 item 1): a scenario that names a fixed date runs with the daemon's wall clock on
+    the stored v5.2.0 arm's start day (REFLOOP_CLOCK_DAY), through the rig's wall-clock shim (tools/refloop/
+    time_shim.c), with no product change: the daemon, its ceiling seed and the run's day 0 all read that day."""
+
+    def test_the_daemon_runs_on_the_stored_arms_day(self):
+        import os as _os
+
+        old = _os.environ.get("REFLOOP_CLOCK_DAY")
+        _os.environ["REFLOOP_CLOCK_DAY"] = "2026-11-20"
+        try:
+            off = nimbusd_ctl.clock_offset_s(now=london(2026, 12, 13, 22, 50))
+            self.assertEqual(off, -23 * 86400)
+            d = nimbusd_ctl.Nimbusd(Path(tempfile.mkdtemp()), {}, Path(tempfile.mkdtemp()) / "log")
+            d.port = 1
+            env = d._environment("anthropic")
+            self.assertEqual(env["NIMBUS_TIME_OFFSET_S"], str(nimbusd_ctl.clock_offset_s()))
+            self.assertIn("time_shim", env["DYLD_INSERT_LIBRARIES"])
+            self.assertTrue(
+                nimbusd_ctl.ceiling_state_line(0.5, nimbusd_ctl.rig_now(london(2026, 12, 13, 22, 50))).startswith(
+                    "!v|1;1000000|1|202611|"
+                )
+            )
+        finally:
+            if old is None:
+                _os.environ.pop("REFLOOP_CLOCK_DAY", None)
+            else:
+                _os.environ["REFLOOP_CLOCK_DAY"] = old
+        self.assertEqual(nimbusd_ctl.clock_offset_s(), 0)  # unset: real time, as before
+
+
 class EngineAndCommitTest(unittest.TestCase):
     """E2-Z39 item 2: the new-engine arm proves engine 2 answered; every run record carries its commit."""
 
