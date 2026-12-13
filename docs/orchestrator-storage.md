@@ -741,7 +741,13 @@ with `limit`/`offset` (default page 1000, ceiling 2000; the payload's `count` is
 whole-store total, `shown` the page, and `listCount`/`nextOffset`/`more` page the
 store rows themselves - the Files panel's "Show more" fetches `nextOffset` while
 `more` is true, and the read-only Telegram archive rows appended to the payload
-never inflate those counters), and `files.search` scans at most the newest 512
+never inflate those counters). The archive rows come one bounded page at a time: the
+first store page carries the first page of them and `archive: {state, cursor}`
+(`done`, `more`, `busy` or `error`), and `GET /api/files/list?arc=<cursor>` returns the
+next page of archive rows alone. Each page reads the card in short steps, frees the card
+between them and stops after about 0.4 s, so one listing never holds the card or the web
+server for the whole walk; the panel follows the cursor and says when the list is not
+complete. `files.search` scans at most the newest 512
 readable text documents per call and says when older ones were not scanned.
 
 When the byte quota is the blocker, the save path first **reclaims the oldest

@@ -9,7 +9,7 @@
 // distinct sibling under /api/files/ - NOT "/api/files" - because ESPAsyncWebServer
 // prefix-matches (url.startsWith(uri+"/")): a bare "/api/files" GET handler swallows
 // "/api/files/dl" and returns the listing instead of the file.
-//   GET  /api/files/list[?project=]         index listing (JSON array)
+//   GET  /api/files/list[?project=][&arc=]  index listing, the archive's rows one page per cursor
 //   POST /api/files/upload?project=&name=   multipart/raw upload streamed to SD
 //   GET  /api/files/dl?project=&name=       download (a card stream: one lock try per read)
 //   POST /api/files/rm  project=&name=      delete file + index entry
