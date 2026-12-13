@@ -349,9 +349,7 @@ static void test_every_role_and_host_fits_the_ceilings() {
       TEST_ASSERT_TRUE_MESSAGE(plain::toolsBytes(c.tools) <= plain::kToolsBytesCeiling, at.c_str());
       TEST_ASSERT_TRUE_MESSAGE(!c.tools.empty() && c.tools.back().name == "more", at.c_str());
       for (const plain::ToolSpec& t : c.tools) {
-        // more's own declaration fits (test_every_declaration_fits); on the owner's turns it carries his connector
-        // lines after it (E2-Z32, E2-C2, E2-C9), held by the tools-bytes ceiling above.
-        if (t.name != "more") TEST_ASSERT_TRUE_MESSAGE(t.description.size() <= plain::kToolDescriptionMax, t.name.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(t.description.size() <= plain::kToolDescriptionMax, t.name.c_str());
         JsonDocument d;
         TEST_ASSERT_FALSE_MESSAGE(deserializeJson(d, t.schemaJson), t.name.c_str());
         TEST_ASSERT_EQUAL_STRING_MESSAGE("object", d["type"].as<const char*>(), t.name.c_str());

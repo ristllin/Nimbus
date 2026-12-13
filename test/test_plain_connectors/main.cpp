@@ -1316,8 +1316,8 @@ static void test_c8_the_consent_line_says_the_read_was_not_made() {
 // Lane E2-C9 (ruling 189 item 4): the way to more services, by state, with no service name.
 static void test_c9_the_way_to_more_services_in_every_state() {
   const std::string viaKey =
-      " A Mistral API key saved under Assistant > Models brings, once Mistral accepts it, every connector its Mistral "
-      "account has connected (Mistral Studio, Connectors): the device finds them.";
+      " A Mistral API key that Mistral accepts, saved under Assistant > Models, brings the connectors its account "
+      "connected in Mistral Studio (Connectors).";
   const std::string later =
       " A connector connected in Mistral Studio (Connectors) after the last search is found with Refresh (Assistant > "
       "Connectors).";
