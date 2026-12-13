@@ -17,10 +17,12 @@ class AsyncWebServerRequest;
 // serve archived media as read-only folders named "telegram-<chat>".
 namespace nimbus::net {
 
-// Append newest archived media to a /api/files/list "files" array (a JSON array
-// string, "[...]"), filtered by `project` ("" = across chats, "telegram-<chat>" =
-// one chat). Nothing is added when the filter names another folder.
-void tgArchiveAppendFiles(String& filesJson, const String& project);
+// Append one bounded page of archived media to a /api/files/list "files" array (a JSON array
+// string, "[...]"), filtered by `project` ("" = across chats, "telegram-<chat>" = one chat),
+// from `cursor` ("" = the start). `state` gets the page's payload field,
+// ,"archive":{"state":"done|more|busy|error","cursor":"..."} (the cursor unless done), or ""
+// when no archive applies (the filter names another folder, no card). False: a malformed cursor.
+bool tgArchiveAppendFiles(String& filesJson, const String& project, const String& cursor, String& state);
 // True for an archive entry: project "telegram-<chat>" and a name "<day>/<file>"
 // (file-store names never hold '/', so this never matches a member's own file).
 bool tgArchiveIsItem(const std::string& project, const std::string& name);

@@ -12,6 +12,9 @@
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <cerrno>
 #include <solide/storage.h>   // cardSizeMB / freeMB - the storage-pressure inputs
 
 #include <atomic>
@@ -24,6 +27,7 @@
 #include "memory_subsystem.h"  // dataFs, Lock, haveSd, erasing, noteSdIoResult
 #include "nimbus/fault.h"      // FAULT sd_io: a card that fails writes
 #include "nimbus/tg_archive.h"
+#include "nimbus/sys/web_guard.h"  // kWebLockWaitMs: a listing step's try on the web task
 #include "store.h"             // owner chat for the one storage notice; the boot token
 #include "telegram.h"          // send() for that notice, isAllowed() for the trust check
 
@@ -184,6 +188,43 @@ class CardFs : public arc::Fs {
     }
     d.close();
     return out;
+  }
+  // Lane E2-Z78: one bounded step of a folder read for the paged media listing. POSIX readdir on the mounted path
+  // (no File and no open per entry, which cost 0.02 s an entry in a 185-entry day on the classic) and a stat for
+  // a media file's size only; the card lock for this step alone, tried from the web task, never waited for.
+  Step listSome(const std::string& dir, size_t skip, size_t max, uint32_t stepMs, bool sizes,
+                std::vector<arc::Entry>& out) override {
+    memory::LoopLock g(nimbus::sys::kWebLockWaitMs);
+    if (!g) return Step::Busy;
+    const char* mp = fs_.mountpoint();
+    char vp[192];
+    const int n = mp ? snprintf(vp, sizeof(vp), "%s%s", mp, dir.c_str()) : -1;
+    if (n <= 0 || n >= (int)sizeof(vp) - 82) return Step::Error;
+    errno = 0;
+    DIR* d = opendir(vp);
+    if (!d) return errno == ENOENT ? Step::End : Step::Error;
+    const uint32_t t0 = millis();
+    Step st = Step::More;
+    for (size_t i = 0;; ++i) {
+      if (i >= skip && (out.size() >= max || (stepMs && !out.empty() && millis() - t0 >= stepMs))) break;
+      errno = 0;
+      struct dirent* e = readdir(d);
+      if (!e) {
+        st = errno ? Step::Error : Step::End;
+        break;
+      }
+      if (i < skip) continue;
+      arc::Entry en{e->d_name, e->d_type == DT_DIR, 0};
+      struct stat fst;
+      if (sizes && !en.dir && arc::isMediaName(en.name)) {
+        snprintf(vp + n, sizeof(vp) - n, "/%s", e->d_name);
+        if (stat(vp, &fst) == 0) en.size = (uint64_t)fst.st_size;
+        vp[n] = 0;
+      }
+      out.push_back(std::move(en));
+    }
+    closedir(d);
+    return st;
   }
 
  private:
