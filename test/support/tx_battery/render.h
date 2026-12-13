@@ -144,6 +144,8 @@ inline void renderedText(const Convo& c, const CoverInput& in, OverheadInput& ou
         out.stampBytes += jsonStringBytes(stampOf(it, in.dayStartMin)) - 2;   // inside the text's own quotes
         out.itemBytes += jsonStringBytes(it.x);
         for (const tx::Part& p : it.parts) out.photoLabels += p.kind == tx::PartKind::Image;
+        out.photoMessages += std::any_of(it.parts.begin(), it.parts.end(),
+                                         [](const tx::Part& p) { return p.kind == tx::PartKind::Image; });
         break;
       case tx::ItemKind::Assistant:
       case tx::ItemKind::DeviceNote:
