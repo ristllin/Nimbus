@@ -24,22 +24,25 @@ async function openFiles(page) {
   await page.locator('summary', { hasText: 'Files' }).first().click();
 }
 
-test('the page shows the first archive page, fetches more by cursor and says when the list is not complete', async ({ page }) => {
+test('the page follows the cursor to a screenful, fetches more on demand and says when the list is not complete', async ({ page }) => {
   await seedToken(page);
   const seen = [];
+  const fifty = Array.from({ length: 50 }, (_, i) => arcRow(100 + i));
   await routeList(page, {
     first: { ...BASE, files: [{ project: 'plans', name: 'a.txt', bytes: 1240, kind: 'text', createdAt: 1 }, arcRow(1), arcRow(2)],
       archive: { state: 'more', cursor: '990078780/2026-12-13/16' } },
-    '990078780/2026-12-13/16': { ...BASE, shown: 0, more: false, files: [arcRow(3), arcRow(4)],
-      archive: { state: 'error', cursor: '990078780/2026-12-13/32' } },
+    '990078780/2026-12-13/16': { ...BASE, shown: 0, more: false, files: fifty,
+      archive: { state: 'more', cursor: '990078780/2026-12-13/66' } },
+    '990078780/2026-12-13/66': { ...BASE, shown: 0, more: false, files: [arcRow(3), arcRow(4)],
+      archive: { state: 'error', cursor: '990078780/2026-12-13/68' } },
   }, seen);
   await openFiles(page);
   const rows = page.locator('#filesList tbody tr:not(#filesMoreRow)');
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(53);   // 3 rows were short of a screenful: the page asked on by itself
+  expect(seen.some((s) => s.includes('arc=990078780%2F2026-12-13%2F16'))).toBe(true);
   await expect(page.locator('#filesMore')).toHaveText('Show more saved Telegram files');
   await page.locator('#filesMore').click();
-  await expect(rows).toHaveCount(5);
-  expect(seen.some((s) => s.includes('arc=990078780%2F2026-12-13%2F16'))).toBe(true);
+  await expect(rows).toHaveCount(55);
   // The card failed a read on that page: the page says the list is not complete and offers to try again.
   await expect(page.locator('#filesMore')).toContainText('could not be read from the card, so this list is not complete');
 });

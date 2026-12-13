@@ -31,10 +31,10 @@ namespace arc = nimbus::tgarc;
 constexpr const char* kFolderPrefix = "telegram-";
 constexpr size_t kRowsDefault = 50, kRowsMax = 200;
 constexpr size_t kFilesAll = 50, kFilesChat = 200;
-// Lane E2-Z78: one listing page reads at most 16 folder entries per card step (about 0.3 s on the classic's card
-// in a 185-entry day, the stat of a media file's size included; 40 ms caps a step once it has read one), and
-// stops starting steps after 400 ms, so a page's first byte comes within about 0.7 s whatever the store's size.
-constexpr size_t kMediaStepEntries = 16;
+// Lane E2-Z78: one listing page reads at most 64 folder entries per card step and stops reading 40 ms into a step
+// (on the classic's card 16 entries read in 6 to 10 ms, sizes included; a step first passes the entries earlier
+// pages read, 0.37 ms each), and starts no step after 400 ms, so a page answers within about 0.7 s.
+constexpr size_t kMediaStepEntries = 64;
 constexpr uint32_t kMediaStepMs = 40, kMediaBudgetMs = 400;
 
 void sendJson(AsyncWebServerRequest* r, int code, const String& body) {

@@ -5039,7 +5039,7 @@ function _bindFileRows(box){
     const fd=new FormData();fd.append('project',a.dataset.rmp);fd.append('name',a.dataset.rmn);
     fetch('/api/files/rm',{method:'POST',body:fd}).then(r=>r.ok?loadFiles():Promise.reject(r.status)).catch(()=>toast('Couldn\'t delete - try again'));});});
 }
-function _filesPage(box,proj,offset,append,arc,follow){
+function _filesPage(box,proj,offset,append,arc,got){
   const q=(arc!==undefined?'?arc='+encodeURIComponent(arc):'?limit=1000&offset='+offset)+(proj?('&project='+encodeURIComponent(proj)):'');
   return fetch('/api/files/list'+q).then(jok).then(d=>{
     const all=d.files||[];
@@ -5057,7 +5057,8 @@ function _filesPage(box,proj,offset,append,arc,follow){
     }
     if(arc!==undefined||!offset)filesArc=d.archive||null;
     const a=filesArc||{};
-    if(!files.length&&a.state==='more'&&(follow||0)<5)return _filesPage(box,proj,0,true,a.cursor||'',(follow||0)+1).then(()=>d);
+    const g={rows:((got&&got.rows)||0)+files.length,hops:((got&&got.hops)||0)+1};   // one ask: up to 50 rows, 40 pages
+    if(a.state==='more'&&g.rows<50&&g.hops<40)return _filesPage(box,proj,0,true,a.cursor||'',g).then(()=>d);
     _filesMore(box,proj);
     return d;
   });

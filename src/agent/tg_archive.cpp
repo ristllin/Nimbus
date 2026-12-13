@@ -197,37 +197,49 @@ class CardFs : public arc::Fs {
     memory::LoopLock g(nimbus::sys::kWebLockWaitMs);
     if (!g) return Step::Busy;
     const char* mp = fs_.mountpoint();
-    char vp[192];
+    char vp[kVp];
     const int n = mp ? snprintf(vp, sizeof(vp), "%s%s", mp, dir.c_str()) : -1;
-    if (n <= 0 || n >= (int)sizeof(vp) - 82) return Step::Error;
+    if (n <= 0 || n >= kVp - 82) return Step::Error;
     errno = 0;
     DIR* d = opendir(vp);
     if (!d) return errno == ENOENT ? Step::End : Step::Error;
-    const uint32_t t0 = millis();
-    Step st = Step::More;
-    for (size_t i = 0;; ++i) {
-      if (i >= skip && (out.size() >= max || (stepMs && !out.empty() && millis() - t0 >= stepMs))) break;
-      errno = 0;
-      struct dirent* e = readdir(d);
-      if (!e) {
-        st = errno ? Step::Error : Step::End;
-        break;
-      }
-      if (i < skip) continue;
-      arc::Entry en{e->d_name, e->d_type == DT_DIR, 0};
-      struct stat fst;
-      if (sizes && !en.dir && arc::isMediaName(en.name)) {
-        snprintf(vp + n, sizeof(vp) - n, "/%s", e->d_name);
-        if (stat(vp, &fst) == 0) en.size = (uint64_t)fst.st_size;
-        vp[n] = 0;
-      }
-      out.push_back(std::move(en));
-    }
+    Step st = skipEntries(d, skip);
+    const uint32_t t0 = millis();   // the step's own reading starts after the entries earlier pages read
+    while (st == Step::More && out.size() < max && !(stepMs && !out.empty() && millis() - t0 >= stepMs))
+      st = readOne(d, vp, n, sizes, out);
     closedir(d);
     return st;
   }
 
  private:
+  static constexpr int kVp = 192;
+  static Step next(DIR* d, struct dirent*& e) {
+    errno = 0;
+    e = readdir(d);
+    return e ? Step::More : (errno ? Step::Error : Step::End);
+  }
+  static Step skipEntries(DIR* d, size_t skip) {
+    struct dirent* e = nullptr;
+    Step st = Step::More;
+    for (size_t i = 0; i < skip && st == Step::More; ++i) st = next(d, e);
+    return st;
+  }
+  // The next entry, with a media file's size from a stat of `vp` (the folder's path, `n` long) plus its name.
+  static Step readOne(DIR* d, char* vp, int n, bool sizes, std::vector<arc::Entry>& out) {
+    struct dirent* e = nullptr;
+    const Step st = next(d, e);
+    if (st != Step::More) return st;
+    arc::Entry en{e->d_name, e->d_type == DT_DIR, 0};
+    if (sizes && !en.dir && arc::isMediaName(en.name)) {
+      struct stat fst;
+      snprintf(vp + n, kVp - n, "/%s", e->d_name);
+      if (stat(vp, &fst) == 0) en.size = (uint64_t)fst.st_size;
+      vp[n] = 0;
+    }
+    out.push_back(std::move(en));
+    return Step::More;
+  }
+
   fs::FS& fs_;
   bool card_;
 };
