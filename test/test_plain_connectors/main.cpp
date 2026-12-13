@@ -1144,7 +1144,13 @@ static void test_c6_a_call_says_how_many_entries_its_structured_content_holds() 
       {body("{\"zzz\":" + arr + "}"), "73 entries"},
       {body(arr), "73 entries"},
       {body("[1,\"two\",null]"), "3 entries"},
-      {body("{\"a\":[],\"b\":1}"), ""},
+      // Lane E2-C8: the real shape, a list beside a paging marker (made-up names); a scalar of each kind beside it.
+      {body("{\"items\":" + arr + ",\"nextPage\":\"\"}"), "73 entries"},
+      {body("{\"nextPage\":\"tok-made-up\",\"items\":" + arr + "}"), "73 entries"},
+      {body("{\"items\":" + arr + ",\"nextPage\":null,\"more\":true,\"total\":80}"), "73 entries"},
+      {body("{\"a\":[],\"b\":1}"), "0 entries"},
+      {body("{\"a\":" + arr + ",\"b\":[1]}"), ""},           // two arrays: nothing
+      {body("{\"a\":" + arr + ",\"b\":{\"c\":1}}"), ""},   // an array beside an object: nothing
       {body("{\"a\":{\"b\":[1]}}"), ""},
       {body("{\"a\":\"x\"}"), ""},
       {body("null"), ""},

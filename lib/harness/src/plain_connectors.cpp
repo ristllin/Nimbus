@@ -340,10 +340,10 @@ struct CallReader : JsonScan::Sink {
   size_t peak = 0;
   bool isError = false;
   bool sawContent = false;
-  // Lane E2-C6: metadata.mcp_meta.structuredContent's shape: its members (or elements), how many are arrays, the
-  // last array's length, the one being counted; kind 1 an array, 2 an object.
+  // Lane E2-C6: metadata.mcp_meta.structuredContent's shape: its members (or elements), how many are arrays and
+  // objects (lane E2-C8), the last array's length, the one being counted; kind 1 an array, 2 an object.
   int scKind = 0;
-  size_t scTop = 0, scArrays = 0, scLen = 0, scCur = 0;
+  size_t scTop = 0, scArrays = 0, scObjects = 0, scLen = 0, scCur = 0;
 
   static bool inItem(const JsonScan& s) { return keyOf(s, 1) == "content" && arrayAt(s, 1); }
   static bool inStructured(const JsonScan& s) {
@@ -357,7 +357,7 @@ struct CallReader : JsonScan::Sink {
   // The entries the structured content holds when it is one array or an object whose one member is an array; -1 not.
   long entries() const {
     if (scKind == 1) return (long)scTop;
-    return scKind == 2 && scTop == 1 && scArrays == 1 ? (long)scLen : -1;
+    return scKind == 2 && scArrays == 1 && scObjects == 0 ? (long)scLen : -1;   // lane E2-C8: scalars beside it
   }
   bool streams(const JsonScan& s, const std::string& key) override {
     if (!inItem(s)) return false;
@@ -387,6 +387,8 @@ struct CallReader : JsonScan::Sink {
       ++scArrays;
       scLen = scCur;
       scCur = 0;
+    } else if (d == 5) {
+      ++scObjects;   // an object member: the content is not a plain list (lane E2-C8)
     }
     if (d >= 5) structuredEnds(s, d - 1);
   }
