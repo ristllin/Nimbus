@@ -211,6 +211,25 @@ class FileStore {
       if (project.empty() || std::string_view(e.project) == project) ++n;
     return n;
   }
+  // Lane E2-Z79: one listing page in one pass over the index: `emit` gets each entry `ns` may read (owner,
+  // mayReadShared as readableBy) in [offset, offset + limit) of list()'s order filtered to `project`; the
+  // result says how many it emitted and how many the whole filtered listing holds.
+  struct PageCount {
+    size_t shown = 0, total = 0;
+  };
+  template <class Emit>
+  PageCount readablePage(std::string_view project, const std::string& ns, bool owner, bool mayReadShared,
+                         size_t offset, size_t limit, Emit&& emit) const {
+    PageCount c;
+    for (const auto& e : entries_) {
+      if ((!project.empty() && std::string_view(e.project) != project) || !readableBy(e, ns, owner, mayReadShared))
+        continue;
+      if (++c.total <= offset || c.shown >= limit) continue;   // counted to the end: the whole filtered total
+      emit(e);
+      ++c.shown;
+    }
+    return c;
+  }
   std::vector<std::string> projects() const;    // distinct project names, sorted
   size_t   count() const { return entries_.size(); }
   uint64_t totalBytes() const;

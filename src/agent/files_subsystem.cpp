@@ -1436,32 +1436,25 @@ String listJson(const String& project, const std::string& ns, bool owner,
   // index grows (lane FSCAP: no entry cap any more).
   out.reserve(2 + limit * 140);
   bool first = true;
-  size_t shown = 0, skipped = 0, total = 0;
-  const std::string proj(project.c_str());
-  for (size_t base = 0; shown < limit; base += kListPageChunk) {
-    const auto page = g_store.listPage(proj, base, kListPageChunk);
-    if (page.empty()) break;
-    for (const auto* e : page) {
-      if (!g_store.readableBy(*e, ns, owner, mayReadShared)) continue;   // own it, or shared
-      ++total;                                                            // filter-aware total
-      if (skipped++ < offset) continue;
-      if (shown >= limit) break;
-      if (!first) out += ',';
-      first = false;
-      out += "{\"project\":\"";  jsonEscapeInto(out, e->project);
-      out += "\",\"name\":\"";   jsonEscapeInto(out, e->name);
-      out += "\",\"bytes\":" + String((unsigned long)e->bytes);
-      out += ",\"kind\":\"" + String(nimbus::orch::fileKindName(e->kind)) + "\"";
-      out += ",\"createdAt\":" + String((unsigned long)e->createdAt);
-      if (!e->providerFileId.empty()) {
-        out += ",\"providerTag\":\"";  jsonEscapeInto(out, e->providerTag);
-        out += "\",\"providerFileId\":\""; jsonEscapeInto(out, e->providerFileId);
-        out += "\"";
-      }
-      out += "}";
-      ++shown;
+  // Lane E2-Z79: one pass over the RAM index; every readable entry is counted, so the total is the whole filtered
+  // listing however full the page is (the walk costs the index's length, as the page's own did past its end).
+  const auto c = g_store.readablePage(std::string(project.c_str()), ns, owner, mayReadShared, offset, limit,
+                                      [&](const nimbus::orch::FileEntry& e) {
+    if (!first) out += ',';
+    first = false;
+    out += "{\"project\":\"";  jsonEscapeInto(out, e.project);
+    out += "\",\"name\":\"";   jsonEscapeInto(out, e.name);
+    out += "\",\"bytes\":" + String((unsigned long)e.bytes);
+    out += ",\"kind\":\"" + String(nimbus::orch::fileKindName(e.kind)) + "\"";
+    out += ",\"createdAt\":" + String((unsigned long)e.createdAt);
+    if (!e.providerFileId.empty()) {
+      out += ",\"providerTag\":\"";  jsonEscapeInto(out, e.providerTag);
+      out += "\",\"providerFileId\":\""; jsonEscapeInto(out, e.providerFileId);
+      out += "\"";
     }
-  }
+    out += "}";
+  });
+  const size_t shown = c.shown, total = c.total;
   out += "]";
   if (page.shownOut) *page.shownOut = shown;
   if (page.totalOut) *page.totalOut = total;

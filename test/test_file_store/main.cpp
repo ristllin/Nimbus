@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <cstring>
 #include <unity.h>
 
@@ -614,6 +615,44 @@ static void test_a_resent_album_costs_nothing_against_the_limit() {
   TEST_ASSERT_EQUAL_UINT32(6000, st.bytesFor("7"));
 }
 
+// ---- lane E2-Z79: a listing page's whole filtered total ------------------------
+static void test_a_page_counts_the_whole_filtered_listing() {
+  FileStore s;
+  std::string err;
+  char name[16];
+  for (int i = 0; i < 49; ++i) {
+    snprintf(name, sizeof name, "f%02d.txt", i);
+    FileEntry e = mk(i % 7 == 0 ? "other" : "proj", name, 10, 0x100 + i);
+    if (i % 5 == 0) e.owner = "chat:9";   // another person's, not shared: never counted for the owner's ns
+    TEST_ASSERT_TRUE_MESSAGE(s.add(e, err), err.c_str());
+  }
+  // The owner reads everything (owner=true): 49 files, 42 in "proj" (i % 7 != 0).
+  struct Case {
+    const char* project;
+    size_t offset, limit, shown, total;
+  } cases[] = {
+      {"", 0, 5, 5, 49},      // a full page
+      {"", 45, 10, 4, 49},    // a short page, the last one
+      {"", 40, 9, 9, 49},     // the last page, exactly full
+      {"proj", 0, 5, 5, 42},  // a project filter
+      {"", 60, 5, 0, 49},     // an offset past the end
+  };
+  for (const auto& k : cases) {
+    std::vector<std::string> got;
+    const auto c = s.readablePage(k.project, "owner", true, true, k.offset, k.limit,
+                                  [&](const FileEntry& e) { got.push_back(std::string(std::string_view(e.name))); });
+    char msg[64];
+    snprintf(msg, sizeof msg, "%s %u+%u", k.project, (unsigned)k.offset, (unsigned)k.limit);
+    TEST_ASSERT_EQUAL_MESSAGE(k.shown, c.shown, msg);
+    TEST_ASSERT_EQUAL_MESSAGE(k.total, c.total, msg);
+    TEST_ASSERT_EQUAL_MESSAGE(k.shown, got.size(), msg);
+  }
+  // A person who is not the owner counts only what they may read: their own (i % 5 == 0: 10 files).
+  const auto mine = s.readablePage("", "chat:9", false, false, 0, 3, [](const FileEntry&) {});
+  TEST_ASSERT_EQUAL(3, mine.shown);
+  TEST_ASSERT_EQUAL(10, mine.total);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sd_quota_and_supported_card);
@@ -639,5 +678,6 @@ int main() {
   RUN_TEST(test_same_content_finds_only_the_senders_own_copy);
   RUN_TEST(test_a_resent_album_costs_nothing_against_the_limit);
   RUN_TEST(test_a_fetched_files_outside_mark_survives_the_index);
+  RUN_TEST(test_a_page_counts_the_whole_filtered_listing);
   return UNITY_END();
 }
