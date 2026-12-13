@@ -1,0 +1,5 @@
+{
+  "lane": "E2-C8",
+  "allowance_bytes": 512,
+  "why": "the entry count beside scalar members and the switch's refusal line (PC-0586); base 14caa0263 and tip fd7dc6dd4 built in the lane's worktree (ruling 175), firmware.bin: esp32s3-cyd-e2 +272 B, esp32s3-cyd +0 B"
+}
