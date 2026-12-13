@@ -552,6 +552,18 @@ inline constexpr char kNotAttachedNow[] = "; not attached now";
 // E2-Z64 round three (PC-0569): a closed turn's view result whose photo an open-turn view of this request carries
 // (its place comes after this line): "photo p<ref> <k> of <n> <when>: seen in its turn; attached in this request".
 inline constexpr char kViewAttachedHere[] = "; attached in this request";
+// E2-P1 (ruling 189 item 2, PC-0586): which of a message's photos are in front of the head. After the photos the
+// message carries: "[photos of this message attached here: 1, 2, 3, 4 of 10; you saw all 10 together in a request
+// you answered]" (the last part only when not all are here and an answered request of a closed turn held them all).
+// On the open turn's last view result that attached one of them: "; photos of this message in this request: 1, 2,
+// 3, 4 at the message, 5, 6, 7, 8, 9, 10 by view; 10 of 10". Sonnet, shown four at the message and six by view,
+// later took itself to have seen only the six and withdrew right answers (lanes/E2-P1/PROGRESS.md).
+inline constexpr char kMsgPhotosHere[] = "[photos of this message attached here: ";
+inline constexpr char kMsgPhotosSawAll[] = "; you saw all ";
+inline constexpr char kMsgPhotosTogether[] = " together in a request you answered";
+inline constexpr char kMsgPhotosInRequest[] = "; photos of this message in this request: ";
+inline constexpr char kMsgPhotosAtMessage[] = " at the message";
+inline constexpr char kMsgPhotosByView[] = " by view";
 inline constexpr char kViewNeverSent[] = ": not attached in its turn";
 inline constexpr char kViewNotAttached[] = ": not attached; this request has room for ";
 inline constexpr char kViewHolds[] = " viewed photos and holds ";

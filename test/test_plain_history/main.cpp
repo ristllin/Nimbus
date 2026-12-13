@@ -2807,6 +2807,100 @@ void runDisowner(bool wide) {
   g_albumBytes = keepBytes;
   delete w;
 }
+// ---- E2-P1 (ruling 189 item 2): which of a message's photos are in front of the head ---------------------------
+// A message of n stored photos (refs albumRef(0) to albumRef(n - 1)), each g_albumBytes.
+plain::ChatMessage nPhotos(int n) {
+  std::map<std::string, std::string>& store = albumStore();
+  store.clear();
+  plain::ChatMessage m;
+  m.text = "the labels";
+  for (int i = 0; i < n; ++i) {
+    store[albumRef(i)] = albumJpeg(i);
+    tx::Part part;
+    part.kind = tx::PartKind::Image;
+    part.ref = albumRef(i);
+    part.mime = "image/jpeg";
+    part.bytes = (uint32_t)g_albumBytes;
+    m.parts.push_back(part);
+  }
+  return m;
+}
+// The line after the photos a message carries ("" when it has none).
+std::string photosOfMessage(const std::string& body) {
+  const size_t at = body.find("[photos of this message attached here: ");
+  return at == std::string::npos ? std::string() : body.substr(at, body.find(']', at) + 1 - at);
+}
+// The tail a view result gives its message's photos in this request ("" when none), to the end of its JSON string.
+std::string photosInRequest(const std::string& body) {
+  const size_t at = body.find("; photos of this message in this request: ");
+  return at == std::string::npos ? std::string() : body.substr(at, body.find('"', at) - at);
+}
+// 1, 4, 5, 10 and 12 photos on a direct head whose host keeps ten in view (hosted): the arrival request names the
+// photos attached at the message and how many of all; twelve: ten here, "of 12", and never "you saw all".
+static void test_e2p1_the_arrival_request_names_the_photos_in_front_of_the_head() {
+  const plain::ViewCapacity keep = g_viewCap;
+  const bool keepInline = g_inlineDirect;
+  g_viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
+  g_inlineDirect = true;
+  for (int n : {1, 4, 5, 10, 12}) {
+    Device dev(true);
+    bindAlbum(dev, true);
+    plain::ChatMessage m = nPhotos(n);
+    dev.model.push(sp::say("Read."));
+    plain::TurnOutcome o;
+    TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+    const std::string line = photosOfMessage(dev.model.requests().back().body);
+    std::string here;
+    for (int i = 1; i <= std::min(n, 10); ++i) here += (i > 1 ? ", " : "") + std::to_string(i);
+    const std::string want = "[photos of this message attached here: " + here + " of " + std::to_string(n) + "]";
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), line.c_str(), std::to_string(n).c_str());
+  }
+  g_viewCap = keep;
+  g_inlineDirect = keepInline;
+}
+// The device's caps (four in view, the rest by view): turn 2 views six; at the message "1, 2, 3, 4 of 10" and that
+// the head saw all ten together in a request it answered (turn 1); the last view result: 1 to 4 at the message, 5 to
+// 10 by view, "10 of 10". Turn 3, the photos stubs again but four: the same line at the message. The four-and-four
+// device: four by view (the newest picks, 7 to 10), "8 of 10".
+void runInFront(bool wide) {
+  WideDevice* w = wide ? new WideDevice() : nullptr;
+  const bool keepInline = g_inlineDirect;
+  const size_t keepBytes = g_albumBytes;
+  g_inlineDirect = true;
+  g_albumBytes = 150000;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::ChatMessage album = nPhotos(10);
+  dev.model.push(sp::say("Ten jars."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
+  dev.model.push(sp::calls({viewCall(4, "v4"), viewCall(5, "v5"), viewCall(6, "v6"), viewCall(7, "v7"), viewCall(8, "v8"),
+                            viewCall(9, "v9")}));
+  dev.model.push(sp::say("Sunflower seeds and red lentils."));
+  TEST_ASSERT_TRUE(dev.say("which two go out of date first?").ok());
+  const std::string& r2 = dev.model.requests().back().body;
+  TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 1, 2, 3, 4 of 10; you saw all 10 together in a request "
+                           "you answered]",
+                           photosOfMessage(r2).c_str());
+  const std::string want2 = wide ? "; photos of this message in this request: 1, 2, 3, 4 at the message, 5, 6, 7, 8, 9, 10 by view; 10 of 10"
+                                 : "; photos of this message in this request: 1, 2, 3, 4 at the message, 7, 8, 9, 10 by view; 8 of 10";
+  TEST_ASSERT_EQUAL_STRING(want2.c_str(), photosInRequest(r2).c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)(r2.find("; photos of this message in this request: ") != std::string::npos) +
+                                   (int)(r2.find("; photos of this message in this request: ", r2.find("; photos of this message in this request: ") + 1) != std::string::npos),
+                            "the tail once, on the last view");
+  dev.model.push(sp::say("1,440."));
+  TEST_ASSERT_TRUE(dev.say("how many minutes in a day?").ok());
+  const std::string l3 = photosOfMessage(dev.model.requests().back().body);
+  TEST_ASSERT_TRUE_MESSAGE(has(l3, " of 10; you saw all 10 together in a request you answered]"), l3.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(photosInRequest(dev.model.requests().back().body).empty(), "a tail with no view this turn");
+  g_inlineDirect = keepInline;
+  g_albumBytes = keepBytes;
+  delete w;
+}
+static void test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it() {
+  runInFront(true);
+  runInFront(false);
+}
 static void test_e2z68_every_photo_sent_reads_as_seen_by_the_head_after_a_wide_turn() {
   runDisowner(true);
   runDisowner(false);
@@ -3351,6 +3445,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z35_greedy_on_a_four_image_row_with_four_in_view_ends_by_the_loop_guard);
   RUN_TEST(test_e2z35_twelve_large_photos_keep_the_carried_bytes_under_the_cap);
   RUN_TEST(test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request);
+  RUN_TEST(test_e2p1_the_arrival_request_names_the_photos_in_front_of_the_head);
+  RUN_TEST(test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it);
   RUN_TEST(test_e2z68_every_photo_sent_reads_as_seen_by_the_head_after_a_wide_turn);
   RUN_TEST(test_e2z68_r3_an_arrival_of_ten_leaves_a_view_of_an_earlier_photo_its_place);
   RUN_TEST(test_e2z68_r3_no_way_back_where_the_turns_views_are_used_up);

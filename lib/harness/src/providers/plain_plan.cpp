@@ -474,6 +474,10 @@ struct Builder {
   // E2-Z33: the open turn's view results that carry their photo: the newest asked-for photos, each once (its
   // newest view), within the caps; (ref, item) pairs, newest first (pickViews).
   std::vector<std::pair<std::string, uint32_t>> viewPick;
+  // E2-P1: per photo message (its item index), the photos this request carries at the message; the views that
+  // attached a photo in this request, in order.
+  std::vector<std::pair<uint32_t, std::vector<std::string>>> hereOf;
+  std::vector<std::string> viewsShown;
   std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever;   // E2-Z35: views no place could take (state d)
   // E2-Z35: a state-d view's reason: u unreadable, r the row's limits, l larger than a place, n no place.
   std::vector<std::pair<std::string, char>> viewWhy;
@@ -485,6 +489,7 @@ struct Builder {
     uint16_t k = 0, n = 0;   // its place in its message
     uint32_t bytes = 0;      // stored size (0: unknown)
     uint32_t turn = 0;       // its message's turn
+    uint32_t msg = 0;        // E2-P1: its message's item index
   };
   std::vector<PhotoFact> facts;
   std::vector<std::string> viewUnread;   // picked views whose copy could not be read (their line says so)
@@ -518,6 +523,15 @@ struct Builder {
   // E2-Z45 item 7: a photo an answered request of ANY closed turn carried.
   bool sentEver(const std::string& ref) const {
     return std::any_of(placedViews.begin(), placedViews.end(), [&ref](const auto& v) { return v.second == ref; });
+  }
+  // E2-P1: an answered request of a turn whose record is whole carried every one of `refs` together.
+  bool sawTogether(const std::vector<std::string>& refs) const {
+    for (const uint32_t t : sentWhole)
+      if (std::all_of(refs.begin(), refs.end(), [&](const std::string& r) {
+            return std::find(placedViews.begin(), placedViews.end(), std::make_pair(t, r)) != placedViews.end();
+          }))
+        return true;
+    return false;
   }
   // E2-Z68 closing round (claim 8): sent by an answered request of a turn whose record is whole ("sent"), so the
   // head itself saw it: its seen words say "by you"; an inferred record keeps "seen in its turn".
@@ -738,6 +752,56 @@ bool engine1Labels(const std::string& x, bool viewBound, std::string& out) {
   return true;
 }
 
+// E2-P1 (ruling 189 item 2): the places (1-based, ascending) of a message's photos that are in `refs`, and the
+// message's photo refs in order.
+std::vector<size_t> placesOf(const Builder& b, uint32_t msg, const std::vector<std::string>& refs, std::vector<std::string>* all) {
+  std::vector<size_t> at;
+  for (const Builder::PhotoFact& f : b.facts) {
+    if (f.msg != msg) continue;
+    if (all) all->push_back(f.ref);
+    if (std::find(refs.begin(), refs.end(), f.ref) != refs.end()) at.push_back(f.k);
+  }
+  std::sort(at.begin(), at.end());
+  return at;
+}
+std::string photoNumbers(const std::vector<size_t>& at) {
+  std::string out;
+  for (size_t i = 0; i < at.size(); ++i) out += (i ? ", " : "") + std::to_string(at[i]);
+  return out;
+}
+// After the photos a message carries: which of them, of how many, and when not all, whether an answered request held
+// them all together. Stable for the turn (what is in view is decided at its open), so the cached start never moves.
+void photosHereLine(Builder& b, const tx::Item& u, uint32_t idx, const std::vector<std::string>& here) {
+  namespace R = texts::tool_results;
+  b.hereOf.emplace_back(idx, here);
+  if (here.empty()) return;
+  std::vector<std::string> all;
+  const std::vector<size_t> at = placesOf(b, idx, here, &all);
+  std::string line = R::kMsgPhotosHere + photoNumbers(at) + R::kOf + std::to_string(all.size());
+  if (at.size() < all.size() && b.sawTogether(all)) line += R::kMsgPhotosSawAll + std::to_string(all.size()) + R::kMsgPhotosTogether;
+  linePiece(b, idx, u.turn, false, line + "]");
+}
+// On the open turn's view result that is the last pick of its message: the message's photos in this request, at the
+// message and by view, and how many of all ("" when the ref is no message's photo or a later pick follows).
+std::string photosInRequestTail(const Builder& b, const std::string& ref, uint32_t idx) {
+  namespace R = texts::tool_results;
+  const Builder::PhotoFact* f = b.fact(ref);
+  if (!f) return std::string();
+  for (const auto& v : b.viewPick) {
+    const Builder::PhotoFact* g = b.fact(v.first);
+    if (g && g->msg == f->msg && v.second > idx) return std::string();
+  }
+  std::vector<std::string> here;
+  for (const auto& h : b.hereOf)
+    if (h.first == f->msg) here = h.second;
+  std::vector<std::string> all;
+  const std::vector<size_t> at = placesOf(b, f->msg, here, &all), byView = placesOf(b, f->msg, b.viewsShown, nullptr);
+  std::string tail = R::kMsgPhotosInRequest;
+  if (!at.empty()) tail += photoNumbers(at) + R::kMsgPhotosAtMessage + ", ";
+  return tail + photoNumbers(byView) + R::kMsgPhotosByView + "; " + std::to_string(at.size() + byView.size()) + R::kOf +
+         std::to_string(all.size());
+}
+
 // An owner message opens a user message of its own: the stamped text, then its photos.
 void ownerPieces(Builder& b, const tx::Item& u, uint32_t idx) {
   char stamp[tx::kStampMaxBytes];
@@ -758,8 +822,15 @@ void ownerPieces(Builder& b, const tx::Item& u, uint32_t idx) {
     p.line = at;
     first = false;
   }
-  for (const tx::Part& p : u.parts)
-    if (p.kind == tx::PartKind::Image && photoPiece(b, u, idx, p, first)) first = false;
+  std::vector<std::string> here;   // E2-P1: the photos whose pixels ride at this message
+  for (const tx::Part& p : u.parts) {
+    if (p.kind != tx::PartKind::Image) continue;
+    const size_t n = b.out.pieces.size();
+    if (!photoPiece(b, u, idx, p, first)) continue;
+    first = false;
+    if (b.out.pieces.size() > n && b.out.pieces.back().kind == PieceKind::Photo) here.push_back(p.ref);
+  }
+  photosHereLine(b, u, idx, here);
 }
 
 // A bulk file that could not be read, in the device log once per turn (the request is rendered
@@ -812,6 +883,7 @@ bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
     return false;
   }
   ++b.viewsAttached;
+  b.viewsShown.push_back(ref);   // E2-P1
   b.viewBytesAttached += px.fileId.empty() ? px.len : 0;
   p.photo = b.photo(px, ref);
   p.flags |= kViewed;
@@ -828,7 +900,7 @@ void photoFacts(Builder& b, tx::Item& it) {
       for (const tx::Part& p : it.parts) total += p.kind == tx::PartKind::Image;
       for (const tx::Part& p : it.parts)
         if (p.kind == tx::PartKind::Image) {
-          b.facts.push_back(Builder::PhotoFact{p.ref, p.mime, (uint16_t)++k, (uint16_t)total, p.bytes, it.turn});
+          b.facts.push_back(Builder::PhotoFact{p.ref, p.mime, (uint16_t)++k, (uint16_t)total, p.bytes, it.turn, (uint32_t)i});
         }
     } else if (it.kind == tx::ItemKind::TurnOpen) {
       for (const std::string& r : it.photos) b.openSeen.emplace_back(it.turn, r);
@@ -1179,7 +1251,13 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
   const std::string ref = it.ok ? viewedPhoto(it.n, text) : std::string();
   if (ref.empty()) return false;
   const bool open = it.turn == b.in.turn->turn;
-  if (open && attachViewed(b, ref, idx, p)) return false;
+  if (open && attachViewed(b, ref, idx, p)) {   // E2-P1: the last view of its message says what of it is here
+    const std::string tail = photosInRequestTail(b, ref, idx);
+    if (tail.empty()) return false;
+    p.src = Src::Line;
+    p.line = b.line(text + tail);
+    return true;
+  }
   // "photo p<ref> <when>: shown here": the line with the same time, the photo not attached.
   const size_t from = std::min(text.size(), sizeof(texts::tool_results::kViewPhoto) - 1 + ref.size() + 1);
   const size_t to = text.size() - (sizeof(texts::tool_results::kViewPhotoShown) - 1);
