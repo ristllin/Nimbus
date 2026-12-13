@@ -1193,10 +1193,18 @@ class MediaWalk {
       if (!folders(chatDirPath(chats[i]), false, cursor, days[i])) return false;
       n += days[i].size();
     }
+    // Each chat's days newest first (listDays' order), then merged across chats: the newest next day wins, the
+    // lower chat index on a tie, so the list comes out in the walk's order.
+    for (std::vector<std::string>& ds : days) std::sort(ds.begin(), ds.end(), dayFirst);
+    std::vector<size_t> next(chats.size(), 0);
     out.reserve(n);
-    for (size_t i = 0; i < chats.size(); ++i)
-      for (std::string& d : days[i]) out.emplace_back(std::move(d), i);
-    std::sort(out.begin(), out.end(), pairFirst);
+    for (size_t k = 0; k < n; ++k) {
+      size_t best = chats.size();
+      for (size_t i = 0; i < chats.size(); ++i)
+        if (next[i] < days[i].size() && (best == chats.size() || dayFirst(days[i][next[i]], days[best][next[best]])))
+          best = i;
+      out.emplace_back(std::move(days[best][next[best]++]), best);
+    }
     return true;
   }
   // One day folder of one chat from `pos`; true when the page ended inside it. The row cap is met at the next media

@@ -1,6 +1,6 @@
 {
   "lane": "E2-Z78",
-  "allowance_bytes": 3072,
-  "envs": {"esp32s3-cyd-e2": 3072, "esp32s3-cyd": 2048},
-  "why": "Lane E2-Z78 (ruling 171 raised the allowance to 4,096 B on esp32s3-cyd-e2 and esp32s3-cyd): the whole files listing in bounded pages (the archive's media walk by cursor, a folder step per card-lock take, the page's follow and retries). Measured firmware.bin against the brief's base figures (39957df46): esp32s3-cyd-e2 +2,960 B, esp32s3-cyd +1,808 B, each rounded up to 256 B."
+  "allowance_bytes": 3584,
+  "envs": {"esp32s3-cyd-e2": 3584, "esp32s3-cyd": 2304},
+  "why": "Lane E2-Z78 (rulings 171 and 172 set the allowance at 4,096 B on esp32s3-cyd-e2 and esp32s3-cyd): the whole files listing in bounded pages (the archive's day-major media walk by cursor, a folder step per card-lock take, unreadable folders passed and said, the page's follow, retries and listing sequence). Measured firmware.bin against the brief's base figures (39957df46): esp32s3-cyd-e2 +3,440 B, esp32s3-cyd +2,272 B, each rounded up to 256 B; the other envs take the larger figure."
 }
