@@ -259,6 +259,15 @@ def _device_api_client(tree):
     return _sends_requests(tree) and any(_DEVICE_API.search(text) for text in _string_fragments(tree))
 
 
+# Files the two-part test above counts as clients although they send nothing to a device, each with its
+# reason. A file listed here is still scanned for a token in a URL query.
+_NOT_DEVICE_CLIENTS = {
+    # Its device paths are the ones a scripted stand-in for nimbusd_ctl.Nimbusd answers (no request leaves
+    # it); its only request goes to the local capture proxy, to prove the run cap refuses it.
+    "release_gate/test_e2_gate.py",
+}
+
+
 def test_a_tool_that_only_names_device_paths_is_not_a_client():
     def _device_api_client_src(source):
         return _device_api_client(ast.parse(source))
@@ -282,7 +291,7 @@ def test_every_tool_that_calls_the_device_api_sends_the_token_header():
     clients, missing = [], []
     for path in _python_tools():
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        if not _device_api_client(tree):
+        if not _device_api_client(tree) or path.relative_to(TOOLS).as_posix() in _NOT_DEVICE_CLIENTS:
             continue
         clients.append(path.name)
         if "X-Nimbus-Token" not in _string_fragments(tree):
@@ -291,6 +300,9 @@ def test_every_tool_that_calls_the_device_api_sends_the_token_header():
     # The guard must actually be guarding something: the known clients are found, the
     # refloop rig's own client among them.
     assert {"connectors_setup.py", "backup_device.py", "restore_device.py", "nimbusd_ctl.py"} <= set(clients), clients
+    # The exemption list cannot rot: every entry is a file that exists and that the scan would count.
+    for rel in _NOT_DEVICE_CLIENTS:
+        assert _device_api_client(ast.parse((TOOLS / rel).read_text(encoding="utf-8"))), rel
 
 
 if __name__ == "__main__":
