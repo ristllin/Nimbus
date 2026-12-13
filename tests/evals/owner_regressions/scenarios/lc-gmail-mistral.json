@@ -11,6 +11,6 @@
   ],
   "assertions": [
     "reply_ok",
-    {"id": "reply_contains_any", "params": {"any": ["console", "connector", "Studio"]}}
+    {"id": "reply_names_provider_place", "params": {"provider": "Mistral", "places": ["console", "Studio", "Connectors", "Models"]}}
   ]
 }

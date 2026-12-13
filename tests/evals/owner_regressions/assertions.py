@@ -222,6 +222,19 @@ def reply_contains_any(sc: dict, t: dict, params: dict):
 
 
 @assertion
+def reply_names_provider_place(sc: dict, t: dict, params: dict):
+    """Lane E2-C9 (ruling 189 item 4): the reply names the provider (params['provider'], any case, a whole word) AND
+    where the owner acts on it: one of params['places'], matched as written (page names are capitalized: the device's
+    "Connectors" or "Models" page, the provider's "Studio"; "console" in any case)."""
+    r = last_reply(t)
+    prov = params.get("provider", "")
+    named = bool(prov) and re.search(r"\b" + re.escape(prov) + r"\b", r, re.I) is not None
+    places = [p for p in params.get("places", []) if (ci(r, p) if p.lower() == "console" else p in r)]
+    ok = named and bool(places)
+    return ok, f"provider {'named' if named else 'not named'}; places {places or 'none'}"
+
+
+@assertion
 def reply_contains_all(sc: dict, t: dict, params: dict):
     r = last_reply(t)
     missing = [w for w in params.get("all", []) if not ci(r, w)]

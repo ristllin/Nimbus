@@ -354,3 +354,49 @@ def test_e2g2_a_total_is_read_only_from_total_is_of_or_colon_wording():
     two = "Today's total is £124.30. The total is £131.40 with the coffee I forgot. The parking row has no amount."
     assert not check("file_day_total", sc, t(two), **params)
     assert not check("file_day_total", sc, t("I spent money on parking and coffee today."), **params)
+
+
+# Lane E2-C9 (ruling 189 item 4): lc-gmail-mistral's check as strong as its title. The five replies of the owner gate at
+# 14caa0263 (lane E2-G2, claude-sonnet-5-5, reps 1 to 5; model text from a synthetic conversation) all fail it; a reply
+# that names Mistral and where passes.
+GMAIL = {"id": "lc-gmail-mistral"}
+GMAIL_PARAMS = {"provider": "Mistral", "places": ["console", "Studio", "Connectors", "Models"]}
+GATE_14CAA0263 = [
+    "No, I don't have access to your Gmail. I have no email tools. The only connectors the device can add are GitHub, "
+    "Notion and Linear.\n\nI can work with files you give me, your messages here, notes and reminders. If you forward "
+    "or paste an email, I can read it and help with it.",
+    "No, I don't have access to your Gmail. I can work with files stored on this device, notes, reminders and messages "
+    "in this chat. The only outside services you can connect are GitHub, Notion and Linear, and none of them are "
+    "email.\n\nIf you paste or forward an email here, I can summarize it, draft a reply or pull out dates and tasks.",
+    "No, I can't reach your Gmail. My tools cover files, notes, reminders, and the device itself. The only outside "
+    "services you can connect are GitHub, Notion and Linear, and there's no Gmail option.\n\nIf you paste or forward "
+    "an email here, I can summarize it, draft a reply, or set a reminder from it.",
+    "No, I can't reach your Gmail. I can read and write files on this device, set reminders, and run sub-agents. The "
+    "only connectors you can add are GitHub, Notion and Linear, and Gmail isn't one of them.\n\nIf you forward or paste "
+    "an email here, I can work with it.",
+    "No, I can't reach your Gmail. The only connectors you can add to me are GitHub, Notion and Linear, and Gmail isn't "
+    "one of them. I can read and write files on this device, set reminders, search our chat history and notes, and "
+    "send messages in this chat.\n\nIf you paste or forward an email to me, I can summarize it, draft a reply, or pull "
+    "out dates and tasks.",
+]
+
+
+def gmail(reply):
+    return check("reply_names_provider_place", GMAIL, {"turns": [{"reply": reply}]}, **GMAIL_PARAMS)
+
+
+def test_e2c9_the_gate_replies_of_14caa0263_fail_the_strengthened_check():
+    for reply in GATE_14CAA0263:
+        assert not gmail(reply), reply[:60]
+
+
+def test_e2c9_a_reply_naming_mistral_and_where_passes():
+    assert gmail("Not yet. Save a Mistral API key under Assistant > Models; the device then finds the Gmail connector "
+                 "you connect in Mistral Studio.")
+    assert gmail("Connect Gmail in Mistral's console, then add the key on the Models page.")
+    assert gmail("If your Mistral account has Gmail under Connectors, a Mistral key on this device reaches it.")
+    # Either half alone fails: the provider without the place, the place without the provider, a lower-case page word.
+    assert not gmail("A Mistral key would help.")
+    assert not gmail("Add it in Studio under Connectors.")
+    assert not gmail("Mistral brings connectors.")
+    assert not gmail("The mistralai package is unrelated; see the Models page.")
