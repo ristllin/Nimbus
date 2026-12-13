@@ -478,6 +478,12 @@ struct Builder {
   // attached a photo in this request, in order.
   std::vector<std::pair<uint32_t, std::vector<std::string>>> hereOf;
   std::vector<std::string> viewsShown;
+  std::vector<std::pair<uint32_t, uint32_t>> hereLines;   // (message, its line), rewritten if real bytes shed a photo
+  struct Tail {
+    std::string ref, own;   // the view's photo and its result's own words
+    uint32_t idx = 0, line = 0;
+  };
+  std::vector<Tail> tails;
   std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever;   // E2-Z35: views no place could take (state d)
   // E2-Z35: a state-d view's reason: u unreadable, r the row's limits, l larger than a place, n no place.
   std::vector<std::pair<std::string, char>> viewWhy;
@@ -771,15 +777,21 @@ std::string photoNumbers(const std::vector<size_t>& at) {
 }
 // After the photos a message carries: which of them, of how many, and when not all, whether an answered request held
 // them all together. Stable for the turn (what is in view is decided at its open), so the cached start never moves.
-void photosHereLine(Builder& b, const tx::Item& u, uint32_t idx, const std::vector<std::string>& here) {
+std::string photosHereText(const Builder& b, uint32_t msg, const std::vector<std::string>& here) {
   namespace R = texts::tool_results;
-  b.hereOf.emplace_back(idx, here);
-  if (here.empty()) return;
+  if (here.empty()) return std::string();
   std::vector<std::string> all;
-  const std::vector<size_t> at = placesOf(b, idx, here, &all);
+  const std::vector<size_t> at = placesOf(b, msg, here, &all);
   std::string line = R::kMsgPhotosHere + photoNumbers(at) + R::kOf + std::to_string(all.size());
   if (at.size() < all.size() && b.sawTogether(all)) line += R::kMsgPhotosSawAll + std::to_string(all.size()) + R::kMsgPhotosTogether;
-  linePiece(b, idx, u.turn, false, line + "]");
+  return line + "]";
+}
+void photosHereLine(Builder& b, const tx::Item& u, uint32_t idx, const std::vector<std::string>& here) {
+  b.hereOf.emplace_back(idx, here);
+  const std::string line = photosHereText(b, idx, here);
+  if (line.empty()) return;
+  linePiece(b, idx, u.turn, false, line);
+  b.hereLines.emplace_back(idx, b.out.pieces.back().line);
 }
 // On the open turn's view result that is the last pick of its message: the message's photos in this request, at the
 // message and by view, and how many of all ("" when the ref is no message's photo or a later pick follows).
@@ -800,6 +812,29 @@ std::string photosInRequestTail(const Builder& b, const std::string& ref, uint32
   if (!at.empty()) tail += photoNumbers(at) + R::kMsgPhotosAtMessage + ", ";
   return tail + photoNumbers(byView) + R::kMsgPhotosByView + "; " + std::to_string(at.size() + byView.size()) + R::kOf +
          std::to_string(all.size());
+}
+
+// E2-P1: after the route's real bytes shed photos of earlier messages (fitRealBytes), each message's line names only
+// what still rides at it (none left: the line goes), and each view's tail says the same.
+void photosShed(Builder& b) {
+  for (auto& h : b.hereOf)
+    h.second.erase(std::remove_if(h.second.begin(), h.second.end(),
+                                  [&b](const std::string& r) { return std::find(b.shed.begin(), b.shed.end(), r) != b.shed.end(); }),
+                   h.second.end());
+  for (const auto& hl : b.hereLines) {
+    std::vector<std::string> here;
+    for (const auto& h : b.hereOf)
+      if (h.first == hl.first) here = h.second;
+    const std::string text = photosHereText(b, hl.first, here);
+    if (!text.empty()) {
+      b.out.lines[hl.second] = text;
+      continue;
+    }
+    auto& ps = b.out.pieces;
+    ps.erase(std::remove_if(ps.begin(), ps.end(), [&hl](const Piece& p) { return p.kind == PieceKind::Line && p.line == hl.second; }),
+             ps.end());
+  }
+  for (const Builder::Tail& t : b.tails) b.out.lines[t.line] = t.own + photosInRequestTail(b, t.ref, t.idx);
 }
 
 // An owner message opens a user message of its own: the stamped text, then its photos.
@@ -1256,6 +1291,7 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
     if (tail.empty()) return false;
     p.src = Src::Line;
     p.line = b.line(text + tail);
+    b.tails.push_back(Builder::Tail{ref, text, idx, p.line});
     return true;
   }
   // "photo p<ref> <when>: shown here": the line with the same time, the photo not attached.
@@ -1471,6 +1507,7 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
   for (size_t idx : order)
     if (in.items->get(idx, it).ok()) itemPieces(b, it, (uint32_t)idx, f.rows[idx]);
   fitRealBytes(b);
+  if (!b.shed.empty()) photosShed(b);   // E2-P1: the lines that name what is attached say what is left
   for (const auto& a : b.aboveLines)   // E2-Z47 claim 16: a photo shed for real bytes is not attached above
     if (std::find(b.shed.begin(), b.shed.end(), a.first) != b.shed.end())
       out.lines[a.second.second] = a.second.first;   // the line it becomes (viewedPhotoContent)
