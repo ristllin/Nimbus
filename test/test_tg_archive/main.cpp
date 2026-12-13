@@ -1296,13 +1296,16 @@ struct SlowCard : Card {
   }
 };
 
+SlowCard* g_card = nullptr;   // the card the pace counts on
+
 MediaPageLimits limits(SlowCard& card) {
   MediaPageLimits lim;
   lim.rows = 50;
   lim.stepEntries = 16;
   lim.budgetMs = 400;
+  g_card = &card;
   lim.nowMs = [] { return g_clk; };
-  lim.pace = [&card] { ++card.paces; card.sinceLastPace = 0; };
+  lim.pace = [] { ++g_card->paces; g_card->sinceLastPace = 0; };
   return lim;
 }
 

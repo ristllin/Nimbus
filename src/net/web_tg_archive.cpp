@@ -502,7 +502,7 @@ bool tgArchiveAppendFiles(String& filesJson, const String& project, const String
   lim.stepMs = kMediaStepMs;
   lim.budgetMs = kMediaBudgetMs;
   lim.nowMs = [] { return (uint32_t)millis(); };
-  lim.pace = [] { vTaskDelay(1); };
+  lim.pace = [] { vTaskDelay(1); };   // a tick for the tasks below the web task, the card lock free
   const arc::MediaPage pg = arc::mediaPage(agent::tgarchive::cardFs(), chat, from, lim);
   String add;
   for (const arc::MediaRef& m : pg.rows) {

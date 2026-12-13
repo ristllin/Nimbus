@@ -516,8 +516,8 @@ struct MediaPageLimits {
   size_t   stepEntries = 16;
   uint32_t stepMs = 0;
   uint32_t budgetMs = 0;                 // 0: no time budget
-  std::function<uint32_t()> nowMs;       // needed for the budget
-  std::function<void()> pace;
+  uint32_t (*nowMs)() = nullptr;         // needed for the budget
+  void (*pace)() = nullptr;
 };
 struct MediaPage {
   enum class End { Done, More, Busy, Error };

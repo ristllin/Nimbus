@@ -951,6 +951,14 @@ PressureOutcome Archive::pressurePass(uint64_t freeBytes, uint64_t totalBytes) {
 
 // ---- reading -------------------------------------------------------------------
 
+namespace {
+// listDays' order: newest first, "undated" last (as a string it would sort above every date).
+bool dayFirst(const std::string& a, const std::string& b) {
+  if ((a == "undated") != (b == "undated")) return b == "undated";
+  return a > b;
+}
+}  // namespace
+
 std::vector<std::string> listChats(Fs& fs) {
   std::vector<std::string> out;
   for (const Entry& e : fs.list(kRoot))
@@ -964,11 +972,7 @@ std::vector<std::string> listDays(Fs& fs, const std::string& chat) {
   if (!validChatDir(chat)) return out;
   for (const Entry& e : fs.list(chatDirPath(chat)))
     if (e.dir && validDay(e.name)) out.push_back(e.name);
-  // Newest first, "undated" last (as a string it would sort above every date).
-  std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
-    if ((a == "undated") != (b == "undated")) return b == "undated";
-    return a > b;
-  });
+  std::sort(out.begin(), out.end(), dayFirst);   // newest first, "undated" last
   return out;
 }
 
@@ -1112,12 +1116,6 @@ Fs::Step Fs::listSome(const std::string& dir, size_t skip, size_t max, uint32_t,
 
 namespace {
 
-// listDays' order: newest first, "undated" last.
-bool dayFirst(const std::string& a, const std::string& b) {
-  if ((a == "undated") != (b == "undated")) return b == "undated";
-  return a > b;
-}
-
 constexpr size_t kCursorPosMax = 10000000;
 
 struct MediaCursor {
@@ -1167,7 +1165,7 @@ class MediaWalk {
   bool folders(const std::string& dir, bool chats, const std::string& here, std::vector<std::string>& names) {
     std::vector<Entry> es;
     const Fs::Step st = step(dir, 0, SIZE_MAX, 0, false, es);
-    if (failed(st, here)) return false;
+    if (failed(st, [&] { return here; })) return false;
     for (const Entry& e : es)
       if (e.dir && (chats ? validChatDir(e.name) : validDay(e.name))) names.push_back(e.name);
     if (chats) std::sort(names.begin(), names.end());
@@ -1177,18 +1175,18 @@ class MediaWalk {
   // One day folder from `pos`; true when the page ended inside it.
   bool day(const std::string& c, const std::string& d, size_t pos) {
     const std::string dir = dayDirPath(c, d);
+    auto at = [&] { return c + "/" + d + "/" + std::to_string(pos); };
     for (;;) {
-      const std::string here = c + "/" + d + "/" + std::to_string(pos);
-      if (spent()) return stop(MediaPage::End::More, here);
+      if (spent()) return stop(MediaPage::End::More, at());
       std::vector<Entry> es;
       const Fs::Step st = step(dir, pos, lim_.stepEntries ? lim_.stepEntries : 1, lim_.stepMs, true, es);
-      if (failed(st, here)) return true;
+      if (failed(st, at)) return true;
       for (const Entry& e : es) {
         ++pos;
         moved_ = true;
         if (e.dir || !isMediaName(e.name)) continue;
         pg.rows.push_back({c, d, e.name, e.size});
-        if (pg.rows.size() >= lim_.rows) return stop(MediaPage::End::More, c + "/" + d + "/" + std::to_string(pos));
+        if (pg.rows.size() >= lim_.rows) return stop(MediaPage::End::More, at());
       }
       if (st == Fs::Step::End) break;
     }
@@ -1220,9 +1218,10 @@ class MediaWalk {
     if (pg.steps++ && lim_.pace) lim_.pace();
     return fs_.listSome(dir, skip, max, ms, sizes, out);
   }
-  bool failed(Fs::Step st, const std::string& here) {
+  template <class At>
+  bool failed(Fs::Step st, const At& at) {
     if (st != Fs::Step::Busy && st != Fs::Step::Error) return false;
-    return stop(st == Fs::Step::Busy ? MediaPage::End::Busy : MediaPage::End::Error, here);
+    return stop(st == Fs::Step::Busy ? MediaPage::End::Busy : MediaPage::End::Error, at());
   }
 };
 
@@ -1233,16 +1232,16 @@ MediaPage mediaPage(Fs& fs, const std::string& chat, const std::string& cursor, 
   MediaCursor cur;
   if (!parseMediaCursor(cursor, cur)) {
     w.stop(MediaPage::End::Error, std::string());
-    return w.pg;
+    return std::move(w.pg);
   }
   std::vector<std::string> chats;
-  if (!w.folders(kRoot, true, cursor, chats)) return w.pg;
+  if (!w.folders(kRoot, true, cursor, chats)) return std::move(w.pg);
   for (const std::string& c : chats) {
     if ((!chat.empty() && c != chat) || c < cur.chat) continue;
-    if (w.chat(c, cur, cursor)) return w.pg;
+    if (w.chat(c, cur, cursor)) return std::move(w.pg);
   }
   w.stop(MediaPage::End::Done, std::string());
-  return w.pg;
+  return std::move(w.pg);
 }
 
 }  // namespace tgarc

@@ -5225,28 +5225,21 @@ R"=====(
     }
     if(arc!==undefined||!offset)filesArc=d.archive||null;
     const a=filesArc||{};
-    const g={rows:((got&&got.rows)||0)+files.length,hops:((got&&got.hops)||0)+1};   // one ask: up to 50 rows, 40 pages
+    const g={rows:((got&&got.rows)||0)+files.length,hops:((got&&got.hops)||0)+1};
     if(a.state==='more'&&g.rows<50&&g.hops<40)return _filesPage(box,proj,0,true,a.cursor||'',g).then(()=>d);
     _filesMore(box,proj);
     return d;
   });
 }
 function _filesMore(box,proj){
-  const tb=box.querySelector('tbody'),old=box.querySelector('#filesMoreRow');
-  if(old)old.remove();
-  if(!tb)return;
-  const a=filesArc||{};
-  const txt=filesStoreMore?'Show more ('+filesOffset+' of '+filesListCount+' shown)'
-    :a.state==='more'?'Show more saved Telegram files'
-    :a.state==='busy'?'The card was busy. Show more saved Telegram files'
-    :a.state==='error'?'Some saved Telegram files could not be read from the card, so this list is not complete. Try again':'';
-  if(!txt)return;
-  const tr=document.createElement('tr'); tr.id='filesMoreRow';
-  tr.innerHTML='<td colspan=4><a href="#" id=filesMore>'+txt+'</a></td>';
-  tb.appendChild(tr);
+  const tb=box.querySelector('tbody'),o=$('filesMoreRow'),a=filesArc||{},st=a.state;
+  if(o)o.remove();
+  const txt=filesStoreMore?'Show more ('+filesOffset+' of '+filesListCount+' shown)':st==='more'?'Show more':st==='busy'?'The card was busy. Show more'
+    :st==='error'?'Some files could not be read, so this list is not complete. Try again':'';
+  if(!tb||!txt)return;
+  tb.insertAdjacentHTML('beforeend','<tr id=filesMoreRow><td colspan=4><a href="#" id=filesMore>'+txt+'</a></td></tr>');
   $('filesMore').onclick=e=>{e.preventDefault();
-    (filesStoreMore?_filesPage(box,proj,filesOffset,true):_filesPage(box,proj,0,true,a.cursor||''))
-      .catch(()=>toast('Couldn\'t list more files - try again'));};
+    (filesStoreMore?_filesPage(box,proj,filesOffset,true):_filesPage(box,proj,0,true,a.cursor||'')).catch(()=>toast('Couldn\'t list more - try again'));};
 }
 $('filesRefresh')&&($('filesRefresh').onclick=loadFiles);
 $('filesProj')&&$('filesProj').addEventListener('keydown',e=>{if(e.key==='Enter')loadFiles();});

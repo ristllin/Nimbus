@@ -40,11 +40,11 @@ test('the page follows the cursor to a screenful, fetches more on demand and say
   const rows = page.locator('#filesList tbody tr:not(#filesMoreRow)');
   await expect(rows).toHaveCount(53);   // 3 rows were short of a screenful: the page asked on by itself
   expect(seen.some((s) => s.includes('arc=990078780%2F2026-12-13%2F16'))).toBe(true);
-  await expect(page.locator('#filesMore')).toHaveText('Show more saved Telegram files');
+  await expect(page.locator('#filesMore')).toHaveText('Show more');
   await page.locator('#filesMore').click();
   await expect(rows).toHaveCount(55);
   // The card failed a read on that page: the page says the list is not complete and offers to try again.
-  await expect(page.locator('#filesMore')).toContainText('could not be read from the card, so this list is not complete');
+  await expect(page.locator('#filesMore')).toContainText('could not be read, so this list is not complete');
 });
 
 test('a first page with no rows yet follows the cursor and is never shown as empty', async ({ page }) => {
