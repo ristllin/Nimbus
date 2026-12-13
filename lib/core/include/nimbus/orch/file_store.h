@@ -92,6 +92,9 @@ struct FileEntry {
   bool outside = false;
 };
 
+// Lane E2-Z79: a listing page that began at `offset` and showed `shown` of `total` leaves entries after it.
+inline bool morePages(size_t offset, size_t shown, size_t total) { return offset + shown < total; }
+
 class FileStore {
  public:
   struct Limits {
@@ -216,6 +219,8 @@ class FileStore {
   // many it emitted and how many the whole filtered listing holds.
   struct PageCount {
     size_t shown = 0, total = 0;
+    // Lane E2-Z79: entries remain past this page (it began at `offset`): files.list's `more`.
+    bool more(size_t offset) const { return morePages(offset, shown, total); }
   };
   template <class Readable, class Emit>
   PageCount readablePage(std::string_view project, size_t offset, size_t limit, Readable&& readable,

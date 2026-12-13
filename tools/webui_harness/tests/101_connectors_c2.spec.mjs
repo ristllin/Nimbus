@@ -26,7 +26,7 @@ function registry(share) {
            { tools: 3, readOnly: 2, marksRead: true, marks: [mark('list_boxes', true), mark('find_threads', false)] }),
       conn('cal_made_up', 'Made-up Calendar', [
         acct('cal_cred_1', 'Home calendar', { default: true, state: 'answers' }),
-        acct('cal-work', 'Work calendar', { state: 'tool error', note: 'Made-up provider words: the sign-in has expired.' })],
+        acct('cal-work', 'Work calendar', { state: 'tool error', end: 200, note: 'Made-up provider words: the sign-in has expired.' })],
            { tools: 2, readOnly: 1, marksRead: true, marks: [mark('list_cals', true)] }),
       conn('notes_made_up', 'Made-up Notes', [acct('notes_cred', 'Team notes')],
            { tools: 2, readOnly: 1, marksRead: true, marks: [mark('read_page', false)] }),

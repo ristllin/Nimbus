@@ -29,10 +29,21 @@ const ENDS = [
   ['a_403', { state: 'tool error', end: 403, note: '' },
    'Mistral refused this account\'s sign-in (HTTP 403).',
    'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials. Then press Check.'],
-  ['a_t401', { end: 1401 },
-   'Mistral refused to list this connector\'s tools (HTTP 401).',
+  // Closing round E: a 401 on the tools read is the key refused; a 404 on the call names all it may mean.
+  ['a_t401', { end: 1401 }, 'Mistral refused the key (HTTP 401).', 'Check the Mistral key on the Models page.'],
+  ['a_t403', { end: 1403 },
+   'Mistral refused to list this connector\'s tools (HTTP 403).',
    'Reconnect the connector in Mistral Studio: Connectors, the connector, then Credentials. Then press Check.'],
-  ['a_404', { end: 404 }, 'Mistral did not find this account (HTTP 404).', 'Press Refresh above, then Check again.'],
+  ['a_404', { end: 404 }, 'Mistral did not find this connector, its tool or this account (HTTP 404).',
+   'Press Refresh above, then Check again.'],
+  ['a_t404', { end: 1404 }, 'Mistral did not find this connector (HTTP 404).', 'Press Refresh above, then Check again.'],
+  // Closing round C: a tool-error state with no stored end (a file from before, a restart during a Check).
+  ['a_t0', { state: 'tool error', end: 0, note: 'Made-up.' }, 'The last check failed. Mistral said: "Made-up."',
+   'If it keeps happening, reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.'],
+  // Closing round D: a whole 200 with no result in it.
+  ['a_none', { end: 200 }, 'Mistral answered, but with no result in it.', 'Try again later.'],
+  // Closing round A: the head's own call answered after a Check that failed: answers, end 200, no lines.
+  ['a_after', { state: 'answers', end: 200 }, null, null],
   ['a_429', { end: 429 }, 'Mistral asked the device to slow down (HTTP 429).', 'Try again in a minute.'],
   ['a_503', { end: 503 }, 'Mistral could not answer (HTTP 503).', 'Try again later.'],
   ['a_time', { end: 1 }, 'No whole answer came within 30 s.', 'Try again later.'],
@@ -48,6 +59,7 @@ function registry() {
       conn('fail_made_up', 'Made-up Refused', [acct('f1', 'Only', { state: 'tool error', end: 401, note: 'Made-up.' })]),
       conn('new_made_up', 'Made-up Unchecked', [acct('n1', 'Fresh')]),
       conn('mixed_made_up', 'Made-up Mixed', [acct('m1', 'One', { state: 'answers', end: 200 }), acct('m2', 'Two')]),
+      conn('empty_made_up', 'Made-up Empty Answer', [acct('e1', 'Only', { end: 200 })]),   // closing round D
     ] };
 }
 
@@ -57,7 +69,7 @@ function payload() {
   return {
     configured: [], keyed: { mistral: true, anthropic: true },
     known: [...(CONNECTORS.known || []), card('okx', 'ok_made_up'), card('failx', 'fail_made_up'),
-            card('newx', 'new_made_up'), card('mixedx', 'mixed_made_up')],
+            card('newx', 'new_made_up'), card('mixedx', 'mixed_made_up'), card('emptyx', 'empty_made_up')],
     host: 'mistral', headNow: 'mistral', wsChecking: false, mistralTools: 0, mistralToolsAdvised: 2,
     discovered: { mistral: registry() } };
 }
@@ -101,6 +113,8 @@ test('a card says "Already reached" only when every account answered its last ch
   await expect(line('failx')).toHaveText(
     'Found through your Mistral key above, but 1 of 1 account failed the last check (see above).');
   await expect(line('newx')).toHaveText('Found through your Mistral key above; its account is not checked yet.');
+  await expect(line('emptyx')).toHaveText(   // a whole 200 with no result counts as failed, not as not checked
+    'Found through your Mistral key above, but 1 of 1 account failed the last check (see above).');
   await expect(line('mixedx')).toHaveText(
     'Reached through your Mistral key above for 1 of 2 accounts; the rest are not checked yet.');
   await page.locator('#conncards').scrollIntoViewIfNeeded();

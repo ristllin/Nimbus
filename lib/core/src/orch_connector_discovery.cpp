@@ -836,7 +836,7 @@ DiscoveryJob::Step DiscoveryJob::fail(int status, bool complete) {
 DiscoveryJob::Step DiscoveryJob::finish(int status, bool complete, uint64_t nowEpoch) {
   const Ask ask = current();
   if (ask == Ask::None) return Step::Done;
-  if (status == 200) reg_.accepted = true;   // lane E2-Z79: the provider accepted the key
+  reg_.noteKeyAnswer(status);   // lane E2-Z79: a 200 is an accepted key, a 401 a refused one
   const bool whole = status == 200 && complete && scan_.done() && !scan_.failed() && sawShape_;
   // A scope the key may not read answers 403 or 404: that scope holds no account it can use.
   if (ask == Ask::Credentials && complete && (status == 403 || status == 404)) {

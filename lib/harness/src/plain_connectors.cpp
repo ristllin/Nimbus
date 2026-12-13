@@ -535,12 +535,12 @@ struct DiscoveryExtras::Readers {
 };
 
 namespace {
-// The checking flag the page reads (ruling 158 B6): set while an account's Check is queued or running; a new press
-// clears the last one's "did not finish" (lane E2-C6).
+// The checking flag the page reads (ruling 158 B6): set while an account's Check is queued or running. The stored end
+// stays until this check's own result exists (lane E2-Z79): the page hides the lines while it runs.
 void markChecking(orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred) {
   if (orch::DiscoveredConnector* c = r.find(connector))
     for (auto& a : c->accounts)
-      if (a.cred == cred) a.checking = true, a.end = 0;
+      if (a.cred == cred) a.checking = true;   // the stored end stays until this check's own result exists
 }
 }  // namespace
 
@@ -568,8 +568,7 @@ void DiscoveryExtras::endAsk(orch::ConnectorRegistry& r, size_t i, uint16_t miss
     for (auto& a : c->accounts)
       if (a.cred == checks_[i].cred) {
         a.checking = false;
-        a.end = miss;
-        if (miss) a.state = orch::AccountState::NotChecked, a.note.clear();
+        if (miss) a.end = miss, a.state = orch::AccountState::NotChecked, a.note.clear();
       }
   checks_.erase(checks_.begin() + (std::ptrdiff_t)i);
 }
@@ -721,7 +720,7 @@ void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry&
 
 void DiscoveryExtras::finishWhoami(Readers& rd, int status, bool complete, orch::ConnectorRegistry& r) {
   whoami_ = false;
-  if (status == 200) r.accepted = true;   // lane E2-Z79: the provider accepted the key
+  r.noteKeyAnswer(status);   // lane E2-Z79: a 200 is an accepted key, a 401 a refused one
   const bool ok = whole(status, complete, rd.whoJs) && rd.who.sawRoot;
   r.orgName = ok ? orch::regClip(oneLine(rd.who.org), orch::kRegMaxOrgName) : std::string();
   r.workspaceName = ok ? orch::regClip(oneLine(rd.who.ws), orch::kRegMaxOrgName) : std::string();
@@ -731,6 +730,7 @@ void DiscoveryExtras::finishWhoami(Readers& rd, int status, bool complete, orch:
 // ends (ruling 158 A5) and the page says why.
 void DiscoveryExtras::finishTools(Readers& rd, int status, bool complete, orch::ConnectorRegistry& r) {
   const std::string conn = checks_.front().connector;
+  r.noteKeyAnswer(status);   // lane E2-Z79: the tools read is asked with the key alone
   const bool read = whole(status, complete, rd.toolsJs) && rd.tools.sawArray &&
                     orch::setToolMarks(r, conn, marksOf(rd.tools), rd.tools.listed, rd.tools.readOnly);
   const orch::DiscoveredConnector* c = r.find(conn);
@@ -922,15 +922,16 @@ std::string ConnectorTools::admitted(const orch::DiscoveredConnector& c, const s
   return why;
 }
 
-void ConnectorTools::setAccount(const std::string& conn, const std::string& cred, orch::AccountState st,
-                                const std::string& providerText) {
+// The state, no words (only the page's Check keeps the provider's words), and how this call ended.
+void ConnectorTools::setAccount(const std::string& conn, const std::string& cred, orch::AccountState st, uint16_t end) {
   if (!d_.update) return;
   d_.update([&](orch::ConnectorRegistry& r) {
     if (orch::DiscoveredConnector* rc = r.find(conn))
       for (auto& x : rc->accounts)
         if (x.cred == cred) {
           x.state = st;
-          x.note = orch::regClip(oneLine(providerText), orch::kRegMaxNote);
+          x.note.clear();
+          x.end = end;
         }
   });
 }
@@ -942,7 +943,7 @@ void ConnectorTools::failed(const Sent& s, const std::string& errBody, const std
   const std::string said =
       errBody.empty() ? std::string() : "\n" + agent::fenceOutsideContent(clipUtf8(oneLine(errBody), kConnectorErrorMax));
   if (s.status == 401 || s.status == 403) {   // the account's sign-in, as the 12 Dec probe saw: the key is not marked
-    setAccount(conn, cred, orch::AccountState::ToolError, std::string());
+    setAccount(conn, cred, orch::AccountState::ToolError, (uint16_t)s.status);
     refuse(out, http + tr::kConnKeyKept + said);
   } else if (s.status == 404) {
     if (d_.update)
@@ -1016,7 +1017,7 @@ void ConnectorTools::answered(bool isError, const std::string& shown, size_t lef
   last_.leftOut = leftOut;
   // Only the state: a call's tool error can echo the owner's words, so its text stays in the conversation
   // alone (ruling 158 A6, outside-text-and-injection:1); the page's Check keeps its own text.
-  setAccount(conn, cred, isError ? orch::AccountState::ToolError : orch::AccountState::Answers, std::string());
+  setAccount(conn, cred, isError ? orch::AccountState::ToolError : orch::AccountState::Answers, 200);
   if (isError) {
     out.text = std::string(tr::kConnToolError) + "\n" + agent::fenceOutsideContent(clipUtf8(shown, kConnectorErrorMax));
     out.isError = true;

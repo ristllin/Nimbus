@@ -1192,8 +1192,9 @@ static void test_c6_a_check_without_an_answer_ends_and_says_so() {
     ConnectorRegistry back;   // lane E2-Z79: stored with the state it set
     TEST_ASSERT_TRUE(loadRegistry(registryJson(r, true), r.keyTag, back));
     TEST_ASSERT_EQUAL(k.end, back.find("calx")->accounts[0].end);
-    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));   // a new press clears it
-    TEST_ASSERT_EQUAL(0, acct(r, 0).end);
+    TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));   // closing round C: a press keeps the stored end
+    TEST_ASSERT_EQUAL(k.end, acct(r, 0).end);                 // until its own result exists
+    TEST_ASSERT_TRUE(acct(r, 0).checking);
   }
   for (int status : {503, -200}) {   // the tools read fails: one request, every ask ends with its reason
     ConnectorRegistry r = registry();
@@ -1218,6 +1219,73 @@ static void test_c6_a_check_without_an_answer_ends_and_says_so() {
     TEST_ASSERT_EQUAL(0, (int)sent.size());
     TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 0).end);
   }
+}
+
+// ---- lane E2-Z79 closing round (ruling 177) -----------------------------------------------------------------
+// A: one writer rule. The head's own call sets the end with the state: an answer after a Check that ended 503 is
+// end 200 (the card no longer counts a failure); a 401 after a Check that answered is end 401 (a refused sign-in).
+static void test_z79_the_heads_call_sets_the_end_with_the_state() {
+  {
+    Fake f;
+    giveMarks(f.reg);
+    DiscoveredAccount& a = f.reg.connectors[0].accounts[0];
+    a.state = AccountState::NotChecked;
+    a.end = 503;
+    f.answer = http(200, callBody({"ok"}));
+    (void)run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
+    TEST_ASSERT_EQUAL(AccountState::Answers, f.reg.connectors[0].accounts[0].state);
+    TEST_ASSERT_EQUAL(200, f.reg.connectors[0].accounts[0].end);
+  }
+  {
+    Fake f;
+    giveMarks(f.reg);
+    DiscoveredAccount& a = f.reg.connectors[0].accounts[0];
+    a.state = AccountState::Answers;
+    a.end = 200;
+    f.answer = http(401, R"({"detail":"made-up"})");
+    (void)run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
+    TEST_ASSERT_EQUAL(AccountState::ToolError, f.reg.connectors[0].accounts[0].state);
+    TEST_ASSERT_EQUAL(401, f.reg.connectors[0].accounts[0].end);
+    TEST_ASSERT_TRUE(f.reg.connectors[0].accounts[0].note.empty());   // only the page's Check keeps words
+  }
+  {   // a tool's own error from the head's call: a verdict (end 200, tool error)
+    Fake f;
+    giveMarks(f.reg);
+    f.answer = http(200, callBody({"made-up"}, true));
+    (void)run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
+    TEST_ASSERT_EQUAL(AccountState::ToolError, f.reg.connectors[0].accounts[0].state);
+    TEST_ASSERT_EQUAL(200, f.reg.connectors[0].accounts[0].end);
+  }
+}
+
+// B: the accepted flag is cleared where the key is refused (whoami's 401, a tools read's 401); a check call's 401 is
+// the account's sign-in and leaves it. C: an ask dropped with nothing to run keeps the stored end.
+static void test_z79_a_refused_key_clears_the_accepted_flag() {
+  ConnectorRegistry r = registry();
+  r.accepted = true;
+  plain::DiscoveryExtras x;
+  std::string asked;
+  x.sweepStarted();
+  serve(x, r, 401, R"({"detail":"no"})", asked);
+  TEST_ASSERT_FALSE(r.accepted);
+  r.accepted = true;
+  std::vector<std::string> sent;
+  TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
+  while (pass(x, r, {{"GET", {401, R"({"detail":"no"})"}}}, sent)) {}
+  TEST_ASSERT_FALSE(r.accepted);
+  TEST_ASSERT_EQUAL(kEndTools + 401, acct(r, 0).end);
+  ConnectorRegistry g = registry();
+  giveMarks(g);
+  g.accepted = true;
+  TEST_ASSERT_TRUE(x.askCheck(g, "calx", "calx_cred_1"));
+  while (pass(x, g, {{"calx_cred_1", {401, R"({"detail":"no"})"}}}, sent)) {}
+  TEST_ASSERT_TRUE(g.accepted);   // the account's sign-in, not the key
+  ConnectorRegistry n = registry();
+  setToolMarks(n, "calx", {}, 2, 0);
+  n.find("calx")->accounts[0].end = 404;
+  TEST_ASSERT_TRUE(x.askCheck(n, "calx", "calx_cred_1"));
+  while (pass(x, n, {}, sent)) {}
+  TEST_ASSERT_EQUAL(404, acct(n, 0).end);   // dropped with nothing to run: the stored end stays
 }
 
 int main(int, char**) {
@@ -1250,5 +1318,7 @@ int main(int, char**) {
   RUN_TEST(test_c6_the_check_prefers_a_tool_with_no_parameters);
   RUN_TEST(test_c6_a_tool_errors_words_are_the_one_string_of_its_body);
   RUN_TEST(test_c6_a_call_says_how_many_entries_its_structured_content_holds);
+  RUN_TEST(test_z79_the_heads_call_sets_the_end_with_the_state);
+  RUN_TEST(test_z79_a_refused_key_clears_the_accepted_flag);
   return UNITY_END();
 }

@@ -72,7 +72,7 @@ test('titles first, each offered title once, a reached card says so, an unfinish
   await expect(disc).toContainText('No whole answer came within 30 s.');   // lane E2-Z79's wording
   await expect(disc.locator('.hint', { hasText: 'No whole answer came' })).toHaveCount(1);
   // Round 2: an HTTP error says its status; the inactive connector says so and offers no Check.
-  await expect(disc.locator('.hint', { hasText: 'Mistral did not find this account (HTTP 404).' })).toHaveCount(1);
+  await expect(disc.locator('.hint', { hasText: 'Mistral did not find this connector, its tool or this account (HTTP 404).' })).toHaveCount(1);
   await expect(disc).toContainText('Mistral lists it as inactive');
   await expect(disc.locator('button[data-a="drive_cred"]')).toHaveCount(0);
   await expect(page.locator('#cc_drivex_ws ~ p.hint', { hasText: 'Already reached' })).toHaveCount(0);

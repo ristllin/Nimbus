@@ -619,6 +619,34 @@ static void testEngine1KeepsTheOldRule(ndtest::Ctx& c) {
   clearEnv();
 }
 
+// Lane E2-Z79 (closing round F): /api/orch says keyOk for Mistral once the sweep got a 200 for the stored key, and
+// not after the key is changed or removed (the registry goes with the key).
+static void testKeyAcceptedOnOrch(ndtest::Ctx& c) {
+  std::printf("  -- (l) keyOk on /api/orch: set by a sweep's 200, gone with a changed or removed key --\n");
+  clearEnv();
+  NimbusdRig::Options o = opts("mws-l", "mistral");
+  o.engine = 2;
+  FakeMistralRoutes tx;
+  tx.listing = kListing;
+  Config cfg;
+  NimbusdRig rig(cfg, o, &tx);
+  EngineThread eng(&rig);
+  ReplyBuffer replies;
+  WebApi api(&rig, &eng, &replies);
+  c.ok(!has(get(api, "/api/orch"), "\"keyOk\""), "no key: no keyOk");
+  rig.applyProviderKey("mistral", "mk_TEST_KEY_21");
+  c.ok(!has(get(api, "/api/orch"), "\"keyOk\""), "a key no answer has accepted yet: no keyOk");
+  (void)rig.refreshMistralWorkspace();
+  c.ok(has(get(api, "/api/orch"), "\"keyOk\":true"), "the sweep's 200: keyOk");
+  rig.applyProviderKey("mistral", "mk_TEST_KEY_22");
+  c.ok(!has(get(api, "/api/orch"), "\"keyOk\""), "a changed key: keyOk gone");
+  (void)rig.refreshMistralWorkspace();
+  c.ok(has(get(api, "/api/orch"), "\"keyOk\":true"), "the new key's sweep: keyOk again");
+  rig.applyProviderKey("mistral", "");
+  c.ok(!has(get(api, "/api/orch"), "\"keyOk\""), "the key removed: keyOk gone");
+  clearEnv();
+}
+
 int main() {
   ndtest::Ctx c;
   c.suite = "mistral workspace gating (device parity)";
@@ -633,6 +661,7 @@ int main() {
   testSweepIsSpaced(c);
   testEngine1KeepsTheOldRule(c);
   testCutRefreshKeepsTheLine(c);
+  testKeyAcceptedOnOrch(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

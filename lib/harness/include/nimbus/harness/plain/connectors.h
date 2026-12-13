@@ -189,8 +189,8 @@ class ConnectorTools {
                 ToolOutput& out);
   Sent exchange(const ConnectorRequest& q, const std::function<void(const char*, size_t)>& onBody);
   void log(const Sent& s, const std::string& line);
-  void setAccount(const std::string& conn, const std::string& cred, nimbus::orch::AccountState st,
-                  const std::string& providerText);
+  // Lane E2-Z79 (one writer rule): whoever sets an account's state sets its end (DiscoveredAccount::end).
+  void setAccount(const std::string& conn, const std::string& cred, nimbus::orch::AccountState st, uint16_t end);
   void failed(const Sent& s, const std::string& errBody, const std::string& conn, const std::string& cred,
               ToolOutput& out);
   ConnectorToolDeps d_;

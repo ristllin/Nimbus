@@ -647,7 +647,11 @@ static void test_a_page_counts_the_whole_filtered_listing() {
     TEST_ASSERT_EQUAL_MESSAGE(k.shown, c.shown, msg);
     TEST_ASSERT_EQUAL_MESSAGE(k.total, c.total, msg);
     TEST_ASSERT_EQUAL_MESSAGE(k.shown, got.size(), msg);
+    TEST_ASSERT_EQUAL_MESSAGE(k.offset + k.shown < k.total, c.more(k.offset), msg);   // the last page has no more
   }
+  TEST_ASSERT_FALSE(s.readablePage("", 45, 10, [](const FileEntry&) { return true; }, [](const FileEntry&) {}).more(45));
+  TEST_ASSERT_FALSE(s.readablePage("", 60, 5, [](const FileEntry&) { return true; }, [](const FileEntry&) {}).more(60));
+  TEST_ASSERT_TRUE(s.readablePage("", 40, 5, [](const FileEntry&) { return true; }, [](const FileEntry&) {}).more(40));
   // A person who is not the owner counts only what they may read: their own (i % 5 == 0: 10 files).
   const auto mine = s.readablePage("", 0, 3, [&](const FileEntry& e) { return s.readableBy(e, "chat:9", false, false); },
                                    [](const FileEntry&) {});

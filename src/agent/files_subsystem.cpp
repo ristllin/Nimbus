@@ -1806,7 +1806,7 @@ void registerTools() {
                           who.perms().readShared, pg);
             j += ",\"shown\":" + String((unsigned long)shown) +
                  ",\"listCount\":" + String((unsigned long)total);
-            if (shown < total)
+            if (nimbus::orch::morePages(pg.offset, shown, total))   // lane E2-Z79: the last page has no more
               j += ",\"more\":true";
             j += "}";
             if (j.length() > 4000) j = j.substring(0, 4000) + "...(truncated)";

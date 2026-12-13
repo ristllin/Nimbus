@@ -54,9 +54,12 @@ struct DiscoveredAccount {
   bool checking = false;   // lane E2-C2: the page's Check is queued or running (served, never stored)
   // Lane E2-C6, E2-Z79: how the last Check ended, stored with the state it set (so the page's words for it live
   // exactly as long as that state: a restart keeps both, a new sweep keeps both, a changed key drops the registry):
-  // 0 none ran since the last press; 1 no whole answer came (a timeout, a dropped connection, a cut body); 200 a
-  // verdict by the tool's mark (state answers or tool error); any other status the call's own answer (401 and 403
-  // set state tool error, the rest leave not checked); kEndTools + status the connector's tools read answered that.
+  // 0 none stored (a file from before lane E2-Z79, or no check ended yet; a press keeps the last end until its own
+  // result exists); 1 no whole answer came (a timeout, a dropped connection, a cut body); 200 with state answers or
+  // tool error a verdict by the tool's mark (a Check, or the head's own call); 200 with state not checked a whole
+  // answer with no result in it; any other status the call's own answer (401 and 403 set state tool error, the rest
+  // leave not checked); kEndTools + status the connector's tools read answered that (1401: the key refused). One
+  // writer rule: whoever sets the state sets the end.
   uint16_t end = 0;
 };
 
@@ -111,6 +114,12 @@ struct ConnectorRegistry {
   // page's "key accepted, models not checked" until a Verify result is stored. Stored with the registry, so a changed
   // or removed key (a new registry) clears it; a refusal never sets it.
   bool accepted = false;
+  // The key's answer to a discovery request (the list, the credentials, whoami, a tools read): a 200 sets `accepted`,
+  // a 401 (the key refused, as DiscoveryJob classifies it) clears it, anything else leaves it.
+  void noteKeyAnswer(int status) {
+    if (status == 200) accepted = true;
+    else if (status == 401) accepted = false;
+  }
   // Lane E2-C2 section D: the key's organization and workspace names (GET /v1/whoami), "" unknown.
   std::string orgName;
   std::string workspaceName;

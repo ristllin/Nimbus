@@ -567,6 +567,19 @@ static void test_the_key_accepted_flag_lives_with_its_key() {
   TEST_ASSERT_FALSE(loadRegistry(registryJson(reg, true), "t2", other));
   TEST_ASSERT_FALSE(other.accepted);   // another key's registry is never read
   TEST_ASSERT_TRUE(registryJson(reg, false).find("\"accepted\":true") != std::string::npos);
+  // Closing round B: a later sweep the key is refused in (401) clears it, and a reload keeps it cleared.
+  f.runToEnd(job);
+  ConnectorRegistry again;
+  TEST_ASSERT_TRUE(loadRegistry(registryJson(reg, true), "t", again));
+  FakeMistral refused;
+  refused.answers["/v1/connectors?page_size=4"] = {401, "{\"detail\":\"Unauthorized\"}"};
+  DiscoveryJob job2(again);
+  job2.start();
+  refused.runToEnd(job2);
+  TEST_ASSERT_FALSE(again.accepted);
+  ConnectorRegistry reloaded;
+  TEST_ASSERT_TRUE(loadRegistry(registryJson(again, true), "t", reloaded));
+  TEST_ASSERT_FALSE(reloaded.accepted);
 }
 
 // ---- round 3 (closing check of 82a17607d) --------------------------------------------------------
