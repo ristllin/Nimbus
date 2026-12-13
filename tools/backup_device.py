@@ -263,11 +263,16 @@ def main():
     (root / "MANIFEST.json").write_bytes(json.dumps(manifest, indent=1).encode())
     print(f"backup -> {root}")
     print(f"{len(files)} files, {len(vectors)} vectors, {episodic} episodic, {len(manifest['errors'])} errors")
+    _report(manifest)
+
+
+def _report(manifest):
+    """The warnings and errors on stderr; exit 1 when there is an error (the manifest is already written)."""
     for w in manifest["warnings"]:
         print("  WARNING:", w, file=sys.stderr)
+    for e in manifest["errors"]:
+        print("  ERROR:", e, file=sys.stderr)
     if manifest["errors"]:
-        for e in manifest["errors"]:
-            print("  ERROR:", e, file=sys.stderr)
         sys.exit(1)
 
 
