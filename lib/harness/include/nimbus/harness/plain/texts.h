@@ -240,6 +240,15 @@ inline constexpr char kConnRefused[] = " none known, Mistral refused the key.";
 inline constexpr char kConnChanged[] = " none known, the key changed since the last search.";
 inline constexpr char kConnCards[] = " Connectors set up by hand, reached with agent_start (connector, provider):";
 inline constexpr char kConnMore[] = " more not shown";
+// Lane E2-C9 (ruling 189 item 4, PC-0587): the way to more services, at the line's end on the owner's own turns, with
+// no service name. Without a key Mistral accepted (no key, or one it refused):
+inline constexpr char kConnViaKey[] =
+    " A Mistral API key saved under Assistant > Models brings, once Mistral accepts it, every connector its Mistral "
+    "account has connected (Mistral Studio, Connectors): the device finds them.";
+// With a key (not looked for yet, looking now, the key changed, or a search finished):
+inline constexpr char kConnLater[] =
+    " A connector connected in Mistral Studio (Connectors) after the last search is found with Refresh (Assistant > "
+    "Connectors).";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.

@@ -283,10 +283,45 @@ static void test_e2z32_the_owners_request_names_the_connectors_he_can_set_up() {
   TEST_ASSERT_TRUE_MESSAGE(more.find("Assistant > Connectors): gmail, github.") != std::string::npos, more.c_str());
   TEST_ASSERT_TRUE(c.sys.core.find("gmail") == std::string::npos);   // the tools part, not the system text
   owner->facts.connectorsToAdd.clear();
-  for (const plain::ToolSpec& t : compose(owner->facts).tools) TEST_ASSERT_TRUE(t.description.find("Connectors") == std::string::npos);
+  // Lane E2-C9: with none to set up, the owner's more ends with the way to more services alone (no names).
+  for (const plain::ToolSpec& t : compose(owner->facts).tools)
+    TEST_ASSERT_TRUE(t.description.find("set up on the device web page") == std::string::npos);
   auto member = lumiState(rig, Who::Member);
   member->facts.connectorsToAdd = {"gmail"};
   for (const plain::ToolSpec& t : compose(member->facts).tools) TEST_ASSERT_TRUE(t.description.find("gmail") == std::string::npos);
+}
+
+// Lane E2-C9 (ruling 189 item 4): every owner turn's more ends with the way to more services for the key's state (no
+// key: a Mistral key brings its account's connectors; a key: one connected later is found with Refresh), the same
+// bytes on his person and routine turns; a member's turn carries none. Red before: the owner with no Mistral key was
+// told only of the hand-entered connectors, so "do you have access to my Gmail?" said none could be added.
+static void test_e2c9_the_owners_more_says_how_more_services_are_reached() {
+  Rig rig(false);
+  auto moreOf = [](const Composed& c) {
+    for (const plain::ToolSpec& t : c.tools)
+      if (t.name == "more") return t.description;
+    return std::string();
+  };
+  auto owner = lumiState(rig, Who::Owner);
+  owner->facts.connectorsToAdd = {"github"};
+  const std::string viaKey = plain::connectorWay(plain::FoundState::NoKey);
+  std::string more = moreOf(compose(owner->facts));
+  TEST_ASSERT_TRUE_MESSAGE(more.size() > viaKey.size() && more.compare(more.size() - viaKey.size(), std::string::npos, viaKey) == 0,
+                           more.c_str());
+  TEST_ASSERT_TRUE(more.find("Mistral API key") != std::string::npos);
+  owner->facts.connectorsToAdd.clear();
+  more = moreOf(compose(owner->facts));
+  TEST_ASSERT_TRUE(more.find("Mistral API key") != std::string::npos);
+  owner->facts.connectors.state = plain::FoundState::Finished;
+  more = moreOf(compose(owner->facts));
+  const std::string later = plain::connectorWay(plain::FoundState::Finished);
+  TEST_ASSERT_TRUE_MESSAGE(more.compare(more.size() - later.size(), std::string::npos, later) == 0, more.c_str());
+  owner->facts.connectors.state = plain::FoundState::NoKey;
+  const std::string personTurn = moreOf(compose(owner->facts));
+  owner->turn.trigger = plain::Trigger::Routine;
+  TEST_ASSERT_EQUAL_STRING(personTurn.c_str(), moreOf(compose(owner->facts)).c_str());   // one prefix for his turns
+  auto member = lumiState(rig, Who::Member);
+  TEST_ASSERT_TRUE(moreOf(compose(member->facts)).find("Mistral") == std::string::npos);
 }
 
 // E2-Z32 (ruling 136 item 1): the system text carries the general "no internal plumbing" rule (engine 1's, short).
@@ -314,7 +349,9 @@ static void test_every_role_and_host_fits_the_ceilings() {
       TEST_ASSERT_TRUE_MESSAGE(plain::toolsBytes(c.tools) <= plain::kToolsBytesCeiling, at.c_str());
       TEST_ASSERT_TRUE_MESSAGE(!c.tools.empty() && c.tools.back().name == "more", at.c_str());
       for (const plain::ToolSpec& t : c.tools) {
-        TEST_ASSERT_TRUE_MESSAGE(t.description.size() <= plain::kToolDescriptionMax, t.name.c_str());
+        // more's own declaration fits (test_every_declaration_fits); on the owner's turns it carries his connector
+        // lines after it (E2-Z32, E2-C2, E2-C9), held by the tools-bytes ceiling above.
+        if (t.name != "more") TEST_ASSERT_TRUE_MESSAGE(t.description.size() <= plain::kToolDescriptionMax, t.name.c_str());
         JsonDocument d;
         TEST_ASSERT_FALSE_MESSAGE(deserializeJson(d, t.schemaJson), t.name.c_str());
         TEST_ASSERT_EQUAL_STRING_MESSAGE("object", d["type"].as<const char*>(), t.name.c_str());
@@ -432,7 +469,10 @@ static void test_registry_and_manifest_agree() {
       for (const ToolRegistry::Spec& r : rig.reg.toolSpecs()) {
         if (r.name != t.name) continue;
         found = true;
-        TEST_ASSERT_EQUAL_STRING_MESSAGE(r.description.c_str(), t.description.c_str(), (at + " " + t.name).c_str());
+        if (t.name == "more")   // the owner's connector lines follow more's own description (E2-Z32, E2-C2, E2-C9)
+          TEST_ASSERT_TRUE_MESSAGE(t.description.compare(0, r.description.size(), r.description) == 0, (at + " more").c_str());
+        else
+          TEST_ASSERT_EQUAL_STRING_MESSAGE(r.description.c_str(), t.description.c_str(), (at + " " + t.name).c_str());
         TEST_ASSERT_EQUAL_STRING_MESSAGE(r.schemaJson.c_str(), t.schemaJson.c_str(), (at + " " + t.name).c_str());
       }
       TEST_ASSERT_TRUE_MESSAGE(found, t.name.c_str());
@@ -1176,6 +1216,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_owners_tool_servers_waiting_for_approval_are_named);
   RUN_TEST(test_e2z32_the_owners_request_names_the_connectors_he_can_set_up);
+  RUN_TEST(test_e2c9_the_owners_more_says_how_more_services_are_reached);
   RUN_TEST(test_e2z32_the_system_text_says_no_plumbing_in_a_reply);
   RUN_TEST(test_z6_g52_the_voice_setting_and_its_switch_reach_the_core);
   RUN_TEST(test_every_role_and_host_fits_the_ceilings);

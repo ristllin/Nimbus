@@ -94,6 +94,10 @@ std::vector<HandCard> workingCards(const std::vector<nimbus::orch::ConnectorInfo
 // The line ("" when nothing is to be said). toolsOffered: connector_tools and connector_call are in this turn's
 // list; cardsReachable: agent_start is.
 std::string connectorLine(const ConnectorFacts& f, bool toolsOffered, bool cardsReachable);
+// Lane E2-C9 (ruling 189 item 4): the way to more services than the device's lists, for the owner's turns (after the
+// line): without a key Mistral accepted (no key, or one it refused), that a Mistral API key brings its account's
+// connectors; with a key, that one connected at Mistral after the last search is found with Refresh. No service name.
+const char* connectorWay(FoundState state);
 // The state a host's registry is in, from its fields: `current` the registry now, `finished` the snapshot of the
 // last finished sweep (null none), `keyTag` the key stored now ("" none).
 FoundState foundState(const nimbus::orch::ConnectorRegistry& current, const nimbus::orch::ConnectorRegistry* finished,

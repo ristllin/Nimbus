@@ -322,12 +322,14 @@ bool listed(const std::vector<ToolSpec>& tools, const char* name) {
 }
 
 // E2-Z32: the connectors the owner can still set up, after more's description (his turns only; "" when none).
-// Lane E2-C2: then the one line naming the connectors the device knows and how each is reached.
+// Lane E2-C2: then the one line naming the connectors the device knows and how each is reached. Lane E2-C9: last,
+// on every owner turn (any trigger, so his turns share the bytes), the way to more services (connectorWay).
 std::string connectorsLine(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
-  const std::string known = connectorTurn(f) ? connectorLine(f.connectors, listed(tools, kConnectorToolsName) &&
-                                                                                 listed(tools, kConnectorCallName),
-                                                             listed(tools, "agent_start"))
-                                             : std::string();
+  const std::string known = (connectorTurn(f) ? connectorLine(f.connectors, listed(tools, kConnectorToolsName) &&
+                                                                                  listed(tools, kConnectorCallName),
+                                                              listed(tools, "agent_start"))
+                                              : std::string()) +
+                            (f.turn->who->owner ? connectorWay(f.connectors.state) : "");
   if (!f.turn->who->owner || f.connectorsToAdd.empty()) return known;
   std::string names;
   for (const std::string& n : f.connectorsToAdd) {
