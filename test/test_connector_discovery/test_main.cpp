@@ -582,6 +582,30 @@ static void test_the_key_accepted_flag_lives_with_its_key() {
   TEST_ASSERT_FALSE(reloaded.accepted);
 }
 
+// Ruling 178: a tools ask answered 401 mid-sweep is that connector's sign-in: the ask is given up at once (no
+// retries), the sweep goes on and ends, nothing reads "key refused", the accepted flag stays, the tools stay unknown.
+static void test_a_tools_ask_refused_mid_sweep_is_that_connectors_alone() {
+  FakeMistral f = sixConnectors();
+  f.answers["/v1/connectors/mail/tools"] = {401, "{\"detail\":\"Unauthorized\"}"};
+  ConnectorRegistry reg;
+  reg.keyTag = "t";
+  DiscoveryJob job(reg);
+  job.start();
+  for (int i = 0; i < 10 && reg.phase == SweepPhase::List; ++i) f.serve(job);   // the list's pages: 200
+  TEST_ASSERT_TRUE(reg.phase == SweepPhase::Credentials);   // mid-sweep: the accounts are being read
+  TEST_ASSERT_TRUE(reg.accepted);
+  job.askTools("mail");
+  f.runToEnd(job);
+  int toolsAsked = 0;
+  for (const auto& a : f.asked) toolsAsked += a == "/v1/connectors/mail/tools";
+  TEST_ASSERT_EQUAL(1, toolsAsked);   // a refusal is final: asked once
+  TEST_ASSERT_FALSE(job.running());
+  TEST_ASSERT_EQUAL_STRING("", reg.stopped.c_str());
+  TEST_ASSERT_TRUE(reg.refreshed > 0);   // the sweep ended
+  TEST_ASSERT_TRUE(reg.accepted);
+  TEST_ASSERT_EQUAL(-1, reg.find("mail")->tools);
+}
+
 // ---- round 3 (closing check of 82a17607d) --------------------------------------------------------
 // Mistral lists a connector as inactive: it is not usable, as the single probe's parser ruled.
 static void test_an_inactive_connector_is_not_listed_for_the_cards() {
@@ -683,5 +707,6 @@ int main(int, char**) {
   RUN_TEST(test_the_cut_flag_survives_a_restart);
   RUN_TEST(test_the_title_is_the_items_own_then_its_locale_name);
   RUN_TEST(test_the_key_accepted_flag_lives_with_its_key);
+  RUN_TEST(test_a_tools_ask_refused_mid_sweep_is_that_connectors_alone);
   return UNITY_END();
 }

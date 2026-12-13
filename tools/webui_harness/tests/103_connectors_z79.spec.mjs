@@ -29,8 +29,11 @@ const ENDS = [
   ['a_403', { state: 'tool error', end: 403, note: '' },
    'Mistral refused this account\'s sign-in (HTTP 403).',
    'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials. Then press Check.'],
-  // Closing round E: a 401 on the tools read is the key refused; a 404 on the call names all it may mean.
-  ['a_t401', { end: 1401 }, 'Mistral refused the key (HTTP 401).', 'Check the Mistral key on the Models page.'],
+  // Closing round E: a 404 on the call names all it may mean. Ruling 178: a 401 on the tools read is that
+  // connector's sign-in (the owner's valid key got one on 12 Dec), read as 403 there is.
+  ['a_t401', { end: 1401 },
+   'Mistral refused to list this connector\'s tools (HTTP 401).',
+   'Reconnect the connector in Mistral Studio: Connectors, the connector, then Credentials. Then press Check.'],
   ['a_t403', { end: 1403 },
    'Mistral refused to list this connector\'s tools (HTTP 403).',
    'Reconnect the connector in Mistral Studio: Connectors, the connector, then Credentials. Then press Check.'],

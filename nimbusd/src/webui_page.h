@@ -3982,7 +3982,6 @@ const e=a.end|0,t=e>1000,s=e%1000,n=a.note||'',w=n?' Mistral said: "'+n+'"':'',H
 r=' in Mistral Studio: Connectors, the connector, then Credentials.',L='Try again later.';
 if(a.state==='answers'||!e&&a.state!=='tool error')return [];
 if(e===1)return ['No whole answer came within 30 s.',L];
-if(e===1401)return ['Mistral refused the key (HTTP 401).','Check the Mistral key on the Models page.'];
 if(s===401||s===403)return ['Mistral refused '+(t?'to list this connector\'s tools':'this account\'s sign-in')+H+w,'Reconnect '+(t?'the connector':'this account')+r+' Then press Check.'];
 if(a.state==='tool error')return [(e===200?'The tool answered with an error.':'The last check failed.')+w,'If it keeps happening, reconnect this account'+r];
 if(e===200)return ['Mistral answered, but with no result in it.',L];

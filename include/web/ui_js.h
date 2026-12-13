@@ -3833,14 +3833,14 @@ return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><spa
 // theirs, as the device keeps them: at most 128 bytes, kRegMaxNote), then what the owner can do. Decided by the
 // stored end (a status, connector_registry.h) and the state only: 200 with answers or tool error a verdict, 200 with
 // not checked a whole answer with no result in it, 0 with tool error a check whose end was not stored, 1 no whole
-// answer, 1000 + a status the connector's tools read (1401 the key refused), else the call's status.
+// answer, 1000 + a status the connector's tools read (401 and 403 there: that connector's sign-in), else the call's
+// status.
 R"=====(
 function connEnd(a){
 const e=a.end|0,t=e>1000,s=e%1000,n=a.note||'',w=n?' Mistral said: "'+n+'"':'',H=' (HTTP '+s+').',
 r=' in Mistral Studio: Connectors, the connector, then Credentials.',L='Try again later.';
 if(a.state==='answers'||!e&&a.state!=='tool error')return [];
 if(e===1)return ['No whole answer came within 30 s.',L];
-if(e===1401)return ['Mistral refused the key (HTTP 401).','Check the Mistral key on the Models page.'];
 if(s===401||s===403)return ['Mistral refused '+(t?'to list this connector\'s tools':'this account\'s sign-in')+H+w,'Reconnect '+(t?'the connector':'this account')+r+' Then press Check.'];
 if(a.state==='tool error')return [(e===200?'The tool answered with an error.':'The last check failed.')+w,'If it keeps happening, reconnect this account'+r];
 if(e===200)return ['Mistral answered, but with no result in it.',L];

@@ -730,7 +730,7 @@ void DiscoveryExtras::finishWhoami(Readers& rd, int status, bool complete, orch:
 // ends (ruling 158 A5) and the page says why.
 void DiscoveryExtras::finishTools(Readers& rd, int status, bool complete, orch::ConnectorRegistry& r) {
   const std::string conn = checks_.front().connector;
-  r.noteKeyAnswer(status);   // lane E2-Z79: the tools read is asked with the key alone
+  if (status == 200) r.accepted = true;   // a tools read's 401 is that connector's sign-in, never the key (ruling 178)
   const bool read = whole(status, complete, rd.toolsJs) && rd.tools.sawArray &&
                     orch::setToolMarks(r, conn, marksOf(rd.tools), rd.tools.listed, rd.tools.readOnly);
   const orch::DiscoveredConnector* c = r.find(conn);

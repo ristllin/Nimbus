@@ -821,12 +821,14 @@ DiscoveryJob::Step DiscoveryJob::stop(const char* why) {
 DiscoveryJob::Step DiscoveryJob::fail(int status, bool complete) {
   (void)complete;
   if (status == kYielded) return Step::Retry;   // given up for a turn: asked again, no try spent
-  if (status == 401) return stop("key refused");
-  if (++failures_ >= kDiscoveryMaxFailures) {
+  // Ruling 178: a tools read's 401 is that connector's sign-in, final (no retries): that ask is given up at once.
+  const bool toolsRefused = current() == Ask::Tools && status == 401;
+  if (status == 401 && !toolsRefused) return stop("key refused");
+  if (toolsRefused || ++failures_ >= kDiscoveryMaxFailures) {
     if (current() == Ask::Tools) {   // a connector's tools: give that ask up, the sweep goes on
       toolsWanted_.erase(toolsWanted_.begin());
       failures_ = 0;
-      return Step::Advanced;
+      return running() ? Step::Advanced : Step::Done;
     }
     return stop(status == 429 ? "rate limited" : "no answer");
   }
@@ -836,7 +838,8 @@ DiscoveryJob::Step DiscoveryJob::fail(int status, bool complete) {
 DiscoveryJob::Step DiscoveryJob::finish(int status, bool complete, uint64_t nowEpoch) {
   const Ask ask = current();
   if (ask == Ask::None) return Step::Done;
-  reg_.noteKeyAnswer(status);   // lane E2-Z79: a 200 is an accepted key, a 401 a refused one
+  if (ask != Ask::Tools) reg_.noteKeyAnswer(status);   // lane E2-Z79: a 200 is an accepted key, a 401 a refused one
+  else if (status == 200) reg_.accepted = true;         // a tools read's 401 is that connector's (ruling 178)
   const bool whole = status == 200 && complete && scan_.done() && !scan_.failed() && sawShape_;
   // A scope the key may not read answers 403 or 404: that scope holds no account it can use.
   if (ask == Ask::Credentials && complete && (status == 403 || status == 404)) {

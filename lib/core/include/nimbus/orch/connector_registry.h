@@ -58,7 +58,8 @@ struct DiscoveredAccount {
   // result exists); 1 no whole answer came (a timeout, a dropped connection, a cut body); 200 with state answers or
   // tool error a verdict by the tool's mark (a Check, or the head's own call); 200 with state not checked a whole
   // answer with no result in it; any other status the call's own answer (401 and 403 set state tool error, the rest
-  // leave not checked); kEndTools + status the connector's tools read answered that (1401: the key refused). One
+  // leave not checked); kEndTools + status the connector's tools read answered that (a 401 or 403 there is that
+  // connector's sign-in at the provider, ruling 178). One
   // writer rule: whoever sets the state sets the end.
   uint16_t end = 0;
 };
@@ -114,8 +115,9 @@ struct ConnectorRegistry {
   // page's "key accepted, models not checked" until a Verify result is stored. Stored with the registry, so a changed
   // or removed key (a new registry) clears it; a refusal never sets it.
   bool accepted = false;
-  // The key's answer to a discovery request (the list, the credentials, whoami, a tools read): a 200 sets `accepted`,
-  // a 401 (the key refused, as DiscoveryJob classifies it) clears it, anything else leaves it.
+  // The key's answer to the list, the credentials or whoami: a 200 sets `accepted`, a 401 (the key refused) clears
+  // it, anything else leaves it. A connector's tools read only ever sets it (a 200): its 401 is that connector's
+  // sign-in at the provider, not the key (ruling 178: the owner's valid key got one on 12 Dec).
   void noteKeyAnswer(int status) {
     if (status == 200) accepted = true;
     else if (status == 401) accepted = false;

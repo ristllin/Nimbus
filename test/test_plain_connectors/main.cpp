@@ -1258,8 +1258,8 @@ static void test_z79_the_heads_call_sets_the_end_with_the_state() {
   }
 }
 
-// B: the accepted flag is cleared where the key is refused (whoami's 401, a tools read's 401); a check call's 401 is
-// the account's sign-in and leaves it. C: an ask dropped with nothing to run keeps the stored end.
+// B: the accepted flag is cleared where the key is refused (whoami's 401); a tools read's 401 (that connector's
+// sign-in, ruling 178) and a check call's 401 (the account's sign-in) leave it. C: an ask dropped with nothing to run keeps the stored end.
 static void test_z79_a_refused_key_clears_the_accepted_flag() {
   ConnectorRegistry r = registry();
   r.accepted = true;
@@ -1272,7 +1272,7 @@ static void test_z79_a_refused_key_clears_the_accepted_flag() {
   std::vector<std::string> sent;
   TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
   while (pass(x, r, {{"GET", {401, R"({"detail":"no"})"}}}, sent)) {}
-  TEST_ASSERT_FALSE(r.accepted);
+  TEST_ASSERT_TRUE(r.accepted);   // ruling 178: a tools read's 401 is that connector's sign-in, never the key
   TEST_ASSERT_EQUAL(kEndTools + 401, acct(r, 0).end);
   ConnectorRegistry g = registry();
   giveMarks(g);
