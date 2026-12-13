@@ -2889,7 +2889,7 @@ function vfyBadge(v,ts,reason,p){
   const r=reason&&VFYREASON[reason];
   if(r){const tip=reason==='low-memory'?' title="'+(DEFER_MSG+deferNum(p)).replace(/"/g,'&quot;')+'"':'';
     return '<span class="badge vfy '+r.cls+'"'+tip+'>'+r.txt+'</span>';}
-  if(ts===0) return '<span class="badge vfy unk">unverified</span>';
+  if(ts===0) return p&&p.keyOk?'<span class="badge vfy ok">key accepted, models not checked</span>':'<span class="badge vfy unk">unverified</span>';
   if(v===0)  return '<span class="badge vfy bad">key rejected</span>';
 
   const hint=(ORCH && !ORCH.running) ? 'verify from Orchestrator mode' : 'Couldn\'t verify - retry';
@@ -3970,12 +3970,32 @@ function connB(t,c){return '<span class="badge '+(c||'ext')+'">'+connEsc(t)+'</s
 function connCanCheck(c){return c.active!==false&&(!c.marksRead||(c.marks||[]).some(t=>t.noArgs));}
 function connAcct(a,c){
 
-const busy=!!a.checking,H=t=>'<div class=hint style="margin-left:12px">'+t+'</div>';
+const busy=!!a.checking;
 return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><span>'+connEsc(a.title||a.cred)+'</span>'+(a.handle?'<span class=hint>'+connEsc(a.handle)+'</span>':'')
 +connB(a.scope)+(a.default?connB('default'):'')+connB(busy?'checking':a.state,a.state==='answers'&&!busy?' ':'un')
 +(connCanCheck(c)?'<button type=button class=small data-c="'+connEsc(c.name)+'" data-a="'+connEsc(a.cred)+'" onclick="connCheck(this)"'+(busy?' disabled':'')+'>Check</button>':'')+'</div>'
-+(a.state==='tool error'?H((a.note?connEsc(a.note)+' ':'')+'Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.'):'')
-+(a.miss&&!busy?H(a.miss>1?'The provider answered HTTP '+a.miss+'.':'The last check got no whole answer in 30 s.'):'');
++(busy?'':connEnd(a).map(t=>'<div class=hint data-end="'+connEsc(a.cred)+'" style="margin-left:12px">'+connEsc(t)+'</div>').join(''));
+}
+
+function connEnd(a){
+const e=a.end|0,t=e>1000,s=t?e-1000:e,n=a.note||'',w=n?' Mistral said: "'+(n.length>120?n.slice(0,117)+'...':n)+'"':'';
+const re='Connectors, the connector, then Credentials.',
+fix=' in Mistral Studio: '+re+' Then press Check.',later='Try again later.';
+if(a.state==='answers'||!e&&a.state!=='tool error')return [];
+if(e===1)return ['No whole answer came within 30 s.',later];
+if(s===401||s===403)return [(t?'Mistral refused to list this connector\'s tools':'Mistral refused this account\'s sign-in')+' (HTTP '+s+').'+w,'Reconnect '+(t?'the connector':'this account')+fix];
+if(a.state==='tool error')return ['The tool answered with an error.'+w,'If it keeps happening, reconnect this account in Mistral Studio: '+re];
+if(s===404)return ['Mistral did not find this '+(t?'connector':'account')+' (HTTP 404).','Press Refresh above to read the list again.'];
+if(s===429)return ['Mistral asked '+connDev()+' to slow down (HTTP 429).','Try again in a minute.'];
+return [s>=500?'Mistral could not answer (HTTP '+s+').':'Mistral answered HTTP '+s+'.',later];
+}
+
+function connReach(as){
+const n=as.length,ok=as.filter(a=>a.state==='answers').length,bad=as.filter(a=>a.state==='tool error'||a.end&&a.end!==200).length,k='Found through your Mistral key above';
+if(bad)return k+', but '+bad+' of '+connN(n,'account')+' failed '+(bad===1?'its':'their')+' last check: see the list above. You can still set it up here.';
+if(ok===n)return 'Already reached through your Mistral key above.';
+if(!ok)return k+(n===1?'; its account is':'; its accounts are')+' not checked yet.';
+return 'Reached through your Mistral key above for '+ok+' of '+connN(n,'account')+'; the rest are not checked yet.';
 }
 function connTools(c){
 if(!c.marksRead)return '';
@@ -4014,7 +4034,7 @@ connShareBox(x,keyed,d);
 $('connRefresh').disabled=!keyed.mistral||ck;
 
 const ttl=c=>c.title||c.name,lc=v=>v.toLowerCase(),seen={},off=[],R=window._connReached={},on=cs.filter(c=>c.accounts.length);
-let nA=0,nC=0;on.forEach(c=>{seen[lc(ttl(c))]=1;if(c.active!==false){R[lc(c.name)]=1;nC++;nA+=c.accounts.length;}});
+let nA=0,nC=0;on.forEach(c=>{seen[lc(ttl(c))]=1;if(c.active!==false){R[lc(c.name)]=c;nC++;nA+=c.accounts.length;}});
 cs.forEach(c=>{const t=ttl(c),l=lc(t);if(!c.accounts.length&&!seen[l]){seen[l]=1;off.push(connEsc(t));}});
 el.innerHTML=on.map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap"><b>'+connEsc(ttl(c))+'</b>'+connB('mistral')+'<span class=hint>'
 +(c.active===false?'Mistral lists it as inactive':c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join('')+'</div>').join('')
@@ -4072,7 +4092,7 @@ const badges=provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+con
 const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
 let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
-const R=window._connReached||{};if(R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()])h+='<p class=hint style="margin:4px 0">Already reached through your Mistral key above.</p>';
+const R=window._connReached||{},f=R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
 h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://ristllin.github.io/Nimbus/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
 h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
 

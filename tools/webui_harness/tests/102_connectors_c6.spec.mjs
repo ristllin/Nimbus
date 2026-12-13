@@ -23,9 +23,9 @@ function registry() {
     stopped: '', share: false, org: 'Made-up Org', workspace: 'Made-up Space', connectors: [
       conn('mail_made_up', 'Made-up Mail', [acct('mail_cred_1', 'home@example.test', { default: true, state: 'answers' })]),
       conn('cal_made_up', 'Made-up Calendar', [
-        acct('cal_cred_1', 'Home calendar', { default: true, miss: 1 }),
+        acct('cal_cred_1', 'Home calendar', { default: true, end: 1 }),
         acct('cal-work', 'Work calendar', { state: 'tool error', note: 'Made-up words: the sign-in has expired.' })]),
-      conn('code_host_made_up', 'Made-Up Code Host', [acct('code_cred', 'my-handle', { miss: 404 })]),
+      conn('code_host_made_up', 'Made-Up Code Host', [acct('code_cred', 'my-handle', { end: 404 })]),
       // Round 2: listed as inactive by the provider while it holds an account: never "reached", no Check.
       conn('drive_made_up', 'Made-up Drive', [acct('drive_cred', 'Shared drive')], { active: false }),
       conn('chat_made_up', 'made-up chat', []),
@@ -69,10 +69,10 @@ test('titles first, each offered title once, a reached card says so, an unfinish
   await expect(disc.locator('b', { hasText: 'Made-Up Code Host' })).toHaveCount(1);
   // One "made-up chat" (the first spelling), no code host (one with an account shows it), the raw name when no title.
   await expect(disc).toContainText('Also offered, no account connected: made-up chat, raw_name_only.');
-  await expect(disc).toContainText('The last check got no whole answer in 30 s.');
-  await expect(disc.locator('.hint', { hasText: 'The last check got no whole answer' })).toHaveCount(1);
+  await expect(disc).toContainText('No whole answer came within 30 s.');   // lane E2-Z79's wording
+  await expect(disc.locator('.hint', { hasText: 'No whole answer came' })).toHaveCount(1);
   // Round 2: an HTTP error says its status; the inactive connector says so and offers no Check.
-  await expect(disc.locator('.hint', { hasText: 'The provider answered HTTP 404.' })).toHaveCount(1);
+  await expect(disc.locator('.hint', { hasText: 'Mistral did not find this account (HTTP 404).' })).toHaveCount(1);
   await expect(disc).toContainText('Mistral lists it as inactive');
   await expect(disc.locator('button[data-a="drive_cred"]')).toHaveCount(0);
   await expect(page.locator('#cc_drivex_ws ~ p.hint', { hasText: 'Already reached' })).toHaveCount(0);

@@ -97,7 +97,9 @@ test('accounts: answers, a tool error with what to do, Check, tools, and a conne
   await expect(disc.locator('.badge', { hasText: 'checking' })).toHaveCount(1);
   await expect(disc.locator('button[data-a="tasks_cred"]')).toBeDisabled();
   await expect(disc.locator('.badge', { hasText: 'tool error' })).toHaveCount(1);
-  await expect(disc).toContainText('Made-up provider words: the sign-in has expired. Reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.');
+  // Lane E2-Z79: what happened, then what to do, each on its own line.
+  await expect(disc.locator('[data-end="cal-work"]').nth(0)).toHaveText('The tool answered with an error. Mistral said: "Made-up provider words: the sign-in has expired."');
+  await expect(disc.locator('[data-end="cal-work"]').nth(1)).toHaveText('If it keeps happening, reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.');
   await expect(disc).toContainText('Read-only tools: list_boxes, find_threads. 1 more changes data and is not used by the device yet.');
   await expect(disc).toContainText('None of its read-only tools works without input, so its accounts cannot be checked here.');
   // A Check button for each account of a checkable connector (mail 1, calendar 2, tasks 1), none for the notes.
