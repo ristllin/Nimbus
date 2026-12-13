@@ -1369,12 +1369,12 @@ static void keyFactsOf(JsonObject o, const char* provider, const String& key) {
   // Lane E2-C2 section D: Mistral names its key's organization and workspace only on its own endpoint (read by
   // the discovery sweep, kept with the key's registry); the page shows them as text, bounded at 64 B each.
   std::string org, ws;
-  if (provider && std::strcmp(provider, "mistral") == 0 && agent::discovery::keyNames(org, ws)) {
+  bool ok = false;
+  if (provider && std::strcmp(provider, "mistral") == 0 && agent::discovery::keyNames(org, ws, ok)) {
     if (!org.empty()) o["keyOrg"] = org;
     if (!ws.empty()) o["keyWs"] = ws;
   }
-  // Lane E2-Z79: the sweep's accepted answer: "key accepted, models not checked" until a Verify result.
-  if (provider && std::strcmp(provider, "mistral") == 0 && agent::discovery::keyAccepted()) o["keyOk"] = true;
+  if (ok) o["keyOk"] = true;   // lane E2-Z79: "key accepted, models not checked" until a Verify result
 #endif
 }
 

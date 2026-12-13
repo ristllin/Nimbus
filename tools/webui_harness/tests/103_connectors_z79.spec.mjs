@@ -32,7 +32,7 @@ const ENDS = [
   ['a_t401', { end: 1401 },
    'Mistral refused to list this connector\'s tools (HTTP 401).',
    'Reconnect the connector in Mistral Studio: Connectors, the connector, then Credentials. Then press Check.'],
-  ['a_404', { end: 404 }, 'Mistral did not find this account (HTTP 404).', 'Press Refresh above to read the list again.'],
+  ['a_404', { end: 404 }, 'Mistral did not find this account (HTTP 404).', 'Press Refresh above, then Check again.'],
   ['a_429', { end: 429 }, 'Mistral asked the device to slow down (HTTP 429).', 'Try again in a minute.'],
   ['a_503', { end: 503 }, 'Mistral could not answer (HTTP 503).', 'Try again later.'],
   ['a_time', { end: 1 }, 'No whole answer came within 30 s.', 'Try again later.'],
@@ -99,7 +99,7 @@ test('a card says "Already reached" only when every account answered its last ch
   const line = (id) => page.locator(`#cc_${id}_ws ~ p.hint`).first();
   await expect(line('okx')).toHaveText('Already reached through your Mistral key above.');
   await expect(line('failx')).toHaveText(
-    'Found through your Mistral key above, but 1 of 1 account failed its last check: see the list above. You can still set it up here.');
+    'Found through your Mistral key above, but 1 of 1 account failed the last check (see above).');
   await expect(line('newx')).toHaveText('Found through your Mistral key above; its account is not checked yet.');
   await expect(line('mixedx')).toHaveText(
     'Reached through your Mistral key above for 1 of 2 accounts; the rest are not checked yet.');

@@ -3830,31 +3830,29 @@ return '<div class=row style="gap:6px;flex-wrap:wrap;margin:2px 0 2px 12px"><spa
 }
 )====="
 // Lane E2-Z79: how an account's last check ended, as two plain parts: what happened (the provider's words marked as
-// theirs, cut at 120 characters), then what the owner can do. Decided by the stored end (a status) only: 200 a
+// theirs, as the device keeps them: at most 128 bytes, kRegMaxNote), then what the owner can do. Decided by the stored end (a status) only: 200 a
 // verdict by the tool's mark, 1 no whole answer, 1000 + a status the connector's tools read, else the call's status.
 R"=====(
 function connEnd(a){
-const e=a.end|0,t=e>1000,s=t?e-1000:e,n=a.note||'',w=n?' Mistral said: "'+(n.length>120?n.slice(0,117)+'...':n)+'"':'';
-const re='Connectors, the connector, then Credentials.',
-fix=' in Mistral Studio: '+re+' Then press Check.',later='Try again later.';
+const e=a.end|0,t=e>1000,s=e%1000,n=a.note||'',w=n?' Mistral said: "'+n+'"':'',H=' (HTTP '+s+').',
+r=' in Mistral Studio: Connectors, the connector, then Credentials.',L='Try again later.';
 if(a.state==='answers'||!e&&a.state!=='tool error')return [];
-if(e===1)return ['No whole answer came within 30 s.',later];
-if(s===401||s===403)return [(t?'Mistral refused to list this connector\'s tools':'Mistral refused this account\'s sign-in')+' (HTTP '+s+').'+w,'Reconnect '+(t?'the connector':'this account')+fix];
-if(a.state==='tool error')return ['The tool answered with an error.'+w,'If it keeps happening, reconnect this account in Mistral Studio: '+re];
-if(s===404)return ['Mistral did not find this '+(t?'connector':'account')+' (HTTP 404).','Press Refresh above to read the list again.'];
-if(s===429)return ['Mistral asked '+connDev()+' to slow down (HTTP 429).','Try again in a minute.'];
-return [s>=500?'Mistral could not answer (HTTP '+s+').':'Mistral answered HTTP '+s+'.',later];
+if(e===1)return ['No whole answer came within 30 s.',L];
+if(s===401||s===403)return ['Mistral refused '+(t?'to list this connector\'s tools':'this account\'s sign-in')+H+w,'Reconnect '+(t?'the connector':'this account')+r+' Then press Check.'];
+if(a.state==='tool error')return ['The tool answered with an error.'+w,'If it keeps happening, reconnect this account'+r];
+if(s===404)return ['Mistral did not find this '+(t?'connector':'account')+H,'Press Refresh above, then Check again.'];
+if(s===429)return ['Mistral asked '+connDev()+' to slow down'+H,'Try again in a minute.'];
+return [s>=500?'Mistral could not answer'+H:'Mistral answered HTTP '+s+'.',L];
 }
 )====="
 // Lane E2-Z79: what the key's found connector gives a card, true in every state of its accounts' last checks (each
 // account's state and end are stored with the registry: a restart and a new sweep keep them, a changed key drops them).
 R"=====(
 function connReach(as){
-const n=as.length,ok=as.filter(a=>a.state==='answers').length,bad=as.filter(a=>a.state==='tool error'||a.end&&a.end!==200).length,k='Found through your Mistral key above';
-if(bad)return k+', but '+bad+' of '+connN(n,'account')+' failed '+(bad===1?'its':'their')+' last check: see the list above. You can still set it up here.';
-if(ok===n)return 'Already reached through your Mistral key above.';
-if(!ok)return k+(n===1?'; its account is':'; its accounts are')+' not checked yet.';
-return 'Reached through your Mistral key above for '+ok+' of '+connN(n,'account')+'; the rest are not checked yet.';
+const n=as.length,ok=as.filter(a=>a.state==='answers').length,bad=as.filter(a=>a.state==='tool error'||a.end&&a.end!==200).length,K=' through your Mistral key above',N=' of '+connN(n,'account');
+if(bad)return 'Found'+K+', but '+bad+N+' failed the last check (see above).';
+if(ok===n)return 'Already reached'+K+'.';
+return ok?'Reached'+K+' for '+ok+N+'; the rest are not checked yet.':'Found'+K+(n===1?'; its account is':'; its accounts are')+' not checked yet.';
 }
 function connTools(c){
 if(!c.marksRead)return '';
