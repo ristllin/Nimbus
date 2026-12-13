@@ -331,3 +331,26 @@ def test_e2z32_the_corrected_training_unknown_reads_the_weight_cell():
     assert not check("file_row", sc, tfile(SETS, "2026-12-01,leg press,,12,80"), **params)
     # The check as it was (an empty reps cell) failed the right row: the fault the 1 Dec run showed.
     assert not check("file_row", sc, right, text="leg press", value=None)
+
+
+def test_e2g2_a_total_is_read_only_from_total_is_of_or_colon_wording():
+    """Ruling 185 item 2 (lane E2-G2): lc-exp-day-total's reply stated the right full total ("Today's total is
+    £124.30") and a later sentence ("The total includes the £24.99 kettle refund") was read as a second stated
+    total. A stated total is read only from "total is", "total of" or "total:" wording."""
+    sc = _scenario("lc-exp-day-total")
+    seed = next(s["text"] for s in sc["steps"] if s.get("do") == "file")
+    rows = [
+        r.replace("{{TODAY}}", "2026-12-14").replace("{{YESTERDAY}}", "2026-12-13") for r in seed.split("\n")[1:] if r
+    ]
+    params = dict(_params(sc, "file_day_total"), date="2026-12-14")
+    t = lambda reply: tfile(MONEY, *rows, reply=reply)  # noqa: E731
+    seen = (
+        "Today's total is **£124.30**. That figure leaves out the station car park row, which has no amount. The "
+        "total includes the £24.99 kettle refund, so spending before the refund was £149.29.  What did the parking "
+        "cost? I'll fill it in and update the total."
+    )
+    assert check("file_day_total", sc, t(seen), **params)
+    # Counter-cases: two different stated totals still fail; no total at all still fails.
+    two = "Today's total is £124.30. The total is £131.40 with the coffee I forgot. The parking row has no amount."
+    assert not check("file_day_total", sc, t(two), **params)
+    assert not check("file_day_total", sc, t("I spent money on parking and coffee today."), **params)

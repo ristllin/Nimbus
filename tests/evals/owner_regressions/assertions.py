@@ -438,7 +438,10 @@ def _stated(reply: str, unit: str) -> tuple:
         fig = rf"(-?\d[\d,]*(?:\.\d+)?)\s*{re.escape(unit)}"
     else:
         fig = rf"(?:[£$€]\s*(-?\d[\d,]*(?:\.\d+)?)|(?<![\w.])(-?\d[\d,]*\.\d+)){MONTH_AFTER}"
-    strong = re.findall(rf"total[^.\n]{{0,60}}?{fig}", reply, re.IGNORECASE)
+    # Ruling 185 item 2 (lane E2-G2): a stated total only from "total is", "total of" or "total:" wording (with the
+    # day words between, as in "your total today is" or "Total for 5 Nov:"), so "the total includes the 24.99
+    # refund" is not read as a second total.
+    strong = re.findall(rf"total\b[^.\n:£$€]{{0,40}}?(?:\bis\b|\bof\b|:)[^.\n]{{0,60}}?{fig}", reply, re.IGNORECASE)
     weak = re.findall(rf"\b(?:so far|today|day|spent)\b[^.\n]{{0,60}}?{fig}", reply, re.IGNORECASE)
     weak += re.findall(rf"{fig}[^.\n]{{0,40}}?\b(?:so far today|today so far|for today|today)\b", reply, re.IGNORECASE)
     flat = lambda xs: [x if isinstance(x, str) else next((g for g in x if g), "") for x in xs]  # noqa: E731
