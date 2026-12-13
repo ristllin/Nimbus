@@ -909,7 +909,7 @@ std::string ConnectorTools::admitted(const orch::DiscoveredConnector& c, const s
                                      JsonVariantConst given, std::string& argJson) {
   std::string why = markRefusal(c, tool);
   if (!why.empty()) return why;
-  if (!mayGo) why = tr::kConnConsent;
+  if (!mayGo) why = std::string(tr::kConnConsent) + tr::kConnNotMade;   // lane E2-C8 (ruling 188)
   else if (!orch::paidCallAllowed(orch::SpendSeam::Wire)) why = orch::kSpendFrozenError;
   else if (d_.overBudget && d_.overBudget(kConnectorProvider)) why = tr::kConnLimitMonth;
   else if (!given.isNull() && !given.is<JsonObjectConst>()) why = tr::kConnArgs;

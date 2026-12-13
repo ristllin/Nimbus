@@ -538,7 +538,7 @@ static void test_call_refusals_in_order() {
       giveMarks(f.reg);
       f.answer = http(200, callBody({"ok"}));
       const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})", TurnOf(head));
-      TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnConsent).c_str(), o.text.c_str());
+      TEST_ASSERT_EQUAL_STRING((notRun(tr::kConnConsent) + tr::kConnNotMade).c_str(), o.text.c_str());
       TEST_ASSERT_TRUE(f.asked.empty());
       f.reg.shareOtherHeads = true;
       const auto y = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})", TurnOf(head));
@@ -1160,11 +1160,11 @@ static void test_c6_a_call_says_how_many_entries_its_structured_content_holds() 
     giveMarks(f.reg);
     f.answer = http(200, k.first);
     const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})");
-    if (k.second.empty()) {
+    TEST_ASSERT_TRUE_MESSAGE(has(o.text, agent::kOutsideContentOpen) && has(o.text, "made-up"), o.text.c_str());
+    if (k.second.empty()) {   // ruling 188: the answer is delivered all the same, with no count line
       TEST_ASSERT_FALSE_MESSAGE(has(o.text, " entries in"), o.text.c_str());
-    } else {
-      TEST_ASSERT_TRUE_MESSAGE(o.text.rfind(k.second + " in", 0) == 0, o.text.substr(0, 80).c_str());
-      TEST_ASSERT_TRUE(has(o.text, agent::kOutsideContentOpen));
+    } else {   // the whole first line
+      TEST_ASSERT_EQUAL_STRING((k.second + " in its structured content.").c_str(), o.text.substr(0, o.text.find('\n')).c_str());
     }
   }
 }
@@ -1294,18 +1294,22 @@ static void test_z79_a_refused_key_clears_the_accepted_flag() {
   TEST_ASSERT_EQUAL(404, acct(n, 0).end);   // dropped with nothing to run: the stored end stays
 }
 
-// Lane E2-C8 item 2: the switch's refusal says the read was not made, why, that the owner has not been told yet, and
-// that a number known from earlier is not a fresh read (facts, no order); it is the line every refused path uses.
+// Lane E2-C8 item 2 as amended by ruling 188: kConnConsent keeps its old words (no state claim: a refusal is stored
+// and read again in later turns); a refused connector_call adds kConnNotMade, which speaks of this call only.
 static void test_c8_the_consent_line_says_the_read_was_not_made() {
-  const std::string line = tr::kConnConsent;
-  for (const char* part : {"(Assistant > Connectors), which is off", "this read was not made",
-                           "the owner has not been told that yet", "not a fresh read"})
-    TEST_ASSERT_TRUE_MESSAGE(has(line, part), part);
+  TEST_ASSERT_EQUAL_STRING("another provider's model would get it; needs the owner's switch (Assistant > Connectors)",
+                           tr::kConnConsent);
   Fake f;
   giveMarks(f.reg);
   const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})", TurnOf("openai"));
   TEST_ASSERT_TRUE(o.isError);
-  TEST_ASSERT_EQUAL_STRING((std::string(tr::kConnNot) + line).c_str(), o.text.c_str());
+  TEST_ASSERT_EQUAL_STRING(
+      "not run: another provider's model would get it; needs the owner's switch (Assistant > Connectors); the switch "
+      "was off at this call, so this read was not made; a number known from earlier in the conversation is not a "
+      "fresh read",
+      o.text.c_str());
+  TEST_ASSERT_FALSE(has(o.text, " is off"));   // no present-tense claim: the line is read again in later turns
+  TEST_ASSERT_FALSE(has(o.text, "told"));
   TEST_ASSERT_TRUE(f.asked.empty());
 }
 

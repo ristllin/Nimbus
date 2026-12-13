@@ -2443,6 +2443,11 @@ static void test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_
     const std::string held = searchFor("SECRET-MAIL-77"), none = searchFor("NOWHERE-QQ-55");
     TEST_ASSERT_EQUAL_STRING(none.c_str(), held.c_str());
     TEST_ASSERT_TRUE_MESSAGE(has(held, plain::texts::tool_results::kSrcConnHeld), held.c_str());
+    // Ruling 188: the held range's whole line, the old words and no claim that this search was not made.
+    TEST_ASSERT_TRUE_MESSAGE(has(held, "\n[connector answers in this range were not searched; another provider's model would "
+                                       "get it; needs the owner's switch (Assistant > Connectors)]"),
+                             held.c_str());
+    TEST_ASSERT_FALSE(has(held, "was not made"));
     share = true;
     TEST_ASSERT_TRUE(has(searchFor("SECRET-MAIL-77"), "<q> three"));
     share = false;
@@ -2477,10 +2482,23 @@ static void test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_
   TEST_ASSERT_FALSE_MESSAGE(has(v, "SECRET-MAIL-77 three"), "view shows nothing of the answer");
   TEST_ASSERT_TRUE_MESSAGE(has(q, std::string(plain::texts::tool_results::kSrcConnHeld)), "search says what it left out");
   TEST_ASSERT_FALSE(has(q, "SECRET-MAIL-77 three"));
-  // Lane E2-C8: both say the read was not made and that an earlier number is not a fresh read.
-  for (const std::string* body : {&v, &q}) {
-    TEST_ASSERT_TRUE_MESSAGE(has(*body, "this read was not made"), "the read was not made");
-    TEST_ASSERT_TRUE_MESSAGE(has(*body, "not a fresh read"), "an earlier number is not a fresh read");
+  // Lane E2-C8 (ruling 188): the view's refusal says this read was not made, in the past tense of this call.
+  TEST_ASSERT_TRUE_MESSAGE(has(v, "the switch was off at this call, so this read was not made; a number known from "
+                                  "earlier in the conversation is not a fresh read"), "the view's refusal");
+  {   // two turns: the switch turned on, the next request still carries the stored refusal, with no present claim
+    share = true;
+    dev.binding.reset();
+    dev.provider = "anthropic";
+    TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5").ok());
+    const size_t start = dev.model.requests().size();
+    dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Noted."); });
+    TEST_ASSERT_TRUE(dev.say("And now?").ok());
+    TEST_ASSERT_TRUE(dev.model.requests().size() > start);
+    const std::string next = dev.model.requests()[start].body;
+    TEST_ASSERT_TRUE_MESSAGE(has(next, "was off at this call, so this read was not made"), "the stored refusal rides on");
+    TEST_ASSERT_FALSE_MESSAGE(has(next, "which is off"), "no claim the switch is off now");
+    TEST_ASSERT_FALSE_MESSAGE(has(next, "has not been told"), "no claim about what the owner was told");
+    share = false;
   }
   share = true;   // the owner's switch on: both show it
   again("anthropic", "claude-haiku-5-5", v, q);

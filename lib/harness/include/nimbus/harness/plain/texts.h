@@ -624,11 +624,14 @@ inline constexpr char kConnUnread[] = "tools unread; connector_tools reads them"
 inline constexpr char kConnNoTool[] = "no such tool";
 inline constexpr char kConnNotHeld[] = "not a read-only tool the device holds for this connector; connector_tools lists them";
 inline constexpr char kConnFull[] = "the device's list of read-only tools is full, so it holds none of this connector's";
-// Lane E2-C8 (PC-0586): the switch's refusal, for connector_call, view of a stored answer and search's held range.
 inline constexpr char kConnConsent[] =
-    "another provider's model would get it; needs the owner's switch (Assistant > Connectors), which is off. So this "
-    "read was not made, and the owner has not been told that yet; a number known from earlier in the conversation is "
-    "not a fresh read";
+    "another provider's model would get it; needs the owner's switch (Assistant > Connectors)";
+// Lane E2-C8 (PC-0586, ruling 188): after kConnConsent on a refused connector_call and a refused view of a stored
+// answer only (never on search's held range, which returns results). A refusal is stored and read again in later
+// turns, so it speaks of this call alone, in the past tense.
+inline constexpr char kConnNotMade[] =
+    "; the switch was off at this call, so this read was not made; a number known from earlier in the conversation "
+    "is not a fresh read";
 inline constexpr char kConnArgs[] = "arguments: one JSON object under 4096 B";
 inline constexpr char kConnLimitMonth[] = "monthly limit reached";
 inline constexpr char kConnBusy[] = "connection busy";

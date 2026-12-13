@@ -664,7 +664,8 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
   tx::TextPage pg{offset, limit};
   if (st.ok()) {
     if (connectorHeld(it.cp, turn))   // E2-C2 (ruling 158 A1): a connector's answer this head may not get
-      return fail(std::string(texts::tool_results::kConnNot) + texts::tool_results::kConnConsent);
+      return fail(std::string(texts::tool_results::kConnNot) + texts::tool_results::kConnConsent +
+                  texts::tool_results::kConnNotMade);   // lane E2-C8 (ruling 188): this read was not made
     showClosedSummary(it, cleared, pg);
   }
   offset = pg.offset;

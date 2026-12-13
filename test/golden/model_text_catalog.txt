@@ -4,7 +4,7 @@
 # class core bytes=3082 ceiling=3104 entries=64 sha8=b6ccc8a8
 # class device_notes bytes=2293 ceiling=2336 entries=89 sha8=ee0bbc3a
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=11922 ceiling=12032 entries=741 sha8=7f38f17c
+# class tool_results bytes=11899 ceiling=12032 entries=742 sha8=c71ca580
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12580 ceiling=13312 entries=142 sha8=f397f6e8
@@ -790,7 +790,8 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	8665f89f	40	"tools
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	4748c458	12	"no such tool"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	94678f19	84	"not a read-only tool the device holds for this connector; connector_tools lists them"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	0e096289	82	"the device's list of read-only tools is full, so it holds none of this connector's"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f3f7fdd2	240	"another provider's model would get it; needs the owner's switch (Assistant > Connectors), which is off. So this read was not made, and the owner has not been told that yet; a number known from earlier in the conversation is not a fresh read"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	4c13ebb0	88	"another provider's model would get it; needs the owner's switch (Assistant > Connectors)"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	9f102bbc	129	"; the switch was off at this call, so this read was not made; a number known from earlier in the conversation is not a fresh read"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	772dc62e	39	"arguments: one JSON object under 4096 B"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	330d509a	21	"monthly limit reached"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e157ba67	15	"connection busy"
