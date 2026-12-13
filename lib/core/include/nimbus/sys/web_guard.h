@@ -44,6 +44,7 @@ inline constexpr uint32_t kWebFillerWaitMs = 20;
 inline constexpr uint32_t kWebFlashFactsMaxAgeMs = 60000;
 inline constexpr uint32_t kWebFlashFactsQuietMs = 10000;
 // Card-lock tries one request may chain (an accessor, then its filler's first chunk).
+// /api/files/list's archive page (lane E2-Z78) tries once per step for kWebFillerWaitMs; a busy step ends the page.
 inline constexpr uint32_t kWebLockTriesPerRequest = 2;
 // The longest a web request waits for the TLS work slot (a turn usually holds it).
 inline constexpr uint32_t kWebSlotWaitMs = 250;

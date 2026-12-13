@@ -5020,11 +5020,13 @@ function tgArcExport(){const chat=$('tgArcChat').value,day=$('tgArcDay').value;i
 function loadFiles(){
   const box=$('filesList'); if(!box)return;
   const proj=($('filesProj')&&$('filesProj').value.trim())||'';
-  filesOffset=0;
-  _filesPage(box,proj,0,false).then(d=>{
+  filesOffset=0;filesArc=null;
+  const c={s:++filesSeq,rows:0,t:Date.now(),busy:0};
+  _filesPage(box,proj,0,false,undefined,c).then(d=>{
+    if(!d||c.s!==filesSeq)return;
     cardBusyNote(box,false);
     if($('filesStat'))$('filesStat').textContent=d.present
-      ?((d.count||0)+' files · '+_fbytes(d.bytes)+' used'+(d.freeBytes!==undefined?(' · '+_fbytes(d.freeBytes)+' free'):''))
+      ?((d.count||0)+' stored files · '+_fbytes(d.bytes)+' used'+(d.freeBytes!==undefined?(' · '+_fbytes(d.freeBytes)+' free'):''))
       :'No SD card - insert a card to store files';
 
     if($('filesQuota')){const c=d.card||{},q=d.quota||{},_mb=n=>n>=1024?((n/1024).toFixed(1)+' GB'):(Math.round(n)+' MB');
@@ -5035,10 +5037,10 @@ function loadFiles(){
     const none=!box.querySelector('tbody tr');
     if(none&&!proj)box.innerHTML='<span class=hint>No files</span>';
     else if(none)box.innerHTML='<span class=hint>No files in '+_fesc(proj)+'</span>';
-  }).catch(e=>{if(!onCardBusy(e,'files',loadFiles,box))box.innerHTML='<span class=hint>Files unavailable</span>';});
+  }).catch(e=>{if(c.s===filesSeq&&!onCardBusy(e,'files',loadFiles,box))box.innerHTML='<span class=hint>Files unavailable</span>';});
 }
 
-let filesOffset=0,filesListCount=0,filesStoreMore=false,filesArc=null;
+let filesOffset=0,filesListCount=0,filesStoreMore=false,filesArc=null,filesSeq=0;
 function _fileRow(f){
 
   const v=_fviewable(f.name);
@@ -5058,9 +5060,10 @@ function _bindFileRows(box){
     const fd=new FormData();fd.append('project',a.dataset.rmp);fd.append('name',a.dataset.rmn);
     fetch('/api/files/rm',{method:'POST',body:fd}).then(r=>r.ok?loadFiles():Promise.reject(r.status)).catch(()=>toast('Couldn\'t delete - try again'));});});
 }
-function _filesPage(box,proj,offset,append,arc,got){
+function _filesPage(box,proj,offset,append,arc,c){
   const q=(arc!==undefined?'?arc='+encodeURIComponent(arc):'?limit=1000&offset='+offset)+(proj?('&project='+encodeURIComponent(proj)):'');
   return fetch('/api/files/list'+q).then(jok).then(d=>{
+    if(c.s!==filesSeq)return null;
     const all=d.files||[];
 
     const files=(append&&arc===undefined)?all.filter(f=>!f.readOnly):all;
@@ -5076,21 +5079,30 @@ function _filesPage(box,proj,offset,append,arc,got){
     }
     if(arc!==undefined||!offset)filesArc=d.archive||null;
     const a=filesArc||{};
-    const g={rows:((got&&got.rows)||0)+files.length,hops:((got&&got.hops)||0)+1};
-    if(a.state==='more'&&g.rows<50&&g.hops<40)return _filesPage(box,proj,0,true,a.cursor||'',g).then(()=>d);
-    _filesMore(box,proj);
+    c.rows+=files.length;
+
+    const busy=a.state==='busy'&&c.busy<3,fol=a.state==='more'&&c.rows<50&&Date.now()-c.t<5000;
+    if(busy||fol){c.busy=busy?c.busy+1:0;
+      return new Promise(r=>setTimeout(r,busy?500:0)).then(()=>_filesHop(box,proj,c,a.cursor||'')).then(()=>d);}
+    _filesMore(box,proj,c);
     return d;
   });
 }
-function _filesMore(box,proj){
+function _filesHop(box,proj,c,cur){
+  return _filesPage(box,proj,0,true,cur,c).catch(e=>{if(c.s!==filesSeq)return;
+    filesArc={state:e===CARD_BUSY?'busy':'retry',cursor:cur};_filesMore(box,proj,c);});
+}
+function _filesMore(box,proj,c){
   const tb=box.querySelector('tbody'),o=$('filesMoreRow'),a=filesArc||{},st=a.state;
   if(o)o.remove();
   const txt=filesStoreMore?'Show more ('+filesOffset+' of '+filesListCount+' shown)':st==='more'?'Show more':st==='busy'?'The card was busy. Show more'
-    :st==='error'?'Some files could not be read, so this list is not complete. Try again':'';
+    :st==='error'?'Some files could not be read, so this list is not complete. Try again':st==='retry'?'The list stopped here. Try again':'';
   if(!tb||!txt)return;
   tb.insertAdjacentHTML('beforeend','<tr id=filesMoreRow><td colspan=4><a href="#" id=filesMore>'+txt+'</a></td></tr>');
-  $('filesMore').onclick=e=>{e.preventDefault();
-    (filesStoreMore?_filesPage(box,proj,filesOffset,true):_filesPage(box,proj,0,true,a.cursor||'')).catch(()=>toast('Couldn\'t list more - try again'));};
+  $('filesMore').onclick=e=>{e.preventDefault();$('filesMoreRow').remove();
+    const n={s:c.s,rows:0,t:Date.now(),busy:0};
+    (filesStoreMore?_filesPage(box,proj,filesOffset,true,undefined,n):_filesHop(box,proj,n,a.cursor||''))
+      .catch(()=>{if(n.s!==filesSeq)return;toast('Couldn\'t list more - try again');_filesMore(box,proj,n);});};
 }
 $('filesRefresh')&&($('filesRefresh').onclick=loadFiles);
 $('filesProj')&&$('filesProj').addEventListener('keydown',e=>{if(e.key==='Enter')loadFiles();});

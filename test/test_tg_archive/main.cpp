@@ -1270,28 +1270,36 @@ static void test_reading_helpers() {
 
 // ---- lane E2-Z78: the media listing in bounded pages ---------------------------------
 // The whole files listing walked every chat's day folders in one call with the card lock held (6.6 to 7.1 s on
-// the classic's card for 21 folders, 0.02 s per entry in a 185-entry day). Now one call is a page: every folder
-// read is one bounded step, a pace between steps, a time budget per page and a cursor the next page starts from.
+// the classic's card for 21 folders, 0.02 s per entry in a 185-entry day). Now one call is a page: the root and
+// every chat's folder of days are read whole (names only, one step each), then the day folders in capped steps,
+// a pace between steps, a time budget checked between steps and a cursor the next page starts from.
 
 namespace e2z78 {
 
-uint32_t g_clk = 0;   // the fake card's clock: every entry read costs 30 ms, every step 2 ms
+// The fake card's clock: a step costs 2 ms, a name-only entry 1 ms, an entry read with its size 30 ms.
+uint32_t g_clk = 0;
+
+struct StepSeen {
+  std::string dir;
+  size_t max = 0, got = 0;
+  bool sizes = false;
+};
 
 struct SlowCard : Card {
-  size_t steps = 0, paces = 0, maxStepEntries = 0, busyAt = 0, failAt = 0;
-  uint32_t maxStepMs = 0, longestUnpaced = 0, sinceLastPace = 0;
+  size_t steps = 0, paces = 0, busyAt = 0, failAt = 0;
+  uint32_t longestUnpaced = 0, sinceLastPace = 0;
+  std::vector<StepSeen> seen;
   Step listSome(const std::string& dir, size_t skip, size_t max, uint32_t stepMs, bool sizes,
                 std::vector<Entry>& out) override {
     ++steps;
     if (busyAt && steps == busyAt) return Step::Busy;
     if (failAt && steps == failAt) return Step::Error;
     const Step st = Card::listSome(dir, skip, max, stepMs, sizes, out);
-    const uint32_t ms = 2 + 30 * (uint32_t)out.size();
+    const uint32_t ms = 2 + (sizes ? 30 : 1) * (uint32_t)out.size();
     g_clk += ms;
     sinceLastPace += ms;
     longestUnpaced = std::max(longestUnpaced, sinceLastPace);
-    maxStepEntries = std::max(maxStepEntries, out.size());
-    maxStepMs = std::max(maxStepMs, ms);
+    seen.push_back({dir, max, out.size(), sizes});
     return st;
   }
 };
@@ -1310,7 +1318,7 @@ MediaPageLimits limits(SlowCard& card) {
 }
 
 // chat "100": one day of 300 records and 300 media; chat "200": three days of 7 media; chat "300": a day of
-// records only. 321 media in all, 7 folders of days.
+// records only; chat "400": 280 day folders of one media each (a chat kept for most of a year). 601 media.
 void seed(Card& card) {
   const std::string big = dayDirPath("100", "2026-12-07");
   card.mkdirs(big);
@@ -1336,9 +1344,29 @@ void seed(Card& card) {
     std::snprintf(n, sizeof n, "/%d.json", 100 + i);
     card.files[q + n] = "{}";
   }
+  for (int m = 1; m <= 10; ++m)
+    for (int d = 1; d <= 28; ++d) {
+      char day[16];
+      std::snprintf(day, sizeof day, "2025-%02d-%02d", m, d);
+      card.mkdirs(dayDirPath("400", day));
+      card.files[dayDirPath("400", day) + "/1.png"] = "png";
+    }
 }
+constexpr size_t kSeeded = 601;
 
 std::string key(const MediaRef& m) { return m.chat + "/" + m.day + "/" + m.name; }
+
+// Every page to the end from `cursor`, counting each row.
+MediaPage walkOn(SlowCard& card, MediaPageLimits lim, std::string cursor, std::map<std::string, int>& seen) {
+  MediaPage pg;
+  for (int pages = 0; pages < 500; ++pages) {
+    pg = mediaPage(card, "", cursor, lim);
+    for (const MediaRef& m : pg.rows) ++seen[key(m)];
+    if (pg.end == MediaPage::End::Done) break;
+    cursor = pg.cursor;
+  }
+  return pg;
+}
 
 }  // namespace e2z78
 
@@ -1350,6 +1378,31 @@ static void test_e2z78_an_empty_store_is_one_done_page() {
   TEST_ASSERT_TRUE(pg.cursor.empty());
 }
 
+static void test_e2z78_the_first_row_is_of_the_newest_day_across_chats() {
+  using namespace e2z78;
+  SlowCard card;
+  seed(card);
+  for (const char* c : {"900", "050"}) {   // a newer day in two chats whose names sort after and before "100"
+    card.mkdirs(dayDirPath(c, "2026-12-09"));
+    card.files[dayDirPath(c, "2026-12-09") + "/7.jpg"] = "new";
+  }
+  card.mkdirs(dayDirPath("100", "undated"));
+  card.files[dayDirPath("100", "undated") + "/u.jpg"] = "old";
+  MediaPageLimits lim = limits(card);
+  lim.budgetMs = 0;
+  lim.rows = 10000;
+  const MediaPage pg = mediaPage(card, "", "", lim);
+  TEST_ASSERT_TRUE(pg.end == MediaPage::End::Done);
+  TEST_ASSERT_EQUAL_size_t(kSeeded + 3, pg.rows.size());
+  TEST_ASSERT_EQUAL_STRING("050/2026-12-09/7.jpg", key(pg.rows[0]).c_str());   // newest day, chats by name inside it
+  TEST_ASSERT_EQUAL_STRING("900/2026-12-09/7.jpg", key(pg.rows[1]).c_str());
+  TEST_ASSERT_EQUAL_STRING("2026-12-07", pg.rows[2].day.c_str());
+  TEST_ASSERT_EQUAL_STRING("undated", pg.rows.back().day.c_str());               // undated last
+  for (size_t i = 1; i < pg.rows.size(); ++i)   // never an older day before a newer one
+    TEST_ASSERT_TRUE(pg.rows[i].day == "undated" || pg.rows[i - 1].day == "undated" ? pg.rows[i].day == "undated"
+                                                                                       : pg.rows[i - 1].day >= pg.rows[i].day);
+}
+
 static void test_e2z78_the_whole_store_comes_in_bounded_pages_by_cursor() {
   using namespace e2z78;
   SlowCard card;
@@ -1357,17 +1410,33 @@ static void test_e2z78_the_whole_store_comes_in_bounded_pages_by_cursor() {
   const MediaPageLimits lim = limits(card);
   std::map<std::string, int> seen;
   std::string cursor;
-  size_t pages = 0, firstPageSteps = 0;
-  uint32_t longestPage = 0;
-  for (bool done = false; !done && pages < 200; ++pages) {
-    const size_t pacesBefore = card.paces, stepsBefore = card.steps;
+  size_t pages = 0;
+  uint32_t longestPage = 0, longestFolders = 0, longestDayStep = 0;
+  for (bool done = false; !done && pages < 500; ++pages) {
+    const size_t pacesBefore = card.paces, stepsBefore = card.steps, seenBefore = card.seen.size();
     const uint32_t t0 = g_clk;
     card.sinceLastPace = 0;   // a page's end hands the task back (the request answers)
     const MediaPage pg = mediaPage(card, "", cursor, lim);
-    longestPage = std::max(longestPage, g_clk - t0);
-    if (pages == 0) firstPageSteps = card.steps - stepsBefore;
     TEST_ASSERT_TRUE(pg.steps == card.steps - stepsBefore);
     TEST_ASSERT_TRUE(pg.steps == 0 || card.paces - pacesBefore == pg.steps - 1);   // a pace between every two steps
+    // The folder steps: the root and every chat's folder of days, each read whole, names only, on every page.
+    size_t folderSteps = 0;
+    uint32_t foldersMs = 0;
+    for (size_t k = seenBefore; k < card.seen.size(); ++k) {
+      const StepSeen& st = card.seen[k];
+      if (!st.sizes) {
+        ++folderSteps;
+        TEST_ASSERT_TRUE(st.max == SIZE_MAX);   // whole
+        TEST_ASSERT_TRUE(k - seenBefore < 5);   // before any day step
+        foldersMs += 2 + (uint32_t)st.got;
+        longestFolders = std::max(longestFolders, 2 + (uint32_t)st.got);
+      } else {
+        TEST_ASSERT_TRUE(st.max == lim.stepEntries && st.got <= lim.stepEntries);   // a day step: the entry cap
+        longestDayStep = std::max(longestDayStep, 2 + 30 * (uint32_t)st.got);
+      }
+    }
+    TEST_ASSERT_EQUAL_size_t(5, folderSteps);   // the root and the 4 chats, every page
+    longestPage = std::max(longestPage, g_clk - t0 - foldersMs);
     TEST_ASSERT_TRUE(pg.rows.size() <= lim.rows);
     for (const MediaRef& m : pg.rows) ++seen[key(m)];
     done = pg.end == MediaPage::End::Done;
@@ -1378,13 +1447,13 @@ static void test_e2z78_the_whole_store_comes_in_bounded_pages_by_cursor() {
     }
     cursor = pg.cursor;
   }
-  TEST_ASSERT_EQUAL_size_t(321, seen.size());   // every media file
+  TEST_ASSERT_EQUAL_size_t(kSeeded, seen.size());   // every media file
   for (const auto& kv : seen) TEST_ASSERT_EQUAL_INT_MESSAGE(1, kv.second, kv.first.c_str());   // once
   TEST_ASSERT_TRUE(pages > 6);
-  TEST_ASSERT_TRUE(firstPageSteps < 10);                   // the first page never walks the whole store
-  TEST_ASSERT_TRUE(card.maxStepEntries <= lim.stepEntries || card.maxStepEntries <= 4);   // folder of days: tiny
-  TEST_ASSERT_TRUE(longestPage <= lim.budgetMs + 2 + 30 * 16);   // the budget plus the step it was in
-  TEST_ASSERT_TRUE(card.longestUnpaced <= 2 + 30 * 16);         // no card stretch without a pace past one step
+  TEST_ASSERT_EQUAL_UINT32(2 + 280, longestFolders);                  // the 280-day chat's folder, read whole
+  TEST_ASSERT_TRUE(longestDayStep <= 2 + 30 * 16);
+  TEST_ASSERT_TRUE(longestPage <= lim.budgetMs + longestDayStep);     // past the folders: budget plus one step
+  TEST_ASSERT_TRUE(card.longestUnpaced <= std::max(longestFolders, longestDayStep));   // one step at most unpaced
 }
 
 static void test_e2z78_a_busy_or_failing_card_hands_back_its_cursor() {
@@ -1393,22 +1462,25 @@ static void test_e2z78_a_busy_or_failing_card_hands_back_its_cursor() {
   seed(card);
   MediaPageLimits lim = limits(card);
   lim.budgetMs = 0;
-  lim.rows = 1000;
-  card.busyAt = 5;
+  lim.rows = 10000;
+  card.busyAt = 8;   // a day step of the first page
   const MediaPage a = mediaPage(card, "", "", lim);
   TEST_ASSERT_TRUE(a.end == MediaPage::End::Busy);
   TEST_ASSERT_TRUE(validMediaCursor(a.cursor) && !a.cursor.empty());
   card.busyAt = 0;
-  card.failAt = card.steps + 3;
+  card.failAt = card.steps + 8;
   const MediaPage b = mediaPage(card, "", a.cursor, lim);
   TEST_ASSERT_TRUE(b.end == MediaPage::End::Error);   // said so, never a short list that looks whole
+  card.failAt = card.steps + 2;                       // a folder step: the page's own cursor comes back
+  const MediaPage b2 = mediaPage(card, "", b.cursor, lim);
+  TEST_ASSERT_TRUE(b2.end == MediaPage::End::Error && b2.cursor == b.cursor && b2.rows.empty());
   card.failAt = 0;
   const MediaPage c = mediaPage(card, "", b.cursor, lim);
   TEST_ASSERT_TRUE(c.end == MediaPage::End::Done);
   std::set<std::string> seen;
   for (const MediaPage* p : {&a, &b, &c})
     for (const MediaRef& m : p->rows) TEST_ASSERT_TRUE_MESSAGE(seen.insert(key(m)).second, key(m).c_str());
-  TEST_ASSERT_EQUAL_size_t(321, seen.size());
+  TEST_ASSERT_EQUAL_size_t(kSeeded, seen.size());
 }
 
 static void test_e2z78_a_store_that_changes_between_pages_is_walked_on() {
@@ -1421,23 +1493,52 @@ static void test_e2z78_a_store_that_changes_between_pages_is_walked_on() {
   MediaPage pg = mediaPage(card, "", "", lim);   // 50 rows into chat 100's big day
   for (const MediaRef& m : pg.rows) ++seen[key(m)];
   TEST_ASSERT_TRUE(pg.end == MediaPage::End::More);
-  // Between pages: a file lands in the day being read and in a day already passed, and a later day goes.
+  TEST_ASSERT_EQUAL_STRING("2026-12-07/100/", pg.cursor.substr(0, 15).c_str());
+  // Between pages: a file lands at the end of the day being read, a day already read gets a file, a later day goes,
+  // and a whole new day folder appears that sorts before the cursor (an earlier page's place: not walked again).
   card.files[dayDirPath("100", "2026-12-07") + "/9999.jpg"] = "new";
-  card.files[dayDirPath("100", "2026-12-07") + "/0001.jpg"] = "new";   // sorts before the cursor
   card.removeTree(dayDirPath("200", "2026-12-02"));
   card.files[dayDirPath("300", "2026-12-05") + "/77.png"] = "new";
-  size_t pages = 1;
-  while (pg.end != MediaPage::End::Done && pages++ < 200) {
-    pg = mediaPage(card, "", pg.cursor, lim);
-    for (const MediaRef& m : pg.rows) ++seen[key(m)];
-  }
+  card.mkdirs(dayDirPath("500", "2026-12-10"));
+  card.files[dayDirPath("500", "2026-12-10") + "/1.jpg"] = "new";
+  pg = walkOn(card, lim, pg.cursor, seen);
   TEST_ASSERT_TRUE(pg.end == MediaPage::End::Done);   // it ends
-  for (int i = 0; i < 300; ++i)   // every file that stayed is listed (an insert before the cursor repeats one)
-    TEST_ASSERT_TRUE(seen.count("100/2026-12-07/" + std::to_string(5000 + i) + ".jpg"));
+  for (int i = 0; i < 300; ++i)   // every file of the day being read that stayed is listed, once
+    TEST_ASSERT_EQUAL_INT(1, seen["100/2026-12-07/" + std::to_string(5000 + i) + ".jpg"]);
   TEST_ASSERT_TRUE(seen.count("100/2026-12-07/9999.jpg"));
   TEST_ASSERT_TRUE(seen.count("300/2026-12-05/77.png"));
+  TEST_ASSERT_FALSE(seen.count("500/2026-12-10/1.jpg"));   // before the cursor: the next listing shows it
   for (const auto& kv : seen) TEST_ASSERT_TRUE(kv.first.find("200/2026-12-02/") == std::string::npos);
-  TEST_ASSERT_EQUAL_size_t(7 + 7, [&] { size_t n = 0; for (const auto& kv : seen) n += kv.first.rfind("200/", 0) == 0; return n; }());
+}
+
+// The stated limit (ruling 171 item 4): an entry removed or renamed before the cursor in the day being read shifts
+// the positions by one, so in that walk one row that stayed is skipped (a removal) or one is shown twice (an
+// entry that lands before the cursor). Pinned exactly as it is.
+static void test_e2z78_an_entry_gone_or_added_before_the_cursor_shifts_one_row() {
+  using namespace e2z78;
+  for (const bool removal : {true, false}) {
+    SlowCard card;
+    seed(card);
+    const std::string day = dayDirPath("600", "2026-12-11");   // the newest day: read first
+    card.mkdirs(day);
+    for (const char* f : {"a.jpg", "b.jpg", "c.jpg", "d.jpg"}) card.files[day + "/" + f] = "x";
+    MediaPageLimits lim = limits(card);
+    lim.budgetMs = 0;
+    lim.rows = 1;
+    std::map<std::string, int> seen;
+    MediaPage pg = mediaPage(card, "", "", lim);   // one row: a.jpg, the cursor after it
+    for (const MediaRef& m : pg.rows) ++seen[key(m)];
+    TEST_ASSERT_EQUAL_STRING("2026-12-11/600/1", pg.cursor.c_str());
+    if (removal) card.files.erase(day + "/a.jpg");   // e.g. a finished download's rename
+    else card.files[day + "/0.jpg"] = "new";
+    lim.rows = 50;
+    walkOn(card, lim, pg.cursor, seen);
+    TEST_ASSERT_EQUAL_INT(removal ? 0 : 1, seen["600/2026-12-11/b.jpg"]);   // one that stayed: skipped
+    TEST_ASSERT_EQUAL_INT(removal ? 1 : 2, seen["600/2026-12-11/a.jpg"]);   // or shown twice
+    TEST_ASSERT_EQUAL_INT(1, seen["600/2026-12-11/c.jpg"]);
+    TEST_ASSERT_EQUAL_INT(1, seen["600/2026-12-11/d.jpg"]);
+    TEST_ASSERT_EQUAL_size_t(kSeeded + 4, seen.size());   // nothing else moves (0.jpg, before the cursor: next time)
+  }
 }
 
 static void test_e2z78_one_chat_and_the_cursor_forms() {
@@ -1446,21 +1547,31 @@ static void test_e2z78_one_chat_and_the_cursor_forms() {
   seed(card);
   MediaPageLimits lim = limits(card);
   lim.budgetMs = 0;
-  lim.rows = 1000;
-  const MediaPage pg = mediaPage(card, "200", "", lim);
+  lim.rows = 10;
+  std::vector<MediaRef> rows;
+  MediaPage pg;
+  std::string cursor;
+  do {   // the one-chat folder view pages with the same cursor
+    pg = mediaPage(card, "200", cursor, lim);
+    rows.insert(rows.end(), pg.rows.begin(), pg.rows.end());
+    cursor = pg.cursor;
+  } while (pg.end == MediaPage::End::More);
   TEST_ASSERT_TRUE(pg.end == MediaPage::End::Done);
-  TEST_ASSERT_EQUAL_size_t(21, pg.rows.size());
-  for (const MediaRef& m : pg.rows) TEST_ASSERT_EQUAL_STRING("200", m.chat.c_str());
-  TEST_ASSERT_EQUAL_STRING("2026-12-03", pg.rows[0].day.c_str());   // newest day first
+  TEST_ASSERT_EQUAL_size_t(21, rows.size());
+  for (const MediaRef& m : rows) TEST_ASSERT_EQUAL_STRING("200", m.chat.c_str());
+  TEST_ASSERT_EQUAL_STRING("2026-12-03", rows[0].day.c_str());   // newest day first
   TEST_ASSERT_TRUE(validMediaCursor(""));
-  TEST_ASSERT_TRUE(validMediaCursor("200"));
-  TEST_ASSERT_TRUE(validMediaCursor("200/2026-12-03/7"));
-  TEST_ASSERT_TRUE(validMediaCursor("restored/undated/0"));
+  TEST_ASSERT_TRUE(validMediaCursor("2026-12-03/200/7"));
+  TEST_ASSERT_TRUE(validMediaCursor("undated/restored/0"));
+  TEST_ASSERT_TRUE(validMediaCursor("2026-12-03/-1001234/0"));
+  TEST_ASSERT_FALSE(validMediaCursor("200"));
+  TEST_ASSERT_FALSE(validMediaCursor("200/2026-12-03/7"));   // the chat-first form is gone
   TEST_ASSERT_FALSE(validMediaCursor("../x"));
-  TEST_ASSERT_FALSE(validMediaCursor("200/2026-12-03/x"));
-  TEST_ASSERT_FALSE(validMediaCursor("200/bad/1"));
-  TEST_ASSERT_FALSE(validMediaCursor("200/2026-12-03"));
-  TEST_ASSERT_FALSE(validMediaCursor("200/2026-12-03/99999999999"));
+  TEST_ASSERT_FALSE(validMediaCursor("2026-12-03/200/x"));
+  TEST_ASSERT_FALSE(validMediaCursor("bad/200/1"));
+  TEST_ASSERT_FALSE(validMediaCursor("2026-12-03/200"));
+  TEST_ASSERT_FALSE(validMediaCursor("2026-12-03/200/99999999999"));
+  TEST_ASSERT_TRUE(mediaPage(card, "", "200/2026-12-03/7", lim).end == MediaPage::End::Error);
 }
 
 // ---- outbound send sites: every path to Telegram passes an archive hook ----------
@@ -2152,9 +2263,11 @@ int main(int, char**) {
   RUN_TEST(test_absent_card_never_crashes);
   RUN_TEST(test_reading_helpers);
   RUN_TEST(test_e2z78_an_empty_store_is_one_done_page);
+  RUN_TEST(test_e2z78_the_first_row_is_of_the_newest_day_across_chats);
   RUN_TEST(test_e2z78_the_whole_store_comes_in_bounded_pages_by_cursor);
   RUN_TEST(test_e2z78_a_busy_or_failing_card_hands_back_its_cursor);
   RUN_TEST(test_e2z78_a_store_that_changes_between_pages_is_walked_on);
+  RUN_TEST(test_e2z78_an_entry_gone_or_added_before_the_cursor_shifts_one_row);
   RUN_TEST(test_e2z78_one_chat_and_the_cursor_forms);
   RUN_TEST(test_every_outbound_send_site_passes_an_archive_hook);
   RUN_TEST(test_spontaneous_owner_notices_reach_the_unarmed_channel);

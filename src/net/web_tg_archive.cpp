@@ -31,9 +31,10 @@ namespace arc = nimbus::tgarc;
 constexpr const char* kFolderPrefix = "telegram-";
 constexpr size_t kRowsDefault = 50, kRowsMax = 200;
 constexpr size_t kFilesAll = 50, kFilesChat = 200;
-// Lane E2-Z78: one listing page reads at most 64 folder entries per card step and stops reading 40 ms into a step
-// (on the classic's card 16 entries read in 6 to 10 ms, sizes included; a step first passes the entries earlier
-// pages read, 0.37 ms each), and starts no step after 400 ms, so a page answers within about 0.7 s.
+// Lane E2-Z78: a listing page first reads the root and every chat's folder of days whole (names only, about
+// 0.37 ms an entry on the classic's card), then day folders in steps of at most 64 entries that stop reading 40 ms
+// into the step (16 entries with their sizes read in 6 to 10 ms; a step first passes the entries earlier pages read
+// in that day, 0.37 ms each). No step starts after 400 ms (checked between steps).
 constexpr size_t kMediaStepEntries = 64;
 constexpr uint32_t kMediaStepMs = 40, kMediaBudgetMs = 400;
 
@@ -494,8 +495,8 @@ bool tgArchiveAppendFiles(String& filesJson, const String& project, const String
   const std::string chat = folderChat(proj);
   if ((!proj.empty() && chat.empty()) || !agent::tgarchive::available() || filesJson.length() < 2) return true;
   // Lane E2-Z78: one bounded page, never the whole walk. Each folder read takes the card lock for that step only
-  // (tried, never waited for); the task yields a tick between steps; past kMediaBudgetMs the page ends where the
-  // walk is and hands its cursor to the next request, so the web task answers other pages in between.
+  // (a try of kWebFillerWaitMs, never a wait); the task yields a tick between steps; once kMediaBudgetMs has passed
+  // at a check between steps the page ends where the walk is and hands its cursor to the next request.
   arc::MediaPageLimits lim;
   lim.rows = proj.empty() ? kFilesAll : kFilesChat;
   lim.stepEntries = kMediaStepEntries;

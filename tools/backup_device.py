@@ -6,7 +6,8 @@ joints have unmounted cards before). This pulls everything user-valuable over
 the token-gated HTTP API into a dated folder:
 
   <dest>/<devName>/<YYYY-MM-DD_HHMM>/
-    files/<project>/<name>       every artifact-store file, byte-for-byte
+    files/<project>/<name>       every artifact-store file, byte-for-byte, and the saved
+                                 Telegram media the listing names (telegram-<chat>/<day>/<file>)
     vectors.json                 the full vector DB (content + metadata, paged)
     episodic.jsonl               the full episodic history (day-streams, paged)
     scratchpad.json              goal tiers
@@ -33,6 +34,7 @@ import datetime
 import json
 import pathlib
 import sys
+import time
 import urllib.parse
 import urllib.request
 
@@ -46,6 +48,33 @@ def get(base, tok, path, params=None, timeout=30):
     req = urllib.request.Request(url, headers={"X-Nimbus-Token": tok})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
+
+
+def list_all_files(base, tok, manifest, wait=time.sleep):
+    """Every file the listing names. The store pages by offset while "more"; then the Telegram archive's media,
+    one bounded page per cursor until its state is "done" (lane E2-Z78): a "busy" page is asked again after a
+    short wait (at most 10 times in a row), an "error" (the device could not read it all) is said in the manifest.
+    A device released before the paged listing sends no "archive" field: its archive rows ride the first page."""
+    page = json.loads(get(base, tok, "/api/files/list", {"limit": 1000, "offset": 0}))
+    files, arc = list(page.get("files", [])), page.get("archive")
+    while page.get("more") and page.get("nextOffset"):
+        page = json.loads(get(base, tok, "/api/files/list", {"limit": 1000, "offset": page["nextOffset"]}))
+        files.extend(f for f in page.get("files", []) if not f.get("readOnly"))
+    busy = 0
+    while arc and arc.get("state") in ("more", "busy"):
+        busy = busy + 1 if arc["state"] == "busy" else 0
+        if busy > 10:
+            break
+        if busy:
+            wait(1)
+        page = json.loads(get(base, tok, "/api/files/list", {"arc": arc.get("cursor", "")}))
+        files.extend(page.get("files", []))
+        arc = page.get("archive") or {"state": "done"}
+    if arc and arc.get("state") != "done":
+        manifest["errors"].append(
+            f"saved Telegram media not listed to the end: {arc.get('state')} at {arc.get('cursor')}"
+        )
+    return files
 
 
 def export_episodic(base, tok, root, manifest):
@@ -111,8 +140,7 @@ def main():
     (root / "state.json").write_bytes(json.dumps(state, indent=1).encode())
 
     # ---- artifact store: every file, byte-for-byte -------------------------
-    listing = json.loads(get(base, tok, "/api/files/list"))
-    files = listing.get("files", [])
+    files = list_all_files(base, tok, manifest)
     fdir = root / "files"
     for f in files:
         proj, name, size = f["project"], f["name"], f.get("bytes", 0)

@@ -505,12 +505,16 @@ struct MediaRef {
   uint64_t    bytes = 0;
 };
 bool isMediaName(const std::string& name);
-// One bounded page of the media files (lane E2-Z78): chats in name order, each chat's days newest first, each
-// day in its folder's own order, from `cursor` ("" = the start; "<chat>" or "<chat>/<day>/<entries read>").
-// Every folder read is one Fs::listSome step; `pace` runs between two steps (the device yields there with the
-// card lock free). The page ends at `rows` rows, or once the walk has moved and `budgetMs` of `nowMs` passed,
-// with the cursor where the next page starts. A store that changes between pages is walked on from the cursor:
-// an added file can show twice or not at all, never an endless walk.
+// One bounded page of the media files (lane E2-Z78): newest day first across chats ("undated" last), chats in
+// name order inside one day, each day in its folder's own order (a forward read cannot give newest first), from
+// `cursor` ("" = the start, else "<day>/<chat>/<entries read>"). Every page first reads the root and every chat's
+// folder of days, each whole as one Fs::listSome step (names only: the cost grows with the days kept), then the
+// day folders in steps of at most `stepEntries` entries; a day step first passes the entries earlier pages read in
+// that day. `pace` runs between two steps (the device yields there with the card lock free). The page ends at
+// `rows` rows, or when `budgetMs` of `nowMs` has passed at a check between steps once the walk has moved, with the
+// cursor where the next page starts. A store that changes between pages is walked on from the cursor and the walk
+// always ends; a (day, chat) pair that is gone is walked past. Limit: an entry removed or renamed before the
+// cursor in the day being read shifts the positions by one, so one row is skipped or shown twice in that walk.
 struct MediaPageLimits {
   size_t   rows = 50;
   size_t   stepEntries = 16;

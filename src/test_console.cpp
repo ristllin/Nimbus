@@ -30,7 +30,7 @@
 #include "nimbus_board_flip.h"    // per-board display-flip base (CUM-189)
 #include "version.h"
 #include <mbedtls/base64.h>
-#include "agent/tg_archive.h"         // TGARCDROP: the L19 leg's synthetic archive chat
+#include "agent/tg_archive.h"         // TGARCDROP: drops the L19 leg's synthetic archive chat
 #include "nimbus/tg_archive.h"
 #include "agent/memory_subsystem.h"    // STATUS - storage tier + vector stats
 #include "sys/agent_log.h"           // alogf - MEDIATEST result to /api/log
@@ -593,21 +593,18 @@ void nvsFill(int entries) {
 // that is wired, parse the page here (the host-tested parser) and run text and
 // command updates through the public inject queue, reporting the per-type shape
 // so the leg is never a silent pass.
-// TGARCDROP <chat>: that chat's Telegram archive folder removed (lane E2-Z78: the L19 leg seeds a synthetic chat
-// with one big day and drops it after). The archive keeps everything otherwise; this verb is in test images only.
+// TGARCDROP <chat>: that chat's Telegram archive folder removed (lane E2-Z78: the L19 whole-listing leg seeds a
+// synthetic chat with one big day and drops it with this verb after, failed or not). removeTree takes the card lock
+// per file, so the card stays free between removals; the loop leaves the watchdog for the drop and is put back on
+// every path. Test images only; the archive keeps everything otherwise.
 void tgArcDrop(String chat) {
   chat.trim();
   const std::string c(chat.c_str());
   if (!nimbus::tgarc::isTelegramChat(c)) { reply("TGARCDROP ERR bad chat"); return; }
   esp_task_wdt_delete(nullptr);   // one remove per file: seconds for a big day (as CARDTIME)
-  bool ok = false, held = false;
-  {
-    agent::memory::LoopLock g(2000);
-    held = (bool)g;
-    if (held) ok = agent::tgarchive::cardFs().removeTree(nimbus::tgarc::chatDirPath(c));
-  }
+  const bool ok = agent::tgarchive::cardFs().removeTree(nimbus::tgarc::chatDirPath(c));
   esp_task_wdt_add(nullptr);
-  reply(String("TGARCDROP ") + c.c_str() + (held ? (ok ? " removed" : " failed") : " busy"));
+  reply(String("TGARCDROP ") + c.c_str() + (ok ? " removed" : " failed"));
 }
 
 void tgInject(const String& json) {

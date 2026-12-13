@@ -744,10 +744,19 @@ store rows themselves - the Files panel's "Show more" fetches `nextOffset` while
 never inflate those counters). The archive rows come one bounded page at a time: the
 first store page carries the first page of them and `archive: {state, cursor}`
 (`done`, `more`, `busy` or `error`), and `GET /api/files/list?arc=<cursor>` returns the
-next page of archive rows alone. Each page reads the card in short steps, frees the card
-between them and stops after about 0.4 s, so one listing never holds the card or the web
-server for the whole walk; the panel follows the cursor and says when the list is not
-complete. `files.search` scans at most the newest 512
+next page of archive rows alone (the cursor is `<day>/<chat>/<entries read>`). The order
+is the newest day first across chats ("undated" last), chats in name order inside one day,
+and each day in its card folder's own order (roughly oldest first: a forward read cannot
+give newest first). A page holds at most 50 rows across chats (200 for one chat's folder).
+Each page first reads the archive root and every chat's folder of days whole (names only,
+about 0.37 ms an entry on the classic's card, so the cost grows with the days kept), then
+the day folders in steps of at most 64 entries, each step first passing the entries
+earlier pages read in that day (0.37 ms each). The card lock is taken per step and freed
+between steps, and no new step starts after about 0.4 s, so one listing never holds the
+card or the web server for the whole walk. A busy card ends the page with `busy`; the
+panel asks again by itself and says when the list is not complete. Limit: a file removed or
+renamed in the day being read, before the cursor, between two pages shifts the positions
+by one, so that walk skips one row or shows one twice. `files.search` scans at most the newest 512
 readable text documents per call and says when older ones were not scanned.
 
 When the byte quota is the blocker, the save path first **reclaims the oldest

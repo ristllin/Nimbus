@@ -202,11 +202,61 @@ def test_client_view_links_match_the_server_allowlist(rig):
 
 # ---- lane E2-Z78: the whole listing, page by page (row P2 of the hardware selection) ---------------------------
 # GET /api/files/list without a project once walked every chat's archive day folders in one request with the card
-# lock held: no byte for 6 to 60 s and every other page stalled (lane E2-Z67d changed this rig to read its own
-# project, so the defect went unseen here). This leg reads the WHOLE listing the way the Files page does: the store
-# pages by offset, the archive's pages by cursor, and /api/state is asked meanwhile.
-FIRST_BYTE_S = 1.5  # the cure answers within about 0.7 s on the classic; 1.5 s leaves room for Wi-Fi
+# lock held: no byte for 6 to 60 s, every other page stalled, and with a 600-entry day the board restarted by the
+# task watchdog (lane E2-Z67d changed this rig to read its own project, so the defect went unseen here). This leg
+# seeds its own synthetic chat with one big day through the restore tool's import route, reads the WHOLE listing
+# the way the Files page does (the store pages by offset, the archive's pages by cursor) with /api/state asked
+# meanwhile, and drops the chat with the test console's TGARCDROP afterwards, failed or not.
+# FIRST_BYTE_S: the brief's rule is 1 s; the leg allows 1.5 s for Wi-Fi jitter (lane notes give the measured
+# median and maximum against 1 s).
+FIRST_BYTE_S = 1.5
 STATE_S = 2.0
+SEED_CHAT, SEED_DAY = "990078781", "2026-12-13"
+SEED_FILES = int(__import__("os").environ.get("NIMBUS_L19_SEED_FILES", "300"))
+
+
+def _seed_names():
+    return [f"r{0xE2078100 + i:016x}.jpg" for i in range(SEED_FILES)]
+
+
+def _seed_archive(rig):
+    """SEED_FILES small synthetic files in one day of SEED_CHAT (the restore tool's route; a rerun skips them)."""
+    import time
+
+    for i, name in enumerate(_seed_names()):
+        body = bytes((i * 7 + k) & 0xFF for k in range(200))
+        for _ in range(30):
+            r = _S.post(
+                _u(rig, "/api/tg/archive/import"),
+                params={
+                    "chat": SEED_CHAT,
+                    "day": SEED_DAY,
+                    "name": name,
+                    "kind": "photo",
+                    "role": "in",
+                    "date": "1797120000",
+                },
+                data=body,
+                timeout=30,
+            )
+            if r.status_code == 200:
+                break
+            assert r.status_code in (429, 503), f"the import refused {name}: {r.status_code} {r.text[:120]}"
+            time.sleep(1)
+        else:
+            pytest.fail(f"the import stayed busy for {name}")
+
+
+@pytest.fixture
+def seeded_archive(rig, device):
+    """The synthetic chat, seeded for the leg and dropped after it whatever the leg's result."""
+    if getattr(device, "lan_only", False):
+        pytest.skip("TGARCDROP needs the console: the leg seeds only a chat it can drop")
+    try:
+        _seed_archive(rig)
+        yield {f"telegram-{SEED_CHAT}/{SEED_DAY}/{n}" for n in _seed_names()}
+    finally:
+        device.cmd(f"TGARCDROP {SEED_CHAT}", "TGARCDROP", timeout=240)
 
 
 def _timed_get(rig, path):
@@ -221,12 +271,12 @@ def _timed_get(rig, path):
 
 def _next_page(d):
     """The page's next ask after the listing page `d`, or None at the end (the store by offset, then the archive)."""
-    arc = d.get("archive") or {}
+    arc = d["archive"]
     if d.get("more"):
         return f"/api/files/list?limit=1000&offset={d['nextOffset']}"
     if arc.get("state") in ("more", "busy"):
         return "/api/files/list?arc=" + arc.get("cursor", "")
-    assert arc.get("state", "done") == "done", f"the archive could not be listed to its end: {arc}"
+    assert arc.get("state") == "done", f"the archive could not be listed to its end: {arc}"
     return None
 
 
@@ -249,14 +299,15 @@ def _walk_listing(rig):
     import time
 
     pages, seen, store_rows, path = [], {}, 0, "/api/files/list"
-    for _ in range(400):
+    for _ in range(600):
         r, first, body = _timed_get(rig, path)
         if r.status_code == 503:  # a turn's tool holds the card: asked again, as the page does
             time.sleep(1)
             continue
         assert r.status_code == 200, body[:200]
         d = json.loads(body)
-        pages.append((path, round(first, 2)))
+        assert "archive" in d, f"a listing answer without its archive state: {path}"
+        pages.append((path, round(first, 3)))
         for f in d.get("files") or []:
             k = f["project"] + "/" + f["name"]
             if f.get("readOnly"):
@@ -265,10 +316,11 @@ def _walk_listing(rig):
         path = _next_page(d)
         if path is None:
             return pages, seen, store_rows
-    pytest.fail("the listing never ended in 400 pages")
+    pytest.fail("the listing never ended in 600 pages")
 
 
-def test_the_whole_listing_answers_in_bounded_pages(rig):
+def test_the_whole_listing_answers_in_bounded_pages(rig, seeded_archive):
+    import statistics
     import threading
 
     stop, state_times = threading.Event(), []
@@ -279,12 +331,16 @@ def test_the_whole_listing_answers_in_bounded_pages(rig):
     finally:
         stop.set()
         th.join(25)
+    firsts = [p[1] for p in pages]
+    print(
+        f"L19 whole listing: {len(pages)} pages, {store_rows} store rows, {len(seen)} archive rows, first byte "
+        f"median {statistics.median(firsts):.2f} s max {max(firsts):.2f} s, /api/state max {max(state_times):.2f} s"
+    )
+    assert any("arc=" in p[0] for p in pages), "no archive cursor was followed"
     slow = [p for p in pages if p[1] > FIRST_BYTE_S]
     assert not slow, f"pages whose first byte took over {FIRST_BYTE_S} s: {slow[:5]} (of {len(pages)})"
     assert state_times and max(state_times) < STATE_S, f"/api/state during the listing: max {max(state_times):.2f} s"
-    dupes = [k for k, n in seen.items() if n > 1]
-    assert not dupes, f"archive rows listed twice: {dupes[:5]}"
-    print(
-        f"L19 whole listing: {len(pages)} pages, {store_rows} store rows, {len(seen)} archive rows, "
-        f"first byte max {max(p[1] for p in pages):.2f} s, /api/state max {max(state_times):.2f} s"
-    )
+    missing = sorted(seeded_archive - set(seen))
+    assert not missing, f"{len(missing)} seeded rows never listed, e.g. {missing[:3]}"
+    twice = [k for k in seeded_archive if seen.get(k, 0) > 1]
+    assert not twice, f"seeded rows listed twice: {twice[:5]}"

@@ -27,7 +27,7 @@
 #include "memory_subsystem.h"  // dataFs, Lock, haveSd, erasing, noteSdIoResult
 #include "nimbus/fault.h"      // FAULT sd_io: a card that fails writes
 #include "nimbus/tg_archive.h"
-#include "nimbus/sys/web_guard.h"  // kWebLockWaitMs: a listing step's try on the web task
+#include "nimbus/sys/web_guard.h"  // kWebFillerWaitMs: a listing step's try on the web task
 #include "store.h"             // owner chat for the one storage notice; the boot token
 #include "telegram.h"          // send() for that notice, isAllowed() for the trust check
 
@@ -189,12 +189,13 @@ class CardFs : public arc::Fs {
     d.close();
     return out;
   }
-  // Lane E2-Z78: one bounded step of a folder read for the paged media listing. POSIX readdir on the mounted path
-  // (no File and no open per entry, which cost 0.02 s an entry in a 185-entry day on the classic) and a stat for
-  // a media file's size only; the card lock for this step alone, tried from the web task, never waited for.
+  // Lane E2-Z78: one step of a folder read for the paged media listing. POSIX readdir on the mounted path (no File
+  // and no open per entry, which cost 0.02 s an entry in a 185-entry day on the classic) and a stat for a media
+  // file's size only. The card lock for this step alone: from the web task a try of kWebFillerWaitMs (LoopLock caps
+  // a watched task there), never a wait; busy ends the page and the page asks again.
   Step listSome(const std::string& dir, size_t skip, size_t max, uint32_t stepMs, bool sizes,
                 std::vector<arc::Entry>& out) override {
-    memory::LoopLock g(nimbus::sys::kWebLockWaitMs);
+    memory::LoopLock g(nimbus::sys::kWebFillerWaitMs);
     if (!g) return Step::Busy;
     const char* mp = fs_.mountpoint();
     char vp[kVp];
