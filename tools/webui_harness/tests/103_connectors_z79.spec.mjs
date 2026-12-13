@@ -45,6 +45,8 @@ const ENDS = [
    'If it keeps happening, reconnect this account in Mistral Studio: Connectors, the connector, then Credentials.'],
   // Closing round D: a whole 200 with no result in it.
   ['a_none', { end: 200 }, 'Mistral answered, but with no result in it.', 'Try again later.'],
+  // Ruling 179: the tools listing's whole 200 with no usable list.
+  ['a_t200', { end: 1200 }, 'Mistral answered this connector\'s tools listing, but with no result in it.', 'Try again later.'],
   // Closing round A: the head's own call answered after a Check that failed: answers, end 200, no lines.
   ['a_after', { state: 'answers', end: 200 }, null, null],
   ['a_429', { end: 429 }, 'Mistral asked the device to slow down (HTTP 429).', 'Try again in a minute.'],
@@ -63,6 +65,8 @@ function registry() {
       conn('new_made_up', 'Made-up Unchecked', [acct('n1', 'Fresh')]),
       conn('mixed_made_up', 'Made-up Mixed', [acct('m1', 'One', { state: 'answers', end: 200 }), acct('m2', 'Two')]),
       conn('empty_made_up', 'Made-up Empty Answer', [acct('e1', 'Only', { end: 200 })]),   // closing round D
+      conn('tlist_made_up', 'Made-up Empty Listing', [acct('l1', 'Only', { end: 1200 })]),   // ruling 179
+      conn('again_made_up', 'Made-up Checking Again', [acct('g1', 'Only', { state: 'tool error', end: 503, checking: true })]),
     ] };
 }
 
@@ -72,7 +76,8 @@ function payload() {
   return {
     configured: [], keyed: { mistral: true, anthropic: true },
     known: [...(CONNECTORS.known || []), card('okx', 'ok_made_up'), card('failx', 'fail_made_up'),
-            card('newx', 'new_made_up'), card('mixedx', 'mixed_made_up'), card('emptyx', 'empty_made_up')],
+            card('newx', 'new_made_up'), card('mixedx', 'mixed_made_up'), card('emptyx', 'empty_made_up'),
+            card('tlistx', 'tlist_made_up'), card('againx', 'again_made_up')],
     host: 'mistral', headNow: 'mistral', wsChecking: false, mistralTools: 0, mistralToolsAdvised: 2,
     discovered: { mistral: registry() } };
 }
@@ -118,6 +123,12 @@ test('a card says "Already reached" only when every account answered its last ch
   await expect(line('newx')).toHaveText('Found through your Mistral key above; its account is not checked yet.');
   await expect(line('emptyx')).toHaveText(   // a whole 200 with no result counts as failed, not as not checked
     'Found through your Mistral key above, but 1 of 1 account failed the last check (see above).');
+  await expect(line('tlistx')).toHaveText(   // ruling 179: the empty tools listing counts as failed
+    'Found through your Mistral key above, but 1 of 1 account failed the last check (see above).');
+  // A failed account being checked again: its row hides its lines, so the card does not point at them.
+  await expect(line('againx')).toHaveText(
+    'Found through your Mistral key above, but 1 of 1 account failed the last check; checking again.');
+  await expect(page.locator('[data-end="g1"]')).toHaveCount(0);
   await expect(line('mixedx')).toHaveText(
     'Reached through your Mistral key above for 1 of 2 accounts; the rest are not checked yet.');
   await page.locator('#conncards').scrollIntoViewIfNeeded();

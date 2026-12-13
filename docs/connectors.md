@@ -411,13 +411,16 @@ running. The device then calls one of that connector's read-only
 tools that needs no input and reads only whether it answered: "answers", or
 "tool error" with Mistral's own words (only the Check keeps those words; a
 tool error from the assistant's own call keeps only the state). Under the
-account the page then says, on two lines, what happened (Mistral's own words,
-or a refused sign-in, a missing account, a busy or failing Mistral, or no
-answer within 30 s) and what you can do (reconnect it in Mistral Studio:
-Connectors, the connector, Credentials; or try again later). The result stays
-with the account across a restart and a new search, until the next Check; a
-changed key starts over. A connector with no such tool has no Check button.
-Nothing is checked at a restart or by itself.
+account the page then says, on two lines, what happened (Mistral's own words;
+a refused sign-in; Mistral not finding the connector, its tool or the account;
+a busy or failing Mistral; an answer with no result in it; or no answer within
+30 s) and what you can do (reconnect the account in Mistral Studio:
+Connectors, the connector, Credentials; reconnect the connector there when
+Mistral refuses to list its tools; or try again later). The result stays with
+the account across a restart and a new search, until the next Check or the
+assistant's own call to that account; a changed key starts over. A connector
+with no such tool has no Check button. Nothing is checked at a restart or by
+itself.
 
 A card in the Connectors list below for a connector the key already reaches
 says so: "Already reached" only when every account answered its last check,
@@ -425,7 +428,8 @@ otherwise how many failed or are not checked yet.
 
 **The Models page.** Before the first Verify, a Mistral key the connector
 search got an answer with reads "key accepted, models not checked"; a Verify
-result replaces it, and a changed or removed key clears it.
+result replaces it. A changed or removed key clears it, and so does Mistral
+refusing the key on the connector list, the credentials or whoami.
 
 **Where answers go.** An answer is part of the conversation: stored with it on
 the card (or the device's own storage when there is no card), found by search,

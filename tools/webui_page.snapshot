@@ -3965,15 +3965,15 @@ if(a.state==='answers'||!e&&a.state!=='tool error')return [];
 if(e===1)return ['No whole answer came within 30 s.',L];
 if(s===401||s===403)return ['Mistral refused '+(t?'to list this connector\'s tools':'this account\'s sign-in')+H+w,'Reconnect '+(t?'the connector':'this account')+r+' Then press Check.'];
 if(a.state==='tool error')return [(e===200?'The tool answered with an error.':'The last check failed.')+w,'If it keeps happening, reconnect this account'+r];
-if(e===200)return ['Mistral answered, but with no result in it.',L];
+if(s===200)return ['Mistral answered'+(t?' this connector\'s tools listing':'')+', but with no result in it.',L];
 if(s===404)return ['Mistral did not find this connector'+(t?'':', its tool or this account')+H,'Press Refresh above, then Check again.'];
 if(s===429)return ['Mistral asked '+connDev()+' to slow down'+H,'Try again in a minute.'];
 return [s>=500?'Mistral could not answer'+H:'Mistral answered HTTP '+s+'.',L];
 }
 
 function connReach(as){
-const n=as.length,ok=as.filter(a=>a.state==='answers').length,bad=as.filter(a=>a.state==='tool error'||a.end&&a.state!=='answers').length,K=' through your Mistral key above',N=' of '+connN(n,'account');
-if(bad)return 'Found'+K+', but '+bad+N+' failed the last check (see above).';
+const n=as.length,ok=as.filter(a=>a.state==='answers').length,F=as.filter(a=>a.state==='tool error'||a.end&&a.state!=='answers'),bad=F.length,K=' through your Mistral key above',N=' of '+connN(n,'account');
+if(bad)return 'Found'+K+', but '+bad+N+' failed the last check'+(F.some(a=>a.checking)?'; checking again.':' (see above).');
 if(ok===n)return 'Already reached'+K+'.';
 return ok?'Reached'+K+' for '+ok+N+'; the rest are not checked yet.':'Found'+K+(n===1?'; its account is':'; its accounts are')+' not checked yet.';
 }
