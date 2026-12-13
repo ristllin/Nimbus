@@ -70,45 +70,53 @@ def _listing_page(base, tok, params, wait, tries=10):
     raise ListingUnfinished(f"busy {tries} times at {params}")
 
 
-def _follow_archive(base, tok, arc, files, wait):
-    """The archive's pages from the state `arc` until "done": (why it stopped short or "", unread seen)."""
-    busy, unread = 0, bool(arc and arc.get("unread"))
+def _follow_archive(base, tok, arc, files, wait, seen):
+    """The archive's pages from the state `arc` until "done": why it stopped short, or "". `seen["unread"]` is set
+    as soon as a page says it passed an unreadable folder, so an exception after it still reaches the manifest."""
+    busy = 0
+    seen["unread"] = seen.get("unread") or bool(arc and arc.get("unread"))
     while arc and arc.get("state") in ("more", "busy"):
         busy = busy + 1 if arc["state"] == "busy" else 0
         if busy > 10:
-            return f"busy at {arc.get('cursor')}", unread
+            return f"busy at {arc.get('cursor')}"
         if busy:
             wait(1)
         page = _listing_page(base, tok, {"arc": arc.get("cursor", "")}, wait)
         files.extend(page.get("files", []))
         nxt = page.get("archive") or {"state": "done"}
+        seen["unread"] = seen["unread"] or bool(nxt.get("unread"))
         if nxt.get("state") == "more" and nxt.get("cursor") == arc.get("cursor"):
-            return f"the cursor did not move at {arc.get('cursor')}", unread
-        unread = unread or bool(nxt.get("unread"))
+            return f"the cursor did not move at {arc.get('cursor')}"
         arc = nxt
     if arc and arc.get("state") != "done":
-        return f"{arc.get('state')} at {arc.get('cursor')}", unread
-    return "", unread
+        return f"{arc.get('state')} at {arc.get('cursor')}"
+    return ""
 
 
 def list_all_files(base, tok, manifest, wait=time.sleep):
     """Every file the listing names. The store pages by offset while "more"; then the Telegram archive's media,
     one bounded page per cursor until its state is "done" (lane E2-Z78): a "busy" page is asked again after a
     short wait (at most 10 times in a row); an "error", a cursor that does not move, a listing that cannot be
-    finished and a page that passed an unreadable folder ("unread") are said in the manifest, and what was listed
-    is returned. A device released before the paged listing sends no "archive" field: its archive rows ride the
-    first page."""
-    files, why, unread = [], "", False
+    finished and a page that passed an unreadable folder ("unread") are said in the manifest, naming the phase, and
+    what was listed is returned. A device released before the paged listing sends no "archive" field: its archive
+    rows ride the first page."""
+    files, seen, arc = [], {}, None
     try:
         page = _listing_page(base, tok, {"limit": 1000, "offset": 0}, wait)
         files, arc = list(page.get("files", [])), page.get("archive")
         while page.get("more") and page.get("nextOffset"):
             page = _listing_page(base, tok, {"limit": 1000, "offset": page["nextOffset"]}, wait)
             files.extend(f for f in page.get("files", []) if not f.get("readOnly"))
-        why, unread = _follow_archive(base, tok, arc, files, wait)
     except Exception as e:  # noqa: BLE001 - the manifest says it; the backup goes on with what was listed
+        manifest["errors"].append(
+            f"artifact store not listed to the end: {type(e).__name__}: {e}; the saved Telegram media were not followed"
+        )
+        return files
+    try:
+        why = _follow_archive(base, tok, arc, files, wait, seen)
+    except Exception as e:  # noqa: BLE001
         why = f"{type(e).__name__}: {e}"
-    if unread:
+    if seen.get("unread"):
         manifest["errors"].append("saved Telegram media: the device passed a folder it could not read (unread)")
     if why:
         manifest["errors"].append(f"saved Telegram media not listed to the end: {why}")

@@ -1606,11 +1606,14 @@ static void test_e2z78_the_order_list_takes_no_heap_block_per_pair() {
 
 // Ruling 172 B: an unreadable chat folder or day is passed and said; only the root ends the page with an error.
 struct FailingCard : e2z78::SlowCard {
-  std::set<std::string> bad;
+  std::set<std::string> bad, partial;   // partial: one entry read, then the error
   Step listSome(const std::string& dir, size_t skip, size_t max, uint32_t stepMs, bool sizes,
                 std::vector<Entry>& out) override {
     if (bad.count(dir)) return Step::Error;
-    return SlowCard::listSome(dir, skip, max, stepMs, sizes, out);
+    const Step st = SlowCard::listSome(dir, skip, max, stepMs, sizes, out);
+    if (!partial.count(dir)) return st;
+    if (out.size() > 1) out.resize(1);
+    return Step::Error;
   }
 };
 
@@ -1618,7 +1621,8 @@ static void test_e2z78_an_unreadable_folder_is_passed_and_said() {
   using namespace e2z78;
   FailingCard card;
   seed(card);
-  card.bad = {chatDirPath("200"), dayDirPath("100", "2026-12-07")};
+  card.bad = {dayDirPath("100", "2026-12-07")};
+  card.partial = {chatDirPath("200")};   // fails after its first day: that day is walked (ruling 173 item 2)
   MediaPageLimits lim = limits(card);
   lim.budgetMs = 0;
   std::map<std::string, int> seen;
@@ -1635,7 +1639,9 @@ static void test_e2z78_an_unreadable_folder_is_passed_and_said() {
   }
   TEST_ASSERT_TRUE(pg.end == MediaPage::End::Done);   // the walk ends
   TEST_ASSERT_TRUE(unread);                           // and says what it passed
-  TEST_ASSERT_EQUAL_size_t(280, seen.size());         // the rest: chat 400's days (100's day and 200 unread)
+  TEST_ASSERT_EQUAL_size_t(280 + 7, seen.size());     // chat 400's days and 200's first day (100's day unread)
+  TEST_ASSERT_EQUAL_INT(1, seen["200/2026-12-01/o1.ogg"]);
+  TEST_ASSERT_FALSE(seen.count("200/2026-12-02/o1.ogg"));
   card.bad = {kRoot};                                 // only the root ends a page with an error
   const MediaPage r = mediaPage(card, "", "2026-12-03/200/0", lim);
   TEST_ASSERT_TRUE(r.end == MediaPage::End::Error && r.cursor == "2026-12-03/200/0");

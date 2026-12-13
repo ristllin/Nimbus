@@ -514,7 +514,8 @@ bool isMediaName(const std::string& name);
 // `rows` rows, or when `budgetMs` of `nowMs` has passed at a check between steps once the walk has moved, with the
 // cursor where the next page starts; the row cap ends a page at the next media row, so "more" means one is there.
 // The all-chats walk leaves out the "restored" folder (the route does not show it). Busy hands back the cursor; an
-// unreadable root ends the page with an error; an unreadable chat folder or day is passed and said (`unread`).
+// unreadable root ends the page with an error; an unreadable day is passed and said (`unread`), and so is a chat
+// folder whose read fails (the days read before the failure are walked).
 // A store that changes between pages is walked on from the cursor and the walk always ends; a (day, chat) pair
 // that is gone is walked past. Limit: an entry removed or renamed before the cursor in the day being read shifts
 // the positions by one, so one row is skipped or shown twice in that walk.

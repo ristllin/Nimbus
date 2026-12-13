@@ -750,7 +750,9 @@ any other malformed cursor answers 400. The order is the newest day first across
 ("undated" last), chats in name order inside one day, and each day in its card folder's
 own order (roughly oldest first: a forward read cannot give newest first); the restored
 folder is not listed here. A page holds at most 50 rows across chats (200 for one chat's
-folder), and `more` means a further row is there. Each page always reads the archive root
+folder). After a page the row cap ended, `more` means a further row is there; a page the
+time budget ended says `more` while the walk is unfinished, so the next page can be `done`
+with no rows. Each page always reads the archive root
 and every chat's folder of days whole (names only, about 0.37 ms an entry on the classic's
 card, so the cost grows with the days kept) and at least one day step, whatever the time;
 day steps hold at most 64 entries, each first passing the entries earlier pages read in that
@@ -760,7 +762,7 @@ between steps, so one listing never holds the card or the web server for the who
 busy card ends the page with `busy` and the same cursor; an unreadable root ends it with
 `error`. The Files panel follows the cursor to 50 rows or for 5 s after the first ask, then
 offers "Show more"; it asks a busy page again 0.5 s later, at most three times in a row
-and within those 5 s; a failed page keeps the rows already shown and offers the same
+(a re-ask decided inside those 5 s may be sent up to 0.5 s after them); a failed page keeps the rows already shown and offers the same
 cursor; and it says when the list is not complete. Limit: a file removed or renamed in the
 day being read, before the cursor, between two pages shifts the positions by one, so that
 walk skips one row or shows one twice. `files.search` scans at most the newest 512

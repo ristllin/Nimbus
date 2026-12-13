@@ -238,16 +238,34 @@ def _import_one(rig, i, name):
 
 
 def _queue_empty(rig, wait_s=40.0):
-    """Waits (bounded) until the archive's queue is empty, so the drop meets no write in flight."""
+    """Waits (bounded) until the archive's queue is empty, so the drop meets no write in flight. Only a 200 answer
+    with stats counts; a busy answer is waited out to the deadline."""
     import time
 
     end = time.time() + wait_s
     while time.time() < end:
-        st = _S.get(_u(rig, "/api/tg/archive"), timeout=15).json().get("stats") or {}
-        if not st.get("queued"):
+        r = _S.get(_u(rig, "/api/tg/archive"), timeout=15)
+        st = r.json().get("stats") if r.status_code == 200 else None
+        if st is not None and not st.get("queued"):
             return True
         time.sleep(2)
     return False
+
+
+def _absent(rig, wait_s=60.0):
+    """True when the synthetic chat holds nothing: a 200 answer whose archive part (if any) was listed to "done".
+    None when no such answer came in time."""
+    import time
+
+    end = time.time() + wait_s
+    while time.time() < end:
+        r = _S.get(_u(rig, f"/api/files/list?project=telegram-{SEED_CHAT}"), timeout=30)
+        if r.status_code == 200:
+            d = r.json()
+            if (d.get("archive") or {"state": "done"}).get("state") == "done":
+                return not (d.get("files") or [])
+        time.sleep(2)
+    return None
 
 
 def _drop(device):
@@ -265,8 +283,10 @@ def seeded_archive(rig, device):
 
     if getattr(device, "lan_only", False):
         pytest.skip("TGARCDROP needs the console: the leg seeds only a chat it can drop")
-    there = _S.get(_u(rig, f"/api/files/list?project=telegram-{SEED_CHAT}"), timeout=30).json().get("files") or []
-    if there:
+    absent = _absent(rig)
+    if absent is None:
+        pytest.skip(f"could not read whether the synthetic chat {SEED_CHAT} is empty: not seeded, not dropped")
+    if not absent:
         pytest.skip(f"the synthetic chat {SEED_CHAT} already holds files: not this leg's to seed or drop")
     seeded = False
     try:
@@ -278,12 +298,13 @@ def seeded_archive(rig, device):
         yield {f"telegram-{SEED_CHAT}/{SEED_DAY}/{n}" for n in _seed_names()}
     finally:
         if seeded:
-            _queue_empty(rig)
+            emptied = _queue_empty(rig)
             said = _drop(device)
             if said == "failed":
-                _queue_empty(rig)
+                emptied = _queue_empty(rig) and emptied
                 said = _drop(device)
             assert said == "removed", f"the synthetic chat {SEED_CHAT} was not dropped: {said}"
+            assert emptied, "the archive's queue never emptied before the drop"
 
 
 def _timed_get(rig, path):
@@ -352,7 +373,11 @@ def test_the_whole_listing_answers_in_bounded_pages(rig, seeded_archive):
     import statistics
     import threading
 
-    bad = _S.get(_u(rig, "/api/files/list?arc=not-a-cursor"), timeout=30)
+    for _ in range(5):  # a busy card answers 503 before the cursor is read: asked again
+        bad = _S.get(_u(rig, "/api/files/list?arc=not-a-cursor"), timeout=30)
+        if bad.status_code != 503:
+            break
+        __import__("time").sleep(1)
     assert bad.status_code == 400, f"a malformed archive cursor: {bad.status_code} {bad.text[:120]}"
     stop, state_times = threading.Event(), []
     th = threading.Thread(target=_state_probe, args=(rig, stop, state_times), daemon=True)

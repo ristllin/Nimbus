@@ -1170,8 +1170,8 @@ class MediaWalk {
     return true;
   }
   // A folder of chats or of one chat's days, read whole as one step (names only). False when the page ended on it:
-  // busy (the page's own cursor is handed back) or an unreadable root (error). An unreadable chat folder is left
-  // out of this page's walk and said (unread).
+  // busy (the page's own cursor is handed back) or an unreadable root (error). A chat folder whose read fails is
+  // said (unread) and the days read before the failure are walked; none read, the chat is left out of this page.
   bool folders(const std::string& dir, bool chats, const std::string& cursor, std::vector<std::string>& names) {
     std::vector<Entry> es;
     const Fs::Step st = step(dir, 0, SIZE_MAX, 0, false, es);

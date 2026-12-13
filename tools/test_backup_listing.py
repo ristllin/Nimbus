@@ -22,12 +22,16 @@ def _serve(pages, monkeypatch):
     def fake_get(base, tok, path, params=None, timeout=30):
         key = json.dumps(params, sort_keys=True)
         asked.append(key)
+        if len(asked) > 50:  # a missing bound fails at once instead of hanging
+            raise AssertionError(f"asked {len(asked)} times")
         answer = pages[key]
         one = (
             answer.pop(0)
             if isinstance(answer, list) and len(answer) > 1
             else (answer[0] if isinstance(answer, list) else answer)
         )
+        if one == "raise":
+            raise OSError("connection reset")
         if one == 503:
             hdrs = email.message.Message()
             hdrs["Retry-After"] = "2"
@@ -127,3 +131,27 @@ def test_a_cursor_that_does_not_move_and_unread_are_said(monkeypatch):
     BACKUP.list_all_files("http://x", "t", manifest, wait=lambda s: None)
     assert any("unread" in e for e in manifest["errors"])
     assert any("did not move" in e for e in manifest["errors"])
+
+
+def test_a_store_page_that_fails_is_said_and_names_the_store(monkeypatch):
+    _serve({_k(limit=1000, offset=0): "raise"}, monkeypatch)
+    manifest = {"errors": []}
+    assert BACKUP.list_all_files("http://x", "t", manifest, wait=lambda s: None) == []
+    assert len(manifest["errors"]) == 1
+    assert "artifact store" in manifest["errors"][0] and "Telegram media were not followed" in manifest["errors"][0]
+
+
+def test_unread_then_503s_on_the_archive_both_reach_the_manifest(monkeypatch):
+    pages = {
+        _k(limit=1000, offset=0): {
+            "more": False,
+            "files": [],
+            "archive": {"state": "more", "cursor": "d/9/1", "unread": True},
+        },
+        _k(arc="d/9/1"): [503],
+    }
+    _serve(pages, monkeypatch)
+    manifest = {"errors": []}
+    BACKUP.list_all_files("http://x", "t", manifest, wait=lambda s: None)
+    assert any("unread" in e for e in manifest["errors"])
+    assert any("saved Telegram media not listed to the end" in e and "busy 10 times" in e for e in manifest["errors"])
