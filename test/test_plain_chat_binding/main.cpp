@@ -2477,6 +2477,11 @@ static void test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_
   TEST_ASSERT_FALSE_MESSAGE(has(v, "SECRET-MAIL-77 three"), "view shows nothing of the answer");
   TEST_ASSERT_TRUE_MESSAGE(has(q, std::string(plain::texts::tool_results::kSrcConnHeld)), "search says what it left out");
   TEST_ASSERT_FALSE(has(q, "SECRET-MAIL-77 three"));
+  // Lane E2-C8: both say the read was not made and that an earlier number is not a fresh read.
+  for (const std::string* body : {&v, &q}) {
+    TEST_ASSERT_TRUE_MESSAGE(has(*body, "this read was not made"), "the read was not made");
+    TEST_ASSERT_TRUE_MESSAGE(has(*body, "not a fresh read"), "an earlier number is not a fresh read");
+  }
   share = true;   // the owner's switch on: both show it
   again("anthropic", "claude-haiku-5-5", v, q);
   TEST_ASSERT_TRUE(has(v, "SECRET-MAIL-77 three"));

@@ -1294,6 +1294,21 @@ static void test_z79_a_refused_key_clears_the_accepted_flag() {
   TEST_ASSERT_EQUAL(404, acct(n, 0).end);   // dropped with nothing to run: the stored end stays
 }
 
+// Lane E2-C8 item 2: the switch's refusal says the read was not made, why, that the owner has not been told yet, and
+// that a number known from earlier is not a fresh read (facts, no order); it is the line every refused path uses.
+static void test_c8_the_consent_line_says_the_read_was_not_made() {
+  const std::string line = tr::kConnConsent;
+  for (const char* part : {"(Assistant > Connectors), which is off", "this read was not made",
+                           "the owner has not been told that yet", "not a fresh read"})
+    TEST_ASSERT_TRUE_MESSAGE(has(line, part), part);
+  Fake f;
+  giveMarks(f.reg);
+  const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})", TurnOf("openai"));
+  TEST_ASSERT_TRUE(o.isError);
+  TEST_ASSERT_EQUAL_STRING((std::string(tr::kConnNot) + line).c_str(), o.text.c_str());
+  TEST_ASSERT_TRUE(f.asked.empty());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_line_states_say_only_what_is_known);
@@ -1326,5 +1341,6 @@ int main(int, char**) {
   RUN_TEST(test_c6_a_call_says_how_many_entries_its_structured_content_holds);
   RUN_TEST(test_z79_the_heads_call_sets_the_end_with_the_state);
   RUN_TEST(test_z79_a_refused_key_clears_the_accepted_flag);
+  RUN_TEST(test_c8_the_consent_line_says_the_read_was_not_made);
   return UNITY_END();
 }
