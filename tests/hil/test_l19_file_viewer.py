@@ -198,3 +198,83 @@ def test_client_view_links_match_the_server_allowlist(rig):
             f"{'offers' if client_offers(name) else 'hides'} a preview link but the "
             f"device {'renders it inline' if server_inlines else 'refuses to'}"
         )
+
+
+# ---- lane E2-Z78: the whole listing, page by page (row P2 of the hardware selection) ---------------------------
+# GET /api/files/list without a project once walked every chat's archive day folders in one request with the card
+# lock held: no byte for 6 to 60 s and every other page stalled (lane E2-Z67d changed this rig to read its own
+# project, so the defect went unseen here). This leg reads the WHOLE listing the way the Files page does: the store
+# pages by offset, the archive's pages by cursor, and /api/state is asked meanwhile.
+FIRST_BYTE_S = 1.5   # the cure answers within about 0.7 s on the classic; 1.5 s leaves room for Wi-Fi
+STATE_S = 2.0
+
+
+def _timed_get(rig, path):
+    import time
+
+    t = time.time()
+    r = _S.get(_u(rig, path), timeout=30, stream=True)
+    first = time.time() - t
+    body = r.content
+    return r, first, body
+
+
+def test_the_whole_listing_answers_in_bounded_pages(rig):
+    import json
+    import threading
+    import time
+
+    stop = threading.Event()
+    state_times = []
+
+    def probe():
+        while not stop.is_set():
+            t = time.time()
+            try:
+                _S.get(_u(rig, "/api/state"), timeout=20)
+                state_times.append(time.time() - t)
+            except Exception:  # noqa: BLE001 - a missed answer counts as the timeout
+                state_times.append(20.0)
+            stop.wait(0.5)
+
+    th = threading.Thread(target=probe, daemon=True)
+    th.start()
+    pages, seen, slow, store_rows = [], {}, [], 0
+    try:
+        path, offset = "/api/files/list", 0
+        for _ in range(400):
+            r, first, body = _timed_get(rig, path)
+            if r.status_code == 503:   # a turn's tool holds the card: asked again, as the page does
+                time.sleep(1)
+                continue
+            assert r.status_code == 200, body[:200]
+            d = json.loads(body)
+            pages.append((path, round(first, 2), len(d.get("files") or [])))
+            if first > FIRST_BYTE_S:
+                slow.append((path, round(first, 2)))
+            for f in d.get("files") or []:
+                if f.get("readOnly"):
+                    k = f["project"] + "/" + f["name"]
+                    seen[k] = seen.get(k, 0) + 1
+                else:
+                    store_rows += 1
+            arc = d.get("archive") or {}
+            if d.get("more"):
+                offset = d["nextOffset"]
+                path = f"/api/files/list?limit=1000&offset={offset}"
+            elif arc.get("state") in ("more", "busy"):
+                path = "/api/files/list?arc=" + arc.get("cursor", "")
+            else:
+                assert arc.get("state", "done") == "done", f"the archive could not be listed to its end: {arc}"
+                break
+        else:
+            pytest.fail("the listing never ended in 400 pages")
+    finally:
+        stop.set()
+        th.join(25)
+    assert not slow, f"pages whose first byte took over {FIRST_BYTE_S} s: {slow[:5]} (of {len(pages)})"
+    assert state_times and max(state_times) < STATE_S, f"/api/state during the listing: max {max(state_times):.2f} s"
+    dupes = [k for k, n in seen.items() if n > 1]
+    assert not dupes, f"archive rows listed twice: {dupes[:5]}"
+    print(f"L19 whole listing: {len(pages)} pages, {store_rows} store rows, {len(seen)} archive rows, "
+          f"first byte max {max(p[1] for p in pages):.2f} s, /api/state max {max(state_times):.2f} s")
