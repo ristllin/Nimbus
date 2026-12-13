@@ -1,5 +1,5 @@
 {
   "lane": "E2-Z79",
-  "allowance_bytes": 1536,
-  "why": "the Connectors pane's check ends in two parts, the cards' reach line, the Models key-accepted badge and the files listing's whole count; base and tip built in the lane's worktree (ruling 175): esp32s3-cyd-e2 +1,472 B, esp32s3-cyd +1,200 B (firmware.bin)"
+  "allowance_bytes": 2048,
+  "why": "ruling 177 raised it to 2,048 B for the closing round: the Connectors pane's check ends in two parts, the cards' reach line, the Models key-accepted badge, the files listing's whole count and files.list's more; base 84e8a92b6 and tip b41df6150 built in the lane's worktree (ruling 175), firmware.bin: esp32s3-cyd-e2 +1,520 B, esp32s3-cyd +1,760 B"
 }
