@@ -818,7 +818,7 @@ function _chatTraceHint(){
   const el=$('chatTrace'); if(!el)return;
   let m='';
   if(!GB.trace)m='Activity recording is off, so turn details aren’t captured. Turn it on in Assistant → Tools → Tool use.';
-  else if(!GB.sd)m='No SD card, so turn details can’t be stored.';
+  else if(!GB.sd)m='No memory card is answering, so turn details can’t be stored.';
   el.textContent=m; el.style.display=m?'':'none';
 }
 )====="
@@ -4693,7 +4693,7 @@ function loadMemStats(){
     // sd=absent, not "0 memories" (which reads as data loss).
 R"=====(
     $('memstat').textContent=d.sdMissing
-      ? 'SD not detected: memories are on the card'
+      ? 'Memory card not answering: memories are on the card'
       : d.vectors+' memories · '+d.scratchItems+' scratch · '+
         (d.store||'')+' (cap '+(d.maxVectors||0)+') · '+(d.embedAvailable?'memory on':'memory off');
     const es=$('embstate'); if(es){const t=embStateText(d);es.textContent=t.txt;es.style.color=t.warn?'#e0b870':'';}
@@ -4703,10 +4703,10 @@ R"=====(
 R"=====(
     const tb=$('tierbanner');
     if(tb){ if(d.sdMissing){tb.style.display='block';tb.className='warnbox';
-        tb.textContent='SD card not detected. Your saved memories are safe on the card, not lost. Reseat the card and restart the device to see them again.';}
+        tb.textContent='The memory card is not answering. Your saved memories are safe on the card, not lost. Unplug the power and any battery for ten seconds and plug it in again; if it still does not answer, reseat or replace the card.';}
       else if(!d.sdPresent){tb.style.display='block';tb.className='warnbox';
-        tb.textContent='⚠ No SD card - memory is limited to '+(d.maxVectors||0)+
-          ' entries on internal storage, with no durable media or history. Insert a FAT32 SD card for full storage.'
+        tb.textContent='⚠ No memory card is answering - memory is limited to '+(d.maxVectors||0)+
+          ' entries on internal storage, with no durable media or history. If a card is fitted, unplug the power and any battery for ten seconds and plug it in again; if it still does not answer, reseat or replace it. With no card, fit a FAT32 card for full storage.'
           +(d.flashFull?' Internal storage is full - new memories are not being saved.':'');}
       else{tb.style.display='none';} }
     $('emblock').style.display=d.embedLocked?'inline-block':'none';
@@ -4773,7 +4773,7 @@ function embWarn(){const w=$('embwarn'),d=_embState; if(!w||!d)return;
 function renderMemList(d){
   const host=$('memlist'); host.innerHTML='';
   const es=d.entries||[];
-  if(!es.length){host.innerHTML='<p class=hint>'+(d.error?('Error: '+_wesc(d.error)):((d.sdMissing||window._sdMissing)?'SD card not detected. Your memories are on the card, not shown here.':'No memories yet'))+'</p>';return;}
+  if(!es.length){host.innerHTML='<p class=hint>'+(d.error?('Error: '+_wesc(d.error)):((d.sdMissing||window._sdMissing)?'The memory card is not answering. Your memories are on the card, not shown here.':'No memories yet'))+'</p>';return;}
   es.forEach(e=>{
     const row=document.createElement('div'); row.className='row'; row.style.alignItems='flex-start';
     const t=document.createElement('div'); t.style.flex='1';
@@ -5187,7 +5187,7 @@ function loadFiles(){
     cardBusyNote(box,false);
     if($('filesStat'))$('filesStat').textContent=d.present
       ?((d.count||0)+' stored files · '+_fbytes(d.bytes)+' used'+(d.freeBytes!==undefined?(' · '+_fbytes(d.freeBytes)+' free'):''))
-      :'No SD card - insert a card to store files';
+      :'No memory card is answering. If a card is fitted, unplug the power and any battery for ten seconds and plug it in again; if it still does not answer, reseat or replace it. With no card, fit one to store files.';
 )====="
     // Real card size/free + the file quota with a caption (CUM-68, N5 payload).
 R"=====(
@@ -5375,7 +5375,7 @@ function loadSkills(){
   const box=$('skList'); if(!box)return;
   fetch('/api/skills/list').then(jok).then(d=>{
     cardBusyNote(box,false);
-    $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No SD card - skills live on internal flash (read-only built-ins)')
+    $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No memory card answering - skills live on internal flash (read-only built-ins)')
       +(d.auto?' - the assistant may approve its own skill changes':'');
     const auto=$('skAuto'); if(auto)auto.checked=!!d.auto;
     const sk=d.skills||[];

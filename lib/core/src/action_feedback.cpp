@@ -39,7 +39,8 @@ constexpr MenuActionCopy kCopy[] = {
     // ForgetBonds
     {"Bluetooth pairings cleared", "Couldn't clear pairings. Try again.", nullptr},
     // RescanSd
-    {"SD card mounted", "No SD card found. Reseat it and rescan.", nullptr},
+    // E2-B4 (ruling 187): a rescan cannot tell an empty slot from a card that does not answer.
+    {"SD card mounted", "No card answers. Unplug 10 s, reseat or replace.", nullptr},
     // CloudPair (result lands later on the Pairing screen)
     {nullptr, nullptr, "Pairing started. Watch for the code."},
     // PublishAp (fire-and-forget; the AP status row follows)

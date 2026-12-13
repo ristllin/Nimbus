@@ -146,9 +146,57 @@ static void test_lumi_19oct_golden() {
   TEST_ASSERT_EQUAL_STRING(golden.c_str(), text.c_str());
 }
 
+// E2-B4 (ruling 187): the microSD row by state. Mounted: ok with its size; the card recovery runs: degraded with its
+// line; the latch closed: degraded, not answering; held from start: degraded, the power-cycle line; not mounted at
+// start (an empty slot and a fitted card that cannot be read look the same to the device): degraded, the
+// not-answering line, never "absent" or "not detected".
+static void test_e2b4_sd_card_row_by_state() {
+  using nimbus::orch::SdCardInputs;
+  using nimbus::orch::sdCardRow;
+  SdCardInputs in;
+  in.usable = true; in.mounted = true; in.sizeGb = 3.8;
+  HealthRow r = sdCardRow(in);
+  TEST_ASSERT_EQUAL_STRING("sd_card", r.key.c_str());
+  TEST_ASSERT_EQUAL_STRING("ok", r.state.c_str());
+  TEST_ASSERT_EQUAL_STRING("3.8 GB", r.detail.c_str());
+  in.recoveryOn = true;
+  r = sdCardRow(in);
+  TEST_ASSERT_EQUAL_STRING("degraded", r.state.c_str());
+  TEST_ASSERT_TRUE(r.detail.find("recovery step") != std::string::npos);
+  in = SdCardInputs{};
+  in.usable = false; in.mounted = true;
+  r = sdCardRow(in);
+  TEST_ASSERT_EQUAL_STRING("degraded", r.state.c_str());
+  TEST_ASSERT_EQUAL_STRING("not answering (checked again within a minute)", r.detail.c_str());
+  in.held = true;
+  r = sdCardRow(in);
+  TEST_ASSERT_TRUE(r.detail.find("Power off alone is not enough") != std::string::npos);
+  in = SdCardInputs{};
+  in.usable = true; in.mounted = false;
+  r = sdCardRow(in);
+  TEST_ASSERT_EQUAL_STRING("degraded", r.state.c_str());
+  TEST_ASSERT_TRUE(r.detail.find("no card is answering") != std::string::npos);
+  TEST_ASSERT_TRUE(r.detail.find("not detected") == std::string::npos);
+  TEST_ASSERT_TRUE(r.detail.find("reseat or replace") != std::string::npos);
+}
+
+// E2-B4 (lane E2-B3 finding): the audio rows name what the board has: the Freenove board's one ES8311 codec, the
+// Solide board's I2S microphone and MAX98357A amplifier.
+static void test_e2b4_audio_rows_name_the_fitted_parts() {
+  using nimbus::orch::audioRowLabel;
+  TEST_ASSERT_EQUAL_STRING("Microphone (ES8311 codec)", audioRowLabel(true, true));
+  TEST_ASSERT_EQUAL_STRING("Speaker (ES8311 codec)", audioRowLabel(true, false));
+  TEST_ASSERT_TRUE(std::string(audioRowLabel(false, false)).find("MAX98357A") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(audioRowLabel(false, true)).find("I") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(audioRowLabel(true, false)).find("MAX98357A") == std::string::npos);
+  TEST_ASSERT_TRUE(std::string(audioRowLabel(true, true)).find("I\xc2\xb2S") == std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_settings_storage_row_over_every_combination);
+  RUN_TEST(test_e2b4_sd_card_row_by_state);
+  RUN_TEST(test_e2b4_audio_rows_name_the_fitted_parts);
   RUN_TEST(test_healthy_device_has_no_row);
   RUN_TEST(test_parked_provider_row_and_unpark);
   RUN_TEST(test_lumi_19oct_golden);

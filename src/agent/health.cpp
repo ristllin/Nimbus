@@ -185,29 +185,23 @@ std::string reportJson(const Env& env) {
                           : (env.touchDegraded ? "touch not responding" : "touch up")};
 
   // Audio (active-probe capabilities).
-  rows[n++] = audioRow("mic", "Microphone (I²S)", active(Cap::MIC), /*isMic=*/true);
-  rows[n++] = audioRow("speaker", "Speaker (MAX98357A)", active(Cap::SPEAKER), /*isMic=*/false);
+  // E2-B4: named from the board's own definition (the Freenove board has one ES8311 codec).
+  const bool codec = solide::board().audioKind == solide::AudioKind::Es8311Codec;
+  rows[n++] = audioRow("mic", nimbus::orch::audioRowLabel(codec, true), active(Cap::MIC), /*isMic=*/true);
+  rows[n++] = audioRow("speaker", nimbus::orch::audioRowLabel(codec, false), active(Cap::SPEAKER), /*isMic=*/false);
 
-  // Storage: the SD reader/card + the memory tier it backs.
+  // Storage: the SD reader/card + the memory tier it backs. E2-B4 (ruling 187): the row by state is portable
+  // (nimbus/orch/health_rows.h sdCardRow, host-tested): a card not mounted at start is "no card is answering" with
+  // both ways out, never "absent"; the E2-Z10 (PC-0446) and E2-Z57 (PC-0556, PC-0563) lines are unchanged.
   {
-    const bool mounted = solide::storage::available();
-    // E2-Z10: a card that answered this boot and then stopped is not answering, never
-    // "ok" (still mounted) or "absent" (a failed remount unmounts it). PC-0446.
-    if (!nimbus::card::usable())
-      rows[n++] = {"sd_card", "microSD card", kDegraded,
-                   nimbus::card::heldUntilRestart()
-                       // E2-Z57 (PC-0556): only a power cycle brought such a card back on the bench; the product's
-                       // Power off is a deep sleep that keeps the card powered.
-                       ? String("not answering (memory runs on flash; unplug the power and any battery, "
-                                "wait a few seconds, plug it in again: Power off alone is not enough)")
-                       : String("not answering (checked again within a minute)")};
-    else if (mounted && nimbus::cardrec::on())   // E2-Z57 (PC-0563): it works because the card recovery runs
-      rows[n++] = {"sd_card", "microSD card", kDegraded, String(nimbus::sdRecoveryOnHealthLine())};
-    else
-      rows[n++] = {"sd_card", "microSD card",
-                   mounted ? kOk : kAbsent,
-                   mounted ? (String((double)solide::storage::cardSizeMB() / 1024.0, 1) + " GB")
-                           : String("not detected (memory runs degraded on flash)")};
+    nimbus::orch::SdCardInputs ci;
+    ci.usable = nimbus::card::usable();
+    ci.held = nimbus::card::heldUntilRestart();
+    ci.mounted = solide::storage::available();
+    ci.recoveryOn = ci.mounted && nimbus::cardrec::on();
+    ci.sizeGb = ci.mounted ? (double)solide::storage::cardSizeMB() / 1024.0 : 0;
+    const nimbus::orch::HealthRow r = nimbus::orch::sdCardRow(ci);
+    rows[n++] = {"sd_card", "microSD card", r.state == "ok" ? kOk : kDegraded, String(r.detail.c_str())};
   }
   {
     agent::memory::Stats ms = agent::memory::stats();

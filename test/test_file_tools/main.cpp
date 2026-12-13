@@ -1450,8 +1450,26 @@ static void test_z36_5_a_missing_file_offers_the_write_only_to_who_may_write_the
                            rig.call("read_file", R"({"path":"notes/x.md"})", kOwner).error.c_str());
 }
 
+// E2-B4 (ruling 187): with no card answering, every file tool says so and never that no card is fitted (the device
+// cannot tell an empty slot from a fitted card that does not answer; lane E2-B3).
+static void test_e2b4_no_card_answering_is_said_as_such() {
+  Rig rig;
+  rig.io.present = false;
+  for (const char* c : {"write_file|{\"path\":\"notes/a.md\",\"content\":\"x\"}", "read_file|{\"path\":\"notes/a.md\"}",
+                        "list_files|{}"}) {
+    const std::string spec = c;
+    const size_t bar = spec.find('|');
+    const ToolResult r = rig.call(spec.substr(0, bar).c_str(), spec.substr(bar + 1));
+    TEST_ASSERT_FALSE_MESSAGE(r.success, c);
+    const std::string why = r.error + r.output;
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(std::string::npos, why.find("no memory card is answering"), why.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(std::string::npos, why.find("(no card)"), why.c_str());
+  }
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_e2b4_no_card_answering_is_said_as_such);
   RUN_TEST(test_a_binary_read_is_one_line_with_kind_and_size);
   RUN_TEST(test_tail_totals_and_a_one_megabyte_edit);
   RUN_TEST(test_edit_file_count_replaces_the_first_n);

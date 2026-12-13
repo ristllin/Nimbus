@@ -57,7 +57,7 @@ const Decl kList = {"List the card's /music tracks and the player's state.",
 namespace tool_results {
 const char kNotAPath[] = " is not a path (project/name)";
 const char kReadOnly[] = " is read-only here";
-const char kPdfNoCard[] = "no SD card: the device cannot keep a PDF";   // engine 1's gate line (pdf_tool.cpp)
+const char kPdfNoCard[] = "no memory card is answering: the device cannot keep a PDF";   // E2-B4; engine 1's pdf_tool.cpp unchanged
 // Engine 1's handlers name their own tools in a few lines; engine 2 names its tools.
 const char* const kNames[][2] = {
     {"files.list", "list_files"},

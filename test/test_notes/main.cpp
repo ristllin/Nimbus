@@ -121,6 +121,9 @@ static void test_owner_saves_with_no_card_and_member_is_refused_in_one_line() {
   TEST_ASSERT_FALSE(m.success);
   TEST_ASSERT_EQUAL(std::string::npos, m.error.find('\n'));
   TEST_ASSERT_NOT_EQUAL(std::string::npos, m.error.find("card"));
+  // E2-B4 (ruling 187): the device cannot tell an empty slot from a fitted card that does not answer.
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, m.error.find("no card is answering"));
+  TEST_ASSERT_EQUAL(std::string::npos, m.error.find("no card is in"));
   for (const std::string& op : io.ops) TEST_ASSERT_EQUAL(std::string::npos, op.find("222/"));
   TEST_ASSERT_EQUAL_STRING("", nb.pinnedBlock(member("222")).c_str());
 }

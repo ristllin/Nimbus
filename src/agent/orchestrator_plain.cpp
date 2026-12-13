@@ -40,6 +40,7 @@
 // stored text with no model request; a routine runs isolated on the small model through
 // plain::runRoutine (its outbox and state on the card's /mem/routines), refused while the monthly
 // limit holds. Engine 1's nightly upkeep record has nothing to run here.
+#include "nimbus/sd_recovery.h"   // E2-B4: the flash-tier line
 #include "orchestrator.h"
 #include "orchestrator_common.h"   // g_fabric, g_sinks, g_sessMux, deliver, the voice flags
 
@@ -192,11 +193,8 @@ constexpr const char* kSkillTooLargeLine =
 
 // Lane E2-Z8 G61 (ruling 130 item 6): no card is fitted, so the conversation is on internal flash; told once
 // a boot, and again each time summarised history had to leave it.
-constexpr const char* kFlashTierLine =   // PC-0461; PC-0493 (E2-Z24: what a card fitted later does is true)
-    "No memory card is fitted, so this conversation is kept in the device's internal memory, up to 384 KB. "
-    "When that is full, earlier conversations leave first, then the oldest part already in the summary, then the "
-    "oldest stored attachments. A card keeps more: fit one and restart, and what is in internal memory now moves "
-    "to it.";
+// E2-B4 (ruling 187): it was "No memory card is fitted ..."; the words are in nimbus/sd_recovery.h (host-tested).
+const char* const kFlashTierLine = nimbus::sdFlashTierLineE2();   // PC-0461; PC-0493; E2-B4
 // PC-0496 (E2-Z24 review item 3): an attachment or a long tool result of a live conversation had to leave; it may
 // not be in the summary, so the line says what left, never "already in the summary".
 constexpr const char* kFlashTierBulkLine =

@@ -5,6 +5,7 @@
 // that keeps dropping.
 #include <unity.h>
 
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -181,6 +182,53 @@ static void test_e2z57_the_recovery_line_and_notice_are_true_and_plain() {
   TEST_ASSERT_TRUE(std::string(nimbus::sdRecoveryOnNotice()).find("works") != std::string::npos);
 }
 
+// E2-B4 (ruling 187): with no card mounted at start the driver tells the device only "did not mount", so it cannot
+// tell an empty slot from a fitted card that set up and then could not be read (lane E2-B3, the Light bench board).
+// Every line for that state says no card is answering, never that none is fitted, and gives both ways out in order:
+// power off (the power and any battery, ten seconds), then reseat or replace.
+static bool hasCi(const std::string& s, const char* w) {
+  std::string a = s, b = w;
+  for (auto& c : a) c = (char)tolower((unsigned char)c);
+  for (auto& c : b) c = (char)tolower((unsigned char)c);
+  return a.find(b) != std::string::npos;
+}
+static void plainAscii(const std::string& s) {
+  for (unsigned char c : s) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7F, "non-ASCII");
+  for (const char* w : {" I ", " me ", " my ", "I'm", "!"}) TEST_ASSERT_TRUE_MESSAGE(s.find(w) == std::string::npos, s.c_str());
+}
+static void test_e2b4_no_line_claims_that_no_card_is_fitted() {
+  for (const char* n : {nimbus::sdNotAnsweringHealthLine(), nimbus::sdNotAnsweringProbeHint(),
+                        nimbus::sdFlashTierLineE2(), nimbus::sdMenuNotAnswering(), nimbus::sdNotAnsweringStoreLabel()}) {
+    const std::string s = n;
+    TEST_ASSERT_TRUE_MESSAGE(hasCi(s, "answer"), n);
+    for (const char* bad : {"card is fitted, so", "No memory card is fitted", "not detected", "no sd card", "not seen",
+                            "none", "absent", "fit one"})
+      TEST_ASSERT_FALSE_MESSAGE(hasCi(s, bad), n);
+    plainAscii(s);
+  }
+}
+static void test_e2b4_the_ways_out_come_in_order() {
+  for (const char* n : {nimbus::sdNotAnsweringHealthLine(), nimbus::sdNotAnsweringProbeHint(), nimbus::sdFlashTierLineE2()}) {
+    const std::string s = n;
+    std::string low = s;
+    for (auto& c : low) c = (char)tolower((unsigned char)c);
+    const size_t unplug = low.find("unplug the power"), reseat = low.find("reseat or replace");
+    TEST_ASSERT_TRUE_MESSAGE(unplug != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(reseat != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(unplug < reseat, n);
+    TEST_ASSERT_TRUE_MESSAGE(hasCi(s, "ten seconds"), n);
+  }
+  // The owner-facing lines name the battery too (the Light can carry a pack); the probe's short hint may not.
+  for (const char* n : {nimbus::sdNotAnsweringHealthLine(), nimbus::sdFlashTierLineE2()})
+    TEST_ASSERT_TRUE_MESSAGE(hasCi(n, "any battery"), n);
+  // Engine 2's line still says where the conversation is and what happens when a card answers.
+  const std::string f = nimbus::sdFlashTierLineE2();
+  TEST_ASSERT_TRUE(f.find("internal memory, up to 384 KB") != std::string::npos);
+  TEST_ASSERT_TRUE(f.find("moves to the card") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(nimbus::sdMenuNotAnswering()).size() <= 31);   // "SD card: " + it on one menu row
+  TEST_ASSERT_TRUE(std::string(nimbus::sdNotAnsweringProbeHint()).size() <= 120);   // the probe's 288 B reply
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_no_remount_unless_lost_and_memory_ok);
@@ -193,5 +241,7 @@ int main() {
   RUN_TEST(test_notice_copy);
   RUN_TEST(test_e2z57_the_held_notice_names_the_power_cycle);
   RUN_TEST(test_e2z57_the_recovery_line_and_notice_are_true_and_plain);
+  RUN_TEST(test_e2b4_no_line_claims_that_no_card_is_fitted);
+  RUN_TEST(test_e2b4_the_ways_out_come_in_order);
   return UNITY_END();
 }

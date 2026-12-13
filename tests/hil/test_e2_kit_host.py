@@ -30,7 +30,7 @@ def test_write_file_call_is_engine_twos_write_file():
 
 def test_wrote_reads_only_a_stored_file_as_written():
     assert k.wrote(_result("wrote l19/shot.png size=9 sha8=0a1b2c3d; new file"))
-    assert not k.wrote(_result("no file store (no card)", error=True))
+    assert not k.wrote(_result("no file store (no memory card is answering)", error=True))
     assert not k.wrote(_result("unknown tool: artifact.save. Callable tools: note, read_file", error=True))
     assert not k.wrote({"jsonrpc": "2.0", "id": 1, "error": {"code": -32001, "message": "wrote nothing"}})
     assert k.tool_result({"error": {"message": "m"}}) == (True, "m")

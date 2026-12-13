@@ -549,8 +549,11 @@ existing SD-first/LittleFS-fallback `loadBlob`; episodic replays the old
 
 **Verification signal (per AGENTS.md's bar):** a no-card boot logs
 `memory: storage tier=flash /data (no SD) sd_mounted=0 ...`, the dashboard shows the
-banner "No SD card - memory is limited to N entries on internal storage, with no
-durable media or history. Insert a FAT32 SD card for full storage.", the `STATUS`
+banner "No memory card is answering - memory is limited to N entries on internal storage,
+with no durable media or history. If a card is fitted, unplug the power and any battery for ten
+seconds and plug it in again; if it still does not answer, reseat or replace it. With no card, fit
+a FAT32 card for full storage." (the device only learns that no card mounted, so it cannot tell
+an empty slot from a fitted card that does not answer; ruling 187), the `STATUS`
 console line reports `sd=absent` (and `/api/mem/stats` reports `sdPresent:false`),
 and a `RENDER?`-assertable indicator lets HIL *prove* the degraded path. SD is
 re-probed live (`/api/sdprobe` / timer / menu) so inserting a card upgrades the

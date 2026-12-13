@@ -131,4 +131,36 @@ inline const char* sdRecoveryOnHealthLine() {
   return "works with a recovery step after each save; replace the card when you can";
 }
 
+// E2-B4 (ruling 187): no card mounted at start. The card driver returns only "did not mount", so the device cannot
+// tell an empty slot from a fitted card that set up and then could not be read (lane E2-B3: such a card answers its
+// start-up and no read works until its power is cut). These lines never claim that no card is fitted: they say no
+// card is answering and give both ways out in order, the power first. True with an empty slot too.
+// The health row's detail (the Health page and system.health).
+inline const char* sdNotAnsweringHealthLine() {
+  return "no card is answering (memory runs on flash). If a card is fitted, unplug the power and any battery for "
+         "ten seconds and plug it in again; if it still does not answer, reseat or replace the card";
+}
+
+// The card check's hint (/api/sdprobe, shown on the Health page); it fits the probe's 288 B reply.
+inline const char* sdNotAnsweringProbeHint() {
+  return "no card answered - if one is fitted, unplug the power for ten seconds, then reseat or replace it";
+}
+
+// The display's SD card row status ("SD card: " + this) when no card is mounted.
+inline const char* sdMenuNotAnswering() { return "not answering - click to retry"; }
+
+// /api/memory's store label when a card seen before holds memories but none answered this start (CUM-405).
+inline const char* sdNotAnsweringStoreLabel() { return "card not answering (it holds memories)"; }
+
+// Engine 2's line to the person when the conversation is on internal flash (orchestrator_plain.cpp, G61; it was
+// "No memory card is fitted ..."). What leaves first when it is full is unchanged (E2-Z24), and so is the carry to
+// the card at the first start where one answers (carryFlashOnce).
+inline const char* sdFlashTierLineE2() {
+  return "No memory card is answering, so this conversation is kept in the device's internal memory, up to 384 KB. "
+         "When that is full, earlier conversations leave first, then the oldest part already in the summary, then "
+         "the oldest stored attachments. If a card is fitted, unplug the power and any battery for ten seconds and "
+         "plug it in again; if it still does not answer, reseat or replace the card. A card keeps more, and what is "
+         "in internal memory moves to the card at the first start where one answers.";
+}
+
 }  // namespace nimbus

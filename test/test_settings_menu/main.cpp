@@ -1822,8 +1822,28 @@ static void test_dark_help_names_voice_on_every_surface() {
   TEST_ASSERT_TRUE_MESSAGE(contains(dark, "error") && contains(dark, "voice"), dark.c_str());
 }
 
+// E2-B4 (ruling 187): the SD card row's help pane on the display. It never says the card was not detected; it gives
+// both ways out in order (unplug the power, then reseat or replace) inside the pane's 144 characters.
+static void test_e2b4_sd_card_help_gives_both_ways_out() {
+  Config c;
+  SettingsMenu m(c);
+  m.open();
+  std::string help;
+  for (int i = 0; i < 40 && help.empty(); ++i) {
+    const std::string h = m.helpText();
+    if (h.find("FAT32") != std::string::npos) help = h;
+    m.onRotate(+1);
+  }
+  TEST_ASSERT_FALSE_MESSAGE(help.empty(), "no SD card row found on the main menu");
+  TEST_ASSERT_TRUE_MESSAGE(help.size() <= 144, help.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(help.find("Not detected") == std::string::npos, help.c_str());
+  const size_t unplug = help.find("Unplug the power"), reseat = help.find("reseat or replace");
+  TEST_ASSERT_TRUE_MESSAGE(unplug != std::string::npos && reseat != std::string::npos && unplug < reseat, help.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_e2b4_sd_card_help_gives_both_ways_out);
   RUN_TEST(test_selftest_battery_fullscreen);
   RUN_TEST(test_fw_version_in_main_title);
   RUN_TEST(test_all_views_are_printable_ascii);

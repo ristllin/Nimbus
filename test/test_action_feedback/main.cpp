@@ -141,12 +141,26 @@ static void test_copy_for_out_of_range_is_null() {
   TEST_ASSERT_NULL(c.ack);
 }
 
+// E2-B4 (ruling 187): the display's line when a rescan finds no card says none answers, never that none is fitted,
+// and gives both ways out in order (unplug, then reseat or replace) inside the 48-character screen line.
+static void test_e2b4_rescan_failure_says_no_card_answers() {
+  const char* f = lineFor(copyFor(MenuAction::RescanSd), Outcome::Failed);
+  TEST_ASSERT_NOT_NULL(f);
+  const std::string s = f;
+  TEST_ASSERT_TRUE_MESSAGE(screenLineOk(f), f);
+  TEST_ASSERT_TRUE_MESSAGE(s.find("No SD card") == std::string::npos, f);
+  TEST_ASSERT_TRUE_MESSAGE(s.find("answer") != std::string::npos, f);
+  const size_t unplug = s.find("nplug"), reseat = s.find("reseat or replace");
+  TEST_ASSERT_TRUE_MESSAGE(unplug != std::string::npos && reseat != std::string::npos && unplug < reseat, f);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_outcomes_are_distinct_in_both_channels);
   RUN_TEST(test_failure_is_the_error_tone_and_red);
   RUN_TEST(test_cue_sounds_have_valid_slugs);
   RUN_TEST(test_screen_line_ok_rejects_bad_lines);
+  RUN_TEST(test_e2b4_rescan_failure_says_no_card_answers);
   RUN_TEST(test_every_catalog_line_fits_the_budget);
   RUN_TEST(test_catalog_has_no_em_dash);
   RUN_TEST(test_line_for_resolves_by_outcome);

@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
-# class device_notes bytes=54642 ceiling=54203 entries=1465 sha8=e80baae6
+# class device_notes bytes=54621 ceiling=54203 entries=1464 sha8=f6ca23dc
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
 # class tool_results bytes=34918 ceiling=41962 entries=1059 sha8=702310bb
 # class side_prompts bytes=7395 ceiling=9795 entries=117 sha8=68383f73
@@ -1838,7 +1838,6 @@ device_notes	src/main.cpp	40684f64	28	"%/hr) - kept battcal anchor="
 device_notes	src/main.cpp	e09f62ac	9	"NSN ready"
 device_notes	src/main.cpp	8ddd3216	144	"Unsupported display setting.\nThis unit is set to e-ink, which is no longer supported.\nOpen the device web page to switch it to the touch screen."
 device_notes	src/main.cpp	025ecfe2	24	"dropped - click to retry"
-device_notes	src/main.cpp	96f8d6f0	21	"none - click to retry"
 device_notes	src/main.cpp	520fac71	17	"%.1f/%.1f GB free"
 device_notes	src/main.cpp	46bc6887	17	"%llu/%llu MB free"
 device_notes	src/main.cpp	fe9a9b93	22	"Tap each corner target"

@@ -2268,3 +2268,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-C8
 - prd: section 4 (tool results), rulings 152 and 158 A1 (the owner's switch), the lane brief's item 2 (board, 13 Dec, lane E2-C7 step 4d) as amended by ruling 188, AGENTS.md rule 9 (facts, no orders)
 - why: with the switch off, a head of another provider was refused a connector read and answered the owner's count from its own earlier replies in the conversation without saying the read was refused, so the owner took the switch for broken. A new text, kConnNotMade ("; the switch was off at this call, so this read was not made; a number known from earlier in the conversation is not a fresh read"), follows kConnConsent on the two refusals of a read: connector_call's (plain_connectors.cpp admitted) and view's of a stored connector answer (plain_history.cpp). kConnConsent keeps its old words, and search's held range uses it alone as before: that search returned results, so it says nothing of a read not made. A refusal is stored as an ordinary tool result and read again in later turns until compaction, so the new text makes no present-tense claim (the switch "was off at this call") and says nothing of what the owner has or has not been told: it stays true after the owner turns the switch on and after the head has told him. Only an owner's own turn holds the connector tools and stored connector answers (a guest's turn never reaches it), and a Mistral head is never refused by the switch. tool_results 11,770 -> 11,899 B of the 12,032 B ceiling (133 B left). Tests: test_plain_connectors test_c8_the_consent_line_says_the_read_was_not_made and test_call_refusals_in_order; test_plain_chat_binding test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_may_get_it (the view's refusal, the search's whole held line, and two turns: the switch turned on, the stored refusal rides the next request with no present claim).
+
+### PC-0587: the file and notes tools say no memory card is answering, never that no card is fitted (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 11899 -> 11943
+- sha8: c71ca580 -> 0f6ef681
+- lane: E2-B4
+- prd: section 4 (tool results), ruling 187 (no line claims that no card is fitted unless the device can tell), rulings 115, 116 (every failure has a true line), AGENTS.md rule 9 (facts, no orders)
+- why: on the Light bench board (lanes E2-B2, E2-B3) a fitted card set up and then answered no read, and the device only learns "did not mount", so it cannot tell that card from an empty slot. Three refusals claimed the slot was empty: lib/core/src/orch_file_tools.cpp kNoCard "no file store (no card)" -> "no file store (no memory card is answering)", lib/core/src/orch_notes.cpp kNoCard "... and no card is in" -> "... and no card is answering", src/agent/tools_plain_files.cpp kPdfNoCard "no SD card: the device cannot keep a PDF" -> "no memory card is answering: the device cannot keep a PDF". Facts only, no order; the ways out are on the owner's lines (card check, Files page, engine 2's flash-tier line) and on the health row, which a model also reads through system.health (see PC-0589). Host tests: test_file_tools test_e2b4_no_card_answering_is_said_as_such, test_notes test_owner_saves_with_no_card_and_member_is_refused_in_one_line (red on 14caa0263).
+
+### PC-0588: the display's SD card status line moves out of main.cpp (engine 1 catalog, text removed only)
+- catalog: e1
+- class: device_notes
+- kind: remove
+- bytes: 54642 -> 54621
+- sha8: e80baae6 -> f6ca23dc
+- lane: E2-B4
+- prd: ruling 187 (the display says the card is not answering, not "none"); AGENTS.md rule 9
+- why: src/main.cpp sdStatusLine's "none - click to retry" (the Settings menu's "SD card:" row on the display, owner copy the scan catalogs as engine-1 device notes) is replaced by nimbus::sdMenuNotAnswering() in lib/core/include/nimbus/sd_recovery.h ("not answering - click to retry", host-tested in test_sd_recovery), so the class only shrank by its 21 B. No model reads the menu row.

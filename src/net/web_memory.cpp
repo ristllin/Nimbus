@@ -1,4 +1,5 @@
 #include "web_memory.h"
+#include "nimbus/sd_recovery.h"   // E2-B4: the not-answering lines
 #include "web_admission.h"   // big pages trickle or answer busy (internal SRAM)
 #include "../sys/ps_json.h"   // PSRAM-backed JsonDocument (episodic GET)
 #include "nimbus/orch/orch_schema.h"  // ORCH_D_DEVICE - the Tools tab device rows can't drift
@@ -223,7 +224,7 @@ void handleStats(AsyncWebServerRequest* r) {
   // parked ("" = not parked). They are stored once embeddings work again.
   d["pending"]        = s.pending;
   d["embedParked"]    = s.embedParked;
-  d["store"]          = s.sdMissingWithData ? "SD not detected (card holds memories)"
+  d["store"]          = s.sdMissingWithData ? nimbus::sdNotAnsweringStoreLabel()   // E2-B4
                         : s.sdPresent        ? "SD /mem"
                                              : "flash /data (no SD)";
   JsonObject e = d["embed"].to<JsonObject>();
@@ -995,7 +996,7 @@ void registerMemoryRoutes(AsyncWebServer& server) {
              ok ? "true" : "false", ct, totalMB, freeMB,
              agent::memory::sdLost() ? "true" : "false",
              promoted ? "true" : "false",
-             ok ? "mounted" : ct == 0 ? "card not seen on the bus - reseat / check slot"
+             ok ? "mounted" : ct == 0 ? nimbus::sdNotAnsweringProbeHint()   // E2-B4: the power first
                                       : "card seen but FAT mount failed - reformat FAT32");
     AsyncWebServerResponse* res = r->beginResponse(200, "application/json", body);
     res->addHeader("Cache-Control", "no-store");

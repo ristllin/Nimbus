@@ -4,7 +4,7 @@
 # class core bytes=3082 ceiling=3104 entries=64 sha8=b6ccc8a8
 # class device_notes bytes=2293 ceiling=2336 entries=89 sha8=ee0bbc3a
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=11899 ceiling=12032 entries=742 sha8=c71ca580
+# class tool_results bytes=11943 ceiling=12032 entries=742 sha8=0f6ef681
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12580 ceiling=13312 entries=142 sha8=f397f6e8
@@ -334,7 +334,7 @@ tool_results	lib/core/src/orch_file_tools.cpp	8e8f8f2c	37	"line is not a whole n
 tool_results	lib/core/src/orch_file_tools.cpp	da9bfce5	28	"if_exists is fail or replace"
 tool_results	lib/core/src/orch_file_tools.cpp	7a5b1295	67	"path \"{}\" is not project/name (two parts, no leading /, no . or ..)"
 tool_results	lib/core/src/orch_file_tools.cpp	c70a1a25	29	"no file store for this caller"
-tool_results	lib/core/src/orch_file_tools.cpp	aeef370c	23	"no file store (no card)"
+tool_results	lib/core/src/orch_file_tools.cpp	b1384ae5	43	"no file store (no memory card is answering)"
 tool_results	lib/core/src/orch_file_tools.cpp	40f58805	16	"card read failed"
 tool_results	lib/core/src/orch_file_tools.cpp	b2dd77aa	34	"card write failed; nothing changed"
 tool_results	lib/core/src/orch_file_tools.cpp	8163f2e5	10	"no file {}"
@@ -506,7 +506,7 @@ tool_results	lib/core/src/orch_notes.cpp	b3007de3	66	"value is one line of 1 to 
 tool_results	lib/core/src/orch_notes.cpp	e38715c5	20	"kind is rule or fact"
 tool_results	lib/core/src/orch_notes.cpp	e7906005	20	"pin is true or false"
 tool_results	lib/core/src/orch_notes.cpp	9e3f5635	56	"not saved: this chat has no person notes can be kept for"
-tool_results	lib/core/src/orch_notes.cpp	891eed78	77	"not saved: this person's notes are kept on the memory card, and no card is in"
+tool_results	lib/core/src/orch_notes.cpp	06843fc3	84	"not saved: this person's notes are kept on the memory card, and no card is answering"
 tool_results	lib/core/src/orch_notes.cpp	b1cef115	57	"not saved: the device's internal storage is not available"
 tool_results	lib/core/src/orch_notes.cpp	be90b960	59	"not saved: the notes could not be read; nothing was changed"
 tool_results	lib/core/src/orch_notes.cpp	048f2586	62	"not saved: the notes could not be written; nothing was changed"
@@ -866,7 +866,7 @@ tool_results	src/agent/tools_plain_device.h	9f0b7a0e	16	"tenant.set_quota"
 tool_results	src/agent/tools_plain_device.h	cc2ba7f9	11	"models.list"
 tool_results	src/agent/tools_plain_files.cpp	1adfdc82	29	" is not a path (project/name)"
 tool_results	src/agent/tools_plain_files.cpp	0306ccec	18	" is read-only here"
-tool_results	src/agent/tools_plain_files.cpp	01cdcc71	40	"no SD card: the device cannot keep a PDF"
+tool_results	src/agent/tools_plain_files.cpp	c1393774	57	"no memory card is answering: the device cannot keep a PDF"
 tool_results	src/agent/tools_plain_files.cpp	7e7aa135	10	"files.list"
 tool_results	src/agent/tools_plain_files.cpp	a6706d54	10	"list_files"
 tool_results	src/agent/tools_plain_files.cpp	59510311	9	"files.pdf"

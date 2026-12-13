@@ -65,7 +65,7 @@ def _call(rig, chat, tool, args=None):
 def _save_file(rig, chat, project, name, text):
     """Write one file as `chat`; the JSON-RPC answer as text. Engine 1: artifact.save. Engine 2 (lane E2-Z67b):
     write_file (src/agent/file_tools_device.cpp:43) through the same /api/test/astool seam (engine-2 branch
-    src/net/webui.cpp:4291-4301); with no card it answers "no file store (no card)" (lib/core/src/orch_file_tools.cpp
+    src/net/webui.cpp:4291-4301); with no card answering it says "no file store (no memory card is answering)" (lib/core/src/orch_file_tools.cpp
     kNoCard)."""
     if _ENGINE != "2":
         return _call(rig, chat, "artifact.save", {"project": project, "name": name, "text": text})

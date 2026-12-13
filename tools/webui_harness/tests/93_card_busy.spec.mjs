@@ -49,6 +49,7 @@ test('memory and files: a busy card shows busy, retrying, never a false empty or
   await expect(page.locator('#nsUsage')).not.toContainText('unavailable');
   await expect(page.locator('#filesList')).not.toContainText('unavailable');
   await expect(page.locator('#filesStat')).not.toContainText('No SD card');
+  await expect(page.locator('#filesStat')).not.toContainText('No memory card');   // E2-B4's wording too
   await expect(page.locator('#memstat')).toHaveText('SD card busy');
   await shot(page, info, 'memory', '#pane-mem');
   // The card frees: the notes go and the data shows, with no reload.

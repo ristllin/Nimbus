@@ -4884,7 +4884,7 @@ void setup() {
 // Live SD status for the Main menu row: mounted -> free/total, else why not.
 static String sdStatusLine() {
   if (agent::memory::sdLost() || !nimbus::card::usable()) return "dropped - click to retry";
-  if (!solide::storage::available()) return "none - click to retry";
+  if (!solide::storage::available()) return nimbus::sdMenuNotAnswering();   // E2-B4: never "none"
   const uint64_t total = solide::storage::cardSizeMB(), free = solide::storage::freeMB();
   char b[28];
   if (total >= 4096)  // big cards read better in GB (one decimal)

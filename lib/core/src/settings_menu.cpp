@@ -830,8 +830,11 @@ const char* SettingsMenu::helpText() const {
         return "Check for and install firmware updates. Every update is "
                "signed and verified before it runs.";
       case RowSdCard:
-        return "Use a FAT32-formatted card (exFAT will not mount). Not "
-               "detected? Reseat the card, then click this row to retry.";
+        // E2-B4 (ruling 187): the power first, then reseat or replace (a card that sets up and
+        // cannot be read answers only after its power is cut); never "not detected".
+        return "Use a FAT32 card (exFAT will not mount). Not answering? Unplug "
+               "the power for ten seconds; if it still fails, reseat or "
+               "replace the card.";
       case RowPowerOff:
         // Honest per board: only a wired touch-INT line can wake it (Freenove);
         // the Solide panel has no wake gesture, so say to reconnect power.
