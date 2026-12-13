@@ -1438,7 +1438,8 @@ String listJson(const String& project, const std::string& ns, bool owner,
   bool first = true;
   // Lane E2-Z79: one pass over the RAM index; every readable entry is counted, so the total is the whole filtered
   // listing however full the page is (the walk costs the index's length, as the page's own did past its end).
-  const auto c = g_store.readablePage(std::string(project.c_str()), ns, owner, mayReadShared, offset, limit,
+  const auto readable = [&](const nimbus::orch::FileEntry& e) { return g_store.readableBy(e, ns, owner, mayReadShared); };
+  const auto c = g_store.readablePage(std::string(project.c_str()), offset, limit, readable,
                                       [&](const nimbus::orch::FileEntry& e) {
     if (!first) out += ',';
     first = false;

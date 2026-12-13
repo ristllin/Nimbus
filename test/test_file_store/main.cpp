@@ -639,7 +639,8 @@ static void test_a_page_counts_the_whole_filtered_listing() {
   };
   for (const auto& k : cases) {
     std::vector<std::string> got;
-    const auto c = s.readablePage(k.project, "owner", true, true, k.offset, k.limit,
+    const auto c = s.readablePage(k.project, k.offset, k.limit,
+                                  [&](const FileEntry& e) { return s.readableBy(e, "owner", true, true); },
                                   [&](const FileEntry& e) { got.push_back(std::string(std::string_view(e.name))); });
     char msg[64];
     snprintf(msg, sizeof msg, "%s %u+%u", k.project, (unsigned)k.offset, (unsigned)k.limit);
@@ -648,7 +649,8 @@ static void test_a_page_counts_the_whole_filtered_listing() {
     TEST_ASSERT_EQUAL_MESSAGE(k.shown, got.size(), msg);
   }
   // A person who is not the owner counts only what they may read: their own (i % 5 == 0: 10 files).
-  const auto mine = s.readablePage("", "chat:9", false, false, 0, 3, [](const FileEntry&) {});
+  const auto mine = s.readablePage("", 0, 3, [&](const FileEntry& e) { return s.readableBy(e, "chat:9", false, false); },
+                                   [](const FileEntry&) {});
   TEST_ASSERT_EQUAL(3, mine.shown);
   TEST_ASSERT_EQUAL(10, mine.total);
 }

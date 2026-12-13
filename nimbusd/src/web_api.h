@@ -1057,6 +1057,18 @@ class WebApi {
     return okJson(out);
   }
 
+  // Lane E2-C2 section D: Mistral names the key's organization and workspace only on its own endpoint (the sweep
+  // reads it); lane E2-Z79: the sweep's accepted answer, "key accepted, models not checked" until a Verify result.
+  void mistralKeyFacts(JsonObject o) {
+    if (rig_->engineNumber() != 2 || rig_->engineKey("mistral").empty()) return;
+    std::string org, ws;
+    if (rig_->mistralKeyNames(org, ws)) {
+      if (!org.empty()) o["keyOrg"] = org;
+      if (!ws.empty()) o["keyWs"] = ws;
+    }
+    if (rig_->mistralKeyAccepted()) o["keyOk"] = true;
+  }
+
   // ------------------------------------------------------------------ /api/orch
   ApiResp orchResp() {
     const StateSnapshot s = eng_->snapshot();
@@ -1083,14 +1095,7 @@ class WebApi {
       // Lane E2-Z74 (device parity): the key's last four characters and, when the provider
       // said so this run, whose it is. The key itself never leaves.
       nimbus::orch::keyowner::keyFacts(o, slot.slug, rig_->engineKey(slug));
-      std::string org, ws;   // lane E2-C2 section D: Mistral names them only on its own endpoint (the sweep reads it)
-      if (slug == "mistral" && rig_->engineNumber() == 2 && !rig_->engineKey(slug).empty() && rig_->mistralKeyNames(org, ws)) {
-        if (!org.empty()) o["keyOrg"] = org;
-        if (!ws.empty()) o["keyWs"] = ws;
-      }
-      // Lane E2-Z79: the sweep's accepted answer: "key accepted, models not checked" until a Verify result.
-      if (slug == "mistral" && rig_->engineNumber() == 2 && !rig_->engineKey(slug).empty() && rig_->mistralKeyAccepted())
-        o["keyOk"] = true;
+      if (slug == "mistral") mistralKeyFacts(o);
       if (slot.recommended) o["recommended"] = true;
       // The real verdict (CUM-545): the provider's model-list read on start, on a
       // key save and on POST /api/verify, or a turn that answered on this head.
