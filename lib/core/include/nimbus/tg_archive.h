@@ -234,6 +234,14 @@ class Fs {
   virtual bool removeTree(const std::string& dir) = 0;
   virtual int64_t size(const std::string& path) = 0;   // -1 when absent
   virtual std::vector<Entry> list(const std::string& dir) = 0;
+  // One bounded step of a folder read (lane E2-Z78): the entries after the first `skip` in the folder's own order,
+  // at most `max`, and none more once one is read and `stepMs` (0: no time cap) has passed; a file's size only
+  // when `sizes` and its name is a media name. More: the step ended before the folder did; End: the folder ended
+  // (an absent folder is an empty one); Busy: the card lock was busy, nothing read; Error: a read failed. The
+  // device takes the card lock for this one step only. The default reads list() whole and cuts it.
+  enum class Step { More, End, Busy, Error };
+  virtual Step listSome(const std::string& dir, size_t skip, size_t max, uint32_t stepMs, bool sizes,
+                        std::vector<Entry>& out);
 };
 
 // ---- download seam ------------------------------------------------------------------
@@ -497,7 +505,38 @@ struct MediaRef {
   uint64_t    bytes = 0;
 };
 bool isMediaName(const std::string& name);
-std::vector<MediaRef> newestMedia(Fs& fs, const std::string& chat, size_t limit);
+// One bounded page of the media files (lane E2-Z78): newest day first across chats ("undated" last), chats in
+// name order inside one day, each day in its folder's own order (a forward read cannot give newest first), from
+// `cursor` ("" = the start, else "<day>/<chat>/<entries read>"). Every page first reads the root and every chat's
+// folder of days, each whole as one Fs::listSome step (names only: the cost grows with the days kept), then the
+// day folders in steps of at most `stepEntries` entries; a day step first passes the entries earlier pages read in
+// that day. `pace` runs between two steps (the device yields there with the card lock free). The page ends at
+// `rows` rows, or when `budgetMs` of `nowMs` has passed at a check between steps once the walk has moved, with the
+// cursor where the next page starts; the row cap ends a page at the next media row, so "more" means one is there.
+// The all-chats walk leaves out the "restored" folder (the route does not show it). Busy hands back the cursor; an
+// unreadable root ends the page with an error; an unreadable day is passed and said (`unread`), and so is a chat
+// folder whose read fails (the days read before the failure are walked).
+// A store that changes between pages is walked on from the cursor and the walk always ends; a (day, chat) pair
+// that is gone is walked past. Limit: an entry removed or renamed before the cursor in the day being read shifts
+// the positions by one, so one row is skipped or shown twice in that walk.
+struct MediaPageLimits {
+  size_t   rows = 50;
+  size_t   stepEntries = 16;
+  uint32_t stepMs = 0;
+  uint32_t budgetMs = 0;                 // 0: no time budget
+  uint32_t (*nowMs)() = nullptr;         // needed for the budget
+  void (*pace)() = nullptr;
+};
+struct MediaPage {
+  enum class End { Done, More, Busy, Error };
+  End end = End::Done;
+  std::vector<MediaRef> rows;
+  std::string cursor;   // where the next page starts (More, Busy, Error)
+  size_t steps = 0;     // folder reads this page made
+  bool unread = false;  // the page passed a chat folder or a day it could not read
+};
+bool validMediaCursor(const std::string& cursor);   // "" counts as valid (the start)
+MediaPage mediaPage(Fs& fs, const std::string& chat, const std::string& cursor, const MediaPageLimits& lim);
 // Stream every line of a file to `fn` (lines over 16 KB are skipped). Returns false
 // when the file cannot be opened.
 bool forEachLine(Fs& fs, const std::string& path, const std::function<void(const std::string&)>& fn);

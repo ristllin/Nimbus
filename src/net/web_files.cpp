@@ -135,54 +135,64 @@ void registerFileRoutes(AsyncWebServer& server) {
   // now distinct siblings under /api/files/ - none is a prefix of another.
   server.on("/api/files/list", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
-    agent::memory::WebLock card;   // never wait for a turn's tool (web_guard.h)
-    if (!card) return net::admission::sendCardBusy(r);
-    files::StorageTruth t = files::storageTruth();
-    if (!t.present) {
-      // Absent card, or a mounted card too small to support the store.
-      sendJson(r, 200, t.unsupported
-                           ? "{\"present\":false,\"unsupported\":true,\"files\":[]}"
-                           : "{\"present\":false,\"files\":[]}");
-      return;
-    }
-    // CUM-7: the four distinct truths so a client never reconciles two payloads:
-    // count (files), bytes (used), quota (card - 512 MB reserve), cardFree
-    // (free-on-card). freeBytes stays = quota headroom for back-compat.
-    const uint64_t headroom = t.quota > t.used ? t.quota - t.used : 0;
-    String body = "{\"present\":true,\"unsupported\":" + String(t.unsupported ? "true" : "false") +
-                  ",\"count\":" + String(t.files) +
-                  ",\"bytes\":" + String((unsigned long long)t.used) +
-                  ",\"quota\":" + String((unsigned long long)t.quota) +
-                  ",\"cardTotal\":" + String((unsigned long long)t.cardTotal) +
-                  ",\"cardFree\":" + String((unsigned long long)t.cardFree) +
-                  ",\"freeBytes\":" + String((unsigned long long)headroom);
-    // Lane FSCAP: the listing is paged - ?limit=&offset= bound what one call
-    // returns (the store has no entry cap any more); `count` above is the
-    // whole-store total, `shown` is what this page carries, so the client can
-    // page on. Review fix: shown/listCount/nextOffset/more are computed from
-    // the STORE page (listJson's out-params) BEFORE tgArchiveAppendFiles appends
-    // the Telegram archive's read-only rows - archive rows must never inflate
-    // the paging counters or the client would skip store rows and re-append
-    // the archive rows on every page.
-    size_t limit = 0, offset = 0;
-    const String limQ = qparam(r, "limit");
-    const String offQ = qparam(r, "offset");
-    if (!limQ.isEmpty()) limit = (size_t)strtoul(limQ.c_str(), nullptr, 10);
-    if (!offQ.isEmpty()) offset = (size_t)strtoul(offQ.c_str(), nullptr, 10);
-    size_t shown = 0, listCount = 0;
-    files::ListPage pg;
-    pg.limit = limit;
-    pg.offset = offset;
-    pg.shownOut = &shown;
-    pg.totalOut = &listCount;
-    String list = files::listJson(qparam(r, "project"), "", true, true, pg);
+    // Lane E2-Z78: ?arc=<cursor> asks for the next page of the Telegram archive's rows alone (no store rows).
+    const bool arcOnly = r->hasParam("arc");
+    const String project = qparam(r, "project");
+    String body, list;
+    size_t offset = 0, shown = 0, listCount = 0;
+    {
+      agent::memory::WebLock card;   // never wait for a turn's tool (web_guard.h)
+      if (!card) return net::admission::sendCardBusy(r);
+      files::StorageTruth t = files::storageTruth();
+      if (!t.present) {
+        // Absent card, or a mounted card too small to support the store.
+        sendJson(r, 200, t.unsupported
+                             ? "{\"present\":false,\"unsupported\":true,\"files\":[]}"
+                             : "{\"present\":false,\"files\":[]}");
+        return;
+      }
+      // CUM-7: the four distinct truths so a client never reconciles two payloads:
+      // count (files), bytes (used), quota (card - 512 MB reserve), cardFree
+      // (free-on-card). freeBytes stays = quota headroom for back-compat.
+      const uint64_t headroom = t.quota > t.used ? t.quota - t.used : 0;
+      body = "{\"present\":true,\"unsupported\":" + String(t.unsupported ? "true" : "false") +
+             ",\"count\":" + String(t.files) +
+             ",\"bytes\":" + String((unsigned long long)t.used) +
+             ",\"quota\":" + String((unsigned long long)t.quota) +
+             ",\"cardTotal\":" + String((unsigned long long)t.cardTotal) +
+             ",\"cardFree\":" + String((unsigned long long)t.cardFree) +
+             ",\"freeBytes\":" + String((unsigned long long)headroom);
+      // Lane FSCAP: the listing is paged - ?limit=&offset= bound what one call
+      // returns (the store has no entry cap any more); `count` above is the
+      // whole-store total, `shown` is what this page carries, so the client can
+      // page on. Review fix: shown/listCount/nextOffset/more are computed from
+      // the STORE page (listJson's out-params) BEFORE tgArchiveAppendFiles appends
+      // the Telegram archive's read-only rows - archive rows must never inflate
+      // the paging counters or the client would skip store rows and re-append
+      // the archive rows on every page.
+      size_t limit = 0;
+      const String limQ = qparam(r, "limit");
+      const String offQ = qparam(r, "offset");
+      if (!limQ.isEmpty()) limit = (size_t)strtoul(limQ.c_str(), nullptr, 10);
+      if (!offQ.isEmpty()) offset = (size_t)strtoul(offQ.c_str(), nullptr, 10);
+      files::ListPage pg;
+      pg.limit = limit;
+      pg.offset = offset;
+      pg.shownOut = &shown;
+      pg.totalOut = &listCount;
+      list = arcOnly ? String("[]") : files::listJson(project, "", true, true, pg);
+    }   // the store's rows are in RAM; the archive's walk below never runs under this lock
     const size_t nextOffset = offset + shown;
-    const bool more = nextOffset < listCount;
-    tgArchiveAppendFiles(list, qparam(r, "project"));   // saved Telegram media, read-only
+    const bool more = !arcOnly && nextOffset < listCount;
+    // Saved Telegram media, read-only: one bounded page on the first store page, or from ?arc=.
+    String arcState;
+    if ((arcOnly || offset == 0) &&
+        !tgArchiveAppendFiles(list, project, arcOnly ? qparam(r, "arc") : String(), arcState))
+      return sendJson(r, 400, "{\"error\":\"bad archive cursor\"}");
     sendJson(r, 200, body + ",\"shown\":" + String((unsigned long)shown) +
                   ",\"listCount\":" + String((unsigned long)listCount) +
                   ",\"nextOffset\":" + String((unsigned long)nextOffset) +
-                  ",\"more\":" + (more ? "true" : "false") +
+                  ",\"more\":" + (more ? "true" : "false") + arcState +
                   ",\"files\":" + list + "}");
   });
 

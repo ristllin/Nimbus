@@ -31,6 +31,13 @@ namespace arc = nimbus::tgarc;
 constexpr const char* kFolderPrefix = "telegram-";
 constexpr size_t kRowsDefault = 50, kRowsMax = 200;
 constexpr size_t kFilesAll = 50, kFilesChat = 200;
+// Lane E2-Z78: a listing page always reads the root and every chat's folder of days whole (names only, about
+// 0.37 ms an entry on the classic's card) and at least one day step, whatever the time; day steps hold at most 64
+// entries and stop reading 40 ms into the step (16 entries with their sizes read in 6 to 10 ms; a step first passes
+// the entries earlier pages read in that day, 0.37 ms each). After that, no new day step starts once 400 ms have
+// passed (checked between day steps).
+constexpr size_t kMediaStepEntries = 64;
+constexpr uint32_t kMediaStepMs = 40, kMediaBudgetMs = 400;
 
 void sendJson(AsyncWebServerRequest* r, int code, const String& body) {
   AsyncWebServerResponse* res = r->beginResponse(code, "application/json", body);
@@ -482,17 +489,25 @@ bool tgArchiveIsItem(const std::string& project, const std::string& name) {
   return !folderChat(project).empty() && name.find('/') != std::string::npos;
 }
 
-void tgArchiveAppendFiles(String& filesJson, const String& project) {
-  agent::memory::WebLock card;   // re-enters the route's lock (web_guard.h)
-  if (!card) return;             // busy: the list goes out without the archive folders
-  const std::string proj(project.c_str());
-  if (!agent::tgarchive::available() || filesJson.length() < 2) return;
+bool tgArchiveAppendFiles(String& filesJson, const String& project, const String& cursor, String& state) {
+  state = "";
+  const std::string proj(project.c_str()), from(cursor.c_str());
+  if (!arc::validMediaCursor(from)) return false;
   const std::string chat = folderChat(proj);
-  if (!proj.empty() && chat.empty()) return;
-  const std::vector<arc::MediaRef> media =
-      arc::newestMedia(agent::tgarchive::cardFs(), chat, proj.empty() ? kFilesAll : kFilesChat);
+  if ((!proj.empty() && chat.empty()) || !agent::tgarchive::available() || filesJson.length() < 2) return true;
+  // Lane E2-Z78: one bounded page, never the whole walk. Each folder read takes the card lock for that step only
+  // (a try of kWebFillerWaitMs, never a wait); the task yields a tick between steps; once kMediaBudgetMs has passed
+  // at a check between day steps the page ends where the walk is and hands its cursor to the next request.
+  arc::MediaPageLimits lim;
+  lim.rows = proj.empty() ? kFilesAll : kFilesChat;
+  lim.stepEntries = kMediaStepEntries;
+  lim.stepMs = kMediaStepMs;
+  lim.budgetMs = kMediaBudgetMs;
+  lim.nowMs = [] { return (uint32_t)millis(); };
+  lim.pace = [] { vTaskDelay(1); };   // a tick for the tasks below the web task, the card lock free
+  const arc::MediaPage pg = arc::mediaPage(agent::tgarchive::cardFs(), chat, from, lim);
   String add;
-  for (const arc::MediaRef& m : media) {
+  for (const arc::MediaRef& m : pg.rows) {
     if (!arc::isTelegramChat(m.chat)) continue;
     if (add.length()) add += ',';
     add += "{\"project\":";
@@ -503,10 +518,19 @@ void tgArchiveAppendFiles(String& filesJson, const String& project) {
            nimbus::orch::fileKindName(nimbus::orch::fileKindForName(m.name)) +
            "\",\"createdAt\":0,\"readOnly\":true}";
   }
-  if (!add.length()) return;
+  static const char* const kEnds[] = {"done", "more", "busy", "error"};
+  state = String(",\"archive\":{\"state\":\"") + kEnds[(int)pg.end] + "\"";
+  if (pg.end != arc::MediaPage::End::Done) {
+    state += ",\"cursor\":";
+    jsonStr(state, pg.cursor);
+  }
+  if (pg.unread) state += ",\"unread\":true";   // a chat folder or a day this page could not read was passed
+  state += "}";
+  if (!add.length()) return true;
   filesJson.remove(filesJson.length() - 1);   // the closing ']'
   if (filesJson.length() > 1) filesJson += ',';
   filesJson += add + "]";
+  return true;
 }
 
 bool tgArchiveServeFile(AsyncWebServerRequest* r, const std::string& project,

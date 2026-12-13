@@ -1597,8 +1597,10 @@ function runSearch(q){
   if(q.length<2)return;
   const upd=(name,items)=>{if(seq!==_sSeq)return;const g=groups.find(x=>x.name===name);if(g){g.items=items;renderSearch(groups);}};
   fetch('/api/files/list').then(cardJson).then(d=>{   // busy: the group stays as it was
-    upd('Files',(d.files||[]).filter(f=>((f.project+'/'+f.name)||'').toLowerCase().indexOf(ql)>=0).slice(0,6)
-      .map(f=>({label:f.project+'/'+f.name,cx:_fbytes(f.bytes),act:()=>{goDest('memory');_openGroup('Files');}})));}).catch(()=>{});
+    const toFiles=()=>{goDest('memory');_openGroup('Files');},hits=(d.files||[]).filter(f=>((f.project+'/'+f.name)||'').toLowerCase().indexOf(ql)>=0).slice(0,6)
+      .map(f=>({label:f.project+'/'+f.name,cx:_fbytes(f.bytes),act:toFiles}));
+    if(d.more||(d.archive&&d.archive.state!=='done'))hits.push({label:'Not every file was searched',cx:'Files lists the rest',act:toFiles});
+    upd('Files',hits);}).catch(()=>{});
   fetch('/api/mem/vector?limit=6&query='+encodeURIComponent(q)).then(cardJson).then(d=>{
     const rows=(d.items||d.results||d.rows||[]);
     upd('Memory',rows.slice(0,6).map(m=>({label:((m.text||m.content||m.summary||'memory')+'').slice(0,80),cx:'memory',act:()=>{goDest('memory');_openGroup('Long-term memory');}})));}).catch(()=>{});
@@ -5428,11 +5430,13 @@ function tgArcExport(){const chat=$('tgArcChat').value,day=$('tgArcDay').value;i
 function loadFiles(){
   const box=$('filesList'); if(!box)return;
   const proj=($('filesProj')&&$('filesProj').value.trim())||'';
-  filesOffset=0;
-  _filesPage(box,proj,0,false).then(d=>{
+  filesOffset=0;filesArc=null;filesUnread=false;
+  const c={s:++filesSeq,rows:0,t:Date.now(),busy:0};
+  _filesPage(box,proj,0,false,undefined,c).then(d=>{
+    if(!d||c.s!==filesSeq)return;
     cardBusyNote(box,false);
     if($('filesStat'))$('filesStat').textContent=d.present
-      ?((d.count||0)+' files · '+_fbytes(d.bytes)+' used'+(d.freeBytes!==undefined?(' · '+_fbytes(d.freeBytes)+' free'):''))
+      ?((d.count||0)+' stored files · '+_fbytes(d.bytes)+' used'+(d.freeBytes!==undefined?(' · '+_fbytes(d.freeBytes)+' free'):''))
       :'No SD card - insert a card to store files';
     // Real card size/free + the file quota with a caption (CUM-68, N5 payload).
     if($('filesQuota')){const c=d.card||{},q=d.quota||{},_mb=n=>n>=1024?((n/1024).toFixed(1)+' GB'):(Math.round(n)+' MB');
@@ -5440,14 +5444,15 @@ function loadFiles(){
       if(c.sizeMB!==undefined)parts.push('Card: '+_mb(c.freeMB||0)+' free of '+_mb(c.sizeMB));
       if(q.limitMB)parts.push('file quota '+_mb(q.usedMB||0)+' of '+_mb(q.limitMB));
       $('filesQuota').textContent=d.present?parts.join(' · '):'';}
-    if(!(d.files||[]).length&&!proj)box.innerHTML='<span class=hint>No files</span>';
-    else if(!(d.files||[]).length)box.innerHTML='<span class=hint>No files in '+_fesc(proj)+'</span>';
-  }).catch(e=>{if(!onCardBusy(e,'files',loadFiles,box))box.innerHTML='<span class=hint>Files unavailable</span>';});
+    const none=!box.querySelector('tbody tr');
+    if(none&&!proj)box.innerHTML='<span class=hint>No files</span>';
+    else if(none)box.innerHTML='<span class=hint>No files in '+_fesc(proj)+'</span>';
+  }).catch(e=>{if(c.s===filesSeq&&!onCardBusy(e,'files',loadFiles,box))box.innerHTML='<span class=hint>Files unavailable</span>';});
 }
 // Lane FSCAP: the listing is paged server-side (the store has no entry cap), so the
 // panel fetches one page at a time and offers "Show more" while the server's
 // nextOffset < listCount (store rows only; archive rows never inflate them).
-let filesOffset=0;
+let filesOffset=0,filesListCount=0,filesStoreMore=false,filesArc=null,filesSeq=0,filesUnread=false;
 function _fileRow(f){
   // "view" only for what the device is willing to render inline (the server
   // decides; this just avoids offering a link that would download anyway).
@@ -5468,32 +5473,57 @@ function _bindFileRows(box){
     const fd=new FormData();fd.append('project',a.dataset.rmp);fd.append('name',a.dataset.rmn);
     fetch('/api/files/rm',{method:'POST',body:fd}).then(r=>r.ok?loadFiles():Promise.reject(r.status)).catch(()=>toast('Couldn\'t delete - try again'));});});
 }
-function _filesPage(box,proj,offset,append){
-  const q='?limit=1000&offset='+offset+(proj?('&project='+encodeURIComponent(proj)):'');
+function _filesPage(box,proj,offset,append,arc,c){
+  const q=(arc!==undefined?'?arc='+encodeURIComponent(arc):'?limit=1000&offset='+offset)+(proj?('&project='+encodeURIComponent(proj)):'');
   return fetch('/api/files/list'+q).then(jok).then(d=>{
+    if(c.s!==filesSeq)return null;
     const all=d.files||[];
-    // The server appends the Telegram archive's read-only rows to every page as
-    // a fixed suffix: render them on the first page only, never re-append them.
-    const files=append?all.filter(f=>!f.readOnly):all;
+    // The archive's read-only rows come on the first store page and on ?arc= pages
+    // (one bounded page each, lane E2-Z78): a later store page never repeats them.
+    const files=(append&&arc===undefined)?all.filter(f=>!f.readOnly):all;
     let tb=box.querySelector('tbody');
     if(!append||!tb) box.innerHTML='<table><tbody>'+files.map(_fileRow).join('')+'</tbody></table>';
     else files.forEach(f=>tb.insertAdjacentHTML('beforeend',_fileRow(f)));
-    tb=box.querySelector('tbody');
     _bindFileRows(box);
     // The server pages on STORE rows only: nextOffset/more/listCount come from
-    // the store page, never inflated by the archive rows (review fix).
-    filesOffset=(d.nextOffset!==undefined)?d.nextOffset:offset+(d.shown||0);
-    const listCount=(d.listCount!==undefined)?d.listCount:(d.count||0);
-    const more=d.more!==undefined?d.more:(filesOffset<listCount);
-    const moreRow=box.querySelector('#filesMoreRow'); if(moreRow)moreRow.remove();
-    if(more&&tb){
-      const tr=document.createElement('tr'); tr.id='filesMoreRow';
-      tr.innerHTML='<td colspan=4><a href="#" id=filesMore>Show more ('+filesOffset+' of '+listCount+' shown)</a></td>';
-      tb.appendChild(tr);
-      $('filesMore').onclick=e=>{e.preventDefault(); _filesPage(box,proj,filesOffset,true);};
+    // the store page, never inflated by the archive rows (review fix). The
+    // archive's own page says done, more (its cursor), busy or error.
+    if(arc===undefined){
+      filesOffset=(d.nextOffset!==undefined)?d.nextOffset:offset+(d.shown||0);
+      filesListCount=(d.listCount!==undefined)?d.listCount:(d.count||0);
+      filesStoreMore=d.more!==undefined?d.more:(filesOffset<filesListCount);
     }
+    if(arc!==undefined||!offset)filesArc=d.archive||null;
+    const a=filesArc||{};
+    filesUnread=filesUnread||!!a.unread;
+    c.rows+=files.length;
+    // Ruling 171: a stale listing touches nothing (filesSeq); the page follows the cursor to
+    // 50 rows for at most 5 s after the first ask, and asks a busy archive again 0.5 s later,
+    // at most three times in a row; a failed hop keeps the rows and offers the same cursor.
+    const t=Date.now()-c.t<5000,busy=a.state==='busy'&&c.busy<3&&t,fol=a.state==='more'&&c.rows<50&&t;
+    if(busy||fol){c.busy=busy?c.busy+1:0;
+      return new Promise(r=>setTimeout(r,busy?500:0)).then(()=>_filesHop(box,proj,c,a.cursor||'')).then(()=>d);}
+    _filesMore(box,proj,c);
     return d;
   });
+}
+function _filesHop(box,proj,c,cur){
+  if(c.s!==filesSeq)return Promise.resolve();
+  return _filesPage(box,proj,0,true,cur,c).catch(e=>{if(c.s!==filesSeq)return;
+    filesArc={state:e===CARD_BUSY?(_busyCard?'busy':'dbusy'):'retry',cursor:cur};_filesMore(box,proj,c);});
+}
+function _filesMore(box,proj,c){
+  const tb=box.querySelector('tbody'),o=$('filesMoreRow'),a=filesArc||{},st=a.state;
+  if(o)o.remove();
+  const txt=filesStoreMore?'Show more ('+filesOffset+' of '+filesListCount+' shown)':st==='more'?'Show more':st==='busy'?'The card was busy. Show more'
+    :st==='dbusy'?'The device was busy. Show more':st==='error'?'Some files could not be read, so this list is not complete. Try again':st==='retry'?'The list stopped here. Try again':'',
+    note=filesUnread&&st!=='error'?'Some files could not be read, so this list is not complete. ':'';
+  if(!tb||!(txt||note))return;
+  tb.insertAdjacentHTML('beforeend','<tr id=filesMoreRow><td colspan=4>'+note+(txt?'<a href="#" id=filesMore>'+txt+'</a>':'')+'</td></tr>');
+  if(txt)$('filesMore').onclick=e=>{e.preventDefault();$('filesMoreRow').remove();
+    const n={s:c.s,rows:0,t:Date.now(),busy:0};
+    (filesStoreMore?_filesPage(box,proj,filesOffset,true,undefined,n):_filesHop(box,proj,n,a.cursor||''))
+      .catch(()=>{if(n.s!==filesSeq)return;toast('Couldn\'t list more - try again');_filesMore(box,proj,n);});};
 }
 $('filesRefresh')&&($('filesRefresh').onclick=loadFiles);
 $('filesProj')&&$('filesProj').addEventListener('keydown',e=>{if(e.key==='Enter')loadFiles();});

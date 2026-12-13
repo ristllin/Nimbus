@@ -951,6 +951,14 @@ PressureOutcome Archive::pressurePass(uint64_t freeBytes, uint64_t totalBytes) {
 
 // ---- reading -------------------------------------------------------------------
 
+namespace {
+// listDays' order: newest first, "undated" last (as a string it would sort above every date).
+bool dayFirst(const std::string& a, const std::string& b) {
+  if ((a == "undated") != (b == "undated")) return b == "undated";
+  return a > b;
+}
+}  // namespace
+
 std::vector<std::string> listChats(Fs& fs) {
   std::vector<std::string> out;
   for (const Entry& e : fs.list(kRoot))
@@ -964,11 +972,7 @@ std::vector<std::string> listDays(Fs& fs, const std::string& chat) {
   if (!validChatDir(chat)) return out;
   for (const Entry& e : fs.list(chatDirPath(chat)))
     if (e.dir && validDay(e.name)) out.push_back(e.name);
-  // Newest first, "undated" last (as a string it would sort above every date).
-  std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
-    if ((a == "undated") != (b == "undated")) return b == "undated";
-    return a > b;
-  });
+  std::sort(out.begin(), out.end(), dayFirst);   // newest first, "undated" last
   return out;
 }
 
@@ -1103,26 +1107,179 @@ bool isMediaName(const std::string& name) {
   return ext != "json" && ext != "part" && ext != "tmp";
 }
 
-std::vector<MediaRef> newestMedia(Fs& fs, const std::string& chat, size_t limit) {
-  std::vector<std::pair<std::string, std::string>> dayDirs;   // (day, chat)
-  for (const std::string& c : listChats(fs)) {
-    if (!chat.empty() && c != chat) continue;
-    for (const std::string& d : listDays(fs, c)) dayDirs.emplace_back(d, c);
+Fs::Step Fs::listSome(const std::string& dir, size_t skip, size_t max, uint32_t, bool,
+                      std::vector<Entry>& out) {
+  const std::vector<Entry> all = list(dir);
+  for (size_t i = skip; i < all.size() && out.size() < max; ++i) out.push_back(all[i]);
+  return skip + out.size() >= all.size() ? Step::End : Step::More;
+}
+
+namespace {
+
+constexpr size_t kCursorPosMax = 10000000;
+
+struct MediaCursor {
+  std::string day, chat;   // "" (both): the start
+  size_t pos = 0;          // the day folder's entries already read
+};
+
+// "<day>/<chat>/<entries read>", or "" for the start.
+bool parseMediaCursor(const std::string& s, MediaCursor& c) {
+  c = MediaCursor();
+  if (s.empty()) return true;
+  const size_t a = s.find('/');
+  const size_t b = a == std::string::npos ? a : s.find('/', a + 1);
+  if (b == std::string::npos) return false;
+  c.day = s.substr(0, a);
+  c.chat = s.substr(a + 1, b - a - 1);
+  const std::string n = s.substr(b + 1);
+  if (!validDay(c.day) || !validChatDir(c.chat) || n.empty() || n.size() > 8 ||
+      n.find_first_not_of("0123456789") != std::string::npos)
+    return false;
+  c.pos = (size_t)std::strtoul(n.c_str(), nullptr, 10);
+  return c.pos <= kCursorPosMax;
+}
+
+// The walk's order: newest day first across chats ("undated" last), chats in name order inside one day. A pair
+// is (day, index into the sorted chats): a day name fits std::string's small buffer, so the list costs only its own
+// reserved block, never a heap block per pair (ruling 172: a string per pair took internal heap on every page).
+using DayChat = std::pair<std::string, size_t>;
+bool pairFirst(const DayChat& a, const DayChat& b) {
+  return a.first != b.first ? dayFirst(a.first, b.first) : a.second < b.second;
+}
+
+}  // namespace
+
+bool validMediaCursor(const std::string& cursor) {
+  MediaCursor c;
+  return parseMediaCursor(cursor, c);
+}
+
+namespace {
+
+// One page of the media walk: the steps, the budget and where the page ends.
+class MediaWalk {
+ public:
+  MediaWalk(Fs& fs, const MediaPageLimits& lim) : fs_(fs), lim_(lim), t0_(lim.nowMs ? lim.nowMs() : 0) {}
+  MediaPage pg;
+
+  // The page ends here: true, so a caller returns at once.
+  bool stop(MediaPage::End end, const std::string& at) {
+    pg.end = end;
+    pg.cursor = at;
+    return true;
   }
-  std::sort(dayDirs.begin(), dayDirs.end(), [](const auto& a, const auto& b) {
-    return a.first != b.first ? a.first > b.first : a.second < b.second;
-  });
-  std::vector<MediaRef> out;
-  for (const auto& dc : dayDirs) {
-    std::vector<Entry> es = fs.list(dayDirPath(dc.second, dc.first));
-    std::sort(es.begin(), es.end(), [](const Entry& a, const Entry& b) { return a.name > b.name; });
-    for (const Entry& e : es) {
-      if (e.dir || !isMediaName(e.name)) continue;
-      if (out.size() >= limit) return out;
-      out.push_back({dc.second, dc.first, e.name, e.size});
+  // A folder of chats or of one chat's days, read whole as one step (names only). False when the page ended on it:
+  // busy (the page's own cursor is handed back) or an unreadable root (error). A chat folder whose read fails is
+  // said (unread) and the days read before the failure are walked; none read, the chat is left out of this page.
+  bool folders(const std::string& dir, bool chats, const std::string& cursor, std::vector<std::string>& names) {
+    std::vector<Entry> es;
+    const Fs::Step st = step(dir, 0, SIZE_MAX, 0, false, es);
+    if (st == Fs::Step::Busy || (chats && st == Fs::Step::Error)) return !failed(st, [&] { return cursor; });
+    pg.unread |= st == Fs::Step::Error;
+    for (const Entry& e : es)
+      if (e.dir && (chats ? validChatDir(e.name) : validDay(e.name))) names.push_back(e.name);
+    return true;
+  }
+  // Every (day, chat index) pair of the chats the walk shows, in the walk's order, the list reserved once after
+  // the folder reads. False when the page ended on a folder read.
+  bool pairs(const std::vector<std::string>& chats, const std::string& chat, const std::string& cursor,
+             std::vector<DayChat>& out) {
+    std::vector<std::vector<std::string>> days(chats.size());
+    size_t n = 0;
+    for (size_t i = 0; i < chats.size(); ++i) {
+      // The all-chats walk leaves out what the route does not show (the restored folder): the route's own test.
+      if (chat.empty() ? !isTelegramChat(chats[i]) : chats[i] != chat) continue;
+      if (!folders(chatDirPath(chats[i]), false, cursor, days[i])) return false;
+      n += days[i].size();
     }
+    // Each chat's days newest first (listDays' order), then merged across chats: the newest next day wins, the
+    // lower chat index on a tie, so the list comes out in the walk's order.
+    for (std::vector<std::string>& ds : days) std::sort(ds.begin(), ds.end(), dayFirst);
+    std::vector<size_t> next(chats.size(), 0);
+    out.reserve(n);
+    for (size_t k = 0; k < n; ++k) {
+      size_t best = chats.size();
+      for (size_t i = 0; i < chats.size(); ++i)
+        if (next[i] < days[i].size() && (best == chats.size() || dayFirst(days[i][next[i]], days[best][next[best]])))
+          best = i;
+      out.emplace_back(std::move(days[best][next[best]++]), best);
+    }
+    return true;
   }
-  return out;
+  // One day folder of one chat from `pos`; true when the page ended inside it. The row cap is met at the next media
+  // row (the cursor names that entry), so "more" means a row is there; an unreadable day is passed and said.
+  bool day(const std::string& d, const std::string& c, size_t pos) {
+    const std::string dir = dayDirPath(c, d);
+    auto at = [&] { return d + "/" + c + "/" + std::to_string(pos); };
+    for (;;) {
+      if (spent()) return stop(MediaPage::End::More, at());
+      std::vector<Entry> es;
+      const Fs::Step st = step(dir, pos, lim_.stepEntries ? lim_.stepEntries : 1, lim_.stepMs, true, es);
+      if (st == Fs::Step::Busy) return failed(st, at);
+      if (st == Fs::Step::Error) {
+        pg.unread = true;
+        break;
+      }
+      for (const Entry& e : es) {
+        if (!e.dir && isMediaName(e.name)) {
+          if (pg.rows.size() >= lim_.rows) return stop(MediaPage::End::More, at());
+          pg.rows.push_back({c, d, e.name, e.size});
+        }
+        ++pos;
+        moved_ = true;
+      }
+      if (st == Fs::Step::End) break;
+    }
+    moved_ = true;
+    return false;
+  }
+
+ private:
+  Fs& fs_;
+  const MediaPageLimits& lim_;
+  uint32_t t0_;
+  bool moved_ = false;   // the budget ends a page only once the walk has moved past its cursor
+
+  bool spent() const { return moved_ && lim_.budgetMs && lim_.nowMs && lim_.nowMs() - t0_ >= lim_.budgetMs; }
+  Fs::Step step(const std::string& dir, size_t skip, size_t max, uint32_t ms, bool sizes, std::vector<Entry>& out) {
+    if (pg.steps++ && lim_.pace) lim_.pace();
+    return fs_.listSome(dir, skip, max, ms, sizes, out);
+  }
+  template <class At>
+  bool failed(Fs::Step st, const At& at) {
+    if (st != Fs::Step::Busy && st != Fs::Step::Error) return false;
+    return stop(st == Fs::Step::Busy ? MediaPage::End::Busy : MediaPage::End::Error, at());
+  }
+};
+
+}  // namespace
+
+MediaPage mediaPage(Fs& fs, const std::string& chat, const std::string& cursor, const MediaPageLimits& lim) {
+  MediaWalk w(fs, lim);
+  MediaCursor cur;
+  if (!parseMediaCursor(cursor, cur)) {
+    w.stop(MediaPage::End::Error, std::string());
+    return std::move(w.pg);
+  }
+  // Every page reads the root and each chat's folder of days first (names only, one step each), so the newest day
+  // across chats comes first; a (day, chat) pair before the cursor's is passed, one that is gone is walked past.
+  std::vector<std::string> chats;
+  if (!w.folders(kRoot, true, cursor, chats)) return std::move(w.pg);
+  std::sort(chats.begin(), chats.end());
+  std::vector<DayChat> pairs;
+  if (!w.pairs(chats, chat, cursor, pairs)) return std::move(w.pg);
+  const auto it = std::lower_bound(chats.begin(), chats.end(), cur.chat);
+  const DayChat at{cur.day, cursor.empty() ? 0 : size_t(it - chats.begin())};
+  const bool atKnown = it != chats.end() && *it == cur.chat;
+  for (const DayChat& p : pairs) {
+    // A pair before the cursor's was read by earlier pages; a cursor chat that is gone sorts where it was.
+    if (!cursor.empty() && pairFirst(p, at)) continue;
+    const bool resume = !cursor.empty() && atKnown && p == at;
+    if (w.day(p.first, chats[p.second], resume ? cur.pos : 0)) return std::move(w.pg);
+  }
+  w.stop(MediaPage::End::Done, std::string());
+  return std::move(w.pg);
 }
 
 }  // namespace tgarc

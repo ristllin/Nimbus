@@ -29,6 +29,8 @@
 #include "agent/safety_activity_store.h"  // SAFETY? - activity log + allowlist summary (CUM-215)
 #include "nimbus_board_flip.h"    // per-board display-flip base (CUM-189)
 #include "version.h"
+#include "agent/tg_archive.h"         // TGARCDROP: drops the L19 leg's synthetic archive chat
+#include "nimbus/tg_archive.h"
 #include "agent/memory_subsystem.h"    // STATUS - storage tier + vector stats
 #include "sys/agent_log.h"           // alogf - MEDIATEST result to /api/log
 #include "agent/adapters/audio_tts.h"  // SPKSAY - TTS + speaker test
@@ -397,6 +399,21 @@ void nvsFill(int entries) {
 // that is wired, parse the page here (the host-tested parser) and run text and
 // command updates through the public inject queue, reporting the per-type shape
 // so the leg is never a silent pass.
+// TGARCDROP <chat>: that chat's Telegram archive folder removed (lane E2-Z78: the L19 whole-listing leg seeds a
+// synthetic chat with one big day and drops it with this verb after, failed or not). removeTree reads each folder
+// under one card-lock take (seconds for a day of a few hundred entries: web pages answer busy and a turn waits
+// meanwhile), then removes the files one lock take each; the loop leaves the watchdog for the drop and is put back
+// on every path. Test images only; the archive keeps everything otherwise.
+void tgArcDrop(String chat) {
+  chat.trim();
+  const std::string c(chat.c_str());
+  if (!nimbus::tgarc::isTelegramChat(c)) { reply("TGARCDROP ERR bad chat"); return; }
+  esp_task_wdt_delete(nullptr);   // one remove per file: seconds for a big day (as CARDTIME)
+  const bool ok = agent::tgarchive::cardFs().removeTree(nimbus::tgarc::chatDirPath(c));
+  esp_task_wdt_add(nullptr);
+  reply(String("TGARCDROP ") + c.c_str() + (ok ? " removed" : " failed"));
+}
+
 void tgInject(const String& json) {
   if (s_h.tgInjectRaw) { reply(s_h.tgInjectRaw(json)); return; }
   std::vector<nimbus::tg::Update> ups;
@@ -2749,6 +2766,7 @@ void dispatch(String line) {
   }
   if (line.startsWith("FLSTAT ")) { flashStat(line.substring(7)); return; }
   if (line.startsWith("BATTFLAP")) { battFlap(line.substring(8)); return; }
+  if (line.startsWith("TGARCDROP ")) { tgArcDrop(line.substring(10)); return; }
   if (line.startsWith("TGINJECT ")) {
     tgInject(line.substring(9));
     return;

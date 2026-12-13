@@ -6,7 +6,11 @@ joints have unmounted cards before). This pulls everything user-valuable over
 the token-gated HTTP API into a dated folder:
 
   <dest>/<devName>/<YYYY-MM-DD_HHMM>/
-    files/<project>/<name>       every artifact-store file, byte-for-byte
+    files/<project>/<name>       every artifact-store file, byte-for-byte, and the saved
+                                 Telegram media, only as the rows the paged listing names
+                                 (telegram-<chat>/<day>/<file>, through /api/files/dl): no
+                                 other route (no day ZIP, no index records); a row the
+                                 listing skips or doubles (its stated limit) is so here too
     vectors.json                 the full vector DB (content + metadata, paged)
     episodic.jsonl               the full episodic history (day-streams, paged)
     scratchpad.json              goal tiers
@@ -33,6 +37,8 @@ import datetime
 import json
 import pathlib
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -46,6 +52,75 @@ def get(base, tok, path, params=None, timeout=30):
     req = urllib.request.Request(url, headers={"X-Nimbus-Token": tok})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
+
+
+class ListingUnfinished(Exception):
+    pass
+
+
+def _listing_page(base, tok, params, wait, tries=10):
+    """One listing request; a 503 (busy) is waited out (Retry-After, else 1 s) and asked again, at most `tries`."""
+    for _ in range(tries):
+        try:
+            return json.loads(get(base, tok, "/api/files/list", params))
+        except urllib.error.HTTPError as e:
+            if e.code != 503:
+                raise
+            wait(float(e.headers.get("Retry-After") or 1))
+    raise ListingUnfinished(f"busy {tries} times at {params}")
+
+
+def _follow_archive(base, tok, arc, files, wait, seen):
+    """The archive's pages from the state `arc` until "done": why it stopped short, or "". `seen["unread"]` is set
+    as soon as a page says it passed an unreadable folder, so an exception after it still reaches the manifest."""
+    busy = 0
+    seen["unread"] = seen.get("unread") or bool(arc and arc.get("unread"))
+    while arc and arc.get("state") in ("more", "busy"):
+        busy = busy + 1 if arc["state"] == "busy" else 0
+        if busy > 10:
+            return f"busy at {arc.get('cursor')}"
+        if busy:
+            wait(1)
+        page = _listing_page(base, tok, {"arc": arc.get("cursor", "")}, wait)
+        files.extend(page.get("files", []))
+        nxt = page.get("archive") or {"state": "done"}
+        seen["unread"] = seen["unread"] or bool(nxt.get("unread"))
+        if nxt.get("state") == "more" and nxt.get("cursor") == arc.get("cursor"):
+            return f"the cursor did not move at {arc.get('cursor')}"
+        arc = nxt
+    if arc and arc.get("state") != "done":
+        return f"{arc.get('state')} at {arc.get('cursor')}"
+    return ""
+
+
+def list_all_files(base, tok, manifest, wait=time.sleep):
+    """Every file the listing names. The store pages by offset while "more"; then the Telegram archive's media,
+    one bounded page per cursor until its state is "done" (lane E2-Z78): a "busy" page is asked again after a
+    short wait (at most 10 times in a row); an "error", a cursor that does not move, a listing that cannot be
+    finished and a page that passed an unreadable folder ("unread") are said in the manifest, naming the phase, and
+    what was listed is returned. A device released before the paged listing sends no "archive" field: its archive
+    rows ride the first page."""
+    files, seen, arc = [], {}, None
+    try:
+        page = _listing_page(base, tok, {"limit": 1000, "offset": 0}, wait)
+        files, arc = list(page.get("files", [])), page.get("archive")
+        while page.get("more") and page.get("nextOffset"):
+            page = _listing_page(base, tok, {"limit": 1000, "offset": page["nextOffset"]}, wait)
+            files.extend(f for f in page.get("files", []) if not f.get("readOnly"))
+    except Exception as e:  # noqa: BLE001 - the manifest says it; the backup goes on with what was listed
+        manifest["errors"].append(
+            f"artifact store not listed to the end: {type(e).__name__}: {e}; the saved Telegram media were not followed"
+        )
+        return files
+    try:
+        why = _follow_archive(base, tok, arc, files, wait, seen)
+    except Exception as e:  # noqa: BLE001
+        why = f"{type(e).__name__}: {e}"
+    if seen.get("unread"):
+        manifest["errors"].append("saved Telegram media: the device passed a folder it could not read (unread)")
+    if why:
+        manifest["errors"].append(f"saved Telegram media not listed to the end: {why}")
+    return files
 
 
 def export_episodic(base, tok, root, manifest):
@@ -111,8 +186,7 @@ def main():
     (root / "state.json").write_bytes(json.dumps(state, indent=1).encode())
 
     # ---- artifact store: every file, byte-for-byte -------------------------
-    listing = json.loads(get(base, tok, "/api/files/list"))
-    files = listing.get("files", [])
+    files = list_all_files(base, tok, manifest)
     fdir = root / "files"
     for f in files:
         proj, name, size = f["project"], f["name"], f.get("bytes", 0)

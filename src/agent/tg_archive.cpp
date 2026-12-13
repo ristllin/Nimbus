@@ -12,6 +12,9 @@
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <cerrno>
 #include <solide/storage.h>   // cardSizeMB / freeMB - the storage-pressure inputs
 
 #include <atomic>
@@ -24,6 +27,7 @@
 #include "memory_subsystem.h"  // dataFs, Lock, haveSd, erasing, noteSdIoResult
 #include "nimbus/fault.h"      // FAULT sd_io: a card that fails writes
 #include "nimbus/tg_archive.h"
+#include "nimbus/sys/web_guard.h"  // kWebFillerWaitMs: a listing step's try on the web task
 #include "store.h"             // owner chat for the one storage notice; the boot token
 #include "telegram.h"          // send() for that notice, isAllowed() for the trust check
 
@@ -185,8 +189,58 @@ class CardFs : public arc::Fs {
     d.close();
     return out;
   }
+  // Lane E2-Z78: one step of a folder read for the paged media listing. POSIX readdir on the mounted path (no File
+  // and no open per entry, which cost 0.02 s an entry in a 185-entry day on the classic) and a stat for a media
+  // file's size only. The card lock for this step alone: from the web task a try of kWebFillerWaitMs (LoopLock caps
+  // a watched task there), never a wait; busy ends the page and the page asks again.
+  Step listSome(const std::string& dir, size_t skip, size_t max, uint32_t stepMs, bool sizes,
+                std::vector<arc::Entry>& out) override {
+    memory::LoopLock g(nimbus::sys::kWebFillerWaitMs);
+    if (!g) return Step::Busy;
+    const char* mp = fs_.mountpoint();
+    char vp[kVp];
+    const int n = mp ? snprintf(vp, sizeof(vp), "%s%s", mp, dir.c_str()) : -1;
+    if (n <= 0 || n >= kVp - 82) return Step::Error;
+    errno = 0;
+    DIR* d = opendir(vp);
+    if (!d) return errno == ENOENT ? Step::End : Step::Error;
+    Step st = skipEntries(d, skip);
+    const uint32_t t0 = millis();   // the step's own reading starts after the entries earlier pages read
+    while (st == Step::More && out.size() < max && !(stepMs && !out.empty() && millis() - t0 >= stepMs))
+      st = readOne(d, vp, n, sizes, out);
+    closedir(d);
+    return st;
+  }
 
  private:
+  static constexpr int kVp = 192;
+  static Step next(DIR* d, struct dirent*& e) {
+    errno = 0;
+    e = readdir(d);
+    return e ? Step::More : (errno ? Step::Error : Step::End);
+  }
+  static Step skipEntries(DIR* d, size_t skip) {
+    struct dirent* e = nullptr;
+    Step st = Step::More;
+    for (size_t i = 0; i < skip && st == Step::More; ++i) st = next(d, e);
+    return st;
+  }
+  // The next entry, with a media file's size from a stat of `vp` (the folder's path, `n` long) plus its name.
+  static Step readOne(DIR* d, char* vp, int n, bool sizes, std::vector<arc::Entry>& out) {
+    struct dirent* e = nullptr;
+    const Step st = next(d, e);
+    if (st != Step::More) return st;
+    arc::Entry en{e->d_name, e->d_type == DT_DIR, 0};
+    if (sizes && !en.dir && arc::isMediaName(en.name)) {
+      struct stat fst;
+      snprintf(vp + n, kVp - n, "/%s", e->d_name);
+      if (stat(vp, &fst) == 0) en.size = (uint64_t)fst.st_size;
+      vp[n] = 0;
+    }
+    out.push_back(std::move(en));
+    return Step::More;
+  }
+
   fs::FS& fs_;
   bool card_;
 };
