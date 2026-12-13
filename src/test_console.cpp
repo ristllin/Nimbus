@@ -594,9 +594,10 @@ void nvsFill(int entries) {
 // command updates through the public inject queue, reporting the per-type shape
 // so the leg is never a silent pass.
 // TGARCDROP <chat>: that chat's Telegram archive folder removed (lane E2-Z78: the L19 whole-listing leg seeds a
-// synthetic chat with one big day and drops it with this verb after, failed or not). removeTree takes the card lock
-// per file, so the card stays free between removals; the loop leaves the watchdog for the drop and is put back on
-// every path. Test images only; the archive keeps everything otherwise.
+// synthetic chat with one big day and drops it with this verb after, failed or not). removeTree reads each folder
+// under one card-lock take (seconds for a day of a few hundred entries: web pages answer busy and a turn waits
+// meanwhile), then removes the files one lock take each; the loop leaves the watchdog for the drop and is put back
+// on every path. Test images only; the archive keeps everything otherwise.
 void tgArcDrop(String chat) {
   chat.trim();
   const std::string c(chat.c_str());

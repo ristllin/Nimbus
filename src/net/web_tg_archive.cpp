@@ -31,10 +31,11 @@ namespace arc = nimbus::tgarc;
 constexpr const char* kFolderPrefix = "telegram-";
 constexpr size_t kRowsDefault = 50, kRowsMax = 200;
 constexpr size_t kFilesAll = 50, kFilesChat = 200;
-// Lane E2-Z78: a listing page first reads the root and every chat's folder of days whole (names only, about
-// 0.37 ms an entry on the classic's card), then day folders in steps of at most 64 entries that stop reading 40 ms
-// into the step (16 entries with their sizes read in 6 to 10 ms; a step first passes the entries earlier pages read
-// in that day, 0.37 ms each). No step starts after 400 ms (checked between steps).
+// Lane E2-Z78: a listing page always reads the root and every chat's folder of days whole (names only, about
+// 0.37 ms an entry on the classic's card) and at least one day step, whatever the time; day steps hold at most 64
+// entries and stop reading 40 ms into the step (16 entries with their sizes read in 6 to 10 ms; a step first passes
+// the entries earlier pages read in that day, 0.37 ms each). After that, no new day step starts once 400 ms have
+// passed (checked between day steps).
 constexpr size_t kMediaStepEntries = 64;
 constexpr uint32_t kMediaStepMs = 40, kMediaBudgetMs = 400;
 
@@ -496,7 +497,7 @@ bool tgArchiveAppendFiles(String& filesJson, const String& project, const String
   if ((!proj.empty() && chat.empty()) || !agent::tgarchive::available() || filesJson.length() < 2) return true;
   // Lane E2-Z78: one bounded page, never the whole walk. Each folder read takes the card lock for that step only
   // (a try of kWebFillerWaitMs, never a wait); the task yields a tick between steps; once kMediaBudgetMs has passed
-  // at a check between steps the page ends where the walk is and hands its cursor to the next request.
+  // at a check between day steps the page ends where the walk is and hands its cursor to the next request.
   arc::MediaPageLimits lim;
   lim.rows = proj.empty() ? kFilesAll : kFilesChat;
   lim.stepEntries = kMediaStepEntries;
@@ -523,6 +524,7 @@ bool tgArchiveAppendFiles(String& filesJson, const String& project, const String
     state += ",\"cursor\":";
     jsonStr(state, pg.cursor);
   }
+  if (pg.unread) state += ",\"unread\":true";   // a chat folder or a day this page could not read was passed
   state += "}";
   if (!add.length()) return true;
   filesJson.remove(filesJson.length() - 1);   // the closing ']'

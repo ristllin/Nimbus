@@ -5151,7 +5151,7 @@ function tgArcExport(){const chat=$('tgArcChat').value,day=$('tgArcDay').value;i
 function loadFiles(){
   const box=$('filesList'); if(!box)return;
   const proj=($('filesProj')&&$('filesProj').value.trim())||'';
-  filesOffset=0;filesArc=null;
+  filesOffset=0;filesArc=null;filesUnread=false;
   const c={s:++filesSeq,rows:0,t:Date.now(),busy:0};
   _filesPage(box,proj,0,false,undefined,c).then(d=>{
     if(!d||c.s!==filesSeq)return;
@@ -5177,7 +5177,7 @@ R"=====(
 // panel fetches one page at a time and offers "Show more" while the server's
 // nextOffset < listCount (store rows only; archive rows never inflate them).
 R"=====(
-let filesOffset=0,filesListCount=0,filesStoreMore=false,filesArc=null,filesSeq=0;
+let filesOffset=0,filesListCount=0,filesStoreMore=false,filesArc=null,filesSeq=0,filesUnread=false;
 function _fileRow(f){
 )====="
   // "view" only for what the device is willing to render inline (the server
@@ -5228,13 +5228,14 @@ R"=====(
     }
     if(arc!==undefined||!offset)filesArc=d.archive||null;
     const a=filesArc||{};
+    filesUnread=filesUnread||!!a.unread;
     c.rows+=files.length;
 )====="
     // Ruling 171: a stale listing touches nothing (filesSeq); the page follows the cursor to
     // 50 rows for at most 5 s after the first ask, and asks a busy archive again 0.5 s later,
     // at most three times in a row; a failed hop keeps the rows and offers the same cursor.
 R"=====(
-    const busy=a.state==='busy'&&c.busy<3,fol=a.state==='more'&&c.rows<50&&Date.now()-c.t<5000;
+    const t=Date.now()-c.t<5000,busy=a.state==='busy'&&c.busy<3&&t,fol=a.state==='more'&&c.rows<50&&t;
     if(busy||fol){c.busy=busy?c.busy+1:0;
       return new Promise(r=>setTimeout(r,busy?500:0)).then(()=>_filesHop(box,proj,c,a.cursor||'')).then(()=>d);}
     _filesMore(box,proj,c);
@@ -5242,17 +5243,19 @@ R"=====(
   });
 }
 function _filesHop(box,proj,c,cur){
+  if(c.s!==filesSeq)return Promise.resolve();
   return _filesPage(box,proj,0,true,cur,c).catch(e=>{if(c.s!==filesSeq)return;
-    filesArc={state:e===CARD_BUSY?'busy':'retry',cursor:cur};_filesMore(box,proj,c);});
+    filesArc={state:e===CARD_BUSY?(_busyCard?'busy':'dbusy'):'retry',cursor:cur};_filesMore(box,proj,c);});
 }
 function _filesMore(box,proj,c){
   const tb=box.querySelector('tbody'),o=$('filesMoreRow'),a=filesArc||{},st=a.state;
   if(o)o.remove();
   const txt=filesStoreMore?'Show more ('+filesOffset+' of '+filesListCount+' shown)':st==='more'?'Show more':st==='busy'?'The card was busy. Show more'
-    :st==='error'?'Some files could not be read, so this list is not complete. Try again':st==='retry'?'The list stopped here. Try again':'';
-  if(!tb||!txt)return;
-  tb.insertAdjacentHTML('beforeend','<tr id=filesMoreRow><td colspan=4><a href="#" id=filesMore>'+txt+'</a></td></tr>');
-  $('filesMore').onclick=e=>{e.preventDefault();$('filesMoreRow').remove();
+    :st==='dbusy'?'The device was busy. Show more':st==='error'?'Some files could not be read, so this list is not complete. Try again':st==='retry'?'The list stopped here. Try again':'',
+    note=filesUnread&&st!=='error'?'Some files could not be read, so this list is not complete. ':'';
+  if(!tb||!(txt||note))return;
+  tb.insertAdjacentHTML('beforeend','<tr id=filesMoreRow><td colspan=4>'+note+(txt?'<a href="#" id=filesMore>'+txt+'</a>':'')+'</td></tr>');
+  if(txt)$('filesMore').onclick=e=>{e.preventDefault();$('filesMoreRow').remove();
     const n={s:c.s,rows:0,t:Date.now(),busy:0};
     (filesStoreMore?_filesPage(box,proj,filesOffset,true,undefined,n):_filesHop(box,proj,n,a.cursor||''))
       .catch(()=>{if(n.s!==filesSeq)return;toast('Couldn\'t list more - try again');_filesMore(box,proj,n);});};

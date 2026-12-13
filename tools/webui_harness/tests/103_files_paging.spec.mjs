@@ -20,7 +20,8 @@ async function routeList(page, pages, seen) {
     if (typeof v === 'function') return v(r);
     if (v && v.abort) return r.abort();
     if (v && v.status === 503)
-      return r.fulfill({ status: 503, headers: { 'Retry-After': '5' }, contentType: 'application/json', body: '{"error":"busy"}' });
+      return r.fulfill({ status: 503, headers: { 'Retry-After': '5' }, contentType: v.text ? 'text/plain' : 'application/json',
+        body: v.text ? 'busy' : '{"error":"busy"}' });
     return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
   });
 }
@@ -129,6 +130,42 @@ test('a hop that fails on the network keeps the rows and offers the same cursor'
   await expect(page.locator('#filesList')).not.toContainText('Files unavailable');
   await page.locator('#filesMore').click();
   await expect(rows).toHaveCount(51);
+});
+
+test('the busy re-ask keeps to the 5 s bound', async ({ page }) => {
+  await seedToken(page);
+  const seen = [];
+  await routeList(page, {
+    first: { ...BASE, files: [], count: 0, shown: 0, listCount: 0, nextOffset: 0, archive: { state: 'busy', cursor: '' } },
+    '': async (r) => {   // each busy answer takes 2.2 s: the second one lands past 5 s
+      await new Promise((res) => setTimeout(res, 2200));
+      return r.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ ...BASE, shown: 0, files: [], archive: { state: 'busy', cursor: '' } }) });
+    },
+  }, seen);
+  await openFiles(page);
+  await expect(page.locator('#filesMore')).toContainText('The card was busy', { timeout: 10000 });
+  expect(seen.filter((q) => q.startsWith('?arc=')).length).toBe(2);   // not three: 5 s had passed
+});
+
+test('a hop refused by the device, not the card, says the device was busy', async ({ page }) => {
+  await seedToken(page);
+  const seen = [];
+  await routeList(page, twoPages([{ status: 503, text: true }, { ...BASE, shown: 0, files: [arcRow(60)], archive: { state: 'done' } }]), seen);
+  await openFiles(page);
+  await expect(page.locator('#filesList tbody tr:not(#filesMoreRow)')).toHaveCount(50);
+  await page.locator('#filesMore').click();
+  await expect(page.locator('#filesMore')).toHaveText('The device was busy. Show more');
+});
+
+test('a page that passed an unreadable folder says the list is not complete', async ({ page }) => {
+  await seedToken(page);
+  await routeList(page, {
+    first: { ...BASE, files: [arcRow(1)], archive: { state: 'done', unread: true } },
+  }, []);
+  await openFiles(page);
+  await expect(page.locator('#filesMoreRow')).toHaveText('Some files could not be read, so this list is not complete.');
+  await expect(page.locator('#filesMore')).toHaveCount(0);
 });
 
 test('a double click on "Show more" fetches the next page once', async ({ page }) => {

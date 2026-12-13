@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <new>
 #include <map>
 #include <random>
 #include <set>
@@ -23,6 +25,16 @@
 using namespace nimbus::tgarc;
 using fakes::Card;
 using fakes::TgSource;
+
+// Every allocation counted (ruling 172 A's test reads it around one mediaPage call).
+namespace e2z78 { extern long g_news; }
+void* operator new(std::size_t n) {
+  ++e2z78::g_news;
+  if (void* p = std::malloc(n ? n : 1)) return p;
+  throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 void setUp() {}
 void tearDown() {}
@@ -1255,12 +1267,16 @@ static void test_reading_helpers() {
   five.rows = 5;
   const auto media = mediaPage(card, "", "", five).rows;
   TEST_ASSERT_EQUAL_size_t(5, media.size());
-  TEST_ASSERT_EQUAL_STRING("1", media[0].chat.c_str());          // chats in name order
-  TEST_ASSERT_EQUAL_STRING("2026-10-18", media[0].day.c_str());  // each chat's newest day first
+  TEST_ASSERT_EQUAL_STRING("2026-10-18", media[0].day.c_str());  // the newest day first across chats
+  TEST_ASSERT_EQUAL_STRING("1", media[0].chat.c_str());          // and chats by name inside that day
   for (const auto& m : media) TEST_ASSERT_TRUE(isMediaName(m.name));
   MediaPageLimits all;
   all.rows = 100;
-  TEST_ASSERT_EQUAL_size_t(25, mediaPage(card, "", "", all).rows.size());
+  const auto every = mediaPage(card, "", "", all).rows;
+  TEST_ASSERT_EQUAL_size_t(25, every.size());
+  // Day-major: newest day first across both chats, never back to a newer day (a chat-major walk would read chat 1's
+  // three days, then return to 2026-10-18 for chat 2).
+  for (size_t i = 1; i < every.size(); ++i) TEST_ASSERT_TRUE(every[i - 1].day >= every[i].day);
   TEST_ASSERT_FALSE(isMediaName("index.jsonl"));
   TEST_ASSERT_FALSE(isMediaName("5.json"));
   TEST_ASSERT_FALSE(isMediaName("5.ogg.part"));
@@ -1468,12 +1484,9 @@ static void test_e2z78_a_busy_or_failing_card_hands_back_its_cursor() {
   TEST_ASSERT_TRUE(a.end == MediaPage::End::Busy);
   TEST_ASSERT_TRUE(validMediaCursor(a.cursor) && !a.cursor.empty());
   card.busyAt = 0;
-  card.failAt = card.steps + 8;
+  card.failAt = card.steps + 1;   // the root: the page ends with an error and its own cursor
   const MediaPage b = mediaPage(card, "", a.cursor, lim);
-  TEST_ASSERT_TRUE(b.end == MediaPage::End::Error);   // said so, never a short list that looks whole
-  card.failAt = card.steps + 2;                       // a folder step: the page's own cursor comes back
-  const MediaPage b2 = mediaPage(card, "", b.cursor, lim);
-  TEST_ASSERT_TRUE(b2.end == MediaPage::End::Error && b2.cursor == b.cursor && b2.rows.empty());
+  TEST_ASSERT_TRUE(b.end == MediaPage::End::Error && b.cursor == a.cursor && b.rows.empty());
   card.failAt = 0;
   const MediaPage c = mediaPage(card, "", b.cursor, lim);
   TEST_ASSERT_TRUE(c.end == MediaPage::End::Done);
@@ -1481,6 +1494,7 @@ static void test_e2z78_a_busy_or_failing_card_hands_back_its_cursor() {
   for (const MediaPage* p : {&a, &b, &c})
     for (const MediaRef& m : p->rows) TEST_ASSERT_TRUE_MESSAGE(seen.insert(key(m)).second, key(m).c_str());
   TEST_ASSERT_EQUAL_size_t(kSeeded, seen.size());
+  TEST_ASSERT_FALSE(a.unread || b.unread || c.unread);
 }
 
 static void test_e2z78_a_store_that_changes_between_pages_is_walked_on() {
@@ -1538,6 +1552,132 @@ static void test_e2z78_an_entry_gone_or_added_before_the_cursor_shifts_one_row()
     TEST_ASSERT_EQUAL_INT(1, seen["600/2026-12-11/c.jpg"]);
     TEST_ASSERT_EQUAL_INT(1, seen["600/2026-12-11/d.jpg"]);
     TEST_ASSERT_EQUAL_size_t(kSeeded + 4, seen.size());   // nothing else moves (0.jpg, before the cursor: next time)
+  }
+}
+
+// Ruling 172 A: the order list costs no heap block per (day, chat) pair (a string per pair took internal heap on
+// every page). Counted: one page over 400 day folders makes about as many allocations as over 40.
+namespace e2z78 {
+long g_news = 0;
+// A card whose folder reads allocate only the answer's own block (names fit the small-string buffer), so the
+// count below is the walk's own.
+struct LeanCard : nimbus::tgarc::Fs {
+  std::map<std::string, std::vector<Entry>> folders;
+  bool exists(const std::string&) override { return false; }
+  bool mkdirs(const std::string&) override { return false; }
+  std::unique_ptr<nimbus::tgarc::Writer> openWrite(const std::string&, bool) override { return nullptr; }
+  std::unique_ptr<nimbus::tgarc::Reader> openRead(const std::string&) override { return nullptr; }
+  bool rename(const std::string&, const std::string&) override { return false; }
+  bool remove(const std::string&) override { return false; }
+  bool removeTree(const std::string&) override { return false; }
+  int64_t size(const std::string&) override { return -1; }
+  std::vector<Entry> list(const std::string& dir) override {
+    const auto it = folders.find(dir);
+    return it == folders.end() ? std::vector<Entry>() : it->second;
+  }
+};
+long newsFor(int days) {
+  LeanCard card;
+  for (int i = 0; i < days; ++i) {
+    char day[16];
+    std::snprintf(day, sizeof day, "2025-%02d-%02d", 1 + i / 28 % 12, 1 + i % 28);
+    char chat[16];
+    std::snprintf(chat, sizeof chat, "-10012345678%02d", i / 336);   // a group chat id; a second one past 336 days
+    auto& root = card.folders[kRoot];
+    if (root.empty() || root.back().name != chat) root.push_back({chat, true, 0});
+    card.folders[chatDirPath(chat)].push_back({day, true, 0});
+    card.folders[dayDirPath(chat, day)].push_back({"1.png", false, 3});
+  }
+  MediaPageLimits lim;
+  lim.rows = 1;
+  const long before = g_news;
+  const MediaPage pg = mediaPage(card, "", "", lim);
+  TEST_ASSERT_TRUE(pg.end == MediaPage::End::More);
+  return g_news - before;
+}
+}  // namespace e2z78
+
+static void test_e2z78_the_order_list_takes_no_heap_block_per_pair() {
+  const long few = e2z78::newsFor(40), many = e2z78::newsFor(400);
+  char msg[64];
+  std::snprintf(msg, sizeof msg, "allocations: 40 days %ld, 400 days %ld", few, many);
+  TEST_ASSERT_TRUE_MESSAGE(many - few < 40, msg);   // vectors' growth only (a block per pair: 360 more)
+}
+
+// Ruling 172 B: an unreadable chat folder or day is passed and said; only the root ends the page with an error.
+struct FailingCard : e2z78::SlowCard {
+  std::set<std::string> bad;
+  Step listSome(const std::string& dir, size_t skip, size_t max, uint32_t stepMs, bool sizes,
+                std::vector<Entry>& out) override {
+    if (bad.count(dir)) return Step::Error;
+    return SlowCard::listSome(dir, skip, max, stepMs, sizes, out);
+  }
+};
+
+static void test_e2z78_an_unreadable_folder_is_passed_and_said() {
+  using namespace e2z78;
+  FailingCard card;
+  seed(card);
+  card.bad = {chatDirPath("200"), dayDirPath("100", "2026-12-07")};
+  MediaPageLimits lim = limits(card);
+  lim.budgetMs = 0;
+  std::map<std::string, int> seen;
+  bool unread = false;
+  std::string cursor;
+  MediaPage pg;
+  for (int pages = 0; pages < 100; ++pages) {
+    pg = mediaPage(card, "", cursor, lim);
+    unread |= pg.unread;
+    TEST_ASSERT_TRUE(pg.end != MediaPage::End::Error);
+    for (const MediaRef& m : pg.rows) ++seen[key(m)];
+    if (pg.end == MediaPage::End::Done) break;
+    cursor = pg.cursor;
+  }
+  TEST_ASSERT_TRUE(pg.end == MediaPage::End::Done);   // the walk ends
+  TEST_ASSERT_TRUE(unread);                           // and says what it passed
+  TEST_ASSERT_EQUAL_size_t(280, seen.size());         // the rest: chat 400's days (100's day and 200 unread)
+  card.bad = {kRoot};                                 // only the root ends a page with an error
+  const MediaPage r = mediaPage(card, "", "2026-12-03/200/0", lim);
+  TEST_ASSERT_TRUE(r.end == MediaPage::End::Error && r.cursor == "2026-12-03/200/0");
+}
+
+// Ruling 172 C: the all-chats walk leaves out the "restored" folder the route does not show.
+static void test_e2z78_the_restored_folder_never_fills_a_page() {
+  using namespace e2z78;
+  SlowCard card;
+  const std::string r = dayDirPath(kRestoredChat, "2026-12-12");
+  card.mkdirs(r);
+  for (int i = 0; i < 80; ++i) card.files[r + "/r" + std::to_string(1000 + i) + ".jpg"] = "x";
+  card.mkdirs(dayDirPath("5", "2026-12-01"));
+  card.files[dayDirPath("5", "2026-12-01") + "/1.jpg"] = "x";
+  MediaPageLimits lim = limits(card);
+  lim.budgetMs = 0;
+  const MediaPage pg = mediaPage(card, "", "", lim);
+  TEST_ASSERT_EQUAL_size_t(1, pg.rows.size());
+  TEST_ASSERT_EQUAL_STRING("5", pg.rows[0].chat.c_str());
+  TEST_ASSERT_TRUE(pg.end == MediaPage::End::Done);
+}
+
+// Ruling 172 D: "more" only when a row is there: a page that fills on the last media ends done.
+static void test_e2z78_a_page_that_fills_on_the_last_row_is_done() {
+  using namespace e2z78;
+  for (const size_t cap : {size_t(50), size_t(200)}) {
+    SlowCard card;
+    const std::string d = dayDirPath("7", "2026-12-01");
+    card.mkdirs(d);
+    for (size_t i = 0; i < cap; ++i) card.files[d + "/" + std::to_string(10000 + i) + ".jpg"] = "x";
+    MediaPageLimits lim = limits(card);
+    lim.budgetMs = 0;
+    lim.rows = cap;
+    MediaPage pg = mediaPage(card, cap == 50 ? "" : "7", "", lim);
+    TEST_ASSERT_EQUAL_size_t(cap, pg.rows.size());
+    TEST_ASSERT_TRUE(pg.end == MediaPage::End::Done);
+    card.files[d + "/99999.jpg"] = "x";   // one more: now "more" is true, and the next page holds it
+    pg = mediaPage(card, cap == 50 ? "" : "7", "", lim);
+    TEST_ASSERT_TRUE(pg.end == MediaPage::End::More);
+    const MediaPage next = mediaPage(card, cap == 50 ? "" : "7", pg.cursor, lim);
+    TEST_ASSERT_EQUAL_size_t(1, next.rows.size());
+    TEST_ASSERT_TRUE(next.end == MediaPage::End::Done);
   }
 }
 
@@ -2268,6 +2408,10 @@ int main(int, char**) {
   RUN_TEST(test_e2z78_a_busy_or_failing_card_hands_back_its_cursor);
   RUN_TEST(test_e2z78_a_store_that_changes_between_pages_is_walked_on);
   RUN_TEST(test_e2z78_an_entry_gone_or_added_before_the_cursor_shifts_one_row);
+  RUN_TEST(test_e2z78_the_order_list_takes_no_heap_block_per_pair);
+  RUN_TEST(test_e2z78_an_unreadable_folder_is_passed_and_said);
+  RUN_TEST(test_e2z78_the_restored_folder_never_fills_a_page);
+  RUN_TEST(test_e2z78_a_page_that_fills_on_the_last_row_is_done);
   RUN_TEST(test_e2z78_one_chat_and_the_cursor_forms);
   RUN_TEST(test_every_outbound_send_site_passes_an_archive_hook);
   RUN_TEST(test_spontaneous_owner_notices_reach_the_unarmed_channel);

@@ -7,7 +7,10 @@ the token-gated HTTP API into a dated folder:
 
   <dest>/<devName>/<YYYY-MM-DD_HHMM>/
     files/<project>/<name>       every artifact-store file, byte-for-byte, and the saved
-                                 Telegram media the listing names (telegram-<chat>/<day>/<file>)
+                                 Telegram media, only as the rows the paged listing names
+                                 (telegram-<chat>/<day>/<file>, through /api/files/dl): no
+                                 other route (no day ZIP, no index records); a row the
+                                 listing skips or doubles (its stated limit) is so here too
     vectors.json                 the full vector DB (content + metadata, paged)
     episodic.jsonl               the full episodic history (day-streams, paged)
     scratchpad.json              goal tiers
@@ -35,6 +38,7 @@ import json
 import pathlib
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -50,30 +54,64 @@ def get(base, tok, path, params=None, timeout=30):
         return r.read()
 
 
-def list_all_files(base, tok, manifest, wait=time.sleep):
-    """Every file the listing names. The store pages by offset while "more"; then the Telegram archive's media,
-    one bounded page per cursor until its state is "done" (lane E2-Z78): a "busy" page is asked again after a
-    short wait (at most 10 times in a row), an "error" (the device could not read it all) is said in the manifest.
-    A device released before the paged listing sends no "archive" field: its archive rows ride the first page."""
-    page = json.loads(get(base, tok, "/api/files/list", {"limit": 1000, "offset": 0}))
-    files, arc = list(page.get("files", [])), page.get("archive")
-    while page.get("more") and page.get("nextOffset"):
-        page = json.loads(get(base, tok, "/api/files/list", {"limit": 1000, "offset": page["nextOffset"]}))
-        files.extend(f for f in page.get("files", []) if not f.get("readOnly"))
-    busy = 0
+class ListingUnfinished(Exception):
+    pass
+
+
+def _listing_page(base, tok, params, wait, tries=10):
+    """One listing request; a 503 (busy) is waited out (Retry-After, else 1 s) and asked again, at most `tries`."""
+    for _ in range(tries):
+        try:
+            return json.loads(get(base, tok, "/api/files/list", params))
+        except urllib.error.HTTPError as e:
+            if e.code != 503:
+                raise
+            wait(float(e.headers.get("Retry-After") or 1))
+    raise ListingUnfinished(f"busy {tries} times at {params}")
+
+
+def _follow_archive(base, tok, arc, files, wait):
+    """The archive's pages from the state `arc` until "done": (why it stopped short or "", unread seen)."""
+    busy, unread = 0, bool(arc and arc.get("unread"))
     while arc and arc.get("state") in ("more", "busy"):
         busy = busy + 1 if arc["state"] == "busy" else 0
         if busy > 10:
-            break
+            return f"busy at {arc.get('cursor')}", unread
         if busy:
             wait(1)
-        page = json.loads(get(base, tok, "/api/files/list", {"arc": arc.get("cursor", "")}))
+        page = _listing_page(base, tok, {"arc": arc.get("cursor", "")}, wait)
         files.extend(page.get("files", []))
-        arc = page.get("archive") or {"state": "done"}
+        nxt = page.get("archive") or {"state": "done"}
+        if nxt.get("state") == "more" and nxt.get("cursor") == arc.get("cursor"):
+            return f"the cursor did not move at {arc.get('cursor')}", unread
+        unread = unread or bool(nxt.get("unread"))
+        arc = nxt
     if arc and arc.get("state") != "done":
-        manifest["errors"].append(
-            f"saved Telegram media not listed to the end: {arc.get('state')} at {arc.get('cursor')}"
-        )
+        return f"{arc.get('state')} at {arc.get('cursor')}", unread
+    return "", unread
+
+
+def list_all_files(base, tok, manifest, wait=time.sleep):
+    """Every file the listing names. The store pages by offset while "more"; then the Telegram archive's media,
+    one bounded page per cursor until its state is "done" (lane E2-Z78): a "busy" page is asked again after a
+    short wait (at most 10 times in a row); an "error", a cursor that does not move, a listing that cannot be
+    finished and a page that passed an unreadable folder ("unread") are said in the manifest, and what was listed
+    is returned. A device released before the paged listing sends no "archive" field: its archive rows ride the
+    first page."""
+    files, why, unread = [], "", False
+    try:
+        page = _listing_page(base, tok, {"limit": 1000, "offset": 0}, wait)
+        files, arc = list(page.get("files", [])), page.get("archive")
+        while page.get("more") and page.get("nextOffset"):
+            page = _listing_page(base, tok, {"limit": 1000, "offset": page["nextOffset"]}, wait)
+            files.extend(f for f in page.get("files", []) if not f.get("readOnly"))
+        why, unread = _follow_archive(base, tok, arc, files, wait)
+    except Exception as e:  # noqa: BLE001 - the manifest says it; the backup goes on with what was listed
+        why = f"{type(e).__name__}: {e}"
+    if unread:
+        manifest["errors"].append("saved Telegram media: the device passed a folder it could not read (unread)")
+    if why:
+        manifest["errors"].append(f"saved Telegram media not listed to the end: {why}")
     return files
 
 

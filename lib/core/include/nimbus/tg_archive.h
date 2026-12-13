@@ -512,9 +512,12 @@ bool isMediaName(const std::string& name);
 // day folders in steps of at most `stepEntries` entries; a day step first passes the entries earlier pages read in
 // that day. `pace` runs between two steps (the device yields there with the card lock free). The page ends at
 // `rows` rows, or when `budgetMs` of `nowMs` has passed at a check between steps once the walk has moved, with the
-// cursor where the next page starts. A store that changes between pages is walked on from the cursor and the walk
-// always ends; a (day, chat) pair that is gone is walked past. Limit: an entry removed or renamed before the
-// cursor in the day being read shifts the positions by one, so one row is skipped or shown twice in that walk.
+// cursor where the next page starts; the row cap ends a page at the next media row, so "more" means one is there.
+// The all-chats walk leaves out the "restored" folder (the route does not show it). Busy hands back the cursor; an
+// unreadable root ends the page with an error; an unreadable chat folder or day is passed and said (`unread`).
+// A store that changes between pages is walked on from the cursor and the walk always ends; a (day, chat) pair
+// that is gone is walked past. Limit: an entry removed or renamed before the cursor in the day being read shifts
+// the positions by one, so one row is skipped or shown twice in that walk.
 struct MediaPageLimits {
   size_t   rows = 50;
   size_t   stepEntries = 16;
@@ -529,6 +532,7 @@ struct MediaPage {
   std::vector<MediaRef> rows;
   std::string cursor;   // where the next page starts (More, Busy, Error)
   size_t steps = 0;     // folder reads this page made
+  bool unread = false;  // the page passed a chat folder or a day it could not read
 };
 bool validMediaCursor(const std::string& cursor);   // "" counts as valid (the start)
 MediaPage mediaPage(Fs& fs, const std::string& chat, const std::string& cursor, const MediaPageLimits& lim);

@@ -208,55 +208,82 @@ def test_client_view_links_match_the_server_allowlist(rig):
 # the way the Files page does (the store pages by offset, the archive's pages by cursor) with /api/state asked
 # meanwhile, and drops the chat with the test console's TGARCDROP afterwards, failed or not.
 # FIRST_BYTE_S: the brief's rule is 1 s; the leg allows 1.5 s for Wi-Fi jitter (lane notes give the measured
-# median and maximum against 1 s).
+# median and maximum against 1 s). Seeding: each import's index line drains on the archive's poll cycle, so a
+# refused import (429/503) is asked again until a deadline; 300 files took about 3 to 4 minutes on the classic.
 FIRST_BYTE_S = 1.5
 STATE_S = 2.0
-SEED_CHAT, SEED_DAY = "990078781", "2026-12-13"
+# A chat id Telegram can never issue (20 digits, above its 52-bit range; never "0" or "restored").
+SEED_CHAT, SEED_DAY = "99999999999999999999", "2026-12-13"
 SEED_FILES = int(__import__("os").environ.get("NIMBUS_L19_SEED_FILES", "300"))
+IMPORT_DEADLINE_S = 90.0
 
 
 def _seed_names():
     return [f"r{0xE2078100 + i:016x}.jpg" for i in range(SEED_FILES)]
 
 
-def _seed_archive(rig):
-    """SEED_FILES small synthetic files in one day of SEED_CHAT (the restore tool's route; a rerun skips them)."""
+def _import_one(rig, i, name):
     import time
 
-    for i, name in enumerate(_seed_names()):
-        body = bytes((i * 7 + k) & 0xFF for k in range(200))
-        for _ in range(30):
-            r = _S.post(
-                _u(rig, "/api/tg/archive/import"),
-                params={
-                    "chat": SEED_CHAT,
-                    "day": SEED_DAY,
-                    "name": name,
-                    "kind": "photo",
-                    "role": "in",
-                    "date": "1797120000",
-                },
-                data=body,
-                timeout=30,
-            )
-            if r.status_code == 200:
-                break
-            assert r.status_code in (429, 503), f"the import refused {name}: {r.status_code} {r.text[:120]}"
-            time.sleep(1)
-        else:
-            pytest.fail(f"the import stayed busy for {name}")
+    body = bytes((i * 7 + k) & 0xFF for k in range(200))
+    params = {"chat": SEED_CHAT, "day": SEED_DAY, "name": name, "kind": "photo", "role": "in", "date": "1797120000"}
+    deadline = time.time() + IMPORT_DEADLINE_S
+    while True:
+        r = _S.post(_u(rig, "/api/tg/archive/import"), params=params, data=body, timeout=30)
+        if r.status_code == 200:
+            return
+        assert r.status_code in (429, 503), f"the import refused {name}: {r.status_code} {r.text[:120]}"
+        assert time.time() < deadline, f"the import stayed busy for {name} past {IMPORT_DEADLINE_S:.0f} s"
+        time.sleep(1)
+
+
+def _queue_empty(rig, wait_s=40.0):
+    """Waits (bounded) until the archive's queue is empty, so the drop meets no write in flight."""
+    import time
+
+    end = time.time() + wait_s
+    while time.time() < end:
+        st = _S.get(_u(rig, "/api/tg/archive"), timeout=15).json().get("stats") or {}
+        if not st.get("queued"):
+            return True
+        time.sleep(2)
+    return False
+
+
+def _drop(device):
+    m = device.cmd_re(
+        f"TGARCDROP {SEED_CHAT}", r"TGARCDROP \S+ (removed|failed)|TGARCDROP ERR|ERR unknown", timeout=240
+    )
+    return m.group(1) or m.group(0)
 
 
 @pytest.fixture
 def seeded_archive(rig, device):
-    """The synthetic chat, seeded for the leg and dropped after it whatever the leg's result."""
+    """The synthetic chat, seeded for the leg and dropped after it whatever the leg's result; only a chat the leg
+    itself seeded is dropped."""
+    import time
+
     if getattr(device, "lan_only", False):
         pytest.skip("TGARCDROP needs the console: the leg seeds only a chat it can drop")
+    there = _S.get(_u(rig, f"/api/files/list?project=telegram-{SEED_CHAT}"), timeout=30).json().get("files") or []
+    if there:
+        pytest.skip(f"the synthetic chat {SEED_CHAT} already holds files: not this leg's to seed or drop")
+    seeded = False
     try:
-        _seed_archive(rig)
+        t0 = time.time()
+        for i, name in enumerate(_seed_names()):
+            _import_one(rig, i, name)
+            seeded = True
+        print(f"L19 seeded {SEED_FILES} files in {time.time() - t0:.0f} s")
         yield {f"telegram-{SEED_CHAT}/{SEED_DAY}/{n}" for n in _seed_names()}
     finally:
-        device.cmd(f"TGARCDROP {SEED_CHAT}", "TGARCDROP", timeout=240)
+        if seeded:
+            _queue_empty(rig)
+            said = _drop(device)
+            if said == "failed":
+                _queue_empty(rig)
+                said = _drop(device)
+            assert said == "removed", f"the synthetic chat {SEED_CHAT} was not dropped: {said}"
 
 
 def _timed_get(rig, path):
@@ -269,9 +296,9 @@ def _timed_get(rig, path):
     return r, first, body
 
 
-def _next_page(d):
-    """The page's next ask after the listing page `d`, or None at the end (the store by offset, then the archive)."""
-    arc = d["archive"]
+def _next_page(d, arc):
+    """The page's next ask after the listing page `d` (the archive state `arc` kept from the first page or the last
+    ?arc= page), or None at the end: the store by offset, then the archive."""
     if d.get("more"):
         return f"/api/files/list?limit=1000&offset={d['nextOffset']}"
     if arc.get("state") in ("more", "busy"):
@@ -298,7 +325,7 @@ def _walk_listing(rig):
     import json
     import time
 
-    pages, seen, store_rows, path = [], {}, 0, "/api/files/list"
+    pages, seen, store_rows, path, arc = [], {}, 0, "/api/files/list", {}
     for _ in range(600):
         r, first, body = _timed_get(rig, path)
         if r.status_code == 503:  # a turn's tool holds the card: asked again, as the page does
@@ -306,14 +333,16 @@ def _walk_listing(rig):
             continue
         assert r.status_code == 200, body[:200]
         d = json.loads(body)
-        assert "archive" in d, f"a listing answer without its archive state: {path}"
+        if "offset=" not in path:  # the first page and every ?arc= page carry the archive's state
+            assert "archive" in d, f"a listing answer without its archive state: {path}"
+            arc = d["archive"]
         pages.append((path, round(first, 3)))
         for f in d.get("files") or []:
             k = f["project"] + "/" + f["name"]
             if f.get("readOnly"):
                 seen[k] = seen.get(k, 0) + 1
             store_rows += not f.get("readOnly")
-        path = _next_page(d)
+        path = _next_page(d, arc)
         if path is None:
             return pages, seen, store_rows
     pytest.fail("the listing never ended in 600 pages")
@@ -323,6 +352,8 @@ def test_the_whole_listing_answers_in_bounded_pages(rig, seeded_archive):
     import statistics
     import threading
 
+    bad = _S.get(_u(rig, "/api/files/list?arc=not-a-cursor"), timeout=30)
+    assert bad.status_code == 400, f"a malformed archive cursor: {bad.status_code} {bad.text[:120]}"
     stop, state_times = threading.Event(), []
     th = threading.Thread(target=_state_probe, args=(rig, stop, state_times), daemon=True)
     th.start()
