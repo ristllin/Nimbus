@@ -2288,3 +2288,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-B4
 - prd: ruling 187 (the display says the card is not answering, not "none"); AGENTS.md rule 9
 - why: src/main.cpp sdStatusLine's "none - click to retry" (the Settings menu's "SD card:" row on the display, owner copy the scan catalogs as engine-1 device notes) is replaced by nimbus::sdMenuNotAnswering() in lib/core/include/nimbus/sd_recovery.h ("not answering - click to retry", host-tested in test_sd_recovery), so the class only shrank by its 21 B. No model reads the menu row.
+
+### PC-0589: system.health's microSD row and audio names, and the media label, read by a head (both engines; files the catalog does not scan)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 11943 -> 11943
+- sha8: 0f6ef681 -> 0f6ef681
+- lane: E2-B4
+- prd: section 4 (tool results), rulings 187 and 191 (items 4 and 5), AGENTS.md rule 9 (facts, no orders)
+- why: the class bytes do not move: tools/release_gate/gen_model_text_catalog.py does not scan src/agent/health.cpp, lib/core/include/nimbus/orch/health_rows.h, lib/core/include/nimbus/sd_recovery.h or lib/core/src/orch_media_label.cpp, yet a head reads what they return. (1) system.health (both engines, memory_subsystem.cpp systemHealth returns agent::health::reportJson as is): the microSD row for a card not mounted at start was state "absent", detail "not detected (memory runs degraded on flash)" (44 B); now state "degraded", detail nimbus::sdNotAnsweringHealthLine() "no card is answering (memory runs on flash). If a card is fitted, unplug the power and any battery for ten seconds and plug it in again; if it still does not answer, reseat or replace the card" (192 B, +148 B, in that state only). Ruling 187 ordered these words for the row, whose reader is first the owner; the ways out are addressed to the owner, true in every state, and give the head no order. (2) The audio rows' labels on the Freenove board: "Microphone (I2S)" -> "Microphone (ES8311 codec)" (+8 B), "Speaker (MAX98357A)" -> "Speaker (ES8311 codec)" (+3 B); the Solide board unchanged. (3) The media label's reason kMediaNoCard (an inbound photo or file not kept, both engines through telegram.cpp refusalOf): "no memory card in the device" (28 B) -> "no memory card is answering" (27 B). Host tests: test_health_rows test_e2b4_*, test_sd_recovery test_e2b4_* and test_r191_*, test_media_label test_refused_media_reply_says_what_to_do. For the coordinator: the scan's gap (these four files) is noted, not changed here.

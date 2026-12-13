@@ -192,8 +192,12 @@ still works, just with lower limits.
    32 GB ship as exFAT and **will not mount** until reformatted.
 2. **Insert it fully**, then **tap the SD card row** in the Settings menu. It
    re-checks the card in place, no restart needed. A mounted card shows its free
-   space; an unseen one shows "none - click to retry", and a card that dropped out
-   shows "dropped - click to retry".
+   space; one that does not answer shows "not answering" (unplug the power and any
+   battery for ten seconds, then reseat or replace the card), and a card that
+   dropped out shows "dropped - click to retry". A board run without a card shows
+   the microSD row on the Health page as degraded, "no card is answering": the
+   device cannot tell an empty slot from a card that does not answer, and it does
+   run with less memory without one.
 
 ## Optional: connect Telegram
 

@@ -218,15 +218,33 @@ static void test_e2b4_the_ways_out_come_in_order() {
     TEST_ASSERT_TRUE_MESSAGE(unplug < reseat, n);
     TEST_ASSERT_TRUE_MESSAGE(hasCi(s, "ten seconds"), n);
   }
-  // The owner-facing lines name the battery too (the Light can carry a pack); the probe's short hint may not.
-  for (const char* n : {nimbus::sdNotAnsweringHealthLine(), nimbus::sdFlashTierLineE2()})
+  // Every line with the ways out names the battery too (both board families can carry a pack; with one fitted,
+  // pulling USB cuts nothing). Ruling 191 item 1: no exemption for the card check's short hint.
+  for (const char* n : {nimbus::sdNotAnsweringHealthLine(), nimbus::sdNotAnsweringProbeHint(), nimbus::sdFlashTierLineE2()})
     TEST_ASSERT_TRUE_MESSAGE(hasCi(n, "any battery"), n);
   // Engine 2's line still says where the conversation is and what happens when a card answers.
   const std::string f = nimbus::sdFlashTierLineE2();
   TEST_ASSERT_TRUE(f.find("internal memory, up to 384 KB") != std::string::npos);
   TEST_ASSERT_TRUE(f.find("moves to the card") != std::string::npos);
-  TEST_ASSERT_TRUE(std::string(nimbus::sdMenuNotAnswering()).size() <= 31);   // "SD card: " + it on one menu row
+  // Ruling 191 item 3: the Settings row's value column holds 20 characters at 320 px (6 px a character, scale 1, in
+  // 144 - 22 px); a retry cannot reach a card that never mounted, so the value says only that it does not answer.
+  TEST_ASSERT_TRUE(std::string(nimbus::sdMenuNotAnswering()).size() <= 20);
+  TEST_ASSERT_EQUAL_STRING("not answering", nimbus::sdMenuNotAnswering());
   TEST_ASSERT_TRUE(std::string(nimbus::sdNotAnsweringProbeHint()).size() <= 120);   // the probe's 288 B reply
+}
+
+// Ruling 191 item 4: engine 2's other internal-memory lines and the short form a head or a page reads never presume
+// that no card is fitted.
+static void test_r191_the_other_lines_for_the_same_state() {
+  for (const char* n : {nimbus::sdFlashTierFullLineE2(), nimbus::sdFlashTierClosedLineE2(), nimbus::sdFlashTierLineE2()}) {
+    const std::string s = n;
+    if (s.find("fitted") != std::string::npos) TEST_ASSERT_TRUE_MESSAGE(s.find("If a card is fitted") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("from the time it is fitted") == std::string::npos, n);
+    plainAscii(s);
+  }
+  TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierFullLineE2()).find("history you can search is shorter") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierClosedLineE2()).find("(closed with /clear)") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("no memory card is answering", nimbus::sdNoCardAnsweringShort());
 }
 
 int main() {
@@ -243,5 +261,6 @@ int main() {
   RUN_TEST(test_e2z57_the_recovery_line_and_notice_are_true_and_plain);
   RUN_TEST(test_e2b4_no_line_claims_that_no_card_is_fitted);
   RUN_TEST(test_e2b4_the_ways_out_come_in_order);
+  RUN_TEST(test_r191_the_other_lines_for_the_same_state);
   return UNITY_END();
 }

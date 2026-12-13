@@ -1,6 +1,6 @@
 {
   "lane": "E2-B4",
-  "allowance_bytes": 768,
-  "envs": {"esp32s3-cyd-e2": 768, "esp32s3-cyd": 768},
-  "why": "ruling 187 words only: the not-answering card lines with both ways out (health row, card check, display, engine 2's flash-tier line, the page) and the per-board audio row names; measured base 14caa0263 vs tip 6f7e89036 in the lane worktree: esp32s3-cyd-e2 6,223,312 -> 6,224,000 B (+688), esp32s3-cyd 6,323,440 -> 6,323,968 B (+528)"
+  "allowance_bytes": 1280,
+  "envs": {"esp32s3-cyd-e2": 1280, "esp32s3-cyd": 1280},
+  "why": "rulings 187 and 191, words only plus the rescan's busy outcome: the not-answering card lines with both ways out (health row, card check, display, engine 2's three internal-memory lines, the page, the media and upload refusals) and the per-board audio row names; ruling 191 raised the allowance to 1,280 B; measured base 15bb3cf67 vs the lane tip in the lane worktree (PROGRESS.md, closing round)"
 }

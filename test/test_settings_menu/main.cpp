@@ -1839,6 +1839,7 @@ static void test_e2b4_sd_card_help_gives_both_ways_out() {
   TEST_ASSERT_TRUE_MESSAGE(help.find("Not detected") == std::string::npos, help.c_str());
   const size_t unplug = help.find("Unplug the power"), reseat = help.find("reseat or replace");
   TEST_ASSERT_TRUE_MESSAGE(unplug != std::string::npos && reseat != std::string::npos && unplug < reseat, help.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(help.find("any battery") != std::string::npos, help.c_str());   // ruling 191 item 1
 }
 
 int main() {

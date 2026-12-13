@@ -43,13 +43,14 @@ std::string mediaTag(const MediaLabel& l) {
 }
 
 const char kAttachedSuffix[] = " (attached: the photo itself is in this message)";
-const char kMediaNoCard[] = "no memory card in the device";
+const char kMediaNoCard[] = "no memory card is answering";   // ruling 191 item 4 (was "no memory card in the device")
 const char kMediaTooLarge[] = "too large";
 const char kMediaOverQuota[] = "over the sender's storage limit";
 
 std::string mediaRefusedReply(const std::string& why, bool many) {
   if (why == kMediaNoCard)
-    return "This device can't keep photos or files without a memory card. Describe it in words instead.";
+    return "No memory card is answering, so this device can't keep photos or files right now. Describe it in words "
+           "instead.";
   if (why == kMediaTooLarge)
     return many ? "Those files are too large to take. Send smaller ones."
                 : "That file is too large to take. Send a smaller one.";

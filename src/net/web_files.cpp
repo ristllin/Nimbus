@@ -1,4 +1,5 @@
 #include "web_files.h"
+#include "nimbus/sd_recovery.h"   // ruling 191: the no-card refusal
 #include "web_admission.h"   // card streams; big downloads trickle or answer busy
 
 #include <memory>
@@ -109,6 +110,11 @@ bool openUpload(AsyncWebServerRequest* r, const String& filename, UpState* st) {
   // contentLength includes multipart overhead - an UPPER bound, which is
   // exactly what the quota pre-check wants; the exact size re-checks at
   // finish. (A lying client is stopped by the per-chunk hard cap too.)
+  // Ruling 191 item 4: with no card answering, say so (files_subsystem's own words are engine 1's, unchanged).
+  if (!files::available()) {
+    refuse(st, nimbus::sdNoCardAnsweringShort());
+    return false;
+  }
   std::string err;
   if (!files::beginWrite(project, name, r->contentLength(), err)) {
     refuse(st, err);

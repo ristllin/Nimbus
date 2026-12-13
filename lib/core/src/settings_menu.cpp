@@ -833,8 +833,8 @@ const char* SettingsMenu::helpText() const {
         // E2-B4 (ruling 187): the power first, then reseat or replace (a card that sets up and
         // cannot be read answers only after its power is cut); never "not detected".
         return "Use a FAT32 card (exFAT will not mount). Not answering? Unplug "
-               "the power for ten seconds; if it still fails, reseat or "
-               "replace the card.";
+               "the power and any battery for 10 s; if it still fails, reseat "
+               "or replace it.";
       case RowPowerOff:
         // Honest per board: only a wired touch-INT line can wake it (Freenove);
         // the Solide panel has no wake gesture, so say to reconnect power.

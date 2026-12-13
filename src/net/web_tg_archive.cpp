@@ -4,6 +4,7 @@
 // card seam (memory::Lock per operation); a file or a day's ZIP is a card stream
 // (web_admission.h): each read only tries the card lock, nothing is held whole in RAM.
 #include "web_tg_archive.h"
+#include "nimbus/sd_recovery.h"   // ruling 191: the no-card refusal
 
 #include <ESPAsyncWebServer.h>
 #include <FS.h>
@@ -352,7 +353,7 @@ void impReapOwedLocked() { impDropLocked(g_impAbortOwed.take()); }
 // over again (recorded once), so a rerun repairs a line an earlier run lost.
 void impOpen(AsyncWebServerRequest* r, ImportState* st, size_t total) {
   st->opened = true;   // the caller authorized the request and holds a WebLock
-  if (!agent::tgarchive::available()) return impRefuse(st, 503, "no SD card");
+  if (!agent::tgarchive::available()) return impRefuse(st, 503, nimbus::sdNoCardAnsweringShort());   // ruling 191 item 4
   const arc::Restored it = importParams(r);
   if (!importParamsOk(it)) return impRefuse(st, 400, "bad chat, day, name, kind, role or note");
   if (total == 0 || total > arc::kMaxFileBytes) return impRefuse(st, 400, "size out of range");

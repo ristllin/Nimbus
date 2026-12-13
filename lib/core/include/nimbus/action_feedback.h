@@ -107,6 +107,11 @@ struct MenuActionCopy {
 // out-of-range value it returns an all-null entry (no words, still safe).
 const MenuActionCopy& copyFor(MenuAction a);
 
+// Ruling 191 item 2: the Rescan SD outcome. A rescan that could not take the card lock (a turn or a web route is
+// writing) is Acknowledged (its line says busy, try again), never Failed; otherwise Ok when the card mounted, else
+// Failed (its line gives the ways out).
+Outcome rescanOutcome(bool lockBusy, bool mounted);
+
 // Pick the line for an outcome out of a copy entry (Ok->ok, Acknowledged->ack,
 // Failed->fail). May be nullptr. A convenience so the device seam and the test
 // resolve the line the same way.

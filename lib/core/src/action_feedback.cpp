@@ -39,8 +39,9 @@ constexpr MenuActionCopy kCopy[] = {
     // ForgetBonds
     {"Bluetooth pairings cleared", "Couldn't clear pairings. Try again.", nullptr},
     // RescanSd
-    // E2-B4 (ruling 187): a rescan cannot tell an empty slot from a card that does not answer.
-    {"SD card mounted", "No card answers. Unplug 10 s, reseat or replace.", nullptr},
+    // E2-B4 (ruling 187): a rescan cannot tell an empty slot from a card that does not answer. Ruling 191: the
+    // battery too; a rescan that could not take the card lock (a write in progress) says busy (the ack line).
+    {"SD card mounted", "No answer. Unplug + battery 10 s, reseat/replace", "Card busy. Rescan again in a moment."},
     // CloudPair (result lands later on the Pairing screen)
     {nullptr, nullptr, "Pairing started. Watch for the code."},
     // PublishAp (fire-and-forget; the AP status row follows)
@@ -72,6 +73,11 @@ static_assert(sizeof(kCopy) / sizeof(kCopy[0]) == static_cast<size_t>(MenuAction
               "one copy row per MenuAction, in enum order");
 constexpr MenuActionCopy kNullCopy{nullptr, nullptr, nullptr};
 }  // namespace
+
+Outcome rescanOutcome(bool lockBusy, bool mounted) {
+  if (lockBusy) return Outcome::Acknowledged;   // ruling 191 item 2: busy is not a result
+  return mounted ? Outcome::Ok : Outcome::Failed;
+}
 
 const MenuActionCopy& copyFor(MenuAction a) {
   const auto i = static_cast<unsigned>(a);

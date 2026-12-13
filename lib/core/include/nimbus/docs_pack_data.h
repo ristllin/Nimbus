@@ -1336,7 +1336,7 @@ answers everything sent so far in one reply, every photo numbered and described 
 the order it was sent, with its caption. A text sent right after the album joins
 that reply; one sent while the device is already working on the album gets the next
 reply. A voice note joins the reply the same way (one voice note per reply). A photo
-that could not be fetched (too large, no memory card in the device) is named in the
+that could not be fetched (too large, no memory card is answering) is named in the
 same reply; one sent on its own, with no caption, gets a short reply saying why.
 
 A plain text waits too: the device holds it about 6 seconds for a photo, file or voice
@@ -3357,7 +3357,7 @@ reaches you even if one is unavailable:
 
 The sound and the ring do not depend on the screen, so the confirmation still
 reaches you on a unit whose display has failed. A failure always names the next
-step ("No SD card found. Reseat it and rescan."). Actions whose result only
+step ("No answer. Unplug + battery 10 s, reseat/replace"). Actions whose result only
 arrives later - joining a network, requesting a cloud link code - acknowledge the
 press at once and let the later Wi-Fi or pairing cue carry the real result. The
 ring swell follows the same battery-mode and lights-off rules as every other

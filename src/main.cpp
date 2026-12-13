@@ -5489,17 +5489,22 @@ static void settleMenuAfterMutation(uint32_t now) {
     // Rescan SD card: force a real SD bus re-init (end()+begin()) so a card
     // re-seated after boot re-mounts + the memory tier promotes back to SD -
     // no reboot. promoteSd() write-probes before clearing the lost latch.
-    bool sdUp = agent::memory::promoteSd();
-    Serial.printf("SD re-probe (menu) -> %s\n", sdUp ? "mounted" : "still absent");
+    // Ruling 191 item 2: take the card lock first (the main loop's bounded try), so a lock held by a write reads
+    // as busy, not as "no card answers"; promoteSd re-enters the held lock.
+    bool sdUp = false, lockBusy = false;
+    {
+      agent::memory::LoopLock card;
+      lockBusy = !card;
+      if (!lockBusy) sdUp = agent::memory::promoteSd();
+    }
+    Serial.printf("SD re-probe (menu) -> %s\n", lockBusy ? "card busy" : sdUp ? "mounted" : "still absent");
     if (sdUp) ::sfx::refreshConfig();   // re-count SD clip variants now the tier is back
     g_menu.clearSdProbeRequest();
     g_menu.setSdStatus(std::string(sdStatusLine().c_str()));  // refresh the Main row
     g_menuNeedsPaint = true;
     // The bool result used to be swallowed into a serial line only; feed it in so
     // the owner hears/sees whether the card actually came back.
-    emitMenuActionFeedback(nimbus::action::MenuAction::RescanSd,
-                           sdUp ? nimbus::action::Outcome::Ok
-                                : nimbus::action::Outcome::Failed);
+    emitMenuActionFeedback(nimbus::action::MenuAction::RescanSd, nimbus::action::rescanOutcome(lockBusy, sdUp));
   }
   if (g_menu.calibrateRequested()) {
     // Settings > Display > Calibrate touch: hand the screen to the on-device

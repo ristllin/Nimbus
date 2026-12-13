@@ -31,12 +31,12 @@ def test_parse_feedback_success():
 
 def test_parse_feedback_failure_multiword_toast():
     fb = parse_feedback(
-        "FEEDBACK seen=1 action=1 outcome=2 sfx=error ring=failure toast=No SD card found. Reseat it and rescan."
+        "FEEDBACK seen=1 action=1 outcome=2 sfx=error ring=failure toast=No answer. Unplug + battery 10 s, reseat/replace"
     )
     assert fb["sfx"] == "error"
     assert fb["ring"] == "failure"
     # The whole sentence, spaces and trailing period intact.
-    assert fb["toast"] == "No SD card found. Reseat it and rescan."
+    assert fb["toast"] == "No answer. Unplug + battery 10 s, reseat/replace"
 
 
 def test_parse_feedback_no_toast_dash():

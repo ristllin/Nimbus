@@ -143,11 +143,17 @@ inline const char* sdNotAnsweringHealthLine() {
 
 // The card check's hint (/api/sdprobe, shown on the Health page); it fits the probe's 288 B reply.
 inline const char* sdNotAnsweringProbeHint() {
-  return "no card answered - if one is fitted, unplug the power for ten seconds, then reseat or replace it";
+  return "no card answered - if one is fitted, unplug the power and any battery for ten seconds, then reseat or "
+         "replace it";
 }
 
-// The display's SD card row status ("SD card: " + this) when no card is mounted.
-inline const char* sdMenuNotAnswering() { return "not answering - click to retry"; }
+// The display's SD card row status ("SD card: " + this) when no card is mounted. Ruling 191 item 3: the value column
+// holds 20 characters at 320 px, and a retry cannot reach a card that never mounted; the help pane has the ways out.
+inline const char* sdMenuNotAnswering() { return "not answering"; }
+
+// Ruling 191 item 4: the short form for the same state where a head or a page reads a refusal (the media label, the
+// archive import, the web upload).
+inline const char* sdNoCardAnsweringShort() { return "no memory card is answering"; }
 
 // /api/memory's store label when a card seen before holds memories but none answered this start (CUM-405).
 inline const char* sdNotAnsweringStoreLabel() { return "card not answering (it holds memories)"; }
@@ -155,6 +161,17 @@ inline const char* sdNotAnsweringStoreLabel() { return "card not answering (it h
 // Engine 2's line to the person when the conversation is on internal flash (orchestrator_plain.cpp, G61; it was
 // "No memory card is fitted ..."). What leaves first when it is full is unchanged (E2-Z24), and so is the carry to
 // the card at the first start where one answers (carryFlashOnce).
+// Ruling 191 item 4: engine 2's two other internal-memory lines (PC-0462, PC-0463) for the same state; they ended
+// "A memory card keeps more from the time it is fitted." (a card may be fitted and not answering).
+inline const char* sdFlashTierFullLineE2() {
+  return "The device's internal memory for conversations is full: the oldest part already in the summary was "
+         "removed, and the history you can search is shorter. A memory card that answers keeps more.";
+}
+inline const char* sdFlashTierClosedLineE2() {
+  return "The device's internal memory for conversations is full, so earlier conversations (closed with /clear) were "
+         "removed from it to keep this one. A memory card that answers keeps more.";
+}
+
 inline const char* sdFlashTierLineE2() {
   return "No memory card is answering, so this conversation is kept in the device's internal memory, up to 384 KB. "
          "When that is full, earlier conversations leave first, then the oldest part already in the summary, then "

@@ -225,6 +225,10 @@ static void test_refused_media_reply_says_what_to_do() {
   TEST_ASSERT_TRUE(quota.find("storage on this device is full") != std::string::npos);
   TEST_ASSERT_TRUE(quota.find("Ask the owner") != std::string::npos);
   TEST_ASSERT_TRUE(mediaRefusedReply(nimbus::orch::kMediaNoCard, false).find("memory card") != std::string::npos);
+  // Ruling 191 item 4: the device cannot tell an empty slot from a card that does not answer.
+  TEST_ASSERT_EQUAL_STRING("no memory card is answering", nimbus::orch::kMediaNoCard);
+  TEST_ASSERT_TRUE(mediaRefusedReply(nimbus::orch::kMediaNoCard, false).find("No memory card is answering") != std::string::npos);
+  TEST_ASSERT_TRUE(mediaRefusedReply(nimbus::orch::kMediaNoCard, false).find("without a memory card") == std::string::npos);
   TEST_ASSERT_EQUAL_STRING("That file is too large to take. Send a smaller one.",
                            mediaRefusedReply(nimbus::orch::kMediaTooLarge, false).c_str());
   TEST_ASSERT_EQUAL_STRING("Those files are too large to take. Send smaller ones.",

@@ -15,7 +15,7 @@ touch. ``FEEDBACK?`` then reports the cue that fired (tone id + ring swell + toa
   * a SUCCESS row (Reset -> Ok): confirm tone = agent_done, ring = success (green),
     toast = "Settings reset to defaults.",
   * a FAILURE row (Rescan SD -> Failed): flag tone = error, ring = failure (red),
-    toast = "No SD card found. Reseat it and rescan.",
+    toast = "No answer. Unplug + battery 10 s, reseat/replace",
   * the ring swell ENDS - no lit arc outlives its confirm window (the frozen CUM-134/
     CUM-11 rule "no lit arc outlives its job"): the ring returns to dark after each
     cue.
@@ -128,7 +128,7 @@ def test_failure_row_flags(device, wake_home):
     assert fb["seen"] and fb["action"] == ACTION_RESCAN_SD and fb["outcome"] == OUTCOME_FAILED
     assert fb["sfx"] == "error", f"failure tone should be error, got {fb['sfx']!r}"
     assert fb["ring"] == "failure", f"failure ring should be a red swell, got {fb['ring']!r}"
-    assert fb["toast"] == "No SD card found. Reseat it and rescan.", f"unexpected toast {fb['toast']!r}"
+    assert fb["toast"] == "No answer. Unplug + battery 10 s, reseat/replace", f"unexpected toast {fb['toast']!r}"
     ended_dark, ever_lit = _ring_ends_dark(device)
     assert ended_dark, "ring did not return to dark after the flag swell (a lit arc outlived its window)"
     print(
@@ -149,6 +149,6 @@ def test_feedback_is_audible_and_visible(device, require_manual, wake_home):
         "     Confirm: a rising confirm tone AND a brief GREEN ring swell that then goes dark.\n"
         "  2. With NO SD card inserted, press 'Rescan SD card'.\n"
         "     Confirm: a distinct error tone, a brief RED ring swell that then goes dark,\n"
-        "     and the screen line 'No SD card found. Reseat it and rescan.'\n"
+        "     and the screen line 'No answer. Unplug + battery 10 s, reseat/replace'\n"
         "Did both the sound and the ring colour match, and did the ring go dark after each?"
     )

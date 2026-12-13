@@ -150,8 +150,27 @@ static void test_e2b4_rescan_failure_says_no_card_answers() {
   TEST_ASSERT_TRUE_MESSAGE(screenLineOk(f), f);
   TEST_ASSERT_TRUE_MESSAGE(s.find("No SD card") == std::string::npos, f);
   TEST_ASSERT_TRUE_MESSAGE(s.find("answer") != std::string::npos, f);
-  const size_t unplug = s.find("nplug"), reseat = s.find("reseat or replace");
+  const size_t unplug = s.find("nplug"), reseat = s.find("reseat");
   TEST_ASSERT_TRUE_MESSAGE(unplug != std::string::npos && reseat != std::string::npos && unplug < reseat, f);
+  TEST_ASSERT_TRUE_MESSAGE(s.find("replace") != std::string::npos, f);
+  TEST_ASSERT_TRUE_MESSAGE(s.find("battery") != std::string::npos, f);   // ruling 191 item 1
+}
+
+// Ruling 191 item 2: a rescan that cannot take the card lock (a write in progress) says the card is busy, never
+// "no card answers"; a rescan that ran says what it found.
+static void test_r191_rescan_tells_busy_from_no_answer() {
+  const MenuActionCopy& c = copyFor(MenuAction::RescanSd);
+  const Outcome busy = rescanOutcome(/*lockBusy=*/true, /*mounted=*/false);
+  const char* b = lineFor(c, busy);
+  TEST_ASSERT_NOT_NULL(b);
+  TEST_ASSERT_TRUE_MESSAGE(screenLineOk(b), b);
+  TEST_ASSERT_TRUE_MESSAGE(std::string(b).find("busy") != std::string::npos, b);
+  TEST_ASSERT_TRUE_MESSAGE(std::string(b).find("nplug") == std::string::npos, b);
+  TEST_ASSERT_TRUE(busy != Outcome::Failed);
+  TEST_ASSERT_TRUE(rescanOutcome(true, true) == busy);   // a busy lock never reads as a result
+  TEST_ASSERT_TRUE(rescanOutcome(false, true) == Outcome::Ok);
+  TEST_ASSERT_TRUE(rescanOutcome(false, false) == Outcome::Failed);
+  TEST_ASSERT_TRUE(std::string(lineFor(c, Outcome::Failed)).find("answer") != std::string::npos);
 }
 
 int main(int, char**) {
@@ -161,6 +180,7 @@ int main(int, char**) {
   RUN_TEST(test_cue_sounds_have_valid_slugs);
   RUN_TEST(test_screen_line_ok_rejects_bad_lines);
   RUN_TEST(test_e2b4_rescan_failure_says_no_card_answers);
+  RUN_TEST(test_r191_rescan_tells_busy_from_no_answer);
   RUN_TEST(test_every_catalog_line_fits_the_budget);
   RUN_TEST(test_catalog_has_no_em_dash);
   RUN_TEST(test_line_for_resolves_by_outcome);

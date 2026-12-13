@@ -1099,7 +1099,7 @@ reaches you even if one is unavailable:
 
 The sound and the ring do not depend on the screen, so the confirmation still
 reaches you on a unit whose display has failed. A failure always names the next
-step ("No SD card found. Reseat it and rescan."). Actions whose result only
+step ("No answer. Unplug + battery 10 s, reseat/replace"). Actions whose result only
 arrives later - joining a network, requesting a cloud link code - acknowledge the
 press at once and let the later Wi-Fi or pairing cue carry the real result. The
 ring swell follows the same battery-mode and lights-off rules as every other

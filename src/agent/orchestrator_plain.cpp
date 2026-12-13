@@ -199,9 +199,7 @@ const char* const kFlashTierLine = nimbus::sdFlashTierLineE2();   // PC-0461; PC
 // not be in the summary, so the line says what left, never "already in the summary".
 constexpr const char* kFlashTierBulkLine =
     "Internal memory is full: the oldest stored attachments were removed and cannot be shown again.";
-constexpr const char* kFlashTierFullLine =   // PC-0462
-    "The device's internal memory for conversations is full: the oldest part already in the summary was "
-    "removed, and the history you can search is shorter. A memory card keeps more from the time it is fitted.";
+const char* const kFlashTierFullLine = nimbus::sdFlashTierFullLineE2();   // PC-0462; ruling 191 item 4
 // PC-0465 (ruling 133 item 4): what went to the card at the first boot where it is in use. PC-0494, PC-0495
 // (E2-Z24): true for both cases of the ruling: the conversation already on the card goes on, or, where the card
 // had none, the newest one from internal memory does; true after a no-card boot too ("is in use"). E2-Z37: search
@@ -220,9 +218,7 @@ constexpr const char* kFlashCarryKeptLine =
     "The memory card answers again, but %u conversation(s) kept in internal memory could not be copied to it yet; "
     "they stay there and the device tries again at the next restart.";
 // PC-0463 (E2-Z15, review of wave 3): said once a boot when a conversation /clear closed left internal memory.
-constexpr const char* kFlashTierClosedLine =
-    "The device's internal memory for conversations is full, so earlier conversations (closed with /clear) were "
-    "removed from it to keep this one. A memory card keeps more from the time it is fitted.";
+const char* const kFlashTierClosedLine = nimbus::sdFlashTierClosedLineE2();   // ruling 191 item 4
 
 // G74 (E2-Z8): engine 1's /clear boundary row, byte for byte (lib/harness conversation.cpp kClearBoundaryText and
 // kClearBoundaryTag, an engine-1 file), tagged e2 as every row engine 2 writes (test_e2_z8_wiring pins them).
