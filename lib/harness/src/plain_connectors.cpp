@@ -540,7 +540,7 @@ namespace {
 void markChecking(orch::ConnectorRegistry& r, const std::string& connector, const std::string& cred) {
   if (orch::DiscoveredConnector* c = r.find(connector))
     for (auto& a : c->accounts)
-      if (a.cred == cred) a.checking = true, a.miss = 0;
+      if (a.cred == cred) a.checking = true, a.end = 0;
 }
 }  // namespace
 
@@ -561,13 +561,14 @@ void DiscoveryExtras::dropCheck(orch::ConnectorRegistry& r) {
   if (!checks_.empty()) endAsk(r, 0, 0);
 }
 
-// One ask ends: its account's checking flag clears; a miss (no verdict) says why and leaves no older state standing.
+// One ask ends: its account's checking flag clears; an end with no verdict (`miss`) says why and leaves no older
+// state standing.
 void DiscoveryExtras::endAsk(orch::ConnectorRegistry& r, size_t i, uint16_t miss) {
   if (orch::DiscoveredConnector* c = r.find(checks_[i].connector))
     for (auto& a : c->accounts)
       if (a.cred == checks_[i].cred) {
         a.checking = false;
-        a.miss = miss;
+        a.end = miss;
         if (miss) a.state = orch::AccountState::NotChecked, a.note.clear();
       }
   checks_.erase(checks_.begin() + (std::ptrdiff_t)i);
@@ -682,6 +683,7 @@ std::string providerWords(const std::string& t) {
 }
 
 void checkAnswered(orch::DiscoveredAccount& acct, int status, bool ok, const CallReader& call, const std::string& errBody) {
+  acct.end = ok ? 200 : (uint16_t)status;   // lane E2-Z79: the page says how it ended
   if (ok) {
     acct.state = call.isError ? orch::AccountState::ToolError : orch::AccountState::Answers;
     acct.note = call.isError ? providerWords(call.shown) : std::string();
@@ -693,7 +695,9 @@ void checkAnswered(orch::DiscoveredAccount& acct, int status, bool ok, const Cal
 
 // Lane E2-C6: why a request gave no verdict: the status a whole answer came with, else 1 (no whole answer: a
 // timeout, a dropped connection, a cut body).
-uint16_t missOf(int status, bool complete) { return complete && status > 0 ? (uint16_t)status : 1; }
+uint16_t missOf(int status, bool complete, uint16_t base = 0) {
+  return complete && status > 0 ? (uint16_t)(base + status) : 1;
+}
 
 }  // namespace
 
@@ -717,6 +721,7 @@ void DiscoveryExtras::finish(int status, bool complete, orch::ConnectorRegistry&
 
 void DiscoveryExtras::finishWhoami(Readers& rd, int status, bool complete, orch::ConnectorRegistry& r) {
   whoami_ = false;
+  if (status == 200) r.accepted = true;   // lane E2-Z79: the provider accepted the key
   const bool ok = whole(status, complete, rd.whoJs) && rd.who.sawRoot;
   r.orgName = ok ? orch::regClip(oneLine(rd.who.org), orch::kRegMaxOrgName) : std::string();
   r.workspaceName = ok ? orch::regClip(oneLine(rd.who.ws), orch::kRegMaxOrgName) : std::string();
@@ -729,7 +734,7 @@ void DiscoveryExtras::finishTools(Readers& rd, int status, bool complete, orch::
   const bool read = whole(status, complete, rd.toolsJs) && rd.tools.sawArray &&
                     orch::setToolMarks(r, conn, marksOf(rd.tools), rd.tools.listed, rd.tools.readOnly);
   const orch::DiscoveredConnector* c = r.find(conn);
-  if (!read) endChecks(r, conn, missOf(status, complete));   // lane E2-C6: one tools read for all of its asks
+  if (!read) endChecks(r, conn, missOf(status, complete, orch::kEndTools));   // one tools read for all of its asks
   else if (!c || orch::checkTool(*c).empty()) endChecks(r, conn, 0);
 }
 

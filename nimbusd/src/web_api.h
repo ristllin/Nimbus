@@ -1088,6 +1088,9 @@ class WebApi {
         if (!org.empty()) o["keyOrg"] = org;
         if (!ws.empty()) o["keyWs"] = ws;
       }
+      // Lane E2-Z79: the sweep's accepted answer: "key accepted, models not checked" until a Verify result.
+      if (slug == "mistral" && rig_->engineNumber() == 2 && !rig_->engineKey(slug).empty() && rig_->mistralKeyAccepted())
+        o["keyOk"] = true;
       if (slot.recommended) o["recommended"] = true;
       // The real verdict (CUM-545): the provider's model-list read on start, on a
       // key save and on POST /api/verify, or a turn that answered on this head.

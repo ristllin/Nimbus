@@ -538,6 +538,37 @@ static void test_the_title_is_the_items_own_then_its_locale_name() {
   TEST_ASSERT_TRUE(registryJson(reg, false).find("\"title\":\"Gmail\"") != std::string::npos);
 }
 
+// Lane E2-Z79 item 3: the "key accepted" flag's life. Set by the first HTTP 200 the key gets; never by a refusal;
+// kept with the registry (a restart reads it back); gone with a registry of another key; and a whoami 200 sets it too.
+static void test_the_key_accepted_flag_lives_with_its_key() {
+  {
+    FakeMistral f;
+    f.answers["/v1/connectors?page_size=4"] = {401, "{\"detail\":\"Unauthorized\"}"};
+    ConnectorRegistry reg;
+    reg.keyTag = "t";
+    DiscoveryJob job(reg);
+    job.start();
+    f.runToEnd(job);
+    TEST_ASSERT_FALSE(reg.accepted);   // a refusal never sets it
+    TEST_ASSERT_TRUE(registryJson(reg, false).find("accepted") == std::string::npos);
+  }
+  FakeMistral f = sixConnectors();
+  ConnectorRegistry reg;
+  reg.keyTag = "t";
+  DiscoveryJob job(reg);
+  job.start();
+  TEST_ASSERT_FALSE(reg.accepted);
+  f.serve(job);   // the first list page: 200
+  TEST_ASSERT_TRUE(reg.accepted);
+  ConnectorRegistry back;
+  TEST_ASSERT_TRUE(loadRegistry(registryJson(reg, true), "t", back));
+  TEST_ASSERT_TRUE(back.accepted);   // a restart reads it back
+  ConnectorRegistry other;
+  TEST_ASSERT_FALSE(loadRegistry(registryJson(reg, true), "t2", other));
+  TEST_ASSERT_FALSE(other.accepted);   // another key's registry is never read
+  TEST_ASSERT_TRUE(registryJson(reg, false).find("\"accepted\":true") != std::string::npos);
+}
+
 // ---- round 3 (closing check of 82a17607d) --------------------------------------------------------
 // Mistral lists a connector as inactive: it is not usable, as the single probe's parser ruled.
 static void test_an_inactive_connector_is_not_listed_for_the_cards() {
@@ -638,5 +669,6 @@ int main(int, char**) {
   RUN_TEST(test_a_stuck_cursor_stops_and_keeps_the_last_list);
   RUN_TEST(test_the_cut_flag_survives_a_restart);
   RUN_TEST(test_the_title_is_the_items_own_then_its_locale_name);
+  RUN_TEST(test_the_key_accepted_flag_lives_with_its_key);
   return UNITY_END();
 }

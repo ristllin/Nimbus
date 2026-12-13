@@ -831,8 +831,15 @@ static void test_whoami_names_and_a_refusal_leaves_them_out() {
         asked);
   TEST_ASSERT_EQUAL_STRING("GET /v1/whoami ", asked.c_str());
   TEST_ASSERT_EQUAL_STRING("Made-up Org", r.orgName.c_str());
+  TEST_ASSERT_TRUE(r.accepted);   // lane E2-Z79: a whoami 200 is an accepted key
   TEST_ASSERT_EQUAL_STRING("Made-up Space", r.workspaceName.c_str());
   TEST_ASSERT_FALSE(x.pending());
+  x.sweepStarted();
+  ConnectorRegistry refused = registry();
+  x.sweepStarted();
+  serve(x, refused, 403, R"({"detail":"no"})", asked);
+  TEST_ASSERT_TRUE(refused.orgName.empty() && refused.workspaceName.empty());
+  TEST_ASSERT_FALSE(refused.accepted);   // a refusal never sets it
   x.sweepStarted();
   serve(x, r, 403, R"({"detail":"no"})", asked);
   TEST_ASSERT_TRUE(r.orgName.empty() && r.workspaceName.empty());
@@ -1098,7 +1105,7 @@ static void test_c6_the_check_prefers_a_tool_with_no_parameters() {
     TEST_ASSERT_EQUAL(2, (int)sent.size());
     TEST_ASSERT_TRUE_MESSAGE(has(sent[1], onlyBig ? "/tools/list_events/call" : "/tools/list_calendars/call"), sent[1].c_str());
     TEST_ASSERT_EQUAL(AccountState::Answers, acct(r, 0).state);
-    TEST_ASSERT_FALSE(acct(r, 0).miss || acct(r, 0).checking);
+    TEST_ASSERT_TRUE(acct(r, 0).end == 200 && !acct(r, 0).checking);
   }
 }
 
@@ -1118,6 +1125,8 @@ static void test_c6_a_tool_errors_words_are_the_one_string_of_its_body() {
     TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
     while (pass(x, r, {{"calx_cred_1", {403, k.first}}}, sent)) {}
     TEST_ASSERT_EQUAL_STRING(k.second.c_str(), acct(r, 0).note.c_str());
+    TEST_ASSERT_EQUAL(403, acct(r, 0).end);   // lane E2-Z79: a refused sign-in, said by its status
+    TEST_ASSERT_EQUAL(AccountState::ToolError, acct(r, 0).state);
   }
 }
 
@@ -1161,7 +1170,7 @@ static void test_c6_a_call_says_how_many_entries_its_structured_content_holds() 
 static void test_c6_a_check_without_an_answer_ends_and_says_so() {
   struct Case {
     int status;
-    uint16_t miss;
+    uint16_t end;
   } cases[] = {{404, 404}, {422, 422}, {503, 503}, {-200, 1}, {0, 1}};
   for (const Case& k : cases) {
     ConnectorRegistry r = registry();
@@ -1174,15 +1183,17 @@ static void test_c6_a_check_without_an_answer_ends_and_says_so() {
     while (pass(x, r, {{"calx_cred_1", {k.status, R"({"detail":"x"})"}}, {"calx-work", {200, callBody({"ok"})}}}, sent)) {}
     const std::string m = std::to_string(k.status);
     TEST_ASSERT_EQUAL_MESSAGE(2, (int)sent.size(), m.c_str());
-    TEST_ASSERT_EQUAL_MESSAGE(k.miss, acct(r, 0).miss, m.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(k.end, acct(r, 0).end, m.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(AccountState::NotChecked, acct(r, 0).state, m.c_str());
-    TEST_ASSERT_EQUAL_MESSAGE(0, acct(r, 1).miss, m.c_str());   // the other account's own verdict
+    TEST_ASSERT_EQUAL_MESSAGE(200, acct(r, 1).end, m.c_str());   // the other account's own verdict
     TEST_ASSERT_EQUAL(AccountState::Answers, acct(r, 1).state);
     TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 1).checking);
-    TEST_ASSERT_TRUE(has(registryJson(r, false), "\"miss\":" + std::to_string(k.miss)));
-    TEST_ASSERT_FALSE(has(registryJson(r, true), "miss"));   // served, never stored
+    TEST_ASSERT_TRUE(has(registryJson(r, false), "\"end\":" + std::to_string(k.end)));
+    ConnectorRegistry back;   // lane E2-Z79: stored with the state it set
+    TEST_ASSERT_TRUE(loadRegistry(registryJson(r, true), r.keyTag, back));
+    TEST_ASSERT_EQUAL(k.end, back.find("calx")->accounts[0].end);
     TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));   // a new press clears it
-    TEST_ASSERT_EQUAL(0, acct(r, 0).miss);
+    TEST_ASSERT_EQUAL(0, acct(r, 0).end);
   }
   for (int status : {503, -200}) {   // the tools read fails: one request, every ask ends with its reason
     ConnectorRegistry r = registry();
@@ -1193,8 +1204,8 @@ static void test_c6_a_check_without_an_answer_ends_and_says_so() {
     while (pass(x, r, {{"GET", {status, "[]"}}}, sent)) {}
     TEST_ASSERT_EQUAL(1, (int)sent.size());
     TEST_ASSERT_FALSE(x.pending());
-    const uint16_t want = status > 0 ? (uint16_t)status : 1;
-    TEST_ASSERT_TRUE(acct(r, 0).miss == want && acct(r, 1).miss == want);
+    const uint16_t want = status > 0 ? (uint16_t)(kEndTools + status) : 1;   // the tools read's own status
+    TEST_ASSERT_TRUE(acct(r, 0).end == want && acct(r, 1).end == want);
     TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 1).checking);
   }
   {
@@ -1205,7 +1216,7 @@ static void test_c6_a_check_without_an_answer_ends_and_says_so() {
     TEST_ASSERT_TRUE(x.askCheck(r, "calx", "calx_cred_1"));
     while (pass(x, r, {}, sent)) {}
     TEST_ASSERT_EQUAL(0, (int)sent.size());
-    TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 0).miss);
+    TEST_ASSERT_FALSE(acct(r, 0).checking || acct(r, 0).end);
   }
 }
 

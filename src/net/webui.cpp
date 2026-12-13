@@ -1373,6 +1373,8 @@ static void keyFactsOf(JsonObject o, const char* provider, const String& key) {
     if (!org.empty()) o["keyOrg"] = org;
     if (!ws.empty()) o["keyWs"] = ws;
   }
+  // Lane E2-Z79: the sweep's accepted answer: "key accepted, models not checked" until a Verify result.
+  if (provider && std::strcmp(provider, "mistral") == 0 && agent::discovery::keyAccepted()) o["keyOk"] = true;
 #endif
 }
 

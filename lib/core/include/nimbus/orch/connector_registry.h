@@ -38,6 +38,8 @@ constexpr size_t kRegMaxOrgName = 64;            // a Mistral key's organization
 // ConnectorRegistry::stopped when Mistral refused the key (the discovery job's word; lane E2-C2 reads it).
 constexpr char kStoppedKeyRefused[] = "key refused";
 
+constexpr uint16_t kEndTools = 1000;   // lane E2-Z79: DiscoveredAccount::end for the connector's tools read
+
 enum class AccountState : uint8_t { NotChecked = 0, Answers = 1, ToolError = 2 };
 const char* accountStateWords(AccountState s);   // "not checked", "answers", "tool error"
 
@@ -50,9 +52,12 @@ struct DiscoveredAccount {
   std::string handle;   // the account's own address or id, once learned (lane E2-C2)
   std::string note;     // the provider's own text for a tool error, shown verbatim (lane E2-C2)
   bool checking = false;   // lane E2-C2: the page's Check is queued or running (served, never stored)
-  // Lane E2-C6: why the last Check gave no verdict (served, never stored): 0 it did (or none ran), 1 no whole answer
-  // came (a timeout, a dropped connection, a cut body), else the HTTP status the provider answered.
-  uint16_t miss = 0;
+  // Lane E2-C6, E2-Z79: how the last Check ended, stored with the state it set (so the page's words for it live
+  // exactly as long as that state: a restart keeps both, a new sweep keeps both, a changed key drops the registry):
+  // 0 none ran since the last press; 1 no whole answer came (a timeout, a dropped connection, a cut body); 200 a
+  // verdict by the tool's mark (state answers or tool error); any other status the call's own answer (401 and 403
+  // set state tool error, the rest leave not checked); kEndTools + status the connector's tools read answered that.
+  uint16_t end = 0;
 };
 
 struct ConnectorToolMark {
@@ -102,6 +107,10 @@ struct ConnectorRegistry {
   // Lane E2-C2: the owner's consent that this provider's connector results may go to a head of another
   // provider (off by default; gone with the registry when the key changes or is removed).
   bool shareOtherHeads = false;
+  // Lane E2-Z79: the provider gave this key an accepted answer (an HTTP 200 to any discovery request): the Models
+  // page's "key accepted, models not checked" until a Verify result is stored. Stored with the registry, so a changed
+  // or removed key (a new registry) clears it; a refusal never sets it.
+  bool accepted = false;
   // Lane E2-C2 section D: the key's organization and workspace names (GET /v1/whoami), "" unknown.
   std::string orgName;
   std::string workspaceName;

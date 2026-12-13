@@ -104,7 +104,7 @@ std::string accountJson(const DiscoveredAccount& a, bool forFile) {
   jsonStr(j, "handle", a.handle);
   jsonStr(j, "note", a.note);
   if (!forFile && a.checking) jsonBool(j, "checking", true);   // lane E2-C2: served while a Check is queued
-  if (!forFile && a.miss) jsonNum(j, "miss", a.miss);   // lane E2-C6: why the last Check gave no verdict
+  if (a.end) jsonNum(j, "end", a.end);   // lane E2-C6, E2-Z79: how the last Check ended
   closeWith(j, '}');
   return j;
 }
@@ -165,6 +165,7 @@ std::string registryJson(const ConnectorRegistry& r, bool forFile) {
   jsonStr(j, "stopped", r.stopped);
   jsonBool(j, "cut", r.cut);
   jsonBool(j, "share", r.shareOtherHeads);   // lane E2-C2: the consent switch
+  if (r.accepted) jsonBool(j, "accepted", true);   // lane E2-Z79
   jsonStr(j, "org", r.orgName);              // lane E2-C2 section D
   jsonStr(j, "workspace", r.workspaceName);
   j += "\"connectors\":[";
@@ -230,6 +231,8 @@ struct FileReader : JsonScan::Sink {
       r.cut = v == "true";
     } else if (k == "share") {
       r.shareOtherHeads = v == "true";
+    } else if (k == "accepted") {
+      r.accepted = v == "true";
     }
   }
   void onConnector(const std::string& k, const std::string& v, bool isStr) {
@@ -273,6 +276,7 @@ struct FileReader : JsonScan::Sink {
     if (k == "scope") acct.scope = v.empty() ? 'u' : v[0];
     else if (k == "default") acct.isDefault = !isStr && v == "true";
     else if (k == "state") acct.state = stateOf(v);
+    else if (k == "end") acct.end = (uint16_t)std::strtoul(v.c_str(), nullptr, 10);   // lane E2-Z79
   }
   void onValue(const JsonScan& sc, const std::string& k, const std::string& v, bool isStr, bool) override {
     const int d = sc.depth();
@@ -832,6 +836,7 @@ DiscoveryJob::Step DiscoveryJob::fail(int status, bool complete) {
 DiscoveryJob::Step DiscoveryJob::finish(int status, bool complete, uint64_t nowEpoch) {
   const Ask ask = current();
   if (ask == Ask::None) return Step::Done;
+  if (status == 200) reg_.accepted = true;   // lane E2-Z79: the provider accepted the key
   const bool whole = status == 200 && complete && scan_.done() && !scan_.failed() && sawShape_;
   // A scope the key may not read answers 403 or 404: that scope holds no account it can use.
   if (ask == Ask::Credentials && complete && (status == 403 || status == 404)) {
@@ -910,7 +915,7 @@ void DiscoveryJob::mergeAccounts(DiscoveredConnector& c) {
         a.handle = old.handle;
         a.note = old.note;
         a.checking = old.checking;   // lane E2-C6: a Check queued during the sweep keeps its flag
-        a.miss = old.miss;
+        a.end = old.end;
       }
   // The cap counts the accounts this sweep has read so far, never the last sweep's.
   size_t others = 0;

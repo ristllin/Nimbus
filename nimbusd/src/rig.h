@@ -1184,6 +1184,11 @@ class NimbusdRig {
     ws = regWs_;
     return !org.empty() || !ws.empty();
   }
+  // Lane E2-Z79: the provider gave the stored Mistral key an accepted answer (any thread).
+  bool mistralKeyAccepted() const {
+    std::lock_guard<std::mutex> lk(wsMu_);
+    return regOk_;
+  }
   bool workspaceProbed() const {
     std::lock_guard<std::mutex> lk(wsMu_);
     return ws_.probed;
@@ -1427,6 +1432,7 @@ class NimbusdRig {
       regView_.clear();
       regOrg_.clear();   // lane E2-C2
       regWs_.clear();
+      regOk_ = false;   // lane E2-Z79
     }
     applyEmbedPick();             // memory follows the keys this instance now holds
     buildEngine();                // re-register heads for the new key set
@@ -4052,6 +4058,7 @@ class NimbusdRig {
   agent::plain::DiscoveryExtras extras_;
   nimbus::orch::ConnectorRegistry connFinished_;
   std::string regOrg_, regWs_;
+  bool regOk_ = false;   // lane E2-Z79: connReg_.accepted, for the web thread
   // One request of the discovery job or its extras (lane E2-C2: a check's call is a POST with a small body).
   static agent::HttpRequest discoveryRequest(const std::string& method, const std::string& path, const std::string& body,
                                              const std::string& key, uint32_t readMs = agent::plain::kDiscoveryReadMs) {
@@ -4114,6 +4121,7 @@ class NimbusdRig {
       std::lock_guard<std::mutex> lk(wsMu_);
       regOrg_ = connReg_.orgName;
       regWs_ = connReg_.workspaceName;
+      regOk_ = connReg_.accepted;
     }
     nimbus::orch::MistralWorkspace ws;
     // Once a list has landed (an empty one is an answer too), never mid-list.

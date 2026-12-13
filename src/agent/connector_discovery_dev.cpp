@@ -333,6 +333,13 @@ bool keyNames(std::string& org, std::string& ws) {
   return !org.empty() || !ws.empty();
 }
 
+bool keyAccepted() {
+  if (!store::hasMistralKey()) return false;
+  const std::string tag = keyTag();
+  RegLock rl;
+  return s_st && st().reg.keyTag == tag && st().reg.accepted;
+}
+
 bool shareOtherHeads() {
   RegLock rl;
   return s_st && st().reg.shareOtherHeads;
