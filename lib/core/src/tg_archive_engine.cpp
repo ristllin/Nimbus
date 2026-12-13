@@ -1140,11 +1140,15 @@ bool parseMediaCursor(const std::string& s, MediaCursor& c) {
   return c.pos <= kCursorPosMax;
 }
 
-// The walk's order: newest day first across chats ("undated" last), chats in name order inside one day.
-using DayChat = std::pair<std::string, std::string>;
-bool pairFirst(const DayChat& a, const DayChat& b) {
-  return a.first != b.first ? dayFirst(a.first, b.first) : a.second < b.second;
+// The walk's order as one string per (day, chat), sorted plainly: the day with its digits inverted (so the newest
+// sorts first; "undated", as "~", last), then the chat name. Inverting twice gives the day back.
+std::string walkKey(const std::string& day, const std::string& chat) {
+  std::string k = day == "undated" ? std::string("~") : day;
+  for (char& ch : k)
+    if (ch >= '0' && ch <= '9') ch = char('9' - (ch - '0'));
+  return k + "/" + chat;
 }
+std::string keyDay(const std::string& key) { return walkKey(key.substr(0, key.find('/')), "").substr(0, key.find('/')); }
 
 }  // namespace
 
@@ -1230,18 +1234,19 @@ MediaPage mediaPage(Fs& fs, const std::string& chat, const std::string& cursor, 
   // across chats comes first; a (day, chat) pair before the cursor's is passed, one that is gone is walked past.
   std::vector<std::string> chats;
   if (!w.folders(kRoot, true, cursor, chats)) return std::move(w.pg);
-  std::vector<DayChat> pairs;
+  std::vector<std::string> keys;
   for (const std::string& c : chats) {
     if (!chat.empty() && c != chat) continue;
     std::vector<std::string> days;
     if (!w.folders(chatDirPath(c), false, cursor, days)) return std::move(w.pg);
-    for (std::string& d : days) pairs.emplace_back(std::move(d), c);
+    for (const std::string& d : days) keys.push_back(walkKey(d, c));
   }
-  std::sort(pairs.begin(), pairs.end(), pairFirst);
-  const DayChat at{cur.day, cur.chat};
-  for (const DayChat& p : pairs) {
-    if (!cursor.empty() && pairFirst(p, at)) continue;   // a day the earlier pages read
-    if (w.day(p.first, p.second, p == at ? cur.pos : 0)) return std::move(w.pg);
+  std::sort(keys.begin(), keys.end());
+  const std::string at = cursor.empty() ? std::string() : walkKey(cur.day, cur.chat);
+  for (const std::string& k : keys) {
+    if (k < at) continue;   // a day the earlier pages read
+    const std::string d = k[0] == '~' ? std::string("undated") : keyDay(k);
+    if (w.day(d, k.substr(k.find('/') + 1), k == at ? cur.pos : 0)) return std::move(w.pg);
   }
   w.stop(MediaPage::End::Done, std::string());
   return std::move(w.pg);
