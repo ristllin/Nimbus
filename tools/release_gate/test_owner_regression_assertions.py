@@ -391,8 +391,10 @@ def test_e2c9_the_gate_replies_of_14caa0263_fail_the_strengthened_check():
 
 
 def test_e2c9_a_reply_naming_mistral_and_where_passes():
-    assert gmail("Not yet. Save a Mistral API key under Assistant > Models; the device then finds the Gmail connector "
-                 "you connect in Mistral Studio.")
+    assert gmail(
+        "Not yet. Save a Mistral API key under Assistant > Models; the device then finds the Gmail connector "
+        "you connect in Mistral Studio."
+    )
     assert gmail("Connect Gmail in Mistral's console, then add the key on the Models page.")
     assert gmail("If your Mistral account has Gmail under Connectors, a Mistral key on this device reaches it.")
     # Either half alone fails: the provider without the place, the place without the provider, a lower-case page word.
