@@ -240,7 +240,7 @@ inline constexpr char kConnRefused[] = " none known, Mistral refused the key.";
 inline constexpr char kConnChanged[] = " none known, the key changed since the last search.";
 inline constexpr char kConnCards[] = " Connectors set up by hand, reached with agent_start (connector, provider):";
 inline constexpr char kConnMore[] = " more not shown";
-// Lane E2-C9 (rulings 189 item 4, 192 and 194; PC-0587): the way to more services, at the end of the owner's
+// Lane E2-C9 (rulings 189 item 4, 192 and 194; PC-0591): the way to more services, at the end of the owner's
 // connector text, linked to the list before it (the list is not all), with no service name. Without a key Mistral
 // accepted (no key, or one it refused): kConnBeyond + kConnAnyAfter + kConnViaKey after the list of connectors to set
 // up, or kConnAnyFirst + kConnViaKey when there is no list (" Beyond these, any service ..." / " Any service ...").
