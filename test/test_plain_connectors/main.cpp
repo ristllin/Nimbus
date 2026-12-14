@@ -1315,20 +1315,30 @@ static void test_c8_the_consent_line_says_the_read_was_not_made() {
 
 // Lane E2-C9 (ruling 189 item 4): the way to more services, by state, with no service name.
 static void test_c9_the_way_to_more_services_in_every_state() {
-  const std::string viaKey =
-      " A Mistral API key that Mistral accepts, saved under Assistant > Models, lists the connectors its account "
-      "connected in Mistral Studio (Connectors).";
-  const std::string later =
-      " Connectors connected in Mistral Studio (Connectors) are found by a search; Refresh (Assistant > Connectors) runs "
-      "one.";
-  TEST_ASSERT_EQUAL_STRING(viaKey.c_str(), plain::connectorWay(plain::FoundState::NoKey));
-  TEST_ASSERT_EQUAL_STRING(viaKey.c_str(), plain::connectorWay(plain::FoundState::KeyRefused));
+  const std::string noKey =
+      " Beyond these, any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that "
+      "Mistral accepts is saved under Assistant > Models.";
+  const std::string noKeyAlone =
+      " Any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts "
+      "is saved under Assistant > Models.";
+  const std::string tail = ", a service connected in Mistral Studio (Connectors) is found here by Refresh (Assistant > "
+                           "Connectors).";
+  for (plain::FoundState s : {plain::FoundState::NoKey, plain::FoundState::KeyRefused}) {
+    TEST_ASSERT_EQUAL_STRING(noKey.c_str(), plain::connectorWay(s, true).c_str());
+    TEST_ASSERT_EQUAL_STRING(noKeyAlone.c_str(), plain::connectorWay(s, false).c_str());
+  }
   for (plain::FoundState s : {plain::FoundState::NotRun, plain::FoundState::Running, plain::FoundState::KeyChanged,
-                              plain::FoundState::Finished})
-    TEST_ASSERT_EQUAL_STRING(later.c_str(), plain::connectorWay(s));
-  for (const std::string* t : {&viaKey, &later})
-    for (const char* svc : {"Gmail", "Google", "Notion", "GitHub", "Slack", "Linear", "alendar", "mail "})
-      TEST_ASSERT_FALSE_MESSAGE(has(*t, svc), svc);
+                              plain::FoundState::Finished}) {
+    TEST_ASSERT_EQUAL_STRING((" Beyond these and the found ones" + tail).c_str(), plain::connectorWay(s, true).c_str());
+    TEST_ASSERT_EQUAL_STRING((" Beyond the found ones" + tail).c_str(), plain::connectorWay(s, false).c_str());
+  }
+  for (bool listed : {false, true})
+    for (plain::FoundState s : {plain::FoundState::NoKey, plain::FoundState::Finished}) {
+      const std::string t = plain::connectorWay(s, listed);
+      for (const char* svc : {"Gmail", "Google", "Notion", "GitHub", "Slack", "Linear", "alendar", "mail "})
+        TEST_ASSERT_FALSE_MESSAGE(has(t, svc), svc);
+      TEST_ASSERT_FALSE(has(t, "can be read"));   // the switch's matter, never this sentence's
+    }
 }
 
 int main(int, char**) {

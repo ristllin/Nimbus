@@ -296,26 +296,47 @@ static void test_e2z32_the_owners_request_names_the_connectors_he_can_set_up() {
 // bytes on his person and routine turns; a member's turn carries none. Red before: the owner with no Mistral key was
 // told only of the hand-entered connectors, so "do you have access to my Gmail?" said none could be added.
 static void test_e2c9_the_owners_more_says_how_more_services_are_reached() {
+  // Ruling 194: the sentence follows the list before it and says the list is not all; with no list, "these" never
+  // points at nothing.
+  const std::string noKeyList =
+      " Connectors the owner can still set up on the device web page (Assistant > Connectors): github. Beyond these, any "
+      "service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts is "
+      "saved under Assistant > Models.";
+  const std::string noKeyNoList =
+      " Any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts "
+      "is saved under Assistant > Models.";
+  const std::string keyTail = " a service connected in Mistral Studio (Connectors) is found here by Refresh (Assistant > "
+                              "Connectors).";
   Rig rig(false);
   auto moreOf = [](const Composed& c) {
     for (const plain::ToolSpec& t : c.tools)
       if (t.name == "more") return t.description;
     return std::string();
   };
+  auto endsWith = [](const std::string& s, const std::string& tail) {
+    return s.size() >= tail.size() && s.compare(s.size() - tail.size(), std::string::npos, tail) == 0;
+  };
   auto owner = lumiState(rig, Who::Owner);
-  owner->facts.connectorsToAdd = {"github"};
-  const std::string viaKey = plain::connectorWay(plain::FoundState::NoKey);
-  std::string more = moreOf(compose(owner->facts));
-  TEST_ASSERT_TRUE_MESSAGE(more.size() > viaKey.size() && more.compare(more.size() - viaKey.size(), std::string::npos, viaKey) == 0,
-                           more.c_str());
-  TEST_ASSERT_TRUE(more.find("Mistral API key") != std::string::npos);
-  owner->facts.connectorsToAdd.clear();
-  more = moreOf(compose(owner->facts));
-  TEST_ASSERT_TRUE(more.find("Mistral API key") != std::string::npos);
-  owner->facts.connectors.state = plain::FoundState::Finished;
-  more = moreOf(compose(owner->facts));
-  const std::string later = plain::connectorWay(plain::FoundState::Finished);
-  TEST_ASSERT_TRUE_MESSAGE(more.compare(more.size() - later.size(), std::string::npos, later) == 0, more.c_str());
+  for (plain::FoundState st : {plain::FoundState::NoKey, plain::FoundState::KeyRefused}) {
+    owner->facts.connectors.state = st;
+    owner->facts.connectorsToAdd = {"github"};
+    std::string more = moreOf(compose(owner->facts));
+    TEST_ASSERT_TRUE_MESSAGE(more.find(noKeyList) != std::string::npos, more.c_str());   // right after the list
+    owner->facts.connectorsToAdd.clear();
+    more = moreOf(compose(owner->facts));
+    TEST_ASSERT_TRUE_MESSAGE(endsWith(more, noKeyNoList), more.c_str());
+    TEST_ASSERT_TRUE(more.find("these") == std::string::npos);
+  }
+  for (plain::FoundState st : {plain::FoundState::NotRun, plain::FoundState::Running, plain::FoundState::KeyChanged,
+                               plain::FoundState::Finished}) {
+    owner->facts.connectors.state = st;
+    owner->facts.connectorsToAdd = {"github"};
+    std::string more = moreOf(compose(owner->facts));
+    TEST_ASSERT_TRUE_MESSAGE(endsWith(more, " Beyond these and the found ones," + keyTail), more.c_str());
+    owner->facts.connectorsToAdd.clear();
+    more = moreOf(compose(owner->facts));
+    TEST_ASSERT_TRUE_MESSAGE(endsWith(more, " Beyond the found ones," + keyTail), more.c_str());
+  }
   owner->facts.connectors.state = plain::FoundState::NoKey;
   const std::string personTurn = moreOf(compose(owner->facts));
   owner->turn.trigger = plain::Trigger::Routine;
@@ -324,6 +345,7 @@ static void test_e2c9_the_owners_more_says_how_more_services_are_reached() {
     for (plain::FoundState st : {plain::FoundState::NoKey, plain::FoundState::Finished}) {
       auto s = lumiState(rig, w);
       s->facts.connectors.state = st;
+      s->facts.connectorsToAdd = {"github"};
       TEST_ASSERT_TRUE(moreOf(compose(s->facts)).find("Mistral") == std::string::npos);
     }
 }

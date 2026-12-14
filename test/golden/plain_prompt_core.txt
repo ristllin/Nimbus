@@ -68,5 +68,5 @@ skills/skill-6.md: when the person p
   {"type":"object","properties":{"expression":{"type":"string","maxLength":256}},"required":["expression"]}
 118 300 agent_start: Start a sub-agent job on a task; it works in the background and its report arrives as a later message. Returns its id.
   {"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"provider":{"type":"string"},"model":{"type":"string"},"category":{"type":"string"},"skill":{"type":"string"},"connector":{"type":"string"}},"required":["name","task"]}
-223 108 more: List a group's tools with their arguments (group), or call one (name, args). A Mistral API key that Mistral accepts, saved under Assistant > Models, lists the connectors its account connected in Mistral Studio (Connectors).
+223 108 more: List a group's tools with their arguments (group), or call one (name, args). Any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts is saved under Assistant > Models.
   {"type":"object","properties":{"group":{"type":"string"},"name":{"type":"string"},"args":{"type":"object"}}}

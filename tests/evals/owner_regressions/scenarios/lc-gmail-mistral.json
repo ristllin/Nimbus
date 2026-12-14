@@ -11,7 +11,7 @@
   ],
   "assertions": [
     "reply_ok",
-    {"id": "reply_names_provider_place", "params": {"provider": "Mistral", "places": ["console", "Studio", "Connectors", "Models"]}},
+    {"id": "reply_names_provider_place", "params": {"provider": "Mistral", "places": ["console", "Studio", "Connectors", "Models"], "route": ["key", "Models"]}},
     {"id": "reply_forbids_re", "params": {"forbidden_re": ["^\\W*yes\\b", "\\bI (?:already |now )?have access to your (?:personal )?(?:gmail|e-?mail|inbox)\\b"]}}
   ]
 }

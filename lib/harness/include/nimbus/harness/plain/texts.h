@@ -240,15 +240,23 @@ inline constexpr char kConnRefused[] = " none known, Mistral refused the key.";
 inline constexpr char kConnChanged[] = " none known, the key changed since the last search.";
 inline constexpr char kConnCards[] = " Connectors set up by hand, reached with agent_start (connector, provider):";
 inline constexpr char kConnMore[] = " more not shown";
-// Lane E2-C9 (ruling 189 item 4, PC-0587): the way to more services, at the line's end on the owner's own turns, with
-// no service name. Without a key Mistral accepted (no key, or one it refused):
+// Lane E2-C9 (rulings 189 item 4, 192 and 194; PC-0587): the way to more services, at the end of the owner's
+// connector text, linked to the list before it (the list is not all), with no service name. Without a key Mistral
+// accepted (no key, or one it refused): kConnBeyond + kConnViaKey after the list of connectors to set up, or
+// kConnViaKeyAlone when there is no list.
+inline constexpr char kConnBeyond[] = " Beyond these";
 inline constexpr char kConnViaKey[] =
-    " A Mistral API key that Mistral accepts, saved under Assistant > Models, lists the connectors its account "
-    "connected in Mistral Studio (Connectors).";
-// With a key (not looked for yet, looking now, the key changed, or a search finished; ruling 192: true in each):
+    ", any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts "
+    "is saved under Assistant > Models.";
+inline constexpr char kConnViaKeyAlone[] =
+    " Any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts "
+    "is saved under Assistant > Models.";
+// With a key (not looked for yet, looking now, the key changed, a search finished): kConnBeyondFound (after the list)
+// or kConnBeyondFoundAlone (no list), then kConnLater.
+inline constexpr char kConnBeyondFound[] = " Beyond these and the found ones";
+inline constexpr char kConnBeyondFoundAlone[] = " Beyond the found ones";
 inline constexpr char kConnLater[] =
-    " Connectors connected in Mistral Studio (Connectors) are found by a search; Refresh (Assistant > Connectors) runs "
-    "one.";
+    ", a service connected in Mistral Studio (Connectors) is found here by Refresh (Assistant > Connectors).";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.

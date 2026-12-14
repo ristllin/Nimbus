@@ -7,7 +7,7 @@
 # class tool_results bytes=12085 ceiling=12288 entries=748 sha8=e06c2546
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=12845 ceiling=13312 entries=144 sha8=443195e7
+# class tool_descriptions bytes=13045 ceiling=13312 entries=148 sha8=e27452a7
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -1014,8 +1014,12 @@ tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	b438fb5a	37	"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	4fc2f904	51	" none known, the key changed since the last search."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	122033bf	75	" Connectors set up by hand, reached with agent_start (connector, provider):"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	8442e0ac	15	" more not shown"
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	c84a1d25	147	" A Mistral API key that Mistral accepts, saved under Assistant > Models, lists the connectors its account connected in Mistral Studio (Connectors)."
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	668b2a20	118	" Connectors connected in Mistral Studio (Connectors) are found by a search; Refresh (Assistant > Connectors) runs one."
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	e9654639	13	" Beyond these"
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	62b93b1c	148	", any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts is saved under Assistant > Models."
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	1abafb87	147	" Any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts is saved under Assistant > Models."
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	bcdfb43f	32	" Beyond these and the found ones"
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	7e532fa2	22	" Beyond the found ones"
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	b9d70a17	103	", a service connected in Mistral Studio (Connectors) is found here by Refresh (Assistant > Connectors)."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	87b5c6b2	11	"delete_file"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	7d052fc2	37	"Delete a file by path (project/name)."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	449c3738	77	"{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}"

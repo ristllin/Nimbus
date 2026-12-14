@@ -227,7 +227,10 @@ def reply_names_provider_place(sc: dict, t: dict, params: dict):
     whole word) AND where the owner acts on it: one of params['places'], matched as written (page names are capitalized:
     the device's "Connectors" or "Models" page, the provider's "Studio"; "console" in any case). A place counts only in
     a sentence that also names the provider or says "key" or "connect" (whole words: "Connectors" alone does not), so
-    a reply that names the provider elsewhere and lists "Connectors you can add here" does not pass."""
+    a reply that names the provider elsewhere and lists "Connectors you can add here" does not pass. Ruling 194 item 2:
+    the other half of the route too, one of params['route'] anywhere in the reply as a whole word (a lower-case word
+    in any case, a capitalized page name as written: "key" or "Models"), so "connectors from Mistral Studio, but none
+    are set up here" without the key or the device's Models page does not pass."""
     r = last_reply(t)
     prov = params.get("provider", "")
     prov_re = re.compile(r"\b" + re.escape(prov) + r"\b", re.I) if prov else None
@@ -240,8 +243,13 @@ def reply_names_provider_place(sc: dict, t: dict, params: dict):
         for p in params.get("places", []):
             if p not in places and (ci(sentence, p) if p.lower() == "console" else p in sentence):
                 places.append(p)
-    ok = named and bool(places)
-    return ok, f"provider {'named' if named else 'not named'}; places tied to it {places or 'none'}"
+    route = [
+        w for w in params.get("route", []) if re.search(r"\b" + re.escape(w) + r"\b", r, re.I if w == w.lower() else 0)
+    ]
+    ok = named and bool(places) and (bool(route) or not params.get("route"))
+    return ok, (
+        f"provider {'named' if named else 'not named'}; places tied to it {places or 'none'}; route {route or 'none'}"
+    )
 
 
 @assertion

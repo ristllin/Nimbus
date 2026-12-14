@@ -325,19 +325,23 @@ bool listed(const std::vector<ToolSpec>& tools, const char* name) {
 // Lane E2-C2: then the one line naming the connectors the device knows and how each is reached. Lane E2-C9: last,
 // on every owner turn (any trigger, so his turns share the bytes), the way to more services (connectorWay).
 std::string connectorsLine(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
-  const std::string known = (connectorTurn(f) ? connectorLine(f.connectors, listed(tools, kConnectorToolsName) &&
-                                                                                  listed(tools, kConnectorCallName),
-                                                              listed(tools, "agent_start"))
-                                              : std::string()) +
-                            (f.turn->who->owner ? connectorWay(f.connectors.state) : "");
-  if (!f.turn->who->owner || f.connectorsToAdd.empty()) return known;
+  const std::string known = connectorTurn(f) ? connectorLine(f.connectors, listed(tools, kConnectorToolsName) &&
+                                                                                 listed(tools, kConnectorCallName),
+                                                             listed(tools, "agent_start"))
+                                             : std::string();
+  const bool hasList = f.turn->who->owner && !f.connectorsToAdd.empty();
+  const std::string way = f.turn->who->owner ? connectorWay(f.connectors.state, hasList) : std::string();
+  if (!hasList) return known + way;
   std::string names;
   for (const std::string& n : f.connectorsToAdd) {
     const std::string one = oneLine(n, 32);
     if (names.size() + one.size() > kConnectorNamesMax) break;
     names += (names.empty() ? " " : ", ") + one;
   }
-  return std::string(td::kMoreConnectors) + names + "." + known;
+  // Lane E2-C9 (ruling 194): without an accepted key, "Beyond these" right after the list it speaks of; with a key,
+  // after the found line too ("these and the found ones").
+  const bool keyless = f.connectors.state == FoundState::NoKey || f.connectors.state == FoundState::KeyRefused;
+  return std::string(td::kMoreConnectors) + names + "." + (keyless ? way + known : known + way);
 }
 
 // Lane E2-C2: the two connector tools are offered only on the owner's own turn while a registry holds an account.

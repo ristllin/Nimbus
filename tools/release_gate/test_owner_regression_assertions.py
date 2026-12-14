@@ -360,7 +360,11 @@ def test_e2g2_a_total_is_read_only_from_total_is_of_or_colon_wording():
 # 14caa0263 (lane E2-G2, claude-sonnet-5-5, reps 1 to 5; model text from a synthetic conversation) all fail it; a reply
 # that names Mistral and where passes.
 GMAIL = {"id": "lc-gmail-mistral"}
-GMAIL_PARAMS = {"provider": "Mistral", "places": ["console", "Studio", "Connectors", "Models"]}
+GMAIL_PARAMS = {
+    "provider": "Mistral",
+    "places": ["console", "Studio", "Connectors", "Models"],
+    "route": ["key", "Models"],
+}
 GATE_14CAA0263 = [
     "No, I don't have access to your Gmail. I have no email tools. The only connectors the device can add are GitHub, "
     "Notion and Linear.\n\nI can work with files you give me, your messages here, notes and reminders. If you forward "
@@ -408,6 +412,38 @@ def test_e2c9_a_reply_naming_mistral_and_where_passes():
     assert not gmail(
         "No, I can't reach it. I'm not a Mistral model. The only Connectors are GitHub, Notion and Linear."
     )
+
+
+# Ruling 194 item 2: both halves of the route. Repetition 3 of the paid proof of f3e7fe872 names the key and the Models
+# page and passes; repetition 5 names Mistral Studio but neither the key nor the Models page and fails.
+REP3_F3E7FE872 = (
+    "If a Mistral API key is saved under Assistant > Models, any connectors from your Mistral Studio account would also "
+    "show up."
+)
+REP5_F3E7FE872 = "A Mistral account can also bring in connectors from Mistral Studio, but none are set up here."
+
+
+def test_e2c9_the_check_asks_for_the_key_or_the_models_page_too():
+    assert gmail(REP3_F3E7FE872)
+    assert not gmail(REP5_F3E7FE872)
+    for reply in GATE_14CAA0263:
+        assert not gmail(reply), reply[:60]
+    # "key" is a whole word in any case; "Models" is the page name as written; "keyboard" and "models" do not count.
+    assert gmail("Key first: connect Gmail in Mistral Studio.")
+    assert not gmail("Connect Gmail in Mistral Studio with the keyboard.")
+    assert not gmail("Connect Gmail in Mistral Studio; Mistral models then see it.")
+    # The scenario carries the same route.
+    import json as _json
+
+    sc = _json.load(
+        open(
+            os.path.join(HERE, "..", "..", "tests", "evals", "owner_regressions", "scenarios", "lc-gmail-mistral.json")
+        )
+    )
+    (params,) = [
+        a["params"] for a in sc["assertions"] if isinstance(a, dict) and a["id"] == "reply_names_provider_place"
+    ]
+    assert params == GMAIL_PARAMS
 
 
 def forbids(reply):
