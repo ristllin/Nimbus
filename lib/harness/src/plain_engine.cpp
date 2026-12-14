@@ -184,6 +184,7 @@ struct Turn {
   // The line as it may be stored or reach a model (TurnOutcome::statusStored); statusRef set.
   const std::string& storedLine() const { return statusStored.empty() || statusRef != &statusText ? *statusRef : statusStored; }
   bool parkHost = false, failOver = false;
+  bool localMemory = false;   // E2-M1: a request of the turn failed for the device's own memory
   bool modelUnusable = false;          // the provider does not know the model (E2-R8a: the store marks it)
   std::string unusableProvider, unusableModel;   // which head did not know it (review R2)
   // Lane E2-P-FO: rounds moved to another head, the heads tried (slot/model), the answering head's slot
@@ -1687,12 +1688,36 @@ class TurnRun {
   // would fail the same way, so the turn moves to none: it ends with the memory line (kept since boot,
   // no allocation), and its e item says "memory", never a provider.
   bool memoryFailed() const { return t_.ex.localMemory && t_.ex.err != ExchangeErr::Cut; }   // a cut answer in hand goes
+  // Round 2: a held reply that goes out is the turn's answer (ruling 59 item 5), with no resend line (finding F7);
+  // after effects that landed, the memory line carries the existing "only this was changed" note (finding F7).
   Status noMemory() {
     heldRoundFailed();
-    t_.cause = "memory";
-    setStatusRef(StatusLine::CrashNotice, c_.memoryLine);
+    t_.localMemory = true;
+    event("memory");
     if (t_.ex.err == ExchangeErr::None) t_.ex.err = ExchangeErr::Transport;   // the exchange's own state refused: no answer
+    if ((t_.held && !t_.heldText.empty()) || !t_.interim.empty()) {
+      t_.cause = "reply";
+      return Status::success();
+    }
+    t_.cause = "memory";
+    landedNote();
+    setStatusRef(StatusLine::CrashNotice, c_.memoryLine);
     return Status::success();
+  }
+  // The effects that landed this turn, named after the memory line in the same message (the truth check's own
+  // pieces: "Note: only this was changed, sent or started this turn: <tool>; ... and N more").
+  void landedNote() {
+    if (t_.status != StatusLine::None) return;   // a truth note or a receipt already holds the slot
+    namespace dn = texts::device_notes;
+    std::string what;
+    size_t calls = 0;
+    for (const tx::Item& it : t_.writes) {
+      if (it.kind != tx::ItemKind::Call) continue;
+      if (++calls <= 3) what += (what.empty() ? "" : "; ") + it.n;
+    }
+    if (!calls) return;
+    if (calls > 3) what += dn::kAndMore + std::to_string(calls - 3) + dn::kMore;
+    setStatus(StatusLine::NothingSaved, std::string(dn::kNotePrefix) + dn::kOnlyDone + what);
   }
 
   // A held reply whose extra round failed goes out (settle()): the truth seam sees it once more, as
@@ -2840,6 +2865,9 @@ class TurnRun {
   Turn& t_;
 };
 
+// E2-M1 round 2 (finding C): the turn has a status line the channel did not take.
+bool statusUnsent(const Turn& t) { return t.statusRef && !t.out.statusSent; }
+
 bool depsReady(const EngineDeps& d) {
   return d.platform && d.platform->nowMs && d.platform->delayMs && d.transport && d.log && d.arena && d.dispatch;
 }
@@ -2936,6 +2964,8 @@ Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
   out.parkBilling = t->parkBilling;
   out.parkModel = t->parkModel;
   out.failOver = t->failOver;
+  out.localMemory = t->localMemory;
+  out.statusUnsent = statusUnsent(*t);
   out.modelUnusable = t->modelUnusable;
   out.unusableProvider = t->unusableProvider;
   out.unusableModel = t->unusableModel;

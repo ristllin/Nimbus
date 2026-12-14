@@ -32,6 +32,9 @@ void pump(uint32_t nowMs);
 // Failed allocations (any task) since boot. Exact: the hook counts every one, the
 // rate limit applies only to the log lines.
 uint32_t allocFails();
+// A copy of the failed-allocation ring (its newest kRingSize records and its total): lane E2-M1 reads which
+// task's failures fell inside one provider request (nimbus/request_memory.h).
+void copyRing(FailRing& out);
 // The newest failure this boot; false when there was none.
 bool lastFail(FailRecord& out);
 

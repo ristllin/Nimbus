@@ -40,6 +40,9 @@ namespace {
 // The causes of an answer that was sent but not taken: only these earn the second try (never a storage
 // or summary-in-force refusal, which a second request could not change).
 const char kNotTakenRefused[] = "plain::CompactDriver.refused";
+// Lane E2-M1 round 2 (finding F6): the summary request failed for the device's own memory (ExchangeResult::localMemory):
+// not the summariser's failure, so its failure count and rung stay; known by this pointer, never by text.
+const char kAskMemory[] = "plain::CompactDriver::ask.memory";
 const char kNotTakenForm[] = "plain::CompactDriver.form";
 const char kNotTakenHttp400[] = "plain::CompactDriver.http400";
 const char kNotTakenChanges[] = "plain::CompactDriver.changes";
@@ -1238,6 +1241,12 @@ void CompactDriver::settle(const SummarizerRung& rung, const SlicePlan& plan, ui
     hlog::logf("compact(%s): summary %s through q%llu (%s), %u turns on %s/%s", d_.chatKey.c_str(),
                out.step == CompactStep::Prepared ? "prepared" : "updated", (unsigned long long)plan.thru,
                plan.day.c_str(), (unsigned)plan.turns, rung.host.c_str(), rung.model.c_str());
+  } else if (s.where == kAskMemory) {   // E2-M1: the device's memory, not the rung's: the count and the rung stay
+    out.step = CompactStep::Failed;
+    c.next = now + compactWaitS(fails ? fails : 1);
+    hlog::logf("compact(%s): %s/%s not asked: the device ran short of memory, next try in %lus", d_.chatKey.c_str(),
+               rung.host.c_str(), rung.model.c_str(), (unsigned long)compactWaitS(fails ? fails : 1));
+    if (manual_) endManual(texts::device_notes::kCompactFailed);
   } else {
     if (out.step != CompactStep::Refused) out.step = CompactStep::Failed;
     c.fails = fails + 1;
@@ -1294,6 +1303,7 @@ Status answerOf(const std::string& chatKey, const ExchangeResult& r, bool cut, s
     hlog::logf("compact(%s): answer not taken (refused, %u B): %s", chatKey.c_str(), (unsigned)said.size(), answerHead(said).c_str());
     return Status::fail(Err::InvalidArgument, kNotTakenRefused);
   }
+  if (r.localMemory && r.err != ExchangeErr::None && !cut) return Status::fail(Err::Io, kAskMemory);
   if (cut || r.err != ExchangeErr::None || r.step.stop == StopReason::MaxTokens || !r.step.calls.empty())
     return Status::fail(Err::Io, "plain::CompactDriver::ask");
   if (thinInput >= kCompactThinSlice && r.step.text.size() < kCompactThinFloor)
@@ -1430,7 +1440,7 @@ Status askRung(const CompactDeps& d, const SummarizerRung& rung, const RungMessa
   ans.requests = (uint8_t)std::min<uint32_t>(255, ans.requests + r.requests);
   if (r.step.usage.responses) ans.usage += r.step.usage;   // paid whether or not the answer is taken
   ans.parked |= r.parkHost;
-  if (!s.ok()) return s;
+  if (!s.ok()) return r.localMemory ? Status::fail(Err::Io, kAskMemory) : s;   // E2-M1: the request's own state refused
   const bool cut = r.step.stop == StopReason::MaxTokens || r.err == ExchangeErr::Cut;
   return takeAnswer(d.chatKey, m, r, cut, ans.summary);
 }

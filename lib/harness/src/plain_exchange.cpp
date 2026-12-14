@@ -127,12 +127,18 @@ class Exchange {
 
   Status run() {
     out_ = ExchangeResult{};
+    const uint32_t refused0 = orch::workingAllocRefusals();
     Status st = setUp();
     if (!st.ok()) return st;
     for (;;) {
       bool sendable = false;
       st = prepare(sendable);
-      if (!st.ok() && out_.requests == 0) return st;
+      if (!st.ok() && out_.requests == 0) {
+        // E2-M1 round 2 (finding A): the request's own state was refused (the planner's PlanState, plain::plan.noMemory):
+        // the device's memory, by the status code and the refusal count, never a provider's refusal.
+        out_.localMemory = st.err == Err::TooLarge && orch::workingAllocRefusals() != refused0;
+        return st;
+      }
       if (!st.ok()) {   // a render that fails after a request: the answer in hand still goes
         verdict_ = Verdict{};
         verdict_.err = ExchangeErr::Other;
@@ -309,9 +315,6 @@ class Exchange {
     httpStatus_ = answered ? resp.status : 0;
     verdict_ = classify(httpStatus_, resp.body, routed_, capHost_);
     if (!answered && hungRead(sentAt)) verdict_.err = ExchangeErr::Timeout;
-    // Lane E2-M1: the device's own memory failed the request (the transport's heap reading, never its text):
-    // sent again or to another provider it fails the same way, so the exchange ends here.
-    localMemory_ = memoryFailed(answered, resp);
     routerRefusal(answered, resp);
     refusalAnswer_ = false;
     if (verdict_.err == ExchangeErr::Other) providerVerdict(resp.body);
@@ -326,9 +329,15 @@ class Exchange {
     // (A router's billing reason is read by the park itself, with its cause: not marked here.)
     billing_ = verdict_.err == ExchangeErr::KeyRefused && verdict_.cls == orch::caps::ErrClass::Billing;
     refusedReason_ = verdict_.err == ExchangeErr::Other || billing_ ? refusalReason(resp.body) : std::string();
+    // Lane E2-M1: the device's own memory failed the request (the transport's heap reading, never its text): sent
+    // again or to another provider it fails the same way. After read(): an unreadable answer is Malformed only there.
+    localMemory_ = memoryFailed(answered, resp);
   }
 
-  static bool memoryFailed(bool answered, const HttpResponse& resp) { return !answered && resp.localMemory; }
+  // No answer, or an answer cut short and unreadable (round 2 finding F1: a 2xx whose body the device's memory cut).
+  bool memoryFailed(bool answered, const HttpResponse& resp) const {
+    return resp.localMemory && (!answered || verdict_.err == ExchangeErr::Malformed);
+  }
 
   // E2-Z6 G30: a routed refusal's reason and message, for the router's refusal ladder (the engine's).
   void routerRefusal(bool answered, const HttpResponse& resp) {
@@ -384,7 +393,8 @@ class Exchange {
   // Whether the exchange sends again (after any wait), by the class of the last answer.
   bool again() {
     if (req_.once) return false;   // E2-PARK1: the re-check is one request
-    if (localMemory_) return retryAfterMemory();   // E2-M1: never another head; the same one once at most
+    // E2-M1: never another head; the same one once at most, and never after a hung read (G34 first: round 2 finding B).
+    if (localMemory_) return verdict_.err != ExchangeErr::Timeout && retryAfterMemory();
     switch (verdict_.err) {
       case ExchangeErr::Cut: return retryCut();
       case ExchangeErr::ContextRefused: return retryClimb();

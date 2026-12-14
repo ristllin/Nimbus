@@ -922,6 +922,27 @@ void test_failures_walk_the_ladder_with_its_waits_and_never_loop() {
   expectCoveredAcrossRestart(c, "after a failing day");
 }
 
+// Lane E2-M1 round 2 (finding F6): a summary request the device's own memory failed is not the summariser's failure:
+// a day of them never moves the ladder off the head's rung (every attempt asks claude-haiku-5-5 again).
+void test_e2m1_memory_failed_summaries_never_move_the_rung() {
+  Chat c;
+  threeDays(c);
+  c.answer([] { return sp::memoryCut(); });
+  std::vector<std::string> models;
+  const uint64_t start = c.now;
+  for (int minute = 0; minute < 12 * 60; ++minute) {
+    c.now = start + 60 * (uint64_t)minute;
+    gClock += 60000;
+    const size_t asked = c.model.requests().size();
+    const plain::CompactOutcome out = c.step();
+    if (c.model.requests().size() > asked) models.push_back(c.model.last().view.model);
+    TEST_ASSERT_TRUE(out.requests <= 1);   // no resend: free is never back at the floor here
+  }
+  TEST_ASSERT_TRUE(models.size() >= 3);
+  for (const std::string& m : models) TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", m.c_str());
+  TEST_ASSERT_TRUE(models.size() <= plain::kCompactPaidPerDay);
+}
+
 void test_a_failing_week_spends_at_most_the_cap_a_day_and_recovers_the_next() {
   Chat c;
   threeDays(c);
@@ -3515,6 +3536,7 @@ int main(int, char**) {
   RUN_TEST(test_a_digest_takes_a_q_above_everything_resident);
   RUN_TEST(test_every_failed_answer_leaves_everything_as_it_was);
   RUN_TEST(test_failures_walk_the_ladder_with_its_waits_and_never_loop);
+  RUN_TEST(test_e2m1_memory_failed_summaries_never_move_the_rung);
   RUN_TEST(test_a_failing_week_spends_at_most_the_cap_a_day_and_recovers_the_next);
   RUN_TEST(test_owner_first_quiet_window_and_no_clock_gates);
   RUN_TEST(test_nothing_due_under_H_at_night_or_by_day_and_the_prompt_trigger);

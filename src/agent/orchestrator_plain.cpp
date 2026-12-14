@@ -66,6 +66,7 @@
 #include "../sys/config_nvs.h"      // deviceName - the resume's plain crash notice (E2-FIX12)
 #include "../sys/crash_report.h"    // the crash journal of a person's turn, the kept notice (E2-FIX12)
 #include "../sys/heap_watch.h"     // heapwatch::psramFirst - the turn's PSRAM-first switch
+#include "nimbus/request_memory.h"   // lane E2-M1: a request the device's own memory failed
 #include "../sys/psram_static.h"   // the notice slot in PSRAM, as on engine 1
 #include "files_subsystem.h"    // files::recentFiles - the file tools' recent-files list (E2-TOOLS)
 #include <LittleFS.h>           // the jobs' stop list on flash (lane E2-P-SUB)
@@ -281,26 +282,39 @@ static_assert(plain::kLocalMemoryFloor == ORCH_TURN_HARD_FLOOR, "engine 2's memo
 
 // deviceTransport, read around: the largest internal block before each request (the TLS
 // handshake's need) and after it, the smallest of the turn kept.
-// Lane E2-M1: a request that got no answer is marked as the device's own memory failure
-// (HttpResponse::localMemory) by behaviour, never by its error text: the heap's failed-allocation
-// count moved during it (every heap_caps and malloc failure reports there: mbedTLS's PSRAM calloc,
-// lwIP's mem_malloc, the Wi-Fi driver, the AES DMA bounce), or internal free is under the turn floor
-// at the failure (what fails without an allocation failing: a full static Wi-Fi TX ring, lwIP's
-// ERR_MEM on its queue limits). The request's line carries both readings.
+// Lane E2-M1: a request the device's own memory failed is marked HttpResponse::localMemory by behaviour,
+// never by its error text (nimbus/request_memory.h, round 2 finding E): a failed allocation of this task
+// or of the network stack's tasks during the request (every heap_caps and malloc failure reports to the
+// ring: mbedTLS's PSRAM calloc, lwIP's mem_malloc, the Wi-Fi driver, the AES DMA bounce), or internal free
+// under the turn floor both when it started and when it returned (what fails with no allocation failing:
+// a full static Wi-Fi TX ring, lwIP's ERR_MEM on its queue limits). Read on every request; the exchange
+// uses it for one with no answer or an answer it could not read (finding F1). Every marked or failed
+// request logs the readings ("e2: req failed: memory=..."), which the hardware leg reads.
 class MeasuredTransport : public HttpTransport {
  public:
   bool exec(const HttpRequest& req, HttpResponse& out, std::string& err) override {
     note(internalLargest());
-    const uint32_t t0 = millis(), af0 = nimbus::heapwatch::allocFails();
+    nimbus::heapwatch::RequestMemoryReading m;
+    m.floor = ORCH_TURN_HARD_FLOOR;
+    m.failsBefore = nimbus::heapwatch::allocFails();
+    m.freeBefore = ESP.getFreeHeap();
+    const uint32_t t0 = millis();
     const bool ok = deviceTransport().exec(req, out, err);
     note(internalLargest());
     ++requests;
-    const uint32_t af1 = nimbus::heapwatch::allocFails(), freeNow = ESP.getFreeHeap();
-    out.localMemory = !ok && (af1 != af0 || freeNow < ORCH_TURN_HARD_FLOOR);
+    m.failsAfter = nimbus::heapwatch::allocFails();
+    m.freeAfter = ESP.getFreeHeap();
+    if (m.failsAfter != m.failsBefore) {
+      nimbus::heapwatch::FailRing ring;
+      nimbus::heapwatch::copyRing(ring);
+      m.tied = nimbus::heapwatch::tiedFails(ring, m.failsBefore, m.failsAfter, pcTaskGetName(nullptr));
+    }
+    out.localMemory = nimbus::heapwatch::requestMemoryFailed(m);
     logRequest(req, out.status, millis() - t0);
-    if (!ok)
-      alogf("e2: req failed: memory=%d af=%u->%u free=%u floor=%u", (int)out.localMemory, (unsigned)af0, (unsigned)af1,
-            (unsigned)freeNow, (unsigned)ORCH_TURN_HARD_FLOOR);
+    if (!ok || out.localMemory)
+      alogf("e2: req failed: memory=%d af=%u->%u tied=%u free=%u->%u floor=%u status=%d", (int)out.localMemory,
+            (unsigned)m.failsBefore, (unsigned)m.failsAfter, (unsigned)m.tied, (unsigned)m.freeBefore,
+            (unsigned)m.freeAfter, (unsigned)m.floor, out.status);
     return ok;
   }
   int execJson(const HttpRequest& req, JsonDocument& doc, const JsonDocument& filter, std::string& err) override {
@@ -1584,6 +1598,35 @@ void turnRows(const plain::ChatBinding& b, const String& chatId, const plain::Ch
   if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);   // G41: once per turn
 }
 
+// Lane E2-M1 round 2 (finding C): a turn's status line the channel did not take (a Telegram send under the same
+// memory squeeze that ended the turn) is kept, one per device (the newest), and sent again from the poll pump every
+// kUnsentRetryMs until Telegram takes it, for at most kUnsentKeepMs; then it is dropped and logged. tg_poll only.
+constexpr uint32_t kUnsentRetryMs = 15000, kUnsentKeepMs = 15UL * 60UL * 1000UL;
+String s_unsentChat;
+std::string s_unsentLine;
+uint32_t s_unsentAt = 0, s_unsentTry = 0;
+void keepUnsentLine(const String& chatId, const plain::TurnOutcome& out) {
+  if (!out.statusUnsent || out.statusText.empty() || localChat(chatId)) return;
+  s_unsentChat = chatId;
+  s_unsentLine = out.statusText;
+  s_unsentAt = s_unsentTry = millis();
+  alogf("e2: the status line for %s was not sent: kept, sent again when Telegram takes it", chatId.c_str());
+}
+void retryUnsentLine() {
+  if (s_unsentLine.empty() || millis() - s_unsentTry < kUnsentRetryMs) return;
+  s_unsentTry = millis();
+  if (telegram::sendPart(s_unsentChat, s_unsentLine)) {
+    alogf("e2: the kept status line for %s was sent after %u s", s_unsentChat.c_str(), (unsigned)((millis() - s_unsentAt) / 1000));
+  } else if (millis() - s_unsentAt < kUnsentKeepMs) {
+    return;
+  } else {
+    alogf("e2: the kept status line for %s could not be sent for %u min: dropped", s_unsentChat.c_str(),
+          (unsigned)(kUnsentKeepMs / 60000));
+  }
+  s_unsentLine.clear();
+  s_unsentChat = String();
+}
+
 // One turn of `b` for `msg` (its day-stream row already written) and what follows it: the figures,
 // the answer's history row, the deferred effects, the skill lines. Returns whether a part went out;
 // `status` (optional) is the binding's answer (Busy: the turn did not start, nothing stored).
@@ -1612,7 +1655,8 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   nimbus::crash::turnEnded();
   if (status) *status = st;
   if (out.modelUnusable) markUnusable(out.unusableProvider, out.unusableModel);   // R2: the head that said so
-  if (!st.ok() && st.err != nimbus::orch::tx::Err::Busy) noteLastFail(chatId, msg.m, st, out);   // G63
+  // G63; E2-M1 round 2: a memory end too (its Status is ok: the turn ended by design).
+  if ((!st.ok() && st.err != nimbus::orch::tx::Err::Busy) || out.end.cause == "memory") noteLastFail(chatId, msg.m, st, out);
   afterTurn(msg.probe, st, out);   // E2-FIX14: a turn refused before its first request gives the re-check back
   logTurn(b, out, st, millis() - t0);
   noteHeld(b);   // E2-BFIX1: items storage still holds in RAM are named at the next boot if a restart comes first
@@ -1621,6 +1665,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
           (unsigned)(s_photos ? s_photos->bytes() : 0), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
   turnRows(b, chatId, msg, out, st);
+  keepUnsentLine(chatId, out);   // E2-M1 round 2 (finding C)
   if (replied) *replied = out.delivered && !out.text.empty();   // the model's own reply, not a status line
   runDeferred(out.deferred, chatId);
   const bool sent = b.sentParts() > 0;
@@ -3107,6 +3152,7 @@ int pollJobs() {
   bootLostChat();         // once: a person's message a restart cut is resumed (E2-FIX12)
   bootOwnerChat();        // once: the owner chat's transcript and seen index before its next message
   tellHeldLost();         // E2-BFIX1: once, a turn the last run held in RAM and never stored
+  retryUnsentLine();      // E2-M1 round 2: a status line Telegram did not take, again
   flushHeldItems();       // E2-BFIX1: and what this run holds, to the card once it takes a line
   loadWaitingLists();     // E2-FIX13: the messages a restart left kept for the read-in
   answerKeptMessages();   // and those kept, answered in order once their chat's read-in ended

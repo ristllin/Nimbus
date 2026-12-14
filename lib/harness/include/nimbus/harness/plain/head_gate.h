@@ -555,6 +555,10 @@ inline void noteHeadOutcome(const std::string& provider, const std::string& key,
     if (probe) park.releaseProbe(p);
     return;
   }
+  if (out.localMemory && out.rounds == 0) {   // E2-M1: the device's own memory, never the provider's: no verdict
+    if (probe) park.releaseProbe(p);
+    return;
+  }
   if (out.rounds > 0) {
     (void)endToldEpisode(provider, orch::PaidSeam::Chat, nowMs);   // E2-PARK1: the owner told it is back
     return;

@@ -278,6 +278,23 @@ void test_a_routine_output_reaches_the_owners_transcript_whole() {
   }
 }
 
+// Lane E2-M1 round 2 (finding F5): a routine's request the device's own memory failed ends the fire on the memory
+// cause after the one wait, never resent while memory stays short, nothing sent as an answer.
+void test_e2m1_a_routine_request_failed_for_memory_ends_on_memory() {
+  std::mt19937 r(901);
+  Rig rig;
+  rig.platform.freeHeap = [] { return 6500u; };
+  TEST_ASSERT_TRUE(rig.boot().ok());
+  plain::RoutineFire f = makeFire(r, rig.epoch);
+  rig.routineModel.push(sp::memoryCut());
+  plain::FireReport rep;
+  (void)rig.fire(f, rep);
+  TEST_ASSERT_EQUAL(1, (int)rig.routineModel.requests().size());
+  TEST_ASSERT_EQUAL_STRING("memory", rep.outcome.end.cause.c_str());
+  TEST_ASSERT_TRUE(rep.outcome.localMemory);
+  TEST_ASSERT_TRUE(rep.result != plain::FireResult::Sent || !rep.outcome.delivered);
+}
+
 void test_the_note_label_names_the_routine_with_the_year() {
   const std::string t = plain::routineNoteText("Morning\nbrief", kNoon - 6 * 3600, 0, plain::kDayStartDefaultMin, "hi");
   TEST_ASSERT_EQUAL_STRING("[routine Morning brief 2026-11-17 Tue 06:00] hi", t.c_str());
@@ -835,6 +852,7 @@ int main(int, char**) {
   RUN_TEST(test_more_never_reaches_past_the_routine);
   RUN_TEST(test_a_routine_runs_only_its_own_tools_and_outside_content_closes_schedule);
   RUN_TEST(test_a_routine_output_reaches_the_owners_transcript_whole);
+  RUN_TEST(test_e2m1_a_routine_request_failed_for_memory_ends_on_memory);
   RUN_TEST(test_the_note_label_names_the_routine_with_the_year);
   RUN_TEST(test_a_quiet_hours_note_is_held_and_sent_as_stored_when_they_end);
   RUN_TEST(test_quiet_hours_longer_than_the_hold_keep_the_note_until_they_end);

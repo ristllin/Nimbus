@@ -101,7 +101,8 @@ struct Step {
   std::string rawBody;             // non-empty: served verbatim with `status`
   bool transportCut = false;       // exec returns false with transportErr
   std::string transportErr = "scripted transport cut";
-  bool localMemory = false;        // that cut was the device's own memory (HttpResponse::localMemory, lane E2-M1)
+  bool localMemory = false;        // the device's own memory failed it (HttpResponse::localMemory, lane E2-M1): a cut, or a
+                                   // 2xx whose body the memory cut (rawBody short)
   uint32_t takesMs = 0;            // advanced on ScriptedProvider::clock
   agent::HeaderList headers;
 };

@@ -249,8 +249,7 @@ struct Device {
     d.files = &files;
     d.registry = &reg;
     d.sendPart = [this](const std::string& chat, const std::string& part) {
-      sent.push_back(chat + "|" + part);
-      return true;
+      return take(chat, part);
     };
     d.key = [this] { return key; };
     d.parkHead = parkHead;
@@ -370,6 +369,12 @@ struct Device {
   nimbus::orch::ToolRegistry reg;
   nimbus::orch::SeenIndex seen;
   std::vector<std::string> sent;
+  std::function<bool(const std::string& part)> refuseSend;   // lane E2-M1 round 2: a send the channel refuses
+  bool take(const std::string& chat, const std::string& part) {
+    if (refuseSend && refuseSend(part)) return false;
+    sent.push_back(chat + "|" + part);
+    return true;
+  }
   nimbus::orch::TurnImages* photos = nullptr;     // the message's photo set (null: none)
   std::string headHost = "anthropic", headModel = "claude-haiku-5-5";   // what photoParts is asked about
   nimbus::orch::TurnImages* stored = nullptr;     // earlier photos the card still holds (null: none)
@@ -2371,7 +2376,8 @@ static void test_e2m1_a_memory_failure_never_fails_over_and_says_so() {
   TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
   TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
   TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::texts::device_notes::kNoMemory));
-  TEST_ASSERT_TRUE_MESSAGE(dev.ms - t0 <= plain::kRetryWaitMs[0], "the line waited longer than the one retry wait");
+  // Round 2 (finding F3 of the check): the one wait really waited, and only it: exactly kRetryWaitMs[0].
+  TEST_ASSERT_EQUAL_UINT32_MESSAGE(plain::kRetryWaitMs[0], dev.ms - t0, "the memory end did not take exactly the one wait");
   const std::string row = plain::surface::turnEndRow(dev.out, "anthropic", "claude-sonnet-5-5", true);
   TEST_ASSERT_TRUE_MESSAGE(has(row, "\"ok\":false") && has(row, "\"err\":\"memory\""), row.c_str());
 }
@@ -2381,10 +2387,23 @@ static void test_e2m1_a_memory_failure_never_fails_over_and_says_so() {
 static void test_e2m1_memory_back_after_the_wait_asks_the_same_host_once_more() {
   Device dev;
   dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  // Round 2 (finding F3): free is under the floor when the request fails and back at it only once the wait has passed.
+  static uint32_t failedAt = 0;
+  failedAt = 0;
+  std::vector<uint32_t> at;
+  dev.platform.freeHeap = [&dev] { return failedAt && dev.ms >= failedAt + plain::kRetryWaitMs[0] ? 200000u : 6500u; };
   TEST_ASSERT_TRUE(dev.boot().ok());
-  dev.model.push(sp::memoryCut());
-  dev.model.push(sp::say("Answered after all."));
+  dev.model.respondWith([&dev, &at](const sp::Recorded&, size_t i) {
+    at.push_back(dev.ms);
+    if (i == 0) {
+      failedAt = dev.ms;
+      return sp::memoryCut();
+    }
+    return sp::say("Answered after all.");
+  });
   TEST_ASSERT_TRUE(dev.say("Read the device log.").ok());
+  TEST_ASSERT_EQUAL(2, (int)at.size());
+  TEST_ASSERT_EQUAL_UINT32_MESSAGE(plain::kRetryWaitMs[0], at[1] - at[0], "the resend did not go out exactly one wait later");
   const std::vector<std::string> h = hostsAsked(dev);
   TEST_ASSERT_EQUAL(2, (int)h.size());
   TEST_ASSERT_EQUAL_STRING("api.anthropic.com", h[1].c_str());
@@ -2438,6 +2457,127 @@ static void test_e2m1_a_refused_exchange_state_is_the_memory_line() {
   TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
   TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
   TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
+}
+
+// Round 2 (finding B): a request the device's memory failed after a hung read (no answer for the whole read window)
+// is never sent again to the same host: the memory line follows the one window, never a second one.
+static void test_e2m1_no_memory_resend_after_a_hung_read() {
+  Device dev;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.anthropic.com", sp::memoryCut(119000)}, {"api.openai.com", sp::say("From OpenAI.")}});
+  const uint32_t t0 = dev.ms;
+  (void)dev.say("Read the device log.");
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)hostsAsked(dev).size(), "a hung read was sent again");
+  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(dev.ms - t0 < 119000 + plain::kRetryWaitMs[0], "a wait followed the hung read");
+}
+
+// Round 2 (finding F1 of the check): a 2xx whose body the device's memory cut short reads as memory, not as the
+// provider's unreadable answer: no fail-over, the memory line.
+static void test_e2m1_an_answer_cut_by_memory_is_the_memory_line() {
+  Device dev;
+  dev.platform.freeHeap = [] { return 6500u; };
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  sp::Step cut = sp::raw(200, "{\"id\":\"msg_1\",\"type\":\"message\",\"content\":[{\"type\":\"text\",\"text\":\"Hal");
+  cut.localMemory = true;
+  answerByHost(dev, {{"api.anthropic.com", cut}, {"api.openai.com", sp::say("From OpenAI.")}});
+  (void)dev.say("Read the device log.");
+  TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
+  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  // The counter-test: the same cut answer with no memory reading is the provider's (it fails over).
+  Device other;
+  other.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(other.boot().ok());
+  cut.localMemory = false;
+  answerByHost(other, {{"api.anthropic.com", cut}, {"api.openai.com", sp::say("From OpenAI.")}});
+  (void)other.say("Read the device log.");
+  TEST_ASSERT_EQUAL(1, (int)other.out.switches);
+}
+
+// Round 2 (finding A): the planner's own refused state (plain::plan.noMemory), after the exchange's own state was
+// made: the memory line, no request, never "Anthropic refused the request".
+// The exchange's state is about 2.3 KB, the planner's about 0.9 KB (measured on the host: 2336 and 912 B).
+static void* refusePlannerAlloc(size_t n) { return n >= 512 && n < 2048 ? nullptr : std::malloc(n); }
+static void test_e2m1_a_refused_planner_state_is_the_memory_line() {
+  Device dev;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.openai.com", sp::say("From OpenAI.")}});
+  const uint32_t refused0 = nimbus::orch::workingAllocRefusals();
+  nimbus::orch::setWorkingAllocators(refusePlannerAlloc, std::free);
+  (void)dev.say("Hello.");
+  nimbus::orch::setWorkingAllocators(nullptr, nullptr);
+  TEST_ASSERT_TRUE(nimbus::orch::workingAllocRefusals() > refused0);
+  TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
+  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
+}
+
+// Round 2 (finding F7, F5): a memory failure after a tool round that wrote: the memory line carries the existing
+// "only this was changed" note in the same message, and no other head is asked.
+static void test_e2m1_a_memory_failure_after_a_write_names_what_was_changed() {
+  Device dev;
+  appendRuns = 0;
+  addAppend(dev.reg);
+  dev.platform.freeHeap = [] { return 6500u; };
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::call("append_file", R"({"path":"budget/week47.csv","text":"2026-11-24,market,5.55\n"})"));
+  dev.model.push(sp::memoryCut());
+  (void)dev.say("Append to budget/week47.csv: 2026-11-24,market,5.55");
+  TEST_ASSERT_EQUAL(1, appendRuns);
+  TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
+  const std::string want = std::string(plain::texts::device_notes::kNoMemory) + "\nNote: only this was changed, sent or started this turn: append_file";
+  TEST_ASSERT_EQUAL_STRING(want.c_str(), dev.out.statusText.c_str());
+}
+
+// Round 2 (finding C): a status line the channel did not take is reported unsent, so the device keeps it and sends
+// it again (orchestrator_plain.cpp keepUnsentLine); a line that went out is not.
+static void test_e2m1_an_unsent_memory_line_is_reported() {
+  Device dev;
+  dev.platform.freeHeap = [] { return 6500u; };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.anthropic.com", sp::memoryCut()}});
+  dev.refuseSend = [](const std::string& part) { return part == plain::texts::device_notes::kNoMemory; };
+  (void)dev.say("Hello.");
+  TEST_ASSERT_TRUE(dev.out.statusUnsent);
+  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  dev.refuseSend = nullptr;
+  dev.ms += 60000;
+  (void)dev.say("Hello again.");
+  TEST_ASSERT_FALSE(dev.out.statusUnsent);
+}
+
+// Round 2 (finding M1-PARK-PROBE): a parked head's re-check that failed for the device's memory is no verdict on the
+// provider: the probe is given back, never pushed 30 minutes on.
+static void test_e2m1_a_memory_end_gives_the_park_probe_back() {
+  plain::TurnOutcome out;
+  out.headRequests = 1;
+  out.localMemory = true;
+  nimbus::orch::ProviderPark& park = nimbus::orch::providerPark();
+  park.clear();
+  park.park("anthropic", nimbus::orch::PaidSeam::Chat, 0, nimbus::orch::ParkKind::Billing, 400, 1000);
+  TEST_ASSERT_TRUE(park.claimProbe("anthropic", nimbus::orch::PaidSeam::Chat, 1000 + 31 * 60 * 1000));
+  plain::noteHeadOutcome("anthropic", "k", out, /*probe=*/true, /*told=*/true, 1000 + 31 * 60 * 1000);
+  TEST_ASSERT_TRUE_MESSAGE(park.claimProbe("anthropic", nimbus::orch::PaidSeam::Chat, 1000 + 31 * 60 * 1000 + 1),
+                           "the probe was not given back");
+  park.clear();
+}
+
+static void runE2m1Tests() {
+  RUN_TEST(test_e2m1_a_memory_failure_never_fails_over_and_says_so);
+  RUN_TEST(test_e2m1_memory_back_after_the_wait_asks_the_same_host_once_more);
+  RUN_TEST(test_e2m1_one_memory_resend_at_most);
+  RUN_TEST(test_e2m1_a_network_failure_still_fails_over);
+  RUN_TEST(test_e2m1_a_refused_exchange_state_is_the_memory_line);
+  RUN_TEST(test_e2m1_no_memory_resend_after_a_hung_read);
+  RUN_TEST(test_e2m1_an_answer_cut_by_memory_is_the_memory_line);
+  RUN_TEST(test_e2m1_a_refused_planner_state_is_the_memory_line);
+  RUN_TEST(test_e2m1_a_memory_failure_after_a_write_names_what_was_changed);
+  RUN_TEST(test_e2m1_an_unsent_memory_line_is_reported);
+  RUN_TEST(test_e2m1_a_memory_end_gives_the_park_probe_back);
 }
 
 static void addAppend(nimbus::orch::ToolRegistry& reg);
@@ -5161,11 +5301,7 @@ int main(int, char**) {
   RUN_TEST(test_a_server_error_moves_the_round_to_the_next_provider);
   RUN_TEST(test_a_cut_answer_moves_the_round_to_the_next_provider);
   RUN_TEST(test_two_switches_then_the_plain_failure_line);
-  RUN_TEST(test_e2m1_a_memory_failure_never_fails_over_and_says_so);
-  RUN_TEST(test_e2m1_memory_back_after_the_wait_asks_the_same_host_once_more);
-  RUN_TEST(test_e2m1_one_memory_resend_at_most);
-  RUN_TEST(test_e2m1_a_network_failure_still_fails_over);
-  RUN_TEST(test_e2m1_a_refused_exchange_state_is_the_memory_line);
+  runE2m1Tests();
   RUN_TEST(test_e2c2_a_connector_answer_never_fails_over_to_another_provider_without_consent);
   RUN_TEST(test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_may_get_it);
   RUN_TEST(test_e2c2r2_a_resumed_turn_keeps_its_connector_answer_from_another_provider);

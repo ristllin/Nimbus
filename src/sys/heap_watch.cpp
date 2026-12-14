@@ -222,6 +222,8 @@ uint32_t allocFails() {
   return n;
 }
 
+void copyRing(FailRing& out) { snapshotRing(out); }
+
 bool lastFail(FailRecord& out) {
   portENTER_CRITICAL(&s_ringMux);
   const bool any = s_ring.total > 0;

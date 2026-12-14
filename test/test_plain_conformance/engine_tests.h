@@ -5,6 +5,7 @@
 // error of each class, a store that answers not stored or has no card, a restart in the
 // middle of a turn, the round budget and the wall clock, byte-identical requests, every
 // seam at its point, a refused allocation.
+#include "nimbus/harness/plain/surface.h"   // turnEndRow (lane E2-M1)
 #include <unity.h>
 
 #include <algorithm>
@@ -1393,6 +1394,24 @@ inline void test_a_held_reply_survives_a_cut_or_empty_extra_round() {
     // The held reply went out: the turn's cause says so (ruling 59 item 5), never "empty".
     TEST_ASSERT_EQUAL_STRING(mode == 0 ? "cut" : "reply", lastEnd(storedOf(b))->end.cause.c_str());
   }
+}
+
+// Lane E2-M1 round 2 (finding M1-HELD-REPLY): the held reply's extra round fails for the device's memory: the held
+// reply goes out as the turn's answer (cause reply, the row ok), with no memory line asking for a resend.
+inline void test_e2m1_a_held_reply_whose_extra_round_failed_for_memory_is_the_answer() {
+  txb::Battery b;
+  b.platform.freeHeap = [] { return 6500u; };   // a lasting squeeze: no resend after the wait
+  holdOnce(b);
+  b.model.push(sp::say("Logged it."));
+  b.model.push(sp::memoryCut());
+  plain::TurnOutcome out;
+  TXB_OK(b.owner("log it", out));
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)b.sent.size(), b.sent.size() > 1 ? b.sent[1].text.c_str() : "");
+  TEST_ASSERT_EQUAL_STRING("Logged it.", b.sent[0].text.c_str());
+  TEST_ASSERT_TRUE(out.delivered);
+  TEST_ASSERT_TRUE(out.localMemory);
+  TEST_ASSERT_EQUAL_STRING("reply", out.end.cause.c_str());
+  TEST_ASSERT_TRUE(plain::surface::turnEndRow(out, "anthropic", "m", true).find("\"ok\":true") != std::string::npos);
 }
 
 inline void test_a_failed_write_receipt_is_never_replaced_by_a_weaker_line() {
@@ -2886,6 +2905,7 @@ inline void run() {
   RUN_TEST(test_a_throwing_tool_is_one_failed_call);
   RUN_TEST(test_the_last_round_with_only_calls_ends_with_the_limit_line);
   RUN_TEST(test_a_held_reply_survives_a_cut_or_empty_extra_round);
+  RUN_TEST(test_e2m1_a_held_reply_whose_extra_round_failed_for_memory_is_the_answer);
   RUN_TEST(test_a_failed_write_receipt_is_never_replaced_by_a_weaker_line);
   RUN_TEST(test_rung_one_stubs_the_oldest_closed_bulk_only_as_far_as_needed);
   RUN_TEST(test_rung_one_moves_in_rare_steps_so_turns_share_one_prefix);
