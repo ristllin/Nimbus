@@ -15,6 +15,7 @@ chat-mistral-direct/one_call.req
 chat-mistral-direct/open_turn_thinking.req
 chat-mistral-direct/photo_in_view_inline.req
 chat-mistral-direct/second_turn_after_tools.req
+chat-mistral-direct/several_photos_with_view.req
 chat-mistral-direct/stub_and_bulk_result.req
 chat-mistral-direct/summarizer_structured.req
 chat-mistral-direct/text_only.req
@@ -74,6 +75,7 @@ messages-anthropic-direct/photo_three_turns_later.req
 messages-anthropic-direct/restart_mid_turn.req
 messages-anthropic-direct/second_turn_after_tools.req
 messages-anthropic-direct/second_turn_after_tools_long_cache.req
+messages-anthropic-direct/several_photos_with_view.req
 messages-anthropic-direct/stored_cut_answer.req
 messages-anthropic-direct/stub_and_bulk_result.req
 messages-anthropic-direct/stub_by_input_pointer.req
@@ -120,6 +122,7 @@ responses-openai-direct/photo_three_turns_later.req
 responses-openai-direct/reasoning_encrypted_then_text.parse
 responses-openai-direct/restart_mid_turn.req
 responses-openai-direct/second_turn_after_tools.req
+responses-openai-direct/several_photos_with_view.req
 responses-openai-direct/stored_cut_answer.req
 responses-openai-direct/stub_and_bulk_result.req
 responses-openai-direct/summarizer_lines.req

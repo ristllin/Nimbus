@@ -117,6 +117,23 @@ inline Tx photoThreeTurnsLater() {
   return t;
 }
 
+// E2-P2 (ruling 197 item 3): a message of three photos, one of them in view at the next turn, which views the third:
+// the line after the message's photos and the tail on the view, as the provider receives them.
+inline Tx severalPhotosWithView() {
+  Tx t;
+  t.open({"pb0000001", "pb0000002", "pb0000003"});
+  t.owner("Here are three labels.", {"pb0000001", "pb0000002", "pb0000003"});
+  t.say("Three jars.");
+  t.close();
+  t.advance(300);
+  t.open({"pb0000001"});
+  t.owner("Check the third label again.");
+  t.call("toolu_13A", "view", R"({"id":"pb0000003"})");
+  t.receipt("toolu_13A", "view", "photo pb0000003 Tue 10 Nov 09:13: shown here");
+  t.next();
+  return t;
+}
+
 // An open turn at the photo caps: the owner's photo plus view results that bring back five
 // more; the view results' own caps (tx::kInlinePhotosInViewMax, the owner's photo not counted,
 // lane E2-BFIX2) stop the last one, which renders as its line.
@@ -361,6 +378,7 @@ inline void chatCases(std::vector<Case>& out) {
     f = Facts();
     f.photos = Photos::Inline;
     out.push_back(make("photo_in_view_inline", photoInView(), f, sig));
+    if (sig == kMistral) out.push_back(make("several_photos_with_view", severalPhotosWithView(), f, sig));   // E2-P2
     f = Facts();
     f.system = Sys::Summarizer;
     f.noTools = true;
@@ -428,6 +446,7 @@ inline void responsesCases(std::vector<Case>& out) {
   out.push_back(make("near_cap_photo_turn", nearCapPhotoTurn(), f, sig));
   f.viewBound = true;
   out.push_back(make("photo_three_turns_later", photoThreeTurnsLater(), f, sig));
+  out.push_back(make("several_photos_with_view", severalPhotosWithView(), f, sig));   // E2-P2
   f = base;
   out.push_back(make("stub_and_bulk_result", stubAndBulk(), f, sig));
   const Tx ladder = ladderState();
@@ -479,6 +498,7 @@ inline std::vector<Case> requestCases() {
   f = Facts();
   f.viewBound = true;
   out.push_back(make("photo_three_turns_later", photoThreeTurnsLater(), f));
+  out.push_back(make("several_photos_with_view", severalPhotosWithView(), f));   // E2-P2
   f = Facts();
   f.photos = Photos::Inline;
   out.push_back(make("near_cap_photo_turn", nearCapPhotoTurn(), f));
