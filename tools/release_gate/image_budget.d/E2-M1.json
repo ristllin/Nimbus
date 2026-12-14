@@ -1,0 +1,5 @@
+{
+  "lane": "E2-M1",
+  "allowance_bytes": 1024,
+  "why": "the memory end of a request the device's memory failed (transport flag, one resend, the engine's memory end), base 4b3fed28f and tip built in the lane's worktree: esp32s3-cyd-e2 6,230,496 -> 6,231,024 B (+528 B), esp32s3-cyd 6,325,648 -> 6,325,648 B (+0 B)"
+}
