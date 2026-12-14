@@ -1,20 +1,22 @@
 #pragma once
-// card_format_state - the last Format card's end, kept in RTC memory across the restart that follows it (lane E2-F1;
-// the policy and the words: nimbus/sys/card_format.h). A power cycle clears it.
+// card_format_state - the last Format card as an event of this boot (lane E2-F1; the policy and the words:
+// nimbus/sys/card_format.h). A format that tried keeps its end in RTC memory across its restart; the first boot after
+// takes it into RAM and clears the record, so the page and the log see it on that boot only. A refusal (no restart)
+// is this boot's event at once.
 #include <cstdint>
 
 #include "nimbus/sys/card_format.h"
 
 namespace nimbus::sys {
 
-// The format just ended (before the restart, or with no restart for a refusal).
+// A format that tried ended (just before its restart): the record for the next boot.
 void setCardFormatEnd(const CardFormatRun& run, uint32_t ms);
-// The last format's end this power-on (None: no format since power-on).
-CardFormatEnd lastCardFormatEnd();
-uint8_t lastCardFormatTries();
-uint32_t lastCardFormatMs();
-// Once per record, at the first boot after the format, once the card's mount was tried: the durable log's line (on
-// the card when it mounted, else the flash log) and the display's line for that boot (null: none, or not the first).
+// A refusal: this boot's event, logged now (the device keeps running).
+void noteCardFormatRefusal(CardFormatEnd e);
+// This boot's event (None: no format this boot or the boot before).
+CardFormatEvent cardFormatEvent();
+// Once, at boot after the card's mount was tried: the record taken and cleared, the durable log's line (on the card
+// when it mounted, else held for the flash log), and the display's line for this boot (null: none).
 const char* noteCardFormatAtBoot(bool mountedNow);
 
 }  // namespace nimbus::sys

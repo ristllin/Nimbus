@@ -1,6 +1,7 @@
-// Format card's outcomes and words (nimbus/sys/card_format.h; lane E2-F1, ruling 207). A format that fails partway
-// has altered the card (FatFs writes the partition table last): it is tried again, and every end but a refusal
-// restarts the device; the words a person reads are true in every outcome.
+// Format card's outcomes, the record's once-only reading and the words (nimbus/sys/card_format.h; lane E2-F1,
+// rulings 207 and 208). A format that fails partway may have altered the card (FatFs writes the partition table
+// last): it is tried again, only tries that reach the card count, every end but a refusal restarts the device, the
+// record is an event of the first boot after, and the words are true in every outcome.
 #include <unity.h>
 
 #include <cstring>
@@ -12,16 +13,19 @@
 using FR = solide::storage::FormatResult;
 using nimbus::sys::CardFormatEnd;
 using nimbus::sys::CardFormatRun;
+using nimbus::sys::CardNow;
 
 void setUp() {}
 void tearDown() {}
 
 namespace {
-// A driver that answers the scripted results in order (the last one repeats).
+// A driver that answers the scripted results in order (the last one repeats), behind a gate that admits try i when
+// gate[i] (missing entries admit).
 struct Driver {
   std::vector<FR> script;
+  std::vector<bool> gate;
   size_t calls = 0;
-  size_t pauses = 0;
+  std::vector<uint8_t> asked;
   CardFormatRun run(uint8_t tries = nimbus::sys::kCardFormatTries) {
     return nimbus::sys::runCardFormat(
         [this] {
@@ -29,14 +33,20 @@ struct Driver {
           ++calls;
           return r;
         },
-        [this] { ++pauses; }, tries);
+        [this](uint8_t i) {
+          asked.push_back(i);
+          return i >= gate.size() || gate[i];
+        },
+        tries);
   }
 };
 
 const CardFormatEnd kAll[] = {CardFormatEnd::Formatted, CardFormatEnd::FormattedNoMount, CardFormatEnd::Failed,
-                              CardFormatEnd::NoCard, CardFormatEnd::Busy};
+                              CardFormatEnd::NoCard,    CardFormatEnd::Busy,             CardFormatEnd::NotAnswering,
+                              CardFormatEnd::DoesNotOpen};
 
 bool has(const char* s, const char* needle) { return s && std::strstr(s, needle) != nullptr; }
+bool has(const std::string& s, const char* needle) { return s.find(needle) != std::string::npos; }
 }  // namespace
 
 void test_a_first_try_that_works_is_formatted_once() {
@@ -44,7 +54,7 @@ void test_a_first_try_that_works_is_formatted_once() {
   const CardFormatRun r = d.run();
   TEST_ASSERT_EQUAL(int(CardFormatEnd::Formatted), int(r.end));
   TEST_ASSERT_EQUAL(1, r.tries);
-  TEST_ASSERT_EQUAL(0, (int)d.pauses);
+  TEST_ASSERT_EQUAL(1, (int)d.asked.size());
 }
 
 void test_failed_then_succeeded_is_formatted_on_the_second_try() {
@@ -52,7 +62,7 @@ void test_failed_then_succeeded_is_formatted_on_the_second_try() {
   const CardFormatRun r = d.run();
   TEST_ASSERT_EQUAL(int(CardFormatEnd::Formatted), int(r.end));
   TEST_ASSERT_EQUAL(2, r.tries);
-  TEST_ASSERT_EQUAL(1, (int)d.pauses);   // the card's busy time between tries
+  TEST_ASSERT_EQUAL(1, (int)d.asked[1]);   // the retry was readied (the gap and the gate's probe)
 }
 
 void test_failed_twice_then_succeeded_uses_the_third_try() {
@@ -70,11 +80,29 @@ void test_failing_every_time_stops_at_the_bound_and_is_failed() {
   TEST_ASSERT_EQUAL(int(nimbus::sys::kCardFormatTries), (int)d.calls);
 }
 
-void test_failed_twice_with_two_tries_is_failed() {
-  Driver d{{FR::MkfsFailed, FR::MkfsFailed, FR::Ok}};
-  const CardFormatRun r = d.run(2);
+// Ruling 208 F: the latch closed inside try 1 and the probe could not open it: try 2 is never made (it would be
+// refused at the gate) and only the try that reached the card counts.
+void test_a_retry_the_gate_refuses_is_not_made_and_not_counted() {
+  Driver d{{FR::MkfsFailed}, {true, false}};
+  const CardFormatRun r = d.run();
   TEST_ASSERT_EQUAL(int(CardFormatEnd::Failed), int(r.end));
+  TEST_ASSERT_EQUAL(1, r.tries);
+  TEST_ASSERT_EQUAL(1, (int)d.calls);
+}
+
+void test_a_gate_reopened_by_the_probe_makes_the_retry_real() {
+  Driver d{{FR::MkfsFailed, FR::Ok}, {true, true}};
+  const CardFormatRun r = d.run();
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::Formatted), int(r.end));
   TEST_ASSERT_EQUAL(2, r.tries);
+}
+
+void test_a_gate_closed_before_the_first_try_is_a_refusal_untouched() {
+  Driver d{{FR::Ok}, {false}};
+  const CardFormatRun r = d.run();
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::NotAnswering), int(r.end));
+  TEST_ASSERT_EQUAL(0, r.tries);
+  TEST_ASSERT_EQUAL(0, (int)d.calls);
 }
 
 void test_formatted_with_a_failed_mount_is_not_tried_again() {
@@ -98,14 +126,24 @@ void test_no_card_after_a_failed_try_is_failed_not_a_refusal() {
   TEST_ASSERT_EQUAL(2, r.tries);
 }
 
-// The class rule: every end that wrote to the card restarts; only the two refusals do not write.
+// The refusals before anything: no card answers; a card answers but does not open; the gate is closed.
+void test_the_refusal_before_anything_names_the_card_as_it_is() {
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::NoCard), int(nimbus::sys::cardFormatRefusal(CardNow{false, false, false})));
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::DoesNotOpen), int(nimbus::sys::cardFormatRefusal(CardNow{false, true, true})));
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::NotAnswering), int(nimbus::sys::cardFormatRefusal(CardNow{true, false, true})));
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::None), int(nimbus::sys::cardFormatRefusal(CardNow{true, true, true})));
+}
+
+// The class rule: every end that tried restarts; a refusal writes nothing and keeps the device running.
 void test_every_end_that_wrote_restarts_and_only_refusals_keep_running() {
   for (CardFormatEnd e : kAll) {
-    if (nimbus::sys::cardFormatWrote(e)) TEST_ASSERT_TRUE_MESSAGE(nimbus::sys::cardFormatRestarts(e), nimbus::sys::cardFormatSlug(e));
+    const char* slug = nimbus::sys::cardFormatSlug(e);
+    if (nimbus::sys::cardFormatWrote(e)) TEST_ASSERT_TRUE_MESSAGE(nimbus::sys::cardFormatRestarts(e), slug);
+    TEST_ASSERT_EQUAL_MESSAGE(!nimbus::sys::cardFormatRefused(e), nimbus::sys::cardFormatRestarts(e), slug);
+    if (nimbus::sys::cardFormatRefused(e)) TEST_ASSERT_FALSE_MESSAGE(nimbus::sys::cardFormatWrote(e), slug);
   }
   TEST_ASSERT_TRUE(nimbus::sys::cardFormatRestarts(CardFormatEnd::Failed));   // the bench's case (ruling 207)
-  TEST_ASSERT_FALSE(nimbus::sys::cardFormatRestarts(CardFormatEnd::NoCard));
-  TEST_ASSERT_FALSE(nimbus::sys::cardFormatWrote(CardFormatEnd::NoCard));
+  TEST_ASSERT_TRUE(nimbus::sys::cardFormatRestarts(CardFormatEnd::Busy));     // the poll task was stopped
   TEST_ASSERT_FALSE(nimbus::sys::cardFormatWrote(CardFormatEnd::Busy));
 }
 
@@ -119,24 +157,33 @@ void test_every_end_has_its_words() {
     for (const char* p = line; *p; ++p) TEST_ASSERT_TRUE_MESSAGE(*p >= 0x20 && *p < 0x7f, slug);
     TEST_ASSERT_FALSE_MESSAGE(has(line, "reboot") || has(line, "Reboot"), slug);
     TEST_ASSERT_EQUAL_MESSAGE(nimbus::sys::cardFormatRestarts(e), has(line, "Restarting."), slug);
+    TEST_ASSERT_EQUAL_MESSAGE(nimbus::sys::cardFormatRefused(e), *nimbus::sys::cardFormatRefusalAnswer(e) != 0, slug);
   }
 }
 
-// The words are true: a failed format never says the data is as it was and names the next step; a refusal says
-// nothing was erased or names the missing card.
-void test_the_words_say_what_happened_and_the_next_step() {
+// Ruling 208 A and B: what is known, no more. A failed format never says the data is gone (a try can fail before its
+// first write); the line before the restart names no place (it cannot know whether the card will open); "here" only
+// for a card that mounted; a refusal says nothing was erased or names the missing card.
+void test_the_words_say_what_is_known_and_the_next_step() {
+  for (CardFormatEnd e : kAll) {
+    TEST_ASSERT_FALSE(has(nimbus::sys::cardFormatScreenLine(e), "gone"));
+    TEST_ASSERT_FALSE(has(nimbus::sys::cardFormatScreenLine(e), "here"));
+  }
   const char* failed = nimbus::sys::cardFormatScreenLine(CardFormatEnd::Failed);
-  TEST_ASSERT_TRUE(has(failed, "Couldn't format"));
-  TEST_ASSERT_TRUE(has(failed, "Format it again"));
-  TEST_ASSERT_TRUE(has(failed, "computer"));
-  TEST_ASSERT_FALSE(has(failed, "card error"));   // the old line, which implied nothing changed
-  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::Formatted), "formatted"));
-  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::FormattedNoMount), "did not open"));
-  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::NoCard), "no SD card"));
+  TEST_ASSERT_TRUE(has(failed, "did not finish"));
+  TEST_ASSERT_TRUE(has(failed, "may have changed"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatBootLine(CardFormatEnd::Failed, true), "here or on a computer"));
+  TEST_ASSERT_FALSE(has(nimbus::sys::cardFormatBootLine(CardFormatEnd::Failed, false), "here"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatBootLine(CardFormatEnd::Failed, false), "on a computer"));
   TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::Busy), "Nothing was erased"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::NotAnswering), "Nothing was erased"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatRefusalAnswer(CardFormatEnd::DoesNotOpen), "on a computer"));
+  TEST_ASSERT_FALSE(has(nimbus::sys::cardFormatRefusalAnswer(CardFormatEnd::DoesNotOpen), "No SD card"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatRefusalAnswer(CardFormatEnd::NoCard), "No SD card found"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::kCardFormatProgressLine, "few minutes"));
 }
 
-void test_after_the_restart_a_failed_format_is_said_even_when_the_card_mounts() {
+void test_after_the_restart_the_line_follows_whether_the_card_opens() {
   TEST_ASSERT_NOT_NULL(nimbus::sys::cardFormatBootLine(CardFormatEnd::Failed, true));
   TEST_ASSERT_NOT_NULL(nimbus::sys::cardFormatBootLine(CardFormatEnd::Failed, false));
   TEST_ASSERT_NOT_NULL(nimbus::sys::cardFormatBootLine(CardFormatEnd::FormattedNoMount, false));
@@ -145,25 +192,43 @@ void test_after_the_restart_a_failed_format_is_said_even_when_the_card_mounts() 
   TEST_ASSERT_NULL(nimbus::sys::cardFormatBootLine(CardFormatEnd::Busy, true));
 }
 
-void test_the_record_survives_the_restart_and_a_power_cycle_reads_none() {
+// Ruling 208 D: the record is read once, at the first boot after, and cleared; a power cycle reads none.
+void test_the_record_is_an_event_of_the_first_boot_after_only() {
   CardFormatRun run;
   run.end = CardFormatEnd::Failed;
   run.tries = 3;
-  const auto rec = nimbus::sys::cardFormatRecord(run, 4200);
-  TEST_ASSERT_EQUAL(int(CardFormatEnd::Failed), int(nimbus::sys::cardFormatEndOf(rec)));
-  TEST_ASSERT_EQUAL(3, rec.tries);
-  TEST_ASSERT_EQUAL(4200, (int)rec.ms);
-  TEST_ASSERT_EQUAL(0, rec.logged);
-  auto noise = rec;
+  auto rtc = nimbus::sys::cardFormatRecord(run, 4200);
+  const auto ev = nimbus::sys::takeCardFormatRecord(rtc);
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::Failed), int(ev.end));
+  TEST_ASSERT_EQUAL(3, ev.tries);
+  TEST_ASSERT_EQUAL(4200, (int)ev.ms);
+  const auto again = nimbus::sys::takeCardFormatRecord(rtc);   // the next boot
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::None), int(again.end));
+  auto noise = nimbus::sys::cardFormatRecord(run, 1);
   noise.magic = 0x12345678u;   // RTC memory after a power cycle
-  TEST_ASSERT_EQUAL(int(CardFormatEnd::None), int(nimbus::sys::cardFormatEndOf(noise)));
-  noise = rec;
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::None), int(nimbus::sys::takeCardFormatRecord(noise).end));
+  noise = nimbus::sys::cardFormatRecord(run, 1);
   noise.end = 200;   // a number this build does not know
-  TEST_ASSERT_EQUAL(int(CardFormatEnd::None), int(nimbus::sys::cardFormatEndOf(noise)));
+  TEST_ASSERT_EQUAL(int(CardFormatEnd::None), int(nimbus::sys::takeCardFormatRecord(noise).end));
   for (CardFormatEnd e : kAll) {
     run.end = e;
-    TEST_ASSERT_EQUAL(int(e), int(nimbus::sys::cardFormatEndOf(nimbus::sys::cardFormatRecord(run, 1))));
+    auto r = nimbus::sys::cardFormatRecord(run, 1);
+    TEST_ASSERT_EQUAL(int(e), int(nimbus::sys::takeCardFormatRecord(r).end));
   }
+}
+
+// The durable log's line: the tries that reached the card and whether it mounted; a refusal wrote nothing.
+void test_the_log_line_counts_the_tries_that_reached_the_card() {
+  nimbus::sys::CardFormatEvent ev;
+  ev.end = CardFormatEnd::Failed;
+  ev.tries = 1;
+  ev.ms = 900;
+  const std::string a = nimbus::sys::cardFormatLogLine(ev, false);
+  TEST_ASSERT_TRUE(has(a, "card format: failed; 1 try reached the card in 900 ms; the card did not mount"));
+  ev.tries = 3;
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatLogLine(ev, true), "3 tries reached the card"));
+  const std::string r = nimbus::sys::cardFormatLogLine(nimbus::sys::cardFormatRefusalEvent(CardFormatEnd::DoesNotOpen), true);
+  TEST_ASSERT_TRUE(has(r, "card format: does-not-open; nothing was written"));
 }
 
 int main(int, char**) {
@@ -172,14 +237,18 @@ int main(int, char**) {
   RUN_TEST(test_failed_then_succeeded_is_formatted_on_the_second_try);
   RUN_TEST(test_failed_twice_then_succeeded_uses_the_third_try);
   RUN_TEST(test_failing_every_time_stops_at_the_bound_and_is_failed);
-  RUN_TEST(test_failed_twice_with_two_tries_is_failed);
+  RUN_TEST(test_a_retry_the_gate_refuses_is_not_made_and_not_counted);
+  RUN_TEST(test_a_gate_reopened_by_the_probe_makes_the_retry_real);
+  RUN_TEST(test_a_gate_closed_before_the_first_try_is_a_refusal_untouched);
   RUN_TEST(test_formatted_with_a_failed_mount_is_not_tried_again);
   RUN_TEST(test_no_card_at_the_first_try_is_a_refusal);
   RUN_TEST(test_no_card_after_a_failed_try_is_failed_not_a_refusal);
+  RUN_TEST(test_the_refusal_before_anything_names_the_card_as_it_is);
   RUN_TEST(test_every_end_that_wrote_restarts_and_only_refusals_keep_running);
   RUN_TEST(test_every_end_has_its_words);
-  RUN_TEST(test_the_words_say_what_happened_and_the_next_step);
-  RUN_TEST(test_after_the_restart_a_failed_format_is_said_even_when_the_card_mounts);
-  RUN_TEST(test_the_record_survives_the_restart_and_a_power_cycle_reads_none);
+  RUN_TEST(test_the_words_say_what_is_known_and_the_next_step);
+  RUN_TEST(test_after_the_restart_the_line_follows_whether_the_card_opens);
+  RUN_TEST(test_the_record_is_an_event_of_the_first_boot_after_only);
+  RUN_TEST(test_the_log_line_counts_the_tries_that_reached_the_card);
   return UNITY_END();
 }

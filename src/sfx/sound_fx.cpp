@@ -86,7 +86,9 @@ JobEdge (&g_jobs)[12] = ::nimbus::psramStatic<JobEdge[12]>();   // PSRAM (offset
 int     g_jobsNext = 0;
 
 bool sdUsable() {
-  return agent::memory::haveSd() && cardIsRawSd() && !nimbus::fault::active(nimbus::fault::SD);
+  // E2-F1: never while the card is being erased or formatted (the store's barrier, up until the restart).
+  return agent::memory::haveSd() && cardIsRawSd() && !nimbus::fault::active(nimbus::fault::SD) &&
+         !agent::memory::erasing();
 }
 
 bool speakerUsable() { return !nimbus::fault::active(nimbus::fault::SPEAKER); }

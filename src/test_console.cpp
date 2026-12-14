@@ -1762,6 +1762,17 @@ void dispatch(String line) {
       Serial.flush();
       return;
     }
+    // E2-F1: FAULT sd mbr once|always|off: the write of sector 0 (the partition table, which the format writes last)
+    // fails without reaching the card; FAULT clear ends it too (src/sys/card_diag.h).
+    if (rest.startsWith("sd mbr")) {
+      String a = rest.substring(6); a.trim();
+      using M = nimbus::carddiag::Sector0Fail;
+      const M m = a == "once" ? M::Once : a == "always" ? M::Always : M::Off;
+      nimbus::carddiag::setSector0Fail(m);
+      Serial.printf("FAULT sd=mbr %s\n", m == M::Once ? "once" : m == M::Always ? "always" : "off");
+      Serial.flush();
+      return;
+    }
     if (rest == "sd stall") {
       nimbus::card::setInject(nimbus::card::Inject::Stall);
       Serial.printf("FAULT sd=stall card=%s\n", nimbus::card::stateName());
@@ -1798,6 +1809,7 @@ void dispatch(String line) {
       nimbus::cardrec::setWedge(false, false, 0);   // E2-Z61: and the wedge seam, its boot word included
 #endif
       setSdHeldAtBoot(false);   // E2-Z63: and the card held from boot
+      nimbus::carddiag::setSector0Fail(nimbus::carddiag::Sector0Fail::Off);   // E2-F1: and the sector-0 seam
       if (embedWas && s_h.embedFail) s_h.embedFail(false);
       faultSramBallast(0);   // release any ballast too
       s_ttsMuted = false;    // and the AUDIOINJECT speech mute
@@ -1921,6 +1933,19 @@ void dispatch(String line) {
     esp_task_wdt_add(nullptr);
     Serial.printf("SPKSAY bytes=%u fmt=%s played=%d (did you HEAR it?)\n",
                   (unsigned)n, fmt, (int)played);
+    return;
+  }
+  if (line == "ASK?") {
+    // E2-F1: the Ask screen's text as the device would draw it (one line; line breaks as " | ").
+    String t = s_h.askText ? s_h.askText() : String("(n/a)");
+    t.replace("\n", " | ");
+    Serial.printf("ASK %s\n", t.c_str());
+    return;
+  }
+  if (line == "MAC?") {
+    // E2-F1: the chip's MAC (the USB serial number of the native USB port, and the Wi-Fi station's address), so a
+    // destructive leg can bind the HTTP target to this board before it erases anything.
+    Serial.printf("MAC %s\n", WiFi.macAddress().c_str());
     return;
   }
   if (line == "WEBTOK?") {

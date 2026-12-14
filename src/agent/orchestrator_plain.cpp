@@ -1330,6 +1330,15 @@ void storeHeldBeforeRestart() {
   if (memory::erasing() || nimbus::sys::heldStoreSkipped()) return;
   if (!s_heldShort.load(std::memory_order_relaxed)) return;
   if (telegram::onTurnTask()) return storeHeldShort();   // the restart runs on the poll task itself
+  // E2-F1: the poll task was joined (a card format's quiesce that then could not have the card lock): no task is left
+  // to answer the handshake, and none touches the binding: the short step runs here, under the card lock had within
+  // the same bound as the handshake (the store's own lock re-enters it; a lock still busy keeps the mark).
+  if (!telegram::taskAlive()) {
+    if (!memory::tryLock(kRestartStoreMs)) return;
+    storeHeldShort();
+    memory::unlock();
+    return;
+  }
   s_restartStore.store(1);
   const uint32_t t0 = millis();
   while (s_restartStore.load() != 2 && millis() - t0 < kRestartStoreMs) {

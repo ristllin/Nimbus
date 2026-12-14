@@ -150,13 +150,17 @@ server - findings are weighted by real reachability.
   never erase the device (the touch counterpart of the web's typed phrase).
   Full-card Format rewrites the whole card and is offered only when a card is
   physically present, so the control is never a knob that can only fail; with no card
-  the action refuses honestly. A format that fails partway has already changed the
-  card (the file system's layout table is written last), so it is never reported as
-  "nothing changed": the device tries the format up to three times, restarts
-  whatever the result, and says how it ended on the screen and on the Danger zone
-  page (formatted; formatted but the card does not open; did not finish, so format
-  the card again here or on a computer). The card's other users stop first and the
-  card lock is held for the format, as for the factory reset.
+  the action refuses honestly. Format Card is offered only for a card that is mounted;
+  a card that answers but does not open, or one that stopped answering, is refused
+  with that reason and nothing is written. A format that fails partway may have changed
+  the card (the file system's layout table is written last), so it is never reported
+  as "nothing changed": the device tries the format up to three times (each try that
+  reaches the card counts), restarts after every format that starts, and says what
+  happened on the screen and, on the first start after it, on the Danger zone page: the
+  card was formatted; it was formatted but does not open; or the format did not finish,
+  so format the card again (here when it still opens, otherwise on a computer). The
+  card's other users stop first and the card lock is held to the restart, as for the
+  factory reset.
 - **Telegram allowlist fails CLOSED.** An empty allowlist rejects all chats (was
   fail-open = allow-all); the poll task warns loudly if a token is set with no allowlist.
 - **Shared-engine mutex.** `memory::Lock` (recursive) serializes VectorMemory /

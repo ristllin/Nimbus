@@ -53,8 +53,9 @@ bool before(uint32_t deadline) { return (int32_t)(millis() - deadline) < 0; }
 // cardIsRawSd: every file call below uses the raw `SD` global, which is not the card
 // on an SDMMC board (sound_fx.h) - there the sync stays closed instead of failing,
 // and retrying, every file call against an unmounted file system.
+// E2-F1: never while the card is being erased or formatted (the store's barrier, up until the restart).
 bool gateOpen() {
-  return agent::memory::haveSd() && ::sfx::cardIsRawSd() &&
+  return agent::memory::haveSd() && !agent::memory::erasing() && ::sfx::cardIsRawSd() &&
          !nimbus::fault::active(nimbus::fault::SD) && WiFi.status() == WL_CONNECTED &&
          ESP.getFreeHeap() > kHeapFloor;
 }

@@ -908,7 +908,7 @@ function applyState(d){
   // CUM-15: reveal the full-card Format control only when the driver supports it.
 R"=====(
   if($('sdFormatRow'))$('sdFormatRow').style.display=(d.files&&d.files.canFormat)?'block':'none';
-  _sdFormatNote(d.files&&d.files.format);
+  _sdFormatNote(d.files&&d.files.format,d.files&&d.files.formatMounted);
 )====="
   // CUM-187: hide the ring simulator on a board with no physical LED ring (the
   // ring-only params are already omitted from d.params server-side). CUM-394: the
@@ -1860,17 +1860,21 @@ function doPowerOff(){
 })();
 )====="
 // Full-card format (CUM-15): its own typed confirm, distinct from Erase Storage.
+// E2-F1: what a Format card did, from /api/state files.format, served on the first boot after the format (it restarts
+// the device) or, for a request refused before anything, until the next restart; files.formatMounted says whether
+// the card is mounted now, which decides the next step. Shown even when Format Card is hidden (the card does not open).
 R"=====(
-// E2-F1: the last Format card this power-on, from /api/state files.format (the device restarts after every format
-// that writes, so the page reads how it ended once it is back). Shown even when the card no longer opens.
 const SD_FORMAT_NOTE={
-  'formatted':['The SD card was formatted.',0],
-  'formatted-no-mount':['The SD card was formatted, but it did not open afterwards. If it still shows no card, format it on a computer.',1],
-  'failed':['The last format did not finish. The card\'s data is gone and the card may not work: format it again here, or on a computer.',1],
-  'no-card':['The last format did not start: no SD card was found. Nothing was erased.',0],
-  'busy':['The last format did not start: the SD card was busy. Nothing was erased. Try again.',0]};
-function _sdFormatNote(f){const el=$('sdFormatNote'); if(!el)return;
-  const n=SD_FORMAT_NOTE[f]; el.style.display=n?'block':'none'; if(!n)return;
+  'formatted':[['The SD card was formatted before this restart.',0],['The SD card was formatted before this restart, but it does not open now. Format it on a computer.',1]],
+  'formatted-no-mount':[['The SD card was formatted before this restart.',0],['The SD card was formatted before this restart, but it does not open. Format it on a computer.',1]],
+  'failed':[['The SD card format before this restart did not finish, so the card may have changed. Format it again here, or on a computer, before using it.',1],['The SD card format before this restart did not finish, and the card does not open. Format it on a computer.',1]],
+  'busy':[['The format did not start: the SD card was busy. Nothing was erased. Try again.',0]],
+  'no-card':[['The format did not start: no SD card was found. Nothing was erased.',0]],
+  'not-answering':[['The format did not start: the SD card is not answering. Nothing was erased. Restart the device and try again.',0]],
+  'does-not-open':[['The format did not start: the SD card does not open. Format it on a computer.',0]]};
+function _sdFormatNote(f,mounted){const el=$('sdFormatNote'); if(!el)return;
+  const v=SD_FORMAT_NOTE[f]; el.style.display=v?'block':'none'; if(!v)return;
+  const n=v.length>1&&mounted===false?v[1]:v[0];
   if(el.textContent!==n[0])el.textContent=n[0]; el.style.color=n[1]?'var(--crit)':'';}
 (function(){const b=$('sdFormat'); if(!b)return; b.onclick=()=>{
   uiPrompt('Reformat the entire SD card?\n\nThis erases the WHOLE card, not just the assistant\'s data. Use it only if the card is corrupted. The device restarts. This can take up to a minute.\n\nType FORMAT CARD to confirm:',{ok:'Format Card',danger:true,confirmWord:'FORMAT CARD',placeholder:'FORMAT CARD'}).then(p=>{

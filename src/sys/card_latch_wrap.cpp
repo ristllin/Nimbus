@@ -87,6 +87,13 @@ extern "C" DRESULT __wrap_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT
 extern "C" DRESULT __wrap_ff_disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count) {
   DRESULT r = RES_NOTRDY;
   auto call = [&] {
+#if defined(NIMBUS_TEST)
+    // E2-F1: the format's seam: the write of sector 0 (the partition table) fails without reaching the card.
+    if (nimbus::carddiag::takeSector0Fail(uint32_t(sector), uint32_t(count))) {
+      r = RES_ERROR;
+      return false;
+    }
+#endif
     r = __real_ff_disk_write(pdrv, buff, sector, count);
     return r == RES_OK;
   };

@@ -82,6 +82,19 @@ const char* resetName(esp_reset_reason_t r) {
   }
 }
 
+std::atomic<uint8_t> s_sector0{0};   // E2-F1: Sector0Fail, as its number
+}  // namespace
+
+void setSector0Fail(Sector0Fail m) { s_sector0.store(uint8_t(m)); }
+Sector0Fail sector0Fail() { return Sector0Fail(s_sector0.load()); }
+bool takeSector0Fail(uint32_t sector, uint32_t count) {
+  if (sector != 0 || count == 0) return false;
+  uint8_t m = s_sector0.load();
+  if (m == uint8_t(Sector0Fail::Always)) return true;
+  return m == uint8_t(Sector0Fail::Once) && s_sector0.compare_exchange_strong(m, uint8_t(Sector0Fail::Off));
+}
+
+namespace {
 void ring(const String& arg) {
   const nimbus::card::CardLatch l = nimbus::card::snapshot();
   const uint32_t total = s_total.load();

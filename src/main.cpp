@@ -23,6 +23,8 @@
 //                                                  echo for E2E validation)
 #include <Arduino.h>
 #include <esp_heap_caps.h>  // heap_caps_calloc (PSRAM-backed mbedTLS allocator)
+#include <ff.h>               // E2-F1: the format's probe reads one sector through the card gate
+#include <diskio.h>
 #include <freertos/semphr.h>  // the orchestrator boot task's completion handshake
 #include <new>              // placement new (PSRAM-backed panel framebuffers)
 #include <esp_bt.h>         // esp_bt_controller_mem_release (free BT RAM in Orch mode)
@@ -4591,6 +4593,7 @@ void setup() {
       conn = net::ble::connected() ? 1 : 0;
     };
     h.bleMac = [] { return net::ble::macAddress(); };   // BLEMAC?
+    h.askText = [] { return g_askOverride; };            // ASK? (E2-F1)
     h.menuView = [] {                                   // MENU? (wording HIL seam)
       solide::menu::MenuView v = g_menu.view();
       String out = String("MENU open=") + (v.visible ? 1 : 0) +
@@ -4882,8 +4885,10 @@ void setup() {
     g_askSticky = true; g_askPage = 0;
     renderScreen(attn::ScreenId::Ask, -1);
   }
-  // E2-F1: the card is still what a format left (a format that did not finish, or one whose card does not open).
-  if (s_cardFormatBootLine && g_screenIsTft) {
+  // E2-F1: the card is still what a format left (a format that did not finish, or one whose card does not open). A
+  // notice already held above (the assistant could not start, an unsupported display) is more serious: it stays, and
+  // the page carries the format's note.
+  if (s_cardFormatBootLine && g_screenIsTft && !g_askSticky) {
     g_askOverride = s_cardFormatBootLine;
     g_askSticky = true; g_askPage = 0;
     renderScreen(attn::ScreenId::Ask, -1);
@@ -6093,52 +6098,83 @@ static void factoryResetPreserveIdentity() {
 // (no restart into a device that reads factory-fresh while private data survived).
 // Durable logs come back on; the poll task stays down until the owner retries or
 // restarts. The memory barrier stays up whenever the store erase began.
-// Lane E2-F1 (ruling 207): the full-card format. FatFs writes the partition table LAST, so a format that fails
-// partway has altered the card: it is tried again (nimbus/sys/card_format.h: up to three tries) and every end that
-// wrote restarts the device, so nothing runs over a half-made volume. Only a refusal before any write (no card, or the
-// card lock not had) leaves the card as it was. As the factory reset does, the card's other users stop first: the
-// poll task joined (it runs the turns), the durable log closed, the card lock held and the store's barrier up. The
-// loop task is off the 8 s watchdog for the lock wait and the tries (a format is about 3,900 sectors; its time on a
-// slow card is not bounded by the watchdog's), and back on before the restart.
-static void showCardFormatLine(const char* line) {
+// Lane E2-F1 (rulings 207, 208): the full-card format. FatFs writes the partition table LAST, so a format that fails
+// partway can leave the card altered: it is tried again (nimbus/sys/card_format.h: up to three tries that reach the
+// card) and every end that tried restarts the device, so nothing runs over a half-made volume. A request is refused
+// before anything is written when no card is mounted, when a card answers but does not open, or when the card's gate
+// is closed. As the factory reset does, the card's other users stop first: the poll task joined (it runs the turns),
+// the durable log closed, the card lock held from before the first try to the restart (the restart handler takes the
+// same recursive lock on this task), the store's barrier up (the store and the sound task read it) and the card calls
+// already inside the gate awaited. The loop task is off the 8 s watchdog for the lock wait and the tries.
+static void showCardFormatLine(const char* line, bool restarts) {
   g_askOverride = line;
+  g_askTransient = restarts;   // a line before a restart has no Close button
+  g_askSticky = !restarts;     // a refusal stays until it is closed (an ambient repaint does not replace it)
+  g_askPage = 0;
   renderScreen(attn::ScreenId::Ask, -1);
   Serial.flush();
+}
+static nimbus::sys::CardNow cardFormatCardNow() {
+  nimbus::sys::CardNow c;
+  c.mounted = solide::storage::available();
+  c.gateAdmits = nimbus::card::usable();
+  c.answered = nimbus::card::snapshot().answered();
+  return c;
+}
+// Before try i: for a retry, the card's busy gap, then a closed gate probed once as the owner's Rescan SD does (one
+// bounded read of sector 0 through the gate: it opens again when the card answers). True: the gate admits the try.
+static bool cardFormatReady(uint8_t i) {
+  if (i == 0) return nimbus::card::usable();
+  delay(nimbus::sys::kCardFormatRetryGapMs);
+  if (nimbus::card::usable()) return true;
+  if (!nimbus::card::beginProbe(millis(), /*now=*/true)) return false;   // held until a restart: no probe
+  BYTE* buf = static_cast<BYTE*>(heap_caps_malloc(512, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+  const bool ok = buf && disk_read(0, buf, 0, 1) == RES_OK;
+  free(buf);
+  nimbus::card::endProbe(ok, millis());
+  return nimbus::card::usable();
 }
 static void runCardFormatNow() {
   using nimbus::sys::CardFormatEnd;
   Serial.println("SD FORMAT -> reformat whole card + restart");
-  nimbus::sys::CardFormatRun run;
-  if (!solide::storage::available()) {   // refused before anything: the device keeps running
-    run.end = CardFormatEnd::NoCard;
-    nimbus::sys::setCardFormatEnd(run, 0);
-    Serial.printf("SD FORMAT refused -> %s\n", nimbus::sys::cardFormatSlug(run.end));
-    showCardFormatLine(nimbus::sys::cardFormatScreenLine(run.end));
+  saverKick();   // a resting screen wakes for the format's lines
+  const CardFormatEnd refusal = nimbus::sys::cardFormatRefusal(cardFormatCardNow());
+  if (refusal != CardFormatEnd::None) {   // nothing written; the device keeps running
+    nimbus::sys::noteCardFormatRefusal(refusal);
+    Serial.printf("SD FORMAT refused -> %s\n", nimbus::sys::cardFormatSlug(refusal));
+    showCardFormatLine(nimbus::sys::cardFormatScreenLine(refusal), false);
     return;
   }
-  showCardFormatLine(nimbus::sys::kCardFormatProgressLine);
-  agent::telegram::quiesce(7000);        // fed: the loop is still on the watchdog here
-  nimbus::errlog::setSuspended(true);    // the durable log's file closed: RAM only until the restart
-  esp_task_wdt_delete(nullptr);          // off the watchdog for the lock wait and the tries (MICREC pattern)
+  showCardFormatLine(nimbus::sys::kCardFormatProgressLine, true);
+  // Fed: the loop is still on the watchdog here. A turn mid-provider-call can outlive the wait: its card calls then
+  // wait on the card lock this format holds to the restart, and the barrier refuses its store writes.
+  const bool quiesced = agent::telegram::quiesce(7000);
+  nimbus::errlog::setSuspended(true);   // the durable log's file closed: RAM only until the restart
+  esp_task_wdt_delete(nullptr);         // off the watchdog for the lock wait and the tries (MICREC pattern)
   const uint32_t t0 = millis();
-  if (!agent::memory::tryLock(nimbus::sys::kCardFormatLockWaitMs)) {
-    run.end = CardFormatEnd::Busy;       // nothing written; the restart brings the poll task back
+  nimbus::sys::CardFormatRun run;
+  const bool locked = agent::memory::tryLock(nimbus::sys::kCardFormatLockWaitMs);   // held to the restart
+  if (!locked) {
+    run.end = CardFormatEnd::Busy;      // nothing written; the restart brings the poll task back
   } else {
     agent::memory::raiseFormatBarrier();
-    run = nimbus::sys::runCardFormat([] { return solide::storage::format(); },
-                                     [] { delay(nimbus::sys::kCardFormatRetryGapMs); });
-    agent::memory::unlock();
+    const bool idle = nimbus::card::waitIdle(
+        nimbus::sys::kCardFormatIdleWaitMs, [] { return (uint32_t)millis(); }, [](uint32_t ms) { delay(ms); });
+    if (!idle) Serial.printf("SD FORMAT: a card call still in flight after %u ms; the format goes ahead\n",
+                             unsigned(nimbus::sys::kCardFormatIdleWaitMs));
+    run = nimbus::sys::runCardFormat([] { return solide::storage::format(); }, cardFormatReady);
   }
   const uint32_t ms = millis() - t0;
   esp_task_wdt_add(nullptr);
   nimbus::sys::setCardFormatEnd(run, ms);
-  Serial.printf("SD FORMAT -> %s after %u tries in %lu ms; restarting\n", nimbus::sys::cardFormatSlug(run.end),
-                unsigned(run.tries), (unsigned long)ms);
-  showCardFormatLine(nimbus::sys::cardFormatScreenLine(run.end));
-  delay(2000);                           // the line paints before the reset (the factory reset's ~2.2 s)
+  Serial.printf("SD FORMAT -> %s; %u tries reached the card in %lu ms (turn task %s); restarting\n",
+                nimbus::sys::cardFormatSlug(run.end), unsigned(run.tries), (unsigned long)ms,
+                quiesced ? "stopped" : "still running");
+  showCardFormatLine(nimbus::sys::cardFormatScreenLine(run.end), true);
+  delay(2000);   // the line paints before the reset (the factory reset's ~2.2 s); the card lock is still held
   if (nimbus::sys::cardFormatWrote(run.end))
     nimbus::sys::skipHeldStoreOnRestart();   // E2-Z58 review A: nothing goes back onto the card just written
-  ESP.restart();
+  ESP.restart();   // never returns; the card lock is released by the reset
 }
 
 static void failFactoryErase(const char* serialLine) {

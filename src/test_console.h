@@ -115,6 +115,7 @@ struct Hooks {
   // harness verify bonding persists across reboot + the Forget path re-triggers
   // pairing, without a screen.
   std::function<String()>                                 bleMac;
+  std::function<String()>                                 askText;   // E2-F1: ASK? - the Ask screen's text now
   std::function<void(int& bonds, int& pairing)>           bleBonds;
   std::function<void()>                                   bleForget;
   // solide::leds::currentState().rawFrame for the `RAWFRAME?` diagnostic: true

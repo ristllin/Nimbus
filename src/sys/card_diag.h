@@ -15,6 +15,16 @@ void record(char op, uint32_t sector, uint16_t count, uint8_t res, uint32_t t0, 
 // The console ops (CARDRING?, CARDRAW, CARDFS?, CARDMANUAL, CARDRW, CARDPATTERN, CARDSPIRESET, CARDID?, CARDLATCH reset, RTCCLEAR); false: not ours.
 bool handle(const String& line);
 
+// E2-F1: the format's test seam (FAULT sd mbr once|always|off): a write that covers sector 0 (the partition table,
+// which f_mkfs writes LAST) fails without reaching the card, after every other sector of the format was written, so
+// the card is left as a real half-made volume. "once" fails the next such write only; "always" every one until off
+// or FAULT clear. The failure is noted by the card latch like any failed write. Test images only.
+enum class Sector0Fail : uint8_t { Off, Once, Always };
+void setSector0Fail(Sector0Fail m);
+Sector0Fail sector0Fail();
+// The write wrap asks: true when this write is to fail by the seam (a "once" is spent).
+bool takeSector0Fail(uint32_t sector, uint32_t count);
+
 
 
 }  // namespace nimbus::carddiag
