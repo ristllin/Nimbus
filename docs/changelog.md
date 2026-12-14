@@ -39,10 +39,10 @@ after the update is docs/release-notes/vX.Y.Z.txt (its draft line: "New assistan
   does the same. v5.2.x reads its own stores, which the new engine never overwrote. Every engine-1
   release stays below the new engine's version, so a device on the new engine is never offered an
   engine-1 release as an update; going back is always your choice.
-- **Known limit when going back to v5.2.0 (`/update back`).** Files, your rules and the conversation stay
-  on the device and v5.2.0 uses them. Notes the new engine saved (its pinned rules and facts and the
-  unpinned shelf, in `/data/notes`) are kept on the device too, but v5.2.0 does not read them: what you or
-  the assistant saved as a note while on the new engine is not in v5.2.0's memory. The `/update back`
+- **Known limit when going back to v5.2.x (`/update back`).** Files, your rules and the conversation stay
+  on the device and v5.2.x uses them. Notes the new engine saved (its pinned rules and facts and the
+  unpinned shelf, in `/data/notes`) are kept on the device too, but v5.2.x does not read them: what you or
+  the assistant saved as a note while on the new engine is not in v5.2.x's memory. The `/update back`
   answer says so before you confirm.
 - **Not proven yet (the comprehensive test run).** Measured on the hosted daemon only so far, and on
   Claude heads only. Still to run on the Nimbus Classic: the hardware battery with sound and voice on,

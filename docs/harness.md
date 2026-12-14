@@ -1243,7 +1243,7 @@ last write, newest first. `RecentFilesBlock` rebuilds it at a cold turn open and
 close of a turn that moved or deleted a file (`changesFileSet`), and keeps it byte for
 byte otherwise. `mirrorChatsum` (the v5.1.1 FoldStore format) stays in the library, but no device
 binding calls it: engine 2 never writes the earlier engine's `/data/chatsum.txt` (lane E2-FIX2B,
-finding P5, ruling 115 item 3). A flash back to v5.2.0 finds its own summary and pointer as it left
+finding P5, ruling 115 item 3). A flash back to v5.2.x finds its own summary and pointer as it left
 them.
 
 ### Photo notes in the later-turn stub (lane RB-H81)

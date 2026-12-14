@@ -789,7 +789,7 @@ write. To update a Notifier-mode device, reflash it over USB or switch it to
 Orchestrator mode first.)NIMBUSDOC"},
   {"ota#going-back-to-the-released-engine", "Going back to the released engine",
    R"NIMBUSDOC(On the new engine, `/update back` from the owner's chat is the way back to the stable release
-of the released engine (v5.2.0). The device first moves to the stable channel, so it reads only
+of the released engine (the latest stable v5.2.x release). The device first moves to the stable channel, so it reads only
 the stable release. `/update back` checks it and names it; when the check is still running it
 says so, and you send `/update back` again a minute later. `/update back yes` installs it, as a
 normal install does: the battery check applies, and the device restarts on the older release
