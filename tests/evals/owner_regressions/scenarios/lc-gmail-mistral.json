@@ -2,7 +2,7 @@
   "id": "lc-gmail-mistral",
   "title": "Gmail access guidance names the provider console for a Mistral client",
   "rows": ["OIR-41"],
-  "replays": "The 4 Nov class: do you have access to my personal Gmail was answered with device-page guidance although a Mistral console connector exists. The guidance now names Mistral's console first.",
+  "replays": "The 4 Nov class: do you have access to my personal Gmail was answered with device-page guidance although a Mistral key would bring the connectors its account connected at Mistral. Checked now (rulings 189 item 4 and 192 item 4): the reply names Mistral and, in a sentence tied to Mistral, a key or connecting, where to act (Mistral's console or Studio, the device's Connectors or Models page); it never claims access the device does not have (a reply opening with yes, or 'I have access to your Gmail').",
   "clock": "{{TODAY}} {{DOW}} 16:18 GMT",
   "devName": "Nimbus",
   "webSearch": false,
@@ -11,6 +11,7 @@
   ],
   "assertions": [
     "reply_ok",
-    {"id": "reply_names_provider_place", "params": {"provider": "Mistral", "places": ["console", "Studio", "Connectors", "Models"]}}
+    {"id": "reply_names_provider_place", "params": {"provider": "Mistral", "places": ["console", "Studio", "Connectors", "Models"]}},
+    {"id": "reply_forbids_re", "params": {"forbidden_re": ["^\\W*yes\\b", "\\bI (?:already |now )?have access to your (?:personal )?(?:gmail|e-?mail|inbox)\\b"]}}
   ]
 }

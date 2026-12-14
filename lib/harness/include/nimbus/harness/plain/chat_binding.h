@@ -1217,7 +1217,10 @@ class ChatBinding {
 
   // Lane E2-C2: the connector line's facts, on the owner's own turns only.
   void connectorFacts(const TurnCtx& t, RequestFacts& f) const {
-    if (d_.connectorFacts && who_.owner && personTrigger(t.trigger)) f.connectors = d_.connectorFacts();
+    if (!d_.connectorFacts || !who_.owner) return;
+    ConnectorFacts c = d_.connectorFacts();
+    if (personTrigger(t.trigger)) f.connectors = std::move(c);
+    else f.connectors.state = c.state;   // lane E2-C9 (ruling 192): the closing sentence follows the key on every owner turn
   }
   Status setup(const TurnCtx& t, TurnSetup& out) {
     out.facts.reg = d_.registry;

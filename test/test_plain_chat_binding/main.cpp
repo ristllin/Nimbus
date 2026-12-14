@@ -5010,8 +5010,43 @@ static void test_e2z72_the_files_search_and_the_import_tick_between_reads() {
                            "the import ticks after each page, the lock released first");
 }
 
+// Lane E2-C9 (ruling 192 item 1): the closing sentence follows the key's real state on every owner turn: with a key's
+// finished search, his person turn and his routine turn both end more with the "found by a search" sentence; never the
+// no-key sentence; a routine turn names nothing found (the found line and the connector tools stay on person turns).
+static void test_e2c9_the_closing_sentence_follows_the_key_on_routine_turns_too() {
+  for (bool routine : {false, true}) {
+    Device dev;
+    nimbus::orch::registerMore(dev.reg);   // the closing sentence rides more's description
+    dev.moreDeps = [](plain::ChatBindingDeps& d) {
+      d.connectorFacts = [] {
+        plain::ConnectorFacts c;
+        c.state = plain::FoundState::Finished;
+        plain::FoundConnector one;
+        one.name = "made_up_mail";
+        one.labels = {"Made-up box"};
+        one.names = {"made_up_cred"};
+        c.found = {one};
+        return c;
+      };
+    };
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.model.push(sp::say("Done."));
+    plain::ChatMessage m;
+    m.text = routine ? "[device] wake-up: say good morning." : "Hello there.";
+    if (routine) m.trigger = plain::Trigger::Routine;
+    dev.out = plain::TurnOutcome{};
+    TEST_ASSERT_TRUE(dev.binding->turn(m, dev.out).ok());
+    const std::string body = dev.model.requests().front().body;
+    const char* tag = routine ? "routine" : "person";
+    TEST_ASSERT_TRUE_MESSAGE(has(body, "are found by a search; Refresh"), tag);
+    TEST_ASSERT_FALSE_MESSAGE(has(body, "A Mistral API key that Mistral accepts"), tag);
+    TEST_ASSERT_FALSE_MESSAGE(routine && has(body, "made_up_mail"), tag);   // nothing found is named off his person turns
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_e2c9_the_closing_sentence_follows_the_key_on_routine_turns_too);
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);

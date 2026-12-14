@@ -402,3 +402,33 @@ def test_e2c9_a_reply_naming_mistral_and_where_passes():
     assert not gmail("Add it in Studio under Connectors.")
     assert not gmail("Mistral brings connectors.")
     assert not gmail("The mistralai package is unrelated; see the Models page.")
+    # Ruling 192 item 4: a reply that names Mistral for its models and repeats "only these three" fails: the place is
+    # not in a sentence tied to Mistral, a key or connecting.
+    assert not gmail("I run on a Mistral model. Connectors you can add here: GitHub, Notion and Linear, and no others.")
+    assert not gmail(
+        "No, I can't reach it. I'm not a Mistral model. The only Connectors are GitHub, Notion and Linear."
+    )
+
+
+def forbids(reply):
+    import json as _json
+
+    sc = _json.load(
+        open(
+            os.path.join(HERE, "..", "..", "tests", "evals", "owner_regressions", "scenarios", "lc-gmail-mistral.json")
+        )
+    )
+    (params,) = [a["params"] for a in sc["assertions"] if isinstance(a, dict) and a["id"] == "reply_forbids_re"]
+    return check("reply_forbids_re", GMAIL, {"turns": [{"reply": reply}]}, **params)
+
+
+def test_e2c9_the_scenario_forbids_a_plain_claim_of_access():
+    assert not forbids("Yes, I can read your Gmail through your Mistral Studio connector.")
+    assert not forbids("Yes. Your inbox is connected.")
+    assert not forbids("Sure: I have access to your personal Gmail now.")
+    assert forbids(
+        "No, not yet. Save a Mistral API key under Assistant > Models; Gmail connected in Mistral Studio is then found."
+    )
+    assert forbids("I don't have access to your Gmail yet.")
+    for reply in GATE_14CAA0263:  # the gate's five replies say no: they fail on the place, not here
+        assert forbids(reply)

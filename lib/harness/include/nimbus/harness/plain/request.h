@@ -28,6 +28,8 @@ inline constexpr size_t kMaxAlwaysOnTools = 14;
 // Lane E2-C2 (ruling 153 item 2): connector_tools and connector_call sit in the owner's list beside the 14 while
 // a key's registry holds an account; they never take one of the 14 places.
 inline constexpr size_t kConnectorToolSlots = 2;
+// A declaration's own description. The connector text appended to "more" on the owner's turns (E2-Z32's names, E2-C2's
+// line, E2-C9's closing sentence) is bounded by kToolsBytesCeiling, not by this.
 inline constexpr size_t kToolDescriptionMax = 240;
 inline constexpr size_t kCoreCeiling = 3072;        // core, including the 512 B tools index
 inline constexpr size_t kSkillsIndexCeiling = 1024;

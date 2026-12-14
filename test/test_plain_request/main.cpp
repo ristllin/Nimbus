@@ -320,8 +320,12 @@ static void test_e2c9_the_owners_more_says_how_more_services_are_reached() {
   const std::string personTurn = moreOf(compose(owner->facts));
   owner->turn.trigger = plain::Trigger::Routine;
   TEST_ASSERT_EQUAL_STRING(personTurn.c_str(), moreOf(compose(owner->facts)).c_str());   // one prefix for his turns
-  auto member = lumiState(rig, Who::Member);
-  TEST_ASSERT_TRUE(moreOf(compose(member->facts)).find("Mistral") == std::string::npos);
+  for (Who w : {Who::Member, Who::Guest})   // ruling 192: neither in either key state
+    for (plain::FoundState st : {plain::FoundState::NoKey, plain::FoundState::Finished}) {
+      auto s = lumiState(rig, w);
+      s->facts.connectors.state = st;
+      TEST_ASSERT_TRUE(moreOf(compose(s->facts)).find("Mistral") == std::string::npos);
+    }
 }
 
 // E2-Z32 (ruling 136 item 1): the system text carries the general "no internal plumbing" rule (engine 1's, short).
@@ -467,7 +471,7 @@ static void test_registry_and_manifest_agree() {
       for (const ToolRegistry::Spec& r : rig.reg.toolSpecs()) {
         if (r.name != t.name) continue;
         found = true;
-        if (t.name == "more")   // the owner's connector lines follow more's own description (E2-Z32, E2-C2, E2-C9)
+        if (t.name == "more" && w == Who::Owner)   // his connector lines follow more's own (E2-Z32, E2-C2, E2-C9)
           TEST_ASSERT_TRUE_MESSAGE(t.description.compare(0, r.description.size(), r.description) == 0, (at + " more").c_str());
         else
           TEST_ASSERT_EQUAL_STRING_MESSAGE(r.description.c_str(), t.description.c_str(), (at + " " + t.name).c_str());
