@@ -32,6 +32,7 @@
 #include "nimbus/orch/tx/digest.h"
 #include "nimbus/orch/tx/log.h"
 #include "nimbus/orch/tx/old_engine.h"
+#include "nimbus/orch/msg_batch.h"   // E2-P2: the hosted batch form (the album dump)
 #include "nimbus/orch/tx/search.h"   // ownerTextShown (E2-Z68 closing round)
 #include "nimbus/orch/memory_tools.h"   // searchMemories (lane E2-P-MEM)
 #include "nimbus/orch/vector_memory.h"   // kMcpNs
@@ -3176,9 +3177,23 @@ static void test_e2p2_dump_the_album_at_the_devices_caps() {
     m.text += "Message " + std::to_string(k) + " of 10 from Sam:\n[image " + std::to_string(k) + "/10 ref=" + albumRef(k - 1).substr(1) +
               "] (attached: the photo itself is in this message)" + (k == 1 ? "\n\nThey wrote: Here are the labels of my ten jars." : "") +
               (k < 10 ? "\n\n" : "");
-  if (std::getenv("E2P2_RIG"))   // the hosted daemon's text today: the first item's tag only (hosted_photos.h)
+  if (std::getenv("E2P2_RIG"))   // the hosted daemon's text before ruling 198: the first item's tag only
     m.text = "[image 1/10 ref=" + albumRef(0).substr(1) + "] (attached: the photo itself is in this message)\n\nThey wrote: "
              "Here are the labels of my ten jars.";
+  if (std::getenv("E2P2_RIG2")) {   // the hosted daemon's text since ruling 198 (hosted_photos.h offerTurn's batch)
+    orch::MessageBatcher batch;
+    for (int i = 0; i < 10; ++i)
+      batch.addMedia("1001", "Owner", i == 0 ? "Here are the labels of my ten jars." : "", i, i + 1);
+    for (int i = 0; i < 10; ++i) {
+      orch::MediaLabel l;
+      l.k = i + 1;
+      l.n = 10;
+      l.ref = albumRef(i).substr(1);
+      l.cls = orch::MediaClass::Attached;
+      batch.setMediaText(0, (size_t)i, orch::mediaSegment(l));
+    }
+    m.text = batch.render(0).c_str();
+  }
   dev.model.push(sp::say("Ten jars, 5,400 g."));
   plain::TurnOutcome o;
   TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());

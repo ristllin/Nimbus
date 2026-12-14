@@ -108,7 +108,10 @@ class HostedPhotos {
     auto set = std::unique_ptr<nimbus::orch::TurnImages>(new nimbus::orch::TurnImages());
     adopt(*set);
     nimbus::orch::MessageBatcher b;
-    b.addMedia(chat, from, caption, 0, (int)photos.size());
+    // E2-P2 (ruling 198 A1): one media message a photo, as the device's batch writes an album (one update an item,
+    // the caption with the first), so every photo carries its own tag "[image k/N ref=...]". The callers bring at
+    // most kTurnImageMax (tg_inbound collectTgPhotos, web_api), inside the batch's kBatchMaxMediaPerChat.
+    for (size_t i = 0; i < photos.size(); i++) b.addMedia(chat, from, i == 0 ? caption : std::string(), (int)i, (int32_t)(i + 1));
     std::vector<std::string> refs;
     for (size_t i = 0; i < photos.size(); i++) {
       std::string ref;

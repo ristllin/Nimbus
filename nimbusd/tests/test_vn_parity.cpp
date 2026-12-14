@@ -680,6 +680,45 @@ static NimbusdRig::Options loopOpts(const std::string& tag) {
   return o;
 }
 
+// E2-P2 (ruling 198 A1): an album through the hosted path is written as the device writes one: one media message a
+// photo ("Message k of N from <sender>:"), each with its own tag "[image k/N ref=<its ref>] (attached: ...)", the
+// caption ("They wrote: ...") with the first only, as Telegram gives an album's caption with its first item. The
+// device's text for the same album is built here with the device's own batch writer (MessageBatcher, one addMedia
+// an item, setMediaText for each) and compared byte for byte. What must differ on a real device: the sender's name
+// (Telegram's first name, here "Owner"), and ", sent <time>" in a late item's tag (a hosted upload is never late).
+static void testAlbumTags(ndtest::Ctx& c) {
+  std::printf("  -- (g2) an album's tags, one a photo --\n");
+  clearEnv();
+  Config cfg;
+  FakeHttpTransport tx;
+  NimbusdRig rig(cfg, opts("vp-g2"), &tx);
+  std::vector<PhotoIn> photos;
+  std::vector<std::string> refs;
+  for (int i = 0; i < 3; ++i) {
+    PhotoIn p;
+    p.bytes = std::make_shared<const std::string>(pngPixel() + std::string((size_t)i + 1, 'x'));
+    refs.push_back(orch::blobHash(*p.bytes));
+    photos.push_back(p);
+  }
+  const std::string routed = rig.offerPhotoTurn("owner", "three labels", photos);
+  orch::dropTurnImages();
+  orch::MessageBatcher dev;
+  for (int i = 0; i < 3; ++i) dev.addMedia("owner", "Owner", i == 0 ? "three labels" : "", i, i + 1);
+  for (int i = 0; i < 3; ++i) {
+    orch::MediaLabel l;
+    l.k = i + 1;
+    l.n = 3;
+    l.ref = refs[(size_t)i];
+    l.cls = orch::MediaClass::Attached;
+    dev.setMediaText(0, (size_t)i, orch::mediaSegment(l));
+  }
+  const std::string device(dev.render(0).c_str());
+  for (int i = 0; i < 3; ++i)
+    c.ok(has(routed, "[image " + std::to_string(i + 1) + "/3 ref=" + refs[(size_t)i] + "]"), "every photo has its own tag k/N");
+  c.ok(routed == device, "the hosted album reads as the device writes it");
+  if (routed != device) std::printf("    hosted: %s\n    device: %s\n", routed.c_str(), device.c_str());
+}
+
 static void testPhotos(ndtest::Ctx& c) {
   std::printf("  -- (g) photos --\n");
   clearEnv();
@@ -1311,6 +1350,7 @@ int main() {
   testRoutines(c);
   testSkills(c);
   testPhotos(c);
+  testAlbumTags(c);
   testTavilyKey(c);
   testNoDeviceWording(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
