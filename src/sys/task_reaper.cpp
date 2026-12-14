@@ -48,4 +48,14 @@ void reapEnded() {
   }
 }
 
+bool reapTaskWithin(const char* name, uint32_t ms) {
+  const uint32_t t0 = millis();
+  for (;;) {
+    reapEnded();
+    if (!xTaskGetHandle(name)) return true;
+    if (millis() - t0 >= ms) return false;
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
 }  // namespace nimbus::sysreap

@@ -21,7 +21,10 @@ namespace sys {
 
 class ReapBook {
  public:
-  // More than the workers that can end at once (each kind runs one at a time).
+  // A soft bound (round 2, finding E): every worker clears its busy flag before it parks, so a kind may start again
+  // while its last one is still booked; the loop reaps once a pass and at the points it holds long (a factory erase,
+  // the speech request, the end of setup). A full book never leads to a self-delete: the ninth worker waits (100 ms
+  // steps) holding its own stack until the loop reaps.
   static constexpr size_t kMax = 8;
 
   // Book an ended task. False for a null handle, one already booked, or a full book (the caller waits

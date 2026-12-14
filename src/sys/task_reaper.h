@@ -12,5 +12,9 @@ namespace nimbus::sysreap {
 
 [[noreturn]] void endThisTask();
 void reapEnded();
+// Round 2 (finding E): at a point where the loop is about to hold a long pass (a factory erase, the speech request,
+// the end of setup), wait up to `ms` (10 ms steps) for the task named `name`, which has published its end, to park,
+// deleting it (and any other booked worker) as it does. True when no task of that name is left. The loop task only.
+bool reapTaskWithin(const char* name, uint32_t ms);
 
 }  // namespace nimbus::sysreap

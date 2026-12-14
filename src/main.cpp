@@ -1607,6 +1607,10 @@ static void saverKick() {
 // instant it is RELEASED - this is what makes it true hold-to-talk. Exits once the
 // main task marks g_voiceDone (so it never double-frees or leaks if the record hit
 // its max while still held).
+// Lane E2-M1: the watcher's own test, out of the task function (tools/release_gate/check_task_ends.py: a task
+// function has no return of any kind).
+static bool voiceStillHeld() { return solide::touch::read().down; }
+
 static void voiceReleaseWatcher(void*) {
   // Two guards make the release robust: (1) a MIN-CAPTURE floor so even a quick
   // release still records ~kMinMs - the PDM mic's first ~100 ms is warm-up ramp
@@ -1623,9 +1627,8 @@ static void voiceReleaseWatcher(void*) {
   // hw::touch::poll() cannot be used here because the main task is blocked
   // inside recordToFile for the whole capture, and polling would also eat
   // gestures the drain owes.
-  const auto stillHeld = []() -> bool { return solide::touch::read().down; };
   while (!g_voiceDone) {
-    if (stillHeld()) {
+    if (voiceStillHeld()) {
       releasedFor = 0;                // still held (or a bounce recovered): keep going
     } else if (millis() - start >= kMinMs) {
       if (++releasedFor >= kReleaseStable) break;
@@ -1852,6 +1855,7 @@ static void captureVoiceTurn() {
                 (unsigned)bytes, (unsigned long)recMs, bytes / 32000.0f,
                 (unsigned long)stopLagMs, bytes < 12000 ? "  <-- SHORT, likely warm-up only" : "");
   VoicePort port(reId);
+  (void)nimbus::sysreap::reapTaskWithin("vrel", 200);   // E2-M1: the release watcher's stack back before the speech request
   const nimbus::voice::Outcome o = nimbus::voice::afterRelease(g_voice, port);
   esp_task_wdt_add(nullptr);
   agent::alogif("[voice] recorded bytes=%u durMs=%lu audio=%.2fs%s",
@@ -1934,6 +1938,7 @@ static String audioInjectTurn(const String& path) {
                 (unsigned)bytes, bytes / 32000.0f);
   VoicePort port(String(""));
   esp_task_wdt_delete(nullptr);   // the STT call may take seconds, as on a real release
+  (void)nimbus::sysreap::reapTaskWithin("vrel", 200);   // E2-M1: the release watcher's stack back before the speech request
   const nimbus::voice::Outcome o = nimbus::voice::afterRelease(g_voice, port);
   esp_task_wdt_add(nullptr);
   return String("AUDIOINJECT ") + path + " pcm=" + (unsigned)bytes + " stt_ms=" +
@@ -4477,6 +4482,7 @@ void setup() {
   // bench leg greps the healthy line, and an eroded boot (88 B on the last-good
   // main) prints a BOOT FAULT instead of crashing a release-gate boot later.
   if (g_orchMode) nimbus::heapwatch::bootStackFloorCheck();
+  (void)nimbus::sysreap::reapTaskWithin("orchboot", 500);   // E2-M1: its 12 KB stack back before the memory line
   sramSnap("post-orch");  // CUM-185: after tg_poll/fabric/orchestrator task stacks are up
   BOOT_STAGE(120, 120, 0, Orch);   // YELLOW: orchestrator up (final stage before loop)
 
@@ -6242,6 +6248,7 @@ static bool runFactoryResetStep(nimbus::orch::ResetStep step) {
       // before LittleFS is unmounted under it (returns at once when the poll task
       // is already gone, or never existed in Notifier mode).
       agent::telegram::quiesce(3000);
+      (void)nimbus::sysreap::reapTaskWithin("tg_poll", 500);   // E2-M1: its 24 KB stack back before the scrub
       return agent::memory::scrubInternalFs();   // false: an erase failed, stop here
     case ResetStep::Restart:
       delay(50);
@@ -6260,13 +6267,13 @@ void loop() {
   LOOP_AT();
   nimbus::loopwatch::notePass();       // a slow pass names itself before the watchdog must
   LOOP_AT();
+  nimbus::sysreap::reapEnded();   // E2-M1: ended workers deleted here, on this stack, never on IDLE0's (before the sampler)
+  LOOP_AT();
   nimbus::heapwatch::pump(millis());   // alloc-failure lines + the 1 Hz low-water ladder
   LOOP_AT();
   nimbus::crash::breadcrumbTick();   // RTC breadcrumb: uptime + heap low-water every 5 s
   LOOP_AT();
   nimbus::pollwatch::tick();   // lane TGSTALL: a poll task silent 5 min restarts the device
-  LOOP_AT();
-  nimbus::sysreap::reapEnded();   // E2-M1: ended workers deleted here, on this stack, never on IDLE0's
 #ifdef NIMBUS_NOTIFIER_DEBUG
   // CUM-185: steady-state contiguous-SRAM sampler (test/debug builds only, so the
   // production nsn serial stream stays clean). Emits the same line as the boot
@@ -6345,7 +6352,8 @@ void loop() {
       emitMenuActionFeedback(nimbus::action::MenuAction::Reset,
                              nimbus::action::Outcome::Failed);   // error tone
     } else if (g_factoryEraseSd &&
-               (agent::telegram::quiesce(7000), nimbus::errlog::setSuspended(true),
+               (agent::telegram::quiesce(7000), (void)nimbus::sysreap::reapTaskWithin("tg_poll", 500),   // E2-M1: before the erase
+                nimbus::errlog::setSuspended(true),
                 !agent::memory::eraseAllPrivateData())) {
       // Release-gate finding 2026-10-04: the sweep used to race the live
       // tg_poll task, whose writers (chatsum/tenants persists, TTS and

@@ -221,8 +221,10 @@ A task that calls `vTaskDelete(NULL)` is cleaned up later by the idle task, on I
 thread-local deletion callbacks run there (pthread's key destructors, lwIP's per-thread semaphore for a task that
 used a socket). With an interrupt landing at that depth IDLE0 overflowed and the device restarted (crash c1efeadf,
 14 Dec 2026; reproduced by setting a provider key). A worker ends with `nimbus::sysreap::endThisTask()`
-(`src/sys/task_reaper.cpp`): it parks, and the main loop deletes it on its own stack. A task function never returns.
-`tools/release_gate/check_task_ends.py` fails either.
+(`src/sys/task_reaper.cpp`): it parks, and the main loop deletes it on its own stack.
+`tools/release_gate/check_task_ends.py` (in `run_gate.py`) fails any `vTaskDelete` outside the reaper, any pthread or
+`std::thread` task, and a task function it cannot read or that has a `return` or does not end parked or in an
+endless loop. It does not see tasks a library starts (the IDF main task, the audio loopback test task).
 
 ### Byte-locked wire codecs
 
