@@ -2,7 +2,7 @@
 
 Marked ``destructive`` ONLY (never ``hil`` or ``net``: the gate's ``-m hil`` and ``-m "net and not manual"`` steps
 must never select it; tests/hil/test_destructive_marks_host.py holds that for the whole suite). It runs only with
-``-m destructive --allow-hardware``, on a test image (MAC?, WEBTOK?, STATUS, CARD?, ASK?, FAULT are test-console commands),
+``-m destructive --allow-hardware``, on a test image (MAC?, WEBTOK?, STATUS, CARD?, ASK?, CARDMBRSTART, FAULT are test-console commands),
 with Wi-Fi up, and it BINDS THE BOARD before anything is sent: NIMBUS_HIL_TARGET_SERIAL (the board's USB serial, its
 MAC) is required; the board's MAC is read over that serial link, its IP and token too (never from the environment),
 and /api/state's MAC must be the same board, or the leg refuses.
@@ -10,7 +10,8 @@ and /api/state's MAC must be the same board, or the leg refuses.
 The legs:
 * sector 0 fails once (FAULT sd mbr once: the partition table, written last, fails on try 1): try 2 repairs it,
   "formatted", the card mounts, and a seeded marker file and memory are gone across two restarts;
-* sector 0 fails always: every try leaves a real half-made volume; "failed", a restart, the card does not mount, and
+* sector 0 fails always, with the old partition table first pointed at 64 (CARDMBRSTART 64, the bench's case of
+  ruling 207): every try leaves a real half-made volume; "failed", a restart, the card does not mount, and
   the boot line, the page's note and the route's answer are the ones for a card that does not open. The bench card
   is then recovered with the recovery sketch, by hand (the procedure is printed: open the serial port BEFORE the
   sketch's reset so every line it prints is kept);
@@ -161,12 +162,24 @@ def test_sector0_failing_once_is_repaired_by_the_second_try(target):
 
 
 def test_sector0_failing_always_leaves_a_card_that_does_not_open_and_says_so(target):
-    target.device.cmd("FAULT sd mbr always", "FAULT sd=mbr always", timeout=5)
-    end, tries, _ = target.format_and_restart()
+    """The bench's case of ruling 207: the old partition table points at 64, the format writes its boot sector at 63
+    and its FSInfo at 64, and the table's own write (sector 0, last) fails every time, so the old table is left
+    pointing at the new FSInfo: the card does not open (FatFs 13)."""
+    m = target.device.cmd_re("CARDMBRSTART 64", r"CARDMBRSTART old=(\d+) new=64 write=(\d+)", timeout=8)
+    assert m.group(2) == "0", f"the partition table's start was not set: {m.group(0)}"
+    formatted = False
+    try:
+        target.device.cmd("FAULT sd mbr always", "FAULT sd=mbr always", timeout=5)
+        formatted = True
+        end, tries, _ = target.format_and_restart()
+    finally:
+        if not formatted:  # the table points at 64 over a volume at its old start: put it back
+            target.device.cmd(f"CARDMBRSTART {m.group(1)}", "CARDMBRSTART", timeout=8)
     assert end == "failed" and 1 <= tries <= 3, f"format ended {end} after {tries} tries"
     assert not target.mounted(), "the half-made card mounted; the seam did not leave the old partition table"
     files = target.state().get("files", {})
     assert files.get("format") == "failed" and files.get("formatMounted") is False, files
+    assert "does not open" in files.get("formatNote", ""), files
     assert "does not open" in target.screen(), "the boot line is not the one for a card that does not open"
     r = target.post_format()
     assert r.status_code == 409 and r.json().get("refused") == "does-not-open", f"{r.status_code} {r.text}"

@@ -23,6 +23,7 @@
 #include "solide/storage.h"
 
 extern "C" DRESULT __real_ff_disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count);
+extern "C" DRESULT __real_ff_disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count);
 extern "C" uint8_t _rtc_noinit_start;
 extern "C" uint8_t _rtc_noinit_end;
 
@@ -490,7 +491,26 @@ void record(char op, uint32_t sector, uint16_t count, uint8_t res, uint32_t t0, 
   calls[kFirst + i % kLast] = c;
 }
 
+// E2-F1: CARDMBRSTART <lba>: the first partition's start in sector 0 set to <lba> (read, patch offset 0x1C6, write,
+// around the latch), so a format whose last write (sector 0) then fails leaves the old table pointing at a sector the
+// format overwrote (the bench's case of ruling 207: the table at 64, the new boot sector at 63). Prints old and new.
+void mbrStart(const String& arg) {
+  const std::unique_ptr<uint8_t[]> hold = blockBuf();
+  if (!hold) { Serial.println("CARDMBRSTART no memory"); return; }
+  uint8_t* const buf = hold.get();
+  const uint32_t want = strtoul(arg.c_str(), nullptr, 0);
+  if (__real_ff_disk_read(0, buf, 0, 1) != RES_OK || buf[510] != 0x55 || buf[511] != 0xAA) {
+    Serial.println("CARDMBRSTART no partition table in sector 0");
+    return;
+  }
+  const uint32_t old = le32(buf + 0x1C6);
+  for (int k = 0; k < 4; k++) buf[0x1C6 + k] = uint8_t(want >> (8 * k));
+  const DRESULT w = __real_ff_disk_write(0, buf, 0, 1);
+  Serial.printf("CARDMBRSTART old=%lu new=%lu write=%u\n", (unsigned long)old, (unsigned long)want, unsigned(w));
+}
+
 bool handle(const String& line) {
+  if (line.startsWith("CARDMBRSTART ")) { mbrStart(argOf(line, 13)); return true; }
   if (line.startsWith("CARDRING?")) { ring(argOf(line, 9)); return true; }
   if (line.startsWith("CARDRAW ")) { raw(argOf(line, 8)); return true; }
   if (line == "CARDFS?") { fsCheck(); return true; }
