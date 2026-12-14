@@ -100,6 +100,22 @@ static void test_a_card_that_never_answered_is_absent_not_faulted() {
   TEST_ASSERT_EQUAL_UINT32(0, card::closures());
 }
 
+// Lane E2-F1 (ruling 216 item 5): a card that answered, then a rescan of an emptied slot: no card answered since the
+// rescan, so Format card reads "no SD card", not "does not open"; this boot's answered() (failure counting) stays.
+static void test_a_rescan_of_an_emptied_slot_forgets_the_card() {
+  freshCard();
+  TEST_ASSERT_TRUE(card::snapshot().answeredSinceRescan());
+  card::rescanStarts();
+  g_card.answers = false;   // the slot is empty now
+  cardCall();
+  TEST_ASSERT_FALSE(card::snapshot().answeredSinceRescan());
+  TEST_ASSERT_TRUE(card::snapshot().answered());
+  card::rescanStarts();
+  g_card.answers = true;    // a card is put back and answers
+  TEST_ASSERT_TRUE(cardCall());
+  TEST_ASSERT_TRUE(card::snapshot().answeredSinceRescan());
+}
+
 // ---- the probe ---------------------------------------------------------------
 static void test_probe_not_before_its_slot_and_one_failure_ends_it() {
   freshCard();
@@ -391,6 +407,7 @@ int main(int, char**) {
   RUN_TEST(test_closes_after_three_failures_then_refuses_without_the_bus);
   RUN_TEST(test_a_success_resets_the_count_and_a_slow_success_counts_as_failed);
   RUN_TEST(test_a_card_that_never_answered_is_absent_not_faulted);
+  RUN_TEST(test_a_rescan_of_an_emptied_slot_forgets_the_card);
   RUN_TEST(test_probe_not_before_its_slot_and_one_failure_ends_it);
   RUN_TEST(test_a_probe_that_answers_opens_the_latch);
   RUN_TEST(test_held_until_restart_never_probes);

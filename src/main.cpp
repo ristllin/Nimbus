@@ -6118,14 +6118,16 @@ static nimbus::sys::CardNow cardFormatCardNow() {
   nimbus::sys::CardNow c;
   c.mounted = solide::storage::available();
   c.gateAdmits = nimbus::card::usable();
-  c.answered = nimbus::card::snapshot().answered();
+  c.answered = nimbus::card::snapshot().answeredSinceRescan();
   return c;
 }
 // Before try i: for a retry, the card's busy gap, then a closed gate probed once as the owner's Rescan SD does (one
 // bounded read of sector 0 through the gate: it opens again when the card answers). True: the gate admits the try.
+static bool s_cardFormatRaisedBarrier = false;   // this run raised the store's barrier (it was down before)
 static bool cardFormatReady(uint8_t i) {
   if (i == 0) {
     if (!nimbus::card::usable()) return false;   // not started: the barrier stays down, nothing written
+    s_cardFormatRaisedBarrier = !agent::memory::erasing();   // a failed erase's barrier is not this run's
     agent::memory::raiseFormatBarrier();          // the store writes nothing to the card from the first try on
     return true;
   }
@@ -6168,6 +6170,7 @@ static void runCardFormatNow() {
   const uint32_t t0 = millis();
   ::sfx::stopCardUse();   // the sound task starts no new card use from here to the restart
   nimbus::sys::CardFormatRun run;
+  s_cardFormatRaisedBarrier = false;
   const bool locked = agent::memory::tryLock(nimbus::sys::kCardFormatLockWaitMs);   // held to the restart
   if (!locked || !cardFormatSoundIdle()) {
     run.end = CardFormatEnd::Busy;      // nothing written; the restart brings the poll task and the sound task back
@@ -6176,10 +6179,11 @@ static void runCardFormatNow() {
         nimbus::sys::kCardFormatIdleWaitMs, [] { return (uint32_t)millis(); }, [](uint32_t ms) { delay(ms); });
     if (!idle) Serial.printf("SD FORMAT: a card call in flight past %u ms\n", unsigned(nimbus::sys::kCardFormatIdleWaitMs));
     run = nimbus::sys::runCardFormat([] { return solide::storage::format(); }, cardFormatReady);
-    run.end = nimbus::sys::cardFormatEndAfterStop(run.end);   // a refusal from inside the run restarts too
+    run = nimbus::sys::cardFormatRunAfterStop(run);   // a refusal from inside the run restarts too, no try started
   }
-  // Nothing written: the barrier comes down again (under the held lock), so the restart stores held turns.
-  if (locked && !nimbus::sys::cardFormatWrote(run.end)) agent::memory::lowerFormatBarrier();
+  // Nothing written: the barrier this run raised comes down again (under the held lock), so the restart stores held
+  // turns; a barrier a failed erase left up stays up.
+  if (nimbus::sys::cardFormatLowersBarrier(s_cardFormatRaisedBarrier, run.end)) agent::memory::lowerFormatBarrier();
   const uint32_t ms = millis() - t0;
   esp_task_wdt_add(nullptr);
   nimbus::sys::setCardFormatEnd(run, ms);

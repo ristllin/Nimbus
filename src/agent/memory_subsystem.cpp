@@ -2033,6 +2033,7 @@ bool promoteSd() {
   // the driver's idempotent "already mounted" latch so begin() actually re-probes
   // the bus - without it a re-seated card is never re-detected (begin() no-ops).
   const bool remount = sdLost();
+  nimbus::card::rescanStarts();   // E2-F1: the slot is learned again (an emptied slot is no card, not a bad card)
   if (remount) {
     nimbus::errlog::releaseHandle();   // never keep the log file open across a remount
     solide::storage::end();
@@ -2142,6 +2143,7 @@ bool sdRecoveryDue() {
 static bool remountLostCard() {
   g_sdRecovery.noteRemount(millis());
   nimbus::errlog::releaseHandle();   // never keep the log file open across a remount
+  nimbus::card::rescanStarts();      // E2-F1: what answers from here is the card now in the slot
   solide::storage::end();
   const bool up = solide::storage::begin();
   const bool ok = up && probeSdWrite();

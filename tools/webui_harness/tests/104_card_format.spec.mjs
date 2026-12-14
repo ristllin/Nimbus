@@ -78,6 +78,12 @@ test("a refused request shows the device's reason, and a queued one says it is f
     await expect(page.locator('#modalBody')).toContainText('The device restarts. This can take a few minutes.');
     await page.locator('#modalInput').fill('FORMAT CARD');
     await page.locator('#modalOk').click();
-    await expect(page.locator('#toast')).toHaveText(says);
+    if (status === 200) {
+      await expect(page.locator('#toast')).toHaveText(says);
+    } else {
+      // A short toast (five words or fewer); the device's sentence is the page note.
+      await expect(page.locator('#toast')).toHaveText("Couldn't format the card");
+      await expect(page.locator('#sdFormatNote')).toHaveText(says);
+    }
   }
 });

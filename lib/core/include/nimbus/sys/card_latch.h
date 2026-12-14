@@ -54,11 +54,17 @@ class CardLatch {
   // recovery's timed remount): the card may be another one, so what was learned of it is forgotten.
   uint32_t mounts() const { return mounts_; }
   void noteRemounted() { ++mounts_; }
+  // Lane E2-F1 (ruling 216 item 5): a card answered since the last rescan began (the owner's Rescan SD, a lost
+  // card's remount). answered() is this boot's (it decides whether failures count); this one is forgotten when a
+  // rescan starts, so a slot emptied and rescanned reads as having no card, not as a card that does not open.
+  bool answeredSinceRescan() const { return heard_; }
+  void rescanStarts() { heard_ = false; }
 
   // The outcome of one call that reached the bus.
   void note(bool ok, uint32_t elapsedMs, uint32_t nowMs) {
     if (ok && elapsedMs <= kSlowMs) {
       answered_ = true;
+      heard_ = true;
       fails_ = 0;
       return;
     }
@@ -119,6 +125,7 @@ class CardLatch {
 
   State state_ = State::Open;
   bool answered_ = false;
+  bool heard_ = false;   // answered since the last rescanStarts()
   bool held_ = false;
   uint8_t fails_ = 0;
   uint32_t closures_ = 0;
@@ -155,6 +162,7 @@ uint32_t closures();
 uint32_t epoch();   // lane E2-Z73 round 3: CardLatch::epoch()
 uint32_t mounts();   // lane E2-Z75: CardLatch::mounts()
 void noteRemounted();
+void rescanStarts();   // lane E2-F1: CardLatch::rescanStarts()
 bool probeDue(uint32_t nowMs);
 bool beginProbe(uint32_t nowMs, bool now = false);
 void endProbe(bool ok, uint32_t nowMs);

@@ -1874,7 +1874,7 @@ function _sdFormatNote(f){const el=$('sdFormatNote'); if(!el)return;
   const fd=new FormData();fd.append('confirm','FORMAT CARD');
   fetch('/api/sdformat',{method:'POST',body:fd}).then(r=>r.json().then(j=>({ok:r.ok,j})))
     .then(({ok,j})=>{ if(ok){toast('Formatting the SD card');}
-      else{toast(j&&j.error?j.error:'Couldn\'t format the card');} })
+      else{toast('Couldn\'t format the card'); if(j&&j.error)_sdFormatNote({format:j.refused||'refused',formatNote:j.error,formatCrit:false});} })
     .catch(()=>toast('Couldn\'t format - try again'));});};
 })();
 )====="

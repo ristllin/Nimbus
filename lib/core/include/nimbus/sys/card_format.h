@@ -62,8 +62,9 @@ struct CardFormatRun {
   uint8_t tries = 0;   // tries started (the card's gate admitted them)
 };
 
-// The card before anything is queued or written: mounted, the gate admitting, and whether a card answered this boot
-// (the gate saw a call succeed, so a card is in the slot even when it does not mount).
+// The card before anything is queued or written: mounted, the gate admitting, and whether a card answered since the
+// last rescan (CardLatch::answeredSinceRescan; this boot when no rescan ran) (a call succeeded since, so a card is
+// in the slot even when it does not mount).
 struct CardNow {
   bool mounted = false;
   bool gateAdmits = false;
@@ -105,15 +106,31 @@ inline bool cardFormatRefused(CardFormatEnd e) {
 }
 // The end of a run that began after the card's other users were stopped (the poll task joined, the sound task
 // stopped): a refusal from inside it can no longer keep the device running, so it is NotStarted (restarts, nothing
-// written). The device's glue passes every run's end through this (src/main.cpp runCardFormatNow).
+// written).
 inline CardFormatEnd cardFormatEndAfterStop(CardFormatEnd e) {
   return cardFormatRefused(e) ? CardFormatEnd::NotStarted : e;
+}
+// The run as the record and the log keep it: a refusal from inside is NotStarted with no try (the driver's own
+// refusal on try 1, NoCard, wrote nothing, so no try started). The device's glue passes every run through this
+// (src/main.cpp runCardFormatNow).
+inline CardFormatRun cardFormatRunAfterStop(CardFormatRun run) {
+  if (cardFormatRefused(run.end)) {
+    run.end = CardFormatEnd::NotStarted;
+    run.tries = 0;
+  }
+  return run;
 }
 // Every end but a refusal restarts the device (Busy too: the poll task was stopped for the format).
 inline bool cardFormatRestarts(CardFormatEnd e) { return e != CardFormatEnd::None && !cardFormatRefused(e); }
 // The card may have been written to (a held turn must not be stored back onto it by the restart).
 inline bool cardFormatWrote(CardFormatEnd e) {
   return e == CardFormatEnd::Formatted || e == CardFormatEnd::FormattedNoMount || e == CardFormatEnd::Failed;
+}
+// Whether the run lowers the store's barrier before its restart: only the barrier THIS run raised (it was down when
+// the first try was admitted), and only when nothing was written. A barrier a failed factory reset or Erase Storage
+// left up on purpose stays up, so the restart stores nothing onto a partly erased store.
+inline bool cardFormatLowersBarrier(bool raisedByThisRun, CardFormatEnd e) {
+  return raisedByThisRun && !cardFormatWrote(e);
 }
 
 // The machine tag /api/state serves as files.format (the page words it) and the durable log carries.
@@ -226,7 +243,7 @@ inline CardFormatEvent cardFormatRefusalEvent(CardFormatEnd e) {
 // The durable log's line for an event (the filesystem's own code is on the serial line only: the driver prints it).
 inline std::string cardFormatLogLine(const CardFormatEvent& ev, bool mountedNow) {
   char b[160];
-  if (cardFormatRefused(ev.end))
+  if (!cardFormatWrote(ev.end))   // a refusal, Busy or NotStarted: no try started
     std::snprintf(b, sizeof b, "card format: %s; nothing was written", cardFormatSlug(ev.end));
   else
     std::snprintf(b, sizeof b, "card format: %s; %u %s started in %lu ms; card %s",

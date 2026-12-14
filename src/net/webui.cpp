@@ -3579,7 +3579,7 @@ void beginWeb(const WebConfig& wc) {
     nimbus::sys::CardNow card;
     card.mounted = solide::storage::available();
     card.gateAdmits = nimbus::card::usable();
-    card.answered = nimbus::card::snapshot().answered();
+    card.answered = nimbus::card::snapshot().answeredSinceRescan();
     const nimbus::sys::CardFormatEnd refusal = nimbus::sys::cardFormatRefusal(card);
     if (refusal != nimbus::sys::CardFormatEnd::None) {
       nimbus::sys::noteCardFormatRefusal(refusal);   // the page's note and the durable log's line, as the toast says

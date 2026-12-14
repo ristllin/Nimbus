@@ -4833,7 +4833,7 @@ static void test_e2z58_review_the_restart_store_skips_wipes_long_steps_and_clear
   const std::string orch = read("src/agent/orchestrator_plain.cpp"), main = read("src/main.cpp");
   const std::string h = body(orch, "void storeHeldBeforeRestart() {");
   TEST_ASSERT_TRUE(has(h, "memory::erasing() || nimbus::sys::heldStoreSkipped()"));   // A
-  const std::string fmt = main.substr(main.find("static void runCardFormatNow() {"), 3000);   // E2-F1: the format's own function
+  const std::string fmt = body(main, "static void runCardFormatNow() {");   // E2-F1: the format's own function
   TEST_ASSERT_TRUE(fmt.find("nimbus::sys::skipHeldStoreOnRestart();") < fmt.find("ESP.restart();"));   // A
   TEST_ASSERT_TRUE(has(h, "if (!s_heldShort.load(std::memory_order_relaxed)") );   // B: both branches
   TEST_ASSERT_TRUE(h.find("storeHeldShort()") != std::string::npos);

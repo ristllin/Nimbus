@@ -19,9 +19,13 @@ The legs, in this order (the last one leaves the card unopenable on purpose):
 * sector 0 fails always, with the old partition table first pointed at 64 (CARDMBRSTART 64, the bench's case of
   ruling 207): every try leaves a real half-made volume; "failed" after three tries, a restart, the card does not
   mount, and the boot line, the page's note and the route's answer are the ones for a card that does not open.
-  The table is put back in the leg's finally when the format's start line was not seen. The recovery step is printed
-  on pass and on fail.
-Each leg restores the fault seams in a finally (FAULT clear).
+  The table is put back in the leg's finally whenever the device's end line is not a failed or formatted end (the
+  start line is printed before the device's own refusals and its busy end, so it does not prove a try ran), and
+  the restore is checked against the device's answer (old 64, new the saved start, written). The recovery step is
+  printed when the leg passes and on any failure, the finally's own included.
+Each leg restores the fault seams in a finally (FAULT clear). The fixture refuses to start a leg on a card that does
+not mount (a previous run's last leg left it so), with the recovery step; after every restart the binding waits for
+the station to rejoin (Wi-Fi up, an address that is not 0.0.0.0).
 """
 
 from __future__ import annotations
@@ -41,7 +45,10 @@ except ImportError:  # pragma: no cover
 pytestmark = pytest.mark.card_erase
 
 START_LINE = "SD FORMAT -> reformat whole card + restart"
-FORMAT_LINE = re.compile(r"SD FORMAT -> (\S+); (\d+) tries started in (\d+) ms")
+# The end of a request on the serial line: the run's end (then a restart), or the loop's own refusal (no restart).
+END_LINE = re.compile(r"SD FORMAT (?:-> (\S+); (\d+) tries started in (\d+) ms|refused -> (\S+))")
+WROTE_ENDS = ("formatted", "formatted-no-mount", "failed")
+REJOIN_S = 60.0
 MARKER = b"E2-F1 marker: this file must not survive a format"
 # The device's words (lib/core/include/nimbus/sys/card_format.h cardFormatScreenLine), byte for byte.
 DOES_NOT_OPEN_LINE = "Couldn't format: the SD card does not open. Format it on a computer."
@@ -79,8 +86,17 @@ class Target:
         self.rebind()
 
     def rebind(self, timeout: float = 5.0) -> None:
-        """The IP read again over the serial link, and /api/state proven to be this board."""
-        self.ip = self.device.cmd_re("STATUS", r"STATUS .*?ip=(\d+\.\d+\.\d+\.\d+)", timeout=timeout).group(1)
+        """The IP read again over the serial link once the station has rejoined (Wi-Fi up, an address that is not
+        0.0.0.0, within REJOIN_S), and /api/state proven to be this board."""
+        deadline = time.time() + REJOIN_S
+        while True:
+            m = self.device.cmd_re("STATUS", r"STATUS .*? wifi=(\d+) ip=(\d+\.\d+\.\d+\.\d+)", timeout=timeout)
+            if m.group(1) != "0" and m.group(2) != "0.0.0.0":
+                self.ip = m.group(2)
+                break
+            if time.time() > deadline:
+                raise AssertionError(f"the station did not rejoin within {REJOIN_S:.0f} s: {m.group(0)}")
+            time.sleep(2)
         self.bind()
 
     def bind(self) -> None:
@@ -110,18 +126,21 @@ class Target:
             f"http://{self.ip}/api/sdformat", data={"confirm": "FORMAT CARD"}, headers=self._hdr(), timeout=10
         )
 
-    def format_and_restart(self, started=None) -> "tuple[str, int, int]":
-        """The format through the route: a 200, the start line, the end line, the restart. `started()` runs once the
-        device printed the start line (the format is past its refusals and owns the card)."""
+    def format_and_restart(self, ended=None) -> "tuple[str, int, int]":
+        """The format through the route: a 200, the start line, the end line, the restart. `ended(slug)` runs as soon
+        as the device printed how the request ended (a loop refusal keeps the device running: no restart)."""
         r = self.post_format()
         assert r.status_code == 200, f"/api/sdformat -> {r.status_code} {r.text}"
         self.device.expect(START_LINE, timeout=30)
-        if started:
-            started()
-        m = self.device.expect_re(FORMAT_LINE.pattern, timeout=600)  # up to three tries on a large card
+        m = self.device.expect_re(END_LINE.pattern, timeout=600)  # up to three tries on a large card
+        slug = m.group(1) or m.group(4)
+        if ended:
+            ended(slug)
+        if m.group(4):
+            return slug, 0, 0
         self.device.wait_reboot(timeout=60)
         self.rebind(timeout=30)
-        return m.group(1), int(m.group(2)), int(m.group(3))
+        return slug, int(m.group(2)), int(m.group(3))
 
     def restart(self) -> None:
         self.device.reboot_and_confirm()
@@ -180,6 +199,8 @@ def target(device):
     if requests is None:
         pytest.skip("requests not installed")
     t = Target(device)
+    if not t.mounted():
+        pytest.fail(f"the SD card does not mount, so no leg starts (a previous run may have left it so). {RECOVERY}")
     try:
         yield t
     finally:
@@ -227,10 +248,11 @@ def test_sector0_failing_always_leaves_a_card_that_does_not_open_and_says_so(tar
     pointing at the new FSInfo: the card does not open (FatFs 13). Last in the file: it leaves the card unopenable."""
     m = target.device.cmd_re("CARDMBRSTART 64", r"CARDMBRSTART old=(\d+) new=64 write=(\d+)", timeout=8)
     assert m.group(2) == "0", f"the partition table's start was not set: {m.group(0)}"
-    seen = {"start": False}
+    old = m.group(1)
+    seen = {"end": None}
     try:
         target.device.cmd("FAULT sd mbr always", "FAULT sd=mbr always", timeout=5)
-        end, tries, _ = target.format_and_restart(started=lambda: seen.update(start=True))
+        end, tries, _ = target.format_and_restart(ended=lambda slug: seen.update(end=slug))
         assert (end, tries) == ("failed", 3), f"format ended {end} after {tries} tries started"
         assert not target.mounted(), "the half-made card mounted; the seam did not leave the old partition table"
         files = target.state().get("files", {})
@@ -241,9 +263,29 @@ def test_sector0_failing_always_leaves_a_card_that_does_not_open_and_says_so(tar
         assert r.status_code == 409, f"{r.status_code} {r.text}"
         assert r.json() == {"error": DOES_NOT_OPEN_LINE, "refused": "does-not-open"}, r.text
     finally:
-        if not seen["start"]:  # no format ran: the table points at 64 over the old volume; put it back
+        _always_leg_finally(target, old, seen["end"])
+
+
+def _always_leg_finally(target, old: str, end: "str | None") -> None:
+    """No failed or formatted end: no try wrote, so the old partition table start is put back and the device's own
+    answer must show it. The recovery step is printed whenever the table was not verified back: after the format
+    (the leg's purpose, pass or fail) and after any failed restore."""
+    restored = False
+    if end not in WROTE_ENDS:
+        try:
             target.device.cmd("FAULT clear", "FAULT", timeout=5)
-            target.device.cmd(f"CARDMBRSTART {m.group(1)}", "CARDMBRSTART", timeout=8)
-        else:
-            warnings.warn(RECOVERY, UserWarning, stacklevel=1)
-            print(RECOVERY)
+        except Exception as e:  # noqa: BLE001 - the restore is still sent
+            print(f"FAULT clear before the restore failed: {e}")
+        try:
+            back = target.device.cmd_re(
+                f"CARDMBRSTART {old}",
+                r"CARDMBRSTART (?:old=(\d+) new=(\d+) write=(\d+)|no memory|no partition table)",
+                timeout=8,
+            )
+            restored = back.group(1) == "64" and back.group(2) == old and back.group(3) == "0"
+            print(f"partition table restore: {back.group(0)} ({'verified' if restored else 'NOT verified'})")
+        except Exception as e:  # noqa: BLE001 - reported with the recovery step below
+            print(f"partition table restore failed: {e}")
+    if not restored:  # formatted on purpose, or a restore that failed: the card needs the recovery sketch
+        warnings.warn(RECOVERY, UserWarning, stacklevel=1)
+        print(RECOVERY)

@@ -410,10 +410,16 @@ static void test_the_card_format_runs_off_the_watchdog_under_the_card_lock() {
                                restart != std::string::npos,
                            "runCardFormatNow: refusal, quiesce, off the watchdog, sound stopped, lock, sound idle, "
                            "gate idle, tries, barrier down for no write, watchdog on, restart");
-  // Every run's end passes through cardFormatEndAfterStop before anything reads it (test_card_format holds that no
-  // end it returns keeps the device running).
-  const size_t afterStop = f.find("run.end = nimbus::sys::cardFormatEndAfterStop(run.end)");
-  TEST_ASSERT_TRUE_MESSAGE(tries < afterStop && afterStop < lower, "runCardFormatNow: the run's end after the stop");
+  // Every run passes through cardFormatRunAfterStop before anything reads it (test_card_format holds that no end it
+  // returns keeps the device running, and a refusal from inside counts no try).
+  const size_t afterStop = f.find("run = nimbus::sys::cardFormatRunAfterStop(run)");
+  TEST_ASSERT_TRUE_MESSAGE(tries < afterStop && afterStop < lower, "runCardFormatNow: the run after the stop");
+  // Ruling 216 item 1: the barrier comes down only through cardFormatLowersBarrier with this run's own flag, which
+  // the run clears first and cardFormatReady sets from erasing() before it raises the barrier.
+  TEST_ASSERT_TRUE(f.find("cardFormatLowersBarrier(s_cardFormatRaisedBarrier, run.end)") < lower);
+  TEST_ASSERT_TRUE(f.find("s_cardFormatRaisedBarrier = false;") < lockAt);
+  const std::string& ready = mainFns.at("cardFormatReady");
+  TEST_ASSERT_TRUE(ready.find("s_cardFormatRaisedBarrier = !agent::memory::erasing();") < ready.find("raiseFormatBarrier("));
   // The card lock is held to the restart: no unlock anywhere in the format.
   TEST_ASSERT_EQUAL_size_t(std::string::npos, f.find("unlock("));
   // The barrier goes up only when the first try is admitted (a format that never starts writes nothing).

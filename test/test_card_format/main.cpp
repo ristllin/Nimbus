@@ -152,25 +152,50 @@ void test_every_end_that_wrote_restarts_and_only_refusals_keep_running() {
 // (every driver result, every gate pattern), the end after the stop restarts the device, and a refusal from inside
 // the run becomes NotStarted (nothing written).
 void test_inside_the_run_every_end_restarts() {
+  // The driver's own refusal on try 1 (NoCard: it no longer has the card mounted) is NotStarted with no try.
+  {
+    Driver d{{FR::NoCard}};
+    const CardFormatRun r = nimbus::sys::cardFormatRunAfterStop(d.run());
+    TEST_ASSERT_EQUAL(int(CardFormatEnd::NotStarted), int(r.end));
+    TEST_ASSERT_EQUAL(0, r.tries);
+  }
   const FR results[] = {FR::Ok, FR::RemountFailed, FR::NoCard, FR::MkfsFailed};
   for (FR first : results)
     for (FR second : results)
       for (int gates = 0; gates < 8; ++gates) {
         Driver d{{first, second}, {bool(gates & 1), bool(gates & 2), bool(gates & 4)}};
-        const CardFormatEnd raw = d.run().end;
-        const CardFormatEnd e = nimbus::sys::cardFormatEndAfterStop(raw);
+        const CardFormatRun rawRun = d.run();
+        const CardFormatRun after = nimbus::sys::cardFormatRunAfterStop(rawRun);
+        const CardFormatEnd raw = rawRun.end;
+        const CardFormatEnd e = after.end;
         TEST_ASSERT_TRUE_MESSAGE(nimbus::sys::cardFormatRestarts(e), nimbus::sys::cardFormatSlug(e));
         TEST_ASSERT_FALSE(nimbus::sys::cardFormatRefused(e));
         if (nimbus::sys::cardFormatRefused(raw)) {
           TEST_ASSERT_EQUAL(int(CardFormatEnd::NotStarted), int(e));
           TEST_ASSERT_FALSE(nimbus::sys::cardFormatWrote(e));
+          TEST_ASSERT_EQUAL(0, after.tries);   // ruling 216 item 2: the record and the log say no try started
+          nimbus::sys::CardFormatEvent ev;
+          ev.end = e;
+          ev.tries = after.tries;
+          TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatLogLine(ev, true), "card format: not-started; nothing was written"));
         } else {
           TEST_ASSERT_EQUAL(int(raw), int(e));
+          TEST_ASSERT_EQUAL(rawRun.tries, after.tries);
         }
       }
   TEST_ASSERT_EQUAL(int(CardFormatEnd::NotStarted),
                     int(nimbus::sys::cardFormatEndAfterStop(CardFormatEnd::NotAnswering)));
   TEST_ASSERT_EQUAL(int(CardFormatEnd::Busy), int(nimbus::sys::cardFormatEndAfterStop(CardFormatEnd::Busy)));
+}
+
+// Ruling 216 item 1: the format lowers only the barrier it raised itself, and only when nothing was written. A
+// barrier a failed factory reset or Erase Storage left up stays up for every end (the restart stores nothing).
+void test_the_format_lowers_only_its_own_barrier() {
+  for (CardFormatEnd e : kAll) {
+    const char* slug = nimbus::sys::cardFormatSlug(e);
+    TEST_ASSERT_FALSE_MESSAGE(nimbus::sys::cardFormatLowersBarrier(false, e), slug);
+    TEST_ASSERT_EQUAL_MESSAGE(!nimbus::sys::cardFormatWrote(e), nimbus::sys::cardFormatLowersBarrier(true, e), slug);
+  }
 }
 
 // Every end has a slug, a screen line and the screen's surface rules (printable ASCII, no "reboot").
@@ -285,6 +310,9 @@ void test_the_log_line_counts_the_tries_started() {
   TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatLogLine(ev, true), "3 tries started"));
   const std::string r = nimbus::sys::cardFormatLogLine(nimbus::sys::cardFormatRefusalEvent(CardFormatEnd::DoesNotOpen), true);
   TEST_ASSERT_TRUE(has(r, "card format: does-not-open; nothing was written"));
+  ev.end = CardFormatEnd::Busy;
+  ev.tries = 0;
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatLogLine(ev, true), "card format: busy; nothing was written"));
 }
 
 int main(int, char**) {
@@ -307,5 +335,6 @@ int main(int, char**) {
   RUN_TEST(test_the_record_is_an_event_of_the_first_boot_after_only);
   RUN_TEST(test_the_log_line_counts_the_tries_started);
   RUN_TEST(test_inside_the_run_every_end_restarts);
+  RUN_TEST(test_the_format_lowers_only_its_own_barrier);
   return UNITY_END();
 }
