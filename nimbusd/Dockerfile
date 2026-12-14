@@ -19,6 +19,12 @@ WORKDIR /src
 COPY lib ./lib
 COPY include ./include
 COPY nimbusd ./nimbusd
+# The one firmware header the daemon shares (nimbusd/src/hosted_send.h includes it; header-only, and it
+# includes only lib/ headers and ArduinoJson). Only this file, never all of src/: the rest is device code the
+# daemon must not compile against, the context has no .dockerignore, so `COPY src` would carry any untracked
+# local file under src/ into the build stage, and every firmware edit would rebuild this layer.
+# tools/release_gate/test_nimbusd_image_sources.py fails when a daemon include from src/ is not copied here.
+COPY src/agent/tools_plain_send.h ./src/agent/tools_plain_send.h
 # The daemon's test suite reuses the host suite (test/support/ fakes and the
 # generated contract headers under test/test_router_refusal_contract/); without
 # them `make test` cannot build in the image and the release build fails.
