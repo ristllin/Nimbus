@@ -1,5 +1,13 @@
 {
   "lane": "E2-P1",
-  "allowance_bytes": 2192,
-  "why": "ruling 195 allows up to 2,560 B on esp32s3-cyd-e2; measured base fd389b07a and tip built in the lane's worktree, firmware.bin: esp32s3-cyd-e2 6,226,384 -> 6,228,576 (+2,192 B: the photos-in-front line and the view's tail, PC-0590), esp32s3-cyd 6,326,160 -> 6,326,160 (0 B)"
+  "allowance_bytes": 0,
+  "envs": {
+    "esp32s3-e2": 2560,
+    "esp32s3-cyd-e2": 2560,
+    "esp32s3-cyd-35-e2": 2560,
+    "esp32s3-cyd-40-e2": 2560,
+    "test-e2": 2560,
+    "test-cyd-e2": 2560
+  },
+  "why": "ruling 195: up to 2,560 B on the engine-2 images, nothing on engine 1's; measured base fd389b07a and tip built in the lane's worktree, firmware.bin: esp32s3-cyd-e2 6,226,384 -> 6,228,576 (+2,192 B: the photos-in-front line and the view's tail, PC-0590), esp32s3-cyd 6,326,160 -> 6,326,160 (0 B)"
 }
