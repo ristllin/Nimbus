@@ -2424,10 +2424,14 @@ std::vector<std::string> turnStoredPathsImpl(const String& chatId) {
 }
 
 // Lane E2-DEV: one already-made part, sent now (doSendMessageImpl: HTML, then the plain resend).
-bool sendPartImpl(const String& chatId, const std::string& part) {
+// Lane E2-M1: `refused` (optional) says whether Telegram refused the text itself (not the link).
+bool sendPartImpl(const String& chatId, const std::string& part, bool* refused = nullptr) {
+  if (refused) *refused = false;
   if (!enabled() || chatId.length() == 0 || part.empty()) return false;
   agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
-  const bool ok = doSendMessageImpl(chatId.c_str(), part.c_str(), 0);
+  nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
+  const bool ok = doSendMessageImpl(chatId.c_str(), part.c_str(), 0, &proved);
+  if (refused) *refused = proved == nimbus::net::TgSend::Refused;
   // RB-TS1: a part of the running turn's answer is out: its message is recorded as answered now,
   // so a crash in the rest of the turn does not run it again on the re-served page.
   const size_t turn = g_receiver.currentTurn();
@@ -3068,13 +3072,7 @@ std::vector<uint64_t> turnUpdateIds(const String& chatId) { return turnUpdateIds
 std::vector<std::string> turnStoredPaths(const String& chatId) { return turnStoredPathsImpl(chatId); }
 bool sendPart(const String& chatId, const std::string& part) { return sendPartImpl(chatId, part); }
 bool sendPartRefusal(const String& chatId, const std::string& part, bool& refused) {
-  refused = false;
-  if (!enabled() || chatId.length() == 0 || part.empty()) return false;
-  agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
-  nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
-  const bool ok = doSendMessageImpl(chatId.c_str(), part.c_str(), 0, &proved);
-  refused = proved == nimbus::net::TgSend::Refused;
-  return ok;
+  return sendPartImpl(chatId, part, &refused);
 }
 #endif
 

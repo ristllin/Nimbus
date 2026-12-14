@@ -1814,7 +1814,8 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   const auto drain = src::bodyOf(code, "static void drainReplyQueue(bool haveToken) {");
   const auto page = src::bodyOf(code, "static void fetchOnePage(");
   // Lane E2-DEV: engine 2's one-part send (telegram::sendPart), hooked like sendNow.
-  const auto part = src::bodyOf(code, "bool sendPartImpl(const String& chatId, const std::string& part) {");
+  // Lane E2-M1: with its optional refusal out-parameter (the kept memory line is not sent again after a refusal).
+  const auto part = src::bodyOf(code, "bool sendPartImpl(const String& chatId, const std::string& part, bool* refused = nullptr) {");
   for (auto b : {raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part})
     TEST_ASSERT_TRUE(b.second > b.first);
 
