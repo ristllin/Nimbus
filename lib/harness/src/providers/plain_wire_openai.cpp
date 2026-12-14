@@ -674,7 +674,7 @@ class ResponsesWire final : public WireCodec {
     try {
       st = renderBody(in, out);
     } catch (const std::bad_alloc&) {   // ruling 30: a refused allocation is a status
-      st = Status::fail(Err::TooLarge, "plain::openai.render.memory");
+      st = Status::fail(Err::TooLarge, kRenderNoMemory);
     }
 #else
     st = renderBody(in, out);
@@ -690,7 +690,7 @@ class ResponsesWire final : public WireCodec {
     try {
       st = parseBody(in, out);
     } catch (const std::bad_alloc&) {   // ruling 30: nothing half-read
-      st = Status::fail(Err::TooLarge, "plain::openai.parse.memory");
+      st = Status::fail(Err::TooLarge, kParseNoMemory);
     }
 #else
     st = parseBody(in, out);

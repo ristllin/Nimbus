@@ -10,7 +10,7 @@ void* defaultAlloc(std::size_t n) { return std::malloc(n); }
 void  defaultFree(void* p)        { std::free(p); }
 AllocFn g_alloc = defaultAlloc;   // malloc until the device installs PSRAM hooks
 FreeFn  g_free  = defaultFree;
-std::atomic<uint32_t> g_refused{0};   // lane E2-M1: refusals of workingAlloc, any task
+thread_local uint32_t t_refused = 0;   // lane E2-M1: refusals of workingAlloc on this task (round 3: never another's)
 }  // namespace
 
 void setWorkingAllocators(AllocFn a, FreeFn f) {
@@ -20,10 +20,10 @@ void setWorkingAllocators(AllocFn a, FreeFn f) {
 
 void* workingAlloc(std::size_t n) {
   void* p = g_alloc(n ? n : 1);
-  if (!p) g_refused.fetch_add(1, std::memory_order_relaxed);
+  if (!p) ++t_refused;
   return p;
 }
-uint32_t workingAllocRefusals() { return g_refused.load(std::memory_order_relaxed); }
+uint32_t workingAllocRefusals() { return t_refused; }
 void  workingFree(void* p)        { if (p) g_free(p); }
 
 }  // namespace orch

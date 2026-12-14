@@ -207,6 +207,12 @@ struct ParsedStep {
 };
 
 // Named WireCodec, not Wire: Arduino's global I2C object is called Wire.
+// Lane E2-M1 round 3 (finding C): a render or a parse refused by the device's memory (a caught std::bad_alloc)
+// answers Err::TooLarge with one of these as its `where`, the same object in every wire (C++17 inline), so the
+// exchange reads it by pointer, never by text: the device's memory, not the provider's request or answer.
+inline constexpr char kRenderNoMemory[] = "plain::wire.render.memory";
+inline constexpr char kParseNoMemory[] = "plain::wire.parse.memory";
+
 class WireCodec {
  public:
   virtual ~WireCodec() = default;

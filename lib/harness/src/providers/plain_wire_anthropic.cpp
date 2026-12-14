@@ -725,7 +725,7 @@ class AnthropicWire final : public WireCodec {
     try {
       st = renderBody(in, out);
     } catch (const std::bad_alloc&) {   // ruling 30: a refused allocation is a status
-      st = Status::fail(Err::TooLarge, "plain::anthropic.render.memory");
+      st = Status::fail(Err::TooLarge, kRenderNoMemory);
     }
 #else
     st = renderBody(in, out);
@@ -741,7 +741,7 @@ class AnthropicWire final : public WireCodec {
     try {
       st = parseBody(in, out);
     } catch (const std::bad_alloc&) {   // ruling 30: a refused allocation is a status, nothing half-read
-      st = Status::fail(Err::TooLarge, "plain::anthropic.parse.memory");
+      st = Status::fail(Err::TooLarge, kParseNoMemory);
     }
 #else
     st = parseBody(in, out);

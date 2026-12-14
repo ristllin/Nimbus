@@ -2566,7 +2566,47 @@ static void test_e2m1_a_memory_end_gives_the_park_probe_back() {
   park.clear();
 }
 
+// Round 3 (finding A): the model wrote text beside its call; the next round fails for memory. No reply goes out (the
+// interim text is not an answer), so the turn ends on the memory cause with the landed note, the row not ok.
+static void test_e2m1_a_memory_failure_after_a_write_with_text_beside_the_call() {
+  Device dev;
+  appendRuns = 0;
+  addAppend(dev.reg);
+  dev.platform.freeHeap = [] { return 6500u; };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::call("append_file", R"({"path":"budget/week47.csv","text":"2026-11-24,market,5.55\n"})",
+                          "I'll add that now."));
+  dev.model.push(sp::memoryCut());
+  (void)dev.say("Append to budget/week47.csv: 2026-11-24,market,5.55");
+  TEST_ASSERT_EQUAL(1, appendRuns);
+  TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
+  const std::string want = std::string(plain::texts::device_notes::kNoMemory) + "\nNote: only this was changed, sent or started this turn: append_file";
+  TEST_ASSERT_EQUAL_STRING(want.c_str(), dev.out.statusText.c_str());
+  const std::string row = plain::surface::turnEndRow(dev.out, "anthropic", "claude-sonnet-5-5", true);
+  TEST_ASSERT_TRUE_MESSAGE(has(row, "\"ok\":false"), row.c_str());
+}
+
+// Round 3 (finding C): a sub-session's report turn (Trigger::AgentResult) whose request fails for memory ends on the
+// memory cause, never on another head.
+static void test_e2m1_a_report_turn_failed_for_memory_never_fails_over() {
+  Device dev;
+  dev.platform.freeHeap = [] { return 6500u; };
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.anthropic.com", sp::memoryCut()}, {"api.openai.com", sp::say("From OpenAI.")}});
+  plain::ChatMessage m;
+  m.text = "[agent report] trip-prices id=job0003";
+  m.trigger = plain::Trigger::AgentResult;
+  dev.out = plain::TurnOutcome{};
+  (void)dev.binding->turn(m, dev.out);
+  TEST_ASSERT_EQUAL(1, (int)hostsAsked(dev).size());
+  TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
+  TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
+}
+
 static void runE2m1Tests() {
+  RUN_TEST(test_e2m1_a_memory_failure_after_a_write_with_text_beside_the_call);
+  RUN_TEST(test_e2m1_a_report_turn_failed_for_memory_never_fails_over);
   RUN_TEST(test_e2m1_a_memory_failure_never_fails_over_and_says_so);
   RUN_TEST(test_e2m1_memory_back_after_the_wait_asks_the_same_host_once_more);
   RUN_TEST(test_e2m1_one_memory_resend_at_most);

@@ -301,6 +301,9 @@ nimbus::orch::SeenIndex& seenIndex();
 // this task as Telegram HTML with the plain resend; never split or sanitized again. Archived like
 // every outbound send. True when Telegram took it. The poll task only (the one TLS slot).
 bool sendPart(const String& chatId, const std::string& part);
+// Lane E2-M1: sendPart that also says whether Telegram REFUSED the part (a 4xx other than 429: the text, not the
+// link), so a kept line is not sent again after a refusal; false with refused unset is a link or memory failure.
+bool sendPartRefusal(const String& chatId, const std::string& part, bool& refused);
 // Lane E2-DEV: inside the MessageCallback, the Telegram update ids of the message being handled
 // when it is `chatId`'s (TurnInput::src); empty for an injected or local message.
 std::vector<uint64_t> turnUpdateIds(const String& chatId);

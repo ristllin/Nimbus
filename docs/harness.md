@@ -798,12 +798,15 @@ durability around it and nothing that reads, edits or appends to the model's tex
   network stack's tasks during the request, or internal free under the turn floor (12,000 B) both when it started and
   when it returned. Each such request logs `e2: req failed: memory= af= tied= free=`. It counts for a request with no
   answer, or one whose answer could not be read. The exchange sends it again once, to the same host, only when
-  internal free is back at that floor after the first 2 s wait, never after a read that hung for its whole window,
+  internal free is back at that floor after the first 2 s wait (its read capped at 30 s), never after a read that
+  hung for its whole window,
   and never moves it to another head; otherwise the turn ends with the memory line and cause `memory` (after effects
   that landed, the line names them in the same message; a held reply that goes out is the answer, with no line).
   The request's own refused state, the exchange's or its planner's, ends the same way. A summary request that failed
   so keeps its rung and its failure count; a parked head's re-check that failed so gives its probe back. A status
-  line Telegram did not take is kept and sent again from the poll pump every 15 s for up to 15 minutes. Proof: the
+  line Telegram did not take is kept (one per chat, in RAM: a restart drops it) and sent again from the poll pump
+  every 15 s for up to 15 minutes; it is dropped when Telegram refuses the text, when a later turn of that chat
+  answers, or when the owner writes in that chat again. Proof: the
   `test_e2m1_*` cases of `test_plain_chat_binding`, `test_plain_compact`, `test_unattended` and `test_request_memory`.
   A turn's chat row (`ev:turnend`) reads `ok` only when the turn ended on its answer (cause `reply`, `cut`, or a
   guard's last round that delivered one).

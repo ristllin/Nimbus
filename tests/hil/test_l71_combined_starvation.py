@@ -326,11 +326,11 @@ def test_l71_a_squeeze_during_the_turn_ends_honestly_three_times(device, net, st
 E2_PROMPT = "Read the device log and tell me what its oldest lines say."
 E2_SQUEEZE_HOLD_S = 20.0  # the squeeze is lifted after this, so the web chat can answer the poll
 # Lane E2-M1: the last squeeze run keeps the squeeze until the console shows the turn's end, so the leg shows the turn
-# ENDS under a lasting squeeze in bounded time. Round 2 (finding B): the true worst case on the fixed engine is one
-# request (a connect that fails: 10 s slot wait and three 12 s handshake tries, about 47 s; or a read that hangs for
-# the whole Anthropic read window, 120 s, which is never sent again), the one 2 s wait (not taken after a hung read),
-# then the turn's own close; the bound is that plus a margin. Before the fix the cascade ran for minutes.
-E2_LASTING_BOUND_S = 150.0
+# ENDS under a lasting squeeze in bounded time. Rounds 2 and 3 (findings B, C): the true worst case on the fixed
+# engine is one request (at most one read window, Anthropic 120 s), the one 2 s wait (never after a hung read), and a
+# resend only when free is back at the floor, its read capped at 30 s (kMemoryResendMs): about 152 s, then the turn's
+# own close; the bound is that plus a margin. Before the fix the cascade ran for minutes.
+E2_LASTING_BOUND_S = 180.0
 E2_TURN_END_RE = r"e2: turn chat=web model=(\S+) \S+ cause=(\S+) ms=(\d+)"
 E2_MEMORY_RE = r"e2: req failed: memory=1 af=\d+->\d+ tied=\d+ free=\d+->\d+"
 

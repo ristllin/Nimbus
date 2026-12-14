@@ -41,6 +41,11 @@ bool s_installed = false;
 FailRing* s_prev = nullptr;
 FailRing* s_snap = nullptr;
 uint32_t s_drained = 0;    // ring records already turned into log lines
+// Lane E2-M1 round 3 (finding C): the failures of one provider request counted in the hook itself (the ring's eight
+// records can be overrun inside one request): the requesting task's and the network stack's (lwIP's tiT, the Wi-Fi
+// task), while a request is open. Under s_ringMux.
+TaskHandle_t s_requester = nullptr, s_netA = nullptr, s_netB = nullptr;
+uint32_t s_requestFails = 0;
 LineBudget s_budget;
 uint32_t s_unshown = 0;    // lines the budget or the ring wrap kept out, not yet reported
 
@@ -101,8 +106,10 @@ void IRAM_ATTR onAllocFailed(size_t size, uint32_t caps, const char* /*function*
   if (!isr && size >= 4096) captureBacktrace(size, caps, task);
 #endif
   const uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
+  const TaskHandle_t cur = isr ? nullptr : xTaskGetCurrentTaskHandle();
   portENTER_CRITICAL_SAFE(&s_ringMux);
   ringPush(s_ring, FailSample{ms, (uint32_t)size, caps, freeB, largest}, task);
+  if (s_requester && cur && (cur == s_requester || cur == s_netA || cur == s_netB)) ++s_requestFails;
   portEXIT_CRITICAL_SAFE(&s_ringMux);
 }
 
@@ -222,7 +229,23 @@ uint32_t allocFails() {
   return n;
 }
 
-void copyRing(FailRing& out) { snapshotRing(out); }
+void requestBegin() {
+  const TaskHandle_t me = xTaskGetCurrentTaskHandle(), a = xTaskGetHandle("tiT"), b = xTaskGetHandle("wifi");
+  portENTER_CRITICAL(&s_ringMux);
+  s_requester = me;
+  s_netA = a;
+  s_netB = b;
+  s_requestFails = 0;
+  portEXIT_CRITICAL(&s_ringMux);
+}
+
+uint32_t requestEnd() {
+  portENTER_CRITICAL(&s_ringMux);
+  const uint32_t n = s_requestFails;
+  s_requester = s_netA = s_netB = nullptr;
+  portEXIT_CRITICAL(&s_ringMux);
+  return n;
+}
 
 bool lastFail(FailRecord& out) {
   portENTER_CRITICAL(&s_ringMux);

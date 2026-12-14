@@ -3067,6 +3067,15 @@ nimbus::orch::SeenIndex& seenIndex() { return seenIndexRef(); }
 std::vector<uint64_t> turnUpdateIds(const String& chatId) { return turnUpdateIdsImpl(chatId); }
 std::vector<std::string> turnStoredPaths(const String& chatId) { return turnStoredPathsImpl(chatId); }
 bool sendPart(const String& chatId, const std::string& part) { return sendPartImpl(chatId, part); }
+bool sendPartRefusal(const String& chatId, const std::string& part, bool& refused) {
+  refused = false;
+  if (!enabled() || chatId.length() == 0 || part.empty()) return false;
+  agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
+  nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
+  const bool ok = doSendMessageImpl(chatId.c_str(), part.c_str(), 0, &proved);
+  refused = proved == nimbus::net::TgSend::Refused;
+  return ok;
+}
 #endif
 
 // ---- lane PROG: the running turn's round-boundary signals --------------------

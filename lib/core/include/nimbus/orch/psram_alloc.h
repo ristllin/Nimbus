@@ -28,7 +28,7 @@ using FreeFn  = void  (*)(void*);
 // once at boot before begin(). Passing null for either restores the default.
 void  setWorkingAllocators(AllocFn a, FreeFn f);
 void* workingAlloc(std::size_t n);
-// How many workingAlloc calls were refused since boot (lane E2-M1: an engine-2 request whose own state could not be
+// How many workingAlloc calls were refused on the calling task since it started (lane E2-M1: an engine-2 request whose own state could not be
 // made, the exchange's or its planner's, reads as the device's memory, never as the provider's refusal).
 uint32_t workingAllocRefusals();
 void  workingFree(void* p);

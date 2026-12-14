@@ -1695,7 +1695,7 @@ class TurnRun {
     t_.localMemory = true;
     event("memory");
     if (t_.ex.err == ExchangeErr::None) t_.ex.err = ExchangeErr::Transport;   // the exchange's own state refused: no answer
-    if ((t_.held && !t_.heldText.empty()) || !t_.interim.empty()) {
+    if (replyOf()) {   // round 3 (finding A): only a reply that will really go out (replyOf, as settle reads it)
       t_.cause = "reply";
       return Status::success();
     }

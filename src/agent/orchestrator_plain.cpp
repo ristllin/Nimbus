@@ -299,16 +299,13 @@ class MeasuredTransport : public HttpTransport {
     m.failsBefore = nimbus::heapwatch::allocFails();
     m.freeBefore = ESP.getFreeHeap();
     const uint32_t t0 = millis();
+    nimbus::heapwatch::requestBegin();   // round 3: the tied failures counted in the hook, never overrun
     const bool ok = deviceTransport().exec(req, out, err);
+    m.tied = nimbus::heapwatch::requestEnd();
     note(internalLargest());
     ++requests;
     m.failsAfter = nimbus::heapwatch::allocFails();
     m.freeAfter = ESP.getFreeHeap();
-    if (m.failsAfter != m.failsBefore) {
-      nimbus::heapwatch::FailRing ring;
-      nimbus::heapwatch::copyRing(ring);
-      m.tied = nimbus::heapwatch::tiedFails(ring, m.failsBefore, m.failsAfter, pcTaskGetName(nullptr));
-    }
     out.localMemory = nimbus::heapwatch::requestMemoryFailed(m);
     logRequest(req, out.status, millis() - t0);
     if (!ok || out.localMemory)
@@ -1598,33 +1595,61 @@ void turnRows(const plain::ChatBinding& b, const String& chatId, const plain::Ch
   if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);   // G41: once per turn
 }
 
-// Lane E2-M1 round 2 (finding C): a turn's status line the channel did not take (a Telegram send under the same
-// memory squeeze that ended the turn) is kept, one per device (the newest), and sent again from the poll pump every
-// kUnsentRetryMs until Telegram takes it, for at most kUnsentKeepMs; then it is dropped and logged. tg_poll only.
+// Lane E2-M1 round 2 (finding C), round 3 (finding B): a turn's status line the channel did not take (a Telegram
+// send under the same memory squeeze that ended the turn) is kept, one per chat in a small fixed table, and sent again
+// from the poll pump every kUnsentRetryMs until Telegram takes it, for at most kUnsentKeepMs. It is dropped (logged)
+// when that time is over, when Telegram refuses the text itself (not a link or memory failure), when a later turn of
+// the same chat delivers, or when the owner writes in that chat again (the line would be stale). RAM only: a restart
+// drops it. tg_poll only.
 constexpr uint32_t kUnsentRetryMs = 15000, kUnsentKeepMs = 15UL * 60UL * 1000UL;
-String s_unsentChat;
-std::string s_unsentLine;
-uint32_t s_unsentAt = 0, s_unsentTry = 0;
+constexpr size_t kUnsentChats = 4;
+struct UnsentLine {
+  String chat;
+  std::string line;
+  uint32_t at = 0, tried = 0;
+};
+UnsentLine s_unsent[kUnsentChats];
+void dropUnsent(UnsentLine& u, const char* why) {
+  if (u.line.empty()) return;
+  alogf("e2: the kept status line for %s was dropped (%s)", u.chat.c_str(), why);
+  u = UnsentLine{};
+}
+// The owner wrote again, or a later turn of the chat delivered: its kept line is stale.
+void clearUnsent(const String& chatId, const char* why) {
+  for (UnsentLine& u : s_unsent)
+    if (u.chat == chatId) dropUnsent(u, why);
+}
 void keepUnsentLine(const String& chatId, const plain::TurnOutcome& out) {
+  if (out.delivered) clearUnsent(chatId, "a later turn answered");
   if (!out.statusUnsent || out.statusText.empty() || localChat(chatId)) return;
-  s_unsentChat = chatId;
-  s_unsentLine = out.statusText;
-  s_unsentAt = s_unsentTry = millis();
+  UnsentLine* slot = &s_unsent[0];
+  for (UnsentLine& u : s_unsent) {
+    if (u.chat == chatId || u.line.empty()) {
+      slot = &u;
+      break;
+    }
+    if (u.at < slot->at) slot = &u;   // all held: the oldest goes
+  }
+  dropUnsent(*slot, "replaced");
+  slot->chat = chatId;
+  slot->line = out.statusText;
+  slot->at = slot->tried = millis();
   alogf("e2: the status line for %s was not sent: kept, sent again when Telegram takes it", chatId.c_str());
 }
 void retryUnsentLine() {
-  if (s_unsentLine.empty() || millis() - s_unsentTry < kUnsentRetryMs) return;
-  s_unsentTry = millis();
-  if (telegram::sendPart(s_unsentChat, s_unsentLine)) {
-    alogf("e2: the kept status line for %s was sent after %u s", s_unsentChat.c_str(), (unsigned)((millis() - s_unsentAt) / 1000));
-  } else if (millis() - s_unsentAt < kUnsentKeepMs) {
-    return;
-  } else {
-    alogf("e2: the kept status line for %s could not be sent for %u min: dropped", s_unsentChat.c_str(),
-          (unsigned)(kUnsentKeepMs / 60000));
+  for (UnsentLine& u : s_unsent) {
+    if (u.line.empty() || millis() - u.tried < kUnsentRetryMs) continue;
+    u.tried = millis();
+    bool refused = false;
+    if (telegram::sendPartRefusal(u.chat, u.line, refused)) {
+      alogf("e2: the kept status line for %s was sent after %u s", u.chat.c_str(), (unsigned)((millis() - u.at) / 1000));
+      u = UnsentLine{};
+    } else if (refused) {
+      dropUnsent(u, "Telegram refused it");
+    } else if (millis() - u.at >= kUnsentKeepMs) {
+      dropUnsent(u, "not taken for 15 min");
+    }
   }
-  s_unsentLine.clear();
-  s_unsentChat = String();
 }
 
 // One turn of `b` for `msg` (its day-stream row already written) and what follows it: the figures,
@@ -3067,6 +3092,7 @@ nimbus::orch::OwnerMessage turnOwnerMessage() {
 }
 
 void handleMessage(const String& text, const String& fromName, const String& chatId) {
+  clearUnsent(chatId, "the owner wrote again");   // E2-M1 round 3: a kept memory line is stale now
   carryFlashOnce();   // E2-Z15 item 12: a message before the first pump pass
   primeGenerations();   // E2-Z27: the boot's conversation numbers, before the card can stall
   tellHeldLost();       // E2-Z40: the previous run's lost exchange is told before this message's answer

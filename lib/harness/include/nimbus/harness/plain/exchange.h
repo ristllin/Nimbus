@@ -112,6 +112,9 @@ inline constexpr uint32_t kMinRequestMs = 5000;
 // wait (kRetryWaitMs[0]); otherwise the exchange ends at once. The floor is the device's
 // ORCH_TURN_HARD_FLOOR (a turn is admitted on it; the device asserts the two are equal).
 inline constexpr uint32_t kLocalMemoryFloor = 12000;
+// Round 3 (finding C): the memory resend's own read window, so the worst case is bounded: the first request (at most
+// one read window), the 2 s wait, then at most this.
+inline constexpr uint32_t kMemoryResendMs = 30000;
 // How many rungs one exchange may climb for a body over its cap (the ladder has four).
 inline constexpr uint8_t kMaxCapClimbs = 5;   // and compaction first (lane RB-C3, ruling 105 item 3)
 

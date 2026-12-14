@@ -790,7 +790,7 @@ class ChatWire final : public WireCodec {
     try {
       st = renderBody(in, out);
     } catch (const std::bad_alloc&) {   // ruling 30: a refused allocation is a status
-      st = Status::fail(Err::TooLarge, "plain::chat.render.memory");
+      st = Status::fail(Err::TooLarge, kRenderNoMemory);
     }
 #else
     st = renderBody(in, out);
@@ -805,7 +805,7 @@ class ChatWire final : public WireCodec {
     try {
       return parseBody(in, out);
     } catch (const std::bad_alloc&) {   // ruling 30: nothing half-read
-      return Status::fail(Err::TooLarge, "plain::chat.parse.memory");
+      return Status::fail(Err::TooLarge, kParseNoMemory);
     }
 #else
     return parseBody(in, out);

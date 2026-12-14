@@ -136,12 +136,16 @@ class Exchange {
       if (!st.ok() && out_.requests == 0) {
         // E2-M1 round 2 (finding A): the request's own state was refused (the planner's PlanState, plain::plan.noMemory):
         // the device's memory, by the status code and the refusal count, never a provider's refusal.
-        out_.localMemory = st.err == Err::TooLarge && orch::workingAllocRefusals() != refused0;
+        out_.localMemory = st.err == Err::TooLarge && (st.where == kRenderNoMemory || orch::workingAllocRefusals() != refused0);
         return st;
       }
       if (!st.ok()) {   // a render that fails after a request: the answer in hand still goes
         verdict_ = Verdict{};
         verdict_.err = ExchangeErr::Other;
+        if (st.where == kRenderNoMemory) {   // E2-M1 round 3: the resend's render refused by the device's memory
+          verdict_.err = ExchangeErr::Transport;
+          localMemory_ = true;
+        }
         return finish();
       }
       if (!sendable) return finish();
@@ -296,7 +300,7 @@ class Exchange {
   }
 
   void send() {
-    http_.timeoutMs = minU(window_, remaining());
+    http_.timeoutMs = minU(readWindow(), remaining());
     // A routed request tells the router when the device gives up on it (x-cumulo-deadline-ms).
     if (routed_ && http_.timeoutMs > providers::kRoutedDeadlineSlackMs)
       http_.headers.emplace_back(providers::kRoutedDeadlineHeader,
@@ -311,6 +315,7 @@ class Exchange {
     recordRequest(in_, http_, out_.ref);   // the dossier keeps this request by reference (RB-E3)
     out_.ref.dropped = dropped_;
     const uint32_t sentAt = deps_.platform->nowMs();
+    parseNoMemory_ = false;
     const bool answered = deps_.transport->exec(http_, resp, err) && resp.status > 0;
     httpStatus_ = answered ? resp.status : 0;
     verdict_ = classify(httpStatus_, resp.body, routed_, capHost_);
@@ -334,8 +339,12 @@ class Exchange {
     localMemory_ = memoryFailed(answered, resp);
   }
 
+  // The read window of the next request: the route's, or the memory resend's shorter one (E2-M1 round 3).
+  uint32_t readWindow() const { return memoryRetried_ ? minU(window_, kMemoryResendMs) : window_; }
+
   // No answer, or an answer cut short and unreadable (round 2 finding F1: a 2xx whose body the device's memory cut).
   bool memoryFailed(bool answered, const HttpResponse& resp) const {
+    if (answered && verdict_.err == ExchangeErr::Malformed && parseNoMemory_) return true;
     return resp.localMemory && (!answered || verdict_.err == ExchangeErr::Malformed);
   }
 
@@ -370,8 +379,10 @@ class Exchange {
 
   void read(const HttpResponse& resp) {
     ParsedStep step;
-    if (!req_.wire->parse(resp, step).ok()) {
+    const Status ps = req_.wire->parse(resp, step);
+    if (!ps.ok()) {
       verdict_.err = ExchangeErr::Malformed;
+      parseNoMemory_ = ps.where == kParseNoMemory;   // E2-M1 round 3: the parse's own memory, by pointer
       return;
     }
     usage_ += step.usage;
@@ -557,6 +568,7 @@ class Exchange {
   bool noRoom_ = false;
   bool localMemory_ = false;     // the last request failed for the device's own memory (E2-M1)
   bool memoryRetried_ = false;   // its one resend was considered (E2-M1)
+  bool parseNoMemory_ = false;   // the last answer's parse was refused by the device's memory (E2-M1 round 3)
 };
 
 }  // namespace
