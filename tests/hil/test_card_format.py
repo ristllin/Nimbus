@@ -30,6 +30,7 @@ the station to rejoin (Wi-Fi up, an address that is not 0.0.0.0).
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 import time
@@ -157,14 +158,19 @@ class Target:
             timeout=20,
         )
         assert r.status_code == 200, f"upload -> {r.status_code} {r.text}"
-        payload = {
-            "kind": "vectors",
-            "dryRun": False,
-            "count": 1,
-            "entries": [{"id": "e2f1-marker", "content": "E2-F1 marker memory", "importance": 0.5}],
-        }
-        r = requests.post(f"http://{self.ip}/api/mem/import", json=payload, headers=self._hdr(), timeout=20)
-        assert r.status_code == 200, f"memory import -> {r.status_code} {r.text}"
+        # A vector row needs its embedding ("vec", base64 int8 of the store's width): a row without one is skipped
+        # (skippedNoVec), so the width is read from a dry run first and the real import must add the row.
+        entry = {"id": "e2f1-marker", "content": "E2-F1 marker memory", "importance": 0.5}
+        url = f"http://{self.ip}/api/mem/import"
+        dry = {"kind": "vectors", "dryRun": True, "count": 1, "entries": [entry]}
+        r = requests.post(url, json=dry, headers=self._hdr(), timeout=20)
+        dims = _ok_json(r, "memory import (dry run)").get("dims")
+        assert isinstance(dims, int) and dims > 0, f"memory import (dry run) names no width: {r.text}"
+        entry["vec"] = base64.b64encode(bytes([1]) * dims).decode()
+        payload = {"kind": "vectors", "dryRun": False, "count": 1, "entries": [entry]}
+        r = requests.post(url, json=payload, headers=self._hdr(), timeout=20)
+        body = _ok_json(r, "memory import")
+        assert body.get("added", 0) + body.get("replaced", 0) == 1, f"memory import stored no row: {body}"
         assert self.has_marker(), "the seeded marker file is not listed"
         assert self.has_memory(), "the seeded memory is not found"
 
