@@ -164,9 +164,9 @@ bool deliverToWebChat(WebChatBook& book, const std::string& text, bool routine) 
 
 // ---- route bodies -----------------------------------------------------------
 
-ChatRefusal chatRefusalState(bool turnTaskUp, bool turnTaskBegun, bool bootDegraded) {
+ChatRefusal chatRefusalState(bool turnTaskUp, bool turnTaskStartConcluded, bool bootDegraded) {
   if (turnTaskUp) return ChatRefusal::Busy;
-  return turnTaskBegun || bootDegraded ? ChatRefusal::NotRunning : ChatRefusal::Starting;
+  return turnTaskStartConcluded || bootDegraded ? ChatRefusal::NotRunning : ChatRefusal::Starting;
 }
 
 std::string chatRefusedJson(ChatRefusal why) {

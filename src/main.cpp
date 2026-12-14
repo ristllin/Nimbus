@@ -4117,8 +4117,9 @@ void setup() {
     g_webTurnDeadlineMs = millis() + kWebTurnMaxMs;
     return String(id.c_str());
   };
-  wc.chatRefusal = [] {   // ruling 202: the facts the device already keeps
-    return agent::chatRefusalState(agent::telegram::taskAlive(), agent::telegram::begun(), g_orchBootDegraded);
+  wc.chatRefusal = [] {   // ruling 202: the task is up; its start has concluded this boot; the boot is degraded
+    return agent::chatRefusalState(agent::telegram::taskAlive(), agent::telegram::startConcluded(),
+                                   g_orchBootDegraded);
   };
   wc.chatTurn = [](const std::string& turn) {
     std::lock_guard<std::mutex> lk(g_webChatMx);

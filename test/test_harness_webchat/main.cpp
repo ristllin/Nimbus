@@ -552,12 +552,13 @@ static void test_a_refused_post_says_why_in_each_of_the_three_states() {
     JsonDocument d = parse(agent::chatRefusedJson(r));
     TEST_ASSERT_TRUE(d["error"].is<const char*>());
   }
-  // The five cases (task up, begun, boot degraded):
+  // The cases (task up, its start concluded this boot, boot degraded):
   TEST_ASSERT_TRUE(agent::chatRefusalState(false, false, false) == R::Starting);     // before begin()
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, false, false) == R::Starting);     // begin() entered, not concluded
   TEST_ASSERT_TRUE(agent::chatRefusalState(true, true, false) == R::Busy);           // the task is up
   TEST_ASSERT_TRUE(agent::chatRefusalState(false, false, true) == R::NotRunning);    // a degraded boot
-  TEST_ASSERT_TRUE(agent::chatRefusalState(false, true, false) == R::NotRunning);    // begun, the task ended
-  TEST_ASSERT_TRUE(agent::chatRefusalState(false, true, false) == R::NotRunning);    // begun, task never created
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, true, false) == R::NotRunning);    // concluded, the task ended
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, true, false) == R::NotRunning);    // concluded, never created
   // The route asks the device's state through its hook, and holds no literal of its own; main.cpp feeds the hook
   // the three facts it already keeps.
   std::ifstream f("src/net/webui.cpp");
@@ -566,8 +567,16 @@ static void test_a_refused_post_says_why_in_each_of_the_three_states() {
   TEST_ASSERT_TRUE(web.find("finishing a reply; send that again") == std::string::npos);
   std::ifstream m("src/main.cpp");
   const std::string mainSrc((std::istreambuf_iterator<char>(m)), std::istreambuf_iterator<char>());
-  TEST_ASSERT_TRUE(mainSrc.find("agent::chatRefusalState(agent::telegram::taskAlive(), agent::telegram::begun(), "
-                                "g_orchBootDegraded)") != std::string::npos);
+  TEST_ASSERT_TRUE(mainSrc.find("agent::chatRefusalState(agent::telegram::taskAlive(), "
+                                "agent::telegram::startConcluded(),") != std::string::npos);
+  // The flag means "the start has concluded": set after the task creation returned, on both outcomes, never at
+  // begin()'s entry (a normal boot would read "not running" in between).
+  std::ifstream t("src/agent/telegram.cpp");
+  const std::string tg((std::istreambuf_iterator<char>(t)), std::istreambuf_iterator<char>());
+  const size_t create = tg.find("xTaskCreatePinnedToCore(pollTask");
+  const size_t first = tg.find("g_startConcluded = true;");
+  TEST_ASSERT_TRUE(create != std::string::npos && first != std::string::npos && first > create);
+  TEST_ASSERT_TRUE(tg.find("g_startConcluded = true;", first + 1) != std::string::npos);   // the other outcome
 }
 
 // Class guard over every turn state: exactly one of pending / done / gone, and a

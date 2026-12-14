@@ -161,11 +161,11 @@ class WebLegacySlot {
 // POST /api/chat accepted the message: {"ok":true,"turn":"<id>"}.
 std::string chatPostJson(const std::string& turn);
 // POST /api/chat could not queue the message (503). Why, from what the device already knows (ruling 202): the
-// turn task is up, so a full queue means a reply is being finished (Busy, the old line); the task is not up and the
-// boot has neither begun it nor been declared degraded, so it is still starting (Starting); otherwise it will not
-// come back without a restart: a degraded boot, a task that failed to start or was ended (NotRunning).
+// turn task is up, so a full queue means a reply is being finished (Busy, the old line); the task is not up, its
+// start has not concluded this boot and the boot is not degraded, so it is still starting (Starting); otherwise it
+// will not come back without a restart: a degraded boot, a task that failed to start or was ended (NotRunning).
 enum class ChatRefusal : uint8_t { Busy, Starting, NotRunning };
-ChatRefusal chatRefusalState(bool turnTaskUp, bool turnTaskBegun, bool bootDegraded);
+ChatRefusal chatRefusalState(bool turnTaskUp, bool turnTaskStartConcluded, bool bootDegraded);
 std::string chatRefusedJson(ChatRefusal why);
 
 struct ChatGetRequest {
