@@ -240,22 +240,11 @@ inline constexpr char kConnRefused[] = " none known, Mistral refused the key.";
 inline constexpr char kConnChanged[] = " none known, the key changed since the last search.";
 inline constexpr char kConnCards[] = " Connectors set up by hand, reached with agent_start (connector, provider):";
 inline constexpr char kConnMore[] = " more not shown";
-// Lane E2-C9 (rulings 189 item 4, 192 and 194; PC-0591): the way to more services, at the end of the owner's
-// connector text, linked to the list before it (the list is not all), with no service name. Without a key Mistral
-// accepted (no key, or one it refused): kConnBeyond + kConnAnyAfter + kConnViaKey after the list of connectors to set
-// up, or kConnAnyFirst + kConnViaKey when there is no list (" Beyond these, any service ..." / " Any service ...").
-inline constexpr char kConnBeyond[] = " Beyond these";
-inline constexpr char kConnAnyAfter[] = ", any";
-inline constexpr char kConnAnyFirst[] = " Any";
-inline constexpr char kConnViaKey[] =
-    " service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts is "
-    "saved under Assistant > Models.";
-// With a key (not looked for yet, looking now, the key changed, a search finished): kConnBeyond + kConnAndFound (after
-// the list) or kConnBeyondFound (no list), then kConnLater (" Beyond these and the found ones, a service ...").
-inline constexpr char kConnAndFound[] = " and the found ones";
-inline constexpr char kConnBeyondFound[] = " Beyond the found ones";
-inline constexpr char kConnLater[] =
-    ", a service connected in Mistral Studio (Connectors) is found here by Refresh (Assistant > Connectors).";
+// Lane E2-C9 (ruling 198 B, PC-0591): the one state with no line before, the owner's own turn with no Mistral key
+// saved (FoundState::NoKey: the device's mistKey, the daemon's MISTRAL_API_KEY, both empty). A state, no service named.
+inline constexpr char kConnNoKey[] =
+    " Connectors from a Mistral key (the services connected in Mistral Studio): none, no Mistral API key is saved "
+    "(Assistant > Models).";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.

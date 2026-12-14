@@ -1313,34 +1313,6 @@ static void test_c8_the_consent_line_says_the_read_was_not_made() {
   TEST_ASSERT_TRUE(f.asked.empty());
 }
 
-// Lane E2-C9 (ruling 189 item 4): the way to more services, by state, with no service name.
-static void test_c9_the_way_to_more_services_in_every_state() {
-  const std::string noKey =
-      " Beyond these, any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that "
-      "Mistral accepts is saved under Assistant > Models.";
-  const std::string noKeyAlone =
-      " Any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts "
-      "is saved under Assistant > Models.";
-  const std::string tail = ", a service connected in Mistral Studio (Connectors) is found here by Refresh (Assistant > "
-                           "Connectors).";
-  for (plain::FoundState s : {plain::FoundState::NoKey, plain::FoundState::KeyRefused}) {
-    TEST_ASSERT_EQUAL_STRING(noKey.c_str(), plain::connectorWay(s, true).c_str());
-    TEST_ASSERT_EQUAL_STRING(noKeyAlone.c_str(), plain::connectorWay(s, false).c_str());
-  }
-  for (plain::FoundState s : {plain::FoundState::NotRun, plain::FoundState::Running, plain::FoundState::KeyChanged,
-                              plain::FoundState::Finished}) {
-    TEST_ASSERT_EQUAL_STRING((" Beyond these and the found ones" + tail).c_str(), plain::connectorWay(s, true).c_str());
-    TEST_ASSERT_EQUAL_STRING((" Beyond the found ones" + tail).c_str(), plain::connectorWay(s, false).c_str());
-  }
-  for (bool listed : {false, true})
-    for (plain::FoundState s : {plain::FoundState::NoKey, plain::FoundState::Finished}) {
-      const std::string t = plain::connectorWay(s, listed);
-      for (const char* svc : {"Gmail", "Google", "Notion", "GitHub", "Slack", "Linear", "alendar", "mail "})
-        TEST_ASSERT_FALSE_MESSAGE(has(t, svc), svc);
-      TEST_ASSERT_FALSE(has(t, "can be read"));   // the switch's matter, never this sentence's
-    }
-}
-
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_line_states_say_only_what_is_known);
@@ -1374,6 +1346,5 @@ int main(int, char**) {
   RUN_TEST(test_z79_the_heads_call_sets_the_end_with_the_state);
   RUN_TEST(test_z79_a_refused_key_clears_the_accepted_flag);
   RUN_TEST(test_c8_the_consent_line_says_the_read_was_not_made);
-  RUN_TEST(test_c9_the_way_to_more_services_in_every_state);
   return UNITY_END();
 }

@@ -208,15 +208,6 @@ std::string connectorLine(const ConnectorFacts& f, bool toolsOffered, bool cards
   return out;
 }
 
-std::string connectorWay(FoundState state, bool listed) {
-  const bool keyless = state == FoundState::NoKey || state == FoundState::KeyRefused;
-  std::string out = listed ? td::kConnBeyond : (keyless ? "" : td::kConnBeyondFound);
-  if (listed) out += keyless ? td::kConnAnyAfter : td::kConnAndFound;
-  else if (keyless) out += td::kConnAnyFirst;
-  out += keyless ? td::kConnViaKey : td::kConnLater;
-  return out;
-}
-
 std::string turnHeadProvider(const TurnCtx& turn) { return providerOfHost(turn); }
 
 bool connectorAnswerShown(const std::string& provider, const TurnCtx& turn,
