@@ -2274,6 +2274,69 @@ long overheadOf(const Rig& rig, const txb::Convo& c, Out& out) {
   return (long)in.bodyBytes - (long)in.itemBytes - (long)in.systemBytes - (long)in.toolsBytes;
 }
 
+// E2-P1 and E2-P2 (rulings 195 and 197): the photo lines measured against the battery's allowances.
+void test_the_photo_lines_are_inside_the_battery_allowances() {
+  Rig rig;
+  Out out;
+  // E2-P1 (ruling 195): two photos, one attached, an earlier answered request that held both: the line at the message
+  // with its whole ending, "[photos of this message attached here: 1 of 2; you saw all 2 in requests you answered]".
+  txb::Convo pair2;
+  pair2.openTurn();
+  pair2.items.back().photos = {"pab12cd34", "pab12cd35"};
+  pair2.owner("two labels", {"pab12cd34", "pab12cd35"});
+  pair2.say("seen");
+  pair2.close();
+  pair2.items.back().end.events = {"sent", "sent:pab12cd34", "sent:pab12cd35"};
+  pair2.openTurn();
+  pair2.items.back().photos = {"pab12cd34"};
+  pair2.owner("and again");
+  TXB_OK(rig.render(pair2, out));
+  const bool pairLine =
+      out.body.find("[photos of this message attached here: 1 of 2; you saw all 2 in requests you answered]") != std::string::npos;
+  txb::OverheadInput pairIn;
+  txb::renderedText(pair2, coverOf(pair2, 0, 0), pairIn);
+  pairIn.bodyBytes = out.body.size();
+  pairIn.systemBytes = txb::systemJsonBytes(out.view);
+  pairIn.toolsBytes = txb::toolsJsonBytes(out.view);
+  long pairOver = 0;
+  std::string pairWhy;
+  const bool pairWithin = txb::overheadWithin(pairIn, pairOver, pairWhy);
+  TEST_ASSERT_TRUE_MESSAGE(pairLine, "the two-photo line at the message, whole");
+  TEST_ASSERT_TRUE_MESSAGE(pairWithin, pairWhy.c_str());
+  // E2-P2 (ruling 197 item 4): the tail, measured: three photos, one in view, the open turn views the third; the
+  // request carries "; photos of its message in this request: 1 at the message, 3 by view; 2 of 3" and stays inside
+  // the battery's bound with the tail's own allowance.
+  txb::Convo tail3;
+  tail3.openTurn();
+  tail3.items.back().photos = {"pab12cd34", "pab12cd35", "pab12cd36"};
+  tail3.owner("three labels", {"pab12cd34", "pab12cd35", "pab12cd36"});
+  tail3.say("seen");
+  tail3.close();
+  tail3.items.back().end.events = {"sent", "sent:pab12cd34", "sent:pab12cd35", "sent:pab12cd36"};
+  tail3.openTurn();
+  tail3.items.back().photos = {"pab12cd34"};
+  tail3.owner("the third again");
+  const std::string vid = tail3.call("view", R"({"id":"pab12cd36"})");
+  tail3.receipt(vid, "view", "photo pab12cd36 Tue 17 Nov 2026 13:02: shown here");
+  Opts tailOpts;
+  tailOpts.viewCap = plain::ViewCapacity{1, 600000, 4, 600000};
+  for (const char* ref : {"pab12cd35", "pab12cd36"})
+    if (!rig.photos.count(ref)) rig.addPhoto(ref);
+  TXB_OK(rig.render(tail3, out, tailOpts));
+  const bool tailSeen = out.body.find("; photos of its message in this request: 1 at the message, 3 by view; 2 of 3") != std::string::npos;
+  txb::OverheadInput tailIn;
+  txb::renderedText(tail3, coverOf(tail3, 0, 0), tailIn);
+  tailIn.bodyBytes = out.body.size();
+  tailIn.systemBytes = txb::systemJsonBytes(out.view);
+  tailIn.toolsBytes = txb::toolsJsonBytes(out.view);
+  long tailOver = 0;
+  std::string tailWhy;
+  const bool tailWithin = txb::overheadWithin(tailIn, tailOver, tailWhy);
+  TEST_ASSERT_TRUE_MESSAGE(tailSeen, out.body.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(tailIn.viewTails == 1, "the view result counted for its tail");
+  TEST_ASSERT_TRUE_MESSAGE(tailWithin, tailWhy.c_str());
+}
+
 void test_the_measured_framing_per_block_is_inside_the_battery_allowances() {
   Rig rig;
   txb::Convo base;
@@ -2320,29 +2383,6 @@ void test_the_measured_framing_per_block_is_inside_the_battery_allowances() {
   txb::Convo stub = base;
   stub.items[1].parts.push_back(tx::Part{tx::PartKind::Image, "pab12cd34", "image/jpeg", 1000});
   const long photoStub = overheadOf(rig, stub, out) - envelopeAndOwner;
-  // E2-P1 (ruling 195): two photos, one attached, an earlier answered request that held both: the line at the message
-  // with its whole ending, "[photos of this message attached here: 1 of 2; you saw all 2 in requests you answered]".
-  txb::Convo pair2;
-  pair2.openTurn();
-  pair2.items.back().photos = {"pab12cd34", "pab12cd35"};
-  pair2.owner("two labels", {"pab12cd34", "pab12cd35"});
-  pair2.say("seen");
-  pair2.close();
-  pair2.items.back().end.events = {"sent", "sent:pab12cd34", "sent:pab12cd35"};
-  pair2.openTurn();
-  pair2.items.back().photos = {"pab12cd34"};
-  pair2.owner("and again");
-  TXB_OK(rig.render(pair2, out));
-  const bool pairLine =
-      out.body.find("[photos of this message attached here: 1 of 2; you saw all 2 in requests you answered]") != std::string::npos;
-  txb::OverheadInput pairIn;
-  txb::renderedText(pair2, coverOf(pair2, 0, 0), pairIn);
-  pairIn.bodyBytes = out.body.size();
-  pairIn.systemBytes = txb::systemJsonBytes(out.view);
-  pairIn.toolsBytes = txb::toolsJsonBytes(out.view);
-  long pairOver = 0;
-  std::string pairWhy;
-  const bool pairWithin = txb::overheadWithin(pairIn, pairOver, pairWhy);
   txb::Convo noted = called;
   noted.note("[device] n");
   const long noteJoined = overheadOf(rig, noted, out) - overheadOf(rig, called, out);
@@ -2367,40 +2407,6 @@ void test_the_measured_framing_per_block_is_inside_the_battery_allowances() {
   TEST_ASSERT_TRUE_MESSAGE(owner + fileImage <= (long)(txb::kOverheadPerOwnerMessage + dayStamp + txb::kOverheadPerPhotoLabel +
                                                          txb::kOverheadPerPhotoMessage),
                            line);
-  TEST_ASSERT_TRUE_MESSAGE(pairLine, "the two-photo line at the message, whole");
-  TEST_ASSERT_TRUE_MESSAGE(pairWithin, pairWhy.c_str());
-  // E2-P2 (ruling 197 item 4): the tail, measured: three photos, one in view, the open turn views the third; the
-  // request carries "; photos of its message in this request: 1 at the message, 3 by view; 2 of 3" and stays inside
-  // the battery's bound with the tail's own allowance.
-  txb::Convo tail3;
-  tail3.openTurn();
-  tail3.items.back().photos = {"pab12cd34", "pab12cd35", "pab12cd36"};
-  tail3.owner("three labels", {"pab12cd34", "pab12cd35", "pab12cd36"});
-  tail3.say("seen");
-  tail3.close();
-  tail3.items.back().end.events = {"sent", "sent:pab12cd34", "sent:pab12cd35", "sent:pab12cd36"};
-  tail3.openTurn();
-  tail3.items.back().photos = {"pab12cd34"};
-  tail3.owner("the third again");
-  const std::string vid = tail3.call("view", R"({"id":"pab12cd36"})");
-  tail3.receipt(vid, "view", "photo pab12cd36 Tue 17 Nov 2026 13:02: shown here");
-  Opts tailOpts;
-  tailOpts.viewCap = plain::ViewCapacity{1, 600000, 4, 600000};
-  for (const char* ref : {"pab12cd35", "pab12cd36"})
-    if (!rig.photos.count(ref)) rig.addPhoto(ref);
-  TXB_OK(rig.render(tail3, out, tailOpts));
-  const bool tailSeen = out.body.find("; photos of its message in this request: 1 at the message, 3 by view; 2 of 3") != std::string::npos;
-  txb::OverheadInput tailIn;
-  txb::renderedText(tail3, coverOf(tail3, 0, 0), tailIn);
-  tailIn.bodyBytes = out.body.size();
-  tailIn.systemBytes = txb::systemJsonBytes(out.view);
-  tailIn.toolsBytes = txb::toolsJsonBytes(out.view);
-  long tailOver = 0;
-  std::string tailWhy;
-  const bool tailWithin = txb::overheadWithin(tailIn, tailOver, tailWhy);
-  TEST_ASSERT_TRUE_MESSAGE(tailSeen, out.body.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(tailIn.viewTails == 1, "the view result counted for its tail");
-  TEST_ASSERT_TRUE_MESSAGE(tailWithin, tailWhy.c_str());
   // Over random transcripts the bound of test_tx_overhead holds.
   for (unsigned seed = 1; seed <= 200; ++seed) {
     Rig r;
@@ -2580,6 +2586,7 @@ int main(int, char**) {
   RUN_TEST(test_stored_states_the_api_refuses_are_rendered_into_ones_it_takes);
   RUN_TEST(test_a_ladder_rung_between_rounds_of_a_turn_with_signed_thinking_is_accepted_by_the_provider);
   RUN_TEST(test_the_measured_framing_per_block_is_inside_the_battery_allowances);
+  RUN_TEST(test_the_photo_lines_are_inside_the_battery_allowances);
   RUN_TEST(test_the_owners_tool_servers_ride_the_owners_request_and_no_one_elses);
   RUN_TEST(test_a_tool_server_result_in_the_answer_marks_the_step_outside);
   parse_tests::run();
