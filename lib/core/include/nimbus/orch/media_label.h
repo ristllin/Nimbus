@@ -79,16 +79,19 @@ std::string mediaTag(const MediaLabel& l);
 
 // E2-P2 (ruling 197 item 1): mediaTag read back. The bracket at `at` of `text`, exactly as mediaTag writes it: the
 // kind word, k/n (both, numbers only, 1 <= k <= n <= kMediaTagMaxN), the ref, the sent time; anything else is not a
-// tag (false). The device writes a media item's tag first on a line of the turn's text (a lone item at the text's
-// start, an item of a batch right after its "Message k of n ...:" line), so mediaTagFor reads only a bracket at the
-// start of a line; a tag a person types there can at most give a wrong number, inside those bounds.
+// tag (false). The device writes a media item's tag first in a message's body: at the turn text's start, or right
+// after the batch's "Message k of n ...:" line (msg_batch.h batchBodyStart, beside its writer), so mediaTagFor and
+// hasMediaTags read only there (ruling 199 item 1); a tag typed at a body's start is caught by mediaTagsInOrder.
 constexpr int kMediaTagMaxN = 64;
 bool readMediaTag(const std::string& text, size_t at, MediaLabel& out);
-// The tag of the `nth` (0-based) item whose ref is `ref` (16 hex), at the start of a line: its k and n (0 and 0
+// The tag of the `nth` (0-based) item whose ref is `ref` (16 hex), where the device writes one: its k and n (0 and 0
 // when the tag carries none: a message of one item). False when there is no such tag.
 bool mediaTagFor(const std::string& text, const std::string& ref, size_t nth, int& k, int& n);
-// Whether `text` holds any tag at the start of a line.
+// Whether `text` holds any tag where the device writes one.
 bool hasMediaTags(const std::string& text);
+// E2-P2 (ruling 199 item 1): the device's tags in `text` read as one batch: all with the same n and k rising, or one
+// tag without k/n. False when a typed tag at a body's start breaks that (the message's numbers are not trusted).
+bool mediaTagsInOrder(const std::string& text);
 
 // The whole segment: the bracket plus its class suffix. A description longer than
 // kMediaTextMax is cut on a UTF-8 boundary and ends with kMediaCutMark.

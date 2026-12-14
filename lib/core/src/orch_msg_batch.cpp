@@ -166,6 +166,28 @@ void MessageBatcher::renderBody(PsString& out, const Msg& m) {
   out += m.text;
 }
 
+namespace {
+// Past the digits at `i` (before `end`); false when there are none.
+bool skipDigits(const std::string& s, size_t& i, size_t end) {
+  const size_t from = i;
+  while (i < end && s[i] >= '0' && s[i] <= '9') ++i;
+  return i > from;
+}
+}  // namespace
+
+bool batchBodyStart(const std::string& text, size_t at) {
+  if (at == 0) return true;
+  if (at < 2 || at > text.size() || text[at - 1] != '\n' || text[at - 2] != ':') return false;
+  const size_t from = text.rfind('\n', at - 2);
+  const size_t line = from == std::string::npos ? 0 : from + 1;
+  // The header line as render writes it: "Message " digits " of " digits, then " from ..." or nothing, then ':'.
+  size_t i = line + 8;
+  if (text.compare(line, 8, "Message ") != 0 || !skipDigits(text, i, at) || text.compare(i, 4, " of ") != 0) return false;
+  i += 4;
+  if (!skipDigits(text, i, at)) return false;
+  return i == at - 2 || text.compare(i, 6, " from ") == 0;
+}
+
 PsString MessageBatcher::render(size_t i) const {
   const Bucket& b = buckets_[i];
   const size_t nmsg = b.msgs.size();

@@ -2781,7 +2781,13 @@ void runDisowner(bool wide) {
   Device dev(true);
   bindAlbum(dev, true);
   plain::ChatMessage album = albumMessage();
-  album.text = "[image 1/10 ref=" + albumRef(0).substr(1) + "] (attached: the photo itself is in this message)\n\nThey wrote: ten jars";
+  // E2-P2 (ruling 198 A1): the album's text as the device (and since then the hosted daemon) writes it, one tag a
+  // photo; the one-tag text of the hosted daemon before is a tagged message whose photos lack tags: nothing said.
+  album.text.clear();
+  for (int k = 1; k <= 10; ++k)
+    album.text += "Message " + std::to_string(k) + " of 10 from Owner:\n[image " + std::to_string(k) + "/10 ref=" +
+                  albumRef(k - 1).substr(1) + "] (attached: the photo itself is in this message)" +
+                  (k == 1 ? "\n\nThey wrote: ten jars" : "") + (k < 10 ? "\n\n" : "");
   dev.model.push(sp::say("Ten jars, 5,400 g."));
   plain::TurnOutcome o;
   TEST_ASSERT_TRUE(dev.binding->turn(album, o).ok());
@@ -3060,7 +3066,11 @@ static void test_e2p2_the_line_numbers_as_the_tags_do() {
     TEST_ASSERT_TRUE(dev.say("and now?").ok());
     const std::string& r = dev.model.requests().back().body;
     TEST_ASSERT_EQUAL_STRING("", photosOfMessage(r).c_str());
-    TEST_ASSERT_TRUE_MESSAGE(has(photoLineOf(r, albumRef(1)), " 2 of 3 "), photoLineOf(r, albumRef(1)).c_str());
+    // Ruling 199 item 2: nothing is said for the message, its photos' own lines included (no "k of n").
+    TEST_ASSERT_EQUAL_STRING(("[photo " + albumRef(1) + " Tue 17 Nov 2026 13:02: seen in its turn by you; not attached now; view id=" +
+                              albumRef(1) + " shows it again")
+                                 .c_str(),
+                             photoLineOf(r, albumRef(1)).c_str());
     g_albumBytes = keepBytes;
   }
 }

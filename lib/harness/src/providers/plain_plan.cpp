@@ -515,19 +515,31 @@ struct Builder {
       if (f.msg == msg && f.part == part) return &f;
     return nullptr;
   }
-  // The one message a viewed ref belongs to (nullptr when it sits in more than one: no tail can say which).
+  // The fact a viewed ref reads: its one message's; when it sits in several, the first while every one of them gives
+  // it the same place and count (the same photo sent alone twice keeps "1 of 1", ruling 199 item 3), else nullptr.
   const PhotoFact* viewFact(const std::string& ref) const {
     const PhotoFact* one = nullptr;
     for (const PhotoFact& f : facts)
       if (f.ref == ref) {
-        if (one && one->msg != f.msg) return nullptr;
+        if (one && one->msg != f.msg && (one->k != f.k || one->n != f.n || one->quiet != f.quiet)) return nullptr;
         one = one ? one : &f;
       }
     return one;
   }
+  // Whether `ref` sits in more than one message (a view of it gets no tail: no one message can be named).
+  bool shared(const std::string& ref) const {
+    const PhotoFact* one = nullptr;
+    for (const PhotoFact& f : facts)
+      if (f.ref == ref) {
+        if (one && one->msg != f.msg) return true;
+        one = &f;
+      }
+    return false;
+  }
   std::vector<int16_t> photoFactOf;   // E2-P2: per out.photos entry, its fact's index (-1: none or ambiguous)
+  // E2-P2 (ruling 199 item 2): a quiet message's photos carry no "k of n" either (nothing is said for it).
   std::string kOfN(const PhotoFact* f) const {
-    return f ? std::to_string(f->k) + texts::tool_results::kOf + std::to_string(f->n) : std::string();
+    return f && !f->quiet ? std::to_string(f->k) + texts::tool_results::kOf + std::to_string(f->n) : std::string();
   }
   std::string kOfN(const std::string& ref) const { return kOfN(fact(ref)); }
   // Turns whose e item says what its open's photos did ("sent", or "sent-open" from the boot: E2-Z45 item 6); of
@@ -798,13 +810,20 @@ const Builder::PhotoFact* pieceFact(const Builder& b, const Piece& p) {
   return fi < 0 ? nullptr : &b.facts[(size_t)fi];
 }
 // Message `msg`'s photos by place: 'a' rides at the message, 'v' by a view, ' ' not in this request.
+// E2-P2 (ruling 199 item 4): a view of a shared photo (no one message) is in the request at the place its ref holds
+// in message `msg` too.
+void markSharedView(const Builder& b, uint32_t msg, const std::string& ref, std::string& mark) {
+  for (const Builder::PhotoFact& g : b.facts)
+    if (g.msg == msg && g.ref == ref && g.k && g.k <= mark.size() && mark[g.k - 1] == ' ') mark[g.k - 1] = 'v';
+}
 std::string placesOf(const Builder& b, uint32_t msg) {
   std::string mark;
+  for (const Builder::PhotoFact& f : b.facts)
+    if (f.msg == msg && mark.empty()) mark.assign(f.n, ' ');
   for (const Piece& p : b.out.pieces) {
     const Builder::PhotoFact* f = pieceFact(b, p);
-    if (!f || f->msg != msg || !f->k) continue;
-    if (mark.empty()) mark.assign(f->n, ' ');
-    if (f->k <= mark.size()) mark[f->k - 1] = p.kind == PieceKind::Photo ? 'a' : 'v';
+    if (f && f->msg == msg && f->k && f->k <= mark.size()) mark[f->k - 1] = p.kind == PieceKind::Photo ? 'a' : 'v';
+    if (!f && (p.flags & kViewed)) markSharedView(b, msg, b.refs[p.photo], mark);
   }
   return mark;
 }
@@ -954,7 +973,7 @@ bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
   }
   ++b.viewsAttached;
   b.viewBytesAttached += px.fileId.empty() ? px.len : 0;
-  p.photo = b.photo(px, ref, b.viewFact(ref));   // E2-P2: none when the ref sits in more than one message
+  p.photo = b.photo(px, ref, b.shared(ref) ? nullptr : b.viewFact(ref));   // E2-P2: none for a shared ref
   p.flags |= kViewed;
   return true;
 }
@@ -983,9 +1002,11 @@ void messageFacts(Builder& b, const tx::Item& it, uint32_t i) {
       b.facts.push_back(Builder::PhotoFact{p.ref, p.mime, (uint16_t)(total + 1), 0, p.bytes, it.turn, i, total});
       ++total;
     }
-  const bool tagged = total && nimbus::orch::hasMediaTags(it.x);
+  const bool cut = nimbus::orch::tx::longTextCut(it.x);   // ruling 199 item 2: tags past the intake's cut are gone
+  const bool tagged = total && (cut || nimbus::orch::hasMediaTags(it.x));
   int most = 0;
-  const bool trusted = tagged && tagFacts(b, it.x, from, most) && !(most < 2 && total > 1);
+  const bool trusted = tagged && !cut && nimbus::orch::mediaTagsInOrder(it.x) && tagFacts(b, it.x, from, most) &&
+                       !(most < 2 && total > 1);
   const uint16_t n = trusted ? (uint16_t)most : total;
   for (size_t j = from; j < b.facts.size(); ++j) {
     Builder::PhotoFact& f = b.facts[j];

@@ -402,6 +402,16 @@ Status photoAbsentLine(const std::string& ref8, const std::string& when, const s
   return Status::success();
 }
 
+bool longTextCut(const std::string& text) {
+  for (size_t at = text.find(kTextContinues); at != std::string::npos; at = text.find(kTextContinues, at + 1)) {
+    size_t i = at + sizeof(kTextContinues) - 1;
+    const size_t d = i;
+    while (i < text.size() && text[i] >= '0' && text[i] <= '9') ++i;
+    if (i > d && text.compare(i, 6, "B more") == 0) return true;
+  }
+  return false;
+}
+
 Status longTextHead(const std::string& text, size_t cap, const std::string& where, std::string& out) {
   if (!cap) {
     out.clear();

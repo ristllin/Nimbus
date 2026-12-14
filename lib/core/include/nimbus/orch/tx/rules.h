@@ -176,6 +176,9 @@ bool looksLikeStub(const std::string& text);
 // bound tool reads it): '[text continues: <rest>B more]'.
 Status longTextHead(const std::string& text, size_t cap, const std::string& where, std::string& out);
 Status longTextHead(const std::string& text, size_t cap, const std::string& where, std::string& out, bool kept);
+// E2-P2 (ruling 199 item 2): whether `text` was cut by longTextHead (it holds the '[text continues: <n>B more'
+// line), so whatever stood past the cut (a turn's later media tags) is not in it.
+bool longTextCut(const std::string& text);
 // The pointers longTextHead names (viewPointer: "" when view is not bound, E2-FIX5).
 inline std::string viewPointer(uint64_t q, const BoundTools& b) { return b.view ? "view id=r" + std::to_string(q) : ""; }
 inline std::string pathPointer(const std::string& path) { return "read_file path=" + path; }

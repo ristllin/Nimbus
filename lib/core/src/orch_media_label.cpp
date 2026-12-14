@@ -1,6 +1,9 @@
 #include "nimbus/orch/media_label.h"
 
 #include "nimbus/mem_cap.h"
+#include "nimbus/orch/msg_batch.h"   // batchBodyStart: where the writer puts a tag (E2-P2)
+
+#include <vector>
 
 // The one inbound media label (see media_label.h). Pure string building; no I/O.
 namespace nimbus {
@@ -97,23 +100,36 @@ bool readMediaTag(const std::string& text, size_t at, MediaLabel& out) {
   return readCount(text, i, out) && readRefSent(text, i, out) && takeLit(text, i, "]");
 }
 
-bool mediaTagFor(const std::string& text, const std::string& ref, size_t nth, int& k, int& n) {
+namespace {
+// The tags the device wrote in `text`, in order: a bracket that is a tag at a body's start (batchBodyStart).
+std::vector<MediaLabel> deviceTags(const std::string& text) {
+  std::vector<MediaLabel> out;
   MediaLabel l;
-  for (size_t at = 0; at < text.size(); at = text.find('\n', at), at = at == std::string::npos ? at : at + 1) {
-    if (text[at] == '[' && readMediaTag(text, at, l) && l.ref == ref && nth-- == 0) {
+  for (size_t at = 0; at < text.size(); at = text.find('\n', at), at = at == std::string::npos ? at : at + 1)
+    if (text[at] == '[' && batchBodyStart(text, at) && readMediaTag(text, at, l)) out.push_back(l);
+  return out;
+}
+}  // namespace
+
+bool mediaTagFor(const std::string& text, const std::string& ref, size_t nth, int& k, int& n) {
+  for (const MediaLabel& l : deviceTags(text))
+    if (l.ref == ref && nth-- == 0) {
       k = l.k;
       n = l.n;
       return true;
     }
-  }
   return false;
 }
 
-bool hasMediaTags(const std::string& text) {
-  MediaLabel l;
-  for (size_t at = 0; at < text.size(); at = text.find('\n', at), at = at == std::string::npos ? at : at + 1)
-    if (text[at] == '[' && readMediaTag(text, at, l)) return true;
-  return false;
+bool hasMediaTags(const std::string& text) { return !deviceTags(text).empty(); }
+
+bool mediaTagsInOrder(const std::string& text) {
+  const std::vector<MediaLabel> tags = deviceTags(text);
+  for (size_t i = 0; i < tags.size(); ++i) {
+    if (!tags[i].n) return tags.size() == 1;   // a tag without k/n: a message of one item
+    if (i && (tags[i].n != tags[0].n || tags[i].k <= tags[i - 1].k)) return false;
+  }
+  return true;
 }
 
 const char kAttachedSuffix[] = " (attached: the photo itself is in this message)";

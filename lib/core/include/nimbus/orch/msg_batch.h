@@ -82,6 +82,12 @@ enum class SegKind : uint8_t {
   Voice,   // a voice note: its text is the transcript (setVoiceText); one per bucket
 };
 
+// E2-P2 (ruling 199 item 1): where render() starts a message's body: offset 0 of the turn's text (one message), or
+// right after a "Message <k> of <n>[ from <name>]:" line it writes for each of several. A media item's tag is the
+// first thing of its body, so these are the only places the device writes one; a tag anywhere else (a caption's later
+// line, a word typed inside a text) is the sender's.
+bool batchBodyStart(const std::string& text, size_t at);
+
 class MessageBatcher {
  public:
   // Add one text message to chatId's newest bucket, in arrival order (a command, or
