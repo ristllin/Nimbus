@@ -5261,22 +5261,12 @@ $('foldRun').onclick=()=>{
 // ---- Files (E1 artifact store): browse /mem/files, download, delete, upload ----
 function _fbytes(n){n=n||0;return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';}
 function _fesc(s){return (s||'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));}
-// Which files the explorer offers a preview for. Kept in step with the server's
-// inlineViewable() allowlist, which is the ACTUAL gate - a file uploaded by
-// anyone the device talks to must never render as HTML or SVG on this origin,
-// where the page's access token lives. This function only decides whether to
-// show the link.
 function _fviewable(name){
   const n=(name||'').toLowerCase();
   if(/\.(png|jpe?g|gif|webp)$/.test(n))return 'img';
   if(/\.(txt|md|log|csv)$/.test(n))return 'txt';
   return '';
 }
-// Header-only download (CUM-45): the token rides the X-Nimbus-Token header via
-// the fetch shim, never a ?t= query param, so nothing token-bearing lands in
-// browser/download history or server logs. Fetches the file as a Blob and hands
-// it to the browser through an object URL, then revokes it. Returns a promise so
-// callers can render pending/result feedback.
 function dlFile(project,name){
   const url='/api/files/dl?project='+encodeURIComponent(project)+'&name='+encodeURIComponent(name);
   return cardFetch(url,busyToast).then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>{
@@ -5286,10 +5276,6 @@ function dlFile(project,name){
     setTimeout(()=>URL.revokeObjectURL(u),0);
   });
 }
-// Show a file in place. Images load through the img tag; text is fetched and
-// inserted with textContent, never innerHTML - the whole point is that file
-// contents are data, not markup. The image bytes are fetched (token in the
-// header) and shown from an object URL, so no ?t= appears in an <img src>.
 function _fpreview(project,name,kind){
   const box=$('filePrev'); if(!box)return;
   const url='/api/files/dl?inline=1&project='+encodeURIComponent(project)+
@@ -5311,8 +5297,6 @@ function _fpreview(project,name,kind){
     img.style.cssText='max-width:100%;max-height:60vh;border-radius:8px;display:block';
     img.alt=name;
     box.appendChild(img);
-    // Fetch the bytes (token in the header) and show them from an object URL, so
-    // the <img src> never carries a ?t= token.
     cardFetch(url,busyToast).then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>{
       const u=URL.createObjectURL(b);img.onload=()=>URL.revokeObjectURL(u);img.src=u;
     }).catch(()=>{box.appendChild(document.createTextNode('Couldn\'t load that image.'));});
@@ -5324,8 +5308,6 @@ function _fpreview(project,name,kind){
   pre.textContent='Loading...';
   box.appendChild(pre);
   cardFetch(url,()=>{pre.textContent=busyWhat()+' Waiting...';}).then(r=>r.ok?r.text():Promise.reject(r.status)).then(t=>{
-    // A preview, not a file manager: 64 KB is far past what anyone reads in a
-    // panel, and the rest is one click away via "get".
     const CAP=65536;
     pre.textContent=t.length>CAP
       ? t.slice(0,CAP)+'\n\n--- truncated, use "get" for the whole file ---'
@@ -5334,10 +5316,6 @@ function _fpreview(project,name,kind){
 }
 
 // ---- Telegram archive: browse by chat and day, open an item, export a day -----
-// Every Telegram message and file the bot sees is kept on the SD card (the
-// archive). This group lists the chats and their days, shows a day's items, opens
-// a record or a photo in place, and saves a whole day as a ZIP. Every read carries
-// the token in the header (the fetch shim), never in a link.
 function _tgArcGet(url){return cardFetch(url,busyToast).then(r=>r.ok?r.blob():Promise.reject(r.status));}
 function _tgArcSave(url,name){return _tgArcGet(url).then(b=>{const u=URL.createObjectURL(b);
   const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();
@@ -5361,8 +5339,6 @@ function _tgArcOpen(chat,day,name){const v=$('tgArcView');if(!v)return;
   _tgArcSave(_tgArcItemUrl(chat,day,name,0),name).catch(failToast);}
 function _tgArcLink(label,chat,day,name){const b=document.createElement('button');b.type='button';
   b.textContent=label;b.style.fontSize='11px';b.onclick=()=>_tgArcOpen(chat,day,name);return b;}
-// An item's file status in plain words ("" when it is saved, or it has no file).
-// The device folds each status line into its item, so st says what the card holds.
 function _tgArcState(r){const st=r.st||'';
   if(st.indexOf('not archived: ')===0)return 'Not saved: '+st.slice(14);
   if(!r.file)return '';
@@ -5372,7 +5348,6 @@ function _tgArcState(r){const st=r.st||'';
   if(st==='incomplete')return 'Not saved: the memory card refused it';
   if(st==='missing')return 'Not on the memory card';
   return 'Not saved';}
-// A busy retry repaints only the chat (and day) still selected.
 function _tgArcShown(chat,day){const c=$('tgArcChat'),d=$('tgArcDay');
   return !!c&&c.value===chat&&(day===undefined||(!!d&&d.value===day));}
 function tgArcRows(chat,day,from){
@@ -5438,7 +5413,6 @@ function loadFiles(){
     if($('filesStat'))$('filesStat').textContent=d.present
       ?((d.count||0)+' stored files · '+_fbytes(d.bytes)+' used'+(d.freeBytes!==undefined?(' · '+_fbytes(d.freeBytes)+' free'):''))
       :'No SD card - insert a card to store files';
-    // Real card size/free + the file quota with a caption (CUM-68, N5 payload).
     if($('filesQuota')){const c=d.card||{},q=d.quota||{},_mb=n=>n>=1024?((n/1024).toFixed(1)+' GB'):(Math.round(n)+' MB');
       const parts=[];
       if(c.sizeMB!==undefined)parts.push('Card: '+_mb(c.freeMB||0)+' free of '+_mb(c.sizeMB));
@@ -5449,16 +5423,10 @@ function loadFiles(){
     else if(none)box.innerHTML='<span class=hint>No files in '+_fesc(proj)+'</span>';
   }).catch(e=>{if(c.s===filesSeq&&!onCardBusy(e,'files',loadFiles,box))box.innerHTML='<span class=hint>Files unavailable</span>';});
 }
-// Lane FSCAP: the listing is paged server-side (the store has no entry cap), so the
-// panel fetches one page at a time and offers "Show more" while the server's
-// nextOffset < listCount (store rows only; archive rows never inflate them).
 let filesOffset=0,filesListCount=0,filesStoreMore=false,filesArc=null,filesSeq=0,filesUnread=false;
 function _fileRow(f){
-  // "view" only for what the device is willing to render inline (the server
-  // decides; this just avoids offering a link that would download anyway).
   const v=_fviewable(f.name);
   const view=v?('<a href="#" data-vp="'+_fesc(f.project)+'" data-vn="'+_fesc(f.name)+'" data-vk="'+v+'">view</a> &middot; '):'';
-  // "get" is a header-only download (dlFile), never a token-bearing link.
   return '<tr><td style="word-break:break-all">'+_fesc(f.project)+'/'+_fesc(f.name)+'</td><td>'+_fesc(f.kind||'')+
     '</td><td style="white-space:nowrap">'+_fbytes(f.bytes)+'</td><td style="white-space:nowrap">'+view+
     '<a href="#" data-dlp="'+_fesc(f.project)+'" data-dln="'+_fesc(f.name)+'">get</a> &middot; <a href="#" data-rmp="'+_fesc(f.project)+'" data-rmn="'+_fesc(f.name)+'">delete</a></td></tr>';
@@ -5478,16 +5446,11 @@ function _filesPage(box,proj,offset,append,arc,c){
   return fetch('/api/files/list'+q).then(jok).then(d=>{
     if(c.s!==filesSeq)return null;
     const all=d.files||[];
-    // The archive's read-only rows come on the first store page and on ?arc= pages
-    // (one bounded page each, lane E2-Z78): a later store page never repeats them.
     const files=(append&&arc===undefined)?all.filter(f=>!f.readOnly):all;
     let tb=box.querySelector('tbody');
     if(!append||!tb) box.innerHTML='<table><tbody>'+files.map(_fileRow).join('')+'</tbody></table>';
     else files.forEach(f=>tb.insertAdjacentHTML('beforeend',_fileRow(f)));
     _bindFileRows(box);
-    // The server pages on STORE rows only: nextOffset/more/listCount come from
-    // the store page, never inflated by the archive rows (review fix). The
-    // archive's own page says done, more (its cursor), busy or error.
     if(arc===undefined){
       filesOffset=(d.nextOffset!==undefined)?d.nextOffset:offset+(d.shown||0);
       filesListCount=(d.listCount!==undefined)?d.listCount:(d.count||0);
@@ -5497,9 +5460,6 @@ function _filesPage(box,proj,offset,append,arc,c){
     const a=filesArc||{};
     filesUnread=filesUnread||!!a.unread;
     c.rows+=files.length;
-    // Ruling 171: a stale listing touches nothing (filesSeq); the page follows the cursor to
-    // 50 rows for at most 5 s after the first ask, and asks a busy archive again 0.5 s later,
-    // at most three times in a row; a failed hop keeps the rows and offers the same cursor.
     const t=Date.now()-c.t<5000,busy=a.state==='busy'&&c.busy<3&&t,fol=a.state==='more'&&c.rows<50&&t;
     if(busy||fol){c.busy=busy?c.busy+1:0;
       return new Promise(r=>setTimeout(r,busy?500:0)).then(()=>_filesHop(box,proj,c,a.cursor||'')).then(()=>d);}
@@ -5527,7 +5487,6 @@ function _filesMore(box,proj,c){
 }
 $('filesRefresh')&&($('filesRefresh').onclick=loadFiles);
 $('filesProj')&&$('filesProj').addEventListener('keydown',e=>{if(e.key==='Enter')loadFiles();});
-// Delete a whole project/folder - the project named in the filter box.
 $('filesRmProj')&&($('filesRmProj').onclick=()=>{
   const p=($('filesProj').value||'').trim();
   if(!p){toast('Type a project name in the filter first');return;}
@@ -5536,29 +5495,16 @@ $('filesRmProj')&&($('filesRmProj').onclick=()=>{
   fetch('/api/files/rmproject',{method:'POST',body:fd}).then(r=>r.ok?r.json():Promise.reject(r.status))
     .then(o=>{toast('Deleted '+((o&&o.removed)||0)+' files');loadFiles();})
     .catch(s=>toast(s===404?'No such folder':'Couldn\'t delete - try again'));});});
-// Upload one file with a real progress bar. Over the cloud tunnel the API streams the
-// body to the device in chunks and reports the DEVICE-acked offset, so the bar reflects
-// bytes actually saved, not bytes optimistically pushed. XHR upload events drive the bar
-// on the local network (and until the first server ack); over the tunnel a poll of the
-// server-acked offset takes over. An .mp3 is routed to the music store so it plays.
-// onPct(0..100) is called as it climbs. Resolves to the parsed JSON (or {}), rejects with
-// the HTTP status (or 0 on a network error). Reused by the chat drag-and-drop (CUM-57).
-// The name Files takes: printable ASCII with no space, at most 48 characters, the
-// extension kept. Hosted files keep every name a browser can give them this way.
 function _safeFileName(name,max){
   const m=String(name||'file').match(/^(.*?)(\.[A-Za-z0-9]{1,8})?$/), clean=s=>s.replace(/[^\x21-\x7e]+/g,'-').replace(/[\/\\?%*:|"<>]+/g,'-').replace(/^[-.]+|-+$/g,'');
   const ext=m[2]||''; return (clean(m[1])||'file').slice(0,(max||48)-ext.length).replace(/-+$/,'')+ext;
 }
-// A photo on its way to one turn: its own unique name, so two "image.jpg" never overwrite,
-// under the prefix the server removes once the turn has the bytes.
 function _chatPhotoFile(f){
   const tag=Date.now().toString(36).slice(-6)+Math.random().toString(36).slice(2,6);
   return new File([f],_safeFileName('att-'+tag+'-'+f.name),{type:f.type});
 }
 function uploadFile(file, proj, onPct){
   if(HOSTED&&_safeFileName(file.name)!==file.name)file=new File([file],_safeFileName(file.name),{type:file.type});
-  // The page is served under "/d/<id>/" over the tunnel and "/" on the local network;
-  // XHR is not wrapped by the fetch base-rewriter, so prefix the app base by hand.
   const base=location.pathname.replace(/\/[^/]*$/,'');
   const isMp3=/\.mp3$/i.test(file.name);
   const uploadId='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -5571,9 +5517,6 @@ function uploadFile(file, proj, onPct){
     x.open('POST',url);
     try{x.setRequestHeader('X-Nimbus-Token',nimbusTok());}catch(e){}
     x.upload.onprogress=e=>{if(onPct&&e.lengthComputable)onPct(Math.round(e.loaded/e.total*100));};
-    // Over the tunnel, poll the server-acked offset for honest progress. Harmless on the
-    // local network (no such route there -> the poll just stops). fetch() adds the base +
-    // token; the session cookie authorizes it.
     let poll=null;
     if(base){poll=setInterval(()=>{fetch('/__upload_status?u='+uploadId).then(r=>r.ok?r.json():null)
       .then(p=>{if(p&&p.known&&p.total>0&&onPct)onPct(Math.min(100,Math.round(p.acked/p.total*100)));}).catch(()=>{});},400);}
