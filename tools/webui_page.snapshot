@@ -1796,7 +1796,7 @@ function applyState(d){
   _degradedBanner(d.degraded);
 
   if($('sdFormatRow'))$('sdFormatRow').style.display=(d.files&&d.files.canFormat)?'block':'none';
-  _sdFormatNote(d.files&&d.files.format,d.files&&d.files.formatMounted);
+  _sdFormatNote(d.files);
 
   if(d.hasRing!==undefined&&$('ringsimwrap'))$('ringsimwrap').style.display=d.hasRing?'':'none';
   if(d.hasRing===false&&$('ringGroup'))$('ringGroup').style.display='none';
@@ -2453,18 +2453,9 @@ function doPowerOff(){
   ['homeRestart','deviceRestart','battRestart'].forEach(id=>{const b=$(id); if(b)b.onclick=doRestart;});
 })();
 
-const SD_FORMAT_NOTE={
-  'formatted':[['The SD card was formatted before this restart.',0],['The SD card was formatted before this restart, but it does not open now. Format it on a computer.',1]],
-  'formatted-no-mount':[['The SD card was formatted before this restart.',0],['The SD card was formatted before this restart, but it does not open. Format it on a computer.',1]],
-  'failed':[['The SD card format before this restart did not finish, so the card may have changed. Format it again here, or on a computer, before using it.',1],['The SD card format before this restart did not finish, and the card does not open. Format it on a computer.',1]],
-  'busy':[['The format did not start: the SD card was busy. Nothing was erased. Try again.',0]],
-  'no-card':[['The format did not start: no SD card was found. Nothing was erased.',0]],
-  'not-answering':[['The format did not start: the SD card is not answering. Nothing was erased. Restart the device and try again.',0]],
-  'does-not-open':[['The format did not start: the SD card does not open. Format it on a computer.',0]]};
-function _sdFormatNote(f,mounted){const el=$('sdFormatNote'); if(!el)return;
-  const v=SD_FORMAT_NOTE[f]; el.style.display=v?'block':'none'; if(!v)return;
-  const n=v.length>1&&mounted===false?v[1]:v[0];
-  if(el.textContent!==n[0])el.textContent=n[0]; el.style.color=n[1]?'var(--crit)':'';}
+function _sdFormatNote(f){const el=$('sdFormatNote'); if(!el)return;
+  const t=f&&f.format&&f.formatNote; el.style.display=t?'block':'none'; if(!t)return;
+  if(el.textContent!==t)el.textContent=t; el.style.color=f.formatCrit?'var(--crit)':'';}
 (function(){const b=$('sdFormat'); if(!b)return; b.onclick=()=>{
   uiPrompt('Reformat the entire SD card?\n\nThis erases the WHOLE card, not just the assistant\'s data. Use it only if the card is corrupted. The device restarts. This can take up to a minute.\n\nType FORMAT CARD to confirm:',{ok:'Format Card',danger:true,confirmWord:'FORMAT CARD',placeholder:'FORMAT CARD'}).then(p=>{
   if(p===null)return;

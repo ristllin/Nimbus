@@ -157,7 +157,11 @@ void test_every_end_has_its_words() {
     for (const char* p = line; *p; ++p) TEST_ASSERT_TRUE_MESSAGE(*p >= 0x20 && *p < 0x7f, slug);
     TEST_ASSERT_FALSE_MESSAGE(has(line, "reboot") || has(line, "Reboot"), slug);
     TEST_ASSERT_EQUAL_MESSAGE(nimbus::sys::cardFormatRestarts(e), has(line, "Restarting."), slug);
-    TEST_ASSERT_EQUAL_MESSAGE(nimbus::sys::cardFormatRefused(e), *nimbus::sys::cardFormatRefusalAnswer(e) != 0, slug);
+    for (bool m : {true, false}) {
+      const char* note = nimbus::sys::cardFormatNote(e, m);
+      TEST_ASSERT_TRUE_MESSAGE(note && *note, slug);
+      TEST_ASSERT_FALSE_MESSAGE(has(note, "Restarting."), slug);   // read after the restart
+    }
   }
 }
 
@@ -177,9 +181,22 @@ void test_the_words_say_what_is_known_and_the_next_step() {
   TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatBootLine(CardFormatEnd::Failed, false), "on a computer"));
   TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::Busy), "Nothing was erased"));
   TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::NotAnswering), "Nothing was erased"));
-  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatRefusalAnswer(CardFormatEnd::DoesNotOpen), "on a computer"));
-  TEST_ASSERT_FALSE(has(nimbus::sys::cardFormatRefusalAnswer(CardFormatEnd::DoesNotOpen), "No SD card"));
-  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatRefusalAnswer(CardFormatEnd::NoCard), "No SD card found"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::DoesNotOpen), "on a computer"));
+  TEST_ASSERT_FALSE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::DoesNotOpen), "no SD card"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatScreenLine(CardFormatEnd::NoCard), "no SD card found"));
+  // The page's note: "here" only for a mounted card; never "gone"; a card that does not open needs a computer.
+  for (CardFormatEnd e : kAll) {
+    TEST_ASSERT_FALSE(has(nimbus::sys::cardFormatNote(e, false), "here"));
+    TEST_ASSERT_FALSE(has(nimbus::sys::cardFormatNote(e, true), "gone"));
+    TEST_ASSERT_FALSE(has(nimbus::sys::cardFormatNote(e, false), "gone"));
+  }
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatNote(CardFormatEnd::Failed, true), "here or on a computer"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatNote(CardFormatEnd::Failed, false), "on a computer"));
+  TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatNote(CardFormatEnd::Formatted, false), "does not open"));
+  TEST_ASSERT_TRUE(nimbus::sys::cardFormatNoteCritical(CardFormatEnd::Failed, true));
+  TEST_ASSERT_TRUE(nimbus::sys::cardFormatNoteCritical(CardFormatEnd::Formatted, false));
+  TEST_ASSERT_FALSE(nimbus::sys::cardFormatNoteCritical(CardFormatEnd::Formatted, true));
+  TEST_ASSERT_FALSE(nimbus::sys::cardFormatNoteCritical(CardFormatEnd::NoCard, false));
   TEST_ASSERT_TRUE(has(nimbus::sys::kCardFormatProgressLine, "few minutes"));
 }
 
@@ -224,7 +241,7 @@ void test_the_log_line_counts_the_tries_that_reached_the_card() {
   ev.tries = 1;
   ev.ms = 900;
   const std::string a = nimbus::sys::cardFormatLogLine(ev, false);
-  TEST_ASSERT_TRUE(has(a, "card format: failed; 1 try reached the card in 900 ms; the card did not mount"));
+  TEST_ASSERT_TRUE(has(a, "card format: failed; 1 try reached the card in 900 ms; card not mounted"));
   ev.tries = 3;
   TEST_ASSERT_TRUE(has(nimbus::sys::cardFormatLogLine(ev, true), "3 tries reached the card"));
   const std::string r = nimbus::sys::cardFormatLogLine(nimbus::sys::cardFormatRefusalEvent(CardFormatEnd::DoesNotOpen), true);

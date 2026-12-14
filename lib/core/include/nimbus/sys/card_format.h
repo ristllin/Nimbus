@@ -129,7 +129,7 @@ inline const char* cardFormatScreenLine(CardFormatEnd e) {
     case CardFormatEnd::NoCard: return "Couldn't format: no SD card found. Insert one and try again.";
     case CardFormatEnd::Busy: return "Couldn't format: the SD card was busy. Nothing was erased. Restarting.";
     case CardFormatEnd::NotAnswering:
-      return "Couldn't format: the SD card is not answering. Nothing was erased. Restart the device and try again.";
+      return "Couldn't format: the SD card is not answering. Nothing was erased. Restart and try again.";
     case CardFormatEnd::DoesNotOpen: return "Couldn't format: the SD card does not open. Format it on a computer.";
     case CardFormatEnd::None: break;
   }
@@ -138,22 +138,25 @@ inline const char* cardFormatScreenLine(CardFormatEnd e) {
 // After the restart, the display's line while the card is still what the format left (null: no line).
 inline const char* cardFormatBootLine(CardFormatEnd e, bool mountedNow) {
   if (e == CardFormatEnd::Failed)
-    return mountedNow ? "The SD card format did not finish. Format the card again, here or on a computer, before using it."
+    return mountedNow ? "The SD card format did not finish. Format it again, here or on a computer."
                       : "The SD card format did not finish and the card does not open. Format it on a computer.";
   if (e == CardFormatEnd::FormattedNoMount && !mountedNow)
     return "The SD card was formatted but does not open. Format it on a computer.";
   return nullptr;
 }
-// The web route's answer for a refusal (409), as the page's toast shows it ("" for an end that is not a refusal).
-inline const char* cardFormatRefusalAnswer(CardFormatEnd e) {
-  switch (e) {
-    case CardFormatEnd::NoCard: return "No SD card found. Insert one and try again.";
-    case CardFormatEnd::DoesNotOpen: return "The SD card does not open, so it can't be formatted here. Format it on a computer.";
-    case CardFormatEnd::NotAnswering:
-      return "The SD card is not answering. Nothing was erased. Restart the device and try again.";
-    default: break;
-  }
-  return "";
+// The Danger zone's note for this boot's event (the page shows the device's own words): what the format did, and
+// the next step by whether the card is mounted now. A refusal's note is its screen line (the route answers with it).
+inline const char* cardFormatNote(CardFormatEnd e, bool mountedNow) {
+  if (e == CardFormatEnd::Formatted || e == CardFormatEnd::FormattedNoMount)
+    return mountedNow ? "The SD card was formatted before this restart."
+                      : "The SD card was formatted but does not open. Format it on a computer.";
+  if (e == CardFormatEnd::Failed) return cardFormatBootLine(e, mountedNow);
+  if (e == CardFormatEnd::Busy) return "Couldn't format: the SD card was busy. Nothing was erased. Try again.";
+  return cardFormatScreenLine(e);
+}
+// The note asks for the card to be formatted again (shown in the danger color).
+inline bool cardFormatNoteCritical(CardFormatEnd e, bool mountedNow) {
+  return e == CardFormatEnd::Failed || (!mountedNow && cardFormatWrote(e));
 }
 
 // The record kept in RTC memory across the restart (a power cycle fails the magic and reads None). It is read once,
@@ -202,9 +205,9 @@ inline std::string cardFormatLogLine(const CardFormatEvent& ev, bool mountedNow)
   if (cardFormatRefused(ev.end))
     std::snprintf(b, sizeof b, "card format: %s; nothing was written", cardFormatSlug(ev.end));
   else
-    std::snprintf(b, sizeof b, "card format: %s; %u %s reached the card in %lu ms; the card %s this boot",
+    std::snprintf(b, sizeof b, "card format: %s; %u %s reached the card in %lu ms; card %s",
                   cardFormatSlug(ev.end), unsigned(ev.tries), ev.tries == 1 ? "try" : "tries", (unsigned long)ev.ms,
-                  mountedNow ? "mounted" : "did not mount");
+                  mountedNow ? "mounted" : "not mounted");
   return b;
 }
 

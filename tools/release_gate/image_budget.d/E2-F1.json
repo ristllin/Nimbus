@@ -1,7 +1,7 @@
 {
   "lane": "E2-F1",
-  "allowance_bytes": 2816,
-  "envs": {"esp32s3-cyd-e2": 2816, "esp32s3-cyd": 2704},
-  "static_dram_bytes": 8,
-  "why": "Format card's tries, restart and true words (nimbus/sys/card_format.h, src/sys/card_format_state.cpp, main.cpp runCardFormatNow) and the page's format note: measured in this worktree, base 4b3fed28f against c0022c31a: esp32s3-cyd-e2 6,230,496 -> 6,233,296 B (+2,800), esp32s3-cyd 6,325,648 -> 6,328,336 B (+2,688); static DRAM +8 B (the boot line's pointer)"
+  "allowance_bytes": 4096,
+  "envs": {"esp32s3-cyd-e2": 4096, "esp32s3-cyd": 4096},
+  "static_dram_bytes": 16,
+  "why": "Ruling 208: up to 4,096 B an env, measured in this worktree (lanes/E2-F1/nimbus), base 4b3fed28f against the lane's code tip (the commit before this file's last change): esp32s3-cyd-e2 6,230,496 -> 6,234,560 B (+4,064), esp32s3-cyd 6,325,648 -> 6,329,408 B (+3,760); the figures of the final tip are in lanes/E2-F1/PROGRESS.md. Format card's tries, restart, refusals and words (nimbus/sys/card_format.h, src/sys/card_format_state.cpp, main.cpp runCardFormatNow, the route and the page note); the test seam is in test images only. The same 4,096 B caps every other env with a baseline row (esp32s3, esp32s3-e2, test, test-cyd, test-e2, test-cyd-e2 and the panel twins). The 1,664 B between this worktree's base build and the recorded baseline (6,232,160 and 6,327,312 at 0883b2485, the same source) is in the code bytes of both envs (the docs pack is equal, 131,000 and 416,170 B); it is not a worktree path (the images hold no worktree path, only the framework's package paths, the same in every tree); its cause is not known, so this file counts against this worktree's own base."
 }

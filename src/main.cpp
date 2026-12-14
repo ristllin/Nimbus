@@ -6160,8 +6160,7 @@ static void runCardFormatNow() {
     agent::memory::raiseFormatBarrier();
     const bool idle = nimbus::card::waitIdle(
         nimbus::sys::kCardFormatIdleWaitMs, [] { return (uint32_t)millis(); }, [](uint32_t ms) { delay(ms); });
-    if (!idle) Serial.printf("SD FORMAT: a card call still in flight after %u ms; the format goes ahead\n",
-                             unsigned(nimbus::sys::kCardFormatIdleWaitMs));
+    if (!idle) Serial.printf("SD FORMAT: a card call in flight past %u ms\n", unsigned(nimbus::sys::kCardFormatIdleWaitMs));
     run = nimbus::sys::runCardFormat([] { return solide::storage::format(); }, cardFormatReady);
   }
   const uint32_t ms = millis() - t0;

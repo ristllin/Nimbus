@@ -996,12 +996,15 @@ static void buildState(String& out) {
     // mounted card, so the control shows exactly when it can act (E2-F1).
     fl["canFormat"]   = nimbus::orch::offerFormatCard((bool)s_wc.sdFormat, t.cardTotal > 0);
     // E2-F1: what a Format card did, on the first boot after it only (or a refusal, until the next restart), for
-    // the page's note, with whether the card is mounted now (the note's next step depends on it). Absent otherwise.
+    // the page's note in the device's words, chosen by whether the card is mounted now. Absent otherwise.
     const nimbus::sys::CardFormatEvent fmt = nimbus::sys::cardFormatEvent();
     if (fmt.end != nimbus::sys::CardFormatEnd::None) {
+      const bool mounted  = solide::storage::available();
       fl["format"]        = nimbus::sys::cardFormatSlug(fmt.end);
       fl["formatTries"]   = fmt.tries;
-      fl["formatMounted"] = solide::storage::available();
+      fl["formatMounted"] = mounted;
+      fl["formatNote"]    = nimbus::sys::cardFormatNote(fmt.end, mounted);   // the page shows the device's words
+      fl["formatCrit"]    = nimbus::sys::cardFormatNoteCritical(fmt.end, mounted);
     }
   }
 
@@ -3580,7 +3583,7 @@ void beginWeb(const WebConfig& wc) {
     const nimbus::sys::CardFormatEnd refusal = nimbus::sys::cardFormatRefusal(card);
     if (refusal != nimbus::sys::CardFormatEnd::None) {
       JsonDocument e;
-      e["error"] = nimbus::sys::cardFormatRefusalAnswer(refusal);
+      e["error"] = nimbus::sys::cardFormatScreenLine(refusal);
       e["refused"] = nimbus::sys::cardFormatSlug(refusal);
       String body;
       serializeJson(e, body);
