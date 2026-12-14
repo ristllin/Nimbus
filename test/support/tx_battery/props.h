@@ -465,6 +465,11 @@ inline std::string stampOf(const tx::Item& u, uint16_t dayStartMin) {
 // at the message, <places> by view; <k> of <n>" inside the result text: kOverheadPerViewTail a view result of the
 // open turn, 76 B of words (41 + 15 + 2 + 8 + 2 + "10" + " of 10"). Each photo's place is written at most twice (the
 // line, the tail), 4 B each ("10, "): 8 B over the photo label's 104 B.
+// STATED SLACK (ruling 199 item 5): the battery cannot see what rides in a request, so it grants the 119 B to every
+// owner message of more than one item (lineMessage), the line written or not (none of its photos rides, or the
+// message is quiet), the 76 B to every view result of the open turn, tail written or not, and the 8 B to every photo,
+// its place written or not. A request with such messages and no line passes with that much room unused; text added
+// around messages beyond it still fails.
 inline constexpr size_t kOverheadPerOwnerMessage = 74;   // beside the stamp's own bytes (stampBytes)
 inline constexpr size_t kOverheadPerPhotoLabel = 112;
 inline constexpr size_t kOverheadPerPhotoMessage = 119;

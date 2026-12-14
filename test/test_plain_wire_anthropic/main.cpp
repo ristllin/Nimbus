@@ -2404,9 +2404,7 @@ void test_the_measured_framing_per_block_is_inside_the_battery_allowances() {
   TEST_ASSERT_TRUE_MESSAGE(nightOwner <= (long)txb::kOverheadPerOwnerMessage + nightStamp, line);
   TEST_ASSERT_TRUE_MESSAGE(nightLabelOk, (std::string(line) + " " + nightWhy).c_str());
   TEST_ASSERT_TRUE_MESSAGE(pair + isError <= (long)(txb::kOverheadPerCall + txb::kOverheadPerResult), line);
-  TEST_ASSERT_TRUE_MESSAGE(owner + fileImage <= (long)(txb::kOverheadPerOwnerMessage + dayStamp + txb::kOverheadPerPhotoLabel +
-                                                         txb::kOverheadPerPhotoMessage),
-                           line);
+  TEST_ASSERT_TRUE_MESSAGE(owner + fileImage <= (long)(txb::kOverheadPerOwnerMessage + dayStamp + txb::kOverheadPerPhotoLabel), line);
   // Over random transcripts the bound of test_tx_overhead holds.
   for (unsigned seed = 1; seed <= 200; ++seed) {
     Rig r;

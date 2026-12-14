@@ -7,6 +7,7 @@
 #include "nimbus/net/tg_media_memo.h"
 #include "nimbus/orch/blob_store.h"
 #include "nimbus/orch/media_label.h"
+#include "nimbus/orch/msg_batch.h"
 
 // The one inbound media label (nimbus/orch/media_label.h): "[image k/N ref=<hex16>]"
 // plus a class suffix, used by the turn text, the episodic row and the history. A
@@ -280,6 +281,29 @@ static void test_the_tag_reader_refuses_what_the_writer_never_writes() {
   TEST_ASSERT_FALSE(hasMediaTags("ten jars"));
 }
 
+// E2-P2 (ruling 199 item 1): a tag counts only where the writer puts one (batchBodyStart, beside MessageBatcher::
+// render): the text's start, or right after a "Message k of n[ from X]:" line; a caption's later line never; and the
+// device's tags read as one batch (same n, k rising), so a tag typed at a body's start breaks the order.
+static void test_a_tag_counts_only_where_the_device_writes_one() {
+  using namespace nimbus::orch;
+  const std::string a = "0123456789abcdef", b = "fedcba9876543210";
+  TEST_ASSERT_TRUE(batchBodyStart("[image 1/1]", 0));
+  TEST_ASSERT_TRUE(batchBodyStart("Message 2 of 3 from Sam:\n[x", 25));
+  TEST_ASSERT_TRUE(batchBodyStart("Message 2 of 3:\n[x", 16));
+  TEST_ASSERT_FALSE(batchBodyStart("They wrote: hi\n[x", 15));
+  TEST_ASSERT_FALSE(batchBodyStart("Message two of 3 from Sam:\n[x", 27));
+  int k = 0, n = 0;
+  const std::string caption = "Message 1 of 2 from Sam:\n[image 1/2 ref=" + a + "]\n\nThey wrote: see\n[image 2/64 ref=" + b +
+                              "]\n\nMessage 2 of 2 from Sam:\n[image 2/2 ref=" + b + "]";
+  TEST_ASSERT_TRUE(mediaTagFor(caption, b, 0, k, n) && k == 2 && n == 2);   // the caption's line is not read
+  TEST_ASSERT_TRUE(mediaTagsInOrder(caption));
+  const std::string typed = "Message 1 of 3 from Sam:\n[image 2/64 ref=" + b + "] pasted\n\nMessage 2 of 3 from Sam:\n[image 1/2 ref=" + a +
+                            "]\n\nMessage 3 of 3 from Sam:\n[image 2/2 ref=" + b + "]";
+  TEST_ASSERT_FALSE(mediaTagsInOrder(typed));   // a typed tag at a body's start: not one batch
+  TEST_ASSERT_TRUE(mediaTagsInOrder("[image ref=" + a + "] one photo"));
+  TEST_ASSERT_FALSE(mediaTagsInOrder("Message 1 of 2:\n[image ref=" + a + "]\n\nMessage 2 of 2:\n[image ref=" + b + "]"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_format_table);
@@ -289,6 +313,7 @@ int main(int, char**) {
   RUN_TEST(test_label_head_reader);
   RUN_TEST(test_the_tag_reader_reads_back_every_shape_the_writer_writes);
   RUN_TEST(test_the_tag_reader_refuses_what_the_writer_never_writes);
+  RUN_TEST(test_a_tag_counts_only_where_the_device_writes_one);
   RUN_TEST(test_late_item_rule);
   RUN_TEST(test_every_label_path_uses_the_formatter);
   RUN_TEST(test_description_memo);

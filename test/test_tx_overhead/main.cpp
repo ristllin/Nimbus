@@ -60,7 +60,8 @@ void test_checker_allows_framing_and_rejects_an_injected_block() {
     why.clear();
     TEST_ASSERT_FALSE_MESSAGE(txb::overheadWithin(in, over, why), "a 300 B block per message passed");
   }
-  // Photos earn their 104 B label (lane E2-FIX4's true line), not more.
+  // Photos earn their 112 B label (lane E2-FIX4's true line, 104 B, and E2-P2's 8 B for a place written in the line
+  // and the tail: test/support/tx_battery/props.h), not more.
   // The night form earns its own 51 B, the no-clock form its 14 B: exactly, nothing looser.
   in = day(1, 0);
   in.stampBytes = 51;
@@ -86,6 +87,7 @@ void test_checker_allows_framing_and_rejects_an_injected_block() {
   in.bodyBytes += 1;
   TEST_ASSERT_FALSE(txb::overheadWithin(in, over, why));
   TEST_ASSERT_EQUAL(119, (int)txb::kOverheadPerPhotoMessage);
+  TEST_ASSERT_EQUAL(112, (int)txb::kOverheadPerPhotoLabel);
   TEST_ASSERT_EQUAL(76, (int)txb::kOverheadPerViewTail);
 }
 

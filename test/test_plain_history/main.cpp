@@ -3223,6 +3223,128 @@ static void test_e2p2_dump_the_album_at_the_devices_caps() {
   g_inlineDirect = keepInline;
   g_albumBytes = keepBytes;
 }
+// ---- E2-P2 closing touch-ups (ruling 199) --------------------------------------------------------------------------
+// The whole line after the message's photos in `body` ("" when none), the Nth (0-based).
+std::string nthLine(const std::string& body, int nth) {
+  size_t at = body.find("[photos of this message attached here: ");
+  while (at != std::string::npos && nth-- > 0) at = body.find("[photos of this message attached here: ", at + 1);
+  return at == std::string::npos ? std::string() : body.substr(at, body.find(']', at) + 1 - at);
+}
+// Item 1: a tag typed by a person. (a) an earlier text of the batch whose body starts with a real photo's tag, (c) a
+// member's message doing the same: the message's tags are not one batch any more, so nothing is said for it (no line,
+// no "k of n"); (b) a tag on a caption's second line is not where the device writes one: the line stands.
+static void test_e2p2_r199_a_typed_tag_never_renumbers_a_photo() {
+  Hosted h;
+  for (int which = 0; which < 3; ++which) {
+    Device dev(true);
+    bindAlbum(dev, true);
+    plain::ChatMessage m = taggedMessage("iii", {0, 1, 2});
+    const std::string typed = "[image 3/64 ref=" + albumRef(1).substr(1) + "]";
+    if (which == 0) m.text = "Message 1 of 4 from Sam:\n" + typed + " was what you sent\n\n" + m.text;
+    if (which == 1) m.text.insert(m.text.find("\n\n") , "\n\nThey wrote: see this\n" + typed);
+    if (which == 2) m.text = "Message 1 of 4 from Ann:\n" + typed + "\n\n" + m.text;
+    dev.model.push(sp::say("Three."));
+    plain::TurnOutcome o;
+    TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+    const std::string line = photosOfMessage(dev.model.requests().back().body);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(which == 1 ? "[photos of this message attached here: 1, 2, 3 of 3]" : "", line.c_str(),
+                                     std::to_string(which).c_str());
+    TEST_ASSERT_FALSE(has(dev.model.requests().back().body, " of 64"));
+  }
+}
+// Item 2: the intake's cut (tx::longTextHead's "[text continues: <n>B more: ...]") left some or all of the tags out:
+// nothing is said for the message, and its photos' own lines carry no "k of n" (one photo in view: the rest are lines).
+static void test_e2p2_r199_the_intake_cut_says_nothing() {
+  Hosted h;
+  g_viewCap = plain::ViewCapacity{1, 600000, 4, 600000};
+  for (bool whole : {false, true}) {
+    Device dev(true);
+    bindAlbum(dev, true);
+    plain::ChatMessage m = taggedMessage("iii", {0, 1, 2});
+    const std::string mark = "\n[text continues: 4096B more: read_file path=chat/paste.txt]";
+    m.text = whole ? std::string(300, 'w') + mark : m.text.substr(0, m.text.find("Message 2 of 3")) + mark;
+    dev.model.push(sp::say("Three."));
+    plain::TurnOutcome o;
+    TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+    dev.model.push(sp::say("Yes."));
+    TEST_ASSERT_TRUE(dev.say("and now?").ok());
+    const std::string& r = dev.model.requests().back().body;
+    TEST_ASSERT_EQUAL_STRING("", photosOfMessage(r).c_str());
+    for (int i = 1; i < 3; ++i)
+      TEST_ASSERT_EQUAL_STRING(("[photo " + albumRef(i) + " Tue 17 Nov 2026 13:02: seen in its turn by you; not attached now; view id=" +
+                                albumRef(i) + " shows it again")
+                                   .c_str(),
+                               photoLineOf(r, albumRef(i)).c_str());
+  }
+}
+// Item 3: the same photo sent alone twice: a later turn's view result keeps "1 of 1" (fd389b07a's words: one place,
+// one count in both messages). Item 4: B = {X shared with A, Y}, views of X and Y: the tail on Y names both, and X's
+// own view result is its words alone (no tail).
+static void test_e2p2_r199_shared_photos_keep_their_places() {
+  Hosted h;
+  {
+    Device dev(true);
+    bindAlbum(dev, true);
+    plain::TurnOutcome o;
+    for (int i = 0; i < 2; ++i) {
+      dev.model.push(sp::say("One."));
+      TEST_ASSERT_TRUE(dev.binding->turn(taggedMessage("i", {0}), o).ok());
+    }
+    dev.model.push(sp::calls({viewCall(0, "v0")}));
+    dev.model.push(sp::say("Seen."));
+    TEST_ASSERT_TRUE(dev.say("look at it again").ok());
+    dev.model.push(sp::say("Yes."));
+    TEST_ASSERT_TRUE(dev.say("and now?").ok());
+    const std::string& r = dev.model.requests().back().body;
+    TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(0) + " 1 of 1 "), r.c_str());
+  }
+  g_viewCap = plain::ViewCapacity{1, 600000, 4, 600000};
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::TurnOutcome o;
+  dev.model.push(sp::say("A."));
+  TEST_ASSERT_TRUE(dev.binding->turn(taggedMessage("ii", {0, 3}), o).ok());
+  dev.model.push(sp::say("B."));
+  TEST_ASSERT_TRUE(dev.binding->turn(taggedMessage("ii", {0, 1}), o).ok());
+  dev.model.push(sp::say("C."));
+  TEST_ASSERT_TRUE(dev.binding->turn(taggedMessage("i", {2}), o).ok());
+  dev.model.push(sp::calls({viewCall(0, "vx"), viewCall(1, "vy")}));
+  dev.model.push(sp::say("Both."));
+  TEST_ASSERT_TRUE(dev.say("show me X and Y").ok());
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_EQUAL_STRING(("photo " + albumRef(1) + " " + photoWhen(r, albumRef(1)) +
+                            ": shown here; photos of its message in this request: 1, 2 by view; 2 of 2")
+                               .c_str(),
+                           viewResultOf(r, albumRef(1)).c_str());
+  TEST_ASSERT_EQUAL_STRING(("photo " + albumRef(0) + " " + photoWhen(r, albumRef(0)) + ": shown here").c_str(),
+                           viewResultOf(r, albumRef(0)).c_str());
+}
+// Item 5: the mismatch state at the device's caps (ten items, the last two never image parts; four in view): photo
+// 5's stub line and a view's tail, whole.
+static void test_e2p2_r199_the_mismatch_state_whole_at_the_devices_caps() {
+  const bool keepInline = g_inlineDirect;
+  g_inlineDirect = true;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::TurnOutcome o;
+  dev.model.push(sp::say("Eight."));
+  TEST_ASSERT_TRUE(dev.binding->turn(taggedMessage("iiiiiiiixx", {0, 1, 2, 3, 4, 5, 6, 7, 0, 0}), o).ok());
+  dev.model.push(sp::calls({viewCall(4, "v4")}));
+  dev.model.push(sp::say("Five."));
+  TEST_ASSERT_TRUE(dev.say("look at the fifth").ok());
+  const auto& reqs = dev.model.requests();
+  const std::string& first = reqs[reqs.size() - 2].body;
+  const std::string& last = reqs.back().body;
+  TEST_ASSERT_EQUAL_STRING(("[photo " + albumRef(4) + " 5 of 10 Tue 17 Nov 2026 13:02: seen in its turn by you; not attached now; view id=" +
+                            albumRef(4) + " shows it again")
+                               .c_str(),
+                           photoLineOf(first, albumRef(4)).c_str());
+  TEST_ASSERT_EQUAL_STRING(("photo " + albumRef(4) + " " + photoWhen(last, albumRef(4)) +
+                            ": shown here; photos of its message in this request: 1, 2, 3, 4 at the message, 5 by view; 5 of 10")
+                               .c_str(),
+                           viewResultOf(last, albumRef(4)).c_str());
+  g_inlineDirect = keepInline;
+}
 static void test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it() {
   runInFront(true);
   runInFront(false);
@@ -3778,6 +3900,10 @@ int main(int, char**) {
   RUN_TEST(test_e2p2_the_same_photo_twice);
   RUN_TEST(test_e2p2_no_single_request_held_all_twelve);
   RUN_TEST(test_e2p2_an_inferred_record_never_says_you_saw_all);
+  RUN_TEST(test_e2p2_r199_a_typed_tag_never_renumbers_a_photo);
+  RUN_TEST(test_e2p2_r199_the_intake_cut_says_nothing);
+  RUN_TEST(test_e2p2_r199_shared_photos_keep_their_places);
+  RUN_TEST(test_e2p2_r199_the_mismatch_state_whole_at_the_devices_caps);
   RUN_TEST(test_e2p1_r195_twelve_photos_over_two_view_rounds);
   RUN_TEST(test_e2p1_r195_a_view_of_another_messages_photo_names_its_message);
   RUN_TEST(test_e2z68_every_photo_sent_reads_as_seen_by_the_head_after_a_wide_turn);
