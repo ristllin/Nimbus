@@ -1,0 +1,7 @@
+{
+  "lane": "E2-F1",
+  "allowance_bytes": 2816,
+  "envs": {"esp32s3-cyd-e2": 2816, "esp32s3-cyd": 2704},
+  "static_dram_bytes": 8,
+  "why": "Format card's tries, restart and true words (nimbus/sys/card_format.h, src/sys/card_format_state.cpp, main.cpp runCardFormatNow) and the page's format note: measured in this worktree, base 4b3fed28f against c0022c31a: esp32s3-cyd-e2 6,230,496 -> 6,233,296 B (+2,800), esp32s3-cyd 6,325,648 -> 6,328,336 B (+2,688); static DRAM +8 B (the boot line's pointer)"
+}
