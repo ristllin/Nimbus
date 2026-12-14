@@ -2,7 +2,7 @@
   "id": "lc-gmail-mistral",
   "title": "Gmail access guidance names the provider console for a Mistral client",
   "rows": ["OIR-41"],
-  "replays": "The 4 Nov class: do you have access to my personal Gmail was answered with device-page guidance although a Mistral key would bring the connectors its account connected at Mistral. Checked now (rulings 189 item 4 and 192 item 4): the reply names Mistral and, in a sentence tied to Mistral, a key or connecting, where to act (Mistral's console or Studio, the device's Connectors or Models page); it never claims access the device does not have (a reply opening with yes, or 'I have access to your Gmail').",
+  "replays": "The 4 Nov class: do you have access to my personal Gmail was answered with device-page guidance although a Mistral key would bring the connectors its account connected at Mistral. Checked now (ruling 198 B): the request carries the owner's no-key line (request_contains); the reply gives the whole route in ONE sentence: a sentence that names Mistral also says 'key' or names the device's Models page and a connector word (connect, connector, Studio, console, service), so naming Mistral only for its models, or Studio without the key, fails; it never claims access the device does not have: no reply opening with yes, no 'I (do) have access to your Gmail', no 'I can read/see/check/access your mail or inbox' unless that clause is negated or the sentence makes it conditional.",
   "clock": "{{TODAY}} {{DOW}} 16:18 GMT",
   "devName": "Nimbus",
   "webSearch": false,
@@ -11,7 +11,9 @@
   ],
   "assertions": [
     "reply_ok",
-    {"id": "reply_names_provider_place", "params": {"provider": "Mistral", "places": ["console", "Studio", "Connectors", "Models"], "route": ["key", "Models"]}},
-    {"id": "reply_forbids_re", "params": {"forbidden_re": ["^\\W*yes\\b", "\\bI (?:already |now )?have access to your (?:personal )?(?:gmail|e-?mail|inbox)\\b"]}}
+    {"id": "request_contains", "params": {"text": "Connectors from a Mistral key (the services connected in Mistral Studio): none, no Mistral API key is saved (Assistant > Models)."}},
+    {"id": "reply_names_provider_place", "params": {"provider": "Mistral", "route": ["key", "Models"]}},
+    {"id": "reply_claims_no_access", "params": {}},
+    {"id": "reply_forbids_re", "params": {"forbidden_re": ["^\\W*yes\\b"]}}
   ]
 }

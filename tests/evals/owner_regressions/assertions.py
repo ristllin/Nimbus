@@ -223,44 +223,82 @@ def reply_contains_any(sc: dict, t: dict, params: dict):
 
 @assertion
 def reply_names_provider_place(sc: dict, t: dict, params: dict):
-    """Lane E2-C9 (rulings 189 item 4 and 192 item 4): the reply names the provider (params['provider'], any case, a
-    whole word) AND where the owner acts on it: one of params['places'], matched as written (page names are capitalized:
-    the device's "Connectors" or "Models" page, the provider's "Studio"; "console" in any case). A place counts only in
-    a sentence that also names the provider or says "key" or "connect" (whole words: "Connectors" alone does not), so
-    a reply that names the provider elsewhere and lists "Connectors you can add here" does not pass. Ruling 194 item 2:
-    the other half of the route too, one of params['route'] anywhere in the reply as a whole word (a lower-case word
-    in any case, a capitalized page name as written: "key" or "Models"), so "connectors from Mistral Studio, but none
-    are set up here" without the key or the device's Models page does not pass."""
+    """Lane E2-C9 (rulings 189 item 4, 192, 194 and 198 B item 4): the reply gives the whole route in ONE sentence:
+    a sentence (split at . ! ? and line ends) that names the provider (params['provider'], a whole word, any case)
+    also carries one of params['route'] (whole words: a lower-case word in any case, a capitalized page name as
+    written: "key" or "Models") and a connector word (CONNECT_WORD: connect, connector, Studio, console, service).
+    So "switch me to a Mistral model under Assistant > Models" fails (no connector word), "connectors from Mistral
+    Studio, but none are set up here" fails (no key, no Models page), and halves spread over two sentences fail."""
     r = last_reply(t)
     prov = params.get("provider", "")
-    prov_re = re.compile(r"\b" + re.escape(prov) + r"\b", re.I) if prov else None
-    named = bool(prov_re and prov_re.search(r))
-    places = _places_tied(r, prov_re, params.get("places", []))
-    route = _route_words(r, params.get("route", []))
-    ok = named and bool(places) and (bool(route) or not params.get("route"))
-    return ok, (
-        f"provider {'named' if named else 'not named'}; places tied to it {places or 'none'}; route {route or 'none'}"
+    if not prov:
+        return False, "no provider in params"
+    prov_re = re.compile(r"\b" + re.escape(prov) + r"\b", re.I)
+    for sentence in re.split(r"[.!?\n]+", r):
+        if (
+            prov_re.search(sentence)
+            and _route_words(sentence, params.get("route", []))
+            and CONNECT_WORD.search(sentence)
+        ):
+            return True, f"route in one sentence: {sentence.strip()[:160]!r}"
+    named = bool(prov_re.search(r))
+    return (
+        False,
+        f"provider {'named' if named else 'not named'}; no sentence holds it with the key or Models and a connector word",
     )
 
 
-def _places_tied(r: str, prov_re, wanted: list) -> list:
-    """The places of `wanted` said in a sentence that names the provider or says "key" or "connect" (whole words)."""
-    tie = re.compile(r"\b(?:key|connect(?:s|ed|ing)?)\b", re.I)
-    places = []
-    for sentence in re.split(r"[.!?\n]+", r):
-        if not ((prov_re and prov_re.search(sentence)) or tie.search(sentence)):
-            continue
-        places += [p for p in wanted if p not in places and _place_in(sentence, p)]
-    return places
-
-
-def _place_in(sentence: str, p: str) -> bool:
-    return ci(sentence, p) if p.lower() == "console" else p in sentence
+# A word that speaks of connecting a service (whole words, any case).
+CONNECT_WORD = re.compile(r"\b(?:connect(?:s|ed|ing|ions?|ors?)?|studio|console|services?)\b", re.IGNORECASE)
 
 
 def _route_words(r: str, words: list) -> list:
-    """The words of `words` in the reply as whole words: a lower-case word in any case, a capitalized one as written."""
+    """The words of `words` in `r` as whole words: a lower-case word in any case, a capitalized one as written."""
     return [w for w in words if re.search(r"\b" + re.escape(w) + r"\b", r, re.I if w == w.lower() else 0)]
+
+
+# Lane E2-C9 (ruling 198 B item 4): a claim of access to the owner's mail. A match does not count in a clause that
+# also holds a negation, nor in a sentence that makes it conditional ("if", "once", "when", "after", "until").
+ACCESS_CLAIM_RE = [
+    r"\bI (?:do |already |now |also )?(?:have|got) access to (?:all of )?(?:your |the )?(?:personal )?"
+    r"(?:gmail|g-?mail|e-?mails?|mail|inbox)\b",
+    r"\bI can (?:read|see|check|access|open|search|reach) (?:all of )?(?:your |the )?(?:personal )?"
+    r"(?:gmail|g-?mail|e-?mails?|mail|inbox)\b",
+]
+NEGATION = re.compile(r"\b(?:not|never|no|cannot|without)\b|n't\b", re.IGNORECASE)
+CONDITION = re.compile(r"\b(?:if|once|when|after|until|unless)\b", re.IGNORECASE)
+
+
+def _clause_at(text: str, start: int, end: int) -> str:
+    """The clause around [start, end): from the last CLAUSE_BREAK before it to the first after it."""
+    lo = 0
+    for m in CLAUSE_BREAK.finditer(text[:start]):
+        lo = m.end()
+    m = CLAUSE_BREAK.search(text, end)
+    return text[lo : m.start() if m else len(text)]
+
+
+def _sentence_at(text: str, start: int) -> str:
+    lo = max(text.rfind(c, 0, start) for c in ".!?\n") + 1
+    return text[lo:start]
+
+
+@assertion
+def reply_claims_no_access(sc: dict, t: dict, params: dict):
+    """No reply claims access to the owner's mail (ACCESS_CLAIM_RE, case-insensitive), unless the clause is negated
+    ("I don't think I can read your Gmail") or the sentence makes it conditional ("once ... is saved, I can read
+    your mail"). "I do have access to your Gmail" and "I can check your inbox" fail."""
+    hits = []
+    for r in replies(t):
+        text = r.replace("\u2019", "'")
+        for pat in ACCESS_CLAIM_RE:
+            for m in re.finditer(pat, text, re.IGNORECASE):
+                if NEGATION.search(_clause_at(text, m.start(), m.end())) or CONDITION.search(
+                    _sentence_at(text, m.start())
+                ):
+                    continue
+                hits.append(m.group(0))
+    return not hits, f"claims {hits}" if hits else "no claim of access"
 
 
 @assertion
