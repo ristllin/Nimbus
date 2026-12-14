@@ -13,9 +13,9 @@ commands), with Wi-Fi up.
 The legs, in this order (the last one leaves the card unopenable on purpose):
 * sector 0 fails once (FAULT sd mbr once: the partition table, written last, fails on try 1): try 2 repairs it,
   "formatted", the card mounts, and a seeded marker file and memory are gone across two restarts;
-* every card call refused (FAULT sd on): each try the gate admits fails on its first call (the latch may close and
-  stop the retries), so the format ends "failed"; the device cannot know nothing was written, so its note says the
-  card may have changed and to check its files; the seeded marker is still there;
+* the card's gate closed (FAULT sd on: every call fails at once): the route refuses before anything is queued or
+  written (409, not-answering, the device's words), the device keeps running, the refusal leaves its page note and
+  durable log line, and the seeded marker is still there;
 * sector 0 fails always, with the old partition table first pointed at 64 (CARDMBRSTART 64, the bench's case of
   ruling 207): every try leaves a real half-made volume; "failed" after three tries, a restart, the card does not
   mount, and the boot line, the page's note and the route's answer are the ones for a card that does not open.
@@ -53,6 +53,7 @@ REJOIN_S = 60.0
 MARKER = b"E2-F1 marker: this file must not survive a format"
 # The device's words (lib/core/include/nimbus/sys/card_format.h cardFormatScreenLine), byte for byte.
 DOES_NOT_OPEN_LINE = "Couldn't format: the SD card does not open. Format it on a computer."
+NOT_ANSWERING_LINE = "Couldn't format: the SD card is not answering. Nothing was erased. Restart and try again."
 RECOVERY = (
     "RECOVER THE BENCH CARD: open the serial capture first, then flash the recovery sketch (its format_if_empty "
     "mount repairs the card), keep every line it prints, then flash the test image back."
@@ -234,18 +235,22 @@ def test_sector0_failing_once_is_repaired_by_the_second_try(target):
             assert "format" not in files, f"files.format outlived its boot: {files}"
 
 
-def test_every_call_failing_ends_failed_and_writes_nothing(target):
-    """Bookkeeping only: FAULT sd on fails every card call, so the try the gate admitted writes nothing."""
+def test_a_card_whose_gate_is_closed_is_refused_before_anything(target):
+    """FAULT sd on closes the card's gate (every call fails at once): the route refuses before anything is queued or
+    written, with the device's not-answering words; the device keeps running, the refusal leaves its page note and
+    its durable log line, and the seeded marker is still there once the seam is lifted."""
     target.seed()
     target.device.cmd("FAULT sd on", "FAULT", timeout=5)
-    end, tries, _ = target.format_and_restart()
-    assert end == "failed" and 1 <= tries <= 3, f"format ended {end} after {tries} tries started"
-    assert target.mounted(), "the card did not mount, though nothing was written"
+    r = target.post_format()
+    assert r.status_code == 409, f"{r.status_code} {r.text}"
+    assert r.json() == {"error": NOT_ANSWERING_LINE, "refused": "not-answering"}, r.text
+    target.device.expect("card format: not-answering; nothing was written", timeout=10)
     files = target.state().get("files", {})
-    assert files.get("format") == "failed" and files.get("formatMounted") is True, files
-    note = files.get("formatNote", "")
-    assert "may have changed" in note and "Check its files" in note, files
-    assert target.has_marker(), "the marker is gone, though every call was refused"
+    assert files.get("format") == "not-answering" and files.get("formatNote") == NOT_ANSWERING_LINE, files
+    target.device.cmd("FAULT clear", "FAULT", timeout=5)
+    target.restart()  # the latch learns the card again from a fresh boot
+    assert target.mounted(), "the card did not mount after the refusal"
+    assert target.has_marker(), "the marker is gone, though the request was refused"
 
 
 def test_sector0_failing_always_leaves_a_card_that_does_not_open_and_says_so(target):
