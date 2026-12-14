@@ -1,7 +1,138 @@
 {
   "lane": "E2-F1",
-  "allowance_bytes": 4096,
-  "envs": {"esp32s3-cyd-e2": 4096, "esp32s3-cyd": 4096},
+  "allowance_bytes": 6144,
+  "envs": {
+    "esp32s3": 6144,
+    "esp32s3-cyd": 6144,
+    "esp32s3-cyd-35-e1": 6144,
+    "esp32s3-cyd-35-e2": 6144,
+    "esp32s3-cyd-40-e1": 6144,
+    "esp32s3-cyd-40-e2": 6144,
+    "esp32s3-cyd-e1": 6144,
+    "esp32s3-cyd-e2": 6144,
+    "esp32s3-e1": 6144,
+    "esp32s3-e2": 6144,
+    "test": 8192,
+    "test-cyd": 8192,
+    "test-cyd-e1": 8192,
+    "test-cyd-e2": 8192,
+    "test-e1": 8192,
+    "test-e2": 8192
+  },
   "static_dram_bytes": 16,
-  "why": "Ruling 208: up to 4,096 B an env, measured in this worktree (lanes/E2-F1/nimbus), base 4b3fed28f against the lane's code tip (the commit before this file's last change): esp32s3-cyd-e2 6,230,496 -> 6,234,560 B (+4,064), esp32s3-cyd 6,325,648 -> 6,329,408 B (+3,760); the figures of the final tip are in lanes/E2-F1/PROGRESS.md. Format card's tries, restart, refusals and words (nimbus/sys/card_format.h, src/sys/card_format_state.cpp, main.cpp runCardFormatNow, the route and the page note); the test seam is in test images only. The same 4,096 B caps every other env with a baseline row (esp32s3, esp32s3-e2, test, test-cyd, test-e2, test-cyd-e2 and the panel twins). The 1,664 B between this worktree's base build and the recorded baseline (6,232,160 and 6,327,312 at 0883b2485, the same source) is in the code bytes of both envs (the docs pack is equal, 131,000 and 416,170 B); it is not a worktree path (the images hold no worktree path, only the framework's package paths, the same in every tree); its cause is not known, so this file counts against this worktree's own base."
+  "why": "Ruling 219 (14 Dec 2026): the coordinator granted 6,144 B for every product env and 8,192 B for the four test envs (test, test-cyd, test-e2, test-cyd-e2: they carry the card seam; test-e1 and test-cyd-e1 the same), measured in this worktree (lanes/E2-F1/nimbus), whole firmware.bin, base aed47bfd9 against the code tip 8d469b262 (round 3 of rulings 214 and 216); the coordinator's reason: the tightest engine-2 env keeps 321,440 B free against its 200,000 B floor and the tightest released-engine env 226,288 B against 150,000 B, this cure stops a format that can leave a card unusable or panic the device, and a trim would cost a full gate round for about 1.7 KB. What it pays for: Format card's tries, restart, refusals, words and record (nimbus/sys/card_format.h, src/sys/card_format_state.cpp, main.cpp runCardFormatNow, the route and the page note), the sound task's card-use handshake (sound_fx, sfx_sync), the latch's answered-since-rescan flag; the test seam (CARDMBRSTART, FAULT sd mbr, MAC?, ASK?) is in test images only. 'figures' holds every built env: base, tip, growth, the allowance that covers it, and the gate's own code-byte delta against the recorded baseline 0883b2485 (docs pack counted apart).",
+  "figures": {
+    "esp32s3-e2": {
+      "base_aed47bfd9": 6197040,
+      "tip_8d469b262": 6202832,
+      "growth": 5792,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 4176
+    },
+    "esp32s3-cyd-e2": {
+      "base_aed47bfd9": 6230496,
+      "tip_8d469b262": 6236288,
+      "growth": 5792,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 4128
+    },
+    "esp32s3": {
+      "base_aed47bfd9": 6291776,
+      "tip_8d469b262": 6297136,
+      "growth": 5360,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 3760
+    },
+    "esp32s3-cyd": {
+      "base_aed47bfd9": 6325648,
+      "tip_8d469b262": 6330944,
+      "growth": 5296,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 3632
+    },
+    "test-e2": {
+      "base_aed47bfd9": 6376896,
+      "tip_8d469b262": 6384096,
+      "growth": 7200,
+      "allowance": 8192,
+      "gate_code_vs_baseline_0883b2485": 5584
+    },
+    "test-cyd-e2": {
+      "base_aed47bfd9": 6409024,
+      "tip_8d469b262": 6416144,
+      "growth": 7120,
+      "allowance": 8192,
+      "gate_code_vs_baseline_0883b2485": 5472
+    },
+    "test": {
+      "base_aed47bfd9": 6473808,
+      "tip_8d469b262": 6480736,
+      "growth": 6928,
+      "allowance": 8192,
+      "gate_code_vs_baseline_0883b2485": 5280
+    },
+    "test-cyd": {
+      "base_aed47bfd9": 6505840,
+      "tip_8d469b262": 6512656,
+      "growth": 6816,
+      "allowance": 8192,
+      "gate_code_vs_baseline_0883b2485": 5120
+    },
+    "esp32s3-cyd-35-e2": {
+      "base_aed47bfd9": 6230576,
+      "tip_8d469b262": 6236368,
+      "growth": 5792,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 4096
+    },
+    "esp32s3-cyd-40-e2": {
+      "base_aed47bfd9": 6230576,
+      "tip_8d469b262": 6236368,
+      "growth": 5792,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 4096
+    },
+    "esp32s3-e1": {
+      "base_aed47bfd9": 6291824,
+      "tip_8d469b262": 6297184,
+      "growth": 5360,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 3712
+    },
+    "esp32s3-cyd-e1": {
+      "base_aed47bfd9": 6325696,
+      "tip_8d469b262": 6331008,
+      "growth": 5312,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 3616
+    },
+    "esp32s3-cyd-35-e1": {
+      "base_aed47bfd9": 6325776,
+      "tip_8d469b262": 6331072,
+      "growth": 5296,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 3600
+    },
+    "esp32s3-cyd-40-e1": {
+      "base_aed47bfd9": 6325760,
+      "tip_8d469b262": 6331056,
+      "growth": 5296,
+      "allowance": 6144,
+      "gate_code_vs_baseline_0883b2485": 3600
+    },
+    "test-e1": {
+      "base_aed47bfd9": 6473856,
+      "tip_8d469b262": 6480784,
+      "growth": 6928,
+      "allowance": 8192,
+      "gate_code_vs_baseline_0883b2485": "no baseline row"
+    },
+    "test-cyd-e1": {
+      "base_aed47bfd9": 6505888,
+      "tip_8d469b262": 6512704,
+      "growth": 6816,
+      "allowance": 8192,
+      "gate_code_vs_baseline_0883b2485": "no baseline row"
+    }
+  }
 }
