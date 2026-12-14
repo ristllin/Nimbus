@@ -345,6 +345,9 @@ def test_the_scenario_moment_is_always_ahead_so_any_day_and_hour_runs_at_the_sce
     assert e2_driver.scenario_moment({"clock": "no time"}, _london(2026, 11, 30, 9, 0)) is None
 
 
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="the clock shim is a macOS dylib (cc -dynamiclib, DYLD_INSERT_LIBRARIES)"
+)
 def test_the_engine1_driver_runs_under_the_clock_shim_moved_to_the_scenarios_moment(tmp_path):
     """E2-Z39 item 7: hon_driver (any release's binary) has no test clock: run_eval moves its wall clock to the
     same moment with tools/refloop/time_shim.c; engine 2 gets the moment as --at."""

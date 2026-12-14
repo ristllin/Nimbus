@@ -82,7 +82,13 @@ class RunnerSurvivesCutRecord(unittest.TestCase):
             with self.subTest(cut_in=where):
                 path = self.dir / "raw" / "m" / "lc-fake" / f"rep{rep}.json"
                 ctx = {"host": "mistral", "spent": {}, "cap": None}
-                with mock.patch.object(mod, "DRIVER", write_driver(self.dir, where, "ok")):
+                # The capture shim is a macOS dylib (DYLD_INSERT_LIBRARIES) that needs curl-config and pyyaml;
+                # this test is about the record, so the leg runs without it on any host (CI is Linux).
+                no_shim = lambda url, clock_env: {**clock_env, "REFLOOP_CAPTURE": url}  # noqa: E731
+                with (
+                    mock.patch.object(mod, "DRIVER", write_driver(self.dir, where, "ok")),
+                    mock.patch.object(mod, "engine1_capture_env", no_shim),
+                ):
                     with contextlib.redirect_stdout(io.StringIO()):
                         mod.run_rep(sc, "m", args, rep, path, ctx)
                 self.assertTrue(path.exists(), "the leg stopped before it wrote its record")

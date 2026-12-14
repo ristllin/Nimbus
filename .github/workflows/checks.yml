@@ -173,6 +173,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # tools/release_gate/test_golden_scope.py checks the range HEAD~1..HEAD; a depth-1 clone has no HEAD~1.
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
