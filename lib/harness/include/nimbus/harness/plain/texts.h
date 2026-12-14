@@ -242,19 +242,18 @@ inline constexpr char kConnCards[] = " Connectors set up by hand, reached with a
 inline constexpr char kConnMore[] = " more not shown";
 // Lane E2-C9 (rulings 189 item 4, 192 and 194; PC-0587): the way to more services, at the end of the owner's
 // connector text, linked to the list before it (the list is not all), with no service name. Without a key Mistral
-// accepted (no key, or one it refused): kConnBeyond + kConnViaKey after the list of connectors to set up, or
-// kConnViaKeyAlone when there is no list.
+// accepted (no key, or one it refused): kConnBeyond + kConnAnyAfter + kConnViaKey after the list of connectors to set
+// up, or kConnAnyFirst + kConnViaKey when there is no list (" Beyond these, any service ..." / " Any service ...").
 inline constexpr char kConnBeyond[] = " Beyond these";
+inline constexpr char kConnAnyAfter[] = ", any";
+inline constexpr char kConnAnyFirst[] = " Any";
 inline constexpr char kConnViaKey[] =
-    ", any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts "
-    "is saved under Assistant > Models.";
-inline constexpr char kConnViaKeyAlone[] =
-    " Any service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts "
-    "is saved under Assistant > Models.";
-// With a key (not looked for yet, looking now, the key changed, a search finished): kConnBeyondFound (after the list)
-// or kConnBeyondFoundAlone (no list), then kConnLater.
-inline constexpr char kConnBeyondFound[] = " Beyond these and the found ones";
-inline constexpr char kConnBeyondFoundAlone[] = " Beyond the found ones";
+    " service connected in Mistral Studio (Connectors) is listed here once a Mistral API key that Mistral accepts is "
+    "saved under Assistant > Models.";
+// With a key (not looked for yet, looking now, the key changed, a search finished): kConnBeyond + kConnAndFound (after
+// the list) or kConnBeyondFound (no list), then kConnLater (" Beyond these and the found ones, a service ...").
+inline constexpr char kConnAndFound[] = " and the found ones";
+inline constexpr char kConnBeyondFound[] = " Beyond the found ones";
 inline constexpr char kConnLater[] =
     ", a service connected in Mistral Studio (Connectors) is found here by Refresh (Assistant > Connectors).";
 

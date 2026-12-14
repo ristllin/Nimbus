@@ -329,19 +329,28 @@ std::string connectorsLine(const RequestFacts& f, const std::vector<ToolSpec>& t
                                                                                  listed(tools, kConnectorCallName),
                                                              listed(tools, "agent_start"))
                                              : std::string();
-  const bool hasList = f.turn->who->owner && !f.connectorsToAdd.empty();
-  const std::string way = f.turn->who->owner ? connectorWay(f.connectors.state, hasList) : std::string();
-  if (!hasList) return known + way;
-  std::string names;
-  for (const std::string& n : f.connectorsToAdd) {
-    const std::string one = oneLine(n, 32);
-    if (names.size() + one.size() > kConnectorNamesMax) break;
-    names += (names.empty() ? " " : ", ") + one;
+  if (!f.turn->who->owner) return known;
+  const bool hasList = !f.connectorsToAdd.empty();
+  const std::string way = connectorWay(f.connectors.state, hasList);
+  std::string out;
+  if (hasList) {
+    out = td::kMoreConnectors;
+    size_t names = 0;
+    for (const std::string& n : f.connectorsToAdd) {
+      const std::string one = oneLine(n, 32);
+      if (names + one.size() > kConnectorNamesMax) break;
+      out += names ? ", " : " ";
+      out += one;
+      names += one.size() + (names ? 2 : 1);
+    }
+    out += '.';
   }
   // Lane E2-C9 (ruling 194): without an accepted key, "Beyond these" right after the list it speaks of; with a key,
   // after the found line too ("these and the found ones").
   const bool keyless = f.connectors.state == FoundState::NoKey || f.connectors.state == FoundState::KeyRefused;
-  return std::string(td::kMoreConnectors) + names + "." + (keyless ? way + known : known + way);
+  out += (hasList && keyless) ? way : known;
+  out += (hasList && keyless) ? known : way;
+  return out;
 }
 
 // Lane E2-C2: the two connector tools are offered only on the owner's own turn while a registry holds an account.
