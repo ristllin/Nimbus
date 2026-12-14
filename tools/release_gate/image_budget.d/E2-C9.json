@@ -1,5 +1,5 @@
 {
   "lane": "E2-C9",
   "allowance_bytes": 512,
-  "why": "the way to more services after the owner's connector lines (PC-0587), tied to the list before it (ruling 194); base 15bb3cf67 and tip 33c0ac871 built in the lane's worktree (ruling 175), firmware.bin: esp32s3-cyd-e2 +496 B, esp32s3-cyd +0 B"
+  "why": "the way to more services after the owner's connector lines (PC-0591), tied to the list before it (ruling 194); base ba640777e and tip f17d8a977 built in the lane's worktree (ruling 175), firmware.bin: esp32s3-cyd-e2 6,226,848 -> 6,227,344 (+496 B), esp32s3-cyd 6,324,432 -> 6,324,432 (+0 B)"
 }
