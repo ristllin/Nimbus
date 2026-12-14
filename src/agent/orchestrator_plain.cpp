@@ -67,6 +67,7 @@
 #include "../sys/crash_report.h"    // the crash journal of a person's turn, the kept notice (E2-FIX12)
 #include "../sys/heap_watch.h"     // heapwatch::psramFirst - the turn's PSRAM-first switch
 #include "nimbus/request_memory.h"   // lane E2-M1: a request the device's own memory failed
+#include "nimbus/net/tg_kept_line.h"   // lane E2-M1: the kept memory line (Telegram)
 #include "../sys/psram_static.h"   // the notice slot in PSRAM, as on engine 1
 #include "files_subsystem.h"    // files::recentFiles - the file tools' recent-files list (E2-TOOLS)
 #include <LittleFS.h>           // the jobs' stop list on flash (lane E2-P-SUB)
@@ -1595,61 +1596,37 @@ void turnRows(const plain::ChatBinding& b, const String& chatId, const plain::Ch
   if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);   // G41: once per turn
 }
 
-// Lane E2-M1 round 2 (finding C), round 3 (finding B): a turn's status line the channel did not take (a Telegram
-// send under the same memory squeeze that ended the turn) is kept, one per chat in a small fixed table, and sent again
-// from the poll pump every kUnsentRetryMs until Telegram takes it, for at most kUnsentKeepMs. It is dropped (logged)
-// when that time is over, when Telegram refuses the text itself (not a link or memory failure), when a later turn of
-// the same chat delivers, or when the owner writes in that chat again (the line would be stale). RAM only: a restart
-// drops it. tg_poll only.
-constexpr uint32_t kUnsentRetryMs = 15000, kUnsentKeepMs = 15UL * 60UL * 1000UL;
-constexpr size_t kUnsentChats = 4;
-struct UnsentLine {
-  String chat;
-  std::string line;
-  uint32_t at = 0, tried = 0;
-};
-UnsentLine s_unsent[kUnsentChats];
-void dropUnsent(UnsentLine& u, const char* why) {
-  if (u.line.empty()) return;
-  alogf("e2: the kept status line for %s was dropped (%s)", u.chat.c_str(), why);
-  u = UnsentLine{};
-}
-// The owner wrote again, or a later turn of the chat delivered: its kept line is stale.
+// Lane E2-M1: a turn's memory line Telegram did not take (its send under the same squeeze that ended the turn),
+// kept and sent again from the poll pump by the rules of nimbus/net/tg_kept_line.h (why not the reply drain is said
+// there): only the memory line, one per chat, cleared by any later sending turn of the chat, a routine's report or
+// the owner writing again, dropped for a refusal or a chat no longer allowed, a lost answer counted as the drain
+// counts it, at most 15 min. RAM only: a restart drops it. tg_poll only.
+nimbus::net::KeptLines s_kept;
 void clearUnsent(const String& chatId, const char* why) {
-  for (UnsentLine& u : s_unsent)
-    if (u.chat == chatId) dropUnsent(u, why);
+  if (s_kept.clear(std::string(chatId.c_str())))
+    alogf("e2: the kept memory line for %s was dropped (%s)", chatId.c_str(), why);
 }
 void keepUnsentLine(const String& chatId, const plain::TurnOutcome& out) {
-  if (out.delivered) clearUnsent(chatId, "a later turn answered");
-  if (!out.statusUnsent || out.statusText.empty() || localChat(chatId)) return;
-  UnsentLine* slot = &s_unsent[0];
-  for (UnsentLine& u : s_unsent) {
-    if (u.chat == chatId || u.line.empty()) {
-      slot = &u;
-      break;
-    }
-    if (u.at < slot->at) slot = &u;   // all held: the oldest goes
-  }
-  dropUnsent(*slot, "replaced");
-  slot->chat = chatId;
-  slot->line = out.statusText;
-  slot->at = slot->tried = millis();
-  alogf("e2: the status line for %s was not sent: kept, sent again when Telegram takes it", chatId.c_str());
+  const bool sentAny = out.delivered || (!out.statusText.empty() && !out.statusUnsent);
+  if (sentAny) clearUnsent(chatId, "a later turn of the chat sent");
+  if (out.status != plain::StatusLine::CrashNotice || !out.statusUnsent || out.statusText.empty() || localChat(chatId))
+    return;
+  nimbus::net::KeptLines::Kept k;
+  if (!s_kept.keep(std::string(chatId.c_str()), out.statusText, telegram::lastPartProof(), millis(), k)) return;
+  if (k.evicted) alogf("e2: the kept memory line for %s was dropped (the table is full)", k.evictedChat.c_str());
+  alogf("e2: the memory line for %s was not sent: kept, sent again when Telegram takes it", chatId.c_str());
 }
 void retryUnsentLine() {
-  for (UnsentLine& u : s_unsent) {
-    if (u.line.empty() || millis() - u.tried < kUnsentRetryMs) continue;
-    u.tried = millis();
-    bool refused = false;
-    if (telegram::sendPartRefusal(u.chat, u.line, refused)) {
-      alogf("e2: the kept status line for %s was sent after %u s", u.chat.c_str(), (unsigned)((millis() - u.at) / 1000));
-      u = UnsentLine{};
-    } else if (refused) {
-      dropUnsent(u, "Telegram refused it");
-    } else if (millis() - u.at >= kUnsentKeepMs) {
-      dropUnsent(u, "not taken for 15 min");
-    }
-  }
+  s_kept.pump(
+      millis(),
+      [](const std::string& chat, const std::string& line) { return telegram::sendKeptPart(String(chat.c_str()), line); },
+      [](const std::string& chat) { return !noAccess(String(chat.c_str())); },
+      [](const std::string& chat, nimbus::net::KeptLines::Step step, const char* why) {
+        if (step == nimbus::net::KeptLines::Step::Sent)
+          alogf("e2: the kept memory line for %s was sent%s%s", chat.c_str(), *why ? ": " : "", why);
+        else
+          alogf("e2: the kept memory line for %s was dropped (%s)", chat.c_str(), why);
+      });
 }
 
 // One turn of `b` for `msg` (its day-stream row already written) and what follows it: the figures,
@@ -2661,8 +2638,9 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
     d.tzMinutes = tzNow();
     d.routineModel = sub;
     d.standIn = standIn;   // R8: the fire starts on the stand-in
-    d.fired = [provider, sub](const plain::FireReport& rep) {
+    d.fired = [provider, sub, chat](const plain::FireReport& rep) {
       s_fireResult = fireResultWord(rep.result);   // E2-Z17 (B1): the fire's log line says where the note went
+      if (rep.result == plain::FireResult::Sent) clearUnsent(chat, "a routine's report was sent");   // E2-M1
       s_fireTools = rep.tools;                     // E2-Z21 (item 6): and the tools it offered
       store::recordProviderSpend(plain::turnSpendOf(rep.outcome, provider, sub), "routine");
       // E2-FIX14: the park learns what the routine's head answered; nobody was told, so the owner's next

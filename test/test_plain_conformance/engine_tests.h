@@ -1414,6 +1414,25 @@ inline void test_e2m1_a_held_reply_whose_extra_round_failed_for_memory_is_the_an
   TEST_ASSERT_TRUE(plain::surface::turnEndRow(out, "anthropic", "m", true).find("\"ok\":true") != std::string::npos);
 }
 
+// Lane E2-M1 final round (finding C): the held reply noMemory() chose to send cannot be sent (the channel refuses
+// everything under the squeeze): the turn ends on the memory cause with its line (unsent, for the device's kept
+// path), and the row is not ok.
+inline void test_e2m1_a_held_reply_that_could_not_be_sent_leaves_the_memory_line() {
+  txb::Battery b;
+  b.platform.freeHeap = [] { return 6500u; };
+  holdOnce(b);
+  b.model.push(sp::say("Logged it."));
+  b.model.push(sp::memoryCut());
+  b.channel.send = [](const std::string&, const std::string&) { return false; };
+  plain::TurnOutcome out;
+  TXB_OK(b.owner("log it", out));
+  TEST_ASSERT_FALSE(out.delivered);
+  TEST_ASSERT_EQUAL_STRING("memory", out.end.cause.c_str());
+  TEST_ASSERT_TRUE(out.statusUnsent);
+  TEST_ASSERT_EQUAL_STRING(texts::device_notes::kNoMemory, out.statusText.c_str());
+  TEST_ASSERT_TRUE(plain::surface::turnEndRow(out, "anthropic", "m", true).find("\"ok\":false") != std::string::npos);
+}
+
 inline void test_a_failed_write_receipt_is_never_replaced_by_a_weaker_line() {
   txb::Battery b;
   TXB_OK(b.boot());
@@ -2906,6 +2925,7 @@ inline void run() {
   RUN_TEST(test_the_last_round_with_only_calls_ends_with_the_limit_line);
   RUN_TEST(test_a_held_reply_survives_a_cut_or_empty_extra_round);
   RUN_TEST(test_e2m1_a_held_reply_whose_extra_round_failed_for_memory_is_the_answer);
+  RUN_TEST(test_e2m1_a_held_reply_that_could_not_be_sent_leaves_the_memory_line);
   RUN_TEST(test_a_failed_write_receipt_is_never_replaced_by_a_weaker_line);
   RUN_TEST(test_rung_one_stubs_the_oldest_closed_bulk_only_as_far_as_needed);
   RUN_TEST(test_rung_one_moves_in_rare_steps_so_turns_share_one_prefix);

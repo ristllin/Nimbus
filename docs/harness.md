@@ -803,10 +803,12 @@ durability around it and nothing that reads, edits or appends to the model's tex
   and never moves it to another head; otherwise the turn ends with the memory line and cause `memory` (after effects
   that landed, the line names them in the same message; a held reply that goes out is the answer, with no line).
   The request's own refused state, the exchange's or its planner's, ends the same way. A summary request that failed
-  so keeps its rung and its failure count; a parked head's re-check that failed so gives its probe back. A status
-  line Telegram did not take is kept (one per chat, in RAM: a restart drops it) and sent again from the poll pump
-  every 15 s for up to 15 minutes; it is dropped when Telegram refuses the text, when a later turn of that chat
-  answers, or when the owner writes in that chat again. Proof: the
+  so keeps its rung and its failure count; a parked head's re-check that failed so gives its probe back. A memory
+  line Telegram did not take is kept (`nimbus/net/tg_kept_line.h`: one per chat, in RAM, so a restart drops it) and
+  sent again from the poll pump every 15 s for up to 15 minutes; it is dropped when Telegram refuses the text, when
+  the chat is no longer allowed, when a later turn of that chat sends anything or a routine's report reaches it, or
+  when the owner writes there again; a send whose answer was lost counts as the reply drain counts it (two copies at
+  most, the first send included). Proof: the
   `test_e2m1_*` cases of `test_plain_chat_binding`, `test_plain_compact`, `test_unattended` and `test_request_memory`.
   A turn's chat row (`ev:turnend`) reads `ok` only when the turn ended on its answer (cause `reply`, `cut`, or a
   guard's last round that delivered one).

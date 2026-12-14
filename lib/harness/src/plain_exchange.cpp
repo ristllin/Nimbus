@@ -301,6 +301,7 @@ class Exchange {
 
   void send() {
     http_.timeoutMs = minU(readWindow(), remaining());
+    memoryResend_ = false;
     // A routed request tells the router when the device gives up on it (x-cumulo-deadline-ms).
     if (routed_ && http_.timeoutMs > providers::kRoutedDeadlineSlackMs)
       http_.headers.emplace_back(providers::kRoutedDeadlineHeader,
@@ -340,7 +341,8 @@ class Exchange {
   }
 
   // The read window of the next request: the route's, or the memory resend's shorter one (E2-M1 round 3).
-  uint32_t readWindow() const { return memoryRetried_ ? minU(window_, kMemoryResendMs) : window_; }
+  // Only the memory resend itself reads with the short window (final round, finding C): the flag is spent by send().
+  uint32_t readWindow() const { return memoryResend_ ? minU(window_, kMemoryResendMs) : window_; }
 
   // No answer, or an answer cut short and unreadable (round 2 finding F1: a 2xx whose body the device's memory cut).
   bool memoryFailed(bool answered, const HttpResponse& resp) const {
@@ -440,6 +442,7 @@ class Exchange {
     wait(kRetryWaitMs[0]);
     if (deps_.platform->freeHeap() < kLocalMemoryFloor) return false;
     ++sameHost_;
+    memoryResend_ = true;
     return true;
   }
 
@@ -568,6 +571,7 @@ class Exchange {
   bool noRoom_ = false;
   bool localMemory_ = false;     // the last request failed for the device's own memory (E2-M1)
   bool memoryRetried_ = false;   // its one resend was considered (E2-M1)
+  bool memoryResend_ = false;    // the next request is that resend: its read is capped (E2-M1 final round)
   bool parseNoMemory_ = false;   // the last answer's parse was refused by the device's memory (E2-M1 round 3)
 };
 

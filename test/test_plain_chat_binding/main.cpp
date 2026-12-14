@@ -2604,9 +2604,25 @@ static void test_e2m1_a_report_turn_failed_for_memory_never_fails_over() {
   TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
 }
 
+// Final round (finding C): only the memory resend reads with the 30 s window; a later request of the same exchange
+// (the cut answer's retry) reads with the route's whole window again.
+static void test_e2m1_only_the_memory_resend_reads_with_the_short_window() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::memoryCut());
+  dev.model.push(sp::cut("Half an answ"));
+  dev.model.push(sp::say("The whole answer."));
+  (void)dev.say("Read the device log.");
+  const auto& r = dev.model.requests();
+  TEST_ASSERT_EQUAL(3, (int)r.size());
+  TEST_ASSERT_TRUE_MESSAGE(r[1].req.timeoutMs <= plain::kMemoryResendMs, "the resend's read is not capped");
+  TEST_ASSERT_TRUE_MESSAGE(r[2].req.timeoutMs > plain::kMemoryResendMs, "a later request kept the resend's cap");
+}
+
 static void runE2m1Tests() {
   RUN_TEST(test_e2m1_a_memory_failure_after_a_write_with_text_beside_the_call);
   RUN_TEST(test_e2m1_a_report_turn_failed_for_memory_never_fails_over);
+  RUN_TEST(test_e2m1_only_the_memory_resend_reads_with_the_short_window);
   RUN_TEST(test_e2m1_a_memory_failure_never_fails_over_and_says_so);
   RUN_TEST(test_e2m1_memory_back_after_the_wait_asks_the_same_host_once_more);
   RUN_TEST(test_e2m1_one_memory_resend_at_most);

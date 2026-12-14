@@ -389,7 +389,7 @@ static void test_a_turn_writes_one_turnend_row_with_its_turn_tag() {
     bool ok;
   };
   for (const Case& k : {Case{"memory", false, false}, Case{"provider:transport", false, false}, Case{"empty", true, false},
-                        Case{"paused", false, false}, Case{"cut", true, true}, Case{"limit:rounds", true, true},
+                        Case{"paused", false, false}, Case{"cut", true, true}, Case{"limit:rounds", true, true}, Case{"reply", false, false},
                         Case{"limit:rounds", false, false}, Case{"stopped", false, false}}) {
     plain::TurnOutcome o;
     o.delivered = k.delivered;
