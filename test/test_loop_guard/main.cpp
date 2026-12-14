@@ -403,11 +403,13 @@ static void test_the_card_format_runs_off_the_watchdog_under_the_card_lock() {
   const std::string& f = mainFns.at("runCardFormatNow");
   const size_t refuse = f.find("cardFormatRefusal("), quiesce = f.find("telegram::quiesce("),
                off = f.find("esp_task_wdt_delete("), lockAt = f.find("tryLock("), barrier = f.find("raiseFormatBarrier("),
-               idle = f.find("waitIdle("), tries = f.find("runCardFormat("), on = f.find("esp_task_wdt_add("),
+               sound = f.find("cardFormatSoundIdle("), idle = f.find("waitIdle("), tries = f.find("runCardFormat("),
+               on = f.find("esp_task_wdt_add("),
                restart = f.find("ESP.restart()");
-  TEST_ASSERT_TRUE_MESSAGE(refuse < quiesce && quiesce < off && off < lockAt && lockAt < barrier && barrier < idle &&
+  TEST_ASSERT_TRUE_MESSAGE(refuse < quiesce && quiesce < off && off < lockAt && lockAt < barrier && barrier < sound &&
+                               sound < idle &&
                                idle < tries && tries < on && on < restart && restart != std::string::npos,
-                           "runCardFormatNow: refusal, quiesce, off the watchdog, lock, barrier, idle, tries, "
+                           "runCardFormatNow: refusal, quiesce, off the watchdog, lock, barrier, sound task idle, idle, tries, "
                            "watchdog on, restart");
   // The card lock is held to the restart: no unlock anywhere in the format.
   TEST_ASSERT_EQUAL_size_t(std::string::npos, f.find("unlock("));

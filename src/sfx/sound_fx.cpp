@@ -4,6 +4,7 @@
 #include "music.h"   // streamMp3File (MP3 reply playback) + stopForSpeech (I2S duck)
 
 #include <Arduino.h>
+#include <atomic>
 #include <ArduinoJson.h>
 #include <SD.h>
 #include <LittleFS.h>
@@ -234,6 +235,13 @@ void playReply(const Item& it) {
   replyDone(it.ticket);   // a no-op for a failed ticket: done never hides a failure
 }
 
+// E2-F1: work in progress on this task (cardWorkIdle()); held around each item and each sync step.
+std::atomic<int> g_cardWork{0};
+struct CardWork {
+  CardWork() { g_cardWork.fetch_add(1); }
+  ~CardWork() { g_cardWork.fetch_sub(1); }
+};
+
 void sfxTask(void*) {
   Item it;
   for (;;) {
@@ -243,6 +251,7 @@ void sfxTask(void*) {
     // ~25 KB resting internal heap. A sound queued mid-download plays right
     // after the current bounded step finishes (a few seconds, worst case).
     if (xQueueReceive(g_q, &it, pdMS_TO_TICKS(2000)) == pdTRUE) {
+      CardWork busy;   // E2-F1
       if (it.speak) {
         // Spoken reply. /reply.wav|/reply.mp3 may be overwritten by a rapid next
         // synth - acceptable for speech (latest wins; the older ticket then reads as
@@ -251,8 +260,10 @@ void sfxTask(void*) {
       } else {
         playEvent(it);
       }
-    } else
+    } else {
+      CardWork busy;   // E2-F1
       sfxsync::tick();
+    }
   }
 }
 
@@ -470,6 +481,8 @@ void rescan() {
 }
 
 bool cardIsRawSd() { return &solide::storage::activeFs() == static_cast<fs::FS*>(&SD); }
+
+bool cardWorkIdle() { return g_cardWork.load() == 0; }
 
 const char* tierStr() {
   if (g_level == 0) return "off";

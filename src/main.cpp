@@ -6134,6 +6134,16 @@ static bool cardFormatReady(uint8_t i) {
   nimbus::card::endProbe(ok, millis());
   return nimbus::card::usable();
 }
+// The store's barrier is up: the sound task starts no new card work. Its work in progress (one clip, or one sync
+// step's file download) ends within kCardFormatSoundWaitMs, or the format does not start.
+static bool cardFormatSoundIdle() {
+  const uint32_t t0 = millis();
+  while (!sfx::cardWorkIdle()) {
+    if (millis() - t0 >= nimbus::sys::kCardFormatSoundWaitMs) return false;
+    delay(20);
+  }
+  return true;
+}
 static void runCardFormatNow() {
   using nimbus::sys::CardFormatEnd;
   Serial.println("SD FORMAT -> reformat whole card + restart");
@@ -6156,8 +6166,9 @@ static void runCardFormatNow() {
   const bool locked = agent::memory::tryLock(nimbus::sys::kCardFormatLockWaitMs);   // held to the restart
   if (!locked) {
     run.end = CardFormatEnd::Busy;      // nothing written; the restart brings the poll task back
+  } else if (agent::memory::raiseFormatBarrier(), !cardFormatSoundIdle()) {
+    run.end = CardFormatEnd::Busy;      // the sound task still inside the card: nothing written; the restart ends it
   } else {
-    agent::memory::raiseFormatBarrier();
     const bool idle = nimbus::card::waitIdle(
         nimbus::sys::kCardFormatIdleWaitMs, [] { return (uint32_t)millis(); }, [](uint32_t ms) { delay(ms); });
     if (!idle) Serial.printf("SD FORMAT: a card call in flight past %u ms\n", unsigned(nimbus::sys::kCardFormatIdleWaitMs));

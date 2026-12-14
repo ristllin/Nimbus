@@ -46,6 +46,10 @@ inline constexpr uint32_t kCardFormatRetryGapMs = 1000;
 inline constexpr uint32_t kCardFormatLockWaitMs = 10000;
 // How long it waits for card calls already inside the gate (another task's) to end before the first try.
 inline constexpr uint32_t kCardFormatIdleWaitMs = 3000;
+// How long it waits for the sound task's work in progress (a clip download step of the card's sync: one file over
+// HTTPS) to end; past it the format does not start (Busy): the format's end unmounts the card, and a file call of
+// that task still inside the card then panicked the device (the bench, 14 Dec 2026 18:23Z).
+inline constexpr uint32_t kCardFormatSoundWaitMs = 20000;
 
 struct CardFormatRun {
   CardFormatEnd end = CardFormatEnd::None;

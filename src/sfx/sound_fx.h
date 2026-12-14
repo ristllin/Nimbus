@@ -95,4 +95,10 @@ const char* theme();
 // (beep / loopback / TTS) gate on this so a device set to silent never blares.
 bool        isSilent();
 
+// Lane E2-F1: no sound work is in progress on the sound task right now (a clip from the card, a reply, or a step of
+// the card's clip sync). The card format raises the store's barrier first (no new card work starts: sdUsable() and
+// the sync's gate read it), then waits for this: the format's end unmounts the card, and a file call of this task
+// still inside the card when that happens panicked the device (the bench, 14 Dec 18:23Z: _lock_close assert).
+bool        cardWorkIdle();
+
 }  // namespace sfx
