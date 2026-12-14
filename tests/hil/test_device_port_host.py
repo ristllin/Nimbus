@@ -8,6 +8,8 @@ before the liveness probe could hear it. The port is found by the board's MAC ev
 
 from __future__ import annotations
 
+import types
+
 import pytest
 
 import device as device_mod
@@ -70,7 +72,8 @@ class RecordingSerial:
 
 def test_opening_the_console_never_holds_rts_with_dtr_dropped(monkeypatch):
     RecordingSerial.log = []
-    monkeypatch.setattr(device_mod.serial, "Serial", RecordingSerial)
+    # the module's own stand-in for pyserial: the same with and without pyserial installed (CI installs only pytest)
+    monkeypatch.setattr(device_mod, "serial", types.SimpleNamespace(Serial=RecordingSerial))
     monkeypatch.setattr(device_mod.port_guard, "check_port", lambda port, tool: None)
     ser = Device._open_quiet("/dev/cu.fake", 115200)
     states = [(dtr, rts) for what, dtr, rts in RecordingSerial.log if what != "open"]
