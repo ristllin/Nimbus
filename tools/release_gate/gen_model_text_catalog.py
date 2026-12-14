@@ -142,6 +142,8 @@ E1_SOURCES = {
 # added under SCAN_DIRS with prose literals outside a log call must be in a catalog or here
 # (check_no_prompt_patch.py, with a git base).
 NON_MODEL_FILES: dict = {
+    "lib/core/include/nimbus/sys/card_format.h": "E2-F1: Format card's lines for the device's screen and the "
+    "machine tags /api/state serves the page, text for the person at the device, never sent to a model",
     "lib/core/src/orch_key_owner.cpp": "E2-Z74: the provider header names it reads and the 'Bearer ' auth scheme it "
     "matches on a request, wire tokens for the Models page's key facts, never sent to a model",
     "lib/core/src/orch_connector_discovery.cpp": "E2-C1: the discovered connector registry's JSON for the "

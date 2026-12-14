@@ -6112,7 +6112,7 @@ static void runCardFormatNow() {
   if (!solide::storage::available()) {   // refused before anything: the device keeps running
     run.end = CardFormatEnd::NoCard;
     nimbus::sys::setCardFormatEnd(run, 0);
-    Serial.println("SD FORMAT refused -> no-card");
+    Serial.printf("SD FORMAT refused -> %s\n", nimbus::sys::cardFormatSlug(run.end));
     showCardFormatLine(nimbus::sys::cardFormatScreenLine(run.end));
     return;
   }
