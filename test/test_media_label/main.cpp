@@ -260,6 +260,10 @@ static void test_the_tag_reader_reads_back_every_shape_the_writer_writes() {
                                        back.sentAt == l.sentAt,
                                    tag.c_str());
         }
+}
+// Not a tag: a bracket mediaTag never writes; numbers out of bounds. Only a tag at the start of a line counts.
+static void test_the_tag_reader_refuses_what_the_writer_never_writes() {
+  using namespace nimbus::orch;
   MediaLabel back;
   for (const char* bad : {"[image 0/3 ref=0123456789abcdef]", "[image 4/3]", "[image 3/65]", "[image 3/x]", "[images 1/2]",
                           "[image ref=0123456789ABCDEF]", "[image ref=0123]", "[image 1/2 ref=0123456789abcdef", "[image, sent ]"})
@@ -284,6 +288,7 @@ int main(int, char**) {
   RUN_TEST(test_description_cut_on_a_character_boundary);
   RUN_TEST(test_label_head_reader);
   RUN_TEST(test_the_tag_reader_reads_back_every_shape_the_writer_writes);
+  RUN_TEST(test_the_tag_reader_refuses_what_the_writer_never_writes);
   RUN_TEST(test_late_item_rule);
   RUN_TEST(test_every_label_path_uses_the_formatter);
   RUN_TEST(test_description_memo);

@@ -57,6 +57,34 @@ bool takeLit(const std::string& s, size_t& i, const char* lit) {
 }
 }  // namespace
 
+namespace {
+// " k/n" when the tag numbers its item (both, 1 <= k <= n <= kMediaTagMaxN); nothing read is fine.
+bool readCount(const std::string& text, size_t& i, MediaLabel& out) {
+  size_t j = i;
+  if (!takeLit(text, j, " ") || j >= text.size() || text[j] < '0' || text[j] > '9') return true;
+  out.k = numberAt(text, j);
+  if (!takeLit(text, j, "/")) return false;
+  out.n = numberAt(text, j);
+  if (out.k < 1 || out.n < out.k || out.n > kMediaTagMaxN) return false;
+  i = j;
+  return true;
+}
+// " ref=<16 hex>" and ", sent <time>", each when present.
+bool readRefSent(const std::string& text, size_t& i, MediaLabel& out) {
+  if (takeLit(text, i, " ref=")) {
+    if (i + 16 > text.size() || !validRef(text.substr(i, 16))) return false;
+    out.ref = text.substr(i, 16);
+    i += 16;
+  }
+  if (!takeLit(text, i, ", sent ")) return true;
+  const size_t close = text.find(']', i);
+  if (close == std::string::npos || close == i || text.find('\n', i) < close) return false;
+  out.sentAt = text.substr(i, close - i);
+  i = close;
+  return true;
+}
+}  // namespace
+
 bool readMediaTag(const std::string& text, size_t at, MediaLabel& out) {
   size_t i = at;
   if (!takeLit(text, i, "[")) return false;
@@ -66,26 +94,7 @@ bool readMediaTag(const std::string& text, size_t at, MediaLabel& out) {
   out.k = out.n = 0;
   out.ref.clear();
   out.sentAt.clear();
-  size_t j = i;
-  if (takeLit(text, j, " ") && j < text.size() && text[j] >= '0' && text[j] <= '9') {
-    out.k = numberAt(text, j);
-    if (!takeLit(text, j, "/")) return false;
-    out.n = numberAt(text, j);
-    if (out.k < 1 || out.n < out.k || out.n > kMediaTagMaxN) return false;
-    i = j;
-  }
-  if (takeLit(text, i, " ref=")) {
-    if (i + 16 > text.size() || !validRef(text.substr(i, 16))) return false;
-    out.ref = text.substr(i, 16);
-    i += 16;
-  }
-  if (takeLit(text, i, ", sent ")) {
-    const size_t close = text.find(']', i);
-    if (close == std::string::npos || close == i || text.find('\n', i) < close) return false;
-    out.sentAt = text.substr(i, close - i);
-    i = close;
-  }
-  return takeLit(text, i, "]");
+  return readCount(text, i, out) && readRefSent(text, i, out) && takeLit(text, i, "]");
 }
 
 bool mediaTagFor(const std::string& text, const std::string& ref, size_t nth, int& k, int& n) {

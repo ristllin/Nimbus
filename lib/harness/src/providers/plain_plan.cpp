@@ -631,7 +631,8 @@ uint16_t partOrdinal(const tx::Item& u, const tx::Part& p) {
   }
   return j;
 }
-bool photoLine(const Builder& b, const tx::Item& u, uint32_t msg, const tx::Part& p, bool absent, tx::PhotoAbsent why,
+// `absent`: why the photo is not in this request (nullptr: it could be; its seen or stub line).
+bool photoLine(const Builder& b, const tx::Item& u, uint32_t msg, const tx::Part& p, const tx::PhotoAbsent* absent,
                std::string& stub) {
   std::string when;
   if (!tx::photoWhen(u.t, u.tzMinutes, when).ok()) when.clear();
@@ -646,7 +647,7 @@ bool photoLine(const Builder& b, const tx::Item& u, uint32_t msg, const tx::Part
     stub += "]";
     return true;
   }
-  return absent ? tx::photoAbsentLine(p.ref.substr(1), placed, note, why, stub).ok()
+  return absent ? tx::photoAbsentLine(p.ref.substr(1), placed, note, *absent, stub).ok()
                 : tx::photoStub(p.ref.substr(1), placed, note, stub, b.in.bound.view).ok();
 }
 
@@ -715,7 +716,7 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
   }
   if (p.ref.size() < 2 || p.ref[0] != 'p') return false;
   std::string stub;
-  if (!photoLine(b, u, idx, p, absent, why, stub)) return false;
+  if (!photoLine(b, u, idx, p, absent ? &why : nullptr, stub)) return false;
   linePiece(b, idx, u.turn, opens, std::move(stub));
   return true;
 }
@@ -864,6 +865,21 @@ void photosInFront(Builder& b) {
   }
 }
 
+// The message's photos, then (E2-P1) the place of its "attached here" line when one rides: E2-P2 (ruling 197 item 3)
+// only for a message of more than one item whose tags can be trusted.
+void photoPieces(Builder& b, const tx::Item& u, uint32_t idx, bool first) {
+  bool here = false;
+  for (const tx::Part& p : u.parts)
+    if (p.kind == tx::PartKind::Image && photoPiece(b, u, idx, p, first)) {
+      first = false;
+      here = here || b.out.pieces.back().kind == PieceKind::Photo;
+    }
+  const Builder::PhotoFact* f = b.factAt(idx, 0);
+  if (!here || !f || f->n < 2 || f->quiet) return;
+  linePiece(b, idx, u.turn, false, std::string());
+  b.inFront.push_back((uint32_t)b.out.pieces.size() - 1);
+}
+
 // An owner message opens a user message of its own: the stamped text, then its photos.
 void ownerPieces(Builder& b, const tx::Item& u, uint32_t idx) {
   char stamp[tx::kStampMaxBytes];
@@ -884,17 +900,7 @@ void ownerPieces(Builder& b, const tx::Item& u, uint32_t idx) {
     p.line = at;
     first = false;
   }
-  bool here = false;   // E2-P1: a photo rides at this message: its line comes after them (photosInFront)
-  for (const tx::Part& p : u.parts)
-    if (p.kind == tx::PartKind::Image && photoPiece(b, u, idx, p, first)) {
-      first = false;
-      here = here || b.out.pieces.back().kind == PieceKind::Photo;
-    }
-  // E2-P2 (ruling 197 item 3): only for a message of more than one item, and only when its tags can be trusted.
-  const Builder::PhotoFact* f = b.factAt(idx, 0);
-  if (!here || !f || f->n < 2 || f->quiet) return;
-  linePiece(b, idx, u.turn, false, std::string());
-  b.inFront.push_back((uint32_t)b.out.pieces.size() - 1);
+  photoPieces(b, u, idx, first);
 }
 
 // A bulk file that could not be read, in the device log once per turn (the request is rendered
@@ -953,6 +959,21 @@ bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
   return true;
 }
 
+// E2-P2: each photo fact from `from` on takes its place from its own tag in `text` (the nth copy of a ref takes the
+// nth tag of that ref); `most` is the largest count the tags give (1 for a tag without k/n). False: a photo has no tag.
+bool tagFacts(Builder& b, const std::string& text, size_t from, int& most) {
+  for (size_t j = from; j < b.facts.size(); ++j) {
+    Builder::PhotoFact& f = b.facts[j];
+    size_t nth = 0;
+    for (size_t e = from; e < j; ++e) nth += b.facts[e].ref == f.ref;
+    int k = 0, n = 0;
+    if (f.ref.size() != 17 || !nimbus::orch::mediaTagFor(text, f.ref.substr(1), nth, k, n)) return false;
+    f.k = (uint16_t)(n ? k : 1);
+    most = std::max(most, n ? n : 1);
+  }
+  return true;
+}
+
 // E2-P2 (ruling 197 item 1): a message's photo facts, numbered as its own tags number its items (see PhotoFact).
 void messageFacts(Builder& b, const tx::Item& it, uint32_t i) {
   const size_t from = b.facts.size();
@@ -963,19 +984,8 @@ void messageFacts(Builder& b, const tx::Item& it, uint32_t i) {
       ++total;
     }
   const bool tagged = total && nimbus::orch::hasMediaTags(it.x);
-  bool whole = tagged, one = false;
   int most = 0;
-  for (size_t j = from; whole && j < b.facts.size(); ++j) {
-    Builder::PhotoFact& f = b.facts[j];
-    size_t nth = 0;   // the same photo twice in one message: its nth copy takes the nth tag
-    for (size_t e = from; e < j; ++e) nth += b.facts[e].ref == f.ref;
-    int k = 0, n = 0;
-    whole = f.ref.size() == 17 && nimbus::orch::mediaTagFor(it.x, f.ref.substr(1), nth, k, n);
-    one = one || !n;
-    f.k = (uint16_t)(n ? k : 1);
-    most = std::max(most, n ? n : 1);
-  }
-  const bool trusted = whole && !(one && total > 1);   // one tag without k/n names a message of one item
+  const bool trusted = tagged && tagFacts(b, it.x, from, most) && !(most < 2 && total > 1);
   const uint16_t n = trusted ? (uint16_t)most : total;
   for (size_t j = from; j < b.facts.size(); ++j) {
     Builder::PhotoFact& f = b.facts[j];
@@ -1430,6 +1440,20 @@ void itemPieces(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
 
 size_t base64Of(size_t n) { return (n + 2) / 3 * 4; }
 
+// E2-P2: the part of `u` an attached photo was attached for (its own part: the same photo twice, its copy).
+std::vector<tx::Part>::const_iterator shedPart(const Builder& b, const tx::Item& u, uint16_t photo) {
+  const std::string& ref = b.refs[photo];
+  const int16_t fi = b.photoFactOf[photo];
+  const uint16_t want = fi >= 0 ? b.facts[(size_t)fi].part : 0;
+  uint16_t ord = 0;
+  for (auto x = u.parts.begin(); x != u.parts.end(); ++x) {
+    if (x->kind != tx::PartKind::Image) continue;
+    if (x->ref == ref && (fi < 0 || ord == want)) return x;
+    ++ord;
+  }
+  return u.parts.end();
+}
+
 // Lane E2-R4b (router design section 7): a route's real-byte limit (the router's 4,194,304 B, base64
 // included), kept apart from the body cap, which counts a photo as kPhotoCapBytes and climbs the ladder.
 // The text of the body is at most its body cap; while text and photos pass the limit, an owner message's
@@ -1447,23 +1471,11 @@ void fitRealBytes(Builder& b) {
   for (Piece& p : b.out.pieces) {
     if (text + photos <= limit) return;
     if (p.kind != PieceKind::Photo || p.turn == b.in.turn->turn || !b.in.items->get(p.item, u).ok()) continue;
-    const std::string& ref = b.refs[p.photo];
-    const int16_t fi = b.photoFactOf[p.photo];   // E2-P2: this piece's own part (the same photo twice: its copy)
-    const uint16_t want = fi >= 0 ? b.facts[(size_t)fi].part : 0;
-    uint16_t ord = 0;
-    auto part = u.parts.end();
-    for (auto x = u.parts.begin(); x != u.parts.end(); ++x) {
-      if (x->kind != tx::PartKind::Image) continue;
-      if (x->ref == ref && (fi < 0 || ord == want)) {
-        part = x;
-        break;
-      }
-      ++ord;
-    }
+    const auto part = shedPart(b, u, p.photo);
     std::string stub;
-    if (part == u.parts.end() || !photoLine(b, u, p.item, *part, false, tx::PhotoAbsent::Blind, stub)) continue;
+    if (part == u.parts.end() || !photoLine(b, u, p.item, *part, nullptr, stub)) continue;
     photos -= base64Of(b.out.photos[p.photo].len);
-    b.shed.push_back(ref);   // E2-Z47 claim 16
+    b.shed.push_back(b.refs[p.photo]);   // E2-Z47 claim 16
     p.kind = PieceKind::Line;
     p.src = Src::Line;
     p.line = b.line(std::move(stub));
