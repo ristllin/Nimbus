@@ -107,6 +107,11 @@ inline constexpr uint8_t kMaxSameHostRetries = 2;          // transport, 5xx, 42
 // A retry is taken only when, after its wait, at least this much of the wall clock is
 // left for the request: a request with less time cannot be answered, it only spends.
 inline constexpr uint32_t kMinRequestMs = 5000;
+// Lane E2-M1: a request the device's own memory failed (HttpResponse::localMemory) is sent once
+// more, to the same host only, when internal free is back at the turn floor after the first retry
+// wait (kRetryWaitMs[0]); otherwise the exchange ends at once. The floor is the device's
+// ORCH_TURN_HARD_FLOOR (a turn is admitted on it; the device asserts the two are equal).
+inline constexpr uint32_t kLocalMemoryFloor = 12000;
 // How many rungs one exchange may climb for a body over its cap (the ladder has four).
 inline constexpr uint8_t kMaxCapClimbs = 5;   // and compaction first (lane RB-C3, ruling 105 item 3)
 
@@ -177,6 +182,10 @@ struct ExchangeResult {
   bool byText = false;
   bool refusesModel = false;   // E2-PARK1: the account check was refused too, no billing class: the head model is refused
   bool modelUnusable = false;  // the provider does not know the model: the caller marks it unusable
+  // Lane E2-M1: the device could not make, send or read the request for its own memory
+  // (HttpResponse::localMemory, or the exchange's own state refused): not retried, never a
+  // provider's fault, so the caller ends the turn with its memory line and moves to no other head.
+  bool localMemory = false;
   uint16_t dropped = 0;        // what the last request's pre-flight left out (plain/route.h dropped::)
   StatusLine status = StatusLine::None;   // CutAnswer or ProviderError when err != None
   std::string errorLine;       // the one plain line for the owner when err != None

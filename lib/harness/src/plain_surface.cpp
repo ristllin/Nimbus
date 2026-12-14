@@ -283,6 +283,10 @@ AskBox& askBox() {
 
 std::string turnEndRow(const TurnOutcome& out, const std::string& host, const std::string& model, bool ok) {
   // The keys and order of engine 1's row (orch::turnEndRowJson) that the chat's chip reads.
+  // Lane E2-M1: ok is a turn that ended on its answer (the engine's own cause: a reply, a cut answer, or the
+  // guard's last round with its answer), never one that ended on a failure line with Status success (memory, a provider).
+  const std::string& c = out.end.cause;
+  ok = ok && (c == "reply" || c == "cut" || (c.rfind("limit:", 0) == 0 && out.delivered && !out.text.empty()));
   char nums[128];
   std::snprintf(nums, sizeof nums, "\",%s\"src\":\"owner\",\"tools\":%u,\"ok\":%s,\"in\":%u,\"out\":%u,\"reply\":%u",
                 out.switches ? "\"fallback\":true," : "", (unsigned)out.toolCalls, ok ? "true" : "false",

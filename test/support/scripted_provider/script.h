@@ -101,6 +101,7 @@ struct Step {
   std::string rawBody;             // non-empty: served verbatim with `status`
   bool transportCut = false;       // exec returns false with transportErr
   std::string transportErr = "scripted transport cut";
+  bool localMemory = false;        // that cut was the device's own memory (HttpResponse::localMemory, lane E2-M1)
   uint32_t takesMs = 0;            // advanced on ScriptedProvider::clock
   agent::HeaderList headers;
 };
@@ -145,6 +146,12 @@ inline Step transportCut(uint32_t takesMs = 0, std::string err = "scripted trans
   s.transportCut = true;
   s.transportErr = std::move(err);
   s.takesMs = takesMs;
+  return s;
+}
+// Lane E2-M1: the device could not make the request for its own memory (the transport's heap reading).
+inline Step memoryCut(uint32_t takesMs = 0) {
+  Step s = transportCut(takesMs, "scripted: the device ran out of memory");
+  s.localMemory = true;
   return s;
 }
 inline Step raw(int status, std::string body) {

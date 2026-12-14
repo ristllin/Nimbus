@@ -1220,6 +1220,7 @@ class TurnRun {
     const Status st = runExchange(ExchangeDeps{d_.transport, d_.platform}, req, t_.ex);
     askAccount(t_.ex);   // E2-PARK1: a refusal no status, type or code explains asks the account first
     account(t_.ex);
+    if (memoryFailed()) return noMemory();   // E2-M1: before any fail-over
     if (!st.ok()) return failed(ExchangeErr::Other, st);
     if (photosRefused()) return ask();   // E2-P-PHOTO: once, the refused photos as their lines
     if (routerFallback() || failOver()) {   // E2-Z6 G30 first, then E2-P-FO: the same round on the next head
@@ -1680,6 +1681,18 @@ class TurnRun {
     else setStatus(StatusLine::ProviderError, t_.ex.errorLine, &t_.ex.errorLineStored);
     if (err != t_.ex.err) t_.ex.err = err;
     return st;
+  }
+
+  // Lane E2-M1: the device could not make, send or read the request for its own memory. Every head
+  // would fail the same way, so the turn moves to none: it ends with the memory line (kept since boot,
+  // no allocation), and its e item says "memory", never a provider.
+  bool memoryFailed() const { return t_.ex.localMemory && t_.ex.err != ExchangeErr::Cut; }   // a cut answer in hand goes
+  Status noMemory() {
+    heldRoundFailed();
+    t_.cause = "memory";
+    setStatusRef(StatusLine::CrashNotice, c_.memoryLine);
+    if (t_.ex.err == ExchangeErr::None) t_.ex.err = ExchangeErr::Transport;   // the exchange's own state refused: no answer
+    return Status::success();
   }
 
   // A held reply whose extra round failed goes out (settle()): the truth seam sees it once more, as

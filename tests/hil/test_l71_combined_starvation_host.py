@@ -130,3 +130,79 @@ def test_only_the_refusal_passes_the_under_the_floor_leg():
     for other in l71.MEMORY_ENDINGS:
         assert other != l71.SHORT_REPLY
         assert l71.classify_end(other + " for this request.") != "refused"
+
+
+# ---- lane E2-M1: the engine-2 leg's squeeze (bench H2, 14 Dec) ----------------------------------------------
+# The leg held the squeeze through its whole poll (its comment said it was lifted after 20 s), so the starved web
+# server answered no poll and a slow turn read as silence. Now it goes back to the recipe, and the last squeeze run
+# keeps it until the console shows the turn's end, so a bounded end under a lasting squeeze is what passes.
+class _E2Device:
+    def __init__(self, end_line=None):
+        self.ballast, self.end_line = [], end_line
+
+    def cmd(self, line, expect, timeout=8.0):
+        hold = int(line.split()[-1])
+        self.ballast.append(hold)
+        return f"FAULT sram_ballast={hold} held={hold} intFree=6500 intLargest=4000"
+
+    def expect_re(self, pattern, timeout=5.0):
+        import re
+
+        from device import ExpectTimeout
+
+        m = re.search(pattern, self.end_line or "")
+        if not m:
+            raise ExpectTimeout(pattern, [])
+        return m
+
+
+class _E2Net:
+    def __init__(self, polls):
+        self.polls = list(polls)
+
+    def post(self, path, body, timeout=10.0):
+        class R:
+            status_code = 200
+
+            @staticmethod
+            def json():
+                return {"turn": "w00000001"}
+
+        return R()
+
+    def get_json(self, path, timeout=10.0):
+        return self.polls.pop(0) if len(self.polls) > 1 else self.polls[0]
+
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    monkeypatch.setattr(l71.time, "sleep", lambda _s: None)
+
+
+def test_e2_squeeze_goes_back_to_the_recipe_before_the_poll(no_sleep):
+    dev = _E2Device()
+    net = _E2Net([{"pending": True}, {"done": True, "reply": "The oldest line is boot 145."}])
+    assert l71._e2_turn(net, "q", 9000, dev, hold=5000) == "The oldest line is boot 145."
+    assert dev.ballast == [9000, 5000]
+
+
+def test_e2_a_lasting_squeeze_ends_on_the_memory_line(no_sleep):
+    line = "e2: turn chat=web model=claude-sonnet-5-5 ok@ cause=memory ms=2400 rounds=0"
+    dev = _E2Device(line)
+    net = _E2Net([{"done": True, "reply": l71._e2_no_memory()}])
+    assert l71._e2_turn(net, "q", 9000, dev, hold=5000, lasting=True) == l71._e2_no_memory()
+    assert dev.ballast == [9000, 5000]
+
+
+def test_e2_a_memory_end_with_another_line_fails(no_sleep):
+    dev = _E2Device("e2: turn chat=web model=m ok@ cause=memory ms=2400")
+    net = _E2Net([{"done": True, "reply": "No reply: Mistral could not be reached. Send the message again."}])
+    with pytest.raises(AssertionError, match="ended for memory with another line"):
+        l71._e2_turn(net, "q", 9000, dev, hold=5000, lasting=True)
+
+
+def test_e2_a_turn_still_running_after_the_lasting_bound_fails(no_sleep):
+    # The pre-lane cascade: no end on the console within the bound, the turn still pending when the squeeze lifts.
+    net = _E2Net([{"pending": True, "done": False}])
+    with pytest.raises(AssertionError, match="still running"):
+        l71._e2_turn(net, "q", 9000, _E2Device(None), hold=5000, lasting=True)

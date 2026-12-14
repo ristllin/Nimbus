@@ -309,6 +309,9 @@ class Exchange {
     httpStatus_ = answered ? resp.status : 0;
     verdict_ = classify(httpStatus_, resp.body, routed_, capHost_);
     if (!answered && hungRead(sentAt)) verdict_.err = ExchangeErr::Timeout;
+    // Lane E2-M1: the device's own memory failed the request (the transport's heap reading, never its text):
+    // sent again or to another provider it fails the same way, so the exchange ends here.
+    localMemory_ = memoryFailed(answered, resp);
     routerRefusal(answered, resp);
     refusalAnswer_ = false;
     if (verdict_.err == ExchangeErr::Other) providerVerdict(resp.body);
@@ -324,6 +327,8 @@ class Exchange {
     billing_ = verdict_.err == ExchangeErr::KeyRefused && verdict_.cls == orch::caps::ErrClass::Billing;
     refusedReason_ = verdict_.err == ExchangeErr::Other || billing_ ? refusalReason(resp.body) : std::string();
   }
+
+  static bool memoryFailed(bool answered, const HttpResponse& resp) { return !answered && resp.localMemory; }
 
   // E2-Z6 G30: a routed refusal's reason and message, for the router's refusal ladder (the engine's).
   void routerRefusal(bool answered, const HttpResponse& resp) {
@@ -379,6 +384,7 @@ class Exchange {
   // Whether the exchange sends again (after any wait), by the class of the last answer.
   bool again() {
     if (req_.once) return false;   // E2-PARK1: the re-check is one request
+    if (localMemory_) return retryAfterMemory();   // E2-M1: never another head; the same one once at most
     switch (verdict_.err) {
       case ExchangeErr::Cut: return retryCut();
       case ExchangeErr::ContextRefused: return retryClimb();
@@ -402,6 +408,17 @@ class Exchange {
     if (sameHost_ >= kMaxSameHostRetries || !fits(ms)) return false;
     ++sameHost_;
     wait(ms);
+    return true;
+  }
+
+  // E2-M1: one resend on the same host, only when internal free is back at the floor after the first wait
+  // (a squeeze by other work that passed); a lasting one ends the exchange after that wait.
+  bool retryAfterMemory() {
+    if (memoryRetried_ || !deps_.platform->freeHeap || !fits(kRetryWaitMs[0])) return false;
+    memoryRetried_ = true;
+    wait(kRetryWaitMs[0]);
+    if (deps_.platform->freeHeap() < kLocalMemoryFloor) return false;
+    ++sameHost_;
     return true;
   }
 
@@ -478,6 +495,7 @@ class Exchange {
     out_.cutRetried = cutRetried_;
     out_.ms = elapsed();
     out_.parkHost = verdict_.err == ExchangeErr::KeyRefused;   // a park holds even when a cut is delivered
+    out_.localMemory = localMemory_;
     step_.usage = usage_;
     out_.step = std::move(step_);
     if (err == ExchangeErr::None) return Status::success();
@@ -527,6 +545,8 @@ class Exchange {
   std::string cutSentEffort_;
   const char* cutEffort_ = "";
   bool noRoom_ = false;
+  bool localMemory_ = false;     // the last request failed for the device's own memory (E2-M1)
+  bool memoryRetried_ = false;   // its one resend was considered (E2-M1)
 };
 
 }  // namespace
@@ -538,6 +558,7 @@ Status runExchange(const ExchangeDeps& deps, const ExchangeRequest& req, Exchang
   void* mem = orch::workingAlloc(sizeof(Exchange));
   if (!mem) {
     out = ExchangeResult{};
+    out.localMemory = true;   // E2-M1: the device's own memory, said as that by the caller
     return Status::fail(Err::TooLarge, "plain::runExchange.noMemory");
   }
   struct Owned {

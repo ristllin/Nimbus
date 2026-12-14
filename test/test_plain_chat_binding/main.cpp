@@ -42,6 +42,8 @@
 #include "nimbus/harness/jobs.h"   // fenceOutsideContent (E2-C2)
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/head_slot.h"
+#include "nimbus/harness/plain/surface.h"   // turnEndRow: the turn row of a memory end (lane E2-M1)
+#include "nimbus/orch/psram_alloc.h"        // setWorkingAllocators: a refused exchange state (lane E2-M1)
 #include "nimbus/orch/model_catalog.h"
 #include "nimbus/orch/request_budget.h"
 #include "nimbus/orch/usage_ledger.h"   // ledgerDelta (E2-REP1)
@@ -2348,6 +2350,94 @@ static void test_two_switches_then_the_plain_failure_line() {
   TEST_ASSERT_FALSE(dev.out.delivered);
   TEST_ASSERT_EQUAL_STRING("No reply: Mistral had a server error (HTTP 500). Try again in a minute.", dev.out.statusText.c_str());
   TEST_ASSERT_FALSE(has(dev.sent.back(), "this answer came from"));
+}
+
+// ---- lane E2-M1: a request the device's own memory failed -------------------------------------------------
+// The L71 squeeze (bench H2, 14 Dec): the device transport failed the Anthropic request for memory, engine 2 read it
+// as "Anthropic could not be reached", retried, failed over and told the person "Mistral could not be reached".
+// Red before the lane: two retries and a switch, the provider line. Now no other head is asked, the memory line ends
+// the turn, and the turn's row is not ok.
+static void test_e2m1_a_memory_failure_never_fails_over_and_says_so() {
+  Device dev;
+  dev.platform.freeHeap = [] { return 6500u; };   // a lasting squeeze: still under the floor after the wait
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}, {"mistral", "mistral-large-4-0"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.anthropic.com", sp::memoryCut()}, {"api.openai.com", sp::say("From OpenAI.")}});
+  const uint32_t t0 = dev.ms;
+  TEST_ASSERT_TRUE(dev.say("Read the device log.").ok());
+  const std::vector<std::string> h = hostsAsked(dev);
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)h.size(), "a memory failure was sent again or to another head");
+  TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
+  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::texts::device_notes::kNoMemory));
+  TEST_ASSERT_TRUE_MESSAGE(dev.ms - t0 <= plain::kRetryWaitMs[0], "the line waited longer than the one retry wait");
+  const std::string row = plain::surface::turnEndRow(dev.out, "anthropic", "claude-sonnet-5-5", true);
+  TEST_ASSERT_TRUE_MESSAGE(has(row, "\"ok\":false") && has(row, "\"err\":\"memory\""), row.c_str());
+}
+
+// The squeeze passed during the first retry wait (internal free back at the floor): the same host is asked once
+// more and answers; still no other head.
+static void test_e2m1_memory_back_after_the_wait_asks_the_same_host_once_more() {
+  Device dev;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::memoryCut());
+  dev.model.push(sp::say("Answered after all."));
+  TEST_ASSERT_TRUE(dev.say("Read the device log.").ok());
+  const std::vector<std::string> h = hostsAsked(dev);
+  TEST_ASSERT_EQUAL(2, (int)h.size());
+  TEST_ASSERT_EQUAL_STRING("api.anthropic.com", h[1].c_str());
+  TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
+  TEST_ASSERT_EQUAL_STRING("Answered after all.", dev.out.text.c_str());
+}
+
+// Back at the floor but the resend fails for memory again: one resend only, then the memory line.
+static void test_e2m1_one_memory_resend_at_most() {
+  Device dev;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.anthropic.com", sp::memoryCut()}, {"api.openai.com", sp::say("From OpenAI.")}});
+  (void)dev.say("Read the device log.");
+  const std::vector<std::string> h = hostsAsked(dev);
+  TEST_ASSERT_EQUAL(2, (int)h.size());
+  TEST_ASSERT_EQUAL_STRING("api.anthropic.com", h[1].c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+}
+
+// The counter-test: a transport failure with no memory reading is still the provider's (two same-host retries,
+// then the next head), so the memory rule did not swallow a real outage.
+static void test_e2m1_a_network_failure_still_fails_over() {
+  Device dev;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.anthropic.com", sp::transportCut()}, {"api.openai.com", sp::say("From OpenAI.")}});
+  TEST_ASSERT_TRUE(dev.say("Hello.").ok());
+  const std::vector<std::string> h = hostsAsked(dev);
+  TEST_ASSERT_EQUAL(4, (int)h.size());
+  TEST_ASSERT_EQUAL_STRING("api.openai.com", h[3].c_str());
+  TEST_ASSERT_EQUAL(1, (int)dev.out.switches);
+  TEST_ASSERT_EQUAL_STRING("From OpenAI.", dev.out.text.c_str());
+}
+
+// The exchange's own state refused (orch::workingAlloc, about 2.3 KB): nothing was sent, and the person hears the
+// device's memory line, not "Anthropic refused" (red before the lane: failed(ExchangeErr::Other)).
+static bool s_refuseExchange = false;
+static void* refuseExchangeAlloc(size_t n) { return s_refuseExchange && n >= 1024 ? nullptr : std::malloc(n); }
+static void test_e2m1_a_refused_exchange_state_is_the_memory_line() {
+  Device dev;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.openai.com", sp::say("From OpenAI.")}});
+  nimbus::orch::setWorkingAllocators(refuseExchangeAlloc, std::free);
+  s_refuseExchange = true;
+  (void)dev.say("Hello.");
+  s_refuseExchange = false;
+  nimbus::orch::setWorkingAllocators(nullptr, nullptr);
+  TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
+  TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
+  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
 }
 
 static void addAppend(nimbus::orch::ToolRegistry& reg);
@@ -5071,6 +5161,11 @@ int main(int, char**) {
   RUN_TEST(test_a_server_error_moves_the_round_to_the_next_provider);
   RUN_TEST(test_a_cut_answer_moves_the_round_to_the_next_provider);
   RUN_TEST(test_two_switches_then_the_plain_failure_line);
+  RUN_TEST(test_e2m1_a_memory_failure_never_fails_over_and_says_so);
+  RUN_TEST(test_e2m1_memory_back_after_the_wait_asks_the_same_host_once_more);
+  RUN_TEST(test_e2m1_one_memory_resend_at_most);
+  RUN_TEST(test_e2m1_a_network_failure_still_fails_over);
+  RUN_TEST(test_e2m1_a_refused_exchange_state_is_the_memory_line);
   RUN_TEST(test_e2c2_a_connector_answer_never_fails_over_to_another_provider_without_consent);
   RUN_TEST(test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_may_get_it);
   RUN_TEST(test_e2c2r2_a_resumed_turn_keeps_its_connector_answer_from_another_provider);

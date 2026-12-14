@@ -277,17 +277,30 @@ uint32_t internalLargest() {
   return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 
+static_assert(plain::kLocalMemoryFloor == ORCH_TURN_HARD_FLOOR, "engine 2's memory floor is the turn floor");
+
 // deviceTransport, read around: the largest internal block before each request (the TLS
 // handshake's need) and after it, the smallest of the turn kept.
+// Lane E2-M1: a request that got no answer is marked as the device's own memory failure
+// (HttpResponse::localMemory) by behaviour, never by its error text: the heap's failed-allocation
+// count moved during it (every heap_caps and malloc failure reports there: mbedTLS's PSRAM calloc,
+// lwIP's mem_malloc, the Wi-Fi driver, the AES DMA bounce), or internal free is under the turn floor
+// at the failure (what fails without an allocation failing: a full static Wi-Fi TX ring, lwIP's
+// ERR_MEM on its queue limits). The request's line carries both readings.
 class MeasuredTransport : public HttpTransport {
  public:
   bool exec(const HttpRequest& req, HttpResponse& out, std::string& err) override {
     note(internalLargest());
-    const uint32_t t0 = millis();
+    const uint32_t t0 = millis(), af0 = nimbus::heapwatch::allocFails();
     const bool ok = deviceTransport().exec(req, out, err);
     note(internalLargest());
     ++requests;
+    const uint32_t af1 = nimbus::heapwatch::allocFails(), freeNow = ESP.getFreeHeap();
+    out.localMemory = !ok && (af1 != af0 || freeNow < ORCH_TURN_HARD_FLOOR);
     logRequest(req, out.status, millis() - t0);
+    if (!ok)
+      alogf("e2: req failed: memory=%d af=%u->%u free=%u floor=%u", (int)out.localMemory, (unsigned)af0, (unsigned)af1,
+            (unsigned)freeNow, (unsigned)ORCH_TURN_HARD_FLOOR);
     return ok;
   }
   int execJson(const HttpRequest& req, JsonDocument& doc, const JsonDocument& filter, std::string& err) override {

@@ -41,6 +41,9 @@ history (session serial) and grade engine 1's memory-gate wordings, so they are 
 reason. Their engine-2 version (test_e2_starvation_never_panics_and_ends_readably) runs the same
 ballast recipe and the during-turn squeeze over the web chat, which reads a turn's own reply on either
 engine, and asserts the class: no restart, one readable reply (an answer or engine 2's kNoMemory line).
+Lane E2-M1 (bench H2, 14 Dec: one squeezed turn silent, one blaming Mistral): the squeeze goes back to the recipe
+after 20 s, as engine 1's legs do (it starves the web server too), and the last squeeze run keeps it until the
+console shows the turn's end, so the leg shows the turn ends under a lasting squeeze in bounded time.
 
 The unit's monthly spend count is seeded for the legs when its ceiling is reached and put
 back after (SPENDSET, test builds); the head and the ballast are restored in a finally.
@@ -322,6 +325,11 @@ def test_l71_a_squeeze_during_the_turn_ends_honestly_three_times(device, net, st
 
 E2_PROMPT = "Read the device log and tell me what its oldest lines say."
 E2_SQUEEZE_HOLD_S = 20.0  # the squeeze is lifted after this, so the web chat can answer the poll
+# Lane E2-M1: the last squeeze run keeps the squeeze until the turn has ended (the console names its end), so the leg
+# shows the turn ENDS under a lasting squeeze in bounded time: the failed request, one 2 s wait, the memory line.
+# Before the fix it walked the same-host retries and the fail-over (up to 9 requests) for minutes.
+E2_LASTING_BOUND_S = 90.0
+E2_TURN_END_RE = r"e2: turn chat=web \S+ \S+ cause=(\S+) ms=(\d+)"
 
 
 def _e2_no_memory() -> str:
@@ -334,16 +342,47 @@ def _e2_no_memory() -> str:
     return m.group(1)
 
 
-def _e2_turn(net, text: str, squeeze_to: "int | None", device) -> str:
-    """One web-chat turn (its own reply by turn id); `squeeze_to` tightens the ballast during it."""
+def _e2_lasting_end(device) -> "tuple | None":
+    """The squeezed turn's end on the console while the squeeze holds: (cause, ms), or None when no end came in
+    E2_LASTING_BOUND_S (it outran the squeeze before the console was read, or it is still running)."""
+    from device import ExpectTimeout
+
+    try:
+        m = device.expect_re(E2_TURN_END_RE, timeout=E2_LASTING_BOUND_S)
+    except ExpectTimeout:
+        return None
+    return m.group(1), int(m.group(2))
+
+
+def _e2_lasting_reply(turn: str, reply: str, lasting_end: "tuple | None") -> None:
+    """The reply of the lasting-squeeze run: an end for memory carries kNoMemory; with no end on the console in the
+    bound, only a turn that outran the squeeze (an answer) passes."""
+    if lasting_end is None:
+        assert reply.strip() and not failure_notice(reply) and reply != _e2_no_memory(), (
+            f"turn {turn} did not end within {E2_LASTING_BOUND_S:.0f}s under a lasting squeeze: {reply[:160]!r}"
+        )
+    elif lasting_end[0] == "memory":
+        assert reply == _e2_no_memory(), f"turn {turn} ended for memory with another line: {reply[:160]!r}"
+
+
+def _e2_turn(net, text: str, squeeze_to: "int | None", device, hold: int = 0, lasting: bool = False) -> str:
+    """One web-chat turn (its own reply by turn id); `squeeze_to` tightens the ballast during it, then the
+    ballast goes back to `hold` (the recipe) so the web chat, starved too, can answer the poll. `lasting`: the
+    squeeze stays until the console shows the turn's end (bounded), then the reply is read."""
     r = net.post("/api/chat", {"text": text}, timeout=10.0)
     assert r.status_code == 200, f"/api/chat -> {r.status_code}"
     turn = str(r.json().get("turn") or "")
     assert turn, "/api/chat gave no turn id"
+    lasting_end = None
     if squeeze_to is not None:
         time.sleep(SQUEEZE_DELAY_S)
         _ballast(device, squeeze_to)
-        time.sleep(E2_SQUEEZE_HOLD_S)
+        if lasting:
+            lasting_end = _e2_lasting_end(device)
+            print(f"\n[l71 e2] lasting squeeze: turn end on the console {lasting_end!r}")
+        else:
+            time.sleep(E2_SQUEEZE_HOLD_S)
+        _ballast(device, hold)
     end = time.time() + TURN_BUDGET_S
     while time.time() < end:
         try:
@@ -352,7 +391,13 @@ def _e2_turn(net, text: str, squeeze_to: "int | None", device) -> str:
             j = {}
         assert not j.get("gone"), f"turn {turn} is gone before it was answered"
         if j.get("done"):
-            return str(j.get("reply") or "")
+            reply = str(j.get("reply") or "")
+            if lasting:
+                _e2_lasting_reply(turn, reply, lasting_end)
+            return reply
+        assert not (lasting and lasting_end is None and j.get("pending")), (
+            f"turn {turn} was still running {E2_LASTING_BOUND_S:.0f}s into a lasting squeeze (no bounded end)"
+        )
         time.sleep(3.0)
     pytest.fail(f"turn {turn} left no reply within {TURN_BUDGET_S:.0f}s (silence is not an honest end)")
 
@@ -369,7 +414,8 @@ def test_e2_starvation_never_panics_and_ends_readably(device, net, starvation):
             free_after, _ = _ballast(device, hold)
             tighter = hold + max(0, free_after - SQUEEZE_FREE)
             try:
-                reply = _e2_turn(net, E2_PROMPT, tighter if squeeze else None, device)
+                lasting = squeeze and i == RUNS - 1
+                reply = _e2_turn(net, E2_PROMPT, tighter if squeeze else None, device, hold, lasting)
             finally:
                 _ballast(device, 0)
             boot1, fp1, up1 = _identity(net)

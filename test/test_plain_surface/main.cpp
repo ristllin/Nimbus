@@ -376,10 +376,29 @@ static void test_a_turn_writes_one_turnend_row_with_its_turn_tag() {
   out.toolCalls = 2;
   out.end.promptTokens = 1200;
   out.end.outputTokens = 40;
+  out.end.cause = "reply";
   const std::string row = plain::surface::turnEndRow(out, "anthropic", "claude-sonnet-5-5", true);
   TEST_ASSERT_TRUE_MESSAGE(has(row, "\"host\":\"anthropic\"") && has(row, "\"tools\":2") &&
                                has(row, "\"in\":1200") && has(row, "\"ok\":true"), row.c_str());
   TEST_ASSERT_EQUAL_STRING("e2,ev:turnend,turn:m00000abc", plain::surface::turnEndTags(0xabc).c_str());
+  // Lane E2-M1: a turn the engine ended on a failure line (its Status ok) is not ok; a cut answer and a guard's
+  // last round that delivered its answer are; the same guard with nothing delivered is not.
+  struct Case {
+    const char* cause;
+    bool delivered;
+    bool ok;
+  };
+  for (const Case& k : {Case{"memory", false, false}, Case{"provider:transport", false, false}, Case{"empty", true, false},
+                        Case{"paused", false, false}, Case{"cut", true, true}, Case{"limit:rounds", true, true},
+                        Case{"limit:rounds", false, false}, Case{"stopped", false, false}}) {
+    plain::TurnOutcome o;
+    o.delivered = k.delivered;
+    o.text = k.delivered ? "Some." : "";
+    o.end.cause = k.cause;
+    const std::string r = plain::surface::turnEndRow(o, "anthropic", "claude-sonnet-5-5", true);
+    TEST_ASSERT_TRUE_MESSAGE(has(r, k.ok ? "\"ok\":true" : "\"ok\":false"), r.c_str());
+    if (!k.ok) TEST_ASSERT_TRUE_MESSAGE(has(r, std::string("\"err\":\"") + k.cause + "\""), r.c_str());
+  }
   std::string src;
   if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
     char buf[4096];

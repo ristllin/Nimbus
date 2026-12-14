@@ -793,6 +793,14 @@ durability around it and nothing that reads, edits or appends to the model's tex
   allocation k and every one after it, and every allocation of S bytes or more, over five turn
   shapes (`test_a_refused_allocation_from_any_point_on_still_reaches_the_owner`). The turn's state lives on the heap; `runTurn`'s own frame is 240 B on the device
   compiler. A refused allocation ends the turn with a status, never an abort.
+- **A request the device's own memory failed** (lane E2-M1): the transport marks a failure with no answer
+  `HttpResponse::localMemory` by behaviour, never by its error text (on the device: the heap's failed-allocation
+  count moved during the request, or internal free is under the turn floor, 12,000 B, when it returns; each such
+  request logs `e2: req failed: memory= af= free=`). The exchange sends it again once, to the same host, only when
+  internal free is back at that floor after the first 2 s wait, and never moves it to another head; otherwise the
+  turn ends with the memory line and cause `memory`. The exchange's own refused state ends the same way. Proof:
+  the `test_e2m1_*` cases of `test_plain_chat_binding`. A turn's chat row (`ev:turnend`) reads `ok` only when the
+  turn ended on its answer (cause `reply`, `cut`, or a guard's last round that delivered one).
 
 `test/test_plain_conformance/engine_tests.h` drives scripted turns on each dialect's stand-in
 wire (`test/support/tx_battery/stub_wire.h`, replaced by the real wire as each lands).

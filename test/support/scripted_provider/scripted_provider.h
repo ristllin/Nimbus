@@ -187,6 +187,7 @@ class ScriptedProvider : public agent::HttpTransport {
     if (s.transportCut) {
       out.status = 0;
       err = s.transportErr;
+      out.localMemory = s.localMemory;
       return false;
     }
     out.status = s.status;

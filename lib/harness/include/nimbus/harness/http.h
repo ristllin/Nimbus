@@ -297,6 +297,10 @@ struct HttpResponse {
   std::string body;
   HeaderList  headers;      // response headers, for a transport that fills them (the test
                             // fake); the device transport captures while it reads instead
+  // Lane E2-M1: a failure (status 0) the device's own memory caused, read by behaviour (an
+  // allocation failed during the request, or internal free under the turn floor at the
+  // failure), never from the error text. The same request fails on every provider then.
+  bool        localMemory = false;
 };
 
 // The error-header capture rule, shared by every transport: an error status, a
