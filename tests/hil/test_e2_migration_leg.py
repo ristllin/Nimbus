@@ -45,6 +45,7 @@ ROUTINE = os.environ.get("NIMBUS_E2_MIG_ROUTINE", "")
 RECALL = os.environ.get("NIMBUS_E2_MIG_RECALL", "")
 WAKE_S = float(os.environ.get("NIMBUS_E2_MIG_WAKE_S", "900"))
 IMPORT_WAIT_S = 600.0
+ROUTINE_WAIT_S = 30.0  # the routine table is loaded a few seconds into a boot
 ASK_CHAT = "web"  # the chat the phases ask on (_ask posts to /api/chat): its import line is the one judged
 VOLATILE = ("lastRun", "nextRun", "firesToday", "tokensToday", "lastResult", "fail", "skipped")
 
@@ -119,6 +120,19 @@ def test_the_asked_chats_import_line_is_judged_not_the_last_one_host():
 
 
 @pytest.mark.host
+def test_an_empty_routine_list_at_boot_is_read_again_host(monkeypatch):
+    answers = [[], {"loops": [{"id": "lp1", "name": "mig check"}]}]
+
+    class Net:
+        def get_json(self, path, timeout=10.0):
+            return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    monkeypatch.setattr(sys.modules[__name__], "ROUTINE", "lp1")
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    assert _routine_on_device(Net(), within_s=5.0)["id"] == "lp1"
+
+
+@pytest.mark.host
 def test_the_way_back_comparisons_host():
     a = {"loops": [{"id": 2, "name": "brief", "prompt": "p", "lastRun": 5}, {"id": 1, "name": "x", "nextRun": 9}]}
     b = {"loops": [{"id": 1, "name": "x", "nextRun": 99}, {"id": 2, "name": "brief", "prompt": "p", "lastRun": 7}]}
@@ -175,6 +189,19 @@ def _routine(loops: dict) -> dict:
     return hit[0]
 
 
+def _routine_on_device(net, within_s: float = ROUTINE_WAIT_S) -> dict:
+    """The seeded routine as /api/loops lists it, read again for a bounded time: in the first seconds of a boot the
+    list answers empty before the routine table is loaded (17:50:27Z on 14 Dec, lane E2-H2: one read at the restart
+    gave [], the next, 6 s later, the routine)."""
+    end = time.time() + within_s
+    while True:
+        loops = net.get_json("/api/loops", timeout=10.0)
+        rows = loops.get("loops") if isinstance(loops, dict) else loops
+        if any(str(r.get("id")) == ROUTINE for r in rows or []) or time.time() >= end:
+            return _routine(loops)
+        time.sleep(2.0)
+
+
 def _ask(net, text: str, timeout_s: float = 150.0) -> str:
     r = net.post("/api/chat", {"text": text}, timeout=10.0)
     assert r.status_code == 200, f"/api/chat -> {r.status_code}"
@@ -222,7 +249,7 @@ def test_phase_first_start_on_engine2(device, net):
     imp = parse_import(lines, ASK_CHAT)
     errs = import_problems(imp)
     assert not errs, "; ".join(errs)
-    before = _routine(net.get_json("/api/loops", timeout=10.0))
+    before = _routine_on_device(net)
     member_out = _out_count(net, MEMBER)
     end = time.time() + WAKE_S
     woke = None
