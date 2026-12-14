@@ -604,7 +604,9 @@ class StormBench:
         st = self.spend_state() if not self.control else None
         seeds: Dict[str, int] = {}  # "" = the overall count, else the provider's
         if room_is_fixed():
-            print(f"[storm] spend room fixed by the operator ({ROOM_FIXED_ENV}): {spend_rows(st, keep)}; nothing seeded")
+            print(
+                f"[storm] spend room fixed by the operator ({ROOM_FIXED_ENV}): {spend_rows(st, keep)}; nothing seeded"
+            )
             yield st
             return
         try:
