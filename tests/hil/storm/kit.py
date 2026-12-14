@@ -69,6 +69,15 @@ KEY_FIELDS = {
     "mistral": ("mistKey", "MISTRAL_API_KEY"),
     "zai": ("zaiKey", "Z_AI_TOKEN"),
 }
+# A paid run's money stop (ruling 137 item 1): the operator sets the device's own spend ceiling so that the run
+# cannot pass its cap, and the legs must then never seed a count to 0 to make room (that would lift the cap).
+ROOM_FIXED_ENV = "NIMBUS_SPEND_ROOM_FIXED"
+
+
+def room_is_fixed() -> bool:
+    return os.environ.get(ROOM_FIXED_ENV, "") == "1"
+
+
 CONTROL_BUILD_RE = re.compile(r"^v4\.5\.13\b")
 BUILD_SHA_RE = re.compile(r"-g([0-9a-f]{7,40})")
 CONTROL_COMMIT = "c1ab939e"
@@ -594,6 +603,10 @@ class StormBench:
         holds, they never lift one."""
         st = self.spend_state() if not self.control else None
         seeds: Dict[str, int] = {}  # "" = the overall count, else the provider's
+        if room_is_fixed():
+            print(f"[storm] spend room fixed by the operator ({ROOM_FIXED_ENV}): {spend_rows(st, keep)}; nothing seeded")
+            yield st
+            return
         try:
             for who, (limit, spent, frozen) in spend_rows(st, keep).items():
                 if frozen or limit - spent < need_cents:

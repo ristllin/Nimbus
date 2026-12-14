@@ -854,3 +854,31 @@ def test_the_busy_reads_behind_a_window_are_counted_in_its_record(monkeypatch):
 )
 def test_a_probe_reply_that_no_provider_could_be_reached_is_not_usable(reply, usable):
     assert g.probe_reply_usable(reply) is usable
+
+
+class _SpendBench:
+    """A bench with a reached ceiling: spend_room would seed the count to 0 unless the room is fixed."""
+
+    control = False
+
+    def __init__(self):
+        self.sent = []
+
+    def spend_state(self):
+        return {"limitCents": 300, "spentCents": 290, "frozen": False, "active": True, "providers": []}
+
+    def verb(self, line, expect, timeout=6.0):
+        self.sent.append(line)
+        return "SPENDSET ok"
+
+
+def test_a_fixed_spend_room_is_never_seeded(monkeypatch):
+    bench = _SpendBench()
+    monkeypatch.setenv(kit.ROOM_FIXED_ENV, "1")
+    with kit.StormBench.spend_room(bench, "anthropic"):
+        pass
+    assert bench.sent == []  # the operator's money stop holds: no count moved
+    monkeypatch.delenv(kit.ROOM_FIXED_ENV)
+    with kit.StormBench.spend_room(bench, "anthropic"):
+        pass
+    assert bench.sent[0] == "SPENDSET 0"  # without it the reached ceiling is seeded for the leg, as before

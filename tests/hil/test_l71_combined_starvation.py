@@ -197,6 +197,8 @@ def _seed_spend(device):
     m = OVERALL_RE.search(device.cmd("SPENDSET ?", expect="SPENDSET {", timeout=8.0))
     if not m or m.group(4) == "false" or not int(m.group(1)):
         return None
+    if os.environ.get("NIMBUS_SPEND_ROOM_FIXED", "") == "1":  # a paid run's money stop: the operator set the room
+        return None
     limit, spent, frozen = int(m.group(1)), int(m.group(2)), m.group(3) == "true"
     if not frozen and limit - spent >= 300:
         return None

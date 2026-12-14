@@ -57,7 +57,7 @@ OVER_FAIL_RE = re.compile(r"turn failed \(request body over")
 BODY_RE = re.compile(r"heaptrace \S+ body=(\d+)")
 PAUSED_RE = re.compile(r"summaries are paused|compaction paused|kept refilling|cycle failed|hasn't updated since", re.I)
 KEEP_RE = re.compile(r"turn end|tool-loop|fold\(|Updated to|stayed silent|OTA|headloop|heaptrace|fabric")
-MISTRAL_SMALL = "mistral-small-latest"
+MISTRAL_SMALL = os.environ.get("NIMBUS_L78_MISTRAL_MODEL", "mistral-small-latest")  # the fallback head's model
 BUDGET = 85000  # leg b's calibration: pinned on the unit for the leg (console BUDGET, test builds from v5.1.2)
 
 

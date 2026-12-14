@@ -213,7 +213,11 @@ def leg_counts(storm) -> Iterator[dict]:
     entry = budget_entry(storm, "anthropic")
     ant0 = int(prov_row(st, "anthropic")["spentCents"])
     all0 = int(st["spentCents"])
-    seeded_all = bool(st.get("active", True)) and (st.get("frozen") or st["limitCents"] - all0 < 300)
+    seeded_all = (
+        os.environ.get("NIMBUS_SPEND_ROOM_FIXED", "") != "1"  # a paid run's money stop: the operator set the room
+        and bool(st.get("active", True))
+        and (st.get("frozen") or st["limitCents"] - all0 < 300)
+    )
     state = {"entry": entry, "ant0": ant0, "all0": all0, "antSeed": None}
     try:
         if seeded_all:
