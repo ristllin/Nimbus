@@ -1,6 +1,6 @@
 {
   "lane": "E2-M1",
-  "allowance_bytes": 1024,
-  "envs": {"esp32s3-e2": 3072, "esp32s3-cyd-e2": 3072, "esp32s3-cyd-35-e2": 3072, "esp32s3-cyd-40-e2": 3072, "test-e2": 3072, "test-cyd-e2": 3072},
-  "why": "the memory end of a request the device's memory failed (round 1: the transport flag, one resend, the engine's memory end; round 2: the request-tied signal, the planner's refusal, the kept Telegram line, the compaction and park rules), base 4b3fed28f and round 2 built in the lane's worktree: esp32s3-cyd-e2 6,230,496 -> 6,233,008 B (+2,512 B), esp32s3-cyd 6,325,648 -> 6,325,744 B (+96 B); each engine-2 env rounded up to 3,072 B"
+  "allowance_bytes": 512,
+  "envs": {"esp32s3-e2": 2560, "esp32s3-cyd-e2": 2560, "esp32s3-cyd-35-e2": 2560, "esp32s3-cyd-40-e2": 2560, "test-e2": 2560, "test-cyd-e2": 2560},
+  "why": "part 1, the memory end of a request the device's memory failed (Ruling 222: no kept Telegram line), base rb-main 63c292137 and part 1's tip built in the lane's worktree: esp32s3-cyd-e2 6,236,288 -> 6,238,240 B (+1,952 B), esp32s3-cyd 6,330,944 -> 6,331,104 B (+160 B); each engine-2 env rounded up to 2,560 B, every other env to 512 B. Part 2 raises this file by its own growth."
 }
