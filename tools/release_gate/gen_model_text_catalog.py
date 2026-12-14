@@ -284,7 +284,9 @@ E2_CEILINGS = {
     # Ruling 131: 10,240 B (tool results) and 12,288 B (tool descriptions) for the parity tools. Ruling 138
     # (E2-Z35): tool results 10,752 B for the photo lines (seen, k of n, the four states of a view, the bound).
     # Ruling 142 item 4 (E2-Z59): 10,880 B for one true line, a view of an item whose words left the flash tier.
-    "tool_results": 12032,
+    # Rulings 153 and 158 (E2-C2): 12,032 B for the connector tools. Ruling 195 (E2-P1): 12,288 B: the connector refusal
+    # (E2-C8), the card words (E2-B4) and the photo lines (E2-P1), each shown only when its case occurs.
+    "tool_results": 12288,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,
