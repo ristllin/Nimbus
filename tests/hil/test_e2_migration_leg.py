@@ -45,6 +45,7 @@ ROUTINE = os.environ.get("NIMBUS_E2_MIG_ROUTINE", "")
 RECALL = os.environ.get("NIMBUS_E2_MIG_RECALL", "")
 WAKE_S = float(os.environ.get("NIMBUS_E2_MIG_WAKE_S", "900"))
 IMPORT_WAIT_S = 600.0
+ASK_CHAT = "web"  # the chat the phases ask on (_ask posts to /api/chat): its import line is the one judged
 VOLATILE = ("lastRun", "nextRun", "firesToday", "tokensToday", "lastResult", "fail", "skipped")
 
 IMPORT_RE = re.compile(
@@ -55,9 +56,11 @@ IMPORT_RE = re.compile(
 )
 
 
-def parse_import(lines) -> "dict | None":
-    """The last import line's fields (ints where they are numbers), or None."""
-    hits = [m for m in (IMPORT_RE.search(ln) for ln in lines) if m]
+def parse_import(lines, chat: "str | None" = None) -> "dict | None":
+    """The last import line's fields (ints where they are numbers), or None. With `chat`, only that chat's line: a
+    first start imports every chat that wakes (the web chat the leg asks on, and a routine's member chat with no
+    history of its own), so the last line of all may be another chat's."""
+    hits = [m for m in (IMPORT_RE.search(ln) for ln in lines) if m and (chat is None or m.group("chat") == chat)]
     if not hits:
         return None
     out = hits[-1].groupdict()
@@ -104,6 +107,15 @@ def test_import_line_is_read_and_judged_host():
     assert import_problems(imp) == []
     assert import_problems(None) and import_problems({**imp, "result": "sd_busy"})
     assert import_problems({**imp, "imported": 0, "carried": 0})
+
+
+@pytest.mark.host
+def test_the_asked_chats_import_line_is_judged_not_the_last_one_host():
+    member = LINE.replace("chat=web", "chat=990077123", 1)
+    member = re.sub(r"turns=\d+ imported=\d+", "turns=0 imported=0", member)
+    imp = parse_import(["x", LINE, member], "web")
+    assert imp and imp["chat"] == "web" and imp["imported"] == 88
+    assert parse_import(["x", LINE, member])["imported"] == 0  # the last line of all is the member chat's empty one
 
 
 @pytest.mark.host
@@ -204,10 +216,10 @@ def test_phase_first_start_on_engine2(device, net):
     lines: list = []
     _ask(net, "Reply OK only: first start on engine 2.")  # the owner chat's binding boots and imports
     end = time.time() + IMPORT_WAIT_S
-    while time.time() < end and parse_import(lines) is None:
+    while time.time() < end and parse_import(lines, ASK_CHAT) is None:
         lines += tap.poll()
         time.sleep(2.0)
-    imp = parse_import(lines)
+    imp = parse_import(lines, ASK_CHAT)
     errs = import_problems(imp)
     assert not errs, "; ".join(errs)
     before = _routine(net.get_json("/api/loops", timeout=10.0))
@@ -256,7 +268,7 @@ def test_phase_forward_on_engine2(device, net):
     tap = kit.LogTap(net, console=kit.ConsoleTap(device))
     _ask(net, "Reply OK only: forward again on engine 2.")
     time.sleep(30.0)
-    imp = parse_import(tap.poll())
+    imp = parse_import(tap.poll(), ASK_CHAT)
     assert imp is None or imp["reentry"] > 0, f"engine 2 imported the store a second time: {imp}"
     now = snapshot(net)
     _write("forward.json", now)
