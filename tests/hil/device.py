@@ -759,22 +759,29 @@ class Device:
         a following wait_ready()/expect() still sees it. False on timeout: the
         caller's first command then fails loudly, exactly as before."""
         deadline = time.time() + timeout
-        while time.time() < deadline:
-            try:
-                self.send("PING")
-            except (OSError, IOError):
-                return False
-            # Our own probe's replies (either console) are consumed; anything
-            # else (boot stream) is replayed for whoever reads the stream next.
-            line = self._readline(time.time() + 2.0)
-            while line is not None:
-                if "PONG" in line:
-                    if "boot console" not in line:
-                        return True  # the full console answered
-                else:
-                    self._pushback.append(line)
-                line = self._readline(time.time() + 0.5)
-        return False
+        # Lane E2-Z34 (board eleven): a stray line pushed back at once was read again at once from
+        # the pushback queue, for ever. Skipped lines wait here and go back in order at the end;
+        # every read is bounded by the deadline.
+        kept = []
+        try:
+            while time.time() < deadline:
+                try:
+                    self.send("PING")
+                except (OSError, IOError):
+                    return False
+                # Our own probe's replies (either console) are consumed; anything
+                # else (boot stream) is replayed for whoever reads the stream next.
+                line = self._readline(min(deadline, time.time() + 2.0))
+                while line is not None:
+                    if "PONG" in line:
+                        if "boot console" not in line:
+                            return True  # the full console answered
+                    else:
+                        kept.append(line)
+                    line = self._readline(min(deadline, time.time() + 0.5))
+            return False
+        finally:
+            self._pushback.extend(kept)
 
     def status(self, timeout: float = 3.0) -> "re.Match[str]":
         """``STATUS`` -> parsed ``STATUS mode=.. wifi=.. ip=.. rssi=.. heap=..

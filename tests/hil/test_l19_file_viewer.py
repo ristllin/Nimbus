@@ -177,6 +177,8 @@ STATE_S = 2.0
 SEED_CHAT, SEED_DAY = "99999999999999999999", "2026-12-13"
 SEED_FILES = int(__import__("os").environ.get("NIMBUS_L19_SEED_FILES", "300"))
 IMPORT_DEADLINE_S = 90.0
+SEED_DEADLINE_S = 1200.0  # the whole seeding (300 files took 156 to 166 s on the classic)
+WALK_DEADLINE_S = 900.0  # the whole listing walk (about 5 s on the classic)
 
 
 def _seed_names():
@@ -253,6 +255,7 @@ def seeded_archive(rig, device):
     try:
         t0 = time.time()
         for i, name in enumerate(_seed_names()):
+            assert time.time() - t0 < SEED_DEADLINE_S, f"seeding passed {SEED_DEADLINE_S:.0f} s at file {i}"
             _import_one(rig, i, name)
             seeded = True
         print(f"L19 seeded {SEED_FILES} files in {time.time() - t0:.0f} s")
@@ -308,7 +311,11 @@ def _walk_listing(rig):
     import time
 
     pages, seen, store_rows, path, arc = [], {}, 0, "/api/files/list", {}
+    t0 = time.time()
     for _ in range(600):
+        assert time.time() - t0 < WALK_DEADLINE_S, (
+            f"the listing walk passed {WALK_DEADLINE_S:.0f} s ({len(pages)} pages)"
+        )
         r, first, body = _timed_get(rig, path)
         if r.status_code == 503:  # a turn's tool holds the card: asked again, as the page does
             time.sleep(1)
