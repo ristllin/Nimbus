@@ -60,6 +60,17 @@ RECOVERY = (
 )
 
 
+def _busy_retry(send, wait: float = 30.0):
+    """One request, sent again while the device answers 503 busy (the card lock is held by another task just after
+    a boot, the route says to try again in a few seconds), within `wait` seconds."""
+    deadline = time.time() + wait
+    while True:
+        r = send()
+        if r.status_code != 503 or time.time() > deadline:
+            return r
+        time.sleep(2)
+
+
 def _norm(mac: str) -> str:
     return mac.strip().upper().replace("-", ":")
 
@@ -152,11 +163,13 @@ class Target:
         return self.device.cmd_re("CARD?", r"CARD state=\S+ .*havesd=(\d)", timeout=8).group(1) == "1"
 
     def seed(self) -> None:
-        r = requests.post(
-            f"http://{self.ip}/api/files/upload?project=e2f1&name=marker.txt",
-            files={"file": ("marker.txt", MARKER)},
-            headers=self._hdr(),
-            timeout=20,
+        r = _busy_retry(
+            lambda: requests.post(
+                f"http://{self.ip}/api/files/upload?project=e2f1&name=marker.txt",
+                files={"file": ("marker.txt", MARKER)},
+                headers=self._hdr(),
+                timeout=20,
+            )
         )
         assert r.status_code == 200, f"upload -> {r.status_code} {r.text}"
         # A vector row needs its embedding ("vec", base64 int8 of the store's width): a row without one is skipped
@@ -164,12 +177,12 @@ class Target:
         entry = {"id": "e2f1-marker", "content": "E2-F1 marker memory", "importance": 0.5}
         url = f"http://{self.ip}/api/mem/import"
         dry = {"kind": "vectors", "dryRun": True, "count": 1, "entries": [entry]}
-        r = requests.post(url, json=dry, headers=self._hdr(), timeout=20)
+        r = _busy_retry(lambda: requests.post(url, json=dry, headers=self._hdr(), timeout=20))
         dims = _ok_json(r, "memory import (dry run)").get("dims")
         assert isinstance(dims, int) and dims > 0, f"memory import (dry run) names no width: {r.text}"
         entry["vec"] = base64.b64encode(bytes([1]) * dims).decode()
         payload = {"kind": "vectors", "dryRun": False, "count": 1, "entries": [entry]}
-        r = requests.post(url, json=payload, headers=self._hdr(), timeout=20)
+        r = _busy_retry(lambda: requests.post(url, json=payload, headers=self._hdr(), timeout=20))
         body = _ok_json(r, "memory import")
         assert body.get("added", 0) + body.get("replaced", 0) == 1, f"memory import stored no row: {body}"
         assert self.has_marker(), "the seeded marker file is not listed"
@@ -177,7 +190,9 @@ class Target:
 
     def has_marker(self) -> bool:
         """Read from the card's store (a non-200, an error or no card fails the leg, never reads as 'gone')."""
-        r = requests.get(f"http://{self.ip}/api/files/list?project=e2f1", headers=self._hdr(), timeout=10)
+        r = _busy_retry(
+            lambda: requests.get(f"http://{self.ip}/api/files/list?project=e2f1", headers=self._hdr(), timeout=10)
+        )
         body = _ok_json(r, "files list")
         assert body.get("present") is True, f"files list: no card store ({body})"
         return any(f.get("name") == "marker.txt" for f in body.get("files", []))
@@ -185,8 +200,10 @@ class Target:
     def has_memory(self) -> bool:
         """Browsed page by page (no query: no embedding call that could fail into an empty answer)."""
         for offset in range(0, 5000, 100):
-            r = requests.get(
-                f"http://{self.ip}/api/mem/vector?limit=100&offset={offset}", headers=self._hdr(), timeout=15
+            r = _busy_retry(
+                lambda: requests.get(
+                    f"http://{self.ip}/api/mem/vector?limit=100&offset={offset}", headers=self._hdr(), timeout=15
+                )
             )
             body = _ok_json(r, "memory browse")
             assert body.get("sdMissing") is not True, f"memory browse: the card's store is missing ({body})"
