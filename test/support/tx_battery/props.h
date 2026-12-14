@@ -456,13 +456,14 @@ inline std::string stampOf(const tx::Item& u, uint16_t dayStartMin) {
 // names and arguments, the result text shown, open-turn meta), so a line format's own keys
 // never hide anything. Wire framing of a tool call, a result and an extra text block has its
 // own fixed allowance, and the envelope (model, max_tokens, thinking, tool_choice, cache
-// marks, the system and tools arrays) is 512 B once. Lane E2-P1 (PC-0586): an owner message with photos carries one
-// more device line after them, "[photos of this message attached here: <places> of <n>]" with "; you saw all <n>
-// together in a request you answered" when it is true: 104 B a message (its 40 B head, " of 10", the 52 B ending and
-// "]", and a text block's framing) and 4 B a photo for its place ("10, ").
+// marks, the system and tools arrays) is 512 B once. Lane E2-P1 (PC-0590): an owner message with photos carries one
+// more device line after them, "[photos of this message attached here: <places> of <n>]" with "; you saw all <n> in
+// requests you answered" when it is true. Ruling 195: 128 B a message: at most 88 B of words (the 40 B head, " of 10"
+// 6 B, the 41 B ending, "]") and its own text block's framing ({"type":"text","text":""} and its comma, 27 B), with
+// 13 B to spare; and 4 B a photo for its place ("10, ").
 inline constexpr size_t kOverheadPerOwnerMessage = 74;   // beside the stamp's own bytes (stampBytes)
 inline constexpr size_t kOverheadPerPhotoLabel = 108;
-inline constexpr size_t kOverheadPerPhotoMessage = 104;
+inline constexpr size_t kOverheadPerPhotoMessage = 128;
 inline constexpr size_t kOverheadPerCall = 96;
 inline constexpr size_t kOverheadPerResult = 80;
 inline constexpr size_t kOverheadPerTextBlock = 48;   // an assistant text, a device note, open-turn meta

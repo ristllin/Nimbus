@@ -2320,6 +2320,29 @@ void test_the_measured_framing_per_block_is_inside_the_battery_allowances() {
   txb::Convo stub = base;
   stub.items[1].parts.push_back(tx::Part{tx::PartKind::Image, "pab12cd34", "image/jpeg", 1000});
   const long photoStub = overheadOf(rig, stub, out) - envelopeAndOwner;
+  // E2-P1 (ruling 195): two photos, one attached, an earlier answered request that held both: the line at the message
+  // with its whole ending, "[photos of this message attached here: 1 of 2; you saw all 2 in requests you answered]".
+  txb::Convo pair2;
+  pair2.openTurn();
+  pair2.items.back().photos = {"pab12cd34", "pab12cd35"};
+  pair2.owner("two labels", {"pab12cd34", "pab12cd35"});
+  pair2.say("seen");
+  pair2.close();
+  pair2.items.back().end.events = {"sent", "sent:pab12cd34", "sent:pab12cd35"};
+  pair2.openTurn();
+  pair2.items.back().photos = {"pab12cd34"};
+  pair2.owner("and again");
+  TXB_OK(rig.render(pair2, out));
+  const bool pairLine =
+      out.body.find("[photos of this message attached here: 1 of 2; you saw all 2 in requests you answered]") != std::string::npos;
+  txb::OverheadInput pairIn;
+  txb::renderedText(pair2, coverOf(pair2, 0, 0), pairIn);
+  pairIn.bodyBytes = out.body.size();
+  pairIn.systemBytes = txb::systemJsonBytes(out.view);
+  pairIn.toolsBytes = txb::toolsJsonBytes(out.view);
+  long pairOver = 0;
+  std::string pairWhy;
+  const bool pairWithin = txb::overheadWithin(pairIn, pairOver, pairWhy);
   txb::Convo noted = called;
   noted.note("[device] n");
   const long noteJoined = overheadOf(rig, noted, out) - overheadOf(rig, called, out);
@@ -2344,6 +2367,8 @@ void test_the_measured_framing_per_block_is_inside_the_battery_allowances() {
   TEST_ASSERT_TRUE_MESSAGE(owner + fileImage <= (long)(txb::kOverheadPerOwnerMessage + dayStamp + txb::kOverheadPerPhotoLabel +
                                                          txb::kOverheadPerPhotoMessage),
                            line);
+  TEST_ASSERT_TRUE_MESSAGE(pairLine, "the two-photo line at the message, whole");
+  TEST_ASSERT_TRUE_MESSAGE(pairWithin, pairWhy.c_str());
   // Over random transcripts the bound of test_tx_overhead holds.
   for (unsigned seed = 1; seed <= 200; ++seed) {
     Rig r;

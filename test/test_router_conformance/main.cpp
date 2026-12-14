@@ -405,6 +405,7 @@ struct PlanOpts {
   uint32_t bodyCap = 0;
   const std::map<std::string, std::string>* photoBytes = nullptr;
   uint16_t* lateDropped = nullptr;   // the pre-flight's late bits (route.h)
+  plain::ViewCapacity viewCap{};     // E2-P1: the host's view capacity; view bound when it has a count
 };
 
 // Plan `c` for row `r` with the request's model `model` (its route resolved as the exchange does), open turn
@@ -429,6 +430,8 @@ void planFor(const txb::Row& r, const txb::Convo& c, const std::string& model, u
   in.ladder = opt.ladder;
   in.bodyCap = opt.bodyCap;
   in.lateDropped = opt.lateDropped;
+  in.viewCap = opt.viewCap;
+  in.bound.view = opt.viewCap.count > 0;
   if (photoBytes)
     in.photo = [photoBytes](const std::string& ref, plain::PhotoBytes& o) {
       auto it = photoBytes->find(ref);
@@ -444,6 +447,51 @@ void planFor(const txb::Row& r, const txb::Convo& c, const std::string& model, u
     if (pc.kind == plain::plan::PieceKind::Meta && out.arena.get(pc.item, it).ok()) out.meta.push_back(it.x);
     if (pc.kind == plain::plan::PieceKind::Line) out.lines.push_back(out.plan.lines[pc.line]);
   }
+}
+
+// E2-P1 (ruling 195 item 5): a routed request over its real bytes sheds SOME photos of a several-photo message: the
+// floor head keeps four in view (both of the message of two, the first two of the message of three); the open turn
+// views the third of three; over the real bytes the oldest go: the message of two keeps no "attached here" line, the
+// message of three keeps only its second at the message, and the view's tail says so (2 at the message, 3 by view).
+bool hasText(const std::string& s, const std::string& x) { return s.find(x) != std::string::npos; }
+void test_a_routed_request_that_sheds_some_photos_names_only_what_rides() {
+  std::map<std::string, std::string> photos;
+  txb::Convo c;
+  const std::vector<std::vector<std::string>> albums = {{"p00000011", "p00000012"}, {"p00000021", "p00000022", "p00000023"}};
+  for (const auto& album : albums) {
+    for (const std::string& ref : album) photos[ref] = std::string("\xFF\xD8\xFF\xE0", 4) + std::string(1100000, 'k');
+    c.openTurn();
+    c.owner("labels", album);
+    c.say("seen");
+  }
+  c.openTurn();
+  c.owner("check the third of the three again");
+  const std::string id = c.call("view", "{\"id\":\"p00000023\"}");
+  c.receipt(id, "view", "photo p00000023 Tue 17 Nov 2026 13:02: shown here");
+  for (tx::Item& it : c.items)
+    if (it.kind == tx::ItemKind::TurnOpen && it.turn == 3)
+      it.photos = {"p00000011", "p00000012", "p00000021", "p00000022", "p00000023"};
+  bool ran = false;
+  for (const txb::Row& r : txb::tableRows()) {
+    if (r.slot != caps::Slot::Anthropic || !r.routed) continue;
+    PlanRun p;
+    PlanOpts opt;
+    opt.bodyCap = 85000;
+    opt.photoBytes = &photos;
+    opt.viewCap = plain::ViewCapacity{4, 600000, 4, 4000000};
+    planFor(r, c, r.model, 3, p, opt);
+    std::string all, results;
+    for (const std::string& l : p.lines) all += l + "\n";
+    for (const plain::plan::Piece& pc : p.plan.pieces)
+      if (pc.kind == plain::plan::PieceKind::Result && pc.src == plain::plan::Src::Line) results += p.plan.lines[pc.line] + "\n";
+    TEST_ASSERT_TRUE_MESSAGE(hasText(all, "[photos of this message attached here: 2 of 3]\n"), all.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(hasText(all, " of 2]"), all.c_str());   // the message of two: nothing rides, no line
+    TEST_ASSERT_TRUE_MESSAGE(hasText(results, "photo p00000023 Tue 17 Nov 2026 13:02: shown here; photos of its message in this request: 2 "
+                                          "at the message, 3 by view; 2 of 3"),
+                             results.c_str());
+    ran = true;
+  }
+  TEST_ASSERT_TRUE(ran);
 }
 
 // Three turns, each with one stored k item ("sig-<turn>" under `tag`, "" = stored before the tag) before a
@@ -832,6 +880,7 @@ int main(int, char**) {
   RUN_TEST(test_p9_reasoning_replays_only_to_its_writer);
   RUN_TEST(test_ids_are_mapped_by_the_row_and_a_row_without_tools_reads_them_as_text);
   RUN_TEST(test_a_routed_request_over_its_real_bytes_stubs_the_oldest_photos_first);
+  RUN_TEST(test_a_routed_request_that_sheds_some_photos_names_only_what_rides);
   RUN_TEST(test_p10_history_never_shrinks);
   RUN_TEST(test_p11_limits);
   RUN_TEST(test_p11_routed_request_declares_deadline_and_cap);

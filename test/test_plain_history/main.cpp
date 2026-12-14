@@ -2832,7 +2832,7 @@ std::string photosOfMessage(const std::string& body) {
 }
 // The tail a view result gives its message's photos in this request ("" when none), to the end of its JSON string.
 std::string photosInRequest(const std::string& body) {
-  const size_t at = body.find("; photos of this message in this request: ");
+  const size_t at = body.find("; photos of its message in this request: ");
   return at == std::string::npos ? std::string() : body.substr(at, body.find('"', at) - at);
 }
 // 1, 4, 5, 10 and 12 photos on a direct head whose host keeps ten in view (hosted): the arrival request names the
@@ -2859,7 +2859,7 @@ static void test_e2p1_the_arrival_request_names_the_photos_in_front_of_the_head(
   g_inlineDirect = keepInline;
 }
 // The device's caps (four in view, the rest by view): turn 2 views six; at the message "1, 2, 3, 4 of 10" and that
-// the head saw all ten together in a request it answered (turn 1); the last view result: 1 to 4 at the message, 5 to
+// the head saw all ten in requests it answered (turn 1); the last view result: 1 to 4 at the message, 5 to
 // 10 by view, "10 of 10". Turn 3, the photos stubs again but four: the same line at the message. The four-and-four
 // device: four by view (the newest picks, 7 to 10), "8 of 10".
 void runInFront(bool wide) {
@@ -2879,23 +2879,104 @@ void runInFront(bool wide) {
   dev.model.push(sp::say("Sunflower seeds and red lentils."));
   TEST_ASSERT_TRUE(dev.say("which two go out of date first?").ok());
   const std::string& r2 = dev.model.requests().back().body;
-  TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 1, 2, 3, 4 of 10; you saw all 10 together in a request "
-                           "you answered]",
+  TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 1, 2, 3, 4 of 10; you saw all 10 in requests you "
+                           "answered]",
                            photosOfMessage(r2).c_str());
-  const std::string want2 = wide ? "; photos of this message in this request: 1, 2, 3, 4 at the message, 5, 6, 7, 8, 9, 10 by view; 10 of 10"
-                                 : "; photos of this message in this request: 1, 2, 3, 4 at the message, 7, 8, 9, 10 by view; 8 of 10";
+  const std::string want2 = wide ? "; photos of its message in this request: 1, 2, 3, 4 at the message, 5, 6, 7, 8, 9, 10 by view; 10 of 10"
+                                 : "; photos of its message in this request: 1, 2, 3, 4 at the message, 7, 8, 9, 10 by view; 8 of 10";
   TEST_ASSERT_EQUAL_STRING(want2.c_str(), photosInRequest(r2).c_str());
-  TEST_ASSERT_EQUAL_MESSAGE(1, (int)(r2.find("; photos of this message in this request: ") != std::string::npos) +
-                                   (int)(r2.find("; photos of this message in this request: ", r2.find("; photos of this message in this request: ") + 1) != std::string::npos),
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)(r2.find("; photos of its message in this request: ") != std::string::npos) +
+                                   (int)(r2.find("; photos of its message in this request: ", r2.find("; photos of its message in this request: ") + 1) != std::string::npos),
                             "the tail once, on the last view");
   dev.model.push(sp::say("1,440."));
   TEST_ASSERT_TRUE(dev.say("how many minutes in a day?").ok());
   const std::string l3 = photosOfMessage(dev.model.requests().back().body);
-  TEST_ASSERT_TRUE_MESSAGE(has(l3, " of 10; you saw all 10 together in a request you answered]"), l3.c_str());
+  // Ruling 195 item 5: the later-turn line whole (the four turn 2's last request placed by view stay in view).
+  TEST_ASSERT_EQUAL_STRING(wide ? "[photos of this message attached here: 5, 6, 7, 8 of 10; you saw all 10 in requests you answered]"
+                                : "[photos of this message attached here: 7, 8, 9, 10 of 10; you saw all 10 in requests you answered]",
+                           l3.c_str());
   TEST_ASSERT_TRUE_MESSAGE(photosInRequest(dev.model.requests().back().body).empty(), "a tail with no view this turn");
   g_inlineDirect = keepInline;
   g_albumBytes = keepBytes;
   delete w;
+}
+// The time a view result of `ref` names (between "photo <ref> " and ": shown here").
+std::string photoWhen(const std::string& body, const std::string& ref) {
+  const std::string head = "\"photo " + ref + " ";
+  const size_t at = body.find(head);
+  if (at == std::string::npos) return std::string();
+  const size_t end = body.find(": shown here", at);
+  return body.substr(at + head.size(), end - at - head.size());
+}
+// The text of the view result whose photo is `ref` (from "photo <ref> " to the end of its JSON string), "" if none.
+std::string viewResultOf(const std::string& body, const std::string& ref) {
+  const size_t at = body.find("\"photo " + ref + " ");
+  return at == std::string::npos ? std::string() : body.substr(at + 1, body.find('"', at + 1) - at - 1);
+}
+// Ruling 195 items 1 and 3: twelve photos on a direct head that keeps ten in view; turn 2 views 11, then 12, in two
+// rounds. Round 1's request: the tail on 11's result ("11 of 12"); round 2's: 11's result back to its own words (the
+// moving prefix misses once: the cost ruling 195 accepts), the tail on 12's ("12 of 12"). Turn 3: ten at the
+// message "of 12; you saw all 12 in requests you answered]" (no single request held all twelve; nothing says one did).
+static void test_e2p1_r195_twelve_photos_over_two_view_rounds() {
+  const plain::ViewCapacity keep = g_viewCap;
+  const bool keepInline = g_inlineDirect;
+  g_viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
+  g_inlineDirect = true;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::ChatMessage m = nPhotos(12);
+  dev.model.push(sp::say("Twelve."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+  dev.model.push(sp::calls({viewCall(10, "v10")}));
+  dev.model.push(sp::calls({viewCall(11, "v11")}));
+  dev.model.push(sp::say("All read."));
+  TEST_ASSERT_TRUE(dev.say("read 11 and 12").ok());
+  const auto& reqs = dev.model.requests();
+  const std::string& round1 = reqs[reqs.size() - 2].body;
+  const std::string& round2 = reqs.back().body;
+  const std::string ten = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10";
+  TEST_ASSERT_EQUAL_STRING(("photo " + albumRef(10) + " " + photoWhen(round1, albumRef(10)) + ": shown here; photos of its message in this "
+                            "request: " + ten + " at the message, 11 by view; 11 of 12").c_str(),
+                           viewResultOf(round1, albumRef(10)).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(viewResultOf(round2, albumRef(10)).size() > 12 &&
+                               viewResultOf(round2, albumRef(10)).compare(viewResultOf(round2, albumRef(10)).size() - 12, 12, ": shown here") == 0,
+                           viewResultOf(round2, albumRef(10)).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(viewResultOf(round2, albumRef(11)), "; photos of its message in this request: " + ten +
+                                                                       " at the message, 11, 12 by view; 12 of 12"),
+                           viewResultOf(round2, albumRef(11)).c_str());
+  dev.model.push(sp::say("1,440."));
+  TEST_ASSERT_TRUE(dev.say("how many minutes in a day?").ok());
+  const std::string l3 = photosOfMessage(dev.model.requests().back().body);
+  TEST_ASSERT_TRUE_MESSAGE(has(l3, " of 12; you saw all 12 in requests you answered]") && !has(l3, "together"), l3.c_str());
+  g_viewCap = keep;
+  g_inlineDirect = keepInline;
+}
+// Ruling 195 item 2: two albums of four on the device's caps; turn 3 views the first album's second photo: its tail
+// names ITS message ("2 by view; 1 of 4"), the album in view keeps "1, 2, 3, 4 of 4", the first album has no line.
+static void test_e2p1_r195_a_view_of_another_messages_photo_names_its_message() {
+  const bool keepInline = g_inlineDirect;
+  g_inlineDirect = true;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::ChatMessage a = nPhotos(8);
+  plain::ChatMessage bAlbum = a;
+  a.parts.resize(4);
+  bAlbum.parts.erase(bAlbum.parts.begin(), bAlbum.parts.begin() + 4);
+  dev.model.push(sp::say("Four."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(a, o).ok());
+  dev.model.push(sp::say("Four more."));
+  TEST_ASSERT_TRUE(dev.binding->turn(bAlbum, o).ok());
+  dev.model.push(sp::calls({viewCall(1, "v1")}));
+  dev.model.push(sp::say("The second of the first four."));
+  TEST_ASSERT_TRUE(dev.say("look at the second photo of the first four").ok());
+  const std::string& r = dev.model.requests().back().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(viewResultOf(r, albumRef(1)), ": shown here; photos of its message in this request: 2 by view; 1 of 4"),
+                           viewResultOf(r, albumRef(1)).c_str());
+  TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 1, 2, 3, 4 of 4]", photosOfMessage(r).c_str());
+  TEST_ASSERT_TRUE(r.find("[photos of this message attached here: ") == r.rfind("[photos of this message attached here: "));
+  g_inlineDirect = keepInline;
 }
 static void test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it() {
   runInFront(true);
@@ -3447,6 +3528,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request);
   RUN_TEST(test_e2p1_the_arrival_request_names_the_photos_in_front_of_the_head);
   RUN_TEST(test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it);
+  RUN_TEST(test_e2p1_r195_twelve_photos_over_two_view_rounds);
+  RUN_TEST(test_e2p1_r195_a_view_of_another_messages_photo_names_its_message);
   RUN_TEST(test_e2z68_every_photo_sent_reads_as_seen_by_the_head_after_a_wide_turn);
   RUN_TEST(test_e2z68_r3_an_arrival_of_ten_leaves_a_view_of_an_earlier_photo_its_place);
   RUN_TEST(test_e2z68_r3_no_way_back_where_the_turns_views_are_used_up);

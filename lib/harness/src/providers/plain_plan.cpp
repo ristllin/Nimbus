@@ -521,15 +521,12 @@ struct Builder {
   bool sentEver(const std::string& ref) const {
     return std::any_of(placedViews.begin(), placedViews.end(), [&ref](const auto& v) { return v.second == ref; });
   }
-  // E2-P1: an answered request of a turn whose record is whole carried every photo of message `msg` together.
-  bool sawTogether(uint32_t msg) const {
-    for (const uint32_t t : sentWhole) {
-      bool all = true;
-      for (const PhotoFact& f : facts)
-        all = all && (f.msg != msg || std::find(placedViews.begin(), placedViews.end(), std::make_pair(t, f.ref)) != placedViews.end());
-      if (all) return true;
-    }
-    return false;
+  // E2-P1 (ruling 195): every photo of message `msg` went out in an answered request of a turn whose record is
+  // whole (one turn or several; no single request is claimed).
+  bool sawAll(uint32_t msg) const {
+    for (const PhotoFact& f : facts)
+      if (f.msg == msg && !*seenBy(f.ref)) return false;
+    return true;
   }
   // E2-Z68 closing round (claim 8): sent by an answered request of a turn whose record is whole ("sent"), so the
   // head itself saw it: its seen words say "by you"; an inferred record keeps "seen in its turn".
@@ -752,11 +749,13 @@ bool engine1Labels(const std::string& x, bool viewBound, std::string& out) {
 
 // E2-P1 (ruling 189 item 2): which of a message's photos ride in this request, said once every piece is placed and
 // the route's real bytes have shed what they shed (fitRealBytes). After the photos a message carries: "[photos of this
-// message attached here: 1, 2, 3, 4 of 10]", and "; you saw all 10 together in a request you answered" when not all
-// are here and an answered request of a closed turn held them all; the line goes when none rides. On the open turn's
-// last view result that attached one of a message's photos, after its own words: "; photos of this message in this
-// request: 1, 2, 3, 4 at the message, 5, 6, 7, 8, 9, 10 by view; 10 of 10". The line at the message is fixed for the
-// turn (what is in view is decided at its open), so the cached start does not move when a view attaches a photo.
+// message attached here: 1, 2, 3, 4 of 10]", and "; you saw all 10 in requests you answered" when not all are here
+// and each went out in an answered request of a closed turn whose record is whole (ruling 195: no single request is
+// claimed); the line goes when none rides. On the open turn's last view result of a message's photos, after its own
+// words: "; photos of its message in this request: 1, 2, 3, 4 at the message, 5, 6, 7, 8, 9, 10 by view; 10 of 10".
+// The line at the message is fixed for the turn (what is in view is decided at its open), so the cached start does
+// not move when a view attaches a photo. The tail sits on the newest such view: with a second view round in one turn
+// it moves, and that round's moving cache prefix misses once (ruling 195 item 3, accepted).
 const Builder::PhotoFact* pieceFact(const Builder& b, const Piece& p) {
   return p.kind == PieceKind::Photo || (p.flags & kViewed) ? b.fact(b.refs[p.photo]) : nullptr;
 }
@@ -794,7 +793,7 @@ void photosInFront(Builder& b) {
     addPlaces(line, mark, 'a');
     line += R::kOf;
     addNum(line, mark.size());
-    if (here < mark.size() && b.sawTogether(msg)) {
+    if (here < mark.size() && b.sawAll(msg)) {
       line += R::kMsgPhotosSawAll;
       addNum(line, mark.size());
       line += R::kMsgPhotosTogether;
