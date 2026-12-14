@@ -13,6 +13,7 @@
 //     turn is open; a photo of another conversation is not found.
 #include <unity.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <set>
@@ -3157,6 +3158,46 @@ static void test_e2p2_an_inferred_record_never_says_you_saw_all() {
     g_inlineDirect = keepInline;
   }
 }
+// E2-P2 (ruling 197 item 7): the album at the device's caps (ten image parts, tags 1/10 to 10/10 as the device writes
+// a batch), the arrival request, the request with six views and a later turn, written to $E2P2_DUMP/<name>.json when
+// that variable is set (the same function runs at ba640777e and at the lane's tip; the bodies are compared there).
+static void test_e2p2_dump_the_album_at_the_devices_caps() {
+  const char* dir = std::getenv("E2P2_DUMP");
+  if (!dir) return;
+  WideDevice wide;
+  const bool keepInline = g_inlineDirect;
+  const size_t keepBytes = g_albumBytes;
+  g_albumBytes = 143000;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::ChatMessage m = nPhotos(10);
+  m.text.clear();
+  for (int k = 1; k <= 10; ++k)
+    m.text += "Message " + std::to_string(k) + " of 10 from Sam:\n[image " + std::to_string(k) + "/10 ref=" + albumRef(k - 1).substr(1) +
+              "] (attached: the photo itself is in this message)" + (k == 1 ? "\n\nThey wrote: Here are the labels of my ten jars." : "") +
+              (k < 10 ? "\n\n" : "");
+  if (std::getenv("E2P2_RIG"))   // the hosted daemon's text today: the first item's tag only (hosted_photos.h)
+    m.text = "[image 1/10 ref=" + albumRef(0).substr(1) + "] (attached: the photo itself is in this message)\n\nThey wrote: "
+             "Here are the labels of my ten jars.";
+  dev.model.push(sp::say("Ten jars, 5,400 g."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+  dev.model.push(sp::calls({viewCall(4, "v4"), viewCall(5, "v5"), viewCall(6, "v6"), viewCall(7, "v7"), viewCall(8, "v8"),
+                            viewCall(9, "v9")}));
+  dev.model.push(sp::say("Sunflower seeds and red lentils."));
+  TEST_ASSERT_TRUE(dev.say("which two go out of date first?").ok());
+  dev.model.push(sp::say("1,440."));
+  TEST_ASSERT_TRUE(dev.say("how many minutes in a day?").ok());
+  const auto& reqs = dev.model.requests();
+  for (size_t i = 0; i < reqs.size(); ++i) {
+    FILE* f = std::fopen((std::string(dir) + "/request-" + std::to_string(i + 1) + ".json").c_str(), "wb");
+    TEST_ASSERT_NOT_NULL(f);
+    std::fwrite(reqs[i].body.data(), 1, reqs[i].body.size(), f);
+    std::fclose(f);
+  }
+  g_inlineDirect = keepInline;
+  g_albumBytes = keepBytes;
+}
 static void test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it() {
   runInFront(true);
   runInFront(false);
@@ -3707,6 +3748,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request);
   RUN_TEST(test_e2p1_the_arrival_request_names_the_photos_in_front_of_the_head);
   RUN_TEST(test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it);
+  RUN_TEST(test_e2p2_dump_the_album_at_the_devices_caps);
   RUN_TEST(test_e2p2_the_line_numbers_as_the_tags_do);
   RUN_TEST(test_e2p2_the_same_photo_twice);
   RUN_TEST(test_e2p2_no_single_request_held_all_twelve);
