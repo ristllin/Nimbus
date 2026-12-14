@@ -244,6 +244,9 @@ static void testWebChatContract(ndtest::Ctx& c) {
     if (!answered) std::this_thread::sleep_for(std::chrono::milliseconds(25));
   }
   c.ok(answered, "the message after it is answered, not held behind it");
+  // One engine thread per process, as the daemon runs: the turn's photos, the log hook and the spend seam are
+  // process-wide, so the first engine stops before the environment changes and a second rig starts.
+  web.eng.stop();
   clearEnv();
 
   setenv("CUMULO_API_KEY", "cumulo_sk_test_CHAT", 1);
