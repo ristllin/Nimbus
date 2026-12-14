@@ -238,6 +238,9 @@ Health health();
 // True while the poll task exists. Unlike enabled(), a bot token is not required:
 // the task is also the local turn processor (web / voice / serial injects).
 bool taskAlive();
+// True once begin() has been entered this boot (ruling 202): with taskAlive() false it means the task failed to
+// start or was ended, not that it is still to come.
+bool begun();
 
 // Work another module stages for this task to run BETWEEN its own work: an OTA
 // check or install whose own task did not fit (src/sys/ota_update, wired by main.cpp

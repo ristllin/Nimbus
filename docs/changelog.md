@@ -8,10 +8,10 @@ installs it when you approve ([how updates work](ota.md)).
 
 ## v5.2.1 - The Files page and search no longer stall or restart the device
 
-A patch on top of v5.2.0, with one change.
+A patch on top of v5.2.0: the files listing, and truer words when a chat message cannot be taken.
 
 - **Saved Telegram files are listed in pages.** With many Telegram files saved on the card, opening the Files page or typing in the search box could leave every page waiting for a minute, and the device could restart. The Files page now lists saved Telegram files a page at a time, newest day first, with "Show more" for the rest, and says when a list is not complete. The search box says when not every file was searched. Neither stalls the other pages or restarts the device. The update line the device shows is docs/release-notes/v5.2.1.txt.
-- **A message sent while the device is still starting up is told so.** In the first seconds after a restart the web chat could refuse a message with "busy - the device is finishing a reply"; it now says "starting up - the device is not ready for messages yet; send that again in a moment". Once the device is up, a message sent while a reply is being finished keeps the old line.
+- **A message sent while the device is still starting up is told so.** In the first seconds after a restart the web chat could refuse a message with "busy - the device is finishing a reply"; it now says "starting up - the device is not ready for messages yet; send that again in a moment". Once the device is up, a message sent while a reply is being finished keeps the old line. If the assistant is not running at all (it could not start after a restart, or it was stopped), the message is told "not running - the assistant is not running; restart the device, then send that again", because sending again would not help.
 
 ## v5.2.0 - Every log is a plain file, and unattended turns stay in their lane
 

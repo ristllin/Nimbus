@@ -535,23 +535,39 @@ static void test_post_body_returns_the_turn_id() {
   TEST_ASSERT_EQUAL_STRING("w0000002a", d["turn"].as<std::string>().c_str());
 }
 
-// Ruling 202 (v5.2.1): a message the device cannot queue yet because the turn processor has not started since
-// the boot says the device is starting up; once it has started, a full queue keeps the old line byte for byte.
-static void test_a_refused_post_says_starting_up_before_the_turn_task_and_busy_after() {
+// Ruling 202 (v5.2.1): a refused message says why. The turn task up: a reply is being finished (the old line, byte
+// for byte). Not up yet in a boot that has not begun it nor been declared degraded: starting up. Otherwise (a
+// degraded boot, a task that failed to start or was ended) sending again never helps: not running, restart.
+static void test_a_refused_post_says_why_in_each_of_the_three_states() {
+  using R = agent::ChatRefusal;
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}",
+                           agent::chatRefusedJson(R::Busy).c_str());
   TEST_ASSERT_EQUAL_STRING(
       "{\"error\":\"starting up - the device is not ready for messages yet; send that again in a moment\"}",
-      agent::chatRefusedJson(false).c_str());
+      agent::chatRefusedJson(R::Starting).c_str());
   TEST_ASSERT_EQUAL_STRING(
-      "{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}",
-      agent::chatRefusedJson(true).c_str());
-  JsonDocument d = parse(agent::chatRefusedJson(false));   // the same {"error": "..."} shape the page reads
-  TEST_ASSERT_TRUE(d["error"].is<const char*>());
-  // The route asks the state the device already keeps (the turn task exists), and holds no literal of its own.
+      "{\"error\":\"not running - the assistant is not running; restart the device, then send that again\"}",
+      agent::chatRefusedJson(R::NotRunning).c_str());
+  for (R r : {R::Busy, R::Starting, R::NotRunning}) {   // the same {"error": "..."} shape the page reads
+    JsonDocument d = parse(agent::chatRefusedJson(r));
+    TEST_ASSERT_TRUE(d["error"].is<const char*>());
+  }
+  // The five cases (task up, begun, boot degraded):
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, false, false) == R::Starting);     // before begin()
+  TEST_ASSERT_TRUE(agent::chatRefusalState(true, true, false) == R::Busy);           // the task is up
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, false, true) == R::NotRunning);    // a degraded boot
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, true, false) == R::NotRunning);    // begun, the task ended
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, true, false) == R::NotRunning);    // begun, task never created
+  // The route asks the device's state through its hook, and holds no literal of its own; main.cpp feeds the hook
+  // the three facts it already keeps.
   std::ifstream f("src/net/webui.cpp");
   const std::string web((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-  TEST_ASSERT_FALSE(web.empty());
-  TEST_ASSERT_TRUE(web.find("chatRefusedJson(agent::telegram::taskAlive())") != std::string::npos);
+  TEST_ASSERT_TRUE(web.find("agent::chatRefusedJson(s_wc.chatRefusal ? s_wc.chatRefusal()") != std::string::npos);
   TEST_ASSERT_TRUE(web.find("finishing a reply; send that again") == std::string::npos);
+  std::ifstream m("src/main.cpp");
+  const std::string mainSrc((std::istreambuf_iterator<char>(m)), std::istreambuf_iterator<char>());
+  TEST_ASSERT_TRUE(mainSrc.find("agent::chatRefusalState(agent::telegram::taskAlive(), agent::telegram::begun(), "
+                                "g_orchBootDegraded)") != std::string::npos);
 }
 
 // Class guard over every turn state: exactly one of pending / done / gone, and a
@@ -621,7 +637,7 @@ static void test_legacy_watch_and_turn_paths() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_delivery_between_two_turns_is_not_the_second_turns_reply);
-  RUN_TEST(test_a_refused_post_says_starting_up_before_the_turn_task_and_busy_after);
+  RUN_TEST(test_a_refused_post_says_why_in_each_of_the_three_states);
   RUN_TEST(test_failover_notice_rides_its_own_turn);
   RUN_TEST(test_spawn_acks_after_the_turn_are_async);
   RUN_TEST(test_spawn_only_turn_is_done_with_no_reply);

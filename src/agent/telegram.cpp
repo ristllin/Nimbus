@@ -253,6 +253,7 @@ struct TurnSendWindow {
   TurnSendWindow& operator=(const TurnSendWindow&) = delete;
 };
 QueueHandle_t   g_inboundQ = nullptr;
+volatile bool   g_begun = false;   // begin() entered this boot (begun())
 
 // Worst (smallest) free stack the tg_poll task has ever had, in bytes. Updated
 // each poll cycle after a turn runs; surfaced in /api/state (mem.pollStackMin) so
@@ -2948,6 +2949,7 @@ int turnAckQueued() {
 // ---- public API -------------------------------------------------------------
 
 void begin(const String& token, const String& allowlist, MessageCallback cb) {
+  g_begun = true;   // set once, never cleared this boot (ruling 202)
   // The turn task ALWAYS runs in Orchestrator mode, even with no token: it is the
   // one place off the watchdog'd main loop where console/web-injected turns run
   // and background jobs poll. The token gates only the Telegram getUpdates
@@ -3366,6 +3368,7 @@ bool quiesce(uint32_t timeoutMs) {
 }
 
 bool taskAlive() { return g_task != nullptr; }
+bool begun() { return g_begun; }
 
 Health health() {
   Health h;

@@ -164,10 +164,21 @@ bool deliverToWebChat(WebChatBook& book, const std::string& text, bool routine) 
 
 // ---- route bodies -----------------------------------------------------------
 
-std::string chatRefusedJson(bool turnTaskUp) {
-  return turnTaskUp
-             ? "{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}"
-             : "{\"error\":\"starting up - the device is not ready for messages yet; send that again in a moment\"}";
+ChatRefusal chatRefusalState(bool turnTaskUp, bool turnTaskBegun, bool bootDegraded) {
+  if (turnTaskUp) return ChatRefusal::Busy;
+  return turnTaskBegun || bootDegraded ? ChatRefusal::NotRunning : ChatRefusal::Starting;
+}
+
+std::string chatRefusedJson(ChatRefusal why) {
+  switch (why) {
+    case ChatRefusal::Starting:
+      return "{\"error\":\"starting up - the device is not ready for messages yet; send that again in a moment\"}";
+    case ChatRefusal::NotRunning:
+      return "{\"error\":\"not running - the assistant is not running; restart the device, then send that again\"}";
+    case ChatRefusal::Busy:
+      break;
+  }
+  return "{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}";
 }
 
 std::string chatPostJson(const std::string& turn) {
