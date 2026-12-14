@@ -1,0 +1,14 @@
+{
+  "lane": "E2-MB1",
+  "allowance_bytes": 1280,
+  "envs": {
+    "esp32s3-e2": 1024,
+    "esp32s3-cyd-e2": 1024,
+    "esp32s3-cyd-35-e2": 1024,
+    "esp32s3-cyd-40-e2": 1024,
+    "test-e2": 1024,
+    "test-cyd-e2": 1024
+  },
+  "static_dram_bytes": 32,
+  "why": "the v5.2.1 merge (release/v5.2.1 08c975d63 into rb-main d10131ee7): the refused web chat message's three states (rulings 202 and 203) on both engines; the files-listing cure was already this branch's. Base 0bc1a38ba (d10131ee7 adds only a workflow file) and the lane's tip, both built in the lane's worktree, firmware.bin: esp32s3-cyd-e2 6,229,696 -> 6,230,432 (+736 B), esp32s3-cyd 6,324,624 -> 6,325,552 (+928 B); 1,280 B on the engine-1 envs (the patch measured +1,200 B on the released images), 1,024 B on the engine-2 envs. Static internal RAM: nimbus::net::s_wc (WebConfig, .bss) gains one std::function hook (16 B) and telegram's g_startConcluded is 1 B: 32 B declared with alignment"
+}
