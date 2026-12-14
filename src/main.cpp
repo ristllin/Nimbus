@@ -6124,7 +6124,11 @@ static nimbus::sys::CardNow cardFormatCardNow() {
 // Before try i: for a retry, the card's busy gap, then a closed gate probed once as the owner's Rescan SD does (one
 // bounded read of sector 0 through the gate: it opens again when the card answers). True: the gate admits the try.
 static bool cardFormatReady(uint8_t i) {
-  if (i == 0) return nimbus::card::usable();
+  if (i == 0) {
+    if (!nimbus::card::usable()) return false;   // not started: the barrier stays down, nothing written
+    agent::memory::raiseFormatBarrier();          // the store writes nothing to the card from the first try on
+    return true;
+  }
   delay(nimbus::sys::kCardFormatRetryGapMs);
   if (nimbus::card::usable()) return true;
   if (!nimbus::card::beginProbe(millis(), /*now=*/true)) return false;   // held until a restart: no probe
@@ -6134,11 +6138,11 @@ static bool cardFormatReady(uint8_t i) {
   nimbus::card::endProbe(ok, millis());
   return nimbus::card::usable();
 }
-// The store's barrier is up: the sound task starts no new card work. Its work in progress (one clip, or one sync
-// step's file download) ends within kCardFormatSoundWaitMs, or the format does not start.
+// The sound task was told to stop (sfx::stopCardUse): it starts no new card use. A use in progress (one card call or
+// a short group of them, never a network wait) ends within kCardFormatSoundWaitMs, or the format does not start.
 static bool cardFormatSoundIdle() {
   const uint32_t t0 = millis();
-  while (!sfx::cardWorkIdle()) {
+  while (!::sfx::cardWorkIdle()) {
     if (millis() - t0 >= nimbus::sys::kCardFormatSoundWaitMs) return false;
     delay(20);
   }
@@ -6162,28 +6166,34 @@ static void runCardFormatNow() {
   nimbus::errlog::setSuspended(true);   // the durable log's file closed: RAM only until the restart
   esp_task_wdt_delete(nullptr);         // off the watchdog for the lock wait and the tries (MICREC pattern)
   const uint32_t t0 = millis();
+  ::sfx::stopCardUse();   // the sound task starts no new card use from here to the restart
   nimbus::sys::CardFormatRun run;
   const bool locked = agent::memory::tryLock(nimbus::sys::kCardFormatLockWaitMs);   // held to the restart
-  if (!locked) {
-    run.end = CardFormatEnd::Busy;      // nothing written; the restart brings the poll task back
-  } else if (agent::memory::raiseFormatBarrier(), !cardFormatSoundIdle()) {
-    run.end = CardFormatEnd::Busy;      // the sound task still inside the card: nothing written; the restart ends it
+  if (!locked || !cardFormatSoundIdle()) {
+    run.end = CardFormatEnd::Busy;      // nothing written; the restart brings the poll task and the sound task back
   } else {
     const bool idle = nimbus::card::waitIdle(
         nimbus::sys::kCardFormatIdleWaitMs, [] { return (uint32_t)millis(); }, [](uint32_t ms) { delay(ms); });
     if (!idle) Serial.printf("SD FORMAT: a card call in flight past %u ms\n", unsigned(nimbus::sys::kCardFormatIdleWaitMs));
     run = nimbus::sys::runCardFormat([] { return solide::storage::format(); }, cardFormatReady);
+    run.end = nimbus::sys::cardFormatEndAfterStop(run.end);   // a refusal from inside the run restarts too
   }
+  // Nothing written: the barrier comes down again (under the held lock), so the restart stores held turns.
+  if (locked && !nimbus::sys::cardFormatWrote(run.end)) agent::memory::lowerFormatBarrier();
   const uint32_t ms = millis() - t0;
   esp_task_wdt_add(nullptr);
   nimbus::sys::setCardFormatEnd(run, ms);
-  Serial.printf("SD FORMAT -> %s; %u tries reached the card in %lu ms (turn task %s); restarting\n",
+  Serial.printf("SD FORMAT -> %s; %u tries started in %lu ms (turn task %s); restarting\n",
                 nimbus::sys::cardFormatSlug(run.end), unsigned(run.tries), (unsigned long)ms,
                 quiesced ? "stopped" : "still running");
   showCardFormatLine(nimbus::sys::cardFormatScreenLine(run.end), true);
-  delay(2000);   // the line paints before the reset (the factory reset's ~2.2 s); the card lock is still held
+  for (int i = 0; i < 20; ++i) {   // the line paints before the reset (the factory reset's ~2.2 s), the watchdog fed
+    esp_task_wdt_reset();
+    delay(100);
+  }
   if (nimbus::sys::cardFormatWrote(run.end))
     nimbus::sys::skipHeldStoreOnRestart();   // E2-Z58 review A: nothing goes back onto the card just written
+  esp_task_wdt_reset();   // the restart's handler starts from a fed watchdog (its own waits feed it)
   ESP.restart();   // never returns; the card lock is released by the reset
 }
 

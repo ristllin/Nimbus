@@ -3582,6 +3582,7 @@ void beginWeb(const WebConfig& wc) {
     card.answered = nimbus::card::snapshot().answered();
     const nimbus::sys::CardFormatEnd refusal = nimbus::sys::cardFormatRefusal(card);
     if (refusal != nimbus::sys::CardFormatEnd::None) {
+      nimbus::sys::noteCardFormatRefusal(refusal);   // the page's note and the durable log's line, as the toast says
       JsonDocument e;
       e["error"] = nimbus::sys::cardFormatScreenLine(refusal);
       e["refused"] = nimbus::sys::cardFormatSlug(refusal);

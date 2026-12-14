@@ -53,9 +53,9 @@ bool before(uint32_t deadline) { return (int32_t)(millis() - deadline) < 0; }
 // cardIsRawSd: every file call below uses the raw `SD` global, which is not the card
 // on an SDMMC board (sound_fx.h) - there the sync stays closed instead of failing,
 // and retrying, every file call against an unmounted file system.
-// E2-F1: never while the card is being erased or formatted (the store's barrier, up until the restart).
+// E2-F1: never while the card is being erased (the store's barrier) or formatted (sfx::stopCardUse, to the restart).
 bool gateOpen() {
-  return agent::memory::haveSd() && !agent::memory::erasing() && ::sfx::cardIsRawSd() &&
+  return agent::memory::haveSd() && !agent::memory::erasing() && !::sfx::cardUseStopped() && ::sfx::cardIsRawSd() &&
          !nimbus::fault::active(nimbus::fault::SD) && WiFi.status() == WL_CONNECTED &&
          ESP.getFreeHeap() > kHeapFloor;
 }
@@ -143,6 +143,8 @@ struct DlCtx {
 
 bool dlSink(const uint8_t* d, size_t n, void* vctx) {
   DlCtx* c = (DlCtx*)vctx;
+  ::sfx::CardUse use;   // E2-F1: one chunk's write; a stopped card ends the download at this chunk
+  if (!use) return false;
   if (c->f.write(d, n) != n) return false;   // SD full / yanked - abort cleanly
   mbedtls_sha256_update(&c->sha, d, n);
   c->bytes += n;
@@ -166,16 +168,29 @@ void mkParents(const String& path) {
 bool fetchFile(const char* repoPath, const String& local, size_t wantBytes,
                const char* wantSha) {
   const String tmp = "/sfx/.tmp";
-  mkParents(local);
-  SD.remove(tmp);
   DlCtx ctx;
-  ctx.f = SD.open(tmp, FILE_WRITE);
+  {
+    ::sfx::CardUse use;   // E2-F1: the folders, the old temp file and the open
+    if (!use) return false;
+    mkParents(local);
+    SD.remove(tmp);
+    ctx.f = SD.open(tmp, FILE_WRITE);
+  }
   if (!ctx.f) return false;
   mbedtls_sha256_init(&ctx.sha);
   mbedtls_sha256_starts(&ctx.sha, 0 /* SHA-256, not 224 */);
   String url = String(SFX_SYNC_BASE "/") + repoPath;
   int32_t contentLen = -1;
   const int code = httpsGet(url.c_str(), &dlSink, &ctx, &contentLen);
+  ::sfx::CardUse use;   // E2-F1: the close, the check's remove or the rename
+  if (!use) {
+    // The card is being formatted: no call reaches it. The open handle is parked, never closed (a close is a card
+    // call); the restart that follows the format drops it, and the next pass removes the old temp file first.
+    static File parked;
+    parked = ctx.f;
+    mbedtls_sha256_free(&ctx.sha);
+    return false;
+  }
   ctx.f.close();
   unsigned char digest[32];
   mbedtls_sha256_finish(&ctx.sha, digest);
@@ -218,6 +233,8 @@ String localPathFor(const char* repoPath) {
 // Anything unsafe is skipped, not written.
 
 uint32_t localManifestVersion() {
+  ::sfx::CardUse use;   // E2-F1
+  if (!use) return 0;
   File f = SD.open("/sfx/manifest.json", FILE_READ);
   if (!f) return 0;
   JsonDocument filter;
@@ -270,17 +287,22 @@ int syncPass() {
     // download path already hash-verifies (fetchFile), and playback is
     // fail-soft; a full re-hash of ~120 files every pass would block the shared
     // sfx task. Set-level content changes still bump the manifest `version`.
-    File ex = SD.open(local, FILE_READ);
-    const bool have = ex && (size_t)ex.size() == want;
-    if (ex) ex.close();
+    bool have = false;
+    {
+      ::sfx::CardUse use;   // E2-F1
+      if (!use) return -1;
+      File ex = SD.open(local, FILE_READ);
+      have = ex && (size_t)ex.size() == want;
+      if (ex) ex.close();
+    }
     if (have) { present++; continue; }
     if (fetched >= kFilesPerWake) continue;    // bounded work per wake
     if (!gateOpen()) return -1;                // conditions changed mid-pass (guard frees)
     snprintf(g_status, sizeof(g_status), "syncing %d/%d", present + fetched, total);
     bool ok = false;
-    for (int a = 0; a < kPerFileRetries && !ok; a++) {
+    for (int a = 0; a < kPerFileRetries && !ok && !::sfx::cardUseStopped(); a++) {   // E2-F1: no retry once stopped
       ok = fetchFile(p, local, want, f["sha256"] | "");
-      if (!ok) vTaskDelay(pdMS_TO_TICKS(1000u << a));
+      if (!ok && !::sfx::cardUseStopped()) vTaskDelay(pdMS_TO_TICKS(1000u << a));
     }
     if (ok) fetched++;
     else failedOne = true;
@@ -289,7 +311,8 @@ int syncPass() {
   if (present == total) {
     // 3) whole set verified on card: persist the manifest + refresh the player.
     if (localManifestVersion() != remoteVer) {
-      File f = SD.open("/sfx/.tmp", FILE_WRITE);
+      ::sfx::CardUse use;   // E2-F1
+      File f = use ? SD.open("/sfx/.tmp", FILE_WRITE) : File();
       if (f) {
         f.write((const uint8_t*)body.p, body.len);
         f.close();

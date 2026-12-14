@@ -2457,7 +2457,7 @@ function _sdFormatNote(f){const el=$('sdFormatNote'); if(!el)return;
   const t=f&&f.format&&f.formatNote; el.style.display=t?'block':'none'; if(!t)return;
   if(el.textContent!==t)el.textContent=t; el.style.color=f.formatCrit?'var(--crit)':'';}
 (function(){const b=$('sdFormat'); if(!b)return; b.onclick=()=>{
-  uiPrompt('Reformat the entire SD card?\n\nThis erases the WHOLE card, not just the assistant\'s data. Use it only if the card is corrupted. The device restarts. This can take up to a minute.\n\nType FORMAT CARD to confirm:',{ok:'Format Card',danger:true,confirmWord:'FORMAT CARD',placeholder:'FORMAT CARD'}).then(p=>{
+  uiPrompt('Reformat the entire SD card?\n\nThis erases the WHOLE card, not just the assistant\'s data. Use it only if the card is corrupted. The device restarts. This can take a few minutes.\n\nType FORMAT CARD to confirm:',{ok:'Format Card',danger:true,confirmWord:'FORMAT CARD',placeholder:'FORMAT CARD'}).then(p=>{
   if(p===null)return;
   if(p.trim().toUpperCase()!=='FORMAT CARD'){toast('Not formatted - the phrase didn\'t match');return;}
   const fd=new FormData();fd.append('confirm','FORMAT CARD');

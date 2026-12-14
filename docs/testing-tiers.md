@@ -25,6 +25,13 @@ DESELECT them. Run them deliberately and alone with `pytest tests/hil -m destruc
 --allow-hardware`; the fixture re-provisions Wi-Fi and clears the adversarial cal/flip on
 teardown, but the board is left factory-fresh, so re-onboard it afterward.
 
+SD card format legs: `tests/hil/test_card_format.py` ERASES THE WHOLE SD CARD, and its last
+leg leaves the card unopenable until the recovery sketch runs. It carries its own marker,
+`card_erase`, not `destructive`, `hil` or `net`, so none of the lines above selects it.
+Run it only on a bench board whose card may be erased, with
+`NIMBUS_HIL_FORMAT_CARD=<the board's MAC> pytest tests/hil -m card_erase --allow-hardware`;
+the MAC must equal the one read over the serial port, or the legs refuse.
+
 ## T4 emulated-device tier: evaluated, not adopted
 
 T4 runs end-to-end against host rigs (`tools/harness-lab`) only. We evaluated adding

@@ -11,9 +11,10 @@ namespace nimbus::sys {
 
 // A format that tried ended (just before its restart): the record for the next boot.
 void setCardFormatEnd(const CardFormatRun& run, uint32_t ms);
-// A refusal: this boot's event, logged now (the device keeps running).
+// A refusal (the route's or the loop's): this boot's event, logged now (the device keeps running).
 void noteCardFormatRefusal(CardFormatEnd e);
-// This boot's event (None: no format this boot or the boot before).
+// This boot's event (None: no format this boot or the boot before, or the card was remounted or reopened since: the
+// note described a card state that is gone).
 CardFormatEvent cardFormatEvent();
 // Once, at boot after the card's mount was tried: the record taken and cleared, the durable log's line (on the card
 // when it mounted, else held for the flash log), and the display's line for this boot (null: none).

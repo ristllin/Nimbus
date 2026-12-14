@@ -19,8 +19,9 @@ async function openDanger(page, files) {
 const ENDS = [
   { format: 'formatted', mounted: true, note: 'The SD card was formatted before this restart.', crit: false },
   { format: 'formatted', mounted: false, note: 'The SD card was formatted but does not open. Format it on a computer.', crit: true },
-  { format: 'failed', mounted: true, note: 'The SD card format did not finish. Format it again, here or on a computer.', crit: true },
+  { format: 'failed', mounted: true, note: 'The SD card format did not finish; the card may have changed. Check its files, or format it again here or on a computer.', crit: true },
   { format: 'failed', mounted: false, note: 'The SD card format did not finish and the card does not open. Format it on a computer.', crit: true },
+  { format: 'not-started', mounted: true, note: "Couldn't format: the SD card stopped answering. Nothing was erased. Try again.", crit: false },
   { format: 'busy', mounted: true, note: "Couldn't format: the SD card was busy. Nothing was erased. Try again.", crit: false },
   { format: 'does-not-open', mounted: false, note: "Couldn't format: the SD card does not open. Format it on a computer.", crit: false },
 ];
@@ -48,7 +49,7 @@ test('no format on this boot: no line', async ({ page }) => {
 test('the line follows the device: a failed format, then the boot after it (no event)', async ({ page }) => {
   await seedToken(page);
   const dev = { files: { ...FILES, format: 'failed', formatTries: 3, formatMounted: true, formatCrit: true,
-    formatNote: 'The SD card format did not finish. Format it again, here or on a computer.' } };
+    formatNote: 'The SD card format did not finish; the card may have changed. Check its files, or format it again here or on a computer.' } };
   await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATE, files: dev.files } }));
   await openApp(page);
   await page.locator('.tab[data-p=device]').click();
@@ -74,6 +75,7 @@ test("a refused request shows the device's reason, and a queued one says it is f
     st.status = status;
     st.body = body;
     await page.locator('#sdFormat').click();
+    await expect(page.locator('#modalBody')).toContainText('The device restarts. This can take a few minutes.');
     await page.locator('#modalInput').fill('FORMAT CARD');
     await page.locator('#modalOk').click();
     await expect(page.locator('#toast')).toHaveText(says);

@@ -1,14 +1,19 @@
-"""No leg anywhere in tests/hil is marked destructive together with hil or net (lane E2-F1, ruling 208 H).
+"""No documented selection reaches a leg that erases the card or factory-resets the board by accident (lane E2-F1,
+rulings 208 H and 214 G).
 
-The gate's device step runs ``-m hil`` and its LAN step ``-m "net and not manual"`` (tools/release_gate/run_gate.py,
-tests/hil/README.md, AGENTS.md section 3). A command-line ``-m`` replaces pytest.ini's default deselect, so a leg that
-erases the card or factory-resets the board and also carries ``hil`` or ``net`` would run in those selections. Every
-module is read as source (no import), its module, class and function marks combined per test.
+The gate's device step runs ``-m hil``, its LAN step ``-m "net and not manual"``, and its factory-reset step
+``-m destructive`` (tools/release_gate/run_gate.py, tests/hil/README.md, docs/testing-tiers.md). A command-line
+``-m`` replaces pytest.ini's default deselect. So the selection is asked of pytest itself (``--collect-only`` in a
+subprocess, in this directory, under its pytest.ini and conftest): every way of marking a leg (module, class,
+function, parametrize, conftest-added) is seen, in every subdirectory.
 """
 
 from __future__ import annotations
 
-import ast
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,99 +21,74 @@ import pytest
 pytestmark = pytest.mark.host
 
 HERE = Path(__file__).resolve().parent
+CARD_MODULE = "test_card_format.py"
+
+# The documented lines' selections (run_gate.py's battery, README.md, docs/testing-tiers.md), and the default.
+DOCUMENTED = [
+    None,
+    "hil",
+    "hil and not manual",
+    "hil and not manual and not destructive",
+    "net and not manual",
+    "net",
+    "manual",
+    "destructive",
+]
 
 
-def _mark_name(node: ast.AST) -> "str | None":
-    """'x' for pytest.mark.x or pytest.mark.x(...); None otherwise."""
-    if isinstance(node, ast.Call):
-        node = node.func
-    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Attribute):
-        if node.value.attr == "mark" and isinstance(node.value.value, ast.Name) and node.value.value.id == "pytest":
-            return node.attr
-    return None
+def selected(root: Path, expr: "str | None") -> "list[str]":
+    """The node ids pytest collects under `root` for `-m expr` (None: pytest.ini's default)."""
+    cmd = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+    if expr is not None:
+        cmd += ["-m", expr]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    out = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=120)
+    assert out.returncode in (0, 5), f"collection under {root} for -m {expr!r} failed:\n{out.stdout}\n{out.stderr}"
+    return [ln.strip() for ln in out.stdout.splitlines() if "::" in ln]
 
 
-def _marks_of(value: ast.AST) -> set:
-    items = value.elts if isinstance(value, (ast.List, ast.Tuple)) else [value]
-    return {n for n in (_mark_name(i) for i in items) if n}
+def card_legs(ids: "list[str]") -> "list[str]":
+    return [i for i in ids if i.split("::")[0].endswith(CARD_MODULE)]
 
 
-def _module_marks(tree: ast.Module) -> set:
-    marks = set()
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets):
-            marks |= _marks_of(node.value)
-    return marks
+def test_the_card_legs_are_selected_only_by_their_own_marker():
+    own = card_legs(selected(HERE, "card_erase"))
+    assert len(own) >= 3, f"-m card_erase does not select the card legs: {own}"  # the scan really sees them
+    for expr in DOCUMENTED:
+        assert card_legs(selected(HERE, expr)) == [], f"-m {expr!r} selects a card-erasing leg"
 
 
-def _is_test(node: ast.AST) -> bool:
-    return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test")
+def test_no_destructive_leg_is_in_the_hil_or_net_selection():
+    assert selected(HERE, "(destructive or card_erase) and (hil or net)") == []
 
 
-def _decorator_marks(node: ast.AST) -> set:
-    return {m for m in (_mark_name(d) for d in node.decorator_list) if m}
-
-
-def _class_marks(cls: ast.ClassDef) -> set:
-    marks = _decorator_marks(cls)
-    for item in cls.body:
-        if isinstance(item, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in item.targets):
-            marks |= _marks_of(item.value)
-    return marks
-
-
-def _legs(tree: ast.Module):
-    """(name, marks) for every test function, with its class's marks."""
-    for node in tree.body:
-        if _is_test(node):
-            yield node.name, _decorator_marks(node)
-        elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-            cls = _class_marks(node)
-            for item in filter(_is_test, node.body):
-                yield f"{node.name}.{item.name}", cls | _decorator_marks(item)
-
-
-def destructive_with_selection(source: str) -> list:
-    """The legs of one module that carry destructive together with hil or net."""
-    tree = ast.parse(source)
-    module = _module_marks(tree)
-    bad = []
-    for name, marks in _legs(tree):
-        marks = marks | module
-        if "destructive" in marks and marks & {"hil", "net"}:
-            bad.append(f"{name}: {sorted(marks)}")
-    return bad
-
-
-def test_no_leg_is_destructive_and_in_the_hil_or_net_selection():
-    files = sorted(HERE.glob("test_*.py"))
-    assert len(files) > 50, "the scan did not see the suite"
-    bad = {}
-    destructive_modules = []
-    for f in files:
-        src = f.read_text(encoding="utf-8")
-        found = destructive_with_selection(src)
-        if found:
-            bad[f.name] = found
-        if "destructive" in src and "pytest.mark.destructive" in src:
-            destructive_modules.append(f.name)
-    assert not bad, f"destructive legs reachable by -m hil or -m net: {bad}"
-    assert "test_card_format.py" in destructive_modules  # the scan really reads the marks
+@pytest.fixture
+def mini(tmp_path: Path) -> Path:
+    shutil.copy(HERE / "pytest.ini", tmp_path / "pytest.ini")
+    return tmp_path
 
 
 @pytest.mark.parametrize(
     "src",
     [
-        "import pytest\npytestmark = [pytest.mark.destructive, pytest.mark.net]\ndef test_a():\n    pass\n",
-        "import pytest\npytestmark = pytest.mark.destructive\n@pytest.mark.hil\ndef test_a():\n    pass\n",
-        "import pytest\n@pytest.mark.destructive\n@pytest.mark.net\ndef test_a():\n    pass\n",
-        "import pytest\n@pytest.mark.net\nclass TestX:\n    @pytest.mark.destructive\n    def test_a(self):\n        pass\n",
+        "import pytest\npytestmark = [pytest.mark.card_erase, pytest.mark.hil]\ndef test_a():\n    pass\n",
+        "import pytest\n@pytest.mark.hil\nclass TestX:\n    @pytest.mark.card_erase\n    def test_a(self):\n        pass\n",
+        "import pytest\n@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.hil)])\n"
+        "@pytest.mark.card_erase\ndef test_a(x):\n    pass\n",
+        "import pytest\nfrom pytest import mark\npytestmark = mark.card_erase\n@mark.destructive\ndef test_a():\n    pass\n",
     ],
 )
-def test_the_scan_catches_each_way_of_marking(src):
-    assert destructive_with_selection(src)
+def test_the_check_catches_each_way_of_marking(mini: Path, src: str):
+    sub = mini / "sub"
+    sub.mkdir()
+    (sub / CARD_MODULE).write_text(src, encoding="utf-8")
+    caught = [e for e in DOCUMENTED if card_legs(selected(mini, e))]
+    assert caught, "a card leg also marked hil or destructive was not seen by any documented selection"
 
 
-def test_a_destructive_only_leg_passes():
-    src = "import pytest\npytestmark = pytest.mark.destructive\ndef test_a():\n    pass\n"
-    assert destructive_with_selection(src) == []
+def test_a_card_erase_only_leg_passes(mini: Path):
+    (mini / CARD_MODULE).write_text(
+        "import pytest\npytestmark = pytest.mark.card_erase\ndef test_a():\n    pass\n", encoding="utf-8"
+    )
+    assert card_legs(selected(mini, "card_erase"))
+    assert not any(card_legs(selected(mini, e)) for e in DOCUMENTED)

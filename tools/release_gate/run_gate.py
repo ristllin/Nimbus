@@ -100,6 +100,10 @@ HARDWARE (bench, --allow-hardware; paste the real output):
   # The fixture re-provisions Wi-Fi and clears the adversarial cal/flip, but the board is left
   # factory-fresh (re-onboard after):
   pytest tests/hil -m destructive --allow-hardware
+  # It does not erase the SD card: the Format card legs carry their own marker, card_erase, which no line here
+  # selects. Run them only on a bench board whose card may be erased (one leg leaves the card unopenable until the
+  # recovery sketch runs), with the board's MAC named:
+  #   NIMBUS_HIL_FORMAT_CARD=<board MAC> pytest tests/hil -m card_erase --allow-hardware
   # ENGINE 2 (lane E2-Z4, audit G14): the same battery on the engine-2 test consoles, on the classic
   # (solide_s3) board and on the Freenove, sounds on and voice on. Until RB-FLIP the plain test and
   # test-cyd build engine 1, so flash the -e2 envs by name; NIMBUS_HIL_ENGINE=2 makes the legs that

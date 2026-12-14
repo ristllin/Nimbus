@@ -32,7 +32,7 @@ from nsn import BrokerUnavailable, NsnInjector, ble_skip_reason, notifier_first 
 from redact import scrub  # noqa: E402
 from secrets import Secrets, SecretsUnavailable  # noqa: E402
 
-HARDWARE_MARKERS = ("hil", "net", "agent", "audio", "destructive")
+HARDWARE_MARKERS = ("hil", "net", "agent", "audio", "destructive", "card_erase")
 # Environment variables whose value is a credential (NIMBUS_TEST_TG_TOKEN,
 # NIMBUS_TEST_STA_PASS2, NIMBUS_LINEAR_MCP_TOKEN, ANTHROPIC_API_KEY, GITHUB_PAT, any
 # *_CHAT ...): some legs read them straight from os.environ, so their values are
@@ -83,7 +83,12 @@ def pytest_configure(config: "pytest.Config") -> None:
         ("manual", "human-assisted step; loud-fails if unconfirmed"),
         ("connectors", "live provider-connector E2E lifecycle; gated + agent + net"),
         ("qa", "comprehensive pre-OTA connector + follow-up QA (recorded + judged); gated"),
-        ("destructive", "factory-resets the board; runs only with -m destructive --allow-hardware"),
+        ("destructive", "factory-resets the board; runs only with -m destructive --allow-hardware (not the card legs)"),
+        (
+            "card_erase",
+            "erases the whole SD card; runs only with -m card_erase --allow-hardware and NIMBUS_HIL_FORMAT_CARD equal "
+            "to the MAC read over the serial port",
+        ),
         (
             "engine1_only",
             "drives a seam only the earlier engine has (HISTV2, TOOLS?, AIDREAD, DREAM, or an engine-1 store or "

@@ -18,7 +18,13 @@ python3 -m pytest tests/hil -m "hil and not manual" --allow-hardware --port /dev
 python3 -m pytest tests/hil -m "net and not manual" --allow-hardware          # LAN legs
 python3 -m pytest tests/hil -m manual --allow-hardware                        # human-assisted steps
 python3 -m pytest tests/hil -m destructive --allow-hardware                   # factory-resets the board; run alone
+NIMBUS_HIL_FORMAT_CARD=<board MAC> python3 -m pytest tests/hil -m card_erase --allow-hardware   # erases the SD card
 ```
+
+- `-m destructive` does not erase the SD card. The Format card legs (`test_card_format.py`) carry their own marker,
+  `card_erase`, which no line above selects. They run only when `NIMBUS_HIL_FORMAT_CARD` equals the MAC read over
+  the serial port the run opened. One leg, run last, leaves the card unopenable on purpose: the run prints the
+  recovery step (the recovery sketch, with the serial capture opened first).
 
 - The port comes from `--port` or `NIMBUS_PORT`. Never rely on the auto-glob: with one board plugged the harness
   would open whatever is there. Identify the board by MAC first (`tools/bench_guard.py list`,

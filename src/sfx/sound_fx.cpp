@@ -87,9 +87,9 @@ JobEdge (&g_jobs)[12] = ::nimbus::psramStatic<JobEdge[12]>();   // PSRAM (offset
 int     g_jobsNext = 0;
 
 bool sdUsable() {
-  // E2-F1: never while the card is being erased or formatted (the store's barrier, up until the restart).
+  // E2-F1: never while the card is being erased (the store's barrier) or formatted (the format's stop).
   return agent::memory::haveSd() && cardIsRawSd() && !nimbus::fault::active(nimbus::fault::SD) &&
-         !agent::memory::erasing();
+         !agent::memory::erasing() && !cardUseStopped();
 }
 
 bool speakerUsable() { return !nimbus::fault::active(nimbus::fault::SPEAKER); }
@@ -100,7 +100,8 @@ bool playFromPool(Ev e, const char* pool, uint8_t count) {
   const uint8_t k = esp_random() % count;
   char path[64];
   snprintf(path, sizeof(path), "/sfx/%s/%s-%u.wav", pool, nimbus::sfx::slug(e), k);
-  return solide::audio::playWavFile(SD, path);
+  CardUse use;   // E2-F1: the clip's reads (its length, a few seconds at most)
+  return use && solide::audio::playWavFile(SD, path);
 }
 
 bool playEmbedded(Ev e) {
@@ -235,13 +236,6 @@ void playReply(const Item& it) {
   replyDone(it.ticket);   // a no-op for a failed ticket: done never hides a failure
 }
 
-// E2-F1: work in progress on this task (cardWorkIdle()); held around each item and each sync step.
-std::atomic<int> g_cardWork{0};
-struct CardWork {
-  CardWork() { g_cardWork.fetch_add(1); }
-  ~CardWork() { g_cardWork.fetch_sub(1); }
-};
-
 void sfxTask(void*) {
   Item it;
   for (;;) {
@@ -251,7 +245,6 @@ void sfxTask(void*) {
     // ~25 KB resting internal heap. A sound queued mid-download plays right
     // after the current bounded step finishes (a few seconds, worst case).
     if (xQueueReceive(g_q, &it, pdMS_TO_TICKS(2000)) == pdTRUE) {
-      CardWork busy;   // E2-F1
       if (it.speak) {
         // Spoken reply. /reply.wav|/reply.mp3 may be overwritten by a rapid next
         // synth - acceptable for speech (latest wins; the older ticket then reads as
@@ -261,7 +254,6 @@ void sfxTask(void*) {
         playEvent(it);
       }
     } else {
-      CardWork busy;   // E2-F1
       sfxsync::tick();
     }
   }
@@ -436,7 +428,8 @@ void scanCustomDir() {
 
 void rescan() {
   memset(g_counts, 0, sizeof(g_counts));
-  if (!sdUsable()) {
+  CardUse use;   // E2-F1: the custom folder's walk and the manifest's read
+  if (!use || !sdUsable()) {
     agent::alogf(agent::memory::haveSd() && !cardIsRawSd()
                      ? "sfx: rescan - SD sound tier off on this board (card is not the SPI SD)"
                      : "sfx: rescan - no SD");
@@ -482,7 +475,22 @@ void rescan() {
 
 bool cardIsRawSd() { return &solide::storage::activeFs() == static_cast<fs::FS*>(&SD); }
 
-bool cardWorkIdle() { return g_cardWork.load() == 0; }
+// E2-F1: the card format's handshake (sound_fx.h). The count goes up BEFORE the stop flag is read, so a use that
+// passed the check is always seen by the format's wait.
+namespace {
+std::atomic<int> g_cardUses{0};
+std::atomic<bool> g_cardStop{false};
+}  // namespace
+void stopCardUse() { g_cardStop.store(true); }
+bool cardUseStopped() { return g_cardStop.load(); }
+bool cardWorkIdle() { return g_cardUses.load() == 0; }
+bool cardUseBegin() {
+  g_cardUses.fetch_add(1);
+  if (!g_cardStop.load()) return true;
+  g_cardUses.fetch_sub(1);
+  return false;
+}
+void cardUseEnd() { g_cardUses.fetch_sub(1); }
 
 const char* tierStr() {
   if (g_level == 0) return "off";

@@ -399,20 +399,28 @@ static bool takesALock(const std::string& body) {
 // timed card lock, the tries, the lock given back, the watchdog back on, the restart.
 static void test_the_card_format_runs_off_the_watchdog_under_the_card_lock() {
   const std::map<std::string, std::string> mainFns = functionBodies(codeOnly(readSource("src/main.cpp")));
-  TEST_ASSERT_TRUE(mainFns.count("runCardFormatNow"));
+  TEST_ASSERT_TRUE(mainFns.count("runCardFormatNow") && mainFns.count("cardFormatReady"));
   const std::string& f = mainFns.at("runCardFormatNow");
   const size_t refuse = f.find("cardFormatRefusal("), quiesce = f.find("telegram::quiesce("),
-               off = f.find("esp_task_wdt_delete("), lockAt = f.find("tryLock("), barrier = f.find("raiseFormatBarrier("),
+               off = f.find("esp_task_wdt_delete("), stop = f.find("stopCardUse("), lockAt = f.find("tryLock("),
                sound = f.find("cardFormatSoundIdle("), idle = f.find("waitIdle("), tries = f.find("runCardFormat("),
-               on = f.find("esp_task_wdt_add("),
-               restart = f.find("ESP.restart()");
-  TEST_ASSERT_TRUE_MESSAGE(refuse < quiesce && quiesce < off && off < lockAt && lockAt < barrier && barrier < sound &&
-                               sound < idle &&
-                               idle < tries && tries < on && on < restart && restart != std::string::npos,
-                           "runCardFormatNow: refusal, quiesce, off the watchdog, lock, barrier, sound task idle, idle, tries, "
-                           "watchdog on, restart");
+               lower = f.find("lowerFormatBarrier("), on = f.find("esp_task_wdt_add("), restart = f.find("ESP.restart()");
+  TEST_ASSERT_TRUE_MESSAGE(refuse < quiesce && quiesce < off && off < stop && stop < lockAt && lockAt < sound &&
+                               sound < idle && idle < tries && tries < lower && lower < on && on < restart &&
+                               restart != std::string::npos,
+                           "runCardFormatNow: refusal, quiesce, off the watchdog, sound stopped, lock, sound idle, "
+                           "gate idle, tries, barrier down for no write, watchdog on, restart");
+  // Every run's end passes through cardFormatEndAfterStop before anything reads it (test_card_format holds that no
+  // end it returns keeps the device running).
+  const size_t afterStop = f.find("run.end = nimbus::sys::cardFormatEndAfterStop(run.end)");
+  TEST_ASSERT_TRUE_MESSAGE(tries < afterStop && afterStop < lower, "runCardFormatNow: the run's end after the stop");
   // The card lock is held to the restart: no unlock anywhere in the format.
   TEST_ASSERT_EQUAL_size_t(std::string::npos, f.find("unlock("));
+  // The barrier goes up only when the first try is admitted (a format that never starts writes nothing).
+  const std::string& r = mainFns.at("cardFormatReady");
+  TEST_ASSERT_TRUE(r.find("raiseFormatBarrier(") != std::string::npos);
+  TEST_ASSERT_TRUE(r.find("usable()") < r.find("raiseFormatBarrier("));
+  TEST_ASSERT_EQUAL_size_t(std::string::npos, f.find("raiseFormatBarrier("));
 }
 
 // The counter-test: a loop helper that takes the timed card lock with no format around it fails the gate.
@@ -448,7 +456,7 @@ static void test_every_loop_storage_call_is_bounded() {
                                                           {"runBackfillSlice", "tryLock"}};
   // Read flags only.
   const std::set<std::string> kNoLockFns = {"sdLost", "haveSd", "nowHours", "consumeRetentionRequest",
-                                            "roomForDriverSetup", "raiseFormatBarrier"};
+                                            "roomForDriverSetup", "raiseFormatBarrier", "lowerFormatBarrier"};
   // The factory erase: the owner confirmed it, the turn task is quiesced first, its
   // card work runs under its own timed tries, and the device restarts after it.
   const std::set<std::string> kFactoryErase = {"eraseAllPrivateData", "factoryEraseWouldRefuse",

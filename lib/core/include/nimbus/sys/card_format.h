@@ -27,18 +27,22 @@ enum class CardFormatEnd : uint8_t {
   None = 0,
   Formatted,          // formatted and mounted again
   FormattedNoMount,   // formatted, but the mount after it failed
-  Failed,             // every try that reached the card failed: the card may have changed
+  Failed,             // every try started failed: the card may have changed
   NoCard,             // refused: no card answers; nothing written
   Busy,               // refused: the card lock was not had in time; nothing written
   NotAnswering,       // refused: the card's gate is closed (it stopped answering this boot); nothing written
   DoesNotOpen,        // refused: a card answers but does not mount; nothing written
+  NotStarted,         // after the card's other users were stopped, the card stopped answering before the first try
+                      // (the gate closed, or the driver no longer had it mounted): nothing written; restarts
 };
 
 // Three tries in all. One write error made the bench's format fail (ruling 207), and the same f_mkfs succeeded
 // minutes later; a second and a third try cover that error twice over, and more would run long on a large card.
-// A try counts only when it reached the card: the card latch (three failed or slow calls in 10 s) can close inside a
-// try, and then the next try would be refused at the gate without touching the card. Before each retry the gate is
-// made to admit again by the tree's own probe (one bounded read); when it still refuses, the format stops there.
+// A try counts only when the card's gate admitted it (a try STARTED: the driver does not say whether it reached the
+// card's sectors; it can fail before its first call, on its work buffer): the card latch (three failed or slow calls
+// in 10 s) can close inside a try, and then the next try would be refused at the gate without touching the card.
+// Before each retry the gate is made to admit again by the tree's own probe (one bounded read); when it still
+// refuses, the format stops there.
 inline constexpr uint8_t kCardFormatTries = 3;
 // The pause between tries: the card's own busy time after a failed write (the SD spec allows 500 ms).
 inline constexpr uint32_t kCardFormatRetryGapMs = 1000;
@@ -46,14 +50,16 @@ inline constexpr uint32_t kCardFormatRetryGapMs = 1000;
 inline constexpr uint32_t kCardFormatLockWaitMs = 10000;
 // How long it waits for card calls already inside the gate (another task's) to end before the first try.
 inline constexpr uint32_t kCardFormatIdleWaitMs = 3000;
-// How long it waits for the sound task's work in progress (a clip download step of the card's sync: one file over
-// HTTPS) to end; past it the format does not start (Busy): the format's end unmounts the card, and a file call of
-// that task still inside the card then panicked the device (the bench, 14 Dec 2026 18:23Z).
+// How long it waits for the sound task's card use in progress to end, after it was told to stop (sfx::stopCardUse):
+// a use is one card call or one short group of them (a clip played from the card, one written download chunk, a
+// rescan's reads), never a network wait, so it ends within one HTTP chunk; past the bound the format does not start
+// (Busy). The format's end unmounts the card, and a call of that task still inside the card then panicked the device
+// (the bench, 14 Dec 2026 18:23Z: _lock_close in esp_vfs_fat_unregister_path from SD.end).
 inline constexpr uint32_t kCardFormatSoundWaitMs = 20000;
 
 struct CardFormatRun {
   CardFormatEnd end = CardFormatEnd::None;
-  uint8_t tries = 0;   // tries that reached the card (the gate admitted them)
+  uint8_t tries = 0;   // tries started (the card's gate admitted them)
 };
 
 // The card before anything is queued or written: mounted, the gate admitting, and whether a card answered this boot
@@ -97,6 +103,12 @@ CardFormatRun runCardFormat(FormatFn format, ReadyFn ready, uint8_t maxTries = k
 inline bool cardFormatRefused(CardFormatEnd e) {
   return e == CardFormatEnd::NoCard || e == CardFormatEnd::NotAnswering || e == CardFormatEnd::DoesNotOpen;
 }
+// The end of a run that began after the card's other users were stopped (the poll task joined, the sound task
+// stopped): a refusal from inside it can no longer keep the device running, so it is NotStarted (restarts, nothing
+// written). The device's glue passes every run's end through this (src/main.cpp runCardFormatNow).
+inline CardFormatEnd cardFormatEndAfterStop(CardFormatEnd e) {
+  return cardFormatRefused(e) ? CardFormatEnd::NotStarted : e;
+}
 // Every end but a refusal restarts the device (Busy too: the poll task was stopped for the format).
 inline bool cardFormatRestarts(CardFormatEnd e) { return e != CardFormatEnd::None && !cardFormatRefused(e); }
 // The card may have been written to (a held turn must not be stored back onto it by the restart).
@@ -114,6 +126,7 @@ inline const char* cardFormatSlug(CardFormatEnd e) {
     case CardFormatEnd::Busy: return "busy";
     case CardFormatEnd::NotAnswering: return "not-answering";
     case CardFormatEnd::DoesNotOpen: return "does-not-open";
+    case CardFormatEnd::NotStarted: return "not-started";
     case CardFormatEnd::None: break;
   }
   return "";
@@ -135,16 +148,19 @@ inline const char* cardFormatScreenLine(CardFormatEnd e) {
     case CardFormatEnd::NotAnswering:
       return "Couldn't format: the SD card is not answering. Nothing was erased. Restart and try again.";
     case CardFormatEnd::DoesNotOpen: return "Couldn't format: the SD card does not open. Format it on a computer.";
+    case CardFormatEnd::NotStarted:
+      return "Couldn't format: the SD card stopped answering. Nothing was erased. Restarting.";
     case CardFormatEnd::None: break;
   }
   return "";
 }
-// After the restart, the display's line while the card is still what the format left (null: no line).
+// After the restart, the display's line while the card is still what the format left (null: no line). The device
+// itself has no format control: the display names its web page (Danger zone).
 inline const char* cardFormatBootLine(CardFormatEnd e, bool mountedNow) {
   if (e == CardFormatEnd::Failed)
-    return mountedNow ? "The SD card format did not finish. Format it again, here or on a computer."
+    return mountedNow ? "The SD card format did not finish; the card may have changed. Format it again from the web page or on a computer."
                       : "The SD card format did not finish and the card does not open. Format it on a computer.";
-  if (e == CardFormatEnd::FormattedNoMount && !mountedNow)
+  if ((e == CardFormatEnd::Formatted || e == CardFormatEnd::FormattedNoMount) && !mountedNow)
     return "The SD card was formatted but does not open. Format it on a computer.";
   return nullptr;
 }
@@ -154,8 +170,12 @@ inline const char* cardFormatNote(CardFormatEnd e, bool mountedNow) {
   if (e == CardFormatEnd::Formatted || e == CardFormatEnd::FormattedNoMount)
     return mountedNow ? "The SD card was formatted before this restart."
                       : "The SD card was formatted but does not open. Format it on a computer.";
-  if (e == CardFormatEnd::Failed) return cardFormatBootLine(e, mountedNow);
+  if (e == CardFormatEnd::Failed)
+    return mountedNow ? "The SD card format did not finish; the card may have changed. Check its files, or format it again here or on a computer."
+                      : cardFormatBootLine(e, false);
   if (e == CardFormatEnd::Busy) return "Couldn't format: the SD card was busy. Nothing was erased. Try again.";
+  if (e == CardFormatEnd::NotStarted)
+    return "Couldn't format: the SD card stopped answering. Nothing was erased. Try again.";
   return cardFormatScreenLine(e);
 }
 // The note asks for the card to be formatted again (shown in the danger color).
@@ -183,7 +203,7 @@ inline CardFormatRecord cardFormatRecord(const CardFormatRun& run, uint32_t ms) 
   return CardFormatRecord{kCardFormatMagic, uint8_t(run.end), run.tries, 0, ms};
 }
 inline CardFormatEnd cardFormatEndOf(const CardFormatRecord& r) {
-  if (r.magic != kCardFormatMagic || r.end == 0 || r.end > uint8_t(CardFormatEnd::DoesNotOpen)) return CardFormatEnd::None;
+  if (r.magic != kCardFormatMagic || r.end == 0 || r.end > uint8_t(CardFormatEnd::NotStarted)) return CardFormatEnd::None;
   return CardFormatEnd(r.end);
 }
 // At boot: the event the record holds, and the record cleared (a second boot reads None).
@@ -209,7 +229,7 @@ inline std::string cardFormatLogLine(const CardFormatEvent& ev, bool mountedNow)
   if (cardFormatRefused(ev.end))
     std::snprintf(b, sizeof b, "card format: %s; nothing was written", cardFormatSlug(ev.end));
   else
-    std::snprintf(b, sizeof b, "card format: %s; %u %s reached the card in %lu ms; card %s",
+    std::snprintf(b, sizeof b, "card format: %s; %u %s started in %lu ms; card %s",
                   cardFormatSlug(ev.end), unsigned(ev.tries), ev.tries == 1 ? "try" : "tries", (unsigned long)ev.ms,
                   mountedNow ? "mounted" : "not mounted");
   return b;

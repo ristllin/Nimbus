@@ -1334,7 +1334,12 @@ void storeHeldBeforeRestart() {
   // to answer the handshake, and none touches the binding: the short step runs here, under the card lock had within
   // the same bound as the handshake (the store's own lock re-enters it; a lock still busy keeps the mark).
   if (!telegram::taskAlive()) {
-    if (!memory::tryLock(kRestartStoreMs)) return;
+    bool had = false;
+    for (const uint32_t t0 = millis(); !had && millis() - t0 < kRestartStoreMs;) {
+      esp_task_wdt_reset();   // the main loop is watched (8 s): the lock is tried in fed slices
+      had = memory::tryLock(200);
+    }
+    if (!had) return;
     storeHeldShort();
     memory::unlock();
     return;

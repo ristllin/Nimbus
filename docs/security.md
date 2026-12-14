@@ -148,17 +148,17 @@ server - findings are weighted by real reachability.
   to Cancel, and its "Erase everything" row is tap-armed - the first tap only
   selects it, a second deliberate tap fires - so a doubled or bounced tap can
   never erase the device (the touch counterpart of the web's typed phrase).
-  Full-card Format rewrites the whole card and is offered only when a card is
-  physically present, so the control is never a knob that can only fail; with no card
-  the action refuses honestly. Format Card is offered only for a card that is mounted;
-  a card that answers but does not open, or one that stopped answering, is refused
-  with that reason and nothing is written. A format that fails partway may have changed
+  Full-card Format rewrites the whole card and is offered only for a card that is
+  mounted, so the control is never a knob that can only fail; a card that answers but
+  does not open, one that stopped answering, or no card at all is refused with that
+  reason and nothing is written. A format that fails partway may have changed
   the card (the file system's layout table is written last), so it is never reported
-  as "nothing changed": the device tries the format up to three times (each try that
-  reaches the card counts), restarts after every format that starts, and says what
-  happened on the screen and, on the first start after it, on the Danger zone page: the
-  card was formatted; it was formatted but does not open; or the format did not finish,
-  so format the card again (here when it still opens, otherwise on a computer). The
+  as "nothing changed": the device tries the format up to three times (each try the card's
+  gate admits counts), restarts after every format that starts, and says what happened
+  on the screen and, on the first start after it, on the Danger zone page: the card was
+  formatted; it was formatted but does not open; or the format did not finish and the
+  card may have changed, so check it or format it again (from the web page when it still
+  opens, otherwise on a computer). The
   card's other users stop first and the card lock is held to the restart, as for the
   factory reset.
 - **Telegram allowlist fails CLOSED.** An empty allowlist rejects all chats (was
