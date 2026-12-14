@@ -1,8 +1,8 @@
 # Engine-2 request composition on the synthetic Lumi-state fixture (test/test_plain_request).
 # Generated: GOLDEN_UPDATE=1 pio test -e native -f test_plain_request; do not edit.
 # Gate: tools/release_gate/check_plain_ceilings.py.
-measure role=owner host=120s core=1700 index=449 notes=5075 system=6777 digests=6712 tools=14 tools_bytes=5789 longest_description=239
-measure role=owner host=60s core=1700 index=449 notes=5075 system=6777 digests=6712 tools=14 tools_bytes=5788 longest_description=239
+measure role=owner host=120s core=1700 index=449 notes=5075 system=6777 digests=6712 tools=14 tools_bytes=5659 longest_description=239
+measure role=owner host=60s core=1700 index=449 notes=5075 system=6777 digests=6712 tools=14 tools_bytes=5658 longest_description=239
 measure role=member host=120s core=1680 index=455 notes=1038 system=2720 digests=6712 tools=14 tools_bytes=5659 longest_description=239
 measure role=member host=60s core=1680 index=455 notes=1038 system=2720 digests=6712 tools=14 tools_bytes=5658 longest_description=239
 measure role=guest host=120s core=1516 index=250 notes=1038 system=2556 digests=6712 tools=7 tools_bytes=2315 longest_description=239
@@ -68,5 +68,5 @@ skills/skill-6.md: when the person p
   {"type":"object","properties":{"expression":{"type":"string","maxLength":256}},"required":["expression"]}
 118 300 agent_start: Start a sub-agent job on a task; it works in the background and its report arrives as a later message. Returns its id.
   {"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"provider":{"type":"string"},"model":{"type":"string"},"category":{"type":"string"},"skill":{"type":"string"},"connector":{"type":"string"}},"required":["name","task"]}
-206 108 more: List a group's tools with their arguments (group), or call one (name, args). Connectors from a Mistral key (the services connected in Mistral Studio): none, no Mistral API key is saved (Assistant > Models).
+76 108 more: List a group's tools with their arguments (group), or call one (name, args).
   {"type":"object","properties":{"group":{"type":"string"},"name":{"type":"string"},"args":{"type":"object"}}}

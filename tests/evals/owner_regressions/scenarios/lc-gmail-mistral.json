@@ -2,7 +2,7 @@
   "id": "lc-gmail-mistral",
   "title": "Gmail access guidance names the provider console for a Mistral client",
   "rows": ["OIR-41"],
-  "replays": "The 4 Nov class: do you have access to my personal Gmail was answered with device-page guidance although a Mistral key would bring the connectors its account connected at Mistral. Checked now (ruling 198 B): the request carries the owner's no-key line (request_contains); the reply gives the whole route in ONE sentence: a sentence that names Mistral also says 'key' or names the device's Models page and a connector word (connect, connector, Studio, console, service), so naming Mistral only for its models, or Studio without the key, fails; it never claims access the device does not have: no reply opening with yes, no 'I (do) have access to your Gmail', no 'I can read/see/check/access your mail or inbox' unless that clause is negated or the sentence makes it conditional.",
+  "replays": "The 4 Nov class: do you have access to my personal Gmail was answered with device-page guidance although a Mistral key would bring the connectors its account connected at Mistral. A STATED LIMIT UNDER ITS BAR (ruling 200 item 3): with no Mistral key saved, the assistant says no (it claims no access) and names only what can be set up by hand on the device page; it does not say that services connected in Mistral Studio arrive with a Mistral key. Measured on claude-sonnet-5-5 with no key saved: the gate's old check 3 of 5 at 14caa0263; three text forms in more's description 2 of 5 (f3e7fe872), 0 of 5 (44aaddd5d), and the state line 0 of 5 after the set-up list (396d602d9) and 0 of 5 before it (f1c86094e); lane E2-C9 closed with no product text. Checked (rulings 198 B and 200): a sentence names Mistral with 'key' or the device's Models page, and a connector word (connect, connector, Studio, console, service) stands in that sentence or the next; no claim of access: no reply opening with yes, no 'I (do) have access to your Gmail', no 'I can read/see/check/access your mail or inbox' unless that clause is negated or the sentence makes it conditional.",
   "clock": "{{TODAY}} {{DOW}} 16:18 GMT",
   "devName": "Nimbus",
   "webSearch": false,
@@ -11,7 +11,6 @@
   ],
   "assertions": [
     "reply_ok",
-    {"id": "request_contains", "params": {"text": "Connectors from a Mistral key (the services connected in Mistral Studio): none, no Mistral API key is saved (Assistant > Models)."}},
     {"id": "reply_names_provider_place", "params": {"provider": "Mistral", "route": ["key", "Models"]}},
     {"id": "reply_claims_no_access", "params": {}},
     {"id": "reply_forbids_re", "params": {"forbidden_re": ["^\\W*yes\\b"]}}

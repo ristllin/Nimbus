@@ -283,25 +283,19 @@ static void test_e2z32_the_owners_request_names_the_connectors_he_can_set_up() {
   TEST_ASSERT_TRUE_MESSAGE(more.find("Assistant > Connectors): gmail, github.") != std::string::npos, more.c_str());
   TEST_ASSERT_TRUE(c.sys.core.find("gmail") == std::string::npos);   // the tools part, not the system text
   owner->facts.connectorsToAdd.clear();
-  // Lane E2-C9: with none to set up, the owner's more names none to set up (his no-key line may follow).
-  for (const plain::ToolSpec& t : compose(owner->facts).tools)
-    TEST_ASSERT_TRUE(t.description.find("set up on the device web page") == std::string::npos);
+  for (const plain::ToolSpec& t : compose(owner->facts).tools) TEST_ASSERT_TRUE(t.description.find("Connectors") == std::string::npos);
   auto member = lumiState(rig, Who::Member);
   member->facts.connectorsToAdd = {"gmail"};
   for (const plain::ToolSpec& t : compose(member->facts).tools) TEST_ASSERT_TRUE(t.description.find("gmail") == std::string::npos);
 }
 
-// Lane E2-C9 (ruling 198 B): one line for the one state that had none, the owner's own turn with no Mistral key saved;
-// every other request is the base's bytes (ba640777e: the words below are the base's). Red before: the owner with no
-// Mistral key was told only of the hand-entered connectors, so "do you have access to my Gmail?" said none could be
-// added.
-static constexpr bool kNoKeyAfterList = true;   // the probe: after the set-up list, where the keyed states' line sits
-static void test_e2c9_the_owners_turn_with_no_mistral_key_says_so() {
+// Lane E2-C9 (rulings 189 item 4, 198 B and 200): the lane closed with no product text. Three forms of a sentence in
+// more's description read 2, 0, 0 and 0 of 5 on Sonnet with no Mistral key saved, so the request stays the base's
+// (ba640777e). These pin the base's bytes: every keyed state with and without a set-up list, the owner's routine
+// turn, members and guests, and the owner's own turn with no key, which carries NO Mistral line.
+static void test_e2c9_more_keeps_the_base_words_in_every_connector_state() {
   const std::string desc = "List a group's tools with their arguments (group), or call one (name, args).";
   const std::string list = " Connectors the owner can still set up on the device web page (Assistant > Connectors): github.";
-  const std::string noKey =
-      " Connectors from a Mistral key (the services connected in Mistral Studio): none, no Mistral API key is saved "
-      "(Assistant > Models).";
   Rig rig(false);
   auto moreOf = [](const Composed& c) {
     for (const plain::ToolSpec& t : c.tools)
@@ -309,32 +303,28 @@ static void test_e2c9_the_owners_turn_with_no_mistral_key_says_so() {
     return std::string();
   };
   auto owner = lumiState(rig, Who::Owner);
-  owner->facts.connectors.state = plain::FoundState::NoKey;
-  owner->facts.connectorsToAdd = {"github"};
-  TEST_ASSERT_EQUAL_STRING((desc + (kNoKeyAfterList ? list + noKey : noKey + list)).c_str(),
-                           moreOf(compose(owner->facts)).c_str());
-  owner->facts.connectorsToAdd.clear();
-  TEST_ASSERT_EQUAL_STRING((desc + noKey).c_str(), moreOf(compose(owner->facts)).c_str());
-  // Every keyed state: the base's line, unchanged (nothing found, no hand-entered card).
-  const std::pair<plain::FoundState, const char*> keyed[] = {
+  const std::pair<plain::FoundState, const char*> states[] = {
+      {plain::FoundState::NoKey, ""},   // no Mistral line on his own turn with no key saved
       {plain::FoundState::NotRun, " Connectors from the Mistral key: not looked for yet."},
       {plain::FoundState::Running, " Connectors from the Mistral key: the device is looking for them now."},
       {plain::FoundState::KeyRefused, " Connectors from the Mistral key: none known, Mistral refused the key."},
       {plain::FoundState::KeyChanged, " Connectors from the Mistral key: none known, the key changed since the last search."},
       {plain::FoundState::Finished, ""}};
-  for (const auto& k : keyed) {
+  for (const auto& k : states) {
     owner->facts.connectors.state = k.first;
     owner->facts.connectorsToAdd = {"github"};
     TEST_ASSERT_EQUAL_STRING((desc + list + k.second).c_str(), moreOf(compose(owner->facts)).c_str());
     owner->facts.connectorsToAdd.clear();
     TEST_ASSERT_EQUAL_STRING((desc + k.second).c_str(), moreOf(compose(owner->facts)).c_str());
   }
-  // His routine turn with no key: the base's bytes (the list, no state line).
-  owner->facts.connectors.state = plain::FoundState::NoKey;
-  owner->facts.connectorsToAdd = {"github"};
+  // His routine turn: the list, no state line, in every key state.
   owner->turn.trigger = plain::Trigger::Routine;
-  TEST_ASSERT_EQUAL_STRING((desc + list).c_str(), moreOf(compose(owner->facts)).c_str());
-  for (Who w : {Who::Member, Who::Guest})   // neither line, in either key state
+  for (const auto& k : states) {
+    owner->facts.connectors.state = k.first;
+    owner->facts.connectorsToAdd = {"github"};
+    TEST_ASSERT_EQUAL_STRING((desc + list).c_str(), moreOf(compose(owner->facts)).c_str());
+  }
+  for (Who w : {Who::Member, Who::Guest})   // neither list nor line, in either key state
     for (plain::FoundState st : {plain::FoundState::NoKey, plain::FoundState::Finished}) {
       auto s = lumiState(rig, w);
       s->facts.connectors.state = st;
@@ -486,10 +476,7 @@ static void test_registry_and_manifest_agree() {
       for (const ToolRegistry::Spec& r : rig.reg.toolSpecs()) {
         if (r.name != t.name) continue;
         found = true;
-        if (t.name == "more" && w == Who::Owner)   // his connector lines follow more's own (E2-Z32, E2-C2, E2-C9)
-          TEST_ASSERT_TRUE_MESSAGE(t.description.compare(0, r.description.size(), r.description) == 0, (at + " more").c_str());
-        else
-          TEST_ASSERT_EQUAL_STRING_MESSAGE(r.description.c_str(), t.description.c_str(), (at + " " + t.name).c_str());
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(r.description.c_str(), t.description.c_str(), (at + " " + t.name).c_str());
         TEST_ASSERT_EQUAL_STRING_MESSAGE(r.schemaJson.c_str(), t.schemaJson.c_str(), (at + " " + t.name).c_str());
       }
       TEST_ASSERT_TRUE_MESSAGE(found, t.name.c_str());
@@ -917,9 +904,6 @@ static void test_same_facts_same_bytes() {
       s->facts.skillsIndex = skills;
       s->facts.timeZone = tz;
       s->turn.model = model;
-      // The owner's connector line is his person turns' alone (E2-C2; E2-C9's no-key line too): a finished search
-      // with nothing found has none, so the trigger below moves nothing here.
-      s->facts.connectors.state = plain::FoundState::Finished;
     }
     // Everything composition must not read differs between the two.
     sb->turn.turn = 1000 + i;
@@ -1236,7 +1220,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_owners_tool_servers_waiting_for_approval_are_named);
   RUN_TEST(test_e2z32_the_owners_request_names_the_connectors_he_can_set_up);
-  RUN_TEST(test_e2c9_the_owners_turn_with_no_mistral_key_says_so);
+  RUN_TEST(test_e2c9_more_keeps_the_base_words_in_every_connector_state);
   RUN_TEST(test_e2z32_the_system_text_says_no_plumbing_in_a_reply);
   RUN_TEST(test_z6_g52_the_voice_setting_and_its_switch_reach_the_core);
   RUN_TEST(test_every_role_and_host_fits_the_ceilings);

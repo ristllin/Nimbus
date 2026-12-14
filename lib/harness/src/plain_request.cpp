@@ -328,17 +328,14 @@ std::string connectorsLine(const RequestFacts& f, const std::vector<ToolSpec>& t
                                                                                  listed(tools, kConnectorCallName),
                                                              listed(tools, "agent_start"))
                                              : std::string();
-  // Lane E2-C9 (ruling 198 B): on his own turn with no Mistral key saved, the state's line where the keyed states'
-  // line sits (after the set-up list); every other request is the same bytes as before.
-  const std::string state = connectorTurn(f) && f.connectors.state == FoundState::NoKey ? td::kConnNoKey : "";
-  if (!f.turn->who->owner || f.connectorsToAdd.empty()) return state + known;
+  if (!f.turn->who->owner || f.connectorsToAdd.empty()) return known;
   std::string names;
   for (const std::string& n : f.connectorsToAdd) {
     const std::string one = oneLine(n, 32);
     if (names.size() + one.size() > kConnectorNamesMax) break;
     names += (names.empty() ? " " : ", ") + one;
   }
-  return std::string(td::kMoreConnectors) + names + "." + state + known;
+  return std::string(td::kMoreConnectors) + names + "." + known;
 }
 
 // Lane E2-C2: the two connector tools are offered only on the owner's own turn while a registry holds an account.

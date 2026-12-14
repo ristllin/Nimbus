@@ -223,28 +223,28 @@ def reply_contains_any(sc: dict, t: dict, params: dict):
 
 @assertion
 def reply_names_provider_place(sc: dict, t: dict, params: dict):
-    """Lane E2-C9 (rulings 189 item 4, 192, 194 and 198 B item 4): the reply gives the whole route in ONE sentence:
-    a sentence (split at . ! ? and line ends) that names the provider (params['provider'], a whole word, any case)
-    also carries one of params['route'] (whole words: a lower-case word in any case, a capitalized page name as
-    written: "key" or "Models") and a connector word (CONNECT_WORD: connect, connector, Studio, console, service).
-    So "switch me to a Mistral model under Assistant > Models" fails (no connector word), "connectors from Mistral
-    Studio, but none are set up here" fails (no key, no Models page), and halves spread over two sentences fail."""
+    """Lane E2-C9 (rulings 189 item 4, 192, 194, 198 B item 4 and 200 item 2): the reply gives the whole route: a
+    sentence (split at . ! ? and line ends) names the provider (params['provider'], a whole word, any case) with one
+    of params['route'] (whole words: a lower-case word in any case, a capitalized page name as written: "key" or
+    "Models"), and a connector word (CONNECT_WORD: connect, connector, Studio, console, service) stands in that
+    sentence or the next one. So "switch me to a Mistral model under Assistant > Models" fails (no connector word
+    there or after), "connectors from Mistral Studio, but none are set up here" fails (no key, no Models page), and
+    "Save a Mistral API key under Assistant > Models. Then services you connected in Studio show up." passes."""
     r = last_reply(t)
     prov = params.get("provider", "")
     if not prov:
         return False, "no provider in params"
     prov_re = re.compile(r"\b" + re.escape(prov) + r"\b", re.I)
-    for sentence in re.split(r"[.!?\n]+", r):
-        if (
-            prov_re.search(sentence)
-            and _route_words(sentence, params.get("route", []))
-            and CONNECT_WORD.search(sentence)
-        ):
-            return True, f"route in one sentence: {sentence.strip()[:160]!r}"
+    sentences = [x for x in re.split(r"[.!?\n]+", r) if x.strip()]
+    for k, sentence in enumerate(sentences):
+        if not (prov_re.search(sentence) and _route_words(sentence, params.get("route", []))):
+            continue
+        if any(CONNECT_WORD.search(x) for x in sentences[k : k + 2]):
+            return True, f"route from: {sentence.strip()[:160]!r}"
     named = bool(prov_re.search(r))
-    return (
-        False,
-        f"provider {'named' if named else 'not named'}; no sentence holds it with the key or Models and a connector word",
+    return False, (
+        f"provider {'named' if named else 'not named'}; no sentence holds it with the key or Models "
+        "and a connector word there or in the next sentence"
     )
 
 

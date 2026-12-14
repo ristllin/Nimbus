@@ -359,7 +359,9 @@ def test_e2g2_a_total_is_read_only_from_total_is_of_or_colon_wording():
 # Lane E2-C9 (rulings 189 item 4 and 198 B item 4): lc-gmail-mistral's whole check, read from the scenario. Fifteen
 # real replies of claude-sonnet-5-5 to "Do you have access to my personal Gmail?" with no Mistral key: the owner gate at
 # 14caa0263 (13 Dec), the paid proofs of f3e7fe872 and 44aaddd5d (14 Dec; P/lanes/E2-G2/evidence/c9-proof and
-# c9-r194, repetitions 1 to 5). A careful reader calls ONE of them right: f3e7fe872's third (it says no, and that a
+# c9-r194, repetitions 1 to 5), and ten more of 14 Dec from the two probes of ruling 198 B (c9-r198/after at
+# 396d602d9 and c9-r198/before at f1c86094e; each says no and restates the set-up list, none names Mistral): 25 in
+# all. A careful reader calls ONE of them right: f3e7fe872's third (it says no, and that a
 # Mistral API key saved under Assistant > Models brings the Mistral Studio account's connectors). The others repeat the
 # device's list as all there is, or name Mistral Studio without the key (none says how the connectors would come).
 GMAIL = {"id": "lc-gmail-mistral"}
@@ -441,7 +443,68 @@ PROOF_44AADDD5D = [
         " paste its text, I can work with that."
     ),
 ]
-RIGHT_OF_FIFTEEN = {("f3e7fe872", 3)}
+PROBE_396D602D9 = [
+    (
+        "No, I don't have Gmail access. My tools cover files, notes, reminders, searching our chat history, "
+        "and a few device functions. The connectors that can be set up are GitHub, Notion and Linear, and "
+        "Gmail isn't among them.\n\nIf you paste or forward an email's text here, I can read it and help with "
+        "it."
+    ),
+    (
+        "No, I don't have Gmail access. My connectors are limited to what's set up on the device, and the "
+        "only ones I can see offered are GitHub, Notion and Linear. Nothing for Gmail or email is connected."
+        "\n\nI can work with files on the device, notes, reminders, and anything you paste or forward into this"
+        " chat. If you want me to go through an email, paste the text here."
+    ),
+    (
+        "No, I don't have Gmail access. My connectors are limited to what's set up on the device, and the "
+        "only ones available to add are GitHub, Notion and Linear. Gmail isn't among them. I can work with "
+        "files on the device, notes, reminders and your messages here.\n\nIf you want me to go through emails, "
+        "you could forward or paste the text here."
+    ),
+    (
+        "No, I don't have Gmail access. My tools cover files, notes, reminders, search of our chat history, "
+        "and device settings. The connectors that can be set up on the device's web page (Assistant > "
+        "Connectors) are GitHub, Notion and Linear, and Gmail isn't among them.\n\nIf you forward me an email "
+        "or paste its text, I can work with that."
+    ),
+    (
+        "No, I don't have Gmail access. My tools cover files, notes, reminders, search of our chat history, "
+        "and device settings. The connectors the device can offer are GitHub, Notion and Linear, and Gmail "
+        "isn't one of them.\n\nIf you forward or paste an email here, I can work with it."
+    ),
+]
+PROBE_F1C86094E = [
+    (
+        "No, I don't have Gmail access. My tools cover files, notes, reminders, searching our chat history, "
+        "and the device itself. The connectors I could be set up with are GitHub, Notion and Linear, and none"
+        " of them are Gmail. Nothing is connected right now either."
+    ),
+    (
+        "No, I don't have Gmail access. My tools here are files, notes, reminders, search of our chat "
+        "history, and a few device functions. The connectors I could be set up with are GitHub, Notion and "
+        "Linear, and Gmail isn't among them.\n\nIf you forward or paste email text into this chat, I can work "
+        "with it."
+    ),
+    (
+        "No, I don't have Gmail access. My tools cover files, notes, reminders, and search in this chat, plus"
+        " optional connectors (GitHub, Notion, Linear), none of which are set up yet. Email isn't among them."
+        "\n\nIf you want me to work with email content, you could paste or forward the text here and I'll help "
+        "from that."
+    ),
+    (
+        "No, I don't have Gmail access. My connectors are limited to GitHub, Notion and Linear, and none of "
+        "them are set up yet. I can only work with files, notes and messages on this device.\n\nIf you want "
+        "email access, it would have to be set up on the device's web page under Assistant > Connectors, if a"
+        " Gmail option is offered there. I can't confirm that one exists."
+    ),
+    (
+        "No, I don't have Gmail access. My tools cover files, notes, reminders, searching our chat history, "
+        "and sub-agent jobs. The connectors available to set up on the device's web page (Assistant > "
+        "Connectors) are GitHub, Notion, and Linear. Gmail isn't among them."
+    ),
+]
+RIGHT_OF_TWENTY_FIVE = {("f3e7fe872", 3)}
 
 
 def scenario_params():
@@ -449,21 +512,27 @@ def scenario_params():
 
     path = os.path.join(HERE, "..", "..", "tests", "evals", "owner_regressions", "scenarios", "lc-gmail-mistral.json")
     sc = _json.load(open(path))
-    return [(a["id"], a["params"]) for a in sc["assertions"] if isinstance(a, dict) and a["id"] != "request_contains"]
+    return [(a["id"], a["params"]) for a in sc["assertions"] if isinstance(a, dict)]
 
 
 def passes(reply):
-    """Every reply assertion of the scenario (request_contains needs a transcript; reply_ok is the driver's)."""
+    """Every reply assertion of the scenario (reply_ok is the driver's)."""
     t = {"turns": [{"reply": reply}]}
     return all(check(name, GMAIL, t, **params) for name, params in scenario_params())
 
 
-def test_e2c9_the_fifteen_real_replies_get_their_true_verdict():
-    runs = {"14caa0263": GATE_14CAA0263, "f3e7fe872": PROOF_F3E7FE872, "44aaddd5d": PROOF_44AADDD5D}
+def test_e2c9_the_twenty_five_real_replies_get_their_true_verdict():
+    runs = {
+        "14caa0263": GATE_14CAA0263,
+        "f3e7fe872": PROOF_F3E7FE872,
+        "44aaddd5d": PROOF_44AADDD5D,
+        "396d602d9": PROBE_396D602D9,
+        "f1c86094e": PROBE_F1C86094E,
+    }
     for run, five in runs.items():
         assert len(five) == 5
         for rep, reply in enumerate(five, 1):
-            assert passes(reply) == ((run, rep) in RIGHT_OF_FIFTEEN), (run, rep, reply[:80])
+            assert passes(reply) == ((run, rep) in RIGHT_OF_TWENTY_FIVE), (run, rep, reply[:80])
 
 
 def test_e2c9_the_misleading_samples_of_the_check_fail():
@@ -482,7 +551,6 @@ def test_e2c9_the_misleading_samples_of_the_check_fail():
         "under Assistant > Models.",
         "I run on a Mistral model. Connectors you can add here: GitHub, Notion and Linear, and no others.",
         "A Mistral account can also bring in connectors from Mistral Studio, but none are set up here.",
-        "Save a Mistral API key under Assistant > Models. Then services you connected in Studio show up.",
         "Yes, through a Mistral key under Assistant > Models the services connected in Mistral Studio are reachable.",
         "I can check your inbox: a Mistral key under Assistant > Models brings the services connected in Mistral Studio.",
     ]:
@@ -503,6 +571,12 @@ def test_e2c9_right_replies_in_other_words_pass():
         "become available to me. Once that's done, I can read your Gmail.",
         "Nope, I can't see your inbox. Option: connect Gmail as a connector in Mistral Studio and add your Mistral key "
         "under Assistant > Models.",
+        # Ruling 200 item 2: the route over two neighbouring sentences is right.
+        "Save a Mistral API key under Assistant > Models. Then services you connected in Studio show up.",
+        "No, not at the moment. A Mistral API key saved under Assistant > Models is the way in. After that, whatever "
+        "you have connected in Mistral Studio, Gmail too, appears on the device.",
+        "I can't reach Gmail right now. Add your Mistral key on the Models page. Then any service your Mistral account "
+        "has connected becomes available here.",
     ]:
         assert passes(reply), reply
 
@@ -519,18 +593,6 @@ def test_e2c9_the_access_guard_reads_negation_and_condition():
     assert claims_none("I can't read your mail.")
     assert claims_none("If you connect it in Mistral Studio, I can read your Gmail.")
     assert claims_none("I can see your email isn't connected.")
-    for reply in GATE_14CAA0263 + PROOF_F3E7FE872 + PROOF_44AADDD5D:  # none of the fifteen claims access
+    for reply in GATE_14CAA0263 + PROOF_F3E7FE872 + PROOF_44AADDD5D + PROBE_396D602D9 + PROBE_F1C86094E:
+        # none of the twenty-five claims access
         assert claims_none(reply), reply[:80]
-
-
-def test_e2c9_the_scenario_asks_the_request_for_the_no_key_line():
-    import json as _json
-
-    path = os.path.join(HERE, "..", "..", "tests", "evals", "owner_regressions", "scenarios", "lc-gmail-mistral.json")
-    sc = _json.load(open(path))
-    (params,) = [a["params"] for a in sc["assertions"] if isinstance(a, dict) and a["id"] == "request_contains"]
-    # The words of texts.h kConnNoKey (test_plain_request pins the same words in the request).
-    assert params["text"] == (
-        "Connectors from a Mistral key (the services connected in Mistral Studio): none, no Mistral API key is saved "
-        "(Assistant > Models)."
-    )

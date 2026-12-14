@@ -240,11 +240,6 @@ inline constexpr char kConnRefused[] = " none known, Mistral refused the key.";
 inline constexpr char kConnChanged[] = " none known, the key changed since the last search.";
 inline constexpr char kConnCards[] = " Connectors set up by hand, reached with agent_start (connector, provider):";
 inline constexpr char kConnMore[] = " more not shown";
-// Lane E2-C9 (ruling 198 B, PC-0591): the one state with no line before, the owner's own turn with no Mistral key
-// saved (FoundState::NoKey: the device's mistKey, the daemon's MISTRAL_API_KEY, both empty). A state, no service named.
-inline constexpr char kConnNoKey[] =
-    " Connectors from a Mistral key (the services connected in Mistral Studio): none, no Mistral API key is saved "
-    "(Assistant > Models).";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.
