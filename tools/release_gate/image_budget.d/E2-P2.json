@@ -1,0 +1,13 @@
+{
+  "lane": "E2-P2",
+  "allowance_bytes": 0,
+  "envs": {
+    "esp32s3-e2": 2368,
+    "esp32s3-cyd-e2": 2368,
+    "esp32s3-cyd-35-e2": 2368,
+    "esp32s3-cyd-40-e2": 2368,
+    "test-e2": 2368,
+    "test-cyd-e2": 2368
+  },
+  "why": "ruling 197: base ba640777e and tip built in the lane's worktree, firmware.bin: esp32s3-cyd-e2 6,228,576 -> 6,230,944 (+2,368 B: the tags' reader, the facts by message and part, the shed part, the line gated on more than one item); esp32s3-cyd 6,326,160 -> 6,326,288 (+128 B of layout only: no E2-P2 symbol is linked into engine 1, the one changed symbol is mediaRefusedReply moved by 8 B). With E2-P1's 2,192 B the two lanes take 4,560 B on esp32s3-cyd-e2, over the 3,072 B ruling 197 allows without a new ruling: the figure is the coordinator's"
+}
