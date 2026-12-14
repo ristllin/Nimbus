@@ -185,7 +185,6 @@ struct Turn {
   const std::string& storedLine() const { return statusStored.empty() || statusRef != &statusText ? *statusRef : statusStored; }
   bool parkHost = false, failOver = false;
   bool localMemory = false;   // E2-M1: a request of the turn failed for the device's own memory
-  bool memoryReply = false;   // E2-M1: noMemory() ended the turn on a reply in hand (sent at close, or the memory line)
   bool modelUnusable = false;          // the provider does not know the model (E2-R8a: the store marks it)
   std::string unusableProvider, unusableModel;   // which head did not know it (review R2)
   // Lane E2-P-FO: rounds moved to another head, the heads tried (slot/model), the answering head's slot
@@ -1698,7 +1697,6 @@ class TurnRun {
     if (t_.ex.err == ExchangeErr::None) t_.ex.err = ExchangeErr::Transport;   // the exchange's own state refused: no answer
     if (replyOf()) {   // round 3 (finding A): only a reply that will really go out (replyOf, as settle reads it)
       t_.cause = "reply";
-      t_.memoryReply = true;   // final round (finding C): if its own send fails, the memory line follows (memoryUnsent)
       return Status::success();
     }
     t_.cause = "memory";
@@ -2610,7 +2608,6 @@ class TurnRun {
     heldWritten();
     closingFacts();
     deliver();
-    memoryUnsent();
     Status st = storeDelivery();   // the d item and afterDeliver, before the scan below allocates
     afterDeliver();
     if (!t_.storeFailed) supersede();
@@ -2621,16 +2618,6 @@ class TurnRun {
     c_.head.nextQ = c_.nextQ;
     if (d_.log->isOpen()) (void)d_.log->writeHead(c_.head);   // a cache: Io loses nothing
     return st;
-  }
-
-  // E2-M1 final round (finding C): a reply noMemory() chose to send that did not go out (its own send failed under
-  // the same squeeze): the turn ends on the memory cause, and its line is sent (and kept by the device if refused).
-  void memoryUnsent() {
-    if (!t_.memoryReply || t_.out.sent) return;
-    t_.cause = "memory";
-    t_.deliverDone = false;
-    setStatusRef(StatusLine::CrashNotice, c_.memoryLine);
-    deliver(false);
   }
 
   // The turn's status line, the superseded reads and the change points, before delivery.
@@ -2878,9 +2865,6 @@ class TurnRun {
   Turn& t_;
 };
 
-// E2-M1 round 2 (finding C): the turn has a status line the channel did not take.
-bool statusUnsent(const Turn& t) { return t.statusRef && !t.out.statusSent; }
-
 bool depsReady(const EngineDeps& d) {
   return d.platform && d.platform->nowMs && d.platform->delayMs && d.transport && d.log && d.arena && d.dispatch;
 }
@@ -2978,7 +2962,6 @@ Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
   out.parkModel = t->parkModel;
   out.failOver = t->failOver;
   out.localMemory = t->localMemory;
-  out.statusUnsent = statusUnsent(*t);
   out.modelUnusable = t->modelUnusable;
   out.unusableProvider = t->unusableProvider;
   out.unusableModel = t->unusableModel;

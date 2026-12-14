@@ -249,7 +249,8 @@ struct Device {
     d.files = &files;
     d.registry = &reg;
     d.sendPart = [this](const std::string& chat, const std::string& part) {
-      return take(chat, part);
+      sent.push_back(chat + "|" + part);
+      return true;
     };
     d.key = [this] { return key; };
     d.parkHead = parkHead;
@@ -369,12 +370,6 @@ struct Device {
   nimbus::orch::ToolRegistry reg;
   nimbus::orch::SeenIndex seen;
   std::vector<std::string> sent;
-  std::function<bool(const std::string& part)> refuseSend;   // lane E2-M1 round 2: a send the channel refuses
-  bool take(const std::string& chat, const std::string& part) {
-    if (refuseSend && refuseSend(part)) return false;
-    sent.push_back(chat + "|" + part);
-    return true;
-  }
   nimbus::orch::TurnImages* photos = nullptr;     // the message's photo set (null: none)
   std::string headHost = "anthropic", headModel = "claude-haiku-5-5";   // what photoParts is asked about
   nimbus::orch::TurnImages* stored = nullptr;     // earlier photos the card still holds (null: none)
@@ -2533,23 +2528,6 @@ static void test_e2m1_a_memory_failure_after_a_write_names_what_was_changed() {
   TEST_ASSERT_EQUAL_STRING(want.c_str(), dev.out.statusText.c_str());
 }
 
-// Round 2 (finding C): a status line the channel did not take is reported unsent, so the device keeps it and sends
-// it again (orchestrator_plain.cpp keepUnsentLine); a line that went out is not.
-static void test_e2m1_an_unsent_memory_line_is_reported() {
-  Device dev;
-  dev.platform.freeHeap = [] { return 6500u; };
-  TEST_ASSERT_TRUE(dev.boot().ok());
-  answerByHost(dev, {{"api.anthropic.com", sp::memoryCut()}});
-  dev.refuseSend = [](const std::string& part) { return part == plain::texts::device_notes::kNoMemory; };
-  (void)dev.say("Hello.");
-  TEST_ASSERT_TRUE(dev.out.statusUnsent);
-  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
-  dev.refuseSend = nullptr;
-  dev.ms += 60000;
-  (void)dev.say("Hello again.");
-  TEST_ASSERT_FALSE(dev.out.statusUnsent);
-}
-
 // Round 2 (finding M1-PARK-PROBE): a parked head's re-check that failed for the device's memory is no verdict on the
 // provider: the probe is given back, never pushed 30 minutes on.
 static void test_e2m1_a_memory_end_gives_the_park_probe_back() {
@@ -2632,7 +2610,6 @@ static void runE2m1Tests() {
   RUN_TEST(test_e2m1_an_answer_cut_by_memory_is_the_memory_line);
   RUN_TEST(test_e2m1_a_refused_planner_state_is_the_memory_line);
   RUN_TEST(test_e2m1_a_memory_failure_after_a_write_names_what_was_changed);
-  RUN_TEST(test_e2m1_an_unsent_memory_line_is_reported);
   RUN_TEST(test_e2m1_a_memory_end_gives_the_park_probe_back);
 }
 

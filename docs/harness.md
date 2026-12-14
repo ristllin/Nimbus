@@ -795,23 +795,21 @@ durability around it and nothing that reads, edits or appends to the model's tex
   compiler. A refused allocation ends the turn with a status, never an abort.
 - **A request the device's own memory failed** (lane E2-M1): the transport marks it `HttpResponse::localMemory` by
   behaviour, never by its error text (`nimbus/request_memory.h`): a failed allocation of the requesting task or of the
-  network stack's tasks during the request, or internal free under the turn floor (12,000 B) both when it started and
-  when it returned. Each such request logs `e2: req failed: memory= af= tied= free=`. It counts for a request with no
-  answer, or one whose answer could not be read. The exchange sends it again once, to the same host, only when
-  internal free is back at that floor after the first 2 s wait (its read capped at 30 s), never after a read that
-  hung for its whole window,
-  and never moves it to another head; otherwise the turn ends with the memory line and cause `memory` (after effects
-  that landed, the line names them in the same message; a held reply that goes out is the answer, with no line).
-  The request's own refused state, the exchange's or its planner's, ends the same way. A summary request that failed
-  so keeps its rung and its failure count; a parked head's re-check that failed so gives its probe back. A memory
-  line Telegram did not take is kept (`nimbus/net/tg_kept_line.h`: one per chat, in RAM, so a restart drops it) and
-  sent again from the poll pump every 15 s for up to 15 minutes; it is dropped when Telegram refuses the text, when
-  the chat is no longer allowed, when a later turn of that chat sends anything or a routine's report reaches it, or
-  when the owner writes there again; a send whose answer was lost counts as the reply drain counts it (two copies at
-  most, the first send included). Proof: the
-  `test_e2m1_*` cases of `test_plain_chat_binding`, `test_plain_compact`, `test_unattended` and `test_request_memory`.
-  A turn's chat row (`ev:turnend`) reads `ok` only when the turn ended on its answer (cause `reply`, `cut`, or a
-  guard's last round that delivered one).
+  network stack's tasks during the request (counted by the allocation hook while the request is open), or internal
+  free under the turn floor (12,000 B) both when it started and when it returned. Each such request logs `e2: req
+  failed: memory= af= tied= free=`. It counts for a request with no answer, or one whose answer could not be read;
+  the request's own refused state (the exchange's, its planner's, the render's, the parse's) counts by its status
+  code. The exchange sends it again once, to the same host, only when internal free is back at that floor after the
+  first 2 s wait (that resend's read capped at 30 s), never after a read that hung for its whole window, and never
+  moves it to another head; otherwise the turn ends with the memory line and cause `memory` (after effects that
+  landed, the line names them in the same message; a held reply that goes out is the answer, with no line). A summary
+  request that failed so keeps its rung and its failure count; a parked head's re-check that failed so gives its
+  probe back. The limit: the memory line is sent once, as any status line. On Telegram, when the device is so short
+  of memory that even that one-line send fails, the owner gets no line for that turn; the web chat's history and the
+  turn row show the memory end, and a message sent again is answered once memory is back. Proof: the `test_e2m1_*`
+  cases of `test_plain_chat_binding`, `test_plain_conformance`, `test_plain_compact`, `test_unattended` and
+  `test_request_memory`. A turn's chat row (`ev:turnend`) reads `ok` only when the turn delivered its answer (cause
+  `reply`, `cut`, or a guard's last round that delivered one).
 
 `test/test_plain_conformance/engine_tests.h` drives scripted turns on each dialect's stand-in
 wire (`test/support/tx_battery/stub_wire.h`, replaced by the real wire as each lands).

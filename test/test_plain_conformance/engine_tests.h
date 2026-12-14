@@ -1414,22 +1414,25 @@ inline void test_e2m1_a_held_reply_whose_extra_round_failed_for_memory_is_the_an
   TEST_ASSERT_TRUE(plain::surface::turnEndRow(out, "anthropic", "m", true).find("\"ok\":true") != std::string::npos);
 }
 
-// Lane E2-M1 final round (finding C): the held reply noMemory() chose to send cannot be sent (the channel refuses
-// everything under the squeeze): the turn ends on the memory cause with its line (unsent, for the device's kept
-// path), and the row is not ok.
+// Lane E2-M1 (Ruling 222): the held reply noMemory() chose to send cannot be sent (the channel refuses everything
+// under the squeeze): nothing was delivered, so the turn row is not ok; the reply is tried once and nothing is sent
+// a second time (no kept line: on Telegram the owner gets no line for that turn, docs/harness.md).
 inline void test_e2m1_a_held_reply_that_could_not_be_sent_leaves_the_memory_line() {
   txb::Battery b;
   b.platform.freeHeap = [] { return 6500u; };
   holdOnce(b);
   b.model.push(sp::say("Logged it."));
   b.model.push(sp::memoryCut());
-  b.channel.send = [](const std::string&, const std::string&) { return false; };
+  std::vector<std::string> tried;
+  b.channel.send = [&tried](const std::string&, const std::string& text) {
+    tried.push_back(text);
+    return false;
+  };
   plain::TurnOutcome out;
   TXB_OK(b.owner("log it", out));
   TEST_ASSERT_FALSE(out.delivered);
-  TEST_ASSERT_EQUAL_STRING("memory", out.end.cause.c_str());
-  TEST_ASSERT_TRUE(out.statusUnsent);
-  TEST_ASSERT_EQUAL_STRING(texts::device_notes::kNoMemory, out.statusText.c_str());
+  TEST_ASSERT_EQUAL(1, (int)tried.size());   // the reply, once: no second send of anything
+  TEST_ASSERT_EQUAL_STRING("Logged it.", tried[0].c_str());
   TEST_ASSERT_TRUE(plain::surface::turnEndRow(out, "anthropic", "m", true).find("\"ok\":false") != std::string::npos);
 }
 

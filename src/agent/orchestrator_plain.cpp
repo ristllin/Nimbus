@@ -67,7 +67,6 @@
 #include "../sys/crash_report.h"    // the crash journal of a person's turn, the kept notice (E2-FIX12)
 #include "../sys/heap_watch.h"     // heapwatch::psramFirst - the turn's PSRAM-first switch
 #include "nimbus/request_memory.h"   // lane E2-M1: a request the device's own memory failed
-#include "nimbus/net/tg_kept_line.h"   // lane E2-M1: the kept memory line (Telegram)
 #include "../sys/psram_static.h"   // the notice slot in PSRAM, as on engine 1
 #include "files_subsystem.h"    // files::recentFiles - the file tools' recent-files list (E2-TOOLS)
 #include <LittleFS.h>           // the jobs' stop list on flash (lane E2-P-SUB)
@@ -1596,39 +1595,6 @@ void turnRows(const plain::ChatBinding& b, const String& chatId, const plain::Ch
   if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);   // G41: once per turn
 }
 
-// Lane E2-M1: a turn's memory line Telegram did not take (its send under the same squeeze that ended the turn),
-// kept and sent again from the poll pump by the rules of nimbus/net/tg_kept_line.h (why not the reply drain is said
-// there): only the memory line, one per chat, cleared by any later sending turn of the chat, a routine's report or
-// the owner writing again, dropped for a refusal or a chat no longer allowed, a lost answer counted as the drain
-// counts it, at most 15 min. RAM only: a restart drops it. tg_poll only.
-nimbus::net::KeptLines s_kept;
-void clearUnsent(const String& chatId, const char* why) {
-  if (s_kept.clear(std::string(chatId.c_str())))
-    alogf("e2: the kept memory line for %s was dropped (%s)", chatId.c_str(), why);
-}
-void keepUnsentLine(const String& chatId, const plain::TurnOutcome& out) {
-  const bool sentAny = out.delivered || (!out.statusText.empty() && !out.statusUnsent);
-  if (sentAny) clearUnsent(chatId, "a later turn of the chat sent");
-  if (out.status != plain::StatusLine::CrashNotice || !out.statusUnsent || out.statusText.empty() || localChat(chatId))
-    return;
-  nimbus::net::KeptLines::Kept k;
-  if (!s_kept.keep(std::string(chatId.c_str()), out.statusText, telegram::lastPartProof(), millis(), k)) return;
-  if (k.evicted) alogf("e2: the kept memory line for %s was dropped (the table is full)", k.evictedChat.c_str());
-  alogf("e2: the memory line for %s was not sent: kept, sent again when Telegram takes it", chatId.c_str());
-}
-void retryUnsentLine() {
-  s_kept.pump(
-      millis(),
-      [](const std::string& chat, const std::string& line) { return telegram::sendKeptPart(String(chat.c_str()), line); },
-      [](const std::string& chat) { return !noAccess(String(chat.c_str())); },
-      [](const std::string& chat, nimbus::net::KeptLines::Step step, const char* why) {
-        if (step == nimbus::net::KeptLines::Step::Sent)
-          alogf("e2: the kept memory line for %s was sent%s%s", chat.c_str(), *why ? ": " : "", why);
-        else
-          alogf("e2: the kept memory line for %s was dropped (%s)", chat.c_str(), why);
-      });
-}
-
 // One turn of `b` for `msg` (its day-stream row already written) and what follows it: the figures,
 // the answer's history row, the deferred effects, the skill lines. Returns whether a part went out;
 // `status` (optional) is the binding's answer (Busy: the turn did not start, nothing stored).
@@ -1667,7 +1633,6 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
           (unsigned)(s_photos ? s_photos->bytes() : 0), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
   turnRows(b, chatId, msg, out, st);
-  keepUnsentLine(chatId, out);   // E2-M1 round 2 (finding C)
   if (replied) *replied = out.delivered && !out.text.empty();   // the model's own reply, not a status line
   runDeferred(out.deferred, chatId);
   const bool sent = b.sentParts() > 0;
@@ -2638,9 +2603,8 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
     d.tzMinutes = tzNow();
     d.routineModel = sub;
     d.standIn = standIn;   // R8: the fire starts on the stand-in
-    d.fired = [provider, sub, chat](const plain::FireReport& rep) {
+    d.fired = [provider, sub](const plain::FireReport& rep) {
       s_fireResult = fireResultWord(rep.result);   // E2-Z17 (B1): the fire's log line says where the note went
-      if (rep.result == plain::FireResult::Sent) clearUnsent(chat, "a routine's report was sent");   // E2-M1
       s_fireTools = rep.tools;                     // E2-Z21 (item 6): and the tools it offered
       store::recordProviderSpend(plain::turnSpendOf(rep.outcome, provider, sub), "routine");
       // E2-FIX14: the park learns what the routine's head answered; nobody was told, so the owner's next
@@ -3070,7 +3034,6 @@ nimbus::orch::OwnerMessage turnOwnerMessage() {
 }
 
 void handleMessage(const String& text, const String& fromName, const String& chatId) {
-  clearUnsent(chatId, "the owner wrote again");   // E2-M1 round 3: a kept memory line is stale now
   carryFlashOnce();   // E2-Z15 item 12: a message before the first pump pass
   primeGenerations();   // E2-Z27: the boot's conversation numbers, before the card can stall
   tellHeldLost();       // E2-Z40: the previous run's lost exchange is told before this message's answer
@@ -3156,7 +3119,6 @@ int pollJobs() {
   bootLostChat();         // once: a person's message a restart cut is resumed (E2-FIX12)
   bootOwnerChat();        // once: the owner chat's transcript and seen index before its next message
   tellHeldLost();         // E2-BFIX1: once, a turn the last run held in RAM and never stored
-  retryUnsentLine();      // E2-M1 round 2: a status line Telegram did not take, again
   flushHeldItems();       // E2-BFIX1: and what this run holds, to the card once it takes a line
   loadWaitingLists();     // E2-FIX13: the messages a restart left kept for the read-in
   answerKeptMessages();   // and those kept, answered in order once their chat's read-in ended

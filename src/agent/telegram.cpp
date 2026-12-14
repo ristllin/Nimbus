@@ -2424,16 +2424,10 @@ std::vector<std::string> turnStoredPathsImpl(const String& chatId) {
 }
 
 // Lane E2-DEV: one already-made part, sent now (doSendMessageImpl: HTML, then the plain resend).
-// Lane E2-M1: what the send proved (tg_reply_drain.h TgSend) is kept for lastPartProof(); `archive` false only for
-// a kept line sent again (it was archived when it was first sent).
-static nimbus::net::TgSend s_lastPartProof = nimbus::net::TgSend::NotSent;
-bool sendPartImpl(const String& chatId, const std::string& part, bool archive = true) {
-  s_lastPartProof = nimbus::net::TgSend::NotSent;
+bool sendPartImpl(const String& chatId, const std::string& part) {
   if (!enabled() || chatId.length() == 0 || part.empty()) return false;
-  if (archive) agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
-  nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
-  const bool ok = doSendMessageImpl(chatId.c_str(), part.c_str(), 0, &proved);
-  s_lastPartProof = proved;
+  agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
+  const bool ok = doSendMessageImpl(chatId.c_str(), part.c_str(), 0);
   // RB-TS1: a part of the running turn's answer is out: its message is recorded as answered now,
   // so a crash in the rest of the turn does not run it again on the re-served page.
   const size_t turn = g_receiver.currentTurn();
@@ -3073,11 +3067,6 @@ nimbus::orch::SeenIndex& seenIndex() { return seenIndexRef(); }
 std::vector<uint64_t> turnUpdateIds(const String& chatId) { return turnUpdateIdsImpl(chatId); }
 std::vector<std::string> turnStoredPaths(const String& chatId) { return turnStoredPathsImpl(chatId); }
 bool sendPart(const String& chatId, const std::string& part) { return sendPartImpl(chatId, part); }
-nimbus::net::TgSend lastPartProof() { return s_lastPartProof; }
-nimbus::net::TgSend sendKeptPart(const String& chatId, const std::string& part) {
-  (void)sendPartImpl(chatId, part, /*archive=*/false);
-  return s_lastPartProof;
-}
 #endif
 
 // ---- lane PROG: the running turn's round-boundary signals --------------------

@@ -291,9 +291,6 @@ struct TurnOutcome {
   // Lane E2-M1: a request of the turn failed for the device's own memory (ExchangeResult::localMemory): no
   // provider answered or refused, so a parked head's re-check stays unanswered (the probe is given back).
   bool localMemory = false;
-  // Lane E2-M1 round 2 (finding C): the turn's status line was not taken by the channel (a Telegram send that
-  // failed for memory): the binding's host sends it again through its reply queue.
-  bool statusUnsent = false;
   // Lane E2-P-FO: rounds moved to another head (at most kMaxFailovers), and then what each head was
   // billed, in order (empty with no switch: the whole turn is the head's). parkHost is the first head's.
   uint8_t switches = 0;
