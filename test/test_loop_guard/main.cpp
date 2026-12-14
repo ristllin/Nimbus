@@ -359,6 +359,20 @@ static bool takesALock(const std::string& body) {
   return false;
 }
 
+// Lane E2-F1: the full-card format's order: the turn task quiesced (watchdog fed), the loop off the watchdog, the
+// timed card lock, the tries, the lock given back, the watchdog back on, the restart.
+static void test_the_card_format_runs_off_the_watchdog_under_the_card_lock() {
+  const std::map<std::string, std::string> mainFns = functionBodies(codeOnly(readSource("src/main.cpp")));
+  TEST_ASSERT_TRUE(mainFns.count("runCardFormatNow"));
+  const std::string& f = mainFns.at("runCardFormatNow");
+  const size_t quiesce = f.find("telegram::quiesce("), off = f.find("esp_task_wdt_delete("),
+               lockAt = f.find("tryLock("), tries = f.find("runCardFormat("), unlockAt = f.find("unlock("),
+               on = f.find("esp_task_wdt_add("), restart = f.find("ESP.restart()");
+  TEST_ASSERT_TRUE_MESSAGE(quiesce < off && off < lockAt && lockAt < tries && tries < unlockAt &&
+                               unlockAt < on && on < restart && restart != std::string::npos,
+                           "runCardFormatNow: quiesce, off the watchdog, lock, tries, unlock, watchdog on, restart");
+}
+
 static void test_every_loop_storage_call_is_bounded() {
   const std::string mainSrc = codeOnly(readSource("src/main.cpp"));
   const std::string memSrc = codeOnly(readSource("src/agent/memory_subsystem.cpp"));
@@ -378,17 +392,22 @@ static void test_every_loop_storage_call_is_bounded() {
                                                           {"runBackfillSlice", "tryLock"}};
   // Read flags only.
   const std::set<std::string> kNoLockFns = {"sdLost", "haveSd", "nowHours", "consumeRetentionRequest",
-                                            "roomForDriverSetup"};
+                                            "roomForDriverSetup", "raiseFormatBarrier"};
   // The factory erase: the owner confirmed it, the turn task is quiesced first, its
   // card work runs under its own timed tries, and the device restarts after it.
   const std::set<std::string> kFactoryErase = {"eraseAllPrivateData", "factoryEraseWouldRefuse",
                                                "eraseDurableStore", "finalSweepPass", "scrubInternalFs"};
 
+  // Lane E2-F1: the full-card format (owner confirmed, the turn task quiesced first): a timed try for the card
+  // lock with the loop OFF the watchdog, the tries, the lock given back, the watchdog back on, then a restart.
+  const std::set<std::string> kCardFormat = {"tryLock", "unlock"};
+
   const std::map<std::string, std::string> reached = loopReachedMemoryCalls(mainFns);
   TEST_ASSERT_TRUE(reached.count("tickSdHealth"));   // the reach really walked loop()
   for (const auto& kv : reached) {
     const std::string& fn = kv.first;
-    const bool known = kGuarded.count(fn) || kBoundedTry.count(fn) || kNoLockFns.count(fn) || kFactoryErase.count(fn);
+    const bool known = kGuarded.count(fn) || kBoundedTry.count(fn) || kNoLockFns.count(fn) || kFactoryErase.count(fn) ||
+                       kCardFormat.count(fn);
     TEST_ASSERT_TRUE_MESSAGE(known, ("loop reaches agent::memory::" + fn + " (via " + kv.second +
                                      "): open it with a LoopLock and classify it here")
                                         .c_str());
@@ -468,6 +487,7 @@ int main(int, char**) {
   RUN_TEST(test_hold_monitor_never_floods);
   RUN_TEST(test_long_hold_line_is_printable_and_capped);
   RUN_TEST(test_every_loop_storage_call_is_bounded);
+  RUN_TEST(test_the_card_format_runs_off_the_watchdog_under_the_card_lock);
   RUN_TEST(test_gate_rejects_a_blocking_loop_call);
   return UNITY_END();
 }

@@ -33,6 +33,7 @@
 #endif
 #include "sys/errlog_fs.h"   // setSuspended - the factory sweep's durable-log barrier; attachStorage
 #include "sys/restart_card.h"   // E2-Z58: every software restart leaves the card idle first
+#include "sys/card_format_state.h"   // E2-F1: the last Format card, kept across its restart
 #include "sys/crash_report.h"   // boot record, core dump reader, crash notice (crash forensics)
 #include "sys/poll_watch.h"     // the poll task's liveness guard (lane TGSTALL)
 #include "nimbus/sys/reset_reason.h"   // the one reset-reason table
@@ -451,6 +452,7 @@ static volatile bool g_factoryResetPending = false;  // web factory-reset: erase
 static volatile bool g_factoryEraseSd = false;       // CUM-15: also erase /mem in the factory-reset flow
 static volatile bool g_sdResetPending = false;       // web SD reset: erase /mem durable store + reboot
 static volatile bool g_sdFormatPending = false;      // CUM-15: web full-card format (reformat whole SD) + reboot
+static const char* s_cardFormatBootLine = nullptr;   // E2-F1: the display's line after a Format card's restart
 static volatile bool g_powerOffPending = false;      // CUM-224: web power-off -> clean shutdown + deep sleep on main task
 static render::Scheduler g_sched;
 static NotifierMode g_notifier(g_router);
@@ -4331,6 +4333,9 @@ void setup() {
                  ct == 0 ? "Card not seen on the bus -> reseat it / check the slot solder."
                          : "Card seen but FAT mount failed -> reformat it FAT32.");
   }
+  // E2-F1: the first boot after a Format card: its durable line (on the card when it mounted, else held for the
+  // flash log) and the display's line for this boot, shown with the other sticky notices below.
+  s_cardFormatBootLine = nimbus::sys::noteCardFormatAtBoot(solide::storage::available());
 #if defined(NIMBUS_TEST)
   // E2-Z63: FAULT sd on boot (test images): the card held before memory opens, as when it stops answering then.
   if (nimbus::tc::sdHeldAtBoot()) {
@@ -4874,6 +4879,12 @@ void setup() {
   // notice on the screen, held like the one above.
   if (g_orchBootDegraded && g_screenIsTft) {
     g_askOverride = kOrchBootDegradedScreen;
+    g_askSticky = true; g_askPage = 0;
+    renderScreen(attn::ScreenId::Ask, -1);
+  }
+  // E2-F1: the card is still what a format left (a format that did not finish, or one whose card does not open).
+  if (s_cardFormatBootLine && g_screenIsTft) {
+    g_askOverride = s_cardFormatBootLine;
     g_askSticky = true; g_askPage = 0;
     renderScreen(attn::ScreenId::Ask, -1);
   }
@@ -6082,6 +6093,54 @@ static void factoryResetPreserveIdentity() {
 // (no restart into a device that reads factory-fresh while private data survived).
 // Durable logs come back on; the poll task stays down until the owner retries or
 // restarts. The memory barrier stays up whenever the store erase began.
+// Lane E2-F1 (ruling 207): the full-card format. FatFs writes the partition table LAST, so a format that fails
+// partway has altered the card: it is tried again (nimbus/sys/card_format.h: up to three tries) and every end that
+// wrote restarts the device, so nothing runs over a half-made volume. Only a refusal before any write (no card, or the
+// card lock not had) leaves the card as it was. As the factory reset does, the card's other users stop first: the
+// poll task joined (it runs the turns), the durable log closed, the card lock held and the store's barrier up. The
+// loop task is off the 8 s watchdog for the lock wait and the tries (a format is about 3,900 sectors; its time on a
+// slow card is not bounded by the watchdog's), and back on before the restart.
+static void showCardFormatLine(const char* line) {
+  g_askOverride = line;
+  renderScreen(attn::ScreenId::Ask, -1);
+  Serial.flush();
+}
+static void runCardFormatNow() {
+  using nimbus::sys::CardFormatEnd;
+  Serial.println("SD FORMAT -> reformat whole card + restart");
+  nimbus::sys::CardFormatRun run;
+  if (!solide::storage::available()) {   // refused before anything: the device keeps running
+    run.end = CardFormatEnd::NoCard;
+    nimbus::sys::setCardFormatEnd(run, 0);
+    Serial.println("SD FORMAT refused -> no-card");
+    showCardFormatLine(nimbus::sys::cardFormatScreenLine(run.end));
+    return;
+  }
+  showCardFormatLine(nimbus::sys::kCardFormatProgressLine);
+  agent::telegram::quiesce(7000);        // fed: the loop is still on the watchdog here
+  nimbus::errlog::setSuspended(true);    // the durable log's file closed: RAM only until the restart
+  esp_task_wdt_delete(nullptr);          // off the watchdog for the lock wait and the tries (MICREC pattern)
+  const uint32_t t0 = millis();
+  if (!agent::memory::tryLock(nimbus::sys::kCardFormatLockWaitMs)) {
+    run.end = CardFormatEnd::Busy;       // nothing written; the restart brings the poll task back
+  } else {
+    agent::memory::raiseFormatBarrier();
+    run = nimbus::sys::runCardFormat([] { return solide::storage::format(); },
+                                     [] { delay(nimbus::sys::kCardFormatRetryGapMs); });
+    agent::memory::unlock();
+  }
+  const uint32_t ms = millis() - t0;
+  esp_task_wdt_add(nullptr);
+  nimbus::sys::setCardFormatEnd(run, ms);
+  Serial.printf("SD FORMAT -> %s after %u tries in %lu ms; restarting\n", nimbus::sys::cardFormatSlug(run.end),
+                unsigned(run.tries), (unsigned long)ms);
+  showCardFormatLine(nimbus::sys::cardFormatScreenLine(run.end));
+  delay(2000);                           // the line paints before the reset (the factory reset's ~2.2 s)
+  if (nimbus::sys::cardFormatWrote(run.end))
+    nimbus::sys::skipHeldStoreOnRestart();   // E2-Z58 review A: nothing goes back onto the card just written
+  ESP.restart();
+}
+
 static void failFactoryErase(const char* serialLine) {
   nimbus::errlog::setSuspended(false);
   g_factoryEraseSd = false;
@@ -6275,44 +6334,9 @@ void loop() {
     }
   }
   LOOP_AT();
-  if (g_sdFormatPending) {  // web full-card format: reformat the whole SD, then reboot
+  if (g_sdFormatPending) {  // web full-card format: reformat the whole SD, then restart
     g_sdFormatPending = false;            // consume the request either way (no re-fire)
-    Serial.println("SD FORMAT -> reformat whole card + restart");
-    g_askOverride = "Formatting storage. Up to a minute.";
-    renderScreen(attn::ScreenId::Ask, -1);
-    Serial.flush();
-    // Reformat the ENTIRE card (not just /mem). The driver refuses cleanly with no
-    // side effects when no card is mounted, so a missing card yields an honest
-    // message and NO reboot - never a device that reads "formatted" over surviving
-    // data. On success everything on the card is gone; reboot so the memory engines
-    // reload empty (NVS config is untouched).
-    using FR = solide::storage::FormatResult;
-    // The durable log holds its file open on the card: close it and stop durable
-    // writes for the format (a refusal turns them back on below).
-    nimbus::errlog::setSuspended(true);
-    const FR fr = solide::storage::format();
-    // Ok AND RemountFailed both mean the card is already erased (mkfs succeeded),
-    // so reboot either way - boot re-probes the card and the memory engines reload
-    // empty; only the pre-reboot message differs. NoCard and MkfsFailed left the
-    // card's data as it was, so report honestly and do NOT reboot (never claim an
-    // erase that did not happen).
-    if (fr == FR::Ok || fr == FR::RemountFailed) {
-      g_askOverride = fr == FR::Ok ? "Storage formatted. Restarting."
-                                   : "Formatted; remount failed. Restarting.";
-      Serial.printf("SD FORMAT -> %s; restarting\n", solide::storage::formatResultStr(fr));
-      renderScreen(attn::ScreenId::Ask, -1);
-      Serial.flush();
-      delay(50);
-      nimbus::sys::skipHeldStoreOnRestart();   // E2-Z58 review A: nothing goes back onto the card just formatted
-      ESP.restart();
-    } else {
-      nimbus::errlog::setSuspended(false);
-      const char* msg =
-        fr == FR::NoCard ? "Couldn't format - storage not available" : "Couldn't format - card error";
-      Serial.printf("SD FORMAT refused/failed -> %s\n", solide::storage::formatResultStr(fr));
-      g_askOverride = msg;
-      renderScreen(attn::ScreenId::Ask, -1);
-    }
+    runCardFormatNow();
   }
   LOOP_AT();
   if (g_rebootPending) {  // web mode change / orchestrator reboot action

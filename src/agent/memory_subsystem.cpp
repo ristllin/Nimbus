@@ -1892,6 +1892,7 @@ static inline bool effHaveSd() {
 
 bool haveSd()    { return effHaveSd(); }
 bool erasing()   { return g_erasing; }
+void raiseFormatBarrier() { g_erasing = true; }
 bool flashFull() { return g_flashFull; }
 bool sdMissingWithData() { return g_sdMissing; }
 

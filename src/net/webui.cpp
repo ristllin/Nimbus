@@ -83,6 +83,7 @@
 #include "../sys/heap_watch.h"          // /api/state mem: low-water, alloc failures
 #include "web_admission.h"              // big responses trickle or answer busy (internal SRAM)
 #include "../sys/crash_report.h"        // /api/state boot object (reset reason, crash summary)
+#include "../sys/card_format_state.h"   // E2-F1: /api/state files.format, the last Format card
 #include "../agent/health.h"            // /api/health - device self-diagnosis (P5)
 #include "../agent/fs_atomic.h"         // flashMounted - /api/state fsMounted
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: the dream turn and the old skill store (tools/engine/guard_files.txt)
@@ -989,6 +990,13 @@ static void buildState(String& out) {
     // cardTotal is the raw card capacity, nonzero even for a corrupt or too-small card,
     // which is exactly what Format is for; it is 0 only when no card is detected.
     fl["canFormat"]   = nimbus::orch::offerFormatCard((bool)s_wc.sdFormat, t.cardTotal > 0);
+    // E2-F1: the last Format card this power-on (it restarts the device), for the page's note: formatted,
+    // formatted-no-mount, failed, no-card or busy. Absent when there was none.
+    const nimbus::sys::CardFormatEnd lastFormat = nimbus::sys::lastCardFormatEnd();
+    if (lastFormat != nimbus::sys::CardFormatEnd::None) {
+      fl["format"]      = nimbus::sys::cardFormatSlug(lastFormat);
+      fl["formatTries"] = nimbus::sys::lastCardFormatTries();
+    }
   }
 
   bool sta = staConnected();
@@ -3549,6 +3557,12 @@ void beginWeb(const WebConfig& wc) {
     if (!s_wc.sdFormat) {
       r->send(501, "application/json",
               "{\"error\":\"full-card format needs a firmware update\"}");
+      return;
+    }
+    // E2-F1: no card mounted is refused here, before anything is queued: every request that is queued restarts the
+    // device (the main loop's runCardFormatNow), so the answer below is true.
+    if (!solide::storage::available()) {
+      r->send(409, "application/json", "{\"error\":\"No SD card found. Insert one and try again.\"}");
       return;
     }
     r->send(200, "application/json", "{\"ok\":true,\"rebooting\":true}");

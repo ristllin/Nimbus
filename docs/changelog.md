@@ -51,6 +51,10 @@ after the update is docs/release-notes/vX.Y.Z.txt (its draft line: "New assistan
   two chats taking turns. Still to run against services: the hosted instance end to end, the Cumulo
   router paths, a candidate release on a fork. The engine-2 release gate lists each leg
   (tools/release_gate/e2_gate.json in the source).
+- **Format Card tells the truth when it fails.** A format that fails partway has already changed the card, so
+  the device now tries it up to three times, restarts whatever the result, and says how it ended on the screen
+  and on the Danger zone page; before, it said nothing had changed and kept running over a card that might not
+  open again. The format also stops the card's other users and can no longer trip the device's watchdog.
 - **Held in this release (owner decisions).** Z.ai direct heads and custom endpoint heads stay marked not
   releasable until a recorded run; a Mistral head does not get Mistral's hosted built-ins (web search,
   code interpreter, image generation, document libraries); no head is qualified on the new engine yet;

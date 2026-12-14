@@ -643,6 +643,7 @@ a.mdlk{color:var(--teal)}
 <p class=hint style="color:var(--crit)">Deletes everything on the SD card (all memories, conversation history, saved files, and media), then restarts. Wi-Fi, keys, and settings are kept. This can take up to a minute.</p>
 <div id=sdFormatRow style="display:none"><div class=row style="margin-top:6px"><button id=sdFormat type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Format Card&hellip;</button></div>
 <p class=hint style="color:var(--crit)">Reformats the whole card, not only the assistant's data. Use this only if the card looks corrupted. It asks for its own typed confirmation.</p></div>
+<p id=sdFormatNote class=hint style="display:none"></p>
 <b style="display:block;margin-top:14px;color:var(--crit)">Factory reset</b>
 <div class=row style="margin-top:6px"><button id=factoryReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Factory Reset&hellip;</button></div>
 <div class=row style="margin-top:6px"><label><input type=checkbox id=factoryEraseSd> Also erase storage (memories, routines, logs, and the SD card)</label></div>
@@ -1814,6 +1815,7 @@ function applyState(d){
   _degradedBanner(d.degraded);
 
   if($('sdFormatRow'))$('sdFormatRow').style.display=(d.files&&d.files.canFormat)?'block':'none';
+  _sdFormatNote(d.files&&d.files.format);
 
   if(d.hasRing!==undefined&&$('ringsimwrap'))$('ringsimwrap').style.display=d.hasRing?'':'none';
   if(d.hasRing===false&&$('ringGroup'))$('ringGroup').style.display='none';
@@ -2470,13 +2472,24 @@ function doPowerOff(){
   ['homeRestart','deviceRestart','battRestart'].forEach(id=>{const b=$(id); if(b)b.onclick=doRestart;});
 })();
 
+// E2-F1: the last Format card this power-on, from /api/state files.format (the device restarts after every format
+// that writes, so the page reads how it ended once it is back). Shown even when the card no longer opens.
+const SD_FORMAT_NOTE={
+  'formatted':['The SD card was formatted.',0],
+  'formatted-no-mount':['The SD card was formatted, but it did not open afterwards. If it still shows no card, format it on a computer.',1],
+  'failed':['The last format did not finish. The card\'s data is gone and the card may not work: format it again here, or on a computer.',1],
+  'no-card':['The last format did not start: no SD card was found. Nothing was erased.',0],
+  'busy':['The last format did not start: the SD card was busy. Nothing was erased. Try again.',0]};
+function _sdFormatNote(f){const el=$('sdFormatNote'); if(!el)return;
+  const n=SD_FORMAT_NOTE[f]; el.style.display=n?'block':'none'; if(!n)return;
+  if(el.textContent!==n[0])el.textContent=n[0]; el.style.color=n[1]?'var(--crit)':'';}
 (function(){const b=$('sdFormat'); if(!b)return; b.onclick=()=>{
   uiPrompt('Reformat the entire SD card?\n\nThis erases the WHOLE card, not just the assistant\'s data. Use it only if the card is corrupted. The device restarts. This can take up to a minute.\n\nType FORMAT CARD to confirm:',{ok:'Format Card',danger:true,confirmWord:'FORMAT CARD',placeholder:'FORMAT CARD'}).then(p=>{
   if(p===null)return;
   if(p.trim().toUpperCase()!=='FORMAT CARD'){toast('Not formatted - the phrase didn\'t match');return;}
   const fd=new FormData();fd.append('confirm','FORMAT CARD');
   fetch('/api/sdformat',{method:'POST',body:fd}).then(r=>r.json().then(j=>({ok:r.ok,j})))
-    .then(({ok,j})=>{ if(ok){toast('Formatting the card - the device is restarting');}
+    .then(({ok,j})=>{ if(ok){toast('Formatting the SD card');}
       else{toast(j&&j.error?j.error:'Couldn\'t format the card');} })
     .catch(()=>toast('Couldn\'t format - try again'));});};
 })();
