@@ -3292,9 +3292,8 @@ void beginWeb(const WebConfig& wc) {
     }
     if (!s_wc.chatSend) { r->send(501, "application/json", "{\"error\":\"unsupported\"}"); return; }
     const String turn = s_wc.chatSend(text);
-    if (!turn.length()) {
-      r->send(503, "application/json",
-              "{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}");
+    if (!turn.length()) {   // ruling 202: before the turn task has started this boot, it says so
+      r->send(503, "application/json", String(agent::chatRefusedJson(agent::telegram::taskAlive()).c_str()));
       return;
     }
     // CUM-482: the client polls GET /api/chat?turn=<turn> for THIS message's reply.

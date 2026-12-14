@@ -2,6 +2,8 @@
 
 #include <ArduinoJson.h>
 
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 #include <vector>
@@ -533,6 +535,25 @@ static void test_post_body_returns_the_turn_id() {
   TEST_ASSERT_EQUAL_STRING("w0000002a", d["turn"].as<std::string>().c_str());
 }
 
+// Ruling 202 (v5.2.1): a message the device cannot queue yet because the turn processor has not started since
+// the boot says the device is starting up; once it has started, a full queue keeps the old line byte for byte.
+static void test_a_refused_post_says_starting_up_before_the_turn_task_and_busy_after() {
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"error\":\"starting up - the device is not ready for messages yet; send that again in a moment\"}",
+      agent::chatRefusedJson(false).c_str());
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}",
+      agent::chatRefusedJson(true).c_str());
+  JsonDocument d = parse(agent::chatRefusedJson(false));   // the same {"error": "..."} shape the page reads
+  TEST_ASSERT_TRUE(d["error"].is<const char*>());
+  // The route asks the state the device already keeps (the turn task exists), and holds no literal of its own.
+  std::ifstream f("src/net/webui.cpp");
+  const std::string web((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  TEST_ASSERT_FALSE(web.empty());
+  TEST_ASSERT_TRUE(web.find("chatRefusedJson(agent::telegram::taskAlive())") != std::string::npos);
+  TEST_ASSERT_TRUE(web.find("finishing a reply; send that again") == std::string::npos);
+}
+
 // Class guard over every turn state: exactly one of pending / done / gone, and a
 // reply only when answered.
 static void test_turn_body_flags_are_exclusive_for_every_state() {
@@ -600,6 +621,7 @@ static void test_legacy_watch_and_turn_paths() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_delivery_between_two_turns_is_not_the_second_turns_reply);
+  RUN_TEST(test_a_refused_post_says_starting_up_before_the_turn_task_and_busy_after);
   RUN_TEST(test_failover_notice_rides_its_own_turn);
   RUN_TEST(test_spawn_acks_after_the_turn_are_async);
   RUN_TEST(test_spawn_only_turn_is_done_with_no_reply);

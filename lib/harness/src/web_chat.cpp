@@ -164,6 +164,12 @@ bool deliverToWebChat(WebChatBook& book, const std::string& text, bool routine) 
 
 // ---- route bodies -----------------------------------------------------------
 
+std::string chatRefusedJson(bool turnTaskUp) {
+  return turnTaskUp
+             ? "{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}"
+             : "{\"error\":\"starting up - the device is not ready for messages yet; send that again in a moment\"}";
+}
+
 std::string chatPostJson(const std::string& turn) {
   JsonDocument d;
   d["ok"] = true;

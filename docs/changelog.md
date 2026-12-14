@@ -11,6 +11,7 @@ installs it when you approve ([how updates work](ota.md)).
 A patch on top of v5.2.0, with one change.
 
 - **Saved Telegram files are listed in pages.** With many Telegram files saved on the card, opening the Files page or typing in the search box could leave every page waiting for a minute, and the device could restart. The Files page now lists saved Telegram files a page at a time, newest day first, with "Show more" for the rest, and says when a list is not complete. The search box says when not every file was searched. Neither stalls the other pages or restarts the device. The update line the device shows is docs/release-notes/v5.2.1.txt.
+- **A message sent while the device is still starting up is told so.** In the first seconds after a restart the web chat could refuse a message with "busy - the device is finishing a reply"; it now says "starting up - the device is not ready for messages yet; send that again in a moment". Once the device is up, a message sent while a reply is being finished keeps the old line.
 
 ## v5.2.0 - Every log is a plain file, and unattended turns stay in their lane
 

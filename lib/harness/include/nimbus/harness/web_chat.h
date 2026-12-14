@@ -160,6 +160,10 @@ class WebLegacySlot {
 
 // POST /api/chat accepted the message: {"ok":true,"turn":"<id>"}.
 std::string chatPostJson(const std::string& turn);
+// POST /api/chat could not queue the message (503). `turnTaskUp` is whether the turn processor has started since
+// this boot (telegram::taskAlive()): before it, the web server already answers but the message has nowhere to go,
+// so the line says the device is starting up; after it, a full queue means a reply is still being finished.
+std::string chatRefusedJson(bool turnTaskUp);
 
 struct ChatGetRequest {
   bool hasTurn = false;   // ?turn=<id> - this turn's reply (idempotent)
