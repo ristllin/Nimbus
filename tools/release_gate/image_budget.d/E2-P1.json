@@ -1,0 +1,5 @@
+{
+  "lane": "E2-P1",
+  "allowance_bytes": 512,
+  "why": "the brief's 512 B on esp32s3-cyd-e2 and esp32s3-cyd; base 14caa0263 and tip built in the lane's worktree, firmware.bin: esp32s3-cyd-e2 +2,272 B (OVER the allowance by 1,760 B: the photos-in-front line and the view's tail, PC-0586, after three size passes), esp32s3-cyd +0 B; awaiting the coordinator's figure"
+}
