@@ -586,6 +586,26 @@ static void test_a_refused_post_says_why_in_each_of_the_three_states() {
   TEST_ASSERT_TRUE(tg.find("g_startConcluded = true;", first + 1) != std::string::npos);   // the other outcome
 }
 
+// Lane E2-D1 (the E2-MB1 merge check): a message for a turn task that is gone for good (its start concluded and it is
+// not alive: the creation failed, or a failed factory erase ended it while its queue lives on) is refused at once with
+// "not running", never booked and queued into a queue nothing drains (the first eight got 200 and no answer). While
+// the start has not concluded the queue is still drained once the task comes, so it is taken; a degraded boot has no
+// queue (refused at the inject as before).
+static void test_a_message_for_a_task_gone_for_good_is_refused_before_booking() {
+  TEST_ASSERT_TRUE(agent::chatGoneForGood(/*taskUp=*/false, /*startConcluded=*/true));    // failed or ended
+  TEST_ASSERT_FALSE(agent::chatGoneForGood(false, false));                                 // still starting
+  TEST_ASSERT_FALSE(agent::chatGoneForGood(true, true));                                   // up: book and queue
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, true, false) == agent::ChatRefusal::NotRunning);   // its line
+  // main.cpp's chatSend asks it before it books the turn.
+  std::ifstream m("src/main.cpp");
+  const std::string src((std::istreambuf_iterator<char>(m)), std::istreambuf_iterator<char>());
+  const size_t send = src.find("wc.chatSend = [](const String& t) -> String {");
+  const size_t ask = src.find("agent::chatGoneForGood(agent::telegram::taskAlive(), agent::telegram::startConcluded())", send);
+  const size_t book = src.find("g_webChat.open(", send);
+  TEST_ASSERT_TRUE(send != std::string::npos && ask != std::string::npos && book != std::string::npos);
+  TEST_ASSERT_TRUE(ask < book);
+}
+
 // Class guard over every turn state: exactly one of pending / done / gone, and a
 // reply only when answered.
 static void test_turn_body_flags_are_exclusive_for_every_state() {
@@ -654,6 +674,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_delivery_between_two_turns_is_not_the_second_turns_reply);
   RUN_TEST(test_a_refused_post_says_why_in_each_of_the_three_states);
+  RUN_TEST(test_a_message_for_a_task_gone_for_good_is_refused_before_booking);
   RUN_TEST(test_failover_notice_rides_its_own_turn);
   RUN_TEST(test_spawn_acks_after_the_turn_are_async);
   RUN_TEST(test_spawn_only_turn_is_done_with_no_reply);

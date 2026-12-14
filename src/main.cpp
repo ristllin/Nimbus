@@ -4221,6 +4221,8 @@ void setup() {
     // inject under ONE lock so two concurrent POSTs (two tabs) can never queue in
     // the opposite order to their bookings - turns claim bookings in FIFO order.
     // injectMessage never blocks (a full queue returns false at once).
+    // Lane E2-D1: a turn task gone for good drains nothing: refuse before booking (the route says "not running").
+    if (agent::chatGoneForGood(agent::telegram::taskAlive(), agent::telegram::startConcluded())) return String();
     std::lock_guard<std::mutex> lk(g_webChatMx);
     // Seed the turn ids on first use, not at static init: esp_random() is only a
     // true RNG once the radio is up (it is - this request arrived over Wi-Fi), and

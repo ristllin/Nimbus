@@ -167,6 +167,9 @@ std::string chatPostJson(const std::string& turn);
 enum class ChatRefusal : uint8_t { Busy, Starting, NotRunning };
 ChatRefusal chatRefusalState(bool turnTaskUp, bool turnTaskStartConcluded, bool bootDegraded);
 std::string chatRefusedJson(ChatRefusal why);
+// Lane E2-D1: the turn task is gone for good (its start concluded and it is not alive): a message must not be booked
+// and queued, since nothing drains the queue; the send refuses at once and the route says NotRunning.
+inline bool chatGoneForGood(bool turnTaskUp, bool turnTaskStartConcluded) { return turnTaskStartConcluded && !turnTaskUp; }
 
 struct ChatGetRequest {
   bool hasTurn = false;   // ?turn=<id> - this turn's reply (idempotent)
