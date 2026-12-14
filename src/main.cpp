@@ -158,6 +158,7 @@
 #include "agent/commands_plain.h"   // e2cmd::compactNotStagedLine - the console COMPACT reply (G64, E2-Z15)
 #include "agent/restart_store.h"     // E2-Z58: a planned restart stores held turns first
 #endif
+#include "sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 
 using namespace nimbus;
 
@@ -1634,7 +1635,7 @@ static void voiceReleaseWatcher(void*) {
   g_voiceReleaseMs = millis();        // the release moment the flow's latency is measured from
   g_voiceStop = true;                 // button up (debounced, past the floor) -> stop recordToFile
   while (!g_voiceDone) vTaskDelay(pdMS_TO_TICKS(20));
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 // Voice hold-to-talk sub-steps, split out of captureVoiceTurn to keep it under the
@@ -3092,7 +3093,7 @@ static void orchBootTask(void* pv) {
   nimbus::heapwatch::noteOrchBootStack((uint32_t)uxTaskGetStackHighWaterMark(nullptr),
                                        kOrchBootStackBytes);
   xSemaphoreGive((SemaphoreHandle_t)pv);   // the handshake: boot proceeds when done
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 // One try: true when the boot task ran and was joined. `who` names the refusal in
@@ -6264,6 +6265,8 @@ void loop() {
   nimbus::crash::breadcrumbTick();   // RTC breadcrumb: uptime + heap low-water every 5 s
   LOOP_AT();
   nimbus::pollwatch::tick();   // lane TGSTALL: a poll task silent 5 min restarts the device
+  LOOP_AT();
+  nimbus::sysreap::reapEnded();   // E2-M1: ended workers deleted here, on this stack, never on IDLE0's
 #ifdef NIMBUS_NOTIFIER_DEBUG
   // CUM-185: steady-state contiguous-SRAM sampler (test/debug builds only, so the
   // production nsn serial stream stays clean). Emits the same line as the boot

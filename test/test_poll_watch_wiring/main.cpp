@@ -206,7 +206,8 @@ void test_poll_task_armed_beating_and_disarmed() {
 
   const std::string task = bodyOf(tg, "void pollTask(void*) {");
   assertHas(task, "while (g_running) {" + std::string("nimbus::pollwatch::beat(\"poll loop\");"), "pollTask loop top");
-  assertHas(task, "nimbus::pollwatch::disarm(); g_task = nullptr; vTaskDelete(nullptr);", "pollTask exit");
+  // Lane E2-M1: the task parks and the main loop deletes it (never IDLE0's clean-up).
+  assertHas(task, "nimbus::pollwatch::disarm(); g_task = nullptr; nimbus::sysreap::endThisTask();", "pollTask exit");
   // The staged update work runs inline on this task: it beats before it starts.
   assertHas(task, "nimbus::pollwatch::beat(\"staged work\"); g_stagedRun();", "pollTask staged work");
   // Lane DEGRADE: the staged run is bracketed by the busy flag the degraded Telegram line

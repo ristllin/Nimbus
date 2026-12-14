@@ -210,7 +210,8 @@ static void test_ota_module_never_touches_the_poll_task() {
   }
   const std::string& ota = codeOf("src/sys/ota_update.cpp");
   TEST_ASSERT_EQUAL_size_t(1, countOf(ota, "xTaskCreate"));
-  TEST_ASSERT_EQUAL_size_t(countOf(ota, "vTaskDelete("), countOf(ota, "vTaskDelete(nullptr)"));
+  TEST_ASSERT_EQUAL_size_t(0, countOf(ota, "vTaskDelete("));   // E2-M1: its workers park (endThisTask)
+  TEST_ASSERT_EQUAL_size_t(2, countOf(ota, "nimbus::sysreap::endThisTask()"));
 }
 
 // Nothing in the firmware suspends or resumes a task; the poll task is created in one
@@ -219,6 +220,8 @@ static void test_poll_task_lifecycle_has_one_owner() {
   size_t pollNamed = 0;
   std::string offenders;
   for (const Source& s : firmware()) {
+    // Lane E2-M1: the task reaper parks an ended worker (vTaskSuspend of itself) and is the one place that may.
+    if (s.path == "src/sys/task_reaper.cpp") continue;
     if (countOf(s.code, "vTaskSuspend") || countOf(s.code, "vTaskResume")) offenders += s.path + " ";
     pollNamed += countOf(s.code, "pollTask");
   }
@@ -229,7 +232,8 @@ static void test_poll_task_lifecycle_has_one_owner() {
   const std::string& tg = codeOf("src/agent/telegram.cpp");
   anchor(tg, "voidpollTask(void*){");
   anchor(tg, "(pollTask,", anchor(tg, "voidbegin("));
-  TEST_ASSERT_EQUAL_size_t(countOf(tg, "vTaskDelete("), countOf(tg, "vTaskDelete(nullptr)"));
+  TEST_ASSERT_EQUAL_size_t(0, countOf(tg, "vTaskDelete("));   // E2-M1: the poll task parks (endThisTask)
+  TEST_ASSERT_EQUAL_size_t(1, countOf(tg, "nimbus::sysreap::endThisTask()"));
 }
 
 // The poll task's stop seams have exactly the callers the factory reset needs, and the

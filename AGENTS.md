@@ -215,6 +215,15 @@ Copy under the lock, log after it. `tools/release_gate/check_critical_sections.p
 written inside a section, `hlog::log` and `hlog::logf` included. It does not follow calls, so
 check what a helper does.
 
+### ⛔ A worker task never deletes itself
+
+A task that calls `vTaskDelete(NULL)` is cleaned up later by the idle task, on IDLE0's 1 KB stack: its
+thread-local deletion callbacks run there (pthread's key destructors, lwIP's per-thread semaphore for a task that
+used a socket). With an interrupt landing at that depth IDLE0 overflowed and the device restarted (crash c1efeadf,
+14 Dec 2026; reproduced by setting a provider key). A worker ends with `nimbus::sysreap::endThisTask()`
+(`src/sys/task_reaper.cpp`): it parks, and the main loop deletes it on its own stack. A task function never returns.
+`tools/release_gate/check_task_ends.py` fails either.
+
 ### Byte-locked wire codecs
 
 The `nimbus-notify` frame codec and the on-device QR encoder are **byte-locked** to

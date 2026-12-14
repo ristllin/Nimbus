@@ -17,6 +17,7 @@
 #include "../sys/errlog.h"               // errlog::kDir
 #include "nimbus/logring.h"              // core::LogRing::redact (portable redaction)
 #include "nimbus/store/persist.h"        // editDurably - the allowlist never outlives its write
+#include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 
 using nimbus::orch::SafetyEntry;
 using nimbus::orch::SafetyActivityLog;
@@ -374,7 +375,7 @@ void reportTask(void*) {
     reportRunOne(g_reportPendingId);
   }
   g_reportPending = false;
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 }  // namespace
 

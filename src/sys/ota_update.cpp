@@ -31,6 +31,7 @@
 #include "usb_updater.h"          // nimbus::usbfw wire protocol + commit-order sequencer
 #include "config_nvs.h"           // notePersist: every guard write is reported
 #include "version.h"
+#include "task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 
 // Device glue over the portable nimbus::ota core. IO + wiring only - every
 // decision (versions, manifest validity, eligibility, rollback, idle window)
@@ -826,7 +827,7 @@ static void checkTask(void*) {
   checkRun();
   logRunStack("otacheck");
   g_taskRunning = false;
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 bool requestCheck(const char** whyOut) {
@@ -1096,7 +1097,7 @@ static void installTask(void*) {
   installRun();   // returns only when the install failed or a dry run finished
   logRunStack("otainstall");
   g_taskRunning = false;
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 // The battery gate alone (lane E2-REP4: the way back's forced install applies it too).

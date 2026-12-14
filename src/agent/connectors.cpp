@@ -34,6 +34,7 @@
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "tools_plain_connectors.h"   // E2-P-CONN1: engine 2 binds the registration
 #endif
+#include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 #include <esp_system.h>   // esp_random - retry jitter source
 #include <cstring>        // strcmp - non-allocating state compare in the OAuth callback
 #include <memory>
@@ -1778,7 +1779,7 @@ void stepTask(void*) {
     runStep();
   }
   s_runner.done();
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 bool spawnStepWorker() {
