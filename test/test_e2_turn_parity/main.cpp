@@ -127,7 +127,8 @@ static void test_no_turn_starts_below_the_heap_floors() {
 // G63: a failed turn is recorded (not a Busy one, which never started) and served as engine 1's object.
 static void test_a_failed_turn_is_device_status_last_fail() {
   pinAll(bodyOf("bool turnFor(plain::ChatBinding& b, const String& chatId"),
-         {"if (!st.ok() && st.err != nimbus::orch::tx::Err::Busy) noteLastFail(chatId, msg.m, st, out);"});
+         // Lane E2-M1 round 2: a memory end (its Status is ok) is noted too.
+         {"if ((!st.ok() && st.err != nimbus::orch::tx::Err::Busy) || out.end.cause == \"memory\") noteLastFail(chatId, msg.m, st, out);"});
   pinAll(bodyOf("void noteLastFail("),
          {"nimbus::orch::sanitizeFailText(cause.data(), cause.size(), nimbus::orch::FailureChain::kTextMax)",
           "std::lock_guard<std::mutex> lk(s_lastFailMx);"});
