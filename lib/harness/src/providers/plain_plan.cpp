@@ -536,7 +536,7 @@ struct Builder {
       }
     return false;
   }
-  std::vector<int16_t> photoFactOf;   // E2-P2: per out.photos entry, its fact's index (-1: none or ambiguous)
+  std::vector<int> photoFactOf;   // E2-P2: per out.photos entry, its fact's index (-1: none or ambiguous)
   // E2-P2 (ruling 199 item 2): a quiet message's photos carry no "k of n" either (nothing is said for it).
   std::string kOfN(const PhotoFact* f) const {
     return f && !f->quiet ? std::to_string(f->k) + texts::tool_results::kOf + std::to_string(f->n) : std::string();
@@ -593,7 +593,7 @@ struct Builder {
   uint16_t photo(const PhotoBytes& px, const std::string& ref, const PhotoFact* of = nullptr) {
     ++photosAttached;
     refs.push_back(ref);
-    photoFactOf.push_back(of ? (int16_t)(of - facts.data()) : (int16_t)-1);   // E2-P2
+    photoFactOf.push_back(of ? (int)(of - facts.data()) : -1);   // E2-P2
     Photo ph;
     if (px.fileId.empty()) {
       photoBytesAttached += px.len;
@@ -806,7 +806,7 @@ bool engine1Labels(const std::string& x, bool viewBound, std::string& out) {
 // it moves, and that round's moving cache prefix misses once (ruling 195 item 3, accepted).
 const Builder::PhotoFact* pieceFact(const Builder& b, const Piece& p) {
   if (!(p.kind == PieceKind::Photo || (p.flags & kViewed))) return nullptr;
-  const int16_t fi = b.photoFactOf[p.photo];   // E2-P2: the message and part it was attached for
+  const int fi = b.photoFactOf[p.photo];   // E2-P2: the message and part it was attached for
   return fi < 0 ? nullptr : &b.facts[(size_t)fi];
 }
 // Message `msg`'s photos by place: 'a' rides at the message, 'v' by a view, ' ' not in this request.
@@ -1003,9 +1003,10 @@ void messageFacts(Builder& b, const tx::Item& it, uint32_t i) {
       ++total;
     }
   const bool cut = nimbus::orch::tx::longTextCut(it.x);   // ruling 199 item 2: tags past the intake's cut are gone
-  const bool tagged = total && (cut || nimbus::orch::hasMediaTags(it.x));
+  const int order = total ? nimbus::orch::mediaTagOrder(it.x) : 0;
+  const bool tagged = total && (cut || order);
   int most = 0;
-  const bool trusted = tagged && !cut && nimbus::orch::mediaTagsInOrder(it.x) && tagFacts(b, it.x, from, most) &&
+  const bool trusted = tagged && !cut && order > 0 && tagFacts(b, it.x, from, most) &&
                        !(most < 2 && total > 1);
   const uint16_t n = trusted ? (uint16_t)most : total;
   for (size_t j = from; j < b.facts.size(); ++j) {
@@ -1464,7 +1465,7 @@ size_t base64Of(size_t n) { return (n + 2) / 3 * 4; }
 // E2-P2: the part of `u` an attached photo was attached for (its own part: the same photo twice, its copy).
 std::vector<tx::Part>::const_iterator shedPart(const Builder& b, const tx::Item& u, uint16_t photo) {
   const std::string& ref = b.refs[photo];
-  const int16_t fi = b.photoFactOf[photo];
+  const int fi = b.photoFactOf[photo];
   const uint16_t want = fi >= 0 ? b.facts[(size_t)fi].part : 0;
   uint16_t ord = 0;
   for (auto x = u.parts.begin(); x != u.parts.end(); ++x) {

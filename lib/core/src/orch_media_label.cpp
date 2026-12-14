@@ -3,7 +3,7 @@
 #include "nimbus/mem_cap.h"
 #include "nimbus/orch/msg_batch.h"   // batchBodyStart: where the writer puts a tag (E2-P2)
 
-#include <vector>
+#include <string>
 
 // The one inbound media label (see media_label.h). Pure string building; no I/O.
 namespace nimbus {
@@ -54,8 +54,9 @@ int numberAt(const std::string& s, size_t& i) {
   return i > from ? v : 0;
 }
 bool takeLit(const std::string& s, size_t& i, const char* lit) {
-  if (!startsWith(s.substr(i, 16), lit)) return false;
-  for (const char* p = lit; *p; ++p) ++i;
+  const size_t n = std::char_traits<char>::length(lit);
+  if (s.compare(i, n, lit) != 0) return false;
+  i += n;
   return true;
 }
 }  // namespace
@@ -75,8 +76,7 @@ bool readCount(const std::string& text, size_t& i, MediaLabel& out) {
 // " ref=<16 hex>" and ", sent <time>", each when present.
 bool readRefSent(const std::string& text, size_t& i, MediaLabel& out) {
   if (takeLit(text, i, " ref=")) {
-    if (i + 16 > text.size() || !validRef(text.substr(i, 16))) return false;
-    out.ref = text.substr(i, 16);
+    if (i + 16 > text.size() || !validRef(out.ref.assign(text, i, 16))) return false;
     i += 16;
   }
   if (!takeLit(text, i, ", sent ")) return true;
@@ -101,18 +101,18 @@ bool readMediaTag(const std::string& text, size_t at, MediaLabel& out) {
 }
 
 namespace {
-// The tags the device wrote in `text`, in order: a bracket that is a tag at a body's start (batchBodyStart).
-std::vector<MediaLabel> deviceTags(const std::string& text) {
-  std::vector<MediaLabel> out;
-  MediaLabel l;
-  for (size_t at = 0; at < text.size(); at = text.find('\n', at), at = at == std::string::npos ? at : at + 1)
-    if (text[at] == '[' && batchBodyStart(text, at) && readMediaTag(text, at, l)) out.push_back(l);
-  return out;
+// The next tag the device wrote in `text` at or past line start `at`: a bracket that is a tag at a body's start
+// (batchBodyStart). Its offset (npos when there is none); the tag in `l`.
+size_t nextDeviceTag(const std::string& text, size_t at, MediaLabel& l) {
+  for (; at < text.size(); at = text.find('\n', at), at = at == std::string::npos ? at : at + 1)
+    if (text[at] == '[' && batchBodyStart(text, at) && readMediaTag(text, at, l)) return at;
+  return std::string::npos;
 }
 }  // namespace
 
 bool mediaTagFor(const std::string& text, const std::string& ref, size_t nth, int& k, int& n) {
-  for (const MediaLabel& l : deviceTags(text))
+  MediaLabel l;
+  for (size_t at = nextDeviceTag(text, 0, l); at != std::string::npos; at = nextDeviceTag(text, at + 1, l))
     if (l.ref == ref && nth-- == 0) {
       k = l.k;
       n = l.n;
@@ -121,15 +121,16 @@ bool mediaTagFor(const std::string& text, const std::string& ref, size_t nth, in
   return false;
 }
 
-bool hasMediaTags(const std::string& text) { return !deviceTags(text).empty(); }
-
-bool mediaTagsInOrder(const std::string& text) {
-  const std::vector<MediaLabel> tags = deviceTags(text);
-  for (size_t i = 0; i < tags.size(); ++i) {
-    if (!tags[i].n) return tags.size() == 1;   // a tag without k/n: a message of one item
-    if (i && (tags[i].n != tags[0].n || tags[i].k <= tags[i - 1].k)) return false;
+int mediaTagOrder(const std::string& text) {
+  MediaLabel l;
+  int n = -1, k = 0;   // n: the first tag's n (-1 before it); k: the previous tag's k
+  for (size_t at = nextDeviceTag(text, 0, l); at != std::string::npos; at = nextDeviceTag(text, at + 1, l)) {
+    if (!l.n) return n < 0 && nextDeviceTag(text, at + 1, l) == std::string::npos ? 1 : -1;   // one item, no k/n
+    if (n > 0 && (l.n != n || l.k <= k)) return -1;
+    n = l.n;
+    k = l.k;
   }
-  return true;
+  return n < 0 ? 0 : 1;
 }
 
 const char kAttachedSuffix[] = " (attached: the photo itself is in this message)";

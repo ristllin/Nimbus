@@ -2,13 +2,13 @@
   "lane": "E2-P2",
   "allowance_bytes": 256,
   "envs": {
-    "esp32s3-e2": 2560,
-    "esp32s3-cyd-e2": 2560,
-    "esp32s3-cyd-35-e2": 2560,
-    "esp32s3-cyd-40-e2": 2560,
-    "test-e2": 2560,
-    "test-cyd-e2": 2560,
+    "esp32s3-e2": 3072,
+    "esp32s3-cyd-e2": 3072,
+    "esp32s3-cyd-35-e2": 3072,
+    "esp32s3-cyd-40-e2": 3072,
+    "test-e2": 3072,
+    "test-cyd-e2": 3072,
     "esp32s3-cyd": 256
   },
-  "why": "ruling 198 A2: 2,560 B on the engine-2 envs, 256 B on the engine-1 envs (allowance_bytes); base ba640777e and tip 51d4ed325 built in the lane's worktree, firmware.bin: esp32s3-cyd-e2 6,228,576 -> 6,230,944 (+2,368 B: the tags' reader, the facts by message and part, the shed part, the line gated on more than one item); esp32s3-cyd 6,326,160 -> 6,326,288 (+128 B, layout only: no E2-P2 symbol links into engine 1, mediaRefusedReply moved by 8 B); the hosted daemon's album fix (ruling 198 A1) is not in any device image"
+  "why": "ruling 198 A2 and ruling 199: 3,072 B on the engine-2 envs (ruling 199: up to 3,072 B for this lane needs no new word), 256 B on the engine-1 envs (allowance_bytes). Base ba640777e's product code (32f429a3c, the rebase base, carries the same product bytes) and the final tip, both built in the lane's worktree, firmware.bin: esp32s3-cyd-e2 6,228,576 -> 6,231,456 (+2,880 B: the tags' reader and the batch's body start, the facts by message and part, the quiet message, the shared view's place, the shed part, the line gated on more than one item); esp32s3-cyd 6,326,160 -> 6,326,368 (+208 B, layout only: no E2-P2 symbol links into engine 1, mediaRefusedReply moved by 8 B); the hosted daemon's album fix (ruling 198 A1) is not in any device image"
 }

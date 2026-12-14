@@ -87,11 +87,13 @@ bool readMediaTag(const std::string& text, size_t at, MediaLabel& out);
 // The tag of the `nth` (0-based) item whose ref is `ref` (16 hex), where the device writes one: its k and n (0 and 0
 // when the tag carries none: a message of one item). False when there is no such tag.
 bool mediaTagFor(const std::string& text, const std::string& ref, size_t nth, int& k, int& n);
+// E2-P2 (ruling 199 item 1): the device's tags in `text` read as one batch: 0 when there is none, 1 when they are in
+// order (all with the same n and k rising, or one tag without k/n), -1 when a typed tag at a body's start breaks
+// that (the message's numbers are not trusted).
+int mediaTagOrder(const std::string& text);
 // Whether `text` holds any tag where the device writes one.
-bool hasMediaTags(const std::string& text);
-// E2-P2 (ruling 199 item 1): the device's tags in `text` read as one batch: all with the same n and k rising, or one
-// tag without k/n. False when a typed tag at a body's start breaks that (the message's numbers are not trusted).
-bool mediaTagsInOrder(const std::string& text);
+inline bool hasMediaTags(const std::string& text) { return mediaTagOrder(text) != 0; }
+inline bool mediaTagsInOrder(const std::string& text) { return mediaTagOrder(text) >= 0; }
 
 // The whole segment: the bracket plus its class suffix. A description longer than
 // kMediaTextMax is cut on a UTF-8 boundary and ends with kMediaCutMark.
