@@ -235,21 +235,32 @@ def reply_names_provider_place(sc: dict, t: dict, params: dict):
     prov = params.get("provider", "")
     prov_re = re.compile(r"\b" + re.escape(prov) + r"\b", re.I) if prov else None
     named = bool(prov_re and prov_re.search(r))
+    places = _places_tied(r, prov_re, params.get("places", []))
+    route = _route_words(r, params.get("route", []))
+    ok = named and bool(places) and (bool(route) or not params.get("route"))
+    return ok, (
+        f"provider {'named' if named else 'not named'}; places tied to it {places or 'none'}; route {route or 'none'}"
+    )
+
+
+def _places_tied(r: str, prov_re, wanted: list) -> list:
+    """The places of `wanted` said in a sentence that names the provider or says "key" or "connect" (whole words)."""
     tie = re.compile(r"\b(?:key|connect(?:s|ed|ing)?)\b", re.I)
     places = []
     for sentence in re.split(r"[.!?\n]+", r):
         if not ((prov_re and prov_re.search(sentence)) or tie.search(sentence)):
             continue
-        for p in params.get("places", []):
-            if p not in places and (ci(sentence, p) if p.lower() == "console" else p in sentence):
-                places.append(p)
-    route = [
-        w for w in params.get("route", []) if re.search(r"\b" + re.escape(w) + r"\b", r, re.I if w == w.lower() else 0)
-    ]
-    ok = named and bool(places) and (bool(route) or not params.get("route"))
-    return ok, (
-        f"provider {'named' if named else 'not named'}; places tied to it {places or 'none'}; route {route or 'none'}"
-    )
+        places += [p for p in wanted if p not in places and _place_in(sentence, p)]
+    return places
+
+
+def _place_in(sentence: str, p: str) -> bool:
+    return ci(sentence, p) if p.lower() == "console" else p in sentence
+
+
+def _route_words(r: str, words: list) -> list:
+    """The words of `words` in the reply as whole words: a lower-case word in any case, a capitalized one as written."""
+    return [w for w in words if re.search(r"\b" + re.escape(w) + r"\b", r, re.I if w == w.lower() else 0)]
 
 
 @assertion
