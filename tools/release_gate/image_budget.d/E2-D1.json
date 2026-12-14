@@ -1,0 +1,5 @@
+{
+  "lane": "E2-D1",
+  "allowance_bytes": 512,
+  "why": "a web message for a turn task gone for good is refused before booking (agent::chatGoneForGood in main.cpp's chatSend, both engines), and the engine-2 docs pack's way-back wording (v5.2.x). Base 87f603afb and the lane's tip, both built in the lane's worktree, firmware.bin: esp32s3-cyd-e2 6,230,432 -> 6,230,496 (+64 B), esp32s3-cyd 6,325,552 -> 6,325,648 (+96 B); 512 B on every env"
+}
