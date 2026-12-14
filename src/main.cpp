@@ -6172,6 +6172,7 @@ static void runCardFormatNow() {
   // Fed: the loop is still on the watchdog here. A turn mid-provider-call can outlive the wait: its card calls then
   // wait on the card lock this format holds to the restart, and the barrier refuses its store writes.
   const bool quiesced = agent::telegram::quiesce(7000);
+  (void)nimbus::sysreap::reapTaskWithin("tg_poll", 500);   // E2-M1: its 24 KB stack back before the format's hold
   nimbus::errlog::setSuspended(true);   // the durable log's file closed: RAM only until the restart
   esp_task_wdt_delete(nullptr);         // off the watchdog for the lock wait and the tries (MICREC pattern)
   const uint32_t t0 = millis();
