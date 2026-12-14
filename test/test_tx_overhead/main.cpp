@@ -75,6 +75,18 @@ void test_checker_allows_framing_and_rejects_an_injected_block() {
   TEST_ASSERT_TRUE_MESSAGE(txb::overheadWithin(in, over, why), why.c_str());
   in.bodyBytes += 1;
   TEST_ASSERT_FALSE(txb::overheadWithin(in, over, why));
+  // E2-P2 (ruling 197 item 4): the line's message and the view's tail earn their own allowances, exactly: the bound
+  // passes, one byte more fails (an allowance one byte less would fail the same request).
+  in = day(1, 0);
+  in.photoMessages = 1;
+  in.viewTails = 1;
+  in.bodyBytes = in.itemBytes + in.systemBytes + in.toolsBytes + 96 + 48 + txb::kOverheadPerPhotoMessage + txb::kOverheadPerViewTail + 512;
+  why.clear();
+  TEST_ASSERT_TRUE_MESSAGE(txb::overheadWithin(in, over, why), why.c_str());
+  in.bodyBytes += 1;
+  TEST_ASSERT_FALSE(txb::overheadWithin(in, over, why));
+  TEST_ASSERT_EQUAL(119, (int)txb::kOverheadPerPhotoMessage);
+  TEST_ASSERT_EQUAL(76, (int)txb::kOverheadPerViewTail);
 }
 
 void test_json_string_bytes_count_escapes() {

@@ -9,6 +9,7 @@
 #include "items.h"
 #include "nimbus/harness/http.h"
 #include "nimbus/harness/plain/wire.h"
+#include "nimbus/orch/media_label.h"   // E2-P2: the tags' reader (lineMessage)
 #include "nimbus/orch/tx/arena.h"
 #include "props.h"
 #include "rows.h"
@@ -132,6 +133,17 @@ inline tx::Status renderItems(const RenderFixture& fx, const Convo& c, uint64_t 
   return tx::Status::success();
 }
 
+// E2-P2: a message that gets the "attached here" line: more than one item (its tags' n, else its image parts).
+inline bool lineMessage(const tx::Item& it) {
+  size_t images = 0;
+  int k = 0, n = 0;
+  for (const tx::Part& p : it.parts) {
+    if (p.kind != tx::PartKind::Image) continue;
+    ++images;
+    if (p.ref.size() == 17 && nimbus::orch::mediaTagFor(it.x, p.ref.substr(1), 0, k, n) && n > 1) return true;
+  }
+  return images > 1;
+}
 // The stored text a request shows (u a c r h; k of the open turn) as JSON string bytes,
 // and the blocks it shows them in, for the overhead property.
 inline void renderedText(const Convo& c, const CoverInput& in, OverheadInput& out) {
@@ -144,8 +156,7 @@ inline void renderedText(const Convo& c, const CoverInput& in, OverheadInput& ou
         out.stampBytes += jsonStringBytes(stampOf(it, in.dayStartMin)) - 2;   // inside the text's own quotes
         out.itemBytes += jsonStringBytes(it.x);
         for (const tx::Part& p : it.parts) out.photoLabels += p.kind == tx::PartKind::Image;
-        out.photoMessages += std::any_of(it.parts.begin(), it.parts.end(),
-                                         [](const tx::Part& p) { return p.kind == tx::PartKind::Image; });
+        out.photoMessages += lineMessage(it);
         break;
       case tx::ItemKind::Assistant:
       case tx::ItemKind::DeviceNote:
@@ -163,6 +174,7 @@ inline void renderedText(const Convo& c, const CoverInput& in, OverheadInput& ou
         break;
       case tx::ItemKind::Result:
         ++out.results;
+        out.viewTails += it.turn == in.openTurn && it.n == "view";
         out.itemBytes += jsonStringBytes(it.id) +
                          jsonStringBytes(expectedShow(it, in, sup) == Shown::Stub ? it.st : detail::resultWhole(it, in));
         break;

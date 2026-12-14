@@ -456,14 +456,19 @@ inline std::string stampOf(const tx::Item& u, uint16_t dayStartMin) {
 // names and arguments, the result text shown, open-turn meta), so a line format's own keys
 // never hide anything. Wire framing of a tool call, a result and an extra text block has its
 // own fixed allowance, and the envelope (model, max_tokens, thinking, tool_choice, cache
-// marks, the system and tools arrays) is 512 B once. Lane E2-P1 (PC-0590): an owner message with photos carries one
-// more device line after them, "[photos of this message attached here: <places> of <n>]" with "; you saw all <n> in
-// requests you answered" when it is true. Ruling 195: 128 B a message: at most 88 B of words (the 40 B head, " of 10"
-// 6 B, the 41 B ending, "]") and its own text block's framing ({"type":"text","text":""} and its comma, 27 B), with
-// 13 B to spare; and 4 B a photo for its place ("10, ").
+// marks, the system and tools arrays) is 512 B once. Lane E2-P1 (PC-0590), corrected by E2-P2 (ruling 197 item 4):
+// an owner message of more than one item carries one more device line after its photos, "[photos of this message
+// attached here: <places> of <n>]" with "; you saw all <n> in requests you answered" when it is true:
+// kOverheadPerPhotoMessage, only for such a message: 87 B of words at most (the 39 B head, " of 10" 6 B, the 41 B
+// ending, "]") and its own text block's framing (26 B on Messages and Chat, 32 B on Responses, the most) = 119 B.
+// The open turn's last view of such a message's photo ends with "; photos of its message in this request: <places>
+// at the message, <places> by view; <k> of <n>" inside the result text: kOverheadPerViewTail a view result of the
+// open turn, 76 B of words (41 + 15 + 2 + 8 + 2 + "10" + " of 10"). Each photo's place is written at most twice (the
+// line, the tail), 4 B each ("10, "): 8 B over the photo label's 104 B.
 inline constexpr size_t kOverheadPerOwnerMessage = 74;   // beside the stamp's own bytes (stampBytes)
-inline constexpr size_t kOverheadPerPhotoLabel = 108;
-inline constexpr size_t kOverheadPerPhotoMessage = 128;
+inline constexpr size_t kOverheadPerPhotoLabel = 112;
+inline constexpr size_t kOverheadPerPhotoMessage = 119;
+inline constexpr size_t kOverheadPerViewTail = 76;
 inline constexpr size_t kOverheadPerCall = 96;
 inline constexpr size_t kOverheadPerResult = 80;
 inline constexpr size_t kOverheadPerTextBlock = 48;   // an assistant text, a device note, open-turn meta
@@ -477,7 +482,8 @@ struct OverheadInput {
   size_t ownerMessages = 0;
   size_t stampBytes = 0;    // the owner messages' stamps, each exactly as stampOf makes it
   size_t photoLabels = 0;
-  size_t photoMessages = 0;   // E2-P1: owner messages with at least one photo
+  size_t photoMessages = 0;   // E2-P2: owner messages of more than one item with a photo (the line's messages)
+  size_t viewTails = 0;       // E2-P2: the open turn's view results (each may end with the tail)
   size_t calls = 0;
   size_t results = 0;
   size_t textBlocks = 0;
@@ -485,7 +491,7 @@ struct OverheadInput {
 
 inline long overheadBound(const OverheadInput& in) {
   return (long)(kOverheadPerOwnerMessage * in.ownerMessages + in.stampBytes + kOverheadPerPhotoLabel * in.photoLabels +
-                kOverheadPerPhotoMessage * in.photoMessages +
+                kOverheadPerPhotoMessage * in.photoMessages + kOverheadPerViewTail * in.viewTails +
                 kOverheadPerCall * in.calls + kOverheadPerResult * in.results + kOverheadPerTextBlock * in.textBlocks +
                 kOverheadEnvelope);
 }

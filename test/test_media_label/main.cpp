@@ -240,6 +240,42 @@ static void test_refused_media_reply_says_what_to_do() {
   }
 }
 
+// E2-P2 (ruling 197 item 1): every shape mediaTag writes reads back the same (kind, k/n, ref, sent time); a bracket
+// that is not one is not a tag; numbers are bounded; only a tag at the start of a line counts; the nth copy of a ref.
+static void test_the_tag_reader_reads_back_every_shape_the_writer_writes() {
+  using namespace nimbus::orch;
+  for (MediaKind kind : {MediaKind::Image, MediaKind::File})
+    for (int kn : {0, 1})
+      for (bool ref : {false, true})
+        for (bool sent : {false, true}) {
+          MediaLabel l;
+          l.kind = kind;
+          if (kn) l.k = 3, l.n = 10;
+          if (ref) l.ref = "0123456789abcdef";
+          if (sent) l.sentAt = "21 Oct 09:58";
+          const std::string tag = mediaTag(l);
+          MediaLabel back;
+          TEST_ASSERT_TRUE_MESSAGE(readMediaTag(tag + " (attached: x)", 0, back), tag.c_str());
+          TEST_ASSERT_TRUE_MESSAGE(back.kind == kind && back.k == l.k && back.n == l.n && back.ref == l.ref &&
+                                       back.sentAt == l.sentAt,
+                                   tag.c_str());
+        }
+  MediaLabel back;
+  for (const char* bad : {"[image 0/3 ref=0123456789abcdef]", "[image 4/3]", "[image 3/65]", "[image 3/x]", "[images 1/2]",
+                          "[image ref=0123456789ABCDEF]", "[image ref=0123]", "[image 1/2 ref=0123456789abcdef", "[image, sent ]"})
+    TEST_ASSERT_FALSE_MESSAGE(readMediaTag(bad, 0, back), bad);
+  int k = 0, n = 0;
+  const std::string text = "Message 1 of 2 from Sam:\n[image 1/2 ref=0123456789abcdef] (attached: x)\n\nThey wrote: see "
+                           "[image 2/2 ref=fedcba9876543210]\nMessage 2 of 2 from Sam:\n[image 2/2 ref=0123456789abcdef]";
+  TEST_ASSERT_TRUE(hasMediaTags(text));
+  TEST_ASSERT_TRUE(mediaTagFor(text, "0123456789abcdef", 0, k, n) && k == 1 && n == 2);
+  TEST_ASSERT_TRUE(mediaTagFor(text, "0123456789abcdef", 1, k, n) && k == 2 && n == 2);   // the same photo twice
+  TEST_ASSERT_FALSE(mediaTagFor(text, "0123456789abcdef", 2, k, n));
+  TEST_ASSERT_FALSE(mediaTagFor(text, "fedcba9876543210", 0, k, n));   // typed inside a line: not the device's
+  TEST_ASSERT_TRUE(mediaTagFor("[image ref=0123456789abcdef] a photo", "0123456789abcdef", 0, k, n) && k == 0 && n == 0);
+  TEST_ASSERT_FALSE(hasMediaTags("ten jars"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_format_table);
@@ -247,6 +283,7 @@ int main(int, char**) {
   RUN_TEST(test_ref_is_the_blob_hash);
   RUN_TEST(test_description_cut_on_a_character_boundary);
   RUN_TEST(test_label_head_reader);
+  RUN_TEST(test_the_tag_reader_reads_back_every_shape_the_writer_writes);
   RUN_TEST(test_late_item_rule);
   RUN_TEST(test_every_label_path_uses_the_formatter);
   RUN_TEST(test_description_memo);

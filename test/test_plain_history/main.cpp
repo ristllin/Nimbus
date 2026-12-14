@@ -2917,7 +2917,10 @@ std::string viewResultOf(const std::string& body, const std::string& ref) {
 // Ruling 195 items 1 and 3: twelve photos on a direct head that keeps ten in view; turn 2 views 11, then 12, in two
 // rounds. Round 1's request: the tail on 11's result ("11 of 12"); round 2's: 11's result back to its own words (the
 // moving prefix misses once: the cost ruling 195 accepts), the tail on 12's ("12 of 12"). Turn 3: ten at the
-// message "of 12; you saw all 12 in requests you answered]" (no single request held all twelve; nothing says one did).
+// message "of 12; you saw all 12 in requests you answered]". E2-P2 (ruling 197 item 4): round 2's request DID hold
+// all twelve (ten at the message, two by view); the state where no single request did is
+// test_e2p2_no_single_request_held_all_twelve. Both turn-2 requests' lines asserted whole (no clause: turn 1's record
+// holds ten of the twelve).
 static void test_e2p1_r195_twelve_photos_over_two_view_rounds() {
   const plain::ViewCapacity keep = g_viewCap;
   const bool keepInline = g_inlineDirect;
@@ -2937,6 +2940,8 @@ static void test_e2p1_r195_twelve_photos_over_two_view_rounds() {
   const std::string& round1 = reqs[reqs.size() - 2].body;
   const std::string& round2 = reqs.back().body;
   const std::string ten = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10";
+  TEST_ASSERT_EQUAL_STRING(("[photos of this message attached here: " + ten + " of 12]").c_str(), photosOfMessage(round1).c_str());
+  TEST_ASSERT_EQUAL_STRING(("[photos of this message attached here: " + ten + " of 12]").c_str(), photosOfMessage(round2).c_str());
   TEST_ASSERT_EQUAL_STRING(("photo " + albumRef(10) + " " + photoWhen(round1, albumRef(10)) + ": shown here; photos of its message in this "
                             "request: " + ten + " at the message, 11 by view; 11 of 12").c_str(),
                            viewResultOf(round1, albumRef(10)).c_str());
@@ -2978,6 +2983,179 @@ static void test_e2p1_r195_a_view_of_another_messages_photo_names_its_message() 
   TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 1, 2, 3, 4 of 4]", photosOfMessage(r).c_str());
   TEST_ASSERT_TRUE(r.find("[photos of this message attached here: ") == r.rfind("[photos of this message attached here: "));
   g_inlineDirect = keepInline;
+}
+// ---- E2-P2 (ruling 197): the tags' numbering, the same photo twice, more than one item ---------------------------
+// A message as the device writes a batch of n media: "Message k of n from Sam:" then the item's tag (kinds[k-1]:
+// 'i' an image with ref albumRef(refs[k-1]), 'f' a file, 'x' an image the device could not keep), and image parts
+// for refs[] where kinds is 'i'. The photos are stored (nPhotos(12) first).
+plain::ChatMessage taggedMessage(const std::string& kinds, const std::vector<int>& refs) {
+  plain::ChatMessage base = nPhotos(12);
+  plain::ChatMessage m;
+  const size_t n = kinds.size();
+  for (size_t k = 1; k <= n; ++k) {
+    const char c = kinds[k - 1];
+    m.text += "Message " + std::to_string(k) + " of " + std::to_string(n) + " from Sam:\n[" + (c == 'f' ? "file " : "image ") +
+              std::to_string(k) + "/" + std::to_string(n) + (c == 'i' ? " ref=" + albumRef(refs[k - 1]).substr(1) : "") + "]" +
+              (c == 'i' ? " (attached: the photo itself is in this message)" : c == 'f' ? " notes.pdf" : " (not read: too large)") +
+              "\n\n";
+    if (c == 'i') m.parts.push_back(base.parts[(size_t)refs[k - 1]]);
+  }
+  return m;
+}
+struct Hosted {
+  plain::ViewCapacity keep = g_viewCap;
+  bool keepInline = g_inlineDirect;
+  Hosted() {
+    g_viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
+    g_inlineDirect = true;
+  }
+  ~Hosted() {
+    g_viewCap = keep;
+    g_inlineDirect = keepInline;
+  }
+};
+// Item 1: ten items, the last two not image parts (over the turn's budget): the line counts the tags' ten, never
+// "you saw all" (two items never were photos), even in the next turn after a whole record of the eight; a file
+// first: the photos are 2, 3 and 4 of 4; a tagged message where a photo has no tag (the hosted daemon writes only
+// the first tag today): no line, and its photos' own lines keep the parts' numbering.
+static void test_e2p2_the_line_numbers_as_the_tags_do() {
+  Hosted h;
+  {
+    Device dev(true);
+    bindAlbum(dev, true);
+    plain::ChatMessage m = taggedMessage("iiiiiiiixx", {0, 1, 2, 3, 4, 5, 6, 7, 0, 0});
+    dev.model.push(sp::say("Eight."));
+    plain::TurnOutcome o;
+    TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+    TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 1, 2, 3, 4, 5, 6, 7, 8 of 10]",
+                             photosOfMessage(dev.model.requests().back().body).c_str());
+    dev.model.push(sp::say("Yes."));
+    TEST_ASSERT_TRUE(dev.say("and now?").ok());
+    TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 1, 2, 3, 4, 5, 6, 7, 8 of 10]",
+                             photosOfMessage(dev.model.requests().back().body).c_str());
+  }
+  {
+    Device dev(true);
+    bindAlbum(dev, true);
+    plain::ChatMessage m = taggedMessage("fiii", {0, 0, 1, 2});
+    dev.model.push(sp::say("Three."));
+    plain::TurnOutcome o;
+    TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+    TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 2, 3, 4 of 4]",
+                             photosOfMessage(dev.model.requests().back().body).c_str());
+  }
+  {
+    const size_t keepBytes = g_albumBytes;
+    g_viewCap = plain::ViewCapacity{1, 600000, 4, 600000};   // one in view: the others read their own lines
+    Device dev(true);
+    bindAlbum(dev, true);
+    plain::ChatMessage m = taggedMessage("iii", {0, 1, 2});
+    m.text = m.text.substr(0, m.text.find("Message 2 of 3"));   // only the first tag, as the hosted daemon writes it
+    dev.model.push(sp::say("Three."));
+    plain::TurnOutcome o;
+    TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+    dev.model.push(sp::say("Yes."));
+    TEST_ASSERT_TRUE(dev.say("and now?").ok());
+    const std::string& r = dev.model.requests().back().body;
+    TEST_ASSERT_EQUAL_STRING("", photosOfMessage(r).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(photoLineOf(r, albumRef(1)), " 2 of 3 "), photoLineOf(r, albumRef(1)).c_str());
+    g_albumBytes = keepBytes;
+  }
+}
+// Item 2: the same photo in two messages (both ride: each message's line names its own places; a view of it gets no
+// tail); the same photo twice in one album (two places).
+static void test_e2p2_the_same_photo_twice() {
+  Hosted h;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::ChatMessage a = taggedMessage("ii", {0, 1});
+  dev.model.push(sp::say("Two."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(a, o).ok());
+  plain::ChatMessage b = taggedMessage("iii", {2, 1, 2});   // photo 1 again, and photo 2 twice
+  dev.model.push(sp::calls({viewCall(1, "v1")}));
+  dev.model.push(sp::say("Three."));
+  TEST_ASSERT_TRUE(dev.binding->turn(b, o).ok());
+  const std::string& r = dev.model.requests().back().body;
+  const size_t first = r.find("[photos of this message attached here: ");
+  const size_t second = r.find("[photos of this message attached here: ", first + 1);
+  TEST_ASSERT_TRUE_MESSAGE(first != std::string::npos && second != std::string::npos, r.c_str());
+  TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 1, 2 of 2]", r.substr(first, r.find(']', first) + 1 - first).c_str());
+  TEST_ASSERT_EQUAL_STRING("[photos of this message attached here: 1, 2, 3 of 3]", r.substr(second, r.find(']', second) + 1 - second).c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(r, "; photos of its message in this request: "), r.c_str());
+  // A view that attaches the shared photo (one place in view): no tail, since no one message can be named.
+  g_viewCap = plain::ViewCapacity{1, 600000, 4, 600000};
+  Device dev2(true);
+  bindAlbum(dev2, true);
+  dev2.model.push(sp::say("Two."));
+  TEST_ASSERT_TRUE(dev2.binding->turn(taggedMessage("ii", {0, 1}), o).ok());
+  dev2.model.push(sp::say("Three."));
+  TEST_ASSERT_TRUE(dev2.binding->turn(taggedMessage("iii", {2, 1, 2}), o).ok());
+  dev2.model.push(sp::calls({viewCall(1, "v1")}));
+  dev2.model.push(sp::say("Seen."));
+  TEST_ASSERT_TRUE(dev2.say("show the shared one").ok());
+  const std::string& r2 = dev2.model.requests().back().body;
+  const std::string v = viewResultOf(r2, albumRef(1));
+  TEST_ASSERT_TRUE_MESSAGE(v.size() > 12 && v.compare(v.size() - 12, 12, ": shown here") == 0, v.c_str());
+}
+// Item 4: twelve photos on the device's four places (four in view, four by view, 150 KB each); turn 2 views 5 to 8,
+// then 9 to 12 in place of them. Turn 2's requests never held all twelve ("12 of 12" in no body); turn 3 says "you saw
+// all 12 in requests you answered]" (every one went out in an answered request of a closed, whole turn).
+static void test_e2p2_no_single_request_held_all_twelve() {
+  const bool keepInline = g_inlineDirect;
+  const size_t keepBytes = g_albumBytes;
+  g_inlineDirect = true;
+  g_albumBytes = 150000;
+  Device dev(true);
+  bindAlbum(dev, true);
+  plain::ChatMessage m = nPhotos(12);
+  dev.model.push(sp::say("Twelve."));
+  plain::TurnOutcome o;
+  TEST_ASSERT_TRUE(dev.binding->turn(m, o).ok());
+  dev.model.push(sp::calls({viewCall(4, "v4"), viewCall(5, "v5"), viewCall(6, "v6"), viewCall(7, "v7")}));
+  dev.model.push(sp::calls({viewCall(8, "v8"), viewCall(9, "v9"), viewCall(10, "v10"), viewCall(11, "v11")}));
+  dev.model.push(sp::say("All read."));
+  TEST_ASSERT_TRUE(dev.say("read them all").ok());
+  dev.model.push(sp::say("1,440."));
+  TEST_ASSERT_TRUE(dev.say("how many minutes in a day?").ok());
+  std::string counts;
+  for (const auto& rq : dev.model.requests()) {
+    size_t pixels = 0;
+    for (int i = 0; i < 12; ++i) pixels += rq.body.find(albumPixels(i)) != std::string::npos;
+    counts += std::to_string(pixels) + " [" + photosOfMessage(rq.body) + "] {" + photosInRequest(rq.body) + "}\n";
+  }
+  TEST_MESSAGE(counts.c_str());
+  for (const auto& rq : dev.model.requests()) {
+    size_t pixels = 0;
+    for (int i = 0; i < 12; ++i) pixels += rq.body.find(albumPixels(i)) != std::string::npos;
+    TEST_ASSERT_TRUE_MESSAGE(pixels < 12, counts.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(photosInRequest(rq.body), "; 12 of 12"), counts.c_str());
+  }
+  const std::string l3 = photosOfMessage(dev.model.requests().back().body);
+  TEST_ASSERT_TRUE_MESSAGE(has(l3, " of 12; you saw all 12 in requests you answered]"), l3.c_str());
+  g_inlineDirect = keepInline;
+  g_albumBytes = keepBytes;
+}
+// Item 4: a closed turn whose record is inferred (seeded, no "sent" record): no "you saw all", whether every photo is
+// in view (hosted) or four are (the device).
+static void test_e2p2_an_inferred_record_never_says_you_saw_all() {
+  for (bool hosted : {true, false}) {
+    const plain::ViewCapacity keep = g_viewCap;
+    const bool keepInline = g_inlineDirect;
+    if (hosted) g_viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
+    g_inlineDirect = true;
+    Device dev(true);
+    seedAlbum(dev);
+    bindAlbum(dev, true);
+    dev.model.push(sp::say("Noted."));
+    TEST_ASSERT_TRUE(dev.say("and the jars?").ok());
+    const std::string line = photosOfMessage(dev.model.requests().back().body);
+    TEST_ASSERT_EQUAL_STRING(hosted ? "[photos of this message attached here: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 of 10]"
+                                    : "[photos of this message attached here: 1, 2, 3, 4 of 10]",
+                             line.c_str());
+    g_viewCap = keep;
+    g_inlineDirect = keepInline;
+  }
 }
 static void test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it() {
   runInFront(true);
@@ -3529,6 +3707,10 @@ int main(int, char**) {
   RUN_TEST(test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request);
   RUN_TEST(test_e2p1_the_arrival_request_names_the_photos_in_front_of_the_head);
   RUN_TEST(test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it);
+  RUN_TEST(test_e2p2_the_line_numbers_as_the_tags_do);
+  RUN_TEST(test_e2p2_the_same_photo_twice);
+  RUN_TEST(test_e2p2_no_single_request_held_all_twelve);
+  RUN_TEST(test_e2p2_an_inferred_record_never_says_you_saw_all);
   RUN_TEST(test_e2p1_r195_twelve_photos_over_two_view_rounds);
   RUN_TEST(test_e2p1_r195_a_view_of_another_messages_photo_names_its_message);
   RUN_TEST(test_e2z68_every_photo_sent_reads_as_seen_by_the_head_after_a_wide_turn);

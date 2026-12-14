@@ -2369,6 +2369,38 @@ void test_the_measured_framing_per_block_is_inside_the_battery_allowances() {
                            line);
   TEST_ASSERT_TRUE_MESSAGE(pairLine, "the two-photo line at the message, whole");
   TEST_ASSERT_TRUE_MESSAGE(pairWithin, pairWhy.c_str());
+  // E2-P2 (ruling 197 item 4): the tail, measured: three photos, one in view, the open turn views the third; the
+  // request carries "; photos of its message in this request: 1 at the message, 3 by view; 2 of 3" and stays inside
+  // the battery's bound with the tail's own allowance.
+  txb::Convo tail3;
+  tail3.openTurn();
+  tail3.items.back().photos = {"pab12cd34", "pab12cd35", "pab12cd36"};
+  tail3.owner("three labels", {"pab12cd34", "pab12cd35", "pab12cd36"});
+  tail3.say("seen");
+  tail3.close();
+  tail3.items.back().end.events = {"sent", "sent:pab12cd34", "sent:pab12cd35", "sent:pab12cd36"};
+  tail3.openTurn();
+  tail3.items.back().photos = {"pab12cd34"};
+  tail3.owner("the third again");
+  const std::string vid = tail3.call("view", R"({"id":"pab12cd36"})");
+  tail3.receipt(vid, "view", "photo pab12cd36 Tue 17 Nov 2026 13:02: shown here");
+  Opts tailOpts;
+  tailOpts.viewCap = plain::ViewCapacity{1, 600000, 4, 600000};
+  for (const char* ref : {"pab12cd35", "pab12cd36"})
+    if (!rig.photos.count(ref)) rig.addPhoto(ref);
+  TXB_OK(rig.render(tail3, out, tailOpts));
+  const bool tailSeen = out.body.find("; photos of its message in this request: 1 at the message, 3 by view; 2 of 3") != std::string::npos;
+  txb::OverheadInput tailIn;
+  txb::renderedText(tail3, coverOf(tail3, 0, 0), tailIn);
+  tailIn.bodyBytes = out.body.size();
+  tailIn.systemBytes = txb::systemJsonBytes(out.view);
+  tailIn.toolsBytes = txb::toolsJsonBytes(out.view);
+  long tailOver = 0;
+  std::string tailWhy;
+  const bool tailWithin = txb::overheadWithin(tailIn, tailOver, tailWhy);
+  TEST_ASSERT_TRUE_MESSAGE(tailSeen, out.body.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(tailIn.viewTails == 1, "the view result counted for its tail");
+  TEST_ASSERT_TRUE_MESSAGE(tailWithin, tailWhy.c_str());
   // Over random transcripts the bound of test_tx_overhead holds.
   for (unsigned seed = 1; seed <= 200; ++seed) {
     Rig r;
