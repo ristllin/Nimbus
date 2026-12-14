@@ -20,7 +20,7 @@
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #define NIMBUS_FW_VERSION NIMBUS_FW_VERSION_ENGINE2
 #else
-#define NIMBUS_FW_VERSION "v5.2.0"
+#define NIMBUS_FW_VERSION "v5.2.1"
 #endif
 
 #ifndef NIMBUS_FW_BUILD

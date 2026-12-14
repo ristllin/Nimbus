@@ -135,10 +135,6 @@ GuardStatus guardStatus();
 // channels and the test seams). Returns FALSE when the inbound queue is full -
 // the caller must tell the sender rather than let the message vanish.
 bool injectMessage(const String& chatId, const String& text);
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// Lane E2-FIX5: the turn task's inbound queue exists (false in the first seconds after a start).
-bool inboxOpen();
-#endif
 bool enabled();
 
 // ---- lane PROG: the running turn's round-boundary signals -------------------
@@ -249,6 +245,9 @@ Health health();
 // True while the poll task exists. Unlike enabled(), a bot token is not required:
 // the task is also the local turn processor (web / voice / serial injects).
 bool taskAlive();
+// True once begin()'s attempt to create the poll task has returned this boot, on either outcome (ruling 202): with
+// taskAlive() false it means the task failed to start or was ended (quiesce), not that it is still to come.
+bool startConcluded();
 
 // Work another module stages for this task to run BETWEEN its own work: an OTA
 // check or install whose own task did not fit (src/sys/ota_update, wired by main.cpp

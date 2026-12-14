@@ -3454,14 +3454,9 @@ void beginWeb(const WebConfig& wc) {
     }
     if (!s_wc.chatSend) { r->send(501, "application/json", "{\"error\":\"unsupported\"}"); return; }
     const String turn = s_wc.chatSend(text);
-    if (!turn.length()) {
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // E2-FIX5: before the turn task's queue opens, nothing is busy
+    if (!turn.length()) {   // ruling 202: why, from the device's own state (busy, starting up, not running)
       r->send(503, "application/json",
-              agent::chatRefusalJson(agent::telegram::inboxOpen() ? agent::ChatRefusal::Busy : agent::ChatRefusal::Starting));
-#else
-      r->send(503, "application/json",
-              "{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}");
-#endif
+              String(agent::chatRefusedJson(s_wc.chatRefusal ? s_wc.chatRefusal() : agent::ChatRefusal::Busy).c_str()));
       return;
     }
     // CUM-482: the client polls GET /api/chat?turn=<turn> for THIS message's reply.

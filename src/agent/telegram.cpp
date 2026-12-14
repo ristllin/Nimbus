@@ -262,6 +262,7 @@ struct TurnSendWindow {
   TurnSendWindow& operator=(const TurnSendWindow&) = delete;
 };
 QueueHandle_t   g_inboundQ = nullptr;
+volatile bool   g_startConcluded = false;   // begin()'s task creation has returned this boot (startConcluded())
 
 // Worst (smallest) free stack the tg_poll task has ever had, in bytes. Updated
 // each poll cycle after a turn runs; surfaced in /api/state (mem.pollStackMin) so
@@ -3178,9 +3179,11 @@ void begin(const String& token, const String& allowlist, MessageCallback cb) {
                                           nullptr, 3, &g_task, 0);
   if (ok != pdPASS) {
     g_task = nullptr;
+    g_startConcluded = true;   // concluded with no task: it will not come this boot (ruling 202)
     alogf("telegram: FAILED to create poll task (heap=%u)", ESP.getFreeHeap());
     return;
   }
+  g_startConcluded = true;   // concluded with the task (g_task set above); set once, never cleared this boot
   nimbus::pollwatch::arm(g_task);   // lane TGSTALL: the loop task watches it from now on
   alogf("telegram: turn task up (%s)",
         token.length() ? "Telegram long-poll ON" : "local turns only, no token");
@@ -3325,10 +3328,6 @@ String injectRawPage(const String& body) {
          (settleMarked(body.c_str(), body.length()) ? " settle=1" : "");
 }
 #endif  // NIMBUS_TEST
-
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-bool inboxOpen() { return g_inboundQ != nullptr; }
-#endif
 
 bool injectMessage(const String& chatId, const String& text) {
   if (!g_inboundQ) return false;
@@ -3571,6 +3570,7 @@ bool quiesce(uint32_t timeoutMs) {
 }
 
 bool taskAlive() { return g_task != nullptr; }
+bool startConcluded() { return g_startConcluded; }
 
 Health health() {
   Health h;

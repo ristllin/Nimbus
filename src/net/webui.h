@@ -165,6 +165,8 @@ struct WebConfig {
   // chat's light history watcher polls. chatPoll() is the LEGACY single slot for
   // clients that send no turn id: returns + clears the last web reply.
   std::function<String(const String&)>                          chatSend;
+  // Why chatSend could not queue a message (ruling 202): busy, starting up, or not running. Null: busy.
+  std::function<agent::ChatRefusal()>                           chatRefusal;
   std::function<agent::WebChatBook::View(const std::string& turn)> chatTurn;
   std::function<void(uint32_t& asyncSeq, int& busy)>            chatActivity;
   std::function<String()>                                       chatPoll;

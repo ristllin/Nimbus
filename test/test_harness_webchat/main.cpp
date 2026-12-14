@@ -2,6 +2,8 @@
 
 #include <ArduinoJson.h>
 
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 #include <vector>
@@ -527,22 +529,61 @@ static void test_idle_poll_still_consumes_for_a_drain() {
 
 // ---- the route bodies -------------------------------------------------------
 
-// Lane E2-FIX5 (bench): a message sent before the turn task's queue is open (the first seconds after
-// a start) is told the device is starting up, never that it is finishing a reply; busy keeps its line.
-static void test_a_refusal_at_start_says_starting_and_busy_keeps_its_line() {
-  JsonDocument d = parse(agent::chatRefusalJson(agent::ChatRefusal::Starting));
-  const std::string starting = d["error"].as<std::string>();
-  TEST_ASSERT_TRUE(starting.find("finishing a reply") == std::string::npos);
-  TEST_ASSERT_TRUE(starting.find("starting up") != std::string::npos);
-  d = parse(agent::chatRefusalJson(agent::ChatRefusal::Busy));
-  TEST_ASSERT_EQUAL_STRING("busy - the device is finishing a reply; send that again in a moment",
-                           d["error"].as<std::string>().c_str());
-}
-
 static void test_post_body_returns_the_turn_id() {
   JsonDocument d = parse(agent::chatPostJson("w0000002a"));
   TEST_ASSERT_TRUE(d["ok"].as<bool>());
   TEST_ASSERT_EQUAL_STRING("w0000002a", d["turn"].as<std::string>().c_str());
+}
+
+// Ruling 202 (v5.2.1): a refused message says why. The turn task up: a reply is being finished (the old line, byte
+// for byte). Not up yet in a boot that has not begun it nor been declared degraded: starting up. Otherwise (a
+// degraded boot, a task that failed to start or was ended) sending again never helps: not running, restart.
+static void test_a_refused_post_says_why_in_each_of_the_three_states() {
+  using R = agent::ChatRefusal;
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}",
+                           agent::chatRefusedJson(R::Busy).c_str());
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"error\":\"starting up - the device is not ready for messages yet; send that again in a moment\"}",
+      agent::chatRefusedJson(R::Starting).c_str());
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"error\":\"not running - the assistant is not running; restart the device, then send that again\"}",
+      agent::chatRefusedJson(R::NotRunning).c_str());
+  for (R r : {R::Busy, R::Starting, R::NotRunning}) {   // the same {"error": "..."} shape the page reads
+    JsonDocument d = parse(agent::chatRefusedJson(r));
+    TEST_ASSERT_TRUE(d["error"].is<const char*>());
+  }
+  // The cases (task up, its start concluded this boot, boot degraded):
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, false, false) == R::Starting);     // before begin()
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, false, false) == R::Starting);     // begin() entered, not concluded
+  TEST_ASSERT_TRUE(agent::chatRefusalState(true, true, false) == R::Busy);           // the task is up
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, false, true) == R::NotRunning);    // a degraded boot
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, true, false) == R::NotRunning);    // concluded, the task ended
+  TEST_ASSERT_TRUE(agent::chatRefusalState(false, true, false) == R::NotRunning);    // concluded, never created
+  // The route asks the device's state through its hook, and holds no literal of its own; main.cpp feeds the hook
+  // the three facts it already keeps.
+  std::ifstream f("src/net/webui.cpp");
+  const std::string web((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  TEST_ASSERT_TRUE(web.find("agent::chatRefusedJson(s_wc.chatRefusal ? s_wc.chatRefusal()") != std::string::npos);
+  TEST_ASSERT_TRUE(web.find("finishing a reply; send that again") == std::string::npos);
+  // Lane E2-MB1 (the v5.2.1 merge): both engines take a web message onto tg_poll's inbound queue (telegram::begin()
+  // makes both, in the shared orchestratorBegin()), so the refusal is one path for both builds: no engine branch
+  // between the send and its refusal (lane E2-FIX5's engine-2 form, from the queue alone, gave way to these three).
+  const size_t send = web.find("const String turn = s_wc.chatSend(text);");
+  const size_t refusedAt = web.find("agent::chatRefusedJson(", send);
+  TEST_ASSERT_TRUE(send != std::string::npos && refusedAt != std::string::npos);
+  TEST_ASSERT_TRUE(web.substr(send, refusedAt - send).find("#if") == std::string::npos);
+  std::ifstream m("src/main.cpp");
+  const std::string mainSrc((std::istreambuf_iterator<char>(m)), std::istreambuf_iterator<char>());
+  TEST_ASSERT_TRUE(mainSrc.find("agent::chatRefusalState(agent::telegram::taskAlive(), "
+                                "agent::telegram::startConcluded(),") != std::string::npos);
+  // The flag means "the start has concluded": set after the task creation returned, on both outcomes, never at
+  // begin()'s entry (a normal boot would read "not running" in between).
+  std::ifstream t("src/agent/telegram.cpp");
+  const std::string tg((std::istreambuf_iterator<char>(t)), std::istreambuf_iterator<char>());
+  const size_t create = tg.find("xTaskCreatePinnedToCore(pollTask");
+  const size_t first = tg.find("g_startConcluded = true;");
+  TEST_ASSERT_TRUE(create != std::string::npos && first != std::string::npos && first > create);
+  TEST_ASSERT_TRUE(tg.find("g_startConcluded = true;", first + 1) != std::string::npos);   // the other outcome
 }
 
 // Class guard over every turn state: exactly one of pending / done / gone, and a
@@ -612,6 +653,7 @@ static void test_legacy_watch_and_turn_paths() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_delivery_between_two_turns_is_not_the_second_turns_reply);
+  RUN_TEST(test_a_refused_post_says_why_in_each_of_the_three_states);
   RUN_TEST(test_failover_notice_rides_its_own_turn);
   RUN_TEST(test_spawn_acks_after_the_turn_are_async);
   RUN_TEST(test_spawn_only_turn_is_done_with_no_reply);
@@ -630,7 +672,6 @@ int main(int, char**) {
   RUN_TEST(test_cancel_forgets_a_booking);
   RUN_TEST(test_turn_ids_unique_and_seeded);
   RUN_TEST(test_post_body_returns_the_turn_id);
-  RUN_TEST(test_a_refusal_at_start_says_starting_and_busy_keeps_its_line);
   RUN_TEST(test_turn_body_flags_are_exclusive_for_every_state);
   RUN_TEST(test_legacy_watch_and_turn_paths);
   RUN_TEST(test_routine_reply_is_async_captured_and_never_a_turns_reply);
