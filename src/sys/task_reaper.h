@@ -1,4 +1,6 @@
 #pragma once
+#include <cstddef>
+#include <cstdint>
 
 // task_reaper (device glue) - a worker task ends here instead of deleting itself, and the main loop
 // deletes it (lane E2-M1; the rule and the crash it ends: lib/core nimbus/task_reap.h).
@@ -8,6 +10,9 @@
 //                   task that is not running cleans it up at once, on the caller's stack).
 //
 // No new task. The book's spinlock holds only the book (no log, no allocation inside it).
+// Where the loop holds a long pass without reaping, a worker that ends meanwhile keeps its stack until the pass
+// returns: a hold-to-talk recording (up to 60 s), the touch calibration (up to four 30 s waits), a card format, the
+// factory reset's own steps. The loop reaps before the speech request, after the reset's join and at the end of setup.
 namespace nimbus::sysreap {
 
 [[noreturn]] void endThisTask();

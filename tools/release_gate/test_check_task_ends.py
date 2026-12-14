@@ -94,3 +94,33 @@ def test_the_ota_spawners_indirection_is_named_not_skipped():
     code = 'static bool spawn(Ctx* c) { return xTaskCreate(c->fn, c->name, 4096, nullptr, 1, nullptr); }'
     assert bad(code, "src/sys/ota_update.cpp") == []
     assert bad(code, "src/agent/other.cpp")  # the same indirection anywhere else fails
+
+
+# Final round (Ruling 221 D): the text check has no false positives on legitimate code.
+@pytest.mark.parametrize(
+    "body",
+    [
+        "const auto held = []() -> bool { return read(); }; while (held()) wait(); nimbus::sysreap::endThisTask();",
+        "struct Guard { int f() { return 1; } } g; run(g.f()); nimbus::sysreap::endThisTask();",
+        "for (;;) { switch (next()) { case 1: a(); break; default: break; } }",
+        "while (true) { for (int i = 0; i < 3; ++i) { if (x(i)) break; } step(); }",
+        "do { step(); } while (1);",
+        "while (1) { while (busy()) { if (late()) break; } step(); }",
+    ],
+)
+def test_legitimate_task_functions_pass(body):
+    code = f'static void w(void*) {{ {body} }}\nvoid go() {{ xTaskCreate(w, "w", 4096, nullptr, 1, nullptr); }}'
+    assert bad(code) == []
+
+
+@pytest.mark.parametrize(
+    "head", ["static void IRAM_ATTR w(void*)", "static void w(void* p) noexcept", "[[noreturn]] static void w(void*)"]
+)
+def test_an_attribute_or_noexcept_around_the_name_is_read(head):
+    code = f'{head} {{ run(); nimbus::sysreap::endThisTask(); }}\nvoid go() {{ xTaskCreate(w, "w", 4096, nullptr, 1, nullptr); }}'
+    assert bad(code) == []
+
+
+def test_a_do_while_that_can_end_fails():
+    code = 'static void w(void*) { do { step(); } while (more()); }\nvoid go() { xTaskCreate(w, "w", 4096, nullptr, 1, nullptr); }'
+    assert bad(code)

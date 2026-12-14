@@ -6,14 +6,20 @@ A FreeRTOS task that deletes itself (vTaskDelete(NULL)) is cleaned up later by t
 any task that used a socket). That overflowed IDLE0 on the bench (crash c1efeadf, 14 Dec 2026). A worker now ends with
 nimbus::sysreap::endThisTask() (src/sys/task_reaper.cpp): it parks, and the main loop deletes it on its own stack.
 
-Rules, over src/ and lib/ (C and C++ sources), round 2 (finding D):
-  A. No vTaskDelete or vTaskDeleteWithCaps call at all outside src/sys/task_reaper.cpp (by handle or of itself: a
-     task deleting itself, by NULL or by its own handle, is cleaned up by the idle task).
-  B. Every task function (the first argument of any xTaskCreate* form, or of the OTA spawner routeOtaJob) is a plain
-     name defined in the same file (a lambda, &fn, A::fn or an expression is a failure, never a skip), has no return
-     anywhere in its body, and either ends with endThisTask(); as its last statement or is an endless loop
-     (for (;;), while (true), while (1)) with no break.
+Rules, over src/ and lib/ (C and C++ sources), final round (Ruling 221 D):
+  A. No vTaskDelete or vTaskDeleteWithCaps call at all outside src/sys/task_reaper.cpp. This is the rule the defect
+     needs: a task deleting itself (by NULL or by its own handle) is cleaned up by the idle task. It holds for every
+     form the text can show.
   C. No pthread_create and no std::thread (their tasks end by deleting themselves inside the pthread layer).
+  B. Best effort, a text check: every task function (the first argument of any xTaskCreate* form, or of the OTA
+     spawner routeOtaJob) is a plain name defined in the same file (a lambda, &fn, A::fn or an expression fails), has
+     no return of its own (one inside a nested lambda or local class is not its own), and either ends with
+     endThisTask(); as its last statement or is an endless loop (for (;;), while (true), while (1), do { } while (1))
+     that no break of its own leaves (one inside a switch or an inner loop does not). It cannot see a return hidden
+     behind a macro or a function the task calls, or a task a library starts (the IDF main task, solide-drivers'
+     lbPlayTask). A task function that does return is caught at run time anyway: the port's task wrapper logs its
+     name and aborts (framework-espidf 5.5.4, FreeRTOS-Kernel/portable/xtensa/port.c:140-143, vPortTaskWrapper),
+     loud at once and never an idle-task clean-up.
 Exit 0 and one line per task function checked; 1 with the offenders.
 """
 
@@ -33,7 +39,7 @@ NAME = re.compile(r"^[A-Za-z_]\w*$")
 # spawnOta: xTaskCreate(c->fn, ...)); every routeOtaJob call names its function and is checked by rule B, and the
 # spawner's own definition (its parameter "TaskFunction_t fn") is not a call.
 INDIRECT = {("src/sys/ota_update.cpp", "c->fn"), ("src/sys/ota_update.cpp", "TaskFunction_t fn")}
-ENDLESS = re.compile(r"for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(?:true|1)\s*\)")
+ENDLESS = re.compile(r"for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(?:true|1)\s*\)|\bdo\b")
 SOURCE_EXT = (".c", ".cc", ".cpp", ".h", ".hpp")
 
 
@@ -63,23 +69,68 @@ def strip_comments(code: str) -> str:
     return "".join(out)
 
 
-def body_of(code: str, name: str) -> "str | None":
-    m = re.search(r"\bvoid\s+" + re.escape(name) + r"\s*\(\s*void\s*\*[^)]*\)\s*\{", code)
-    if not m:
-        return None
-    depth, i = 1, m.end()
+def block_end(code: str, open_at: int) -> int:
+    """The index just past the brace that closes the one at `open_at`."""
+    depth, i = 1, open_at + 1
     while i < len(code) and depth:
         depth += {"{": 1, "}": -1}.get(code[i], 0)
         i += 1
-    return code[m.end() : i - 1]
+    return i
+
+
+def body_of(code: str, name: str) -> "str | None":
+    m = re.search(
+        r"\bvoid\s+(?:IRAM_ATTR\s+)?" + re.escape(name) + r"\s*\(\s*void\s*\*[^)]*\)\s*(?:noexcept\s*)?\{", code
+    )
+    if not m:
+        return None
+    end = block_end(code, m.end() - 1)
+    return code[m.end() : end - 1]
+
+
+def without_blocks(code: str, head: str) -> str:
+    """`code` with every block that opens right after a match of `head` blanked (braces kept)."""
+    out, i = code, 0
+    while True:
+        m = re.compile(head).search(out, i)
+        if not m:
+            return out
+        open_at = m.end() - 1
+        end = block_end(out, open_at)
+        out = out[: open_at + 1] + " " * (end - open_at - 2) + out[end - 1 :]
+        i = open_at + 1
+
+
+LAMBDA = r"\]\s*(?:\([^()]*\))?\s*(?:mutable\s*)?(?:noexcept\s*)?(?:->\s*[\w:<>,\s*&]+?\s*)?\{"
+LOCAL_CLASS = r"\b(?:class|struct)\s+\w*\s*(?::[^{;]*)?\{"
+INNER_LOOP = r"\b(?:switch|for|while)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*\{|\bdo\s*\{"
+
+
+def endless_loop_ok(own: str) -> bool:
+    """The body's last statement is an endless loop that no break of its own leaves."""
+    for m in ENDLESS.finditer(own):
+        rest = own[m.end() :].lstrip()
+        if not rest.startswith("{"):
+            continue
+        open_at = own.index("{", m.end())
+        end = block_end(own, open_at)
+        loop_body = own[open_at + 1 : end - 1]
+        tail = own[end:].strip()
+        if tail and not re.fullmatch(r"while\s*\(\s*(?:true|1)\s*\)\s*;", tail):  # do { } while (1);
+            continue
+        inner = without_blocks(loop_body, INNER_LOOP)  # a break in a switch or an inner loop is not the loop's
+        if not re.search(r"\bbreak\b", inner):
+            return True
+    return False
 
 
 def task_end_ok(body: str) -> bool:
-    if re.search(r"\breturn\b", body):
+    own = without_blocks(without_blocks(body, LAMBDA), LOCAL_CLASS)  # what nested lambdas and classes return is theirs
+    if re.search(r"\breturn\b", own):
         return False
-    if re.search(r"(?:nimbus::sysreap::)?endThisTask\s*\(\s*\)\s*;\s*$", body.strip()):
+    if re.search(r"(?:nimbus::sysreap::)?endThisTask\s*\(\s*\)\s*;\s*$", own.strip()):
         return True
-    return bool(ENDLESS.search(body)) and not re.search(r"\bbreak\b", body) and body.strip().endswith("}")
+    return endless_loop_ok(own)
 
 
 def check_source(path: str, code: str) -> "tuple":

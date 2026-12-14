@@ -1607,10 +1607,6 @@ static void saverKick() {
 // instant it is RELEASED - this is what makes it true hold-to-talk. Exits once the
 // main task marks g_voiceDone (so it never double-frees or leaks if the record hit
 // its max while still held).
-// Lane E2-M1: the watcher's own test, out of the task function (tools/release_gate/check_task_ends.py: a task
-// function has no return of any kind).
-static bool voiceStillHeld() { return solide::touch::read().down; }
-
 static void voiceReleaseWatcher(void*) {
   // Two guards make the release robust: (1) a MIN-CAPTURE floor so even a quick
   // release still records ~kMinMs - the PDM mic's first ~100 ms is warm-up ramp
@@ -1627,8 +1623,9 @@ static void voiceReleaseWatcher(void*) {
   // hw::touch::poll() cannot be used here because the main task is blocked
   // inside recordToFile for the whole capture, and polling would also eat
   // gestures the drain owes.
+  const auto stillHeld = []() -> bool { return solide::touch::read().down; };
   while (!g_voiceDone) {
-    if (voiceStillHeld()) {
+    if (stillHeld()) {
       releasedFor = 0;                // still held (or a bounce recovered): keep going
     } else if (millis() - start >= kMinMs) {
       if (++releasedFor >= kReleaseStable) break;
@@ -1638,6 +1635,7 @@ static void voiceReleaseWatcher(void*) {
   g_voiceReleaseMs = millis();        // the release moment the flow's latency is measured from
   g_voiceStop = true;                 // button up (debounced, past the floor) -> stop recordToFile
   while (!g_voiceDone) vTaskDelay(pdMS_TO_TICKS(20));
+  nimbus::heapwatch::noteVrelStackMin((uint32_t)uxTaskGetStackHighWaterMark(nullptr));   // E2-M1: read before parking
   nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 

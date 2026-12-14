@@ -36,6 +36,9 @@ uint32_t allocFails();
 // network stack's tasks') between requestBegin() and requestEnd(), which returns the count. One request at a time
 // (the single TLS slot); the turn task only.
 void requestBegin();
+// Lane E2-M1: the voice release watcher's stack minimum, recorded by the watcher itself just before it parks (its
+// control block may be deleted by the loop at once, so nothing reads it by name).
+void noteVrelStackMin(uint32_t freeBytes);
 uint32_t requestEnd();
 // The newest failure this boot; false when there was none.
 bool lastFail(FailRecord& out);

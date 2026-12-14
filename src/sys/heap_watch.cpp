@@ -331,6 +331,8 @@ uint32_t lowWater() {
 // ---- the boot ladder's stack floors (loopTask, orchboot) --------------------
 
 static bool s_bootStackFault = false;
+static std::atomic<uint32_t> s_vrelStackMin{0};   // E2-M1: the release watcher's own last reading (0 = none yet)
+void noteVrelStackMin(uint32_t freeBytes) { s_vrelStackMin.store(freeBytes, std::memory_order_relaxed); }
 static bool s_orchBootMeasured = false;
 static uint32_t s_orchBootMin = 0;
 static uint32_t s_orchBootStack = 0;
@@ -384,7 +386,9 @@ void stateInto(JsonObject mem) {
   // the voice release watcher.
   if (TaskHandle_t t = xTaskGetHandle("loopTask")) mem["loopStackMin"] = (uint32_t)uxTaskGetStackHighWaterMark(t);
   if (TaskHandle_t t = xTaskGetHandle("tft")) mem["panelStackMin"] = (uint32_t)uxTaskGetStackHighWaterMark(t);
-  if (TaskHandle_t t = xTaskGetHandle("vrel")) mem["vrelStackMin"] = (uint32_t)uxTaskGetStackHighWaterMark(t);
+  // E2-M1: the release watcher ends and the loop may delete it at any moment, so its control block is never read
+  // from here by name: it records its own minimum just before it parks (noteVrelStackMin).
+  if (const uint32_t v = s_vrelStackMin.load(std::memory_order_relaxed)) mem["vrelStackMin"] = v;
   if (s_orchBootMeasured) mem["orchBootStackMin"] = s_orchBootMin;   // the boot task is gone; its report stays
   mem["orchBootDegraded"] = s_orchBootDegraded;   // the assistant did not start this boot
 }

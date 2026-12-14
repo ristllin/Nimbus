@@ -222,9 +222,11 @@ thread-local deletion callbacks run there (pthread's key destructors, lwIP's per
 used a socket). With an interrupt landing at that depth IDLE0 overflowed and the device restarted (crash c1efeadf,
 14 Dec 2026; reproduced by setting a provider key). A worker ends with `nimbus::sysreap::endThisTask()`
 (`src/sys/task_reaper.cpp`): it parks, and the main loop deletes it on its own stack.
-`tools/release_gate/check_task_ends.py` (in `run_gate.py`) fails any `vTaskDelete` outside the reaper, any pthread or
-`std::thread` task, and a task function it cannot read or that has a `return` or does not end parked or in an
-endless loop. It does not see tasks a library starts (the IDF main task, the audio loopback test task).
+`tools/release_gate/check_task_ends.py` (in `run_gate.py`) fails any `vTaskDelete` outside the reaper and any pthread
+or `std::thread` task. As a best-effort text check it also fails a task function it cannot read, one with a `return`
+of its own, or one that neither ends parked nor loops for ever; it cannot see a return behind a macro or a callee, nor
+tasks a library starts (the IDF main task, the audio loopback test task). A task function that does return aborts at
+once by the kernel's own check (the port's `vPortTaskWrapper`).
 
 ### Byte-locked wire codecs
 
