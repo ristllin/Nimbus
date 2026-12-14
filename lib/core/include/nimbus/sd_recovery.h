@@ -155,6 +155,13 @@ inline const char* sdMenuNotAnswering() { return "not answering"; }
 // archive import, the web upload).
 inline const char* sdNoCardAnsweringShort() { return "no memory card is answering"; }
 
+// Ruling 193 item 1: the Memory page's store label when no card is mounted (it was "flash /data (no SD)").
+inline const char* sdFlashStoreLabel() { return "flash /data (no card answering)"; }
+
+// Ruling 193 item 4: the archive import's refusal after a storage erase that did not finish on a mounted card (the
+// erase flag stays set until the restart that follows an erase); not "no card".
+inline const char* sdEraseUnfinishedShort() { return "storage erase did not finish, restart the device"; }
+
 // /api/memory's store label when a card seen before holds memories but none answered this start (CUM-405).
 inline const char* sdNotAnsweringStoreLabel() { return "card not answering (it holds memories)"; }
 

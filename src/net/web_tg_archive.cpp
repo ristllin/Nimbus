@@ -353,6 +353,8 @@ void impReapOwedLocked() { impDropLocked(g_impAbortOwed.take()); }
 // over again (recorded once), so a rerun repairs a line an earlier run lost.
 void impOpen(AsyncWebServerRequest* r, ImportState* st, size_t total) {
   st->opened = true;   // the caller authorized the request and holds a WebLock
+  // Ruling 193 item 4: an erase that did not finish (the card is mounted) is not "no card answering".
+  if (agent::memory::erasing()) return impRefuse(st, 503, nimbus::sdEraseUnfinishedShort());
   if (!agent::tgarchive::available()) return impRefuse(st, 503, nimbus::sdNoCardAnsweringShort());   // ruling 191 item 4
   const arc::Restored it = importParams(r);
   if (!importParamsOk(it)) return impRefuse(st, 400, "bad chat, day, name, kind, role or note");

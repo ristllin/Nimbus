@@ -28,7 +28,7 @@ function json(body) {
 async function noCard(page, sdMissing) {
   await page.route('**/api/health', json(HEALTH));
   await page.route('**/api/mem/stats', json({ ...MEM_STATS, sdPresent: false, sdMissing, maxVectors: 400,
-    vectors: 0, store: sdMissing ? 'card not answering (it holds memories)' : 'flash /data (no SD)' }));
+    vectors: 0, store: sdMissing ? 'card not answering (it holds memories)' : 'flash /data (no card answering)' }));
   await page.route('**/api/files/list**', json({ ...FILES_LIST, present: false, count: 0, bytes: 0, files: [] }));
 }
 
@@ -65,6 +65,9 @@ test('no card answering: the Health rows, the memory banner and the Files page s
   await expect(stat).toContainText('No memory card is answering');
   waysOutInOrder(await stat.innerText());
   for (const loc of [banner, stat, list]) for (const bad of FALSE_CLAIMS) await expect(loc).not.toContainText(bad);
+  // Ruling 193 item 1: the memory status line (the store label the device sends) holds no "no SD" either.
+  await expect(page.locator('#memstat')).toContainText('flash /data (no card answering)');
+  await expect(page.locator('#memstat')).not.toContainText('no SD');
   await page.locator('#pane-mem').screenshot({ path: `screenshots/${info.project.name}-card-not-answering.png` });
 });
 

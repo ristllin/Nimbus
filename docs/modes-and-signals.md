@@ -258,8 +258,10 @@ reaches you even if one is unavailable:
 
 - a short **sound**: a settled tone on success, a distinct tone on failure (it
   plays whenever the sound level is above Off),
-- a brief **ring** swell: green for success, red for failure, a soft accent for
-  "started" when the real result lands later,
+- a brief **ring** swell: green for success, red for failure, a soft accent
+  when the press was taken but is not done yet: started, with the real result
+  landing later, or not run now (a card rescan while the card is busy says to
+  try again),
 - an on-screen **line** naming the outcome, when the display is alive.
 
 The sound and the ring do not depend on the screen, so the confirmation still

@@ -2287,7 +2287,7 @@ PC-0175, PC-0176: not used.
 - sha8: e80baae6 -> f6ca23dc
 - lane: E2-B4
 - prd: ruling 187 (the display says the card is not answering, not "none"); AGENTS.md rule 9
-- why: src/main.cpp sdStatusLine's "none - click to retry" (the Settings menu's "SD card:" row on the display, owner copy the scan catalogs as engine-1 device notes) is replaced by nimbus::sdMenuNotAnswering() in lib/core/include/nimbus/sd_recovery.h ("not answering - click to retry", host-tested in test_sd_recovery), so the class only shrank by its 21 B. No model reads the menu row.
+- why: src/main.cpp sdStatusLine's "none - click to retry" (the Settings menu's "SD card:" row on the display, owner copy the scan catalogs as engine-1 device notes) is replaced by nimbus::sdMenuNotAnswering() in lib/core/include/nimbus/sd_recovery.h ("not answering" since ruling 191 item 3, which dropped the retry; host-tested in test_sd_recovery), so the class only shrank by its 21 B. No model reads the menu row.
 
 ### PC-0589: system.health's microSD row and audio names, and the media label, read by a head (both engines; files the catalog does not scan)
 - catalog: e2

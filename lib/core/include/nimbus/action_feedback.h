@@ -22,11 +22,13 @@
 namespace nimbus::action {
 
 // The result of running an actionable control. Acknowledged is the honest answer
-// for a genuine fire-and-forget begin() whose true result only lands later and
-// out of band (a pairing request, an AP publish): it is NOT a faked success.
+// for a press that was taken but not done here: a genuine fire-and-forget begin()
+// whose true result lands later and out of band (a pairing request, an AP
+// publish), or an action that could not run now and asks for another try (a
+// rescan while the card is busy, ruling 193). It is NOT a faked success.
 enum class Outcome : uint8_t {
   Ok,            // it ran and the result is known good
-  Acknowledged,  // it was started/requested; the true result is not knowable here
+  Acknowledged,  // taken, not done here: started (result later) or not run now (try again)
   Failed,        // it ran and the result is known bad
 };
 
@@ -36,7 +38,7 @@ enum class Outcome : uint8_t {
 // (the frozen ring-attention grammar: even one-shot confirms swell).
 enum class RingCue : uint8_t {
   Success,  // brief green swell
-  Ack,      // brief neutral (theme-accent) swell - started, result unknown
+  Ack,      // brief neutral (theme-accent) swell - taken, not done: result later or try again
   Failure,  // brief red swell
 };
 

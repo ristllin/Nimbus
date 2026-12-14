@@ -352,6 +352,13 @@ void test_z32_connectors_to_add_are_bound() {
 // E2-Z57 (PC-0556): the health page's line for a card held from boot names what brings it back (unplugging the power),
 // not a restart alone (a restart did not, in two bench sessions), and not the Power off setting (a deep sleep that
 // keeps the card powered).
+// Ruling 193 item 4: the archive import tells a storage erase that did not finish from no card answering.
+void test_r193_the_archive_import_splits_its_refusal() {
+  pins("src/net/web_tg_archive.cpp", {"if (agent::memory::erasing()) return impRefuse(st, 503, nimbus::sdEraseUnfinishedShort());",
+                                      "if (!agent::tgarchive::available()) return impRefuse(st, 503, nimbus::sdNoCardAnsweringShort());"});
+  pins("src/net/web_memory.cpp", {": nimbus::sdFlashStoreLabel();"});
+}
+
 void test_e2z57_the_health_line_names_the_power_cycle() {
   // E2-B4: the microSD row by state moved to nimbus/orch/health_rows.h (sdCardRow, behaviour in test_health_rows).
   const std::string src = readFile("lib/core/include/nimbus/orch/health_rows.h");
@@ -426,6 +433,7 @@ int main(int, char**) {
   RUN_TEST(test_z24_the_flash_lines_are_true);
   RUN_TEST(test_z32_connectors_to_add_are_bound);
   RUN_TEST(test_e2z57_the_health_line_names_the_power_cycle);
+  RUN_TEST(test_r193_the_archive_import_splits_its_refusal);
   RUN_TEST(test_e2z76_engine2_boot_loads_the_stored_roles);
   RUN_TEST(test_e2z76_engine2_boot_takes_engine1s_other_boot_steps);
   return UNITY_END();

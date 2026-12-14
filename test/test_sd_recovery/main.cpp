@@ -245,6 +245,13 @@ static void test_r191_the_other_lines_for_the_same_state() {
   TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierFullLineE2()).find("history you can search is shorter") != std::string::npos);
   TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierClosedLineE2()).find("(closed with /clear)") != std::string::npos);
   TEST_ASSERT_EQUAL_STRING("no memory card is answering", nimbus::sdNoCardAnsweringShort());
+  // Ruling 193 items 1 and 4: the Memory page's store label with no card mounted, and the archive import's line for a
+  // storage erase that did not finish on a mounted card (not "no card").
+  TEST_ASSERT_EQUAL_STRING("flash /data (no card answering)", nimbus::sdFlashStoreLabel());
+  const std::string erase = nimbus::sdEraseUnfinishedShort();
+  TEST_ASSERT_TRUE(erase.find("erase") != std::string::npos && erase.find("restart") != std::string::npos);
+  TEST_ASSERT_TRUE(erase.find("card is answering") == std::string::npos);
+  plainAscii(erase);
 }
 
 int main() {

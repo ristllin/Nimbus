@@ -226,7 +226,7 @@ void handleStats(AsyncWebServerRequest* r) {
   d["embedParked"]    = s.embedParked;
   d["store"]          = s.sdMissingWithData ? nimbus::sdNotAnsweringStoreLabel()   // E2-B4
                         : s.sdPresent        ? "SD /mem"
-                                             : "flash /data (no SD)";
+                                             : nimbus::sdFlashStoreLabel();   // ruling 193
   JsonObject e = d["embed"].to<JsonObject>();
   e["provider"] = agent::store::embedProvider();
   e["model"]    = agent::store::embedModel();
