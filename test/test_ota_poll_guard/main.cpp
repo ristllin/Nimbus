@@ -245,23 +245,30 @@ static void test_quiesce_is_factory_reset_only() {
   }
   TEST_ASSERT_EQUAL_size_t(0, stopCalls);
   // "quiesce(" however it is reached (a namespace alias, a using-declaration): the
-  // declaration, the definition and the two calls, nothing else.
+  // declaration, the definition and the three calls, nothing else.
   size_t bare = 0;
   for (const Source& s : firmware()) bare += countOf(s.code, "quiesce(");
-  TEST_ASSERT_EQUAL_size_t(4, bare);
+  TEST_ASSERT_EQUAL_size_t(5, bare);
   TEST_ASSERT_EQUAL_size_t(1, countOf(codeOf("src/agent/telegram.h"), "boolquiesce(uint32_ttimeoutMs);"));
   TEST_ASSERT_EQUAL_size_t(1, countOf(codeOf("src/agent/telegram.cpp"), "boolquiesce(uint32_ttimeoutMs){"));
-  // Both calls live in main.cpp, each inside a factory-reset step: the full reset's
-  // sweep (gated on g_factoryEraseSd) and the tail's internal file area erase.
+  // All three calls live in main.cpp: two inside a factory-reset step (the full reset's
+  // sweep, gated on g_factoryEraseSd, and the tail's internal file area erase) and one in
+  // the full-card format (lane E2-F1: the turns stop before the card is formatted, and a
+  // restart follows every format that gets that far).
   const std::string& m = codeOf("src/main.cpp");
   const std::vector<size_t> at = findAll(m, "telegram::quiesce(");
-  TEST_ASSERT_EQUAL_size_t(2, at.size());
-  TEST_ASSERT_EQUAL_size_t(2, quiesceCalls);
+  TEST_ASSERT_EQUAL_size_t(3, at.size());
+  TEST_ASSERT_EQUAL_size_t(3, quiesceCalls);
+  size_t inFormat = 0;
   for (size_t p : at) {
     const std::string before = m.substr(p > 400 ? p - 400 : 0, p > 400 ? 400 : p);
     const bool reset = countOf(before, "g_factoryEraseSd") || countOf(before, "ResetStep::");
-    TEST_ASSERT_TRUE_MESSAGE(reset, m.substr(p, 40).c_str());
+    const size_t fn = m.rfind("staticvoid", p);
+    const bool format = fn != std::string::npos && m.compare(fn, 29, "staticvoidrunCardFormatNow(){") == 0;
+    inFormat += format ? 1 : 0;
+    TEST_ASSERT_TRUE_MESSAGE(reset || format, m.substr(p, 40).c_str());
   }
+  TEST_ASSERT_EQUAL_size_t(1, inFormat);
   // telegram.h declares no restart, pause or suspend of its own task.
   const std::string& h = codeOf("src/agent/telegram.h");
   for (const char* banned : {"resume(", "pause(", "restart(", "suspend("})
