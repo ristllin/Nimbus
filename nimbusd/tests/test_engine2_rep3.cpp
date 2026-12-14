@@ -10,6 +10,7 @@
 // held in RAM (the chat stays on its earlier model and says so); (C) a refused key parks the head: the next
 // message sends no request.
 #include <sys/stat.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -310,6 +311,10 @@ void caseMemberSchedule(ndtest::Ctx& c) {
 
 void caseHeldOnHeadChange(ndtest::Ctx& c) {
   std::printf("  (B) a head change keeps the turns held in RAM\n");
+  if (geteuid() == 0) {   // root ignores directory permissions (the Docker build stage)
+    c.ok(true, "skipped as root: permissions cannot make the volume stop answering");
+    return;
+  }
   const std::string dir = ndtest::scratchDir("e2rep3held");
   Host h(dir);
   std::string model = "claude-haiku-5-5";
