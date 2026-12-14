@@ -27,6 +27,7 @@
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/rules.h"
 #include "nimbus/orch/tx/search.h"   // ownerTextShown (E2-Z68 round two)
+#include "nimbus/orch/media_label.h"   // the tags' reader (E2-P2)
 
 namespace agent {
 namespace plain {
@@ -481,12 +482,18 @@ struct Builder {
   // E2-Z35 (ruling 138 item 1): the facts a photo's line reads: its place in its message ("k of n"), the photos each
   // turn showed at its open (TurnOpen::photos: an arrival photo the turn sent), and the views each closed turn
   // sent (its e item's "sent:p<ref>" events: every photo an answered request of the turn carried).
+  // E2-P2 (ruling 197 item 1): k and n are the ones the photo's own tag in its message's text gives (the tags number
+  // every item, a photo, a file or one the device could not keep); a message with no tags counts its image parts; a
+  // message with tags where one of its photos has none counts its parts too and says nothing of what is in front
+  // (`quiet`). `all`: every one of the n items is an image part (the only state "you saw all n" may be said in).
   struct PhotoFact {
     std::string ref, mime;
     uint16_t k = 0, n = 0;   // its place in its message
     uint32_t bytes = 0;      // stored size (0: unknown)
     uint32_t turn = 0;       // its message's turn
     uint32_t msg = 0;        // E2-P1: its message's item index
+    uint16_t part = 0;       // E2-P2: its place among its message's image parts (0-based)
+    bool quiet = false, all = true;
   };
   std::vector<PhotoFact> facts;
   std::vector<std::string> viewUnread;   // picked views whose copy could not be read (their line says so)
@@ -502,10 +509,27 @@ struct Builder {
       if (f.ref == ref) return &f;
     return nullptr;
   }
-  std::string kOfN(const std::string& ref) const {
-    const PhotoFact* f = fact(ref);
+  // E2-P2 (ruling 197 item 2): a photo at its message is found by its message and its own part, never by ref alone.
+  const PhotoFact* factAt(uint32_t msg, uint16_t part) const {
+    for (const PhotoFact& f : facts)
+      if (f.msg == msg && f.part == part) return &f;
+    return nullptr;
+  }
+  // The one message a viewed ref belongs to (nullptr when it sits in more than one: no tail can say which).
+  const PhotoFact* viewFact(const std::string& ref) const {
+    const PhotoFact* one = nullptr;
+    for (const PhotoFact& f : facts)
+      if (f.ref == ref) {
+        if (one && one->msg != f.msg) return nullptr;
+        one = one ? one : &f;
+      }
+    return one;
+  }
+  std::vector<int16_t> photoFactOf;   // E2-P2: per out.photos entry, its fact's index (-1: none or ambiguous)
+  std::string kOfN(const PhotoFact* f) const {
     return f ? std::to_string(f->k) + texts::tool_results::kOf + std::to_string(f->n) : std::string();
   }
+  std::string kOfN(const std::string& ref) const { return kOfN(fact(ref)); }
   // Turns whose e item says what its open's photos did ("sent", or "sent-open" from the boot: E2-Z45 item 6); of
   // them, those whose "sent:" events are the whole truth for its views too ("sent" alone).
   std::vector<uint32_t> sentKnown, sentWhole;
@@ -525,7 +549,7 @@ struct Builder {
   // whole (one turn or several; no single request is claimed).
   bool sawAll(uint32_t msg) const {
     for (const PhotoFact& f : facts)
-      if (f.msg == msg && !*seenBy(f.ref)) return false;
+      if (f.msg == msg && (!f.all || !*seenBy(f.ref))) return false;   // E2-P2: an item never an image part: no
     return true;
   }
   // E2-Z68 closing round (claim 8): sent by an answered request of a turn whose record is whole ("sent"), so the
@@ -554,9 +578,10 @@ struct Builder {
     out.ids.push_back(wid);
     return (uint32_t)(out.ids.size() - 1);
   }
-  uint16_t photo(const PhotoBytes& px, const std::string& ref) {
+  uint16_t photo(const PhotoBytes& px, const std::string& ref, const PhotoFact* of = nullptr) {
     ++photosAttached;
     refs.push_back(ref);
+    photoFactOf.push_back(of ? (int16_t)(of - facts.data()) : (int16_t)-1);   // E2-P2
     Photo ph;
     if (px.fileId.empty()) {
       photoBytesAttached += px.len;
@@ -597,10 +622,20 @@ bool photoAbsent(const RenderInput& in, const std::string& ref, tx::PhotoAbsent&
 // E2-Z64: whether a seen photo's line may name the way back (defined after the places it reads).
 bool viewCanPlace(const Builder& b, const std::string& ref);
 
-bool photoLine(const Builder& b, const tx::Item& u, const tx::Part& p, bool absent, tx::PhotoAbsent why, std::string& stub) {
+// E2-P2: the image-part ordinal of part `p` of `u` (0-based).
+uint16_t partOrdinal(const tx::Item& u, const tx::Part& p) {
+  uint16_t j = 0;
+  for (const tx::Part& q : u.parts) {
+    if (&q == &p) break;
+    j += q.kind == tx::PartKind::Image;
+  }
+  return j;
+}
+bool photoLine(const Builder& b, const tx::Item& u, uint32_t msg, const tx::Part& p, bool absent, tx::PhotoAbsent why,
+               std::string& stub) {
   std::string when;
   if (!tx::photoWhen(u.t, u.tzMinutes, when).ok()) when.clear();
-  const std::string kofn = b.kOfN(p.ref);
+  const std::string kofn = b.kOfN(b.factAt(msg, partOrdinal(u, p)));   // E2-P2: its own message and part
   const std::string placed = kofn.empty() ? when : when.empty() ? kofn : kofn + " " + when;
   const std::string& note = p.note.empty() ? p.cap : p.note;
   if (!absent && u.turn != b.in.turn->turn && (b.seenAtOpen(u.turn, p.ref) || b.sentEver(p.ref))) {
@@ -672,7 +707,7 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
     absent = true;
     why = tx::PhotoAbsent::OverLimit;
   } else if (got && (!px.fileId.empty() || (px.bytes && px.len && imageMime(px.mime)))) {
-    const uint16_t at = b.photo(px, p.ref);
+    const uint16_t at = b.photo(px, p.ref, b.factAt(idx, partOrdinal(u, p)));   // E2-P2: this message's own part
     Piece& pc = b.add(PieceKind::Photo, idx, u.turn);
     pc.photo = at;
     if (opens) pc.flags |= kOpens;
@@ -680,7 +715,7 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
   }
   if (p.ref.size() < 2 || p.ref[0] != 'p') return false;
   std::string stub;
-  if (!photoLine(b, u, p, absent, why, stub)) return false;
+  if (!photoLine(b, u, idx, p, absent, why, stub)) return false;
   linePiece(b, idx, u.turn, opens, std::move(stub));
   return true;
 }
@@ -757,7 +792,9 @@ bool engine1Labels(const std::string& x, bool viewBound, std::string& out) {
 // not move when a view attaches a photo. The tail sits on the newest such view: with a second view round in one turn
 // it moves, and that round's moving cache prefix misses once (ruling 195 item 3, accepted).
 const Builder::PhotoFact* pieceFact(const Builder& b, const Piece& p) {
-  return p.kind == PieceKind::Photo || (p.flags & kViewed) ? b.fact(b.refs[p.photo]) : nullptr;
+  if (!(p.kind == PieceKind::Photo || (p.flags & kViewed))) return nullptr;
+  const int16_t fi = b.photoFactOf[p.photo];   // E2-P2: the message and part it was attached for
+  return fi < 0 ? nullptr : &b.facts[(size_t)fi];
 }
 // Message `msg`'s photos by place: 'a' rides at the message, 'v' by a view, ' ' not in this request.
 std::string placesOf(const Builder& b, uint32_t msg) {
@@ -805,7 +842,9 @@ void photosInFront(Builder& b) {
   for (size_t i = b.out.pieces.size(); i-- > 0;) {   // the views, last first
     Piece& p = b.out.pieces[i];
     const Builder::PhotoFact* f = p.kind == PieceKind::Result ? pieceFact(b, p) : nullptr;
-    if (!f || p.src != Src::X || std::count(told.begin(), told.end(), f->msg) || !b.in.items->get(p.item, it).ok()) continue;
+    if (!f || f->n < 2 || f->quiet || p.src != Src::X || std::count(told.begin(), told.end(), f->msg) ||
+        !b.in.items->get(p.item, it).ok())
+      continue;
     told.push_back(f->msg);
     const std::string mark = placesOf(b, f->msg);
     std::string line = it.x + R::kMsgPhotosInRequest;
@@ -851,7 +890,9 @@ void ownerPieces(Builder& b, const tx::Item& u, uint32_t idx) {
       first = false;
       here = here || b.out.pieces.back().kind == PieceKind::Photo;
     }
-  if (!here) return;
+  // E2-P2 (ruling 197 item 3): only for a message of more than one item, and only when its tags can be trusted.
+  const Builder::PhotoFact* f = b.factAt(idx, 0);
+  if (!here || !f || f->n < 2 || f->quiet) return;
   linePiece(b, idx, u.turn, false, std::string());
   b.inFront.push_back((uint32_t)b.out.pieces.size() - 1);
 }
@@ -907,9 +948,42 @@ bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
   }
   ++b.viewsAttached;
   b.viewBytesAttached += px.fileId.empty() ? px.len : 0;
-  p.photo = b.photo(px, ref);
+  p.photo = b.photo(px, ref, b.viewFact(ref));   // E2-P2: none when the ref sits in more than one message
   p.flags |= kViewed;
   return true;
+}
+
+// E2-P2 (ruling 197 item 1): a message's photo facts, numbered as its own tags number its items (see PhotoFact).
+void messageFacts(Builder& b, const tx::Item& it, uint32_t i) {
+  const size_t from = b.facts.size();
+  uint16_t total = 0;
+  for (const tx::Part& p : it.parts)
+    if (p.kind == tx::PartKind::Image) {
+      b.facts.push_back(Builder::PhotoFact{p.ref, p.mime, (uint16_t)(total + 1), 0, p.bytes, it.turn, i, total});
+      ++total;
+    }
+  const bool tagged = total && nimbus::orch::hasMediaTags(it.x);
+  bool whole = tagged, one = false;
+  int most = 0;
+  for (size_t j = from; whole && j < b.facts.size(); ++j) {
+    Builder::PhotoFact& f = b.facts[j];
+    size_t nth = 0;   // the same photo twice in one message: its nth copy takes the nth tag
+    for (size_t e = from; e < j; ++e) nth += b.facts[e].ref == f.ref;
+    int k = 0, n = 0;
+    whole = f.ref.size() == 17 && nimbus::orch::mediaTagFor(it.x, f.ref.substr(1), nth, k, n);
+    one = one || !n;
+    f.k = (uint16_t)(n ? k : 1);
+    most = std::max(most, n ? n : 1);
+  }
+  const bool trusted = whole && !(one && total > 1);   // one tag without k/n names a message of one item
+  const uint16_t n = trusted ? (uint16_t)most : total;
+  for (size_t j = from; j < b.facts.size(); ++j) {
+    Builder::PhotoFact& f = b.facts[j];
+    if (!trusted) f.k = (uint16_t)(f.part + 1);   // the parts' own numbering, as before this round
+    f.n = n;
+    f.quiet = tagged && !trusted;
+    f.all = n == total;
+  }
 }
 
 // The facts photo lines read (see Builder): one pass over the transcript.
@@ -918,12 +992,7 @@ void photoFacts(Builder& b, tx::Item& it) {
   for (size_t i = 0; i < n; ++i) {
     if (!b.in.items->get(i, it).ok()) continue;
     if (it.kind == tx::ItemKind::User) {
-      size_t total = 0, k = 0;
-      for (const tx::Part& p : it.parts) total += p.kind == tx::PartKind::Image;
-      for (const tx::Part& p : it.parts)
-        if (p.kind == tx::PartKind::Image) {
-          b.facts.push_back(Builder::PhotoFact{p.ref, p.mime, (uint16_t)++k, (uint16_t)total, p.bytes, it.turn, (uint32_t)i});
-        }
+      messageFacts(b, it, (uint32_t)i);
     } else if (it.kind == tx::ItemKind::TurnOpen) {
       for (const std::string& r : it.photos) b.openSeen.emplace_back(it.turn, r);
     } else if (it.kind == tx::ItemKind::TurnEnd) {
@@ -1179,7 +1248,7 @@ void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
 std::string heldList(const Builder& b) {
   std::string out;
   for (const auto& v : b.viewPick) {
-    const std::string kofn = b.kOfN(v.first);
+    const std::string kofn = b.kOfN(b.viewFact(v.first));   // E2-P2: a ref in two messages has no one place
     out += (out.empty() ? "" : ", ") + v.first + (kofn.empty() ? "" : " (" + kofn + ")");
   }
   return out;
@@ -1206,7 +1275,7 @@ std::string viewNoPlaceLine(const Builder& b, const std::string& ref, const std:
 // states, decided for this request. "" for state d with an absent reason (the caller writes the absent line).
 std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx, tx::PhotoAbsent& never) {
   namespace R = texts::tool_results;
-  const std::string kofn = b.kOfN(ref);
+  const std::string kofn = b.kOfN(b.viewFact(ref));   // E2-P2: a ref in two messages has no one place
   const std::string head = std::string(R::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
   for (const auto& v : b.viewNever)
     if (v.first == ref) return viewNoPlaceLine(b, ref, head, v.second, never);
@@ -1278,7 +1347,7 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
   const size_t from = std::min(text.size(), sizeof(texts::tool_results::kViewPhoto) - 1 + ref.size() + 1);
   const size_t to = text.size() - (sizeof(texts::tool_results::kViewPhotoShown) - 1);
   const std::string when = from < to ? text.substr(from, to - from) : std::string();
-  const std::string kofn = b.kOfN(ref);
+  const std::string kofn = b.kOfN(b.viewFact(ref));   // E2-P2: a ref in two messages has no one place
   std::string line;
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   if (open) {
@@ -1379,9 +1448,20 @@ void fitRealBytes(Builder& b) {
     if (text + photos <= limit) return;
     if (p.kind != PieceKind::Photo || p.turn == b.in.turn->turn || !b.in.items->get(p.item, u).ok()) continue;
     const std::string& ref = b.refs[p.photo];
-    auto part = std::find_if(u.parts.begin(), u.parts.end(), [&ref](const tx::Part& x) { return x.ref == ref; });
+    const int16_t fi = b.photoFactOf[p.photo];   // E2-P2: this piece's own part (the same photo twice: its copy)
+    const uint16_t want = fi >= 0 ? b.facts[(size_t)fi].part : 0;
+    uint16_t ord = 0;
+    auto part = u.parts.end();
+    for (auto x = u.parts.begin(); x != u.parts.end(); ++x) {
+      if (x->kind != tx::PartKind::Image) continue;
+      if (x->ref == ref && (fi < 0 || ord == want)) {
+        part = x;
+        break;
+      }
+      ++ord;
+    }
     std::string stub;
-    if (part == u.parts.end() || !photoLine(b, u, *part, false, tx::PhotoAbsent::Blind, stub)) continue;
+    if (part == u.parts.end() || !photoLine(b, u, p.item, *part, false, tx::PhotoAbsent::Blind, stub)) continue;
     photos -= base64Of(b.out.photos[p.photo].len);
     b.shed.push_back(ref);   // E2-Z47 claim 16
     p.kind = PieceKind::Line;

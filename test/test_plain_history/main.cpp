@@ -2836,7 +2836,8 @@ std::string photosInRequest(const std::string& body) {
   return at == std::string::npos ? std::string() : body.substr(at, body.find('"', at) - at);
 }
 // 1, 4, 5, 10 and 12 photos on a direct head whose host keeps ten in view (hosted): the arrival request names the
-// photos attached at the message and how many of all; twelve: ten here, "of 12", and never "you saw all".
+// photos attached at the message and how many of all; twelve: ten here, "of 12", and never "you saw all". E2-P2
+// (ruling 197 item 3): one photo gets no line (the request is the bytes of fd389b07a).
 static void test_e2p1_the_arrival_request_names_the_photos_in_front_of_the_head() {
   const plain::ViewCapacity keep = g_viewCap;
   const bool keepInline = g_inlineDirect;
@@ -2852,7 +2853,7 @@ static void test_e2p1_the_arrival_request_names_the_photos_in_front_of_the_head(
     const std::string line = photosOfMessage(dev.model.requests().back().body);
     std::string here;
     for (int i = 1; i <= std::min(n, 10); ++i) here += (i > 1 ? ", " : "") + std::to_string(i);
-    const std::string want = "[photos of this message attached here: " + here + " of " + std::to_string(n) + "]";
+    const std::string want = n == 1 ? std::string() : "[photos of this message attached here: " + here + " of " + std::to_string(n) + "]";
     TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), line.c_str(), std::to_string(n).c_str());
   }
   g_viewCap = keep;

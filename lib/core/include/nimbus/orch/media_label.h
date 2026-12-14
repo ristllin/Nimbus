@@ -77,6 +77,19 @@ bool validRef(const std::string& ref);
 // The bracket alone: "[image 2/3 ref=0123456789abcdef, sent 09:58]".
 std::string mediaTag(const MediaLabel& l);
 
+// E2-P2 (ruling 197 item 1): mediaTag read back. The bracket at `at` of `text`, exactly as mediaTag writes it: the
+// kind word, k/n (both, numbers only, 1 <= k <= n <= kMediaTagMaxN), the ref, the sent time; anything else is not a
+// tag (false). The device writes a media item's tag first on a line of the turn's text (a lone item at the text's
+// start, an item of a batch right after its "Message k of n ...:" line), so mediaTagFor reads only a bracket at the
+// start of a line; a tag a person types there can at most give a wrong number, inside those bounds.
+constexpr int kMediaTagMaxN = 64;
+bool readMediaTag(const std::string& text, size_t at, MediaLabel& out);
+// The tag of the `nth` (0-based) item whose ref is `ref` (16 hex), at the start of a line: its k and n (0 and 0
+// when the tag carries none: a message of one item). False when there is no such tag.
+bool mediaTagFor(const std::string& text, const std::string& ref, size_t nth, int& k, int& n);
+// Whether `text` holds any tag at the start of a line.
+bool hasMediaTags(const std::string& text);
+
 // The whole segment: the bracket plus its class suffix. A description longer than
 // kMediaTextMax is cut on a UTF-8 boundary and ends with kMediaCutMark.
 std::string mediaSegment(const MediaLabel& l);

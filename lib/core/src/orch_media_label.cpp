@@ -42,6 +42,71 @@ std::string mediaTag(const MediaLabel& l) {
   return out;
 }
 
+namespace {
+// The decimal number at `i` (1 to 9999), its end in `i`; 0 when there is none.
+int numberAt(const std::string& s, size_t& i) {
+  int v = 0;
+  const size_t from = i;
+  while (i < s.size() && i - from < 4 && s[i] >= '0' && s[i] <= '9') v = v * 10 + (s[i++] - '0');
+  return i > from ? v : 0;
+}
+bool takeLit(const std::string& s, size_t& i, const char* lit) {
+  if (!startsWith(s.substr(i, 16), lit)) return false;
+  for (const char* p = lit; *p; ++p) ++i;
+  return true;
+}
+}  // namespace
+
+bool readMediaTag(const std::string& text, size_t at, MediaLabel& out) {
+  size_t i = at;
+  if (!takeLit(text, i, "[")) return false;
+  if (takeLit(text, i, "image")) out.kind = MediaKind::Image;
+  else if (takeLit(text, i, "file")) out.kind = MediaKind::File;
+  else return false;
+  out.k = out.n = 0;
+  out.ref.clear();
+  out.sentAt.clear();
+  size_t j = i;
+  if (takeLit(text, j, " ") && j < text.size() && text[j] >= '0' && text[j] <= '9') {
+    out.k = numberAt(text, j);
+    if (!takeLit(text, j, "/")) return false;
+    out.n = numberAt(text, j);
+    if (out.k < 1 || out.n < out.k || out.n > kMediaTagMaxN) return false;
+    i = j;
+  }
+  if (takeLit(text, i, " ref=")) {
+    if (i + 16 > text.size() || !validRef(text.substr(i, 16))) return false;
+    out.ref = text.substr(i, 16);
+    i += 16;
+  }
+  if (takeLit(text, i, ", sent ")) {
+    const size_t close = text.find(']', i);
+    if (close == std::string::npos || close == i || text.find('\n', i) < close) return false;
+    out.sentAt = text.substr(i, close - i);
+    i = close;
+  }
+  return takeLit(text, i, "]");
+}
+
+bool mediaTagFor(const std::string& text, const std::string& ref, size_t nth, int& k, int& n) {
+  MediaLabel l;
+  for (size_t at = 0; at < text.size(); at = text.find('\n', at), at = at == std::string::npos ? at : at + 1) {
+    if (text[at] == '[' && readMediaTag(text, at, l) && l.ref == ref && nth-- == 0) {
+      k = l.k;
+      n = l.n;
+      return true;
+    }
+  }
+  return false;
+}
+
+bool hasMediaTags(const std::string& text) {
+  MediaLabel l;
+  for (size_t at = 0; at < text.size(); at = text.find('\n', at), at = at == std::string::npos ? at : at + 1)
+    if (text[at] == '[' && readMediaTag(text, at, l)) return true;
+  return false;
+}
+
 const char kAttachedSuffix[] = " (attached: the photo itself is in this message)";
 const char kMediaNoCard[] = "no memory card is answering";   // ruling 191 item 4 (was "no memory card in the device")
 const char kMediaTooLarge[] = "too large";

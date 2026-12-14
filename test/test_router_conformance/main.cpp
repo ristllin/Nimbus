@@ -669,17 +669,17 @@ void test_a_routed_request_over_its_real_bytes_stubs_the_oldest_photos_first() {
     TEST_ASSERT_EQUAL_MESSAGE(r.routed ? 2 : 4, (int)pixels, r.name.c_str());
     // E2-REP5: the request's dropped-settings record names the photos it sent as lines (and only then).
     TEST_ASSERT_EQUAL_MESSAGE(r.routed ? plain::dropped::kPhotos : 0, late, r.name.c_str());
-    // E2-P1: a message whose photo still rides keeps "[photos of this message attached here: 1 of 1]"; one whose photo
-    // was shed for the real bytes has its photo line and no "attached here" (never a line that says it is here).
+    // E2-P1: a photo shed for the real bytes has its photo line; E2-P2 (ruling 197 item 3): a message of one photo
+    // has no "attached here" line in any state.
     std::vector<std::string> stubs;
     size_t here = 0;
     for (const std::string& l : p.lines) {
       if (l.rfind("[photo p", 0) == 0) stubs.push_back(l);
       here += l.rfind("[photos of this message attached here: 1 of 1]", 0) == 0;
     }
-    TEST_ASSERT_EQUAL_MESSAGE(r.routed ? 2 : 4, (int)here, r.name.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)here, r.name.c_str());
     if (!r.routed) continue;
-    TEST_ASSERT_EQUAL(4, (int)p.lines.size());
+    TEST_ASSERT_EQUAL(2, (int)p.lines.size());
     TEST_ASSERT_EQUAL(2, (int)stubs.size());
     TEST_ASSERT_TRUE_MESSAGE(stubs[0].find("p00000001") != std::string::npos, stubs[0].c_str());
     TEST_ASSERT_TRUE_MESSAGE(stubs[1].find("p00000002") != std::string::npos, stubs[1].c_str());
