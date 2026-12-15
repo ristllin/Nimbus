@@ -31,7 +31,8 @@ test('a failed upload names the next step and does not break chat', async ({ pag
   await openChat(page);
   await page.locator('#chatFile').setInputFiles({ name: 'bad.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
   await expect(page.locator('#chatUpMsg')).toHaveAttribute('data-fb', 'error');
-  await expect(page.locator('#chatUpMsg')).toContainText('try again');
+  await expect(page.locator('#chatUpMsg')).toContainText('Try again');   // the copy pass: "Couldn't attach ... Try again ..."
+  await expect(page.locator('#chatUpMsg')).toContainText('(ref W05-500)');
 });
 
 test('dragging a file over the chat highlights the drop zone', async ({ page }) => {

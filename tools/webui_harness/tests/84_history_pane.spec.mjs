@@ -33,12 +33,12 @@ async function openChat(page) {
   await expect(page.locator('#pane-chat')).toBeVisible();
 }
 
-test('an index still building shows the divider with the row count', async ({ page }) => {
+test('an index still building shows the divider (no row count: the copy pass of 15 Dec 2026)', async ({ page }) => {
   await seedToken(page);
   const seen = [];
   await routeEpisodic(page, seen);
   await openChat(page);
-  await expect(page.locator('#chatIndexing')).toHaveText('Older history is still being indexed: 1234 rows so far.');
+  await expect(page.locator('#chatIndexing')).toHaveText('Older messages are still loading. More appear here shortly.');
   await expect(page.locator('#chatSearchedTo')).toHaveText('Searched back to 2026-10-19');
 });
 
