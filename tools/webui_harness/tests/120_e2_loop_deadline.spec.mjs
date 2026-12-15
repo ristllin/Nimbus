@@ -6,7 +6,7 @@
 import { test, expect } from '@playwright/test';
 import { seedToken, openApp } from './_helpers.mjs';
 
-const kLine = 'On the new engine this bounds each routine run; Hard time limit below bounds a turn.';
+const kLine = 'On the new engine this bounds each routine run (never under 180 s); Hard time limit below bounds a turn.';
 
 const prov = (hasKey) => ({ hasKey, verify: hasKey ? 1 : -1, vts: hasKey ? 1700000000 : 0, orchModel: '', subModel: '', choices: '' });
 

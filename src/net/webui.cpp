@@ -1465,7 +1465,7 @@ static void buildOrchState(String& out) {
     add("orchTrace", "The new engine always keeps the record of each turn; this switch does nothing there.", 0);
     // E2-Z8 G12 (ruling 130 item 5): engine 1's loop and compaction controls, each naming what replaces it.
     add("orchLoop", "The new engine always uses its tools; Max rounds below bounds a turn.", 0);
-    add("loopDeadline", "On the new engine this bounds each routine run; Hard time limit below bounds a turn.", -1);
+    add("loopDeadline", "On the new engine this bounds each routine run (never under 180 s); Hard time limit below bounds a turn.", -1);
     add("compactKB", "Not used by the new engine: it compacts by the model's window, keeping Recent part below.", 2);
     add("compactEff", "", 0);
     // Leftover a (E2-Z8, G83): the Memory page's earlier-engine panels engine 2 does not use; the earlier
