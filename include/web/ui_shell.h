@@ -219,7 +219,7 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 #modalOv .mbody p:last-child{margin:0}
 #modalOv input.minput{width:100%;margin-top:13px;padding:9px 11px;border-radius:10px;border:1px solid var(--line2);background:var(--raise2);color:var(--ink);font-size:13.5px;font-family:inherit}
 #modalOv input.minput:focus{outline:0;border-color:var(--teal)}
-#modalOv .mact{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+#modalOv .mact{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
 #modalOv .mact button.ghost{background:var(--raise3);color:var(--ink2);font-weight:550}
 #modalOv .mact button.danger{background:var(--crit);color:#2a0710}
 #modalOv .mact button[disabled]{opacity:.45;cursor:not-allowed;filter:none}
@@ -293,7 +293,7 @@ a.mdlk{color:var(--teal)}
 <h3 id=modalTitle></h3>
 <div class=mbody id=modalBody></div>
 <input class=minput id=modalInput type=text autocomplete=off autocapitalize=off spellcheck=false style="display:none">
-<div class=mact><button class=ghost id=modalCancel type=button>Cancel</button><button id=modalOk type=button>Confirm</button></div>
+<div class=mact><button class=ghost id=modalAlt type=button hidden></button><button class=ghost id=modalCancel type=button>Cancel</button><button id=modalOk type=button>Confirm</button></div>
 </div></div>
 
 )=====";

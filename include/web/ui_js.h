@@ -1522,9 +1522,11 @@ function toast(msg,ms){const t=$('toast'); if(!t)return; t.textContent=msg||'Sav
 // reused. If the modal DOM is somehow absent, it fails closed (the destructive
 // path is cancelled) rather than silently proceeding.
 R"=====(
+var _mSettle=null;
 function _openModal(o){
   var ov=$('modalOv');
   if(!ov)return Promise.resolve(o.kind==='alert'?true:(o.kind==='prompt'?null:false));
+  if(_mSettle)_mSettle();   // a dialog still open is settled as cancelled first
   return new Promise(function(res){
     $('modalTitle').textContent=o.title||'';
     var body=$('modalBody'); body.innerHTML='';
@@ -1544,11 +1546,14 @@ function _openModal(o){
     // case-insensitively (the caller re-checks the same way), so a lowercase
     // entry is accepted just as the native prompt used to accept it.
 R"=====(
-    var gate=function(){ if(o.confirmWord)ok.disabled=(inp.value.trim().toUpperCase()!==o.confirmWord.toUpperCase()); };
+    var alt=$('modalAlt'); alt.hidden=!o.alt; alt.textContent=o.alt||''; alt.disabled=false;
+    var gate=function(){ if(o.confirmWord)ok.disabled=(inp.value.trim().toUpperCase()!==o.confirmWord.toUpperCase());
+      else if(o.valid)ok.disabled=alt.disabled=!o.valid.test(inp.value.trim()); };
     var done=false;
     var finish=function(val){ if(done)return; done=true;
       ov.classList.remove('show'); document.removeEventListener('keydown',onKey,true);
-      ok.onclick=cancel.onclick=inp.oninput=null; res(val); };
+      ok.onclick=cancel.onclick=alt.onclick=inp.oninput=_mSettle=null; res(val); };
+    _mSettle=function(){ finish(o.esc!==undefined?o.esc:cancelVal()); };
     var okVal=function(){ return isPrompt?inp.value:true; };
     var cancelVal=function(){ return isPrompt?null:false; };
     function onKey(e){
@@ -1559,7 +1564,7 @@ R"=====(
         // Keep focus inside the dialog (native confirm/prompt did), so Tab can't
         // reach the controls behind the dimmed overlay.
 R"=====(
-        var f=[inp,cancel,ok].filter(function(el){return el&&el.offsetParent!==null&&!el.disabled;});
+        var f=[inp,alt,cancel,ok].filter(function(el){return el&&el.offsetParent!==null&&!el.disabled;});
         if(!f.length)return;
         var first=f[0], last=f[f.length-1], a=document.activeElement;
         if(e.shiftKey&&a===first){ e.preventDefault(); last.focus(); }
@@ -1568,7 +1573,8 @@ R"=====(
     }
     ok.onclick=function(){ if(!ok.disabled)finish(okVal()); };
     cancel.onclick=function(){ finish(cancelVal()); };
-    inp.oninput=gate; ok.disabled=!!o.confirmWord;
+    alt.onclick=function(){ if(!alt.disabled)finish({alt:inp.value}); };
+    inp.oninput=gate; ok.disabled=!!o.confirmWord; gate();
     document.addEventListener('keydown',onKey,true);
     ov.classList.add('show');
     (isPrompt?inp:ok).focus();

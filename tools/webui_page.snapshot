@@ -207,7 +207,7 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 #modalOv .mbody p:last-child{margin:0}
 #modalOv input.minput{width:100%;margin-top:13px;padding:9px 11px;border-radius:10px;border:1px solid var(--line2);background:var(--raise2);color:var(--ink);font-size:13.5px;font-family:inherit}
 #modalOv input.minput:focus{outline:0;border-color:var(--teal)}
-#modalOv .mact{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+#modalOv .mact{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
 #modalOv .mact button.ghost{background:var(--raise3);color:var(--ink2);font-weight:550}
 #modalOv .mact button.danger{background:var(--crit);color:#2a0710}
 #modalOv .mact button[disabled]{opacity:.45;cursor:not-allowed;filter:none}
@@ -281,7 +281,7 @@ a.mdlk{color:var(--teal)}
 <h3 id=modalTitle></h3>
 <div class=mbody id=modalBody></div>
 <input class=minput id=modalInput type=text autocomplete=off autocapitalize=off spellcheck=false style="display:none">
-<div class=mact><button class=ghost id=modalCancel type=button>Cancel</button><button id=modalOk type=button>Confirm</button></div>
+<div class=mact><button class=ghost id=modalAlt type=button hidden></button><button class=ghost id=modalCancel type=button>Cancel</button><button id=modalOk type=button>Confirm</button></div>
 </div></div>
 
 <div class=pane id=pane-dash>
@@ -2212,9 +2212,11 @@ function toast(msg,ms){const t=$('toast'); if(!t)return; t.textContent=msg||'Sav
   t.classList.add('show'); clearTimeout(_toastT); _toastT=setTimeout(()=>t.classList.remove('show'),ms||1400);}
 
 
+var _mSettle=null;
 function _openModal(o){
   var ov=$('modalOv');
   if(!ov)return Promise.resolve(o.kind==='alert'?true:(o.kind==='prompt'?null:false));
+  if(_mSettle)_mSettle();   // a dialog still open is settled as cancelled first
   return new Promise(function(res){
     $('modalTitle').textContent=o.title||'';
     var body=$('modalBody'); body.innerHTML='';
@@ -2230,11 +2232,14 @@ function _openModal(o){
     ok.textContent=o.ok||'Confirm'; ok.className=o.danger?'danger':'';
     cancel.textContent=o.cancel||'Cancel'; cancel.style.display=isAlert?'none':'';
 
-    var gate=function(){ if(o.confirmWord)ok.disabled=(inp.value.trim().toUpperCase()!==o.confirmWord.toUpperCase()); };
+    var alt=$('modalAlt'); alt.hidden=!o.alt; alt.textContent=o.alt||''; alt.disabled=false;
+    var gate=function(){ if(o.confirmWord)ok.disabled=(inp.value.trim().toUpperCase()!==o.confirmWord.toUpperCase());
+      else if(o.valid)ok.disabled=alt.disabled=!o.valid.test(inp.value.trim()); };
     var done=false;
     var finish=function(val){ if(done)return; done=true;
       ov.classList.remove('show'); document.removeEventListener('keydown',onKey,true);
-      ok.onclick=cancel.onclick=inp.oninput=null; res(val); };
+      ok.onclick=cancel.onclick=alt.onclick=inp.oninput=_mSettle=null; res(val); };
+    _mSettle=function(){ finish(o.esc!==undefined?o.esc:cancelVal()); };
     var okVal=function(){ return isPrompt?inp.value:true; };
     var cancelVal=function(){ return isPrompt?null:false; };
     function onKey(e){
@@ -2242,7 +2247,7 @@ function _openModal(o){
       else if(e.key==='Enter'){ if(!ok.disabled){ e.preventDefault(); finish(okVal()); } }
       else if(e.key==='Tab'){
 
-        var f=[inp,cancel,ok].filter(function(el){return el&&el.offsetParent!==null&&!el.disabled;});
+        var f=[inp,alt,cancel,ok].filter(function(el){return el&&el.offsetParent!==null&&!el.disabled;});
         if(!f.length)return;
         var first=f[0], last=f[f.length-1], a=document.activeElement;
         if(e.shiftKey&&a===first){ e.preventDefault(); last.focus(); }
@@ -2251,7 +2256,8 @@ function _openModal(o){
     }
     ok.onclick=function(){ if(!ok.disabled)finish(okVal()); };
     cancel.onclick=function(){ finish(cancelVal()); };
-    inp.oninput=gate; ok.disabled=!!o.confirmWord;
+    alt.onclick=function(){ if(!alt.disabled)finish({alt:inp.value}); };
+    inp.oninput=gate; ok.disabled=!!o.confirmWord; gate();
     document.addEventListener('keydown',onKey,true);
     ov.classList.add('show');
     (isPrompt?inp:ok).focus();
