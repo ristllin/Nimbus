@@ -305,6 +305,13 @@ class ToolRegistry {
   ToolResult dispatch(const std::string& name, ArduinoJson::JsonObjectConst args,
                       const Principal& who) const;
 
+  // E2-OWN1 (B1b): when set, a call whose argument has another JSON type than the tool's schema declares is
+  // refused before its handler, answered with text(argument, declared type, declared description); a null
+  // argument counts as absent. Engine 2 sets it (plain::registerMore); unset, dispatch is as before.
+  using ArgTypeText =
+      std::function<std::string(const std::string& arg, const std::string& type, const std::string& description)>;
+  void setArgTypeText(ArgTypeText f) { argTypeText_ = std::move(f); }
+
   // ---- MCP JSON-RPC 2.0 endpoint ----
   // Handle one JSON-RPC request string and return the response string. Supports:
   //   "tools/list"  -> { tools: [{name, description, inputSchema}] }
@@ -331,6 +338,7 @@ class ToolRegistry {
   const GateEntry* gateFor(const std::string& name) const;
 
   UnknownToolHints hints_;
+  ArgTypeText argTypeText_;
   std::string callableNamesText(const std::string& name, const Principal& who) const;
 };
 

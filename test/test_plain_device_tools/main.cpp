@@ -141,6 +141,7 @@ struct Executed {
 };
 
 struct Device {
+  bool ring = true;   // the board table's LED ring (E2-OWN1)
   explicit Device(orch::Role role_ = orch::Role::Admin) : files(card), role(role_) {
     platform.nowMs = [this] { return ms; };
     platform.nowEpoch = [this] { return kEpoch0 + ms / 1000u; };
@@ -168,8 +169,9 @@ struct Device {
       };
       return d;
     };
+    c.hasRing = [this] { return ring; };
     pd::registerDeviceFamilies(reg, fakes.handlers(), c);
-    orch::registerMore(reg);
+    plain::registerMore(reg);   // as the device registers it (src/agent/tools_plain.cpp)
   }
 
   plain::Status boot() {
@@ -241,6 +243,11 @@ static void test_device_family_is_behind_more() {
   const std::string listing = moreCall(dev, R"({"group":"device"})");
   for (const char* n : {"device_status(", "device_log(", "ota_status(", "device_selftest(", "system_health(", "device_control("})
     TEST_ASSERT_TRUE_MESSAGE(has(listing, n), n);
+  // E2-OWN1 B1a: the action argument's type and its declared shapes are in the listing, whole, within the cap.
+  TEST_ASSERT_TRUE_MESSAGE(has(listing, "action (object): type config: sfxVol 0-100"), listing.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(listing, "lights: value full|off"), listing.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(listing, "not shown"), listing.c_str());
+  TEST_MESSAGE(("device listing: " + std::to_string(listing.size()) + " B").c_str());
   TEST_ASSERT_TRUE(has(moreCall(dev, R"({"name":"device_status"})"), "fake status"));
   TEST_ASSERT_TRUE(has(moreCall(dev, R"({"name":"device_log","args":{"match":"nvs","lines":5}})"), "fake log"));
   TEST_ASSERT_EQUAL_STRING(R"({"match":"nvs","lines":5})", dev.fakes.args["log"].c_str());
@@ -387,6 +394,51 @@ static void test_deferred_code_round_trip() {
     TEST_ASSERT_FALSE_MESSAGE(plain::deferredFromCode(c, d, arg), c);
 }
 
+// E2-OWN1 (B1b): any tool's argument of the wrong JSON type is refused before its handler, with the argument's name,
+// the type it must be and its declared description; bench 15 Dec, 11 of 11 fresh chats sent {"action":"led"} first.
+static void test_a_wrong_type_argument_is_refused_with_its_type_and_description() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  const std::string s = moreCall(dev, R"({"name":"device_control","args":{"action":"led"}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "action must be an object: type config: sfxVol 0-100"), s.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "lights: value full|off"), s.c_str());
+  TEST_ASSERT_EQUAL(0, dev.exec.staged);
+  // Any tool: an integer sent as text never reaches the handler.
+  const std::string l = moreCall(dev, R"({"name":"device_log","args":{"match":"nvs","lines":"5"}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(l, "lines must be an integer"), l.c_str());
+  TEST_ASSERT_EQUAL(0, dev.fakes.calls["log"]);
+  // A whole number with a fraction part and a null optional argument are read as before.
+  TEST_ASSERT_TRUE(has(moreCall(dev, R"({"name":"device_log","args":{"lines":5.0,"match":null}})"), "fake log"));
+  TEST_ASSERT_EQUAL(1, dev.fakes.calls["log"]);
+}
+
+// E2-OWN1 (B1c): a led or lights action is applied as written or refused with the action's choices, never coerced
+// (bench 15 Dec: "blink" and "color" were applied as a solid default blue); the result names what was applied, and
+// on a device with no LED ring, where it shows.
+static void test_led_and_lights_are_never_coerced_and_the_result_says_what_was_applied() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (const char* bad : {R"({"type":"led","color":"blue","mode":"blink"})", R"({"led":"blink"})", R"({"led":"on"})",
+                          R"({"type":"led","mode":"blink"})", R"({"type":"led","r":300})", R"({"type":"lights","value":"on"})",
+                          R"({"lights":"on"})", R"({"led":{"mode":"strobe"}})"}) {
+    const std::string s = moreCall(dev, std::string(R"({"name":"device_control","args":{"action":)") + bad + "}}");
+    TEST_ASSERT_TRUE_MESSAGE(has(s, "not applied: l"), (std::string(bad) + " -> " + s.substr(s.size() > 900 ? s.size() - 900 : 0)).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(s, "action keys: type config"), bad);
+  }
+  TEST_ASSERT_EQUAL(0, dev.exec.staged);
+  std::string s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"led","mode":"flash","r":255,"g":0,"b":0}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: led flash, colour 255,0,0"), s.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(s, "status screen"), s.c_str());
+  s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"led"}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: led solid, colour 0,120,255"), s.c_str());
+  s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"lights"}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: lights full"), s.c_str());
+  TEST_ASSERT_EQUAL(3, dev.exec.staged);
+  dev.ring = false;   // a board with no LED ring: the result says where it shows
+  s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"led","mode":"pulse","brightness":40}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: led pulse, colour 0,120,255, brightness 40, on the status screen's drawn ring (no LED ring)"), s.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_device_family_is_behind_more);
@@ -399,5 +451,7 @@ int main(int, char**) {
   RUN_TEST(test_docs_family_reaches_search_and_read);
   RUN_TEST(test_deferred_code_round_trip);
   RUN_TEST(test_a_head_switch_the_store_refuses_is_not_reported_done);
+  RUN_TEST(test_a_wrong_type_argument_is_refused_with_its_type_and_description);
+  RUN_TEST(test_led_and_lights_are_never_coerced_and_the_result_says_what_was_applied);
   return UNITY_END();
 }

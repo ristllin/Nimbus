@@ -9,6 +9,8 @@
 #include <iterator>
 #include <memory>
 
+#include <solide/board.h>               // board().hasRing - the LED ring or the drawn one (E2-OWN1)
+
 #include "device_log_tool.h"           // devicelog::run - device.log
 #include "nimbus/harness/plain/head_slot.h"   // kHeadSlots - the switch follows the slots (E2-R8a)
 #include "nimbus/orch/models_tool.h"   // registerModelsTool - models.list on a private registry
@@ -71,6 +73,7 @@ void registerPlainDevice(nimbus::orch::ToolRegistry& reg) {
     return std::string(chat.c_str(), chat.length());
   };
   c.apply = controlDeps;
+  c.hasRing = [] { return solide::board().hasRing; };   // E2-OWN1: the board table, never a board name
   plaindevice::registerDeviceFamilies(reg, h, c);
 }
 

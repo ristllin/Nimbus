@@ -145,6 +145,7 @@ const ToolClassRow kRows[] = {
 constexpr size_t kDescMax = 240;   // a listed description (PRD section 4)
 constexpr size_t kEchoMax = 64;    // a model-written name echoed in an error
 constexpr size_t kSigMax = 200;    // one tool's signature (a connector's schema may be long)
+constexpr size_t kArgDescMax = 400;   // one argument's declared description in a listing (E2-OWN1)
 
 }  // namespace
 
@@ -262,6 +263,23 @@ std::string signature(const std::string& spelled, const std::string& schemaJson,
   return oneLine(out) + ")";
 }
 
+// E2-OWN1 (B1a): every argument that is not a plain string, as " | name (type): description" in the schema's
+// order (a type alone when it declares no description; each description clipped to kArgDescMax), so a listing
+// shows an object argument's shape before the first call. Words come from the declaration itself.
+std::string argDetails(const std::string& schemaJson) {
+  JsonDocument d;
+  std::string out;
+  if (deserializeJson(d, schemaJson)) return out;
+  for (JsonPairConst kv : d["properties"].as<JsonObjectConst>()) {
+    JsonObjectConst p = kv.value().as<JsonObjectConst>();
+    const char* type = p["type"] | "";
+    if (!*type || std::strcmp(type, "string") == 0) continue;
+    out += " | " + std::string(kv.key().c_str()) + " (" + type + ")";
+    const char* desc = p["description"] | "";
+    if (*desc) out += ": " + clipUtf8(oneLine(desc), kArgDescMax);
+  }
+  return out;
+}
 
 // Lines in order while they fit `cap` with room for a tail naming the rest; the tail is
 // `tailLead` and the names that did not fit, itself clipped to the cap.
@@ -297,7 +315,8 @@ std::string groupListing(const ToolRegistry& reg, const std::string& group, cons
   for (const ToolRegistry::Spec& s : reg.toolSpecs()) {
     if (group != groupOf(reg, s.name) || !reachable(reg, s.name, who)) continue;
     const std::string spelled = spelledFor(who, s.name);
-    lines.push_back(signature(spelled, s.schemaJson, false) + ": " + clipUtf8(oneLine(s.description), kDescMax));
+    lines.push_back(signature(spelled, s.schemaJson, false) + ": " + clipUtf8(oneLine(s.description), kDescMax) +
+                    argDetails(s.schemaJson));
     names.push_back(spelled);
   }
   return fitLines(lines, names, "not shown: ", kMoreListMax);

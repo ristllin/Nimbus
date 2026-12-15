@@ -620,8 +620,16 @@ inline constexpr char kSpeakFailed[] = "not spoken: ";
 // summary after these leads; a restart or a head switch runs once the reply is sent.
 inline constexpr char kControlApplied[] = "applied: ";
 inline constexpr char kControlNotApplied[] = "not applied: ";
-inline constexpr char kControlNoAction[] = "action must be an object";
 inline constexpr char kControlAfterReply[] = " (runs after this reply is sent)";
+// E2-OWN1 (B1c, src/agent/tools_plain_lights.h): a led or lights field no executor reads as written ("not applied: led
+// mode blink"), and what a staged one shows ("applied: led flash, colour 255,0,0, brightness 40"); kControlScreenRing
+// after it on a device with no LED ring (the board table's hasRing).
+inline constexpr char kLed[] = "led ";
+inline constexpr char kLedMode[] = "led mode ";
+inline constexpr char kLights[] = "lights ";
+inline constexpr char kLedColour[] = ", colour ";
+inline constexpr char kLedBrightness[] = ", brightness ";
+inline constexpr char kControlScreenRing[] = ", on the status screen's drawn ring (no LED ring)";
 // connector_tools and connector_call (lane E2-C2, plain/connectors.h; PC-0582). Facts only: each refusal is
 // kConnNot and one reason; a provider's own text follows fenced as outside content.
 inline constexpr char kConnNot[] = "not run: ";
@@ -667,6 +675,11 @@ inline constexpr char kConnMoreTools[] = " more not kept";
 inline constexpr char kSrcConnHeld[] = "[connector answers in this range were not searched; ";
 inline constexpr char kConnRo[] = " ro";
 inline constexpr char kConnChanges[] = " changes";
+// E2-OWN1 (B1b): any tool's argument of another JSON type than its schema declares, refused before the tool runs
+// (plain/arg_types.h): "<argument> must be a|an <type>", then ": " and the argument's declared description.
+inline constexpr char kArgMustBe[] = " must be ";
+inline constexpr char kArgA[] = "a ";
+inline constexpr char kArgAn[] = "an ";
 // E2-BFIX4 (PC-0285): an unknown key's answer, "not applied: unsupported; action keys: " and the action
 // argument's own description (the declaration's words).
 inline constexpr char kControlKeys[] = "; action keys: ";

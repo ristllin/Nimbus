@@ -615,7 +615,13 @@ static void test_no_domain_word_reaches_a_model() {
     std::string all = c.sys.core + "\n" + c.sys.notes + "\n" + c.sys.digests;
     for (const plain::ToolSpec& t : c.tools) all += "\n" + t.name + " " + t.description + " " + t.schemaJson;
     all += "\n" + toolsIndex(rig.reg, s->who);
-    for (size_t i = 0; i < gc; i++) all += "\n" + groupListing(rig.reg, g[i].name, s->who);
+    for (size_t i = 0; i < gc; i++) {
+      const std::string l = groupListing(rig.reg, g[i].name, s->who);
+      // E2-OWN1 B1a: with each non-string argument's type and description, every group still lists whole.
+      TEST_ASSERT_TRUE_MESSAGE(l.find("not shown: ") == std::string::npos, (at + " " + g[i].name + ": " + l).c_str());
+      TEST_ASSERT_TRUE_MESSAGE(l.size() <= kMoreListMax, (at + " " + g[i].name).c_str());
+      all += "\n" + l;
+    }
     TEST_ASSERT_EQUAL_STRING_MESSAGE("", domainWordIn(all).c_str(), at.c_str());
   });
 }

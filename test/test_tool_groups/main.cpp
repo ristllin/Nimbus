@@ -556,6 +556,61 @@ static void test_group_listing_is_bounded_and_callable() {
   TEST_MESSAGE(("largest listing: " + std::to_string(l.size()) + " B for 20 tools at the description ceiling").c_str());
 }
 
+// Lane E2-OWN1 (B1a): a group listing shows each argument that is not a plain string with its type and its
+// declared description, so a model reads an object argument's shape before its first call (bench 15 Dec: the
+// device group listed "device_control(action)" and 11 of 11 fresh chats sent a string first).
+static void test_listing_shows_non_string_arguments_with_type_and_description() {
+  ToolRegistry reg;
+  reg.add("shape_tool", "Changes a thing.", [](JsonObjectConst, const Principal&) { return ToolResult::ok(""); },
+          R"({"type":"object","properties":{"name":{"type":"string"},"action":{"type":"object","description":"kind a: x 1-9; kind b: y"},"count":{"type":"integer"}},"required":["action"]})");
+  reg.setClass("shape_tool", ToolClass{"device", Taint::Internal, EffectClass::Effect});
+  registerMore(reg);
+  const std::string l = groupListing(reg, "device", classCaller(OwnerTurn).who);
+  TEST_ASSERT_TRUE_MESSAGE(l.find("shape_tool(name?, action, count?): Changes a thing.") != std::string::npos, l.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(l.find("action (object): kind a: x 1-9; kind b: y") != std::string::npos, l.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(l.find("count (integer)") != std::string::npos, l.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(l.find("name (") == std::string::npos, l.c_str());   // a plain string stays as it was
+  // The tools index (system text) is unchanged: required names only.
+  TEST_ASSERT_TRUE_MESSAGE(toolsIndex(reg, classCaller(OwnerTurn).who).find("(object)") == std::string::npos,
+                           toolsIndex(reg, classCaller(OwnerTurn).who).c_str());
+}
+
+// E2-OWN1 (B1b): with the argument-type text set, the registry refuses an argument of another JSON type before the
+// handler (a type list allows any of its types; null reads as absent); unset (engine 1), the handler runs as before.
+static void test_registry_refuses_a_wrong_type_argument_only_when_set() {
+  int ran = 0;
+  auto build = [&ran](ToolRegistry& reg) {
+    reg.add("typed", "d", [&ran](JsonObjectConst, const Principal&) { ran++; return ToolResult::ok("ran"); },
+            R"({"type":"object","properties":{"action":{"type":"object","description":"the shape"},"n":{"type":["integer","null"]},"s":{"type":"string"}}})");
+  };
+  const Principal who = classCaller(OwnerTurn).who;
+  JsonDocument a;
+  deserializeJson(a, R"({"action":"led"})");
+  ToolRegistry plainReg;
+  build(plainReg);
+  TEST_ASSERT_TRUE(plainReg.dispatch("typed", a.as<JsonObjectConst>(), who).success);
+  TEST_ASSERT_EQUAL(1, ran);
+  ToolRegistry checked;
+  build(checked);
+  checked.setArgTypeText([](const std::string& arg, const std::string& type, const std::string& desc) {
+    return arg + "|" + type + "|" + desc;
+  });
+  const ToolResult r = checked.dispatch("typed", a.as<JsonObjectConst>(), who);
+  TEST_ASSERT_FALSE(r.success);
+  TEST_ASSERT_EQUAL_STRING("action|object|the shape", r.error.c_str());
+  TEST_ASSERT_EQUAL(1, ran);
+  deserializeJson(a, R"({"action":{},"n":null,"s":"x"})");
+  TEST_ASSERT_TRUE(checked.dispatch("typed", a.as<JsonObjectConst>(), who).success);
+  deserializeJson(a, R"({"n":"7"})");
+  TEST_ASSERT_EQUAL_STRING("n|integer|", checked.dispatch("typed", a.as<JsonObjectConst>(), who).error.c_str());
+  deserializeJson(a, R"({"s":3})");
+  TEST_ASSERT_EQUAL_STRING("s|string|", checked.dispatch("typed", a.as<JsonObjectConst>(), who).error.c_str());
+  ToolRegistry copy = checked;   // a copy (a routine's registry) keeps the check
+  deserializeJson(a, R"({"action":[1]})");
+  TEST_ASSERT_FALSE(copy.dispatch("typed", a.as<JsonObjectConst>(), who).success);
+  TEST_ASSERT_EQUAL(2, ran);
+}
+
 static void test_tools_index_names_required_arguments_within_512() {
   Rig rig(false);
   for (int c = 0; c < kClasses; c++) {
@@ -746,6 +801,8 @@ int main(int, char**) {
   RUN_TEST(test_more_refuses_bad_shapes_without_running_anything);
   RUN_TEST(test_unknown_name_returns_bounded_callable_names);
   RUN_TEST(test_group_listing_is_bounded_and_callable);
+  RUN_TEST(test_listing_shows_non_string_arguments_with_type_and_description);
+  RUN_TEST(test_registry_refuses_a_wrong_type_argument_only_when_set);
   RUN_TEST(test_tools_index_names_required_arguments_within_512);
   RUN_TEST(test_call_class_unwraps_more);
   RUN_TEST(test_spelling_by_caller);

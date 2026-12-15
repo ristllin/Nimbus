@@ -1,5 +1,6 @@
 // Routine runs and held delivery (plain/unattended.h). Lane RB-U1a.
 #include "nimbus/harness/plain/unattended.h"
+#include "nimbus/harness/plain/arg_types.h"   // registerMore with the argument type check (E2-OWN1)
 
 #include <ArduinoJson.h>
 
@@ -623,7 +624,7 @@ struct Fire {
     // G06, G07: a tool behind more is reached through the fire's own router, which lists and
     // resolves only this copy's tools (`reg` is never copied after this).
     if (behindMore(reg, allowed)) {
-      orch::registerMore(reg);
+      plain::registerMore(reg);   // E2-OWN1: the copy keeps the argument type check
       allowed.push_back(orch::kMoreTool);
     }
     std::string names;   // E2-Z17 (B1): the tools this fire offers and whether grants applied, for its log

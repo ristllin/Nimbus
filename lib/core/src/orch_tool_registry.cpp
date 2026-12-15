@@ -1,5 +1,7 @@
 #include "nimbus/orch/tool_registry.h"
 
+#include <cstring>
+
 #include "nimbus/orch/provider_slots.h"   // findProviderSlot - the provider label (CUM-538)
 #include "nimbus/orch/wire_limits.h"     // kToolTextMax - the provider-bound text ceiling
 #include "nimbus/utf8.h"                 // utf8Repair / utf8ClipNoted - the tool-result boundary
@@ -237,6 +239,54 @@ std::string unknownArgs(const Tool& t, JsonObjectConst args) {
       out += (out.empty() ? "" : ", ") + std::string(kv.key().c_str());
   return out;
 }
+// E2-OWN1 (B1b): does `v` have the JSON type `type` names? An integer also accepts a whole number written with
+// a fraction part; a type this check does not know passes.
+bool hasJsonType(JsonVariantConst v, const char* type) {
+  if (!std::strcmp(type, "string")) return v.is<const char*>();
+  if (!std::strcmp(type, "boolean")) return v.is<bool>();
+  if (!std::strcmp(type, "object")) return v.is<JsonObjectConst>();
+  if (!std::strcmp(type, "array")) return v.is<ArduinoJson::JsonArrayConst>();
+  if (!std::strcmp(type, "number")) return v.is<double>() && !v.is<bool>();
+  if (!std::strcmp(type, "integer")) {
+    if (v.is<bool>() || !v.is<double>()) return false;
+    const double d = v.as<double>();
+    return d == (double)(long long)d;
+  }
+  return true;
+}
+
+// The first argument of the call whose type its schema does not allow, answered by `text`; "" when every one
+// fits (or the tool is a router, or declares no types).
+std::string wrongTypeArg(const Tool& t, JsonObjectConst args, const ToolRegistry::ArgTypeText& text) {
+  if (!text || t.router || args.isNull() || args.size() == 0) return "";
+  if (t.schemaJson.find("\"type\"") == std::string::npos) return "";
+  JsonDocument schema;
+  if (deserializeJson(schema, t.schemaJson)) return "";
+  JsonObjectConst props = schema["properties"].as<JsonObjectConst>();
+  for (JsonPairConst kv : args) {
+    JsonVariantConst decl = props[kv.key()];
+    if (decl.isNull() || kv.value().isNull()) continue;
+    JsonVariantConst type = decl["type"];
+    std::string named;   // the declared type, or the allowed ones joined by '|'
+    bool fits = false;
+    if (type.is<const char*>()) {
+      named = type.as<const char*>();
+      fits = hasJsonType(kv.value(), named.c_str());
+    } else if (type.is<ArduinoJson::JsonArrayConst>()) {
+      for (JsonVariantConst one : type.as<ArduinoJson::JsonArrayConst>()) {
+        const char* n = one | "";
+        if (!std::strcmp(n, "null")) continue;
+        named += (named.empty() ? "" : "|") + std::string(n);
+        fits = fits || hasJsonType(kv.value(), n);
+      }
+    } else {
+      continue;
+    }
+    if (!fits && !named.empty()) return text(kv.key().c_str(), named, decl["description"] | "");
+  }
+  return "";
+}
+
 // The access verdict for a call: a router's own call is allowed here, because each tool
 // it reaches is checked by name, arguments and caller on its own dispatch.
 ToolRegistry::Verdict routerOrAccess(const ToolRegistry& reg, const Tool& t, JsonObjectConst args,
@@ -277,6 +327,8 @@ ToolResult ToolRegistry::dispatch(const std::string& name, JsonObjectConst args,
   if (g && !g->open())
     return ToolResult::fail(g->reason.empty() ? ("tool unavailable: " + name) : g->reason);
   if (!t->handler) return ToolResult::fail("tool has no handler: " + name);
+  const std::string wrongType = wrongTypeArg(*t, args, argTypeText_);
+  if (!wrongType.empty()) return ToolResult::fail(wrongType);
   ToolResult res = t->handler(args, who);
   // A tool argument never disappears in silence, on any provider (VNC gap pass, 1 Nov).
   const std::string ignored = unknownArgs(*t, args);

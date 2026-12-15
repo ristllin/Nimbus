@@ -16,6 +16,8 @@
 #include <utility>
 
 #include "nimbus/harness/device_apply.h"
+#include "nimbus/harness/plain/arg_types.h"   // argTypeText - a non-object action (E2-OWN1)
+#include "tools_plain_lights.h"                 // lightUnread, lightApplied - led and lights as written (E2-OWN1)
 #include "nimbus/harness/output_caps.h"     // modelFitNote - a head unfit for daily use (G86)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"     // tool_results::kControl*
@@ -76,6 +78,7 @@ struct ControlDeps {
   std::function<bool()> unattended;
   std::function<std::string()> chat;
   std::function<DeviceApplyDeps()> apply;
+  std::function<bool()> hasRing;   // E2-OWN1: the board table's LED ring (unset: a ring)
 };
 
 // `name` with its engine-2 declaration over `h`; false when either is missing.
@@ -142,19 +145,23 @@ inline void deferAfterReply(nimbus::orch::ToolResult& r, bool restart, const std
 // One device action now, by the shared applier (engine 1's device.control, the same caller rules
 // and summary); a restart or a model switch it accepts is recorded and asked of the turn instead.
 inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,
-                                              bool unattended, const std::string& chat, DeviceApplyDeps d) {
+                                              bool unattended, const std::string& chat, DeviceApplyDeps d,
+                                              bool ring = true) {
   namespace tr = plain::texts::tool_results;
   using nimbus::orch::ToolResult;
   const std::string refused =
       nimbus::orch::actionRefusal(kControlName, nimbus::orch::actionCaller(who, unattended));
   if (!refused.empty()) return ToolResult::fail(refused);
   const ArduinoJson::JsonVariantConst given = a["action"];
-  if (!given.is<ArduinoJson::JsonObjectConst>()) return ToolResult::fail(tr::kControlNoAction);
+  // E2-OWN1 (B1b): the registry refuses a non-object action first; this answers a direct call the same way.
+  if (!given.is<ArduinoJson::JsonObjectConst>()) return ToolResult::fail(plain::argTypeText("action", "object", controlKeys()));
   ArduinoJson::JsonDocument doc;
   doc.set(given);   // a config object in its knobs' form (knobForm), keyed or typed
   if (doc[kConfig].is<ArduinoJson::JsonObject>()) knobForm(doc[kConfig].as<ArduinoJson::JsonObject>());
   else if (doc["type"] == kConfig) knobForm(doc.as<ArduinoJson::JsonObject>());
   const ArduinoJson::JsonVariantConst action = doc.as<ArduinoJson::JsonVariantConst>();
+  const std::string coerced = lightUnread(action);
+  if (!coerced.empty()) return ToolResult::fail(tr::kControlNotApplied + coerced + tr::kControlKeys + controlKeys());
   const nimbus::orch::ValidatedAction va = nimbus::orch::validateAction(action);
   if (keyRefused(va)) return ToolResult::fail(tr::kControlNotApplied + va.reason + tr::kControlKeys + controlKeys());
   const std::string unknown = unreadKeys(va, action);
@@ -174,6 +181,9 @@ inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, co
   const DeviceOutcome dev = applyDeviceAction(json, who, unattended, chat, d, &risk);
   if (dev.refusedWhole) return ToolResult::fail(tr::kControlNotApplied + dev.refusals);
   ToolResult r = ToolResult::ok(appliedText(dev, unknown, risk));
+  const bool light = va.kind == nimbus::orch::ActionKind::Led || va.kind == nimbus::orch::ActionKind::Lights;
+  if (light && (dev.summary == "led " || dev.summary == "lights "))   // staged: say what, not the applier's token
+    r.output = tr::kControlApplied + lightApplied(va, ring) + risk + dev.replyNote;
   // G86 (E2-Z8): engine 1's fitness note on an accepted head switch (apply.cpp), once, in the result.
   const size_t slash = head.find('/');
   if (slash != std::string::npos) {
@@ -209,7 +219,8 @@ inline void registerDeviceFamilies(nimbus::orch::ToolRegistry& reg, const Handle
   bindDeclared(reg, "models.list", h.modelsList);
   if (!c.apply) return;
   bindDeclared(reg, kControlName, [c](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
-    return deviceControl(a, who, c.unattended && c.unattended(), c.chat ? c.chat() : std::string(), c.apply());
+    return deviceControl(a, who, c.unattended && c.unattended(), c.chat ? c.chat() : std::string(), c.apply(),
+                         !c.hasRing || c.hasRing());
   });
 }
 

@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "nimbus/harness/plain/arg_types.h"  // registerMore with the argument type check (E2-OWN1)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema, kWriteContentMax(Short)
 #include "nimbus/orch/file_store.h"
 #include "nimbus/orch/file_tools.h"
@@ -241,7 +242,7 @@ class HostedFileTools {
           },
           d.schema);
     }
-    if (!reg.has(orch::kMoreTool)) orch::registerMore(reg);
+    if (!reg.has(orch::kMoreTool)) agent::plain::registerMore(reg);   // E2-OWN1: with the argument type check
   }
 
   // EngineDeps::recentFiles for one person: the files that person may read, with their write times.

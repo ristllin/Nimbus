@@ -9,6 +9,7 @@
 #include "file_tools_device.h"              // lanes RB-N2b, E2-TOOLS: the plain file tools
 #include "connector_tools_dev.h"           // lane E2-C2: connector_tools, connector_call
 #include "history_tools_device.h"           // lane E2-SRCH: search and view
+#include "nimbus/harness/plain/arg_types.h"   // registerMore with the argument type check (E2-OWN1)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"     // tool_results::kWebSearchNoKey
 #include "nimbus/harness/providers.h"       // hostedWebSearch(Available) - the provider's own search
@@ -133,7 +134,7 @@ void registerMemoryFamilies(nimbus::orch::ToolRegistry& reg, const nimbus::orch:
   skillsplain::registerSkills(reg, turnOrigin);   // E2-P-SKILL: the skills group behind more
   registerPlainDevice(reg);                // E2-P-TOOLS: device, people and docs behind more
   (void)agent::plain::bindOpenQ(reg, prefs::openQContext());   // E2-Z8 G04: behind more, owner only
-  nimbus::orch::registerMore(reg);
+  agent::plain::registerMore(reg);   // E2-OWN1: with the argument type check (plain/arg_types.h)
 }
 
 void registerModelsFamily(nimbus::orch::ToolRegistry& reg, const nimbus::orch::ModelsToolHandlers& h) {

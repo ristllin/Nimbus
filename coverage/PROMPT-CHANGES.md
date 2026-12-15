@@ -2588,3 +2588,12 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-COPYA, the owner's copy pass of 15 Dec 2026, third read of P/analysis-2026-12-12/third-read-copya-2026-12-15-result.json; the provider refusal and park lines file under RB-R4 as PC-0257 did)
 - prd: section 8 (8.9), section 11 (the class shrinks); the owner's copy pass of 15 Dec 2026
 - why: the third read's table test found the voice card's key words at 52 B for "Cumulo Nimbus" (the card holds 48): "<Name> refused the key. Check it." in place of "Voice can't sign in to <Name>. Check its key."; keyOrModelShortAnswer is composed from the decision's own words (refusalWhy, refusalFix) in place of its whole literal (the image). The model's per-turn pause fact (orch_head_switch.cpp) is back at its base text (the third read: no catalog scans that file). Tests: test_plain_chat_binding (the one table: every place, real bodies through the binding), test_provider_park, test_orch_head_switch.
+### PC-0611: any tool's wrong-type argument is answered with its type and description; led and lights are never coerced (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 12085 -> 12189
+- sha8: e06c2546 -> 501b4b4a
+- lane: E2-OWN1 (B1)
+- prd: section 4 (the groups behind more and their tools' results); AGENTS.md rule 9
+- why: the owner's first hours on v5.9.0 (15 Dec): "the light flash failed". Bench, Sonnet 5.5, 11 of 11 fresh chats: the first device_control call sent {"action":"led"} because the device group's listing named the argument only, and the answer "action must be an object" named no shape; the retry was "applied" in shapes the shared validator coerces ({"led":"blink"} and "color" became a solid default blue) and the replies said "flashing". (a) The listing shows each non-string argument's type and its declared description (lib/core/src/orch_tool_groups.cpp argDetails, punctuation only; the words are the declarations'). (b) Every engine-2 registry (plain::registerMore, plain/arg_types.h) refuses an argument of another JSON type before the handler: "<arg> must be a|an <type>: <its declared description>" (kArgMustBe, kArgA, kArgAn); kControlNoAction is removed. (c) device_control refuses a led or lights field no executor reads as written, with the action's own words after kControlKeys (src/agent/tools_plain_lights.h), and a staged one answers what it shows (kLed, kLedMode, kLights, kLedColour, kLedBrightness), with kControlScreenRing on a device whose board table has no LED ring. Facts only, no instruction; 104 B under the ceiling.
