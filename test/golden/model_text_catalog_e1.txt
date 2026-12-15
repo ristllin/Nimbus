@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
-# class device_notes bytes=53506 ceiling=54203 entries=1448 sha8=1c33bcd0
+# class device_notes bytes=53635 ceiling=54203 entries=1452 sha8=a0cc10ff
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
 # class tool_results bytes=36642 ceiling=41962 entries=1081 sha8=b99fffa4
 # class side_prompts bytes=7395 ceiling=9795 entries=117 sha8=68383f73
@@ -1734,9 +1734,13 @@ device_notes	src/main.cpp	ae92fedd	14	". What's new: "
 device_notes	src/main.cpp	92b2c95e	8	"Version "
 device_notes	src/main.cpp	916dead7	9	" is ready"
 device_notes	src/main.cpp	ae92fedd	14	". What's new: "
-device_notes	src/main.cpp	7983aeea	79	". Reply /update to install it, or use Software update on the device's web page."
+device_notes	src/main.cpp	fa4c4303	80	". Reply /update to install it, or press Install Update on the device's web page."
+device_notes	src/main.cpp	92b2c95e	8	"Version "
+device_notes	src/main.cpp	97f0d209	54	" is ready; it can't install over Wi-Fi on this version"
 device_notes	src/main.cpp	92b2c95e	8	"Version "
 device_notes	src/main.cpp	7ce4fe0a	77	" is ready; it won't install by itself until it's checked with your AI service"
+device_notes	src/main.cpp	92b2c95e	8	"Version "
+device_notes	src/main.cpp	f27aa1b7	58	" is ready; it hasn't been checked with your AI service yet"
 device_notes	src/main.cpp	2f1ca376	29	"Installing an update over USB"
 device_notes	src/main.cpp	d0065a09	19	"Installing version "
 device_notes	src/main.cpp	bdf54a2b	22	"The update to version "
