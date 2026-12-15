@@ -90,14 +90,12 @@ its own radio), and the wizard carries you to the device's new LAN address
 automatically. "Home Wi-Fi connected + setup hotspot off" is the healthy end
 state, not a failure.
 
-:::note Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key
-Memory turns what you share into embeddings, which only these providers make. The
-device uses whichever of them you add, chosen before the first memory is stored, so
-a Cumulo Nimbus key alone or a Mistral key alone gives working memory. With only an
-Anthropic or Z.ai key, chat works and the wizard and the **Memory** page say that
-long-term memory is off until you add one of the three. Since v6.0.0 the assistant
-keeps its notes and the whole conversation without embeddings; embeddings are what
-searches the stored long-term memories by meaning.
+:::note Notes need no extra key; searching stored memories by meaning needs one of three
+Since v6.0.0 the assistant keeps new facts as notes and keeps the whole conversation with any
+provider key. Searching long-term memories by meaning (the memories the earlier engine stored)
+needs embeddings, which only a Cumulo Nimbus, OpenAI or Mistral key makes: the device uses
+whichever of them you add. With only an Anthropic or Z.ai key, notes and chat work, and the wizard
+and the **Memory** page say that long-term memory is off until you add one of the three.
 :::
 
 ## What works with which provider

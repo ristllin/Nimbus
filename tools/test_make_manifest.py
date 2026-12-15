@@ -245,9 +245,12 @@ def test_hold_line_rides_the_manifest_unsigned():
         _cli("--version", "v5.2.0", "--key", str(KEY), "--out", str(plain), f"nimbus-tft={fw}")
         _cli("--version", "v5.2.0", "--key", str(KEY), "--out", str(held), "--hold-line", "e1", f"nimbus-tft={fw}")
         p, h = json.loads(plain.read_text()), json.loads(held.read_text())
-        assert "holdHeads" not in p
+        assert "holdHeads" not in p and "holdLine" not in p
         assert h["holdHeads"] == GOLDEN_HOLD["e1"]
-        assert {k: v for k, v in h.items() if k != "holdHeads"}.keys() == p.keys()
+        # Lane E2-FLIP: holdLine names the line the hold guards against moving onto (firmware from
+        # v6.0.0 on skips a hold of the line it already runs; v5.2.x's filter drops the field).
+        assert h["holdLine"] == "e1"
+        assert {k: v for k, v in h.items() if k not in ("holdHeads", "holdLine")}.keys() == p.keys()
         v = h["variants"]["nimbus-tft"]
         assert v["sha256"] == p["variants"]["nimbus-tft"]["sha256"]
         msg = M.sig_message(h["version"], "nimbus-tft", v["sha256"])

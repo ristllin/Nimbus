@@ -4,6 +4,8 @@
 #include <cstring>
 #include <string>
 
+#include <ArduinoJson.h>
+
 #include "nimbus/ota/ota_logic.h"
 #include "nimbus/orch/head_qual.h"
 #include "published_v520_manifest.h"
@@ -949,6 +951,68 @@ static void test_hold_unknown_head_is_held() {
   TEST_ASSERT_FALSE(headHeld(m, "", ""));
 }
 
+// Lane E2-FLIP (review A): holdLine names the line a hold guards against moving ONTO. A device
+// already running that line is not held by it (an engine-2 device takes the next engine-2 fix);
+// a device on another line is. Absent or malformed: the hold applies (fail safe: held), and a
+// malformed holdLine never rejects the manifest (older firmware's behaviour, held).
+static void test_hold_line_skips_the_line_already_running() {
+  ManifestInfo m;
+  TEST_ASSERT_TRUE(parseHeld("\"holdHeads\":[\"*/*\"],\"holdLine\":\"e2\"", m));
+  TEST_ASSERT_TRUE(headHeld(m, "openai", "gpt-5.6"));
+  TEST_ASSERT_FALSE(holdApplies(m, "e2"));   // engine 2 on a held model: not held by an e2 hold
+  TEST_ASSERT_TRUE(holdApplies(m, "e1"));    // engine 1 is
+  TEST_ASSERT_TRUE(holdApplies(m, ""));
+  TEST_ASSERT_TRUE(holdApplies(m, nullptr));
+  TEST_ASSERT_TRUE(parseHeld("\"holdHeads\":[\"*/*\"],\"holdLine\":\"e1\"", m));
+  TEST_ASSERT_TRUE(holdApplies(m, "e2"));
+  TEST_ASSERT_FALSE(holdApplies(m, "e1"));
+  TEST_ASSERT_TRUE(parseHeld("\"holdHeads\":[\"*/*\"]", m));   // absent: held
+  TEST_ASSERT_TRUE(holdApplies(m, "e2"));
+  TEST_ASSERT_TRUE(holdApplies(m, "e1"));
+  const char* malformed[] = {"\"E2\"", "\"e3\"", "\"\"", "\"e22\"", "2", "[\"e2\"]", "{\"e2\":1}", "null", "true"};
+  for (const char* v : malformed) {
+    char field[96];
+    snprintf(field, sizeof field, "\"holdHeads\":[\"*/*\"],\"holdLine\":%s", v);
+    const char* err = nullptr;
+    TEST_ASSERT_TRUE_MESSAGE(parseHeld(field, m, &err), v);   // the manifest stands
+    TEST_ASSERT_TRUE_MESSAGE(holdApplies(m, "e2"), v);        // and the hold applies
+    TEST_ASSERT_TRUE_MESSAGE(holdApplies(m, "e1"), v);
+  }
+}
+
+// Review A: v5.2.x ignores the new field. v5.2.1's parser (lib/core/src/ota_logic.cpp at the v5.2.1
+// tag, the same at v5.2.0) reads the manifest through this exact filter; a field it does not name is
+// dropped before anything reads it, so the v6.0.0 manifest parses there with holdHeads intact.
+static void test_v521_filter_drops_hold_line() {
+  char json[2048];
+  makeHeldJson(json, sizeof json, "v6.0.0",
+               "\"holdHeads\":[\"*/*\",\"!anthropic/claude-sonnet-5-5-*\",\"!anthropic/claude-sonnet-5-5\"],"
+               "\"holdLine\":\"e2\"");
+  JsonDocument filter;   // v5.2.1's filter rules, verbatim
+  filter["schema"] = true;
+  filter["version"] = true;
+  filter["build"] = true;
+  filter["notes"] = true;
+  filter["minVersion"] = true;
+  filter["holdHeads"] = true;
+  JsonObject fv = filter["variants"]["nimbus-tft"].to<JsonObject>();
+  fv["url"] = true;
+  fv["size"] = true;
+  fv["sha256"] = true;
+  fv["sig"] = true;
+  JsonDocument doc;
+  TEST_ASSERT_TRUE(deserializeJson(doc, json, strlen(json), DeserializationOption::Filter(filter)) ==
+                   DeserializationError::Ok);
+  TEST_ASSERT_FALSE(doc["holdLine"].is<const char*>());
+  TEST_ASSERT_TRUE(doc.as<JsonObjectConst>()["holdLine"].isNull());
+  TEST_ASSERT_EQUAL(3, (int)doc["holdHeads"].as<JsonArrayConst>().size());
+  TEST_ASSERT_EQUAL_STRING("v6.0.0", doc["version"] | "");
+  // And this tree's parser, which reads the field, parses the same manifest whole.
+  ManifestInfo m;
+  TEST_ASSERT_TRUE(parseManifest(json, strlen(json), "nimbus-tft", m));
+  TEST_ASSERT_EQUAL_UINT8(3, m.holdCount);
+}
+
 // Fail closed: a malformed holdHeads rejects the whole manifest (no update), never a
 // guessed or partial hold. Every malformed shape, one per row.
 static void test_hold_malformed_rejects_manifest() {
@@ -1242,6 +1306,8 @@ int main(int, char**) {
   RUN_TEST(test_hold_names_head_or_fallback);
   RUN_TEST(test_hold_unknown_head_is_held);
   RUN_TEST(test_hold_malformed_rejects_manifest);
+  RUN_TEST(test_hold_line_skips_the_line_already_running);
+  RUN_TEST(test_v521_filter_drops_hold_line);
   RUN_TEST(test_auto_may_install_needs_no_hold);
   RUN_TEST(test_hold_notice_is_one_line);
   RUN_TEST(test_min_version_notice_offers_no_update_step);

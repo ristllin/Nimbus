@@ -452,7 +452,9 @@ def test_after_the_flip_the_stable_tag_names_the_engine2_line(tmp_path, gh_outpu
 
 
 def test_a_virtual_tag_always_names_the_engine1_line_nimbusd_builds(tmp_path, gh_output):
-    root = release_root(tmp_path, engine="engine2")
+    # On a tree whose stable rows build engine 1 (a release branch): a vn- tag names the quoted line. With
+    # the stable rows on engine 2 every vn- tag is refused (lane E2-FLIP, the test below).
+    root = release_root(tmp_path, engine="engine1")
     assert run_cli(root, "vn-" + E2V) == 1
     assert run_cli(root, "vn-" + E1V) == 0
     assert gh_output.read_text(encoding="utf-8") == f"channel=virtual\nfw={E1V}\nnimbusd=true\nfw_e2={E2V}\n"
@@ -499,3 +501,17 @@ def test_tag_shape_names_the_engine_2_line(tmp_path, gh_output):
     root = release_root(tmp_path)
     assert run_cli(root, E1V) == 0
     assert f"fw_e2={E2V}\n" in gh_output.read_text(encoding="utf-8")
+
+
+# --- a Virtual Nimbus tag on a tree whose stable release builds engine 2 (lane E2-FLIP, review E) -----
+def test_a_virtual_tag_is_refused_while_the_stable_release_builds_engine_2(tmp_path, capsys):
+    """nimbusd builds engine 1 and reports the quoted line. On a tree whose stable rows build engine 2
+    (main since v6.0.0, engine-1 line v5.1.99), that line is no release: a vn- tag would label a hosted
+    image older than the v5.2.1 it replaces, so it is refused; hosted images are cut from the released
+    engine's branch. With the stable rows on engine 1 (a release branch, the rollback branch) it passes."""
+    flipped = release_root(tmp_path / "e2", engine="engine2")
+    assert run_cli(flipped, f"vn-{E1V}") == 1
+    assert "hosted" in capsys.readouterr().out
+    assert run_cli(flipped, f"vn-{E1V}-1") == 1
+    kept = release_root(tmp_path / "e1", engine="engine1")
+    assert run_cli(kept, f"vn-{E1V}") == 0

@@ -738,8 +738,14 @@ static const char* fetchManifest() {
 // provider holding a key (a superset of the failover order, the priority list and
 // the router fallback), each with the model it runs. True, with the first held
 // (host, model), when g_manifest holds any of them. An unresolved head is held.
+// The line this image runs (lane E2-FLIP): a hold that guards against moving onto it does not apply.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static constexpr char kRunningLine[] = "e2";
+#else
+static constexpr char kRunningLine[] = "e1";
+#endif
 static bool heldNow(String& host, String& model) {
-  if (!g_manifest.holdCount) return false;
+  if (!g_manifest.holdCount || !nimbus::ota::holdApplies(g_manifest, kRunningLine)) return false;
   static const char* const kHosts[] = {"anthropic", "openai", "mistral", "zai", "cumulo", "custom"};
   host = agent::store::resolvedOrchHost();
   model = host.length() ? agent::store::orchModel(host) : String();

@@ -121,6 +121,30 @@ class EngineDefaultTests(unittest.TestCase):
                 self.assertEqual(row.engine, want, (engine, row.env))
                 self.assertEqual(row.dram_row.endswith("-e2"), want == 2, (engine, row.env))
 
+    def test_the_debug_twins_build_the_product_engine(self):
+        # Lane E2-FLIP (review C): notifierdbg is the product image plus the Notifier status echo, and
+        # bttest is [env:test] under another BLE name; both build the engine the plain names build, in
+        # either position, so a Notifier bench run on notifierdbg exercises the shipped engine.
+        for want, engine in ((1, "engine1"), (2, "engine2")):
+            path = self.ini(engine)
+            for env in ("notifierdbg", "bttest"):
+                self.assertEqual(self.resolved(path, env), (want, [DEFINE] if want == 2 else []), (engine, env))
+
+    def test_the_fast_gate_builds_both_engines(self):
+        # Lane E2-FLIP (review B): the PR fast gate (checks.yml engine-images) builds at least one engine-1
+        # and one engine-2 product image in the committed position, so the earlier engine (the rollback
+        # release's source) keeps compiling on every push; its map and thread-local checks read every env.
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as fh:
+            text = fh.read()
+        job = text[text.index("\n  engine-images:\n") :]
+        job = job[: job.index("\n  # The release-gate + HIL-harness LOGIC")]
+        built = re.search(r"run: pio run((?: -e \S+)+)\n", job).group(1)
+        envs = re.findall(r"-e (\S+)", built)
+        ini = check_engine_filter.PioIni(os.path.join(REPO, "platformio.ini"))
+        self.assertEqual({ini.engine(e) for e in envs}, {1, 2}, envs)
+        maps = re.search(r"check_engine_filter\.py --require-maps((?: \S+)+)\n", job).group(1).split()
+        self.assertEqual(sorted(maps), sorted(envs))
+
     def test_platformio_resolves_both_positions_the_same_way(self):
         try:
             from platformio.project.config import ProjectConfig

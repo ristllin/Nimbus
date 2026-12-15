@@ -184,6 +184,10 @@ static bool hostMatches(const char* pat, size_t n, const char* host) {
   return strlen(host) == n && strncmp(pat, host, n) == 0;
 }
 
+bool holdApplies(const ManifestInfo& m, const char* runningLine) {
+  return !(m.holdLine[0] && runningLine && strcmp(m.holdLine, runningLine) == 0);
+}
+
 bool headHeld(const ManifestInfo& m, const char* host, const char* model) {
   if (m.holdCount == 0) return false;
   if (!host || !*host || !model || !*model) return true;   // unknown head: held
@@ -289,6 +293,7 @@ bool parseManifest(const char* json, size_t len, const char* variant,
   filter["notes"] = true;
   filter["minVersion"] = true;
   filter["holdHeads"] = true;
+  filter["holdLine"] = true;
   JsonObject fv = filter["variants"][variant].to<JsonObject>();
   fv["url"] = true;
   fv["size"] = true;
@@ -315,6 +320,8 @@ bool parseManifest(const char* json, size_t len, const char* variant,
   if (v.isNull()) return fail(errOut, "variant");   // settled "no update" stays first
 
   if (!parseHoldHeads(doc["holdHeads"], out)) return fail(errOut, "holdHeads");
+  const char* line = doc["holdLine"].is<const char*>() ? doc["holdLine"].as<const char*>() : "";
+  copyStr(out.holdLine, sizeof(out.holdLine), (!strcmp(line, "e1") || !strcmp(line, "e2")) ? line : "");
 
   const char* url = v["url"] | (const char*)nullptr;
   if (!url || strncmp(url, "https://", 8) != 0 ||

@@ -136,6 +136,9 @@ number. It runs in the release workflow's first job, before anything is built or
 published (a Virtual Nimbus image tag needs no line; a release candidate may go without
 one), in `run_gate.py`, and in the `tools/release_gate` tests on every push, so a
 version bump in `include/version.h` without its line fails CI before anyone tags it.
+With no tag it checks the version the stable release builds (since v6.0.0 the engine-2
+line). A release tag is also refused while the tag's entry in `docs/changelog.md` still
+holds the marked place for figures to fill ("_to be filled" or "FINAL RUN FIGURES").
 
 ## The owner-regression gate
 <!-- pack: exclude -->
@@ -170,7 +173,9 @@ release, and no release moves running Virtual Nimbus instances by itself.
   names v6.0.0), else `NIMBUS_FW_VERSION`. That is the version the image reports as `fw` in
   `/api/state`. A virtual tag names `NIMBUS_FW_VERSION`, the engine the Virtual Nimbus image
   builds. A tag that names another version, or has neither shape, is refused before anything
-  builds.
+  builds. On a tree whose stable release builds engine 2 (main since v6.0.0, whose engine-1
+  line v5.1.99 is no release) every virtual tag is refused: a hosted image is cut from the
+  earlier engine's release branch (release/v5.2.x).
 - **`-N` numbers repeat virtual releases** of one firmware version (`vn-v4.5.7`,
   `vn-v4.5.7-1`, `vn-v4.5.7-2`, ...). The image registry never overwrites an existing
   tag, so every image release needs a new one. `N` is a positive whole number with no
@@ -278,40 +283,48 @@ release, and no release moves running Virtual Nimbus instances by itself.
 ## Held back by model
 
 A release can be held back from the devices whose model it was not measured on.
-The manifest then carries `holdHeads`, an array of `host/model` entries: `model`
-is an exact id, a prefix ending in `*`, or `*`; `host` is a provider slug or `*`;
-a leading `!` excepts instead of holding; for each model the last matching entry
-decides. For example `["*/*","!anthropic/claude-sonnet-5-5","!anthropic/claude-sonnet-5-5-*"]`
-holds every model except Sonnet 5.5 and its dated ids.
+The manifest then carries `holdHeads`, a list of `host/model` entries (`*` matches
+any; a leading `!` excepts; the last matching entry decides), and `holdLine`, the
+engine line the hold guards against moving onto.
 
-- **Which models count**: the one the device answers with, and the model of
-  every other provider that holds a key (a provider with a key can answer a turn
-  when the first one fails). An unknown model is held.
-- **What a hold changes**: only the automatic install. The check still shows the
-  release, the owner gets one line naming the model in place of the usual
-  "available" message, and the web page's **Install Update** button, `/update`
-  and the device menu install it as before. The automatic install also re-checks
-  the hold just before it downloads, so a hold published (or a model switched)
-  after the check still stops it.
-- **Where it comes from**: `tools/make_manifest.py --hold-line e1|e2` renders it
-  from the head qualification table (`lib/core/src/orch_head_qual.cpp`). The release
-  table (`tools/release/variants.json`) names the line: `hold_line` at its top for the
-  stable release's `manifest.json` (it must name the engine the stable builds are, or
-  be empty for no hold), and `candidate.hold_line` for a candidate. A manifest with a
-  malformed `holdHeads` is refused whole: no update, the current image keeps running.
-- **v6.0.0**: the stable release carries the engine-2 line, which excepts only Claude
-  Sonnet 5.5 (`claude-sonnet-5-5` and its dated ids). A device whose only provider key
-  is Anthropic, answering with Sonnet 5.5, installs v6.0.0 by itself when automatic
-  updates are on. Any other model, or a key for any other provider (a Cumulo router
-  key, OpenAI, Mistral, Z.ai, a custom endpoint), or Haiku, holds it: the owner reads
-  "Firmware v6.0.0 is available. It does not install by itself, because this device's
-  model (...) is not qualified for it yet. Reply /update to install it anyway, or open
-  Settings > Software update on the device's web page." Installing by hand is always
-  possible.
-- **Older firmware**: devices before v5.2.0 never read the field and the signed
-  message is unchanged, so they verify and install such a manifest as before: with
-  automatic updates on, a device on v5.1.2 or older installs v6.0.0 by itself
-  whatever its model.
+- **Which models count**: the one the device answers with, and the main model of
+  every other provider that holds a key. Sub-agent models are not checked. An
+  unknown model is held.
+- **What a hold changes**: only the automatic install. The owner gets one line
+  naming the model in place of the usual "available" message, and **Install
+  Update**, `/update` and the device menu install it as before.
+- **Only a move onto the line is held**: from v6.0.0 on, a device already running
+  the hold's line is not held, so a device on the new engine takes later releases
+  of it by itself whatever its model. A missing or malformed `holdLine` holds.
+- **v6.0.0** holds every model but Claude Sonnet 5.5 (`claude-sonnet-5-5` and its
+  dated ids): a v5.2.x device installs it by itself only when every model that
+  counts is Sonnet 5.5. Claude Sonnet 5 (used when no model was picked), Haiku,
+  OpenAI, Mistral, Z.ai, a Cumulo router key or a custom endpoint holds it. The
+  v5.9.0 candidate predates `holdLine` and is held the same way: install by hand.
+- **Older firmware**: a device before v5.2.0 does not read the hold and installs
+  v6.0.0 by itself when automatic updates are on, whatever its model.
+
+## How a hold is made
+<!-- pack: exclude -->
+
+`model` in a `holdHeads` entry is an exact id, a prefix ending in `*`, or `*`;
+`host` is a provider slug or `*`. For example
+`["*/*","!anthropic/claude-sonnet-5-5","!anthropic/claude-sonnet-5-5-*"]` holds every
+model except Sonnet 5.5 and its dated ids.
+
+- **Where it comes from**: `tools/make_manifest.py --hold-line e1|e2` renders
+  `holdHeads` from the head qualification table (`lib/core/src/orch_head_qual.cpp`)
+  and writes the same line as `holdLine`. The release table
+  (`tools/release/variants.json`) names the line: `hold_line` at its top for the stable
+  release's `manifest.json` (it must name the engine the stable builds are, or be empty
+  for no hold), and `candidate.hold_line` for a candidate.
+- **Fail closed**: a manifest with a malformed `holdHeads` is refused whole: no update,
+  the current image keeps running. A malformed `holdLine` leaves the hold applying.
+- **Outside the signature**: neither field is in the signed message. v5.2.x's parser
+  drops `holdLine` and applies the hold as before; devices before v5.2.0 drop both and
+  verify and install such a manifest as before. The automatic install re-checks the hold
+  just before it downloads, so a hold published (or a model switched) after the check
+  still stops it.
 
 ## The candidate channel
 
@@ -417,36 +430,27 @@ refuses rather than risk running out of memory during the TLS download and flash
 write. To update a Notifier-mode device, reflash it over USB or switch it to
 Orchestrator mode first.
 
-## Going back to the released engine
+## Going back to the earlier engine
 
 Since v6.0.0 the new engine is the stable release, and v5.2.1 is the last over-the-air release
 of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered v6.0.0
 as its update.
 
 **The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
-and no earlier-engine release is newer than v6.0.0, so `/update back` answers that the stable
-release (v6.0.0) is not older than this firmware and there is nothing to go back to. To go back:
-
-1. Turn automatic updates off (Settings > Software update), or the device installs v6.0.0
-   again by itself after the restart.
-2. Download the v5.2.1 image of your device type from the v5.2.1 release on the
-   [releases page](https://github.com/ristllin/nimbus-fw-releases/releases/tag/v5.2.1)
-   (`firmware-nimbus-tft.bin`, `firmware-freenove.bin`, `firmware-freenove-35.bin` or
-   `firmware-freenove-40.bin`).
-3. Flash it over USB with `python3 tools/push_firmware.py --port <port> <image>` (see
-   "Update over the USB cable" below). This keeps the files, the settings and the
-   conversation. The web flasher installs v6.0.0, not v5.2.1.
+and no earlier-engine release is newer than v6.0.0. `/update back` first checks the stable
+release (send it again a minute later), then answers that there is no older release to install
+over the air and names the cable way: turn automatic updates off (or the device installs v6.0.0
+again by itself after the restart), then flash the v5.2.1 image of the device's type over USB
+("The cable way back, step by step" below). The web flasher installs v6.0.0, not v5.2.1.
 
 v5.2.1 keeps two known defects that v6.0.0 cures, and no v5.2.x release follows to fix them: do
 not use Format Card on it (format the card on a computer), and it can rarely restart by itself
 just after a background task that used the network ends ([changelog](changelog.md)).
 
-`/update back` still works whenever the stable release is older than the running firmware (for
-example if a later release goes back to the earlier engine). The device
-first moves to the stable channel, so it reads only the stable release. `/update back` checks it
-and names it; when the check is still running it says so, and you send `/update back` again a
-minute later. `/update back yes` installs it, as a normal install does: the battery check
-applies, and the device restarts on the older release in about two minutes.
+`/update back` installs over the air whenever the stable release is older than the running
+firmware (if a later release goes back to the earlier engine). The device first moves to the
+stable channel, checks it and names it; `/update back yes` installs it as a normal install does
+(the battery check applies) and the device restarts on it in about two minutes.
 
 When the stable release has no image for the device's release type (a test image, or a board
 whose type is not known), `/update back` says the device can't go back over Wi-Fi (ref U05) and
@@ -456,10 +460,29 @@ panel says the same in place of "You are on the latest version." When no stable 
 published at all (a fork, or between releases), `/update back` says there is nothing to go back
 to yet.
 
-What stays, by either way: files, your standing rules and the conversation stay on the device,
-and the released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and
-facts and the unpinned shelf) are kept on the device too, but the released engine does not read
-them. Going forward again later finds them as they were.
+What stays: files, your rules and the conversation. The earlier engine shows the last 30 days of
+messages and replies, the new engine's included, as plain text, without its tool results; its
+summary is the one from before the update and catches up. For a few minutes after its restart it
+re-reads the conversation in the background: until then its search and Memory page show older
+messages as missing, oldest days first. They appear by themselves; a restart does not help.
+Notes the new engine saved (`/data/notes`) stay on the device but are not read there; going
+forward again finds them as they were.
+
+## The cable way back, step by step
+<!-- pack: exclude -->
+
+1. Turn **Automatic updates** off on the device's web page (Device > Software update).
+2. Download the v5.2.1 image of your board from the
+   [v5.2.1 release](https://github.com/ristllin/nimbus-fw-releases/releases/tag/v5.2.1):
+   `firmware-nimbus-tft.bin` for the Nimbus board (TFT and LED ring), `firmware-freenove.bin`
+   for the Freenove 2.8 inch, `firmware-freenove-35.bin` for the 3.5 inch and
+   `firmware-freenove-40.bin` for the 4.0 inch (the row you picked in the web flasher).
+3. Get the update tool: clone the Nimbus source repository (`git clone`), then
+   `pip install pyserial`. Find the board's serial port as in
+   [Computer setup](quick-start/computer-setup.md).
+4. If **Confirm USB updates** is on, arm **Allow USB update (60s)** in the device menu first.
+5. Run `python3 tools/push_firmware.py --port <port> <image>` from the repository folder. It
+   keeps the files, the settings and the conversation (see "Update over the USB cable" below).
 
 ## Rollback
 

@@ -59,6 +59,7 @@ struct ManifestInfo {
   VariantInfo v;                  // the requested variant only
   uint8_t holdCount   = 0;        // entries in holdHeads (0 = no hold)
   char holdHeads[kHoldHeadsCap] = {0};   // validated entries, '\n'-separated
+  char holdLine[3]    = {0};      // "e1"/"e2": the line the hold guards against moving onto; "" = absent or malformed
 };
 
 // Parse + validate manifest JSON for one variant. On failure returns false and
@@ -79,6 +80,11 @@ bool parseManifest(const char* json, size_t len, const char* variant,
 // unknown head (empty host or model) is held: fail closed. A manual install (web
 // page, /update, the device menu) never consults this.
 bool headHeld(const ManifestInfo& m, const char* host, const char* model);
+// Lane E2-FLIP: whether the hold applies to a device running `runningLine` ("e1"/"e2"). The
+// manifest's optional holdLine (outside the signed message; v5.2.x's filter drops it) names the
+// line the hold guards against moving onto: a device already on that line is not held by it.
+// Absent or malformed holdLine: the hold applies (fail safe).
+bool holdApplies(const ManifestInfo& m, const char* runningLine);
 // The one owner line a held release sends instead of the "available" notice.
 // `host`/`model` name the held head (kept in the log, not in the line). `autoUpdate`:
 // the owner's automatic updates (only then does a hold keep it from installing by

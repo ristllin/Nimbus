@@ -114,8 +114,9 @@ jobs:
           python3 tools/release_gate/check_pending_roster.py --native-log native.log --base-ref "$BASE"
 
   # L0 with both engines built (PRD section 10, lane RB-I0): the Freenove CYD product image on
-  # engine 1 and its engine-2 twin, and (lane E2-Z4, audit G65) the classic board's engine-2
-  # product image esp32s3-e2. Every map links one engine, each engine-2 ELF defines no
+  # engine 1 (esp32s3-cyd-e1: since the v6.0.0 flip the plain names build engine 2, and the
+  # earlier engine, the rollback release's source, must keep compiling on every push) and its
+  # engine-2 twin, and (lane E2-Z4, audit G65) the classic board's engine-2 product image esp32s3-e2. Every map links one engine, each engine-2 ELF defines no
   # engine-1 symbol and registers no old-engine tool, both images fit their slot, keep the
   # tg_poll stack floor and stay under their static-DRAM ceilings, and each image's thread-local block
   # stays at its 16 B baseline. tools/build_all.sh (build-all.yml) runs the engine gates on all six
@@ -141,12 +142,12 @@ jobs:
             pio-engines-${{ runner.os }}-
       - name: Install PlatformIO
         run: pip install platformio
-      - name: Build both engines (esp32s3-cyd, esp32s3-cyd-e2, esp32s3-e2)
+      - name: Build both engines (esp32s3-cyd-e1, esp32s3-cyd-e2, esp32s3-e2)
         working-directory: Nimbus
-        run: pio run -e esp32s3-cyd -e esp32s3-cyd-e2 -e esp32s3-e2
+        run: pio run -e esp32s3-cyd-e1 -e esp32s3-cyd-e2 -e esp32s3-e2
       - name: Every map links one engine
         working-directory: Nimbus
-        run: python3 tools/release_gate/check_engine_filter.py --require-maps esp32s3-cyd esp32s3-cyd-e2 esp32s3-e2
+        run: python3 tools/release_gate/check_engine_filter.py --require-maps esp32s3-cyd-e1 esp32s3-cyd-e2 esp32s3-e2
       - name: No old-engine tool registers on engine 2
         working-directory: Nimbus
         run: python3 tools/engine/list_tool_registrations.py --check
@@ -167,7 +168,7 @@ jobs:
         run: python3 tools/release_gate/check_tg_poll_stack.py --quiet
       - name: Thread-local block at its 16 B baseline in each built image
         working-directory: Nimbus
-        run: python3 tools/release_gate/check_tls_block.py --elf .pio/build/esp32s3-cyd/firmware.elf --elf .pio/build/esp32s3-cyd-e2/firmware.elf --elf .pio/build/esp32s3-e2/firmware.elf
+        run: python3 tools/release_gate/check_tls_block.py --elf .pio/build/esp32s3-cyd-e1/firmware.elf --elf .pio/build/esp32s3-cyd-e2/firmware.elf --elf .pio/build/esp32s3-e2/firmware.elf
 
   # The release-gate + HIL-harness LOGIC must itself be tested (it is the thing
   # that decides whether a release ships). These are pure host tests - no board,

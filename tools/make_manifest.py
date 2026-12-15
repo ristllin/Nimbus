@@ -20,7 +20,9 @@ rendered from the head qualification table (the HQ_ROW lines of
 lib/core/src/orch_head_qual.cpp; its C++ twin is headqual::renderHoldHeads, and
 test/test_head_qual pins the same golden as tools/test_make_manifest.py). The field
 is NOT signed: it is an availability control, not a security one (docs/ota.md), so
-the signed message and every device before RB-OTA1 are unaffected.
+the signed message and every device before RB-OTA1 are unaffected. Beside it, holdLine
+(the same e1|e2) names the line the hold guards against moving onto: firmware from v6.0.0
+on does not apply a hold of the line it already runs; v5.2.x's parser filter drops it.
 
 Usage:
   make_manifest.py --version v4.3.0 --key priv.pem --out manifest.json \
@@ -216,6 +218,7 @@ def main() -> None:
         manifest["minVersion"] = a.min_version
     if hold is not None:
         manifest["holdHeads"] = hold
+        manifest["holdLine"] = a.hold_line  # the line the hold guards against moving onto (lane E2-FLIP)
     manifest["variants"] = variants
     Path(a.out).write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"wrote {a.out} ({len(variants)} variants)")

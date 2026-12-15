@@ -159,6 +159,14 @@ def main(argv: list[str] | None = None) -> int:
         if engine is None:
             print(f"::error::{why}")
             return 1
+    elif version and engine2_version and release_engine(engine2_version, args.root)[0] == 2:
+        # Lane E2-FLIP: nimbusd builds engine 1; on a tree whose stable release builds engine 2 its quoted
+        # line (v5.1.99 on main) is no release, so a hosted image is cut from the released engine's branch.
+        print(
+            f"::error::tag {args.tag}: this tree's stable release builds engine 2, so its engine-1 line {version} "
+            "is no release; cut a hosted (nimbusd) image from the released engine's branch (release/v5.2.x)"
+        )
+        return 1
     channel, reason = classify(args.tag, version, engine2_version, engine)
     if channel is None:
         print(f"::error::{reason}")

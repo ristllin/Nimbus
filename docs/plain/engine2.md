@@ -1,8 +1,8 @@
 # The assistant on the new engine
 
 This page describes the assistant as the new engine (engine 2) runs it: its tools, what it
-keeps, the owner's commands and the way back to the earlier engine. Since v6.0.0 it is the
-released engine. It is the reference the
+keeps, the owner's commands and the way back to the earlier engine (the v5.2.x line; since v6.0.0
+the new engine is the stable release). It is the reference the
 assistant itself reads with `docs.read` on an engine-2 image, so every tool is named as the
 model calls it.
 
@@ -43,7 +43,7 @@ Every request carries these tools:
 | skills | `skill_list`, `skill_save`, `skill_delete` |
 | connectors | the tools of the connected tool servers |
 
-A tool server's tool runs as on the released engine: access, the server's approval and its
+A tool server's tool runs as on the earlier engine: access, the server's approval and its
 breaker decide. `device.status` holds the live state (versions, clock, battery, Wi-Fi,
 storage, usage and spend against the ceilings, settings) and `system.health` the health of the
 ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.
@@ -80,8 +80,8 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
 - `schedule` makes a reminder (its text is sent as written at the time), a routine (a task
   that runs on a cadence) or a wake-up (a turn that runs once in its chat, with that chat's
   conversation, and answers there). A routine the assistant creates waits for the owner's approval.
-- A routine reads, sets its follow-up and replies. With `/loop grants on` it may also use the
-  owner's connectors and start sub-agents.
+- A routine reads, sets its follow-up and replies. It sees none of the chat. With `/loop grants on`
+  it may also start sub-agents, and reaches the owner's connectors only through them.
 - `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
   `connector`. The brief carries the task and the files, never the conversation. Each report
   arrives as its own turn. A run started from report turns may start at most 2 further waves,
@@ -95,11 +95,11 @@ Every command except `/help` is owner-only and runs before any model call.
 |---|---|
 | `/help` | Lists the owner commands. |
 | `/update` | Checks for a new version and installs it. |
-| `/update back`, `/update back yes` | Goes back to the stable release when it is older than this firmware: the first asks and names it, the second installs it. On v6.0.0 there is nothing older over the air. See [Going back to the released engine](../ota.md#going-back-to-the-released-engine). |
+| `/update back`, `/update back yes` | Goes back to the stable release when it is older than this firmware: the first asks and names it, the second installs it. On v6.0.0 there is nothing older to go back to. See [Going back to the earlier engine](../ota.md#going-back-to-the-earlier-engine). |
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
 | `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
-| `/loop grants on\|off` | Lets routines use your connectors and start sub-agents, or not. |
+| `/loop grants on\|off` | Lets routines start sub-agents (which reach your connectors), or not. |
 | `/compact` | Summarizes this conversation now. |
 | `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
 | `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. |
@@ -111,8 +111,8 @@ Every command except `/help` is owner-only and runs before any model call.
 ## The way back
 
 Since v6.0.0 the new engine is the stable release, and v5.2.1 is the earlier engine's last
-over-the-air release. `/update back` answers that there is nothing older to go back to. The way
-back is a cable: turn automatic updates off, then flash the v5.2.1 image of the device's type over
-USB (`tools/push_firmware.py`). Files, the standing rules and the conversation stay on the device
-and the earlier engine uses them. Notes saved on the new engine stay on the device too, but the
+over-the-air release. `/update back` (after its check) answers that there is no older release to
+install over the air and names the cable way: turn automatic updates off, then flash the v5.2.1
+image of the device's type over USB (`tools/push_firmware.py`). Files, the standing rules and the
+conversation stay on the device; the earlier engine shows the last 30 days of messages and replies. Notes saved on the new engine stay on the device too, but the
 earlier engine does not read them.
