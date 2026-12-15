@@ -250,6 +250,7 @@ static void applyPaused(ScreenCtx& c) {
   c.voiceDetail = nimbus::orch::freezeScreenDetail(f);
   c.voiceTone = 1;
   c.micBusy = true;
+  c.micPaused = true;   // as fillVoiceCtx sets it: the button reads "Paused" (review copyc-3)
 }
 
 static void test_bar_spend_paused() {

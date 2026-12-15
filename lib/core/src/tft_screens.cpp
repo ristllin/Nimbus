@@ -356,9 +356,15 @@ static void drawRingLegend(Fb565& fb, const ScreenCtx& ctx, int cx, int cy, int 
   } else if (ctx.jobs.empty()) {
     // The copy pass of 15 Dec 2026: what the device is ready for, not what it lacks (at most 16
     // characters: the inner circle under a degraded strip is 96 px).
+    // Orchestrator draws its own "Hold to talk" button beside the ring, so its legend is one line, and it
+    // never says "Ready" over a strip that says something is wrong (review of 15 Dec 2026).
     const bool notifier = ctx.modeName && std::string(ctx.modeName) == "notifier";
-    ringCenterLine(fb, cx, cy - 8, inner, "Ready", kInk);
-    ringCenterLine(fb, cx, cy + 8, inner, notifier ? "Alerts show here" : "Hold to talk", kInk3);
+    if (notifier) {
+      ringCenterLine(fb, cx, cy - 8, inner, "Ready", kInk);
+      ringCenterLine(fb, cx, cy + 8, inner, "Alerts show here", kInk3);
+    } else {
+      ringCenterLine(fb, cx, cy - 4, inner, ctx.degradedRows.empty() ? "Ready" : "Nothing running", kInk);
+    }
   } else {
     const int fi = (ctx.cursorJob >= 0 && ctx.cursorJob < int(ctx.jobs.size()))
                      ? ctx.cursorJob : 0;
@@ -389,7 +395,7 @@ static void drawRingMic(Fb565& fb, const Layout& L, Rendered& r, const ScreenCtx
   const bool busy = ctx.micBusy;   // never held at the same time (held = recording)
   const uint16_t fill = ctx.micHeld ? kInk : busy ? kRaise2 : kTeal;
   const uint16_t ink = busy ? kInk3 : kBg;
-  const char* word = busy ? "One moment" : "Hold to talk";
+  const char* word = busy ? (ctx.micPaused ? "Paused" : "One moment") : "Hold to talk";
   fb.fillRoundRect(bx, by, bw, bh, L.cardRadius, fill);
   iconMic(fb, bx + bw / 2, by + bh / 2 - 9, ink);
   // A word that would touch the button's edges goes on two lines, split at its last space.

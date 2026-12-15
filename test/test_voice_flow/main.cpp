@@ -298,10 +298,10 @@ static void test_http_error_names_the_provider_and_status() {
   r.kind = SttResult::Kind::Http;
   r.provider = "mistral";
   r.http = 401;
-  TEST_ASSERT_EQUAL_STRING("Voice can't sign in. Check the web page. (ref V02-401)",
+  TEST_ASSERT_EQUAL_STRING("Voice key refused. Check Models > Voice. (ref V02-401)",
                            lineFor(Outcome::SttHttp, r).detail.c_str());
   r.http = 403;
-  TEST_ASSERT_EQUAL_STRING("Voice can't sign in. Check the web page. (ref V02-403)",
+  TEST_ASSERT_EQUAL_STRING("Voice key refused. Check Models > Voice. (ref V02-403)",
                            lineFor(Outcome::SttHttp, r).detail.c_str());
   r.http = 429;
   TEST_ASSERT_EQUAL_STRING("Voice is busy right now. Wait a minute and try again. (ref V03)",

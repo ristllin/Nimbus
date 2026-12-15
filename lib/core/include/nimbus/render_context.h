@@ -78,6 +78,7 @@ struct ScreenCtx {
   std::string voiceDetail;             // "Release to send." / "You: <heard>" / the next step
   uint8_t voiceTone = 0;               // 0 accent (listening, processing), 1 alert, 2 calm
   bool micBusy = false;                // processing: the mic control draws inactive
+  bool micPaused = false;              // with micBusy: paused until the person acts (the monthly spending limit)
 
   // SessionDetail (Orchestrator cursor focus). The Orchestrator itself is
   // ALWAYS focus index 0 (sessionIsRoot) - the head agent you're always talking to
