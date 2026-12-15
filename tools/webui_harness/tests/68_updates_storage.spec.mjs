@@ -57,7 +57,7 @@ test('no image for this release type is said as such, never "latest version" (E2
   await acceptCheck(page);
   await openUpdate(page);
   await expect(page.locator('#fwMsg')).toContainText("No update for this device's release type (test)");
-  await expect(page.locator('#fwMsg')).toContainText('web flasher');
+  await expect(page.locator('#fwMsg')).toContainText('docs.cumulo-nimbus.ai/flash');
   await expect(page.locator('#fwMsg')).not.toContainText('latest version');
   await page.locator('#fwCheck').click();
   await expect(page.locator('#fwMsg')).toContainText("No update for this device's release type (test)");

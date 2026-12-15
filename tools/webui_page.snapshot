@@ -2359,7 +2359,7 @@ function loadState(){if(!canPoll())return;const g=_wg;fetch('/api/state').then(r
 
 // E2-Z65: the check settled with no image for this device's release type: say what is the case and the way.
 function otaNoImageMsg(type){
-  return 'No update for this device\'s release type ('+(type||'not set')+'). To install one, use the web flasher.';
+  return 'No update for this device\'s release type ('+(type||'not set')+'). To install one, connect it to a computer with a USB cable and open docs.cumulo-nimbus.ai/flash in Chrome or Edge. That install starts the device\'s settings over.';
 }
 function pollOtaResult(tries){
   tries=(tries==null)?15:tries;
@@ -3521,7 +3521,7 @@ function safetyApprove(id){
       :x.s===401?'Sign in again: scan the Sign-in QR on the device.'
       :x.s===400?((x.j&&x.j.error)||'This item can\'t be approved with that choice. Pick another choice, or dismiss it.')
       :x.s===507?STORAGE_FULL_MSG
-      :'Couldn\'t approve. Try again.');loadSafety();}).catch(failToast);
+      :'Couldn\'t approve. Try again.',x.s===400?6000:undefined);loadSafety();}).catch(failToast);   // a reason stays long enough to read
 }
 function safetyDismiss(id){
   fetch('/api/safety/dismiss',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},

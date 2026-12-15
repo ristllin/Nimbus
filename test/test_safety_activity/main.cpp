@@ -327,7 +327,7 @@ static void test_a_rails_entry_is_not_approvable_because_the_rails_do_not_read_t
   TEST_ASSERT_FALSE(allowRulesApply(kRailSource));
   TEST_ASSERT_TRUE(allowRulesApply("inbound"));
   TEST_ASSERT_TRUE(allowRulesApply(""));
-  TEST_ASSERT_TRUE(std::string(kRailApprovalLine).find("Rules page") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(kRailApprovalLine).find("Standing rules on the Memory page") != std::string::npos);
 }
 
 // The injection rule the device stores is the SPECIFIC matched pattern, so a

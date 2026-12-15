@@ -209,7 +209,7 @@ inline constexpr char kCoarseModerationRule[] = "moderation";
 inline constexpr char kRailSource[] = "outside-content-rail";
 inline constexpr char kRailApprovalLine[] =
     "The outside-content rule does not use allow rules, so approving here would change nothing. A note it held is "
-    "answered on the Rules page; Dismiss clears this entry.";
+    "answered under Standing rules on the Memory page; Dismiss clears this entry.";
 inline bool allowRulesApply(const std::string& source) { return source != kRailSource; }
 
 // May an entry with this rule be approved by ContentClass scope? Only when the rule
