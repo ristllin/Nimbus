@@ -273,6 +273,7 @@ struct Device {
       compactUsage.push_back(t);
     };
     if (onProgress) d.onProgress = onProgress;
+    d.fireAck = fireAck;   // E2-PAR1 par2-4 (null: none)
     if (progress)
       d.progress.send = [this](const std::string&, const std::string& t, int64_t& id) {
         id = 0;
@@ -387,6 +388,7 @@ struct Device {
   std::vector<nimbus::orch::TurnSpend> compactUsage;   // lane E2-CMP: the summarizer's requests
   bool progress = false;
   std::function<void(const plain::ProgressEvent&)> onProgress;
+  std::function<void()> fireAck;   // E2-PAR1 par2-4: the device's acknowledgement for a fire, whatever its chat
   std::vector<std::string> progressLines;
   // Lane E2-FIX14.
   std::string key = "sk-fake-binding";
@@ -1262,6 +1264,22 @@ static void test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn() {
 
 // E2-PAR1 rework (review par-behaviour-1): a routine fire gets the chat's pace and an acknowledgement hook that
 // reaches the device's progress hook as a turn no person started (no typing, no line).
+// Review par2-4: a fire bound to the web chat (no progress hook there) still acknowledges a Telegram message that
+// arrives meanwhile, through the device's own hook, with no typing and no line (the chat's onProgress is not run).
+static void test_e2par1_a_fire_in_the_web_chat_acknowledges_a_waiting_message() {
+  Device dev;
+  dev.chatId = "web";
+  int acked = 0, progress = 0;
+  dev.fireAck = [&acked] { ++acked; };
+  dev.onProgress = [&progress](const plain::ProgressEvent&) { ++progress; };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  plain::RoutineDeps rd = dev.binding->routineDeps("claude-haiku-5-5");
+  TEST_ASSERT_TRUE(static_cast<bool>(rd.ack));
+  rd.ack();
+  TEST_ASSERT_EQUAL(1, acked);
+  TEST_ASSERT_EQUAL(0, progress);
+}
+
 static void test_e2par1_a_fire_gets_the_chats_pace_and_an_ack_as_no_persons_turn() {
   Device dev;
   std::vector<bool> person;
@@ -5430,6 +5448,7 @@ int main(int, char**) {
   RUN_TEST(test_the_progress_line_is_bound_and_a_short_turn_sends_none);
   RUN_TEST(test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn);
   RUN_TEST(test_e2par1_a_fire_gets_the_chats_pace_and_an_ack_as_no_persons_turn);
+  RUN_TEST(test_e2par1_a_fire_in_the_web_chat_acknowledges_a_waiting_message);
   RUN_TEST(test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_a_second_message);
   RUN_TEST(test_a_failed_exists_at_boot_is_not_an_empty_conversation);
   RUN_TEST(test_an_outage_at_boot_reloads_and_stores_the_ram_turns_once);

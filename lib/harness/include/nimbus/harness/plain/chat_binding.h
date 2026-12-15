@@ -182,6 +182,9 @@ struct ChatBindingDeps {
   // E2-PAR1: the owner's loop deadline (orchLoopDlS, seconds) a routine fire on this chat runs under, read at each
   // fire; null or 0: the default (plain::routineCeiling).
   std::function<uint32_t()> loopDeadlineS;
+  // E2-PAR1 (review par2-4): the device's acknowledgement of a message that waits while a routine fire runs, set for
+  // every chat (v5.2.1 checked the queue on every loop turn whatever its chat): no typing, no line. Null: none.
+  std::function<void()> fireAck;
   // Lane E2-Z72: EngineDeps::pace (after each tool call, at the engine's own scan's chunk boundaries). Null: none.
   void (*pace)() = nullptr;
   // Lane E2-FSAFE: RailsDeps::pending, the approval shelf for a tainted turn's pending calls (the
@@ -805,7 +808,9 @@ class ChatBinding {
     // E2-PAR1 rework: the fire paces as this chat's turns do, and acknowledges a message that arrives meanwhile
     // through the device's hook as a turn no person started (no typing, no line).
     r.pace = d_.pace;
-    if (d_.onProgress)
+    if (d_.fireAck)
+      r.ack = d_.fireAck;   // par2-4: the device's own, whatever the routine's chat
+    else if (d_.onProgress)
       r.ack = [this] {
         ProgressEvent e;
         e.person = false;

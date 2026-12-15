@@ -950,6 +950,8 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
   // the whole time, and the main loop waiting on that lock was restarted by the 8 s task watchdog.
   // E2-PAR1: a routine fire's time on every chat is the owner's loop deadline, as on engine 1.
   d.loopDeadlineS = [] { return (uint32_t)store::orchLoopDeadlineS(); };
+  // E2-PAR1 par2-4: a routine fire acknowledges a waiting Telegram message whatever its own chat (no typing, no line).
+  d.fireAck = [] { (void)telegram::turnAckQueued(); };
   d.pace = turnPace;
   if (localChat(chatId)) return;
   // E2-P-TOOLS: each step peeks for a message that arrived meanwhile and acknowledges it (turnAckQueued, 10 s apart).
