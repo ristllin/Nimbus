@@ -207,7 +207,7 @@ static void test_every_registered_tool_has_a_class() {
 // The writing and sending tools by name, one per class, on both engines' names.
 static void test_the_named_classes() {
   for (const char* w : {"files.append", "files.edit", "files.delete", "files.fetch", "files.pdf", "artifact.save",
-                        "write_file", "append_file", "edit_file", "delete_file", "move_file", "fetch_url"})
+                        "write_file", "append_file", "edit_file", "delete_file", "fetch_url"})
     TEST_ASSERT_EQUAL_MESSAGE((int)ToolUse::Write, (int)useOf(w), w);
   for (const char* m : {"memory.write", "memory.update", "memory.pin", "note"})
     TEST_ASSERT_EQUAL_MESSAGE((int)ToolUse::Memory, (int)useOf(m), m);

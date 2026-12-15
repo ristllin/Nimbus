@@ -93,7 +93,7 @@ struct GroupWords {
 inline constexpr GroupWords kGroupWords[] = {
     {"device", "device state, settings such as volume, light, updates, self test, health, log"},
     {"agents", "list and stop sub-agent jobs"},
-    {"files_admin", "delete, move, download and share files, file details, PDFs"},
+    {"files_admin", "delete, download and share files, file details, PDFs"},
     {"media", "make images, speak aloud, play music"},
     {"skills", "save, list and delete skills (how-tos)"},
     {"memory", "open questions; fix, pin, delete or restore an earlier memory"},   // E2-Z6 PC-0380

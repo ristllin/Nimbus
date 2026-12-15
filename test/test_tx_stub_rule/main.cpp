@@ -570,8 +570,7 @@ void test_rules_no_card_stub_says_not_kept() {
 // Every path write supersedes reads of its path; nothing else does.
 void test_rules_every_path_write_supersedes_its_reads() {
   const char* writes[] = {R"(write_file|{"path":"n/a.md","content":"x"})", R"(append_file|{"path":"n/a.md","text":"x"})",
-                          R"(edit_file|{"path":"n/a.md","old":"a","new":"b"})", R"(delete_file|{"path":"n/a.md"})",
-                          R"(move_file|{"from":"n/a.md","to":"n/c.md"})"};
+                          R"(edit_file|{"path":"n/a.md","old":"a","new":"b"})", R"(delete_file|{"path":"n/a.md"})"};
   for (const char* w : writes) {
     const std::string spec = w;
     const std::string name = spec.substr(0, spec.find('|')), args = spec.substr(spec.find('|') + 1);
@@ -579,7 +578,6 @@ void test_rules_every_path_write_supersedes_its_reads() {
     c.openTurn();
     const uint64_t r1 = c.receipt(c.call("read_file", R"({"path":"n/a.md"})"), "read_file", "alpha");
     const uint64_t r2 = c.receipt(c.call("file_stat", R"({"path":"n/a.md"})"), "file_stat", "size=5");
-    const uint64_t r3 = c.receipt(c.call("read_pdf", R"({"path":"n/a.md"})"), "read_pdf", "alpha");
     c.receipt(c.call("read_file", R"({"path":"n/b.md"})"), "read_file", "beta");
     c.receipt(c.call("list_files", R"({"path":"n/a.md"})"), "list_files", "a.md");
     c.receipt(c.call("search", R"({"query":"n/a.md"})"), "search", "n/a.md");
@@ -587,10 +585,9 @@ void test_rules_every_path_write_supersedes_its_reads() {
     c.call(name, args, true);
     std::vector<uint64_t> sup;
     TXB_OK(tx::supersededBy(c.items.back(), earlier, sup));
-    TEST_ASSERT_EQUAL_MESSAGE(3, (int)sup.size(), w);
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)sup.size(), w);
     TEST_ASSERT_EQUAL_UINT64(r1, sup[0]);
     TEST_ASSERT_EQUAL_UINT64(r2, sup[1]);
-    TEST_ASSERT_EQUAL_UINT64(r3, sup[2]);
   }
   // A read is not a write; a long-argument stub supersedes nothing; a non-call is refused.
   txb::Convo c;

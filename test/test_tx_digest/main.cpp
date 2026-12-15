@@ -664,8 +664,9 @@ void test_recent_files_list_shape() {
 }
 
 void test_changes_file_set() {
-  for (const char* t : {"delete_file", "move_file", "rename_file"}) TEST_ASSERT_TRUE_MESSAGE(tx::changesFileSet(t), t);
-  for (const char* t : {"write_file", "append_file", "edit_file", "read_file", "", "more", "delete_file2"})
+  for (const char* t : {"delete_file"}) TEST_ASSERT_TRUE_MESSAGE(tx::changesFileSet(t), t);
+  for (const char* t : {"write_file", "append_file", "edit_file", "read_file", "", "more", "delete_file2",
+                        "move_file", "rename_file"})   // E2-PAR1: no engine registers either
     TEST_ASSERT_FALSE_MESSAGE(tx::changesFileSet(t), t);
 }
 

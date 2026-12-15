@@ -185,9 +185,9 @@ Status stampParts(uint64_t epoch, int16_t tz, StampParts& p, const char* where) 
 // ---- superseded reads ---------------------------------------------------------------------------
 
 bool isPathWrite(const std::string& n) {
-  return n == "write_file" || n == "append_file" || n == "edit_file" || n == "delete_file" || n == "move_file";
+  return n == "write_file" || n == "append_file" || n == "edit_file" || n == "delete_file";
 }
-bool isPathRead(const std::string& n) { return n == "read_file" || n == "read_pdf" || n == "file_stat"; }
+bool isPathRead(const std::string& n) { return n == "read_file" || n == "file_stat"; }
 
 constexpr int kArgsDepth = 8;
 

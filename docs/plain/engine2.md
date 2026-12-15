@@ -34,7 +34,7 @@ Every request carries these tools:
 |---|---|
 | device | `device.status`, `device.control`, `ota.status`, `device.selftest`, `system.health`, `device.log` |
 | agents | `agent_list`, `agent_stop` |
-| files_admin | `delete_file`, `move_file`, `fetch_url`, `share_file`, `file_stat`, `read_pdf`, `pdf_write` |
+| files_admin | `delete_file`, `fetch_url`, `share_file`, `file_stat`, `pdf_write` |
 | media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
 | people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` (admins only) |
 | models | `models.list` |

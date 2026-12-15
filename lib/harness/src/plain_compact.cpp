@@ -411,8 +411,7 @@ std::string toolWord(const std::string& n) {
 }
 
 bool fileChange(const std::string& n) {
-  static const char* const kChange[] = {"write_file", "append_file", "edit_file", "delete_file",
-                                        "move_file",  "rename_file", "pdf_write"};
+  static const char* const kChange[] = {"write_file", "append_file", "edit_file", "delete_file", "pdf_write"};
   for (const char* c : kChange)
     if (n == c) return true;
   return false;

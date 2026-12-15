@@ -503,14 +503,6 @@ class World:
         self.deleted.append(p)
         return f"deleted {p} ({n} B)"
 
-    def t_move_file(self, a):
-        _accept(a, {"from", "to"}, ("from", "to"))
-        src, dst = self._path(a["from"]), self._path(a["to"])
-        if src not in self.files:
-            raise ToolError(f"no file {src}")
-        self.files[dst] = self.files.pop(src)
-        return f"moved {src} to {dst}"
-
     def t_file_stat(self, a):
         _accept(a, {"path"}, ("path",))
         p = self._path(a["path"])

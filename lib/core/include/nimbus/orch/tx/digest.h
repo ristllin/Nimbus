@@ -308,7 +308,7 @@ Status settleDigests(TxFiles& files, const std::string& chatKey, Profile profile
 // over kRecentPathMaxBytes is left out.
 Status recentFilesList(const std::vector<RecentFile>& files, int16_t tzMinutes, std::string& out);
 // Does a successful call of `tool` change which files exist (so the list is rebuilt at the
-// close of its turn)? delete_file, move_file and rename_file do; writes do not (a cold open
+// close of its turn)? delete_file does; writes do not (a cold open
 // picks them up). The caller passes the resolved tool name (the one `more` routed to).
 bool changesFileSet(const std::string& tool);
 

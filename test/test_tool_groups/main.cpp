@@ -97,15 +97,16 @@ std::set<std::string> registeredNames() {
 }
 
 // The engine-2 tools of PRD section 4, by group ("" = the always-on list).
+// E2-PAR1: move_file, read_pdf and selftest left the plan: no engine registers them (test_tool_tables_registered.py).
 const std::map<std::string, std::string> kPlan = {
     {"read_file", ""},          {"write_file", ""},         {"append_file", ""},      {"edit_file", ""},
     {"list_files", ""},         {"note", ""},               {"search", ""},           {"web_search", ""},
     {"view", ""},               {"send", ""},               {"schedule", ""},         {"calc", ""},
     {"agent_start", ""},        {"connector_tools", ""},    {"connector_call", ""},     {"more", ""},               {"device_status", "device"},
-    {"device_control", "device"}, {"ota_status", "device"}, {"selftest", "device"},   {"system_health", "device"},
+    {"device_control", "device"}, {"ota_status", "device"}, {"system_health", "device"},
     {"device_log", "device"},   {"agent_list", "agents"}, {"agent_stop", "agents"},
-    {"delete_file", "files_admin"}, {"move_file", "files_admin"}, {"fetch_url", "files_admin"},
-    {"share_file", "files_admin"},  {"file_stat", "files_admin"}, {"read_pdf", "files_admin"},
+    {"delete_file", "files_admin"}, {"fetch_url", "files_admin"},
+    {"share_file", "files_admin"},  {"file_stat", "files_admin"},
     {"pdf_write", "files_admin"},   {"image_generate", "media"},  {"speak", "media"},
     {"media_play", "media"},       {"media_pause", "media"},     {"media_stop", "media"}, {"media_list", "media"},   // E2-P-OUT2 (parity)
     {"skill_list", "skills"},

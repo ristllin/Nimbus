@@ -2330,3 +2330,13 @@ PC-0175, PC-0176: not used.
   - card error") were caught by the catalog's main.cpp scan, but they go to the device's screen, never to a model.
   They are removed with the block that said a failed format left the card as it was; the new lines live in
   lib/core/include/nimbus/sys/card_format.h, named in NON_MODEL_FILES. Nothing was added to the class.
+
+### PC-0593: the files_admin group line stops promising a move tool (engine 2)
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3082 -> 3076
+- sha8: b6ccc8a8 -> 251f9647
+- lane: E2-PAR1
+- prd: section 4 (the tools index), AGENTS.md rule 9 (text only shrinks or is corrected)
+- why: parity audit tools-docs-name-missing-tools (analysis-2026-12-12/parity-audit-2026-12-15-result.json, verifier's corrected statement): the group line that rides every request said the files_admin group can "delete, move, download and share files", and no engine registers a move or rename tool. "move, " is removed (kGroupWords, plain/texts.h; the string is shortened, so the gate reads it as a new text: kind build, the catalog's phase). Engine 1's own group words (orch_tool_groups.cpp kGroups, "file deletion, moves, ...") are not changed here: engine 2 shows kGroupWords in their place. The same lane removes move_file and read_pdf (neither registered) from the group table, the unattended policy, the transcript rules and the docs the model reads (docs/plain/e2-tool-catalog.md, docs/plain/engine2.md, the e2 docs pack regenerated). Red test: tools/release_gate/test_tool_tables_registered.py (every tool a table names is registered, the class). Nothing was added.

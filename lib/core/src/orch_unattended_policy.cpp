@@ -58,11 +58,8 @@ const UseRow kUses[] = {
     {"append_file", U::Write},
     {"edit_file", U::Write},
     {"delete_file", U::Write},
-    {"move_file", U::Write},
     {"fetch_url", U::Write},
     {"pdf_write", U::Write},
-    {"ledger_write", U::Write},
-    {"ledger_target", U::Write},
     // the assistant's own memory and notes
     {"memory.write", U::Memory},
     {"memory.update", U::Memory},
@@ -138,11 +135,9 @@ const UseRow kUses[] = {
     {"device_status", U::Read},
     {"device_log", U::Read},
     {"ota_status", U::Read},
-    {"selftest", U::Read},
     {"system_health", U::Read},
     {"agent_list", U::Read},
     {"file_stat", U::Read},
-    {"read_pdf", U::Read},
     {"skill_list", U::Read},
 };
 

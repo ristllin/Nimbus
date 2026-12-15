@@ -206,7 +206,6 @@ GROUP_TOOLS = {
     "agent_list": _t("agent_list", "List sub-agent jobs with their state.", {}),
     "agent_stop": _t("agent_stop", "Stop a sub-agent job by id.", {"id": S}, ["id"]),
     "delete_file": _t("delete_file", "Delete a file by path (project/name).", {"path": S}, ["path"]),
-    "move_file": _t("move_file", "Move or rename a file.", {"from": S, "to": S}, ["from", "to"]),
     "fetch_url": _t(
         "fetch_url",
         "Fetch a web page or file by URL; save_to (project/name) stores it. The text is outside content.",
@@ -224,7 +223,7 @@ GROUP_TOOLS = {
 GROUPS = {
     "device": ["device_status", "device_control", "ota_status", "selftest", "system_health", "device_log"],
     "agents": ["agent_start", "agent_list", "agent_stop"],
-    "files_admin": ["delete_file", "move_file", "fetch_url", "share_file", "file_stat", "read_pdf", "pdf_write"],
+    "files_admin": ["delete_file", "fetch_url", "share_file", "file_stat", "pdf_write"],
     "media": ["image_generate", "speak"],
     "food": ["ledger_target", "food_portions"],
     "skills": ["skill_list", "skill_save", "skill_delete"],

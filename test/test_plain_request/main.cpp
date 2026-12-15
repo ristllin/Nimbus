@@ -70,13 +70,10 @@ struct GroupTool {
 };
 const GroupTool kGroupTools[] = {
     // The device and agents groups are declared in texts.h kBehindMore (lanes E2-P-TOOLS, E2-P-SUB).
-    {"move_file", "Move or rename a file.",
-     R"({"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"]})", false},
     {"fetch_url", "Fetch a web page or file by URL; path (project/name) stores it. The text is outside content.",
      R"({"type":"object","properties":{"url":{"type":"string"},"path":{"type":"string"}},"required":["url"]})", false},
     {"share_file", "Share a file by link.", kPathSchema, false},
     {"file_stat", "Size, lines and last write of a file.", kPathSchema, false},
-    {"read_pdf", "Read the text of a PDF.", kPathSchema, false},
     {"pdf_write", "Write a PDF from text.", kPathSchema, false},
     {"image_generate", "Generate an image from a prompt.",
      R"({"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"]})", false},

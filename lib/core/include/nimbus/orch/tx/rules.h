@@ -228,8 +228,8 @@ Status omissionDates(uint64_t firstEpoch, uint64_t lastEpoch, int16_t tzMinutes,
 // The caller passes only a write whose result was ok (the second form checks it), and stores
 // the answer as the sup list of an x item (why "superseded") at the close of the writing turn: a
 // change point it logs, not a stub list (stubList; lane E2-VERB): the stale read renders whole.
-//  - write_file, append_file, edit_file, delete_file, move_file (args path, from, to): every
-//    earlier read_file, read_pdf or file_stat result of the same path (exact string).
+//  - write_file, append_file, edit_file, delete_file (arg path): every
+//    earlier read_file or file_stat result of the same path (exact string).
 //  - any other tool: nothing. No tool is special for what it stores (ruling 41).
 // Results already superseded by an x item in `earlier`, and tier-2 results already at or below
 // the pointer there (already stubs), are left out, so one stale read costs one change point.

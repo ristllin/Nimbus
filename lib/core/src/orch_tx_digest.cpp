@@ -601,7 +601,7 @@ static Status recentFilesListBody(const std::vector<RecentFile>& files, int16_t 
 }
 
 bool changesFileSet(const std::string& tool) {
-  return tool == "delete_file" || tool == "move_file" || tool == "rename_file";
+  return tool == "delete_file";
 }
 
 Status RecentFilesBlock::atOpen(bool cold, const Source& source, int16_t tzMinutes) {
