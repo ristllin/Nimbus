@@ -1,5 +1,5 @@
 // Lane E2-UI1 (owner, 15 Dec 2026): the Skills page finds a skill by typing and
-// opens one from its card. The "Skill ID" field drops down the list of skills on
+// opens one from its card. The "Skill" field drops down the list of skills on
 // focus, typing filters it (id, title and description, any part, any case), a
 // click or arrow keys and Enter load the chosen skill exactly as Load does, and
 // Escape or a press elsewhere closes it. An id that does not exist still loads as
@@ -182,4 +182,57 @@ test('screenshots: the list open, filtered, a card focused, the editor after a c
   await expect(page.locator('#skMd')).toHaveValue(MD('markup-note'));
   await expect(page.locator('#skMd')).toBeInViewport();
   await page.screenshot({ path: `${SHOT_DIR}/ui1-editor-after-card-${w}.png` });
+});
+
+test('the field says it searches, and every checkbox on the page sits at the left of its label', async ({ page }) => {
+  await openSkills(page);
+  await expect(page.locator('label[for=skId]')).toContainText('Skill');
+  await expect(page.locator('label[for=skId]')).toContainText('search your skills, or type a new ID');
+  await expect(page.locator('label[for=skId]')).not.toContainText('Skill ID');
+  await expect(page.locator('#skId')).toHaveAttribute('placeholder', 'Search skills');
+  // A centered box on its own line above its label shipped once under a green snapshot
+  // (AGENTS.md section 3): the box's left edge is the label's left edge, and the label's
+  // first line of text sits beside the box, not under it.
+  const aligned = async (id) => {
+    const r = await page.locator('#' + id).evaluate((cb) => {
+      const label = cb.closest('label'), lb = label.getBoundingClientRect(), b = cb.getBoundingClientRect();
+      const tn = [...label.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+      const t = document.createRange(); t.selectNodeContents(tn);
+      const first = t.getClientRects()[0];
+      return { dl: Math.abs(b.left - lb.left), beside: !!first && first.top < b.bottom && first.bottom > b.top && first.left >= b.right - 1 };
+    });
+    expect(r.dl, id + ' box at the label left edge').toBeLessThan(2);
+    expect(r.beside, id + ' box beside the first line of its label').toBe(true);
+  };
+  await aligned('skAuto');
+  await page.locator('.subtab[data-sp=safety]').click();
+  for (const id of ['modInbound', 'modOutbound', 'modInjection']) await aligned(id);
+});
+
+test('a long list in a short window scrolls inside itself and never runs off the bottom', async ({ page }, ti) => {
+  const twelve = Array.from({ length: 12 }, (_, i) => ({
+    id: 'skill-' + String(i + 1).padStart(2, '0'), title: 'Skill ' + (i + 1),
+    desc: 'read before task number ' + (i + 1) + (i % 3 ? '' : ', a longer description that wraps onto a second line at phone width'),
+    source: 'sd', origin: 'user', rev: 1 }));
+  const vp = page.viewportSize();
+  await page.setViewportSize({ width: vp.width, height: 520 });
+  await openSkills(page, { skills: twelve });
+  // Put the field near the bottom edge of the window before pressing into it.
+  await page.locator('#skId').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.locator('#skId').click();
+  const dd = page.locator('#skDrop');
+  await expect(dd.locator('[role=option]')).toHaveCount(12);
+  const m = await dd.evaluate((el) => {
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2;
+    const onTop = (y) => !!document.elementFromPoint(x, y)?.closest('#skDrop');
+    return { bottom: r.bottom, h: innerHeight, scrolls: el.scrollHeight > el.clientHeight,
+      maxH: getComputedStyle(el).maxHeight, top: onTop(r.top + 6), end: onTop(r.bottom - 6) };
+  });
+  expect(m.bottom).toBeLessThanOrEqual(m.h);
+  expect(m.scrolls).toBe(true);
+  expect(m.top && m.end).toBe(true);   // not under the phone's tab bar, not off the page
+  await page.screenshot({ path: `${SHOT_DIR}/ui1-list-twelve-short-${ti.project.name}.png` });
+  await dd.locator('[role=option]').last().scrollIntoViewIfNeeded();
+  await dd.locator('[role=option]').last().click();
+  await expect(page.locator('#skId')).toHaveValue('skill-12');
 });

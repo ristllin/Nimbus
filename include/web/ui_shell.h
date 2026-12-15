@@ -126,7 +126,7 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 #searchInput:focus{outline:none;border-color:var(--line)}
 #searchResults{overflow-y:auto;padding:6px}
 .skbox{position:relative;flex:1;max-width:200px}
-#skDrop{position:absolute;top:100%;z-index:30;width:min(360px,calc(100vw - 56px));max-height:320px;overflow-y:auto;background:var(--raise3);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--shadow);padding:4px}
+#skDrop{position:absolute;top:100%;z-index:30;width:min(360px,calc(100vw - 56px));max-height:min(320px,50vh);overflow-y:auto;background:var(--raise3);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--shadow);padding:4px}
 #skDrop>div{padding:7px 9px;border-radius:8px;cursor:pointer}
 #skDrop>:hover,#skDrop>[aria-selected=true]{background:var(--teal-soft);outline:1px solid var(--teal-d)}
 #skDrop .hint{color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

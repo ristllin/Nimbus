@@ -5445,7 +5445,7 @@ function loadSkillMd(){
 }
 $('skLoad')&&($('skLoad').onclick=loadSkillMd);
 )====="
-// The Skill ID field is a search (owner, 15 Dec 2026): pressing into it drops down
+// The Skill field is a search (owner, 15 Dec 2026): pressing into it drops down
 // the skills, typing filters them (id, title, desc), a click or arrows and Enter load
 // one as Load does. Every text goes in by textContent: a model or a person wrote it.
 R"=====(

@@ -64,7 +64,7 @@ after the update is docs/release-notes/vX.Y.Z.txt (its draft line: "New assistan
   releasable until a recorded run; a Mistral head does not get Mistral's hosted built-ins (web search,
   code interpreter, image generation, document libraries); no head is qualified on the new engine yet;
   the hosted Virtual Nimbus keeps the earlier engine until its default is moved.
-- **Find a skill by typing.** On the Skills page, pressing into the Skill ID field lists your skills;
+- **Find a skill by typing.** On the Skills page, pressing into the Skill field lists your skills;
   typing narrows the list by name, title or description, and choosing one opens it in the editor (by
   mouse, touch, or arrow keys and Enter). Pressing a skill's card at the bottom of the page opens it too.
 
