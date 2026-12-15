@@ -22,14 +22,16 @@ const $=id=>document.getElementById(id);
 // review of f0d78cabb). One mechanism:
 //  - SAVES lists every control a poller writes that has a Save button: its Save, the
 //    line that reports it, its fields. A person's edit of one marks it (data-dirty) and
-//    clears that Save's line; a refresh leaves it alone; a successful Save clears the
-//    marks of every field it posted (_ssaved), so the next refresh shows what the device
-//    stored; a failed Save keeps them and its line says so.
+//    clears that Save's line; a refresh leaves it alone. A Save snapshots what it posts
+//    (_snap) and, once it succeeds, clears the mark of each posted field that still holds
+//    what was posted, so the next refresh shows what the device stored; a failed Save
+//    keeps them and its line says so.
 //  - Every other control applies on change and is never marked: while its write is in
 //    flight no refresh lands, and once it answers the next refresh shows the device.
-//  - Ordering: a settings POST bumps _wg; a refresh that started before a write, or
-//    answers while one is in flight, is dropped (_fresh).
-// _put leaves a focused text field alone too (typing in progress).
+//  - Ordering: a settings POST (with or without the cloud's /d/<id> base) bumps _wg; a
+//    refresh that started before a write, or answers while one is in flight, is dropped
+//    (_fresh). A counted write is aborted after 25 s, so refreshes always resume.
+// _put leaves a focused text field alone too (typing in progress; not a slider).
 R"=====(
 const SAVES={fetchpolsave:'fetchpolmsg fetchpol',modSave:'modmsg modInbound modOutbound modInjection',
   toolusesave:'toolusemsg loopRounds loopDeadline compactKB tlsSlots tlsVerify capProbe capProbeH',
@@ -40,16 +42,19 @@ for(const k in SAVES)SAVES[k].split(' ').slice(1).forEach(i=>_SOF[i]=k);
 function _saveOf(e){return e.dataset&&e.dataset.e2?'toolusesave':_SOF[e.id];}
 function _mark(e){const t=e.target,k=_saveOf(t);if(!k)return;t.dataset.dirty=1;const m=$(SAVES[k].split(' ')[0]);if(m)m.textContent='';}
 document.addEventListener('input',_mark,true);document.addEventListener('change',_mark,true);
-function _ssaved(k){SAVES[k].split(' ').slice(1).forEach(i=>{const e=$(i);if(e)delete e.dataset.dirty;});
-  if(k==='toolusesave')document.querySelectorAll('[data-e2]').forEach(e=>delete e.dataset.dirty);}
+function _val(e){return _isChk(e)?e.checked:e.value;}
+function _snap(k,keys){const s=[];SAVES[k].split(' ').slice(1).forEach(i=>{const e=$(i);if(e&&(!keys||keys.includes(i)))s.push([e,_val(e)]);});
+  if(k==='toolusesave')document.querySelectorAll('[data-e2]').forEach(e=>s.push([e,_val(e)]));
+  return ()=>s.forEach(([e,v])=>{if(_val(e)===v)delete e.dataset.dirty;});}
 const _NS="Couldn't save. Your changes are kept; try again.";
 function _isChk(e){return e.type==='checkbox'||e.type==='radio';}
 function _kept(e,v){if(!e)return true;if(String(_isChk(e)?e.checked:e.value)===String(_isChk(e)?!!v:v)){delete e.dataset.dirty;return false;}
-  return !!e.dataset.dirty||(e===document.activeElement&&!_isChk(e)&&e.tagName!=='SELECT');}
+  return !!e.dataset.dirty||(e===document.activeElement&&!_isChk(e)&&e.tagName!=='SELECT'&&e.type!=='range');}
 function _put(e,v){if(!_kept(e,v))e[_isChk(e)?'checked':'value']=_isChk(e)?!!v:v;}
 var _wg=0,_wn=0;
-{const f=window.fetch.bind(window);window.fetch=(u,o)=>{if(!(o&&o.method==='POST'&&/^\/api\/(config|orch|telegram|mem\/embedcfg)/.test(u)))return f(u,o);
-  _wg++;_wn++;const d=()=>{_wn--;_wg++;};return f(u,o).then(r=>{d();return r;},e=>{d();throw e;});};}
+{const f=window.fetch.bind(window);window.fetch=(u,o)=>{if(!(o&&o.method==='POST'&&/^(\/d\/[^/]+)?\/api\/(config|orch|telegram|mem\/embedcfg)([/?]|$)/.test(u)))return f(u,o);
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),25000);_wg++;_wn++;const d=()=>{clearTimeout(t);_wn--;_wg++;};
+  return f(u,Object.assign({signal:c.signal},o)).then(r=>{d();return r;},e=>{d();throw e;});};}
 function _fresh(g){return !_wn&&g===_wg;}
 )====="
 // Hosted (Virtual Nimbus) honest-UI flag (CUM-279): nimbusd's bootstrap sets
@@ -1226,7 +1231,7 @@ R"=====(
         {cond:dividerChanged, msg:'Changed the sense resistors?\n\nThis re-scales every voltage reading, so the full-charge calibration is now stale. Re-run Calibrate on a fully charged pack afterward.', opts:{ok:'Save Changes'}}
       ]).then(function(ok){ if(!ok)return;
         var pbtn=$('protSave');
-        fetch('/api/config',{method:'POST',body:f}).then(jok).then(function(j){_ssaved('protSave');if(pbtn){pbtn.textContent='Saved';setTimeout(function(){pbtn.textContent='Save';},1200);}toast((j&&j.warn)?j.warn:'Battery settings saved');loadState();}).catch(function(e){failToast(e);if(pbtn){pbtn.textContent='Not saved';setTimeout(function(){pbtn.textContent='Save';},2500);}});
+        var sv=_snap('protSave');fetch('/api/config',{method:'POST',body:f}).then(jok).then(function(j){sv();if(pbtn){pbtn.textContent='Saved';setTimeout(function(){pbtn.textContent='Save';},1200);}toast((j&&j.warn)?j.warn:'Battery settings saved');loadState();}).catch(function(e){failToast(e);if(pbtn){pbtn.textContent='Not saved';setTimeout(function(){pbtn.textContent='Save';},2500);}});
       });
     };
 )====="
@@ -3317,14 +3322,14 @@ function _safetyPoll(n){
   },1500);
 }
 if($('fetchpolsave'))$('fetchpolsave').onclick=()=>{
-  orchApply({fetchPol:$('fetchpol').value}).then(ok=>{
-    if(ok)_ssaved('fetchpolsave');$('fetchpolmsg').textContent=ok?'Saved.':_NS;
+  const sv=_snap('fetchpolsave');orchApply({fetchPol:$('fetchpol').value}).then(ok=>{
+    if(ok)sv();$('fetchpolmsg').textContent=ok?'Saved.':_NS;
   });
 };
 if($('modSave'))$('modSave').onclick=()=>{
-  orchApply({modInbound:$('modInbound').checked?1:0,modOutbound:$('modOutbound').checked?1:0,
+  const sv=_snap('modSave');orchApply({modInbound:$('modInbound').checked?1:0,modOutbound:$('modOutbound').checked?1:0,
              modInjection:$('modInjection').checked?1:0}).then(ok=>{
-    if(ok)_ssaved('modSave');$('modmsg').textContent=ok?'Saved.':_NS;
+    if(ok)sv();$('modmsg').textContent=ok?'Saved.':_NS;
   });
 };
 function renderBudgets(bp){
@@ -4239,8 +4244,8 @@ R"=====(
         if(j.why==='turn')setProvMsg(p,'The assistant is finishing a reply. The key is checked right after.');
         else if(j.why!=='low-memory')setProvMsg(p,'Waiting for another check to finish…');});
       clearInterval(VPOLL[p]); let tries=0;   // clear only THIS provider's poll
-      VPOLL[p]=setInterval(()=>{
-        fetch('/api/orch').then(r=>r.json()).then(d=>{
+      VPOLL[p]=setInterval(()=>{const g=_wg;
+        fetch('/api/orch').then(r=>r.json()).then(d=>{if(!_fresh(g))return;
 )====="
           // Landed = a NEW verdict time (a key save resets it to 0 first).
 R"=====(
@@ -4283,7 +4288,7 @@ R"=====(
     if(n[0]>=n[1]||n[2]>=n[3]){toast('Each min must be below its max');return;}
     if(p.length===5&&n[4]>7){toast('Flags must be 0-7');return;}
   }
-  orchApply({tchCal:v}).then(ok=>{if(ok)_ssaved('tchCalSave');});
+  const sv=_snap('tchCalSave');orchApply({tchCal:v}).then(ok=>{if(ok)sv();});
 };
 $('sfxVol').oninput=()=>{$('sfxVolPct').textContent=$('sfxVol').value+'%';};
 $('sfxVol').onchange=()=>orchApply({sfxVol:$('sfxVol').value});
@@ -4296,8 +4301,8 @@ $('sfxPlay').onclick=()=>{const b=new URLSearchParams();b.set('slug',$('sfxSlug'
 // verdict is styled + persistent until the next action (the 1.4s toast + tiny
 // gray hint were both easy to miss and reported "Saved." even on failure).
 R"=====(
-function saveVerdict(ok,okMsg){
-  const m=$('orchmsg'); if(!m)return;
+function saveVerdict(ok,okMsg,id){
+  const m=$(id||'orchmsg'); if(!m)return;
   m.textContent=ok?('✓ '+okMsg):'✗ '+lastFailText('Save failed - nothing was stored. Check the connection and try again.');
   m.style.cssText=ok?'color:#7fd1c8;font-weight:bold':'color:#e77;font-weight:bold';
 }
@@ -4335,9 +4340,9 @@ function _toolUsePayload(){const c=k=>$(k)&&$(k).checked?1:0,a=HOSTED?{orchLoop:
   document.querySelectorAll('[data-e2]').forEach(i=>a[i.id]=i.value);return a;}
 $('orchsave').onclick=()=>{
   $('orchmsg').textContent='Saving…';$('orchmsg').style.cssText='';
-  orchApply(_orchSavePayload())
+  const sv=_snap('orchsave');orchApply(_orchSavePayload())
   .then(ok=>{saveVerdict(ok,'Orchestrator settings saved.');
-    if(ok){_ssaved('orchsave');const hadTok=!!$('tgToken').value;$('custKey').value='';$('tgToken').value='';
+    if(ok){sv();const hadTok=!!$('tgToken').value;$('custKey').value='';$('tgToken').value='';
 )====="
       // The device runs a getMe verify on the arbited task (~a few s). Re-poll a few
       // times so the "verifying… → verified/rejected" verdict lands without a refresh.
@@ -4350,14 +4355,14 @@ R"=====(
 };
 $('toolusesave')&&($('toolusesave').onclick=()=>{
   const m=$('toolusemsg'); if(m){m.textContent='Saving…';m.style.cssText='';}
-  orchApply(_toolUsePayload()).then(ok=>{if(ok)_ssaved('toolusesave');if(m){m.textContent=ok===false?'✗ Save failed - try again.':'✓ Tool use settings saved.';m.style.cssText=ok===false?'color:#e77;font-weight:bold':'color:#7fd1c8;font-weight:bold';}});
+  const b=_toolUsePayload(),sv=_snap('toolusesave',Object.keys(b));orchApply(b).then(ok=>{if(ok)sv();if(m){m.textContent=ok===false?'✗ Save failed - try again.':'✓ Tool use settings saved.';m.style.cssText=ok===false?'color:#e77;font-weight:bold':'color:#7fd1c8;font-weight:bold';}});
 });
 let _tgVerifyWatch=false;
 $('savedir').onclick=()=>{
   const v=$('directive').value, mx=window.__dirMax||1500, m=$('dirmsg');
   if(v.length>mx){if(m)m.textContent='Too long - keep it under '+mx+' characters.';return;}
   if(m)m.textContent='';
-  orchApply({sysPrompt:v}).then(ok=>{if(ok)_ssaved('savedir');saveVerdict(ok,'Directive saved - applies from the next turn.');});
+  const sv=_snap('savedir');orchApply({sysPrompt:v}).then(ok=>{if(ok)sv();saveVerdict(ok,'Directive saved - applies from the next turn.','dirmsg');});
 };
 )====="
 // Revert clears the stored directive so the shipped default takes over (an empty
@@ -4953,12 +4958,12 @@ if($('budsave'))$('budsave').onclick=()=>{
 $('embsave').onclick=()=>{
   const prov=$('emb_provider').value, model=$('emb_model').value, dims=+$('emb_dims').value;
   const body='provider='+encodeURIComponent(prov)+'&model='+encodeURIComponent(model)+'&dims='+dims;
-  const msg=$('embmsg'), btn=$('embsave');
+  const msg=$('embmsg'), btn=$('embsave'), sv=_snap('embsave');
   const locked=_embState&&_embState.embedLocked;
   const changed=locked&&(prov!=_embState.embed.provider||model!=_embState.embed.model||dims!=_embState.embed.dims);
   const save=(reset)=>fetch('/api/mem/embedcfg',{method:'POST',
       headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body+(reset?'&reset=1':'')})
-    .then(jok).then(()=>{_ssaved('embsave');toast(reset?'Memory reset and saved':'Saved');msg.textContent=reset?'Memories erased - new model saved.':'Saved.';loadMemStats();loadMemList();})
+    .then(jok).then(()=>{sv();toast(reset?'Memory reset and saved':'Saved');msg.textContent=reset?'Memories erased - new model saved.':'Saved.';loadMemStats();loadMemList();})
     .catch(e=>{failToast(e);msg.textContent=saveFailText(e,'Save failed - try again.');});
   btn.disabled=true; msg.textContent='Verifying the model…';
 )====="

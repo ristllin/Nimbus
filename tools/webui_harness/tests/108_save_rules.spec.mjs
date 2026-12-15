@@ -159,3 +159,127 @@ test('5. a refresh that left before a Save and answers after it does not undo th
   await tick(page);
   await expect(page.locator('#modInbound')).toBeChecked();
 });
+
+// ---- Second read of 4a2f05b7c (ui2-1, ui2-3, ui2-5, ui2-6, ui2-7, the counted-write bound) ----
+const openSub = async (page, sp) => { await page.locator('.tab[data-p=assistant]').click(); await page.locator(`.subtab[data-sp=${sp}]`).click(); };
+const openAll = (loc) => loc.evaluate((el) => { let d = el.closest('details'); while (d) { d.open = true; d = d.parentElement.closest('details'); } });
+
+test('6. ui2-1: under the cloud base path /d/<id>/ a late refresh still cannot undo a Save', async ({ page, baseURL }) => {
+  await page.clock.install();
+  const { st } = await orchDevice(page);
+  await page.route(/\/d\/x\/(.*)$/, (r) => {
+    const rest = new URL(r.request().url()).pathname.replace(/^\/d\/x\//, '');
+    return r.continue({ url: `${baseURL}/${rest}` });
+  });
+  await page.route('**/d/x/api/orch', (r) => r.fallback({ url: `${baseURL}/api/orch` }));
+  await seedToken(page);
+  await page.goto('/d/x/');
+  await expect(page.locator('nav.tabs')).toBeVisible();
+  await openSub(page, 'safety');
+  await page.locator('#modInbound').check();
+  st.hold = true;
+  await tick(page, 6_000);
+  await expect.poll(() => st.held.length).toBeGreaterThan(0);
+  const stale = st.held.length;
+  await page.locator('#modSave').click();
+  await expect(page.locator('#modmsg')).toHaveText('Saved.');
+  for (const h of st.held.slice(0, stale)) await h.r.fulfill({ status: 200, contentType: 'application/json', body: h.snap });
+  await page.waitForTimeout(500);
+  await expect(page.locator('#modInbound')).toBeChecked();
+  st.hold = false;
+  for (const h of st.held.slice(stale)) await h.r.fulfill({ status: 200, contentType: 'application/json', body: h.snap });
+});
+
+test('7. ui2-7: the key-verify poll obeys the same ordering', async ({ page }) => {
+  await page.clock.install();
+  const { st, dev } = await orchDevice(page);
+  await seedToken(page);
+  await openApp(page);
+  await openSub(page, 'llm');
+  await openAll(page.locator('#vfy_anthropic'));
+  await page.locator('#vfy_anthropic').click();          // starts the 2 s verify poll
+  await openSub(page, 'safety');
+  await page.locator('#modInbound').check();
+  st.hold = true;
+  dev.providers = { ...dev.providers, anthropic: { ...dev.providers.anthropic, vts: 1999999999 } };   // its verdict lands
+  await tick(page, 2_500);                              // a verify poll leaves and is held
+  await expect.poll(() => st.held.length).toBeGreaterThan(0);
+  const stale = st.held.length;
+  await page.locator('#modSave').click();
+  await expect(page.locator('#modmsg')).toHaveText('Saved.');
+  for (const h of st.held.slice(0, stale)) await h.r.fulfill({ status: 200, contentType: 'application/json', body: h.snap });
+  await page.waitForTimeout(500);
+  await expect(page.locator('#modInbound')).toBeChecked();
+  st.hold = false;
+  for (const h of st.held.slice(stale)) await h.r.fulfill({ status: 200, contentType: 'application/json', body: h.snap });
+});
+
+test('8. ui2-5: a slider that keeps focus after a failed write is still put back', async ({ page }) => {
+  await page.clock.install();
+  await orchDevice(page, { sfxVol: 60 });
+  await page.route('**/api/orch', (r) => (r.request().method() === 'POST'
+    ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"busy"}' }) : r.fallback()));
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('nav.tabs .tab[data-p=device]').click();
+  await openAll(page.locator('#sfxVol'));
+  await tick(page, 6_000);
+  await expect(page.locator('#sfxVol')).toHaveValue('60');
+  await page.locator('#sfxVol').fill('0');
+  await expect(page.locator('#sfxVol')).toBeFocused();
+  await tick(page, 6_000);
+  await expect(page.locator('#sfxVol')).toHaveValue('60');
+});
+
+test('9. ui2-3: an edit made while a Save is in flight keeps its mark', async ({ page }) => {
+  await page.clock.install();
+  const { st } = await orchDevice(page);
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  await page.route('**/api/orch', async (r) => { if (r.request().method() === 'POST') await gate; return r.fallback(); });
+  await seedToken(page);
+  await openApp(page);
+  await openSub(page, 'tools');
+  await page.locator('#subpane-tools details.setgroup', { hasText: 'Tool use' }).locator('summary').click();
+  await page.locator('#loopRounds').fill('4');
+  await page.locator('#toolusesave').click();
+  await page.locator('#compactKB').fill('300');
+  await page.locator('#loopRounds').focus();
+  release();
+  await expect(page.locator('#toolusemsg')).toContainText('saved');
+  await tick(page, 6_000);
+  await expect(page.locator('#compactKB')).toHaveValue('300');   // typed during the save, still waiting for its own
+  expect(st.posts[0].compactKB).toBe('64');
+});
+
+test('10. ui2-6: the directive Save reports on its own line', async ({ page }) => {
+  await page.clock.install();
+  const { st } = await orchDevice(page);
+  await page.route('**/api/orch', (r) => (r.request().method() === 'POST' && st.fail
+    ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"busy"}' }) : r.fallback()));
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('nav.tabs .tab[data-p=memory]').click();
+  await openAll(page.locator('#directive'));
+  await page.locator('#directive').fill('Answer in one line.');
+  st.fail = true;
+  await page.locator('#savedir').click();
+  await expect(page.locator('#dirmsg')).toContainText('Save failed');
+  st.fail = false;
+  await page.locator('#savedir').click();
+  await expect(page.locator('#dirmsg')).toContainText('Directive saved');
+});
+
+test('11. a counted write that never answers stops holding refreshes after its bound', async ({ page }) => {
+  await page.clock.install();
+  const { dev } = await orchDevice(page);
+  await page.route('**/api/orch', (r) => (r.request().method() === 'POST' ? undefined : r.fallback()));
+  await seedToken(page);
+  await openApp(page);
+  await openSub(page, 'safety');
+  await page.locator('#modInbound').check();
+  await page.locator('#modSave').click();                // never answered
+  dev.modOutbound = 1;
+  await tick(page, 30_000);
+  await expect(page.locator('#modOutbound')).toBeChecked();
+});
