@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/harness/plain/chat_skills.h"   // kContextSkillsRoom (E2-OWN1)
 #include "nimbus/harness/plain/connectors.h"   // ConnectorFacts (lane E2-C2)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/turn.h"
@@ -32,9 +33,12 @@ inline constexpr size_t kToolDescriptionMax = 240;
 inline constexpr size_t kCoreCeiling = 3072;        // core, including the 512 B tools index
 inline constexpr size_t kSkillsIndexCeiling = 1024;
 inline constexpr size_t kPinnedNotesCeiling = 4096;
+// E2-OWN1 (B3): skills marked to ride every message (inject: context) get their own 4,096 B, beside the pinned notes,
+// as the released engine gave its attached skills (v5.2.1 skill_attach.h kSkillAttachCap): whole skills only.
+inline constexpr size_t kContextSkillsCeiling = kContextSkillsRoom;
 
 inline constexpr size_t kToolsBytesCeiling = 10240;  // the tools array, rendered (toolsBytes)
-inline constexpr size_t kSystemBytesCeiling = 8192;  // core + skills index + pinned notes
+inline constexpr size_t kSystemBytesCeiling = 12288;  // core + skills index + pinned notes + context skills
 inline constexpr uint32_t kWriteContentMax = 12000;  // write_file content on a 120 s host
 inline constexpr uint32_t kWriteContentMaxShort = 4096;  // on a 60 s host
 inline constexpr size_t kTimeZoneMax = 48;           // longer names are clipped
@@ -56,6 +60,7 @@ struct RequestFacts {
   std::string pinnedNotes;     // the person's pinned notes, one 'key: value' per line
   std::string openQuestions;   // the owner's open questions (OpenQuestions::renderBlock); "" = none (G04)
   std::string skillsIndex;     // one line per approved skill, newest used first
+  std::string contextSkills;   // the context skills that ride, whole, in their own room (E2-OWN1; chat_skills.h)
   std::string digestBlock;     // tx::digestBlock
   std::string recentFiles;     // tx::recentFilesList
   std::vector<std::string> toolServersWaiting;   // the owner's tool servers not yet approved (owner's turn only)

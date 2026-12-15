@@ -13,7 +13,7 @@ Two inputs, both generated and both checked for freshness elsewhere:
 It fails (PLAIN CEILINGS RED) when:
 - a role or host has no measure line, or a line is malformed;
 - a measured figure passes its ceiling: core 3,072 B including the tools index of 512 B;
-  system (core, skills index, pinned notes) 8,192 B; at most 14 tools in 10,240 B; a
+  system (core, skills index, pinned notes, context skills) 12,288 B; at most 14 tools in 10,240 B; a
   description over 240 B; the digest block over the standard 6,744 B plus its two headers;
 - an engine-2 catalog class passes its ceiling, or the catalog is stale;
 - an engine-2 class changed with no entry in coverage/PROMPT-CHANGES.md (the
@@ -45,7 +45,7 @@ HOSTS = ("120s", "60s")
 CEILINGS = {
     "core": 3072,
     "index": 512,
-    "system": 8192,
+    "system": 12288,  # E2-OWN1 (B3): 8,192 B plus the context skills' own 4,096 B (request.h kContextSkillsCeiling)
     "tools": 14,
     "tools_bytes": 12288,  # ruling 131
     "longest_description": 240,

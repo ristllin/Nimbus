@@ -195,10 +195,6 @@ constexpr const char* kNumberUnreadLine = plain::kNumberUnreadLine;   // E2-Z40:
 constexpr const char* kClearNotStoredLine =
     "Couldn't start a new conversation because the memory card didn't respond. You can keep chatting here; try "
     "/clear again later. (ref S14)";
-// PC-0178: a context skill the fixed part cannot hold whole (lane E2-CHAT).
-constexpr const char* kSkillTooLargeLine =
-    "Your skill %s is too large to ride every message (%u B; notes and skills share 4,096 B). It is "
-    "listed among your skills instead, and read when a message needs it.";
 
 // Lane E2-Z8 G61 (ruling 130 item 6): no card is fitted, so the conversation is on internal flash; told once
 // a boot, and again each time summarised history had to leave it.
@@ -640,32 +636,9 @@ plain::Status photoInlineFor(const std::string& ref, plain::PhotoBytes& out) {
   return plain::photoBytesFrom(s_photos.get(), ref, out).ok() ? plain::Status::success() : carriedPhoto(ref, out);
 }
 
-// ---- a context skill too large for the pinned block: told once per file and size -------
-// E2-BFIX4: the told list is on flash, so a restart does not tell the owner again (it went out
-// once per boot, and every console open resets the board).
-constexpr char kSkillToldPath[] = "/data/skill-told.txt";
-std::string s_skillTold;                // plain::skillNoticeDue's list (tg_poll only)
-bool s_skillToldRead = false;
-std::vector<std::string> s_skillTell;   // to tell after the running turn
+// E2-OWN1 (B3): no chat line about a skill that does not fit its room (it is listed; the Skills page says so). The
+// told list E2-BFIX4 kept at /data/skill-told.txt is left inert on flash: nothing reads or writes it any more.
 plain::ChatNotes s_chatNotes;           // E2-OWN1 (B2c): download outcomes for each chat's next turn (tg_poll only)
-void noteSkillRefused(const std::string& id, size_t bytes) {
-  if (!s_skillToldRead) {
-    s_skillToldRead = true;
-    File f = LittleFS.open(kSkillToldPath, "r");
-    if (f) {
-      while (f.available() && s_skillTold.size() < 4096) s_skillTold += (char)f.read();
-      f.close();
-    }
-  }
-  if (!plain::skillNoticeDue(s_skillTold, id, bytes)) return;
-  LittleFS.mkdir("/data");
-  if (!agent::writeFileAtomic(kSkillToldPath, s_skillTold, "skill_told", false))
-    alogf("e2: the told list of large skills was not saved: the next boot may tell %s again", id.c_str());
-  char line[320];
-  snprintf(line, sizeof(line), kSkillTooLargeLine, id.c_str(), (unsigned)bytes);
-  alogf("e2: skill %s (%u B) does not fit the pinned block: listed instead", id.c_str(), (unsigned)bytes);
-  s_skillTell.push_back(line);
-}
 
 // ---- the head on its provider slot (lane E2-R8a) -----------------------------------------
 // A slot's key, read when a request is rendered (never stored by the engine); each slot is named by
@@ -1146,7 +1119,6 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   d.viewCapacity = deviceViewCapacity();
   bindTurnTools(d);   // E2-SRCH: search and view; lane E2-C2: the connector line and tools
   d.skills = [](const nimbus::orch::Principal&) { return skillsdev::chatSkills(); };
-  d.skillRefused = noteSkillRefused;
   d.usage = [provider, model](const plain::TurnOutcome& out) { recordUsage(out, provider, model); };
   // Lane E2-CMP: the summarizer's requests count where a turn's do (the usage view and the monthly ceiling).
   d.compactUsage = [](const std::string& provider, const std::string& m, const nimbus::orch::TokenUsage& u) {
@@ -1690,8 +1662,6 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   if (replied) *replied = out.delivered && !out.text.empty();   // the model's own reply, not a status line
   runDeferred(out.deferred, chatId);
   const bool sent = b.sentParts() > 0;
-  for (const std::string& line : s_skillTell) sayInstead(chatId, line.c_str());
-  s_skillTell.clear();
   return sent;
 }
 

@@ -281,7 +281,6 @@ struct Device {
     if (!skillFiles.empty()) d.skills = [this](const nimbus::orch::Principal&) { return plain::chatSkillsOf(skillFiles); };
     if (skills) d.skills = [this](const nimbus::orch::Principal&) { return skills(); };   // E2-P-SKILL: the store
     if (pinnedNotes) d.pinnedNotes = pinnedNotes;                                         // E2-P-SKILL: the notebook
-    d.skillRefused = [this](const std::string& id, size_t n) { skillRefused(id, n); };
     d.usage = [this](const plain::TurnOutcome& o) {
       usage.push_back(plain::turnSpendOf(o, binding->config().provider, binding->config().model));
     };
@@ -393,13 +392,6 @@ struct Device {
   std::vector<plain::SkillFile> skillFiles;
   std::function<plain::ChatSkills()> skills;
   std::function<std::string(const nimbus::orch::Principal&)> pinnedNotes;
-  std::vector<std::string> refused;
-  std::string* skillTold = nullptr;   // the device's told list on flash: outlives a boot (E2-BFIX4)
-  int skillTells = 0;
-  void skillRefused(const std::string& id, size_t n) {
-    refused.push_back(id);
-    if (skillTold && plain::skillNoticeDue(*skillTold, id, n)) ++skillTells;   // the device's notice (E2-BFIX4)
-  }
   std::vector<nimbus::orch::TurnSpend> usage;
   std::vector<nimbus::orch::TurnSpend> compactUsage;   // lane E2-CMP: the summarizer's requests
   bool progress = false;
@@ -1147,7 +1139,7 @@ static void test_a_blind_head_reads_one_stored_description_and_a_seeing_head_cos
   dev.photos = nullptr;
 }
 
-static void test_a_context_skill_rides_the_fixed_part_and_a_too_large_one_is_refused_once() {
+static void test_a_context_skill_rides_its_own_room_and_a_too_large_one_is_listed_without_a_word() {
   Device dev;
   addReadFile(dev.reg);
   dev.skillFiles.push_back({"bench-ctx", skillMd("context", "The bench word is ZEPHYR-41.\n\nAlways say it.")});
@@ -1162,35 +1154,31 @@ static void test_a_context_skill_rides_the_fixed_part_and_a_too_large_one_is_ref
   TEST_ASSERT_TRUE(has(body, "skills/bench-big.md: when the bench asks"));   // listed instead
   TEST_ASSERT_TRUE(has(body, "skills/bench-spawn.md: when the bench asks"));
   TEST_ASSERT_FALSE(has(body, "Read only when asked."));
-  TEST_ASSERT_EQUAL(1, (int)dev.refused.size());
-  TEST_ASSERT_EQUAL_STRING("bench-big", dev.refused[0].c_str());
+  for (const auto& m : dev.sent) TEST_ASSERT_FALSE_MESSAGE(has(m, "too large"), m.c_str());   // no notice
+  const std::vector<plain::SkillAttach> at = plain::skillAttach(dev.skillFiles);
+  TEST_ASSERT_EQUAL(3, (int)at.size());
+  for (const plain::SkillAttach& a : at) TEST_ASSERT_EQUAL_MESSAGE(a.id == "bench-ctx", a.rides, a.id.c_str());
 }
 
-// E2-BFIX4 (bench 24 Nov, defect 9): the too-large notice went to the chat on two boots in a row (the bench's
-// console open resets the board). Told once per file and size: a restart does not tell it again; a new size does.
-static void test_a_too_large_skill_is_told_once_across_a_restart_and_again_when_its_size_changes() {
-  std::string flash;
-  int tells = 0;
-  for (int boot = 0; boot < 2; ++boot) {
-    Device dev;
-    dev.skillTold = &flash;
-    dev.skillFiles.push_back({"bench-big", skillMd("context", std::string(5000, 'w'))});
-    TEST_ASSERT_TRUE(dev.boot().ok());
-    for (int turn = 0; turn < 2; ++turn) {
-      dev.model.push(sp::say("ok"));
-      TEST_ASSERT_TRUE(dev.say("hello").ok());
-    }
-    TEST_ASSERT_TRUE(dev.refused.size() >= 1);   // listed instead on every boot
-    tells += dev.skillTells;
-  }
-  TEST_ASSERT_EQUAL_MESSAGE(1, tells, "one notice for one file over two boots");
-  Device grown;
-  grown.skillTold = &flash;
-  grown.skillFiles.push_back({"bench-big", skillMd("context", std::string(6000, 'w'))});
-  TEST_ASSERT_TRUE(grown.boot().ok());
-  grown.model.push(sp::say("ok"));
-  TEST_ASSERT_TRUE(grown.say("hello").ok());
-  TEST_ASSERT_EQUAL_MESSAGE(1, grown.skillTells, "a changed size is told again");
+// E2-OWN1 (B3), the owner's case on 15 Dec: standing rules and notes filling the pinned block's 4,096 B and a
+// 3,487 B context skill. The skill has its own room, as on the released engine: it rides whole, nothing said, and
+// the system part stays within its 12,288 B ceiling.
+static void test_e2own1_a_skill_beside_full_pinned_notes_rides_whole_in_its_own_room() {
+  Device dev;
+  std::string notes;
+  for (int i = 0; notes.size() < 4000; ++i) notes += "rule" + std::to_string(i) + " [rule]: keep the answer short and plain\n";
+  dev.pinnedNotes = [notes](const nimbus::orch::Principal&) { return notes; };
+  std::string body;
+  while (body.size() < 3440) body += "Step: weigh the plate, name each item, total the day.\n";
+  dev.skillFiles.push_back({"meal-addenda", skillMd("context", body)});
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("ok"));
+  TEST_ASSERT_TRUE(dev.say("hello").ok());
+  const std::string& sys = dev.model.last().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(sys, "skills/meal-addenda.md:\\nStep: weigh the plate"), sys.c_str());
+  TEST_ASSERT_TRUE(has(sys, "rule0 [rule]"));
+  TEST_ASSERT_FALSE(has(sys, "skills/meal-addenda.md: when"));   // not listed: it rides
+  for (const auto& m : dev.sent) TEST_ASSERT_FALSE(has(m, "too large"));
 }
 
 static void test_a_turns_usage_is_handed_over_once() {
@@ -5883,8 +5871,8 @@ int main(int, char**) {
   RUN_TEST(test_later_messages_still_see_the_photo_from_the_card);
   RUN_TEST(test_only_a_head_that_takes_images_gets_the_part);
   RUN_TEST(test_a_blind_head_reads_one_stored_description_and_a_seeing_head_costs_none);
-  RUN_TEST(test_a_context_skill_rides_the_fixed_part_and_a_too_large_one_is_refused_once);
-  RUN_TEST(test_a_too_large_skill_is_told_once_across_a_restart_and_again_when_its_size_changes);
+  RUN_TEST(test_a_context_skill_rides_its_own_room_and_a_too_large_one_is_listed_without_a_word);
+  RUN_TEST(test_e2own1_a_skill_beside_full_pinned_notes_rides_whole_in_its_own_room);
   RUN_TEST(test_a_turns_usage_is_handed_over_once);
   RUN_TEST(test_compact_now_answers_on_the_chat_and_the_budget_view_is_in_tokens);
   RUN_TEST(test_a_compaction_files_its_summarizer_spend_like_a_turn);

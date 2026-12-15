@@ -43,14 +43,14 @@ inline std::string skillArg(ArduinoJson::JsonObjectConst a, const char* key) {
 }
 
 // The store's lines in engine 2's words: a refusal past the size cap names skill_save, and the note
-// on a long skill says how engine 2 carries it (no attached copy: whole in the pinned block, or listed).
+// on a long skill says how engine 2 carries it (no attached copy: whole in its own room, or listed; E2-OWN1).
 inline std::string plainWords(const std::string& id, const std::string& line) {
   const std::string e1Save = "(skill.save ";
   const size_t at = line.find(e1Save);
   if (at != std::string::npos) return line.substr(0, at) + "(skill_save with id " + line.substr(at + e1Save.size());
   if (line.rfind("the text is ", 0) == 0 && line.find(" skill.get ") != std::string::npos)
     return "the text is longer than the " + std::to_string(kSkillInjectCap) +
-           " bytes notes and skills share in every message, so it is listed and read when needed (read_file skills/" +
+           " bytes skills get in every message, so it is listed and read when needed (read_file skills/" +
            id + ".md reads it all)";
   return line;
 }

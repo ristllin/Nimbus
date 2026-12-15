@@ -5434,6 +5434,7 @@ R"=====(
       if(s.rev)meta.push('rev '+_fesc(String(s.rev)));
       if(s.pending)meta.push('<b style="color:#e0a349">waiting for your approval</b>');
       if(s.pendingEdit)meta.push('<b style="color:#e0a349">an edit waits for your approval</b>');
+      if(typeof s.rides==='boolean')meta.push((s.rides?'rides every message':'listed, read when needed')+' ('+_fesc(String(s.bytes||0))+' B)');
       return '<a href="#" data-skid="'+_fesc(s.id)+'" style="margin-right:10px">'+_fesc(s.id)+'</a>'
         +(s.desc?'<span class=hint style="display:block;margin:0 0 2px">'+_fesc(s.desc)+'</span>':'')
         +(meta.length?('<span class=hint>'+meta.join(' · ')+'</span>'):'')

@@ -59,8 +59,8 @@
 //   - the shared tool registry, dispatched with the turn's Principal (plain_rig.h's dispatch).
 // Lane E2-CHAT adds the owner's daily chat on top:
 //   - photos: the message's image parts (ChatMessage::parts) and the photo hook (TurnSetup::photo);
-//   - skills: the skills index and the context skills in the pinned block, each one whole or not
-//     at all (skillRefused names one left out; chat_skills.h);
+//   - skills: the skills index and the context skills in their own room, each one whole or listed
+//     (E2-OWN1: contextFit, chat_skills.h; nothing is said in the chat);
 //   - commands that act on the engine: compactNow (a compaction now) and budgetView (/budget);
 //   - the turn's usage handed to `usage` once per turn; the progress line (installProgress).
 //   - lane E2-MIG: the earlier engine's conversation imported before the engine opens its log
@@ -168,7 +168,6 @@ struct ChatBindingDeps {
   PhotoFn photoInline;                           // the same with no provider file id (TurnSetup::photoInline, E2-PARK1)
   std::function<ChatSkills(const nimbus::orch::Principal&)> skills;   // null: no skills
   // A context skill that does not fit the pinned block whole: left out of it (listed instead).
-  std::function<void(const std::string& id, size_t bytes)> skillRefused;
   // Once per turn, after runTurn: what the turn spent, for the owner's usage view.
   std::function<void(const TurnOutcome& out)> usage;
   // Lane E2-CMP: each paid summarizer request of this chat's compaction, for the same usage view and
@@ -1242,35 +1241,19 @@ class ChatBinding {
     return st;
   }
 
-  // Does `block` reach the request whole as the last lines of the pinned notes in `facts`?
-  static bool keptWhole(const RequestFacts& facts, const std::string& block) {
-    SystemBlocks sys;
-    if (!composeSystem(facts, sys).ok()) return false;
-    const std::string tail = "\n" + block;
-    return sys.notes.size() >= tail.size() && sys.notes.compare(sys.notes.size() - tail.size(), tail.size(), tail) == 0;
-  }
-
-  // The skills index and the context skills: each context skill rides the pinned block whole,
-  // after the notes, or is listed in the index and named through skillRefused. Measured against
-  // the index with every context skill listed, so a later one cannot squeeze an earlier one out.
-  void skillFacts(const TurnCtx& t, RequestFacts& facts) {
+  // The skills index and the context skills (E2-OWN1, B3): each context skill rides whole in its own room after
+  // the notes, in id order while the room holds it (contextFit); one that does not is listed in the index and read
+  // when needed. Nothing is said in the chat: the Skills page shows which of the two it is.
+  void skillFacts(const TurnCtx&, RequestFacts& facts) {
     if (!d_.skills) return;
     const ChatSkills s = d_.skills(who_);
-    std::string worst = s.index;
-    for (const ContextSkill& c : s.context) worst += (worst.empty() ? "" : "\n") + c.indexLine;
-    RequestFacts probe = facts;
-    probe.turn = &t;
-    probe.skillsIndex = worst;
-    std::string index = s.index;
-    for (const ContextSkill& c : s.context) {
-      const std::string before = probe.pinnedNotes;
-      probe.pinnedNotes = before.empty() ? c.block : before + "\n" + c.block;
-      if (keptWhole(probe, c.block)) continue;
-      probe.pinnedNotes = before;
-      index += (index.empty() ? "" : "\n") + c.indexLine;
-      if (d_.skillRefused) d_.skillRefused(c.id, c.block.size());
+    const std::vector<bool> rides = contextFit(s);
+    std::string index = s.index, ride;
+    for (size_t i = 0; i < s.context.size(); ++i) {
+      if (rides[i]) ride += (ride.empty() ? "" : "\n") + s.context[i].block;
+      else index += (index.empty() ? "" : "\n") + s.context[i].indexLine;
     }
-    facts.pinnedNotes = probe.pinnedNotes;
+    facts.contextSkills = ride;
     facts.skillsIndex = index;
   }
 

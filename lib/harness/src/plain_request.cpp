@@ -305,6 +305,8 @@ Status composeBody(const RequestFacts& facts, SystemBlocks& out) {
   addPara(out.notes, directiveSection(facts.directive));   // its own allowance, ahead of the rest (ruling 130 item 2)
   addPara(out.notes, skills);
   addPara(out.notes, notes);
+  // E2-OWN1 (B3): the context skills in their own room after the notes, whole skills only (ChatBinding's contextFit).
+  if (facts.contextSkills.size() <= kContextSkillsCeiling) addPara(out.notes, facts.contextSkills);
   addPara(out.notes, openQSection(facts, tools));   // G04: last, it moves when an item is raised
   const std::string digests = blockOf(facts.digestBlock), files = blockOf(facts.recentFiles);
   if (!digests.empty()) addPara(out.digests, std::string(core::kDigests) + kLine + digests);

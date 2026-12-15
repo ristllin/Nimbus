@@ -4,7 +4,7 @@
 # class core bytes=3076 ceiling=3104 entries=64 sha8=251f9647
 # class device_notes bytes=2214 ceiling=2336 entries=85 sha8=99f53036
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=12272 ceiling=12288 entries=765 sha8=8d27f09a
+# class tool_results bytes=12260 ceiling=12288 entries=765 sha8=7578100e
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12652 ceiling=13312 entries=142 sha8=7faed1c2
@@ -652,7 +652,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/chat_skill_tools.h	677a2d2
 tool_results	lib/harness/include/nimbus/harness/plain/chat_skill_tools.h	285f4dca	12	"the text is "
 tool_results	lib/harness/include/nimbus/harness/plain/chat_skill_tools.h	43b4e7d8	11	" skill.get "
 tool_results	lib/harness/include/nimbus/harness/plain/chat_skill_tools.h	f0955fc5	28	"the text is longer than the "
-tool_results	lib/harness/include/nimbus/harness/plain/chat_skill_tools.h	c0fd355f	103	" bytes notes and skills share in every message, so it is listed and read when needed (read_file skills/"
+tool_results	lib/harness/include/nimbus/harness/plain/chat_skill_tools.h	b2f8db9c	91	" bytes skills get in every message, so it is listed and read when needed (read_file skills/"
 tool_results	lib/harness/include/nimbus/harness/plain/chat_skill_tools.h	eb7beb70	17	".md reads it all)"
 tool_results	lib/harness/include/nimbus/harness/plain/chat_skill_tools.h	e45dab92	46	"only an admin's conversation can author skills"
 tool_results	lib/harness/include/nimbus/harness/plain/chat_skill_tools.h	a5614527	2	"id"

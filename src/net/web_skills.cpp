@@ -6,6 +6,9 @@
 
 #include "../agent/memory_subsystem.h"   // WebLock
 #include "../agent/skills.h"
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "../agent/skills_device.h"   // files - which skills ride every message (E2-OWN1)
+#endif
 #include "webui.h"   // webAuthOk() - token gate
 #include "web_admission.h"   // the card-busy answer (web_guard.h)
 
@@ -79,6 +82,11 @@ void registerSkillRoutes(AsyncWebServer& server) {
     d["sd"] = skills::sdAvailable();
     d["auto"] = skills::selfApproveOn();   // the D-4 switch, shown in the panel
     JsonArray arr = d["skills"].to<JsonArray>();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-OWN1 (B3): each approved skill as the requests carry it: rides every message, or listed and read when
+    // needed, with its size (plain::skillAttach, the rule the requests use).
+    const std::vector<agent::plain::SkillAttach> attach = agent::plain::skillAttach(agent::skillsdev::files());
+#endif
     for (const auto& m : skills::list()) {
       JsonObject o = arr.add<JsonObject>();
       o["id"] = m.id;
@@ -91,6 +99,13 @@ void registerSkillRoutes(AsyncWebServer& server) {
         o["inject"] = m.inject;
         o["rev"] = m.rev;
         if (!m.approved) o["pending"] = true;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+        for (const agent::plain::SkillAttach& a : attach)
+          if (a.id == m.id) {
+            o["rides"] = a.rides;
+            o["bytes"] = (uint32_t)a.bytes;
+          }
+#endif
         if (m.pendingEdit) {
           o["pendingEdit"] = true;
           o["nextRev"] = m.nextRev;

@@ -161,7 +161,6 @@ struct Device {
       return plain::photoBytesFrom(stored, ref, o);   // the card's copy of an earlier photo
     };
     if (!skillFiles.empty()) d.skills = [this](const nimbus::orch::Principal&) { return plain::chatSkillsOf(skillFiles); };
-    d.skillRefused = [this](const std::string& id, size_t) { refused.push_back(id); };
     d.usage = [this](const plain::TurnOutcome& o) { usage.push_back(plain::turnSpendOf(o, "anthropic", "claude-haiku-5-5")); };
     d.compactUsage = [this](const std::string& p, const std::string& m, const nimbus::orch::TokenUsage& u) {
       nimbus::orch::TurnSpend t;

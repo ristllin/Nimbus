@@ -9,10 +9,9 @@
 // old engine's store keeps on the card (/mem/skills/<id>/SKILL.md, parsed with skill_md: the format
 // is engine-neutral; the store, its approvals and its index text stay engine 1's).
 //   - Only approved skills count (an assistant-made skill waits for the owner on engine 1).
-//   - inject: context (or both): the skill rides every request in the pinned block, after the
-//     notes, as the line "skills/<id>.md:" and the body's lines. ChatBinding checks that it fits
-//     the block whole; one that does not is left out of the block and listed in the index instead
-//     (the device tells the owner once: never cut silently).
+//   - inject: context (or both): the skill rides every request in its own room after the pinned
+//     notes (E2-OWN1: 4,096 B, contextFit), as the line "skills/<id>.md:" and the body's lines, whole;
+//     one that does not fit is listed in the index instead and read when needed (never cut).
 //   - Every other approved skill is one index line "skills/<id>.md: <when to use>" (PRD section 4),
 //     read with read_file when the model needs it (FileToolsIo::skillBody: skillBody() below).
 // The two forms the model reads (the block's first line and the index line) are PC-0179
@@ -101,29 +100,42 @@ inline bool skillBody(const std::vector<SkillFile>& files, const std::string& id
   return false;
 }
 
-// The context skills the owner was told are too large for the pinned block, one "<id>@<bytes>" line
-// each, kept on flash by the device so a restart does not tell him again (lane E2-BFIX4, bench 24 Nov:
-// the notice went out once per boot, and the bench's console resets the board). A skill whose size
-// changed is told again. True when `id` at `bytes` is due: `told` then holds it, newest last, at most
-// kSkillToldMax lines (the oldest go first).
-inline constexpr size_t kSkillToldMax = 32;
-inline bool skillNoticeDue(std::string& told, const std::string& id, size_t bytes) {
-  const std::string key = id + "@" + std::to_string(bytes);
-  std::vector<std::string> lines;
-  size_t at = 0;
-  while (at < told.size()) {
-    size_t nl = told.find('\n', at);
-    if (nl == std::string::npos) nl = told.size();
-    const std::string l = told.substr(at, nl - at);
-    if (l == key) return false;
-    if (!l.empty()) lines.push_back(l);
-    at = nl + 1;
+// E2-OWN1 (B3): the context skills' own room in the request, 4,096 B (request.h kContextSkillsCeiling): whole skills
+// in id order while they fit (the join between two counts); one that does not fit is listed in the index and read
+// when needed. Nobody is told in the chat: the Skills page shows which of the two each skill is (skillAttach).
+inline constexpr size_t kContextSkillsRoom = 4096;
+inline std::vector<bool> contextFit(const ChatSkills& s) {
+  std::vector<bool> rides;
+  size_t used = 0;
+  for (const ContextSkill& c : s.context) {
+    const size_t n = (used ? 1 : 0) + c.block.size();
+    const bool fits = used + n <= kContextSkillsRoom;
+    if (fits) used += n;
+    rides.push_back(fits);
   }
-  lines.push_back(key);
-  if (lines.size() > kSkillToldMax) lines.erase(lines.begin(), lines.end() - kSkillToldMax);
-  told.clear();
-  for (const std::string& l : lines) told += l + "\n";
-  return true;
+  return rides;
+}
+
+// One approved skill as the requests carry it, for the Skills page: it rides every message (its block's bytes), or
+// it is listed and read when needed (its body's bytes).
+struct SkillAttach {
+  std::string id;
+  bool rides = false;
+  size_t bytes = 0;
+};
+inline std::vector<SkillAttach> skillAttach(const std::vector<SkillFile>& files) {
+  const ChatSkills cs = chatSkillsOf(files);
+  const std::vector<bool> fit = contextFit(cs);
+  std::vector<SkillAttach> out;
+  for (size_t i = 0; i < cs.context.size(); ++i) out.push_back({cs.context[i].id, fit[i], cs.context[i].block.size()});
+  for (const SkillFile& f : files) {
+    if (!chatSkillIdOk(f.id)) continue;
+    bool context = false;
+    for (const ContextSkill& c : cs.context) context = context || c.id == f.id;
+    const SkillMd m = parseSkillMd(f.md);
+    if (!context && m.approved) out.push_back({f.id, false, pinnedLines(m.body).size()});
+  }
+  return out;
 }
 
 }  // namespace plain

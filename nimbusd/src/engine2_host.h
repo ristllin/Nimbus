@@ -503,7 +503,6 @@ class Engine2Host {
     if (gate.probe && !t.status.ok() && t.out.headRequests == 0)   // the re-check sent nothing: it goes back
       nimbus::orch::providerPark().releaseProbe(head_.slot.provider.c_str());
     dropPhotos();
-    tellSkillsLeftOut(chat);
     return t;
   }
 
@@ -1350,9 +1349,6 @@ class Engine2Host {
     // base64, inside the router's 4,194,304 B real-byte limit with the text beside it).
     d.viewCapacity = viewCapacity();
     d.skills = [this](const nimbus::orch::Principal&) { return plain::chatSkillsOf(skillFiles()); };
-    d.skillRefused = [this](const std::string& id, size_t bytes) {
-      if (skillsTold_.insert(id).second) skillsLeftOut_.push_back({id, bytes});
-    };
     d.usage = [this](const plain::TurnOutcome& out) {
       if (o_.spend) o_.spend(plain::turnSpendOf(out, head_.slot.provider, head_.slot.model), "turn");
     };
@@ -1519,19 +1515,6 @@ class Engine2Host {
     closedir(d);
     return out;
   }
-  // A context skill the pinned block cannot hold whole, told to the owner once (it is listed instead).
-  void tellSkillsLeftOut(const std::string& chat) {
-    for (const auto& s : skillsLeftOut_) {
-      std::fprintf(stderr, "[nimbusd] engine2: skill %s (%u B) left out of the pinned block\n", s.first.c_str(),
-                   unsigned(s.second));
-      if (o_.deliver)
-        o_.deliver(chat, "Your skill " + s.first + " is too large to ride every message (" + std::to_string(s.second) +
-                             " B; notes and skills share 4,096 B). It is listed among your skills instead, and read "
-                             "when a message needs it.");
-    }
-    skillsLeftOut_.clear();
-  }
-
   void dropPhotos() {
     photoSet_.reset();   // its release hook settles the photo rows and frees the bytes
     carried_.clear();
@@ -1660,8 +1643,6 @@ class Engine2Host {
   std::unique_ptr<plain::ChatBinding> member_;   // lane E2-P-HOST2: the one resident member chat
   std::unique_ptr<nimbus::orch::TurnImages> photoSet_;   // the running turn's photos (E2-P-PHOTO)
   std::map<std::string, std::string> carried_;           // earlier photos read back this turn, by hash
-  std::vector<std::pair<std::string, size_t>> skillsLeftOut_;
-  std::set<std::string> skillsTold_;
   std::vector<std::string> sent_, unsent_;
   std::string curChat_;
   Engine2Head head_;          // the head the chats were booted on (lane E2-R8b)
