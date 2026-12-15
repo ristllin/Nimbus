@@ -164,6 +164,9 @@ jobs:
       - name: tg_poll stack floor on both engines
         working-directory: Nimbus
         run: python3 tools/release_gate/check_tg_poll_stack.py --quiet
+      - name: Thread-local block at its 16 B baseline in each built image
+        working-directory: Nimbus
+        run: python3 tools/release_gate/check_tls_block.py --elf .pio/build/esp32s3-cyd/firmware.elf --elf .pio/build/esp32s3-cyd-e2/firmware.elf --elf .pio/build/esp32s3-e2/firmware.elf
 
   # The release-gate + HIL-harness LOGIC must itself be tested (it is the thing
   # that decides whether a release ships). These are pure host tests - no board,
@@ -189,6 +192,8 @@ jobs:
         run: python3 -m pytest tests/hil
       - name: Release-gate host-check logic (CUM-167 / CUM-174)
         run: python3 -m pytest tools/release_gate
+      - name: No new thread-local in device code (lane E2-M1)
+        run: python3 tools/release_gate/check_tls_block.py --sources
       - name: Installer decision logic (CUM-388 setup_device.py)
         # The installer's family/transport env selection and its failure-path
         # screen check are pure host logic; without this line the suite would

@@ -197,9 +197,12 @@ Providers parallelize **remotely** - the device still polls them one at a time -
 deep fan-out scales **sequentially over waves**, never concurrently. "Run providers
 closer together" means reduce idle poll latency, nothing more.
 
-Device code declares no new `thread_local` (or `__thread`; the four 4-byte ones in lib/ are the baseline): the thread-local block comes off every task's
-stack, the framework's 1 KB tasks included, and one 4-byte count crash-looped Notifier mode on the ipc0
-canary (15 Dec 2026); `tools/release_gate/check_tls_block.py` fails an image over the 16 B baseline.
+Device code declares no new `thread_local` (or `__thread`): the thread-local block comes off every task's stack,
+rounded up to 16 B, the framework's 1 KB tasks included, and one 4-byte count crash-looped Notifier mode on the ipc0
+canary (15 Dec 2026). The baseline is four (t_grant and t_turnRole, 1-byte enums; t_cardReads and t_pin, 4 B: 10 B
+padded to 16 B). `tools/release_gate/check_tls_block.py --sources` fails any other declaration in src/, lib/ or
+include/ (CI's gate-logic job), and the same tool fails a built image whose block is over 16 B (the build job,
+release.yml's per-variant loop, run_gate).
 
 ### ⛔ Nothing logs, touches a file or blocks inside a spinlock
 

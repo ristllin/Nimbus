@@ -2500,18 +2500,56 @@ static void test_e2m1_a_refused_planner_state_is_the_memory_line() {
   dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
   TEST_ASSERT_TRUE(dev.boot().ok());
   answerByHost(dev, {{"api.openai.com", sp::say("From OpenAI.")}});
-  const nimbus::orch::RefusalWatch refusals;
+  const uint32_t refused0 = nimbus::orch::workingAllocRefusals();   // the snapshot the exchange takes too
   nimbus::orch::setWorkingAllocators(refusePlannerAlloc, std::free);
   (void)dev.say("Hello.");
   nimbus::orch::setWorkingAllocators(nullptr, nullptr);
-  TEST_ASSERT_TRUE(refusals.refused() > 0);
+  TEST_ASSERT_TRUE(nimbus::orch::workingAllocRefusals() > refused0);   // counted for the exchange's own task
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
   TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
   TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
 }
 
-// Round 4 (the Notifier crash loop): the count has no per-task storage. A watch belongs to the task that opened it;
-// a refusal by another task during the watch is not counted, the watcher's own is.
+// Round 4 (finding M1-RW-2): the planner's state refused on a resend (after a context refusal, after a 503) is the
+// device's memory too: the memory line, no other head asked.
+static bool g_resendArmed = false;   // set by the first answer: from then on the planner's state is refused
+static void* refusePlannerOnResend(size_t n) { return g_resendArmed && n >= 512 && n < 2048 ? nullptr : std::malloc(n); }
+static void test_e2m1_a_refused_planner_state_on_a_resend_is_the_memory_line() {
+  const std::string tooLong =
+      R"({"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}})";
+  for (int status : {400, 503}) {
+    Device dev;
+    dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    g_resendArmed = false;
+    bool last = false;   // the turn under test: its first request is refused
+    const sp::Step first = status == 400 ? sp::httpError(400, tooLong) : sp::httpError(503);
+    dev.model.respondWith([first, &last](const sp::Recorded& r, size_t) {
+      if (r.req.host != "api.anthropic.com") return sp::say("From OpenAI.");
+      if (!last) return sp::say("Noted.");
+      g_resendArmed = true;
+      return first;
+    });
+    for (int i = 0; i < 8; ++i) (void)dev.say("Note " + std::to_string(i) + ": " + std::string(400, 'n'));   // history the climb can omit
+    const size_t before = hostsAsked(dev).size();
+    last = true;
+    nimbus::orch::setWorkingAllocators(refusePlannerOnResend, std::free);
+    (void)dev.say("Hello.");
+    nimbus::orch::setWorkingAllocators(nullptr, nullptr);
+    const bool armed = g_resendArmed;
+    g_resendArmed = false;
+    TEST_ASSERT_TRUE(armed);
+    const std::vector<std::string> asked = hostsAsked(dev);
+    TEST_ASSERT_EQUAL_MESSAGE(before + 1, asked.size(), asked.back().c_str());   // the refused request only
+    TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
+    TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+    TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
+  }
+}
+
+// Round 4 (the Notifier crash loop): the count has no per-task storage. Only the registered task's refusals count,
+// never another task's; registering the same task again (a nested exchange) loses nothing; nothing is reset; a second
+// task registering leaves the first's later refusals uncounted (the conservative side).
 static void* g_fakeTask = nullptr;
 static void* fakeTaskIdentity() { return g_fakeTask; }
 static void* refuseAll(size_t) { return nullptr; }
@@ -2520,27 +2558,30 @@ static void test_e2m1_a_refusal_by_another_task_is_not_counted() {
   struct Restore {   // a failed assertion returns early: never leave the refusing allocator to the next tests
     ~Restore() { nimbus::orch::setWorkingAllocators(nullptr, nullptr); nimbus::orch::setWorkingTaskIdentity(nullptr); }
   } restore;
-  nimbus::orch::setWorkingTaskIdentity(fakeTaskIdentity);
-  nimbus::orch::setWorkingAllocators(refuseAll, std::free);
+  namespace o = nimbus::orch;
+  o::setWorkingTaskIdentity(fakeTaskIdentity);
+  o::setWorkingAllocators(refuseAll, std::free);
   g_fakeTask = &taskA;
-  {
-    const nimbus::orch::RefusalWatch watch;
-    g_fakeTask = &taskB;
-    TEST_ASSERT_NULL(nimbus::orch::workingAlloc(64));
-    TEST_ASSERT_EQUAL_UINT32(0, watch.refused());
-    g_fakeTask = &taskA;
-    TEST_ASSERT_NULL(nimbus::orch::workingAlloc(64));
-    TEST_ASSERT_EQUAL_UINT32(1, watch.refused());
-  }
-  // After the watch ends nothing counts, the former watcher's refusals included.
-  {
-    g_fakeTask = &taskB;
-    const nimbus::orch::RefusalWatch later;
-    g_fakeTask = &taskA;
-    TEST_ASSERT_NULL(nimbus::orch::workingAlloc(64));
-    TEST_ASSERT_EQUAL_UINT32(0, later.refused());
-    g_fakeTask = &taskB;   // a watch ends on the task that opened it
-  }
+  o::registerWorkingTask();
+  const uint32_t r0 = o::workingAllocRefusals();
+  g_fakeTask = &taskB;
+  TEST_ASSERT_NULL(o::workingAlloc(64));
+  TEST_ASSERT_EQUAL_UINT32(r0, o::workingAllocRefusals());       // another task's refusal: not counted
+  g_fakeTask = &taskA;
+  TEST_ASSERT_NULL(o::workingAlloc(64));
+  TEST_ASSERT_EQUAL_UINT32(r0 + 1, o::workingAllocRefusals());   // the registered task's own
+  o::registerWorkingTask();                                      // a nested exchange on the same task
+  TEST_ASSERT_EQUAL_UINT32(r0 + 1, o::workingAllocRefusals());   // nothing reset
+  TEST_ASSERT_NULL(o::workingAlloc(64));
+  TEST_ASSERT_EQUAL_UINT32(r0 + 2, o::workingAllocRefusals());   // still counted after it
+  g_fakeTask = &taskB;
+  o::registerWorkingTask();                                      // a second task registers
+  g_fakeTask = &taskA;
+  TEST_ASSERT_NULL(o::workingAlloc(64));
+  TEST_ASSERT_EQUAL_UINT32(r0 + 2, o::workingAllocRefusals());   // A's later refusal is no longer counted
+  g_fakeTask = &taskB;
+  TEST_ASSERT_NULL(o::workingAlloc(64));
+  TEST_ASSERT_EQUAL_UINT32(r0 + 3, o::workingAllocRefusals());
 }
 
 // Round 2 (finding F7, F5): a memory failure after a tool round that wrote: the memory line carries the existing
@@ -2642,6 +2683,7 @@ static void runE2m1Tests() {
   RUN_TEST(test_e2m1_no_memory_resend_after_a_hung_read);
   RUN_TEST(test_e2m1_an_answer_cut_by_memory_is_the_memory_line);
   RUN_TEST(test_e2m1_a_refused_planner_state_is_the_memory_line);
+  RUN_TEST(test_e2m1_a_refused_planner_state_on_a_resend_is_the_memory_line);
   RUN_TEST(test_e2m1_a_refusal_by_another_task_is_not_counted);
   RUN_TEST(test_e2m1_a_memory_failure_after_a_write_names_what_was_changed);
   RUN_TEST(test_e2m1_a_memory_end_gives_the_park_probe_back);

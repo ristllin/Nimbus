@@ -1436,6 +1436,49 @@ inline void test_e2m1_a_held_reply_that_could_not_be_sent_leaves_the_memory_line
   TEST_ASSERT_TRUE(plain::surface::turnEndRow(out, "anthropic", "m", true).find("\"ok\":false") != std::string::npos);
 }
 
+// Lane E2-M1 round 4 (finding M1-RW-1): the in-turn summary request is an exchange nested inside the turn's own on the
+// same task. A refusal of the planner's state when the turn renders again after it is still the device's memory.
+inline bool g_e2m1Armed = false;   // set by the summarizer's answer: from then on the planner's state is refused
+inline int g_e2m1Refused = 0;
+inline void* e2m1PlanRefuser(size_t n) {
+  if (g_e2m1Armed && n >= 512 && n < 2048) {   // the planner's state (912 B on the host), nothing smaller
+    ++g_e2m1Refused;
+    return nullptr;
+  }
+  return std::malloc(n);
+}
+inline void test_e2m1_a_planner_refusal_after_the_in_turn_summary_is_the_memory_line() {
+  txb::Battery b;
+  b.summarizer.respondWith([](const sp::Recorded&, size_t) {
+    g_e2m1Armed = true;
+    return sp::say(txb::kSummaryAnswer);
+  });
+  TXB_OK(b.boot());
+  for (int i = 0; i < 8; ++i) {
+    b.model.push(sp::call("big_read", "{\"tag\":\"a" + std::to_string(i) + "\",\"bytes\":9000}"));
+    b.model.push(sp::say("read " + std::to_string(i)));
+    b.advance(60);
+    plain::TurnOutcome out;
+    TXB_OK(b.owner("read number " + std::to_string(i), out));
+  }
+  g_e2m1Armed = false;
+  g_e2m1Refused = 0;
+  b.bodyCapLimit = (uint32_t)b.model.last().body.size() / 2;   // the next turn renders over its cap: it compacts
+  const size_t asked = b.model.requests().size();
+  const size_t summaries = b.summarizer.requests().size();
+  nimbus::orch::setWorkingAllocators(e2m1PlanRefuser, std::free);
+  b.model.push(sp::say("unused"));
+  plain::TurnOutcome out;
+  (void)b.owner("one more", out);
+  nimbus::orch::setWorkingAllocators(nullptr, nullptr);
+  g_e2m1Armed = false;
+  TEST_ASSERT_TRUE_MESSAGE(b.summarizer.requests().size() > summaries, "no in-turn summary request was made");
+  TEST_ASSERT_EQUAL_MESSAGE(1, g_e2m1Refused, "the planner's state of the render after the summary was not refused");
+  TEST_ASSERT_EQUAL(asked, b.model.requests().size());
+  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING("memory", out.end.cause.c_str());
+}
+
 inline void test_a_failed_write_receipt_is_never_replaced_by_a_weaker_line() {
   txb::Battery b;
   TXB_OK(b.boot());
@@ -2929,6 +2972,7 @@ inline void run() {
   RUN_TEST(test_a_held_reply_survives_a_cut_or_empty_extra_round);
   RUN_TEST(test_e2m1_a_held_reply_whose_extra_round_failed_for_memory_is_the_answer);
   RUN_TEST(test_e2m1_a_held_reply_that_could_not_be_sent_leaves_the_memory_line);
+  RUN_TEST(test_e2m1_a_planner_refusal_after_the_in_turn_summary_is_the_memory_line);
   RUN_TEST(test_a_failed_write_receipt_is_never_replaced_by_a_weaker_line);
   RUN_TEST(test_rung_one_stubs_the_oldest_closed_bulk_only_as_far_as_needed);
   RUN_TEST(test_rung_one_moves_in_rare_steps_so_turns_share_one_prefix);

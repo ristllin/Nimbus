@@ -28,23 +28,24 @@ using FreeFn  = void  (*)(void*);
 // once at boot before begin(). Passing null for either restores the default.
 void  setWorkingAllocators(AllocFn a, FreeFn f);
 void* workingAlloc(std::size_t n);
-// Lane E2-M1: the refusals of workingAlloc made by ONE task while it watches (an engine-2 request whose own state
-// could not be made, the exchange's or its planner's, reads as the device's memory, never as the provider's refusal).
-// No per-task storage (a thread_local comes off every task's stack, the framework's 1 KB tasks included: Notifier
-// mode crash-looped on ipc0 for 16 B): the device names the calling task once at boot (setWorkingTaskIdentity, its
-// FreeRTOS handle), a watch holds the watcher's identity, and a refusal counts only when the caller is the watcher.
-// One watch at a time (two atomics; a second watch replaces the first). With no identity installed (host builds)
-// every caller is the same one.
+// Lane E2-M1: the refusals of workingAlloc made by the registered task, so that an engine-2 request whose own state
+// could not be made (the exchange's or its planner's) reads as the device's memory, never as the provider's refusal.
+// No per-task storage (a thread_local comes off every task's stack, the framework's 1 KB tasks included: Notifier mode
+// crash-looped on the ipc0 canary for one 4-byte count, 15 Dec 2026). Two atomics: the registered task's identity and
+// one count that only ever grows. The device names the calling task once at boot (setWorkingTaskIdentity, its FreeRTOS
+// handle); with none installed every caller is the same one (host builds, the daemon). An exchange registers its own
+// task and snapshots the count when it starts, and reads any growth past its snapshot as its own memory refusal.
+// Nothing is reset or cleared, so an exchange nested inside another on the same task (the in-turn summary request)
+// leaves the outer one's reading whole. Known and accepted: a refusal inside such a nested exchange followed by an
+// unrelated size refusal of the outer one reads as memory.
+// A second task registering while the first is in an exchange leaves the first's later refusals uncounted: the
+// conservative side (a provider line, never a false memory line). Neither runner can do it: on the device every
+// engine-2 exchange (owner turns, routines and wake-ups, sub-sessions, the summary request, the parked head's probe)
+// runs on the tg_poll task (AGENTS.md, no on-device concurrency), and the daemon runs them all on its one engine thread.
 using TaskIdentityFn = void* (*)();
 void setWorkingTaskIdentity(TaskIdentityFn id);
-class RefusalWatch {
- public:
-  RefusalWatch();
-  ~RefusalWatch();
-  RefusalWatch(const RefusalWatch&) = delete;
-  RefusalWatch& operator=(const RefusalWatch&) = delete;
-  uint32_t refused() const;   // the watcher's own refusals since the watch began
-};
+void registerWorkingTask();          // count the calling task's refusals from now on
+uint32_t workingAllocRefusals();     // the count (monotonic): compare with a snapshot
 void  workingFree(void* p);
 
 // Stateless STL allocator that routes through the working-set hooks. Applied to the

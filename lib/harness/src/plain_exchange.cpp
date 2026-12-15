@@ -127,7 +127,8 @@ class Exchange {
 
   Status run() {
     out_ = ExchangeResult{};
-    const orch::RefusalWatch refusals;   // this task's own refused working allocations from here (E2-M1)
+    orch::registerWorkingTask();   // E2-M1: this task's refused working allocations from here (psram_alloc.h)
+    refused0_ = orch::workingAllocRefusals();
     Status st = setUp();
     if (!st.ok()) return st;
     for (;;) {
@@ -136,13 +137,13 @@ class Exchange {
       if (!st.ok() && out_.requests == 0) {
         // E2-M1 round 2 (finding A): the request's own state was refused (the planner's PlanState, plain::plan.noMemory):
         // the device's memory, by the status code and the refusal count, never a provider's refusal.
-        out_.localMemory = st.err == Err::TooLarge && (st.where == kRenderNoMemory || refusals.refused() != 0);
+        out_.localMemory = ownMemoryRefused(st);
         return st;
       }
       if (!st.ok()) {   // a render that fails after a request: the answer in hand still goes
         verdict_ = Verdict{};
         verdict_.err = ExchangeErr::Other;
-        if (st.where == kRenderNoMemory) {   // E2-M1 round 3: the resend's render refused by the device's memory
+        if (ownMemoryRefused(st)) {   // E2-M1: the resend's render or plan refused by the device's memory
           verdict_.err = ExchangeErr::Transport;
           localMemory_ = true;
         }
@@ -156,6 +157,11 @@ class Exchange {
 
  private:
   uint32_t now() const { return deps_.platform->nowMs(); }
+  // A failed render or plan that the device's memory refused: the wire's own marker, or a refusal of a working
+  // allocation by this task since the exchange began (E2-M1; nested exchanges included, psram_alloc.h).
+  bool ownMemoryRefused(const Status& st) const {
+    return st.err == Err::TooLarge && (st.where == kRenderNoMemory || orch::workingAllocRefusals() != refused0_);
+  }
   uint32_t elapsed() const { return now() - t0_; }
   uint32_t remaining() const {
     const uint32_t e = elapsed();
@@ -570,6 +576,7 @@ class Exchange {
   const char* cutEffort_ = "";
   bool noRoom_ = false;
   bool localMemory_ = false;     // the last request failed for the device's own memory (E2-M1)
+  uint32_t refused0_ = 0;        // the working-allocation refusal count when this exchange began (E2-M1)
   bool memoryRetried_ = false;   // its one resend was considered (E2-M1)
   bool memoryResend_ = false;    // the next request is that resend: its read is capped (E2-M1 final round)
   bool parseNoMemory_ = false;   // the last answer's parse was refused by the device's memory (E2-M1 round 3)
