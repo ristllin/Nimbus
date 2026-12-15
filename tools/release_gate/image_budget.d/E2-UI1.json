@@ -1,9 +1,9 @@
 {
   "lane": "E2-UI1",
-  "allowance_bytes": 7168,
+  "allowance_bytes": 9216,
   "envs": {
-    "esp32s3-cyd-e2": 7168,
-    "esp32s3-cyd": 7168
+    "esp32s3-cyd-e2": 9216,
+    "esp32s3-cyd": 9216
   },
-  "why": "ruling 270 (15 Dec 2026, raised to 7,168 B an env by the coordinator for the third read and the standing-failure fixes; ruling 268 granted 5,120 B), the coordinator's grant for lane E2-UI1: the Skills page search, skill cards and the skill editor's one-target model, the page dialog that settles an open dialog first, save cut-offs that never say failed, no refresh overwriting an unsaved control or showing a value the device does not have (nor a missing field as undefined, null or NaN), the moderation section's words, all in the shared web page, plus the moderation route's checked writes and the spend-ceiling docs pack line; measured base 51eb80a2c vs tip 9381fbd09 in the lane worktree, firmware.bin: esp32s3-cyd-e2 6,242,336 -> 6,248,528 B (+6,192), esp32s3-cyd 6,332,720 -> 6,339,408 B (+6,688)"
+  "why": "ruling 279 (15 Dec 2026, raising ruling 270's 7,168 B), the coordinator's grant for lane E2-UI1: the Skills page search, skill cards and the skill editor's one-target model with its guards (New asks the device, no load, save or delete moves the target or the text behind the person, cut-offs), the page dialog (an open dialog settled first, Enter on Cancel cancels), save cut-offs that never say failed, no refresh overwriting an unsaved control or showing a value the device does not have (nor a missing field as undefined, null or NaN), the moderation section's words, all in the shared web page (page 392,374 -> 400,852 B, +8,478), plus the moderation route's checked writes and the spend-ceiling docs pack line; measured base rb-main 3d0897bea vs tip 21e9f7731 in the lane worktree, firmware.bin: esp32s3-cyd-e2 6,244,960 -> 6,253,328 B (+8,368; 300,272 B free in the slot), esp32s3-cyd 6,332,720 -> 6,341,616 B (+8,896)"
 }
