@@ -12,7 +12,7 @@ import re
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SOURCE = "src/agent/connectors.cpp"
-LIMIT = 191   # bytes of text in a 192-byte buffer with its end
+LIMIT = 191  # bytes of text in a 192-byte buffer with its end
 LITERALS = re.compile(r'((?:"(?:[^"\\]|\\.)*"\s*)+)')
 
 
@@ -27,7 +27,7 @@ def fail_lines(src: str) -> "list[tuple[str, str]]":
     for m in re.finditer(r"constexpr char (kSignIn\w+)\[\]\s*=\s*" + LITERALS.pattern + ";", src):
         consts[m.group(1)] = joined(m.group(2))
     for m in re.finditer(r"\bfail\(\s*", src):
-        rest = src[m.end():]
+        rest = src[m.end() :]
         lit = LITERALS.match(rest)
         if lit:
             out.append(("literal", joined(lit.group(1))))
