@@ -434,7 +434,7 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   std::string inner;
   if (earlierRef(turn, ask.before, ':', g, inner)) ask.before = inner;
   tx::SearchOutcome o;
-  const uint32_t t0 = d_.nowMs ? d_.nowMs() : 0;
+  const uint32_t t0 = nowMs();
   tx::Status st = searchFrom(turn, chained, g, ask, o, d_.limits.wallMs);
   st = readOn(turn, chained, ask, t0, o, st);
   card_ = o.card;
@@ -471,7 +471,26 @@ void readOnInto(tx::SearchOutcome& all, tx::SearchOutcome& o) {
   all.withheldRead = withheld;
   all.unreadBulk = unreadBulk;
 }
+// The call has its answer: a failure, a hit, the start reached, an unreadable span named, or its total spent.
+bool readOnEnds(const tx::SearchOutcome& all, const tx::Status& st, uint32_t spent, uint32_t totalMs) {
+  return !st.ok() || !all.hits.empty() || all.next.empty() || all.gapCount || spent >= totalMs;
+}
+// What is left of a window's wall after `spent` (at least 1 ms); 0: no wall.
+uint32_t wallLeft(uint32_t wallMs, uint32_t spent) {
+  return wallMs ? std::max<uint32_t>(1, wallMs - std::min(wallMs, spent)) : 0;
+}
 }  // namespace
+
+// The conversation and its own cursor a cursor handed out names (an earlier one's "c<g>:" taken off); false: not one
+// this tool hands out.
+bool HistoryTools::cursorAt(const TurnCtx& turn, bool chained, const std::string& cursor, uint32_t& g,
+                            std::string& own) const {
+  g = 0;
+  if (chained) (void)generationOf(turn, g);
+  std::string inner;
+  own = earlierRef(turn, cursor, ':', g, inner) ? inner : cursor;
+  return tx::cursorOk(own);
+}
 
 // Lane E2-SRCH3: a history search that has found nothing and has more to read reads on by itself (the model did not
 // page on after "no match" with a cursor, and a fact 18 days back went unanswered on the classic): window after
@@ -485,13 +504,8 @@ tx::Status HistoryTools::readOn(const TurnCtx& turn, bool chained, tx::SearchAsk
   if (!d_.limits.totalMs || !d_.limits.wallMs || !d_.nowMs) return st;
   for (;;) {
     const uint32_t spent = d_.nowMs() - t0;
-    if (!st.ok() || !all.hits.empty() || all.next.empty() || all.gapCount || spent >= d_.limits.totalMs) return st;
     uint32_t g = 0;
-    if (chained) (void)generationOf(turn, g);
-    std::string inner;
-    ask.before = all.next;
-    if (earlierRef(turn, ask.before, ':', g, inner)) ask.before = inner;
-    if (!tx::cursorOk(ask.before)) return st;
+    if (readOnEnds(all, st, spent, d_.limits.totalMs) || !cursorAt(turn, chained, all.next, g, ask.before)) return st;
     if (d_.pace) d_.pace();   // between windows too: the tasks below this one finish what they hold
     tx::SearchOutcome o;
     st = searchFrom(turn, chained, g, ask, o, std::min(d_.limits.wallMs, d_.limits.totalMs - spent));
@@ -517,8 +531,7 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
   const auto spentMs = [&] { return d_.nowMs ? d_.nowMs() - t0 : 0u; };
   for (;;) {
     const bool own = !chained || g == cur;
-    tx::SearchDeps sd = depsFor(turn, own, g, maxHits - all.hits.size(),
-                                wallMs ? std::max<uint32_t>(1, wallMs - std::min(wallMs, spentMs())) : 0);
+    tx::SearchDeps sd = depsFor(turn, own, g, maxHits - all.hits.size(), wallLeft(wallMs, spentMs()));
     if (!own) sd.idPrefix = "c" + std::to_string(g);   // E2-Z59 (ruling 144): its summary matched and cut as shown
     if (!own) ask.openTurn = 0;   // the open turn is the new conversation's
     tx::SearchOutcome o;
