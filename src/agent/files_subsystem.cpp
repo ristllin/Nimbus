@@ -2243,6 +2243,15 @@ nimbus::orch::ToolResult shareTool(ArduinoJson::JsonObjectConst a, const nimbus:
                                  : " is no longer shared"));
 }
 
+// E2-OWN1 (B2c): the routing chat of the turn that asked request `id`, so that conversation learns the outcome
+// (the namespace is the owner's for every one of his chats). Caller holds g_fetchMx.
+static void noteAskingChat(uint32_t id) {
+  nimbus::orch::FetchReq* asked = id ? g_fetchQ.findMut(id) : nullptr;
+  if (!asked || !agent::orchestrator::turnInFlight()) return;
+  const String chat = agent::orchestrator::currentChat();
+  asked->chat = chat.c_str();
+}
+
 nimbus::orch::ToolResult fetchTool(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
   std::string url = a["url"].is<const char*>() ? a["url"].as<const char*>() : "";
   std::string project = a["project"].is<const char*>() ? a["project"].as<const char*>() : "";
@@ -2272,12 +2281,9 @@ nimbus::orch::ToolResult fetchTool(ArduinoJson::JsonObjectConst a, const nimbus:
   bool pending = false;
   {
     std::lock_guard<std::mutex> lk(g_fetchMx);
-    // E2-OWN1 (B2c): the routing chat of the turn that asked, so that conversation learns the outcome (the
-    // namespace is the owner's for every one of his chats).
-    const String chat = agent::orchestrator::turnInFlight() ? agent::orchestrator::currentChat() : String();
     id = g_fetchQ.request(pol, url, project, name,
                           std::string(who.ns.c_str() ? who.ns.c_str() : ""), err);
-    if (nimbus::orch::FetchReq* asked = id ? g_fetchQ.findMut(id) : nullptr) asked->chat = chat.c_str();
+    noteAskingChat(id);
     if (id && pol == nimbus::orch::FetchPolicy::Approve) {
       g_fetchAlert = true;
       pending = true;
