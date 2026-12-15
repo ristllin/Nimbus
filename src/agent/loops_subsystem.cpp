@@ -573,8 +573,8 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     }
     if (devCeiling) {   // device-wide daily token ceiling -> alert once/day, don't fire
       if (day != s_critAlertDay) { s_critAlertDay = day;
-        if (g_alert) g_alert(AlertLevel::Critical, "", "Routines are paused until tomorrow: they used today's limit. Your "
-                                                       "own messages still get answers."); }
+        if (g_alert) g_alert(AlertLevel::Critical, "", "Routines are paused until tomorrow: they reached the device's daily "
+                                                       "limit for routines. Your own messages still get answers."); }
       return;
     }
     if (!due) return;
@@ -964,7 +964,7 @@ static void loopReason(const LoopRecord& l, uint64_t now, bool clk,
   // countdown. (Copy: US English, no em dash, no space-hyphen-space.)
   if (d == orch::FireDecision::Fire && s_memDefer) {
     slug = "low-memory";
-    text = "Due now. It runs in a moment.";
+    text = "Waiting: the device is busy. It runs as soon as it can.";
     return;
   }
   slug = orch::fireReasonSlug(d);

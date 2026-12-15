@@ -117,7 +117,8 @@ String loopAction(const String& action, const String& id) {
 
 // /loop's usage, one line for every call site.
 constexpr const char* kLoopUsage =
-    "To change a routine, send /loop off, on, approve or delete with its ID from /loops, for example /loop off r3.";
+    "To change a routine, send /loop off, on, approve or delete with its ID from /loops, for example /loop off "
+    "lp1a2b3c.";
 
 // /loop, as engine 1 answers it (the routines table is engine-neutral; routines fire again once the
 // schedule lane binds them).

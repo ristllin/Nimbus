@@ -360,7 +360,7 @@ static void test_the_grants_and_erase_memory_lines_are_true_on_engine_2() {
   TEST_ASSERT_EQUAL_STRING("Done. Routines can now use your connected services (for example your calendar or email) "
                            "without asking each time.",
                            agent::plain::routineGrantsLine(true));
-  TEST_ASSERT_EQUAL_STRING("Done. Routines now only read and reply. They won't use your connected services.",
+  TEST_ASSERT_EQUAL_STRING("Done. Routines now just send you messages and won't use your connected services.",
                            agent::plain::routineGrantsLine(false));
   const std::string mem = agent::plain::kNoAssistantMemoryLine;
   TEST_ASSERT_TRUE(mem.find("nothing was erased") != std::string::npos);

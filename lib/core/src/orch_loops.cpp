@@ -131,10 +131,10 @@ const char* fireReasonText(FireDecision d) {
     case FireDecision::BlockedChatRevoked:  return "The chat it was sending to was removed.";
     case FireDecision::BlockedConsecFails:  return "Paused after failing several times.";
     case FireDecision::BlockedLoopFires:    return "Done for today: it already ran as many times as allowed. It runs again tomorrow.";
-    case FireDecision::BlockedLoopTokens:   return "Done for today: it used its daily limit. It runs again tomorrow.";
-    case FireDecision::BlockedDeviceTokens: return "Routines used today's limit. They start again tomorrow.";
+    case FireDecision::BlockedLoopTokens:   return "Paused: it used its daily limit; /loop on and its ID runs it again.";
+    case FireDecision::BlockedDeviceTokens: return "Routines reached the device's daily limit for routines. They start again tomorrow.";
     case FireDecision::BlockedRateWindow:   return "Too many routines ran just now. It runs again shortly.";
-    case FireDecision::BlockedNoClock:      return "Waiting until the device is online and knows the time.";
+    case FireDecision::BlockedNoClock:      return "Waiting until the device has set its clock.";
   }
   return "";
 }

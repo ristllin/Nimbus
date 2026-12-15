@@ -84,7 +84,8 @@ inline constexpr HelpLine kHelpLines[] = {
             "blocks it)"},
     {"play", "/play - play your music; /play and a file name, like /play song.mp3, plays one song; /play pause or "
              "/play stop"},
-    {"loop", "/loop off r3 - pause routine r3 (also /loop on, /loop approve, /loop delete; /routine works the same)"},
+    {"loop", "/loop off lp1a2b3c - pause a routine by its ID from /loops (also /loop on, /loop approve, /loop delete; "
+             "/routine works the same)"},
     {"loop", "/loop grants on - let routines use your connected services (like your calendar) without asking; "
              "/loop grants off stops it"},
     {"skill", "/skill list - see the assistant's skills (how-tos it saved); /skill show and a name reads one"},
@@ -140,7 +141,7 @@ inline void applyCommandAlias(nimbus::orch::Command& c) {
 inline const char* routineGrantsLine(bool on) {
   return on ? "Done. Routines can now use your connected services (for example your calendar or email) without asking "
               "each time."
-            : "Done. Routines now only read and reply. They won't use your connected services.";
+            : "Done. Routines now just send you messages and won't use your connected services.";
 }
 // Engine 1's nightly upkeep record (lane E2-Z3, G103). Engine 2 runs no upkeep: the record stays in
 // /data/loops.json for the way back (engine 1 re-ensures it at boot), but /loops, the web Loops tab and

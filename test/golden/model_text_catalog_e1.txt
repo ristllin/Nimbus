@@ -4,7 +4,7 @@
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
 # class device_notes bytes=53721 ceiling=54203 entries=1451 sha8=ffcb2466
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
-# class tool_results bytes=35557 ceiling=41962 entries=1068 sha8=fe3c6036
+# class tool_results bytes=35629 ceiling=41962 entries=1068 sha8=251f0f9c
 # class side_prompts bytes=7395 ceiling=9795 entries=117 sha8=68383f73
 # class skills bytes=8251 ceiling=23264 entries=26 sha8=6fae894e
 system	lib/core/include/nimbus/orch/orch_schema.h	955fc9b7	884	"Text to send the owner now; empty string if none. Say only what actually happened this turn and only what you actually saw: a claim that something was saved, written, started, sent, spoken, scheduled, pinned or changed, that it survives a restart, that you checked live data, that a figure or fact came from a source (a label, a receipt, a gauge, an app or website, the owner's watch; what the owner just told you is the owner's, so say so), or that something caused a failure - the owner's phone, app or connection, a damaged file, one of your own subsystems - needs a tool result, a field of this reply or a source text this turn that shows it; quote the real id. If a step only drafted, failed or was refused, say exactly that; if nothing you read names the cause, say the cause is not recorded. Writing 'sent' or 'saved' does not make it so. Never invent ids, links, or successes."
@@ -2064,10 +2064,10 @@ tool_results	lib/core/src/orch_loops.cpp	17d06b96	20	"Waiting for your OK."
 tool_results	lib/core/src/orch_loops.cpp	b70ebf6f	39	"The chat it was sending to was removed."
 tool_results	lib/core/src/orch_loops.cpp	dc19f7e9	35	"Paused after failing several times."
 tool_results	lib/core/src/orch_loops.cpp	e8d965d4	80	"Done for today: it already ran as many times as allowed. It runs again tomorrow."
-tool_results	lib/core/src/orch_loops.cpp	caf35c30	64	"Done for today: it used its daily limit. It runs again tomorrow."
-tool_results	lib/core/src/orch_loops.cpp	78995d48	55	"Routines used today's limit. They start again tomorrow."
+tool_results	lib/core/src/orch_loops.cpp	543a096a	67	"Paused: it used its daily limit; /loop on and its ID runs it again."
+tool_results	lib/core/src/orch_loops.cpp	f103de82	82	"Routines reached the device's daily limit for routines. They start again tomorrow."
 tool_results	lib/core/src/orch_loops.cpp	f461b310	54	"Too many routines ran just now. It runs again shortly."
-tool_results	lib/core/src/orch_loops.cpp	48d70726	54	"Waiting until the device is online and knows the time."
+tool_results	lib/core/src/orch_loops.cpp	baf4d5c9	43	"Waiting until the device has set its clock."
 tool_results	lib/core/src/orch_loops.cpp	dc19f7e9	35	"Paused after failing several times."
 tool_results	lib/core/src/orch_loops.cpp	4fb9563e	45	"Paused: it used the daily limit for routines."
 tool_results	lib/core/src/orch_loops.cpp	361c1ecd	47	"Paused: the chat it was sending to was removed."
@@ -2885,7 +2885,7 @@ tool_results	src/agent/loops_subsystem.cpp	0fa868ab	58	"\" reached its daily lim
 tool_results	src/agent/loops_subsystem.cpp	77c18f2b	17	" to run it again."
 tool_results	src/agent/loops_subsystem.cpp	2e21059f	14	"Your routine \""
 tool_results	src/agent/loops_subsystem.cpp	d32f97cd	121	"\" is paused because the chat it was sending to was removed. If you still want it, the assistant can set it up again here."
-tool_results	src/agent/loops_subsystem.cpp	541aba9d	97	"Routines are paused until tomorrow: they used today's limit. Your own messages still get answers."
+tool_results	src/agent/loops_subsystem.cpp	cd534d65	124	"Routines are paused until tomorrow: they reached the device's daily limit for routines. Your own messages still get answers."
 tool_results	src/agent/loops_subsystem.cpp	2202197a	24	"unreadable note envelope"
 tool_results	src/agent/loops_subsystem.cpp	759e6397	25	"stale (its window passed)"
 tool_results	src/agent/loops_subsystem.cpp	6fb3c612	30	"already delivered by a routine"
@@ -2903,7 +2903,7 @@ tool_results	src/agent/loops_subsystem.cpp	7c942f60	18	"prompt is required"
 tool_results	src/agent/loops_subsystem.cpp	508ace00	42	"The assistant wants to set up a routine, \""
 tool_results	src/agent/loops_subsystem.cpp	4ab3f3e2	23	"\". Reply /loop approve "
 tool_results	src/agent/loops_subsystem.cpp	1b20ef3b	28	" to allow it, or /loop deny "
-tool_results	src/agent/loops_subsystem.cpp	0356eb7a	29	"Due now. It runs in a moment."
+tool_results	src/agent/loops_subsystem.cpp	6fe6132e	55	"Waiting: the device is busy. It runs as soon as it can."
 tool_results	src/agent/loops_subsystem.cpp	f8498d51	14	" to try again)"
 tool_results	src/agent/loops_subsystem.cpp	e4dc0edf	17	" to run it again)"
 tool_results	src/agent/loops_subsystem.cpp	c55fae9e	19	" to start it again)"

@@ -2411,3 +2411,13 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-COPYB, the review round of the owner's copy pass, 15 Dec 2026; as PC-0640)
 - prd: section 11 (the no-prompt-patch rule: owner-facing lines the catalog scans), AGENTS.md section 6 (copy)
 - why: lib/core/src/orch_spend_ceiling.cpp. Review copyb-04: a freeze with no clock says the pause ends "once the device has set its clock and the month changes" (the device is online when it says it). The customer reader: the setup line says only what the person can use, "The assistant pauses once you've spent $X on AI in a month. Change the limit under Assistant > Usage." The class shrinks by 114 B; nothing added for a model.
+
+### PC-0646: the copy pass's review round, routine lines (engine 1 catalog, tool results)
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 35557 -> 35629
+- sha8: fe3c6036 -> 251f0f9c
+- lane: RB-R4 (lane E2-COPYB, the review round of the owner's copy pass, 15 Dec 2026; as PC-0641)
+- prd: section 11 (the no-prompt-patch rule), AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_loops.cpp fireReasonText (also the "why" of engine 1's loop.list): review copyb-13, a routine at its own daily limit is paused until /loop on, so "Paused: it used its daily limit; /loop on and its ID runs it again." in place of "runs again tomorrow"; review copyb-04, "Waiting until the device has set its clock."; the customer reader, "Routines reached the device's daily limit for routines. They start again tomorrow.". src/agent/loops_subsystem.cpp (owner only): the device's daily limit alert names whose limit it is, and a routine held for working memory says "Waiting: the device is busy. It runs as soon as it can." Facts, no order (check_tool_result_imperatives GREEN).
