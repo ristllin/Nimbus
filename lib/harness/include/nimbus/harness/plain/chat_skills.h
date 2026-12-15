@@ -119,6 +119,15 @@ inline std::vector<bool> contextFit(const ChatSkills& s) {
   return rides;
 }
 
+// The bytes the riding skills take in the request (their blocks and the joins between them), from the skills alone.
+inline size_t ridingBytes(const ChatSkills& s) {
+  const std::vector<bool> fit = contextFit(s);
+  size_t n = 0;
+  for (size_t i = 0; i < s.context.size(); ++i)
+    if (fit[i]) n += (n ? 1 : 0) + s.context[i].block.size();
+  return n;
+}
+
 // One approved skill as the requests carry it, for the Skills page: it rides every message (its block's bytes), or
 // it is listed and read when needed (its body's bytes).
 struct SkillAttach {

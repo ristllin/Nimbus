@@ -157,3 +157,67 @@ test('writes and the skill editor never wait behind a hung read', async ({ page 
   });
   expect(ms).toBeLessThan(3000);
 });
+
+// Second read 1: a card read (a download) carries its own signal: it is never cut at 18 s, never queued.
+test('a slow 30 s download completes', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.route('**/api/files/dl**', async (r) => { await sleep(30000); await r.fulfill({ status: 200, contentType: 'application/octet-stream', body: 'x'.repeat(5000) }); });
+  await seedToken(page);
+  await openApp(page);
+  const n = await page.evaluate(() => cardFetch('/api/files/dl?project=p&name=n', null, 2, true).then((r) => r.blob()).then((b) => b.size));
+  expect(n).toBe(5000);
+});
+
+// Second read 2: a write ends the merging of reads that began before it; callers of one address each read their own
+// body; a write completes while a read hangs.
+test('a read after a write is a new request, and each caller parses its own body', async ({ page }) => {
+  test.setTimeout(45000);
+  let gets = 0;
+  await page.route('**/api/wakeups', async (r) => {
+    if (r.request().method() !== 'GET') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    gets++;
+    await sleep(1500);
+    await r.fulfill({ status: 200, contentType: 'application/json', body: '{"n":' + gets + '}' });
+  });
+  await seedToken(page);
+  await openApp(page);
+  const out = await page.evaluate(async () => {
+    const a = fetch('/api/wakeups').then((r) => r.json());
+    const b = fetch('/api/wakeups').then((r) => r.json());   // merged with a: same answer, its own body
+    const fd = new FormData(); fd.append('k', 'v');
+    await fetch('/api/wakeups', { method: 'POST', body: fd });   // goes at once while a read waits
+    const c = fetch('/api/wakeups').then((r) => r.json());   // after the write: a new request
+    return [await a, await b, await c];
+  });
+  expect(out[0]).toEqual(out[1]);
+  expect(out[2].n).toBeGreaterThan(out[0].n);
+});
+
+// Second read 2 in the merged page: the Safety moderation tick stays ticked after Save while a poll of /api/orch
+// issued before the save is still in flight with the old value.
+test('the moderation tick stays ticked after Save while an older /api/orch read is held', async ({ page }) => {
+  test.setTimeout(60000);
+  let saved = false;
+  await page.route('**/api/orch', async (r) => {
+    if (r.request().method() === 'POST') {
+      saved = true;
+      return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    }
+    const resp = await r.fetch();
+    const j = await resp.json();
+    const before = !saved;
+    j.modInbound = before ? false : true;
+    if (before) await sleep(5000);   // an answer issued before the save, held in flight
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) });
+  });
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  await page.locator('.subtab[data-sp=safety]').click();
+  await page.waitForTimeout(800);
+  await page.locator('#modInbound').check();
+  await page.locator('#modSave').click();
+  await expect(page.locator('#modmsg')).toHaveText('Saved.', { timeout: 15000 });
+  await page.waitForTimeout(12000);   // the held old answers land, and the 5 s polls run
+  await expect(page.locator('#modInbound')).toBeChecked();
+});

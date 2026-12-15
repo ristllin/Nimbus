@@ -1238,6 +1238,9 @@ let _signinMigrated=false;
     const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET')&&!opt.signal;
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
     const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;});
+    // A write makes every read after it a new request (second read 2): an answer issued before the write is never
+    // handed to a loader called after it (lane E2-UI1's refresh ordering stays whole).
+    if(opt.method&&opt.method!=='GET')_gwait.clear();
     if(!api)return go();
     let p=_gwait.get(url);
     if(!p){p=new Promise((ok,no)=>{_gq.push({key:url,run:go,ok,no});_gnext();});_gwait.set(url,p);}
@@ -2682,17 +2685,20 @@ function onCardBusy(e,key,retry,anchor){
   return true;
 }
 
-function cardFetch(url,onBusy,tries=2){
-  return fetch(url).then(r=>{
+function cardFetch(url,onBusy,tries=2,own=false){
+  // E2-OWN1 (second read 1): `own` for a person's own card read (a download, a preview, a file's text, an archive
+  // day, a glass-box text), which may take longer than the read queue's 18 s cut: it carries its own signal, so it
+  // never waits in that queue, is never merged with another read and is never cut. A poll (the summary card) is not.
+  return fetch(url,own?{signal:new AbortController().signal}:undefined).then(r=>{
     if(!isBusy(r)||tries<=0)return r;
     noteBusy(r);if(onBusy)onBusy();
-    return new Promise(res=>setTimeout(res,_busyMs)).then(()=>cardFetch(url,null,tries-1));
+    return new Promise(res=>setTimeout(res,_busyMs)).then(()=>cardFetch(url,null,tries-1,own));
   });
 }
 function busyToast(){toast(HOSTED?'Waiting for the assistant':_busyCard?'Waiting for the SD card':'Waiting for the device');}
 
 function _tfetch(url){
-  return cardFetch(url,null,5).then(r=>r.text().then(t=>{
+  return cardFetch(url,null,5,true).then(r=>r.text().then(t=>{
     if(r.ok)return t;
     const i=t.indexOf(': ');
     throw new Error((i>0?t.slice(i+2):t)||('Error '+r.status));
@@ -4502,8 +4508,8 @@ function loadWifi(){
 }
 
 function wifiWatchJoin(ssid){
- let left=12;
- const done=v=>{clearInterval(w);$('savewifi').disabled=false;$('msg').textContent=v;loadWifi();};
+ let left=12,over=false;   // E2-OWN1 (second read): merged ticks can answer together; done() runs once
+ const done=v=>{if(over)return;over=true;clearInterval(w);$('savewifi').disabled=false;$('msg').textContent=v;loadWifi();};
  $('msg').textContent='Saved. Joining "'+ssid+'"… up to 30s';
  const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(s=>{
   if(s.sta&&s.staIp)return done('Connected: '+s.staIp+'  ('+(s.mdns||'')+')');
@@ -4930,7 +4936,7 @@ function _fviewable(name){
 
 function dlFile(project,name){
   const url='/api/files/dl?project='+encodeURIComponent(project)+'&name='+encodeURIComponent(name);
-  return cardFetch(url,busyToast).then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>{
+  return cardFetch(url,busyToast,2,true).then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>{
     const u=URL.createObjectURL(b);
     const a=document.createElement('a');a.href=u;a.download=name;
     document.body.appendChild(a);a.click();a.remove();
@@ -4960,7 +4966,7 @@ function _fpreview(project,name,kind){
     img.alt=name;
     box.appendChild(img);
 
-    cardFetch(url,busyToast).then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>{
+    cardFetch(url,busyToast,2,true).then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>{
       const u=URL.createObjectURL(b);img.onload=()=>URL.revokeObjectURL(u);img.src=u;
     }).catch(()=>{box.appendChild(document.createTextNode('Couldn\'t load that image.'));});
     return;
@@ -4970,7 +4976,7 @@ function _fpreview(project,name,kind){
                     'font-size:12px;margin:0;background:var(--raise2);padding:10px;border-radius:8px';
   pre.textContent='Loading...';
   box.appendChild(pre);
-  cardFetch(url,()=>{pre.textContent=busyWhat()+' Waiting...';}).then(r=>r.ok?r.text():Promise.reject(r.status)).then(t=>{
+  cardFetch(url,()=>{pre.textContent=busyWhat()+' Waiting...';},2,true).then(r=>r.ok?r.text():Promise.reject(r.status)).then(t=>{
 
     const CAP=65536;
     pre.textContent=t.length>CAP
@@ -4980,7 +4986,7 @@ function _fpreview(project,name,kind){
 }
 
 
-function _tgArcGet(url){return cardFetch(url,busyToast).then(r=>r.ok?r.blob():Promise.reject(r.status));}
+function _tgArcGet(url){return cardFetch(url,busyToast,2,true).then(r=>r.ok?r.blob():Promise.reject(r.status));}
 function _tgArcSave(url,name){return _tgArcGet(url).then(b=>{const u=URL.createObjectURL(b);
   const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(u),0);});}
@@ -6151,12 +6157,14 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       body:'ssid='+encodeURIComponent(ssid)+'&pass='+encodeURIComponent(pass)})
     .then(jok).then(()=>{
       let left=12; el('onb_wifimsg').textContent='Joining "'+ssid+'"…';
+      let over=false;   // E2-OWN1 (second read): merged ticks can answer together; the outcome is taken once
       const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(st=>{
-        if(st.sta&&st.staIp){clearInterval(w);wifiOk=true;
+        if(over)return;
+        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;
           if(st.scrModel==='tft')beginWifiHandoff(st,b,ssid);
           else{b.disabled=false;el('onb_wifimsg').textContent='Connected: '+st.staIp;}}
-        else if(--left<=0){clearInterval(w);b.disabled=false;el('onb_wifimsg').textContent='Not connected after 30 s - check the password.';}
-      }).catch(()=>{if(--left<=0){clearInterval(w);b.disabled=false;el('onb_wifimsg').textContent='Device unreachable - rejoin its setup network and try again.';}}),2500);
+        else if(--left<=0){over=true;clearInterval(w);b.disabled=false;el('onb_wifimsg').textContent='Not connected after 30 s - check the password.';}
+      }).catch(()=>{if(!over&&--left<=0){over=true;clearInterval(w);b.disabled=false;el('onb_wifimsg').textContent='Device unreachable - rejoin its setup network and try again.';}}),2500);
     }).catch(e=>{b.disabled=false;el('onb_wifimsg').textContent=saveFailText(e,'Save failed - try again.');});
   }
   function beginWifiHandoff(st,b,ssid){

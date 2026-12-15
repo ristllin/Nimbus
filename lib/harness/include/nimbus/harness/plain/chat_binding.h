@@ -1259,6 +1259,7 @@ class ChatBinding {
     facts.contextSkills = ride;
     facts.skillsIndex = index;
     ridingBytes_ = ride.size();
+    ridingKnown_ = true;
   }
 
   // The head's marks, arena size and guard cost. No price row: refused (money fails closed).
@@ -1415,6 +1416,11 @@ class ChatBinding {
     // take, as the last turn composed them (none: the history mark is the base's).
     c.settings = [this] {
       nimbus::orch::tx::EngineSettings s = d_.e2Settings ? d_.e2Settings() : nimbus::orch::tx::EngineSettings{};
+      // Second read: from the skills themselves when no request was composed yet (a restart), never 0 by default.
+      if (!ridingKnown_ && d_.skills) {
+        ridingBytes_ = ridingBytes(d_.skills(who_));
+        ridingKnown_ = true;
+      }
       s.contextSkillsBytes = (uint32_t)ridingBytes_;
       return s;
     };
@@ -1616,6 +1622,7 @@ class ChatBinding {
   std::unique_ptr<ProgressReporter> reporter_;
   bool personTurn_ = true;   // the running turn's: a person's message (not a wake-up, reminder or report)
   size_t ridingBytes_ = 0;   // E2-OWN1: the riding skills' bytes the last composed request carried (skillFacts)
+  bool ridingKnown_ = false;
   std::unique_ptr<PlainEngine> engine_;
   std::string lastGood_;   // G30: the last router selector that answered this chat
   bool background_ = false;   // E2-Z17 G31: the running turn is a routine or a wake-up (its effort is low)

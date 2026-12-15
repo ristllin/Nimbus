@@ -1610,6 +1610,7 @@ void runScanFetch(nimbus::orch::FetchReq req) {
   uint64_t n = 0;
   if (!qf) {
     err = "quarantine open failed";
+    ff.why = nimbus::orch::FetchWhy::Storage;   // second read: the store's class, not "failed"
   } else {
     n = agent::urlfetch::httpsGetStream(
         req.url,
@@ -2248,11 +2249,12 @@ nimbus::orch::ToolResult shareTool(ArduinoJson::JsonObjectConst a, const nimbus:
 
 // E2-OWN1 (B2c): the routing chat of the turn that asked request `id`, so that conversation learns the outcome
 // (the namespace is the owner's for every one of his chats). Only on the turn's own task, which owns that chat
-// string (review fetch-5): a call over LAN MCP runs on the web task and records no chat, so no note is kept for it.
+// string (review fetch-5; second read: telegram::onTurnTask, the tree's guard): a call from any other task (LAN MCP
+// on the web task) records no chat, so no note is kept for it.
 // Caller holds g_fetchMx.
 static void noteAskingChat(uint32_t id) {
   nimbus::orch::FetchReq* asked = id ? g_fetchQ.findMut(id) : nullptr;
-  if (!asked || nimbus::sys::onWebTask() || !agent::orchestrator::turnInFlight()) return;
+  if (!asked || !agent::telegram::onTurnTask() || !agent::orchestrator::turnInFlight()) return;
   const String chat = agent::orchestrator::currentChat();
   asked->chat = chat.c_str();
 }
