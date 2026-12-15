@@ -769,6 +769,7 @@ function applyState(d){
   _degradedBanner(d.degraded);
   // CUM-15: reveal the full-card Format control only when the driver supports it.
   if($('sdFormatRow'))$('sdFormatRow').style.display=(d.files&&d.files.canFormat)?'block':'none';
+  _sdFormatNote(d.files);
   // CUM-187: hide the ring simulator on a board with no physical LED ring (the
   // ring-only params are already omitted from d.params server-side). CUM-394: the
   // whole dedicated Ring section (theme + demo + preview) is meaningless without a
@@ -1552,14 +1553,17 @@ function doPowerOff(){
   ['homeRestart','deviceRestart','battRestart'].forEach(id=>{const b=$(id); if(b)b.onclick=doRestart;});
 })();
 // Full-card format (CUM-15): its own typed confirm, distinct from Erase Storage.
+function _sdFormatNote(f){const el=$('sdFormatNote'); if(!el)return;
+  const t=f&&f.format&&f.formatNote; el.style.display=t?'block':'none'; if(!t)return;
+  if(el.textContent!==t)el.textContent=t; el.style.color=f.formatCrit?'var(--crit)':'';}
 (function(){const b=$('sdFormat'); if(!b)return; b.onclick=()=>{
-  uiPrompt('Reformat the entire SD card?\n\nThis erases the WHOLE card, not just the assistant\'s data. Use it only if the card is corrupted. The device restarts. This can take up to a minute.\n\nType FORMAT CARD to confirm:',{ok:'Format Card',danger:true,confirmWord:'FORMAT CARD',placeholder:'FORMAT CARD'}).then(p=>{
+  uiPrompt('Reformat the entire SD card?\n\nThis erases the WHOLE card, not just the assistant\'s data. Use it only if the card is corrupted. The device restarts. This can take a few minutes.\n\nType FORMAT CARD to confirm:',{ok:'Format Card',danger:true,confirmWord:'FORMAT CARD',placeholder:'FORMAT CARD'}).then(p=>{
   if(p===null)return;
   if(p.trim().toUpperCase()!=='FORMAT CARD'){toast('Not formatted - the phrase didn\'t match');return;}
   const fd=new FormData();fd.append('confirm','FORMAT CARD');
   fetch('/api/sdformat',{method:'POST',body:fd}).then(r=>r.json().then(j=>({ok:r.ok,j})))
-    .then(({ok,j})=>{ if(ok){toast('Formatting the card - the device is restarting');}
-      else{toast(j&&j.error?j.error:'Couldn\'t format the card');} })
+    .then(({ok,j})=>{ if(ok){toast('Formatting the SD card');}
+      else{toast('Couldn\'t format the card'); if(j&&j.error)_sdFormatNote({format:j.refused||'refused',formatNote:j.error,formatCrit:false});} })
     .catch(()=>toast('Couldn\'t format - try again'));});};
 })();
 // --- Local Loops ---

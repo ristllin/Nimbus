@@ -23,6 +23,8 @@
 #include "../support/tg_poll_sim.h"
 #include "nimbus/net/tg_poll_sched.h"
 #include "nimbus/orch/voice_route.h"
+#include <algorithm>
+
 #include "nimbus/voice_flow.h"
 
 using namespace nimbus::voice;
@@ -93,6 +95,25 @@ static void startRecording(Flow& f, FakePort& p) {
 }
 
 // ---- seam: release shows processing before ANY network I/O ---------------------
+
+// Lane E2-M1 (E2-H3 step 1c): the device reaps the release watcher at the top of linkUp(), so linkUp must be the
+// port's first call after the processing frame and come before the speech request, online and offline alike.
+static void test_the_link_check_is_the_first_call_after_the_processing_frame() {
+  for (int online = 0; online < 2; ++online) {
+    Flow f;
+    FakePort p;
+    p.link = online == 1;
+    p.stt = okText("what is on my calendar");
+    startRecording(f, p);
+    (void)afterRelease(f, p);
+    TEST_ASSERT_TRUE(p.log.size() >= 2);
+    TEST_ASSERT_EQUAL_STRING("link", p.log[1].c_str());   // show, then the link check: nothing between
+    TEST_ASSERT_EQUAL_STRING("show:Transcribing", p.log[0].c_str());
+    TEST_ASSERT_EQUAL(1, (int)std::count(p.log.begin(), p.log.end(), std::string("link")));
+    if (online) TEST_ASSERT_TRUE(p.indexOf("link") < p.indexOf("transcribe"));
+    else TEST_ASSERT_EQUAL(-1, p.indexOf("transcribe"));
+  }
+}
 
 static void test_release_shows_processing_before_any_network_call() {
   Flow f;
@@ -869,6 +890,7 @@ static void test_voice_turn_starts_promptly_wherever_the_poll_cycle_is() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_release_shows_processing_before_any_network_call);
+  RUN_TEST(test_the_link_check_is_the_first_call_after_the_processing_frame);
   RUN_TEST(test_release_repaint_latency_is_independent_of_network_time);
   RUN_TEST(test_offline_fails_fast_with_the_network_line_and_no_network_call);
   RUN_TEST(test_unreachable_host_is_the_network_line_not_no_speech);

@@ -34,6 +34,7 @@
 #include "model_refresh.h"         // a deferred LLM verify still gets its model list
 #include "nimbus/orch/model_refresh.h"  // kRefreshMinLargest - a list refresh's floor
 #include "nimbus/harness/turn_memory.h"  // PsramFirstScope - a worker's small blocks off internal SRAM
+#include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 
 // The Arduino core's loop task (cores/esp32/main.cpp): the device's own re-checks start
 // there (lane QW4, askedByOwner).
@@ -1189,7 +1190,7 @@ static void verifyTask(void*) {
     runOne();               // clears g_pending on every exit path
   }
   g_pending = false;        // belt-and-braces: never leave the slot stuck busy
-  vTaskDelete(nullptr);     // self-delete; frees the stack
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 // One provider's pending start, if any (no turn, online: the caller checked). A start a

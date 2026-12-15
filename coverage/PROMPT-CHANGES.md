@@ -1032,3 +1032,16 @@ deleted. Engine 2 has no baseline.
 - lane: RB-REC6
 - prd: section 4 (the plain file tools), as amended by rulings 95 and 97
 - why: lib/core/src/orch_file_aids_e1.cpp, lib/core/src/orch_file_append.cpp and src/agent/files_subsystem.cpp lose the day-total line and its errors (the running day, the date column, the clock not set, past the size a total streams); the shared scan texts change as PC-0077 says; a selection (files.read column/from/to) gives RB-TR1's part head ("bytes a-b of n, lines x-y of m; next part: ..." or "; end of file") and the rows as stored, its offset a file byte as a plain read's (ruling 97). Planned work, not a fix.
+
+### PC-0592: Format card's old screen lines leave main.cpp (they were never model text)
+- catalog: e1
+- class: device_notes
+- kind: remove
+- bytes: 54884 -> 54714
+- sha8: 645e6e2a -> 70551252
+- lane: E2-F1, carried to the released line by lane R522 (v5.2.2; the same entry as on the engine-2 branch)
+- why: ruling 207. The full-card format's screen lines ("Formatting storage. Up to a minute.", "Storage formatted.
+  Restarting.", "Formatted; remount failed. Restarting.", "Couldn't format - storage not available", "Couldn't format
+  - card error") were caught by the catalog's main.cpp scan, but they go to the device's screen, never to a model.
+  They are removed with the block that said a failed format left the card as it was; the new lines live in
+  lib/core/include/nimbus/sys/card_format.h, named in NON_MODEL_FILES. Nothing was added to the class.

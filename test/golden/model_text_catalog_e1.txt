@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
-# class device_notes bytes=54884 ceiling=54203 entries=1474 sha8=645e6e2a
+# class device_notes bytes=54714 ceiling=54203 entries=1469 sha8=70551252
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
 # class tool_results bytes=34797 ceiling=41962 entries=1059 sha8=6811ed04
 # class side_prompts bytes=7395 ceiling=9795 entries=117 sha8=68383f73
@@ -1863,6 +1863,7 @@ device_notes	src/main.cpp	4fd0c5b5	29	"Switching to Notifier mode..."
 device_notes	src/main.cpp	8bcaee3c	23	"Checking for updates..."
 device_notes	src/main.cpp	be6b1f97	27	"Couldn't start the update: "
 device_notes	src/main.cpp	d31d25c9	10	"\nStill on "
+device_notes	src/main.cpp	4a785a43	42	"SD FORMAT -> reformat whole card + restart"
 device_notes	src/main.cpp	1e1fe4d8	57	"Couldn't erase storage. Try again, or restart the device."
 device_notes	src/main.cpp	b39d8c60	61	"FACTORY RESET: final mop pass incomplete (see finalSweepPass)"
 device_notes	src/main.cpp	76ef540a	69	"FACTORY RESET (+SD) -> keep identity, erase config + storage, restart"
@@ -1877,12 +1878,6 @@ device_notes	src/main.cpp	5e6772fb	41	"SD RESET -> erase durable store + restart
 device_notes	src/main.cpp	f80194a1	18	"Erasing storage..."
 device_notes	src/main.cpp	35728900	41	"SD RESET refused -> storage not available"
 device_notes	src/main.cpp	b85765ca	57	"Couldn't erase storage. Reseat the SD card and try again."
-device_notes	src/main.cpp	4a785a43	42	"SD FORMAT -> reformat whole card + restart"
-device_notes	src/main.cpp	6910b4a2	35	"Formatting storage. Up to a minute."
-device_notes	src/main.cpp	67938aee	30	"Storage formatted. Restarting."
-device_notes	src/main.cpp	575a1b0d	38	"Formatted; remount failed. Restarting."
-device_notes	src/main.cpp	bf897244	39	"Couldn't format - storage not available"
-device_notes	src/main.cpp	4ee0acda	28	"Couldn't format - card error"
 device_notes	src/main.cpp	f90b71bc	25	"REBOOT pending -> restart"
 device_notes	src/main.cpp	637e0b8c	13	"Switching to "
 device_notes	src/main.cpp	185f1e4f	23	" mode (restart follows)"

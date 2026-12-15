@@ -166,6 +166,8 @@ jobs:
             # The Telegram poll task keeps 4 KB of its stack free on every path.
             python3 tools/release_gate/check_tg_poll_stack.py \
               --elf ".pio/build/$env/firmware.elf" --quiet
+            # The thread-local block at its 16 B baseline (it comes off every task's stack).
+            python3 tools/release_gate/check_tls_block.py --elf ".pio/build/$env/firmware.elf"
             xz -9 -c ".pio/build/$env/firmware.elf" > "elf-archive/firmware-$v.elf.xz"
           done
           cat elf-archive/elf-sha256.txt

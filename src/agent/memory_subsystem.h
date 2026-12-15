@@ -200,6 +200,15 @@ bool haveSd();
 // barrier). Writers of private sidecar files (orch_persist) consult it so a
 // racing persist cannot recreate a just-swept file (release gate 2026-10-04).
 bool erasing();
+// Lane E2-F1: a full-card format is about to run its first try (the caller holds the card lock): the same barrier goes
+// up for the rest of this boot, so no store writer writes to the card being formatted. A restart follows every
+// format; for one that wrote nothing it comes down first (lowerFormatBarrier).
+void raiseFormatBarrier();
+// A format that wrote nothing (it never reached its first try): the barrier down again, so the restart that follows
+// stores the held turns as on any restart. Only the format calls it, under the card lock it holds, and only when the
+// barrier was down before its first try (the same flag is the store erase's: eraseDurableStore raises it too, and a
+// failed erase leaves it up on purpose; nimbus::sys::cardFormatLowersBarrier).
+void lowerFormatBarrier();
 bool flashFull();
 // sdMissingWithData() (CUM-405): no SD card mounted this boot, yet evidence says a
 // card holds the owner's memories (a card was present the previous boot, or a

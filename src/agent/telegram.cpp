@@ -67,6 +67,7 @@
 #include <time.h>
 #include "nimbus/orch/deliver_text.h"   // lane RB-Q1c: the one deliver function (sanitise, split, HTML)
 #include "nimbus/orch/spend_guard.h"    // lane QW4: noteHttpDateHeader - a time base without NTP
+#include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 
 #define TG_HOST "api.telegram.org"
 static const int TG_PORT = 443;
@@ -2863,7 +2864,7 @@ void pollTask(void*) {
   // a fresh begin() follows; deleting them here is the stop()-crash in reverse).
   nimbus::pollwatch::disarm();   // it stops on purpose: the liveness guard stands down
   g_task = nullptr;
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 }  // namespace

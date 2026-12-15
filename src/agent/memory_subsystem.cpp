@@ -28,6 +28,7 @@
 #include "nimbus/harness/websearch.h"  // registerWebSearchTool (portable, host-tested)
 #include "nimbus/orch/tool_gates.h"     // CUM-508: the provider-gated tool table
 #include "memory_restore.h"               // CUM-406: portable restore parse/apply core
+#include "../sys/card_format_state.h"   // E2-F1 (R522): a remount forgets the last Format card's note
 #include "../sys/ps_json.h"               // CUM-406: PSRAM JsonDocument for a large restore body
 #include "health.h"                       // system.health tool (P5)
 #include "skills.h"                        // skill.list/get/save/delete tools (P7 + v4)
@@ -1799,6 +1800,8 @@ static inline bool effHaveSd() {
 
 bool haveSd()    { return effHaveSd(); }
 bool erasing()   { return g_erasing; }
+void raiseFormatBarrier() { g_erasing = true; }
+void lowerFormatBarrier() { g_erasing = false; }
 bool flashFull() { return g_flashFull; }
 bool sdMissingWithData() { return g_sdMissing; }
 
@@ -1936,7 +1939,8 @@ bool promoteSd() {
   if (sdLost()) {
     nimbus::errlog::releaseHandle();   // never keep the log file open across a remount
     solide::storage::end();
-    solide::storage::begin();
+    // E2-F1 (R522): a card mounted again here may be another card: the last Format card's note is forgotten
+    if (solide::storage::begin()) nimbus::sys::noteCardRemounted();
   }
   if (!probeSdWrite()) return false;
   applySdEdge(g_sdHealth.forcePromote());

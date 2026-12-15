@@ -12,6 +12,7 @@
 #include "../store.h"
 #include "../../sys/tls_arbiter.h"
 #include "nimbus/tts_catalog.h"     // core::mergeMistralVoicesPage (shared, host-tested)
+#include "../../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 
 namespace agent {
 namespace ttsvoices {
@@ -134,7 +135,7 @@ static void fetchOnce(void*) {
     if (fetchMistral(live)) { g_mistralLive = live; g_have = true; alog("voices: mistral catalog cached"); }
   }
   g_want = false;   // one attempt per request; re-request re-tries
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 void begin() {}  // no resident task: the fetch is spawned on demand (voicesJson)

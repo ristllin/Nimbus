@@ -126,6 +126,8 @@ jobs:
         run: python3 -m pytest tests/hil
       - name: Release-gate host-check logic (CUM-167 / CUM-174)
         run: python3 -m pytest tools/release_gate
+      - name: No new thread-local in device code (lane E2-M1)
+        run: python3 tools/release_gate/check_tls_block.py --sources
       - name: Installer decision logic (CUM-388 setup_device.py)
         # The installer's family/transport env selection and its failure-path
         # screen check are pure host logic; without this line the suite would

@@ -80,6 +80,10 @@
 #include "../sys/heap_watch.h"          // /api/state mem: low-water, alloc failures
 #include "web_admission.h"              // big responses trickle or answer busy (internal SRAM)
 #include "../sys/crash_report.h"        // /api/state boot object (reset reason, crash summary)
+#include "../sys/card_format_state.h"   // E2-F1: /api/state files.format, the last Format card
+#if defined(NIMBUS_TEST)
+#include <WiFi.h>                         // E2-F1: /api/state mac (test images only)
+#endif
 #include "../agent/health.h"            // /api/health - device self-diagnosis (P5)
 #include "../agent/fs_atomic.h"         // flashMounted - /api/state fsMounted
 #include "../agent/dream_subsystem.h"   // the last night - /api/state dream
@@ -968,16 +972,33 @@ static void buildState(String& out) {
     fl["quota"]       = (unsigned long long)t.quota;       // card - 512 MB reserve
     fl["cardFree"]    = (unsigned long long)t.cardFree;    // free-on-card
     // CUM-15 v2: advertise full-card format only when the firmware has the primitive
-    // wired AND a card is physically present. Once the driver gained format() the hook
-    // is always set, so a bare (bool)s_wc.sdFormat is always true and the control would
-    // show on a device with no card - a knob that can only fail (CUM-290 lying-knob).
-    // cardTotal is the raw card capacity, nonzero even for a corrupt or too-small card,
-    // which is exactly what Format is for; it is 0 only when no card is detected.
+    // wired AND a card is mounted. Once the driver gained format() the hook is always
+    // set, so a bare (bool)s_wc.sdFormat is always true and the control would show on a
+    // device with no card - a knob that can only fail (CUM-290 lying-knob). cardTotal
+    // is the mounted card's capacity (the driver reads 0 when no card is mounted, a
+    // card that answers but does not open included), and the driver formats only a
+    // mounted card, so the control shows exactly when it can act (E2-F1).
     fl["canFormat"]   = nimbus::orch::offerFormatCard((bool)s_wc.sdFormat, t.cardTotal > 0);
+    // E2-F1: what a Format card did, on the first boot after it only (or a refusal, until the next restart), for
+    // the page's note in the device's words, chosen by whether the card is mounted now. Absent otherwise.
+    const nimbus::sys::CardFormatEvent fmt = nimbus::sys::cardFormatEvent();
+    if (fmt.end != nimbus::sys::CardFormatEnd::None) {
+      const bool mounted  = solide::storage::available();
+      fl["format"]        = nimbus::sys::cardFormatSlug(fmt.end);
+      fl["formatTries"]   = fmt.tries;
+      fl["formatMounted"] = mounted;
+      fl["formatNote"]    = nimbus::sys::cardFormatNote(fmt.end, mounted);   // the page shows the device's words
+      fl["formatCrit"]    = nimbus::sys::cardFormatNoteCritical(fmt.end, mounted);
+    }
   }
 
   bool sta = staConnected();
   d["sta"]   = sta;
+#if defined(NIMBUS_TEST)
+  // E2-F1: test images only: the chip's MAC, so a destructive hardware leg can prove the HTTP target is the board
+  // on its serial line (tests/hil/test_card_format.py) before it sends anything that erases.
+  d["mac"] = WiFi.macAddress();
+#endif
   // First-run gate: the web UI shows the setup wizard overlay while this is true
   // (cleared when the wizard finishes, or by an NVS-wipe factory reset).
   d["needsOnboarding"] = !agent::store::onboarded();
@@ -3377,6 +3398,25 @@ void beginWeb(const WebConfig& wc) {
     if (!s_wc.sdFormat) {
       r->send(501, "application/json",
               "{\"error\":\"full-card format needs a firmware update\"}");
+      return;
+    }
+    // E2-F1: a card that cannot be formatted is refused here, before anything is queued (no card is mounted), with
+    // the reason, so the answer below is true for every request that is queued: the main loop's runCardFormatNow
+    // refuses the same way if the card changed meanwhile. R522: this line has no card gate and cannot tell a card
+    // that answers but does not mount from an empty slot (src/main.cpp cardFormatCardNow).
+    nimbus::sys::CardNow card;
+    card.mounted = solide::storage::available();
+    card.gateAdmits = true;
+    card.answered = false;
+    const nimbus::sys::CardFormatEnd refusal = nimbus::sys::cardFormatRefusal(card);
+    if (refusal != nimbus::sys::CardFormatEnd::None) {
+      nimbus::sys::noteCardFormatRefusal(refusal);   // the page's note and the durable log's line, as the toast says
+      JsonDocument e;
+      e["error"] = nimbus::sys::cardFormatScreenLine(refusal);
+      e["refused"] = nimbus::sys::cardFormatSlug(refusal);
+      String body;
+      serializeJson(e, body);
+      r->send(409, "application/json", body);
       return;
     }
     r->send(200, "application/json", "{\"ok\":true,\"rebooting\":true}");

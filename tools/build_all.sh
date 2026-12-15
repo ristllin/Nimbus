@@ -104,6 +104,18 @@ for row in "${MATRIX[@]}"; do
     fail=$((fail + 1))
     failed_labels+=("$label")
   fi
+  # Lane E2-M1 (carried by lane R522): the thread-local block of every image this row built, read before the next
+  # row can replace it (the flag rows share their env's build directory), at or under its 16 B baseline.
+  if [ $rc -eq 0 ] && [ "$env" != native ]; then
+    if python3 tools/release_gate/check_tls_block.py --elf ".pio/build/$env/firmware.elf"; then
+      printf '  [ OK ] %-20s\n' "tls block $label"
+      pass=$((pass + 1))
+    else
+      printf '  [FAIL] %-20s\n' "tls block $label"
+      fail=$((fail + 1))
+      failed_labels+=("tls block $label")
+    fi
+  fi
 done
 
 # harness-lab: the agent harness built as a host executable. It links the same

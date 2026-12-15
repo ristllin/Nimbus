@@ -6,6 +6,13 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v5.2.2 - Format Card tells the truth, and no restart after background checks
+
+A patch on top of v5.2.1: two fixes carried over from the next engine's branch, nothing else.
+
+- **Format Card tells the truth when it fails.** A format that fails partway may already have changed the card, so the device now tries it up to three times, restarts after every format that starts, and says what happened on the screen and on the Danger zone page, including when the card no longer opens (then it needs a computer). Before, it said nothing had changed and kept running over a card that might not open again. A card that does not open is refused before anything is written. The format first stops the card's other users (the assistant's turns, the durable log and the sound downloads) and holds the card to the restart; before, a sound download writing to the card at the same moment could restart the device. A large card can take a few minutes. The update line the device shows is docs/release-notes/v5.2.2.txt.
+- **No restart after a background check.** A background job that used the network (checking a provider key, the update check, fetching the voice list, a Cloud link code) was cleaned up, when it ended, on a very small system stack, and an interrupt at the wrong moment could overflow it and restart the device (seen on the bench by pressing Verify again and again). These jobs now end by stopping, and the device's main loop cleans them up on its own, larger stack.
+
 ## v5.2.1 - The Files page and search no longer stall or restart the device
 
 A patch on top of v5.2.0: the files listing, and truer words when a chat message cannot be taken.

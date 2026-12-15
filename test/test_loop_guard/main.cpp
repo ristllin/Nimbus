@@ -316,6 +316,42 @@ static std::set<std::string> calledNames(const std::string& body) {
   return out;
 }
 
+// Lane E2-F1: every main.cpp caller (reached from loop()) of each memory function, not only the first.
+static std::map<std::string, std::set<std::string>> loopReachedMemoryCallers(
+    const std::map<std::string, std::string>& mainFns) {
+  std::map<std::string, std::set<std::string>> callers;
+  std::set<std::string> seen = {"loop"};
+  std::vector<std::string> todo = {"loop"};
+  while (!todo.empty()) {
+    const std::string fn = todo.back();
+    todo.pop_back();
+    const std::string& body = mainFns.at(fn);
+    for (const std::string& m : callsWithPrefix(body, "agent::memory::")) callers[m].insert(fn);
+    for (const std::string& n : calledNames(body)) {
+      if (mainFns.count(n) && !seen.count(n)) {
+        seen.insert(n);
+        todo.push_back(n);
+      }
+    }
+  }
+  return callers;
+}
+
+// Lane E2-F1: the card lock's timed try with the loop OFF the watchdog is allowed from the full-card format only
+// (runCardFormatNow); any other loop path that reaches it is named in `why`.
+static bool formatLockOnlyFromTheFormat(const std::map<std::string, std::set<std::string>>& callers, std::string& why) {
+  for (const char* fn : {"tryLock", "unlock", "lock"}) {
+    const auto it = callers.find(fn);
+    if (it == callers.end()) continue;
+    for (const std::string& c : it->second)
+      if (c != "runCardFormatNow" || std::string(fn) != "tryLock") {
+        why = std::string("loop reaches agent::memory::") + fn + " via " + c;
+        return false;
+      }
+  }
+  return true;
+}
+
 // The memory functions the loop reaches: loop() and every main.cpp function it calls.
 static std::map<std::string, std::string> loopReachedMemoryCalls(const std::map<std::string, std::string>& mainFns) {
   std::map<std::string, std::string> calls;   // memory function -> first main.cpp caller
@@ -359,6 +395,54 @@ static bool takesALock(const std::string& body) {
   return false;
 }
 
+// Lane E2-F1: the full-card format's order: the turn task quiesced (watchdog fed), the loop off the watchdog, the
+// timed card lock, the tries, the lock given back, the watchdog back on, the restart.
+static void test_the_card_format_runs_off_the_watchdog_under_the_card_lock() {
+  const std::map<std::string, std::string> mainFns = functionBodies(codeOnly(readSource("src/main.cpp")));
+  TEST_ASSERT_TRUE(mainFns.count("runCardFormatNow") && mainFns.count("cardFormatReady"));
+  const std::string& f = mainFns.at("runCardFormatNow");
+  const size_t refuse = f.find("cardFormatRefusal("), quiesce = f.find("telegram::quiesce("),
+               off = f.find("esp_task_wdt_delete("), stop = f.find("stopCardUse("), lockAt = f.find("tryLock("),
+               sound = f.find("cardFormatSoundIdle("), tries = f.find("runCardFormat("),
+               lower = f.find("lowerFormatBarrier("), on = f.find("esp_task_wdt_add("), restart = f.find("ESP.restart()");
+  TEST_ASSERT_TRUE_MESSAGE(refuse < quiesce && quiesce < off && off < stop && stop < lockAt && lockAt < sound &&
+                               sound < tries && tries < lower && lower < on && on < restart &&
+                               restart != std::string::npos,
+                           "runCardFormatNow: refusal, quiesce, off the watchdog, sound stopped, lock, sound idle, "
+                           "tries, barrier down for no write, watchdog on, restart (R522: no card gate to await)");
+  // Every run passes through cardFormatRunAfterStop before anything reads it (test_card_format holds that no end it
+  // returns keeps the device running, and a refusal from inside counts no try).
+  const size_t afterStop = f.find("run = nimbus::sys::cardFormatRunAfterStop(run)");
+  TEST_ASSERT_TRUE_MESSAGE(tries < afterStop && afterStop < lower, "runCardFormatNow: the run after the stop");
+  // Ruling 216 item 1: the barrier comes down only through cardFormatLowersBarrier with this run's own flag, which
+  // the run clears first and cardFormatReady sets from erasing() before it raises the barrier.
+  TEST_ASSERT_TRUE(f.find("cardFormatLowersBarrier(s_cardFormatRaisedBarrier, run.end)") < lower);
+  TEST_ASSERT_TRUE(f.find("s_cardFormatRaisedBarrier = false;") < lockAt);
+  const std::string& ready = mainFns.at("cardFormatReady");
+  TEST_ASSERT_TRUE(ready.find("s_cardFormatRaisedBarrier = !agent::memory::erasing();") < ready.find("raiseFormatBarrier("));
+  // The card lock is held to the restart: no unlock anywhere in the format.
+  TEST_ASSERT_EQUAL_size_t(std::string::npos, f.find("unlock("));
+  // The barrier goes up only when the first try is admitted (a format that never starts writes nothing).
+  const std::string& r = mainFns.at("cardFormatReady");
+  TEST_ASSERT_TRUE(r.find("raiseFormatBarrier(") != std::string::npos);
+  TEST_ASSERT_TRUE(r.find("if (i == 0) {") < r.find("raiseFormatBarrier("));   // R522: no card gate on this line
+  TEST_ASSERT_EQUAL_size_t(std::string::npos, f.find("raiseFormatBarrier("));
+}
+
+// The counter-test: a loop helper that takes the timed card lock with no format around it fails the gate.
+static void test_a_loop_helper_taking_the_card_lock_fails_the_gate() {
+  const std::string src = codeOnly(
+      "void loop() { helper(); runCardFormatNow(); }\n"
+      "static void helper() { if (agent::memory::tryLock(5)) agent::memory::unlock(); }\n"
+      "static void runCardFormatNow() { agent::memory::tryLock(10000); }\n");
+  std::string why;
+  TEST_ASSERT_FALSE(formatLockOnlyFromTheFormat(loopReachedMemoryCallers(functionBodies(src)), why));
+  TEST_ASSERT_TRUE(why.find("helper") != std::string::npos);
+  const std::string ok = codeOnly("void loop() { runCardFormatNow(); }\n"
+                                  "static void runCardFormatNow() { agent::memory::tryLock(10000); }\n");
+  TEST_ASSERT_TRUE(formatLockOnlyFromTheFormat(loopReachedMemoryCallers(functionBodies(ok)), why));
+}
+
 static void test_every_loop_storage_call_is_bounded() {
   const std::string mainSrc = codeOnly(readSource("src/main.cpp"));
   const std::string memSrc = codeOnly(readSource("src/agent/memory_subsystem.cpp"));
@@ -378,17 +462,24 @@ static void test_every_loop_storage_call_is_bounded() {
                                                           {"runBackfillSlice", "tryLock"}};
   // Read flags only.
   const std::set<std::string> kNoLockFns = {"sdLost", "haveSd", "nowHours", "consumeRetentionRequest",
-                                            "roomForDriverSetup"};
+                                            "roomForDriverSetup", "raiseFormatBarrier", "lowerFormatBarrier"};
   // The factory erase: the owner confirmed it, the turn task is quiesced first, its
   // card work runs under its own timed tries, and the device restarts after it.
   const std::set<std::string> kFactoryErase = {"eraseAllPrivateData", "factoryEraseWouldRefuse",
                                                "eraseDurableStore", "finalSweepPass", "scrubInternalFs"};
 
+  // Lane E2-F1: the full-card format (owner confirmed, the turn task quiesced first): a timed try for the card
+  // lock with the loop OFF the watchdog, held to the restart. Allowed from runCardFormatNow only (by caller).
+  std::string why;
+  TEST_ASSERT_TRUE_MESSAGE(formatLockOnlyFromTheFormat(loopReachedMemoryCallers(mainFns), why), why.c_str());
+  const std::set<std::string> kCardFormat = {"tryLock"};
+
   const std::map<std::string, std::string> reached = loopReachedMemoryCalls(mainFns);
   TEST_ASSERT_TRUE(reached.count("tickSdHealth"));   // the reach really walked loop()
   for (const auto& kv : reached) {
     const std::string& fn = kv.first;
-    const bool known = kGuarded.count(fn) || kBoundedTry.count(fn) || kNoLockFns.count(fn) || kFactoryErase.count(fn);
+    const bool known = kGuarded.count(fn) || kBoundedTry.count(fn) || kNoLockFns.count(fn) || kFactoryErase.count(fn) ||
+                       kCardFormat.count(fn);
     TEST_ASSERT_TRUE_MESSAGE(known, ("loop reaches agent::memory::" + fn + " (via " + kv.second +
                                      "): open it with a LoopLock and classify it here")
                                         .c_str());
@@ -468,6 +559,8 @@ int main(int, char**) {
   RUN_TEST(test_hold_monitor_never_floods);
   RUN_TEST(test_long_hold_line_is_printable_and_capped);
   RUN_TEST(test_every_loop_storage_call_is_bounded);
+  RUN_TEST(test_the_card_format_runs_off_the_watchdog_under_the_card_lock);
+  RUN_TEST(test_a_loop_helper_taking_the_card_lock_fails_the_gate);
   RUN_TEST(test_gate_rejects_a_blocking_loop_call);
   return UNITY_END();
 }

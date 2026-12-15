@@ -138,6 +138,11 @@ E1_SOURCES = {
 # added under SCAN_DIRS with prose literals outside a log call must be in a catalog or here
 # (check_no_prompt_patch.py, with a git base).
 NON_MODEL_FILES: dict = {
+    "src/sys/card_format_seam.cpp": "R522 (E2-F1's seam on the released line): the Format card test seam's console "
+    "lines of test images (CARDMBRSTART), printed on the serial console for the bench, never sent to a model",
+    "lib/core/include/nimbus/sys/card_format.h": "E2-F1: Format card's lines for the device's screen and the web "
+    "route's refusals (text for the person at the device) and the machine tags /api/state serves the page; the "
+    "tags and the log line reach a model only inside durable log lines, which the device log tool hands out as data",
     "lib/core/include/nimbus/orch/day_start.h": "RB-REC5: the day start setting's error sentence for the web page and "
     "/api/config, never sent to a model (the stamp's own words are in lib/core/src/orch_day_start.cpp, catalogued)",
     "lib/core/src/ota_channel.cpp": "RB-OTA2: the owner's /ota answers and the /api/ota/channel JSON lines, sent to the "
@@ -225,6 +230,7 @@ LOG_CALLS = frozenset(
         "logLine",
         "alog",
         "alogf",
+        "alogLevelf",  # src/sys/agent_log.h: alogf with the durable log's level (Info, Warn), a log call too
         "beat",
         "printf",
         "fprintf",

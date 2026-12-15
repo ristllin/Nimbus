@@ -32,6 +32,7 @@ import check_engine_filter
 import check_fold_health
 import check_image_size
 import check_lwip_core_lock
+import check_task_ends
 import check_no_domain_words  # tools/, on the path above
 import check_no_harness_lines
 import check_no_prompt_patch
@@ -44,6 +45,7 @@ import check_sram_staging
 import check_static_dram
 import check_storm_evidence
 import check_test_console_guard
+import check_tls_block
 import check_tls_sni
 import check_tg_poll_stack
 import check_tool_result_imperatives
@@ -70,6 +72,10 @@ HARDWARE (bench, --allow-hardware; paste the real output):
   # The fixture re-provisions Wi-Fi and clears the adversarial cal/flip, but the board is left
   # factory-fresh (re-onboard after):
   pytest tests/hil -m destructive --allow-hardware
+  # It does not erase the SD card: the Format card legs carry their own marker, card_erase, which no line here
+  # selects. Run them only on a bench board whose card may be erased (one leg leaves the card unopenable until the
+  # recovery sketch runs), with the board's MAC named:
+  #   NIMBUS_HIL_FORMAT_CARD=<board MAC> pytest tests/hil -m card_erase --allow-hardware
 """
 
 # program-2026-10-18 (v4.5.14) legs: each lands as a skeleton with lane N's
@@ -141,6 +147,11 @@ CLOUD (in the cumulo repo; paste the real output):
 """
 
 
+# The images this run's image gates require built (the engine filter's maps; lane E2-M1, carried by lane R522: the
+# thread-local block is read on exactly these, each built from HEAD; every other env is read where it is built:
+# checks.yml, release.yml, tools/build_all.sh).
+REQUIRED_IMAGES = ("esp32s3", "esp32s3-cyd")
+
 def run_host_checks() -> bool:
     print("=" * 72)
     print("RELEASE GATE - host checks")
@@ -152,7 +163,7 @@ def run_host_checks() -> bool:
         ("image-size vs app partition (lane TESTFIT)", check_image_size.main),
         (
             "engine filter: no engine-2 object in a device image (RB-I0a)",
-            lambda argv: check_engine_filter.main(["--require-maps", "esp32s3", "esp32s3-cyd"]),
+            lambda argv: check_engine_filter.main(["--require-maps", *REQUIRED_IMAGES]),
         ),
         ("sram-staging (CUM-24)", check_sram_staging.main),
         ("ota-nvs (CUM-237)", check_ota_preserves_nvs.main),
@@ -160,8 +171,14 @@ def run_host_checks() -> bool:
         ("test-console guard (p18-N)", check_test_console_guard.main),
         ("model-id lint (p18-N)", model_id_lint.main),
         ("static-dram ceiling (p18-DEF)", check_static_dram.main),
+        ("no new thread-local in device code (E2-M1)", lambda argv: check_tls_block.main(["--sources"])),
+        (
+            "thread-local block at its 16 B baseline in the required images, built from HEAD (E2-M1)",
+            lambda argv: check_tls_block.main(["--envs", ",".join(REQUIRED_IMAGES)]),
+        ),
         ("tg_poll stack budget (lane STACK)", lambda argv: check_tg_poll_stack.main(["--quiet"])),
         ("nothing logs under a spinlock", check_critical_sections.main),
+        ("no worker task deletes itself (E2-M1)", check_task_ends.main),
         ("lwip core lock (CRASH2 A03)", check_lwip_core_lock.main),
         ("tls names the host (SNI)", check_tls_sni.main),
         ("release notes line (D5)", check_release_notes.main),

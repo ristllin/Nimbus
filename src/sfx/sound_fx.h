@@ -95,4 +95,24 @@ const char* theme();
 // (beep / loopback / TTS) gate on this so a device set to silent never blares.
 bool        isSilent();
 
+// Lane E2-F1: the card format's handshake with this task, the card's other user. Every card use of this task (a
+// clip played from the card, a rescan's reads, each step of the clip sync that touches the card: never a network
+// wait) is one CardUse; a use starts only while the card is not stopped. The format calls stopCardUse() (no new use
+// from here to the restart that follows every format past this point), then waits for cardWorkIdle(): the format's
+// end unmounts the card, and a call of this task still inside the card then panicked the device (the bench, 14 Dec
+// 18:23Z). The store's barrier is not the signal: it stays down for a format that writes nothing.
+void        stopCardUse();
+bool        cardUseStopped();
+bool        cardWorkIdle();
+bool        cardUseBegin();   // false: the card is stopped; do not touch it
+void        cardUseEnd();
+struct CardUse {
+  CardUse() : ok(cardUseBegin()) {}
+  ~CardUse() { if (ok) cardUseEnd(); }
+  CardUse(const CardUse&) = delete;
+  CardUse& operator=(const CardUse&) = delete;
+  explicit operator bool() const { return ok; }
+  const bool ok;
+};
+
 }  // namespace sfx

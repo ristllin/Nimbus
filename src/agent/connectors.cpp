@@ -30,6 +30,7 @@
 #include "nimbus/orch/oauth_step_runner.h"   // network steps run off the watched loop
 #include "../sys/heap_watch.h"               // spawnGate, Scope - the step worker
 #include "nimbus/store/persist.h"            // kStorageFullMessage - a refresh token that did not store
+#include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 #include <esp_system.h>   // esp_random - retry jitter source
 #include <cstring>        // strcmp - non-allocating state compare in the OAuth callback
 #include <memory>
@@ -1718,7 +1719,7 @@ void stepTask(void*) {
     runStep();
   }
   s_runner.done();
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 bool spawnStepWorker() {

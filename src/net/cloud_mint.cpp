@@ -14,6 +14,7 @@
 #include "../sys/heap_watch.h"            // the worker spawn gate + activity tag
 #include "../sys/net_util.h"              // tlsSetup / tlsClose
 #include "../sys/tls_arbiter.h"           // one work-TLS slot (serialized against turns)
+#include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 
 namespace agent {
 namespace cloud_mint {
@@ -198,7 +199,7 @@ static void mintTask(void*) {
     runOne();        // clears g_pending on every exit path
   }
   g_pending = false; // belt-and-braces
-  vTaskDelete(nullptr);
+  nimbus::sysreap::endThisTask();   // E2-M1: the loop deletes it, never IDLE0 (crash c1efeadf)
 }
 
 bool request(nimbus::cloud::MintTrigger trigger, long capacity) {

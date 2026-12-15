@@ -85,6 +85,7 @@
 #include "agent/files_subsystem.h"       // CARDTIME replace - the file store's whole-file replace; CUTARM
 #include "nimbus/orch/psram_alloc.h"     // ALLOCREFUSE - the working allocator hooks
 #include "sys/link_time.h"               // LINKX phase marks, LOGMS serial stamps (lane RB-M2)
+#include "sys/card_format_seam.h"         // E2-F1 (lane R522): FAULT sd mbr, CARDMBRSTART: the Format card's seam
 #include <ArduinoJson.h>
 
 // Lane RB-M2's timing state (declared in sys/link_time.h): test builds only, and every name
@@ -1375,6 +1376,17 @@ void dispatch(String line) {
     //   FAULT embed_fail <on|off>  an embedding-only outage (lane P wires it).
     //   FAULT scratch_fail <on|off>  the scratchpad file write fails.
     String rest = line.substring(6); rest.trim();
+    // E2-F1: FAULT sd mbr once|always|off: the write of sector 0 (the partition table, which the format writes last)
+    // fails without reaching the card; FAULT clear ends it too (src/sys/card_format_seam.h).
+    if (rest.startsWith("sd mbr")) {
+      String a = rest.substring(6); a.trim();
+      using M = nimbus::carddiag::Sector0Fail;
+      const M m = a == "once" ? M::Once : a == "always" ? M::Always : M::Off;
+      nimbus::carddiag::setSector0Fail(m);
+      Serial.printf("FAULT sd=mbr %s\n", m == M::Once ? "once" : m == M::Always ? "always" : "off");
+      Serial.flush();
+      return;
+    }
     if (rest.startsWith("sram_ballast")) {
       String a = rest.substring(12); a.trim();
       faultSramBallast((size_t)a.toInt());
@@ -1400,6 +1412,7 @@ void dispatch(String line) {
       // "FAULT embed_fail off" does, so the queue drains at once.
       const bool embedWas = nimbus::fault::active(nimbus::fault::EMBED_FAIL);
       nimbus::fault::clearAll();
+      nimbus::carddiag::setSector0Fail(nimbus::carddiag::Sector0Fail::Off);   // E2-F1: and the sector-0 seam
       if (embedWas && s_h.embedFail) s_h.embedFail(false);
       faultSramBallast(0);   // release any ballast too
       s_ttsMuted = false;    // and the AUDIOINJECT speech mute
@@ -1516,6 +1529,20 @@ void dispatch(String line) {
     esp_task_wdt_add(nullptr);
     Serial.printf("SPKSAY bytes=%u fmt=%s played=%d (did you HEAR it?)\n",
                   (unsigned)n, fmt, (int)played);
+    return;
+  }
+  if (nimbus::carddiag::handleMbrStart(line)) return;   // E2-F1 (lane R522): CARDMBRSTART <lba>
+  if (line == "ASK?") {
+    // E2-F1: the Ask screen's text as the device would draw it (one line; line breaks as " | ").
+    String t = s_h.askText ? s_h.askText() : String("(n/a)");
+    t.replace("\n", " | ");
+    Serial.printf("ASK %s\n", t.c_str());
+    return;
+  }
+  if (line == "MAC?") {
+    // E2-F1: the chip's MAC (the USB serial number of the native USB port, and the Wi-Fi station's address), so a
+    // destructive leg can bind the HTTP target to this board before it erases anything.
+    Serial.printf("MAC %s\n", WiFi.macAddress().c_str());
     return;
   }
   if (line == "WEBTOK?") {

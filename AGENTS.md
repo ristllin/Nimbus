@@ -197,6 +197,13 @@ Providers parallelize **remotely** - the device still polls them one at a time -
 deep fan-out scales **sequentially over waves**, never concurrently. "Run providers
 closer together" means reduce idle poll latency, nothing more.
 
+Device code declares no new `thread_local` (or `__thread`): the thread-local block comes off every task's stack,
+rounded up to 16 B, the framework's 1 KB tasks included, and one 4-byte count crash-looped Notifier mode on the ipc0
+canary (15 Dec 2026, engine-2 branch). The baseline is four (t_grant and t_turnRole, 1-byte enums; t_cardReads and
+t_pin, 4 B: 10 B padded to 16 B). `tools/release_gate/check_tls_block.py --sources` fails any other declaration, or a
+second definition of one of the four, in src/, lib/ or include/ (CI's gate-logic job, run_gate), and the same tool
+fails a built image whose block is over 16 B (release.yml's per-variant loop, tools/build_all.sh, run_gate).
+
 ### ⛔ Nothing logs, touches a file or blocks inside a spinlock
 
 A `portMUX` critical section, `net::ConfigLockGuard` included, masks interrupts, and newlib's
@@ -207,6 +214,19 @@ against the matching v4.6.1 build (program 2026-10-18, `evidence/crash-2419bf4a/
 Copy under the lock, log after it. `tools/release_gate/check_critical_sections.py` fails on one
 written inside a section, `hlog::log` and `hlog::logf` included. It does not follow calls, so
 check what a helper does.
+
+### ⛔ A worker task never deletes itself
+
+A task that calls `vTaskDelete(NULL)` is cleaned up later by the idle task, on IDLE0's 1 KB stack: its
+thread-local deletion callbacks run there (pthread's key destructors, lwIP's per-thread semaphore for a task that
+used a socket). With an interrupt landing at that depth IDLE0 overflowed and the device restarted (crash c1efeadf,
+14 Dec 2026; reproduced by setting a provider key). A worker ends with `nimbus::sysreap::endThisTask()`
+(`src/sys/task_reaper.cpp`): it parks, and the main loop deletes it on its own stack.
+`tools/release_gate/check_task_ends.py` (in `run_gate.py`) fails any `vTaskDelete` outside the reaper and any pthread
+or `std::thread` task. As a best-effort text check it also fails a task function it cannot read, one with a `return`
+of its own, or one that neither ends parked nor loops for ever; it cannot see a return behind a macro or a callee, nor
+tasks a library starts (the IDF main task, the audio loopback test task). A task function that does return aborts at
+once by the kernel's own check (the port's `vPortTaskWrapper`).
 
 ### Byte-locked wire codecs
 

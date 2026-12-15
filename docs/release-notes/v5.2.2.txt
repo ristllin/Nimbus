@@ -1,0 +1,1 @@
+Format card no longer leaves an unreadable card; fixes a rare restart after background checks
