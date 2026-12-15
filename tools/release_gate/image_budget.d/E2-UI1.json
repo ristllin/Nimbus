@@ -1,9 +1,9 @@
 {
   "lane": "E2-UI1",
-  "allowance_bytes": 6144,
+  "allowance_bytes": 7168,
   "envs": {
-    "esp32s3-cyd-e2": 6144,
-    "esp32s3-cyd": 6144
+    "esp32s3-cyd-e2": 7168,
+    "esp32s3-cyd": 7168
   },
-  "why": "ruling 270 (15 Dec 2026, raising ruling 268's 5,120 B), the coordinator's grant for lane E2-UI1: the Skills page search, skill cards and editor safeguards, no refresh overwriting an unsaved control or showing a value the device does not have, the moderation section's words, all in the shared web page (page 392,049 -> 397,943 B, +5,894) plus the moderation route's checked writes and the spend-ceiling docs pack line; measured base 51eb80a2c vs tip fc4bb0bdd in the lane worktree, firmware.bin: esp32s3-cyd-e2 6,242,336 -> 6,247,824 B (+5,488), esp32s3-cyd 6,332,720 -> 6,338,704 B (+5,984)"
+  "why": "ruling 270 (15 Dec 2026, raised to 7,168 B an env by the coordinator for the third read and the standing-failure fixes; ruling 268 granted 5,120 B), the coordinator's grant for lane E2-UI1: the Skills page search, skill cards and the skill editor's one-target model, the page dialog that settles an open dialog first, save cut-offs that never say failed, no refresh overwriting an unsaved control or showing a value the device does not have (nor a missing field as undefined, null or NaN), the moderation section's words, all in the shared web page, plus the moderation route's checked writes and the spend-ceiling docs pack line; measured base 51eb80a2c vs tip 9381fbd09 in the lane worktree, firmware.bin: esp32s3-cyd-e2 6,242,336 -> 6,248,528 B (+6,192), esp32s3-cyd 6,332,720 -> 6,339,408 B (+6,688)"
 }
