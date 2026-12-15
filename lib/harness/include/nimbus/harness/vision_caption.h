@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "nimbus/harness/http.h"
+#include "nimbus/orch/provider_park.h"   // ParkVerdict: parkedWords
 #include "nimbus/orch/psram_alloc.h"
 #include "nimbus/orch/token_usage.h"
 
@@ -193,6 +194,8 @@ std::string lookFailedWords(bool queued, const std::string& reason);
 
 // The label words of a typed failure ("too large", "openai out of credit (HTTP 429)").
 std::string failWords(ReadFail f, const std::string& provider, int status);
+// Why a photo is not read while `provider` is closed by the park (the one cause decision's words, lane E2-COPYA).
+std::string parkedWords(const std::string& provider, const nimbus::orch::ParkVerdict& v);
 // A failure the device reads again by itself once a provider is open (a refusal, a
 // closed provider, no answer): the photo is queued, so its label says it is kept and
 // the head never asks for it to be sent again.

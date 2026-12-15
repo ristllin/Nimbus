@@ -34,9 +34,9 @@ namespace orch {
 // follows the cause: "when it lifts" (a monthly or overall spending limit), "when you
 // resume it" (paused by the owner), "once credit is added", "once its key is replaced",
 // "when its budget resets" (over its monthly budget). `label` is the display name;
-// `pauseCauses` the pause switch's bits (PauseCause); `park` its refusal park on the chat
-// seam; `overBudget` the device's monthly budget check.
-std::string headPauseNote(const std::string& label, uint8_t pauseCauses, ParkKind park, bool overBudget);
+// `p` (headPauseIn): the pause switch's bits, the refusal park on the chat seam with its real
+// status and cause from the shared park record, and the device's monthly budget check. (The
+// overload without the park's status and cause is gone: the copy pass's third read.)
 
 // What holds a provider off, as the device reads it (the pause switch, its refusal park on
 // one seam, its monthly budget).

@@ -602,7 +602,7 @@ static void test_every_closed_head_keeps_the_head_and_backs_no_switch_claim() {
     TEST_ASSERT_TRUE(nimbus::orch::deviceSummaryEffect(sum, k, landed));
     TEST_ASSERT_FALSE(landed);
   }
-  TEST_ASSERT_TRUE(nimbus::orch::headPauseNote("Anthropic", 0, ParkKind::None, false).empty());
+  TEST_ASSERT_TRUE(nimbus::orch::headPauseNote("Anthropic", nimbus::orch::HeadPause{}).empty());
 }
 
 // ---- orch_model validation --------------------------------------------------

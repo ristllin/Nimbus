@@ -93,7 +93,10 @@ bool SafetyEntry::operator==(const SafetyEntry& o) const {
 
 std::string clampExcerpt(const std::string& in) {
   if (in.size() <= kSafetyExcerptMax) return in;
-  return in.substr(0, kSafetyExcerptMax);
+  // Never inside a multi-byte character: the cut steps back past continuation bytes (lane E2-COPYA, third read).
+  size_t n = kSafetyExcerptMax;
+  while (n > 0 && (static_cast<unsigned char>(in[n]) & 0xC0) == 0x80) --n;
+  return in.substr(0, n);
 }
 
 std::string excerptWindowAround(const std::string& text, const std::string& pattern,

@@ -132,6 +132,11 @@ def test_every_refusal_line_the_device_sends_renders_as_its_own_text():
     assert all(c["line"].startswith("Couldn't get an answer from ") for c in cases), "a case is not the refusal line"
     with_reason = [c for c in cases if ' The service said: "' in c["line"]]
     assert len(with_reason) >= 1000, "most cases must carry the service's words, or nothing is tested"
+    # The third read: the words cannot close their own marking, nor pass for the device's support reference.
+    for c in with_reason:
+        said = c["line"].split(' The service said: "', 1)[1]
+        assert said.count('"') == 1 and said.endswith('" (ref A08-400)'), c
+        assert "(ref " not in said[: -len(" (ref A08-400)")], c
     rendered = _render([c["line"] for c in cases])
     bad = []
     for c, tree in zip(cases, rendered):

@@ -78,6 +78,12 @@ static void test_excerpt_clamped_on_record() {
   const SafetyEntry& e = log.record(mk("a", 1, SafetyVerdict::Blocked, "r", "", big));
   TEST_ASSERT_EQUAL_UINT(kSafetyExcerptMax, e.excerpt.size());
   TEST_ASSERT_EQUAL_UINT(kSafetyExcerptMax, clampExcerpt(big).size());
+  // E2-COPYA (third read): never inside a multi-byte character: a two-byte one across the cut is left out whole.
+  std::string wide(kSafetyExcerptMax - 1, 'x');
+  wide += "\xC3\xA9tail";
+  const std::string cut = clampExcerpt(wide);
+  TEST_ASSERT_EQUAL_UINT(kSafetyExcerptMax - 1, cut.size());
+  TEST_ASSERT_EQUAL_STRING(std::string(kSafetyExcerptMax - 1, 'x').c_str(), cut.c_str());
 }
 
 // dismiss/approve mutate status; unknown id is a no-op false.

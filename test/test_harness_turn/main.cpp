@@ -2341,8 +2341,8 @@ static void test_the_per_turn_line_names_a_403_head_with_its_recheck() {
     const std::string ran = startedOn(r, fabric != 0);
     TEST_ASSERT_TRUE_MESSAGE(ran != "anthropic", tag);
     const std::string want = "[THIS TURN RUNS ON] " + ran + " / model-" + ran +
-                             ". Anthropic, the chosen head, is refusing this access key or the AI model picked for "
-                             "it and returns automatically when it is checked again." +
+                             ". Anthropic, the chosen head, refused a request (HTTP 403) and returns automatically "
+                             "when it is checked again." +
                              kSayWhy;
     const std::string in = firstInput(r, fabric != 0);
     TEST_ASSERT_TRUE_MESSAGE(startsWith(in, want), (std::string(tag) + ": " + in.substr(0, 300)).c_str());

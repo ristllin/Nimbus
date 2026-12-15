@@ -529,7 +529,13 @@ class Exchange {
   // line (E2-FIX11: text from an outside server is not kept where a model reads it).
   void lines(ExchangeErr err) {
     if (!out_.reason.empty()) hlog::logf("plain: %s refused (HTTP %d): %s", slug_.c_str(), httpStatus_, out_.reason.c_str());
-    out_.errorLine = exchangeLine(err, slug_, httpStatus_, refusalWords(err), out_.reason);
+    out_.words = refusalWords(err);
+    // The third read: a refusal the provider typed as about the content (its error code, ErrClass::Refusal) gets the
+    // content line and no service words, whatever class it reached; the stored form as before the pass.
+    const bool content = verdict_.cls == orch::caps::ErrClass::Refusal;
+    out_.contentRefused = content;
+    out_.errorLine = content ? exchangeLine(ExchangeErr::Blocked, slug_, 0)
+                             : exchangeLine(err, slug_, httpStatus_, out_.words, out_.reason);
     out_.errorLineStored = exchangeLineStored(err, slug_, httpStatus_);
     if (out_.modelUnusable) unusableModelLine();   // lane E2-R4b: the provider does not know the model (PC-0259)
   }
@@ -829,25 +835,36 @@ std::string failoverLineStored(const std::string& fromSlug, ExchangeErr err, int
 
 // The person's line for a failed exchange (plain/deliver.h person_lines; the owner's copy pass, E2-COPYA): what
 // happened, the one next step, the support reference. Never stored: the stored line is exchangeLineStored.
+namespace {
+// A refusal's person line: the owner's (the decision's clause and step, the service's words where the cause is not
+// known) or a member's (neither).
+std::string refusedLine(const std::string& who, orch::RefusalWords words, int httpStatus, const std::string& said,
+                        bool member) {
+  return member ? person_lines::memberRefused(who, words, httpStatus)
+                : person_lines::refused(who, words, httpStatus, said);
+}
+}  // namespace
+
 std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatus, orch::RefusalWords words,
-                         const std::string& said) {
+                         const std::string& said, LineFor f) {
   namespace l = person_lines;
   const std::string who = servicePhraseOf(slug);
   switch (err) {
     case ExchangeErr::None: return "";
-    case ExchangeErr::Transport: return l::unreachable(who);
-    case ExchangeErr::Timeout: return l::timedOut(who);   // ruling 132 item 1
-    case ExchangeErr::Server: return l::serverError(who, httpStatus);
+    case ExchangeErr::Transport: return l::unreachable(who, f.landed);
+    case ExchangeErr::Timeout: return l::timedOut(who, f.landed);   // ruling 132 item 1
+    case ExchangeErr::Server: return l::serverError(who, httpStatus, f.landed);
     case ExchangeErr::RateLimited:
-      return words == orch::RefusalWords::RouterClamp ? l::refused(who, words, httpStatus) : l::busy(who, httpStatus);
+      return words == orch::RefusalWords::RouterClamp ? refusedLine(who, words, httpStatus, said, f.member)
+                                                      : l::busy(who, httpStatus, f.landed);
     case ExchangeErr::ContextRefused: return l::tooLarge();
-    case ExchangeErr::KeyRefused: return l::refused(who, words, httpStatus, said);
+    case ExchangeErr::KeyRefused: return refusedLine(who, words, httpStatus, said, f.member);
     case ExchangeErr::Cut: return l::cut();
-    case ExchangeErr::Malformed: return l::unreadable();
+    case ExchangeErr::Malformed: return l::unreadable(f.landed);
     case ExchangeErr::Blocked: return l::blocked();
     case ExchangeErr::Other: break;
   }
-  return l::other(who, httpStatus, said);
+  return f.member ? l::memberOther(who, httpStatus, f.landed) : l::other(who, httpStatus, said, f.landed);
 }
 
 std::string failoverLine(const std::string& fromSlug, int httpStatus, orch::RefusalWords words,

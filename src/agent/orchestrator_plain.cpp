@@ -845,6 +845,12 @@ bool ownerChat(const String& chatId, nimbus::orch::Role role) {
   return role == nimbus::orch::Role::Admin || localChat(chatId);
 }
 
+// Second read C3: whose chat the resident binding holds. A group (a Telegram chat id below zero) the owner allowed is
+// one he can send /clear in himself (the third read), so it is "another of your chats".
+bool heldIsTheOwners(const plain::ChatBindingConfig& c) {
+  return ownerChat(String(c.chatId.c_str()), c.role) || (!c.chatId.empty() && c.chatId[0] == '-');
+}
+
 plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& head, nimbus::orch::Role role, bool& keep) {
   keep = false;
   if (!s_chat) return nullptr;
@@ -858,7 +864,7 @@ plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& hea
   // E2-Z24 (review item 15): with no tier at all (no card, no flash) the conversation lives only in this binding:
   // kept for its chat (a new head or settings told once to wait for a restart), another chat refused truly.
   const bool owner = ownerChat(chatId, role);
-  const bool hisChat = ownerChat(String(c.chatId.c_str()), c.role);   // second read C3: whose chat is held here
+  const bool hisChat = heldIsTheOwners(c);
   if (noTier()) return noTierResident(chatId, same, keep, owner, hisChat);
   // E2-Z15: reload() writes the items held in RAM first and answers false while any is left (ruling 81).
   if (!s_chat->reload()) {

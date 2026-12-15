@@ -275,6 +275,9 @@ struct TurnInput {
   // Review R11: the chat is not the owner's: a switch line carries no provider reason and no money words, only
   // the model that answered ("This answer came from <model>.").
   bool neutralSwitch = false;
+  // The third read of the copy pass: the chat is not the owner's: a refusal's line carries no service words and no
+  // owner-only step (exchangeLine's member forms); the stored form is unchanged.
+  bool memberLines = false;
 };
 
 struct TurnOutcome {

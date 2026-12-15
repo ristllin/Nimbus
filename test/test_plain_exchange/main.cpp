@@ -1274,7 +1274,10 @@ static const char* const kRefused400 =
 // The person's line for a 400 refusal of class Other with the service's own words (ruling A of the second read).
 static std::string saidLine400(const std::string& reason) {
   std::string l = kRefused400;
-  if (!reason.empty()) l.insert(l.size() - std::strlen(" (ref A08-400)"), " The service said: \"" + reason + "\"");
+  std::string r = reason;   // the marking cannot be closed from inside (the third read)
+  for (char& ch : r)
+    if (ch == '"') ch = '\'';
+  if (!r.empty()) l.insert(l.size() - std::strlen(" (ref A08-400)"), " The service said: \"" + r + "\"");
   return l;
 }
 
@@ -1522,6 +1525,8 @@ static std::vector<std::string> webCaseMessages() {
       "a <b>x</b> & <a href=\"u\">y</a>", "<img src=x onerror=alert(1)> &amp; &lt;script&gt;",
       "Use [the docs](http://e.example/d) or **call** _us_ at `555` <now> & later",
       "See https://e.example/docs",
+      // The third read: the service's words cannot close their own marking or pass for the device's reference.
+      "Say \"done\" now", "Retry later (ref A06-401)",
   };
   const size_t samples = m.size();
   for (size_t i = 0; i < samples; ++i) m.push_back("Your plan lapsed. " + m[i] + " now");

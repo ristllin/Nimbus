@@ -77,6 +77,16 @@ namespace {
 nimbus::orch::ParkKind parkKindOf(nimbus::orch::StepErr e) {
   return e == nimbus::orch::StepErr::Billing ? nimbus::orch::ParkKind::Billing : nimbus::orch::ParkKind::Auth;
 }
+// The refusal's HTTP status from the shared park record (the copy pass's third read: a verdict whose re-check is due
+// reads 0, which would turn a 403 into the key words).
+int parkStatusOf(const std::string& host) {
+  namespace orch = nimbus::orch;
+  orch::ParkEntry e[orch::ProviderPark::kMaxProviders];
+  const size_t n = orch::providerPark().snapshot(e, orch::ProviderPark::kMaxProviders, 0);
+  for (size_t i = 0; i < n; ++i)
+    if (host == e[i].provider) return e[i].httpStatus;
+  return 0;
+}
 // CUM-544: a TIMEOUT is model latency, not a dead link. Only the shared explicit
 // token every head writes ("timeout: ..."): a provider error that merely mentions
 // "timeout" (a router 504 text) is not one.
@@ -549,8 +559,7 @@ std::string TurnEngine::foldHeldNotices() {
   for (const HeldNotice& n : heldNotices_) {
     if (n.latchHost.empty()) continue;   // a switch notice: its cause is in the final notice
     // The one cause decision (refusalWordsFor, lane E2-COPYA): each provider's one next step, by its park.
-    providers::HostPark park;
-    const int status = d_.hosts.isParked(n.latchHost, &park) ? park.httpStatus : 0;
+    const int status = parkStatusOf(n.latchHost);
     const orch::RefusalWords w = orch::refusalWordsFor(
         parkKindOf(n.kind), orch::providerPark().causeOf(n.latchHost.c_str()), status, false);
     const std::string line = providerLabel(n.latchHost) + ": " + orch::refusalFix(w) + ".";
@@ -602,8 +611,7 @@ void TurnEngine::deliverParkedRefusal(const std::string& chatId, const std::stri
   // The one cause decision (billing_refusal.h refusalWordsFor, the owner's copy pass E2-COPYA): "out of credit" only
   // at HTTP 402 or the router's typed reason, as engine 2 says it.
   const orch::ParkCause cause = orch::providerPark().causeOf(host.c_str());
-  providers::HostPark park;
-  const int status = d_.hosts.isParked(host, &park) ? park.httpStatus : 0;
+  const int status = parkStatusOf(host);
   const std::string label = providerLabel(host);
   const orch::RefusalWords words = orch::refusalWordsFor(parkKindOf(kind), cause, status, false);
   const bool key = words == orch::RefusalWords::Key;

@@ -202,6 +202,8 @@ std::string closedWords(const std::string& provider, const orch::ParkVerdict& v)
 
 }  // namespace
 
+std::string parkedWords(const std::string& provider, const orch::ParkVerdict& v) { return closedWords(provider, v); }
+
 const char* readFailSlug(ReadFail f) {
   switch (f) {
     case ReadFail::None:          return "none";

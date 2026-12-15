@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
-# class device_notes bytes=53136 ceiling=54203 entries=1417 sha8=621f41b1
+# class device_notes bytes=53006 ceiling=54203 entries=1416 sha8=aa9a1b91
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
 # class tool_results bytes=36642 ceiling=41962 entries=1081 sha8=b99fffa4
 # class side_prompts bytes=7326 ceiling=9795 entries=112 sha8=1ca053fe
@@ -620,10 +620,9 @@ device_notes	lib/core/src/orch_provider_park.cpp	12b7fd9a	20	" account is on hol
 device_notes	lib/core/src/orch_provider_park.cpp	b6ffe059	30	" is out of credit. Add credit."
 device_notes	lib/core/src/orch_provider_park.cpp	d2912d00	32	" refuses this account. Check it."
 device_notes	lib/core/src/orch_provider_park.cpp	8f3edc0a	36	" refuses a key or model. Check both."
-device_notes	lib/core/src/orch_provider_park.cpp	4c880aa4	23	"Voice can't sign in to "
-device_notes	lib/core/src/orch_provider_park.cpp	9a852a8e	16	". Check its key."
+device_notes	lib/core/src/orch_provider_park.cpp	6d168858	27	" refused the key. Check it."
 device_notes	lib/core/src/orch_provider_park.cpp	1428ac79	14	"Not answered: "
-device_notes	lib/core/src/orch_provider_park.cpp	7868319c	127	" is still refusing this access key or the AI model picked for it. Check both on the device's web page under Assistant > Models."
+device_notes	lib/core/src/orch_provider_park.cpp	c1b8cc4e	9	" is still"
 device_notes	lib/core/src/orch_provider_park.cpp	00dd9ba8	33	"Not answered: the access key for "
 device_notes	lib/core/src/orch_provider_park.cpp	f6a37989	73	" still needs replacing on the device's web page under Assistant > Models."
 device_notes	lib/core/src/orch_provider_park.cpp	169b454e	6	"park: "

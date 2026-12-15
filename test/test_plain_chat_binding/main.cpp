@@ -54,6 +54,9 @@
 #include "nimbus/harness/plain/chat_photos.h"
 #include "nimbus/harness/plain/head_gate.h"
 #include "nimbus/orch/degraded.h"   // the screen strip and card (the second read B8)
+#include "nimbus/orch/budget_command.h"   // usageText: the /budget pause reason (the third read)
+#include "nimbus/orch/head_switch.h"      // headPauseNote (the third read)
+#include "nimbus/harness/vision_caption.h"  // parkedWords: the photo seam (the third read)
 #include "nimbus/harness/plain/waiting.h"
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/texts.h"
@@ -3305,34 +3308,67 @@ struct B8Marks {
   const char* card;    // the screen card's phrase and the helper-start line
   const char* strip;   // the screen strip
   const char* shortA;  // the short answer
+  const char* pause;   // the head-pause note (the owner's words)
+  const char* budget;  // the /budget pause reason
 };
 static B8Marks b8Marks(nimbus::orch::RefusalWords w) {
   using W = nimbus::orch::RefusalWords;
   const char* neutral = "is still refusing requests for this account";
   switch (w) {
-    case W::Credit: return {"is out of credit", "is out of credit. Add credit.", "is out of credit", "is out of credit", neutral};
+    case W::Credit:
+      return {"is out of credit", "is out of credit. Add credit.", "is out of credit", "is out of credit", neutral,
+              " is out of credit", "(out of credit)"};
     case W::Limit:
       return {"is refusing this access key, usually for the account's credit or a limit set on it",
               "refuses this account. Check it.", "is refusing this account, usually for its credit or a limit set on it",
-              "refuses the account", neutral};
+              "refuses the account", neutral, " is refusing this account", "(its account is refusing requests)"};
     case W::KeyOrModel:
       return {"is refusing this access key or the AI model picked for it", "refuses a key or model. Check both.",
               "is refusing this access key or the AI model picked for it", "refuses a key or model",
-              "is still refusing this access key or the AI model picked for it"};
+              "is still refusing this access key or the AI model picked for it", " is refusing this access key or the AI",
+              "(its key or model is refused)"};
     case W::RouterCredit:
       return {"Cumulo credit has run out", "credit ran out. Add credit.", "is out of credit", "is out of credit",
-              neutral};
+              neutral, "X", "(out of credit)"};
     case W::RouterPlan:
-      return {"needs credits or a plan", "needs credit or a plan.", "needs credits or a plan", "needs a plan", neutral};
+      return {"needs credits or a plan", "needs credit or a plan.", "needs credits or a plan", "needs a plan", neutral,
+              "X", "(it needs credits or a plan)"};
     case W::RouterLimit:
       return {"monthly limit set in your Cumulo account", "limit is reached.", "reached this device's monthly budget",
-              "budget used up", neutral};
+              "budget used up", neutral, "X", "(its device limit was reached)"};
     case W::RouterHold:
       return {"Cumulo account is on hold", "account is on hold.", "says this account is on hold",
-              "account on hold", neutral};
+              "account on hold", neutral, "X", "(the account is on hold)"};
     default: break;
   }
-  return {"access key for", "Check its key.", "refused the key", "key refused", "still needs replacing"};
+  return {"access key for", "refused the key. Check it.", "refused the key", "key refused", "still needs replacing", " rejected its key",
+          "(its key was refused)"};
+}
+
+// A turn on `slug` whose head answers (status, body) and fails over: the binding's own line (the stand-in's words).
+static std::string b8Turn(const char* slug, const std::pair<const char*, const char*>& head, int status,
+                          const char* body, uint32_t& now) {
+  Device dev;
+  dev.provider = slug;
+  dev.parkHead = true;
+  const bool ant = std::string(slug) == "anthropic";
+  dev.fallbacks = {{ant ? "openai" : "anthropic", ant ? "gpt-5.6-luna" : "claude-haiku-5-5"}};
+  TEST_ASSERT_TRUE_MESSAGE(dev.boot(head.first).ok(), slug);
+  answerByHost(dev, {{head.second, sp::httpError(status, body)},
+                     {ant ? "api.openai.com" : "api.anthropic.com", sp::say("From the fall-back.")}});
+  (void)dev.say("hello");
+  now = dev.ms;
+  return dev.out.statusText;
+}
+// The places that read the park, each against the decision's words.
+static void b8Check(const char* name, nimbus::orch::RefusalWords w, const std::vector<std::pair<std::string, const char*>>& at) {
+  using W = nimbus::orch::RefusalWords;
+  for (const auto& ck : at) {
+    const std::string msg = std::string(name) + ": " + ck.first;
+    TEST_ASSERT_TRUE_MESSAGE(has(ck.first, ck.second), msg.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(w == W::Credit || w == W::RouterCredit || !has(ck.first, "out of credit"), msg.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(ck.first, "HTTP "), msg.c_str());
+  }
 }
 
 static void test_second_read_b8_every_place_says_the_one_cause() {
@@ -3341,44 +3377,65 @@ static void test_second_read_b8_every_place_says_the_one_cause() {
   struct Case {
     const char* name;
     const char* slug;
-    orch::ParkKind kind;
     int status;
-    const char* body;   // the router's answer (its typed reason), "" for a provider of the person's own key
+    const char* body;   // the provider's (or the router's) real answer
     W want;
+    bool turn;          // through the binding's own classifier (a turn that fails over); else the park's
   } cases[] = {
-      {"Anthropic usage limit 400", "anthropic", orch::ParkKind::Billing, 400, "", W::Limit},
-      {"OpenAI hard limit 400", "openai", orch::ParkKind::Billing, 400, "", W::Limit},
-      {"a billing park at 429", "openai", orch::ParkKind::Billing, 429, "", W::Limit},
-      {"a billing park at 402", "mistral", orch::ParkKind::Billing, 402, "", W::Credit},
-      {"an own-key 403", "anthropic", orch::ParkKind::Auth, 403, "", W::KeyOrModel},
-      {"a model-only park after a restart", "anthropic", orch::ParkKind::Auth, 403, "", W::KeyOrModel},
-      {"an own key 401", "openai", orch::ParkKind::Auth, 401, "", W::Key},
-      {"router insufficient_credits", "cumulo", orch::ParkKind::None, 402, R"({"reason":"insufficient_credits"})", W::RouterCredit},
-      {"router credits_or_subscription_required", "cumulo", orch::ParkKind::None, 402,
-       R"({"reason":"credits_or_subscription_required"})", W::RouterPlan},
-      {"router budget_exceeded", "cumulo", orch::ParkKind::None, 402, R"({"reason":"budget_exceeded"})", W::RouterLimit},
-      {"router account_suspended (an auth park at 403)", "cumulo", orch::ParkKind::None, 403,
-       R"({"reason":"account_suspended"})", W::RouterHold},
+      {"Anthropic usage limit 400", "anthropic", 400,
+       R"({"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."}})",
+       W::Limit, true},
+      {"OpenAI billing_hard_limit_reached", "openai", 400,
+       R"({"error":{"message":"Billing hard limit has been reached","type":"invalid_request_error","code":"billing_hard_limit_reached"}})",
+       W::Limit, true},
+      {"Z.ai 1113", "zai", 429,
+       R"({"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}})", W::Limit, true},
+      {"a billing refusal at 402", "mistral", 402, R"({"detail":"Payment Required"})", W::Credit, true},
+      {"an own-key 403", "anthropic", 403,
+       R"({"type":"error","error":{"type":"permission_error","message":"Your API key does not have permission to use the specified resource."}})",
+       W::KeyOrModel, true},
+      {"an own key 401", "openai", 401, R"({"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}})",
+       W::Key, true},
+      {"a model-only park after a restart (the record: auth at 403)", "anthropic", 403, "", W::KeyOrModel, false},
+      {"router invalid_router_key", "cumulo", 401, R"({"reason":"invalid_router_key"})", W::Key, false},
+      {"router insufficient_credits", "cumulo", 402, R"({"reason":"insufficient_credits"})", W::RouterCredit, false},
+      {"router credits_or_subscription_required", "cumulo", 402, R"({"reason":"credits_or_subscription_required"})",
+       W::RouterPlan, false},
+      {"router budget_exceeded", "cumulo", 402, R"({"reason":"budget_exceeded"})", W::RouterLimit, false},
+      {"router account_suspended (an auth park at 403)", "cumulo", 403, R"({"reason":"account_suspended"})", W::RouterHold,
+       false},
   };
-  const uint32_t now = 5000;
+  const std::map<std::string, std::pair<const char*, const char*>> heads = {
+      {"anthropic", {"claude-haiku-5-5", "api.anthropic.com"}}, {"openai", {"gpt-5.6-luna", "api.openai.com"}},
+      {"zai", {"glm-5.3", "api.z.ai"}}, {"mistral", {"mistral-large-4-0", "api.mistral.ai"}}};
   for (const Case& c : cases) {
     orch::providerPark().clear();
     plain::shortTold().clear();
     plain::heldReasons().clear();   // the model-only mark is RAM: a restart forgets it
-    if (*c.body)
+    uint32_t now = 5000;
+    std::string standIn;
+    if (c.turn) {   // the binding's own decision: the turn fails over and its line is the stand-in's
+      standIn = b8Turn(c.slug, heads.at(c.slug), c.status, c.body, now);
+    } else if (*c.body) {
       (void)orch::providerPark().noteAnswer(c.slug, orch::PaidSeam::Chat, 0, c.status, c.body, now);
-    else
-      orch::providerPark().park(c.slug, orch::PaidSeam::Chat, 0, c.kind, c.status, now);
-    const orch::ParkVerdict v = orch::providerPark().peek(c.slug, orch::PaidSeam::Chat, 0, now + 1);
-    TEST_ASSERT_FALSE_MESSAGE(v.open, c.name);
-    if (*c.body) TEST_ASSERT_TRUE_MESSAGE(c.status != 403 || v.kind == orch::ParkKind::Auth, c.name);   // the real kind
+    } else {
+      orch::providerPark().park(c.slug, orch::PaidSeam::Chat, 0, orch::ParkKind::Auth, c.status, now);
+    }
+    orch::ParkEntry e;
+    TEST_ASSERT_TRUE_MESSAGE(plain::parkEntryOf(c.slug, now, e), c.name);
+    orch::ParkVerdict v;
+    v.open = false;
+    v.kind = e.kind;
+    v.httpStatus = e.httpStatus;
+    v.cause = orch::providerPark().causeOf(c.slug);
+    if (*c.body && !c.turn) TEST_ASSERT_TRUE_MESSAGE(c.status != 403 || v.kind == orch::ParkKind::Auth, c.name);
     const W w = orch::refusalWordsFor(v.kind, v.cause, v.httpStatus, false);
     TEST_ASSERT_EQUAL_INT_MESSAGE((int)c.want, (int)w, c.name);
     const B8Marks m = b8Marks(w);
     const std::string chat = plain::exchangeLine(plain::ExchangeErr::KeyRefused, c.slug, c.status,
                                                  plain::refusalWordsOf(c.slug, v.kind == orch::ParkKind::Billing, false,
                                                                        c.status, c.body));
-    const std::string standIn = plain::failoverLine(c.slug, c.status, w);
+    if (!c.turn) standIn = plain::failoverLine(c.slug, c.status, w);
     const std::string notice = plain::parkedNotice(c.slug, plain::providerLabelOf(c.slug), false);
     (void)orch::providerPark().noticeDue(c.slug);   // the notice was told: the next line is the short answer
     const std::string shortA = plain::parkedLine(c.slug, v, true, plain::HeldChat{"1001", true, now + 2});
@@ -3396,18 +3453,22 @@ static void test_second_read_b8_every_place_says_the_one_cause() {
     for (const orch::DegradedCondition& d : orch::computeDegraded(facts))
       if (d.id == orch::DegradedId::ProviderParked) strip = d.line;
     const std::string helper = orch::parkWords(c.slug, v);
-    const std::pair<const std::string*, const char*> checks[] = {
-        {&chat, m.chat}, {&standIn, m.chat}, {&notice, m.chat}, {&shortA, m.shortA}, {&voice, m.voice},
-        {&card.phrase, m.card}, {&strip, m.strip}, {&helper, m.card},
-    };
-    for (const auto& ck : checks) {
-      const std::string msg = std::string(c.name) + ": " + *ck.first;
-      TEST_ASSERT_TRUE_MESSAGE(has(*ck.first, ck.second), msg.c_str());
-      const bool empty = w == W::Credit || w == W::RouterCredit;
-      TEST_ASSERT_TRUE_MESSAGE(empty || !has(*ck.first, "out of credit"), msg.c_str());
-      TEST_ASSERT_FALSE_MESSAGE(has(*ck.first, "HTTP "), msg.c_str());
-    }
+    const std::string seamNotice = orch::refusalNotice(c.slug, v.kind, v.cause, v.httpStatus, "");   // photo, memory
+    const std::string photo = agent::vision::parkedWords(c.slug, v);
+    const std::string pause =
+        orch::headPauseNote("X", orch::headPauseIn(orch::providerPark(), c.slug, orch::PaidSeam::Chat, now, false));
+    b8Check(c.name, w,
+            {{chat, m.chat}, {standIn, m.chat}, {notice, m.chat}, {shortA, m.shortA}, {voice, m.voice},
+             {card.phrase, m.card}, {strip, m.strip}, {helper, m.card}, {seamNotice, m.card}, {photo, m.card},
+             {pause, m.pause}});
     TEST_ASSERT_TRUE_MESSAGE(voice.size() <= 48, voice.c_str());
+    // /budget names the same cause (orch_budget_text.cpp parkedReason)
+    orch::LimitsView lv;
+    lv.loaded = true;
+    lv.resetsOn = "1 January";
+    lv.pauses = {{c.slug, 0, (uint8_t)v.kind}};
+    const std::string budget = orch::usageText(lv);
+    TEST_ASSERT_TRUE_MESSAGE(has(budget, m.budget), (std::string(c.name) + ": " + budget).c_str());
   }
   orch::providerPark().clear();
   plain::heldReasons().clear();
@@ -5626,10 +5687,82 @@ static void test_e2z72_the_files_search_and_the_import_tick_between_reads() {
                            "the import ticks after each page, the lock released first");
 }
 
-// The second read's B8 and C7 in one run (main stays within the length gate).
+// The third read (lane E2-COPYA). 1: after an effect landed no failure line tells the person to resend, by the class:
+// a 500 and a dropped connection too. 2: a cut reply flagged by the truth probe stores the note's stored form.
+// 3: a refusal the provider typed as about the content (Z.ai 1301) gets the content line. 4: a member's chat gets the
+// member form of a refusal: no service words, no owner-only step; the stored form unchanged.
+static void writeFileTool(Device& dev) {
+  const auto* d = plain::toolDecl("write_file");
+  dev.reg.add(d->name, d->description, [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    return nimbus::orch::ToolResult::ok("stored notes/a.md (1 B, sha8 0)");
+  }, plain::declSchema(*d, false));
+}
+static void test_third_read_no_resend_after_an_effect_by_class() {
+  const char* landed = "Some of it was done before it stopped: ask \"what changed?\" before you send it again.";
+  for (int transport = 0; transport < 2; ++transport) {
+    Device dev;
+    writeFileTool(dev);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.model.push(sp::calls({{"write_file", R"({"path":"notes/a.md","content":"x"})", ""}}));
+    for (int i = 0; i < 8; ++i) dev.model.push(transport ? sp::transportCut() : sp::httpError(500));
+    (void)dev.say("save x to notes/a.md");
+    const std::string& l = dev.out.statusText;
+    TEST_ASSERT_TRUE_MESSAGE(has(l, landed), l.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(l, "Try again in a minute") || has(l, "send your message again") ||
+                                  has(l, "Send your message again"),
+                              l.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(l, transport ? "(ref A01)" : "(ref A03-500)"), l.c_str());
+  }
+}
+static void test_third_read_a_flagged_cut_stores_the_note_form() {
+  Device dev;
+  int probes = 0;
+  dev.moreDeps = [&probes](plain::ChatBindingDeps& deps) { yesProbe(deps, probes); };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::cut("Saved it to your notes, and"));
+  (void)dev.say("save x to notes/a.md");
+  TEST_ASSERT_TRUE(probes >= 1);
+  const std::string kept = dev.out.statusStored.empty() ? dev.out.statusText : dev.out.statusStored;
+  TEST_ASSERT_TRUE_MESSAGE(has(kept, "Note: nothing was saved this turn."), kept.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(kept, "Heads-up"), kept.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusText, plain::nothingSavedLine()), dev.out.statusText.c_str());
+}
+static void test_third_read_a_content_refusal_by_code_gets_the_content_line() {
+  Device dev;
+  dev.provider = "zai";
+  TEST_ASSERT_TRUE(dev.boot("glm-5.3").ok());
+  dev.model.push(sp::httpError(
+      400, R"({"error":{"code":"1301","message":"System detected potentially unsafe or sensitive content in input or generation."}})"));
+  (void)dev.say("hello");
+  TEST_ASSERT_EQUAL_STRING("A safety check stopped that answer. Try asking another way.", dev.out.statusText.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.out.statusStored, "unsafe"), dev.out.statusStored.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.out.statusText, "The service said"), dev.out.statusText.c_str());
+}
+static void test_third_read_a_members_refusal_line() {
+  const std::string limit =
+      R"({"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."}})";
+  Device dev;
+  dev.role = nimbus::orch::Role::User;
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", "2002").ok());
+  for (int i = 0; i < 4; ++i) dev.model.push(sp::httpError(400, limit));
+  (void)dev.say("hello");
+  const std::string& l = dev.out.statusText;
+  TEST_ASSERT_TRUE_MESSAGE(has(l, "isn't accepting this device's requests right now. Please let the person who set up this "
+                                  "device know."),
+                           l.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(l, "The service said") || has(l, "regain") || has(l, "Check the account"), l.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.out.statusStored, "regain"), dev.out.statusStored.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusStored, "No reply: Anthropic"), dev.out.statusStored.c_str());
+}
+
+// The second read's B8 and C7 and the third read's cases in one run (main stays within the length gate).
 static void test_second_read_b8_and_c7() {
   test_second_read_b8_every_place_says_the_one_cause();
   test_second_read_c7_the_note_ends_stopped_or_done();
+  test_third_read_no_resend_after_an_effect_by_class();
+  test_third_read_a_flagged_cut_stores_the_note_form();
+  test_third_read_a_content_refusal_by_code_gets_the_content_line();
+  test_third_read_a_members_refusal_line();
 }
 
 int main(int, char**) {

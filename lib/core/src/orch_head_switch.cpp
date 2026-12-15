@@ -47,18 +47,17 @@ const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int
                                  "when the owner resumes it"};
   static const PauseWords kCredit{" is out of credit", "once credit is added", " is out of credit",
                                   "once credit is added"};
+  // The owner's words by the one cause decision (E2-COPYA); the model's words stay at their base text (engine 1's
+  // model reads them and no catalog scans this file: the copy pass's third read).
   static const PauseWords kAccount{" is refusing this account, usually for its credit or a limit set on it",
-                                   "once it accepts requests again",
-                                   " is refusing this account, usually for its credit or a limit set on it",
-                                   "once it accepts requests again"};
+                                   "once it accepts requests again", " is out of credit", "once credit is added"};
   static const PauseWords kKey{" rejected its key", "once its key is replaced", " rejected its key",
                                "once its key is replaced"};
   static const PauseWords kBudget{" is over its monthly budget", "when its budget resets",
                                   " is over its monthly budget", "when its budget resets"};
   // A 403 refuses a key or one model; the park lifts on its re-check or a new key.
   static const PauseWords kRefused{" is refusing this access key or the AI model picked for it",
-                                   "when it is checked again",
-                                   " is refusing this access key or the AI model picked for it",
+                                   "when it is checked again", " refused a request (HTTP 403)",
                                    "when it is checked again"};
   if (causes & kPauseProviderLimit) return &kLimit;
   if (causes & kPauseSpendCeiling) return &kCeiling;
@@ -69,19 +68,13 @@ const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int
   switch (refusalWordsFor(park, ParkCause::Unspecified, parkStatus, false)) {
     case RefusalWords::Credit: return &kCredit;
     case RefusalWords::Limit: return &kAccount;
-    case RefusalWords::KeyOrModel: return &kRefused;
+    case RefusalWords::KeyOrModel:
+    case RefusalWords::Model: return &kRefused;
     default: return &kKey;
   }
   return overBudget ? &kBudget : nullptr;
 }
 }  // namespace
-
-std::string headPauseNote(const std::string& label, uint8_t pauseCauses, ParkKind park, bool overBudget) {
-  const PauseWords* w = pauseWords(pauseCauses, park, overBudget);
-  if (!w) return std::string();
-  return label + w->ownerWhy + "; replies already fail over automatically and return to " + label + " " +
-         w->ownerUntil + ".";
-}
 
 std::string headPauseNote(const std::string& label, const HeadPause& p) {
   const PauseWords* w = pauseWords(p.causes, p.park, p.overBudget, p.parkStatus, p.cause);

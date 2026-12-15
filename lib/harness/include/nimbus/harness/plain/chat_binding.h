@@ -750,6 +750,7 @@ class ChatBinding {
     in.stored = msg.stored;
     in.ctx.photosBlind = msg.photosBlind;
     in.neutralSwitch = !ownerChat();   // R11: a member's or group's switch line names only the model that answered
+    in.memberLines = !ownerChat();     // the copy pass's third read: a refusal's member form
     // Lane E2-STORE: a chat whose stored conversation could not be loaded tries again before
     // the turn, so the turn sees the whole conversation as soon as the card answers.
     if (movedTo_.empty()) reload();   // E2-FIX3: held for the new conversation, the caller stores it first

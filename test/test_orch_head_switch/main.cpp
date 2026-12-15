@@ -21,6 +21,15 @@ static OwnerMessage msg(const char* text, uint32_t number) {
 }
 void tearDown() {}
 
+// A pause as headPauseIn reads it (no park status: the park's own status is the 403 test's).
+static HeadPause pauseOf(uint8_t causes, ParkKind park, bool over) {
+  HeadPause p;
+  p.causes = causes;
+  p.park = park;
+  p.overBudget = over;
+  return p;
+}
+
 // Every cause in the owner's words, the pause switch first (it is what the owner set),
 // each with the ending that fits it (what makes the provider come back).
 static void test_pause_notes() {
@@ -38,15 +47,15 @@ static void test_pause_notes() {
   };
   for (const Case& c : cases) {
     const std::string want = std::string(c.label) + c.why + tail + c.label + c.until;
-    TEST_ASSERT_EQUAL_STRING(want.c_str(), headPauseNote(c.label, c.pause, c.park, c.over).c_str());
+    TEST_ASSERT_EQUAL_STRING(want.c_str(), headPauseNote(c.label, pauseOf(c.pause, c.park, c.over)).c_str());
   }
-  TEST_ASSERT_EQUAL_STRING("", headPauseNote("Anthropic", 0, ParkKind::None, false).c_str());
+  TEST_ASSERT_EQUAL_STRING("", headPauseNote("Anthropic", HeadPause{}).c_str());
 }
 
 // The explanation the reply carries: the TASK's sentence, then the way out. No em dash,
 // printable ASCII (it also reaches the device screen's log).
 static void test_refusal_text() {
-  const std::string t = headSwitchRefusal(headPauseNote("Anthropic", kPauseProviderLimit, ParkKind::None, false), "Mistral");
+  const std::string t = headSwitchRefusal(headPauseNote("Anthropic", pauseOf(kPauseProviderLimit, ParkKind::None, false)), "Mistral");
   TEST_ASSERT_EQUAL_STRING(
       "Anthropic is paused by your monthly limit; replies already fail over automatically and return to "
       "Anthropic when it lifts. To make Mistral your main provider anyway, say \"switch to Mistral\" again, "
@@ -129,10 +138,10 @@ static void test_pause_facts_for_the_model() {
       headPauseFact("Anthropic", hp).c_str());
   hp = HeadPause();
   hp.park = ParkKind::Billing;
-  TEST_ASSERT_EQUAL_STRING("OpenAI, the chosen head, is refusing this account, usually for its credit or a limit set on it and returns automatically once it accepts requests "
-                           "again.",
+  // The model's words stay at their base text (the copy pass's third read): only the owner's note changes.
+  TEST_ASSERT_EQUAL_STRING("OpenAI, the chosen head, is out of credit and returns automatically once credit is added.",
                            headPauseFact("OpenAI", hp).c_str());
-  hp.parkStatus = 402;   // the account is known empty: "out of credit"
+  hp.parkStatus = 402;
   TEST_ASSERT_EQUAL_STRING("OpenAI, the chosen head, is out of credit and returns automatically once credit is added.",
                            headPauseFact("OpenAI", hp).c_str());
 }
@@ -157,7 +166,7 @@ static void test_park_pause_is_seam_scoped_and_403_lifts_on_recheck() {
       "checked again.",
       note.c_str());
   TEST_ASSERT_TRUE(note.find("key is replaced") == std::string::npos);
-  TEST_ASSERT_EQUAL_STRING("OpenAI is refusing this access key or the AI model picked for it and returns automatically when it is checked again.",
+  TEST_ASSERT_EQUAL_STRING("OpenAI refused a request (HTTP 403) and returns automatically when it is checked again.",
                            providerPauseFact("OpenAI", chat).c_str());
   // A 401 holds every seam and keeps the key wording.
   park.clear();
@@ -203,8 +212,7 @@ static void test_head_pause_is_read_from_the_park_without_its_recheck() {
   TEST_ASSERT_EQUAL(kPauseProviderLimit, z.causes);
   TEST_ASSERT_TRUE(z.park == ParkKind::None);
   TEST_ASSERT_FALSE(z.overBudget);   // the caller's check
-  TEST_ASSERT_EQUAL_STRING("Anthropic, the chosen head, is refusing this account, usually for its credit or a limit set on it and returns automatically once it accepts "
-                           "requests again.",
+  TEST_ASSERT_EQUAL_STRING("Anthropic, the chosen head, is out of credit and returns automatically once credit is added.",
                            headPauseFact("Anthropic", chat("anthropic", t0)).c_str());
   TEST_ASSERT_EQUAL_STRING("OpenAI, the chosen head, rejected its key and returns automatically once its key is replaced.",
                            headPauseFact("OpenAI", chat("openai", t0)).c_str());
@@ -212,7 +220,7 @@ static void test_head_pause_is_read_from_the_park_without_its_recheck() {
   const HeadPause refused = chat("cumulo", t0);
   TEST_ASSERT_EQUAL(403, refused.parkStatus);
   TEST_ASSERT_EQUAL_STRING(
-      "Cumulo Nimbus, the chosen head, is refusing this access key or the AI model picked for it and returns automatically when it is checked "
+      "Cumulo Nimbus, the chosen head, refused a request (HTTP 403) and returns automatically when it is checked "
       "again.",
       headPauseFact("Cumulo Nimbus", refused).c_str());
   // Past the re-check time a Chat read without dueIsOpen still says parked, a read with it says open,

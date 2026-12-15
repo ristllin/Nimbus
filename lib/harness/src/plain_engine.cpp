@@ -213,6 +213,7 @@ struct Turn {
   bool parkBilling = false;            // and billing by the classifier (E2-CFIX1)
   bool parkModel = false;              // and the account check was refused too (E2-PARK1)
   bool neutralSwitch = false;          // a member's chat: the switch line names only the model (R11)
+  bool memberLines = false;            // a member's chat: a refusal's member form (the copy pass's third read)
   std::string parkText;
   std::vector<TurnOutcome::FallbackRefusal> fallbackRefusals;   // E2-REP1
   std::string cause;
@@ -571,6 +572,7 @@ class TurnRun {
     t_.ctx.startedMs = t_.startMs = d_.platform->nowMs();
     t_.tz = in.tzMinutes;
     t_.neutralSwitch = in.neutralSwitch;
+    t_.memberLines = in.memberLines;
     // A resumed run's turn is open from its first item (its owner message, calls and results of the
     // run a cut stopped): a drop to make room never takes them (lane RB-X1).
     const uint64_t own = t_.ctx.trigger == Trigger::Resume ? firstQOfTurn(t_.ctx.turn) : 0;
@@ -1327,8 +1329,8 @@ class TurnRun {
   void refreshLines(ExchangeResult& ex) {
     const std::string slug = providerSlugOf(t_.ctx, t_.setup.head);
     if (ex.reason.empty()) ex.reason = refusalReason(ex.parkHost ? ex.parkBody : ex.providerBody);
-    ex.errorLine = exchangeLine(ex.err, slug, ex.httpStatus,
-                                refusalWordsOf(slug, ex.billing, ex.refusesModel, ex.httpStatus, ex.parkBody), ex.reason);
+    ex.words = refusalWordsOf(slug, ex.billing, ex.refusesModel, ex.httpStatus, ex.parkBody);
+    ex.errorLine = exchangeLine(ex.err, slug, ex.httpStatus, ex.words, ex.reason);
     ex.errorLineStored = exchangeLineStored(ex.err, slug, ex.httpStatus);   // no provider words stored (E2-FIX11)
   }
   // The one small request (plain::recheckAsk) on the answering head; its usage is the turn's.
@@ -1700,8 +1702,7 @@ class TurnRun {
     }
     t_.cause = std::string("provider:") + exchangeErrSlug(err);   // a held reply goes out: settle()
     if (t_.ex.errorLine.empty()) failLine(err);
-    else if (effectsLanded()) setStatus(StatusLine::ProviderError, afterEffects(t_.ex.errorLine), &t_.ex.errorLineStored);
-    else setStatus(StatusLine::ProviderError, t_.ex.errorLine, &t_.ex.errorLineStored);
+    else setStatus(StatusLine::ProviderError, personLine(err), &t_.ex.errorLineStored);
     if (err != t_.ex.err) t_.ex.err = err;
     return st;
   }
@@ -1735,13 +1736,23 @@ class TurnRun {
     return false;
   }
   // The person's line for a failed exchange with no line of its own, and its stored form as before the pass (no
-  // provider words): a refusal typed as about the content (t_.emptyRefusal) gets the content line (review C4); after
-  // an effect landed, no plain "send again" (review C5).
+  // provider words). After an effect landed no class's line says to resend; a member's chat gets the member forms
+  // (the copy pass's third read: by the class, the effects and the chat, never by the line's text).
   void failLine(ExchangeErr err) {
     const std::string slug = providerSlugOf(t_.ctx, t_.setup.head);
     const std::string stored = exchangeLineStored(err, slug, 0);
-    const std::string line = exchangeLine(err, slug, 0);
-    setStatus(StatusLine::ProviderError, effectsLanded() ? afterEffects(line) : line, &stored);
+    setStatus(StatusLine::ProviderError,
+              exchangeLine(err, slug, 0, orch::RefusalWords::Key, std::string(), LineFor{effectsLanded(), t_.memberLines}),
+              &stored);
+  }
+  // The exchange's own line, or the same class's landed or member form; a content refusal and an unknown model keep
+  // theirs.
+  std::string personLine(ExchangeErr err) const {
+    const ExchangeResult& ex = t_.ex;
+    const bool landed = effectsLanded();
+    if ((!landed && !t_.memberLines) || ex.contentRefused || ex.modelUnusable) return ex.errorLine;
+    return exchangeLine(err, providerSlugOf(t_.ctx, t_.setup.head), ex.httpStatus, ex.words, ex.reason,
+                        LineFor{landed, t_.memberLines});
   }
   // An effect landed this turn before the memory line ended it: said after the memory line in the same message,
   // in the truth check's words with no tool name (the owner's copy pass, E2-COPYA); the log names the tools.
@@ -2079,9 +2090,11 @@ class TurnRun {
   }
   // The note's sent and kept forms (E2-Z51, claim 11: a held note's kept form, so a provider's own reason in a
   // fail-over line rides only in the sent line).
-  void noteForms(NoteJoin j, const std::string& text, std::string& note, std::string& noteStored) const {
-    if (j == NoteJoin::Now) {
-      note = noteStored = text;
+  void noteForms(NoteJoin j, const std::string& text, const std::string* stored, std::string& note,
+                 std::string& noteStored) const {
+    if (j == NoteJoin::Now) {   // the third read: the note's own stored form ("Note: ..."), never its person wording
+      note = text;
+      noteStored = stored && !stored->empty() ? *stored : text;
     } else if (j == NoteJoin::Again) {
       note = t_.truthNote;
       noteStored = t_.truthNoteStored;
@@ -2098,7 +2111,7 @@ class TurnRun {
     const std::string reasonStored =
         now ? (t_.statusStored.empty() ? sent : t_.statusStored) : (stored && *stored != text ? *stored : text);
     std::string note, noteStored;
-    noteForms(j, text, note, noteStored);
+    noteForms(j, text, stored, note, noteStored);
     std::string joined = sent + "\n" + note, joinedStored = reasonStored + "\n" + noteStored;
     t_.statusText.swap(joined);
     t_.statusStored = joinedStored == t_.statusText ? std::string() : joinedStored;

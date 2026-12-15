@@ -267,8 +267,22 @@ __attribute__((noinline)) inline const char* refusalRef(nimbus::orch::RefusalWor
 // The service's own words after the plain line, where the device does not know the cause (the owner's ruling of 15
 // Dec 2026 on the copy pass's second read): ` The service said: "..."`, `said` already one safe line of at most
 // 160 B (refusalReason). "" when there are none.
+// The words cannot close their own marking: a double quote becomes a single one, and anything shaped like this
+// device's support reference ("(ref ") reads "(reference " (the third read).
 inline std::string serviceSaid(const std::string& said) {
-  return said.empty() ? std::string() : " The service said: \"" + said + "\"";
+  if (said.empty()) return std::string();
+  std::string w;
+  for (size_t i = 0; i < said.size(); ++i) {
+    if (said[i] == '"') {
+      w += '\'';
+    } else if (said.compare(i, 5, "(ref ") == 0) {
+      w += "(reference ";
+      i += 4;
+    } else {
+      w += said[i];
+    }
+  }
+  return " The service said: \"" + w + "\"";
 }
 // The causes the device does not know: the service's words may help (never a 402, a routed cause or a dead key).
 inline bool causeUnknown(nimbus::orch::RefusalWords w) {
@@ -278,18 +292,29 @@ inline bool causeUnknown(nimbus::orch::RefusalWords w) {
 
 // One exchange's person line per error class (plain_exchange.cpp exchangeLine chooses; the words are here, as no
 // plain engine file holds prose). `who` is servicePhraseOf the provider.
+// After an effect of the turn landed, no failure line tells the person to resend (the third read: by the error class
+// and the effects check, never by the line's text): the landed step replaces each class's own step.
+inline constexpr char kLandedStep[] =
+    " Some of it was done before it stopped: ask \"what changed?\" before you send it again.";
 namespace person_lines {
-inline std::string unreachable(const std::string& who) {
-  return fillLine("Couldn't reach @. Check the device's Wi-Fi, then send your message again.", who, "A01");
+// What happened, then its step or (`landed`) the landed step, then the reference.
+__attribute__((noinline)) inline std::string stepped(const char* what, const char* step, const std::string& who,
+                                                     bool landed, const char* ref, int status = 0) {
+  return fillLine(what, who) + (landed ? kLandedStep : step) + supportRef(ref, status);
 }
-inline std::string timedOut(const std::string& who) {
-  return fillLine("No answer came from @ in time. Send your message again.", who, "A02");
+inline std::string unreachable(const std::string& who, bool landed = false) {
+  return landed ? stepped("Couldn't reach @. Check the device's Wi-Fi.", "", who, true, "A01")
+                : stepped("Couldn't reach @.", " Check the device's Wi-Fi, then send your message again.", who, false,
+                          "A01");
 }
-inline std::string serverError(const std::string& who, int status) {
-  return fillLine("There's a problem at @ right now. Try again in a minute.", who, "A03", status);
+inline std::string timedOut(const std::string& who, bool landed = false) {
+  return stepped("No answer came from @ in time.", " Send your message again.", who, landed, "A02");
 }
-inline std::string busy(const std::string& who, int status) {
-  return fillLine("Couldn't answer: @ is busy right now. Try again in a minute.", who, "A04", status);
+inline std::string serverError(const std::string& who, int status, bool landed = false) {
+  return stepped("There's a problem at @ right now.", " Try again in a minute.", who, landed, "A03", status);
+}
+inline std::string busy(const std::string& who, int status, bool landed = false) {
+  return stepped("Couldn't answer: @ is busy right now.", " Try again in a minute.", who, landed, "A04", status);
 }
 // The request was refused for its size after the device made room: the stored history or one message (the device
 // does not tell which here), so the shorter message first and /clear only as the last way.
@@ -312,13 +337,26 @@ inline std::string refused(const std::string& who, nimbus::orch::RefusalWords w,
   return clauseLine(person_words::kCouldntAnswer, who, w, status, said, "");
 }
 inline std::string cut() { return "That answer was cut short. Reply \"continue\" for the rest."; }
-inline std::string unreadable() { return "Something went wrong with the answer. Send your message again. (ref A07)"; }
+inline std::string unreadable(bool landed = false) {
+  return stepped("Something went wrong with the answer.", " Send your message again.", std::string(), landed, "A07");
+}
 inline std::string blocked() { return "A safety check stopped that answer. Try asking another way."; }
 // A refusal with no known cause: the device's settings may be the cause, so the step is one that can help.
-inline std::string other(const std::string& who, int status, const std::string& said = std::string()) {
-  return fillLine("Couldn't get an answer from @. Send your message again. If it keeps happening, check the AI model#.",
-                  who) +
+inline std::string other(const std::string& who, int status, const std::string& said = std::string(),
+                         bool landed = false) {
+  return fillLine("Couldn't get an answer from @.", who) +
+         (landed ? kLandedStep : fillLine(" Send your message again. If it keeps happening, check the AI model#.", who)) +
          serviceSaid(said) + supportRef("A08", status);
+}
+// A chat that is not the owner's (a member, a group): a refusal's line with no service words and no owner-only step
+// (the third read; the stored form is unchanged).
+inline std::string memberRefused(const std::string& who, nimbus::orch::RefusalWords w, int status) {
+  return fillLine("Couldn't answer: @ isn't accepting this device's requests right now. Please let the person who set "
+                  "up this device know.",
+                  who, refusalRef(w), status);
+}
+inline std::string memberOther(const std::string& who, int status, bool landed = false) {
+  return stepped("Couldn't get an answer from @.", " Send your message again.", who, landed, "A08", status);
 }
 inline std::string modelGone(const std::string& who) {
   return fillLine("Couldn't answer: the AI model picked on this device is no longer offered by @. Pick another#.", who,
@@ -330,17 +368,6 @@ inline std::string standIn(const std::string& who, nimbus::orch::RefusalWords w,
   return clauseLine("", who, w, status, said, person_words::kBackupMeanwhile);
 }
 }  // namespace person_lines
-
-// A failed turn after an effect of it landed (the owner's copy pass, review C5): the person's line asks what changed
-// before a resend, as the memory line does. It rewrites only this header's own step words, never a provider's text.
-inline constexpr char kSendAgainStep[] = " Send your message again.";
-inline constexpr char kLandedStep[] =
-    " Some of it was done before it stopped: ask \"what changed?\" before you send it again.";
-inline std::string afterEffects(std::string line) {
-  const size_t at = line.find(kSendAgainStep);
-  if (at != std::string::npos) line.replace(at, sizeof(kSendAgainStep) - 1, kLandedStep);
-  return line;
-}
 
 // The device's memory ended the turn; after an effect landed, the heads-up carries the step (landedNoteLine).
 inline std::string noMemoryLine() {

@@ -148,7 +148,8 @@ std::string parkShortWords(const char* provider, const ParkVerdict& v) {
     case RefusalWords::KeyOrModel: return p + " refuses a key or model. Check both.";
     default: break;
   }
-  return "Voice can't sign in to " + p + ". Check its key.";
+  // At most 48 B with the longest name ("Cumulo Nimbus"): the third read's table found the old words at 52.
+  return p + " refused the key. Check it.";
 }
 
 // A 403 park with no cause (a refused key or a refused model: the one cause decision's KeyOrModel).
