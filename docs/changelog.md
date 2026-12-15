@@ -6,68 +6,114 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
-## Unreleased (draft) - A new assistant engine (the owner fills the version: v5.9.0 or v6.0.0)
+## v6.0.0 - A new assistant engine
 
-A draft for the release that ships the new assistant engine (engine 2). The version, the date and the
-figures of the comprehensive test run are still to come: every figure below was measured on the hosted
-daemon before that run, with the conditions it was measured under. The update line the device shows
-after the update is docs/release-notes/vX.Y.Z.txt (its draft line: "New assistant engine: keeps tool results, fewer tokens a turn; /update back returns to v5.2").
+The assistant runs on a new engine (engine 2). v6.0.0 replaces the released engine: the web flasher
+installs it, and devices that update by themselves take it when their model is qualified for it (see
+"Who gets it by itself" below). The update line the device shows is docs/release-notes/v6.0.0.txt: "New
+assistant engine: keeps tool results in the conversation and uses fewer tokens a turn".
 
 - **A new engine behind the assistant.** The conversation is kept as one transcript: what you said, what
   the assistant answered and every tool result it got stay in the conversation, so an earlier file read,
   search or calculation is still there three turns later instead of being dropped and redone. A long
   conversation is summarized in place, oldest part first, and nothing is cut silently.
-- **Something said weeks ago is found when you ask.** A search of earlier chats that has found nothing yet
-  keeps reading by itself, for up to about 15 seconds, instead of stopping after 2.5 seconds and leaving it
-  to the assistant to ask for more. When it stops short it says truly how far back it read. In an update
-  rehearsal on a month of chat, a fact said 18 days before the update went unanswered without this.
-- **Better answers, measured against v5.2.0.** On the hosted daemon, head claude-sonnet-5-5, 13 scripted
-  scenarios, the same judge, judged directly against stored v5.2.0 runs:
-  - 24 Nov, three repetitions (39 pairs): judged quality 0.933 against 0.881, 15 wins, 18 ties and 6
-    losses, 289 of 291 fact checks against 291 of 291.
-  - 24 Nov, the feature-complete build (012fef9d8), one repetition: 0.946 against 0.870, 97 of 97 checks
-    on both sides, 7 wins, 5 ties and 1 loss (a confusing aside, no lost fact).
-  - Largest leads, the scenarios about remembered tool work: file lifecycle 1.000 against 0.863, tool
-    result recall 0.996 against 0.783, long tool result 0.912 against 0.721 (three-repetition means).
-- **Fewer tokens a turn.** Same run (012fef9d8, one repetition): about 7,500 input tokens a turn against
-  about 24,800 on v5.2.0, 87 output tokens against 238, 1.26 requests a turn against 1.42, 0.0034 USD a
-  turn against 0.0094, median latency 1.6 s against 2.9 s.
-- **Photos stay in view.** A photo goes to the model as an image and stays in the conversation: in the
-  photo follow-up scenario every later question about the receipt was answered without asking for the
-  photo again (8 of 8 checks, not judged against v5.2.0).
-- **What carries over.** At its first start the new engine imports v5.2.0's conversation and its
-  long-term memories; files, rules, routines and skills are the same ones on both engines. Nothing of
-  v5.2.0's own stores is rewritten.
-- **The way back.** `/update back`, then `/update back yes`, installs the latest v5.2.x release from the
-  stable channel; with no network, a cable flash of the engine-1 image (`esp32s3-e1`, `esp32s3-cyd-e1`)
-  does the same. v5.2.x reads its own stores, which the new engine never overwrote. Every engine-1
-  release stays below the new engine's version, so a device on the new engine is never offered an
-  engine-1 release as an update; going back is always your choice.
-- **Known limit when going back to v5.2.x (`/update back`).** Files, your rules and the conversation stay
-  on the device and v5.2.x uses them. Notes the new engine saved (its pinned rules and facts and the
-  unpinned shelf, in `/data/notes`) are kept on the device too, but v5.2.x does not read them: what you or
-  the assistant saved as a note while on the new engine is not in v5.2.x's memory. The `/update back`
-  answer says so before you confirm.
-- **Not proven yet (the comprehensive test run).** Measured on the hosted daemon only so far, and on
-  Claude heads only. Still to run on the Nimbus Classic: the hardware battery with sound and voice on,
-  voice notes and speech, connectors against a real tool server, music, image generation and sending,
-  member and group chats, routines with no card, the first-start import on a real store and the way back,
-  two chats taking turns. Still to run against services: the hosted instance end to end, the Cumulo
-  router paths, a candidate release on a fork. The engine-2 release gate lists each leg
-  (tools/release_gate/e2_gate.json in the source).
-- **Format Card tells the truth when it fails.** A format that fails partway may already have changed the card, so
-  the device now tries it up to three times, restarts after every format that starts, and says what happened on the
-  screen and on the Danger zone page, including when the card no longer opens (then it needs a computer). Before,
-  it said nothing had changed and kept running over a card that might not open again. A card that does not open, or
-  that stopped answering, is refused before anything is written, and the format stops the card's other users first.
-- **Held in this release (owner decisions).** Z.ai direct heads and custom endpoint heads stay marked not
-  releasable until a recorded run; a Mistral head does not get Mistral's hosted built-ins (web search,
-  code interpreter, image generation, document libraries); no head is qualified on the new engine yet;
-  the hosted Virtual Nimbus keeps the earlier engine until its default is moved.
-- **Find a skill by typing.** On the Skills page, pressing into the Skill field lists your skills;
-  typing narrows the list by name, title or description, and choosing one opens it in the editor (by
-  mouse, touch, or arrow keys and Enter). Pressing a skill's card at the bottom of the page opens it too.
-  Save and Delete act only on the skill named beside them; New makes a new skill, empty or as a copy.
+- **What carries over.** At its first start the new engine imports the earlier engine's conversation
+  (your messages and its answers), its conversation summary and your standing rules; files, routines and
+  skills are the same ones on both engines. The earlier engine's scratchpad and open questions are saved
+  as files in the project export-pre-v2. Nothing of the earlier engine's own stores is rewritten.
+- **Who gets it by itself.** A device with automatic updates on installs v6.0.0 by itself only when every
+  model it can answer with is qualified for the new engine. Today that is Claude Sonnet 5.5 alone: a
+  device whose provider keys are only an Anthropic key with Sonnet 5.5 installs it by itself. A device
+  with Haiku, OpenAI, Mistral, Z.ai, a Cumulo router key or a custom endpoint, as its model or as any
+  other provider it holds a key for, does not. Its owner gets one message: "Firmware v6.0.0 is available.
+  It does not install by itself, because this device's model (...) is not qualified for it yet. Reply
+  /update to install it anyway, or open Settings > Software update on the device's web page." Installing
+  by hand is always possible: `/update`, the web page's Install Update button or the device menu install
+  it whatever the model. Devices on v5.1.2 or older do not read this check and install v6.0.0 by
+  themselves when automatic updates are on.
+- **v5.2.2 is the last over-the-air release of the earlier engine.** After v6.0.0 there is no newer
+  release of the earlier engine to update to over the air. A device that stays on v5.2.x keeps working
+  as it is; v6.0.0 is offered to it as the update.
+- **The way back after v6.0.0 is a cable.** `/update back` answers that there is nothing older to go
+  back to, because v6.0.0 is now the stable release. To go back, turn automatic updates off first (or the
+  device takes v6.0.0 again by itself), then flash the v5.2.2 image of your device type from the v5.2.2
+  release over USB with `tools/push_firmware.py` (docs/ota.md, "Update over the USB cable"), which keeps
+  the files and the conversation. Files, your rules and the conversation stay on the device and v5.2.2
+  uses them. Notes the new engine saved (its pinned rules and facts and the unpinned shelf, in
+  `/data/notes`) are kept on the device too, but v5.2.2 does not read them. The web flasher installs
+  v6.0.0, not v5.2.2.
+- **Format Card tells the truth when it fails.** A format that fails partway may already have changed the
+  card, so the device now tries it up to three times and says what happened on the screen and on the
+  Danger zone page, including when the card no longer opens (then it needs a computer). A card that does
+  not open, or that stopped answering, is refused before anything is written, and the format stops the
+  card's other users first. Before, on the bench, 1 format in 5 crashed the device while the sound task
+  was downloading clips onto the card; after the fix 16 of 16 formats were clean in that state.
+- **A turn that runs short of memory says so.** When the device itself runs out of memory during a
+  turn, it resends once to the same provider when memory is back; otherwise it says "The device ran out
+  of memory for this turn and stopped. Send the message again." It no longer blames the provider ("No
+  reply: Mistral could not be reached") and never moves such a turn to another provider.
+- **No restart when a background task ends.** A background task that used the network and then ended
+  could overflow a small system stack and restart the device (in the earlier engine's releases too).
+  Background workers are now ended by the main loop: 330 key changes ran with flat stacks.
+- **Notifier mode starts reliably.** A per-task counter added during this release made Notifier mode
+  restart in a loop on one combined build before anything was merged; it was removed, and a build check
+  now fails any image whose per-task storage grows. Notifier mode booted 10 of 10 times on the test build
+  and 5 of 5 on the production build, on the Nimbus Classic and the Freenove board.
+
+### Measured
+
+Each figure with the commit it was measured on. The four fixes above landed on 14 and 15 Dec; figures
+from an earlier commit are marked as older than them.
+
+- **Owner gate, Sonnet 5.5 head:** 44 scenarios, 5 repetitions: 43 of 44 at the bar, on 0883b2485 (before
+  the four fixes; no text a model reads and no request byte changed between it and a6d2a8895). Under the
+  bar: asked how to reach Gmail without a Mistral key, the assistant names only the connectors it can see,
+  0 of 5.
+- **Quality against v5.2.0:** 13 scenarios, 3 repetitions, the same judge: 0.946 against 0.878, fact checks
+  291 of 291 on both, 23 wins, 13 ties, 3 losses, on 14caa0263 (before the four fixes; text a model reads
+  changed after it for messages with several photos, a refused connector read and a card that does not
+  answer).
+- **Ten-photo album, 3 repetitions:** every answer right, level with v5.2.0 (0 wins, 3 ties, 0 losses).
+- **Tokens a turn, hosted daemon, 24 Nov, 012fef9d8 (older than the four fixes), one repetition:** about
+  7,500 input tokens a turn against about 24,800 on v5.2.0, 87 output tokens against 238, 1.26 requests a
+  turn against 1.42, 0.0034 USD a turn against 0.0094, median latency 1.6 s against 2.9 s.
+- **Largest leads (24 Nov, three-repetition means, older than the four fixes):** file lifecycle 1.000
+  against 0.863, tool result recall 0.996 against 0.783, long tool result 0.912 against 0.721.
+- **Host suite:** 7,168 native tests, 2 skipped, 0 failed, on e76b2ab9c.
+- **Hardware run on the Nimbus Classic, 200 tests, on 0883b2485 (before the four fixes):** 124 pass, 4
+  product findings (two fixed above, two low ones under "Known limits"), 12 exist only in the earlier
+  engine's form, 23 do not apply, 2 test-kit faults, 35 not run.
+- **Upgrade from v5.2.0** with a seeded test store, back, and forward again: passed.
+- **Room in the update slot:** engine 2 has 312,112 B free on the tightest images (the two larger Freenove
+  ones; floor 200,000), at a6d2a8895.
+
+<!-- FINAL RUN FIGURES (the orchestrator fills these on the release commit; keep the commit and date): -->
+- **The final run on the release commit:** _to be filled: commit, date, owner gate, quality, hardware
+  run, storms, image room._
+
+### Known limits
+
+- **Not yet qualified models install by hand only** (see "Who gets it by itself"). Haiku is not qualified
+  for the new engine.
+- **Gmail through Mistral:** asked how to reach Gmail, the assistant names only the connectors it can see
+  and does not mention that a Mistral key adds more.
+- **Mistral heads** do not get Mistral's hosted built-ins (web search, code interpreter, image generation,
+  document libraries). Z.ai direct heads and custom endpoint heads are not qualified.
+- **Notifier mode's margin is thin.** Bluetooth start-up comes within a few bytes of the limit of a small
+  system stack whose size is fixed in the framework; the earlier engine's releases have the same margin.
+- **After a turn that ran out of memory,** the turn is not moved to another provider even if that provider
+  was also unreachable, and on Telegram the out-of-memory line is sent once: if even that send fails, the
+  turn gets no line (the web chat's history shows it).
+- **Format Card:** a card that answers but does not open cannot be formatted on the device yet; format it
+  on a computer. A format that fails without writing anything still says "failed".
+- **Small delays:** "processing" appears about 240 ms after releasing the talk button on the Nimbus
+  Classic (target 200 ms). The routines list reads empty for the first seconds after a restart, and a
+  restart postpones an interval routine's next run.
+- **A finished background task's memory** is held until the main loop's next pass; during a voice
+  recording, a touch calibration or a card format that can be up to about 14 KB.
+- **Not run before release:** most message-storm tests, two long-conversation tests, the Bluetooth tests,
+  cloud pairing, the update from v4.5.14 and Anthropic through the Cumulo router.
+- **The hosted Virtual Nimbus** stays on the earlier engine (v5.2.1) until its default is moved.
 
 ## v5.2.1 - The Files page and search no longer stall or restart the device
 
