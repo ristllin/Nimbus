@@ -83,6 +83,25 @@ inline std::string noImageLine(const char* type) {
          "(ref U05)";
 }
 
+// The answer when "/update back yes" could not start its install (requestInstall's code): the cause's own
+// step in words that fit going back, never the raw code (the copy pass of 15 Dec 2026, item 15). The
+// unknown fallback alone carries (ref U03).
+inline std::string backRefusalLine(const char* why) {
+  const std::string w = why ? why : "";
+  if (w == "need-power") return "Battery is low. Plug the device in, then send /update back yes again.";
+  if (w == "unsupported") return noImageLine("");
+  if (w == "not-available") return "The previous version isn't ready to install. Send /update back to check again.";
+  if (w == "no-wifi" || w == "busy" || w == "low-heap") return installRefusalCopy(w.c_str(), /*chat=*/false, false);
+  return "Couldn't start going back. Send /update back yes again in a few minutes. (ref U03)";
+}
+
+// The answer when "/update back" could not start its check: the screen's short line would name no step here.
+inline std::string backCheckRefusalLine(const char* why) {
+  const std::string w = why ? why : "";
+  if (w == "unsupported") return noImageLine("");
+  return checkRefusalCopy(why);
+}
+
 // The owner's line for a step (Telegram copy: plain, no '"', names the next step).
 inline std::string backLine(BackStep s, const char* latest, const char* running, const char* type = "") {
   const std::string l = latest ? latest : "", r = running ? running : "";

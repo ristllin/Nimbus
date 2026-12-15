@@ -180,6 +180,22 @@ void test_the_way_back_says_what_the_older_release_does_not_use() {
   TEST_ASSERT_TRUE(offer.find("nothing is deleted") != std::string::npos);
 }
 
+// Item 15 of the copy pass: "/update back yes" that could not start says the cause's own step in words that fit
+// going back, never the raw code; only an unknown cause carries (ref U03).
+void test_the_way_back_refusal_names_its_cause_not_the_code() {
+  for (const char* c : {"need-power", "no-wifi", "unsupported", "busy", "low-heap", "not-available", "task", ""}) {
+    const std::string l = backRefusalLine(c);
+    TEST_ASSERT_FALSE(l.empty());
+    if (*c) TEST_ASSERT_TRUE_MESSAGE(l.find(std::string("(") + c + ")") == std::string::npos, c);
+    const bool unknown = !*c || !strcmp(c, "task");
+    TEST_ASSERT_EQUAL_MESSAGE(unknown, l.find("(ref U03)") != std::string::npos, c);
+  }
+  TEST_ASSERT_TRUE(backRefusalLine("need-power").find("/update back yes") != std::string::npos);
+  TEST_ASSERT_TRUE(backRefusalLine("unsupported").find("docs.cumulo-nimbus.ai/flash") != std::string::npos);
+  TEST_ASSERT_TRUE(backCheckRefusalLine("unsupported").find("docs.cumulo-nimbus.ai/flash") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING(checkRefusalCopy("no-wifi"), backCheckRefusalLine("no-wifi").c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_owner_walks_back_to_an_engine1_release);
@@ -193,5 +209,6 @@ int main(int, char**) {
   RUN_TEST(test_the_way_back_checks_the_battery_like_a_normal_install);
   RUN_TEST(test_every_line_is_plain_and_names_the_versions);
   RUN_TEST(test_the_way_back_says_what_the_older_release_does_not_use);
+  RUN_TEST(test_the_way_back_refusal_names_its_cause_not_the_code);
   return UNITY_END();
 }

@@ -256,14 +256,14 @@ String updateBack(bool confirm) {
   const nimbus::ota::BackStep step = nimbus::ota::backStep(ask);
   const char* why = "";
   if (step == nimbus::ota::BackStep::StartCheck) {
-    if (!otaupd::requestCheck(&why)) return nimbus::ota::checkRefusalCopy(why);
+    if (!otaupd::requestCheck(&why)) return String(nimbus::ota::backCheckRefusalLine(why).c_str());
     s_backChecked = true;
   } else if (step == nimbus::ota::BackStep::CheckFailed) {
     s_backChecked = false;
   } else if (step == nimbus::ota::BackStep::Install) {
     if (!otaupd::requestInstall(/*dry=*/false, /*force=*/true, &why)) {
-      alogf("ota: way back not started (ref U03): %s", why && why[0] ? why : "busy");
-      return String("Couldn't start the update. Try again in a few minutes. (ref U03)");
+      alogf("ota: way back not started: %s", why && why[0] ? why : "busy");
+      return String(nimbus::ota::backRefusalLine(why && why[0] ? why : "busy").c_str());   // by the code (item 15)
     }
     alogf("ota: way back to %s requested by the owner", latest.c_str());
   }
