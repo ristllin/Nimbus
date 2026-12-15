@@ -1,0 +1,6 @@
+{
+  "lane": "E2-SRCH3",
+  "allowance_bytes": 2816,
+  "envs": {"esp32s3-e2": 2816, "esp32s3-cyd-e2": 2816, "esp32s3-cyd-35-e2": 2816, "esp32s3-cyd-40-e2": 2816, "test-e2": 2816, "test-cyd-e2": 2816},
+  "why": "Lane E2-SRCH3 (no PRD flash ledger figure): the history search reads on by itself after a window with nothing found (HistoryTools::readOn, readOnInto), the mirror memo kept from a whole-transcript read (Scan::keepMirror), the true searched-to inside the earlier rows, the device's total and its pace beating the poll guard. Same-tree code bytes against 1afcf836e (check_image_size.measure, base and tip built in lanes/E2-SRCH3/nimbus): esp32s3-cyd-e2 +2,768 B (96 B of it the longer version string of a non-tag build), esp32s3-cyd +96 B (the version string only), rounded up to 256 B."
+}
