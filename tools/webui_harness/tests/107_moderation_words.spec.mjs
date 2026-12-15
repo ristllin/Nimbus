@@ -23,11 +23,12 @@ test('the moderation section says who is screened and what the third switch cove
   await expect(who).toContainText('You, the web page, and voice are never screened.');
   await sec.locator('h2 button.qh').click();
   await expect(sec.locator('p.tip')).toBeVisible();
-  await expect(sec.locator('p.tip')).toContainText('With no one else approved, these checks do nothing and cost nothing.');
+  await expect(sec.locator('p.tip')).toContainText('With no one else approved, the first two checks do nothing and cost nothing. Each of them costs one moderation call');
+  await expect(sec).toContainText('the sender gets a short notice');
   await expect(sec.locator('label', { has: page.locator('#modInbound') })).toHaveText(/Check messages from guests and users before answering/);
   await expect(sec.locator('label', { has: page.locator('#modOutbound') })).toHaveText(/Check replies sent to guests and users/);
   await expect(sec.locator('label', { has: page.locator('#modInjection') })).toHaveText(/Flag suspicious downloaded files/);
-  await expect(sec).toContainText("with Downloads set to Scan, then keep, in anyone's chat, yours included");
+  await expect(sec).toContainText("with Downloads set to Scan, then keep, in anyone's chat, yours included. One that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.");
   await sec.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: `${SHOT_DIR}/ui1-moderation-${ti.project.name}.png` });
 });

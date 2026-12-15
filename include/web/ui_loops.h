@@ -92,13 +92,13 @@ static const char UI_LOOPS[] PROGMEM = R"=====(<div class=pane id=pane-gov style
 <div class=sec>
 <h2>Moderation <button class=qh type=button aria-expanded=false aria-label="About moderation">?</button></h2>
 <p class=hint>The first two checks screen people you approved on Telegram who are not admins: guests and users. People you have not approved get no answer at all. You, the web page, and voice are never screened.</p>
-<p class="hint tip">With no one else approved, these checks do nothing and cost nothing. Each costs one moderation call per item checked (Cumulo moderation on a Cumulo key, otherwise Mistral on your key).</p>
+<p class="hint tip">With no one else approved, the first two checks do nothing and cost nothing. Each of them costs one moderation call per item checked (Cumulo moderation on a Cumulo key, otherwise Mistral on your key).</p>
 <div class=row><label><input type=checkbox id=modInbound> Check messages from guests and users before answering</label></div>
-<p class="hint">If a message cannot be checked, it is not answered.</p>
+<p class="hint">A message that is flagged or cannot be checked is not answered; the sender gets a short notice.</p>
 <div class=row><label><input type=checkbox id=modOutbound> Check replies sent to guests and users</label></div>
 <p class="hint">A flagged reply is held back. If a check cannot run, the reply still goes out.</p>
 <div class=row><label><input type=checkbox id=modInjection> Flag suspicious downloaded files</label></div>
-<p class="hint">For files the assistant downloads with Downloads set to Scan, then keep, in anyone's chat, yours included. A file that looks like a hidden instruction is marked untrusted, so it is treated as data. It marks, never blocks, and runs on the device at no extra cost.</p>
+<p class="hint">For files downloaded with Downloads set to Scan, then keep, in anyone's chat, yours included. One that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.</p>
 <div class=row><button id=modSave type=button>Save</button></div>
 <p class=hint id=modmsg></p>
 </div>

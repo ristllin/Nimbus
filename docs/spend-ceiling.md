@@ -46,7 +46,7 @@ Everything that calls a paid model:
 | Routines | Skipped for as long as the pause lasts. They are not counted as runs and they are not switched off; the Routines list shows them as skipped. |
 | Reminders and wakeups | Kept. Each one runs a few minutes after paid calls resume. |
 | Web search, memory search by meaning | Off. Memory is kept, and searching it by keyword still works. |
-| Screening of guests' messages | Off. A guest's message gets a short line that it could not be processed. |
+| Screening of messages from guests and users | Off. Their message gets a short line that it could not be processed. |
 
 Things that cost nothing keep working: the ring, the screen, the web page, your files,
 your memory and settings.
@@ -64,7 +64,7 @@ Everything that calls a paid model or service counts toward the ceiling:
 - helpers (sub-agents) on every provider, including the web searches they run;
 - memory: saving a memory and searching it by meaning;
 - photo descriptions, speech to text, spoken replies, generated images;
-- the safety check on downloaded files, screening of guests' messages, and web search;
+- the safety check on downloaded files, screening of messages from guests and users, and web search;
 - a custom endpoint (see below), and the tiny test request a key check sends to confirm
   your chosen models work (a fraction of a cent).
 

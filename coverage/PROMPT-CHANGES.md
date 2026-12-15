@@ -262,6 +262,12 @@ from list_files and read_file pages, pdf_write behind more, send kind file, Mist
 Markdown in place of a PDF. The architecture, tools-guide and hardware skills are covered by docs/plain/engine2.md,
 docs/hardware.md, device.status and system.health (named at the head of guides.md).
 
+PC-0608 (lane E2-UI1, owner 15 Dec 2026; docs pack section spend-ceiling of both packs, outside the class catalog): the
+pause table row and the paid-call list said "screening of guests' messages"; both message checks screen every chat that
+is not an admin (gateApplies: guests and users), so they now say "messages from guests and users" and the row's second
+cell "Their message gets a short line that it could not be processed." A correction of the same length class (one row
+and one list item reworded, a few bytes longer), no instruction added; docs/spend-ceiling.md, both packs regenerated.
+
 PC-0450 (lane E2-Z11, review of wave 1; owner-facing device copy, outside the catalog: chat_commands.h
 ownerNoteAnswer): the imported copy of a standing rule (note key rule-p<id>) is no longer listed by /prefs or the Rules
 page as a note, and "/prefs remove note rule-p<id>" (or the page's Remove) answers "Not changed: this note is your

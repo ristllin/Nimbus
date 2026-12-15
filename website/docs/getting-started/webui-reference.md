@@ -253,7 +253,7 @@ screening. Your own messages, the web page, and voice are always exempt.
 - **Downloads** - how much trust the assistant gets to download a file from the
   web: **Off**, **Ask me per link**, **Scan, then keep**, or **Full trust**.
 - **Moderation** - **Check messages from guests and users before answering** (a
-  flagged or uncheckable message is not answered) and **Check replies sent to guests
+  flagged or uncheckable message is not answered; the sender gets a short notice) and **Check replies sent to guests
   and users** (a flagged reply is held; if the check cannot run the reply still goes
   out) screen the people you approved on Telegram who are not admins. People you
   have not approved get no answer at all, and you, the web page, and voice are never
