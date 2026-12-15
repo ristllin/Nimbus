@@ -1514,8 +1514,8 @@ void startFlow(const char* name, const char* redirectBase) {
   if (s_flow.resourceUrl.length() == 0) { s_flow.active = true; fail("Signing in needs the service's web address first."); return; }
   if (!publicHttps(s_flow.resourceUrl)) {
     s_flow.active = true;
-    fail("Signing in works only for a service on the internet. For one on your own network, paste its access token "
-         "in the Credential / token box instead.");
+    fail("This service can't use sign-in from the device. If it gives you an access token (in its settings), paste "
+         "it in the Credential / token box instead.");
     return;
   }
   String base = redirectBase;
@@ -1571,16 +1571,24 @@ void stepDiscoverPR() {
 
 // The connector sign-in's lines for the person on the Connectors page (lane E2-COPYB; review copyb-07, copyb-08: one
 // cause a reference, and the page's own label for the token box).
-constexpr const char* kSignInNotSecure =
-    "This service can't be connected to the device: its sign-in doesn't meet the device's security rules. Your account "
-    "is safe. If the service gives you an access token, paste it in the Credential / token box instead. (ref K02)";
-constexpr const char* kSignInUnreachable = "Couldn't reach this service's sign-in; a later try may work. (ref K05)";
-constexpr const char* kSignInNotOffered =
+// Every line reaches the page through s_snapErr / statusJson's err (kSignInErrMax bytes with its end): each must fit
+// whole (second read copyb2-01; tools/release_gate/test_connector_fail_fits.py checks the fail() literals too).
+constexpr size_t kSignInErrMax = 192;
+constexpr char kSignInNotSecure[] =
+    "This service's sign-in doesn't meet the device's security rules. Your account is safe. If it gives you an access "
+    "token, paste it in the Credential / token box instead. (ref K02)";
+constexpr char kSignInUnreachable[] = "Couldn't reach this service's sign-in; a later try may work. (ref K05)";
+constexpr char kSignInNotOffered[] =
     "This service doesn't offer signing in from the device. If it gives you an access token (found in the "
     "service's settings), paste it in the Credential / token box instead. (ref K01)";
-constexpr const char* kSignInManual =
+constexpr char kSignInManual[] =
     "This service doesn't let the device register itself for sign-in. If it gives you an access token (found in "
     "the service's settings), paste it in the Credential / token box instead. (ref K06)";
+static_assert(sizeof(s_snapErr) == kSignInErrMax, "the page's error buffer is the size these lines are held to");
+static_assert(sizeof(kSignInNotSecure) <= kSignInErrMax, "K02 must fit the page's error buffer");
+static_assert(sizeof(kSignInUnreachable) <= kSignInErrMax, "K05 must fit the page's error buffer");
+static_assert(sizeof(kSignInNotOffered) <= kSignInErrMax, "K01 must fit the page's error buffer");
+static_assert(sizeof(kSignInManual) <= kSignInErrMax, "K06 must fit the page's error buffer");
 
 // K05 is only a service that could not be reached or answered with its own error (5xx); any other answer is final.
 bool unreachable(int status) { return status == 0 || status >= 500; }
@@ -1684,7 +1692,7 @@ void stepExchange() {
   HttpResp r;
   { HttpReq q; q.method = "POST"; q.u = parseUrl(s_flow.tokenEndpoint); q.contentType = "application/x-www-form-urlencoded"; q.body = body; q.timeoutMs = 10000; httpDo(q, r); }
   oa::TokenResponse tok = oa::parseTokenResponse(r.body);
-  if (!tok.ok) { fail("Sign-in didn't finish. To try again, open the service on the Connectors page."); return; }
+  if (!tok.ok) { fail("Sign-in didn't finish. To try again, open the service on the Connectors page.", r.status); return; }
   if (tok.refreshToken.empty()) {
     fail("This service only allows short sign-ins, so the device can't stay connected. If it gives you an access token, "
          "paste it in the Credential / token box instead. (ref K03)");
