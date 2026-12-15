@@ -171,6 +171,34 @@ def test_a_tag_is_refused_while_its_changelog_entry_holds_a_placeholder(tmp_path
     assert rn.main(["--tag", "v6.0.0"]) == 0
 
 
+def test_filling_the_final_run_figures_changes_no_compiled_input(tmp_path, monkeypatch):
+    """Lane E2-FLIP: the final-run figures are filled in one commit after the whole run, and that commit
+    must change no compiled input. docs/changelog.md is in neither docs pack (gen_docs_pack CURATED and
+    CURATED_E2), so both packs render byte-equal whether the v6.0.0 entry's marked place reads "_to be
+    filled" or figures; they also equal the committed headers."""
+    import shutil
+    import sys as _sys
+
+    _sys.path.insert(0, str(REPO / "tools"))
+    import gen_docs_pack as gp
+
+    assert "docs/changelog.md" not in gp.CURATED and "docs/changelog.md" not in gp.CURATED_E2
+    text = (REPO / "docs" / "changelog.md").read_text(encoding="utf-8")
+    entry = re.search(r"^## v6\.0\.0\b.*?(?=^## )", text, re.M | re.S).group(0)
+    marked = re.search(r"^<!-- FINAL RUN FIGURES.*?\n- \*\*The final run on the release commit:\*\*.*?\n(?=\n)", entry, re.M | re.S)
+    filled = text.replace(marked.group(0), "- **The final run on the release commit:** abcdef123 (16 Dec 2026): 44 of 44.\n") if marked else text
+    root = tmp_path / "root"
+    shutil.copytree(REPO / "docs", root / "docs")
+    packs = []
+    for body in (text, filled):
+        (root / "docs" / "changelog.md").write_text(body, encoding="utf-8")
+        monkeypatch.setattr(gp, "ROOT", root)
+        packs.append((gp.render(), gp.render(gp.CURATED_E2, engine2=True)))
+    assert packs[0] == packs[1]
+    assert packs[0][0] == (REPO / "lib" / "core" / "include" / "nimbus" / "docs_pack_data.h").read_text(encoding="utf-8")
+    assert packs[0][1] == (REPO / "lib" / "core" / "include" / "nimbus" / "docs_pack_e2_data.h").read_text(encoding="utf-8")
+
+
 def test_run_gate_host_checks_include_the_line():
     src = (REPO / "tools" / "release_gate" / "run_gate.py").read_text()
     assert "check_release_notes.main" in src
