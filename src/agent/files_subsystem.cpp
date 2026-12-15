@@ -1472,6 +1472,7 @@ String listJson(const String& project, const std::string& ns, bool owner,
     out += "\",\"bytes\":" + String((unsigned long)e.bytes);
     out += ",\"kind\":\"" + String(nimbus::orch::fileKindName(e.kind)) + "\"";
     out += ",\"createdAt\":" + String((unsigned long)e.createdAt);
+    if (e.outside) out += ",\"outside\":true";   // E2-OWN1: fetched from the web (outside content), for the page
     if (!e.providerFileId.empty()) {
       out += ",\"providerTag\":\"";  jsonEscapeInto(out, e.providerTag);
       out += "\",\"providerFileId\":\""; jsonEscapeInto(out, e.providerFileId);
