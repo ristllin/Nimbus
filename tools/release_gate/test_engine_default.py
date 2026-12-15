@@ -110,9 +110,11 @@ class EngineDefaultTests(unittest.TestCase):
                 self.assertEqual(
                     check_image_size.release_floor(env, root) == check_image_size.RELEASE_FLOOR_BYTES, want == 2
                 )
-            plan = publish_candidate.make_plan(
-                publish_candidate.load_table(), "", "ristllin/Nimbus", ini_path=os.path.join(root, "platformio.ini")
-            )
+            # The stable hold line names the engine the stable rows build (lane E2-FLIP): a table in this
+            # position carries the hold line of its engine, as the rollback branch's table does.
+            table = publish_candidate.load_table()
+            table["hold_line"] = f"e{want}" if table["hold_line"] else ""
+            plan = publish_candidate.make_plan(table, "", "ristllin/Nimbus", ini_path=os.path.join(root, "platformio.ini"))
             for row in plan.rows:
                 self.assertEqual(row.engine, want, (engine, row.env))
                 self.assertEqual(row.dram_row.endswith("-e2"), want == 2, (engine, row.env))

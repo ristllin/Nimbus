@@ -221,16 +221,17 @@ def test_a_stable_row_takes_the_dram_row_of_the_engine_its_env_resolves(tmp_path
 def test_a_stable_plan_takes_the_tables_hold_line():
     """Lane E2-FLIP: the stable rows' hold line (the table's top-level hold_line) reaches the plan and the
     manifest's command line; without one the manifest carries no holdHeads, as before v6.0.0."""
-    held = plan("v6.0.0", hold_line="e2")
-    assert held.mode == "stable" and held.hold_line == "e2"
-    assert env_lines(held)["REL_HOLD_LINE"] == "e2"
+    line = f"e{DEFAULT_ENGINE}"  # the hold line of the engine the stable rows build in this tree
+    held = plan("v6.0.0", hold_line=line)
+    assert held.mode == "stable" and held.hold_line == line
+    assert env_lines(held)["REL_HOLD_LINE"] == line
     argv = pc.make_manifest_argv(held, pc.Signing("k"), "o")
-    assert argv[argv.index("--hold-line") + 1] == "e2"
+    assert argv[argv.index("--hold-line") + 1] == line
     free = plan("v6.0.0", hold_line="")
     assert free.hold_line == "" and env_lines(free)["REL_HOLD_LINE"] == ""
     assert pc.make_manifest_argv(free, pc.Signing("k"), "o").count("--hold-line") == 0
     # A candidate tag keeps its own hold line, never the stable one.
-    assert plan(CAND_TAG, candidate=CAND, hold_line="e2").hold_line == ""
+    assert plan(CAND_TAG, candidate=CAND, hold_line=line).hold_line == ""
     # A table written before the stable hold line existed reads as no hold.
     t = copy.deepcopy(pc.load_table())
     del t["hold_line"]
