@@ -384,8 +384,9 @@ CAND_E2 = {"tag": E2V, "variants": [{"type": "freenove-28", "env": "esp32s3-cyd-
 
 
 def release_root(tmp_path, candidate=None, engine="engine1"):
-    """A copy root: version.h with both lines, the real variants.json with `candidate`, the real
-    platformio.ini with [engine_default] in `engine`'s position."""
+    """A copy root: version.h with both lines, the real variants.json with `candidate` (no candidate
+    when none is given: the committed entry, set since the engine-2 candidate v5.9.0, is never
+    inherited), the real platformio.ini with [engine_default] in `engine`'s position."""
     root = tmp_path / "root"
     (root / "include").mkdir(parents=True)
     (root / "tools" / "release").mkdir(parents=True)
@@ -393,8 +394,7 @@ def release_root(tmp_path, candidate=None, engine="engine1"):
         f'#define NIMBUS_FW_VERSION_ENGINE2 "{E2V}"\n#define NIMBUS_FW_VERSION "{E1V}"\n', encoding="utf-8"
     )
     table = json.loads((REPO / "tools" / "release" / "variants.json").read_text(encoding="utf-8"))
-    if candidate is not None:
-        table["candidate"] = candidate
+    table["candidate"] = candidate if candidate is not None else {"tag": "", "variants": [], "hold_line": ""}
     (root / "tools" / "release" / "variants.json").write_text(json.dumps(table), encoding="utf-8")
     ini, n = re.subn(
         r"^\[engine_default\]\nextends = engine[12]\n",

@@ -59,6 +59,9 @@ TODAY_DRAM = [t + ("-e2" if DEFAULT_ENGINE == 2 else "") for t in TODAY_TYPES]
 
 CAND_TAG = "v9.9.0"
 CAND = {"tag": CAND_TAG, "variants": [{"type": "freenove-28", "env": "esp32s3-cyd-e2"}], "hold_line": ""}
+# The table as it ships between candidates. Since 15 Dec 2026 the committed table carries the engine-2
+# candidate entry (v5.9.0), so a test that needs "no candidate" says so instead of reading the committed state.
+NO_CAND = {"tag": "", "variants": [], "hold_line": ""}
 
 
 def table(candidate=None, **top):
@@ -122,9 +125,22 @@ def test_stable_plan_reproduces_todays_literals(tag, pre, webflash_on):
     assert e["REL_ASSETS"].splitlines() == [f"Nimbus/{img}" for img in TODAY_IMAGES] + ["Nimbus/manifest.json"]
 
 
-def test_the_shipped_table_has_no_candidate_and_names_todays_repo():
+def test_the_shipped_table_names_todays_repo_and_its_candidate_is_empty_or_the_engine2_one():
+    """The owner's go of 15 Dec 2026 (ruling 238): the committed candidate entry is the engine-2 candidate
+    v5.9.0, four device types on their *-e2 envs, held for every head (hold line e2). Empty again is the
+    other allowed state (a stable release follows). Any other entry fails here before anyone tags it."""
     t = pc.load_table()
-    assert t["candidate"] == {"tag": "", "variants": [], "hold_line": ""}
+    engine2 = {
+        "tag": "v5.9.0",
+        "variants": [
+            {"type": "nimbus-tft", "env": "esp32s3-e2"},
+            {"type": "freenove-28", "env": "esp32s3-cyd-e2"},
+            {"type": "freenove-35", "env": "esp32s3-cyd-35-e2"},
+            {"type": "freenove-40", "env": "esp32s3-cyd-40-e2"},
+        ],
+        "hold_line": "e2",
+    }
+    assert t["candidate"] in (NO_CAND, engine2)
     assert t["releases_repo"] == TODAY_REPO
 
 
@@ -199,7 +215,7 @@ def test_a_stable_row_takes_the_dram_row_of_the_engine_its_env_resolves(tmp_path
     assert n == 1
     ini = tmp_path / "platformio.ini"
     ini.write_text(flipped, encoding="utf-8")
-    p = pc.make_plan(table(), "v5.9.0", SOURCE, ini_path=str(ini))
+    p = pc.make_plan(table(NO_CAND), "v5.9.0", SOURCE, ini_path=str(ini))
     assert [(r.env, r.dram_row, r.engine) for r in p.rows] == [
         (e, t + "-e2", 2) for t, e in zip(TODAY_TYPES, TODAY_ENVS)
     ]
@@ -241,6 +257,8 @@ def test_hold_heads_only_with_hold_line():
 def test_a_malformed_table_is_refused(mutate, why):
     t = copy.deepcopy(pc.load_table())
     pc.validate_table(copy.deepcopy(t))  # the neighbor: the shipped table passes
+    t["candidate"] = copy.deepcopy(NO_CAND)  # every mutation below starts from a table with no candidate
+    pc.validate_table(copy.deepcopy(t))
     mutate(t)
     with pytest.raises(pc.Refused, match=why):
         pc.validate_table(t)
