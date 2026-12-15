@@ -33,13 +33,14 @@ KNOWN = {
     "net",
     "manual",
     "destructive",
-    "agent",
     "hil or net",
     "hil and not manual",
     "net and not manual",
     "hil and not manual and not destructive",
     "hil and agent",
 }
+# Lane R522 (the released line): its documents give no bare "-m agent" line (engine 2's run_gate does), so "agent" is
+# not in the set above, and its card legs are two (the engine-2 closed-gate leg needs the card latch this line lacks).
 OWN = "card_erase"
 
 
@@ -81,7 +82,7 @@ def test_the_documented_lines_are_read():
 
 def test_no_documented_selection_reaches_a_card_leg():
     card = selected(HERE, OWN)
-    assert len(card) >= 3, f"-m card_erase does not select the card legs: {card}"  # the check really sees them
+    assert len(card) >= 2, f"-m card_erase does not select the card legs: {card}"  # the check really sees them
     assert reaching(HERE, documented()) == {}
 
 
@@ -105,7 +106,7 @@ def mini(tmp_path: Path) -> Path:
         "import pytest\n@pytest.mark.net\nclass TestX:\n    @pytest.mark.card_erase\n    def test_a(self):\n        pass\n",
         "import pytest\n@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.hil)])\n"
         "@pytest.mark.card_erase\ndef test_a(x):\n    pass\n",
-        "import pytest\nfrom pytest import mark\npytestmark = mark.card_erase\n@mark.agent\ndef test_a():\n    pass\n",
+        "import pytest\nfrom pytest import mark\npytestmark = mark.card_erase\n@mark.manual\ndef test_a():\n    pass\n",
     ],
 )
 def test_the_check_catches_each_way_of_marking_in_any_module(mini: Path, src: str):
