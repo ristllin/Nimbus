@@ -1745,12 +1745,15 @@ class TurnRun {
               exchangeLine(err, slug, 0, orch::RefusalWords::Key, std::string(), LineFor{effectsLanded(), t_.memberLines}),
               &stored);
   }
-  // The exchange's own line, or the same class's landed or member form; a content refusal and an unknown model keep
-  // theirs.
+  // The exchange's own line, or the same class's landed or member form; an unknown model keeps its line for the owner
+  // and gets the member form in a member's chat.
   std::string personLine(ExchangeErr err) const {
     const ExchangeResult& ex = t_.ex;
     const bool landed = effectsLanded();
-    if ((!landed && !t_.memberLines) || ex.contentRefused || ex.modelUnusable) return ex.errorLine;
+    if (ex.modelUnusable)   // the provider no longer knows the model: a member gets no owner-only step
+      return t_.memberLines ? person_lines::memberModelGone(servicePhraseOf(providerSlugOf(t_.ctx, t_.setup.head)))
+                            : ex.errorLine;
+    if (!landed && !t_.memberLines) return ex.errorLine;
     return exchangeLine(err, providerSlugOf(t_.ctx, t_.setup.head), ex.httpStatus, ex.words, ex.reason,
                         LineFor{landed, t_.memberLines});
   }
@@ -2183,7 +2186,10 @@ class TurnRun {
     else if (t_.answered || t_.status == StatusLine::None) {   // never silent: an answer the turn could not use
       if (t_.emptyRefusal) {   // review C4: refused for its content: the content line; stored as before the pass
         const std::string stored = exchangeLineStored(ExchangeErr::Other, providerSlugOf(t_.ctx, t_.setup.head), 0);
-        setStatus(StatusLine::ProviderError, exchangeLine(ExchangeErr::Blocked, std::string(), 0), &stored);
+        setStatus(StatusLine::ProviderError,
+                  exchangeLine(ExchangeErr::Blocked, std::string(), 0, orch::RefusalWords::Key, std::string(),
+                               LineFor{effectsLanded(), t_.memberLines}),
+                  &stored);
       } else {
         failLine(ExchangeErr::Malformed);
       }

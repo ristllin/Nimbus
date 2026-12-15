@@ -412,7 +412,8 @@ static void test_tts_cut_prefers_a_sentence_end() {
 struct PausedHead {
   std::string head = "anthropic";
   nimbus::orch::HeadPause pause{nimbus::orch::kPauseProviderLimit, nimbus::orch::ParkKind::None, false};
-  std::string clause() const { return nimbus::orch::headPauseNote("Anthropic", pause); }
+  // The refusal is model-read (the device tool's result, engine 1's summary): the model form (E2-COPYA, last read).
+  std::string clause() const { return nimbus::orch::headPauseNoteForModel("Anthropic", pause); }
   std::string owner;
   uint32_t msg = 0;   // the owner message's number (0 = a turn the owner did not write)
   uint32_t now = 1000;
@@ -603,6 +604,17 @@ static void test_every_closed_head_keeps_the_head_and_backs_no_switch_claim() {
     TEST_ASSERT_FALSE(landed);
   }
   TEST_ASSERT_TRUE(nimbus::orch::headPauseNote("Anthropic", nimbus::orch::HeadPause{}).empty());
+  // The copy pass's last read: a usage-limit park (billing at 400) puts the base words in the summary a model reads,
+  // while the owner's note says it in the decision's words.
+  nimbus::orch::headSwitchGuard().reset();
+  Rec r;
+  PausedHead h;
+  h.pause = nimbus::orch::HeadPause{0, ParkKind::Billing, false, 400};
+  const std::string sum = switchTo(r, h, "mistral", "switch to mistral");
+  TEST_ASSERT_TRUE_MESSAGE(sum.find("Anthropic is out of credit; replies already fail over automatically and return to "
+                                    "Anthropic once credit is added.") != std::string::npos,
+                           sum.c_str());
+  TEST_ASSERT_TRUE(nimbus::orch::headPauseNote("Anthropic", h.pause).find("is refusing this account") != std::string::npos);
 }
 
 // ---- orch_model validation --------------------------------------------------

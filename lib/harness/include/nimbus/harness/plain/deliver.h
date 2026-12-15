@@ -318,9 +318,11 @@ inline std::string busy(const std::string& who, int status, bool landed = false)
 }
 // The request was refused for its size after the device made room: the stored history or one message (the device
 // does not tell which here), so the shorter message first and /clear only as the last way.
-inline std::string tooLarge() {
-  return "Couldn't answer: that was too much to send at once. Try a shorter message or a smaller file. If it keeps "
-         "happening, /clear starts a new conversation (the assistant forgets this one). (ref A05)";
+inline std::string tooLarge(bool landed = false) {
+  return stepped("Couldn't answer: that was too much to send at once.",
+                 " Try a shorter message or a smaller file. If it keeps happening, /clear starts a new conversation (the "
+                 "assistant forgets this one).",
+                 std::string(), landed, "A05");
 }
 // The one composition of a refusal's line: `prefix` ("" starts the clause in capitals), the clause and its step,
 // `tail`, the service's own words where the cause is not known, the reference. The exchange line, the stand-in and
@@ -340,7 +342,15 @@ inline std::string cut() { return "That answer was cut short. Reply \"continue\"
 inline std::string unreadable(bool landed = false) {
   return stepped("Something went wrong with the answer.", " Send your message again.", std::string(), landed, "A07");
 }
-inline std::string blocked() { return "A safety check stopped that answer. Try asking another way."; }
+inline std::string blocked(bool landed = false) {
+  return std::string("A safety check stopped that answer.") + (landed ? kLandedStep : " Try asking another way.");
+}
+// The router's credit clamp after an effect landed: what happened and the step, with no "shorter message" resend.
+inline std::string clampLanded(int status) {
+  return std::string("Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo "
+                     "website.") +
+         kLandedStep + supportRef("A12", status);
+}
 // A refusal with no known cause: the device's settings may be the cause, so the step is one that can help.
 inline std::string other(const std::string& who, int status, const std::string& said = std::string(),
                          bool landed = false) {
@@ -354,6 +364,11 @@ inline std::string memberRefused(const std::string& who, nimbus::orch::RefusalWo
   return fillLine("Couldn't answer: @ isn't accepting this device's requests right now. Please let the person who set "
                   "up this device know.",
                   who, refusalRef(w), status);
+}
+inline std::string memberModelGone(const std::string& who) {
+  return fillLine("Couldn't answer: @ isn't accepting this device's requests right now. Please let the person who set "
+                  "up this device know.",
+                  who, "A10");
 }
 inline std::string memberOther(const std::string& who, int status, bool landed = false) {
   return stepped("Couldn't get an answer from @.", " Send your message again.", who, landed, "A08", status);

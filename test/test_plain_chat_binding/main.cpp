@@ -3321,28 +3321,28 @@ static B8Marks b8Marks(nimbus::orch::RefusalWords w) {
     case W::Limit:
       return {"is refusing this access key, usually for the account's credit or a limit set on it",
               "refuses this account. Check it.", "is refusing this account, usually for its credit or a limit set on it",
-              "refuses the account", neutral, " is refusing this account", "(its account is refusing requests)"};
+              "refuses the account", neutral, " is refusing this account", "(account refusing requests)"};
     case W::KeyOrModel:
       return {"is refusing this access key or the AI model picked for it", "refuses a key or model. Check both.",
               "is refusing this access key or the AI model picked for it", "refuses a key or model",
               "is still refusing this access key or the AI model picked for it", " is refusing this access key or the AI",
-              "(its key or model is refused)"};
+              "(access key or model refused)"};
     case W::RouterCredit:
       return {"Cumulo credit has run out", "credit ran out. Add credit.", "is out of credit", "is out of credit",
               neutral, "X", "(out of credit)"};
     case W::RouterPlan:
       return {"needs credits or a plan", "needs credit or a plan.", "needs credits or a plan", "needs a plan", neutral,
-              "X", "(it needs credits or a plan)"};
+              "X", "(needs credits or a plan)"};
     case W::RouterLimit:
       return {"monthly limit set in your Cumulo account", "limit is reached.", "reached this device's monthly budget",
-              "budget used up", neutral, "X", "(its device limit was reached)"};
+              "budget used up", neutral, "X", "(this device's limit in your Cumulo account reached)"};
     case W::RouterHold:
       return {"Cumulo account is on hold", "account is on hold.", "says this account is on hold",
-              "account on hold", neutral, "X", "(the account is on hold)"};
+              "account on hold", neutral, "X", "(account on hold)"};
     default: break;
   }
   return {"access key for", "refused the key. Check it.", "refused the key", "key refused", "still needs replacing", " rejected its key",
-          "(its key was refused)"};
+          "(access key not working)"};
 }
 
 // A turn on `slug` whose head answers (status, body) and fails over: the binding's own line (the stand-in's words).
@@ -5714,6 +5714,21 @@ static void test_third_read_no_resend_after_an_effect_by_class() {
     TEST_ASSERT_TRUE_MESSAGE(has(l, transport ? "(ref A01)" : "(ref A03-500)"), l.c_str());
   }
 }
+// The last read: an effect, then a too-large refusal: no resend step (by the class and the effects check).
+static void test_last_read_no_resend_after_an_effect_too_large() {
+  Device dev;
+  writeFileTool(dev);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::calls({{"write_file", R"({"path":"notes/a.md","content":"x"})", ""}}));
+  for (int i = 0; i < 8; ++i)
+    dev.model.push(sp::httpError(
+        400, R"({"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}})"));
+  (void)dev.say("save x to notes/a.md");
+  const std::string& l = dev.out.statusText;
+  TEST_ASSERT_TRUE_MESSAGE(has(l, "too much to send at once") && has(l, "ask \"what changed?\" before you send it again"),
+                           l.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(l, "Try a shorter message"), l.c_str());
+}
 static void test_third_read_a_flagged_cut_stores_the_note_form() {
   Device dev;
   int probes = 0;
@@ -5753,6 +5768,16 @@ static void test_third_read_a_members_refusal_line() {
   TEST_ASSERT_FALSE_MESSAGE(has(l, "The service said") || has(l, "regain") || has(l, "Check the account"), l.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(dev.out.statusStored, "regain"), dev.out.statusStored.c_str());
   TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusStored, "No reply: Anthropic"), dev.out.statusStored.c_str());
+  // The last read: the provider no longer knows the model: a member gets no owner-only step.
+  Device gone;
+  gone.role = nimbus::orch::Role::User;
+  TEST_ASSERT_TRUE(gone.boot("claude-haiku-5-5", "2002").ok());
+  for (int i = 0; i < 4; ++i)
+    gone.model.push(sp::httpError(404, R"({"type":"error","error":{"type":"not_found_error","message":"model: claude-haiku-5-5"}})"));
+  (void)gone.say("hello");
+  const std::string& g = gone.out.statusText;
+  TEST_ASSERT_TRUE_MESSAGE(has(g, "Please let the person who set up this device know.") && has(g, "(ref A10)"), g.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(g, "Pick another") || has(g, "Assistant > Models"), g.c_str());
 }
 
 // The second read's B8 and C7 and the third read's cases in one run (main stays within the length gate).
@@ -5760,6 +5785,7 @@ static void test_second_read_b8_and_c7() {
   test_second_read_b8_every_place_says_the_one_cause();
   test_second_read_c7_the_note_ends_stopped_or_done();
   test_third_read_no_resend_after_an_effect_by_class();
+  test_last_read_no_resend_after_an_effect_too_large();
   test_third_read_a_flagged_cut_stores_the_note_form();
   test_third_read_a_content_refusal_by_code_gets_the_content_line();
   test_third_read_a_members_refusal_line();

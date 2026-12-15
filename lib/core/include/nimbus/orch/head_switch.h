@@ -48,6 +48,9 @@ struct HeadPause {
   ParkCause cause = ParkCause::Unspecified;   // what the router said the park is for
 };
 std::string headPauseNote(const std::string& label, const HeadPause& p);
+// The same note where a model reads it (a refused switch's summary on engine 1, the device tool's result on engine
+// 2): a refusal park's words at their base text (the copy pass's last read; no catalog scans this file).
+std::string headPauseNoteForModel(const std::string& label, const HeadPause& p);
 // Is anything holding the provider off?
 bool pauseHolds(const HeadPause& p);
 // What `park` holds `provider` off for on `seam` now: the pause switch's causes and a refusal

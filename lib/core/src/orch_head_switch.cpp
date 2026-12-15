@@ -16,6 +16,9 @@ struct PauseWords {
   const char* ownerUntil;
   const char* modelWhy;
   const char* modelUntil;
+  // A refusal park's words (credit, account, key, a 403): the owner's wording changed in the copy pass (E2-COPYA)
+  // and the model's stays at its base text, which a model-read note uses.
+  bool refusal = false;
 };
 // A park the router named: the wallet, the plan, the key's own budget or a suspension.
 const PauseWords* causeWords(ParkCause cause) {
@@ -46,19 +49,19 @@ const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int
   static const PauseWords kOwner{" is paused by you", "when you resume it", " is paused by the owner",
                                  "when the owner resumes it"};
   static const PauseWords kCredit{" is out of credit", "once credit is added", " is out of credit",
-                                  "once credit is added"};
+                                  "once credit is added", true};
   // The owner's words by the one cause decision (E2-COPYA); the model's words stay at their base text (engine 1's
   // model reads them and no catalog scans this file: the copy pass's third read).
   static const PauseWords kAccount{" is refusing this account, usually for its credit or a limit set on it",
-                                   "once it accepts requests again", " is out of credit", "once credit is added"};
+                                   "once it accepts requests again", " is out of credit", "once credit is added", true};
   static const PauseWords kKey{" rejected its key", "once its key is replaced", " rejected its key",
-                               "once its key is replaced"};
+                               "once its key is replaced", true};
   static const PauseWords kBudget{" is over its monthly budget", "when its budget resets",
                                   " is over its monthly budget", "when its budget resets"};
   // A 403 refuses a key or one model; the park lifts on its re-check or a new key.
   static const PauseWords kRefused{" is refusing this access key or the AI model picked for it",
                                    "when it is checked again", " refused a request (HTTP 403)",
-                                   "when it is checked again"};
+                                   "when it is checked again", true};
   if (causes & kPauseProviderLimit) return &kLimit;
   if (causes & kPauseSpendCeiling) return &kCeiling;
   if (causes & kPauseOwner) return &kOwner;
@@ -81,6 +84,13 @@ std::string headPauseNote(const std::string& label, const HeadPause& p) {
   if (!w) return std::string();
   return label + w->ownerWhy + "; replies already fail over automatically and return to " + label + " " +
          w->ownerUntil + ".";
+}
+
+std::string headPauseNoteForModel(const std::string& label, const HeadPause& p) {
+  const PauseWords* w = pauseWords(p.causes, p.park, p.overBudget, p.parkStatus, p.cause);
+  if (!w) return std::string();
+  return label + (w->refusal ? w->modelWhy : w->ownerWhy) + "; replies already fail over automatically and return to " +
+         label + " " + (w->refusal ? w->modelUntil : w->ownerUntil) + ".";
 }
 
 bool pauseHolds(const HeadPause& p) { return pauseWords(p.causes, p.park, p.overBudget, p.parkStatus, p.cause) != nullptr; }

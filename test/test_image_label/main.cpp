@@ -51,7 +51,7 @@ static void test_every_failure_class_has_its_own_label() {
     for (const auto& s : seen) TEST_ASSERT_TRUE_MESSAGE(s != lab, lab.c_str());
     seen.push_back(lab);
   }
-  TEST_ASSERT_EQUAL_STRING("[image 1/1 ref=0123456789abcdef] (not read: openai out of credit (HTTP 429))",
+  TEST_ASSERT_EQUAL_STRING("[image 1/1 ref=0123456789abcdef] (not read: OpenAI is refusing this account, usually for its credit or a limit set on it)",
                            notReadLabel(vision::ReadFail::Billing, "openai", 429).c_str());
   TEST_ASSERT_EQUAL_STRING("[image 1/1 ref=0123456789abcdef] (not read: too large)",
                            notReadLabel(vision::ReadFail::TooLarge, "openai", 0).c_str());
@@ -159,13 +159,18 @@ static void test_recorded_billing_fixture_matches_the_label() {
   fclose(f);
   vision::CaptionResult r;
   r.fail = vision::ReadFail::Billing;
-  r.words = vision::failWords(r.fail, "openai", 429);
+  // The fixture was recorded with the cause words of its day ("openai out of credit (HTTP 429)"); since the owner's
+  // copy pass (E2-COPYA, PC-0629) they come from the one cause decision. The label's frame is what this pins: the
+  // recording's words in today's frame give the recorded label.
+  r.words = "openai out of credit (HTTP 429)";
   orch::MediaLabel l;
   l.k = l.n = 1;
   l.ref = "0123456789abcdef";
   l.cls = orch::MediaClass::NotRead;
   l.detail = vision::notReadWords(r);
   std::string want = orch::mediaSegment(l);
+  TEST_ASSERT_EQUAL_STRING("OpenAI is refusing this account, usually for its credit or a limit set on it",
+                           vision::failWords(r.fail, "openai", 429).c_str());
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), ("\"label\": \"" + want + "\"").c_str()), want.c_str());
   TEST_ASSERT_TRUE(vision::rereadLater(vision::ReadFail::Billing));
   TEST_ASSERT_FALSE(vision::rereadLater(vision::ReadFail::TooLarge));   // a resend can help there

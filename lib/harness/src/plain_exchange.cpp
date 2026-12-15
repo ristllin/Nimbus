@@ -530,12 +530,10 @@ class Exchange {
   void lines(ExchangeErr err) {
     if (!out_.reason.empty()) hlog::logf("plain: %s refused (HTTP %d): %s", slug_.c_str(), httpStatus_, out_.reason.c_str());
     out_.words = refusalWords(err);
-    // The third read: a refusal the provider typed as about the content (its error code, ErrClass::Refusal) gets the
-    // content line and no service words, whatever class it reached; the stored form as before the pass.
-    const bool content = verdict_.cls == orch::caps::ErrClass::Refusal;
-    out_.contentRefused = content;
-    out_.errorLine = content ? exchangeLine(ExchangeErr::Blocked, slug_, 0)
-                             : exchangeLine(err, slug_, httpStatus_, out_.words, out_.reason);
+    // A refusal the provider typed as about the content (ErrClass::Refusal, e.g. Z.ai 1301) never reaches here: the
+    // exchange makes it an answer with the refusal stop reason (providerVerdict), and the engine's settle() gives the
+    // content line.
+    out_.errorLine = exchangeLine(err, slug_, httpStatus_, out_.words, out_.reason);
     out_.errorLineStored = exchangeLineStored(err, slug_, httpStatus_);
     if (out_.modelUnusable) unusableModelLine();   // lane E2-R4b: the provider does not know the model (PC-0259)
   }
@@ -843,6 +841,11 @@ std::string refusedLine(const std::string& who, orch::RefusalWords words, int ht
   return member ? person_lines::memberRefused(who, words, httpStatus)
                 : person_lines::refused(who, words, httpStatus, said);
 }
+// The router's credit clamp: its credit words; after an effect landed, no "shorter message" resend.
+std::string clampLine(const std::string& who, int httpStatus, const std::string& said, LineFor f) {
+  if (f.landed && !f.member) return person_lines::clampLanded(httpStatus);
+  return refusedLine(who, orch::RefusalWords::RouterClamp, httpStatus, said, f.member);
+}
 }  // namespace
 
 std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatus, orch::RefusalWords words,
@@ -855,13 +858,13 @@ std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatu
     case ExchangeErr::Timeout: return l::timedOut(who, f.landed);   // ruling 132 item 1
     case ExchangeErr::Server: return l::serverError(who, httpStatus, f.landed);
     case ExchangeErr::RateLimited:
-      return words == orch::RefusalWords::RouterClamp ? refusedLine(who, words, httpStatus, said, f.member)
+      return words == orch::RefusalWords::RouterClamp ? clampLine(who, httpStatus, said, f)
                                                       : l::busy(who, httpStatus, f.landed);
-    case ExchangeErr::ContextRefused: return l::tooLarge();
+    case ExchangeErr::ContextRefused: return l::tooLarge(f.landed);
     case ExchangeErr::KeyRefused: return refusedLine(who, words, httpStatus, said, f.member);
     case ExchangeErr::Cut: return l::cut();
     case ExchangeErr::Malformed: return l::unreadable(f.landed);
-    case ExchangeErr::Blocked: return l::blocked();
+    case ExchangeErr::Blocked: return l::blocked(f.landed);
     case ExchangeErr::Other: break;
   }
   return f.member ? l::memberOther(who, httpStatus, f.landed) : l::other(who, httpStatus, said, f.landed);

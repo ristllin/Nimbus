@@ -138,7 +138,7 @@ static void test_reread_once_after_the_park_ends_replaces_the_row() {
   l.cls = orch::MediaClass::NotRead;
   l.detail = first.words;
   rig.storeRow(orch::mediaSegment(l));
-  TEST_ASSERT_EQUAL_STRING(("[image 1/1 ref=" + kRef + "] (not read: openai out of credit (HTTP 429))").c_str(),
+  TEST_ASSERT_EQUAL_STRING(("[image 1/1 ref=" + kRef + "] (not read: OpenAI is refusing this account, usually for its credit or a limit set on it)").c_str(),
                            rig.rowText().c_str());
   TEST_ASSERT_TRUE(vision::recordQueue().push(recordFor(sizeof rig.photo)));
   // 2) while the provider is parked: nothing is due, nothing is sent.

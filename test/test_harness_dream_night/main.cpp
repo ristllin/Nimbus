@@ -315,7 +315,8 @@ static void test_quiet_billing_switch_keeps_the_notice_latch_armed() {
   const orch::FireOutcome attended = r.routineTurn();
   TEST_ASSERT_TRUE(attended.ok);
   TEST_ASSERT_EQUAL(1, (int)r.delivered.size());
-  TEST_ASSERT_TRUE(r.delivered[0].second.find("out of credit") != std::string::npos);
+  // E2-COPYA: a billing switch at 400 in the one cause decision's words (never "out of credit" without a 402).
+  TEST_ASSERT_TRUE(r.delivered[0].second.find("is refusing this account") != std::string::npos);
   // ...and the episode's second notice stays quiet (one per episode).
   const orch::FireOutcome attended2 = r.routineTurn();
   TEST_ASSERT_TRUE(attended2.ok);

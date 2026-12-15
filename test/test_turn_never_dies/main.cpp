@@ -1281,7 +1281,7 @@ static void test_failed_synthesis_keeps_the_next_step_notice() {
   struct Case { int status; const char* body; const char* words; };
   const Case cases[] = {
       {402, "{\"message\":\"Payment required: add credit to continue.\"}", "Add credit"},
-      {401, "{\"message\":\"Unauthorized\"}", "rejected its key"},
+      {401, "{\"message\":\"Unauthorized\"}", "refused the key"},   // E2-COPYA: the one cause decision
   };
   for (const Case& c : cases) {
     orch::providerPark().clear();

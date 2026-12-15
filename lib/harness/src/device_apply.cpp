@@ -27,7 +27,8 @@ static std::string headPauseRefusal(const ValidatedAction& va, const DeviceApply
   if (head.empty() || head == va.orchProvider) return std::string();
   const nimbus::orch::ProviderSlot* h = nimbus::orch::findProviderSlot(head.c_str());
   const std::string headLabel = h ? h->label : head;
-  const std::string closed = nimbus::orch::headPauseNote(headLabel, d.headPause(head));
+  // The refusal is the device tool's result and engine 1's next-turn summary: a model reads it (E2-COPYA, last read).
+  const std::string closed = nimbus::orch::headPauseNoteForModel(headLabel, d.headPause(head));
   const nimbus::orch::OwnerMessage owner = d.ownerMessage ? d.ownerMessage() : nimbus::orch::OwnerMessage();
   const uint32_t now = d.nowMs ? d.nowMs() : 0;
   if (nimbus::orch::headSwitchGuard().allow(head, closed, va.orchProvider, va.orchModel, owner, now))
