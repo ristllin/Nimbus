@@ -1,5 +1,6 @@
 {
   "lane": "E2-COPYC",
   "allowance_bytes": 2048,
-  "why": "the copy pass of 15 Dec 2026, surface 'the device speaks first' (lane E2-COPYC): base 6068e55fc and the tip built in the same worktree: esp32s3-cyd-e2 6,244,432 -> 6,244,672 B (+240 B), esp32s3-cyd 6,335,296 -> 6,337,072 B (+1,776 B: the update, boot, storage, voice and page lines in the owner's words, the boot row's reason phrase, the download notice's site, the page's send-failure helper)"
+  "envs": {"esp32s3-cyd": 4864, "esp32s3-cyd-e2": 3072},
+  "why": "the copy pass of 15 Dec 2026, surface 'the device speaks first' (lane E2-COPYC) and its review rework: base 6068e55fc and the tip built in the same worktree: esp32s3-cyd-e2 6,244,432 -> 6,247,296 B (+2,864 B), esp32s3-cyd 6,335,296 -> 6,340,016 B (+4,720 B): the lines in the owner's words, one install refusal line per cause (installRefusalCopy) on /update, the menu and the page, the check/install split of the update status, the boot row's reason phrase, the card notices' next steps and the SdNotice value, the chat chip's Details. The two env figures over 2,048 B wait for the coordinator's word"
 }
