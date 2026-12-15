@@ -419,7 +419,7 @@ Orchestrator mode first.
 
 ## Going back to the released engine
 
-Since v6.0.0 the new engine is the stable release, and v5.2.2 is the last over-the-air release
+Since v6.0.0 the new engine is the stable release, and v5.2.1 is the last over-the-air release
 of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered v6.0.0
 as its update.
 
@@ -429,13 +429,17 @@ release (v6.0.0) is not older than this firmware and there is nothing to go back
 
 1. Turn automatic updates off (Settings > Software update), or the device installs v6.0.0
    again by itself after the restart.
-2. Download the v5.2.2 image of your device type from the v5.2.2 release on the
-   [releases page](https://github.com/ristllin/nimbus-fw-releases/releases/tag/v5.2.2)
+2. Download the v5.2.1 image of your device type from the v5.2.1 release on the
+   [releases page](https://github.com/ristllin/nimbus-fw-releases/releases/tag/v5.2.1)
    (`firmware-nimbus-tft.bin`, `firmware-freenove.bin`, `firmware-freenove-35.bin` or
    `firmware-freenove-40.bin`).
 3. Flash it over USB with `python3 tools/push_firmware.py --port <port> <image>` (see
    "Update over the USB cable" below). This keeps the files, the settings and the
-   conversation. The web flasher installs v6.0.0, not v5.2.2.
+   conversation. The web flasher installs v6.0.0, not v5.2.1.
+
+v5.2.1 keeps two known defects that v6.0.0 cures, and no v5.2.x release follows to fix them: do
+not use Format Card on it (format the card on a computer), and it can rarely restart by itself
+just after a background task that used the network ends ([changelog](changelog.md)).
 
 `/update back` still works whenever the stable release is older than the running firmware (for
 example if a later release goes back to the earlier engine). The device

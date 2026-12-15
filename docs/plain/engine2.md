@@ -110,9 +110,9 @@ Every command except `/help` is owner-only and runs before any model call.
 
 ## The way back
 
-Since v6.0.0 the new engine is the stable release, and v5.2.2 is the earlier engine's last
+Since v6.0.0 the new engine is the stable release, and v5.2.1 is the earlier engine's last
 over-the-air release. `/update back` answers that there is nothing older to go back to. The way
-back is a cable: turn automatic updates off, then flash the v5.2.2 image of the device's type over
+back is a cable: turn automatic updates off, then flash the v5.2.1 image of the device's type over
 USB (`tools/push_firmware.py`). Files, the standing rules and the conversation stay on the device
 and the earlier engine uses them. Notes saved on the new engine stay on the device too, but the
 earlier engine does not read them.

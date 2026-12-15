@@ -31,17 +31,23 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   by hand is always possible: `/update`, the web page's Install Update button or the device menu install
   it whatever the model. Devices on v5.1.2 or older do not read this check and install v6.0.0 by
   themselves when automatic updates are on.
-- **v5.2.2 is the last over-the-air release of the earlier engine.** After v6.0.0 there is no newer
-  release of the earlier engine to update to over the air. A device that stays on v5.2.x keeps working
-  as it is; v6.0.0 is offered to it as the update.
+- **v5.2.1 is the last over-the-air release of the earlier engine.** No further v5.2.x release
+  follows: after v6.0.0 there is no newer release of the earlier engine to update to over the air. A
+  device that stays on v5.2.1 or older keeps working as it is, and v6.0.0 is offered to it as the update.
+- **A device that stays on v5.2.1 keeps two known defects that v6.0.0 cures.** Format Card can leave a
+  card the device can no longer open: do not use Format Card on v5.2.1 or older (format the card on a
+  computer instead). And, rarely, the device can restart by itself just after a background task that
+  used the network ends (after checking a key, the daily update check, a voice-list download or a Cloud
+  link code); it comes back up on its own, and it was never seen on the bench on a released version.
+  Both are fixed in v6.0.0.
 - **The way back after v6.0.0 is a cable.** `/update back` answers that there is nothing older to go
   back to, because v6.0.0 is now the stable release. To go back, turn automatic updates off first (or the
-  device takes v6.0.0 again by itself), then flash the v5.2.2 image of your device type from the v5.2.2
-  release over USB with `tools/push_firmware.py` (docs/ota.md, "Update over the USB cable"), which keeps
-  the files and the conversation. Files, your rules and the conversation stay on the device and v5.2.2
-  uses them. Notes the new engine saved (its pinned rules and facts and the unpinned shelf, in
-  `/data/notes`) are kept on the device too, but v5.2.2 does not read them. The web flasher installs
-  v6.0.0, not v5.2.2.
+  device takes v6.0.0 again by itself), then flash the v5.2.1 image of your device type from the v5.2.1
+  release over USB with `tools/push_firmware.py` (docs/ota.md, "Going back to the released engine" and
+  "Update over the USB cable"), which keeps the files and the conversation. Files, your rules and the
+  conversation stay on the device and v5.2.1 uses them. Notes the new engine saved (its pinned rules and facts and the unpinned shelf, in
+  `/data/notes`) are kept on the device too, but v5.2.1 does not read them. The web flasher installs
+  v6.0.0, not v5.2.1.
 - **Format Card tells the truth when it fails.** A format that fails partway may already have changed the
   card, so the device now tries it up to three times and says what happened on the screen and on the
   Danger zone page, including when the card no longer opens (then it needs a computer). A card that does
