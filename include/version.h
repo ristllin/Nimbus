@@ -16,11 +16,16 @@
 // tree keep the quoted NIMBUS_FW_VERSION line below: it is the one line tools/release_gate/
 // tag_shape.py and release.yml read (they match the name followed by a quoted value, and the
 // engine-2 name and the engine-2 alias do not match that; test_tag_shape.py pins it).
-#define NIMBUS_FW_VERSION_ENGINE2 "v5.9.0"
+// Lane E2-FLIP (v6.0.0): the engine-1 line of THIS tree is v5.1.99. The released engine ships from
+// its own branch (release/v5.2.x), so an engine-1 image of this tree is no release: it reads below
+// every published v5.2.x and equal to none, and is never the engine-2 line (tag_shape.py would then
+// build the engine-1 nimbusd image under an engine-2 tag). Only a rollback branch raises it, above
+// the engine-2 line it undoes.
+#define NIMBUS_FW_VERSION_ENGINE2 "v6.0.0"
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #define NIMBUS_FW_VERSION NIMBUS_FW_VERSION_ENGINE2
 #else
-#define NIMBUS_FW_VERSION "v5.2.1"
+#define NIMBUS_FW_VERSION "v5.1.99"
 #endif
 
 #ifndef NIMBUS_FW_BUILD

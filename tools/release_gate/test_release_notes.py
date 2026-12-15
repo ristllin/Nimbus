@@ -118,11 +118,22 @@ def test_the_policy_follows_the_tag_channels(tmp_path, monkeypatch, capsys):
 def test_the_current_version_has_its_line():
     """The per-push guard (checks.yml runs pytest tools/release_gate): a bump of
     include/version.h without docs/release-notes/<version>.txt fails CI before anyone
-    can tag it."""
-    version = rn.current_version(rn.VERSION_H.read_text())
+    can tag it. Both lines are checked: the engine-2 line always, the engine-1 line when it
+    names a release (lane E2-FLIP: from v6.0.0 the engine-1 line of the main tree is v5.1.99,
+    below every published v5.2.x and no release; a rollback branch raises it, and then it
+    needs its line)."""
+    import tag_shape
+
+    text = rn.VERSION_H.read_text()
+    version = rn.current_version(text)
     assert version, "include/version.h has no NIMBUS_FW_VERSION"
-    line, why = rn.line_for(version)
-    assert line is not None and (line or rn.policy(version) != rn.REQUIRED), why
+    versions = [tag_shape.read_engine2_version(text)]
+    if tuple(int(x) for x in re.findall(r"\d+", version)[:3]) >= (5, 2, 0):
+        versions.append(version)
+    assert versions[0], "include/version.h has no NIMBUS_FW_VERSION_ENGINE2"
+    for v in versions:
+        line, why = rn.line_for(v)
+        assert line is not None and (line or rn.policy(v) != rn.REQUIRED), why
 
 
 def test_run_gate_host_checks_include_the_line():
