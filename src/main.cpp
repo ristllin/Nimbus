@@ -999,10 +999,11 @@ static bool orchSendSink(const String& chatId, const String& text) {
 // chat on Telegram and the web chat, as the other device notices go. Runs on the poll
 // task (stagedWorkRun): never silent, and never a card-lock wait on the main loop.
 static void sendSdOutageNotice() {
-  const std::string text = agent::memory::sdOutageNoticeText();
+  const nimbus::SdNotice kind = agent::memory::sdOutageNoticeKind();
+  const std::string text = nimbus::sdNoticeText(kind);
   // Lane E2-Z72: the log names the notice that went (boot 330 logged "not answering" while the text sent was the
-  // recovery notice, PC-0564, and the card worked through the recovery).
-  const bool recovery = text == nimbus::sdRecoveryOnNotice();
+  // recovery notice, PC-0564, and the card worked through the recovery). The choice is the value, not the words.
+  const bool recovery = kind == nimbus::SdNotice::RecoveryOn;
   const String owner = agent::orchestrator::firstAllowedChat();
   const bool tg = owner.length() && agent::telegram::send(owner, String(text.c_str()), /*block=*/false);
   agent::memory::captureMessage("web", "assistant", nimbus::orch::MsgKind::Message, String(text.c_str()),
@@ -1187,7 +1188,7 @@ static uint8_t  g_updateAnim = 0;      // Software update indeterminate-bar phas
 static nimbus::ota::UpdateView otaViewNow() {
   return nimbus::ota::updateView(
       nimbus::ota::stateFromStr(otaupd::statusStr()), otaupd::progressPct(),
-      otaupd::latestSeen().c_str(), otaupd::lastError(), NIMBUS_FW_VERSION);
+      otaupd::latestSeen().c_str(), otaupd::lastError(), NIMBUS_FW_VERSION, otaupd::lastErrorWasInstall());
 }
 // (g_rebootPending - the deferred-reboot flag serviced at the top of loop() - is
 // declared with the device-action override state above, since the orchestrator
@@ -1358,6 +1359,7 @@ static void fillVoiceCtx(render::ScreenCtx& c) {
         c.voiceDetail = detail;
         c.voiceTone = 1;   // alert
         c.micBusy = true;
+        c.micPaused = true;   // not a short wait: "Paused", never "One moment" (review copyc-3)
       }
     }
     return;
@@ -3497,9 +3499,8 @@ static void otaEventHook(int ev, const char* a, const char* b) {
       // paused, stopped or restarted for it.
       // a: "real", "dry" (a test run that installs nothing) or "usb" (the cable).
       if (a && !strcmp(a, "usb")) agent::memory::captureEvent("ota", "Installing an update over USB");
-      else if (a && !strcmp(a, "dry"))
-        agent::memory::captureEvent("ota", String("Testing the update to version ") + otaupd::latestSeen() +
-                                               " (nothing is installed)");
+      else if (a && !strcmp(a, "dry"))   // a test run installs nothing: the log only, not the owner's timeline
+        agent::alogf("[ota] test run of the update to %s (nothing is installed)", otaupd::latestSeen().c_str());
       else agent::memory::captureEvent("ota", String("Installing version ") + otaupd::latestSeen());
       break;
     case otaupd::EvInstallFail:
@@ -3676,11 +3677,16 @@ static String bootRowText() {
   const bool dumpThisReset = boot["crash"]["thisReset"] | false;
   String why;
   if (nimbus::sys::isCrashReset(rr) || dumpThisReset) {
+    // The fingerprint names this crash only when the stored dump is this reset's, valid and not one
+    // seen before (crash_summary oneLiner's test); else plain R01 (review copyc-1).
     const char* fp = boot["crash"]["fp"] | "";
-    why = String("a problem it recovered from (ref R01") + (strlen(fp) >= 4 ? String("-") + String(fp).substring(0, 4)
-                                                                             : String()) + ")";
-  } else if (rr == (int)ResetReason::PowerOn || rr == (int)ResetReason::Brownout ||
-             rr == (int)ResetReason::PwrGlitch) {
+    const char* state = boot["crash"]["state"] | "";
+    const bool mine = dumpThisReset && !strcmp(state, "valid") && (boot["crash"]["new"] | true) && strlen(fp) >= 4;
+    why = String("a problem it recovered from (ref R01") + (mine ? String("-") + String(fp).substring(0, 4) : String()) +
+          ")";
+  } else if (rr == (int)ResetReason::PowerOn) {
+    why = "being plugged in";   // every cold start, the person's own replug included (review copyc-2)
+  } else if (rr == (int)ResetReason::Brownout || rr == (int)ResetReason::PwrGlitch) {
     why = "a power cut";
   } else if (rr == (int)ResetReason::DeepSleep) {
     why = "sleeping";
@@ -3761,20 +3767,9 @@ void setup() {
         return String("Installing version ") + otaupd::latestSeen() +
                ". The device restarts in about two minutes; keep it plugged in.";
       }
-      String w = why && why[0] ? why : "busy";
-      // low-heap: too little memory even to run it on the poll task.
-      if (w == "low-heap")
-        return "The device is too busy to update right now. Try again in a few minutes. (ref U02)";
-      if (w == "unsupported")
-        return "This device can't update over Wi-Fi. Connect it to a computer with a USB cable and use the installer "
-               "page to update it.";
-      if (w == "no-wifi") return "The device isn't on Wi-Fi. Connect it and try again.";
-      if (w == "need-power")
-        return "Battery is low. Connect power, then send /update again. It will also install on its own once you plug in.";
-      if (w == "need-recalibrate")
-        return "The battery level may be wrong, so the update waits. Charge the device fully, then send /update again.";
-      agent::alogf("[ota] /update install refused: %s (ref U03)", w.c_str());
-      return "Couldn't start the update. Try again in a few minutes. (ref U03)";
+      const char* w = why && why[0] ? why : "busy";
+      agent::alogf("[ota] /update install refused: %s", w);
+      return nimbus::ota::installRefusalCopy(w, /*chat=*/true);   // its own cause and step, by the code
     }
     if (st == "error") {
       // The cause (otaupd::lastError()) is in the device log and on /api/state.
@@ -5761,9 +5756,9 @@ static void settleMenuAfterMutation(uint32_t now) {
       // submenu path is overkill - surface the reason on the panel Ask,
       // STICKY (holds until a click) so the menu-close cleanup below can't
       // wipe it in this same event pass (prism v3.1.0 finding).
-      agent::alogf("[ota] menu install refused: %s (ref U03)", why ? why : "unknown");
-      g_askOverride = "Couldn't start the update. Try again in a few minutes. (ref U03)\nStill on version "
-                      NIMBUS_FW_VERSION ".";
+      agent::alogf("[ota] menu install refused: %s", why ? why : "unknown");
+      g_askOverride = String(nimbus::ota::installRefusalCopy(why, /*chat=*/false)) +
+                      "\nStill on version " NIMBUS_FW_VERSION ".";
       g_askSticky = true; g_askPage = 0;
       installRefusedAsk = true;
       renderScreen(attn::ScreenId::Ask, -1);
