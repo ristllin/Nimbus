@@ -1,4 +1,4 @@
-Page +2,537 B; esp32s3-cyd-e2 +2,104 B and esp32s3-cyd +2,580 B measured at 6068e55fc (the last commit adds 14 page bytes): over the 2,048 B per-env allowance, needs the coordinator's word.
+Page +4,589 B (392,049 -> 396,638) after the review rework: over the 2,816 B per-env allowance granted; device images not rebuilt (last measured at 6068e55fc: esp32s3-cyd-e2 +2,104 B, esp32s3-cyd +2,580 B for a +2,523 B page).
 
 # E2-UI1: the Skills page searches, cards open skills, refreshes keep unsaved edits, moderation words
 
@@ -12,18 +12,19 @@ Page +2,537 B; esp32s3-cyd-e2 +2,104 B and esp32s3-cyd +2,580 B measured at 6068
 - Safety > Moderation says who is screened (people approved on Telegram who are not admins: guests and users), that unapproved people get no answer, that the owner, the web page and voice are never screened, that with no one else approved the two checks cost nothing, and that the third switch covers downloads under Scan, then keep in anyone's chat. `107_moderation_words` (red on 89c9b7712).
 - The self-approve checkbox sits left of its label at phone width; the spec asserts that for it and the three moderation boxes.
 
-## Controls a poller writes, now guarded
-applyOrch (5 s): fetchpol, modInbound, modOutbound, modInjection, custBase, custConv, custModel, sttProv, ttsProv, ttsOn, loopRounds, the engine-2 rows, compactKB, tlsSlots, tlsVerify, capProbe, capProbeH, loopDeadline, sfxLvlN, sfxLvlO, sfxTheme, sfxVol, directive, the provider model selects (orchM_*, subM_*). applyState (3 s): autoUpd, usbCfm, lbRing, lbSaver, battMon, sleepMv, wakeMv, sleepOvr, brightOvr, battCapMah, battRtop, battRbot, battChem, battCells, battCurve, the battery-mode radios, mode, scrFlip, saverMin, tchCal, tSwap, tFlipX, tFlipY. loadMemStats (6 s): emb_provider, emb_model, emb_dims. loadTelegram (7 s): tgPublic. Already guarded and unchanged: orchLoop, midFail, codeSbx, orchTrace, orchHost, devName, devTz, day_starts, the prefs editor, the spend ceiling fields, the price rows. loadHealth and loadTenants write no control.
+## Review rework (f0d78cabb review)
+- A (61b22311e): one mechanism. SAVES lists the polled controls that have a Save, its message line and fields; only those are marked; an edit clears the Save's line; a successful Save clears every mark it posted, whichever function posted it; a failed Save keeps them and says so. Controls that apply on change are never marked: no refresh lands while a settings write is in flight, a refresh started before one is dropped, and a failed write shows the device value on the next refresh (Open access re-reads at once). Models Save Changes posts only Models fields. `108_save_rules`. The full control table is in PROGRESS.md.
+- B (65ded2acc): opening another skill over unsaved text asks first; Save writes to the loaded skill ("Saving to: <id>"); Enter picks the first option; stale replies dropped; list re-read on focus after 5 s; listbox named Skills. `109_skill_editor`.
+- C (f564d9d0a): each moderation sentence true for its switch; the notice a refused guest gets; docs/spend-ceiling.md says guests and users (both packs regenerated, PC-0608). `107_moderation_words`.
 
 ## Routes per engine
 /api/skills/list and /api/skills/get: engine 1 and engine 2 on the device (web_skills.cpp), the hosted daemon (web_api.h skillsList, same body). /api/tools cards: the device lists one `skill:<id>` row per stored skill on both engines; the daemon lists none, so its page says "No skills installed" under the search, which still lists the daemon's stored skills. A built-in skill (engine 1) loads read-only as before. No new route.
 
-## Gates (final tip)
-Browser suite at d6b1a853b: 815 passed, 5 skipped, 6 failed, the same six as the base (12_render_fidelity memory x2 and 83_code_sandbox:134, each at both widths). Snapshot check OK. pre-commit over 51eb80a2c..HEAD passed. `python3 -m pytest tools/release_gate tools/release`: 1392 passed, 5 skipped. `make -C nimbusd test`: ALL NIMBUSD TESTS PASSED. Native: test_nvs_full, test_orch_moderation passed. Builds esp32s3-cyd-e2 and esp32s3-cyd: SUCCESS at tip and base.
+## Gates (final tip f564d9d0a)
+Browser suite: 839 passed, 5 skipped, 6 failed, the same six as the base (12_render_fidelity memory x2 and 83_code_sandbox:134, each at both widths). Snapshot check OK. pre-commit over 51eb80a2c..HEAD passed. `python3 -m pytest tools/release_gate tools/release`: 1392 passed, 5 skipped. `make -C nimbusd test`: ALL NIMBUSD TESTS PASSED. Native (at 6068e55fc): test_nvs_full, test_orch_moderation passed. Builds (at 6068e55fc) SUCCESS; not rebuilt after the rework (bytes over the allowance).
 
 ## Cross-lane edits
-include/web/ui_js.h 18-34 (the _mark/_put helpers), every poller write named above, 5440-5480 (skill search), loadTools skill cards; include/web/ui_shell.h 128-134; include/web/ui_agent.h 202-204; include/web/ui_loops.h 93-101; src/net/webui.cpp 2016-2025; test/test_nvs_full/main.cpp 1653; regenerated tools/webui_page.snapshot and nimbusd/src/webui_page.h.
+include/web/ui_js.h 18-62 (SAVES, _mark, _put, the write generation), loadOrch, loadState, loadTelegram, loadMemStats, every Save handler named in PROGRESS.md, _orchSavePayload/_toolUsePayload, 5440-5560 (skill editor and search), loadTools skill cards; include/web/ui_shell.h 128-134; include/web/ui_agent.h 202-204; include/web/ui_loops.h 93-101; src/net/webui.cpp 2016-2025; test/test_nvs_full/main.cpp 1653; regenerated tools/webui_page.snapshot and nimbusd/src/webui_page.h.
 
 ## Found, not fixed
-- The provider priority lists (renderPrio) save on each change and are redrawn from the device on every refresh, so a change whose save failed is drawn back to the stored order (the failure toast shows).
-- docs/spend-ceiling.md (in the docs pack) still says "screening of guests' messages"; true for guests, users are screened too. Left to keep the pack unchanged (no PC ledger entry spent).
+- The provider priority lists (renderPrio) save on each change and are redrawn from the device on every refresh, so a change whose save failed is drawn back to the stored order (the failure toast shows); this matches the apply-on-change rule.
