@@ -22,7 +22,7 @@ std::string errorTitle(const std::string&) { return "Voice problem"; }
 std::string httpDetail(int http) {
   const std::string code = std::to_string(http);
   if (http == 0) return "The voice service didn't answer. Try again. (ref V01)";
-  if (http == 401 || http == 403) return "Voice key refused. Check Models > Voice. (ref V02-" + code + ")";
+  if (http == 401 || http == 403) return "Key refused. See Assistant > Models > Voice. (ref V02-" + code + ")";
   if (http == 429) return "Voice is busy right now. Wait a minute and try again. (ref V03)";
   return "The voice service had a problem. Try again. (ref V04-" + code + ")";
 }

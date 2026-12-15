@@ -63,7 +63,7 @@ try again):
 | You see | What happened |
 |---|---|
 | **No network**: Check Wi-Fi and try again. | The device is not on Wi-Fi (shown at once, without waiting for a timeout), or it is on Wi-Fi but the speech-to-text service cannot be reached (shown within about 10 seconds). The ring breathes. |
-| **Voice problem** | The voice service answered with an error, or did not answer in time. "Voice key refused" means the voice key needs checking on the device's web page under Assistant > Models > Voice. The line ends with a short reference (for example "ref V02-401") for support. |
+| **Voice problem** | The voice service answered with an error, or did not answer in time. "Key refused" means the voice key needs checking on the device's web page under Assistant > Models > Voice. The line ends with a short reference (for example "ref V02-401") for support. |
 | **Voice unavailable** | The provider refused the request, for example out of credit or rate limited. |
 | **Still busy** | Your last request is still finishing. Try again in a moment. |
 | **Didn't hear you** | The mic recorded nothing: hold the button while you speak. |
