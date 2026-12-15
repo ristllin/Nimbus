@@ -1,6 +1,9 @@
 {
   "lane": "E2-COPYC",
   "allowance_bytes": 2048,
-  "envs": {"esp32s3-cyd": 7168, "esp32s3-cyd-e2": 6144},
-  "why": "the copy pass of 15 Dec 2026, surface 'the device speaks first' (lane E2-COPYC), its review, second and third reads and item 15, rebased onto rb-main 359c94d53 (E2-UI1, E2-COPYB merged): base 359c94d53 and the tip built in the same worktree: esp32s3-cyd-e2 6,263,296 -> 6,269,200 B (+5,904 B), esp32s3-cyd 6,346,224 -> 6,353,264 B (+7,040 B). Ruling 274 granted 3,072 B and 4,864 B and 2,048 B an env for the second read's round; the third read's round and item 15 (the min-version notice, the held notice by setting, the way-back refusal lines, the support page) take it past 4,096 / 6,144 B: the figures here wait for the coordinator's word"
+  "envs": {
+    "esp32s3-cyd": 7168,
+    "esp32s3-cyd-e2": 6144
+  },
+  "why": "the copy pass of 15 Dec 2026, surface 'the device speaks first' (lane E2-COPYC), its review, second and third reads and item 15, rebased onto rb-main 359c94d53 (E2-UI1, E2-COPYB merged): base 359c94d53 and the tip built in the same worktree: esp32s3-cyd-e2 6,263,296 -> 6,269,200 B (+5,904 B), esp32s3-cyd 6,346,224 -> 6,353,264 B (+7,040 B). Ruling 274 granted 3,072 B and 4,864 B and 2,048 B an env for the second read's round; the third read's round and item 15 (the min-version notice, the held notice by setting, the way-back refusal lines, the support page) take it past 4,096 / 6,144 B: granted by the coordinator at the merge (ruling 286): 6,144 B on esp32s3-cyd-e2 and 7,168 B on esp32s3-cyd"
 }
