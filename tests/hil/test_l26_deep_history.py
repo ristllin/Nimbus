@@ -298,7 +298,14 @@ def test_deep_queries_did_not_reboot_the_device(filled):
     # that never existed, which passes for the wrong reason on a healthy board).
     def boot_rows():
         rows = _epi(b, session="system", limit=50).get("messages", [])
-        return [m["id"] for m in rows if "Booted" in m.get("text", "")]
+        # A boot row: tagged ev:boot; its words are "Started on version ..." since the copy pass of
+        # 15 Dec 2026 ("Booted ..." before).
+        return [
+            m["id"]
+            for m in rows
+            if "ev:boot" in str(m.get("tags") or "")
+            or str(m.get("text") or "").startswith(("Started on version ", "Booted "))
+        ]
 
     before_ids = boot_rows()
     for _ in range(3):  # a few more deep reads, deliberately
