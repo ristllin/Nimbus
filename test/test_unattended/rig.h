@@ -141,6 +141,8 @@ class Rig {
   orch::Principal who = orch::principalForRole("1001", orch::Role::Admin);
   sp::ScriptedProvider ownerModel, routineModel;
   plain::HeadCost cost;   // the routines' head cost (the spend guard)
+  int storedRounds = 0;        // E2-PAR1: the owner's rounds setting (orchLoopRnds; 0: unset, the default 8)
+  uint32_t loopDeadlineS = 0;  // E2-PAR1: the owner's loop deadline (orchLoopDlS; 0: unset, the default 600 s)
   std::string heldFile;   // the outbox on the card
   std::unique_ptr<plain::HeldStore> held;
   plain::QuietHours quiet;
@@ -223,6 +225,7 @@ class Rig {
     d.held = held.get();
     d.owner = sink();
     d.quiet = quiet;
+    d.loopDeadlineS = loopDeadlineS;
     return d;
   }
 
@@ -276,6 +279,7 @@ class Rig {
     out.head.key = [] { return std::string("sk-fake-unattended"); };
     out.wire = txb::batteryWire(t.dialect);
     if (routine) out.cost = cost;
+    out.storedRounds = storedRounds;
     return tx::Status::success();
   }
 

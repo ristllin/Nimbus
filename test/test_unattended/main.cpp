@@ -749,48 +749,87 @@ void expectHonestStop(Rig& rig, const plain::FireReport& rep, const char* slug, 
   if (!text.empty()) TEST_ASSERT_TRUE(contains(rig.ownerNotes()[0], text));
 }
 
+// Lane E2-PAR1 item 5 (parity audit automation-routine-limits): a fire runs under the owner's rounds setting (default
+// 8, as v5.2.1's orchLoopRnds) and never under fewer than 6; the line the owner reads names the limit ("rounds").
 void test_a_routine_that_reaches_its_round_limit_ends_honestly() {
-  for (const char* last : {"partial: two of five done", ""}) {
-    Rig rig;
-    TEST_ASSERT_TRUE(rig.boot().ok());
-    loopForever(rig, last);
-    std::mt19937 r(21);
-    plain::RoutineFire f = makeFire(r, rig.epoch);
-    plain::FireReport rep;
-    TEST_ASSERT_TRUE(rig.fire(f, rep).ok());
-    TEST_ASSERT_EQUAL(plain::kRoutineRounds + 1, (int)rig.routineModel.requests().size());
-    TEST_ASSERT_EQUAL_STRING("none", rig.routineModel.last().view.toolChoice.c_str());
-    expectHonestStop(rig, rep, "rounds", last);
+  struct Case {
+    int stored;
+    int rounds;
+  };
+  for (const Case k : {Case{0, 8}, Case{12, 12}, Case{3, 6}}) {
+    for (const char* last : {"partial: two of five done", ""}) {
+      Rig rig;
+      rig.storedRounds = k.stored;
+      TEST_ASSERT_TRUE(rig.boot().ok());
+      loopForever(rig, last);
+      std::mt19937 r(21);
+      plain::RoutineFire f = makeFire(r, rig.epoch);
+      plain::FireReport rep;
+      TEST_ASSERT_TRUE(rig.fire(f, rep).ok());
+      TEST_ASSERT_EQUAL(k.rounds + 1, (int)rig.routineModel.requests().size());
+      TEST_ASSERT_EQUAL_STRING("none", rig.routineModel.last().view.toolChoice.c_str());
+      expectHonestStop(rig, rep, "rounds", last);
+    }
   }
 }
 
+// E2-PAR1: the time limit is the owner's loop deadline (default 600 s, as v5.2.1's orchLoopDlS), never under 180 s;
+// the time guard trips at half of it and the last round ends inside it. The owner's line names "time".
 void test_a_routine_that_reaches_its_time_limit_ends_honestly() {
-  Rig rig;
-  TEST_ASSERT_TRUE(rig.boot().ok());
-  loopForever(rig, "ran out of time", 30000);
-  std::mt19937 r(23);
-  plain::FireReport rep;
-  const uint32_t t0 = rig.ms;
-  TEST_ASSERT_TRUE(rig.fire(makeFire(r, rig.epoch), rep).ok());
-  TEST_ASSERT_TRUE((int)rig.routineModel.requests().size() <= 4);
-  TEST_ASSERT_TRUE(rig.ms - t0 <= plain::kRoutineHardMs);
-  expectHonestStop(rig, rep, "time", "ran out of time");
+  struct Case {
+    uint32_t deadlineS;
+    uint32_t hardMs;
+    int minRequests;
+  };
+  for (const Case k : {Case{0, 600000, 9}, Case{60, 180000, 2}}) {
+    Rig rig;
+    rig.storedRounds = 32;   // the rounds are not what stops it
+    rig.loopDeadlineS = k.deadlineS;
+    TEST_ASSERT_TRUE(rig.boot().ok());
+    loopForever(rig, "ran out of time", 30000);
+    std::mt19937 r(23);
+    plain::FireReport rep;
+    const uint32_t t0 = rig.ms;
+    TEST_ASSERT_TRUE(rig.fire(makeFire(r, rig.epoch), rep).ok());
+    TEST_ASSERT_TRUE_MESSAGE((int)rig.routineModel.requests().size() >= k.minRequests, "ran to half its deadline");
+    TEST_ASSERT_TRUE_MESSAGE(rig.ms - t0 <= k.hardMs, "ran past its deadline");
+    expectHonestStop(rig, rep, "time", "ran out of time");
+  }
+}
+
+// E2-PAR1: the ceiling itself, from the owner's two settings (the coordinator's ruling of 15 Dec 2026).
+void test_e2par1_the_routine_ceiling_follows_the_owners_settings() {
+  const plain::TurnCeiling d = plain::routineCeiling(0, 0);
+  TEST_ASSERT_EQUAL(8, d.rounds);
+  TEST_ASSERT_EQUAL_UINT32(600000, d.hardWallMs);
+  TEST_ASSERT_EQUAL_UINT32(300000, d.softWallMs);
+  TEST_ASSERT_EQUAL_UINT32(250000, d.spendMicroUsd);   // 0.25 USD a fire: a runaway stop
+  const plain::TurnCeiling hi = plain::routineCeiling(20, 900);
+  TEST_ASSERT_EQUAL(20, hi.rounds);
+  TEST_ASSERT_EQUAL_UINT32(900000, hi.hardWallMs);
+  TEST_ASSERT_EQUAL_UINT32(450000, hi.softWallMs);
+  const plain::TurnCeiling lo = plain::routineCeiling(2, 30);
+  TEST_ASSERT_EQUAL(6, lo.rounds);
+  TEST_ASSERT_EQUAL_UINT32(180000, lo.hardWallMs);
+  TEST_ASSERT_EQUAL_UINT32(90000, lo.softWallMs);
+  TEST_ASSERT_EQUAL(32, plain::routineCeiling(99, 99999).rounds);   // the settings' own ranges bound them
+  TEST_ASSERT_EQUAL_UINT32(3600000, plain::routineCeiling(99, 99999).hardWallMs);
 }
 
 void test_a_routine_that_reaches_its_spend_limit_ends_honestly() {
   Rig rig;
-  rig.cost.inMicroPerM = 3000000;    // 3 USD per 1M input tokens: 4,000 tokens = 0.012 USD a request
-  rig.cost.outMicroPerM = 15000000;
+  rig.cost.inMicroPerM = 15000000;   // 15 USD per 1M input tokens: 4,000 tokens = 0.06 USD a request
+  rig.cost.outMicroPerM = 75000000;
   TEST_ASSERT_TRUE(rig.boot().ok());
   loopForever(rig, "spent enough");
   std::mt19937 r(25);
   plain::FireReport rep;
   TEST_ASSERT_TRUE(rig.fire(makeFire(r, rig.epoch), rep).ok());
-  TEST_ASSERT_TRUE((int)rig.routineModel.requests().size() < plain::kRoutineRounds + 1);
+  TEST_ASSERT_TRUE((int)rig.routineModel.requests().size() < 8 + 1);   // before the default 8 rounds
   TEST_ASSERT_TRUE(rep.outcome.end.microUsd >= plain::kRoutineMaxMicroUsd);   // it stopped for spend
-  // A request costs 13,500 micro-USD here: the trip is seen at the round boundary after the cap is
+  // A request costs 67,500 micro-USD here: the trip is seen at the round boundary after the cap is
   // reached, then the one last round with no tools: at most two requests past it.
-  TEST_ASSERT_TRUE(rep.outcome.end.microUsd <= plain::kRoutineMaxMicroUsd + 2 * 13500);
+  TEST_ASSERT_TRUE(rep.outcome.end.microUsd <= plain::kRoutineMaxMicroUsd + 2 * 67500);
   expectHonestStop(rig, rep, "spend", "spent enough");
 }
 
@@ -814,11 +853,11 @@ void test_counter_a_routine_inside_its_limits_has_no_stop_line() {
   plain::applyCeiling(plain::TurnCeiling{}, l, hard);
   TEST_ASSERT_EQUAL(16, l.rounds);
   TEST_ASSERT_EQUAL(plain::kHardWallMs, hard);
-  plain::applyCeiling(plain::routineCeiling(), l, hard);
-  TEST_ASSERT_EQUAL(plain::kRoutineRounds, l.rounds);
-  TEST_ASSERT_EQUAL(plain::kRoutineSoftMs, l.softWallMs);
+  plain::applyCeiling(plain::routineCeiling(0, 0), l, hard);
+  TEST_ASSERT_EQUAL(8, l.rounds);
+  TEST_ASSERT_EQUAL(300000, l.softWallMs);
   TEST_ASSERT_EQUAL(plain::kRoutineMaxMicroUsd, l.maxSpendMicroUsd);
-  TEST_ASSERT_EQUAL(plain::kRoutineHardMs, hard);
+  TEST_ASSERT_EQUAL(600000, hard);
 }
 
 // ---- the state ------------------------------------------------------------------------------
@@ -872,6 +911,7 @@ int main(int, char**) {
   RUN_TEST(test_counter_the_owners_turn_writes_the_same_file);
   RUN_TEST(test_a_routine_that_reaches_its_round_limit_ends_honestly);
   RUN_TEST(test_a_routine_that_reaches_its_time_limit_ends_honestly);
+  RUN_TEST(test_e2par1_the_routine_ceiling_follows_the_owners_settings);
   RUN_TEST(test_a_routine_that_reaches_its_spend_limit_ends_honestly);
   RUN_TEST(test_counter_a_routine_inside_its_limits_has_no_stop_line);
   RUN_TEST(test_the_state_keeps_the_last_three_outputs_in_2_kb);

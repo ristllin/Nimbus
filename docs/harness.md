@@ -960,8 +960,10 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   every other tool removed; every call is checked again with its arguments in `HookSlot::Policy`
   (`unattendedRefusal`): a write reaches only a listed path, a call to any other name is refused
   and never runs, and nothing schedules after outside content.
-- **Its own limits** (`TurnSetup::ceiling`, `routineCeiling`): 6 rounds, 90 s soft, 180 s hard,
-  0.05 USD a fire (ruling 84 item 9). A fire that reaches one ends honestly: one last round with
+- **Its own limits** (`TurnSetup::ceiling`, `routineCeiling`): the owner's round setting (default 8)
+  and loop deadline (default 600 s) as on the released engine, never under 6 rounds and 180 s; the
+  time guard at half the deadline; 0.25 USD a fire as a runaway stop (ruling 84 item 9; lane
+  E2-PAR1). A fire that reaches one ends honestly: one last round with
   no tools, and what reaches the owner carries "This turn stopped at its <limit> limit" after the
   routine's text (alone when the text is empty), never silence.
 - **Held delivery.** The fire's reply is stored first in the outbox (`HeldStore`, the binding's

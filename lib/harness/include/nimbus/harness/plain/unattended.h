@@ -32,8 +32,9 @@ class TxFiles;
 // policy table, bound here, never
 // copied; every call is checked again with its arguments (nimbus::orch::unattendedRefusal) in
 // HookSlot::Policy, so a write reaches only a path the definition lists. Its limits are its own
-// (6 rounds, 90 s soft, 180 s hard, 0.05 USD a fire: TurnSetup::ceiling) and a routine that
-// reaches one ends honestly: what reaches the owner says it stopped at that limit.
+// (TurnSetup::ceiling, routineCeiling: the owner's rounds and loop deadline, never under 6 rounds
+// and 180 s, and 0.25 USD a fire) and a routine that reaches one ends honestly: what reaches the
+// owner says it stopped at that limit, naming it (rounds, time or spend).
 //
 // Delivery is held delivery: the routine's reply is first stored as a note (the outbox, with
 // HeldFile persistence), then sent to the owner's chat through the owner's delivery and appended
@@ -48,11 +49,17 @@ class TxFiles;
 namespace agent {
 namespace plain {
 
-// A routine's own limits (PRD section 6; ruling 84 item 9 keeps them for unattended work).
-inline constexpr uint8_t kRoutineRounds = 6;
-inline constexpr uint32_t kRoutineSoftMs = 90000;
-inline constexpr uint32_t kRoutineHardMs = 180000;
-inline constexpr uint32_t kRoutineMaxMicroUsd = 50000;   // 0.05 USD a fire
+// A routine's own limits (PRD section 6; ruling 84 item 9). Lane E2-PAR1 (parity audit automation-routine-limits,
+// the coordinator's ruling of 15 Dec 2026): a fire is never tighter than v5.2.1 ran it, under the owner's rounds
+// setting (orchLoopRnds, default 8, 1 to 32) and loop deadline (orchLoopDlS, default 600 s, 30 to 3600 s); PRD
+// section 6's 6 rounds and 180 s stay as the floor. The time guard trips at half the deadline (90 of 180 s, scaled)
+// and the last round ends inside it. The money cap a fire is a runaway stop, not a budget: 0.25 USD.
+inline constexpr uint8_t kRoutineRounds = 6;          // the floor
+inline constexpr uint32_t kRoutineSoftMs = 90000;     // the floor's time guard
+inline constexpr uint32_t kRoutineHardMs = 180000;    // the floor
+inline constexpr int kRoutineDefaultRounds = 8;       // orchLoopRnds unset (v5.2.1's default)
+inline constexpr uint32_t kRoutineDefaultDeadlineS = 600;   // orchLoopDlS unset (v5.2.1's default)
+inline constexpr uint32_t kRoutineMaxMicroUsd = 250000;   // 0.25 USD a fire
 inline constexpr uint32_t kHeldNoteExpiryS = 12 * 3600;
 // A routine id as a transcript key takes: [a-z0-9_-], at most this long ("lp" + 6 hex today).
 inline constexpr size_t kRoutineIdMax = 32;
@@ -111,7 +118,10 @@ std::vector<std::string> routineTools(const RoutineFire& f, const nimbus::orch::
 // access rule are the base's. Copied per fire.
 Status routineRegistry(const nimbus::orch::ToolRegistry& base, const RoutineFire& f, nimbus::orch::ToolRegistry& out);
 // The routine's own bounds as the engine takes them.
-TurnCeiling routineCeiling();
+// A fire's ceiling from the owner's stored rounds and loop deadline (0: unset, the defaults); each is held to its
+// setting's own range (1 to 32 rounds, 30 to 3600 s) and to the floor. Its time replaces the unattended turn's
+// (TurnCeiling::ownTime): a routine may run to its deadline as on v5.2.1.
+TurnCeiling routineCeiling(int storedRounds, uint32_t loopDeadlineS);
 
 // The state file (RB-U1b binds its path, /mem/routines/<id>.state): one JSON object per line,
 // {"at":<epoch>,"text":"..."}, oldest first. decode keeps what reads and skips the rest.
@@ -249,6 +259,7 @@ struct RoutineDeps {
   // its own, no latch. failover: the binding's fall-back order (EngineDeps::failover). Unset: on the head.
   FailoverFn failover;
   FailoverAsk startPast;
+  uint32_t loopDeadlineS = 0;   // the owner's loop deadline (orchLoopDlS); 0: unset
 };
 
 enum class FireResult : uint8_t {

@@ -954,7 +954,7 @@ void test_a_routine_fire_keeps_the_routine_ceiling() {
   LoopFireRequest req;
   req.id = h.loops[0].id;
   const FireOutcome o = sch::fire(h, req, b, rig.epoch);
-  TEST_ASSERT_EQUAL(agent::plain::kRoutineRounds + 1, (int)rig.routineModel.requests().size());
+  TEST_ASSERT_EQUAL(agent::plain::kRoutineDefaultRounds + 1, (int)rig.routineModel.requests().size());
   TEST_ASSERT_EQUAL(0, (int)rig.ownerModel.requests().size());
   TEST_ASSERT_TRUE(o.answered);
   // Its tokens are the fire's, for the daily ceilings.

@@ -149,12 +149,15 @@ bool behindMore(const orch::ToolRegistry& reg, const std::vector<std::string>& n
   return false;
 }
 
-TurnCeiling routineCeiling() {
+TurnCeiling routineCeiling(int storedRounds, uint32_t loopDeadlineS) {
+  const int rounds = storedRounds > 0 ? std::min(storedRounds, (int)kMaxRounds) : kRoutineDefaultRounds;
+  const uint32_t deadlineS = loopDeadlineS ? std::min<uint32_t>(loopDeadlineS, 3600) : kRoutineDefaultDeadlineS;
   TurnCeiling c;
-  c.rounds = kRoutineRounds;
-  c.softWallMs = kRoutineSoftMs;
-  c.hardWallMs = kRoutineHardMs;
+  c.rounds = (uint16_t)std::max<int>(rounds, kRoutineRounds);
+  c.hardWallMs = std::max<uint32_t>(deadlineS * 1000, kRoutineHardMs);
+  c.softWallMs = c.hardWallMs / 2;   // 90 of 180 s, scaled
   c.spendMicroUsd = kRoutineMaxMicroUsd;
+  c.ownTime = true;
   return c;
 }
 
@@ -598,7 +601,7 @@ struct Fire {
       out.facts.reg = &reg;
       out.facts.digestBlock.clear();
       out.facts.recentFiles.clear();
-      out.ceiling = routineCeiling();
+      out.ceiling = routineCeiling(out.storedRounds, deps.loopDeadlineS);
       return Status::success();
     };
     e.deliver = [this](const DeliverInput& in, DeliverOutcome& out) { return capture(in, out); };

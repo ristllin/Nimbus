@@ -595,8 +595,10 @@ class TurnRun {
     // An unattended turn's own bounds (RB-U1a; a routine's ceiling), applied over the head's limits;
     // the clamps below only bound them further.
     applyCeiling(t_.setup.ceiling, l, l.lastRoundWallMs);
-    l.lastRoundWallMs = std::max<uint32_t>(std::min<uint32_t>(l.lastRoundWallMs, attended ? kAttendedHardWallMs : kHardWallMs),
-                                           3 * kMinRequestMs);
+    // E2-PAR1: a routine's own deadline may pass the unattended 420 s (v5.2.1 ran it to orchLoopDlS).
+    const uint32_t wall = attended ? kAttendedHardWallMs
+                                   : t_.setup.ceiling.ownTime ? std::max(kHardWallMs, t_.setup.ceiling.hardWallMs) : kHardWallMs;
+    l.lastRoundWallMs = std::max<uint32_t>(std::min<uint32_t>(l.lastRoundWallMs, wall), 3 * kMinRequestMs);
     l.rounds = std::max<uint16_t>(1, std::min<uint16_t>(l.rounds, kMaxRounds));
     l.hardRounds = std::max<uint16_t>(l.rounds, std::min<uint16_t>(l.hardRounds, kHardRounds));
     l.timeLimitMs = std::min<uint32_t>(l.timeLimitMs, l.lastRoundWallMs - 2 * kMinRequestMs);

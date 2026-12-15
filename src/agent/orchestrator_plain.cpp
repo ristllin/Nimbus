@@ -948,6 +948,8 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
   // Lane E2-Z72 (P-A), every chat: one tick after each tool call and at the engine's own scan's chunk boundaries. The
   // turn task (priority 3) ran five searches with no pause; the relay task (2) below it on core 0 held the NVS lock
   // the whole time, and the main loop waiting on that lock was restarted by the 8 s task watchdog.
+  // E2-PAR1: a routine fire's time on every chat is the owner's loop deadline, as on engine 1.
+  d.loopDeadlineS = [] { return (uint32_t)store::orchLoopDeadlineS(); };
   d.pace = turnPace;
   if (localChat(chatId)) return;
   // E2-P-TOOLS: each step peeks for a message that arrived meanwhile and acknowledges it (turnAckQueued, 10 s apart).

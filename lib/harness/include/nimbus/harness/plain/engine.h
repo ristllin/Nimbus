@@ -80,6 +80,9 @@ struct TurnCeiling {
   uint32_t softWallMs = 0;
   uint32_t hardWallMs = 0;
   uint32_t spendMicroUsd = 0;
+  // E2-PAR1: the time is the turn's own (a routine's deadline): it replaces the unattended time guard and hard wall
+  // instead of lowering them, so a routine runs to its deadline as on v5.2.1 (rounds and spend still only lower).
+  bool ownTime = false;
 };
 // The limits after a ceiling: the lower of each pair, and the hard wall the last round runs to.
 inline void applyCeiling(const TurnCeiling& c, GuardLimits& limits, uint32_t& hardWallMs) {
@@ -88,9 +91,14 @@ inline void applyCeiling(const TurnCeiling& c, GuardLimits& limits, uint32_t& ha
   };
   lower(limits.rounds, c.rounds);
   lower(limits.hardRounds, c.rounds);         // the round guard itself (lane RB-X3's hard rounds)
+  lower(limits.maxSpendMicroUsd, c.spendMicroUsd);
+  if (c.ownTime) {
+    limits.softWallMs = limits.timeLimitMs = c.softWallMs;
+    hardWallMs = c.hardWallMs;
+    return;
+  }
   lower(limits.softWallMs, c.softWallMs);
   lower(limits.timeLimitMs, c.softWallMs);    // the time guard itself (lane RB-X3's time limit)
-  lower(limits.maxSpendMicroUsd, c.spendMicroUsd);
   lower(hardWallMs, c.hardWallMs);
 }
 

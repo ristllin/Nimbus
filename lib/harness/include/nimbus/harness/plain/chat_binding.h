@@ -179,6 +179,9 @@ struct ChatBindingDeps {
   // True when no card is fitted at all (the chat runs from RAM by design); null: a card is
   // fitted, so a log that cannot open is an outage (EngineDeps::noCard, lane E2-STORE).
   std::function<bool()> noCard;
+  // E2-PAR1: the owner's loop deadline (orchLoopDlS, seconds) a routine fire on this chat runs under, read at each
+  // fire; null or 0: the default (plain::routineCeiling).
+  std::function<uint32_t()> loopDeadlineS;
   // Lane E2-Z72: EngineDeps::pace (after each tool call, at the engine's own scan's chunk boundaries). Null: none.
   void (*pace)() = nullptr;
   // Lane E2-FSAFE: RailsDeps::pending, the approval shelf for a tainted turn's pending calls (the
@@ -798,6 +801,7 @@ class ChatBinding {
     }
     r.moreHooks = [](PlainHooks& h) { (void)installSuppression(h); };
     r.owner = ownerSink();
+    r.loopDeadlineS = d_.loopDeadlineS ? d_.loopDeadlineS() : 0u;   // E2-PAR1
     return r;
   }
 
