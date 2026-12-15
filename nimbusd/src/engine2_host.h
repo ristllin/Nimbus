@@ -1366,9 +1366,7 @@ class Engine2Host {
       o_.turnProgress(curChat_, false, text);
       return true;
     };
-    d.onProgress = [this](const plain::ProgressEvent&) {
-      if (telegramTurn()) o_.turnProgress(curChat_, true, std::string());
-    };
+    d.onProgress = [this](const plain::ProgressEvent& e) { typing(e); };
     if (owner && o_.oldRows) d.oldEngine = [this](nimbus::orch::tx::MigrateDeps& m) { return fillOld(m); };
     if (!owner && o_.memberRows)   // lane E2-P-HOST2: the member's own earlier rows, never another chat's
       d.oldEngine = [this, chat](nimbus::orch::tx::MigrateDeps& m) {
@@ -1499,6 +1497,10 @@ class Engine2Host {
   }
   uint8_t fireHops() const { return inChatFire_ ? fireFacts_.hops : (uint8_t)0; }   // E2-Z16: the wake-up turn's hop
   bool telegramTurn() const { return o_.turnProgress && !curChat_.empty() && curChat_ != o_.chatId; }
+  // The typing keep-alive, on a turn a person started only (E2-PAR1: never a wake-up's, reminder's or report's).
+  void typing(const plain::ProgressEvent& e) {
+    if (e.person && telegramTurn()) o_.turnProgress(curChat_, true, std::string());
+  }
 
   // The skill store's files: <data>/mem/skills/<id>/SKILL.md (chatSkillsOf keeps the approved ones).
   std::vector<plain::SkillFile> skillFiles() const {

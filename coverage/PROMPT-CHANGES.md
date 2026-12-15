@@ -2340,3 +2340,12 @@ PC-0175, PC-0176: not used.
 - lane: E2-PAR1
 - prd: section 4 (the tools index), AGENTS.md rule 9 (text only shrinks or is corrected)
 - why: parity audit tools-docs-name-missing-tools (analysis-2026-12-12/parity-audit-2026-12-15-result.json, verifier's corrected statement): the group line that rides every request said the files_admin group can "delete, move, download and share files", and no engine registers a move or rename tool. "move, " is removed (kGroupWords, plain/texts.h; the string is shortened, so the gate reads it as a new text: kind build, the catalog's phase). Engine 1's own group words (orch_tool_groups.cpp kGroups, "file deletion, moves, ...") are not changed here: engine 2 shows kGroupWords in their place. The same lane removes move_file and read_pdf (neither registered) from the group table, the unattended policy, the transcript rules and the docs the model reads (docs/plain/e2-tool-catalog.md, docs/plain/engine2.md, the e2 docs pack regenerated). Red test: tools/release_gate/test_tool_tables_registered.py (every tool a table names is registered, the class). Nothing was added.
+
+### PC-0594: the progress line names no tool (engine 2; owner-facing words the catalog counts)
+- catalog: e2
+- class: device_notes
+- kind: remove
+- bytes: 2293 -> 2278
+- sha8: ee0bbc3a -> ef1edcad
+- lane: E2-PAR1
+- why: parity audit surfaces-progress-line: the long-turn line read "Still working (45 s, step 3): ran read_file.", a machine name the owner never reads; the released engine says it in plain words (v5.2.1 lib/harness/src/turn_progress.cpp, engine-1-only code). The line is now "Still working (45 s, step 3)." and kProgressRanTool ("ran a tool.") and kProgressRan ("ran ") are removed. The line goes to the owner's chat and is never a transcript item; nothing was added. Red test: test_plain_chat_binding test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn ("Still working (70 s, step 1): ran calc." at ad1af00cc). The same lane sends one line a turn and none, nor typing, on a turn no person started.

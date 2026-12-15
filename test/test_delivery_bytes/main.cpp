@@ -889,7 +889,7 @@ void test_a_long_turn_shows_progress_edited_in_place_apart_from_the_answer() {
   TEST_ASSERT_TRUE(sink.lines[0].rfind("Still working (", 0) == 0);
 }
 
-// Where the channel cannot edit: a new line at most every 60 s and at most three a turn.
+// Where the channel cannot edit: one line a turn (E2-PAR1: the released engine sends one).
 void test_without_edit_progress_lines_are_spaced_and_bounded() {
   txb::Battery b;
   ProgressSink sink;
@@ -907,8 +907,8 @@ void test_without_edit_progress_lines_are_spaced_and_bounded() {
   TEST_ASSERT_TRUE_MESSAGE(txb::deliveredExactly(chunks, false, "", b.sent, why), why.c_str());
 }
 
-// The reporter by itself: the first line is due at 20 s, each kind has its line, a name that is
-// not a plain machine name is not shown, a refused allocation in the binding is dropped.
+// The reporter by itself: the first line is due at 20 s, each kind has its line, no tool name is
+// shown (E2-PAR1), a refused allocation in the binding is dropped.
 void test_the_progress_reporter_by_itself() {
   ProgressSink sink;
   plain::ProgressReporter r(sink.deps());
@@ -927,7 +927,7 @@ void test_the_progress_reporter_by_itself() {
   e.detail = "<b>x</b>";
   e.nowMs += plain::kProgressEditMs;
   TEST_ASSERT_TRUE(r.tick(e));
-  TEST_ASSERT_EQUAL_STRING("Still working (30 s, step 1): ran a tool.", sink.current.c_str());
+  TEST_ASSERT_EQUAL_STRING("Still working (30 s, step 1).", sink.current.c_str());   // no tool name (E2-PAR1)
   e.kind = plain::ProgressKind::SoftGuard;
   e.detail = "rounds";
   e.nowMs += 200000;

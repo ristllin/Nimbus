@@ -377,23 +377,16 @@ std::string elapsedText(uint32_t ms) {
   return s < 120 ? std::to_string(s) + " s" : std::to_string(s / 60) + texts::device_notes::kProgressMinutes;
 }
 
-// A tool's or guard's name as the owner may see it: a short machine name, else nothing.
-std::string safeDetail(const std::string& d) {
-  if (d.empty() || d.size() > 40) return std::string();
-  for (char c : d)
-    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-' && c != '.') return std::string();
-  return d;
-}
-
 }  // namespace
 
 std::string ProgressReporter::text(const ProgressEvent& e, uint32_t elapsedMs, uint16_t steps) {
   std::string line = texts::device_notes::kProgressOpen + elapsedText(elapsedMs);
   if (steps) line += texts::device_notes::kProgressStep + std::to_string(steps);
+  // A tool round is said in plain words, never by the tool's name (lane E2-PAR1): "Still working (45 s, step 3)."
+  if (e.kind == ProgressKind::ToolRound) return line + ").";
   line += "): ";
-  const std::string d = safeDetail(e.detail);
   switch (e.kind) {
-    case ProgressKind::ToolRound: line += d.empty() ? std::string(texts::device_notes::kProgressRanTool) : texts::device_notes::kProgressRan + d + "."; break;
+    case ProgressKind::ToolRound: break;
     case ProgressKind::ProviderWait: line += texts::device_notes::kProgressWaiting; break;
     case ProgressKind::SoftGuard: line += texts::device_notes::kProgressLong; break;
     case ProgressKind::Summary: line += texts::device_notes::kProgressSummary; break;
@@ -419,7 +412,7 @@ void ProgressReporter::open(const TurnCtx& turn, uint32_t startedMs) {
 }
 
 bool ProgressReporter::tick(const ProgressEvent& e) {
-  if (!open_ || !deps_.send) return false;
+  if (!open_ || quiet_ || !deps_.send) return false;
   if (e.kind == ProgressKind::ToolRound) ++steps_;
   const uint32_t since = e.nowMs - lastVisibleMs_;
   bool due = false;
@@ -458,7 +451,7 @@ bool ProgressReporter::show(const std::string& line, uint32_t nowMs) {
 void ProgressReporter::close(uint32_t nowMs) {
   if (!open_) return;
   open_ = false;
-  if (!haveMsg_) return;
+  if (!haveMsg_ || quiet_) return;
   try {
     if (deps_.edit(chatId_, msgId_, finalText(nowMs - startedMs_, steps_))) ++edits_;
   } catch (const std::bad_alloc&) {

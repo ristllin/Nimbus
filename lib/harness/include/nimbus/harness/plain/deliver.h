@@ -170,10 +170,14 @@ Status rebuildRequest(const RebuildInput& in, HttpRequest& out);
 // at most every kProgressEditMs when what the turn does has changed; where it cannot edit, a
 // new line at most every kProgressNewLineMs and at most kProgressMaxLines a turn. At the
 // turn's end an editable line gets its final form; nothing new is sent then.
+// Lane E2-PAR1 (parity audit surfaces-progress-line): one line a turn, as the released engine
+// sends (PRD section 9 bounds the spacing, no ruling chose three); the line names no tool (a
+// person never reads a machine name); and only a turn a person started shows a line: the
+// binding holds the reporter quiet on a wake-up's, reminder's or report's turn.
 inline constexpr uint32_t kProgressFirstMs = 20000;
 inline constexpr uint32_t kProgressEditMs = 10000;
 inline constexpr uint32_t kProgressNewLineMs = 60000;
-inline constexpr uint8_t kProgressMaxLines = 3;
+inline constexpr uint8_t kProgressMaxLines = 1;
 
 // What the turn is doing when a progress event fires.
 enum class ProgressKind : uint8_t {
@@ -187,6 +191,7 @@ struct ProgressEvent {
   ProgressKind kind = ProgressKind::ToolRound;
   uint32_t nowMs = 0;        // the platform's monotonic clock
   std::string detail;
+  bool person = true;        // a turn a person started (the binding sets it): only those show typing (E2-PAR1)
 };
 
 // How a binding sends and edits a progress line. `send` gives back the message id an `edit`
@@ -201,6 +206,8 @@ class ProgressReporter {
   explicit ProgressReporter(ProgressDeps deps) : deps_(std::move(deps)) {}
   // A new turn: nothing shown yet; `startedMs` is its start (the first visible update).
   void open(const TurnCtx& turn, uint32_t startedMs);
+  // Quiet: nothing is sent or edited until it is lifted (a turn no person started). Open keeps it.
+  void quiet(bool q) { quiet_ = q; }
   // One event of the open turn: sends or edits the line when due. True when something went out.
   // A send or edit that fails or throws std::bad_alloc is dropped: progress never ends a turn.
   bool tick(const ProgressEvent& e);
@@ -220,7 +227,7 @@ class ProgressReporter {
   std::string chatId_;
   uint32_t turn_ = 0, startedMs_ = 0, lastVisibleMs_ = 0;
   int64_t msgId_ = 0;
-  bool open_ = false, haveMsg_ = false;
+  bool open_ = false, haveMsg_ = false, quiet_ = false;
   uint16_t lines_ = 0, edits_ = 0, steps_ = 0;
   std::string last_;
 };

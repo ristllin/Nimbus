@@ -1221,6 +1221,45 @@ static void test_the_progress_line_is_bound_and_a_short_turn_sends_none() {
 }
 
 
+// Lane E2-PAR1 item 1 (parity audit surfaces-progress-line): a long turn shows ONE progress line in plain words, and
+// only a turn a person started shows a line or "typing"; a wake-up's, reminder's or report's turn shows neither (the
+// released engine: lib/harness/src/turn_progress.cpp at v5.2.1, personTurn). The hook still runs for those turns (the
+// queue's acknowledgement of a message that arrives meanwhile is the person's own).
+static void longTurnScript(Device& dev) {
+  for (int i = 0; i < 4; ++i) dev.model.push(sp::calls({{"calc", R"({"expression":"2+2"})", ""}}));
+  dev.model.push(sp::say("Four."));
+}
+static void test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn() {
+  Device dev;
+  dev.progress = true;
+  std::vector<bool> person;
+  dev.onProgress = [&person](const plain::ProgressEvent& e) { person.push_back(e.person); };
+  dev.reg.add("calc", "Exact decimal arithmetic.", [&dev](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    dev.ms += 70000;   // each round past the first-line and the new-line spacing
+    return nimbus::orch::ToolResult::ok("4");
+  }, R"({"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"]})");
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  longTurnScript(dev);
+  TEST_ASSERT_TRUE(dev.say("what is 2+2").ok());
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.progressLines.size(), "one line a turn");
+  TEST_ASSERT_TRUE_MESSAGE(dev.progressLines[0].find("calc") == std::string::npos, dev.progressLines[0].c_str());
+  TEST_ASSERT_TRUE(!person.empty());
+  for (bool p : person) TEST_ASSERT_TRUE_MESSAGE(p, "a person's turn");
+  for (plain::Trigger t : {plain::Trigger::Routine, plain::Trigger::AgentResult}) {
+    dev.progressLines.clear();
+    person.clear();
+    longTurnScript(dev);
+    plain::ChatMessage m;
+    m.trigger = t;
+    m.text = t == plain::Trigger::Routine ? "[wake-up] check the weather" : "[agent report] digest id=j1\nReady.";
+    dev.out = plain::TurnOutcome{};
+    TEST_ASSERT_TRUE(dev.binding->turn(m, dev.out).ok());
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev.progressLines.size(), "no line on a turn no person started");
+    TEST_ASSERT_TRUE_MESSAGE(!person.empty(), "the hook still runs (the queue's acknowledgement)");
+    for (bool p : person) TEST_ASSERT_FALSE_MESSAGE(p, "no typing on a turn no person started");
+  }
+}
+
 // Lane E2-CMP: a compaction's summarizer request is filed where a turn's spend is (ChatBindingDeps::compactUsage,
 // the device's store::recordProviderSpend under "compact": the usage view and the monthly ceiling), with its
 // provider, model and every token kind; the turns before it are filed once each as before.
@@ -3648,8 +3687,8 @@ static void test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_
   TEST_ASSERT_TRUE(dev.say("what is 2+2").ok());
   TEST_ASSERT_TRUE_MESSAGE(steps >= 1, "a tool round reaches the hook");
   const std::string orch = sourceOf("src/agent/orchestrator_plain.cpp");
-  TEST_ASSERT_TRUE_MESSAGE(has(orch, "  d.onProgress = [chat = chatId](const plain::ProgressEvent&) {\n"
-                                     "    if (!s_reportTurn.load(std::memory_order_relaxed)) telegram::turnTyping(chat);\n"
+  TEST_ASSERT_TRUE_MESSAGE(has(orch, "  d.onProgress = [chat = chatId](const plain::ProgressEvent& e) {\n"
+                                     "    if (e.person) telegram::turnTyping(chat);\n"
                                      "    (void)telegram::turnAckQueued();"),
                            "Telegram chats renew typing (a person's turn) and peek, the web chat does neither (G55)");
   // Lane E2-Z72: every chat's pace is set first (the web chat's too); the progress hooks stay Telegram's only.
@@ -5375,6 +5414,7 @@ int main(int, char**) {
   RUN_TEST(test_a_compaction_sends_nothing_while_its_provider_is_parked);
   RUN_TEST(test_a_limit_crossed_inside_a_turn_stops_its_next_request);
   RUN_TEST(test_the_progress_line_is_bound_and_a_short_turn_sends_none);
+  RUN_TEST(test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn);
   RUN_TEST(test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_a_second_message);
   RUN_TEST(test_a_failed_exists_at_boot_is_not_an_empty_conversation);
   RUN_TEST(test_an_outage_at_boot_reloads_and_stores_the_ram_turns_once);

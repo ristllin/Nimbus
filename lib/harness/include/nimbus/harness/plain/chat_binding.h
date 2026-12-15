@@ -656,7 +656,11 @@ class ChatBinding {
     shown_.clear();
     withheld_ = false;
     openProbe(msg);
-    if (reporter_) reporter_->open(turnCtx(), now);
+    personTurn_ = person;   // E2-PAR1: only a person's turn shows a progress line or typing
+    if (reporter_) {
+      reporter_->quiet(!person);
+      reporter_->open(turnCtx(), now);
+    }
     in.ctx = turnCtx();
     in.ctx.trigger = msg.trigger;
     in.text = msg.text;
@@ -1353,7 +1357,11 @@ class ChatBinding {
     e.recallAtOpen = cfg_.recallAtOpen;   // E2-Z6 G09: older lines of this chat at a person's turn open
     if (d_.progress.send || d_.onProgress)
       e.progress = [this](const ProgressEvent& ev) {
-        if (d_.onProgress) d_.onProgress(ev);
+        if (d_.onProgress) {
+          ProgressEvent seen = ev;
+          seen.person = personTurn_;
+          d_.onProgress(seen);
+        }
         if (reporter_) (void)reporter_->tick(ev);
       };
     e.noCard = d_.noCard;
@@ -1509,6 +1517,7 @@ class ChatBinding {
   std::unique_ptr<PlainHooks> hooks_;
   std::unique_ptr<CompactDriver> driver_;        // the hooks call it: it outlives no hook
   std::unique_ptr<ProgressReporter> reporter_;
+  bool personTurn_ = true;   // the running turn's: a person's message (not a wake-up, reminder or report)
   std::unique_ptr<PlainEngine> engine_;
   std::string lastGood_;   // G30: the last router selector that answered this chat
   bool background_ = false;   // E2-Z17 G31: the running turn is a routine or a wake-up (its effort is low)

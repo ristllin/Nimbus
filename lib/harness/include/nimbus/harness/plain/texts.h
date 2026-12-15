@@ -393,12 +393,10 @@ inline constexpr char kLimitStoppedEnd[] = " limit. Go on from where it stopped?
 // The tool slug of a long reply's stub ('[stub assistant r<q> ...]').
 inline constexpr char kAssistantSlug[] = "assistant";
 // Progress on a long turn, for the owner only (lane RB-E3, owner ruling 82 item 6;
-// plain_deliver.cpp ProgressReporter): "Still working (45 s, step 4): ran read_file." while the
+// plain_deliver.cpp ProgressReporter): "Still working (45 s, step 4)." while the
 // turn runs, edited in place where the channel can edit, then "Worked 74 s (9 steps)."
 inline constexpr char kProgressOpen[] = "Still working (";
 inline constexpr char kProgressStep[] = ", step ";
-inline constexpr char kProgressRanTool[] = "ran a tool.";
-inline constexpr char kProgressRan[] = "ran ";
 inline constexpr char kProgressWaiting[] = "waiting for the model's answer.";
 inline constexpr char kProgressLong[] = "slower than usual, still making progress.";
 inline constexpr char kProgressSummary[] = "updating the summary first.";

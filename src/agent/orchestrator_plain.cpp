@@ -952,9 +952,10 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
   if (localChat(chatId)) return;
   // E2-P-TOOLS: each step peeks for a message that arrived meanwhile and acknowledges it (turnAckQueued, 10 s apart).
   // G55: and renews the typing indicator first on a turn a person started (engine 1's keepAlive; at most one
-  // send every 4 s, telegram.cpp maybeTyping).
-  d.onProgress = [chat = chatId](const plain::ProgressEvent&) {
-    if (!s_reportTurn.load(std::memory_order_relaxed)) telegram::turnTyping(chat);
+  // send every 4 s, telegram.cpp maybeTyping). E2-PAR1: the binding says whose turn it is; a wake-up's,
+  // reminder's or report's turn never shows typing (v5.2.1 turn_progress.cpp personTurn).
+  d.onProgress = [chat = chatId](const plain::ProgressEvent& e) {
+    if (e.person) telegram::turnTyping(chat);
     (void)telegram::turnAckQueued();
   };
   d.progress.send = [](const std::string& chat, const std::string& text, int64_t& msgId) {   // the line (RB-E3)
