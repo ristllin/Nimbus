@@ -114,7 +114,9 @@ class EngineDefaultTests(unittest.TestCase):
             # position carries the hold line of its engine, as the rollback branch's table does.
             table = publish_candidate.load_table()
             table["hold_line"] = f"e{want}" if table["hold_line"] else ""
-            plan = publish_candidate.make_plan(table, "", "ristllin/Nimbus", ini_path=os.path.join(root, "platformio.ini"))
+            plan = publish_candidate.make_plan(
+                table, "", "ristllin/Nimbus", ini_path=os.path.join(root, "platformio.ini")
+            )
             for row in plan.rows:
                 self.assertEqual(row.engine, want, (engine, row.env))
                 self.assertEqual(row.dram_row.endswith("-e2"), want == 2, (engine, row.env))
