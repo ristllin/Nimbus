@@ -1,4 +1,4 @@
-E2-OWN1: four things the owner hit on v5.9.0 (lights, music, a skill notice, the page); esp32s3-cyd-e2 grows by 12,720 B (over 8 KB: allowance file E2-OWN1.json, the coordinator rules)
+E2-OWN1: four things the owner hit on v5.9.0 (lights, music, a skill notice, the page); esp32s3-cyd-e2 grows by 12,720 B (over 8 KB; allowance request E2-OWN1.json: 16,384 B, the coordinator rules)
 
 What works now
 - B1 lights. A group listing shows each non-string argument's type and its declared description
