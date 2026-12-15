@@ -261,7 +261,7 @@ struct Engine2Options {
   std::function<std::vector<plain::HeldMember>()> heldMembers;
 };
 
-// The owner's lines of /clear and of a skill left out of the pinned block (owner-facing only).
+// The owner's line of /clear (owner-facing only).
 inline constexpr char kClearAskLine[] =
     "Start a new conversation? The current one stays saved on this instance, but the assistant won't remember it in the "
     "new one. Send /clear yes to go ahead.";

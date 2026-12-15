@@ -8,6 +8,7 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/harness/plain/wire.h"
+#include "nimbus/orch/tx/budget.h"   // kSystemCeiling, kContextSkillsRoom (E2-OWN1)
 #include "nimbus/orch/tx/rules.h"   // BoundTools (E2-FIX5)
 
 namespace nimbus {
@@ -39,6 +40,10 @@ inline constexpr size_t kContextSkillsCeiling = kContextSkillsRoom;
 
 inline constexpr size_t kToolsBytesCeiling = 10240;  // the tools array, rendered (toolsBytes)
 inline constexpr size_t kSystemBytesCeiling = 12288;  // core + skills index + pinned notes + context skills
+// One ceiling (review skills-1): the transcript budget's system part and the context skills' room together.
+static_assert(kSystemBytesCeiling == nimbus::orch::tx::kSystemCeiling + nimbus::orch::tx::kContextSkillsRoom,
+              "the system ceiling is tx::budget's");
+static_assert(kContextSkillsCeiling == nimbus::orch::tx::kContextSkillsRoom, "one context room");
 inline constexpr uint32_t kWriteContentMax = 12000;  // write_file content on a 120 s host
 inline constexpr uint32_t kWriteContentMaxShort = 4096;  // on a 60 s host
 inline constexpr size_t kTimeZoneMax = 48;           // longer names are clipped

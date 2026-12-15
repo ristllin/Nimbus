@@ -106,21 +106,24 @@ R"=====(
   const _base=location.pathname.replace(/\/[^/]*$/,'');
   const _f=window.fetch;
 )====="
-  // E2-OWN1 (B4): the page reads the device one answer at a time. Every GET of /api/ waits its turn and holds it
-  // until its whole body has arrived (or 3 s pass: a slow answer never holds the page up), so a section's loads and
-  // the polls do not stream side by side:
-  // bench 15 Dec, two copies of the page at once made the device refuse its network buffers and send a body with a
-  // window twice. Writes (POST) go at once, as before, and so do the chat's own reads, its replies and its history
-  // (ordered with its sends: they never wait behind a section's load).
+  // E2-OWN1 (B4, review web-1): the page reads the device one answer at a time. Every GET of /api/ waits its turn and
+  // holds it until its whole body has arrived or the read failed; a read still running after 18 s is aborted before
+  // the next one starts, so two large bodies are never in flight together. A read of an address already waiting or
+  // running gets that same answer (each caller its own copy), so the queue never holds more than one read per
+  // address however slow the link (the timers keep asking). Bench 15 Dec: two copies of the page at once made the
+  // device refuse its network buffers and send a body with a window twice. Writes (any method but GET) go at once
+  // and never wait behind a read; so do the chat's own reads, its replies and its history (ordered with its sends).
 R"=====(
-  const _gq=[];let _gbusy=false;
+  const _gq=[],_gwait=new Map();let _gbusy=false;
+  window._readQueueLength=()=>_gq.length;   // for the page's own specs
   function _gnext(){
     if(_gbusy||!_gq.length)return;
-    const j=_gq.shift();_gbusy=true;let done=false;
-    const free=()=>{if(done)return;done=true;_gbusy=false;_gnext();};
-    const t=setTimeout(free,3000);
-    j.run().then(r=>r.blob().then(b=>new Response(b,{status:r.status,statusText:r.statusText,headers:r.headers})))
-      .then(r=>{clearTimeout(t);free();j.ok(r);},e=>{clearTimeout(t);free();j.no(e);});
+    const j=_gq.shift();_gbusy=true;
+    const ac=typeof AbortController==='function'?new AbortController():null;
+    const t=setTimeout(()=>{if(ac)ac.abort();},18000);
+    const end=()=>{clearTimeout(t);_gwait.delete(j.key);_gbusy=false;_gnext();};
+    j.run(ac?ac.signal:undefined).then(r=>r.blob().then(b=>new Response(b,{status:r.status,statusText:r.statusText,headers:r.headers})))
+      .then(r=>{end();j.ok(r);},e=>{end();j.no(e);});
   }
   window.fetch=function(url,opt){
     opt=opt||{};
@@ -130,11 +133,13 @@ R"=====(
     // protocol-relative ("//host") and full URLs untouched.
 R"=====(
     const chat=typeof url==='string'&&(url.indexOf('/api/chat')===0||url.indexOf('/api/mem/episodic')===0);
-    const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET');
+    const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET')&&!opt.signal;
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
-    const go=()=>_f(url,opt).then(r=>{if(r.status===401)showAuth();return r;});
+    const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;});
     if(!api)return go();
-    return new Promise((ok,no)=>{_gq.push({run:go,ok,no});_gnext();});
+    let p=_gwait.get(url);
+    if(!p){p=new Promise((ok,no)=>{_gq.push({key:url,run:go,ok,no});_gnext();});_gwait.set(url,p);}
+    return p.then(r=>r.clone());
   };
 })();
 )====="

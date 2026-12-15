@@ -298,7 +298,9 @@ Status composeBody(const RequestFacts& facts, SystemBlocks& out) {
   // A wire that joins the blocks puts kPara between them: counted.
   size_t used = coreBlock.size() + std::strlen(kPara) + skills.size() + std::strlen(core::kNotes) + 1;
   if (!skills.empty()) used += std::strlen(kPara);
-  const size_t room = used < kSystemBytesCeiling ? kSystemBytesCeiling - used : 0;
+  // The notes stay within the system part every chat carries (tx::kSystemCeiling, 8,192 B); the context skills' room
+  // (review skills-6) is on top, held by ChatBinding's contextFit to kSystemBytesCeiling in all.
+  const size_t room = used < nimbus::orch::tx::kSystemCeiling ? nimbus::orch::tx::kSystemCeiling - used : 0;
   const std::string notes = notesSection(facts.pinnedNotes, room < kPinnedNotesCeiling ? room : kPinnedNotesCeiling);
 
   out.core = coreBlock;
@@ -306,7 +308,7 @@ Status composeBody(const RequestFacts& facts, SystemBlocks& out) {
   addPara(out.notes, skills);
   addPara(out.notes, notes);
   // E2-OWN1 (B3): the context skills in their own room after the notes, whole skills only (ChatBinding's contextFit).
-  if (facts.contextSkills.size() <= kContextSkillsCeiling) addPara(out.notes, facts.contextSkills);
+  if (facts.contextSkills.size() + kContextJoin <= kContextSkillsCeiling) addPara(out.notes, facts.contextSkills);
   addPara(out.notes, openQSection(facts, tools));   // G04: last, it moves when an item is raised
   const std::string digests = blockOf(facts.digestBlock), files = blockOf(facts.recentFiles);
   if (!digests.empty()) addPara(out.digests, std::string(core::kDigests) + kLine + digests);

@@ -32,7 +32,7 @@
 //   - photos: the Telegram intake's photo set (agent::vision) as the message's image parts, the
 //     bytes through the photo hook while the turn holds the set (chat_photos.h);
 //   - skills: the skill files on the card (skills_device.h) in the index and, inject: context,
-//     in the pinned block (a skill too large for it is listed instead; the owner is told once);
+//     in their own room after the notes (one that does not fit is listed; nothing is said in the chat);
 //   - usage: each turn filed once where the owner sees usage (store::recordProviderSpend);
 //   - the progress line of a long Telegram turn (installProgress over turnProgressLine).
 // Lane E2-SCHED binds the schedule entries (schedule_binding.h): pollJobs runs the loops tick, and

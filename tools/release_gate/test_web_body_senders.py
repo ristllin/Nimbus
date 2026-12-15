@@ -38,3 +38,14 @@ def test_the_check_sees_a_built_body_and_passes_a_literal():
     assert one_piece_sends('AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);')
     assert not one_piece_sends('r->send(400, "application/json", "{\\"error\\":\\"x\\"}");')
     assert not one_piece_sends('nimbus::net::admission::sendBody(r, 200, "application/json", out);')
+
+
+def test_the_sender_takes_the_paced_stream_above_the_rule():
+    """bodyResponse sends whole only what sentWhole allows, and streams the rest through cardStream (review web-2)."""
+    with open(os.path.join(NET, "web_admission.cpp"), encoding="utf-8") as f:
+        src = f.read()
+    at = src.index("AsyncWebServerResponse* bodyResponse(")
+    body = src[at:src.index("\nvoid sendBody(", at)]
+    assert "nimbus::net::sentWhole(body.length())" in body
+    assert "return cardStream(" in body
+    assert "o.ready(held->length())" in body   # through the memory admission (busy or trickle)

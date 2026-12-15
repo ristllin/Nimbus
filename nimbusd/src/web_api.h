@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "nimbus/harness/plain/chat_skills.h"   // skillAttach - rides or listed (E2-OWN1)
 #include "nimbus/orch/health_rows.h"   // parksJson: the park in /api/orch
 #include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the engine-2 panels' asks
 #include "posix_platform.h"
@@ -469,6 +470,12 @@ class WebApi {
       d["sd"] = true;   // the page's word for "skills can be stored here"
       d["auto"] = false;
       JsonArray arr = d["skills"].to<JsonArray>();
+      // E2-OWN1 (review): each approved skill as the requests carry it, as the device's list says it
+      // (src/net/web_skills.cpp): rides every message, or listed and read when needed, with its size.
+      std::vector<agent::plain::SkillFile> files;
+      for (const auto& s : rig->skills().store().list())
+        if (!s.builtin()) files.push_back({s.id, rig->skills().store().raw(s.id)});
+      const std::vector<agent::plain::SkillAttach> attach = agent::plain::skillAttach(files);
       for (const auto& s : rig->skills().store().list()) {
         JsonObject o = arr.add<JsonObject>();
         o["id"] = s.id;
@@ -481,6 +488,11 @@ class WebApi {
         o["inject"] = s.inject;
         o["rev"] = s.rev;
         if (!s.approved) o["pending"] = true;
+        for (const agent::plain::SkillAttach& a : attach)
+          if (a.id == s.id) {
+            o["rides"] = a.rides;
+            o["bytes"] = (uint32_t)a.bytes;
+          }
         if (!s.pendingEdit) continue;
         o["pendingEdit"] = true;
         o["nextRev"] = s.nextRev;

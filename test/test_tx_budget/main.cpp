@@ -824,8 +824,31 @@ static void test_the_owners_history_profile_maps_by_the_text_it_keeps() {
   TEST_ASSERT_TRUE(tx::toTxProfile((o::HistoryProfile)9) == tx::Profile::Full);
 }
 
+// E2-OWN1 (review skills-1): a chat with no riding skill keeps the base's history mark; a chat whose skills fill
+// their 4,096 B room counts them in its fixed part, so its request stays inside the same body.
+static void test_e2own1_riding_skills_are_counted_only_where_they_ride() {
+  const tx::HeadKey k{"anthropic", "claude-sonnet-5-5", false};
+  tx::HeadBudget base, none, full;
+  TEST_ASSERT_TRUE(tx::budgetFor(k, tx::Profile::Full, tx::EngineSettings{}, base).ok());
+  tx::EngineSettings zero;
+  zero.contextSkillsBytes = 0;
+  TEST_ASSERT_TRUE(tx::budgetFor(k, tx::Profile::Full, zero, none).ok());
+  TEST_ASSERT_EQUAL_UINT32(base.marks.high, none.marks.high);
+  TEST_ASSERT_EQUAL_UINT32(base.fixedTokens, none.fixedTokens);
+  tx::EngineSettings ride;
+  ride.contextSkillsBytes = 9999;   // clamped to the room
+  TEST_ASSERT_EQUAL_UINT32(tx::kContextSkillsRoom, tx::clampSettings(ride).contextSkillsBytes);
+  TEST_ASSERT_TRUE(tx::budgetFor(k, tx::Profile::Full, ride, full).ok());
+  TEST_ASSERT_TRUE(full.fixedTokens > base.fixedTokens);
+  TEST_ASSERT_TRUE(full.marks.high <= base.marks.high);
+  // The request inside its body: the history mark, the fixed part with the room, the digests and recent files.
+  TEST_ASSERT_TRUE(full.marks.high + tx::kFixedOverheadCeiling + tx::kContextSkillsRoom + tx::kFullDigestAndFilesBytes <=
+                   full.bodyCap);
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_e2own1_riding_skills_are_counted_only_where_they_ride);
   RUN_TEST(test_full_is_value_4_and_the_default_everywhere);
   RUN_TEST(test_the_smaller_profiles_are_fixed_and_full_is_per_head);
   RUN_TEST(test_the_row_checker_catches_one_byte_short_in_every_field);

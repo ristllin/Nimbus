@@ -63,7 +63,9 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.
   saved as `agents/<id>-<name>.md`.
 - **Skills.** A skill is a how-to in `skills/<id>.md`. `skill_save` saves or edits one; the
   owner approves it first (or lets the assistant approve its own with `/skill auto on`). The
-  skills index rides every request; a skill marked `inject: context` rides the pinned block.
+  skills index rides every request; a skill marked `inject: context` rides every request in its own
+  room of 4,096 B after the pinned notes, whole, while the room holds it; one that does not fit is
+  listed in the index and read when needed. The Skills page shows which of the two each skill is.
 - **The earlier engine's material.** Its standing rules are copied into pinned rule notes and
   follow the Rules page. Its conversation is imported into the transcript once. Its memories
   are searched with `search` scope `memories` and changed with `memory.edit`. Its open questions

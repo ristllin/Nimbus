@@ -330,17 +330,33 @@ void sendJson(AsyncWebServerRequest* r, String&& body) {
 }
 
 AsyncWebServerResponse* bodyResponse(AsyncWebServerRequest* r, int code, const char* type, const String& body) {
-  if (body.length() <= kOnePieceMax) return r->beginResponse(code, type, body);
+  if (nimbus::net::sentWhole(body.length())) return r->beginResponse(code, type, body);
+  // Review web-4: a copy that could not be made (no memory) answers busy with its retry, never an empty 200.
   auto held = std::make_shared<String>(body);
-  const size_t len = held->length();
-  AsyncWebServerResponse* res = r->beginResponse(type, len, [held, len](uint8_t* buf, size_t maxLen, size_t index) -> size_t {
-    if (index >= len) return 0;
-    const size_t take = len - index < maxLen ? len - index : maxLen;
-    memcpy(buf, held->c_str() + index, take);
-    return take;
-  });
-  res->setCode(code);
-  return res;
+  if (!held || held->length() != body.length()) {
+    AsyncWebServerResponse* busy = r->beginResponse(503, "text/plain", nimbus::cloud::kBusyBody);
+    busy->addHeader("Retry-After", String((unsigned)busyRetryS()));
+    return busy;
+  }
+  // Review web-3: served by the card stream's paced response (its staging buffer, never the library's 2,872 B
+  // internal send buffer, and no credit stall), through the memory admission: busy (503 with its retry) or a
+  // trickle when internal memory is short, as every other large body is.
+  auto off = std::make_shared<size_t>(0);
+  const std::string contentType(type);
+  return cardStream(
+      r, type,
+      [held, code, contentType](CardOpen& o) {
+        if (code != 200) return o.answer(code, contentType.c_str(), *held);
+        return o.ready(held->length());
+      },
+      [held, off](uint8_t* buf, size_t cap, size_t& n) {
+        const size_t left = held->length() - *off;
+        if (!left) return nimbus::net::CardStep::End;
+        n = left < cap ? left : cap;
+        memcpy(buf, held->c_str() + *off, n);
+        *off += n;
+        return nimbus::net::CardStep::Data;
+      });
 }
 
 void sendBody(AsyncWebServerRequest* r, int code, const char* type, const String& body) {

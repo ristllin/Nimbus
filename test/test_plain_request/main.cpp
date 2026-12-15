@@ -736,6 +736,24 @@ static void test_a_refused_allocation_leaves_no_partial_request() {
 
 // ---- clipping ------------------------------------------------------------------------
 
+// E2-OWN1 (review skills-6): at the maximum (a full core, a full index, notes at their cap and a context room filled
+// to the last byte its fit allows) the system part is at most kSystemBytesCeiling.
+static void test_e2own1_a_full_context_room_keeps_the_system_ceiling() {
+  Rig rig(false);
+  auto s = lumiState(rig, Who::Owner);
+  s->facts.pinnedNotes = notesAtCap(9000, 7);
+  s->facts.directive.clear();
+  s->facts.openQuestions.clear();
+  const size_t without = systemBytes(compose(s->facts).sys);
+  const std::string head = "skills/full-room.md:\n";
+  s->facts.contextSkills = head + std::string(plain::kContextSkillsCeiling - plain::kContextJoin - head.size(), 'c');
+  const size_t with = systemBytes(compose(s->facts).sys);
+  TEST_ASSERT_EQUAL((int)(without + plain::kContextJoin + s->facts.contextSkills.size()), (int)with);
+  TEST_ASSERT_TRUE_MESSAGE(with <= plain::kSystemBytesCeiling, std::to_string(with).c_str());
+  s->facts.contextSkills += "x";   // a block past its room is never carried
+  TEST_ASSERT_EQUAL((int)without, (int)systemBytes(compose(s->facts).sys));
+}
+
 static void test_notes_and_skills_clip_at_whole_lines() {
   Rig rig(false);
   auto s = lumiState(rig, Who::Owner);
@@ -1237,6 +1255,7 @@ int main(int, char**) {
   RUN_TEST(test_no_domain_word_in_any_catalogued_text);
   RUN_TEST(test_a_refused_allocation_leaves_no_partial_request);
   RUN_TEST(test_notes_and_skills_clip_at_whole_lines);
+  RUN_TEST(test_e2own1_a_full_context_room_keeps_the_system_ceiling);
   RUN_TEST(test_policy_gates_and_pack_decide_the_array);
   RUN_TEST(test_device_text_is_normalised);
   RUN_TEST(test_each_fact_moves_only_its_block);

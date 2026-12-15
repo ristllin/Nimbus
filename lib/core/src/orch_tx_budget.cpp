@@ -127,6 +127,7 @@ EngineSettings clampSettings(const EngineSettings& s) {
   o.summaryTokens = in(s.summaryTokens, kSummaryTokensDefault, kSummaryTokensMin, kSummaryTokensMax);
   o.maxRounds = (uint16_t)in(s.maxRounds, kMaxRoundsDefault, kMaxRoundsMin, kMaxRoundsMax);
   o.hardTimeS = in(s.hardTimeS, kHardTimeDefaultS, kHardTimeMinS, kHardTimeMaxS);
+  o.contextSkillsBytes = std::min(s.contextSkillsBytes, kContextSkillsRoom);
   return o;
 }
 
@@ -137,8 +138,9 @@ namespace {
 void keepOf(const EngineSettings& set, const WireRatio& w, HeadBudget& b) {
   const EngineSettings s = clampSettings(set);
   // The fixed part's ceiling, at most half the due mark (a tiny window cannot carry the whole ceiling).
-  b.fixedTokens = std::min((uint32_t)((uint64_t)(kFixedOverheadCeiling + kRecentFilesMaxBytes) * 1000 / w.milli),
-                           b.tokens.due / 2);
+  b.fixedTokens = std::min(
+      (uint32_t)((uint64_t)(kFixedOverheadCeiling + s.contextSkillsBytes + kRecentFilesMaxBytes) * 1000 / w.milli),
+      b.tokens.due / 2);
   const uint32_t room = (b.tokens.due - b.fixedTokens) / 2;
   uint32_t summary = s.summaryTokens, recent = s.recentTokens;
   if (room < kSummaryTokensMin + kRecentTokensFloor) {   // a tiny window: a third for the summary
@@ -174,7 +176,8 @@ HeadBudget budgetFromRow(const RequestBudget& r, const HeadKey& head, Profile re
   // floor): the aim is what it carries at the wire's ratio, and never under v5.1.2's own target.
   b.tokens.aim = std::max(std::min(b.tokens.aim, tokensIn(w, b.bodyCap)), r.targetTokens);
   b.tokens.due = b.tokens.aim - nextRequestReserve(b.tokens.aim);
-  const uint32_t around = kFixedOverheadCeiling + kFullDigestAndFilesBytes;
+  // E2-OWN1: a chat with riding skills carries their bytes beside the fixed part (0 for every other chat).
+  const uint32_t around = kFixedOverheadCeiling + clampSettings(settings).contextSkillsBytes + kFullDigestAndFilesBytes;
   // v5.1.2's fold mark: its trigger, which a floor row counts in raw bytes since the last fold (49,152 B).
   // Where that trigger does not fit beside the fixed part and the digest block of the head's own body (a
   // tiny window), what the released window carried stands in for it.

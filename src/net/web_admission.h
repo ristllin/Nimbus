@@ -102,7 +102,7 @@ void sendJson(AsyncWebServerRequest* r, String&& body);
 // AsyncTCP (9f03d11) write() answers 0 when its send fails after the bytes were queued, and a one-piece response
 // then queued the same window again (bench 15 Dec: /api/models, 56,872 B, arrived with a 5,744 B window twice and
 // its end lost while the internal heap refused 1,626 B). A smaller body, under one window, goes as before.
-inline constexpr size_t kOnePieceMax = 4096;
+using nimbus::net::kOnePieceMax;   // lib/core/include/nimbus/net/card_stream.h (sentWhole)
 AsyncWebServerResponse* bodyResponse(AsyncWebServerRequest* r, int code, const char* type, const String& body);
 void sendBody(AsyncWebServerRequest* r, int code, const char* type, const String& body);
 

@@ -1219,25 +1219,29 @@ let _signinMigrated=false;
   const _base=location.pathname.replace(/\/[^/]*$/,'');
   const _f=window.fetch;
 
-  const _gq=[];let _gbusy=false;
+  const _gq=[],_gwait=new Map();let _gbusy=false;
+  window._readQueueLength=()=>_gq.length;   // for the page's own specs
   function _gnext(){
     if(_gbusy||!_gq.length)return;
-    const j=_gq.shift();_gbusy=true;let done=false;
-    const free=()=>{if(done)return;done=true;_gbusy=false;_gnext();};
-    const t=setTimeout(free,3000);
-    j.run().then(r=>r.blob().then(b=>new Response(b,{status:r.status,statusText:r.statusText,headers:r.headers})))
-      .then(r=>{clearTimeout(t);free();j.ok(r);},e=>{clearTimeout(t);free();j.no(e);});
+    const j=_gq.shift();_gbusy=true;
+    const ac=typeof AbortController==='function'?new AbortController():null;
+    const t=setTimeout(()=>{if(ac)ac.abort();},18000);
+    const end=()=>{clearTimeout(t);_gwait.delete(j.key);_gbusy=false;_gnext();};
+    j.run(ac?ac.signal:undefined).then(r=>r.blob().then(b=>new Response(b,{status:r.status,statusText:r.statusText,headers:r.headers})))
+      .then(r=>{end();j.ok(r);},e=>{end();j.no(e);});
   }
   window.fetch=function(url,opt){
     opt=opt||{};
     opt.headers=Object.assign({},opt.headers||{},{'X-Nimbus-Token':nimbusTok()});
 
     const chat=typeof url==='string'&&(url.indexOf('/api/chat')===0||url.indexOf('/api/mem/episodic')===0);
-    const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET');
+    const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET')&&!opt.signal;
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
-    const go=()=>_f(url,opt).then(r=>{if(r.status===401)showAuth();return r;});
+    const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;});
     if(!api)return go();
-    return new Promise((ok,no)=>{_gq.push({run:go,ok,no});_gnext();});
+    let p=_gwait.get(url);
+    if(!p){p=new Promise((ok,no)=>{_gq.push({key:url,run:go,ok,no});_gnext();});_gwait.set(url,p);}
+    return p.then(r=>r.clone());
   };
 })();
 

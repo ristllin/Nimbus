@@ -640,6 +640,11 @@ static void testSkills(ndtest::Ctx& c) {
     c.ok(has(list, "\"id\":\"tea\"") && !has(list, "\"id\":\"tea\",\"title\":\"Tea\",\"desc\":\"How the owner takes tea\",\"source\":\"sd\",\"origin\":\"owner\",\"inject\":\"none\",\"rev\":1,\"pending\""),
          "it lists as approved");
     c.ok(has(web.call("GET", "/api/skills/get?id=tea").body, "Two sugars"), "and reads back");
+    // E2-OWN1 (review): the hosted list says what the device's says, rides every message or listed, with the size.
+    c.ok(has(list, "\"rides\":false,\"bytes\":11"), "an on-demand skill is listed, with its size");
+    const std::string ctx = "---%0Atitle%3A+Cup%0Adesc%3A+cup+size%0Ainject%3A+context%0A---%0AA+large+cup.%0A";
+    c.eqi(web.call("POST", "/api/skills/save", "id=cup&md=" + ctx).status, 200, "the owner saves a riding skill");
+    c.ok(has(web.call("GET", "/api/skills/list").body, "\"rides\":true"), "and it rides every message");
     c.eqi(web.call("GET", "/api/skills/get?id=nope").status, 404, "an unknown id is a 404");
   }
   const std::string out = rig.callTool("skill.save", R"({"id":"coffee","md":"---\ntitle: Coffee\ndesc: x\n---\nBlack.\n"})");

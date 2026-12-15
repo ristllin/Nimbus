@@ -104,12 +104,15 @@ inline bool skillBody(const std::vector<SkillFile>& files, const std::string& id
 // in id order while they fit (the join between two counts); one that does not fit is listed in the index and read
 // when needed. Nobody is told in the chat: the Skills page shows which of the two each skill is (skillAttach).
 inline constexpr size_t kContextSkillsRoom = 4096;
+// The paragraph join that puts the block after the notes (plain_request.cpp addPara): inside the room, so the system
+// part (core, index and notes within 8,192 B, then this) is never over 12,288 B (review skills-6).
+inline constexpr size_t kContextJoin = 2;
 inline std::vector<bool> contextFit(const ChatSkills& s) {
   std::vector<bool> rides;
   size_t used = 0;
   for (const ContextSkill& c : s.context) {
     const size_t n = (used ? 1 : 0) + c.block.size();
-    const bool fits = used + n <= kContextSkillsRoom;
+    const bool fits = used + n + kContextJoin <= kContextSkillsRoom;   // the room holds the block's own join too
     if (fits) used += n;
     rides.push_back(fits);
   }
@@ -133,7 +136,9 @@ inline std::vector<SkillAttach> skillAttach(const std::vector<SkillFile>& files)
     bool context = false;
     for (const ContextSkill& c : cs.context) context = context || c.id == f.id;
     const SkillMd m = parseSkillMd(f.md);
-    if (!context && m.approved) out.push_back({f.id, false, pinnedLines(m.body).size()});
+    const bool riding = m.inject == "context" || m.inject == "both";
+    if (!context && m.approved && !(riding && pinnedLines(m.body).empty()))   // an empty riding skill shows nothing
+      out.push_back({f.id, false, pinnedLines(m.body).size()});
   }
   return out;
 }

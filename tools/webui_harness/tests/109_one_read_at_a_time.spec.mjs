@@ -76,3 +76,60 @@ test('a model list that fails to load says so in the Models section', async ({ p
   await page.locator('#mdlFail').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOT_DIR}/109-models-failed-${info.project.name}.png` });
 });
+
+// Review web-1: on a slow link (1.5 s an answer) the timers keep asking, and the queue still never holds more than
+// one read per address; reads stay one at a time.
+test('with 1.5 s an answer the read queue stays bounded and reads stay one at a time', async ({ page }) => {
+  test.setTimeout(45000);
+  const seen = { inFlight: 0, most: 0, reads: 0 };
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() !== 'GET' || path.startsWith('/api/chat') || path.startsWith('/api/mem/episodic')) return route.continue();
+    seen.inFlight++; seen.reads++; seen.most = Math.max(seen.most, seen.inFlight);
+    try {
+      const resp = await route.fetch();
+      await sleep(1500);
+      await route.fulfill({ response: resp });
+    } finally { seen.inFlight--; }
+  });
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  const lengths = [];
+  for (let i = 0; i < 24; i++) {
+    await page.waitForTimeout(1000);
+    lengths.push(await page.evaluate(() => window._readQueueLength()));
+  }
+  const first = Math.max(...lengths.slice(0, 12)), second = Math.max(...lengths.slice(12));
+  expect(seen.most).toBe(1);
+  // One read per distinct address at most: it does not grow with time (the timers add about 1.3 reads a second).
+  expect(second).toBeLessThanOrEqual(first + 3);
+  expect(second).toBeLessThanOrEqual(40);
+  expect(seen.reads).toBeGreaterThan(8);      // the page keeps reading: not stale
+});
+
+// Review web-1: a read that hangs is aborted at 18 s, and only then does the next read start.
+test('a hung read is aborted and the next read runs alone', async ({ page }) => {
+  test.setTimeout(60000);
+  let hungAt = 0, abortedAt = 0;
+  const startedDuringHang = [];
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() !== 'GET' || path.startsWith('/api/chat') || path.startsWith('/api/mem/episodic')) return route.continue();
+    if (path.endsWith('/api/models')) {
+      hungAt = Date.now();
+      return;   // never answered
+    }
+    if (hungAt && !abortedAt) startedDuringHang.push(path);
+    try { await route.continue(); } catch (e) {}
+  });
+  page.on('requestfailed', (r) => { if (r.url().includes('/api/models')) abortedAt = Date.now(); });
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  await page.locator('.subtab[data-sp=llm]').click();
+  await expect.poll(() => abortedAt, { timeout: 25000 }).toBeGreaterThan(0);
+  expect(abortedAt - hungAt).toBeGreaterThanOrEqual(17000);
+  expect(startedDuringHang).toEqual([]);   // nothing ran beside the hung read
+  await expect.poll(async () => page.evaluate(() => window._readQueueLength()), { timeout: 10000 }).toBeLessThan(20);
+});

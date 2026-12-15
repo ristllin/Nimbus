@@ -36,6 +36,12 @@ namespace nimbus {
 namespace net {
 
 // What a source answers for one step.
+// E2-OWN1 (review web-2): a built body a route sends whole, in one piece (the library's basic response), only up to
+// kOnePieceMax: under one send buffer, so the pinned AsyncTCP's write() fault cannot repeat a window of it. A larger
+// one goes through the card stream's paced response (web_admission.cpp bodyResponse). Host-tested.
+inline constexpr size_t kOnePieceMax = 4096;
+inline bool sentWhole(size_t bodyBytes) { return bodyBytes <= kOnePieceMax; }
+
 enum class CardStep : uint8_t {
   Ready,    // open: the stream starts; head() is the response head
   Answer,   // open: no stream; answer() is a whole small answer (an error, a list)

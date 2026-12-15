@@ -45,7 +45,11 @@ inline const char* profileSlug(Profile p) {
 Profile profileOf(const std::string& slug);
 
 inline constexpr uint32_t kFixedOverheadCeiling = 18432;   // system 8,192 + tools 10,240
+// The system part every chat carries (core, skills index, pinned notes). The context skills' own room (E2-OWN1) is
+// counted apart, only for a chat that has riding skills, by what they take (EngineSettings::contextSkillsBytes): no
+// chat without them loses history to it. plain/request.h's kSystemBytesCeiling is the two together.
 inline constexpr uint32_t kSystemCeiling = 8192;
+inline constexpr uint32_t kContextSkillsRoom = 4096;
 inline constexpr uint32_t kToolsCeiling = 10240;
 // The body of a floor head (routed while the lift is off, custom, a v5.1.2 floor row). Only a head
 // whose released row is at this figure carries it; it is never a fallback.
@@ -125,6 +129,9 @@ struct EngineSettings {
   uint32_t summaryTokens = kSummaryTokensDefault;
   uint16_t maxRounds = kMaxRoundsDefault;
   uint32_t hardTimeS = kHardTimeDefaultS;
+  // E2-OWN1 (review skills-1): the bytes this chat's riding skills take in its system part (0: none), counted in its
+  // fixed part beside kFixedOverheadCeiling; at most kContextSkillsRoom.
+  uint32_t contextSkillsBytes = 0;
 };
 // Each figure inside its bounds; 0 (unset) reads as the default.
 EngineSettings clampSettings(const EngineSettings& s);

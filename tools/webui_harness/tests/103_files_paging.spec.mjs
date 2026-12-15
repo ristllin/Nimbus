@@ -207,8 +207,10 @@ test('a refresh during a follow: the stale listing touches nothing', async ({ pa
   await openFiles(page);
   await expect.poll(() => seen.filter((q) => q.startsWith('?arc=')).length).toBe(1);
   await page.locator('#filesRefresh').click();
-  await expect(page.locator('#filesList tbody tr')).toHaveCount(2);   // the refreshed listing: its 2 archive rows
+  // E2-OWN1 (review web-1): the page reads one answer at a time and a read holds its turn until its body arrives, so
+  // the refresh waits behind the held hop: the hop answers (stale) first, then the refresh's listing.
   release();
+  await expect(page.locator('#filesList tbody tr')).toHaveCount(2);   // the refreshed listing: its 2 archive rows
   await page.waitForTimeout(400);
   await expect(page.locator('#filesList tbody tr')).toHaveCount(2);   // the stale hop added nothing
 });

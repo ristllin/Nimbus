@@ -39,6 +39,8 @@ Cross-lane edits
 - src/net/*.cpp: every one-piece send of a built body now goes through web_admission.h's sender.
 - include/web/ui_js.h: the fetch wrapper (a GET queue) and the Assistant pane's loads; ui_agent.h #mdlFail.
 
+Engine parity: the gaps of this lane are in coverage/ENGINE-PARITY-REGISTER.md.
+
 Found, not fixed
 - The pinned AsyncTCP (9f03d11) AsyncClient::write answers 0 when tcp_output fails after tcp_write queued the bytes,
   so a one-piece response queues the same window twice. AsyncTCP 3.6.x (AsyncClientImpl::write returns the queued

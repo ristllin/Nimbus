@@ -1477,7 +1477,8 @@ holds no prose of its own.
   model line and the tools index (at most 512 B). No paragraph names a use case: what a
   person tracks and how is their own note or skill (ruling 41). The notes block is the skills index (at most 1,024 B, whole lines, with a
   true count of the rest) and the pinned notes (at most 4,096 B, whole lines, so core and
-  notes stay within 8,192 B). The digests block is the digest block and the recent-files
+  notes stay within 8,192 B), then the skills marked to ride every message in their own room of
+  4,096 B (whole skills; one that does not fit is listed), so the system part stays within 12,288 B. The digests block is the digest block and the recent-files
   list. There is no clock in it: every message carries its own send time.
 - `toolManifest` lists the always-on tools in one fixed order for every device and person:
   read_file, write_file, append_file, edit_file, list_files, note, search, web_search, view,

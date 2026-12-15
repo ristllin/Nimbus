@@ -686,8 +686,18 @@ static void test_staging_never_drains_internal_on_a_psram_board() {
                            "stagingGet tries PSRAM first");
 }
 
+// E2-OWN1 (review web-2): the rule the large-body sender keeps: up to 4,096 B a built body goes whole; 4,097 B and
+// above take the paced card stream (web_admission.cpp bodyResponse reads sentWhole).
+static void test_e2own1_a_body_over_4096_b_never_goes_whole() {
+  TEST_ASSERT_EQUAL_UINT32(4096, (uint32_t)nimbus::net::kOnePieceMax);
+  TEST_ASSERT_TRUE(nimbus::net::sentWhole(4096));
+  TEST_ASSERT_FALSE(nimbus::net::sentWhole(4097));
+  TEST_ASSERT_FALSE(nimbus::net::sentWhole(56872));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_e2own1_a_body_over_4096_b_never_goes_whole);
   RUN_TEST(test_a_free_card_streams_whole_at_the_pace);
   RUN_TEST(test_a_trickle_keeps_two_segments_in_flight);
   RUN_TEST(test_the_library_rule_ends_a_download_early_on_a_short_hold);

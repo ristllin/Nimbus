@@ -389,7 +389,9 @@ inline std::string intro() {
       "Bytes stand beside the tokens only where a device limit is in bytes: the body cap and the stored "
       "marks H and L. They are the token marks on the head's wire: on the Anthropic Messages wire MEASURED "
       "(%s photo-free %s requests: body = %.3f x tokens %s %s B), on every other wire v5.1.2's released "
-      "nominal ratio; H is less the fixed part (%s B) and the digest allowance with the recent-files list "
+      "nominal ratio; H is less the fixed part (%s B; a chat with skills marked to ride every message adds what "
+      "they take, at most 4,096 B, so no other chat's history mark moves) and the digest allowance with the "
+      "recent-files list "
       "(%s B), and L is the recent part on the wire's slope. No default carries less than the head's v5.1.2 "
       "body, fold mark, message cap and tool-result cap (owner ruling 81); v5.1.2's keep binds only an "
       "owner's recent part that reaches it (ruling 106 item 2).\n\n",

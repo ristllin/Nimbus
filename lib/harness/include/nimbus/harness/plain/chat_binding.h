@@ -167,7 +167,6 @@ struct ChatBindingDeps {
   PhotoSizeFn photoSize;                         // E2-Z45: a photo's size without its bytes (null: photo reads it)
   PhotoFn photoInline;                           // the same with no provider file id (TurnSetup::photoInline, E2-PARK1)
   std::function<ChatSkills(const nimbus::orch::Principal&)> skills;   // null: no skills
-  // A context skill that does not fit the pinned block whole: left out of it (listed instead).
   // Once per turn, after runTurn: what the turn spent, for the owner's usage view.
   std::function<void(const TurnOutcome& out)> usage;
   // Lane E2-CMP: each paid summarizer request of this chat's compaction, for the same usage view and
@@ -1248,13 +1247,18 @@ class ChatBinding {
     if (!d_.skills) return;
     const ChatSkills s = d_.skills(who_);
     const std::vector<bool> rides = contextFit(s);
-    std::string index = s.index, ride;
+    std::string misfit, ride;
     for (size_t i = 0; i < s.context.size(); ++i) {
       if (rides[i]) ride += (ride.empty() ? "" : "\n") + s.context[i].block;
-      else index += (index.empty() ? "" : "\n") + s.context[i].indexLine;
+      else misfit += (misfit.empty() ? "" : "\n") + s.context[i].indexLine;
     }
+    // A riding skill that did not fit is listed FIRST, so the index's own ceiling never cuts it (review skills-4):
+    // the Skills page's "listed, read when needed" is then true.
+    std::string index = misfit;
+    if (!s.index.empty()) index += (index.empty() ? "" : "\n") + s.index;
     facts.contextSkills = ride;
     facts.skillsIndex = index;
+    ridingBytes_ = ride.size();
   }
 
   // The head's marks, arena size and guard cost. No price row: refused (money fails closed).
@@ -1407,7 +1411,13 @@ class ChatBinding {
     c.headKey = headKey();
     c.dayStartMin = cfg_.dayStartMin;
     c.searchBound = boundTools().search;
-    c.settings = d_.e2Settings;   // G12: the recent part and the summary budget the owner set
+    // G12: the recent part and the summary budget the owner set; E2-OWN1: and the bytes this chat's riding skills
+    // take, as the last turn composed them (none: the history mark is the base's).
+    c.settings = [this] {
+      nimbus::orch::tx::EngineSettings s = d_.e2Settings ? d_.e2Settings() : nimbus::orch::tx::EngineSettings{};
+      s.contextSkillsBytes = (uint32_t)ridingBytes_;
+      return s;
+    };
     return c;
   }
 
@@ -1605,6 +1615,7 @@ class ChatBinding {
   std::unique_ptr<CompactDriver> driver_;        // the hooks call it: it outlives no hook
   std::unique_ptr<ProgressReporter> reporter_;
   bool personTurn_ = true;   // the running turn's: a person's message (not a wake-up, reminder or report)
+  size_t ridingBytes_ = 0;   // E2-OWN1: the riding skills' bytes the last composed request carried (skillFacts)
   std::unique_ptr<PlainEngine> engine_;
   std::string lastGood_;   // G30: the last router selector that answered this chat
   bool background_ = false;   // E2-Z17 G31: the running turn is a routine or a wake-up (its effort is low)
