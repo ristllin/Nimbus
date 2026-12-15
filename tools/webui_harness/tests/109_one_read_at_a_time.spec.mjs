@@ -1,0 +1,78 @@
+// Lane E2-OWN1 (B4, owner, 15 Dec 2026): with the page open on the Assistant, Skills and Safety sections the device
+// refused small network buffers and one large answer (/api/models) arrived with part of it twice. The page now
+// reads the device one answer at a time (a GET of /api/ holds its turn until its body has arrived), fetches the model
+// lists only when Models shows, and says so in the Models section when they fail to load.
+import { test, expect } from '@playwright/test';
+import { seedToken, openApp } from './_helpers.mjs';
+
+const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The polls keep reading after a test's last check: stop answering them before the page closes.
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+
+async function watchReads(page, { modelsFail = false } = {}) {
+  const seen = { inFlight: 0, most: 0, models: 0, reads: 0 };
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    // Writes and the chat's own reads (its replies and its history) are not held: they keep their order with the chat.
+    if (route.request().method() !== 'GET' || path.startsWith('/api/chat') || path.startsWith('/api/mem/episodic')) return route.continue();
+    seen.inFlight++;
+    seen.reads++;
+    seen.most = Math.max(seen.most, seen.inFlight);
+    try {
+      if (path.endsWith('/api/models')) {
+        seen.models++;
+        if (modelsFail) {
+          await sleep(60);
+          return await route.fulfill({ status: 200, contentType: 'application/json', body: '{"providers":{"openai":{"models":[' });
+        }
+      }
+      const resp = await route.fetch();
+      await sleep(60);   // a slow device: answers overlap unless the page waits for each
+      await route.fulfill({ response: resp });
+    } finally {
+      seen.inFlight--;
+    }
+  });
+  return seen;
+}
+
+test('the page never has two reads of the device in flight, through a section visit and its polls', async ({ page }) => {
+  const seen = await watchReads(page);
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  await page.locator('.subtab[data-sp=skills]').click();
+  await page.locator('.subtab[data-sp=safety]').click();
+  await page.waitForTimeout(6000);   // the 3 s, 5 s and 6 s polls run beside the visits
+  expect(seen.reads).toBeGreaterThan(8);
+  expect(seen.most).toBe(1);
+});
+
+test('the model lists are read only when Models shows', async ({ page }) => {
+  const seen = await watchReads(page);
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  await page.locator('.subtab[data-sp=skills]').click();
+  await page.waitForTimeout(1500);
+  const before = seen.models;
+  await page.locator('.subtab[data-sp=safety]').click();
+  await page.locator('.subtab[data-sp=skills]').click();
+  await page.waitForTimeout(1500);
+  expect(seen.models).toBe(before);   // other tabs never read them
+  await page.locator('.subtab[data-sp=llm]').click();
+  await expect.poll(() => seen.models).toBe(before + 1);
+});
+
+test('a model list that fails to load says so in the Models section', async ({ page }, info) => {
+  await watchReads(page, { modelsFail: true });
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  await page.locator('.subtab[data-sp=llm]').click();
+  await expect(page.locator('#mdlFail')).toBeVisible();
+  await expect(page.locator('#mdlFail')).toHaveText('Could not load the model lists. Open Models again to retry.');
+  await page.locator('#mdlFail').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOT_DIR}/109-models-failed-${info.project.name}.png` });
+});

@@ -29,7 +29,7 @@ void handleList(AsyncWebServerRequest* r) {
   if (authBlocked(r)) return;
   agent::memory::WebLock card;   // the safety log is on the card: tried (web_guard.h)
   if (!card) return admission::sendCardBusy(r);
-  r->send(200, "application/json",
+  nimbus::net::admission::sendBody(r, 200, "application/json",
           String(agent::safety::listJson(agent::store::hasCumuloKey()).c_str()));
 }
 
@@ -68,12 +68,12 @@ void handleApprove(AsyncWebServerRequest* r) {
     }
     JsonDocument d; d["error"] = msg;
     String body; serializeJson(d, body);
-    r->send(code, "application/json", body);
+    nimbus::net::admission::sendBody(r, code, "application/json", body);
     return;
   }
   JsonDocument d; d["ok"] = true; d["message"] = msg;
   String body; serializeJson(d, body);
-  r->send(200, "application/json", body);
+  nimbus::net::admission::sendBody(r, 200, "application/json", body);
 }
 
 void handleRevoke(AsyncWebServerRequest* r) {
@@ -91,7 +91,7 @@ void handleRevoke(AsyncWebServerRequest* r) {
       d["error"] = nimbus::store::kStorageFullCode;
       d["message"] = nimbus::store::kFileSaveFailedMessage;
       String body; serializeJson(d, body);
-      r->send(nimbus::store::kStorageFullStatus, "application/json", body);
+      nimbus::net::admission::sendBody(r, nimbus::store::kStorageFullStatus, "application/json", body);
       return;
     }
     case agent::safety::RevokeResult::Ok: break;
@@ -121,7 +121,7 @@ void handleReport(AsyncWebServerRequest* r) {
   JsonDocument d;
   d[key] = msg;
   String body; serializeJson(d, body);
-  r->send(code, "application/json", body);
+  nimbus::net::admission::sendBody(r, code, "application/json", body);
 }
 
 }  // namespace

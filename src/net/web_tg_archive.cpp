@@ -41,7 +41,7 @@ constexpr size_t kMediaStepEntries = 64;
 constexpr uint32_t kMediaStepMs = 40, kMediaBudgetMs = 400;
 
 void sendJson(AsyncWebServerRequest* r, int code, const String& body) {
-  AsyncWebServerResponse* res = r->beginResponse(code, "application/json", body);
+  AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, code, "application/json", body);
   res->addHeader("Cache-Control", "no-store");
   r->send(res);
 }

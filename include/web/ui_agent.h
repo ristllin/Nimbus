@@ -130,6 +130,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <div class=subpane id=subpane-llm>
 <div class=sec>
 <h2>Models <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
+<p class=hint id=mdlFail role=status style="display:none"></p>
 
 <details class=setgroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>

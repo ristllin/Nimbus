@@ -68,7 +68,7 @@ void handleErrlog(AsyncWebServerRequest* r) {
   if (!r->hasParam("list")) return streamFile(r, qparam(r, "file"));
   agent::memory::WebLock card;   // the list reads the card: tried (web_guard.h)
   if (!card) return net::admission::sendCardBusy(r);
-  r->send(200, "application/json", String(nimbus::errlog::listJson().c_str()));
+  nimbus::net::admission::sendBody(r, 200, "application/json", String(nimbus::errlog::listJson().c_str()));
 }
 
 void handleRecent(AsyncWebServerRequest* r) {
@@ -78,7 +78,7 @@ void handleRecent(AsyncWebServerRequest* r) {
   if (bytes <= 0) bytes = 4096;
   agent::memory::WebLock card;   // readRecent reads the card: tried (web_guard.h)
   if (!card) return net::admission::sendCardBusy(r);
-  r->send(200, "text/plain", String(nimbus::errlog::readRecent((size_t)bytes).c_str()));
+  nimbus::net::admission::sendBody(r, 200, "text/plain", String(nimbus::errlog::readRecent((size_t)bytes).c_str()));
 }
 
 }  // namespace

@@ -4,6 +4,7 @@
 
 #include <string>
 
+#include "web_admission.h"   // bodyResponse, sendBody - a large body never in one piece (E2-OWN1)
 #include "errlog_routes.h"            // registerDeferredWebRoute (self-registration)
 #include "webui.h"                    // nimbus::net::webAuthOk (token gate)
 #include "../agent/orchestrator.h"    // stageManualFold, foldStatusJsonFor
@@ -40,7 +41,7 @@ void handleStatus(AsyncWebServerRequest* r) {
 #endif
   std::string body;
   if (!agent::orchestrator::foldStatusJsonFor(chatParam(r, false), body)) return sendNoChat(r);
-  AsyncWebServerResponse* res = r->beginResponse(200, "application/json", String(body.c_str()));
+  AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", String(body.c_str()));
   res->addHeader("Cache-Control", "no-store");
   r->send(res);
 }
@@ -66,7 +67,7 @@ void handleRun(AsyncWebServerRequest* r) {
     d["chat"] = chat;
     String body;
     serializeJson(d, body);
-    r->send(202, "application/json", body);
+    nimbus::net::admission::sendBody(r, 202, "application/json", body);
     return;
   }
 #endif
@@ -90,7 +91,7 @@ void handleRun(AsyncWebServerRequest* r) {
   d["chat"] = chat;
   String body;
   serializeJson(d, body);
-  r->send(202, "application/json", body);
+  nimbus::net::admission::sendBody(r, 202, "application/json", body);
 }
 
 }  // namespace

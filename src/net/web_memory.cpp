@@ -109,7 +109,7 @@ void accumulateJsonBody(AsyncWebServerRequest* r, const uint8_t* data, size_t le
 }
 
 void sendJson(AsyncWebServerRequest* r, int code, const String& body) {
-  AsyncWebServerResponse* res = r->beginResponse(code, "application/json", body);
+  AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, code, "application/json", body);
   res->addHeader("Cache-Control", "no-store");
   r->send(res);
 }
@@ -936,7 +936,7 @@ void registerMemoryRoutes(AsyncWebServer& server) {
   // line prefix rather than on a trailing field, which a fragment can still carry.
   server.on("/api/log", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;  // strict gate (owner R2)
-    AsyncWebServerResponse* res = r->beginResponse(200, "text/plain", agent::agentLogTail());
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "text/plain", agent::agentLogTail());
     res->addHeader("Cache-Control", "no-store");
     // Durable-log meta (CUM-407/CUM-409): lines the durable log dropped under card-lock
     // contention (never a silent loss - also recorded in the log itself), and bytes written
@@ -998,7 +998,7 @@ void registerMemoryRoutes(AsyncWebServer& server) {
              promoted ? "true" : "false",
              ok ? "mounted" : ct == 0 ? nimbus::sdNotAnsweringProbeHint()   // E2-B4: the power first
                                       : "card seen but FAT mount failed - reformat FAT32");
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", body);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", body);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -1102,7 +1102,7 @@ void registerMemoryRoutes(AsyncWebServer& server) {
               std::string resp = mem::handleMcp(body, who);
 #endif
               AsyncWebServerResponse* res =
-                  r->beginResponse(200, "application/json", resp.c_str());
+                  nimbus::net::admission::bodyResponse(r, 200, "application/json", resp.c_str());
               res->addHeader("Cache-Control", "no-store");
               r->send(res);
             },

@@ -18,7 +18,7 @@ namespace {
 namespace prefs = agent::prefs;
 
 void sendJson(AsyncWebServerRequest* r, int code, const String& body) {
-  AsyncWebServerResponse* res = r->beginResponse(code, "application/json", body);
+  AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, code, "application/json", body);
   res->addHeader("Cache-Control", "no-store");
   r->send(res);
 }

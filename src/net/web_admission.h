@@ -98,6 +98,14 @@ CardFillFn cardFileFill(std::shared_ptr<::File> f);
 // The filler path counts what was queued. An empty body (not built) answers busy.
 void sendJson(AsyncWebServerRequest* r, String&& body);
 
+// E2-OWN1 (B4): a built body over kOnePieceMax goes out through a filler (the stack's add, then send): the pinned
+// AsyncTCP (9f03d11) write() answers 0 when its send fails after the bytes were queued, and a one-piece response
+// then queued the same window again (bench 15 Dec: /api/models, 56,872 B, arrived with a 5,744 B window twice and
+// its end lost while the internal heap refused 1,626 B). A smaller body, under one window, goes as before.
+inline constexpr size_t kOnePieceMax = 4096;
+AsyncWebServerResponse* bodyResponse(AsyncWebServerRequest* r, int code, const char* type, const String& body);
+void sendBody(AsyncWebServerRequest* r, int code, const char* type, const String& body);
+
 // The whole gate for a chunked big response: decide; on Busy send the busy answer and
 // return false (the caller stops); on Trickle wrap `filler`; on Serve leave it.
 bool admit(AsyncWebServerRequest* r, size_t bodyBytes, bool html, AwsResponseFiller& filler);

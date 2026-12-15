@@ -12,6 +12,7 @@
 // registry (errlog_routes.h), so webui.cpp and the web page are unchanged.
 #include <ESPAsyncWebServer.h>
 
+#include "web_admission.h"   // bodyResponse, sendBody - a large body never in one piece (E2-OWN1)
 #include "errlog_routes.h"          // registerDeferredWebRoute (self-registration)
 #include "webui.h"                  // nimbus::net::webAuthOk (token gate)
 #include "../sys/ota_update.h"      // otaupd::channelOps
@@ -27,7 +28,7 @@ void handleChannel(AsyncWebServerRequest* r) {
   const int status = nimbus::ota::channelRoute(webAuthOk(r), post, p ? p->value().c_str() : nullptr,
                                                p ? p->value().length() : 0, otaupd::channelOps(), body);
   // The 401 every owner route sends (the literal is shared with them at link time).
-  r->send(status, "application/json",
+  nimbus::net::admission::sendBody(r, status, "application/json",
           status == 401 ? "{\"error\":\"Access token required. Scan the Sign-in QR on the device.\"}" : body);
 }
 

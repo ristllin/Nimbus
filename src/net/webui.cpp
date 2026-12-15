@@ -2208,7 +2208,7 @@ void beginWeb(const WebConfig& wc) {
     d["message"] = st.message;
     String out;
     serializeJson(d, out);
-    r->send(200, "application/json", out);
+    nimbus::net::admission::sendBody(r, 200, "application/json", out);
   });
 
   // --- Cloud tunnel (cumulo-nimbus) --------------------------------------------
@@ -2220,7 +2220,7 @@ void beginWeb(const WebConfig& wc) {
     nimbus::relay::statusInto(d.to<JsonObject>());
     String out;
     serializeJson(d, out);
-    r->send(200, "application/json", out);
+    nimbus::net::admission::sendBody(r, 200, "application/json", out);
   });
   s_server.on("/api/cloud", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
@@ -2285,7 +2285,7 @@ void beginWeb(const WebConfig& wc) {
     d["truncated"] = truncated;
     String out;
     serializeJson(d, out);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", out);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", out);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2325,7 +2325,7 @@ void beginWeb(const WebConfig& wc) {
     d["bleBonds"] = net::ble::numBonds();
     d["bleMac"]   = net::ble::macAddress();
     String s; serializeJson(d, s);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2346,7 +2346,7 @@ void beginWeb(const WebConfig& wc) {
     JsonDocument d;
     d["token"] = agent::store::webAuthToken();
     String s; serializeJson(d, s);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2369,7 +2369,7 @@ void beginWeb(const WebConfig& wc) {
     if (sta) d["mdnsUrl"] = String("http://") + mdnsName() + "/?c=" + code;
     d["ttlMs"] = (uint32_t)nimbus::SigninCodes::DEFAULT_TTL_MS;
     String s; serializeJson(d, s);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2404,7 +2404,7 @@ void beginWeb(const WebConfig& wc) {
       }
     }
     svg += "\"/></svg>";
-    AsyncWebServerResponse* res = r->beginResponse(200, "image/svg+xml", svg);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "image/svg+xml", svg);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2431,7 +2431,7 @@ void beginWeb(const WebConfig& wc) {
       }
     }
     String s; serializeJson(d, s);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2453,7 +2453,7 @@ void beginWeb(const WebConfig& wc) {
     d["ip"] = staIp();
     d["dropInMs"] = 4000;
     String s; serializeJson(d, s);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2472,7 +2472,7 @@ void beginWeb(const WebConfig& wc) {
   // single-writer there, so the AsyncTCP task only ever stages.
   s_server.on("/api/loops", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", agent::loops::loopsJson());
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", agent::loops::loopsJson());
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2514,7 +2514,7 @@ void beginWeb(const WebConfig& wc) {
   //   action=cancel&id=<id>          - cancel a wake-up
   s_server.on("/api/wakeups", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json",
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json",
                                                    agent::loops::wakeupsJson());
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
@@ -2570,7 +2570,7 @@ void beginWeb(const WebConfig& wc) {
       const std::string err = nimbus::orch::posixTzError(std::string(tz.c_str()));
       if (!err.empty()) {
         JsonDocument e; e["error"] = err; String out; serializeJson(e, out);
-        r->send(400, "application/json", out);
+        nimbus::net::admission::sendBody(r, 400, "application/json", out);
         return;
       }
     }
@@ -2582,7 +2582,7 @@ void beginWeb(const WebConfig& wc) {
       uint16_t m = 0;
       if (ds.length() && nimbus::orch::day::parseStart(ds.c_str(), m)) {
         JsonDocument e; e["error"] = nimbus::orch::day::kStartError; String out; serializeJson(e, out);
-        r->send(400, "application/json", out);
+        nimbus::net::admission::sendBody(r, 400, "application/json", out);
         return;
       }
     }
@@ -2803,7 +2803,7 @@ void beginWeb(const WebConfig& wc) {
     String only = r->hasParam("provider") ? r->getParam("provider")->value() : String();
     const bool all = r->hasParam("all") && r->getParam("all")->value() == "1";
     String s; buildModelsCatalog(s, only, all);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2829,7 +2829,7 @@ void beginWeb(const WebConfig& wc) {
     snprintf(body, sizeof(body), "{\"ok\":true,\"provider\":\"%s\",\"refresh\":\"%s\",\"fetchedAt\":%lu}",
              p.c_str(), nimbus::orch::refreshAskToken(a),
              (unsigned long)agent::model_refresh::fetchedAt(p.c_str()));
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", body);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", body);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2837,7 +2837,7 @@ void beginWeb(const WebConfig& wc) {
   s_server.on("/api/fallbacks", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
     String s; buildFallbacks(s);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -2975,7 +2975,7 @@ void beginWeb(const WebConfig& wc) {
       if (err.empty()) err = nimbus::orch::misplacedKeyError(prm->name().c_str(), posted);
       if (!err.empty()) {
         JsonDocument e; e["error"] = err; String out; serializeJson(e, out);
-        r->send(400, "application/json", out);
+        nimbus::net::admission::sendBody(r, 400, "application/json", out);
         return;
       }
     }
@@ -3005,7 +3005,7 @@ void beginWeb(const WebConfig& wc) {
       e["error"] = fieldErr;
       String body;
       serializeJson(e, body);
-      r->send(400, "application/json", body);
+      nimbus::net::admission::sendBody(r, 400, "application/json", body);
       return;
     }
     if (!touched) {
@@ -3055,7 +3055,7 @@ void beginWeb(const WebConfig& wc) {
     String err = agent::connectors::mcp::oauth::begin(name, redirectBase);
     if (err.length()) {
       JsonDocument e; e["error"] = err; String out; serializeJson(e, out);
-      r->send(400, "application/json", out);
+      nimbus::net::admission::sendBody(r, 400, "application/json", out);
       return;
     }
     r->send(200, "application/json", "{\"ok\":true}");
@@ -3063,7 +3063,7 @@ void beginWeb(const WebConfig& wc) {
   s_server.on("/api/connectors/oauth/status", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
     AsyncWebServerResponse* res =
-        r->beginResponse(200, "application/json", agent::connectors::mcp::oauth::statusJson());
+        nimbus::net::admission::bodyResponse(r, 200, "application/json", agent::connectors::mcp::oauth::statusJson());
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -3090,7 +3090,7 @@ void beginWeb(const WebConfig& wc) {
       return;
     }
     agent::provider_verify::queueWorkspaceProbeIfStale(0);   // only when something is unconfirmed
-    r->send(200, "application/json",
+    nimbus::net::admission::sendBody(r, 200, "application/json",
             agent::provider_verify::workspaceProbePending() ? "{\"ok\":true,\"queued\":true}"
                                                             : "{\"ok\":true,\"queued\":false}");
 #endif
@@ -3108,7 +3108,7 @@ void beginWeb(const WebConfig& wc) {
     }
     const bool on = r->hasParam("on", true) && r->getParam("on", true)->value() == "1";
     agent::discovery::setShareOtherHeads(on);
-    r->send(200, "application/json", on ? "{\"ok\":true,\"share\":true}" : "{\"ok\":true,\"share\":false}");
+    nimbus::net::admission::sendBody(r, 200, "application/json", on ? "{\"ok\":true,\"share\":true}" : "{\"ok\":true,\"share\":false}");
   });
   s_server.on("/api/connectors/account", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
@@ -3200,7 +3200,7 @@ void beginWeb(const WebConfig& wc) {
     // slow re-check runs, and how many tools ride a Mistral request.
     agent::connectors::webStatusInto(out.as<JsonObject>());
     String s; serializeJson(out, s);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -3235,7 +3235,7 @@ void beginWeb(const WebConfig& wc) {
     };
     auto send400 = [r](const std::string& msg) {
       JsonDocument e; e["error"] = msg; String out; serializeJson(e, out);
-      r->send(400, "application/json", out);
+      nimbus::net::admission::sendBody(r, 400, "application/json", out);
     };
     String blob = param("blob");
     if (blob.length()) {
@@ -3251,7 +3251,7 @@ void beginWeb(const WebConfig& wc) {
       std::string cfgErr = configError(blob);
       if (!cfgErr.empty()) {
         JsonDocument e; e["error"] = cfgErr; String out; serializeJson(e, out);
-        r->send(400, "application/json", out);
+        nimbus::net::admission::sendBody(r, 400, "application/json", out);
         return;
       }
       // connectors pin at conversation creation: reset it only once the set stored
@@ -3305,7 +3305,7 @@ void beginWeb(const WebConfig& wc) {
       std::string cfgErr = configError(outBlob);
       if (!cfgErr.empty()) {
         JsonDocument e; e["error"] = cfgErr; String out; serializeJson(e, out);
-        r->send(400, "application/json", out);
+        nimbus::net::admission::sendBody(r, 400, "application/json", out);
         return;
       }
     }
@@ -3378,7 +3378,7 @@ void beginWeb(const WebConfig& wc) {
       // in flight queues the check to run after it (provider_verify startTask); low
       // memory records the deferral and retries on its own; otherwise another check
       // is running and the page retries in a moment.
-      r->send(409, "application/json",
+      nimbus::net::admission::sendBody(r, 409, "application/json",
               String("{\"error\":\"verify busy, retry\",\"why\":\"") + verifyBusyWhy(p) + "\"}");
       return;
     }
@@ -3450,7 +3450,7 @@ void beginWeb(const WebConfig& wc) {
   // of Telegram /fetch). Token-gated; mutations are mutex-safe from this task.
   s_server.on("/api/fetchq", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
-    r->send(200, "application/json", String(agent::files::fetchQueueJson().c_str()));
+    nimbus::net::admission::sendBody(r, 200, "application/json", String(agent::files::fetchQueueJson().c_str()));
   });
   s_server.on("/api/fetchq", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
@@ -3495,12 +3495,12 @@ void beginWeb(const WebConfig& wc) {
     }
     const String turn = s_wc.chatSend(text);
     if (!turn.length()) {   // ruling 202: why, from the device's own state (busy, starting up, not running)
-      r->send(503, "application/json",
+      nimbus::net::admission::sendBody(r, 503, "application/json",
               String(agent::chatRefusedJson(s_wc.chatRefusal ? s_wc.chatRefusal() : agent::ChatRefusal::Busy).c_str()));
       return;
     }
     // CUM-482: the client polls GET /api/chat?turn=<turn> for THIS message's reply.
-    r->send(200, "application/json", String(agent::chatPostJson(turn.c_str()).c_str()));
+    nimbus::net::admission::sendBody(r, 200, "application/json", String(agent::chatPostJson(turn.c_str()).c_str()));
   });
   // GET /api/chat?turn=<id>: THAT turn's reply (idempotent); ?watch=1: activity
   // only; no id: the LEGACY single slot. The whole decision is the portable
@@ -3517,7 +3517,7 @@ void beginWeb(const WebConfig& wc) {
     if (s_wc.chatPoll) deps.legacyPoll = [] { return std::string(s_wc.chatPoll().c_str()); };
     deps.legacyPending = s_wc.chatPending;
     deps.activity = s_wc.chatActivity;
-    r->send(200, "application/json", String(agent::chatGetJson(rq, deps).c_str()));
+    nimbus::net::admission::sendBody(r, 200, "application/json", String(agent::chatGetJson(rq, deps).c_str()));
   });
 
   // Factory reset: wipe ALL config (Wi-Fi, keys, allowlist, BLE bonds, memory config,
@@ -3606,7 +3606,7 @@ void beginWeb(const WebConfig& wc) {
       e["refused"] = nimbus::sys::cardFormatSlug(refusal);
       String body;
       serializeJson(e, body);
-      r->send(409, "application/json", body);
+      nimbus::net::admission::sendBody(r, 409, "application/json", body);
       return;
     }
     r->send(200, "application/json", "{\"ok\":true,\"rebooting\":true}");
@@ -3622,7 +3622,7 @@ void beginWeb(const WebConfig& wc) {
     if (authBlocked(r)) return;
     if (!s_wc.powerOff) { r->send(501, "application/json", "{\"error\":\"unsupported\"}"); return; }
     const bool tapWakes = s_wc.canWakeOnTouch ? s_wc.canWakeOnTouch() : false;
-    r->send(200, "application/json",
+    nimbus::net::admission::sendBody(r, 200, "application/json",
             tapWakes ? "{\"ok\":true,\"sleeping\":true,\"tapWakes\":true}"
                      : "{\"ok\":true,\"sleeping\":true,\"tapWakes\":false}");
     s_wc.powerOff();   // sets the deferred flag; main loop runs the shutdown + sleep
@@ -3647,7 +3647,7 @@ void beginWeb(const WebConfig& wc) {
     if (authBlocked(r)) return;  // strict gate: NO data before identification (owner R2)
     String prov = r->hasParam("provider") ? r->getParam("provider")->value() : String("mistral");
     AsyncWebServerResponse* res =
-      r->beginResponse(200, "application/json", agent::ttsvoices::voicesJson(prov));
+      nimbus::net::admission::bodyResponse(r, 200, "application/json", agent::ttsvoices::voicesJson(prov));
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -3714,7 +3714,7 @@ void beginWeb(const WebConfig& wc) {
       s = e + 1;
     }
     out += "],\"pending\":" + agent::telegram::pendingJson() + "}";
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", out);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", out);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -3827,7 +3827,7 @@ void beginWeb(const WebConfig& wc) {
     }
     d["admins"] = (unsigned)admins;
     String out; serializeJson(d, out);
-    r->send(200, "application/json", out);
+    nimbus::net::admission::sendBody(r, 200, "application/json", out);
   });
   s_server.on("/api/tenant", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
@@ -3878,7 +3878,7 @@ void beginWeb(const WebConfig& wc) {
       }
       if (!agent::orchestrator::tenantSetRole(sid, role, err)) {
         JsonDocument e; e["error"] = err; String o; serializeJson(e, o);
-        r->send(409, "application/json", o); return;   // e.g. the last admin
+        nimbus::net::admission::sendBody(r, 409, "application/json", o); return;   // e.g. the last admin
       }
     }
     if (pv("vectors").length() || pv("bytes").length() ||
@@ -3908,7 +3908,7 @@ void beginWeb(const WebConfig& wc) {
       }
       if (!agent::orchestrator::tenantSetQuota(sid, q, err)) {
         JsonDocument e; e["error"] = err; String o; serializeJson(e, o);
-        r->send(404, "application/json", o); return;
+        nimbus::net::admission::sendBody(r, 404, "application/json", o); return;
       }
     }
     r->send(200, "application/json", "{\"ok\":true}");
@@ -3992,7 +3992,7 @@ void beginWeb(const WebConfig& wc) {
     if (s_wc.panelControllerDead) env.panelNotResponding = s_wc.panelControllerDead();
     if (s_wc.panelLivenessKnown) env.panelLivenessKnown = s_wc.panelLivenessKnown();
     AsyncWebServerResponse* res =
-      r->beginResponse(200, "application/json", agent::health::reportJson(env).c_str());
+      nimbus::net::admission::bodyResponse(r, 200, "application/json", agent::health::reportJson(env).c_str());
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -4056,7 +4056,7 @@ void beginWeb(const WebConfig& wc) {
       start = comma + 1;
     }
     String s; serializeJson(d, s);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "max-age=3600");   // palettes are build-constant
     r->send(res);
   });
@@ -4088,7 +4088,7 @@ void beginWeb(const WebConfig& wc) {
     JsonDocument d;
     d["ok"] = n > 0; d["rms"] = rms; d["peak"] = peak; d["samples"] = (uint32_t)n;
     String s; serializeJson(d, s);
-    r->send(200, "application/json", s);
+    nimbus::net::admission::sendBody(r, 200, "application/json", s);
   });
   s_server.on("/api/audio/beep", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
@@ -4109,7 +4109,7 @@ void beginWeb(const WebConfig& wc) {
     agent::health::recordBeep(ok, millis());               // feed the health verdict
     JsonDocument d; d["ok"] = ok;
     String s; serializeJson(d, s);
-    r->send(200, "application/json", s);
+    nimbus::net::admission::sendBody(r, 200, "application/json", s);
   });
 
   // SFX test-play: queue a sound clip by event slug on the sfx task
@@ -4127,7 +4127,7 @@ void beginWeb(const WebConfig& wc) {
       d["error"] = lowMemory;
       String s;
       serializeJson(d, s);
-      r->send(503, "application/json", s);
+      nimbus::net::admission::sendBody(r, 503, "application/json", s);
       return;
     }
     r->send(ok ? 200 : 400, "application/json",
@@ -4173,7 +4173,7 @@ void beginWeb(const WebConfig& wc) {
     if (authBlocked(r)) return;  // strict gate: NO data before identification (owner R2)
     auto items = nimbus::hw::runNow(false);
     AsyncWebServerResponse* res =
-        r->beginResponse(200, "application/json", nimbus::hw::selfTestJson(items));
+        nimbus::net::admission::bodyResponse(r, 200, "application/json", nimbus::hw::selfTestJson(items));
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -4224,7 +4224,7 @@ void beginWeb(const WebConfig& wc) {
     if (!allowed)   // strip the trailing "}" and note why audible was skipped
       body = body.substring(0, body.length() - 1) +
              ",\"audibleSkipped\":\"device silent or owner-disabled\"}";
-    r->send(200, "application/json", body);
+    nimbus::net::admission::sendBody(r, 200, "application/json", body);
   });
 
   // Owner asserts the pack is full NOW -> anchor 100% to the current reading and
@@ -4289,7 +4289,7 @@ void beginWeb(const WebConfig& wc) {
     d["rms"] = diag.rms; d["peak"] = diag.peak;
     d["dcMean"] = diag.dcMean; d["samples"] = diag.samples;
     String s; serializeJson(d, s);
-    r->send(200, "application/json", s);
+    nimbus::net::admission::sendBody(r, 200, "application/json", s);
   });
 
 #ifdef NIMBUS_TEST
@@ -4362,7 +4362,7 @@ void beginWeb(const WebConfig& wc) {
     else if (prov == "mistral")  nimbus::orch::attachMistralWire(d, cs);
     else                         nimbus::orch::attachAnthropicWire(d, cs, nullptr);
     String out; serializeJson(d, out);
-    r->send(200, "application/json", out.length() ? out : "{}");
+    nimbus::net::admission::sendBody(r, 200, "application/json", out.length() ? out : "{}");
   });
   s_server.on("/api/test/reboot", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
@@ -4387,7 +4387,7 @@ void beginWeb(const WebConfig& wc) {
       added = agent::memory::testSeedEpisodicDay(day > 0 ? (uint32_t)day : 0, n, bytes, blobEvery);
     }
     if (added < 0) { r->send(400, "application/json", "{\"error\":\"kind: epi|vec|epiday\"}"); return; }
-    r->send(200, "application/json", String("{\"added\":") + added + "}");
+    nimbus::net::admission::sendBody(r, 200, "application/json", String("{\"added\":") + added + "}");
   });
   // A retention pass now (bench B2): queued for the main loop, which runs it
   // through the turn gate; the outcome is in the log.
@@ -4443,7 +4443,7 @@ void beginWeb(const WebConfig& wc) {
 #else
     std::string resp = agent::memory::handleMcp(std::string(body.c_str()), who);
 #endif
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", resp.c_str());
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", resp.c_str());
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -4479,7 +4479,7 @@ void beginWeb(const WebConfig& wc) {
     d["tag"] = tag.c_str();
     d["ns"] = who.ns.c_str();
     String out; serializeJson(d, out);
-    r->send(200, "application/json", out);
+    nimbus::net::admission::sendBody(r, 200, "application/json", out);
   });
   // The bullets that WOULD be injected into `chat`'s prompt, via the same
   // memory::recall(text, k, who) the turn's ComposeInputs hook calls. This is
@@ -4510,12 +4510,12 @@ void beginWeb(const WebConfig& wc) {
     JsonArray arr = d["bullets"].to<JsonArray>();
     for (const auto& b : agent::memory::recall(q, 0, who)) arr.add(b);
     String out; serializeJson(d, out);
-    r->send(200, "application/json", out);
+    nimbus::net::admission::sendBody(r, 200, "application/json", out);
   });
   s_server.on("/api/test/ctx", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
     String chat = r->hasParam("chat") ? r->getParam("chat")->value() : "";
-    r->send(200, "text/plain",
+    nimbus::net::admission::sendBody(r, 200, "text/plain",
             agent::orchestrator::foldStatusText(chat.length() ? chat.c_str() : nullptr));
   });
 
@@ -4543,7 +4543,7 @@ void beginWeb(const WebConfig& wc) {
     for (uint8_t i = 0; i < nimbus::fault::COUNT; i++)
       fj[nimbus::fault::name(nimbus::fault::Cap(i))] = (m & (1u << i)) != 0;
     String s; serializeJson(d, s);
-    r->send(200, "application/json", s);
+    nimbus::net::admission::sendBody(r, 200, "application/json", s);
   });
 
   // POST /api/drain - battery drain campaign (on=<0|1>, deep=<0|1>). TEST ONLY: it pins
@@ -4605,7 +4605,7 @@ void beginWeb(const WebConfig& wc) {
       if (deserializeJson(sd, scanJson()) == DeserializationError::Ok) d["scan"] = sd;
     }
     String s; serializeJson(d, s);
-    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", s);
+    AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", s);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
   });
@@ -4628,7 +4628,7 @@ void beginWeb(const WebConfig& wc) {
       JsonDocument e;
       e["error"] = msg;
       String o; serializeJson(e, o);
-      r->send(code, "application/json", o);
+      nimbus::net::admission::sendBody(r, code, "application/json", o);
     };
     // CUM-479: a list change that did not store answers 507 through sendSaved.
     nimbus::sys::SaveScope save;
@@ -4791,7 +4791,7 @@ void beginWeb(const WebConfig& wc) {
     // A completed scan ({"scanning":false,...}) happens exactly once per scan
     // cycle (scanDelete follows) -> one subtle LED confirm blip (P3).
     if (j.indexOf("\"scanning\":false") >= 0) s_ledConfirm = true;
-    r->send(200, "application/json", j);
+    nimbus::net::admission::sendBody(r, 200, "application/json", j);
   });
 
   s_server.on("/savewifi", HTTP_POST, [](AsyncWebServerRequest* r) {
@@ -4857,7 +4857,7 @@ void beginWeb(const WebConfig& wc) {
         const std::string html = nimbus::wifi::captiveLandingHtml(
             std::string(apSsid().c_str()), std::string(openUrl.c_str()),
             std::string(apIp().c_str()));
-        r->send(200, "text/html", String(html.c_str()));
+        nimbus::net::admission::sendBody(r, 200, "text/html", String(html.c_str()));
         return;
       }
       r->redirect(openUrl);
