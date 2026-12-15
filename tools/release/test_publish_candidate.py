@@ -700,6 +700,8 @@ def test_the_stable_steps_run_todays_command_lines(tmp_path):
         want += [
             f"python3 tools/release_gate/check_static_dram.py --elf {elf} --variant {d}",
             f"python3 tools/release_gate/check_tg_poll_stack.py --elf {elf} --quiet",
+            # Lane E2-M1: the thread-local block of each variant's ELF, last in release.yml's per-variant loop.
+            f"python3 tools/release_gate/check_tls_block.py --elf {elf}",
         ]
     assert gates == want
     sign = run_step(SIGN, p, tmp_path, tag)
@@ -737,6 +739,7 @@ def test_the_candidate_steps_build_gate_sign_and_attach_only_the_candidate(tmp_p
         f"python3 tools/release_gate/check_elf_symbols.py --engine1-absent --elf {elf}",
         f"python3 tools/release_gate/check_static_dram.py --elf {elf} --variant freenove-28-e2",
         f"python3 tools/release_gate/check_tg_poll_stack.py --elf {elf} --quiet",
+        f"python3 tools/release_gate/check_tls_block.py --elf {elf}",
     ]
     sign = run_step(SIGN, p, tmp_path, CAND_TAG)
     assert sign == [

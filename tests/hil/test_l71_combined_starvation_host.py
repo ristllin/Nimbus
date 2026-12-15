@@ -250,3 +250,56 @@ def test_e2_only_lines_after_the_squeeze_count():
     lines = [_end_line(HEAD, "memory"), MEM_LINE, "FAULT sram_ballast=9000 held=9000", _end_line(HEAD, "reply")]
     end, memory = l71.e2_console_end(lines, 9000)
     assert end["cause"] == "reply" and memory is None
+
+
+# Lane E2-M1 (lane E2-H3's third squeezed run): the admission refusal, the gate before a turn, is a true end read
+# from the console, its log line and then its reply; the web chat is never polled for it (it cannot answer under the
+# leg's own ballast).
+ADMIT_LINE = "[agent] e2: no turn for web: free heap 6708 B (floor 12000), largest internal block 3444 B (floor 5000)"
+
+
+class _NoPoll(_E2Net):
+    def get_json(self, path, timeout=10.0):
+        raise AssertionError("the web chat was polled for a turn that was never taken in")
+
+
+@pytest.mark.parametrize("lasting", [False, True])
+def test_e2_the_admission_refusal_is_an_end_read_from_the_console(no_sleep, lasting):
+    dev = _E2Device([ADMIT_LINE, "ORCH REPLY [web]: " + l71.ADMIT_REPLY, "ORCH alive sta=1 heap=6696"])
+    reply, (end, memory) = l71._e2_turn(_NoPoll([{}]), "q", 9000, dev, hold=5000, lasting=lasting)
+    assert reply == l71.ADMIT_REPLY and end["cause"] == "admission" and memory is None
+    assert l71.e2_check_squeezed(end, reply, HEAD, NO_MEMORY) == "admission"
+    assert l71._e2_judge_run(reply, end, memory, True, lasting, NO_MEMORY) == 0  # not a memory-cause run
+    assert dev.ballast == [9000, 5000]
+
+
+def test_e2_an_admission_line_without_its_reply_is_no_end(no_sleep):
+    with pytest.raises(AssertionError, match="did not end within"):
+        l71._e2_turn(_NoPoll([{}]), "q", 9000, _E2Device([ADMIT_LINE]), hold=5000, lasting=True)
+
+
+@pytest.mark.parametrize(
+    "line,reply",
+    [
+        (ADMIT_LINE, "No reply: Mistral could not be reached. Send the message again."),  # another line
+        (ADMIT_LINE.replace("6708 B", "13000 B").replace("3444 B", "6000 B"), l71.ADMIT_REPLY),  # above both floors
+    ],
+)
+def test_e2_a_false_admission_end_fails(no_sleep, line, reply):
+    dev = _E2Device([line, "ORCH REPLY [web]: " + reply])
+    got, (end, _) = l71._e2_turn(_NoPoll([{}]), "q", 9000, dev, hold=5000)
+    with pytest.raises(AssertionError):
+        l71.e2_check_squeezed(end, got, HEAD, NO_MEMORY)
+
+
+def test_e2_an_admission_before_the_squeeze_never_counts():
+    lines = [ADMIT_LINE, "ORCH REPLY [web]: " + l71.ADMIT_REPLY, "FAULT sram_ballast=9000 held=9000"]
+    assert l71.e2_console_end(lines, 9000) == (None, None)
+
+
+def test_e2_a_web_reply_before_the_turn_end_waits_for_the_end(no_sleep):
+    # An answered turn prints its web reply before its end line: the reply alone is no end.
+    dev = _E2Device(["ORCH REPLY [web]: The oldest line is boot 145.", _end_line(HEAD, "reply", 19000)])
+    net = _E2Net([{"done": True, "reply": "The oldest line is boot 145."}])
+    reply, (end, _) = l71._e2_turn(net, "q", 9000, dev, hold=5000)
+    assert end["cause"] == "reply" and l71.e2_check_squeezed(end, reply, HEAD, NO_MEMORY) == "answer"

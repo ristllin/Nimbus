@@ -1,6 +1,6 @@
 {
   "lane": "E2-M1",
-  "allowance_bytes": 1536,
+  "allowance_bytes": 2048,
   "envs": {"esp32s3-e2": 3584, "esp32s3-cyd-e2": 3584, "esp32s3-cyd-35-e2": 3584, "esp32s3-cyd-40-e2": 3584, "test-e2": 3584, "test-cyd-e2": 3584},
-  "why": "both parts: part 1 (the memory end: esp32s3-cyd-e2 +1,952 B, esp32s3-cyd +160 B) and part 2 (a worker parks and the main loop deletes it: +1,248 B and +1,312 B over part 1), base rb-main 63c292137 and part 2's tip built in the lane's worktrees: esp32s3-cyd-e2 6,236,288 -> 6,239,488 B (+3,200 B), esp32s3-cyd 6,330,944 -> 6,332,416 B (+1,472 B); each engine-2 env rounded up to 3,584 B, every other env to 1,536 B (grant: up to 6,144 B and 2,048 B)"
+  "why": "both parts at the final tip (part 1 e8781c12f: the memory end, the refusal count with no thread-local; part 2: a worker parks and the main loop deletes it, the watcher reaped behind the processing frame), base rb-main 63c292137 and the tip e76b2ab9c built in the same worktree (lanes/E2-M1/p2), all 16 envs: engine 2 +3,376 to +3,456 B (esp32s3-e2 6,202,832 -> 6,206,288 B, esp32s3-cyd-e2 6,236,288 -> 6,239,712 B, +3,424 B), engine 1 +1,504 to +1,616 B (esp32s3-cyd 6,330,944 -> 6,332,560 B); part 1 alone: esp32s3-cyd-e2 +2,160 B, esp32s3-cyd +304 B. Each engine-2 env rounded up to 3,584 B, every other env to 2,048 B (grant: up to 6,144 B and 2,048 B)"
 }

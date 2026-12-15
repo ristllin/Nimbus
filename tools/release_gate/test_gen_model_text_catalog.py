@@ -46,6 +46,14 @@ def test_log_calls_are_marked_and_nested_calls_are_seen():
     assert out[-1].calls[-2:] == ("fail", "string")
 
 
+def test_a_leveled_device_log_call_is_a_log_call():
+    # Lane E2-M1: agent::alogLevelf (src/sys/agent_log.h) is alogf with a level; its prose is a log line, never text a
+    # model reads (src/sys/task_reaper.cpp's "tasks: %s ended, deleted by the loop").
+    src = 'void f() { agent::alogLevelf(nimbus::errlog::Level::Info, "tasks: %s ended, deleted by the loop", n); }\n'
+    assert [lit.logged for lit in cat.extract_literals(src)] == [True]
+    assert cat.model_literals("src/sys/x.cpp", src) == []
+
+
 def test_registration_arguments_and_named_descriptions():
     src = (
         'void r(Reg& reg) {\n reg.add("files.read", std::string("Read a file by name ") + x,\n'

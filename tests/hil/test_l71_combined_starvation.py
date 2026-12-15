@@ -333,6 +333,13 @@ E2_SQUEEZE_HOLD_S = 20.0  # the squeeze is lifted after this, so the web chat ca
 E2_LASTING_BOUND_S = 180.0
 E2_TURN_END_RE = r"e2: turn chat=web model=(\S+) \S+ cause=(\S+) ms=(\d+)"
 E2_MEMORY_RE = r"e2: req failed: memory=1 af=\d+->\d+ tied=\d+ free=\d+->\d+"
+# The ends the engine-2 leg accepts for a squeezed run, each read from the console (lane E2-M1): an answer from the
+# head's own model (cause reply), the in-turn memory line (cause memory), or the admission refusal, the gate before a
+# turn (orchestrator_plain.cpp heapLow): its log line, then its reply. The web server cannot answer the poll under the
+# leg's own ballast, so the admission refusal is judged by the console, as the in-turn ends are.
+E2_ADMIT_RE = r"e2: no turn for web: free heap (\d+) B \(floor (\d+)\), largest internal block (\d+) B \(floor (\d+)\)"
+E2_WEB_REPLY_RE = r"ORCH REPLY \[web\]: (.*)$"
+E2_ANY_END_RE = f"{E2_TURN_END_RE}|{E2_WEB_REPLY_RE}"
 
 
 def _e2_no_memory() -> str:
@@ -347,25 +354,43 @@ def _e2_no_memory() -> str:
 
 def e2_console_end(lines, squeeze_to: int) -> "tuple":
     """The squeezed turn's end and its memory evidence from the console lines read after the squeeze was set:
-    ({model, cause, ms} or None, the newest 'req failed: memory=1' line or None)."""
+    ({model, cause, ms} or None, the newest 'req failed: memory=1' line or None). An admission refusal (no turn was
+    taken in) is {model: None, cause: "admission", ms: 0, reply: the web reply line after it, free, largest}; it
+    counts only with its reply line."""
     start = -1
     for i, line in enumerate(lines):
         if f"FAULT sram_ballast={squeeze_to} " in line:
             start = i
-    end, memory = None, None
+    end, memory, admit = None, None, None
     for line in lines[start + 1 :]:
         if re.search(E2_MEMORY_RE, line):
             memory = line.strip()
         m = re.search(E2_TURN_END_RE, line)
         if m:  # the newest: a run has one turn, and lines before its squeeze never count
             end = {"model": m.group(1), "cause": m.group(2), "ms": int(m.group(3))}
+        a = re.search(E2_ADMIT_RE, line)
+        if a:
+            admit = {
+                "free": int(a.group(1)),
+                "floor": int(a.group(2)),
+                "largest": int(a.group(3)),
+                "largestFloor": int(a.group(4)),
+            }
+        r = re.search(E2_WEB_REPLY_RE, line)
+        if r and admit is not None and end is None:
+            end = {"model": None, "cause": "admission", "ms": 0, "reply": r.group(1).strip(), **admit}
     return end, memory
 
 
 def e2_check_squeezed(end, reply: str, head_model: str, no_memory: str) -> str:
-    """One squeezed run's verdict (round 2 finding D): "memory" (the memory cause with the memory line) or "answer"
-    (cause reply from the head's own model, no switch); anything else fails, the old defect's endings included."""
+    """One squeezed run's verdict (round 2 finding D): "memory" (the memory cause with the memory line), "answer"
+    (cause reply from the head's own model, no switch) or "admission" (no turn taken in: the gate's log line below a
+    floor and its own reply); anything else fails, the old defect's endings included."""
     assert end is not None, "no turn end on the console for a squeezed run"
+    if end["cause"] == "admission":
+        assert end["free"] < end["floor"] or end["largest"] < end["largestFloor"], f"refused above both floors: {end!r}"
+        assert end["reply"] == ADMIT_REPLY, f"refused at admission with another line: {end['reply'][:160]!r}"
+        return "admission"
     if end["cause"] == "memory":
         assert reply == no_memory, f"ended for memory with another line: {reply[:160]!r}"
         return "memory"
@@ -376,13 +401,20 @@ def e2_check_squeezed(end, reply: str, head_model: str, no_memory: str) -> str:
 
 
 def _e2_wait_end(device, squeeze_to: int, seconds: float) -> "tuple":
-    """Read the console up to `seconds` for the turn's end; then what the lines read so far say."""
+    """Read the console up to `seconds` for the turn's end (a turn end line, or an admission refusal with its reply);
+    then what the lines read so far say."""
     from device import ExpectTimeout
 
-    try:
-        device.expect_re(E2_TURN_END_RE, timeout=seconds)
-    except ExpectTimeout:
-        pass
+    deadline = time.time() + seconds
+    while True:
+        seen = len(getattr(device, "_transcript", []))
+        try:
+            device.expect_re(E2_ANY_END_RE, timeout=max(0.0, deadline - time.time()))
+        except ExpectTimeout:
+            break
+        found = e2_console_end(list(getattr(device, "_transcript", [])), squeeze_to)
+        if found[0] is not None or len(getattr(device, "_transcript", [])) == seen or time.time() >= deadline:
+            return found  # an end, or a console that reads nothing new (a web reply line of another kind waits on)
     return e2_console_end(list(getattr(device, "_transcript", [])), squeeze_to)
 
 
@@ -421,6 +453,8 @@ def _e2_turn(net, text: str, squeeze_to: "int | None", device, hold: int = 0, la
     elif end is None:
         end, memory = _e2_wait_end(device, squeeze_to, TURN_BUDGET_S)
     print(f"\n[l71 e2] turn {turn} end {end!r} memory line {memory!r}")
+    if end is not None and end["cause"] == "admission":
+        return end["reply"], (end, memory)  # no turn was taken in: its reply is the console's, never a poll
     return _e2_poll(net, turn), (end, memory)
 
 
@@ -433,7 +467,7 @@ def _e2_judge_run(reply: str, end, memory, squeeze: bool, lasting: bool, no_memo
         return 0
     kind = e2_check_squeezed(end, reply, MODEL, no_memory)
     if lasting:
-        assert kind == "memory", f"the lasting squeeze ended on {end!r}, not the memory cause"
+        assert kind in ("memory", "admission"), f"the lasting squeeze ended on {end!r}, not the memory cause"
     return int(kind == "memory" and bool(memory))
 
 

@@ -359,6 +359,7 @@ LOG_CALLS = frozenset(
         "logLine",
         "alog",
         "alogf",
+        "alogLevelf",  # src/sys/agent_log.h: alogf with the durable log's level (Info, Warn), a log call too
         "beat",
         "printf",
         "fprintf",
