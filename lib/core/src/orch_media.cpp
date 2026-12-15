@@ -72,14 +72,9 @@ bool validMusicName(const char* name) {
   return true;
 }
 
-bool validStoreTrack(const char* path) {
-  static const char kStore[] = "/mem/files/";
-  if (!path || std::strncmp(path, kStore, sizeof(kStore) - 1) != 0) return false;
-  const size_t len = std::strlen(path);
-  if (len <= sizeof(kStore) - 1 || len > 200) return false;
-  for (const char* c = path; *c; c++)
-    if ((unsigned char)*c < 0x20 || *c == '\\') return false;
-  // A segment "." or ".." is a step out of the store; ".." inside a name ("mix..final.mp3") is only a name (review).
+// A segment "." or ".." is a step out of the store; ".." inside a name ("mix..final.mp3") is only a name (review).
+// An empty segment ("a//b") is refused too.
+static bool segmentsStayInside(const char* path) {
   for (const char* seg = path + 1; *seg;) {
     const char* end = std::strchr(seg, '/');
     const size_t n = end ? size_t(end - seg) : std::strlen(seg);
@@ -87,6 +82,16 @@ bool validStoreTrack(const char* path) {
     seg += n + (end ? 1 : 0);
   }
   return true;
+}
+
+bool validStoreTrack(const char* path) {
+  static const char kStore[] = "/mem/files/";
+  if (!path || std::strncmp(path, kStore, sizeof(kStore) - 1) != 0) return false;
+  const size_t len = std::strlen(path);
+  if (len <= sizeof(kStore) - 1 || len > 200) return false;
+  for (const char* c = path; *c; c++)
+    if ((unsigned char)*c < 0x20 || *c == '\\') return false;
+  return segmentsStayInside(path);
 }
 
 bool musicUploadAllowed(const char* name, bool sdPresent, std::string& err) {

@@ -5876,11 +5876,16 @@ static void test_e2own1_a_download_note_says_its_class_and_never_the_reason_text
   TEST_ASSERT_EQUAL_STRING("[device] download 5 not saved: HTTP 404", plain::fetchNote(h).c_str());
 }
 
+// E2-OWN1 download notes (main stays under the length gate).
+static void runDownloadNoteTests() {
+  RUN_TEST(test_e2own1_a_download_outcome_reaches_the_next_turn_as_a_device_note);
+  RUN_TEST(test_e2own1_a_download_note_says_its_class_and_never_the_reason_text);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
-  RUN_TEST(test_e2own1_a_download_outcome_reaches_the_next_turn_as_a_device_note);
-  RUN_TEST(test_e2own1_a_download_note_says_its_class_and_never_the_reason_text);
+  runDownloadNoteTests();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
   RUN_TEST(test_the_arena_and_the_cost_follow_the_head);
