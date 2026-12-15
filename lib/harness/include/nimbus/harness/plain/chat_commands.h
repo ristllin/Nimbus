@@ -67,7 +67,8 @@ inline ChatCommandRoute chatCommandRoute(const nimbus::orch::Command& c) {
 // Owner-facing text (no model reads it). Lane E2-COPYB (the owner's copy pass of 15 Dec 2026): each line is a real
 // example with the values filled in, never pipes, angle brackets or programmer words.
 inline constexpr char kHelpClearLine[] = "/clear - start a new conversation (the current one stays saved)";
-inline constexpr char kHelpCompactLine[] = "/compact - summarize older messages now (the assistant also does this by itself)";
+inline constexpr char kHelpCompactLine[] =
+    "/compact - summarize older messages now, if replies get slow or costly (the assistant also does this by itself)";
 struct HelpLine {
   const char* verb;
   const char* text;
@@ -93,9 +94,8 @@ inline constexpr HelpLine kHelpLines[] = {
               "/skill delete)"},
     {"skill", "/skill auto on - let the assistant change its skills without asking; /skill auto off to review first"},
     {"prefs", "/prefs - see the rules the assistant always follows; /prefs add Keep answers short saves one"},
-    {"prefs", "/prefs approve note p1 - let the assistant remember something it asked about (/prefs deny note p1 "
-              "refuses)"},
-    {"prefs", "/prefs remove note and a name - make the assistant forget one thing"},
+    {"prefs", "/prefs approve note p1 - OK something the assistant wants to remember (/prefs deny note p1 refuses)"},
+    {"prefs", "/prefs remove note and its name from /prefs - make the assistant forget one thing"},
     {"fetch", "/fetch approve 4 - allow a download the assistant asked for (/fetch deny 4 refuses)"},
     {"usage", "/usage - what you've spent this month, your limits, and anything paused by a limit"},
     {"budget", "/budget all 30 - set a $30 monthly spending limit (it asks you to confirm); for one AI service, use "
@@ -247,7 +247,7 @@ inline std::string remindSetLine(long secs, const std::string& clock, const std:
 // The web settings' "Erase memory": engine 2 keeps no separate assistant memory (engine 1's running
 // notes), so nothing is erased; the owner's notes and files are his and stay.
 inline constexpr char kNoAssistantMemoryLine[] =
-    "There's no separate assistant memory to erase, so nothing was erased. Your notes and files stay.";
+    "Nothing to erase here. To make the assistant forget something, use the Rules page or send /prefs.";
 
 // ---- /clear's generation (lane E2-FIX2B, finding P7) ------------------------------------------
 // A chat's conversation is the transcript of its generation: 0 is the chat id itself, n is

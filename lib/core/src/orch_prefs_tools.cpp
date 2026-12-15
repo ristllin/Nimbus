@@ -235,7 +235,7 @@ std::string commandList(const OwnerPrefs& p, uint32_t nowH) {
     const std::string age = prefAgeText(e.createdHours, nowH);   // lane CTX: each rule's age
     if (!age.empty()) out += " [" + age + "]";
     if (e.pending) out += " [waiting for your OK: /prefs approve " + e.idStr() + "]";
-    if (e.filters & kPrefFilterNoDash) out += " [the device also removes em dashes from replies]";
+    if (e.filters & kPrefFilterNoDash) out += " [the device also removes long dashes from replies]";
     out += "\n";
   }
   return out + setAsideLines(p) + "To add one, send /prefs add; to remove one, send /prefs remove " + (first.empty() ? "p1" : first) + ".";

@@ -35,8 +35,7 @@ std::string statusWords(const SkillMeta& m) {
   if (m.builtin()) return "built in, in use";
   if (!m.approved) return "waiting for your OK, not in use yet";
   if (m.pendingEdit && m.nextStale)
-    return "in use; the assistant suggested a change, but the skill has changed since (send /skill deny " + m.id +
-           " to drop it)";
+    return "in use; an old suggested change is no longer needed (send /skill deny " + m.id + " to clear it)";
   if (m.pendingEdit) return "in use; a suggested change waits for your OK";
   return "in use";
 }

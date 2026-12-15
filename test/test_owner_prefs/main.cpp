@@ -794,7 +794,7 @@ static void test_prefs_command_flows() {
   TEST_ASSERT_EQUAL(int(PrefOrigin::Command), int(w.p.find(1)->origin));
   const std::string list = prefsCommand(c, "list");
   TEST_ASSERT_TRUE(list.find("(p1) Never use em dashes") != std::string::npos);
-  TEST_ASSERT_TRUE(list.find("the device also removes em dashes from replies") != std::string::npos);
+  TEST_ASSERT_TRUE(list.find("the device also removes long dashes from replies") != std::string::npos);
   w.p.add("Pending one", PrefOrigin::Chat, 1, true, nullptr);
   TEST_ASSERT_TRUE(prefsCommand(c, "approve p2").find("Done. From your next message the assistant follows: \"Pending one\".") == 0);
   TEST_ASSERT_TRUE(prefsCommand(c, "rm P2").find("Removed: \"Pending one\".") == 0);

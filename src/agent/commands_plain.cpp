@@ -226,6 +226,7 @@ String helpText(bool owner) {
   String out = "Hi, I'm " + name + " (version " NIMBUS_FW_VERSION "). Just write to me here. You can also use these commands:";
   out += "\n";
   out += plain::helpCommandLines().c_str();   // E2-PAR1: one table with the hosted daemon (plain/chat_commands.h)
+  out += "\nA code like (ref B01) at the end of a message is for support.";
   return out;
 }
 
