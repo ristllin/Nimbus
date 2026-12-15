@@ -283,3 +283,36 @@ test('11. a counted write that never answers stops holding refreshes after its b
   await tick(page, 30_000);
   await expect(page.locator('#modOutbound')).toBeChecked();
 });
+
+// ---- Third read of fc4bb0bdd (ui3-5): the cut-off ----
+test('12. a settings write with no answer in 25 s says so without calling it a failure', async ({ page }) => {
+  await page.clock.install();
+  await orchDevice(page);
+  await page.route('**/api/orch', (r) => (r.request().method() === 'POST' ? undefined : r.fallback()));
+  await seedToken(page);
+  await openApp(page);
+  await openSub(page, 'safety');
+  await page.locator('#modInbound').check();
+  await page.locator('#modSave').click();
+  await tick(page, 26_000);
+  await expect(page.locator('#modmsg')).toHaveText('No answer in time. Reload to see what was stored.');
+  await expect(page.locator('#modInbound')).toBeChecked();
+});
+
+test('13. the embedding save waits 120 s before it is cut off, and then never says failed', async ({ page }) => {
+  test.setTimeout(120_000);   // two minutes of page clock run through every poll
+  await page.clock.install();
+  await page.route('**/api/mem/embedverify', (r) => r.fulfill(json({ ok: true, dims: 1024 })));
+  await page.route('**/api/mem/embedcfg', () => undefined);             // never answers
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('nav.tabs .tab[data-p=memory]').click();
+  await openAll(page.locator('#embsave'));
+  await page.locator('#embsave').click();
+  await expect(page.locator('#embmsg')).toContainText('Verified');
+  await tick(page, 30_000);
+  await expect(page.locator('#embmsg')).not.toContainText('No answer in time');
+  await expect(page.locator('#embmsg')).not.toContainText('failed');
+  await tick(page, 91_000);
+  await expect(page.locator('#embmsg')).toHaveText('No answer in time. Reload to see what was stored.');
+});

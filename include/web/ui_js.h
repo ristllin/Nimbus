@@ -46,15 +46,15 @@ function _val(e){return _isChk(e)?e.checked:e.value;}
 function _snap(k,keys){const s=[];SAVES[k].split(' ').slice(1).forEach(i=>{const e=$(i);if(e&&(!keys||keys.includes(i)))s.push([e,_val(e)]);});
   if(k==='toolusesave')document.querySelectorAll('[data-e2]').forEach(e=>s.push([e,_val(e)]));
   return ()=>s.forEach(([e,v])=>{if(_val(e)===v)delete e.dataset.dirty;});}
-const _NS="Couldn't save. Your changes are kept; try again.";
+const _NS=()=>_lastFail==='timeout'?saveFailText('timeout'):"Couldn't save. Your changes are kept; try again.";
 function _isChk(e){return e.type==='checkbox'||e.type==='radio';}
 function _kept(e,v){if(!e)return true;if(String(_isChk(e)?e.checked:e.value)===String(_isChk(e)?!!v:v)){delete e.dataset.dirty;return false;}
   return !!e.dataset.dirty||(e===document.activeElement&&!_isChk(e)&&e.tagName!=='SELECT'&&e.type!=='range');}
 function _put(e,v){if(!_kept(e,v))e[_isChk(e)?'checked':'value']=_isChk(e)?!!v:v;}
 var _wg=0,_wn=0;
 {const f=window.fetch.bind(window);window.fetch=(u,o)=>{if(!(o&&o.method==='POST'&&/^(\/d\/[^/]+)?\/api\/(config|orch|telegram|mem\/embedcfg)([/?]|$)/.test(u)))return f(u,o);
-  const c=new AbortController(),t=setTimeout(()=>c.abort(),25000);_wg++;_wn++;const d=()=>{clearTimeout(t);_wn--;_wg++;};
-  return f(u,Object.assign({signal:c.signal},o)).then(r=>{d();return r;},e=>{d();throw e;});};}
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),/embedcfg/.test(u)?120000:25000);_wg++;_wn++;const d=()=>{clearTimeout(t);_wn--;_wg++;};
+  return f(u,Object.assign({signal:c.signal},o)).then(r=>{d();return r;},e=>{d();throw c.signal.aborted?'timeout':e;});};}
 function _fresh(g){return !_wn&&g===_wg;}
 )====="
 // Hosted (Virtual Nimbus) honest-UI flag (CUM-279): nimbusd's bootstrap sets
@@ -2074,6 +2074,7 @@ function hasServerText(e){return e===507||(e===400&&!!_refuseErr);}
 // sentence, any other failure the caller's fallback.
 R"=====(
 function saveFailText(e,dflt){
+  if(e==='timeout')return 'No answer in time. Reload to see what was stored.';
   if(e===507)return _saveErr||STORAGE_FULL_MSG;
   if(e===400&&_refuseErr)return _refuseErr;
   if(e===CARD_BUSY)return 'Try again shortly - device busy';   // the card or memory, for a moment
@@ -3329,13 +3330,13 @@ function _safetyPoll(n){
 }
 if($('fetchpolsave'))$('fetchpolsave').onclick=()=>{
   const sv=_snap('fetchpolsave');orchApply({fetchPol:$('fetchpol').value}).then(ok=>{
-    if(ok)sv();$('fetchpolmsg').textContent=ok?'Saved.':_NS;
+    if(ok)sv();$('fetchpolmsg').textContent=ok?'Saved.':_NS();
   });
 };
 if($('modSave'))$('modSave').onclick=()=>{
   const sv=_snap('modSave');orchApply({modInbound:$('modInbound').checked?1:0,modOutbound:$('modOutbound').checked?1:0,
              modInjection:$('modInjection').checked?1:0}).then(ok=>{
-    if(ok)sv();$('modmsg').textContent=ok?'Saved.':_NS;
+    if(ok)sv();$('modmsg').textContent=ok?'Saved.':_NS();
   });
 };
 function renderBudgets(bp){
@@ -4361,7 +4362,7 @@ R"=====(
 };
 $('toolusesave')&&($('toolusesave').onclick=()=>{
   const m=$('toolusemsg'); if(m){m.textContent='Saving…';m.style.cssText='';}
-  const b=_toolUsePayload(),sv=_snap('toolusesave',Object.keys(b));orchApply(b).then(ok=>{if(ok)sv();if(m){m.textContent=ok===false?'✗ Save failed - try again.':'✓ Tool use settings saved.';m.style.cssText=ok===false?'color:#e77;font-weight:bold':'color:#7fd1c8;font-weight:bold';}});
+  const b=_toolUsePayload(),sv=_snap('toolusesave',Object.keys(b));orchApply(b).then(ok=>{if(ok)sv();if(m){m.textContent=ok===false?'✗ '+lastFailText('Save failed - try again.'):'✓ Tool use settings saved.';m.style.cssText=ok===false?'color:#e77;font-weight:bold':'color:#7fd1c8;font-weight:bold';}});
 });
 let _tgVerifyWatch=false;
 $('savedir').onclick=()=>{
