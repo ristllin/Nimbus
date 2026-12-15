@@ -107,7 +107,7 @@ static std::atomic<bool> g_taskRunning{false};
 // Whether the last Error came from an install (true) or a check (false): the person's
 // status line says which (the copy pass of 15 Dec 2026, review copyc-5).
 static bool g_errInstall = false;
-static void setLastError(const char* e, bool install = false) {
+static void setLastError(const char* e, bool install) {   // every call site says which (copyc2-6)
   snprintf(g_lastError, sizeof g_lastError, "%s", e ? e : "");
   g_errInstall = install;
 }
@@ -820,7 +820,7 @@ static void checkRun() {
     g_haveManifest = false;
     g_state = State::UpToDate;
   } else if (err) {
-    setLastError(err);
+    setLastError(err, /*install=*/false);
     g_state = State::Error;
   } else {
     finishCheck();
@@ -945,7 +945,9 @@ static void failInstall(const char* why) {
   g_state = State::Error;
   (void)agent::store::setOtaLastResult(String(why) + " " +
                                  (g_haveManifest ? g_manifest.version : "?"));
-  fireEvent(EvInstallFail, why, g_haveManifest ? g_manifest.version : "");
+  // A test run's failure names itself ("dry"), so the owner's timeline gets no "didn't install" row
+  // for an install nobody started (review copyc2-7).
+  fireEvent(EvInstallFail, why, g_installDry ? "dry" : (g_haveManifest ? g_manifest.version : ""));
 }
 
 // Arms the guard, reads it back and flips, through the shared sequencer. Returns
@@ -1261,7 +1263,7 @@ bool localBegin(size_t size, const char** whyOut) {
     return refuse("busy");
   if (!Update.begin(size, U_FLASH)) {
     g_taskRunning = false;
-    setLastError("slot");
+    setLastError("slot", /*install=*/true);
     return refuse("slot");
   }
   mbedtls_sha256_init(&g_localSha);
@@ -1282,7 +1284,7 @@ bool localWrite(const uint8_t* d, size_t n) {
   if (n == 0) return true;
   if (g_localWritten + n > g_localExpected) { localAbort(); return false; }
   if (Update.write((uint8_t*)d, n) != n) {
-    setLastError("flash-write");
+    setLastError("flash-write", /*install=*/true);
     localAbort();
     return false;
   }

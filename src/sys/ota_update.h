@@ -25,7 +25,7 @@ namespace otaupd {
 enum Event : int {
   EvAvailable = 1,     // a="version", b="notes" - new release seen (once per version)
   EvInstallStart,      // a="dry"|"real"
-  EvInstallFail,       // a=reason, b=version
+  EvInstallFail,       // a=reason, b=version, "usb" or "dry" (a test run)
   EvRebooting,         // a=version - commit done, restart in ~3.5 s
   EvValidated,         // a=running version - post-update boot marked valid
   EvHeld,              // a="version", b=the one owner line (nimbus::ota::holdNotice) - a
