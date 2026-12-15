@@ -7,7 +7,7 @@ import { test, expect } from '@playwright/test';
 import { seedToken, openApp } from './_helpers.mjs';
 
 // The copy pass of 15 Dec 2026: the kept control's line in the person's words; a hidden one has no line.
-const kLine = 'How long each routine may run (at least 3 minutes).';
+const kLine = 'How long each routine may run, in seconds (at least 180).';
 
 const prov = (hasKey) => ({ hasKey, verify: hasKey ? 1 : -1, vts: hasKey ? 1700000000 : 0, orchModel: '', subModel: '', choices: '' });
 

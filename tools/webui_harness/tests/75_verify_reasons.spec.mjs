@@ -62,7 +62,7 @@ async function openModels(page, payload) {
 
 const EXPECT = {
   cumulo: 'Needs credits or subscription',
-  openai: "Can't check yet: Cumulo is updating. Your key is saved.",
+  openai: "Can't check yet: Cumulo is updating. Your access key is saved.",
   anthropic: "Couldn't reach the provider",
   mistral: 'Busy now. Retry in a moment.',
   zai: 'Check waiting',

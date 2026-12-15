@@ -518,7 +518,7 @@ static void test_tools_page_and_help_name_only_what_engine_2_has() {
   }  // Lane E2-PAR1 (review par-rules-1): a routine run is bounded by the loop deadline on engine 2, so the page keeps
   // that control there (a negative count: kept, its line under it) and says what it bounds.
   TEST_ASSERT_TRUE(has(readFile("src/net/webui.cpp"),
-                       "add(\"loopDeadline\", \"How long each routine may run (at least 3 minutes).\", -1);"));
+                       "add(\"loopDeadline\", \"How long each routine may run, in seconds (at least 180).\", -1);"));
   TEST_ASSERT_TRUE(has(readFile("include/web/ui_js.h"), "if(x[2]<0){p.className='hint';"));
   // Review par-rules-6: engine 2's approval line to the owner starts in sentence case.
   TEST_ASSERT_TRUE(has(readFile("src/agent/schedule_device.cpp"), "loops::alertOwner(l.id, \"The assistant wants to schedule '\""));

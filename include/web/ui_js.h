@@ -1120,13 +1120,13 @@ R"=====(
         return fetch('/api/ota/apply',{method:'POST',body:f}).then(r=>r.json()).then(j=>{
           if(j&&j.ok===false){
             if(j.err==='need-power'){
-              return uiConfirm('Battery is low. Connect power and try again, or install anyway (I am charging)?',{ok:'Install Anyway'}).then(ok=>{if(ok)return doApply(true);throw 'need-power';});}
-            throw (j.err||'busy');}
+              return uiConfirm('Battery is low. Connect power and try again, or install anyway (I am charging)?',{ok:'Install Anyway'}).then(ok=>{if(ok)return doApply(true);throw {msg:j.msg||''};});}
+            throw {msg:j.msg||''};}
           return j;});};
        run({status:'fwMsg',btn:fi,pending:'Starting the update…',
         work:()=>doApply(false),
         ok:j=>{setTimeout(loadState,2000);return 'Updating. Keep the device powered on; it restarts when done.'+(j&&j.note?(' '+j.note):'');},
-        error:e=>'Couldn\'t start the update'+(e?(' ('+e+')'):'')+' - try again.'});
+        error:e=>(e&&e.msg)||'Couldn\'t start the update. Try again in a few minutes. (ref U03)'});   // the device's line, by its code
       });};
   }
   renderDevTiles(d);
@@ -2449,7 +2449,7 @@ R"=====(
 const VFYREASON={
   nocredits:      {cls:'bad', txt:'Needs credits or subscription'},
   suspended:      {cls:'bad', txt:'Account suspended'},
-  router_outdated:{cls:'warn',txt:'Can\'t check yet: Cumulo is updating. Your key is saved.'},
+  router_outdated:{cls:'warn',txt:'Can\'t check yet: Cumulo is updating. Your access key is saved.'},
   'low-memory':   {cls:'unk', txt:'Check waiting'},
   connectfail:    {cls:'unk', txt:'Couldn\'t reach the provider'},
   tlsbusy:        {cls:'unk', txt:'Busy now. Retry in a moment.'},
@@ -2460,7 +2460,7 @@ const VFYREASON={
 // deferral, shared by the pill hover and the hint under the key field. The copy pass
 // of 15 Dec 2026: no byte figures (the device log and /api/orch keep vfyMax8/vfyFloor).
 R"=====(
-const DEFER_MSG='The device is busy, so the key check waits. Your key is saved and is checked automatically soon, or tap Verify to try now.';
+const DEFER_MSG='The device is busy, so the check of your access key waits. The key is saved and is checked automatically soon, or tap Verify to try now.';
 function vfyBadge(v,ts,reason,p){
   if(v===1) return '<span class="badge vfy ok">verified</span>';   // a real pass always wins
 )====="
@@ -3288,8 +3288,11 @@ function safetyApprove(id){
   fetch('/api/safety/approve',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:'id='+encodeURIComponent(id)+'&scope='+encodeURIComponent(scope)})
     .then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j})))
-    // A refusal (4xx) means the item or its rule is gone; the device's code-style words stay off the page.
-    .then(x=>{toast(x.s===200?'Approved':x.s>=400&&x.s<500?'That item is no longer listed. The list is up to date.'
+    // The answer by its status, never by the device's words: 404 the item is gone, 409 the approved list
+    // is full, 401 the sign-in lapsed; anything else is a plain retry (review of 15 Dec 2026).
+    .then(x=>{toast(x.s===200?'Approved':x.s===404?'That item was already handled. The list is now up to date.'
+      :x.s===409?'The approved list is full. Remove an older approval, then try again.'
+      :x.s===401?'Sign in again: scan the Sign-in QR on the device.'
       :'Couldn\'t approve. Try again.');loadSafety();}).catch(failToast);
 }
 function safetyDismiss(id){
@@ -4740,7 +4743,7 @@ R"=====(
     if(tb){ if(d.sdMissing){tb.style.display='block';tb.className='warnbox';
         tb.textContent='The memory card is not answering. Your saved memories are safe on the card, not lost. Unplug the power and any battery for ten seconds, then plug it back in; if that doesn\'t help, take the card out and push it back in, or replace it.';}
       else if(!d.sdPresent){tb.style.display='block';tb.className='warnbox';
-        tb.textContent='No memory card is answering, so the device keeps fewer memories and no files or long history. If a card is in it, unplug the power and any battery for ten seconds, then plug it back in; if that doesn\'t help, take the card out and push it back in, or replace it. With no card, add a FAT32 card for full storage.'
+        tb.textContent='No memory card is answering, so the device keeps fewer memories and no files or long history. If a card is in it, unplug the power and any battery for ten seconds, then plug it back in; if that doesn\'t help, take the card out and push it back in, or replace it. With no card, add a memory card (microSD) to store more.'
           +(d.flashFull?' The device\'s storage is full, so new memories aren\'t being saved.':'');}
       else{tb.style.display='none';} }
     $('emblock').style.display=d.embedLocked?'inline-block':'none';
@@ -5840,12 +5843,13 @@ function _tok(n){n=+n||0;return n>=1000?(n/1000).toFixed(1)+'k':String(n);}
 R"=====(
 function _turnChip(bubble,row){
   let d={};try{d=JSON.parse(row.text)||{};}catch(e){return;}
-  const bits=[];
+  const bits=[],notes=[];   // bits: the technical facts, behind Details; notes: what a person needs, shown
 )====="
   // Served-by disclosure (CUM-236): d.host/d.model are the failover-final head, so
   // annotate them "served by ... (fallback)" when the turn substituted.
 R"=====(
-  if(d.host)bits.push(d.fallback?('Answered by a backup AI service ('+_provLabel(d.host)+')'):(d.host+(d.model?' · '+d.model:'')));
+  if(d.fallback&&d.host)notes.push('Answered by a backup AI service ('+_provLabel(d.host)+')');
+  if(d.host)bits.push(d.host+(d.model?' · '+d.model:''));
 )====="
   // More than one provider billed this turn (a switch mid-turn): say which and how much.
   // A row the device had to shrink drops the model: [host,in,out] instead of
@@ -5856,12 +5860,19 @@ R"=====(
       return String(v[0]||'')+(m?' · '+m:'')+' '+_tok(v[i])+'/'+_tok(v[i+1]);}).join(', '));
   if(d.tools)bits.push(d.tools+' tool call'+(d.tools>1?'s':''));
   if(d.in||d.out)bits.push(_tok(d.in)+' in / '+_tok(d.out)+' out');
-  if(d.ok===false)bits.push('Didn\'t finish (ref W04)');   // the cause (d.err) is in the device log
-  if(!bits.length)return;
-  const c=document.createElement('div');
-  c.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.8';
-  c.textContent=bits.join(' · ');   // textContent - model/error text is untrusted
-  bubble.appendChild(c);
+  if(d.ok===false)notes.push('Didn\'t finish (ref W04)');   // the cause (d.err) is in the device log
+)====="
+  // The copy pass of 15 Dec 2026: a normal reply shows nothing; host, model, tools and tokens sit behind a
+  // closed "Details" disclosure, and only a backup or a failure is said out loud.
+R"=====(
+  if(notes.length){const c=document.createElement('div');
+    c.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.8';
+    c.textContent=notes.join(' · ');bubble.appendChild(c);}
+  if(bits.length){const det=document.createElement('details'),sum=document.createElement('summary'),c=document.createElement('div');
+    det.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.8';
+    sum.style.cssText='cursor:pointer';sum.textContent='Details';
+    c.textContent=bits.join(' · ');   // textContent - model/error text is untrusted
+    det.appendChild(sum);det.appendChild(c);bubble.appendChild(det);}
 }
 function _traceGroup(log,rows){
   if(!rows.length)return;

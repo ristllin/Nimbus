@@ -14,7 +14,7 @@ import { seedToken, openApp } from './_helpers.mjs';
 
 // The copy pass of 15 Dec 2026: the person's words, no byte figures.
 const FULL_MSG =
-  'The device is busy, so the key check waits. Your key is saved and is checked automatically soon, or tap Verify to try now.';
+  'The device is busy, so the check of your access key waits. The key is saved and is checked automatically soon, or tap Verify to try now.';
 
 function orchPayload() {
   const base = (extra) => ({

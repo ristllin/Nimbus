@@ -88,3 +88,32 @@ test('the via chip reads both turn-end row shapes', async ({ page }) => {
   expect(text[0]).toContain('via anthropic · claude-haiku-5-5 1.2k/80, mistral · mistral-small-latest 900/40');
   expect(text[1]).toContain('via anthropic 1.2k/80, mistral 900/40');
 });
+
+// The copy pass of 15 Dec 2026 (review): a normal reply's chip says nothing out loud; host, model, tools and
+// tokens sit behind a closed "Details"; a backup answer and a failure are said in words.
+test('a normal reply shows only a closed Details; a backup and a failure are said in words', async ({ page }) => {
+  await seedToken(page);
+  await openApp(page);
+  const got = await page.evaluate(() => {
+    const chip = (d) => {
+      const b = document.createElement('div');
+      document.body.appendChild(b);
+      _turnChip(b, { text: JSON.stringify(d) });
+      const det = b.querySelector('details');
+      const shown = Array.from(b.children).filter((x) => x.tagName !== 'DETAILS').map((x) => x.textContent).join('|');
+      const r = { shown, summary: det ? det.querySelector('summary').textContent : '', open: det ? det.open : null, all: b.textContent };
+      b.remove();
+      return r;
+    };
+    return [chip({ host: 'anthropic', model: 'claude-sonnet-5', tools: 2, in: 2700, out: 720, ok: true }),
+            chip({ host: 'mistral', model: 'mistral-large', fallback: true, ok: true }),
+            chip({ host: 'anthropic', ok: false, err: 'timeout' })];
+  });
+  expect(got[0].shown).toBe('');
+  expect(got[0].summary).toBe('Details');
+  expect(got[0].open).toBe(false);
+  expect(got[0].all).toContain('2.7k in / 720 out');
+  expect(got[1].shown).toBe('Answered by a backup AI service (Mistral)');
+  expect(got[2].shown).toBe("Didn't finish (ref W04)");
+  expect(got[2].all).not.toContain('timeout');
+});

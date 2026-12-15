@@ -1467,7 +1467,7 @@ static void buildOrchState(String& out) {
     add("orchTrace", "", 0);
     // E2-Z8 G12 (ruling 130 item 5): engine 1's loop and compaction controls, each naming what replaces it.
     add("orchLoop", "", 0);
-    add("loopDeadline", "How long each routine may run (at least 3 minutes).", -1);
+    add("loopDeadline", "How long each routine may run, in seconds (at least 180).", -1);
     add("compactKB", "", 2);
     add("compactEff", "", 0);
     // Leftover a (E2-Z8, G83): the Memory page's earlier-engine panels engine 2 does not use; the earlier
@@ -3468,8 +3468,8 @@ void beginWeb(const WebConfig& wc) {
     const int mode = s_wc.currentMode ? s_wc.currentMode() : (int)solide::memory::getInt("mode", 0);
     if (mode != 1) {
       r->send(409, "application/json",
-              "{\"error\":\"Chat is off in Notifier mode. To chat with the assistant, switch to Orchestrator mode at "
-              "the top of the page.\"}");
+              "{\"error\":\"Chat needs Orchestrator mode, where the assistant runs. The device is in Notifier mode, "
+              "which only shows alerts. Choose Orchestrator at the top of the page (the device restarts).\"}");
       return;
     }
     String text = r->hasParam("text", true) ? r->getParam("text", true)->value() : "";
@@ -3489,7 +3489,7 @@ void beginWeb(const WebConfig& wc) {
       return;
     }
     if (!s_wc.chatSend) {
-      r->send(501, "application/json", "{\"error\":\"Chat isn't available on this device. (ref W01)\"}");
+      r->send(501, "application/json", "{\"error\":\"Chat can't start on this device right now. Restart the device, then try again. (ref W01)\"}");
       return;
     }
     const String turn = s_wc.chatSend(text);
@@ -4203,7 +4203,9 @@ void beginWeb(const WebConfig& wc) {
     const bool ok = otaupd::requestInstall(dry, force, &why);
     // The battery health estimate never blocks an install; when it reads low on
     // battery the accept carries a plain note instead (nimbus::ota::kHealthAdvisoryNote).
-    String body = !ok ? String("{\"ok\":false,\"err\":\"") + why + "\"}"
+    // The person's line for the refusal, chosen by its code (installRefusalCopy); err stays the machine code.
+    String body = !ok ? String("{\"ok\":false,\"err\":\"") + why + "\",\"msg\":\"" +
+                            nimbus::ota::installRefusalCopy(why, /*chat=*/false) + "\"}"
                 : otaupd::healthAdvisory()
                     ? String("{\"ok\":true,\"note\":\"") + nimbus::ota::kHealthAdvisoryNote + "\"}"
                     : String("{\"ok\":true}");
