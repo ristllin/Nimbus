@@ -515,7 +515,12 @@ static void test_tools_page_and_help_name_only_what_engine_2_has() {
   for (const char* v : {"mcp", "skill", "prefs", "compact", "clear", "usage", "loops", "model"}) {
     c.verb = v;
     TEST_ASSERT_TRUE_MESSAGE(plain::chatCommandRoute(c) != plain::ChatCommandRoute::NotYet, v);
-  }
+  }  // Lane E2-PAR1 (the parity audit's /help finding): /clear keeps the conversation stored and /compact updates
+  // the chat's summary on engine 2, so /help says that, not engine 1's "forget" and "into memory".
+  TEST_ASSERT_TRUE(has(cmd, "{\"clear\", \"/clear - start a new conversation (the current one stays stored)\"}"));
+  TEST_ASSERT_TRUE(has(cmd, "{\"compact\", \"/compact - update this conversation's summary now\"}"));
+  TEST_ASSERT_FALSE(has(cmd, "forget this conversation"));
+  TEST_ASSERT_FALSE(has(cmd, "into memory"));
 }
 
 // Lane E2-Z3 (G93): the Tools page's skills panel lists the stored skills on engine 2 too (the skill store
