@@ -207,8 +207,9 @@ def test_filling_the_final_run_figures_changes_no_compiled_input(tmp_path, monke
         monkeypatch.setattr(gp, "ROOT", root)
         packs.append((gp.render(), gp.render(gp.CURATED_E2, engine2=True)))
     assert packs[0] == packs[1]
-    assert packs[0][0] == (REPO / "lib" / "core" / "include" / "nimbus" / "docs_pack_data.h").read_text(encoding="utf-8")
-    assert packs[0][1] == (REPO / "lib" / "core" / "include" / "nimbus" / "docs_pack_e2_data.h").read_text(encoding="utf-8")
+    inc = REPO / "lib" / "core" / "include" / "nimbus"
+    assert packs[0][0] == (inc / "docs_pack_data.h").read_text(encoding="utf-8")
+    assert packs[0][1] == (inc / "docs_pack_e2_data.h").read_text(encoding="utf-8")
 
 
 def test_run_gate_host_checks_include_the_line():
