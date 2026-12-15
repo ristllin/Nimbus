@@ -111,10 +111,10 @@ HARDWARE (bench, --allow-hardware; paste the real output):
   # recovery sketch runs), with the board's MAC named:
   #   NIMBUS_HIL_FORMAT_CARD=<board MAC> pytest tests/hil -m card_erase --allow-hardware
   # ENGINE 2 (lane E2-Z4, audit G14): the same battery on the engine-2 test consoles, on the classic
-  # (solide_s3) board and on the Freenove, sounds on and voice on. Until RB-FLIP the plain test and
-  # test-cyd build engine 1, so flash the -e2 envs by name; NIMBUS_HIL_ENGINE=2 makes the legs that
-  # name an env (test_ota.py, test_ota_freenove.py) read the -e2 build. After RB-FLIP the plain
-  # names above build engine 2 and this block repeats them.
+  # (solide_s3) board and on the Freenove, sounds on and voice on. Since RB-FLIP (v6.0.0) the plain
+  # test and test-cyd above build engine 2 too, so this block repeats them under the -e2 names;
+  # NIMBUS_HIL_ENGINE=2 makes the legs that name an env (test_ota.py, test_ota_freenove.py) read the
+  # -e2 build. The earlier engine builds as test-e1 and test-cyd-e1.
   pio run -e test-e2     -t upload --upload-port <port>   # engine 2, classic board
   pio run -e test-cyd-e2 -t upload --upload-port <port>   # engine 2, freenove
   export NIMBUS_HIL_ENGINE=2

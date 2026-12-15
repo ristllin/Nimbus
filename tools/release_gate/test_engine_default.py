@@ -4,9 +4,10 @@
 tools/release/variants.json, and the test console builds) follow it; the *-e1 and *-e2 envs pin
 their engine and never follow it. Each position is checked on a copy of the real file, through
 the gate's resolver (check_engine_filter.PioIni) and, where PlatformIO is importable, through
-PlatformIO's own ProjectConfig. The committed position is engine 1: the flip is RB-FLIP's, and
-test_the_committed_switch_is_engine_1 is the one test the flip commit changes with the switch
-(lane E2-Z4: every other gate test passes in both positions).
+PlatformIO's own ProjectConfig. The committed position is engine 2 since the flip for v6.0.0 (RB-FLIP,
+lane E2-FLIP): test_the_committed_switch_is_engine_2 is the one test the flip commit changed with the
+switch (lane E2-Z4: every other gate test passes in both positions). The rollback branch of a release
+turns it back to engine 1 with the switch.
 """
 
 from __future__ import annotations
@@ -61,10 +62,10 @@ class EngineDefaultTests(unittest.TestCase):
         flags = (ini.get("env:" + env, "build_flags") or "").split()
         return ini.engine(env), [f for f in flags if f.startswith("-DNIMBUS_ENGINE")]
 
-    def test_the_committed_switch_is_engine_1(self):
-        self.assertEqual(SWITCH.search(self.text).group(1), "engine1")
+    def test_the_committed_switch_is_engine_2(self):
+        self.assertEqual(SWITCH.search(self.text).group(1), "engine2")
         for env in PLAIN:
-            self.assertEqual(self.resolved(os.path.join(REPO, "platformio.ini"), env), (1, []), env)
+            self.assertEqual(self.resolved(os.path.join(REPO, "platformio.ini"), env), (2, [DEFINE]), env)
 
     def test_each_position_moves_the_plain_names_and_never_the_pinned_ones(self):
         for want, engine in ((1, "engine1"), (2, "engine2")):

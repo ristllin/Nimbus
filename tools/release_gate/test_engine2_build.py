@@ -225,7 +225,7 @@ class IniTests(unittest.TestCase):
         self.ini = check_engine_filter.PioIni(os.path.join(REPO, "platformio.ini"))
 
     def default_engine(self) -> int:
-        """The engine [engine_default] gives the plain names (1 until RB-FLIP)."""
+        """The engine [engine_default] gives the plain names (2 since RB-FLIP, v6.0.0)."""
         return int(self.ini.get("engine_default", "custom_nimbus_engine"))
 
     def test_the_six_e2_envs_build_engine_2_on_their_twins(self):
