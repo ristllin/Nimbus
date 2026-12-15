@@ -104,15 +104,14 @@ ModelAdd modelAdd(const PrefsToolContext& ctx, const std::string& text) {
 void noticeForAdd(const PrefsToolContext& ctx, const ModelAdd& r) {
   if (r.err != PrefErr::Ok || r.existed) return;
   for (const PrefEntry& e : r.evicted)   // lane POL2: the owner is told, never a silent loss
-    notify(ctx, "The standing rules were full, so this rule was retired to make room (" +
-                    e.idStr() + "): " + e.text + "\nMake it a rule again with /prefs restore " +
-                    e.idStr() + ".");
+    notify(ctx, "Your rules were full, so this one was set aside to make room: \"" + e.text + "\" (" + e.idStr() +
+                    "). Reply /prefs restore " + e.idStr() + " to bring it back.");
   if (r.pending)
-    notify(ctx, "A standing rule waits for your approval (" + r.id + "): " + r.text +
-                    "\nIt came from a conversation that read outside content. Approve it with /prefs approve " +
-                    r.id + ", or drop it with /prefs rm " + r.id + ".");
+    notify(ctx, "The assistant wants to add a rule: \"" + r.text + "\" (" + r.id +
+                    "). It came from something you forwarded or a web page, so it's checking with you first. Reply "
+                    "/prefs approve " + r.id + " to keep it, or /prefs remove " + r.id + " to drop it.");
   else
-    notify(ctx, "Standing rule saved (" + r.id + "): " + r.text + "\nReview or remove: /prefs");
+    notify(ctx, "Rule saved: \"" + r.text + "\" (" + r.id + "). Reply /prefs to see or remove your rules.");
 }
 
 std::string modelAddWords(const ModelAdd& r) {
@@ -160,10 +159,10 @@ ToolResult doChange(const PrefsToolContext& ctx, const std::string& action, cons
   if (err != PrefErr::Ok) return ToolResult::fail(std::string("not changed: ") + prefErrWords(err));
   const std::string pid = "p" + std::to_string(id);
   if (action == "remove") {
-    notify(ctx, "Standing rule removed (" + pid + "): " + before);
+    notify(ctx, "Rule removed: \"" + before + "\" (" + pid + ").");
     return ToolResult::ok("removed standing rule " + pid + "; the owner was told");
   }
-  notify(ctx, "Standing rule changed (" + pid + "): " + (after.empty() ? text : after));
+  notify(ctx, "Rule changed: \"" + (after.empty() ? text : after) + "\" (" + pid + ").");
   return ToolResult::ok("changed standing rule " + pid + "; the owner was told");
 }
 
@@ -199,20 +198,47 @@ std::string firstWord(const std::string& s, std::string& rest) {
   return w;
 }
 
+// ---- the owner's words (lane E2-COPYB, the owner's copy pass of 15 Dec 2026) -------------------
+// /prefs answers the person: rules by their text, the way back on each line, no ages or internal words.
+// The model's list (listText) and results above keep their own words.
 constexpr const char kUsage[] =
-    "Standing rules: /prefs lists them. /prefs add <rule> saves one (for example /prefs add Never use "
-    "em dashes). /prefs rm <id> removes one. /prefs approve <id> turns on a rule that waits for "
-    "approval. /prefs restore <id> brings back a rule that was moved to memory. /prefs clear yes "
-    "removes them all.";
+    "Rules are things the assistant always follows. /prefs lists them. /prefs add Keep answers short saves one. "
+    "/prefs remove p3 removes rule p3. /prefs approve p3 turns on a rule waiting for your OK. /prefs restore p3 "
+    "brings back a rule that was set aside. /prefs clear yes removes them all.";
+constexpr const char kCmdUnavailable[] = "Your rules can't be read right now. Send /prefs again in a minute. (ref N04)";
+
+std::string quotedRule(const PrefEntry* e, const std::string& fallback) {
+  return "\"" + (e ? e->text : fallback) + "\"";
+}
+
+// The moved facts and the rules set aside, each with its way back ("" when there are none).
+std::string setAsideLines(const OwnerPrefs& p) {
+  std::string moved, evicted;
+  for (const PrefEntry& e : p.entries()) {
+    if (e.moved) moved += "(" + e.idStr() + ") " + e.text + " [to make it a rule again: /prefs restore " + e.idStr() + "]\n";
+    if (e.evicted) evicted += "(" + e.idStr() + ") " + e.text + " [to bring it back: /prefs restore " + e.idStr() + "]\n";
+  }
+  return (moved.empty() ? std::string() : "Saved as things to remember instead (one-time facts, not rules):\n" + moved) +
+         (evicted.empty() ? std::string() : "Not in use because the list was full:\n" + evicted);
+}
 
 std::string commandList(const OwnerPrefs& p, uint32_t nowH) {
-  if (p.entries().empty())
-    return "No standing rules yet. Add one with /prefs add <rule>, for example /prefs add Never use em dashes.";
+  if (p.entries().empty()) return "No rules yet. To add one, send for example /prefs add Keep answers short.";
   const size_t rules = p.entries().size() - p.movedCount() - p.evictedCount();
-  const std::string head =
-      rules ? "Standing rules (" + std::to_string(rules) + "):\n" + ruleLines(p, nowH) : "No standing rules yet.\n";
-  return head + movedLines(p) + evictedLines(p) +
-         "Add: /prefs add <rule>. Remove: /prefs rm <id>.";
+  std::string out = rules ? "Rules the assistant always follows (" + std::to_string(rules) + "):\n"
+                          : std::string("No rules in use yet.\n");
+  std::string first;
+  for (const PrefEntry& e : p.entries()) {
+    if (e.moved || e.evicted) continue;
+    if (first.empty()) first = e.idStr();
+    out += "(" + e.idStr() + ") " + e.text;
+    const std::string age = prefAgeText(e.createdHours, nowH);   // lane CTX: each rule's age
+    if (!age.empty()) out += " [" + age + "]";
+    if (e.pending) out += " [waiting for your OK: /prefs approve " + e.idStr() + "]";
+    if (e.filters & kPrefFilterNoDash) out += " [the device also removes em dashes from replies]";
+    out += "\n";
+  }
+  return out + setAsideLines(p) + "To add one, send /prefs add; to remove one, send /prefs remove " + (first.empty() ? "p1" : first) + ".";
 }
 
 std::string commandAct(OwnerPrefs& p, const std::string& verb, const std::string& rest, uint32_t nowH) {
@@ -221,29 +247,29 @@ std::string commandAct(OwnerPrefs& p, const std::string& verb, const std::string
     std::vector<PrefEntry> evicted;
     const PrefErr e = p.add(rest, PrefOrigin::Command, nowH, /*pending=*/false, &id, &evicted);
     if (e != PrefErr::Ok) return std::string("Not saved: ") + prefErrWords(e) + ".";
-    const PrefEntry* r = p.find(parsePrefId(id));
-    std::string out = "Saved (" + id + "): " + (r ? r->text : rest) + "\nIt applies from the next reply.";
+    std::string out = "Done. The assistant follows this from your next message: " +
+                      quotedRule(p.find(parsePrefId(id)), rest) + " (rule " + id + ").";
     for (const PrefEntry& ev : evicted)
-      out += "\nThe list was full, so (" + ev.idStr() + ") " + ev.text +
-             " was retired. Restore it with /prefs restore " + ev.idStr() +
-             ", or remove another rule first.";
+      out += "\nThe list was full, so the rule \"" + ev.text + "\" (" + ev.idStr() +
+             ") was set aside. Bring it back with /prefs restore " + ev.idStr() + ".";
     return out;
   }
   const uint32_t n = parsePrefId(rest);
   if (!n) return kUsage;
   const std::string pid = "p" + std::to_string(n);
+  const std::string before = quotedRule(p.find(n), pid);
   if (verb == "approve") {
     const PrefErr e = p.approve(n);
-    return e == PrefErr::Ok ? "Approved " + pid + ". It applies from the next reply."
+    return e == PrefErr::Ok ? "Done. From your next message the assistant follows: " + before + "."
                             : std::string("Not changed: ") + prefErrWords(e) + ".";
   }
   if (verb == "restore") {
     const PrefErr e = p.restore(n);
-    return e == PrefErr::Ok ? "Restored " + pid + " as a standing rule. It applies from the next reply."
+    return e == PrefErr::Ok ? "Done. " + before + " is a rule again from your next message."
                             : std::string("Not changed: ") + prefErrWords(e) + ".";
   }
   const PrefErr e = p.remove(n);
-  return e == PrefErr::Ok ? "Removed " + pid + "." : std::string("Not changed: ") + prefErrWords(e) + ".";
+  return e == PrefErr::Ok ? "Removed: " + before + "." : std::string("Not changed: ") + prefErrWords(e) + ".";
 }
 
 }  // namespace
@@ -282,13 +308,13 @@ ToolResult prefsSaveStanding(const PrefsToolContext& ctx, const std::string& tex
 
 // The clear verb (its confirm gate keeps it out of prefsCommand's body).
 std::string commandClear(const PrefsToolContext& ctx, const std::string& rest) {
-  if (rest != "yes") return "This removes every standing rule. Send /prefs clear yes to confirm.";
-  std::string reply = kUnavailable;
+  if (rest != "yes") return "This removes every rule. Send /prefs clear yes to go ahead.";
+  std::string reply = kCmdUnavailable;
   const bool ran = ctx.withPrefs && ctx.withPrefs([&](OwnerPrefs& p) {
     const PrefErr e = p.clear();
-    reply = e == PrefErr::Ok ? "Removed every standing rule." : std::string("Not changed: ") + prefErrWords(e) + ".";
+    reply = e == PrefErr::Ok ? "Done. All rules are removed." : std::string("Not changed: ") + prefErrWords(e) + ".";
   });
-  return ran ? reply : kUnavailable;
+  return ran ? reply : kCmdUnavailable;
 }
 
 // The verb a /prefs word means ("rm", "delete" and "del" all remove), or "".
@@ -307,7 +333,7 @@ std::string prefsCommand(const PrefsToolContext& ctx, const std::string& args) {
   const std::string verb = canonicalVerb(firstWord(args, rest));
   if (verb == "clear") return commandClear(ctx, rest);
   if (verb.empty() || (verb != "list" && rest.empty())) return kUsage;
-  std::string reply = kUnavailable;
+  std::string reply = kCmdUnavailable;
   const auto fn = [&](OwnerPrefs& p) {
     reply = verb == "list" ? commandList(p, now(ctx)) : commandAct(p, verb, rest, now(ctx));
   };

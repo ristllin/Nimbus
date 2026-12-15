@@ -617,15 +617,18 @@ static void test_copy_goldens() {
   TEST_ASSERT_TRUE(freeze.find("$20.13") != std::string::npos);
   TEST_ASSERT_TRUE(freeze.find("Assistant > Usage") != std::string::npos);
   TEST_ASSERT_TRUE(freeze.find("1 November") != std::string::npos);
+  // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026): the first-boot notice says the limit, this month's
+  // spending and where to change it; no model ids, prices or pace (the person cannot act on them).
   TEST_ASSERT_TRUE(migOverOpus.find("paused now") != std::string::npos);
-  TEST_ASSERT_TRUE(migOverOpus.find("claude-opus-5") != std::string::npos);
-  TEST_ASSERT_TRUE(migOverOpus.find("claude-sonnet-5") != std::string::npos);
-  TEST_ASSERT_TRUE(migOverOpus.find("2.5x") != std::string::npos);
-  TEST_ASSERT_TRUE(migPace.find("claude-sonnet-5") == std::string::npos);   // not premium: no tier line
-  TEST_ASSERT_TRUE(migPace.find("a day") != std::string::npos);
-  TEST_ASSERT_TRUE(migPace.find("the month ends under the ceiling") != std::string::npos);
-  TEST_ASSERT_TRUE(migSoon.find("reached in about 8 days") != std::string::npos);
-  TEST_ASSERT_TRUE(migUnset.find("a day") == std::string::npos);
+  TEST_ASSERT_TRUE(migOverOpus.find("$63.20") != std::string::npos);
+  for (const std::string* m : {&migPace, &migOverOpus, &migOpusPace, &migSoon, &migUnset}) {
+    TEST_ASSERT_TRUE(m->find("New: a $20.00 monthly spending limit.") == 0);
+    TEST_ASSERT_TRUE(m->find("claude-") == std::string::npos);
+    TEST_ASSERT_TRUE(m->find("ceiling") == std::string::npos);
+    TEST_ASSERT_TRUE(m->find("Assistant > Usage") != std::string::npos);
+  }
+  TEST_ASSERT_TRUE(migPace.find("paused now") == std::string::npos);
+  for (const std::string* t : {&freeze, &screen, &warn, &setup}) TEST_ASSERT_TRUE(t->find("ceiling") == std::string::npos);
   std::string all = "[freeze]\n" + freeze + "\n[screen]\n" + screen + "\n[warn]\n" + warn +
                     "\n[migration on pace]\n" + migPace + "\n[migration over, Opus head]\n" +
                     migOverOpus + "\n[migration on pace, Opus head]\n" + migOpusPace +

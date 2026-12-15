@@ -126,18 +126,27 @@ BudgetRequest profileOf(const std::vector<std::string>& w) {
   if (w.size() == 1) return r;
   HistoryProfile p;
   if (w.size() == 2 && parseHistoryProfile(lower(w[1]), p)) r.target = historyProfileSlug(p);
-  else return errorOf("Unknown profile. Use /budget profile tiny, small, medium, large or full (the default).");
+  else return errorOf("There's no conversation memory setting called " + quoted(w[1]) +
+                       ". Choose tiny, small, medium, large or full (the default).");
   return r;
 }
 
-constexpr const char* kAllOff = "The overall ceiling can be turned off only on the device's web page (Assistant > "
-                                "Usage). To raise it, send /budget all <USD>.";
+constexpr const char* kAllOff = "The limit for everything can only be turned off on the device's web page under "
+                                "Assistant > Usage. To raise it, send for example /budget all 30.";
+constexpr const char* kNotReady =
+    "Spending limits can't be changed yet because the device is still starting up. Try again in a minute.";
 
-// "<target> off [force]": a provider's limit removed (the overall ceiling never by command).
+// The word that confirms a big change (lane E2-COPYB, the coordinator's ruling): "yes", with the earlier "force"
+// kept as a silent alias.
+bool confirmWord(const std::string& w) {
+  const std::string l = lower(w);
+  return l == "yes" || l == "force";
+}
+
+// "<target> off [yes]": a provider's limit removed (the overall ceiling never by command).
 BudgetRequest offOf(const std::vector<std::string>& w, BudgetRequest r) {
-  r.force = w.size() == 3 && lower(w[2]) == "force";
-  if (w.size() != 2 && !r.force)
-    return errorOf("To remove a limit, send /budget " + r.target + " off (or /budget " + r.target + " off force).");
+  r.force = w.size() == 3 && confirmWord(w[2]);
+  if (w.size() != 2 && !r.force) return errorOf("To remove a limit, send /budget " + r.target + " off.");
   if (r.target == kBudgetAll) return errorOf(kAllOff);
   r.verb = BudgetVerb::Off;
   return r;
@@ -146,17 +155,16 @@ BudgetRequest offOf(const std::vector<std::string>& w, BudgetRequest r) {
 // "<target> <amount> [usd] [force]".
 BudgetRequest setOf(const std::vector<std::string>& w, BudgetRequest r) {
   if (w[1].find(',') != std::string::npos)
-    return errorOf("Write the amount without commas, for example /budget " + r.target + " 1000.");
+    return errorOf("Write the amount without commas, for example /budget " + r.target + " 1200.");
   if (!parseUsdAmount(w[1], r.micro))
-    return errorOf(quoted(w[1]) + " is not an amount. Write dollars, for example /budget " + r.target + " 70 or 70.50.");
+    return errorOf(quoted(w[1]) + " isn't an amount. Write dollars, for example /budget " + r.target + " 70.");
   size_t i = 2;
   if (i < w.size() && (lower(w[i]) == "usd" || lower(w[i]) == "dollars")) ++i;
-  if (i < w.size() && lower(w[i]) == "force") {
+  if (i < w.size() && confirmWord(w[i])) {
     r.force = true;
     ++i;
   }
-  if (i != w.size())
-    return errorOf("Only the word force may follow the amount, for example /budget " + r.target + " 500 force.");
+  if (i != w.size()) return errorOf("Only the word yes may follow the amount.");
   r.verb = BudgetVerb::Set;
   return r;
 }
@@ -164,15 +172,15 @@ BudgetRequest setOf(const std::vector<std::string>& w, BudgetRequest r) {
 // ---- the plan ----------------------------------------------------------------------
 
 std::string limitWhat(const BudgetPlan& p) {
-  if (p.overall) return "the overall ceiling";
+  if (p.overall) return "the limit for everything";
   const std::string n = providerName(p.req.target);
   return (n.rfind("your ", 0) == 0 ? "the " + n.substr(5) : "the " + n) + " limit";
 }
 
-std::string forceAgain(const BudgetPlan& p) {
+std::string forceAgain(const BudgetPlan& p, const char* lead = " If you mean it, send ") {
   BudgetRequest again = p.req;
   again.force = true;
-  return " If you mean it, send " + budgetCommandText(again) + ".";
+  return lead + budgetCommandText(again) + ".";   // the command ends with "yes"
 }
 
 void planProvider(BudgetPlan& p, const LimitsView& v) {
@@ -210,39 +218,32 @@ void planOverall(BudgetPlan& p, const LimitsView& v) {
 // off), or the overall ceiling, held to the same force rule as a typed raise.
 std::string offForceNeeded(const BudgetPlan& p) {
   const std::string name = capitalFirst(providerName(p.req.target));
-  if (!p.overallActiveAfter)
-    return name + " would have no monthly stop at all: the overall ceiling is off." + forceAgain(p);
+  if (!p.overallActiveAfter) return "Then " + providerName(p.req.target) + " would have no monthly limit at all." + forceAgain(p);
   if (!budgetNeedsForce(p.fromMicro, p.overallLimitAfter)) return std::string();
-  return "Removing it lets " + providerName(p.req.target) + " spend up to the overall ceiling of " +
-         formatUsd(p.overallLimitAfter) + ", " +
-         (p.overallLimitAfter > BudgetBounds::kNoForceMaxMicro
-              ? "above the " + formatUsd(BudgetBounds::kNoForceMaxMicro) + " a month that /budget sets without a second word."
-              : "more than " + std::to_string(BudgetBounds::kMaxRaiseFactor) + " times its limit of " +
-                    formatUsd(p.fromMicro) + ".") +
+  return "Then " + providerName(p.req.target) + " could spend up to " + formatUsd(p.overallLimitAfter) + " a month." +
          forceAgain(p);
 }
 
-std::string providerForceNeeded(const BudgetPlan& p) {
+std::string providerForceNeeded(const BudgetPlan& p, const LimitsView& v) {
   if (p.req.verb == BudgetVerb::Off) return offForceNeeded(p);
   if (p.overallActiveBefore && !p.overallActiveAfter)
-    return "A first provider limit turns the overall ceiling off, so every provider without a limit of its "
-           "own would have no monthly stop." + forceAgain(p) +
-           " To keep a ceiling as well, send /budget all <USD> afterwards.";
+    return "Heads-up: setting a limit just for " + providerName(p.req.target) + " turns off your overall " +
+           formatUsd(v.limitMicro) + " limit, so other AI services would have no limit." +
+           forceAgain(p, " To do it anyway, send ");
   return std::string();
 }
 
-std::string forceNeeded(const BudgetPlan& p) {
+std::string forceNeeded(const BudgetPlan& p, const LimitsView& v) {
   if (p.req.force) return std::string();
   if (!p.overall) {
-    const std::string why = providerForceNeeded(p);
+    const std::string why = providerForceNeeded(p, v);
     if (!why.empty()) return why;
   }
   if (p.req.verb == BudgetVerb::Set && budgetNeedsForce(p.fromMicro, p.toMicro))
     return p.toMicro > BudgetBounds::kNoForceMaxMicro
-               ? formatUsd(p.toMicro) + " is above the " + formatUsd(BudgetBounds::kNoForceMaxMicro) +
-                     " a month that /budget sets without a second word." + forceAgain(p)
-               : "That raises " + limitWhat(p) + " more than " + std::to_string(BudgetBounds::kMaxRaiseFactor) +
-                     " times, from " + formatUsd(p.fromMicro) + " to " + formatUsd(p.toMicro) + "." + forceAgain(p);
+               ? formatUsd(p.toMicro) + " a month is a big limit." + forceAgain(p)
+               : "That's more than " + std::to_string(BudgetBounds::kMaxRaiseFactor) + " times the current " +
+                     formatUsd(p.fromMicro) + "." + forceAgain(p);
   return std::string();
 }
 
@@ -253,9 +254,9 @@ std::string refusedWhy(const BudgetPlan& p) {
   if (p.req.verb != BudgetVerb::Set) return std::string();
   const bool low = p.req.micro < BudgetBounds::kMinMicro;
   if (!low && p.req.micro <= BudgetBounds::kMaxMicro) return std::string();
-  return std::string(low ? "The smallest" : "The largest") + (p.overall ? " overall ceiling is " : " monthly limit is ") +
+  return std::string(low ? "The lowest" : "The highest") + " monthly limit you can set is " +
          formatUsd(low ? BudgetBounds::kMinMicro : BudgetBounds::kMaxMicro) + "." +
-         (low && !p.overall ? " To remove a provider's limit, send /budget <provider> off." : "");
+         (low && !p.overall ? " To remove a limit for one AI service, send /budget " + p.req.target + " off." : "");
 }
 
 // Why a change changes nothing ("" when it does).
@@ -270,7 +271,7 @@ std::string unchangedWhy(const BudgetPlan& p, const LimitsView& v) {
 BudgetVerdict verdictOf(BudgetPlan& p, const LimitsView& v) {
   if (!(p.why = refusedWhy(p)).empty()) return BudgetVerdict::Refused;
   if (!(p.why = unchangedWhy(p, v)).empty()) return BudgetVerdict::Unchanged;
-  p.why = forceNeeded(p);
+  p.why = forceNeeded(p, v);
   return p.why.empty() ? BudgetVerdict::Ok : BudgetVerdict::NeedsForce;
 }
 
@@ -321,8 +322,7 @@ BudgetAccess budgetAccessFor(const std::string& chatId, bool owner, bool voiceNo
 
 std::string budgetTimingRefusal(int64_t nowEpoch, int64_t msgDate) {
   if (nowEpoch < (int64_t)kCeilingClockValid)
-    return "The spending limits are not ready yet: the device is still starting, or its clock is not set. "
-           "Try again in a minute.";
+    return kNotReady;
   if (msgDate > 0 && nowEpoch - msgDate > (int64_t)(BudgetBounds::kConfirmWindowMs / 1000))
     return "That message was sent more than " + std::to_string(BudgetBounds::kConfirmWindowMs / 60000) +
            " minutes before it arrived, so it changed nothing. Send it again if you still want the change.";
@@ -363,7 +363,7 @@ BudgetRequest parseBudgetArgs(const std::string& args) {
   if (keywordOf(w, r)) return r;
   if (lower(w[0]) == "profile") return profileOf(w);
   r.target = budgetTargetSlug(w[0]);
-  if (r.target.empty()) return errorOf("There is no provider called " + quoted(w[0]) + ". Use " + targetsText() + ".");
+  if (r.target.empty()) return errorOf("There's no AI service called " + quoted(w[0]) + ". Use " + targetsText() + ".");
   if (w.size() == 1)
     return errorOf("Add the new monthly limit in dollars, for example /budget " + r.target + " 70.");
   return lower(w[1]) == "off" ? offOf(w, r) : setOf(w, r);
@@ -371,14 +371,14 @@ BudgetRequest parseBudgetArgs(const std::string& args) {
 
 std::string budgetCommandText(const BudgetRequest& req) {
   std::string s = "/budget " + req.target;
-  if (req.verb == BudgetVerb::Off) return s + (req.force ? " off force" : " off");
+  if (req.verb == BudgetVerb::Off) return s + (req.force ? " off yes" : " off");
   const uint64_t cents = req.micro / 10000ULL;
   char amt[32];
   if (cents % 100)
     snprintf(amt, sizeof(amt), " %llu.%02llu", (unsigned long long)(cents / 100), (unsigned long long)(cents % 100));
   else
     snprintf(amt, sizeof(amt), " %llu", (unsigned long long)(cents / 100));
-  return s + amt + (req.force ? " force" : "");
+  return s + amt + (req.force ? " yes" : "");
 }
 
 bool budgetKeepsWaiting(const Command& cmd) {
@@ -460,8 +460,8 @@ BudgetPlan planBudgetChange(const BudgetRequest& req, const LimitsView& v) {
   p.req = req;
   p.overall = req.target == kBudgetAll;
   if (!v.loaded) {
-    p.why = "The spending limits are not ready yet: the device is still starting, or its clock is not set. "
-            "Try again in a minute.";
+    p.why = kNotReady;
+    p.notReady = true;
     return p;
   }
   if ((req.verb != BudgetVerb::Set && req.verb != BudgetVerb::Off) || req.target.empty()) {

@@ -282,7 +282,7 @@ Reply confirm(const String& chat, int64_t msgDate) {
   }
   recordChange(p, chat);
   std::string text = nimbus::orch::appliedText(p, v);
-  if (!landedAsPlanned(p)) text += "\nSend /usage to see what applies now.";
+  if (!landedAsPlanned(p)) text += "\nSomething else changed at the same time. Send /usage to check your limits.";
   return reply(text, std::string("Changed from ") + channelLabel(chat) + ": " + nimbus::orch::changeSummary(p) + ".");
 }
 

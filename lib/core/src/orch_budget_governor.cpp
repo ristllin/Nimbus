@@ -93,11 +93,16 @@ struct Usd {
   }
 };
 
+// Lane E2-COPYB (the owner's copy pass of 15 Dec 2026): the advice opens with what happens to the person.
 std::string clampClause(int64_t clampDay, uint64_t projected, const GovernorFacts& g) {
-  if (g.spentMicro >= g.ceilingMicro) return " The ceiling is already reached: paid replies pause until it resets.";
+  if (g.spentMicro >= g.ceilingMicro)
+    return fmt("Heads-up: this month's %s spending limit is already reached, so the assistant is paused until the month "
+               "ends.", Usd(g.ceilingMicro).s);
   if (clampDay)
-    return " At this rate it is reached on " + dayMonthText(clampDay) + " and paid replies pause until it resets.";
-  return fmt(" At this rate the month ends at about %s, just under it.", Usd(projected).s);
+    return fmt("Heads-up: at this pace you'll reach your %s monthly limit on ", Usd(g.ceilingMicro).s) +
+           dayMonthText(clampDay) + ", and the assistant pauses until the month ends.";
+  return fmt("Heads-up: at this pace you'll spend about %s this month, just under your %s monthly limit.",
+             Usd(projected).s, Usd(g.ceilingMicro).s);
 }
 
 // The largest profile smaller than the one in force that keeps the month under 0.9 of the
@@ -111,20 +116,13 @@ bool largestFit(const BudgetFile& f, const GovernorFacts& g, HistoryProfile& out
   return false;
 }
 
-// "medium (about 24,000 tokens before a summary)" or the bare slug when the size is not known.
-std::string sized(HistoryProfile p, uint32_t dueTokens) {
-  if (!dueTokens) return slug(p);
-  return std::string(slug(p)) + " (" + tokensText(dueTokens) + " before a summary)";
-}
-
-std::string fitClause(const BudgetAdvice& a, const GovernorFacts& g) {
+std::string fitClause(const BudgetAdvice& a) {
   if (a.fits)
-    return " A shorter conversation history would fit: " + sized(a.fit, g.dueTokens[(uint8_t)a.fit]) +
-           fmt(". Send /budget profile %s if you want it (it stays until you change it); nothing changes otherwise.",
-               slug(a.fit));
-  if (a.profile == HistoryProfile::Tiny) return " Nothing changes unless you raise the ceiling.";
-  return " Even the shortest conversation history (tiny) would not keep it under; nothing changes unless you raise "
-         "the ceiling or choose a profile.";
+    return fmt(" To make it last, reply /budget profile %s: replies remember a little less of the conversation and "
+               "cost less. Nothing changes unless you do.", slug(a.fit));
+  if (a.profile == HistoryProfile::Tiny) return " Nothing changes unless you raise the limit.";
+  return " Remembering less of the conversation wouldn't be enough to stay under it. Nothing changes unless you raise "
+         "the limit.";
 }
 
 // ---- the file's reader: the shape budgetFileJson writes, whitespace allowed ----------------
@@ -298,14 +296,9 @@ BudgetAdvice governorNight(BudgetFile& f, const GovernorFacts& g) {
   a.kind = BudgetAdvice::Kind::Advice;
   a.clampDay = clampDayAt(g, rateUnder(f, a.profile));
   a.fits = largestFit(f, g, a.fit);
-  a.line = fmt("Spending this month is on course for %s against the %s ceiling.", Usd(a.projectedMicro).s,
-               Usd(g.ceilingMicro).s) +
-           clampClause(a.clampDay, a.projectedMicro, g) + fitClause(a, g);
-  const uint32_t fitTokens = a.fits ? g.dueTokens[(uint8_t)a.fit] : 0;
-  a.record = fmt("On course for %s of the %s ceiling: the owner was told (%s%s%s)", Usd(a.projectedMicro).s,
-                 Usd(g.ceilingMicro).s, a.fits ? slug(a.fit) : "no profile",
-                 fitTokens ? (", " + tokensText(fitTokens)).c_str() : "",
-                 a.fits ? " would fit" : " fits");
+  a.line = clampClause(a.clampDay, a.projectedMicro, g) + fitClause(a);
+  a.record = fmt("Heads-up sent: on course for %s of the %s limit (%s)", Usd(a.projectedMicro).s,
+                 Usd(g.ceilingMicro).s, a.fits ? (std::string(slug(a.fit)) + " would fit").c_str() : "no setting fits");
   return a;
 }
 
@@ -341,48 +334,33 @@ std::string tokensText(uint32_t tokens) {
   return b;
 }
 
-namespace {
-// ", about 37,800 tokens before a summary, keeping about 23,600 (94,464 / 59,040 B)" ("" unknown).
-std::string sizeClause(const ProfileMarks& m) {
-  if (!m.dueTokens) return std::string();
-  return ", " + tokensText(m.dueTokens) + " before a summary, keeping " + tokensText(m.keepTokens).substr(0) +
-         fmt(" (%u / %u B)", (unsigned)m.dueBytes, (unsigned)m.keepBytes);
-}
-}  // namespace
-
+// Lane E2-COPYB: "conversation memory" for the history profile; no token counts or byte sizes (the person cannot use
+// them). The marks stay in the signature for the callers (the web page shows them).
 std::string profileStatusText(const BudgetFile& f, BudgetFileRead read, const ProfileMarks& now) {
+  (void)now;
   const bool chosen = f.profile != kDefaultHistoryProfile;
   if (read == BudgetFileRead::Corrupt)
-    return fmt("Conversation history: %s%s. The budget settings file could not be read, so %s applies and the "
-               "spending advice is off; send /budget profile <name> to write it again.",
-               slug(f.profile), sizeClause(now).c_str(), chosen ? "your chosen profile" : "the default");
-  if (!chosen)
-    return "Conversation history: full (the default: as much as the model carries)" + sizeClause(now) + ".";
+    return fmt("Your conversation memory setting couldn't be read, so %s is in use. Send /budget profile with your "
+               "choice to set it again. (ref B02)", slug(f.profile));
+  if (!chosen) return "Conversation memory: full (the default: replies remember as much of the chat as possible).";
   const std::string when = f.setDay ? " on " + dayMonthText(f.setDay) : std::string();
-  return fmt("Conversation history: %s%s, chosen by you%s. Send /budget profile full for the default.",
-             slug(f.profile), sizeClause(now).c_str(), when.c_str());
+  return fmt("Conversation memory: %s, chosen by you%s. Send /budget profile full for the default.", slug(f.profile),
+             when.c_str());
 }
 
 std::string profileReplyText(const BudgetFile& f, const std::string& arg, bool ok, const ProfileMarks* all) {
-  if (!ok) return "Unknown profile. Use /budget profile tiny, small, medium, large or full (the default).";
+  if (!ok)
+    return "There's no conversation memory setting called \"" + arg.substr(0, 20) +
+           "\". Choose tiny, small, medium, large or full (the default).";
   const ProfileMarks none;
   const ProfileMarks& now = all ? all[(uint8_t)f.profile] : none;
-  if (arg.empty()) {
-    std::string menu = profileStatusText(f, BudgetFileRead::Ok, now) + "\nChoose one with /budget profile <name>:";
-    for (int i = (int)HistoryProfile::Full; i >= 0; i--) {
-      const HistoryProfile p = (HistoryProfile)i;
-      menu += std::string("\n") + slug(p) + (p == kDefaultHistoryProfile ? " (the default)" : "");
-      if (all && all[i].dueTokens)
-        menu += ": " + tokensText(all[i].dueTokens) + " before a summary, keeping " + tokensText(all[i].keepTokens);
-    }
-    return menu;
-  }
-  if (f.profile == kDefaultHistoryProfile)
-    return "Conversation history is back to full, the default: replies carry as much of the conversation as the "
-           "model allows" + sizeClause(now) + ".";
-  return fmt("Conversation history set to %s%s: replies carry less of the conversation and cost less. It stays "
-             "until you change it; send /budget profile full for the default.",
-             slug(f.profile), sizeClause(now).c_str());
+  if (arg.empty())
+    return profileStatusText(f, BudgetFileRead::Ok, now) +
+           "\nChoose one, for example /budget profile medium: full (the default, remembers the most), large, medium, "
+           "small, tiny (remembers least, costs least).";
+  if (f.profile == kDefaultHistoryProfile) return "Done. Replies remember as much of the conversation as possible again.";
+  return fmt("Done. Replies now remember less of the conversation and cost less (%s). Send /budget profile full to go "
+             "back.", slug(f.profile));
 }
 
 }  // namespace orch

@@ -278,20 +278,77 @@ static void test_the_upkeep_routine_is_hidden_on_engine_2() {
   TEST_ASSERT_FALSE(agent::plain::routineHidden("dreamy"));
 }
 
-// Lane E2-Z3 (G99): /remind answers in engine 1's words: the out-of-range sentence in place of the schedule
-// tool's terse error, and "Reminder set - in <span> I'll remind you: <note>  (cancel with /loop deny <id>)".
-static void test_remind_replies_are_engine_1s() {
-  TEST_ASSERT_EQUAL_STRING("that time is out of range - pick between 2 minutes and 7 days",
-                           agent::plain::remindErrorLine("when: 2 min to 7 days ahead").c_str());
-  TEST_ASSERT_EQUAL_STRING("text: empty", agent::plain::remindErrorLine("text: empty").c_str());
-  TEST_ASSERT_EQUAL_STRING("Reminder set - in 30 min I'll remind you: take the cake out  (cancel with /loop deny lp00ab12)",
-                           agent::plain::remindSetLine(1800, "take the cake out", "lp00ab12").c_str());
-  TEST_ASSERT_EQUAL_STRING("Reminder set - in 2h 5m I'll remind you: x  (cancel with /loop deny a)",
-                           agent::plain::remindSetLine(7500, "x", "a").c_str());
-  TEST_ASSERT_EQUAL_STRING("Reminder set - in 3h I'll remind you: x  (cancel with /loop deny a)",
-                           agent::plain::remindSetLine(10800, "x", "a").c_str());
-  TEST_ASSERT_EQUAL_STRING("Reminder set - in 2d I'll remind you: x  (cancel with /loop deny a)",
-                           agent::plain::remindSetLine(2 * 86400 + 60, "x", "a").c_str());
+// Lane E2-Z3 (G99), then E2-COPYB (the owner's copy pass): /remind says the clock time, the span in words and how
+// to cancel with the command /help names; a refusal is chosen from what the device knows before the schedule tool
+// runs (the clock, the distance, the length, the count), never from the tool's words.
+static void test_remind_replies_say_the_time_and_choose_a_refusal_by_fact() {
+  TEST_ASSERT_EQUAL_STRING("Reminder set for 14:30 (in 30 min): take the cake out. To cancel it, send /loop delete lp00ab12.",
+                           agent::plain::remindSetLine(1800, "14:30", "take the cake out", "lp00ab12").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set for 16:05 (in 2 h 5 min): x. To cancel it, send /loop delete a.",
+                           agent::plain::remindSetLine(7500, "16:05", "x", "a").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set for 17:00 (in 3 h): call Sam. To cancel it, send /loop delete a.",
+                           agent::plain::remindSetLine(10800, "17:00", "call Sam.", "a").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set for 2026-12-17 09:00 (in 2 days): x. To cancel it, send /loop delete a.",
+                           agent::plain::remindSetLine(2 * 86400 + 60, "2026-12-17 09:00", "x", "a").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set for 09:00 (in 1 day): x. To cancel it, send /loop delete a.",
+                           agent::plain::remindSetLine(86400, "09:00", "x", "a").c_str());
+  using C = plain::RemindCheck;
+  const long lo = 120, hi = 7 * 86400;
+  auto check = [lo, hi](bool clk, long ahead, size_t bytes, int stored) {
+    plain::RemindFacts f;
+    f.clockValid = clk;
+    f.aheadSecs = ahead;
+    f.minSecs = lo;
+    f.maxSecs = hi;
+    f.textBytes = bytes;
+    f.textMax = 2048;
+    f.stored = stored;
+    f.maxCount = 20;
+    return plain::remindCheck(f);
+  };
+  TEST_ASSERT_TRUE(check(true, 1800, 10, 3) == C::Ok);
+  TEST_ASSERT_TRUE(check(false, 1800, 10, 3) == C::NoClock);
+  TEST_ASSERT_TRUE(check(true, 60, 10, 3) == C::Range);
+  TEST_ASSERT_TRUE(check(true, hi + 60, 10, 3) == C::Range);
+  TEST_ASSERT_TRUE(check(true, 1800, 2049, 3) == C::TooLong);
+  TEST_ASSERT_TRUE(check(true, 1800, 10, 20) == C::Full);
+  TEST_ASSERT_EQUAL_STRING("Couldn't set that reminder. Pick a time from 2 minutes to 7 days from now.",
+                           plain::remindRefusalLine(C::Range, 20).c_str());
+  TEST_ASSERT_EQUAL_STRING("Couldn't set that reminder yet: the device isn't online. Try again in a minute.",
+                           plain::remindRefusalLine(C::NoClock, 20).c_str());
+  TEST_ASSERT_EQUAL_STRING("That reminder is too long. Shorten it and try again.",
+                           plain::remindRefusalLine(C::TooLong, 20).c_str());
+  TEST_ASSERT_EQUAL_STRING(
+      "You already have as many reminders and routines as the device holds (20). Delete one with /loop delete and its "
+      "ID first.",
+      plain::remindRefusalLine(C::Full, 20).c_str());
+  TEST_ASSERT_EQUAL_STRING("Couldn't save that reminder. Try again in a minute. (ref L03)",
+                           plain::remindRefusalLine(C::Ok, 20).c_str());   // the tool refused anything else
+}
+
+// Lane E2-COPYB: the aliases the coordinator ruled. /routine is /loop (its route, owner gate and handler), "/ota test"
+// is "/ota candidate"; the verb table and its machine words are unchanged. Each is named in /help.
+static nimbus::orch::Command aliased(const std::string& text) {
+  nimbus::orch::Command c = nimbus::orch::parseCommand(text);
+  plain::applyCommandAlias(c);
+  return c;
+}
+static void test_e2copyb_routine_and_ota_test_are_aliases() {
+  TEST_ASSERT_EQUAL_STRING("loop", aliased("/routine off r3").verb.c_str());
+  TEST_ASSERT_EQUAL_STRING("off r3", aliased("/routine off r3").args.c_str());
+  TEST_ASSERT_EQUAL_STRING("loop", aliased("/Routine@NimbusBot").verb.c_str());
+  TEST_ASSERT_TRUE(plain::chatCommandRoute(aliased("/routine on r3")) == R::Shared);
+  TEST_ASSERT_TRUE(nimbus::orch::isOwnerVerb(aliased("/routine delete r3").verb));
+  TEST_ASSERT_EQUAL_STRING("candidate", aliased("/ota test").args.c_str());
+  TEST_ASSERT_EQUAL_STRING("candidate", aliased("/ota TEST").args.c_str());
+  TEST_ASSERT_EQUAL_STRING("stable", aliased("/ota stable").args.c_str());
+  TEST_ASSERT_EQUAL_STRING("test", aliased("/prefs test").args.c_str());     // only /ota's argument
+  TEST_ASSERT_EQUAL_STRING("routines", aliased("/routines").verb.c_str());    // exact verb only
+  TEST_ASSERT_FALSE(nimbus::orch::findCommandVerb("routine"));                // the table is unchanged
+  const std::string help = plain::helpCommandLines();
+  TEST_ASSERT_TRUE_MESSAGE(help.find("/routine works the same") != std::string::npos, help.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(help.find("/ota test - get new versions early") != std::string::npos, help.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(help.find("/prefs remove note") != std::string::npos, help.c_str());
 }
 
 // Lane E2-FIX14 (D4), then E2-Z3 (G51): "/loop grants on" answers engine 1's line, true on engine 2 since
@@ -299,9 +356,11 @@ static void test_remind_replies_are_engine_1s() {
 // keeps engine 1's line. The web page's "Erase memory" says nothing was erased (engine 2 keeps no assistant
 // memory), never "Saved".
 static void test_the_grants_and_erase_memory_lines_are_true_on_engine_2() {
-  TEST_ASSERT_EQUAL_STRING("Routines may now use your connectors and start sub-agents.",
+  TEST_ASSERT_EQUAL_STRING("Done. Routines can now use your connected services (for example your calendar or email) "
+                           "without asking each time.",
                            agent::plain::routineGrantsLine(true));
-  TEST_ASSERT_EQUAL_STRING("Routines now only read, set their follow-up and reply.", agent::plain::routineGrantsLine(false));
+  TEST_ASSERT_EQUAL_STRING("Done. Routines now only read and reply. They won't use your connected services.",
+                           agent::plain::routineGrantsLine(false));
   const std::string mem = agent::plain::kNoAssistantMemoryLine;
   TEST_ASSERT_TRUE(mem.find("nothing was erased") != std::string::npos);
 }
@@ -349,12 +408,12 @@ static void test_the_rules_page_lists_members_notes_and_never_says_approved_befo
   const std::vector<plain::HeldMember> members = {{"2002", "Ann"}};
   auto rows = web.rows(nb, owner, members);
   TEST_ASSERT_EQUAL(2, (int)rows.size());
-  TEST_ASSERT_TRUE(listed(rows, "note-p1", "set tea"));
+  TEST_ASSERT_TRUE(listed(rows, "note-p1", "\"tea: something held\""));
   TEST_ASSERT_TRUE(listed(rows, "note-2002/p1", "from Ann"));
   // Answered on the page: still listed, and says only that the answer was sent.
   TEST_ASSERT_TRUE(web.queue(true, "note-2002/p1"));
   rows = web.rows(nb, owner, members);
-  TEST_ASSERT_TRUE(listed(rows, "note-2002/p1", "has not applied it yet"));
+  TEST_ASSERT_TRUE(listed(rows, "note-2002/p1", "your answer is on its way"));
   TEST_ASSERT_TRUE(web.pump(nb, owner).empty());
   rows = web.rows(nb, owner, members);
   TEST_ASSERT_EQUAL(1, (int)rows.size());   // applied: the member's note left the shelf
@@ -388,7 +447,7 @@ static void test_the_owner_lists_and_removes_his_notes() {
   const std::string text = plain::ownerNotesText(nb, owner);
   TEST_ASSERT_TRUE(text.find("tea: green, no sugar") != std::string::npos);
   TEST_ASSERT_TRUE(text.find("bike: the blue one") != std::string::npos);
-  TEST_ASSERT_TRUE(text.find("/prefs remove note <key>") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("send /prefs remove note and its name") != std::string::npos);
   TEST_ASSERT_TRUE(text.find("tea") < text.find("bike"));   // the pinned shelf first
   // The Rules page: one active row per note.
   plain::HeldNoteWeb web;
@@ -401,14 +460,16 @@ static void test_the_owner_lists_and_removes_his_notes() {
   // /prefs remove note: the pinned block no longer holds it.
   std::string reply;
   TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note tea", reply));
-  TEST_ASSERT_TRUE_MESSAGE(reply.find("Removed") == 0, reply.c_str());
+  TEST_ASSERT_EQUAL_STRING("Done. The assistant has forgotten \"tea\".", reply.c_str());
   TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("tea") == std::string::npos);
-  TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note tea", reply));
-  TEST_ASSERT_TRUE_MESSAGE(reply.find("Not changed") == 0, reply.c_str());
+  bool refused = false;
+  TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note tea", reply, &refused));
+  TEST_ASSERT_TRUE(refused);   // the outcome, never the words (lane E2-COPYB)
+  TEST_ASSERT_EQUAL_STRING("Couldn't find \"tea\". Send /prefs to see what the assistant remembers.", reply.c_str());
   TEST_ASSERT_FALSE(plain::ownerNoteAnswer(nb, owner, "add always tea", reply));
   // The page's remove: sent until the device applied it, then gone.
   TEST_ASSERT_TRUE(web.queue(false, "more-bike"));
-  TEST_ASSERT_TRUE(listed(web.noteRows(nb, owner), "more-bike", "has not applied it yet"));
+  TEST_ASSERT_TRUE(listed(web.noteRows(nb, owner), "more-bike", "your answer is on its way"));
   TEST_ASSERT_TRUE(web.pump(nb, owner).empty());
   TEST_ASSERT_EQUAL(0, (int)web.noteRows(nb, owner).size());
   std::vector<nimbus::orch::notes::Note> more;
@@ -428,7 +489,7 @@ static void test_the_owner_lists_and_removes_his_notes() {
   TEST_ASSERT_TRUE(plain::ownerNotesText(nb, owner).find("rule-p3") == std::string::npos);
   for (const auto& r : web.noteRows(nb, owner)) TEST_ASSERT_TRUE(r.id.find("rule-p3") == std::string::npos);
   TEST_ASSERT_TRUE(plain::ownerNoteAnswer(nb, owner, "remove note rule-p3", reply));
-  TEST_ASSERT_EQUAL_STRING("Not changed: this note is your standing rule p3. Remove the rule with /prefs rm p3.",
+  TEST_ASSERT_EQUAL_STRING("That's your rule \"never use em dashes\". To remove it, send /prefs remove p3.",
                            reply.c_str());
   TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("rule-p3") != std::string::npos);
   TEST_ASSERT_TRUE(web.queue(false, "pin-rule-p3"));
@@ -459,8 +520,10 @@ static void test_the_owner_edits_a_note_from_the_rules_page() {
   TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("tea: black, one sugar") != std::string::npos);
   TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("green") == std::string::npos);
   std::string reply;
-  TEST_ASSERT_TRUE(plain::ownerNoteEdit(nb, owner, "nothing", "x", reply));
-  TEST_ASSERT_TRUE(reply.find("Not changed") == 0);
+  bool refused = false;
+  TEST_ASSERT_TRUE(plain::ownerNoteEdit(nb, owner, "nothing", "x", reply, &refused));
+  TEST_ASSERT_TRUE(refused);
+  TEST_ASSERT_EQUAL_STRING("Couldn't find \"nothing\". It may have been removed already.", reply.c_str());
 }
 
 // E2-Z24 (review item 14): /compact staged for "web", then for the owner's chat: the owner's chat is staged too (not
@@ -482,16 +545,50 @@ static void test_a_second_chats_compact_waits_its_turn() {
 // device (commands_plain.cpp) and the hosted daemon (engine2Command) both answer from these lines.
 static void test_e2par1_help_on_engine_2_says_what_clear_and_compact_do() {
   const std::string help = plain::helpCommandLines();
-  TEST_ASSERT_TRUE_MESSAGE(help.find("/clear - start a new conversation (the current one stays stored)") != std::string::npos,
+  TEST_ASSERT_TRUE_MESSAGE(help.find("/clear - start a new conversation (the current one stays saved)") != std::string::npos,
                            help.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(help.find("/compact - update this conversation's summary now") != std::string::npos, help.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(help.find("/compact - summarize older messages now") != std::string::npos, help.c_str());
   TEST_ASSERT_TRUE(help.find("forget this conversation") == std::string::npos);
   TEST_ASSERT_TRUE(help.find("into memory") == std::string::npos);
   TEST_ASSERT_TRUE(help.find("/update back") != std::string::npos);   // the rest of the table is there
   const std::string hosted = plain::hostedHelpText();
   TEST_ASSERT_TRUE(hosted.find(plain::kHelpClearLine) != std::string::npos);
-  TEST_ASSERT_TRUE(hosted.find(plain::kHelpCompactLine) != std::string::npos);
+  TEST_ASSERT_TRUE(hosted.find("/compact - summarize older messages now") != std::string::npos);
   TEST_ASSERT_TRUE(hosted.find("forget") == std::string::npos);
+}
+
+// Lane E2-COPYB: every /help line is a real example: no pipes, no angle brackets, no "rm" or "force", no em dash.
+static void test_e2copyb_help_lines_are_examples_without_programmer_words() {
+  for (const plain::HelpLine& l : plain::kHelpLines) {
+    const std::string t = l.text;
+    TEST_ASSERT_TRUE_MESSAGE(t.rfind("/", 0) == 0, l.text);
+    for (const char* bad : {"|", "<", ">", " rm ", "force", "\xE2\x80\x94", "firmware", "provider", "loop -"})
+      TEST_ASSERT_TRUE_MESSAGE(t.find(bad) == std::string::npos, l.text);
+  }
+  const std::string hosted = plain::hostedHelpText();
+  TEST_ASSERT_TRUE(hosted.rfind("Commands:\n", 0) == 0);
+  TEST_ASSERT_TRUE(hosted.find("To chat, just write your message.") != std::string::npos);
+}
+
+// Lane E2-COPYB: a held note's answer says what happened and reports the outcome as a flag (the Rules page keeps a
+// refused row by the flag, never by the reply's words).
+static void test_e2copyb_held_note_answers_report_the_outcome_not_words() {
+  PerPersonNotes io;
+  nimbus::orch::notes::Notebook nb(io);
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  TEST_ASSERT_TRUE(held(nb, owner, "tea"));
+  const std::string list = plain::heldNotesText(nb, owner);
+  TEST_ASSERT_TRUE_MESSAGE(list.find("p1: \"tea: something held\"") != std::string::npos, list.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(list.find("Send /prefs approve note p1 or /prefs deny note p1.") != std::string::npos, list.c_str());
+  std::string reply;
+  bool refused = true;
+  TEST_ASSERT_TRUE(plain::heldNoteAnswer(nb, owner, "deny note p9", reply, &refused));
+  TEST_ASSERT_TRUE(refused);
+  TEST_ASSERT_EQUAL_STRING("Not changed: there's nothing waiting with that ID. Send /prefs to see them.", reply.c_str());
+  TEST_ASSERT_TRUE(plain::heldNoteAnswer(nb, owner, "approve note p1", reply, &refused));
+  TEST_ASSERT_FALSE(refused);
+  TEST_ASSERT_EQUAL_STRING("Done. The assistant remembers it from your next message.", reply.c_str());
+  TEST_ASSERT_TRUE(plain::heldNotesText(nb, owner).empty());
 }
 
 int main(int, char**) {
@@ -505,7 +602,10 @@ int main(int, char**) {
   RUN_TEST(test_a_refused_clear_write_keeps_the_number);
   RUN_TEST(test_the_newest_whole_generation_wins_after_any_cut_of_the_next_clear);
   RUN_TEST(test_the_grants_and_erase_memory_lines_are_true_on_engine_2);
-  RUN_TEST(test_remind_replies_are_engine_1s);
+  RUN_TEST(test_remind_replies_say_the_time_and_choose_a_refusal_by_fact);
+  RUN_TEST(test_e2copyb_routine_and_ota_test_are_aliases);
+  RUN_TEST(test_e2copyb_help_lines_are_examples_without_programmer_words);
+  RUN_TEST(test_e2copyb_held_note_answers_report_the_outcome_not_words);
   RUN_TEST(test_the_upkeep_routine_is_hidden_on_engine_2);
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
   RUN_TEST(test_the_owner_lists_and_removes_his_notes);

@@ -53,8 +53,8 @@ pytestmark = [pytest.mark.hil, pytest.mark.net]
 BOARD_STATE_PER_MODULE = True
 
 # The fake round's answer and its billed usage: e2_kit.head_fake (_arm_fake below).
-FREEZE_WORDS = "Paid AI calls are paused"
-MIGRATION_WORDS = "New in this update: a monthly spend ceiling"
+FREEZE_WORDS = "The assistant is paused: this month's spending"
+MIGRATION_WORDS = "monthly spending limit. So far this month:"
 LIMIT_CENTS = 2000
 
 _S = None

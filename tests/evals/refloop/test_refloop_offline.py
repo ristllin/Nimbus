@@ -778,10 +778,11 @@ class WireTest(unittest.TestCase):
             "The assistant wants to schedule 'Vitamin D reminder'. Approve it under Assistant > Routines, or ignore this and it never runs.",
             "I've created the daily 07:30 reminder. It waits for your approval.",
             "Standing rule saved (p1): Keep answers to one line. Review or remove: /prefs",
+            'Rule saved: "Keep answers to one line" (p1). Reply /prefs to see or remove your rules.',
         ]
         replies, notices = arms.split_notices(rows)
         self.assertEqual(replies, [rows[1]])
-        self.assertEqual(notices, [rows[0], rows[2]])
+        self.assertEqual(notices, [rows[0], rows[2], rows[3]])
         text = grade.render_transcript(
             {"steps": [{"kind": "say", "turn": 1, "user": ["x"], "replies": replies, "notices": notices}]}
         )

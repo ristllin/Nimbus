@@ -768,27 +768,43 @@ static void test_prefs_edit_is_never_advertised_to_a_member() {
 }
 
 // ---- 14. Telegram /prefs ---------------------------------------------------------------
+// Lane E2-COPYB (the coordinator's ruling): "/prefs remove" is the word /help and every reply name; rm, delete and
+// del stay as aliases.
+static void test_e2copyb_prefs_remove_is_the_named_word() {
+  World w;
+  w.p.begin(&w.io);
+  const PrefsToolContext c = w.ctx();
+  prefsCommand(c, "add Keep answers short");
+  prefsCommand(c, "add Answer in English");
+  TEST_ASSERT_TRUE(prefsCommand(c, "remove p1").find("Removed: \"Keep answers short\".") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "rm p2").find("Removed: \"Answer in English\".") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "").find("/prefs rm") == std::string::npos);
+  TEST_ASSERT_TRUE(prefsCommand(c, "help").find("/prefs remove p3 removes rule p3.") != std::string::npos);
+  prefsCommand(c, "add Keep answers short");
+  TEST_ASSERT_TRUE(prefsCommand(c, "list").find("to remove one, send /prefs remove p3.") != std::string::npos);
+}
+
 static void test_prefs_command_flows() {
   World w;
   w.p.begin(&w.io);
   const PrefsToolContext c = w.ctx();
-  TEST_ASSERT_TRUE(prefsCommand(c, "").find("No standing rules yet") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "").find("No rules yet") == 0);
   const std::string saved = prefsCommand(c, "add Never use em dashes");
-  TEST_ASSERT_TRUE_MESSAGE(saved.find("Saved (p1)") == 0, saved.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(saved.find("Done. The assistant follows this from your next message: \"Never use em dashes\" (rule p1).") == 0, saved.c_str());
   TEST_ASSERT_EQUAL(int(PrefOrigin::Command), int(w.p.find(1)->origin));
   const std::string list = prefsCommand(c, "list");
   TEST_ASSERT_TRUE(list.find("(p1) Never use em dashes") != std::string::npos);
-  TEST_ASSERT_TRUE(list.find("em dashes are also removed") != std::string::npos);
+  TEST_ASSERT_TRUE(list.find("the device also removes em dashes from replies") != std::string::npos);
   w.p.add("Pending one", PrefOrigin::Chat, 1, true, nullptr);
-  TEST_ASSERT_TRUE(prefsCommand(c, "approve p2").find("Approved p2") == 0);
-  TEST_ASSERT_TRUE(prefsCommand(c, "rm P2").find("Removed p2") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "approve p2").find("Done. From your next message the assistant follows: \"Pending one\".") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "rm P2").find("Removed: \"Pending one\".") == 0);
   TEST_ASSERT_TRUE(prefsCommand(c, "rm p9").find("Not changed") == 0);
   TEST_ASSERT_TRUE(prefsCommand(c, "clear").find("/prefs clear yes") != std::string::npos);
   TEST_ASSERT_EQUAL(1, (int)w.p.entries().size());
-  TEST_ASSERT_TRUE(prefsCommand(c, "clear yes").find("Removed every") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "clear yes").find("Done. All rules are removed.") == 0);
   TEST_ASSERT_EQUAL(0, (int)w.p.entries().size());
-  TEST_ASSERT_TRUE(prefsCommand(c, "frobnicate").find("Standing rules: /prefs lists") == 0);
-  TEST_ASSERT_TRUE(prefsCommand(c, "add").find("Standing rules: /prefs lists") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "frobnicate").find("Rules are things the assistant always follows. /prefs lists") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "add").find("Rules are things the assistant always follows. /prefs lists") == 0);
   TEST_ASSERT_EQUAL(0, w.notices);   // the owner's own command needs no notice
   for (const char* a : {"", "add x", "rm p1", "clear", "zz"})
     TEST_ASSERT_TRUE(prefsCommand(c, a).find("\xE2\x80\x94") == std::string::npos);
@@ -939,12 +955,12 @@ static void test_ctx_dated_rules_move_once_and_restore() {
   w.io = io;
   w.p.begin(&w.io);
   const std::string list = prefsCommand(w.ctx(), "");
-  TEST_ASSERT_TRUE_MESSAGE(list.find("Moved to memory (dated facts, not rules):\n(p1) On 2026-10-16") != std::string::npos,
+  TEST_ASSERT_TRUE_MESSAGE(list.find("Saved as things to remember instead (one-time facts, not rules):\n(p1) On 2026-10-16") != std::string::npos,
                            list.c_str());
   TEST_ASSERT_TRUE(list.find("/prefs restore p1") != std::string::npos);
-  TEST_ASSERT_TRUE_MESSAGE(list.find("Standing rules (2):\n(p2)") == 0, list.c_str());   // moved ones not counted
+  TEST_ASSERT_TRUE_MESSAGE(list.find("Rules the assistant always follows (2):\n(p2)") == 0, list.c_str());   // moved ones not counted
   TEST_ASSERT_TRUE(prefsCommand(w.ctx(), "restore p2").find("Not changed: that rule was not retired") == 0);
-  TEST_ASSERT_TRUE(prefsCommand(w.ctx(), "restore p1").find("Restored p1") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(w.ctx(), "restore p1").find("Done. \"On 2026-10-16") == 0);
   TEST_ASSERT_FALSE(w.p.find(1)->moved);
   TEST_ASSERT_TRUE(w.p.renderBlock().find("wooden-tray") != std::string::npos);
   TEST_ASSERT_TRUE(w.p.datedChecked());   // a restored rule is the owner's choice: it stays
@@ -957,11 +973,11 @@ static void test_ctx_dated_rules_move_once_and_restore() {
                  kLumiP1 + "\n";
   only.p.begin(&only.io);
   const std::string none = prefsCommand(only.ctx(), "list");
-  TEST_ASSERT_TRUE_MESSAGE(none.find("No standing rules yet.\nMoved to memory (dated facts, not rules):\n(p1)") == 0,
+  TEST_ASSERT_TRUE_MESSAGE(none.find("No rules in use yet.\nSaved as things to remember instead (one-time facts, not rules):\n(p1)") == 0,
                            none.c_str());
-  TEST_ASSERT_TRUE(prefsCommand(only.ctx(), "frobnicate p1").find("Standing rules: /prefs lists them") == 0);
-  TEST_ASSERT_TRUE(prefsCommand(only.ctx(), "del p1").find("Removed p1") == 0);
-  TEST_ASSERT_TRUE(prefsCommand(only.ctx(), "").find("No standing rules yet. Add one") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(only.ctx(), "frobnicate p1").find("Rules are things the assistant always follows.") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(only.ctx(), "del p1").find("Removed: \"") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(only.ctx(), "").find("No rules yet. To add one") == 0);
   // An older file (no dated flag, no M lines) still parses; an older firmware
   // reading ours skips the moved line (A and P only), which is its old behavior.
   OwnerPrefs old;
@@ -1036,20 +1052,20 @@ static void test_eviction_on_full_makes_room_and_the_owner_hears_it() {
   // The /prefs list shows the retired rules with the way back.
   const PrefsToolContext c = w.ctx();
   const std::string list = prefsCommand(c, "list");
-  TEST_ASSERT_TRUE(list.find("Retired to make room for new rules:") != std::string::npos);
+  TEST_ASSERT_TRUE(list.find("Not in use because the list was full:") != std::string::npos);
   TEST_ASSERT_TRUE(list.find("/prefs restore p1") != std::string::npos);
   // Restore never evicts: on a list at the byte cap it refuses like approve.
   TEST_ASSERT_TRUE(prefsCommand(c, "restore p1").find("Not changed") == 0);
   TEST_ASSERT_TRUE(w.p.find(1)->evicted);
   // With room (one active rule removed) the restore brings it back.
-  TEST_ASSERT_TRUE(prefsCommand(c, "rm p3").find("Removed p3") == 0);
-  TEST_ASSERT_TRUE(prefsCommand(c, "restore p1").find("Restored p1") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "rm p3").find("Removed: \"") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "restore p1").find("Done. \"") == 0);
   TEST_ASSERT_FALSE(w.p.find(1)->evicted);
   TEST_ASSERT_TRUE(w.p.find(2)->evicted);   // the other one stays retired
   checkInvariants(w.p);
   // A pending add never evicts: it waits as pending, nothing retires. (One more
   // active rule removed first, so the 12-rule cap has a slot for it.)
-  TEST_ASSERT_TRUE(prefsCommand(c, "rm p4").find("Removed p4") == 0);
+  TEST_ASSERT_TRUE(prefsCommand(c, "rm p4").find("Removed: \"") == 0);
   const size_t evictedBefore = w.p.evictedCount();
   w.tainted = true;   // a tainted turn adds pending
   const ToolResult pend = callTool(reg, "add", nullptr, "a pending rule from a tainted turn", owner);
@@ -1248,6 +1264,7 @@ int main(int, char**) {
   RUN_TEST(test_rails_matrix_over_every_role_turn_kind_taint_action_and_route);
   RUN_TEST(test_prefs_edit_is_never_advertised_to_a_member);
   RUN_TEST(test_prefs_command_flows);
+  RUN_TEST(test_e2copyb_prefs_remove_is_the_named_word);
   RUN_TEST(test_web_actions_and_json);
   RUN_TEST(test_ctx_dated_facts_are_classified);
   RUN_TEST(test_ctx_every_add_path_refuses_a_dated_fact);

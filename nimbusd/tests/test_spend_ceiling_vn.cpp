@@ -58,7 +58,7 @@ static void checkFile(ndtest::Ctx& c, const std::string& dir) {
     c.ok(v.frozen() && orch::spendFrozen(), "the crossing freezes, and the gate says so");
     c.ok(!orch::paidCallAllowed(orch::SpendSeam::Head), "the head seam is refused");
     c.ok(v.nextNotice(orch::NoticeChannel::Web, t) == SpendCeilingVn::Kind::Freeze &&
-             has(t, "Paid AI calls are paused") && has(t, "$20.00"),
+             has(t, "The assistant is paused: this month's spending") && has(t, "$20.00"),
          "the web chat owes one freeze notice naming the ceiling");
     v.delivered(orch::NoticeChannel::Web, SpendCeilingVn::Kind::Freeze);
     c.ok(v.nextNotice(orch::NoticeChannel::Web, t) == SpendCeilingVn::Kind::None,
@@ -81,7 +81,7 @@ static void checkFile(ndtest::Ctx& c, const std::string& dir) {
     SpendCeilingVn v(dir + "/other.txt", true, false);   // an instance from an earlier release
     std::string t;
     c.ok(v.nextNotice(orch::NoticeChannel::Web, t) == SpendCeilingVn::Kind::Migration &&
-             has(t, "New in this update: a monthly spend ceiling"),
+             has(t, "monthly spending limit. So far this month:"),
          "an instance that ran an earlier release owes one first-start notice");
     v.delivered(orch::NoticeChannel::Web, SpendCeilingVn::Kind::Migration);
     c.ok(v.nextNotice(orch::NoticeChannel::Web, t) == SpendCeilingVn::Kind::None,
@@ -125,7 +125,7 @@ static void checkUnreadable(ndtest::Ctx& c, const std::string& dir) {
     c.ok(v.frozen() && orch::spendFrozen(), "a torn file starts paused, never at zero: " + v.stateJson());
     c.ok(!orch::paidCallAllowed(orch::SpendSeam::Head), "the paid-call gate refuses");
     c.ok(v.nextNotice(orch::NoticeChannel::Web, t) == SpendCeilingVn::Kind::Freeze &&
-             has(t, "Paid AI calls are paused"),
+             has(t, "The assistant is paused: this month's spending"),
          "one freeze notice says how to resume");
     c.ok(v.setLimitMicro(25000000) && !v.frozen(), "raising the ceiling resumes paid calls");
     c.ok(!fsutil::readFile(path + ".tmp", t), "the save leaves no temporary file");
@@ -196,14 +196,14 @@ static void checkWeb(ndtest::Ctx& c, const std::string& dataDir) {
   rig.setDeliver([&](const std::string& chat, const std::string& t) {
     replies.push("assistant", t, chat, eng.currentWebTurn());
     std::lock_guard<std::mutex> lk(chatsMu);
-    if (has(t, "Paid AI calls are paused")) noticeChats.push_back(chat);
+    if (has(t, "The assistant is paused: this month's spending")) noticeChats.push_back(chat);
   });
   HttpControl http(&eng, "127.0.0.1", 0, tok, &replies, &rig);
   const int port = http.start();
   DaemonHttpTransport cl;
 
   Out st = req(cl, port, "GET", "/api/state", tok, "");
-  c.ok(has(st.body, "\"spend\":{\"limitCents\":2000") && has(st.body, "\"setupDefaults\":\"Each provider"),
+  c.ok(has(st.body, "\"spend\":{\"limitCents\":2000") && has(st.body, "\"setupDefaults\":\"The assistant starts"),
        "/api/state carries the ceiling and the setup line");
   Out o = req(cl, port, "GET", "/api/orch", tok, "");
   c.ok(has(o.body, "\"ceiling\":{\"limitCents\":2000"), "/api/orch usage carries the ceiling meter");
@@ -220,15 +220,15 @@ static void checkWeb(ndtest::Ctx& c, const std::string& dataDir) {
   int notices = 0;
   for (int i = 0; i < 40 && notices == 0; ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    notices = has(replies.sinceJsonArray(0), "Paid AI calls are paused") ? 1 : 0;
+    notices = has(replies.sinceJsonArray(0), "The assistant is paused: this month's spending") ? 1 : 0;
   }
   c.ok(notices == 1, "the web chat got the freeze notice");
   std::this_thread::sleep_for(std::chrono::milliseconds(2500));
   const std::string all = replies.sinceJsonArray(0);
   // One notice per channel: the web chat ("owner") and the Telegram owner chat.
   size_t n = 0;
-  for (size_t at = all.find("Paid AI calls are paused"); at != std::string::npos;
-       at = all.find("Paid AI calls are paused", at + 1))
+  for (size_t at = all.find("The assistant is paused: this month's spending"); at != std::string::npos;
+       at = all.find("The assistant is paused: this month's spending", at + 1))
     ++n;
   c.ok(n == 2, "one notice on the web chat and one on Telegram, nothing repeated (" +
                    std::to_string(n) + ")");

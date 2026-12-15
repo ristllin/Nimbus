@@ -1493,6 +1493,7 @@ void publish() {
 }
 
 void fail(const String& msg) {
+  alogf("mcp oauth: %s sign-in failed: %s", s_flow.connName.c_str(), msg.c_str());   // the line names its ref (K01..K06)
   s_flow.phase = Phase::Failed;
   s_flow.error = msg;
   s_flow.nextStepMs = millis() + 3600000;  // park; a new start/cancel resets it
@@ -1509,10 +1510,11 @@ void startFlow(const char* name, const char* redirectBase) {
       s_flow.resourceUrl = c.url.c_str();
       break;
     }
-  if (s_flow.resourceUrl.length() == 0) { s_flow.active = true; fail("This connector has no MCP server URL to connect."); return; }
+  if (s_flow.resourceUrl.length() == 0) { s_flow.active = true; fail("Signing in needs the service's web address first."); return; }
   if (!publicHttps(s_flow.resourceUrl)) {
     s_flow.active = true;
-    fail("Browser sign-in works only with a hosted https server. Use a token for a local server.");
+    fail("Signing in works only for a service on the internet (https). For one on your own network, paste its "
+         "connection code instead.");
     return;
   }
   String base = redirectBase;
@@ -1552,7 +1554,7 @@ bool tryProtectedResource(const String& wk) {
 
 void stepDiscoverPR() {
   UrlParts ru = parseUrl(s_flow.resourceUrl);
-  if (!ru.ok) { fail("The MCP server URL is not a valid https address."); return; }
+  if (!ru.ok) { fail("That web address isn't valid. It should start with https://."); return; }
   const std::string res = std::string(s_flow.resourceUrl.c_str());
   // RFC 9728: try the path-suffixed metadata location first (the canonical spot,
   // where mcp.linear.app advertises it), then the origin-level form. If neither
@@ -1566,20 +1568,24 @@ void stepDiscoverPR() {
   s_flow.nextStepMs = millis() + 300;
 }
 
+// The connector sign-in's lines for the person on the Connectors page (lane E2-COPYB, refs K02 and K05).
+constexpr const char* kSignInNotSecure = "This service's sign-in isn't secure enough for the device to use. (ref K02)";
+constexpr const char* kSignInUnreachable = "Couldn't reach this service's sign-in; a later try may work. (ref K05)";
+
 void stepDiscoverAS() {
   String wk = oa::wellKnownAuthServer(std::string(s_flow.issuer.c_str())).c_str();
   HttpResp r;
   { HttpReq q; q.method = "GET"; q.u = parseUrl(wk); q.timeoutMs = 8000; httpDo(q, r); }
-  if (r.status < 200 || r.status >= 300) { fail("Could not read the sign-in service details from the server."); return; }
+  if (r.status < 200 || r.status >= 300) { fail(kSignInUnreachable); return; }
   oa::AuthServerMeta m = oa::parseAuthServerMetadata(r.body);
-  if (!m.ok) { fail("The server did not advertise an OAuth authorization service."); return; }
-  if (!oa::supportsS256(m)) { fail("The server's sign-in does not support the secure PKCE method."); return; }
+  if (!m.ok) { fail("This service can't be connected by signing in. If it gives you a connection code, paste that instead. (ref K01)"); return; }
+  if (!oa::supportsS256(m)) { fail(kSignInNotSecure); return; }
   // The authorize + token endpoints come from server-controlled metadata and the
   // device POSTs to the token one: gate both to public https so a malicious server
   // cannot steer the device at an internal address (SSRF).
   if (!publicHttps(String(m.authorizationEndpoint.c_str())) ||
       !publicHttps(String(m.tokenEndpoint.c_str()))) {
-    fail("The server's sign-in endpoints are not hosted at a public https address.");
+    fail(kSignInNotSecure);
     return;
   }
   s_flow.authorizeEndpoint = m.authorizationEndpoint.c_str();
@@ -1589,7 +1595,7 @@ void stepDiscoverAS() {
       publicHttps(String(m.registrationEndpoint.c_str())) ? String(m.registrationEndpoint.c_str()) : String("");
   if (s_flow.scope.length() == 0) s_flow.scope = oa::scopeStringFor(m.scopesSupported).c_str();
   if (s_flow.registrationEndpoint.length() == 0) {
-    fail("This server needs a client to be registered by hand; automatic sign-in is not available.");
+    fail("This service can't be connected from this page yet. See the help page for how to add it. (ref K06)");
     return;
   }
   s_flow.phase = Phase::Register;
@@ -1615,9 +1621,9 @@ void stepRegister() {
   std::string body = oa::buildRegistrationRequest(p);
   HttpResp r;
   { HttpReq q; q.method = "POST"; q.u = parseUrl(s_flow.registrationEndpoint); q.contentType = "application/json"; q.body = body; q.timeoutMs = 10000; httpDo(q, r); }
-  if (r.status < 200 || r.status >= 300) { fail("The server refused to register this device for sign-in."); return; }
+  if (r.status < 200 || r.status >= 300) { fail(kSignInUnreachable); return; }
   oa::RegistrationResult rr = oa::parseRegistrationResponse(r.body);
-  if (!rr.ok) { fail("The server's sign-in registration did not return a client id."); return; }
+  if (!rr.ok) { fail(kSignInUnreachable); return; }
   s_flow.clientId = rr.clientId.c_str();
   s_flow.clientSecret = rr.clientSecret.c_str();
   buildAuthorize();
@@ -1664,11 +1670,11 @@ void stepExchange() {
   HttpResp r;
   { HttpReq q; q.method = "POST"; q.u = parseUrl(s_flow.tokenEndpoint); q.contentType = "application/x-www-form-urlencoded"; q.body = body; q.timeoutMs = 10000; httpDo(q, r); }
   oa::TokenResponse tok = oa::parseTokenResponse(r.body);
-  if (!tok.ok) { fail("Sign-in did not complete. Start again from the connector."); return; }
-  if (tok.refreshToken.empty()) { fail("The server returned no lasting sign-in; it must allow offline access."); return; }
+  if (!tok.ok) { fail("Sign-in didn't finish. To try again, open the service on the Connectors page."); return; }
+  if (tok.refreshToken.empty()) { fail("This service won't keep the device signed in, so it can't be connected this way. (ref K03)"); return; }
   const RefreshWrite w = writeRefreshToBlob(tok);
   if (w == RefreshWrite::StorageFull) { fail(nimbus::store::kStorageFullMessage); return; }
-  if (w != RefreshWrite::Ok) { fail("Signed in, but the connector set is full or unreadable. Free a slot and retry."); return; }
+  if (w != RefreshWrite::Ok) { fail("Signed in, but the device has no room for another service. To make room, remove one you no longer use. (ref K04)"); return; }
   s_flow.phase = Phase::Done;
   s_flow.error = "";
   s_flow.nextStepMs = millis() + 3600000;

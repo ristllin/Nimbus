@@ -39,27 +39,27 @@ In Orchestrator mode the device answers a few fixed commands over Telegram
 before the model sees the message, so the owner can manage a deployed board
 without waiting on (or paying for) a turn. Every command below except `/help`
 is owner-only - an allow-listed member can converse but cannot run them - and
-each reply names the device and firmware so two boards sharing one bot are never
-confused.
+each Telegram reply starts with the device's name, so two boards sharing one bot are
+never confused. A member's `/help` is a short greeting without the command list.
 
 | Command | What it does |
 |---|---|
-| `/help` (or `/start`) | Greet and list the owner commands. Available to anyone who can chat with the bot. |
-| `/update` | Install a pending firmware update. |
-| `/ota candidate\|stable` | Choose the update channel: `candidate` also gets test releases before everyone else, `stable` gets regular releases only. `/ota` on its own shows the channel. See [Switching the channel](ota.md#switching-the-channel). |
-| `/remind <when> <what>` | Set a one-time reminder. `<when>` is a span (`45s`, `30m`, `2h`, `1d`; a bare number is minutes) from 2 minutes to 7 days. At that time the assistant delivers the reminder in this chat. Cancel with `/loop deny <id>`. Example: `/remind 30m take the cake out`. |
+| `/help` (or `/start`) | Greet and list the owner commands, each as a real example. Available to anyone who can chat with the bot (a member gets the greeting only). |
+| `/update` | Check for a new version and install it. |
+| `/ota candidate\|stable` | Choose the update channel: `candidate` (or `/ota test`) also gets test releases before everyone else, `stable` gets regular releases only. `/ota` on its own shows the channel. See [Switching the channel](ota.md#switching-the-channel). |
+| `/remind <when> <what>` | Set a one-time reminder. `<when>` is a span (`45s`, `30m`, `2h`, `1d`; a bare number is minutes) from 2 minutes to 7 days. At that time the assistant delivers the reminder in this chat. The reply names the clock time and how to cancel: `/loop delete <id>`. Example: `/remind 30m take the cake out`. |
 | `/loops` | List the device's routines (and any reminders you've set). |
-| `/loop approve\|deny\|off\|on <id>` | Approve, remove, pause, or resume one routine. |
+| `/loop approve\|delete\|off\|on <id>` | Approve, delete, pause, or resume one routine (`deny` also deletes). `/routine` is the same command: `/routine off r3`. |
 | `/compact` | Summarize this conversation into memory now. Runs in the background and confirms once when done; a long backlog catches up in one request. The Memory page's Summarize Now does the same. |
 | `/clear` | Forget the current conversation and its active task and start fresh: the next reply sees none of this chat's earlier messages, summary, or working notes. Long-term memory, files, and the chat history are kept. A bare `/clear` explains what will happen and asks; `/clear yes` does it. The web page has the same action for the web chat (Memory, then "Clear conversation"). |
 | `/skill approve\|deny <id>` | Approve a saved skill so it can be used, or remove it. |
-| `/prefs` | List your standing rules: short always/never rules the assistant follows in every reply. `/prefs add <rule>` saves one, `/prefs rm <id>` removes one, `/prefs approve <id>` turns on a rule that waits for your approval, `/prefs restore <id>` brings back a rule that was moved to memory because it read as a dated fact, `/prefs clear yes` removes them all. The list shows how old each rule is. The same list is on the web page under Memory, beside the directive. |
+| `/prefs` | List your standing rules: short always/never rules the assistant follows in every reply. `/prefs add <rule>` saves one, `/prefs remove <id>` removes one (`rm` works too), `/prefs approve <id>` turns on a rule that waits for your approval, `/prefs restore <id>` brings back a rule that was moved to memory because it read as a dated fact, `/prefs clear yes` removes them all. The list shows how old each rule is. The same list is on the web page under Memory, beside the directive. |
 | `/fetch approve\|deny <id>` | Approve or deny a download the assistant queued (the same list as Downloads under Assistant, then Safety on the web page). |
 | `/mcp approve\|deny <name>` | Approve a tool server (MCP) the assistant discovered, so its tools can be used, or remove that approval. The same action is on the web page. |
 | `/play [track\|stop\|pause]` | Play music from the SD card's `/music` folder on the speaker. `/play` plays every track, `/play song.mp3` plays one, `/play stop` and `/play pause` control playback. |
 | `/usage` | This month's estimated spend per provider against its limit, the overall ceiling, today's spend, what is paused and why, and when the counts start again. `/budget` on its own does the same. |
-| `/budget <provider\|all> <USD>` | Change a provider's monthly limit (`all`: the overall ceiling); `/budget <provider> off` removes one. Every change asks first and applies only on `/budget confirm` from the same chat within 2 minutes; a raise above 250 USD, or to more than 10 times the limit, needs the word `force` after the amount. Works while every provider is paused. Not in group chats. See [Monthly spend ceiling](spend-ceiling.md#commands). |
-| `/model` | Which provider and model the assistant uses, the provider and model the last reply ran on, and what is paused. |
+| `/budget <provider\|all> <USD>` | Change a provider's monthly limit (`all`: the overall ceiling); `/budget <provider> off` removes one. Every change asks first and applies only on `/budget confirm` from the same chat within 2 minutes; a raise above 250 USD, or to more than 10 times the limit, needs the word `yes` after the amount (`force` is still accepted). Works while every provider is paused. Not in group chats. See [Monthly spend ceiling](spend-ceiling.md#commands). |
+| `/model` | Which AI service and model the assistant answers with, the one the last reply ran on, and what is paused. |
 
 A command always runs on its own, even inside a burst. When several messages arrive
 together, the device answers them as one turn, but a command is never folded into

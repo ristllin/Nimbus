@@ -123,9 +123,24 @@ enum class SkillOutcome : uint8_t {
 };
 const char* skillOutcomeSlug(SkillOutcome o);
 
+// Why a refusal happened, for the owner's words (lane E2-COPYB): the owner's /skill reply is chosen by this,
+// never by the words of `err` (the model's text, unchanged).
+enum class SkillRefusal : uint8_t {
+  Other = 0,       // the owner reads "Skill <id>: <err>"
+  NoSuch,          // no such skill on the device (or an id that cannot be one)
+  Stale,           // the proposed edit is out of date
+  NothingWaiting,  // no edit is waiting
+  DropFailed,      // the proposed edit could not be removed (ref N02)
+  InUse,           // approved, nothing waiting: deny does not remove it
+  Builtin,         // a built-in skill cannot be deleted
+  DecideFailed,    // an approve did not store (ref N07)
+  DeleteFailed,    // a delete did not store (ref N06)
+};
+
 struct SkillResult {
   bool ok = false;
   SkillOutcome outcome = SkillOutcome::Refused;
+  SkillRefusal refusal = SkillRefusal::Other;
   std::string err;
   int rev = 0;                        // the live revision after the op (proposed for an edit)
   std::vector<std::string> warnings;  // owner saves: lint findings (never a refusal)

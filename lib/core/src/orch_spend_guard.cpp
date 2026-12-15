@@ -52,16 +52,14 @@ bool customEndpointIsFree(const std::string& baseUrl, bool hasKey) {
 
 std::string frozenReplyText(const CeilingFacts& f) {
   const std::string d = resetDateText(f.monthKey);
-  return "Not answered: paid AI calls are paused because this month's estimated spend reached "
-         "the monthly spend ceiling of " + formatUsd(f.limitMicro) +
-         ". To raise it, open the device's web page, go to Assistant > Usage, and set the "
-         "monthly ceiling. " +
-         (d.empty() ? std::string("Otherwise paid calls resume once the device's clock is set and the month changes.")
-                    : "Otherwise paid calls resume on " + d + ".");
+  // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026).
+  return "Not answered: this month's " + formatUsd(f.limitMicro) +
+         " spending limit is reached. Raise it on the device's web page under Assistant > Usage, or replies start "
+         "again " + (d.empty() ? std::string("once the device is online and the month changes.") : "on " + d + ".");
 }
 
 std::string frozenReplyTextOther() {
-  return "I can't answer right now: paid AI calls are paused on this device.";
+  return "The assistant can't answer right now. Please try again later.";
 }
 
 bool FrozenReplyThrottle::allow(const std::string& chat, bool owner, uint32_t episode, uint32_t nowMs) {
@@ -239,22 +237,18 @@ std::string helpersStoppedText(const std::vector<std::string>& labels, bool ceil
   if (labels.empty()) return std::string();
   std::string list;
   for (size_t i = 0; i < labels.size(); ++i)
-    list += (i == 0 ? "" : (i + 1 == labels.size() ? " and " : ", ")) + labels[i];
-  std::string why = "this month's spend ceiling is reached";
+    list += std::string(i == 0 ? "" : (i + 1 == labels.size() ? " and " : ", ")) + "\"" + labels[i] + "\"";
+  std::string why = "this month's limit";
   if (!ceiling) {
     std::string names;
     for (size_t i = 0; i < providers.size(); ++i)
       names += (i == 0 ? "" : (i + 1 == providers.size() ? " and " : ", ")) + providers[i];
-    why = (providers.size() == 1 ? names + "'s monthly limit is" : "the monthly limits of " + names + " are") +
-          " reached";
+    why = (providers.size() == 1 ? "the limit for " : "the limits for ") + names;
   }
   const bool one = labels.size() == 1;
-  return "Paid AI calls are paused (" + why + "), so the device is stopping " +
-         (one ? std::string("a running helper: ") : std::to_string(labels.size()) + " running helpers: ") +
-         list + ". What " + (one ? "it uses" : "they use") + " until " + (one ? "it stops" : "they stop") +
-         " is counted, and " + (one ? "its result is" : "their results are") +
-         " not delivered. Raising the limit does not restart " + (one ? "it" : "them") +
-         "; ask again if you still need the work.";
+  return "Your spending limit is reached (" + why + "), so the assistant stopped " + list + " and " +
+         (one ? "its result won't" : "their results won't") +
+         " arrive. Ask again after raising the limit if you still need it.";
 }
 
 bool sentWithoutAnswer(int status, const std::string& transportError) {
@@ -380,15 +374,15 @@ uint8_t ChatBreaker::windowTurns(uint32_t nowMs) const {
 
 std::string breakerPausedText(BreakerTrip why, uint64_t capMicro) {
   const std::string what = why == BreakerTrip::SpendRate
-                               ? "they spent more than " + formatUsd(capMicro) + " in the last hour"
-                               : "more than " + std::to_string((unsigned)kTurnRateMaxTurns) +
-                                     " started in 10 minutes";
-  return "Automatic turns in this chat are paused: " + what +
-         ". Your own messages still get answers. Send /resume to let them run again.";
+                               ? "they cost more than " + formatUsd(capMicro) + " in the last hour"
+                               : "they started more than " + std::to_string((unsigned)kTurnRateMaxTurns) +
+                                     " times in 10 minutes";
+  return "The assistant paused its routines and automatic tasks in this chat because " + what +
+         ". Your own messages still get answers. Reply /resume to start them again.";
 }
 
 std::string breakerResumedText(bool wasPaused) {
-  return wasPaused ? "Automatic turns in this chat run again." : "Nothing was paused in this chat.";
+  return wasPaused ? "Done. Routines and automatic tasks in this chat run again." : "Nothing was paused in this chat.";
 }
 
 }  // namespace orch

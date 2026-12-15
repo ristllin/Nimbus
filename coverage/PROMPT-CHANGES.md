@@ -130,11 +130,8 @@ deleted. Engine 2 has no baseline.
 | lib/core/src/orch_models_tool.cpp | 4fb4fe19 | pick one |  is a cumulo router id; pick one of  |
 | lib/core/src/orch_models_tool.cpp | 8992e611 | Call models.list | . Call models.list for the model ids each one offers before  |
 | lib/core/src/orch_openq_tools.cpp | 11a21b81 | ask the | . It is shown to you every turn as [OPEN QUESTIONS]; ask the |
-| lib/core/src/orch_prefs_tools.cpp | 22f106f0 | Never use | No standing rules yet. Add one with /prefs add <rule>, for e |
 | lib/core/src/orch_prefs_tools.cpp | 3984f9cf | Tell the |  or the web page). Tell the owner it waits for approval. |
-| lib/core/src/orch_prefs_tools.cpp | 3da5e2e5 | Make it |  Make it a rule again with /prefs restore  |
 | lib/core/src/orch_prefs_tools.cpp | 83d4c6a9 | Do NOT |  Tell the owner plainly and ask which rule to remove. Do NOT |
-| lib/core/src/orch_prefs_tools.cpp | a1b9a98b | Never use | Standing rules: /prefs lists them. /prefs add <rule> saves o |
 | lib/core/src/orch_result_store.cpp | 09c7179b | try memory.episodic | ' is not in the recent-results ring - try memory.episodic wi |
 | lib/core/src/orch_tool_registry.cpp | 30673602 | put your | put your answer to the owner there |
 | lib/core/src/orch_tool_registry.cpp | 8f5f60fb | Use the | Use the  |
@@ -155,8 +152,6 @@ deleted. Engine 2 has no baseline.
 | nimbusd/src/posix_files.h | 020f8309 | ask the | Files on this instance belong to its owner; ask the owner to |
 | nimbusd/src/posix_files.h | 34648981 | pass offset |  files; pass offset to page)  |
 | nimbusd/src/rig.h | 80bbe265 | try fewer | no sections match - try fewer keywords |
-| src/agent/connectors.cpp | 38d1d613 | Start again | Sign-in did not complete. Start again from the connector. |
-| src/agent/connectors.cpp | 5ea71fb2 | Use a | Browser sign-in works only with a hosted https server. Use a |
 | src/agent/connectors.cpp | 64cd5e9a | Pick a | Pick a connector to connect. |
 | src/agent/connectors.cpp | 68b983c9 | Fix it |  has an invalid URL. Fix it on the device web page. |
 | src/agent/connectors.cpp | dce6bc02 | Try again |  is cooling down after repeated failures. Try again in about |
@@ -172,7 +167,6 @@ deleted. Engine 2 has no baseline.
 | src/agent/files_subsystem.cpp | bd573da5 | set an | no image provider - set an OpenAI key |
 | src/agent/files_subsystem.cpp | d3102b0e | check files.list | ). It runs in the background - check files.list shortly; onl |
 | src/agent/files_subsystem.cpp | ee454775 | Send it |  Send it to the owner with files.send. |
-| src/agent/loops_subsystem.cpp | a1433dd5 | Ask me | No scheduled loops. Ask me to set one up, e.g. "every mornin |
 | src/agent/memory_subsystem.cpp | 1959bd04 | call docs.list | ' (call docs.list with no arguments for the file index) |
 | src/agent/memory_subsystem.cpp | 320f8d4b | reply with | voice replies are switched OFF - reply with text; if the own |
 | src/agent/memory_subsystem.cpp | 32ade2ea | do not |  min you get one automatic turn with your note. It fires onc |
@@ -340,6 +334,39 @@ results stay at 10,876 of 10,880 B. What the head reads in each state of the ear
 - no record, a continued call whose scan is not done: only "older unread; before=<the same cursor>" (this entry).
 A fact, no order. Red: test_tx_search test_e2z75_a_memo_lost_in_the_middle_of_the_chain_returns_every_match_once ("a
 row came back twice" with the code before this lane).
+
+PC-0642 (lane E2-COPYB, the owner's copy pass of 15 Dec 2026; owner-facing skill lines a model also reads, outside the
+class catalog: lib/harness/src/skill_commands.cpp is not scanned): skillProposalNotice and skillSelfApproveNotice are
+the owner's notices and also the ok text of engine 2's skill_save (plain/chat_skill_tools.h) and engine 1's skill.save
+(src/agent/memory_subsystem.cpp); skillResultText's success lines are also those tools' ok text. They now drop the
+revision numbers and say what the skill does for the owner: "The assistant saved a new skill (a how-to it learned),
+"<id>". It stays off until you approve it. Reply /skill show <id> to read it, /skill approve <id> to turn it on, or
+/skill deny <id> to drop it." (an edit: "The assistant wants to change the skill "<id>". It keeps using the current
+version until you decide. ..."; a replaced pending one: "The assistant updated its new skill ..."; self-approved: "The
+assistant added|changed the skill "<id>" and is using it (you let it change skills without asking). ..."), and "Done.
+Skill <id> is saved." in place of "Skill <id> is saved (revision N).". The same facts as before, the same owner
+commands named (Send became Reply), no order to the model added. A refusal's owner line is chosen by
+SkillResult::refusal (new enum, lib/harness/include/nimbus/harness/skill_store.h), never by the words of err, which the
+model reads unchanged. Host tests: test_harness_skills, test_plain_chat_binding.
+
+PC-0643 (lane E2-COPYB; the docs packs a model reads with docs.read, outside the class catalog): docs/tools-and-commands.md
+(engine-1 pack) and docs/spend-ceiling.md and docs/plain/engine2.md (engine-2 pack, spend-ceiling in both) follow the
+commands: "/budget ... yes" (force still accepted), "/prefs remove" (rm still accepted), "/ota test" for candidate,
+"/routine" for "/loop", "/loop delete" to cancel a reminder, /update "checks for a new version and installs it", /model
+"which AI service and model the assistant answers with", a Telegram reply prefixed with the device's name only. Packs
+regenerated (tools/gen_docs_pack.py). Descriptions only, no instruction.
+
+PC-0644 (lane E2-COPYB; owner-facing device copy, outside the catalog, never sent to a model): the copy pass of the
+commands and limits surface (analysis-2026-12-12/copy-inventory-2026-12-15-result.json, rows of the lane's files; the
+full old and new text of every line is lanes/E2-COPYB/APPLIED.tsv): /help (owner and member forms, every line a real
+example, /routine and /ota test named), the Telegram prefix "<name>: " (no version; none on the web chat, serial or
+voice), /loop, /loops, /remind (the clock time; a refusal chosen before the schedule tool runs, never from its words),
+/fetch, /play, /mcp, /skill, /prefs (the notes and held notes: an answer's outcome is a flag, the Rules page no longer
+reads "Not changed" from a reply), /usage, /budget and /model (src/agent/commands_plain.cpp, chat_commands.h,
+lib/core/src/orch_budget_text.cpp, orch_budget_command.cpp, orch_budget_governor.cpp, orch_spend_guard.cpp,
+src/agent/connectors_approval.cpp, src/agent/budget_command.cpp). replanRefusedText no longer matches the not-ready
+words (BudgetPlan::notReady). The history profile's status, menu, reply and pace advice name no token counts or byte
+sizes (owner ruling 82's token sizes give way to the copy pass's voice rules; flagged to the coordinator).
 
 ## Re-baselines
 
@@ -2355,3 +2382,23 @@ PC-0175, PC-0176: not used.
 - sha8: ee0bbc3a -> ef1edcad
 - lane: E2-PAR1
 - why: parity audit surfaces-progress-line: the long-turn line read "Still working (45 s, step 3): ran read_file.", a machine name the owner never reads; the released engine says it in plain words (v5.2.1 lib/harness/src/turn_progress.cpp, engine-1-only code). The line is now "Still working (45 s, step 3)." and kProgressRanTool ("ran a tool.") and kProgressRan ("ran ") are removed. The line goes to the owner's chat and is never a transcript item; nothing was added. Red test: test_plain_chat_binding test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn ("Still working (70 s, step 1): ran calc." at ad1af00cc). The same lane sends one line a turn and none, nor typing, on a turn no person started.
+
+### PC-0640: the owner's copy pass of 15 Dec 2026, spending notices (engine 1 catalog, device notes)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 54451 -> 53835
+- sha8: fcdfe81e -> 603ea305
+- lane: RB-R4 (lane E2-COPYB, the owner's copy pass of 15 Dec 2026; the copy lanes file their entries under RB-R4 as PC-0280 did)
+- prd: section 11 (the no-prompt-patch rule: these are owner-facing lines the catalog scans), AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_spend_ceiling.cpp, every line for the owner: the freeze notice ("The assistant is paused: this month's spending ($X) reached your $Y limit. It starts again on <date>." and the /budget lift sentence, or the web page), the 80% warning ("Heads-up: about $X spent on AI this month, N% of your $Y monthly limit. ..."), the first-start notice (the limit, this month's spending and where to change it; the model ids, prices and pace removed), the screen lines ("Assistant paused" / "This month's $Y limit is reached. Raise it on the web page.") and the setup line. The notices stay in the web chat's history, where an engine-1 head reads them as before; they state facts and the owner's own commands. The class shrinks by 616 B; nothing was added for the model. Host tests: test_spend_ceiling (golden spend_ceiling_copy.txt re-blessed), test_budget_command, test_voice_render (goldens re-blessed after looking at the renders, lanes/E2-COPYB/evidence/goldens).
+
+### PC-0641: the owner's copy pass of 15 Dec 2026, routines, rules and connector sign-in lines (engine 1 catalog, tool results)
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 34918 -> 35557
+- sha8: 702310bb -> fe3c6036
+- lane: RB-R4 (lane E2-COPYB, the owner's copy pass of 15 Dec 2026; the copy lanes file their entries under RB-R4 as PC-0280 did)
+- prd: section 11 (the no-prompt-patch rule: owner lines in files the catalog scans whole), AGENTS.md section 6 (copy)
+- why: the class grows 639 B, all owner-facing text in files the catalog scans whole; the ceiling (41,962 B) is kept. Owner-only lines (never in a tool result): src/agent/loops_subsystem.cpp (the routine alerts: paused after failures (ref L01), the daily limit, a removed chat, repeats, the day's limit for routines, a dropped follow-up (ref L02), the approval ask; /loops: "Your routines:", "<name> (<id>): every Mon, Thu at 08:00", the way back per pause; "Due now. It runs in a moment."), lib/core/src/orch_prefs_tools.cpp (/prefs: usage, list, add, approve, restore, remove, clear, the rule notices; "Your rules can't be read right now. Send /prefs again in a minute. (ref N04)" for the owner while the model keeps kUnavailable), src/agent/connectors.cpp (the sign-in failures on the Connectors page, refs K01 to K06). Read by a model too: lib/core/src/orch_loops.cpp fireReasonText and pauseReasonText (the "why" field of loopsJson, engine 1's loop.list result): "Waiting for your OK.", "The chat it was sending to was removed.", "Paused after failing several times.", "Done for today: it used its daily limit. It runs again tomorrow.", "Routines used today's limit. They start again tomorrow.", "Waiting until the device is online and knows the time.", "Paused: it used the daily limit for routines." and the like: the same facts in plain words, no order. Imperative baseline: six rows deleted (their templates no longer give an order); no row added (check_tool_result_imperatives GREEN). The answered-failure alert is no longer sent on the device (logged only, row background:routine.answered_failure_*); orch_loops.cpp keeps answeredFailureAlert for nimbusd's hosted_loops.h.

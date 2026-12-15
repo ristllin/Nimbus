@@ -56,7 +56,7 @@ int main() {
     for (unsigned d = 1; d <= 10; d++) b.night(epochOf(2026, 11, d), 0, 240, stateJson(d * 150, 202611));
     std::string text;
     t.ok(fsutil::readFile(path, text) && text == "{not json", "a corrupt file is not overwritten by the advice");
-    t.ok(b.status().find("could not be read") != std::string::npos, "and the status says so");
+    t.ok(b.status().find("couldn't be read") != std::string::npos, "and the status says so");
   }
   fsutil::writeFileAtomic(path, "{\"v\":1,\"profile\":\"small\",\"night\":-4}");
   {

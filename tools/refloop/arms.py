@@ -47,8 +47,10 @@ COLD_TURN_GAP_S = 270
 ASYNC_MAX_S = 300  # how long a spawned sub-agent's result is waited for
 RESULT_KEEP = 4000  # characters of a tool result kept in a step record (the capture has it whole)
 # Chat rows the daemon itself posts beside the turn's reply (fixed product copy, not the model's words):
-# the approval notice for a routine the assistant created, and the standing-rule notice.
-NOTICE_RE = re.compile(r"^(The assistant wants to schedule |Standing rule saved \()")
+# the approval notice for a routine the assistant created, and the standing-rule notice (both wordings: E2-COPYB).
+NOTICE_RE = re.compile(
+    r"^(The assistant wants to schedule |The assistant wants to set up a routine|Standing rule saved \(|Rule saved: )"
+)
 # The product's fixed pause row (nimbusd/src/engine2_host.h kPausedLine): a turn the monthly ceiling cut off ends on
 # it. A daemon row, not an answer, kept apart like the notices above (E2-Z49: a last turn the ceiling cut off is a
 # stopped run, never graded). The engine's own refusal counter is not in /api/state, so the row is the signal.

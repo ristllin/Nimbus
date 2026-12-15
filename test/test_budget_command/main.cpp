@@ -135,18 +135,18 @@ static void test_the_parse_reads_every_form() {
 static void test_the_parse_refuses_with_plain_words() {
   struct Case { const char* args; const char* words; };
   const Case cases[] = {
-      {"claude 70", "no provider called \"claude\""},
+      {"claude 70", "no AI service called \"claude\""},
       {"anthropic", "Add the new monthly limit"},
       {"anthropic 1,000", "without commas"},
-      {"anthropic 70.123", "is not an amount"},
-      {"anthropic -5", "is not an amount"},
-      {"anthropic 70.", "is not an amount"},
-      {"anthropic seventy", "is not an amount"},
-      {"anthropic 70 please", "Only the word force"},
-      {"anthropic 70 force now", "Only the word force"},
+      {"anthropic 70.123", "isn't an amount"},
+      {"anthropic -5", "isn't an amount"},
+      {"anthropic 70.", "isn't an amount"},
+      {"anthropic seventy", "isn't an amount"},
+      {"anthropic 70 please", "Only the word yes"},
+      {"anthropic 70 force now", "Only the word yes"},
       {"anthropic off now", "To remove a limit, send /budget anthropic off"},
-      {"all off", "only on the device's web page"},
-      {"confirm now", "no provider called"},
+      {"all off", "only be turned off on the device's web page"},
+      {"confirm now", "no AI service called"},
   };
   for (const Case& c : cases) {
     const BudgetRequest r = parseBudgetArgs(c.args);
@@ -210,22 +210,22 @@ static void test_the_bounds_hold_even_with_force() {
   LimitsView v = defaultView(0);
   BudgetPlan p = planBudgetChange(set("anthropic", 99 * kCent, true), v);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Refused);
-  TEST_ASSERT_TRUE(p.why.find("smallest monthly limit is $1.00") != std::string::npos);
+  TEST_ASSERT_TRUE(p.why.find("lowest monthly limit you can set is $1.00") != std::string::npos);
   p = planBudgetChange(set("all", 100001 * kUsd, true), v);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Refused);
-  TEST_ASSERT_TRUE(p.why.find("largest overall ceiling is $100000.00") != std::string::npos);
+  TEST_ASSERT_TRUE(p.why.find("highest monthly limit you can set is $100000.00") != std::string::npos);
   p = planBudgetChange(set("all", 100000 * kUsd, true), v);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok);
   // The force refusal names the exact command that would pass.
   v.rows = {{"anthropic", 50 * kUsd, 0, false, ""}};
   p = planBudgetChange(set("anthropic", 501 * kUsd), v);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::NeedsForce);
-  TEST_ASSERT_TRUE(p.why.find("send /budget anthropic 501 force.") != std::string::npos);
+  TEST_ASSERT_TRUE(p.why.find("send /budget anthropic 501 yes.") != std::string::npos);
   // A device that is not loaded refuses every change.
   LimitsView cold;
   p = planBudgetChange(set("anthropic", 70 * kUsd), cold);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Refused);
-  TEST_ASSERT_TRUE(p.why.find("not ready yet") != std::string::npos);
+  TEST_ASSERT_TRUE(p.why.find("can't be changed yet") != std::string::npos);
 }
 
 // ---- the plan's stated effects -------------------------------------------------------
@@ -240,12 +240,12 @@ static void test_raising_a_paused_provider_resumes_it() {
   const std::string text = proposalText(p, v);
   TEST_ASSERT_TRUE(text.find("Change the Anthropic monthly limit from $250.00 to $400.00?") == 0);
   TEST_ASSERT_TRUE(text.find("Anthropic spend so far: $296.82.") != std::string::npos);
-  TEST_ASSERT_TRUE(text.find("Paid calls to Anthropic resume once it is applied.") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("The assistant can use Anthropic again once it is applied.") != std::string::npos);
   TEST_ASSERT_TRUE(text.find("Send /budget confirm within 2 minutes") != std::string::npos);
   // Still under this month's spend: it says the pause stays.
   p = planBudgetChange(set("anthropic", 290 * kUsd, true), v);
   TEST_ASSERT_TRUE(p.targetFrozenAfter);
-  TEST_ASSERT_TRUE(proposalText(p, v).find("stays paused: this month's spend is already over the new limit") !=
+  TEST_ASSERT_TRUE(proposalText(p, v).find("stays paused: this month's spending is already over the new limit") !=
                    std::string::npos);
   // Out of credit as well: the limit is lifted but the other pause is named.
   LimitsView credit = v;
@@ -261,8 +261,8 @@ static void test_lowering_a_limit_under_the_spend_pauses_it() {
   TEST_ASSERT_FALSE(p.targetFrozenBefore);
   TEST_ASSERT_TRUE(p.targetFrozenAfter);
   TEST_ASSERT_TRUE(proposalText(p, v).find("Set a monthly limit of $2.00 for Mistral?") == 0);
-  TEST_ASSERT_TRUE(proposalText(p, v).find("Paid calls to Mistral pause once it is applied.") != std::string::npos);
-  TEST_ASSERT_TRUE(appliedText(p, v).find("Paid calls to Mistral pause now.") != std::string::npos);
+  TEST_ASSERT_TRUE(proposalText(p, v).find("The assistant stops using Mistral once it is applied.") != std::string::npos);
+  TEST_ASSERT_TRUE(appliedText(p, v).find("The assistant stops using Mistral now.") != std::string::npos);
 }
 
 // Removing the last provider limit turns the default ceiling back on: with this month's
@@ -279,9 +279,9 @@ static void test_removing_the_last_limit_says_the_ceiling_returns() {
   TEST_ASSERT_TRUE(p.overallFrozenAfter);
   const std::string text = proposalText(p, v);
   TEST_ASSERT_TRUE(text.find("Remove the Anthropic monthly limit of $250.00?") == 0);
-  TEST_ASSERT_TRUE(text.find("Anthropic stays paused: the overall ceiling is reached.") != std::string::npos);
-  TEST_ASSERT_TRUE(text.find("the overall ceiling of $20.00 applies again, and this month's spend is over it, so "
-                             "paid calls to every provider pause once it is applied.") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("Anthropic stays paused: this month's limit for everything is reached.") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("your overall $20.00 limit applies again, and this month's spending is over it, so "
+                             "the assistant pauses once it is applied.") != std::string::npos);
   // Off with no limit: nothing to change.
   BudgetRequest off;
   off.verb = BudgetVerb::Off;
@@ -296,25 +296,25 @@ static void test_the_overall_ceiling_plans() {
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok);
   TEST_ASSERT_TRUE(p.overallFrozenBefore);
   TEST_ASSERT_FALSE(p.overallFrozenAfter);
-  TEST_ASSERT_TRUE(proposalText(p, v).find("Change the overall monthly ceiling from $20.00 to $31.00?") == 0);
-  TEST_ASSERT_TRUE(appliedText(p, v).find("Done. The overall monthly ceiling is now $31.00 (it was $20.00).\n"
-                                          "Paid calls resume now.") == 0);
+  TEST_ASSERT_TRUE(proposalText(p, v).find("Change the monthly limit for everything from $20.00 to $31.00?") == 0);
+  TEST_ASSERT_TRUE(appliedText(p, v).find("Done. The monthly limit for everything is now $31.00 (it was $20.00).\n"
+                                          "The assistant can answer again now.") == 0);
   // Turned on while provider limits keep it off: over the spend, every provider pauses.
   const LimitsView lumi = lumiView();
   p = planBudgetChange(set("all", 30 * kUsd), lumi);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok);   // turning a ceiling on never needs force
   TEST_ASSERT_TRUE(p.overallFrozenAfter);
   const std::string text = proposalText(p, lumi);
-  TEST_ASSERT_TRUE(text.find("Turn on an overall monthly ceiling of $30.00?") == 0);
-  TEST_ASSERT_TRUE(text.find("so paid calls to every provider pause once it is applied") != std::string::npos);
-  TEST_ASSERT_TRUE(text.find("Your provider limits keep applying as well.") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("Turn on a monthly limit of $30.00 for everything?") == 0);
+  TEST_ASSERT_TRUE(text.find("so the assistant pauses once it is applied") != std::string::npos);
+  TEST_ASSERT_TRUE(text.find("Your limits for single AI services keep applying as well.") != std::string::npos);
   // A provider raise while the overall ceiling holds says every provider stays paused.
   LimitsView both = defaultView(2013 * kCent);
   both.ownerSet = true;   // with provider limits set, only an owner-set ceiling stays on
   both.rows = {{"mistral", 5 * kUsd, 1 * kUsd, false, "1 November"}};
   p = planBudgetChange(set("mistral", 8 * kUsd), both);
-  TEST_ASSERT_TRUE(proposalText(p, both).find("Every provider stays paused: the overall ceiling is reached. Send "
-                                              "/budget all 31 and then /budget confirm to raise it.") !=
+  TEST_ASSERT_TRUE(proposalText(p, both).find("Everything stays paused: this month's limit for everything is reached. "
+                                              "To raise it, send /budget all 31 and then /budget confirm.") !=
                    std::string::npos);
   // Same value: unchanged.
   LimitsView owner = defaultView(0);
@@ -341,7 +341,7 @@ static void test_every_pause_notice_ends_with_a_command_that_lifts_it() {
       f.periodKey = 2026 * 12 + 9;
       const std::string notice = providerFreezeText(f);
       std::smatch m;
-      TEST_ASSERT_TRUE_MESSAGE(std::regex_search(notice, m, std::regex(R"re(Reply (/budget [^ ]+ [0-9.]+( force)?) and then /budget confirm to raise its monthly limit to \$[0-9.]+\.$)re")),
+      TEST_ASSERT_TRUE_MESSAGE(std::regex_search(notice, m, std::regex(R"re(Reply (/budget [^ ]+ [0-9.]+( yes)?) and then /budget confirm to raise its monthly limit to \$[0-9.]+\.$)re")),
                                notice.c_str());
       const Command c = parseCommand(m[1].str());
       const BudgetRequest r = parseBudgetArgs(c.args);
@@ -361,7 +361,7 @@ static void test_every_pause_notice_ends_with_a_command_that_lifts_it() {
       cf.spentMicro = spent;
       cf.monthKey = 202610;
       const std::string all = freezeNoticeText(cf);
-      TEST_ASSERT_TRUE_MESSAGE(std::regex_search(all, m, std::regex(R"re(Reply (/budget all [0-9.]+( force)?) and then /budget confirm to raise the ceiling to \$[0-9.]+\.$)re")),
+      TEST_ASSERT_TRUE_MESSAGE(std::regex_search(all, m, std::regex(R"re(Reply (/budget all [0-9.]+( yes)?) and then /budget confirm to raise the limit to \$[0-9.]+\. Or raise it on the device's web page under Assistant > Usage\.$)re")),
                                all.c_str());
       LimitsView g = defaultView(0);
       g.ownerSet = true;
@@ -391,7 +391,7 @@ static void test_every_pause_notice_ends_with_a_command_that_lifts_it() {
   mig.limitMicro = 20 * kUsd;
   mig.spentMicro = 6320 * kCent;
   mig.monthKey = 202610;
-  TEST_ASSERT_TRUE(noticeText(SpendCeiling::Notice::Migration, mig).find("Reply /budget all 95 and then /budget confirm to raise the ceiling") !=
+  TEST_ASSERT_TRUE(noticeText(SpendCeiling::Notice::Migration, mig).find("Reply /budget all 95 and then /budget confirm to raise the limit") !=
                    std::string::npos);
   mig.spentMicro = 660 * kCent;
   TEST_ASSERT_TRUE(noticeText(SpendCeiling::Notice::Migration, mig).find("/budget") == std::string::npos);
@@ -407,19 +407,19 @@ static void test_a_first_limit_that_turns_the_ceiling_off_needs_force() {
   const LimitsView paused = defaultView(25 * kUsd);
   BudgetPlan p = planBudgetChange(set("tavily", 1 * kUsd), paused);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::NeedsForce);
-  TEST_ASSERT_TRUE(p.why.find("A first provider limit turns the overall ceiling off") == 0);
-  TEST_ASSERT_TRUE(p.why.find("If you mean it, send /budget tavily 1 force.") != std::string::npos);
+  TEST_ASSERT_TRUE(p.why.find("Heads-up: setting a limit just for Tavily turns off your overall $20.00 limit") == 0);
+  TEST_ASSERT_TRUE(p.why.find("To do it anyway, send /budget tavily 1 yes.") != std::string::npos);
   p = planBudgetChange(set("tavily", 1 * kUsd, true), paused);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok);
-  TEST_ASSERT_TRUE(proposalText(p, paused).find("The overall ceiling of $20.00 turns off while you have provider "
-                                                "limits, so providers without a limit of their own have no monthly "
-                                                "stop and its pause ends once it is applied.") != std::string::npos);
+  TEST_ASSERT_TRUE(proposalText(p, paused).find("Your overall $20.00 limit stops applying while you have limits for "
+                                                "single AI services, so AI services without their own limit have none, "
+                                                "and its pause ends once it is applied.") != std::string::npos);
   // An owner-set ceiling stays on: no force, nothing about the ceiling.
   LimitsView owner = defaultView(5 * kUsd);
   owner.ownerSet = true;
   p = planBudgetChange(set("tavily", 1 * kUsd), owner);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok);
-  TEST_ASSERT_TRUE(proposalText(p, owner).find("overall ceiling") == std::string::npos);
+  TEST_ASSERT_TRUE(proposalText(p, owner).find("overall") == std::string::npos);
 }
 
 // The overall ceiling's bounds are the same rule: a raise of an owner-set ceiling beyond
@@ -444,7 +444,7 @@ static void test_the_overall_ceiling_needs_force_for_a_big_raise() {
       TEST_ASSERT_TRUE(planBudgetChange(set("all", to, true), v).verdict == BudgetVerdict::Ok);
     }
   // The default ceiling raised to 5,000 USD in one step: the second word.
-  TEST_ASSERT_TRUE(planBudgetChange(set("all", 5000 * kUsd), defaultView(0)).why.find("send /budget all 5000 force.") !=
+  TEST_ASSERT_TRUE(planBudgetChange(set("all", 5000 * kUsd), defaultView(0)).why.find("send /budget all 5000 yes.") !=
                    std::string::npos);
 }
 
@@ -457,10 +457,10 @@ static void test_token_and_call_budgets_are_named() {
   TEST_ASSERT_TRUE(usageBudgetReached(0, 0, 50, 50));        // calls at the limit
   LimitsView v = lumiView();
   v.pauses.push_back({"anthropic", 0, 0, true});
-  TEST_ASSERT_TRUE(usageText(v).find("Anthropic (monthly limit reached and token or call limit reached)") !=
+  TEST_ASSERT_TRUE(usageText(v).find("Anthropic (the monthly limit you set is reached, change it under Assistant > Usage and the usage limit you set is reached, change it under Assistant > Usage)") !=
                    std::string::npos);
   const BudgetPlan p = planBudgetChange(set("anthropic", 400 * kUsd, true), v);
-  TEST_ASSERT_TRUE(proposalText(p, v).find("Anthropic stays paused for another reason: token or call limit reached.") !=
+  TEST_ASSERT_TRUE(proposalText(p, v).find("Anthropic stays paused for another reason: the usage limit you set is reached, change it under Assistant > Usage.") !=
                    std::string::npos);
 }
 
@@ -469,20 +469,19 @@ static void test_off_with_nothing_else_limiting_needs_force() {
   const LimitsView v = lumiView();   // ceiling off, Anthropic keeps its limit
   BudgetPlan p = planBudgetChange(parseBudgetArgs("openai off"), v);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::NeedsForce);
-  TEST_ASSERT_EQUAL_STRING("OpenAI would have no monthly stop at all: the overall ceiling is off. If you mean it, "
-                           "send /budget openai off force.",
+  TEST_ASSERT_EQUAL_STRING("Then OpenAI would have no monthly limit at all. If you mean it, send /budget openai off yes.",
                            p.why.c_str());
   p = planBudgetChange(parseBudgetArgs("openai off force"), v);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok);
   TEST_ASSERT_TRUE(proposalText(p, v).find("OpenAI will have no monthly limit, and nothing else limits it: the "
-                                           "overall ceiling is off.") != std::string::npos);
+                                           "overall limit is off.") != std::string::npos);
   // The overall ceiling is never turned off by command, whatever reaches the plan.
   BudgetRequest allOff;
   allOff.verb = BudgetVerb::Off;
   allOff.target = "all";
   allOff.force = true;
   TEST_ASSERT_TRUE(planBudgetChange(allOff, v).verdict == BudgetVerdict::Refused);
-  TEST_ASSERT_EQUAL_STRING("The smallest overall ceiling is $1.00.",
+  TEST_ASSERT_EQUAL_STRING("The lowest monthly limit you can set is $1.00.",
                            planBudgetChange(set("all", 50 * kCent, true), v).why.c_str());
 }
 
@@ -649,8 +648,8 @@ static void test_the_plan_matches_the_real_counters() {
 // and within the window (the device's own clock restarts at boot).
 static void test_a_replayed_pair_never_applies() {
   constexpr int64_t kNow = 1793124000;   // a set clock (Oct 2026)
-  TEST_ASSERT_TRUE(budgetTimingRefusal(0, kNow).find("its clock is not set") != std::string::npos);
-  TEST_ASSERT_TRUE(budgetTimingRefusal(1500000000, 0).find("its clock is not set") != std::string::npos);
+  TEST_ASSERT_TRUE(budgetTimingRefusal(0, kNow).find("still starting up") != std::string::npos);
+  TEST_ASSERT_TRUE(budgetTimingRefusal(1500000000, 0).find("still starting up") != std::string::npos);
   TEST_ASSERT_TRUE(budgetTimingRefusal(kNow, 0).empty());          // the web chat, serial
   TEST_ASSERT_TRUE(budgetTimingRefusal(kNow, kNow - 120).empty());
   TEST_ASSERT_TRUE(budgetTimingRefusal(kNow, kNow - 121).find("That message was sent more than 2 minutes before it arrived") == 0);
@@ -663,7 +662,7 @@ static void test_a_replayed_pair_never_applies() {
   w.offer("111", rp, 1000, kNow);
   TEST_ASSERT_FALSE(w.take("111", 1005, kNow - 30, got, why));
   TEST_ASSERT_TRUE(why == BudgetConfirm::Ended::OutOfOrder);
-  TEST_ASSERT_TRUE(confirmMissText(why, got.req).find("That confirmation was sent before the change it would confirm") == 0);
+  TEST_ASSERT_TRUE(confirmMissText(why, got.req).find("That confirmation arrived out of order, so nothing changed.") == 0);
   // Sent more than the window after the proposal: expired, whatever the device's clock says.
   w.offer("111", rp, 1000, kNow);
   TEST_ASSERT_FALSE(w.take("111", 1005, kNow + 121, got, why));
@@ -696,20 +695,19 @@ static void test_off_under_a_ceiling_is_held_to_the_force_rule() {
   v.rows = {{"anthropic", 10 * kUsd, 2 * kUsd, false, "1 November"}};
   BudgetPlan p = planBudgetChange(parseBudgetArgs("anthropic off"), v);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::NeedsForce);
-  TEST_ASSERT_EQUAL_STRING("Removing it lets Anthropic spend up to the overall ceiling of $5000.00, above the $250.00 "
-                           "a month that /budget sets without a second word. If you mean it, send /budget anthropic "
-                           "off force.",
+  TEST_ASSERT_EQUAL_STRING("Then Anthropic could spend up to $5000.00 a month. If you mean it, send /budget anthropic "
+                           "off yes.",
                            p.why.c_str());
   p = planBudgetChange(parseBudgetArgs("anthropic off force"), v);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok);
-  TEST_ASSERT_TRUE(proposalText(p, v).find("Anthropic will have no monthly limit; the overall ceiling of $5000.00 "
+  TEST_ASSERT_TRUE(proposalText(p, v).find("Anthropic will have no monthly limit; your overall $5000.00 limit "
                                            "still applies.") != std::string::npos);
   // The ceiling a removal brings back counts the same way: 1 USD -> the 20 USD default.
   LimitsView one = defaultView(5 * kCent);
   one.rows = {{"anthropic", 1 * kUsd, 5 * kCent, false, "1 November"}};
   p = planBudgetChange(parseBudgetArgs("anthropic off"), one);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::NeedsForce);
-  TEST_ASSERT_TRUE(p.why.find("more than 10 times its limit of $1.00") != std::string::npos);
+  TEST_ASSERT_TRUE(p.why.find("Then Anthropic could spend up to $20.00 a month.") != std::string::npos);
   // Within the rule: a 30 USD limit under a 200 USD ceiling needs nothing.
   v.limitMicro = 200 * kUsd;
   v.rows = {{"anthropic", 30 * kUsd, 2 * kUsd, false, "1 November"}};
@@ -724,15 +722,16 @@ static void test_the_confirm_applies_only_the_effect_shown() {
   const BudgetRequest req = parseBudgetArgs("tavily 300 force");
   const BudgetPlan shown = planBudgetChange(req, v);
   TEST_ASSERT_TRUE(shown.verdict == BudgetVerdict::Ok);
-  TEST_ASSERT_TRUE(proposalText(shown, v).find("overall ceiling") == std::string::npos);
+  TEST_ASSERT_TRUE(proposalText(shown, v).find("overall") == std::string::npos);
   TEST_ASSERT_TRUE(samePlannedEffect(shown, planBudgetChange(req, v)));
   // Meanwhile the web page removed every other limit: the default ceiling is on again.
   LimitsView now = defaultView(v.spentMicro);
   const BudgetPlan replan = planBudgetChange(req, now);
   TEST_ASSERT_TRUE(replan.verdict == BudgetVerdict::Ok);   // force was typed: the bounds alone pass it
   TEST_ASSERT_FALSE(samePlannedEffect(shown, replan));     // ...but it now turns the ceiling off
-  TEST_ASSERT_TRUE(replanRefusedText(replan).find("The limits changed since that was proposed, so nothing changed. "
-                                                  "To see the change as it is now, send /budget tavily 300 force.") ==
+  TEST_ASSERT_TRUE(replanRefusedText(replan).find("Your limits were changed somewhere else (for example on the web page) "
+                                                  "after this was suggested, so it wasn't applied. Send /budget tavily "
+                                                  "300 yes again for a fresh suggestion.") ==
                    0);
 }
 
@@ -826,7 +825,7 @@ static void test_the_confirm_window_is_two_minutes_and_one_chat() {
   w.failed("111");
   TEST_ASSERT_FALSE(w.take("111", 20, 0, got, why));
   TEST_ASSERT_TRUE(why == BudgetConfirm::Ended::Failed);
-  TEST_ASSERT_TRUE(confirmMissText(why, got.req).find("The last change was not applied. To try again, send /budget "
+  TEST_ASSERT_TRUE(confirmMissText(why, got.req).find("The last change didn't go through. To try again, send /budget "
                                                   "anthropic 70.") == 0);
   for (int e = 0; e <= (int)BudgetConfirm::Ended::OutOfOrder; ++e)
     TEST_ASSERT_TRUE(printable(confirmMissText((BudgetConfirm::Ended)e, r)));
@@ -984,8 +983,32 @@ static void test_copy_goldens() {
   TEST_ASSERT_EQUAL_STRING(slurp(path).c_str(), out.c_str());
 }
 
+// Lane E2-COPYB (the coordinator's ruling): "yes" confirms a big change, "force" stays a silent alias, and every
+// command the device suggests says "yes".
+static void test_e2copyb_yes_confirms_a_big_change_and_force_stays_an_alias() {
+  for (const char* args : {"anthropic 500 yes", "anthropic 500 YES", "anthropic $500 usd yes", "anthropic 500 force"}) {
+    const BudgetRequest r = parseBudgetArgs(args);
+    TEST_ASSERT_TRUE_MESSAGE(r.verb == BudgetVerb::Set && r.force, args);
+  }
+  for (const char* args : {"openai off yes", "openai off force"}) {
+    const BudgetRequest r = parseBudgetArgs(args);
+    TEST_ASSERT_TRUE_MESSAGE(r.verb == BudgetVerb::Off && r.force, args);
+  }
+  TEST_ASSERT_TRUE(parseBudgetArgs("anthropic 500 yes please").verb == BudgetVerb::Error);
+  TEST_ASSERT_EQUAL_STRING("/budget anthropic 500 yes", budgetCommandText(parseBudgetArgs("anthropic 500 force")).c_str());
+  LimitsView v = defaultView(0);
+  v.rows = {{"anthropic", 50 * kUsd, 0, false, ""}};
+  const BudgetPlan p = planBudgetChange(parseBudgetArgs("anthropic 501"), v);
+  TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::NeedsForce);
+  TEST_ASSERT_TRUE_MESSAGE(p.why.find("force") == std::string::npos, p.why.c_str());
+  TEST_ASSERT_TRUE(planBudgetChange(parseBudgetArgs("anthropic 501 yes"), v).verdict == BudgetVerdict::Ok);
+  TEST_ASSERT_TRUE(budgetHelpText().find("force") == std::string::npos);
+  TEST_ASSERT_TRUE(budgetHelpText().find("the word yes") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_e2copyb_yes_confirms_a_big_change_and_force_stays_an_alias);
   RUN_TEST(test_the_parse_reads_every_form);
   RUN_TEST(test_the_parse_refuses_with_plain_words);
   RUN_TEST(test_every_amount_round_trips_through_the_command_text);

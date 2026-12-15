@@ -21,7 +21,8 @@ std::string approvalCommand(const std::string& args) {
   String action = (sp < 0) ? rest : rest.substring(0, sp); action.toLowerCase();
   String name = (sp < 0) ? String("") : rest.substring(sp + 1); name.trim();
   if ((action != "approve" && action != "deny") || name.length() == 0)
-    return "Usage: /mcp approve <name>  |  /mcp deny <name>";
+    return "To let the assistant use a service you added on the web page, send /mcp approve and its name. To block it, "
+           "send /mcp deny and its name.";
   JsonDocument blob;
   bool ok = !deserializeJson(blob, store::connectorsJson());   // truthy == error
   bool found = false;
@@ -36,14 +37,15 @@ std::string approvalCommand(const std::string& args) {
     }
   }
   const std::string n = name.c_str();
-  if (!found) return "No MCP server named \"" + n + "\". Add it on the web page first.";
+  if (!found)
+    return "No service called \"" + n + "\" is set up. Add it on the device's web page under Assistant > Connectors first.";
   String out; serializeJson(blob, out);
   // Reply only after the change landed: an approval a full NVS refused would
   // otherwise read as done and silently revert at the next restart.
   if (!store::setConnectorsJson(out)) return nimbus::store::kStorageFullMessage;
   return action == "approve"
-             ? "Approved MCP server \"" + n + "\". Its tools will be discovered shortly."
-             : "Removed approval for MCP server \"" + n + "\". Its tools are retracted.";
+             ? "Done. \"" + n + "\" is approved. The assistant can use it in a minute."
+             : "Done. \"" + n + "\" is blocked. The assistant won't use it any more.";
 }
 
 }  // namespace mcp

@@ -1,18 +1,18 @@
 [freeze]
-Paid AI calls are paused. This month's estimated spend ($20.13) reached the monthly spend ceiling of $20.00, so replies, helpers, voice, photo and image features stay off until the ceiling is raised or the month ends. Paid calls resume on 1 November, or as soon as the ceiling is raised on the device's web page (Assistant > Usage).
+The assistant is paused: this month's spending ($20.13) reached your $20.00 limit. It starts again on 1 November. To keep going now, raise the limit on the device's web page under Assistant > Usage.
 [screen]
-Paid AI paused / $20.00 monthly ceiling reached. Raise it on the web page.
+Assistant paused / This month's $20.00 limit is reached. Raise it on the web page.
 [warn]
-This month's estimated AI spend is $16.20, 80% of the $20.00 monthly spend ceiling. At the ceiling, paid AI calls pause until the month ends or the ceiling is raised. To change it, open the device's web page, go to Assistant > Usage, and set the monthly ceiling.
+Heads-up: about $16.20 spent on AI this month, 80% of your $20.00 monthly limit. At the limit the assistant pauses until next month. Change it on the device's web page under Assistant > Usage.
 [migration on pace]
-New in this update: a monthly spend ceiling. Paid AI calls (replies, helpers, voice, photos and images) pause once this month's estimated spend across all providers reaches $20.00, and resume when the month ends or the ceiling is raised. This month so far: $6.60. At this month's pace (about $0.30 a day) the month ends under the ceiling. To change it, open the device's web page, go to Assistant > Usage, and set the monthly ceiling.
+New: a $20.00 monthly spending limit. So far this month: $6.60. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
 [migration over, Opus head]
-New in this update: a monthly spend ceiling. Paid AI calls (replies, helpers, voice, photos and images) pause once this month's estimated spend across all providers reaches $20.00, and resume when the month ends or the ceiling is raised. This month so far: $63.20. That is already over the ceiling, so paid calls are paused now. The assistant runs on claude-opus-5, a premium model, so the ceiling is reached sooner; a standard model (claude-sonnet-5) costs about 2.5x less for the same work. To change it, open the device's web page, go to Assistant > Usage, and set the monthly ceiling.
+New: a $20.00 monthly spending limit. So far this month: $63.20. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage. It's already reached, so the assistant is paused now. To keep going now, raise the limit on the device's web page under Assistant > Usage.
 [migration on pace, Opus head]
-New in this update: a monthly spend ceiling. Paid AI calls (replies, helpers, voice, photos and images) pause once this month's estimated spend across all providers reaches $20.00, and resume when the month ends or the ceiling is raised. This month so far: $4.40. At this month's pace (about $0.20 a day) the month ends under the ceiling. The assistant runs on claude-opus-5, a premium model, so the ceiling is reached sooner; a standard model (claude-sonnet-5) costs about 2.5x less for the same work. To change it, open the device's web page, go to Assistant > Usage, and set the monthly ceiling.
+New: a $20.00 monthly spending limit. So far this month: $4.40. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
 [migration, ceiling before the month ends, Opus head]
-New in this update: a monthly spend ceiling. Paid AI calls (replies, helpers, voice, photos and images) pause once this month's estimated spend across all providers reaches $20.00, and resume when the month ends or the ceiling is raised. This month so far: $14.30. At this month's pace (about $0.65 a day) the ceiling is reached in about 8 days. The assistant runs on claude-opus-5, a premium model, so the ceiling is reached sooner; a standard model (claude-sonnet-5) costs about 2.5x less for the same work. To change it, open the device's web page, go to Assistant > Usage, and set the monthly ceiling.
+New: a $20.00 monthly spending limit. So far this month: $14.30. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
 [migration, clock unset]
-New in this update: a monthly spend ceiling. Paid AI calls (replies, helpers, voice, photos and images) pause once this month's estimated spend across all providers reaches $20.00, and resume when the month ends or the ceiling is raised. This month so far: $0.00. To change it, open the device's web page, go to Assistant > Usage, and set the monthly ceiling.
+New: a $20.00 monthly spending limit. So far this month: $0.00. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
 [setup]
-Each provider starts on a standard model for the assistant and its cheapest model for helpers, photo captions and routines. Paid AI calls pause once a month's estimated spend reaches $20.00. Change models on Assistant > Models and the ceiling on Assistant > Usage.
+The assistant starts on a standard model, and helpers, photo captions and routines on the cheapest. It pauses once a month's spending reaches $20.00. Change models under Assistant > Models and the limit under Assistant > Usage.

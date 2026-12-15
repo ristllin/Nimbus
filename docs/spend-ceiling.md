@@ -155,7 +155,7 @@ answers these commands, `/model` and `/help`, and nothing else).
 | `/budget <provider> off` | Proposes removing a provider's limit. The overall ceiling is turned off only on the web page. |
 | `/budget confirm` | Applies the change just proposed. |
 | `/budget cancel` | Drops it. |
-| `/model` | Which provider and model the assistant uses, the provider and model the last reply ran on, and what is paused. |
+| `/model` | Which AI service and model the assistant answers with, the one the last reply ran on, and what is paused. |
 
 Every change asks first. The reply states the exact change and what it pauses or
 resumes: a limit still under this month's spend says the pause stays, and removing your
@@ -172,15 +172,16 @@ re-apply an old change. A voice note can ask `/usage` or `/model`, but never cha
 limit: speech can be misheard.
 
 Guards stop a slip of the finger. A limit is between 1 USD and 100,000 USD, even with
-`force`. The word `force` after the amount (or after `off`) is needed for:
+`yes`. The word `yes` after the amount (or after `off`) is needed for (the earlier word
+`force` is still accepted):
 
 - a raise above 250 USD a month, or to more than 10 times the current limit, for
-  example `/budget anthropic 500 force`;
+  example `/budget anthropic 500 yes`;
 - a first provider limit while the default overall ceiling is on: provider limits
   replace that ceiling, so every provider without a limit of its own would have no
-  monthly stop (send `/budget all <USD>` afterwards to keep a ceiling as well);
+  monthly stop (send `/budget all 30`, with your amount, afterwards to keep a ceiling as well);
 - removing a limit while the overall ceiling is off, which leaves that provider with
-  no monthly stop at all (`/budget openai off force`), or while an overall ceiling more
+  no monthly stop at all (`/budget openai off yes`), or while an overall ceiling more
   than 10 times that limit, or above 250 USD, is what would stop it.
 
 Lowering a limit, or a new limit while an overall ceiling you set stays on, never does.

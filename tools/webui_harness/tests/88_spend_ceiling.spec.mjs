@@ -71,7 +71,7 @@ test('the wizard states the default models and the ceiling', async ({ page }) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...STATE, needsOnboarding: true }) }));
   await page.goto('/?onboard=provider');
   await expect(page.locator('#onb_prov')).toBeVisible();
-  await expect(page.locator('#onb_defaults')).toContainText('standard model for the assistant');
+  await expect(page.locator('#onb_defaults')).toContainText('starts on a standard model');
   await expect(page.locator('#onb_defaults')).toContainText('$20.00');
   await expect(page.locator('#onb_defaults')).toContainText('Assistant > Usage');
 });

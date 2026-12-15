@@ -91,11 +91,11 @@ Every command except `/help` is owner-only and runs before any model call.
 | Command | What it does |
 |---|---|
 | `/help` | Lists the owner commands. |
-| `/update` | Installs a pending firmware update. |
+| `/update` | Checks for a new version and installs it. |
 | `/update back`, `/update back yes` | Goes back to the stable release: the first asks and names it, the second installs it. See [Going back to the released engine](../ota.md#going-back-to-the-released-engine). |
-| `/ota candidate\|stable` | Chooses the update channel; `/ota` shows it. |
-| `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop deny <id>`. |
-| `/loops`, `/loop approve\|deny\|off\|on <id>` | Lists and manages routines. |
+| `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
+| `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
+| `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
 | `/loop grants on\|off` | Lets routines use your connectors and start sub-agents, or not. |
 | `/compact` | Summarizes this conversation now. |
 | `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |

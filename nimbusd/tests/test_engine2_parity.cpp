@@ -178,10 +178,10 @@ void caseCommands(ndtest::Ctx& c) {
   nimbusd::engine2Command(rig, *h.host, deliver, web, "/compact");
   c.ok(!said.empty() && has(said.back().text, "Compacting this conversation"), "/compact queues engine 2's compaction");
   nimbusd::engine2Command(rig, *h.host, deliver, web, "/help");
-  c.ok(!rigSaid.empty() && has(rigSaid.back().text, "Commands on this instance"), "/help is the instance's own answer");
+  c.ok(!rigSaid.empty() && has(rigSaid.back().text, "Commands:\n/clear"), "/help is the instance's own answer");
   // E2-PAR1 rework (review par-rules-2): on engine 2 /help says what /clear and /compact do there.
   c.ok(!rigSaid.empty() && has(rigSaid.back().text, agent::plain::kHelpClearLine) &&
-           has(rigSaid.back().text, agent::plain::kHelpCompactLine) && !has(rigSaid.back().text, "forget this conversation"),
+           has(rigSaid.back().text, "/compact - summarize older messages now") && !has(rigSaid.back().text, "forget this conversation"),
        "/help on engine 2 names engine 2's /clear and /compact");
   nimbusd::engine2Command(rig, *h.host, deliver, "777", "/clear yes");
   c.ok(!rigSaid.empty() && has(rigSaid.back().text, "Only the owner can clear"), "a member's /clear is refused");

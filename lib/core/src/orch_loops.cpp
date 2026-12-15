@@ -127,14 +127,14 @@ const char* fireReasonText(FireDecision d) {
     case FireDecision::Fire:                return "";
     case FireDecision::SkipNotDue:          return "";
     case FireDecision::BlockedDisabled:     return "Paused.";
-    case FireDecision::BlockedUnapproved:   return "Waiting for your approval.";
-    case FireDecision::BlockedChatRevoked:  return "Its chat is no longer allowed.";
-    case FireDecision::BlockedConsecFails:  return "Paused after repeated failures. Resume to try again.";
-    case FireDecision::BlockedLoopFires:    return "Reached today's run limit. It runs again tomorrow.";
-    case FireDecision::BlockedLoopTokens:   return "Reached today's token limit. It runs again tomorrow.";
-    case FireDecision::BlockedDeviceTokens: return "The device reached its daily token limit. Routines resume tomorrow.";
+    case FireDecision::BlockedUnapproved:   return "Waiting for your OK.";
+    case FireDecision::BlockedChatRevoked:  return "The chat it was sending to was removed.";
+    case FireDecision::BlockedConsecFails:  return "Paused after failing several times.";
+    case FireDecision::BlockedLoopFires:    return "Done for today: it already ran as many times as allowed. It runs again tomorrow.";
+    case FireDecision::BlockedLoopTokens:   return "Done for today: it used its daily limit. It runs again tomorrow.";
+    case FireDecision::BlockedDeviceTokens: return "Routines used today's limit. They start again tomorrow.";
     case FireDecision::BlockedRateWindow:   return "Too many routines ran just now. It runs again shortly.";
-    case FireDecision::BlockedNoClock:      return "Waiting for internet time. Daily and weekly routines run once the clock syncs.";
+    case FireDecision::BlockedNoClock:      return "Waiting until the device is online and knows the time.";
   }
   return "";
 }
@@ -155,10 +155,10 @@ const char* pauseReasonText(PauseReason p) {
   switch (p) {
     case PauseReason::None:        return "Paused.";
     case PauseReason::Owner:       return "Paused.";
-    case PauseReason::ConsecFails: return "Paused after repeated failures. Resume to try again.";
-    case PauseReason::LoopTokens:  return "Paused: it hit its daily token limit. Resume to run it again.";
-    case PauseReason::ChatRevoked: return "Paused: its chat is no longer allowed.";
-    case PauseReason::Repeated:    return "Paused: it kept returning the same result. Resume to run it again.";
+    case PauseReason::ConsecFails: return "Paused after failing several times.";
+    case PauseReason::LoopTokens:  return "Paused: it used the daily limit for routines.";
+    case PauseReason::ChatRevoked: return "Paused: the chat it was sending to was removed.";
+    case PauseReason::Repeated:    return "Paused: it sent the same thing several times.";
   }
   return "Paused.";
 }

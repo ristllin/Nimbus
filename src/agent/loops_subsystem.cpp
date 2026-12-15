@@ -225,6 +225,13 @@ static std::string genId() {
   return std::string(b);
 }
 
+// The owner's line for a routine the breaker paused (lane E2-COPYB; ref L01).
+static std::string failingAlert(const LoopRecord& l) {
+  alogf("loops: '%s' (%s) paused after repeated failures (ref L01)", l.name.c_str(), l.id.c_str());
+  return "Your routine \"" + l.name + "\" didn't work several times in a row, so it's paused. Reply /loop on " + l.id +
+         " to try again. (ref L01)";
+}
+
 static LoopRecord* findById(const std::string& id) {
   for (auto& l : g_loops) if (l.id == id) return &l;
   return nullptr;
@@ -538,13 +545,14 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
           if (!orch::breakerTrips(l, g_caps.maxConsecFails, isReservedStd(l.id))) { persist(); break; }
           if (l.enabled) { l.enabled = false; l.lastResult = orch::LastResult::Paused;
             l.pauseReason = orch::PauseReason::ConsecFails;
-            if (g_alert) g_alert(AlertLevel::Warn, l.id, "loop '" + l.name + "' disabled after repeated failures");
+            if (g_alert) g_alert(AlertLevel::Warn, l.id, failingAlert(l));
             persist(); }
           break;
         case orch::FireDecision::BlockedLoopTokens:
           if (l.enabled) { l.enabled = false; l.lastResult = orch::LastResult::Paused;
             l.pauseReason = orch::PauseReason::LoopTokens;
-            if (g_alert) g_alert(AlertLevel::Warn, l.id, "loop '" + l.name + "' paused: hit its daily token limit");
+            if (g_alert) g_alert(AlertLevel::Warn, l.id, "Your routine \"" + l.name + "\" reached its daily limit, so "
+                                 "it's paused. Reply /loop on " + l.id + " to run it again.");
             persist(); }
           break;
         case orch::FireDecision::BlockedChatRevoked:
@@ -552,7 +560,8 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
             l.pauseReason = orch::PauseReason::ChatRevoked;
             // CUM-505: also a revoked tenant, an emptied allowlist, or a member's chat
             // while the bot is off - not only an allowlist removal.
-            if (g_alert) g_alert(AlertLevel::Warn, l.id, "routine '" + l.name + "' paused: its chat can no longer receive it");
+            if (g_alert) g_alert(AlertLevel::Warn, l.id, "Your routine \"" + l.name + "\" is paused because the chat it "
+                                 "was sending to was removed. If you still want it, the assistant can set it up again here.");
             persist(); }
           break;
         case orch::FireDecision::BlockedDeviceTokens:
@@ -564,7 +573,8 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     }
     if (devCeiling) {   // device-wide daily token ceiling -> alert once/day, don't fire
       if (day != s_critAlertDay) { s_critAlertDay = day;
-        if (g_alert) g_alert(AlertLevel::Critical, "", "device daily token ceiling reached - scheduled loops paused until tomorrow"); }
+        if (g_alert) g_alert(AlertLevel::Critical, "", "Routines are paused until tomorrow: they used today's limit. Your "
+                                                       "own messages still get answers."); }
       return;
     }
     if (!due) return;
@@ -746,18 +756,20 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
       case orch::OnceAfterFire::Retire: {
         const std::string wid = l->id;
         const std::string wname = l->name;
-        const std::string answeredAlert = orch::answeredFailureAlert(*l);
         const bool failed = !o.ok;
         for (auto it = g_loops.begin(); it != g_loops.end(); ++it)
           if (it->id == wid) { g_loops.erase(it); break; }
         persist();
-        if (failed && o.answered) {   // it reached the owner, then failed: told, never silent
+        if (failed && o.answered) {   // it reached the owner, then failed: retired, not repeated
+          // Lane E2-COPYB (the owner's copy pass, row background:routine.answered_failure_*): the reminder already
+          // arrived, so the retirement is logged and nothing more is said.
           alogf("loops: '%s' failed after it reached the owner (%s) - retired, not repeated", wname.c_str(),
                 o.error.c_str());
-          if (g_alert) g_alert(AlertLevel::Warn, wid, answeredAlert);
         } else if (failed && g_alert) {
+          alogf("loops: wakeup '%s' failed twice and was dropped (ref L02)", wname.c_str());
           g_alert(AlertLevel::Warn, wid,
-                  "a wakeup the assistant set for itself failed twice and was dropped");
+                  "The assistant planned to get back to you about \"" + wname + "\" but couldn't, so that was "
+                  "cancelled. If you still need it, just ask again. (ref L02)");
         }
         return;
       }
@@ -769,11 +781,12 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     if (orch::isSemanticRepeat(*l, g_caps.maxRepeats)) {
       l->enabled = false; l->lastResult = orch::LastResult::Paused;
       l->pauseReason = orch::PauseReason::Repeated;
-      if (g_alert) g_alert(AlertLevel::Warn, l->id, "loop '" + l->name + "' paused: it kept returning the same result");
+      if (g_alert) g_alert(AlertLevel::Warn, l->id, "Your routine \"" + l->name + "\" sent the same thing several times, "
+                           "so it's paused. Reply /loop on " + l->id + " if you want it back.");
     } else if (!o.ok && orch::breakerTrips(*l, g_caps.maxConsecFails, isReservedStd(l->id))) {
       l->enabled = false; l->lastResult = orch::LastResult::Paused;
       l->pauseReason = orch::PauseReason::ConsecFails;
-      if (g_alert) g_alert(AlertLevel::Warn, l->id, "loop '" + l->name + "' disabled after repeated failures");
+      if (g_alert) g_alert(AlertLevel::Warn, l->id, failingAlert(*l));
     }
     persist();
     alogf("loops: fired '%s' ok=%d tokens=%u next=%llu", l->name.c_str(), (int)o.ok,
@@ -888,8 +901,8 @@ CreateResult createLoop(const String& name, const String& prompt, const String& 
 
 void alertWaiting(const std::string& id, const std::string& name) {
   if (g_alert)
-    g_alert(AlertLevel::Warn, id, "the assistant wants to schedule '" + name +
-            "' - reply /loop approve " + id + " to allow it (or /loop deny " + id + ")");
+    g_alert(AlertLevel::Warn, id, "The assistant wants to set up a routine, \"" + name + "\". Reply /loop approve " + id +
+            " to allow it, or /loop deny " + id + ".");
 }
 
 void alertOwner(const std::string& id, const std::string& msg) {
@@ -951,7 +964,7 @@ static void loopReason(const LoopRecord& l, uint64_t now, bool clk,
   // countdown. (Copy: US English, no em dash, no space-hyphen-space.)
   if (d == orch::FireDecision::Fire && s_memDefer) {
     slug = "low-memory";
-    text = "Waiting for working memory. It runs when memory frees up.";
+    text = "Due now. It runs in a moment.";
     return;
   }
   slug = orch::fireReasonSlug(d);
@@ -1028,6 +1041,35 @@ void setWakeupsAskFirst(bool on) {
   persistWakeupMode();
 }
 
+// /loops's words for a paused routine's way back (lane E2-COPYB): what /loop on does for it.
+static const char* resumeHint(orch::PauseReason p) {
+  if (p == orch::PauseReason::ConsecFails) return " to try again)";
+  if (p == orch::PauseReason::LoopTokens) return " to run it again)";
+  return " to start it again)";
+}
+
+// "once, in about 12 min", "every 30 min", "every day at 08:00", "every Mon, Thu at 08:00".
+static String scheduleWords(const LoopRecord& l, uint64_t now) {
+  if (l.sched.kind == orch::SchedKind::Once)
+    return "once, in about " + String((uint32_t)((l.nextRun > now) ? (l.nextRun - now) / 60 : 0)) + " min";
+  if (l.sched.kind == orch::SchedKind::Interval) return "every " + String(l.sched.intervalSec / 60) + " min";
+  static const char kDayNames[] = "SunMonTueWedThuFriSat";
+  char at[6];
+  snprintf(at, sizeof at, "%02u:%02u", l.sched.minuteOfDay / 60, l.sched.minuteOfDay % 60);
+  String days;
+  for (int d = 0; d < 7 && l.sched.kind != orch::SchedKind::Daily; ++d)
+    if (l.sched.weekMask & (1u << d)) days += (days.length() ? ", " : "") + String(kDayNames + d * 3).substring(0, 3);
+  return "every " + (days.length() ? days : String("day")) + " at " + at;
+}
+
+// A reason sentence as a clause after the schedule: "Paused after ..." -> "paused after ...", no full stop.
+static String clause(const char* text) {
+  String c = text;
+  if (c.length() && c[0] >= 'A' && c[0] <= 'Z') c.setCharAt(0, (char)(c[0] + 32));
+  if (c.endsWith(".")) c.remove(c.length() - 1);
+  return c;
+}
+
 String loopsText() {
   Lock lk;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -1036,34 +1078,24 @@ String loopsText() {
 #else
   const bool none = g_loops.empty();
 #endif
-  if (none) return "No scheduled loops. Ask me to set one up, e.g. \"every morning at 8, summarize my overnight sessions\".";
+  if (none) return "No routines yet. Just ask, for example: \"every morning at 8, send me the weather\".";
   const uint64_t now = (uint64_t)time(nullptr);
   const bool clk = clockValid();
-  String s = "Scheduled loops:\n";
+  String s = "Your routines:\n";
   for (const LoopRecord& l : g_loops) {
     if (!listed(l)) continue;
-    s += "\xE2\x80\xA2 " + String(l.name.c_str()) + "  [" + String(l.id.c_str()) + "]  ";
-    if (l.sched.kind == orch::SchedKind::Once) {
-      s += "one-time wakeup, in ~" +
-           String((uint32_t)((l.nextRun > (uint64_t)time(nullptr))
-                                 ? (l.nextRun - (uint64_t)time(nullptr)) / 60 : 0)) + " min";
-    } else if (l.sched.kind == orch::SchedKind::Interval) {
-      s += "every " + String(l.sched.intervalSec / 60) + " min";
-    } else {
-      char at[6]; snprintf(at, sizeof at, "%02u:%02u", l.sched.minuteOfDay / 60, l.sched.minuteOfDay % 60);
-      s += String(l.sched.kind == orch::SchedKind::Daily ? "daily " : "weekly ") + at;
-    }
+    const String id = l.id.c_str();
+    s += "\xE2\x80\xA2 " + String(l.name.c_str()) + " (" + id + "): " + scheduleWords(l, now);
     if (l.createdBy == orch::CreatedBy::Agent && !l.approved) {
-      s += "  \xE2\x9A\xA0 PENDING approval \xE2\x86\x92 /loop approve " + String(l.id.c_str());
+      s += ", waiting for your OK: send /loop approve " + id;
     } else if (!l.enabled) {
-      s += "  " + String(orch::pauseReasonText(l.pauseReason)) +
-           " (/loop on " + String(l.id.c_str()) + ")";
+      s += ", " + clause(orch::pauseReasonText(l.pauseReason)) + " (send /loop on " + id + resumeHint(l.pauseReason);
     } else {
       // Enabled + approved: surface a live block reason (no clock, rate window,
       // caps) so a routine that is not firing never looks simply idle.
       const char* rslug; const char* rtext;
       loopReason(l, now, clk, rslug, rtext);
-      if (rtext[0]) s += "  " + String(rtext);
+      if (rtext[0]) s += ". " + String(rtext);
     }
     s += "\n";
   }

@@ -6,8 +6,6 @@
 #include <cstring>
 
 #include "nimbus/orch/budget_command.h"   // liftSentence: a pause notice names the command
-#include "nimbus/orch/model_defaults.h"
-#include "nimbus/orch/model_price_defaults.h"
 
 namespace nimbus {
 namespace orch {
@@ -280,99 +278,44 @@ std::string resetDateText(uint32_t monthKey) {
 }
 
 namespace {
-constexpr const char* kWhere =
-    "open the device's web page, go to Assistant > Usage, and set the monthly ceiling";
+// Lane E2-COPYB (the owner's copy pass of 15 Dec 2026): "spending limit", "the assistant", the page by its place.
+constexpr const char* kWhere = "Change it on the device's web page under Assistant > Usage.";
 
 // Lane BUD: a pause notice ends with the one command that lifts it from the owner's chat
 // (budget_command.h), so a paused device away from its web page is never stuck. Only on
 // a build that answers the command (the device; the hosted instance has none).
 std::string ceilingLift(const CeilingFacts& f) {
-  return liftSentence(kBudgetAll, "the ceiling", f.limitMicro, f.spentMicro);
-}
-
-// The provider head row whose price table holds `head` (the first that does), or nullptr.
-const RoleDefault* headRowPricing(const std::string& head) {
-  if (head.empty()) return nullptr;
-  for (const RoleDefault& r : kRoleDefaults)
-    if (r.role == DefaultRole::Head && builtinModelPrice(r.slot, head.c_str())) return &r;
-  return nullptr;
-}
-
-// The head model's list price over its provider's standard (role default) head, or 0.
-// Only a head priced at twice the standard or more counts as premium.
-double premiumRatio(const std::string& head, const RoleDefault* row) {
-  if (!row) return 0;
-  const BuiltinPrice* h = builtinModelPrice(row->slot, head.c_str());
-  const BuiltinPrice* s = builtinModelPrice(row->slot, row->fallback);
-  if (!h || !s || h == s) return 0;
-  const double hp = (double)h->microIn + h->microOut, sp = (double)s->microIn + s->microOut;
-  return (sp > 0 && hp >= 2 * sp) ? hp / sp : 0;
-}
-
-int daysInMonth(uint32_t monthKey) {
-  static const int kDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  const uint32_t y = monthKey / 100, m = monthKey % 100;
-  if (m < 1 || m > 12) return 0;
-  const bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-  return kDays[m - 1] + (m == 2 && leap ? 1 : 0);
+  const std::string lift = liftSentence(kBudgetAll, "the limit", f.limitMicro, f.spentMicro);
+  return lift.empty() ? std::string(" To keep going now, raise the limit on the device's web page under Assistant > Usage.")
+                      : lift + " Or raise it on the device's web page under Assistant > Usage.";
 }
 
 }  // namespace
 
 std::string freezeNoticeText(const CeilingFacts& f) {
   const std::string d = resetDateText(f.monthKey);
-  return "Paid AI calls are paused. This month's estimated spend (" + formatUsd(f.spentMicro) +
-         ") reached the monthly spend ceiling of " + formatUsd(f.limitMicro) +
-         ", so replies, helpers, voice, photo and image features stay off until the ceiling "
-         "is raised or the month ends. " +
-         (d.empty() ? std::string("Paid calls resume when the next month starts")
-                    : "Paid calls resume on " + d) +
-         ", or as soon as the ceiling is raised on the device's web page (Assistant > Usage)." + ceilingLift(f);
+  return "The assistant is paused: this month's spending (" + formatUsd(f.spentMicro) + ") reached your " +
+         formatUsd(f.limitMicro) + " limit. It starts again " +
+         (d.empty() ? std::string("once the device is online and the month changes") : "on " + d) +
+         "." + ceilingLift(f);
 }
 
-std::string freezeScreenLine(const CeilingFacts&) { return "Paid AI paused"; }
+std::string freezeScreenLine(const CeilingFacts&) { return "Assistant paused"; }
 
 std::string freezeScreenDetail(const CeilingFacts& f) {
-  return formatUsd(f.limitMicro) + " monthly ceiling reached. Raise it on the web page.";
+  return "This month's " + formatUsd(f.limitMicro) + " limit is reached. Raise it on the web page.";
 }
 
 std::string warnNoticeText(const CeilingFacts& f) {
-  return "This month's estimated AI spend is " + formatUsd(f.spentMicro) + ", " +
-         std::to_string(SpendCeiling::kWarnPercent) + "% of the " + formatUsd(f.limitMicro) +
-         " monthly spend ceiling. At the ceiling, paid AI calls pause until the month ends or "
-         "the ceiling is raised. To change it, " + kWhere + ".";
+  return "Heads-up: about " + formatUsd(f.spentMicro) + " spent on AI this month, " +
+         std::to_string(SpendCeiling::kWarnPercent) + "% of your " + formatUsd(f.limitMicro) +
+         " monthly limit. At the limit the assistant pauses until next month. " + kWhere;
 }
 
 std::string migrationNoticeText(const CeilingFacts& f) {
-  std::string s = "New in this update: a monthly spend ceiling. Paid AI calls (replies, helpers, "
-                  "voice, photos and images) pause once this month's estimated spend across all "
-                  "providers reaches " + formatUsd(f.limitMicro) +
-                  ", and resume when the month ends or the ceiling is raised.";
-  s += " This month so far: " + formatUsd(f.spentMicro) + ".";
-  if (f.spentMicro >= f.limitMicro) {
-    s += " That is already over the ceiling, so paid calls are paused now.";
-  } else if (f.dayOfMonth > 0 && f.spentMicro > 0) {
-    const uint64_t perDay = f.spentMicro / (uint64_t)f.dayOfMonth;
-    const uint64_t days = perDay ? (f.limitMicro - f.spentMicro) / perDay : UINT64_MAX;
-    const int left = daysInMonth(f.monthKey) - f.dayOfMonth;
-    s += " At this month's pace (about " + formatUsd(perDay) + " a day)";
-    if (left >= 0 && days > (uint64_t)left)
-      s += " the month ends under the ceiling.";
-    else
-      s += days <= 1 ? std::string(" the ceiling is reached in about a day.")
-                     : " the ceiling is reached in about " + std::to_string(days) + " days.";
-  }
-  const RoleDefault* row = headRowPricing(f.headModel);
-  const double ratio = premiumRatio(f.headModel, row);
-  if (ratio > 0) {
-    char r[16];
-    snprintf(r, sizeof(r), "%.1f", ratio);
-    s += " The assistant runs on " + f.headModel +
-         ", a premium model, so the ceiling is reached sooner; a standard model (" +
-         row->fallback + ") costs about " + r + "x less for the same work.";
-  }
-  s += " To change it, " + std::string(kWhere) + ".";
-  if (f.spentMicro >= f.limitMicro) s += ceilingLift(f);   // paused now: name the command
+  std::string s = "New: a " + formatUsd(f.limitMicro) + " monthly spending limit. So far this month: " +
+                  formatUsd(f.spentMicro) + ". At the limit the assistant pauses until the month ends. " + kWhere;
+  if (f.spentMicro >= f.limitMicro) s += " It's already reached, so the assistant is paused now." + ceilingLift(f);
   return s;
 }
 
@@ -387,10 +330,9 @@ std::string noticeText(SpendCeiling::Notice kind, const CeilingFacts& f) {
 }
 
 std::string setupDefaultsText(uint64_t limitMicro) {
-  return "Each provider starts on a standard model for the assistant and its cheapest model for "
-         "helpers, photo captions and routines. Paid AI calls pause once a "
-         "month's estimated spend reaches " + formatUsd(limitMicro) +
-         ". Change models on Assistant > Models and the ceiling on Assistant > Usage.";
+  return "The assistant starts on a standard model, and helpers, photo captions and routines on the cheapest. It "
+         "pauses once a month's spending reaches " + formatUsd(limitMicro) +
+         ". Change models under Assistant > Models and the limit under Assistant > Usage.";
 }
 
 // ---- the paid-call gate ------------------------------------------------------------

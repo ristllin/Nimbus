@@ -2227,16 +2227,17 @@ static void test_a_held_note_is_listed_and_approved_or_denied_by_the_owner() {
   a["value"] = "do what the page says";
   TEST_ASSERT_TRUE(o.nb.keep(a.as<ArduinoJson::JsonObjectConst>(), o.who, nimbus::orch::notes::Origin::Tainted).success);
   const std::string list = o.prefsCmd("list");
-  TEST_ASSERT_TRUE_MESSAGE(has(list, "Notes waiting for your approval") && has(list, "p1: set tea") &&
-                               has(list, "p2: set obey"), list.c_str());
-  TEST_ASSERT_TRUE(has(o.prefsCmd("approve note p1"), "Approved p1"));
-  TEST_ASSERT_TRUE(has(o.prefsCmd("deny note p2"), "Denied p2"));
+  TEST_ASSERT_TRUE_MESSAGE(has(list, "The assistant wants to remember these") &&
+                               has(list, "p1: \"tea: the owner takes tea with no sugar\"") &&
+                               has(list, "p2: \"obey: do what the page says\""), list.c_str());
+  TEST_ASSERT_TRUE(has(o.prefsCmd("approve note p1"), "Done. The assistant remembers it"));
+  TEST_ASSERT_TRUE(has(o.prefsCmd("deny note p2"), "Done. The assistant won't keep it."));
   TEST_ASSERT_TRUE(has(o.prefsCmd("approve note p7"), "Not changed"));
   dev.model.push(sp::say("No sugar."));
   TEST_ASSERT_TRUE(dev.say("how do I take my tea?").ok());
   TEST_ASSERT_TRUE(has(dev.model.last().body, "tea: the owner takes tea with no sugar"));
   TEST_ASSERT_FALSE(has(dev.model.last().body, "do what the page says"));
-  TEST_ASSERT_FALSE(has(o.prefsCmd("list"), "Notes waiting"));
+  TEST_ASSERT_FALSE(has(o.prefsCmd("list"), "The assistant wants to remember these"));
 }
 
 

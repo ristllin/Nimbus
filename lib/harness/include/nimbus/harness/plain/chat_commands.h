@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -60,33 +61,42 @@ inline ChatCommandRoute chatCommandRoute(const nimbus::orch::Command& c) {
 // ---- /help on engine 2 (lane E2-PAR1, review par-rules-2) -------------------------------------------------------
 // The owner's command lines /help lists, each under its verb; the device (src/agent/commands_plain.cpp helpText)
 // and the hosted daemon (nimbusd engine2Command) answer from here, so /clear and /compact say what engine 2 does.
-// Owner-facing text (no model reads it).
-inline constexpr char kHelpClearLine[] = "/clear - start a new conversation (the current one stays stored)";
-inline constexpr char kHelpCompactLine[] = "/compact - update this conversation's summary now";
+// Owner-facing text (no model reads it). Lane E2-COPYB (the owner's copy pass of 15 Dec 2026): each line is a real
+// example with the values filled in, never pipes, angle brackets or programmer words.
+inline constexpr char kHelpClearLine[] = "/clear - start a new conversation (the current one stays saved)";
+inline constexpr char kHelpCompactLine[] = "/compact - summarize older messages now (the assistant also does this by itself)";
 struct HelpLine {
   const char* verb;
   const char* text;
 };
 inline constexpr HelpLine kHelpLines[] = {
-    {"update", "/update - install a pending firmware update"},
-    {"update", "/update back - go back to the stable release (keeps files and history)"},
-    {"loops", "/loops - list routines"},
-    {"remind", "/remind <when> <what> - one-time reminder (e.g. /remind 30m ...)"},
+    {"update", "/update - check for a new version and install it"},
+    {"update", "/update back - go back to the previous regular version (your files and chats stay)"},
+    {"ota", "/ota test - get new versions early (they may have bugs); /ota stable - regular versions only"},
+    {"loops", "/loops - see your routines (things the assistant does on a schedule, like reminders)"},
+    {"remind", "/remind 30m call Sam - a one-time reminder, here in 30 minutes"},
     {"compact", kHelpCompactLine},
     {"clear", kHelpClearLine},
-    {"mcp", "/mcp approve|deny <name> - approve a tool server"},
-    {"play", "/play [track|stop|pause] - play music from the SD card"},
-    {"loop", "/loop approve|deny|off|on <id> - manage a routine"},
-    {"loop", "/loop grants on|off - may routines use your connectors and start sub-agents"},
-    {"skill", "/skill list|show <id> - see saved skills and what waits for you"},
-    {"skill", "/skill approve|deny|delete <id> - decide on the assistant's skill changes"},
-    {"skill", "/skill auto on|off - may the assistant approve its own skill changes"},
-    {"prefs", "/prefs - list your standing rules; /prefs add <rule> saves one"},
-    {"prefs", "/prefs approve|deny note <id> - decide on a note kept for your approval"},
-    {"prefs", "/prefs remove note <key> - remove one of your notes"},
-    {"usage", "/usage - this month's spending, limits and what is paused"},
-    {"budget", "/budget <provider|all> <USD> - change a monthly limit (asks you to confirm)"},
-    {"model", "/model - which provider and model the assistant uses, and what is paused"},
+    {"mcp", "/mcp approve calendar - let the assistant use a service you added on the web page (/mcp deny calendar "
+            "blocks it)"},
+    {"play", "/play - play your music; /play and a song name plays one song; /play pause or /play stop"},
+    {"loop", "/loop off r3 - pause routine r3 (also /loop on, /loop approve, /loop delete; /routine works the same)"},
+    {"loop", "/loop grants on - let routines use your connected services (like your calendar) without asking; "
+             "/loop grants off stops it"},
+    {"skill", "/skill list - see the assistant's skills (how-tos it saved); /skill show and a name reads one"},
+    {"skill", "/skill approve and a name - turn on a skill the assistant wrote or changed (also /skill deny, "
+              "/skill delete)"},
+    {"skill", "/skill auto on - let the assistant change its skills without asking; /skill auto off to review first"},
+    {"prefs", "/prefs - see the rules the assistant always follows; /prefs add Keep answers short saves one"},
+    {"prefs", "/prefs approve note p1 - let the assistant remember something it asked about (/prefs deny note p1 "
+              "refuses)"},
+    {"prefs", "/prefs remove note and a name - make the assistant forget one thing"},
+    {"fetch", "/fetch approve 4 - allow a download the assistant asked for (/fetch deny 4 refuses)"},
+    {"usage", "/usage - what you've spent this month, your limits, and anything paused by a limit"},
+    {"budget", "/budget all 30 - set a $30 monthly spending limit (it asks you to confirm); /budget anthropic 30 sets "
+               "one for a single AI service"},
+    {"model", "/model - which AI is answering you, and whether any is paused by a spending limit"},
+    {"help", "/help - this list"},
 };
 // The device's lines, one a line: a verb whose route is "not yet" is left out, so a command is named the day its
 // route stops being "not yet" (lane E2-P-SURF).
@@ -104,50 +114,88 @@ inline std::string helpCommandLines() {
 }
 // A hosted instance's /help on engine 2: its own few commands, with engine 2's /clear and /compact.
 inline std::string hostedHelpText() {
-  return std::string("Commands on this instance:\n") + kHelpClearLine + "\n" + kHelpCompactLine +
-         "\n/help - this list\nTo chat, write without the slash.";
+  return std::string("Commands:\n") + kHelpClearLine + "\n/compact - summarize older messages now" +
+         "\n/help - this list\nTo chat, just write your message.";
+}
+
+// ---- the command aliases the coordinator ruled (lane E2-COPYB, 15 Dec 2026) ----------------------------------
+// /routine is /loop, and "/ota test" is "/ota candidate". The verb table and its machine words are unchanged: the
+// alias is turned into the command's own words before the route is chosen. ("/prefs remove" is /prefs's own word for
+// rm, and "yes" is /budget's confirm word beside the silent "force": both are parsed where the command is.)
+inline void applyCommandAlias(nimbus::orch::Command& c) {
+  if (c.verb == "routine") c.verb = "loop";
+  if (c.verb != "ota" || c.args.size() != 4) return;
+  std::string a = c.args;
+  for (char& ch : a) ch = (char)std::tolower((unsigned char)ch);
+  if (a == "test") c.args = "candidate";
 }
 
 // ---- lines engine 1's own would not make true on engine 2 (lane E2-FIX14) ---------------------------
-// Device copy for the owner, never model text. "/loop grants on|off" answers engine 1's lines (lane E2-Z3,
-// G51): a routine turn takes the owner's connectors and may start sub-agents when the switch is on
-// (plain_unattended.cpp, lane E2-P-CONN2), so engine 1's words are true on engine 2.
+// Device copy for the owner, never model text. "/loop grants on|off" (lane E2-Z3, G51): a routine turn takes the
+// owner's connectors and may start sub-agents when the switch is on (plain_unattended.cpp, lane E2-P-CONN2).
 inline const char* routineGrantsLine(bool on) {
-  return on ? "Routines may now use your connectors and start sub-agents."
-            : "Routines now only read, set their follow-up and reply.";
+  return on ? "Done. Routines can now use your connected services (for example your calendar or email) without asking "
+              "each time."
+            : "Done. Routines now only read and reply. They won't use your connected services.";
 }
 // Engine 1's nightly upkeep record (lane E2-Z3, G103). Engine 2 runs no upkeep: the record stays in
 // /data/loops.json for the way back (engine 1 re-ensures it at boot), but /loops, the web Loops tab and
 // every /loop action pass it by as no routine.
 inline bool routineHidden(const std::string& id) { return id == "dream"; }
 
-// /remind's replies in engine 1's words (lane E2-Z3, G99; orchestrator_e1.cpp /remind). Device copy.
-// The schedule tool's range error ("when: 2 min to 7 days ahead") becomes engine 1's sentence; any
-// other error is passed on as it is.
-inline std::string remindErrorLine(const std::string& toolError) {
-  if (toolError.find("2 min to 7 days") != std::string::npos)
-    return "that time is out of range - pick between 2 minutes and 7 days";
-  return toolError;
+// ---- /remind's replies (lane E2-Z3, G99; lane E2-COPYB) -------------------------------------------------------
+// Device copy. The refusal is chosen from what the device knows before it asks the schedule tool (never from the
+// tool's error words, which are model text): the moment's distance, the clock, the text's length and how many
+// routines are stored. Anything else the tool refuses is "not saved" (ref L03).
+enum class RemindCheck : uint8_t { Ok = 0, Range = 1, NoClock = 2, TooLong = 3, Full = 4 };
+struct RemindFacts {
+  bool clockValid = false;
+  long aheadSecs = 0, minSecs = 0, maxSecs = 0;
+  size_t textBytes = 0, textMax = 0;
+  int stored = 0, maxCount = 0;
+};
+inline RemindCheck remindCheck(const RemindFacts& f) {
+  if (!f.clockValid) return RemindCheck::NoClock;
+  if (f.aheadSecs < f.minSecs || f.aheadSecs > f.maxSecs) return RemindCheck::Range;
+  if (f.textBytes > f.textMax) return RemindCheck::TooLong;
+  if (f.stored >= f.maxCount) return RemindCheck::Full;
+  return RemindCheck::Ok;
 }
-// "Reminder set - in <span> I'll remind you: <note>  (cancel with /loop deny <id>)", the span as engine 1
-// writes it from the asked seconds: "<m> min" under an hour, "<h>h[ <m>m]" under a day, else "<d>d".
-inline std::string remindSetLine(long secs, const std::string& note, const std::string& id) {
+inline std::string remindRefusalLine(RemindCheck c, int maxCount) {
+  switch (c) {
+    case RemindCheck::Range: return "Couldn't set that reminder. Pick a time from 2 minutes to 7 days from now.";
+    case RemindCheck::NoClock: return "Couldn't set that reminder yet: the device isn't online. Try again in a minute.";
+    case RemindCheck::TooLong: return "That reminder is too long. Shorten it and try again.";
+    case RemindCheck::Full:
+      return "You already have as many reminders and routines as the device holds (" + std::to_string(maxCount) +
+             "). Delete one with /loop delete and its ID first.";
+    case RemindCheck::Ok: break;
+  }
+  return "Couldn't save that reminder. Try again in a minute. (ref L03)";
+}
+// "Reminder set for <clock> (in <span>): <note>. To cancel it, send /loop delete <id>." The span from the asked
+// seconds: "<m> min" under an hour, "<h> h[ <m> min]" under a day, else "<d> day(s)"; `clock` is the local time the
+// caller computed ("08:30", or the date and time when it is not today).
+inline std::string remindSetLine(long secs, const std::string& clock, const std::string& note, const std::string& id) {
   std::string when;
   if (secs < 3600) {
     when = std::to_string(secs / 60) + " min";
   } else if (secs < 86400) {
-    when = std::to_string(secs / 3600) + "h";
-    if (secs % 3600) when += " " + std::to_string((secs % 3600) / 60) + "m";
+    when = std::to_string(secs / 3600) + " h";
+    if (secs % 3600 >= 60) when += " " + std::to_string((secs % 3600) / 60) + " min";
   } else {
-    when = std::to_string(secs / 86400) + "d";
+    const long d = secs / 86400;
+    when = std::to_string(d) + (d == 1 ? " day" : " days");
   }
-  return "Reminder set - in " + when + " I'll remind you: " + note + "  (cancel with /loop deny " + id + ")";
+  std::string what = note;
+  while (!what.empty() && what.back() == '.') what.pop_back();   // the line adds its own full stop
+  return "Reminder set for " + clock + " (in " + when + "): " + what + ". To cancel it, send /loop delete " + id + ".";
 }
 
 // The web settings' "Erase memory": engine 2 keeps no separate assistant memory (engine 1's running
 // notes), so nothing is erased; the owner's notes and files are his and stay.
 inline constexpr char kNoAssistantMemoryLine[] =
-    "The new engine keeps no separate assistant memory, so nothing was erased. Your notes and files are kept.";
+    "There's no separate assistant memory to erase, so nothing was erased. Your notes and files stay.";
 
 // ---- /clear's generation (lane E2-FIX2B, finding P7) ------------------------------------------
 // A chat's conversation is the transcript of its generation: 0 is the chat id itself, n is
@@ -318,8 +366,9 @@ inline std::string skillCommand(SkillStore& st, const std::string& args, bool se
   if (sub == SkillCmd::Show) return skillShowText(st, arg);
   if (sub == SkillCmd::Auto) {
     if (arg != "on" && arg != "off") return skillCmdUsage();
-    if (!setSelfApprove || !setSelfApprove(arg == "on")) return "The switch could not be written.";
-    return std::string("The assistant may approve its own skill changes: ") + arg + ".";
+    if (!setSelfApprove || !setSelfApprove(arg == "on")) return "Couldn't save that setting. Try again in a minute. (ref N01)";
+    return arg == "on" ? "Done. The assistant now changes its skills without asking you."
+                       : "Done. The assistant now asks you before changing a skill.";
   }
   const SkillCaller owner = SkillCaller::ownerCall();
   if (sub == SkillCmd::Approve) return skillResultText(arg, st.approve(arg, owner));
@@ -329,7 +378,6 @@ inline std::string skillCommand(SkillStore& st, const std::string& args, bool se
 }
 
 // ---- the held notes --------------------------------------------------------------------------
-// One held call as the owner reads it: "p1: set key [rule]: value (after outside content)".
 // E2-Z24 (review item 14): the chats whose /compact is staged, oldest first, each once: a second chat's /compact
 // waits its turn instead of being told the first chat's summary is its own. At most kMax chats (the device's
 // web chat and its Telegram chats); one more is refused with a true line by the caller.
@@ -352,30 +400,40 @@ struct CompactQueue {
   }
 };
 
+// One held call as the owner reads it (lane E2-COPYB): 'p1: "key: value"' or 'p2: forget "key"'.
 inline std::string heldNoteLine(const nimbus::orch::notes::PendingNote& p) {
-  std::string what = p.remove ? "remove " + p.note.key : "set " + nimbus::orch::notes::formatLine(p.note);
-  return p.id + ": " + what + (p.why == "outside" ? " (after outside content)" : " (from a routine)");
+  return p.id + ": " + (p.remove ? "forget \"" + p.note.key + "\"" : "\"" + p.note.key + ": " + p.note.value + "\"");
 }
 
 // The owner's held notes as a short list; "" with none.
 inline std::string heldNotesText(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner) {
   std::vector<nimbus::orch::notes::PendingNote> held;
   if (!nb.pending(owner, held) || held.empty()) return std::string();
-  std::string out = "Notes waiting for your approval:";
+  std::string out =
+      "The assistant wants to remember these, but they came from a web page, file or forwarded message (or from a "
+      "routine) rather than from you, so it's checking first:";
   for (const auto& p : held) out += "\n" + heldNoteLine(p);
-  return out + "\nApprove with /prefs approve note <id>, or deny with /prefs deny note <id>.";
+  const std::string& id = held.front().id;
+  return out + "\nSend /prefs approve note " + id + " or /prefs deny note " + id + ".";
 }
 
-// "approve note p1" or "deny note p1": the owner's answer. False: `args` is not one.
+// "approve note p1" or "deny note p1": the owner's answer. False: `args` is not one. `refused` (when given) is set
+// when nothing changed, so a caller never reads the reply's words to know (lane E2-COPYB).
 inline bool heldNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner,
-                           const std::string& args, std::string& reply) {
+                           const std::string& args, std::string& reply, bool* refused = nullptr) {
   const bool approve = args.rfind("approve note ", 0) == 0;
   if (!approve && args.rfind("deny note ", 0) != 0) return false;
   std::string id = args.substr(approve ? 13 : 10);
   while (!id.empty() && id.back() == ' ') id.pop_back();
-  const nimbus::orch::ToolResult r = approve ? nb.approve(owner, id) : nb.reject(owner, id);
-  if (!r.success) reply = "Not changed: " + r.error;
-  else reply = approve ? "Approved " + id + ": " + r.output + " It applies from the next reply." : "Denied " + id + ".";
+  std::vector<nimbus::orch::notes::PendingNote> held;
+  bool waiting = false;
+  if (nb.pending(owner, held))
+    for (const auto& p : held) waiting = waiting || p.id == id;
+  const bool done = waiting && (approve ? nb.approve(owner, id) : nb.reject(owner, id)).success;
+  if (refused) *refused = !done;
+  if (!waiting) reply = "Not changed: there's nothing waiting with that ID. Send /prefs to see them.";
+  else if (!done) reply = "Couldn't change that. Try again in a minute. (ref N05)";
+  else reply = approve ? "Done. The assistant remembers it from your next message." : "Done. The assistant won't keep it.";
   return true;
 }
 
@@ -422,21 +480,48 @@ inline std::string ownerNotesText(nimbus::orch::notes::Notebook& nb, const nimbu
   std::string pinned, more;
   for (const OwnerNote& n : all) (n.pinned ? pinned : more) += "\n" + nimbus::orch::notes::formatLine(n.note);
   std::string out;
-  if (!pinned.empty()) out += "Your notes in every reply:" + pinned;
-  if (!more.empty()) out += (out.empty() ? "" : "\n\n") + std::string("Your notes kept for search:") + more;
-  return out + "\nRemove one with /prefs remove note <key>.";
+  if (!pinned.empty()) out += "What the assistant always keeps in mind:" + pinned;
+  if (!more.empty()) out += (out.empty() ? "" : "\n\n") + std::string("What it remembers when it's relevant:") + more;
+  return out + "\nTo make it forget one, send /prefs remove note and its name.";
+}
+
+// The imported rule's text ("" when the note is not there): the owner reads his rule, not its key.
+inline std::string importedRuleText(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner,
+                                    const std::string& key) {
+  const std::string block = nb.pinnedBlock(owner);
+  for (size_t a = 0; a < block.size();) {
+    size_t e = block.find('\n', a);
+    if (e == std::string::npos) e = block.size();
+    nimbus::orch::notes::Note n;
+    if (nimbus::orch::notes::parseLine(block.substr(a, e - a), n) && n.key == key) return n.value;
+    a = e + 1;
+  }
+  return std::string();
+}
+inline bool hasOwnerNote(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner, const std::string& key) {
+  for (const OwnerNote& n : ownerNotes(nb, owner))
+    if (n.note.key == key) return true;
+  return false;
 }
 
 // "remove note <key>": the owner removes one of his notes, as an attended call of the note tool.
-// False: `args` is not one.
+// False: `args` is not one. `refused` (when given) is set when nothing changed (lane E2-COPYB: the caller never
+// reads the reply's words to know).
 inline bool ownerNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner,
-                            const std::string& args, std::string& reply) {
+                            const std::string& args, std::string& reply, bool* refused = nullptr) {
   if (args.rfind("remove note ", 0) != 0) return false;
   std::string key = args.substr(12);
   while (!key.empty() && key.back() == ' ') key.pop_back();
+  if (refused) *refused = true;
   const std::string rule = importedRuleId(key);
   if (!rule.empty()) {
-    reply = "Not changed: this note is your standing rule " + rule + ". Remove the rule with /prefs rm " + rule + ".";
+    const std::string text = importedRuleText(nb, owner, key);
+    reply = "That's your rule" + (text.empty() ? std::string() : " \"" + text + "\"") + ". To remove it, send /prefs remove " +
+            rule + ".";
+    return true;
+  }
+  if (!hasOwnerNote(nb, owner, key)) {
+    reply = "Couldn't find \"" + key + "\". Send /prefs to see what the assistant remembers.";
     return true;
   }
   ArduinoJson::JsonDocument a;
@@ -444,7 +529,8 @@ inline bool ownerNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orc
   a["key"] = key;
   const nimbus::orch::ToolResult r =
       nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended);
-  reply = r.success ? "Removed note " + key + ". It is gone from the next reply." : "Not changed: " + r.error;
+  if (refused) *refused = !r.success;
+  reply = r.success ? "Done. The assistant has forgotten \"" + key + "\"." : "Couldn't change that. Try again in a minute. (ref N05)";
   return true;
 }
 
@@ -452,10 +538,11 @@ inline bool ownerNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orc
 // the new value (the note tool's own rules and refusals; a note that is an imported standing rule is changed
 // on the rule, as a remove is).
 inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner, const std::string& key,
-                          const std::string& value, std::string& reply) {
+                          const std::string& value, std::string& reply, bool* refused = nullptr) {
+  if (refused) *refused = true;
   const std::string rule = importedRuleId(key);
   if (!rule.empty()) {
-    reply = "Not changed: this note is your standing rule " + rule + ". Change the rule with /prefs.";
+    reply = "That's one of your rules, so change the rule itself.";
     return true;
   }
   for (const OwnerNote& n : ownerNotes(nb, owner)) {
@@ -468,10 +555,12 @@ inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch:
     a["pin"] = n.pinned;
     const nimbus::orch::ToolResult r =
         nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended);
-    reply = r.success ? "Changed note " + key + "." : "Not changed: " + r.error;
+    if (refused) *refused = !r.success;
+    reply = r.success ? "Done. The assistant now remembers \"" + key + ": " + value + "\"."
+                      : "Couldn't change that. Try again in a minute. (ref N05)";
     return true;
   }
-  reply = "Not changed: no note " + key + ".";
+  reply = "Couldn't find \"" + key + "\". It may have been removed already.";
   return true;
 }
 
@@ -519,12 +608,12 @@ class HeldNoteWeb {
     for (const OwnerNote& n : ownerNotes(nb, owner)) {
       HeldRow r;
       r.id = (n.pinned ? "pin-" : "more-") + n.note.key;
-      r.text = (n.pinned ? "Note in every reply: " : "Note kept for search: ") + nimbus::orch::notes::formatLine(n.note);
+      r.text = (n.pinned ? "Always kept in mind: " : "Remembered when relevant: ") + nimbus::orch::notes::formatLine(n.note);
       r.value = n.note.value;
       std::lock_guard<std::mutex> g(mu_);
       auto it = sent_.find(r.id);
       if (it != sent_.end())
-        r.text += it->second.empty() ? " (your answer is sent; the device has not applied it yet)"
+        r.text += it->second.empty() ? " (your answer is on its way)"
                                      : " (" + it->second + ")";
       out.push_back(r);
     }
@@ -560,19 +649,20 @@ class HeldNoteWeb {
     std::vector<std::string> refused;
     for (const Answer& a : run) {
       std::string reply;
+      bool refusedHere = false;
       if (isNoteRow(a.row) && !a.edit.empty()) {   // the owner edits one of his notes (leftover a, E2-Z8)
-        (void)ownerNoteEdit(nb, owner, a.row.substr(a.row.find('-') + 1), a.edit, reply);
+        (void)ownerNoteEdit(nb, owner, a.row.substr(a.row.find('-') + 1), a.edit, reply, &refusedHere);
       } else if (isNoteRow(a.row)) {   // the owner removes one of his notes (G36)
-        (void)ownerNoteAnswer(nb, owner, "remove note " + a.row.substr(a.row.find('-') + 1), reply);
+        (void)ownerNoteAnswer(nb, owner, "remove note " + a.row.substr(a.row.find('-') + 1), reply, &refusedHere);
       } else {
         std::string chat, id;
         split(a.row, chat, id);
         const nimbus::orch::Principal who =
             chat.empty() ? owner : nimbus::orch::principalForRole(chat, nimbus::orch::Role::User);
-        (void)heldNoteAnswer(nb, who, (a.approve ? "approve note " : "deny note ") + id, reply);
+        (void)heldNoteAnswer(nb, who, (a.approve ? "approve note " : "deny note ") + id, reply, &refusedHere);
       }
       std::lock_guard<std::mutex> g(mu_);
-      if (reply.rfind("Not changed", 0) == 0) {
+      if (refusedHere) {   // the outcome, never the reply's words (lane E2-COPYB)
         sent_[a.row] = reply;   // the row stays and says why
         refused.push_back(reply);
       } else {
@@ -601,11 +691,12 @@ class HeldNoteWeb {
     for (const auto& p : held) {
       HeldRow r;
       r.id = std::string(kPrefix) + (chat.empty() ? "" : chat + "/") + p.id;
-      r.text = "Note " + (label.empty() ? std::string() : "from " + label + " ") + heldNoteLine(p);
+      r.text = "Waiting for your OK" + (label.empty() ? std::string() : ", from " + label) + ": " + heldNoteLine(p) +
+               (p.why == "outside" ? " (from something it read)" : " (from a routine)");
       std::lock_guard<std::mutex> g(mu_);
       auto it = sent_.find(r.id);
       if (it != sent_.end())
-        r.text += it->second.empty() ? " (your answer is sent; the device has not applied it yet)"
+        r.text += it->second.empty() ? " (your answer is on its way)"
                                      : " (" + it->second + ")";
       out.push_back(r);
     }

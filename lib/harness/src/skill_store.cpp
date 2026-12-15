@@ -349,9 +349,10 @@ bool SkillStore::write(const std::string& path, const SkillMd& doc, std::string&
 
 namespace {
 
-SkillResult refused(const std::string& err) {
+SkillResult refused(const std::string& err, SkillRefusal why = SkillRefusal::Other) {
   SkillResult r;
   r.err = err;
+  r.refusal = why;
   return r;
 }
 
@@ -484,13 +485,13 @@ std::string SkillStore::similarTo(const std::string& id) {
 SkillResult SkillStore::approve(const std::string& id, const SkillCaller& who) {
   if (!who.owner) return refused("only the owner can approve a skill");
   Stored cur = load(id, cfg_.fileCap);
-  if (!cur.have) return refused("no such skill on the device");
+  if (!cur.have) return refused("no such skill on the device", SkillRefusal::NoSuch);
   const int liveRev = skillRev(cur.live);
   SkillResult r;
   if (cur.haveNext) {
     if (cur.next.baseRev != liveRev)
       return refused("that edit is out of date: the skill changed after it was proposed. "
-                     "Deny it and ask for a new one");
+                     "Deny it and ask for a new one", SkillRefusal::Stale);
     SkillMd doc = cur.next;   // promote: content from the edit, origin from the live file
     doc.createdBy = cur.live.createdBy;
     doc.createdAt = cur.live.createdAt;
@@ -498,43 +499,43 @@ SkillResult SkillStore::approve(const std::string& id, const SkillCaller& who) {
     doc.rev = liveRev + 1;
     doc.baseRev = 0;
     doc.updatedAt = clock_();
-    if (!write(livePath(id), doc, r.err)) return r;
+    if (!write(livePath(id), doc, r.err)) return r.refusal = SkillRefusal::DecideFailed, r;
     fs_.remove(nextPath(id));
     return done(SkillOutcome::EditApplied, doc.rev);
   }
   if (cur.live.approved) return done(SkillOutcome::Unchanged, liveRev);
   cur.live.approved = true;
   cur.live.updatedAt = clock_();
-  if (!write(livePath(id), cur.live, r.err)) return r;
+  if (!write(livePath(id), cur.live, r.err)) return r.refusal = SkillRefusal::DecideFailed, r;
   return done(SkillOutcome::Approved, liveRev);
 }
 
 SkillResult SkillStore::discard(const std::string& id, const SkillCaller& who) {
   if (!who.owner) return refused("only the owner can discard a proposed edit");
   const Stored cur = load(id, kHeaderRead);
-  if (!cur.have) return refused("no such skill on the device");
-  if (!cur.haveNext) return refused("no edit is waiting for that skill");
-  if (!fs_.remove(nextPath(id))) return refused("the proposed edit could not be removed");
+  if (!cur.have) return refused("no such skill on the device", SkillRefusal::NoSuch);
+  if (!cur.haveNext) return refused("no edit is waiting for that skill", SkillRefusal::NothingWaiting);
+  if (!fs_.remove(nextPath(id))) return refused("the proposed edit could not be removed", SkillRefusal::DropFailed);
   return done(SkillOutcome::EditDiscarded, skillRev(cur.live));
 }
 
 SkillResult SkillStore::deny(const std::string& id, const SkillCaller& who) {
   if (!who.owner) return refused("only the owner can deny a skill");
   const Stored cur = load(id, kHeaderRead);
-  if (!cur.have) return refused("no such skill on the device");
+  if (!cur.have) return refused("no such skill on the device", SkillRefusal::NoSuch);
   if (cur.haveNext) return discard(id, who);
   if (cur.live.approved)
     return refused("that skill is approved and nothing is waiting; to remove it, send /skill "
-                   "delete " + id);
+                   "delete " + id, SkillRefusal::InUse);
   return remove(id, who);
 }
 
 SkillResult SkillStore::remove(const std::string& id, const SkillCaller& who) {
-  if (!validId(id)) return refused("bad id");
+  if (!validId(id)) return refused("bad id", SkillRefusal::NoSuch);
   const Stored cur = load(id, kHeaderRead);
   if (!cur.have)
-    return refused(isBuiltinSkill(id) ? "built-in skills cannot be deleted"
-                                      : "no such skill on the device");
+    return isBuiltinSkill(id) ? refused("built-in skills cannot be deleted", SkillRefusal::Builtin)
+                              : refused("no such skill on the device", SkillRefusal::NoSuch);
   // The owner-origin guard: the assistant deletes only skills it wrote. The origin
   // is read from storage, never taken from the caller.
   if (!who.owner) {
@@ -544,7 +545,7 @@ SkillResult SkillStore::remove(const std::string& id, const SkillCaller& who) {
       return refused("'" + id + "' was written by the owner - only they can delete it");
   }
   if (cur.haveNext) fs_.remove(nextPath(id));
-  if (!fs_.remove(livePath(id))) return refused("the skill could not be removed");
+  if (!fs_.remove(livePath(id))) return refused("the skill could not be removed", SkillRefusal::DeleteFailed);
   fs_.removeDir(dirOf(id));
   return done(SkillOutcome::Deleted, 0);
 }

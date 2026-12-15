@@ -285,9 +285,9 @@ static void test_a_provider_limit_stops_its_running_helpers_and_tells_once() {
   TEST_ASSERT_EQUAL(before + 1, r.delivered.size());
   TEST_ASSERT_EQUAL_STRING("chat1", r.delivered.back().first.c_str());
   const std::string t = r.delivered.back().second;
-  TEST_ASSERT_TRUE(t.find("OpenAI's monthly limit is reached") != std::string::npos);
-  TEST_ASSERT_TRUE(t.find("is stopping a running helper") != std::string::npos);
-  TEST_ASSERT_TRUE(t.find("does not restart") != std::string::npos);
+  TEST_ASSERT_TRUE(t.find("(the limit for OpenAI)") != std::string::npos);
+  TEST_ASSERT_TRUE(t.find("so the assistant stopped") != std::string::npos);
+  TEST_ASSERT_TRUE(t.find("Ask again after raising the limit") != std::string::npos);
   r.at(r.plat.ms + 6000);                           // told once
   TEST_ASSERT_EQUAL(before + 1, r.delivered.size());
   // Raising the limit restarts nothing.
@@ -313,8 +313,8 @@ static void test_the_ceiling_stops_every_remote_helper_in_one_message_per_chat()
   TEST_ASSERT_EQUAL(0, r.eng->activeJobCount());
   TEST_ASSERT_EQUAL(before + 2, r.delivered.size());
   TEST_ASSERT_EQUAL_STRING("chat1", r.delivered[before].first.c_str());
-  TEST_ASSERT_TRUE(r.delivered[before].second.find("2 running helpers") != std::string::npos);
-  TEST_ASSERT_TRUE(r.delivered[before].second.find("spend ceiling") != std::string::npos);
+  TEST_ASSERT_TRUE(r.delivered[before].second.find("\" and \"") != std::string::npos);
+  TEST_ASSERT_TRUE(r.delivered[before].second.find("(this month's limit)") != std::string::npos);
   TEST_ASSERT_EQUAL_STRING("chat2", r.delivered[before + 1].first.c_str());
 }
 
@@ -356,7 +356,7 @@ static void test_the_ceiling_stops_helpers_without_the_park() {
   TEST_ASSERT_EQUAL(1, r.openai.cancels);
   TEST_ASSERT_EQUAL(0, r.mistral.cancels);   // in-request: nothing of it still runs
   TEST_ASSERT_EQUAL(before + 1, r.delivered.size());
-  TEST_ASSERT_TRUE(r.delivered.back().second.find("spend ceiling") != std::string::npos);
+  TEST_ASSERT_TRUE(r.delivered.back().second.find("(this month's limit)") != std::string::npos);
 }
 
 // ---- round 3 (merge review) ------------------------------------------------------------
@@ -504,13 +504,14 @@ static void test_a_stop_that_cannot_be_saved_is_counted_at_once() {
 
 static void test_the_stopped_message_names_what_paused_them() {
   const std::string one = orch::helpersStoppedText({"research (gpt-6-luna)"}, false, {"OpenAI"});
-  TEST_ASSERT_TRUE(one.find("Paid AI calls are paused (OpenAI's monthly limit is reached)") != std::string::npos);
-  TEST_ASSERT_TRUE(one.find("a running helper: research (gpt-6-luna)") != std::string::npos);
-  TEST_ASSERT_TRUE(one.find("its result is not delivered") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("Your spending limit is reached (the limit for OpenAI), so the assistant stopped \"research "
+                           "(gpt-6-luna)\" and its result won't arrive. Ask again after raising the limit if you still "
+                           "need it.",
+                           one.c_str());
   const std::string two = orch::helpersStoppedText({"a", "b", "c"}, false, {"OpenAI", "Anthropic"});
-  TEST_ASSERT_TRUE(two.find("the monthly limits of OpenAI and Anthropic are reached") != std::string::npos);
-  TEST_ASSERT_TRUE(two.find("3 running helpers: a, b and c") != std::string::npos);
-  TEST_ASSERT_TRUE(orch::helpersStoppedText({"a"}, true, {}).find("spend ceiling") != std::string::npos);
+  TEST_ASSERT_TRUE(two.find("(the limits for OpenAI and Anthropic)") != std::string::npos);
+  TEST_ASSERT_TRUE(two.find("stopped \"a\", \"b\" and \"c\" and their results won't arrive") != std::string::npos);
+  TEST_ASSERT_TRUE(orch::helpersStoppedText({"a"}, true, {}).find("(this month's limit)") != std::string::npos);
   TEST_ASSERT_EQUAL_STRING("", orch::helpersStoppedText({}, true, {}).c_str());
   for (unsigned char ch : two) TEST_ASSERT_TRUE(ch >= 0x20 && ch < 0x7f);
 }

@@ -19,7 +19,7 @@ record (``/api/tg/archive``, outbound rows of the owner chat):
   5. ``/budget anthropic 3`` proposes, ``/budget confirm`` applies: Anthropic's pause ends,
      the Usage page lists the change, the web chat holds its copy, and the next owner
      message runs on Anthropic; ``/model`` names Anthropic;
-  6. a raise of more than 10x is refused with the force command named; a change followed
+  6. a raise of more than 10x is refused with the confirm-word ("yes") command named; a change followed
      by any other message is cancelled.
 
 Everything changed is put back in a finally: the Anthropic budget entry, the Anthropic
@@ -257,20 +257,20 @@ def freeze_anthropic(storm, state: dict) -> None:
 
 
 def leg_paused_answers(owner: Owner, kit) -> None:
-    u = owner.ask("/usage", "Spending this month")
-    assert "Anthropic: $1.01 of its $1.00 limit" in u, u
-    assert "Anthropic (monthly limit reached)" in u, u
-    m = owner.ask("/model", "The assistant runs on")
-    assert f"Anthropic, {kit.MODEL} (your choice)" in m, m
-    assert "Paused now: Anthropic (monthly limit reached)" in m, m
+    u = owner.ask("/usage", "on AI this month")
+    assert "Anthropic (AI service): $1.01 of your $1.00 limit" in u, u
+    assert "Anthropic (the monthly limit you set is reached" in u, u
+    m = owner.ask("/model", "The assistant answers with")
+    assert f"Anthropic ({kit.MODEL}), your choice" in m, m
+    assert "Paused now: Anthropic (the monthly limit you set is reached" in m, m
 
 
 def leg_failover(owner: Owner) -> None:
     host = owner.turn("l80 failover: reply with the single word pong")
     assert host == "mistral", f"the paused head's turn ended on {host}, not mistral"
     m = owner.ask("/model", "Last reply")
-    assert "Last reply (" in m and "): Mistral," in m, m
-    assert "It started on Anthropic and moved to Mistral." in m, m
+    assert "Last reply (" in m and "): Mistral (" in m, m
+    assert "It switched from Anthropic to Mistral partway." in m, m
 
 
 def leg_strangers(storm, owner: Owner) -> bool:
@@ -317,7 +317,7 @@ def leg_raise(storm, owner: Owner, kit) -> None:
     """The owner's confirm (still within the window of the proposal in leg_strangers)."""
     done = owner.ask("/budget confirm", "Done.")
     assert "The Anthropic monthly limit is now $3.00 (it was $1.00)." in done, done
-    assert "Paid calls to Anthropic resume now." in done, done
+    assert "The assistant can use Anthropic again now." in done, done
     row = prov_row(spend(storm), "anthropic")
     assert row["capCents"] == 300 and not row["frozen"], f"Anthropic still paused after the raise: {row}"
     changes = ((storm.orch().get("usage") or {}).get("ceiling") or {}).get("changes") or []
@@ -331,14 +331,14 @@ def leg_raise(storm, owner: Owner, kit) -> None:
     host = owner.turn("l80 resumed: reply with the single word pong")
     assert host == "anthropic", f"the turn after the raise ended on {host}"
     m = owner.ask("/model", "Last reply")
-    assert f"): Anthropic, {kit.MODEL}." in m, m
+    assert f"): Anthropic ({kit.MODEL})." in m, m
 
 
 def leg_guards(storm, owner: Owner) -> None:
     f = owner.ask("/budget anthropic 40", "If you mean it")
-    assert "send /budget anthropic 40 force." in f, f
+    assert "send /budget anthropic 40 yes." in f, f
     owner.ask("/budget anthropic 2", "Send /budget confirm within 2 minutes")
-    owner.ask("/usage", "Spending this month")
+    owner.ask("/usage", "on AI this month")
     c = owner.ask("/budget confirm", "nothing changed")
     assert "cancelled by your next message" in c, c
     assert prov_row(spend(storm), "anthropic")["capCents"] == 300, "a cancelled change applied"

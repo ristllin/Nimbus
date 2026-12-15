@@ -201,6 +201,7 @@ struct BudgetPlan {
   bool     overallFrozenBefore = false, overallFrozenAfter = false;
   uint64_t overallLimitAfter = 0;   // the overall ceiling after the change (when active)
   bool     targetFrozenBefore = false, targetFrozenAfter = false;   // a provider's own limit
+  bool     notReady = false;     // refused because the limits were not loaded yet (why says so)
   std::string why;               // NeedsForce / Refused / Unchanged: plain words
 };
 

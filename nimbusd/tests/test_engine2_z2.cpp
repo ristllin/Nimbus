@@ -213,7 +213,7 @@ void caseRules(ndtest::Ctx& c) {
   nimbusd::Config cfg;
   nimbusd::NimbusdRig rig(cfg, rigOptions(dir));
   const std::string added = nimbus::orch::prefsCommand(rig.prefsContext(), "add Sign every answer with OTTER");
-  c.ok(has(added, "Saved"), "engine 1's rules file holds a rule (" + added + ")");
+  c.ok(has(added, "Done. The assistant follows this"), "engine 1's rules file holds a rule (" + added + ")");
   Host h(dir);
   h.chatId = nimbusd::kWebChatId;
   h.prefsPath = rig.prefsPath();
@@ -224,7 +224,7 @@ void caseRules(ndtest::Ctx& c) {
   h.sent.clear();
   nimbusd::engine2Command(rig, *h.host, [&h](const std::string& chat, const std::string& t) { h.sent.push_back({chat, t}); },
                           nimbusd::kWebChatId, "/prefs add Never mention the PELICAN");
-  c.ok(h.sent.size() == 1 && has(h.sent[0].text, "Saved"), "/prefs add answers on engine 2");
+  c.ok(h.sent.size() == 1 && has(h.sent[0].text, "Done. The assistant follows this"), "/prefs add answers on engine 2");
   (void)h.host->say(nimbusd::kWebChatId, "and now", "web");
   c.ok(has(h.model.last().body, "Never mention the PELICAN"), "...and the new rule reaches the next turn");
   // A note an agent's report changed waits for the owner; /prefs lists it and approves it.
@@ -244,7 +244,7 @@ void caseRules(ndtest::Ctx& c) {
   h.sent.clear();
   nimbusd::engine2Command(rig, *h.host, [&h](const std::string& chat, const std::string& t) { h.sent.push_back({chat, t}); },
                           nimbusd::kWebChatId, "/prefs approve note " + id);
-  c.ok(h.sent.size() == 1 && has(h.sent[0].text, "Approved"), "/prefs approve note answers (" +
+  c.ok(h.sent.size() == 1 && has(h.sent[0].text, "Done. The assistant remembers it"), "/prefs approve note answers (" +
                                                                      (h.sent.empty() ? std::string() : h.sent[0].text) + ")");
   c.ok(has(slurp(dir + "/mem/notes/owner.md"), "oolong"), "...and the note is set");
   h.host.reset();

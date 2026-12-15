@@ -147,9 +147,9 @@ void test_an_overspend_month_tells_the_owner_once() {
   TEST_ASSERT_TRUE(s.file.effective() == HistoryProfile::Full);
   TEST_ASSERT_TRUE(a.fits && a.fit == HistoryProfile::Medium);   // large is counted at full's ratio
   TEST_ASSERT_TRUE(a.line.find("/budget profile medium") != std::string::npos);
-  TEST_ASSERT_TRUE(a.line.find("nothing changes otherwise") != std::string::npos);
+  TEST_ASSERT_TRUE(a.line.find("Nothing changes unless you do.") != std::string::npos);
   TEST_ASSERT_TRUE(a.clampDay > 0);
-  TEST_ASSERT_TRUE(a.line.find("reached on " + dayMonthText(a.clampDay)) != std::string::npos);
+  TEST_ASSERT_TRUE(a.line.find("monthly limit on " + dayMonthText(a.clampDay)) != std::string::npos);
   TEST_ASSERT_TRUE(a.record.find("medium would fit") != std::string::npos);
   // Told on the night it first knew: three observed nights (2 to 4 November) and over the line.
   TEST_ASSERT_EQUAL(3, (int)s.toldAt[0]);
@@ -188,11 +188,11 @@ void test_when_nothing_fits_it_says_so_and_names_the_date() {
   const BudgetAdvice a = s.told[0];
   assertPlain(a);
   TEST_ASSERT_FALSE(a.fits);
-  TEST_ASSERT_TRUE(a.line.find("Even the shortest") != std::string::npos);
+  TEST_ASSERT_TRUE(a.line.find("Remembering less of the conversation wouldn't be enough") != std::string::npos);
   // Told on the night of 4 November with 1 to 3 November spent (3 x 4.344 = 13.03 USD): at 4.344
   // USD a day the other 6.97 USD take 2 days counting the 4th: 5 November.
   TEST_ASSERT_EQUAL_STRING("5 November", dayMonthText(a.clampDay).c_str());
-  TEST_ASSERT_TRUE(a.line.find("reached on 5 November") != std::string::npos);
+  TEST_ASSERT_TRUE(a.line.find("monthly limit on 5 November") != std::string::npos);
   TEST_ASSERT_TRUE(s.file.effective() == HistoryProfile::Full);
 
   Sim reached(2026, 11, 1);   // spent at or over the ceiling when it first knows
@@ -207,7 +207,7 @@ void test_when_nothing_fits_it_says_so_and_names_the_date() {
   tiny.night();
   tiny.run(10);
   TEST_ASSERT_EQUAL(1, (int)tiny.told.size());
-  TEST_ASSERT_TRUE(tiny.told[0].line.find("raise the ceiling") != std::string::npos);
+  TEST_ASSERT_TRUE(tiny.told[0].line.find("raise the limit") != std::string::npos);
 }
 
 // The owner's smaller profile is respected and kept: in force from his command on, through
@@ -220,12 +220,12 @@ void test_an_owner_chosen_smaller_profile_is_kept() {
   TEST_ASSERT_EQUAL(1, (int)s.told.size());
   chooseProfile(s.file, HistoryProfile::Medium, s.day);   // the owner follows the advice
   TEST_ASSERT_TRUE(profileStatusText(s.file, BudgetFileRead::Ok).find("chosen by you") != std::string::npos);
-  TEST_ASSERT_TRUE(profileReplyText(s.file, "medium", true).find("stays until you change it") != std::string::npos);
+  TEST_ASSERT_TRUE(profileReplyText(s.file, "medium", true).find("Send /budget profile full to go back.") != std::string::npos);
   s.run(120);
   for (size_t i = 11; i < s.byNight.size(); i++) TEST_ASSERT_TRUE(s.byNight[i] == HistoryProfile::Medium);
   TEST_ASSERT_EQUAL(1, (int)s.told.size());   // 15 USD a month on medium: quiet from then on
   chooseProfile(s.file, HistoryProfile::Full, s.day);   // and back to the default
-  TEST_ASSERT_TRUE(profileReplyText(s.file, "full", true).find("back to full") != std::string::npos);
+  TEST_ASSERT_TRUE(profileReplyText(s.file, "full", true).find("as much of the conversation as possible again") != std::string::npos);
   TEST_ASSERT_TRUE(profileStatusText(s.file, BudgetFileRead::Ok).find("the default") != std::string::npos);
 }
 
@@ -290,7 +290,7 @@ void test_the_file_round_trips_and_a_bad_file_reads_as_the_default() {
   BudgetFile kept;
   TEST_ASSERT_TRUE(parseBudgetFile("{\"v\":1,\"profile\":\"tiny\",\"night\":-4}", kept) == BudgetFileRead::Corrupt);
   TEST_ASSERT_TRUE(kept.effective() == HistoryProfile::Tiny);
-  TEST_ASSERT_TRUE(profileStatusText(kept, BudgetFileRead::Corrupt).find("your chosen profile") != std::string::npos);
+  TEST_ASSERT_TRUE(profileStatusText(kept, BudgetFileRead::Corrupt).find("so tiny is in use") != std::string::npos);
   BudgetFile spaced;
   TEST_ASSERT_TRUE(parseBudgetFile(" { \"v\": 1, \"profile\": \"large\", \"obs\": [ 1, 2 ] }\n", spaced) ==
                    BudgetFileRead::Ok);
@@ -312,7 +312,7 @@ void test_the_file_round_trips_and_a_bad_file_reads_as_the_default() {
     x.profile = HistoryProfile::Small;   // whatever it held before
     TEST_ASSERT_TRUE_MESSAGE(parseBudgetFile(bad, x) == BudgetFileRead::Corrupt, bad);
     TEST_ASSERT_TRUE_MESSAGE(x.effective() == HistoryProfile::Full, bad);
-    TEST_ASSERT_TRUE(profileStatusText(x, BudgetFileRead::Corrupt).find("could not be read") != std::string::npos);
+    TEST_ASSERT_TRUE(profileStatusText(x, BudgetFileRead::Corrupt).find("couldn't be read") != std::string::npos);
   }
 }
 
@@ -345,7 +345,7 @@ void test_the_profile_command() {
   for (const char* bad : {"profile huge", "profile auto", "profile standard", "profile lean now", "profile 5"}) {
     r = parseBudgetArgs(bad);
     TEST_ASSERT_TRUE_MESSAGE(r.verb == BudgetVerb::Error, bad);
-    TEST_ASSERT_TRUE(r.error.find("/budget profile") != std::string::npos);
+    TEST_ASSERT_TRUE(r.error.find("Choose tiny, small, medium, large or full (the default).") != std::string::npos);
   }
   Command c;
   c.isCommand = true;
@@ -359,7 +359,7 @@ void test_the_profile_command() {
   chooseProfile(f, HistoryProfile::Small, 1);
   TEST_ASSERT_FALSE(profileCommandChanges(f, "small"));
   TEST_ASSERT_TRUE(profileCommandChanges(f, "full"));
-  TEST_ASSERT_TRUE(profileReplyText(f, "x", false).find("Unknown profile") != std::string::npos);
+  TEST_ASSERT_TRUE(profileReplyText(f, "x", false).find("There's no conversation memory setting called \"x\"") != std::string::npos);
   TEST_ASSERT_EQUAL_STRING("$23.10", usdText(23100000).c_str());
   TEST_ASSERT_EQUAL_STRING("$0.01", usdText(5000).c_str());
 }
@@ -387,16 +387,14 @@ void test_the_advice_waits_and_a_choice_is_observed_afresh() {
   TEST_ASSERT_EQUAL(1, (int)s.told.size());
 }
 
-// Owner ruling 82: the owner reads tokens. The advice names the fitting profile's size in tokens;
-// the status, the menu and the reply give each profile's due mark and keep in tokens first, bytes
-// after in parentheses.
-void test_the_owner_reads_tokens() {
-  TEST_ASSERT_EQUAL_STRING("about 37,800 tokens", tokensText(37785).c_str());
-  TEST_ASSERT_EQUAL_STRING("about 900 tokens", tokensText(870).c_str());
+// Owner ruling 82 named each profile's size in tokens; the owner's copy pass of 15 Dec 2026 (lane E2-COPYB, the voice
+// rules: no tokens, no byte sizes, numbers only when the person can use them) supersedes it: the advice, the status,
+// the menu and the reply name the setting and what it does, and the Usage page's record names the setting that fits.
+void test_the_owner_reads_what_a_setting_does_not_its_size() {
+  TEST_ASSERT_EQUAL_STRING("about 37,800 tokens", tokensText(37785).c_str());   // still the record's helper elsewhere
   Sim s(2026, 11, 1);
   s.baseUsdPerDay = 0.5;
   s.night();
-  // The device fills each profile's fold mark on its head (Sonnet: rNom 2.5).
   int told = 0;
   for (int d = 0; d < 6; d++) {
     const double usd = s.baseUsdPerDay * profileCostPermille(s.file.effective()) / 1000.0;
@@ -409,29 +407,30 @@ void test_the_owner_reads_tokens() {
       g.dueTokens[i] = profileMarksFor("anthropic", "claude-sonnet-5-5", true, (HistoryProfile)i).dueTokens;
     const BudgetAdvice a = governorNight(s.file, g);
     if (a.kind != BudgetAdvice::Kind::Advice) continue;
-    TEST_ASSERT_TRUE_MESSAGE(a.line.find("medium (about 24,000 tokens before a summary)") != std::string::npos,
+    TEST_ASSERT_TRUE_MESSAGE(a.line.find("reply /budget profile medium: replies remember a little less") != std::string::npos,
                              a.line.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(a.record.find("medium, about 24,000 tokens would fit") != std::string::npos,
-                             a.record.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(a.line.find("token") == std::string::npos, a.line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(a.line.find("ceiling") == std::string::npos, a.line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(a.record.find("medium would fit") != std::string::npos, a.record.c_str());
     TEST_ASSERT_TRUE(a.record.size() <= 111);
     told++;
   }
   TEST_ASSERT_EQUAL(1, told);
   ProfileMarks all[5];
   for (int i = 0; i < 5; i++) all[i] = profileMarksFor("anthropic", "claude-sonnet-5-5", true, (HistoryProfile)i);
-  TEST_ASSERT_EQUAL_UINT32(94464, all[4].dueBytes);   // full: v5.1.2's own
-  TEST_ASSERT_EQUAL_UINT32(37785, all[4].dueTokens);  // at 2.5 B a token
   BudgetFile f;
   const std::string status = profileStatusText(f, BudgetFileRead::Ok, all[4]);
-  TEST_ASSERT_TRUE_MESSAGE(status.find("about 37,800 tokens before a summary, keeping about 23,600 tokens (94464 / "
-                                       "59040 B)") != std::string::npos,
+  TEST_ASSERT_EQUAL_STRING("Conversation memory: full (the default: replies remember as much of the chat as possible).",
                            status.c_str());
   const std::string menu = profileReplyText(f, "", true, all);
-  TEST_ASSERT_TRUE_MESSAGE(menu.find("full (the default): about 37,800 tokens") != std::string::npos, menu.c_str());
-  TEST_ASSERT_TRUE(menu.find("tiny: about 9,800 tokens") != std::string::npos);
-  TEST_ASSERT_TRUE(menu.find("full (the default)") < menu.find("tiny:"));
+  TEST_ASSERT_TRUE_MESSAGE(menu.find("Choose one, for example /budget profile medium: full (the default, remembers the "
+                                     "most), large, medium, small, tiny (remembers least, costs least).") != std::string::npos,
+                           menu.c_str());
+  for (const std::string& t : {status, menu}) TEST_ASSERT_TRUE(t.find("token") == std::string::npos && t.find(" B)") == std::string::npos);
   chooseProfile(f, HistoryProfile::Medium, 1);
-  TEST_ASSERT_TRUE(profileReplyText(f, "medium", true, all).find("medium, about 24,000 tokens") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("Done. Replies now remember less of the conversation and cost less (medium). Send /budget "
+                           "profile full to go back.",
+                           profileReplyText(f, "medium", true, all).c_str());
 }
 
 }  // namespace
@@ -447,6 +446,6 @@ int main(int, char**) {
   RUN_TEST(test_the_cost_ratios_are_the_measured_ones);
   RUN_TEST(test_the_profile_command);
   RUN_TEST(test_the_advice_waits_and_a_choice_is_observed_afresh);
-  RUN_TEST(test_the_owner_reads_tokens);
+  RUN_TEST(test_the_owner_reads_what_a_setting_does_not_its_size);
   return UNITY_END();
 }
