@@ -65,7 +65,7 @@ test('a failed Save keeps the tick and says so', async ({ page }) => {
   await page.locator('#modInjection').check();
   st.failNext = true;
   await page.locator('#modSave').click();
-  await expect(page.locator('#modmsg')).toHaveText("Couldn't save. Your choices are kept; try again.");
+  await expect(page.locator('#modmsg')).toHaveText("Couldn't save. Your changes are kept; try again.");
   await refresh(page);
   await expect(page.locator('#modInjection')).toBeChecked();
   expect(dev.modInjection).toBe(0);

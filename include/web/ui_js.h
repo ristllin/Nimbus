@@ -17,20 +17,40 @@
 static const char UI_JS[] PROGMEM = R"=====(<script>
 const $=id=>document.getElementById(id);
 )====="
-// A refresh never overwrites a control the person changed and has not saved (owner,
-// 15 Dec 2026: a guest-moderation tick vanished within 5 s). A person's edit marks the
-// control (data-dirty; a radio marks its whole group); every poller writes a control
-// through _put, which leaves a marked or focused one alone and clears the mark once the
-// device reports the same value. A successful save clears the marks of what it posted.
+// A refresh never shows a value the device does not have, and never wipes an edit
+// waiting for its Save (owner, 15 Dec 2026: a guest-moderation tick vanished within 5 s;
+// review of f0d78cabb). One mechanism:
+//  - SAVES lists every control a poller writes that has a Save button: its Save, the
+//    line that reports it, its fields. A person's edit of one marks it (data-dirty) and
+//    clears that Save's line; a refresh leaves it alone; a successful Save clears the
+//    marks of every field it posted (_ssaved), so the next refresh shows what the device
+//    stored; a failed Save keeps them and its line says so.
+//  - Every other control applies on change and is never marked: while its write is in
+//    flight no refresh lands, and once it answers the next refresh shows the device.
+//  - Ordering: a settings POST bumps _wg; a refresh that started before a write, or
+//    answers while one is in flight, is dropped (_fresh).
+// _put leaves a focused text field alone too (typing in progress).
 R"=====(
-function _mark(e){const t=e.target;if(!/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))return;
-  (t.type==='radio'?document.querySelectorAll('input[name="'+t.name+'"]'):[t]).forEach(x=>x.dataset.dirty=1);}
+const SAVES={fetchpolsave:'fetchpolmsg fetchpol',modSave:'modmsg modInbound modOutbound modInjection',
+  toolusesave:'toolusemsg loopRounds loopDeadline compactKB tlsSlots tlsVerify capProbe capProbeH',
+  orchsave:'orchmsg custBase custConv custModel',savedir:'dirmsg directive',tchCalSave:'- tchCal',
+  protSave:'- sleepMv wakeMv sleepOvr brightOvr battCapMah battRtop battRbot battChem battCells battCurve',
+  embsave:'embmsg emb_provider emb_model emb_dims'},_SOF={};
+for(const k in SAVES)SAVES[k].split(' ').slice(1).forEach(i=>_SOF[i]=k);
+function _saveOf(e){return e.dataset&&e.dataset.e2?'toolusesave':_SOF[e.id];}
+function _mark(e){const t=e.target,k=_saveOf(t);if(!k)return;t.dataset.dirty=1;const m=$(SAVES[k].split(' ')[0]);if(m)m.textContent='';}
 document.addEventListener('input',_mark,true);document.addEventListener('change',_mark,true);
+function _ssaved(k){SAVES[k].split(' ').slice(1).forEach(i=>{const e=$(i);if(e)delete e.dataset.dirty;});
+  if(k==='toolusesave')document.querySelectorAll('[data-e2]').forEach(e=>delete e.dataset.dirty);}
+const _NS="Couldn't save. Your changes are kept; try again.";
 function _isChk(e){return e.type==='checkbox'||e.type==='radio';}
 function _kept(e,v){if(!e)return true;if(String(_isChk(e)?e.checked:e.value)===String(_isChk(e)?!!v:v)){delete e.dataset.dirty;return false;}
-  return e===document.activeElement||!!e.dataset.dirty;}
+  return !!e.dataset.dirty||(e===document.activeElement&&!_isChk(e)&&e.tagName!=='SELECT');}
 function _put(e,v){if(!_kept(e,v))e[_isChk(e)?'checked':'value']=_isChk(e)?!!v:v;}
-function _saved(b){for(const k in b){const e=$(k)||$(k.toLowerCase());if(e)delete e.dataset.dirty;}}
+var _wg=0,_wn=0;
+{const f=window.fetch.bind(window);window.fetch=(u,o)=>{if(!(o&&o.method==='POST'&&/^\/api\/(config|orch|telegram|mem\/embedcfg)/.test(u)))return f(u,o);
+  _wg++;_wn++;const d=()=>{_wn--;_wg++;};return f(u,o).then(r=>{d();return r;},e=>{d();throw e;});};}
+function _fresh(g){return !_wn&&g===_wg;}
 )====="
 // Hosted (Virtual Nimbus) honest-UI flag (CUM-279): nimbusd's bootstrap sets
 // window.NIMBUS_HOSTED before this runs; hides device-only chrome that is faked or
@@ -1044,11 +1064,11 @@ R"=====(
 R"=====(
     }
     if(d.autoUpd!==undefined){const au=$('autoUpd');
-      if(!_kept(au,d.autoUpd)){au.checked=!!d.autoUpd;
+      if(au){_put(au,d.autoUpd);
         au.onchange=()=>{const f=new FormData();f.append('autoUpd',au.checked?'1':'0');
           fetch('/api/config',{method:'POST',body:f}).then(jok).then(()=>toast(au.checked?'Auto-update on':'Auto-update off')).catch(failToast);};}}
     if(d.usbCfm!==undefined){const uc=$('usbCfm');
-      if(!_kept(uc,d.usbCfm)){uc.checked=!!d.usbCfm;
+      if(uc){_put(uc,d.usbCfm);
         uc.onchange=()=>{const f=new FormData();f.append('usbCfm',uc.checked?'1':'0');
           fetch('/api/config',{method:'POST',body:f}).then(jok).then(()=>toast(uc.checked?'USB confirm on':'USB confirm off')).catch(failToast);};}}
 )====="
@@ -1123,12 +1143,12 @@ R"=====(
     const np=$('battNoRead'); if(np)np.style.display=(d.batt.battMon&&!bLive)?'':'none';
     const bMsg=(on,y,n)=>bLive?(on?y:n):(d.batt.battMon?'Saved, waiting for a battery':'Applies when monitoring is on');
     const lr=$('lbRing');
-    if(!_kept(lr,d.batt.lbRing)){lr.checked=!!d.batt.lbRing;
+    if(lr){_put(lr,d.batt.lbRing);
       lr.onchange=()=>{const f=new FormData();f.append('lbRing',lr.checked?'1':'0');
         fetch('/api/config',{method:'POST',body:f}).then(jok)
           .then(()=>toast(bMsg(lr.checked,'Low-battery light on','Low-battery light off'))).catch(failToast);};}
     const ls=$('lbSaver');
-    if(!_kept(ls,d.batt.lbSaver)){ls.checked=!!d.batt.lbSaver;
+    if(ls){_put(ls,d.batt.lbSaver);
       ls.onchange=()=>{const f=new FormData();f.append('lbSaver',ls.checked?'1':'0');
         fetch('/api/config',{method:'POST',body:f}).then(jok)
           .then(()=>toast(bMsg(ls.checked,'Power saving on','Power saving off'))).catch(failToast);};}
@@ -1137,7 +1157,7 @@ R"=====(
     // all-in-one owner can turn it on before a pack is ever read). Boot-applied.
 R"=====(
     const bm=$('battMon');
-    if(!_kept(bm,d.batt.battMon)){bm.checked=!!d.batt.battMon;
+    if(bm){_put(bm,d.batt.battMon);
       bm.onchange=()=>{const f=new FormData();f.append('battMon',bm.checked?'1':'0');
         fetch('/api/config',{method:'POST',body:f}).then(jok)
           .then(()=>{toast('Restart to apply');            // CUM-270: offer the control directly
@@ -1206,7 +1226,7 @@ R"=====(
         {cond:dividerChanged, msg:'Changed the sense resistors?\n\nThis re-scales every voltage reading, so the full-charge calibration is now stale. Re-run Calibrate on a fully charged pack afterward.', opts:{ok:'Save Changes'}}
       ]).then(function(ok){ if(!ok)return;
         var pbtn=$('protSave');
-        fetch('/api/config',{method:'POST',body:f}).then(jok).then(function(j){if(pbtn){pbtn.textContent='Saved';setTimeout(function(){pbtn.textContent='Save';},1200);}toast((j&&j.warn)?j.warn:'Battery settings saved');if(j&&j.warn)loadState();}).catch(failToast);
+        fetch('/api/config',{method:'POST',body:f}).then(jok).then(function(j){_ssaved('protSave');if(pbtn){pbtn.textContent='Saved';setTimeout(function(){pbtn.textContent='Save';},1200);}toast((j&&j.warn)?j.warn:'Battery settings saved');loadState();}).catch(function(e){failToast(e);if(pbtn){pbtn.textContent='Not saved';setTimeout(function(){pbtn.textContent='Save';},2500);}});
       });
     };
 )====="
@@ -1410,7 +1430,7 @@ R"=====(
   // the 180-degree flip remains a runtime choice.
 R"=====(
   const sf=$('scrFlip');
-  if(!_kept(sf,d.scrFlip)){sf.checked=!!d.scrFlip;
+  if(sf){_put(sf,d.scrFlip);
     sf.onchange=()=>{const f=new FormData();f.append('scrFlip',sf.checked?'1':'0');
       fetch('/api/config',{method:'POST',body:f}).then(jok)
         .then(()=>toast(sf.checked?'Display flipped':'Display normal')).catch(failToast);};}
@@ -1419,7 +1439,7 @@ R"=====(
   // setter for an owner whose touch panel is dead. Clamp 0..1440 client-side too.
 R"=====(
   const sm=$('saverMin');
-  if(d.saverMin!==undefined&&!_kept(sm,d.saverMin)){sm.value=d.saverMin;
+  if(sm&&d.saverMin!==undefined){_put(sm,d.saverMin);
     sm.onchange=()=>{let v=parseInt(sm.value,10);if(isNaN(v))v=5;if(v<0)v=0;if(v>1440)v=1440;sm.value=v;
       const f=new FormData();f.append('saverMin',String(v));
       fetch('/api/config',{method:'POST',body:f}).then(jok)
@@ -1683,7 +1703,7 @@ function _tzLocalStr(ms){const d=new Date(ms);
 // never catch a wrong timezone).
 R"=====(
 function tzMatchesBrowser(c){return !!(c&&c.local)&&_tzLocalStr(c.epoch*1000)===c.local;}
-function loadState(){if(!canPoll())return;fetch('/api/state').then(r=>r.json()).then(applyState).catch(()=>{});}
+function loadState(){if(!canPoll())return;const g=_wg;fetch('/api/state').then(r=>r.json()).then(d=>{if(_fresh(g))applyState(d);}).catch(()=>{});}
 )====="
 // Poll /api/state until an OTA check settles to a definitive otaResult, so the
 // "Check for updates" verdict is read from the SAME field the panel shows and
@@ -2220,7 +2240,7 @@ function apply(body){
 R"=====(
   return fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:new URLSearchParams(body).toString()})
-   .then(jok).then(()=>{_saved(body);toast('Saved');loadState();return true;})
+   .then(jok).then(()=>{toast('Saved');loadState();return true;})
    .catch(e=>{failToast(e);return false;});
 }
 
@@ -2764,10 +2784,10 @@ function modelPick(id,val){
      return r.json().catch(()=>({})).then(j=>{
        setProvMsg(prov,(j&&j.error)||'Couldn\'t save that model. Pick another one.',true);
 )====="
-       // Let the poll put the select back on the stored model (a focused or edited
-       // select is never re-synced - it would keep showing the refused one).
+       // Let the poll put the select back on the stored model (a focused select
+       // is never re-synced - it would keep showing the refused one).
 R"=====(
-       const s=$(id);if(s){s.blur();delete s.dataset.dirty;}
+       const s=$(id);if(s)s.blur();
        toast('Pick another model');loadOrch();});})
    .catch(e=>failToast(e));
 }
@@ -2911,10 +2931,11 @@ function provSync(name,p){
 R"=====(
 function modelSelSig(choices,verified){return (choices||'')+'|'+(verified?1:0)+'|'+MODELCAT_SIG+'|'+(_um()?'p':'');}
 function syncModelSel(id,cur,choices,verified){
-  const s=$(id),want=modelCurOf(id.substring(id.indexOf('_')+1),cur); if(_kept(s,want))return;   // mid-pick or unsaved: hands off
+  const s=$(id); if(!s||document.activeElement===s)return;   // mid-pick: hands off
   const sig=modelSelSig(choices,verified);
   if(s.dataset.sig!==sig){s.replaceWith(modelSel(id,cur,choices,verified));return;}
-  s.value=want;
+  const want=modelCurOf(id.substring(id.indexOf('_')+1),cur);
+  if(s.value!==want)s.value=want;
 }
 )====="
 // Fetch the uncapped catalog (GET /api/models) into MODELCAT, then re-sync any
@@ -3297,13 +3318,13 @@ function _safetyPoll(n){
 }
 if($('fetchpolsave'))$('fetchpolsave').onclick=()=>{
   orchApply({fetchPol:$('fetchpol').value}).then(ok=>{
-    $('fetchpolmsg').textContent=ok!==false?'Saved.':"Couldn't save. Your choice is kept; try again.";
+    if(ok)_ssaved('fetchpolsave');$('fetchpolmsg').textContent=ok?'Saved.':_NS;
   });
 };
 if($('modSave'))$('modSave').onclick=()=>{
   orchApply({modInbound:$('modInbound').checked?1:0,modOutbound:$('modOutbound').checked?1:0,
              modInjection:$('modInjection').checked?1:0}).then(ok=>{
-    $('modmsg').textContent=ok!==false?'Saved.':"Couldn't save. Your choices are kept; try again.";
+    if(ok)_ssaved('modSave');$('modmsg').textContent=ok?'Saved.':_NS;
   });
 };
 function renderBudgets(bp){
@@ -3686,7 +3707,7 @@ _fillProvSelect($('price_prov'),'openai');
 // History loads lazily on the Usage tab (review: an unconditional page-load fetch
 // pulled the multi-KB bucket payload in EVERY mode, including Notifier).
 R"=====(
-function loadOrch(){if(!canPoll())return;fetch('/api/orch').then(r=>r.json()).then(applyOrch).catch(()=>{});}
+function loadOrch(){if(!canPoll())return;const g=_wg;fetch('/api/orch').then(r=>r.json()).then(d=>{if(_fresh(g))applyOrch(d);}).catch(()=>{});}
 )====="
 // Connectors: GET is SANITIZED (secrets -> hasTok/hasOauth flags), shown as status
 // only; the textarea is for authoring and a save REPLACES the whole list (so a
@@ -4145,7 +4166,7 @@ R"=====(
     if(err){_refuseErr=err;_lastFail=400;failToast(400);return Promise.resolve(false);}}
   return fetch('/api/orch',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:new URLSearchParams(body).toString()})
-   .then(jok).then(()=>{_saved(body);toast('Saved');loadOrch();return true;})
+   .then(jok).then(()=>{toast('Saved');loadOrch();return true;})
    .catch(e=>{failToast(e);return false;});
 }
 )====="
@@ -4262,7 +4283,7 @@ R"=====(
     if(n[0]>=n[1]||n[2]>=n[3]){toast('Each min must be below its max');return;}
     if(p.length===5&&n[4]>7){toast('Flags must be 0-7');return;}
   }
-  orchApply({tchCal:v});
+  orchApply({tchCal:v}).then(ok=>{if(ok)_ssaved('tchCalSave');});
 };
 $('sfxVol').oninput=()=>{$('sfxVolPct').textContent=$('sfxVol').value+'%';};
 $('sfxVol').onchange=()=>orchApply({sfxVol:$('sfxVol').value});
@@ -4300,27 +4321,23 @@ R"=====(
 function _orchSavePayload(){
   if(HOSTED)return {orchLoop:$('orchLoop').checked?1:0,orchTrace:$('orchTrace').checked?1:0};   // the rest is fixed here
   return {custBase:$('custBase').value,custKey:$('custKey').value,
-    custConv:$('custConv').value,custModel:$('custModel').value,
-    tgToken:$('tgToken').value,
-    orchLoop:$('orchLoop').checked?1:0,
-    midFail:$('midFail')&&$('midFail').checked?1:0,
-    codeSbx:$('codeSbx')&&$('codeSbx').checked?1:0,
-    orchTrace:$('orchTrace').checked?1:0,
-    loopRounds:$('loopRounds').value,loopDeadline:$('loopDeadline').value,tlsSlots:$('tlsSlots').value,compactKB:$('compactKB').value,
-    tlsVerify:$('tlsVerify').checked?1:0,
-    capProbe:$('capProbe')?$('capProbe').value:1,
-    capProbeH:($('capProbeH')&&$('capProbeH').value)?$('capProbeH').value:24};}
+    custConv:$('custConv').value,custModel:$('custModel').value,tgToken:$('tgToken').value};}
 )====="
-// The Tools "Save Changes" stores only the Tool use fields: never the Telegram
-// token or a provider field from another subtab.
+// Each Save Changes posts only its own subtab's fields (review of f0d78cabb): the Models
+// save used to post every Tool use field too, so an edit left unsaved there was saved
+// from here without a word. The Tool use switches save themselves on change; posting
+// their state here again changes nothing.
 R"=====(
-function _toolUsePayload(){const a=_orchSavePayload();document.querySelectorAll('[data-e2]').forEach(i=>a[i.id]=i.value);
-  ['custBase','custKey','custConv','custModel','tgToken'].forEach(k=>delete a[k]);return a;}
+function _toolUsePayload(){const c=k=>$(k)&&$(k).checked?1:0,a=HOSTED?{orchLoop:c('orchLoop'),orchTrace:c('orchTrace')}:{orchLoop:c('orchLoop'),midFail:c('midFail'),codeSbx:c('codeSbx'),
+    orchTrace:c('orchTrace'),loopRounds:$('loopRounds').value,loopDeadline:$('loopDeadline').value,tlsSlots:$('tlsSlots').value,
+    compactKB:$('compactKB').value,tlsVerify:c('tlsVerify'),capProbe:$('capProbe')?$('capProbe').value:1,
+    capProbeH:($('capProbeH')&&$('capProbeH').value)?$('capProbeH').value:24};
+  document.querySelectorAll('[data-e2]').forEach(i=>a[i.id]=i.value);return a;}
 $('orchsave').onclick=()=>{
   $('orchmsg').textContent='Saving…';$('orchmsg').style.cssText='';
   orchApply(_orchSavePayload())
   .then(ok=>{saveVerdict(ok,'Orchestrator settings saved.');
-    if(ok){const hadTok=!!$('tgToken').value;$('custKey').value='';$('tgToken').value='';
+    if(ok){_ssaved('orchsave');const hadTok=!!$('tgToken').value;$('custKey').value='';$('tgToken').value='';
 )====="
       // The device runs a getMe verify on the arbited task (~a few s). Re-poll a few
       // times so the "verifying… → verified/rejected" verdict lands without a refresh.
@@ -4333,14 +4350,14 @@ R"=====(
 };
 $('toolusesave')&&($('toolusesave').onclick=()=>{
   const m=$('toolusemsg'); if(m){m.textContent='Saving…';m.style.cssText='';}
-  orchApply(_toolUsePayload()).then(ok=>{if(m){m.textContent=ok===false?'✗ Save failed - try again.':'✓ Tool use settings saved.';m.style.cssText=ok===false?'color:#e77;font-weight:bold':'color:#7fd1c8;font-weight:bold';}});
+  orchApply(_toolUsePayload()).then(ok=>{if(ok)_ssaved('toolusesave');if(m){m.textContent=ok===false?'✗ Save failed - try again.':'✓ Tool use settings saved.';m.style.cssText=ok===false?'color:#e77;font-weight:bold':'color:#7fd1c8;font-weight:bold';}});
 });
 let _tgVerifyWatch=false;
 $('savedir').onclick=()=>{
   const v=$('directive').value, mx=window.__dirMax||1500, m=$('dirmsg');
   if(v.length>mx){if(m)m.textContent='Too long - keep it under '+mx+' characters.';return;}
   if(m)m.textContent='';
-  orchApply({sysPrompt:v}).then(ok=>saveVerdict(ok,'Directive saved - applies from the next turn.'));
+  orchApply({sysPrompt:v}).then(ok=>{if(ok)_ssaved('savedir');saveVerdict(ok,'Directive saved - applies from the next turn.');});
 };
 )====="
 // Revert clears the stored directive so the shipped default takes over (an empty
@@ -4697,8 +4714,8 @@ setInterval(loadHealth,8000);
 // ---- Memory dashboard (Part B Ph3/Ph4) ----
 R"=====(
 function loadMemStats(){
-  if(!canPoll())return;
-  fetch('/api/mem/stats').then(cardJson).then(d=>{
+  if(!canPoll())return;const g=_wg;
+  fetch('/api/mem/stats').then(cardJson).then(d=>{if(!_fresh(g))return;
     cardBusyNote('tierbanner',false);
     window._sdMissing=!!d.sdMissing;
 )====="
@@ -4941,7 +4958,7 @@ $('embsave').onclick=()=>{
   const changed=locked&&(prov!=_embState.embed.provider||model!=_embState.embed.model||dims!=_embState.embed.dims);
   const save=(reset)=>fetch('/api/mem/embedcfg',{method:'POST',
       headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body+(reset?'&reset=1':'')})
-    .then(jok).then(()=>{toast(reset?'Memory reset and saved':'Saved');msg.textContent=reset?'Memories erased - new model saved.':'Saved.';loadMemStats();loadMemList();})
+    .then(jok).then(()=>{_ssaved('embsave');toast(reset?'Memory reset and saved':'Saved');msg.textContent=reset?'Memories erased - new model saved.':'Saved.';loadMemStats();loadMemList();})
     .catch(e=>{failToast(e);msg.textContent=saveFailText(e,'Save failed - try again.');});
   btn.disabled=true; msg.textContent='Verifying the model…';
 )====="
@@ -5575,7 +5592,7 @@ R"=====(
 // ---- Telegram access (P8): chips + first-message approval + public mode ----
 R"=====(
 function tgPost(u,b,okMsg){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-  body:new URLSearchParams(b).toString()}).then(jok).then(()=>{if(okMsg)toast(okMsg);loadTelegram();}).catch(failToast);}
+  body:new URLSearchParams(b).toString()}).then(jok).then(()=>{if(okMsg)toast(okMsg);loadTelegram();}).catch(e=>{failToast(e);loadTelegram();});}
 )====="
 // v3.7.0 people: role + limits per chat, fetched alongside the allowlist.
 // These three were REFERENCED by the panel below and never defined - the
@@ -5602,7 +5619,7 @@ function loadTelegram(){
   // Token-gated GET (previews are owner-only) - attach the token explicitly since
   // the global fetch wrapper only adds it to mutating requests.
 R"=====(
-  fetch('/api/telegram').then(jok).then(d=>{
+  const g=_wg;fetch('/api/telegram').then(jok).then(d=>{if(!_fresh(g))return;
     _put($('tgPublic'),d.public);
 )====="
     // pending approvals (highlighted)
