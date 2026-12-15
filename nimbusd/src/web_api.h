@@ -322,7 +322,7 @@ class WebApi {
       if (*code == 404) out = noFoldChat();
       else if (*code == 409)   // lane E2-Z2 (G25): engine 2 compacts on its own
         out = ApiResp{409, "application/json",
-                      R"({"error":"The new engine summarizes this conversation on its own. Send /compact in the chat to do it now."})"};
+                      R"({"error":"The assistant summarizes this conversation on its own. Send /compact in the chat to do it now."})"};
       else if (*code == 429)
         out = ApiResp{429, "application/json", R"({"error":"Other summaries are waiting. Try again in a few minutes."})"};
       else out.status = 202;
@@ -1127,13 +1127,15 @@ class WebApi {
         a.add(line);
         a.add(0);
       };
-      add("orchTrace", "The new engine always keeps the record of each turn; this switch does nothing there.");
-      add("orchLoop", "The new engine always works through its tools; this switch does nothing there.");
-      // Lane E2-Z9 (G12): engine 1's turn controls, each with the setting the new engine reads instead.
-      add("loopRounds", "Not used by the new engine: its round limit is Max rounds.");
-      add("loopDeadline", "Not used by the new engine: its time limit is Hard time limit.");
-      add("compactKB", "Not used by the new engine: it compacts by Recent part and Summary budget.");
-      add("scratchview", "The new engine keeps no scratchpad: its notes are on the Rules page.");   // E2-Z18 (G83)
+      // The copy pass of 15 Dec 2026, in step with the device (src/net/webui.cpp): a hidden control needs no
+      // line; the one a person still reads names the page as it shows it.
+      add("orchTrace", "");
+      add("orchLoop", "");
+      // Lane E2-Z9 (G12): engine 1's turn controls; the engine reads Max rounds and Hard time limit instead.
+      add("loopRounds", "");
+      add("loopDeadline", "");
+      add("compactKB", "");
+      add("scratchview", "The assistant's notes are now under Standing rules on the Memory page.");   // E2-Z18 (G83)
       namespace tx = nimbus::orch::tx;
       const tx::EngineSettings e2 = tx::clampSettings(st.e2);
       nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e2);   // lane E2-Z16: the page's rows, as the device sends
@@ -1716,8 +1718,8 @@ class WebApi {
     // Lane DEF: paid calls are paused at the monthly spend ceiling: answer at once.
     if (nimbus::orch::spendFrozen())
       return ApiResp{409, "application/json",
-                     R"({"error":"Paid AI calls are paused: this month's spend ceiling is reached. )"
-                     R"(Raise it on Assistant > Usage.","code":"spend_ceiling"})"};
+                     R"({"error":"Not answered: this month's spending limit is reached. )"
+                     R"(Raise it under Assistant > Usage.","code":"spend_ceiling"})"};   // in step with the device
     // A mid-turn message is QUEUED, never rejected: the prompt row is recorded and
     // the turn is posted to the engine mailbox (which runs turns strictly in order).
     // The turn id IS this prompt row's seq, and it rides the postMessage so every
