@@ -5234,17 +5234,17 @@ $('skAuto')&&($('skAuto').onchange=()=>{
     .then(()=>toast($('skAuto').checked?'The assistant may approve its own changes':'Changes wait for your approval again'))
     .catch(()=>{$('skAuto').checked=!$('skAuto').checked;toast('The switch could not be written');});
 });
-var _skLoaded='',_skBase='',_skSeq=0,_skAt=0,_skAgreed='',_skBusy='';
+var _skLoaded='',_skBase='',_skSeq=0,_skAt=0,_skAgreed='',_skBusy='',_skFresh='';
 const _skId=/^[A-Za-z0-9_-]{1,23}$/,_skSay=t=>{$('skMsg').textContent=t;},_skNone='Open a skill or create a new one first.',
   _skFail=id=>_skSay('Could not load "'+id+'" - try again.'),_skLose=t=>uiConfirm(t+' Your unsaved changes to "'+(_skLoaded||'the editor')+'" are lost.',{ok:'Discard Changes',danger:true});
 function _skTo(){$('skTo').textContent=_skLoaded?'Editing: '+_skLoaded:'';}
-function _skClr(){++_skSeq;_skLoaded=_skBase=$('skMd').value=$('skNext').value=$('skId').value='';_skTo();}
+function _skClr(){++_skSeq;cardBusyNote('skMsg',false);_skLoaded=_skBase=_skFresh=$('skMd').value=$('skNext').value=$('skId').value='';_skTo();}
 
 function loadSkillMd(id,quiet){const q=++_skSeq;
   fetch('/api/skills/get?id='+encodeURIComponent(id)).then(jok).then(d=>{if(q!==_skSeq)return;
     cardBusyNote('skMsg',false);
     if($('skMd').value!==_skAgreed){$('skId').value=_skLoaded;return _skSay('Did not open "'+id+'": the editor changed while it loaded.');}
-    _skLoaded=$('skId').value=id;_skBase=$('skMd').value=d.md||'';_skTo();
+    _skLoaded=$('skId').value=id;_skBase=$('skMd').value=d.md||'';_skFresh='';_skTo();
     $('skNext').value=d.next_md||'';
     $('skNextWrap').style.display=d.next_md?'block':'none';
     _skSay(d.source==='builtin'?'Built-in skill (read-only) - Save stores an editable copy under the same id':'Loaded from the device');
@@ -5266,12 +5266,12 @@ function skNew(pre){_openModal({kind:'prompt',title:'New skill',body:'Letters, d
     ok:'Start Empty',alt:'Start From Editor',valid:_skId}).then(v=>{if(v==null)return;
   const copy=typeof v==='object',id=(copy?v.alt:v).trim(),h=SKALL.find(s=>s.id.toLowerCase()===id.toLowerCase()),s0=_skSeq,t0=$('skMd').value;
   _skSay('Checking "'+id+'"...');
-  fetch('/api/skills/get?id='+encodeURIComponent(id)).then(r=>r.ok?r.json():r.status!==404||h&&h.id===id?Promise.reject():h?{c:1}:0).then(d=>{
+  fetch('/api/skills/get?id='+encodeURIComponent(id)).then(r=>r.ok?r.json():r.status!==404?Promise.reject():(h&&loadSkills(),h&&h.id!==id?{c:1}:0)).then(d=>{
     if(s0!==_skSeq||t0!==$('skMd').value)return _skSay('Did not start "'+id+'": the editor changed while checking.');
     const at=h?h.id:d&&d.id||id;
     if(d&&d.c)return _skSay('"'+at+'" exists with the same name in another case.');
     if(d)return _skSay(''),uiConfirm('"'+at+'" already exists. Open it?',{ok:'Open'}).then(ok=>{if(ok)_skOpen(at);});
-    const go=()=>{++_skSeq;_skLoaded=$('skId').value=id;_skBase='';if(!copy)$('skMd').value=$('skMd').placeholder;
+    const go=()=>{++_skSeq;cardBusyNote('skMsg',false);_skLoaded=_skFresh=$('skId').value=id;_skBase='';if(!copy)$('skMd').value=$('skMd').placeholder;
       $('skNext').value='';$('skNextWrap').style.display='none';_skTo();_skSay('New skill - Save creates it.');};
     if(copy||$('skMd').value===_skBase)return go();
     _skLose('Start "'+id+'" empty?').then(ok=>ok?go():_skSay(''));},()=>_skSay('Could not check "'+id+'" - try again.'));});}
@@ -5305,18 +5305,20 @@ $('skSave')&&($('skSave').onclick=()=>{if(!_skLoaded)return _skSay(_skNone);if(_
   cardBusyNote('skMsg',false);setTimeout(()=>c.abort(),25000);
   fetch('/api/skills/save',{method:'POST',body:fd,signal:c.signal})
     .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
-    .then(j=>{if(id===_skLoaded&&$('skMd').value===md)_skBase=md;
+    .then(j=>{if(id===_skLoaded&&$('skMd').value===md)_skBase=md;if(_skFresh===id)_skFresh='';
       _skSay('Saved "'+id+'"'+(j.rev?(' (revision '+j.rev+')'):'')+(j.warnings&&j.warnings.length?(' - '+j.warnings.join('; ')):''));loadSkills();})
-    .catch(e=>_skSay(c.signal.aborted?saveFailText('timeout'):'Failed to save "'+id+'": '+e)).finally(()=>{_skBusy='';});
+    .catch(e=>{if(typeof e=='object'){if(_skFresh===id)_skFresh='';loadSkills();}
+      _skSay(c.signal.aborted?'No answer in time. Your text is still here: press Save again.':'Failed to save "'+id+'": '+e);}).finally(()=>{_skBusy='';});
 });
 $('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_skNone);if(_skBusy===id)return _skSay('Still saving "'+id+'".');
-  if(!_skBase&&!SKALL.some(s=>s.id===id))return uiConfirm('Discard the new skill "'+id+'"? Nothing is stored yet.',{ok:'Discard',danger:true}).then(ok=>{if(ok&&id===_skLoaded){_skClr();_skSay('');}});
+  if(_skFresh===id&&!SKALL.some(s=>s.id===id))return uiConfirm('Discard the new skill "'+id+'"? Nothing is stored yet.',{ok:'Discard',danger:true}).then(ok=>{if(ok&&id===_skLoaded){_skClr();_skSay('');}});
   uiConfirm('Delete the skill "'+id+'"?',{ok:'Delete Skill',danger:true}).then(ok=>{ if(!ok)return;
   if(id!==_skLoaded)return _skSay('Not deleted: the editor now shows "'+_skLoaded+'".');
-  ++_skSeq;cardBusyNote('skMsg',false);const fd=new FormData();fd.append('id',id);
+  ++_skSeq;cardBusyNote('skMsg',false);const t=$('skMd').value,fd=new FormData();fd.append('id',id);
   fetch('/api/skills/delete',{method:'POST',body:fd})
     .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
-    .then(()=>{if(id===_skLoaded)_skClr();_skSay('Deleted "'+id+'"');loadSkills();})
+    .then(()=>{loadSkills();if(id!==_skLoaded)return _skSay('Deleted "'+id+'"');if($('skMd').value===t)return _skClr(),_skSay('Deleted "'+id+'"');
+      _skBase='';_skFresh=id;_skSay('Deleted "'+id+'". Your text is still here: Save stores it again.');})
     .catch(e=>_skSay('Failed: '+e));});
 });
 const GRPLBL={registry:'Available now',device:'Device actions',
