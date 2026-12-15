@@ -51,7 +51,7 @@ TODAY_IMAGES = [
 TODAY_REPO = "ristllin/nimbus-fw-releases"
 SOURCE = "ristllin/Nimbus"
 
-# The engine the plain names build ([engine_default] in platformio.ini): engine 1 until RB-FLIP. A
+# The engine the plain names build ([engine_default] in platformio.ini): engine 2 since RB-FLIP (v6.0.0). A
 # stable row takes the DRAM row of the engine it builds (lane E2-Z4, audit G22), so these literals
 # follow the switch: today's rows on engine 1, their -e2 rows after the flip.
 DEFAULT_ENGINE = pc.check_engine_filter.PioIni(str(ROOT / "platformio.ini")).engine("esp32s3")
@@ -62,6 +62,9 @@ CAND = {"tag": CAND_TAG, "variants": [{"type": "freenove-28", "env": "esp32s3-cy
 # The table as it ships between candidates. Since 15 Dec 2026 the committed table carries the engine-2
 # candidate entry (v5.9.0), so a test that needs "no candidate" says so instead of reading the committed state.
 NO_CAND = {"tag": "", "variants": [], "hold_line": ""}
+# The stable release's own hold line (lane E2-FLIP, v6.0.0): the committed table holds a stable release
+# from installing itself on every head engine 2 has not qualified. A rollback branch sets it to "".
+STABLE_HOLD = "e2"
 
 
 def table(candidate=None, **top):
@@ -121,26 +124,17 @@ def test_stable_plan_reproduces_todays_literals(tag, pre, webflash_on):
     assert e["REL_WEBFLASH_ON"] == webflash_on
     assert e["REL_PRERELEASE"] == pre  # today: contains(github.ref_name, '-rc')
     assert e["REL_RELEASES_REPO"] == TODAY_REPO
-    assert e["REL_HOLD_LINE"] == ""
+    assert e["REL_HOLD_LINE"] == STABLE_HOLD
     assert e["REL_ASSETS"].splitlines() == [f"Nimbus/{img}" for img in TODAY_IMAGES] + ["Nimbus/manifest.json"]
 
 
-def test_the_shipped_table_names_todays_repo_and_its_candidate_is_empty_or_the_engine2_one():
-    """The owner's go of 15 Dec 2026 (ruling 238): the committed candidate entry is the engine-2 candidate
-    v5.9.0, four device types on their *-e2 envs, held for every head (hold line e2). Empty again is the
-    other allowed state (a stable release follows). Any other entry fails here before anyone tags it."""
+def test_the_shipped_table_names_todays_repo_and_its_candidate_is_empty():
+    """Lane E2-FLIP (v6.0.0): engine 2 is the stable release, so the candidate entry is empty again (the
+    v5.9.0 candidate entry of 15 Dec 2026 is gone) and the stable rows carry hold line e2. Any other
+    entry fails here before anyone tags it."""
     t = pc.load_table()
-    engine2 = {
-        "tag": "v5.9.0",
-        "variants": [
-            {"type": "nimbus-tft", "env": "esp32s3-e2"},
-            {"type": "freenove-28", "env": "esp32s3-cyd-e2"},
-            {"type": "freenove-35", "env": "esp32s3-cyd-35-e2"},
-            {"type": "freenove-40", "env": "esp32s3-cyd-40-e2"},
-        ],
-        "hold_line": "e2",
-    }
-    assert t["candidate"] in (NO_CAND, engine2)
+    assert t["candidate"] == NO_CAND
+    assert t["hold_line"] == STABLE_HOLD
     assert t["releases_repo"] == TODAY_REPO
 
 
@@ -224,6 +218,41 @@ def test_a_stable_row_takes_the_dram_row_of_the_engine_its_env_resolves(tmp_path
     assert [(r.env, r.dram_row, r.engine) for r in p.rows] == [("esp32s3-e1", "nimbus-tft", 1)]
 
 
+def test_a_stable_plan_takes_the_tables_hold_line():
+    """Lane E2-FLIP: the stable rows' hold line (the table's top-level hold_line) reaches the plan and the
+    manifest's command line; without one the manifest carries no holdHeads, as before v6.0.0."""
+    held = plan("v6.0.0", hold_line="e2")
+    assert held.mode == "stable" and held.hold_line == "e2"
+    assert env_lines(held)["REL_HOLD_LINE"] == "e2"
+    argv = pc.make_manifest_argv(held, pc.Signing("k"), "o")
+    assert argv[argv.index("--hold-line") + 1] == "e2"
+    free = plan("v6.0.0", hold_line="")
+    assert free.hold_line == "" and env_lines(free)["REL_HOLD_LINE"] == ""
+    assert pc.make_manifest_argv(free, pc.Signing("k"), "o").count("--hold-line") == 0
+    # A candidate tag keeps its own hold line, never the stable one.
+    assert plan(CAND_TAG, candidate=CAND, hold_line="e2").hold_line == ""
+    # A table written before the stable hold line existed reads as no hold.
+    t = copy.deepcopy(pc.load_table())
+    del t["hold_line"]
+    assert pc.make_plan(pc.validate_table(t), "v6.0.0", SOURCE).hold_line == ""
+
+
+def test_a_stable_hold_line_of_the_other_engine_is_refused(tmp_path):
+    """A stable hold line names the engine its rows build: e2 on engine-1 rows (a rollback branch that
+    kept the hold) would hold the way back from every head but Sonnet, so it is refused."""
+    text = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+    for engine, good, bad in (("engine1", "e1", "e2"), ("engine2", "e2", "e1")):
+        ini = tmp_path / f"{engine}.ini"
+        ini.write_text(
+            re.sub(r"^\[engine_default\]\nextends = engine[12]\n", f"[engine_default]\nextends = {engine}\n", text, flags=re.M),
+            encoding="utf-8",
+        )
+        for line in ("", good):
+            assert pc.make_plan(table(NO_CAND, hold_line=line), "v6.0.0", SOURCE, ini_path=str(ini)).hold_line == line
+        with pytest.raises(pc.Refused, match="hold_line"):
+            pc.make_plan(table(NO_CAND, hold_line=bad), "v6.0.0", SOURCE, ini_path=str(ini))
+
+
 def test_hold_heads_only_with_hold_line():
     assert env_lines(plan(CAND_TAG, candidate=CAND))["REL_HOLD_LINE"] == ""
     assert env_lines(plan(CAND_TAG, candidate=dict(CAND, hold_line="e2")))["REL_HOLD_LINE"] == "e2"
@@ -252,6 +281,9 @@ def test_hold_heads_only_with_hold_line():
         (lambda t: t["candidate"].update(tag="v9.9.0", variants=CAND["variants"] * 2), "twice"),
         (lambda t: t["candidate"].update(tag="v9.9.0", variants=CAND["variants"], hold_line="e3"), "hold_line"),
         (lambda t: t["candidate"].update(tag="v9.9.0; rm", variants=CAND["variants"]), "tag"),
+        (lambda t: t.update(hold_line="e3"), "hold_line"),
+        (lambda t: t.update(hold_line=2), "hold_line"),
+        (lambda t: t.update(hold_line="E2"), "hold_line"),
     ],
 )
 def test_a_malformed_table_is_refused(mutate, why):
@@ -551,7 +583,12 @@ STEP_READS = {
     "Build firmware (every image of the plan)": ["$REL_ENVS", "$REL_COPIES"],
     "Release gate - every map links one engine": ["check_engine_filter.py --require-maps", "$REL_ENVS"],
     "Release gate - ELF symbols + identity per variant, stage the ELF archive": ["$REL_GATES"],
-    "Sign + build typed OTA manifest (schema 2)": ["$REL_MANIFEST_PAIRS", "$REL_URL_BASE", "$REL_MANIFEST"],
+    "Sign + build typed OTA manifest (schema 2)": [
+        "$REL_MANIFEST_PAIRS",
+        "$REL_URL_BASE",
+        "$REL_MANIFEST",
+        '--hold-line="${REL_HOLD_LINE}"',  # lane E2-FLIP: the stable hold line
+    ],
     "Build per-variant web-flash images + manifests": ["$REL_WEBFLASH", "${REL_RELEASES_REPO}"],
     "Publish release": ["${{ env.REL_RELEASES_REPO }}", "${{ env.REL_ASSETS }}", "${{ env.REL_PRERELEASE }}"],
     "Publish web-flash latest (webflash branch)": [
@@ -642,6 +679,7 @@ def test_workflow_reads_every_list_from_the_table():
         ('read -r -a gates <<< "$REL_GATES"', "gates=(nimbus-tft:esp32s3:nimbus-tft:1)"),
         ("--clobber", ""),
         ("check-target", "true"),
+        ('--hold-line="${REL_HOLD_LINE}" \\\n', ""),
     ],
 )
 def test_the_workflow_check_catches_a_literal_or_a_lost_read(old, new):
@@ -726,8 +764,12 @@ def test_the_stable_steps_run_todays_command_lines(tmp_path):
     pairs = " ".join(f"{t}={i}" for t, i in zip(TODAY_TYPES, TODAY_IMAGES))
     assert sign == [
         f"python3 tools/make_manifest.py --version {tag} --notes={NOTES_CMD.format(tag=tag)} --build {BUILD_CMD} "
-        f"--key <tmp>/k --url-base https://github.com/{TODAY_REPO}/releases/download/{tag} --out manifest.json {pairs}"
+        f"--key <tmp>/k --url-base https://github.com/{TODAY_REPO}/releases/download/{tag} --out manifest.json "
+        f"--hold-line={STABLE_HOLD} {pairs}"
     ]
+    # Lane E2-FLIP: a stable table with no hold line passes an empty one, which make_manifest.py reads as none.
+    free = run_step(SIGN, plan(tag, hold_line=""), tmp_path, tag)
+    assert free == [sign[0].replace(f"--hold-line={STABLE_HOLD} ", "--hold-line= ")]
     web = run_step("Build per-variant web-flash images + manifests", p, tmp_path, tag)
     raw = f"https://raw.githubusercontent.com/{TODAY_REPO}/webflash/latest"
     assert web == [

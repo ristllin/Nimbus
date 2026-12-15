@@ -129,6 +129,12 @@ def validate_table(data) -> dict:
     data.setdefault("releases_repo", PUBLIC_RELEASES_REPO)
     repo = data["releases_repo"]
     _need(isinstance(repo, str) and REPO_NAME.fullmatch(repo), f"releases_repo: bad name {repo!r}")
+    # Lane E2-FLIP: the stable rows' own hold line (holdHeads of manifest.json); a table without one holds nothing.
+    data.setdefault("hold_line", "")
+    _need(
+        isinstance(data["hold_line"], str) and data["hold_line"] in HOLD_LINES,
+        f"hold_line must be one of {list(HOLD_LINES)}",
+    )
     _check_stable(data.get("variants"))
     _check_candidate(data.get("candidate"))
     return data
@@ -311,13 +317,15 @@ def make_plan(table: dict, tag: str, repository: str, ini_path: str = "", ceilin
     is_cand = bool(cand["tag"]) and cand["tag"] == tag
     specs = cand["variants"] if is_cand else table["variants"]
     rows = tuple(_resolve(s, stable, ini, drams) for s in specs)
-    return Plan(
-        "candidate" if is_cand else "stable",
-        tag,
-        table["releases_repo"],
-        rows,
-        cand["hold_line"] if is_cand else "",
-    )
+    hold = cand["hold_line"] if is_cand else table.get("hold_line", "")
+    if not is_cand and hold:
+        # A stable hold line names the engine its rows build (e2 on engine-1 rows would hold a rollback
+        # release back from every head engine 2 has not qualified).
+        _need(
+            {r.engine for r in rows} == {int(hold[1])},
+            f"hold_line {hold!r}: the stable rows build engine {sorted({r.engine for r in rows})}",
+        )
+    return Plan("candidate" if is_cand else "stable", tag, table["releases_repo"], rows, hold)
 
 
 # --- versions (nimbus::ota::parseVersion / compareVersions, lib/core/src/ota_logic.cpp) --------
@@ -448,7 +456,10 @@ def _print_plan(plan: Plan) -> None:
     print(f"release plan for {plan.tag}: {plan.mode}, releases repository {plan.releases_repo}")
     for r in plan.rows:
         print(f"  {r.type:<12} env {r.env:<18} image {r.image:<26} DRAM row {r.dram_row}, engine {r.engine}")
-    print(f"  manifest {plan.manifest_name}, pre-release {plan.prerelease}, web-flash {len(plan.webflash_rows)}")
+    print(
+        f"  manifest {plan.manifest_name}, hold line {plan.hold_line or 'none'}, pre-release {plan.prerelease}, "
+        f"web-flash {len(plan.webflash_rows)}"
+    )
 
 
 def _run(a) -> None:

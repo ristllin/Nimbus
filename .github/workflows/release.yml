@@ -265,7 +265,8 @@ jobs:
           else
             # One typed manifest keyed on the device TYPE. Each Freenove panel size
             # is its own image, compiled at that panel's resolution, signed over its
-            # own type in the message.
+            # own type in the message. holdHeads from the table's stable hold line
+            # (REL_HOLD_LINE; empty renders none), outside the signed message.
             read -r -a pairs <<< "$REL_MANIFEST_PAIRS"
             python3 tools/make_manifest.py \
               --version "${GITHUB_REF_NAME}" \
@@ -274,6 +275,7 @@ jobs:
               --key /tmp/ota_priv.pem \
               --url-base "$REL_URL_BASE" \
               --out "$REL_MANIFEST" \
+              --hold-line="${REL_HOLD_LINE}" \
               "${pairs[@]}"
           fi
           rm -f /tmp/ota_priv.pem
