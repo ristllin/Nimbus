@@ -245,7 +245,8 @@ release, and no release moves running Virtual Nimbus instances by itself.
   band while a check or install runs and after it settles: a progress bar (the
   download percent while installing, an indeterminate bar while checking) plus a
   result line ("Checking for updates...", "Up to date - vX", "Update available:
-  vX", or "Couldn't update. Tries again later. (ref U07)"; the reason is in the device log). The web page's Software update group
+  vX", "Check failed. It tries again later. (ref U04)" after a failed check, or "The update didn't install.
+  (ref U07)" after a failed install; the reason is in the device log). The web page's Software update group
   shows the same states.
 - **Install**: the web page's **Install Update** button, the device menu's
   Settings > Software update > "Install vX" row (confirm: Cancel / Install and

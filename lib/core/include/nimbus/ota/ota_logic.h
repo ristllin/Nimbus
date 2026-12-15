@@ -369,8 +369,9 @@ struct UpdateView {
   int  pct = -1;
   char line[48] = {0};
 };
+// `installFailed`: the Error came from an install, not a check (otaupd::lastErrorWasInstall()).
 UpdateView updateView(State s, int pct, const char* latest, const char* err,
-                      const char* fwVersion);
+                      const char* fwVersion, bool installFailed = false);
 
 // The owner-facing reason a "Check for updates" was REFUSED (the device glue's
 // requestCheck() returns false -> HTTP 409). A refusal is always local (no
@@ -381,6 +382,15 @@ UpdateView updateView(State s, int pct, const char* latest, const char* err,
 // yields a safe generic retry. One source for both the device screen and the
 // web UI (served in the 409 body). (CUM-197)
 const char* checkRefusalCopy(const char* why);
+
+// The owner-facing reason an INSTALL was refused (requestInstall()'s machine token:
+// "need-power", "need-recalibrate", "no-wifi", "unsupported", "busy"/"in-progress",
+// "low-heap", "not-available", "not-newer", "min-version", "held", anything else).
+// Each cause gets its own next step, chosen by the token, never by words; the
+// unknown fallback alone carries (ref U03). `chat`: the answer to /update (the next
+// step names the command); otherwise the device screen and the web page ("try again").
+// One source for /update, the menu's Install and POST /api/ota/apply (review of 15 Dec).
+const char* installRefusalCopy(const char* why, bool chat);
 
 // True when a persisted OTA "last result" record ("ok vX" / "rollback vX" / ...)
 // no longer pertains to the image now running: its trailing version token names

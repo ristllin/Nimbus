@@ -89,7 +89,7 @@ inline std::string backLine(BackStep s, const char* latest, const char* running,
     case BackStep::Busy: return "An update is already installing. Send /update back again when it is done.";
     case BackStep::Unsupported:
       return "This device can't go back over Wi-Fi. Connect it to a computer with a USB cable and use the installer "
-             "page.";
+             "page. (ref U05)";
     case BackStep::StartCheck: return "Checking for the previous regular version. Send /update back again in a minute.";
     case BackStep::Waiting: return "Still checking. Send /update back again in a minute.";
     case BackStep::CheckFailed: return "Couldn't check for the previous version. Send /update back to try again. (ref U04)";

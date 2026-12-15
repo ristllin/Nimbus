@@ -37,7 +37,6 @@ ChannelAsk parseChannelAsk(const char* text, size_t len) {
   while (len && std::isspace((unsigned char)text[len - 1])) len--;
   if (!len) return ChannelAsk::Show;
   if (len == 9 && !strncasecmp(text, "candidate", 9)) return ChannelAsk::Candidate;
-  if (len == 4 && !strncasecmp(text, "test", 4)) return ChannelAsk::Candidate;   // the owner's word (copy pass)
   if (len == 6 && !strncasecmp(text, "stable", 6)) return ChannelAsk::Stable;
   return ChannelAsk::Unknown;
 }

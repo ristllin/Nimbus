@@ -152,6 +152,8 @@ String latestNotes();
 String lastResult();
 // Short reason for state "error" ("fetch"/"sha-fail"/"sig-fail"/...).
 const char* lastError();
+// True when that Error came from an install (download, verify, write, the cable), false for a check.
+bool lastErrorWasInstall();
 // The running app slot label ("app0"/"app1") - proves an install flipped slots.
 const char* runningSlot();
 

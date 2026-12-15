@@ -104,8 +104,12 @@ static bool   g_lastCheckReached = false;
 // the same OTA partition (2-slot arbiter admits both) -> corrupt flash. compare_
 // exchange makes the claim indivisible.
 static std::atomic<bool> g_taskRunning{false};
-static void setLastError(const char* e) {
+// Whether the last Error came from an install (true) or a check (false): the person's
+// status line says which (the copy pass of 15 Dec 2026, review copyc-5).
+static bool g_errInstall = false;
+static void setLastError(const char* e, bool install = false) {
   snprintf(g_lastError, sizeof g_lastError, "%s", e ? e : "");
+  g_errInstall = install;
 }
 // The last good parse (install uses it): 592 B of plain manifest text in PSRAM
 // (psram_static.h), not internal DRAM - the release static-DRAM gate's recovery.
@@ -937,7 +941,7 @@ static nimbus::usbfw::CommitHooks storeCommitHooks(bool withNotes) {
 static void failInstall(const char* why) {
   if (Update.isRunning()) Update.abort();
   g_progressPct = -1;
-  setLastError(why);
+  setLastError(why, /*install=*/true);
   g_state = State::Error;
   (void)agent::store::setOtaLastResult(String(why) + " " +
                                  (g_haveManifest ? g_manifest.version : "?"));
@@ -1198,7 +1202,7 @@ static void dropStrandedJob() {
   if (!g_onPoll.pending() || (g_pollAliveProbe && g_pollAliveProbe())) return;
   const nimbus::ota::OtaJob job = g_onPoll.cancel();
   if (job == nimbus::ota::OtaJob::None) return;
-  setLastError("cancelled");
+  setLastError("cancelled", job == nimbus::ota::OtaJob::Install);
   g_state = State::Error;
   g_taskRunning = false;
   agent::alogf("ota: %s dropped: the Telegram poll task is gone", nimbus::ota::otaJobName(job));
@@ -1317,7 +1321,7 @@ bool localFinish(const char* sha256hex, const char** whyOut) {
     g_localExpected = g_localWritten = 0;
     g_taskRunning = false;
     g_state = State::Error;
-    setLastError(w);
+    setLastError(w, /*install=*/true);
     (void)agent::store::setOtaLastResult(String(w) + " usb");
     fireEvent(EvInstallFail, w, "usb");
     if (whyOut) *whyOut = w;
@@ -1353,7 +1357,7 @@ bool localFinish(const char* sha256hex, const char** whyOut) {
     g_taskRunning = false;   // release only on failure; keep running the old image
     g_progressPct = -1;
     g_state = State::Error;
-    setLastError("commit");
+    setLastError("commit", /*install=*/true);
     (void)agent::store::setOtaLastResult("commit usb");
     fireEvent(EvInstallFail, "commit", "usb");
     if (whyOut) *whyOut = "commit";
@@ -1475,6 +1479,7 @@ const char* checkResultStr() {
       nimbus::ota::checkResult(g_state, g_lastCheckReached));
 }
 const char* lastError() { return g_lastError; }
+bool lastErrorWasInstall() { return g_errInstall; }
 int progressPct() { return g_progressPct; }
 String latestSeen() { return g_latestVersion; }
 const char* releaseType() { return otaVariant(); }

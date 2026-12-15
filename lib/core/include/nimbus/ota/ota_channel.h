@@ -18,7 +18,7 @@
 namespace nimbus {
 namespace ota {
 
-// What the owner asked for: "" shows the channel; "stable" or "candidate" ("test" too) (any case,
+// What the owner asked for: "" shows the channel; "stable" or "candidate" (any case,
 // surrounding spaces ignored) sets it; anything else is Unknown and changes nothing.
 enum class ChannelAsk : uint8_t { Show, Stable, Candidate, Unknown };
 ChannelAsk parseChannelAsk(const char* text, size_t len);

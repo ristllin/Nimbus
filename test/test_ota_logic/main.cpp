@@ -709,13 +709,16 @@ static void test_update_view() {
   // The copy pass of 15 Dec 2026: the cause is a slug, so it stays in the log and /api/state; the screen says
   // what happens next and carries the support reference.
   UpdateView err = updateView(State::Error, -1, "", "no-release", "v4.4.0");
-  TEST_ASSERT_EQUAL_STRING("Couldn't update. Tries again later. (ref U07)", err.line);
+  TEST_ASSERT_EQUAL_STRING("Check failed. It tries again later. (ref U04)", err.line);   // a failed check
   TEST_ASSERT_FALSE(err.busy);
   UpdateView err2 = updateView(State::Error, -1, "", "", "v4.4.0");
   TEST_ASSERT_EQUAL_STRING(err.line, err2.line);
+  // Review copyc-5: a failed install has its own line and reference, and promises no retry.
+  UpdateView inst = updateView(State::Error, -1, "", "sha-fail", "v4.4.0", /*installFailed=*/true);
+  TEST_ASSERT_EQUAL_STRING("The update didn't install. (ref U07)", inst.line);
 
   UpdateView un = updateView(State::Unsupported, -1, "", "", "v4.4.0");
-  TEST_ASSERT_EQUAL_STRING("Updates need a USB cable on this device.", un.line);
+  TEST_ASSERT_EQUAL_STRING("Update by USB cable from a computer.", un.line);
 
   TEST_ASSERT_TRUE(updateView(State::Verifying, -1, "", "", "").busy);
   TEST_ASSERT_TRUE(updateView(State::ReadyToReboot, -1, "", "", "").busy);
@@ -772,12 +775,34 @@ static void test_verdict_status_consistency() {
   }
 }
 
+// The review of 15 Dec 2026: every install refusal names its own cause and next step, chosen by the code; only
+// the unknown fallback carries (ref U03); /update's lines name the command, the screen and page say "try again".
+static void test_install_refusal_copy() {
+  const char* codes[] = {"need-power", "need-recalibrate", "no-wifi", "unsupported", "busy", "in-progress",
+                         "low-heap", "not-newer", "not-available", "min-version", "held", "task", "", nullptr};
+  for (bool chat : {false, true}) {
+    for (const char* c : codes) {
+      const std::string l = installRefusalCopy(c, chat);
+      TEST_ASSERT_FALSE(l.empty());
+      for (unsigned char ch : l) TEST_ASSERT_TRUE(ch >= 0x20 && ch < 0x7f && ch != '"' && ch != '\\');
+      const bool unknown = !c || !*c || !strcmp(c, "task");
+      TEST_ASSERT_EQUAL_MESSAGE(unknown, l.find("(ref U03)") != std::string::npos, c ? c : "null");
+    }
+  }
+  TEST_ASSERT_TRUE(std::string(installRefusalCopy("need-power", false)).find("Plug the device in") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(installRefusalCopy("need-power", true)).find("/update") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(installRefusalCopy("need-power", false)).find("/update") == std::string::npos);
+  TEST_ASSERT_TRUE(std::string(installRefusalCopy("no-wifi", false)).find("Wi-Fi") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(installRefusalCopy("busy", false)).find("already running") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(installRefusalCopy("not-newer", false)).find("latest version") != std::string::npos);
+}
+
 // CUM-197: a "Check for updates" 409 is always a LOCAL refusal - the copy names
 // the real cause and NEVER blames the network.
 static void test_check_refusal_copy() {
   TEST_ASSERT_EQUAL_STRING("Not on Wi-Fi. Connect it and try again.", checkRefusalCopy("no-wifi"));
   TEST_ASSERT_EQUAL_STRING("The device is busy. Try again later. (ref U02)", checkRefusalCopy("low-heap"));
-  TEST_ASSERT_EQUAL_STRING("Updates need a USB cable on this device.",
+  TEST_ASSERT_EQUAL_STRING("Update by USB cable from a computer.",
                            checkRefusalCopy("unsupported"));
   TEST_ASSERT_EQUAL_STRING("An update is running. Try again when it's done.", checkRefusalCopy("busy"));
   TEST_ASSERT_EQUAL_STRING("An update is running. Try again when it's done.", checkRefusalCopy("in-progress"));
@@ -1180,6 +1205,7 @@ int main(int, char**) {
   RUN_TEST(test_update_view);
   RUN_TEST(test_verdict_status_consistency);
   RUN_TEST(test_check_refusal_copy);
+  RUN_TEST(test_install_refusal_copy);
   RUN_TEST(test_last_result_stale);
   RUN_TEST(test_is_sim_result);
   RUN_TEST(test_hold_heads_leave_signed_fields_untouched);

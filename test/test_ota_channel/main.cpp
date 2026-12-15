@@ -74,8 +74,8 @@ static void test_parse_ask() {
   TEST_ASSERT_TRUE(ChannelAsk::Show == parseChannelAsk(nullptr, 0));
   TEST_ASSERT_TRUE(ChannelAsk::Candidate == ask("candidate"));
   TEST_ASSERT_TRUE(ChannelAsk::Candidate == ask(" Candidate\n"));
-  TEST_ASSERT_TRUE(ChannelAsk::Candidate == ask("test"));   // the owner's word for it (copy pass)
-  TEST_ASSERT_TRUE(ChannelAsk::Candidate == ask(" Test "));
+  // "/ota test" is lane E2-COPYB's alias at the command layer; the wire value stays frozen (review copyc-11).
+  TEST_ASSERT_TRUE(ChannelAsk::Unknown == ask("test"));
   TEST_ASSERT_TRUE(ChannelAsk::Stable == ask("stable"));
   TEST_ASSERT_TRUE(ChannelAsk::Stable == ask("STABLE"));
   for (const char* bad : {"cand", "candidates", "beta", "stable now", "candidate x", "on", "1"})

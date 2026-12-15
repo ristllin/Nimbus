@@ -210,8 +210,8 @@ bool headHeld(const ManifestInfo& m, const char* host, const char* model) {
 
 size_t holdNotice(char* buf, size_t cap, const char* version, const char* host,
                   const char* model) {
-  // The copy pass of 15 Dec 2026: the model id is a slug, so it stays in the log (the caller's
-  // EvHeld row); the owner reads what it means for him. The hold itself is unchanged.
+  // The copy pass of 15 Dec 2026: the model id is a slug, so it stays in the log (ota_update.cpp
+  // finishCheck's "held for <host> <model>" line); the owner reads what it means for him.
   (void)host;
   (void)model;
   const int n = snprintf(
@@ -556,8 +556,7 @@ static bool updateBusy(State s) {
 // so its fixed capacity is a constant). Split out of updateView, and holding the
 // param count at the gate's max, to keep each function within the complexity gate.
 static constexpr size_t kUpdateLineCap = sizeof(UpdateView::line);
-static void updateLine(char* buf, State s, const char* lat, const char* err,
-                       const char* fw, int pct) {
+static void updateLine(char* buf, State s, const char* lat, const char* fw, int pct, bool installFailed) {
   switch (s) {
     case State::Idle:          buf[0] = '\0'; return;   // keep the default help
     case State::Checking:      std::snprintf(buf, kUpdateLineCap, "Checking for updates..."); return;
@@ -569,11 +568,13 @@ static void updateLine(char* buf, State s, const char* lat, const char* err,
       return;
     case State::Verifying:     std::snprintf(buf, kUpdateLineCap, "Verifying update..."); return;
     case State::ReadyToReboot: std::snprintf(buf, kUpdateLineCap, "Restarting to finish..."); return;
-    case State::Error:   // the cause (err) stays in the log and on /api/state (copy pass of 15 Dec 2026)
-      (void)err;
-      std::snprintf(buf, kUpdateLineCap, "Couldn't update. Tries again later. (ref U07)");
+    case State::Error:   // the cause (lastError) stays in the log and on /api/state (copy pass of 15 Dec 2026)
+      // A failed install is not retried by itself; a failed check runs again with the daily check.
+      std::snprintf(buf, kUpdateLineCap, "%s",
+                    installFailed ? "The update didn't install. (ref U07)"
+                                  : "Check failed. It tries again later. (ref U04)");
       return;
-    case State::Unsupported:   std::snprintf(buf, kUpdateLineCap, "Updates need a USB cable on this device."); return;
+    case State::Unsupported:   std::snprintf(buf, kUpdateLineCap, "Update by USB cable from a computer."); return;
   }
 }
 
@@ -583,10 +584,42 @@ const char* checkRefusalCopy(const char* why) {
   if (!std::strcmp(why, "no-wifi"))     return "Not on Wi-Fi. Connect it and try again.";
   if (!std::strcmp(why, "low-heap"))    return "The device is busy. Try again later. (ref U02)";
   if (!std::strcmp(why, "unsupported"))
-    return "Updates need a USB cable on this device.";
+    return "Update by USB cable from a computer.";
   if (!std::strcmp(why, "busy") || !std::strcmp(why, "in-progress"))
     return "An update is running. Try again when it's done.";
   return kCouldNot;
+}
+
+namespace {
+// One row per refusal code: the /update answer (names the command) and the screen and page answer.
+struct InstallRefusal { const char* code; const char* chat; const char* here; };
+constexpr InstallRefusal kInstallRefusals[] = {
+    {"need-power",
+     "Battery is low. Plug the device in, then send /update again. It also installs on its own once it's plugged in.",
+     "Battery is low. Plug the device in, then try again. It also installs on its own once it's plugged in."},
+    {"need-recalibrate",
+     "The battery level may be wrong, so the update waits. Charge the device fully, then send /update again.",
+     "The battery level may be wrong, so the update waits. Charge the device fully, then try again."},
+    {"no-wifi", "The device isn't on Wi-Fi. Connect it and try again.", nullptr},
+    {"unsupported", "This device updates only by USB cable. Connect it to a computer and use the installer page.",
+     nullptr},
+    {"busy", "An update is already running. Wait until it's done.", nullptr},
+    {"in-progress", "An update is already running. Wait until it's done.", nullptr},
+    {"low-heap", "The device is too busy to update right now. Try again in a few minutes. (ref U02)", nullptr},
+    {"not-newer", "You're already on the latest version.", nullptr},
+    {"not-available", "No update is waiting. Send /update again to check for one.",
+     "No update is waiting. Check for updates first."},
+    {"min-version", "This update can't install over Wi-Fi on this version. Update by USB cable from a computer instead.",
+     nullptr},
+    {"held", "This update waits until it's tested with your AI service.", nullptr},
+};
+}  // namespace
+
+const char* installRefusalCopy(const char* why, bool chat) {
+  for (const InstallRefusal& r : kInstallRefusals)
+    if (why && !std::strcmp(why, r.code)) return chat || !r.here ? r.chat : r.here;
+  return chat ? "Couldn't start the update. Send /update again in a few minutes. (ref U03)"
+              : "Couldn't start the update. Try again in a few minutes. (ref U03)";
 }
 
 bool lastResultStale(const char* lastResult, const char* runningVersion) {
@@ -612,14 +645,15 @@ bool isSimResult(const char* lastResult) {
 }
 
 UpdateView updateView(State s, int pct, const char* latest, const char* err,
-                      const char* fwVersion) {
+                      const char* fwVersion, bool installFailed) {
   UpdateView v;
   v.busy = updateBusy(s);
   v.showInstall = (s == State::Available);
   v.pct = (s == State::Downloading) ? pct : -1;
   const char* lat = (latest && latest[0]) ? latest : "a new version";
   const char* fw  = (fwVersion && fwVersion[0]) ? fwVersion : "this version";
-  updateLine(v.line, s, lat, err, fw, pct);
+  (void)err;   // the cause is the log's and /api/state's, not the person's line
+  updateLine(v.line, s, lat, fw, pct, installFailed);
   return v;
 }
 
