@@ -848,13 +848,13 @@ a.mdlk{color:var(--teal)}
 <div id=skList class=hint>loading&hellip;</div>
 <div class=row style="margin-top:10px"><label><input type=checkbox id=skAuto> The assistant may approve its own skill changes</label></div>
 <label for=skId style="margin-top:10px">Skill <span class=hint>(search your skills, or type a new ID: a-z 0-9 - _, max 23)</span></label>
-<div class=row><div class=skbox><input id=skId placeholder="Search skills" autocomplete=off role=combobox aria-autocomplete=list aria-expanded=false aria-controls=skDrop><div id=skDrop role=listbox hidden></div></div><button id=skLoad type=button>Load</button></div>
+<div class=row><div class=skbox><input id=skId placeholder="Search skills" autocomplete=off role=combobox aria-autocomplete=list aria-expanded=false aria-controls=skDrop><div id=skDrop role=listbox aria-label=Skills hidden></div></div><button id=skLoad type=button>Load</button></div>
 <textarea id=skMd rows=8 spellcheck=false placeholder="---&#10;title: My skill&#10;desc: WHEN to read this skill&#10;inject: spawn&#10;---&#10;Instructions the assistant follows when it reads this skill."></textarea>
 <div id=skNextWrap style="display:none;margin-top:6px">
 <label>Proposed edit <span class=hint>(the approved version above keeps running until you approve it)</span></label>
 <textarea id=skNext rows=6 spellcheck=false readonly></textarea>
 </div>
-<div class=row><button id=skSave type=button>Save</button><button id=skDel type=button style="background:#333;color:#cde">Delete</button><button class=qh type=button aria-expanded=false aria-label="About skill storage">?</button></div>
+<div class=row><button id=skSave type=button>Save</button><button id=skDel type=button style="background:#333;color:#cde">Delete</button><button class=qh type=button aria-expanded=false aria-label="About skill storage">?</button><span class=hint id=skTo></span></div>
 <p class="hint tip">Skills live at <span class=badge>/mem/skills/&lt;id&gt;/SKILL.md</span> (internal flash at <span class=badge>/data/skills</span> with no card). Front matter you write: <span class=badge>title</span>, <span class=badge>desc</span> (one line saying WHEN to read it), <span class=badge>version</span>, <span class=badge>inject: spawn|context|both</span>. The assistant's saves wait for your approval; your saves are live at once.</p>
 <p class=hint id=skMsg></p>
 </div>
@@ -5205,13 +5205,13 @@ $('upBtn')&&($('upBtn').onclick=()=>{
 });
 
 function loadSkills(){
-  const box=$('skList'); if(!box)return;
+  const box=$('skList'); if(!box)return;_skAt=Date.now();
   fetch('/api/skills/list').then(jok).then(d=>{
     cardBusyNote(box,false);
     $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No memory card answering - skills live on internal flash (read-only built-ins)')
       +(d.auto?' - the assistant may approve its own skill changes':'');
     const auto=$('skAuto'); if(auto)auto.checked=!!d.auto;
-    const sk=SKALL=d.skills||[];
+    const sk=SKALL=d.skills||[];if(document.activeElement===$('skId'))skDrop(true);
     if(!sk.length){box.innerHTML='<span class=hint>No skills yet</span>';return;}
 
     box.innerHTML=sk.map(s=>{
@@ -5230,7 +5230,7 @@ function loadSkills(){
         +(s.pendingEdit?' <a href="#" data-skapprove="'+_fesc(s.id)+'">Approve edit</a>'
                       +' <a href="#" data-skdiscard="'+_fesc(s.id)+'">Discard edit</a>':'')+'<br>';
     }).join('');
-    box.querySelectorAll('a[data-skid]').forEach(a=>a.onclick=e=>{e.preventDefault();$('skId').value=a.dataset.skid;loadSkillMd();});
+    box.querySelectorAll('a[data-skid]').forEach(a=>a.onclick=e=>{e.preventDefault();_skOpen(a.dataset.skid);});
     const skOp=(sel,url,ok)=>box.querySelectorAll(sel).forEach(a=>a.onclick=e=>{e.preventDefault();
       const fd=new FormData();fd.append('id',a.dataset.skid||a.dataset.skapprove||a.dataset.skdeny||a.dataset.skdiscard);
       fetch(url,{method:'POST',body:fd}).then(jok)
@@ -5247,18 +5247,26 @@ $('skAuto')&&($('skAuto').onchange=()=>{
     .then(()=>toast($('skAuto').checked?'The assistant may approve its own changes':'Changes wait for your approval again'))
     .catch(()=>{$('skAuto').checked=!$('skAuto').checked;toast('The switch could not be written');});
 });
-function loadSkillMd(){
-  const id=$('skId').value.trim(); if(!id){toast('Enter a skill id first');return;}
-  fetch('/api/skills/get?id='+encodeURIComponent(id)).then(jok).then(d=>{
+var _skLoaded='',_skBase='',_skSeq=0,_skAt=0;
+function _skTo(){$('skTo').textContent=_skLoaded?'Saving to: '+_skLoaded:'';}
+function loadSkillMd(id){id=typeof id==='string'?id:$('skId').value.trim();if(!id){toast('Enter a skill id first');return;}
+  const q=++_skSeq;
+  fetch('/api/skills/get?id='+encodeURIComponent(id)).then(jok).then(d=>{if(q!==_skSeq)return;
     cardBusyNote('skMsg',false);
-    $('skMd').value=d.md||'';
+    _skLoaded=id;_skBase=$('skMd').value=d.md||'';_skTo();
     $('skNext').value=d.next_md||'';
     $('skNextWrap').style.display=d.next_md?'block':'none';
     $('skMsg').textContent=d.source==='builtin'?'Built-in skill (read-only) - Save stores an editable copy under the same id':'Loaded from the device';
-  }).catch(e=>{if(onCardBusy(e,'skmd',loadSkillMd,'skMsg')){$('skMsg').textContent='';return;}
+  }).catch(e=>{if(q!==_skSeq)return;if(onCardBusy(e,'skmd',()=>loadSkillMd(id),'skMsg')){$('skMsg').textContent='';return;}
+    _skLoaded=id;_skTo();$('skNext').value='';$('skNextWrap').style.display='none';
     $('skMsg').textContent='Not found - Save creates it';});
 }
-$('skLoad')&&($('skLoad').onclick=loadSkillMd);
+
+function _skOpen(id){if(!id){toast('Enter a skill id first');return;}
+  const go=()=>{$('skId').value=id;skDrop(false);loadSkillMd(id);};
+  if($('skMd').value===_skBase)return go();
+  uiConfirm('Open "'+id+'"? Your unsaved changes to "'+(_skLoaded||'the editor')+'" are lost.',{ok:'Discard Changes',danger:true}).then(ok=>{if(ok)go();});}
+$('skLoad')&&($('skLoad').onclick=()=>_skOpen($('skId').value.trim()));
 
 var SKALL=[],_skAct=-1;
 function _tx(t,c,x){const e=document.createElement(t);if(c)e.className=c;e.textContent=x;return e;}
@@ -5271,33 +5279,34 @@ function skDrop(open){const dd=$('skDrop'),inp=$('skId'),q=inp.value.trim().toLo
 
   const over=m.length&&dd.getBoundingClientRect().bottom-innerHeight+90;
   if(over>0)scrollBy(0,Math.min(over,inp.getBoundingClientRect().top-8));}
-function skPick(id){$('skId').value=id;skDrop(false);loadSkillMd();}
+function skPick(id){skDrop(false);_skOpen(id);}
 
 if($('skDrop')){const inp=$('skId'),dd=$('skDrop');
-  inp.onfocus=inp.onclick=()=>{if(dd.hidden)skDrop(true);};
+  inp.onfocus=inp.onclick=()=>{if(Date.now()-_skAt>5000)loadSkills();if(dd.hidden)skDrop(true);};
   inp.oninput=()=>skDrop(true);inp.onblur=()=>skDrop(false);dd.onmousedown=e=>e.preventDefault();
   inp.onkeydown=e=>{const k=e.key,os=dd.children,n=os.length,d=k==='ArrowDown'?1:k==='ArrowUp'?-1:0;
     if(d){e.preventDefault();if(dd.hidden)skDrop(true);if(!n)return;if(os[_skAct])os[_skAct].removeAttribute('aria-selected');
       _skAct=_skAct<0?(d>0?0:n-1):(_skAct+d+n)%n;const o=os[_skAct];o.setAttribute('aria-selected',true);
       inp.setAttribute('aria-activedescendant',o.id);o.scrollIntoView({block:'nearest'});}
     else if(k==='Escape'&&!dd.hidden){e.preventDefault();e.stopPropagation();skDrop(false);}
-    else if(k==='Enter'){e.preventDefault();const o=!dd.hidden&&os[_skAct];o?skPick(o.dataset.skid):(skDrop(false),loadSkillMd());}};}
+    else if(k==='Enter'){e.preventDefault();const o=!dd.hidden&&(os[_skAct]||os[0]);o?skPick(o.dataset.skid):(skDrop(false),_skOpen(inp.value.trim()));}};}
+
 $('skSave')&&($('skSave').onclick=()=>{
-  const id=$('skId').value.trim(),md=$('skMd').value;
+  const typed=$('skId').value.trim(),id=_skLoaded||typed,md=$('skMd').value;
   if(!id){toast('Enter a skill id first');return;}
   const fd=new FormData();fd.append('id',id);fd.append('md',md);
   fetch('/api/skills/save',{method:'POST',body:fd})
     .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
-    .then(j=>{$('skMsg').textContent='Saved'+(j.rev?(' (revision '+j.rev+')'):'')+(j.warnings&&j.warnings.length?(' - '+j.warnings.join('; ')):'');loadSkills();})
+    .then(j=>{_skLoaded=id;_skBase=md;_skTo();$('skMsg').textContent='Saved'+(typed!==id?' to '+id:'')+(j.rev?(' (revision '+j.rev+')'):'')+(j.warnings&&j.warnings.length?(' - '+j.warnings.join('; ')):'');loadSkills();})
     .catch(e=>{$('skMsg').textContent='Failed: '+e;});
 });
 $('skDel')&&($('skDel').onclick=()=>{
-  const id=$('skId').value.trim(); if(!id){toast('Enter a skill id first');return;}
+  const id=_skLoaded||$('skId').value.trim(); if(!id){toast('Enter a skill id first');return;}
   uiConfirm('Delete the skill "'+id+'"?',{ok:'Delete Skill',danger:true}).then(ok=>{ if(!ok)return;
   const fd=new FormData();fd.append('id',id);
   fetch('/api/skills/delete',{method:'POST',body:fd})
     .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
-    .then(()=>{$('skMsg').textContent='Deleted';$('skMd').value='';$('skNext').value='';loadSkills();})
+    .then(()=>{$('skMsg').textContent='Deleted';$('skMd').value='';$('skNext').value='';_skLoaded=_skBase='';_skTo();loadSkills();})
     .catch(e=>{$('skMsg').textContent='Failed: '+e;});});
 });
 const GRPLBL={registry:'Available now',device:'Device actions',
@@ -5335,7 +5344,7 @@ function loadTools(){
         byG.skill.forEach(t=>{const id=(t.name||'').replace(/^skill:/,''),c=_tx('button','skcard','');
           c.type='button';c.append(_tx('div','',id),_tx('div','hint',t.description||''));
 
-          c.onclick=()=>{$('skId').value=id;loadSkillMd();$('skId').scrollIntoView({block:'start'});};
+          c.onclick=()=>{_skOpen(id);$('skId').scrollIntoView({block:'start'});};
           wrap.append(c);});
         sp.appendChild(wrap);
       } else sp.innerHTML='<p class=hint>No skills installed</p>';

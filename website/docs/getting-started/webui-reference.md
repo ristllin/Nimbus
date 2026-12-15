@@ -194,8 +194,10 @@ here; a skill the assistant drafts arrives **pending your approval** and does
 nothing until you approve it (here, or `/skill approve <id>` in Telegram).
 Pressing into the **Skill** field lists your skills; typing narrows the list by
 id, title or description, and choosing one (click, tap, or arrow keys and Enter)
-opens it in the editor. An id that does not exist yet opens an empty editor, and
-**Save** creates it. Pressing a skill's card at the bottom of the page opens it too.
+opens it in the editor. Loading an id that does not exist yet makes it the skill
+**Save** creates. **Save** writes to the skill named beside it ("Saving to"), whatever
+the field holds. Pressing a skill's card at the bottom of the page opens it too, and
+opening another skill while the editor holds unsaved changes asks first.
 
 ### Routines
 
