@@ -708,9 +708,10 @@ durability around it and nothing that reads, edits or appends to the model's tex
   - Checked at each round boundary in the order loop, rounds, time, spend, size, then the soft
     check. A trip is the honest stop: one `[device] limit reached (<slug>): no tool runs now; say
     what is done and what is left.` item (slugs rounds, time, spend, size, loop), one last round
-    with tool choice none, its text delivered; on an attended turn the owner's line asks the one
-    question, "This turn stopped at its <slug> limit. Go on from where it stopped?", also when the
-    last round only called tools or failed (cause `limit:<slug>`). The next attended turn
+    with tool choice none, its text delivered; on an attended turn the owner's line says why in
+    plain words and how to go on, "Stopped partway (this is a big job). Reply "continue" for the
+    rest." (rounds, time and size; "it kept repeating itself" for loop, "it reached its cost limit"
+    for spend), also when the last round only called tools or failed (cause `limit:<slug>`). The next attended turn
     continues from the log: the stub pointer does not move past the turn before the stopped one,
     so its results stay whole. The last round takes no hold.
   - The time limit bounds every request and no call starts past it; the last round may run to the
@@ -849,10 +850,12 @@ wire (`test/support/tx_battery/stub_wire.h`, replaced by the real wire as each l
   `dossier:shed`) before it would refuse the e item: they never cost a resident turn.
 - **Progress on a long turn** (owner ruling 82 item 6; `ProgressReporter`, `installProgress`): a
   turn a person started that runs long says it is still working, in plain words with no tool name
-  ("Still working (45 s, step 4)."). The first line goes out after 20 s with no visible update;
-  where the channel can edit, the same message is edited at most every 10 s and gets a final form
-  ("Worked 74 s (9 steps).") when the turn ends; where it cannot, one line a turn (lane E2-PAR1, as
-  the released engine). A turn no person started (a wake-up, a reminder, a sub-agent's report)
+  and no step count ("Still working on it...", from two minutes on "Still working on it (3 min so
+  far)..."; a soft guard and the summary each say so in words; the owner's copy
+  pass of 15 Dec 2026, lane E2-COPYA). The first line goes out after 20 s with no visible update;
+  where the channel can edit, the same message is edited at most every 10 s when its words change
+  and reads "Done." when a reply went out, "Stopped." when none did (the time and the steps go to the log); where it cannot, one
+  line a turn (lane E2-PAR1, as the released engine). A turn no person started (a wake-up, a reminder, a sub-agent's report)
   shows no line and no typing: the binding holds the reporter quiet and tells the device's hook
   (`ProgressEvent::person`), which still acknowledges a message that arrives meanwhile. Progress lines are their own class: they go through the binding's `ProgressDeps`, never
   through `deliverTurn`, are never stored as transcript items, never count as the answer or as
@@ -967,8 +970,8 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   tool rounds run to the deadline, as on the released engine, and the last round, with no tools, may
   run at most 90 s past it (PRD section 6's gap between its 90 s guard and its 180 s wall); 0.25 USD a fire as a runaway stop (ruling 84 item 9; lane
   E2-PAR1). A fire that reaches one ends honestly: one last round with
-  no tools, and what reaches the owner carries "This turn stopped at its <limit> limit" after the
-  routine's text (alone when the text is empty), never silence.
+  no tools, and what reaches the owner carries "Stopped partway (<limit>)." after the routine's text
+  (alone when the text is empty), never silence.
 - **Held delivery.** The fire's reply is stored first in the outbox (`HeldStore`, the binding's
   file), then sent to the owner's chat and appended **whole** to his transcript as one device note,
   `[routine <name> 2026-11-17 Tue 06:00] <text>` (`appendOwnerNote`; owner ruling 81: isolation

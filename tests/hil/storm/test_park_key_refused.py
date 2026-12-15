@@ -45,9 +45,17 @@ SHAPES = (
         },
     ),
 )
-# The notice only (the short answer reads "rejected its key: update it ..."): told once.
-NOTICE_RE = re.compile(r"rejected its key\. Update it under Assistant > Models", re.I)
-SHORT_ANSWER = "Your message was not answered. Anthropic rejected its key: update it under Assistant > Models."
+# The notice only (the short answer reads "still needs replacing ..."): told once. Engine 1's notice keeps its words;
+# engine 2's is the owner's copy pass of 15 Dec 2026 (plain/head_gate.h parkedNotice).
+NOTICE_RE = re.compile(
+    r"rejected its key\. Update it under Assistant > Models|the access key for .{0,40} stopped working", re.I
+)
+# The short answer (lib/core orch_provider_park.cpp keyShortAnswer): engine 1 names the label, engine 2 the service.
+SHORT_ANSWERS = tuple(
+    "Not answered: the access key for " + who + " still needs replacing on the device's web page under Assistant > "
+    "Models."
+    for who in ("Anthropic", "the AI service (Anthropic)")
+)
 # A 401 parks every seam at the wire; a 403 parks the chat seam in the fabric.
 PARK_LINE_RE = re.compile(r"provider: anthropic parked for every seam|fabric: anthropic parked \(auth")
 BOUNDS = g.Bounds(
@@ -92,10 +100,10 @@ def _episode(storm, name: str, status: int, body: dict) -> g.Metrics:
         notices=w.notices(NOTICE_RE),
         identical_peak=peak,
         identical_line=line[:160],
-        usable=probe["usable"] and probe["reply"].strip() == SHORT_ANSWER,
+        usable=probe["usable"] and probe["reply"].strip() in SHORT_ANSWERS,
         usable_s=probe["usable_s"],
     )
-    if probe["usable"] and probe["reply"].strip() != SHORT_ANSWER:
+    if probe["usable"] and probe["reply"].strip() not in SHORT_ANSWERS:
         m.notes.append("the probe's reply was not the one short answer")
     m.extra.update({"shape": name, "probeReply": probe["reply"][:200], "park": park})
     return m

@@ -89,12 +89,15 @@ bool parseTurnJournal(const std::string& json, TurnJournal& out) {
   return true;
 }
 
+// The owner's copy pass of 15 Dec 2026 (lane E2-COPYA): "the device" (never its name), what the person lost and the
+// one next step, the support reference last. The crash's own cause stays in the log and the timeline. The journal
+// keeps no routine or task name, so those lines say "one of your routines" (deferred: the journal would carry it).
 std::string crashNotice(const std::string& deviceName, const TurnJournal* j,
                         const std::string& hhmm, const std::string& cause) {
-  const std::string name = deviceName.empty() ? std::string("Nimbus") : deviceName;
-  std::string msg = name + " restarted after a crash";
-  if (!cause.empty()) msg += " (" + cause + ")";
-  if (!j) return msg + ". Nothing was in progress, so nothing was lost.";
+  (void)deviceName;
+  (void)cause;
+  const std::string msg = "The device had a problem and restarted";
+  if (!j) return msg + " by itself. Nothing was in progress, so no reply was lost. (ref R01)";
   const std::string from = hhmm.empty() ? std::string() : " from " + hhmm;
   const char* noun = requestNoun(j->kind);
   if (noun[0]) {
@@ -102,16 +105,13 @@ std::string crashNotice(const std::string& deviceName, const TurnJournal* j,
     // received and may have partly done its work (a row may be logged) before
     // the crash took the reply. Telling the owner to send it again is what
     // logged the same row twice; the receipt says what may already be done.
+    const std::string lost = msg + " while answering your " + noun + from + ", so the reply was lost.";
     if (j->kind == "message")
-      return msg + " while answering your " + noun + from +
-             ". The reply was lost; the message arrived and its work may be done - check "
-             "before re-sending.";
-    return msg + " while answering your " + noun + from +
-           ". That reply was lost, so please send it again if you still need it.";
+      return lost + " Part of what you asked may already be done, so check before you send it again. (ref R02)";
+    return lost + " Send it again if you still need it. (ref R02)";
   }
-  if (j->kind == "routine")
-    return msg + " while running a routine" + from + ". That run did not finish.";
-  return msg + " during a background task" + from + ". That task did not finish.";
+  if (j->kind == "routine") return msg + " during one of your routines, so this run didn't finish. (ref R03)";
+  return msg + " while working on something for you, so it didn't finish. Ask again if you still need it. (ref R03)";
 }
 
 bool isTelegramChatId(const std::string& chat) {
@@ -128,47 +128,47 @@ bool lostTurnRunsAgain(const TurnJournal& j, const StallReplay& r) {
 
 std::string stallNotice(const std::string& deviceName, const TurnJournal* j, const std::string& hhmm,
                         const StallReplay& r) {
-  const std::string name = deviceName.empty() ? std::string("Nimbus") : deviceName;
-  const std::string stopped = name + " stopped answering";
+  (void)deviceName;
   if (!j) {
     // Telegram keeps what was sent meanwhile on its server and serves it now; the web page
     // and on-device voice queue in RAM, which the restart emptied.
+    const std::string stuck = "The device was stuck for a few minutes and restarted.";
     if (r.telegramPolling && r.poisonTries < nimbus::net::kPoisonMaxTries)
-      return stopped + " for a few minutes, so it restarted itself. Messages sent here meanwhile are being "
-                       "answered now; anything typed in the web page or said to it in that time was not kept, "
-                       "so please send that again.";
-    return stopped + " for a few minutes, so it restarted itself. If a reply you were waiting for does not come "
-                     "in a few minutes, please send that message again.";
+      return stuck + " It's answering what you sent here meanwhile. Anything you typed on the web page or said aloud "
+                     "in that time was lost; please repeat it. (ref R04)";
+    return stuck + " If a reply doesn't come soon, send your message again. (ref R04)";
   }
   const std::string from = hhmm.empty() ? std::string() : " from " + hhmm;
   const char* noun = requestNoun(j->kind);
   if (noun[0]) {
-    const std::string msg = stopped + " while working on your " + noun + from + ", so it restarted itself.";
+    const std::string msg = std::string("The device got stuck on your ") + noun + from + " and restarted";
     // A message that was logging something may have saved its row before it stuck (the
     // 29 Oct boba mechanism): a retry could save it again, a re-send too.
     if (lostTurnRunsAgain(*j, r)) {
       if (j->kind == "message")
-        return msg + " It tries that message again on its own; if it was logging something, check it was not "
-                     "saved twice.";
-      return msg + " It tries that " + noun + " again on its own; if no reply comes in a few minutes, send it again.";
+        return msg + ". It's trying again now. If it was saving something for you, check it wasn't saved twice. "
+                     "(ref R04)";
+      return msg + ". It's trying again now; if no reply comes in a few minutes, send it again. (ref R04)";
     }
     if (j->kind == "message")
-      return msg + " That reply was lost and the message is not tried again; if it was logging something, check "
-                   "whether it was saved before you send it again.";
-    return msg + " That reply was lost, so please send it again if you still need it.";
+      return msg + ", so the reply was lost. Part of it may already be done, so check before you send it again. "
+                   "(ref R04)";
+    return msg + ", so the reply was lost. Send it again if you still need it. (ref R04)";
   }
   if (j->kind == "routine")
-    return stopped + " during a routine" + from + ", so it restarted itself. That run did not finish.";
-  return stopped + " during a background task" + from + ", so it restarted itself. That task did not finish.";
+    return "The device got stuck during one of your routines and restarted, so this run didn't finish. (ref R04)";
+  return "The device got stuck while working on something for you and restarted, so it didn't finish. Ask again if "
+         "you still need it. (ref R04)";
 }
 
 std::string restartCutNotice(const std::string& deviceName, const TurnJournal& j, const std::string& hhmm,
                              const StallReplay& r) {
+  (void)deviceName;
   const char* noun = requestNoun(j.kind);
   if (!noun[0] || lostTurnRunsAgain(j, r)) return std::string();
-  const std::string name = deviceName.empty() ? std::string("Nimbus") : deviceName;
   const std::string from = hhmm.empty() ? std::string() : " from " + hhmm;
-  return name + " restarted before it could take your " + noun + from + ", so it was not kept. Please send it again.";
+  return std::string("The device restarted just as your ") + noun + from + " arrived, so it was missed. Please send it "
+         "again.";
 }
 
 }  // namespace nimbus::orch

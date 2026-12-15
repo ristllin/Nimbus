@@ -153,7 +153,7 @@ static DegradedFacts factsRaising(DegradedId id) {
       f.fallback.down = {"anthropic"};
       f.fallback.headClosed = true;
       f.fallback.headWhy = "is out of credit";
-      f.fallback.headFix = "Add credit with the provider";
+      f.fallback.headFix = "Add credit on their website";
       break;
     case DegradedId::ProviderParked: {
       ParkedFact p;

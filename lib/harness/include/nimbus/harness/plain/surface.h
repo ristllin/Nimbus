@@ -33,8 +33,9 @@ std::string turnLogText(const PlainEngine& e, uint64_t row, bool& found);
 std::string foldStatusJson(const PlainEngine* e, const std::string& chat, bool held, uint64_t nowEpoch);
 
 // The one line a fold panel that has no meaning on engine 2 shows instead of nothing.
+// The owner's copy pass of 15 Dec 2026 (lane E2-COPYA): the person's words for this file's page lines.
 inline constexpr char kFoldNote[] =
-    "Engine 2 writes this summary by itself when the conversation grows; Summarize now writes one at once.";
+    "The assistant updates this summary by itself as the conversation grows. Summarize Now updates it right away.";
 
 // ---- the chat's per-turn chip (lane E2-Z5 G57) -------------------------------------------------------
 // A turn's summary row (engine 1's ev:turnend keys, as orch::turnEndRowJson writes them): the host, the model that answered, a
@@ -165,17 +166,18 @@ class AskBox {
 AskBox& askBox();
 
 // Lane E2-Z72 (P-B, PC-0576): the page's line while the turn task prepares the answer (the browser asks again).
-inline constexpr char kPreparingText[] = "The turn log is being prepared. It shows in a moment.\n";
+inline constexpr char kPreparingText[] = "Loading the details. One moment.\n";
 // Lane E2-Z72 closing round (PC-0576): the summary card's waiting answer (the page asks again; it never claims a turn).
 // Only engine, state and why: it goes with a 503 the page asks again on, and the card is drawn from the 200 after it.
 inline constexpr char kPreparingFoldJson[] =
-    "{\"engine\":2,\"state\":\"busy\",\"why\":\"The summary is being read. It shows in a moment.\"}";
+    "{\"engine\":2,\"state\":\"busy\",\"why\":\"Loading the summary. One moment.\"}";
 // The page's line when the turn task did not answer in time (a turn is running).
-inline constexpr char kBusyText[] = "A turn is running, so this page cannot be read now. Try again when it ends.\n";
+inline constexpr char kBusyText[] = "The assistant is answering right now. Try again when it's done.\n";
 inline constexpr char kBusyFoldJson[] =
     "{\"engine\":2,\"state\":\"busy\",\"lastOk\":false,\"running\":false,\"queued\":false,\"cooldownS\":0,"
-    "\"canRun\":false,\"why\":\"A turn is running. The summary shows when it ends.\","
-    "\"lines\":[\"A turn is running. The summary shows when it ends.\"],\"chats\":[],\"summary\":\"\"}";
+    "\"canRun\":false,\"why\":\"The assistant is answering right now. The summary shows when it's done.\","
+    "\"lines\":[\"The assistant is answering right now. The summary shows when it's done.\"],\"chats\":[],"
+    "\"summary\":\"\"}";
 
 // What the turn task answers for `q`: the page's whole body. `e` null: no chat is held on the device now.
 std::string answerAsk(const AskReq& q, const PlainEngine* e, const std::string& residentChat, uint64_t nowEpoch,

@@ -10,6 +10,7 @@
 #include <iterator>
 
 #include "nimbus/harness/channel.h"
+#include "nimbus/harness/log.h"   // hlog: a progress line's time and steps (E2-COPYA)
 #include "nimbus/harness/plain/exchange.h"
 #include "nimbus/harness/plain/route.h"
 #include "nimbus/harness/plain/texts.h"
@@ -370,35 +371,23 @@ Status rebuildRequest(const RebuildInput& in, HttpRequest& out) {
 }
 
 // ---- progress on a long turn -------------------------------------------------------------------
-namespace {
-
-std::string elapsedText(uint32_t ms) {
-  const uint32_t s = ms / 1000;
-  return s < 120 ? std::to_string(s) + " s" : std::to_string(s / 60) + texts::device_notes::kProgressMinutes;
-}
-
-}  // namespace
-
-std::string ProgressReporter::text(const ProgressEvent& e, uint32_t elapsedMs, uint16_t steps) {
-  std::string line = texts::device_notes::kProgressOpen + elapsedText(elapsedMs);
-  if (steps) line += texts::device_notes::kProgressStep + std::to_string(steps);
-  // A tool round is said in plain words, never by the tool's name (lane E2-PAR1): "Still working (45 s, step 3)."
-  if (e.kind == ProgressKind::ToolRound) return line + ").";
-  line += "): ";
+std::string ProgressReporter::text(const ProgressEvent& e, uint32_t elapsedMs) {
+  namespace w = progress_words;
   switch (e.kind) {
+    // The engine reports a wait before every request and no event tells a slow wait apart, so a wait reads as the
+    // ordinary line (review C2; the slow words left with no producer, second read C6).
+    case ProgressKind::ProviderWait: break;
+    case ProgressKind::SoftGuard: return std::string(w::kWorking) + w::kLonger;
+    case ProgressKind::Summary: return w::kSummary;
     case ProgressKind::ToolRound: break;
-    case ProgressKind::ProviderWait: line += texts::device_notes::kProgressWaiting; break;
-    case ProgressKind::SoftGuard: line += texts::device_notes::kProgressLong; break;
-    case ProgressKind::Summary: line += texts::device_notes::kProgressSummary; break;
   }
-  return line;
+  // A tool round and a wait are said in plain words, never by a tool's name or a step count (lanes E2-PAR1, E2-COPYA).
+  std::string line = w::kWorking;
+  if (elapsedMs >= kProgressMinutesFromMs) line += w::kSoFarOpen + std::to_string(elapsedMs / 60000) + w::kSoFarClose;
+  return line + w::kMore;
 }
 
-std::string ProgressReporter::finalText(uint32_t elapsedMs, uint16_t steps) {
-  std::string line = texts::device_notes::kProgressDone + elapsedText(elapsedMs);
-  if (steps) line += " (" + std::to_string(steps) + (steps == 1 ? texts::device_notes::kProgressOneStep : texts::device_notes::kProgressSteps);
-  return line + ".";
-}
+std::string ProgressReporter::finalText(bool answered) { return answered ? progress_words::kDone : progress_words::kStopped; }
 
 void ProgressReporter::open(const TurnCtx& turn, uint32_t startedMs) {
   chatId_ = turn.chatId;
@@ -425,7 +414,7 @@ bool ProgressReporter::tick(const ProgressEvent& e) {
   else due = lines_ < kProgressMaxLines && since >= kProgressNewLineMs;
   if (!due) return false;
   try {
-    return show(text(e, e.nowMs - startedMs_, steps_), e.nowMs);
+    return show(text(e, e.nowMs - startedMs_), e.nowMs);
   } catch (const std::bad_alloc&) {
     return false;
   }
@@ -448,12 +437,14 @@ bool ProgressReporter::show(const std::string& line, uint32_t nowMs) {
   return true;
 }
 
-void ProgressReporter::close(uint32_t nowMs) {
+void ProgressReporter::close(uint32_t nowMs, bool answered) {
   if (!open_) return;
   open_ = false;
   if (!haveMsg_ || quiet_) return;
   try {
-    if (deps_.edit(chatId_, msgId_, finalText(nowMs - startedMs_, steps_))) ++edits_;
+    if (deps_.edit(chatId_, msgId_, finalText(answered))) ++edits_;
+    hlog::logf("progress: turn %u closed after %u s, %u steps", (unsigned)turn_, (unsigned)((nowMs - startedMs_) / 1000),
+               (unsigned)steps_);
   } catch (const std::bad_alloc&) {
   }
 }
@@ -470,7 +461,8 @@ Status installProgress(PlainHooks& hooks, ProgressReporter& r, std::function<uin
     (void)r.tick(e);
   });
   if (!st.ok()) return st;
-  return hooks.afterDeliver(HookSlot::Observer, [&r, nowMs](const DeliveredCtx&) { r.close(nowMs()); });
+  return hooks.afterDeliver(HookSlot::Observer,
+                            [&r, nowMs](const DeliveredCtx& c) { r.close(nowMs(), c.sent && c.text && !c.text->empty()); });
 }
 
 }  // namespace plain

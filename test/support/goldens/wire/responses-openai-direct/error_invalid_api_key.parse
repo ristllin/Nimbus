@@ -7,7 +7,7 @@ parse calls 0
 parse meta 0
 parse usage prompt=0 completion=0 cacheRead=0 cacheWrite=0 cacheWrite1h=0 responses=0 maxRequestIn=0 served=""
 exchange err=key http=401 requests=1 retries=0 climbs=0 cutRetried=0 failOver=0 parkHost=1 maxTokens=0 requestBytes=1187 ms=0 waitedMs=0 statusLine=5
-exchange line "No reply: OpenAI refused the key or the account has no credit (HTTP 401). Check the key and credit."
+exchange line "Couldn't answer: the access key for the AI service (OpenAI) stopped working. Paste a new one on the device's web page under Assistant > Models. (ref A06-401)"
 exchange line stored "No reply: OpenAI refused the key or the account has no credit (HTTP 401). Check the key and credit."
 exchange request 0 1187 B fnv64=9796c3b8ff15234a
 exchange step stop other

@@ -58,7 +58,7 @@ inline std::string limitNote(plain::GuardTrip g) {
   return std::string(texts::device_notes::kLimitReached) + plain::guardTripSlug(g) + texts::device_notes::kLimitReachedEnd;
 }
 inline std::string stoppedLine(plain::GuardTrip g) {
-  return std::string(texts::device_notes::kLimitStopped) + plain::guardTripSlug(g) + texts::device_notes::kLimitStoppedEnd;
+  return plain::limitStopLine(plain::guardTripWords(g));
 }
 
 // The honest stop, as the owner and the log see it: one limit item that asks the last round for
@@ -83,8 +83,10 @@ inline void expectHonestStop(txb::Battery& b, const plain::TurnOutcome& out, pla
   for (const auto& s : b.sent) line |= s.text == stoppedLine(g);
   TEST_ASSERT_EQUAL_MESSAGE(attended, line, msg);
   if (!attended) return;
+  // The owner's copy pass (E2-COPYA): the line says why in words and the one way on (reply "continue").
   const std::string q = stoppedLine(g);
-  TEST_ASSERT_EQUAL_MESSAGE(1, (int)std::count(q.begin(), q.end(), '?'), "the owner line asks one question");
+  TEST_ASSERT_TRUE_MESSAGE(q.find(plain::guardTripWords(g)) != std::string::npos, "the owner line says why");
+  TEST_ASSERT_TRUE_MESSAGE(q.find("\"continue\"") != std::string::npos, "the owner line names the way on");
 }
 
 inline constexpr int kLoopRequests = plain::kLoopRounds + 2;
@@ -251,7 +253,7 @@ inline void test_a_progressing_turn_past_240_s_shows_a_status_line_and_goes_on()
   for (const plain::ProgressEvent& e : events) soft += e.kind == plain::ProgressKind::SoftGuard && e.detail == "time";
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)soft, "one soft-guard progress event, naming the guard");
   bool longer = false;
-  for (const std::string& s : shown) longer |= s.find(texts::device_notes::kProgressLong) != std::string::npos;
+  for (const std::string& s : shown) longer |= s.find(plain::progress_words::kLonger) != std::string::npos;
   TEST_ASSERT_TRUE_MESSAGE(longer, "the owner saw no status line at the soft guard");
   TEST_ASSERT_EQUAL(1, (int)b.sent.size());   // the status line is not a message after the turn
 }
@@ -399,14 +401,17 @@ inline void test_the_stopped_turn_stays_whole_until_a_turn_finishes() {
 
 // The owner's line after a guard stop, for every guard: one question whether to go on, never an
 // order to ask again.
+// The owner's copy pass (E2-COPYA): every guard's line says why in a person's words (never its slug) and ends with
+// the one way on.
 inline void test_the_limit_line_asks_one_question() {
   for (plain::GuardTrip g : {plain::GuardTrip::Rounds, plain::GuardTrip::Time, plain::GuardTrip::Spend,
                              plain::GuardTrip::Size, plain::GuardTrip::Loop}) {
     const std::string l = stoppedLine(g);
-    TEST_ASSERT_EQUAL(1, (int)std::count(l.begin(), l.end(), '?'));
-    TEST_ASSERT_TRUE(l.back() == '?');
+    const std::string end = plain::person_words::kContinueRest;
+    TEST_ASSERT_TRUE(l.size() > end.size() && l.compare(l.size() - end.size(), end.size(), end) == 0);
     TEST_ASSERT_TRUE(l.find("Ask again") == std::string::npos);
-    TEST_ASSERT_TRUE(l.find(plain::guardTripSlug(g)) != std::string::npos);
+    TEST_ASSERT_TRUE(l.find(plain::guardTripWords(g)) != std::string::npos);
+    TEST_ASSERT_TRUE(l.find(std::string("(") + plain::guardTripSlug(g) + ")") == std::string::npos);
   }
 }
 

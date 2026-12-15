@@ -38,7 +38,11 @@ pytestmark = [pytest.mark.hil, pytest.mark.net]
 
 LEG = "e_low_heap"
 LEAVE_FREE = 14000  # internal bytes left free under the ballast
-NOTICE_RE = re.compile(r"memory|connection|network|try again|could not|couldn.t|didn.t go through", re.I)
+# Engine 2's memory lines (the owner's copy pass): "The device was overloaded and stopped. Send your message again."
+# and "The device is busy finishing something else. Send your message again in a few seconds."
+NOTICE_RE = re.compile(
+    r"memory|connection|network|try again|could not|couldn.t|didn.t go through|overloaded|send your message again", re.I
+)
 ZERO_WRITE_RE = re.compile(r"short body write 0/|after 0 of \d+ bytes|not sent \(first write\)")
 BALLAST_RE = re.compile(r"FAULT sram_ballast=(\d+) held=(\d+) intFree=(\d+) intLargest=(\d+)")
 BOUNDS = g.Bounds(max_paid_turns=3, max_provider_requests=12, max_identical=5, notices=(0, 1), usable_within_s=180.0)

@@ -138,16 +138,19 @@ const char kMediaNoCard[] = "no memory card is answering";   // ruling 191 item 
 const char kMediaTooLarge[] = "too large";
 const char kMediaOverQuota[] = "over the sender's storage limit";
 
+// The owner's copy pass of 15 Dec 2026 (lane E2-COPYA). The full-space line takes the member's words for everyone:
+// the reply has no role to choose by (deferred row turn:media.over_quota).
 std::string mediaRefusedReply(const std::string& why, bool many) {
   if (why == kMediaNoCard)
-    return "No memory card is answering, so this device can't keep photos or files right now. Describe it in words "
-           "instead.";
+    return "Can't take photos or files right now: the device's memory card isn't working. Describe it in words "
+           "instead. (ref S06)";
   if (why == kMediaTooLarge)
     return many ? "Those files are too large to take. Send smaller ones."
                 : "That file is too large to take. Send a smaller one.";
   if (why == kMediaOverQuota)
-    return "Your file storage on this device is full. Ask the owner to raise it, or delete something first.";
-  return many ? "Couldn't fetch those files. Try sending them again." : "Couldn't fetch that file. Try sending it again.";
+    return "Your file space on this device is full. Delete something first, or ask the person who set up this device "
+           "for more space.";
+  return many ? "Couldn't download those files. Try sending them again." : "Couldn't download that file. Try sending it again.";
 }
 
 const char kSeenSuffix[] = " (seen in its turn; image.look shows it again)";

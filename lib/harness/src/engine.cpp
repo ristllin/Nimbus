@@ -73,6 +73,10 @@ static std::string rawFoldSummary(const std::string& summary) {
 }
 
 namespace {
+// The park kind of a parked step's error, for the one cause decision (billing_refusal.h refusalWordsFor).
+nimbus::orch::ParkKind parkKindOf(nimbus::orch::StepErr e) {
+  return e == nimbus::orch::StepErr::Billing ? nimbus::orch::ParkKind::Billing : nimbus::orch::ParkKind::Auth;
+}
 // CUM-544: a TIMEOUT is model latency, not a dead link. Only the shared explicit
 // token every head writes ("timeout: ..."): a provider error that merely mentions
 // "timeout" (a router 504 text) is not one.
@@ -544,12 +548,12 @@ std::string TurnEngine::foldHeldNotices() {
   std::string out;
   for (const HeldNotice& n : heldNotices_) {
     if (n.latchHost.empty()) continue;   // a switch notice: its cause is in the final notice
-    const orch::ParkCause cause = orch::providerPark().causeOf(n.latchHost.c_str());
-    const std::string line = cause != orch::ParkCause::Unspecified
-                                 ? std::string(orch::parkCauseFix(cause)) + "."
-                             : n.kind == orch::StepErr::Auth
-                                 ? "Update " + providerLabel(n.latchHost) + "'s key under Assistant > Models."
-                                 : "Add credit on " + n.latchHost + "'s billing page.";
+    // The one cause decision (refusalWordsFor, lane E2-COPYA): each provider's one next step, by its park.
+    providers::HostPark park;
+    const int status = d_.hosts.isParked(n.latchHost, &park) ? park.httpStatus : 0;
+    const orch::RefusalWords w = orch::refusalWordsFor(
+        parkKindOf(n.kind), orch::providerPark().causeOf(n.latchHost.c_str()), status, false);
+    const std::string line = providerLabel(n.latchHost) + ": " + orch::refusalFix(w) + ".";
     if (out.find(line) == std::string::npos) out += (out.empty() ? "" : " ") + line;
   }
   if (!heldNotices_.empty())
@@ -595,15 +599,16 @@ void TurnEngine::deliverParkedRefusal(const std::string& chatId, const std::stri
                                       int activeJobs, bool nothingRan) {
   // A park the router named keeps the router's reason: a suspended account is not a bad
   // key, a key's own budget is not an empty wallet.
+  // The one cause decision (billing_refusal.h refusalWordsFor, the owner's copy pass E2-COPYA): "out of credit" only
+  // at HTTP 402 or the router's typed reason, as engine 2 says it.
   const orch::ParkCause cause = orch::providerPark().causeOf(host.c_str());
-  const bool key = kind == orch::StepErr::Auth && cause == orch::ParkCause::Unspecified;
+  providers::HostPark park;
+  const int status = d_.hosts.isParked(host, &park) ? park.httpStatus : 0;
   const std::string label = providerLabel(host);
+  const orch::RefusalWords words = orch::refusalWordsFor(parkKindOf(kind), cause, status, false);
+  const bool key = words == orch::RefusalWords::Key;
   const std::string notice =
-      cause != orch::ParkCause::Unspecified
-          ? "That didn't finish - " + orch::parkCauseNotice(label, cause, std::string())
-      : key ? "That didn't finish - " + label + " rejected its key. Update it under Assistant > Models."
-            : "That didn't finish - " + label +
-                  " says the account is out of credit. Add credit on its billing page, or switch providers.";
+      "That didn't finish - " + orch::refusalNotice(label, parkKindOf(kind), cause, status, std::string());
   if (holdingNotices()) {
     deliverFailure(chatId, notice, activeJobs, "", nothingRan);
     return;
@@ -624,13 +629,16 @@ void TurnEngine::deliverParkedRefusal(const std::string& chatId, const std::stri
   // Another provider's new episode met in this turn still reaches the owner.
   const std::string fold = foldHeldNotices();
   if (answer == orch::RefusalTurnAnswer::Short) {
-    const std::string text = key ? orch::keyShortAnswer(label)
-                                 : orch::billingShortAnswer(label, orch::providerPark().recheckInMs(host.c_str()));
+    const std::string text =
+        key ? orch::keyShortAnswer(label)
+        : words == orch::RefusalWords::KeyOrModel
+            ? orch::keyOrModelShortAnswer(label)
+            : orch::billingShortAnswer(label, orch::providerPark().recheckInMs(host.c_str()));
     deliver(chatId, fold.empty() ? text : text + " " + fold);
     return;
   }
   hlog::logf("orchestrator: %s %s and the owner was told this episode - no reply", host.c_str(),
-             key ? "rejected its key" : "is out of credit");
+             key ? "rejected its key" : "is refusing requests");
   if (!fold.empty()) deliver(chatId, fold);
 }
 
@@ -2128,12 +2136,12 @@ bool TurnEngine::runTurn(const std::string& inputs, const std::string& chatId,
       if (d_.hosts.isParked(alt)) continue;
       hlog::logf("orchestrator: %s is parked (%s) - starting on %s", host.c_str(),
                  orch::stepErrSlug(why.kind), alt.c_str());
-      if (why.cause != orch::ParkCause::Unspecified)
-        holdNotice("\xE2\x9A\xA0\xEF\xB8\x8F " + orch::parkCauseNotice(providerLabel(host), why.cause, alt), host, why.kind);
-      else if (why.kind == orch::StepErr::Billing)   // told already, unless a quiet turn held it
-        holdNotice("\xE2\x9A\xA0\xEF\xB8\x8F " + orch::billingNotice(host, why.httpStatus, alt), host, why.kind);
-      else if (why.kind == orch::StepErr::Auth)
-        holdNotice("\xE2\x9A\xA0\xEF\xB8\x8F " + orch::keyNotice(host, why.httpStatus, alt), host, why.kind);
+      // told already, unless a quiet turn held it; one cause decision (refusalNotice)
+      if (why.cause != orch::ParkCause::Unspecified || why.kind == orch::StepErr::Billing ||
+          why.kind == orch::StepErr::Auth)
+        holdNotice("\xE2\x9A\xA0\xEF\xB8\x8F " + orch::refusalNotice(host, parkKindOf(why.kind), why.cause,
+                                                                       why.httpStatus, alt),
+                   host, why.kind);
       switchPath += " -> " + alt;
       noteSwitch(errorClassOf(why.kind));
       host = alt;
@@ -2171,10 +2179,10 @@ bool TurnEngine::runTurn(const std::string& inputs, const std::string& chatId,
           const providers::FabricSwitch& sw = providers::lastFabricSwitch();
           const std::string warn = "\xE2\x9A\xA0\xEF\xB8\x8F ";
           // L19-13 d: held until the turn ends (one message for a failed turn).
-          if (sw.kind == orch::StepErr::Billing) {
-            holdNotice(warn + orch::billingNotice(from, sw.httpStatus, to), from, sw.kind);
-          } else if (sw.kind == orch::StepErr::Auth) {
-            holdNotice(warn + orch::keyNotice(from, sw.httpStatus, to), from, sw.kind);
+          if (sw.kind == orch::StepErr::Billing || sw.kind == orch::StepErr::Auth) {
+            holdNotice(warn + orch::refusalNotice(from, parkKindOf(sw.kind), orch::providerPark().causeOf(from.c_str()),
+                                                  sw.httpStatus, to),
+                       from, sw.kind);
           } else if (!sw.parkedStart) {
             holdNotice(warn + orch::stepErrCause(sw.kind, from, sw.httpStatus) + " - switching to " + to +
                        ". Your progress this turn carries over.");

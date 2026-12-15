@@ -4,6 +4,8 @@
 #include <cstring>
 #include <string>
 
+#include "nimbus/orch/provider_park.h"   // ParkKind, ParkCause: the one cause decision
+#include "nimbus/orch/provider_slots.h"   // findProviderSlot: a slug said as its display name
 #include "nimbus/orch/router_refusals.h"   // a router refusal is decided by its reason
 
 // billing_refusal - ONE table for "the provider refused because the account is out
@@ -82,32 +84,114 @@ inline bool isBillingRefusal(int status, const std::string& text) {
 // key (refusalTurnAnswer, the engine's held switch notices).
 // True exactly once per episode: the caller that gets true sends the notice.
 bool billingNoticeDue(const char* provider);
+// The one cause decision for every line that explains a refused key, credit, limit, model or account (the owner's copy
+// pass of 15 Dec 2026, lane E2-COPYA): the exchange's line, the stand-in notice, the head gate's notice and short
+// answers, the voice card, the screen strip and card, the helper-start line and the health rows (parkWords), the
+// photo and memory notices (billingNotice), the head-pause note and the /budget reply. Never by a message's words:
+// "out of credit" only where the account is known empty, by HTTP 402 or the router's typed reason (ParkCause); any
+// other billing class is the neutral Limit; a routed park by its cause; a refused model (the account check refused
+// too, known while the device runs) is Model; an auth park at 403 with no cause is KeyOrModel (a refused key and a
+// refused model both park there, and the model-only mark does not outlive a restart); any other auth park is Key.
+enum class RefusalWords : uint8_t {
+  Key,
+  Credit,
+  Limit,
+  Model,
+  RouterCredit,
+  RouterPlan,
+  RouterLimit,
+  RouterHold,
+  RouterClamp,
+  KeyOrModel
+};
+inline RefusalWords refusalWordsFor(ParkKind kind, ParkCause cause, int httpStatus, bool modelOnly) {
+  switch (cause) {
+    case ParkCause::WalletEmpty: return RefusalWords::RouterCredit;
+    case ParkCause::NeedsPlan: return RefusalWords::RouterPlan;
+    case ParkCause::KeyBudget: return RefusalWords::RouterLimit;
+    case ParkCause::Suspended: return RefusalWords::RouterHold;
+    case ParkCause::Unspecified: break;
+  }
+  if (modelOnly) return RefusalWords::Model;
+  if (kind == ParkKind::Billing) return httpStatus == 402 ? RefusalWords::Credit : RefusalWords::Limit;
+  return httpStatus == 403 ? RefusalWords::KeyOrModel : RefusalWords::Key;
+}
+// The decision's short forms, after the service's name: the screen strip's few words, the card's and the notices'
+// phrase, and its one next step (the chat's longer lines are plain/deliver.h refusalClauseWords).
+inline const char* refusalStrip(RefusalWords w) {
+  switch (w) {
+    case RefusalWords::Credit:
+    case RefusalWords::RouterCredit: return "is out of credit";
+    case RefusalWords::Limit: return "refuses the account";
+    case RefusalWords::Model: return "refuses a model";
+    case RefusalWords::KeyOrModel: return "refuses a key or model";
+    case RefusalWords::RouterPlan: return "needs a plan";
+    case RefusalWords::RouterLimit: return "budget used up";
+    case RefusalWords::RouterHold: return "account on hold";
+    case RefusalWords::RouterClamp: return "credit too low";
+    case RefusalWords::Key: break;
+  }
+  return "key refused";
+}
+inline const char* refusalWhy(RefusalWords w) {
+  switch (w) {
+    case RefusalWords::Credit:
+    case RefusalWords::RouterCredit: return "is out of credit";
+    case RefusalWords::Limit: return "is refusing this account, usually for its credit or a limit set on it";
+    case RefusalWords::Model: return "refuses the AI model picked on this device, or this account";
+    case RefusalWords::KeyOrModel: return "is refusing this access key or the AI model picked for it";
+    case RefusalWords::RouterPlan: return "needs credits or a plan for this account";
+    case RefusalWords::RouterLimit: return "reached this device's monthly budget";
+    case RefusalWords::RouterHold: return "says this account is on hold";
+    case RefusalWords::RouterClamp: return "has too little credit for this request";
+    case RefusalWords::Key: break;
+  }
+  return "refused the key";
+}
+inline const char* refusalFix(RefusalWords w) {
+  switch (w) {
+    case RefusalWords::Credit: return "Add credit on their website";
+    case RefusalWords::Limit: return "Check the account on their website";
+    case RefusalWords::Model: return "Pick another model on the device's web page under Assistant > Models";
+    case RefusalWords::KeyOrModel: return "Check both on the device's web page under Assistant > Models";
+    case RefusalWords::RouterCredit:
+    case RefusalWords::RouterPlan:
+    case RefusalWords::RouterClamp: return parkCauseFix(ParkCause::WalletEmpty);
+    case RefusalWords::RouterLimit: return parkCauseFix(ParkCause::KeyBudget);
+    case RefusalWords::RouterHold: return parkCauseFix(ParkCause::Suspended);
+    case RefusalWords::Key: break;
+  }
+  return "Update the key under Assistant > Models";
+}
+
 // The episode is over: the next refusal at this provider notices again.
 void billingEpisodeEnd(const char* provider);
 
 // The short answer to the owner's next message once a billing episode was told
-// (provider_park.h refusalTurnAnswer): no cause and no next step again (the notice
-// said both), only that the message went unanswered and when the provider is asked
-// again.
-// `provider` is the display name, `recheckInMs` the wait (0 = not known).
+// (provider_park.h refusalTurnAnswer): no next step again (the notice said it), only that the message went
+// unanswered and that replies start again by themselves (the owner's copy pass of 15 Dec 2026, lane E2-COPYA: the
+// wait is not said, and no cause is claimed: every billing park takes this line).
+// `provider` is the service as a person reads it ("the AI service (Anthropic)" or a display name).
 inline std::string billingShortAnswer(const std::string& provider, uint32_t recheckInMs) {
-  if (recheckInMs == 0)
-    return "Your message was not answered. Replies resume when " + provider + " accepts requests again.";
-  const uint32_t min = (recheckInMs + 59999u) / 60000u;
-  const std::string when = min <= 1 ? std::string("in a minute") : "in " + std::to_string(min) + " minutes";
-  return "Your message was not answered. " + provider + " is checked again " + when +
-         ", and replies resume when it accepts requests.";
+  (void)recheckInMs;   // E2-COPYA: neutral for every billing cause (a limit, a plan, a hold, an empty account)
+  return "Not answered: " + provider + " is still refusing requests for this account. Replies start again by "
+         "themselves once it accepts them.";
 }
 
-// The owner-facing words for a billing refusal, plain and with the one next step.
-// `next` is the provider the turn moves to ("" = none).
-inline std::string billingNotice(const std::string& provider, int status, const std::string& next) {
-  std::string s = provider + " says the account is out of credit";
-  if (status > 0) s += " (HTTP " + std::to_string(status) + ")";
-  s += ". Add credit on its billing page";
-  if (!next.empty()) s += "; until then, " + next + " answers";
-  s += ".";
-  return s;
+// The owner-facing words for a parked refusal (billing or key), plain and with the one next step, by the one cause
+// decision (the owner's copy pass, E2-COPYA): `provider` a slug or a display name; `kind`, `cause` and `status` the
+// park's; `next` the provider the turn moves to ("" = none). The support reference is not added here, as callers go on
+// with a sentence of their own after it. Engine 1's hold notices, the photo and the memory seams.
+inline std::string refusalNotice(const std::string& provider, ParkKind kind, ParkCause cause, int status,
+                                 const std::string& next) {
+  const RefusalWords w = refusalWordsFor(kind, cause, status, false);
+  const ProviderSlot* slot = findProviderSlot(provider.c_str());
+  std::string s = std::string(slot ? slot->label : provider.c_str()) + " " + refusalWhy(w) + ". " + refusalFix(w);
+  if (!next.empty()) {
+    const ProviderSlot* to = findProviderSlot(next.c_str());
+    s += "; until then, a backup (" + std::string(to ? to->label : next.c_str()) + ") answers";
+  }
+  return s + ".";
 }
 
 }  // namespace orch

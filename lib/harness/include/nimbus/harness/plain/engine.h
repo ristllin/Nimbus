@@ -290,6 +290,7 @@ struct TurnOutcome {
   // reason, which rides only in the line the person gets (E2-FIX11). Equal to statusText otherwise.
   std::string statusStored;
   bool parkHost = false;         // the head's key or credit was refused: the binding parks it
+  bool parkUntold = false;       // E2-COPYA: it failed over and the fallback failed too: the head's line never went out
   int parkStatus = 0;            // that refusal's HTTP status and its body (first 4 KB): the shared park reads
   std::string parkText;          // its kind from them (lane E2-FIX14); never stored, never shown
   bool parkBilling = false;      // the engine's classifier read it as billing (E2-CFIX1): parked as no credit

@@ -2676,9 +2676,9 @@ static void test_a_helper_that_cannot_be_stored_says_it_will_not_survive_a_resta
   TEST_ASSERT_EQUAL(1, (int)r.adapter.dispatched.size());   // it still runs (from RAM)
   TEST_ASSERT_EQUAL(1, (int)r.delivered.size());
   const std::string& ack = r.delivered[0].second;
-  TEST_ASSERT_TRUE(ack.find("will not survive a restart") != std::string::npos);
-  TEST_ASSERT_TRUE(ack.rfind("On it, but storage is full", 0) == 0);
-  TEST_ASSERT_TRUE(ack.find("On it.") == std::string::npos);   // replaced, not appended
+  TEST_ASSERT_TRUE(ack.find("you'll need to ask again") != std::string::npos);
+  TEST_ASSERT_TRUE(ack.rfind("On it. The device's storage is full", 0) == 0);
+  TEST_ASSERT_TRUE(ack.find("On it.", 1) == std::string::npos);   // replaced, not appended
   TEST_ASSERT_TRUE(ack.find("[job0000 \xC2\xB7 anthropic/good-m]") != std::string::npos);
   TEST_ASSERT_TRUE(LogCapture::contains("journal record job0000 not stored"));
   const std::string ledger = r.eng->spawnLedgerText("chat1");
@@ -2819,7 +2819,7 @@ static void test_a_restored_sync_job_is_reported_lost_at_the_restart() {
     TEST_ASSERT_EQUAL(1, (int)r.delivered.size());
     const bool sync = std::string(backend) == "mistral";
     const std::string& m = r.delivered[0].second;
-    TEST_ASSERT_EQUAL(sync, m.find("was lost when the device restarted") != std::string::npos);
+    TEST_ASSERT_EQUAL(sync, m.find("The device restarted, so the result of") != std::string::npos);
     TEST_ASSERT_EQUAL(!sync, m.find("expired or was not found") != std::string::npos);
     // Delivered once: the next boot neither polls nor reports it again.
     r.delivered.clear();

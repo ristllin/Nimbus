@@ -280,16 +280,27 @@ std::string providerSlugOf(const TurnCtx& turn, const HeadEndpoint& head);
 // Markdown would read as markup replaced, at most 160 bytes. Empty when the body is not JSON, names no
 // message, is over 16 KB, or the text looks like it carries a key or token (then no reason at all).
 std::string refusalReason(const std::string& body);
-// The owner's plain line for an exchange that ended with `err` (empty for None). `reason` is read only
-// for ExchangeErr::Other with a status, and for a billing refusal at HTTP 400 (E2-CFIX1: Anthropic's key usage
-// limit and empty credit, where the key line names no cause): "<who> refused the request (HTTP n): <reason>".
+// The person's plain line for an exchange that ended with `err` (empty for None): what happened, the one next step,
+// then the support reference "(ref A03-500)" with the HTTP status inside it (the owner's copy pass of 15 Dec 2026,
+// lane E2-COPYA). `words` is the one cause decision (orch::refusalWordsFor) for KeyRefused, and RouterClamp for the
+// router's credit clamp (RateLimited by RetryCapped). `said` (refusalReason: one safe line, at most 160 B) follows
+// the plain words as the service's own where the device does not know the cause (class Other, a model-or-account or a
+// key-or-model refusal, a billing refusal with the neutral words), before the reference. Never stored.
 std::string exchangeLine(ExchangeErr err, const std::string& providerSlug, int httpStatus,
-                         const std::string& reason = std::string());
-// Lane E2-P-FO: the person's line for one switch. E2-CFIX1: the class in the exchange line's words, "<provider A>
-// had a server error (HTTP 500); this answer came from <model B>.", and a refusal's `reason` (ExchangeResult::reason;
-// "" for the stored form) after them: "<provider A> refused the request (HTTP 400): <reason>; this answer came from <model B>."
-std::string failoverLine(const std::string& fromSlug, ExchangeErr err, int httpStatus, const std::string& reason,
-                         const std::string& toModel);
+                         nimbus::orch::RefusalWords words = nimbus::orch::RefusalWords::Key,
+                         const std::string& said = std::string());
+// The stored line (the chat's history row a model may read), as before the owner's copy pass: "<who> had a server
+// error (HTTP 500)..."; no provider words are stored (E2-FIX11): the callers pass no `reason`.
+std::string exchangeLineStored(ExchangeErr err, const std::string& providerSlug, int httpStatus,
+                               const std::string& reason = std::string());
+// Lane E2-PARK1: the person's one line when a held head's message is answered by a stand-in, or a round fails over
+// for a refused key or credit: the cause and its step, then "A backup answers for now." and the reference.
+std::string failoverLine(const std::string& fromSlug, int httpStatus, nimbus::orch::RefusalWords words,
+                         const std::string& said = std::string());
+// Lane E2-P-FO: the stored line for one switch, as before the owner's copy pass: "<provider A> had a server error
+// (HTTP 500); this answer came from <model B>." (a refusal's `reason` after the class).
+std::string failoverLineStored(const std::string& fromSlug, ExchangeErr err, int httpStatus, const std::string& reason,
+                               const std::string& toModel);
 // Lane E2-P-FO: does engine 1 move a round that failed this way to another host (fabricRuleFor's switch
 // classes)? Transport, server, rate limit, a refused key or credit, a cut, an unreadable answer, and a
 // refusal of this request by this host (`httpStatus` and `body` say which: one the same body gets on every

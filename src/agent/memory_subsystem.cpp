@@ -1222,7 +1222,10 @@ void begin() {
     if (!owner.length()) return;
     int status = 0;
     if (raw.rfind("HTTP ", 0) == 0) status = atoi(raw.c_str() + 5);
-    const std::string words = nimbus::orch::billingNotice(prov.c_str(), status, "") +
+    // The one cause decision (refusalWordsFor): a billing class met by the provider's words alone is never "out of
+    // credit"; only HTTP 402 or the router's typed reason (lane E2-COPYA).
+    const std::string words = nimbus::orch::refusalNotice(prov.c_str(), nimbus::orch::ParkKind::Billing,
+                                                          nimbus::orch::parkCauseFor(raw), status, "") +
         " Memories shared meanwhile are kept on the device and stored once it works again.";
     agent::telegram::send(owner, String(words.c_str()), /*block=*/false);
   };

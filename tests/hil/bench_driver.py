@@ -144,8 +144,15 @@ class Api:
 # The device's own words for a turn it could not answer (lib/harness engine.cpp deliverFailure: "That didn't finish -
 # <cause>."; lib/core orch_head_loop.cpp stepErrCause: "<host> could not be reached"). The web chat marks such a turn
 # done, because a reply was delivered, so a grader that read only `done` passed a build whose every turn failed: the
-# K01 soak on c168797b counted 28 of 28 of these turns ok (lane SNI).
-FAILURE_NOTICES = re.compile(r"\b(?:didn['\u2019]t|did not) finish\b|\bcould(?:n['\u2019]t| not) be reached\b", re.I)
+# K01 soak on c168797b counted 28 of 28 of these turns ok (lane SNI). Engine 2's lines in the owner's copy pass of
+# 15 Dec 2026 (lib/harness plain_exchange.cpp exchangeLine, deliver.h noMemoryLine): "Couldn't reach ...",
+# "Couldn't answer: ...", "No answer came from ...", "There's a problem at ...", "Not answered: ...".
+FAILURE_NOTICES = re.compile(
+    r"\b(?:didn['\u2019]t|did not) finish\b|\bcould(?:n['\u2019]t| not) be reached\b"
+    r"|\bcouldn['\u2019]t (?:reach|answer|get an answer)\b|\bno answer came from\b|\bthere['\u2019]s a problem at\b"
+    r"|\bsomething went wrong with the answer\b|\bwas overloaded and stopped\b|^not answered:",
+    re.I,
+)
 
 
 def failure_notice(reply: str) -> str:

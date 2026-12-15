@@ -6,6 +6,8 @@
 
 #include "nimbus/harness/http.h"
 #include "nimbus/harness/plain/hooks.h"
+#include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/billing_refusal.h"   // refusalWordsFor: the one cause decision (E2-COPYA)
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/harness/plain/wire.h"
 #include "nimbus/orch/tx/arena.h"
@@ -155,6 +157,222 @@ struct RebuildInput {
 // request). Ok: `out` is the request as sent, byte for byte (headers rebuilt by the wire).
 Status rebuildRequest(const RebuildInput& in, HttpRequest& out);
 
+// ---- what a person reads (the owner's copy pass of 15 Dec 2026, lane E2-COPYA) ------------------------
+// The person's words for the engine's status lines: what happened, the one next step, a support reference
+// "(ref A03-500)" at the end of an error. They are never stored and never read by a model: the stored form (the
+// chat's history row) is texts.h device_notes, kept as before the pass, with the provider's own short reason where
+// the person's line had one. One definition for the engine, the binding, the head gate and their tests.
+namespace person_words {
+inline constexpr char kServiceOpen[] = "the AI service (";
+inline constexpr char kServiceClose[] = ")";
+inline constexpr char kService[] = "the AI service";
+inline constexpr char kCouldntAnswer[] = "Couldn't answer: ";
+inline constexpr char kNotAnswered[] = "Not answered: ";
+inline constexpr char kBackupMeanwhile[] = " A backup answers for now.";
+inline constexpr char kContinueRest[] = " Reply \"continue\" for the rest.";
+}  // namespace person_words
+
+// "the AI service (Anthropic)", always mid-sentence; "the AI service" for a provider the table does not name.
+inline std::string servicePhraseOf(const std::string& slug) {
+  namespace w = person_words;
+  const char* name = slug == "anthropic" ? "Anthropic"
+                     : slug == "openai"  ? "OpenAI"
+                     : slug == "mistral" ? "Mistral"
+                     : slug == "zai"     ? "Z.ai"
+                     : slug == "cumulo"  ? "Cumulo"
+                                         : nullptr;
+  return name ? std::string(w::kServiceOpen) + name + w::kServiceClose : std::string(w::kService);
+}
+
+// " (ref A03-500)": the support reference that ends an error line, the HTTP status inside it when there is one.
+inline std::string supportRef(const char* code, int httpStatus = 0) {
+  std::string r = std::string(" (ref ") + code;
+  if (httpStatus > 0) r += "-" + std::to_string(httpStatus);
+  return r + ")";
+}
+
+// One person line from its words: every '@' is `who` (the service phrase), then the support reference `ref` (none:
+// nullptr). The lines are whole literals with a placeholder rather than chains of pieces: one copy of the composing
+// code for every line keeps the image small (lane E2-COPYA review round).
+__attribute__((noinline)) inline std::string fillLine(const char* words, const std::string& who,
+                                                      const char* ref = nullptr, int httpStatus = 0) {
+  std::string s;
+  for (const char* c = words; *c; ++c) {
+    if (*c == '@')
+      s += who;
+    else
+      s += *c;
+  }
+  return ref ? s + supportRef(ref, httpStatus) : s;
+}
+
+// The one cause decision's words (nimbus::orch::refusalWordsFor): a clause that starts in lower case, then its one
+// step ('@' is the service). "Out of credit" only where the account is known empty (HTTP 402, or the router's typed
+// reason).
+inline const char* refusalClauseWords(nimbus::orch::RefusalWords w) {
+  using W = nimbus::orch::RefusalWords;
+  switch (w) {
+    case W::Credit: return "your account at @ is out of credit. Add credit on their website.";
+    case W::Limit:
+      return "@ is refusing this access key, usually for the account's credit or a limit set on it. Check the account "
+             "on their website.";
+    case W::Model:
+      return "@ refused the AI model picked on this device, or this account. Pick another model on the device's web "
+             "page under Assistant > Models. If that doesn't help, check the account on their website.";
+    case W::RouterCredit: return "your Cumulo credit has run out. Add credits on the Cumulo website.";
+    case W::RouterPlan: return "your Cumulo account needs credits or a plan. Choose one on the Cumulo website.";
+    case W::RouterLimit:
+      return "this device reached the monthly limit set in your Cumulo account. Raise it on the Cumulo website.";
+    case W::RouterHold: return "your Cumulo account is on hold. Contact Cumulo support through the Cumulo website.";
+    case W::RouterClamp:
+      return "your Cumulo credit is too low for this request. Add credits on the Cumulo website, or try a shorter "
+             "message.";
+    case W::KeyOrModel:
+      return "@ is refusing this access key or the AI model picked for it. Check both on the device's web page under "
+             "Assistant > Models.";
+    case W::Key: break;
+  }
+  return "the access key for @ stopped working. Paste a new one on the device's web page under Assistant > Models.";
+}
+inline std::string refusalClause(const std::string& who, nimbus::orch::RefusalWords w) {
+  return fillLine(refusalClauseWords(w), who);
+}
+// The cause decision of an exchange's refusal: a routed (Cumulo) park by the router's typed reason in the body.
+inline nimbus::orch::RefusalWords refusalWordsOf(const std::string& slug, bool billing, bool modelOnly, int httpStatus,
+                                                 const std::string& parkBody) {
+  namespace orch = nimbus::orch;
+  const orch::ParkCause cause = slug == "cumulo" ? orch::parkCauseFor(parkBody) : orch::ParkCause::Unspecified;
+  return orch::refusalWordsFor(billing ? orch::ParkKind::Billing : orch::ParkKind::Auth, cause, httpStatus, modelOnly);
+}
+inline const char* refusalRef(nimbus::orch::RefusalWords w) {
+  using W = nimbus::orch::RefusalWords;
+  switch (w) {
+    case W::Credit:
+    case W::Limit: return "A11";
+    case W::Model: return "A09";
+    case W::RouterCredit:
+    case W::RouterPlan:
+    case W::RouterLimit:
+    case W::RouterHold:
+    case W::RouterClamp: return "A12";
+    case W::KeyOrModel:
+    case W::Key: break;
+  }
+  return "A06";
+}
+
+// The service's own words after the plain line, where the device does not know the cause (the owner's ruling of 15
+// Dec 2026 on the copy pass's second read): ` The service said: "..."`, `said` already one safe line of at most
+// 160 B (refusalReason). "" when there are none.
+inline std::string serviceSaid(const std::string& said) {
+  return said.empty() ? std::string() : " The service said: \"" + said + "\"";
+}
+// The causes the device does not know: the service's words may help (never a 402, a routed cause or a dead key).
+inline bool causeUnknown(nimbus::orch::RefusalWords w) {
+  using W = nimbus::orch::RefusalWords;
+  return w == W::Limit || w == W::Model || w == W::KeyOrModel;
+}
+
+// One exchange's person line per error class (plain_exchange.cpp exchangeLine chooses; the words are here, as no
+// plain engine file holds prose). `who` is servicePhraseOf the provider.
+namespace person_lines {
+inline std::string unreachable(const std::string& who) {
+  return fillLine("Couldn't reach @. Check the device's Wi-Fi, then send your message again.", who, "A01");
+}
+inline std::string timedOut(const std::string& who) {
+  return fillLine("No answer came from @ in time. Send your message again.", who, "A02");
+}
+inline std::string serverError(const std::string& who, int status) {
+  return fillLine("There's a problem at @ right now. Try again in a minute.", who, "A03", status);
+}
+inline std::string busy(const std::string& who, int status) {
+  return fillLine("Couldn't answer: @ is busy right now. Try again in a minute.", who, "A04", status);
+}
+// The request was refused for its size after the device made room: the stored history or one message (the device
+// does not tell which here), so the shorter message first and /clear only as the last way.
+inline std::string tooLarge() {
+  return "Couldn't answer: that was too much to send at once. Try a shorter message or a smaller file. If it keeps "
+         "happening, /clear starts a new conversation (the assistant forgets this one). (ref A05)";
+}
+inline std::string refused(const std::string& who, nimbus::orch::RefusalWords w, int status,
+                           const std::string& said = std::string()) {
+  return person_words::kCouldntAnswer + fillLine(refusalClauseWords(w), who) + (causeUnknown(w) ? serviceSaid(said) : "") +
+         supportRef(refusalRef(w), status);
+}
+inline std::string cut() { return "That answer was cut short. Reply \"continue\" for the rest."; }
+inline std::string unreadable() { return "Something went wrong with the answer. Send your message again. (ref A07)"; }
+inline std::string blocked() { return "A safety check stopped that answer. Try asking another way."; }
+// A refusal with no known cause: the device's settings may be the cause, so the step is one that can help.
+inline std::string other(const std::string& who, int status, const std::string& said = std::string()) {
+  return fillLine("Couldn't get an answer from @. Send your message again. If it keeps happening, check the AI model "
+                  "on the device's web page under Assistant > Models.",
+                  who) +
+         serviceSaid(said) + supportRef("A08", status);
+}
+inline std::string modelGone(const std::string& who) {
+  return fillLine("Couldn't answer: the AI model picked on this device is no longer offered by @. Pick another on the "
+                  "device's web page under Assistant > Models.",
+                  who, "A10");
+}
+// A held head's stand-in, or a fail-over for a refused key or credit: the cause, its step, that a backup answers.
+inline std::string standIn(const std::string& who, nimbus::orch::RefusalWords w, int status,
+                           const std::string& said = std::string()) {
+  std::string s = refusalClause(who, w);
+  s[0] = static_cast<char>(s[0] >= 'a' && s[0] <= 'z' ? s[0] - 'a' + 'A' : s[0]);
+  return s + person_words::kBackupMeanwhile + (causeUnknown(w) ? serviceSaid(said) : "") +
+         supportRef(refusalRef(w), status);
+}
+}  // namespace person_lines
+
+// A failed turn after an effect of it landed (the owner's copy pass, review C5): the person's line asks what changed
+// before a resend, as the memory line does. It rewrites only this header's own step words, never a provider's text.
+inline constexpr char kSendAgainStep[] = " Send your message again.";
+inline constexpr char kLandedStep[] =
+    " Some of it was done before it stopped: ask \"what changed?\" before you send it again.";
+inline std::string afterEffects(std::string line) {
+  const size_t at = line.find(kSendAgainStep);
+  if (at != std::string::npos) line.replace(at, sizeof(kSendAgainStep) - 1, kLandedStep);
+  return line;
+}
+
+// The device's memory ended the turn; after an effect landed, the heads-up carries the step (landedNoteLine).
+inline std::string noMemoryLine() {
+  return "The device was overloaded and stopped. Send your message again. (ref M01)";
+}
+inline std::string noMemoryLandedLine() { return "The device was overloaded and stopped. (ref M01)"; }
+// A part of the turn over the stored line's limit: the reply text (the rest can follow), or a step's arguments or
+// thinking (the device's own limit: asking again the same way stops the same way).
+inline std::string tooLongLine(bool replyText) {
+  return replyText ? "That answer got too long for the device to keep, so it stopped partway. Reply \"continue\" for "
+                     "the rest. (ref M02)"
+                   : "That step was too big for the device to keep, so it stopped. Ask for it in smaller parts. (ref "
+                     "M02)";
+}
+inline std::string messageTooLongLine() { return "That message is too long. Send it in parts."; }
+inline std::string tooManyPartsLine() { return "Too many parts at once. Send them in smaller groups."; }
+// Items storage gave up this turn: the memory card's one step (the card notices' words, lane E2-COPYC).
+inline std::string storageLostLine() {
+  return "Couldn't save your last few messages, so the assistant may forget them. If this keeps happening, unplug "
+         "the power and battery for ten seconds, then plug it back in. (ref S01)";
+}
+// A guard stopped the turn: "Stopped partway (this is a big job). Reply "continue" for the rest." (`why`:
+// guardTripWords, the one mapping).
+inline std::string limitStopLine(const char* why) {
+  return std::string(texts::device_notes::kLimitStopped) + why + texts::device_notes::kLimitStoppedEnd +
+         person_words::kContinueRest;
+}
+// The truth check's lines: a flagged reply with nothing landed, one with an effect landed, and a turn the device's
+// memory stopped after an effect landed.
+inline std::string nothingSavedLine() {
+  return "Heads-up: nothing was saved, though the reply above says so. Ask again.";
+}
+inline std::string mayOverstateLine() {
+  return "Heads-up: the reply above may say more than was done. Ask \"what changed?\" to check.";
+}
+inline std::string landedNoteLine() {
+  return "Heads-up: some of it was done before it stopped. Ask \"what changed?\" before you send it again.";
+}
+
 // ---- progress on a long turn (owner ruling 82 item 6) ------------------------------------
 // A long turn says that it is still working and on what. The progress line is its own class
 // of harness-written message, apart from the closed list of kAllStatusLines: it goes out
@@ -174,6 +392,22 @@ Status rebuildRequest(const RebuildInput& in, HttpRequest& out);
 // sends (PRD section 9 bounds the spacing, no ruling chose three); the line names no tool (a
 // person never reads a machine name); and only a turn a person started shows a line: the
 // binding holds the reporter quiet on a wake-up's, reminder's or report's turn.
+// The owner's copy pass (15 Dec 2026, lane E2-COPYA): the line says that the assistant is on it, never a step count or
+// a tool, and from two minutes on how long so far in whole minutes: "Still working on it (3 min so far)...". A soft
+// guard and the summary each say so in words; a wait on the AI service reads as the ordinary line. At the end an editable line reads "Done."
+// (a reply went out) or "Stopped.".
+// The words live here, not in plain/texts.h: the line is never a transcript item and no model reads it.
+namespace progress_words {
+inline constexpr char kWorking[] = "Still working on it";
+inline constexpr char kSoFarOpen[] = " (";
+inline constexpr char kSoFarClose[] = " min so far)";
+inline constexpr char kMore[] = "...";
+inline constexpr char kLonger[] = ". This one is taking longer than usual...";
+inline constexpr char kSummary[] = "One moment, catching up on the earlier conversation first...";
+inline constexpr char kDone[] = "Done.";
+inline constexpr char kStopped[] = "Stopped.";   // the turn ended with no reply (a failure, a stop, a park)
+}  // namespace progress_words
+inline constexpr uint32_t kProgressMinutesFromMs = 120000;   // whole minutes shown from here on
 inline constexpr uint32_t kProgressFirstMs = 20000;
 inline constexpr uint32_t kProgressEditMs = 10000;
 inline constexpr uint32_t kProgressNewLineMs = 60000;
@@ -211,15 +445,16 @@ class ProgressReporter {
   // One event of the open turn: sends or edits the line when due. True when something went out.
   // A send or edit that fails or throws std::bad_alloc is dropped: progress never ends a turn.
   bool tick(const ProgressEvent& e);
-  // The turn ended at `nowMs`: an editable line gets its final form. Nothing new is sent.
-  void close(uint32_t nowMs);
+  // The turn ended at `nowMs`: an editable line gets its final form, "Done." when a reply went out, else "Stopped."
+  // (a failure, a stop or a park says why in its own line). Nothing new is sent.
+  void close(uint32_t nowMs, bool answered = true);
   uint16_t lines() const { return lines_; }   // messages sent this turn
   uint16_t edits() const { return edits_; }   // edits this turn
   bool isOpen() const { return open_; }
   uint32_t turn() const { return turn_; }
-  // The owner's line for an event at `elapsedMs` into the turn, after `steps` tool rounds.
-  static std::string text(const ProgressEvent& e, uint32_t elapsedMs, uint16_t steps);
-  static std::string finalText(uint32_t elapsedMs, uint16_t steps);
+  // The owner's line for an event at `elapsedMs` into the turn (the step count stays in the reporter).
+  static std::string text(const ProgressEvent& e, uint32_t elapsedMs);
+  static std::string finalText(bool answered = true);
 
  private:
   bool show(const std::string& line, uint32_t nowMs);

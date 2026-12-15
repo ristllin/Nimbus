@@ -132,18 +132,11 @@ std::string parkWords(const char* provider, const ParkVerdict& v);
 // credit.", "openai refused the key.", "Paid requests are paused." ("" when open).
 std::string parkShortWords(const char* provider, const ParkVerdict& v);
 
-// The owner's words for a park the router named (`cause` not Unspecified): what it said
-// and the one next step, "Cumulo Nimbus says this account is suspended. Contact support;
-// until then, openai answers." "" for Unspecified (the caller keeps its own words).
-std::string parkCauseNotice(const std::string& provider, ParkCause cause, const std::string& next);
-
-// The owner's words for a refused key (a 401, or a 403 for a model or endpoint), the
-// counterpart of billingNotice: "anthropic rejected its key (HTTP 401). Update it
-// under Assistant > Models; until then, openai answers." `next` "" = no other host.
-std::string keyNotice(const std::string& provider, int httpStatus, const std::string& next);
+// The owner's words for a parked refusal are billing_refusal.h refusalNotice (the one cause decision).
 // The one short answer to the owner's next message once the episode was told:
 // "Your message was not answered. Anthropic rejected its key: update it under
 // Assistant > Models." (`provider` is the display name.)
+std::string keyOrModelShortAnswer(const std::string& provider);
 std::string keyShortAnswer(const std::string& provider);
 
 // The fingerprint a park remembers its key by (32-bit FNV-1a of the key; a key

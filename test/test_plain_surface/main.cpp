@@ -273,7 +273,7 @@ static void test_lastturn_says_so_before_any_turn_and_when_a_turn_is_gone() {
   bool found = true;
   const std::string none = plain::surface::lastTurnText(*dev.binding->engine(), 0, nullptr, nullptr, found);
   TEST_ASSERT_FALSE(found);
-  TEST_ASSERT_TRUE(has(none, "No turn has run"));
+  TEST_ASSERT_TRUE(has(none, "No messages answered since the device started"));
   dev.model.push(sp::say("one"));
   TEST_ASSERT_TRUE(dev.say("first").ok());
   // Items of the range leave memory (a compaction took them): the page says why, never a wrong request.
@@ -307,7 +307,7 @@ static void test_trace_returns_the_turn_log_of_the_turn_a_row_started() {
   TEST_ASSERT_TRUE(has(last, "and later"));
   const std::string gone = plain::surface::turnLogText(*dev.binding->engine(), 0x9999, found);
   TEST_ASSERT_FALSE(found);
-  TEST_ASSERT_TRUE(has(gone, "no longer in memory"));
+  TEST_ASSERT_TRUE(has(gone, "Details for this message are no longer kept"));
 }
 
 // E2-Z64 item 4: the turn log of a ten-photo turn names each photo (its ref, its place, its stored size) and
@@ -363,7 +363,7 @@ static void test_fold_status_shows_the_current_summary_and_its_day() {
   TEST_ASSERT_TRUE_MESSAGE(has(some, "\"state\":\"fresh\"") && has(some, "\"lastOkDate\":\"2026-11-16\""), some.c_str());
   TEST_ASSERT_TRUE(has(some, "F1 the owner likes tea"));
   const std::string other = plain::surface::foldStatusJson(dev.binding->engine(), "2002", false, kEpoch0);
-  TEST_ASSERT_TRUE(has(other, "not loaded"));
+  TEST_ASSERT_TRUE(has(other, "No summary yet"));
   TEST_ASSERT_FALSE(has(other, "F1 the owner likes tea"));
 }
 

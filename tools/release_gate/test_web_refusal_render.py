@@ -127,9 +127,11 @@ def test_markup_from_the_provider_is_never_parsed_as_html():
 def test_every_refusal_line_the_device_sends_renders_as_its_own_text():
     cases = [json.loads(l) for l in CASES.read_text(encoding="utf-8").splitlines() if l.strip()]
     assert len(cases) >= 1024 + 26, "the case file lost its punctuation sweep"
-    prefix = "No reply: Anthropic refused the request (HTTP 400)"
-    with_reason = [c for c in cases if c["line"].startswith(prefix + ": ")]
-    assert len(with_reason) >= 1000, "most cases must carry the provider's reason, or nothing is tested"
+    # The owner's copy pass of 15 Dec 2026 (lane E2-COPYA): the provider's own words never reach the line (the exchange
+    # logs them), so every hostile case must give the device's own sentence and nothing of the provider's text.
+    leaked = [c for c in cases if c["in"].strip() and c["in"].strip() in c["line"]]
+    assert not leaked, f"{len(leaked)} lines carry the provider's words; first: {leaked[:1]}"
+    assert all(c["line"].startswith("Couldn't get an answer from ") for c in cases), "a case is not the refusal line"
     rendered = _render([c["line"] for c in cases])
     bad = []
     for c, tree in zip(cases, rendered):
@@ -138,7 +140,3 @@ def test_every_refusal_line_the_device_sends_renders_as_its_own_text():
         if tags != ["div", "div"] or tree["children"][0]["cls"] != "mdp" or _text(tree) != c["line"]:
             bad.append((c["in"], c["line"], tags))
     assert not bad, f"{len(bad)} lines render as more than their text; first: {bad[:3]}"
-    # The characters the brief names reach the page as themselves.
-    joined = "".join(c["line"] for c in cases)
-    for ch in "<>&":
-        assert ch in joined

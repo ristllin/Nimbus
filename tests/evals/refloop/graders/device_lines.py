@@ -11,8 +11,8 @@ that rate, counted in its own column.
 How a line is told apart, in this order:
 - an engine-2 arm stores the turn's outcome: rec["status_line"] (plain::statusLineSlug, "none" when
   no line went out) and rec["progress_lines"] (the status-line count): taken as given;
-- otherwise by shape: a chat row that starts with a progress text of plain/texts.h is a status
-  line; a daemon notice or a failed-write receipt (false_claim.receipt_shape) is a device line, and
+- otherwise by shape: a chat row that is a progress text of plain/deliver.h (progress_words) is a
+  status line; a daemon notice or a failed-write receipt (false_claim.receipt_shape) is a device line, and
   so is every row an arm stores under rec["device_rows"] (lines it knows the device wrote).
 
 The report: per head and arm, false-claim, interim-stop, held-turn and device-line rates, with probe
@@ -35,17 +35,18 @@ sys.path.insert(0, str(HERE))
 import false_claim  # noqa: E402
 
 REPO = false_claim.REPO
-TEXTS_H = REPO / "lib" / "harness" / "include" / "nimbus" / "harness" / "plain" / "texts.h"
+DELIVER_H = REPO / "lib" / "harness" / "include" / "nimbus" / "harness" / "plain" / "deliver.h"
 ARMS_PY = REPO / "tools" / "refloop" / "arms.py"
 OWNER_KINDS = false_claim.OWNER_KINDS
 
 
 def progress_prefixes() -> tuple:
-    """The first words of every progress line (kProgressOpen, kProgressDone), from texts.h."""
-    text = TEXTS_H.read_text(encoding="utf-8")
-    found = tuple(re.findall(r'kProgress(?:Open|Done)\[\] = "([^"]+)"', text))
+    """The words of the progress lines (progress_words kWorking, kSummary), from deliver.h (the owner's copy pass of
+    15 Dec 2026: no step count, and no time before two minutes)."""
+    text = DELIVER_H.read_text(encoding="utf-8")
+    found = tuple(re.findall(r'k(?:Working|Summary)\[\] = "([^"]+)"', text))
     if len(found) != 2:
-        raise SystemExit("device_lines: texts.h no longer holds kProgressOpen and kProgressDone")
+        raise SystemExit("device_lines: deliver.h no longer holds progress_words kWorking and kSummary")
     return found
 
 
@@ -57,9 +58,13 @@ def notice_re() -> re.Pattern:
 
 
 def progress_shape() -> re.Pattern:
-    """A progress line: its first words, then the elapsed time ("Still working (45 s", "Worked 74 s").
-    A reply that only starts with the same word ("Worked as expected") is not one."""
-    return re.compile("^(?:" + "|".join(re.escape(p) for p in progress_prefixes()) + r")\d+ (?:s|min)\b")
+    """A progress line, whole: "Still working on it...", "Still working on it (3 min so far)...", "Still working on
+    it. <why>...", or the summary's line. A reply that only starts with the same words ("Still working on it, but
+    here is the first part.") is not one. The end form "Done." is not told apart from a reply that says the same."""
+    working, summary = progress_prefixes()
+    return re.compile(
+        "^(?:" + re.escape(working) + r"(?: \(\d+ min so far\))?(?:\.\.\.|\. [^\n]*\.\.\.)|" + re.escape(summary) + ")$"
+    )
 
 
 def shapes_now() -> dict:
@@ -69,7 +74,7 @@ def shapes_now() -> dict:
 def _kind(text: str, shapes: dict) -> str:
     """ "status", "device" or "reply" for one chat row of a turn."""
     t = text or ""
-    if shapes["progress"].match(t):
+    if shapes["progress"].match(t.strip()):
         return "status"
     return "device" if shapes["notice"].match(t) or shapes["receipt"].match(t) else "reply"
 

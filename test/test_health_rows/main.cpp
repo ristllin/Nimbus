@@ -86,16 +86,17 @@ static void test_parked_provider_row_and_unpark() {
   TEST_ASSERT_EQUAL_STRING("providers", row.key.c_str());
   TEST_ASSERT_EQUAL_STRING("Providers", row.label.c_str());
   TEST_ASSERT_EQUAL_STRING("degraded", row.state.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(row.detail.find("openai says the account is out of credit (HTTP 429); "
-                                           "it is checked again in 18 minutes") != std::string::npos,
+  // E2-COPYA: the one cause decision's words and the display name; the status is the support reference's, not here.
+  TEST_ASSERT_TRUE_MESSAGE(row.detail.find("OpenAI is refusing this account, usually for its credit or a limit set on "
+                                           "it; it is checked again in 18 minutes") != std::string::npos,
                            row.detail.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(row.detail.find("anthropic refused the key (HTTP 401)") != std::string::npos,
+  TEST_ASSERT_TRUE_MESSAGE(row.detail.find("Anthropic refused the key; it is checked again") != std::string::npos,
                            row.detail.c_str());
   TEST_ASSERT_FALSE(providerPark().available("openai", PaidSeam::Chat, kFp, 1000 + 12 * 60000).open);
   providerPark().noteSuccess("openai", PaidSeam::Chat);
   row = nimbus::orch::providersRow(providerPark(), 1000 + 13 * 60000);
-  TEST_ASSERT_TRUE(row.detail.find("openai") == std::string::npos);
-  TEST_ASSERT_TRUE(row.detail.find("anthropic") != std::string::npos);
+  TEST_ASSERT_TRUE(row.detail.find("OpenAI") == std::string::npos);
+  TEST_ASSERT_TRUE(row.detail.find("Anthropic") != std::string::npos);
   providerPark().noteSuccess("anthropic", PaidSeam::Chat);
   row = nimbus::orch::providersRow(providerPark(), 1000 + 14 * 60000);
   TEST_ASSERT_EQUAL_STRING("ok", row.state.c_str());

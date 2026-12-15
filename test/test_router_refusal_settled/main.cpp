@@ -486,13 +486,15 @@ const struct NamedPark {
   const char* says;
   const char* fix;
 } kNamedParks[] = {
-    {"insufficient_credits", 402, "says the credit balance is empty", "Add credits in the portal"},
-    {"credits_or_subscription_required", 402, "needs credits or a plan", "Add credits in the portal"},
-    {"budget_exceeded", 402, "says this device reached its monthly limit", "Raise the limit in the portal"},
-    {"account_suspended", 403, "says this account is suspended", "Contact support"},
+    // E2-COPYA: the one cause decision's words (billing_refusal.h refusalWhy, refusalFix).
+    {"insufficient_credits", 402, "is out of credit", "Add credits on the Cumulo website"},
+    {"credits_or_subscription_required", 402, "needs credits or a plan", "Add credits on the Cumulo website"},
+    {"budget_exceeded", 402, "reached this device's monthly budget", "Raise the limit on the Cumulo website"},
+    {"account_suspended", 403, "says this account is on hold", "Contact Cumulo support"},
 };
-void assertNotTheOldWords(const std::string& t) {
-  TEST_ASSERT_FALSE_MESSAGE(has(t, "out of credit"), t.c_str());
+// "out of credit" only for the empty wallet (the router's typed reason).
+void assertNotTheOldWords(const std::string& t, bool wallet = false) {
+  if (!wallet) TEST_ASSERT_FALSE_MESSAGE(has(t, "out of credit"), t.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(t, "billing page"), t.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(t, "rejected its key"), t.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(t, "Assistant > Models"), t.c_str());
@@ -510,7 +512,7 @@ static void test_the_parked_head_notice_names_the_reason() {
     const std::string all = r.allDelivered();
     TEST_ASSERT_TRUE_MESSAGE(has(all, p.says), all.c_str());
     TEST_ASSERT_TRUE_MESSAGE(has(all, p.fix), all.c_str());
-    assertNotTheOldWords(all);
+    assertNotTheOldWords(all, p.status == 402 && std::strcmp(p.reason, "insufficient_credits") == 0);
   }
 }
 
@@ -526,8 +528,8 @@ static void test_the_alt_start_notice_names_the_reason() {
     const std::string all = r.allDelivered();
     TEST_ASSERT_TRUE_MESSAGE(has(all, "on mistral"), all.c_str());
     TEST_ASSERT_TRUE_MESSAGE(has(all, p.says), all.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(has(all, "until then, mistral answers."), all.c_str());
-    assertNotTheOldWords(all);
+    TEST_ASSERT_TRUE_MESSAGE(has(all, "until then, a backup (Mistral) answers."), all.c_str());
+    assertNotTheOldWords(all, std::strcmp(p.reason, "insufficient_credits") == 0);
   }
 }
 
@@ -542,7 +544,7 @@ static void test_the_folded_notice_keeps_the_fix() {
     r.eng->handleMessage("hi", "Roy", "1001");
     const std::string all = r.allDelivered();
     TEST_ASSERT_TRUE_MESSAGE(has(all, p.fix), all.c_str());
-    assertNotTheOldWords(all);
+    assertNotTheOldWords(all, std::strcmp(p.reason, "insufficient_credits") == 0);
   }
 }
 

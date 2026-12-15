@@ -2,6 +2,7 @@
 
 #include <cctype>
 
+#include "nimbus/orch/billing_refusal.h"   // refusalWordsFor: the one cause decision
 #include "nimbus/orch/model_catalog.h"   // isLatestAlias
 
 namespace nimbus {
@@ -46,19 +47,31 @@ const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int
                                  "when the owner resumes it"};
   static const PauseWords kCredit{" is out of credit", "once credit is added", " is out of credit",
                                   "once credit is added"};
+  static const PauseWords kAccount{" is refusing this account, usually for its credit or a limit set on it",
+                                   "once it accepts requests again",
+                                   " is refusing this account, usually for its credit or a limit set on it",
+                                   "once it accepts requests again"};
   static const PauseWords kKey{" rejected its key", "once its key is replaced", " rejected its key",
                                "once its key is replaced"};
   static const PauseWords kBudget{" is over its monthly budget", "when its budget resets",
                                   " is over its monthly budget", "when its budget resets"};
-  // A 403 refuses one model or endpoint; the park lifts on its re-check, not a new key.
-  static const PauseWords kRefused{" refused a request (HTTP 403)", "when it is checked again",
-                                   " refused a request (HTTP 403)", "when it is checked again"};
+  // A 403 refuses a key or one model; the park lifts on its re-check or a new key.
+  static const PauseWords kRefused{" is refusing this access key or the AI model picked for it",
+                                   "when it is checked again",
+                                   " is refusing this access key or the AI model picked for it",
+                                   "when it is checked again"};
   if (causes & kPauseProviderLimit) return &kLimit;
   if (causes & kPauseSpendCeiling) return &kCeiling;
   if (causes & kPauseOwner) return &kOwner;
   if (park != ParkKind::None && causeWords(cause)) return causeWords(cause);
-  if (park == ParkKind::Billing) return &kCredit;
-  if (park == ParkKind::Auth) return parkStatus == 403 ? &kRefused : &kKey;
+  if (park == ParkKind::None) return overBudget ? &kBudget : nullptr;
+  // The one cause decision (billing_refusal.h refusalWordsFor, lane E2-COPYA): "out of credit" only at HTTP 402.
+  switch (refusalWordsFor(park, ParkCause::Unspecified, parkStatus, false)) {
+    case RefusalWords::Credit: return &kCredit;
+    case RefusalWords::Limit: return &kAccount;
+    case RefusalWords::KeyOrModel: return &kRefused;
+    default: return &kKey;
+  }
   return overBudget ? &kBudget : nullptr;
 }
 }  // namespace

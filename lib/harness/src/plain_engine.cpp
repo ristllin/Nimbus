@@ -66,8 +66,10 @@ struct PlainEngine::ChatState {
   uint32_t droppedTurns = 0;
   uint64_t droppedFirstAt = 0, droppedLastAt = 0;   // the first item of the first and last dropped turn
   uint32_t lastDroppedTurn = 0;        // the newest turn a drop reached (counted once)
-  // The memory line, built at boot: on a refused allocation it goes out with no allocation.
-  std::string memoryLine;
+  // The memory line, built at boot: on a refused allocation it goes out with no allocation. The person's words
+  // (memoryLine; memoryLandedLine after an effect landed, with no "send again") and the stored form (memoryStored,
+  // texts.h kNoMemory, as before the owner's copy pass).
+  std::string memoryLine, memoryLandedLine, memoryStored;
   // The stored conversation could not be loaded (lane E2-STORE, finding S5): open() answered Io
   // on a device with a card fitted. The chat runs from RAM, the log stays closed, and reopen()
   // stores the RAM items after the stored conversation once the card answers. mergedThru is
@@ -181,8 +183,12 @@ struct Turn {
   std::string statusStored;            // statusText as it may be kept (no provider words); empty: the same
   std::string truthNote, truthNoteStored;   // E2-Z51: the truth note once joined under a reason line (sent, kept)
   const std::string* statusRef = nullptr;   // the line that goes out: statusText or a kept line
+  const std::string* storedRef = nullptr;   // a kept line's stored form (the memory line's), when statusRef is kept
   // The line as it may be stored or reach a model (TurnOutcome::statusStored); statusRef set.
-  const std::string& storedLine() const { return statusStored.empty() || statusRef != &statusText ? *statusRef : statusStored; }
+  const std::string& storedLine() const {
+    if (statusRef != &statusText) return storedRef ? *storedRef : *statusRef;
+    return statusStored.empty() ? *statusRef : statusStored;
+  }
   bool parkHost = false, failOver = false;
   bool localMemory = false;   // E2-M1: a request of the turn failed for the device's own memory
   bool modelUnusable = false;          // the provider does not know the model (E2-R8a: the store marks it)
@@ -198,6 +204,9 @@ struct Turn {
   std::string slot;
   std::string switchLines;
   std::string switchStored;   // switchLines without a provider's reason (E2-CFIX1): what may be kept
+  bool switchShown = false;   // E2-COPYA: the switch lines reached the person (the fallback answered)
+  // E2-COPYA (second read B7): the head's refusal failed over and the fallback failed too: its line never went out.
+  bool parkUntold() const { return parkHost && switches && !switchShown; }
   std::vector<HeadShare> shares;
   HeadShare base;
   int parkStatus = 0;                  // the park's refusal: its status and body (E2-FIX14)
@@ -609,7 +618,7 @@ class TurnRun {
   // plain line: a binding fault, never a partial request.
   Status fail(const Status& st) {
     t_.cause = std::string("setup:") + tx::errSlug(st.err);
-    setStatus(StatusLine::ProviderError, exchangeLine(ExchangeErr::Other, providerSlugOf(t_.ctx, t_.setup.head), 0));
+    failLine(ExchangeErr::Other);
     return st;
   }
 
@@ -1318,8 +1327,9 @@ class TurnRun {
   void refreshLines(ExchangeResult& ex) {
     const std::string slug = providerSlugOf(t_.ctx, t_.setup.head);
     if (ex.reason.empty()) ex.reason = refusalReason(ex.parkHost ? ex.parkBody : ex.providerBody);
-    ex.errorLine = exchangeLine(ex.err, slug, ex.httpStatus, ex.reason);
-    ex.errorLineStored = exchangeLine(ex.err, slug, ex.httpStatus);
+    ex.errorLine = exchangeLine(ex.err, slug, ex.httpStatus,
+                                refusalWordsOf(slug, ex.billing, ex.refusesModel, ex.httpStatus, ex.parkBody), ex.reason);
+    ex.errorLineStored = exchangeLineStored(ex.err, slug, ex.httpStatus);   // no provider words stored (E2-FIX11)
   }
   // The one small request (plain::recheckAsk) on the answering head; its usage is the turn's.
   Check accountCheck() {
@@ -1500,13 +1510,22 @@ class TurnRun {
   }
   void moveTo(FailoverTarget& tg, uint32_t cap, const FailoverAsk& ask) {
     closeShare(ask.provider, ask.model);
-    if (!t_.switchLines.empty()) {
-      t_.switchLines += "\n";
+    // The owner's copy pass (E2-COPYA): a fail-over for a passing fault says nothing to the person (the screen's
+    // strip, the turn log and Usage show the backup); a refused key or credit is the person's to fix, so it is said,
+    // by the one cause decision. The stored line is as before the pass, so "which model answered?" has an answer.
+    std::string line = tg.notice;
+    if (line.empty() && ask.err == ExchangeErr::KeyRefused)
+      line = failoverLine(ask.provider, ask.httpStatus,
+                          refusalWordsOf(ask.provider, t_.ex.billing, t_.ex.refusesModel, ask.httpStatus, t_.ex.parkBody),
+                          t_.ex.reason);
+    const std::string stored =
+        tg.notice.empty() ? failoverLineStored(ask.provider, ask.err, ask.httpStatus, std::string(), tg.model) : tg.notice;
+    if (!t_.switchStored.empty()) {
+      if (!t_.switchLines.empty() && !line.empty()) t_.switchLines += "\n";
       t_.switchStored += "\n";
     }
-    t_.switchLines += tg.notice.empty() ? failoverLine(ask.provider, ask.err, ask.httpStatus, t_.ex.reason, tg.model) : tg.notice;
-    t_.switchStored += tg.notice.empty() ? failoverLine(ask.provider, ask.err, ask.httpStatus, std::string(), tg.model)
-                                         : tg.notice;   // no provider words
+    t_.switchLines += line;
+    t_.switchStored += stored;
     event("failover:" + ask.provider + ">" + tg.provider + ":" + exchangeErrSlug(ask.err));
     hlog::logf("plain(%s): %s/%s failed (%s): the round goes to %s/%s", d_.chatKey.c_str(), ask.provider.c_str(),
                ask.model.c_str(), exchangeErrSlug(ask.err), tg.provider.c_str(), tg.model.c_str());
@@ -1675,12 +1694,13 @@ class TurnRun {
     heldRoundFailed();
     if (t_.lastRound && t_.trip != GuardTrip::None) {   // the guard stopped the turn, not the provider
       t_.cause = std::string("limit:") + guardTripSlug(t_.trip);
-      setStatus(StatusLine::LimitReached, limitLine());
+      setLimitLine();
       if (err != t_.ex.err) t_.ex.err = err;
       return st;
     }
     t_.cause = std::string("provider:") + exchangeErrSlug(err);   // a held reply goes out: settle()
-    if (t_.ex.errorLine.empty()) setStatus(StatusLine::ProviderError, exchangeLine(err, providerSlugOf(t_.ctx, t_.setup.head), 0));
+    if (t_.ex.errorLine.empty()) failLine(err);
+    else if (effectsLanded()) setStatus(StatusLine::ProviderError, afterEffects(t_.ex.errorLine), &t_.ex.errorLineStored);
     else setStatus(StatusLine::ProviderError, t_.ex.errorLine, &t_.ex.errorLineStored);
     if (err != t_.ex.err) t_.ex.err = err;
     return st;
@@ -1702,14 +1722,32 @@ class TurnRun {
       return Status::success();
     }
     t_.cause = "memory";
-    landedNote();
-    setStatusRef(StatusLine::CrashNotice, c_.memoryLine);
+    // E2-COPYA (review C8): after an effect landed the memory line says no "send again"; the heads-up says to check
+    // (when the slot is free for it: a truth note or a receipt may hold it already).
+    const bool noted = landedNote();
+    setStatusRef(StatusLine::CrashNotice, noted || effectsLanded() ? c_.memoryLandedLine : c_.memoryLine);
     return Status::success();
   }
-  // The effects that landed this turn, named after the memory line in the same message (the truth check's own
-  // pieces: "Note: only this was changed, sent or started this turn: <tool>; ... and N more").
-  void landedNote() {
-    if (t_.status != StatusLine::None) return;   // a truth note or a receipt already holds the slot
+  // An effect of this turn landed (a call in the turn's writes).
+  bool effectsLanded() const {
+    for (const tx::Item& it : t_.writes)
+      if (it.kind == tx::ItemKind::Call) return true;
+    return false;
+  }
+  // The person's line for a failed exchange with no line of its own, and its stored form as before the pass (no
+  // provider words): a refusal typed as about the content (t_.emptyRefusal) gets the content line (review C4); after
+  // an effect landed, no plain "send again" (review C5).
+  void failLine(ExchangeErr err) {
+    const std::string slug = providerSlugOf(t_.ctx, t_.setup.head);
+    const std::string stored = exchangeLineStored(err, slug, 0);
+    const std::string line = exchangeLine(err, slug, 0);
+    setStatus(StatusLine::ProviderError, effectsLanded() ? afterEffects(line) : line, &stored);
+  }
+  // An effect landed this turn before the memory line ended it: said after the memory line in the same message,
+  // in the truth check's words with no tool name (the owner's copy pass, E2-COPYA); the log names the tools.
+  // The stored form keeps the tools that landed (texts.h, as before the pass), so the model can say what was done.
+  bool landedNote() {
+    if (t_.status != StatusLine::None) return false;   // a truth note or a receipt already holds the slot
     namespace dn = texts::device_notes;
     std::string what;
     size_t calls = 0;
@@ -1717,9 +1755,11 @@ class TurnRun {
       if (it.kind != tx::ItemKind::Call) continue;
       if (++calls <= 3) what += (what.empty() ? "" : "; ") + it.n;
     }
-    if (!calls) return;
+    if (!calls) return false;
     if (calls > 3) what += dn::kAndMore + std::to_string(calls - 3) + dn::kMore;
-    setStatus(StatusLine::NothingSaved, std::string(dn::kNotePrefix) + dn::kOnlyDone + what);
+    const std::string stored = std::string(dn::kNotePrefix) + dn::kOnlyDone + what;
+    setStatus(StatusLine::NothingSaved, landedNoteLine(), &stored);
+    return true;
   }
 
   // A held reply whose extra round failed goes out (settle()): the truth seam sees it once more, as
@@ -2010,12 +2050,14 @@ class TurnRun {
     t_.statusStored.swap(kept);
     t_.status = s;
     t_.statusRef = &t_.statusText;
+    t_.storedRef = nullptr;
   }
   // A kept line (the memory line) over a held truth note: joined when the memory allows, else the kept line alone.
   bool keptJoined(StatusLine s, const std::string& kept) noexcept {
     if ((t_.status != StatusLine::NothingSaved && t_.truthNote.empty()) || !reasonLine(s)) return false;
     try {
-      return joinTruthNote(s, kept, nullptr);
+      const bool memory = &kept == &c_.memoryLine || &kept == &c_.memoryLandedLine;
+      return joinTruthNote(s, kept, memory ? &c_.memoryStored : nullptr);
     } catch (const std::bad_alloc&) {
       return false;
     }
@@ -2075,16 +2117,18 @@ class TurnRun {
   // failure line alone.
   void switchedLine() {
     const bool fromFallback = t_.ex.err == ExchangeErr::None || t_.ex.err == ExchangeErr::Cut;
-    if (t_.switchLines.empty() || !t_.reply || !fromFallback) return;
+    if (t_.switchStored.empty() || !t_.reply || !fromFallback) return;
     if (t_.neutralSwitch) {   // R11: the catalogued "; this answer came from " as its own sentence, nothing else
       std::string s = std::string(texts::stubs::kAnswerFrom).substr(2);
       s[0] = 'T';
-      t_.switchLines = t_.switchStored = s + t_.ctx.model + ".";
+      t_.switchStored = s + t_.ctx.model + ".";
+      t_.switchLines.clear();   // E2-COPYA (review B): a member is shown no fail-over line at all
     }
+    t_.switchShown = !t_.switchLines.empty();
     if (t_.status == StatusLine::None) return setStatus(StatusLine::ProviderError, t_.switchLines, &t_.switchStored);
     if (t_.statusRef != &t_.statusText) return;
     if (t_.statusStored.empty()) t_.statusStored = t_.statusText;
-    t_.statusText.insert(0, t_.switchLines + "\n");
+    if (!t_.switchLines.empty()) t_.statusText.insert(0, t_.switchLines + "\n");
     t_.statusStored.insert(0, t_.switchStored + "\n");
   }
   // A line kept outside the turn (the memory line): taken with no allocation.
@@ -2094,14 +2138,21 @@ class TurnRun {
     t_.status = s;
     t_.statusStored.clear();
     t_.statusRef = &kept;
+    t_.storedRef = &kept == &c_.memoryLine || &kept == &c_.memoryLandedLine ? &c_.memoryStored : nullptr;
   }
   void takeStatus(const DeliverDecision& dd) {
     t_.end.probeRequests = (uint16_t)std::min<unsigned>(UINT16_MAX, (unsigned)t_.end.probeRequests + dd.probes);
-    setStatus(dd.status, dd.statusText);
+    setStatus(dd.status, dd.statusText, dd.statusStored.empty() ? nullptr : &dd.statusStored);
   }
   // The line for a turn a guard ended before a reply: it names the guard (ruling 79 item 4).
-  std::string limitLine() const {
-    return std::string(texts::device_notes::kLimitStopped) + guardTripSlug(t_.trip) + texts::device_notes::kLimitStoppedEnd;
+  std::string limitLine() const { return limitStopLine(guardTripWords(t_.trip)); }
+  // Its stored form, as before the owner's copy pass: "This turn stopped at its rounds limit. Go on ...?"
+  std::string limitStored() const {
+    return std::string(texts::device_notes::kStoppedAt) + guardTripSlug(t_.trip) + texts::device_notes::kStoppedAtEnd;
+  }
+  void setLimitLine() {
+    const std::string stored = limitStored();
+    setStatus(StatusLine::LimitReached, limitLine(), &stored);
   }
 
   // What the owner gets, decided in one place (close and the refusal path): the model's reply
@@ -2113,14 +2164,17 @@ class TurnRun {
     t_.reply = t_.replyText != nullptr;   // a pointer: the reply is never copied to go out
     lastShare();
     if (t_.reply && t_.trip != GuardTrip::None && personTrigger(t_.ctx.trigger))   // the guard that stopped it
-      setStatus(StatusLine::LimitReached, std::string(texts::device_notes::kLimitStopped) + guardTripSlug(t_.trip) +
-                                              texts::device_notes::kLimitStoppedEnd);
+      setLimitLine();
     if (t_.reply || !personTrigger(t_.ctx.trigger)) return;
-    if (t_.answered && t_.trip != GuardTrip::None) setStatus(StatusLine::LimitReached, limitLine());
-    else if (t_.answered || t_.status == StatusLine::None)   // never silent: an answer the turn could not use
-      setStatus(StatusLine::ProviderError,
-                exchangeLine(t_.emptyRefusal ? ExchangeErr::Other : ExchangeErr::Malformed,
-                             providerSlugOf(t_.ctx, t_.setup.head), 0));
+    if (t_.answered && t_.trip != GuardTrip::None) setLimitLine();
+    else if (t_.answered || t_.status == StatusLine::None) {   // never silent: an answer the turn could not use
+      if (t_.emptyRefusal) {   // review C4: refused for its content: the content line; stored as before the pass
+        const std::string stored = exchangeLineStored(ExchangeErr::Other, providerSlugOf(t_.ctx, t_.setup.head), 0);
+        setStatus(StatusLine::ProviderError, exchangeLine(ExchangeErr::Blocked, std::string(), 0), &stored);
+      } else {
+        failLine(ExchangeErr::Malformed);
+      }
+    }
   }
 
   // The reply in hand: the answer, else the held reply, else the text the model wrote beside its
@@ -2625,10 +2679,12 @@ class TurnRun {
   // The turn's status line, the superseded reads and the change points, before delivery.
   void closingFacts() {
     if (t_.cause.empty()) t_.cause = "stopped";
+    const std::string storedLost = texts::device_notes::kStorageLostLine;   // the stored form, as before the pass
     if (t_.storeFailed) refusedLine();
-    else if (t_.storageLineDue && !c_.unloaded && turnUnstored())   // E2-Z63: given up this turn, or still held
-      setStatus(StatusLine::StorageState, d_.log->lostCount() != t_.lostAtOpen ? texts::device_notes::kStorageLostLine
-                                                                               : texts::device_notes::kStorageLine);
+    // E2-Z63: given up this turn. Items still held are stored by the held step when storage takes them again, so
+    // the person is told nothing for them (the owner's copy pass, E2-COPYA).
+    else if (t_.storageLineDue && !c_.unloaded && turnUnstored() && d_.log->lostCount() != t_.lostAtOpen)
+      setStatus(StatusLine::StorageState, storageLostLine(), &storedLost);
     if (t_.sawOutside) event("change:outside");
     if (t_.sawMeta) event("change:thinking");   // closed-turn thinking is not replayed (ruling 13)
     if (t_.longArgs) event("change:long-args");   // its long arguments show as stubs from now (RB-H81)
@@ -2653,9 +2709,11 @@ class TurnRun {
     const bool user = t_.refusedKind == tx::ItemKind::User;
     const bool parts = t_.storeErr == Err::InvalidArgument && std::strcmp(t_.storeWhere, "tx::encodeLine") == 0;
     t_.cause = parts ? "too-many-parts" : "too-long";
-    if (user && parts) setStatus(StatusLine::CrashNotice, texts::device_notes::kTooManyParts);
-    else if (user) setStatus(StatusLine::CrashNotice, texts::device_notes::kMessageTooLong);
-    else setStatus(StatusLine::CrashNotice, texts::device_notes::kTooLong);
+    namespace dn = texts::device_notes;
+    const std::string many = dn::kTooManyParts, longMsg = dn::kMessageTooLong, longPart = dn::kTooLong;
+    if (user && parts) setStatus(StatusLine::CrashNotice, tooManyPartsLine(), &many);
+    else if (user) setStatus(StatusLine::CrashNotice, messageTooLongLine(), &longMsg);
+    else setStatus(StatusLine::CrashNotice, tooLongLine(t_.refusedKind == tx::ItemKind::Assistant), &longPart);
   }
 
   // The d item, tried once: a refusal while it is stored never stores it twice.
@@ -2854,6 +2912,7 @@ class TurnRun {
         !keptJoined(StatusLine::CrashNotice, c_.memoryLine)) {
       t_.status = StatusLine::CrashNotice;   // the reply is lost: the memory line, never a weaker one
       t_.statusRef = &c_.memoryLine;
+      t_.storedRef = &c_.memoryStored;
     }
     try {
       deliver(false);
@@ -2959,6 +3018,7 @@ Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
   out.trip = t->trip;
   out.status = t->status;
   out.parkHost = t->parkHost;
+  out.parkUntold = t->parkUntold();
   out.parkStatus = t->parkStatus;
   out.parkBilling = t->parkBilling;
   out.parkModel = t->parkModel;
@@ -3043,7 +3103,9 @@ void settleLoaded(const EngineDeps& deps, PlainEngine::ChatState& c) {
 // cannot be ruled out) and reopen() loads it later.
 Status loadChat(const EngineDeps& deps, PlainEngine::ChatState& c) {
   c = PlainEngine::ChatState{};
-  c.memoryLine = texts::device_notes::kNoMemory;
+  c.memoryLine = noMemoryLine();
+  c.memoryLandedLine = noMemoryLandedLine();
+  c.memoryStored = texts::device_notes::kNoMemory;
   if (deps.holdUnloaded && deps.holdUnloaded()) {   // P3: nothing is stored before the import's Done
     c.unloaded = true;
     hlog::logf("plain(%s): the earlier conversation is not imported yet: held in RAM", deps.chatKey.c_str());
@@ -3169,13 +3231,15 @@ Status reopenChat(const EngineDeps& deps, PlainEngine::ChatState& c) {
     c.nextQ = std::max<uint64_t>(c.nextQ, c.mergedThru + 1);
     return st;
   }
-  const std::string memoryLine = c.memoryLine;
+  const std::string memoryLine = c.memoryLine, memoryLanded = c.memoryLandedLine, memoryStored = c.memoryStored;
   tx::RecentFilesBlock recent = c.recent;
   for (const std::string& ref : c.head.refusedPhotos)   // E2-REP4: refused in RAM, kept (bounded, oldest out)
     if (std::find(h.refusedPhotos.begin(), h.refusedPhotos.end(), ref) == h.refusedPhotos.end()) h.refusedPhotos.push_back(ref);
   while (h.refusedPhotos.size() > tx::kHeadMaxRefusedPhotos) h.refusedPhotos.erase(h.refusedPhotos.begin());
   c = PlainEngine::ChatState{};   // afterRestart: the next turn opens cold over the whole conversation
   c.memoryLine = memoryLine;
+  c.memoryLandedLine = memoryLanded;
+  c.memoryStored = memoryStored;
   c.recent = recent;
   c.head = h;
   c.droppedThru = report.droppedThru;

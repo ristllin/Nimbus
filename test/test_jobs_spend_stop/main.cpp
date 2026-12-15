@@ -265,7 +265,7 @@ static void test_a_kept_job_on_an_unreachable_provider_is_held_then_counted() {
   TEST_ASSERT_TRUE(r.plat.ms - t0 >= 6u * 3600u * 1000u);
   TEST_ASSERT_EQUAL(1, (int)r.usage.size());       // never twice
   TEST_ASSERT_EQUAL(before + 1, r.delivered.size());
-  TEST_ASSERT_TRUE(r.delivered.back().second.find("could not confirm") != std::string::npos);
+  TEST_ASSERT_TRUE(r.delivered.back().second.find("stopped responding, so its result won't arrive") != std::string::npos);
   TEST_ASSERT_FALSE(r.eng->hasFreshResults());
 }
 

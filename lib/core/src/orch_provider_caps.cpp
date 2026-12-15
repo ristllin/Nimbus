@@ -350,43 +350,41 @@ std::string capResetText(uint32_t periodKey, uint8_t resetDay) {
   return std::to_string(resetDay ? resetDay : 1) + " " + kMonths[next % 12];
 }
 
-namespace {
-constexpr const char* kCapWhere = "open the device's web page, go to Assistant > Usage, and raise "
-                                  "its monthly limit";
-}  // namespace
-
 // The provider as a noun before "spend" ("custom endpoint", never "your custom endpoint").
 std::string spendNoun(const std::string& slug) {
   const std::string n = providerName(slug);
   return n.rfind("your ", 0) == 0 ? n.substr(5) : n;
 }
 
-// Lane BUD: the notice ends with the one command that lifts the pause from the owner's
-// chat (budget_command.h), so a paused device away from its web page is never stuck.
+// The owner's copy pass of 15 Dec 2026 (lane E2-COPYA): the notices say what stopped for the person, the date it
+// starts again, and the one way to change it, with the /budget command filled with real values (lane BUD: a paused
+// device away from its web page is never stuck).
+namespace {
+std::string servicePhrase(const std::string& slug) { return "your AI service (" + spendNoun(slug) + ")"; }
+}  // namespace
+
 std::string providerFreezeText(const CapFacts& f) {
-  const std::string name = providerName(f.provider);
-  std::string s = "Paid AI calls to " + name + " are paused. This month's estimated " + spendNoun(f.provider) +
-                  " spend (" + formatUsd(f.spentMicro) + ") reached the " + formatUsd(f.capMicro) +
-                  " monthly limit you set, so replies, helpers, memory, voice, photos and images "
-                  "stop using " + name + "; other providers keep working.";
+  std::string s = "Replies, voice, photos and memory through " + servicePhrase(f.provider) +
+                  " are paused: this month's spending reached the " + formatUsd(f.capMicro) +
+                  " limit you set. The other AI services keep working.";
   const std::string d = capResetText(f.periodKey, f.resetDay);
-  s += d.empty() ? " It resumes when the next period starts" : " It resumes on " + d;
-  s += ", or as soon as the limit is raised on the device's web page (Assistant > Usage).";
-  return s + liftSentence(f.provider, "its monthly limit", f.capMicro, f.spentMicro);   // "" with no /budget
+  s += d.empty() ? " It starts again next month." : " It starts again on " + d + ".";
+  // The command filled with this service's own name and the next step up (E2-COPYB's shared liftSentence), else the
+  // web page.
+  const std::string lift = liftSentence(f.provider, "its monthly limit", f.capMicro, f.spentMicro);
+  return s + (lift.empty() ? " To raise it now, use the device's web page under Assistant > Usage." : lift);
 }
 
 std::string providerWarnText(const CapFacts& f) {
-  const std::string name = providerName(f.provider);
-  return "This month's estimated " + spendNoun(f.provider) + " spend is " + formatUsd(f.spentMicro) + ", " +
+  return "Heads-up: about " + formatUsd(f.spentMicro) + " spent on " + servicePhrase(f.provider) + " this month, " +
          std::to_string(ProviderCaps::kWarnPercent) + "% of the " + formatUsd(f.capMicro) +
-         " monthly limit you set. At the limit, paid calls to " + name +
-         " pause until it is raised or the period ends. To change it, " + kCapWhere + ".";
+         " limit you set. At the limit, replies through it pause until next month. Change it on the device's web page "
+         "under Assistant > Usage.";
 }
 
 std::string dailyWarnText(uint64_t spentMicro, uint64_t thresholdMicro) {
-  return "About " + formatUsd(spentMicro) + " spent on AI today, past your daily warning of " +
-         formatUsd(thresholdMicro) +
-         ". Spending continues; this is a heads-up. Change the warning on Assistant > Usage.";
+  return "Heads-up: about " + formatUsd(spentMicro) + " spent on AI today, more than your " + formatUsd(thresholdMicro) +
+         " daily alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on the device's web page.";
 }
 
 std::string capsMigrationText(const std::vector<CapRule>& rules, bool overallActive,
@@ -395,19 +393,13 @@ std::string capsMigrationText(const std::vector<CapRule>& rules, bool overallAct
   for (const CapRule& c : rules) {
     if (!c.capMicro) continue;
     if (!caps.empty()) caps += ", ";
-    caps += providerName(c.provider) + " " + formatUsd(c.capMicro);
+    caps += spendNoun(c.provider) + " " + formatUsd(c.capMicro);
   }
-  std::string s = "New in this update: the monthly limits you set per provider now stop paid AI "
-                  "calls. At its limit a provider pauses for replies, helpers, memory, voice, "
-                  "photos and images, and the others keep working. Limits that apply: " + caps +
-                  ". Every other provider has no limit.";
-  if (overallActive)
-    s += " An overall monthly ceiling of " + formatUsd(overallLimitMicro) + " also applies.";
-  else
-    s += " The overall monthly ceiling is off because you set provider limits; you can turn it "
-         "on under Assistant > Usage.";
-  s += " To change a limit, open the device's web page and go to Assistant > Usage.";
-  return s;
+  std::string s = "New: the monthly limits you set for each AI service now apply (" + caps +
+                  "). When one is reached, the assistant stops using that service and the others keep working.";
+  s += overallActive ? " An overall monthly limit of " + formatUsd(overallLimitMicro) + " also applies."
+                     : std::string(" No overall monthly limit applies.");
+  return s + " Change them on the device's web page under Assistant > Usage.";
 }
 
 }  // namespace orch

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "nimbus/orch/billing_refusal.h"   // refusalWordsFor: the one cause decision
 #include "nimbus/orch/memory_tools.h"   // EmbedFail, embedFailWords: the real cause of a parked embedding
 #include "nimbus/orch/provider_slots.h"
 
@@ -33,12 +34,6 @@ std::string minutesWord(uint32_t ms) {
   return m <= 1 ? std::string("a minute") : std::to_string(m) + " minutes";
 }
 
-std::string ordinalChoice(size_t down) {
-  if (down == 1) return "2nd choice";
-  if (down == 2) return "3rd choice";
-  return "later choice";
-}
-
 // "a -> b -> c" into its trimmed, non-empty parts.
 std::vector<std::string> splitPath(const std::string& path) {
   std::vector<std::string> out;
@@ -58,42 +53,26 @@ std::vector<std::string> splitPath(const std::string& path) {
 
 // ---- 1. the main provider is unavailable -----------------------------------------------------
 
-// A label's first word: the owner's short name for a two-word provider.
-std::string firstWord(const std::string& label) { return label.substr(0, label.find(' ')); }
-
-// "<down> down, <served> answers" in the longest form that fits kDegradedLineMax.
-std::string fallbackLine(const std::string& allDown, const std::string& head, const std::string& served) {
-  const std::string answers = " answers";
-  const std::string forms[] = {
-      allDown + " down, " + served + answers,
-      head + " down, " + served + answers,
-      firstWord(head) + " down, " + firstWord(served) + answers,
-      "Main provider down, " + firstWord(served) + answers,
-  };
-  for (const std::string& f : forms)
-    if (f.size() <= kDegradedLineMax) return f;
-  return "Main provider down, backup answers";
-}
-
+// The owner's copy pass of 15 Dec 2026 (lane E2-COPYA): the strip says that a backup answers; the card names the
+// usual service and the backup in a person's words and says what happens next. The device moves back by itself;
+// a head the park holds closed names its cause and its one next step instead.
 DegradedCondition headFallback(const FallbackFact& f) {
   DegradedCondition c;
   c.id = DegradedId::HeadFallback;
   const std::string served = degradedProviderLabel(f.served);
   std::vector<std::string> down = labels(f.down);
   if (down.empty()) down.push_back(degradedProviderLabel(f.head));
-  // Name the main provider and the one that answers; keep the providers between them when the
-  // line has room, then shorter forms of the names ("Cumulo Nimbus" is "Cumulo", "Custom
-  // endpoint" is "Custom"), and at the last "Main provider down" so the line never clips on the
-  // strip. The reason below always has the full names.
-  c.line = fallbackLine(joinNames(down), down.front(), served);
-
+  c.line = "Using backup AI";
   const std::string head = down.front();
-  const std::string phrase = f.headClosed && !f.headWhy.empty() ? f.headWhy : "did not answer the last turn";
-  c.why = head + ", your main provider, " + phrase + ".";
-  for (size_t i = 1; i < down.size(); i++) c.why += " " + down[i] + " did not answer either.";
-  c.why += " " + served + ", your " + ordinalChoice(f.down.size() ? f.down.size() : 1) + ", answered instead.";
-  if (f.headClosed && !f.headFix.empty()) c.why += " " + f.headFix + ".";
-  c.why += " Turns return to " + head + " once it answers again.";
+  const std::string usual = "Your usual AI service (" + head + ")";
+  const std::string backup = ", so a backup (" + served + ") is answering for now.";
+  const std::string silent = " isn't answering";
+  if (f.headClosed) {   // held closed: its cause and its step; never "nothing for you to do"
+    c.why = usual + (f.headWhy.empty() ? silent : " " + f.headWhy) + backup;
+    if (!f.headFix.empty()) c.why += " " + f.headFix + ".";
+    return c;
+  }
+  c.why = usual + silent + backup + " Nothing for you to do; it switches back to " + head + " by itself.";
   return c;
 }
 
@@ -101,17 +80,8 @@ DegradedCondition headFallback(const FallbackFact& f) {
 
 // The line's words after the name, for one provider.
 std::string parkTail(const ParkedFact& p) {
-  if (p.kind == ParkKind::Billing) {
-    switch (p.cause) {
-      case ParkCause::NeedsPlan: return "needs a plan";
-      case ParkCause::KeyBudget: return "budget used up";
-      case ParkCause::Suspended: return "account suspended";
-      case ParkCause::WalletEmpty:
-      case ParkCause::Unspecified: break;
-    }
-    return "is out of credit";
-  }
-  if (p.kind == ParkKind::Auth) return p.httpStatus == 403 ? "refuses some requests" : "key refused";
+  // The one cause decision (billing_refusal.h refusalWordsFor, lane E2-COPYA), the cause first for any kind.
+  if (p.kind != ParkKind::None) return refusalStrip(refusalWordsFor(p.kind, p.cause, p.httpStatus, false));
   const uint8_t own = p.paused & uint8_t(~kPauseSpendCeiling);
   if (own & kPauseProviderLimit) return "hit its monthly limit";
   if (own & kPauseOwner) return "is paused";
@@ -149,6 +119,7 @@ DegradedCondition providerParked(const std::vector<ParkedFact>& held) {
   std::vector<std::string> names;
   for (const ParkedFact& p : held) names.push_back(degradedProviderLabel(p.provider));
   if (held.size() == 1) {
+    // E2-COPYA: a model the account may not use names no provider on the strip.
     c.line = names[0] + " " + parkTail(held[0]);
   } else {
     c.line = joinNames(names) + " unavailable";
@@ -202,26 +173,22 @@ std::string embedFix(EmbedFail kind) {
   return "Check the embedding model under Memory > Embedding model and the key under Assistant > Models.";
 }
 
+// E2-COPYA: what the person notices (recall by the same words only, memories waiting), the one next step and the
+// support reference; the raw cause stays in the log (embedFailWords is the log's).
 DegradedCondition memory(bool parked, int pending, EmbedFail kind, const std::string& detail) {
   DegradedCondition c;
   c.id = DegradedId::Memory;
-  if (parked && pending > 0) c.line = "Memory is keyword-only, saves queued";
-  else if (parked) c.line = "Memory is keyword-only";
-  else c.line = "Memory saves are queued";
+  (void)detail;
+  c.line = parked ? "Memory recall limited" : "New memories waiting to save";
+  const std::string waiting =
+      pending > 0 ? " " + std::to_string(pending) + (pending == 1 ? " new memory is" : " new memories are") +
+                        " kept and saved once this works again."
+                  : std::string();
   if (parked) {
-    // The cause in the park's own words ("the model returns 1024-wide embeddings but memory is set
-    // to 768"), when it has any; an unmapped cause says nothing rather than "unavailable" twice.
-    std::string cause = kind == EmbedFail::None ? std::string() : embedFailWords(kind, detail);
-    if (cause == "unavailable") cause.clear();
-    c.why = "Embeddings are unavailable" + (cause.empty() ? std::string() : " (" + cause + ")") +
-            ", so memory search matches words only";
-    c.why += pending > 0 ? " and " + std::to_string(pending) + (pending == 1 ? " new memory waits" : " new memories wait") +
-                               " in a queue."
-                         : ".";
-    c.why += " Nothing is lost: queued memories are stored once embeddings answer again. " + embedFix(kind);
+    c.why = "The assistant may not recall things right now unless you use the same words as before." + waiting + " " +
+            embedFix(kind) + " (ref A15)";
   } else {
-    c.why = std::to_string(pending) + (pending == 1 ? " new memory is" : " new memories are") +
-            " waiting for an embedding. They are stored as soon as embeddings answer.";
+    c.why = waiting.empty() ? std::string() : waiting.substr(1);
   }
   return c;
 }
@@ -249,27 +216,27 @@ bool telegramSilent(const TelegramFact& t, DegradedCondition& c) {
   if (!t.configured || !t.wifiUp) return false;
   c.id = DegradedId::TelegramSilent;
   if (!t.taskAlive) {
-    c.line = "Telegram has stopped";
-    c.why = "The Telegram loop is not running, so messages are neither read nor answered. Restart the device to start it again.";
+    c.line = "Telegram stopped";
+    c.why = "The assistant isn't receiving Telegram messages. Restart the device (unplug it and plug it back in) to fix "
+            "it. (ref T01)";
     return true;
   }
   if (t.authRejected) {
-    c.line = "Telegram rejects the bot token";
-    c.why = "Telegram refused the bot token, so no message reaches the device. Set a new bot token under"
-            " Assistant > Connectors > Telegram.";
+    c.line = "Telegram connection code refused";
+    c.why = "Telegram stopped accepting the device's connection code (bot token), so your messages can't reach it. "
+            "Enter a new one on the device's web page under Assistant > Connectors > Telegram. (ref T02)";
     return true;
   }
   const uint32_t allowed = t.turnBusy ? kTgIdleBusyMs : kTgIdleMs;
   if (t.idleMs > allowed) {
-    c.line = "Telegram is not responding";
-    c.why = "The Telegram loop has not checked in for " + minutesWord(t.idleMs) +
-            ", so messages may not arrive. It usually recovers by itself. If it does not, restart the device.";
+    c.line = "Telegram messages delayed";
+    c.why = "Telegram messages may be delayed: the device hasn't heard from Telegram for " + minutesWord(t.idleMs) +
+            ". This usually fixes itself; if it lasts, restart the device (unplug it and plug it back in). (ref T03)";
     return true;
   }
   if (t.fails >= kTgFailsUnreachable) {
-    c.line = "Telegram is unreachable";
-    c.why = "Telegram has not answered the last " + std::to_string(t.fails) +
-            " checks. Messages wait on Telegram and arrive once it answers again.";
+    c.line = "Can't reach Telegram";
+    c.why = "The device can't reach Telegram right now. Your messages wait there and arrive once it reconnects.";
     return true;
   }
   return false;
@@ -280,11 +247,9 @@ bool telegramSilent(const TelegramFact& t, DegradedCondition& c) {
 DegradedCondition clockUnsynced(bool wifiUp) {
   DegradedCondition c;
   c.id = DegradedId::ClockUnsynced;
-  c.line = "Clock not synced";
-  c.why = wifiUp ? "The device has not reached a time server yet, so routines, the nightly dream and dated memories wait."
-                   " It keeps trying."
-                 : "The device is not on Wi-Fi, so its clock cannot sync. Routines, the nightly dream and dated memories wait."
-                   " Reconnect it to Wi-Fi.";
+  c.line = "Time not set yet";
+  c.why = wifiUp ? "Routines and reminders wait until the device knows the time. It keeps trying."
+                 : "The device isn't on Wi-Fi, so it can't set its clock. Reconnect it to Wi-Fi.";
   return c;
 }
 
@@ -310,39 +275,10 @@ std::string degradedProviderLabel(const std::string& slug) {
 
 ParkReason degradedParkReason(const ParkedFact& p) {
   ParkReason r;
-  if (p.kind == ParkKind::Billing) {
-    switch (p.cause) {
-      case ParkCause::NeedsPlan:
-        r.phrase = "needs credits or a plan for this account";
-        r.fix = parkCauseFix(p.cause);
-        break;
-      case ParkCause::KeyBudget:
-        r.phrase = "reached this device's monthly budget";
-        r.fix = parkCauseFix(p.cause);
-        break;
-      case ParkCause::Suspended:
-        r.phrase = "says this account is suspended";
-        r.fix = parkCauseFix(p.cause);
-        break;
-      case ParkCause::WalletEmpty:
-        r.phrase = "is out of credit";
-        r.fix = parkCauseFix(p.cause);
-        break;
-      case ParkCause::Unspecified:
-        r.phrase = "is out of credit";
-        r.fix = "Add credit with the provider";
-        break;
-    }
-    return r;
-  }
-  if (p.kind == ParkKind::Auth) {
-    if (p.httpStatus == 403) {
-      r.phrase = "refuses some requests";
-      r.fix = "Check the key's access to the models in use with the provider";
-    } else {
-      r.phrase = "refused the key";
-      r.fix = "Update the key under Assistant > Models";
-    }
+  if (p.kind != ParkKind::None) {   // the one cause decision (refusalWordsFor), as the chat and the voice card say it
+    const RefusalWords w = refusalWordsFor(p.kind, p.cause, p.httpStatus, false);
+    r.phrase = refusalWhy(w);
+    r.fix = refusalFix(w);
     return r;
   }
   const uint8_t own = p.paused & uint8_t(~kPauseSpendCeiling);

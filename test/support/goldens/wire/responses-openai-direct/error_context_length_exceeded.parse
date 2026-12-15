@@ -7,7 +7,7 @@ parse calls 0
 parse meta 0
 parse usage prompt=0 completion=0 cacheRead=0 cacheWrite=0 cacheWrite1h=0 responses=0 maxRequestIn=0 served=""
 exchange err=context http=400 requests=1 retries=0 climbs=0 cutRetried=0 failOver=0 parkHost=0 maxTokens=0 requestBytes=1187 ms=0 waitedMs=0 statusLine=5
-exchange line "No reply: the conversation is too large for this model. Try a shorter message."
+exchange line "Couldn't answer: that was too much to send at once. Try a shorter message or a smaller file. If it keeps happening, /clear starts a new conversation (the assistant forgets this one). (ref A05)"
 exchange line stored "No reply: the conversation is too large for this model. Try a shorter message."
 exchange request 0 1187 B fnv64=9796c3b8ff15234a
 exchange step stop other

@@ -213,7 +213,7 @@ def test_fold_failure_is_bounded_and_recovers(board, bench):
         assert r.status_code == 200, "FAULT provider needs an [env:test] build"
 
     # Seed the test chat with real history BEFORE the fault - an empty chat's
-    # manual fold answers "Nothing to compact yet." and never reaches the
+    # manual fold answers "Nothing to summarize yet." and never reaches the
     # failure path (the bound would pass vacuously).
     seen = len(_out_texts(ip, chat, day))
     r = _S.post(

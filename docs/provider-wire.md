@@ -445,13 +445,24 @@ answered on the next message.
 that fails for billing or on a refused key - the provider refused, or the park ended
 it with no request - follows one rule per episode, on every path
 (`orch::refusalTurnAnswer`): the first time the episode reaches the owner they get
-the notice ("That didn't finish - Anthropic says the account is out of credit. Add
-credit on its billing page, or switch providers. Your message was not answered.", or
-"That didn't finish - Anthropic rejected its key. Update it under Assistant >
-Models. ..."); the owner's next refused message gets one short answer ("Your message
-was not answered. Anthropic is checked again in 27 minutes, and replies resume when
-it accepts requests.", or "Your message was not answered. Anthropic rejected its
-key: update it under Assistant > Models."); every later refused turn of the episode
+the notice, in the one cause decision's words on both engines (`orch::refusalWordsFor`,
+the owner's copy pass of 15 Dec 2026; "out of credit" only for HTTP 402 or the router's
+typed reason). Engine 1: "That didn't finish - Anthropic is out of credit. Add credit
+on their website. Your message was not answered." at 402, else "That didn't finish -
+Anthropic is refusing this account, usually for its credit or a limit set on it. Check
+the account on their website. ..."; engine 2: "Not answered: your account at the AI
+service (Anthropic) is out of credit. Add credit on their website. (ref A11-402)" at
+402; another billing refusal reads "Not answered: the AI service (Anthropic) is refusing
+this access key, usually for the account's credit or a limit set on it. Check the
+account on their website. The service said: "..." (ref A11-429)", the service's own
+words only where the device does not know the cause, never stored; a 403 with no cause
+reads "... is refusing this access key or the AI model picked for it. Check both on the
+device's web page under Assistant > Models."; or "Not answered: the access key for the AI service (Anthropic) stopped
+working. Paste a new one on the device's web page under Assistant > Models. (ref
+A06-401)"); the owner's next refused message gets one short answer ("Not answered:
+the AI service (Anthropic) is still refusing requests for this account. Replies start
+again by themselves once it accepts them.", or "Not answered: the access key for the
+AI service (Anthropic) still needs replacing on the device's web page under Assistant > Models."); every later refused turn of the episode
 gets nothing. A routine or wakeup may carry the notice, never the short answer. Both
 latches live in the park record (the notice latch is shared with the embedding,
 caption and other seams, and a switch notice for either refusal takes it too) and
@@ -461,7 +472,8 @@ tells the owner.
 
 The owner hears **one message per failed turn**: a switch notice raised while the
 turn runs is held, and a turn that fails folds it into its final notice (a billing
-refusal's next step becomes "Add credit on <provider>'s billing page."), while a
+refusal's next step becomes "<Provider>: Check the account on their website.", by the
+same decision), while a
 turn that is served sends it just before its reply. The final notice names the
 first cause (stepErrCause), offers asking again only for a cause in transit, says
 "Your message was not answered." when every host failed before anything ran, and

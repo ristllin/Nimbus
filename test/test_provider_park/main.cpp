@@ -147,9 +147,11 @@ static void test_slugs_and_words() {
   TEST_ASSERT_EQUAL_STRING("auth", orch::parkKindSlug(ParkKind::Auth));
   providerPark().noteAnswer("openai", PaidSeam::Embeddings, kFp, 429, kCreditExhausted, 1000);
   const orch::ParkVerdict v = providerPark().available("openai", PaidSeam::Vision, kFp, 1000 + 18 * 60000);
-  TEST_ASSERT_EQUAL_STRING("openai says the account is out of credit (HTTP 429); it is checked again in 12 minutes",
+  // E2-COPYA: the one cause decision, the display name, no HTTP status (the support reference carries it).
+  TEST_ASSERT_EQUAL_STRING("OpenAI is refusing this account, usually for its credit or a limit set on it; it is checked "
+                           "again in 12 minutes",
                            orch::parkWords("openai", v).c_str());
-  TEST_ASSERT_EQUAL_STRING("openai is out of credit. Add credit.", orch::parkShortWords("openai", v).c_str());
+  TEST_ASSERT_EQUAL_STRING("OpenAI refuses this account. Check it.", orch::parkShortWords("openai", v).c_str());   // not 402: neutral (review A)
   TEST_ASSERT_TRUE(orch::parkShortWords("openai", v).size() <= 48);
 }
 
@@ -294,7 +296,7 @@ static void test_pause_switch_closes_every_seam_and_is_never_probed() {
       TEST_ASSERT_FALSE(v.probe);
       TEST_ASSERT_EQUAL(orch::kPauseSpendCeiling, v.paused);
     }
-  TEST_ASSERT_EQUAL_STRING("paid requests to openai are paused: the monthly spend limit is reached",
+  TEST_ASSERT_EQUAL_STRING("paid requests to OpenAI are paused: the monthly spend limit is reached",
                            orch::parkWords("openai", providerPark().available("openai", PaidSeam::Chat, 0, 1)).c_str());
   // Causes are independent: the owner's own pause on one provider outlives the freeze.
   providerPark().pause("mistral", orch::kPauseOwner);
@@ -441,7 +443,7 @@ static void test_embedding_refusal_closes_vision_spawn_and_chat() {
   orch::ProviderPick pick = orch::pickOpenProvider({"openai", "mistral", "anthropic", "cumulo"}, keysOnlyOpenai,
                                                    PaidSeam::Vision, 2000);
   TEST_ASSERT_TRUE(pick.provider.empty());
-  TEST_ASSERT_TRUE_MESSAGE(pick.closedWhy.find("openai says the account is out of credit") == 0,
+  TEST_ASSERT_TRUE_MESSAGE(pick.closedWhy.find("OpenAI is refusing this account") == 0,
                            pick.closedWhy.c_str());
   // With another keyed provider the photo is described there instead.
   auto keysBoth = [](const std::string& p) { return p == "openai" || p == "mistral" ? std::string("k") : std::string(); };
@@ -495,7 +497,8 @@ static void test_spawn_refused_when_every_provider_is_closed() {
   r.spawn("");
   TEST_ASSERT_EQUAL(0, (int)r.oai.dispatched.size() + (int)r.ant.dispatched.size());
   bool told = false;
-  for (const auto& t : r.delivered) told = told || t.find("out of credit") != std::string::npos;
+  // E2-COPYA: in the one cause decision's words (a 429 or 400 billing park is never "out of credit").
+  for (const auto& t : r.delivered) told = told || t.find("is refusing this account") != std::string::npos;
   TEST_ASSERT_TRUE(told);
 }
 
@@ -644,15 +647,22 @@ static void test_fabric_never_asks_a_host_with_a_refused_key_outside_its_recheck
   printf("property: %d (host, key refusal) cases, zero requests while parked\n", cases);
 }
 
-// The key words: the notice's counterpart of billingNotice and the one short answer.
+// The key words by the one cause decision (refusalNotice, E2-COPYA): a 401 is the key; a 403 a key or a model.
 static void test_key_words() {
-  TEST_ASSERT_EQUAL_STRING("anthropic rejected its key (HTTP 401). Update it under Assistant > Models; until then, "
-                           "openai answers.",
-                           orch::keyNotice("anthropic", 401, "openai").c_str());
-  TEST_ASSERT_EQUAL_STRING("mistral rejected its key (HTTP 403). Update it under Assistant > Models.",
-                           orch::keyNotice("mistral", 403, "").c_str());
-  TEST_ASSERT_EQUAL_STRING("Your message was not answered. Anthropic rejected its key: update it under Assistant > "
-                           "Models.",
+  TEST_ASSERT_EQUAL_STRING("Anthropic refused the key. Update the key under Assistant > Models; until then, a backup "
+                           "(OpenAI) answers.",
+                           orch::refusalNotice("anthropic", orch::ParkKind::Auth, orch::ParkCause::Unspecified, 401,
+                                               "openai")
+                               .c_str());
+  TEST_ASSERT_EQUAL_STRING("Mistral is refusing this access key or the AI model picked for it. Check both on the device's "
+                           "web page under Assistant > Models.",
+                           orch::refusalNotice("mistral", orch::ParkKind::Auth, orch::ParkCause::Unspecified, 403, "")
+                               .c_str());
+  TEST_ASSERT_EQUAL_STRING("Not answered: Mistral is still refusing this access key or the AI model picked for it. Check "
+                           "both on the device's web page under Assistant > Models.",
+                           orch::keyOrModelShortAnswer("Mistral").c_str());
+  TEST_ASSERT_EQUAL_STRING("Not answered: the access key for Anthropic still needs replacing on the device's web page "
+                           "under Assistant > Models.",
                            orch::keyShortAnswer("Anthropic").c_str());
   TEST_ASSERT_EQUAL_STRING("parked: anthropic is out of credit (HTTP 402); no request sent",
                            orch::parkedRefusalError("anthropic", orch::StepErr::Billing, 402).c_str());
@@ -757,11 +767,11 @@ static void test_recheck_in_reads_without_taking_the_probe() {
   TEST_ASSERT_FALSE(providerPark().available("mistral", PaidSeam::Chat, kFp, 1000 + orch::ProviderPark::kRecheckMs - 1).probe);
 }
 
-// The short answer, for every provider and every wait: it says the message went
-// unanswered and when the provider is asked again, and carries none of the words the
-// notice did (credit, billing, quota, payment, paused, plan): one notice per episode.
+// The short answer, for every provider and every wait: it says the message went unanswered and that replies start
+// again by themselves. The owner's copy pass of 15 Dec 2026 (E2-COPYA) has it name the cause again ("still out of
+// credit"), never the notice's step or any other notice word: one notice per episode, told apart by its shape.
 static void test_short_answer_words_carry_no_second_notice() {
-  const char* const words[] = {"credit", "billing", "quota", "payment", "paused", "plan"};
+  const char* const words[] = {"billing", "quota", "payment", "paused", "plan", "add credit on", "website"};
   int cases = 0;
   for (const char* label : {"Anthropic", "OpenAI", "Mistral", "Z.ai", "Cumulo Nimbus", "your custom endpoint"}) {
     for (uint32_t min = 0; min <= 31; min++) {
@@ -769,18 +779,18 @@ static void test_short_answer_words_carry_no_second_notice() {
       std::string low;
       for (char c : t) low += (char)std::tolower((unsigned char)c);
       for (const char* w : words) TEST_ASSERT_TRUE_MESSAGE(low.find(w) == std::string::npos, t.c_str());
-      TEST_ASSERT_TRUE_MESSAGE(t.rfind("Your message was not answered.", 0) == 0, t.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(t.rfind("Not answered: ", 0) == 0, t.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(t.find("Replies start again by themselves") != std::string::npos, t.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(t.find("credit") == std::string::npos, t.c_str());   // review A: no cause claimed
       TEST_ASSERT_TRUE_MESSAGE(t.find(label) != std::string::npos, t.c_str());
       for (unsigned char c : t) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7f, t.c_str());   // plain ASCII
       cases++;
     }
   }
-  TEST_ASSERT_EQUAL_STRING("Your message was not answered. Anthropic is checked again in 27 minutes, and replies "
-                           "resume when it accepts requests.",
+  TEST_ASSERT_EQUAL_STRING("Not answered: Anthropic is still refusing requests for this account. Replies start again by "
+                           "themselves once it accepts them.",
                            orch::billingShortAnswer("Anthropic", 26 * 60000 + 1).c_str());
-  TEST_ASSERT_EQUAL_STRING("Your message was not answered. Mistral is checked again in a minute, and replies resume "
-                           "when it accepts requests.",
-                           orch::billingShortAnswer("Mistral", 30000).c_str());
+  TEST_ASSERT_EQUAL_STRING(orch::billingShortAnswer("Mistral", 0).c_str(), orch::billingShortAnswer("Mistral", 30000).c_str());
   printf("property: %d (provider, wait) short answers, none a second notice\n", cases);
 }
 

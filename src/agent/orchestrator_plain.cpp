@@ -151,33 +151,40 @@ namespace {
 
 namespace plain = agent::plain;
 
-// Device copy (owner-facing, never model text), sent with system provenance.
-constexpr const char* kNoKeyLine = "No key is set for the chosen provider. Add one in Settings, then send the message again.";
+// Device copy (owner-facing, never model text), sent with system provenance. The owner's copy pass of 15 Dec 2026
+// (lane E2-COPYA): what happened in the person's terms, the one next step, a support reference on an error.
+// The service is not named here: the line is shared by two tasks and built once (E2-COPYA deferred row turn:no_key).
+constexpr const char* kNoKeyLine =
+    "There's no access key for the AI service picked on this device. Add one on the device's web page under "
+    "Assistant > Models.";
 constexpr const char* kTextModeLine =
-    "The custom endpoint answers without tools: its window or tool support is not known. Verify it in Settings.";
-constexpr const char* kFrozenLine = "The monthly spend limit is reached. Raise it in Settings to continue.";
+    "Your own AI service hasn't been checked yet, so the assistant can only chat, not do things for you like "
+    "reminders or notes. To check it, tap Save & Verify on the device's web page under Assistant > Models.";
+constexpr const char* kFrozenLine =
+    "Not answered: this month's spending limit is reached. Raise it on the device's web page under Assistant > Usage.";
 // Lane E2-P-TOOLS: after a head switch the owner asked for, the model that answers from now on.
-constexpr const char* kHeadSwitchedLine = "Now answering with ";
+constexpr const char* kHeadSwitchedLine = "Done. From now on, %s answers you.";
 // Lane E2-REP1: the switch was accepted but the device could not store it (the head is unchanged).
 constexpr const char* kHeadNotSwitchedLine =
-    "The model was not changed: the setting could not be saved. Try again, or change it under Assistant > Models.";
+    "Couldn't switch the AI model. Try again, or change it on the device's web page under Assistant > Models. "
+    "(ref S15)";
 // Lane E2-FIX13: a message that arrives while the earlier conversation is read in is kept and answered
-// by itself when the reading is done. The person is told once per chat (the first message kept).
-constexpr const char* kReadingLine =
-    "The device is reading the earlier conversation in. It answers your messages by itself when that is done, "
-    "in the order they came.";
+// by itself when the reading is done. The person is told once per chat (the first message kept). The owner's
+// ruling of 14 Dec 2026: the device says "starting up".
+constexpr const char* kReadingLine = "The assistant is still starting up. It will answer your messages in order in a moment.";
 // The card did not store the kept message: it is still answered, unless the device restarts before.
 constexpr const char* kReadingRamLine =
-    "The device is reading the earlier conversation in. Your message could not be stored on the card: it is "
-    "answered when the reading is done, unless the device restarts before then.";
+    "The assistant is still starting up and will answer in a moment. If the device restarts before then, send this "
+    "again.";
 // Not kept (ruling 116: the true cause and the way out): the list is full, or the card did not read it.
 constexpr const char* kReadingFullLine =
-    "The device is still reading the earlier conversation in, and 32 messages are waiting for it already. This "
-    "one is not kept: send it again once those are answered.";
+    "The assistant is still starting up and many messages are already waiting, so this one wasn't kept. Send it "
+    "again in a few minutes.";
 constexpr const char* kReadingUnreadLine =
-    "The device is reading the earlier conversation in, and its list of waiting messages could not be read from "
-    "the card. This message is not kept: send it again in a few minutes.";
-constexpr const char* kNoStartLine = "The new engine could not start for this chat. Restart the device and try again.";
+    "The assistant is still starting up and couldn't keep this message. Send it again in a few minutes. (ref S02)";
+constexpr const char* kNoStartLine =
+    "The assistant couldn't start this conversation. Restart the device (unplug it and plug it back in), then try "
+    "again. (ref E01)";
 // G11 (ruling 130 item 4): engine 1's answer to a revoked person or a stranger on a public-mode device (compose.cpp
 // speakerLine: no access, contact the owner), sent by the device itself: no model turn, no paid request.
 constexpr const char* kNoAccessLine =
@@ -185,8 +192,8 @@ constexpr const char* kNoAccessLine =
 // Lane E2-FIX3 (ruling 116): the true cause and the owner's way out of each refusal below.
 constexpr const char* kNumberUnreadLine = plain::kNumberUnreadLine;   // E2-Z40: one text, the binding's too
 constexpr const char* kClearNotStoredLine =
-    "The new conversation was not started: the card did not store it. This conversation goes on; send /clear "
-    "again later.";
+    "Couldn't start a new conversation because the memory card didn't respond. You can keep chatting here; try "
+    "/clear again later. (ref S14)";
 // PC-0178: a context skill the fixed part cannot hold whole (lane E2-CHAT).
 constexpr const char* kSkillTooLargeLine =
     "Your skill %s is too large to ride every message (%u B; notes and skills share 4,096 B). It is "
@@ -196,10 +203,6 @@ constexpr const char* kSkillTooLargeLine =
 // a boot, and again each time summarised history had to leave it.
 // E2-B4 (ruling 187): it was "No memory card is fitted ..."; the words are in nimbus/sd_recovery.h (host-tested).
 const char* const kFlashTierLine = nimbus::sdFlashTierLineE2();   // PC-0461; PC-0493; E2-B4
-// PC-0496 (E2-Z24 review item 3): an attachment or a long tool result of a live conversation had to leave; it may
-// not be in the summary, so the line says what left, never "already in the summary".
-constexpr const char* kFlashTierBulkLine =
-    "Internal memory is full: the oldest stored attachments were removed and cannot be shown again.";
 const char* const kFlashTierFullLine = nimbus::sdFlashTierFullLineE2();   // PC-0462; ruling 191 item 4
 // PC-0465 (ruling 133 item 4): what went to the card at the first boot where it is in use. PC-0494, PC-0495
 // (E2-Z24): true for both cases of the ruling: the conversation already on the card goes on, or, where the card
@@ -207,17 +210,13 @@ const char* const kFlashTierFullLine = nimbus::sdFlashTierFullLineE2();   // PC-
 // reaches the carried ones only when they are below the current one (PC-0535: a current conversation that is the
 // chat's first, or a move that failed, says when); the ending is chosen from both counters (PC-0536: chats of
 // both kinds; none when no conversation was carried).
-constexpr const char* kFlashCarriedLine =
-    "The memory card is in use: %u conversation(s) and %u note file(s) kept in internal memory meanwhile are "
-    "now on it%s%s";
-constexpr const char* kFlashCarriedReach = ", and search reaches them.";
-constexpr const char* kFlashCarriedLater = "; search reaches them after the next /clear.";
-constexpr const char* kFlashCarriedOwn = " The conversation already on the card goes on.";
-constexpr const char* kFlashCarriedNewest = " The card had none of its own, so the newest goes on.";
-constexpr const char* kFlashCarriedEach = " Each chat goes on with its own current conversation.";
+// The owner's copy pass (E2-COPYA): one plain sentence, no counts (they stay in the log).
+constexpr const char* kFlashCarriedLine = "Your memory card is working again, and everything saved meanwhile is now on it.";
+// The owner's copy pass asked for the log only until a third failed start; the device keeps no count of failed
+// starts, so the line stays, in customer words (deferred row background:card.carry_kept).
 constexpr const char* kFlashCarryKeptLine =
-    "The memory card answers again, but %u conversation(s) kept in internal memory could not be copied to it yet; "
-    "they stay there and the device tries again at the next restart.";
+    "Some earlier conversations couldn't be moved to your memory card yet. They're safe on the device, and it tries "
+    "again at the next restart.";
 // PC-0463 (E2-Z15, review of wave 3): said once a boot when a conversation /clear closed left internal memory.
 const char* const kFlashTierClosedLine = nimbus::sdFlashTierClosedLineE2();   // ruling 191 item 4
 
@@ -228,7 +227,8 @@ constexpr const char* kClearRowTags = "ev:clear,e2";
 
 // Lane E2-BFIX1: the person's line when a restart came before storage took a turn the device held in RAM.
 constexpr const char* kHeldLostLine =
-    "The device restarted before the card stored the last exchange, so it is not kept in this conversation.";
+    "The device restarted before it saved your last message and its reply, so the assistant won't remember them. "
+    "Repeat anything important. (ref S11)";
 
 bool                  s_begun = false;   // tg_poll only (begin runs before the poll task starts)
 std::atomic<bool>     s_inTurn{false};   // written on tg_poll, read by the web task (the spinner)
@@ -814,9 +814,9 @@ bool settingsSame(const plain::ChatBindingConfig& c) {
 bool sayInstead(const String& chatId, const char* line);   // below
 
 // E2-Z24 (review item 15): the no-tier case of residentFor (plain::noTierResident).
-plain::ChatBinding* noTierResident(const String& chatId, bool same, bool& keep) {
+plain::ChatBinding* noTierResident(const String& chatId, bool same, bool& keep, bool owner, bool residentOwner) {
   static bool changeTold = false;
-  const plain::NoTierResident r = plain::noTierResident(same, !keep, changeTold);
+  const plain::NoTierResident r = plain::noTierResident(same, !keep, changeTold, owner, residentOwner);
   alogf("e2: chat %s: no storage, %s", chatId.c_str(), r.serve ? "served" : "refused");
   keep = true;
   if (!r.serve) return s_noStartWhy = r.line, nullptr;
@@ -840,6 +840,11 @@ void attachStandInFor(const String& chatId) {
   if (!key.empty()) (void)attachStandIn(key);
 }
 
+// Review C5 (E2-COPYA): the owner (the admin, or the device's own web chat) gets the held lines with his way out.
+bool ownerChat(const String& chatId, nimbus::orch::Role role) {
+  return role == nimbus::orch::Role::Admin || localChat(chatId);
+}
+
 plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& head, nimbus::orch::Role role, bool& keep) {
   keep = false;
   if (!s_chat) return nullptr;
@@ -852,12 +857,14 @@ plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& hea
   if (keep) return s_chat.get();
   // E2-Z24 (review item 15): with no tier at all (no card, no flash) the conversation lives only in this binding:
   // kept for its chat (a new head or settings told once to wait for a restart), another chat refused truly.
-  if (noTier()) return noTierResident(chatId, same, keep);
+  const bool owner = ownerChat(chatId, role);
+  const bool hisChat = ownerChat(String(c.chatId.c_str()), c.role);   // second read C3: whose chat is held here
+  if (noTier()) return noTierResident(chatId, same, keep, owner, hisChat);
   // E2-Z15: reload() writes the items held in RAM first and answers false while any is left (ruling 81).
   if (!s_chat->reload()) {
     alogf("e2: chat %s keeps its RAM-only binding until the card is back", c.chatId.c_str());
     keep = true;
-    if (!same) s_noStartWhy = s_chat->elsewhereLine();   // E2-FIX3, E2-FIX5: the true cause, never a restart
+    if (!same) s_noStartWhy = s_chat->elsewhereLine(owner, hisChat);   // E2-FIX3, E2-FIX5: the true cause
     return same ? s_chat.get() : nullptr;
   }
   heldStoredAndDropped(c.chatId);   // E2-Z58 review D: reload() stored what was held
@@ -867,11 +874,31 @@ plain::ChatBinding* residentFor(const String& chatId, const plain::HeadSlot& hea
 
 void onResumed(const std::string& chat, const plain::ResumeReport& r);   // E2-FIX12, below
 
-// Lane E2-P-SURF: a call the rails refused or put on the shelf is an entry on the Safety tab.
+// Lane E2-P-SURF: a call the rails refused or put on the shelf is an entry on the Safety tab. The owner's copy pass
+// (E2-COPYA): the reason and the excerpt in plain words, the call itself in the log.
+const char* railAction(const std::string& tool) {
+  if (tool == "note") return "change a note";
+  if (tool == "skill_save") return "save a skill";
+  if (tool == "skill_delete") return "delete a skill";
+  if (tool == "schedule") return "change a routine";
+  if (tool == "send" || tool == "speak") return "send a message";
+  return "make a change";
+}
+
 void noteRail(const plain::TurnCtx& t, const plain::ToolCall& c, bool kept) {
+  const std::string action = railAction(c.name);
+  const std::string why = std::string(kept ? "Waiting for your OK: " : "Blocked by the safety check: ") +
+                          "the assistant wanted to " + action + " after reading a web page or forwarded message";
+  // Review C14: the Safety entry keeps a short safe excerpt of the call (a refused call shows nowhere else; a kept one
+  // is also on the pending shelf). Whole here: record() redacts before it clamps (second read C8), so a secret is
+  // never cut in two and a character never split.
+  std::string excerpt = action;
+  excerpt[0] = (char)toupper((unsigned char)excerpt[0]);
+  excerpt += ": " + c.argsJson;
+  alogf("e2: rails %s %s %s", kept ? "kept" : "refused", c.name.c_str(), c.argsJson.c_str());
   agent::safety::record(kept ? nimbus::orch::SafetyVerdict::Suspected : nimbus::orch::SafetyVerdict::Blocked,
                         nimbus::orch::kRailSource, localChat(String(t.chatId.c_str())) ? "web" : "telegram", t.chatId,
-                        kept ? "rails: kept for approval" : "rails: refused", c.name + " " + c.argsJson);
+                        why, excerpt);
 }
 
 // RailsDeps::pending: a note change goes to the notes' pending shelf; skill_save is kept waiting in the
@@ -1191,7 +1218,11 @@ void runDeferred(const plain::DeferredEffects& d, const String& chatId) {
     const std::string& to = d.arg[static_cast<size_t>(plain::Deferred::HeadSwitch)];
     const bool ok = tools::switchHead(to);
     alogf("e2: head switch to %s: %s", to.c_str(), ok ? "done" : "not stored");
-    if (ok) sayInstead(chatId, (String(kHeadSwitchedLine) + (to.c_str() + to.find('/') + 1) + ".").c_str());
+    if (ok) {
+      char line[160];
+      snprintf(line, sizeof line, kHeadSwitchedLine, to.c_str() + to.find('/') + 1);
+      sayInstead(chatId, line);
+    }
     else sayInstead(chatId, kHeadNotSwitchedLine);   // E2-REP1: the truth, never a switch that did not happen
   }
   // G42: a question the turn sent and waits on raises the needs-you state (engine 1's owner-only gate).
@@ -1510,8 +1541,8 @@ plain::MessageGateDeps gateDeps() {
     if (moderateGate(nimbus::orch::ModGate::InboundText, String(chat.c_str()), String(text.c_str())) !=
         nimbus::orch::ModAction::Block)
       return std::string();
-    return std::string(nimbus::sys::deviceName().c_str()) + " \xC2\xB7 " NIMBUS_FW_VERSION
-                                                              ": That message couldn't be processed here.";
+    return std::string("Sorry, the assistant can't help with that kind of request. If you meant something else, try "
+                       "asking another way. (ref C01)");
   };
   g.overBudget = [](const std::string& p) { return store::providerOverBudget(String(p.c_str())); };
   g.limitChat = limitChatOf;   // E2-CFIX3
@@ -1546,8 +1577,9 @@ String turnTags(uint64_t row) {
 // G62: engine 1's turn floors (turnHeapOk: ORCH_TURN_HARD_FLOOR total free for a person's turn,
 // ORCH_AUTO_TURN_MIN_HEAP for an automatic one: a report, a routine, a wake-up; ORCH_TURN_MIN_LARGEST_BLOCK the
 // largest internal block): below either no turn starts; both readings are logged.
-constexpr const char* kLowMemoryLine =   // engine 1's line (engine.cpp, a person's turn deferred for memory)
-    "One moment, I'm finishing some background work and low on working memory. Please resend in a few seconds.";
+// The owner's copy pass (E2-COPYA) asks to keep the message and start it once memory is back; until that is built
+// (deferred row turn:low_memory) the line says what the device does today: nothing is kept, so send it again.
+constexpr const char* kLowMemoryLine = "The device is busy finishing something else. Send your message again in a few seconds.";
 bool heapLow(const String& chatId, uint32_t floor = ORCH_TURN_HARD_FLOOR) {
   const uint32_t freeNow = ESP.getFreeHeap(), largest = internalLargest();
   if (freeNow >= floor && largest >= ORCH_TURN_MIN_LARGEST_BLOCK) return false;
@@ -1921,11 +1953,6 @@ void takeModelNoticeFor(const String& chatId) {
 // E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers, the conversations and the members'
 // notes the flash tier kept go to the card once (plain/flash_carry.h), before any chat boots on the card, with one
 // line to the owner. Held routine notes on flash go by loadOutboxes (E2-Z12). tg_poll only.
-const char* carryEndingText(plain::CarryEnding e) {   // None, Own, Newest, Each
-  static const char* const kEnding[] = {"", kFlashCarriedOwn, kFlashCarriedNewest, kFlashCarriedEach};
-  return kEnding[(uint8_t)e];
-}
-
 void carryFlashOnce() {
   static bool done = false;
   if (done || !s_begun) return;
@@ -1944,10 +1971,7 @@ void carryFlashOnce() {
         (unsigned)r.conversations, (unsigned)r.current, (unsigned)r.stayed, (unsigned)r.unreached, (unsigned)r.kept,
         (unsigned)r.bytes, (unsigned)notesCarried);
   const String owner = telegram::ownerChat();
-  char line[300];
-  if (r.kept) snprintf(line, sizeof line, kFlashCarryKeptLine, (unsigned)r.kept);
-  else snprintf(line, sizeof line, kFlashCarriedLine, (unsigned)r.conversations, (unsigned)notesCarried,
-                r.unreached ? kFlashCarriedLater : kFlashCarriedReach, carryEndingText(plain::carryEnding(r)));
+  const char* line = r.kept ? kFlashCarryKeptLine : kFlashCarriedLine;   // the counts are in the log line above
   if (r.kept || r.conversations || notesCarried) (void)sayInstead(owner.length() ? owner : String("web"), line);
 }
 
@@ -1968,8 +1992,11 @@ void tellFlashTier(const String& chatId) {
   if (told && live == liveSeen) return;
   // E2-Z17 B3: a card held from boot is told by the boot's own notice (sdHeldFromBootNoticeE2: reseat or replace).
   if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);
-  const uint32_t bulk = txdev::flashTierBulkLeft();   // E2-Z24: attachments left: their own true line
-  const char* line = bulk != bulkSeen ? kFlashTierBulkLine : live != liveSeen ? kFlashTierFullLine : kFlashTierLine;
+  // E2-Z24: attachments left. The owner's copy pass (E2-COPYA): the log says so, the person is told nothing (a view
+  // of one says it is gone, and the assistant tells them then).
+  const uint32_t bulk = txdev::flashTierBulkLeft();
+  if (bulk != bulkSeen) alogf("e2: stored attachments left internal memory to free space (%u)", (unsigned)bulk);
+  const char* line = live != liveSeen ? kFlashTierFullLine : kFlashTierLine;
   told = true;
   liveSeen = live;
   bulkSeen = bulk;
@@ -2171,12 +2198,12 @@ void noteCompaction(plain::ChatBinding& b, const String& chatId, const plain::St
 }
 
 // E2-Z15 item 10 (person-facing, PC-0466): /compact's lines: said only when the run really starts, or why not.
-constexpr const char* kCompactStartedLine = "Compacting this conversation now.";
-constexpr const char* kCompactBusyLine = "A summary of this conversation is already running; its answer follows.";
+constexpr const char* kCompactStartedLine = "Summarizing older messages now.";
+constexpr const char* kCompactBusyLine = "Already summarizing this conversation. You'll get a message when it's done.";
 // E2-Z24: eight chats already waiting (engine 1's words for its own full summary queue, person-facing).
-constexpr const char* kCompactQueueFullLine = "Other summaries are waiting. Try again in a few minutes.";
-constexpr const char* kCompactUnloadedLine =
-    "This conversation is not loaded from storage yet, so it cannot be summarized now. Try again in a minute.";
+constexpr const char* kCompactQueueFullLine =
+    "The assistant is busy summarizing other conversations. Try again in a few minutes.";
+constexpr const char* kCompactUnloadedLine = "This conversation is still opening. Try again in a minute.";
 
 // `acknowledge`: say why when it cannot run (busy, not loaded); the start line itself is /compact's (staged below).
 bool compactChatWith(const String& chatId, bool acknowledge) {
@@ -2220,19 +2247,18 @@ void drainStagedCompact() {
   (void)compactChatWith(chat, true);
 }
 
-// PC-0177: the owner's budget view of engine 2 (rulings 105 and 106), in tokens.
+// PC-0177: engine 2's budget figures (rulings 105 and 106), in tokens. The owner's copy pass (E2-COPYA): a bare
+// /budget shows the spending text only; the figures go to the log for support, never to the chat.
 String budgetViewText(const String& chatId) {
   plain::ChatBinding* b = bindingFor(chatId);
   plain::BudgetView v;
   if (!b || !b->budgetView(v).ok()) return String();
-  char line[400];
-  snprintf(line, sizeof(line),
-           "New engine, in tokens: system prompt %u, tools %u, fixed part %u. Summary %u (up to %u), "
-           "recent conversation %u (recent part %u). Compaction at %u, aim %u. Max rounds %u, hard time limit %u s.",
-           (unsigned)v.systemTokens, (unsigned)v.toolsTokens, (unsigned)v.fixedTokens, (unsigned)v.summaryTokens,
-           (unsigned)v.summaryBudgetTokens, (unsigned)v.recentTokens, (unsigned)v.recentPartTokens,
-           (unsigned)v.dueTokens, (unsigned)v.aimTokens, (unsigned)v.maxRounds, (unsigned)v.hardTimeS);
-  return String(line);
+  alogf("e2: /budget in tokens: system %u, tools %u, fixed %u; summary %u (cap %u); recent %u (part %u); compaction "
+        "%u, aim %u; rounds %u, hard limit %u s",
+        (unsigned)v.systemTokens, (unsigned)v.toolsTokens, (unsigned)v.fixedTokens, (unsigned)v.summaryTokens,
+        (unsigned)v.summaryBudgetTokens, (unsigned)v.recentTokens, (unsigned)v.recentPartTokens, (unsigned)v.dueTokens,
+        (unsigned)v.aimTokens, (unsigned)v.maxRounds, (unsigned)v.hardTimeS);
+  return String();
 }
 
 const e2cmd::EngineOps& engineOps() {
@@ -3143,7 +3169,13 @@ int pollJobs() {
 }
 
 void setOtaInstallHook(String (*fn)()) { s_otaInstallHook = fn; }
-String otaInstallReply() { return s_otaInstallHook ? s_otaInstallHook() : String("Updates aren't available on this build."); }
+// The owner's copy pass (E2-COPYA): the install page's address is the owner's to give (open question), so the line
+// names none yet.
+String otaInstallReply() {
+  return s_otaInstallHook ? s_otaInstallHook()
+                          : String("This device can't update over Wi-Fi. Connect it to a computer with a USB cable to "
+                                   "update it.");
+}
 
 void stageUpdateNotice(const String& text) {
   portENTER_CRITICAL(&s_noticeMux);

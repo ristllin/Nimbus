@@ -874,19 +874,20 @@ void test_a_long_turn_shows_progress_edited_in_place_apart_from_the_answer() {
   sink.clock = &b.ms;
   plain::ProgressReporter r(sink.deps());
   const std::string reply = "Here is the long answer, whole.";
-  longTurn(b, r, 12, 8000, reply);
+  longTurn(b, r, 15, 9000, reply);   // 135 s: the line changes at two minutes (E2-COPYA: it is edited only then)
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)sink.lines.size(), "progress sent a second message where it can edit");
   TEST_ASSERT_TRUE(sink.shown.size() >= 3);
   TEST_ASSERT_TRUE_MESSAGE(sink.shown.front().first >= plain::kProgressFirstMs, "a progress line before 20 s");
   for (size_t i = 1; i + 1 < sink.shown.size(); ++i)
     TEST_ASSERT_TRUE_MESSAGE(sink.shown[i].first - sink.shown[i - 1].first >= plain::kProgressEditMs, "edits closer than 10 s");
-  TEST_ASSERT_EQUAL_STRING_MESSAGE("Worked", sink.current.substr(0, 6).c_str(), sink.current.c_str());
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("Done.", sink.current.c_str(), sink.current.c_str());
+  for (const auto& s : sink.shown) TEST_ASSERT_TRUE_MESSAGE(s.second.find("step") == std::string::npos, s.second.c_str());
   for (const auto& s : sink.shown) TEST_ASSERT_TRUE(s.second.find(reply) == std::string::npos);
   std::vector<std::string> chunks;
   TXB_OK(txb::expectedChunks(reply, chunks));
   std::string why;
   TEST_ASSERT_TRUE_MESSAGE(txb::deliveredExactly(chunks, false, "", b.sent, why), why.c_str());
-  TEST_ASSERT_TRUE(sink.lines[0].rfind("Still working (", 0) == 0);
+  TEST_ASSERT_EQUAL_STRING("Still working on it...", sink.lines[0].c_str());
 }
 
 // Where the channel cannot edit: one line a turn (E2-PAR1: the released engine sends one).
@@ -922,19 +923,30 @@ void test_the_progress_reporter_by_itself() {
   TEST_ASSERT_FALSE(r.tick(e));
   e.nowMs += 1;
   TEST_ASSERT_TRUE(r.tick(e));
-  TEST_ASSERT_EQUAL_STRING("Still working (20 s): waiting for the model's answer.", sink.current.c_str());
+  // Review C2, second read C6: a wait before a request reads as the ordinary line, whatever its detail.
+  TEST_ASSERT_EQUAL_STRING("Still working on it...", sink.current.c_str());
+  TEST_ASSERT_EQUAL_STRING("Still working on it...", plain::ProgressReporter::text([] {
+                             plain::ProgressEvent w;
+                             w.kind = plain::ProgressKind::ProviderWait;
+                             w.detail = "retry";
+                             return w;
+                           }(), 30000).c_str());
   e.kind = plain::ProgressKind::ToolRound;
   e.detail = "<b>x</b>";
   e.nowMs += plain::kProgressEditMs;
+  TEST_ASSERT_FALSE(r.tick(e));   // the same words: never edited again (no step count moves them)
+  // No tool name (E2-PAR1), no step count and no seconds (E2-COPYA).
+  TEST_ASSERT_EQUAL_STRING("Still working on it...", sink.current.c_str());
+  e.nowMs += 100000;   // 2 min 10 s: whole minutes from two minutes on
   TEST_ASSERT_TRUE(r.tick(e));
-  TEST_ASSERT_EQUAL_STRING("Still working (30 s, step 1).", sink.current.c_str());   // no tool name (E2-PAR1)
+  TEST_ASSERT_EQUAL_STRING("Still working on it (2 min so far)...", sink.current.c_str());
   e.kind = plain::ProgressKind::SoftGuard;
   e.detail = "rounds";
-  e.nowMs += 200000;
+  e.nowMs += 100000;
   TEST_ASSERT_TRUE(r.tick(e));
-  TEST_ASSERT_EQUAL_STRING("Still working (3 min, step 1): slower than usual, still making progress.", sink.current.c_str());
+  TEST_ASSERT_EQUAL_STRING("Still working on it. This one is taking longer than usual...", sink.current.c_str());
   r.close(e.nowMs);
-  TEST_ASSERT_EQUAL_STRING("Worked 3 min (1 step).", sink.current.c_str());
+  TEST_ASSERT_EQUAL_STRING("Done.", sink.current.c_str());
   TEST_ASSERT_FALSE(r.tick(e));   // closed
   // A binding that throws a refused allocation: dropped, the turn goes on.
   plain::ProgressDeps bad;

@@ -284,9 +284,10 @@ inline constexpr char kClearHeldLine[] =
     "instance disk answers again.";
 
 // What a person's message gets while paid calls are paused (the web chat's own refusal, lane DEF).
+// The device's line for the same pause (plain/head_gate.h pausedLine, the owner's copy pass of 15 Dec 2026, lane
+// E2-COPYA), naming the instance's page rather than a device.
 inline constexpr char kPausedLine[] =
-    "Paid AI calls are paused: this month's spend ceiling is reached. Raise it on Assistant > Usage, or send the "
-    "/budget command from the pause message.";
+    "Not answered: this month's spending limit is reached. Raise it on the web page under Assistant > Usage.";
 
 // Lane E2-R8b: the head engine 2 runs on, from the instance's head slot and model, as the device's binding resolves
 // it (plain::headSlotFor, lane E2-R8a): a provider slot goes direct to its host in its own request format;
@@ -1132,7 +1133,7 @@ class Engine2Host {
     if (member_->unloaded() && !member_->reload()) {
       keep = true;
       if (same) return member_.get();
-      line = hostedOwnerLine(member_->elsewhereLine());
+      line = hostedOwnerLine(member_->elsewhereKind());
       return nullptr;
     }
     member_.reset();   // another chat, role or model: the arena goes back before the next one
@@ -1336,6 +1337,7 @@ class Engine2Host {
     // the owner's to the chat of the running turn.
     const std::string to = owner ? std::string() : chat;
     d.sendPart = [this, to](const std::string&, const std::string& part) { return deliverPart(part, to); };
+    d.ownerLineWords = [](plain::OwnerLine k) { return hostedOwnerLine(k); };   // lane E2-P-HOST2, by kind (E2-COPYA)
     d.key = [this] { return keyOf(head_.slot.provider); };   // lane E2-REP3: the key of the head the chat runs on
     d.parkHead = true;   // lane E2-REP3: the shared park learns what the head answered (the device's E2-FIX14)
     laneZ2Deps(d);   // lane E2-Z2: fail-over, the inline photo form, the rails' held skill save
@@ -1487,7 +1489,7 @@ class Engine2Host {
       pausedTold_ = true;
       text = kPausedLine;
     }
-    const std::string part = hostedOwnerLine(text);   // lane E2-P-HOST2: the instance's words, not the card's
+    const std::string& part = text;   // the binding's owner lines come in the instance's words (ownerLineWords)
     if (!o_.deliver) {
       unsent_.push_back(part);
       return false;

@@ -47,14 +47,14 @@ std::string dateOf(uint64_t epoch) {
 std::string whyNot(const Status& st) {
   const std::string w = st.where ? st.where : "";
   if (st.err == tx::Err::NotFound && w.find("rebuildLast") != std::string::npos)
-    return "No turn has closed since this device started.";
+    return "No messages answered since the device started.";
   if (st.err == tx::Err::NotFound && (w.find(".items") != std::string::npos || w.find(".range") != std::string::npos))
     return "Part of the conversation this request was made from has been summarized since, so it cannot be rendered again.";
   if (st.err == tx::Err::NotFound)
     return "The system text or the tools have changed since this request, so it cannot be rendered again.";
   if (st.err == tx::Err::Torn)
     return "The render differs from what was sent (photo pixels are not kept), so it is not shown as the request.";
-  return std::string("It could not be rendered again (") + (w.empty() ? "internal" : w) + ").";
+  return "These details can't be shown.";   // E2-COPYA: the cause stays the log's
 }
 
 std::string esc(const std::string& s) {
@@ -177,7 +177,7 @@ std::string itemLine(const tx::Item& it) {
 std::string lastTurnText(const PlainEngine& e, size_t round, tx::ArenaAllocFn alloc, tx::ArenaFreeFn release, bool& found) {
   const LastTurn* l = e.lastTurn();
   found = l != nullptr;
-  if (!l) return "No turn has run since this device started.\n";
+  if (!l) return "No messages answered since the device started.\n";
   const size_t n = l->end.exchanges.size();
   std::string out = "Engine 2: the last request of turn " + num(l->ctx.turn) + " (" + l->ctx.host + " " + l->ctx.model +
                     "), rendered again from the stored conversation.\n";
@@ -224,8 +224,8 @@ std::string turnLogText(const PlainEngine& e, uint64_t row, bool& found) {
   } else if (l) {
     turn = l->ctx.turn;
   }
-  if (!turn) return row ? "This turn is no longer in memory: it was summarized, or it ran before the device started.\n"
-                        : "No turn has run since this device started.\n";
+  if (!turn)
+    return row ? "Details for this message are no longer kept.\n" : "No messages answered since the device started.\n";
   std::string out = "Engine 2 turn log, turn " + num(turn) + ".\n";
   tx::Item it;
   size_t count = 0;
@@ -265,7 +265,7 @@ std::string foldStatusJson(const PlainEngine* e, const std::string& chat, bool h
   const std::string date = has ? (fromItem ? dateOf(when) : day) : std::string();
   const char* state = !has ? "none" : ageH > 72 ? "stale" : "fresh";
   std::string lines;
-  lines += "\"" + esc(held ? kFoldNote : "This conversation is not loaded on engine 2 now; it loads when it next talks.") + "\"";
+  lines += "\"" + esc(held ? kFoldNote : "No summary yet. It appears after your next message in this chat.") + "\"";
   char ageBuf[32];
   std::snprintf(ageBuf, sizeof ageBuf, "%.1f", ageH);
   std::string j = "{\"engine\":2,\"chat\":\"" + esc(chat) + "\",\"chats\":[{\"chat\":\"" + esc(chat) + "\"}],\"state\":\"" +

@@ -265,9 +265,9 @@ class _NoPoll(_E2Net):
 
 @pytest.mark.parametrize("lasting", [False, True])
 def test_e2_the_admission_refusal_is_an_end_read_from_the_console(no_sleep, lasting):
-    dev = _E2Device([ADMIT_LINE, "ORCH REPLY [web]: " + l71.ADMIT_REPLY, "ORCH alive sta=1 heap=6696"])
+    dev = _E2Device([ADMIT_LINE, "ORCH REPLY [web]: " + l71.E2_ADMIT_REPLY, "ORCH alive sta=1 heap=6696"])
     reply, (end, memory) = l71._e2_turn(_NoPoll([{}]), "q", 9000, dev, hold=5000, lasting=lasting)
-    assert reply == l71.ADMIT_REPLY and end["cause"] == "admission" and memory is None
+    assert reply == l71.E2_ADMIT_REPLY and end["cause"] == "admission" and memory is None
     assert l71.e2_check_squeezed(end, reply, HEAD, NO_MEMORY) == "admission"
     assert l71._e2_judge_run(reply, end, memory, True, lasting, NO_MEMORY) == 0  # not a memory-cause run
     assert dev.ballast == [9000, 5000]
@@ -282,7 +282,7 @@ def test_e2_an_admission_line_without_its_reply_is_no_end(no_sleep):
     "line,reply",
     [
         (ADMIT_LINE, "No reply: Mistral could not be reached. Send the message again."),  # another line
-        (ADMIT_LINE.replace("6708 B", "13000 B").replace("3444 B", "6000 B"), l71.ADMIT_REPLY),  # above both floors
+        (ADMIT_LINE.replace("6708 B", "13000 B").replace("3444 B", "6000 B"), l71.E2_ADMIT_REPLY),  # above both floors
     ],
 )
 def test_e2_a_false_admission_end_fails(no_sleep, line, reply):

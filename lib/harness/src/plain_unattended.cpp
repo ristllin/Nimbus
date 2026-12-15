@@ -67,8 +67,11 @@ std::string stampTail(uint64_t at, int16_t tz, uint16_t dayStart) {
   return std::string(stamp + 1);
 }
 
+// The owner's copy pass (E2-COPYA): the stored slug said in the person's words, the one mapping a person's turn uses
+// (guards.h guardTripWords): "Stopped partway (this is a big job)."
 std::string stopLine(const std::string& slug) {
-  return std::string(texts::device_notes::kLimitStopped) + slug + texts::device_notes::kLimitStoppedEnd;
+  return std::string(texts::device_notes::kLimitStopped) + guardTripWords(guardTripOfSlug(slug)) +
+         texts::device_notes::kLimitStoppedEnd;
 }
 
 uint64_t fnv64(const std::string& s) {

@@ -53,6 +53,7 @@
 #include "nimbus/orch/tx/old_engine.h"
 #include "nimbus/harness/plain/chat_photos.h"
 #include "nimbus/harness/plain/head_gate.h"
+#include "nimbus/orch/degraded.h"   // the screen strip and card (the second read B8)
 #include "nimbus/harness/plain/waiting.h"
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/texts.h"
@@ -219,6 +220,19 @@ struct Device {
     if (turnToolHook) d.turnTool = turnToolHook;
     d.connectorShare = connectorShare;
   }
+  // The progress line's channel: one that sends, and with progressEditable one that edits in place (Telegram).
+  void progressDeps(plain::ChatBindingDeps& d) {
+    d.progress.send = [this](const std::string&, const std::string& t, int64_t& id) {
+      id = progressEditable ? 7 : 0;
+      progressLines.push_back(t);
+      return true;
+    };
+    if (!progressEditable) return;
+    d.progress.edit = [this](const std::string&, int64_t, const std::string& t) {
+      progressEdits.push_back(t);
+      return true;
+    };
+  }
   plain::Status boot(const std::string& model = "claude-haiku-5-5", const std::string& chat = "1001") {
     plain::ChatBindingConfig c;
     c.chatKey = chat;
@@ -274,12 +288,7 @@ struct Device {
     };
     if (onProgress) d.onProgress = onProgress;
     d.fireAck = fireAck;   // E2-PAR1 par2-4 (null: none)
-    if (progress)
-      d.progress.send = [this](const std::string&, const std::string& t, int64_t& id) {
-        id = 0;
-        progressLines.push_back(t);
-        return true;
-      };
+    if (progress) progressDeps(d);
     d.noCard = [this] { return noCardFitted; };
     d.pendingSpend = pendingSpend;
     d.paidHeld = paidHeld;
@@ -390,6 +399,8 @@ struct Device {
   std::function<void(const plain::ProgressEvent&)> onProgress;
   std::function<void()> fireAck;   // E2-PAR1 par2-4: the device's acknowledgement for a fire, whatever its chat
   std::vector<std::string> progressLines;
+  bool progressEditable = false;
+  std::vector<std::string> progressEdits;
   // Lane E2-FIX14.
   std::string key = "sk-fake-binding";
   bool parkHead = false;
@@ -1231,6 +1242,50 @@ static void longTurnScript(Device& dev) {
   for (int i = 0; i < 4; ++i) dev.model.push(sp::calls({{"calc", R"({"expression":"2+2"})", ""}}));
   dev.model.push(sp::say("Four."));
 }
+// The second read's C7 (lane E2-COPYA): through the binding, on a channel that edits the note in place. A long turn
+// whose last round fails ends its note "Stopped.", never "Done."; an ordinary turn of three rounds ends "Done." and no
+// line ever says the AI service is slow (no event tells a slow wait apart).
+static void calcTool(Device& dev) {
+  dev.reg.add("calc", "Exact decimal arithmetic.", [&dev](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    dev.ms += 70000;
+    return nimbus::orch::ToolResult::ok("4");
+  }, R"({"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"]})");
+}
+static void test_second_read_c7_the_note_ends_stopped_or_done() {
+  {
+    Device dev;
+    dev.progress = true;
+    dev.progressEditable = true;
+    calcTool(dev);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    for (int i = 0; i < 4; ++i)   // distinct steps: no guard stops the turn, the provider does
+      dev.model.push(sp::calls({{"calc", "{\"expression\":\"" + std::to_string(i) + "+2\"}", ""}}));
+    for (int i = 0; i < 8; ++i) dev.model.push(sp::httpError(500));
+    (void)dev.say("what is 2+2");
+    TEST_ASSERT_TRUE_MESSAGE(dev.out.status == plain::StatusLine::ProviderError, dev.out.statusText.c_str());
+    TEST_ASSERT_EQUAL(1, (int)dev.progressLines.size());
+    TEST_ASSERT_FALSE(dev.progressEdits.empty());
+    TEST_ASSERT_EQUAL_STRING("Stopped.", dev.progressEdits.back().c_str());
+    for (const std::string& e : dev.progressEdits) TEST_ASSERT_TRUE_MESSAGE(e != "Done.", e.c_str());
+  }
+  {
+    Device dev;
+    dev.progress = true;
+    dev.progressEditable = true;
+    calcTool(dev);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    for (int i = 0; i < 3; ++i)
+      dev.model.push(sp::calls({{"calc", "{\"expression\":\"" + std::to_string(i) + "+2\"}", ""}}));
+    dev.model.push(sp::say("Four."));
+    TEST_ASSERT_TRUE(dev.say("what is 2+2").ok());
+    TEST_ASSERT_EQUAL_STRING("Four.", dev.out.text.c_str());
+    TEST_ASSERT_FALSE(dev.progressEdits.empty());
+    TEST_ASSERT_EQUAL_STRING("Done.", dev.progressEdits.back().c_str());
+    for (const auto& list : {dev.progressLines, dev.progressEdits})
+      for (const std::string& t : list) TEST_ASSERT_TRUE_MESSAGE(t.find("slow") == std::string::npos, t.c_str());
+  }
+}
+
 static void test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn() {
   Device dev;
   dev.progress = true;
@@ -1435,7 +1490,7 @@ static void test_a_second_cut_inside_the_resume_gives_the_plain_notice() {
   TEST_ASSERT_EQUAL_MESSAGE(asked, dev.model.requests().size(), "no model request for the notice");
   TEST_ASSERT_EQUAL(1, appendRuns);
   TEST_ASSERT_EQUAL(1, (int)dev.sent.size());
-  TEST_ASSERT_TRUE_MESSAGE(has(dev.sent[0], "restarted after a crash while answering your message"), dev.sent[0].c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.sent[0], "restarted while answering your message"), dev.sent[0].c_str());
   TEST_ASSERT_EQUAL_INT((int)nimbus::orch::intents::BootAction::Notice, (int)dev.binding->lastResume().action);
   // Closed: no third attempt and no second notice.
   dev.binding.reset();
@@ -1549,13 +1604,13 @@ static void test_a_refused_key_parks_the_head_and_the_next_message_sends_no_requ
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Run, (int)message(dev, "first").verdict);
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());
   TEST_ASSERT_TRUE(dev.out.parkHost);
-  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, "refused the key"));
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, "the access key for the AI service (Anthropic) stopped working"));
   TEST_ASSERT_TRUE(nimbus::orch::providerPark().isParked("anthropic"));
 
   const plain::MessageGate second = message(dev, "second");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)second.verdict);
   TEST_ASSERT_EQUAL_STRING("parked", second.why);
-  TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer("Anthropic").c_str(), second.line.c_str());
+  TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer(plain::servicePhrase("anthropic")).c_str(), second.line.c_str());
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());   // no request left
   const plain::MessageGate third = message(dev, "third");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)third.verdict);
@@ -1597,7 +1652,8 @@ static void test_a_dollar_limit_pause_is_told_once_and_never_as_a_token_budget()
   const plain::MessageGate second = message(dev, "Reply with the single word OK.");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)second.verdict);
   TEST_ASSERT_EQUAL_STRING(
-      "Your message was not answered: paid requests to Anthropic are paused: its monthly limit is reached.",
+      "Not answered: the monthly limit you set for the AI service (Anthropic) is reached. Raise it on the device's web "
+      "page under Assistant > Usage.",
       second.line.c_str());
   const plain::MessageGate third = message(dev, "Still there?");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)third.verdict);
@@ -1627,7 +1683,8 @@ static void test_every_chat_is_told_once_under_a_dollar_limit() {
   TEST_ASSERT_EQUAL_STRING(neutral.c_str(), member.out.statusText.c_str());   // no notice reaches this chat
   TEST_ASSERT_EQUAL_STRING("", message(member, "Still there?", "2002").line.c_str());   // told once here
   const std::string owner =
-      "Your message was not answered: paid requests to Anthropic are paused: its monthly limit is reached.";
+      "Not answered: the monthly limit you set for the AI service (Anthropic) is reached. Raise it on the device's web "
+      "page under Assistant > Usage.";
   TEST_ASSERT_EQUAL_STRING(owner.c_str(), message(member, "Reply with OK.", "1001").line.c_str());
   TEST_ASSERT_EQUAL_STRING(neutral.c_str(), message(member, "hi", "2003").line.c_str());   // its own once
   TEST_ASSERT_EQUAL_STRING("", message(member, "OK?", "1001").line.c_str());
@@ -1662,10 +1719,9 @@ static void test_an_empty_credit_parks_the_head_until_the_recheck_answers() {
 
   const plain::MessageGate second = message(dev, "second");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)second.verdict);
-  TEST_ASSERT_EQUAL_STRING(
-      nimbus::orch::billingShortAnswer("Anthropic", nimbus::orch::providerPark().recheckInMs("anthropic")).c_str(),
-      second.line.c_str());
-  TEST_ASSERT_TRUE(second.line.find("Your message was not answered.") == 0);
+  TEST_ASSERT_EQUAL_STRING(   // review A: the billing short answer claims no cause (no credit, no dead key)
+      nimbus::orch::billingShortAnswer(plain::servicePhrase("anthropic"), 0).c_str(), second.line.c_str());
+  TEST_ASSERT_TRUE(second.line.find("Not answered: ") == 0);
   TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());
 
   dev.ms += nimbus::orch::ProviderPark::kRecheckMs + 1000;   // the re-check is due
@@ -1690,7 +1746,7 @@ static void test_a_recheck_refused_again_gets_the_short_answer_each_time() {
   TEST_ASSERT_TRUE(dev.boot().ok());
   dev.model.push(sp::httpError(401, kKeyBody));
   (void)message(dev, "first");
-  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, "refused the key"));
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, "the access key for the AI service (Anthropic) stopped working"));
   for (int round = 0; round < 2; ++round) {
     dev.sent.clear();
     dev.ms += nimbus::orch::ProviderPark::kRecheckMs + 1000;   // the re-check is due
@@ -1700,10 +1756,11 @@ static void test_a_recheck_refused_again_gets_the_short_answer_each_time() {
     TEST_ASSERT_TRUE(g.probe);
     TEST_ASSERT_EQUAL(2 + round, (int)dev.model.requests().size());
     TEST_ASSERT_TRUE(nimbus::orch::providerPark().isParked("anthropic"));
-    TEST_ASSERT_EQUAL_MESSAGE(0, sentWith(dev.sent, "refused the key"), round ? "second re-check" : "first re-check");
+    TEST_ASSERT_EQUAL_MESSAGE(0, sentWith(dev.sent, "stopped working"), round ? "second re-check" : "first re-check");
     // E2-PARK1: each refused re-check (30 minutes apart) gets the short line: never a silent message.
     TEST_ASSERT_EQUAL(1, (int)dev.sent.size());
-    TEST_ASSERT_EQUAL_STRING(("1001|" + nimbus::orch::keyShortAnswer("Anthropic")).c_str(), dev.sent[0].c_str());
+    TEST_ASSERT_EQUAL_STRING(("1001|" + nimbus::orch::keyShortAnswer(plain::servicePhrase("anthropic"))).c_str(),
+                             dev.sent[0].c_str());
   }
 }
 
@@ -1719,8 +1776,8 @@ static void test_a_provider_limit_stops_turns_until_it_is_raised_and_the_ceiling
     TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)g.verdict);
     TEST_ASSERT_EQUAL_STRING("limit", g.why);
     TEST_ASSERT_EQUAL_STRING(
-        "\xE2\x9A\xA0\xEF\xB8\x8F anthropic has hit its monthly token budget. Raise the limit in Usage & Budget or wait "
-        "for the reset.",
+        "Not answered: the usage limit you set for the AI service (Anthropic) is reached. Raise it on the device's web "
+        "page under Assistant > Usage, or wait until it resets.",
         g.line.c_str());
   }
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
@@ -1733,7 +1790,7 @@ static void test_a_provider_limit_stops_turns_until_it_is_raised_and_the_ceiling
   const plain::MessageGate frozen = message(dev, "frozen");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)frozen.verdict);
   TEST_ASSERT_EQUAL_STRING("paused", frozen.why);
-  TEST_ASSERT_TRUE(frozen.line.find("monthly spend limit is reached") != std::string::npos);
+  TEST_ASSERT_TRUE(frozen.line.find("this month's spending limit is reached") != std::string::npos);
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());
   nimbus::orch::providerPark().resume(nimbus::orch::kPauseAllProviders, nimbus::orch::kPauseSpendCeiling);
   std::string why;
@@ -1853,11 +1910,12 @@ static void test_a_routines_refusal_parks_and_leaves_the_notice_to_the_owner() {
   TEST_ASSERT_TRUE(plain::headHeld("anthropic", dev.key, false, dev.ms, why));   // the next routine waits
   const plain::MessageGate first = message(dev, "hello");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)first.verdict);
-  TEST_ASSERT_EQUAL_STRING(
-      "That didn't finish - Anthropic rejected its key. Update it under Assistant > Models. Your message was not "
-      "answered. Nothing is still running.",
-      first.line.c_str());
-  TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer("Anthropic").c_str(), message(dev, "again").line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(first.line.rfind("Not answered: the access key for the AI service (Anthropic) stopped "
+                                            "working. Paste a new one on the device's web page under Assistant > "
+                                            "Models. (ref A06", 0) == 0,
+                           first.line.c_str());
+  TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer(plain::servicePhrase("anthropic")).c_str(),
+                           message(dev, "again").line.c_str());
   TEST_ASSERT_EQUAL_STRING("", message(dev, "and again").line.c_str());
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
 }
@@ -1924,7 +1982,7 @@ static void test_a_kept_messages_turn_is_refused_by_a_parked_provider_with_the_s
   TEST_ASSERT_EQUAL(1, (int)plain::answerWaiting(in, f));
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());   // no request for the kept message
   TEST_ASSERT_EQUAL(1, (int)lines.size());
-  TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer("Anthropic").c_str(), lines[0].c_str());
+  TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer(plain::servicePhrase("anthropic")).c_str(), lines[0].c_str());
   TEST_ASSERT_TRUE(in.empty());
 }
 
@@ -2369,8 +2427,9 @@ static void test_a_server_error_moves_the_round_to_the_next_provider() {
   TEST_ASSERT_EQUAL_STRING("/v1/responses", dev.model.last().req.path.c_str());
   TEST_ASSERT_EQUAL(1, (int)dev.out.switches);
   TEST_ASSERT_EQUAL_STRING("From the second provider.", dev.out.text.c_str());
-  TEST_ASSERT_EQUAL_STRING("Anthropic had a server error (HTTP 500); this answer came from gpt-5.6-luna.", dev.out.statusText.c_str());
-  TEST_ASSERT_TRUE(has(dev.sent.back(), "this answer came from gpt-5.6-luna."));
+  // The owner's copy pass (E2-COPYA): a fail-over for a passing fault says nothing; the reply alone goes out.
+  TEST_ASSERT_EQUAL_STRING("", dev.out.statusText.c_str());
+  TEST_ASSERT_FALSE(has(dev.sent.back(), "this answer came from"));
   const nimbus::orch::TurnSpend& u = dev.usage.back();
   TEST_ASSERT_EQUAL(2, (int)u.billedSlots());   // each head its own row: the refused requests no tokens
   TEST_ASSERT_EQUAL_STRING("anthropic", u.slot[0].host);
@@ -2399,7 +2458,7 @@ static void test_a_cut_answer_moves_the_round_to_the_next_provider() {
   TEST_ASSERT_EQUAL_STRING("api.openai.com", dev.model.last().req.host.c_str());
   TEST_ASSERT_EQUAL(1, (int)dev.out.switches);
   TEST_ASSERT_EQUAL_STRING("Whole answer.", dev.out.text.c_str());
-  TEST_ASSERT_EQUAL_STRING("Anthropic cut its answer; this answer came from gpt-5.6-luna.", dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING("", dev.out.statusText.c_str());   // E2-COPYA: nothing to say
   TEST_ASSERT_FALSE(has(dev.model.last().body, "half an ans"));
   const nimbus::orch::TurnSpend& u = dev.usage.back();
   TEST_ASSERT_EQUAL(2, (int)u.billedSlots());
@@ -2420,7 +2479,8 @@ static void test_two_switches_then_the_plain_failure_line() {
   TEST_ASSERT_FALSE(asked.count("api.z.ai"));
   TEST_ASSERT_EQUAL(2, (int)dev.out.switches);
   TEST_ASSERT_FALSE(dev.out.delivered);
-  TEST_ASSERT_EQUAL_STRING("No reply: Mistral had a server error (HTTP 500). Try again in a minute.", dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING("There's a problem at the AI service (Mistral) right now. Try again in a minute. (ref A03-500)",
+                           dev.out.statusText.c_str());
   TEST_ASSERT_FALSE(has(dev.sent.back(), "this answer came from"));
 }
 
@@ -2440,9 +2500,9 @@ static void test_e2m1_a_memory_failure_never_fails_over_and_says_so() {
   const std::vector<std::string> h = hostsAsked(dev);
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)h.size(), "a memory failure was sent again or to another head");
   TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
-  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::noMemoryLine().c_str(), dev.out.statusText.c_str());
   TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
-  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::texts::device_notes::kNoMemory));
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::noMemoryLine()));
   // Round 2 (finding F3 of the check): the one wait really waited, and only it: exactly kRetryWaitMs[0].
   TEST_ASSERT_EQUAL_UINT32_MESSAGE(plain::kRetryWaitMs[0], dev.ms - t0, "the memory end did not take exactly the one wait");
   const std::string row = plain::surface::turnEndRow(dev.out, "anthropic", "claude-sonnet-5-5", true);
@@ -2488,7 +2548,7 @@ static void test_e2m1_one_memory_resend_at_most() {
   const std::vector<std::string> h = hostsAsked(dev);
   TEST_ASSERT_EQUAL(2, (int)h.size());
   TEST_ASSERT_EQUAL_STRING("api.anthropic.com", h[1].c_str());
-  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::noMemoryLine().c_str(), dev.out.statusText.c_str());
 }
 
 // The counter-test: a transport failure with no memory reading is still the provider's (two same-host retries,
@@ -2522,7 +2582,7 @@ static void test_e2m1_a_refused_exchange_state_is_the_memory_line() {
   nimbus::orch::setWorkingAllocators(nullptr, nullptr);
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
   TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
-  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::noMemoryLine().c_str(), dev.out.statusText.c_str());
   TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
 }
 
@@ -2536,7 +2596,7 @@ static void test_e2m1_no_memory_resend_after_a_hung_read() {
   const uint32_t t0 = dev.ms;
   (void)dev.say("Read the device log.");
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)hostsAsked(dev).size(), "a hung read was sent again");
-  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::noMemoryLine().c_str(), dev.out.statusText.c_str());
   TEST_ASSERT_TRUE_MESSAGE(dev.ms - t0 < 119000 + plain::kRetryWaitMs[0], "a wait followed the hung read");
 }
 
@@ -2552,7 +2612,7 @@ static void test_e2m1_an_answer_cut_by_memory_is_the_memory_line() {
   answerByHost(dev, {{"api.anthropic.com", cut}, {"api.openai.com", sp::say("From OpenAI.")}});
   (void)dev.say("Read the device log.");
   TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
-  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::noMemoryLine().c_str(), dev.out.statusText.c_str());
   // The counter-test: the same cut answer with no memory reading is the provider's (it fails over).
   Device other;
   other.fallbacks = {{"openai", "gpt-5.6-luna"}};
@@ -2578,7 +2638,7 @@ static void test_e2m1_a_refused_planner_state_is_the_memory_line() {
   nimbus::orch::setWorkingAllocators(nullptr, nullptr);
   TEST_ASSERT_TRUE(nimbus::orch::workingAllocRefusals() > refused0);   // counted for the exchange's own task
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
-  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::noMemoryLine().c_str(), dev.out.statusText.c_str());
   TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
 }
 
@@ -2614,7 +2674,7 @@ static void test_e2m1_a_refused_planner_state_on_a_resend_is_the_memory_line() {
     const std::vector<std::string> asked = hostsAsked(dev);
     TEST_ASSERT_EQUAL_MESSAGE(before + 1, asked.size(), asked.back().c_str());   // the refused request only
     TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
-    TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
+    TEST_ASSERT_EQUAL_STRING(plain::noMemoryLine().c_str(), dev.out.statusText.c_str());
     TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
   }
 }
@@ -2670,8 +2730,11 @@ static void test_e2m1_a_memory_failure_after_a_write_names_what_was_changed() {
   (void)dev.say("Append to budget/week47.csv: 2026-11-24,market,5.55");
   TEST_ASSERT_EQUAL(1, appendRuns);
   TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
-  const std::string want = std::string(plain::texts::device_notes::kNoMemory) + "\nNote: only this was changed, sent or started this turn: append_file";
+  const std::string want = plain::noMemoryLandedLine() + "\n" + plain::landedNoteLine();   // review C8: no "send again"
   TEST_ASSERT_EQUAL_STRING(want.c_str(), dev.out.statusText.c_str());
+  // The stored form keeps what landed (review B).
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusStored, "Note: only this was changed, sent or started this turn: append_file"),
+                           dev.out.statusStored.c_str());
 }
 
 // Round 2 (finding M1-PARK-PROBE): a parked head's re-check that failed for the device's memory is no verdict on the
@@ -2704,7 +2767,7 @@ static void test_e2m1_a_memory_failure_after_a_write_with_text_beside_the_call()
   (void)dev.say("Append to budget/week47.csv: 2026-11-24,market,5.55");
   TEST_ASSERT_EQUAL(1, appendRuns);
   TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
-  const std::string want = std::string(plain::texts::device_notes::kNoMemory) + "\nNote: only this was changed, sent or started this turn: append_file";
+  const std::string want = plain::noMemoryLandedLine() + "\n" + plain::landedNoteLine();
   TEST_ASSERT_EQUAL_STRING(want.c_str(), dev.out.statusText.c_str());
   const std::string row = plain::surface::turnEndRow(dev.out, "anthropic", "claude-sonnet-5-5", true);
   TEST_ASSERT_TRUE_MESSAGE(has(row, "\"ok\":false"), row.c_str());
@@ -3052,7 +3115,7 @@ static void test_no_switch_to_a_smaller_body() {
   const std::vector<std::string> h = hostsAsked(dev);
   for (size_t i = before; i < h.size(); ++i) TEST_ASSERT_EQUAL_STRING("api.anthropic.com", h[i].c_str());
   TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
-  TEST_ASSERT_TRUE(has(dev.out.statusText, "server error"));
+  TEST_ASSERT_TRUE(has(dev.out.statusText, "There's a problem at"));
 }
 
 // E2-CFIX1 (bench 24 Nov, defect 1): the key's own usage limit (HTTP 400, the provider's own words) is a
@@ -3078,12 +3141,13 @@ static void test_a_usage_limit_refusal_fails_over_with_the_photos_and_the_true_r
   TEST_ASSERT_FALSE(has(dev.model.last().body, "[photo p0123456789abcdef"));
   TEST_ASSERT_FALSE(has(dev.model.last().body, "file_"));   // no Anthropic file id crosses over
   TEST_ASSERT_EQUAL_STRING(
-      "Anthropic refused the request (HTTP 400): You have reached your specified API usage limits. You will regain "
-      "access on 2026-12-01 at 00:00 UTC; this answer came from gpt-5.6-luna.",
-      dev.out.statusText.c_str());
-  TEST_ASSERT_EQUAL_STRING(
-      "Anthropic refused the key or the account has no credit (HTTP 400); this answer came from gpt-5.6-luna.",
-      dev.out.statusStored.c_str());
+      "The AI service (Anthropic) is refusing this access key, usually for the account's credit or a limit set on it. "
+      "Check the account on their website. A backup answers for now. The service said: \"You have reached your "
+      "specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC.\" (ref A11-400)",
+      dev.out.statusText.c_str());   // review A: a usage limit at 400 is not "out of credit"; the service's own words
+  // The stored row is as before the pass: the switch and the model that answered, no provider words (second read A).
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusStored, "this answer came from gpt-5.6-luna."), dev.out.statusStored.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.out.statusStored, "regain"), dev.out.statusStored.c_str());
   TEST_ASSERT_TRUE(nimbus::orch::providerPark().isParked("anthropic"));
   nimbus::orch::ParkEntry e[nimbus::orch::ProviderPark::kMaxProviders];
   TEST_ASSERT_EQUAL(1, (int)nimbus::orch::providerPark().snapshot(e, nimbus::orch::ProviderPark::kMaxProviders, dev.ms));
@@ -3208,8 +3272,8 @@ static void test_the_stand_in_tells_the_episode_once() {
   TEST_ASSERT_TRUE(dev.boot().ok());
   answerByHost(dev, {{"api.anthropic.com", sp::httpError(400, kUsageLimit)}, {"api.openai.com", sp::say("Fine.")}});
   (void)message(dev, "first");
-  TEST_ASSERT_TRUE(has(dev.out.statusText, "You will regain access on 2026-12-01"));
-  TEST_ASSERT_TRUE(has(dev.out.statusText, "this answer came from gpt-5.6-luna."));
+  TEST_ASSERT_TRUE(has(dev.out.statusText, "is refusing this access key"));   // E2-COPYA: no provider's words
+  TEST_ASSERT_TRUE(has(dev.out.statusText, "A backup answers for now."));
   for (int i = 0; i < 2; ++i) {
     dev.sent.clear();
     TEST_ASSERT_EQUAL((int)plain::GateVerdict::StandIn, (int)message(dev, "again").verdict);
@@ -3223,11 +3287,130 @@ static void test_the_stand_in_tells_the_episode_once() {
   nimbus::orch::providerPark().park("anthropic", nimbus::orch::PaidSeam::Vision, 0, nimbus::orch::ParkKind::Billing, 400,
                                     dev.ms);
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::StandIn, (int)message(dev, "third").verdict);
-  TEST_ASSERT_EQUAL_STRING(
-      "Anthropic refused the key or the account has no credit (HTTP 400); this answer came from gpt-5.6-luna.",
+  TEST_ASSERT_EQUAL_STRING(   // R12, review A: a billing park at 400 is neither out of credit nor a dead key
+      "The AI service (Anthropic) is refusing this access key, usually for the account's credit or a limit set on it. "
+      "Check the account on their website. A backup answers for now. (ref A11-400)",
       dev.out.statusText.c_str());
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::StandIn, (int)message(dev, "fourth").verdict);
   TEST_ASSERT_EQUAL_STRING("", dev.out.statusText.c_str());
+}
+
+// The second read's B8 (lane E2-COPYA): ONE table drives each refusal through every place that tells a person why an AI
+// service is parked or refused, together: the chat line, the stand-in, the park notice, the short answer, the voice
+// card, the screen strip and card, and the helper-start line. Each case in the park kind the provider (or the router)
+// really gives; "out of credit" only where the account is known empty.
+struct B8Marks {
+  const char* chat;    // the exchange line, the stand-in and the notice
+  const char* voice;   // the voice card (at most 48 B)
+  const char* card;    // the screen card's phrase and the helper-start line
+  const char* strip;   // the screen strip
+  const char* shortA;  // the short answer
+};
+static B8Marks b8Marks(nimbus::orch::RefusalWords w) {
+  using W = nimbus::orch::RefusalWords;
+  const char* neutral = "is still refusing requests for this account";
+  switch (w) {
+    case W::Credit: return {"is out of credit", "is out of credit. Add credit.", "is out of credit", "is out of credit", neutral};
+    case W::Limit:
+      return {"is refusing this access key, usually for the account's credit or a limit set on it",
+              "refuses this account. Check it.", "is refusing this account, usually for its credit or a limit set on it",
+              "refuses the account", neutral};
+    case W::KeyOrModel:
+      return {"is refusing this access key or the AI model picked for it", "refuses a key or model. Check both.",
+              "is refusing this access key or the AI model picked for it", "refuses a key or model",
+              "is still refusing this access key or the AI model picked for it"};
+    case W::RouterCredit:
+      return {"Cumulo credit has run out", "credit ran out. Add credit.", "is out of credit", "is out of credit",
+              neutral};
+    case W::RouterPlan:
+      return {"needs credits or a plan", "needs credit or a plan.", "needs credits or a plan", "needs a plan", neutral};
+    case W::RouterLimit:
+      return {"monthly limit set in your Cumulo account", "limit is reached.", "reached this device's monthly budget",
+              "budget used up", neutral};
+    case W::RouterHold:
+      return {"Cumulo account is on hold", "account is on hold.", "says this account is on hold",
+              "account on hold", neutral};
+    default: break;
+  }
+  return {"access key for", "Check its key.", "refused the key", "key refused", "still needs replacing"};
+}
+
+static void test_second_read_b8_every_place_says_the_one_cause() {
+  namespace orch = nimbus::orch;
+  using W = orch::RefusalWords;
+  struct Case {
+    const char* name;
+    const char* slug;
+    orch::ParkKind kind;
+    int status;
+    const char* body;   // the router's answer (its typed reason), "" for a provider of the person's own key
+    W want;
+  } cases[] = {
+      {"Anthropic usage limit 400", "anthropic", orch::ParkKind::Billing, 400, "", W::Limit},
+      {"OpenAI hard limit 400", "openai", orch::ParkKind::Billing, 400, "", W::Limit},
+      {"a billing park at 429", "openai", orch::ParkKind::Billing, 429, "", W::Limit},
+      {"a billing park at 402", "mistral", orch::ParkKind::Billing, 402, "", W::Credit},
+      {"an own-key 403", "anthropic", orch::ParkKind::Auth, 403, "", W::KeyOrModel},
+      {"a model-only park after a restart", "anthropic", orch::ParkKind::Auth, 403, "", W::KeyOrModel},
+      {"an own key 401", "openai", orch::ParkKind::Auth, 401, "", W::Key},
+      {"router insufficient_credits", "cumulo", orch::ParkKind::None, 402, R"({"reason":"insufficient_credits"})", W::RouterCredit},
+      {"router credits_or_subscription_required", "cumulo", orch::ParkKind::None, 402,
+       R"({"reason":"credits_or_subscription_required"})", W::RouterPlan},
+      {"router budget_exceeded", "cumulo", orch::ParkKind::None, 402, R"({"reason":"budget_exceeded"})", W::RouterLimit},
+      {"router account_suspended (an auth park at 403)", "cumulo", orch::ParkKind::None, 403,
+       R"({"reason":"account_suspended"})", W::RouterHold},
+  };
+  const uint32_t now = 5000;
+  for (const Case& c : cases) {
+    orch::providerPark().clear();
+    plain::shortTold().clear();
+    plain::heldReasons().clear();   // the model-only mark is RAM: a restart forgets it
+    if (*c.body)
+      (void)orch::providerPark().noteAnswer(c.slug, orch::PaidSeam::Chat, 0, c.status, c.body, now);
+    else
+      orch::providerPark().park(c.slug, orch::PaidSeam::Chat, 0, c.kind, c.status, now);
+    const orch::ParkVerdict v = orch::providerPark().peek(c.slug, orch::PaidSeam::Chat, 0, now + 1);
+    TEST_ASSERT_FALSE_MESSAGE(v.open, c.name);
+    if (*c.body) TEST_ASSERT_TRUE_MESSAGE(c.status != 403 || v.kind == orch::ParkKind::Auth, c.name);   // the real kind
+    const W w = orch::refusalWordsFor(v.kind, v.cause, v.httpStatus, false);
+    TEST_ASSERT_EQUAL_INT_MESSAGE((int)c.want, (int)w, c.name);
+    const B8Marks m = b8Marks(w);
+    const std::string chat = plain::exchangeLine(plain::ExchangeErr::KeyRefused, c.slug, c.status,
+                                                 plain::refusalWordsOf(c.slug, v.kind == orch::ParkKind::Billing, false,
+                                                                       c.status, c.body));
+    const std::string standIn = plain::failoverLine(c.slug, c.status, w);
+    const std::string notice = plain::parkedNotice(c.slug, plain::providerLabelOf(c.slug), false);
+    (void)orch::providerPark().noticeDue(c.slug);   // the notice was told: the next line is the short answer
+    const std::string shortA = plain::parkedLine(c.slug, v, true, plain::HeldChat{"1001", true, now + 2});
+    const std::string voice = orch::parkShortWords(c.slug, v);
+    orch::ParkedFact f;
+    f.provider = c.slug;
+    f.kind = v.kind;
+    f.httpStatus = v.httpStatus;
+    f.cause = v.cause;
+    f.seamMask = 0xFF;
+    const orch::ParkReason card = orch::degradedParkReason(f);
+    orch::DegradedFacts facts;
+    facts.parks.push_back(f);
+    std::string strip;
+    for (const orch::DegradedCondition& d : orch::computeDegraded(facts))
+      if (d.id == orch::DegradedId::ProviderParked) strip = d.line;
+    const std::string helper = orch::parkWords(c.slug, v);
+    const std::pair<const std::string*, const char*> checks[] = {
+        {&chat, m.chat}, {&standIn, m.chat}, {&notice, m.chat}, {&shortA, m.shortA}, {&voice, m.voice},
+        {&card.phrase, m.card}, {&strip, m.strip}, {&helper, m.card},
+    };
+    for (const auto& ck : checks) {
+      const std::string msg = std::string(c.name) + ": " + *ck.first;
+      TEST_ASSERT_TRUE_MESSAGE(has(*ck.first, ck.second), msg.c_str());
+      const bool empty = w == W::Credit || w == W::RouterCredit;
+      TEST_ASSERT_TRUE_MESSAGE(empty || !has(*ck.first, "out of credit"), msg.c_str());
+      TEST_ASSERT_FALSE_MESSAGE(has(*ck.first, "HTTP "), msg.c_str());
+    }
+    TEST_ASSERT_TRUE_MESSAGE(voice.size() <= 48, voice.c_str());
+  }
+  orch::providerPark().clear();
+  plain::heldReasons().clear();
 }
 
 // Item 3: while a stand-in answers, the 30-minute re-check is never a person's message: the message after the
@@ -3284,13 +3467,16 @@ static void test_a_held_message_gets_a_line_at_most_every_ten_minutes() {
   TEST_ASSERT_EQUAL_STRING(neutral.c_str(), message(dev, "hi", "2002").line.c_str());   // the member first
   const plain::MessageGate notice = message(dev, "first");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)notice.verdict);
-  TEST_ASSERT_TRUE_MESSAGE(has(notice.line, "refuses requests from this key (HTTP 400)"), notice.line.c_str());   // R12
+  TEST_ASSERT_TRUE_MESSAGE(has(notice.line, "is refusing this access key") && !has(notice.line, "out of credit"),
+                           notice.line.c_str());   // R12: never "out of credit"
   const std::string shortLine = message(dev, "second").line;
-  TEST_ASSERT_TRUE_MESSAGE(has(shortLine, "Your message was not answered.") && has(shortLine, "minutes"), shortLine.c_str());
+  // R12 in the short answer too: never "out of credit".
+  TEST_ASSERT_TRUE_MESSAGE(has(shortLine, "is still refusing requests for this account") && !has(shortLine, "credit"),
+                           shortLine.c_str());
   TEST_ASSERT_EQUAL_STRING("", message(dev, "third").line.c_str());          // within ten minutes
   TEST_ASSERT_EQUAL_STRING("", message(dev, "again", "2002").line.c_str());
   dev.ms += plain::kShortEveryMs;
-  TEST_ASSERT_TRUE(has(message(dev, "fourth").line, "Your message was not answered."));
+  TEST_ASSERT_TRUE(has(message(dev, "fourth").line, "Not answered: "));
   TEST_ASSERT_EQUAL_STRING(neutral.c_str(), message(dev, "still?", "2002").line.c_str());
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
 }
@@ -3327,7 +3513,7 @@ static void test_the_owner_is_told_once_when_the_provider_answers_again() {
   TEST_ASSERT_TRUE(plain::backLines().take(p));
   TEST_ASSERT_EQUAL_STRING("anthropic", p.c_str());
   TEST_ASSERT_FALSE(plain::backLines().take(p));   // once
-  TEST_ASSERT_EQUAL_STRING("Anthropic is answering again. Replies are back on claude-haiku-5-5.",
+  TEST_ASSERT_EQUAL_STRING("Your AI service (Anthropic) is working again, so replies are back to normal.",
                            plain::backLine("anthropic", "claude-haiku-5-5").c_str());
   answerByHost(dev, {{"api.anthropic.com", sp::say("On the head.")}});
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Run, (int)message(dev, "next").verdict);
@@ -3364,11 +3550,17 @@ static void test_an_unexplained_refusal_asks_the_account_before_it_parks() {
   TEST_ASSERT_TRUE(nimbus::orch::providerPark().isParked("anthropic"));
   TEST_ASSERT_TRUE(plain::heldReasons().of("anthropic", 0).modelOnly);   // R6: the chat seam
   TEST_ASSERT_EQUAL_STRING("From the fall-back.", dev.out.text.c_str());
+  // The owner's copy pass (E2-COPYA): the refused model is said in the person's words, and that a backup answers.
   TEST_ASSERT_EQUAL_STRING(
-      "Anthropic refused the request (HTTP 400): This organization is on hold until its review closes; this answer "
-      "came from gpt-5.6-luna.",
-      dev.out.statusText.c_str());
-  TEST_ASSERT_TRUE(has(plain::parkedNotice("anthropic", "Anthropic", true), "refuses this model's requests"));
+      "The AI service (Anthropic) refused the AI model picked on this device, or this account. Pick another model on "
+      "the device's web page under Assistant > Models. If that doesn't help, check the account on their website. A "
+      "backup answers for now. The service said: \"This organization is on hold until its review closes.\" (ref "
+      "A09-400)",
+      dev.out.statusText.c_str());   // review C4: the model or the account; the second read's A: the service's words
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.out.statusStored, "review closes"), dev.out.statusStored.c_str());
+  TEST_ASSERT_TRUE(has(plain::parkedNotice("anthropic", "Anthropic", true),
+                       "The service said: \"This organization is on hold until its review closes.\""));
+  TEST_ASSERT_TRUE(has(plain::parkedNotice("anthropic", "Anthropic", true), "refused the AI model picked on this device"));
 
   // The account answers: the fault is the request's. Nothing parked, no switch, the bad-request line.
   for (const std::string& body : {unseen, std::string(kUsageLimit)}) {
@@ -3386,7 +3578,7 @@ static void test_an_unexplained_refusal_asks_the_account_before_it_parks() {
     TEST_ASSERT_FALSE(nimbus::orch::providerPark().isParked("anthropic"));
     TEST_ASSERT_EQUAL(0, (int)ok.out.switches);
     TEST_ASSERT_FALSE(ok.out.delivered);
-    TEST_ASSERT_TRUE_MESSAGE(has(ok.out.statusText, "No reply: Anthropic refused the request (HTTP 400): "),
+    TEST_ASSERT_TRUE_MESSAGE(has(ok.out.statusText, "Couldn't get an answer from the AI service (Anthropic). "),
                              ok.out.statusText.c_str());
     (void)ok.say("Again.");   // within ten minutes: no second check
     TEST_ASSERT_EQUAL(3, (int)ok.model.requests().size());
@@ -3457,7 +3649,7 @@ static void test_r3_a_members_refusal_leaves_the_owners_notice() {
   TEST_ASSERT_TRUE(owner.boot().ok());
   answerByHost(owner, {{"api.openai.com", sp::say("Fine.")}});
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::StandIn, (int)message(owner, "Hi?").verdict);
-  TEST_ASSERT_TRUE_MESSAGE(has(owner.out.statusText, "this answer came from gpt-5.6-luna."), owner.out.statusText.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(owner.out.statusText, "A backup answers for now."), owner.out.statusText.c_str());
   TEST_ASSERT_TRUE(plain::parkEntryOf("anthropic", owner.ms, e) && e.noticed);
 }
 
@@ -3503,7 +3695,9 @@ static void test_r6_a_refused_check_with_no_class_parks_the_chat_seam_only() {
   TEST_ASSERT_FALSE(chat.open);
   TEST_ASSERT_TRUE(vision.open);
   const std::string notice = plain::parkedNotice("anthropic", "Anthropic", true);
-  TEST_ASSERT_TRUE_MESSAGE(has(notice, "refuses this model's requests (HTTP 400): This organization is on hold."), notice.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(notice, "refused the AI model picked on this device, or this account") &&
+                               has(notice, "(ref A09-"),
+                           notice.c_str());
   TEST_ASSERT_FALSE(has(notice, "every request"));
 }
 
@@ -3595,14 +3789,16 @@ static void test_r11_a_members_switch_line_is_neutral() {
   TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", "2002").ok());
   answerByHost(dev, {{"api.anthropic.com", sp::httpError(400, kUsageLimit)}, {"api.openai.com", sp::say("Hi.")}});
   (void)dev.say("Hello.");
-  TEST_ASSERT_EQUAL_STRING("This answer came from gpt-5.6-luna.", dev.out.statusText.c_str());
+  // Review B: a member is shown no fail-over line at all (no model id); the stored row keeps the neutral words.
+  TEST_ASSERT_EQUAL_STRING("", dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING("This answer came from gpt-5.6-luna.", dev.out.statusStored.c_str());
 }
 
 // R12: a billing park at a status other than 402 that no reason was kept for (a restart) is not "out of credit".
 static void test_r12_a_park_with_no_reason_is_not_called_out_of_credit() {
   parkFor("anthropic", 400, 1000);
   const std::string notice = plain::parkedNotice("anthropic", "Anthropic", false);
-  TEST_ASSERT_TRUE_MESSAGE(has(notice, "Anthropic refuses requests from this key (HTTP 400)."), notice.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(notice, "is refusing this access key"), notice.c_str());
   TEST_ASSERT_FALSE(has(notice, "out of credit"));
   std::string why;
   TEST_ASSERT_TRUE(plain::headHeld("anthropic", std::string(), false, 1000, why));
@@ -3634,7 +3830,8 @@ static void test_no_switch_with_the_setting_off() {
   (void)dev.say("Hello?");
   for (const std::string& h : hostsAsked(dev)) TEST_ASSERT_EQUAL_STRING("api.anthropic.com", h.c_str());
   TEST_ASSERT_EQUAL(0, (int)dev.out.switches);
-  TEST_ASSERT_EQUAL_STRING("No reply: Anthropic had a server error (HTTP 500). Try again in a minute.", dev.out.statusText.c_str());
+  TEST_ASSERT_EQUAL_STRING("There's a problem at the AI service (Anthropic) right now. Try again in a minute. (ref A03-500)",
+                           dev.out.statusText.c_str());
 }
 
 // The ledger reads OpenAI, Mistral, Z.ai, a custom endpoint and the router (unlifted) with the cache
@@ -4562,7 +4759,7 @@ static void test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason() {
     while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
     std::fclose(fp);
   }
-  TEST_ASSERT_TRUE(has(src, "if (noTier()) return noTierResident(chatId, same, keep);"));
+  TEST_ASSERT_TRUE(has(src, "if (noTier()) return noTierResident(chatId, same, keep, owner, hisChat);"));
 }
 
 // E2-Z27 (board-10 step 4, FAULT sd stall): the board's whole sequence with a card that stalls. The card
@@ -4680,9 +4877,13 @@ static void test_z30_a_flagged_true_claim_goes_out_as_written() {
   TEST_ASSERT_TRUE(probes >= 1);
   // E2-Z36: the reply goes out whole and the line names what landed (the probe flagged it, so it is said).
   TEST_ASSERT_EQUAL_STRING_MESSAGE(
-      "1001|Saved it to notes/a.md.\n1001|Note: only this was changed, sent or started this turn: write_file: stored notes/a.md (1 B, sha8 0)\n",
+      ("1001|Saved it to notes/a.md.\n1001|" + plain::mayOverstateLine() + "\n").c_str(),
       all.c_str(), all.c_str());
   TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());
+  // The second read's C1: the stored row names what landed (the note's stored form, as before the pass).
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusStored, "Note: only this was changed, sent or started this turn: write_file"),
+                           dev.out.statusStored.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.out.statusStored, "Heads-up"), dev.out.statusStored.c_str());
 }
 static void test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth() {
   Device dev;
@@ -4695,7 +4896,7 @@ static void test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_ad
   std::string all;
   for (const std::string& p : dev.sent) all += p + "\n";
   TEST_ASSERT_TRUE_MESSAGE(has(all, "Noted: the party now starts at 5pm, and you need 12 chairs."), all.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(all, "Note: nothing was saved this turn."), all.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(all, plain::nothingSavedLine()), all.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(all, "Nothing new came through"), all.c_str());
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());
 }
@@ -4746,7 +4947,7 @@ static void test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed() {
     std::string all;
     for (const std::string& p : dev.sent) all += p + "\n";
     const std::string want = "1001|Saved your blood type and set the reminder for Friday 09:00.\n" +
-                             std::string(flag ? "1001|Note: only this was changed, sent or started this turn: note: set blood-type\n" : "");
+                             std::string(flag ? "1001|" + plain::mayOverstateLine() + "\n" : "");
     TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), all.c_str(), all.c_str());
   }
 }
@@ -4964,15 +5165,18 @@ std::string flaggedTurnWith(const char* tool, int n, const std::string& receipt)
 }
 // Item 2: past three landed effects the line says how many more; a receipt cut at its bound shows a cut mark.
 static void test_z43_2_the_line_counts_what_it_does_not_show_and_marks_a_cut() {
+  // The owner's copy pass (E2-COPYA): no tool name, receipt or count reaches the chat, however many landed.
   const std::string five = flaggedTurnWith("note", 5, "set");
-  TEST_ASSERT_TRUE_MESSAGE(has(five, "; and 2 more"), five.c_str());
+  const std::string fiveLine = five.substr(five.find('\n') + 1);   // the device's line, after the reply
+  TEST_ASSERT_TRUE_MESSAGE(has(fiveLine, plain::mayOverstateLine()) && !has(fiveLine, "note") && !has(fiveLine, "and 2 more"),
+                           five.c_str());
   const std::string longer = flaggedTurnWith("note", 1, "set " + std::string(120, 'x'));
-  TEST_ASSERT_TRUE_MESSAGE(has(longer, "xxx...") , longer.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(!has(longer, "xxx"), longer.c_str());
 }
 // Item 3: a send, an agent start or a device change is not called "saved".
 static void test_z43_3_a_send_is_not_called_saved() {
   const std::string sent = flaggedTurnWith("send", 1, "queued for chat 555");
-  TEST_ASSERT_TRUE_MESSAGE(has(sent, "send: queued for chat 555"), sent.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(sent, plain::mayOverstateLine()) && !has(sent, "queued for chat"), sent.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(sent, "saved"), sent.c_str());
 }
 
@@ -5004,7 +5208,7 @@ static void test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note()
     for (const std::string& p : dev.sent) all += p + "\n";
     const size_t limit = all.find(plain::texts::device_notes::kLimitStopped);
     TEST_ASSERT_TRUE_MESSAGE(limit != std::string::npos, all.c_str());
-    const size_t note = all.find("Note: nothing was saved this turn.");
+    const size_t note = all.find(plain::nothingSavedLine());
     TEST_ASSERT_EQUAL_MESSAGE(flag, note != std::string::npos, all.c_str());
     if (flag) {
       TEST_ASSERT_TRUE_MESSAGE(note > limit, all.c_str());
@@ -5035,6 +5239,7 @@ static void test_e2z52_number_unread_lines_only_while_the_card_answers_and_clear
   TEST_ASSERT_EQUAL_STRING(plain::kHeldNumberUnreadLine, dev.binding->elsewhereLine());
   dev.binding->numberUnread(false);   // the card stopped answering again
   TEST_ASSERT_EQUAL_STRING(plain::kHeldWaitingLine, dev.binding->elsewhereLine());
+  TEST_ASSERT_TRUE(dev.binding->elsewhereKind() == plain::OwnerLine::HeldWaiting);   // told apart by kind (E2-COPYA)
   dev.sent.clear();
   dev.model.push(sp::say("Kept."));
   TEST_ASSERT_TRUE(dev.say("one more").ok());
@@ -5078,11 +5283,13 @@ static void test_z51_a_joined_note_keeps_the_providers_reason_out_of_the_kept_li
   answerByHost(dev, {{"api.openai.com", sp::httpError(400, refusal)}, {"api.anthropic.com", sp::say("Noted: the party is at 5pm.")}});
   dev.card.appendsLeft = 0;   // the card refuses the turn: the storage line is due
   (void)dev.say("the party is at 5pm, keep that");
-  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusText, "not verified"), dev.out.statusText.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusText, "Note: nothing was saved this turn."), dev.out.statusText.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusText, plain::nothingSavedLine()), dev.out.statusText.c_str());
   const std::string kept = dev.out.statusStored.empty() ? dev.out.statusText : dev.out.statusStored;
+  // The second read's ruling A: the service's words never reach the kept line (the sent line may carry them).
   TEST_ASSERT_FALSE_MESSAGE(has(kept, "not verified"), kept.c_str());
+  // C1 of the second read: the truth note's stored form arrives (the base's "Note: ..." form, not the heads-up).
   TEST_ASSERT_TRUE_MESSAGE(has(kept, "Note: nothing was saved this turn."), kept.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(kept, "Heads-up"), kept.c_str());
 }
 
 // E2-Z51 (fix-verify claim 12): a turn that read a file and set a note, flagged: the line speaks only of what was
@@ -5105,9 +5312,8 @@ static void test_z51_the_line_stays_true_when_a_read_ran_too() {
   TEST_ASSERT_TRUE(dev.say("read notes/a.md, note it and remind me").ok());
   std::string all;
   for (const std::string& p : dev.sent) all += p + "\n";
-  TEST_ASSERT_TRUE_MESSAGE(has(all, "note: set k0"), all.c_str());
-  TEST_ASSERT_FALSE_MESSAGE(has(all, "was done"), all.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(all, "changed, sent or started"), all.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(all, plain::mayOverstateLine()), all.c_str());   // E2-COPYA: no tool name
+  TEST_ASSERT_FALSE_MESSAGE(has(all, "note: set k0"), all.c_str());
 }
 
 // The truth-line tests of lanes E2-Z30, E2-Z36, E2-Z43 and E2-Z51 (their own runner: main stays under the length gate).
@@ -5290,12 +5496,12 @@ static void test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_l
   dev.model.push(sp::say("Got it: ASPEN-75."));
   TEST_ASSERT_TRUE(dev.say("the held code is ASPEN-75").ok());
   TEST_ASSERT_TRUE(dev.binding->engine()->heldItems() > 0);
-  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::texts::device_notes::kStorageLine));
+  // The owner's copy pass (E2-COPYA): the held step stores the items, so the person is told nothing now.
+  TEST_ASSERT_EQUAL(0, sentWith(dev.sent, plain::texts::device_notes::kStorageLostLine));
+  TEST_ASSERT_EQUAL(1, (int)dev.sent.size());   // the reply alone
   // E2-Z63 closing round, 2: the note the model read in that turn's request says the same, never a restart.
   TEST_ASSERT_TRUE(has(dev.model.last().body, "it is kept in memory until stored"));
   TEST_ASSERT_FALSE(has(dev.model.last().body, "until the device restarts"));
-  TEST_ASSERT_FALSE_MESSAGE(has(plain::texts::device_notes::kStorageLine, "until the device restarts"),
-                            "the line says the items go at a restart, and the held step stores them");
   dev.card.appendsLeft = -1;   // storage takes them again: the held step (the device's poll task every 5 s)
   TEST_ASSERT_TRUE(dev.binding->engine()->flushHeld().ok());
   TEST_ASSERT_EQUAL_UINT32(0, dev.binding->engine()->heldItems());
@@ -5318,8 +5524,7 @@ static void test_e2z63_r2_items_given_up_get_their_own_true_line() {
   TEST_ASSERT_TRUE(dev.say("the code is ALDER-99").ok());
   const uint32_t lost = dev.binding->engine()->heldItems();
   (void)lost;
-  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::texts::device_notes::kStorageLostLine));
-  TEST_ASSERT_EQUAL(0, sentWith(dev.sent, plain::texts::device_notes::kStorageLine));
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, plain::storageLostLine()));
   // Closing round, 1 (PC-0568): the stored transcript after the give-up carries the note that the part was not stored
   // (here the shown note's own store gave A up, so the "was not stored" note is owed after it); a reload reads it.
   dev.card.refuseWith.clear();
@@ -5421,6 +5626,12 @@ static void test_e2z72_the_files_search_and_the_import_tick_between_reads() {
                            "the import ticks after each page, the lock released first");
 }
 
+// The second read's B8 and C7 in one run (main stays within the length gate).
+static void test_second_read_b8_and_c7() {
+  test_second_read_b8_every_place_says_the_one_cause();
+  test_second_read_c7_the_note_ends_stopped_or_done();
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
@@ -5503,6 +5714,7 @@ int main(int, char**) {
   RUN_TEST(test_a_held_message_gets_a_line_at_most_every_ten_minutes);
   RUN_TEST(test_the_owner_is_told_once_when_the_provider_answers_again);
   RUN_TEST(test_an_unexplained_refusal_asks_the_account_before_it_parks);
+  RUN_TEST(test_second_read_b8_and_c7);
   RUN_TEST(test_r1_a_text_billing_refusal_parks_without_a_check_at_429_or_inside_the_window);
   RUN_TEST(test_r2_a_stand_in_that_does_not_know_its_model_marks_its_own);
   RUN_TEST(test_r3_a_members_refusal_leaves_the_owners_notice);

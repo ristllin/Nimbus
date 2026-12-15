@@ -7,7 +7,7 @@ parse calls 0
 parse meta 0
 parse usage prompt=0 completion=0 cacheRead=0 cacheWrite=0 cacheWrite1h=0 responses=0 maxRequestIn=0 served=""
 exchange err=other http=400 requests=1 retries=0 climbs=0 cutRetried=0 failOver=0 parkHost=0 maxTokens=2192 requestBytes=875 ms=0 waitedMs=0 statusLine=5
-exchange line "mistral-large-4-0 is not available on Mistral."
+exchange line "Couldn't answer: the AI model picked on this device is no longer offered by the AI service (Mistral). Pick another on the device's web page under Assistant > Models. (ref A10)"
 exchange line stored "mistral-large-4-0 is not available on Mistral."
 exchange request 0 875 B fnv64=86d23090b910263c
 exchange step stop other

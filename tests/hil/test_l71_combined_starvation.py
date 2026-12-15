@@ -78,6 +78,8 @@ SHORT_REPLY = "I'm short of memory right now. Please try again in a minute."
 ADMIT_REPLY = (
     "One moment, I'm finishing some background work and low on working memory. Please resend in a few seconds."
 )
+# Engine 2's admission line (src/agent/orchestrator_plain.cpp kLowMemoryLine, the owner's copy pass of 15 Dec 2026).
+E2_ADMIT_REPLY = "The device is busy finishing something else. Send your message again in a few seconds."
 PROMPT = "CALL the device.log tool with scan_kb 64 and lines 60 now, then tell me what the oldest lines say."
 BALLAST_RE = re.compile(r"FAULT sram_ballast=(\d+) held=(\d+) intFree=(\d+) intLargest=(\d+)")
 OVERALL_RE = re.compile(
@@ -105,7 +107,7 @@ def classify_end(reply: str) -> str:
     text = (reply or "").strip()
     if not text or any(mark in text for mark in NOT_A_REPLY):
         return "bad"
-    if text == SHORT_REPLY or text == ADMIT_REPLY:
+    if text in (SHORT_REPLY, ADMIT_REPLY, E2_ADMIT_REPLY):
         return "refused"
     if text.startswith(MEMORY_ENDINGS):
         return "memory"
@@ -343,12 +345,13 @@ E2_ANY_END_RE = f"{E2_TURN_END_RE}|{E2_WEB_REPLY_RE}"
 
 
 def _e2_no_memory() -> str:
-    """Engine 2's own memory ending (plain/texts.h kNoMemory), as the image carries it."""
+    """Engine 2's own memory ending as the person reads it (plain/deliver.h noMemoryLine, one literal; the stored
+    row keeps texts.h kNoMemory)."""
     import pathlib
 
-    h = pathlib.Path(__file__).resolve().parents[2] / "lib/harness/include/nimbus/harness/plain/texts.h"
-    m = re.search(r'kNoMemory\[\] = "([^"]*)"', h.read_text(encoding="utf-8"))
-    assert m, "kNoMemory is not in plain/texts.h"
+    h = pathlib.Path(__file__).resolve().parents[2] / "lib/harness/include/nimbus/harness/plain/deliver.h"
+    m = re.search(r'noMemoryLine\(\) \{\s*return "([^"]*)";\s*\}', h.read_text(encoding="utf-8"))
+    assert m, "noMemoryLine is not one literal in plain/deliver.h"
     return m.group(1)
 
 
@@ -389,7 +392,7 @@ def e2_check_squeezed(end, reply: str, head_model: str, no_memory: str) -> str:
     assert end is not None, "no turn end on the console for a squeezed run"
     if end["cause"] == "admission":
         assert end["free"] < end["floor"] or end["largest"] < end["largestFloor"], f"refused above both floors: {end!r}"
-        assert end["reply"] == ADMIT_REPLY, f"refused at admission with another line: {end['reply'][:160]!r}"
+        assert end["reply"] == E2_ADMIT_REPLY, f"refused at admission with another line: {end['reply'][:160]!r}"
         return "admission"
     if end["cause"] == "memory":
         assert reply == no_memory, f"ended for memory with another line: {reply[:160]!r}"

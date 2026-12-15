@@ -11,7 +11,7 @@
 #include <new>
 
 #include "nimbus/harness/plain/deliver.h"
-#include "nimbus/harness/plain/texts.h"   // kNothingSaved (E2-Z30)
+#include "nimbus/harness/plain/texts.h"   // kHeadsUp, kNothingSaved (E2-Z30)
 #include "nimbus/harness/plain/exchange.h"   // providerSlugOf: the head's host as the tables name it
 #include "nimbus/orch/effect_ring.h"
 #include "nimbus/orch/tool_groups.h"         // kMoreTool
@@ -383,14 +383,18 @@ class Binding {
     if (out && !line.empty()) {
       out->status = flagged ? StatusLine::NothingSaved : StatusLine::FailedWrite;
       out->statusText = line;
+      if (flagged) out->statusStored = savedLineStored();   // E2-COPYA: the stored form names what landed
     }
     if (o.shadowDue) queueShadow(o, reply);
   }
 
-  // E2-Z36, E2-Z43: "Note: nothing was saved this turn." or "Note: only this was done this turn: <tool>: <receipt>;
-  // ... and N more" (each receipt cut at kLandedBytes with a cut mark).
+  // The person's line (E2-COPYA): "Heads-up: nothing was saved, though the reply above says so. Ask again." or, with an
+  // effect that did land, "Heads-up: the reply above may say more than was done. Ask "what changed?" to check.".
+  std::string savedLine() const { return landed_.empty() ? nothingSavedLine() : mayOverstateLine(); }
+  // E2-Z36, E2-Z43: the stored form, as before the owner's copy pass: "Note: nothing was saved this turn." or "Note:
+  // only this was done this turn: <tool>: <receipt>; ... and N more" (each receipt cut at kLandedBytes).
   static constexpr size_t kLandedShown = 3, kLandedBytes = 80;
-  std::string savedLine() const {
+  std::string savedLineStored() const {
     namespace dn = texts::device_notes;
     std::string what;
     for (size_t i = 0; i < landed_.size() && i < kLandedShown; ++i) {

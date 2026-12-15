@@ -9,8 +9,10 @@
 #include <string>
 #include <utility>
 
+#include "nimbus/harness/log.h"   // hlog: a refusal's own words go to the log (E2-COPYA)
 #include "nimbus/harness/output_caps.h"
 #include "nimbus/harness/platform.h"
+#include "nimbus/harness/plain/deliver.h"   // person_words: the person's lines (E2-COPYA)
 #include "nimbus/harness/plain/route.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/providers.h"   // kRoutedDeadlineHeader, kRoutedDeadlineSlackMs
@@ -108,6 +110,7 @@ Verdict classify(int status, const std::string& body, bool routed, const std::st
   return v;
 }
 
+// The provider in the stored line, as before the owner's copy pass (the person reads servicePhraseOf).
 const char* providerName(const std::string& slug) {
   namespace n = texts::device_notes;
   if (slug == "anthropic") return n::kAnthropic;
@@ -513,6 +516,32 @@ class Exchange {
     return true;
   }
 
+  // The owner's copy pass (E2-COPYA): the model picked is not one the service lets this account use; moving to the
+  // service's current default by itself is deferred.
+  void unusableModelLine() {
+    hlog::logf("plain: %s does not know the model %s", capHost_.c_str(), model_.c_str());
+    out_.errorLineStored = model_ + texts::stubs::kNotAvailableOn + providerName(capHost_) + ".";
+    out_.errorLine = person_lines::modelGone(servicePhraseOf(capHost_));
+  }
+
+  // The person's line and the stored line (the owner's copy pass, E2-COPYA): the provider's own words go to the log
+  // and, where the device does not know the cause, after the person's line as the service's; never to the stored
+  // line (E2-FIX11: text from an outside server is not kept where a model reads it).
+  void lines(ExchangeErr err) {
+    if (!out_.reason.empty()) hlog::logf("plain: %s refused (HTTP %d): %s", slug_.c_str(), httpStatus_, out_.reason.c_str());
+    out_.errorLine = exchangeLine(err, slug_, httpStatus_, refusalWords(err), out_.reason);
+    out_.errorLineStored = exchangeLineStored(err, slug_, httpStatus_);
+    if (out_.modelUnusable) unusableModelLine();   // lane E2-R4b: the provider does not know the model (PC-0259)
+  }
+  // The one cause decision (orch::refusalWordsFor): a routed park by the router's typed reason, a billing class by
+  // HTTP 402 alone; the router's clamp (insufficient_credits_for_call, RetryCapped) by its action.
+  orch::RefusalWords refusalWords(ExchangeErr err) const {
+    if (err == ExchangeErr::RateLimited && verdict_.action == orch::RouterAction::RetryCapped)
+      return orch::RefusalWords::RouterClamp;
+    if (err != ExchangeErr::KeyRefused) return orch::RefusalWords::Key;
+    return refusalWordsOf(routed_ ? std::string("cumulo") : slug_, billing_, false, httpStatus_, parkBody_);
+  }
+
   Status finish() {
     ExchangeErr err = verdict_.err;
     if (err != ExchangeErr::None && haveCut_) {   // the cut answer in hand is delivered
@@ -533,10 +562,7 @@ class Exchange {
                   : err == ExchangeErr::Blocked ? StatusLine::ModerationBlock
                                                 : StatusLine::ProviderError;
     out_.reason = err == ExchangeErr::Other || (err == ExchangeErr::KeyRefused && billing_) ? refusedReason_ : std::string();
-    out_.errorLine = exchangeLine(err, slug_, httpStatus_, out_.reason);
-    out_.errorLineStored = exchangeLine(err, slug_, httpStatus_);   // what may be kept: no provider words (F4)
-    if (out_.modelUnusable)   // lane E2-R4b: the provider does not know the model, said as that (PC-0259)
-      out_.errorLine = out_.errorLineStored = model_ + texts::stubs::kNotAvailableOn + providerName(capHost_) + ".";
+    lines(err);
     if (err == ExchangeErr::Other) out_.providerBody = refusedBody_;
     if (out_.parkHost) out_.parkBody = parkBody_;
     out_.billing = out_.parkHost && billing_;
@@ -753,10 +779,10 @@ std::string refusedLine(const std::string& who, const std::string& code, const s
 }
 }  // namespace
 
-// The owner's line for a failed exchange (texts.h device_notes): what happened, then the
-// one next step. `reason` (refusalReason of the provider's body; Other only) rides after the
-// status, for the person alone: every kept copy is errorLineStored, the line without it (F4).
-std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatus, const std::string& reason) {
+// The stored line for a failed exchange (texts.h device_notes, as before the owner's copy pass): what happened, then
+// the one next step, and the provider's own reason (refusalReason, one safe line) where it has one (ruling B of the
+// copy pass's review: the model can still say what the provider answered).
+std::string exchangeLineStored(ExchangeErr err, const std::string& slug, int httpStatus, const std::string& reason) {
   namespace n = texts::device_notes;
   const std::string who = std::string(n::kNoReply) + providerName(slug);
   const std::string code = httpStatus > 0 ? n::kHttp + std::to_string(httpStatus) + ")" : "";
@@ -778,7 +804,7 @@ std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatu
   return refusedLine(who, code, reason);
 }
 
-std::string failoverLine(const std::string& fromSlug, ExchangeErr err, int httpStatus, const std::string& reason,
+std::string failoverLineStored(const std::string& fromSlug, ExchangeErr err, int httpStatus, const std::string& reason,
                          const std::string& toModel) {
   namespace n = texts::device_notes;
   const std::string code = httpStatus > 0 ? n::kHttp + std::to_string(httpStatus) + ")" : "";
@@ -799,6 +825,34 @@ std::string failoverLine(const std::string& fromSlug, ExchangeErr err, int httpS
     s += n::kReasonSep + r;
   }
   return s + texts::stubs::kAnswerFrom + toModel + ".";
+}
+
+// The person's line for a failed exchange (plain/deliver.h person_lines; the owner's copy pass, E2-COPYA): what
+// happened, the one next step, the support reference. Never stored: the stored line is exchangeLineStored.
+std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatus, orch::RefusalWords words,
+                         const std::string& said) {
+  namespace l = person_lines;
+  const std::string who = servicePhraseOf(slug);
+  switch (err) {
+    case ExchangeErr::None: return "";
+    case ExchangeErr::Transport: return l::unreachable(who);
+    case ExchangeErr::Timeout: return l::timedOut(who);   // ruling 132 item 1
+    case ExchangeErr::Server: return l::serverError(who, httpStatus);
+    case ExchangeErr::RateLimited:
+      return words == orch::RefusalWords::RouterClamp ? l::refused(who, words, httpStatus) : l::busy(who, httpStatus);
+    case ExchangeErr::ContextRefused: return l::tooLarge();
+    case ExchangeErr::KeyRefused: return l::refused(who, words, httpStatus, said);
+    case ExchangeErr::Cut: return l::cut();
+    case ExchangeErr::Malformed: return l::unreadable();
+    case ExchangeErr::Blocked: return l::blocked();
+    case ExchangeErr::Other: break;
+  }
+  return l::other(who, httpStatus, said);
+}
+
+std::string failoverLine(const std::string& fromSlug, int httpStatus, orch::RefusalWords words,
+                         const std::string& said) {
+  return person_lines::standIn(servicePhraseOf(fromSlug), words, httpStatus, said);
 }
 
 bool switchesHost(ExchangeErr err, int httpStatus, const std::string& body) {

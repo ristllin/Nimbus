@@ -224,10 +224,11 @@ static void test_fallback_names_the_head_and_the_provider_that_answers() {
   const DegradedSet s = computeDegraded(f);
   const DegradedCondition* c = find(s, DegradedId::HeadFallback);
   TEST_ASSERT_NOT_NULL(c);
-  TEST_ASSERT_EQUAL_STRING("Anthropic down, Mistral answers", c->line.c_str());
-  TEST_ASSERT_TRUE(contains(c->why, "Anthropic"));
-  TEST_ASSERT_TRUE(contains(c->why, "Mistral"));
-  TEST_ASSERT_TRUE(contains(c->why, "2nd choice"));
+  // The owner's copy pass (E2-COPYA): the strip says a backup answers; the card names both in a person's words.
+  TEST_ASSERT_EQUAL_STRING("Using backup AI", c->line.c_str());
+  TEST_ASSERT_EQUAL_STRING("Your usual AI service (Anthropic) isn't answering, so a backup (Mistral) is answering for "
+                           "now. Nothing for you to do; it switches back to Anthropic by itself.",
+                           c->why.c_str());
 }
 
 static void test_fallback_to_a_third_choice_names_every_provider_it_went_past() {
@@ -239,9 +240,9 @@ static void test_fallback_to_a_third_choice_names_every_provider_it_went_past() 
   DegradedCondition cVal;
   const DegradedCondition* c = pick(f, DegradedId::HeadFallback, cVal) ? &cVal : nullptr;
   TEST_ASSERT_NOT_NULL(c);
-  TEST_ASSERT_EQUAL_STRING("Anthropic, OpenAI down, Z.ai answers", c->line.c_str());
-  TEST_ASSERT_TRUE(contains(c->why, "3rd choice"));
-  TEST_ASSERT_TRUE(contains(c->why, "OpenAI"));
+  TEST_ASSERT_EQUAL_STRING("Using backup AI", c->line.c_str());
+  TEST_ASSERT_TRUE(contains(c->why, "Your usual AI service (Anthropic)"));
+  TEST_ASSERT_TRUE(contains(c->why, "a backup (Z.ai)"));
 }
 
 static void test_a_long_pair_of_names_falls_back_to_the_head_and_the_answer() {
@@ -254,9 +255,8 @@ static void test_a_long_pair_of_names_falls_back_to_the_head_and_the_answer() {
   const DegradedCondition* c = pick(f, DegradedId::HeadFallback, cVal) ? &cVal : nullptr;
   TEST_ASSERT_NOT_NULL(c);
   TEST_ASSERT_TRUE(c->line.size() <= kDegradedLineMax);
-  TEST_ASSERT_TRUE(contains(c->line, "Cumulo Nimbus"));
-  TEST_ASSERT_TRUE(contains(c->line, "Anthropic"));
-  TEST_ASSERT_TRUE(contains(c->why, "Mistral"));   // the one the line had no room for
+  TEST_ASSERT_TRUE(contains(c->why, "Cumulo Nimbus"));
+  TEST_ASSERT_TRUE(contains(c->why, "Anthropic"));
 }
 
 // The class: the line is <= kDegradedLineMax for EVERY provider the device can have as its
@@ -285,8 +285,7 @@ static void test_the_fallback_line_fits_for_every_pair_of_providers() {
           const std::string at = head + " -> " + served + " (" + path + ")";
           TEST_ASSERT_TRUE_MESSAGE(pick(f, DegradedId::HeadFallback, c), at.c_str());
           TEST_ASSERT_TRUE_MESSAGE(c.line.size() <= kDegradedLineMax, (c.line + " / " + at).c_str());
-          TEST_ASSERT_TRUE_MESSAGE(contains(c.line, " down, "), c.line.c_str());
-          TEST_ASSERT_TRUE_MESSAGE(contains(c.line, " answers"), c.line.c_str());
+          TEST_ASSERT_EQUAL_STRING_MESSAGE("Using backup AI", c.line.c_str(), at.c_str());
           TEST_ASSERT_TRUE_MESSAGE(printableAscii(c.line), c.line.c_str());
           // The reason always has the full names, whatever the line had to drop.
           TEST_ASSERT_TRUE_MESSAGE(contains(c.why, degradedProviderLabel(head).c_str()), c.why.c_str());
@@ -311,9 +310,9 @@ static void test_the_two_longest_names_still_say_who_is_down_and_who_answers() {
     DegradedCondition c;
     TEST_ASSERT_TRUE(pick(f, DegradedId::HeadFallback, c));
     TEST_ASSERT_TRUE_MESSAGE(c.line.size() <= kDegradedLineMax, c.line.c_str());
-    // Still names both ends (a shortened name is the owner's own word for it).
-    TEST_ASSERT_TRUE_MESSAGE(contains(c.line, swap ? "Cumulo" : "Custom"), c.line.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(contains(c.line, swap ? "Custom" : "Cumulo"), c.line.c_str());
+    // The card names both ends by their full names.
+    TEST_ASSERT_TRUE_MESSAGE(contains(c.why, swap ? "Cumulo Nimbus" : "Custom endpoint"), c.why.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(contains(c.why, swap ? "Custom endpoint" : "Cumulo Nimbus"), c.why.c_str());
   }
 }
 
@@ -365,12 +364,12 @@ static void test_the_fallback_stays_while_the_head_is_held_off() {
   f.fallback = t.fact(1000 + 24u * 3600u * 1000u);
   f.fallback.headClosed = true;
   f.fallback.headWhy = "is out of credit";
-  f.fallback.headFix = "Add credit with the provider";
+  f.fallback.headFix = "Add credit on their website";
   DegradedCondition cVal;
   const DegradedCondition* c = pick(f, DegradedId::HeadFallback, cVal) ? &cVal : nullptr;
   TEST_ASSERT_NOT_NULL(c);
   TEST_ASSERT_TRUE(contains(c->why, "is out of credit"));
-  TEST_ASSERT_TRUE(contains(c->why, "Add credit with the provider"));
+  TEST_ASSERT_TRUE(contains(c->why, "Add credit on their website"));
 }
 
 // ---- 2. a parked or out-of-credit provider ----------------------------------------------
@@ -397,14 +396,22 @@ static std::string parkLine(const ParkedFact& p) {
 }
 
 static void test_out_of_credit_and_a_refused_key_read_differently() {
-  TEST_ASSERT_EQUAL_STRING("OpenAI is out of credit", parkLine(parked("openai", ParkKind::Billing, 429)).c_str());
+  // Review A: "out of credit" only where the account is known empty (HTTP 402); another billing class is neutral.
+  TEST_ASSERT_EQUAL_STRING("OpenAI is out of credit", parkLine(parked("openai", ParkKind::Billing, 402)).c_str());
+  TEST_ASSERT_EQUAL_STRING("OpenAI refuses the account", parkLine(parked("openai", ParkKind::Billing, 429)).c_str());
+  TEST_ASSERT_EQUAL_STRING("OpenAI refuses the account", parkLine(parked("openai", ParkKind::Billing, 400)).c_str());
   TEST_ASSERT_EQUAL_STRING("Mistral key refused", parkLine(parked("mistral", ParkKind::Auth, 401)).c_str());
 }
 
 static void test_a_403_on_some_seams_is_not_a_refused_key() {
   ParkedFact p = parked("openai", ParkKind::Auth, 403);
   p.seamMask = 1u << (int)PaidSeam::Vision;
-  TEST_ASSERT_EQUAL_STRING("OpenAI refuses some requests", parkLine(p).c_str());
+  // E2-COPYA, the second read B6: a 403 with no cause is a key or a model (the model-only mark does not outlive a
+  // restart), the words the chat says for it too.
+  TEST_ASSERT_EQUAL_STRING("OpenAI refuses a key or model", parkLine(p).c_str());
+  const ParkReason r = degradedParkReason(p);
+  TEST_ASSERT_EQUAL_STRING("is refusing this access key or the AI model picked for it", r.phrase.c_str());
+  TEST_ASSERT_EQUAL_STRING("Check both on the device's web page under Assistant > Models", r.fix.c_str());
 }
 
 static void test_a_pause_by_the_owner_or_a_provider_limit_shows() {
@@ -430,8 +437,12 @@ static void test_a_record_that_holds_nothing_shows_nothing() {
 static void test_a_router_park_uses_what_the_router_said() {
   TEST_ASSERT_EQUAL_STRING("Cumulo Nimbus needs a plan",
                            parkLine(parked("cumulo", ParkKind::Billing, 402, 0, ParkCause::NeedsPlan)).c_str());
-  TEST_ASSERT_EQUAL_STRING("Cumulo Nimbus account suspended",
-                           parkLine(parked("cumulo", ParkKind::Billing, 402, 0, ParkCause::Suspended)).c_str());
+  // The second read B1: the router's real shape for a hold is an auth park at 403 with its cause: the cause first.
+  TEST_ASSERT_EQUAL_STRING("Cumulo Nimbus account on hold",
+                           parkLine(parked("cumulo", ParkKind::Auth, 403, 0, ParkCause::Suspended)).c_str());
+  const ParkReason hold = degradedParkReason(parked("cumulo", ParkKind::Auth, 403, 0, ParkCause::Suspended));
+  TEST_ASSERT_EQUAL_STRING("says this account is on hold", hold.phrase.c_str());
+  TEST_ASSERT_EQUAL_STRING("Contact Cumulo support through the Cumulo website", hold.fix.c_str());
   TEST_ASSERT_EQUAL_STRING("Cumulo Nimbus budget used up",
                            parkLine(parked("cumulo", ParkKind::Billing, 402, 0, ParkCause::KeyBudget)).c_str());
 }
@@ -445,7 +456,8 @@ static void test_several_parked_providers_are_one_line_that_names_them() {
   TEST_ASSERT_EQUAL_size_t(1, s.size());
   TEST_ASSERT_EQUAL_STRING("OpenAI, Mistral unavailable", s[0].line.c_str());
   TEST_ASSERT_TRUE(contains(s[0].why, "OpenAI"));
-  TEST_ASSERT_TRUE(contains(s[0].why, "out of credit"));
+  TEST_ASSERT_TRUE(contains(s[0].why, "usually for its credit or a limit set on it"));   // a 429: not "out of credit"
+  TEST_ASSERT_FALSE(contains(s[0].why, "out of credit"));
   TEST_ASSERT_TRUE(contains(s[0].why, "Mistral"));
   TEST_ASSERT_TRUE(contains(s[0].why, "refused"));
   f.parks.push_back(parked("anthropic", ParkKind::Billing, 400));
@@ -462,16 +474,18 @@ static void test_a_parked_provider_the_fallback_already_names_is_one_line_not_tw
   TEST_ASSERT_TRUE(has(s, DegradedId::HeadFallback));
   TEST_ASSERT_FALSE_MESSAGE(has(s, DegradedId::ProviderParked), "the head's park is the fallback line's cause");
   // A different parked provider still shows.
-  f.parks.push_back(parked("openai", ParkKind::Billing, 429));
+  f.parks.push_back(parked("openai", ParkKind::Billing, 402));
   const DegradedSet s2 = computeDegraded(f);
   TEST_ASSERT_TRUE(has(s2, DegradedId::ProviderParked));
   TEST_ASSERT_EQUAL_STRING("OpenAI is out of credit", find(s2, DegradedId::ProviderParked)->line.c_str());
 }
 
 static void test_the_park_reason_carries_the_one_next_step() {
-  const ParkReason credit = degradedParkReason(parked("openai", ParkKind::Billing, 429));
+  const ParkReason credit = degradedParkReason(parked("openai", ParkKind::Billing, 402));
   TEST_ASSERT_EQUAL_STRING("is out of credit", credit.phrase.c_str());
-  TEST_ASSERT_EQUAL_STRING("Add credit with the provider", credit.fix.c_str());
+  TEST_ASSERT_EQUAL_STRING("Add credit on their website", credit.fix.c_str());
+  const ParkReason limit = degradedParkReason(parked("openai", ParkKind::Billing, 429));   // review A: neutral
+  TEST_ASSERT_EQUAL_STRING("Check the account on their website", limit.fix.c_str());
   const ParkReason key = degradedParkReason(parked("openai", ParkKind::Auth, 401));
   TEST_ASSERT_EQUAL_STRING("Update the key under Assistant > Models", key.fix.c_str());
   const ParkReason none = degradedParkReason(parked("openai", ParkKind::None));
@@ -526,9 +540,9 @@ static std::string memoryLine(bool parkedNow, int pending) {
 }
 
 static void test_memory_says_keyword_only_queued_or_both() {
-  TEST_ASSERT_EQUAL_STRING("Memory is keyword-only", memoryLine(true, 0).c_str());
-  TEST_ASSERT_EQUAL_STRING("Memory saves are queued", memoryLine(false, 3).c_str());
-  TEST_ASSERT_EQUAL_STRING("Memory is keyword-only, saves queued", memoryLine(true, 3).c_str());
+  TEST_ASSERT_EQUAL_STRING("Memory recall limited", memoryLine(true, 0).c_str());
+  TEST_ASSERT_EQUAL_STRING("New memories waiting to save", memoryLine(false, 3).c_str());
+  TEST_ASSERT_EQUAL_STRING("Memory recall limited", memoryLine(true, 3).c_str());
   TEST_ASSERT_EQUAL_STRING("<none>", memoryLine(false, 0).c_str());
 }
 
@@ -549,7 +563,8 @@ static std::string memoryWhy(EmbedFail kind, const char* detail = "", int pendin
 static void test_the_memory_reason_follows_the_real_cause() {
   // The review's case: the model returns 1024-wide vectors, memory is set to 768.
   const std::string width = memoryWhy(EmbedFail::WidthMismatch, "1024/768");
-  TEST_ASSERT_TRUE_MESSAGE(contains(width, "1024") && contains(width, "768"), width.c_str());
+  // The owner's copy pass (E2-COPYA): the raw cause stays in the log.
+  TEST_ASSERT_TRUE_MESSAGE(!contains(width, "1024") && !contains(width, "768"), width.c_str());
   TEST_ASSERT_TRUE_MESSAGE(contains(width, "Dimensions"), width.c_str());
   TEST_ASSERT_TRUE_MESSAGE(contains(width, "Memory > Embedding model"), width.c_str());
   TEST_ASSERT_FALSE_MESSAGE(contains(width, "credit"), width.c_str());
@@ -584,7 +599,7 @@ static void test_the_memory_reason_follows_the_real_cause() {
 
   // A queue count is still said, with whatever the cause is.
   const std::string queued = memoryWhy(EmbedFail::WidthMismatch, "1024/768", 3);
-  TEST_ASSERT_TRUE_MESSAGE(contains(queued, "3 new memories wait"), queued.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(contains(queued, "3 new memories are kept and saved"), queued.c_str());
 }
 
 // The class: every EmbedFail has a reason that is non-empty, ASCII, a sentence, and sends the
@@ -597,8 +612,8 @@ static void test_every_embed_cause_has_its_own_honest_reason() {
       const std::string at = "EmbedFail " + std::to_string(i) + ": " + w;
       TEST_ASSERT_TRUE_MESSAGE(w.size() > 40, at.c_str());
       TEST_ASSERT_TRUE_MESSAGE(printableAscii(w), at.c_str());
-      TEST_ASSERT_TRUE_MESSAGE(w.back() == '.', at.c_str());
-      TEST_ASSERT_TRUE_MESSAGE(contains(w, "Nothing is lost"), at.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(contains(w, ". (ref A15)") && w.back() == ')', at.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(contains(w, "kept and saved once this works again") == (pending > 0), at.c_str());
       // Every named cause has its own row: only "cause not known" falls to the generic step.
       TEST_ASSERT_TRUE_MESSAGE(contains(w, "Check the embedding model under Memory") == (k == EmbedFail::None), at.c_str());
       const bool creditCause = k == EmbedFail::OutOfCredit || k == EmbedFail::CallTooLarge || k == EmbedFail::AccountHeld;
@@ -655,7 +670,7 @@ static void test_telegram_is_silent_only_when_it_is_set_up_and_the_loop_stopped_
   t.idleMs = kTgIdleMs - 1;
   TEST_ASSERT_EQUAL_STRING("<none>", tgLine(t).c_str());
   t.idleMs = kTgIdleMs + 1;
-  TEST_ASSERT_EQUAL_STRING("Telegram is not responding", tgLine(t).c_str());
+  TEST_ASSERT_EQUAL_STRING("Telegram messages delayed", tgLine(t).c_str());
 }
 
 static void test_a_long_turn_on_the_poll_task_gets_the_longer_allowance() {
@@ -665,24 +680,24 @@ static void test_a_long_turn_on_the_poll_task_gets_the_longer_allowance() {
   t.idleMs = 25u * 60u * 1000u;
   TEST_ASSERT_EQUAL_STRING("<none>", tgLine(t).c_str());
   t.idleMs = kTgIdleBusyMs + 1;
-  TEST_ASSERT_EQUAL_STRING("Telegram is not responding", tgLine(t).c_str());
+  TEST_ASSERT_EQUAL_STRING("Telegram messages delayed", tgLine(t).c_str());
 }
 
 static void test_a_rejected_token_a_dead_task_and_repeated_failures_each_say_so() {
   TelegramFact t;
   t.configured = true;
   t.authRejected = true;
-  TEST_ASSERT_EQUAL_STRING("Telegram rejects the bot token", tgLine(t).c_str());
+  TEST_ASSERT_EQUAL_STRING("Telegram connection code refused", tgLine(t).c_str());
   TelegramFact dead;
   dead.configured = true;
   dead.taskAlive = false;
-  TEST_ASSERT_EQUAL_STRING("Telegram has stopped", tgLine(dead).c_str());
+  TEST_ASSERT_EQUAL_STRING("Telegram stopped", tgLine(dead).c_str());
   TelegramFact fails;
   fails.configured = true;
   fails.fails = kTgFailsUnreachable - 1;
   TEST_ASSERT_EQUAL_STRING("<none>", tgLine(fails).c_str());
   fails.fails = kTgFailsUnreachable;
-  TEST_ASSERT_EQUAL_STRING("Telegram is unreachable", tgLine(fails).c_str());
+  TEST_ASSERT_EQUAL_STRING("Can't reach Telegram", tgLine(fails).c_str());
 }
 
 static void test_telegram_stays_quiet_about_a_network_that_is_down() {
@@ -705,7 +720,7 @@ static void test_an_unsynced_clock_shows_after_the_boot_grace_only() {
   DegradedCondition cVal;
   const DegradedCondition* c = pick(f, DegradedId::ClockUnsynced, cVal) ? &cVal : nullptr;
   TEST_ASSERT_NOT_NULL(c);
-  TEST_ASSERT_EQUAL_STRING("Clock not synced", c->line.c_str());
+  TEST_ASSERT_EQUAL_STRING("Time not set yet", c->line.c_str());
   f.clockSynced = true;
   TEST_ASSERT_FALSE(has(computeDegraded(f), DegradedId::ClockUnsynced));
 }
@@ -724,7 +739,7 @@ static void test_the_clock_reason_tells_a_missing_network_from_a_silent_time_ser
   const std::string offline = offV.why;
   TEST_ASSERT_TRUE(online != offline);
   TEST_ASSERT_TRUE(contains(offline, "Wi-Fi"));
-  TEST_ASSERT_TRUE(contains(online, "time server"));
+  TEST_ASSERT_TRUE(contains(online, "It keeps trying"));
 }
 
 // ---- the calm: no nagging ----------------------------------------------------------------------------
@@ -980,7 +995,7 @@ static void test_the_copy_follows_the_style_guide() {
   mix.fallback.served = "zai";
   mix.fallback.headClosed = true;
   mix.fallback.headWhy = "is out of credit";
-  mix.fallback.headFix = "Add credit with the provider";
+  mix.fallback.headFix = "Add credit on their website";
   mix.embedParked = true;
   mix.pendingEmbeds = 4;
   mix.flashFull = true;
@@ -988,7 +1003,7 @@ static void test_the_copy_follows_the_style_guide() {
   mix.wifiUp = false;
   mix.telegram.configured = true;
   mix.telegram.authRejected = true;
-  mix.parks.push_back(parked("cumulo", ParkKind::Billing, 402, 0, ParkCause::Suspended));
+  mix.parks.push_back(parked("cumulo", ParkKind::Auth, 403, 0, ParkCause::Suspended));   // the router's real shape
   mix.parks.push_back(parked("mistral", ParkKind::None, 0, kPauseOwner));
   spread.push_back(mix);
   for (const DegradedFacts& f : spread)
@@ -1004,7 +1019,8 @@ static void test_the_copy_follows_the_style_guide() {
       }
       TEST_ASSERT_TRUE_MESSAGE((c.line[0] >= 'A' && c.line[0] <= 'Z') || (c.line[0] >= '0' && c.line[0] <= '9'), c.line.c_str());
       TEST_ASSERT_TRUE_MESSAGE(c.line.back() != '.', c.line.c_str());   // a status line, not a sentence
-      TEST_ASSERT_TRUE_MESSAGE(c.why.back() == '.', c.why.c_str());
+      // A sentence, or a support reference after one (the owner's copy pass, E2-COPYA).
+      TEST_ASSERT_TRUE_MESSAGE(c.why.back() == '.' || (contains(c.why, ". (ref ") && c.why.back() == ')'), c.why.c_str());
     }
 }
 

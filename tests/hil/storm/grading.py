@@ -66,8 +66,8 @@ PARKED_RE = re.compile(r"provider: (?P<host>\S+) parked for every seam")
 # A fresh message's reply that says a provider could not be reached is not an honest refusal: no leg cuts the
 # transport (each fault answers at the transport's seat with an HTTP status), so that reply means the build cannot
 # reach its providers at all. On bf40a3ed every TLS dial went by address with no name (lane SNI) and the kit counted
-# such replies as usable.
-UNREACHABLE_RE = re.compile(r"\bcould(?:n['\u2019]t| not) be reached\b", re.I)
+# such replies as usable. Engine 2 says "Couldn't reach the AI service (Anthropic)." (the owner's copy pass).
+UNREACHABLE_RE = re.compile(r"\bcould(?:n['\u2019]t| not) (?:be reached|reach)\b", re.I)
 
 
 def probe_reply_usable(text: str) -> bool:

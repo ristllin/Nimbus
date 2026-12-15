@@ -324,7 +324,10 @@ inline constexpr ToolDecl kBehindMore[] = {
 
 // ---- device notes (PRD section 8.9: the closed list of harness-written lines) ------------
 namespace device_notes {
-// One exchange's status line per error class (lane RB-EX, plain_exchange.cpp exchangeLine):
+// The owner's copy pass of 15 Dec 2026 (lane E2-COPYA): the lines below that a person also reads are the STORED
+// form (the chat's history row a model may read), kept as before the pass; the person reads plain words from
+// plain/deliver.h (person_words) in their place.
+// One exchange's status line per error class (lane RB-EX, plain_exchange.cpp exchangeLineStored):
 // what happened, then the one next step. A refused request (class Other) adds the provider's own reason after the status, for the person only (E2-FIX11).
 inline constexpr char kNoReply[] = "No reply: ";
 // E2-CFIX1: the class's words end before the next step, so a switch line says them too (PC-0286).
@@ -353,10 +356,11 @@ inline constexpr char kZai[] = "Z.ai";
 inline constexpr char kRouter[] = "The Cumulo router";
 inline constexpr char kProvider[] = "The model's provider";
 // The answer to a manual compaction (/compact, Summarize now; lane RB-C2, plain_compact.cpp).
-inline constexpr char kCompactDone[] = "The summary is updated.";
-inline constexpr char kCompactNothing[] = "Nothing to compact yet.";
-inline constexpr char kCompactFailed[] = "The summary failed; the device tries again by itself.";
-inline constexpr char kCompactNoClock[] = "The summary waits until the clock is set.";
+// E2-COPYA: the person's words (the answer is sent to the chat and stored as said).
+inline constexpr char kCompactDone[] = "Done. Older messages are summarized.";
+inline constexpr char kCompactNothing[] = "Nothing to summarize yet.";
+inline constexpr char kCompactFailed[] = "Couldn't summarize yet. It retries by itself.";
+inline constexpr char kCompactNoClock[] = "Summarizing waits until the device knows the time. It keeps trying.";
 // The loop's own lines (lane RB-E1a, plain_engine.cpp). A guard trip's item, which the model
 // sees before its last round: the open, then guardTripSlug, then the close. The close asks the
 // honest stop of that round (lane RB-X3, ruling 84 item 2): what is done and what is left.
@@ -369,9 +373,6 @@ inline constexpr char kNotStored[] = "[device] storage refused part of this conv
 // E2-Z63 closing round (PC-0568): the owed note written to storage once storage is back, a branch reached only after
 // the log gave items up: they were never stored and nothing will store them (the hole beside this note).
 inline constexpr char kNotStoredLost[] = "[device] storage refused part of this conversation: that part was not stored.";
-// E2-Z63 (PC-0565): kept in memory until stored: the held step stores the items when storage takes them again (board
-// thirteen: "until the device restarts" was read while the card answered and stored them 25 s later).
-inline constexpr char kStorageLine[] = "Storage refused part of this conversation; it is kept in memory until stored.";
 // E2-Z63 round two (PC-0566): items storage gave up this turn (refused again while a later line was taken): never written,
 // so they are not stored and leave memory with the next restart (or a reload).
 inline constexpr char kStorageLostLine[] = "Storage refused part of this conversation; that part was not stored.";
@@ -388,22 +389,17 @@ inline constexpr char kTooManyParts[] = "That message has too many parts for the
 // round answered with tool calls and no text (lane RB-E1c, ruling 79): the guard, by its slug
 // (guardTripSlug), between these two. The line ends in the honest stop's one question; the
 // owner's yes opens a turn that continues from the log (lane RB-X3, ruling 84 item 2).
-inline constexpr char kLimitStopped[] = "This turn stopped at its ";
-inline constexpr char kLimitStoppedEnd[] = " limit. Go on from where it stopped?";
+inline constexpr char kStoppedAt[] = "This turn stopped at its ";
+inline constexpr char kStoppedAtEnd[] = " limit. Go on from where it stopped?";
+// E2-COPYA: why a guard stopped, in a person's words (guards.h guardTripWords, the one mapping), and a routine's
+// stop line (plain_unattended.cpp, sent and stored as said): "Stopped partway (this is a big job)."
+inline constexpr char kLimitStopped[] = "Stopped partway (";
+inline constexpr char kLimitStoppedEnd[] = ").";
+inline constexpr char kTripBig[] = "this is a big job";
+inline constexpr char kTripLoop[] = "it kept repeating itself";
+inline constexpr char kTripSpend[] = "it reached its cost limit";
 // The tool slug of a long reply's stub ('[stub assistant r<q> ...]').
 inline constexpr char kAssistantSlug[] = "assistant";
-// Progress on a long turn, for the owner only (lane RB-E3, owner ruling 82 item 6;
-// plain_deliver.cpp ProgressReporter): "Still working (45 s, step 4)." while the
-// turn runs, edited in place where the channel can edit, then "Worked 74 s (9 steps)."
-inline constexpr char kProgressOpen[] = "Still working (";
-inline constexpr char kProgressStep[] = ", step ";
-inline constexpr char kProgressWaiting[] = "waiting for the model's answer.";
-inline constexpr char kProgressLong[] = "slower than usual, still making progress.";
-inline constexpr char kProgressSummary[] = "updating the summary first.";
-inline constexpr char kProgressDone[] = "Worked ";
-inline constexpr char kProgressSteps[] = " steps)";
-inline constexpr char kProgressOneStep[] = " step)";
-inline constexpr char kProgressMinutes[] = " min";
 // A routine's output as a device note, in the owner's transcript and in the routine's own state
 // (lane RB-U1a, plain_unattended.cpp routineNoteText): this open, the routine's name, the message
 // stamp (tx::messageStamp, with the year), then the text: "[routine Morning brief Tue 17 Nov 2026 06:00] ...".
@@ -591,7 +587,9 @@ inline constexpr char kAgentOpen[] = ": open\n";
 // E2-Z7 (PC-0400): a report or routine spawn with no run open (none after a restart, or no message started one);
 // jobs.cpp runAdmits, engine 2's report mode. The head's reason, then the owner's one line.
 inline constexpr char kAgentNoRun[] = "no run is open for automatic follow-ups";
-inline constexpr char kAgentNoRunLine[] = "The work stopped here: no run is open for automatic follow-ups; a message from you starts one.";
+// The owner's copy pass (E2-COPYA): the person's words; the follow-up starting by itself is deferred.
+inline constexpr char kAgentNoRunLine[] =
+    "Something the assistant was doing for you stopped partway. A message from you lets it go on.";
 inline constexpr char kAgentStopping[] = "stopping id=";
 inline constexpr char kAgentNoJob[] = "no such job: ";
 // A sub-agent's brief (lane E2-Z1, G45; PC-0300): engine 1's block of the conversation the task came from

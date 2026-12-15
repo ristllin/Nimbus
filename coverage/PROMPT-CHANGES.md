@@ -368,6 +368,22 @@ src/agent/connectors_approval.cpp, src/agent/budget_command.cpp). replanRefusedT
 words (BudgetPlan::notReady). The history profile's status, menu, reply and pace advice name no token counts or byte
 sizes (owner ruling 82's token sizes give way to the copy pass's voice rules; flagged to the coordinator).
 
+PC-0624 (lane E2-COPYA, the owner's copy pass of 15 Dec 2026; owner-facing device copy outside the class catalog:
+plain/chat_binding.h, head_gate.h, surface.h, plain_surface.cpp and src/agent/orchestrator_plain.cpp are named in
+NON_MODEL_FILES; plain/deliver.h, web_chat.cpp, orch_turn_journal.cpp, orch_store_full.cpp and orch_media_label.cpp are
+not scanned): every person line of the "a turn" surface reworded by the reviewed table
+(P/analysis-2026-12-12/copy-inventory-2026-12-15-result.json; the whole list with old and new words is
+P/lanes/E2-COPYA/APPLIED.tsv). The progress line's words moved out of plain/texts.h into plain/deliver.h
+(progress_words): the line is never a transcript item (PC-0594) and no model reads it; "Still working on it...", from
+two minutes "Still working on it (3 min so far)...", the edited line's end form "Done." with a reply and "Stopped."
+without one. Review round (PC-0625 to PC-0627): the person's exchange, failure, limit, storage, memory and truth
+lines also live in plain/deliver.h (person_words, person_lines); the stored history row keeps its old words from
+plain/texts.h, so the chat's history no longer carries the person's form. The bare /budget figures and
+the stored-attachments-left line go to the log only. Elsewhere nothing here reaches a model except through the chat's history
+rows. The docs packs (docs_pack_data.h,
+docs_pack_e2_data.h) were regenerated for docs/harness.md, docs/modes-and-signals.md and docs/provider-wire.md,
+which quote the new lines.
+
 ## Re-baselines
 
 ### RBL-0001: re-measured on 9b17824d
@@ -2490,3 +2506,76 @@ PC-0175, PC-0176: not used.
 - lane: RB-N2b (lane E2-COPYC, the owner's copy pass of 15 Dec 2026; RB-N2b holds the file tool bindings of src/agent/files_subsystem.cpp)
 - prd: section 11 (no prompt patch); AGENTS.md section 6 and rule 9
 - why: table keys background:files.download_request, download_blocked and downloaded. src/agent/files_subsystem.cpp's notifyOwner lines (sent to the owner's chat, never a tool result: the catalog scans the whole file) say what happened for the person: "The assistant wants to download "<name>" from <site>. Reply /fetch approve N to allow it, or /fetch deny N." (one line a waiting request; the URL, project path and "Approve:" format gone), "The assistant didn't save "<name>" from <site> because it didn't look safe.", "... couldn't check ... for safety, so it didn't save it. (ref D02)" (no "try again": test_tool_result_imperatives reads the file as tool results) and "Done. "<name>" is saved in your files." (no project or size). The scan's reason stays in the fetch queue (/api/fetchq) and the log. After the review of 15 Dec 2026 the approval line shows the whole address without its scheme, cut to 100 characters (a safety decision needs the path, not only the host), and the scan-unavailable line adds that the person can download the file and add it on the Files page (a fact, no order: test_tool_result_imperatives green). The class grows 205 B, under its ceiling. No tool result changed. Rebased onto rb-main 359c94d53: measured on the merged tree, 36,437 -> 36,642 B (+205 B, under the ceiling).
+
+
+### PC-0620: the exchange, engine and truth lines a person reads, in customer words (engine 2; the owner's copy pass)
+- catalog: e2
+- class: device_notes
+- kind: spec
+- bytes: 2278 -> 2303
+- sha8: ef1edcad -> da9b3981
+- lane: RB-E2 (lane E2-COPYA, the owner's copy pass of 15 Dec 2026; RB-E2 holds plain/texts.h, where these lines live)
+- prd: section 8 (8.9, the harness-written lines), section 4 (class ceilings); the owner's copy pass of 15 Dec 2026
+- why: the owner, 15 Dec 2026: the device's hardcoded lines are not customer facing ("still working (20s, step 4): ran more? What the hell does that even mean?"). The reviewed table (P/analysis-2026-12-12/copy-inventory-2026-12-15-result.json, keys turn:exchange.*, turn:limit_stopped, turn:storage_*, turn:no_memory, turn:too_long, turn:message_too_long, turn:too_many_parts, turn:truth.*, turn:no_memory.landed_note, commands:compact.*) words each line as what happened for the person, the one next step, then a support reference "(ref A03-500)" with the HTTP status only inside it. These lines are both the person's and the stored history row a model may read, so they stay in plain/texts.h. Each exchange line is one sentence per class over the service phrase "the AI service (Anthropic)" (kServiceOpen + the company); the provider's own reason leaves the line (the exchange logs it); a refused key, an empty credit and a refused model each have their own words (KeyCause, chosen by the classifier's billing class and the account check, never by message text); a held storage item says nothing (the held step stores it), only items given up do; the guard stop line says why in words (guardTripWords: "this is a big job", "it kept repeating itself", "it reached its cost limit") and "Reply \"continue\" for the rest."; the truth and landed notes name no tool or receipt ("Heads-up: ..."; the log names the tools). The progress words (145 B) left the class for plain/deliver.h (PC-0624). Shortened to stay inside the 2,336 B ceiling (33 B left): the table's longer forms are listed in P/lanes/E2-COPYA/PROGRESS.md. Tests: test_plain_exchange test_every_error_class_has_one_plain_line (every class's whole line), test_plain_conformance, test_plain_chat_binding, test_plain_truth, test_delivery_bytes, test_route_goldens (22 wire goldens re-blessed and read).
+### PC-0621: a fail-over's line goes; the cut-answer stub with it; the unknown model in the refused-model words (engine 2)
+- catalog: e2
+- class: stubs
+- kind: spec
+- bytes: 508 -> 472
+- sha8: 239edbdd -> 24298ce3
+- lane: RB-EX (lane E2-COPYA, the owner's copy pass of 15 Dec 2026; RB-EX holds the exchange lines these stubs served)
+- prd: section 8 (8.9), section 4; the owner's copy pass of 15 Dec 2026
+- why: table rows turn:failover (drop: the screen's strip, the turn log and Usage already show the backup) and turn:exchange.model_not_available. A fail-over for a passing fault says nothing now, so kCutAnswer (" cut its answer") goes; a fail-over for a refused key or credit keeps one line (the person must act: failoverLine, device_notes words, "A backup answers for now."). An unknown model's line is "Couldn't answer: <service> doesn't let your account use this AI model. Pick another ... (ref A10)" from device_notes pieces, so kNotAvailableOn goes. Nothing added to the class.
+### PC-0622: the line of a report turn with no run open, in the person's words (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: spec
+- bytes: 12085 -> 12083
+- sha8: e06c2546 -> 9e1d6f0c
+- lane: RB-U2 (lane E2-COPYA, the owner's copy pass of 15 Dec 2026; RB-U2 holds jobs.cpp, which delivers this line)
+- prd: section 8 (8.9), section 4; the owner's copy pass of 15 Dec 2026
+- why: table row turn:agent_no_run: kAgentNoRunLine (jobs.cpp delivers it to the person, and the chat's history keeps it) "The work stopped here: no run is open for automatic follow-ups; a message from you starts one." -> "Something the assistant was doing for you stopped partway. A message from you lets it go on." (a fact, never an order: check_tool_result_imperatives reads the class) The head's own reason kAgentNoRun is unchanged. Starting the follow-up by itself is deferred.
+### PC-0623: the provider notices, short answers, degraded cards and helper lines a person reads (both engines; files the e1 catalog scans whole)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53635 -> 53136
+- sha8: a0cc10ff -> 621f41b1
+- lane: RB-R4 (lane E2-COPYA, the owner's copy pass of 15 Dec 2026; the provider refusal and park lines file under RB-R4 as PC-0257 did)
+- prd: section 8 (8.9), section 11 (the class only shrinks here); the owner's copy pass of 15 Dec 2026
+- why: the e1 catalog reads billing_refusal.h, orch_degraded.cpp, orch_provider_caps.cpp, orch_provider_park.cpp and jobs.cpp whole; the lines changed in them are the person's (the table's keys background:provider.billing_notice, turn:park.short.*, voice-web:voice.park_short_words, turn:park.notice.router_cause's fix words, turn:spend.*, background:spend.caps_migration, the degraded strip and card rows, background:helpers.*): billingNotice and billingShortAnswer, keyShortAnswer, parkShortWords (the voice card's two lines, at most 48 B), parkCauseFix ("on the Cumulo website", never "portal"), the four spend notices, the degraded strip lines and cards (with references T01-T03, A09, A15), and jobs.cpp's lost-at-restart, wave-cap, not-durable and stop-unconfirmed lines (references A14). The fragments a model reads elsewhere (parkWords, parkCauseWhy, keyNotice, the spawn refusals) are unchanged. The class shrinks by 420 B. Tests: test_provider_park, test_provider_caps (golden re-blessed and read), test_degraded, test_harness_turn, test_parked_head, test_harness_jobs, test_jobs_spend_stop, test_image_vision_park, test_router_refusal_settled. At the rebases onto rb-main 359c94d53 (after E2-COPYB) and 5935605d9 (after E2-COPYC) this entry carries the lane's whole e1 device_notes change through its second read (PC-0627 and PC-0628 measured the steps before the rebase: 54031 -> 54199 -> 54039).
+### PC-0625: the review round: the stored history rows go back to their old words; the person's words leave the class (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: spec
+- bytes: 2303 -> 2174
+- sha8: da9b3981 -> 5b7cbdcf
+- lane: RB-E2 (lane E2-COPYA, the owner's copy pass of 15 Dec 2026, review round of P/analysis-2026-12-12/review-copy-a-2026-12-15-result.json; RB-E2 holds plain/texts.h)
+- prd: section 8 (8.9), section 4 (class ceilings), section 11 (the class shrinks); the owner's copy pass of 15 Dec 2026
+- why: review ruling B, as the coordinator corrected it on the second read (the base stored NO provider words: E2-FIX11, text from an outside server is not kept where a model reads it): the stored history row is the base form exactly, with none of the service's words (the fail-over records as at the base). Each line now has two forms: the person's (ExchangeResult::errorLine, TurnOutcome::status) in plain/deliver.h person_words and person_lines, never stored, which carries the service's own words, marked "The service said: ..." and bounded as the base bounded them (refusalReason: one safe line, at most 160 B), only where the device does not know the cause (class Other, a model-or-account or key-or-model refusal, a billing refusal with the neutral words); and the stored row (errorLineStored, statusStored) composed from the plain/texts.h pieces as at 6068e55fc. Every setStatus passes its stored form (tools/release_gate/test_plain_status_stored.py), and the truth note's stored form reaches the row (PlainHooks::runBeforeDeliver). So the exchange, storage, no-memory, too-long, message-too-long, too-many-parts, landed-note and cut-answer pieces are back to their base text, and the pass's person words (PC-0620) left the class. Still in the class and new against the base: the compact words ("Done. Older messages are summarized.", "Nothing to summarize yet.", "Couldn't summarize yet. It retries by itself.", "Summarizing waits until the device knows the time. It keeps trying.", the /compact command's reply that the chat keeps) and the limit stop pieces (kLimitStopped "Stopped partway (" ... ")." with kTripBig, kTripLoop, kTripSpend; the stored form keeps kStoppedAt/kStoppedAtEnd). No decision reads a message's text: the refusal words come from orch::refusalWordsFor (park kind and cause, HTTP status, the model-only flag). Tests: test_plain_exchange (test_review_a_the_refusal_line_names_the_true_cause, every class's person and stored line), test_plain_conformance (stored lines), test_plain_chat_binding, test_plain_truth, test_delivery_bytes, test_route_goldens (22 wire goldens: stored lines back to base, the Mistral row with its reason).
+### PC-0626: the cut-answer and unknown-model stubs come back for the stored fail-over and model rows (engine 2)
+- catalog: e2
+- class: stubs
+- kind: spec
+- bytes: 472 -> 508
+- sha8: 24298ce3 -> 239edbdd
+- lane: RB-EX (lane E2-COPYA, the owner's copy pass of 15 Dec 2026, review round; RB-EX holds the exchange lines these stubs serve)
+- prd: section 8 (8.9), section 4; the owner's copy pass of 15 Dec 2026
+- why: review ruling B: the fail-over records and the unknown model's stored row keep their old words, so kCutAnswer (" cut its answer") and kNotAvailableOn are back as at 6068e55fc; the class returns to its base bytes and sha (PC-0621 undone). The person reads person_lines::modelGone and failoverLine (plain/deliver.h); a member gets no fail-over line, the owner one only for a refused key or credit. Tests: test_plain_exchange, test_plain_conformance, test_route_goldens.
+#### PC-0627: one cause decision for every refusal line; the freeze and migration notices say what stops and what applies (both engines; files the e1 catalog scans whole) (folded into PC-0623 at the rebase onto rb-main 359c94d53)
+  lane: RB-R4 (lane E2-COPYA, the owner's copy pass of 15 Dec 2026, review round; the provider refusal and park lines file under RB-R4 as PC-0257 did)
+  prd: section 8 (8.9), section 4 (inside the 54,203 B ceiling, 4 B left); the owner's copy pass of 15 Dec 2026
+  why: review ruling A: "out of credit" only for HTTP 402, a typed code or the router's WalletEmpty; every other billing refusal gets neutral words. billingShortAnswer: "Not answered: <provider> is still refusing requests for this account. Replies start again by themselves once it accepts them."; parkShortWords (the voice card, at most 48 B) gains " refuses this account. Check it."; the degraded strip says "refuses the account" (billing, not 402) or "refuses a model" (403 model-only) instead of "AI option unavailable", and the card says "is refusing this account, usually for its credit or a limit set on it" / "Check the account on their website", or for a refused model "refuses the AI model picked on this device" / "Pick another model on the device's web page under Assistant > Models"; "Add credit on their website" replaces "Add credit with the provider". Ruling C5: a head held closed shows its cause and fix, never "Nothing for you to do" (the shared " isn't answering" piece serves both). Ruling C12: the freeze notice names what stops ("Replies, voice, photos and memory through ..."); the migration notice says " No overall monthly limit applies." when none is set. The memory card keeps its base words. Tests: test_provider_park, test_provider_caps and test_budget_command (goldens re-blessed and read), test_degraded and test_degraded_render (18 framebuffers re-blessed, renders read), test_parked_head, test_harness_turn.
+#### PC-0628: the second read: one cause decision for every place that words a park or a refusal (both engines; files the e1 catalog scans whole) (folded into PC-0623 at the rebase onto rb-main 359c94d53)
+  lane: RB-R4 (lane E2-COPYA, the owner's copy pass of 15 Dec 2026, second read of P/analysis-2026-12-12/second-read-copya-2026-12-15-result.json; the provider refusal and park lines file under RB-R4 as PC-0257 did)
+  prd: section 8 (8.9), section 11 (the class shrinks); the owner's copy pass of 15 Dec 2026
+  why: the second read's B: every place that tells a person why an AI service is parked or refused takes its words from orch::refusalWordsFor (billing_refusal.h), which now also holds the decision's short forms (refusalStrip, refusalWhy, refusalFix): the screen strip and card (orch_degraded.cpp: the cause first for any kind, so a Cumulo hold, an auth park at 403 with its cause, reads "says this account is on hold"), parkWords (the helper-start line, the health rows, a held head's why: the display name, no HTTP status), the voice card, engine 1's parked notice, hold notices and folded steps (engine.cpp: refusalNotice in place of billingNotice, keyNotice and parkCauseNotice, which are gone), engine 1's step causes (orch_head_loop.cpp stepErrCause), the head-pause note and its per-turn fact (orch_head_switch.cpp, model-read in the "[THIS TURN RUNS ON]" lead, a file this catalog does not scan) and the /budget pause reasons (orch_budget_text.cpp). "Out of credit" only at HTTP 402 or the router's typed reason; a billing class met by the provider's words alone gets the neutral words; an auth park at 403 with no cause is KeyOrModel ("is refusing this access key or the AI model picked for it" / "Check both on the device's web page under Assistant > Models"), true for a refused key and for the model-only park after a restart (its mark is RAM; the park record's format is unchanged); keyOrModelShortAnswer is its short answer. The class shrinks by 160 B. Tests: test_plain_chat_binding test_second_read_b8_every_place_says_the_one_cause (one table through the chat line, stand-in, notice, short answer, voice, strip, card and helper-start line: Anthropic usage limit 400, OpenAI hard limit, billing at 429 and 402, an own-key 401 and 403, the model-only park after a restart, each router reason in the kind the router gives), test_plain_exchange (the 402 clamp end to end), test_parked_head, test_harness_turn, test_provider_park, test_router_refusal_contract, test_router_refusal_settled, test_degraded, test_orch_head_switch, test_health_rows (golden re-blessed and read), test_budget_command (golden re-blessed and read).
+### PC-0629: the photo seam's refusal words by the one cause decision (engine 1 and the shared caption seam)
+- catalog: e1
+- class: side_prompts
+- kind: spec
+- bytes: 7395 -> 7326
+- sha8: 68383f73 -> 1ca053fe
+- lane: RB-R4 (lane E2-COPYA, the owner's copy pass of 15 Dec 2026, second read; the provider refusal words file under RB-R4 as PC-0257 did)
+- prd: section 8 (8.9), section 11 (the class shrinks); the owner's copy pass of 15 Dec 2026
+- why: the second read's B2 and B4: vision_caption.cpp's closedWords, failWords and the refusal's words (they reach the reply about a photo) come from refusalWordsFor through refusalWhy with the display name and no HTTP status ("OpenAI is refusing this account, usually for its credit or a limit set on it", "out of credit" only at 402); its owner notice is refusalNotice with the park's kind, cause and status, and its tail no longer claims credit ("Photos cannot be read until <service> accepts requests again."). The memory seam's notice (memory_subsystem.cpp, tool_results class, its literals unchanged) passes the router's typed cause and the status the same way, so a class met by the provider's words alone is never "out of credit". Tests: test_image_vision_park.

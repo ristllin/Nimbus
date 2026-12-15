@@ -229,7 +229,9 @@ static void test_the_update_notice_names_the_limits() {
   TEST_ASSERT_TRUE(c.nextNotice(NoticeChannel::Web) == SpendCeiling::Notice::None);
   const std::string s = capsMigrationText(lumiRules(), false, 0);
   TEST_ASSERT_NOT_NULL(std::strstr(s.c_str(), "Anthropic $50.00, OpenAI $10.00, Z.ai $10.00"));
-  TEST_ASSERT_NOT_NULL(std::strstr(s.c_str(), "overall monthly ceiling is off"));
+  // The owner's copy pass (E2-COPYA): an overall limit that is off is not mentioned; one that is on is named.
+  TEST_ASSERT_NOT_NULL(std::strstr(s.c_str(), "No overall monthly limit applies."));
+  TEST_ASSERT_NOT_NULL(std::strstr(capsMigrationText(lumiRules(), true, 75000000).c_str(), "overall monthly limit of $75.00"));
 }
 
 // A full table never costs a limit: the limited provider takes the row of one no rule
@@ -354,7 +356,7 @@ static void test_the_park_pauses_that_provider_on_every_seam() {
     TEST_ASSERT_TRUE(park.available("mistral", (PaidSeam)s, 0, 1000).open);
   }
   const ParkVerdict v = park.available("anthropic", PaidSeam::Chat, 0, 1000);
-  TEST_ASSERT_EQUAL_STRING("paid requests to anthropic are paused: its monthly limit is reached",
+  TEST_ASSERT_EQUAL_STRING("paid requests to Anthropic are paused: its monthly limit is reached",
                            parkWords("anthropic", v).c_str());
   park.pause("anthropic", kPauseOwner);
   park.resume("anthropic", kPauseProviderLimit);

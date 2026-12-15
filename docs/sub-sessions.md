@@ -276,8 +276,8 @@ learned on any seam, or paused; [provider-wire.md](provider-wire.md)), or one ov
 its monthly budget, gets no spawn: the order skips it, and a spawn that names it (or a connector routed to it)
 moves to the first open provider, logged `spawn moved openai -> anthropic (...)`
 and noted in the spawn ledger. A connector task cannot move, and with nothing open
-the spawn is refused with the reason: *"Couldn't start that agent: openai says the
-account is out of credit (HTTP 429); it is checked again in 12 minutes."* A
+the spawn is refused with the reason: *"Couldn't start that agent: OpenAI is refusing
+this account, usually for its credit or a limit set on it; it is checked again in 12 minutes."* A
 sub-agent request that the provider refuses for billing or with a refused key
 closes that provider for every seam too.
 

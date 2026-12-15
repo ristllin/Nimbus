@@ -817,7 +817,7 @@ def test_fresh_message_waits_through_a_poll_that_cannot_read(monkeypatch):
     bench = _history_bench(monkeypatch, net)
     bench.inject = lambda text, uid, timeout=0: net.add("4747474703", "assistant", SHORT) or []
     net.busy = set(range(2, 7))  # reads 0 and 1 are the opening snapshot; the first poll's five attempts are busy
-    got = bench.fresh_message(re.compile("not answered"), "probe", 7, timeout=180.0)
+    got = bench.fresh_message(re.compile("not answered", re.I), "probe", 7, timeout=180.0)
     assert got["usable"] is True and got["reply"] == SHORT
     assert len(bench.poll_misses) == 1 and "owner chat" in bench.poll_misses[0]
 
@@ -850,6 +850,12 @@ def test_the_busy_reads_behind_a_window_are_counted_in_its_record(monkeypatch):
         ("Your message was not answered. Anthropic rejected its key: update it under Assistant > Models.", True),
         ("That didn't finish - anthropic could not be reached; openai and mistral also failed.", False),
         ("That didn\u2019t finish - mistral couldn\u2019t be reached.", False),
+        ("Couldn't reach the AI service (Mistral). Check the Wi-Fi and try again. (ref A01)", False),
+        (
+            "Not answered: the access key for Anthropic still needs replacing on the device's web page under Assistant > "
+            "Models.",
+            True,
+        ),
     ],
 )
 def test_a_probe_reply_that_no_provider_could_be_reached_is_not_usable(reply, usable):

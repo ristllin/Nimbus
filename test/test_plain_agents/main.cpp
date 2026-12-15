@@ -798,7 +798,7 @@ static void test_report_turns_start_two_waves_then_a_message_starts_a_new_run() 
   TEST_ASSERT_EQUAL_MESSAGE(3, (int)kept.adapter.dispatched.size(), "the first job and two waves");
   TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "reached its limit for automatic follow-ups"), dev.model.last().body.c_str());
   bool told = false;
-  for (const std::string& d : dev.delivered) told = told || has(d, "at most 2 automatic follow-up waves");
+  for (const std::string& d : dev.delivered) told = told || has(d, "partway to keep the cost down");
   TEST_ASSERT_TRUE(told);
   dev.model.push(sp::call("agent_start", R"({"name":"again","task":"go on"})"));
   dev.model.push(sp::say("Going on."));

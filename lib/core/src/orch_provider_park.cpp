@@ -106,58 +106,62 @@ const char* parkCauseWhy(ParkCause c) {
 const char* parkCauseFix(ParkCause c) {
   switch (c) {
     case ParkCause::WalletEmpty:
-    case ParkCause::NeedsPlan:   return "Add credits in the portal";
-    case ParkCause::KeyBudget:   return "Raise the limit in the portal";
-    case ParkCause::Suspended:   return "Contact support";
+    case ParkCause::NeedsPlan:   return "Add credits on the Cumulo website";
+    case ParkCause::KeyBudget:   return "Raise the limit on the Cumulo website";
+    case ParkCause::Suspended:   return "Contact Cumulo support through the Cumulo website";
     case ParkCause::Unspecified: break;
   }
   return "";
 }
 
+// The park's reason after the service's display name, by the one cause decision (billing_refusal.h refusalWordsFor;
+// the owner's copy pass, E2-COPYA): no HTTP status (a person's line carries it in its support reference). Said in chat
+// when a helper cannot start, on the page's health rows and as a held head's why.
 std::string parkWords(const char* provider, const ParkVerdict& v) {
   if (v.open) return std::string();
-  const std::string p = provider ? provider : "the provider";
+  const ProviderSlot* slot = provider ? findProviderSlot(provider) : nullptr;
+  const std::string p = slot ? slot->label : provider && *provider ? provider : "the AI service";
   if (v.paused & kPauseSpendCeiling) return "paid requests to " + p + " are paused: the monthly spend limit is reached";
   if (v.paused & kPauseProviderLimit) return "paid requests to " + p + " are paused: its monthly limit is reached";
   if (v.paused) return "paid requests to " + p + " are paused";
-  std::string s;
-  if (v.cause != ParkCause::Unspecified) s = p + parkCauseWhy(v.cause);
-  else if (v.kind == ParkKind::Billing) s = p + " says the account is out of credit";
-  else s = p + " refused the key";
-  if (v.httpStatus > 0) s += " (HTTP " + std::to_string(v.httpStatus) + ")";
-  s += "; it is checked again " + minutesText(v.recheckInMs);
-  return s;
+  return p + " " + refusalWhy(refusalWordsFor(v.kind, v.cause, v.httpStatus, false)) + "; it is checked again " +
+         minutesText(v.recheckInMs);
 }
 
+// The voice refusal's words (src/agent/adapters/audio_stt.cpp), under the "Voice unavailable" title on the screen's
+// two short lines (at most 48 characters): the service by its display name, never the slug, and the one next step
+// (the owner's copy pass of 15 Dec 2026, lane E2-COPYA; the screen has no room for the support reference).
 std::string parkShortWords(const char* provider, const ParkVerdict& v) {
   if (v.open) return std::string();
-  if (v.paused) return "Paid requests are paused.";
-  const std::string p = provider ? provider : "The provider";
-  if (v.cause == ParkCause::WalletEmpty) return p + " credit is empty. Add credits.";
-  if (v.cause == ParkCause::NeedsPlan) return p + " needs credits or a plan.";
-  if (v.cause == ParkCause::KeyBudget) return p + " reached its monthly limit.";
-  if (v.cause == ParkCause::Suspended) return p + " account is suspended.";
-  if (v.kind == ParkKind::Billing) return p + " is out of credit. Add credit.";
-  return p + " refused the key.";
+  const ProviderSlot* slot = provider ? findProviderSlot(provider) : nullptr;
+  const std::string p = slot ? slot->label : provider && *provider ? provider : "The AI service";
+  if (v.paused & (kPauseSpendCeiling | kPauseProviderLimit)) return "Spending limit reached. Raise it in Usage.";
+  if (v.paused) return p + " is paused. Resume it in Usage.";
+  if (v.cause == ParkCause::WalletEmpty) return p + " credit ran out. Add credit.";
+  if (v.cause == ParkCause::NeedsPlan) return p + " needs credit or a plan.";
+  if (v.cause == ParkCause::KeyBudget) return "Your " + p + " limit is reached.";
+  if (v.cause == ParkCause::Suspended) return "Your " + p + " account is on hold.";
+  // The one cause decision (billing_refusal.h refusalWordsFor): "out of credit" only at HTTP 402.
+  switch (refusalWordsFor(v.kind, v.cause, v.httpStatus, false)) {
+    case RefusalWords::Credit: return p + " is out of credit. Add credit.";
+    case RefusalWords::Limit: return p + " refuses this account. Check it.";
+    case RefusalWords::KeyOrModel: return p + " refuses a key or model. Check both.";
+    default: break;
+  }
+  return "Voice can't sign in to " + p + ". Check its key.";
 }
 
-std::string parkCauseNotice(const std::string& provider, ParkCause cause, const std::string& next) {
-  if (cause == ParkCause::Unspecified) return std::string();
-  std::string s = provider + parkCauseWhy(cause) + ". " + parkCauseFix(cause);
-  if (!next.empty()) s += "; until then, " + next + " answers";
-  return s + ".";
+// A 403 park with no cause (a refused key or a refused model: the one cause decision's KeyOrModel).
+std::string keyOrModelShortAnswer(const std::string& provider) {
+  return "Not answered: " + provider +
+         " is still refusing this access key or the AI model picked for it. Check both on the device's web page under "
+         "Assistant > Models.";
 }
 
-std::string keyNotice(const std::string& provider, int httpStatus, const std::string& next) {
-  std::string s = provider + " rejected its key";
-  if (httpStatus > 0) s += " (HTTP " + std::to_string(httpStatus) + ")";
-  s += ". Update it under Assistant > Models";
-  if (!next.empty()) s += "; until then, " + next + " answers";
-  return s + ".";
-}
-
+// `provider`: the service as a person reads it ("the AI service (Anthropic)" or a display name).
 std::string keyShortAnswer(const std::string& provider) {
-  return "Your message was not answered. " + provider + " rejected its key: update it under Assistant > Models.";
+  return "Not answered: the access key for " + provider +
+         " still needs replacing on the device's web page under Assistant > Models.";
 }
 
 uint32_t parkKeyFingerprint(const std::string& key) {

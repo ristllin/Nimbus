@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "nimbus/harness/plain/hooks.h"
+#include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/turn.h"
 
 namespace nimbus {
@@ -76,6 +77,21 @@ inline const char* guardTripSlug(GuardTrip g) {
     case GuardTrip::Loop: return "loop";
   }
   return "none";
+}
+// The guard of a stored slug (a held routine note keeps the slug: a frozen machine value); None for any other text.
+inline GuardTrip guardTripOfSlug(const std::string& slug) {
+  for (GuardTrip g : {GuardTrip::Rounds, GuardTrip::Time, GuardTrip::Spend, GuardTrip::Size, GuardTrip::Loop})
+    if (slug == guardTripSlug(g)) return g;
+  return GuardTrip::None;
+}
+
+// Why a guard stopped the turn, in the person's words (the owner's copy pass, lane E2-COPYA): the stop line says
+// "Stopped partway (this is a big job)." for rounds, time and size alike; the slug stays in the log and the event.
+inline const char* guardTripWords(GuardTrip g) {
+  namespace dn = texts::device_notes;
+  if (g == GuardTrip::Loop) return dn::kTripLoop;
+  if (g == GuardTrip::Spend) return dn::kTripSpend;
+  return dn::kTripBig;
 }
 
 // What the limits are scaled from, and what one request costs (the binding fills it from the

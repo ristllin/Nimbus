@@ -126,6 +126,7 @@ struct DeliverDecision {
   // truth check's failed-write receipt); taken only when the turn has none of its own.
   StatusLine status = StatusLine::None;
   std::string statusText;
+  std::string statusStored;   // its stored form when it differs (the owner's copy pass, E2-COPYA); "": the same
   // Side requests this handler sent for the reply (the truth probe): the e item's probeRequests,
   // their own column; never head requests, never the conversation's tokens or marks.
   uint8_t probes = 0;
@@ -292,6 +293,7 @@ inline DeliverDecision PlainHooks::runBeforeDeliver(const DeliverCtx& ctx) const
     if (out.status == StatusLine::None && d.status != StatusLine::None) {
       out.status = d.status;
       out.statusText = std::move(d.statusText);
+      out.statusStored = std::move(d.statusStored);   // E2-COPYA: the stored form rides with the person's line
     }
     if (out.verdict == DeliverVerdict::Hold || d.verdict != DeliverVerdict::Hold) continue;
     out.verdict = DeliverVerdict::Hold;

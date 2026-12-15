@@ -739,8 +739,9 @@ static void test_z6_g34_a_fast_failure_retries_and_a_timeout_is_classed_timeout(
   expectOk(rig.run());
   TEST_ASSERT_TRUE(rig.out.err == ExchangeErr::Transport);
   TEST_ASSERT_EQUAL(3, (int)rig.out.requests);
-  const std::string line = agent::plain::exchangeLine(ExchangeErr::Timeout, "anthropic", 0, "");
-  TEST_ASSERT_TRUE_MESSAGE(line.find("did not answer in time") != std::string::npos, line.c_str());
+  const std::string line = agent::plain::exchangeLine(ExchangeErr::Timeout, "anthropic", 0);
+  TEST_ASSERT_EQUAL_STRING("No answer came from the AI service (Anthropic) in time. Send your message again. (ref A02)",
+                           line.c_str());
   TEST_ASSERT_TRUE(agent::plain::switchesHost(ExchangeErr::Timeout, 0, ""));
   TEST_ASSERT_TRUE(agent::plain::fallbackClassOf(ExchangeErr::Timeout) == nimbus::orch::ErrorClass::Timeout);
   TEST_ASSERT_EQUAL_STRING("timeout", agent::plain::exchangeErrSlug(ExchangeErr::Timeout));
@@ -1176,12 +1177,64 @@ static void test_every_error_class_has_one_plain_line() {
       r.status = plain::StatusLine::ProviderError;
       r.errorLine = plain::exchangeLine(e, h, 503);
       expectOnePlainLine(r);
+      // The owner's copy pass (E2-COPYA): customer words, no HTTP or provider jargon in the sentence; the status
+      // only inside the closing reference, and an error line ends in one.
+      const std::string& l = r.errorLine;
+      for (const char* jargon : {"HTTP", "No reply", "provider", "model's", "turn", "server error"})
+        TEST_ASSERT_TRUE_MESSAGE(l.find(jargon) == std::string::npos, l.c_str());
+      const bool noRef = e == ExchangeErr::Cut || e == ExchangeErr::Blocked;
+      TEST_ASSERT_TRUE_MESSAGE(noRef == (l.find(" (ref ") == std::string::npos), l.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(noRef || l.back() == ')', l.c_str());
     }
   TEST_ASSERT_TRUE(plain::exchangeLine(ExchangeErr::None, "anthropic", 200).empty());
+  // Each class's whole line, by the reviewed copy table (P/analysis-2026-12-12/copy-inventory-2026-12-15-result.json).
+  struct Want {
+    ExchangeErr e;
+    int status;
+    const char* line;
+  } want[] = {
+      {ExchangeErr::Transport, 0,
+       "Couldn't reach the AI service (Anthropic). Check the device's Wi-Fi, then send your message again. (ref A01)"},
+      {ExchangeErr::Server, 529,
+       "There's a problem at the AI service (Anthropic) right now. Try again in a minute. (ref A03-529)"},
+      {ExchangeErr::RateLimited, 429,
+       "Couldn't answer: the AI service (Anthropic) is busy right now. Try again in a minute. (ref A04-429)"},
+      {ExchangeErr::ContextRefused, 413,
+       "Couldn't answer: that was too much to send at once. Try a shorter message or a smaller file. If it keeps "
+       "happening, /clear starts a new conversation (the assistant forgets this one). (ref A05)"},
+      {ExchangeErr::KeyRefused, 401,
+       "Couldn't answer: the access key for the AI service (Anthropic) stopped working. Paste a new one on the "
+       "device's web page under Assistant > Models. (ref A06-401)"},
+      {ExchangeErr::Cut, 200, "That answer was cut short. Reply \"continue\" for the rest."},
+      {ExchangeErr::Malformed, 200, "Something went wrong with the answer. Send your message again. (ref A07)"},
+      {ExchangeErr::Blocked, 200, "A safety check stopped that answer. Try asking another way."},
+      {ExchangeErr::Other, 400,
+       "Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps happening, check "
+       "the AI model on the device's web page under Assistant > Models. (ref A08-400)"},
+  };
+  for (const Want& w : want)
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(w.line, plain::exchangeLine(w.e, "anthropic", w.status).c_str(), w.line);
+  TEST_ASSERT_EQUAL_STRING("Couldn't answer: your account at the AI service (OpenAI) is out of credit. Add credit on "
+                           "their website. (ref A11-402)",
+                           plain::exchangeLine(ExchangeErr::KeyRefused, "openai", 402, nimbus::orch::RefusalWords::Credit).c_str());
+  TEST_ASSERT_EQUAL_STRING("Couldn't answer: the AI service (Mistral) refused the AI model picked on this device, or "
+                           "this account. Pick another model on the device's web page under Assistant > Models. If "
+                           "that doesn't help, check the account on their website. (ref A09-403)",
+                           plain::exchangeLine(ExchangeErr::KeyRefused, "mistral", 403, nimbus::orch::RefusalWords::Model).c_str());
+  TEST_ASSERT_EQUAL_STRING("Couldn't reach the AI service. Check the device's Wi-Fi, then send your message again. (ref A01)",
+                           plain::exchangeLine(ExchangeErr::Transport, "custom", 0).c_str());
+  // The stand-in's notice (E2-PARK1): the cause, its step, and that a backup answers meanwhile.
+  TEST_ASSERT_EQUAL_STRING("Your Cumulo credit has run out. Add credits on the Cumulo website. A backup answers for now. "
+                           "(ref A12-402)",
+                           plain::failoverLine("cumulo", 402, nimbus::orch::RefusalWords::RouterCredit).c_str());
+  // The stored line is as before the owner's copy pass (review B): the model reads what it read.
+  TEST_ASSERT_EQUAL_STRING("No reply: Anthropic had a server error (HTTP 500). Try again in a minute.",
+                           plain::exchangeLineStored(ExchangeErr::Server, "anthropic", 500).c_str());
 }
 
-// Lane E2-FIX11: a refusal's line carries the provider's own reason (the person cannot act on "HTTP 400"
-// alone), bounded, on one line, and never a key. One class test over the provider's known error types.
+// Lane E2-FIX11 made a refusal's line carry the provider's own reason; the owner's copy pass (E2-COPYA) keeps it out
+// of the line (the log and the held head's reasons keep it), bounded, on one line, and never a key. One class test
+// over the provider's known error types.
 static std::string anthropicError(const char* type, const std::string& message) {
   JsonDocument d;
   d["type"] = "error";
@@ -1199,34 +1252,60 @@ static std::string refusedLine(int status, const std::string& body) {
   TEST_ASSERT_TRUE(rig.out.err != ExchangeErr::None);
   expectOnePlainLine(rig.out);
   const std::string& l = rig.out.errorLine;
-  TEST_ASSERT_TRUE_MESSAGE(l.size() <= 60 + 160, l.c_str());   // the status words, and a reason of at most 160 bytes
+  TEST_ASSERT_TRUE_MESSAGE(l.size() <= 420, l.c_str());   // the device's words and at most 160 B of the service's
   TEST_ASSERT_TRUE_MESSAGE(l.find(" sk-") == std::string::npos, l.c_str());
   TEST_ASSERT_TRUE_MESSAGE(l.find("test-key") == std::string::npos, l.c_str());
   for (unsigned char c : l) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7f, l.c_str());   // printable ASCII only
-  // What may be kept is the line without the provider's words (F4).
-  TEST_ASSERT_EQUAL_STRING(plain::exchangeLine(rig.out.err, "anthropic", rig.out.httpStatus).c_str(), rig.out.errorLineStored.c_str());
+  // The owner's copy pass (E2-COPYA, the second read's ruling A): the stored line is as before the pass, with no
+  // provider words at all (E2-FIX11); the person's line carries them, marked as the service's, where the device does
+  // not know the cause.
+  TEST_ASSERT_EQUAL_STRING(plain::exchangeLineStored(rig.out.err, "anthropic", rig.out.httpStatus).c_str(),
+                           rig.out.errorLineStored.c_str());
+  if (!rig.out.reason.empty())
+    TEST_ASSERT_TRUE_MESSAGE(rig.out.errorLineStored.find(rig.out.reason) == std::string::npos,
+                             rig.out.errorLineStored.c_str());
   return l;
 }
 
-static const char* const kRefused400 = "No reply: Anthropic refused the request (HTTP 400).";
+static const char* const kRefused400 =
+    "Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps happening, check the "
+    "AI model on the device's web page under Assistant > Models. (ref A08-400)";
 
-static std::string reasonLine(const std::string& reason) {
-  return std::string("No reply: Anthropic refused the request (HTTP 400): ") + reason;
+// The person's line for a 400 refusal of class Other with the service's own words (ruling A of the second read).
+static std::string saidLine400(const std::string& reason) {
+  std::string l = kRefused400;
+  if (!reason.empty()) l.insert(l.size() - std::strlen(" (ref A08-400)"), " The service said: \"" + reason + "\"");
+  return l;
 }
 
-static void test_a_refusal_line_names_the_providers_reason() {
+// The provider's own words of a 400 refusal: the log, the held head's reasons and the person's line, marked as the
+// service's; never the stored line.
+static std::string reasonOf(const std::string& message) {
+  const std::string line = refusedLine(400, anthropicError("invalid_request_error", message));
+  const std::string reason = plain::refusalReason(anthropicError("invalid_request_error", message));
+  if (line.find("is refusing this access key") == std::string::npos)
+    TEST_ASSERT_EQUAL_STRING(saidLine400(reason).c_str(), line.c_str());
+  else
+    TEST_ASSERT_TRUE_MESSAGE(reason.empty() || line.find("The service said: \"" + reason + "\" (ref A11-400)") !=
+                                                   std::string::npos,
+                             line.c_str());
+  return reason;
+}
+
+static void test_a_refusal_line_names_no_providers_words() {
   const char* limit = "You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC.";
-  TEST_ASSERT_EQUAL_STRING(reasonLine(limit).c_str(), refusedLine(400, anthropicError("invalid_request_error", limit)).c_str());
+  TEST_ASSERT_EQUAL_STRING(std::string(limit).c_str(), reasonOf(limit).c_str());
   // The other known types: each line stays true for its class and carries no key.
   const std::string auth = refusedLine(401, anthropicError("authentication_error", "invalid x-api-key"));
-  TEST_ASSERT_TRUE(auth.find("refused the key") != std::string::npos);
+  TEST_ASSERT_TRUE(auth.find("the access key for the AI service (Anthropic) stopped working") != std::string::npos);
+  TEST_ASSERT_TRUE(auth.find("x-api-key") == std::string::npos);
   const std::string perm = refusedLine(403, anthropicError("permission_error", "Your API key does not have permission."));
-  TEST_ASSERT_TRUE(perm.find("refused the key") != std::string::npos);
+  TEST_ASSERT_TRUE(perm.find("(ref A06-403)") != std::string::npos);
   const std::string rate = refusedLine(429, anthropicError("rate_limit_error", "Number of request tokens has exceeded."));
-  TEST_ASSERT_TRUE(rate.find("limiting requests") != std::string::npos);
+  TEST_ASSERT_TRUE(rate.find("is busy right now") != std::string::npos);
   const std::string over = refusedLine(529, anthropicError("overloaded_error", "Overloaded"));
-  TEST_ASSERT_TRUE(over.find("server error") != std::string::npos);
-  // No readable message: the line is what it was.
+  TEST_ASSERT_TRUE(over.find("There's a problem at") != std::string::npos);
+  // No readable message: the line is the same.
   TEST_ASSERT_EQUAL_STRING(kRefused400, refusedLine(400, "<html>Bad Request</html>").c_str());
   TEST_ASSERT_EQUAL_STRING(kRefused400, refusedLine(400, "{}").c_str());
   TEST_ASSERT_TRUE(plain::refusalReason("").empty());   // an empty body names nothing
@@ -1234,27 +1313,92 @@ static void test_a_refusal_line_names_the_providers_reason() {
   // A 5,000-byte message is cut to 160 bytes with the cut marker (each two-byte character is one '?').
   std::string wide;
   for (int i = 0; i < 2500; ++i) wide += "\xC3\xA9";
-  const std::string big = refusedLine(400, anthropicError("invalid_request_error", wide));
-  TEST_ASSERT_EQUAL_STRING(reasonLine(std::string(157, '?') + "...").c_str(), big.c_str());
-  const std::string longAscii = refusedLine(400, anthropicError("invalid_request_error", std::string(5000, 'a') + " b"));
-  TEST_ASSERT_TRUE_MESSAGE(longAscii == kRefused400, longAscii.c_str());   // a 5,000-letter word reads as a token
+  TEST_ASSERT_EQUAL_STRING(std::string(std::string(157, '?') + "...").c_str(), reasonOf(wide).c_str());
+  TEST_ASSERT_TRUE(reasonOf(std::string(5000, 'a') + " b").empty());   // a 5,000-letter word reads as a token
   std::string words;
   while (words.size() < 5000) words += "word ";
-  const std::string longWords = refusedLine(400, anthropicError("invalid_request_error", words));
-  TEST_ASSERT_EQUAL_MESSAGE(52 + 160, (int)longWords.size(), longWords.c_str());   // 157 bytes, then "..."
+  const std::string longWords = reasonOf(words);
+  TEST_ASSERT_EQUAL_MESSAGE(160, (int)longWords.size(), longWords.c_str());   // 157 bytes, then "..."
   TEST_ASSERT_TRUE(longWords.compare(longWords.size() - 5, 5, "wo...") == 0);
   // Control characters become single spaces: one line.
-  const std::string ctl = refusedLine(400, anthropicError("invalid_request_error", "first\nsecond\r\n\tthird\x01 end"));
-  TEST_ASSERT_EQUAL_STRING(reasonLine("first second third end.").c_str(), ctl.c_str());
-  // The stored form never carries the reason (F4).
+  TEST_ASSERT_EQUAL_STRING(std::string("first second third end").c_str(), reasonOf("first\nsecond\r\n\tthird\x01 end").c_str());
+  // E2-CFIX1: the key's usage limit is a billing refusal (parked). Review A: never "out of credit" for it (only HTTP
+  // 402 or the router's typed reason say an empty account): the neutral words, then the service's own (the date access
+  // returns), marked as theirs; the stored line carries none of them (the second read's ruling A).
   Rig rig;
   rig.model.push(sp::httpError(400, anthropicError("invalid_request_error", limit)));
   expectOk(rig.run());
-  TEST_ASSERT_EQUAL_STRING(reasonLine(limit).c_str(), rig.out.errorLine.c_str());
-  // E2-CFIX1: the key's usage limit is a billing refusal (parked); the kept form is the billing line.
   TEST_ASSERT_TRUE(rig.out.parkHost);
-  TEST_ASSERT_EQUAL_STRING("No reply: Anthropic refused the key or the account has no credit (HTTP 400). Check the key and credit.",
-                           rig.out.errorLineStored.c_str());
+  TEST_ASSERT_EQUAL_STRING((std::string("Couldn't answer: the AI service (Anthropic) is refusing this access key, usually "
+                                        "for the account's credit or a limit set on it. Check the account on their "
+                                        "website. The service said: \"") +
+                            limit + "\" (ref A11-400)")
+                               .c_str(),
+                           rig.out.errorLine.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(rig.out.errorLineStored.find("regain") == std::string::npos, rig.out.errorLineStored.c_str());
+  TEST_ASSERT_EQUAL_STRING(limit, rig.out.reason.c_str());
+}
+
+// Review A: the one cause decision over every refusal class that names an account, in the exchange's own line.
+static void test_review_a_the_refusal_line_names_the_true_cause() {
+  struct Case {
+    const char* host;
+    int status;
+    const char* body;
+    const char* want;   // a part of the person's line
+  } cases[] = {
+      {"openai", 429, R"({"error":{"message":"You exceeded your current quota.","type":"insufficient_quota","code":"insufficient_quota"}})",
+       "is refusing this access key, usually for the account's credit or a limit set on it"},
+      {"anthropic", 402, R"({"type":"error","error":{"type":"billing_error","message":"Payment required"}})",
+       "is out of credit. Add credit on their website. (ref A11-402)"},
+      {"anthropic", 401, R"({"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}})",
+       "the access key for the AI service (Anthropic) stopped working"},
+  };
+  for (const Case& c : cases) {
+    Rig rig(c.host);
+    for (int i = 0; i < 8; ++i) rig.model.push(sp::httpError(c.status, c.body));
+    expectOk(rig.run());
+    TEST_ASSERT_TRUE_MESSAGE(rig.out.errorLine.find(c.want) != std::string::npos, rig.out.errorLine.c_str());
+  }
+  struct Routed {
+    int status;
+    const char* reason;
+    const char* want;
+  } routed[] = {
+      {402, "insufficient_credits", "Couldn't answer: your Cumulo credit has run out. Add credits on the Cumulo website. (ref A12-402)"},
+      {402, "credits_or_subscription_required", "your Cumulo account needs credits or a plan"},
+      {402, "budget_exceeded", "this device reached the monthly limit set in your Cumulo account"},
+      {403, "account_suspended", "your Cumulo account is on hold"},
+  };
+  for (const Routed& r : routed) {
+    Rig rig("cumulo", "anthropic/claude-sonnet-5-5");
+    rig.model.push(sp::httpError(r.status, std::string("{\"reason\":\"") + r.reason + "\"}"));
+    expectOk(rig.run());
+    TEST_ASSERT_TRUE_MESSAGE(rig.out.err == ExchangeErr::KeyRefused, r.reason);
+    TEST_ASSERT_TRUE_MESSAGE(rig.out.errorLine.find(r.want) != std::string::npos, rig.out.errorLine.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(rig.out.errorLine.find("access key") == std::string::npos, rig.out.errorLine.c_str());
+  }
+  // The router's credit clamp is not "busy": its own credit words, chosen by the action, driven end to end (the second
+  // read B8): below the cap floor (no resend), and after a capped resend the router refused again.
+  const char* clampLine = "Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo "
+                          "website, or try a shorter message. (ref A12-402)";
+  {
+    Rig rig("cumulo", "anthropic/claude-sonnet-5-5");
+    rig.model.push(sp::httpError(402, R"({"reason":"insufficient_credits_for_call","maxAffordableOutputTokens":10})"));
+    expectOk(rig.run());
+    TEST_ASSERT_TRUE(rig.out.err == ExchangeErr::RateLimited);
+    TEST_ASSERT_EQUAL(1, (int)rig.model.requests().size());   // under the floor: no capped resend
+    TEST_ASSERT_EQUAL_STRING(clampLine, rig.out.errorLine.c_str());
+  }
+  {
+    Rig rig("cumulo", "anthropic/claude-sonnet-5-5");
+    for (int i = 0; i < 2; ++i)
+      rig.model.push(sp::httpError(402, R"({"reason":"insufficient_credits_for_call","maxAffordableOutputTokens":1000})"));
+    expectOk(rig.run());
+    TEST_ASSERT_TRUE(rig.out.err == ExchangeErr::RateLimited);
+    TEST_ASSERT_EQUAL(2, (int)rig.model.requests().size());   // the one capped resend, refused again
+    TEST_ASSERT_EQUAL_STRING(clampLine, rig.out.errorLine.c_str());
+  }
 }
 
 // F2, F6: only printable ASCII reaches the line. Line separators, NEL and C1 controls are a space;
@@ -1265,16 +1409,16 @@ static void test_a_refusal_reason_is_printable_ascii_on_one_line() {
     const char* reason;
   } cases[] = {
       {"Bad request\xE2\x80\xA8No reply: Anthropic is out of credit.", "Bad request No reply: Anthropic is out of credit."},
-      {"one\xE2\x80\xA9two\xC2\x85three\xC2\x80" "four", "one two three four."},
-      {"see \xE2\x80\xAE" "004 PTTH\xE2\x80\xAC here", "see ?004 PTTH? here."},
-      {"zero\xE2\x80\x8Bwidth \xE2\x81\xA6isolate\xE2\x81\xA9", "zero?width ?isolate?"},   // ends in '?': no '.'
+      {"one\xE2\x80\xA9two\xC2\x85three\xC2\x80" "four", "one two three four"},
+      {"see \xE2\x80\xAE" "004 PTTH\xE2\x80\xAC here", "see ?004 PTTH? here"},
+      {"zero\xE2\x80\x8Bwidth \xE2\x81\xA6isolate\xE2\x81\xA9", "zero?width ?isolate?"},
 
-      {"caf\xC3\xA9 \xF0\x9F\x98\x80 ok", "caf? ? ok."},
-      {"\xE2\x80\xA8\xE2\x80\xA8 trimmed \xC2\x85", "trimmed."},
+      {"caf\xC3\xA9 \xF0\x9F\x98\x80 ok", "caf? ? ok"},
+      {"\xE2\x80\xA8\xE2\x80\xA8 trimmed \xC2\x85", "trimmed"},
   };
   for (const Case& c : cases) {
-    const std::string l = refusedLine(400, anthropicError("invalid_request_error", c.message));
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(reasonLine(c.reason).c_str(), l.c_str(), c.reason);
+    const std::string l = reasonOf(c.message);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(std::string(c.reason).c_str(), l.c_str(), c.reason);
     for (unsigned char ch : l) TEST_ASSERT_TRUE_MESSAGE(ch >= 0x20 && ch < 0x7f, l.c_str());
   }
 }
@@ -1294,12 +1438,10 @@ static void test_the_key_rule_keeps_ordinary_reasons_and_drops_keys() {
       "messages.1.content.0.tool_result.tool_use_id: String should match pattern",
       "This task-level risk-free check failed",
   };
-  for (const char* m : shown)
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(reasonLine(std::string(m) + ".").c_str(),
-                                     refusedLine(400, anthropicError("invalid_request_error", m)).c_str(), m);
+  for (const char* m : shown) TEST_ASSERT_EQUAL_STRING_MESSAGE(std::string(m).c_str(), reasonOf(m).c_str(), m);
   // Backticks are shown as plain quotes (item F1), and the dated model id stays.
-  TEST_ASSERT_EQUAL_STRING(reasonLine("The model 'gpt-4o-mini-2024-07-18' does not exist.").c_str(),
-                           refusedLine(400, anthropicError("invalid_request_error", "The model `gpt-4o-mini-2024-07-18` does not exist")).c_str());
+  TEST_ASSERT_EQUAL_STRING(std::string("The model 'gpt-4o-mini-2024-07-18' does not exist").c_str(),
+                           reasonOf("The model `gpt-4o-mini-2024-07-18` does not exist").c_str());
   const std::string dropped[] = {
       "Invalid key " + fake({"sk", "-ant-", "api03-", "Xq7pL2mN", "9vB4kR8t", "Y1wE5zA3", "sD6fG0hJ", "-", "u8iO2pK4", "lM6nB9vC", "1xZ3_qW5", "eR7tY9uA"}),
       fake({"bad header Author", "ization: Bea", "rer abc"}),
@@ -1309,8 +1451,7 @@ static void test_the_key_rule_keeps_ordinary_reasons_and_drops_keys() {
       "bot " + fake({"123456789", ":", "AAHdqTcv", "CH1vGWJx", "fSeofSAs", "0K5PALDs", "-aw"}),
       fake({"the sk", "-proj-abc key"}),
   };
-  for (const std::string& m : dropped)
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(kRefused400, refusedLine(400, anthropicError("invalid_request_error", m)).c_str(), m.c_str());
+  for (const std::string& m : dropped) TEST_ASSERT_TRUE_MESSAGE(reasonOf(m).empty(), m.c_str());
 }
 
 // F1: no markup of the reason is read. Each row is one construct nimbus::tgHtml maps (lib/core/src/tg_html.cpp)
@@ -1331,11 +1472,14 @@ static void test_no_markup_in_a_reason_is_read() {
       {"- bullet", "\xE2\x80\xA2"},
   };
   const char* noTag[] = {"<a", "<b", "<i", "<code", "<pre", "<s", "<u", "<blockquote", "<tg-", "<span", "\xE2\x80\xA2"};
+  // The line and the reason (the log's, the held head's: always after the device's own words) each read literally.
   auto expectLiteral = [&](const std::string& message) {
-    const std::string line = refusedLine(400, anthropicError("invalid_request_error", message));
-    const std::string html = nimbus::tgHtml(line);
-    for (const char* t : noTag) TEST_ASSERT_TRUE_MESSAGE(html.find(t) == std::string::npos, html.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(html.find('<') == std::string::npos, html.c_str());   // any tag tgHtml may emit later
+    for (const std::string& text :
+         {refusedLine(400, anthropicError("invalid_request_error", message)), "Refused: " + reasonOf(message)}) {
+      const std::string html = nimbus::tgHtml(text);
+      for (const char* t : noTag) TEST_ASSERT_TRUE_MESSAGE(html.find(t) == std::string::npos, html.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(html.find('<') == std::string::npos, html.c_str());   // any tag tgHtml may emit later
+    }
   };
   for (const Construct& c : table) {
     TEST_ASSERT_TRUE_MESSAGE(nimbus::tgHtml(c.sample).find(c.tag) != std::string::npos, c.sample);
@@ -1354,11 +1498,10 @@ static void test_no_markup_in_a_reason_is_read() {
       expectLiteral(m);
     }
   // '<', '>' and '&' from the reason arrive escaped.
-  const std::string html = nimbus::tgHtml(refusedLine(400, anthropicError("invalid_request_error", "a <b>x</b> & <a href=\"u\">y</a>")));
+  const std::string html = nimbus::tgHtml(reasonOf("a <b>x</b> & <a href=\"u\">y</a>"));
   TEST_ASSERT_TRUE_MESSAGE(html.find("a &lt;b&gt;x&lt;/b&gt; &amp; &lt;a href=\"u\"&gt;y&lt;/a&gt;") != std::string::npos, html.c_str());
   // A bare visible URL may stay.
-  TEST_ASSERT_EQUAL_STRING(reasonLine("See https://e.example/docs.").c_str(),
-                           refusedLine(400, anthropicError("invalid_request_error", "See https://e.example/docs")).c_str());
+  TEST_ASSERT_EQUAL_STRING(std::string("See https://e.example/docs").c_str(), reasonOf("See https://e.example/docs").c_str());
 }
 
 // Lane E2-FIX13 (test gap of E2-FIX11): the web chat shows the refusal line through its own renderer
@@ -1440,16 +1583,15 @@ static void test_a_reason_rides_no_other_class_and_every_body_shape_yields_it() 
   }
   const ExchangeErr classes[] = {ExchangeErr::Transport, ExchangeErr::Server, ExchangeErr::RateLimited, ExchangeErr::ContextRefused,
                                  ExchangeErr::KeyRefused, ExchangeErr::Cut, ExchangeErr::Malformed, ExchangeErr::Blocked};
-  // E2-CFIX1: a billing refusal at 400 carries its reason (ExchangeResult::reason is set only for one); at any
-  // other status the key line stays as it was.
-  TEST_ASSERT_EQUAL_STRING(plain::exchangeLine(ExchangeErr::KeyRefused, "anthropic", 401).c_str(),
-                           plain::exchangeLine(ExchangeErr::KeyRefused, "anthropic", 401, "Distinct provider words").c_str());
-  for (ExchangeErr e : classes) {
-    if (e == ExchangeErr::KeyRefused) continue;
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::exchangeLine(e, "anthropic", 400).c_str(),
-                                     plain::exchangeLine(e, "anthropic", 400, "Distinct provider words").c_str(),
-                                     plain::exchangeErrSlug(e));
-  }
+  // The second read's ruling A: only class Other's line (a cause the device does not know) carries the service's
+  // words; no stored line ever does.
+  for (ExchangeErr e : classes) TEST_ASSERT_TRUE(plain::exchangeLine(e, "anthropic", 400).find("Distinct") == std::string::npos);
+  Rig other;
+  other.model.push(sp::httpError(400, body));
+  expectOk(other.run());
+  TEST_ASSERT_EQUAL_STRING(saidLine400("Distinct provider words").c_str(), other.out.errorLine.c_str());
+  TEST_ASSERT_TRUE(other.out.errorLineStored.find("Distinct") == std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("Distinct provider words", other.out.reason.c_str());
   const char* shapes[] = {
       R"({"type":"error","error":{"type":"invalid_request_error","message":"Distinct provider words"}})",   // Anthropic
       R"({"error":{"message":"Distinct provider words","type":"invalid_request_error","code":null}})",     // OpenAI
@@ -1486,7 +1628,9 @@ static void test_a_stale_reason_never_joins_a_later_status() {
   TEST_ASSERT_TRUE(rig.out.err == ExchangeErr::Other);
   TEST_ASSERT_EQUAL(500, rig.out.httpStatus);
   TEST_ASSERT_TRUE_MESSAGE(rig.out.errorLine.find("stale") == std::string::npos, rig.out.errorLine.c_str());
-  TEST_ASSERT_EQUAL_STRING("No reply: Anthropic refused the request (HTTP 500).", rig.out.errorLine.c_str());
+  TEST_ASSERT_EQUAL_STRING("Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps "
+                           "happening, check the AI model on the device's web page under Assistant > Models. (ref A08-500)",
+                           rig.out.errorLine.c_str());
 }
 
 static void test_provider_slug_of_a_head() {
@@ -1714,7 +1858,8 @@ int main(int, char**) {
   RUN_TEST(test_no_body_string_over_the_guard_is_sent);
   RUN_TEST(test_a_routed_head_follows_the_refusal_contract);
   RUN_TEST(test_every_error_class_has_one_plain_line);
-  RUN_TEST(test_a_refusal_line_names_the_providers_reason);
+  RUN_TEST(test_a_refusal_line_names_no_providers_words);
+  RUN_TEST(test_review_a_the_refusal_line_names_the_true_cause);
   RUN_TEST(test_a_refusal_reason_is_printable_ascii_on_one_line);
   RUN_TEST(test_the_key_rule_keeps_ordinary_reasons_and_drops_keys);
   RUN_TEST(test_no_markup_in_a_reason_is_read);

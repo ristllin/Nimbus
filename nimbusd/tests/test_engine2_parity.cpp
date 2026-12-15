@@ -318,11 +318,20 @@ void caseChoiceAndWayBack(ndtest::Ctx& c) {
   }
   c.ok(user && answer, "the turn's message and answer are in engine 1's day stream, tagged e2");
   c.ok(h.stats.turns.load() == 1 && h.stats.lastOut.load() > 0, "engine 2's counters count the turn");
-  c.ok(!has(nimbusd::hostedOwnerLine(agent::plain::kNotLoadedLine), "card") &&
-           !has(nimbusd::hostedOwnerLine(agent::plain::kHeldWaitingLine), "card") &&
-           !has(nimbusd::hostedOwnerLine(agent::plain::kImportStuckLine), "device"),
-       "the binding's owner lines name the instance, not a card or device");
   ndtest::rmTree(dir);
+}
+
+void caseOwnerLinesByKind(ndtest::Ctx& c) {
+  std::printf("  (f2) the binding's owner lines, by kind\n");
+  using K = agent::plain::OwnerLine;
+  c.ok(!has(nimbusd::hostedOwnerLine(K::NotLoaded), "card") && !has(nimbusd::hostedOwnerLine(K::HeldWaiting), "card") &&
+           !has(nimbusd::hostedOwnerLine(K::ImportStuck), "device"),
+       "the binding's owner lines name the instance, not a card or device");
+  // E2-COPYA: chosen by kind, never by text: two kinds with the same words are told apart.
+  c.ok(std::string(agent::plain::kHeldWaitingLine) == agent::plain::kHeldImportingLine &&
+           nimbusd::hostedOwnerLine(K::HeldImporting) == agent::plain::kHeldImportingLine &&
+           nimbusd::hostedOwnerLine(K::HeldWaiting) != nimbusd::hostedOwnerLine(K::HeldImporting),
+       "a held-importing line keeps its own words though a held-waiting line has the same ones");
 }
 
 struct Resp {
@@ -526,6 +535,7 @@ int main() {
   caseScopes(c);
   caseOutside(c);
   caseChoiceAndWayBack(c);
+  caseOwnerLinesByKind(c);
   caseState(c);
   caseMemberRoutine(c);
   caseNoEngine1Fold(c);

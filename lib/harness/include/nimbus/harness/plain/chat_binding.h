@@ -79,6 +79,8 @@
 namespace agent {
 namespace plain {
 
+enum class OwnerLine : uint8_t;   // which owner line a binding says (defined below with the lines)
+
 struct ChatBindingDeps {
   const Platform* platform = nullptr;            // nowMs, delayMs, nowEpoch, allocLarge, freeLarge
   HttpTransport* transport = nullptr;            // the head and the summarizer (one TLS slot)
@@ -86,6 +88,9 @@ struct ChatBindingDeps {
   nimbus::orch::ToolRegistry* registry = nullptr;   // the device's shared registry
   // One part the deliver function already made; true when the channel took it.
   std::function<bool(const std::string& chatId, const std::string& part)> sendPart;
+  // The words of an owner line by its kind (null: the binding's own words, ownerLineText). The hosted daemon names
+  // its disk in place of the card (nimbusd/src/engine2_parity.h hostedOwnerLine).
+  std::function<std::string(OwnerLine)> ownerLineWords;
   std::function<std::string()> key;              // the head's key, read at render time, never stored
   std::function<std::string(const nimbus::orch::Principal&)> pinnedNotes;   // null: none
   // E2-Z6 G05: the owner's stored directive (device store::sysPrompt, hosted settings directive), read each
@@ -236,55 +241,119 @@ struct ChatBindingDeps {
 
 // The owner's line on every turn while the stored conversation could not be loaded (lane
 // E2-STORE, finding S5). Owner-facing only: sent to the owner's chat after the turn, never
-// stored and never shown to a model.
+// stored and never shown to a model. The owner's copy pass of 15 Dec 2026 (lane E2-COPYA) words every line of this
+// block; saying each once per episode instead of every turn is deferred.
 inline constexpr char kNotLoadedLine[] =
-    "The stored conversation could not be loaded; what you say now is kept in memory only until the card is back.";
+    "The assistant can't open its saved conversation right now, so it may forget new messages after a restart. If "
+    "this lasts, unplug the power and battery for ten seconds, then plug it back in. (ref S03)";
 // Lane E2-FIX3 (finding R1, ruling 116): the owner's line on each turn while the history import holds
-// the chat (owner-facing only, as kNotLoadedLine). Stuck: it failed the same way twice in a row.
+// the chat (owner-facing only, as kNotLoadedLine). Stuck: it failed the same way twice in a row. While the import
+// still runs nothing is said (E2-COPYA).
 inline constexpr char kImportStuckLine[] =
-    "The earlier conversation could not be imported, so what you say now is kept in memory only. Send /clear "
-    "to keep it in a new conversation; the earlier one stays stored on the device.";
-inline constexpr char kImportPendingLine[] =
-    "The earlier conversation is not imported yet; what you say now is kept in memory only until it is.";
-// Another chat (or role) refused while this binding holds turns in RAM. Stuck import: /clear in the
-// held chat gets out (E2-FIX3).
+    "After the update, the assistant couldn't load your earlier conversation, so this chat won't be kept after a "
+    "restart. Send /clear to start a new one that is saved. The old one stays on the device, but the assistant won't "
+    "remember it in the new chat. (ref S04)";
+// Another chat (or role) refused while this binding holds turns in RAM (E2-FIX3, E2-FIX5, E2-Z40, E2-Z24): the
+// refused person is told only that the assistant can't answer; the owner's own chat has the actionable line.
 inline constexpr char kHeldElsewhereLine[] =
-    "This chat cannot start while another conversation is held in memory because its earlier history could "
-    "not be imported. Send /clear in that chat to store it and go on.";
+    "The assistant can't answer right now. Please let the person who set up this device know.";
 // Lane E2-FIX5 (finding L2): the other held states. A restart would lose the held turns, so neither
 // line advises one; each ends by itself (the card answers again, the import's next try succeeds).
-inline constexpr char kHeldWaitingLine[] =
-    "This chat cannot start yet: another conversation is kept in memory because the card is not storing it "
-    "now. It is stored by itself when the card answers again. Send the message again later.";
+inline constexpr char kHeldWaitingLine[] = "The assistant can't answer right now. Send your message again in a few minutes.";
 // Lane E2-Z40 (review wave 6, confirmed 1): a stand-in conversation (E2-Z34) whose number the card, now answering,
 // still cannot tell (the number file is there and does not read): the chat's own line names /clear, which stores
 // the held turns as the start of a new conversation; another chat is refused with the second line (PC-0544).
 inline constexpr char kNumberUnreadLine[] =
-    "The number of this chat's conversation could not be read from the card. Send /clear to start a new "
-    "conversation; the earlier ones stay stored on the device.";
-inline constexpr char kHeldNumberUnreadLine[] =
-    "This chat cannot start while another conversation is kept in memory because its number could not be read "
-    "from the card. Send /clear in that chat to store it and go on.";
-inline constexpr char kHeldImportingLine[] =
-    "This chat cannot start yet: another conversation is kept in memory until its earlier history is "
-    "imported. Send the message again in a minute.";
+    "The assistant couldn't open your saved conversation. Send /clear to start a new one. Earlier conversations stay "
+    "saved on the device. (ref S05)";
+inline constexpr char kHeldNumberUnreadLine[] = "The assistant can't answer right now. Please let the person who set up this device know.";
+inline constexpr char kHeldImportingLine[] = "The assistant can't answer right now. Send your message again in a few minutes.";
 // E2-Z24 (review item 15): no storage at all this boot (no card, internal flash not mounted): the one conversation
 // lives only in memory and ends at restart; another chat is refused with this, and a new head or settings take
 // effect only after a restart (dropping the binding would drop the conversation, ruling 81).
 inline constexpr char kHeldNoStorageLine[] =
-    "This chat cannot start: another conversation is kept in memory until the next restart (no storage this boot).";
+    "The assistant can't answer right now. Please let the person who set up this device know.";
 inline constexpr char kNoStorageChangeLine[] =
-    "This device has no storage this boot: the new model or settings take effect after the next restart.";
+    "Saved. The new settings start after the next restart, because the memory card isn't working right now.";
+// Which of the lines above a binding says, by kind: a host that words them its own way (the hosted daemon's disk in
+// place of the card) chooses by this, never by the text (several kinds share their words since E2-COPYA).
+enum class OwnerLine : uint8_t {
+  None = 0,
+  NotLoaded,          // kNotLoadedLine
+  ImportStuck,        // kImportStuckLine
+  NumberUnread,       // kNumberUnreadLine
+  HeldElsewhere,      // kHeldElsewhereLine
+  HeldWaiting,        // kHeldWaitingLine
+  HeldNumberUnread,   // kHeldNumberUnreadLine
+  HeldImporting,      // kHeldImportingLine
+};
+inline const char* ownerLineText(OwnerLine k) {
+  switch (k) {
+    case OwnerLine::NotLoaded: return kNotLoadedLine;
+    case OwnerLine::ImportStuck: return kImportStuckLine;
+    case OwnerLine::NumberUnread: return kNumberUnreadLine;
+    case OwnerLine::HeldElsewhere: return kHeldElsewhereLine;
+    case OwnerLine::HeldWaiting: return kHeldWaitingLine;
+    case OwnerLine::HeldNumberUnread: return kHeldNumberUnreadLine;
+    case OwnerLine::HeldImporting: return kHeldImportingLine;
+    case OwnerLine::None: break;
+  }
+  return nullptr;
+}
+// The same held states told to the OWNER (any of his chats; review C5 of the copy pass): he is the one who can act,
+// so his line says what holds the chat and the way out. Members and strangers get the lines above. `hisChat`: the
+// chat held in memory is one of his (second read C3): when it is another person's, he is told so, with a step he
+// can take, never "/clear in that chat".
+inline const char* ownerHeldLine(OwnerLine k, bool hisChat = true) {
+  if (!hisChat) {
+    switch (k) {
+      case OwnerLine::HeldElsewhere:
+      case OwnerLine::HeldNumberUnread:
+        return "Another person's chat couldn't open its saved conversation and is holding it in memory, so this chat "
+               "can't start yet. Ask them to send /clear in their chat; then this chat can start.";
+      case OwnerLine::HeldWaiting:
+        return "Another person's chat is waiting for the memory card, so this chat can't start yet. Check that the "
+               "memory card is in place, then send your message again.";
+      case OwnerLine::HeldImporting:
+        return "Another person's chat is still loading its earlier conversation. Send your message again in a "
+               "minute.";
+      default: break;
+    }
+  }
+  switch (k) {
+    case OwnerLine::HeldElsewhere:
+      return "Another of your chats is holding its conversation in memory because its earlier history couldn't be "
+             "loaded. Send /clear in that chat to save it, then this chat can start.";
+    case OwnerLine::HeldNumberUnread:
+      return "Another of your chats couldn't open its saved conversation. Send /clear in that chat, then this chat "
+             "can start.";
+    case OwnerLine::HeldWaiting:
+      return "Another of your chats is waiting for the memory card, so this chat can't start yet. Send your message "
+             "again once the card works again.";
+    case OwnerLine::HeldImporting:
+      return "Another of your chats is still loading its earlier conversation. Send your message again in a minute.";
+    default: break;
+  }
+  return ownerLineText(k);
+}
+inline constexpr char kOwnerHeldNoStorageLine[] =
+    "Only the chat you used first can run until the device restarts, because the memory card isn't working.";
+inline constexpr char kOwnerHeldNoStorageOtherLine[] =
+    "Another person's chat holds the assistant until the device restarts, because the memory card isn't working. "
+    "Check the memory card, then restart the device (unplug it and plug it back in).";
+
 // What the resident binding does with no storage tier: kept for its own chat (`tell`: the change line, once), and
 // another chat is refused with kHeldNoStorageLine.
 struct NoTierResident {
   bool serve = false;      // the resident binding serves this message
   const char* line = nullptr;   // the refusal (another chat) or the once-told change line (same chat)
 };
-inline NoTierResident noTierResident(bool sameChat, bool changed, bool changeTold) {
+inline NoTierResident noTierResident(bool sameChat, bool changed, bool changeTold, bool owner = false,
+                                     bool residentOwner = true) {
   NoTierResident r;
   r.serve = sameChat;
-  if (!sameChat) r.line = kHeldNoStorageLine;
+  if (!sameChat)
+    r.line = !owner ? kHeldNoStorageLine : residentOwner ? kOwnerHeldNoStorageLine : kOwnerHeldNoStorageOtherLine;
   else if (changed && !changeTold) r.line = kNoStorageChangeLine;
   return r;
 }
@@ -511,10 +580,15 @@ class ChatBinding {
   bool importStuck() const { return importPending_ && movedTo_.empty() && cardAnswered_ && sameFailures_ >= 2; }
   // The owner's line for another chat or role refused while this binding holds turns in RAM: the
   // true cause, never a restart (E2-FIX5, L2).
-  const char* elsewhereLine() const {
-    if (importStuck()) return kHeldElsewhereLine;
-    if (provisional_ && numberUnread_) return kHeldNumberUnreadLine;   // E2-Z40
-    return importPending_ && movedTo_.empty() && cardAnswered_ ? kHeldImportingLine : kHeldWaitingLine;
+  // `owner`: the refused sender is the owner (review C5): the line with the way out; `residentOwner`: the chat held
+  // here is his too (second read C3).
+  const char* elsewhereLine(bool owner = false, bool residentOwner = true) const {
+    return owner ? ownerHeldLine(elsewhereKind(), residentOwner) : ownerLineText(elsewhereKind());
+  }
+  OwnerLine elsewhereKind() const {
+    if (importStuck()) return OwnerLine::HeldElsewhere;
+    if (provisional_ && numberUnread_) return OwnerLine::HeldNumberUnread;   // E2-Z40
+    return importPending_ && movedTo_.empty() && cardAnswered_ ? OwnerLine::HeldImporting : OwnerLine::HeldWaiting;
   }
   // The key storeHeldAs is storing the held turns into ("" before it was asked).
   const std::string& movedTo() const { return movedTo_; }
@@ -692,11 +766,13 @@ class ChatBinding {
   }
   // After a turn ran: the unloaded line, the park, the breaker, the progress line and the usage.
   void turnDone(const ChatMessage& msg, const TurnOutcome& out, bool person) {
-    if (engine_->unloaded() && d_.sendPart) (void)d_.sendPart(cfg_.chatId, unloadedLine());
+    const OwnerLine k = engine_->unloaded() ? unloadedKind() : OwnerLine::None;
+    if (k != OwnerLine::None && d_.sendPart)
+      (void)d_.sendPart(cfg_.chatId, d_.ownerLineWords ? d_.ownerLineWords(k) : std::string(ownerLineText(k)));
     noteHead(msg, out);   // E2-FIX14: the shared park learns what the head answered
     settleRouter(out);    // E2-Z6 G30
     breaker_.spent(person, out.end.microUsd, d_.platform->nowMs());
-    if (reporter_) reporter_->close(d_.platform->nowMs());
+    if (reporter_) reporter_->close(d_.platform->nowMs(), out.delivered);   // "Done." only with a reply (E2-COPYA)
     if (d_.usage) d_.usage(out);
     // G04: engine 1's raise-once check on the owner's own completed turn, over the reply as it left.
     if (d_.observeOpenQ && who_.owner && personTrigger(msg.trigger) && out.delivered)
@@ -907,11 +983,12 @@ class ChatBinding {
   void say(const char* line) const {
     if (d_.log) d_.log(std::string(line));
   }
-  // The owner's line for an unloaded turn, naming the true cause (E2-FIX3, ruling 116).
-  const char* unloadedLine() const {
-    if (importStuck()) return kImportStuckLine;
-    if (provisional_ && numberUnread_) return kNumberUnreadLine;   // E2-Z40: the card is back, the number is not
-    return importPending_ && cardAnswered_ ? kImportPendingLine : kNotLoadedLine;
+  // The owner's line for an unloaded turn, naming the true cause (E2-FIX3, ruling 116); null while the import still
+  // runs (the owner's copy pass, E2-COPYA: it says nothing until the import fails).
+  OwnerLine unloadedKind() const {
+    if (importStuck()) return OwnerLine::ImportStuck;
+    if (provisional_ && numberUnread_) return OwnerLine::NumberUnread;   // E2-Z40: the card is back, the number is not
+    return importPending_ && cardAnswered_ ? OwnerLine::None : OwnerLine::NotLoaded;
   }
   // Every binding boot needs is there.
   bool bound() const {
@@ -1088,8 +1165,12 @@ class ChatBinding {
     // R13: the latch is taken only once the line went out (noteHead), so a failed stand-in reply keeps the notice.
     if (!parked || e.paused || e.noticed || msg.trigger != Trigger::Owner || !ownerChat()) return true;
     const HeldReasons::Reason r = heldReasons().of(cfg_.provider, e.httpStatus);
-    in.startLine = failoverLine(cfg_.provider, ExchangeErr::KeyRefused, r.status, r.text, to.front().model);
-    in.startStored = failoverLine(cfg_.provider, ExchangeErr::KeyRefused, r.status, std::string(), to.front().model);
+    // The owner's copy pass (E2-COPYA): the cause and its one step by the one cause decision (orch::refusalWordsFor:
+    // "out of credit" only at HTTP 402 or the router's typed reason), the service's own words where the cause is not
+    // known; the stored form as before the pass, with no provider words (E2-FIX11).
+    const auto words = orch::refusalWordsFor(e.kind, e.cause, e.httpStatus, r.modelOnly);
+    in.startLine = failoverLine(cfg_.provider, r.status, words, r.text);
+    in.startStored = failoverLineStored(cfg_.provider, ExchangeErr::KeyRefused, r.status, std::string(), to.front().model);
     startTold_ = true;
     return true;
   }
@@ -1104,7 +1185,8 @@ class ChatBinding {
     const uint32_t now = d_.platform->nowMs();
     const bool refusedAgain = probeTurn_ && out.parkHost && !out.switches;
     // R3: only the owner's chat takes the episode's notice: a member's or group's line never tells him.
-    noteHeadOutcome(cfg_.provider, key, out, msg.probe, /*told=*/!refusedAgain && ownerChat(), now);
+    // E2-COPYA: told only when the head's refusal line reached him (not when its fallback failed too).
+    noteHeadOutcome(cfg_.provider, key, out, msg.probe, /*told=*/!refusedAgain && ownerChat() && !out.parkUntold, now);
     if (startTold_ && out.delivered && !out.statusText.empty())   // R13: the stand-in's notice went out
       (void)orch::providerPark().noticeDue(cfg_.provider.c_str());
     startTold_ = false;

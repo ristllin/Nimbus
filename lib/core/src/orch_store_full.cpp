@@ -27,16 +27,16 @@ bool StoreFullEpisode::takeNotice() { return notice_.exchange(false); }
 
 bool StoreFullEpisode::takeReclaimNotice() { return reclaimNotice_.exchange(false); }
 
+// The owner's copy pass of 15 Dec 2026 (lane E2-COPYA). Telegram puts the device's name before each ("Lumi: ..."),
+// which the coordinator's ruling keeps.
 const char kStoreFullNotice[] =
-    "the file store is full, so new photos and files are not saved to it. To make room, "
-    "open the device web page, delete files you don't need in the Memory tab's Files "
-    "section, then send them again.";
+    "File storage is full, so new photos and files aren't being saved. Delete files you don't need on the device's "
+    "web page (Memory > Files), then send them again.";
 
+// E2-COPYA asked for the log only and a quiet line in the Files section; that line does not exist yet (deferred
+// row background:storage.file_store_reclaimed), so the notice stays, in the same plain words.
 const char kStoreReclaimNotice[] =
-    "the file store reached its space limit, so the oldest saved copies of received "
-    "photos and files were removed to make room. Your own files were not touched. To "
-    "keep more of them, open the device web page and delete files you don't need in the "
-    "Memory tab's Files section.";
+    "Older copies of received photos and files were cleared to make room. Your own files weren't touched.";
 
 std::string storeFullFact(bool photo, bool inHistory) {
   std::string out =

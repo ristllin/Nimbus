@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 102 sections, ~126 KB (from 137 KB of markdown).
+// 13 files, 102 sections, ~127 KB (from 138 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -1200,12 +1200,12 @@ page, to see what happened and the one next step. The same list is in
 `/api/state` under `degraded` (`count`, `gen`, and one `id`, `line` and `why` for each).
 
 | Line | What it means | What to do |
-| Anthropic down, Mistral answers | The provider you chose as your main one did not answer the last turn, so a later choice answered. The line names both (and the one between, on the details card); a long pair of names is shortened to fit (Custom down, Cumulo answers). It clears when a turn is answered by your main provider again, or after half an hour with no failed turn once the provider is no longer held off. | The details card says why (out of credit, key refused, a monthly limit) and the one fix. Nothing if it was a passing outage. |
-| OpenAI is out of credit, Mistral key refused, Cumulo Nimbus needs a plan | A provider is out of credit, refused its key, hit its monthly limit or is paused. Providers already named in the first line are not repeated. | Add credit or fix the key under Assistant > Models; it is checked again by itself. A provider you paused stays paused until you resume it under Assistant > Usage. |
-| Memory is keyword-only, saves queued | Embeddings are unavailable, so memory search matches words only and new memories wait in a queue. Nothing is lost. | The details card names the cause and its fix: credit or a key (Assistant > Models), a wrong size or no model (Memory > Embedding model), or a passing timeout, which is tried again by itself. Queued memories are stored once embeddings answer. |
+| Using backup AI | The AI service you chose as your main one did not answer the last message, so a backup answered. The details card names both. It clears when your main service answers again, or after half an hour with no failed message once it is no longer held off. | The details card says why (out of credit, key refused, a monthly limit) and the one fix. Nothing if it was a passing outage: it switches back by itself. |
+| OpenAI is out of credit, OpenAI refuses the account, Mistral key refused, Mistral refuses a key or model, Cumulo Nimbus needs a plan, Cumulo Nimbus account on hold | A provider is out of credit (it said so with HTTP 402), refuses the account for its credit or a limit set on it, refused its key, refuses a key or the AI model picked for it (HTTP 403), hit its monthly limit or is paused, or the Cumulo account needs a plan, reached its budget or is on hold. Providers already named in the first line are not repeated. | Add credit or check the account on the provider's website, fix the key or pick another model under Assistant > Models; it is checked again by itself. A provider you paused stays paused until you resume it under Assistant > Usage. |
+| Memory recall limited, New memories waiting to save | Embeddings are unavailable, so the assistant may not recall things unless you use the same words as before, and new memories wait. Nothing is lost. | The details card names the cause and its fix: credit or a key (Assistant > Models), a wrong size or no model (Memory > Embedding model), or a passing timeout, which is tried again by itself. Queued memories are stored once embeddings answer. |
 | File storage is full, Device storage is full | The file store or the internal storage has no room, so new photos, files or memories are not saved. | Delete files you do not need in the Memory tab's Files section. |
-| Telegram is not responding, Telegram has stopped, Telegram rejects the bot token, Telegram is unreachable | The Telegram loop stopped checking in, is not running, was refused by Telegram, or cannot reach it. Not shown while Wi-Fi is down (the Wi-Fi glyph says that). | Set a new bot token under Assistant > Connectors > Telegram, or restart the device. |
-| Clock not synced | The clock has not synced two minutes after start, so routines, the nightly dream and dated memories wait. | Check Wi-Fi. It keeps trying by itself. |
+| Telegram messages delayed, Telegram stopped, Telegram connection code refused, Can't reach Telegram | The device has not heard from Telegram for a while, is not receiving Telegram messages, had its bot token refused, or cannot reach Telegram. Not shown while Wi-Fi is down (the Wi-Fi glyph says that). | Set a new bot token under Assistant > Connectors > Telegram, or restart the device. |
+| Time not set yet | The clock has not synced two minutes after start, so routines and reminders wait. | Check Wi-Fi. It keeps trying by itself. |
 
 It is calm on purpose: a line appears only after its cause has held for ten seconds
 and goes only after it has been gone for thirty, so a flapping connection does not make

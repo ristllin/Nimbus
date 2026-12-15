@@ -1,10 +1,10 @@
 [provider freeze]
-Paid AI calls to Anthropic are paused. This month's estimated Anthropic spend ($50.12) reached the $50.00 monthly limit you set, so replies, helpers, memory, voice, photos and images stop using Anthropic; other providers keep working. It resumes on 1 November, or as soon as the limit is raised on the device's web page (Assistant > Usage).
+Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $50.00 limit you set. The other AI services keep working. It starts again on 1 November. To raise it now, use the device's web page under Assistant > Usage.
 [provider warning]
-This month's estimated Anthropic spend is $40.10, 80% of the $50.00 monthly limit you set. At the limit, paid calls to Anthropic pause until it is raised or the period ends. To change it, open the device's web page, go to Assistant > Usage, and raise its monthly limit.
+Heads-up: about $40.10 spent on your AI service (Anthropic) this month, 80% of the $50.00 limit you set. At the limit, replies through it pause until next month. Change it on the device's web page under Assistant > Usage.
 [daily warning]
-About $5.20 spent on AI today, past your daily warning of $5.00. Spending continues; this is a heads-up. Change the warning on Assistant > Usage.
+Heads-up: about $5.20 spent on AI today, more than your $5.00 daily alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on the device's web page.
 [migration, provider limits, overall off]
-New in this update: the monthly limits you set per provider now stop paid AI calls. At its limit a provider pauses for replies, helpers, memory, voice, photos and images, and the others keep working. Limits that apply: Anthropic $50.00, OpenAI $10.00, Z.ai $10.00. Every other provider has no limit. The overall monthly ceiling is off because you set provider limits; you can turn it on under Assistant > Usage. To change a limit, open the device's web page and go to Assistant > Usage.
+New: the monthly limits you set for each AI service now apply (Anthropic $50.00, OpenAI $10.00, Z.ai $10.00). When one is reached, the assistant stops using that service and the others keep working. No overall monthly limit applies. Change them on the device's web page under Assistant > Usage.
 [migration, provider limits, overall on]
-New in this update: the monthly limits you set per provider now stop paid AI calls. At its limit a provider pauses for replies, helpers, memory, voice, photos and images, and the others keep working. Limits that apply: Anthropic $50.00, OpenAI $10.00, Z.ai $10.00. Every other provider has no limit. An overall monthly ceiling of $75.00 also applies. To change a limit, open the device's web page and go to Assistant > Usage.
+New: the monthly limits you set for each AI service now apply (Anthropic $50.00, OpenAI $10.00, Z.ai $10.00). When one is reached, the assistant stops using that service and the others keep working. An overall monthly limit of $75.00 also applies. Change them on the device's web page under Assistant > Usage.

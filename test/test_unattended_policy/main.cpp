@@ -731,7 +731,7 @@ static void test_report_waves_are_bounded_per_run() {
   r.report();
   TEST_ASSERT_EQUAL_MESSAGE(5, r.dispatched(), "a third report wave is refused");
   int lines = 0;
-  for (const auto& d : r.delivered) lines += d.find("Send a message to continue") != std::string::npos ? 1 : 0;
+  for (const auto& d : r.delivered) lines += d.find("Reply \"continue\" to let it finish") != std::string::npos ? 1 : 0;
   TEST_ASSERT_EQUAL_MESSAGE(1, lines, "said once, in plain words");
   r.ownerStarts(1);   // the owner writes: a new run
   r.hostOut = kSpawnTwo;

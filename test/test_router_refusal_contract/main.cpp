@@ -226,10 +226,11 @@ static void test_a_named_park_reads_as_what_it_is() {
     bool emptyWalletWords;
   };
   const Row rows[] = {
-      {"insufficient_credits", 402, ParkCause::WalletEmpty, "credit balance is empty", true},
+      // E2-COPYA: the one cause decision's words (billing_refusal.h refusalWhy); the wallet's is "out of credit".
+      {"insufficient_credits", 402, ParkCause::WalletEmpty, "is out of credit", true},
       {"credits_or_subscription_required", 402, ParkCause::NeedsPlan, "credits or a plan", true},
-      {"budget_exceeded", 402, ParkCause::KeyBudget, "monthly limit", false},
-      {"account_suspended", 403, ParkCause::Suspended, "suspended", false},
+      {"budget_exceeded", 402, ParkCause::KeyBudget, "monthly budget", false},
+      {"account_suspended", 403, ParkCause::Suspended, "on hold", false},
   };
   for (const Row& r : rows) {
     providerPark().clear();
@@ -241,13 +242,15 @@ static void test_a_named_park_reads_as_what_it_is() {
       TEST_ASSERT_FALSE_MESSAGE(providerPark().peek("cumulo", (PaidSeam)s, 0, 2000).open, r.reason);
     const std::string words = orch::parkWords("cumulo", v);
     TEST_ASSERT_TRUE_MESSAGE(has(words, r.says), words.c_str());
-    TEST_ASSERT_FALSE_MESSAGE(has(words, "out of credit") || has(words, "refused the key"), words.c_str());
+    TEST_ASSERT_FALSE_MESSAGE((r.cause != ParkCause::WalletEmpty && has(words, "out of credit")) ||
+                                  has(words, "refused the key") || has(words, "HTTP"),
+                              words.c_str());
     const std::string shortW = orch::parkShortWords("cumulo", v);
     TEST_ASSERT_TRUE_MESSAGE(shortW.size() <= 48, shortW.c_str());
-    const std::string notice = orch::parkCauseNotice("Cumulo Nimbus", v.cause, "openai");
+    const std::string notice = orch::refusalNotice("Cumulo Nimbus", v.kind, v.cause, r.status, "openai");
     TEST_ASSERT_TRUE_MESSAGE(has(notice, r.says), notice.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(r.emptyWalletWords, has(notice, "Add credits"), notice.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(has(notice, "until then, openai answers."), notice.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(notice, "until then, a backup (OpenAI) answers."), notice.c_str());
     const orch::HeadPause hp = orch::parkPause("cumulo", PaidSeam::Chat, 2000, false);
     const std::string pause = orch::headPauseNote("Cumulo Nimbus", hp);
     TEST_ASSERT_FALSE_MESSAGE(has(pause, "out of credit") || has(pause, "rejected its key"), pause.c_str());

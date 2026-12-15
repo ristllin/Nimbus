@@ -54,11 +54,9 @@ NOTICE_RE = re.compile(
 # The product's fixed pause row (nimbusd/src/engine2_host.h kPausedLine): a turn the monthly ceiling cut off ends on
 # it. A daemon row, not an answer, kept apart like the notices above (E2-Z49: a last turn the ceiling cut off is a
 # stopped run, never graded). The engine's own refusal counter is not in /api/state, so the row is the signal.
-PAUSED_LINE = (
-    "Paid AI calls are paused: this month's spend ceiling is reached. Raise it on Assistant > Usage, or send the "
-    "/budget command from the pause message."
-)
-PAUSED_RE = re.compile(r"^" + re.escape(PAUSED_LINE.split(":")[0] + ":"))
+PAUSED_LINE = "Not answered: this month's spending limit is reached. Raise it on the web page under Assistant > Usage."
+# The whole row: its "Not answered:" start is shared with the device's other refusal lines (lane E2-COPYA).
+PAUSED_RE = re.compile(r"^" + re.escape(PAUSED_LINE) + r"$")
 
 
 @dataclass

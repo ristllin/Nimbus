@@ -565,7 +565,8 @@ static void test_another_chat_is_never_told_to_restart_while_turns_are_held() {
     TEST_ASSERT_FALSE(dev.binding->storeHeldAs(std::string(kChat) + "_c1").ok());
     TEST_ASSERT_FALSE(dev.binding->importStuck());
     check(dev, "held turns waiting for the new conversation");
-    TEST_ASSERT_TRUE(has(dev.binding->elsewhereLine(), "stored by itself"));
+    TEST_ASSERT_EQUAL_STRING(plain::kHeldWaitingLine, dev.binding->elsewhereLine());
+    TEST_ASSERT_TRUE(dev.binding->elsewhereKind() == plain::OwnerLine::HeldWaiting);   // told apart by kind (E2-COPYA)
     dev.card.down = false;
     TEST_ASSERT_TRUE(dev.binding->reload());   // it ends by itself when the card answers
   }

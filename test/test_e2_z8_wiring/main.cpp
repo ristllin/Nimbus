@@ -196,7 +196,7 @@ void test_leftover_a_and_g54_on_the_device_pages_and_status() {
 // E2-Z15 item 2: a rebuild of the resident chat (settings, model, provider, role, the import) never drops items
 // held in RAM: reload() writes them first and answers false while any is left (test_plain_chat_binding test_e2z15_*).
 void test_z15_a_rebuild_asks_reload_first() {
-  pins(kSeam, {"if (!s_chat->reload()) {", "if (noTier()) return noTierResident(chatId, same, keep);", "!s_chat->unloaded() && s_chat->reload()) {"});
+  pins(kSeam, {"if (!s_chat->reload()) {", "if (noTier()) return noTierResident(chatId, same, keep, owner, hisChat);", "!s_chat->unloaded() && s_chat->reload()) {"});
 }
 
 // E2-Z15 item 12 (ruling 133): a card held from boot is no card for that boot (the conversation, the routines and a
@@ -337,9 +337,11 @@ void test_z24_the_flash_lines_are_true() {
   // test_sd_recovery); the seam reads it from there, and the line still says what a card answering later does.
   pins(kSeam, {"const char* const kFlashTierLine = nimbus::sdFlashTierLineE2();"});
   pins("lib/core/include/nimbus/sd_recovery.h", {"keeps moves to the card once the card works. (ref S10)"});
-  pins(kSeam, {"The conversation already on the card goes on.",
-               "r.unreached ? kFlashCarriedLater : kFlashCarriedReach, carryEndingText(plain::carryEnding(r))",
-               "{\"\", kFlashCarriedOwn, kFlashCarriedNewest, kFlashCarriedEach}", "bulk != bulkSeen ? kFlashTierBulkLine"});
+  // The owner's copy pass (E2-COPYA): one plain carried line (the counts in the log), and attachments that left the
+  // tier go to the log only.
+  pins(kSeam, {"\"Your memory card is working again, and everything saved meanwhile is now on it.\"",
+               "const char* line = r.kept ? kFlashCarryKeptLine : kFlashCarriedLine;",
+               "if (bulk != bulkSeen) alogf(", "const char* line = live != liveSeen ? kFlashTierFullLine : kFlashTierLine;"});
 }
 
 // E2-Z32 (ruling 136 item 1): the device and the daemon bind the connectors to set up (behaviour: test_plain_request,

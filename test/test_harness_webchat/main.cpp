@@ -540,13 +540,13 @@ static void test_post_body_returns_the_turn_id() {
 // degraded boot, a task that failed to start or was ended) sending again never helps: not running, restart.
 static void test_a_refused_post_says_why_in_each_of_the_three_states() {
   using R = agent::ChatRefusal;
-  TEST_ASSERT_EQUAL_STRING("{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}",
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"Finishing another reply. Send that again in a moment.\"}",
                            agent::chatRefusedJson(R::Busy).c_str());
   TEST_ASSERT_EQUAL_STRING(
-      "{\"error\":\"starting up - the device is not ready for messages yet; send that again in a moment\"}",
+      "{\"error\":\"The assistant is still starting up. Send that again in a moment.\"}",
       agent::chatRefusedJson(R::Starting).c_str());
   TEST_ASSERT_EQUAL_STRING(
-      "{\"error\":\"not running - the assistant is not running; restart the device, then send that again\"}",
+      "{\"error\":\"The assistant isn't running. Restart the device (unplug it and plug it back in), then send your message again. (ref E02)\"}",
       agent::chatRefusedJson(R::NotRunning).c_str());
   for (R r : {R::Busy, R::Starting, R::NotRunning}) {   // the same {"error": "..."} shape the page reads
     JsonDocument d = parse(agent::chatRefusedJson(r));

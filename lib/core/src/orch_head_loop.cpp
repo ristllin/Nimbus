@@ -188,8 +188,11 @@ std::string stepErrCause(StepErr k, const std::string& host, int httpStatus) {
     case StepErr::Timeout:     return host + " did not answer in time";
     case StepErr::RateLimited: return host + " is rate limited" + st;
     case StepErr::BadRequest:  return host + " could not read the request" + st;
-    case StepErr::Auth:        return host + " rejected the key" + st;
-    case StepErr::Billing:     return host + " says the account is out of credit" + st;
+    // The one cause decision (billing_refusal.h refusalWordsFor, lane E2-COPYA): "out of credit" only at HTTP 402.
+    case StepErr::Auth:
+      return host + " " + refusalWhy(refusalWordsFor(ParkKind::Auth, ParkCause::Unspecified, httpStatus, false)) + st;
+    case StepErr::Billing:
+      return host + " " + refusalWhy(refusalWordsFor(ParkKind::Billing, ParkCause::Unspecified, httpStatus, false)) + st;
     case StepErr::LowMemory:   return "the device ran low on memory";
     case StepErr::ServerError: return host + " had a server error" + st;
     case StepErr::Rejected:    return host + " refused the request" + st;

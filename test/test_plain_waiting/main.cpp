@@ -350,7 +350,7 @@ static void test_a_failed_read_in_still_answers() {
   int answers = 0, lines = 0;
   for (const std::string& s : dev.sent) {
     answers += s == "1001|Yes, here." || s == "1001|Hello.";
-    lines += has(s, plain::kImportPendingLine) || has(s, plain::kImportStuckLine);   // the true cause, each turn
+    lines += has(s, plain::kImportStuckLine);   // the true cause, each turn (E2-COPYA: nothing while still pending)
   }
   TEST_ASSERT_EQUAL(2, answers);
   std::string all;

@@ -360,13 +360,13 @@ void test_a_request_cut_by_a_software_restart_gets_one_true_line() {
   j.chat = "web";
   j.kind = "message";
   std::string line = nimbus::orch::restartCutNotice("Lumi", j, "14:02", StallReplay{true, 0});
-  TEST_ASSERT_EQUAL_STRING("Lumi restarted before it could take your message from 14:02, so it was not kept. "
-                           "Please send it again.", line.c_str());
+  TEST_ASSERT_EQUAL_STRING("The device restarted just as your message from 14:02 arrived, so it was missed. Please "
+                           "send it again.", line.c_str());
   j.chat = "123456789";
   TEST_ASSERT_TRUE(nimbus::orch::restartCutNotice("Lumi", j, "14:02", StallReplay{true, 0}).empty());
   TEST_ASSERT_FALSE(nimbus::orch::restartCutNotice("Lumi", j, "", StallReplay{false, 0}).empty());
   j.kind = "photo";
-  TEST_ASSERT_TRUE(nimbus::orch::restartCutNotice("", j, "", StallReplay{true, 9}).find("your photo, so") != std::string::npos);
+  TEST_ASSERT_TRUE(nimbus::orch::restartCutNotice("", j, "", StallReplay{true, 9}).find("your photo arrived, so") != std::string::npos);
   j.kind = "routine";
   TEST_ASSERT_TRUE(nimbus::orch::restartCutNotice("Lumi", j, "14:02", StallReplay{false, 0}).empty());
 }
@@ -404,17 +404,17 @@ void test_stall_notice_promises_a_retry_only_when_telegram_serves_it_again() {
     const nimbus::orch::RestartNoticePlan p = nimbus::orch::planStallNotice("Lumi", &j, "20:26", 1, c.r);
     TEST_ASSERT_EQUAL_MESSAGE(nimbus::orch::NoticeTiming::Now, p.timing, c.why);
     const std::string& t = p.text;
-    TEST_ASSERT_TRUE_MESSAGE(t.find("Lumi stopped answering while working on your") == 0, c.why);
+    TEST_ASSERT_TRUE_MESSAGE(t.find("The device got stuck on your") == 0, c.why);   // E2-COPYA: never the name
     TEST_ASSERT_TRUE_MESSAGE(t.find("from 20:26") != std::string::npos, c.why);
-    const bool promises = t.find("again on its own") != std::string::npos;
+    const bool promises = t.find("trying again now") != std::string::npos;
     TEST_ASSERT_EQUAL_MESSAGE(c.runsAgain, promises, c.why);
     if (!c.runsAgain) {
       TEST_ASSERT_TRUE_MESSAGE(t.find("reply was lost") != std::string::npos, c.why);
-      TEST_ASSERT_TRUE_MESSAGE(t.find("send it again") != std::string::npos, c.why);
+      TEST_ASSERT_TRUE_MESSAGE(t.find("end it again") != std::string::npos, c.why);   // "Send" or "send"
     }
     // A message may have logged its row before it stuck (the 29 Oct boba mechanism).
     if (std::string(c.kind) == "message")
-      TEST_ASSERT_TRUE_MESSAGE(t.find(c.runsAgain ? "saved twice" : "check whether it was saved") !=
+      TEST_ASSERT_TRUE_MESSAGE(t.find(c.runsAgain ? "saved twice" : "check before you send it again") !=
                                    std::string::npos,
                                c.why);
     TEST_ASSERT_TRUE_MESSAGE(t.find("\xE2\x80\x94") == std::string::npos, c.why);
@@ -426,14 +426,14 @@ void test_stall_notice_promises_a_retry_only_when_telegram_serves_it_again() {
   // the web page and voice wait in RAM; without the Telegram poll (or with its page
   // skipped), nothing sent meanwhile is promised.
   const std::string served = nimbus::orch::stallNotice("Lumi", nullptr, "", StallReplay{true, 1});
-  TEST_ASSERT_TRUE(served.find("being answered now") != std::string::npos);
+  TEST_ASSERT_TRUE(served.find("answering what you sent here meanwhile") != std::string::npos);
   TEST_ASSERT_TRUE(served.find("web page") != std::string::npos);
-  TEST_ASSERT_TRUE(served.find("send that again") != std::string::npos);
+  TEST_ASSERT_TRUE(served.find("please repeat it") != std::string::npos);
   for (const StallReplay r : {StallReplay{false, 0}, StallReplay{true, 2}}) {
     const std::string none = nimbus::orch::stallNotice("Lumi", nullptr, "", r);
-    TEST_ASSERT_TRUE(none.find("Lumi stopped answering") == 0);
-    TEST_ASSERT_TRUE(none.find("being answered") == std::string::npos);
-    TEST_ASSERT_TRUE(none.find("send that message again") != std::string::npos);
+    TEST_ASSERT_TRUE(none.find("The device was stuck") == 0);
+    TEST_ASSERT_TRUE(none.find("answering what you sent") == std::string::npos);
+    TEST_ASSERT_TRUE(none.find("send your message again") != std::string::npos);
   }
 }
 
@@ -453,9 +453,9 @@ void test_owner_notice_plain_and_once_per_streak() {
 
   const nimbus::orch::RestartNoticePlan pm = nimbus::orch::planStallNotice("Lumi", &msg, "20:26", 1, tg);
   TEST_ASSERT_EQUAL(nimbus::orch::NoticeTiming::Now, pm.timing);
-  TEST_ASSERT_TRUE(pm.text.find("Lumi") == 0);
-  TEST_ASSERT_TRUE(pm.text.find("stopped answering") != std::string::npos);
-  TEST_ASSERT_TRUE(pm.text.find("restarted itself") != std::string::npos);
+  TEST_ASSERT_TRUE(pm.text.find("The device") == 0);
+  TEST_ASSERT_TRUE(pm.text.find("got stuck") != std::string::npos);
+  TEST_ASSERT_TRUE(pm.text.find("restarted") != std::string::npos);
   TEST_ASSERT_TRUE(pm.text.find("message from 20:26") != std::string::npos);
   TEST_ASSERT_TRUE(pm.text.find("saved twice") != std::string::npos);
 
@@ -470,7 +470,7 @@ void test_owner_notice_plain_and_once_per_streak() {
 
   const nimbus::orch::RestartNoticePlan pn = nimbus::orch::planStallNotice("", nullptr, "", 1, tg);
   TEST_ASSERT_EQUAL(nimbus::orch::NoticeTiming::Now, pn.timing);
-  TEST_ASSERT_TRUE(pn.text.find("Nimbus") == 0);
+  TEST_ASSERT_TRUE(pn.text.find("The device") == 0);
 
   for (uint8_t streak = 2; streak < 8; ++streak) {
     const nimbus::orch::RestartNoticePlan again = nimbus::orch::planStallNotice("Lumi", &msg, "20:26", streak, tg);

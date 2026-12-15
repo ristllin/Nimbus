@@ -668,6 +668,18 @@ struct Rig {
     return n;
   }
   std::string lastText() const { return delivered.empty() ? "" : delivered.back().second; }
+  // The episode's credit notices: every message that says "out of credit" except the short answer, which names the
+  // cause again since the owner's copy pass of 15 Dec 2026 ("... is still out of credit ...", billingShortAnswer).
+  int countCreditNotices() const {
+    int n = 0;
+    for (auto& p : delivered)
+      // E2-COPYA: the notice in the one cause decision's words ("out of credit" at HTTP 402, else the neutral ones).
+      if ((p.second.find("out of credit") != std::string::npos ||
+           p.second.find("is refusing this account, usually") != std::string::npos) &&
+          p.second.find("is still refusing") == std::string::npos && p.second.find("still out of credit") == std::string::npos)
+        n++;
+    return n;
+  }
   int countDelivered(const char* needle) const {
     int n = 0;
     for (auto& p : delivered)
@@ -856,12 +868,12 @@ static void test_parked_notice_and_short_answer_are_captured_to_history_unarmed(
   r.scripts["anthropic"] = {refused};
   r.eng->handleMessage("hi there", "Roy", "1001");       // the episode's one notice
   r.eng->handleMessage("again please", "Roy", "1001");   // the owner's next message: short answer
-  TEST_ASSERT_EQUAL(1, r.countDelivered("out of credit"));
-  TEST_ASSERT_TRUE(r.anyDelivered("was not answered"));
+  TEST_ASSERT_EQUAL(1, r.countCreditNotices());
+  TEST_ASSERT_TRUE(r.anyDelivered("Not answered: "));   // the short answer (billingShortAnswer, E2-COPYA)
   // One row per message the owner received: the notice, then the short answer.
   TEST_ASSERT_EQUAL(2, (int)r.assistantRows.size());
   TEST_ASSERT_TRUE(r.assistantRows[0].second.find("out of credit") != std::string::npos);
-  TEST_ASSERT_TRUE(r.assistantRows[1].second.find("was not answered") != std::string::npos);
+  TEST_ASSERT_TRUE(r.assistantRows[1].second.find("Not answered: ") != std::string::npos);
 }
 
 // CUM-404 v2 regression: a GENUINE network error must still fail over, even on a
@@ -1771,8 +1783,9 @@ static void test_billing_refusal_is_not_a_rate_limit() {
     for (const char* h : {"anthropic", "openai", "mistral"}) r.scripts[h] = {refused};
     TEST_ASSERT_FALSE(r.eng->runTurn("inputs", "1001", ""));
     TEST_ASSERT_EQUAL_MESSAGE(3, (int)r.attempts.size(), err);   // no same-host retry
-    TEST_ASSERT_TRUE_MESSAGE(r.anyDelivered("says the account is out of credit"), err);
-    TEST_ASSERT_TRUE_MESSAGE(r.lastText().find("out of credit") != std::string::npos, err);
+    // E2-COPYA: a 429 or 400 billing refusal is never "out of credit" (only HTTP 402 says the account is empty).
+    TEST_ASSERT_TRUE_MESSAGE(r.anyDelivered("is refusing this account, usually for its credit or a limit set on it"), err);
+    TEST_ASSERT_FALSE_MESSAGE(r.anyDelivered("out of credit"), err);
     TEST_ASSERT_FALSE_MESSAGE(r.anyDelivered("wait"), err);
   }
 }
@@ -1814,7 +1827,7 @@ static void test_billing_park_holds_on_the_single_shot_ladder() {
                    refusing, loop, refusal);
           TEST_ASSERT_EQUAL_MESSAGE(1, r.attemptsOn(head), msg);
           TEST_ASSERT_EQUAL_MESSAGE(refusing == 2 ? 1 : 3, r.attemptsOn(alt), msg);
-          TEST_ASSERT_EQUAL_MESSAGE(refusing, r.countDelivered("out of credit"), msg);
+          TEST_ASSERT_EQUAL_MESSAGE(refusing, r.countCreditNotices(), msg);
           TEST_ASSERT_EQUAL_MESSAGE(3, r.countDelivered("hello there"), msg);
           TEST_ASSERT_TRUE_MESSAGE(r.fabricCalls.empty(), msg);
           cases++;
@@ -1838,7 +1851,7 @@ static void test_billing_park_lifecycle_on_the_ladder_and_the_fold() {
   r.scripts["anthropic"] = {refused};
   r.eng->handleMessage("hi", "Roy", "1001");
   TEST_ASSERT_EQUAL(1, r.attemptsOn("anthropic"));
-  TEST_ASSERT_EQUAL(1, r.countDelivered("out of credit"));
+  TEST_ASSERT_EQUAL(1, r.countCreditNotices());
   TEST_ASSERT_TRUE(LogCapture::contains("fabric: anthropic parked (billing, HTTP 400)"));
 
   // A turn that starts past the parked head runs on a fresh thread, and the
@@ -1878,7 +1891,7 @@ static void test_billing_park_lifecycle_on_the_ladder_and_the_fold() {
   r.attempts.clear();
   r.eng->handleMessage("later", "Roy", "1001");
   TEST_ASSERT_EQUAL(1, r.attemptsOn("anthropic"));
-  TEST_ASSERT_EQUAL(1, r.countDelivered("out of credit"));
+  TEST_ASSERT_EQUAL(1, r.countCreditNotices());
   TEST_ASSERT_TRUE(LogCapture::contains("orchestrator: anthropic billing notice already given this episode"));
   r.attempts.clear();
   r.eng->handleMessage("and later", "Roy", "1001");
@@ -1890,7 +1903,7 @@ static void test_billing_park_lifecycle_on_the_ladder_and_the_fold() {
   r.attempts.clear();
   r.eng->handleMessage("new key", "Roy", "1001");
   TEST_ASSERT_EQUAL(1, r.attemptsOn("anthropic"));
-  TEST_ASSERT_EQUAL(2, r.countDelivered("out of credit"));
+  TEST_ASSERT_EQUAL(2, r.countCreditNotices());
   TEST_ASSERT_TRUE(LogCapture::contains("fabric: anthropic un-parked (its key changed)"));
 }
 
@@ -1911,7 +1924,7 @@ static void test_billing_park_answered_probe_ends_the_episode() {
   TEST_ASSERT_TRUE(LogCapture::contains("fabric: anthropic answered again - un-parked"));
   r.eng->handleMessage("again", "Roy", "1001");   // refused again: a new episode
   TEST_ASSERT_EQUAL(3, r.attemptsOn("anthropic"));
-  TEST_ASSERT_EQUAL(2, r.countDelivered("out of credit"));
+  TEST_ASSERT_EQUAL(2, r.countCreditNotices());
 }
 
 // A check that sends nothing (the fold's canFoldNow, run on every pump pass) may be
@@ -1931,7 +1944,7 @@ static void test_billing_park_probe_is_one_request_whoever_checks_first() {
   for (int t = 0; t < 3; t++) r.eng->handleMessage("later", "Roy", "1001");
   TEST_ASSERT_EQUAL(1, r.attemptsOn("anthropic"));   // the probe, then parked again
   TEST_ASSERT_EQUAL(3, r.attemptsOn("openai"));
-  TEST_ASSERT_EQUAL(1, r.countDelivered("out of credit"));
+  TEST_ASSERT_EQUAL(1, r.countCreditNotices());
   TEST_ASSERT_EQUAL(2, (int)r.eng->foldHostCandidates().size());
 }
 
@@ -1950,7 +1963,7 @@ static void test_billing_notice_latch_is_shared_and_kept_by_quiet_turns() {
     TEST_ASSERT_TRUE(orch::billingNoticeDue("anthropic"));   // the embedding seam told it
     r.eng->handleMessage("hi", "Roy", "1001");
     TEST_ASSERT_EQUAL(1, r.attemptsOn("anthropic"));
-    TEST_ASSERT_EQUAL(0, r.countDelivered("out of credit"));
+    TEST_ASSERT_EQUAL(0, r.countCreditNotices());
     TEST_ASSERT_EQUAL(1, r.countDelivered("hello there"));
   }
   Rig q;
@@ -1961,14 +1974,14 @@ static void test_billing_notice_latch_is_shared_and_kept_by_quiet_turns() {
   q.scripts["anthropic"] = {refused};
   const orch::FireOutcome night = q.eng->injectScheduledTurn("1001", "tidy the notes", "Tidy", "Q1", true);
   TEST_ASSERT_TRUE(night.ok);
-  TEST_ASSERT_EQUAL(0, q.countDelivered("out of credit"));   // nothing at night
+  TEST_ASSERT_EQUAL(0, q.countCreditNotices());   // nothing at night
   TEST_ASSERT_TRUE(q.eng->quietNoticesHeld() >= 1);
   q.eng->handleMessage("morning", "Roy", "1001");
   TEST_ASSERT_EQUAL(1, q.attemptsOn("anthropic"));   // the night's one request, none since
-  TEST_ASSERT_EQUAL(1, q.countDelivered("anthropic says the account is out of credit (HTTP 400)"));
+  TEST_ASSERT_EQUAL(1, q.countDelivered("Anthropic is refusing this account"));   // refusalNotice (E2-COPYA)
   TEST_ASSERT_TRUE(LogCapture::contains("orchestrator: anthropic is parked (billing) - starting on openai"));
   q.eng->handleMessage("and now", "Roy", "1001");
-  TEST_ASSERT_EQUAL(1, q.countDelivered("out of credit"));
+  TEST_ASSERT_EQUAL(1, q.countCreditNotices());
 }
 
 // ---- (6) budget failover + all-exhausted refusal ----------------------------
@@ -2328,8 +2341,8 @@ static void test_the_per_turn_line_names_a_403_head_with_its_recheck() {
     const std::string ran = startedOn(r, fabric != 0);
     TEST_ASSERT_TRUE_MESSAGE(ran != "anthropic", tag);
     const std::string want = "[THIS TURN RUNS ON] " + ran + " / model-" + ran +
-                             ". Anthropic, the chosen head, refused a request (HTTP 403) and returns automatically "
-                             "when it is checked again." +
+                             ". Anthropic, the chosen head, is refusing this access key or the AI model picked for "
+                             "it and returns automatically when it is checked again." +
                              kSayWhy;
     const std::string in = firstInput(r, fabric != 0);
     TEST_ASSERT_TRUE_MESSAGE(startsWith(in, want), (std::string(tag) + ": " + in.substr(0, 300)).c_str());
@@ -5384,7 +5397,7 @@ static void test_l19_13_failed_billing_switch_folds_the_credit_line() {
   r.fabricErr = "network";
   TEST_ASSERT_FALSE(r.eng->runTurn("inputs", "1001", "hi"));
   TEST_ASSERT_EQUAL(1, (int)r.delivered.size());
-  TEST_ASSERT_TRUE_MESSAGE(r.anyDelivered("Add credit on anthropic's billing page."), r.lastText().c_str());
+  TEST_ASSERT_TRUE_MESSAGE(r.anyDelivered("Anthropic: Check the account on their website."), r.lastText().c_str());
   TEST_ASSERT_FALSE(orch::billingNoticeDue("anthropic"));   // the latch was taken with it
   orch::billingEpisodeEnd("anthropic");
   agent::providers::setTestFabricSwitch({});

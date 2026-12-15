@@ -112,9 +112,16 @@ static std::string jobLabel(const orch::JobRecord& rec) {
   return rec.category[0] ? (mdl + " (" + rec.category + ")") : mdl;
 }
 
-// A result the device's RAM held when it restarted, for the job labelled `label`.
+// A started job the device could not confirm stopped (a day, or its provider silent for 6 hours): the owner's copy
+// pass (E2-COPYA) says what the person lost; the estimate it is counted at and the provider are the log's.
+static std::string stoppedRespondingLine(const std::string& label) {
+  return "Something the assistant started for you (\"" + label +
+         "\") stopped responding, so its result won't arrive. Ask again if you still need it. (ref A14)";
+}
+
+// A result the device's RAM held when it restarted, for the job labelled `label` (the owner's copy pass, E2-COPYA).
 static std::string lostAtRestartLine(const std::string& label) {
-  return std::string("The result of [") + label + "] was lost when the device restarted, so it will not arrive.";
+  return "The device restarted, so the result of \"" + label + "\" was lost. Ask again if you still need it.";
 }
 
 // A job that ended in an error, and why (kUnknownError when its reason is not known: the provider
@@ -1134,8 +1141,9 @@ bool JobEngine::runAdmits(const std::string& chatId, const orch::Spawn& s) {
   noteSpawnRefused(chatId, s.name.c_str(), s.task, "this run reached its limit for automatic follow-ups");
   if (!capSaid_) {
     capSaid_ = true;
-    deliver(chatId, "The work stopped here: a run starts at most 2 automatic follow-up waves (16 sub-agents, "
-                    "2 hours). Send a message to continue.");
+    // The owner's copy pass (E2-COPYA): the bounds (2 waves, 16 sub-agents, 2 hours) stay in the code and the log.
+    deliver(chatId, "The assistant paused \"" + s.name + "\" partway to keep the cost down. Reply \"continue\" to let "
+                    "it finish.");
   }
   return false;
 }
@@ -1445,7 +1453,8 @@ bool JobEngine::movedOffKeyless(const PendingSpawn& p, const std::string& host, 
 static const char kSpillProject[] = "results";
 // The ack that replaces "On it." when a started helper's journal record did not store.
 static const char kNotDurableAck[] =
-    "On it, but storage is full, so this helper will not survive a restart.";
+    "On it. The device's storage is full, so if it restarts before this is done, you'll need to ask again. To free "
+    "space, delete files under Memory > Files on the device's web page.";
 // The "<project>/<file>" of a persistResult outcome line "[saved: <project>/<file>]",
 // or "" for any other outcome.
 static std::string savedPathOf(const std::string& note) {
@@ -2262,8 +2271,9 @@ bool JobEngine::stopAgeLimits() {
       saveStopList();
     }
     if (age >= kStoppingMaxAgeMs) {
-      deliver(e.chatId, "I could not confirm that [" + e.label + "] stopped within a day. It is counted "
-                        "at an estimate, and its result will not be delivered.");
+      hlog::logf("jobs: %s not confirmed stopped within a day on %s: counted at an estimate", e.label.c_str(),
+                 e.backend.c_str());
+      deliver(e.chatId, stoppedRespondingLine(e.label));
       endStop(i);
       return true;
     }
@@ -2338,9 +2348,9 @@ void JobEngine::stopUnreachable(size_t i) {
     saveStopList();
   }
   if (failing >= kStoppingGiveUpMs) {
-    deliver(e.chatId, "I could not confirm that [" + e.label + "] stopped: " + e.backend +
-                          " has not answered for 6 hours. It is counted at an estimate, and its result "
-                          "will not be delivered.");
+    hlog::logf("jobs: %s not confirmed stopped: %s silent for 6 hours: counted at an estimate", e.label.c_str(),
+               e.backend.c_str());
+    deliver(e.chatId, stoppedRespondingLine(e.label));
     endStop(i);
     return;
   }

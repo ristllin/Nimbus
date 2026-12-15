@@ -169,16 +169,19 @@ ChatRefusal chatRefusalState(bool turnTaskUp, bool turnTaskStartConcluded, bool 
   return turnTaskStartConcluded || bootDegraded ? ChatRefusal::NotRunning : ChatRefusal::Starting;
 }
 
+// The owner's copy pass of 15 Dec 2026 (lane E2-COPYA). Holding the message and sending it again by itself (while
+// starting up, or behind a running reply) is deferred: today the page shows the line and the person sends again.
 std::string chatRefusedJson(ChatRefusal why) {
   switch (why) {
     case ChatRefusal::Starting:
-      return "{\"error\":\"starting up - the device is not ready for messages yet; send that again in a moment\"}";
+      return "{\"error\":\"The assistant is still starting up. Send that again in a moment.\"}";
     case ChatRefusal::NotRunning:
-      return "{\"error\":\"not running - the assistant is not running; restart the device, then send that again\"}";
+      return "{\"error\":\"The assistant isn't running. Restart the device (unplug it and plug it back in), then "
+             "send your message again. (ref E02)\"}";
     case ChatRefusal::Busy:
       break;
   }
-  return "{\"error\":\"busy - the device is finishing a reply; send that again in a moment\"}";
+  return "{\"error\":\"Finishing another reply. Send that again in a moment.\"}";
 }
 
 std::string chatPostJson(const std::string& turn) {

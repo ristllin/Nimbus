@@ -724,6 +724,18 @@ void test_counter_the_owners_turn_writes_the_same_file() {
   TEST_ASSERT_EQUAL_STRING("W", rig.world.files["secret.md"].c_str());
 }
 
+// The owner's copy pass (E2-COPYA): every guard a stored note may name maps to the person's words of a person's turn,
+// and a slug the device does not know reads as the general cause, never as itself.
+void test_every_stop_slug_reads_in_the_persons_words() {
+  for (plain::GuardTrip g : {plain::GuardTrip::Rounds, plain::GuardTrip::Time, plain::GuardTrip::Spend,
+                             plain::GuardTrip::Size, plain::GuardTrip::Loop}) {
+    TEST_ASSERT_TRUE(plain::guardTripOfSlug(plain::guardTripSlug(g)) == g);
+    TEST_ASSERT_EQUAL_STRING(plain::guardTripWords(g), plain::guardTripWords(plain::guardTripOfSlug(plain::guardTripSlug(g))));
+  }
+  TEST_ASSERT_TRUE(plain::guardTripOfSlug("unknown") == plain::GuardTrip::None);
+  TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kTripBig, plain::guardTripWords(plain::GuardTrip::None));
+}
+
 // ---- 5. limits (ruling 84 item 9) ----------------------------------------------------------
 // A routine that never stops calling tools.
 void loopForever(Rig& rig, const std::string& lastText, uint32_t takesMs) {
@@ -740,9 +752,15 @@ void loopForever(Rig& rig, const std::string& lastText, uint32_t takesMs) {
 void expectHonestStop(Rig& rig, const plain::FireReport& rep, const char* slug, const std::string& text) {
   TEST_ASSERT_EQUAL_STRING(slug, plain::guardTripSlug(rep.outcome.trip));
   TEST_ASSERT_EQUAL((int)plain::FireResult::Sent, (int)rep.result);
-  const std::string stop = std::string(plain::texts::device_notes::kLimitStopped) + slug;
+  // The owner's copy pass (E2-COPYA): the guard in the person's words (guards.h guardTripWords, the mapping a
+  // person's turn uses), never its slug.
+  const std::string stop = std::string(plain::texts::device_notes::kLimitStopped) +
+                           plain::guardTripWords(plain::guardTripOfSlug(slug)) + plain::texts::device_notes::kLimitStoppedEnd;
   bool said = false;
-  for (const Sent& s : rig.sent) said = said || contains(s.text, stop);
+  for (const Sent& s : rig.sent) {
+    said = said || contains(s.text, stop);
+    TEST_ASSERT_FALSE_MESSAGE(contains(s.text, std::string("(") + slug + ")"), s.text.c_str());
+  }
   TEST_ASSERT_TRUE_MESSAGE(said, "the owner is told the routine stopped at its limit");
   TEST_ASSERT_EQUAL(1, (int)rig.ownerNotes().size());
   TEST_ASSERT_TRUE(contains(rig.ownerNotes()[0], stop));
@@ -921,6 +939,7 @@ void test_the_state_keeps_the_last_three_outputs_in_2_kb() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_routine_request_holds_zero_owner_bytes_and_only_its_allowed_tools);
+  RUN_TEST(test_every_stop_slug_reads_in_the_persons_words);
   RUN_TEST(test_counter_the_owners_engine_carries_his_transcript_and_every_tool);
   RUN_TEST(test_the_policy_row_cuts_the_definition_fail_closed);
   RUN_TEST(test_the_routine_key_is_its_own_and_never_a_chat);

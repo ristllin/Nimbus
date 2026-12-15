@@ -31,7 +31,8 @@ static void test_pause_notes() {
       {"OpenAI", kPauseSpendCeiling, ParkKind::Billing, false, " is paused by your overall spending limit",
        " when it lifts."},
       {"Mistral", kPauseOwner, ParkKind::None, false, " is paused by you", " when you resume it."},
-      {"OpenAI", 0, ParkKind::Billing, false, " is out of credit", " once credit is added."},
+      // E2-COPYA: the one cause decision: a billing park with no HTTP 402 gets the neutral words.
+      {"OpenAI", 0, ParkKind::Billing, false, " is refusing this account, usually for its credit or a limit set on it", " once it accepts requests again."},
       {"Z.ai", 0, ParkKind::Auth, false, " rejected its key", " once its key is replaced."},
       {"Anthropic", 0, ParkKind::None, true, " is over its monthly budget", " when its budget resets."},
   };
@@ -128,6 +129,10 @@ static void test_pause_facts_for_the_model() {
       headPauseFact("Anthropic", hp).c_str());
   hp = HeadPause();
   hp.park = ParkKind::Billing;
+  TEST_ASSERT_EQUAL_STRING("OpenAI, the chosen head, is refusing this account, usually for its credit or a limit set on it and returns automatically once it accepts requests "
+                           "again.",
+                           headPauseFact("OpenAI", hp).c_str());
+  hp.parkStatus = 402;   // the account is known empty: "out of credit"
   TEST_ASSERT_EQUAL_STRING("OpenAI, the chosen head, is out of credit and returns automatically once credit is added.",
                            headPauseFact("OpenAI", hp).c_str());
 }
@@ -148,11 +153,11 @@ static void test_park_pause_is_seam_scoped_and_403_lifts_on_recheck() {
   TEST_ASSERT_EQUAL(403, chat.parkStatus);
   const std::string note = headPauseNote("OpenAI", chat);
   TEST_ASSERT_EQUAL_STRING(
-      "OpenAI refused a request (HTTP 403); replies already fail over automatically and return to OpenAI when "
-      "it is checked again.",
+      "OpenAI is refusing this access key or the AI model picked for it; replies already fail over automatically and return to OpenAI when it is "
+      "checked again.",
       note.c_str());
   TEST_ASSERT_TRUE(note.find("key is replaced") == std::string::npos);
-  TEST_ASSERT_EQUAL_STRING("OpenAI refused a request (HTTP 403) and returns automatically when it is checked again.",
+  TEST_ASSERT_EQUAL_STRING("OpenAI is refusing this access key or the AI model picked for it and returns automatically when it is checked again.",
                            providerPauseFact("OpenAI", chat).c_str());
   // A 401 holds every seam and keeps the key wording.
   park.clear();
@@ -198,7 +203,8 @@ static void test_head_pause_is_read_from_the_park_without_its_recheck() {
   TEST_ASSERT_EQUAL(kPauseProviderLimit, z.causes);
   TEST_ASSERT_TRUE(z.park == ParkKind::None);
   TEST_ASSERT_FALSE(z.overBudget);   // the caller's check
-  TEST_ASSERT_EQUAL_STRING("Anthropic, the chosen head, is out of credit and returns automatically once credit is added.",
+  TEST_ASSERT_EQUAL_STRING("Anthropic, the chosen head, is refusing this account, usually for its credit or a limit set on it and returns automatically once it accepts "
+                           "requests again.",
                            headPauseFact("Anthropic", chat("anthropic", t0)).c_str());
   TEST_ASSERT_EQUAL_STRING("OpenAI, the chosen head, rejected its key and returns automatically once its key is replaced.",
                            headPauseFact("OpenAI", chat("openai", t0)).c_str());
@@ -206,7 +212,7 @@ static void test_head_pause_is_read_from_the_park_without_its_recheck() {
   const HeadPause refused = chat("cumulo", t0);
   TEST_ASSERT_EQUAL(403, refused.parkStatus);
   TEST_ASSERT_EQUAL_STRING(
-      "Cumulo Nimbus, the chosen head, refused a request (HTTP 403) and returns automatically when it is checked "
+      "Cumulo Nimbus, the chosen head, is refusing this access key or the AI model picked for it and returns automatically when it is checked "
       "again.",
       headPauseFact("Cumulo Nimbus", refused).c_str());
   // Past the re-check time a Chat read without dueIsOpen still says parked, a read with it says open,

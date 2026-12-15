@@ -208,18 +208,21 @@ inline std::string persistAgentReport(PosixFiles& files, const std::string& proj
 }
 
 // ---- the binding's owner lines in the instance's words ---------------------------------------
-// The binding names the device's card; a hosted instance keeps the conversation on its disk.
-inline std::string hostedOwnerLine(const std::string& part) {
-  if (part == agent::plain::kNotLoadedLine)
+// The binding names the device's card; a hosted instance keeps the conversation on its disk. Chosen by the line's
+// kind (plain::OwnerLine), never by its text: several kinds share their words since the owner's copy pass (E2-COPYA).
+inline std::string hostedOwnerLine(agent::plain::OwnerLine k) {
+  using K = agent::plain::OwnerLine;
+  if (k == K::NotLoaded)
     return "The stored conversation could not be loaded; what you say now is kept in memory only until the "
            "instance's disk answers again.";
-  if (part == agent::plain::kImportStuckLine)
+  if (k == K::ImportStuck)
     return "The earlier conversation could not be imported, so what you say now is kept in memory only. Send /clear "
            "to keep it in a new conversation; the earlier one stays stored on this instance.";
-  if (part == agent::plain::kHeldWaitingLine)
+  if (k == K::HeldWaiting)
     return "This chat cannot start yet: another conversation is kept in memory because the instance's disk is not "
            "storing it now. It is stored by itself when the disk answers again. Send the message again later.";
-  return part;
+  const char* own = agent::plain::ownerLineText(k);
+  return own ? own : std::string();
 }
 
 }  // namespace nimbusd

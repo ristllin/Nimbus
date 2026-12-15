@@ -3,6 +3,7 @@
 
 #include "nimbus/orch/budget_command.h"
 #include "nimbus/orch/provider_caps.h"   // providerName
+#include "nimbus/orch/billing_refusal.h"   // refusalWordsFor: the one cause decision
 #include "nimbus/orch/provider_park.h"   // PauseCause, ParkKind
 
 // The words of the owner's spending commands and /model (budget_command.h): plain,
@@ -38,6 +39,26 @@ std::string joinList(const std::vector<std::string>& items) {
   return s;
 }
 
+// A parked provider's reason by the one cause decision (billing_refusal.h refusalWordsFor, lane E2-COPYA): "out of
+// credit" only at HTTP 402 or the router's typed reason.
+std::string parkedReason(const std::string& provider, ParkKind kind) {
+  ParkEntry e[ProviderPark::kMaxProviders];
+  const size_t n = providerPark().snapshot(e, ProviderPark::kMaxProviders, 0);
+  int status = 0;
+  for (size_t i = 0; i < n; ++i)
+    if (provider == e[i].provider) status = e[i].httpStatus;
+  switch (refusalWordsFor(kind, providerPark().causeOf(provider.c_str()), status, false)) {
+    case RefusalWords::Credit:
+    case RefusalWords::RouterCredit: return "out of credit";
+    case RefusalWords::Limit: return "account refusing requests";
+    case RefusalWords::KeyOrModel: return "access key or model refused";
+    case RefusalWords::RouterPlan: return "needs credits or a plan";
+    case RefusalWords::RouterLimit: return "this device's limit in your Cumulo account reached";   // E2-COPYB's words
+    case RefusalWords::RouterHold: return "account on hold";
+    default: return "access key not working";
+  }
+}
+
 // Why `provider` is paused, besides the overall ceiling ("" when it is not); without
 // its own dollar limit when `withLimit` is false.
 std::string pauseReason(const LimitsView& v, const std::string& provider, bool withLimit = true) {
@@ -49,11 +70,9 @@ std::string pauseReason(const LimitsView& v, const std::string& provider, bool w
   if (v.usageLimited(provider)) why.push_back("the usage limit you set is reached");
   if (bits & kPauseOwner) why.push_back("paused by you");
   const uint8_t kind = v.parkKindOf(provider);
-  const ParkCause cause = providerPark().causeOf(provider.c_str());
-  if (cause == ParkCause::KeyBudget) why.push_back("this device's limit in your Cumulo account reached");
-  else if (cause == ParkCause::Suspended) why.push_back("account on hold");
-  else if (kind == (uint8_t)ParkKind::Billing) why.push_back("out of credit");
-  else if (kind == (uint8_t)ParkKind::Auth) why.push_back("access key not working");
+  if (kind == (uint8_t)ParkKind::Billing || kind == (uint8_t)ParkKind::Auth ||
+      providerPark().causeOf(provider.c_str()) != ParkCause::Unspecified)
+    why.push_back(parkedReason(provider, (ParkKind)kind));
   return joinList(why);
 }
 

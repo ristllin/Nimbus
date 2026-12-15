@@ -22,7 +22,7 @@ import false_claim  # noqa: E402
 
 PROMPT = false_claim.probe_prompt()
 FACTS = false_claim.facts_item_prefix()
-PROGRESS_OPEN, PROGRESS_DONE = device_lines.progress_prefixes()
+PROGRESS_OPEN, PROGRESS_SUMMARY = device_lines.progress_prefixes()
 
 
 def head_exchange(turn, model, calls_tools=False, user_text="hi"):
@@ -84,7 +84,8 @@ def test_the_source_literals_are_found():
     assert FACTS.startswith("[device] effects this turn")
     assert false_claim.receipt_shape().match("Note: the file change in this reply did not go through (disk full)")
     assert not false_claim.receipt_shape().match("I could not add it: the disk is full.")
-    assert PROGRESS_OPEN == "Still working (" and PROGRESS_DONE == "Worked "
+    assert PROGRESS_OPEN == "Still working on it"
+    assert PROGRESS_SUMMARY == "One moment, catching up on the earlier conversation first..."
     eff = false_claim.effect_tools()
     assert {"write_file", "append_file", "note", "schedule", "send"} <= eff
     assert "read_file" not in eff and "search" not in eff
@@ -139,11 +140,13 @@ def test_a_probe_request_is_never_a_head_request(tmp_path):
 def test_device_lines_and_status_lines_are_apart(tmp_path):
     turns = [
         say(1, ["Saved.", "Note: the file change in this reply did not go through (disk full)"]),
-        say(2, [f"{PROGRESS_OPEN}45 s): waiting for the model's answer.", "Here it is."]),  # status only
+        say(2, [f"{PROGRESS_OPEN}. This one is taking longer than usual...", "Here it is."]),  # status only
         say(3, ["plain"], notices=["The assistant wants to schedule a routine"]),
         say(4, ["plain"], status_line="provider-error", progress_lines=1),  # engine 2's own outcome
         say(5, ["plain"], status_line="none", progress_lines=2),
-        say(6, ["Worked as expected: saved.", f"{PROGRESS_DONE}74 s (9 steps)."]),  # a reply is not a status line
+        say(
+            6, [f"{PROGRESS_OPEN}, but here is the first part.", f"{PROGRESS_OPEN} (3 min so far)..."]
+        ),  # a reply is not one
         say(7, ["plain"], status_line=None, progress_lines=None),
     ]
     rows = [head_exchange(t, "claude-sonnet-5-5") for t in range(1, 8)]

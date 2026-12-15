@@ -285,16 +285,14 @@ static void test_refusing_starts_at_a_full_refusal_and_ends_only_with_room() {
 }
 
 // The reclaim notice's words: plain device copy (no I/me/my, no em dash, ASCII),
-// says what happened, that the owner's own files were not touched, and the one
-// next step; names no fixed count.
+// says what happened and that the owner's own files were not touched (nothing for him to do: the owner's copy pass,
+// E2-COPYA); names no fixed count.
 static void test_reclaim_notice_words() {
   const std::string n = kStoreReclaimNotice;
   TEST_ASSERT_FALSE(hasEmDash(n));
   TEST_ASSERT_TRUE(printableAscii(n));
-  TEST_ASSERT_TRUE(n.find("space limit") != std::string::npos);
-  TEST_ASSERT_TRUE(n.find("removed to make room") != std::string::npos);
-  TEST_ASSERT_TRUE(n.find("Your own files were not touched") != std::string::npos);
-  TEST_ASSERT_TRUE(n.find("web page") != std::string::npos);
+  TEST_ASSERT_TRUE(n.find("cleared to make room") != std::string::npos);
+  TEST_ASSERT_TRUE(n.find("Your own files weren't touched") != std::string::npos);
   TEST_ASSERT_TRUE(n.find("256") == std::string::npos);
   for (const char* first : {" I ", " me ", " my ", "I'm", "!"})
     TEST_ASSERT_TRUE_MESSAGE(n.find(first) == std::string::npos, first);
@@ -309,8 +307,8 @@ static void test_owner_notice_words() {
   const std::string n = kStoreFullNotice;
   TEST_ASSERT_FALSE(hasEmDash(n));
   TEST_ASSERT_TRUE(printableAscii(n));
-  TEST_ASSERT_TRUE(n.find("file store is full") != std::string::npos);
-  TEST_ASSERT_TRUE(n.find("To make room") != std::string::npos);
+  TEST_ASSERT_TRUE(n.find("File storage is full") != std::string::npos);
+  TEST_ASSERT_TRUE(n.find("Delete files you don't need") != std::string::npos);
   TEST_ASSERT_TRUE(n.find("web page") != std::string::npos);
   TEST_ASSERT_TRUE(n.find("256") == std::string::npos);
   for (const char* first : {" I ", " me ", " my ", "I'm", "!"})

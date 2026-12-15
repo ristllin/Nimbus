@@ -9,7 +9,7 @@
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/output_caps.h"   // anthropicTakesEffort, mistralTakesEffort
 #include "nimbus/harness/providers.h"     // testStatusOverride - the bench's scripted answer
-#include "nimbus/orch/billing_refusal.h"  // billingNoticeDue, billingNotice
+#include "nimbus/orch/billing_refusal.h"  // billingNoticeDue, refusalNotice, the one cause decision
 #include "nimbus/orch/model_catalog.h"    // gptGeneration
 #include "nimbus/orch/spend_guard.h"   // lane QW4: sentWithoutAnswer, sentRequestEstimate
 #include "nimbus/orch/model_defaults.h"   // the role-default table: the caption fallback (lane DEF)
@@ -181,12 +181,22 @@ Route routeOf(const CaptionDeps& d, const std::string& provider) {
   return r;
 }
 
+// The service as a person reads it: its display name, else the slug.
+std::string labelOf(const std::string& provider) {
+  const orch::ProviderSlot* slot = orch::findProviderSlot(provider.c_str());
+  return slot ? std::string(slot->label) : provider;
+}
+
+// A park's words by the one cause decision (billing_refusal.h refusalWordsFor, lane E2-COPYA): "out of credit" only at
+// HTTP 402 or the router's typed reason.
+std::string refusedWords(const std::string& provider, orch::ParkKind kind, orch::ParkCause cause, int status) {
+  return labelOf(provider) + " " + orch::refusalWhy(orch::refusalWordsFor(kind, cause, status, false));
+}
+
 std::string closedWords(const std::string& provider, const orch::ParkVerdict& v) {
   if (v.paused) return "paid requests to " + provider + " are paused";
-  if (v.cause != orch::ParkCause::Unspecified) return provider + orch::parkCauseWhy(v.cause);
-  if (v.kind == orch::ParkKind::Billing)
-    return provider + " out of credit" + (v.httpStatus ? " (HTTP " + std::to_string(v.httpStatus) + ")" : "");
-  if (v.kind == orch::ParkKind::Auth) return provider + " refused the key";
+  if (v.cause != orch::ParkCause::Unspecified || v.kind != orch::ParkKind::None)
+    return refusedWords(provider, v.kind, v.cause, v.httpStatus);
   return provider + " is not available";
 }
 
@@ -374,8 +384,8 @@ void readRefusal(const HttpRequest& req, const Route& route, const JsonDocument&
            : k == orch::ParkKind::Auth  ? ReadFail::Auth
                                         : ReadFail::ProviderError;
   r.words = failWords(r.fail, r.provider, r.status);
-  const orch::ParkCause cause = orch::providerPark().causeOf(r.provider.c_str());
-  if (k != orch::ParkKind::None && cause != orch::ParkCause::Unspecified) r.words = r.provider + orch::parkCauseWhy(cause);
+  if (k != orch::ParkKind::None)
+    r.words = refusedWords(r.provider, k, orch::providerPark().causeOf(r.provider.c_str()), r.status);
   if (orch::readRouterAnswer(errorText(doc)).action() == orch::RouterAction::RetryCapped)
     r.words = "this request is larger than the remaining credits allow";
 }
@@ -451,9 +461,10 @@ void noticeBilling(const CaptionDeps& d, const std::string& billedBy, int status
   if (billedBy.empty() || !d.ownerReachable || !d.notifyOwner || !d.ownerReachable() ||
       !orch::billingNoticeDue(billedBy.c_str()))
     return;
-  std::string words = orch::billingNotice(billedBy, status, "");
-  words += next.empty() ? " Photos cannot be read until credit is added to " + billedBy + "."
-                        : " Until then, photos are read by " + next + ".";
+  std::string words = orch::refusalNotice(billedBy, orch::ParkKind::Billing,
+                                         orch::providerPark().causeOf(billedBy.c_str()), status, "");
+  words += next.empty() ? " Photos cannot be read until " + labelOf(billedBy) + " accepts requests again."
+                        : " Until then, photos are read by " + labelOf(next) + ".";
   d.notifyOwner(words);
 }
 
@@ -549,13 +560,14 @@ bool lookArgsValid(const std::string& ref, const std::string& question, std::str
 }
 
 std::string failWords(ReadFail f, const std::string& provider, int status) {
-  const std::string st = status > 0 ? " (HTTP " + std::to_string(status) + ")" : std::string();
+  using orch::ParkCause;
+  using orch::ParkKind;
   switch (f) {
     case ReadFail::None:          return std::string();
     case ReadFail::NoProvider:    return "no provider can read photos";
     case ReadFail::Closed:        return provider + " is not available";
-    case ReadFail::Billing:       return provider + " out of credit" + st;
-    case ReadFail::Auth:          return provider + " refused the key" + st;
+    case ReadFail::Billing:       return refusedWords(provider, ParkKind::Billing, ParkCause::Unspecified, status);
+    case ReadFail::Auth:          return refusedWords(provider, ParkKind::Auth, ParkCause::Unspecified, status);
     case ReadFail::TooLarge:      return "too large";
     case ReadFail::Unsupported:   return "a format no provider reads";
     case ReadFail::LowMemory:     return "device low on memory";

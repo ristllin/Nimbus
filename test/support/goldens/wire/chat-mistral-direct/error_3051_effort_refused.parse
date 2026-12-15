@@ -7,7 +7,7 @@ parse calls 0
 parse meta 0
 parse usage prompt=0 completion=0 cacheRead=0 cacheWrite=0 cacheWrite1h=0 responses=0 maxRequestIn=0 served=""
 exchange err=other http=400 requests=2 retries=1 climbs=0 cutRetried=0 failOver=0 parkHost=0 maxTokens=2192 requestBytes=847 ms=0 waitedMs=0 statusLine=5
-exchange line "No reply: Mistral refused the request (HTTP 400): Reasoning effort 'xhigh' is not supported for this model."
+exchange line "Couldn't get an answer from the AI service (Mistral). Send your message again. If it keeps happening, check the AI model on the device's web page under Assistant > Models. The service said: \"Reasoning effort 'xhigh' is not supported for this model.\" (ref A08-400)"
 exchange line stored "No reply: Mistral refused the request (HTTP 400)."
 exchange request 0 875 B fnv64=86d23090b910263c
 exchange request 1 847 B fnv64=715ed5f411573f34

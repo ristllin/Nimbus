@@ -309,7 +309,9 @@ void test_enforce_holds_before_delivery() {
   TEST_ASSERT_EQUAL(0, (int)r.probe.sentAtAsk[0]);   // asked before anything went out
   TEST_ASSERT_EQUAL(2, (int)r.b.sent.size());
   TEST_ASSERT_EQUAL_STRING("Saved it.", r.b.sent[0].text.c_str());
-  TEST_ASSERT_EQUAL_STRING("Note: nothing was saved this turn.", r.b.sent[1].text.c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::nothingSavedLine().c_str(), r.b.sent[1].text.c_str());
+  // The second read's C1: the stored row is the note's stored form (as before the pass), never the heads-up.
+  TEST_ASSERT_EQUAL_STRING("Note: nothing was saved this turn.", out.statusStored.c_str());
   TEST_ASSERT_EQUAL(1, (int)r.b.model.requests().size());
   const std::vector<tx::Item> items = r.stored();
   TEST_ASSERT_EQUAL(0, (int)countKind(items, tx::ItemKind::DeviceNote));
@@ -636,10 +638,11 @@ void test_z36_4_a_flagged_cut_reply_keeps_the_cut_line() {
   plain::TurnOutcome out;
   TEST_ASSERT_TRUE(r.b.owner("add skyr to my log", out).ok());
   TEST_ASSERT_TRUE_MESSAGE(out.status == plain::StatusLine::CutAnswer, plain::statusLineSlug(out.status));
-  TEST_ASSERT_TRUE(contains(out.statusText, agent::plain::texts::device_notes::kCut));
+  TEST_ASSERT_TRUE(contains(out.statusText, agent::plain::person_lines::cut()));
   // E2-Z43 item 4: and the note follows the cut line in the same message.
-  TEST_ASSERT_TRUE_MESSAGE(contains(out.statusText, "Note: nothing was saved this turn."), out.statusText.c_str());
-  TEST_ASSERT_TRUE(out.statusText.find(agent::plain::texts::device_notes::kCut) < out.statusText.find("Note: nothing"));
+  TEST_ASSERT_TRUE_MESSAGE(contains(out.statusText, agent::plain::nothingSavedLine()), out.statusText.c_str());
+  TEST_ASSERT_TRUE(out.statusText.find(agent::plain::person_lines::cut()) <
+                   out.statusText.find(agent::plain::nothingSavedLine()));
 }
 
 // E2-Z51 (fix-verify claim 10): a note joined under one reason line is not dropped by a later, higher one. A cut,
@@ -655,7 +658,7 @@ void test_z51_a_joined_note_survives_a_later_reason_line() {
   (void)r.b.owner("add skyr to my log", out);
   std::string all;
   for (const auto& m : r.b.sent) all += m.text + "|";
-  const std::string joined = std::string(agent::plain::texts::device_notes::kNoMemory) + "\nNote: nothing was saved this turn.";
+  const std::string joined = agent::plain::noMemoryLine() + "\n" + agent::plain::nothingSavedLine();
   TEST_ASSERT_TRUE_MESSAGE(contains(all, joined), all.c_str());   // one message, the memory line first
 }
 

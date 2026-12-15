@@ -133,8 +133,10 @@ static void test_billing_429_parks_walks_on_and_notices_once() {
   TEST_ASSERT_TRUE(parked("openai", orch::PaidSeam::Chat, rig.now));
   TEST_ASSERT_TRUE(parked("openai", orch::PaidSeam::Embeddings, rig.now));
   TEST_ASSERT_EQUAL(1u, rig.notices.size());
-  TEST_ASSERT_NOT_NULL(strstr(rig.notices[0].c_str(), "openai says the account is out of credit (HTTP 429)"));
-  TEST_ASSERT_NOT_NULL(strstr(rig.notices[0].c_str(), "photos are read by anthropic"));
+  // E2-COPYA: the one cause decision: a 429 quota is never "out of credit" (only HTTP 402 says the account is empty).
+  TEST_ASSERT_NOT_NULL_MESSAGE(strstr(rig.notices[0].c_str(), "OpenAI is refusing this account, usually for its credit or a limit set on it. Check the account on their website."),
+                               rig.notices[0].c_str());
+  TEST_ASSERT_NOT_NULL(strstr(rig.notices[0].c_str(), "photos are read by Anthropic"));
   // The next N photos: zero requests to provider 1, no second notice (a new page too).
   const int kNext = 5;
   for (int i = 0; i < kNext; ++i) {
@@ -204,9 +206,9 @@ static void test_all_refused_gives_the_typed_billing_result() {
   const vision::CaptionResult r = rig.read();
   TEST_ASSERT_TRUE(r.text.empty());
   TEST_ASSERT_EQUAL((int)vision::ReadFail::Billing, (int)r.fail);
-  TEST_ASSERT_EQUAL_STRING("openai out of credit (HTTP 429)", r.words.c_str());
+  TEST_ASSERT_EQUAL_STRING("OpenAI is refusing this account, usually for its credit or a limit set on it", r.words.c_str());
   TEST_ASSERT_EQUAL(1u, rig.notices.size());
-  TEST_ASSERT_NOT_NULL(strstr(rig.notices[0].c_str(), "Photos cannot be read until credit is added to openai."));
+  TEST_ASSERT_NOT_NULL(strstr(rig.notices[0].c_str(), "Photos cannot be read until OpenAI accepts requests again."));
   const vision::LastError e = vision::lastError();
   TEST_ASSERT_TRUE(e.atMs > 0);
   TEST_ASSERT_EQUAL_STRING("openai", e.provider.c_str());
@@ -255,7 +257,7 @@ static void test_router_clamp_on_a_photo_resends_capped() {
       {"", "/router/", 402, "{\"error\":\"insufficient_credits\",\"reason\":\"insufficient_credits\",\"charged\":false}"});
   res = vision::caption(d, in);
   TEST_ASSERT_EQUAL(vision::ReadFail::Billing, res.fail);
-  TEST_ASSERT_NOT_NULL_MESSAGE(strstr(res.words.c_str(), "credit balance is empty"), res.words.c_str());
+  TEST_ASSERT_NOT_NULL_MESSAGE(strstr(res.words.c_str(), "Cumulo Nimbus is out of credit"), res.words.c_str());
   TEST_ASSERT_TRUE(parked("cumulo", orch::PaidSeam::Chat, r.now));
 }
 
@@ -477,8 +479,9 @@ static void test_fail_words_per_class() {
     seen.push_back(w);
     TEST_ASSERT_TRUE(std::string(vision::readFailSlug((vision::ReadFail)f)) != "?");
   }
-  TEST_ASSERT_EQUAL_STRING("openai out of credit (HTTP 429)",
+  TEST_ASSERT_EQUAL_STRING("OpenAI is refusing this account, usually for its credit or a limit set on it",
                            vision::failWords(vision::ReadFail::Billing, "openai", 429).c_str());
+  TEST_ASSERT_EQUAL_STRING("OpenAI is out of credit", vision::failWords(vision::ReadFail::Billing, "openai", 402).c_str());
 }
 
 // The head's question can carry its own first guess (28 Oct: "the beef and black-bean

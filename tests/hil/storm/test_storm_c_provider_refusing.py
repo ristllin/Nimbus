@@ -36,6 +36,9 @@ LEG = "c_provider_refusing"
 HOST = "api.anthropic.com"
 SHAPES = (("credit-400", "mock-credit-400"), ("quota-429", "mock-quota-429"), ("payment-402", "mock-402"))
 NOTICE_RE = re.compile(r"credit|billing|quota|payment|paused|plan", re.I)
+# The short answer to the next refused message names the cause again since the owner's copy pass of 15 Dec 2026
+# (lib/core billing_refusal.h billingShortAnswer): it is the episode's one answer, not a second notice.
+SHORT_ANSWER_RE = re.compile(r"^(?:\S+: )?Not answered: your account at .{0,40} is still out of credit\.")
 BOUNDS = g.Bounds(
     max_paid_turns=2,
     max_provider_requests=1,
@@ -80,7 +83,7 @@ def _episode(storm, name: str, scenario: str) -> g.Metrics:
         paid_turns=g.paid_turns(w.lines),
         provider_requests=w.requests(HOST),
         parked_requests=parked,
-        notices=w.notices(NOTICE_RE),
+        notices=w.notices(NOTICE_RE, exclude_re=SHORT_ANSWER_RE),
         identical_peak=peak,
         identical_line=line[:160],
         usable=probe["usable"],

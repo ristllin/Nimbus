@@ -386,8 +386,10 @@ static void test_every_panic_kind_states_a_reason() {
     const std::string line = crashWhyLine(r);
     TEST_ASSERT_TRUE_MESSAGE(contains(line, k.whyHas), (std::string(k.kind) + ": " + line).c_str());
     TEST_ASSERT_EQUAL_INT_MESSAGE((int)k.owner, (int)crashKind(&r, k.reset), k.kind);
+    // The owner's copy pass (E2-COPYA): the cause is the log's and the timeline's; the notice says what was lost.
     const std::string notice = nimbus::orch::crashNotice("Lumi", nullptr, "", plainCause(crashKind(&r, k.reset)));
-    TEST_ASSERT_TRUE_MESSAGE(contains(notice, std::string("(") + plainCause(k.owner) + ")"), notice.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("The device had a problem and restarted by itself. Nothing was in progress, so no reply was lost. (ref R01)",
+                                     notice.c_str(), k.kind);
   }
 }
 
@@ -587,10 +589,14 @@ static void test_crash_notice_copy_for_every_kind() {
       for (int c = -1; c < 4; ++c) {   // -1: no cause given
         const std::string cause = c < 0 ? std::string() : plainCause(causes[c]);
         const std::string m = crashNotice("Lumi", &j, withTime ? "12:30" : "", cause);
-        TEST_ASSERT_TRUE(m.compare(0, 4, "Lumi") == 0);
-        TEST_ASSERT_TRUE(contains(m, "restarted after a crash"));
-        TEST_ASSERT_EQUAL(withTime == 1, contains(m, "from 12:30"));
-        TEST_ASSERT_EQUAL(c >= 0, contains(m, "crash (" + cause + ")"));
+        // E2-COPYA: "the device", never its name; no cause in the line; the support reference last.
+        TEST_ASSERT_TRUE_MESSAGE(m.compare(0, 11, "The device ") == 0, m.c_str());
+        TEST_ASSERT_TRUE(contains(m, "restarted"));
+        TEST_ASSERT_FALSE(contains(m, "Lumi"));
+        const bool named = std::string(k) != "routine" && std::string(k) != "background";
+        TEST_ASSERT_EQUAL(withTime == 1 && named, contains(m, "from 12:30"));
+        TEST_ASSERT_TRUE(cause.empty() || !contains(m, cause));
+        TEST_ASSERT_TRUE_MESSAGE(contains(m, " (ref R0"), m.c_str());
         for (const char* bad : jargon) TEST_ASSERT_FALSE_MESSAGE(contains(m, bad), m.c_str());
         TEST_ASSERT_FALSE(contains(m, " I ") || contains(m, " me ") || contains(m, " my "));
         TEST_ASSERT_TRUE(m.size() < 200);
@@ -600,16 +606,16 @@ static void test_crash_notice_copy_for_every_kind() {
   TurnJournal voice;
   voice.kind = "voice";
   TEST_ASSERT_EQUAL_STRING(
-      "Lumi restarted after a crash (one of its jobs ran out of memory) while answering your voice "
-      "message from 09:05. That reply was lost, so please send it again if you still need it.",
+      "The device had a problem and restarted while answering your voice message from 09:05, so the reply was "
+      "lost. Send it again if you still need it. (ref R02)",
       crashNotice("Lumi", &voice, "09:05", plainCause(CrashKind::TaskOutOfMemory)).c_str());
   TurnJournal photo;
   photo.kind = "photo";
   TEST_ASSERT_EQUAL_STRING(
-      "Lumi restarted after a crash while answering your photo from 12:30. That reply was lost, "
-      "so please send it again if you still need it.",
+      "The device had a problem and restarted while answering your photo from 12:30, so the reply was lost. Send "
+      "it again if you still need it. (ref R02)",
       crashNotice("Lumi", &photo, "12:30").c_str());
-  TEST_ASSERT_EQUAL_STRING("Nimbus restarted after a crash. Nothing was in progress, so nothing was lost.",
+  TEST_ASSERT_EQUAL_STRING("The device had a problem and restarted by itself. Nothing was in progress, so no reply was lost. (ref R01)",
                            crashNotice("", nullptr, "").c_str());
   // v4.6.3 (the 29 Oct boba mechanism): a crashed MESSAGE turn may already
   // have done its work (the row was logged before the reply died), so the
@@ -618,10 +624,10 @@ static void test_crash_notice_copy_for_every_kind() {
   TurnJournal message;
   message.kind = "message";
   TEST_ASSERT_EQUAL_STRING(
-      "Lumi restarted after a crash while answering your message from 21:55. The reply was "
-      "lost; the message arrived and its work may be done - check before re-sending.",
+      "The device had a problem and restarted while answering your message from 21:55, so the reply was lost. "
+      "Part of what you asked may already be done, so check before you send it again. (ref R02)",
       crashNotice("Lumi", &message, "21:55").c_str());
-  TEST_ASSERT_FALSE(contains(crashNotice("Lumi", &message, "21:55"), "send it again"));
+  TEST_ASSERT_FALSE(contains(crashNotice("Lumi", &message, "21:55"), "Send it again"));   // only after checking
 }
 
 // ---- the restart notice: what the owner hears, and when -------------------------------
@@ -647,8 +653,7 @@ static void test_quiet_hold_crash_in_a_routine_waits_for_the_owner() {
   TEST_ASSERT_TRUE(q.atTurnStart("routine").empty());   // the routines that follow stay quiet
   TEST_ASSERT_TRUE(q.atTurnStart("background").empty());
   TEST_ASSERT_EQUAL_STRING(
-      "Lumi restarted after a crash (one of its jobs ran out of memory) while running a routine from 03:32. "
-      "That run did not finish.",
+      "The device had a problem and restarted during one of your routines, so this run didn't finish. (ref R03)",
       q.atTurnStart("voice").c_str());   // one line at the owner's next turn
   TEST_ASSERT_TRUE(q.atTurnStart("message").empty() && !q.holding());   // and only once
 

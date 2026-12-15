@@ -61,7 +61,16 @@ const char* const kHosts[] = {"anthropic", "openai", "mistral"};
 // short answer carries none of them, or the episode reached the owner twice.
 const char* const kNoticeWords[] = {"credit", "billing", "quota", "payment", "paused", "plan"};
 
+// The short answer names the cause again since the owner's copy pass of 15 Dec 2026 (billingShortAnswer): it is the
+// episode's one answer, never a second notice, so it is told apart by its whole shape.
+bool isShortCreditAnswer(const std::string& text) {
+  return text.rfind("Not answered: ", 0) == 0 &&
+         text.find(" is still refusing requests for this account. Replies start again by themselves once it accepts "
+                   "them.") != std::string::npos;
+}
+
 bool hasNoticeWords(const std::string& text) {
+  if (isShortCreditAnswer(text)) return false;
   std::string low;
   for (char c : text) low += (char)std::tolower((unsigned char)c);
   for (const char* w : kNoticeWords)
@@ -268,17 +277,21 @@ std::string labelOf(const std::string& host) {
   return ps ? std::string(ps->label) : host;
 }
 
-void assertNotice(const ParkRig& r, const std::string& host, const char* what, bool key = false) {
+// E2-COPYA: the notice in the one cause decision's words (billing_refusal.h refusalNotice): "out of credit" only at
+// HTTP 402; a 403 with no cause is a key or a model. `status` -1: the case does not say.
+void assertNotice(const ParkRig& r, const std::string& host, const char* what, bool key = false, int status = -1) {
   const std::string& t = r.last();
   const std::string msg = std::string(what) + ": " + t;
+  TEST_ASSERT_TRUE_MESSAGE(t.find("That didn't finish - " + labelOf(host) + " ") != std::string::npos, msg.c_str());
   if (key) {
-    TEST_ASSERT_TRUE_MESSAGE(t.find(labelOf(host) + " rejected its key. Update it under Assistant > Models.") !=
-                                 std::string::npos,
-                             msg.c_str());
+    const bool k = t.find("refused the key. Update the key under Assistant > Models.") != std::string::npos;
+    const bool km = t.find("is refusing this access key or the AI model picked for it. Check both") != std::string::npos;
+    TEST_ASSERT_TRUE_MESSAGE(status == 401 ? k : status == 403 ? km : (k || km), msg.c_str());
   } else {
-    TEST_ASSERT_TRUE_MESSAGE(t.find("says the account is out of credit") != std::string::npos, msg.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(t.find("Add credit on its billing page") != std::string::npos, msg.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(t.find(labelOf(host)) != std::string::npos, msg.c_str());   // names the provider
+    const bool credit = t.find("is out of credit. Add credit on their website.") != std::string::npos;
+    const bool limit = t.find("is refusing this account, usually for its credit or a limit set on it. Check the account "
+                              "on their website.") != std::string::npos;
+    TEST_ASSERT_TRUE_MESSAGE(status == 402 ? credit : status > 0 ? limit : (credit || limit), msg.c_str());
   }
   TEST_ASSERT_TRUE_MESSAGE(t.find("Your message was not answered.") != std::string::npos, msg.c_str());
   // No raw provider line ("messages HTTP 401: ...") and no "ask again": it comes back the same.
@@ -289,15 +302,17 @@ void assertNotice(const ParkRig& r, const std::string& host, const char* what, b
 void assertShortAnswer(const ParkRig& r, const char* what, bool key = false, const std::string& host = "") {
   const std::string& t = r.last();
   const std::string msg = std::string(what) + ": " + t;
-  TEST_ASSERT_TRUE_MESSAGE(t.rfind("Your message was not answered.", 0) == 0, msg.c_str());
-  if (key) {
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(("Your message was not answered. " + labelOf(host) +
-                                      " rejected its key: update it under Assistant > Models.")
-                                         .c_str(),
-                                     t.c_str(), what);
+  TEST_ASSERT_TRUE_MESSAGE(t.rfind("Not answered: ", 0) == 0, msg.c_str());
+  if (key) {   // a 401's words, or a 403's (a key or a model: the one cause decision)
+    const std::string keyW = "Not answered: the access key for " + labelOf(host) +
+                             " still needs replacing on the device's web page under Assistant > Models.";
+    const std::string keyOrModel = "Not answered: " + labelOf(host) +
+                                   " is still refusing this access key or the AI model picked for it. Check both on "
+                                   "the device's web page under Assistant > Models.";
+    TEST_ASSERT_TRUE_MESSAGE(t == keyW || t == keyOrModel, msg.c_str());
     return;
   }
-  TEST_ASSERT_TRUE_MESSAGE(t.find("checked again in") != std::string::npos, msg.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(isShortCreditAnswer(t), msg.c_str());
   TEST_ASSERT_FALSE_MESSAGE(hasNoticeWords(t), msg.c_str());
 }
 
@@ -324,7 +339,7 @@ static void test_every_refusal_shape_asks_once_and_tells_once() {
       r.turn("storm c: reply with the single word pong");
       TEST_ASSERT_EQUAL_MESSAGE(1, r.requestsTo(sh.host), what);
       TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.delivered.size(), what);
-      assertNotice(r, sh.host, what, sh.key);
+      assertNotice(r, sh.host, what, sh.key, sh.status);
       orch::ParkEntry e[orch::ProviderPark::kMaxProviders];
       const size_t n = orch::providerPark().snapshot(e, orch::ProviderPark::kMaxProviders, r.plat.ms);
       TEST_ASSERT_EQUAL_MESSAGE(1, (int)n, what);
@@ -370,8 +385,10 @@ static void test_every_key_refusal_on_every_path_is_one_request_then_quiet() {
       }
       const int requests = r.requestsTo(sh.host);
       const int messages = (int)r.delivered.size();
-      const bool shortOk = messages >= 2 && r.delivered[1].find("rejected its key: update it under Assistant > "
-                                                                 "Models.") != std::string::npos;
+      const bool shortOk = messages >= 2 && (r.delivered[1].find("still needs replacing on the device's web page under "
+                                                                  "Assistant > Models.") != std::string::npos ||
+                                             r.delivered[1].find("still refusing this access key or the AI model") !=
+                                                 std::string::npos);
       if (requests != 1 || messages != 2 || !shortOk) {
         char line[160];
         snprintf(line, sizeof line, "[%s, %s: %d requests, %d messages] ", sh.name, pathName(path), requests,
@@ -418,7 +435,7 @@ static void recheckLifecycle(const Shape& sh, Path path) {
   r.refuseNext(sh);   // refused again: a new episode, told once again
   r.turn();
   TEST_ASSERT_EQUAL_MESSAGE(4, r.requestsTo(host), what);
-  assertNotice(r, host, what, sh.key);
+  assertNotice(r, host, what, sh.key, sh.status);
   r.turn();
   assertShortAnswer(r, what, sh.key, host);
   TEST_ASSERT_EQUAL_MESSAGE(4, r.requestsTo(host), what);
@@ -427,7 +444,7 @@ static void recheckLifecycle(const Shape& sh, Path path) {
   r.refuseNext(sh);
   r.turn();
   TEST_ASSERT_EQUAL_MESSAGE(5, r.requestsTo(host), what);
-  assertNotice(r, host, what, sh.key);
+  assertNotice(r, host, what, sh.key, sh.status);
   TEST_ASSERT_EQUAL_MESSAGE(0, (int)r.unusedScript(), what);
 }
 
@@ -504,9 +521,9 @@ static void test_every_keyed_host_closed_sends_nothing() {
     TEST_ASSERT_TRUE(LogCapture::contains("fabric: every host is parked or paused - no request"));
     // Both providers were told, in the one message of the turn that met them: the
     // notice names OpenAI (the turn ended there) and carries Anthropic's credit line.
-    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("OpenAI says the account is out of credit") != std::string::npos,
+    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("OpenAI is refusing this account") != std::string::npos,
                              r.delivered[0].c_str());
-    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("Add credit on anthropic's billing page.") != std::string::npos,
+    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("Anthropic: Check the account on their website.") != std::string::npos,
                              r.delivered[0].c_str());
     TEST_ASSERT_EQUAL(2, (int)r.delivered.size());   // then one short answer, then nothing
     TEST_ASSERT_FALSE_MESSAGE(hasNoticeWords(r.delivered[1]), r.delivered[1].c_str());
@@ -522,8 +539,8 @@ static void test_every_keyed_host_closed_sends_nothing() {
     for (int t = 0; t < 3; t++) r.turn();
     TEST_ASSERT_EQUAL(1, r.requestsTo("anthropic"));
     TEST_ASSERT_EQUAL(1, r.requestsTo("openai"));
-    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("OpenAI rejected its key") != std::string::npos, r.delivered[0].c_str());
-    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("Add credit on anthropic's billing page.") != std::string::npos,
+    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("OpenAI refused the key") != std::string::npos, r.delivered[0].c_str());
+    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("Anthropic: Check the account on their website.") != std::string::npos,
                              r.delivered[0].c_str());
     TEST_ASSERT_EQUAL(2, (int)r.delivered.size());
   }
@@ -538,9 +555,9 @@ static void test_every_keyed_host_closed_sends_nothing() {
     r.turn();
     TEST_ASSERT_EQUAL(1, r.requestsTo("anthropic"));
     TEST_ASSERT_EQUAL(1, r.requestsTo("openai"));
-    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("OpenAI says the account is out of credit") != std::string::npos,
+    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("OpenAI is refusing this account") != std::string::npos,
                              r.delivered[0].c_str());
-    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("Update Anthropic's key under Assistant > Models.") !=
+    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("Anthropic: Update the key under Assistant > Models.") !=
                                  std::string::npos,
                              r.delivered[0].c_str());
     TEST_ASSERT_EQUAL(2, (int)r.delivered.size());
@@ -618,7 +635,7 @@ static void assertEpisodeRows(const ParkRig& r, bool key, const char* what) {
   int noticeRows = 0, shortRows = 0, wordRows = 0;
   for (const std::string& t : r.rows) {
     noticeRows += t.rfind("That didn't finish - ", 0) == 0 ? 1 : 0;
-    shortRows += t.rfind("Your message was not answered.", 0) == 0 ? 1 : 0;
+    shortRows += t.rfind("Not answered: ", 0) == 0 ? 1 : 0;
     wordRows += hasNoticeWords(t) ? 1 : 0;
   }
   TEST_ASSERT_EQUAL_MESSAGE(1, noticeRows, what);
