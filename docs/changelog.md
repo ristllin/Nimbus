@@ -17,6 +17,10 @@ after the update is docs/release-notes/vX.Y.Z.txt (its draft line: "New assistan
   the assistant answered and every tool result it got stay in the conversation, so an earlier file read,
   search or calculation is still there three turns later instead of being dropped and redone. A long
   conversation is summarized in place, oldest part first, and nothing is cut silently.
+- **Something said weeks ago is found when you ask.** A search of earlier chats that has found nothing yet
+  keeps reading by itself, for up to about 10 seconds, instead of stopping after 2.5 seconds and leaving it
+  to the assistant to ask for more. When it stops short it says truly how far back it read. In an update
+  rehearsal on a month of chat, a fact said 18 days before the update went unanswered without this.
 - **Better answers, measured against v5.2.0.** On the hosted daemon, head claude-sonnet-5-5, 13 scripted
   scenarios, the same judge, judged directly against stored v5.2.0 runs:
   - 24 Nov, three repetitions (39 pairs): judged quality 0.933 against 0.881, 15 wins, 18 ties and 6

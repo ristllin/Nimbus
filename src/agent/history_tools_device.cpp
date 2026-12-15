@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../sys/agent_log.h"
+#include "../sys/poll_watch.h"   // lane E2-SRCH3: the pace beats the poll task's guard
 #include "engine_api.h"                       // utcOffsetAt
 #include "files_subsystem.h"                  // files::searchText, readsOthersFile (lane E2-P-MEM)
 #include "memory_subsystem.h"                 // memory::Lock, memory::episodic, haveSd, dataFs
@@ -148,9 +149,15 @@ agent::plain::HistoryTools& tools() {
       return agent::plain::connectorAnswerShown(p, t, agent::connectortools::share);
     };
     d.nowMs = [] { return (uint32_t)millis(); };
-    // Lane E2-Z72 (P-A): a search yields one tick at each chunk boundary and stops at 2.5 s with its cursor.
-    d.pace = [] { vTaskDelay(1); };
+    // Lane E2-Z72 (P-A): a search yields one tick at each chunk boundary and stops a window at 2.5 s with its cursor.
+    // Lane E2-SRCH3: a call with nothing found yet reads on, window after window, for up to 10 s in all; the pace also
+    // tells the poll task's guard that the task is at work in a tool.
+    d.pace = [] {
+      vTaskDelay(1);
+      nimbus::pollwatch::beat("tool");
+    };
     d.limits.wallMs = tx::kSearchDeviceWallMs;
+    d.limits.totalMs = tx::kSearchDeviceTotalMs;
     d.photoReadable = photoOnCard;
     d.fileSearch = fileSearch;
     d.fileSearchIn = fileSearchIn;   // G95

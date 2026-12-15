@@ -14,7 +14,9 @@
 #include <unity.h>
 
 #include <cstdio>
+#include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <map>
 #include <set>
 #include <string>
@@ -3876,6 +3878,416 @@ static void test_e2z75_r2_rows_appended_since_seen_are_read_once() {
   TEST_ASSERT_EQUAL_MESSAGE(0, (int)old.rowsPast, "the next boot reads none of them");
 }
 
+// ===== Lane E2-SRCH3: a fact said 18 days ago is on the card and one search call answers "no match" ============
+// The upgrade rehearsal (lane E2-UPG, 15 Dec 2026, the classic): 1,798 rows over 30 days (about 690 KB), the newest
+// 600 imported into engine 2's transcript, the rest left as the earlier engine's rows. The search read the transcript
+// (newest first), then the /clear scan of the rows the import had not looked through, then the old rows OLDEST first,
+// and stopped at its 2.5 s wall with zero hits and a cursor ("history+old hits=0 more=1 reads=42 bytes=443705"); the
+// model did not page on. The store here has the same size and shape, the card the classic's measured speeds (the
+// transcript about 260 KB a second in 8 KB reads; the old rows about 140 KB a second, a page of 64 rows a query) and a
+// one-tick pace, all on one fake clock. The facts are the rehearsal's own sentences at 2, 10, 18 and 25 days. The
+// evidence holds no tool arguments (the device logs the scope and the counts only): the queries are the forms a model
+// sends for these questions (the question's content words), every one of which the row holds.
+namespace srch3 {
+
+uint32_t ms0 = 1000;
+uint32_t* clk = &ms0;   // the one fake clock (an engine-loop scenario points it at its device's)
+uint32_t lastPace = 0, worstGap = 0, paces = 0;
+void pace() {
+  *clk += 1;   // vTaskDelay(1)
+  worstGap = std::max(worstGap, *clk - lastPace);
+  lastPace = *clk;
+  ++paces;
+}
+void resetClock() {
+  lastPace = *clk;
+  worstGap = 0;
+  paces = 0;
+}
+
+// The transcript's card: a read costs 4 ms plus 1 ms for 300 B (8 KB in about 31 ms). With the old rows' cost below this
+// puts the rehearsal's first window where the classic put it (A4: 42 reads, 444 KB, 2,260 ms of card time).
+struct CardTx : tx::TxFiles {
+  tx::TxFiles& in;
+  explicit CardTx(tx::TxFiles& i) : in(i) {}
+  bool append(const std::string& p, const char* d, size_t n) override { return in.append(p, d, n); }
+  bool readAt(const std::string& p, size_t off, char* buf, size_t want, size_t& got) override {
+    const bool ok = in.readAt(p, off, buf, want, got);
+    *clk += 4 + uint32_t(got / 300);
+    worstGap = std::max(worstGap, *clk - lastPace);
+    return ok;
+  }
+  bool size(const std::string& p, size_t& out) override { return in.size(p, out); }
+  bool writeWhole(const std::string& p, const std::string& d) override { return in.writeWhole(p, d); }
+  bool rename(const std::string& a, const std::string& b) override { return in.rename(a, b); }
+  bool remove(const std::string& p) override { return in.remove(p); }
+  bool list(const std::string& dir, std::vector<std::string>& names) override { return in.list(dir, names); }
+};
+
+// The earlier engine's store of the chat (every row, imported or not, and engine 2's own rows after them), read
+// forward a page at a time: 10 ms a query plus the rows' bytes at 140 KB a second (the classic, lane E2-SRCH2).
+class StoreRows : public tx::OldRows {
+ public:
+  std::vector<tx::DayRow> rows;   // id order
+  uint32_t longest = 0;
+  tx::Status newest(uint64_t& id) override {
+    id = rows.empty() ? 0 : rows.back().id;
+    return tx::Status::success();
+  }
+  tx::Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<tx::DayRow>& out, bool& end,
+                  tx::ReadStats& st) override {
+    out.clear();
+    end = true;
+    auto it = std::upper_bound(rows.begin(), rows.end(), after,
+                               [](uint64_t a, const tx::DayRow& r) { return a < r.id; });
+    uint64_t bytes = 0;
+    for (; it != rows.end(); ++it) {
+      if (upTo && it->id > upTo) break;
+      if (out.size() == max) {
+        end = false;
+        break;
+      }
+      out.push_back(*it);
+      bytes += it->text.size();
+    }
+    const uint32_t cost = 10 + uint32_t(bytes * 1000 / (140 * 1024));
+    *clk += cost;
+    longest = std::max(longest, cost);
+    worstGap = std::max(worstGap, *clk - lastPace);
+    st.add(cost, bytes);
+    return tx::Status::success();
+  }
+};
+
+struct Fact {
+  const char* planted;
+  const char* word;                 // what the answer must hold
+  uint32_t ageDays;
+  std::vector<const char*> queries;
+};
+const std::vector<Fact>& facts() {
+  static const std::vector<Fact> f = {
+      {"By the way, my new locker at the Northgate climbing gym is number 3187.", "3187", 2,
+       {"locker Northgate", "Northgate climbing gym locker", "locker number"}},
+      {"The plumber Ilse Varga came round; her quote for the boiler valve was 412 euros.", "412 euros", 10,
+       {"plumber Ilse Varga quote", "Ilse Varga", "boiler valve quote"}},
+      {"The spare key for the cabin is under the blue flowerpot left of the woodshed door.", "flowerpot", 18,
+       {"spare key cabin", "cabin spare key", "cabin key", "spare key"}},
+      {"My sister Maren named her new cat Pumpernickel.", "Pumpernickel", 25, {"Maren cat", "sister Maren cat"}},
+  };
+  return f;
+}
+
+// Filler that holds none of the queries' words (checked once below).
+const char* const kWords[] = {"garden", "river", "morning", "plan", "schedule", "material", "option", "reason",
+                              "tomorrow", "summary", "ticket", "weather", "lunch", "budget", "shelf", "window",
+                              "travel", "meeting", "letter", "paint", "bread", "coffee", "photo", "season",
+                              "station", "simple", "step", "change", "follows", "usually", "would",
+                              "track", "once", "more", "before", "size", "deciding", "part", "here", "than"};
+std::string filler(uint32_t seed, size_t bytes) {
+  std::string s;
+  uint32_t x = seed * 2654435761u + 12345u;
+  while (s.size() < bytes) {
+    x = x * 1103515245u + 12345u;
+    s += kWords[(x >> 16) % (sizeof(kWords) / sizeof(kWords[0]))];
+    s += (x & 0x700) == 0 ? ". " : " ";
+  }
+  return s;
+}
+
+constexpr uint64_t kFirstId = 257;
+constexpr uint64_t kSpanS = 30 * kDay;
+
+// One rehearsal store. `rows` rows (owner and assistant in turns) over 30 days ending an hour before kNow, owner rows
+// about 120 B and replies about 650 B (690 KB for 1,800 rows); the facts planted on the owner row nearest their age
+// (or, with `at`, F3's sentence alone on owner row `at`). `imported` newest rows are engine 2's transcript (owner
+// lines mirroring their rows), the rest are the earlier engine's; `walked` rows (counted from the newest) are what
+// the import looked through for /clear rows (the record's unseen bound), as tx::migrate's keepRecord writes it.
+// `imported` == `rows`: engine 2's own lines only (no earlier engine).
+struct Store {
+  txb::MemFiles own;
+  tx::TxFiles& files;   // the card the transcript and the record are written to (own, or a device's)
+  CardTx card{files};
+  StoreRows old;
+  uint64_t q = 1;
+  uint32_t turn = 0;
+  std::unique_ptr<tx::TxLog> log;
+  uint64_t transcriptOldestT = 0;
+  bool ownOnly = false;
+  std::vector<uint64_t> factIds;
+
+  uint64_t put(tx::Item it) {
+    it.q = q++;
+    if (!it.turn) it.turn = turn;
+    tx::StoreState s;
+    TEST_ASSERT_TRUE(log->append(it, s).ok() && s == tx::StoreState::Stored);
+    return it.q;
+  }
+  void turnOf(const tx::DayRow& owner, const tx::DayRow& reply, bool mirror) {
+    ++turn;
+    tx::Item o;
+    o.kind = tx::ItemKind::TurnOpen;
+    o.t = owner.t;
+    put(o);
+    tx::Item u;
+    u.kind = tx::ItemKind::User;
+    u.x = owner.text;
+    u.t = owner.t;
+    u.m = mirror ? owner.id : 0;
+    put(u);
+    tx::Item a;
+    a.kind = tx::ItemKind::Assistant;
+    a.x = reply.text;
+    a.t = reply.t;
+    a.fin = true;
+    put(a);
+    tx::Item e;
+    e.kind = tx::ItemKind::TurnEnd;
+    e.t = reply.t;
+    e.end.cause = "reply";
+    put(e);
+  }
+
+  Store(uint32_t rows, uint32_t imported, uint32_t walked, int at = -1, tx::TxFiles* into = nullptr)
+      : files(into ? *into : own) {
+    log.reset(new tx::TxLog(files, "1001"));
+    tx::HeadState h;
+    TEST_ASSERT_TRUE(log->open(h).ok());
+    ownOnly = imported >= rows;
+    const uint64_t t0 = kNow - kSpanS;
+    std::vector<tx::DayRow> all;
+    for (uint32_t i = 0; i < rows; ++i) {
+      tx::DayRow r;
+      r.id = kFirstId + i;
+      r.t = t0 + uint64_t(i) * (kSpanS - 3600) / rows;
+      r.t -= r.t % 3600;   // the day stream keeps hours
+      r.role = i % 2 == 0 ? tx::RowRole::Owner : tx::RowRole::Assistant;
+      r.text = filler(i, r.role == tx::RowRole::Owner ? 120 : 650);
+      all.push_back(r);
+    }
+    auto ownerNear = [&](uint64_t t) {
+      uint32_t best = 0;
+      for (uint32_t i = 0; i < rows; i += 2)
+        if (std::llabs((long long)all[i].t - (long long)t) < std::llabs((long long)all[best].t - (long long)t)) best = i;
+      return best;
+    };
+    if (at >= 0) {
+      all[uint32_t(at) & ~1u].text = facts()[2].planted;
+      factIds.push_back(all[uint32_t(at) & ~1u].id);
+    } else {
+      for (const Fact& f : facts()) {
+        const uint32_t i = ownerNear(kNow - uint64_t(f.ageDays) * kDay);
+        all[i].text = f.planted;
+        factIds.push_back(all[i].id);
+      }
+    }
+    const uint32_t firstImported = rows - std::min(rows, imported);
+    for (uint32_t i = firstImported; i + 1 < rows; i += 2) {
+      if (!transcriptOldestT) transcriptOldestT = all[i].t;
+      turnOf(all[i], all[i + 1], !ownOnly);
+    }
+    if (ownOnly) return;
+    old.rows = all;
+    for (uint32_t i = 0; i < 40; ++i) {   // engine 2's own rows since the move ("e2"): never searched as old rows
+      tx::DayRow r;
+      r.id = kFirstId + rows + i;
+      r.t = kNow - 3600 + i;
+      r.role = i % 2 ? tx::RowRole::Assistant : tx::RowRole::Owner;
+      r.ours = true;
+      r.text = "e2 row " + std::to_string(i);
+      old.rows.push_back(r);
+    }
+    const uint64_t newestOld = kFirstId + rows - 1;
+    const uint64_t lo = kFirstId + (rows - std::min(rows, walked));
+    TEST_ASSERT_TRUE(tx::writeOldRecord(files, "1001", tx::OldRecord{newestOld, 0, lo, newestOld}).ok());
+  }
+
+  plain::HistoryDeps deps(bool device) {
+    plain::HistoryDeps d;
+    d.files = &card;
+    if (!ownOnly) d.oldRows = [this](const std::string& chat) -> tx::OldRows* { return chat == "1001" ? &old : nullptr; };
+    d.nowMs = [] { return *clk; };
+    d.pace = pace;
+    d.limits.wallMs = tx::kSearchDeviceWallMs;
+    if (device) d.limits.totalMs = tx::kSearchDeviceTotalMs;
+    return d;
+  }
+};
+
+const orch::Principal& owner() {
+  static const orch::Principal p = orch::principalForRole("1001", orch::Role::Admin);
+  return p;
+}
+
+// One search call as the model sends it, on the device's limits, timed.
+struct Timed {
+  plain::ToolOutput out;
+  uint32_t ms = 0;
+};
+Timed oneCall(plain::HistoryTools& h, const std::string& query, const std::string& before = "") {
+  const plain::TurnCtx t = turnOf("1001", "1001", owner());
+  std::string args = R"({"query":")" + query + "\"";
+  if (!before.empty()) args += R"(,"before":")" + before + "\"";
+  args += "}";
+  resetClock();
+  const uint32_t t0 = *clk;
+  Timed r;
+  r.out = call(h, t, "search", args);
+  r.ms = *clk - t0;
+  return r;
+}
+
+void checkFillerHoldsNoQueryWord() {
+  for (const Fact& f : facts())
+    for (const char* q : f.queries)
+      for (const std::string& w : tx::queryWords(q))
+        for (const char* fw : kWords)
+          TEST_ASSERT_FALSE_MESSAGE(has(fw, w), (std::string("filler word ") + fw + " holds " + w).c_str());
+}
+
+}  // namespace srch3
+
+// The rehearsal's two shapes (A4: the import looked through 1,072 rows for /clear rows; B, the direct jump: 1,708)
+// and engine 2's own lines only: every planted fact, every query form, ONE call on a freshly booted device (the
+// worst case: no memo), on the device's limits. RED before the cure: F3 (18 days) and F4 (25 days) on the earlier
+// rows came back "no match" with a cursor.
+static void test_srch3_every_planted_fact_is_found_by_one_call_at_the_owners_size() {
+  using namespace srch3;
+  checkFillerHoldsNoQueryWord();
+  struct Shape {
+    const char* name;
+    uint32_t imported, walked;
+  } shapes[] = {{"A4", 600, 1072}, {"B", 600, 1708}, {"engine-2 own lines", 1800, 0}};
+  std::string missed;
+  uint32_t longest = 0;
+  for (const Shape& sh : shapes) {
+    Store st(1800, sh.imported, sh.walked);
+    size_t bytes = 0;
+    for (const auto& r : st.old.rows) bytes += r.text.size();
+    printf("E2-SRCH3 %s: old rows %u (%u B)\n", sh.name, (unsigned)st.old.rows.size(), (unsigned)bytes);
+    for (size_t i = 0; i < facts().size(); ++i)
+      for (const char* qf : facts()[i].queries) {
+        plain::HistoryTools h(st.deps(true));   // a freshly booted device: no memo
+        const Timed r = oneCall(h, qf);
+        longest = std::max(longest, r.ms);
+        TEST_ASSERT_TRUE_MESSAGE(worstGap <= 400, ("a stretch without a pace: " + std::to_string(worstGap)).c_str());
+        const bool found = has(r.out.text, facts()[i].word);
+        printf("E2-SRCH3 %s F%u \"%s\": %s in %u ms, %u reads %u B; worst stretch without a pace %u ms\n", sh.name,
+               unsigned(i + 1), qf, found ? "found" : "NOT FOUND", r.ms, h.lastCard().reads,
+               (unsigned)h.lastCard().bytes, worstGap);
+        if (!found) missed += std::string(sh.name) + " F" + std::to_string(i + 1) + " \"" + qf + "\": " + r.out.text + "\n";
+      }
+  }
+  TEST_ASSERT_TRUE_MESSAGE(missed.empty(), missed.c_str());
+  printf("E2-SRCH3 the longest call: %u ms\n", longest);
+  TEST_ASSERT_TRUE_MESSAGE(longest <= tx::kSearchDeviceTotalMs + 400, std::to_string(longest).c_str());
+}
+
+// The class: F3's sentence at every position of the store (every 24th owner row of 1,800), A4's shape, one call on a
+// fresh device: found, or the answer says truly that it read everything (it may not say "no match" with a cursor).
+static void test_srch3_class_one_call_finds_the_fact_wherever_it_sits() {
+  using namespace srch3;
+  std::string bad;
+  uint32_t longest = 0, positions = 0;
+  for (int at = 0; at < 1800; at += 48) {
+    Store st(1800, 600, 1072, at);
+    plain::HistoryTools h(st.deps(true));
+    const Timed r = oneCall(h, "spare key cabin");
+    longest = std::max(longest, r.ms);
+    ++positions;
+    TEST_ASSERT_TRUE_MESSAGE(worstGap <= 400, ("a stretch without a pace: " + std::to_string(worstGap)).c_str());
+    if (!has(r.out.text, "flowerpot")) bad += "row " + std::to_string(at) + ": " + r.out.text + "\n";
+  }
+  printf("E2-SRCH3 sweep: %u positions, the longest call %u ms\n", positions, longest);
+  TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.c_str());
+}
+
+// Ten times the owner's size (18,000 rows, about 6.9 MB, the same shape): F3 at 18 days. One call on a fresh device
+// reads for its total and no longer (no stretch without a pace past one card query), says "no match" only with how far
+// it truly read (the oldest transcript line, never the earlier rows' first date while newer ones are unread) and its
+// cursor; following the cursor reaches the row. The watchdog bound by the clock seam: no window over its wall, no call
+// over its total, by more than one card read.
+static void test_srch3_ten_times_the_size_reads_to_its_bound_says_so_truly_and_the_cursor_reaches_the_row() {
+  using namespace srch3;
+  Store st(18000, 600, 1072);
+  plain::HistoryTools h(st.deps(true));
+  std::string before, text;
+  uint32_t calls = 0, longest = 0, worst = 0;
+  bool found = false;
+  std::string when;
+  TEST_ASSERT_TRUE(tx::photoWhen(st.transcriptOldestT, 0, when).ok());
+  while (!found && calls < 40) {
+    const Timed r = oneCall(h, "spare key cabin", before);
+    ++calls;
+    longest = std::max(longest, r.ms);
+    worst = std::max(worst, worstGap);
+    text = r.out.text;
+    found = has(text, "flowerpot");
+    if (found) break;
+    TEST_ASSERT_TRUE_MESSAGE(has(text, "no match"), text.c_str());
+    const size_t at = text.find("; before=");
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, text.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(text, "Oct 2026"), ("the earlier rows' first date: " + text).c_str());
+    if (calls == 1)
+      TEST_ASSERT_TRUE_MESSAGE(has(text, std::string("searched to ") + when + ", older unread"), text.c_str());
+    before = text.substr(at + 9);
+  }
+  printf("E2-SRCH3 ten times: found after %u calls, the longest call %u ms, worst stretch without a pace %u ms\n", calls,
+         longest, worst);
+  TEST_ASSERT_TRUE_MESSAGE(found, text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(calls >= 2, "ten times the size fits one call: the bound is not exercised");
+  TEST_ASSERT_TRUE_MESSAGE(longest <= tx::kSearchDeviceTotalMs + 400, std::to_string(longest).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(worst <= 400, std::to_string(worst).c_str());
+}
+
+// The bound's other side: with no total (the host and the daemon), a call is one window as before.
+static void test_srch3_without_a_total_a_call_is_one_window() {
+  using namespace srch3;
+  Store st(1800, 600, 1072);
+  plain::HistoryTools h(st.deps(false));
+  const Timed r = oneCall(h, "spare key cabin");
+  TEST_ASSERT_TRUE_MESSAGE(has(r.out.text, "no match") && has(r.out.text, "before=o~0,,0"), r.out.text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(r.ms <= tx::kSearchDeviceWallMs + 400, std::to_string(r.ms).c_str());
+}
+
+// The owner-visible failure on the real engine loop (one turn, the head scripted as Sonnet answered on the classic: one
+// search with the question's words, then the answer from what it read). The device's card speed and limits; the store
+// of A4's shape written to the device's own card, with the newest 100 rows imported (the rest of the shape as A4: what
+// a request of this test's head carries without a summary step). Without the total (the code before this lane: one window a call) the
+// result the head reads is "no match" with a cursor and the row is never in a request; with it the row is.
+static void srch3EngineLoop(bool readOn) {
+  using namespace srch3;
+  plain::HistoryDeps base;
+  base.pace = pace;
+  base.limits.wallMs = tx::kSearchDeviceWallMs;
+  if (readOn) base.limits.totalMs = tx::kSearchDeviceTotalMs;
+  StoreRows* oldRows = nullptr;
+  base.oldRows = [&oldRows](const std::string& chat) -> tx::OldRows* { return chat == "1001" ? oldRows : nullptr; };
+  Device dev(true, base);
+  clk = &dev.ms;
+  Store st(1800, 100, 1072, -1, &dev.files);
+  oldRows = &st.old;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.card.clock = &dev.ms;
+  dev.card.readMs = 31;   // an 8 KB read on the classic
+  dev.model.push(sp::call("search", R"({"query":"spare key cabin"})"));
+  dev.model.push(sp::say("It is under the blue flowerpot left of the woodshed door."));
+  const plain::Status s = dev.say("Where is the spare key for the cabin?");
+  clk = &ms0;
+  TEST_ASSERT_TRUE_MESSAGE(s.ok(), s.where);
+  const auto& reqs = dev.model.requests();
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)reqs.size(), reqs.empty() ? "" : reqs[0].body.substr(0, 600).c_str());
+  TEST_ASSERT_FALSE(has(reqs[0].body, "flowerpot"));
+  if (!readOn) {
+    TEST_ASSERT_FALSE_MESSAGE(has(reqs[1].body, "flowerpot"), "one window a call reaches the row");
+    TEST_ASSERT_TRUE(has(reqs[1].body, "no match"));
+    return;
+  }
+  TEST_ASSERT_TRUE_MESSAGE(has(reqs[1].body, "under the blue flowerpot"), "the search result carries the row");
+}
+static void test_srch3_red_one_window_a_call_leaves_the_row_unread() { srch3EngineLoop(false); }
+static void test_srch3_the_turn_that_asks_reads_the_row_in_one_call() { srch3EngineLoop(true); }
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -3978,5 +4390,11 @@ int main(int, char**) {
   RUN_TEST(test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers);
   RUN_TEST(test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim);
   RUN_TEST(test_z13_2_the_same_older_line_is_recalled_once);
+  RUN_TEST(test_srch3_every_planted_fact_is_found_by_one_call_at_the_owners_size);
+  RUN_TEST(test_srch3_class_one_call_finds_the_fact_wherever_it_sits);
+  RUN_TEST(test_srch3_ten_times_the_size_reads_to_its_bound_says_so_truly_and_the_cursor_reaches_the_row);
+  RUN_TEST(test_srch3_without_a_total_a_call_is_one_window);
+  RUN_TEST(test_srch3_red_one_window_a_call_leaves_the_row_unread);
+  RUN_TEST(test_srch3_the_turn_that_asks_reads_the_row_in_one_call);
   return UNITY_END();
 }

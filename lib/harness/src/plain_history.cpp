@@ -434,7 +434,9 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   std::string inner;
   if (earlierRef(turn, ask.before, ':', g, inner)) ask.before = inner;
   tx::SearchOutcome o;
-  const tx::Status st = searchFrom(turn, chained, g, ask, o);
+  const uint32_t t0 = d_.nowMs ? d_.nowMs() : 0;
+  tx::Status st = searchFrom(turn, chained, g, ask, o, d_.limits.wallMs);
+  st = readOn(turn, chained, ask, t0, o, st);
   card_ = o.card;
   ToolOutput out = ok(answerText(o, st, turn.chatKey != turn.chatId) + withheldLine(o.withheldRead));
   for (const tx::SearchHit& h : o.hits)   // E2-C2: a connector's answer shown holds the turn's fail-over
@@ -447,11 +449,63 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   return out;
 }
 
+namespace {
+// Lane E2-SRCH3: one more window `o` of a call that reads on, into the call's outcome `all`: the card it read, its
+// unreadable spans and unread payloads added; the dates read widened; its hits, rest and cursor taken.
+void readOnInto(tx::SearchOutcome& all, tx::SearchOutcome& o) {
+  tx::ReadStats card = all.card;
+  card.reads += o.card.reads;
+  card.bytes += o.card.bytes;
+  card.totalMs += o.card.totalMs;
+  card.longestMs = std::max(card.longestMs, o.card.longestMs);
+  card.gaps += o.card.gaps;
+  const uint64_t fromT = all.readFromT && (!o.readFromT || all.readFromT < o.readFromT) ? all.readFromT : o.readFromT;
+  const uint64_t toT = std::max(all.readToT, o.readToT);
+  const bool oldRead = all.oldRead || o.oldRead, withheld = all.withheldRead || o.withheldRead;
+  const uint32_t unreadBulk = all.unreadBulk + o.unreadBulk;
+  all = std::move(o);
+  all.card = card;
+  all.readFromT = fromT;
+  all.readToT = toT;
+  all.oldRead = oldRead;
+  all.withheldRead = withheld;
+  all.unreadBulk = unreadBulk;
+}
+}  // namespace
+
+// Lane E2-SRCH3: a history search that has found nothing and has more to read reads on by itself (the model did not
+// page on after "no match" with a cursor, and a fact 18 days back went unanswered on the classic): window after
+// window from the cursor, each within the per-window wall and paced between them, until a window finds something,
+// the range is read to its start, or the call's total (SearchLimits::totalMs, from `t0`) has passed. It stops at an
+// unreadable span too (the answer names every span it met) and on a cursor that did not move. The answer the model
+// reads is the last window's, over everything the call read: its hits, or "searched to the start", or how far it
+// went with the cursor, in the words the tool always uses.
+tx::Status HistoryTools::readOn(const TurnCtx& turn, bool chained, tx::SearchAsk ask, uint32_t t0,
+                                tx::SearchOutcome& all, tx::Status st) {
+  if (!d_.limits.totalMs || !d_.limits.wallMs || !d_.nowMs) return st;
+  for (;;) {
+    const uint32_t spent = d_.nowMs() - t0;
+    if (!st.ok() || !all.hits.empty() || all.next.empty() || all.gapCount || spent >= d_.limits.totalMs) return st;
+    uint32_t g = 0;
+    if (chained) (void)generationOf(turn, g);
+    std::string inner;
+    ask.before = all.next;
+    if (earlierRef(turn, ask.before, ':', g, inner)) ask.before = inner;
+    if (!tx::cursorOk(ask.before)) return st;
+    if (d_.pace) d_.pace();   // between windows too: the tasks below this one finish what they hold
+    tx::SearchOutcome o;
+    st = searchFrom(turn, chained, g, ask, o, std::min(d_.limits.wallMs, d_.limits.totalMs - spent));
+    const bool moved = o.held || o.next != all.next || !o.hits.empty();
+    readOnInto(all, o);
+    if (!moved) return st;
+  }
+}
+
 // The history scope from conversation `g` (with `ask.before` its own cursor) to the chat's first one,
 // newest first: each conversation's hits fill the page in turn; a page that stops inside a conversation
 // or between two hands a cursor that names where (E2-CFIX2). `chained` false: the turn's key alone.
 tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t g, tx::SearchAsk ask,
-                                    tx::SearchOutcome& all) {
+                                    tx::SearchOutcome& all, uint32_t wallMs) {
   uint32_t cur = 0;
   if (chained) (void)generationOf(turn, cur);
   const size_t maxHits = d_.limits.maxHits;
@@ -461,7 +515,8 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
   const auto spentMs = [&] { return d_.nowMs ? d_.nowMs() - t0 : 0u; };
   for (;;) {
     const bool own = !chained || g == cur;
-    tx::SearchDeps sd = depsFor(turn, own, g, maxHits - all.hits.size(), spentMs());
+    tx::SearchDeps sd = depsFor(turn, own, g, maxHits - all.hits.size(),
+                                wallMs ? std::max<uint32_t>(1, wallMs - std::min(wallMs, spentMs())) : 0);
     if (!own) sd.idPrefix = "c" + std::to_string(g);   // E2-Z59 (ruling 144): its summary matched and cut as shown
     if (!own) ask.openTurn = 0;   // the open turn is the new conversation's
     tx::SearchOutcome o;
@@ -471,7 +526,7 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
     if (!st.ok() || !o.next.empty() || !chained || g == 0) return st;
     --g;
     ask.before.clear();
-    if (pageEnds(all, g, maxHits, d_.limits, d_.limits.wallMs && spentMs() >= d_.limits.wallMs)) return st;
+    if (pageEnds(all, g, maxHits, d_.limits, wallMs && spentMs() >= wallMs)) return st;
   }
 }
 
@@ -486,7 +541,7 @@ void HistoryTools::keepRecord(tx::SearchDeps& sd) {
 }
 
 // One conversation's search deps: what is left of the call's budget (closing round) and its memos.
-tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, size_t hitsLeft, uint32_t spentMs) {
+tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, size_t hitsLeft, uint32_t wallMs) {
   tx::SearchDeps sd;
   sd.files = d_.files;
   sd.chatKey = own ? turn.chatKey : keyOfGeneration(turn, g);
@@ -494,7 +549,7 @@ tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, 
   sd.nowMs = d_.nowMs;
   sd.limits = d_.limits;
   sd.limits.maxHits = hitsLeft;
-  if (d_.limits.wallMs) sd.limits.wallMs = std::max<uint32_t>(1, d_.limits.wallMs - std::min(d_.limits.wallMs, spentMs));
+  sd.limits.wallMs = wallMs;   // what is left of this window's wall (closing round); 0: none
   sd.pace = d_.pace;
   if (sd.old) {   // round 3: a slot only for the conversation with old rows (the only one that uses it)
     Memos& memo = memosFor(sd.chatKey);   // E2-Z72: the mirrored rows and the /clear rows, read once then appended

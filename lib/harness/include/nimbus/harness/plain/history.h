@@ -125,12 +125,14 @@ class HistoryTools {
   Memos memos_[2];
   uint8_t memoNext_ = 0;
   Memos& memosFor(const std::string& chatKey);
-  nimbus::orch::tx::SearchDeps depsFor(const TurnCtx& turn, bool own, uint32_t g, size_t hitsLeft, uint32_t spentMs);
+  nimbus::orch::tx::SearchDeps depsFor(const TurnCtx& turn, bool own, uint32_t g, size_t hitsLeft, uint32_t wallMs);
   ToolOutput search(const ToolCall& call, const TurnCtx& turn, ArduinoJson::JsonObjectConst a);
   bool connectorHeld(const std::string& cp, const TurnCtx& turn) const;
   bool filesFound(const TurnCtx& turn, const std::string& project, const std::string& query, FileSearch& found) const;
   nimbus::orch::tx::Status searchFrom(const TurnCtx& turn, bool chained, uint32_t g, nimbus::orch::tx::SearchAsk ask,
-                                      nimbus::orch::tx::SearchOutcome& all);
+                                      nimbus::orch::tx::SearchOutcome& all, uint32_t wallMs);
+  nimbus::orch::tx::Status readOn(const TurnCtx& turn, bool chained, nimbus::orch::tx::SearchAsk ask, uint32_t t0,
+                                  nimbus::orch::tx::SearchOutcome& all, nimbus::orch::tx::Status st);
   bool askOf(const TurnCtx& turn, ArduinoJson::JsonObjectConst a, nimbus::orch::tx::SearchAsk& ask) const;
   void keepRecord(nimbus::orch::tx::SearchDeps& sd);
   std::string gapLine(const nimbus::orch::tx::SearchOutcome::Gap& g) const;

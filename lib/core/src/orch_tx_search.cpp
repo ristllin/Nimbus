@@ -159,6 +159,8 @@ class Backward {
     if (done_ || segs_.empty()) return true;
     return spanAt_ == 0 && end_ == 0 && idx_ == 0;
   }
+  // Lane E2-SRCH3: each segment opened at its end and its size then (what a read from the newest line covers).
+  const std::vector<std::pair<uint32_t, uint64_t>>& opened() const { return opened_; }
 
  private:
   Status openSeg(bool atEnd, uint64_t off) {
@@ -168,6 +170,7 @@ class Backward {
     if (!f_.size(path, n)) return Status::fail(Err::Io, "tx::search.size");
     path_ = path;
     end_ = atEnd ? n : std::min<uint64_t>(off, n);
+    if (atEnd) opened_.push_back({segs_[idx_], n});
     spans_.clear();
     spanAt_ = 0;
     return Status::success();
@@ -226,6 +229,7 @@ class Backward {
   uint64_t winStart_ = 0;
   std::vector<std::pair<uint64_t, uint64_t>> spans_;
   size_t spanAt_ = 0;
+  std::vector<std::pair<uint32_t, uint64_t>> opened_;
 };
 
 // Every line of one segment from `off`, oldest first, until `cap` bytes were read or `fn` stops.
@@ -566,6 +570,7 @@ struct Scan {
   bool haveEnd = false;
   Pos end;
   std::vector<uint64_t> mirrored;   // the day rows stored owner messages mirror (u.m): in the transcript
+  std::vector<std::pair<uint32_t, uint64_t>> mirroredIn;   // lane E2-SRCH3: (segment, row) of each, for the memo
   std::vector<uint32_t> taintedTurns;   // turns holding an outside item
   uint32_t oldestTurn = 0;          // the oldest turn the window read a line of
   uint32_t newestTurn = 0;          // ... the newest (a window that starts inside a turn reads part of it)
@@ -573,6 +578,7 @@ struct Scan {
   bool freshStart = true;           // the window starts at the conversation's newest line
   uint32_t startMs = 0;             // when the call began (the wall budget, lane E2-Z72)
   uint64_t lastOldT = 0;            // the stamp of the last earlier-engine row read (lane E2-Z73)
+  uint64_t transcriptFromT = 0;     // lane E2-SRCH3: the oldest stamped transcript line the window read
   // E2-Z75: the newest earlier-engine row when known (UINT64_MAX: none to read), else 0 (no bound).
   uint64_t windowBound() const {
     if (!d.clears || !d.clears->known) return 0;
@@ -660,13 +666,14 @@ struct Scan {
   // the day row it mirrors. `decoded`: `it` holds the line.
   void note(const Line& ln, const LineHeader& h, bool& decoded) {
     span(h.t, out.readFromT, out.readToT);
+    if (h.t && (!transcriptFromT || h.t < transcriptFromT)) transcriptFromT = h.t;
     if (h.turn && (!oldestTurn || h.turn < oldestTurn)) oldestTurn = h.turn;
     if (h.turn > newestTurn) newestTurn = h.turn;
     decoded = false;
     if (h.kind != ItemKind::Result && h.kind != ItemKind::DeviceNote && h.kind != ItemKind::User) return;
     if (!(decoded = decodeLine(ln.data, ln.len, it).ok())) return;
     if (outsideItem()) taintedTurns.push_back(h.turn);
-    if (it.kind == ItemKind::User && it.m) mirrored.push_back(it.m);
+    if (it.kind == ItemKind::User && it.m) mirrored.push_back(it.m), mirroredIn.push_back({ln.seg, it.m});
   }
 
   // Lane E2-C2 round 3: a result marked with a connector's provider ("cp") the caller withholds is decided before
@@ -743,6 +750,7 @@ struct Scan {
   }
 
   Status transcript(const Pos& from, bool& finished);
+  void keepMirror(const std::vector<std::pair<uint32_t, uint64_t>>& opened);
   Status step(const Line& ln, const Pos& here);
   Status oldRows(const Pos& from, bool& finished);
   Status clearedLater(uint64_t after);
@@ -837,7 +845,27 @@ Status Scan::transcript(const Pos& from, bool& finished) {
   }
   finished = st.ok();
   wholeTranscript = finished && !from.seg && !a.fromT && !a.toT;
+  if (wholeTranscript) keepMirror(rd.opened());
   return st;
+}
+
+// Lane E2-SRCH3: a window that read the whole transcript leaves what it learned of the owner lines in the memo, so the
+// next window of the same call (it starts in the earlier engine's rows) does not read the transcript again for them.
+void Scan::keepMirror(const std::vector<std::pair<uint32_t, uint64_t>>& opened) {
+  if (!d.mirror) return;
+  MirrorMemo fresh;
+  fresh.chatKey = d.chatKey;
+  for (const auto& so : opened) {
+    MirrorMemo::Seg seg;
+    seg.seg = so.first;
+    seg.bytes = size_t(so.second);
+    for (const auto& sm : mirroredIn)
+      if (sm.first == so.first) seg.ids.push_back(sm.second);
+    fresh.read.push_back(std::move(seg));
+  }
+  std::sort(fresh.read.begin(), fresh.read.end(),
+            [](const MirrorMemo::Seg& x, const MirrorMemo::Seg& y) { return x.seg < y.seg; });
+  *d.mirror = std::move(fresh);
 }
 
 // One line of the transcript: the open turn's lines are passed before the window starts.
@@ -1095,6 +1123,10 @@ void finish(Scan& scan, uint32_t rank) {
   out.furtherFromT = r.restFrom;
   out.furtherToT = r.restTo;
   out.complete = scan.end.kind == Pos::Z;
+  // Lane E2-SRCH3: the earlier engine's rows are read oldest first, so a window that ends inside them has read their
+  // oldest part and left the newer part (up to the transcript) unread: "searched to" their oldest date said the whole
+  // range below was read. It names the oldest transcript line read (none: only "older unread").
+  if (scan.end.kind == Pos::O) out.readFromT = scan.transcriptFromT;
   if (out.further && through < scan.d.limits.rankedMax) out.next = cursorText(scan.start, &scan.end, through);
   else if (!out.complete) out.next = cursorText(scan.end, nullptr, 0);
 }

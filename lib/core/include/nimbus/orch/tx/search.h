@@ -180,10 +180,21 @@ struct SearchLimits {
   // window ends where the reading is, as at the card budget: the cursor goes on and the answer says which dates
   // were read. The device sets kSearchDeviceWallMs, well under its 8 s task watchdog.
   uint32_t wallMs = 0;
+  // Lane E2-SRCH3: the wall time one search CALL of the history scope may take in all (0: one window, as before). A
+  // call that has found nothing and has more to read reads on by itself, window after window, each one within
+  // wallMs and paced, until it finds something, reaches the start of the range, or this much time has passed; the
+  // model is never the one that has to page on after "no match".
+  uint32_t totalMs = 0;
 };
 // Lane E2-Z72 (P-A): measured on the Nimbus Classic, a search of the whole stored history (1.0 to 1.2 MB, the
 // transcript and the earlier engine's rows) took 5.2 to 6.6 s; one call now stops at 2.5 s and hands the cursor.
 inline constexpr uint32_t kSearchDeviceWallMs = 2500;
+// Lane E2-SRCH3: the device's whole call. Measured on the classic (lane E2-UPG, 15 Dec 2026): a 2.5 s window read
+// 42 reads and 444 KB, about 175 KB a second overall. The owner's size (1,800 rows, 690 KB, 1,200 of them the earlier
+// engine's) costs a first search after the move about 7 s (the transcript, the record's catch-up of the rows the
+// import did not look through, then the earlier rows) and a later one about 4 s, so 10 s reads all of it with room;
+// ten times that size takes about five such calls, each ending with its cursor. Every window paces at each card read.
+inline constexpr uint32_t kSearchDeviceTotalMs = 10000;
 
 // Lane E2-Z72: what a search learned of the transcript's owner lines (the day rows they mirror), kept by the caller
 // between calls: per segment, how far it was read and the ids found. A search reads only what was appended since.
