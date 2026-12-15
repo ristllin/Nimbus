@@ -75,6 +75,7 @@
 #include "fs_atomic.h"          // writeFileAtomic - the jobs' stop list (lane E2-P-SUB)
 #include "orch_persist.h"       // FlashJournalStore - the sub-agent journal (lane E2-P-SUB)
 #include "nimbus/harness/plain/agents.h"   // the agent tools and the report turn (lane E2-P-SUB)
+#include "nimbus/harness/plain/fetch_notes.h"   // fetchNote, ChatNotes - a download's outcome (E2-OWN1)
 #include "nimbus/orch/action_rules.h"     // actionAllowed - the needs-you ask is the owner's (G42)
 #include "nimbus/orch/connector_grant.h"   // ConnectorGrantScope - a report turn's built-ins only (G10)
 #include "nimbus/harness/plain/guards.h"   // kStuckArcMs - the stuck-turn reaper (G107)
@@ -646,6 +647,7 @@ constexpr char kSkillToldPath[] = "/data/skill-told.txt";
 std::string s_skillTold;                // plain::skillNoticeDue's list (tg_poll only)
 bool s_skillToldRead = false;
 std::vector<std::string> s_skillTell;   // to tell after the running turn
+plain::ChatNotes s_chatNotes;           // E2-OWN1 (B2c): download outcomes for each chat's next turn (tg_poll only)
 void noteSkillRefused(const std::string& id, size_t bytes) {
   if (!s_skillToldRead) {
     s_skillToldRead = true;
@@ -1658,7 +1660,16 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   s_fileIdChat = providers::uploadsPhotosFor(b.config().provider, b.config().routed) ? b.config().chatKey : std::string();
   {
     PsramFirstScope psramFirst;
-    st = b.turn(msg, out);
+    // E2-OWN1 (B2c): the facts kept for this chat ride its turn as device notes; a turn that did not start keeps them.
+    const std::string noteKey(chatId.c_str(), chatId.length());
+    if (s_chatNotes.size()) {
+      plain::ChatMessage withNotes = msg;
+      withNotes.notes = s_chatNotes.take(noteKey);
+      st = b.turn(withNotes, out);
+      if (!st.ok() && st.err == nimbus::orch::tx::Err::Busy) s_chatNotes.putBack(noteKey, withNotes.notes);
+    } else {
+      st = b.turn(msg, out);
+    }
   }
   s_fileIdChat.clear();
   s_turnArcSinceMs.store(0, std::memory_order_relaxed);
@@ -3169,6 +3180,8 @@ int pollJobs() {
   drainOutboxes();
   parkUpkeep();           // E2-PARK1: the park's own re-check and the "answering again" line
   if (!s_inTurn.load(std::memory_order_relaxed)) files::tickFetch();   // E2-P-OUT2: fetch_url, as engine 1 pumps it
+  // E2-OWN1 (B2c): each download that ended waits, as one fact line, for the next turn of the chat that asked.
+  for (const nimbus::orch::FetchReq& r : files::fetchTakeOutcomes()) s_chatNotes.add(r.requestedBy, plain::fetchNote(r));
   const int n = pumpJobs();
   refreshSessionSnapshot();
   return n;

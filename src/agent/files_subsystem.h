@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include <FS.h>                            // fs::FS - the streaming save source
+#include "nimbus/orch/fetch_policy.h"     // FetchReq - fetchTakeOutcomes (E2-OWN1)
 #include "nimbus/orch/tool_registry.h"   // Principal - the per-caller data boundary
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "nimbus/orch/file_tools.h"      // FileToolsIo - engine 2's file tools seam (E2-TOOLS)
@@ -182,6 +183,8 @@ std::string fetchQueueJson();     // [{id,url,project,name,state,by,err,bytes}]
 bool fetchApprove(uint32_t id);
 bool fetchDeny(uint32_t id);
 int  fetchPendingCount();
+// E2-OWN1 (B2c): the fetch requests that ended since the last call, each once (FetchQueue::takeOutcomes).
+std::vector<nimbus::orch::FetchReq> fetchTakeOutcomes();
 
 bool saveBytes(const std::string& project, const std::string& name,
                const uint8_t* data, size_t len, std::string& err,
@@ -189,6 +192,10 @@ bool saveBytes(const std::string& project, const std::string& name,
 // Absolute SD path for an indexed file ("" if unknown/absent) - for downloads
 // and Telegram sends. Callers stream it under memory::Lock per chunk.
 std::string absPath(const std::string& project, const std::string& name);
+// E2-OWN1 (B2a): a stored file `who` may read: its absolute path on the data store, "" when it is missing, not
+// theirs to read, or there is no store; and the audio files (by kind) `who` may read, "project/name", at most `max`.
+std::string readablePath(const std::string& project, const std::string& name, const nimbus::orch::Principal& who);
+std::vector<std::string> audioFiles(const nimbus::orch::Principal& who, size_t max);
 // files.send's delivery, shared by engine 1's files.send and engine 2's send (lane E2-P-OUT1):
 // the file as `who` may read it, to an allowlisted Telegram chat, queued on the media lane (an
 // image as a photo, else a document). photoOnly: a file that is not an image is NotImage.

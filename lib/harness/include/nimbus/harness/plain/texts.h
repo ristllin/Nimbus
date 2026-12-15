@@ -369,6 +369,10 @@ inline constexpr char kLimitReachedEnd[] = "): no tool runs now; say what is don
 // Storage refused an item: the model is told once per episode, the owner once.
 // E2-Z63 round two (PC-0567): the held step stores the held items when storage takes them again, so "until the device
 // restarts" was not the case; given-up items get the gap the log names (tx/log.h).
+// E2-OWN1 (B2c, plain/fetch_notes.h): what became of a download the chat asked for, stored at the chat's next turn.
+inline constexpr char kFetchNote[] = "[device] download ";
+inline constexpr char kFetchSaved[] = " saved as ";
+inline constexpr char kFetchNotSaved[] = " not saved: ";
 inline constexpr char kNotStored[] = "[device] storage refused part of this conversation: it is kept in memory until stored.";
 // E2-Z63 closing round (PC-0568): the owed note written to storage once storage is back, a branch reached only after
 // the log gave items up: they were never stored and nothing will store them (the hole beside this note).

@@ -10,6 +10,7 @@
 
 #include <ArduinoJson.h>
 
+#include <cstdio>
 #include <map>
 #include <string>
 #include <vector>
@@ -43,6 +44,8 @@ struct Fakes {
   std::map<std::string, std::string> got;   // engine-1 name -> the arguments of its last call (JSON)
   std::map<std::string, std::string> answer;
   int calls = 0;
+  std::map<std::string, bool> store = {{"web/tone.mp3", true}, {"notes/list.txt", false}};   // path -> playable
+  std::map<std::string, int> music = {{"song.wav", 1}};
   orch::ToolHandler h(const char* old) {
     return [this, old](ArduinoJson::JsonObjectConst a, const orch::Principal&) {
       std::string json;
@@ -63,6 +66,23 @@ struct Fakes {
     o.pause = h("media.pause");
     o.stop = h("media.stop");
     o.list = h("media.list");
+    // E2-OWN1 (B2a): the store and the music folder as the device answers them.
+    o.storedAudio = [this](const std::string& project, const std::string& name, const orch::Principal&) {
+      pf::StoredAudio a;
+      const std::string p = project + "/" + name;
+      if (store.count(p)) {
+        a.kind = store[p] ? pf::StoredAudio::Playable : pf::StoredAudio::NotAudio;
+        a.abs = "/mem/files/" + p;
+      }
+      return a;
+    };
+    o.inMusic = [this](const std::string& n) { return music.count(n) > 0; };
+    o.audioFiles = [this](const orch::Principal&) {
+      std::vector<std::string> v;
+      for (const auto& f : store)
+        if (f.second) v.push_back(f.first);
+      return v;
+    };
     return o;
   }
 };
@@ -174,6 +194,32 @@ void test_media_play_reaches_media_play() {
   r.callThroughMore("media_play", R"({"track":"song.wav","queue":true})");
   TEST_ASSERT_EQUAL_STRING(R"({"path":"song.wav","queue":true})", r.fakes.got["media.play"].c_str());
   TEST_ASSERT_TRUE(has(r.resultBody(), "playing"));
+}
+
+// E2-OWN1 (B2a): media_play takes a stored file's path (header sniffed by the device: WAV or MP3); a missing file, a
+// file that is not audio the device plays and an unknown /music name are refused with the reason and the formats,
+// never answered "playing". media_list shows the store's audio files beside the music folder.
+void test_media_play_takes_a_stored_audio_path_and_refuses_what_it_cannot_play() {
+  {
+    Rig r;
+    r.callThroughMore("media_play", R"({"track":"web/tone.mp3"})");
+    TEST_ASSERT_EQUAL_STRING(R"({"path":"/mem/files/web/tone.mp3"})", r.fakes.got["media.play"].c_str());
+  }
+  for (const char* bad : {"web/none.mp3", "notes/list.txt", "missing.mp3", "song.ogg"}) {
+    Rig r;
+    r.callThroughMore("media_play", std::string(R"({"track":")") + bad + R"("})");
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)r.fakes.got.count("media.play"), bad);
+    TEST_ASSERT_TRUE_MESSAGE(has(r.resultBody(), std::string("not played: ")), r.resultBody().c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.resultBody(), "WAV or MP3"), bad);
+  }
+  Rig r;
+  r.callThroughMore("media_play", R"({"track":"song.wav"})");
+  TEST_ASSERT_EQUAL_STRING(R"({"path":"song.wav"})", r.fakes.got["media.play"].c_str());
+  Rig l;
+  l.fakes.answer["media.list"] = R"({"available":["song.wav"],"player":{"state":"idle"}})";
+  l.callThroughMore("media_list", "{}");
+  TEST_ASSERT_TRUE_MESSAGE(has(l.resultBody(), R"(\"files\":[\"web/tone.mp3\"])"), l.resultBody().c_str());
+  TEST_ASSERT_TRUE(has(l.resultBody(), "song.wav"));
 }
 
 void test_media_pause_reaches_media_pause() {
@@ -296,6 +342,27 @@ void test_a_generated_image_path_is_accepted_by_send() {
   TEST_ASSERT_FALSE(has(r.b.model.requests()[2].body, "is not a path"));
 }
 
+
+// E2-OWN1 (B2b, the device's download path pinned in its source): a file fetched from the web is marked outside
+// content on every path that stores it, the plain download (approve, yolo) and the scan's promotion.
+void test_every_fetched_file_is_marked_outside() {
+  std::FILE* f = std::fopen("src/agent/files_subsystem.cpp", "rb");
+  TEST_ASSERT_NOT_NULL(f);
+  std::string src;
+  char buf[4096];
+  for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) src.append(buf, n);
+  std::fclose(f);
+  const size_t dl = src.find("uint64_t downloadToStore(");
+  TEST_ASSERT_TRUE(dl != std::string::npos);
+  const size_t end = src.find("\n}\n", dl);
+  const std::string body = src.substr(dl, end - dl);
+  const size_t fin = body.find("if (!finishWrite(true, err))");
+  TEST_ASSERT_TRUE_MESSAGE(fin != std::string::npos && body.find("markFetched(r.project, r.name);", fin) != std::string::npos,
+                           "downloadToStore marks the stored file outside after it is written");
+  const size_t scan = src.find("void runScanFetch(");
+  TEST_ASSERT_TRUE(src.find("else markFetched(req.project, req.name);", scan) != std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_image_generate_reaches_image_generate_and_returns_the_stored_path);
@@ -307,6 +374,8 @@ int main() {
   RUN_TEST(test_media_pause_reaches_media_pause);
   RUN_TEST(test_media_stop_reaches_media_stop);
   RUN_TEST(test_media_list_reaches_media_list);
+  RUN_TEST(test_media_play_takes_a_stored_audio_path_and_refuses_what_it_cannot_play);
+  RUN_TEST(test_every_fetched_file_is_marked_outside);
   RUN_TEST(test_a_generated_image_path_is_accepted_by_send);
   RUN_TEST(test_a_send_that_asks_defers_the_needs_you_state);
   RUN_TEST(test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_and_model);

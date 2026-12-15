@@ -40,6 +40,7 @@
 
 #include "../support/scripted_provider/scripted_provider.h"
 #include "nimbus/harness/jobs.h"   // fenceOutsideContent (E2-C2)
+#include "nimbus/harness/plain/fetch_notes.h"
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/head_slot.h"
 #include "nimbus/harness/plain/surface.h"   // turnEndRow: the turn row of a memory end (lane E2-M1)
@@ -343,6 +344,7 @@ struct Device {
     s.routerHost = "https://app.cumulo-nimbus.ai";
     return s;
   }
+  std::vector<std::string> notes;   // E2-OWN1: what the device kept for this chat's next turn
   plain::Status say(const std::string& text, std::vector<uint64_t> src = {}) {
     plain::ChatMessage m;
     m.src = std::move(src);
@@ -353,6 +355,8 @@ struct Device {
     m.probe = probe;
     m.standIn = standIn;
     m.ch = ch;   // lane E2-Z13
+    m.notes = std::move(notes);   // lane E2-OWN1: the device's facts for this chat
+    notes.clear();
     out = plain::TurnOutcome{};
     return binding->turn(m, out);
   }
@@ -5823,9 +5827,47 @@ static void test_second_read_b8_and_c7() {
   test_third_read_a_members_refusal_line();
 }
 
+// E2-OWN1 (B2c): a download's outcome the device kept for this chat reaches its next turn as a stored device note,
+// after the person's message: no request of its own, and the conversation keeps it for the turns after.
+static void test_e2own1_a_download_outcome_reaches_the_next_turn_as_a_device_note() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  const nimbus::orch::FetchReq done = [] {
+    nimbus::orch::FetchReq r;
+    r.id = 3;
+    r.project = "web";
+    r.name = "tone.mp3";
+    r.state = nimbus::orch::FetchState::Done;
+    r.bytes = 81234;
+    return r;
+  }();
+  const std::string line = plain::fetchNote(done);
+  TEST_ASSERT_EQUAL_STRING("[device] download 3 saved as web/tone.mp3 (81234 B)", line.c_str());
+  plain::ChatNotes kept;
+  kept.add("other", "[device] download 9 not saved: denied by the owner");
+  kept.add("1001", line);
+  dev.notes = kept.take("1001");
+  TEST_ASSERT_EQUAL(1, (int)kept.size());
+  dev.model.push(sp::say("It is saved; playing it now."));
+  TEST_ASSERT_TRUE(dev.say("is it there yet?").ok());
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say("and the path?").ok());
+  const auto& r = dev.model.requests();
+  TEST_ASSERT_EQUAL(2, (int)r.size());   // no request of its own
+  TEST_ASSERT_EQUAL(1, (int)count(r[0].body, line));
+  TEST_ASSERT_TRUE(r[0].body.find(line) > r[0].body.find("is it there yet?"));
+  TEST_ASSERT_FALSE(has(systemOf(r[0].body), line));   // a transcript item, not system text
+  TEST_ASSERT_EQUAL(1, (int)count(r[1].body, line));   // kept by the conversation, once
+  nimbus::orch::FetchReq denied = done;
+  denied.state = nimbus::orch::FetchState::Denied;
+  denied.err = "denied by\nthe owner";
+  TEST_ASSERT_EQUAL_STRING("[device] download 3 not saved: denied by the owner", plain::fetchNote(denied).c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
+  RUN_TEST(test_e2own1_a_download_outcome_reaches_the_next_turn_as_a_device_note);
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
   RUN_TEST(test_the_arena_and_the_cost_follow_the_head);

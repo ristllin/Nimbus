@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/orch/media.h"           // MediaFormat - sniffFile (E2-OWN1)
 #include "nimbus/orch/tool_registry.h"   // ToolResult, Principal (the media.* handlers)
 
 // music - the device music player: WAV (and MP3 via the vendored minimp3 decoder)
@@ -89,5 +90,9 @@ nimbus::orch::ToolResult listTool(ArduinoJson::JsonObjectConst a, const nimbus::
 
 // List the /music directory (validated names only), sorted. Device-side (SD).
 std::vector<std::string> listMusicDir();
+// E2-OWN1 (B2a): a stored file resolved from a store entry its asker may read, played now or queued by its absolute
+// path (validStoreTrack), with the player's status; and the decoder a file's first bytes call for.
+nimbus::orch::ToolResult playStored(const std::string& absPath, bool queue);
+nimbus::orch::MediaFormat sniffFile(const std::string& absPath);
 
 }  // namespace music

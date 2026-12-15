@@ -1,6 +1,7 @@
 #include <unity.h>
 
 #include <string>
+#include <vector>
 
 #include "nimbus/orch/fetch_policy.h"
 
@@ -122,6 +123,29 @@ static void test_control_bytes_in_url_refused() {
   TEST_ASSERT_TRUE(parseHttpsUrl("https://h.com/a%20b?q=1&r=2").ok);  // encoded stays fine
 }
 
+// E2-OWN1 (B2c): each request that ended (saved, failed, denied) is handed out once, with the chat that asked, so
+// that chat's conversation holds the outcome; a waiting or running request is not.
+static void test_outcomes_are_taken_once() {
+  FetchQueue q;
+  std::string err;
+  const uint32_t a = q.request(FetchPolicy::Approve, "https://e.example/a.mp3", "web", "a.mp3", "web", err);
+  const uint32_t b = q.request(FetchPolicy::Yolo, "https://e.example/b.mp3", "web", "b.mp3", "42", err);
+  const uint32_t c = q.request(FetchPolicy::Approve, "https://e.example/c.mp3", "web", "c.mp3", "web", err);
+  TEST_ASSERT_TRUE(q.takeOutcomes().empty());
+  q.finish(b, FetchState::Done, "", 1234);
+  TEST_ASSERT_TRUE(q.deny(a));
+  const std::vector<FetchReq> out = q.takeOutcomes();
+  TEST_ASSERT_EQUAL(2, (int)out.size());
+  TEST_ASSERT_EQUAL(a, out[0].id);
+  TEST_ASSERT_EQUAL_STRING("denied by the owner", out[0].err.c_str());
+  TEST_ASSERT_EQUAL(b, out[1].id);
+  TEST_ASSERT_EQUAL_STRING("42", out[1].requestedBy.c_str());
+  TEST_ASSERT_EQUAL(1234, (int)out[1].bytes);
+  TEST_ASSERT_TRUE(q.takeOutcomes().empty());   // once
+  q.finish(c, FetchState::Failed, "download exceeded the 8192 KB per-file limit", 0);
+  TEST_ASSERT_EQUAL(1, (int)q.takeOutcomes().size());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_off_refuses_and_names_the_setting);
@@ -132,5 +156,6 @@ int main() {
   RUN_TEST(test_url_parse_https_only);
   RUN_TEST(test_redirect_rules);
   RUN_TEST(test_control_bytes_in_url_refused);
+  RUN_TEST(test_outcomes_are_taken_once);
   return UNITY_END();
 }

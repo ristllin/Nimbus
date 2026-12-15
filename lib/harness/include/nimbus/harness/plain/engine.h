@@ -278,6 +278,9 @@ struct TurnInput {
   // The third read of the copy pass: the chat is not the owner's: a refusal's line carries no service words and no
   // owner-only step (exchangeLine's member forms); the stored form is unchanged.
   bool memberLines = false;
+  // E2-OWN1 (B2c): device facts that arrived for this chat since its last turn (a download's outcome,
+  // plain/fetch_notes.h), stored at the open as Notice device notes after the message; never a turn of their own.
+  std::vector<std::string> notes;
 };
 
 struct TurnOutcome {

@@ -434,6 +434,7 @@ struct ChatMessage {
   Trigger trigger = Trigger::Owner;
   bool probe = false;                            // the park's re-check request (MessageGate::probe, E2-FIX14)
   bool standIn = false;                          // the head is held: start on its fall-back (GateVerdict::StandIn, E2-PARK1)
+  std::vector<std::string> notes;                // TurnInput::notes: device facts for this chat (E2-OWN1)
 };
 
 // Lane E2-P-FO: the heads a failed round may move to, as engine 1's fallbackOrder picks them
@@ -746,6 +747,7 @@ class ChatBinding {
     in.m = msg.m;
     in.parts = msg.parts;
     in.stored = msg.stored;
+    in.notes = msg.notes;
     in.ctx.photosBlind = msg.photosBlind;
     in.neutralSwitch = !ownerChat();   // R11: a member's or group's switch line names only the model that answered
     in.memberLines = !ownerChat();     // the copy pass's third read: a refusal's member form

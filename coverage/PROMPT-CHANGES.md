@@ -2597,3 +2597,33 @@ PC-0175, PC-0176: not used.
 - lane: E2-OWN1 (B1)
 - prd: section 4 (the groups behind more and their tools' results); AGENTS.md rule 9
 - why: the owner's first hours on v5.9.0 (15 Dec): "the light flash failed". Bench, Sonnet 5.5, 11 of 11 fresh chats: the first device_control call sent {"action":"led"} because the device group's listing named the argument only, and the answer "action must be an object" named no shape; the retry was "applied" in shapes the shared validator coerces ({"led":"blink"} and "color" became a solid default blue) and the replies said "flashing". (a) The listing shows each non-string argument's type and its declared description (lib/core/src/orch_tool_groups.cpp argDetails, punctuation only; the words are the declarations'). (b) Every engine-2 registry (plain::registerMore, plain/arg_types.h) refuses an argument of another JSON type before the handler: "<arg> must be a|an <type>: <its declared description>" (kArgMustBe, kArgA, kArgAn); kControlNoAction is removed. (c) device_control refuses a led or lights field no executor reads as written, with the action's own words after kControlKeys (src/agent/tools_plain_lights.h), and a staged one answers what it shows (kLed, kLedMode, kLights, kLedColour, kLedBrightness), with kControlScreenRing on a device whose board table has no LED ring. Facts only, no instruction; 104 B under the ceiling.
+
+### PC-0612: media_play's refusals name the reason and the formats; media_list's store files (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 12189 -> 12274
+- sha8: 501b4b4a -> 618852fd
+- lane: E2-OWN1 (B2)
+- prd: section 4 (the media group behind more); AGENTS.md rule 9
+- why: the owner asked for "some song" and the device could not play a file it could fetch: media_play read only bare names in /music, and an unknown name was answered "playing". src/agent/tools_plain_files.cpp playHandler: a track with '/' is a stored file's path, played when the device sniffs WAV or MP3 in its head; a missing file, one that is not WAV or MP3 audio and an unknown /music name are refused (kNotPlayed, kNoSuchFile, kNotAudio, kFormats), never answered "playing"; listHandler adds the store's audio files under the JSON key "files"; the mapping's "track" literal left with mapPlay, "queue" moved. Facts only; nothing names a site or a use. 14 B left under the ceiling.
+
+### PC-0613: media_play and media_list say what they take (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12580 -> 12652
+- sha8: f397f6e8 -> 7faed1c2
+- lane: E2-OWN1 (B2)
+- prd: section 4 (the media group behind more, each description at most 240 B); AGENTS.md rule 9
+- why: src/agent/tools_plain_files.cpp kPlay and kList: the player now takes a /music name or a stored file's path (project/name, WAV or MP3), and the list shows the stored audio files; the old words ("from the card's /music folder") would be untrue. Descriptions of what the tools take, no instruction.
+
+### PC-0614: a download's outcome reaches the chat that asked, as a device note (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2278 -> 2318
+- sha8: ef1edcad -> e6731ed0
+- lane: E2-OWN1 (B2)
+- prd: section 3 (the transcript's device items) and section 4 (fetch_url); AGENTS.md rule 9
+- why: fetch_url only queues (the download runs between turns, after the owner's approval under his policy), and the model was never told how it ended, so "fetch it, then play it" needed the owner to say it again. lib/harness/include/nimbus/harness/plain/fetch_notes.h: when a request ends (saved, failed, denied) the device keeps "[device] download <id> saved as <path> (<n> B)" or "... not saved: <reason>" (kFetchNote, kFetchSaved, kFetchNotSaved) for the chat that asked; that chat's next turn stores it as a Notice device note after the message (plain_engine.cpp, TurnInput::notes). A fact, never a turn or a request of its own; the owner's fetch policy is unchanged. 18 B left under the ceiling.

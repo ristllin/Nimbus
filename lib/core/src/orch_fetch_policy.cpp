@@ -81,6 +81,17 @@ FetchReq* FetchQueue::findMut(uint32_t id) {
   return nullptr;
 }
 
+std::vector<FetchReq> FetchQueue::takeOutcomes() {
+  std::vector<FetchReq> out;
+  for (auto& r : q_) {
+    const bool ended = r.state == FetchState::Done || r.state == FetchState::Denied || r.state == FetchState::Failed;
+    if (!ended || r.told) continue;
+    r.told = true;
+    out.push_back(r);
+  }
+  return out;
+}
+
 void FetchQueue::finish(uint32_t id, FetchState s, const std::string& err,
                         uint64_t bytes) {
   FetchReq* r = findMut(id);

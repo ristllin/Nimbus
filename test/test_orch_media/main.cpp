@@ -117,8 +117,22 @@ static void test_queue_next_prev_skip() {
   TEST_ASSERT_EQUAL_STRING("/music/a.mp3", q.current().c_str());
 }
 
+
+// E2-OWN1 (B2a): a stored file the player may stream by its absolute store path, and nothing outside the store.
+static void test_valid_store_track() {
+  TEST_ASSERT_TRUE(validStoreTrack("/mem/files/web/tone.mp3"));
+  TEST_ASSERT_TRUE(validStoreTrack("/mem/files/a b/c"));
+  TEST_ASSERT_FALSE(validStoreTrack("/mem/files/"));
+  TEST_ASSERT_FALSE(validStoreTrack("/mem/files/../data/x.mp3"));
+  TEST_ASSERT_FALSE(validStoreTrack("/music/x.mp3"));
+  TEST_ASSERT_FALSE(validStoreTrack("web/tone.mp3"));
+  TEST_ASSERT_FALSE(validStoreTrack(nullptr));
+  TEST_ASSERT_FALSE(validStoreTrack("/mem/files/a\nb"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_valid_store_track);
   RUN_TEST(test_sniff_by_content);
   RUN_TEST(test_sniff_by_extension_fallback);
   RUN_TEST(test_valid_music_name);

@@ -2,6 +2,8 @@
 #include <ArduinoJson.h>
 
 #include <functional>
+#include <string>
+#include <vector>
 
 #include "nimbus/orch/tool_registry.h"
 
@@ -18,6 +20,13 @@
 namespace agent::plainfiles {
 
 // Engine 1's handlers, called with engine 1's arguments. A tool whose handler is empty is not registered.
+// E2-OWN1 (B2a): a stored file as the player would take it: missing (or not the caller's to read), not audio the
+// device decodes (its header sniffed: WAV or MP3), or playable at `abs`, its path on the data store.
+struct StoredAudio {
+  enum Kind { Missing, NotAudio, Playable } kind = Missing;
+  std::string abs;
+};
+
 struct OldHandlers {
   nimbus::orch::ToolHandler stat;    // files.stat {project, name}
   nimbus::orch::ToolHandler share;   // files.share {project, name, share}
@@ -32,6 +41,11 @@ struct OldHandlers {
   // pdf_write only with a card; null: ungated.
   std::function<bool()> imageOpen;
   std::function<bool()> pdfOpen;
+  // E2-OWN1 (B2a): media_play by a stored file's path and media_list's store files. Null: /music names only.
+  std::function<StoredAudio(const std::string& project, const std::string& name, const nimbus::orch::Principal& who)>
+      storedAudio;
+  std::function<bool(const std::string& name)> inMusic;   // a track of the music folder
+  std::function<std::vector<std::string>(const nimbus::orch::Principal& who)> audioFiles;   // "project/name"
 };
 
 // Register the engine-2 tools on `reg` over `old`. Their groups are the class table's

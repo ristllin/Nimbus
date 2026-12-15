@@ -1,5 +1,6 @@
 #include "tools_plain_files.h"
 
+#include <algorithm>
 #include <string>
 
 #include "nimbus/orch/path_rules.h"   // storePathFor, pathRuleFor - engine 2's path rule
@@ -45,12 +46,12 @@ const Decl kFetch = {
     "may wait for the owner's approval).",
     R"({"type":"object","properties":{"url":{"type":"string"},"path":{"type":"string"}},"required":["url","path"]})"};
 const Decl kPlay = {
-    "Play music from the card's /music folder on the speaker: every track, or one (track); queue true adds it "
-    "after the current one.",
+    "Play audio on the speaker: track is a /music name or a stored file's path (project/name, WAV or MP3); none "
+    "plays every /music track; queue true adds it after the current one.",
     R"({"type":"object","properties":{"track":{"type":"string"},"queue":{"type":"boolean"}}})"};
 const Decl kPause = {"Pause the music.", R"({"type":"object","properties":{}})"};
 const Decl kStop = {"Stop the music and clear the queue.", R"({"type":"object","properties":{}})"};
-const Decl kList = {"List the card's /music tracks and the player's state.",
+const Decl kList = {"List the /music tracks, the stored audio files (files) and the player's state.",
                     R"({"type":"object","properties":{}})"};
 }  // namespace tool_descriptions
 
@@ -58,6 +59,12 @@ namespace tool_results {
 const char kNotAPath[] = " is not a path (project/name)";
 const char kReadOnly[] = " is read-only here";
 const char kPdfNoCard[] = "no memory card is answering: the device cannot keep a PDF";   // E2-B4; engine 1's pdf_tool.cpp unchanged
+// E2-OWN1 (B2a): media_play's refusals: "not played: no such file: <path> (the device plays WAV or MP3)" or "not
+// played: <path> is not WAV or MP3 audio" (a header the device's decoders do not read).
+const char kNotPlayed[] = "not played: ";
+const char kNoSuchFile[] = "no such file: ";
+const char kNotAudio[] = " is not WAV or MP3 audio";
+const char kFormats[] = " (the device plays WAV or MP3)";
 // Engine 1's handlers name their own tools in a few lines; engine 2 names its tools.
 const char* const kNames[][2] = {
     {"files.list", "list_files"},
@@ -150,13 +157,49 @@ bool mapImage(JsonObjectConst a, JsonDocument& o, std::string& err) {
   return path.empty() || splitPath(path, true, o, err);
 }
 
-bool mapPlay(JsonObjectConst a, JsonDocument& o, std::string&) {
-  if (!str(a, "track").empty()) o[kPath] = str(a, "track");
-  if (a["queue"].is<bool>()) o["queue"] = a["queue"].as<bool>();
-  return true;
+bool mapNone(JsonObjectConst, JsonDocument&, std::string&) { return true; }
+
+// E2-OWN1 (B2a): media_play over engine 1's player. A track with '/' is a stored file's path, played from the store
+// when the device decodes it; a bare name is a track of the music folder, played only when it is there. Anything else
+// is refused with its reason, never answered "playing".
+orch::ToolHandler playHandler(const OldHandlers& old) {
+  return [old](JsonObjectConst a, const orch::Principal& who) {
+    const std::string track = str(a, "track");
+    JsonDocument args;
+    args.to<ArduinoJson::JsonObject>();
+    if (!track.empty()) {
+      std::string playAt = track;
+      if (track.find('/') != std::string::npos && old.storedAudio) {
+        const orch::StorePath sp = orch::storePathFor(track);
+        const StoredAudio s = sp.ok() ? old.storedAudio(sp.project, sp.name, who) : StoredAudio();
+        if (s.kind == StoredAudio::Missing)
+          return orch::ToolResult::fail(std::string(tr::kNotPlayed) + tr::kNoSuchFile + track + tr::kFormats);
+        if (s.kind == StoredAudio::NotAudio) return orch::ToolResult::fail(tr::kNotPlayed + track + tr::kNotAudio);
+        playAt = s.abs;
+      } else if (old.inMusic && !old.inMusic(track)) {
+        return orch::ToolResult::fail(std::string(tr::kNotPlayed) + tr::kNoSuchFile + track + tr::kFormats);
+      }
+      args[kPath] = playAt;
+    }
+    if (a["queue"].is<bool>()) args["queue"] = a["queue"].as<bool>();
+    return renamed(old.play(args.as<JsonObjectConst>(), who));
+  };
 }
 
-bool mapNone(JsonObjectConst, JsonDocument&, std::string&) { return true; }
+// E2-OWN1 (B2a): media_list's answer with the store's audio files the caller may read beside the music folder's.
+orch::ToolHandler listHandler(const OldHandlers& old) {
+  return [old](JsonObjectConst a, const orch::Principal& who) {
+    orch::ToolResult r = old.list(a, who);
+    if (!r.success || !old.audioFiles) return r;
+    JsonDocument d;
+    if (deserializeJson(d, r.output)) return r;
+    JsonArray files = d["files"].to<JsonArray>();
+    for (const std::string& f : old.audioFiles(who)) files.add(f);
+    r.output.clear();
+    serializeJson(d, r.output);
+    return r;
+  };
+}
 
 }  // namespace
 
@@ -167,10 +210,10 @@ void registerTools(orch::ToolRegistry& reg, const OldHandlers& old) {
   if (old.share) reg.add("share_file", td::kShare.description, bound(old.share, mapShare), td::kShare.schema);
   if (old.stat) reg.add("file_stat", td::kStat.description, bound(old.stat, mapStat), td::kStat.schema);
   if (old.fetch) reg.add("fetch_url", td::kFetch.description, bound(old.fetch, mapFetch), td::kFetch.schema);
-  if (old.play) reg.add("media_play", td::kPlay.description, bound(old.play, mapPlay), td::kPlay.schema);
+  if (old.play) reg.add("media_play", td::kPlay.description, playHandler(old), td::kPlay.schema);
   if (old.pause) reg.add("media_pause", td::kPause.description, bound(old.pause, mapNone), td::kPause.schema);
   if (old.stop) reg.add("media_stop", td::kStop.description, bound(old.stop, mapNone), td::kStop.schema);
-  if (old.list) reg.add("media_list", td::kList.description, bound(old.list, mapNone), td::kList.schema);
+  if (old.list) reg.add("media_list", td::kList.description, listHandler(old), td::kList.schema);
   // G97: hidden while it cannot work, refused with engine 1's line (tool_gates.h, pdf_tool.cpp).
   if (old.image && old.imageOpen) reg.setGate("image_generate", old.imageOpen, nimbus::orch::kGatedTools[1].refusal);
   if (old.pdf && old.pdfOpen) reg.setGate("pdf_write", old.pdfOpen, tool_results::kPdfNoCard);
@@ -184,7 +227,26 @@ void registerDevice(orch::ToolRegistry& reg) {
   h.fetch = files::fetchTool;
   h.pdf = pdf_tool::writeTool;
   h.image = files::imageTool;
-  h.play = music::playTool;
+  // E2-OWN1 (B2a): a stored file resolved by storedAudio below plays by its store path; a /music track by name.
+  h.play = [](JsonObjectConst a, const orch::Principal& who) {
+    const std::string p = str(a, kPath);
+    if (nimbus::orch::validStoreTrack(p.c_str())) return music::playStored(p, a["queue"] | false);
+    return music::playTool(a, who);
+  };
+  h.storedAudio = [](const std::string& project, const std::string& name, const orch::Principal& who) {
+    StoredAudio s;
+    s.abs = files::readablePath(project, name, who);
+    if (s.abs.empty()) return s;
+    const nimbus::orch::MediaFormat f = music::sniffFile(s.abs);
+    s.kind = f == nimbus::orch::MediaFormat::Wav || f == nimbus::orch::MediaFormat::Mp3 ? StoredAudio::Playable
+                                                                                       : StoredAudio::NotAudio;
+    return s;
+  };
+  h.inMusic = [](const std::string& n) {
+    const std::vector<std::string> t = music::listMusicDir();
+    return std::find(t.begin(), t.end(), n) != t.end();
+  };
+  h.audioFiles = [](const orch::Principal& who) { return files::audioFiles(who, 24); };
   h.pause = music::pauseTool;
   h.stop = music::stopTool;
   h.list = music::listTool;

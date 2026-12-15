@@ -11,6 +11,7 @@
 
 #include "../sys/agent_log.h"
 #include "../sys/web_task.h"   // onWebTask - image.note stays on the turn task
+#include "../sfx/music.h"      // stopIfCurrent - the player leaves a stored track before it is replaced (E2-OWN1)
 #include "agent/adapters/image_gen.h"    // image.generate (OpenAI)
 #include "agent/adapters/image_vision.h" // describeImage (optional read-back)
 #include "agent/memory_subsystem.h"     // Lock, dataFs(), haveSd(), registry()
@@ -180,10 +181,12 @@ class SdSwapFs : public nimbus::orch::SwapFs {
   bool exists(const std::string& p) override { return memory::dataFs().exists(p.c_str()); }
   bool rename(const std::string& a, const std::string& b) override {
     CUT_SWAP_STEP();
+    music::stopIfCurrent(b);   // E2-OWN1: a stored track being replaced is not read under the player
     return memory::dataFs().rename(a.c_str(), b.c_str());
   }
   bool remove(const std::string& p) override {
     CUT_SWAP_STEP();
+    music::stopIfCurrent(p);   // E2-OWN1: a stored track being deleted is not read under the player
     return memory::dataFs().remove(p.c_str());
   }
   bool writeText(const std::string& p, const std::string& t) override {
@@ -760,6 +763,26 @@ bool saveBytes(const std::string& project, const std::string& name,
   if (!commitPart(e, err)) return false;
   alogf("files: artifact %s/%s (%u B, binary)", project.c_str(), name.c_str(), unsigned(len));
   return true;
+}
+
+std::string readablePath(const std::string& project, const std::string& name, const nimbus::orch::Principal& who) {
+  memory::Lock g;
+  if (!available()) return std::string();
+  const nimbus::orch::FileEntry* e = g_store.find(project, name);
+  if (!e || !g_store.readableBy(*e, who.ns, who.owner, who.perms().readShared)) return std::string();
+  return pathOf(project, name);
+}
+
+std::vector<std::string> audioFiles(const nimbus::orch::Principal& who, size_t max) {
+  std::vector<std::string> out;
+  memory::Lock g;
+  if (!available()) return out;
+  for (const auto* e : g_store.list()) {
+    if (out.size() >= max) break;
+    if (e->kind == nimbus::orch::FileKind::Audio && g_store.readableBy(*e, who.ns, who.owner, who.perms().readShared))
+      out.push_back(nimbus::orch::plainCopy(e->project) + "/" + nimbus::orch::plainCopy(e->name));
+  }
+  return out;
 }
 
 std::string absPath(const std::string& project, const std::string& name) {
@@ -1548,6 +1571,9 @@ uint64_t downloadToStore(const nimbus::orch::FetchReq& r, std::string& err) {
       g_store.limits().maxFileBytes, err, ct);
   if (n == 0) { abortWrite(); return 0; }
   if (!finishWrite(true, err)) { noteRefusal(err); return 0; }
+  // E2-OWN1 (B2b): bytes fetched from the web are outside content under every policy, as the scan path marks them
+  // (E2-REP4): before this, approve and yolo kept a fetched file unmarked.
+  markFetched(r.project, r.name);
   return n;
 }
 
@@ -2480,6 +2506,10 @@ std::string fetchQueueJson() {
 bool fetchApprove(uint32_t id) { std::lock_guard<std::mutex> lk(g_fetchMx); return g_fetchQ.approve(id); }
 bool fetchDeny(uint32_t id)    { std::lock_guard<std::mutex> lk(g_fetchMx); return g_fetchQ.deny(id); }
 int  fetchPendingCount()       { std::lock_guard<std::mutex> lk(g_fetchMx); return g_fetchQ.pendingCount(); }
+std::vector<nimbus::orch::FetchReq> fetchTakeOutcomes() {
+  std::lock_guard<std::mutex> lk(g_fetchMx);
+  return g_fetchQ.takeOutcomes();
+}
 
 #ifdef NIMBUS_TEST
 void testArmHeapRefuse(size_t minBytes) {   // ALLOCREFUSE heap (files_subsystem.h)

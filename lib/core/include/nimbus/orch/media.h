@@ -33,6 +33,10 @@ MediaFormat sniffFormat(const uint8_t* head, size_t n, const char* filename);
 // traversal gate for the media tools (mirrors the sfx/file path rules).
 bool validMusicName(const char* name);
 
+// E2-OWN1 (B2a): a stored file the player may stream, by its absolute path under the file store ("/mem/files/..."):
+// printable, no "..", at most 200 bytes. The caller has resolved it from a store entry the asker may read.
+bool validStoreTrack(const char* path);
+
 // The one gate for putting a track INTO /music (the web upload route and the host
 // test share it, so "what a user can add" and "what the player reads back" can
 // never drift). Refuses with `err` set to user-facing copy when there is no SD

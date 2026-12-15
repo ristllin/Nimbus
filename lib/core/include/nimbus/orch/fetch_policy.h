@@ -69,6 +69,7 @@ struct FetchReq {
   FetchState  state = FetchState::PendingApproval;
   std::string err;             // Failed/Denied reason; scan verdict summary
   uint64_t    bytes = 0;       // downloaded size (Done)
+  bool        told = false;    // its outcome was handed to the asking chat (takeOutcomes, E2-OWN1)
 };
 
 // Bounded pending set. RAM-only by design: a reboot drops unfinished requests -
@@ -96,6 +97,9 @@ class FetchQueue {
   void finish(uint32_t id, FetchState s, const std::string& err, uint64_t bytes);
 
   const std::vector<FetchReq>& all() const { return q_; }
+  // E2-OWN1 (B2c): the requests that ended (Done, Denied, Failed) since the last call, oldest first, each once:
+  // the device keeps each outcome for the conversation of the chat that asked (requestedBy).
+  std::vector<FetchReq> takeOutcomes();
   int pendingCount() const;
 
  private:

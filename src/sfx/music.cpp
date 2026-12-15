@@ -54,8 +54,14 @@ struct Lock {
 
 bool mp3Supported() { return true; }   // minimp3 (CC0) is vendored in lib/minimp3
 
+// A /music track by name, or a stored file by its absolute store path (E2-OWN1, validStoreTrack).
 static std::string fullPath(const std::string& name) {
+  if (!name.empty() && name[0] == '/') return name;
   return std::string(kDir) + "/" + name;
+}
+
+static bool trackOk(const std::string& t) {
+  return nimbus::orch::validMusicName(t.c_str()) || nimbus::orch::validStoreTrack(t.c_str());
 }
 
 std::vector<std::string> listMusicDir() {
@@ -432,7 +438,7 @@ void begin() {
 
 int playNow(const std::vector<std::string>& tracks) {
   std::vector<std::string> valid;
-  for (const auto& t : tracks) if (nimbus::orch::validMusicName(t.c_str())) valid.push_back(t);
+  for (const auto& t : tracks) if (trackOk(t)) valid.push_back(t);
   Lock lk;
   int n = g_q.playNow(valid);
   g_gen++;   // interrupt whatever is streaming so the new queue plays NOW
@@ -442,7 +448,7 @@ int playNow(const std::vector<std::string>& tracks) {
 int playAll() { return playNow(listMusicDir()); }
 
 bool enqueue(const std::string& track) {
-  if (!nimbus::orch::validMusicName(track.c_str())) return false;
+  if (!trackOk(track)) return false;
   Lock lk;
   return g_q.enqueue(track);   // append only - does not disturb the current track
 }
@@ -525,6 +531,24 @@ nimbus::orch::ToolResult playTool(ArduinoJson::JsonObjectConst a, const nimbus::
   if (queue) { enqueue(path); resume(); }
   else       { playNow({path}); }
   return nimbus::orch::ToolResult::ok(withVolumeCue(std::string(statusJson().c_str())));
+}
+
+nimbus::orch::ToolResult playStored(const std::string& absPath, bool queue) {
+  if (!nimbus::orch::validStoreTrack(absPath.c_str())) return nimbus::orch::ToolResult::fail(absPath);
+  if (queue) { enqueue(absPath); resume(); }
+  else       { playNow({absPath}); }
+  return nimbus::orch::ToolResult::ok(withVolumeCue(std::string(statusJson().c_str())));
+}
+
+MediaFormat sniffFile(const std::string& absPath) {
+  agent::memory::Lock sdlk;
+  File f = solide::storage::activeFs().open(absPath.c_str(), FILE_READ);
+  if (!f) return MediaFormat::Unknown;
+  uint8_t head[12];
+  const int n = f.read(head, sizeof head);
+  f.close();
+  // The content only: a stored name's extension is the asker's word, not the file's.
+  return nimbus::orch::sniffFormat(head, n < 0 ? 0 : (size_t)n, "");
 }
 
 nimbus::orch::ToolResult pauseTool(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {

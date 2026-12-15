@@ -72,6 +72,16 @@ bool validMusicName(const char* name) {
   return true;
 }
 
+bool validStoreTrack(const char* path) {
+  static const char kStore[] = "/mem/files/";
+  if (!path || std::strncmp(path, kStore, sizeof(kStore) - 1) != 0) return false;
+  const size_t len = std::strlen(path);
+  if (len <= sizeof(kStore) - 1 || len > 200 || std::strstr(path, "..")) return false;
+  for (const char* c = path; *c; c++)
+    if ((unsigned char)*c < 0x20 || *c == '\\') return false;
+  return true;
+}
+
 bool musicUploadAllowed(const char* name, bool sdPresent, std::string& err) {
   // No card, no /music: the player reads the SD card, so an upload with no card
   // would land nowhere the player can see. Say so plainly (the web UI shows this).

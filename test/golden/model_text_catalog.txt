@@ -2,12 +2,12 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class core bytes=3076 ceiling=3104 entries=64 sha8=251f9647
-# class device_notes bytes=2174 ceiling=2336 entries=82 sha8=5b7cbdcf
+# class device_notes bytes=2214 ceiling=2336 entries=85 sha8=99f53036
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=12187 ceiling=12288 entries=760 sha8=7de64029
+# class tool_results bytes=12272 ceiling=12288 entries=765 sha8=8d27f09a
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=12580 ceiling=13312 entries=142 sha8=f397f6e8
+# class tool_descriptions bytes=12652 ceiling=13312 entries=142 sha8=7faed1c2
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -132,6 +132,9 @@ device_notes	lib/harness/include/nimbus/harness/plain/texts.h	48d89919	45	"Could
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	7f422f6f	67	"Summarizing waits until the device knows the time. It keeps trying."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	cee20507	24	"[device] limit reached ("
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	f71fec9c	55	"): no tool runs now; say what is done and what is left."
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	e4732f74	18	"[device] download "
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	d0c7c14f	10	" saved as "
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	8ae3cfef	12	" not saved: "
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	1c3164d9	86	"[device] storage refused part of this conversation: it is kept in memory until stored."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	596cb0e2	77	"[device] storage refused part of this conversation: that part was not stored."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	ea01007a	68	"Storage refused part of this conversation; that part was not stored."
@@ -878,6 +881,10 @@ tool_results	src/agent/tools_plain_device.h	cc2ba7f9	11	"models.list"
 tool_results	src/agent/tools_plain_files.cpp	1adfdc82	29	" is not a path (project/name)"
 tool_results	src/agent/tools_plain_files.cpp	0306ccec	18	" is read-only here"
 tool_results	src/agent/tools_plain_files.cpp	c1393774	57	"no memory card is answering: the device cannot keep a PDF"
+tool_results	src/agent/tools_plain_files.cpp	a1540335	12	"not played: "
+tool_results	src/agent/tools_plain_files.cpp	43b9d269	14	"no such file: "
+tool_results	src/agent/tools_plain_files.cpp	2aad68dd	24	" is not WAV or MP3 audio"
+tool_results	src/agent/tools_plain_files.cpp	b7e05a12	30	" (the device plays WAV or MP3)"
 tool_results	src/agent/tools_plain_files.cpp	7e7aa135	10	"files.list"
 tool_results	src/agent/tools_plain_files.cpp	a6706d54	10	"list_files"
 tool_results	src/agent/tools_plain_files.cpp	59510311	9	"files.pdf"
@@ -905,10 +912,10 @@ tool_results	src/agent/tools_plain_files.cpp	acef2c15	7	"quality"
 tool_results	src/agent/tools_plain_files.cpp	9372c470	5	"model"
 tool_results	src/agent/tools_plain_files.cpp	c52028f3	8	"describe"
 tool_results	src/agent/tools_plain_files.cpp	2bb8bf72	5	"track"
-tool_results	src/agent/tools_plain_files.cpp	2bb8bf72	5	"track"
 tool_results	src/agent/tools_plain_files.cpp	00b109cf	5	"queue"
 tool_results	src/agent/tools_plain_files.cpp	00b109cf	5	"queue"
 tool_results	src/agent/tools_plain_files.cpp	00b109cf	5	"queue"
+tool_results	src/agent/tools_plain_files.cpp	3d7db37d	5	"files"
 tool_results	src/agent/tools_plain_files.cpp	acd34456	14	"image_generate"
 tool_results	src/agent/tools_plain_files.cpp	26d48442	9	"pdf_write"
 tool_results	src/agent/tools_plain_files.cpp	4c983190	10	"share_file"
@@ -920,6 +927,7 @@ tool_results	src/agent/tools_plain_files.cpp	7ab3f46b	10	"media_stop"
 tool_results	src/agent/tools_plain_files.cpp	5e0c25f5	10	"media_list"
 tool_results	src/agent/tools_plain_files.cpp	acd34456	14	"image_generate"
 tool_results	src/agent/tools_plain_files.cpp	26d48442	9	"pdf_write"
+tool_results	src/agent/tools_plain_files.cpp	00b109cf	5	"queue"
 tool_results	src/agent/tools_plain_send.h	a0af9f86	4	"path"
 tool_results	src/agent/tools_plain_send.h	3ff6c057	3	"ref"
 tool_results	src/agent/tools_plain_send.h	31e06f7d	4	"chat"
@@ -1095,11 +1103,11 @@ tool_descriptions	src/agent/tools_plain_files.cpp	02f41578	48	"A stored file's f
 tool_descriptions	src/agent/tools_plain_files.cpp	449c3738	77	"{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}"
 tool_descriptions	src/agent/tools_plain_files.cpp	6401afdf	140	"Download an https URL into path (project/name) in the background, under the owner's download setting (it may wait for the owner's approval)."
 tool_descriptions	src/agent/tools_plain_files.cpp	e715a250	107	"{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"url\",\"path\"]}"
-tool_descriptions	src/agent/tools_plain_files.cpp	bab2bbc3	127	"Play music from the card's /music folder on the speaker: every track, or one (track); queue true adds it after the current one."
+tool_descriptions	src/agent/tools_plain_files.cpp	dc721b11	174	"Play audio on the speaker: track is a /music name or a stored file's path (project/name, WAV or MP3); none plays every /music track; queue true adds it after the current one."
 tool_descriptions	src/agent/tools_plain_files.cpp	591009cf	85	"{\"type\":\"object\",\"properties\":{\"track\":{\"type\":\"string\"},\"queue\":{\"type\":\"boolean\"}}}"
 tool_descriptions	src/agent/tools_plain_files.cpp	165da2b5	16	"Pause the music."
 tool_descriptions	src/agent/tools_plain_files.cpp	8243f0af	33	"{\"type\":\"object\",\"properties\":{}}"
 tool_descriptions	src/agent/tools_plain_files.cpp	e20f7782	35	"Stop the music and clear the queue."
 tool_descriptions	src/agent/tools_plain_files.cpp	8243f0af	33	"{\"type\":\"object\",\"properties\":{}}"
-tool_descriptions	src/agent/tools_plain_files.cpp	e01e7eb7	53	"List the card's /music tracks and the player's state."
+tool_descriptions	src/agent/tools_plain_files.cpp	58de0f76	78	"List the /music tracks, the stored audio files (files) and the player's state."
 tool_descriptions	src/agent/tools_plain_files.cpp	8243f0af	33	"{\"type\":\"object\",\"properties\":{}}"
