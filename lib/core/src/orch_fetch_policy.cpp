@@ -5,7 +5,7 @@ namespace orch {
 
 uint32_t FetchQueue::request(FetchPolicy pol, const std::string& url,
                              const std::string& project, const std::string& name,
-                             const std::string& by, std::string& err, const std::string& chat) {
+                             const std::string& by, std::string& err) {
   if (pol == FetchPolicy::Off) {
     err = "URL downloads are turned off by the owner (web: Usage -> Downloads). "
           "Say so - do not retry.";
@@ -39,7 +39,6 @@ uint32_t FetchQueue::request(FetchPolicy pol, const std::string& url,
   r.project = project;
   r.name = name;
   r.requestedBy = by;
-  r.chat = chat;
   // Scan mode ALSO enters Ready: the pump downloads to QUARANTINE first and only
   // promotes on a SAFE verdict - the state advances Ready -> Scanning at the
   // moment the quarantine download completes (device-side), keeping "Ready"

@@ -2276,7 +2276,8 @@ nimbus::orch::ToolResult fetchTool(ArduinoJson::JsonObjectConst a, const nimbus:
     // namespace is the owner's for every one of his chats).
     const String chat = agent::orchestrator::turnInFlight() ? agent::orchestrator::currentChat() : String();
     id = g_fetchQ.request(pol, url, project, name,
-                          std::string(who.ns.c_str() ? who.ns.c_str() : ""), err, std::string(chat.c_str()));
+                          std::string(who.ns.c_str() ? who.ns.c_str() : ""), err);
+    if (nimbus::orch::FetchReq* asked = id ? g_fetchQ.findMut(id) : nullptr) asked->chat = chat.c_str();
     if (id && pol == nimbus::orch::FetchPolicy::Approve) {
       g_fetchAlert = true;
       pending = true;

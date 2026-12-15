@@ -129,7 +129,8 @@ static void test_outcomes_are_taken_once() {
   FetchQueue q;
   std::string err;
   const uint32_t a = q.request(FetchPolicy::Approve, "https://e.example/a.mp3", "web", "a.mp3", "web", err);
-  const uint32_t b = q.request(FetchPolicy::Yolo, "https://e.example/b.mp3", "web", "b.mp3", "owner", err, "web");
+  const uint32_t b = q.request(FetchPolicy::Yolo, "https://e.example/b.mp3", "web", "b.mp3", "owner", err);
+  q.findMut(b)->chat = "web";   // as the device records the asking turn's chat (files_subsystem.cpp fetchTool)
   const uint32_t c = q.request(FetchPolicy::Approve, "https://e.example/c.mp3", "web", "c.mp3", "web", err);
   TEST_ASSERT_TRUE(q.takeOutcomes().empty());
   q.finish(b, FetchState::Done, "", 1234);

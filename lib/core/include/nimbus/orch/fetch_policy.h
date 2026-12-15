@@ -84,8 +84,7 @@ class FetchQueue {
   // Enqueue under the CURRENT policy. Returns the request id (>0), or 0 with
   // err set (off / full / duplicate URL still pending).
   uint32_t request(FetchPolicy pol, const std::string& url, const std::string& project,
-                   const std::string& name, const std::string& by, std::string& err,
-                   const std::string& chat = std::string());
+                   const std::string& name, const std::string& by, std::string& err);
 
   bool approve(uint32_t id);   // owner: PendingApproval -> Ready
   bool deny(uint32_t id);      // owner: PendingApproval -> Denied
