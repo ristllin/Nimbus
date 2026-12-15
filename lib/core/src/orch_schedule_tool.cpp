@@ -217,6 +217,7 @@ struct Call {
   std::vector<LoopRecord>* live = nullptr;
   std::vector<Extra> extras;
   ToolResult out;
+  std::vector<LoopRecord> waiting;   // E2-PAR1: stored this call, waiting for the owner (told after the lock)
 
   std::string whenText(const LoopRecord& l) {
     const CivilTime c = host.epochToLocal(l.nextRun);
@@ -344,7 +345,13 @@ struct Call {
     extras.push_back(e);
     std::vector<LoopRecord> next = *live;
     next.push_back(l);
-    if (commit(next)) out = ToolResult::ok(kStored + line(l));
+    if (commit(next)) stored(l);
+  }
+
+  // A created record landed: its line, and the owner is told when it waits for him (E2-PAR1).
+  void stored(const LoopRecord& l) {
+    out = ToolResult::ok(kStored + line(l));
+    if (!l.approved) waiting.push_back(l);
   }
 
   // The fields an update names, applied to `l`; "" when it may be stored.
@@ -374,10 +381,13 @@ struct Call {
     const int named = kindArg(a);
     if (named < 0) return void(out = ToolResult::fail(kBadKind));
     if (named > 0 && (Kind)(named - 1) != k) return void(out = ToolResult::fail(kKindDiffers));
+    const bool wasApproved = l->approved;
     const std::string bad = applyUpdate(*l, k);
     if (!bad.empty()) return void(out = ToolResult::fail(bad));
     const LoopRecord done = *l;
-    if (commit(next)) out = ToolResult::ok(kUpdated + line(done));
+    if (!commit(next)) return;
+    out = ToolResult::ok(kUpdated + line(done));
+    if (wasApproved && !done.approved) waiting.push_back(done);   // put back to waiting: told once
   }
 
   // loops.json first; the sidecar after it (refused: an orphan entry, dropped by the next write).
@@ -571,6 +581,7 @@ ToolResult call(Host& host, JsonObjectConst args, const CallCtx& ctx) {
   try {
     Call c{host, args, ctx};
     host.withTable([&c](std::vector<LoopRecord>& t) { c.run(t); });
+    for (const LoopRecord& l : c.waiting) host.waitsForOwner(l);   // E2-PAR1: the lock is released
     return c.out;
   } catch (const std::bad_alloc&) {   // ruling 30: a refused allocation is a result (the table is
     return ToolResult::fail(kNoMemory);   // assigned only after both writes landed)

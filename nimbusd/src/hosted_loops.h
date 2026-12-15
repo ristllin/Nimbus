@@ -137,14 +137,20 @@ class HostedLoops {
     l.nextRun = nextRunFor(l, epoch());
     loops_.push_back(l);
     persist();
-    if (byAgent && !l.approved && h_.alert)
-      h_.alert("The assistant wants to schedule '" + l.name + "'. Approve it under Assistant > Routines, or " +
-               "ignore this and it never runs.");
+    if (byAgent && !l.approved) alertWaiting(l);
     r.ok = true;
     r.id = l.id;
     r.approved = l.approved;
     return r;
   }
+  // The owner's line for a record the assistant made that waits for him (createLoop; engine 2's schedule tool through
+  // its host's waitsForOwner, E2-PAR1).
+  void alertWaiting(const nimbus::orch::LoopRecord& l) {
+    if (h_.alert)
+      h_.alert("The assistant wants to schedule '" + l.name + "'. Approve it under Assistant > Routines, or " +
+               "ignore this and it never runs.");
+  }
+
   bool approve(const std::string& id) {
     nimbus::orch::LoopRecord* l = find(id);
     if (!l) return false;
@@ -311,6 +317,7 @@ class HostedLoops {
     // Lane E2-Z18 (G96): another chat an entry may deliver to: an approved one (engine 1's loop.create chat_id; the
     // fire re-checks it), as the device's chatAllowed.
     bool chatAllowed(const std::string& chat) override { return o_.h_.chatAllowed && o_.h_.chatAllowed(chat); }
+    void waitsForOwner(const nimbus::orch::LoopRecord& l) override { o_.alertWaiting(l); }   // E2-PAR1
     void forgetState(const std::string& id) override {
       if (!o_.stateFiles_) return;
       const std::string path = nimbus::orch::schedule::statePath(id);

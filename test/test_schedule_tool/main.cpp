@@ -59,8 +59,18 @@ struct MemHost : sch::Host {
   uint32_t ids = 0;
   std::set<std::string> reservedIds;
   std::vector<std::string> forgotten;
+  std::vector<std::string> told;   // E2-PAR1: the records the owner was told wait for him ("<id> <name>")
+  bool inTable = false;
 
-  void withTable(const std::function<void(std::vector<LoopRecord>&)>& fn) override { fn(loops); }
+  void withTable(const std::function<void(std::vector<LoopRecord>&)>& fn) override {
+    inTable = true;
+    fn(loops);
+    inTable = false;
+  }
+  void waitsForOwner(const LoopRecord& l) override {
+    TEST_ASSERT_FALSE_MESSAGE(inTable, "told inside the table's lock");
+    told.push_back(l.id + ' ' + l.name);
+  }
   bool saveLoops(const std::vector<LoopRecord>& v) override {
     writes.push_back("loops");
     if (refuseLoops) return false;
@@ -635,6 +645,43 @@ void test_ask_first_holds_a_reminder_for_approval() {
   TEST_ASSERT_TRUE(contains(r.output, "approval"));
 }
 
+// Lane E2-PAR1 item 2 (parity audit automation-pending-routine-alert): a record the assistant creates or changes that
+// lands waiting for the owner's approval is told to the owner by the device (v5.2.1 loops::createLoop's alert), once
+// per change and after the table's lock; an approved record, the owner's own, and an edit of one already waiting are not.
+void test_e2par1_the_owner_is_told_when_a_record_waits_for_him() {
+  MemHost h;
+  const ToolResult c = run(h, R"({"op":"create","kind":"routine","every":"daily 07:00","text":"brief"})");
+  TEST_ASSERT_TRUE(c.success);
+  TEST_ASSERT_EQUAL(1, (int)h.told.size());
+  TEST_ASSERT_EQUAL_STRING((idIn(c) + " brief").c_str(), h.told[0].c_str());
+  TEST_ASSERT_TRUE(run(h, "{\"op\":\"update\",\"id\":\"" + idIn(c) + "\",\"text\":\"brief two\"}").success);
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)h.told.size(), "still waiting: told once");
+  h.loops[0].approved = true;   // the owner approves
+  TEST_ASSERT_TRUE(run(h, "{\"op\":\"update\",\"id\":\"" + idIn(c) + "\",\"text\":\"brief three\"}").success);
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)h.told.size(), "an edit put it back to waiting");
+  TEST_ASSERT_EQUAL_STRING((idIn(c) + " brief three").c_str(), h.told[1].c_str());
+  // Counters: an auto-approved reminder, a list, and the owner's own /remind tell nothing.
+  TEST_ASSERT_TRUE(run(h, "{\"op\":\"create\",\"kind\":\"reminder\",\"when\":\"" + whenIn(h, 600) + "\",\"text\":\"tea\"}").success);
+  TEST_ASSERT_TRUE(run(h, R"({"op":"list"})").success);
+  JsonDocument d;
+  deserializeJson(d, R"({"op":"create","kind":"routine","every":"daily 08:00","text":"mine"})");
+  sch::CallCtx own;
+  own.origin = notes::Origin::Attended;
+  own.chatId = "1001";
+  own.owner = true;
+  TEST_ASSERT_TRUE(sch::call(h, d.as<JsonObjectConst>(), own).success);
+  TEST_ASSERT_EQUAL(2, (int)h.told.size());
+  // "Wake-ups: ask me first": the assistant's wake-up waits, and the owner is told.
+  h.ask = true;
+  const ToolResult w = run(h, "{\"op\":\"create\",\"kind\":\"wakeup\",\"when\":\"" + whenIn(h, 900) + "\",\"text\":\"check the oven\"}");
+  TEST_ASSERT_TRUE_MESSAGE(w.success, w.output.c_str());
+  TEST_ASSERT_EQUAL(3, (int)h.told.size());
+  // A refused write tells nothing.
+  h.refuseLoops = true;
+  TEST_ASSERT_FALSE(run(h, R"({"op":"create","kind":"routine","every":"daily 09:00","text":"lost"})").success);
+  TEST_ASSERT_EQUAL(3, (int)h.told.size());
+}
+
 // ---- bounds ---------------------------------------------------------------------------------------
 void test_reminder_bounds_are_named_and_reminders_count_against_the_loop_cap() {
   MemHost h;
@@ -1112,6 +1159,7 @@ void test_the_owners_turn_aims_at_another_chat_and_the_routine_still_waits() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_loops_json_written_by_the_tool_is_v511_bytes);
+  RUN_TEST(test_e2par1_the_owner_is_told_when_a_record_waits_for_him);
   RUN_TEST(test_sidecar_round_trip_and_orphans_are_dropped_on_the_next_write);
   RUN_TEST(test_an_id_with_no_entry_is_an_old_record);
   RUN_TEST(test_write_order_and_refused_writes);

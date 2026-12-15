@@ -118,6 +118,10 @@ class Host {
   virtual void forgetState(const std::string& id) { (void)id; }
   // G96 (E2-Z8): may an entry deliver to `chatId` (the device's allow-list)? Default: no other chat.
   virtual bool chatAllowed(const std::string& chatId) { (void)chatId; return false; }
+  // E2-PAR1 (v5.2.1 loops::createLoop's alert): a record the assistant created, or changed back to waiting, that waits
+  // for the owner's approval; the device tells the owner how to approve or deny it. Called once per change, after
+  // withTable returned (never under the table's lock). Default: nobody to tell.
+  virtual void waitsForOwner(const LoopRecord& l) { (void)l; }
 };
 
 // Who calls: the origin of the turn (notes.h rule: a tainted turn's change never reaches the tool,

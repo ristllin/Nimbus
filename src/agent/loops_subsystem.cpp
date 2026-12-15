@@ -881,11 +881,15 @@ CreateResult createLoop(const String& name, const String& prompt, const String& 
   // auto-approved wakeup must not tell the owner to approve something already
   // live, and evaluate() blocks a pending loop each tick without re-asking, so
   // there is no re-ask loop.
-  if (byAgent && !l.approved && g_alert)
-    g_alert(AlertLevel::Warn, l.id, "the assistant wants to schedule '" + l.name +
-            "' - reply /loop approve " + l.id + " to allow it (or /loop deny " + l.id + ")");
+  if (byAgent && !l.approved) alertWaiting(l.id, l.name);
   r.ok = true; r.id = l.id; r.approved = l.approved;
   return r;
+}
+
+void alertWaiting(const std::string& id, const std::string& name) {
+  if (g_alert)
+    g_alert(AlertLevel::Warn, id, "the assistant wants to schedule '" + name +
+            "' - reply /loop approve " + id + " to allow it (or /loop deny " + id + ")");
 }
 
 bool approveLoop(const String& id) {

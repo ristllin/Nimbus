@@ -37,6 +37,11 @@ using AlertHook       = std::function<void(AlertLevel, const std::string& loopId
 
 void begin(FireHook fire, ChatAllowedHook chatAllowed, AlertHook alert);
 
+// The owner's line for a record the assistant made that waits for his approval ("reply /loop approve <id> to allow
+// it (or /loop deny <id>)"), through the alert hook. createLoop sends it; engine 2's schedule tool too (E2-PAR1),
+// after the table's lock (schedule::Host::waitsForOwner).
+void alertWaiting(const std::string& id, const std::string& name);
+
 // Re-read the owner's Local Loops cap overrides from NVS and re-fold them onto
 // the caps.h defaults (tighten-only). Call after the web config path writes a
 // governor key so a tightened cap applies live, no reboot (CUM-73).
