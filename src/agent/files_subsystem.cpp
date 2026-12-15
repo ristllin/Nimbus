@@ -18,6 +18,7 @@
 #include <mutex>
 #include "adapters/url_fetch.h"          // W18: https download engine + scan verdict
 #include "nimbus/orch/fetch_policy.h"    // W18: policy + queue (portable, host-tested)
+#include "nimbus/fetch_link.h"           // approvalLink: the host whole on the approval (host-tested)
 #include "nimbus/orch/moderation.h"      // CUM-69 Gate 3: injection heuristic on fetched content
 #include "store.h"                       // fetchPolicy - the owner trust knob (W18)
 #include "safety_activity_store.h"       // CUM-215 Safety activity log (record suspected injection)
@@ -1527,15 +1528,6 @@ static std::string siteOf(const std::string& url) {
   return host.empty() ? url : host;
 }
 
-// The whole address for an approval (a safety decision needs the path, not only the host), without the
-// scheme and cut to 100 characters (review of 15 Dec 2026).
-static std::string linkOf(const std::string& url) {
-  const size_t at = url.find("://");
-  std::string l = at == std::string::npos ? url : url.substr(at + 3);
-  if (l.size() > 100) l = l.substr(0, 97) + "...";
-  return l;
-}
-
 void notifyOwner(const String& text) {
   String owner = agent::orchestrator::firstAllowedChat();
   if (owner.length()) agent::telegram::send(owner, text, /*block=*/true);
@@ -2413,7 +2405,7 @@ void tickFetch() {
         if (r.state == FetchState::PendingApproval) {
           if (c) prompt += "\n";
           prompt += String("The assistant wants to download \"") + r.name.c_str() + "\" from " +
-                    linkOf(r.url).c_str() + ". Reply /fetch approve " + r.id + " to allow it, or /fetch deny " +
+                    nimbus::approvalLink(r.url).c_str() + ". Reply /fetch approve " + r.id + " to allow it, or /fetch deny " +
                     r.id + ".";
           c++;
         }
