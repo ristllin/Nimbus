@@ -250,13 +250,17 @@ screening. Your own messages, the web page, and voice are always exempt.
   scanner lets these through; revoke any to screen it again.
 - **Downloads** - how much trust the assistant gets to download a file from the
   web: **Off**, **Ask me per link**, **Scan, then keep**, or **Full trust**.
-- **Guest moderation** - screens people other than you who reach the bot.
-  **Check guest messages before answering** (a flagged or uncheckable message is
-  not answered), **Check replies sent to guests** (a flagged reply is held; if the
-  check cannot run the reply still goes out), and **Flag suspicious fetched
-  content** (marks web content that looks like a hidden instruction as data - it
-  marks, never blocks, and runs on the device at no extra cost). The message and
-  reply checks each cost one moderation call per screened item.
+- **Moderation** - **Check messages from guests and users before answering** (a
+  flagged or uncheckable message is not answered) and **Check replies sent to guests
+  and users** (a flagged reply is held; if the check cannot run the reply still goes
+  out) screen the people you approved on Telegram who are not admins. People you
+  have not approved get no answer at all, and you, the web page, and voice are never
+  screened, so with no one else approved these two checks do nothing and cost
+  nothing. Each costs one moderation call per item checked. **Flag suspicious
+  downloaded files** covers files the assistant downloads with Downloads set to
+  **Scan, then keep**, in anyone's chat, yours included: one that looks like a
+  hidden instruction is marked untrusted, so it is treated as data. It marks, never
+  blocks, and runs on the device at no extra cost.
 
 ---
 

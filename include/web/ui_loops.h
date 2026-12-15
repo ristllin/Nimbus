@@ -90,14 +90,15 @@ static const char UI_LOOPS[] PROGMEM = R"=====(<div class=pane id=pane-gov style
 <div id=fetchRows></div>
 </div>
 <div class=sec>
-<h2>Guest moderation <button class=qh type=button aria-expanded=false aria-label="About guest moderation">?</button></h2>
-<p class="hint tip">Screens guests, never you. Your own messages, the web page, and voice are always exempt. The message and reply checks each cost one moderation call per screened item (Cumulo moderation on a Cumulo key, otherwise Mistral on your key), so leave them off unless guests can reach the bot.</p>
-<div class=row><label><input type=checkbox id=modInbound> Check guest messages before answering</label></div>
-<p class="hint">If a message cannot be checked, it is not answered. Costs one call per guest message.</p>
-<div class=row><label><input type=checkbox id=modOutbound> Check replies sent to guests</label></div>
-<p class="hint">A flagged reply is held back. If a check cannot run, the reply still goes out. Costs one call per guest reply.</p>
-<div class=row><label><input type=checkbox id=modInjection> Flag suspicious fetched content</label></div>
-<p class="hint">Marks fetched web content that looks like a hidden instruction as untrusted, so it is treated as data. It marks, never blocks, and runs on the device at no extra cost.</p>
+<h2>Moderation <button class=qh type=button aria-expanded=false aria-label="About moderation">?</button></h2>
+<p class=hint>The first two checks screen people you approved on Telegram who are not admins: guests and users. People you have not approved get no answer at all. You, the web page, and voice are never screened.</p>
+<p class="hint tip">With no one else approved, these checks do nothing and cost nothing. Each costs one moderation call per item checked (Cumulo moderation on a Cumulo key, otherwise Mistral on your key).</p>
+<div class=row><label><input type=checkbox id=modInbound> Check messages from guests and users before answering</label></div>
+<p class="hint">If a message cannot be checked, it is not answered.</p>
+<div class=row><label><input type=checkbox id=modOutbound> Check replies sent to guests and users</label></div>
+<p class="hint">A flagged reply is held back. If a check cannot run, the reply still goes out.</p>
+<div class=row><label><input type=checkbox id=modInjection> Flag suspicious downloaded files</label></div>
+<p class="hint">For files the assistant downloads with Downloads set to Scan, then keep, in anyone's chat, yours included. A file that looks like a hidden instruction is marked untrusted, so it is treated as data. It marks, never blocks, and runs on the device at no extra cost.</p>
 <div class=row><button id=modSave type=button>Save</button></div>
 <p class=hint id=modmsg></p>
 </div>

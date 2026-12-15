@@ -52,20 +52,24 @@ server - findings are weighted by real reachability.
   `user:pass@host` URL credentials, so a provider error body echoed into the log
   cannot carry a key onto the ring. Host-tested (`test_logring`). The endpoint is
   also token-gated, so redaction is defense in depth rather than the only barrier.
-- **Guest moderation gates (owner opt-in, default off).** Three independent checks
-  that screen non-admin traffic only; the owner (Telegram owner, web, serial, voice)
-  is never classified. Each runs one classifier call per screened item (the Cumulo
-  moderation endpoint on a Cumulo key, else Mistral moderation on the user's key),
-  so each is a switch with a stated cost. The fail behavior is fixed per gate and
-  host-tested (`test_orch_moderation`):
+- **Moderation gates (owner opt-in, default off), on both engines.** Three
+  independent switches (the web page's Safety > Moderation). The two text gates
+  screen non-admin chats only: people approved on Telegram as guest or user. An
+  Unknown chat never gets a turn, and admins (the owner, web, serial, voice) are never
+  classified, so with no one else approved the gates make no call. Each text gate
+  runs one classifier call per screened item (the Cumulo moderation endpoint on a
+  Cumulo key, else Mistral moderation on the user's key). The fail behavior is fixed
+  per gate and host-tested (`test_orch_moderation`):
   - **Inbound guest text** (pre-turn): fail-CLOSED. A message that cannot be
     classified is not answered, and a flagged message never starts a paid turn.
   - **Outbound replies to guests**: fail-OPEN. A flagged reply is held back, but a
     classifier outage never silences the assistant (it delivers unscreened).
-  - **Injection screen on fetched world content**: fail-OPEN with marking. A
-    heuristic (plus the classifier) flags content that looks like a hidden
-    instruction and MARKS it untrusted so the model treats it as data; it never
-    blocks. The decision policy is the pure `nimbus::orch` moderation core; the
+  - **Injection screen on downloaded files**: fail-OPEN with marking. Not a role
+    gate: it covers every download made with the Downloads policy at Scan, then keep
+    (`runScanFetch`, engine 1's `files.fetch` and engine 2's `fetch_url` alike),
+    the owner's included. After the scan keeps a file, an on-device heuristic flags
+    one that looks like a hidden instruction and MARKS it untrusted so the model
+    treats it as data; it never blocks and makes no call. The decision policy is the pure `nimbus::orch` moderation core; the
     device classifier is `src/agent/adapters/moderation`.
 - **Crash reports never carry stack bytes or registers.** A panic writes a core dump
   (every task's stack) to the coredump flash partition. The boot that reads it logs
@@ -490,7 +494,7 @@ leakable, the callback's existing state-equality check is a real gate again.
 
 ### Outbound moderation exemption is provenance-based (done)
 
-The outbound-reply screen ("Check replies sent to guests") skips the device's own
+The outbound-reply screen ("Check replies sent to guests and users") skips the device's own
 deterministic system copy so it never pays a classifier call on known-safe strings. That
 exemption used to key on the reply TEXT (`startsWith(deviceName)`), which a guest could
 prompt-inject the model into reproducing - beginning its reply with the device name turned
