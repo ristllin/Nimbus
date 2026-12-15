@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "../test_unattended/rig.h"
+#include "nimbus/harness/plain/chat_commands.h"   // /remind's plan (lane E2-COPYB)
 #include "nimbus/harness/plain/request.h"   // toolDecl("schedule")
 #include "nimbus/harness/schedule_fire.h"
 #include "nimbus/orch/schedule_tool.h"
@@ -1156,8 +1157,65 @@ void test_the_owners_turn_aims_at_another_chat_and_the_routine_still_waits() {
   TEST_ASSERT_FALSE(sch::call(h, d.as<JsonObjectConst>(), ctx).success);
 }
 
+// Lane E2-COPYB (review copyb-03, copyb-11): /remind's own check (agent::plain::planReminder) agrees with the schedule
+// tool on the same table and clock: at the two bounds of the span (on every second of the minute), at the text's
+// length limit, one short of the table's count and at it, and with no clock. The moment it sends is accepted whenever
+// the check passed.
+static bool remindToolAccepts(MemHost& h, const agent::plain::RemindPlan& p, const std::string& text) {
+  JsonDocument d;
+  d["op"] = "create";
+  d["kind"] = "reminder";
+  d["when"] = p.when;
+  d["text"] = text;
+  sch::CallCtx ctx;
+  ctx.origin = notes::Origin::Attended;
+  ctx.chatId = "1001";
+  ctx.owner = true;
+  return sch::call(h, d.as<JsonObjectConst>(), ctx).success;
+}
+static void test_e2copyb_remind_plan_agrees_with_the_tool_at_every_bound() {
+  using C = agent::plain::RemindCheck;
+  struct Case {
+    long secs;
+    size_t bytes;
+    int stored;
+    bool clock;
+  };
+  const Case cases[] = {
+      {(long)kWakeupMinSec, 10, 0, true},       {(long)kWakeupMaxSec, 10, 0, true}, {(long)kWakeupMinSec - 60, 10, 0, true},
+      {(long)kWakeupMaxSec + 60, 10, 0, true},  {90, 10, 0, true},                  {1800, (size_t)kLoopPromptMax, 0, true},
+      {1800, (size_t)kLoopPromptMax + 1, 0, true}, {1800, 10, kLoopMaxCount - 1, true}, {1800, 10, kLoopMaxCount, true},
+      {1800, 10, 0, false},
+  };
+  for (const Case& k : cases) {
+    for (uint64_t sec = 0; sec < 60; sec += 7) {
+      MemHost h;
+      h.clk = {k.clock, kNow + sec};
+      for (int i = 0; i < k.stored; i++) {
+        LoopRecord l;
+        l.id = "lpfill" + std::to_string(i);
+        h.loops.push_back(l);
+      }
+      const agent::plain::RemindPlan p = agent::plain::planReminder(h, k.secs, k.bytes, kNow + sec);
+      const std::string text(k.bytes, 'x');
+      const bool ok = p.check == C::Ok;
+      if (ok) TEST_ASSERT_TRUE_MESSAGE(remindToolAccepts(h, p, text), (std::to_string(k.secs) + " " + p.when).c_str());
+      const bool inSpan = k.secs >= (long)kWakeupMinSec && k.secs <= (long)kWakeupMaxSec;
+      const bool expect = k.clock && inSpan && k.bytes <= (size_t)kLoopPromptMax && k.stored < kLoopMaxCount;
+      TEST_ASSERT_EQUAL_MESSAGE(expect, ok, (std::to_string(k.secs) + " at second " + std::to_string(sec)).c_str());
+      if (ok) TEST_ASSERT_TRUE(p.aheadSecs >= (long)kWakeupMinSec && p.aheadSecs <= (long)kWakeupMaxSec);
+    }
+  }
+  // The text a refusal at the tool's own check would have given is never needed: a 2-minute reminder asked on the
+  // last second of a minute is still at least 2 minutes and 2 seconds ahead.
+  MemHost h;
+  h.clk = {true, kNow + 59};
+  TEST_ASSERT_TRUE(agent::plain::planReminder(h, (long)kWakeupMinSec, 5, 0).aheadSecs >= (long)kWakeupMinSec + 2);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_e2copyb_remind_plan_agrees_with_the_tool_at_every_bound);
   RUN_TEST(test_loops_json_written_by_the_tool_is_v511_bytes);
   RUN_TEST(test_e2par1_the_owner_is_told_when_a_record_waits_for_him);
   RUN_TEST(test_sidecar_round_trip_and_orphans_are_dropped_on_the_next_write);

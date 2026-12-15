@@ -314,15 +314,16 @@ static void test_remind_replies_say_the_time_and_choose_a_refusal_by_fact() {
   TEST_ASSERT_TRUE(check(true, 1800, 10, 20) == C::Full);
   TEST_ASSERT_EQUAL_STRING("Couldn't set that reminder. Pick a time from 2 minutes to 7 days from now.",
                            plain::remindRefusalLine(C::Range, 20).c_str());
-  TEST_ASSERT_EQUAL_STRING("Couldn't set that reminder yet: the device isn't online. Try again in a minute.",
+  TEST_ASSERT_EQUAL_STRING("Couldn't set that reminder yet: the device hasn't set its clock. Try again in a minute.",
                            plain::remindRefusalLine(C::NoClock, 20).c_str());
   TEST_ASSERT_EQUAL_STRING("That reminder is too long. Shorten it and try again.",
                            plain::remindRefusalLine(C::TooLong, 20).c_str());
   TEST_ASSERT_EQUAL_STRING(
-      "You already have as many reminders and routines as the device holds (20). Delete one with /loop delete and its "
-      "ID first.",
+      "You already have as many reminders and routines as the device holds (20). Delete one you no longer need first "
+      "(see /loops).",
       plain::remindRefusalLine(C::Full, 20).c_str());
-  TEST_ASSERT_EQUAL_STRING("Couldn't save that reminder. Try again in a minute. (ref L03)",
+  TEST_ASSERT_EQUAL_STRING("Couldn't save that reminder. Try again in a minute; if it keeps happening, the device's "
+                           "storage needs a look. (ref L03)",
                            plain::remindRefusalLine(C::Ok, 20).c_str());   // the tool refused anything else
 }
 
@@ -591,6 +592,36 @@ static void test_e2copyb_held_note_answers_report_the_outcome_not_words() {
   TEST_ASSERT_TRUE(plain::heldNotesText(nb, owner).empty());
 }
 
+// Lane E2-COPYB (review copyb-02): a note change refused for want of room says what frees room (the tool's code,
+// never its words); any other refusal is ref N05. An edit the note rules refuse is said before the tool runs.
+static void test_e2copyb_a_full_notebook_says_what_frees_room() {
+  PerPersonNotes io;
+  nimbus::orch::notes::Notebook nb(io);
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  nimbus::orch::ToolResult last;
+  for (int i = 0; i < 400 && (i == 0 || last.success); i++) {
+    ArduinoJson::JsonDocument a;
+    a["op"] = "set";
+    a["key"] = "k" + std::to_string(i);
+    a["value"] = std::string(290, 'v');
+    a["pin"] = true;
+    last = nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended);
+  }
+  TEST_ASSERT_FALSE(last.success);
+  TEST_ASSERT_EQUAL_STRING(nimbus::orch::notes::kCodeNoRoom, last.code.c_str());
+  const std::string full = plain::noteRefusedLine(last);
+  TEST_ASSERT_TRUE_MESSAGE(full.find("notes are full") != std::string::npos, full.c_str());
+  TEST_ASSERT_TRUE(full.find("/prefs remove note") != std::string::npos);
+  TEST_ASSERT_TRUE(full.find("(ref") == std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("Couldn't change that. Try again in a minute. (ref N05)",
+                           plain::noteRefusedLine(nimbus::orch::ToolResult::fail("x")).c_str());
+  std::string reply;
+  bool refused = false;
+  TEST_ASSERT_TRUE(plain::ownerNoteEdit(nb, owner, "k0", "two\nlines", reply, &refused));
+  TEST_ASSERT_TRUE(refused);
+  TEST_ASSERT_TRUE_MESSAGE(reply.find("keep it to one line") != std::string::npos, reply.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_verb_of_the_table_has_its_route);
@@ -606,6 +637,7 @@ int main(int, char**) {
   RUN_TEST(test_e2copyb_routine_and_ota_test_are_aliases);
   RUN_TEST(test_e2copyb_help_lines_are_examples_without_programmer_words);
   RUN_TEST(test_e2copyb_held_note_answers_report_the_outcome_not_words);
+  RUN_TEST(test_e2copyb_a_full_notebook_says_what_frees_room);
   RUN_TEST(test_the_upkeep_routine_is_hidden_on_engine_2);
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
   RUN_TEST(test_the_owner_lists_and_removes_his_notes);

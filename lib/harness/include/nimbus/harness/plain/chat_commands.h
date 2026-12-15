@@ -8,9 +8,12 @@
 #include <vector>
 
 #include "nimbus/harness/skill_store.h"   // the /skill table and words (lane E2-P-SKILL)
+#include "nimbus/orch/caps.h"                // kLoopPromptMax
 #include "nimbus/orch/command.h"
+#include "nimbus/orch/loops.h"               // kWakeupMinSec, kWakeupMaxSec
 #include "nimbus/orch/notes.h"              // the held notes /prefs answers
 #include "nimbus/orch/prefs_tools.h"        // prefsCommand: engine 1's /prefs
+#include "nimbus/orch/schedule_tool.h"      // /remind's plan against the schedule tool's host
 #include "nimbus/orch/tx/log.h"   // TxFiles, kTxRoot - /clear's generation file
 
 // plain/chat_commands.h - where an owner's slash command goes on an engine-2 device (lane E2-CHAT).
@@ -79,7 +82,8 @@ inline constexpr HelpLine kHelpLines[] = {
     {"clear", kHelpClearLine},
     {"mcp", "/mcp approve calendar - let the assistant use a service you added on the web page (/mcp deny calendar "
             "blocks it)"},
-    {"play", "/play - play your music; /play and a song name plays one song; /play pause or /play stop"},
+    {"play", "/play - play your music; /play and a file name, like /play song.mp3, plays one song; /play pause or "
+             "/play stop"},
     {"loop", "/loop off r3 - pause routine r3 (also /loop on, /loop approve, /loop delete; /routine works the same)"},
     {"loop", "/loop grants on - let routines use your connected services (like your calendar) without asking; "
              "/loop grants off stops it"},
@@ -164,14 +168,61 @@ inline RemindCheck remindCheck(const RemindFacts& f) {
 inline std::string remindRefusalLine(RemindCheck c, int maxCount) {
   switch (c) {
     case RemindCheck::Range: return "Couldn't set that reminder. Pick a time from 2 minutes to 7 days from now.";
-    case RemindCheck::NoClock: return "Couldn't set that reminder yet: the device isn't online. Try again in a minute.";
+    case RemindCheck::NoClock:
+      return "Couldn't set that reminder yet: the device hasn't set its clock. Try again in a minute.";
     case RemindCheck::TooLong: return "That reminder is too long. Shorten it and try again.";
     case RemindCheck::Full:
       return "You already have as many reminders and routines as the device holds (" + std::to_string(maxCount) +
-             "). Delete one with /loop delete and its ID first.";
+             "). Delete one you no longer need first (see /loops).";
     case RemindCheck::Ok: break;
   }
-  return "Couldn't save that reminder. Try again in a minute. (ref L03)";
+  return "Couldn't save that reminder. Try again in a minute; if it keeps happening, the device's storage needs a look. "
+         "(ref L03)";
+}
+
+// /remind's moment and its check, from the schedule tool's own host (lane E2-COPYB, review copyb-03 and copyb-11):
+// the asked span is rounded up to the minute, then kept safely inside the tool's bounds (2 s of slack for the tool
+// reading its clock again), and read back through the host's local time as the tool reads its "when" (a DST hour
+// resolves the same way). The check then agrees with schedule::call on the same table and clock.
+struct RemindPlan {
+  RemindCheck check = RemindCheck::Ok;
+  long aheadSecs = 0;     // the moment, from now
+  std::string when;       // "YYYY-MM-DD HH:MM", the tool's form
+  std::string clock;      // what the owner reads: "08:30" today, else the date and the time
+  int maxCount = 0;
+};
+inline RemindPlan planReminder(nimbus::orch::schedule::Host& h, long secs, size_t textBytes, uint64_t fallbackNow) {
+  using namespace nimbus::orch;
+  RemindPlan p;
+  const schedule::Clock clk = h.clock();
+  const uint64_t now = clk.valid ? clk.now : fallbackNow;
+  const long lo = (long)kWakeupMinSec, hi = (long)kWakeupMaxSec;
+  uint64_t at = (now + (uint64_t)(secs < 0 ? 0 : secs) + 59) / 60 * 60;
+  if (secs >= lo && at < now + (uint64_t)lo + 2) at += 60;
+  if (secs <= hi && at > now + (uint64_t)hi) at -= 60;
+  CivilTime c = h.epochToLocal(at);
+  uint64_t back = 0;
+  if (h.localToEpoch(c, back)) at = back;
+  int stored = 0;
+  h.withTable([&stored](std::vector<LoopRecord>& t) { stored = (int)t.size(); });
+  RemindFacts f;
+  f.clockValid = clk.valid;
+  f.aheadSecs = at >= now ? (long)(at - now) : -1;
+  f.minSecs = lo;
+  f.maxSecs = hi;
+  f.textBytes = textBytes;
+  f.textMax = (size_t)kLoopPromptMax;
+  f.stored = stored;
+  f.maxCount = p.maxCount = h.maxCount();
+  p.check = (secs < lo || secs > hi) && clk.valid ? RemindCheck::Range : remindCheck(f);
+  p.aheadSecs = f.aheadSecs;
+  char w[24];
+  snprintf(w, sizeof w, "%04d-%02d-%02d %02d:%02d", (int)c.year, (int)c.month, (int)c.day, (int)c.hour, (int)c.min);
+  p.when = w;
+  const CivilTime today = h.epochToLocal(now);
+  const bool sameDay = c.year == today.year && c.month == today.month && c.day == today.day;
+  p.clock = sameDay ? std::string(w + 11) : std::string(w);
+  return p;
 }
 // "Reminder set for <clock> (in <span>): <note>. To cancel it, send /loop delete <id>." The span from the asked
 // seconds: "<m> min" under an hour, "<h> h[ <m> min]" under a day, else "<d> day(s)"; `clock` is the local time the
@@ -417,6 +468,15 @@ inline std::string heldNotesText(nimbus::orch::notes::Notebook& nb, const nimbus
   return out + "\nSend /prefs approve note " + id + " or /prefs deny note " + id + ".";
 }
 
+// The owner's line for a note change the note tool refused: a full notebook says what frees room (the tool's code,
+// never its words); anything else is ref N05.
+inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
+  if (r.code == nimbus::orch::notes::kCodeNoRoom)
+    return "Couldn't change that: the assistant's notes are full. To make room, send /prefs remove note and the name of "
+           "a note you no longer need (see /prefs), then try again.";
+  return "Couldn't change that. Try again in a minute. (ref N05)";
+}
+
 // "approve note p1" or "deny note p1": the owner's answer. False: `args` is not one. `refused` (when given) is set
 // when nothing changed, so a caller never reads the reply's words to know (lane E2-COPYB).
 inline bool heldNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner,
@@ -429,10 +489,12 @@ inline bool heldNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch
   bool waiting = false;
   if (nb.pending(owner, held))
     for (const auto& p : held) waiting = waiting || p.id == id;
-  const bool done = waiting && (approve ? nb.approve(owner, id) : nb.reject(owner, id)).success;
+  nimbus::orch::ToolResult r;
+  if (waiting) r = approve ? nb.approve(owner, id) : nb.reject(owner, id);
+  const bool done = waiting && r.success;
   if (refused) *refused = !done;
   if (!waiting) reply = "Not changed: there's nothing waiting with that ID. Send /prefs to see them.";
-  else if (!done) reply = "Couldn't change that. Try again in a minute. (ref N05)";
+  else if (!done) reply = noteRefusedLine(r);
   else reply = approve ? "Done. The assistant remembers it from your next message." : "Done. The assistant won't keep it.";
   return true;
 }
@@ -530,7 +592,7 @@ inline bool ownerNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orc
   const nimbus::orch::ToolResult r =
       nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended);
   if (refused) *refused = !r.success;
-  reply = r.success ? "Done. The assistant has forgotten \"" + key + "\"." : "Couldn't change that. Try again in a minute. (ref N05)";
+  reply = r.success ? "Done. The assistant has forgotten \"" + key + "\"." : noteRefusedLine(r);
   return true;
 }
 
@@ -542,7 +604,12 @@ inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch:
   if (refused) *refused = true;
   const std::string rule = importedRuleId(key);
   if (!rule.empty()) {
-    reply = "That's one of your rules, so change the rule itself.";
+    reply = "That's one of your rules. Change it on the Rules page, or send /prefs.";
+    return true;
+  }
+  if (!nimbus::orch::notes::validValue(value)) {   // the tool's own rule, said before it refuses
+    reply = "That note can't be saved: keep it to one line of up to about " +
+            std::to_string(nimbus::orch::notes::kValueMax) + " characters.";
     return true;
   }
   for (const OwnerNote& n : ownerNotes(nb, owner)) {
@@ -557,7 +624,7 @@ inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch:
         nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended);
     if (refused) *refused = !r.success;
     reply = r.success ? "Done. The assistant now remembers \"" + key + ": " + value + "\"."
-                      : "Couldn't change that. Try again in a minute. (ref N05)";
+                      : noteRefusedLine(r);
     return true;
   }
   reply = "Couldn't find \"" + key + "\". It may have been removed already.";

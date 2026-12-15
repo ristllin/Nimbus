@@ -86,7 +86,7 @@ void play(const String& chatId, const std::string& args) {
     return;
   }
   if (!nimbus::orch::validMusicName(arg.c_str())) {
-    say(chatId, selfTag(chatId) + "Couldn't find a song called \"" + arg + "\". Send /play to hear everything.");
+    say(chatId, selfTag(chatId) + "Send the song's file name, for example /play song.mp3. Send /play to hear everything.");
     return;
   }
   music::playNow({std::string(arg.c_str())});
@@ -158,37 +158,15 @@ void remind(const String& chatId, const std::string& args) {
   }
   // Lane E2-COPYB: the refusal is chosen from what the device knows here, never from the tool's (model) words.
   nimbus::orch::schedule::Host& sh = scheduledev::host();
-  const nimbus::orch::schedule::Clock clock = sh.clock();
-  const uint64_t now = clock.valid ? clock.now : (uint64_t)time(nullptr);
-  const uint64_t at = (now + (uint64_t)secs + 59) / 60 * 60;
-  int stored = 0;
-  sh.withTable([&stored](std::vector<nimbus::orch::LoopRecord>& t) { stored = (int)t.size(); });
-  plain::RemindFacts facts;
-  facts.clockValid = clock.valid;
-  facts.aheadSecs = (long)(at - now);
-  facts.minSecs = (long)nimbus::orch::kWakeupMinSec;
-  facts.maxSecs = (long)nimbus::orch::kWakeupMaxSec;
-  facts.textBytes = note.length();
-  facts.textMax = (size_t)nimbus::orch::kLoopPromptMax;
-  facts.stored = stored;
-  facts.maxCount = sh.maxCount();
-  const plain::RemindCheck check = plain::remindCheck(facts);
-  if (check != plain::RemindCheck::Ok) {
-    say(chatId, selfTag(chatId) + String(plain::remindRefusalLine(check, sh.maxCount()).c_str()));
+  const plain::RemindPlan plan = plain::planReminder(sh, secs, note.length(), (uint64_t)time(nullptr));
+  if (plan.check != plain::RemindCheck::Ok) {
+    say(chatId, selfTag(chatId) + String(plain::remindRefusalLine(plan.check, plan.maxCount).c_str()));
     return;
   }
-  const nimbus::orch::CivilTime c = loops::localOf(at);
-  const nimbus::orch::CivilTime today = loops::localOf(now);
-  char when[24];
-  snprintf(when, sizeof(when), "%04d-%02d-%02d %02d:%02d", (int)c.year, (int)c.month, (int)c.day, (int)c.hour,
-           (int)c.min);
-  // The clock the owner reads: "08:30" today, else the date and the time.
-  const bool sameDay = c.year == today.year && c.month == today.month && c.day == today.day;
-  const std::string clockText = sameDay ? std::string(when + 11) : std::string(when);
   JsonDocument a;
   a["op"] = "create";
   a["kind"] = "reminder";
-  a["when"] = when;
+  a["when"] = plan.when.c_str();
   a["text"] = note.c_str();
   nimbus::orch::schedule::CallCtx ctx;
   ctx.origin = nimbus::orch::notes::Origin::Attended;
@@ -197,14 +175,14 @@ void remind(const String& chatId, const std::string& args) {
   const nimbus::orch::ToolResult r = nimbus::orch::schedule::call(scheduledev::host(), a.as<JsonObjectConst>(), ctx);
   if (!r.success) {
     alogf("remind: not saved (ref L03): %s", r.error.c_str());
-    say(chatId, selfTag(chatId) + String(plain::remindRefusalLine(plain::RemindCheck::Ok, sh.maxCount()).c_str()));
+    say(chatId, selfTag(chatId) + String(plain::remindRefusalLine(plain::RemindCheck::Ok, plan.maxCount).c_str()));
     return;
   }
   // "stored <id> reminder <when>: <text>"
   const std::string& o = r.output;
   const size_t idAt = o.find(' ') + 1, idEnd = o.find(' ', idAt);
   const std::string id = o.substr(idAt, idEnd - idAt);
-  say(chatId, selfTag(chatId) + String(plain::remindSetLine(secs, clockText, note.c_str(), id).c_str()));
+  say(chatId, selfTag(chatId) + String(plain::remindSetLine(plan.aheadSecs, plan.clock, note.c_str(), id).c_str()));
 }
 
 // /fetch, as engine 1 answers it.

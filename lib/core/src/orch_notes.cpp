@@ -392,10 +392,13 @@ const char* commitMove(NotesIo& io, const std::string& person, bool toPinned, co
 
 ToolResult Notebook::runSet(const Request& r, const std::string& person, Shelves& s) {
   const Placement p = place(r.note, r.hasKind, r.pin, s.pinned, s.more, s.caps);
-  if (!p.fits)
-    return ToolResult::fail(kNoRoom + groupedBytes(p.add) + " B (pinned " + used(bytesOf(s.pinned), s.caps.pinned) +
-                            ", unpinned " + used(bytesOf(s.more), s.caps.more) + ")" + kLargest +
-                            largest(s.pinned, s.more) + kNothingRemoved);
+  if (!p.fits) {
+    ToolResult full = ToolResult::fail(kNoRoom + groupedBytes(p.add) + " B (pinned " + used(bytesOf(s.pinned), s.caps.pinned) +
+                                       ", unpinned " + used(bytesOf(s.more), s.caps.more) + ")" + kLargest +
+                                       largest(s.pinned, s.more) + kNothingRemoved);
+    full.code = notes::kCodeNoRoom;   // the owner's /prefs line keys on it (lane E2-COPYB)
+    return full;
+  }
   // The target shelf keeps the old line's place; the other shelf loses its copy.
   Lines& target = p.toPinned ? s.pinned : s.more;
   Lines& other = p.toPinned ? s.more : s.pinned;

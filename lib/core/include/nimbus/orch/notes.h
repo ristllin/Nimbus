@@ -39,6 +39,9 @@ inline constexpr size_t kKeyMax = 32;
 inline constexpr size_t kValueMax = 300;
 inline constexpr size_t kLargestNamed = 3;     // keys a "both full" error names
 inline constexpr size_t kFsBlock = 4096;       // the device's LittleFS block size
+// ToolResult::code of a set refused because the shelves have no room (lane E2-COPYB): the owner's line is chosen by
+// it, never by the error's words.
+inline constexpr char kCodeNoRoom[] = "no-room";
 
 enum class Kind : uint8_t { Fact = 0, Rule = 1 };
 enum class Shelf : uint8_t { Pinned = 0, More = 1, Pending = 2 };
