@@ -36,12 +36,13 @@ void* workingAlloc(std::size_t n);
 // handle); with none installed every caller is the same one (host builds, the daemon). An exchange registers its own
 // task and snapshots the count when it starts, and reads any growth past its snapshot as its own memory refusal.
 // Nothing is reset or cleared, so an exchange nested inside another on the same task (the in-turn summary request)
-// leaves the outer one's reading whole. Known and accepted: a refusal inside such a nested exchange followed by an
-// unrelated size refusal of the outer one reads as memory.
-// A second task registering while the first is in an exchange leaves the first's later refusals uncounted: the
-// conservative side (a provider line, never a false memory line). Neither runner can do it: on the device every
-// engine-2 exchange (owner turns, routines and wake-ups, sub-sessions, the summary request, the parked head's probe)
-// runs on the tg_poll task (AGENTS.md, no on-device concurrency), and the daemon runs them all on its one engine thread.
+// leaves the outer one's reading whole. Known and accepted: any refused working allocation by the exchange's task while
+// the exchange is open (the nested summary request and the climb's own work included) followed by an unrelated size
+// refusal of a render or plan reads as memory.
+// A second task registering while the first is in an exchange would both hide the first's later refusals and lend its
+// own to the first. No runner does it today: on the device every engine-2 exchange (owner turns, routines and
+// wake-ups, sub-sessions, the summary request, the parked head's probe) runs on the tg_poll task (AGENTS.md, no
+// on-device concurrency), and the daemon runs them all on its one engine thread.
 using TaskIdentityFn = void* (*)();
 void setWorkingTaskIdentity(TaskIdentityFn id);
 void registerWorkingTask();          // count the calling task's refusals from now on

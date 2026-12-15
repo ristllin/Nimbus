@@ -73,24 +73,41 @@ def test_missing_elf_fails(monkeypatch):
     assert c.main(["--elf", "/nonexistent/firmware.elf"]) == 1
 
 
-def test_default_run_needs_every_product_env_built_from_head(tmp_path):
+def test_named_envs_must_be_built_from_head(tmp_path):
     bid = "v5.2.1-1200-gabcdef012"
-    for env in c.check_image_size.PRODUCT_ENVS:
+    envs = ["esp32s3", "esp32s3-cyd", "esp32s3-e2", "test-e2"]
+    for env in envs:
         d = tmp_path / ".pio" / "build" / env
         d.mkdir(parents=True)
         for f in ("firmware.bin", "firmware.elf"):
             (d / f).write_bytes(b"\x7fELF" + bid.encode() + b"\x00")
-    elfs, problems = c.product_elfs(str(tmp_path), bid)
-    assert problems == [] and len(elfs) == len(c.check_image_size.PRODUCT_ENVS)
+    elfs, problems = c.env_elfs(str(tmp_path), envs, bid)
+    assert problems == [] and len(elfs) == len(envs)
     # one env missing, one built from another commit: both named, neither read
-    gone, old = c.check_image_size.PRODUCT_ENVS[0], c.check_image_size.PRODUCT_ENVS[-1]
     for f in ("firmware.bin", "firmware.elf"):
-        (tmp_path / ".pio" / "build" / gone / f).unlink()
-    (tmp_path / ".pio" / "build" / old / "firmware.elf").write_bytes(b"\x7fELFv5.2.1-1100-g0000000\x00")
-    elfs, problems = c.product_elfs(str(tmp_path), bid)
-    assert len(elfs) == len(c.check_image_size.PRODUCT_ENVS) - 2
-    assert any(p.startswith(gone + ":") for p in problems) and any(p.startswith(old + ":") for p in problems)
-    assert c.product_elfs(str(tmp_path), None)[1]  # no build id: never a vacuous pass
+        (tmp_path / ".pio" / "build" / envs[0] / f).unlink()
+    (tmp_path / ".pio" / "build" / envs[-1] / "firmware.elf").write_bytes(b"\x7fELFv5.2.1-1100-g0000000\x00")
+    elfs, problems = c.env_elfs(str(tmp_path), envs, bid)
+    assert len(elfs) == len(envs) - 2
+    assert any(p.startswith(envs[0] + ":") for p in problems) and any(p.startswith(envs[-1] + ":") for p in problems)
+    assert c.env_elfs(str(tmp_path), envs, None)[1]  # no build id: never a vacuous pass
+    assert c.env_elfs(str(tmp_path), [], bid)[1]  # no env: never a vacuous pass
+
+
+def test_no_mode_is_an_error():
+    import pytest
+
+    with pytest.raises(SystemExit):
+        c.main([])
+
+
+def test_run_gate_reads_exactly_the_images_it_requires():
+    import run_gate
+
+    src = pathlib.Path(run_gate.__file__).read_text()
+    assert 'check_engine_filter.main(["--require-maps", *REQUIRED_IMAGES])' in src
+    assert 'check_tls_block.main(["--envs", ",".join(REQUIRED_IMAGES)])' in src
+    assert set(run_gate.REQUIRED_IMAGES) == {"esp32s3", "esp32s3-cyd", *run_gate.E2_REQUIRED}
 
 
 # ---- sources ----
@@ -129,28 +146,133 @@ def test_a_known_one_gone_fails(tmp_path):
     assert not ok and any("t_cardReads" in m for m in msgs)
 
 
+def test_a_second_definition_of_a_known_name_fails(tmp_path):
+    ok, msgs = c.check_sources(tree(tmp_path, {"src/agent/x.cpp": "thread_local uint32_t t_cardReads = 0;\n"}))
+    assert not ok and any("'t_cardReads' is defined 2 times" in m for m in msgs), msgs
+
+
+def test_an_extern_declaration_beside_the_definition_passes(tmp_path):
+    hdr = {
+        "lib/core/include/x.h": "extern thread_local uint32_t t_cardReads;\nextern thread_local TurnRole t_turnRole;\n"
+    }
+    assert c.check_sources(tree(tmp_path, hdr))[0]
+
+
+def test_a_declarator_list_needs_every_name_known(tmp_path):
+    ok, msgs = c.check_sources(tree(tmp_path / "a", {"src/a.cpp": "static thread_local int t_x = 0, t_pin2;\n"}))
+    assert not ok and any("'t_x'" in m for m in msgs) and any("'t_pin2'" in m for m in msgs)
+    # a list naming a known one beside an unknown one: the unknown fails, the known one counts as a second definition
+    ok, msgs = c.check_sources(tree(tmp_path / "b", {"src/b.cpp": "thread_local int *t_y, t_cardReads;\n"}))
+    assert not ok and any("'t_y'" in m for m in msgs) and any("defined 2 times" in m for m in msgs)
+    assert [n for _, n, _ in c.declarations("thread_local std::map<int, int> t_m{}, t_n;\n")] == ["t_m", "t_n"]
+
+
+def test_c11_thread_local_and_every_source_extension_count(tmp_path):
+    for ext in (".ino", ".hh", ".cxx", ".tcc", ".c"):
+        decl = "_Thread_local int t_c11;\n" if ext == ".c" else "thread_local int t_ext;\n"
+        ok, msgs = c.check_sources(tree(tmp_path / ext.strip("."), {"src/f" + ext: decl}))
+        assert not ok, ext
+
+
 # ---- wiring ----
 def _workflow(name):
     return (pathlib.Path(c.REPO) / ".github" / "workflows" / name).read_text()
 
 
-def test_the_release_loop_reads_every_gated_elf():
-    loop = re.search(
-        r'read -r -a gates <<< "\$REL_GATES"\n\s*for g in "\$\{gates\[@\]\}"; do\n(?P<body>.*?)\n\s*done',
-        _workflow("release.yml"),
-        re.S,
-    )
-    assert loop, "the release gate loop moved"
-    assert re.search(r'check_tls_block\.py\s+--elf "\.pio/build/\$env/firmware\.elf"', loop.group("body"))
+def _uncommented(text):
+    return "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
 
 
-def test_the_build_job_reads_each_elf_it_built_and_gate_logic_checks_the_sources():
-    text = _workflow("checks.yml")
-    built = re.search(r"run: pio run((?: -e \S+)+)\n", text)
+def _job(text, name):
+    m = re.search(rf"^  {re.escape(name)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:\s*$|\Z)", text, re.M | re.S)
+    assert m, f"job {name} not found"
+    return m.group(1)
+
+
+def _step(job_text, needle):
+    """The one step of the job whose text holds `needle` (comments already stripped)."""
+    steps = [st for st in re.split(r"^      - ", job_text, flags=re.M)[1:] if needle in st]
+    assert len(steps) == 1, f"{len(steps)} steps hold {needle}"
+    return steps[0]
+
+
+def _not_softened(step):
+    assert "|| true" not in step and "continue-on-error" not in step, step
+
+
+def test_the_build_job_reads_each_elf_it_built():
+    job = _job(_uncommented(_workflow("checks.yml")), "engine-images")
+    built = re.search(r"run: pio run((?: -e \S+)+)\n", job)
     assert built, "the build step moved"
     envs = re.findall(r"-e (\S+)", built.group(1))
-    call = re.search(r"run: python3 tools/release_gate/check_tls_block\.py((?: --elf \S+)+)\n", text)
-    assert call, "checks.yml does not read the built ELFs' thread-local block"
+    step = _step(job, "check_tls_block.py")
+    _not_softened(step)
+    call = re.search(r"run: python3 tools/release_gate/check_tls_block\.py((?: --elf \S+)+)\n", step)
+    assert call, step
     assert sorted(re.findall(r"\.pio/build/([^/]+)/firmware\.elf", call.group(1))) == sorted(envs)
-    gate_logic = text[text.index("  gate-logic:") :]
-    assert "python3 tools/release_gate/check_tls_block.py --sources" in gate_logic
+
+
+def test_the_gate_logic_job_checks_the_sources():
+    job = _job(_uncommented(_workflow("checks.yml")), "gate-logic")
+    step = _step(job, "check_tls_block.py")
+    _not_softened(step)
+    assert re.search(r"run: python3 tools/release_gate/check_tls_block\.py --sources\s*$", step, re.M)
+
+
+def test_the_softened_or_commented_forms_fail_the_pins():
+    import pytest
+
+    text = _workflow("checks.yml")
+    line = "run: python3 tools/release_gate/check_tls_block.py --sources"
+    for bad in (text.replace(line, line + " || true"), text.replace("        " + line, "        # " + line)):
+        with pytest.raises(AssertionError):
+            job = _job(_uncommented(bad), "gate-logic")
+            step = _step(job, "check_tls_block.py")
+            _not_softened(step)
+            assert re.search(r"run: python3 tools/release_gate/check_tls_block\.py --sources\s*$", step, re.M)
+
+
+def _release_gate_calls(text, tmp_path):
+    """The release job's gate step executed with every tool stubbed (test_release_gate's harness): the envs the
+    thread-local check read, in order, and the envs REL_GATES names."""
+    import test_release_gate as trg
+
+    sys.path.insert(0, str(pathlib.Path(c.REPO) / "tools" / "release"))
+    import publish_candidate as pc
+
+    plan = pc.make_plan(pc.load_table(), "v5.2.0", pc.SOURCE_REPO)
+    cmds = trg._executed_commands(text, plan.env_text(), tmp_path)
+    read = re.findall(r"check_tls_block\.py --elf \.pio/build/([^/]+)/firmware\.elf", "\n".join(cmds["gate"]))
+    env = dict(ln.split("=", 1) for ln in plan.env_text().splitlines() if ln.startswith("REL_GATES="))
+    gated = [g.split(":")[1] for g in env["REL_GATES"].split()]
+    return read, gated
+
+
+def test_the_release_loop_reads_every_gated_elf_once(tmp_path):
+    text = _workflow("release.yml")
+    assert "check_tls_block.py" in _uncommented(_job(text, "release"))
+    read, gated = _release_gate_calls(text, tmp_path)
+    assert gated and read == gated
+    for line in _job(_uncommented(text), "release").splitlines():
+        if "check_tls_block.py" in line:
+            assert "|| true" not in line, line
+
+
+def test_the_release_pin_catches_a_skipped_variant(tmp_path):
+    text = _workflow("release.yml")
+    old = '            python3 tools/release_gate/check_tls_block.py --elf ".pio/build/$env/firmware.elf"\n'
+    assert text.count(old) == 1
+    skipped = text.replace(old, '            [ "$v" = freenove-35 ] || ' + old.lstrip())
+    read, gated = _release_gate_calls(skipped, tmp_path)
+    assert read != gated
+
+
+def test_build_all_reads_every_row_it_built():
+    text = (pathlib.Path(c.REPO) / "tools" / "build_all.sh").read_text()
+    loop = re.search(r'^for row in "\$\{MATRIX\[@\]\}"; do\n(?P<body>.*?)^done', _uncommented(text), re.M | re.S)
+    assert loop, "the matrix loop moved"
+    assert re.search(
+        r'if \[ \$rc -eq 0 \] && \[ "\$env" != native \]; then\n\s*gate "tls block \$label" python3 '
+        r'tools/release_gate/check_tls_block\.py --elf "\.pio/build/\$env/firmware\.elf"',
+        loop.group("body"),
+    ), "build_all.sh does not read each built row's thread-local block"

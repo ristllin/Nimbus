@@ -38,7 +38,8 @@
 # (check_elf_symbols.py --engine1-absent), no old-engine tool registers on engine 2
 # (list_tool_registrations.py --check), and the engine-2 images keep the tg_poll stack floor
 # and their static-DRAM ceilings (undeclared engine-2 growth fails on a lane branch), and the
-# image projection prints what engine-2 parity would add.
+# image projection prints what engine-2 parity would add. Each row's image also gets its thread-local
+# block read right after its build (check_tls_block.py, lane E2-M1), flag rows included.
 #
 # The two flag-only targets reuse an existing env and inject the extra define via
 # PLATFORMIO_BUILD_FLAGS (appended to that env's build_flags for this run only),
@@ -117,6 +118,20 @@ build_env() {
   fi
 }
 
+# A gate runs bare; a failure fails the matrix, and every gate still runs.
+gate() {
+  local label=$1; shift
+  printf '  [ .. ] %-20s\n' "$label"
+  if "$@"; then
+    printf '  [ OK ] %-20s\n' "$label"
+    pass=$((pass + 1))
+  else
+    printf '  [FAIL] %-20s\n' "$label"
+    fail=$((fail + 1))
+    failed_labels+=("$label")
+  fi
+}
+
 echo "== Nimbus build matrix (compile-only; no upload) =="
 for row in "${MATRIX[@]}"; do
   IFS='|' read -r label env flags <<<"$row"
@@ -147,6 +162,11 @@ for row in "${MATRIX[@]}"; do
     printf '  [FAIL] %-20s (exit %d)\n' "$label" "$rc"
     fail=$((fail + 1))
     failed_labels+=("$label")
+  fi
+  # Lane E2-M1: the thread-local block of every image this row built, read before the next row can replace it (the
+  # flag rows share their env's build directory), at or under its 16 B baseline.
+  if [ $rc -eq 0 ] && [ "$env" != native ]; then
+    gate "tls block $label" python3 tools/release_gate/check_tls_block.py --elf ".pio/build/$env/firmware.elf"
   fi
 done
 
@@ -181,20 +201,7 @@ fi
 # image under 200,000 B free (the release floor, lane E2-GATE), WARN under 300,000 B on a
 # product image and under 64 KB elsewhere; one table per env: image, free, the code change
 # against image_baseline.json and the allowance that explains it.
-# The image-size gate and the engine gates (lane RB-I0). Each runs bare; a failure fails the
-# matrix, and every gate still runs.
-gate() {
-  local label=$1; shift
-  printf '  [ .. ] %-20s\n' "$label"
-  if "$@"; then
-    printf '  [ OK ] %-20s\n' "$label"
-    pass=$((pass + 1))
-  else
-    printf '  [FAIL] %-20s\n' "$label"
-    fail=$((fail + 1))
-    failed_labels+=("$label")
-  fi
-}
+# The image-size gate and the engine gates (lane RB-I0) run below with gate() (defined before the matrix).
 echo "== image-size gate (every built env vs its app partition) =="
 gate "image size" python3 tools/release_gate/check_image_size.py
 echo "== engine gates (engine-1 and engine-2 images) =="

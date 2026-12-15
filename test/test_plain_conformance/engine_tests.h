@@ -1472,7 +1472,16 @@ inline void test_e2m1_a_planner_refusal_after_the_in_turn_summary_is_the_memory_
   (void)b.owner("one more", out);
   nimbus::orch::setWorkingAllocators(nullptr, nullptr);
   g_e2m1Armed = false;
-  TEST_ASSERT_TRUE_MESSAGE(b.summarizer.requests().size() > summaries, "no in-turn summary request was made");
+  TEST_ASSERT_TRUE_MESSAGE(b.summarizer.requests().size() > summaries, "no summary request was made");
+  // The summary ran inside the turn (nested in its exchange), not at turn open before the exchange began.
+  const std::vector<tx::Item> items = storedOf(b);   // named: the e item points into it
+  size_t inTurn = 0, atOpen = 0;
+  for (const std::string& e : lastEnd(items)->end.events) {
+    inTurn += e == "compact:turn";
+    atOpen += e == "compact:open";
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)inTurn, "the summary did not run inside the turn");
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)atOpen, "the summary ran at turn open, outside the turn's exchange");
   TEST_ASSERT_EQUAL_MESSAGE(1, g_e2m1Refused, "the planner's state of the render after the summary was not refused");
   TEST_ASSERT_EQUAL(asked, b.model.requests().size());
   TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, out.statusText.c_str());

@@ -117,8 +117,9 @@ jobs:
   # engine 1 and its engine-2 twin, and (lane E2-Z4, audit G65) the classic board's engine-2
   # product image esp32s3-e2. Every map links one engine, each engine-2 ELF defines no
   # engine-1 symbol and registers no old-engine tool, both images fit their slot, keep the
-  # tg_poll stack floor and stay under their static-DRAM ceilings. tools/build_all.sh
-  # (build-all.yml) runs the same gates on all six engine-2 envs.
+  # tg_poll stack floor and stay under their static-DRAM ceilings, and each image's thread-local block
+  # stays at its 16 B baseline. tools/build_all.sh (build-all.yml) runs the engine gates on all six
+  # engine-2 envs and reads the thread-local block of every image it builds, flag rows included.
   engine-images:
     runs-on: ubuntu-latest
     timeout-minutes: 120  # a third device build since lane E2-Z4

@@ -800,8 +800,9 @@ durability around it and nothing that reads, edits or appends to the model's tex
   failed: memory= af= tied= free=`. It counts for a request with no answer, or one whose answer could not be read;
   the request's own refused state (the exchange's, its planner's, the render's, the parse's) counts by its status
   code, the planner's by a count of the exchange task's refused working allocations past the count when the exchange
-  began, on the first request and on every resend (known and accepted: a refusal inside a nested exchange, the in-turn
-  summary request, followed by an unrelated size refusal of the outer one reads as memory). The exchange sends it again once, to the same host, only when internal free is back at that floor after the
+  began, on the first request and on every resend (known and accepted: any refused working allocation by the exchange's
+  task while the exchange is open, the nested summary request and the climb's own work included, followed by an
+  unrelated size refusal of a render or plan, reads as memory). The exchange sends it again once, to the same host, only when internal free is back at that floor after the
   first 2 s wait (that resend's read capped at 30 s), never after a read that hung for its whole window, and never
   moves it to another head; otherwise the turn ends with the memory line and cause `memory` (after effects that
   landed, the line names them in the same message; a held reply that goes out is the answer, with no line). A summary

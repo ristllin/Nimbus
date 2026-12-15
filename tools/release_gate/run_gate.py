@@ -65,6 +65,10 @@ import list_tool_registrations  # noqa: E402  (tools/engine)
 # them with the engine-1 images: pio run -e esp32s3-cyd-e2 -e esp32s3-e2 -e test-e2 (the other e2 envs
 # are checked when built).
 E2_REQUIRED = ("esp32s3-cyd-e2", "esp32s3-e2", "test-e2")
+# The images this run's image gates require built (the engine filter's maps; lane E2-M1: the thread-local block is read
+# on exactly these, each built from HEAD; every other env is read where it is built: checks.yml, release.yml,
+# tools/build_all.sh).
+REQUIRED_IMAGES = ("esp32s3", "esp32s3-cyd", *E2_REQUIRED)
 E2_ENVS = ("esp32s3-e2", "esp32s3-cyd-e2", "esp32s3-cyd-35-e2", "esp32s3-cyd-40-e2", "test-e2", "test-cyd-e2")
 
 
@@ -207,7 +211,7 @@ def run_host_checks() -> bool:
         ("image-size vs app partition (lane TESTFIT)", check_image_size.main),
         (
             "engine filter: no engine-2 object in a device image (RB-I0a)",
-            lambda argv: check_engine_filter.main(["--require-maps", "esp32s3", "esp32s3-cyd", *E2_REQUIRED]),
+            lambda argv: check_engine_filter.main(["--require-maps", *REQUIRED_IMAGES]),
         ),
         ("engine 2 links no engine-1 symbol (RB-I0)", engine1_absent),
         ("card-recovery wrap (E2-Z57)", check_card_recovery_wrap.main),
@@ -220,8 +224,8 @@ def run_host_checks() -> bool:
         ("static-dram ceiling (p18-DEF)", check_static_dram.main),
         ("no new thread-local in device code (E2-M1)", lambda argv: check_tls_block.main(["--sources"])),
         (
-            "thread-local block at its 16 B baseline in every product image built from HEAD (E2-M1)",
-            check_tls_block.main,
+            "thread-local block at its 16 B baseline in the required images, built from HEAD (E2-M1)",
+            lambda argv: check_tls_block.main(["--envs", ",".join(REQUIRED_IMAGES)]),
         ),
         ("tg_poll stack budget (lane STACK)", lambda argv: check_tg_poll_stack.main(["--quiet"])),
         ("nothing logs under a spinlock", check_critical_sections.main),
