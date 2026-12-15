@@ -651,16 +651,48 @@ test('6-3: text typed while a Delete is in flight is kept, counted as unsaved', 
   await expect(page.locator('#modalBody')).toContainText('Your unsaved changes to "notes" are lost.');
 });
 
-test('6-4: a 404 for an id the stale list holds in the same case: the device is trusted, the list re-read', async ({ page }) => {
+// A 404 for a listed id in the same case may be a stale list, or a skill whose text the device
+// cannot read (a read error, a SKILL.md over the read cap): the list is read again and decides.
+test('7-A: a 404 for a listed id, and the fresh list no longer holds it: the new skill starts', async ({ page }) => {
   const st = await open(page);
   await page.route('**/api/skills/get?id=notes', (r) => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"unknown skill id"}' }));
+  await page.unroute('**/api/skills/list');
+  await page.route('**/api/skills/list', (r) => { st.lists++; return r.fulfill(json({ sd: true, auto: false, skills: SKILLS.filter((s) => s.id !== 'notes') })); });
   const n0 = st.lists;
   await page.locator('#skNew').click();
   await page.locator('#modalInput').fill('notes');
   await page.locator('#modalOk').click();
   await expect(page.locator('#skTo')).toHaveText('Editing: notes');
   await expect(page.locator('#skMsg')).toHaveText('New skill - Save creates it.');
-  await expect.poll(() => st.lists).toBeGreaterThan(n0);
+  expect(st.lists).toBeGreaterThan(n0);
+});
+
+test('7-A: a 404 for a listed id the fresh list still holds (unreadable text): nothing starts, Save writes nothing', async ({ page }) => {
+  const st = await open(page);
+  await loadVia(page, 'trip-planner');
+  await page.route('**/api/skills/get?id=notes', (r) => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"unknown skill id"}' }));
+  const n0 = st.lists;
+  await page.locator('#skNew').click();
+  await page.locator('#modalInput').fill('notes');
+  await page.locator('#modalOk').click();
+  await expect(page.locator('#skMsg')).toHaveText('Could not check "notes" - try again.');
+  expect(st.lists).toBeGreaterThan(n0);
+  await expect(page.locator('#skTo')).toHaveText('Editing: trip-planner');
+  await page.locator('#skSave').click();
+  await expect(page.locator('#skMsg')).toContainText('Saved "trip-planner"');
+  expect(st.saves.map(idOf)).toEqual(['trip-planner']);                  // never notes
+});
+
+test('7-A: a 404 for a listed id while the list cannot be read: nothing starts', async ({ page }) => {
+  await open(page);
+  await page.route('**/api/skills/get?id=notes', (r) => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"unknown skill id"}' }));
+  await page.unroute('**/api/skills/list');
+  await page.route('**/api/skills/list', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }));
+  await page.locator('#skNew').click();
+  await page.locator('#modalInput').fill('notes');
+  await page.locator('#modalOk').click();
+  await expect(page.locator('#skMsg')).toHaveText('Could not check "notes" - try again.');
+  await expect(page.locator('#skTo')).toHaveText('');
 });
 
 test('6-4: the other-case line re-reads the list', async ({ page }) => {
@@ -716,4 +748,44 @@ test('the save answer counts the text as stored only while the editor holds what
   await page.locator('#skillspanel button.skcard', { hasText: 'plant-care' }).click();
   await expect(page.locator('#skTo')).toHaveText('Editing: plant-care');   // the editor matched what it loaded: no ask
   await expect(modal(page)).toHaveCount(0);
+});
+
+// ---- Seventh read of a7bfb9cd5 ----
+test('7-B: a Delete the device refuses, for an id the list lacks, makes the next Delete discard here', async ({ page }) => {
+  await page.clock.install();
+  const st = await open(page);
+  await page.unroute('**/api/skills/save');
+  await page.route('**/api/skills/save', () => undefined);             // a cut-off save that did not land
+  await newDraft(page);
+  await page.locator('#skSave').click();
+  await page.clock.runFor(26_000);
+  await page.unroute('**/api/skills/delete');
+  await page.route('**/api/skills/delete', (r) => { st.dels.push(r.request().postData() || ''); return r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no such skill"}' }); });
+  await page.locator('#skDel').click();
+  await expect(page.locator('#modalBody')).toContainText('Delete the skill "draft"?');
+  await page.locator('#modalOk').click();
+  await expect(page.locator('#skMsg')).toHaveText('Failed: no such skill');
+  await page.clock.runFor(1_000);
+  await page.locator('#skDel').click();
+  await expect(page.locator('#modalBody')).toContainText('Discard the new skill "draft"? Nothing is stored yet.');
+  await page.locator('#modalOk').click();
+  await expect(page.locator('#skTo')).toHaveText('');
+  expect(st.dels.length).toBe(1);
+});
+
+test('7-C: a Save pressed while a Delete is in flight writes nothing; a Delete with no answer is cut off', async ({ page }) => {
+  await page.clock.install();
+  const st = await open(page);
+  await loadVia(page, 'notes');
+  await page.unroute('**/api/skills/delete');
+  await page.route('**/api/skills/delete', (r) => { st.dels.push(r.request().postData() || ''); });   // never answers
+  await page.locator('#skDel').click();
+  await page.locator('#modalOk').click();
+  await page.locator('#skSave').click();
+  await expect(page.locator('#skMsg')).toHaveText('Still deleting "notes".');
+  expect(st.saves.length).toBe(0);
+  await page.clock.runFor(26_000);
+  await expect(page.locator('#skMsg')).toHaveText('No answer in time. The list shows what is stored.');
+  await page.locator('#skSave').click();
+  await expect.poll(() => st.saves.map(idOf)).toEqual(['notes']);
 });
