@@ -478,6 +478,15 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
   return "Couldn't change that. Try again in a minute. (ref N05)";
 }
 
+// Whether held note `id` waits for `owner` (false when the shelf cannot be read).
+inline bool heldNoteWaits(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner, const std::string& id) {
+  std::vector<nimbus::orch::notes::PendingNote> held;
+  if (!nb.pending(owner, held)) return false;
+  for (const auto& p : held)
+    if (p.id == id) return true;
+  return false;
+}
+
 // "approve note p1" or "deny note p1": the owner's answer. False: `args` is not one. `refused` (when given) is set
 // when nothing changed, so a caller never reads the reply's words to know (lane E2-COPYB).
 inline bool heldNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner,
@@ -486,10 +495,7 @@ inline bool heldNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch
   if (!approve && args.rfind("deny note ", 0) != 0) return false;
   std::string id = args.substr(approve ? 13 : 10);
   while (!id.empty() && id.back() == ' ') id.pop_back();
-  std::vector<nimbus::orch::notes::PendingNote> held;
-  bool waiting = false;
-  if (nb.pending(owner, held))
-    for (const auto& p : held) waiting = waiting || p.id == id;
+  const bool waiting = heldNoteWaits(nb, owner, id);
   nimbus::orch::ToolResult r;
   if (waiting) r = approve ? nb.approve(owner, id) : nb.reject(owner, id);
   const bool done = waiting && r.success;
