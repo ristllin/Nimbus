@@ -114,7 +114,7 @@ size_t drainTgReplies(Item& slot, TgPartTries& tries, Peek&& peek, Pop&& pop, Se
 // part's first. Classified by TgSend and the HTTP status, never by text: a 4xx other than 429 is Telegram's refusal of
 // this content (sendTgPart already sent its plain copy) and is not tried again; a lost answer at most
 // kTgUnconfirmedCopies times in all (afterTgSend); a 429 waits Telegram's retry_after only when it fits inside what is
-// left of the bound. A device-memory failure is a std::bad_alloc thrown by `once` (a type, never a TgSend): it is not
+// left of the bound, and a 429 whose retry_after could not be read (no response buffer) ends there (no blind try). A device-memory failure is a std::bad_alloc thrown by `once` (a type, never a TgSend): it is not
 // caught here and leaves at once for the engine's memory end (lane E2-M1). One part holds the caller for at most
 // kTgPartBoundMs plus one try.
 constexpr uint32_t kTgPartPauseMs = 400;
@@ -148,6 +148,16 @@ inline uint32_t tgRetryAfterS(const char* body) {
   return v;
 }
 
+// What one POST proved, from what the device saw: the class, the status as soon as its line was read, and a 429's
+// retry_after when the body could be read (`body` null: the response buffer could not be had).
+inline TgTry tgTryOf(const TgSendSeen& seen, const char* body) {
+  TgTry t;
+  t.r = classifyTgSend(seen);
+  t.status = seen.status;
+  t.retryAfterS = seen.status == 429 && body ? tgRetryAfterS(body) : 0;
+  return t;
+}
+
 //   once() -> TgTry      one POST (HTML, then the plain copy after a refusal: sendTgPart)
 //   nowMs() -> uint32_t  the platform's monotonic clock
 //   waitMs(uint32_t)     the pause (the device keeps its poll watch fed while it waits)
@@ -162,6 +172,7 @@ TgPartEnd sendTgPartTried(Once&& once, Now&& nowMs, Wait&& waitMs, TgPartTries& 
     if (step == TgDrainStep::LeaveAsSent) return TgPartEnd::LeftAsSent;
     if (step == TgDrainStep::GiveUp) return TgPartEnd::GaveUp;
     const bool rate = a.status == 429;
+    if (rate && !a.retryAfterS) return TgPartEnd::RateLimited;   // no retry_after read: no blind try into the flood
     const uint32_t pause = rate && a.retryAfterS * 1000u > kTgPartPauseMs ? a.retryAfterS * 1000u : kTgPartPauseMs;
     const uint32_t spent = nowMs() - start;
     if (spent >= kTgPartBoundMs || pause > kTgPartBoundMs - spent) return rate ? TgPartEnd::RateLimited : TgPartEnd::Bound;

@@ -1301,6 +1301,7 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
                              nimbus::net::TgSend& proved, nimbus::net::TgTry* tried = nullptr) {
   nimbus::net::TgSendSeen seen;
   proved = nimbus::net::classifyTgSend(seen);
+  if (tried) *tried = nimbus::net::tgTryOf(seen, nullptr);   // E2-PAR1: each POST starts with no status
   WiFiClientSecure sc;   // workConnect frees the single arena first (never 2 resident TLS sessions)
   if (!workConnect(sc)) { alog("telegram: send connect fail"); return false; }
   seen.connected = true;
@@ -1337,15 +1338,13 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
   readLine(sc, line, sizeof(line), deadline);   // status line
   seen.status = httpStatusCode(line);
   proved = nimbus::net::classifyTgSend(seen);
+  if (tried) *tried = nimbus::net::tgTryOf(seen, nullptr);   // known as soon as the status line is read
   skipHeaders(sc, deadline);
   char* resp = ensureApiResp();
   if (!resp) { tlsClose(sc); return proved == nimbus::net::TgSend::Ok; }
   readBody(sc, resp, 512, deadline);
   tlsClose(sc);
-  if (tried) {   // E2-PAR1: what one try saw, for engine 2's close tries (tg_reply_drain.h sendTgPartTried)
-    tried->status = seen.status;
-    tried->retryAfterS = seen.status == 429 ? nimbus::net::tgRetryAfterS(resp) : 0;
-  }
+  if (tried) *tried = nimbus::net::tgTryOf(seen, resp);   // E2-PAR1: with a 429's retry_after (sendTgPartTried)
 
   // A 2xx status is the proof; the body's "ok":true says the same when it was read.
   return proved == nimbus::net::TgSend::Ok;

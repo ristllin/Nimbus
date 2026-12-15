@@ -227,6 +227,25 @@ void test_e2par1_the_retry_after_is_read_from_its_field() {
   TEST_ASSERT_EQUAL_UINT32(0, tgRetryAfterS(nullptr));
 }
 
+// Review par-behaviour-3: a 429 is known as one from its status line alone, even when the response buffer cannot be
+// had (no body, so no retry_after): it is not tried again blindly 400 ms later; and each POST starts with no status.
+void test_e2par1_a_429_with_no_body_is_known_and_not_tried_blindly() {
+  TgSendSeen seen;
+  seen.connected = seen.wroteAll = true;
+  seen.status = 429;
+  const TgTry t = tgTryOf(seen, nullptr);
+  TEST_ASSERT_EQUAL((int)TgSend::NotSent, (int)t.r);
+  TEST_ASSERT_EQUAL(429, t.status);
+  TEST_ASSERT_EQUAL_UINT32(0, t.retryAfterS);
+  TEST_ASSERT_EQUAL_UINT32(4, tgTryOf(seen, R"({"ok":false,"parameters":{"retry_after":4}})").retryAfterS);
+  PartRig r;
+  r.script = {t};
+  TEST_ASSERT_EQUAL((int)TgPartEnd::RateLimited, (int)r.run());
+  TEST_ASSERT_EQUAL(1, (int)r.posts);
+  TgSendSeen none;   // a POST that never connected: no status, whatever an earlier POST saw
+  TEST_ASSERT_EQUAL(0, tgTryOf(none, nullptr).status);
+}
+
 void test_e2par1_a_memory_failure_is_not_tried_again_here() {
   PartRig r;
   r.throwOnPost = true;
@@ -468,6 +487,7 @@ int main(int, char**) {
   RUN_TEST(test_e2par1_a_lost_answer_twice_then_stop);
   RUN_TEST(test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound);
   RUN_TEST(test_e2par1_the_retry_after_is_read_from_its_field);
+  RUN_TEST(test_e2par1_a_429_with_no_body_is_known_and_not_tried_blindly);
   RUN_TEST(test_e2par1_a_memory_failure_is_not_tried_again_here);
   RUN_TEST(test_e2par1_property_one_part_never_holds_tg_poll_past_the_bound_and_one_try);
   return UNITY_END();
