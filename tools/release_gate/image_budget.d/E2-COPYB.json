@@ -1,0 +1,9 @@
+{
+  "lane": "E2-COPYB",
+  "allowance_bytes": 2560,
+  "envs": {
+    "esp32s3-cyd-e2": 2560,
+    "esp32s3-cyd": 0
+  },
+  "why": "the owner's copy pass of 15 Dec 2026, commands and limits: longer person-facing lines (/help as real examples with the member form, /remind's refusals chosen before the schedule tool, the budget and spend lines, routines, skills, rules, connector sign-in) and the log lines that name the support references; measured base 6068e55fc vs tip 103b78970 in the lane worktree: esp32s3-cyd-e2 6,244,432 -> 6,246,976 B (+2,544, of which about 123 B docs pack), esp32s3-cyd 6,335,296 -> 6,333,872 B (-1,424). The engine-2 figure is over the 2,048 B a lane may take without the coordinator's word: it needs that word."
+}
