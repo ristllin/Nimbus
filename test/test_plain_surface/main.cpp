@@ -507,20 +507,17 @@ static void test_tools_page_and_help_name_only_what_engine_2_has() {
   const size_t end2 = mem.find("#endif", g2);
   TEST_ASSERT_TRUE_MESSAGE(g2 != std::string::npos && conn > g2 && conn < end2, "connector rows are engine 1 only");
   const std::string cmd = readFile("src/agent/commands_plain.cpp");
-  TEST_ASSERT_TRUE_MESSAGE(has(cmd, "chatCommandRoute(c) == plain::ChatCommandRoute::NotYet) continue;"),
-                           "/help is derived from the route table");
+  TEST_ASSERT_TRUE_MESSAGE(has(cmd, "plain::helpCommandLines()"),
+                           "/help is derived from the route table (plain/chat_commands.h helpCommandLines, E2-PAR1)");
   // The route table itself: /help leaves out a NotYet verb; /mcp, /skill and /prefs route on engine 2
   // since E2-P-CONN1 and E2-P-SKILL, so none is NotYet today.
   nimbus::orch::Command c;
   for (const char* v : {"mcp", "skill", "prefs", "compact", "clear", "usage", "loops", "model"}) {
     c.verb = v;
     TEST_ASSERT_TRUE_MESSAGE(plain::chatCommandRoute(c) != plain::ChatCommandRoute::NotYet, v);
-  }  // Lane E2-PAR1 (the parity audit's /help finding): /clear keeps the conversation stored and /compact updates
-  // the chat's summary on engine 2, so /help says that, not engine 1's "forget" and "into memory".
-  TEST_ASSERT_TRUE(has(cmd, "{\"clear\", \"/clear - start a new conversation (the current one stays stored)\"}"));
-  TEST_ASSERT_TRUE(has(cmd, "{\"compact\", \"/compact - update this conversation's summary now\"}"));
+  }  // Lane E2-PAR1: what /help says is rendered and checked in test_plain_chat_commands
+  // (test_e2par1_help_on_engine_2_says_what_clear_and_compact_do) and, hosted, in nimbusd's test_engine2_parity.
   TEST_ASSERT_FALSE(has(cmd, "forget this conversation"));
-  TEST_ASSERT_FALSE(has(cmd, "into memory"));
 }
 
 // Lane E2-Z3 (G93): the Tools page's skills panel lists the stored skills on engine 2 too (the skill store

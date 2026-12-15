@@ -477,6 +477,23 @@ static void test_a_second_chats_compact_waits_its_turn() {
   TEST_ASSERT_TRUE(q.stage("one more") == plain::CompactQueue::Stage::Full);
 }
 
+// Lane E2-PAR1 rework (review par-rules-2): /help on engine 2, rendered: what /clear and /compact do there (the
+// conversation stays stored; the chat's summary is updated), never engine 1's "forget" or "into memory". The
+// device (commands_plain.cpp) and the hosted daemon (engine2Command) both answer from these lines.
+static void test_e2par1_help_on_engine_2_says_what_clear_and_compact_do() {
+  const std::string help = plain::helpCommandLines();
+  TEST_ASSERT_TRUE_MESSAGE(help.find("/clear - start a new conversation (the current one stays stored)") != std::string::npos,
+                           help.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(help.find("/compact - update this conversation's summary now") != std::string::npos, help.c_str());
+  TEST_ASSERT_TRUE(help.find("forget this conversation") == std::string::npos);
+  TEST_ASSERT_TRUE(help.find("into memory") == std::string::npos);
+  TEST_ASSERT_TRUE(help.find("/update back") != std::string::npos);   // the rest of the table is there
+  const std::string hosted = plain::hostedHelpText();
+  TEST_ASSERT_TRUE(hosted.find(plain::kHelpClearLine) != std::string::npos);
+  TEST_ASSERT_TRUE(hosted.find(plain::kHelpCompactLine) != std::string::npos);
+  TEST_ASSERT_TRUE(hosted.find("forget") == std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_verb_of_the_table_has_its_route);
@@ -494,5 +511,6 @@ int main(int, char**) {
   RUN_TEST(test_the_owner_lists_and_removes_his_notes);
   RUN_TEST(test_the_owner_edits_a_note_from_the_rules_page);
   RUN_TEST(test_a_second_chats_compact_waits_its_turn);
+  RUN_TEST(test_e2par1_help_on_engine_2_says_what_clear_and_compact_do);
   return UNITY_END();
 }

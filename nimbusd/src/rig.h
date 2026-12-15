@@ -32,6 +32,7 @@
 #include "hosted_skills.h"
 #include "nimbus/docs_pack.h"
 #include "nimbus/harness/conversation.h"
+#include "nimbus/harness/plain/chat_commands.h"   // hostedHelpText: engine 2's /help (E2-PAR1)
 #include "engine2_parity.h"   // lane E2-P-HOST2: engine 2's sub-agent files and its rows
 #include "nimbus/harness/dream.h"
 #include "nimbus/harness/engine.h"
@@ -490,6 +491,14 @@ class NimbusdRig {
     return t;
   }
 
+  // /help's list: engine 1's, or engine 2's /clear and /compact (E2-PAR1, plain/chat_commands.h).
+  std::string helpText() const {
+    if (opt_.engine == 2) return agent::plain::hostedHelpText();
+    return "Commands on this instance:\n/clear - forget this conversation (keeps memory and files)\n"
+           "/compact - summarize this conversation now\n/help - this list\n"
+           "To chat, write without the slash.";
+  }
+
   // The slash commands a hosted instance answers itself. /clear is the device's
   // light two-step (it explains and asks; "/clear yes" clears); /help lists them;
   // the device commands that need hardware or a routines engine say so; anything
@@ -499,9 +508,7 @@ class NimbusdRig {
     if (!cmd.isCommand) return false;
     const std::string& v = cmd.verb;
     if (v == "help" || v == "start") {
-      record(chat, "Commands on this instance:\n/clear - forget this conversation (keeps memory and files)\n"
-                   "/compact - summarize this conversation now\n/help - this list\n"
-                   "To chat, write without the slash.");
+      record(chat, helpText());
       return true;
     }
     if (v == "clear") {

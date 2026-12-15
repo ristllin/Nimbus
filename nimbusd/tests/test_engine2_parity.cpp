@@ -157,6 +157,7 @@ void caseCommands(ndtest::Ctx& c) {
   opt.dataDir = dir + "/rig";
   opt.embeddings = false;
   opt.embedDims = 64;
+  opt.engine = 2;   // E2-PAR1: the instance runs engine 2, as main.cpp's engineChoice gives it
   nimbusd::NimbusdRig rig(cfg, opt);
   std::vector<Out> rigSaid;
   rig.setDeliver([&rigSaid](const std::string& chat, const std::string& t) { rigSaid.push_back({chat, t}); });
@@ -178,6 +179,10 @@ void caseCommands(ndtest::Ctx& c) {
   c.ok(!said.empty() && has(said.back().text, "Compacting this conversation"), "/compact queues engine 2's compaction");
   nimbusd::engine2Command(rig, *h.host, deliver, web, "/help");
   c.ok(!rigSaid.empty() && has(rigSaid.back().text, "Commands on this instance"), "/help is the instance's own answer");
+  // E2-PAR1 rework (review par-rules-2): on engine 2 /help says what /clear and /compact do there.
+  c.ok(!rigSaid.empty() && has(rigSaid.back().text, agent::plain::kHelpClearLine) &&
+           has(rigSaid.back().text, agent::plain::kHelpCompactLine) && !has(rigSaid.back().text, "forget this conversation"),
+       "/help on engine 2 names engine 2's /clear and /compact");
   nimbusd::engine2Command(rig, *h.host, deliver, "777", "/clear yes");
   c.ok(!rigSaid.empty() && has(rigSaid.back().text, "Only the owner can clear"), "a member's /clear is refused");
   c.ok(h.model.requests().size() == asked, "no command made a model request");

@@ -57,6 +57,57 @@ inline ChatCommandRoute chatCommandRoute(const nimbus::orch::Command& c) {
   return ChatCommandRoute::Shared;
 }
 
+// ---- /help on engine 2 (lane E2-PAR1, review par-rules-2) -------------------------------------------------------
+// The owner's command lines /help lists, each under its verb; the device (src/agent/commands_plain.cpp helpText)
+// and the hosted daemon (nimbusd engine2Command) answer from here, so /clear and /compact say what engine 2 does.
+// Owner-facing text (no model reads it).
+inline constexpr char kHelpClearLine[] = "/clear - start a new conversation (the current one stays stored)";
+inline constexpr char kHelpCompactLine[] = "/compact - update this conversation's summary now";
+struct HelpLine {
+  const char* verb;
+  const char* text;
+};
+inline constexpr HelpLine kHelpLines[] = {
+    {"update", "/update - install a pending firmware update"},
+    {"update", "/update back - go back to the stable release (keeps files and history)"},
+    {"loops", "/loops - list routines"},
+    {"remind", "/remind <when> <what> - one-time reminder (e.g. /remind 30m ...)"},
+    {"compact", kHelpCompactLine},
+    {"clear", kHelpClearLine},
+    {"mcp", "/mcp approve|deny <name> - approve a tool server"},
+    {"play", "/play [track|stop|pause] - play music from the SD card"},
+    {"loop", "/loop approve|deny|off|on <id> - manage a routine"},
+    {"loop", "/loop grants on|off - may routines use your connectors and start sub-agents"},
+    {"skill", "/skill list|show <id> - see saved skills and what waits for you"},
+    {"skill", "/skill approve|deny|delete <id> - decide on the assistant's skill changes"},
+    {"skill", "/skill auto on|off - may the assistant approve its own skill changes"},
+    {"prefs", "/prefs - list your standing rules; /prefs add <rule> saves one"},
+    {"prefs", "/prefs approve|deny note <id> - decide on a note kept for your approval"},
+    {"prefs", "/prefs remove note <key> - remove one of your notes"},
+    {"usage", "/usage - this month's spending, limits and what is paused"},
+    {"budget", "/budget <provider|all> <USD> - change a monthly limit (asks you to confirm)"},
+    {"model", "/model - which provider and model the assistant uses, and what is paused"},
+};
+// The device's lines, one a line: a verb whose route is "not yet" is left out, so a command is named the day its
+// route stops being "not yet" (lane E2-P-SURF).
+inline std::string helpCommandLines() {
+  std::string out;
+  for (const HelpLine& l : kHelpLines) {
+    nimbus::orch::Command c;
+    c.verb = l.verb;
+    c.args = "x";   // a verb with arguments, as /budget <provider> <USD> and /skill list are written
+    if (chatCommandRoute(c) == ChatCommandRoute::NotYet) continue;
+    if (!out.empty()) out += '\n';
+    out += l.text;
+  }
+  return out;
+}
+// A hosted instance's /help on engine 2: its own few commands, with engine 2's /clear and /compact.
+inline std::string hostedHelpText() {
+  return std::string("Commands on this instance:\n") + kHelpClearLine + "\n" + kHelpCompactLine +
+         "\n/help - this list\nTo chat, write without the slash.";
+}
+
 // ---- lines engine 1's own would not make true on engine 2 (lane E2-FIX14) ---------------------------
 // Device copy for the owner, never model text. "/loop grants on|off" answers engine 1's lines (lane E2-Z3,
 // G51): a routine turn takes the owner's connectors and may start sub-agents when the switch is on
