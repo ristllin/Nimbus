@@ -397,7 +397,7 @@ class NimbusdRig {
   void spendTick() {
     ceiling_->tick();
     if (eng_) ceiling_->setHeadModel(modelFor(eng_->headHost()));
-    if (eng_) budget_->night(vclock::epoch32(), hostedOffsetAt(vclock::epoch32()), nimbus::orch::day::startOrDefault(settings_.get().dayStarts.c_str()), ceiling_->stateJson(), {eng_->headHost(), modelFor(eng_->headHost()), settings_.get().toolLoop});   // lane RB-BG
+    if (eng_) budget_->night(vclock::epoch32(), hostedOffsetAt(vclock::epoch32()), nimbus::orch::day::startOrDefault(settings_.get().dayStarts.c_str()), ceiling_->stateJson(), {eng_->headHost(), modelFor(eng_->headHost()), settings_.get().toolLoop, opt_.engine == 2});   // lane RB-BG
     spendNotice(nimbus::orch::NoticeChannel::Web, kWebChatId);
     if (cfg_.has("TELEGRAM_BOT_TOKEN") && access_) {
       const std::string allow = access_->allowCsv();
@@ -547,8 +547,7 @@ class NimbusdRig {
       record(chat, "Only the owner can change what routines may do.");
     } else {
       loops_.setRoutineGrants(args == "grants on");
-      record(chat, args == "grants on" ? "Routines may now use your connectors and start sub-agents."
-                                       : "Routines now only read, set their follow-up and reply.");
+      record(chat, agent::plain::routineGrantsLine(args == "grants on"));   // the device's lines (lane E2-COPYB)
     }
   }
   // /compact (device parity): the summary runs on the next engine tick and answers

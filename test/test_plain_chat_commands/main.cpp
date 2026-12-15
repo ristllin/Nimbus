@@ -292,6 +292,12 @@ static void test_remind_replies_say_the_time_and_choose_a_refusal_by_fact() {
                            agent::plain::remindSetLine(2 * 86400 + 60, "2026-12-17 09:00", "x", "a").c_str());
   TEST_ASSERT_EQUAL_STRING("Reminder set for 09:00 (in 1 day): x. To cancel it, send /loop delete a.",
                            agent::plain::remindSetLine(86400, "09:00", "x", "a").c_str());
+  // Second read copyb2-03: "/remind 7d" is 7 days on every second of the minute (the moment is up to 59 s short).
+  for (long short_by = 0; short_by < 60; short_by++)
+    TEST_ASSERT_EQUAL_STRING("Reminder set for 2026-12-22 09:00 (in 7 days): x. To cancel it, send /loop delete a.",
+                             agent::plain::remindSetLine(7 * 86400 - short_by, "2026-12-22 09:00", "x", "a").c_str());
+  TEST_ASSERT_EQUAL_STRING("Reminder set for 21:00 (in 1 day 12 h): x. To cancel it, send /loop delete a.",
+                           agent::plain::remindSetLine(36 * 3600, "21:00", "x", "a").c_str());
   using C = plain::RemindCheck;
   const long lo = 120, hi = 7 * 86400;
   auto check = [lo, hi](bool clk, long ahead, size_t bytes, int stored) {
@@ -322,8 +328,8 @@ static void test_remind_replies_say_the_time_and_choose_a_refusal_by_fact() {
       "You already have as many reminders and routines as the device holds (20). Delete one you no longer need first "
       "(see /loops).",
       plain::remindRefusalLine(C::Full, 20).c_str());
-  TEST_ASSERT_EQUAL_STRING("Couldn't save that reminder. Try again in a minute; if it keeps happening, the device's "
-                           "storage needs a look. (ref L03)",
+  TEST_ASSERT_EQUAL_STRING("Couldn't save that reminder. Try again in a minute; if it keeps happening, unplug the "
+                           "device's power and battery for ten seconds, then plug it back in. (ref L03)",
                            plain::remindRefusalLine(C::Ok, 20).c_str());   // the tool refused anything else
 }
 

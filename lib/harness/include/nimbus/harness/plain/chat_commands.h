@@ -98,8 +98,8 @@ inline constexpr HelpLine kHelpLines[] = {
     {"prefs", "/prefs remove note and its name from /prefs - make the assistant forget one thing"},
     {"fetch", "/fetch approve 4 - allow a download the assistant asked for (/fetch deny 4 refuses)"},
     {"usage", "/usage - what you've spent this month, your limits, and anything paused by a limit"},
-    {"budget", "/budget all 30 - set a $30 monthly spending limit (it asks you to confirm); for one AI service, use "
-               "its name from /usage, like /budget anthropic 30"},
+    {"budget", "/budget all 30 - set a $30 monthly limit for everything (it asks you to confirm); for one AI service, "
+               "/budget and its name from /usage, then the amount (for example /budget openai 30)"},
     {"model", "/model - which AI is answering you, and whether any is paused by a spending limit"},
     {"help", "/help - this list"},
 };
@@ -177,8 +177,8 @@ inline std::string remindRefusalLine(RemindCheck c, int maxCount) {
              "). Delete one you no longer need first (see /loops).";
     case RemindCheck::Ok: break;
   }
-  return "Couldn't save that reminder. Try again in a minute; if it keeps happening, the device's storage needs a look. "
-         "(ref L03)";
+  return "Couldn't save that reminder. Try again in a minute; if it keeps happening, unplug the device's power and battery "
+         "for ten seconds, then plug it back in. (ref L03)";
 }
 
 // /remind's moment and its check, from the schedule tool's own host (lane E2-COPYB, review copyb-03 and copyb-11):
@@ -229,15 +229,19 @@ inline RemindPlan planReminder(nimbus::orch::schedule::Host& h, long secs, size_
 // seconds: "<m> min" under an hour, "<h> h[ <m> min]" under a day, else "<d> day(s)"; `clock` is the local time the
 // caller computed ("08:30", or the date and time when it is not today).
 inline std::string remindSetLine(long secs, const std::string& clock, const std::string& note, const std::string& id) {
+  // Second read copyb2-03: the moment is a whole minute a few seconds from the asked span, so the span is said to the
+  // nearest minute, and in days to the nearest hour ("/remind 7d" is "7 days", never "6 days").
+  const long mins = (secs + 30) / 60;
   std::string when;
-  if (secs < 3600) {
-    when = std::to_string(secs / 60) + " min";
-  } else if (secs < 86400) {
-    when = std::to_string(secs / 3600) + " h";
-    if (secs % 3600 >= 60) when += " " + std::to_string((secs % 3600) / 60) + " min";
+  if (mins < 60) {
+    when = std::to_string(mins) + " min";
+  } else if (mins < 24 * 60) {
+    when = std::to_string(mins / 60) + " h";
+    if (mins % 60) when += " " + std::to_string(mins % 60) + " min";
   } else {
-    const long d = secs / 86400;
-    when = std::to_string(d) + (d == 1 ? " day" : " days");
+    long d = mins / (24 * 60), h = (mins % (24 * 60) + 30) / 60;
+    if (h == 24) d += 1, h = 0;
+    when = std::to_string(d) + (d == 1 ? " day" : " days") + (h ? " " + std::to_string(h) + " h" : std::string());
   }
   std::string what = note;
   while (!what.empty() && what.back() == '.') what.pop_back();   // the line adds its own full stop
@@ -247,7 +251,8 @@ inline std::string remindSetLine(long secs, const std::string& clock, const std:
 // The web settings' "Erase memory": engine 2 keeps no separate assistant memory (engine 1's running
 // notes), so nothing is erased; the owner's notes and files are his and stay.
 inline constexpr char kNoAssistantMemoryLine[] =
-    "Nothing to erase here. To make the assistant forget something, use the Rules page or send /prefs.";
+    "Nothing to erase here. To make the assistant forget something, remove it under Standing rules on the Memory page, "
+    "or send /prefs.";
 
 // ---- /clear's generation (lane E2-FIX2B, finding P7) ------------------------------------------
 // A chat's conversation is the transcript of its generation: 0 is the chat id itself, n is
@@ -611,7 +616,7 @@ inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch:
   if (refused) *refused = true;
   const std::string rule = importedRuleId(key);
   if (!rule.empty()) {
-    reply = "That's one of your rules. Change it on the Rules page, or send /prefs.";
+    reply = "That's one of your rules. Change it under Standing rules on the Memory page, or send /prefs.";
     return true;
   }
   if (!nimbus::orch::notes::validValue(value)) {   // the tool's own rule, said before it refuses

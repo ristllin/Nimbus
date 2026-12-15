@@ -438,6 +438,11 @@ class HostedLoops {
     const bool allowed = !tg || !h_.chatAllowed || h_.chatAllowed(l.chatId);
     return nimbus::orch::resolveDelivery(l.chatId, w, allowed);
   }
+  // The device's line for a routine the breaker paused (src/agent/loops_subsystem.cpp, lane E2-COPYB; ref L01).
+  static std::string failingAlert(const nimbus::orch::LoopRecord& l) {
+    return "Your routine \"" + l.name + "\" didn't work several times in a row, so it's paused. Reply /loop on " + l.id +
+           " to try again. (ref L01)";
+  }
   void pause(nimbus::orch::LoopRecord& l, nimbus::orch::PauseReason why, const std::string& alertText) {
     if (!l.enabled) return;
     l.enabled = false;
@@ -455,14 +460,16 @@ class HostedLoops {
         return true;
       case FireDecision::BlockedConsecFails:
         if (nimbus::orch::breakerTrips(l, caps_.maxConsecFails, false))
-          pause(l, nimbus::orch::PauseReason::ConsecFails, "Routine '" + l.name + "' is paused after repeated failures.");
+          pause(l, nimbus::orch::PauseReason::ConsecFails, failingAlert(l));
         break;
       case FireDecision::BlockedLoopTokens:
-        pause(l, nimbus::orch::PauseReason::LoopTokens, "Routine '" + l.name + "' is paused: it hit its daily token limit.");
+        pause(l, nimbus::orch::PauseReason::LoopTokens, "Your routine \"" + l.name + "\" reached its daily limit, so it's "
+              "paused. Reply /loop on " + l.id + " to turn it back on.");
         break;
       case FireDecision::BlockedChatRevoked:
         pause(l, nimbus::orch::PauseReason::ChatRevoked,
-              "Routine '" + l.name + "' is paused: its chat can no longer receive it.");
+              "Your routine \"" + l.name + "\" is paused because the chat it was sending to was removed. If you still "
+              "want it, the assistant can set it up again here.");
         break;
       case FireDecision::BlockedDeviceTokens:
         ceiling = true;
@@ -503,7 +510,8 @@ class HostedLoops {
     if (ceiling) {
       if (day != ceilingAlertDay_ && h_.alert) {
         ceilingAlertDay_ = day;
-        h_.alert("Routines are paused until tomorrow: the daily token ceiling for routines is reached.");
+        h_.alert("Routines are paused until tomorrow: they reached the daily limit for routines. Your own messages still "
+                 "get answers.");
       }
       return false;
     }
@@ -541,11 +549,14 @@ class HostedLoops {
         persist();
         return true;
       case nimbus::orch::OnceAfterFire::Retire: {
-        const std::string answered = nimbus::orch::answeredFailureAlert(l);
-        const std::string id = l.id;
+        const std::string id = l.id, name = l.name;
         cancel(id);
-        if (!o.ok && h_.alert)
-          h_.alert(o.answered ? answered : std::string("A wakeup the assistant set for itself failed twice and was dropped."));
+        // Lane E2-COPYB (the device's lines, the customer reader): a reminder that already reached the owner is
+        // retired silently (logged); a follow-up dropped before it reached anyone is said once (ref L02).
+        if (!o.ok && o.answered) say("loops: '" + name + "' failed after it reached the owner - retired, not repeated");
+        else if (!o.ok && h_.alert)
+          h_.alert("The assistant planned to get back to you about \"" + name + "\" but couldn't, so that was cancelled. "
+                   "If you still need it, just ask again. (ref L02)");
         return true;
       }
       case nimbus::orch::OnceAfterFire::NotOnce:
@@ -568,9 +579,10 @@ class HostedLoops {
     if (settleOnce(*l, o, now)) return;
     if (nimbus::orch::retriesSoon(o)) l->nextRun = now + o.retryAfterSec;
     if (nimbus::orch::isSemanticRepeat(*l, caps_.maxRepeats))
-      pause(*l, nimbus::orch::PauseReason::Repeated, "Routine '" + l->name + "' is paused: it kept returning the same result.");
+      pause(*l, nimbus::orch::PauseReason::Repeated, "Your routine \"" + l->name + "\" sent the same thing several times, "
+            "so it's paused. Reply /loop on " + l->id + " if you want it back.");
     else if (!o.ok && nimbus::orch::breakerTrips(*l, caps_.maxConsecFails, false))
-      pause(*l, nimbus::orch::PauseReason::ConsecFails, "Routine '" + l->name + "' is paused after repeated failures.");
+      pause(*l, nimbus::orch::PauseReason::ConsecFails, failingAlert(*l));
     persist();
   }
 

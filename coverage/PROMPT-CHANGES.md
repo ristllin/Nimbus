@@ -2441,3 +2441,23 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-COPYB, the review round of the owner's copy pass, 15 Dec 2026; as PC-0641)
 - prd: section 11 (the no-prompt-patch rule), AGENTS.md section 6 (copy)
 - why: lib/core/src/orch_prefs_tools.cpp, the owner's /prefs list only (never a tool result): the customer reader, "[the device also removes long dashes from replies]" in place of "em dashes". 2 B.
+
+### PC-0649: the copy pass's second read, one name for the limit for everything (engine 1 catalog, device notes)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53721 -> 53664
+- sha8: ffcb2466 -> f45d9f11
+- lane: RB-R4 (lane E2-COPYB, the second read of the owner's copy pass, 15 Dec 2026; as PC-0640)
+- prd: section 11 (the no-prompt-patch rule: owner-facing lines the catalog scans), AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_spend_ceiling.cpp: the freeze, warning and first-start notices call the overall limit "your limit for everything" (the customer reader: one name in every line); the first-start notice says it covers all AI services together. Nothing added for a model; the class shrinks by 57 B.
+
+### PC-0650: the copy pass's second read, routine and sign-in lines (engine 1 catalog, tool results)
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 36285 -> 36408
+- sha8: e9e1a82b -> 8929560a
+- lane: RB-R4 (lane E2-COPYB, the second read of the owner's copy pass, 15 Dec 2026; as PC-0641)
+- prd: section 11 (the no-prompt-patch rule), AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_loops.cpp fireReasonText (also loop.list's "why" on engine 1): "/loop on and its ID turns it back on." (it does not run at once); answeredFailureAlert removed (no engine sends it: the device and the hosted daemon log the retirement). src/agent/loops_subsystem.cpp (owner only): "to turn it back on". src/agent/connectors.cpp (owner only): K02 under the page's 192-byte error buffer (second read copyb2-01; static_assert and test_connector_fail_fits.py), the local-server line in plain words. Facts, no order (check_tool_result_imperatives GREEN).

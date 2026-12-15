@@ -1188,7 +1188,7 @@ static void test_e2copyb_remind_plan_agrees_with_the_tool_at_every_bound() {
       {1800, 10, 0, false},
   };
   for (const Case& k : cases) {
-    for (uint64_t sec = 0; sec < 60; sec += 7) {
+    for (uint64_t sec = 0; sec < 60; sec++) {
       MemHost h;
       h.clk = {k.clock, kNow + sec};
       for (int i = 0; i < k.stored; i++) {
@@ -1199,7 +1199,13 @@ static void test_e2copyb_remind_plan_agrees_with_the_tool_at_every_bound() {
       const agent::plain::RemindPlan p = agent::plain::planReminder(h, k.secs, k.bytes, kNow + sec);
       const std::string text(k.bytes, 'x');
       const bool ok = p.check == C::Ok;
-      if (ok) TEST_ASSERT_TRUE_MESSAGE(remindToolAccepts(h, p, text), (std::to_string(k.secs) + " " + p.when).c_str());
+      // Second read copyb2-06: the tool reads its clock again a moment later (2 s here: the plan's slack), and it
+      // accepts exactly what the plan accepts. One exception, by design: an asked span under 2 minutes whose
+      // rounded moment lands past 2 minutes (90 s) is refused by the plan on the span the person asked for.
+      h.clk.now += 2;
+      const bool tool = remindToolAccepts(h, p, text);
+      const bool spanOnly = k.secs < (long)kWakeupMinSec && p.aheadSecs >= (long)kWakeupMinSec;
+      if (!spanOnly) TEST_ASSERT_EQUAL_MESSAGE(ok, tool, (std::to_string(k.secs) + " " + p.when + " second " + std::to_string(sec)).c_str());
       const bool inSpan = k.secs >= (long)kWakeupMinSec && k.secs <= (long)kWakeupMaxSec;
       const bool expect = k.clock && inSpan && k.bytes <= (size_t)kLoopPromptMax && k.stored < kLoopMaxCount;
       TEST_ASSERT_EQUAL_MESSAGE(expect, ok, (std::to_string(k.secs) + " at second " + std::to_string(sec)).c_str());

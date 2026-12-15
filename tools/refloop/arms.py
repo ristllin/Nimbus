@@ -578,7 +578,7 @@ class ArmA(Arm):
             self._wait_turns([turn], time.time() + 30)
         self._settle()
         rows = self._chat_rows(seq0)
-        if not any(r.startswith("Started a new conversation.") for r in rows):
+        if not any(r.startswith(("Started a new conversation.", "Done. New conversation started.")) for r in rows):
             raise RuntimeError(f"/clear yes did not start a new conversation: {rows[-3:]}")
 
     def _engine2_new_conversation_move_aside(self):

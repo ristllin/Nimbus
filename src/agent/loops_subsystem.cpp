@@ -552,7 +552,7 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
           if (l.enabled) { l.enabled = false; l.lastResult = orch::LastResult::Paused;
             l.pauseReason = orch::PauseReason::LoopTokens;
             if (g_alert) g_alert(AlertLevel::Warn, l.id, "Your routine \"" + l.name + "\" reached its daily limit, so "
-                                 "it's paused. Reply /loop on " + l.id + " to run it again.");
+                                 "it's paused. Reply /loop on " + l.id + " to turn it back on.");
             persist(); }
           break;
         case orch::FireDecision::BlockedChatRevoked:
@@ -1044,7 +1044,7 @@ void setWakeupsAskFirst(bool on) {
 // /loops's words for a paused routine's way back (lane E2-COPYB): what /loop on does for it.
 static const char* resumeHint(orch::PauseReason p) {
   if (p == orch::PauseReason::ConsecFails) return " to try again)";
-  if (p == orch::PauseReason::LoopTokens) return " to run it again)";
+  if (p == orch::PauseReason::LoopTokens) return " to turn it back on)";
   return " to start it again)";
 }
 

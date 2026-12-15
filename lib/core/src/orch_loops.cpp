@@ -131,7 +131,7 @@ const char* fireReasonText(FireDecision d) {
     case FireDecision::BlockedChatRevoked:  return "The chat it was sending to was removed.";
     case FireDecision::BlockedConsecFails:  return "Paused after failing several times.";
     case FireDecision::BlockedLoopFires:    return "Done for today: it already ran as many times as allowed. It runs again tomorrow.";
-    case FireDecision::BlockedLoopTokens:   return "Paused: it used its daily limit; /loop on and its ID runs it again.";
+    case FireDecision::BlockedLoopTokens:   return "Paused: it used its daily limit; /loop on and its ID turns it back on.";
     case FireDecision::BlockedDeviceTokens: return "Routines reached the device's daily limit for routines. They start again tomorrow.";
     case FireDecision::BlockedRateWindow:   return "Too many routines ran just now. It runs again shortly.";
     case FireDecision::BlockedNoClock:      return "Waiting until the device has set its clock.";
@@ -341,12 +341,6 @@ void deferLoop(LoopRecord& l, uint64_t nowEpoch, uint32_t deferSec) {
   // Not a fire: firesToday / lastRun / repeat state stay untouched - only the
   // schedule slips. A 0 defer still moves strictly after now (isDue is <=).
   l.nextRun = nowEpoch + (deferSec ? deferSec : 1);
-}
-
-std::string answeredFailureAlert(const LoopRecord& l) {
-  if (l.createdBy == CreatedBy::Owner)
-    return "A reminder you set was delivered, but its turn did not finish. It will not be sent again.";
-  return "A wakeup the assistant set for itself was delivered, but its turn did not finish. It will not run again.";
 }
 
 bool onCeilingSkip(LoopRecord& l, uint64_t nowEpoch) {

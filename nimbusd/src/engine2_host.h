@@ -263,8 +263,9 @@ struct Engine2Options {
 
 // The owner's lines of /clear and of a skill left out of the pinned block (owner-facing only).
 inline constexpr char kClearAskLine[] =
-    "Start a new conversation? The current one stays stored on this instance. Send /clear yes to confirm.";
-inline constexpr char kClearDoneLine[] = "Started a new conversation. The earlier one stays stored on this instance.";
+    "Start a new conversation? The current one stays saved on this instance, but the assistant won't remember it in the "
+    "new one. Send /clear yes to go ahead.";
+inline constexpr char kClearDoneLine[] = "Done. New conversation started. The earlier one stays saved on this instance.";
 inline constexpr char kClearNotStoredLine[] =
     "The new conversation was not started: the volume did not store it. This conversation goes on; send /clear "
     "again later.";
