@@ -240,8 +240,9 @@ reply it salvaged, a Telegram message, file or voice note a tool sent, speech th
 played; for a routine's delivery to the web chat, whose history is the only copy, once
 that history row is written) is never run again early,
 so the owner never gets the same message twice: a one-shot reminder or wakeup retires
-instead of taking its one short retry, and the owner gets one message saying it was
-delivered but its turn did not finish; a routine keeps its next slot. A quiet turn's
+instead of taking its one short retry, and the retirement is logged ("failed after it
+reached the owner ... retired, not repeated"), with no further message; a routine
+keeps its next slot. A quiet turn's
 held text does not count, and neither does a delivery that failed before anything was
 queued. A fire whose turn was served counts as served even when an allocation fails in
 its bookkeeping afterwards, so a working routine is never paused for it.

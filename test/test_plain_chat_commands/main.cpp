@@ -292,6 +292,13 @@ static void test_remind_replies_say_the_time_and_choose_a_refusal_by_fact() {
                            agent::plain::remindSetLine(2 * 86400 + 60, "2026-12-17 09:00", "x", "a").c_str());
   TEST_ASSERT_EQUAL_STRING("Reminder set for 09:00 (in 1 day): x. To cancel it, send /loop delete a.",
                            agent::plain::remindSetLine(86400, "09:00", "x", "a").c_str());
+  // Third read copyb3-02: "/remind 30m" asked at second 10 (the moment 50 s further) says the asked 30 min; a moment
+  // moved more than a minute (a clock change) says its own span.
+  TEST_ASSERT_EQUAL(1800, agent::plain::remindSpanToSay(1800, 1850));
+  TEST_ASSERT_EQUAL(1800, agent::plain::remindSpanToSay(1800, 1741));
+  TEST_ASSERT_EQUAL(5400, agent::plain::remindSpanToSay(1800, 5400));
+  TEST_ASSERT_EQUAL_STRING("Reminder set for 10:31 (in 30 min): tea. To cancel it, send /loop delete a.",
+                           agent::plain::remindSetLine(agent::plain::remindSpanToSay(1800, 1850), "10:31", "tea", "a").c_str());
   // Second read copyb2-03: "/remind 7d" is 7 days on every second of the minute (the moment is up to 59 s short).
   for (long short_by = 0; short_by < 60; short_by++)
     TEST_ASSERT_EQUAL_STRING("Reminder set for 2026-12-22 09:00 (in 7 days): x. To cancel it, send /loop delete a.",
@@ -328,8 +335,9 @@ static void test_remind_replies_say_the_time_and_choose_a_refusal_by_fact() {
       "You already have as many reminders and routines as the device holds (20). Delete one you no longer need first "
       "(see /loops).",
       plain::remindRefusalLine(C::Full, 20).c_str());
-  TEST_ASSERT_EQUAL_STRING("Couldn't save that reminder. Try again in a minute; if it keeps happening, unplug the "
-                           "device's power and battery for ten seconds, then plug it back in. (ref L03)",
+  TEST_ASSERT_EQUAL_STRING("Couldn't save that reminder. Try again in a minute; if it keeps happening, unplug the power "
+                           "and any battery for ten seconds, then plug it back in; if it still fails, send /loops or "
+                           "check the memory card on the Health page. (ref L03)",
                            plain::remindRefusalLine(C::Ok, 20).c_str());   // the tool refused anything else
 }
 

@@ -183,7 +183,7 @@ void remind(const String& chatId, const std::string& args) {
   const std::string& o = r.output;
   const size_t idAt = o.find(' ') + 1, idEnd = o.find(' ', idAt);
   const std::string id = o.substr(idAt, idEnd - idAt);
-  say(chatId, selfTag(chatId) + String(plain::remindSetLine(plan.aheadSecs, plan.clock, note.c_str(), id).c_str()));
+  say(chatId, selfTag(chatId) + String(plain::remindSetLine(plain::remindSpanToSay(secs, plan.aheadSecs), plan.clock, note.c_str(), id).c_str()));
 }
 
 // /fetch, as engine 1 answers it.

@@ -549,14 +549,15 @@ class HostedLoops {
         persist();
         return true;
       case nimbus::orch::OnceAfterFire::Retire: {
-        const std::string id = l.id, name = l.name;
+        const std::string id = l.id, name = l.name, dropped = nimbus::orch::droppedOneShotLine(l);
         cancel(id);
         // Lane E2-COPYB (the device's lines, the customer reader): a reminder that already reached the owner is
         // retired silently (logged); a follow-up dropped before it reached anyone is said once (ref L02).
         if (!o.ok && o.answered) say("loops: '" + name + "' failed after it reached the owner - retired, not repeated");
-        else if (!o.ok && h_.alert)
-          h_.alert("The assistant planned to get back to you about \"" + name + "\" but couldn't, so that was cancelled. "
-                   "If you still need it, just ask again. (ref L02)");
+        else if (!o.ok && h_.alert) {
+          say("loops: one-shot '" + name + "' failed twice and was dropped (ref L02)");
+          h_.alert(dropped);
+        }
         return true;
       }
       case nimbus::orch::OnceAfterFire::NotOnce:

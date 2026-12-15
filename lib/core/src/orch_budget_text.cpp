@@ -45,8 +45,8 @@ std::string pauseReason(const LimitsView& v, const std::string& provider, bool w
   const LimitRow* r = v.row(provider);
   const uint8_t bits = v.pausedBy(provider);
   if (withLimit && ((r && r->atLimit()) || (bits & kPauseProviderLimit)))
-    why.push_back("monthly limit reached");
-  if (v.usageLimited(provider)) why.push_back("the usage limit you set reached");
+    why.push_back("monthly limit is reached");
+  if (v.usageLimited(provider)) why.push_back("the usage limit you set is reached");
   if (bits & kPauseOwner) why.push_back("paused by you");
   const uint8_t kind = v.parkKindOf(provider);
   const ParkCause cause = providerPark().causeOf(provider.c_str());

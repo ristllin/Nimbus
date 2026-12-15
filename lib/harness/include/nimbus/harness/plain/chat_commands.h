@@ -177,8 +177,9 @@ inline std::string remindRefusalLine(RemindCheck c, int maxCount) {
              "). Delete one you no longer need first (see /loops).";
     case RemindCheck::Ok: break;
   }
-  return "Couldn't save that reminder. Try again in a minute; if it keeps happening, unplug the device's power and battery "
-         "for ten seconds, then plug it back in. (ref L03)";
+  return "Couldn't save that reminder. Try again in a minute; if it keeps happening, unplug the power and any battery for "
+         "ten seconds, then plug it back in; if it still fails, send /loops or check the memory card on the Health page. "
+         "(ref L03)";
 }
 
 // /remind's moment and its check, from the schedule tool's own host (lane E2-COPYB, review copyb-03 and copyb-11):
@@ -228,6 +229,10 @@ inline RemindPlan planReminder(nimbus::orch::schedule::Host& h, long secs, size_
 // "Reminder set for <clock> (in <span>): <note>. To cancel it, send /loop delete <id>." The span from the asked
 // seconds: "<m> min" under an hour, "<h> h[ <m> min]" under a day, else "<d> day(s)"; `clock` is the local time the
 // caller computed ("08:30", or the date and time when it is not today).
+// Third read copyb3-02: the span said is the ASKED one whenever the moment is within a minute of it (the moment is a
+// whole minute, a few seconds past the asked span); only a moment moved further (a clock change) says its own.
+inline long remindSpanToSay(long asked, long ahead) { return (ahead - asked < 60 && asked - ahead < 60) ? asked : ahead; }
+
 inline std::string remindSetLine(long secs, const std::string& clock, const std::string& note, const std::string& id) {
   // Second read copyb2-03: the moment is a whole minute a few seconds from the asked span, so the span is said to the
   // nearest minute, and in days to the nearest hour ("/remind 7d" is "7 days", never "6 days").

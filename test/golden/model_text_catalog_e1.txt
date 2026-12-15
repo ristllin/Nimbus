@@ -4,7 +4,7 @@
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
 # class device_notes bytes=53664 ceiling=54203 entries=1449 sha8=f45d9f11
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
-# class tool_results bytes=36408 ceiling=41962 entries=1072 sha8=8929560a
+# class tool_results bytes=36437 ceiling=41962 entries=1074 sha8=676d79b5
 # class side_prompts bytes=7395 ceiling=9795 entries=117 sha8=68383f73
 # class skills bytes=8251 ceiling=23264 entries=26 sha8=6fae894e
 system	lib/core/include/nimbus/orch/orch_schema.h	955fc9b7	884	"Text to send the owner now; empty string if none. Say only what actually happened this turn and only what you actually saw: a claim that something was saved, written, started, sent, spoken, scheduled, pinned or changed, that it survives a restart, that you checked live data, that a figure or fact came from a source (a label, a receipt, a gauge, an app or website, the owner's watch; what the owner just told you is the owner's, so say so), or that something caused a failure - the owner's phone, app or connection, a damaged file, one of your own subsystems - needs a tool result, a field of this reply or a source text this turn that shows it; quote the real id. If a step only drafted, failed or was refused, say exactly that; if nothing you read names the cause, say the cause is not recorded. Writing 'sent' or 'saved' does not make it so. Never invent ids, links, or successes."
@@ -2078,6 +2078,10 @@ tool_results	lib/core/src/orch_loops.cpp	a8bdde18	13	" (2 min) and "
 tool_results	lib/core/src/orch_loops.cpp	43fb6095	9	" (7 days)"
 tool_results	lib/core/src/orch_loops.cpp	e3f1b1ce	54	"schedule.kind must be interval | daily | weekly | once"
 tool_results	lib/core/src/orch_loops.cpp	1d888d4c	18	"cause not recorded"
+tool_results	lib/core/src/orch_loops.cpp	1da0da47	15	"Your reminder \""
+tool_results	lib/core/src/orch_loops.cpp	b7e4e5ab	91	"\" couldn't be delivered, so it was cancelled. If you still need it, set it again. (ref L02)"
+tool_results	lib/core/src/orch_loops.cpp	a6ffbab7	48	"The assistant planned to get back to you about \""
+tool_results	lib/core/src/orch_loops.cpp	13d84392	86	"\" but couldn't, so that was cancelled. If you still need it, just ask again. (ref L02)"
 tool_results	lib/core/src/orch_memory_tools.cpp	8f92dac5	16	"already pinned ("
 tool_results	lib/core/src/orch_memory_tools.cpp	644d6ad4	83	"), no change. Pinning only stops decay; it does not put a memory into every prompt."
 tool_results	lib/core/src/orch_memory_tools.cpp	1f1410b9	41	"; kept until restart only (saving failed)"
@@ -2601,8 +2605,8 @@ tool_results	nimbusd/src/hosted_loops.h	7ade8c8c	8	"loops: '"
 tool_results	nimbusd/src/hosted_loops.h	793c6220	33	"' skipped - paid calls are paused"
 tool_results	nimbusd/src/hosted_loops.h	7ade8c8c	8	"loops: '"
 tool_results	nimbusd/src/hosted_loops.h	a6d59d68	59	"' failed after it reached the owner - retired, not repeated"
-tool_results	nimbusd/src/hosted_loops.h	a6ffbab7	48	"The assistant planned to get back to you about \""
-tool_results	nimbusd/src/hosted_loops.h	13d84392	86	"\" but couldn't, so that was cancelled. If you still need it, just ask again. (ref L02)"
+tool_results	nimbusd/src/hosted_loops.h	d9e7e15d	17	"loops: one-shot '"
+tool_results	nimbusd/src/hosted_loops.h	57537a2e	40	"' failed twice and was dropped (ref L02)"
 tool_results	nimbusd/src/hosted_loops.h	09c32359	14	"loops: fired '"
 tool_results	nimbusd/src/hosted_loops.h	033ee49a	5	"' ok="
 tool_results	nimbusd/src/hosted_loops.h	dc6ee8f7	8	" tokens="
@@ -2891,8 +2895,6 @@ tool_results	src/agent/loops_subsystem.cpp	cd534d65	124	"Routines are paused unt
 tool_results	src/agent/loops_subsystem.cpp	2202197a	24	"unreadable note envelope"
 tool_results	src/agent/loops_subsystem.cpp	759e6397	25	"stale (its window passed)"
 tool_results	src/agent/loops_subsystem.cpp	6fb3c612	30	"already delivered by a routine"
-tool_results	src/agent/loops_subsystem.cpp	a6ffbab7	48	"The assistant planned to get back to you about \""
-tool_results	src/agent/loops_subsystem.cpp	13d84392	86	"\" but couldn't, so that was cancelled. If you still need it, just ask again. (ref L02)"
 tool_results	src/agent/loops_subsystem.cpp	2e21059f	14	"Your routine \""
 tool_results	src/agent/loops_subsystem.cpp	ffd2415a	68	"\" sent the same thing several times, so it's paused. Reply /loop on "
 tool_results	src/agent/loops_subsystem.cpp	27fd4b3c	21	" if you want it back."

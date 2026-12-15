@@ -259,10 +259,10 @@ def freeze_anthropic(storm, state: dict) -> None:
 def leg_paused_answers(owner: Owner, kit) -> None:
     u = owner.ask("/usage", "on AI this month")
     assert "Anthropic (AI service): $1.01 of your $1.00 limit" in u, u
-    assert "Anthropic (monthly limit reached" in u, u
+    assert "Anthropic (monthly limit is reached" in u, u
     m = owner.ask("/model", "The assistant answers with")
     assert f"Anthropic, your choice (model: {kit.MODEL})" in m, m
-    assert "Paused now: Anthropic (monthly limit reached" in m, m
+    assert "Paused now: Anthropic (monthly limit is reached" in m, m
 
 
 def leg_failover(owner: Owner) -> None:

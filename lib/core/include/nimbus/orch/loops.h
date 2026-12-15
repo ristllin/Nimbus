@@ -265,6 +265,10 @@ constexpr uint32_t kWakeupRetrySec = 300;
 // to (retryAfterSec: idempotent pre-work, the dream) and its turn never reached the
 // owner (CUM-826); otherwise it keeps its next slot. The failure still counts.
 inline bool retriesSoon(const FireOutcome& o) { return !o.ok && o.retryAfterSec > 0 && !o.answered; }
+// The owner's line when a one-shot failed twice before it reached anyone and is dropped (ref L02), by who created it
+// (lane E2-COPYB, third read): the owner's own /remind, or the assistant's follow-up. One that reached the owner and
+// then failed is only logged by both engines and the hosted daemon.
+std::string droppedOneShotLine(const LoopRecord& l);
 
 bool parseSpec(ArduinoJson::JsonObjectConst schedule, const LoopCaps& caps,
                SchedSpec& out, std::string& err);

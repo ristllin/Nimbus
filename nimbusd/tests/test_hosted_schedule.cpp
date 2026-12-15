@@ -381,6 +381,64 @@ void testEngine2HostFires(ndtest::Ctx& c) {
   ndtest::rmTree(root);
 }
 
+// Lane E2-COPYB (third read, item 7): a one-shot that reached the owner and then failed retires with no message and
+// one log line; one that failed twice before reaching anyone is said by who created it (ref L02).
+void testOneShotRetirements(ndtest::Ctx& c) {
+  std::printf("\n-- (f) a retired one-shot: logged when it reached the owner, said by its creator when dropped\n");
+  struct Case {
+    bool answered;
+    orch::CreatedBy by;
+    int fails;
+    const char* alert;   // "" = none
+  };
+  const Case cases[] = {
+      {true, orch::CreatedBy::Owner, 0, ""},
+      {false, orch::CreatedBy::Owner, 1, "Your reminder \"tea\" couldn't be delivered, so it was cancelled."},
+      {false, orch::CreatedBy::Agent, 1, "The assistant planned to get back to you about \"tea\""},
+  };
+  int n = 0;
+  for (const Case& k : cases) {
+    const std::string root = freshRoot("f" + std::to_string(n++));
+    orch::LoopRecord l;
+    l.id = "lp0000f1";
+    l.name = "tea";
+    l.prompt = "tea";
+    l.chatId = "2001";
+    l.sched.kind = orch::SchedKind::Once;
+    l.sched.intervalSec = 600;
+    l.nextRun = nimbusd::vclock::epoch() - 1;
+    l.enabled = l.approved = true;
+    l.createdBy = k.by;
+    l.consecFails = k.fails;
+    nimbusd::fsutil::writeFileAtomic(root + "/loops.json", orch::dumpLoops({l}));
+    std::vector<std::string> alerts, logs;
+    nimbusd::HostedLoops loops;
+    nimbusd::HostedLoopHooks hooks;
+    hooks.world = [] { return orch::deliveryWorld("tok", "2001", ""); };
+    hooks.fire = [&k](const orch::LoopFireRequest&) {
+      orch::FireOutcome o;
+      o.answered = k.answered;
+      o.error = "turn failed";
+      return o;
+    };
+    hooks.alert = [&alerts](const std::string& t) { alerts.push_back(t); };
+    hooks.log = [&logs](const std::string& t) { logs.push_back(t); };
+    loops.begin(root, hooks);
+    nimbusd::vclock::advance(60);
+    loops.tick(false, nullptr);
+    c.eqi((int)loops.count(), 0, "the one-shot retires");
+    if (!*k.alert) {
+      c.ok(alerts.empty(), "no message when it already reached the owner");
+      bool logged = false;
+      for (const std::string& t : logs) logged = logged || has(t, "failed after it reached the owner - retired, not repeated");
+      c.ok(logged, "...and the retirement is logged");
+    } else {
+      c.ok(alerts.size() == 1 && has(alerts[0], k.alert) && has(alerts[0], "(ref L02)"), "one line by its creator");
+    }
+    ndtest::rmTree(root);
+  }
+}
+
 int main() {
   setenv("TZ", "UTC", 1);
   tzset();
@@ -392,6 +450,7 @@ int main() {
   testOrigins(c);
   testEngineOneToolsUnchanged(c);
   testEngine2HostFires(c);
+  testOneShotRetirements(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

@@ -756,6 +756,7 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
       case orch::OnceAfterFire::Retire: {
         const std::string wid = l->id;
         const std::string wname = l->name;
+        const std::string dropped = orch::droppedOneShotLine(*l);
         const bool failed = !o.ok;
         for (auto it = g_loops.begin(); it != g_loops.end(); ++it)
           if (it->id == wid) { g_loops.erase(it); break; }
@@ -766,10 +767,8 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
           alogf("loops: '%s' failed after it reached the owner (%s) - retired, not repeated", wname.c_str(),
                 o.error.c_str());
         } else if (failed && g_alert) {
-          alogf("loops: wakeup '%s' failed twice and was dropped (ref L02)", wname.c_str());
-          g_alert(AlertLevel::Warn, wid,
-                  "The assistant planned to get back to you about \"" + wname + "\" but couldn't, so that was "
-                  "cancelled. If you still need it, just ask again. (ref L02)");
+          alogf("loops: one-shot '%s' failed twice and was dropped (ref L02)", wname.c_str());
+          g_alert(AlertLevel::Warn, wid, dropped);
         }
         return;
       }

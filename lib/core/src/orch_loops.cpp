@@ -343,6 +343,14 @@ void deferLoop(LoopRecord& l, uint64_t nowEpoch, uint32_t deferSec) {
   l.nextRun = nowEpoch + (deferSec ? deferSec : 1);
 }
 
+std::string droppedOneShotLine(const LoopRecord& l) {
+  if (l.createdBy == CreatedBy::Owner)
+    return "Your reminder \"" + l.name + "\" couldn't be delivered, so it was cancelled. If you still need it, set it "
+           "again. (ref L02)";
+  return "The assistant planned to get back to you about \"" + l.name + "\" but couldn't, so that was cancelled. If you "
+         "still need it, just ask again. (ref L02)";
+}
+
 bool onCeilingSkip(LoopRecord& l, uint64_t nowEpoch) {
   const bool first = l.lastResult != LastResult::Skipped;
   l.lastResult = LastResult::Skipped;

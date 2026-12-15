@@ -457,12 +457,12 @@ static void test_token_and_call_budgets_are_named() {
   TEST_ASSERT_TRUE(usageBudgetReached(0, 0, 50, 50));        // calls at the limit
   LimitsView v = lumiView();
   v.pauses.push_back({"anthropic", 0, 0, true});
-  TEST_ASSERT_TRUE(usageText(v).find("Anthropic (monthly limit reached and the usage limit you set reached)") !=
+  TEST_ASSERT_TRUE(usageText(v).find("Anthropic (monthly limit is reached and the usage limit you set is reached)") !=
                    std::string::npos);
   TEST_ASSERT_TRUE(usageText(v).find("Anthropic: raise the usage limit you set for it under Assistant > Usage, or wait for "
                                      "it to reset.") != std::string::npos);
   const BudgetPlan p = planBudgetChange(set("anthropic", 400 * kUsd, true), v);
-  TEST_ASSERT_TRUE(proposalText(p, v).find("Anthropic stays paused for another reason: the usage limit you set reached.") !=
+  TEST_ASSERT_TRUE(proposalText(p, v).find("Anthropic stays paused for another reason: the usage limit you set is reached.") !=
                    std::string::npos);
 }
 

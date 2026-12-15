@@ -5,7 +5,7 @@ Anthropic (AI service): $296.82 of your $250.00 limit.
 OpenAI (AI service): $77.05 of your $75.00 limit.
 Mistral (AI service): $3.13, no limit.
 Today: $1.20; you're alerted at $5.00.
-Paused now: Anthropic (monthly limit reached) and OpenAI (monthly limit reached).
+Paused now: Anthropic (monthly limit is reached) and OpenAI (monthly limit is reached).
 Monthly totals reset on 1 November.
 To raise the Anthropic limit, send /budget anthropic 450 yes and then /budget confirm, or change it under Assistant > Usage.
 [usage, new device]
@@ -30,7 +30,7 @@ OpenAI (AI service): $77.05 of your $75.00 limit.
 Mistral (AI service): $3.13, no limit.
 Z.ai (AI service): $2.00 of your $15.00 limit, resets on 15 November.
 Today: $1.20; you're alerted at $5.00.
-Paused now: Anthropic (monthly limit reached), OpenAI (monthly limit reached) and Z.ai (out of credit).
+Paused now: Anthropic (monthly limit is reached), OpenAI (monthly limit is reached) and Z.ai (out of credit).
 Monthly totals reset on 1 November.
 To raise the Anthropic limit, send /budget anthropic 450 yes and then /budget confirm, or change it under Assistant > Usage.
 Z.ai: add credit on Z.ai's website.
@@ -41,7 +41,7 @@ You've spent about $20.13 on AI this month.
 Monthly limit for everything: $20.00 (reached).
 Anthropic (AI service): $12.00 of your $10.00 limit.
 Today: $0.00.
-Paused now: everything, because your limit for everything is reached. Also paused: Anthropic (monthly limit reached).
+Paused now: everything, because your limit for everything is reached. Also paused: Anthropic (monthly limit is reached).
 Monthly totals reset on 1 November.
 To raise the limit for everything, send /budget all 31 and then /budget confirm, or change it under Assistant > Usage.
 [proposal, provider raise]
@@ -117,7 +117,7 @@ The assistant is paused: this month's spending ($20.13) reached your $20.00 limi
 [model, head paused, failover]
 The assistant answers with Anthropic, your choice (model: claude-opus-5).
 Last reply (3 min ago): Mistral (model: mistral-medium-latest). It switched from Anthropic to Mistral partway.
-Paused now: Anthropic (monthly limit reached) and OpenAI (monthly limit reached). A backup is answering while your usual AI service (Anthropic) is paused. It switches back by itself when Anthropic is available again.
+Paused now: Anthropic (monthly limit is reached) and OpenAI (monthly limit is reached). A backup is answering while your usual AI service (Anthropic) is paused. It switches back by itself when Anthropic is available again.
 [model, nothing paused, exact id recorded]
 The assistant answers with Anthropic, your choice (model: claude-opus-5).
 Last reply (3 min ago): Anthropic (model: claude-opus-5-20261001).

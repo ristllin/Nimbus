@@ -338,8 +338,9 @@ ProfileMarks engine2ProfileMarks(const std::string& host, const std::string& mod
   ProfileMarks m;
   tx::HeadBudget b;
   if (host.empty() || !tx::budgetFor(tx::HeadKey{host, model, host == "cumulo"}, tx::toTxProfile(p), b).ok()) return m;
-  if (p == HistoryProfile::Full) m.dueTokens = b.tokens.due;
-  else if (b.bodyMilliBytesPerToken) m.dueTokens = (uint32_t)((uint64_t)b.marks.high * 1000u / b.bodyMilliBytesPerToken);
+  // Third read copyb3-01: one quantity for every profile, the conversation's own size (the history's high mark through
+  // the head's wire ratio), Full too; the request's due mark would add the system part and the tools.
+  if (b.bodyMilliBytesPerToken) m.dueTokens = (uint32_t)((uint64_t)b.marks.high * 1000u / b.bodyMilliBytesPerToken);
   return m;
 }
 

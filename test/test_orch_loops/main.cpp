@@ -438,7 +438,17 @@ static void test_a_fire_that_answered_then_failed_is_never_run_again_early() {
   TEST_ASSERT_FALSE(retriesSoon(noAsk));
   // Lane E2-COPYB (the copy pass's row background:routine.answered_failure_*): a one-shot that reached the owner and
   // then failed is retired and logged, and nothing more is said (the reminder already arrived); both engines' loops
-  // and the hosted daemon follow it.
+  // and the hosted daemon follow it (nimbusd tests/test_hosted_schedule.cpp: no alert, one log line). One dropped
+  // before it reached anyone is said by who created it (third read): the owner's own reminder, or the assistant's.
+  LoopRecord mine, its;
+  mine.createdBy = CreatedBy::Owner;
+  mine.name = "call Sam";
+  its.createdBy = CreatedBy::Agent;
+  its.name = "the parcel";
+  TEST_ASSERT_EQUAL_STRING("Your reminder \"call Sam\" couldn't be delivered, so it was cancelled. If you still need it, "
+                           "set it again. (ref L02)",
+                           droppedOneShotLine(mine).c_str());
+  TEST_ASSERT_TRUE(droppedOneShotLine(its).find("The assistant planned to get back to you about \"the parcel\"") == 0);
 }
 
 // W22: /remind's duration parser. Bare number = minutes; s/m/h/d units;

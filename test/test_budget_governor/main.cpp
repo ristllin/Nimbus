@@ -453,26 +453,28 @@ void test_the_owner_reads_tokens() {
                    std::string::npos);
 }
 
-// Second read copyb2-02: each engine shows its own size. Engine 1: profileMarksFor (its history derivation); engine 2:
-// tx::budgetFor's due mark for Full and the high mark through the wire ratio for a smaller profile.
+// Second read copyb2-02, third read copyb3-01: each engine shows its own size, one quantity for every profile. Engine 1:
+// profileMarksFor (its history derivation); engine 2: the history's high mark (tx::budgetFor marks.high) through the
+// head's wire ratio, Full too (the request's due mark would add the system part and the tools).
 void test_each_engine_shows_its_own_profile_size() {
+  auto rule = [](HistoryProfile p) {
+    tx::HeadBudget b;
+    TEST_ASSERT_TRUE(tx::budgetFor(tx::HeadKey{"anthropic", "claude-sonnet-5-5", false}, tx::toTxProfile(p), b).ok());
+    return (uint32_t)((uint64_t)b.marks.high * 1000u / b.bodyMilliBytesPerToken);
+  };
+  for (int i = 0; i < 5; i++) {
+    const ProfileMarks m = engine2ProfileMarks("anthropic", "claude-sonnet-5-5", (HistoryProfile)i);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(rule((HistoryProfile)i), m.dueTokens, historyProfileSlug((HistoryProfile)i));
+    TEST_ASSERT_TRUE(m.dueTokens > 0);
+    if (i) TEST_ASSERT_TRUE(m.dueTokens > engine2ProfileMarks("anthropic", "claude-sonnet-5-5", (HistoryProfile)(i - 1)).dueTokens);
+  }
   const ProfileMarks e1 = profileMarksFor("anthropic", "claude-sonnet-5-5", true, HistoryProfile::Full);
   const ProfileMarks e2 = engine2ProfileMarks("anthropic", "claude-sonnet-5-5", HistoryProfile::Full);
-  tx::HeadBudget b;
-  TEST_ASSERT_TRUE(tx::budgetFor(tx::HeadKey{"anthropic", "claude-sonnet-5-5", false}, tx::Profile::Full, b).ok());
-  TEST_ASSERT_EQUAL_UINT32(b.tokens.due, e2.dueTokens);
-  TEST_ASSERT_EQUAL_UINT32(96000, e2.dueTokens);
+  TEST_ASSERT_EQUAL_STRING("about 84,900 tokens", tokensText(e2.dueTokens).c_str());   // 254,000 B at 2.993 B a token
   TEST_ASSERT_TRUE(e1.dueTokens != e2.dueTokens);
   BudgetFile f;
-  TEST_ASSERT_TRUE(profileStatusText(f, BudgetFileRead::Ok, e2).find("(about 96,000 tokens)") != std::string::npos);
+  TEST_ASSERT_TRUE(profileStatusText(f, BudgetFileRead::Ok, e2).find("(about 84,900 tokens)") != std::string::npos);
   TEST_ASSERT_TRUE(profileStatusText(f, BudgetFileRead::Ok, e1).find("(" + tokensText(e1.dueTokens) + ")") != std::string::npos);
-  for (int i = 0; i < 4; i++) {
-    const ProfileMarks m = engine2ProfileMarks("anthropic", "claude-sonnet-5-5", (HistoryProfile)i);
-    tx::HeadBudget s;
-    TEST_ASSERT_TRUE(tx::budgetFor(tx::HeadKey{"anthropic", "claude-sonnet-5-5", false}, tx::toTxProfile((HistoryProfile)i), s).ok());
-    TEST_ASSERT_EQUAL_UINT32((uint32_t)((uint64_t)s.marks.high * 1000u / s.bodyMilliBytesPerToken), m.dueTokens);
-    TEST_ASSERT_TRUE(m.dueTokens > 0);
-  }
   TEST_ASSERT_EQUAL_UINT32(0, engine2ProfileMarks("", "", HistoryProfile::Full).dueTokens);   // no head: no figure
 }
 
