@@ -1,5 +1,6 @@
 {
   "lane": "E2-PAR1",
   "allowance_bytes": 2048,
-  "why": "seven parity cures and the review's rework (lane E2-PAR1), base 1afcf836e and the rework tip 5b1d3e0fd built in the same worktree: esp32s3-cyd-e2 6,239,712 -> 6,241,456 B (+1,744 B: one progress line and the person flag, the approval line's host hook, the routine ceiling from the owner's settings with the fire's pace and acknowledgement, a part's close tries, the loop deadline line on the page); esp32s3-cyd 6,332,560 -> 6,332,688 B (+128 B, the web page). Every env 2,048 B (no word needed up to 2,048 B)"
+  "envs": {"esp32s3-e2": 3072, "esp32s3-cyd-e2": 3072, "esp32s3-cyd-35-e2": 3072, "esp32s3-cyd-40-e2": 3072, "test-e2": 3072, "test-cyd-e2": 3072},
+  "why": "seven parity cures and two review reworks (lane E2-PAR1), base 1afcf836e and the tip 409545ea9 built in the same worktree: esp32s3-cyd-e2 6,239,712 -> 6,242,336 B (+2,624 B: one plain progress line and the person flag, the approval line through the schedule host, the routine ceiling from the owner's settings with the fire's pace and acknowledgement, a part's close tries with the 429 read, the shared /help table, the loop deadline line on the page); esp32s3-cyd 6,332,560 -> 6,332,720 B (+160 B). Engine-2 envs rounded up to 3,072 B (over the 2,048 B that needs no word: put to the coordinator), every other env 2,048 B"
 }
