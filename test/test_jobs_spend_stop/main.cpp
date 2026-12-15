@@ -314,7 +314,7 @@ static void test_the_ceiling_stops_every_remote_helper_in_one_message_per_chat()
   TEST_ASSERT_EQUAL(before + 2, r.delivered.size());
   TEST_ASSERT_EQUAL_STRING("chat1", r.delivered[before].first.c_str());
   TEST_ASSERT_TRUE(r.delivered[before].second.find("\" and \"") != std::string::npos);
-  TEST_ASSERT_TRUE(r.delivered[before].second.find("(this month's limit)") != std::string::npos);
+  TEST_ASSERT_TRUE(r.delivered[before].second.find("(your limit for everything)") != std::string::npos);
   TEST_ASSERT_EQUAL_STRING("chat2", r.delivered[before + 1].first.c_str());
 }
 
@@ -356,7 +356,7 @@ static void test_the_ceiling_stops_helpers_without_the_park() {
   TEST_ASSERT_EQUAL(1, r.openai.cancels);
   TEST_ASSERT_EQUAL(0, r.mistral.cancels);   // in-request: nothing of it still runs
   TEST_ASSERT_EQUAL(before + 1, r.delivered.size());
-  TEST_ASSERT_TRUE(r.delivered.back().second.find("(this month's limit)") != std::string::npos);
+  TEST_ASSERT_TRUE(r.delivered.back().second.find("(your limit for everything)") != std::string::npos);
 }
 
 // ---- round 3 (merge review) ------------------------------------------------------------
@@ -511,7 +511,7 @@ static void test_the_stopped_message_names_what_paused_them() {
   const std::string two = orch::helpersStoppedText({"a", "b", "c"}, false, {"OpenAI", "Anthropic"});
   TEST_ASSERT_TRUE(two.find("(the limits for OpenAI and Anthropic)") != std::string::npos);
   TEST_ASSERT_TRUE(two.find("stopped \"a\", \"b\" and \"c\" and their results won't arrive") != std::string::npos);
-  TEST_ASSERT_TRUE(orch::helpersStoppedText({"a"}, true, {}).find("(this month's limit)") != std::string::npos);
+  TEST_ASSERT_TRUE(orch::helpersStoppedText({"a"}, true, {}).find("(your limit for everything)") != std::string::npos);
   TEST_ASSERT_EQUAL_STRING("", orch::helpersStoppedText({}, true, {}).c_str());
   for (unsigned char ch : two) TEST_ASSERT_TRUE(ch >= 0x20 && ch < 0x7f);
 }

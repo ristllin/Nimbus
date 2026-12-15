@@ -223,10 +223,12 @@ void planOverall(BudgetPlan& p, const LimitsView& v) {
 // off), or the overall ceiling, held to the same force rule as a typed raise.
 std::string offForceNeeded(const BudgetPlan& p) {
   const std::string name = capitalFirst(providerName(p.req.target));
-  if (!p.overallActiveAfter) return "Then " + providerName(p.req.target) + " would have no monthly limit at all." + forceAgain(p);
+  if (!p.overallActiveAfter)
+    return "This removes " + providerName(p.req.target) + "'s limit, and you have no limit for everything, so nothing "
+           "would stop its spending." + forceAgain(p, " To go ahead, send ");
   if (!budgetNeedsForce(p.fromMicro, p.overallLimitAfter)) return std::string();
-  return "Then " + providerName(p.req.target) + " could spend up to " + formatUsd(p.overallLimitAfter) + " a month." +
-         forceAgain(p);
+  return "This removes " + providerName(p.req.target) + "'s limit, so only your " + formatUsd(p.overallLimitAfter) +
+         " limit for everything would stop it." + forceAgain(p, " To go ahead, send ");
 }
 
 std::string providerForceNeeded(const BudgetPlan& p, const LimitsView& v) {

@@ -5,6 +5,8 @@
 // is respected and kept, and every word is plain.
 #include <unity.h>
 
+#include "nimbus/orch/tx/budget.h"
+
 #include <ArduinoJson.h>
 
 #include <cmath>
@@ -149,7 +151,7 @@ void test_an_overspend_month_tells_the_owner_once() {
   TEST_ASSERT_TRUE(a.line.find("/budget profile medium") != std::string::npos);
   TEST_ASSERT_TRUE(a.line.find("Nothing changes unless you do.") != std::string::npos);
   TEST_ASSERT_TRUE(a.clampDay > 0);
-  TEST_ASSERT_TRUE(a.line.find("monthly limit on " + dayMonthText(a.clampDay)) != std::string::npos);
+  TEST_ASSERT_TRUE(a.line.find("limit for everything on " + dayMonthText(a.clampDay)) != std::string::npos);
   TEST_ASSERT_TRUE(a.record.find("memory setting medium would keep it under") != std::string::npos);
   // Told on the night it first knew: three observed nights (2 to 4 November) and over the line.
   TEST_ASSERT_EQUAL(3, (int)s.toldAt[0]);
@@ -192,7 +194,7 @@ void test_when_nothing_fits_it_says_so_and_names_the_date() {
   // Told on the night of 4 November with 1 to 3 November spent (3 x 4.344 = 13.03 USD): at 4.344
   // USD a day the other 6.97 USD take 2 days counting the 4th: 5 November.
   TEST_ASSERT_EQUAL_STRING("5 November", dayMonthText(a.clampDay).c_str());
-  TEST_ASSERT_TRUE(a.line.find("monthly limit on 5 November") != std::string::npos);
+  TEST_ASSERT_TRUE(a.line.find("limit for everything on 5 November") != std::string::npos);
   TEST_ASSERT_TRUE(s.file.effective() == HistoryProfile::Full);
 
   Sim reached(2026, 11, 1);   // spent at or over the ceiling when it first knows
@@ -345,8 +347,15 @@ void test_the_profile_command() {
   for (const char* bad : {"profile huge", "profile auto", "profile standard", "profile lean now", "profile 5"}) {
     r = parseBudgetArgs(bad);
     TEST_ASSERT_TRUE_MESSAGE(r.verb == BudgetVerb::Error, bad);
-    TEST_ASSERT_TRUE(r.error.find("Choose tiny, small, medium, large or full (the default).") != std::string::npos ||
-                     r.error.find("Send /budget profile and one name") != std::string::npos);
+    // Second read copyb2-08: the line per input, a name the device does not know or a name with more words.
+    const bool moreWords = std::string(bad).find(' ', 8) != std::string::npos;
+    if (moreWords)
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("Send /budget profile and one name, for example /budget profile small.",
+                                       r.error.c_str(), bad);
+    else
+      TEST_ASSERT_TRUE_MESSAGE(r.error.find("There's no conversation memory setting called") == 0 &&
+                                   r.error.find("Choose tiny, small, medium, large or full (the default).") != std::string::npos,
+                               bad);
   }
   Command c;
   c.isCommand = true;
@@ -444,6 +453,29 @@ void test_the_owner_reads_tokens() {
                    std::string::npos);
 }
 
+// Second read copyb2-02: each engine shows its own size. Engine 1: profileMarksFor (its history derivation); engine 2:
+// tx::budgetFor's due mark for Full and the high mark through the wire ratio for a smaller profile.
+void test_each_engine_shows_its_own_profile_size() {
+  const ProfileMarks e1 = profileMarksFor("anthropic", "claude-sonnet-5-5", true, HistoryProfile::Full);
+  const ProfileMarks e2 = engine2ProfileMarks("anthropic", "claude-sonnet-5-5", HistoryProfile::Full);
+  tx::HeadBudget b;
+  TEST_ASSERT_TRUE(tx::budgetFor(tx::HeadKey{"anthropic", "claude-sonnet-5-5", false}, tx::Profile::Full, b).ok());
+  TEST_ASSERT_EQUAL_UINT32(b.tokens.due, e2.dueTokens);
+  TEST_ASSERT_EQUAL_UINT32(96000, e2.dueTokens);
+  TEST_ASSERT_TRUE(e1.dueTokens != e2.dueTokens);
+  BudgetFile f;
+  TEST_ASSERT_TRUE(profileStatusText(f, BudgetFileRead::Ok, e2).find("(about 96,000 tokens)") != std::string::npos);
+  TEST_ASSERT_TRUE(profileStatusText(f, BudgetFileRead::Ok, e1).find("(" + tokensText(e1.dueTokens) + ")") != std::string::npos);
+  for (int i = 0; i < 4; i++) {
+    const ProfileMarks m = engine2ProfileMarks("anthropic", "claude-sonnet-5-5", (HistoryProfile)i);
+    tx::HeadBudget s;
+    TEST_ASSERT_TRUE(tx::budgetFor(tx::HeadKey{"anthropic", "claude-sonnet-5-5", false}, tx::toTxProfile((HistoryProfile)i), s).ok());
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)((uint64_t)s.marks.high * 1000u / s.bodyMilliBytesPerToken), m.dueTokens);
+    TEST_ASSERT_TRUE(m.dueTokens > 0);
+  }
+  TEST_ASSERT_EQUAL_UINT32(0, engine2ProfileMarks("", "", HistoryProfile::Full).dueTokens);   // no head: no figure
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -458,5 +490,6 @@ int main(int, char**) {
   RUN_TEST(test_the_profile_command);
   RUN_TEST(test_the_advice_waits_and_a_choice_is_observed_afresh);
   RUN_TEST(test_the_owner_reads_tokens);
+  RUN_TEST(test_each_engine_shows_its_own_profile_size);
   return UNITY_END();
 }

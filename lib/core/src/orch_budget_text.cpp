@@ -46,7 +46,7 @@ std::string pauseReason(const LimitsView& v, const std::string& provider, bool w
   const uint8_t bits = v.pausedBy(provider);
   if (withLimit && ((r && r->atLimit()) || (bits & kPauseProviderLimit)))
     why.push_back("monthly limit reached");
-  if (v.usageLimited(provider)) why.push_back("usage limit reached");
+  if (v.usageLimited(provider)) why.push_back("the usage limit you set reached");
   if (bits & kPauseOwner) why.push_back("paused by you");
   const uint8_t kind = v.parkKindOf(provider);
   const ParkCause cause = providerPark().causeOf(provider.c_str());
@@ -82,7 +82,7 @@ std::vector<std::string> pausedItems(const LimitsView& v) {
 std::string pausedLine(const LimitsView& v) {
   const std::vector<std::string> items = pausedItems(v);
   if (v.frozen)
-    return "Paused now: everything, because this month's spending limit is reached." +
+    return "Paused now: everything, because your limit for everything is reached." +
            (items.empty() ? std::string() : " Also paused: " + joinList(items) + ".");
   return items.empty() ? std::string("Everything is running.") : "Paused now: " + joinList(items) + ".";
 }
@@ -114,8 +114,8 @@ std::string hintLine(const LimitsView& v) {
     if (r.atLimit())
       return "To raise the " + nounOf(r.provider) + " limit, send " + liftCommand(r.provider, r.capMicro, r.spentMicro) +
              " and then /budget confirm, or change it under Assistant > Usage.";
-  return "To change a limit, send for example /budget all 30 for everything, or an AI service's name from the list "
-         "above, like /budget anthropic 30.";
+  return "To change a limit, send for example /budget all 30 for everything, or /budget and an AI service's name "
+         "from the list above, then the amount.";
 }
 
 // What fixes a pause the limits do not (an access key, credit, an account): one line each, after the hint.
@@ -125,6 +125,8 @@ std::string causeLines(const LimitsView& v) {
     const std::string name = titleName(p);
     const uint8_t kind = v.parkKindOf(p);
     const ParkCause cause = providerPark().causeOf(p.c_str());
+    if (v.usageLimited(p))
+      out += "\n" + name + ": raise the usage limit you set for it under Assistant > Usage, or wait for it to reset.";
     if (cause == ParkCause::KeyBudget)
       out += "\n" + name + ": raise this device's limit on the Cumulo website.";
     else if (cause == ParkCause::Suspended)
@@ -241,8 +243,8 @@ std::string agoText(uint32_t s) {
 
 std::string choiceLine(const ModelFacts& f) {
   if (f.runsOnHost.empty())
-    return "No AI service is set up yet, so the assistant can't answer. Add an access key on the device's web page "
-           "under Assistant > Models.";
+    return "No AI service is set up yet, so the assistant can't answer. Get an access key from an AI service's website "
+           "(for example Anthropic or OpenAI) and paste it on the device's web page under Assistant > Models.";
   // The service by its name; the model id only after it (review: the customer reader, "(model: <id>)").
   const std::string model = f.runsOnModel.empty() ? std::string() : " (model: " + f.runsOnModel + ")";
   const std::string runs = nameOf(f.runsOnHost);
@@ -323,20 +325,19 @@ std::string confirmMissText(BudgetConfirm::Ended why, const BudgetRequest& last)
     case E::OtherMessage:
       return "That change was cancelled by your next message, so nothing changed." + again;
     case E::OtherChat:
-      return "There's no change to confirm. Send /budget anthropic 30 (for example) first.";
+      return "There's no change to confirm. Send your /budget change first, then /budget confirm.";
     case E::ConfirmedElsewhere:
       return "That change was cancelled because a confirmation came from another chat, so nothing changed." + again;
     case E::Failed:
       return "The last change didn't go through." + again;
     case E::OutOfOrder:
-      return "Nothing changed: that confirmation was older than the change it was for. Send your /budget change again, "
-             "then /budget confirm.";
+      return "Nothing changed. Send your /budget change again, then /budget confirm.";
     case E::Confirmed:
       return "Nothing is waiting: the last change is already applied.";
     case E::None:
       break;
   }
-  return "There's no change to confirm. Send /budget anthropic 30 (for example) first.";
+  return "There's no change to confirm. Send your /budget change first, then /budget confirm.";
 }
 
 std::string cancelText(bool cancelled) {
@@ -348,9 +349,10 @@ std::string budgetHelpText() {
   for (const std::string& p : budgetProviders()) providers += (providers.empty() ? "" : ", ") + p;
   return "Spending commands:\n"
          "/usage - this month's spending and limits\n"
-         "/budget anthropic 30 - set a $30 monthly limit for one AI service\n"
+         "/budget and a service name from /usage, then the amount (for example /budget openai 30) - a monthly limit "
+         "for one AI service\n"
          "/budget all 30 - set one $30 limit for everything\n"
-         "/budget anthropic off - remove that AI service's limit\n"
+         "/budget and a service name, then off (for example /budget openai off) - remove that AI service's limit\n"
          "/budget confirm - apply the change you just asked for (within " + minutesText() + "); /budget cancel drops it\n"
          "/budget profile small - replies remember less of the chat and cost less (choices: tiny, small, medium, large, "
          "full; full is the default)\n"

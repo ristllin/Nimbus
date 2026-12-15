@@ -14,12 +14,12 @@ Monthly limit for everything: $20.00.
 Today: $0.00.
 Everything is running.
 Monthly totals reset on 1 November.
-To change a limit, send for example /budget all 30 for everything, or an AI service's name from the list above, like /budget anthropic 30.
+To change a limit, send for example /budget all 30 for everything, or /budget and an AI service's name from the list above, then the amount.
 [usage, overall ceiling reached]
 You've spent about $20.13 on AI this month.
 Monthly limit for everything: $20.00 (reached).
 Today: $0.00.
-Paused now: everything, because this month's spending limit is reached.
+Paused now: everything, because your limit for everything is reached.
 Monthly totals reset on 1 November.
 To raise the limit for everything, send /budget all 31 and then /budget confirm, or change it under Assistant > Usage.
 [usage, out of credit, a reset day]
@@ -41,7 +41,7 @@ You've spent about $20.13 on AI this month.
 Monthly limit for everything: $20.00 (reached).
 Anthropic (AI service): $12.00 of your $10.00 limit.
 Today: $0.00.
-Paused now: everything, because this month's spending limit is reached. Also paused: Anthropic (monthly limit reached).
+Paused now: everything, because your limit for everything is reached. Also paused: Anthropic (monthly limit reached).
 Monthly totals reset on 1 November.
 To raise the limit for everything, send /budget all 31 and then /budget confirm, or change it under Assistant > Usage.
 [proposal, provider raise]
@@ -67,7 +67,7 @@ The assistant can answer again now.
 [record, overall raise]
 Monthly limit for everything changed from $20.00 to $31.00
 [refusal, off with nothing else limiting]
-Then OpenAI would have no monthly limit at all. If you mean it, send /budget openai off yes.
+This removes OpenAI's limit, and you have no limit for everything, so nothing would stop its spending. To go ahead, send /budget openai off yes.
 [proposal, provider off force]
 Remove the OpenAI monthly limit of $75.00?
 OpenAI spend so far: $77.05.
@@ -84,7 +84,7 @@ Anthropic spend so far: $0.00.
 This turns off your $20.00 limit for everything: after it, only the AI services you give a limit have one, and the pause it caused ends once you confirm.
 Send /budget confirm within 2 minutes to apply it. Any other message cancels it.
 [refusal, off under a ceiling]
-Then Anthropic could spend up to $5000.00 a month. If you mean it, send /budget anthropic off yes.
+This removes Anthropic's limit, so only your $5000.00 limit for everything would stop it. To go ahead, send /budget anthropic off yes.
 [proposal, off under a ceiling with force]
 Remove the Anthropic monthly limit of $10.00?
 Anthropic spend so far: $2.00.
@@ -93,7 +93,7 @@ Send /budget confirm within 2 minutes to apply it. Any other message cancels it.
 [replies, timing]
 Spending limits can't be changed until the device has set its clock. Try again in a minute; if this keeps happening, check the device's Wi-Fi.
 That message was sent more than 2 minutes before it arrived, so it changed nothing. Send it again if you still want the change.
-Nothing changed: that confirmation was older than the change it was for. Send your /budget change again, then /budget confirm.
+Nothing changed. Send your /budget change again, then /budget confirm.
 [replies, confirm paths]
 Couldn't save the change, so nothing changed. To try again, send /budget anthropic 70. (ref B01)
 Something changed since you asked (your limits, or this month's spending passed a limit), so your change wasn't made. $900.00 a month is a big limit. If you mean it, send /budget anthropic 900 yes.
@@ -102,9 +102,9 @@ No change is waiting.
 [help]
 Spending commands:
 /usage - this month's spending and limits
-/budget anthropic 30 - set a $30 monthly limit for one AI service
+/budget and a service name from /usage, then the amount (for example /budget openai 30) - a monthly limit for one AI service
 /budget all 30 - set one $30 limit for everything
-/budget anthropic off - remove that AI service's limit
+/budget and a service name, then off (for example /budget openai off) - remove that AI service's limit
 /budget confirm - apply the change you just asked for (within 2 minutes); /budget cancel drops it
 /budget profile small - replies remember less of the chat and cost less (choices: tiny, small, medium, large, full; full is the default)
 AI services: cumulo, openai, anthropic, mistral, zai, custom, tavily. For a big raise the device asks you to add the word yes.
@@ -113,7 +113,7 @@ Paid AI calls to Anthropic are paused. This month's estimated Anthropic spend ($
 [notice, provider limit]
 Paid AI calls to Anthropic are paused. This month's estimated Anthropic spend ($50.12) reached the $50.00 monthly limit you set, so replies, helpers, memory, voice, photos and images stop using Anthropic; other providers keep working. It resumes on 1 November, or as soon as the limit is raised on the device's web page (Assistant > Usage). Reply /budget anthropic 76 and then /budget confirm to raise its monthly limit to $76.00.
 [notice, overall ceiling]
-The assistant is paused: this month's spending ($20.13) reached your $20.00 limit. It starts again on 1 November. Reply /budget all 31 and then /budget confirm to raise the limit to $31.00. Or raise it on the device's web page under Assistant > Usage.
+The assistant is paused: this month's spending ($20.13) reached your $20.00 limit for everything. It starts again on 1 November. Reply /budget all 31 and then /budget confirm to raise the limit to $31.00. Or raise it on the device's web page under Assistant > Usage.
 [model, head paused, failover]
 The assistant answers with Anthropic, your choice (model: claude-opus-5).
 Last reply (3 min ago): Mistral (model: mistral-medium-latest). It switched from Anthropic to Mistral partway.

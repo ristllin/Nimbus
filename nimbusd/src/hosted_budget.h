@@ -47,6 +47,7 @@ inline nimbus::orch::tx::Profile txProfileOf(nimbus::orch::HistoryProfile p) {
 struct HostedHead {
   std::string host, model;
   bool loopOn = true;
+  bool engine2 = false;   // lane E2-COPYB (copyb2-02): the sizes from engine 2's own budget
 };
 
 class HostedBudget {
@@ -73,7 +74,9 @@ class HostedBudget {
       return a;
     for (uint8_t i = 0; !head.host.empty() && i < 5; i++)
       g.dueTokens[i] =
-          nimbus::orch::profileMarksFor(head.host, head.model, head.loopOn, (nimbus::orch::HistoryProfile)i).dueTokens;
+          head.engine2
+              ? nimbus::orch::engine2ProfileMarks(head.host, head.model, (nimbus::orch::HistoryProfile)i).dueTokens
+              : nimbus::orch::profileMarksFor(head.host, head.model, head.loopOn, (nimbus::orch::HistoryProfile)i).dueTokens;
     std::lock_guard<std::mutex> lk(mu_);
     if (read_ == nimbus::orch::BudgetFileRead::Corrupt) return a;
     const nimbus::orch::BudgetFile before = file_;

@@ -53,8 +53,8 @@ bool customEndpointIsFree(const std::string& baseUrl, bool hasKey) {
 std::string frozenReplyText(const CeilingFacts& f) {
   const std::string d = resetDateText(f.monthKey);
   // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026).
-  return "Not answered: this month's " + formatUsd(f.limitMicro) +
-         " spending limit is reached. Raise it on the device's web page under Assistant > Usage, or replies start "
+  return "Not answered: your " + formatUsd(f.limitMicro) +
+         " limit for everything is reached for this month. Raise it on the device's web page under Assistant > Usage, or replies start "
          "again " + (d.empty() ? std::string("once the device has set its clock and the month changes.") : "on " + d + ".");
 }
 
@@ -238,7 +238,7 @@ std::string helpersStoppedText(const std::vector<std::string>& labels, bool ceil
   std::string list;
   for (size_t i = 0; i < labels.size(); ++i)
     list += std::string(i == 0 ? "" : (i + 1 == labels.size() ? " and " : ", ")) + "\"" + labels[i] + "\"";
-  std::string why = "this month's limit";
+  std::string why = "your limit for everything";
   if (!ceiling) {
     std::string names;
     for (size_t i = 0; i < providers.size(); ++i)

@@ -622,7 +622,7 @@ static void test_copy_goldens() {
   TEST_ASSERT_TRUE(migOverOpus.find("paused now") != std::string::npos);
   TEST_ASSERT_TRUE(migOverOpus.find("$63.20") != std::string::npos);
   for (const std::string* m : {&migPace, &migOverOpus, &migOpusPace, &migSoon, &migUnset}) {
-    TEST_ASSERT_TRUE(m->find("New: a $20.00 monthly spending limit.") == 0);
+    TEST_ASSERT_TRUE(m->find("New: a $20.00 monthly limit for everything (all AI services together).") == 0);
     TEST_ASSERT_TRUE(m->find("claude-") == std::string::npos);
     TEST_ASSERT_TRUE(m->find("ceiling") == std::string::npos);
     TEST_ASSERT_TRUE(m->find("Assistant > Usage") != std::string::npos);

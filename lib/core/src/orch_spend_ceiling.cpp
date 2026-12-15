@@ -295,7 +295,7 @@ std::string ceilingLift(const CeilingFacts& f) {
 std::string freezeNoticeText(const CeilingFacts& f) {
   const std::string d = resetDateText(f.monthKey);
   return "The assistant is paused: this month's spending (" + formatUsd(f.spentMicro) + ") reached your " +
-         formatUsd(f.limitMicro) + " limit. It starts again " +
+         formatUsd(f.limitMicro) + " limit for everything. It starts again " +
          (d.empty() ? std::string("once the device has set its clock and the month changes") : "on " + d) +
          "." + ceilingLift(f);
 }
@@ -309,11 +309,12 @@ std::string freezeScreenDetail(const CeilingFacts& f) {
 std::string warnNoticeText(const CeilingFacts& f) {
   return "Heads-up: about " + formatUsd(f.spentMicro) + " spent on AI this month, " +
          std::to_string(SpendCeiling::kWarnPercent) + "% of your " + formatUsd(f.limitMicro) +
-         " monthly limit. At the limit the assistant pauses until next month. " + kWhere;
+         " limit for everything. At the limit the assistant pauses until next month. " + kWhere;
 }
 
 std::string migrationNoticeText(const CeilingFacts& f) {
-  std::string s = "New: a " + formatUsd(f.limitMicro) + " monthly spending limit. So far this month: " +
+  std::string s = "New: a " + formatUsd(f.limitMicro) + " monthly limit for everything (all AI services together). So far "
+                  "this month: " +
                   formatUsd(f.spentMicro) + ". At the limit the assistant pauses until the month ends. " + kWhere;
   if (f.spentMicro >= f.limitMicro) s += " It's already reached, so the assistant is paused now." + ceilingLift(f);
   return s;

@@ -8,6 +8,7 @@
 #include "nimbus/orch/day_start.h"       // runningDay, calendarDay, clockSet
 #include "nimbus/orch/loops.h"           // civilFromDays
 #include "nimbus/orch/spend_ceiling.h"   // addSatMicro
+#include "nimbus/orch/tx/budget.h"       // engine 2's own profile sizes
 
 // Size matters here (the esp32s3-cyd image has a few KB to spare): the owner's words are
 // formatted with snprintf and the file is read by a small parser of the one shape this code
@@ -96,12 +97,12 @@ struct Usd {
 // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026): the advice opens with what happens to the person.
 std::string clampClause(int64_t clampDay, uint64_t projected, const GovernorFacts& g) {
   if (g.spentMicro >= g.ceilingMicro)
-    return fmt("Heads-up: this month's %s spending limit is already reached, so the assistant is paused until the month "
+    return fmt("Heads-up: your %s limit for everything is already reached, so the assistant is paused until the month "
                "ends.", Usd(g.ceilingMicro).s);
   if (clampDay)
-    return fmt("Heads-up: at this pace you'll reach your %s monthly limit on ", Usd(g.ceilingMicro).s) +
+    return fmt("Heads-up: at this pace you'll reach your %s limit for everything on ", Usd(g.ceilingMicro).s) +
            dayMonthText(clampDay) + ", and the assistant pauses until the month ends.";
-  return fmt("Heads-up: at this pace you'll spend about %s this month, just under your %s monthly limit.",
+  return fmt("Heads-up: at this pace you'll spend about %s this month, just under your %s limit for everything.",
              Usd(projected).s, Usd(g.ceilingMicro).s);
 }
 
@@ -331,6 +332,15 @@ std::string dayMonthText(int64_t calendarDay) {
   const CivilTime c = civilFromDays((uint32_t)calendarDay);
   if (c.month < 1 || c.month > 12) return std::string();
   return fmt("%d %s", c.day, kMonths[c.month - 1]);
+}
+
+ProfileMarks engine2ProfileMarks(const std::string& host, const std::string& model, HistoryProfile p) {
+  ProfileMarks m;
+  tx::HeadBudget b;
+  if (host.empty() || !tx::budgetFor(tx::HeadKey{host, model, host == "cumulo"}, tx::toTxProfile(p), b).ok()) return m;
+  if (p == HistoryProfile::Full) m.dueTokens = b.tokens.due;
+  else if (b.bodyMilliBytesPerToken) m.dueTokens = (uint32_t)((uint64_t)b.marks.high * 1000u / b.bodyMilliBytesPerToken);
+  return m;
 }
 
 std::string tokensText(uint32_t tokens) {

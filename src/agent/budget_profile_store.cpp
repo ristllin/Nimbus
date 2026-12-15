@@ -75,8 +75,14 @@ void headMarks(nimbus::orch::ProfileMarks out[5]) {
   const String h = agent::store::resolvedOrchHost();
   const std::string host = h.c_str(), model = agent::store::orchModel(h).c_str();
   const bool loop = agent::store::orchToolLoop();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-COPYB (second read copyb2-02): engine 2's own sizes (tx::budgetFor), never engine 1's history.
+  (void)loop;
+  for (uint8_t i = 0; i < 5; i++) out[i] = nimbus::orch::engine2ProfileMarks(host, model, (nimbus::orch::HistoryProfile)i);
+#else
   for (uint8_t i = 0; i < 5; i++)
     out[i] = nimbus::orch::profileMarksFor(host, model, loop, (nimbus::orch::HistoryProfile)i);
+#endif
 }
 
 int64_t today() {

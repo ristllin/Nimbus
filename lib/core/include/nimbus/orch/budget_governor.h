@@ -122,6 +122,11 @@ std::string usdText(uint64_t micro);           // "$23.10"
 std::string dayMonthText(int64_t calendarDay);  // "24 November"
 // "about 37,800 tokens" (rounded to the hundred).
 std::string tokensText(uint32_t tokens);
+// Engine 2's own size of a profile for a head, in tokens, as the /budget profile lines show it (lane E2-COPYB,
+// second read copyb2-02): Full is the head's due mark (tx::budgetFor tokens.due); a smaller profile is its high mark
+// through the head's wire ratio. dueTokens 0 when it cannot be computed (the line then shows no figure). Engine 1
+// keeps profileMarksFor.
+ProfileMarks engine2ProfileMarks(const std::string& host, const std::string& model, HistoryProfile p);
 // The status line /usage carries: the profile in force, its size in tokens first (`now`: the
 // head's marks under it; all zero = not known) and whether it is the owner's choice; when the
 // file could not be read, that the advice is off until it is written again.

@@ -1,18 +1,18 @@
 [freeze]
-The assistant is paused: this month's spending ($20.13) reached your $20.00 limit. It starts again on 1 November. To keep going now, raise the limit on the device's web page under Assistant > Usage.
+The assistant is paused: this month's spending ($20.13) reached your $20.00 limit for everything. It starts again on 1 November. To keep going now, raise the limit on the device's web page under Assistant > Usage.
 [screen]
 Assistant paused / This month's $20.00 limit is reached. Raise it on the web page.
 [warn]
-Heads-up: about $16.20 spent on AI this month, 80% of your $20.00 monthly limit. At the limit the assistant pauses until next month. Change it on the device's web page under Assistant > Usage.
+Heads-up: about $16.20 spent on AI this month, 80% of your $20.00 limit for everything. At the limit the assistant pauses until next month. Change it on the device's web page under Assistant > Usage.
 [migration on pace]
-New: a $20.00 monthly spending limit. So far this month: $6.60. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
+New: a $20.00 monthly limit for everything (all AI services together). So far this month: $6.60. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
 [migration over, Opus head]
-New: a $20.00 monthly spending limit. So far this month: $63.20. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage. It's already reached, so the assistant is paused now. To keep going now, raise the limit on the device's web page under Assistant > Usage.
+New: a $20.00 monthly limit for everything (all AI services together). So far this month: $63.20. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage. It's already reached, so the assistant is paused now. To keep going now, raise the limit on the device's web page under Assistant > Usage.
 [migration on pace, Opus head]
-New: a $20.00 monthly spending limit. So far this month: $4.40. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
+New: a $20.00 monthly limit for everything (all AI services together). So far this month: $4.40. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
 [migration, ceiling before the month ends, Opus head]
-New: a $20.00 monthly spending limit. So far this month: $14.30. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
+New: a $20.00 monthly limit for everything (all AI services together). So far this month: $14.30. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
 [migration, clock unset]
-New: a $20.00 monthly spending limit. So far this month: $0.00. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
+New: a $20.00 monthly limit for everything (all AI services together). So far this month: $0.00. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
 [setup]
 The assistant pauses once you've spent $20.00 on AI in a month. Change the limit under Assistant > Usage.
