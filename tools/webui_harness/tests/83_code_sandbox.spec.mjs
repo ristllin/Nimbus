@@ -145,7 +145,7 @@ test('switching a card provider redraws it: hint, fields and the provider id', a
   await expect(page.locator('#cc_github_urlrow')).toBeHidden();
   await expect(page.locator('#cc_github_tokrow')).toBeHidden();
   await expect(page.locator('#cc_github_cid')).toHaveValue('github_app');
-  await expect(page.locator('#cc_github_tile')).toContainText('turn GitHub on in Mistral Studio');
+  await expect(page.locator('#cc_github_tile')).toContainText('Connect GitHub in Mistral Studio (Connectors), then tick enabled and press Save. There is nothing to paste here.');
   await expect(page.locator('#cc_github_st')).toContainText('not saved');
   // Google Calendar: the Mistral id on Mistral, the OpenAI id on OpenAI.
   await page.locator('#cc_gcal_prov').selectOption('mistral');

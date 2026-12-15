@@ -4024,7 +4024,7 @@ R"=====(
 if(curProv==='mistral'&&kind!=='mcp'){
 h+='<p class=hint style="margin:6px 0;color:var(--amber)">'+(kind==='builtin'
 ?'This runs inside Mistral with your Mistral key. There is nothing to paste here.'
-:'This runs on Mistral. Authorize '+connEsc(k.name)+' in Mistral\'s console (Studio &rsaquo; Connectors), then enable it here with Mistral as the provider: it is referenced by name, so there is nothing to paste.')+'</p>';
+:'Connect '+connEsc(k.name)+' in Mistral Studio (Connectors), then tick enabled and press Save. There is nothing to paste here.')+'</p>';
 }
 )====="
   // token field only for remote MCP (a pasted PAT/bearer). Mistral connectors carry
