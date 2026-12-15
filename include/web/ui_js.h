@@ -1558,7 +1558,7 @@ R"=====(
     var cancelVal=function(){ return isPrompt?null:false; };
     function onKey(e){
       if(e.key==='Escape'){ e.preventDefault(); finish(o.esc!==undefined?o.esc:cancelVal()); }
-      else if(e.key==='Enter'){ if(!ok.disabled){ e.preventDefault(); finish(okVal()); } }
+      else if(e.key==='Enter'){ var a=document.activeElement; if(a!==cancel&&a!==alt&&!ok.disabled){ e.preventDefault(); finish(okVal()); } }
       else if(e.key==='Tab'){
 )====="
         // Keep focus inside the dialog (native confirm/prompt did), so Tab can't
@@ -5458,10 +5458,11 @@ $('skAuto')&&($('skAuto').onchange=()=>{
     .then(()=>toast($('skAuto').checked?'The assistant may approve its own changes':'Changes wait for your approval again'))
     .catch(()=>{$('skAuto').checked=!$('skAuto').checked;toast('The switch could not be written');});
 });
-var _skLoaded='',_skBase='',_skSeq=0,_skAt=0,_skAgreed='',_skBusy=0;
+var _skLoaded='',_skBase='',_skSeq=0,_skAt=0,_skAgreed='',_skBusy='';
 const _skId=/^[A-Za-z0-9_-]{1,23}$/,_skSay=t=>{$('skMsg').textContent=t;},_skNone='Open a skill or create a new one first.',
   _skFail=id=>_skSay('Could not load "'+id+'" - try again.'),_skLose=t=>uiConfirm(t+' Your unsaved changes to "'+(_skLoaded||'the editor')+'" are lost.',{ok:'Discard Changes',danger:true});
 function _skTo(){$('skTo').textContent=_skLoaded?'Editing: '+_skLoaded:'';}
+function _skClr(){++_skSeq;_skLoaded=_skBase=$('skMd').value=$('skNext').value=$('skId').value='';_skTo();}
 )====="
 // The editor has one target: the opened skill (review of fc4bb0bdd: the field did three
 // jobs). The field only finds and opens; Save and Delete act on _skLoaded alone. A load
@@ -5473,12 +5474,13 @@ R"=====(
 function loadSkillMd(id,quiet){const q=++_skSeq;
   fetch('/api/skills/get?id='+encodeURIComponent(id)).then(jok).then(d=>{if(q!==_skSeq)return;
     cardBusyNote('skMsg',false);
+    if($('skMd').value!==_skAgreed){$('skId').value=_skLoaded;return _skSay('Did not open "'+id+'": the editor changed while it loaded.');}
     _skLoaded=$('skId').value=id;_skBase=$('skMd').value=d.md||'';_skTo();
     $('skNext').value=d.next_md||'';
     $('skNextWrap').style.display=d.next_md?'block':'none';
     _skSay(d.source==='builtin'?'Built-in skill (read-only) - Save stores an editable copy under the same id':'Loaded from the device');
   }).catch(e=>{if(q!==_skSeq)return;
-    if(onCardBusy(e,'skmd',()=>{if(q!==_skSeq)return;if(!_mSettle&&$('skMd').value===_skAgreed)loadSkillMd(id,1);else _skFail(id);},'skMsg')){_skSay('');return;}
+    if(onCardBusy(e,'skmd',()=>{if(q===_skSeq)_mSettle?_skFail(id):loadSkillMd(id,1);},'skMsg')){_skSay('');return;}
     $('skId').value=_skLoaded;
     if(e!==404||SKALL.some(s=>s.id===id))return _skFail(id);
     _skSay('No skill named "'+id+'".');
@@ -5499,12 +5501,14 @@ $('skLoad')&&($('skLoad').onclick=()=>_skOpen($('skId').value.trim()));
 R"=====(
 function skNew(pre){_openModal({kind:'prompt',title:'New skill',body:'Letters, digits, - and _, up to 23 characters.',value:pre||'',
     ok:'Start Empty',alt:'Start From Editor',valid:_skId}).then(v=>{if(v==null)return;
-  const copy=typeof v==='object',id=(copy?v.alt:v).trim();
-  if(SKALL.some(s=>s.id===id))return uiConfirm('"'+id+'" already exists. Open it?',{ok:'Open'}).then(ok=>{if(ok)_skOpen(id);});
-  const go=()=>{++_skSeq;_skLoaded=$('skId').value=id;_skBase='';if(!copy)$('skMd').value=$('skMd').placeholder;
-    $('skNext').value='';$('skNextWrap').style.display='none';_skTo();_skSay('New skill - Save creates it.');};
-  if(copy||$('skMd').value===_skBase)return go();
-  _skLose('Start "'+id+'" empty?').then(ok=>{if(ok)go();});});}
+  const copy=typeof v==='object',id=(copy?v.alt:v).trim(),h=SKALL.find(s=>s.id.toLowerCase()===id.toLowerCase());
+  fetch('/api/skills/get?id='+encodeURIComponent(id)).then(r=>r.status===404&&!h?0:r.ok?r.json():Promise.reject()).then(d=>{
+    const at=h?h.id:d&&d.id||id;
+    if(d)return uiConfirm('"'+at+'" already exists. Open it?',{ok:'Open'}).then(ok=>{if(ok)_skOpen(at);});
+    const go=()=>{++_skSeq;_skLoaded=$('skId').value=id;_skBase='';if(!copy)$('skMd').value=$('skMd').placeholder;
+      $('skNext').value='';$('skNextWrap').style.display='none';_skTo();_skSay('New skill - Save creates it.');};
+    if(copy||$('skMd').value===_skBase)return go();
+    _skLose('Start "'+id+'" empty?').then(ok=>{if(ok)go();});},()=>_skSay('Could not check "'+id+'" - try again.'));});}
 $('skNew')&&($('skNew').onclick=()=>skNew($('skId').value.trim()));
 )====="
 // The Skill field is a search (owner, 15 Dec 2026): pressing into it drops down
@@ -5541,23 +5545,26 @@ if($('skDrop')){const inp=$('skId'),dd=$('skDrop');
     else if(k==='Escape'&&!dd.hidden){e.preventDefault();e.stopPropagation();skDrop(false);}
     else if(k==='Enter'){e.preventDefault();if(!dd.hidden)skPick((os[_skAct]||os[0]).dataset.skid);else{skDrop(true);if(dd.hidden)_skOpen(inp.value.trim());}}};}
 )====="
-// Save and Delete act on the opened skill and nothing else; a second press while a save
-// is in flight does nothing.
+// Save and Delete act on the opened skill and nothing else, and drop a load still in
+// flight; a second Save while one is in flight says so. Delete on a new skill never saved
+// discards it here, with no write.
 R"=====(
-$('skSave')&&($('skSave').onclick=()=>{if(!_skLoaded)return _skSay(_skNone);if(_skBusy)return;
-  const id=_skLoaded,md=$('skMd').value,q=_skSeq,fd=new FormData();fd.append('id',id);fd.append('md',md);_skBusy=1;
+$('skSave')&&($('skSave').onclick=()=>{if(!_skLoaded)return _skSay(_skNone);if(_skBusy)return _skSay('Still saving "'+_skBusy+'".');
+  const id=_skLoaded,md=$('skMd').value,q=++_skSeq,fd=new FormData();fd.append('id',id);fd.append('md',md);_skBusy=id;
   fetch('/api/skills/save',{method:'POST',body:fd})
     .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
     .then(j=>{if(q===_skSeq&&id===_skLoaded)_skBase=md;
-      _skSay('Saved'+(j.rev?(' (revision '+j.rev+')'):'')+(j.warnings&&j.warnings.length?(' - '+j.warnings.join('; ')):''));loadSkills();})
-    .catch(e=>_skSay('Failed: '+e)).finally(()=>{_skBusy=0;});
+      _skSay('Saved "'+id+'"'+(j.rev?(' (revision '+j.rev+')'):'')+(j.warnings&&j.warnings.length?(' - '+j.warnings.join('; ')):''));loadSkills();})
+    .catch(e=>_skSay('Failed to save "'+id+'": '+e)).finally(()=>{_skBusy='';});
 });
-$('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_skNone);
+$('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_skNone);++_skSeq;
+  if(!_skBase&&!SKALL.some(s=>s.id===id))return uiConfirm('Discard the new skill "'+id+'"? Nothing is stored yet.',{ok:'Discard',danger:true}).then(ok=>{if(ok&&id===_skLoaded){_skClr();_skSay('');}});
   uiConfirm('Delete the skill "'+id+'"?',{ok:'Delete Skill',danger:true}).then(ok=>{ if(!ok)return;
+  if(id!==_skLoaded)return _skSay('Not deleted: the editor now shows "'+_skLoaded+'".');
   const fd=new FormData();fd.append('id',id);
   fetch('/api/skills/delete',{method:'POST',body:fd})
     .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
-    .then(()=>{if(id===_skLoaded){++_skSeq;_skLoaded=_skBase=$('skMd').value=$('skNext').value=$('skId').value='';_skTo();}_skSay('Deleted');loadSkills();})
+    .then(()=>{if(id===_skLoaded)_skClr();_skSay('Deleted "'+id+'"');loadSkills();})
     .catch(e=>_skSay('Failed: '+e));});
 });
 const GRPLBL={registry:'Available now',device:'Device actions',
