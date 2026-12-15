@@ -138,7 +138,8 @@ one), in `run_gate.py`, and in the `tools/release_gate` tests on every push, so 
 version bump in `include/version.h` without its line fails CI before anyone tags it.
 With no tag it checks the version the stable release builds (since v6.0.0 the engine-2
 line). A release tag is also refused while the tag's entry in `docs/changelog.md` still
-holds the marked place for figures to fill ("_to be filled" or "FINAL RUN FIGURES").
+holds the marked place for figures to fill ("_to be filled" or "FINAL RUN FIGURES"); a
+release candidate (`-rcN`) may go without them.
 
 ## The owner-regression gate
 <!-- pack: exclude -->
@@ -325,6 +326,9 @@ model except Sonnet 5.5 and its dated ids.
   verify and install such a manifest as before. The automatic install re-checks the hold
   just before it downloads, so a hold published (or a model switched) after the check
   still stops it.
+- **Not possible today**: a hold that also covers devices already on the release's own
+  line. `make_manifest.py` always writes `holdLine` with `holdHeads`, so a device from
+  v6.0.0 on never applies a hold of the line it runs.
 
 ## The candidate channel
 

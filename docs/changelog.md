@@ -124,7 +124,7 @@ a figure from an earlier commit is marked as older than them.
 - **Room in the update slot:** 310,960 B free on the tightest engine-2 images (the two larger Freenove ones;
   floor 200,000), at 2a89fbb1c (15 Dec).
 
-<!-- FINAL RUN FIGURES (the orchestrator fills these on the release commit; keep the commit and date): -->
+<!-- FINAL RUN FIGURES: at the fill, replace the bullet below with the final run's figures (each with its commit and date) and delete this comment line; the v6.0.0 tag is refused while either remains. -->
 - **The final run on the release commit:** _to be filled: commit, date, owner gate, quality, hardware
   run, storms, image room._
 

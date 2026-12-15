@@ -12,6 +12,7 @@ turns it back to engine 1 with the switch.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -144,6 +145,12 @@ class EngineDefaultTests(unittest.TestCase):
         self.assertEqual({ini.engine(e) for e in envs}, {1, 2}, envs)
         maps = re.search(r"check_engine_filter\.py --require-maps((?: \S+)+)\n", job).group(1).split()
         self.assertEqual(sorted(maps), sorted(envs))
+        # Review hold2-1: the tg_poll stack step (no --elf: the config's envs that are built) measures an
+        # engine-1 image the job builds, so the earlier engine's floor is checked on every push.
+        self.assertIn("check_tg_poll_stack.py --quiet", job)
+        with open(os.path.join(REPO, "tools", "release_gate", "tg_poll_stack.json"), encoding="utf-8") as fh:
+            stack_envs = json.load(fh)["envs"]
+        self.assertIn(1, {ini.engine(e) for e in stack_envs if e in envs}, stack_envs)
 
     def test_platformio_resolves_both_positions_the_same_way(self):
         try:

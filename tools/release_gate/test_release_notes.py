@@ -165,6 +165,12 @@ def test_a_tag_is_refused_while_its_changelog_entry_holds_a_placeholder(tmp_path
     assert rn.placeholder_in_entry("v5.1.0") == ""  # no entry: nothing held
     assert rn.main(["--tag", "v6.0.0"]) == 1
     assert "to be filled" in capsys.readouterr().out
+    # A release candidate passes the placeholder check (review hold2: an -rc tag may go without its figures).
+    monkeypatch.setattr(rn, "line_for", lambda t: ("a line", ""))
+    assert rn.main(["--tag", "v6.0.0-rc1"]) == 0
+    assert rn.main(["--tag", "v6.0.0"]) == 1
+    monkeypatch.undo()
+    monkeypatch.setattr(rn, "CHANGELOG", log)
     # Another version's entry never counts for this one.
     log.write_text("# Changelog\n\n## v6.0.0 - A\n\n- figures\n\n## v5.2.1 - B\n\n- _to be filled_\n", encoding="utf-8")
     assert rn.placeholder_in_entry("v6.0.0") == ""
@@ -185,8 +191,14 @@ def test_filling_the_final_run_figures_changes_no_compiled_input(tmp_path, monke
     assert "docs/changelog.md" not in gp.CURATED and "docs/changelog.md" not in gp.CURATED_E2
     text = (REPO / "docs" / "changelog.md").read_text(encoding="utf-8")
     entry = re.search(r"^## v6\.0\.0\b.*?(?=^## )", text, re.M | re.S).group(0)
-    marked = re.search(r"^<!-- FINAL RUN FIGURES.*?\n- \*\*The final run on the release commit:\*\*.*?\n(?=\n)", entry, re.M | re.S)
-    filled = text.replace(marked.group(0), "- **The final run on the release commit:** abcdef123 (16 Dec 2026): 44 of 44.\n") if marked else text
+    marked = re.search(
+        r"^<!-- FINAL RUN FIGURES.*?\n- \*\*The final run on the release commit:\*\*.*?\n(?=\n)", entry, re.M | re.S
+    )
+    filled = (
+        text.replace(marked.group(0), "- **The final run on the release commit:** abcdef123 (16 Dec 2026): 44 of 44.\n")
+        if marked
+        else text
+    )
     root = tmp_path / "root"
     shutil.copytree(REPO / "docs", root / "docs")
     packs = []

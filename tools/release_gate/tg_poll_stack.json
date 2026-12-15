@@ -5,8 +5,10 @@
   "rom_elf": "esp32s3_rev0_rom.elf",
   "envs": [
     "esp32s3-cyd",
-    "esp32s3"
+    "esp32s3",
+    "esp32s3-cyd-e1"
   ],
+  "_envs_why": "Lane E2-FLIP: since the v6.0.0 flip the plain names build engine 2; esp32s3-cyd-e1 keeps an engine-1 image measured on every push (checks.yml engine-images builds it) and in build_all.sh.",
   "stack_bytes": 24576,
   "min_free_bytes": 4096,
   "target_free_bytes_by_engine": {"2": 6000},

@@ -218,7 +218,7 @@ static void test_the_engine_2_pack_carries_engine_2s_docs_and_guides() {
   // G78: engine 2's tools, notes and commands, the way back.
   TEST_ASSERT_NOT_NULL(e2find("engine2#tools-that-are-always-on"));
   TEST_ASSERT_NOT_NULL(e2find("engine2#owner-commands"));
-  TEST_ASSERT_NOT_NULL(e2find("ota#going-back-to-the-released-engine"));
+  TEST_ASSERT_NOT_NULL(e2find("ota#going-back-to-the-earlier-engine"));
   // Every body under the clamp, every id unique, and no engine-1 tool or contract name anywhere.
   std::set<std::string> ids;
   bool hasUpdateBack = false;

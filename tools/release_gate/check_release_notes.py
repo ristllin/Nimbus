@@ -156,7 +156,8 @@ def main(argv: "list[str] | None" = None) -> int:
     if line is None:
         print(f"::error::release notes: {why}")
         return 1
-    if args.tag and (held := placeholder_in_entry(tag)):
+    # A release candidate (-rcN) may go without its figures, as it may without its line; the final tag may not.
+    if args.tag and "-rc" not in tag and (held := placeholder_in_entry(tag)):
         print(f"::error::release notes: the changelog entry of {tag} still holds {held!r}: fill it before the tag")
         return 1
     if args.print:
