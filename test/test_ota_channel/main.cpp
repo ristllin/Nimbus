@@ -74,6 +74,8 @@ static void test_parse_ask() {
   TEST_ASSERT_TRUE(ChannelAsk::Show == parseChannelAsk(nullptr, 0));
   TEST_ASSERT_TRUE(ChannelAsk::Candidate == ask("candidate"));
   TEST_ASSERT_TRUE(ChannelAsk::Candidate == ask(" Candidate\n"));
+  TEST_ASSERT_TRUE(ChannelAsk::Candidate == ask("test"));   // the owner's word for it (copy pass)
+  TEST_ASSERT_TRUE(ChannelAsk::Candidate == ask(" Test "));
   TEST_ASSERT_TRUE(ChannelAsk::Stable == ask("stable"));
   TEST_ASSERT_TRUE(ChannelAsk::Stable == ask("STABLE"));
   for (const char* bad : {"cand", "candidates", "beta", "stable now", "candidate x", "on", "1"})
@@ -175,13 +177,16 @@ static void test_every_line_is_plain_and_true() {
         TEST_ASSERT_TRUE(s.find('!') == std::string::npos);
         TEST_ASSERT_TRUE(s.find(" I ") == std::string::npos && s.find("I'm") == std::string::npos);
         if (a == ChannelAsk::Unknown) continue;   // the usage line
-        // The line names the channel in force, never the other one as in force.
-        TEST_ASSERT_TRUE_MESSAGE(s.find(channelSlug(c)) != std::string::npos, line);
+        // The line names the channel in force in the owner's words (copy pass of 15 Dec 2026: "regular versions",
+        // "test versions"), never the other one as in force.
+        if (c == Channel::Candidate) TEST_ASSERT_TRUE_MESSAGE(s.find("test versions") != std::string::npos, line);
+        else TEST_ASSERT_TRUE_MESSAGE(s.find("regular versions") != std::string::npos &&
+                                          s.find("test versions") == std::string::npos, line);
         if (!ok) TEST_ASSERT_TRUE_MESSAGE(s.find("ouldn't") != std::string::npos, line);
       }
     }
   }
-  TEST_ASSERT_TRUE(std::string(channelLine(ChannelAsk::Unknown, false, Channel::Stable)).find("/ota candidate") !=
+  TEST_ASSERT_TRUE(std::string(channelLine(ChannelAsk::Unknown, false, Channel::Stable)).find("/ota test") !=
                    std::string::npos);
 }
 

@@ -521,9 +521,10 @@ static void test_install_gate() {
                                        ? InstallGate::NeedPower : InstallGate::Allowed;
           TEST_ASSERT_EQUAL_INT((int)want, (int)installGate(in(mon, ext, pct, (uint8_t)h)));
         }
-  // The note's copy: plain words, says it is an estimate, one next step, no em dash.
+  // The note's copy: plain words, one next step (keep it plugged in), no em dash (copy pass of 15 Dec 2026).
   const std::string note = kHealthAdvisoryNote;
-  TEST_ASSERT_TRUE(note.find("estimate") != std::string::npos);
+  TEST_ASSERT_TRUE(note.find("plugged in") != std::string::npos);
+  TEST_ASSERT_TRUE(note.find("health") == std::string::npos);
   TEST_ASSERT_TRUE(note.find("\xE2\x80\x94") == std::string::npos);
   TEST_ASSERT_TRUE(note.find("recalibrate") == std::string::npos);
 }
@@ -705,14 +706,16 @@ static void test_update_view() {
   UpdateView dl0 = updateView(State::Downloading, -1, "", "", "");
   TEST_ASSERT_EQUAL_STRING("Installing...", dl0.line);
 
+  // The copy pass of 15 Dec 2026: the cause is a slug, so it stays in the log and /api/state; the screen says
+  // what happens next and carries the support reference.
   UpdateView err = updateView(State::Error, -1, "", "no-release", "v4.4.0");
-  TEST_ASSERT_EQUAL_STRING("Update check failed (no-release)", err.line);  // honest reason
+  TEST_ASSERT_EQUAL_STRING("Couldn't update. Tries again later. (ref U07)", err.line);
   TEST_ASSERT_FALSE(err.busy);
   UpdateView err2 = updateView(State::Error, -1, "", "", "v4.4.0");
-  TEST_ASSERT_EQUAL_STRING("Update check failed. Try again.", err2.line);
+  TEST_ASSERT_EQUAL_STRING(err.line, err2.line);
 
   UpdateView un = updateView(State::Unsupported, -1, "", "", "v4.4.0");
-  TEST_ASSERT_EQUAL_STRING("Updates aren't available on this build.", un.line);
+  TEST_ASSERT_EQUAL_STRING("Updates need a USB cable on this device.", un.line);
 
   TEST_ASSERT_TRUE(updateView(State::Verifying, -1, "", "", "").busy);
   TEST_ASSERT_TRUE(updateView(State::ReadyToReboot, -1, "", "", "").busy);
@@ -772,13 +775,14 @@ static void test_verdict_status_consistency() {
 // CUM-197: a "Check for updates" 409 is always a LOCAL refusal - the copy names
 // the real cause and NEVER blames the network.
 static void test_check_refusal_copy() {
-  TEST_ASSERT_EQUAL_STRING("Can't check: no Wi-Fi. Connect and try again.", checkRefusalCopy("no-wifi"));
-  TEST_ASSERT_EQUAL_STRING("Can't check now: low memory. Try again.", checkRefusalCopy("low-heap"));
-  TEST_ASSERT_EQUAL_STRING("This build doesn't receive updates.", checkRefusalCopy("unsupported"));
-  TEST_ASSERT_EQUAL_STRING("An update is already running.", checkRefusalCopy("busy"));
-  TEST_ASSERT_EQUAL_STRING("An update is already running.", checkRefusalCopy("in-progress"));
-  TEST_ASSERT_EQUAL_STRING("Couldn't start the check. Try again.", checkRefusalCopy("weird"));
-  TEST_ASSERT_EQUAL_STRING("Couldn't start the check. Try again.", checkRefusalCopy(nullptr));
+  TEST_ASSERT_EQUAL_STRING("Not on Wi-Fi. Connect it and try again.", checkRefusalCopy("no-wifi"));
+  TEST_ASSERT_EQUAL_STRING("The device is busy. Try again later. (ref U02)", checkRefusalCopy("low-heap"));
+  TEST_ASSERT_EQUAL_STRING("Updates need a USB cable on this device.",
+                           checkRefusalCopy("unsupported"));
+  TEST_ASSERT_EQUAL_STRING("An update is running. Try again when it's done.", checkRefusalCopy("busy"));
+  TEST_ASSERT_EQUAL_STRING("An update is running. Try again when it's done.", checkRefusalCopy("in-progress"));
+  TEST_ASSERT_EQUAL_STRING("Couldn't check right now. Try again. (ref U01)", checkRefusalCopy("weird"));
+  TEST_ASSERT_EQUAL_STRING("Couldn't check right now. Try again. (ref U01)", checkRefusalCopy(nullptr));
   const char* reasons[] = {"no-wifi", "low-heap", "unsupported", "busy", "in-progress", "weird", ""};
   for (const char* w : reasons) {
     const char* c = checkRefusalCopy(w);
@@ -979,12 +983,13 @@ static void test_hold_notice_is_one_line() {
   char buf[400];
   TEST_ASSERT_TRUE(holdNotice(buf, sizeof buf, "v5.2.0", "mistral", "mistral-large-4-0") > 0);
   TEST_ASSERT_NOT_NULL(strstr(buf, "v5.2.0"));
-  TEST_ASSERT_NOT_NULL(strstr(buf, "(mistral mistral-large-4-0)"));
+  TEST_ASSERT_NULL(strstr(buf, "mistral"));   // the model id is a slug: the log names it (copy pass of 15 Dec 2026)
+  TEST_ASSERT_NOT_NULL(strstr(buf, "/update"));
   TEST_ASSERT_NOT_NULL(strstr(buf, "web page"));
   TEST_ASSERT_NULL(strchr(buf, '\n'));
   TEST_ASSERT_NULL(strstr(buf, "\xE2\x80\x94"));     // no em dash
   TEST_ASSERT_TRUE(holdNotice(buf, sizeof buf, "v5.2.0", "", "") > 0);
-  TEST_ASSERT_NOT_NULL(strstr(buf, "(unknown)"));
+  TEST_ASSERT_NULL(strstr(buf, "unknown"));
   // A free-text model id (a custom endpoint) is cut, so the line always fits the
   // device's 384 B buffer and the version's one notice is never lost.
   const std::string longModel(300, 'm');

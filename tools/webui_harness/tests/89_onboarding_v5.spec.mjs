@@ -181,7 +181,7 @@ const OUTCOMES = [
   ['rejected', { cumulo: { land: { verify: 0 } } }, 'Cumulo Nimbus rejected this key. Check that you copied all of it, or create a new key at app.cumulo-nimbus.ai.'],
   ['nocredits', { cumulo: { land: { verify: -1, vfyReason: 'nocredits' } } }, 'The key works, but the Cumulo Nimbus account has no credit. Add credit at app.cumulo-nimbus.ai, then tap Save & Verify.'],
   ['unreachable', { cumulo: { land: { verify: -1, vfyReason: 'connectfail' } } }, "Couldn't reach Cumulo Nimbus. Check that the device's Wi-Fi has internet"],
-  ['lowmemory', { cumulo: { land: { verify: -1, vfyReason: 'low-memory' } } }, 'Verification deferred: the device is low on working memory'],
+  ['lowmemory', { cumulo: { land: { verify: -1, vfyReason: 'low-memory' } } }, 'The device is busy, so the key check waits.'],
   ['unexpected', { cumulo: { land: { verify: -1 } } }, "Couldn't verify: Cumulo Nimbus gave an unexpected answer."],
 ];
 for (const [name, plan, text] of OUTCOMES) {

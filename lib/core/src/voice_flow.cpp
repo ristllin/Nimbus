@@ -15,20 +15,16 @@ std::string trimmed(const std::string& s) {
   return s.substr(b, e - b + 1);
 }
 
-// "<Provider> error" when the provider is known; the title must fit the ring
-// center, so an unknown slug gets the short generic form.
-std::string errorTitle(const std::string& slug) {
-  const std::string name = providerName(slug);
-  return name == providerName("") ? std::string("Voice error") : name + " error";
-}
+// The copy pass of 15 Dec 2026: one title for a voice service failure, whoever the service
+// is (the person did not pick a speech-to-text company); the status rides only in the ref.
+std::string errorTitle(const std::string&) { return "Voice problem"; }
 
 std::string httpDetail(int http) {
   const std::string code = std::to_string(http);
-  if (http == 0) return "No answer from speech-to-text. Try again.";
-  if (http == 401 || http == 403)
-    return "Key rejected (HTTP " + code + "). Check it in the web app.";
-  if (http == 429) return "Too many requests (HTTP 429). Wait a minute.";
-  return "Speech-to-text HTTP " + code + ". Try again.";
+  if (http == 0) return "The voice service didn't answer. Try again. (ref V01)";
+  if (http == 401 || http == 403) return "Voice can't sign in. Check the web page. (ref V02-" + code + ")";
+  if (http == 429) return "Voice is busy right now. Wait a minute and try again. (ref V03)";
+  return "The voice service had a problem. Try again. (ref V04-" + code + ")";
 }
 
 RGB scaled(RGB c, uint8_t lvl) {
@@ -114,8 +110,8 @@ const char* outcomeName(Outcome o) {
 }
 
 std::string blockedLine(Block b) {
-  if (b == Block::Updating) return "Updating firmware. Try again after the restart.";
-  return "Voice needs a speech-to-text key. Set one in the web app.";
+  if (b == Block::Updating) return "The device is updating. Try again after it restarts.";
+  return "Voice isn't set up yet. Set it up on the web page.";
 }
 
 Line lineFor(Outcome o, const SttResult& r) {
@@ -127,14 +123,15 @@ Line lineFor(Outcome o, const SttResult& r) {
       return {"Voice unavailable",
               r.refusal.empty() ? std::string("Try again soon.") : r.refusal};
     case Outcome::SttBadReply:
-      return {errorTitle(r.provider), "Unreadable speech-to-text reply. Try again."};
+      return {errorTitle(r.provider), "Something went wrong with voice. Try again. (ref V05)"};
     case Outcome::Busy:
-      return {"Busy", "Another request is running. Try again in a moment."};
-    case Outcome::NoAudio:         return {"No audio", "The mic recorded nothing. Try again."};
+      return {"Still busy", "Finishing your last request. Try again in a moment."};
+    case Outcome::NoAudio:
+      return {"Didn't hear you", "Hold the button while you speak, then try again. (ref V06)"};
     case Outcome::EmptyTranscript: return {"Didn't catch that", "Hold the mic button and speak."};
     case Outcome::TurnError:
-      return {"No answer", "The assistant could not finish. Try again."};
-    case Outcome::NoReply:         return {"No reply", "Nothing came back. Try again."};
+      return {"No answer", "Something went wrong with that answer. Try again. (ref V07)"};
+    case Outcome::NoReply:         return {"No answer", "No answer came back. Try asking again. (ref V08)"};
   }
   return {};
 }
@@ -264,7 +261,7 @@ bool Flow::press(uint32_t now) {
 
 bool Flow::release(uint32_t now) {
   if (phase_ != Phase::Recording) return false;
-  line_ = Line{"Transcribing", "One moment."};
+  line_ = Line{"Got it", "One moment."};
   return go(Phase::Transcribing, now);
 }
 

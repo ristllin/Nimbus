@@ -71,10 +71,9 @@ the **Models** page shows a badge:
   balance. Top up with the provider, then tap **Verify**.
 - **Couldn't reach the provider**: a network problem, not a key problem. Check
   Wi-Fi and tap **Verify** again.
-- **Verification deferred**: the device was low on working memory, so it saved the
-  key and skipped the check. Nothing is wrong with the key. It is checked again
-  automatically when memory frees up, or tap **Verify** to retry now. Hover this
-  badge to see the memory numbers behind it.
+- **Check waiting**: the device was busy, so it saved the key and the check waits.
+  Nothing is wrong with the key. It is checked again automatically soon, or tap
+  **Verify** to try now.
 
 ---
 

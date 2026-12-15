@@ -1,12 +1,13 @@
 // Lane E2-PAR1 (review par-rules-1): on engine 2 a routine run is bounded by the owner's loop deadline
 // (orchLoopDlS), so the Tools page keeps the "Time limit, seconds" control there and says under it what it
-// bounds; a setting engine 2 does not read at all (Record tool calls) stays hidden with its one line.
+// bounds; a setting engine 2 does not read at all (Record tool calls) stays hidden, with no line.
 //
 // T4 (host) tier: /api/orch is overridden with an engine-2 payload carrying the device's inert rows.
 import { test, expect } from '@playwright/test';
 import { seedToken, openApp } from './_helpers.mjs';
 
-const kLine = 'On the new engine this bounds each routine run (never under 180 s); Hard time limit below bounds a turn.';
+// The copy pass of 15 Dec 2026: the kept control's line in the person's words; a hidden one has no line.
+const kLine = 'How long each routine may run (at least 3 minutes).';
 
 const prov = (hasKey) => ({ hasKey, verify: hasKey ? 1 : -1, vts: hasKey ? 1700000000 : 0, orchModel: '', subModel: '', choices: '' });
 
@@ -28,7 +29,7 @@ function orchPayload() {
     jobs: [],
     engine: 2,
     inert: [
-      ['orchTrace', 'The new engine always keeps the record of each turn; this switch does nothing there.', 0],
+      ['orchTrace', '', 0],
       ['loopDeadline', kLine, -1],
     ],
   };

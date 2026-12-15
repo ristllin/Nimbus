@@ -349,13 +349,16 @@ void drawDegradedStrip(Fb565& fb, const Layout& L, Rendered& r, const ScreenCtx&
 }
 
 // The legend inside the on-screen ring (pure code motion out of drawRingHome): the voice
-// line while hold-to-talk is live, else "Nothing running", else the focused session.
+// line while hold-to-talk is live, else "Ready" (what the mode is waiting for), else the focused session.
 static void drawRingLegend(Fb565& fb, const ScreenCtx& ctx, int cx, int cy, int inner) {
   if (!ctx.voiceTitle.empty()) {
     ringVoiceStatus(fb, cx, cy, inner, ctx);
   } else if (ctx.jobs.empty()) {
-    ringCenterLine(fb, cx, cy - 8, inner, "Nothing running", kInk);
-    ringCenterLine(fb, cx, cy + 8, inner, "no sessions yet", kInk3);
+    // The copy pass of 15 Dec 2026: what the device is ready for, not what it lacks (at most 16
+    // characters: the inner circle under a degraded strip is 96 px).
+    const bool notifier = ctx.modeName && std::string(ctx.modeName) == "notifier";
+    ringCenterLine(fb, cx, cy - 8, inner, "Ready", kInk);
+    ringCenterLine(fb, cx, cy + 8, inner, notifier ? "Alerts show here" : "Hold to talk", kInk3);
   } else {
     const int fi = (ctx.cursorJob >= 0 && ctx.cursorJob < int(ctx.jobs.size()))
                      ? ctx.cursorJob : 0;
@@ -375,7 +378,7 @@ static void drawRingLegend(Fb565& fb, const ScreenCtx& ctx, int cx, int cy, int 
 
 // Hold-to-talk: a tall button on the RIGHT (orchestrator only). Pressed state
 // fills brighter so a touch is felt instantly (ctx.micHeld set by the device);
-// while a turn is processing it draws inactive ("wait") - a hold then does
+// while a turn is processing it draws inactive ("One moment") - a hold then does
 // nothing, and the button says so instead of looking ready (CUM-456).
 constexpr int kRingMicW = 84;   // right-side strip for the mic
 
@@ -386,10 +389,19 @@ static void drawRingMic(Fb565& fb, const Layout& L, Rendered& r, const ScreenCtx
   const bool busy = ctx.micBusy;   // never held at the same time (held = recording)
   const uint16_t fill = ctx.micHeld ? kInk : busy ? kRaise2 : kTeal;
   const uint16_t ink = busy ? kInk3 : kBg;
-  const char* word = busy ? "wait" : "hold";
+  const char* word = busy ? "One moment" : "Hold to talk";
   fb.fillRoundRect(bx, by, bw, bh, L.cardRadius, fill);
   iconMic(fb, bx + bw / 2, by + bh / 2 - 9, ink);
-  fb.text(bx + (bw - fb.textWidth(word, 1)) / 2, by + bh / 2 + 7, word, ink, 1);
+  // A word that would touch the button's edges goes on two lines, split at its last space.
+  const std::string w = word;
+  const size_t sp = w.rfind(' ');
+  if (fb.textWidth(w, 1) > bw - 8 && sp != std::string::npos) {
+    const std::string a = w.substr(0, sp), b = w.substr(sp + 1);
+    fb.text(bx + (bw - fb.textWidth(a, 1)) / 2, by + bh / 2 + 7, a, ink, 1);
+    fb.text(bx + (bw - fb.textWidth(b, 1)) / 2, by + bh / 2 + 19, b, ink, 1);
+  } else {
+    fb.text(bx + (bw - fb.textWidth(w, 1)) / 2, by + bh / 2 + 7, w, ink, 1);
+  }
   push(r, bx, by, bw, bh, TapRegion::Action::Mic);
 }
 
@@ -1039,7 +1051,7 @@ void drawAsk(Fb565& fb, const Layout& L, Rendered& r, const ScreenCtx& ctx) {
 void drawVoice(Fb565& fb, const Layout& L, Rendered& r, const ScreenCtx& ctx) {
   drawHeader(fb, L, r, ctx, {"Voice", false});
   const char* what = ctx.voice == attn::VoiceStage::Recording  ? "Listening"
-                   : ctx.voice == attn::VoiceStage::Processing ? "Transcribing"
+                   : ctx.voice == attn::VoiceStage::Processing ? "Got it"
                    : ctx.voice == attn::VoiceStage::Speaking   ? "Speaking"
                                                                : "Ready";
   // Recording breathes red on the ring; the screen uses the same colour so the

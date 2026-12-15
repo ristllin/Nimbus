@@ -30,7 +30,8 @@ import kit
 pytestmark = [pytest.mark.hil, pytest.mark.net]
 
 LEG = "f_reboot_mid_turn"
-NOTICE_RE = re.compile(r"restart|restarted|interrupted|cut|send it again|could not be processed", re.I)
+# "skipped": the poison notice's words since the copy pass of 15 Dec 2026 ("...so the device skipped it...").
+NOTICE_RE = re.compile(r"restart|restarted|interrupted|cut|send it again|could not be processed|skipped", re.I)
 BOUNDS = g.Bounds(max_paid_turns=2, max_provider_requests=8, max_identical=5, notices=(1, 1), usable_within_s=180.0)
 
 

@@ -245,7 +245,7 @@ release, and no release moves running Virtual Nimbus instances by itself.
   band while a check or install runs and after it settles: a progress bar (the
   download percent while installing, an indeterminate bar while checking) plus a
   result line ("Checking for updates...", "Up to date - vX", "Update available:
-  vX", or "Update check failed (reason)"). The web page's Software update group
+  vX", or "Couldn't update. Tries again later. (ref U07)"; the reason is in the device log). The web page's Software update group
   shows the same states.
 - **Install**: the web page's **Install Update** button, the device menu's
   Settings > Software update > "Install vX" row (confirm: Cancel / Install and
@@ -378,7 +378,7 @@ between messages.
 
 If the poll cannot take it either (Notifier mode, no poll task, or too little
 free memory even for the download), the request is refused as before: `409` with
-`err` `low-heap` and "Can't check now: low memory. Try again."
+`err` `low-heap` and "The device is busy. Try again later. (ref U02)"
 
 Telegram `/update` follows the same rule. It runs on the poll itself, so an
 install it starts begins right after its reply is sent. When it first has to
@@ -411,8 +411,9 @@ normal install does: the battery check applies, and the device restarts on the o
 in about two minutes.
 
 When the stable release has no image for the device's release type (a test image, or a board
-whose type is not known), `/update back` says so and names the type: go back over USB instead
-with the web flasher, which installs the stable release and sets the type. The Software update
+whose type is not known), `/update back` says the device can't go back over Wi-Fi (ref U05) and
+to go back over USB with the installer page (the web flasher, which installs the stable release
+and sets the type); the type itself is in the device log. The Software update
 panel says the same in place of "You are on the latest version." When no stable release is
 published at all (a fork, or between releases), `/update back` says there is nothing to go back
 to yet.

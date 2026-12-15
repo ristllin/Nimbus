@@ -64,18 +64,22 @@ namespace {
 // ASCII, sentence case, no em dash, no exclamation: what happened, then the step.
 struct Refusal { const char* code; const char* line; };
 // An upstream's or the platform's trouble: never read as the owner's key or wallet.
-constexpr const char* kVoiceServicePaused = "Voice is paused by the service for now. Try again later.";
+// The copy pass of 15 Dec 2026: each line fits the ring center (four lines of 17 characters), so a
+// Cumulo account line names the Cumulo site without the full table wording.
+constexpr const char* kVoiceServicePaused = "Voice is unavailable for now. Try again later. (ref V09)";
+constexpr const char* kVoiceBusy = "Voice can't listen right now. Try again in a moment.";
+constexpr const char* kVoiceUnreadable = "Voice couldn't process that recording. Try again. (ref V10)";
 constexpr Refusal kRefusals[] = {
     {"funding_cap_reached",    kVoiceServicePaused},
-    {"rate_limited",           "Voice is busy right now. Wait a moment and try again."},
-    {"credits_held_in_flight", "Voice is busy right now. Wait a moment and try again."},
-    {"insufficient_credits",   "The credit balance is empty. Add credits in the portal."},
-    {"credits_or_subscription_required", "Voice needs credits or a plan. Add credits in the portal."},
-    {"budget_exceeded",        "This device reached its monthly limit. Raise it in the portal."},
-    {"account_suspended",      "This account is suspended. Contact support."},
-    {"insufficient_credits_for_call", "This recording is larger than the remaining credits allow."},
-    {"audio_duration_unknown", "Could not read that recording. Try again."},
-    {"unsupported_media_type", "That audio format is not supported."},
+    {"rate_limited",           kVoiceBusy},
+    {"credits_held_in_flight", kVoiceBusy},
+    {"insufficient_credits",   "Cumulo credit ran out. Add credits on the Cumulo site. (ref A12)"},
+    {"credits_or_subscription_required", "Voice needs a plan or credits. Add credits on the Cumulo site."},
+    {"budget_exceeded",        "Your Cumulo monthly limit is reached. Raise it on its website."},
+    {"account_suspended",      "Your Cumulo account is on hold. Contact Cumulo. (ref A12)"},
+    {"insufficient_credits_for_call", "Not enough credit for a message this long. Try a shorter one."},
+    {"audio_duration_unknown", kVoiceUnreadable},
+    {"unsupported_media_type", kVoiceUnreadable},
 };
 const Refusal* findRefusal(const std::string& code) {
   for (const Refusal& r : kRefusals)

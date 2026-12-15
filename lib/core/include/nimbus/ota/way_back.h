@@ -73,12 +73,13 @@ inline BackStep backStep(const BackAsk& a) {
   return settledStep(a);
 }
 
-// E2-Z65: the stable release has no image for this release type (type "" reads "not set").
+// E2-Z65: the stable release has no image for this release type. The type stays out of the owner's line (the copy
+// pass of 15 Dec 2026: no slugs in a person's words); the way that works is the cable. The installer page's address
+// is not settled yet (an open question of the copy pass), so the line names the page without a link.
 inline std::string noImageLine(const char* type) {
-  return "The stable release has no image for this device's release type (" +
-         std::string(type && *type ? type : "not set") +
-         "), so it can't go back over the air. Go back over USB instead: the web flasher installs the stable "
-         "release and sets the release type.";
+  (void)type;
+  return "This device can't go back over Wi-Fi. Connect it to a computer with a USB cable and use the installer page "
+         "to go back. (ref U05)";
 }
 
 // The owner's line for a step (Telegram copy: plain, no '"', names the next step).
@@ -86,28 +87,28 @@ inline std::string backLine(BackStep s, const char* latest, const char* running,
   const std::string l = latest ? latest : "", r = running ? running : "";
   switch (s) {
     case BackStep::Busy: return "An update is already installing. Send /update back again when it is done.";
-    case BackStep::Unsupported: return "This build can't update itself. Go back over USB instead.";
-    case BackStep::StartCheck:
-      return "Switched to the stable channel and checking the stable release. Send /update back again in a minute.";
-    case BackStep::Waiting: return "Still checking the stable release. Send /update back again in a minute.";
-    case BackStep::CheckFailed: return "Couldn't check the stable release. Send /update back to try again.";
+    case BackStep::Unsupported:
+      return "This device can't go back over Wi-Fi. Connect it to a computer with a USB cable and use the installer "
+             "page.";
+    case BackStep::StartCheck: return "Checking for the previous regular version. Send /update back again in a minute.";
+    case BackStep::Waiting: return "Still checking. Send /update back again in a minute.";
+    case BackStep::CheckFailed: return "Couldn't check for the previous version. Send /update back to try again. (ref U04)";
     case BackStep::Offer:
-      return "The stable release is " + l + ", older than this firmware (" + r +
-             "). Send /update back yes to install it. Files, rules and the conversation stay on the device. Notes saved "
-             "on this firmware are kept, but " + l + " does not use them.";
+      return "You can go back to version " + l + " (you're on " + r +
+             "). Your files, rules and conversations stay. The assistant won't use what it learned since " + r +
+             " until you update again; nothing is deleted. Send /update back yes to go back.";
     case BackStep::Install:
-      return "Installing " + l + ". The device downloads, verifies and restarts in about two minutes. Keep it "
-             "powered on. Files, rules and the conversation stay on the device. Notes saved on this firmware are kept, "
-             "but " + l + " does not use them.";
+      return "Going back to version " + l +
+             ". The device restarts in about two minutes; keep it plugged in. Your files, rules and conversations stay.";
     case BackStep::NothingOlder:
-      return "The stable release (" + (l.empty() ? std::string("none found") : l) + ") is not older than this firmware (" +
-             r + "), so there is nothing to go back to.";
+      // The regular version is not older than this one (the same version, a newer one, or one it can't read).
+      return "There's no earlier regular version to go back to (you're on " + r + ").";
     case BackStep::NeedPower:
-      return "The battery is too low to install " + l + ". Connect power, then send /update back yes again.";
+      return "The battery is too low to go back to version " + l + ". Plug the device in, then send /update back yes again.";
     case BackStep::NoImage:
       return noImageLine(type);
     case BackStep::NoRelease:
-      return "There is no stable release published yet, so there is nothing to go back to over the air.";
+      return "There's no earlier version to go back to yet.";
   }
   return std::string();
 }

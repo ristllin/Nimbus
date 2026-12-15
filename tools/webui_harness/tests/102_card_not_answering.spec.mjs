@@ -1,7 +1,8 @@
 // Lane E2-B4 (ruling 187): a card that does not answer. The device only learns "did not mount", so it cannot tell
 // an empty slot from a fitted card that set up and then answered no read (the Light bench board, lanes E2-B2 and
 // E2-B3). No page line claims that no card is fitted: each says no card is answering and gives both ways out in
-// order (unplug the power and any battery for ten seconds; then reseat or replace). The Health rows show the
+// order (unplug the power and any battery for ten seconds; then take the card out and push it back in, or replace
+// it: the copy pass of 15 Dec 2026). The Health rows show the
 // device's own lines (the microSD row, and the audio rows named from the board) as the device sends them.
 // Made-up states; both widths (the desktop and phone projects).
 import { test, expect } from '@playwright/test';
@@ -9,8 +10,9 @@ import { seedToken, openApp, assertPane } from './_helpers.mjs';
 import { MEM_STATS, FILES_LIST } from '../fixtures.mjs';
 
 const SD_LINE =
-  'no card is answering (memory runs on flash). If a card is fitted, unplug the power and any battery for ten ' +
-  'seconds and plug it in again; if it still does not answer, reseat or replace the card';
+  'no memory card is answering (memories are kept on the device). If a card is in it, unplug the power and any ' +
+  "battery for ten seconds, then plug it back in; if that doesn't help, take the card out and push it back in, or " +
+  'replace it';
 const HEALTH = {
   ok: 7, degraded: 1, absent: 0,
   components: [
@@ -35,7 +37,7 @@ async function noCard(page, sdMissing) {
 function waysOutInOrder(text) {
   const t = text.toLowerCase();
   const unplug = t.indexOf('unplug the power and any battery for ten seconds');
-  const reseat = t.indexOf('reseat or replace');
+  const reseat = t.indexOf('push it back in');
   expect(unplug, text).toBeGreaterThanOrEqual(0);
   expect(reseat, text).toBeGreaterThan(unplug);
 }

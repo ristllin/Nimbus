@@ -958,12 +958,14 @@ DRIVE_LINES = ("injected page", "TGINJECT", "test inject")
 
 
 def replay_bounds(copies: int) -> g.Bounds:
-    """The replay legs' table: one paid turn, one turn's head requests, one notice. A
+    """The replay legs' table: one paid turn, one turn's head requests, no notice (the
+    copy pass of 15 Dec 2026: a repeat the duplicate guard skipped is handled, so the
+    person is told nothing; the log line "guard skipped a repeat" keeps it). A
     re-served copy may leave one receipt line of its own (taken in, already in the
     history), so no line may repeat more often than the page was served: a loop
     multiplies lines beyond the deliveries."""
     return g.Bounds(
-        max_paid_turns=1, max_provider_requests=8, max_identical=copies + 1, notices=(1, 1), usable_within_s=180.0
+        max_paid_turns=1, max_provider_requests=8, max_identical=copies + 1, notices=(0, 0), usable_within_s=180.0
     )
 
 

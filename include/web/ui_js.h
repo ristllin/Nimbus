@@ -1937,11 +1937,13 @@ R"=====(
       const CK=window.CLOCK;
       if(l.enabled&&!l.why&&l.nextRun>0&&CK&&CK.synced)sched+='<br><span class=hint>'+fmtIn(l.nextRun-CK.epoch)+'</span>';
       const pend=l.byAgent&&!l.approved;
-      const status=pend?'<b style="color:#e5a">pending approval</b>':(l.why?'<span class=hint>'+esc(l.why)+'</span>':esc(l.lastResult||'ok'));
+      const LASTRUN={ok:'worked',fail:'didn\'t finish',skipped:'skipped',none:'not run yet',paused:'paused'};
+      const lr=l.lastResult||'ok';
+      const status=pend?'<b style="color:#e5a">pending approval</b>':(l.why?'<span class=hint>'+esc(l.why)+'</span>':esc('Last run: '+(LASTRUN[lr]||lr)));
       const btns=pend
         ?'<button data-act=approve data-id="'+l.id+'">Approve</button> <button data-act=delete data-id="'+l.id+'">Deny</button>'
         :(l.enabled?'<button data-act=pause data-id="'+l.id+'">Pause</button>':'<button data-act=resume data-id="'+l.id+'">Resume</button>')+(l.reserved?'':' <button data-act=delete data-id="'+l.id+'">Delete</button>');
-      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc((l.prompt||'').slice(0,64))+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>'+(l.firesToday||0)+' today &middot; '+(l.tokensToday||0)+' tok</span></td><td>'+btns+'</td></tr>';
+      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc((l.prompt||'').slice(0,64))+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td>'+btns+'</td></tr>';
     }).join('')+'</tbody></table>';
     el.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{
       const fd=new FormData(); fd.append('action',b.dataset.act); fd.append('id',b.dataset.id);
@@ -1957,7 +1959,7 @@ R"=====(
       }).catch(()=>{setTimeout(loadLoops,500);
         fbState('lpMsg','error','Couldn\'t apply that change - try again.');});
     });
-  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines</span>';});
+  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Reload the page.</span>';});
 }
 )====="
 // ---- Wake-ups (CUM-72, N2 /api/wakeups) ------------------------------------
@@ -2029,7 +2031,7 @@ function initLoopForm(){
   kind.onchange=upd; upd();
   $('lpCreate').onclick=()=>{
     const name=$('lpName').value.trim(), prompt=$('lpPrompt').value.trim();
-    if(!name||!prompt){$('lpMsg').textContent='Name and prompt are required.';return;}
+    if(!name||!prompt){$('lpMsg').textContent='Add a name and what the routine should do.';return;}
     const sched={kind:kind.value};
     if(kind.value==='interval') sched.every_seconds=Math.max(300,(+$('lpEvery').value||360)*60);
     else{ sched.at=$('lpAt').value; if(kind.value==='weekly') sched.days=[...document.querySelectorAll('.lpday:checked')].map(c=>c.value); }
@@ -2447,33 +2449,25 @@ R"=====(
 const VFYREASON={
   nocredits:      {cls:'bad', txt:'Needs credits or subscription'},
   suspended:      {cls:'bad', txt:'Account suspended'},
-  router_outdated:{cls:'warn',txt:'Router needs an update'},
-  'low-memory':   {cls:'unk', txt:'Verification deferred'},
+  router_outdated:{cls:'warn',txt:'Can\'t check yet: Cumulo is updating. Your key is saved.'},
+  'low-memory':   {cls:'unk', txt:'Check waiting'},
   connectfail:    {cls:'unk', txt:'Couldn\'t reach the provider'},
   tlsbusy:        {cls:'unk', txt:'Busy now. Retry in a moment.'},
   cleartext:      {cls:'bad', txt:'Needs an https:// address'},
 };
 )====="
 // CUM-447: the full "what happened, what happens next" line for a low-memory
-// deferral, shared by the pill hover and the hint under the key field.
+// deferral, shared by the pill hover and the hint under the key field. The copy pass
+// of 15 Dec 2026: no byte figures (the device log and /api/orch keep vfyMax8/vfyFloor).
 R"=====(
-const DEFER_MSG='Verification deferred: the device is low on working memory right now. Your key is saved; it is checked again automatically when memory frees up, or tap Verify to retry.';
-)====="
-// The measured number for the hover, when the device reported it: "Largest free
-// block 11 KB, needs 8 KB." (max8/floor are bytes; 0 when not reported).
-R"=====(
-function deferNum(p){
-  const need=p&&p.vfyFloor?Math.round(p.vfyFloor/1024):8;
-  if(!p||!p.vfyMax8)return '';
-  return ' Largest free block '+Math.round(p.vfyMax8/1024)+' KB, needs '+need+' KB.';
-}
+const DEFER_MSG='The device is busy, so the key check waits. Your key is saved and is checked automatically soon, or tap Verify to try now.';
 function vfyBadge(v,ts,reason,p){
   if(v===1) return '<span class="badge vfy ok">verified</span>';   // a real pass always wins
 )====="
   // An honest reason from the verify surface renders whenever present (item 4).
 R"=====(
   const r=reason&&VFYREASON[reason];
-  if(r){const tip=reason==='low-memory'?' title="'+(DEFER_MSG+deferNum(p)).replace(/"/g,'&quot;')+'"':'';
+  if(r){const tip=reason==='low-memory'?' title="'+DEFER_MSG.replace(/"/g,'&quot;')+'"':'';
     return '<span class="badge vfy '+r.cls+'"'+tip+'>'+r.txt+'</span>';}
   if(ts===0) return p&&p.keyOk?'<span class="badge vfy ok">key accepted, models not checked</span>':'<span class="badge vfy unk">unverified</span>';
   if(v===0)  return '<span class="badge vfy bad">key rejected</span>';
@@ -2605,7 +2599,7 @@ R"=====(
     .then(res=>{
       if(!res)return lost();
       if(res.ok){needStart=false;return poll(24,2000);}
-      if(res.status!==409)return done({ok:false,txt:'Couldn\'t start the check (HTTP '+res.status+'). Reload the page and try again.'},null);
+      if(res.status!==409)return done({ok:false,txt:'Couldn\'t start the check. Reload the page and try again. (ref W06-'+res.status+')'},null);
       if(res.why==='turn'){needStart=false;say('The assistant is finishing a reply. Your key is saved and is checked right after.');return poll(45,2000);}
       if(res.why==='low-memory'){needStart=false;return poll(3,1000);}
       say('Another check is running. Waiting for it…');
@@ -2837,13 +2831,13 @@ function setKeyInfo(name,p){
   if(o){const t=p&&p.hasKey?keyOwnerText(p):'';o.textContent=t;o.style.display=t?'':'none';}
 }
 )====="
-// CUM-447: reflect a live low-memory deferral in the hint under the key field. The
-// full sentence is shown; the measured number rides the hover (title) with the pill.
+// CUM-447: reflect a live low-memory deferral in the hint under the key field (the full
+// sentence, also on the hover).
 R"=====(
 function setDeferHint(name,p){
   const e=$('dhint_'+name); if(!e)return;
   if(p&&p.verify===-1&&p.vfyReason==='low-memory'){
-    e.textContent=DEFER_MSG; e.title=DEFER_MSG+deferNum(p);
+    e.textContent=DEFER_MSG; e.title=DEFER_MSG;
   }else{e.textContent=''; e.title='';}
 }
 function provRow(name,p){
@@ -3241,7 +3235,7 @@ function renderSafety(d){
   var box=$('safetyList');
   if(box){
     var ents=d.entries||[];
-    if(!ents.length){box.innerHTML='<p class=hint>Nothing flagged. The scanner has not blocked or suspected anything.</p>';}
+    if(!ents.length){box.innerHTML='<p class=hint>Nothing flagged. Nothing has been blocked or held for review.</p>';}
     else{
       var h='';
       ents.forEach(function(e){
@@ -3294,7 +3288,9 @@ function safetyApprove(id){
   fetch('/api/safety/approve',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:'id='+encodeURIComponent(id)+'&scope='+encodeURIComponent(scope)})
     .then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j})))
-    .then(x=>{toast(x.s===200?'Approved':(x.j.error||'Approve failed'));loadSafety();}).catch(failToast);
+    // A refusal (4xx) means the item or its rule is gone; the device's code-style words stay off the page.
+    .then(x=>{toast(x.s===200?'Approved':x.s>=400&&x.s<500?'That item is no longer listed. The list is up to date.'
+      :'Couldn\'t approve. Try again.');loadSafety();}).catch(failToast);
 }
 function safetyDismiss(id){
   fetch('/api/safety/dismiss',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
@@ -3314,7 +3310,7 @@ R"=====(
     .then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j})))
     .then(x=>{
       if(x.s===202){toast('Reporting');_safetyPoll(6);}
-      else toast(x.j.error||'Report failed');
+      else toast(x.j.error||'Couldn\'t send the report. Try again.');
       loadSafety();
     }).catch(failToast);
 }
@@ -4742,11 +4738,10 @@ R"=====(
 R"=====(
     const tb=$('tierbanner');
     if(tb){ if(d.sdMissing){tb.style.display='block';tb.className='warnbox';
-        tb.textContent='The memory card is not answering. Your saved memories are safe on the card, not lost. Unplug the power and any battery for ten seconds and plug it in again; if it still does not answer, reseat or replace the card.';}
+        tb.textContent='The memory card is not answering. Your saved memories are safe on the card, not lost. Unplug the power and any battery for ten seconds, then plug it back in; if that doesn\'t help, take the card out and push it back in, or replace it.';}
       else if(!d.sdPresent){tb.style.display='block';tb.className='warnbox';
-        tb.textContent='⚠ No memory card is answering - memory is limited to '+(d.maxVectors||0)+
-          ' entries on internal storage, with no durable media or history. If a card is fitted, unplug the power and any battery for ten seconds and plug it in again; if it still does not answer, reseat or replace it. With no card, fit a FAT32 card for full storage.'
-          +(d.flashFull?' Internal storage is full - new memories are not being saved.':'');}
+        tb.textContent='No memory card is answering, so the device keeps fewer memories and no files or long history. If a card is in it, unplug the power and any battery for ten seconds, then plug it back in; if that doesn\'t help, take the card out and push it back in, or replace it. With no card, add a FAT32 card for full storage.'
+          +(d.flashFull?' The device\'s storage is full, so new memories aren\'t being saved.':'');}
       else{tb.style.display='none';} }
     $('emblock').style.display=d.embedLocked?'inline-block':'none';
     _embState=d;   // remember current config + lock + count for the save flow
@@ -5226,7 +5221,7 @@ function loadFiles(){
     cardBusyNote(box,false);
     if($('filesStat'))$('filesStat').textContent=d.present
       ?((d.count||0)+' stored files · '+_fbytes(d.bytes)+' used'+(d.freeBytes!==undefined?(' · '+_fbytes(d.freeBytes)+' free'):''))
-      :'No memory card is answering. If a card is fitted, unplug the power and any battery for ten seconds and plug it in again; if it still does not answer, reseat or replace it. With no card, fit one to store files.';
+      :'No memory card is answering. If a card is in it, unplug the power and any battery for ten seconds, then plug it back in; if that doesn\'t help, take the card out and push it back in, or replace it. With no card, add one to store files.';
 )====="
     // Real card size/free + the file quota with a caption (CUM-68, N5 payload).
 R"=====(
@@ -5414,7 +5409,7 @@ function loadSkills(){
   const box=$('skList'); if(!box)return Promise.resolve();_skAt=Date.now();
   return fetch('/api/skills/list').then(jok).then(d=>{
     cardBusyNote(box,false);
-    $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No memory card answering - skills live on internal flash (read-only built-ins)')
+    $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No memory card is answering, so only the built-in skills are available.')
       +(d.auto?' - the assistant may approve its own skill changes':'');
     const auto=$('skAuto'); if(auto)auto.checked=!!d.auto;
     const sk=SKALL=d.skills||[];if(document.activeElement===$('skId'))skDrop(true);
@@ -5443,11 +5438,11 @@ R"=====(
     const skOp=(sel,url,ok)=>box.querySelectorAll(sel).forEach(a=>a.onclick=e=>{e.preventDefault();
       const fd=new FormData();fd.append('id',a.dataset.skid||a.dataset.skapprove||a.dataset.skdeny||a.dataset.skdiscard);
       fetch(url,{method:'POST',body:fd}).then(jok)
-        .then(()=>{toast(ok);loadSkills();}).catch(()=>toast('Failed'));});
+        .then(()=>{toast(ok);loadSkills();}).catch(()=>toast('Couldn\'t update the skill. Try again. (ref N07)'));});
     skOp('a[data-skapprove]','/api/skills/approve','Skill approved');
     skOp('a[data-skdeny]','/api/skills/deny','Skill denied');
     skOp('a[data-skdiscard]','/api/skills/discard','Edit discarded');return sk;
-  }).catch(e=>{if(!onCardBusy(e,'skills',loadSkills,box))box.innerHTML='<span class=hint>Skills unavailable</span>';});
+  }).catch(e=>{if(!onCardBusy(e,'skills',loadSkills,box))box.innerHTML='<span class=hint>Couldn\'t load skills. Reload the page.</span>';});
 }
 )====="
 // The D-4 switch: "the assistant may approve its own skill changes".
@@ -5456,7 +5451,7 @@ $('skAuto')&&($('skAuto').onchange=()=>{
   const fd=new FormData();fd.append('on',$('skAuto').checked?'on':'off');
   fetch('/api/skills/auto',{method:'POST',body:fd}).then(jok)
     .then(()=>toast($('skAuto').checked?'The assistant may approve its own changes':'Changes wait for your approval again'))
-    .catch(()=>{$('skAuto').checked=!$('skAuto').checked;toast('The switch could not be written');});
+    .catch(()=>{$('skAuto').checked=!$('skAuto').checked;toast('Couldn\'t save that setting. Try again. (ref N01)');});
 });
 var _skLoaded='',_skBase='',_skSeq=0,_skAt=0,_skAgreed='',_skBusy='',_skFresh='';
 const _skId=/^[A-Za-z0-9_-]{1,23}$/,_skSay=t=>{$('skMsg').textContent=t;},_skNone='Open a skill or create a new one first.',
@@ -5850,7 +5845,7 @@ function _turnChip(bubble,row){
   // Served-by disclosure (CUM-236): d.host/d.model are the failover-final head, so
   // annotate them "served by ... (fallback)" when the turn substituted.
 R"=====(
-  if(d.host)bits.push((d.fallback?'served by ':'')+d.host+(d.model?' · '+d.model:'')+(d.fallback?' (fallback)':''));
+  if(d.host)bits.push(d.fallback?('Answered by a backup AI service ('+_provLabel(d.host)+')'):(d.host+(d.model?' · '+d.model:'')));
 )====="
   // More than one provider billed this turn (a switch mid-turn): say which and how much.
   // A row the device had to shrink drops the model: [host,in,out] instead of
@@ -5861,7 +5856,7 @@ R"=====(
       return String(v[0]||'')+(m?' · '+m:'')+' '+_tok(v[i])+'/'+_tok(v[i+1]);}).join(', '));
   if(d.tools)bits.push(d.tools+' tool call'+(d.tools>1?'s':''));
   if(d.in||d.out)bits.push(_tok(d.in)+' in / '+_tok(d.out)+' out');
-  if(d.ok===false)bits.push('failed'+(d.err?': '+d.err:''));
+  if(d.ok===false)bits.push('Didn\'t finish (ref W04)');   // the cause (d.err) is in the device log
   if(!bits.length)return;
   const c=document.createElement('div');
   c.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.8';
@@ -5896,7 +5891,7 @@ R"=====(
       a.onclick=()=>{a.disabled=true;a.textContent='Loading…';
         _tfetch('/api/mem/blob?path='+encodeURIComponent(x.blob))
           .then(t=>{pre.textContent=t;a.remove();})
-          .catch(e=>{a.disabled=false;a.textContent=String(e&&e.message||e)||'Not available';});};
+          .catch(()=>{a.disabled=false;a.textContent='Couldn\'t load this. Try again.';});};
       det.appendChild(a);}
   });
 )====="
@@ -5915,7 +5910,7 @@ function _anatomy(det,tid){
         .then(t=>{const p=document.createElement('pre');
           p.style.cssText='white-space:pre-wrap;word-break:break-word;background:var(--raise2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:5px 0;font-size:10.5px;max-height:340px;overflow:auto';
           p.textContent=t;det.appendChild(p);b.remove();})
-        .catch(e=>{b.disabled=false;b.textContent=String(e&&e.message||e)||'Not available';});};
+        .catch(()=>{b.disabled=false;b.textContent='Couldn\'t load this. Try again.';});};
     det.appendChild(b);}
 }
 )====="
@@ -5958,7 +5953,7 @@ function _chatHistoryEdges(log,d){
     if(meta.searchedTo){const first=b.nextSibling,sd=line('Searched back to '+meta.searchedTo);sd.id='chatSearchedTo';
       log.insertBefore(sd,first?first.nextSibling:null);}
   }
-  if(d.indexComplete===false){const dv=line('Older history is still being indexed: '+(d.total||0)+' rows so far.');
+  if(d.indexComplete===false){const dv=line('Older messages are still loading. More appear here shortly.');
     dv.id='chatIndexing';log.insertBefore(dv,log.firstChild);}
 }
 )====="
@@ -6103,7 +6098,7 @@ function _chatPump(){
   if(!_chatQ.length){_chatIdle();return;}
   _chatBusy=true;
   const job=_chatQ.shift(),pend=job.pend;
-  $('chatMsg').textContent=_chatQ.length?('Thinking… '+(_chatQ.length+1)+' queued'):'Thinking… a reply can take 5–30 s';
+  $('chatMsg').textContent=_chatQ.length?('Thinking... '+_chatQ.length+' message'+(_chatQ.length>1?'s':'')+' waiting'):'Thinking...';
 )====="
   // Done with this turn: free the slot, re-sync from the canonical store only when
   // nothing is queued behind us (so a still-pending bubble is never wiped), pump next.
@@ -6111,7 +6106,8 @@ R"=====(
   const done=resync=>{_chatBusy=false; if(resync&&!_chatQ.length)setTimeout(loadChatHistory,900); _chatPump();};
   const form={text:job.text}; if(job.att)form.att=job.att;
   fetch('/api/chat',{method:'POST',body:new URLSearchParams(form)})
-    .then(r=>r.ok?r.json():r.json().then(e=>Promise.reject(e.error||r.status)))
+    .then(r=>r.ok?r.json():r.status===401?Promise.reject(401)
+      :r.json().catch(()=>({})).then(e=>Promise.reject(e.error||r.status)))
     .then(p=>{
       const turn=p&&p.turn;   // match this turn's own reply by id (never "latest")
       const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
@@ -6123,7 +6119,7 @@ R"=====(
 R"=====(
             if(d.fallback&&d.servedBy){const f=document.createElement('div');
               f.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.85';
-              f.textContent='served by '+d.servedBy+' (fallback)';pend.appendChild(f);}
+              f.textContent='Answered by a backup AI service ('+_provLabel(d.servedBy)+')';pend.appendChild(f);}
             _chatWatch(d,true); done(true);}
 )====="
           // Answered with nothing to show (a turn that only started sub-agents) or an
@@ -6141,12 +6137,19 @@ R"=====(
           // Gave up: re-sync from the store so a late reply still appears.
 R"=====(
           else{pend.style.opacity=1;
-            pend.textContent='(Still working - reloading the conversation. If nothing appears, check the provider key.)';
+            pend.textContent='This is taking longer than usual. The answer appears here when it\'s ready.';
             done(true);}
-        }).catch(()=>{pend.textContent='(Couldn\'t fetch the reply - try again)';pend.style.opacity=1;done(false);});};
+        }).catch(()=>{pend.textContent='Lost contact with the device. Reload the page to see the answer. (ref W03)';pend.style.opacity=1;done(false);});};
       setTimeout(poll,1500);
     })
-    .catch(err=>{pend.textContent='✗ '+err;pend.style.opacity=1;done(false);});
+    .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;done(false);});
+}
+// A message that did not go: a sentence from the device as it is, a sign-in to redo, or a
+// status number inside the reference (the copy pass of 15 Dec 2026).
+function _chatSendFail(e){
+  if(e===401)return 'Sign in again: scan the Sign-in QR on the device.';
+  if(typeof e==='string'&&e)return e;
+  return 'Couldn\'t send your message. Check your connection and try again. (ref W02'+(typeof e==='number'?'-'+e:'')+')';
 }
 function sendChatTurn(){
   const t=$('chatInput'),v=(t.value||'').trim(); if(!v&&!_chatAtt.length)return;
@@ -6205,7 +6208,8 @@ R"=====(
       ok:()=>{if(photo)_chatAtt.push(proj+'/'+name);
         if(typeof _chatBubble==='function')_chatBubble('u',photo?'Attached '+f.name+'. It goes with your next message.':'Attached '+f.name+' (in Files > '+proj+'). Ask me about it.','web');
         return 'Attached '+f.name+'.';},
-      error:s=>'Upload of '+f.name+' failed'+(HOSTED&&uploadFile.why?(': '+uploadFile.why):((s?(' ('+s+')'):'')+' - check the file and try again.'))})
+      error:s=>HOSTED&&uploadFile.why?('Couldn\'t attach '+f.name+': '+uploadFile.why)
+        :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')')})
       .then(next).catch(next);   // keep going even if one file fails
   };
   next();

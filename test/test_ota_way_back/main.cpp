@@ -51,11 +51,14 @@ void test_e2z65_no_image_for_this_type_says_so_and_names_the_usb_way() {
     a.type = "esp32s3";
     TEST_ASSERT_EQUAL_INT(int(BackStep::NoImage), int(backStep(a)));
   }
+  // E2-COPYC (the copy pass of 15 Dec 2026): the type is a slug, so it stays out of the line; the line names the way
+  // that works (the cable and the installer page) and its support reference.
   const std::string line = backLine(BackStep::NoImage, "", "v5.9.0", "test");
-  TEST_ASSERT_TRUE_MESSAGE(line.find("(test)") != std::string::npos, line.c_str());
-  TEST_ASSERT_TRUE(line.find("USB") != std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("USB") != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(line.find("(ref U05)") != std::string::npos);
+  TEST_ASSERT_TRUE(line.find("test") == std::string::npos);
   TEST_ASSERT_TRUE(line.find("none found") == std::string::npos);
-  TEST_ASSERT_TRUE(backLine(BackStep::NoImage, "", "v5.9.0", "").find("(not set)") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING(line.c_str(), backLine(BackStep::NoImage, "", "v5.9.0", "").c_str());
 }
 
 // Round two, claims 1 and 3: a version an earlier check left (here a candidate's) never stands for the stable release.
@@ -79,13 +82,14 @@ void test_e2z65_r2_no_stable_release_is_its_own_answer() {
   a.settle = CheckSettle::NoRelease;
   TEST_ASSERT_EQUAL_INT(int(BackStep::NoRelease), int(backStep(a)));
   const std::string line = backLine(BackStep::NoRelease, "", "v5.9.0", "nimbus-tft");
-  TEST_ASSERT_TRUE_MESSAGE(line.find("no stable release") != std::string::npos, line.c_str());
-  TEST_ASSERT_TRUE(line.find("release type") == std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("no earlier version") != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(line.find("USB") == std::string::npos);   // not the no-image answer
+  TEST_ASSERT_TRUE(line.find("nimbus-tft") == std::string::npos);
   TEST_ASSERT_TRUE(line.find("none found") == std::string::npos);
 }
 
 // Round two, claim 5: a build with no release type at all (a stored type of the wrong family resolves to "") settles
-// as no image before any fetch, so the owner reads the line that names "(not set)" and the web flasher, not an
+// as no image before any fetch, so the owner reads the no-image line (the cable, ref U05), not an
 // endless "Couldn't check the stable release".
 void test_e2z65_r2_no_type_at_all_settles_as_no_image_and_says_not_set() {
   TEST_ASSERT_EQUAL_STRING("variant", typeRefusal(""));
@@ -99,7 +103,7 @@ void test_e2z65_r2_no_type_at_all_settles_as_no_image_and_says_not_set() {
   a.type = "";
   a.settle = settleOf(typeRefusal(""));
   TEST_ASSERT_EQUAL_INT(int(BackStep::NoImage), int(backStep(a)));
-  TEST_ASSERT_TRUE(backLine(backStep(a), "", "v5.9.0", a.type).find("(not set)") != std::string::npos);
+  TEST_ASSERT_TRUE(backLine(backStep(a), "", "v5.9.0", a.type).find("(ref U05)") != std::string::npos);
 }
 
 // Closing check: on the candidate channel, a stable "no image" next to a candidate fetch that failed on the network
@@ -147,7 +151,7 @@ void test_the_way_back_checks_the_battery_like_a_normal_install() {
   BackAsk offer = settled("v5.2.1", false);
   offer.needPower = true;
   TEST_ASSERT_EQUAL_INT(int(BackStep::Offer), int(backStep(offer)));   // only the install itself waits
-  TEST_ASSERT_TRUE(backLine(BackStep::NeedPower, "v5.2.1", "v5.9.0").find("Connect power") != std::string::npos);
+  TEST_ASSERT_TRUE(backLine(BackStep::NeedPower, "v5.2.1", "v5.9.0").find("Plug the device in") != std::string::npos);
 }
 
 void test_every_line_is_plain_and_names_the_versions() {
@@ -167,10 +171,13 @@ void test_every_line_is_plain_and_names_the_versions() {
 void test_the_way_back_says_what_the_older_release_does_not_use() {
   for (BackStep s : {BackStep::Offer, BackStep::Install}) {
     const std::string line = backLine(s, "v5.2.1", "v5.9.0");
-    TEST_ASSERT_TRUE(line.find("Files, rules and the conversation stay on the device.") != std::string::npos);
-    TEST_ASSERT_TRUE(line.find("Notes saved on this firmware are kept, but v5.2.1 does not use them.") != std::string::npos);
+    TEST_ASSERT_TRUE(line.find("Your files, rules and conversations stay.") != std::string::npos);
     TEST_ASSERT_TRUE(line.find("Files, notes and") == std::string::npos);
   }
+  // E2-COPYC: the offer says it in the person's words: what was learned on this version is not used, and kept.
+  const std::string offer = backLine(BackStep::Offer, "v5.2.1", "v5.9.0");
+  TEST_ASSERT_TRUE(offer.find("won't use what it learned since v5.9.0") != std::string::npos);
+  TEST_ASSERT_TRUE(offer.find("nothing is deleted") != std::string::npos);
 }
 
 int main(int, char**) {

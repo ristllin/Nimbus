@@ -1462,16 +1462,18 @@ static void buildOrchState(String& out) {
     };
     // Fail-over, both fallback orders, the connectors and the sandbox switch (OpenAI head) act on the new
     // engine since E2-P-FO and E2-P-CONN2, so none is hidden.
-    add("orchTrace", "The new engine always keeps the record of each turn; this switch does nothing there.", 0);
+    // The copy pass of 15 Dec 2026: a hidden control needs no line (the empty line, as compactEff); a kept one
+    // says what it does for the person.
+    add("orchTrace", "", 0);
     // E2-Z8 G12 (ruling 130 item 5): engine 1's loop and compaction controls, each naming what replaces it.
-    add("orchLoop", "The new engine always uses its tools; Max rounds below bounds a turn.", 0);
-    add("loopDeadline", "On the new engine this bounds each routine run (never under 180 s); Hard time limit below bounds a turn.", -1);
-    add("compactKB", "Not used by the new engine: it compacts by the model's window, keeping Recent part below.", 2);
+    add("orchLoop", "", 0);
+    add("loopDeadline", "How long each routine may run (at least 3 minutes).", -1);
+    add("compactKB", "", 2);
     add("compactEff", "", 0);
     // Leftover a (E2-Z8, G83): the Memory page's earlier-engine panels engine 2 does not use; the earlier
     // memories themselves stay listed (search scope memories reads them, memory.edit changes them).
-    add("scratchview", "The new engine keeps no scratchpad: its notes are on the Rules page.", 2);
-    add("cfg_rc", "Not used by the new engine: it searches these memories when a message needs them.", 1);
+    add("scratchview", "The assistant's notes are now on the Rules page.", 2);
+    add("cfg_rc", "", 1);
   }
   {
     // E2-Z8 G12: engine 2's own settings ([field, label, min, max, value]; the page draws one input each).
@@ -3464,7 +3466,12 @@ void beginWeb(const WebConfig& wc) {
   s_server.on("/api/chat", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
     const int mode = s_wc.currentMode ? s_wc.currentMode() : (int)solide::memory::getInt("mode", 0);
-    if (mode != 1) { r->send(409, "application/json", "{\"error\":\"switch to Orchestrator mode to chat\"}"); return; }
+    if (mode != 1) {
+      r->send(409, "application/json",
+              "{\"error\":\"Chat is off in Notifier mode. To chat with the assistant, switch to Orchestrator mode at "
+              "the top of the page.\"}");
+      return;
+    }
     String text = r->hasParam("text", true) ? r->getParam("text", true)->value() : "";
     text.trim();
     if (text.length() == 0) { r->send(400, "application/json", "{\"error\":\"empty message\"}"); return; }
@@ -3477,12 +3484,14 @@ void beginWeb(const WebConfig& wc) {
       // Any other message cancels a waiting /budget change, even one the pause answers here.
       agent::budget::noteMessage("web", nimbus::orch::parseCommand(std::string(text.c_str())));
       r->send(409, "application/json",
-              "{\"error\":\"Paid AI calls are paused: this month's spend ceiling is reached. "
-              "Raise it on Assistant > Usage, or send the /budget command from the pause message.\","
+              "{\"error\":\"Not answered: this month's spending limit is reached. Raise it under Assistant > Usage.\","
               "\"code\":\"spend_ceiling\"}");
       return;
     }
-    if (!s_wc.chatSend) { r->send(501, "application/json", "{\"error\":\"unsupported\"}"); return; }
+    if (!s_wc.chatSend) {
+      r->send(501, "application/json", "{\"error\":\"Chat isn't available on this device. (ref W01)\"}");
+      return;
+    }
     const String turn = s_wc.chatSend(text);
     if (!turn.length()) {   // ruling 202: why, from the device's own state (busy, starting up, not running)
       r->send(503, "application/json",

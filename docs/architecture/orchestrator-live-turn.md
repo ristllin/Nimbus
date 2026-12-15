@@ -289,8 +289,8 @@ is `src/agent/telegram.cpp`). One cycle:
    page holding a command checkpoints after each bucket), so a reset anywhere re-serves
    the page and the duplicate breaker skips what was already answered.
 
-The owner notices this cycle raises (a repeat skipped, the hourly ceiling, work that
-crashed the device twice), and the settings-storage and file-store notices the poll task
+The owner notices this cycle raises (the hourly ceiling, work that crashed the device
+twice; a repeat the duplicate breaker skips is only logged, never told), and the settings-storage and file-store notices the poll task
 sends, go to the owner chat on Telegram with a copy in its history. A device with no
 Telegram owner (a web-only setup) gets them as messages in the web chat instead
 (`nimbus/net/owner_notice.h`), worded for the web chat's reader (a guard notice names the

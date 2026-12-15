@@ -10,14 +10,17 @@ namespace ota {
 
 namespace {
 
-constexpr char kStableLine[] = "Update channel: stable (regular releases only).";
-constexpr char kCandidateLine[] = "Update channel: candidate (test releases first).";
+constexpr char kStableLine[] = "Updates: regular versions only.";
+constexpr char kCandidateLine[] =
+    "Updates: you get test versions early (they may have bugs). Send /ota stable to go back to regular versions.";
 // A failed switch: stable is in force (applyChannel fails closed); when even the file
 // could not be cleared, the RAM latch holds it until a successful switch or a restart.
-constexpr char kFailedLine[] = "Couldn't save the update channel: stable for now.";
+constexpr char kFailedLine[] =
+    "Couldn't save that setting, so you stay on regular versions. Try again in a minute. (ref U06)";
 // Never reached through applyChannel; keeps the line true for any state a caller reports.
-constexpr char kFailedCandidateLine[] = "Couldn't save the update channel: candidate for now.";
-constexpr char kUsageLine[] = "Send /ota candidate or /ota stable.";
+constexpr char kFailedCandidateLine[] =
+    "Couldn't save that setting, so you stay on test versions. Try again in a minute. (ref U06)";
+constexpr char kUsageLine[] = "Send /ota stable for regular versions, or /ota test to get test versions early.";
 
 // Stable is the missing file. When it cannot be removed, any text but "candidate"
 // is stable too (parseChannel).
@@ -34,6 +37,7 @@ ChannelAsk parseChannelAsk(const char* text, size_t len) {
   while (len && std::isspace((unsigned char)text[len - 1])) len--;
   if (!len) return ChannelAsk::Show;
   if (len == 9 && !strncasecmp(text, "candidate", 9)) return ChannelAsk::Candidate;
+  if (len == 4 && !strncasecmp(text, "test", 4)) return ChannelAsk::Candidate;   // the owner's word (copy pass)
   if (len == 6 && !strncasecmp(text, "stable", 6)) return ChannelAsk::Stable;
   return ChannelAsk::Unknown;
 }

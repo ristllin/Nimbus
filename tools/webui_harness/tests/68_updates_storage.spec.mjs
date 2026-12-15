@@ -105,11 +105,11 @@ test('a settled unreachable/failed result renders an error, not a green Done', a
 test('a 409 local refusal names the next step (no Wi-Fi), not "check the network"', async ({ page }) => {
   await seedToken(page);
   await page.route('**/api/ota/check', (r) => r.fulfill({ status: 409, contentType: 'application/json',
-    body: JSON.stringify({ ok: false, err: 'no-wifi', msg: "Can't check: no Wi-Fi. Connect and try again." }) }));
+    body: JSON.stringify({ ok: false, err: 'no-wifi', msg: "Not on Wi-Fi. Connect it and try again." }) }));
   await openUpdate(page);
   await page.locator('#fwCheck').click();
   await expect(page.locator('#fwMsg')).toHaveAttribute('data-fb', 'error');
-  await expect(page.locator('#fwMsg')).toContainText('no Wi-Fi');
+  await expect(page.locator('#fwMsg')).toContainText('Not on Wi-Fi');
 });
 
 test('battery gate blocks install and shows the reason', async ({ page }) => {

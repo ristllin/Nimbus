@@ -1,5 +1,5 @@
 // CUM-447: a low-memory verify deferral must EXPLAIN itself. The owner pasted a key
-// on Lumi and saw a bare "Verification deferred" pill with no cause and no next step.
+// on Lumi and saw a bare "Verification deferred" pill (now "Check waiting") with no cause and no next step.
 // The device now reports vfyReason:"low-memory" plus the measured largest free block
 // (vfyMax8) and the gate (vfyFloor); the web app turns that into:
 //   - the pill's hover (title): the full "what happened / what happens next" line
@@ -12,8 +12,9 @@
 import { test, expect } from '@playwright/test';
 import { seedToken, openApp } from './_helpers.mjs';
 
+// The copy pass of 15 Dec 2026: the person's words, no byte figures.
 const FULL_MSG =
-  'Verification deferred: the device is low on working memory right now. Your key is saved; it is checked again automatically when memory frees up, or tap Verify to retry.';
+  'The device is busy, so the key check waits. Your key is saved and is checked automatically soon, or tap Verify to try now.';
 
 function orchPayload() {
   const base = (extra) => ({
@@ -59,17 +60,17 @@ async function openModels(page, payload) {
   await expect(page.locator('#provs .provrow').first()).toBeVisible();
 }
 
-test('a low-memory deferral explains the cause, the number, and the next step', async ({ page }, testInfo) => {
+test('a low-memory deferral explains the cause and the next step, with no byte figures', async ({ page }, testInfo) => {
   await openModels(page, orchPayload());
 
   // The pill still reads the short, honest label.
   const pill = page.locator('#prov_mistral .provhead .vfy');
-  await expect(pill).toHaveText('Verification deferred');
+  await expect(pill).toHaveText('Check waiting');
 
-  // Its hover carries the full sentence AND the measured number.
+  // Its hover carries the full sentence; the measured number stays in the device's log.
   const title = await pill.getAttribute('title');
   expect(title).toContain(FULL_MSG);
-  expect(title).toContain('Largest free block 11 KB, needs 8 KB');
+  expect(title).not.toContain('KB');
 
   // The one-line hint under the key field carries the same sentence.
   const hint = page.locator('#dhint_mistral');

@@ -209,11 +209,11 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
                "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);",
                "if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);"});
   pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();"});
-  // E2-Z57 (PC-0557): unplug the power first, then reseat or replace; what was kept still goes to the card.
+  // E2-Z57 (PC-0557): unplug the power first, then the card itself (the copy pass of 15 Dec 2026: take it out and
+  // push it back in, or replace it).
   {
     const std::string h = readFile("lib/core/include/nimbus/sd_recovery.h");
-    TEST_ASSERT_TRUE(has(h, "enough). If the card still does not answer, reseat or replace it. "));
-    TEST_ASSERT_TRUE(has(h, "\"What was kept goes to the card at the first start where it answers.\";"));
+    TEST_ASSERT_TRUE(has(h, "\"that doesn't help, take the card out and push it back in, or replace it. (ref S08)\";"));
   }
   pins("src/agent/notes_device.cpp", {"static bool onFlash(const std::string& person) { return isOwner(person) || txdev::flashThisBoot(); }",
                                       "agent::plain::mergeNotes(onCard, fresh)"});
@@ -335,7 +335,7 @@ void test_z24_the_flash_lines_are_true() {
   // E2-B4 (ruling 187): the flash-tier line moved to nimbus/sd_recovery.h (sdFlashTierLineE2, behaviour in
   // test_sd_recovery); the seam reads it from there, and the line still says what a card answering later does.
   pins(kSeam, {"const char* const kFlashTierLine = nimbus::sdFlashTierLineE2();"});
-  pins("lib/core/include/nimbus/sd_recovery.h", {"in internal memory moves to the card at the first start where one answers."});
+  pins("lib/core/include/nimbus/sd_recovery.h", {"keeps moves to the card once the card works. (ref S10)"});
   pins(kSeam, {"The conversation already on the card goes on.",
                "r.unreached ? kFlashCarriedLater : kFlashCarriedReach, carryEndingText(plain::carryEnding(r))",
                "{\"\", kFlashCarriedOwn, kFlashCarriedNewest, kFlashCarriedEach}", "bulk != bulkSeen ? kFlashTierBulkLine"});

@@ -1517,6 +1517,16 @@ bool magicMismatch(const std::string& name, const uint8_t* head, size_t n,
   return false;
 }
 
+// The site a download comes from, for the person's line: the URL's host ("example.com"), or
+// the URL itself when it has no "scheme://host" form.
+static std::string siteOf(const std::string& url) {
+  const size_t at = url.find("://");
+  if (at == std::string::npos) return url;
+  const size_t from = at + 3, to = url.find_first_of("/?#:", from);
+  const std::string host = url.substr(from, to == std::string::npos ? std::string::npos : to - from);
+  return host.empty() ? url : host;
+}
+
 void notifyOwner(const String& text) {
   String owner = agent::orchestrator::firstAllowedChat();
   if (owner.length()) agent::telegram::send(owner, text, /*block=*/true);
@@ -1615,7 +1625,12 @@ void runScanFetch(nimbus::orch::FetchReq req) {
     { memory::Lock g; memory::dataFs().remove(kFetchTmp); }
     { std::lock_guard<std::mutex> lk(g_fetchMx);
       g_fetchQ.finish(req.id, FetchState::Failed, why, 0); }
-    notifyOwner(String("Download blocked: ") + req.url.c_str() + "\n" + why.c_str());
+    // The person's words (copy pass of 15 Dec 2026); the scan's reason is the queue's and the log's.
+    notifyOwner(verdict == 0 ? String("The assistant didn't save \"") + req.name.c_str() + "\" from " +
+                                   siteOf(req.url).c_str() + " because it didn't look safe."
+                             : String("The assistant couldn't check \"") + req.name.c_str() + "\" from " +
+                                   siteOf(req.url).c_str() +
+                                   " for safety, so it didn't save it. Try again later. (ref D02)");
     alogf("fetch: #%u BLOCKED %s", req.id, why.c_str());
     return;
   }
@@ -2383,15 +2398,15 @@ void tickFetch() {
     if (g_fetchAlert) {
       g_fetchAlert = false;
       alert = true;
-      prompt = "Download request";
       int c = 0;
       for (const auto& r : g_fetchQ.all())
         if (r.state == FetchState::PendingApproval) {
-          prompt += String("\n#") + r.id + ": " + r.url.c_str() + " -> " +
-                    r.project.c_str() + "/" + r.name.c_str();
+          if (c) prompt += "\n";
+          prompt += String("The assistant wants to download \"") + r.name.c_str() + "\" from " +
+                    siteOf(r.url).c_str() + ". Reply /fetch approve " + r.id + " to allow it, or /fetch deny " +
+                    r.id + ".";
           c++;
         }
-      prompt += "\nApprove: /fetch approve <id>  -  Deny: /fetch deny <id>  (or the web Memory & Files page)";
       if (!c) alert = false;
     }
   }
@@ -2437,8 +2452,7 @@ void tickFetch() {
   if (n) {
     alogf("fetch: #%u saved %s/%s (%u B)", work.id, work.project.c_str(),
           work.name.c_str(), (unsigned)n);
-    notifyOwner(String("Downloaded ") + work.project.c_str() + "/" + work.name.c_str() +
-                " (" + String((unsigned)(n / 1024)) + " KB)");
+    notifyOwner(String("Done. \"") + work.name.c_str() + "\" is saved in your files.");
   } else {
     alogf("fetch: #%u FAILED %s", work.id, err.c_str());
   }

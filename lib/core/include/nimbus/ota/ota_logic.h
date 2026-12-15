@@ -305,8 +305,7 @@ const char* installGateStr(InstallGate g);  // "allowed"/"need-power"
 // the plain note below for the owner.
 bool healthAdvisory(const InstallGateInput& in);
 inline constexpr char kHealthAdvisoryNote[] =
-    "Battery health is an estimate and reads low. Keep the device on power while it "
-    "updates.";
+    "Keep the device plugged in until the update finishes; the battery may not last.";
 
 // --- auto-install idle window ------------------------------------------------
 struct IdleSnapshot {

@@ -692,8 +692,8 @@ each switch as a context note the assistant can mention if relevant. The active 
 is served at `GET /api/fallbacks`. See [harness.md](harness.md) for the turn flow.
 
 When a turn is answered by a fallback provider or model, that substitution is
-disclosed honestly rather than hidden: the reply carries a small "served by
-&lt;provider&gt; &lt;model&gt;" note so you always know which model actually
+disclosed honestly rather than hidden: the reply carries a small "Answered by a
+backup AI service (&lt;provider&gt;)" note so you always know which service actually
 answered. A working direct call shows nothing.
 
 ## Local model as the custom endpoint (Ollama and friends)

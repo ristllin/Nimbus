@@ -210,13 +210,16 @@ bool headHeld(const ManifestInfo& m, const char* host, const char* model) {
 
 size_t holdNotice(char* buf, size_t cap, const char* version, const char* host,
                   const char* model) {
-  const bool known = host && *host && model && *model;
+  // The copy pass of 15 Dec 2026: the model id is a slug, so it stays in the log (the caller's
+  // EvHeld row); the owner reads what it means for him. The hold itself is unchanged.
+  (void)host;
+  (void)model;
   const int n = snprintf(
       buf, cap,
-      "Firmware %s is available. It does not install by itself, because this device's "
-      "model (%.24s%s%.64s) is not qualified for it yet. Reply /update to install it anyway, "
-      "or open Settings \xE2\x86\x92 Software update on the device's web page.",
-      version ? version : "", known ? host : "unknown", known ? " " : "", known ? model : "");
+      "Version %s is ready, but it waits until it's tested with your AI service, so it doesn't "
+      "install by itself. Reply /update to install it anyway, or use Software update on the "
+      "device's web page.",
+      version ? version : "");
   if (n < 0 || (size_t)n >= cap) {
     if (cap) buf[0] = '\0';
     return 0;
@@ -566,22 +569,24 @@ static void updateLine(char* buf, State s, const char* lat, const char* err,
       return;
     case State::Verifying:     std::snprintf(buf, kUpdateLineCap, "Verifying update..."); return;
     case State::ReadyToReboot: std::snprintf(buf, kUpdateLineCap, "Restarting to finish..."); return;
-    case State::Error:
-      if (err && err[0]) std::snprintf(buf, kUpdateLineCap, "Update check failed (%s)", err);
-      else               std::snprintf(buf, kUpdateLineCap, "Update check failed. Try again.");
+    case State::Error:   // the cause (err) stays in the log and on /api/state (copy pass of 15 Dec 2026)
+      (void)err;
+      std::snprintf(buf, kUpdateLineCap, "Couldn't update. Tries again later. (ref U07)");
       return;
-    case State::Unsupported:   std::snprintf(buf, kUpdateLineCap, "Updates aren't available on this build."); return;
+    case State::Unsupported:   std::snprintf(buf, kUpdateLineCap, "Updates need a USB cable on this device."); return;
   }
 }
 
 const char* checkRefusalCopy(const char* why) {
-  if (!why) return "Couldn't start the check. Try again.";
-  if (!std::strcmp(why, "no-wifi"))     return "Can't check: no Wi-Fi. Connect and try again.";
-  if (!std::strcmp(why, "low-heap"))    return "Can't check now: low memory. Try again.";
-  if (!std::strcmp(why, "unsupported")) return "This build doesn't receive updates.";
+  static constexpr char kCouldNot[] = "Couldn't check right now. Try again. (ref U01)";
+  if (!why) return kCouldNot;
+  if (!std::strcmp(why, "no-wifi"))     return "Not on Wi-Fi. Connect it and try again.";
+  if (!std::strcmp(why, "low-heap"))    return "The device is busy. Try again later. (ref U02)";
+  if (!std::strcmp(why, "unsupported"))
+    return "Updates need a USB cable on this device.";
   if (!std::strcmp(why, "busy") || !std::strcmp(why, "in-progress"))
-    return "An update is already running.";
-  return "Couldn't start the check. Try again.";
+    return "An update is running. Try again when it's done.";
+  return kCouldNot;
 }
 
 bool lastResultStale(const char* lastResult, const char* runningVersion) {

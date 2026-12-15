@@ -41,13 +41,13 @@ hold. The ring and the screen always say what is happening:
 | State | Ring | Screen |
 |---|---|---|
 | Listening (held) | your theme color: the LED ring breathes, the all-in-one's on-screen ring holds steady | "Listening" |
-| Processing (released, until the reply lands) | a spinner in your theme color | "Transcribing", then "Thinking" with what it heard |
+| Processing (released, until the reply lands) | a spinner in your theme color | "Got it", then "Thinking" with what it heard |
 | Reply | back to normal status | the reply, held until you tap Close |
 
 Processing starts the moment you let go, before anything goes over the network.
 
 - **All-in-one**: the ring and the status lines are drawn on the screen. The mic
-  button shows pressed while you hold and reads "wait" while processing. The
+  button reads "Hold to talk", shows pressed while you hold and reads "One moment" while processing. The
   on-screen spinner holds still while the recording uploads, then sweeps while
   the assistant thinks.
 - **Nimbus board**: the LED ring shows the cue and the status lines replace the
@@ -63,13 +63,13 @@ try again):
 | You see | What happened |
 |---|---|
 | **No network**: Check Wi-Fi and try again. | The device is not on Wi-Fi (shown at once, without waiting for a timeout), or it is on Wi-Fi but the speech-to-text service cannot be reached (shown within about 10 seconds). The ring breathes. |
-| **Mistral error** (or OpenAI, Cumulo): the HTTP status | The speech-to-text provider answered with an error, or did not answer in time. "Key rejected" means the key needs checking in the web app. |
+| **Voice problem** | The voice service answered with an error, or did not answer in time. "Voice can't sign in" means the voice settings need checking on the device's web page. The line ends with a short reference (for example "ref V02-401") for support. |
 | **Voice unavailable** | The provider refused the request, for example out of credit or rate limited. |
-| **Busy** | Another request is running. Try again in a moment. |
-| **No audio** | The mic recorded nothing. |
+| **Still busy** | Your last request is still finishing. Try again in a moment. |
+| **Didn't hear you** | The mic recorded nothing: hold the button while you speak. |
 | **Didn't catch that** | The provider was reached and heard no speech. No alert color: nothing is broken. |
 | **No answer** or the assistant's own error reply | The assistant could not finish the turn. |
-| **No reply** | Nothing came back in time. |
+| **No answer**: no answer came back | Nothing came back in time. |
 
 Everything else is a **tap**: move between sessions, open the menu, and go back
 from the touchscreen. On the Nimbus board the 45-LED ring shows live status at

@@ -2471,3 +2471,22 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-COPYB, the third read of the owner's copy pass, 15 Dec 2026; as PC-0641)
 - prd: section 11 (the no-prompt-patch rule), AGENTS.md section 6 (copy)
 - why: lib/core/src/orch_loops.cpp droppedOneShotLine (owner only, never a tool result; the device's loops_subsystem.cpp and nimbusd/src/hosted_loops.h call it): a one-shot that failed twice before reaching anyone is said by who created it, the owner's own reminder ("Your reminder "<name>" couldn't be delivered, so it was cancelled. If you still need it, set it again. (ref L02)") or the assistant's follow-up (its earlier line, moved here from loops_subsystem.cpp). Facts and the person's step; check_tool_result_imperatives GREEN. The engine-1 docs pack (docs/memory.md) no longer promises a message for a one-shot that reached the owner and then failed: it retires and is logged.
+### PC-0660: the device's own person-facing lines in main.cpp, in the owner's words (engine 1 catalog; the copy pass of 15 Dec 2026)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 54451 -> 55008
+- sha8: fcdfe81e -> 5aeb6917
+- lane: RB-Q2a (lane E2-COPYC, the owner's copy pass of 15 Dec 2026; RB-Q2a holds the fixed update notice in src/main.cpp, where these lines live)
+- prd: section 11 (no prompt patch: no text is added for a model; person copy that the catalog's main.cpp scan counts); AGENTS.md section 6 and rule 9
+- why: the owner, 15 Dec 2026: "review all hardcoded user facing messages ... the intent not the technicalities". The reviewed table (analysis-2026-12-12/copy-inventory-2026-12-15-result.json, keys background:ota.*, background:boot.timeline_row, background:battery.low_ping, commands:update.*, voice-web:display.degraded_title) rewrites the person-facing lines of src/main.cpp: the update notice and its timeline rows ("Version X is ready", "Installing version X", "The update to version X didn't install. ... (ref U07)", "Restarting to finish the update to version X", "The device updated to version X"), the /update replies (slugs out, refs U01 to U04 in), the boot row a person reads ("Started on version X after a power cut | an update | a restart | sleeping | a problem it recovered from (ref R01-<fp4>)"; the key=value facts stay in the durable log's boot line and crash lines), the battery ping (no volts), the update screen lines, the battery-empty screen (no "me"), the erase failure ("reseat" out) and the degraded details title ("Needs attention"). The catalog's main.cpp scan counts every prose literal of the file; of these only the timeline rows (ev:boot, ota) reach a model, as history rows the head can read, and none is an instruction. The class grows 557 B to 55,008 B, under its ceiling of 55,345 B (54,203 B plus the earlier spec allowances) without this entry's own allowance. No line was added for a model. The e2 docs pack (lib/core/include/nimbus/docs_pack_e2_data.h, NON_MODEL_FILES) was regenerated for docs/ota.md's quoted lines. Red tests: test_ota_logic, test_ota_way_back, test_ota_channel, test_sd_recovery, test_voice_flow (the copy, at the lane's base).
+
+### PC-0661: the download notices to the owner, in the owner's words (engine 1 catalog; the copy pass of 15 Dec 2026)
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 34918 -> 35064
+- sha8: 702310bb -> 39cd69af
+- lane: RB-N2b (lane E2-COPYC, the owner's copy pass of 15 Dec 2026; RB-N2b holds the file tool bindings of src/agent/files_subsystem.cpp)
+- prd: section 11 (no prompt patch); AGENTS.md section 6 and rule 9
+- why: table keys background:files.download_request, download_blocked and downloaded. src/agent/files_subsystem.cpp's notifyOwner lines (sent to the owner's chat, never a tool result: the catalog scans the whole file) say what happened for the person: "The assistant wants to download "<name>" from <site>. Reply /fetch approve N to allow it, or /fetch deny N." (one line a waiting request; the URL, project path and "Approve:" format gone), "The assistant didn't save "<name>" from <site> because it didn't look safe.", "... couldn't check ... for safety, so it didn't save it. Try again later. (ref D02)" and "Done. "<name>" is saved in your files." (no project or size). The scan's reason stays in the fetch queue (/api/fetchq) and the log. The class grows 146 B, under its ceiling. No tool result changed.

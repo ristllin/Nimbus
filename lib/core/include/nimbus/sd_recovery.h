@@ -91,9 +91,8 @@ class SdRecovery {
 // The owner's one notice about an outage (plain words; the device screen and the web
 // page show the live state).
 inline const char* sdOutageNotice() {
-  return "The memory card stopped responding, so saved memories, history and files are out of "
-         "reach for now. New messages and memories are held on the device and written to the "
-         "card as soon as it answers again.";
+  return "The device can't read its memory card right now, so older memories, history and files are out of "
+         "reach. New messages are kept and saved to the card once it works again. (ref S07)";
 }
 
 // The card stopped responding before memory opened (or while it loaded), so this boot runs
@@ -102,33 +101,31 @@ inline const char* sdOutageNotice() {
 // restart alone, so the line names unplugging the power. The product's Power off is a deep sleep that keeps the card
 // powered (enterPowerOffSleep in main.cpp), so it says that setting alone is not enough. True on both boards.
 inline const char* sdHeldUntilRestartNotice() {
-  return "The memory card stopped responding while Nimbus was starting, so saved memories, "
-         "history and files are out of reach for now, and anything new is not stored on the card. "
-         "Unplug the power and any battery, wait a few seconds and plug it in again (Power off alone is not "
-         "enough). If the card still does not answer, reseat or replace it.";
+  return "The device couldn't read its memory card when it started, so older memories and files are out of reach "
+         "and new ones aren't saved to it. Unplug the power and battery for a few seconds, then plug it back in. If "
+         "that doesn't help, take the card out and push it back in, or replace it. (ref S08)";
 }
 
 // E2-Z17 (B3, ruling 133 item 1; PC-0473; E2-Z57 PC-0557: unplug the power, not a restart): the same boot on engine 2, which keeps what is new on its internal-flash
 // tier and carries it to the card at the first restart where the card answers; the true reason and what to do.
 inline const char* sdHeldFromBootNoticeE2() {
-  return "The memory card is fitted but did not answer while Nimbus was starting. Until it answers, this conversation, "
-         "notes and routines are kept in the device's internal memory, and files and saved memories on the card are "
-         "out of reach. Unplug the power and any battery, wait a few seconds and plug it in again (Power off alone "
-         "is not enough). If the card still does not answer, reseat or replace it. "
-         "What was kept goes to the card at the first start where it answers.";
+  return "The device couldn't read its memory card when it started. It keeps working and saves new things on the "
+         "device for now, but files and older memories are out of reach. Unplug the power and battery for a few "
+         "seconds, then plug it back in. If that doesn't help, take the card out and push it back in, or replace "
+         "it. (ref S08)";
 }
 
 // E2-Z57 (PC-0564): the card stopped sending data after writes and the card recovery brought it back (an SPI-card board;
 // nimbus/sys/card_recovery.h). Once per boot at most. True: it works, what is saved still goes to the card, and such a
 // card is not reliable.
 inline const char* sdRecoveryOnNotice() {
-  return "The memory card stopped answering after saving, and Nimbus brought it back with a recovery step. It works "
-         "and saves still go to it, but the card is not reliable: replace it when you can.";
+  return "The device's memory card is acting up. Everything is still being saved, but replace the card when you "
+         "can. (ref S09)";
 }
 
 // E2-Z57 (PC-0563): the health page's line for the same card.
 inline const char* sdRecoveryOnHealthLine() {
-  return "works with a recovery step after each save; replace the card when you can";
+  return "acting up, but everything is still saved; replace the card when you can";
 }
 
 // E2-B4 (ruling 187): no card mounted at start. The card driver returns only "did not mount", so the device cannot
@@ -137,14 +134,15 @@ inline const char* sdRecoveryOnHealthLine() {
 // card is answering and give both ways out in order, the power first. True with an empty slot too.
 // The health row's detail (the Health page and system.health).
 inline const char* sdNotAnsweringHealthLine() {
-  return "no card is answering (memory runs on flash). If a card is fitted, unplug the power and any battery for "
-         "ten seconds and plug it in again; if it still does not answer, reseat or replace the card";
+  return "no memory card is answering (memories are kept on the device). If a card is in it, unplug the power and "
+         "any battery for ten seconds, then plug it back in; if that doesn't help, take the card out and push it "
+         "back in, or replace it";
 }
 
 // The card check's hint (/api/sdprobe, shown on the Health page); it fits the probe's 288 B reply.
 inline const char* sdNotAnsweringProbeHint() {
-  return "no card answered - if one is fitted, unplug the power and any battery for ten seconds, then reseat or "
-         "replace it";
+  return "no card answered: if one is in it, unplug power and any battery for ten seconds, then take it out "
+         "and push it back in";
 }
 
 // The display's SD card row status ("SD card: " + this) when no card is mounted. Ruling 191 item 3: the value column
@@ -171,20 +169,18 @@ inline const char* sdNotAnsweringStoreLabel() { return "card not answering (it h
 // Ruling 191 item 4: engine 2's two other internal-memory lines (PC-0462, PC-0463) for the same state; they ended
 // "A memory card keeps more from the time it is fitted." (a card may be fitted and not answering).
 inline const char* sdFlashTierFullLineE2() {
-  return "The device's internal memory for conversations is full: the oldest part already in the summary was "
-         "removed, and the history you can search is shorter. A memory card that answers keeps more.";
+  return "The device's memory for conversations is full, so the oldest part of this conversation was let go and "
+         "there's less to search. A memory card keeps more.";
 }
 inline const char* sdFlashTierClosedLineE2() {
-  return "The device's internal memory for conversations is full, so earlier conversations (closed with /clear) were "
-         "removed from it to keep this one. A memory card that answers keeps more.";
+  return "The device's memory for conversations is full, so earlier conversations you closed with /clear were let "
+         "go to keep this one. A memory card keeps more.";
 }
 
 inline const char* sdFlashTierLineE2() {
-  return "No memory card is answering, so this conversation is kept in the device's internal memory, up to 384 KB. "
-         "When that is full, earlier conversations leave first, then the oldest part already in the summary, then "
-         "the oldest stored attachments. If a card is fitted, unplug the power and any battery for ten seconds and "
-         "plug it in again; if it still does not answer, reseat or replace the card. A card keeps more, and what is "
-         "in internal memory moves to the card at the first start where one answers.";
+  return "The device isn't using a memory card, so it remembers less of your conversations. If there's a card in "
+         "it, unplug the device (and its battery) for ten seconds, then take the card out and push it back in. What it "
+         "keeps moves to the card once the card works. (ref S10)";
 }
 
 }  // namespace nimbus

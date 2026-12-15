@@ -176,7 +176,7 @@ def test_voice_flow_looks_right(device, require_manual, voice_ready):
         "HOLD-TO-TALK (owner leg):\n"
         "  1. Hold the mic, say 'what time is it', release.\n"
         "     Confirm: 'Listening' while held; the instant you let go the ring becomes a\n"
-        "     spinner with 'Transcribing' (on the all-in-one it holds still while the\n"
+        "     spinner with 'Got it' (on the all-in-one it holds still while the\n"
         "     recording uploads), then 'Thinking' and what it heard with the spinner\n"
         "     sweeping; the reply appears and the ring returns to normal.\n"
         "  2. Turn Wi-Fi off (or leave its range), hold + release again.\n"

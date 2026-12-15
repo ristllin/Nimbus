@@ -108,7 +108,7 @@ static void test_the_link_check_is_the_first_call_after_the_processing_frame() {
     (void)afterRelease(f, p);
     TEST_ASSERT_TRUE(p.log.size() >= 2);
     TEST_ASSERT_EQUAL_STRING("link", p.log[1].c_str());   // show, then the link check: nothing between
-    TEST_ASSERT_EQUAL_STRING("show:Transcribing", p.log[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("show:Got it", p.log[0].c_str());
     TEST_ASSERT_EQUAL(1, (int)std::count(p.log.begin(), p.log.end(), std::string("link")));
     if (online) TEST_ASSERT_TRUE(p.indexOf("link") < p.indexOf("transcribe"));
     else TEST_ASSERT_EQUAL(-1, p.indexOf("transcribe"));
@@ -122,7 +122,7 @@ static void test_release_shows_processing_before_any_network_call() {
   startRecording(f, p);
   const Outcome o = afterRelease(f, p);
   TEST_ASSERT_EQUAL(int(Outcome::None), int(o));
-  const int shown = p.indexOf("show:Transcribing");
+  const int shown = p.indexOf("show:Got it");
   const int net = p.indexOf("transcribe");
   TEST_ASSERT_TRUE_MESSAGE(shown >= 0, "processing was never shown");
   TEST_ASSERT_TRUE_MESSAGE(net >= 0, "online path never transcribed");
@@ -173,7 +173,7 @@ static void test_offline_fails_fast_with_the_network_line_and_no_network_call() 
   TEST_ASSERT_EQUAL(int(Cue::Offline), int(f.cue()));
   // Processing was shown first, then the notice: exactly two renders.
   TEST_ASSERT_EQUAL(2, p.shows);
-  TEST_ASSERT_EQUAL_STRING("show:Transcribing", p.log[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("show:Got it", p.log[0].c_str());
   TEST_ASSERT_EQUAL_STRING("show:No network", p.log.back().c_str());
   // No "capture confirmed" sound when the send cannot happen; the error sound only.
   TEST_ASSERT_EQUAL(1, int(p.sounds.size()));
@@ -202,7 +202,7 @@ static void test_send_failure_is_busy_not_silence() {
   startRecording(f, p);
   TEST_ASSERT_EQUAL(int(Outcome::Busy), int(afterRelease(f, p)));
   TEST_ASSERT_EQUAL(int(Phase::Notice), int(f.phase()));
-  TEST_ASSERT_EQUAL_STRING("Busy", f.line().title.c_str());
+  TEST_ASSERT_EQUAL_STRING("Still busy", f.line().title.c_str());
 }
 
 static void test_release_when_not_recording_does_nothing() {
@@ -280,10 +280,11 @@ static void test_transport_error_mapping() {
   TEST_ASSERT_EQUAL(int(SttResult::Kind::Http), int(sttKindForError("HTTP 503", nullptr)));
 }
 
+// The copy pass of 15 Dec 2026: one title whoever the voice service is; the status rides in the ref only.
 static void test_http_error_names_the_provider_and_status() {
   struct { const char* slug; const char* title; } provs[] = {
-      {"mistral", "Mistral error"}, {"openai", "OpenAI error"}, {"cumulo", "Cumulo error"},
-      {"", "Voice error"}};
+      {"mistral", "Voice problem"}, {"openai", "Voice problem"}, {"cumulo", "Voice problem"},
+      {"", "Voice problem"}};
   for (const auto& pv : provs) {
     SttResult r;
     r.kind = SttResult::Kind::Http;
@@ -291,22 +292,22 @@ static void test_http_error_names_the_provider_and_status() {
     r.http = 500;
     const Line l = lineFor(Outcome::SttHttp, r);
     TEST_ASSERT_EQUAL_STRING(pv.title, l.title.c_str());
-    TEST_ASSERT_EQUAL_STRING("Speech-to-text HTTP 500. Try again.", l.detail.c_str());
+    TEST_ASSERT_EQUAL_STRING("The voice service had a problem. Try again. (ref V04-500)", l.detail.c_str());
   }
   SttResult r;
   r.kind = SttResult::Kind::Http;
   r.provider = "mistral";
   r.http = 401;
-  TEST_ASSERT_EQUAL_STRING("Key rejected (HTTP 401). Check it in the web app.",
+  TEST_ASSERT_EQUAL_STRING("Voice can't sign in. Check the web page. (ref V02-401)",
                            lineFor(Outcome::SttHttp, r).detail.c_str());
   r.http = 403;
-  TEST_ASSERT_EQUAL_STRING("Key rejected (HTTP 403). Check it in the web app.",
+  TEST_ASSERT_EQUAL_STRING("Voice can't sign in. Check the web page. (ref V02-403)",
                            lineFor(Outcome::SttHttp, r).detail.c_str());
   r.http = 429;
-  TEST_ASSERT_EQUAL_STRING("Too many requests (HTTP 429). Wait a minute.",
+  TEST_ASSERT_EQUAL_STRING("Voice is busy right now. Wait a minute and try again. (ref V03)",
                            lineFor(Outcome::SttHttp, r).detail.c_str());
   r.http = 0;
-  TEST_ASSERT_EQUAL_STRING("No answer from speech-to-text. Try again.",
+  TEST_ASSERT_EQUAL_STRING("The voice service didn't answer. Try again. (ref V01)",
                            lineFor(Outcome::SttHttp, r).detail.c_str());
 }
 
@@ -314,12 +315,12 @@ static void test_http_error_names_the_provider_and_status() {
 static void test_every_line_is_pinned() {
   struct { Outcome o; const char* s; } want[] = {
       {Outcome::NoNetwork, "No network. Check Wi-Fi and try again."},
-      {Outcome::SttBadReply, "Voice error. Unreadable speech-to-text reply. Try again."},
-      {Outcome::Busy, "Busy. Another request is running. Try again in a moment."},
-      {Outcome::NoAudio, "No audio. The mic recorded nothing. Try again."},
+      {Outcome::SttBadReply, "Voice problem. Something went wrong with voice. Try again. (ref V05)"},
+      {Outcome::Busy, "Still busy. Finishing your last request. Try again in a moment."},
+      {Outcome::NoAudio, "Didn't hear you. Hold the button while you speak, then try again. (ref V06)"},
       {Outcome::EmptyTranscript, "Didn't catch that. Hold the mic button and speak."},
-      {Outcome::TurnError, "No answer. The assistant could not finish. Try again."},
-      {Outcome::NoReply, "No reply. Nothing came back. Try again."},
+      {Outcome::TurnError, "No answer. Something went wrong with that answer. Try again. (ref V07)"},
+      {Outcome::NoReply, "No answer. No answer came back. Try asking again. (ref V08)"},
       {Outcome::SttRefused, "Voice unavailable. Try again soon."},
   };
   for (const auto& w : want)
@@ -327,7 +328,7 @@ static void test_every_line_is_pinned() {
   SttResult refused;
   refused.kind = SttResult::Kind::Refused;
   refused.refusal = nimbus::orch::voiceRefusalStatus("funding_cap_reached");
-  TEST_ASSERT_EQUAL_STRING("Voice unavailable. Voice is paused by the service for now. Try again later.",
+  TEST_ASSERT_EQUAL_STRING("Voice unavailable. Voice is unavailable for now. Try again later. (ref V09)",
                            sentence(lineFor(Outcome::SttRefused, refused)).c_str());
   TEST_ASSERT_TRUE(lineFor(Outcome::None).title.empty());
   // Phase lines.
@@ -336,7 +337,7 @@ static void test_every_line_is_pinned() {
   f.press(0);
   TEST_ASSERT_EQUAL_STRING("Listening. Release to send.", sentence(f.line()).c_str());
   f.release(1);
-  TEST_ASSERT_EQUAL_STRING("Transcribing. One moment.", sentence(f.line()).c_str());
+  TEST_ASSERT_EQUAL_STRING("Got it. One moment.", sentence(f.line()).c_str());
   TEST_ASSERT_EQUAL_STRING("Mistral", providerName("mistral").c_str());
   TEST_ASSERT_EQUAL_STRING("OpenAI", providerName("openai").c_str());
   TEST_ASSERT_EQUAL_STRING("Cumulo", providerName("cumulo").c_str());
@@ -353,7 +354,9 @@ static void assertCopy(const Line& l) {
   TEST_ASSERT_TRUE_MESSAGE(all.find('!') == std::string::npos, all.c_str());
   TEST_ASSERT_FALSE_MESSAGE(l.title.empty(), all.c_str());
   TEST_ASSERT_TRUE_MESSAGE(l.title.size() <= kTitleMaxChars, l.title.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(all.back() == '.', all.c_str());
+  // A sentence ends with a full stop, or with its support reference "(ref X00)" (the copy pass of 15 Dec 2026).
+  TEST_ASSERT_TRUE_MESSAGE(all.back() == '.' || (all.back() == ')' && all.find("(ref ") != std::string::npos),
+                           all.c_str());
   const auto lines = wrap(l.detail, kTitleMaxChars, kDetailMaxLines);
   TEST_ASSERT_TRUE_MESSAGE(!lines.empty(), all.c_str());
   TEST_ASSERT_TRUE_MESSAGE(lines.back().size() < 3 ||
@@ -366,7 +369,10 @@ static void test_copy_style_and_fit_for_every_outcome() {
   const char* slugs[] = {"mistral", "openai", "cumulo", "", "zai"};
   const int codes[] = {0, 400, 401, 403, 404, 413, 429, 500, 502, 503};
   const char* refusals[] = {"funding_cap_reached", "rate_limited", "audio_duration_unknown",
-                            "unsupported_media_type", "", "something_new"};
+                            "unsupported_media_type", "", "something_new",
+                            // the copy pass of 15 Dec 2026: every line of the router table fits the ring
+                            "credits_held_in_flight", "insufficient_credits", "credits_or_subscription_required",
+                            "budget_exceeded", "account_suspended", "insufficient_credits_for_call"};
   for (int oi = 1; oi < kOutcomeCount; ++oi) {
     const Outcome o = Outcome(oi);
     for (const char* slug : slugs) {
@@ -483,7 +489,7 @@ static void test_thinking_backstops() {
   TEST_ASSERT_FALSE(f.tick(false, 1000 + kQuietMs - 1));
   TEST_ASSERT_TRUE(f.tick(false, 1000 + kQuietMs));
   TEST_ASSERT_EQUAL(int(Outcome::NoReply), int(f.outcome()));
-  TEST_ASSERT_EQUAL_STRING("No reply", f.line().title.c_str());
+  TEST_ASSERT_EQUAL_STRING("No answer", f.line().title.c_str());
   // A running turn (even a long one) is never called "no reply" before the ceiling.
   Flow g;
   g.press(0);
@@ -705,9 +711,9 @@ static void test_named_refusals_and_names() {
 }
 
 static void test_blocked_lines_are_pinned() {
-  TEST_ASSERT_EQUAL_STRING("Updating firmware. Try again after the restart.",
+  TEST_ASSERT_EQUAL_STRING("The device is updating. Try again after it restarts.",
                            blockedLine(Block::Updating).c_str());
-  TEST_ASSERT_EQUAL_STRING("Voice needs a speech-to-text key. Set one in the web app.",
+  TEST_ASSERT_EQUAL_STRING("Voice isn't set up yet. Set it up on the web page.",
                            blockedLine(Block::NoKey).c_str());
   for (Block b : {Block::Updating, Block::NoKey}) {
     const std::string l = blockedLine(b);

@@ -1425,7 +1425,7 @@ static render::ScreenCtx buildCtx(int cursorJob, bool fullPaint = true) {
     c.askClosable = !g_askTransient;                 // no Close on a pre-reboot notice
     if (askIsDegradedDetails()) {                    // lane DEGRADE: long text, small type, own title
       c.askCompact = true;
-      c.askTitle = "Degraded";
+      c.askTitle = "Needs attention";
     }
     c.detailPage = g_askPage;                        // rotate pages a held reply (P2.3)
   }
@@ -2591,8 +2591,8 @@ RTC_DATA_ATTR static uint8_t  s_rtcLastWasPowerOff = 0; // it was a deliberate p
   // neither the T2 path nor this function calls saverKick - so without this the
   // message would be blitted onto an unlit panel.
   hw::tft::setBacklight(nimbus::backlightPctFor(g_cfg.posture()));
-  g_askOverride = "Battery empty - going to sleep.\nPlease charge me.\n"
-                  "It will wake when you plug in a charger.";
+  g_askOverride = "Battery empty, so the device is going to sleep.\n"
+                  "It wakes when you plug in a charger.";
   renderScreen(attn::ScreenId::Ask, -1);
   solide::leds::clearFrame();
   solide::leds::show(solide::leds::Pattern::Solid, 0, 0, 0);
@@ -2818,19 +2818,16 @@ static void lowBatteryPing() {
   String owner = comma < 0 ? al : al.substring(0, comma);
   owner.trim();
   if (!owner.length()) return;
+  // The copy pass of 15 Dec 2026: volts are not a number the person can use; the
+  // percent is, when the estimate has one (the voltage is on the web page).
   String msg;
   if (g_battEstimate.millivoltsTrue > 0) {
     char buf[64];
-    snprintf(buf, sizeof buf, "Battery low: ~%u%% (%u.%02u V). Plug it in soon.",
-             (unsigned)g_battEstimate.percent,
-             (unsigned)(g_battEstimate.millivoltsTrue / 1000),
-             (unsigned)((g_battEstimate.millivoltsTrue % 1000) / 10));
+    snprintf(buf, sizeof buf, "Battery low (about %u%%). Plug the device in soon.",
+             (unsigned)g_battEstimate.percent);
     msg = buf;
   } else {
-    char buf[56];
-    snprintf(buf, sizeof buf, "Battery low (%u mV). Plug it in soon.",
-             (unsigned)g_power.last().millivolts);
-    msg = buf;
+    msg = "Battery low. Plug the device in soon.";
   }
   agent::telegram::send(owner, msg, /*block=*/false);
 }
@@ -3467,20 +3464,20 @@ static void registerDeviceTools() {
 static void otaEventHook(int ev, const char* a, const char* b) {
   switch (ev) {
     case otaupd::EvAvailable: {   // once per version (otaNotif dedup upstream)
-      agent::memory::captureEvent("ota", String("Firmware ") + a + " available" +
-                                         ((b && b[0]) ? (String(": ") + b) : String()));
+      agent::memory::captureEvent("ota", String("Version ") + a + " is ready to install" +
+                                         ((b && b[0]) ? (String(". What's new: ") + b) : String()));
       if (!g_orchMode) break;
       String owner = agent::orchestrator::firstAllowedChat();
       if (owner.length()) {
-        String msg = String("Firmware ") + a + " is available";
-        if (b && b[0]) { msg += ": "; msg += b; }
-        msg += ".\nReply /update to install it now, or open Settings \xE2\x86\x92 Software update on the device's web page.";
+        String msg = String("Version ") + a + " is ready";
+        if (b && b[0]) { msg += ". What's new: "; msg += b; }
+        msg += ". Reply /update to install it, or use Software update on the device's web page.";
         agent::telegram::send(owner, msg, /*block=*/false);
       }
       break;
     }
     case otaupd::EvHeld:   // once per version, in place of EvAvailable (RB-OTA1)
-      agent::memory::captureEvent("ota", String("Firmware ") + a + " available, held for this device's model");
+      agent::memory::captureEvent("ota", String("Version ") + a + " is waiting until it's tested with your AI service");
       if (!g_orchMode) break;
       {
         String owner = agent::orchestrator::firstAllowedChat();
@@ -3498,19 +3495,27 @@ static void otaEventHook(int ev, const char* a, const char* b) {
       // OTA task's stack does not fit, the install runs ON the poll task
       // instead, between its messages (otaupd::runOnPoll) - the poller is never
       // paused, stopped or restarted for it.
-      agent::memory::captureEvent("ota", String("Update install started (") +
-                                         (a ? a : "?") + ")");
+      // a: "real", "dry" (a test run that installs nothing) or "usb" (the cable).
+      if (a && !strcmp(a, "usb")) agent::memory::captureEvent("ota", "Installing an update over USB");
+      else if (a && !strcmp(a, "dry"))
+        agent::memory::captureEvent("ota", String("Testing the update to version ") + otaupd::latestSeen() +
+                                               " (nothing is installed)");
+      else agent::memory::captureEvent("ota", String("Installing version ") + otaupd::latestSeen());
       break;
     case otaupd::EvInstallFail:
-      agent::memory::captureEvent("ota", String("Update install FAILED: ") +
-                                         (a ? a : "?") +
-                                         ((b && b[0]) ? (String(" (") + b + ")") : String()));
+      // a: the cause (a slug: the log, beside the ref); b: the version, "usb" or "".
+      agent::alogf("[ota] install failed: %s (%s) (ref U07)", a ? a : "?", b ? b : "");
+      if (b && b[0] && strcmp(b, "usb"))
+        agent::memory::captureEvent("ota", String("The update to version ") + b +
+                                               " didn't install. The current version keeps running. (ref U07)");
+      else agent::memory::captureEvent("ota", "The update didn't install. The current version keeps running. (ref U07)");
       break;
     case otaupd::EvRebooting:
       // The row lands in the PSRAM ring and is persisted by the append (SD) -
       // the restart follows in ~3.5 s, so this is the last pre-update record.
-      agent::memory::captureEvent("ota", String("Update committed - restarting into ") +
-                                         (a ? a : "?"));
+      if (a && a[0] && strcmp(a, "usb"))
+        agent::memory::captureEvent("ota", String("Restarting to finish the update to version ") + a);
+      else agent::memory::captureEvent("ota", "Restarting to finish the update");
       break;
     case otaupd::EvValidated: {   // post-update boot proved healthy
       // Release notes were persisted ACROSS the install reboot ("ver|notes") -
@@ -3521,8 +3526,8 @@ static void otaEventHook(int ev, const char* a, const char* b) {
       int bar = notes.indexOf('|');
       if (bar > 0 && notes.substring(0, bar) == a) noteTxt = notes.substring(bar + 1);
       if (notes.length()) agent::store::setOtaPendingNotes("");
-      agent::memory::captureEvent("ota", String("Updated to ") + a + " - verified healthy" +
-                                         (noteTxt.length() ? (String(". Notes: ") + noteTxt)
+      agent::memory::captureEvent("ota", String("The device updated to version ") + a +
+                                         (noteTxt.length() ? (String(". What's new: ") + noteTxt)
                                                            : String()));
       if (!g_orchMode) break;
       // The owner learns of the update from a fixed string with the release's one-line
@@ -3615,13 +3620,13 @@ static void otaLoopUx() {
     // the user looking at a normal screen while a flash write is in flight.
     const bool edge = (st != lastState);
     if (downloading && (edge || millis() - lastPanelMs >= 15000)) {
-      g_askOverride = String("Installing ") + otaupd::latestSeen() +
-                      ". Keep the device powered on.";
+      g_askOverride = String("Installing version ") + otaupd::latestSeen() +
+                      ". Keep the device plugged in.";
       g_askSticky = false; g_askPage = 0;
       renderScreen(attn::ScreenId::Ask, -1);
       lastPanelMs = millis();
     } else if (edge && strcmp(st, "rebooting") == 0) {
-      g_askOverride = "Update verified. Restarting...";
+      g_askOverride = "Restarting to finish the update...";
       g_askSticky = false; g_askPage = 0;
       renderScreen(attn::ScreenId::Ask, -1);
     }
@@ -3648,11 +3653,11 @@ static void otaLoopUx() {
     solide::leds::clearFrame();
     refreshRing();
     if (strcmp(st, "error") == 0) {
-      g_askOverride = String("The update didn't complete (") + otaupd::lastError() +
-                      "). Still on " NIMBUS_FW_VERSION ".";
+      // The cause (otaupd::lastError()) is in the device log and on /api/state.
+      g_askOverride = "The update didn't install. Still on version " NIMBUS_FW_VERSION ". (ref U07)";
     } else {
-      g_askOverride = String("Update dry-run passed - ") + otaupd::latestSeen() +
-                      " verified.";
+      g_askOverride = String("Test run passed: version ") + otaupd::latestSeen() +
+                      " checked, nothing installed.";
     }
     g_askSticky = true; g_askPage = 0;
     renderScreen(attn::ScreenId::Ask, -1);
@@ -3661,6 +3666,31 @@ static void otaLoopUx() {
   lastState = st;
 }
 
+
+// The person's boot row (ev:boot): the version it started on and why, in words.
+static String bootRowText() {
+  using nimbus::sys::ResetReason;
+  const int rr = nimbus::crash::resetReason();
+  JsonDocument boot;
+  nimbus::crash::fillBootState(boot.to<JsonObject>());
+  const bool dumpThisReset = boot["crash"]["thisReset"] | false;
+  String why;
+  if (nimbus::sys::isCrashReset(rr) || dumpThisReset) {
+    const char* fp = boot["crash"]["fp"] | "";
+    why = String("a problem it recovered from (ref R01") + (strlen(fp) >= 4 ? String("-") + String(fp).substring(0, 4)
+                                                                             : String()) + ")";
+  } else if (rr == (int)ResetReason::PowerOn || rr == (int)ResetReason::Brownout ||
+             rr == (int)ResetReason::PwrGlitch) {
+    why = "a power cut";
+  } else if (rr == (int)ResetReason::DeepSleep) {
+    why = "sleeping";
+  } else if (agent::store::otaLastResult() == String("installing ") + NIMBUS_FW_VERSION) {
+    why = "an update";
+  } else {
+    why = "a restart";
+  }
+  return String("Started on version ") + NIMBUS_FW_VERSION " after " + why;
+}
 
 void setup() {
   tc::pumpBoot();   // the console answers PING from the first moment (test builds)
@@ -3703,12 +3733,14 @@ void setup() {
   // right after this command returns, between messages (lane L32).
   agent::orchestrator::setOtaInstallHook([]() -> String {
     if (otaupd::installing() || otaupd::pollJob() == nimbus::ota::OtaJob::Install)
-      return "An update is already installing. I'll confirm when it's done.";
+      return "An update is already installing. You'll get a message when it's done.";
     String st = otaupd::statusStr();
-    if (st == "unsupported") return "Updates aren't available on this build.";
+    if (st == "unsupported")   // the installer page's address is an open question of the copy pass: no link yet
+      return "This device can't update over Wi-Fi. Connect it to a computer with a USB cable and use the installer "
+             "page to update it.";
     if (st != "available" && st != "checking") {
       if (!otaupd::requestCheck())
-        return "Couldn't check for updates right now (network or memory busy). Try again in a minute.";
+        return "Couldn't check for updates right now. Try again in a minute. (ref U01)";
       st = "checking";
     }
     // A check handed to the poll task cannot start until this command returns (it
@@ -3726,30 +3758,30 @@ void setup() {
     if (st == "available") {
       const char* why = "";
       if (otaupd::requestInstall(/*dry=*/false, /*force=*/false, &why)) {
-        return String("Installing ") + otaupd::latestSeen() +
-               ". The device will download, verify, and restart, about two "
-               "minutes. The ring shows progress. Keep the device powered on.";
+        return String("Installing version ") + otaupd::latestSeen() +
+               ". The device restarts in about two minutes; keep it plugged in.";
       }
       String w = why && why[0] ? why : "busy";
       // low-heap: too little memory even to run it on the poll task.
       if (w == "low-heap")
-        return "Not enough free memory to update right now. Try again in a few minutes, or update over USB.";
+        return "The device is too busy to update right now. Try again in a few minutes. (ref U02)";
       if (w == "unsupported")
-        return "This build can't update itself. Update it over USB instead.";
-      if (w == "no-wifi") return "Couldn't reach the network. Check Wi-Fi and try again.";
+        return "This device can't update over Wi-Fi. Connect it to a computer with a USB cable and use the installer "
+               "page to update it.";
+      if (w == "no-wifi") return "The device isn't on Wi-Fi. Connect it and try again.";
       if (w == "need-power")
         return "Battery is low. Connect power, then send /update again. It will also install on its own once you plug in.";
       if (w == "need-recalibrate")
-        return "Battery health reads low, so the level may be off. Charge to full and recalibrate to 100% in the app, then send /update again.";
-      return String("Couldn't start the update (") + w + "). Try again in a moment.";
+        return "The battery level may be wrong, so the update waits. Charge the device fully, then send /update again.";
+      agent::alogf("[ota] /update install refused: %s (ref U03)", w.c_str());
+      return "Couldn't start the update. Try again in a few minutes. (ref U03)";
     }
     if (st == "error") {
-      const char* err = otaupd::lastError();
-      return String("Couldn't check for updates (") + (err && err[0] ? err : "network error") +
-             "). Try again in a minute.";
+      // The cause (otaupd::lastError()) is in the device log and on /api/state.
+      return "Couldn't check for updates. Try again in a few minutes. (ref U04)";
     }
     if (st == "checking") return "Still checking for updates, send /update again in a minute.";
-    return String("Nimbus is up to date (") + NIMBUS_FW_VERSION + ").";
+    return String("You're on the latest version (") + NIMBUS_FW_VERSION + ").";
   });
   // The default HWCDC RX buffer is 256 B, far too small for a USB-update chunk
   // frame arriving as a burst - it overflows and drops bytes so the reader never
@@ -4371,19 +4403,14 @@ void setup() {
   // Device-event timeline (Glass Box A3): the BOOT row - the answer to the
   // owner's live "did you manage to reboot?" that the model couldn't give
   // ("there's no reboot record available"). Reset reason distinguishes a
-  // requested restart (SW) from a crash (PANIC/WDT) or power event; after a crash
-  // the row carries the dump's task, PC and panic reason, so the head can answer
-  // "why did you restart?" from facts.
-  {
-    const std::string rr = nimbus::sys::resetSlug(nimbus::crash::resetReason(),
-                                                  nimbus::sys::ResetVocab::BootRow);
-    String ota = agent::store::otaLastResult();
-    agent::memory::captureEvent("boot",
-        String("Booted ") + NIMBUS_FW_VERSION " (" NIMBUS_FW_BUILD ") reason=" + rr.c_str() +
-        " mode=" + (g_orchMode ? "orchestrator" : "notifier") +
-        (ota.length() ? (String(" ota=") + ota) : String()) +
-        nimbus::crash::bootRowSuffix().c_str());
-  }
+  // requested restart (SW) from a crash (PANIC/WDT) or power event. The dump's task,
+  // PC and panic reason are the durable log's crash lines (device.log reads them).
+  //
+  // The copy pass of 15 Dec 2026: the row says it in the person's words. The raw facts
+  // (build, reason slug and ROM code, mode, ota result, prev) are the durable log's boot
+  // line (crash::bootRecord) and its crash lines; a crash's fingerprint rides only in the
+  // reference, "(ref R01-<first 4 hex>)", which the crash: line's fp names in full.
+  agent::memory::captureEvent("boot", bootRowText());
   // E1 artifact store: AFTER beginWeb (memory::begin ran inside it and resolved
   // the SD tier); loads/rebuilds the /mem/files index + registers the file tools.
   agent::files::begin();
@@ -5734,8 +5761,9 @@ static void settleMenuAfterMutation(uint32_t now) {
       // submenu path is overkill - surface the reason on the panel Ask,
       // STICKY (holds until a click) so the menu-close cleanup below can't
       // wipe it in this same event pass (prism v3.1.0 finding).
-      g_askOverride = String("Couldn't start the update: ") +
-                      (why ? why : "unknown") + "\nStill on " NIMBUS_FW_VERSION ".";
+      agent::alogf("[ota] menu install refused: %s (ref U03)", why ? why : "unknown");
+      g_askOverride = "Couldn't start the update. Try again in a few minutes. (ref U03)\nStill on version "
+                      NIMBUS_FW_VERSION ".";
       g_askSticky = true; g_askPage = 0;
       installRefusedAsk = true;
       renderScreen(attn::ScreenId::Ask, -1);
@@ -6348,7 +6376,7 @@ void loop() {
       // repaint replaced this message within seconds.
       g_factoryEraseSd = false;
       Serial.println("FACTORY RESET refused -> card with memories unreachable");
-      g_askOverride = "Couldn't erase storage. Reseat the SD card and try again.";
+      g_askOverride = "Couldn't erase the memory card. Take it out, push it back in, and try again.";
       g_askSticky = true; g_askPage = 0;
       renderScreen(attn::ScreenId::Ask, -1);
       emitMenuActionFeedback(nimbus::action::MenuAction::Reset,
@@ -6405,7 +6433,7 @@ void loop() {
       // honestly and DON'T reboot into a device that reads "erased" while the
       // data survives on the card. Same copy as the factory refusal.
       Serial.println("SD RESET refused -> storage not available");
-      g_askOverride = "Couldn't erase storage. Reseat the SD card and try again.";
+      g_askOverride = "Couldn't erase the memory card. Take it out, push it back in, and try again.";
       renderScreen(attn::ScreenId::Ask, -1);
     }
   }

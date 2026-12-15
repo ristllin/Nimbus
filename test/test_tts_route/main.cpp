@@ -209,7 +209,9 @@ static void test_refusal_status_known_codes(void) {
   TEST_ASSERT_TRUE(media.size() > 0);
   // They are genuinely different lines, not one catch-all.
   TEST_ASSERT_TRUE(funding != rate);
-  TEST_ASSERT_TRUE(dur != media);
+  // The copy pass of 15 Dec 2026: an unreadable recording and an unsupported format are one line for the person
+  // ("Voice couldn't process that recording. Try again. (ref V10)"); the code stays in the log.
+  TEST_ASSERT_TRUE(dur == media);
   TEST_ASSERT_TRUE(funding != dur);
 }
 

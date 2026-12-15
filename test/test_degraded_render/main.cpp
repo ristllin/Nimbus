@@ -230,7 +230,7 @@ static ScreenCtx detailsCtx(const DegradedSet& set, int page) {
   c.modeName = "orchestrator";
   c.askText = degradedDetailText(set);
   c.askCompact = true;
-  c.askTitle = "Degraded";
+  c.askTitle = "Needs attention";   // main.cpp's title for the details (the copy pass of 15 Dec 2026)
   c.detailPage = page;
   return c;
 }
@@ -383,7 +383,7 @@ static void test_a_plain_reply_renders_exactly_as_before() {
     renderScreen(compact, ScreenId::Ask, c);
     TEST_ASSERT_TRUE_MESSAGE(pixelsDiffer(base, compact), "askCompact must change the card");
     ScreenCtx t = plain;
-    t.askTitle = "Degraded";
+    t.askTitle = "Needs attention";
     renderScreen(titled, ScreenId::Ask, t);
     TEST_ASSERT_TRUE_MESSAGE(pixelsDiffer(base, titled), "askTitle must change the header");
   }

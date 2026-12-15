@@ -463,17 +463,16 @@ def _row(n: int, text: str) -> dict:
     return {"id": f"m{n:08x}", "session": "system", "role": "system", "kind": "log", "text": text, "tags": "ev:boot"}
 
 
-BOOTED = (
-    'Booted v4.5.13 (v4.5.13-112-gb0aefd52) reason=usb mode=orchestrator crash=tg_poll@0x421cb2fe "StoreProhibited"'
-)
+# The boot row in the person's words (the copy pass of 15 Dec 2026); the key=value facts are the durable log's.
+BOOTED = "Started on version v4.5.13 after a problem it recovered from (ref R01-2419)"
 # The page the 22 Oct unit L run read after two cold boots (texts shortened): the boot
 # that synced (f76) and the one earlier offline boot (f75), above the rows before the leg.
 PAGE_22_OCT = {
     "messages": [
         _row(0xF76, BOOTED + " [pre-sync, stamped at first clock sync]"),
         _row(0xF75, BOOTED + " [from boot n=278, clock never synced; stamped at first clock sync]"),
-        _row(0xF74, BOOTED.replace("reason=usb", "reason=crash(panic)")),
-        _row(0xF71, "Booted v4.5.13 (v4.5.13-112-gb0aefd52) reason=crash(panic) mode=orchestrator"),
+        _row(0xF74, BOOTED.replace("R01-2419", "R01-5aeb")),
+        _row(0xF71, "Booted v4.5.13 (v4.5.13-112-gb0aefd52) reason=crash(panic) mode=orchestrator"),   # an older row
     ]
 }
 SEEN_22_OCT = {"m00000f74", "m00000f71"}

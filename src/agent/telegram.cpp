@@ -1982,7 +1982,7 @@ static bool processVoice(int slot, std::string& transcript) {
   // With no STT sink wired, voice is unusable here: answer with a nudge to send text
   // and skip the download entirely.
   if (!g_stt) {
-    sendNow(v.chatId, "Voice messages aren't available yet. Send a text message instead.");
+    sendNow(v.chatId, "Voice messages aren't set up on this device. Send a text message instead.");
     return false;
   }
   closePollSocket();
@@ -1993,7 +1993,7 @@ static bool processVoice(int slot, std::string& transcript) {
   const char* why = fetchToLfs(v, localPath, 1048576, total);
   if (why[0]) {
     alogf("telegram: voice note not fetched: %s", why);
-    sendNow(v.chatId, "Couldn't receive that voice note. Send it again, or send a text message instead.");
+    sendNow(v.chatId, "Couldn't receive that voice message. Send it again, or type it instead.");
     return false;
   }
   alogf("telegram: voice downloaded %u bytes", (unsigned)total);
@@ -2020,7 +2020,7 @@ static bool processVoice(int slot, std::string& transcript) {
   copyField(s_voiceRef, sizeof s_voiceRef, ref);
   LittleFS.remove(localPath);   // privacy: drop the LittleFS working copy
   if (text.length() == 0) {
-    sendNow(v.chatId, "Couldn't transcribe that - please send text.");
+    sendNow(v.chatId, "Couldn't make out that voice message. Send it again, or type it instead.");
     return false;
   }
   alogf("telegram: voice -> \"%.40s\"", text.c_str());
@@ -2050,53 +2050,38 @@ static String ceilingWhen(const nimbus::net::TgNotice& n) {
 static String guardCeilingText(const nimbus::net::TgNotice& n) {
   const String when = ceilingWhen(n);
   if (n.owner)
-    return String("Replies are paused ") + when + ": " + (unsigned)nimbus::net::kInboundTurnsPerHour +
-           " messages were answered in the last hour, the most it answers in an hour. Messages sent "
-           "before then are not answered; send them again after that.";
-  return String("Replies to other chats are paused ") + when + ": they used their share of the " +
-      (unsigned)nimbus::net::kInboundTurnsPerHour + " answers an hour. Your own messages still get "
-      "answers.";
-}
-
-// The duplicate-notice wording (the guard split keeps each kind's text in its own lane).
-// `web`: the notice goes to the web chat (no Telegram owner), whose reader did not send
-// the message, so it never says "you".
-static String guardDuplicateText(const nimbus::net::TgNotice& n, bool web) {
-  if (n.verdict == nimbus::net::DupVerdict::Replay)
-    return String("Telegram delivered a message again that was already answered, so the repeat was skipped.");
-  const String head = String(web ? "The same Telegram message" : "The same message") + " arrived twice within " +
-                      (unsigned)(nimbus::net::kRepeatWindowS / 60) +
-                      " minutes, before the first was answered, so the repeat was skipped.";
-  return web ? head : head + " Send it again if you meant to.";
+    return String("Lots of messages this hour, so replies pause ") + when + " to keep costs down (the limit is " +
+           (unsigned)nimbus::net::kInboundTurnsPerHour + " an hour). Send anything important again after that.";
+  return String("Other people have sent a lot this hour, so replies to them pause ") + when + " (the limit is " +
+         (unsigned)nimbus::net::kInboundTurnsPerHour + " an hour). Your own messages still get answers.";
 }
 
 // The hourly-ceiling wording for the web chat (no Telegram owner: every Telegram chat is
 // one of "the others", and the web chat itself is not limited).
 static String guardCeilingWebText(const nimbus::net::TgNotice& n) {
-  return String("Telegram replies are paused ") + ceilingWhen(n) + ": Telegram chats used the " +
-         (unsigned)nimbus::net::kInboundTurnsPerHour + " answers an hour. The web chat still gets answers.";
+  return String("Telegram replies pause ") + ceilingWhen(n) + " (the limit is " +
+         (unsigned)nimbus::net::kInboundTurnsPerHour + " an hour). The web chat still works.";
 }
 
-// The poison-notice wording: what the device skipped after two crash restarts.
+// The poison-notice wording: what the device skipped after two crash restarts (no blame on
+// the message; the web chat's reader did not send it, so that wording never says "you").
 static String guardPoisonText(const nimbus::net::TgNotice& n, bool web) {
   if (web && n.items == 1)
-    return "A Telegram message could not be processed: the device restarted twice while working on it, so it "
-           "was skipped.";
+    return "Something went wrong while handling the last Telegram message, so the device skipped it to keep "
+           "working. (ref M04)";
   if (web)
-    return String("The last ") + n.items +
-           " Telegram items could not be processed: the device restarted twice while working on them, so they "
-           "were skipped.";
+    return String("Something went wrong while handling the last ") + n.items +
+           " Telegram messages, so the device skipped them to keep working. (ref M04)";
   if (n.items == 1)
-    return "Something you sent could not be processed: the device restarted twice while working on it. "
-           "Send it again.";
-  return String("The last ") + n.items +
-         " items you sent could not be processed: the device restarted twice while working on them. "
-         "Send them again.";
+    return "Something went wrong while handling your last message, so the device skipped it to keep working. "
+           "Try sending it again in smaller parts or as plain text. (ref M04)";
+  return String("Something went wrong while handling your last ") + n.items +
+         " messages, so the device skipped them to keep working. Try sending them again in smaller parts or as "
+         "plain text. (ref M04)";
 }
 
 // A guard notice's words for its route.
 static String guardText(const nimbus::net::TgNotice& n, bool web) {
-  if (n.kind == nimbus::net::TgNotice::Kind::Duplicate) return guardDuplicateText(n, web);
   if (n.kind == nimbus::net::TgNotice::Kind::Ceiling) return web ? guardCeilingWebText(n) : guardCeilingText(n);
   return guardPoisonText(n, web);
 }
@@ -2112,8 +2097,15 @@ static const char* guardKindName(nimbus::net::TgNotice::Kind k) {
 }
 
 static void sendGuardNotice(const nimbus::net::TgNotice& n) {
-  const nimbus::net::NoticeRoute r = noticeRoute(nimbus::net::OwnerNotice::Guard);
   const char* kind = guardKindName(n.kind);
+  // The copy pass of 15 Dec 2026: a repeat the guard skipped (the same message twice, or a
+  // replay of one already answered) is handled, so the person is told nothing; the log keeps it.
+  if (n.kind == nimbus::net::TgNotice::Kind::Duplicate) {
+    alogf("telegram: guard skipped a repeat (%s), no notice",
+          n.verdict == nimbus::net::DupVerdict::Replay ? "replay" : "duplicate");
+    return;
+  }
+  const nimbus::net::NoticeRoute r = noticeRoute(nimbus::net::OwnerNotice::Guard);
   const Routed routed = routeNotice(r, noticeText(guardText(n, !r.telegram)));
   if (routed == Routed::Dropped)
     alogf("telegram: guard notice (%s) dropped: reply queue full", kind);
@@ -2716,7 +2708,7 @@ __attribute__((noinline)) static void drainMedia() {
   // A stored file that could not go out stays under Files: say so in the chat, so a
   // "queued for Telegram delivery" never ends in silence (one short notice through
   // the archived direct send, on this task, after the failed upload closed its socket).
-  if (!ok && m.sd) sendNow(m.chatId, (String("Couldn't send ") + base + ". It's saved under Files.").c_str());
+  if (!ok && m.sd) sendNow(m.chatId, (String("Couldn't send ") + base + " here. It's saved under Files on the device's web page. (ref D01)").c_str());
 }
 
 #if defined(NIMBUS_TEST)
@@ -3167,7 +3159,7 @@ int turnAckQueued() {
     const nimbus::tg::Update& u = *pu;
     s_peekAckedId = u.updateId;
     if (u.edited || u.chatId.empty() || !isAllowed(String(u.chatId.c_str()))) continue;
-    if (sendNow(u.chatId.c_str(), "Got it, queued. It will answer that once this task finishes."))
+    if (sendNow(u.chatId.c_str(), "Got it. This is next, right after the current reply."))
       acked++;
   }
   return acked;

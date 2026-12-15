@@ -162,7 +162,7 @@ static void test_e2b4_sd_card_row_by_state() {
   in.recoveryOn = true;
   r = sdCardRow(in);
   TEST_ASSERT_EQUAL_STRING("degraded", r.state.c_str());
-  TEST_ASSERT_TRUE(r.detail.find("recovery step") != std::string::npos);
+  TEST_ASSERT_TRUE(r.detail.find("acting up") != std::string::npos);   // sdRecoveryOnHealthLine (copy pass)
   in = SdCardInputs{};
   in.usable = false; in.mounted = true;
   r = sdCardRow(in);
@@ -175,9 +175,9 @@ static void test_e2b4_sd_card_row_by_state() {
   in.usable = true; in.mounted = false;
   r = sdCardRow(in);
   TEST_ASSERT_EQUAL_STRING("degraded", r.state.c_str());
-  TEST_ASSERT_TRUE(r.detail.find("no card is answering") != std::string::npos);
+  TEST_ASSERT_TRUE(r.detail.find("no memory card is answering") != std::string::npos);
   TEST_ASSERT_TRUE(r.detail.find("not detected") == std::string::npos);
-  TEST_ASSERT_TRUE(r.detail.find("reseat or replace") != std::string::npos);
+  TEST_ASSERT_TRUE(r.detail.find("push it back in, or replace it") != std::string::npos);
 }
 
 // E2-B4 (lane E2-B3 finding): the audio rows name what the board has: the Freenove board's one ES8311 codec, the

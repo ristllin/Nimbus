@@ -146,7 +146,8 @@ static void test_notice_copy() {
   const std::string s = nimbus::sdOutageNotice();
   for (unsigned char c : s) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7F, "non-ASCII in the notice");
   TEST_ASSERT_TRUE(s.find("memory card") != std::string::npos);
-  TEST_ASSERT_TRUE(s.find("held") != std::string::npos);
+  TEST_ASSERT_TRUE(s.find("kept") != std::string::npos);   // what happens to new messages (copy pass)
+  TEST_ASSERT_TRUE(s.find("(ref S07)") != std::string::npos);
   for (const char* w : {" I ", " me ", " my ", "I'm", "!"}) TEST_ASSERT_TRUE(s.find(w) == std::string::npos);
   TEST_ASSERT_TRUE(s.size() < 300);
 }
@@ -158,9 +159,12 @@ static void test_notice_copy() {
 static void test_e2z57_the_held_notice_names_the_power_cycle() {
   for (const char* n : {nimbus::sdHeldFromBootNoticeE2(), nimbus::sdHeldUntilRestartNotice()}) {
     const std::string s = n;
-    TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug the power and any battery, wait a few seconds and plug it in again") !=
+    // The copy pass of 15 Dec 2026: the power cycle is named as unplugging the power and the battery (a physical
+    // cut, not a setting), then the card itself, then the support reference.
+    TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug the power and battery for a few seconds, then plug it back in.") !=
                                  std::string::npos, n);
-    TEST_ASSERT_TRUE_MESSAGE(s.find("(Power off alone is not enough)") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug") < s.find("take the card out"), n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("(ref S08)") != std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(s.find("Turn Nimbus off") == std::string::npos, n);   // the round-one words
     TEST_ASSERT_TRUE_MESSAGE(s.find("then restart") == std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(s.find("until Nimbus restarts") == std::string::npos, n);
@@ -169,17 +173,18 @@ static void test_e2z57_the_held_notice_names_the_power_cycle() {
   }
 }
 
-// E2-Z57 (PC-0563, PC-0564): the card recovery's line and notice say it works, that a recovery step runs, and that
-// the card should be replaced; plain ASCII, the device is "it".
+// E2-Z57 (PC-0563, PC-0564): the card recovery's line and notice say it is acting up, that everything is still saved,
+// and that the card should be replaced (the copy pass of 15 Dec 2026: no "recovery step"); plain ASCII.
 static void test_e2z57_the_recovery_line_and_notice_are_true_and_plain() {
   for (const char* n : {nimbus::sdRecoveryOnNotice(), nimbus::sdRecoveryOnHealthLine()}) {
     const std::string s = n;
-    TEST_ASSERT_TRUE_MESSAGE(s.find("recovery step") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("acting up") != std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("saved") != std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(s.find("replace") != std::string::npos, n);
     for (unsigned char c : s) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7F, "non-ASCII");
     for (const char* w : {" I ", " me ", " my ", "I'm", "!"}) TEST_ASSERT_TRUE(s.find(w) == std::string::npos);
   }
-  TEST_ASSERT_TRUE(std::string(nimbus::sdRecoveryOnNotice()).find("works") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(nimbus::sdRecoveryOnNotice()).find("(ref S09)") != std::string::npos);
 }
 
 // E2-B4 (ruling 187): with no card mounted at start the driver tells the device only "did not mount", so it cannot
@@ -200,7 +205,8 @@ static void test_e2b4_no_line_claims_that_no_card_is_fitted() {
   for (const char* n : {nimbus::sdNotAnsweringHealthLine(), nimbus::sdNotAnsweringProbeHint(),
                         nimbus::sdFlashTierLineE2(), nimbus::sdMenuNotAnswering(), nimbus::sdNotAnsweringStoreLabel()}) {
     const std::string s = n;
-    TEST_ASSERT_TRUE_MESSAGE(hasCi(s, "answer"), n);
+    // Says no card answers, or (the person's line since the copy pass) that the device isn't using one.
+    TEST_ASSERT_TRUE_MESSAGE(hasCi(s, "answer") || hasCi(s, "isn't using a memory card"), n);
     for (const char* bad : {"card is fitted, so", "No memory card is fitted", "not detected", "no sd card", "not seen",
                             "none", "absent", "fit one"})
       TEST_ASSERT_FALSE_MESSAGE(hasCi(s, bad), n);
@@ -212,20 +218,24 @@ static void test_e2b4_the_ways_out_come_in_order() {
     const std::string s = n;
     std::string low = s;
     for (auto& c : low) c = (char)tolower((unsigned char)c);
-    const size_t unplug = low.find("unplug the power"), reseat = low.find("reseat or replace");
+    // The copy pass of 15 Dec 2026: "reseat" is not a person's word; the card's way out is to take it out and push
+    // it back in, still after the power.
+    const size_t unplug = low.find("unplug"), reseat = low.find("push it back in");
     TEST_ASSERT_TRUE_MESSAGE(unplug != std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(reseat != std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(unplug < reseat, n);
     TEST_ASSERT_TRUE_MESSAGE(hasCi(s, "ten seconds"), n);
+    TEST_ASSERT_FALSE_MESSAGE(hasCi(s, "reseat"), n);
   }
   // Every line with the ways out names the battery too (both board families can carry a pack; with one fitted,
   // pulling USB cuts nothing). Ruling 191 item 1: no exemption for the card check's short hint.
   for (const char* n : {nimbus::sdNotAnsweringHealthLine(), nimbus::sdNotAnsweringProbeHint(), nimbus::sdFlashTierLineE2()})
-    TEST_ASSERT_TRUE_MESSAGE(hasCi(n, "any battery"), n);
-  // Engine 2's line still says where the conversation is and what happens when a card answers.
+    TEST_ASSERT_TRUE_MESSAGE(hasCi(n, "battery"), n);
+  // Engine 2's line says what it means for the person, with its support reference (no byte size).
   const std::string f = nimbus::sdFlashTierLineE2();
-  TEST_ASSERT_TRUE(f.find("internal memory, up to 384 KB") != std::string::npos);
-  TEST_ASSERT_TRUE(f.find("moves to the card") != std::string::npos);
+  TEST_ASSERT_TRUE(f.find("remembers less") != std::string::npos);
+  TEST_ASSERT_TRUE(f.find("(ref S10)") != std::string::npos);
+  TEST_ASSERT_TRUE(f.find("KB") == std::string::npos);
   // Ruling 191 item 3: the Settings row's value column holds 20 characters at 320 px (6 px a character, scale 1, in
   // 144 - 22 px); a retry cannot reach a card that never mounted, so the value says only that it does not answer.
   TEST_ASSERT_TRUE(std::string(nimbus::sdMenuNotAnswering()).size() <= 20);
@@ -242,8 +252,8 @@ static void test_r191_the_other_lines_for_the_same_state() {
     TEST_ASSERT_TRUE_MESSAGE(s.find("from the time it is fitted") == std::string::npos, n);
     plainAscii(s);
   }
-  TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierFullLineE2()).find("history you can search is shorter") != std::string::npos);
-  TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierClosedLineE2()).find("(closed with /clear)") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierFullLineE2()).find("less to search") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierClosedLineE2()).find("closed with /clear") != std::string::npos);
   TEST_ASSERT_EQUAL_STRING("no memory card is answering", nimbus::sdNoCardAnsweringShort());
   // Ruling 193 items 1 and 4: the Memory page's store label with no card mounted, and the archive import's line for a
   // storage erase that did not finish on a mounted card (not "no card").

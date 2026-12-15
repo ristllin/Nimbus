@@ -308,6 +308,13 @@ OWN_PRESYNC = "[pre-sync, stamped at first clock sync]"
 OFFLINE_BOOTS = 3
 
 
+def _is_boot_row(m: dict) -> bool:
+    """A boot row of the timeline: tagged ev:boot. Its words are the person's since the copy pass of
+    15 Dec 2026 ("Started on version vX after ..."); an older row reads "Booted vX ..."."""
+    text = str(m.get("text") or "")
+    return "ev:boot" in str(m.get("tags") or "") or text.startswith(("Started on version ", "Booted "))
+
+
 def offline_rows_verdict(page: dict, seen_ids: set, earlier_boots: int) -> "tuple[bool, str]":
     """The class rule over the boot rows the first sync wrote (rows not in
     ``seen_ids``): ``earlier_boots`` distinct earlier offline boots each have a "clock
@@ -315,7 +322,7 @@ def offline_rows_verdict(page: dict, seen_ids: set, earlier_boots: int) -> "tupl
     new = [
         str(m.get("text") or "")
         for m in page.get("messages", [])
-        if str(m.get("id")) not in seen_ids and str(m.get("text") or "").startswith("Booted ")
+        if str(m.get("id")) not in seen_ids and _is_boot_row(m)
     ]
     earlier = sorted({int(n) for text in new for n in NEVER_SYNCED_RE.findall(text)})
     if len(earlier) < earlier_boots:
