@@ -387,11 +387,12 @@ void test_the_advice_waits_and_a_choice_is_observed_afresh() {
   TEST_ASSERT_EQUAL(1, (int)s.told.size());
 }
 
-// Owner ruling 82 named each profile's size in tokens; the owner's copy pass of 15 Dec 2026 (lane E2-COPYB, the voice
-// rules: no tokens, no byte sizes, numbers only when the person can use them) supersedes it: the advice, the status,
-// the menu and the reply name the setting and what it does, and the Usage page's record names the setting that fits.
-void test_the_owner_reads_what_a_setting_does_not_its_size() {
-  TEST_ASSERT_EQUAL_STRING("about 37,800 tokens", tokensText(37785).c_str());   // still the record's helper elsewhere
+// Owner ruling 82: the owner reads tokens when he chooses a history profile. In the copy pass's words (lane
+// E2-COPYB, the coordinator's word of 15 Dec 2026): the plain words first, the size after them in tokens; no byte
+// sizes. The advice names the fitting profile's size; the status, the menu and the reply each profile's.
+void test_the_owner_reads_tokens() {
+  TEST_ASSERT_EQUAL_STRING("about 37,800 tokens", tokensText(37785).c_str());
+  TEST_ASSERT_EQUAL_STRING("about 900 tokens", tokensText(870).c_str());
   Sim s(2026, 11, 1);
   s.baseUsdPerDay = 0.5;
   s.night();
@@ -407,9 +408,9 @@ void test_the_owner_reads_what_a_setting_does_not_its_size() {
       g.dueTokens[i] = profileMarksFor("anthropic", "claude-sonnet-5-5", true, (HistoryProfile)i).dueTokens;
     const BudgetAdvice a = governorNight(s.file, g);
     if (a.kind != BudgetAdvice::Kind::Advice) continue;
-    TEST_ASSERT_TRUE_MESSAGE(a.line.find("reply /budget profile medium: replies remember a little less") != std::string::npos,
+    TEST_ASSERT_TRUE_MESSAGE(a.line.find("reply /budget profile medium: replies remember a little less of the "
+                                         "conversation (about 24,000 tokens) and cost less") != std::string::npos,
                              a.line.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(a.line.find("token") == std::string::npos, a.line.c_str());
     TEST_ASSERT_TRUE_MESSAGE(a.line.find("ceiling") == std::string::npos, a.line.c_str());
     TEST_ASSERT_TRUE_MESSAGE(a.record.find("medium would fit") != std::string::npos, a.record.c_str());
     TEST_ASSERT_TRUE(a.record.size() <= 111);
@@ -418,19 +419,28 @@ void test_the_owner_reads_what_a_setting_does_not_its_size() {
   TEST_ASSERT_EQUAL(1, told);
   ProfileMarks all[5];
   for (int i = 0; i < 5; i++) all[i] = profileMarksFor("anthropic", "claude-sonnet-5-5", true, (HistoryProfile)i);
+  TEST_ASSERT_EQUAL_UINT32(94464, all[4].dueBytes);   // full: v5.1.2's own
+  TEST_ASSERT_EQUAL_UINT32(37785, all[4].dueTokens);  // at 2.5 B a token
   BudgetFile f;
   const std::string status = profileStatusText(f, BudgetFileRead::Ok, all[4]);
-  TEST_ASSERT_EQUAL_STRING("Conversation memory: full (the default: replies remember as much of the chat as possible).",
+  TEST_ASSERT_EQUAL_STRING("Conversation memory: full, the default (about 37,800 tokens): replies remember as much "
+                           "of the chat as possible.",
                            status.c_str());
   const std::string menu = profileReplyText(f, "", true, all);
-  TEST_ASSERT_TRUE_MESSAGE(menu.find("Choose one, for example /budget profile medium: full (the default, remembers the "
-                                     "most), large, medium, small, tiny (remembers least, costs least).") != std::string::npos,
+  TEST_ASSERT_TRUE_MESSAGE(menu.find("Choose one, for example /budget profile medium: full, the default, remembers the "
+                                     "most (about 37,800 tokens); large (about") != std::string::npos,
                            menu.c_str());
-  for (const std::string& t : {status, menu}) TEST_ASSERT_TRUE(t.find("token") == std::string::npos && t.find(" B)") == std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(menu.find("medium (about 24,000 tokens)") != std::string::npos, menu.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(menu.find("; tiny, remembers least and costs least (about 9,800 tokens).") != std::string::npos,
+                           menu.c_str());
+  for (const std::string& t : {status, menu}) TEST_ASSERT_TRUE(t.find(" B)") == std::string::npos);
+  TEST_ASSERT_TRUE(profileReplyText(f, "", true, nullptr).find("token") == std::string::npos);   // sizes not known
   chooseProfile(f, HistoryProfile::Medium, 1);
-  TEST_ASSERT_EQUAL_STRING("Done. Replies now remember less of the conversation and cost less (medium). Send /budget "
-                           "profile full to go back.",
+  TEST_ASSERT_EQUAL_STRING("Done. Replies now remember less of the conversation and cost less (medium, about 24,000 "
+                           "tokens). Send /budget profile full to go back.",
                            profileReplyText(f, "medium", true, all).c_str());
+  TEST_ASSERT_TRUE(profileStatusText(f, BudgetFileRead::Ok, all[2]).find("medium (about 24,000 tokens), chosen by you") !=
+                   std::string::npos);
 }
 
 }  // namespace
@@ -446,6 +456,6 @@ int main(int, char**) {
   RUN_TEST(test_the_cost_ratios_are_the_measured_ones);
   RUN_TEST(test_the_profile_command);
   RUN_TEST(test_the_advice_waits_and_a_choice_is_observed_afresh);
-  RUN_TEST(test_the_owner_reads_what_a_setting_does_not_its_size);
+  RUN_TEST(test_the_owner_reads_tokens);
   return UNITY_END();
 }
