@@ -28,7 +28,7 @@ test('the moderation section says who is screened and what the third switch cove
   await expect(sec.locator('label', { has: page.locator('#modInbound') })).toHaveText(/Check messages from guests and users before answering/);
   await expect(sec.locator('label', { has: page.locator('#modOutbound') })).toHaveText(/Check replies sent to guests and users/);
   await expect(sec.locator('label', { has: page.locator('#modInjection') })).toHaveText(/Flag suspicious downloaded files/);
-  await expect(sec).toContainText("with Downloads set to Scan, then keep, in anyone's chat, yours included. One that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.");
+  await expect(sec).toContainText("Files downloaded under Scan, then keep, in any chat, yours too: one that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.");
   await sec.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: `${SHOT_DIR}/ui1-moderation-${ti.project.name}.png` });
 });

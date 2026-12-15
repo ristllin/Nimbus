@@ -131,7 +131,7 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 #skDrop>:hover,#skDrop>[aria-selected=true]{background:var(--teal-soft);outline:1px solid var(--teal-d)}
 #skDrop .hint{color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .skcard{background:#181c20;border:1px solid #2a3138;border-radius:8px;max-width:260px;text-align:left;font-weight:400}
-.skcard div{color:#7fd1c8;font-size:13px}.skcard .hint{font-size:12px;color:var(--ink3)}.skcard:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.skcard div:first-child{color:#7fd1c8;font-size:13px}.skcard:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .sgroup{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);font-weight:700;padding:10px 10px 4px}
 .sresult{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--ink);padding:8px 10px;border-radius:9px;cursor:pointer;font-size:13.5px;font-weight:500}
 .sresult:hover,.sresult.sel{background:var(--teal-soft);color:var(--teal);filter:none}
@@ -1160,7 +1160,7 @@ a.mdlk{color:var(--teal)}
 <div class=row><label><input type=checkbox id=modOutbound> Check replies sent to guests and users</label></div>
 <p class="hint">A flagged reply is held back. If a check cannot run, the reply still goes out.</p>
 <div class=row><label><input type=checkbox id=modInjection> Flag suspicious downloaded files</label></div>
-<p class="hint">For files downloaded with Downloads set to Scan, then keep, in anyone's chat, yours included. One that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.</p>
+<p class="hint">Files downloaded under Scan, then keep, in any chat, yours too: one that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.</p>
 <div class=row><button id=modSave type=button>Save</button></div>
 <p class=hint id=modmsg></p>
 </div>
@@ -3286,9 +3286,7 @@ function loadModels(){
 }
 
 function _orchSwitch(id,v){const el=$(id);if(!el)return;
-  if(!el.dataset.wired){el.dataset.wired='1';
-    el.onchange=()=>{el.dataset.dirty='1';orchApply({[id]:el.checked?1:0}).then(()=>{delete el.dataset.dirty;});};}
-  if(!el.dataset.dirty)el.checked=!!v;}
+  el.onchange=()=>orchApply({[id]:el.checked?1:0});_put(el,v);}
 
 var SBX_STAT={openai:'Ready. PDFs go through OpenAI.',anthropic:'Ready. PDFs go through Anthropic.',
   device:'PDFs are made on the device: text and tables only. Add an OpenAI or Anthropic key for charts.',
@@ -4353,9 +4351,7 @@ function saveVerdict(ok,okMsg,id){
 function _orchHostSync(v){const oh=$('orchHost');if(!oh)return;
   if(v&&![].some.call(oh.options,o=>o.value===v)){const o=document.createElement('option');
     o.value=v;o.disabled=true;o.textContent=(PROVLBL[v]||v)+' (stored)';oh.appendChild(o);}
-  if(!oh.dataset.wired){oh.dataset.wired='1';
-    oh.onchange=()=>{oh.dataset.dirty='1';orchApply({orchHost:oh.value}).then(()=>{delete oh.dataset.dirty;});};}
-  if(document.activeElement!==oh&&!oh.dataset.dirty)oh.value=v;}
+  oh.onchange=()=>orchApply({orchHost:oh.value});if(document.activeElement!==oh)oh.value=v;}
 
 function _orchSavePayload(){
   if(HOSTED)return {orchLoop:$('orchLoop').checked?1:0,orchTrace:$('orchTrace').checked?1:0};   // the rest is fixed here

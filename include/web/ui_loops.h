@@ -98,7 +98,7 @@ static const char UI_LOOPS[] PROGMEM = R"=====(<div class=pane id=pane-gov style
 <div class=row><label><input type=checkbox id=modOutbound> Check replies sent to guests and users</label></div>
 <p class="hint">A flagged reply is held back. If a check cannot run, the reply still goes out.</p>
 <div class=row><label><input type=checkbox id=modInjection> Flag suspicious downloaded files</label></div>
-<p class="hint">For files downloaded with Downloads set to Scan, then keep, in anyone's chat, yours included. One that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.</p>
+<p class="hint">Files downloaded under Scan, then keep, in any chat, yours too: one that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.</p>
 <div class=row><button id=modSave type=button>Save</button></div>
 <p class=hint id=modmsg></p>
 </div>

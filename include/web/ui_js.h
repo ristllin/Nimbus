@@ -2974,12 +2974,11 @@ function loadModels(){
 }
 )====="
 // A Tool use switch: saved the moment it changes (no Save needed); while that save
-// is in flight the poll leaves it alone (data-dirty), then shows the stored value.
+// is in flight no refresh lands (the write ordering at the top), then it shows the
+// stored value.
 R"=====(
 function _orchSwitch(id,v){const el=$(id);if(!el)return;
-  if(!el.dataset.wired){el.dataset.wired='1';
-    el.onchange=()=>{el.dataset.dirty='1';orchApply({[id]:el.checked?1:0}).then(()=>{delete el.dataset.dirty;});};}
-  if(!el.dataset.dirty)el.checked=!!v;}
+  el.onchange=()=>orchApply({[id]:el.checked?1:0});_put(el,v);}
 )====="
 // The Code sandbox status line, from the device's one PDF rule (pdfRoute). A
 // Virtual Nimbus cannot collect a file a sub-agent builds, so it shows no switch.
@@ -4321,9 +4320,7 @@ R"=====(
 function _orchHostSync(v){const oh=$('orchHost');if(!oh)return;
   if(v&&![].some.call(oh.options,o=>o.value===v)){const o=document.createElement('option');
     o.value=v;o.disabled=true;o.textContent=(PROVLBL[v]||v)+' (stored)';oh.appendChild(o);}
-  if(!oh.dataset.wired){oh.dataset.wired='1';
-    oh.onchange=()=>{oh.dataset.dirty='1';orchApply({orchHost:oh.value}).then(()=>{delete oh.dataset.dirty;});};}
-  if(document.activeElement!==oh&&!oh.dataset.dirty)oh.value=v;}
+  oh.onchange=()=>orchApply({orchHost:oh.value});if(document.activeElement!==oh)oh.value=v;}
 )====="
 // The Models and the Tools "Save Changes" (CUM-163) both persist the whole orch field
 // set: every input is read by id and stays in the DOM while hidden. provPrio/subPrio are
