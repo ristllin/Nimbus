@@ -13,16 +13,19 @@ What works now
   test_schedule_tool test_e2par1_the_owner_is_told_when_a_record_waits_for_him.
 - Item 4: a plain text is held 6 s on engine 2 too (was 2 s): a text and the photo after it get one reply.
   test_tg_settle test_the_text_window_is_the_released_6000_ms_on_both_engines.
-- Item 7: /help says what /clear and /compact do on engine 2. test_plain_surface.
-- Item 5: a routine fire runs under the owner's rounds setting (default 8) and loop deadline (default 600 s), never
-  under 6 rounds and 180 s, time guard at half the deadline, 0.25 USD a fire (the coordinator's ruling).
-  test_unattended (rounds, time, spend lines; test_e2par1_the_routine_ceiling_follows_the_owners_settings).
+- Item 7: /help says what /clear and /compact do on engine 2, on the device and on a hosted engine-2 instance (one
+  table, plain/chat_commands.h). test_plain_chat_commands (rendered), nimbusd test_engine2_parity.
+- Item 5: a routine fire runs under the owner's rounds setting (default 8, never under 6) and loop deadline (default
+  600 s, never under 180 s); its tool rounds run to the deadline less the last round's 90 s and the last round ends
+  inside it; 0.25 USD a fire (the coordinator's ruling). The fire paces between tool rounds and acknowledges a
+  message that arrives meanwhile. The engine-2 page shows the loop deadline control and says it bounds each routine
+  run. test_unattended (rounds, time, spend lines; the ceiling; pace and ack), browser spec 120_e2_loop_deadline.
 - Item 3: a reply part that fails gets close tries: up to 6, 400 ms apart, none after 20 s, by TgSend and status
-  (a 4xx refusal not retried, a lost answer at most twice, a 429 by retry_after inside the bound; a bad_alloc goes
-  to the memory end). test_tg_reply_drain test_e2par1_*.
+  (a 4xx refusal not retried, a lost answer at most twice, a 429 by retry_after inside the bound and not at all
+  when retry_after cannot be read; a bad_alloc goes to the memory end). test_tg_reply_drain test_e2par1_*.
 
 Image (base 1afcf836e and the tip built in this worktree)
-- esp32s3-cyd-e2 6,239,712 -> 6,240,272 B (+560 B); esp32s3-cyd 6,332,560 -> 6,332,480 B (-80 B).
+- esp32s3-cyd-e2 6,239,712 -> 6,241,456 B (+1,744 B); esp32s3-cyd 6,332,560 -> 6,332,688 B (+128 B).
   tools/release_gate/image_budget.d/E2-PAR1.json: 2,048 B.
 
 Cross-lane edits
@@ -42,7 +45,10 @@ Found, not fixed
 - A reply cut by a send failure past the 20 s bound is stored whole, nothing marks it as cut, the owner is not told,
   and the assistant believes he read it (follow-up issue text in lanes/E2-PAR1/PROGRESS.md).
 - Engine 1's own group words for files_admin still say "moves" (engine 2 shows its own words instead).
+- The approval line keeps its lower-case first word: it is a row of the frozen engine-1 model-text catalog, so a
+  capital is a swap that needs a red scenario and parity rates, or the orchestrator's re-baseline.
+- A routine fire's tool rounds stop 90 s before the owner's deadline (v5.2.1 gave them the whole deadline).
 - The hosted daemon's web page says the loop deadline is not used by the new engine (nimbusd/src/web_api.h:1134);
   its routines take the 600 s default.
-- tests/hil has no leg for the progress line, the approval line, the resend or /help; L48
+- tests/hil has no leg for the progress line, the approval line, the resend, /help or a routine's limits; L48
   (tests/hil/test_l48_coalesce_window.py, TEXT_WINDOW_MS = 6000) now holds on engine 2 images unchanged.
