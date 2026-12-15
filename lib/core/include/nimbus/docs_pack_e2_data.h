@@ -639,7 +639,8 @@ flowchart TD
   band while a check or install runs and after it settles: a progress bar (the
   download percent while installing, an indeterminate bar while checking) plus a
   result line ("Checking for updates...", "Up to date - vX", "Update available:
-  vX", or "Couldn't update. Tries again later. (ref U07)"; the reason is in the device log). The web page's Software update group
+  vX", "Check failed. It tries again later. (ref U04)" after a failed check, or "The update didn't install.
+  (ref U07)" after a failed install; the reason is in the device log). The web page's Software update group
   shows the same states.
 - **Install**: the web page's **Install Update** button, the device menu's
   Settings > Software update > "Install vX" row (confirm: Cancel / Install and
@@ -652,11 +653,11 @@ flowchart TD
 - **Battery gate** (manual and auto path): an interrupted flash on a dying pack
   can leave a slot unbootable, so install is allowed only when the pack can finish
   the write. The rule: level at or above 40%, or the device is on external power,
-  or battery monitoring is disabled (there is no pack to protect). Below that, the
-  refusal asks you to connect power (`err` `need-power`). Because the board has no
-  VBUS sense line to detect the charger, the stop offers **Install Anyway** ("I am)NIMBUSDOC"},
+  or battery monitoring is disabled (there is no pack to protect). Below that, the)NIMBUSDOC"},
   {"ota#device-behavior-2", "Device behavior (2/2)",
-   R"NIMBUSDOC(  charging"), which re-submits with `force=1` and skips the gate.
+   R"NIMBUSDOC(  refusal asks you to connect power (`err` `need-power`). Because the board has no
+  VBUS sense line to detect the charger, the stop offers **Install Anyway** ("I am
+  charging"), which re-submits with `force=1` and skips the gate.
 - **Battery health is an estimate and never blocks.** It is learned from discharge
   history, so a desk device that rarely runs down can read low and has no way to
   correct it. When it reads below 60% on battery, the install goes ahead and the

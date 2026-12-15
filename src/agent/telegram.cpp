@@ -2059,7 +2059,7 @@ static String guardCeilingText(const nimbus::net::TgNotice& n) {
 // The hourly-ceiling wording for the web chat (no Telegram owner: every Telegram chat is
 // one of "the others", and the web chat itself is not limited).
 static String guardCeilingWebText(const nimbus::net::TgNotice& n) {
-  return String("Telegram replies pause ") + ceilingWhen(n) + " (the limit is " +
+  return String("Lots of Telegram messages this hour, so Telegram replies pause ") + ceilingWhen(n) + " (the limit is " +
          (unsigned)nimbus::net::kInboundTurnsPerHour + " an hour). The web chat still works.";
 }
 
@@ -3159,7 +3159,7 @@ int turnAckQueued() {
     const nimbus::tg::Update& u = *pu;
     s_peekAckedId = u.updateId;
     if (u.edited || u.chatId.empty() || !isAllowed(String(u.chatId.c_str()))) continue;
-    if (sendNow(u.chatId.c_str(), "Got it. This is next, right after the current reply."))
+    if (sendNow(u.chatId.c_str(), "Got it. The assistant answers this after what it's working on now."))
       acked++;
   }
   return acked;

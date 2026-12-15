@@ -522,7 +522,7 @@ int runDaemon(nimbusd::Config& cfg) {
         // it; the sender is told so at once instead of waiting in silence.
         if (eng.busy()) {
           std::string e;
-          tgPoll->sendMessage(chat, "Got it, queued. It will answer that once this task finishes.", e);
+          tgPoll->sendMessage(chat, "Got it. The assistant answers this after what it's working on now.", e);
           agent::hlog::logf("turnprog: queued ack to %s", chat.c_str());
         }
         eng.postMessage(chat, text);
