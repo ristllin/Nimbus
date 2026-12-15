@@ -1,0 +1,9 @@
+{
+  "lane": "E2-UI1",
+  "allowance_bytes": 5120,
+  "envs": {
+    "esp32s3-cyd-e2": 5120,
+    "esp32s3-cyd": 5120
+  },
+  "why": "ruling 268 (15 Dec 2026), the coordinator's grant for lane E2-UI1: the Skills page search and skill cards, no refresh overwriting an unsaved control or showing a value the device does not have, the moderation section's words, all in the shared web page (UI_JS, UI_SHELL, UI_AGENT, UI_LOOPS: page 392,049 -> 396,638 B, +4,589) plus the moderation route's checked writes and the spend-ceiling docs pack line; measured base 51eb80a2c vs tip 4a2f05b7c in the lane worktree, firmware.bin: esp32s3-cyd-e2 6,242,336 -> 6,246,528 B (+4,192), esp32s3-cyd 6,332,720 -> 6,337,392 B (+4,672)"
+}
