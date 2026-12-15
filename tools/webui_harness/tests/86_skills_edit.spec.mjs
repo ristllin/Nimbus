@@ -89,8 +89,9 @@ test('the editor shows the proposed revision beside the live text, and approve o
 
 test('Save surfaces the revision and the server warnings, and the toggle posts on or off', async ({ page }) => {
   const state = await openSkills(page, listBody(false));
-  await page.locator('#skId').fill('meal-photo-science');
-  await page.locator('#skMd').fill(LIVE_MD);
+  await page.locator('#skList a[data-skid="meal-photo-science"]').click();   // Save acts on the opened skill (E2-UI1)
+  await expect(page.locator('#skMd')).toHaveValue(LIVE_MD);
+  await page.locator('#skMd').fill(LIVE_MD + '\n');
   await page.locator('#skSave').click();
   await expect(page.locator('#skMsg')).toContainText('revision 3');
   await expect(page.locator('#skMsg')).toContainText('add desc: one line saying WHEN to read this skill');

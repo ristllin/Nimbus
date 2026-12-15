@@ -67,6 +67,7 @@ after the update is docs/release-notes/vX.Y.Z.txt (its draft line: "New assistan
 - **Find a skill by typing.** On the Skills page, pressing into the Skill field lists your skills;
   typing narrows the list by name, title or description, and choosing one opens it in the editor (by
   mouse, touch, or arrow keys and Enter). Pressing a skill's card at the bottom of the page opens it too.
+  Save and Delete act only on the skill named beside them; New makes a new skill, empty or as a copy.
 
 ## v5.2.1 - The Files page and search no longer stall or restart the device
 

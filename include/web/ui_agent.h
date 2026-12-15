@@ -200,8 +200,8 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <p class=hint id=skStat>-</p>
 <div id=skList class=hint>loading&hellip;</div>
 <div class=row style="margin-top:10px"><label><input type=checkbox id=skAuto> The assistant may approve its own skill changes</label></div>
-<label for=skId style="margin-top:10px">Skill <span class=hint>(search your skills, or type a new ID: a-z 0-9 - _, max 23)</span></label>
-<div class=row><div class=skbox><input id=skId placeholder="Search skills" autocomplete=off role=combobox aria-autocomplete=list aria-expanded=false aria-controls=skDrop><div id=skDrop role=listbox aria-label=Skills hidden></div></div><button id=skLoad type=button>Load</button></div>
+<label for=skId style="margin-top:10px">Skill <span class=hint>(search your skills, or type an ID and press Load)</span></label>
+<div class=row><div class=skbox><input id=skId placeholder="Search skills" autocomplete=off role=combobox aria-autocomplete=list aria-expanded=false aria-controls=skDrop><div id=skDrop role=listbox aria-label=Skills hidden></div></div><button id=skLoad type=button>Load</button><button id=skNew type=button>New</button></div>
 <textarea id=skMd rows=8 spellcheck=false placeholder="---&#10;title: My skill&#10;desc: WHEN to read this skill&#10;inject: spawn&#10;---&#10;Instructions the assistant follows when it reads this skill."></textarea>
 <div id=skNextWrap style="display:none;margin-top:6px">
 <label>Proposed edit <span class=hint>(the approved version above keeps running until you approve it)</span></label>

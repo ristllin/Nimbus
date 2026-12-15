@@ -3,7 +3,7 @@
 // focus, typing filters it (id, title and description, any part, any case), a
 // click or arrow keys and Enter load the chosen skill exactly as Load does, and
 // Escape or a press elsewhere closes it. An id that does not exist still loads as
-// "Not found". Each card in the panel at the bottom is a button that loads its
+// "No skill named" (and offers New). Each card in the panel at the bottom is a button that loads its
 // skill and brings the editor into view. Screenshots land in screenshots/ (or
 // SHOT_DIR) for a person to look at.
 import { test, expect } from '@playwright/test';
@@ -118,11 +118,11 @@ test('pressing elsewhere closes the list', async ({ page }) => {
   await expect(page.locator('#skDrop')).toBeHidden();
 });
 
-test('an id that does not exist still loads as before: Not found, and Save creates it', async ({ page }) => {
+test('an id that does not exist says so and offers New (E2-UI1 third read)', async ({ page }) => {
   await openSkills(page);
   await page.locator('#skId').fill('brand-new');
   await page.locator('#skLoad').click();
-  await expect(page.locator('#skMsg')).toHaveText('Not found - Save creates it');
+  await expect(page.locator('#skMsg')).toHaveText('No skill named "brand-new".');
   await expect(page.locator('#skDrop')).toBeHidden();
 });
 
@@ -133,7 +133,7 @@ test('with no skills the field is a plain field', async ({ page }) => {
   await expect(page.locator('#skDrop')).toBeHidden();
   await expect(page.locator('#skId')).toHaveAttribute('aria-expanded', 'false');
   await page.locator('#skLoad').click();
-  await expect(page.locator('#skMsg')).toHaveText('Not found - Save creates it');
+  await expect(page.locator('#skMsg')).toHaveText('No skill named "first-one".');
 });
 
 test('a card is a button that loads its skill and brings the editor into view', async ({ page }) => {
@@ -187,7 +187,7 @@ test('screenshots: the list open, filtered, a card focused, the editor after a c
 test('the field says it searches, and every checkbox on the page sits at the left of its label', async ({ page }) => {
   await openSkills(page);
   await expect(page.locator('label[for=skId]')).toContainText('Skill');
-  await expect(page.locator('label[for=skId]')).toContainText('search your skills, or type a new ID');
+  await expect(page.locator('label[for=skId]')).toContainText('search your skills, or type an ID and press Load');
   await expect(page.locator('label[for=skId]')).not.toContainText('Skill ID');
   await expect(page.locator('#skId')).toHaveAttribute('placeholder', 'Search skills');
   // A centered box on its own line above its label shipped once under a green snapshot

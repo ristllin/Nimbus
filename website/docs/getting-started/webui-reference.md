@@ -194,10 +194,12 @@ here; a skill the assistant drafts arrives **pending your approval** and does
 nothing until you approve it (here, or `/skill approve <id>` in Telegram).
 Pressing into the **Skill** field lists your skills; typing narrows the list by
 id, title or description, and choosing one (click, tap, or arrow keys and Enter)
-opens it in the editor. Loading an id that does not exist yet makes it the skill
-**Save** creates. **Save** writes to the skill named beside it ("Saving to"); when the
-field holds another name, **Save** asks which one you mean before writing anything. Pressing a skill's card at the bottom of the page opens it too, and
-opening another skill while the editor holds unsaved changes asks first.
+opens it in the editor, as **Load** does with a typed id. Pressing a skill's card at
+the bottom of the page opens it too. The editor works on one skill, named beside
+the buttons ("Editing"): **Save** and **Delete** act on it alone, whatever the field
+holds. **New** asks for a name (letters, digits, - and _, up to 23) and whether to
+start from the template or from the text in the editor. Opening another skill
+while the editor holds unsaved changes asks first.
 
 ### Routines
 
