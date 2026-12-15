@@ -109,7 +109,7 @@ def test_run_gate_reads_exactly_the_images_it_requires():
     src = pathlib.Path(run_gate.__file__).read_text()
     assert 'check_engine_filter.main(["--require-maps", *REQUIRED_IMAGES])' in src
     assert 'check_tls_block.main(["--envs", ",".join(REQUIRED_IMAGES)])' in src
-    assert set(run_gate.REQUIRED_IMAGES) == {"esp32s3", "esp32s3-cyd"}   # R522: no engine-2 image on this line
+    assert set(run_gate.REQUIRED_IMAGES) == {"esp32s3", "esp32s3-cyd"}  # R522: no engine-2 image on this line
 
 
 # ---- sources ----
@@ -235,7 +235,7 @@ def test_the_release_loop_reads_every_gated_elf_once():
     envs, body, job = _release_loop(_workflow("release.yml"))
     built = re.search(r"pio run((?: -e \S+)+)\n", job)
     assert built, "the build step moved"
-    assert sorted(envs) == sorted(re.findall(r"-e (\S+)", built.group(1)))   # every product image is gated
+    assert sorted(envs) == sorted(re.findall(r"-e (\S+)", built.group(1)))  # every product image is gated
     calls = [ln.strip() for ln in body.splitlines() if "check_tls_block.py" in ln]
     assert calls == ['python3 tools/release_gate/check_tls_block.py --elf ".pio/build/$env/firmware.elf"'], calls
 

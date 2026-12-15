@@ -152,6 +152,7 @@ CLOUD (in the cumulo repo; paste the real output):
 # checks.yml, release.yml, tools/build_all.sh).
 REQUIRED_IMAGES = ("esp32s3", "esp32s3-cyd")
 
+
 def run_host_checks() -> bool:
     print("=" * 72)
     print("RELEASE GATE - host checks")

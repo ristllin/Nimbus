@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_image_size as cis  # noqa: E402  (parse_ini, merged_options: the image gate's reading of the ini)
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-SEAM_ENVS = {"test", "test-cyd", "testuart"}   # testuart extends test (the same console over UART)
+SEAM_ENVS = {"test", "test-cyd", "testuart"}  # testuart extends test (the same console over UART)
 SEAM_MARKS = ("format_seam_flags", "NIMBUS_CARD_FORMAT_SEAM", "--wrap=ff_disk_write")
 
 
@@ -79,7 +79,7 @@ def test_a_product_env_given_the_flag_fails(tmp_path):
 def test_the_seam_source_compiles_to_nothing_without_the_test_define():
     src = (REPO / "src" / "sys" / "card_format_seam.cpp").read_text()
     body = src.split('#include "card_format_seam.h"', 1)[1]
-    assert body.lstrip().startswith("\n#if defined(NIMBUS_TEST)") or body.lstrip().startswith("#if defined(NIMBUS_TEST)")
+    assert body.lstrip().startswith("#if defined(NIMBUS_TEST)")
     assert body.rstrip().endswith("#endif  // NIMBUS_TEST")
     wrap = src.index("extern \"C\" DRESULT __wrap_ff_disk_write")
     assert src.rfind("#if defined(NIMBUS_CARD_FORMAT_SEAM)", 0, wrap) > src.rfind("#endif", 0, wrap)
