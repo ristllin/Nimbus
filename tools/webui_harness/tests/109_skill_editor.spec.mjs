@@ -365,7 +365,7 @@ test('ui4-3: text typed while an open is in flight is kept; the skill does not o
   await expect(page.locator('#skId')).toHaveValue('trip-planner');
 });
 
-test('missed: a press of Delete drops a load in flight; Delete removes the skill it named', async ({ page }) => {
+test('missed: a load landing behind an open Delete confirm never makes Delete remove another skill', async ({ page }) => {
   let rel;
   const slow = new Promise((res) => { rel = res; });
   const st = await open(page, { delay: { 'plant-care': slow } });
@@ -374,11 +374,27 @@ test('missed: a press of Delete drops a load in flight; Delete removes the skill
   await page.locator('#skDel').click();
   await expect(page.locator('#modalBody')).toContainText('Delete the skill "trip-planner"?');
   rel();
-  await page.waitForTimeout(300);
-  await expect(page.locator('#skTo')).toHaveText('Editing: trip-planner');   // the answer for plant-care was dropped
+  await expect(page.locator('#skTo')).toHaveText('Editing: plant-care');
   await page.locator('#modalOk').click();
-  await expect.poll(() => st.dels.map(idOf)).toEqual(['trip-planner']);
-  await expect(page.locator('#skMsg')).toHaveText('Deleted "trip-planner"');
+  await expect(page.locator('#skMsg')).toHaveText('Not deleted: the editor now shows "plant-care".');
+  await page.waitForTimeout(300);
+  expect(st.dels.length).toBe(0);
+});
+
+test('ui5 low: a cancelled Delete drops nothing; a confirmed one removes the skill it named', async ({ page }) => {
+  let rel;
+  const slow = new Promise((res) => { rel = res; });
+  const st = await open(page, { delay: { 'plant-care': slow } });
+  await loadVia(page, 'trip-planner');
+  await page.locator('#skillspanel button.skcard', { hasText: 'plant-care' }).click();
+  await page.locator('#skDel').click();
+  await page.locator('#modalCancel').click();
+  rel();
+  await expect(page.locator('#skTo')).toHaveText('Editing: plant-care');
+  await page.locator('#skDel').click();
+  await page.locator('#modalOk').click();
+  await expect.poll(() => st.dels.map(idOf)).toEqual(['plant-care']);
+  await expect(page.locator('#skMsg')).toHaveText('Deleted "plant-care"');
 });
 
 test('missed: a press of Save drops a load in flight and saves the skill shown', async ({ page }) => {
@@ -430,7 +446,7 @@ test('a late save answer never marks a skill opened since as saved', async ({ pa
   await page.locator('#skillspanel button.skcard', { hasText: 'plant-care' }).click();
   await page.locator('#modalOk').click();                                // Discard Changes (the save has not answered)
   await expect(page.locator('#skTo')).toHaveText('Editing: plant-care');
-  await page.locator('#skMd').fill('typed in plant-care');
+  await page.locator('#skMd').fill('notes v2');                          // exactly what the late save posted
   rel();
   await expect(page.locator('#skMsg')).toContainText('Saved "notes"');
   await page.locator('#skillspanel button.skcard', { hasText: 'trip-planner' }).click();
@@ -459,4 +475,106 @@ test('a dialog settled by the next one resolves to its cancel value', async ({ p
     return [await p, await q];
   });
   expect(out).toEqual([false, null]);
+});
+
+// ---- Fifth read of ed83a882c ----
+test('ui5-1: the New check answers after the person moved on: nothing starts', async ({ page }) => {
+  let rel;
+  const slow = new Promise((res) => { rel = res; });
+  const st = await open(page, { delay: { draft: slow } });
+  await loadVia(page, 'trip-planner');
+  await page.locator('#skNew').click();
+  await page.locator('#modalInput').fill('draft');
+  await page.locator('#modalAlt').click();                              // Start From Editor
+  await expect(page.locator('#skMsg')).toHaveText('Checking "draft"...');
+  await page.locator('#skillspanel button.skcard', { hasText: 'plant-care' }).click();
+  await expect(page.locator('#skTo')).toHaveText('Editing: plant-care');
+  await page.locator('#skMd').fill('my edit to plant-care');
+  rel();
+  await expect(page.locator('#skMsg')).toHaveText('Did not start "draft": the editor changed while checking.');
+  await expect(page.locator('#skTo')).toHaveText('Editing: plant-care');
+  await expect(page.locator('#skMd')).toHaveValue('my edit to plant-care');
+  expect(st.saves.length).toBe(0);
+});
+
+test('ui5-3: Delete on a new skill whose first save is in flight says it is still saving', async ({ page }) => {
+  let rel;
+  const slow = new Promise((res) => { rel = res; });
+  const st = await open(page);
+  await page.unroute('**/api/skills/save');
+  await page.route('**/api/skills/save', async (r) => { st.saves.push(r.request().postData() || ''); await slow; return r.fulfill(json({ ok: true, rev: 1 })); });
+  await page.locator('#skNew').click();
+  await page.locator('#modalInput').fill('draft');
+  await page.locator('#modalOk').click();
+  await expect(page.locator('#skTo')).toHaveText('Editing: draft');
+  await page.locator('#skSave').click();
+  await page.locator('#skDel').click();
+  await expect(page.locator('#skMsg')).toHaveText('Still saving "draft".');
+  await expect(modal(page)).toHaveCount(0);
+  await expect(page.locator('#skTo')).toHaveText('Editing: draft');
+  rel();
+  await expect(page.locator('#skMsg')).toHaveText('Saved "draft" (revision 1)');
+});
+
+test('ui5-4: an id the list holds in another case, which the device does not hold, has its own line', async ({ page }) => {
+  const st = await open(page);
+  await loadVia(page, 'trip-planner');
+  await page.locator('#skNew').click();
+  await page.locator('#modalInput').fill('Notes');                     // a case-sensitive store: 404 for Notes
+  await page.locator('#modalOk').click();
+  await expect(page.locator('#skMsg')).toHaveText('"notes" exists with the same name in another case.');
+  await expect(page.locator('#skTo')).toHaveText('Editing: trip-planner');
+  await expect(modal(page)).toHaveCount(0);
+  expect(st.saves.length).toBe(0);
+});
+
+test('ui5-5: Save clears the card-busy note of the load it drops', async ({ page }) => {
+  await open(page);
+  await loadVia(page, 'trip-planner');
+  await page.route('**/api/skills/get?id=plant-care', (r) => r.fulfill({ status: 503, contentType: 'application/json', headers: { 'Retry-After': '30' }, body: '{"error":"busy"}' }));
+  await page.locator('#skillspanel button.skcard', { hasText: 'plant-care' }).click();
+  const note = page.locator('.cardbusy:has(+ #skMsg)');
+  await expect(note).toBeVisible();
+  await page.locator('#skSave').click();
+  await expect(page.locator('#skMsg')).toHaveText('Saved "trip-planner" (revision 2)');
+  await expect(note).toHaveCount(0);
+});
+
+test('ui5-6: a save with no answer is cut off at 25 s; Save works again', async ({ page }) => {
+  await page.clock.install();
+  const st = await open(page);
+  await loadVia(page, 'notes');
+  await page.unroute('**/api/skills/save');
+  await page.route('**/api/skills/save', (r) => { st.saves.push(r.request().postData() || ''); });   // never answers
+  await page.locator('#skSave').click();
+  await page.clock.runFor(26_000);
+  await expect(page.locator('#skMsg')).toHaveText('No answer in time. Reload to see what was stored.');
+  await page.locator('#skSave').click();
+  await expect(page.locator('#skMsg')).not.toHaveText(/Still saving/);
+  await expect.poll(() => st.saves.length).toBe(2);
+});
+
+// A Delete pressed while the skill's save is in flight says Still saving (ui5-3), so the
+// verifier's cancelled-Delete case cannot happen; a failed open in between moves the sequence
+// the same way and the save's answer must still count the text as stored.
+test('ui5 low: a save answered after the sequence moved, target and text unchanged, counts as saved', async ({ page }) => {
+  let rel;
+  const slow = new Promise((res) => { rel = res; });
+  const st = await open(page);
+  await loadVia(page, 'notes');
+  await page.unroute('**/api/skills/save');
+  await page.route('**/api/skills/save', async (r) => { st.saves.push(r.request().postData() || ''); await slow; return r.fulfill(json({ ok: true, rev: 2 })); });
+  await page.route('**/api/skills/get?id=trip-planner', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }));
+  await page.locator('#skMd').fill('notes v2');
+  await page.locator('#skSave').click();
+  await page.locator('#skDel').click();
+  await expect(page.locator('#skMsg')).toHaveText('Still saving "notes".');
+  await page.locator('#skillspanel button.skcard', { hasText: 'trip-planner' }).click();
+  await page.locator('#modalOk').click();                                // Discard Changes; the open then fails
+  await expect(page.locator('#skMsg')).toHaveText('Could not load "trip-planner" - try again.');
+  rel();
+  await expect(page.locator('#skMsg')).toHaveText('Saved "notes" (revision 2)');
+  await page.locator('#skillspanel button.skcard', { hasText: 'plant-care' }).click();
+  await expect(page.locator('#skTo')).toHaveText('Editing: plant-care');   // opened at once: no discard ask
+  await expect(modal(page)).toHaveCount(0);
 });
