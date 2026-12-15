@@ -43,7 +43,8 @@ test('answered and in-flight turns render; reply-less historical orphans do not'
   await expect(page.locator('#chatLog')).toContainText('hi');
 
   // Exactly two trace disclosures: the answered turn + the one in-flight turn.
-  await expect(page.locator('#chatLog details')).toHaveCount(2);
+  // (the reply chip's own closed Details, class chipdet, is not a trace disclosure)
+  await expect(page.locator('#chatLog details:not(.chipdet)')).toHaveCount(2);
 
   // The answered turn's own tool row and the in-flight turn's tool row are present.
   await expect(page.locator('#chatLog')).toContainText('answered_delta');
@@ -61,7 +62,7 @@ test('no in-flight turn: only anchored turns render, no floating trace', async (
   await openChatWith(page, noInflight);
 
   // Only the answered turn's single disclosure survives; orphans stay dropped.
-  await expect(page.locator('#chatLog details')).toHaveCount(1);
+  await expect(page.locator('#chatLog details:not(.chipdet)')).toHaveCount(1);
   await expect(page.locator('#chatLog')).toContainText('answered_delta');
   await expect(page.locator('#chatLog')).not.toContainText('orphan_alpha');
   await expect(page.locator('#chatLog')).not.toContainText('orphan_beta');

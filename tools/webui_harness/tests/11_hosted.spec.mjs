@@ -526,7 +526,9 @@ test('a sub-agent result turn shows its trigger as a line and its chip on the re
   await expect(page.locator('#chatLog')).not.toContainText('[sub-agent results arrived]');
   const bubbles = await page.locator('#chatLog > *').allInnerTexts();
   const reply = bubbles.find((t) => t.includes('It is 144.'));
-  expect(reply).toContain('mistral');
+  // The chip is a closed Details on a normal reply (the copy pass of 15 Dec 2026); the host is inside it.
+  expect(reply).toContain('Details');
+  await expect(page.locator('#chatLog details.chipdet').first()).toContainText('mistral');
 });
 
 // (11a) The lines that would be untrue here read in the instance's own words.

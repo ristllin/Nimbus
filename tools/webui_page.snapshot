@@ -5551,7 +5551,7 @@ function _turnChip(bubble,row){
     c.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.8';
     c.textContent=notes.join(' · ');bubble.appendChild(c);}
   if(bits.length){const det=document.createElement('details'),sum=document.createElement('summary'),c=document.createElement('div');
-    det.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.8';
+    det.className='chipdet';det.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.8';
     sum.style.cssText='cursor:pointer';sum.textContent='Details';
     c.textContent=bits.join(' · ');   // textContent - model/error text is untrusted
     det.appendChild(sum);det.appendChild(c);bubble.appendChild(det);}
