@@ -326,7 +326,7 @@ void caseDelete(ndtest::Ctx& c) {
   (void)h.host->say("owner", "delete docs/old.txt", "web");
   const std::string& first = h.model.requests().front().body;
   // Since lane E2-BFIX4 the index names a group by its few words (texts.h kGroupWords), not its tools' signatures.
-  c.ok(first.find("delete, move, download and share files") != std::string::npos &&
+  c.ok(first.find("delete, download and share files") != std::string::npos &&   // E2-PAR1: no move tool exists
            first.find("\"name\":\"more\"") != std::string::npos,
        "the request offers more and its index names the group that holds delete_file");
   c.ok(h.model.last().body.find("deleted docs/old.txt (4 B)") != std::string::npos, "the result says what was deleted");
