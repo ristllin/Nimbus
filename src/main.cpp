@@ -3479,7 +3479,8 @@ static void otaEventHook(int ev, const char* a, const char* b) {
       break;
     }
     case otaupd::EvHeld:   // once per version, in place of EvAvailable (RB-OTA1)
-      agent::memory::captureEvent("ota", String("Version ") + a + " is waiting until it's tested with your AI service");
+      agent::memory::captureEvent("ota", String("Version ") + a +
+                                             " is ready; it won't install by itself until it's checked with your AI service");
       if (!g_orchMode) break;
       {
         String owner = agent::orchestrator::firstAllowedChat();
@@ -3504,8 +3505,9 @@ static void otaEventHook(int ev, const char* a, const char* b) {
       else agent::memory::captureEvent("ota", String("Installing version ") + otaupd::latestSeen());
       break;
     case otaupd::EvInstallFail:
-      // a: the cause (a slug: the log, beside the ref); b: the version, "usb" or "".
+      // a: the cause (a slug: the log, beside the ref); b: the version, "usb", "dry" (a test run) or "".
       agent::alogf("[ota] install failed: %s (%s) (ref U07)", a ? a : "?", b ? b : "");
+      if (b && !strcmp(b, "dry")) break;   // a test run wrote no start row either: the log only (copyc2-7)
       if (b && b[0] && strcmp(b, "usb"))
         agent::memory::captureEvent("ota", String("The update to version ") + b +
                                                " didn't install. The current version keeps running. (ref U07)");
@@ -3685,7 +3687,7 @@ static String bootRowText() {
     why = String("a problem it recovered from (ref R01") + (mine ? String("-") + String(fp).substring(0, 4) : String()) +
           ")";
   } else if (rr == (int)ResetReason::PowerOn) {
-    why = "being plugged in";   // every cold start, the person's own replug included (review copyc-2)
+    why = "the power came on";   // every cold start: a replug, a switch, mains back (review copyc2-3)
   } else if (rr == (int)ResetReason::Brownout || rr == (int)ResetReason::PwrGlitch) {
     why = "a power cut";
   } else if (rr == (int)ResetReason::DeepSleep) {
@@ -3741,9 +3743,7 @@ void setup() {
     if (otaupd::installing() || otaupd::pollJob() == nimbus::ota::OtaJob::Install)
       return "An update is already installing. You'll get a message when it's done.";
     String st = otaupd::statusStr();
-    if (st == "unsupported")   // the installer page's address is an open question of the copy pass: no link yet
-      return "This device can't update over Wi-Fi. Connect it to a computer with a USB cable and use the installer "
-             "page to update it.";
+    if (st == "unsupported") return nimbus::ota::installRefusalCopy("unsupported", /*chat=*/true, false);
     if (st != "available" && st != "checking") {
       if (!otaupd::requestCheck())
         return "Couldn't check for updates right now. Try again in a minute. (ref U01)";
@@ -3769,7 +3769,8 @@ void setup() {
       }
       const char* w = why && why[0] ? why : "busy";
       agent::alogf("[ota] /update install refused: %s", w);
-      return nimbus::ota::installRefusalCopy(w, /*chat=*/true);   // its own cause and step, by the code
+      // Its own cause and step, by the code; the auto-update setting decides the need-power promise.
+      return nimbus::ota::installRefusalCopy(w, /*chat=*/true, agent::store::otaAutoUpdate());
     }
     if (st == "error") {
       // The cause (otaupd::lastError()) is in the device log and on /api/state.
@@ -5757,7 +5758,8 @@ static void settleMenuAfterMutation(uint32_t now) {
       // STICKY (holds until a click) so the menu-close cleanup below can't
       // wipe it in this same event pass (prism v3.1.0 finding).
       agent::alogf("[ota] menu install refused: %s", why ? why : "unknown");
-      g_askOverride = String(nimbus::ota::installRefusalCopy(why, /*chat=*/false)) +
+      g_askOverride = String(nimbus::ota::installRefusalCopy(why, /*chat=*/false,
+                                                             agent::store::otaAutoUpdate())) +
                       "\nStill on version " NIMBUS_FW_VERSION ".";
       g_askSticky = true; g_askPage = 0;
       installRefusedAsk = true;
