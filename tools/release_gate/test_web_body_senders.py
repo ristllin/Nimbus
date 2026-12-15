@@ -45,7 +45,7 @@ def test_the_sender_takes_the_paced_stream_above_the_rule():
     with open(os.path.join(NET, "web_admission.cpp"), encoding="utf-8") as f:
         src = f.read()
     at = src.index("AsyncWebServerResponse* bodyResponse(")
-    body = src[at:src.index("\nvoid sendBody(", at)]
+    body = src[at : src.index("\nvoid sendBody(", at)]
     assert "nimbus::net::sentWhole(body.length())" in body
     assert "return cardStream(" in body
-    assert "o.ready(held->length())" in body   # through the memory admission (busy or trickle)
+    assert "o.ready(held->length())" in body  # through the memory admission (busy or trickle)
