@@ -1237,6 +1237,8 @@ let _signinMigrated=false;
 
     const chat=typeof url==='string'&&['/api/chat','/api/mem/episodic','/api/skills/get'].some(a=>url.indexOf(a)===0);
     const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET')&&!opt.signal;
+    // Taken from the address as the page wrote it, before the base rewrite below (through the tunnel it gains /d/<id>).
+    const measure=typeof url==='string'&&url.indexOf('/api/audio/')===0;
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
     const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;});
     // A write makes every read after it a new request (second read 2): an answer issued before the write is never
@@ -1246,7 +1248,7 @@ let _signinMigrated=false;
     // meter's capture every 250 ms, the tone, the loopback) only measure or sound and store nothing, and clearing on
     // the meter's every post would stop all merging while it runs.
     const write=!!(opt.method&&opt.method!=='GET');
-    const stale=write&&!(typeof url==='string'&&url.indexOf('/api/audio/')===0);
+    const stale=write&&!measure;
     if(stale)_gwait.clear();
     if(!api)return stale?go().then(r=>{_gwait.clear();return r;},e=>{_gwait.clear();throw e;}):go();
     let p=_gwait.get(url);

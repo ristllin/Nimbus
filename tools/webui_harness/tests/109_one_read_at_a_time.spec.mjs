@@ -260,10 +260,16 @@ test('after saves made while a poll is in flight, later polls of that address st
   expect(Math.max(...waiting)).toBeLessThanOrEqual(1);
 });
 
-// Third read 2: the mic meter posts a capture every 250 ms; it changes nothing a read returns, so reads still merge.
-test('reads still merge while the mic meter posts', async ({ page }) => {
-  test.setTimeout(45000);
+// Third read 2: the mic meter posts a capture every 250 ms; it changes nothing a read returns, so reads still merge,
+// on the local network and through the cloud tunnel (the page under /d/<id>/: the address gains the base path).
+async function micMeterMerges(page, baseURL, base) {
   let gets = 0;
+  if (base) {
+    await page.route(/\/d\/x\/(.*)$/, (r) => {
+      const rest = new URL(r.request().url()).pathname.replace(/^\/d\/x\//, '');
+      return r.continue({ url: `${baseURL}/${rest}` });
+    });
+  }
   await page.route('**/api/audio/mic', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"rms":0,"peak":0}' }));
   await page.route('**/api/wakeups', async (r) => {
     gets++;
@@ -271,7 +277,8 @@ test('reads still merge while the mic meter posts', async ({ page }) => {
     await r.fulfill({ status: 200, contentType: 'application/json', body: '{"n":' + gets + '}' });
   });
   await seedToken(page);
-  await openApp(page);
+  if (base) await page.goto('/d/x/'); else await openApp(page);
+  await expect(page.locator('nav.tabs')).toBeVisible();
   const out = await page.evaluate(async () => {
     const a = fetch('/api/wakeups').then((r) => r.json());
     await fetch('/api/audio/mic', { method: 'POST' });
@@ -283,6 +290,14 @@ test('reads still merge while the mic meter posts', async ({ page }) => {
   expect(out[1]).toEqual(out[0]);
   expect(out[2]).toEqual(out[0]);
   expect(gets).toBe(1);
+}
+test('reads still merge while the mic meter posts', async ({ page, baseURL }) => {
+  test.setTimeout(45000);
+  await micMeterMerges(page, baseURL, false);
+});
+test('reads still merge while the mic meter posts, under the cloud base path /d/<id>/', async ({ page, baseURL }) => {
+  test.setTimeout(45000);
+  await micMeterMerges(page, baseURL, true);
 });
 
 // Third read 3: a read sent while a write is in flight may be served from the state before the write; once the write
