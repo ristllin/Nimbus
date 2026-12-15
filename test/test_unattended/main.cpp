@@ -774,29 +774,40 @@ void test_a_routine_that_reaches_its_round_limit_ends_honestly() {
 }
 
 // E2-PAR1: the time limit is the owner's loop deadline (default 600 s, as v5.2.1's orchLoopDlS), never under 180 s.
-// Rework (review par-behaviour-2): the tool rounds run to the deadline less the last round's 90 s
-// (kRoutineLastRoundMs), not to half of it; the last round ends inside the deadline. The owner's line names "time".
+// The owner's line names "time".
 void test_a_routine_that_reaches_its_time_limit_ends_honestly() {
+  // Review par2-1 (the coordinator's ruling, parity): the tool rounds run to max(the owner's deadline, 180 s), as
+  // v5.2.1's loop did, and the last round (no tools) may run at most kRoutineLastRoundMs past it.
   struct Case {
     uint32_t deadlineS;
-    uint32_t hardMs;
-    int minRequests;
+    uint32_t softMs;   // tools are still offered on a request that starts 10 s before it
+    uint32_t firstMs;  // the first request's time, so the rounds (at most 32) reach the deadline
   };
-  // 30 s a request: not stopped before the deadline less the last round's time and one request.
-  const uint32_t margin = plain::kRoutineLastRoundMs;
-  for (const Case k : {Case{0, 600000, (int)((600000 - margin - 30000) / 30000)},
-                       Case{60, 180000, (int)((180000 - margin - 30000) / 30000)}}) {
+  for (const Case k : {Case{0, 600000, 400000}, Case{60, 180000, 10000}}) {
     Rig rig;
     rig.storedRounds = 32;   // the rounds are not what stops it
     rig.loopDeadlineS = k.deadlineS;
     TEST_ASSERT_TRUE(rig.boot().ok());
-    loopForever(rig, "ran out of time", 30000);
+    std::vector<std::pair<uint32_t, bool>> asked;   // (ms into the fire, tools offered)
+    const uint32_t t0 = rig.ms;
+    rig.routineModel.respondWith([&rig, &asked, t0, k](const sp::Recorded& req, size_t i) {
+      const bool tools = req.view.toolChoice != "none";
+      asked.push_back({rig.ms - t0, tools});
+      sp::Step s = tools ? sp::call("read_file", "{\"path\":\"p" + std::to_string(i) + ".md\"}") : sp::say("ran out of time");
+      s.takesMs = i == 0 ? k.firstMs : 10000;
+      s.usage.input = 4000;
+      s.usage.output = 100;
+      return s;
+    });
     std::mt19937 r(23);
     plain::FireReport rep;
-    const uint32_t t0 = rig.ms;
     TEST_ASSERT_TRUE(rig.fire(makeFire(r, rig.epoch), rep).ok());
-    TEST_ASSERT_TRUE_MESSAGE((int)rig.routineModel.requests().size() >= k.minRequests, "stopped before its deadline");
-    TEST_ASSERT_TRUE_MESSAGE(rig.ms - t0 <= k.hardMs, "ran past its deadline");
+    uint32_t lastTools = 0;
+    for (const auto& a : asked)
+      if (a.second) lastTools = a.first > lastTools ? a.first : lastTools;
+    TEST_ASSERT_TRUE_MESSAGE(lastTools >= k.softMs - 10000 - 1000, "tools still offered 10 s before the deadline");
+    TEST_ASSERT_TRUE_MESSAGE(lastTools < k.softMs, "no tool round starts past the deadline");
+    TEST_ASSERT_TRUE_MESSAGE(rig.ms - t0 <= k.softMs + plain::kRoutineLastRoundMs, "the last round ran past its 90 s");
     expectHonestStop(rig, rep, "time", "ran out of time");
   }
 }
@@ -826,19 +837,19 @@ void test_e2par1_a_fire_paces_and_acknowledges_between_rounds() {
 void test_e2par1_the_routine_ceiling_follows_the_owners_settings() {
   const plain::TurnCeiling d = plain::routineCeiling(0, 0);
   TEST_ASSERT_EQUAL(8, d.rounds);
-  TEST_ASSERT_EQUAL_UINT32(600000, d.hardWallMs);
-  TEST_ASSERT_EQUAL_UINT32(510000, d.softWallMs);   // the deadline less the last round's 90 s
+  TEST_ASSERT_EQUAL_UINT32(690000, d.hardWallMs);   // the deadline and the last round's 90 s
+  TEST_ASSERT_EQUAL_UINT32(600000, d.softWallMs);   // the tool rounds run to the deadline
   TEST_ASSERT_EQUAL_UINT32(250000, d.spendMicroUsd);   // 0.25 USD a fire: a runaway stop
   const plain::TurnCeiling hi = plain::routineCeiling(20, 900);
   TEST_ASSERT_EQUAL(20, hi.rounds);
-  TEST_ASSERT_EQUAL_UINT32(900000, hi.hardWallMs);
-  TEST_ASSERT_EQUAL_UINT32(810000, hi.softWallMs);
+  TEST_ASSERT_EQUAL_UINT32(990000, hi.hardWallMs);
+  TEST_ASSERT_EQUAL_UINT32(900000, hi.softWallMs);
   const plain::TurnCeiling lo = plain::routineCeiling(2, 30);
   TEST_ASSERT_EQUAL(6, lo.rounds);
-  TEST_ASSERT_EQUAL_UINT32(180000, lo.hardWallMs);
-  TEST_ASSERT_EQUAL_UINT32(90000, lo.softWallMs);
+  TEST_ASSERT_EQUAL_UINT32(270000, lo.hardWallMs);
+  TEST_ASSERT_EQUAL_UINT32(180000, lo.softWallMs);
   TEST_ASSERT_EQUAL(32, plain::routineCeiling(99, 99999).rounds);   // the settings' own ranges bound them
-  TEST_ASSERT_EQUAL_UINT32(3600000, plain::routineCeiling(99, 99999).hardWallMs);
+  TEST_ASSERT_EQUAL_UINT32(3690000, plain::routineCeiling(99, 99999).hardWallMs);
 }
 
 void test_a_routine_that_reaches_its_spend_limit_ends_honestly() {
@@ -880,9 +891,9 @@ void test_counter_a_routine_inside_its_limits_has_no_stop_line() {
   TEST_ASSERT_EQUAL(plain::kHardWallMs, hard);
   plain::applyCeiling(plain::routineCeiling(0, 0), l, hard);
   TEST_ASSERT_EQUAL(8, l.rounds);
-  TEST_ASSERT_EQUAL(510000, l.softWallMs);
+  TEST_ASSERT_EQUAL(600000, l.softWallMs);
   TEST_ASSERT_EQUAL(plain::kRoutineMaxMicroUsd, l.maxSpendMicroUsd);
-  TEST_ASSERT_EQUAL(600000, hard);
+  TEST_ASSERT_EQUAL(690000, hard);
 }
 
 // ---- the state ------------------------------------------------------------------------------

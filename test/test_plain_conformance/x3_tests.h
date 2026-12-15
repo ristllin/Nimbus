@@ -458,7 +458,7 @@ inline void test_a_routine_keeps_its_ceiling_and_an_owner_turn_its_soft_guards()
     TEST_ASSERT_EQUAL(41, (int)(b.model.requests().size() - before));
     TEST_ASSERT_EQUAL(2, (int)countEvent(lastEnd(storedOf(b)), "soft:rounds"));
   }
-  {   // time: 40 s answers; the routine's time guard at 510 s (600 s less the last round's 90 s), its last round inside
+  {   // time: 40 s answers; the routine's time guard at 600 s, its last round within 90 s past it
     txb::Battery b;
     b.world.files["notes/a.md"] = "alpha";
     b.routineCeiling = plain::routineCeiling(32, 0);   // the rounds are not what stops it
@@ -467,7 +467,8 @@ inline void test_a_routine_keeps_its_ceiling_and_an_owner_turn_its_soft_guards()
     plain::TurnOutcome out;
     TXB_OK(b.unattended(plain::Trigger::Routine, "routine: read it slowly", out));
     expectHonestStop(b, out, plain::GuardTrip::Time, false, "routine ceiling time");
-    TEST_ASSERT_TRUE_MESSAGE(b.ms - t0 <= plain::kRoutineDefaultDeadlineS * 1000, "the routine ran past its 600 s");
+    TEST_ASSERT_TRUE_MESSAGE(b.ms - t0 <= plain::kRoutineDefaultDeadlineS * 1000 + plain::kRoutineLastRoundMs,
+                             "the routine ran past its 600 s and the last round's 90 s");
   }
   // The limits themselves: the ceiling lowers the unattended round and time guards; an empty one
   // leaves an attended turn's soft and hard limits as they are.
@@ -477,8 +478,8 @@ inline void test_a_routine_keeps_its_ceiling_and_an_owner_turn_its_soft_guards()
   const plain::GuardLimits a0 = a;
   plain::applyCeiling(plain::routineCeiling(0, 0), u, u.lastRoundWallMs);
   TEST_ASSERT_EQUAL(plain::kRoutineDefaultRounds, u.hardRounds);
-  TEST_ASSERT_EQUAL(plain::kRoutineDefaultDeadlineS * 1000 - plain::kRoutineLastRoundMs, u.timeLimitMs);
-  TEST_ASSERT_EQUAL(plain::kRoutineDefaultDeadlineS * 1000, u.lastRoundWallMs);
+  TEST_ASSERT_EQUAL(plain::kRoutineDefaultDeadlineS * 1000, u.timeLimitMs);
+  TEST_ASSERT_EQUAL(plain::kRoutineDefaultDeadlineS * 1000 + plain::kRoutineLastRoundMs, u.lastRoundWallMs);
   TEST_ASSERT_EQUAL(plain::kRoutineMaxMicroUsd, u.maxSpendMicroUsd);
   plain::applyCeiling(plain::TurnCeiling{}, a, a.lastRoundWallMs);
   TEST_ASSERT_EQUAL(a0.hardRounds, a.hardRounds);

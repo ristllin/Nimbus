@@ -33,8 +33,9 @@ class TxFiles;
 // copied; every call is checked again with its arguments (nimbus::orch::unattendedRefusal) in
 // HookSlot::Policy, so a write reaches only a path the definition lists. Its limits are its own
 // (TurnSetup::ceiling, routineCeiling: the owner's rounds and loop deadline, never under 6 rounds
-// and 180 s, and 0.25 USD a fire; the tool rounds run to the deadline less the last round's 90 s) and a routine that reaches one ends honestly: what reaches the
-// owner says it stopped at that limit, naming it (rounds, time or spend).
+// and 180 s, and 0.25 USD a fire; the tool rounds run to the deadline, then one last round with no
+// tools of at most 90 s) and a routine that reaches one ends honestly: what reaches the owner says it
+// stopped at that limit, naming it (rounds, time or spend).
 //
 // Delivery is held delivery: the routine's reply is first stored as a note (the outbox, with
 // HeldFile persistence), then sent to the owner's chat through the owner's delivery and appended
@@ -50,15 +51,15 @@ namespace agent {
 namespace plain {
 
 // A routine's own limits (PRD section 6; ruling 84 item 9). Lane E2-PAR1 (parity audit automation-routine-limits,
-// the coordinator's ruling of 15 Dec 2026): a fire is never tighter than v5.2.1 ran it, under the owner's rounds
-// setting (orchLoopRnds, default 8, 1 to 32) and loop deadline (orchLoopDlS, default 600 s, 30 to 3600 s); PRD
-// section 6's 6 rounds and 180 s stay as the floor. The time guard runs to the deadline less the last round's time,
-// kRoutineLastRoundMs (PRD section 6's own gap between its 90 s guard and its 180 s wall), and the last round, with
-// no tools, ends inside the deadline (review par-behaviour-2: no longer half the deadline). The money cap a fire is
-// a runaway stop, not a budget: 0.25 USD.
+// the coordinator's rulings of 15 Dec 2026): a fire runs under the owner's rounds setting (orchLoopRnds, default 8,
+// 1 to 32) and loop deadline (orchLoopDlS, default 600 s, 30 to 3600 s), with PRD section 6's 6 rounds and 180 s as
+// the floor. Its tool rounds run to max(the deadline, 180 s), as v5.2.1's loop ran them; the last round, with no
+// tools, may run at most kRoutineLastRoundMs (PRD section 6's own gap between its 90 s guard and its 180 s wall) past
+// it, as v5.2.1's final round could (review par2-1). The money cap a fire is a runaway stop, not a budget, and new
+// on engine 2 (v5.2.1 had none): 0.25 USD.
 inline constexpr uint8_t kRoutineRounds = 6;          // the floor
-inline constexpr uint32_t kRoutineHardMs = 180000;    // the floor
-inline constexpr uint32_t kRoutineLastRoundMs = 90000;   // the last round's own time inside the deadline
+inline constexpr uint32_t kRoutineHardMs = 180000;    // the floor of the deadline
+inline constexpr uint32_t kRoutineLastRoundMs = 90000;   // the last round's own time past the deadline
 inline constexpr int kRoutineDefaultRounds = 8;       // orchLoopRnds unset (v5.2.1's default)
 inline constexpr uint32_t kRoutineDefaultDeadlineS = 600;   // orchLoopDlS unset (v5.2.1's default)
 inline constexpr uint32_t kRoutineMaxMicroUsd = 250000;   // 0.25 USD a fire
@@ -122,7 +123,8 @@ Status routineRegistry(const nimbus::orch::ToolRegistry& base, const RoutineFire
 // The routine's own bounds as the engine takes them.
 // A fire's ceiling from the owner's stored rounds and loop deadline (0: unset, the defaults); each is held to its
 // setting's own range (1 to 32 rounds, 30 to 3600 s) and to the floor. Its time replaces the unattended turn's
-// (TurnCeiling::ownTime): a routine may run to its deadline as on v5.2.1.
+// (TurnCeiling::ownTime): the tool rounds run to the deadline (softWallMs) and the last round may run
+// kRoutineLastRoundMs past it (hardWallMs).
 TurnCeiling routineCeiling(int storedRounds, uint32_t loopDeadlineS);
 
 // The state file (RB-U1b binds its path, /mem/routines/<id>.state): one JSON object per line,

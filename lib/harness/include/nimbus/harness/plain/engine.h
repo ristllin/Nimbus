@@ -81,7 +81,8 @@ struct TurnCeiling {
   uint32_t hardWallMs = 0;
   uint32_t spendMicroUsd = 0;
   // E2-PAR1: the time is the turn's own (a routine's deadline): it replaces the unattended time guard and hard wall
-  // instead of lowering them, so a routine runs to its deadline as on v5.2.1 (rounds and spend still only lower).
+  // instead of lowering them, so a routine's tool rounds run to its deadline as v5.2.1's did and its last round
+  // to the hard wall past it (rounds and spend still only lower).
   bool ownTime = false;
 };
 // The limits after a ceiling: the lower of each pair, and the hard wall the last round runs to.

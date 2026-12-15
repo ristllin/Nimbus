@@ -964,8 +964,8 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   and never runs, and nothing schedules after outside content.
 - **Its own limits** (`TurnSetup::ceiling`, `routineCeiling`): the owner's round setting (default 8)
   and loop deadline (default 600 s) as on the released engine, never under 6 rounds and 180 s; the
-  tool rounds run to the deadline less 90 s (the last round's own time, PRD section 6's gap between
-  its 90 s guard and its 180 s wall) and the last round, with no tools, ends inside the deadline; 0.25 USD a fire as a runaway stop (ruling 84 item 9; lane
+  tool rounds run to the deadline, as on the released engine, and the last round, with no tools, may
+  run at most 90 s past it (PRD section 6's gap between its 90 s guard and its 180 s wall); 0.25 USD a fire as a runaway stop (ruling 84 item 9; lane
   E2-PAR1). A fire that reaches one ends honestly: one last round with
   no tools, and what reaches the owner carries "This turn stopped at its <limit> limit" after the
   routine's text (alone when the text is empty), never silence.

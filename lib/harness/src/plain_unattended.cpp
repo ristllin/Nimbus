@@ -154,8 +154,8 @@ TurnCeiling routineCeiling(int storedRounds, uint32_t loopDeadlineS) {
   const uint32_t deadlineS = loopDeadlineS ? std::min<uint32_t>(loopDeadlineS, 3600) : kRoutineDefaultDeadlineS;
   TurnCeiling c;
   c.rounds = (uint16_t)std::max<int>(rounds, kRoutineRounds);
-  c.hardWallMs = std::max<uint32_t>(deadlineS * 1000, kRoutineHardMs);
-  c.softWallMs = c.hardWallMs - kRoutineLastRoundMs;   // the guard runs to the deadline less the last round's time
+  c.softWallMs = std::max<uint32_t>(deadlineS * 1000, kRoutineHardMs);   // the tool rounds run to the deadline
+  c.hardWallMs = c.softWallMs + kRoutineLastRoundMs;                       // the last round, no tools, past it
   c.spendMicroUsd = kRoutineMaxMicroUsd;
   c.ownTime = true;
   return c;
