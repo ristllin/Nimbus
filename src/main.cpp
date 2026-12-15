@@ -4286,6 +4286,8 @@ void setup() {
   // memory::begin() (which loads the blob -> first allocations). The small SSO strings
   // stay internal; heap_caps_free handles both regions. No-op without PSRAM (the
   // portable engine then uses malloc + the tier-aware degraded cap keeps it bounded).
+  // Lane E2-M1: a refused working allocation counts for an engine-2 request only when its own task made it.
+  nimbus::orch::setWorkingTaskIdentity([]() -> void* { return xTaskGetCurrentTaskHandle(); });
   if (ESP.getPsramSize() > 0) {
     nimbus::orch::setWorkingAllocators(
         [](size_t n) -> void* {

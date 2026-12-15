@@ -197,6 +197,10 @@ Providers parallelize **remotely** - the device still polls them one at a time -
 deep fan-out scales **sequentially over waves**, never concurrently. "Run providers
 closer together" means reduce idle poll latency, nothing more.
 
+Device code declares no new `thread_local` (or `__thread`; the four 4-byte ones in lib/ are the baseline): the thread-local block comes off every task's
+stack, the framework's 1 KB tasks included, and one 4-byte count crash-looped Notifier mode on the ipc0
+canary (15 Dec 2026); `tools/release_gate/check_tls_block.py` fails an image over the 16 B baseline.
+
 ### ⛔ Nothing logs, touches a file or blocks inside a spinlock
 
 A `portMUX` critical section, `net::ConfigLockGuard` included, masks interrupts, and newlib's

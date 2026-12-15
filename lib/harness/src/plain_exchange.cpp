@@ -127,7 +127,7 @@ class Exchange {
 
   Status run() {
     out_ = ExchangeResult{};
-    const uint32_t refused0 = orch::workingAllocRefusals();
+    const orch::RefusalWatch refusals;   // this task's own refused working allocations from here (E2-M1)
     Status st = setUp();
     if (!st.ok()) return st;
     for (;;) {
@@ -136,7 +136,7 @@ class Exchange {
       if (!st.ok() && out_.requests == 0) {
         // E2-M1 round 2 (finding A): the request's own state was refused (the planner's PlanState, plain::plan.noMemory):
         // the device's memory, by the status code and the refusal count, never a provider's refusal.
-        out_.localMemory = st.err == Err::TooLarge && (st.where == kRenderNoMemory || orch::workingAllocRefusals() != refused0);
+        out_.localMemory = st.err == Err::TooLarge && (st.where == kRenderNoMemory || refusals.refused() != 0);
         return st;
       }
       if (!st.ok()) {   // a render that fails after a request: the answer in hand still goes

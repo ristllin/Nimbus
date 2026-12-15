@@ -28,9 +28,23 @@ using FreeFn  = void  (*)(void*);
 // once at boot before begin(). Passing null for either restores the default.
 void  setWorkingAllocators(AllocFn a, FreeFn f);
 void* workingAlloc(std::size_t n);
-// How many workingAlloc calls were refused on the calling task since it started (lane E2-M1: an engine-2 request whose own state could not be
-// made, the exchange's or its planner's, reads as the device's memory, never as the provider's refusal).
-uint32_t workingAllocRefusals();
+// Lane E2-M1: the refusals of workingAlloc made by ONE task while it watches (an engine-2 request whose own state
+// could not be made, the exchange's or its planner's, reads as the device's memory, never as the provider's refusal).
+// No per-task storage (a thread_local comes off every task's stack, the framework's 1 KB tasks included: Notifier
+// mode crash-looped on ipc0 for 16 B): the device names the calling task once at boot (setWorkingTaskIdentity, its
+// FreeRTOS handle), a watch holds the watcher's identity, and a refusal counts only when the caller is the watcher.
+// One watch at a time (two atomics; a second watch replaces the first). With no identity installed (host builds)
+// every caller is the same one.
+using TaskIdentityFn = void* (*)();
+void setWorkingTaskIdentity(TaskIdentityFn id);
+class RefusalWatch {
+ public:
+  RefusalWatch();
+  ~RefusalWatch();
+  RefusalWatch(const RefusalWatch&) = delete;
+  RefusalWatch& operator=(const RefusalWatch&) = delete;
+  uint32_t refused() const;   // the watcher's own refusals since the watch began
+};
 void  workingFree(void* p);
 
 // Stateless STL allocator that routes through the working-set hooks. Applied to the

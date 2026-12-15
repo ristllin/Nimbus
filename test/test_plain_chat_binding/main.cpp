@@ -2500,14 +2500,47 @@ static void test_e2m1_a_refused_planner_state_is_the_memory_line() {
   dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
   TEST_ASSERT_TRUE(dev.boot().ok());
   answerByHost(dev, {{"api.openai.com", sp::say("From OpenAI.")}});
-  const uint32_t refused0 = nimbus::orch::workingAllocRefusals();
+  const nimbus::orch::RefusalWatch refusals;
   nimbus::orch::setWorkingAllocators(refusePlannerAlloc, std::free);
   (void)dev.say("Hello.");
   nimbus::orch::setWorkingAllocators(nullptr, nullptr);
-  TEST_ASSERT_TRUE(nimbus::orch::workingAllocRefusals() > refused0);
+  TEST_ASSERT_TRUE(refusals.refused() > 0);
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
   TEST_ASSERT_EQUAL_STRING(plain::texts::device_notes::kNoMemory, dev.out.statusText.c_str());
   TEST_ASSERT_EQUAL_STRING("memory", dev.out.end.cause.c_str());
+}
+
+// Round 4 (the Notifier crash loop): the count has no per-task storage. A watch belongs to the task that opened it;
+// a refusal by another task during the watch is not counted, the watcher's own is.
+static void* g_fakeTask = nullptr;
+static void* fakeTaskIdentity() { return g_fakeTask; }
+static void* refuseAll(size_t) { return nullptr; }
+static void test_e2m1_a_refusal_by_another_task_is_not_counted() {
+  static int taskA = 0, taskB = 0;
+  struct Restore {   // a failed assertion returns early: never leave the refusing allocator to the next tests
+    ~Restore() { nimbus::orch::setWorkingAllocators(nullptr, nullptr); nimbus::orch::setWorkingTaskIdentity(nullptr); }
+  } restore;
+  nimbus::orch::setWorkingTaskIdentity(fakeTaskIdentity);
+  nimbus::orch::setWorkingAllocators(refuseAll, std::free);
+  g_fakeTask = &taskA;
+  {
+    const nimbus::orch::RefusalWatch watch;
+    g_fakeTask = &taskB;
+    TEST_ASSERT_NULL(nimbus::orch::workingAlloc(64));
+    TEST_ASSERT_EQUAL_UINT32(0, watch.refused());
+    g_fakeTask = &taskA;
+    TEST_ASSERT_NULL(nimbus::orch::workingAlloc(64));
+    TEST_ASSERT_EQUAL_UINT32(1, watch.refused());
+  }
+  // After the watch ends nothing counts, the former watcher's refusals included.
+  {
+    g_fakeTask = &taskB;
+    const nimbus::orch::RefusalWatch later;
+    g_fakeTask = &taskA;
+    TEST_ASSERT_NULL(nimbus::orch::workingAlloc(64));
+    TEST_ASSERT_EQUAL_UINT32(0, later.refused());
+    g_fakeTask = &taskB;   // a watch ends on the task that opened it
+  }
 }
 
 // Round 2 (finding F7, F5): a memory failure after a tool round that wrote: the memory line carries the existing
@@ -2609,6 +2642,7 @@ static void runE2m1Tests() {
   RUN_TEST(test_e2m1_no_memory_resend_after_a_hung_read);
   RUN_TEST(test_e2m1_an_answer_cut_by_memory_is_the_memory_line);
   RUN_TEST(test_e2m1_a_refused_planner_state_is_the_memory_line);
+  RUN_TEST(test_e2m1_a_refusal_by_another_task_is_not_counted);
   RUN_TEST(test_e2m1_a_memory_failure_after_a_write_names_what_was_changed);
   RUN_TEST(test_e2m1_a_memory_end_gives_the_park_probe_back);
 }
