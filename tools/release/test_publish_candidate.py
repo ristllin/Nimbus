@@ -244,7 +244,12 @@ def test_a_stable_hold_line_of_the_other_engine_is_refused(tmp_path):
     for engine, good, bad in (("engine1", "e1", "e2"), ("engine2", "e2", "e1")):
         ini = tmp_path / f"{engine}.ini"
         ini.write_text(
-            re.sub(r"^\[engine_default\]\nextends = engine[12]\n", f"[engine_default]\nextends = {engine}\n", text, flags=re.M),
+            re.sub(
+                r"^\[engine_default\]\nextends = engine[12]\n",
+                f"[engine_default]\nextends = {engine}\n",
+                text,
+                flags=re.M,
+            ),
             encoding="utf-8",
         )
         for line in ("", good):
