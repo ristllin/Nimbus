@@ -1,30 +1,45 @@
-Page +4,589 B (392,049 -> 396,638) after the review rework: over the 2,816 B per-env allowance granted; device images not rebuilt (last measured at 6068e55fc: esp32s3-cyd-e2 +2,104 B, esp32s3-cyd +2,580 B for a +2,523 B page).
+E2-OWN1: four things the owner hit on v5.9.0 (lights, music, a skill notice, the page); esp32s3-cyd-e2 grows by 12,720 B (over 8 KB: allowance file E2-OWN1.json, the coordinator rules)
 
-# E2-UI1: the Skills page searches, cards open skills, refreshes keep unsaved edits, moderation words
+What works now
+- B1 lights. A group listing shows each non-string argument's type and its declared description
+  (orch_tool_groups.cpp argDetails); every engine-2 registry refuses an argument of another JSON type before the
+  tool runs, with the argument, the type and its description (ToolRegistry::setArgTypeText, plain/arg_types.h);
+  device_control refuses a led or lights field it would coerce and answers what it applied (mode, colour,
+  brightness; "on the status screen's drawn ring (no LED ring)" from the board table). Tests:
+  test_tool_groups (listing, registry), test_plain_device_tools (wrong type, never coerced). Bench: first call
+  applied in 10 of 10 fresh chats (5 per board), was 0 of 11.
+- B2 fetch and play. media_play takes a stored file's path when its head sniffs as WAV or MP3, refuses a missing or
+  undecodable file and an unknown /music name with the reason and the formats; media_list lists the store's audio
+  files. Every fetched file is outside content (downloadToStore marks it; was scan only). A download's outcome
+  reaches the chat whose turn asked as a device note at its next turn ("[device] download 1 saved as
+  audio/horse.mp3 (28915 B)"). Tests: test_plain_files_tools, test_orch_media, test_fetch_policy,
+  test_plain_chat_binding (the note). Bench on the classic: asked, approved on the page, played, 133,632 B of PCM.
+- B3 skills. Context skills ride in their own 4,096 B room (system ceiling 8,192 -> 12,288 B); one that does not fit
+  is listed with no chat line; the Skills page says "rides every message" or "listed, read when needed" with the
+  size. Tests: test_plain_chat_binding (the owner's case: full notes and a 3,487 B skill), test_plain_ceilings.py,
+  browser spec 108.
+- B4 the page. Every built body over 4,096 B goes out through a filler, never in one piece
+  (admission::bodyResponse/sendBody; test_web_body_senders.py); the page reads the device one answer at a time
+  (the chat's own reads excepted), fetches /api/models only with Models shown and says so when it fails (spec 109).
+  Bench: two real pages for ten minutes on the Freenove: 2,892 reads, none corrupt (51 /api/models at
+  56,872 B), no failed request, no refused allocation.
 
-## What works now
-- The Skill field is a search: focus or click drops down every skill (id, then its description or title), typing filters by id, title or description in any case, a click or arrows and Enter load it as Load does, Escape or a press elsewhere closes it; an unknown id still loads as "Not found - Save creates it"; with no skills it is a plain field. `105_skill_search` (red on 51eb80a2c).
-- Skill cards are `<button class=skcard>`: a press (mouse, touch, Enter) puts the id in the field, loads it, and scrolls the field and editor into view. `105_skill_search`.
-- Every skill id, title and description goes into the list and the cards by `textContent`. `70_xss_escaping` (E2-UI1 case).
-- A list near the window's bottom scrolls the page up; the list's max height is min(320px, 50vh) and it scrolls inside itself. `105_skill_search` (twelve skills, 520 px window).
-- No page refresh overwrites a control the person changed and has not saved (the Guest moderation tick that vanished in 5 s). An edit marks the control; every poller write goes through `_put` (leaves a marked or focused control alone; clears the mark when the device reports the same value); a successful save clears the marks of what it posted; a failed moderation or Downloads save says so and keeps the edit. `106_poll_keeps_edits` on the harness clock (red on 5cd3c0075).
-- The /api/orch route reads the three moderation write verdicts (a refused write answers 507 through the route's SaveScope, as before; nothing is dropped now). `test_nvs_full` discard ratchet webui.cpp 91 -> 88.
-- Safety > Moderation says who is screened (people approved on Telegram who are not admins: guests and users), that unapproved people get no answer, that the owner, the web page and voice are never screened, that with no one else approved the two checks cost nothing, and that the third switch covers downloads under Scan, then keep in anyone's chat. `107_moderation_words` (red on 89c9b7712).
-- The self-approve checkbox sits left of its label at phone width; the spec asserts that for it and the three moderation boxes.
+Image sizes (base 6068e55fc and tip built in this worktree)
+- esp32s3-cyd-e2 6,244,432 -> 6,257,152 B (+12,720); esp32s3-e2 6,211,024 -> 6,223,632 B (+12,608);
+  esp32s3-cyd 6,335,296 -> 6,333,280 B (-2,016). Tip only: test-e2 6,405,040; test-cyd-e2 6,437,200; esp32s3 6,299,392;
+  esp32s3-cyd-35-e2 6,257,216; esp32s3-cyd-40-e2 6,257,200.
 
-## Review rework (f0d78cabb review)
-- A (61b22311e): one mechanism. SAVES lists the polled controls that have a Save, its message line and fields; only those are marked; an edit clears the Save's line; a successful Save clears every mark it posted, whichever function posted it; a failed Save keeps them and says so. Controls that apply on change are never marked: no refresh lands while a settings write is in flight, a refresh started before one is dropped, and a failed write shows the device value on the next refresh (Open access re-reads at once). Models Save Changes posts only Models fields. `108_save_rules`. The full control table is in PROGRESS.md.
-- B (65ded2acc): opening another skill over unsaved text asks first; Save writes to the loaded skill ("Saving to: <id>"); Enter picks the first option; stale replies dropped; list re-read on focus after 5 s; listbox named Skills. `109_skill_editor`.
-- C (f564d9d0a): each moderation sentence true for its switch; the notice a refused guest gets; docs/spend-ceiling.md says guests and users (both packs regenerated, PC-0608). `107_moderation_words`.
+Ledger: PC-0611 (tool_results), PC-0612 (tool_results), PC-0613 (tool_descriptions), PC-0614 (device_notes),
+PC-0615 (tool_results; the system ceiling move).
 
-## Routes per engine
-/api/skills/list and /api/skills/get: engine 1 and engine 2 on the device (web_skills.cpp), the hosted daemon (web_api.h skillsList, same body). /api/tools cards: the device lists one `skill:<id>` row per stored skill on both engines; the daemon lists none, so its page says "No skills installed" under the search, which still lists the daemon's stored skills. A built-in skill (engine 1) loads read-only as before. No new route.
+Cross-lane edits
+- lib/core/src/orch_tool_registry.cpp dispatch (the type check), lib/core/src/orch_tool_groups.cpp groupListing.
+- lib/harness/include/nimbus/harness/plain/request.h, plain_request.cpp composeBody, chat_binding.h skillFacts.
+- src/agent/orchestrator_plain.cpp (the skill notice removed, the fetch notes), files_subsystem.cpp (fetch, files list).
+- src/net/*.cpp: every one-piece send of a built body now goes through web_admission.h's sender.
+- include/web/ui_js.h: the fetch wrapper (a GET queue) and the Assistant pane's loads; ui_agent.h #mdlFail.
 
-## Gates (final tip f564d9d0a)
-Browser suite: 839 passed, 5 skipped, 6 failed, the same six as the base (12_render_fidelity memory x2 and 83_code_sandbox:134, each at both widths). Snapshot check OK. pre-commit over 51eb80a2c..HEAD passed. `python3 -m pytest tools/release_gate tools/release`: 1392 passed, 5 skipped. `make -C nimbusd test`: ALL NIMBUSD TESTS PASSED. Native (at 6068e55fc): test_nvs_full, test_orch_moderation passed. Builds (at 6068e55fc) SUCCESS; not rebuilt after the rework (bytes over the allowance).
-
-## Cross-lane edits
-include/web/ui_js.h 18-62 (SAVES, _mark, _put, the write generation), loadOrch, loadState, loadTelegram, loadMemStats, every Save handler named in PROGRESS.md, _orchSavePayload/_toolUsePayload, 5440-5560 (skill editor and search), loadTools skill cards; include/web/ui_shell.h 128-134; include/web/ui_agent.h 202-204; include/web/ui_loops.h 93-101; src/net/webui.cpp 2016-2025; test/test_nvs_full/main.cpp 1653; regenerated tools/webui_page.snapshot and nimbusd/src/webui_page.h.
-
-## Found, not fixed
-- The provider priority lists (renderPrio) save on each change and are redrawn from the device on every refresh, so a change whose save failed is drawn back to the stored order (the failure toast shows); this matches the apply-on-change rule.
+Found, not fixed
+- The pinned AsyncTCP (9f03d11) AsyncClient::write answers 0 when tcp_output fails after tcp_write queued the bytes,
+  so a one-piece response queues the same window twice. AsyncTCP 3.6.x (AsyncClientImpl::write returns the queued
+  bytes) cures it upstream; this lane routes large bodies around it and changes no pin.

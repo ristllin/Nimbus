@@ -1,0 +1,6 @@
+{
+  "lane": "E2-OWN1",
+  "allowance_bytes": 2048,
+  "envs": {"esp32s3-e2": 13312, "esp32s3-cyd-e2": 13312, "esp32s3-cyd-35-e2": 13312, "esp32s3-cyd-40-e2": 13312, "test-e2": 13312, "test-cyd-e2": 13312},
+  "why": "four owner cures (lane E2-OWN1), base 6068e55fc and the tip 226b3f71a built in the same worktree: esp32s3-cyd-e2 6,244,432 -> 6,257,152 B (+12,720 B), esp32s3-e2 6,211,024 -> 6,223,632 B (+12,608 B): the argument type check and listing details, led and lights as written, media_play by store path and the fetch outcome notes, the skills' own room, the large-body sender at every route and the page's read queue; esp32s3-cyd 6,335,296 -> 6,333,280 B (-2,016 B). 13,312 B on the engine-2 envs is the lane's request: the coordinator rules on it"
+}
