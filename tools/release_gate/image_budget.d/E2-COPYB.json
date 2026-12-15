@@ -1,9 +1,9 @@
 {
   "lane": "E2-COPYB",
-  "allowance_bytes": 8192,
+  "allowance_bytes": 9728,
   "envs": {
-    "esp32s3-cyd-e2": 8192,
-    "esp32s3-cyd": 4096
+    "esp32s3-cyd-e2": 9728,
+    "esp32s3-cyd": 4608
   },
-  "why": "the owner's copy pass of 15 Dec 2026, commands and limits, with its review round: longer person-facing lines (/help as real examples, /remind's plan checked against the schedule tool, the spending lines a newcomer can follow, routines, skills, rules, notes with the no-room code, connector sign-in with one cause per reference) and the log lines that name the support references; measured base 6068e55fc vs tip 7163a5f86 in the lane worktree: esp32s3-cyd-e2 6,244,432 -> 6,252,192 B (+7,760), esp32s3-cyd 6,335,296 -> 6,338,960 B (+3,664). Ruling 269 granted 2,560 B; ruling 272 (15 Dec 2026) raised it to 8,192 B on the engine-2 envs and 4,096 B on the rest."
+  "why": "the owner's copy pass of 15 Dec 2026, commands and limits, with its review round and second read: longer person-facing lines (/help as real examples, /remind's plan checked against the schedule tool, the spending lines a newcomer can follow with one name for the limit for everything, engine 2's own profile sizes, routines, skills, rules, notes with the no-room code, connector sign-in with one cause per reference and lines that fit the page's buffer) and the log lines that name the support references; measured base 6068e55fc vs tip 3d1232545 in the lane worktree: esp32s3-cyd-e2 6,244,432 -> 6,253,440 B (+9,008), esp32s3-cyd 6,335,296 -> 6,339,552 B (+4,256). Rulings 269 and 272, then ruling 278 (15 Dec 2026): 9,728 B on the engine-2 envs and 4,608 B on the rest."
 }

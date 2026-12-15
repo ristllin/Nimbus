@@ -81,7 +81,7 @@ static void checkFile(ndtest::Ctx& c, const std::string& dir) {
     SpendCeilingVn v(dir + "/other.txt", true, false);   // an instance from an earlier release
     std::string t;
     c.ok(v.nextNotice(orch::NoticeChannel::Web, t) == SpendCeilingVn::Kind::Migration &&
-             has(t, "monthly spending limit. So far this month:"),
+             has(t, "monthly limit for everything (all AI services together). So far this month:"),
          "an instance that ran an earlier release owes one first-start notice");
     v.delivered(orch::NoticeChannel::Web, SpendCeilingVn::Kind::Migration);
     c.ok(v.nextNotice(orch::NoticeChannel::Web, t) == SpendCeilingVn::Kind::None,

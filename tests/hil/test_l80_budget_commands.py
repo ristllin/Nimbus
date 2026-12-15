@@ -259,17 +259,17 @@ def freeze_anthropic(storm, state: dict) -> None:
 def leg_paused_answers(owner: Owner, kit) -> None:
     u = owner.ask("/usage", "on AI this month")
     assert "Anthropic (AI service): $1.01 of your $1.00 limit" in u, u
-    assert "Anthropic (the monthly limit you set is reached" in u, u
+    assert "Anthropic (monthly limit reached" in u, u
     m = owner.ask("/model", "The assistant answers with")
-    assert f"Anthropic ({kit.MODEL}), your choice" in m, m
-    assert "Paused now: Anthropic (the monthly limit you set is reached" in m, m
+    assert f"Anthropic, your choice (model: {kit.MODEL})" in m, m
+    assert "Paused now: Anthropic (monthly limit reached" in m, m
 
 
 def leg_failover(owner: Owner) -> None:
     host = owner.turn("l80 failover: reply with the single word pong")
     assert host == "mistral", f"the paused head's turn ended on {host}, not mistral"
     m = owner.ask("/model", "Last reply")
-    assert "Last reply (" in m and "): Mistral (" in m, m
+    assert "Last reply (" in m and "): Mistral (model: " in m, m
     assert "It switched from Anthropic to Mistral partway." in m, m
 
 
@@ -331,7 +331,7 @@ def leg_raise(storm, owner: Owner, kit) -> None:
     host = owner.turn("l80 resumed: reply with the single word pong")
     assert host == "anthropic", f"the turn after the raise ended on {host}"
     m = owner.ask("/model", "Last reply")
-    assert f"): Anthropic ({kit.MODEL})." in m, m
+    assert f"): Anthropic (model: {kit.MODEL})." in m, m
 
 
 def leg_guards(storm, owner: Owner) -> None:
