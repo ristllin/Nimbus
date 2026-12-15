@@ -1298,7 +1298,7 @@ static void sendFileStoreNotice() {
 // Returns Telegram's ok verdict; `proved` gets what the POST proved (lane RB-TS1,
 // tg_reply_drain.h): delivered, refused, not sent, or written with its answer lost.
 static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode, int64_t replyTo,
-                             nimbus::net::TgSend& proved) {
+                             nimbus::net::TgSend& proved, nimbus::net::TgTry* tried = nullptr) {
   nimbus::net::TgSendSeen seen;
   proved = nimbus::net::classifyTgSend(seen);
   WiFiClientSecure sc;   // workConnect frees the single arena first (never 2 resident TLS sessions)
@@ -1342,6 +1342,10 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
   if (!resp) { tlsClose(sc); return proved == nimbus::net::TgSend::Ok; }
   readBody(sc, resp, 512, deadline);
   tlsClose(sc);
+  if (tried) {   // E2-PAR1: what one try saw, for engine 2's close tries (tg_reply_drain.h sendTgPartTried)
+    tried->status = seen.status;
+    tried->retryAfterS = seen.status == 429 ? nimbus::net::tgRetryAfterS(resp) : 0;
+  }
 
   // A 2xx status is the proof; the body's "ok":true says the same when it was read.
   return proved == nimbus::net::TgSend::Ok;
@@ -1358,15 +1362,16 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
 // that did not reach Telegram is not resent here (the queue's drain retries it later),
 // and one whose answer was lost may already be in the chat, so it gets no plain copy.
 static bool doSendMessageImpl(const char* chatId, const char* part, int64_t replyTo,
-                              nimbus::net::TgSend* proved = nullptr) {
+                              nimbus::net::TgSend* proved = nullptr, nimbus::net::TgTry* tried = nullptr) {
   const nimbus::orch::TelegramPart p = nimbus::orch::telegramPart(part ? part : "");
   const nimbus::net::TgSend r = nimbus::net::sendTgPart([&](bool html) {
     nimbus::net::TgSend one = nimbus::net::TgSend::NotSent;
     if (!html) alogf("telegram: html send rejected - resending plain to %s", chatId);
-    doSendMessageRaw(chatId, html ? p.html.c_str() : p.plain.c_str(), html, replyTo, one);
+    doSendMessageRaw(chatId, html ? p.html.c_str() : p.plain.c_str(), html, replyTo, one, tried);
     return one;
   });
   if (proved) *proved = r;
+  if (tried) tried->r = r;
   const bool ok = r == nimbus::net::TgSend::Ok;
   alogf("telegram: send %s to %s", ok ? "ok" : r == nimbus::net::TgSend::Unconfirmed ? "UNCONFIRMED (answer lost)" : "FAIL",
         chatId);
@@ -2424,11 +2429,32 @@ std::vector<std::string> turnStoredPathsImpl(const String& chatId) {
   return s_turnStored;
 }
 
-// Lane E2-DEV: one already-made part, sent now (doSendMessageImpl: HTML, then the plain resend).
+// E2-PAR1: the pause between close tries, the poll watch fed every second of it. No lock is held here (the turn's
+// delivery runs outside the card and config locks, as tlsConnect's own 400 ms pause does).
+static void sendRetryPause(uint32_t ms) {
+  while (ms) {
+    const uint32_t step = ms > 1000 ? 1000 : ms;
+    nimbus::pollwatch::beat("telegram send retry");
+    vTaskDelay(pdMS_TO_TICKS(step));
+    ms -= step;
+  }
+}
+
+// Lane E2-DEV: one already-made part, sent now (doSendMessageImpl: HTML, then the plain resend). E2-PAR1: with close
+// tries (tg_reply_drain.h sendTgPartTried: up to 6, 400 ms apart, none after 20 s, by TgSend and status only).
 bool sendPartImpl(const String& chatId, const std::string& part) {
   if (!enabled() || chatId.length() == 0 || part.empty()) return false;
   agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
-  const bool ok = doSendMessageImpl(chatId.c_str(), part.c_str(), 0);
+  nimbus::net::TgPartTries tries;
+  const nimbus::net::TgPartEnd end = nimbus::net::sendTgPartTried(
+      [&] {
+        nimbus::net::TgTry t;
+        (void)doSendMessageImpl(chatId.c_str(), part.c_str(), 0, nullptr, &t);
+        return t;
+      },
+      [] { return (uint32_t)millis(); }, sendRetryPause, tries);
+  if (tries.tries) alogf("telegram: part for %s after %u failed tries: end=%u", chatId.c_str(), (unsigned)tries.tries, (unsigned)end);
+  const bool ok = end == nimbus::net::TgPartEnd::Sent || end == nimbus::net::TgPartEnd::LeftAsSent;
   // RB-TS1: a part of the running turn's answer is out: its message is recorded as answered now,
   // so a crash in the rest of the turn does not run it again on the re-served page.
   const size_t turn = g_receiver.currentTurn();

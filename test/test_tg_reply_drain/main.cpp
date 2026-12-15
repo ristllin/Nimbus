@@ -13,6 +13,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <new>
 #include <random>
 #include <string>
 #include <vector>
@@ -136,6 +137,124 @@ std::string problems(const std::vector<Item>& queued, const FakeTelegram& tg, co
     if (!copies.count(it.text) && !wasDropped) return it.text + " never reached the chat and was not given up";
   }
   return "";
+}
+
+// ---- lane E2-PAR1 item 3: one part's close tries on engine 2 (sendTgPartTried) ----------------------------------
+// Engine 2 sends a part from the turn on tg_poll, with no queue: up to kTgSendTries tries, a fixed pause between
+// them, and no try starts once kTgPartBoundMs have passed since the part's first. A clock seam: each POST takes
+// `postMs`, each wait adds what it waits.
+struct PartRig {
+  std::vector<TgTry> script;   // per POST; past the end: Ok
+  uint32_t now = 1000, postMs = 50;
+  size_t posts = 0;
+  std::vector<uint32_t> waits;
+  bool throwOnPost = false;
+  TgPartEnd run() {
+    TgPartTries t;
+    return sendTgPartTried(
+        [this]() {
+          ++posts;
+          now += postMs;
+          if (throwOnPost) throw std::bad_alloc();
+          return posts <= script.size() ? script[posts - 1] : TgTry{TgSend::Ok, 200, 0};
+        },
+        [this]() { return now; }, [this](uint32_t ms) { waits.push_back(ms); now += ms; }, t);
+  }
+};
+TgTry notSent() { return TgTry{TgSend::NotSent, 0, 0}; }
+
+void test_e2par1_a_part_that_fails_once_then_goes_out() {
+  PartRig r;
+  r.script = {notSent()};
+  TEST_ASSERT_EQUAL((int)TgPartEnd::Sent, (int)r.run());
+  TEST_ASSERT_EQUAL(2, (int)r.posts);
+  TEST_ASSERT_EQUAL(1, (int)r.waits.size());
+  TEST_ASSERT_EQUAL_UINT32(kTgPartPauseMs, r.waits[0]);
+}
+
+void test_e2par1_a_part_that_fails_six_times_is_given_up() {
+  PartRig r;
+  r.script.assign(10, notSent());
+  TEST_ASSERT_EQUAL((int)TgPartEnd::GaveUp, (int)r.run());
+  TEST_ASSERT_EQUAL((int)kTgSendTries, (int)r.posts);
+}
+
+void test_e2par1_the_20_s_bound_stops_before_the_count() {
+  PartRig r;
+  r.postMs = 8000;   // each try takes 8 s (a slow connect)
+  r.script.assign(10, notSent());
+  const uint32_t t0 = r.now;
+  TEST_ASSERT_EQUAL((int)TgPartEnd::Bound, (int)r.run());
+  TEST_ASSERT_TRUE(r.posts < kTgSendTries);
+  TEST_ASSERT_EQUAL(3, (int)r.posts);   // at 0, 8.4 and 16.8 s; at 25.2 s no try starts
+  TEST_ASSERT_TRUE(r.now - t0 <= kTgPartBoundMs + r.postMs);
+}
+
+void test_e2par1_a_400_is_not_tried_again() {
+  PartRig r;
+  r.script = {TgTry{TgSend::Refused, 400, 0}};
+  TEST_ASSERT_EQUAL((int)TgPartEnd::Refused, (int)r.run());
+  TEST_ASSERT_EQUAL(1, (int)r.posts);
+  TEST_ASSERT_TRUE(r.waits.empty());
+}
+
+void test_e2par1_a_lost_answer_twice_then_stop() {
+  PartRig r;
+  r.script.assign(10, TgTry{TgSend::Unconfirmed, 0, 0});
+  TEST_ASSERT_EQUAL((int)TgPartEnd::LeftAsSent, (int)r.run());
+  TEST_ASSERT_EQUAL((int)kTgUnconfirmedCopies, (int)r.posts);   // never a third copy
+}
+
+void test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound() {
+  PartRig shortWait;
+  shortWait.script = {TgTry{TgSend::NotSent, 429, 3}};
+  TEST_ASSERT_EQUAL((int)TgPartEnd::Sent, (int)shortWait.run());
+  TEST_ASSERT_EQUAL(2, (int)shortWait.posts);
+  TEST_ASSERT_EQUAL_UINT32(3000, shortWait.waits[0]);
+  PartRig longWait;
+  longWait.script = {TgTry{TgSend::NotSent, 429, 30}};
+  TEST_ASSERT_EQUAL((int)TgPartEnd::RateLimited, (int)longWait.run());
+  TEST_ASSERT_EQUAL(1, (int)longWait.posts);
+  TEST_ASSERT_TRUE(longWait.waits.empty());
+}
+
+// A device-memory failure is a std::bad_alloc, a type: it is never a TgSend answer, so it leaves at once for the
+// engine's memory end (lane E2-M1), with no try after it.
+void test_e2par1_the_retry_after_is_read_from_its_field() {
+  TEST_ASSERT_EQUAL_UINT32(5, tgRetryAfterS(R"({"ok":false,"error_code":429,"description":"Too Many Requests: retry after 9","parameters":{"retry_after":5}})"));
+  TEST_ASSERT_EQUAL_UINT32(0, tgRetryAfterS(R"({"ok":false,"error_code":429,"description":"retry after 9"})"));
+  TEST_ASSERT_EQUAL_UINT32(0, tgRetryAfterS(""));
+  TEST_ASSERT_EQUAL_UINT32(0, tgRetryAfterS(nullptr));
+}
+
+void test_e2par1_a_memory_failure_is_not_tried_again_here() {
+  PartRig r;
+  r.throwOnPost = true;
+  bool thrown = false;
+  try {
+    (void)r.run();
+  } catch (const std::bad_alloc&) {
+    thrown = true;
+  }
+  TEST_ASSERT_TRUE(thrown);
+  TEST_ASSERT_EQUAL(1, (int)r.posts);
+}
+
+// The worst time one part holds tg_poll: the bound plus one try, whatever the answers. A reply of N parts: at most N
+// times that (the reply ends at the first part that does not go out).
+void test_e2par1_property_one_part_never_holds_tg_poll_past_the_bound_and_one_try() {
+  std::mt19937 rng(91);
+  const TgTry kinds[] = {notSent(), TgTry{TgSend::Unconfirmed, 0, 0}, TgTry{TgSend::NotSent, 429, 1},
+                         TgTry{TgSend::NotSent, 429, 19}, TgTry{TgSend::Ok, 200, 0}};
+  for (int run = 0; run < 2000; ++run) {
+    PartRig r;
+    r.postMs = 50 + rng() % 31000;   // up to a whole device try (two 10 s connects, 0.4 s, a 10 s answer)
+    for (int i = 0; i < 8; ++i) r.script.push_back(kinds[rng() % 5]);
+    const uint32_t t0 = r.now;
+    (void)r.run();
+    TEST_ASSERT_TRUE(r.posts <= kTgSendTries);
+    TEST_ASSERT_TRUE_MESSAGE(r.now - t0 <= kTgPartBoundMs + r.postMs, "held past the bound and one try");
+  }
 }
 
 }  // namespace
@@ -342,5 +461,14 @@ int main(int, char**) {
   RUN_TEST(test_property_random_answers);
   RUN_TEST(test_parts_are_queued_all_or_none);
   RUN_TEST(test_counter_part_by_part_queuing_keeps_a_torn_reply);
+  RUN_TEST(test_e2par1_a_part_that_fails_once_then_goes_out);
+  RUN_TEST(test_e2par1_a_part_that_fails_six_times_is_given_up);
+  RUN_TEST(test_e2par1_the_20_s_bound_stops_before_the_count);
+  RUN_TEST(test_e2par1_a_400_is_not_tried_again);
+  RUN_TEST(test_e2par1_a_lost_answer_twice_then_stop);
+  RUN_TEST(test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound);
+  RUN_TEST(test_e2par1_the_retry_after_is_read_from_its_field);
+  RUN_TEST(test_e2par1_a_memory_failure_is_not_tried_again_here);
+  RUN_TEST(test_e2par1_property_one_part_never_holds_tg_poll_past_the_bound_and_one_try);
   return UNITY_END();
 }

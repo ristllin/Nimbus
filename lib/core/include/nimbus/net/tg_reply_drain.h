@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace nimbus {
 namespace net {
@@ -103,6 +104,69 @@ size_t drainTgReplies(Item& slot, TgPartTries& tries, Peek&& peek, Pop&& pop, Se
     ++taken;
   }
   return taken;
+}
+
+// ---- one part's close tries (lane E2-PAR1, parity audit media-send-retry) -------------------------------------
+// Engine 2 sends a reply's parts from the turn, on tg_poll, with no queue (the coordinator's ruling of 15 Dec 2026:
+// no queue in the reply path). A part that meets a momentary failure (a TLS or connect failure, a lost answer, a
+// 429) is tried again at once, in the same call: up to kTgSendTries tries in all, kTgPartPauseMs apart (the released
+// connect retry's own pause, telegram.cpp tlsConnect), and no try starts once kTgPartBoundMs have passed since the
+// part's first. Classified by TgSend and the HTTP status, never by text: a 4xx other than 429 is Telegram's refusal of
+// this content (sendTgPart already sent its plain copy) and is not tried again; a lost answer at most
+// kTgUnconfirmedCopies times in all (afterTgSend); a 429 waits Telegram's retry_after only when it fits inside what is
+// left of the bound. A device-memory failure is a std::bad_alloc thrown by `once` (a type, never a TgSend): it is not
+// caught here and leaves at once for the engine's memory end (lane E2-M1). One part holds the caller for at most
+// kTgPartBoundMs plus one try.
+constexpr uint32_t kTgPartPauseMs = 400;
+constexpr uint32_t kTgPartBoundMs = 20000;
+
+struct TgTry {
+  TgSend r = TgSend::NotSent;
+  int status = 0;             // the HTTP status, 0 when none was read
+  uint32_t retryAfterS = 0;   // a 429's parameters.retry_after
+};
+
+enum class TgPartEnd : uint8_t {
+  Sent,         // in the chat
+  LeftAsSent,   // its answer was lost kTgUnconfirmedCopies times: probably in the chat (as the released drain)
+  Refused,      // Telegram refused this content: not tried again
+  GaveUp,       // kTgSendTries tries failed
+  Bound,        // kTgPartBoundMs passed before the count
+  RateLimited,  // a 429 whose retry_after does not fit inside the bound
+};
+
+// A 429 answer's parameters.retry_after (seconds; 0 when the body does not carry it), read from the JSON field by its
+// key (Telegram's documented ResponseParameters), never from the description text. The body is NUL-terminated.
+inline uint32_t tgRetryAfterS(const char* body) {
+  static const char kKey[] = "\"retry_after\":";
+  const char* p = body ? std::strstr(body, kKey) : nullptr;
+  if (!p) return 0;
+  p += sizeof(kKey) - 1;
+  while (*p == ' ') ++p;
+  uint32_t v = 0;
+  for (; *p >= '0' && *p <= '9' && v < 100000u; ++p) v = v * 10u + (uint32_t)(*p - '0');
+  return v;
+}
+
+//   once() -> TgTry      one POST (HTML, then the plain copy after a refusal: sendTgPart)
+//   nowMs() -> uint32_t  the platform's monotonic clock
+//   waitMs(uint32_t)     the pause (the device keeps its poll watch fed while it waits)
+template <class Once, class Now, class Wait>
+TgPartEnd sendTgPartTried(Once&& once, Now&& nowMs, Wait&& waitMs, TgPartTries& t) {
+  const uint32_t start = nowMs();
+  for (;;) {
+    const TgTry a = once();
+    if (a.r == TgSend::Refused) return TgPartEnd::Refused;
+    const TgDrainStep step = afterTgSend(a.r, t);
+    if (step == TgDrainStep::Sent) return TgPartEnd::Sent;
+    if (step == TgDrainStep::LeaveAsSent) return TgPartEnd::LeftAsSent;
+    if (step == TgDrainStep::GiveUp) return TgPartEnd::GaveUp;
+    const bool rate = a.status == 429;
+    const uint32_t pause = rate && a.retryAfterS * 1000u > kTgPartPauseMs ? a.retryAfterS * 1000u : kTgPartPauseMs;
+    const uint32_t spent = nowMs() - start;
+    if (spent >= kTgPartBoundMs || pause > kTgPartBoundMs - spent) return rate ? TgPartEnd::RateLimited : TgPartEnd::Bound;
+    waitMs(pause);
+  }
 }
 
 // A reply's parts go into the queue together or not at all. The caller holds the
