@@ -190,11 +190,12 @@ struct SearchLimits {
 // transcript and the earlier engine's rows) took 5.2 to 6.6 s; one call now stops at 2.5 s and hands the cursor.
 inline constexpr uint32_t kSearchDeviceWallMs = 2500;
 // Lane E2-SRCH3: the device's whole call. Measured on the classic (lane E2-UPG, 15 Dec 2026): a 2.5 s window read
-// 42 reads and 444 KB, about 175 KB a second overall. The owner's size (1,800 rows, 690 KB, 1,200 of them the earlier
-// engine's) costs a first search after the move about 7 s (the transcript, the record's catch-up of the rows the
-// import did not look through, then the earlier rows) and a later one about 4 s, so 10 s reads all of it with room;
-// ten times that size takes about five such calls, each ending with its cursor. Every window paces at each card read.
-inline constexpr uint32_t kSearchDeviceTotalMs = 10000;
+// 42 reads and 444 KB, about 175 KB a second overall. The worst call at the owner's size (1,800 rows, 690 KB, 1,200 of
+// them the earlier engine's) is the first search after the move for a fact just below the import: the transcript, the
+// /clear catch-up of every earlier row, then the earlier rows oldest first: 10.3 s on the host model, about 11 s on
+// the classic (test_plain_history, srch3). 15 s holds it with room and reaches a fact at 25 days at twice that size
+// (12.8 s host). Ten times the size takes several such calls (host: 5 of 15 s), each ending with its cursor.
+inline constexpr uint32_t kSearchDeviceTotalMs = 15000;
 
 // Lane E2-Z72: what a search learned of the transcript's owner lines (the day rows they mirror), kept by the caller
 // between calls: per segment, how far it was read and the ids found. A search reads only what was appended since.

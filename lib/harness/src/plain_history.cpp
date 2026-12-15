@@ -477,7 +477,7 @@ void readOnInto(tx::SearchOutcome& all, tx::SearchOutcome& o) {
 // page on after "no match" with a cursor, and a fact 18 days back went unanswered on the classic): window after
 // window from the cursor, each within the per-window wall and paced between them, until a window finds something,
 // the range is read to its start, or the call's total (SearchLimits::totalMs, from `t0`) has passed. It stops at an
-// unreadable span too (the answer names every span it met) and on a cursor that did not move. The answer the model
+// unreadable span too (the answer names every span it met) and on a window that read nothing. The answer the model
 // reads is the last window's, over everything the call read: its hits, or "searched to the start", or how far it
 // went with the cursor, in the words the tool always uses.
 tx::Status HistoryTools::readOn(const TurnCtx& turn, bool chained, tx::SearchAsk ask, uint32_t t0,
@@ -495,7 +495,9 @@ tx::Status HistoryTools::readOn(const TurnCtx& turn, bool chained, tx::SearchAsk
     if (d_.pace) d_.pace();   // between windows too: the tasks below this one finish what they hold
     tx::SearchOutcome o;
     st = searchFrom(turn, chained, g, ask, o, std::min(d_.limits.wallMs, d_.limits.totalMs - spent));
-    const bool moved = o.held || o.next != all.next || !o.hits.empty();
+    // Progress is what the window read, never its cursor alone: a window that spends its wall on the /clear catch-up
+    // (the memo moves) hands back the cursor it was given (review search-1).
+    const bool moved = o.card.reads > 0 || o.next != all.next || !o.hits.empty();
     readOnInto(all, o);
     if (!moved) return st;
   }

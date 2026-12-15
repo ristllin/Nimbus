@@ -150,7 +150,7 @@ agent::plain::HistoryTools& tools() {
     };
     d.nowMs = [] { return (uint32_t)millis(); };
     // Lane E2-Z72 (P-A): a search yields one tick at each chunk boundary and stops a window at 2.5 s with its cursor.
-    // Lane E2-SRCH3: a call with nothing found yet reads on, window after window, for up to 10 s in all; the pace also
+    // Lane E2-SRCH3: a call with nothing found yet reads on, window after window, for up to 15 s in all; the pace also
     // tells the poll task's guard that the task is at work in a tool.
     d.pace = [] {
       vTaskDelay(1);

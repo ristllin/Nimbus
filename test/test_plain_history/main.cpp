@@ -4147,8 +4147,9 @@ void checkFillerHoldsNoQueryWord() {
 
 }  // namespace srch3
 
-// The rehearsal's two shapes (A4: the import looked through 1,072 rows for /clear rows; B, the direct jump: 1,708)
-// and engine 2's own lines only: every planted fact, every query form, ONE call on a freshly booted device (the
+// The rehearsal's shapes (A4: the /clear catch-up of every earlier row, 1,200 rows and 475 KB, more than one window
+// alone; the same with the import having looked through 1,072 rows; B, the direct jump: 1,708) and engine 2's own
+// lines only: every planted fact, every query form, ONE call on a freshly booted device (the
 // worst case: no memo), on the device's limits. RED before the cure: F3 (18 days) and F4 (25 days) on the earlier
 // rows came back "no match" with a cursor.
 static void test_srch3_every_planted_fact_is_found_by_one_call_at_the_owners_size() {
@@ -4157,7 +4158,7 @@ static void test_srch3_every_planted_fact_is_found_by_one_call_at_the_owners_siz
   struct Shape {
     const char* name;
     uint32_t imported, walked;
-  } shapes[] = {{"A4", 600, 1072}, {"B", 600, 1708}, {"engine-2 own lines", 1800, 0}};
+  } shapes[] = {{"A4", 600, 600}, {"A4 walked 1,072", 600, 1072}, {"B", 600, 1708}, {"engine-2 own lines", 1800, 0}};
   std::string missed;
   uint32_t longest = 0;
   for (const Shape& sh : shapes) {
@@ -4183,14 +4184,14 @@ static void test_srch3_every_planted_fact_is_found_by_one_call_at_the_owners_siz
   TEST_ASSERT_TRUE_MESSAGE(longest <= tx::kSearchDeviceTotalMs + 400, std::to_string(longest).c_str());
 }
 
-// The class: F3's sentence at every position of the store (every 24th owner row of 1,800), A4's shape, one call on a
-// fresh device: found, or the answer says truly that it read everything (it may not say "no match" with a cursor).
+// The class: F3's sentence at every position of the store (every 24th owner row of 1,800), in A4's shape behind the
+// whole /clear catch-up and with a shorter one, one call on a fresh device (the first search after the move): found, or the answer says truly that it read everything (it may not say "no match" with a cursor).
 static void test_srch3_class_one_call_finds_the_fact_wherever_it_sits() {
   using namespace srch3;
   std::string bad;
   uint32_t longest = 0, positions = 0;
-  for (int at = 0; at < 1800; at += 48) {
-    Store st(1800, 600, 1072, at);
+  for (int at = 0; at < 3600; at += 48) {
+    Store st(1800, 600, at < 1800 ? 600 : 1072, at % 1800);
     plain::HistoryTools h(st.deps(true));
     const Timed r = oneCall(h, "spare key cabin");
     longest = std::max(longest, r.ms);
@@ -4200,6 +4201,35 @@ static void test_srch3_class_one_call_finds_the_fact_wherever_it_sits() {
   }
   printf("E2-SRCH3 sweep: %u positions, the longest call %u ms\n", positions, longest);
   TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.c_str());
+}
+
+// Review search-1: the /clear catch-up alone takes more than one window (A4: every earlier row unseen), and a window
+// that spends its wall on it hands back the cursor it was given ("o~0,,0") while the catch-up moves on in the memo.
+// One call still ends with the row: it reads on past that window (more than one window by the clock). And a store
+// whose catch-up takes more than two windows (twice the owner's size, the import having looked through 1,072 rows;
+// the fact at 25 days, just after the catch-up's end) is found in one call too: before the fix the call stopped after
+// two windows with the same cursor.
+static void test_srch3_a4_catch_up_longer_than_a_window_still_ends_with_the_row_in_one_call() {
+  using namespace srch3;
+  {
+    Store st(1800, 600, 600);
+    plain::HistoryTools h(st.deps(true));
+    const Timed r = oneCall(h, "spare key cabin");
+    printf("E2-SRCH3 A4 catch-up: %u ms, %u reads %u B: %s\n", r.ms, h.lastCard().reads, (unsigned)h.lastCard().bytes,
+           has(r.out.text, "flowerpot") ? "found" : r.out.text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.out.text, "flowerpot"), r.out.text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(r.ms > tx::kSearchDeviceWallMs + 400, ("one window: " + std::to_string(r.ms)).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(r.ms <= tx::kSearchDeviceTotalMs + 400, std::to_string(r.ms).c_str());
+  }
+  {
+    Store st(3600, 600, 1072);
+    plain::HistoryTools h(st.deps(true));
+    const Timed r = oneCall(h, "Maren cat");
+    printf("E2-SRCH3 twice the size, catch-up over two windows: %u ms, %u reads %u B: %s\n", r.ms, h.lastCard().reads,
+           (unsigned)h.lastCard().bytes, has(r.out.text, "Pumpernickel") ? "found" : r.out.text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.out.text, "Pumpernickel"), r.out.text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(r.ms > 2 * tx::kSearchDeviceWallMs + 400, ("two windows: " + std::to_string(r.ms)).c_str());
+  }
 }
 
 // Ten times the owner's size (18,000 rows, about 6.9 MB, the same shape): F3 at 18 days. One call on a fresh device
@@ -4225,6 +4255,9 @@ static void test_srch3_ten_times_the_size_reads_to_its_bound_says_so_truly_and_t
     found = has(text, "flowerpot");
     if (found) break;
     TEST_ASSERT_TRUE_MESSAGE(has(text, "no match"), text.c_str());
+    // review search-2: a call with no hit and more to read uses its total (it reads on, it does not stop early)
+    TEST_ASSERT_TRUE_MESSAGE(r.ms + 400 >= tx::kSearchDeviceTotalMs,
+                             ("call " + std::to_string(calls) + " stopped at " + std::to_string(r.ms) + " ms").c_str());
     const size_t at = text.find("; before=");
     TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, text.c_str());
     TEST_ASSERT_FALSE_MESSAGE(has(text, "Oct 2026"), ("the earlier rows' first date: " + text).c_str());
@@ -4236,6 +4269,7 @@ static void test_srch3_ten_times_the_size_reads_to_its_bound_says_so_truly_and_t
          longest, worst);
   TEST_ASSERT_TRUE_MESSAGE(found, text.c_str());
   TEST_ASSERT_TRUE_MESSAGE(calls >= 2, "ten times the size fits one call: the bound is not exercised");
+  TEST_ASSERT_TRUE_MESSAGE(calls <= 6, ("ten times the size took " + std::to_string(calls) + " calls").c_str());
   TEST_ASSERT_TRUE_MESSAGE(longest <= tx::kSearchDeviceTotalMs + 400, std::to_string(longest).c_str());
   TEST_ASSERT_TRUE_MESSAGE(worst <= 400, std::to_string(worst).c_str());
 }
@@ -4392,6 +4426,7 @@ int main(int, char**) {
   RUN_TEST(test_z13_2_the_same_older_line_is_recalled_once);
   RUN_TEST(test_srch3_every_planted_fact_is_found_by_one_call_at_the_owners_size);
   RUN_TEST(test_srch3_class_one_call_finds_the_fact_wherever_it_sits);
+  RUN_TEST(test_srch3_a4_catch_up_longer_than_a_window_still_ends_with_the_row_in_one_call);
   RUN_TEST(test_srch3_ten_times_the_size_reads_to_its_bound_says_so_truly_and_the_cursor_reaches_the_row);
   RUN_TEST(test_srch3_without_a_total_a_call_is_one_window);
   RUN_TEST(test_srch3_red_one_window_a_call_leaves_the_row_unread);

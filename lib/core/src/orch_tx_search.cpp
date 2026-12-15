@@ -855,7 +855,8 @@ void Scan::keepMirror(const std::vector<std::pair<uint32_t, uint64_t>>& opened) 
   if (!d.mirror) return;
   MirrorMemo fresh;
   fresh.chatKey = d.chatKey;
-  for (const auto& so : opened) {
+  for (auto at = opened.rbegin(); at != opened.rend(); ++at) {   // opened newest first: the memo is in segment order
+    const auto& so = *at;
     MirrorMemo::Seg seg;
     seg.seg = so.first;
     seg.bytes = size_t(so.second);
@@ -863,8 +864,6 @@ void Scan::keepMirror(const std::vector<std::pair<uint32_t, uint64_t>>& opened) 
       if (sm.first == so.first) seg.ids.push_back(sm.second);
     fresh.read.push_back(std::move(seg));
   }
-  std::sort(fresh.read.begin(), fresh.read.end(),
-            [](const MirrorMemo::Seg& x, const MirrorMemo::Seg& y) { return x.seg < y.seg; });
   *d.mirror = std::move(fresh);
 }
 
