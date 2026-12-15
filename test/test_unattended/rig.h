@@ -143,6 +143,8 @@ class Rig {
   plain::HeadCost cost;   // the routines' head cost (the spend guard)
   int storedRounds = 0;        // E2-PAR1: the owner's rounds setting (orchLoopRnds; 0: unset, the default 8)
   uint32_t loopDeadlineS = 0;  // E2-PAR1: the owner's loop deadline (orchLoopDlS; 0: unset, the default 600 s)
+  std::function<void()> ack;   // E2-PAR1 rework: the fire's acknowledgement hook (RoutineDeps::ack)
+  void (*pace)() = nullptr;    // E2-PAR1 rework: the fire's pace (RoutineDeps::pace)
   std::string heldFile;   // the outbox on the card
   std::unique_ptr<plain::HeldStore> held;
   plain::QuietHours quiet;
@@ -226,6 +228,8 @@ class Rig {
     d.owner = sink();
     d.quiet = quiet;
     d.loopDeadlineS = loopDeadlineS;
+    d.ack = ack;
+    d.pace = pace;
     return d;
   }
 

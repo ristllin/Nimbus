@@ -595,6 +595,8 @@ struct Fire {
     e.files = deps.files;
     e.chatKey = key;
     e.dispatch = deps.dispatch;
+    e.pace = deps.pace;   // E2-PAR1 rework: the fire yields as a person's turn does (E2-Z72)
+    if (deps.ack) e.progress = [this](const ProgressEvent&) { deps.ack(); };   // the queue's ack only
     e.setup = [this](const TurnCtx& t, TurnSetup& out) {
       const Status st = deps.setup(t, out);
       if (!st.ok()) return st;

@@ -1260,6 +1260,20 @@ static void test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn() {
   }
 }
 
+// E2-PAR1 rework (review par-behaviour-1): a routine fire gets the chat's pace and an acknowledgement hook that
+// reaches the device's progress hook as a turn no person started (no typing, no line).
+static void test_e2par1_a_fire_gets_the_chats_pace_and_an_ack_as_no_persons_turn() {
+  Device dev;
+  std::vector<bool> person;
+  dev.onProgress = [&person](const plain::ProgressEvent& e) { person.push_back(e.person); };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  plain::RoutineDeps rd = dev.binding->routineDeps("claude-haiku-5-5");
+  TEST_ASSERT_TRUE(static_cast<bool>(rd.ack));
+  rd.ack();
+  TEST_ASSERT_EQUAL(1, (int)person.size());
+  TEST_ASSERT_FALSE(person[0]);
+}
+
 // Lane E2-CMP: a compaction's summarizer request is filed where a turn's spend is (ChatBindingDeps::compactUsage,
 // the device's store::recordProviderSpend under "compact": the usage view and the monthly ceiling), with its
 // provider, model and every token kind; the turns before it are filed once each as before.
@@ -5415,6 +5429,7 @@ int main(int, char**) {
   RUN_TEST(test_a_limit_crossed_inside_a_turn_stops_its_next_request);
   RUN_TEST(test_the_progress_line_is_bound_and_a_short_turn_sends_none);
   RUN_TEST(test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn);
+  RUN_TEST(test_e2par1_a_fire_gets_the_chats_pace_and_an_ack_as_no_persons_turn);
   RUN_TEST(test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_a_second_message);
   RUN_TEST(test_a_failed_exists_at_boot_is_not_an_empty_conversation);
   RUN_TEST(test_an_outage_at_boot_reloads_and_stores_the_ram_turns_once);

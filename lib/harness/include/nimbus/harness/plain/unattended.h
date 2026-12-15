@@ -260,6 +260,11 @@ struct RoutineDeps {
   FailoverFn failover;
   FailoverAsk startPast;
   uint32_t loopDeadlineS = 0;   // the owner's loop deadline (orchLoopDlS); 0: unset
+  // E2-PAR1 rework (review par-behaviour-1): a fire runs on tg_poll, so its engine yields after each tool call
+  // (EngineDeps::pace, lane E2-Z72) and, at each progress event, acknowledges a message that arrived meanwhile
+  // (v5.2.1's checkQueue on loop turns). ack shows no typing and no line, and nothing of it reaches a model.
+  void (*pace)() = nullptr;
+  std::function<void()> ack;
 };
 
 enum class FireResult : uint8_t {

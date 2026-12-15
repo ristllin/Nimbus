@@ -797,6 +797,27 @@ void test_a_routine_that_reaches_its_time_limit_ends_honestly() {
   }
 }
 
+// E2-PAR1 rework (review par-behaviour-1): a fire runs on tg_poll for up to the owner's deadline, so its engine
+// paces between tool rounds (lane E2-Z72's cure for the starved main loop) and acknowledges a message that arrives
+// meanwhile (v5.2.1 checked the queue on loop turns too); nothing a model reads, no typing, no progress line.
+int g_paced = 0;
+void countPace() { ++g_paced; }
+void test_e2par1_a_fire_paces_and_acknowledges_between_rounds() {
+  Rig rig;
+  int acks = 0;
+  g_paced = 0;
+  rig.ack = [&acks] { ++acks; };
+  rig.pace = countPace;
+  TEST_ASSERT_TRUE(rig.boot().ok());
+  loopForever(rig, "done");   // a tool call each round, to the round limit
+  std::mt19937 r(21);
+  plain::FireReport rep;
+  TEST_ASSERT_TRUE_MESSAGE(rig.fire(makeFire(r, rig.epoch), rep).ok(), rep.status.where);
+  TEST_ASSERT_TRUE_MESSAGE(g_paced >= 3, "the pace hook runs between the fire's tool rounds");
+  TEST_ASSERT_TRUE_MESSAGE(acks >= 3, "a message arriving during the fire is acknowledged at each round");
+  TEST_ASSERT_EQUAL(1, (int)rig.ownerNotes().size());   // the fire's own reply only: nothing else reached the owner
+}
+
 // E2-PAR1: the ceiling itself, from the owner's two settings (the coordinator's ruling of 15 Dec 2026).
 void test_e2par1_the_routine_ceiling_follows_the_owners_settings() {
   const plain::TurnCeiling d = plain::routineCeiling(0, 0);
@@ -912,6 +933,7 @@ int main(int, char**) {
   RUN_TEST(test_a_routine_that_reaches_its_round_limit_ends_honestly);
   RUN_TEST(test_a_routine_that_reaches_its_time_limit_ends_honestly);
   RUN_TEST(test_e2par1_the_routine_ceiling_follows_the_owners_settings);
+  RUN_TEST(test_e2par1_a_fire_paces_and_acknowledges_between_rounds);
   RUN_TEST(test_a_routine_that_reaches_its_spend_limit_ends_honestly);
   RUN_TEST(test_counter_a_routine_inside_its_limits_has_no_stop_line);
   RUN_TEST(test_the_state_keeps_the_last_three_outputs_in_2_kb);

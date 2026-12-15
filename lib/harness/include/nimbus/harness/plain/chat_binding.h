@@ -802,6 +802,16 @@ class ChatBinding {
     r.moreHooks = [](PlainHooks& h) { (void)installSuppression(h); };
     r.owner = ownerSink();
     r.loopDeadlineS = d_.loopDeadlineS ? d_.loopDeadlineS() : 0u;   // E2-PAR1
+    // E2-PAR1 rework: the fire paces as this chat's turns do, and acknowledges a message that arrives meanwhile
+    // through the device's hook as a turn no person started (no typing, no line).
+    r.pace = d_.pace;
+    if (d_.onProgress)
+      r.ack = [this] {
+        ProgressEvent e;
+        e.person = false;
+        e.nowMs = d_.platform->nowMs();
+        d_.onProgress(e);
+      };
     return r;
   }
 
