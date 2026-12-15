@@ -1126,6 +1126,10 @@ class ChatBinding {
       say(("e2: boot resume held, no request: " + why).c_str());
       return Status::fail(tx::Err::Busy, "plain::ChatBinding::resume.held");
     }
+    // E2-PAR1 (review, missed): every progress event comes from a turn the engine runs, which enters through turn()
+    // or here; a resumed turn is a person's only when its trigger says so (no typing for a resumed wake-up).
+    personTurn_ = personTrigger(in.ctx.trigger);
+    if (reporter_) reporter_->quiet(!personTurn_);
     const Status st = engine_->runTurn(in, out);
     if (d_.parkHead) noteHeadOutcome(cfg_.provider, key, out, /*probe=*/false, /*told=*/true, d_.platform->nowMs());
     return st;
