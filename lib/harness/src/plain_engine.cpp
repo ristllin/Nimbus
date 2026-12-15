@@ -397,6 +397,11 @@ class TurnRun {
     (void)note(want, tx::NoteClass::Notice);
   }
 
+  // E2-OWN1 (B2c): the device's facts for this chat since its last turn, stored as Notice notes after the message.
+  void deviceFacts(const TurnInput& in) {
+    for (const std::string& n : in.notes) (void)note(n, tx::NoteClass::Notice);
+  }
+
   // A person's own message (never a routine, a report, a notice or a resumed run).
   void recallAtOpen(const std::string& text) {
     if (d_.recallAtOpen && (t_.ctx.trigger == Trigger::Owner || t_.ctx.trigger == Trigger::Console)) recallOlder(text);
@@ -585,7 +590,7 @@ class TurnRun {
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
     channelNote(in);         // E2-Z13: the channel's form, after the cache point, when it changed
-    for (const std::string& n : in.notes) (void)note(n, tx::NoteClass::Notice);   // E2-OWN1: facts for this chat
+    deviceFacts(in);         // E2-OWN1: facts the device kept for this chat (a download's outcome)
     recallAtOpen(in.text);   // E2-Z6 G09
     if (!d_.setup) return fail(Status::fail(Err::InvalidArgument, "plain::PlainEngine::runTurn.setup"));
     if (!(st = d_.setup(t_.ctx, t_.setup)).ok() || !(st = sized()).ok()) return fail(st);

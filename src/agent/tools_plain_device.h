@@ -132,6 +132,20 @@ inline std::string unreadKeys(const nimbus::orch::ValidatedAction& va, ArduinoJs
                                                                    : std::string();
 }
 
+// The part of the action no executor would read as written (a led or lights field, or a key no action reads),
+// "" when it all reads (E2-OWN1: never coerced).
+inline std::string notReadPart(ArduinoJson::JsonVariantConst action, const nimbus::orch::ValidatedAction& va) {
+  const std::string coerced = lightUnread(action);
+  if (!coerced.empty()) return coerced;
+  return keyRefused(va) ? va.reason : std::string();
+}
+
+// A led or lights action the sink staged: its result says what it shows, not the applier's token (E2-OWN1).
+inline bool stagedLight(const nimbus::orch::ValidatedAction& va, const DeviceOutcome& dev) {
+  const bool light = va.kind == nimbus::orch::ActionKind::Led || va.kind == nimbus::orch::ActionKind::Lights;
+  return light && (dev.summary == "led " || dev.summary == "lights ");
+}
+
 // What the applier did (defined after deviceControl, which reads it).
 inline std::string appliedText(const DeviceOutcome& dev, const std::string& unknown, const std::string& risk);
 
@@ -160,10 +174,9 @@ inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, co
   if (doc[kConfig].is<ArduinoJson::JsonObject>()) knobForm(doc[kConfig].as<ArduinoJson::JsonObject>());
   else if (doc["type"] == kConfig) knobForm(doc.as<ArduinoJson::JsonObject>());
   const ArduinoJson::JsonVariantConst action = doc.as<ArduinoJson::JsonVariantConst>();
-  const std::string coerced = lightUnread(action);
-  if (!coerced.empty()) return ToolResult::fail(tr::kControlNotApplied + coerced + tr::kControlKeys + controlKeys());
   const nimbus::orch::ValidatedAction va = nimbus::orch::validateAction(action);
-  if (keyRefused(va)) return ToolResult::fail(tr::kControlNotApplied + va.reason + tr::kControlKeys + controlKeys());
+  const std::string notRead = notReadPart(action, va);
+  if (!notRead.empty()) return ToolResult::fail(tr::kControlNotApplied + notRead + tr::kControlKeys + controlKeys());
   const std::string unknown = unreadKeys(va, action);
   bool restart = false;
   std::string head;   // provider/model of an accepted switch
@@ -181,9 +194,7 @@ inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, co
   const DeviceOutcome dev = applyDeviceAction(json, who, unattended, chat, d, &risk);
   if (dev.refusedWhole) return ToolResult::fail(tr::kControlNotApplied + dev.refusals);
   ToolResult r = ToolResult::ok(appliedText(dev, unknown, risk));
-  const bool light = va.kind == nimbus::orch::ActionKind::Led || va.kind == nimbus::orch::ActionKind::Lights;
-  if (light && (dev.summary == "led " || dev.summary == "lights "))   // staged: say what, not the applier's token
-    r.output = tr::kControlApplied + lightApplied(va, ring) + risk + dev.replyNote;
+  if (stagedLight(va, dev)) r.output = tr::kControlApplied + lightApplied(va, ring) + risk + dev.replyNote;
   // G86 (E2-Z8): engine 1's fitness note on an accepted head switch (apply.cpp), once, in the result.
   const size_t slash = head.find('/');
   if (slash != std::string::npos) {

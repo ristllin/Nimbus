@@ -255,6 +255,24 @@ bool hasJsonType(JsonVariantConst v, const char* type) {
   return true;
 }
 
+// Does `value` have one of the types `type` declares (a name, or a list of names with "null" skipped)? `named`
+// gets the declared type, or the allowed ones joined by '|'; a declaration with no type fits.
+bool fitsDeclared(JsonVariantConst value, JsonVariantConst type, std::string& named) {
+  if (type.is<const char*>()) {
+    named = type.as<const char*>();
+    return hasJsonType(value, named.c_str());
+  }
+  if (!type.is<ArduinoJson::JsonArrayConst>()) return true;
+  bool fits = false;
+  for (JsonVariantConst one : type.as<ArduinoJson::JsonArrayConst>()) {
+    const char* n = one | "";
+    if (!std::strcmp(n, "null")) continue;
+    named += (named.empty() ? "" : "|") + std::string(n);
+    fits = fits || hasJsonType(value, n);
+  }
+  return fits || named.empty();
+}
+
 // The first argument of the call whose type its schema does not allow, answered by `text`; "" when every one
 // fits (or the tool is a router, or declares no types).
 std::string wrongTypeArg(const Tool& t, JsonObjectConst args, const ToolRegistry::ArgTypeText& text) {
@@ -266,25 +284,17 @@ std::string wrongTypeArg(const Tool& t, JsonObjectConst args, const ToolRegistry
   for (JsonPairConst kv : args) {
     JsonVariantConst decl = props[kv.key()];
     if (decl.isNull() || kv.value().isNull()) continue;
-    JsonVariantConst type = decl["type"];
-    std::string named;   // the declared type, or the allowed ones joined by '|'
-    bool fits = false;
-    if (type.is<const char*>()) {
-      named = type.as<const char*>();
-      fits = hasJsonType(kv.value(), named.c_str());
-    } else if (type.is<ArduinoJson::JsonArrayConst>()) {
-      for (JsonVariantConst one : type.as<ArduinoJson::JsonArrayConst>()) {
-        const char* n = one | "";
-        if (!std::strcmp(n, "null")) continue;
-        named += (named.empty() ? "" : "|") + std::string(n);
-        fits = fits || hasJsonType(kv.value(), n);
-      }
-    } else {
-      continue;
-    }
-    if (!fits && !named.empty()) return text(kv.key().c_str(), named, decl["description"] | "");
+    std::string named;
+    if (!fitsDeclared(kv.value(), decl["type"], named)) return text(kv.key().c_str(), named, decl["description"] | "");
   }
   return "";
+}
+
+// What stops a call at its handler: none registered, or an argument of another type (E2-OWN1); "" to run it.
+std::string beforeHandler(const Tool& t, const std::string& name, JsonObjectConst args,
+                          const ToolRegistry::ArgTypeText& text) {
+  if (!t.handler) return "tool has no handler: " + name;
+  return wrongTypeArg(t, args, text);
 }
 
 // The access verdict for a call: a router's own call is allowed here, because each tool
@@ -326,9 +336,8 @@ ToolResult ToolRegistry::dispatch(const std::string& name, JsonObjectConst args,
   const GateEntry* g = gateFor(name);
   if (g && !g->open())
     return ToolResult::fail(g->reason.empty() ? ("tool unavailable: " + name) : g->reason);
-  if (!t->handler) return ToolResult::fail("tool has no handler: " + name);
-  const std::string wrongType = wrongTypeArg(*t, args, argTypeText_);
-  if (!wrongType.empty()) return ToolResult::fail(wrongType);
+  const std::string stop = beforeHandler(*t, name, args, argTypeText_);
+  if (!stop.empty()) return ToolResult::fail(stop);
   ToolResult res = t->handler(args, who);
   // A tool argument never disappears in silence, on any provider (VNC gap pass, 1 Nov).
   const std::string ignored = unknownArgs(*t, args);
