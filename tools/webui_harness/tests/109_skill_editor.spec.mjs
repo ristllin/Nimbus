@@ -70,15 +70,20 @@ test('opening another skill over unsaved changes asks first; No keeps the text, 
   await expect(page.locator('#modalOv.show')).toHaveCount(0);
 });
 
-test('Save writes to the loaded skill, shown beside it, whatever the search field holds', async ({ page }, ti) => {
+test('Save writes to the loaded skill, shown beside it; a different name in the field makes Save ask', async ({ page }, ti) => {
   const st = await open(page);
   await loadVia(page, 'trip-planner');
   await expect(page.locator('#skTo')).toHaveText('Saving to: trip-planner');
   await page.locator('#skMd').fill('edited body');
+  await page.screenshot({ path: `${SHOT_DIR}/ui1-saving-to-${ti.project.name}.png` });
   await page.locator('#skId').fill('notes');   // a search word that is also another skill's id
   await page.keyboard.press('Escape');
-  await page.screenshot({ path: `${SHOT_DIR}/ui1-saving-to-${ti.project.name}.png` });
+  await expect(page.locator('#skTo')).toHaveText('Save asks: "trip-planner" or "notes"');
   await page.locator('#skSave').click();
+  await expect(page.locator('#modalBody')).toContainText('saving there replaces that skill');
+  await expect(page.locator('#modalOk')).toHaveText('Replace "notes"');
+  expect(st.saves.length).toBe(0);                // nothing written before the answer
+  await page.locator('#modalCancel').click();     // "Save to trip-planner"
   await expect(page.locator('#skMsg')).toContainText('Saved to trip-planner');
   expect(st.saves.at(-1)).toContain('name="id"\r\n\r\ntrip-planner');
   // A new skill: type an id that does not exist and load it; the target follows.
@@ -86,6 +91,89 @@ test('Save writes to the loaded skill, shown beside it, whatever the search fiel
   await page.locator('#skLoad').click();
   await expect(page.locator('#skMsg')).toHaveText('Not found - Save creates it');
   await expect(page.locator('#skTo')).toHaveText('Saving to: brand-new');
+});
+
+test('ui2-2: a typed new id after a load asks which skill Save writes, and Create makes it', async ({ page }, ti) => {
+  const st = await open(page);
+  await loadVia(page, 'trip-planner');
+  await page.locator('#skId').fill('packing-list');
+  await page.keyboard.press('Escape');
+  await page.locator('#skMd').fill('Pack light.');
+  await page.locator('#skSave').click();
+  await expect(page.locator('#modalOv.show')).toBeVisible();
+  await expect(page.locator('#modalBody')).toContainText('"trip-planner" is open in the editor. "packing-list" is the name in the field: saving there creates it.');
+  await expect(page.locator('#modalOk')).toHaveText('Create "packing-list"');
+  await expect(page.locator('#modalCancel')).toHaveText('Save to "trip-planner"');
+  await page.screenshot({ path: `${SHOT_DIR}/ui1-save-which-${ti.project.name}.png` });
+  expect(st.saves.length).toBe(0);
+  await page.keyboard.press('Escape');             // no answer: nothing is written
+  await expect(page.locator('#modalOv.show')).toHaveCount(0);
+  expect(st.saves.length).toBe(0);
+  await page.locator('#skSave').click();
+  await page.locator('#modalOk').click();
+  await expect(page.locator('#skMsg')).toContainText('Saved to packing-list');
+  expect(st.saves.at(-1)).toContain('name="id"\r\n\r\npacking-list');
+  await expect(page.locator('#skTo')).toHaveText('Saving to: packing-list');
+});
+
+test('a load that fails for another reason than not-found changes neither the editor nor the target', async ({ page }) => {
+  await open(page);
+  await page.route('**/api/skills/get?id=plant-care', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }));
+  await loadVia(page, 'trip-planner');
+  await page.locator('#skillspanel button.skcard', { hasText: 'plant-care' }).click();
+  await expect(page.locator('#skMsg')).toHaveText('Could not load "plant-care" - try again.');
+  await expect(page.locator('#skMd')).toHaveValue(MD('trip-planner'));
+  await expect(page.locator('#skTo')).toContainText('trip-planner');
+});
+
+test('a busy retry goes through the same gate and a newer open cancels it', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  let busy = 1;   // busy once, then it answers
+  await page.route('**/api/skills/get?id=plant-care', (r) => (busy-- > 0
+    ? r.fulfill({ status: 503, contentType: 'application/json', headers: { 'Retry-After': '2' }, body: '{"error":"busy"}' }) : r.fallback()));
+  await page.locator('#skillspanel button.skcard', { hasText: 'plant-care' }).click();
+  await page.locator('#skillspanel button.skcard', { hasText: 'notes' }).click();
+  await expect(page.locator('#skMd')).toHaveValue(MD('notes'));
+  await page.locator('#skMd').fill('editing notes');
+  await page.clock.runFor(5_000);
+  await expect(page.locator('#modalOv.show')).toHaveCount(0);
+  await expect(page.locator('#skMd')).toHaveValue('editing notes');
+  await expect(page.locator('#skTo')).toHaveText('Saving to: notes');
+});
+
+test('ui2-4: a Save answered after a newer load does not move the target', async ({ page }) => {
+  let relB, relSave;
+  const slowB = new Promise((res) => { relB = res; });
+  const slowSave = new Promise((res) => { relSave = res; });
+  const st = await open(page);
+  await loadVia(page, 'trip-planner');
+  await page.route('**/api/skills/get?id=plant-care', async (r) => { await slowB; return r.fallback(); });
+  await page.route('**/api/skills/save', async (r) => { await slowSave; return r.fallback(); });
+  await page.locator('#skillspanel button.skcard', { hasText: 'plant-care' }).click();
+  await page.locator('#skSave').click();
+  await page.locator('#modalCancel').click();      // the field shows plant-care: save to trip-planner
+  relB();
+  await expect(page.locator('#skMd')).toHaveValue(MD('plant-care'));
+  relSave();
+  await expect(page.locator('#skMsg')).toContainText('Saved to trip-planner');
+  await expect(page.locator('#skTo')).toHaveText('Saving to: plant-care');
+});
+
+test('ui2-8: Enter after Escape reopens the list when something matches', async ({ page }) => {
+  await open(page);
+  let gets = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/skills/get')) gets++; });
+  await page.locator('#skId').click();
+  await page.locator('#skId').fill('plan');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#skDrop')).toBeVisible();
+  expect(gets).toBe(0);
+  await page.keyboard.press('Escape');
+  await page.locator('#skId').fill('zzz-none');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#skMsg')).toHaveText('Not found - Save creates it');
 });
 
 test('Enter with the list open and nothing highlighted opens the first option', async ({ page }) => {

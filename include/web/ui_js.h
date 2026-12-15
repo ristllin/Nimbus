@@ -1552,7 +1552,7 @@ R"=====(
     var okVal=function(){ return isPrompt?inp.value:true; };
     var cancelVal=function(){ return isPrompt?null:false; };
     function onKey(e){
-      if(e.key==='Escape'){ e.preventDefault(); finish(cancelVal()); }
+      if(e.key==='Escape'){ e.preventDefault(); finish(o.esc!==undefined?o.esc:cancelVal()); }
       else if(e.key==='Enter'){ if(!ok.disabled){ e.preventDefault(); finish(okVal()); } }
       else if(e.key==='Tab'){
 )====="
@@ -1578,7 +1578,7 @@ R"=====(
 // body first, then an options object: {title, ok, cancel, danger, confirmWord,
 // value, placeholder}. uiConfirm/uiAlert -> Promise<bool>; uiPrompt -> Promise<string|null>.
 R"=====(
-function uiConfirm(body,o){o=o||{};return _openModal({kind:'confirm',body:body,title:o.title,ok:o.ok||'Confirm',cancel:o.cancel,danger:o.danger});}
+function uiConfirm(body,o){o=o||{};return _openModal({kind:'confirm',body:body,title:o.title,ok:o.ok||'Confirm',cancel:o.cancel,danger:o.danger,esc:o.esc});}
 function uiAlert(body,o){o=o||{};return _openModal({kind:'alert',body:body,title:o.title,ok:o.ok||'OK'});}
 function uiPrompt(body,o){o=o||{};return _openModal({kind:'prompt',body:body,title:o.title,ok:o.ok||'Confirm',cancel:o.cancel,danger:o.danger,value:o.value,placeholder:o.placeholder,confirmWord:o.confirmWord});}
 )====="
@@ -5455,7 +5455,8 @@ $('skAuto')&&($('skAuto').onchange=()=>{
     .catch(()=>{$('skAuto').checked=!$('skAuto').checked;toast('The switch could not be written');});
 });
 var _skLoaded='',_skBase='',_skSeq=0,_skAt=0;
-function _skTo(){$('skTo').textContent=_skLoaded?'Saving to: '+_skLoaded:'';}
+const _skNew=t=>/^[a-z0-9_-]{1,23}$/.test(t)&&t!==_skLoaded&&!!_skLoaded;
+function _skTo(){const t=$('skId').value.trim();$('skTo').textContent=_skNew(t)?'Save asks: "'+_skLoaded+'" or "'+t+'"':(_skLoaded||t)?'Saving to: '+(_skLoaded||t):'';}
 function loadSkillMd(id){id=typeof id==='string'?id:$('skId').value.trim();if(!id){toast('Enter a skill id first');return;}
   const q=++_skSeq;
   fetch('/api/skills/get?id='+encodeURIComponent(id)).then(jok).then(d=>{if(q!==_skSeq)return;
@@ -5464,7 +5465,8 @@ function loadSkillMd(id){id=typeof id==='string'?id:$('skId').value.trim();if(!i
     $('skNext').value=d.next_md||'';
     $('skNextWrap').style.display=d.next_md?'block':'none';
     $('skMsg').textContent=d.source==='builtin'?'Built-in skill (read-only) - Save stores an editable copy under the same id':'Loaded from the device';
-  }).catch(e=>{if(q!==_skSeq)return;if(onCardBusy(e,'skmd',()=>loadSkillMd(id),'skMsg')){$('skMsg').textContent='';return;}
+  }).catch(e=>{if(q!==_skSeq)return;if(onCardBusy(e,'skmd',()=>{if(q===_skSeq)_skOpen(id);},'skMsg')){$('skMsg').textContent='';return;}
+    if(e!==404){$('skMsg').textContent='Could not load "'+id+'" - try again.';return;}
     _skLoaded=id;_skTo();$('skNext').value='';$('skNextWrap').style.display='none';
     $('skMsg').textContent='Not found - Save creates it';});
 }
@@ -5504,25 +5506,33 @@ function skPick(id){skDrop(false);_skOpen(id);}
 R"=====(
 if($('skDrop')){const inp=$('skId'),dd=$('skDrop');
   inp.onfocus=inp.onclick=()=>{if(Date.now()-_skAt>5000)loadSkills();if(dd.hidden)skDrop(true);};
-  inp.oninput=()=>skDrop(true);inp.onblur=()=>skDrop(false);dd.onmousedown=e=>e.preventDefault();
+  inp.oninput=()=>{skDrop(true);_skTo();};inp.onblur=()=>skDrop(false);dd.onmousedown=e=>e.preventDefault();
   inp.onkeydown=e=>{const k=e.key,os=dd.children,n=os.length,d=k==='ArrowDown'?1:k==='ArrowUp'?-1:0;
     if(d){e.preventDefault();if(dd.hidden)skDrop(true);if(!n)return;if(os[_skAct])os[_skAct].removeAttribute('aria-selected');
       _skAct=_skAct<0?(d>0?0:n-1):(_skAct+d+n)%n;const o=os[_skAct];o.setAttribute('aria-selected',true);
       inp.setAttribute('aria-activedescendant',o.id);o.scrollIntoView({block:'nearest'});}
     else if(k==='Escape'&&!dd.hidden){e.preventDefault();e.stopPropagation();skDrop(false);}
-    else if(k==='Enter'){e.preventDefault();const o=!dd.hidden&&(os[_skAct]||os[0]);o?skPick(o.dataset.skid):(skDrop(false),_skOpen(inp.value.trim()));}};}
+    else if(k==='Enter'){e.preventDefault();if(!dd.hidden)skPick((os[_skAct]||os[0]).dataset.skid);else{skDrop(true);if(dd.hidden)_skOpen(inp.value.trim());}}};}
 )====="
-// Save writes to the skill in the editor (shown as "Saving to"), never to a word typed in
-// the search field after it was loaded; with nothing loaded, to the typed id.
+// Save writes to the skill in the editor (shown as "Saving to"); with nothing loaded, to
+// the typed id. When the field holds a well-formed id that differs from the loaded skill,
+// Save asks which is meant (the loaded one, or create or replace the typed one) and writes
+// nothing before the answer; Escape writes nothing. A save answered after a newer load
+// does not move the target.
 R"=====(
 $('skSave')&&($('skSave').onclick=()=>{
-  const typed=$('skId').value.trim(),id=_skLoaded||typed,md=$('skMd').value;
-  if(!id){toast('Enter a skill id first');return;}
-  const fd=new FormData();fd.append('id',id);fd.append('md',md);
-  fetch('/api/skills/save',{method:'POST',body:fd})
-    .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
-    .then(j=>{_skLoaded=id;_skBase=md;_skTo();$('skMsg').textContent='Saved'+(typed!==id?' to '+id:'')+(j.rev?(' (revision '+j.rev+')'):'')+(j.warnings&&j.warnings.length?(' - '+j.warnings.join('; ')):'');loadSkills();})
-    .catch(e=>{$('skMsg').textContent='Failed: '+e;});
+  const typed=$('skId').value.trim(),md=$('skMd').value;
+  if(!_skLoaded&&!typed){toast('Enter a skill id first');return;}
+  const go=id=>{const q=_skSeq,was=_skLoaded,fd=new FormData();fd.append('id',id);fd.append('md',md);
+    fetch('/api/skills/save',{method:'POST',body:fd})
+      .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
+      .then(j=>{if(q===_skSeq&&was===_skLoaded){_skLoaded=id;_skBase=md;$('skId').value=id;_skTo();}
+        $('skMsg').textContent='Saved to '+id+(j.rev?(' (revision '+j.rev+')'):'')+(j.warnings&&j.warnings.length?(' - '+j.warnings.join('; ')):'');loadSkills();})
+      .catch(e=>{$('skMsg').textContent='Failed: '+e;});};
+  if(!_skNew(typed))return go(_skLoaded||typed);
+  const ex=SKALL.some(s=>s.id===typed);
+  uiConfirm('Save the editor text to which skill?\n\n"'+_skLoaded+'" is open in the editor. "'+typed+'" is the name in the field'+(ex?': saving there replaces that skill.':': saving there creates it.'),
+    {ok:(ex?'Replace "':'Create "')+typed+'"',cancel:'Save to "'+_skLoaded+'"',esc:null}).then(a=>{if(a!==null)go(a?typed:_skLoaded);});
 });
 $('skDel')&&($('skDel').onclick=()=>{
   const id=_skLoaded||$('skId').value.trim(); if(!id){toast('Enter a skill id first');return;}
