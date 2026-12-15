@@ -43,6 +43,8 @@ import tag_shape  # noqa: E402  (the channel prefixes: one source)
 REPO = Path(__file__).resolve().parents[2]
 NOTES_DIR = REPO / "docs" / "release-notes"
 VERSION_H = REPO / "include" / "version.h"
+CHANGELOG = REPO / "docs" / "changelog.md"
+PLACEHOLDERS = ("_to be filled", "FINAL RUN FIGURES")  # the marked place for the final run's figures
 MAX_BYTES = 95  # the device's notes field is char[96] (ota_logic.h ManifestInfo::notes)
 
 _VERSION_RE = re.compile(r'^\s*#define\s+NIMBUS_FW_VERSION\s+"([^"]*)"', re.MULTILINE)
@@ -128,6 +130,19 @@ def default_tag(text: str) -> str | None:
     return current_version(text)
 
 
+def placeholder_in_entry(tag: str) -> str:
+    """The placeholder the changelog entry of `tag`'s version still holds, or "" (lane E2-FLIP).
+
+    The entry runs from its "## vX.Y.Z" heading to the next "## " heading; a tag's -rc suffix is dropped."""
+    version = re.sub(r"-rc.*$", "", tag)
+    try:
+        text = CHANGELOG.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = re.search(rf"^## {re.escape(version)}\b.*?(?=^## |\Z)", text, re.M | re.S)
+    return next((p for p in PLACEHOLDERS if m and p in m.group(0)), "")
+
+
 def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description="Release notes gate (one line per OTA release)")
     ap.add_argument("--tag", help="the release tag (default: the version the stable release builds)")
@@ -140,6 +155,9 @@ def main(argv: "list[str] | None" = None) -> int:
     line, why = line_for(tag)
     if line is None:
         print(f"::error::release notes: {why}")
+        return 1
+    if args.tag and (held := placeholder_in_entry(tag)):
+        print(f"::error::release notes: the changelog entry of {tag} still holds {held!r}: fill it before the tag")
         return 1
     if args.print:
         print(line)

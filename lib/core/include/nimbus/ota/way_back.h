@@ -121,7 +121,9 @@ inline std::string backLine(BackStep s, const char* latest, const char* running,
              ". The device restarts in about two minutes; keep it plugged in. Your files, rules and conversations stay.";
     case BackStep::NothingOlder:
       // The regular version is not older than this one (the same version, a newer one, or one it can't read).
-      return "There's no earlier regular version to go back to (you're on " + r + ").";
+      // Lane E2-FLIP: on v6.0.0 nothing older exists over Wi-Fi, and the web flasher installs the latest version
+      // (v6.0.0 itself), so the line names neither; the cable way back for support is on its row (ref U08).
+      return "There's no earlier version to go back to from this one (you're on " + r + "). (ref U08)";
     case BackStep::NeedPower:
       return "The battery is too low to go back to version " + l + ". Plug the device in, then send /update back yes again.";
     case BackStep::NoImage:

@@ -149,6 +149,28 @@ def test_the_default_tag_is_the_version_the_stable_release_builds(capsys):
     assert f"release notes for {want}: OK" in capsys.readouterr().out
 
 
+def test_a_tag_is_refused_while_its_changelog_entry_holds_a_placeholder(tmp_path, monkeypatch, capsys):
+    """Lane E2-FLIP (review flip-docs-06): a release tag (release.yml passes --tag) is refused while the
+    changelog entry of its version still holds the marked place for figures to fill; the per-push check
+    (no --tag) does not refuse it, since the figures are filled on the release commit."""
+    log = tmp_path / "changelog.md"
+    log.write_text(
+        "# Changelog\n\n## v6.0.0 - A\n\n- x\n<!-- FINAL RUN FIGURES (fill) -->\n- _to be filled: y._\n\n"
+        "## v5.2.1 - B\n\n- done\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(rn, "CHANGELOG", log)
+    assert "to be filled" in rn.placeholder_in_entry("v6.0.0")
+    assert rn.placeholder_in_entry("v6.0.0-rc1") != ""
+    assert rn.placeholder_in_entry("v5.1.0") == ""  # no entry: nothing held
+    assert rn.main(["--tag", "v6.0.0"]) == 1
+    assert "to be filled" in capsys.readouterr().out
+    # Another version's entry never counts for this one.
+    log.write_text("# Changelog\n\n## v6.0.0 - A\n\n- figures\n\n## v5.2.1 - B\n\n- _to be filled_\n", encoding="utf-8")
+    assert rn.placeholder_in_entry("v6.0.0") == ""
+    assert rn.main(["--tag", "v6.0.0"]) == 0
+
+
 def test_run_gate_host_checks_include_the_line():
     src = (REPO / "tools" / "release_gate" / "run_gate.py").read_text()
     assert "check_release_notes.main" in src

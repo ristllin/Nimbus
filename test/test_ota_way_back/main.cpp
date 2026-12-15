@@ -166,6 +166,15 @@ void test_every_line_is_plain_and_names_the_versions() {
   TEST_ASSERT_TRUE(backLine(BackStep::Install, "v5.2.1", "v5.9.0").find("stay") != std::string::npos);
 }
 
+// Lane E2-FLIP: on v6.0.0 nothing older exists over Wi-Fi, and the web flasher installs the latest version (v6.0.0
+// itself), so the line sends the person nowhere that does not work; the cable way back is on support's row (U08).
+void test_nothing_older_names_the_cable_way() {
+  const std::string line = backLine(BackStep::NothingOlder, "v6.0.0", "v6.0.0");
+  TEST_ASSERT_EQUAL_STRING("There's no earlier version to go back to from this one (you're on v6.0.0). (ref U08)",
+                           line.c_str());
+  TEST_ASSERT_TRUE(line.find("flash") == std::string::npos);   // the web flasher is no way back from the latest
+}
+
 // Lane E2-Z3 (G75): the way back keeps files, rules and the conversation, and says that the notes saved on
 // engine 2 stay on the device but the older release does not use them (it never reads /data/notes).
 void test_the_way_back_says_what_the_older_release_does_not_use() {
@@ -210,5 +219,6 @@ int main(int, char**) {
   RUN_TEST(test_every_line_is_plain_and_names_the_versions);
   RUN_TEST(test_the_way_back_says_what_the_older_release_does_not_use);
   RUN_TEST(test_the_way_back_refusal_names_its_cause_not_the_code);
+  RUN_TEST(test_nothing_older_names_the_cable_way);
   return UNITY_END();
 }
