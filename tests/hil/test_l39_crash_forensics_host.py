@@ -472,7 +472,7 @@ PAGE_22_OCT = {
         _row(0xF76, BOOTED + " [pre-sync, stamped at first clock sync]"),
         _row(0xF75, BOOTED + " [from boot n=278, clock never synced; stamped at first clock sync]"),
         _row(0xF74, BOOTED.replace("R01-2419", "R01-5aeb")),
-        _row(0xF71, "Booted v4.5.13 (v4.5.13-112-gb0aefd52) reason=crash(panic) mode=orchestrator"),   # an older row
+        _row(0xF71, "Booted v4.5.13 (v4.5.13-112-gb0aefd52) reason=crash(panic) mode=orchestrator"),  # an older row
     ]
 }
 SEEN_22_OCT = {"m00000f74", "m00000f71"}
