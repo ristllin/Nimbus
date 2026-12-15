@@ -25,8 +25,8 @@
 //   - a floor per chat: every id at or under it counts as seen. It rises only when a key leaves
 //     the table (the smallest id leaves first: everything at or under it was taken long ago);
 //   - seen(chat, id) = the exact key is held, or id <= floor(chat).
-// A high-water mark alone is not enough: the round-boundary join (RB-TG2) can store a later
-// text before an earlier photo that was queued, and a high-water rule would drop that photo.
+// A high-water mark alone is not enough: a later text can be stored before an earlier photo that
+// was queued, and a high-water rule would drop that photo.
 //
 // At boot the index is rebuilt from what the card holds (rebuildSeen): the owner rows' src ids
 // of the chat's filled arena are noted, and head.json's hw (the highest update id stored on the
