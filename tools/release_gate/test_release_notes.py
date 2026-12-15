@@ -136,6 +136,19 @@ def test_the_current_version_has_its_line():
         assert line is not None and (line or rn.policy(v) != rn.REQUIRED), why
 
 
+def test_the_default_tag_is_the_version_the_stable_release_builds(capsys):
+    """Lane E2-FLIP: with no --tag (run_gate.py --host-only calls main() so), the gate checks the version
+    the stable rows ship: the engine-2 line when they build engine 2 (v6.0.0), else the quoted line."""
+    import tag_shape
+
+    text = rn.VERSION_H.read_text()
+    engine, _ = tag_shape.release_engine(tag_shape.read_engine2_version(text) or "")
+    want = tag_shape.read_engine2_version(text) if engine == 2 else rn.current_version(text)
+    assert rn.default_tag(text) == want
+    assert rn.main([]) == 0
+    assert f"release notes for {want}: OK" in capsys.readouterr().out
+
+
 def test_run_gate_host_checks_include_the_line():
     src = (REPO / "tools" / "release_gate" / "run_gate.py").read_text()
     assert "check_release_notes.main" in src

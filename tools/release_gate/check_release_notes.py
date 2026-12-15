@@ -117,12 +117,23 @@ def line_for(tag: str) -> tuple[str | None, str]:
     return line, why
 
 
+def default_tag(text: str) -> str | None:
+    """The version the stable release builds (lane E2-FLIP): the engine-2 line when the stable rows build
+    engine 2 (tag_shape.release_engine, so it follows [engine_default]), else NIMBUS_FW_VERSION."""
+    engine2 = tag_shape.read_engine2_version(text)
+    if engine2:
+        engine, _ = tag_shape.release_engine(engine2)
+        if engine == 2:
+            return engine2
+    return current_version(text)
+
+
 def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description="Release notes gate (one line per OTA release)")
-    ap.add_argument("--tag", help="the release tag (default: include/version.h NIMBUS_FW_VERSION)")
+    ap.add_argument("--tag", help="the release tag (default: the version the stable release builds)")
     ap.add_argument("--print", action="store_true", help="print only the line, for the workflow")
     args = ap.parse_args(argv)
-    tag = args.tag or current_version(VERSION_H.read_text())
+    tag = args.tag or default_tag(VERSION_H.read_text())
     if not tag:
         print("::error::include/version.h has no NIMBUS_FW_VERSION")
         return 1
