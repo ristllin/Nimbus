@@ -1,13 +1,13 @@
 {
   "lane": "E2-COPYA",
-  "allowance_bytes": 1792,
+  "allowance_bytes": 5888,
   "envs": {
-    "esp32s3-e2": 1792,
-    "esp32s3-cyd-e2": 1792,
-    "test-e2": 1536,
-    "test-cyd-e2": 1536,
+    "esp32s3-e2": 5888,
+    "esp32s3-cyd-e2": 5888,
+    "test-e2": 5888,
+    "test-cyd-e2": 5888,
     "esp32s3": 0,
     "esp32s3-cyd": 0
   },
-  "why": "the owner's copy pass of 15 Dec 2026, surface 'a turn': the person's lines in customer words with support references, composed at run time from texts.h pieces (code) where the old lines were whole literals (data). Measured base 6068e55fc vs tip in the lane worktree: esp32s3-cyd-e2 image 6,244,432 -> 6,242,992 B (-1,440), esp32s3-cyd 6,335,296 -> 6,332,272 B (-3,024); the gate's code against its baseline: esp32s3-e2 +1,701, esp32s3-cyd-e2 +1,637, test-e2 +1,461, test-cyd-e2 +1,413, esp32s3 -1,917, esp32s3-cyd -1,965"
+  "why": "the owner's copy pass of 15 Dec 2026, surface 'a turn', through its third read (the coordinator's bound: up to 6,144 B an env). The person's lines and the stored rows as two forms (the stored rows at their base words), the one cause decision's words for every place, the owner and member forms. Measured base rb-main 359c94d53 vs tip in the lane worktree: esp32s3-cyd-e2 image 6,263,296 -> 6,268,896 B (+5,600; code +5,634, docs pack -34), esp32s3-cyd 6,346,224 -> 6,342,912 B (-3,312; code -3,303)"
 }
