@@ -26,8 +26,8 @@ What works now
 
 Image (base 1afcf836e and the tip built in this worktree)
 - esp32s3-cyd-e2 6,239,712 -> 6,242,336 B (+2,624 B); esp32s3-cyd 6,332,560 -> 6,332,720 B (+160 B).
-  tools/release_gate/image_budget.d/E2-PAR1.json: 3,072 B on the engine-2 envs (over 2,048 B: needs the
-  coordinator's word), 2,048 B on the others.
+  tools/release_gate/image_budget.d/E2-PAR1.json: 3,072 B on the engine-2 envs (ruling 256, 15 Dec),
+  2,048 B on the others.
 
 Cross-lane edits
 - lib/harness/include/nimbus/harness/plain/chat_binding.h (turn: personTurn_ and the reporter's quiet; progress
