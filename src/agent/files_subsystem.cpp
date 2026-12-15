@@ -1630,7 +1630,7 @@ void runScanFetch(nimbus::orch::FetchReq req) {
                                    siteOf(req.url).c_str() + " because it didn't look safe."
                              : String("The assistant couldn't check \"") + req.name.c_str() + "\" from " +
                                    siteOf(req.url).c_str() +
-                                   " for safety, so it didn't save it. Try again later. (ref D02)");
+                                   " for safety, so it didn't save it. (ref D02)");
     alogf("fetch: #%u BLOCKED %s", req.id, why.c_str());
     return;
   }

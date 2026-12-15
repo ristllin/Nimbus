@@ -2485,8 +2485,8 @@ PC-0175, PC-0176: not used.
 - catalog: e1
 - class: tool_results
 - kind: spec
-- bytes: 34918 -> 35064
-- sha8: 702310bb -> 39cd69af
+- bytes: 34918 -> 35047
+- sha8: 702310bb -> 27057374
 - lane: RB-N2b (lane E2-COPYC, the owner's copy pass of 15 Dec 2026; RB-N2b holds the file tool bindings of src/agent/files_subsystem.cpp)
 - prd: section 11 (no prompt patch); AGENTS.md section 6 and rule 9
-- why: table keys background:files.download_request, download_blocked and downloaded. src/agent/files_subsystem.cpp's notifyOwner lines (sent to the owner's chat, never a tool result: the catalog scans the whole file) say what happened for the person: "The assistant wants to download "<name>" from <site>. Reply /fetch approve N to allow it, or /fetch deny N." (one line a waiting request; the URL, project path and "Approve:" format gone), "The assistant didn't save "<name>" from <site> because it didn't look safe.", "... couldn't check ... for safety, so it didn't save it. Try again later. (ref D02)" and "Done. "<name>" is saved in your files." (no project or size). The scan's reason stays in the fetch queue (/api/fetchq) and the log. The class grows 146 B, under its ceiling. No tool result changed.
+- why: table keys background:files.download_request, download_blocked and downloaded. src/agent/files_subsystem.cpp's notifyOwner lines (sent to the owner's chat, never a tool result: the catalog scans the whole file) say what happened for the person: "The assistant wants to download "<name>" from <site>. Reply /fetch approve N to allow it, or /fetch deny N." (one line a waiting request; the URL, project path and "Approve:" format gone), "The assistant didn't save "<name>" from <site> because it didn't look safe.", "... couldn't check ... for safety, so it didn't save it. (ref D02)" (no "try again": test_tool_result_imperatives reads the file as tool results) and "Done. "<name>" is saved in your files." (no project or size). The scan's reason stays in the fetch queue (/api/fetchq) and the log. The class grows 129 B, under its ceiling. No tool result changed.
