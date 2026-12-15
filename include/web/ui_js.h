@@ -50,7 +50,7 @@ const _NS=()=>_lastFail==='timeout'?saveFailText('timeout'):"Couldn't save. Your
 function _isChk(e){return e.type==='checkbox'||e.type==='radio';}
 function _kept(e,v){if(!e)return true;if(String(_isChk(e)?e.checked:e.value)===String(_isChk(e)?!!v:v)){delete e.dataset.dirty;return false;}
   return !!e.dataset.dirty||(e===document.activeElement&&!_isChk(e)&&e.tagName!=='SELECT'&&e.type!=='range');}
-function _put(e,v){if(!_kept(e,v))e[_isChk(e)?'checked':'value']=_isChk(e)?!!v:v;}
+function _put(e,v){if(v!=null&&v===v&&!_kept(e,v))e[_isChk(e)?'checked':'value']=_isChk(e)?!!v:v;}
 var _wg=0,_wn=0;
 {const f=window.fetch.bind(window);window.fetch=(u,o)=>{if(!(o&&o.method==='POST'&&/^(\/d\/[^/]+)?\/api\/(config|orch|telegram|mem\/embedcfg)([/?]|$)/.test(u)))return f(u,o);
   const c=new AbortController(),t=setTimeout(()=>c.abort(),/embedcfg/.test(u)?120000:25000);_wg++;_wn++;const d=()=>{clearTimeout(t);_wn--;_wg++;};
@@ -4724,7 +4724,7 @@ setInterval(loadHealth,8000);
 R"=====(
 function loadMemStats(){
   if(!canPoll())return;const g=_wg;
-  fetch('/api/mem/stats').then(cardJson).then(d=>{if(!_fresh(g))return;
+  fetch('/api/mem/stats').then(cardJson).then(d=>{if(!_fresh(g))return;if(!d.sdMissing&&!(d.vectors>=0))throw 0;
     cardBusyNote('tierbanner',false);
     window._sdMissing=!!d.sdMissing;
 )====="
@@ -5005,8 +5005,8 @@ function renderFold(d){
   if(d.thruDate)l.push('It covers the conversation up to '+d.thruDate+'.');
   if(d.uncovered)l.push('Some older messages are not in it yet.');
   if(d.failedCycles&&!d.running)l.push('The last '+(d.failedCycles>1?d.failedCycles+' tries':'try')+' did not finish.'+(w?' It tries again '+(w<120?'in a moment':w<7200?'in '+Math.round(w/60)+' minutes':'in about '+Math.round(w/3600)+' hours')+'.':''));
-  if(d.engine!==2)l.push('Summary requests today: '+d.paidToday+' (automatic ones stop at '+d.cap+').');
-  else{if(st==='busy')l.length=0;(d.lines||[]).forEach(x=>l.push(x));}   // engine 2: its own lines (E2-P-SURF)
+  if(d.engine===2){if(st==='busy')l.length=0;(d.lines||[]).forEach(x=>l.push(x));}   // engine 2: its own lines (E2-P-SURF)
+  else if(d.paidToday>=0&&d.cap>=0)l.push('Summary requests today: '+d.paidToday+' (automatic ones stop at '+d.cap+').');
   $('foldInfo').innerHTML=l.map(x=>'<div>'+_fesc(x)+'</div>').join('')+(d.summary?'<pre style="white-space:pre-wrap;word-break:break-word;font-size:11px;max-height:260px;overflow:auto;margin:6px 0 0">'+_fesc(d.summary)+'</pre>':'');
   run.disabled=!d.canRun;run.style.opacity=d.canRun?'':'.5';
   $('foldMsg').textContent=r?'Summarizing now: provider '+r[0]+' of '+r[1]+(d.rungHost?' ('+d.rungHost+')':'')+'.':d.canRun?'':d.why||'';

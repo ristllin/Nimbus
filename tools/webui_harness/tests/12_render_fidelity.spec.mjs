@@ -54,11 +54,16 @@ async function expandAll(page) {
 // The rendered-lie assertion over the visible text of the whole app shell. innerText
 // returns only what is actually painted (display:none is excluded), so this is exactly
 // what a user - or an auditor eyeballing the screenshot - would read.
+// The values of the visible text boxes count too: innerText leaves them out, and a refresh that
+// writes a missing field into a box (input.value = undefined) shows the word "undefined" there.
 async function expectNoRenderedLies(page, where) {
-  const txt = await page.locator('body').innerText();
+  const boxes = await page.evaluate(() => Array.from(document.querySelectorAll('input,textarea'))
+    .filter((e) => e.offsetParent && !/^(checkbox|radio|range|hidden|file|button|submit)$/.test(e.type))
+    .map((e) => `#${e.id || e.name || e.tagName}=${e.value}`).join('\n'));
+  const txt = `${await page.locator('body').innerText()}\n${boxes}`;
   expect(txt, `${where}: a field rendered as literal "undefined"`).not.toMatch(/\bundefined\b/);
   expect(txt, `${where}: a number rendered as "NaN"`).not.toMatch(/\bNaN\b/);
-  expect(txt, `${where}: a field rendered as ": null"`).not.toMatch(/:\s*null\b/);
+  expect(txt, `${where}: a field rendered as "null"`).not.toMatch(/\bnull\b/);
 }
 
 test.describe('render fidelity (device mode, default fixtures)', () => {
@@ -155,6 +160,55 @@ test.describe('render fidelity (hosted mode)', () => {
       await assertPane(page, dest);
       await expandAll(page);
       await expectNoRenderedLies(page, `hosted ${dest}`);
+    });
+  }
+});
+
+// Every field missing: each /api read answers {ok:true} with none of the fields the page reads,
+// the shape of an older device, a fresh store or an endpoint this build does not serve. No
+// section may then show "undefined", "NaN" or "null": it shows the true value, nothing, or its
+// own "not available" line. A new reader that prints a missing field fails here on any pane.
+test.describe('render fidelity (every field missing)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route(/\/api\/(?!state([?]|$))/, (r) => (r.request().method() === 'GET'
+      ? r.fulfill({ contentType: 'application/json', body: '{"ok":true}' }) : r.fallback()));
+  });
+
+  for (const dest of TOP) {
+    test(`no rendered lies on ${dest} with every field missing`, async ({ page }) => {
+      await seedToken(page);
+      await openApp(page);
+      await page.locator(`.tab[data-p=${dest}]`).click();
+      await assertPane(page, dest);
+      await expandAll(page);
+      await expectNoRenderedLies(page, `${dest} (fields missing)`);
+    });
+  }
+
+  // The refresh helper every control's refresh goes through (_put) leaves a control as it is
+  // when the device's answer lacks the field: input.value = undefined would show "undefined".
+  test('the refresh helper never writes a missing value into a control', async ({ page }) => {
+    await seedToken(page);
+    await openApp(page);
+    const out = await page.evaluate(() => [undefined, null, NaN].map((v) => {
+      const t = document.createElement('input'), n = document.createElement('input'), c = document.createElement('input');
+      n.type = 'number'; c.type = 'checkbox'; t.value = 'kept'; n.value = '7'; c.checked = true;
+      [t, n, c].forEach((e) => { document.body.appendChild(e); _put(e, v); e.remove(); });
+      return `${t.value}|${n.value}|${c.checked}`;
+    }));
+    expect(out).toEqual(['kept|7|true', 'kept|7|true', 'kept|7|true']);
+  });
+
+  for (const sp of SUBTABS) {
+    test(`no rendered lies on assistant/${sp} with every field missing`, async ({ page }) => {
+      await seedToken(page);
+      await openApp(page);
+      await page.locator('.tab[data-p=assistant]').click();
+      await assertPane(page, 'assistant');
+      await page.locator(`.subtab[data-sp=${sp}]`).click();
+      await expect(page.locator(`#subpane-${sp}`)).toBeVisible();
+      await expandAll(page);
+      await expectNoRenderedLies(page, `assistant/${sp} (fields missing)`);
     });
   }
 });

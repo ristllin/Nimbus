@@ -394,8 +394,18 @@ export const SAFETY = {
   report: { available: false, copy: 'Reporting needs a Cumulo subscription.', pending: false, pendingId: '' },
 };
 
+// GET /api/fold/status on engine 1: agent::foldStatusJson (lib/harness/src/fold_driver.cpp)
+// for the web chat on a fresh store, one conversation and no summary yet.
+export const FOLD_STATUS = {
+  chat: 'web', summaryAgeH: -1, lastOk: 0, lastOkDate: '', summaryBytes: 0, thru: '', thruDate: '',
+  uncovered: false, uncoveredFrom: '', uncoveredTo: '', failedCycles: 0, firstFail: 0, nextTry: 0, nextTryInS: 0,
+  paidToday: 0, cap: 12, running: false, manual: false, manualBusy: false, rung: '', rungHost: '', rungModel: '',
+  queued: false, cooldownS: 0, state: 'none', canRun: true, why: '', chats: [{ chat: 'web', state: 'none' }],
+};
+
 export const DEFAULTS = {
   '/api/state': STATE,
+  '/api/fold/status': FOLD_STATUS,
   '/api/wifi': WIFI,
   '/api/orch': ORCH,
   '/api/models': MODELS,
