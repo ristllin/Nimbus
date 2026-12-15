@@ -17,15 +17,31 @@
 namespace agent {
 namespace plain {
 
-// "[device] download 3 saved as web/tone.mp3 (81234 B)" or "[device] download 3 not saved: <the queue's reason>".
+// The reason of a request that ended unsaved, by its class alone (E2-OWN1, review fetch-1).
+inline std::string fetchWhy(const nimbus::orch::FetchFail& f) {
+  namespace dn = texts::device_notes;
+  using W = nimbus::orch::FetchWhy;
+  switch (f.why) {
+    case W::Denied: return dn::kFetchDenied;
+    case W::Off: return dn::kFetchOff;
+    case W::ScanBlocked: return dn::kFetchScanBlocked;
+    case W::ScanUnavailable: return dn::kFetchScanNotRun;
+    case W::Network: return dn::kFetchUnreachable;
+    case W::Http: return std::string(dn::kFetchHttp) + std::to_string(f.http);
+    case W::TooLarge: return dn::kFetchTooLarge;
+    case W::Storage: return dn::kFetchStorage;
+    default: return dn::kFetchFailed;
+  }
+}
+
+// "[device] download 3 saved as web/tone.mp3 (81234 B)" or "[device] download 3 not saved: HTTP 404". The path is
+// the one the device stored (checked by the store's own name rule); no text of the request's reason reaches it.
 inline std::string fetchNote(const nimbus::orch::FetchReq& r) {
   namespace dn = texts::device_notes;
   std::string out = std::string(dn::kFetchNote) + std::to_string(r.id);
   if (r.state == nimbus::orch::FetchState::Done)
     return out + dn::kFetchSaved + r.project + "/" + r.name + " (" + std::to_string(r.bytes) + " B)";
-  std::string why;
-  for (char c : r.err.substr(0, 160)) why += (static_cast<unsigned char>(c) < 0x20) ? ' ' : c;
-  return out + dn::kFetchNotSaved + why;
+  return out + dn::kFetchNotSaved + fetchWhy(r.fail);
 }
 
 // The lines kept for each chat until its next turn takes them (at most kMax in all; the oldest goes first). One

@@ -74,6 +74,7 @@ struct WriteSession {
   std::string project, name;
   std::string ownerNs;             // v4.1: WHOSE file (empty = the device owner)
   size_t      expected = 0, written = 0;
+  bool        outside = false;     // E2-OWN1: fetched from the web: the entry is written marked (one update)
   nimbus::orch::BlobHasher hasher;
   File        f;
 };
@@ -518,6 +519,7 @@ bool reclaimRoomLocked(const std::string& project, const std::string& name, uint
   for (const auto* e : plan) victims.push_back(Victim{nimbus::orch::plainCopy(e->project), nimbus::orch::plainCopy(e->name), e->bytes});
   freed = 0;
   for (const auto& v : victims) {
+    music::stopIfCurrent(pathOf(v.project, v.name));   // E2-OWN1: never read under the player
     memory::dataFs().remove(pathOf(v.project, v.name).c_str());
     g_store.remove(v.project, v.name);
     freed += v.bytes;
@@ -625,6 +627,7 @@ bool finishWrite(bool ok, std::string& err) {
   e.createdAt = nowEpoch();
   e.kind = nimbus::orch::fileKindForName(g_w.name);
   e.hash = strtoull(g_w.hasher.hex().c_str(), nullptr, 16);
+  e.outside = g_w.outside;
   if (!commitPart(e, err)) {   // overwrite semantics, the old copy kept on any failure
     g_w = WriteSession{};
     return false;
@@ -1398,23 +1401,17 @@ void lastScanStats(uint32_t& reads, uint32_t& longestUs) {
 // Lane E2-REP4: a file fetch_url saved is outside content (FileEntry::outside), so a later read of it
 // marks the turn as having read outside content, in a person's own folder too. A refused index write
 // leaves the entry unmarked in the index on the card (logged); RAM keeps the mark for this boot.
-static void markFetched(const std::string& project, const std::string& name) {
-  memory::Lock g;
-  const nimbus::orch::FileEntry* fe = g_store.find(project, name);
-  if (!fe) return;
-  nimbus::orch::FileEntry e = *fe;
-  e.outside = true;
-  std::string err;
-  if (!g_store.add(e, err)) {
-    alogf("fetch: %s/%s not marked as outside content (%s)", project.c_str(), name.c_str(), err.c_str());
-    return;
-  }
-  persistIndex();
+// E2-OWN1 (review fetch-1): a finish's reason class.
+static nimbus::orch::FetchFail failOf(nimbus::orch::FetchWhy why) {
+  nimbus::orch::FetchFail f;
+  f.why = why;
+  return f;
 }
 
 bool removeFile(const std::string& project, const std::string& name) {
   memory::Lock g;
   if (!available() || !g_store.find(project, name)) return false;
+  music::stopIfCurrent(pathOf(project, name));   // E2-OWN1: never read under the player
   memory::dataFs().remove(pathOf(project, name).c_str());
   g_store.remove(project, name);
   persistIndex();
@@ -1430,6 +1427,7 @@ int removeProject(const std::string& project) {
   for (const auto* e : g_store.list(project)) names.push_back(nimbus::orch::plainCopy(e->name));
   if (names.empty()) return -1;   // unknown/empty project
   for (const auto& n : names) {
+    music::stopIfCurrent(pathOf(project, n));   // E2-OWN1: never read under the player
     memory::dataFs().remove(pathOf(project, n).c_str());
     g_store.remove(project, n);
   }
@@ -1558,23 +1556,26 @@ void notifyOwner(const String& text) {
 }
 
 // Stream a URL into a normal store write-session. Returns bytes (0 = fail, err set).
-uint64_t downloadToStore(const nimbus::orch::FetchReq& r, std::string& err) {
+uint64_t downloadToStore(const nimbus::orch::FetchReq& r, std::string& err, nimbus::orch::FetchFail& fail) {
   // prism: stamp the REQUESTER's namespace (binaryWriteBegin) - beginWrite's
   // ownerNs="" is the device-owner override, which let a guest's fetch land as
   // an owner file OUTSIDE the guest's quota and overwrite anyone's artifact.
   // A full store opens its episode (the owner's one notice); the error itself is
   // what the fetch queue and the web page show, so it stays as the store wrote it.
+  fail = nimbus::orch::FetchFail();
+  fail.why = nimbus::orch::FetchWhy::Storage;   // until the stream says otherwise
   if (!binaryWriteBegin(r.project, r.name, 0, r.requestedBy, err)) { noteRefusal(err); return 0; }
+  // E2-OWN1 (B2b, review fetch-6): bytes fetched from the web are outside content under every policy, as the scan
+  // path marks them (E2-REP4); the mark is written with the file's index entry, never after it.
+  g_w.outside = true;
   uint64_t n = 0;
   std::string ct;
   n = agent::urlfetch::httpsGetStream(
       r.url, [](const uint8_t* d, size_t l) { return writeChunk(d, l); },
-      g_store.limits().maxFileBytes, err, ct);
+      g_store.limits().maxFileBytes, err, ct, &fail);
   if (n == 0) { abortWrite(); return 0; }
+  fail.why = nimbus::orch::FetchWhy::Storage;
   if (!finishWrite(true, err)) { noteRefusal(err); return 0; }
-  // E2-OWN1 (B2b): bytes fetched from the web are outside content under every policy, as the scan path marks them
-  // (E2-REP4): before this, approve and yolo kept a fetched file unmarked.
-  markFetched(r.project, r.name);
   return n;
 }
 
@@ -1588,7 +1589,7 @@ void runScanFetch(nimbus::orch::FetchReq req) {
     std::lock_guard<std::mutex> lk(g_fetchMx);
     g_fetchQ.finish(req.id, FetchState::Failed,
                     std::string("scan unavailable (") + nimbus::orch::kSpendFrozenError + ") - nothing downloaded",
-                    0);
+                    0, failOf(nimbus::orch::FetchWhy::ScanUnavailable));
     return;
   }
   // ⚠ prism: EVERY quarantine SD touch takes memory::Lock for THAT op only -
@@ -1604,6 +1605,7 @@ void runScanFetch(nimbus::orch::FetchReq req) {
     qf = fs.open(kFetchTmp, FILE_WRITE);
   }
   std::string err, ct, head;
+  nimbus::orch::FetchFail ff;   // E2-OWN1: why it ends unsaved, as a class (never read from err)
   head.reserve(kScanHeadBytes);
   uint64_t n = 0;
   if (!qf) {
@@ -1619,14 +1621,14 @@ void runScanFetch(nimbus::orch::FetchReq req) {
           memory::Lock g;   // brief: one SD write
           return qf.write(d, l) == l;
         },
-        g_store.limits().maxFileBytes, err, ct);
+        g_store.limits().maxFileBytes, err, ct, &ff);
     memory::Lock g;
     qf.close();
   }
   if (n == 0) {
     { memory::Lock g; memory::dataFs().remove(kFetchTmp); }
     std::lock_guard<std::mutex> lk(g_fetchMx);
-    g_fetchQ.finish(req.id, FetchState::Failed, err, 0);
+    g_fetchQ.finish(req.id, FetchState::Failed, err, 0, ff);
     return;
   }
   // Deterministic check first, then the AI verdict. FAIL-CLOSED: anything but
@@ -1652,7 +1654,8 @@ void runScanFetch(nimbus::orch::FetchReq req) {
   if (verdict != 1) {
     { memory::Lock g; memory::dataFs().remove(kFetchTmp); }
     { std::lock_guard<std::mutex> lk(g_fetchMx);
-      g_fetchQ.finish(req.id, FetchState::Failed, why, 0); }
+      g_fetchQ.finish(req.id, FetchState::Failed, why, 0,
+                      failOf(verdict < 0 ? nimbus::orch::FetchWhy::ScanUnavailable : nimbus::orch::FetchWhy::ScanBlocked)); }
     // The person's words (copy pass of 15 Dec 2026); the scan's reason is the queue's and the log's.
     notifyOwner(verdict == 0 ? String("The assistant didn't save \"") + req.name.c_str() + "\" from " +
                                    siteOf(req.url).c_str() + " because it didn't look safe."
@@ -1672,6 +1675,7 @@ void runScanFetch(nimbus::orch::FetchReq req) {
   if (!binaryWriteBegin(req.project, req.name, (size_t)n, req.requestedBy, err)) {
     noteRefusal(err);   // a full store: the episode's one owner notice
   } else {
+    g_w.outside = true;   // E2-REP4, E2-OWN1: outside content, written with its index entry
     File rf;
     { memory::Lock g; rf = memory::dataFs().open(kFetchTmp, FILE_READ); }
     uint8_t buf[1024];
@@ -1685,7 +1689,6 @@ void runScanFetch(nimbus::orch::FetchReq req) {
     }
     { memory::Lock g; if (rf) rf.close(); }
     if (!ok || !finishWrite(true, err)) { abortWrite(); saved = 0; noteRefusal(err); if (err.empty()) err = "promote failed"; }
-    else markFetched(req.project, req.name);   // E2-REP4: outside content wherever it is kept
   }
   { memory::Lock g; memory::dataFs().remove(kFetchTmp); }
 
@@ -1727,7 +1730,7 @@ void runScanFetch(nimbus::orch::FetchReq req) {
     alogf("fetch: #%u scanned+saved %s/%s (%u B)", req.id, req.project.c_str(),
           req.name.c_str(), (unsigned)saved);
   } else {
-    g_fetchQ.finish(req.id, FetchState::Failed, err, 0);
+    g_fetchQ.finish(req.id, FetchState::Failed, err, 0, failOf(nimbus::orch::FetchWhy::Storage));
   }
 }
 }  // namespace
@@ -2244,10 +2247,12 @@ nimbus::orch::ToolResult shareTool(ArduinoJson::JsonObjectConst a, const nimbus:
 }
 
 // E2-OWN1 (B2c): the routing chat of the turn that asked request `id`, so that conversation learns the outcome
-// (the namespace is the owner's for every one of his chats). Caller holds g_fetchMx.
+// (the namespace is the owner's for every one of his chats). Only on the turn's own task, which owns that chat
+// string (review fetch-5): a call over LAN MCP runs on the web task and records no chat, so no note is kept for it.
+// Caller holds g_fetchMx.
 static void noteAskingChat(uint32_t id) {
   nimbus::orch::FetchReq* asked = id ? g_fetchQ.findMut(id) : nullptr;
-  if (!asked || !agent::orchestrator::turnInFlight()) return;
+  if (!asked || nimbus::sys::onWebTask() || !agent::orchestrator::turnInFlight()) return;
   const String chat = agent::orchestrator::currentChat();
   asked->chat = chat.c_str();
 }
@@ -2471,7 +2476,7 @@ void tickFetch() {
   if (pol == (int)nimbus::orch::FetchPolicy::Off) {
     std::lock_guard<std::mutex> lk(g_fetchMx);
     g_fetchQ.finish(work.id, nimbus::orch::FetchState::Failed,
-                    "downloads were turned off before this ran", 0);
+                    "downloads were turned off before this ran", 0, failOf(nimbus::orch::FetchWhy::Off));
     return;
   }
   if (pol == (int)nimbus::orch::FetchPolicy::Scan) {
@@ -2479,12 +2484,13 @@ void tickFetch() {
     return;
   }
   std::string err;
-  uint64_t n = downloadToStore(work, err);
+  nimbus::orch::FetchFail ff;
+  uint64_t n = downloadToStore(work, err, ff);
   {
     std::lock_guard<std::mutex> lk(g_fetchMx);
     g_fetchQ.finish(work.id,
                     n ? nimbus::orch::FetchState::Done : nimbus::orch::FetchState::Failed,
-                    n ? "" : err, n);
+                    n ? "" : err, n, n ? nimbus::orch::FetchFail() : ff);
   }
   // Notify OUTSIDE the mutex (prism: telegram::send can block ~100 ms on a full
   // reply queue - that must not stall /api/fetchq or device.status).

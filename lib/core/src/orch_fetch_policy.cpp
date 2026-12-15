@@ -61,6 +61,7 @@ bool FetchQueue::deny(uint32_t id) {
   if (!r || r->state != FetchState::PendingApproval) return false;
   r->state = FetchState::Denied;
   r->err = "denied by the owner";
+  r->fail.why = FetchWhy::Denied;
   return true;
 }
 
@@ -93,10 +94,11 @@ std::vector<FetchReq> FetchQueue::takeOutcomes() {
 }
 
 void FetchQueue::finish(uint32_t id, FetchState s, const std::string& err,
-                        uint64_t bytes) {
+                        uint64_t bytes, FetchFail fail) {
   FetchReq* r = findMut(id);
   if (!r) return;
   r->state = s;
+  r->fail = fail;
   r->err = err;
   r->bytes = bytes;
   // Trim finished rows beyond the keep window (oldest first) so the queue can

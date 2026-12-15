@@ -124,6 +124,9 @@ static void test_valid_store_track() {
   TEST_ASSERT_TRUE(validStoreTrack("/mem/files/a b/c"));
   TEST_ASSERT_FALSE(validStoreTrack("/mem/files/"));
   TEST_ASSERT_FALSE(validStoreTrack("/mem/files/../data/x.mp3"));
+  TEST_ASSERT_FALSE(validStoreTrack("/mem/files/a/./x.mp3"));
+  TEST_ASSERT_FALSE(validStoreTrack("/mem/files/a//x.mp3"));
+  TEST_ASSERT_TRUE(validStoreTrack("/mem/files/audio/mix..final.mp3"));   // ".." inside a name is a name
   TEST_ASSERT_FALSE(validStoreTrack("/music/x.mp3"));
   TEST_ASSERT_FALSE(validStoreTrack("web/tone.mp3"));
   TEST_ASSERT_FALSE(validStoreTrack(nullptr));

@@ -3151,8 +3151,9 @@ int pollJobs() {
   parkUpkeep();           // E2-PARK1: the park's own re-check and the "answering again" line
   if (!s_inTurn.load(std::memory_order_relaxed)) files::tickFetch();   // E2-P-OUT2: fetch_url, as engine 1 pumps it
   // E2-OWN1 (B2c): each download that ended waits, as one fact line, for the next turn of the chat that asked.
+  // A request no turn of a chat asked for (LAN MCP, review fetch-4/5) gets no note: nobody would take it.
   for (const nimbus::orch::FetchReq& r : files::fetchTakeOutcomes())
-    s_chatNotes.add(r.chat.empty() ? r.requestedBy : r.chat, plain::fetchNote(r));
+    if (!r.chat.empty()) s_chatNotes.add(r.chat, plain::fetchNote(r));
   const int n = pumpJobs();
   refreshSessionSnapshot();
   return n;

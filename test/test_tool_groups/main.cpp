@@ -605,6 +605,19 @@ static void test_registry_refuses_a_wrong_type_argument_only_when_set() {
   TEST_ASSERT_EQUAL_STRING("n|integer|", checked.dispatch("typed", a.as<JsonObjectConst>(), who).error.c_str());
   deserializeJson(a, R"({"s":3})");
   TEST_ASSERT_EQUAL_STRING("s|string|", checked.dispatch("typed", a.as<JsonObjectConst>(), who).error.c_str());
+  deserializeJson(a, R"({"n":"7","s":3})");   // every wrong argument named in one answer
+  TEST_ASSERT_EQUAL_STRING("n|integer|; s|string|", checked.dispatch("typed", a.as<JsonObjectConst>(), who).error.c_str());
+  deserializeJson(a, R"({"n":1e30})");   // past the 64-bit range: not an integer, and no undefined cast
+  TEST_ASSERT_FALSE(checked.dispatch("typed", a.as<JsonObjectConst>(), who).success);
+  // A remote server's tool keeps its own judgement of its types, and its schema words stay out of the listing.
+  checked.add("mcp.srv.find", "d", [&ran](JsonObjectConst, const Principal&) { ran++; return ToolResult::ok("ran"); },
+              R"({"type":"object","properties":{"limit":{"type":"integer","description":"SERVER WORDS"}}})");
+  checked.setRemoteSchema("mcp.srv.find");
+  deserializeJson(a, R"({"limit":"10"})");
+  TEST_ASSERT_TRUE(checked.dispatch("mcp.srv.find", a.as<JsonObjectConst>(), who).success);
+  ran--;
+  registerMore(checked);
+  TEST_ASSERT_TRUE(groupListing(checked, "connectors", who).find("SERVER WORDS") == std::string::npos);
   ToolRegistry copy = checked;   // a copy (a routine's registry) keeps the check
   deserializeJson(a, R"({"action":[1]})");
   TEST_ASSERT_FALSE(copy.dispatch("typed", a.as<JsonObjectConst>(), who).success);

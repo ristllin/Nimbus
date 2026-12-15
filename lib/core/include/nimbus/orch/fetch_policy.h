@@ -41,6 +41,14 @@ inline const char* fetchPolicyName(FetchPolicy p) {
 }
 
 // ---- request lifecycle -------------------------------------------------------
+// E2-OWN1 (review fetch-1): why a request ended without a saved file, as a class set where it ends, never read
+// from the reason text (which can carry a host, or a scan model's reply). A note to the asking chat is built from
+// this alone.
+enum class FetchWhy : uint8_t { Other = 0, Denied, Off, ScanBlocked, ScanUnavailable, Network, Http, TooLarge, Storage };
+struct FetchFail {
+  FetchWhy why = FetchWhy::Other;
+  uint16_t http = 0;   // the status, for Http
+};
 enum class FetchState : uint8_t {
   PendingApproval,  // approve mode: waiting on the owner
   Ready,            // approved / yolo: the pump may download to the store
@@ -71,6 +79,7 @@ struct FetchReq {
   uint64_t    bytes = 0;       // downloaded size (Done)
   bool        told = false;    // its outcome was handed to the asking chat (takeOutcomes, E2-OWN1)
   std::string chat;            // the routing chat whose turn asked ("" outside a turn): it gets the outcome (E2-OWN1)
+  FetchFail   fail;            // why it ended unsaved (Denied, Failed), set where it ends (E2-OWN1)
 };
 
 // Bounded pending set. RAM-only by design: a reboot drops unfinished requests -
@@ -95,7 +104,7 @@ class FetchQueue {
   FetchReq*       findMut(uint32_t id);
 
   // Finish a request (Done/Denied/Failed): sets state + trims old finished rows.
-  void finish(uint32_t id, FetchState s, const std::string& err, uint64_t bytes);
+  void finish(uint32_t id, FetchState s, const std::string& err, uint64_t bytes, FetchFail fail = FetchFail());
 
   const std::vector<FetchReq>& all() const { return q_; }
   // E2-OWN1 (B2c): the requests that ended (Done, Denied, Failed) since the last call, oldest first, each once:

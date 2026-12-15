@@ -373,6 +373,17 @@ inline constexpr char kLimitReachedEnd[] = "): no tool runs now; say what is don
 inline constexpr char kFetchNote[] = "[device] download ";
 inline constexpr char kFetchSaved[] = " saved as ";
 inline constexpr char kFetchNotSaved[] = " not saved: ";
+// E2-OWN1 (review fetch-1): the reason, by the class the device set where the request ended (FetchWhy), never the
+// request's own reason text (a host, a scan model's reply).
+inline constexpr char kFetchDenied[] = "owner denied";
+inline constexpr char kFetchOff[] = "downloads off";
+inline constexpr char kFetchScanBlocked[] = "scan blocked";
+inline constexpr char kFetchScanNotRun[] = "scan not run";
+inline constexpr char kFetchUnreachable[] = "site unreachable";
+inline constexpr char kFetchHttp[] = "HTTP ";
+inline constexpr char kFetchTooLarge[] = "over the size limit";
+inline constexpr char kFetchStorage[] = "store refused";
+inline constexpr char kFetchFailed[] = "failed";
 inline constexpr char kNotStored[] = "[device] storage refused part of this conversation: it is kept in memory until stored.";
 // E2-Z63 closing round (PC-0568): the owed note written to storage once storage is back, a branch reached only after
 // the log gave items up: they were never stored and nothing will store them (the hole beside this note).

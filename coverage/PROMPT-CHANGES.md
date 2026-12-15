@@ -2637,3 +2637,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-OWN1 (B3)
 - prd: section 4 (the system part: core, skills index, pinned notes); parity with the released engine's own attached-skills block (v5.2.1 lib/harness/include/nimbus/harness/skill_attach.h kSkillAttachCap, 4,096 B); AGENTS.md rule 9
 - why: the owner's 3,487 B skill shared the 4,096 B pinned block with his rules (about 1,265 B), did not fit, was listed instead, and the device told him so in chat ("Your skill ... is too large to ride every message"). Context skills now ride in their own room after the notes (lib/harness/include/nimbus/harness/plain/chat_skills.h contextFit, request.h kContextSkillsCeiling 4,096 B, plain_request.cpp), whole skills in id order; one that does not fit is listed and read when needed. The system ceiling moves from 8,192 B to 12,288 B (request.h kSystemBytesCeiling; tools/release_gate/check_plain_ceilings.py "system" and its test), about 1,000 more tokens a request at most, cached with the notes. No chat line in any case: the device's kSkillTooLargeLine (orchestrator_plain.cpp, not catalogued) and the hosted daemon's copy are removed, the told list /data/skill-told.txt is left inert on flash; the Skills page shows "rides every message" or "listed, read when needed" with the size. The one catalogued change: skill_save's note on a skill over 4,096 B says skills get that room ("notes and skills share" was no longer true), 12 B shorter. Kind build, not spec: the lane is not in the live plan, which a spec entry must name.
+
+### PC-0616: a download's outcome is told by its reason class, never by the request's reason text (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2318 -> 2426
+- sha8: e6731ed0 -> 9e52dfa0
+- lane: E2-OWN1 (review round, fetch-1)
+- prd: section 3 (the transcript's device items) and section 4 (fetch_url); AGENTS.md rule 9
+- why: PC-0614's "not saved" note copied the fetch queue's free reason text into the transcript in the device's voice; some of it is written by an outside party (the scan model's reply line after it read the fetched page, a host from the URL) and one reason was an order. The device now sets a class where each request ends (lib/core/include/nimbus/orch/fetch_policy.h FetchWhy: owner denied, downloads off, scan blocked, scan not run, site unreachable, HTTP and the status number, over the size limit, store refused, failed) and the note is built from that class alone (plain/fetch_notes.h fetchWhy: kFetchDenied, kFetchOff, kFetchScanBlocked, kFetchScanNotRun, kFetchUnreachable, kFetchHttp, kFetchTooLarge, kFetchStorage, kFetchFailed). Statements only. The class ceiling moves 2,336 -> 2,432 B in gen_model_text_catalog.py, asked of the coordinator in the lane's report.

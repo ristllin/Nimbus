@@ -11,6 +11,9 @@
 
 #include <solide/board.h>               // board().hasRing - the LED ring or the drawn one (E2-OWN1)
 
+#include "../hw/tft_out.h"             // tft::backlight - the drawn ring shows while the screen is lit (E2-OWN1)
+#include "nimbus/duty.h"               // kBacklightRestPct
+
 #include "device_log_tool.h"           // devicelog::run - device.log
 #include "nimbus/harness/plain/head_slot.h"   // kHeadSlots - the switch follows the slots (E2-R8a)
 #include "nimbus/orch/models_tool.h"   // registerModelsTool - models.list on a private registry
@@ -73,7 +76,14 @@ void registerPlainDevice(nimbus::orch::ToolRegistry& reg) {
     return std::string(chat.c_str(), chat.length());
   };
   c.apply = controlDeps;
-  c.hasRing = [] { return solide::board().hasRing; };   // E2-OWN1: the board table, never a board name
+  // E2-OWN1: the board table's LED ring, never a board name; without one, the drawn ring shows only while the
+  // screen is lit above its rest level (main.cpp paints it on the status screen then).
+  c.lightPlace = [] {
+    if (solide::board().hasRing) return plaindevice::LightPlace::LedRing;
+    return nimbus::hw::tft::backlight() > nimbus::kBacklightRestPct ? plaindevice::LightPlace::DrawnRing
+                                                            : plaindevice::LightPlace::NotShown;
+  };
+  c.brightOvr = [] { return store::brightOvr(); };
   plaindevice::registerDeviceFamilies(reg, h, c);
 }
 

@@ -67,6 +67,16 @@ bool ToolRegistry::isRouter(const std::string& name) const {
   return t && t->router;
 }
 
+void ToolRegistry::setRemoteSchema(const std::string& name, bool v) {
+  for (auto& t : tools_)
+    if (t.name == name) { t.remoteSchema = v; return; }
+}
+
+bool ToolRegistry::remoteSchema(const std::string& name) const {
+  const Tool* t = find(name);
+  return t && t->remoteSchema;
+}
+
 namespace {
 // The head loop's spelling of a registry name: '.' -> '_'.
 bool sameFolded(const std::string& reg, const std::string& spelled) {
@@ -250,7 +260,8 @@ bool hasJsonType(JsonVariantConst v, const char* type) {
   if (!std::strcmp(type, "integer")) {
     if (v.is<bool>() || !v.is<double>()) return false;
     const double d = v.as<double>();
-    return d == (double)(long long)d;
+    // Inside the 64-bit range before the cast (review args-9): a larger number is not an integer the tools read.
+    return d > -9.2e18 && d < 9.2e18 && d == (double)(long long)d;
   }
   return true;
 }
@@ -273,21 +284,24 @@ bool fitsDeclared(JsonVariantConst value, JsonVariantConst type, std::string& na
   return fits || named.empty();
 }
 
-// The first argument of the call whose type its schema does not allow, answered by `text`; "" when every one
-// fits (or the tool is a router, or declares no types).
+// Every argument of the call whose type its schema does not allow, each answered by `text`, joined by "; " (a weak
+// model fixes them all in one round); "" when every one fits (or the tool is a router, a remote server's, or declares
+// no types).
 std::string wrongTypeArg(const Tool& t, JsonObjectConst args, const ToolRegistry::ArgTypeText& text) {
-  if (!text || t.router || args.isNull() || args.size() == 0) return "";
+  if (!text || t.router || t.remoteSchema || args.isNull() || args.size() == 0) return "";
   if (t.schemaJson.find("\"type\"") == std::string::npos) return "";
   JsonDocument schema;
   if (deserializeJson(schema, t.schemaJson)) return "";
   JsonObjectConst props = schema["properties"].as<JsonObjectConst>();
+  std::string out;
   for (JsonPairConst kv : args) {
     JsonVariantConst decl = props[kv.key()];
     if (decl.isNull() || kv.value().isNull()) continue;
     std::string named;
-    if (!fitsDeclared(kv.value(), decl["type"], named)) return text(kv.key().c_str(), named, decl["description"] | "");
+    if (!fitsDeclared(kv.value(), decl["type"], named))
+      out += (out.empty() ? "" : "; ") + text(kv.key().c_str(), named, decl["description"] | "");
   }
-  return "";
+  return out;
 }
 
 // What stops a call at its handler: none registered, or an argument of another type (E2-OWN1); "" to run it.

@@ -316,7 +316,7 @@ std::string groupListing(const ToolRegistry& reg, const std::string& group, cons
     if (group != groupOf(reg, s.name) || !reachable(reg, s.name, who)) continue;
     const std::string spelled = spelledFor(who, s.name);
     lines.push_back(signature(spelled, s.schemaJson, false) + ": " + clipUtf8(oneLine(s.description), kDescMax) +
-                    argDetails(s.schemaJson));
+                    (reg.remoteSchema(s.name) ? std::string() : argDetails(s.schemaJson)));
     names.push_back(spelled);
   }
   return fitLines(lines, names, "not shown: ", kMoreListMax);

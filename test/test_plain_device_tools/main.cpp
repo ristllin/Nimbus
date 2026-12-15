@@ -142,6 +142,8 @@ struct Executed {
 
 struct Device {
   bool ring = true;   // the board table's LED ring (E2-OWN1)
+  bool screenUp = true;   // a ringless board's drawn ring can show
+  bool brightOvr = false;
   explicit Device(orch::Role role_ = orch::Role::Admin) : files(card), role(role_) {
     platform.nowMs = [this] { return ms; };
     platform.nowEpoch = [this] { return kEpoch0 + ms / 1000u; };
@@ -169,7 +171,10 @@ struct Device {
       };
       return d;
     };
-    c.hasRing = [this] { return ring; };
+    c.lightPlace = [this] {
+      return ring ? pd::LightPlace::LedRing : screenUp ? pd::LightPlace::DrawnRing : pd::LightPlace::NotShown;
+    };
+    c.brightOvr = [this] { return brightOvr; };
     pd::registerDeviceFamilies(reg, fakes.handlers(), c);
     plain::registerMore(reg);   // as the device registers it (src/agent/tools_plain.cpp)
   }
@@ -439,6 +444,35 @@ static void test_led_and_lights_are_never_coerced_and_the_result_says_what_was_a
   TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: led pulse, colour 0,120,255, brightness 40, on the status screen's drawn ring (no LED ring)"), s.c_str());
 }
 
+// E2-OWN1 review (args-4..9, item 11): the brightness the device will show; the off words read; a sibling key and an
+// unknown type beside the keyed form named; a null field unset; a number sent as text told its type; nothing said
+// about where a light shows on a ringless device whose screen is down.
+static void test_e2own1_review_lights_say_what_shows_and_name_what_is_not_read() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  std::string s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"led","mode":"solid","brightness":255}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "brightness 153"), s.c_str());   // the 60% cap
+  dev.brightOvr = true;
+  s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"led","mode":"solid","brightness":255}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "brightness 255"), s.c_str());
+  for (const char* off : {"none", "clear", "dark", "black"}) {
+    s = moreCall(dev, std::string(R"({"name":"device_control","args":{"action":{"type":"led","mode":")") + off + R"("}}})");
+    TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: lights off"), off);
+  }
+  s = moreCall(dev, R"({"name":"device_control","args":{"action":{"led":{"mode":"flash"},"duration":5}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "not applied: duration"), s.c_str());
+  s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"blink","led":{"mode":"flash"}}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "not applied: type"), s.c_str());
+  s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"led","mode":"flash","r":null}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: led flash"), s.c_str());
+  s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"led","r":"200"}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "led r must be an integer: 0-255"), s.c_str());
+  dev.ring = false;
+  dev.screenUp = false;
+  s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"led","mode":"flash"}}})");
+  TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: led flash") && !has(s, "status screen"), s.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_device_family_is_behind_more);
@@ -453,5 +487,6 @@ int main(int, char**) {
   RUN_TEST(test_a_head_switch_the_store_refuses_is_not_reported_done);
   RUN_TEST(test_a_wrong_type_argument_is_refused_with_its_type_and_description);
   RUN_TEST(test_led_and_lights_are_never_coerced_and_the_result_says_what_was_applied);
+  RUN_TEST(test_e2own1_review_lights_say_what_shows_and_name_what_is_not_read);
   return UNITY_END();
 }

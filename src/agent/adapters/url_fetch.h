@@ -2,6 +2,8 @@
 #include <functional>
 #include <string>
 
+#include "nimbus/orch/fetch_policy.h"   // FetchFail - why a download ended (E2-OWN1)
+
 // url_fetch - the W18 files.fetch download engine + AI scan verdict.
 //
 // httpsGetStream: one bounded, streamed GET of an ARBITRARY https URL (this is
@@ -36,7 +38,7 @@ constexpr int      kMaxRedirects   = 3;
 uint64_t httpsGetStream(const std::string& url,
                         const std::function<bool(const uint8_t*, size_t)>& sink,
                         uint64_t maxBytes, std::string& err,
-                        std::string& contentTypeOut);
+                        std::string& contentTypeOut, nimbus::orch::FetchFail* fail = nullptr);
 
 // 1 = SAFE, 0 = UNSAFE (reason set), -1 = scan unavailable (reason set).
 int scanVerdict(const std::string& headText, const std::string& url,

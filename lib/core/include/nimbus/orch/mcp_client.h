@@ -339,6 +339,7 @@ void registerServerTools(ToolRegistry& reg, const std::string& slug, const std::
     reg.add(namespacedTool(slug, t.name), t.description,
             [slug, tn, call](ArduinoJson::JsonObjectConst a, const Principal& who) { return call(slug, tn, a, who); },
             t.inputSchemaJson);
+    reg.setRemoteSchema(namespacedTool(slug, t.name));   // E2-OWN1: the server's schema, the server's judgement
   }
 }
 

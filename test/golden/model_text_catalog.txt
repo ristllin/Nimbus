@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class core bytes=3076 ceiling=3104 entries=64 sha8=251f9647
-# class device_notes bytes=2214 ceiling=2336 entries=85 sha8=99f53036
+# class device_notes bytes=2322 ceiling=2432 entries=94 sha8=0911ed84
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
 # class tool_results bytes=12260 ceiling=12288 entries=765 sha8=7578100e
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
@@ -135,6 +135,15 @@ device_notes	lib/harness/include/nimbus/harness/plain/texts.h	f71fec9c	55	"): no
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	e4732f74	18	"[device] download "
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	d0c7c14f	10	" saved as "
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	8ae3cfef	12	" not saved: "
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	046f7548	12	"owner denied"
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	53c41a59	13	"downloads off"
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	a3bb0248	12	"scan blocked"
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	ad46582e	12	"scan not run"
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	6a356341	16	"site unreachable"
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	05529e9f	5	"HTTP "
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	2cb80817	19	"over the size limit"
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	bd03e426	13	"store refused"
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	5d28a90f	6	"failed"
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	1c3164d9	86	"[device] storage refused part of this conversation: it is kept in memory until stored."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	596cb0e2	77	"[device] storage refused part of this conversation: that part was not stored."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	ea01007a	68	"Storage refused part of this conversation; that part was not stored."

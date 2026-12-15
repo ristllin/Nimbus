@@ -356,11 +356,12 @@ void test_every_fetched_file_is_marked_outside() {
   TEST_ASSERT_TRUE(dl != std::string::npos);
   const size_t end = src.find("\n}\n", dl);
   const std::string body = src.substr(dl, end - dl);
-  const size_t fin = body.find("if (!finishWrite(true, err))");
-  TEST_ASSERT_TRUE_MESSAGE(fin != std::string::npos && body.find("markFetched(r.project, r.name);", fin) != std::string::npos,
-                           "downloadToStore marks the stored file outside after it is written");
+  // E2-OWN1 (review fetch-6): the mark rides the write session, so the index entry is committed marked (one update).
+  TEST_ASSERT_TRUE_MESSAGE(body.find("g_w.outside = true;") != std::string::npos, "the plain download marks its session");
   const size_t scan = src.find("void runScanFetch(");
-  TEST_ASSERT_TRUE(src.find("else markFetched(req.project, req.name);", scan) != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("g_w.outside = true;", scan) != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("e.outside = g_w.outside;") != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("markFetched(") == std::string::npos);   // no second, later update
 }
 
 int main() {

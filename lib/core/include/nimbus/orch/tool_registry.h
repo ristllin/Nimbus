@@ -121,6 +121,10 @@ struct Tool {
   // A router (`more`) only reaches other tools, each through a full dispatch with the
   // caller's Principal; see ToolRegistry::setRouter.
   bool router = false;
+  // E2-OWN1 (review args-2/3): a remote server's tool, registered with the SERVER's schema: the server judges its
+  // argument types, and its schema's words are outside content, so neither the type check nor the listing's
+  // argument details use them.
+  bool remoteSchema = false;
 };
 
 class ToolRegistry {
@@ -200,6 +204,8 @@ class ToolRegistry {
   // router's own name still apply. An unknown name is a no-op.
   void setRouter(const std::string& name, bool v = true);
   bool isRouter(const std::string& name) const;
+  void setRemoteSchema(const std::string& name, bool v = true);   // E2-OWN1, see Tool::remoteSchema
+  bool remoteSchema(const std::string& name) const;
   // The registry name a caller's spelling stands for: the exact name, else the one
   // whose '.' folded to '_' matches (the head loop's spelling); "" when none, or when
   // two names fold to the same spelling.

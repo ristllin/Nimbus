@@ -51,7 +51,11 @@ bool readLine(WiFiClientSecure& c, String& out, uint32_t deadline) {
 uint64_t httpsGetStream(const std::string& url,
                         const std::function<bool(const uint8_t*, size_t)>& sink,
                         uint64_t maxBytes, std::string& err,
-                        std::string& contentTypeOut) {
+                        std::string& contentTypeOut, nimbus::orch::FetchFail* fail) {
+  using W = nimbus::orch::FetchWhy;
+  nimbus::orch::FetchFail local;
+  nimbus::orch::FetchFail& f = fail ? *fail : local;
+  f = nimbus::orch::FetchFail();
   std::string cur = url;
   contentTypeOut.clear();
   for (int hop = 0; hop <= kMaxRedirects; hop++) {
@@ -66,6 +70,7 @@ uint64_t httpsGetStream(const std::string& url,
     c.setConnectionTimeout(15000);
     if (!connectHost(c, u.host.c_str(), u.port)) {
       slot.release();
+      f.why = W::Network;
       err = "connect failed: " + u.host;
       return 0;
     }
@@ -78,6 +83,7 @@ uint64_t httpsGetStream(const std::string& url,
     String line;
     if (!readLine(c, line, deadline)) {
       tlsClose(c); slot.release();
+      f.why = W::Network;
       err = "no response: " + u.host;
       return 0;
     }
@@ -96,17 +102,20 @@ uint64_t httpsGetStream(const std::string& url,
     if (code >= 301 && code <= 308 && location.length()) {
       tlsClose(c); slot.release();
       std::string next = resolveRedirect(u, std::string(location.c_str()));
-      if (next.empty()) { err = "redirect refused (non-https or relative)"; return 0; }
+      if (next.empty()) { f.why = W::Network; err = "redirect refused (non-https or relative)"; return 0; }
       cur = next;
       continue;
     }
     if (code != 200) {
       tlsClose(c); slot.release();
+      f.why = W::Http;
+      f.http = (uint16_t)(code > 0 && code < 1000 ? code : 0);
       err = "HTTP " + std::to_string(code);
       return 0;
     }
     if (contentLen > 0 && (uint64_t)contentLen > maxBytes) {
       tlsClose(c); slot.release();
+      f.why = W::TooLarge;
       err = "file is " + std::to_string(contentLen / 1024) + " KB - over the " +
             std::to_string(maxBytes / 1024) + " KB per-file limit";
       return 0;
@@ -130,12 +139,13 @@ uint64_t httpsGetStream(const std::string& url,
         int n = c.read(buf, avail > 4096 ? 4096 : avail);
         if (n <= 0) continue;
         if (total + (uint64_t)n > maxBytes) {   // hard cap DURING the stream
+          f.why = W::TooLarge;
           err = "download exceeded the " + std::to_string(maxBytes / 1024) +
                 " KB per-file limit";
           aborted = true;
           break;
         }
-        if (!sink(buf, (size_t)n)) { err = "write failed (storage)"; aborted = true; break; }
+        if (!sink(buf, (size_t)n)) { f.why = W::Storage; err = "write failed (storage)"; aborted = true; break; }
         total += (uint64_t)n;
         if (contentLen >= 0 && total >= (uint64_t)contentLen) { eof = true; break; }
       } else if (!c.connected() && !c.available()) {
@@ -150,11 +160,13 @@ uint64_t httpsGetStream(const std::string& url,
     slot.release();
     if (aborted) return 0;
     if (!eof) {
+      f.why = W::Network;
       err = "download timed out mid-body (" + std::to_string(total) +
             " bytes in) - not saved";
       return 0;
     }
     if (contentLen >= 0 && total < (uint64_t)contentLen) {
+      f.why = W::Network;
       err = "connection dropped mid-download (" + std::to_string(total) + "/" +
             std::to_string(contentLen) + " bytes)";
       return 0;
@@ -162,6 +174,7 @@ uint64_t httpsGetStream(const std::string& url,
     if (total == 0) { err = "empty response"; return 0; }
     return total;
   }
+  f.why = W::Network;
   err = "too many redirects";
   return 0;
 }

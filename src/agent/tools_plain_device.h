@@ -78,7 +78,10 @@ struct ControlDeps {
   std::function<bool()> unattended;
   std::function<std::string()> chat;
   std::function<DeviceApplyDeps()> apply;
-  std::function<bool()> hasRing;   // E2-OWN1: the board table's LED ring (unset: a ring)
+  // E2-OWN1: where a light shows now (the board table's LED ring, the drawn ring while the screen is up, or neither)
+  // and the owner's brightness override (the shown brightness is capped without it). Unset: an LED ring, capped.
+  std::function<LightPlace()> lightPlace;
+  std::function<bool()> brightOvr;
 };
 
 // `name` with its engine-2 declaration over `h`; false when either is missing.
@@ -146,6 +149,11 @@ inline bool stagedLight(const nimbus::orch::ValidatedAction& va, const DeviceOut
   return light && (dev.summary == "led " || dev.summary == "lights ");
 }
 
+// Where a light shows, from the device's facts (an LED ring when it gives none).
+inline LightPlace placeOf(const ControlDeps* facts) {
+  return facts && facts->lightPlace ? facts->lightPlace() : LightPlace::LedRing;
+}
+
 // What the applier did (defined after deviceControl, which reads it).
 inline std::string appliedText(const DeviceOutcome& dev, const std::string& unknown, const std::string& risk);
 
@@ -160,7 +168,7 @@ inline void deferAfterReply(nimbus::orch::ToolResult& r, bool restart, const std
 // and summary); a restart or a model switch it accepts is recorded and asked of the turn instead.
 inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,
                                               bool unattended, const std::string& chat, DeviceApplyDeps d,
-                                              bool ring = true) {
+                                              const ControlDeps* facts = nullptr) {
   namespace tr = plain::texts::tool_results;
   using nimbus::orch::ToolResult;
   const std::string refused =
@@ -194,7 +202,9 @@ inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, co
   const DeviceOutcome dev = applyDeviceAction(json, who, unattended, chat, d, &risk);
   if (dev.refusedWhole) return ToolResult::fail(tr::kControlNotApplied + dev.refusals);
   ToolResult r = ToolResult::ok(appliedText(dev, unknown, risk));
-  if (stagedLight(va, dev)) r.output = tr::kControlApplied + lightApplied(va, ring) + risk + dev.replyNote;
+  if (stagedLight(va, dev))
+    r.output = tr::kControlApplied + lightApplied(va, placeOf(facts), facts && facts->brightOvr && facts->brightOvr()) +
+               risk + dev.replyNote;
   // G86 (E2-Z8): engine 1's fitness note on an accepted head switch (apply.cpp), once, in the result.
   const size_t slash = head.find('/');
   if (slash != std::string::npos) {
@@ -230,8 +240,7 @@ inline void registerDeviceFamilies(nimbus::orch::ToolRegistry& reg, const Handle
   bindDeclared(reg, "models.list", h.modelsList);
   if (!c.apply) return;
   bindDeclared(reg, kControlName, [c](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
-    return deviceControl(a, who, c.unattended && c.unattended(), c.chat ? c.chat() : std::string(), c.apply(),
-                         !c.hasRing || c.hasRing());
+    return deviceControl(a, who, c.unattended && c.unattended(), c.chat ? c.chat() : std::string(), c.apply(), &c);
   });
 }
 
