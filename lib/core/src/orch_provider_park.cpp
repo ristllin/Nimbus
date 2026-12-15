@@ -153,9 +153,8 @@ std::string parkShortWords(const char* provider, const ParkVerdict& v) {
 
 // A 403 park with no cause (a refused key or a refused model: the one cause decision's KeyOrModel).
 std::string keyOrModelShortAnswer(const std::string& provider) {
-  return "Not answered: " + provider +
-         " is still refusing this access key or the AI model picked for it. Check both on the device's web page under "
-         "Assistant > Models.";
+  const char* why = refusalWhy(RefusalWords::KeyOrModel);   // "is refusing ...": the short answer says "still"
+  return "Not answered: " + provider + " is still" + (why + 2) + ". " + refusalFix(RefusalWords::KeyOrModel) + ".";
 }
 
 // `provider`: the service as a person reads it ("the AI service (Anthropic)" or a display name).

@@ -226,8 +226,7 @@ inline std::string parkedNotice(const std::string& provider, const std::string& 
   const orch::RefusalWords w = orch::refusalWordsFor(e.kind, orch::providerPark().causeOf(provider.c_str()),
                                                      e.httpStatus, held.modelOnly);
   // The service's own words where the device does not know the cause (never stored: this line is the person's).
-  return person_words::kNotAnswered + refusalClause(servicePhrase(provider), w) +
-         (causeUnknown(w) ? serviceSaid(held.text) : std::string()) + supportRef(refusalRef(w), e.httpStatus);
+  return person_lines::clauseLine(person_words::kNotAnswered, servicePhrase(provider), w, e.httpStatus, held.text, "");
 }
 
 // A paused provider's line (the owner's copy pass, E2-COPYA): the overall monthly limit, or the one the owner set for
@@ -269,9 +268,9 @@ inline std::string parkedLine(const std::string& provider, const nimbus::orch::P
   const bool modelOnly = own && heldReasons().of(provider, v.httpStatus).modelOnly;
   switch (orch::refusalWordsFor(v.kind, cause, v.httpStatus, modelOnly)) {
     case orch::RefusalWords::Model:
-      return "Not answered: " + servicePhrase(provider) +
-             " still refuses the AI model picked on this device, or this account. Pick another model on the device's "
-             "web page under Assistant > Models, or check the account on their website.";
+      return fillLine("Not answered: @ still refuses the AI model picked on this device, or this account. Pick another "
+                      "model#, or check the account on their website.",
+                      servicePhrase(provider));
     case orch::RefusalWords::KeyOrModel: return orch::keyOrModelShortAnswer(servicePhrase(provider));
     case orch::RefusalWords::Key: return orch::keyShortAnswer(servicePhrase(provider));
     default: break;

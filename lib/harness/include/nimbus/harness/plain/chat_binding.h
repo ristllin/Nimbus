@@ -266,13 +266,13 @@ inline constexpr char kHeldWaitingLine[] = "The assistant can't answer right now
 inline constexpr char kNumberUnreadLine[] =
     "The assistant couldn't open your saved conversation. Send /clear to start a new one. Earlier conversations stay "
     "saved on the device. (ref S05)";
-inline constexpr char kHeldNumberUnreadLine[] = "The assistant can't answer right now. Please let the person who set up this device know.";
-inline constexpr char kHeldImportingLine[] = "The assistant can't answer right now. Send your message again in a few minutes.";
+// One copy of each sentence in the image (E2-COPYA: several kinds share their words; the kind tells them apart).
+inline constexpr const char* kHeldNumberUnreadLine = kHeldElsewhereLine;
+inline constexpr const char* kHeldImportingLine = kHeldWaitingLine;
 // E2-Z24 (review item 15): no storage at all this boot (no card, internal flash not mounted): the one conversation
 // lives only in memory and ends at restart; another chat is refused with this, and a new head or settings take
 // effect only after a restart (dropping the binding would drop the conversation, ruling 81).
-inline constexpr char kHeldNoStorageLine[] =
-    "The assistant can't answer right now. Please let the person who set up this device know.";
+inline constexpr const char* kHeldNoStorageLine = kHeldElsewhereLine;
 inline constexpr char kNoStorageChangeLine[] =
     "Saved. The new settings start after the next restart, because the memory card isn't working right now.";
 // Which of the lines above a binding says, by kind: a host that words them its own way (the hosted daemon's disk in
@@ -321,9 +321,7 @@ inline const char* ownerHeldLine(OwnerLine k, bool hisChat = true) {
     }
   }
   switch (k) {
-    case OwnerLine::HeldElsewhere:
-      return "Another of your chats is holding its conversation in memory because its earlier history couldn't be "
-             "loaded. Send /clear in that chat to save it, then this chat can start.";
+    case OwnerLine::HeldElsewhere:   // its earlier history could not be loaded: the same step, one sentence
     case OwnerLine::HeldNumberUnread:
       return "Another of your chats couldn't open its saved conversation. Send /clear in that chat, then this chat "
              "can start.";

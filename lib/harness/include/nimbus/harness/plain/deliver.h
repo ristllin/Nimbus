@@ -191,15 +191,19 @@ inline std::string supportRef(const char* code, int httpStatus = 0) {
   return r + ")";
 }
 
-// One person line from its words: every '@' is `who` (the service phrase), then the support reference `ref` (none:
-// nullptr). The lines are whole literals with a placeholder rather than chains of pieces: one copy of the composing
-// code for every line keeps the image small (lane E2-COPYA review round).
+// One person line from its words: every '@' is `who` (the service phrase) and every '#' the models page's place
+// (" on the device's web page under Assistant > Models"), then the support reference `ref` (none: nullptr). The lines
+// are whole literals with placeholders rather than chains of pieces: one copy of the composing code and of the common
+// words keeps the image small (lane E2-COPYA review rounds).
+inline constexpr char kModelsPlace[] = " on the device's web page under Assistant > Models";
 __attribute__((noinline)) inline std::string fillLine(const char* words, const std::string& who,
                                                       const char* ref = nullptr, int httpStatus = 0) {
   std::string s;
   for (const char* c = words; *c; ++c) {
     if (*c == '@')
       s += who;
+    else if (*c == '#')
+      s += kModelsPlace;
     else
       s += *c;
   }
@@ -209,7 +213,7 @@ __attribute__((noinline)) inline std::string fillLine(const char* words, const s
 // The one cause decision's words (nimbus::orch::refusalWordsFor): a clause that starts in lower case, then its one
 // step ('@' is the service). "Out of credit" only where the account is known empty (HTTP 402, or the router's typed
 // reason).
-inline const char* refusalClauseWords(nimbus::orch::RefusalWords w) {
+__attribute__((noinline)) inline const char* refusalClauseWords(nimbus::orch::RefusalWords w) {
   using W = nimbus::orch::RefusalWords;
   switch (w) {
     case W::Credit: return "your account at @ is out of credit. Add credit on their website.";
@@ -217,8 +221,8 @@ inline const char* refusalClauseWords(nimbus::orch::RefusalWords w) {
       return "@ is refusing this access key, usually for the account's credit or a limit set on it. Check the account "
              "on their website.";
     case W::Model:
-      return "@ refused the AI model picked on this device, or this account. Pick another model on the device's web "
-             "page under Assistant > Models. If that doesn't help, check the account on their website.";
+      return "@ refused the AI model picked on this device, or this account. Pick another model#. If that doesn't help, "
+             "check the account on their website.";
     case W::RouterCredit: return "your Cumulo credit has run out. Add credits on the Cumulo website.";
     case W::RouterPlan: return "your Cumulo account needs credits or a plan. Choose one on the Cumulo website.";
     case W::RouterLimit:
@@ -228,11 +232,10 @@ inline const char* refusalClauseWords(nimbus::orch::RefusalWords w) {
       return "your Cumulo credit is too low for this request. Add credits on the Cumulo website, or try a shorter "
              "message.";
     case W::KeyOrModel:
-      return "@ is refusing this access key or the AI model picked for it. Check both on the device's web page under "
-             "Assistant > Models.";
+      return "@ is refusing this access key or the AI model picked for it. Check both#.";
     case W::Key: break;
   }
-  return "the access key for @ stopped working. Paste a new one on the device's web page under Assistant > Models.";
+  return "the access key for @ stopped working. Paste a new one#.";
 }
 inline std::string refusalClause(const std::string& who, nimbus::orch::RefusalWords w) {
   return fillLine(refusalClauseWords(w), who);
@@ -244,7 +247,7 @@ inline nimbus::orch::RefusalWords refusalWordsOf(const std::string& slug, bool b
   const orch::ParkCause cause = slug == "cumulo" ? orch::parkCauseFor(parkBody) : orch::ParkCause::Unspecified;
   return orch::refusalWordsFor(billing ? orch::ParkKind::Billing : orch::ParkKind::Auth, cause, httpStatus, modelOnly);
 }
-inline const char* refusalRef(nimbus::orch::RefusalWords w) {
+__attribute__((noinline)) inline const char* refusalRef(nimbus::orch::RefusalWords w) {
   using W = nimbus::orch::RefusalWords;
   switch (w) {
     case W::Credit:
@@ -294,33 +297,37 @@ inline std::string tooLarge() {
   return "Couldn't answer: that was too much to send at once. Try a shorter message or a smaller file. If it keeps "
          "happening, /clear starts a new conversation (the assistant forgets this one). (ref A05)";
 }
+// The one composition of a refusal's line: `prefix` ("" starts the clause in capitals), the clause and its step,
+// `tail`, the service's own words where the cause is not known, the reference. The exchange line, the stand-in and
+// the park notice share it.
+__attribute__((noinline)) inline std::string clauseLine(const char* prefix, const std::string& who,
+                                                        nimbus::orch::RefusalWords w, int status, const std::string& said,
+                                                        const char* tail) {
+  std::string s = fillLine(refusalClauseWords(w), who);
+  if (!*prefix && s[0] >= 'a' && s[0] <= 'z') s[0] = static_cast<char>(s[0] - 'a' + 'A');
+  return prefix + s + tail + (causeUnknown(w) ? serviceSaid(said) : std::string()) + supportRef(refusalRef(w), status);
+}
 inline std::string refused(const std::string& who, nimbus::orch::RefusalWords w, int status,
                            const std::string& said = std::string()) {
-  return person_words::kCouldntAnswer + fillLine(refusalClauseWords(w), who) + (causeUnknown(w) ? serviceSaid(said) : "") +
-         supportRef(refusalRef(w), status);
+  return clauseLine(person_words::kCouldntAnswer, who, w, status, said, "");
 }
 inline std::string cut() { return "That answer was cut short. Reply \"continue\" for the rest."; }
 inline std::string unreadable() { return "Something went wrong with the answer. Send your message again. (ref A07)"; }
 inline std::string blocked() { return "A safety check stopped that answer. Try asking another way."; }
 // A refusal with no known cause: the device's settings may be the cause, so the step is one that can help.
 inline std::string other(const std::string& who, int status, const std::string& said = std::string()) {
-  return fillLine("Couldn't get an answer from @. Send your message again. If it keeps happening, check the AI model "
-                  "on the device's web page under Assistant > Models.",
+  return fillLine("Couldn't get an answer from @. Send your message again. If it keeps happening, check the AI model#.",
                   who) +
          serviceSaid(said) + supportRef("A08", status);
 }
 inline std::string modelGone(const std::string& who) {
-  return fillLine("Couldn't answer: the AI model picked on this device is no longer offered by @. Pick another on the "
-                  "device's web page under Assistant > Models.",
-                  who, "A10");
+  return fillLine("Couldn't answer: the AI model picked on this device is no longer offered by @. Pick another#.", who,
+                  "A10");
 }
 // A held head's stand-in, or a fail-over for a refused key or credit: the cause, its step, that a backup answers.
 inline std::string standIn(const std::string& who, nimbus::orch::RefusalWords w, int status,
                            const std::string& said = std::string()) {
-  std::string s = refusalClause(who, w);
-  s[0] = static_cast<char>(s[0] >= 'a' && s[0] <= 'z' ? s[0] - 'a' + 'A' : s[0]);
-  return s + person_words::kBackupMeanwhile + (causeUnknown(w) ? serviceSaid(said) : "") +
-         supportRef(refusalRef(w), status);
+  return clauseLine("", who, w, status, said, person_words::kBackupMeanwhile);
 }
 }  // namespace person_lines
 

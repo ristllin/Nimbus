@@ -104,7 +104,7 @@ enum class RefusalWords : uint8_t {
   RouterClamp,
   KeyOrModel
 };
-inline RefusalWords refusalWordsFor(ParkKind kind, ParkCause cause, int httpStatus, bool modelOnly) {
+__attribute__((noinline)) inline RefusalWords refusalWordsFor(ParkKind kind, ParkCause cause, int httpStatus, bool modelOnly) {
   switch (cause) {
     case ParkCause::WalletEmpty: return RefusalWords::RouterCredit;
     case ParkCause::NeedsPlan: return RefusalWords::RouterPlan;
@@ -116,9 +116,9 @@ inline RefusalWords refusalWordsFor(ParkKind kind, ParkCause cause, int httpStat
   if (kind == ParkKind::Billing) return httpStatus == 402 ? RefusalWords::Credit : RefusalWords::Limit;
   return httpStatus == 403 ? RefusalWords::KeyOrModel : RefusalWords::Key;
 }
-// The decision's short forms, after the service's name: the screen strip's few words, the card's and the notices'
+// The decision's short forms, after the service's name (out of line: one copy of each table in the image): the screen strip's few words, the card's and the notices'
 // phrase, and its one next step (the chat's longer lines are plain/deliver.h refusalClauseWords).
-inline const char* refusalStrip(RefusalWords w) {
+__attribute__((noinline)) inline const char* refusalStrip(RefusalWords w) {
   switch (w) {
     case RefusalWords::Credit:
     case RefusalWords::RouterCredit: return "is out of credit";
@@ -133,7 +133,7 @@ inline const char* refusalStrip(RefusalWords w) {
   }
   return "key refused";
 }
-inline const char* refusalWhy(RefusalWords w) {
+__attribute__((noinline)) inline const char* refusalWhy(RefusalWords w) {
   switch (w) {
     case RefusalWords::Credit:
     case RefusalWords::RouterCredit: return "is out of credit";
@@ -148,7 +148,7 @@ inline const char* refusalWhy(RefusalWords w) {
   }
   return "refused the key";
 }
-inline const char* refusalFix(RefusalWords w) {
+__attribute__((noinline)) inline const char* refusalFix(RefusalWords w) {
   switch (w) {
     case RefusalWords::Credit: return "Add credit on their website";
     case RefusalWords::Limit: return "Check the account on their website";
