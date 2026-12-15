@@ -252,8 +252,8 @@ static void test_raising_a_paused_provider_resumes_it() {
   credit.pauses[0].parkKind = (uint8_t)ParkKind::Billing;
   p = planBudgetChange(set("anthropic", 400 * kUsd, true), credit);
   // E2-COPYA: a billing park with no HTTP 402 is never "out of credit" (the one cause decision).
-  TEST_ASSERT_TRUE_MESSAGE(proposalText(p, credit).find("stays paused for another reason: its account is refusing "
-                                                        "requests") != std::string::npos,
+  TEST_ASSERT_TRUE_MESSAGE(proposalText(p, credit).find("stays paused for another reason: account refusing requests") !=
+                               std::string::npos,
                            proposalText(p, credit).c_str());
 }
 
@@ -556,7 +556,7 @@ static void test_every_provider_reads_right_in_every_line() {
     cf.periodKey = 2026 * 12 + 9;
     const std::string notice = providerFreezeText(cf);
     checkWording(notice + "\n" + providerWarnText(cf), t + " notices");
-    const size_t at = notice.find("reply /budget ");   // "To raise it now, reply ..." (E2-COPYA)
+    const size_t at = notice.find("Reply /budget ");
     TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, notice.c_str());
     const BudgetRequest r = parseBudgetArgs(parseCommand(notice.substr(at + 6)).args.substr(0, notice.substr(at + 6).find(" and then") - 8));
     TEST_ASSERT_TRUE_MESSAGE(r.verb == BudgetVerb::Set && r.target == t, notice.c_str());

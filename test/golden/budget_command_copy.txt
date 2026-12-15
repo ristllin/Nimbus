@@ -1,132 +1,132 @@
 [usage, provider limits, two paused]
-Spending this month (estimated): $377.00 across all providers.
-Overall ceiling: off while you have provider limits.
-Anthropic: $296.82 of its $250.00 limit.
-OpenAI: $77.05 of its $75.00 limit.
-Mistral: $3.13, no limit.
-Today: $1.20, daily warning at $5.00.
-Paused now: Anthropic (monthly limit reached) and OpenAI (monthly limit reached).
-Monthly counts start again on 1 November.
-Send /budget anthropic 450 force and then /budget confirm to raise the Anthropic limit.
+You've spent about $377.00 on AI this month.
+Monthly limit for everything: off, because each AI service below has its own.
+Anthropic (AI service): $296.82 of your $250.00 limit.
+OpenAI (AI service): $77.05 of your $75.00 limit.
+Mistral (AI service): $3.13, no limit.
+Today: $1.20; you're alerted at $5.00.
+Paused now: Anthropic (monthly limit is reached) and OpenAI (monthly limit is reached).
+Monthly totals reset on 1 November.
+To raise the Anthropic limit, send /budget anthropic 450 yes and then /budget confirm, or change it under Assistant > Usage.
 [usage, new device]
-Spending this month (estimated): $0.00 across all providers.
-Overall ceiling: $20.00.
-Today: $0.00, with the built-in daily warning.
-Nothing is paused.
-Monthly counts start again on 1 November.
-Change a limit with /budget <provider> <USD>, or the ceiling with /budget all <USD>.
+You've spent about $0.00 on AI this month.
+Monthly limit for everything: $20.00.
+Today: $0.00.
+Everything is running.
+Monthly totals reset on 1 November.
+To change a limit, send for example /budget all 30 for everything, or /budget and an AI service's name from the list above, then the amount.
 [usage, overall ceiling reached]
-Spending this month (estimated): $20.13 across all providers.
-Overall ceiling: $20.00, reached.
-Today: $0.00, with the built-in daily warning.
-Paused now: every provider, because the overall ceiling is reached.
-Monthly counts start again on 1 November.
-Send /budget all 31 and then /budget confirm to raise the ceiling.
+You've spent about $20.13 on AI this month.
+Monthly limit for everything: $20.00 (reached).
+Today: $0.00.
+Paused now: everything, because your limit for everything is reached.
+Monthly totals reset on 1 November.
+To raise the limit for everything, send /budget all 31 and then /budget confirm, or change it under Assistant > Usage.
 [usage, out of credit, a reset day]
-Spending this month (estimated): $377.00 across all providers.
-Overall ceiling: off while you have provider limits.
-Anthropic: $296.82 of its $250.00 limit.
-OpenAI: $77.05 of its $75.00 limit.
-Mistral: $3.13, no limit.
-Z.ai: $2.00 of its $15.00 limit (starts again 15 November).
-Today: $1.20, daily warning at $5.00.
-Paused now: Anthropic (monthly limit reached), OpenAI (monthly limit reached) and Z.ai (its account is refusing requests).
-Monthly counts start again on 1 November.
-Send /budget anthropic 450 force and then /budget confirm to raise the Anthropic limit.
+You've spent about $377.00 on AI this month.
+Monthly limit for everything: off, because each AI service below has its own.
+Anthropic (AI service): $296.82 of your $250.00 limit.
+OpenAI (AI service): $77.05 of your $75.00 limit.
+Mistral (AI service): $3.13, no limit.
+Z.ai (AI service): $2.00 of your $15.00 limit, resets on 15 November.
+Today: $1.20; you're alerted at $5.00.
+Paused now: Anthropic (monthly limit is reached), OpenAI (monthly limit is reached) and Z.ai (account refusing requests).
+Monthly totals reset on 1 November.
+To raise the Anthropic limit, send /budget anthropic 450 yes and then /budget confirm, or change it under Assistant > Usage.
+Z.ai: check the account on their website.
 [usage, not loaded]
-Spending figures are not ready yet: the device is still starting, or its clock is not set. Try again in a minute.
+Spending isn't ready yet because the device is still starting up. Try again in a minute.
 [usage, overall and a provider limit]
-Spending this month (estimated): $20.13 across all providers.
-Overall ceiling: $20.00, reached.
-Anthropic: $12.00 of its $10.00 limit.
-Today: $0.00, with the built-in daily warning.
-Paused now: every provider, because the overall ceiling is reached. Also paused on their own: Anthropic (monthly limit reached).
-Monthly counts start again on 1 November.
-Send /budget all 31 and then /budget confirm to raise the ceiling.
+You've spent about $20.13 on AI this month.
+Monthly limit for everything: $20.00 (reached).
+Anthropic (AI service): $12.00 of your $10.00 limit.
+Today: $0.00.
+Paused now: everything, because your limit for everything is reached. Also paused: Anthropic (monthly limit is reached).
+Monthly totals reset on 1 November.
+To raise the limit for everything, send /budget all 31 and then /budget confirm, or change it under Assistant > Usage.
 [proposal, provider raise]
 Change the Anthropic monthly limit from $250.00 to $400.00?
 Anthropic spend so far: $296.82.
-Paid calls to Anthropic resume once it is applied.
+The assistant can use Anthropic again once you confirm.
 Send /budget confirm within 2 minutes to apply it. Any other message cancels it.
 [applied, provider raise]
 Done. The Anthropic monthly limit is now $400.00 (it was $250.00).
-Paid calls to Anthropic resume now.
+The assistant can use Anthropic again now.
 [record, provider raise]
 Anthropic monthly limit changed from $250.00 to $400.00
 [refusal, force]
-$400.00 is above the $250.00 a month that /budget sets without a second word. If you mean it, send /budget anthropic 400 force.
+$400.00 a month is a big limit. If you mean it, send /budget anthropic 400 yes.
 [proposal, overall raise]
-Change the overall monthly ceiling from $20.00 to $31.00?
+Change the monthly limit for everything from $20.00 to $31.00?
 Spend so far this month: $20.13.
-Paid calls resume once it is applied.
+The assistant can answer again once you confirm.
 Send /budget confirm within 2 minutes to apply it. Any other message cancels it.
 [applied, overall raise]
-Done. The overall monthly ceiling is now $31.00 (it was $20.00).
-Paid calls resume now.
+Done. The monthly limit for everything is now $31.00 (it was $20.00).
+The assistant can answer again now.
 [record, overall raise]
-Overall ceiling changed from $20.00 to $31.00
+Monthly limit for everything changed from $20.00 to $31.00
 [refusal, off with nothing else limiting]
-OpenAI would have no monthly stop at all: the overall ceiling is off. If you mean it, send /budget openai off force.
+This removes OpenAI's limit, and you have no limit for everything, so nothing would stop its spending. To go ahead, send /budget openai off yes.
 [proposal, provider off force]
 Remove the OpenAI monthly limit of $75.00?
 OpenAI spend so far: $77.05.
-OpenAI will have no monthly limit, and nothing else limits it: the overall ceiling is off.
-Paid calls to OpenAI resume once it is applied.
+OpenAI will have no monthly limit, and nothing else limits it: there's no limit for everything.
+The assistant can use OpenAI again once you confirm.
 Send /budget confirm within 2 minutes to apply it. Any other message cancels it.
 [record, provider off]
 OpenAI monthly limit of $75.00 removed
 [refusal, a first limit turns the ceiling off]
-A first provider limit turns the overall ceiling off, so every provider without a limit of its own would have no monthly stop. If you mean it, send /budget anthropic 10 force. To keep a ceiling as well, send /budget all <USD> afterwards.
+Heads-up: this turns off your $20.00 limit for everything, and only Anthropic would have a limit. To go ahead, send /budget anthropic 10 yes.
 [proposal, a first limit with force]
 Set a monthly limit of $10.00 for Anthropic?
 Anthropic spend so far: $0.00.
-The overall ceiling of $20.00 turns off while you have provider limits, so providers without a limit of their own have no monthly stop and its pause ends once it is applied.
+This turns off your $20.00 limit for everything: after it, only the AI services you give a limit have one, and the pause it caused ends once you confirm.
 Send /budget confirm within 2 minutes to apply it. Any other message cancels it.
 [refusal, off under a ceiling]
-Removing it lets Anthropic spend up to the overall ceiling of $5000.00, above the $250.00 a month that /budget sets without a second word. If you mean it, send /budget anthropic off force.
+This removes Anthropic's limit, so only your $5000.00 limit for everything would stop it. To go ahead, send /budget anthropic off yes.
 [proposal, off under a ceiling with force]
 Remove the Anthropic monthly limit of $10.00?
 Anthropic spend so far: $2.00.
-Anthropic will have no monthly limit; the overall ceiling of $5000.00 still applies.
+Anthropic will have no monthly limit; your $5000.00 limit for everything still applies.
 Send /budget confirm within 2 minutes to apply it. Any other message cancels it.
 [replies, timing]
-The spending limits are not ready yet: the device is still starting, or its clock is not set. Try again in a minute.
+Spending limits can't be changed until the device has set its clock. Try again in a minute; if this keeps happening, check the device's Wi-Fi.
 That message was sent more than 2 minutes before it arrived, so it changed nothing. Send it again if you still want the change.
-That confirmation was sent before the change it would confirm, so nothing changed. To try again, send /budget anthropic 70.
+Nothing changed. Send your /budget change again, then /budget confirm.
 [replies, confirm paths]
-The change could not be stored, so nothing changed. To try again, send /budget anthropic 70.
-The limits changed since that was proposed, so nothing changed. $900.00 is above the $250.00 a month that /budget sets without a second word. If you mean it, send /budget anthropic 900 force.
+Couldn't save the change, so nothing changed. To try again, send /budget anthropic 70. (ref B01)
+Something changed since you asked (your limits, or this month's spending passed a limit), so your change wasn't made. $900.00 a month is a big limit. If you mean it, send /budget anthropic 900 yes.
 Cancelled. Nothing changed.
 No change is waiting.
 [help]
 Spending commands:
-/usage - this month's spending, limits and what is paused
-/budget <provider> <USD> - set a provider's monthly limit
-/budget all <USD> - set the overall monthly ceiling
-/budget <provider> off - remove a provider's limit
-/budget confirm - apply the change just proposed (within 2 minutes); /budget cancel drops it
-/budget profile <tiny|small|medium|large|full> - how much conversation replies carry (default full)
-Providers: cumulo, openai, anthropic, mistral, zai, custom, tavily. A raise above $250.00, or to more than 10 times the limit, needs the word force after the amount; the reply says when a change needs it for another reason.
+/usage - this month's spending and limits
+/budget and a service name from /usage, then the amount (for example /budget openai 30) - a monthly limit for one AI service
+/budget all 30 - set one $30 limit for everything
+/budget and a service name, then off (for example /budget openai off) - remove that AI service's limit
+/budget confirm - apply the change you just asked for (within 2 minutes); /budget cancel drops it
+/budget profile small - replies remember less of the chat and cost less (choices: tiny, small, medium, large, full; full is the default)
+AI services: cumulo, openai, anthropic, mistral, zai, custom, tavily. For a big raise the device asks you to add the word yes.
 [notice, provider limit, a raise that needs force]
-Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $250.00 limit you set. The other AI services keep working. It starts again on 1 November. To raise it now, reply /budget anthropic 450 force and then /budget confirm, or use the device's web page under Assistant > Usage.
+Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $250.00 limit you set. The other AI services keep working. It starts again on 1 November. Reply /budget anthropic 450 yes and then /budget confirm to raise its monthly limit to $450.00.
 [notice, provider limit]
-Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $50.00 limit you set. The other AI services keep working. It starts again on 1 November. To raise it now, reply /budget anthropic 76 and then /budget confirm, or use the device's web page under Assistant > Usage.
+Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $50.00 limit you set. The other AI services keep working. It starts again on 1 November. Reply /budget anthropic 76 and then /budget confirm to raise its monthly limit to $76.00.
 [notice, overall ceiling]
-Paid AI calls are paused. This month's estimated spend ($20.13) reached the monthly spend ceiling of $20.00, so replies, helpers, voice, photo and image features stay off until the ceiling is raised or the month ends. Paid calls resume on 1 November, or as soon as the ceiling is raised on the device's web page (Assistant > Usage). Reply /budget all 31 and then /budget confirm to raise the ceiling to $31.00.
+The assistant is paused: this month's spending ($20.13) reached your $20.00 limit for everything. It starts again on 1 November. Reply /budget all 31 and then /budget confirm to raise the limit to $31.00. Or raise it on the device's web page under Assistant > Usage.
 [model, head paused, failover]
-The assistant runs on Anthropic, claude-opus-5 (your choice).
-Last reply (3 min ago): Mistral, mistral-medium-latest. It started on Anthropic and moved to Mistral.
-Paused now: Anthropic (monthly limit reached) and OpenAI (monthly limit reached). Replies use the next provider in your order until Anthropic is available again; the choice above stays.
-The model named is the one the device asked for; the provider's exact version is not recorded yet.
+The assistant answers with Anthropic, your choice (model: claude-opus-5).
+Last reply (3 min ago): Mistral (model: mistral-medium-latest). It switched from Anthropic to Mistral partway.
+Paused now: Anthropic (monthly limit is reached) and OpenAI (monthly limit is reached). A backup is answering while your usual AI service (Anthropic) is paused. It switches back by itself when Anthropic is available again.
 [model, nothing paused, exact id recorded]
-The assistant runs on Anthropic, claude-opus-5 (your choice).
-Last reply (3 min ago): Anthropic, claude-opus-5 (the provider answered as claude-opus-5-20261001).
-Nothing is paused.
+The assistant answers with Anthropic, your choice (model: claude-opus-5).
+Last reply (3 min ago): Anthropic (model: claude-opus-5-20261001).
+Everything is running.
 [model, first boot]
-The assistant runs on OpenAI, gpt-5.6-luna (the first provider in your order).
-No reply has run since the device started.
-Nothing is paused.
+The assistant answers with OpenAI, the first AI service in your order (model: gpt-5.6-luna).
+No replies yet since the device started.
+Everything is running.
 [model, chosen provider has no key]
-Your choice is OpenAI, which has no key, so the assistant runs on Anthropic, claude-sonnet-5.
-No reply has run since the device started.
-Nothing is paused.
+You chose OpenAI, but it has no access key, so the assistant answers with Anthropic (model: claude-sonnet-5). Add OpenAI's key under Assistant > Models to use it.
+No replies yet since the device started.
+Everything is running.

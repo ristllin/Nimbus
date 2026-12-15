@@ -41,13 +41,16 @@ std::string joinList(const std::vector<std::string>& items) {
 
 // A parked provider's reason by the one cause decision (billing_refusal.h refusalWordsFor, lane E2-COPYA): "out of
 // credit" only at HTTP 402 or the router's typed reason.
-std::string parkedReason(const std::string& provider, ParkKind kind) {
+RefusalWords parkedWords(const std::string& provider, ParkKind kind) {
   ParkEntry e[ProviderPark::kMaxProviders];
   const size_t n = providerPark().snapshot(e, ProviderPark::kMaxProviders, 0);
   int status = 0;
   for (size_t i = 0; i < n; ++i)
     if (provider == e[i].provider) status = e[i].httpStatus;
-  switch (refusalWordsFor(kind, providerPark().causeOf(provider.c_str()), status, false)) {
+  return refusalWordsFor(kind, providerPark().causeOf(provider.c_str()), status, false);
+}
+std::string parkedReason(const std::string& provider, ParkKind kind) {
+  switch (parkedWords(provider, kind)) {
     case RefusalWords::Credit:
     case RefusalWords::RouterCredit: return "out of credit";
     case RefusalWords::Limit: return "account refusing requests";
@@ -146,14 +149,12 @@ std::string causeLines(const LimitsView& v) {
     const ParkCause cause = providerPark().causeOf(p.c_str());
     if (v.usageLimited(p))
       out += "\n" + name + ": raise the usage limit you set for it under Assistant > Usage, or wait for it to reset.";
-    if (cause == ParkCause::KeyBudget)
-      out += "\n" + name + ": raise this device's limit on the Cumulo website.";
-    else if (cause == ParkCause::Suspended)
-      out += "\n" + name + ": the account is on hold; contact Cumulo through its website.";
-    else if (kind == (uint8_t)ParkKind::Billing)
-      out += "\n" + name + ": add credit on " + nameOf(p) + "'s website.";
-    else if (kind == (uint8_t)ParkKind::Auth)
-      out += "\n" + name + ": get a new access key from " + nameOf(p) + "'s website and paste it under Assistant > Models.";
+    if (kind == (uint8_t)ParkKind::Billing || kind == (uint8_t)ParkKind::Auth || cause != ParkCause::Unspecified) {
+      // The one cause decision's step (E2-COPYA): "add credit" only at HTTP 402 or the router's typed reason.
+      std::string fix = refusalFix(parkedWords(p, (ParkKind)kind));
+      if (!fix.empty() && fix[0] >= 'A' && fix[0] <= 'Z') fix[0] = static_cast<char>(fix[0] - 'A' + 'a');
+      out += "\n" + name + ": " + fix + ".";
+    }
   }
   return out;
 }
