@@ -6172,7 +6172,8 @@ static void runCardFormatNow() {
   // Fed: the loop is still on the watchdog here. A turn mid-provider-call can outlive the wait: its card calls then
   // wait on the card lock this format holds to the restart, and the barrier refuses its store writes.
   const bool quiesced = agent::telegram::quiesce(7000);
-  (void)nimbus::sysreap::reapTaskWithin("tg_poll", 500);   // E2-M1: its 24 KB stack back before the format's hold
+  // E2-M1: its 24 KB stack back before the format's hold; only when it ended (a task still in a call cannot be reaped).
+  if (quiesced) (void)nimbus::sysreap::reapTaskWithin("tg_poll", 500);
   nimbus::errlog::setSuspended(true);   // the durable log's file closed: RAM only until the restart
   esp_task_wdt_delete(nullptr);         // off the watchdog for the lock wait and the tries (MICREC pattern)
   const uint32_t t0 = millis();
@@ -6246,8 +6247,9 @@ static bool runFactoryResetStep(nimbus::orch::ResetStep step) {
       // One more bounded chance for a turn that outlived the first quiesce to end
       // before LittleFS is unmounted under it (returns at once when the poll task
       // is already gone, or never existed in Notifier mode).
-      agent::telegram::quiesce(3000);
-      (void)nimbus::sysreap::reapTaskWithin("tg_poll", 500);   // E2-M1: its 24 KB stack back before the scrub
+      // E2-M1: its 24 KB stack back before the scrub, only when it ended: after a timeout the task is still in a
+      // call, cannot be reaped, and a wait for it would only take from the watchdog's 8 s.
+      if (agent::telegram::quiesce(3000)) (void)nimbus::sysreap::reapTaskWithin("tg_poll", 500);
       return agent::memory::scrubInternalFs();   // false: an erase failed, stop here
     case ResetStep::Restart:
       delay(50);
@@ -6351,7 +6353,8 @@ void loop() {
       emitMenuActionFeedback(nimbus::action::MenuAction::Reset,
                              nimbus::action::Outcome::Failed);   // error tone
     } else if (g_factoryEraseSd &&
-               (agent::telegram::quiesce(7000), (void)nimbus::sysreap::reapTaskWithin("tg_poll", 500),   // E2-M1: before the erase
+               // E2-M1: the poll task reaped before the erase, only when it ended (never a wait after a timeout)
+               ((void)(agent::telegram::quiesce(7000) && nimbus::sysreap::reapTaskWithin("tg_poll", 500)),
                 nimbus::errlog::setSuspended(true),
                 !agent::memory::eraseAllPrivateData())) {
       // Release-gate finding 2026-10-04: the sweep used to race the live
