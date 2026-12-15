@@ -164,8 +164,13 @@ test('a slow 30 s download completes', async ({ page }) => {
   await page.route('**/api/files/dl**', async (r) => { await sleep(30000); await r.fulfill({ status: 200, contentType: 'application/octet-stream', body: 'x'.repeat(5000) }); });
   await seedToken(page);
   await openApp(page);
-  const n = await page.evaluate(() => cardFetch('/api/files/dl?project=p&name=n', null, 2, true).then((r) => r.blob()).then((b) => b.size));
-  expect(n).toBe(5000);
+  const dl = page.waitForEvent('download', { timeout: 45000 });
+  const done = await page.evaluate(() => dlFile('p', 'n.bin').then(() => 'saved', (e) => 'failed ' + e));
+  expect(done).toBe('saved');
+  const d = await dl;
+  expect(d.suggestedFilename()).toBe('n.bin');
+  const fs = await import('node:fs');
+  expect(fs.statSync(await d.path()).size).toBe(5000);
 });
 
 // Second read 2: a write ends the merging of reads that began before it; callers of one address each read their own
@@ -220,4 +225,109 @@ test('the moderation tick stays ticked after Save while an older /api/orch read 
   await expect(page.locator('#modmsg')).toHaveText('Saved.', { timeout: 15000 });
   await page.waitForTimeout(12000);   // the held old answers land, and the 5 s polls run
   await expect(page.locator('#modInbound')).toBeChecked();
+});
+
+// Third read 1: a save made while a poll of an address is in flight must not leave the queue holding duplicates of
+// that address. The old read's end removed the map entry by address, so it removed the newer read's entry and every
+// later tick queued one more read of it, once per save. After the saves are worked off, the timer's reads of the
+// address merge again: at most one of them waits.
+test('after saves made while a poll is in flight, later polls of that address still merge', async ({ page }) => {
+  test.setTimeout(60000);
+  let gets = 0;
+  await page.route('**/api/wakeups', async (r) => {
+    if (r.request().method() !== 'GET') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    gets++;
+    await sleep(1000);
+    await r.fulfill({ status: 200, contentType: 'application/json', body: '{"n":' + gets + '}' });
+  });
+  await seedToken(page);
+  await openApp(page);
+  await page.evaluate(async () => {
+    window._tick = setInterval(() => { fetch('/api/wakeups').catch(() => {}); }, 250);
+    const fd = () => { const f = new FormData(); f.append('k', 'v'); return f; };
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      await fetch('/api/wakeups', { method: 'POST', body: fd() });
+    }
+  });
+  await page.waitForTimeout(8000);   // the reads queued by the saves are worked off
+  const waiting = [];
+  for (let i = 0; i < 12; i++) {
+    await page.waitForTimeout(400);
+    waiting.push(await page.evaluate(() => window._readQueueLength('/api/wakeups')));
+  }
+  await page.evaluate(() => clearInterval(window._tick));
+  expect(Math.max(...waiting)).toBeLessThanOrEqual(1);
+});
+
+// Third read 2: the mic meter posts a capture every 250 ms; it changes nothing a read returns, so reads still merge.
+test('reads still merge while the mic meter posts', async ({ page }) => {
+  test.setTimeout(45000);
+  let gets = 0;
+  await page.route('**/api/audio/mic', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"rms":0,"peak":0}' }));
+  await page.route('**/api/wakeups', async (r) => {
+    gets++;
+    await sleep(1500);
+    await r.fulfill({ status: 200, contentType: 'application/json', body: '{"n":' + gets + '}' });
+  });
+  await seedToken(page);
+  await openApp(page);
+  const out = await page.evaluate(async () => {
+    const a = fetch('/api/wakeups').then((r) => r.json());
+    await fetch('/api/audio/mic', { method: 'POST' });
+    const b = fetch('/api/wakeups').then((r) => r.json());
+    await fetch('/api/audio/mic', { method: 'POST' });
+    const c = fetch('/api/wakeups').then((r) => r.json());
+    return [await a, await b, await c];
+  });
+  expect(out[1]).toEqual(out[0]);
+  expect(out[2]).toEqual(out[0]);
+  expect(gets).toBe(1);
+});
+
+// Third read 3: a read sent while a write is in flight may be served from the state before the write; once the write
+// has settled, a read is a new request.
+test('a read after a write settles is new, even if one was sent while the write ran', async ({ page }) => {
+  test.setTimeout(45000);
+  let gets = 0;
+  await page.route('**/api/wakeups', async (r) => {
+    if (r.request().method() !== 'GET') { await sleep(800); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }
+    gets++;
+    await sleep(1500);
+    await r.fulfill({ status: 200, contentType: 'application/json', body: '{"n":' + gets + '}' });
+  });
+  await seedToken(page);
+  await openApp(page);
+  const out = await page.evaluate(async () => {
+    const f = new FormData(); f.append('k', 'v');
+    const w = fetch('/api/wakeups', { method: 'POST', body: f });
+    await new Promise((r) => setTimeout(r, 100));
+    const a = fetch('/api/wakeups').then((r) => r.json());   // sent while the write runs
+    await w;
+    const b = fetch('/api/wakeups').then((r) => r.json());   // after it settled: a new request
+    return [await a, await b];
+  });
+  expect(out[1].n).toBeGreaterThan(out[0].n);
+});
+
+// Third read 4: the file upload goes through XMLHttpRequest; its completion ends merging too, so the list read after
+// an upload is a new request, not the one issued before it.
+test('a list read after an upload is a new request', async ({ page }) => {
+  test.setTimeout(45000);
+  let lists = 0;
+  await page.route('**/api/files/upload**', async (r) => { await sleep(300); await r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+  await page.route('**/api/files/list**', async (r) => {
+    lists++;
+    await sleep(1500);
+    await r.fulfill({ status: 200, contentType: 'application/json', body: '{"n":' + lists + ',"files":[]}' });
+  });
+  await seedToken(page);
+  await openApp(page);
+  const out = await page.evaluate(async () => {
+    const a = fetch('/api/files/list?project=p').then((r) => r.json());   // issued before the upload
+    await uploadFile(new File(['hello'], 'a.txt', { type: 'text/plain' }), 'p', null);
+    const b = fetch('/api/files/list?project=p').then((r) => r.json());
+    return [await a, await b];
+  });
+  expect(out[1].n).toBeGreaterThan(out[0].n);
 });

@@ -118,13 +118,14 @@ R"=====(
   // abort signal (the skill editor's save and delete are writes, and carry one).
 R"=====(
   const _gq=[],_gwait=new Map();let _gbusy=false;
-  window._readQueueLength=()=>_gq.length;   // for the page's own specs
+  window._readQueueLength=k=>k?_gq.filter(j=>j.key===k).length:_gq.length;   // for the page's own specs (k: one address)
+  window._readsStale=()=>_gwait.clear();   // a write outside this wrapper (the file upload's XHR) ends merging too
   function _gnext(){
     if(_gbusy||!_gq.length)return;
     const j=_gq.shift();_gbusy=true;
     const ac=typeof AbortController==='function'?new AbortController():null;
     const t=setTimeout(()=>{if(ac)ac.abort();},18000);
-    const end=()=>{clearTimeout(t);_gwait.delete(j.key);_gbusy=false;_gnext();};
+    const end=()=>{clearTimeout(t);if(_gwait.get(j.key)===j.p)_gwait.delete(j.key);_gbusy=false;_gnext();};
     j.run(ac?ac.signal:undefined).then(r=>r.blob().then(b=>new Response(b,{status:r.status,statusText:r.statusText,headers:r.headers})))
       .then(r=>{end();j.ok(r);},e=>{end();j.no(e);});
   }
@@ -140,11 +141,17 @@ R"=====(
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
     const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;});
     // A write makes every read after it a new request (second read 2): an answer issued before the write is never
-    // handed to a loader called after it (lane E2-UI1's refresh ordering stays whole).
-    if(opt.method&&opt.method!=='GET')_gwait.clear();
-    if(!api)return go();
+    // handed to a loader called after it (lane E2-UI1's refresh ordering stays whole). The map is cleared when the
+    // write starts and again when it settles, so a read sent while the write ran is not joined by a loader after it.
+    // A write that changes nothing a read returns does not clear it: the audio diagnostics (/api/audio/: the mic
+    // meter's capture every 250 ms, the tone, the loopback) only measure or sound and store nothing, and clearing on
+    // the meter's every post would stop all merging while it runs.
+    const write=!!(opt.method&&opt.method!=='GET');
+    const stale=write&&!(typeof url==='string'&&url.indexOf('/api/audio/')===0);
+    if(stale)_gwait.clear();
+    if(!api)return stale?go().then(r=>{_gwait.clear();return r;},e=>{_gwait.clear();throw e;}):go();
     let p=_gwait.get(url);
-    if(!p){p=new Promise((ok,no)=>{_gq.push({key:url,run:go,ok,no});_gnext();});_gwait.set(url,p);}
+    if(!p){const j={key:url,run:go};p=new Promise((ok,no)=>{j.ok=ok;j.no=no;});j.p=p;_gwait.set(url,p);_gq.push(j);_gnext();}
     return p.then(r=>r.clone());
   };
 })();
@@ -5429,7 +5436,7 @@ R"=====(
     let poll=null;
     if(base){poll=setInterval(()=>{fetch('/__upload_status?u='+uploadId).then(r=>r.ok?r.json():null)
       .then(p=>{if(p&&p.known&&p.total>0&&onPct)onPct(Math.min(100,Math.round(p.acked/p.total*100)));}).catch(()=>{});},400);}
-    const done=()=>{if(poll){clearInterval(poll);poll=null;}};
+    const done=()=>{if(poll){clearInterval(poll);poll=null;}if(window._readsStale)window._readsStale();};
     x.onload=()=>{done();if(x.status>=200&&x.status<300){try{resolve(JSON.parse(x.responseText||'{}'));}catch(e){resolve({});}}
       else{try{uploadFile.why=JSON.parse(x.responseText||'{}').error||'';}catch(e){uploadFile.why='';} reject(x.status);}};
     x.onerror=()=>{done();reject(0);};
