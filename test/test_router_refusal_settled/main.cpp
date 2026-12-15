@@ -553,8 +553,8 @@ static void test_the_budget_text_names_the_reason() {
     int status;
     const char* says;
   } rows[] = {
-      {"budget_exceeded", 402, "the monthly limit in your Cumulo account is reached"},
-      {"account_suspended", 403, "the account is on hold"},
+      {"budget_exceeded", 402, "this device's limit in your Cumulo account reached"},
+      {"account_suspended", 403, "account on hold"},
       {"insufficient_credits", 402, "out of credit"},
   };
   for (const auto& row : rows) {
@@ -569,7 +569,7 @@ static void test_the_budget_text_names_the_reason() {
     TEST_ASSERT_TRUE_MESSAGE(has(text, row.says), text.c_str());
     if (std::strcmp(row.reason, "insufficient_credits") != 0) {
       TEST_ASSERT_FALSE_MESSAGE(has(text, "out of credit"), text.c_str());
-      TEST_ASSERT_FALSE_MESSAGE(has(text, "its access key stopped working"), text.c_str());
+      TEST_ASSERT_FALSE_MESSAGE(has(text, "access key not working"), text.c_str());
     }
   }
 }

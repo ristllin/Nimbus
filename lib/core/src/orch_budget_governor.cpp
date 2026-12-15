@@ -303,7 +303,9 @@ BudgetAdvice governorNight(BudgetFile& f, const GovernorFacts& g) {
   a.fits = largestFit(f, g, a.fit);
   a.line = clampClause(a.clampDay, a.projectedMicro, g) + fitClause(a, g);
   a.record = fmt("Heads-up sent: on course for %s of the %s limit (%s)", Usd(a.projectedMicro).s,
-                 Usd(g.ceilingMicro).s, a.fits ? (std::string(slug(a.fit)) + " would fit").c_str() : "no setting fits");
+                 Usd(g.ceilingMicro).s,
+                 a.fits ? (std::string("memory setting ") + slug(a.fit) + " would keep it under").c_str()
+                        : "no smaller memory setting keeps it under");
   return a;
 }
 

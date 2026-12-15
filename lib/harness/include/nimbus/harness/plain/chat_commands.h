@@ -97,8 +97,8 @@ inline constexpr HelpLine kHelpLines[] = {
     {"prefs", "/prefs remove note and a name - make the assistant forget one thing"},
     {"fetch", "/fetch approve 4 - allow a download the assistant asked for (/fetch deny 4 refuses)"},
     {"usage", "/usage - what you've spent this month, your limits, and anything paused by a limit"},
-    {"budget", "/budget all 30 - set a $30 monthly spending limit (it asks you to confirm); /budget anthropic 30 sets "
-               "one for a single AI service"},
+    {"budget", "/budget all 30 - set a $30 monthly spending limit (it asks you to confirm); for one AI service, use "
+               "its name from /usage, like /budget anthropic 30"},
     {"model", "/model - which AI is answering you, and whether any is paused by a spending limit"},
     {"help", "/help - this list"},
 };

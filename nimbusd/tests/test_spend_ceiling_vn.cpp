@@ -203,7 +203,7 @@ static void checkWeb(ndtest::Ctx& c, const std::string& dataDir) {
   DaemonHttpTransport cl;
 
   Out st = req(cl, port, "GET", "/api/state", tok, "");
-  c.ok(has(st.body, "\"spend\":{\"limitCents\":2000") && has(st.body, "\"setupDefaults\":\"The assistant starts"),
+  c.ok(has(st.body, "\"spend\":{\"limitCents\":2000") && has(st.body, "\"setupDefaults\":\"The assistant pauses once"),
        "/api/state carries the ceiling and the setup line");
   Out o = req(cl, port, "GET", "/api/orch", tok, "");
   c.ok(has(o.body, "\"ceiling\":{\"limitCents\":2000"), "/api/orch usage carries the ceiling meter");

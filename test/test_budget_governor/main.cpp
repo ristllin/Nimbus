@@ -150,7 +150,7 @@ void test_an_overspend_month_tells_the_owner_once() {
   TEST_ASSERT_TRUE(a.line.find("Nothing changes unless you do.") != std::string::npos);
   TEST_ASSERT_TRUE(a.clampDay > 0);
   TEST_ASSERT_TRUE(a.line.find("monthly limit on " + dayMonthText(a.clampDay)) != std::string::npos);
-  TEST_ASSERT_TRUE(a.record.find("medium would fit") != std::string::npos);
+  TEST_ASSERT_TRUE(a.record.find("memory setting medium would keep it under") != std::string::npos);
   // Told on the night it first knew: three observed nights (2 to 4 November) and over the line.
   TEST_ASSERT_EQUAL(3, (int)s.toldAt[0]);
   s.run(31);   // December, the same spending: once more
@@ -345,7 +345,8 @@ void test_the_profile_command() {
   for (const char* bad : {"profile huge", "profile auto", "profile standard", "profile lean now", "profile 5"}) {
     r = parseBudgetArgs(bad);
     TEST_ASSERT_TRUE_MESSAGE(r.verb == BudgetVerb::Error, bad);
-    TEST_ASSERT_TRUE(r.error.find("Choose tiny, small, medium, large or full (the default).") != std::string::npos);
+    TEST_ASSERT_TRUE(r.error.find("Choose tiny, small, medium, large or full (the default).") != std::string::npos ||
+                     r.error.find("Send /budget profile and one name") != std::string::npos);
   }
   Command c;
   c.isCommand = true;
@@ -412,7 +413,7 @@ void test_the_owner_reads_tokens() {
                                          "conversation (about 24,000 tokens) and cost less") != std::string::npos,
                              a.line.c_str());
     TEST_ASSERT_TRUE_MESSAGE(a.line.find("ceiling") == std::string::npos, a.line.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(a.record.find("medium would fit") != std::string::npos, a.record.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(a.record.find("memory setting medium would keep it under") != std::string::npos, a.record.c_str());
     TEST_ASSERT_TRUE(a.record.size() <= 111);
     told++;
   }

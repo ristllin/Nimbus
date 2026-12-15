@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
-# class device_notes bytes=53835 ceiling=54203 entries=1451 sha8=603ea305
+# class device_notes bytes=53721 ceiling=54203 entries=1451 sha8=ffcb2466
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
 # class tool_results bytes=35557 ceiling=41962 entries=1068 sha8=fe3c6036
 # class side_prompts bytes=7395 ceiling=9795 entries=117 sha8=68383f73
@@ -671,7 +671,7 @@ device_notes	lib/core/src/orch_spend_ceiling.cpp	5f69b736	62	" Or raise it on th
 device_notes	lib/core/src/orch_spend_ceiling.cpp	b9ab7a14	48	"The assistant is paused: this month's spending ("
 device_notes	lib/core/src/orch_spend_ceiling.cpp	f22471d1	15	") reached your "
 device_notes	lib/core/src/orch_spend_ceiling.cpp	cf49452f	24	" limit. It starts again "
-device_notes	lib/core/src/orch_spend_ceiling.cpp	e7f6215a	47	"once the device is online and the month changes"
+device_notes	lib/core/src/orch_spend_ceiling.cpp	a1d67e07	55	"once the device has set its clock and the month changes"
 device_notes	lib/core/src/orch_spend_ceiling.cpp	0816446d	3	"on "
 device_notes	lib/core/src/orch_spend_ceiling.cpp	c5872aa0	16	"Assistant paused"
 device_notes	lib/core/src/orch_spend_ceiling.cpp	bae717f2	13	"This month's "
@@ -684,8 +684,8 @@ device_notes	lib/core/src/orch_spend_ceiling.cpp	6cca7211	7	"New: a "
 device_notes	lib/core/src/orch_spend_ceiling.cpp	d9351680	44	" monthly spending limit. So far this month: "
 device_notes	lib/core/src/orch_spend_ceiling.cpp	e7120900	58	". At the limit the assistant pauses until the month ends. "
 device_notes	lib/core/src/orch_spend_ceiling.cpp	92b9cb49	54	" It's already reached, so the assistant is paused now."
-device_notes	lib/core/src/orch_spend_ceiling.cpp	36dc7f46	142	"The assistant starts on a standard model, and helpers, photo captions and routines on the cheapest. It pauses once a month's spending reaches "
-device_notes	lib/core/src/orch_spend_ceiling.cpp	c29b8999	79	". Change models under Assistant > Models and the limit under Assistant > Usage."
+device_notes	lib/core/src/orch_spend_ceiling.cpp	b8bdbf66	39	"The assistant pauses once you've spent "
+device_notes	lib/core/src/orch_spend_ceiling.cpp	a7c5b74c	60	" on AI in a month. Change the limit under Assistant > Usage."
 device_notes	lib/core/src/orch_transcript.cpp	7abf7ef8	35	"\n[cut to fit this request: bytes 0-"
 device_notes	lib/core/src/orch_transcript.cpp	a4282e4b	4	" of "
 device_notes	lib/core/src/orch_transcript.cpp	ebe46b08	33	"; next part: results.get {\"tag\":\""

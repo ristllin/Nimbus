@@ -15,4 +15,4 @@ New: a $20.00 monthly spending limit. So far this month: $14.30. At the limit th
 [migration, clock unset]
 New: a $20.00 monthly spending limit. So far this month: $0.00. At the limit the assistant pauses until the month ends. Change it on the device's web page under Assistant > Usage.
 [setup]
-The assistant starts on a standard model, and helpers, photo captions and routines on the cheapest. It pauses once a month's spending reaches $20.00. Change models under Assistant > Models and the limit under Assistant > Usage.
+The assistant pauses once you've spent $20.00 on AI in a month. Change the limit under Assistant > Usage.

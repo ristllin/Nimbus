@@ -45,16 +45,15 @@ std::string pauseReason(const LimitsView& v, const std::string& provider, bool w
   const LimitRow* r = v.row(provider);
   const uint8_t bits = v.pausedBy(provider);
   if (withLimit && ((r && r->atLimit()) || (bits & kPauseProviderLimit)))
-    why.push_back("the monthly limit you set is reached, change it under Assistant > Usage");
-  if (v.usageLimited(provider)) why.push_back("the usage limit you set is reached, change it under Assistant > Usage");
+    why.push_back("monthly limit reached");
+  if (v.usageLimited(provider)) why.push_back("usage limit reached");
   if (bits & kPauseOwner) why.push_back("paused by you");
   const uint8_t kind = v.parkKindOf(provider);
   const ParkCause cause = providerPark().causeOf(provider.c_str());
-  if (cause == ParkCause::KeyBudget)
-    why.push_back("the monthly limit in your Cumulo account is reached, change it on the Cumulo website");
-  else if (cause == ParkCause::Suspended) why.push_back("the account is on hold");
-  else if (kind == (uint8_t)ParkKind::Billing) why.push_back("out of credit, add credit on their website");
-  else if (kind == (uint8_t)ParkKind::Auth) why.push_back("its access key stopped working, replace it under Assistant > Models");
+  if (cause == ParkCause::KeyBudget) why.push_back("this device's limit in your Cumulo account reached");
+  else if (cause == ParkCause::Suspended) why.push_back("account on hold");
+  else if (kind == (uint8_t)ParkKind::Billing) why.push_back("out of credit");
+  else if (kind == (uint8_t)ParkKind::Auth) why.push_back("access key not working");
   return joinList(why);
 }
 
@@ -89,9 +88,9 @@ std::string pausedLine(const LimitsView& v) {
 }
 
 std::string overallLine(const LimitsView& v) {
-  if (v.active) return "Monthly limit: " + formatUsd(v.limitMicro) + (v.frozen ? " (reached)." : ".");
-  return v.ownerSet ? std::string("Monthly limit: off.")
-                    : std::string("Monthly limit: set separately for each AI service, see below.");
+  if (v.active) return "Monthly limit for everything: " + formatUsd(v.limitMicro) + (v.frozen ? " (reached)." : ".");
+  return v.ownerSet ? std::string("Monthly limit for everything: off.")
+                    : std::string("Monthly limit for everything: off, because each AI service below has its own.");
 }
 
 std::string rowLine(const LimitsView& v, const LimitRow& r) {
@@ -109,12 +108,33 @@ std::string todayLine(const LimitsView& v) {
 
 std::string hintLine(const LimitsView& v) {
   if (v.frozen)
-    return "To raise it, send " + liftCommand(kBudgetAll, v.limitMicro, v.spentMicro) + " and then /budget confirm.";
+    return "To raise the limit for everything, send " + liftCommand(kBudgetAll, v.limitMicro, v.spentMicro) +
+           " and then /budget confirm, or change it under Assistant > Usage.";
   for (const LimitRow& r : v.rows)
     if (r.atLimit())
-      return "To raise it, send " + liftCommand(r.provider, r.capMicro, r.spentMicro) + " and then /budget confirm.";
-  return "To change a limit, send for example /budget anthropic 30 for one AI service, or /budget all 30 for "
-         "everything.";
+      return "To raise the " + nounOf(r.provider) + " limit, send " + liftCommand(r.provider, r.capMicro, r.spentMicro) +
+             " and then /budget confirm, or change it under Assistant > Usage.";
+  return "To change a limit, send for example /budget all 30 for everything, or an AI service's name from the list "
+         "above, like /budget anthropic 30.";
+}
+
+// What fixes a pause the limits do not (an access key, credit, an account): one line each, after the hint.
+std::string causeLines(const LimitsView& v) {
+  std::string out;
+  for (const std::string& p : pausedProviders(v)) {
+    const std::string name = titleName(p);
+    const uint8_t kind = v.parkKindOf(p);
+    const ParkCause cause = providerPark().causeOf(p.c_str());
+    if (cause == ParkCause::KeyBudget)
+      out += "\n" + name + ": raise this device's limit on the Cumulo website.";
+    else if (cause == ParkCause::Suspended)
+      out += "\n" + name + ": the account is on hold; contact Cumulo through its website.";
+    else if (kind == (uint8_t)ParkKind::Billing)
+      out += "\n" + name + ": add credit on " + nameOf(p) + "'s website.";
+    else if (kind == (uint8_t)ParkKind::Auth)
+      out += "\n" + name + ": get a new access key from " + nameOf(p) + "'s website and paste it under Assistant > Models.";
+  }
+  return out;
 }
 
 // The target provider's own pause before and after its limit changes ("" when neither).
@@ -136,11 +156,11 @@ std::string targetEffect(const BudgetPlan& p, const LimitsView& v, const std::st
 // What the overall ceiling does around a provider change ("" when nothing to say).
 std::string overallAroundProvider(const BudgetPlan& p, const LimitsView& v, const std::string& when) {
   if (p.overallActiveBefore && !p.overallActiveAfter)
-    return "Your overall " + formatUsd(v.limitMicro) + " limit stops applying while you have limits for single AI " +
-           "services, so AI services without their own limit have none" +
-           (p.overallFrozenBefore ? ", and its pause ends" + when : std::string("."));
+    return "This turns off your " + formatUsd(v.limitMicro) + " limit for everything: after it, only the AI services you "
+           "give a limit have one" + (p.overallFrozenBefore ? ", and the pause it caused ends" + when : std::string("."));
   if (!p.overallActiveBefore && p.overallActiveAfter)
-    return "With no limits for single AI services left, your overall " + formatUsd(v.limitMicro) + " limit applies again" +
+    return "With no limits for single AI services left, your " + formatUsd(v.limitMicro) +
+           " limit for everything applies again" +
            (p.overallFrozenAfter ? ", and this month's spending is over it, so the assistant pauses" + when
                                  : std::string("."));
   // The overall ceiling holds before and after: say so (unless the target's line did).
@@ -152,12 +172,12 @@ std::string overallAroundProvider(const BudgetPlan& p, const LimitsView& v, cons
 }
 
 std::vector<std::string> providerEffects(const BudgetPlan& p, const LimitsView& v, bool now) {
-  const std::string when = now ? " now." : " once it is applied.";
+  const std::string when = now ? " now." : " once you confirm.";
   std::vector<std::string> out;
   if (p.req.verb == BudgetVerb::Off)
     out.push_back(titleName(p.req.target) + (now ? " has" : " will have") + " no monthly limit" +
-                  (p.overallActiveAfter ? "; your overall " + formatUsd(p.overallLimitAfter) + " limit still applies."
-                                        : std::string(", and nothing else limits it: the overall limit is off.")));
+                  (p.overallActiveAfter ? "; your " + formatUsd(p.overallLimitAfter) + " limit for everything still applies."
+                                        : std::string(", and nothing else limits it: there's no limit for everything.")));
   for (const std::string& line : {targetEffect(p, v, when), overallAroundProvider(p, v, when)})
     if (!line.empty()) out.push_back(line);
   return out;
@@ -165,7 +185,7 @@ std::vector<std::string> providerEffects(const BudgetPlan& p, const LimitsView& 
 
 std::vector<std::string> overallEffects(const BudgetPlan& p, const LimitsView& v, bool now) {
   std::vector<std::string> out;
-  const std::string when = now ? " now." : " once it is applied.";
+  const std::string when = now ? " now." : " once you confirm.";
   if (p.overallFrozenBefore && !p.overallFrozenAfter) {
     std::vector<std::string> still;
     for (const std::string& q : pausedProviders(v)) still.push_back(nameOf(q));
@@ -177,7 +197,7 @@ std::vector<std::string> overallEffects(const BudgetPlan& p, const LimitsView& v
     out.push_back("The assistant stays paused: this month's spending is already over the new limit.");
   }
   if (!p.overallActiveBefore && !v.ownerSet && v.anyLimit())
-    out.push_back("Your limits for single AI services keep applying as well.");
+    out.push_back("The limits you set for single AI services stay too.");
   return out;
 }
 
@@ -223,11 +243,13 @@ std::string choiceLine(const ModelFacts& f) {
   if (f.runsOnHost.empty())
     return "No AI service is set up yet, so the assistant can't answer. Add an access key on the device's web page "
            "under Assistant > Models.";
-  const std::string runs = nameOf(f.runsOnHost) + (f.runsOnModel.empty() ? "" : " (" + f.runsOnModel + ")");
-  if (f.chosenHost.empty()) return "The assistant answers with " + runs + ", the first AI service in your order.";
-  if (f.chosenHost == f.runsOnHost) return "The assistant answers with " + runs + ", your choice.";
-  return "You chose " + nameOf(f.chosenHost) + ", but it has no access key, so the assistant answers with " + runs + ". Add " +
-         nameOf(f.chosenHost) + "'s key under Assistant > Models to use it.";
+  // The service by its name; the model id only after it (review: the customer reader, "(model: <id>)").
+  const std::string model = f.runsOnModel.empty() ? std::string() : " (model: " + f.runsOnModel + ")";
+  const std::string runs = nameOf(f.runsOnHost);
+  if (f.chosenHost.empty()) return "The assistant answers with " + runs + ", the first AI service in your order" + model + ".";
+  if (f.chosenHost == f.runsOnHost) return "The assistant answers with " + runs + ", your choice" + model + ".";
+  return "You chose " + nameOf(f.chosenHost) + ", but it has no access key, so the assistant answers with " + runs + model +
+         ". Add " + nameOf(f.chosenHost) + "'s key under Assistant > Models to use it.";
 }
 
 std::string lastLine(const ModelFacts& f) {
@@ -235,7 +257,7 @@ std::string lastLine(const ModelFacts& f) {
   if (!t.known) return "No replies yet since the device started.";
   const std::string model = !t.concreteModel.empty() ? t.concreteModel : t.model;
   std::string s = "Last reply (" + agoText(t.agoS) + ")";
-  s += t.ok ? ": " + nameOf(t.host) + (model.empty() ? std::string() : " (" + model + ")") + "."
+  s += t.ok ? ": " + nameOf(t.host) + (model.empty() ? std::string() : " (model: " + model + ")") + "."
             : " didn't go through on " + nameOf(t.host) + ".";
   if (!t.requestedHost.empty() && t.requestedHost != t.host)
     s += " It switched from " + nameOf(t.requestedHost) + " to " + nameOf(t.host) + " partway.";
@@ -262,7 +284,7 @@ std::string usageText(const LimitsView& v) {
     if (r.capMicro || r.spentMicro) s += "\n" + rowLine(v, r);
   s += "\n" + todayLine(v) + "\n" + pausedLine(v);
   if (!v.resetsOn.empty()) s += "\nMonthly totals reset on " + v.resetsOn + ".";
-  return s + "\n" + hintLine(v);
+  return s + "\n" + hintLine(v) + causeLines(v);
 }
 
 std::string proposalText(const BudgetPlan& p, const LimitsView& v) {
@@ -278,11 +300,12 @@ std::string appliedText(const BudgetPlan& p, const LimitsView& v) { return doneL
 
 std::string replanRefusedText(const BudgetPlan& p) {
   if (p.notReady) return p.why;   // the plan's own flag, never its words (lane E2-COPYB)
+  // Review copyb-05: the plan differs because a limit changed or because this month's spending crossed one.
+  const std::string lead = "Something changed since you asked (your limits, or this month's spending passed a limit), "
+                           "so your change wasn't made.";
   if (p.verdict == BudgetVerdict::Ok)   // the same command now states other effects: show them first
-    return "Your limits were changed somewhere else (for example on the web page) after this was suggested, so it "
-           "wasn't applied. Send " + budgetCommandText(p.req) + " again for a fresh suggestion.";
-  return "Your limits were changed somewhere else (for example on the web page) after this was suggested, so it "
-         "wasn't applied. " + p.why;
+    return lead + " Send " + budgetCommandText(p.req) + " again to see what it would do now.";
+  return lead + " " + p.why;
 }
 
 std::string storeFailedText(const BudgetRequest& req) {
@@ -306,7 +329,8 @@ std::string confirmMissText(BudgetConfirm::Ended why, const BudgetRequest& last)
     case E::Failed:
       return "The last change didn't go through." + again;
     case E::OutOfOrder:
-      return "That confirmation arrived out of order, so nothing changed." + again;
+      return "Nothing changed: that confirmation was older than the change it was for. Send your /budget change again, "
+             "then /budget confirm.";
     case E::Confirmed:
       return "Nothing is waiting: the last change is already applied.";
     case E::None:

@@ -215,7 +215,7 @@ static void test_frozen_reply_text_is_short_plain_and_names_the_way_out() {
   // the reply never promises "next month": it says the clock must be set first.
   f.monthKey = 0;
   TEST_ASSERT_FALSE(has(frozenReplyText(f), "next month"));
-  TEST_ASSERT_TRUE(has(frozenReplyText(f), "once the device is online and the month changes"));
+  TEST_ASSERT_TRUE(has(frozenReplyText(f), "once the device has set its clock and the month changes"));
 }
 
 // Round 3 (merge review 7): the paused reply is throttled. The owner's chat gets the full
@@ -236,7 +236,7 @@ static void test_the_paused_reply_is_throttled_and_others_get_one_neutral_line()
   const std::string other = frozenReplyTextOther();
   TEST_ASSERT_FALSE(has(other, "$"));
   TEST_ASSERT_FALSE(has(other, "Usage"));
-  TEST_ASSERT_TRUE(has(other, "can't answer right now"));
+  TEST_ASSERT_TRUE(has(other, "paused for now"));
   for (unsigned char ch : other) TEST_ASSERT_TRUE(ch >= 0x20 && ch < 0x7f);
   // The store asks the throttle, and main says which chat is the owner's.
   const std::string store = bodyOf(slurp("src/agent/spend_ceiling_store.cpp"),

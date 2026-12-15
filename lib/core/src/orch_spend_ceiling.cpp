@@ -296,7 +296,7 @@ std::string freezeNoticeText(const CeilingFacts& f) {
   const std::string d = resetDateText(f.monthKey);
   return "The assistant is paused: this month's spending (" + formatUsd(f.spentMicro) + ") reached your " +
          formatUsd(f.limitMicro) + " limit. It starts again " +
-         (d.empty() ? std::string("once the device is online and the month changes") : "on " + d) +
+         (d.empty() ? std::string("once the device has set its clock and the month changes") : "on " + d) +
          "." + ceilingLift(f);
 }
 
@@ -330,9 +330,8 @@ std::string noticeText(SpendCeiling::Notice kind, const CeilingFacts& f) {
 }
 
 std::string setupDefaultsText(uint64_t limitMicro) {
-  return "The assistant starts on a standard model, and helpers, photo captions and routines on the cheapest. It "
-         "pauses once a month's spending reaches " + formatUsd(limitMicro) +
-         ". Change models under Assistant > Models and the limit under Assistant > Usage.";
+  return "The assistant pauses once you've spent " + formatUsd(limitMicro) +
+         " on AI in a month. Change the limit under Assistant > Usage.";
 }
 
 // ---- the paid-call gate ------------------------------------------------------------

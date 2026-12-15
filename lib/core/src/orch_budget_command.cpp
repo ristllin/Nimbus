@@ -125,7 +125,8 @@ BudgetRequest profileOf(const std::vector<std::string>& w) {
   r.verb = BudgetVerb::Profile;
   if (w.size() == 1) return r;
   HistoryProfile p;
-  if (w.size() == 2 && parseHistoryProfile(lower(w[1]), p)) r.target = historyProfileSlug(p);
+  if (w.size() > 2) return errorOf("Send /budget profile and one name, for example /budget profile small.");
+  if (parseHistoryProfile(lower(w[1]), p)) r.target = historyProfileSlug(p);
   else return errorOf("There's no conversation memory setting called " + quoted(w[1]) +
                        ". Choose tiny, small, medium, large or full (the default).");
   return r;
@@ -135,6 +136,10 @@ constexpr const char* kAllOff = "The limit for everything can only be turned off
                                 "Assistant > Usage. To raise it, send for example /budget all 30.";
 constexpr const char* kNotReady =
     "Spending limits can't be changed yet because the device is still starting up. Try again in a minute.";
+// Review copyb-10: no clock can last past start-up (no time server answering).
+constexpr const char* kNoClock =
+    "Spending limits can't be changed until the device has set its clock. Try again in a minute; if this keeps "
+    "happening, check the device's Wi-Fi.";
 
 // The word that confirms a big change (lane E2-COPYB, the coordinator's ruling): "yes", with the earlier "force"
 // kept as a silent alias.
@@ -227,9 +232,8 @@ std::string offForceNeeded(const BudgetPlan& p) {
 std::string providerForceNeeded(const BudgetPlan& p, const LimitsView& v) {
   if (p.req.verb == BudgetVerb::Off) return offForceNeeded(p);
   if (p.overallActiveBefore && !p.overallActiveAfter)
-    return "Heads-up: setting a limit just for " + providerName(p.req.target) + " turns off your overall " +
-           formatUsd(v.limitMicro) + " limit, so other AI services would have no limit." +
-           forceAgain(p, " To do it anyway, send ");
+    return "Heads-up: this turns off your " + formatUsd(v.limitMicro) + " limit for everything, and only " +
+           providerName(p.req.target) + " would have a limit." + forceAgain(p, " To go ahead, send ");
   return std::string();
 }
 
@@ -322,7 +326,7 @@ BudgetAccess budgetAccessFor(const std::string& chatId, bool owner, bool voiceNo
 
 std::string budgetTimingRefusal(int64_t nowEpoch, int64_t msgDate) {
   if (nowEpoch < (int64_t)kCeilingClockValid)
-    return kNotReady;
+    return kNoClock;
   if (msgDate > 0 && nowEpoch - msgDate > (int64_t)(BudgetBounds::kConfirmWindowMs / 1000))
     return "That message was sent more than " + std::to_string(BudgetBounds::kConfirmWindowMs / 60000) +
            " minutes before it arrived, so it changed nothing. Send it again if you still want the change.";

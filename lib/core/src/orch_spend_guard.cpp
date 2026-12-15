@@ -55,11 +55,11 @@ std::string frozenReplyText(const CeilingFacts& f) {
   // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026).
   return "Not answered: this month's " + formatUsd(f.limitMicro) +
          " spending limit is reached. Raise it on the device's web page under Assistant > Usage, or replies start "
-         "again " + (d.empty() ? std::string("once the device is online and the month changes.") : "on " + d + ".");
+         "again " + (d.empty() ? std::string("once the device has set its clock and the month changes.") : "on " + d + ".");
 }
 
 std::string frozenReplyTextOther() {
-  return "The assistant can't answer right now. Please try again later.";
+  return "The assistant is paused for now. Ask the device's owner, or try again later.";
 }
 
 bool FrozenReplyThrottle::allow(const std::string& chat, bool owner, uint32_t episode, uint32_t nowMs) {
@@ -377,7 +377,7 @@ std::string breakerPausedText(BreakerTrip why, uint64_t capMicro) {
                                ? "they cost more than " + formatUsd(capMicro) + " in the last hour"
                                : "they started more than " + std::to_string((unsigned)kTurnRateMaxTurns) +
                                      " times in 10 minutes";
-  return "The assistant paused its routines and automatic tasks in this chat because " + what +
+  return "The assistant paused your routines and the other things it does on its own in this chat because " + what +
          ". Your own messages still get answers. Reply /resume to start them again.";
 }
 
