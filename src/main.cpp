@@ -3473,14 +3473,21 @@ static void otaEventHook(int ev, const char* a, const char* b) {
       if (owner.length()) {
         String msg = String("Version ") + a + " is ready";
         if (b && b[0]) { msg += ". What's new: "; msg += b; }
-        msg += ". Reply /update to install it, or use Software update on the device's web page.";
+        msg += ". Reply /update to install it, or press Install Update on the device's web page.";
         agent::telegram::send(owner, msg, /*block=*/false);
       }
       break;
     }
-    case otaupd::EvHeld:   // once per version, in place of EvAvailable (RB-OTA1)
-      agent::memory::captureEvent("ota", String("Version ") + a +
-                                             " is ready; it won't install by itself until it's checked with your AI service");
+    case otaupd::EvHeld:     // once per version, in place of EvAvailable (RB-OTA1)
+    case otaupd::EvBlocked:  // a release this version can't install over Wi-Fi (its minimum version)
+      // With automatic updates off nothing installs by itself, so the held row makes no promise (third read).
+      if (ev == otaupd::EvBlocked)
+        agent::memory::captureEvent("ota", String("Version ") + a + " is ready; it can't install over Wi-Fi on this version");
+      else if (agent::store::otaAutoUpdate())
+        agent::memory::captureEvent("ota", String("Version ") + a +
+                                               " is ready; it won't install by itself until it's checked with your AI service");
+      else
+        agent::memory::captureEvent("ota", String("Version ") + a + " is ready; it hasn't been checked with your AI service yet");
       if (!g_orchMode) break;
       {
         String owner = agent::orchestrator::firstAllowedChat();
@@ -3770,7 +3777,7 @@ void setup() {
       const char* w = why && why[0] ? why : "busy";
       agent::alogf("[ota] /update install refused: %s", w);
       // Its own cause and step, by the code; the auto-update setting decides the need-power promise.
-      return nimbus::ota::installRefusalCopy(w, /*chat=*/true, agent::store::otaAutoUpdate());
+      return nimbus::ota::installRefusalCopy(w, /*chat=*/true, agent::store::otaAutoUpdate() && !otaupd::held());
     }
     if (st == "error") {
       // The cause (otaupd::lastError()) is in the device log and on /api/state.
@@ -5759,7 +5766,7 @@ static void settleMenuAfterMutation(uint32_t now) {
       // wipe it in this same event pass (prism v3.1.0 finding).
       agent::alogf("[ota] menu install refused: %s", why ? why : "unknown");
       g_askOverride = String(nimbus::ota::installRefusalCopy(why, /*chat=*/false,
-                                                             agent::store::otaAutoUpdate())) +
+                                                             agent::store::otaAutoUpdate() && !otaupd::held())) +
                       "\nStill on version " NIMBUS_FW_VERSION ".";
       g_askSticky = true; g_askPage = 0;
       installRefusedAsk = true;

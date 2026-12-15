@@ -4193,7 +4193,10 @@ void beginWeb(const WebConfig& wc) {
     // an honest one-line message the UI can show as-is (CUM-197).
     String body = ok ? String("{\"ok\":true,\"state\":\"checking\"}")
                      : String("{\"ok\":false,\"err\":\"") + why + "\",\"msg\":\"" +
-                       nimbus::ota::checkRefusalCopy(why) + "\"}";
+                       // The page has room for the whole cable way (the 48-character line is the screen's).
+                       (strcmp(why, "unsupported") ? nimbus::ota::checkRefusalCopy(why)
+                                                   : nimbus::ota::installRefusalCopy(why, /*chat=*/false, false)) +
+                       "\"}";
     r->send(ok ? 202 : 409, "application/json", body);
   });
   s_server.on("/api/ota/apply", HTTP_POST, [](AsyncWebServerRequest* r) {
@@ -4206,7 +4209,7 @@ void beginWeb(const WebConfig& wc) {
     // battery the accept carries a plain note instead (nimbus::ota::kHealthAdvisoryNote).
     // The person's line for the refusal, chosen by its code (installRefusalCopy); err stays the machine code.
     String body = !ok ? String("{\"ok\":false,\"err\":\"") + why + "\",\"msg\":\"" +
-                            nimbus::ota::installRefusalCopy(why, /*chat=*/false, agent::store::otaAutoUpdate()) +
+                            nimbus::ota::installRefusalCopy(why, /*chat=*/false, agent::store::otaAutoUpdate() && !otaupd::held()) +
                             "\"}"
                 : otaupd::healthAdvisory()
                     ? String("{\"ok\":true,\"note\":\"") + nimbus::ota::kHealthAdvisoryNote + "\"}"
