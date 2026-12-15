@@ -201,7 +201,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <div id=skList class=hint>loading&hellip;</div>
 <div class=row style="margin-top:10px"><label class=row style="gap:6px"><input type=checkbox id=skAuto> The assistant may approve its own skill changes</label></div>
 <label style="margin-top:10px">Skill ID <span class=hint>(a-z 0-9 - _ &middot; max 23 chars)</span></label>
-<div class=row><input id=skId placeholder="deep-research" style="max-width:200px"><button id=skLoad type=button>Load</button></div>
+<div class=row><div class=skbox><input id=skId placeholder="deep-research" autocomplete=off role=combobox aria-autocomplete=list aria-expanded=false aria-controls=skDrop><div id=skDrop role=listbox hidden></div></div><button id=skLoad type=button>Load</button></div>
 <textarea id=skMd rows=8 spellcheck=false placeholder="---&#10;title: My skill&#10;desc: WHEN to read this skill&#10;inject: spawn&#10;---&#10;Instructions the assistant follows when it reads this skill."></textarea>
 <div id=skNextWrap style="display:none;margin-top:6px">
 <label>Proposed edit <span class=hint>(the approved version above keeps running until you approve it)</span></label>

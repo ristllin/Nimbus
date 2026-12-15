@@ -5386,7 +5386,7 @@ function loadSkills(){
     $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No memory card answering - skills live on internal flash (read-only built-ins)')
       +(d.auto?' - the assistant may approve its own skill changes':'');
     const auto=$('skAuto'); if(auto)auto.checked=!!d.auto;
-    const sk=d.skills||[];
+    const sk=SKALL=d.skills||[];
     if(!sk.length){box.innerHTML='<span class=hint>No skills yet</span>';return;}
 )====="
     // Join only the metadata a skill actually carries, so a skill with no title/
@@ -5439,6 +5439,39 @@ function loadSkillMd(){
     $('skMsg').textContent='Not found - Save creates it';});
 }
 $('skLoad')&&($('skLoad').onclick=loadSkillMd);
+)====="
+// The Skill ID field is a search (owner, 15 Dec 2026): pressing into it drops down
+// the skills, typing filters them (id, title, desc), a click or arrows and Enter load
+// one as Load does. Every text goes in by textContent: a model or a person wrote it.
+R"=====(
+var SKALL=[],_skAct=-1;
+function _tx(t,c,x){const e=document.createElement(t);if(c)e.className=c;e.textContent=x;return e;}
+function skDrop(open){const dd=$('skDrop'),inp=$('skId'),q=inp.value.trim().toLowerCase(),
+  m=open?SKALL.filter(s=>[s.id,s.title,s.desc].some(x=>String(x||'').toLowerCase().includes(q))):[];
+  dd.textContent='';_skAct=-1;inp.removeAttribute('aria-activedescendant');
+  m.forEach((s,i)=>{const o=_tx('div','',''),t=s.desc||s.title;o.id='skOpt'+i;o.setAttribute('role','option');
+    o.dataset.skid=s.id;o.append(_tx('div','',s.id));if(t)o.append(_tx('div','hint',t));o.onclick=()=>skPick(s.id);dd.append(o);});
+  dd.hidden=!m.length;inp.setAttribute('aria-expanded',!!m.length);
+)====="
+  // A list running under the window's bottom edge (or the phone's tab bar) scrolls up
+  // into view, never past the field itself.
+R"=====(
+  const over=m.length&&dd.getBoundingClientRect().bottom-innerHeight+90;
+  if(over>0)scrollBy(0,Math.min(over,inp.getBoundingClientRect().top-8));}
+function skPick(id){$('skId').value=id;skDrop(false);loadSkillMd();}
+)====="
+// The field keeps focus while the list is pressed; arrows move, Enter picks (or loads the
+// typed id, as Load does), Escape closes.
+R"=====(
+if($('skDrop')){const inp=$('skId'),dd=$('skDrop');
+  inp.onfocus=inp.onclick=()=>{if(dd.hidden)skDrop(true);};
+  inp.oninput=()=>skDrop(true);inp.onblur=()=>skDrop(false);dd.onmousedown=e=>e.preventDefault();
+  inp.onkeydown=e=>{const k=e.key,os=dd.children,n=os.length,d=k==='ArrowDown'?1:k==='ArrowUp'?-1:0;
+    if(d){e.preventDefault();if(dd.hidden)skDrop(true);if(!n)return;if(os[_skAct])os[_skAct].removeAttribute('aria-selected');
+      _skAct=_skAct<0?(d>0?0:n-1):(_skAct+d+n)%n;const o=os[_skAct];o.setAttribute('aria-selected',true);
+      inp.setAttribute('aria-activedescendant',o.id);o.scrollIntoView({block:'nearest'});}
+    else if(k==='Escape'&&!dd.hidden){e.preventDefault();e.stopPropagation();skDrop(false);}
+    else if(k==='Enter'){e.preventDefault();const o=!dd.hidden&&os[_skAct];o?skPick(o.dataset.skid):(skDrop(false),loadSkillMd());}};}
 $('skSave')&&($('skSave').onclick=()=>{
   const id=$('skId').value.trim(),md=$('skMd').value;
   if(!id){toast('Enter a skill id first');return;}
@@ -5492,11 +5525,13 @@ R"=====(
         const h=document.createElement('h2');h.style.cssText='font-size:13px;margin:12px 0 4px';
         h.textContent='Skills (knowledge the assistant can read)';sp.appendChild(h);
         const wrap=document.createElement('div');wrap.style.cssText='display:flex;flex-wrap:wrap;gap:8px';
-        byG.skill.forEach(t=>{const card=document.createElement('div');
-          card.style.cssText='background:#181c20;border:1px solid #2a3138;border-radius:8px;padding:8px 10px;max-width:260px';
-          card.innerHTML='<div style="color:#7fd1c8;font-size:13px">'+(t.name||'').replace(/^skill:/,'').replace(/</g,'&lt;')+
-            '</div><div class=hint style="font-size:12px">'+(t.description||'').replace(/</g,'&lt;')+'</div>';
-          wrap.appendChild(card);});
+        byG.skill.forEach(t=>{const id=(t.name||'').replace(/^skill:/,''),c=_tx('button','skcard','');
+          c.type='button';c.append(_tx('div','',id),_tx('div','hint',t.description||''));
+)====="
+          // A card opens its skill in the editor, which sits far above the panel.
+R"=====(
+          c.onclick=()=>{$('skId').value=id;loadSkillMd();$('skId').scrollIntoView({block:'start'});};
+          wrap.append(c);});
         sp.appendChild(wrap);
       } else sp.innerHTML='<p class=hint>No skills installed</p>';
     }

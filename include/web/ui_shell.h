@@ -125,6 +125,13 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 #searchInput{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);font-size:16px;padding:15px 16px;margin:0}
 #searchInput:focus{outline:none;border-color:var(--line)}
 #searchResults{overflow-y:auto;padding:6px}
+.skbox{position:relative;flex:1;max-width:200px}
+#skDrop{position:absolute;top:100%;z-index:30;width:min(360px,calc(100vw - 56px));max-height:320px;overflow-y:auto;background:var(--raise3);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--shadow);padding:4px}
+#skDrop>div{padding:7px 9px;border-radius:8px;cursor:pointer}
+#skDrop>:hover,#skDrop>[aria-selected=true]{background:var(--teal-soft);outline:1px solid var(--teal-d)}
+#skDrop .hint{color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.skcard{background:#181c20;border:1px solid #2a3138;border-radius:8px;max-width:260px;text-align:left;font-weight:400}
+.skcard div{color:#7fd1c8;font-size:13px}.skcard .hint{font-size:12px;color:var(--ink3)}.skcard:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .sgroup{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);font-weight:700;padding:10px 10px 4px}
 .sresult{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--ink);padding:8px 10px;border-radius:9px;cursor:pointer;font-size:13.5px;font-weight:500}
 .sresult:hover,.sresult.sel{background:var(--teal-soft);color:var(--teal);filter:none}

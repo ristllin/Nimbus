@@ -89,3 +89,29 @@ test('F3: a memory embedding-error string with an HTML payload is escaped, not e
   // The onerror never ran.
   expect(await page.evaluate(() => window.__xssFired)).toBeUndefined();
 });
+
+test('E2-UI1: a skill id, title and desc with markup show as text in the search list and the cards', async ({ page }) => {
+  await seedToken(page);
+  const evil = { id: 'x<img src=x onerror="window.__xssFired=1">', title: '<b>t</b>' + IMG_PAYLOAD, desc: '<i>d</i>' + IMG_PAYLOAD };
+  const json = (body) => (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/skills/list', json({ sd: true, skills: [evil, { id: 'plain', title: IMG_PAYLOAD }] }));
+  await page.route('**/api/tools', json({ tools: [{ group: 'skill', name: 'skill:' + evil.id, description: evil.title }] }));
+  await page.route('**/api/skills/get**', json({ id: 'x', source: 'sd', md: 'x' }));
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  await page.locator('.subtab[data-sp=skills]').click();
+  await page.locator('#skId').click();
+  const drop = page.locator('#skDrop');
+  await expect(drop.locator('[role=option]')).toHaveCount(2);
+  await expect(drop.locator('[role=option]').first()).toContainText(evil.id);
+  await expect(drop.locator('[role=option]').first()).toContainText('<i>d</i>');   // the desc, as text
+  await expect(drop.locator('[role=option]').nth(1)).toContainText('<img src=x onerror');   // the title, as text
+  await expect(drop.locator('img, b, i')).toHaveCount(0);
+  const cards = page.locator('#skillspanel');
+  await expect(cards.locator('button.skcard')).toContainText(evil.id);
+  await expect(cards.locator('button.skcard')).toContainText('<b>t</b>');
+  await expect(cards.locator('img, b')).toHaveCount(0);
+  await cards.locator('button.skcard').click();
+  await expect(page.locator('#skId')).toHaveValue(evil.id);   // the id goes back into the field untouched
+  expect(await page.evaluate(() => window.__xssFired)).toBeUndefined();
+});

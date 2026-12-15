@@ -192,6 +192,10 @@ Saved instruction sets the assistant applies when it starts a matching session,
 on the SD card at `/mem/skills/<id>/SKILL.md`. You create, edit, and delete them
 here; a skill the assistant drafts arrives **pending your approval** and does
 nothing until you approve it (here, or `/skill approve <id>` in Telegram).
+Pressing into the **Skill ID** field lists your skills; typing narrows the list by
+id, title or description, and choosing one (click, tap, or arrow keys and Enter)
+opens it in the editor. An id that does not exist yet opens an empty editor, and
+**Save** creates it. Pressing a skill's card at the bottom of the page opens it too.
 
 ### Routines
 

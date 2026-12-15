@@ -113,6 +113,13 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 #searchInput{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);font-size:16px;padding:15px 16px;margin:0}
 #searchInput:focus{outline:none;border-color:var(--line)}
 #searchResults{overflow-y:auto;padding:6px}
+.skbox{position:relative;flex:1;max-width:200px}
+#skDrop{position:absolute;top:100%;z-index:30;width:min(360px,calc(100vw - 56px));max-height:320px;overflow-y:auto;background:var(--raise3);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--shadow);padding:4px}
+#skDrop>div{padding:7px 9px;border-radius:8px;cursor:pointer}
+#skDrop>:hover,#skDrop>[aria-selected=true]{background:var(--teal-soft);outline:1px solid var(--teal-d)}
+#skDrop .hint{color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.skcard{background:#181c20;border:1px solid #2a3138;border-radius:8px;max-width:260px;text-align:left;font-weight:400}
+.skcard div{color:#7fd1c8;font-size:13px}.skcard .hint{font-size:12px;color:var(--ink3)}.skcard:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .sgroup{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);font-weight:700;padding:10px 10px 4px}
 .sresult{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--ink);padding:8px 10px;border-radius:9px;cursor:pointer;font-size:13.5px;font-weight:500}
 .sresult:hover,.sresult.sel{background:var(--teal-soft);color:var(--teal);filter:none}
@@ -827,7 +834,7 @@ a.mdlk{color:var(--teal)}
 <div id=skList class=hint>loading&hellip;</div>
 <div class=row style="margin-top:10px"><label class=row style="gap:6px"><input type=checkbox id=skAuto> The assistant may approve its own skill changes</label></div>
 <label style="margin-top:10px">Skill ID <span class=hint>(a-z 0-9 - _ &middot; max 23 chars)</span></label>
-<div class=row><input id=skId placeholder="deep-research" style="max-width:200px"><button id=skLoad type=button>Load</button></div>
+<div class=row><div class=skbox><input id=skId placeholder="deep-research" autocomplete=off role=combobox aria-autocomplete=list aria-expanded=false aria-controls=skDrop><div id=skDrop role=listbox hidden></div></div><button id=skLoad type=button>Load</button></div>
 <textarea id=skMd rows=8 spellcheck=false placeholder="---&#10;title: My skill&#10;desc: WHEN to read this skill&#10;inject: spawn&#10;---&#10;Instructions the assistant follows when it reads this skill."></textarea>
 <div id=skNextWrap style="display:none;margin-top:6px">
 <label>Proposed edit <span class=hint>(the approved version above keeps running until you approve it)</span></label>
@@ -5178,7 +5185,7 @@ function loadSkills(){
     $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No memory card answering - skills live on internal flash (read-only built-ins)')
       +(d.auto?' - the assistant may approve its own skill changes':'');
     const auto=$('skAuto'); if(auto)auto.checked=!!d.auto;
-    const sk=d.skills||[];
+    const sk=SKALL=d.skills||[];
     if(!sk.length){box.innerHTML='<span class=hint>No skills yet</span>';return;}
 
     box.innerHTML=sk.map(s=>{
@@ -5226,6 +5233,29 @@ function loadSkillMd(){
     $('skMsg').textContent='Not found - Save creates it';});
 }
 $('skLoad')&&($('skLoad').onclick=loadSkillMd);
+
+var SKALL=[],_skAct=-1;
+function _tx(t,c,x){const e=document.createElement(t);if(c)e.className=c;e.textContent=x;return e;}
+function skDrop(open){const dd=$('skDrop'),inp=$('skId'),q=inp.value.trim().toLowerCase(),
+  m=open?SKALL.filter(s=>[s.id,s.title,s.desc].some(x=>String(x||'').toLowerCase().includes(q))):[];
+  dd.textContent='';_skAct=-1;inp.removeAttribute('aria-activedescendant');
+  m.forEach((s,i)=>{const o=_tx('div','',''),t=s.desc||s.title;o.id='skOpt'+i;o.setAttribute('role','option');
+    o.dataset.skid=s.id;o.append(_tx('div','',s.id));if(t)o.append(_tx('div','hint',t));o.onclick=()=>skPick(s.id);dd.append(o);});
+  dd.hidden=!m.length;inp.setAttribute('aria-expanded',!!m.length);
+
+  const over=m.length&&dd.getBoundingClientRect().bottom-innerHeight+90;
+  if(over>0)scrollBy(0,Math.min(over,inp.getBoundingClientRect().top-8));}
+function skPick(id){$('skId').value=id;skDrop(false);loadSkillMd();}
+
+if($('skDrop')){const inp=$('skId'),dd=$('skDrop');
+  inp.onfocus=inp.onclick=()=>{if(dd.hidden)skDrop(true);};
+  inp.oninput=()=>skDrop(true);inp.onblur=()=>skDrop(false);dd.onmousedown=e=>e.preventDefault();
+  inp.onkeydown=e=>{const k=e.key,os=dd.children,n=os.length,d=k==='ArrowDown'?1:k==='ArrowUp'?-1:0;
+    if(d){e.preventDefault();if(dd.hidden)skDrop(true);if(!n)return;if(os[_skAct])os[_skAct].removeAttribute('aria-selected');
+      _skAct=_skAct<0?(d>0?0:n-1):(_skAct+d+n)%n;const o=os[_skAct];o.setAttribute('aria-selected',true);
+      inp.setAttribute('aria-activedescendant',o.id);o.scrollIntoView({block:'nearest'});}
+    else if(k==='Escape'&&!dd.hidden){e.preventDefault();e.stopPropagation();skDrop(false);}
+    else if(k==='Enter'){e.preventDefault();const o=!dd.hidden&&os[_skAct];o?skPick(o.dataset.skid):(skDrop(false),loadSkillMd());}};}
 $('skSave')&&($('skSave').onclick=()=>{
   const id=$('skId').value.trim(),md=$('skMd').value;
   if(!id){toast('Enter a skill id first');return;}
@@ -5276,11 +5306,11 @@ function loadTools(){
         const h=document.createElement('h2');h.style.cssText='font-size:13px;margin:12px 0 4px';
         h.textContent='Skills (knowledge the assistant can read)';sp.appendChild(h);
         const wrap=document.createElement('div');wrap.style.cssText='display:flex;flex-wrap:wrap;gap:8px';
-        byG.skill.forEach(t=>{const card=document.createElement('div');
-          card.style.cssText='background:#181c20;border:1px solid #2a3138;border-radius:8px;padding:8px 10px;max-width:260px';
-          card.innerHTML='<div style="color:#7fd1c8;font-size:13px">'+(t.name||'').replace(/^skill:/,'').replace(/</g,'&lt;')+
-            '</div><div class=hint style="font-size:12px">'+(t.description||'').replace(/</g,'&lt;')+'</div>';
-          wrap.appendChild(card);});
+        byG.skill.forEach(t=>{const id=(t.name||'').replace(/^skill:/,''),c=_tx('button','skcard','');
+          c.type='button';c.append(_tx('div','',id),_tx('div','hint',t.description||''));
+
+          c.onclick=()=>{$('skId').value=id;loadSkillMd();$('skId').scrollIntoView({block:'start'});};
+          wrap.append(c);});
         sp.appendChild(wrap);
       } else sp.innerHTML='<p class=hint>No skills installed</p>';
     }
