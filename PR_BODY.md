@@ -1,55 +1,29 @@
-E2-PAR1: seven places where engine 2 gave a daily user less than v5.2.1 (parity audit of 15 Dec 2026)
+Page +2,537 B; esp32s3-cyd-e2 +2,104 B and esp32s3-cyd +2,580 B measured at 6068e55fc (the last commit adds 14 page bytes): over the 2,048 B per-env allowance, needs the coordinator's word.
 
-What works now
-- Item 6: no table names a tool no engine registers. move_file and read_pdf (and the dead rows selftest,
-  ledger_write, ledger_target, rename_file) are gone from the group line every request carries, the group table, the
-  unattended policy, the transcript rules and the docs the model reads. Class test:
-  tools/release_gate/test_tool_tables_registered.py. Ledger PC-0593.
-- Item 1: a long turn shows one progress line, in plain words ("Still working (45 s, step 3)."), and only on a turn
-  a person started; a wake-up's, reminder's or report's turn shows no line and no typing. test_plain_chat_binding
-  test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn. Ledger PC-0594.
-- Item 2: a routine or ask-first wake-up the assistant creates, or an edit that puts a routine back to waiting, makes
-  the device send the owner a line with /loop approve <id> (or deny), once, after the table's lock.
-  test_schedule_tool test_e2par1_the_owner_is_told_when_a_record_waits_for_him.
-- Item 4: a plain text is held 6 s on engine 2 too (was 2 s): a text and the photo after it get one reply.
-  test_tg_settle test_the_text_window_is_the_released_6000_ms_on_both_engines.
-- Item 7: /help says what /clear and /compact do on engine 2, on the device and on a hosted engine-2 instance (one
-  table, plain/chat_commands.h). test_plain_chat_commands (rendered), nimbusd test_engine2_parity.
-- Item 5: a routine fire runs under the owner's rounds setting (default 8, never under 6) and loop deadline (default
-  600 s, never under 180 s); its tool rounds run to the deadline, as on v5.2.1, and the last round (no tools) at most
-  90 s past it; 0.25 USD a fire, new on engine 2 (the coordinator's rulings). The fire paces between tool rounds and acknowledges a
-  message that arrives meanwhile, whatever the routine's chat. The engine-2 page shows the loop deadline control and
-  says it bounds each routine run, never under 180 s. test_unattended (rounds, time, spend lines; the ceiling; pace and ack), browser spec 120_e2_loop_deadline.
-- Item 3: a reply part that fails gets close tries: up to 6, 400 ms apart, none after 20 s, by TgSend and status
-  (a 4xx refusal not retried, a lost answer at most twice, a 429 by retry_after inside the bound and not at all
-  when retry_after cannot be read; a bad_alloc goes to the memory end). test_tg_reply_drain test_e2par1_*.
+# E2-UI1: the Skills page searches, cards open skills, refreshes keep unsaved edits, moderation words
 
-Image (base 1afcf836e and the tip built in this worktree)
-- esp32s3-cyd-e2 6,239,712 -> 6,242,336 B (+2,624 B); esp32s3-cyd 6,332,560 -> 6,332,720 B (+160 B).
-  tools/release_gate/image_budget.d/E2-PAR1.json: 3,072 B on the engine-2 envs (ruling 256, 15 Dec),
-  2,048 B on the others.
+## What works now
+- The Skill field is a search: focus or click drops down every skill (id, then its description or title), typing filters by id, title or description in any case, a click or arrows and Enter load it as Load does, Escape or a press elsewhere closes it; an unknown id still loads as "Not found - Save creates it"; with no skills it is a plain field. `105_skill_search` (red on 51eb80a2c).
+- Skill cards are `<button class=skcard>`: a press (mouse, touch, Enter) puts the id in the field, loads it, and scrolls the field and editor into view. `105_skill_search`.
+- Every skill id, title and description goes into the list and the cards by `textContent`. `70_xss_escaping` (E2-UI1 case).
+- A list near the window's bottom scrolls the page up; the list's max height is min(320px, 50vh) and it scrolls inside itself. `105_skill_search` (twelve skills, 520 px window).
+- No page refresh overwrites a control the person changed and has not saved (the Guest moderation tick that vanished in 5 s). An edit marks the control; every poller write goes through `_put` (leaves a marked or focused control alone; clears the mark when the device reports the same value); a successful save clears the marks of what it posted; a failed moderation or Downloads save says so and keeps the edit. `106_poll_keeps_edits` on the harness clock (red on 5cd3c0075).
+- The /api/orch route reads the three moderation write verdicts (a refused write answers 507 through the route's SaveScope, as before; nothing is dropped now). `test_nvs_full` discard ratchet webui.cpp 91 -> 88.
+- Safety > Moderation says who is screened (people approved on Telegram who are not admins: guests and users), that unapproved people get no answer, that the owner, the web page and voice are never screened, that with no one else approved the two checks cost nothing, and that the third switch covers downloads under Scan, then keep in anyone's chat. `107_moderation_words` (red on 89c9b7712).
+- The self-approve checkbox sits left of its label at phone width; the spec asserts that for it and the three moderation boxes.
 
-Cross-lane edits
-- lib/harness/include/nimbus/harness/plain/chat_binding.h (turn: personTurn_ and the reporter's quiet; progress
-  lambda; routineDeps' loopDeadlineS; ChatBindingDeps::loopDeadlineS)
-- lib/harness/src/plain_deliver.cpp (ProgressReporter text/tick/close), plain/deliver.h (ProgressEvent.person,
-  kProgressMaxLines 1)
-- lib/harness/include/nimbus/harness/plain/engine.h (TurnCeiling::ownTime, applyCeiling), plain_engine.cpp
-  clampLimits, plain/unattended.h and plain_unattended.cpp (routineCeiling)
-- lib/core/include/nimbus/net/tg_reply_drain.h (sendTgPartTried, tgRetryAfterS), tg_settle.h (one text window)
-- lib/core/src/orch_schedule_tool.cpp, orch/schedule_tool.h (Host::waitsForOwner)
-- src/agent/telegram.cpp (sendPartImpl, doSendMessageRaw/Impl's TgTry), orchestrator_plain.cpp (progressHooks),
-  loops_subsystem.cpp/.h (alertWaiting), schedule_device.cpp, commands_plain.cpp (kHelpLines)
-- nimbusd/src/engine2_host.h (typing), hosted_loops.h (alertWaiting)
+## Controls a poller writes, now guarded
+applyOrch (5 s): fetchpol, modInbound, modOutbound, modInjection, custBase, custConv, custModel, sttProv, ttsProv, ttsOn, loopRounds, the engine-2 rows, compactKB, tlsSlots, tlsVerify, capProbe, capProbeH, loopDeadline, sfxLvlN, sfxLvlO, sfxTheme, sfxVol, directive, the provider model selects (orchM_*, subM_*). applyState (3 s): autoUpd, usbCfm, lbRing, lbSaver, battMon, sleepMv, wakeMv, sleepOvr, brightOvr, battCapMah, battRtop, battRbot, battChem, battCells, battCurve, the battery-mode radios, mode, scrFlip, saverMin, tchCal, tSwap, tFlipX, tFlipY. loadMemStats (6 s): emb_provider, emb_model, emb_dims. loadTelegram (7 s): tgPublic. Already guarded and unchanged: orchLoop, midFail, codeSbx, orchTrace, orchHost, devName, devTz, day_starts, the prefs editor, the spend ceiling fields, the price rows. loadHealth and loadTenants write no control.
 
-Found, not fixed
-- A reply cut by a send failure past the 20 s bound is stored whole, nothing marks it as cut, the owner is not told,
-  and the assistant believes he read it (follow-up issue text in lanes/E2-PAR1/PROGRESS.md).
-- Engine 1's own group words for files_admin still say "moves" (engine 2 shows its own words instead).
-- Engine 1's own approval line keeps its lower-case first word (engine 2's is sentence case): it is a row of the
-  frozen engine-1 model-text catalog, so a capital there is a swap that needs a red scenario and parity rates, or the
-  orchestrator's re-baseline.
-- The hosted daemon's web page says the loop deadline is not used by the new engine (nimbusd/src/web_api.h:1134);
-  its routines take the 600 s default.
-- tests/hil has no leg for the progress line, the approval line, the resend, /help or a routine's limits; L48
-  (tests/hil/test_l48_coalesce_window.py, TEXT_WINDOW_MS = 6000) now holds on engine 2 images unchanged.
+## Routes per engine
+/api/skills/list and /api/skills/get: engine 1 and engine 2 on the device (web_skills.cpp), the hosted daemon (web_api.h skillsList, same body). /api/tools cards: the device lists one `skill:<id>` row per stored skill on both engines; the daemon lists none, so its page says "No skills installed" under the search, which still lists the daemon's stored skills. A built-in skill (engine 1) loads read-only as before. No new route.
+
+## Gates (final tip)
+Browser suite at d6b1a853b: 815 passed, 5 skipped, 6 failed, the same six as the base (12_render_fidelity memory x2 and 83_code_sandbox:134, each at both widths). Snapshot check OK. pre-commit over 51eb80a2c..HEAD passed. `python3 -m pytest tools/release_gate tools/release`: 1392 passed, 5 skipped. `make -C nimbusd test`: ALL NIMBUSD TESTS PASSED. Native: test_nvs_full, test_orch_moderation passed. Builds esp32s3-cyd-e2 and esp32s3-cyd: SUCCESS at tip and base.
+
+## Cross-lane edits
+include/web/ui_js.h 18-34 (the _mark/_put helpers), every poller write named above, 5440-5480 (skill search), loadTools skill cards; include/web/ui_shell.h 128-134; include/web/ui_agent.h 202-204; include/web/ui_loops.h 93-101; src/net/webui.cpp 2016-2025; test/test_nvs_full/main.cpp 1653; regenerated tools/webui_page.snapshot and nimbusd/src/webui_page.h.
+
+## Found, not fixed
+- The provider priority lists (renderPrio) save on each change and are redrawn from the device on every refresh, so a change whose save failed is drawn back to the stored order (the failure toast shows).
+- docs/spend-ceiling.md (in the docs pack) still says "screening of guests' messages"; true for guests, users are screened too. Left to keep the pack unchanged (no PC ledger entry spent).
