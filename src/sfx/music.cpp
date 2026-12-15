@@ -41,6 +41,9 @@ static bool              g_begun = false;
 // changed under it and yields immediately (a "play now" must interrupt, not wait
 // out the current track). The streaming loop captures it and bails when it moves.
 static volatile uint32_t g_gen = 0;
+// E2-OWN1: PCM bytes this track handed to the speaker (music task only), logged when the track ends, so a bench or
+// the owner's log reads that a played file really reached the speaker.
+static uint32_t g_fed = 0;
 
 // ⚠ ALL SD access in this file goes through agent::memory::Lock - the one mutex
 // this codebase uses to serialize the shared SD/SPI bus (memory_subsystem.h). The
@@ -185,6 +188,7 @@ static bool streamWav(const std::string& path, uint32_t gen) {
     { agent::memory::Lock sdlk; got = f.read(buf, want); }   // SD op under the bus lock
     if (got <= 0) break;
     solide::audio::spkFeedBytes(buf, (size_t)got);   // blocks on I2S DMA (yields) - NOT under a lock
+    g_fed += (uint32_t)got;
     left -= (uint32_t)got;
   }
   solide::audio::spkClose();
@@ -216,8 +220,10 @@ static void feedMp3Frame(Mp3Work* w, int samples, int channels) {
   if (channels == 2) {
     core::downmixStereoToMono(w->pcm, samples, w->mono);
     solide::audio::spkFeedBytes((const uint8_t*)w->mono, (size_t)samples * 2);
+    g_fed += (uint32_t)samples * 2;
   } else {
     solide::audio::spkFeedBytes((const uint8_t*)w->pcm, (size_t)samples * 2);
+    g_fed += (uint32_t)samples * 2;
   }
 }
 
@@ -402,6 +408,7 @@ static void playTrack(const std::string& name, uint32_t gen) {
              fmt = nimbus::orch::sniffFormat(head, n < 0 ? 0 : (size_t)n, name.c_str()); }
   }
   bool finished = true;
+  g_fed = 0;
   if (fmt == MediaFormat::Wav) {
     finished = streamWav(path, gen);
   } else if (fmt == MediaFormat::Mp3) {
@@ -412,6 +419,8 @@ static void playTrack(const std::string& name, uint32_t gen) {
   // Advance to the next track only on a NATURAL finish AND if nothing changed the
   // queue under us (a stop/skip/replace bumped g_gen); otherwise leave the queue as
   // the control op set it, so the task's next pass reads the right current track.
+  if (fmt != MediaFormat::Unknown)
+    agent::alogf("music: %s %s, %u B of PCM to the speaker", finished ? "played" : "stopped", name.c_str(), (unsigned)g_fed);
   if (finished) { Lock lk; if (g_gen == gen) g_q.trackFinished(); }
 }
 
