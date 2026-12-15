@@ -1235,6 +1235,7 @@ static void buildState(String& out) {
   d["otaNoImage"] = otaupd::lastSettle() == nimbus::ota::CheckSettle::NoImage;
   d["otaType"]  = otaupd::releaseType();
   d["otaErr"]   = otaupd::lastError();
+  d["otaErrInstall"] = otaupd::lastErrorWasInstall();   // the page's line: a failed install (U07) or check (U04)
   d["lastOta"]  = otaupd::lastResult();    // persisted outcome (ok/rollback/...)
   d["autoUpd"]  = agent::store::otaAutoUpdate();
   d["usbCfm"]   = agent::store::usbUpdateConfirm();  // require an on-device confirm before a USB update (CUM-391)
@@ -1472,7 +1473,7 @@ static void buildOrchState(String& out) {
     add("compactEff", "", 0);
     // Leftover a (E2-Z8, G83): the Memory page's earlier-engine panels engine 2 does not use; the earlier
     // memories themselves stay listed (search scope memories reads them, memory.edit changes them).
-    add("scratchview", "The assistant's notes are now on the Rules page.", 2);
+    add("scratchview", "The assistant's notes are now under Standing rules on the Memory page.", 2);
     add("cfg_rc", "", 1);
   }
   {
@@ -4205,7 +4206,8 @@ void beginWeb(const WebConfig& wc) {
     // battery the accept carries a plain note instead (nimbus::ota::kHealthAdvisoryNote).
     // The person's line for the refusal, chosen by its code (installRefusalCopy); err stays the machine code.
     String body = !ok ? String("{\"ok\":false,\"err\":\"") + why + "\",\"msg\":\"" +
-                            nimbus::ota::installRefusalCopy(why, /*chat=*/false) + "\"}"
+                            nimbus::ota::installRefusalCopy(why, /*chat=*/false, agent::store::otaAutoUpdate()) +
+                            "\"}"
                 : otaupd::healthAdvisory()
                     ? String("{\"ok\":true,\"note\":\"") + nimbus::ota::kHealthAdvisoryNote + "\"}"
                     : String("{\"ok\":true}");

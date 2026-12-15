@@ -176,3 +176,39 @@ test('factory reset confirm follows the erase-storage box', async ({ page }) => 
   await page.waitForTimeout(200);
   expect(posted).toBe(false);
 });
+
+// The copy pass of 15 Dec 2026 (second read): the status line reads as the device's screen does, never the
+// state plus the raw cause; a failed check request names its reference with no HTTP status; an unsupported
+// board is told the cable way, with the web flasher's address.
+test('the update status reads U04 for a failed check and U07 for a failed install, no raw cause', async ({ page }) => {
+  await seedToken(page);
+  await stateOf(page, { ota: 'error', otaErr: 'no-release', otaErrInstall: false });
+  await openUpdate(page);
+  await expect(page.locator('#fwState')).toContainText('(ref U04)');
+  await expect(page.locator('#fwState')).not.toContainText('no-release');
+});
+
+test('a failed install reads U07', async ({ page }) => {
+  await seedToken(page);
+  await stateOf(page, { ota: 'error', otaErr: 'sha-fail', otaErrInstall: true });
+  await openUpdate(page);
+  await expect(page.locator('#fwState')).toContainText("The update didn't install. (ref U07)");
+  await expect(page.locator('#fwState')).not.toContainText('sha-fail');
+});
+
+test('a refused check without a reason names U04 and no HTTP status', async ({ page }) => {
+  await seedToken(page);
+  await page.route('**/api/ota/check', (r) => r.fulfill({ status: 409, contentType: 'application/json', body: '{}' }));
+  await openUpdate(page);
+  await page.locator('#fwCheck').click();
+  await expect(page.locator('#fwMsg')).toContainText("Couldn't check for updates. Try again in a few minutes. (ref U04)");
+  await expect(page.locator('#fwMsg')).not.toContainText('409');
+});
+
+test('an unsupported board is told the cable way and the flasher address', async ({ page }) => {
+  await seedToken(page);
+  await stateOf(page, { ota: 'unsupported' });
+  await openUpdate(page);
+  await expect(page.locator('#fwMsg')).toContainText('docs.cumulo-nimbus.ai/flash');
+  await expect(page.locator('#fwMsg')).not.toContainText("aren't available");
+});

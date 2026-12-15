@@ -155,3 +155,30 @@ test('a stale routine row action (ok:false) is surfaced, not silent', async ({ p
   await expect(page.locator('#lpMsg')).toContainText('no longer available');
   await expect(page.locator('#lpMsg')).not.toHaveAttribute('data-fb', 'ok');
 });
+
+// The copy pass of 15 Dec 2026 (second read): an approval the device refuses with that choice (400) shows the
+// device's own sentence, a full storage (507) the storage line; never the plain retry for either.
+test('a refused approval shows the device sentence; storage full shows the storage line', async ({ page }) => {
+  await seedToken(page);
+  await openApp(page);
+  const toasts = await page.evaluate(async () => {
+    const out = [];
+    const realToast = window.toast;
+    window.toast = (m) => out.push(String(m));
+    const realFetch = window.fetch;
+    for (const [status, body] of [[400, { error: 'That kind has no specific category. Approve this sender or this exact content instead.' }],
+                                  [400, {}], [507, {}], [503, {}]]) {
+      window.fetch = (u) => String(u).includes('/api/safety/approve')
+        ? Promise.resolve(new Response(JSON.stringify(body), { status })) : realFetch(u);
+      safetyApprove('x1');
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    window.fetch = realFetch;
+    window.toast = realToast;
+    return out;
+  });
+  expect(toasts[0]).toBe('That kind has no specific category. Approve this sender or this exact content instead.');
+  expect(toasts[1]).toContain("can't be approved with that choice");
+  expect(toasts[2]).toContain('storage is full');
+  expect(toasts[3]).toBe("Couldn't approve. Try again.");
+});

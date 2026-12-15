@@ -1028,7 +1028,8 @@ R"=====(
 R"=====(
     const fnr=$('fwNotesRow'),fn=$('fwNotes');
     if(fnr&&fn){fnr.style.display=d.otaNotes?'':'none';fn.textContent=otaNotesText(d);}
-    var st=d.ota; if(st==='error'&&d.otaErr)st+=' ('+d.otaErr+')';
+    // A failure reads as the device's screen does (U04 a check, U07 an install); the cause is the log's.
+    var st=d.ota==='error'?(d.otaErrInstall?'The update didn\'t install. (ref U07)':'Check failed. It tries again later. (ref U04)'):d.ota;
     var busy=(d.ota==='downloading'||d.ota==='verifying'||d.ota==='rebooting'||d.ota==='checking');
     $('fwState').textContent=st+(d.ota==='downloading'&&d.otaPct>=0?(' '+d.otaPct+'%'):'');
     $('fwLast').textContent=d.lastOta||'-';
@@ -1061,7 +1062,7 @@ R"=====(
       else if(d.ota==='up-to-date'&&d.otaNoImage)fbState(fm,'none',otaNoImageMsg(d.otaType));
       else if(d.ota==='up-to-date')fbState(fm,'none','You are on the latest version.');
       else if(d.ota==='downloading'||d.ota==='verifying'||d.ota==='rebooting')fbState(fm,'ok','Updating. Keep the device powered on; it restarts when done.');
-      else if(d.ota==='unsupported')fbState(fm,'none','Updates aren\'t available on this build.');
+      else if(d.ota==='unsupported')fbState(fm,'none','This device updates only by USB cable: connect it to a computer and open docs.cumulo-nimbus.ai/flash in Chrome or Edge. That install starts the device\'s settings over.');
       else if(d.ota==='idle')fbState(fm,'idle');
 )====="
       // 'checking'/'error' are left to the action's own pending/error feedback
@@ -1090,12 +1091,12 @@ R"=====(
       // network" (CUM-197).
 R"=====(
       work:()=>fetch('/api/ota/check',{method:'POST'}).then(r=>r.json().then(j=>{
-        if(!r.ok)throw ((j&&j.msg)||('Couldn\'t start the update check ('+r.status+').'));
+        if(!r.ok)throw ((j&&j.msg)||'Couldn\'t check for updates. Try again in a few minutes. (ref U04)');
         return pollOtaResult();})),
       ok:o=>{loadState();
         if(o.result==='new-version')return 'Update available: '+(o.latest||'a new version')+'.';
         if(o.result==='unreachable')throw 'Couldn\'t reach the release server. Check the connection and try again.';
-        if(o.result==='failed')throw 'the update check failed';   // -> error state
+        if(o.result==='failed')throw 'Couldn\'t check for updates. Try again in a few minutes. (ref U04)';   // -> error state
         if(o.result==='pending')return {none:true,msg:'Still checking. Give it a moment, then check again.'};
         if(o.noImage)return {none:true,msg:otaNoImageMsg(o.type)};   // E2-Z65: no image for this release type
         return {none:true,msg:'You are on the latest version.'};},   // up-to-date
@@ -2449,7 +2450,7 @@ R"=====(
 const VFYREASON={
   nocredits:      {cls:'bad', txt:'Needs credits or subscription'},
   suspended:      {cls:'bad', txt:'Account suspended'},
-  router_outdated:{cls:'warn',txt:'Can\'t check yet: Cumulo is updating. Your access key is saved.'},
+  router_outdated:{cls:'warn',txt:'Your access key is saved. It can\'t be checked yet because the Cumulo service is updating; tap Verify again later.'},
   'low-memory':   {cls:'unk', txt:'Check waiting'},
   connectfail:    {cls:'unk', txt:'Couldn\'t reach the provider'},
   tlsbusy:        {cls:'unk', txt:'Busy now. Retry in a moment.'},
@@ -3288,11 +3289,15 @@ function safetyApprove(id){
   fetch('/api/safety/approve',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:'id='+encodeURIComponent(id)+'&scope='+encodeURIComponent(scope)})
     .then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j})))
-    // The answer by its status, never by the device's words: 404 the item is gone, 409 the approved list
-    // is full, 401 the sign-in lapsed; anything else is a plain retry (review of 15 Dec 2026).
+    // The answer by its status (review of 15 Dec 2026): 404 the item is gone, 409 the approved list is full,
+    // 401 the sign-in lapsed, 400 this choice can't approve it (the device's own sentence, a person's line,
+    // shown as it is: nothing is decided by its words), 507 storage is full; only a busy card (503) or a
+    // lost connection gets the plain retry.
     .then(x=>{toast(x.s===200?'Approved':x.s===404?'That item was already handled. The list is now up to date.'
       :x.s===409?'The approved list is full. Remove an older approval, then try again.'
       :x.s===401?'Sign in again: scan the Sign-in QR on the device.'
+      :x.s===400?((x.j&&x.j.error)||'This item can\'t be approved with that choice. Pick another choice, or dismiss it.')
+      :x.s===507?STORAGE_FULL_MSG
       :'Couldn\'t approve. Try again.');loadSafety();}).catch(failToast);
 }
 function safetyDismiss(id){
