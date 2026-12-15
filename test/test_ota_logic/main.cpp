@@ -718,7 +718,7 @@ static void test_update_view() {
   TEST_ASSERT_EQUAL_STRING("The update didn't install. (ref U07)", inst.line);
 
   UpdateView un = updateView(State::Unsupported, -1, "", "", "v4.4.0");
-  TEST_ASSERT_EQUAL_STRING("Update by USB cable from a computer.", un.line);
+  TEST_ASSERT_EQUAL_STRING("Update by USB: docs.cumulo-nimbus.ai/flash", un.line);
 
   TEST_ASSERT_TRUE(updateView(State::Verifying, -1, "", "", "").busy);
   TEST_ASSERT_TRUE(updateView(State::ReadyToReboot, -1, "", "", "").busy);
@@ -778,23 +778,34 @@ static void test_verdict_status_consistency() {
 // The review of 15 Dec 2026: every install refusal names its own cause and next step, chosen by the code; only
 // the unknown fallback carries (ref U03); /update's lines name the command, the screen and page say "try again".
 static void test_install_refusal_copy() {
-  const char* codes[] = {"need-power", "need-recalibrate", "no-wifi", "unsupported", "busy", "in-progress",
-                         "low-heap", "not-newer", "not-available", "min-version", "held", "task", "", nullptr};
+  const char* codes[] = {"need-power", "no-wifi", "unsupported", "busy", "low-heap", "not-newer", "not-available",
+                         "min-version", "task", "", nullptr};
   for (bool chat : {false, true}) {
-    for (const char* c : codes) {
-      const std::string l = installRefusalCopy(c, chat);
-      TEST_ASSERT_FALSE(l.empty());
-      for (unsigned char ch : l) TEST_ASSERT_TRUE(ch >= 0x20 && ch < 0x7f && ch != '"' && ch != '\\');
-      const bool unknown = !c || !*c || !strcmp(c, "task");
-      TEST_ASSERT_EQUAL_MESSAGE(unknown, l.find("(ref U03)") != std::string::npos, c ? c : "null");
+    for (bool au : {false, true}) {
+      for (const char* c : codes) {
+        const std::string l = installRefusalCopy(c, chat, au);
+        TEST_ASSERT_FALSE(l.empty());
+        for (unsigned char ch : l) TEST_ASSERT_TRUE(ch >= 0x20 && ch < 0x7f && ch != '"' && ch != '\\');
+        const bool unknown = !c || !*c || !strcmp(c, "task");
+        TEST_ASSERT_EQUAL_MESSAGE(unknown, l.find("(ref U03)") != std::string::npos, c ? c : "null");
+      }
     }
   }
-  TEST_ASSERT_TRUE(std::string(installRefusalCopy("need-power", false)).find("Plug the device in") != std::string::npos);
-  TEST_ASSERT_TRUE(std::string(installRefusalCopy("need-power", true)).find("/update") != std::string::npos);
-  TEST_ASSERT_TRUE(std::string(installRefusalCopy("need-power", false)).find("/update") == std::string::npos);
-  TEST_ASSERT_TRUE(std::string(installRefusalCopy("no-wifi", false)).find("Wi-Fi") != std::string::npos);
-  TEST_ASSERT_TRUE(std::string(installRefusalCopy("busy", false)).find("already running") != std::string::npos);
-  TEST_ASSERT_TRUE(std::string(installRefusalCopy("not-newer", false)).find("latest version") != std::string::npos);
+  auto has = [](const char* l, const char* w) { return std::string(l).find(w) != std::string::npos; };
+  // Review copyc2-1: auto-update is off by default, so the default need-power line makes no promise.
+  for (bool chat : {false, true}) {
+    TEST_ASSERT_FALSE(has(installRefusalCopy("need-power", chat, false), "on its own"));
+    TEST_ASSERT_TRUE(has(installRefusalCopy("need-power", chat, true), "installs on its own"));
+    TEST_ASSERT_TRUE(has(installRefusalCopy("need-power", chat, false), "Plug the device in"));
+  }
+  TEST_ASSERT_TRUE(has(installRefusalCopy("need-power", true, false), "/update"));
+  TEST_ASSERT_FALSE(has(installRefusalCopy("need-power", false, false), "/update"));
+  TEST_ASSERT_TRUE(has(installRefusalCopy("no-wifi", false, false), "Wi-Fi"));
+  // Review copyc2-8: "busy" is also a running check.
+  TEST_ASSERT_TRUE(has(installRefusalCopy("busy", false, false), "checking or installing"));
+  TEST_ASSERT_TRUE(has(installRefusalCopy("not-newer", false, false), "latest version"));
+  TEST_ASSERT_TRUE(has(installRefusalCopy("unsupported", true, false), "docs.cumulo-nimbus.ai/flash"));
+  TEST_ASSERT_TRUE(has(installRefusalCopy("unsupported", true, false), "settings over"));
 }
 
 // CUM-197: a "Check for updates" 409 is always a LOCAL refusal - the copy names
@@ -802,7 +813,7 @@ static void test_install_refusal_copy() {
 static void test_check_refusal_copy() {
   TEST_ASSERT_EQUAL_STRING("Not on Wi-Fi. Connect it and try again.", checkRefusalCopy("no-wifi"));
   TEST_ASSERT_EQUAL_STRING("The device is busy. Try again later. (ref U02)", checkRefusalCopy("low-heap"));
-  TEST_ASSERT_EQUAL_STRING("Update by USB cable from a computer.",
+  TEST_ASSERT_EQUAL_STRING("Update by USB: docs.cumulo-nimbus.ai/flash",
                            checkRefusalCopy("unsupported"));
   TEST_ASSERT_EQUAL_STRING("An update is running. Try again when it's done.", checkRefusalCopy("busy"));
   TEST_ASSERT_EQUAL_STRING("An update is running. Try again when it's done.", checkRefusalCopy("in-progress"));

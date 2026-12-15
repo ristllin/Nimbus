@@ -74,12 +74,13 @@ inline BackStep backStep(const BackAsk& a) {
 }
 
 // E2-Z65: the stable release has no image for this release type. The type stays out of the owner's line (the copy
-// pass of 15 Dec 2026: no slugs in a person's words); the way that works is the cable. The installer page's address
-// is not settled yet (an open question of the copy pass), so the line names the page without a link.
+// pass of 15 Dec 2026: no slugs in a person's words); the way that works is the cable and the web flasher
+// (docs/quick-start/flash.md: Chrome or Edge; a browser install starts the device's settings over).
 inline std::string noImageLine(const char* type) {
   (void)type;
-  return "This device can't go back over Wi-Fi. Connect it to a computer with a USB cable and use the installer page "
-         "to go back. (ref U05)";
+  return "This device can't go back over Wi-Fi. Connect it to a computer with a USB cable and open "
+         "docs.cumulo-nimbus.ai/flash in Chrome or Edge to go back. That install starts the device's settings over. "
+         "(ref U05)";
 }
 
 // The owner's line for a step (Telegram copy: plain, no '"', names the next step).
@@ -88,8 +89,7 @@ inline std::string backLine(BackStep s, const char* latest, const char* running,
   switch (s) {
     case BackStep::Busy: return "An update is already installing. Send /update back again when it is done.";
     case BackStep::Unsupported:
-      return "This device can't go back over Wi-Fi. Connect it to a computer with a USB cable and use the installer "
-             "page. (ref U05)";
+      return noImageLine(type);   // the same cause and way out
     case BackStep::StartCheck: return "Checking for the previous regular version. Send /update back again in a minute.";
     case BackStep::Waiting: return "Still checking. Send /update back again in a minute.";
     case BackStep::CheckFailed: return "Couldn't check for the previous version. Send /update back to try again. (ref U04)";

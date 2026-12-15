@@ -384,13 +384,16 @@ UpdateView updateView(State s, int pct, const char* latest, const char* err,
 const char* checkRefusalCopy(const char* why);
 
 // The owner-facing reason an INSTALL was refused (requestInstall()'s machine token:
-// "need-power", "need-recalibrate", "no-wifi", "unsupported", "busy"/"in-progress",
-// "low-heap", "not-available", "not-newer", "min-version", "held", anything else).
+// "need-power", "no-wifi", "unsupported", "busy" (a check or an install holds the claim),
+// "low-heap", "not-available", "not-newer", "min-version", anything else; the check-only
+// codes and the automatic path's "held" never reach an install caller).
 // Each cause gets its own next step, chosen by the token, never by words; the
 // unknown fallback alone carries (ref U03). `chat`: the answer to /update (the next
 // step names the command); otherwise the device screen and the web page ("try again").
 // One source for /update, the menu's Install and POST /api/ota/apply (review of 15 Dec).
-const char* installRefusalCopy(const char* why, bool chat);
+// `autoUpdate`: the owner's auto-update setting (agent::store::otaAutoUpdate()); only with it on
+// does the need-power line say the update installs by itself once the device is plugged in.
+const char* installRefusalCopy(const char* why, bool chat, bool autoUpdate);
 
 // True when a persisted OTA "last result" record ("ok vX" / "rollback vX" / ...)
 // no longer pertains to the image now running: its trailing version token names
