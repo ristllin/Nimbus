@@ -1,6 +1,6 @@
 {
   "lane": "E2-COPYC",
   "allowance_bytes": 2048,
-  "envs": {"esp32s3-cyd": 4864, "esp32s3-cyd-e2": 3072},
-  "why": "the copy pass of 15 Dec 2026, surface 'the device speaks first' (lane E2-COPYC) and its review rework: base 6068e55fc and the tip built in the same worktree: esp32s3-cyd-e2 6,244,432 -> 6,247,296 B (+2,864 B), esp32s3-cyd 6,335,296 -> 6,340,016 B (+4,720 B): the lines in the owner's words, one install refusal line per cause (installRefusalCopy) on /update, the menu and the page, the check/install split of the update status, the boot row's reason phrase, the card notices' next steps and the SdNotice value, the chat chip's Details. The two env figures over 2,048 B wait for the coordinator's word"
+  "envs": {"esp32s3-cyd": 6144, "esp32s3-cyd-e2": 4096},
+  "why": "the copy pass of 15 Dec 2026, surface 'the device speaks first' (lane E2-COPYC), its review and its second read: base 6068e55fc and the tip built in the same worktree: esp32s3-cyd-e2 6,244,432 -> 6,248,256 B (+3,824 B), esp32s3-cyd 6,335,296 -> 6,341,344 B (+6,048 B). Ruling 274 granted 3,072 B (esp32s3-cyd-e2) and 4,864 B (esp32s3-cyd) and up to 2,048 B an env more for the second read's round (+960 B and +1,328 B: the need-power line by the auto-update setting, the flasher address on the cable lines, the approval link's host, the page's update status by cause, safety approve by status)"
 }
