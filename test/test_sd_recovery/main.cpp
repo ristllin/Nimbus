@@ -142,14 +142,26 @@ static void test_flapping_card_is_rate_limited() {
 
 // The owner-facing words follow the copy rules: printable ASCII, no em dash, the device
 // is "it" (never I/me/my), says what happened and what happens to new data.
+// The review of 15 Dec 2026: the sender chooses its log line from the notice's kind, never from its words; each
+// kind has its own words.
+static void test_notice_kind_names_its_words() {
+  using nimbus::SdNotice;
+  TEST_ASSERT_EQUAL_STRING(nimbus::sdOutageNotice(), nimbus::sdNoticeText(SdNotice::Outage));
+  TEST_ASSERT_EQUAL_STRING(nimbus::sdHeldUntilRestartNotice(), nimbus::sdNoticeText(SdNotice::HeldAtBoot));
+  TEST_ASSERT_EQUAL_STRING(nimbus::sdHeldFromBootNoticeE2(), nimbus::sdNoticeText(SdNotice::HeldAtBootE2));
+  TEST_ASSERT_EQUAL_STRING(nimbus::sdRecoveryOnNotice(), nimbus::sdNoticeText(SdNotice::RecoveryOn));
+}
+
 static void test_notice_copy() {
   const std::string s = nimbus::sdOutageNotice();
   for (unsigned char c : s) TEST_ASSERT_TRUE_MESSAGE(c >= 0x20 && c < 0x7F, "non-ASCII in the notice");
   TEST_ASSERT_TRUE(s.find("memory card") != std::string::npos);
   TEST_ASSERT_TRUE(s.find("kept") != std::string::npos);   // what happens to new messages (copy pass)
   TEST_ASSERT_TRUE(s.find("(ref S07)") != std::string::npos);
+  TEST_ASSERT_TRUE(s.find("not lost") != std::string::npos);
+  TEST_ASSERT_TRUE(s.find("(turning it off from the menu isn't enough)") != std::string::npos);
   for (const char* w : {" I ", " me ", " my ", "I'm", "!"}) TEST_ASSERT_TRUE(s.find(w) == std::string::npos);
-  TEST_ASSERT_TRUE(s.size() < 300);
+  TEST_ASSERT_TRUE(s.size() < 400);   // one Telegram message; the review of 15 Dec added the next step
 }
 
 // E2-Z57 (PC-0557): a card held from boot came back in two bench sessions only after the device was powered off
@@ -161,8 +173,10 @@ static void test_e2z57_the_held_notice_names_the_power_cycle() {
     const std::string s = n;
     // The copy pass of 15 Dec 2026: the power cycle is named as unplugging the power and the battery (a physical
     // cut, not a setting), then the card itself, then the support reference.
-    TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug the power and battery for a few seconds, then plug it back in.") !=
-                                 std::string::npos, n);
+    TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug the power and battery for a few seconds") != std::string::npos, n);
+    // E2-Z57 (PC-0557): the product's Power off keeps the card powered, so the line says it is not enough
+    // (review copyc-7).
+    TEST_ASSERT_TRUE_MESSAGE(s.find("(turning it off from the menu isn't enough)") != std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(s.find("Unplug") < s.find("take the card out"), n);
     TEST_ASSERT_TRUE_MESSAGE(s.find("(ref S08)") != std::string::npos, n);
     TEST_ASSERT_TRUE_MESSAGE(s.find("Turn Nimbus off") == std::string::npos, n);   // the round-one words
@@ -252,7 +266,7 @@ static void test_r191_the_other_lines_for_the_same_state() {
     TEST_ASSERT_TRUE_MESSAGE(s.find("from the time it is fitted") == std::string::npos, n);
     plainAscii(s);
   }
-  TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierFullLineE2()).find("less to search") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierFullLineE2()).find("keeps a summary of them") != std::string::npos);
   TEST_ASSERT_TRUE(std::string(nimbus::sdFlashTierClosedLineE2()).find("closed with /clear") != std::string::npos);
   TEST_ASSERT_EQUAL_STRING("no memory card is answering", nimbus::sdNoCardAnsweringShort());
   // Ruling 193 items 1 and 4: the Memory page's store label with no card mounted, and the archive import's line for a
@@ -273,6 +287,7 @@ int main() {
   RUN_TEST(test_owed_vectors_once_per_recovery);
   RUN_TEST(test_one_notice_per_outage_after_the_grace);
   RUN_TEST(test_flapping_card_is_rate_limited);
+  RUN_TEST(test_notice_kind_names_its_words);
   RUN_TEST(test_notice_copy);
   RUN_TEST(test_e2z57_the_held_notice_names_the_power_cycle);
   RUN_TEST(test_e2z57_the_recovery_line_and_notice_are_true_and_plain);

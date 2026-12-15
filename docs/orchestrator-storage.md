@@ -552,7 +552,7 @@ existing SD-first/LittleFS-fallback `loadBlob`; episodic replays the old
 banner "No memory card is answering, so the device keeps fewer memories and no files or long
 history. If a card is in it, unplug the power and any battery for ten seconds, then plug it back
 in; if that doesn't help, take the card out and push it back in, or replace it. With no card, add
-a FAT32 card for full storage." (the device only learns that no card mounted, so it cannot tell
+a memory card (microSD) to store more." (the device only learns that no card mounted, so it cannot tell
 an empty slot from a fitted card that does not answer; ruling 187), the `STATUS`
 console line reports `sd=absent` (and `/api/mem/stats` reports `sdPresent:false`),
 and a `RENDER?`-assertable indicator lets HIL *prove* the degraded path. SD is

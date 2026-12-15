@@ -13,6 +13,7 @@
 #include "nimbus/orch/memory_tools.h"   // RecallOut
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/vector_archive.h"
+#include "nimbus/sd_recovery.h"         // SdNotice: which card notice goes out
 #include "nimbus/orch/vector_memory.h"
 #include "memory_restore.h"   // CUM-406: restore report types (portable, Arduino-free)
 #include "nimbus/sys/loop_guard.h"   // kLoopLockWaitMs: LoopLock's longest try
@@ -251,9 +252,9 @@ bool sdRecoveryDue();
 void sdRecoveryStep();
 bool sdOutageNoticeDue(uint32_t nowMs);
 void sdOutageNoticeSent(uint32_t nowMs);
-// The notice's words: the outage line, or (the card stopped answering before memory
-// opened, so this boot runs without it) the until-a-restart line (E2-Z10).
-std::string sdOutageNoticeText();
+// Which notice: the outage line, the held-from-boot line (the card stopped answering before memory
+// opened, so this boot runs without it: E2-Z10) or the recovery notice; nimbus::sdNoticeText gives the words.
+nimbus::SdNotice sdOutageNoticeKind();   // which notice; its words: nimbus::sdNoticeText()
 
 // Append one battery telemetry row to the SD discharge log (/mem/battery/d<N>.jsonl,
 // day-partitioned). SD-gated (no-op with no card / while demoted). The caller logs

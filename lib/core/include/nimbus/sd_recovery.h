@@ -91,8 +91,10 @@ class SdRecovery {
 // The owner's one notice about an outage (plain words; the device screen and the web
 // page show the live state).
 inline const char* sdOutageNotice() {
-  return "The device can't read its memory card right now, so older memories, history and files are out of "
-         "reach. New messages are kept and saved to the card once it works again. (ref S07)";
+  return "The device can't read its memory card right now, so older memories, history and files are out of reach, "
+         "but not lost. New messages are kept and saved to the card once it works again. If this lasts, unplug the "
+         "power and battery for ten seconds (turning it off from the menu isn't enough), then plug it back in. "
+         "(ref S07)";
 }
 
 // The card stopped responding before memory opened (or while it loaded), so this boot runs
@@ -102,8 +104,9 @@ inline const char* sdOutageNotice() {
 // powered (enterPowerOffSleep in main.cpp), so it says that setting alone is not enough. True on both boards.
 inline const char* sdHeldUntilRestartNotice() {
   return "The device couldn't read its memory card when it started, so older memories and files are out of reach "
-         "and new ones aren't saved to it. Unplug the power and battery for a few seconds, then plug it back in. If "
-         "that doesn't help, take the card out and push it back in, or replace it. (ref S08)";
+         "and new ones aren't saved to it. Unplug the power and battery for a few seconds (turning it off from the "
+         "menu isn't enough), then plug it back in. If that doesn't help, take the card out and push it back in, or "
+         "replace it. (ref S08)";
 }
 
 // E2-Z17 (B3, ruling 133 item 1; PC-0473; E2-Z57 PC-0557: unplug the power, not a restart): the same boot on engine 2, which keeps what is new on its internal-flash
@@ -111,8 +114,8 @@ inline const char* sdHeldUntilRestartNotice() {
 inline const char* sdHeldFromBootNoticeE2() {
   return "The device couldn't read its memory card when it started. It keeps working and saves new things on the "
          "device for now, but files and older memories are out of reach. Unplug the power and battery for a few "
-         "seconds, then plug it back in. If that doesn't help, take the card out and push it back in, or replace "
-         "it. (ref S08)";
+         "seconds (turning it off from the menu isn't enough), then plug it back in. If that doesn't help, take the "
+         "card out and push it back in, or replace it. (ref S08)";
 }
 
 // E2-Z57 (PC-0564): the card stopped sending data after writes and the card recovery brought it back (an SPI-card board;
@@ -126,6 +129,19 @@ inline const char* sdRecoveryOnNotice() {
 // E2-Z57 (PC-0563): the health page's line for the same card.
 inline const char* sdRecoveryOnHealthLine() {
   return "acting up, but everything is still saved; replace the card when you can";
+}
+
+// Which of the four card notices goes out, as a value: the sender picks its log line from it, never from
+// the words (the review of 15 Dec 2026: no decision by a message's text).
+enum class SdNotice : uint8_t { Outage, HeldAtBoot, HeldAtBootE2, RecoveryOn };
+inline const char* sdNoticeText(SdNotice k) {
+  switch (k) {
+    case SdNotice::HeldAtBoot: return sdHeldUntilRestartNotice();
+    case SdNotice::HeldAtBootE2: return sdHeldFromBootNoticeE2();
+    case SdNotice::RecoveryOn: return sdRecoveryOnNotice();
+    case SdNotice::Outage: break;
+  }
+  return sdOutageNotice();
 }
 
 // E2-B4 (ruling 187): no card mounted at start. The card driver returns only "did not mount", so the device cannot
@@ -169,12 +185,12 @@ inline const char* sdNotAnsweringStoreLabel() { return "card not answering (it h
 // Ruling 191 item 4: engine 2's two other internal-memory lines (PC-0462, PC-0463) for the same state; they ended
 // "A memory card keeps more from the time it is fitted." (a card may be fitted and not answering).
 inline const char* sdFlashTierFullLineE2() {
-  return "The device's memory for conversations is full, so the oldest part of this conversation was let go and "
-         "there's less to search. A memory card keeps more.";
+  return "The device's memory for conversations is full, so the oldest messages of this conversation were deleted "
+         "(the assistant keeps a summary of them). A memory card keeps more.";
 }
 inline const char* sdFlashTierClosedLineE2() {
-  return "The device's memory for conversations is full, so earlier conversations you closed with /clear were let "
-         "go to keep this one. A memory card keeps more.";
+  return "The device's memory for conversations is full, so earlier conversations you closed with /clear were "
+         "deleted to keep this one. A memory card keeps more.";
 }
 
 inline const char* sdFlashTierLineE2() {

@@ -208,12 +208,13 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
   pins(kSeam, {"bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }",
                "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);",
                "if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);"});
-  pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();"});
+  pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::SdNotice::HeldAtBootE2;"});
   // E2-Z57 (PC-0557): unplug the power first, then the card itself (the copy pass of 15 Dec 2026: take it out and
   // push it back in, or replace it).
   {
     const std::string h = readFile("lib/core/include/nimbus/sd_recovery.h");
-    TEST_ASSERT_TRUE(has(h, "\"that doesn't help, take the card out and push it back in, or replace it. (ref S08)\";"));
+    TEST_ASSERT_TRUE(has(h, "menu isn't enough), then plug it back in."));   // Power off keeps the card powered
+    TEST_ASSERT_TRUE(has(h, "\"replace it. (ref S08)\";"));
   }
   pins("src/agent/notes_device.cpp", {"static bool onFlash(const std::string& person) { return isOwner(person) || txdev::flashThisBoot(); }",
                                       "agent::plain::mergeNotes(onCard, fresh)"});

@@ -2205,16 +2205,16 @@ void sdOutageNoticeSent(uint32_t nowMs) {
   g_bootFaultTold = true;
   g_sdRecovery.noteNoticeSent(nowMs);
 }
-std::string sdOutageNoticeText() {
+nimbus::SdNotice sdOutageNoticeKind() {
   if (s_recoveryNoticeSending) {
     s_recoveryNoticeSending = false;
     alog("memory: card recovery is on this boot: the owner's notice (PC-0564) goes with the next line");
-    return nimbus::sdRecoveryOnNotice();
+    return nimbus::SdNotice::RecoveryOn;
   }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  if (nimbus::card::heldUntilRestart()) return nimbus::sdHeldFromBootNoticeE2();   // E2-Z17 B3: reseat or replace
+  if (nimbus::card::heldUntilRestart()) return nimbus::SdNotice::HeldAtBootE2;   // E2-Z17 B3: the power, then the card
 #endif
-  return nimbus::card::heldUntilRestart() ? nimbus::sdHeldUntilRestartNotice() : nimbus::sdOutageNotice();
+  return nimbus::card::heldUntilRestart() ? nimbus::SdNotice::HeldAtBoot : nimbus::SdNotice::Outage;
 }
 
 // Write a blob to `path` atomically: to `<path>.tmp`, then rename over `path`, so a
