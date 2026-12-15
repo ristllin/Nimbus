@@ -515,7 +515,13 @@ static void test_tools_page_and_help_name_only_what_engine_2_has() {
   for (const char* v : {"mcp", "skill", "prefs", "compact", "clear", "usage", "loops", "model"}) {
     c.verb = v;
     TEST_ASSERT_TRUE_MESSAGE(plain::chatCommandRoute(c) != plain::ChatCommandRoute::NotYet, v);
-  }  // Lane E2-PAR1: what /help says is rendered and checked in test_plain_chat_commands
+  }  // Lane E2-PAR1 (review par-rules-1): a routine run is bounded by the loop deadline on engine 2, so the page keeps
+  // that control there (a negative count: kept, its line under it) and says what it bounds.
+  TEST_ASSERT_TRUE(has(readFile("src/net/webui.cpp"),
+                       "add(\"loopDeadline\", \"On the new engine this bounds each routine run; Hard time limit below "
+                       "bounds a turn.\", -1);"));
+  TEST_ASSERT_TRUE(has(readFile("include/web/ui_js.h"), "if(x[2]<0){p.className='hint';"));
+  // Lane E2-PAR1: what /help says is rendered and checked in test_plain_chat_commands
   // (test_e2par1_help_on_engine_2_says_what_clear_and_compact_do) and, hosted, in nimbusd's test_engine2_parity.
   TEST_ASSERT_FALSE(has(cmd, "forget this conversation"));
 }

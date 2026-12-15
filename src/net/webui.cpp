@@ -1451,7 +1451,8 @@ static void buildOrchState(String& out) {
   d["orchTrace"] = agent::store::orchTrace();   // glass-box trace capture (A4)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   // Lane E2-P-SURF: the settings engine 2 does not read; the page hides each and says so in one line
-  // ([control id, the line, how many label and hint rows above it go too]).
+  // ([control id, the line, how many label and hint rows above it go too]). E2-PAR1 (review par-rules-1): a
+  // negative count keeps the control and puts the line under it: a setting engine 2 reads for less than engine 1.
   d["engine"] = 2;
   {
     JsonArray inert = d["inert"].to<JsonArray>();
@@ -1464,7 +1465,7 @@ static void buildOrchState(String& out) {
     add("orchTrace", "The new engine always keeps the record of each turn; this switch does nothing there.", 0);
     // E2-Z8 G12 (ruling 130 item 5): engine 1's loop and compaction controls, each naming what replaces it.
     add("orchLoop", "The new engine always uses its tools; Max rounds below bounds a turn.", 0);
-    add("loopDeadline", "Not used by the new engine: Hard time limit below bounds a turn.", 1);
+    add("loopDeadline", "On the new engine this bounds each routine run; Hard time limit below bounds a turn.", -1);
     add("compactKB", "Not used by the new engine: it compacts by the model's window, keeping Recent part below.", 2);
     add("compactEff", "", 0);
     // Leftover a (E2-Z8, G83): the Memory page's earlier-engine panels engine 2 does not use; the earlier

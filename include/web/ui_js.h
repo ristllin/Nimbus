@@ -3089,6 +3089,7 @@ R"=====(
 R"=====(
   if(d.engine===2&&d.inert)d.inert.forEach(function(x){var e=$(x[0]);if(!e||e.dataset.inert)return;e.dataset.inert=1;
     var c=e.tagName==='INPUT'?(e.closest('label')||e):e,t=c,i,n=c.nextElementSibling,p=document.createElement('p');
+    if(x[2]<0){p.className='hint';p.textContent=x[1];c.parentNode.insertBefore(p,n);return;}   // kept, with its line
     for(i=0;i<x[2];i++){t=t.previousElementSibling;if(t)t.style.display='none';}
     if(n&&n.classList.contains('tip'))n.style.display='none';
     c.style.display='none';p.className='hint';p.textContent=x[1];c.parentNode.insertBefore(p,c);});
