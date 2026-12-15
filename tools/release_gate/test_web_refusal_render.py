@@ -127,11 +127,11 @@ def test_markup_from_the_provider_is_never_parsed_as_html():
 def test_every_refusal_line_the_device_sends_renders_as_its_own_text():
     cases = [json.loads(l) for l in CASES.read_text(encoding="utf-8").splitlines() if l.strip()]
     assert len(cases) >= 1024 + 26, "the case file lost its punctuation sweep"
-    # The owner's copy pass of 15 Dec 2026 (lane E2-COPYA): the provider's own words never reach the line (the exchange
-    # logs them), so every hostile case must give the device's own sentence and nothing of the provider's text.
-    leaked = [c for c in cases if c["in"].strip() and c["in"].strip() in c["line"]]
-    assert not leaked, f"{len(leaked)} lines carry the provider's words; first: {leaked[:1]}"
+    # The owner's copy pass of 15 Dec 2026 (lane E2-COPYA, the second read's ruling A): a refusal of no known cause
+    # carries the service's own words, marked as theirs, after the device's sentence; they must render as plain text.
     assert all(c["line"].startswith("Couldn't get an answer from ") for c in cases), "a case is not the refusal line"
+    with_reason = [c for c in cases if ' The service said: "' in c["line"]]
+    assert len(with_reason) >= 1000, "most cases must carry the service's words, or nothing is tested"
     rendered = _render([c["line"] for c in cases])
     bad = []
     for c, tree in zip(cases, rendered):
