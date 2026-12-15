@@ -1253,7 +1253,7 @@ let _signinMigrated=false;
     opt=opt||{};
     opt.headers=Object.assign({},opt.headers||{},{'X-Nimbus-Token':nimbusTok()});
 
-    const chat=typeof url==='string'&&(url.indexOf('/api/chat')===0||url.indexOf('/api/mem/episodic')===0);
+    const chat=typeof url==='string'&&['/api/chat','/api/mem/episodic','/api/skills/get'].some(a=>url.indexOf(a)===0);
     const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET')&&!opt.signal;
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
     const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;});

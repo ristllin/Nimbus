@@ -15,7 +15,7 @@ async function watchReads(page, { modelsFail = false } = {}) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     // Writes and the chat's own reads (its replies and its history) are not held: they keep their order with the chat.
-    if (route.request().method() !== 'GET' || path.startsWith('/api/chat') || path.startsWith('/api/mem/episodic')) return route.continue();
+    if (route.request().method() !== 'GET' || path.startsWith('/api/chat') || path.startsWith('/api/mem/episodic') || path.startsWith('/api/skills/get')) return route.continue();
     seen.inFlight++;
     seen.reads++;
     seen.most = Math.max(seen.most, seen.inFlight);
@@ -84,7 +84,7 @@ test('with 1.5 s an answer the read queue stays bounded and reads stay one at a 
   const seen = { inFlight: 0, most: 0, reads: 0 };
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (route.request().method() !== 'GET' || path.startsWith('/api/chat') || path.startsWith('/api/mem/episodic')) return route.continue();
+    if (route.request().method() !== 'GET' || path.startsWith('/api/chat') || path.startsWith('/api/mem/episodic') || path.startsWith('/api/skills/get')) return route.continue();
     seen.inFlight++; seen.reads++; seen.most = Math.max(seen.most, seen.inFlight);
     try {
       const resp = await route.fetch();
@@ -115,7 +115,7 @@ test('a hung read is aborted and the next read runs alone', async ({ page }) => 
   const startedDuringHang = [];
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (route.request().method() !== 'GET' || path.startsWith('/api/chat') || path.startsWith('/api/mem/episodic')) return route.continue();
+    if (route.request().method() !== 'GET' || path.startsWith('/api/chat') || path.startsWith('/api/mem/episodic') || path.startsWith('/api/skills/get')) return route.continue();
     if (path.endsWith('/api/models')) {
       hungAt = Date.now();
       return;   // never answered
@@ -132,4 +132,28 @@ test('a hung read is aborted and the next read runs alone', async ({ page }) => 
   expect(abortedAt - hungAt).toBeGreaterThanOrEqual(17000);
   expect(startedDuringHang).toEqual([]);   // nothing ran beside the hung read
   await expect.poll(async () => page.evaluate(() => window._readQueueLength()), { timeout: 10000 }).toBeLessThan(20);
+});
+
+// Writes, the skill editor's load and a read with its own abort signal never wait behind a queued timer read.
+test('writes and the skill editor never wait behind a hung read', async ({ page }) => {
+  test.setTimeout(45000);
+  await page.route('**/api/models', () => {});   // hangs
+  await page.route('**/api/skills/get**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"x","source":"sd","md":"x"}' }));
+  await page.route('**/api/config', (r) => r.request().method() === 'POST'
+    ? r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }) : r.continue());
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  await page.locator('.subtab[data-sp=llm]').click();
+  await page.waitForTimeout(500);   // the models read now holds the queue
+  const ms = await page.evaluate(async () => {
+    const t0 = Date.now();
+    await fetch('/api/skills/get?id=x').then((r) => r.json());
+    const fd = new FormData(); fd.append('k', 'v');
+    await fetch('/api/config', { method: 'POST', body: fd });
+    const c = new AbortController();
+    await fetch('/api/state', { signal: c.signal });
+    return Date.now() - t0;
+  });
+  expect(ms).toBeLessThan(3000);
 });

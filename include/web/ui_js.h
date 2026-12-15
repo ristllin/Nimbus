@@ -112,7 +112,10 @@ R"=====(
   // running gets that same answer (each caller its own copy), so the queue never holds more than one read per
   // address however slow the link (the timers keep asking). Bench 15 Dec: two copies of the page at once made the
   // device refuse its network buffers and send a body with a window twice. Writes (any method but GET) go at once
-  // and never wait behind a read; so do the chat's own reads, its replies and its history (ordered with its sends).
+  // and never wait behind a read (lane E2-UI1's 25 s write cut-off and its write counter sit under this wrapper and
+  // see every write at once); so do the chat's own reads, its replies and its history (ordered with its sends), the
+  // skill editor's load and its New check (/api/skills/get: a person's own action), and any read that carries its own
+  // abort signal (the skill editor's save and delete are writes, and carry one).
 R"=====(
   const _gq=[],_gwait=new Map();let _gbusy=false;
   window._readQueueLength=()=>_gq.length;   // for the page's own specs
@@ -132,7 +135,7 @@ R"=====(
     // Rewrite same-origin absolute paths under the app base (no-op on LAN). Leave
     // protocol-relative ("//host") and full URLs untouched.
 R"=====(
-    const chat=typeof url==='string'&&(url.indexOf('/api/chat')===0||url.indexOf('/api/mem/episodic')===0);
+    const chat=typeof url==='string'&&['/api/chat','/api/mem/episodic','/api/skills/get'].some(a=>url.indexOf(a)===0);
     const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET')&&!opt.signal;
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
     const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;});
