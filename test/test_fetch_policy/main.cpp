@@ -129,7 +129,7 @@ static void test_outcomes_are_taken_once() {
   FetchQueue q;
   std::string err;
   const uint32_t a = q.request(FetchPolicy::Approve, "https://e.example/a.mp3", "web", "a.mp3", "web", err);
-  const uint32_t b = q.request(FetchPolicy::Yolo, "https://e.example/b.mp3", "web", "b.mp3", "42", err);
+  const uint32_t b = q.request(FetchPolicy::Yolo, "https://e.example/b.mp3", "web", "b.mp3", "owner", err, "web");
   const uint32_t c = q.request(FetchPolicy::Approve, "https://e.example/c.mp3", "web", "c.mp3", "web", err);
   TEST_ASSERT_TRUE(q.takeOutcomes().empty());
   q.finish(b, FetchState::Done, "", 1234);
@@ -139,7 +139,8 @@ static void test_outcomes_are_taken_once() {
   TEST_ASSERT_EQUAL(a, out[0].id);
   TEST_ASSERT_EQUAL_STRING("denied by the owner", out[0].err.c_str());
   TEST_ASSERT_EQUAL(b, out[1].id);
-  TEST_ASSERT_EQUAL_STRING("42", out[1].requestedBy.c_str());
+  TEST_ASSERT_EQUAL_STRING("owner", out[1].requestedBy.c_str());   // the namespace that owns the file
+  TEST_ASSERT_EQUAL_STRING("web", out[1].chat.c_str());             // the chat whose conversation gets the outcome
   TEST_ASSERT_EQUAL(1234, (int)out[1].bytes);
   TEST_ASSERT_TRUE(q.takeOutcomes().empty());   // once
   q.finish(c, FetchState::Failed, "download exceeded the 8192 KB per-file limit", 0);

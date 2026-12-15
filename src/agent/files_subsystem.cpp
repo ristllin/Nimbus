@@ -2272,8 +2272,11 @@ nimbus::orch::ToolResult fetchTool(ArduinoJson::JsonObjectConst a, const nimbus:
   bool pending = false;
   {
     std::lock_guard<std::mutex> lk(g_fetchMx);
+    // E2-OWN1 (B2c): the routing chat of the turn that asked, so that conversation learns the outcome (the
+    // namespace is the owner's for every one of his chats).
+    const String chat = agent::orchestrator::turnInFlight() ? agent::orchestrator::currentChat() : String();
     id = g_fetchQ.request(pol, url, project, name,
-                          std::string(who.ns.c_str() ? who.ns.c_str() : ""), err);
+                          std::string(who.ns.c_str() ? who.ns.c_str() : ""), err, std::string(chat.c_str()));
     if (id && pol == nimbus::orch::FetchPolicy::Approve) {
       g_fetchAlert = true;
       pending = true;
