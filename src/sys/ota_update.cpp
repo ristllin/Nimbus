@@ -758,10 +758,19 @@ static bool heldNow(String& host, String& model) {
 static void fireHeld(const String& host, const String& model) {
   std::unique_ptr<char[]> line(new (std::nothrow) char[384]);
   if (!line) return;
-  if (nimbus::ota::holdNotice(line.get(), 384, g_manifest.version, host.c_str(), model.c_str()))
+  if (nimbus::ota::holdNotice(line.get(), 384, g_manifest.version, host.c_str(), model.c_str(),
+                              agent::store::otaAutoUpdate()))
     fireEvent(EvHeld, g_manifest.version, line.get());
   else   // never lose the version's one notice (the latch is already claimed)
     fireEvent(EvAvailable, g_manifest.version, g_manifest.notes);
+}
+
+// One owner line for a release that can't install over Wi-Fi on this version.
+static void fireBlocked() {
+  std::unique_ptr<char[]> line(new (std::nothrow) char[384]);
+  if (!line) return;
+  if (nimbus::ota::minVersionNotice(line.get(), 384, g_manifest.version))
+    fireEvent(EvBlocked, g_manifest.version, line.get());
 }
 
 // ---- check task -------------------------------------------------------------
@@ -787,8 +796,11 @@ static void finishCheck() {
     const std::string latest(g_latestVersion.c_str());
     if (s_notified.claim(latest, std::string(agent::store::otaNotifiedVersion().c_str()))) {
       (void)agent::store::setOtaNotifiedVersion(g_latestVersion);   // the latch covers a refusal
-      // A held release sends its one hold line in place of the "available" notice.
-      if (g_held) fireHeld(heldHost, heldModel);
+      // A release this version can't install over Wi-Fi (its minimum version is above this one)
+      // says so: both ways to install would be refused (third read, copyc3-1). A held release
+      // sends its one hold line in place of the "available" notice.
+      if (e == Eligibility::BlockedMinVersion) fireBlocked();
+      else if (g_held) fireHeld(heldHost, heldModel);
       else fireEvent(EvAvailable, g_manifest.version, g_manifest.notes);
     }
   } else {

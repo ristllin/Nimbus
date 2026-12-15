@@ -31,6 +31,8 @@ enum Event : int {
   EvHeld,              // a="version", b=the one owner line (nimbus::ota::holdNotice) - a
                        // newer release the manifest's holdHeads holds for one of this
                        // device's heads; sent INSTEAD of EvAvailable, once per version
+  EvBlocked,           // a="version", b=the one owner line (nimbus::ota::minVersionNotice): its minimum
+                       // version is above this one, so it can't install over Wi-Fi; INSTEAD of the others
 };
 using EventHook = void (*)(int ev, const char* a, const char* b);
 void setEventHook(EventHook h);

@@ -80,10 +80,15 @@ bool parseManifest(const char* json, size_t len, const char* variant,
 // page, /update, the device menu) never consults this.
 bool headHeld(const ManifestInfo& m, const char* host, const char* model);
 // The one owner line a held release sends instead of the "available" notice.
-// `host`/`model` name the held head ("" reads as unknown; at most 24 and 64 bytes of
-// them are shown). Returns the length, or 0 when buf is too small.
+// `host`/`model` name the held head (kept in the log, not in the line). `autoUpdate`:
+// the owner's automatic updates (only then does a hold keep it from installing by
+// itself). Returns the length, or 0 when buf is too small.
 size_t holdNotice(char* buf, size_t cap, const char* version, const char* host,
-                  const char* model);
+                  const char* model, bool autoUpdate);
+// The owner line for a release whose minimum version is above this one (it can't install
+// over Wi-Fi here): "Version X is ready. " + the min-version refusal, no /update step.
+// Returns the length, or 0 when buf is too small.
+size_t minVersionNotice(char* buf, size_t cap, const char* version);
 
 // --- update channel (RB-OTA1) ---------------------------------------------------
 // /data/ota_channel.txt holding "candidate" puts the device on the candidate

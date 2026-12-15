@@ -209,15 +209,19 @@ bool headHeld(const ManifestInfo& m, const char* host, const char* model) {
 }
 
 size_t holdNotice(char* buf, size_t cap, const char* version, const char* host,
-                  const char* model) {
+                  const char* model, bool autoUpdate) {
   // The copy pass of 15 Dec 2026: the model id is a slug, so it stays in the log (ota_update.cpp
   // finishCheck's "held for <host> <model>" line); the owner reads what it means for him.
   (void)host;
   (void)model;
+  // Only with automatic updates on does the hold change anything by itself (third read): with them
+  // off nothing installs by itself, so the line names no hold as its reason.
   const int n = snprintf(
       buf, cap,
-      "Version %s is ready. It hasn't been checked with your AI service yet, so it won't install "
-      "by itself. To install it now, send /update, or press Install Update on the device's web page.",
+      autoUpdate ? "Version %s is ready. It hasn't been checked with your AI service yet, so it won't install "
+                   "by itself. To install it now, send /update, or press Install Update on the device's web page."
+                 : "Version %s is ready. It hasn't been checked with your AI service yet. To install it, send "
+                   "/update, or press Install Update on the device's web page.",
       version ? version : "");
   if (n < 0 || (size_t)n >= cap) {
     if (cap) buf[0] = '\0';
@@ -614,6 +618,16 @@ const char* needPowerCopy(bool chat, bool autoUpdate) {
               : "Battery is low. Plug the device in, then try Install again.";
 }
 }  // namespace
+
+size_t minVersionNotice(char* buf, size_t cap, const char* version) {
+  const int n = snprintf(buf, cap, "Version %s is ready. %s", version ? version : "",
+                         installRefusalCopy("min-version", /*chat=*/true, false));
+  if (n < 0 || (size_t)n >= cap) {
+    if (cap) buf[0] = '\0';
+    return 0;
+  }
+  return (size_t)n;
+}
 
 const char* installRefusalCopy(const char* why, bool chat, bool autoUpdate) {
   if (why && !std::strcmp(why, "need-power")) return needPowerCopy(chat, autoUpdate);

@@ -1017,21 +1017,40 @@ static void test_auto_may_install_needs_no_hold() {
 
 static void test_hold_notice_is_one_line() {
   char buf[400];
-  TEST_ASSERT_TRUE(holdNotice(buf, sizeof buf, "v5.2.0", "mistral", "mistral-large-4-0") > 0);
+  TEST_ASSERT_TRUE(holdNotice(buf, sizeof buf, "v5.2.0", "mistral", "mistral-large-4-0", true) > 0);
   TEST_ASSERT_NOT_NULL(strstr(buf, "v5.2.0"));
   TEST_ASSERT_NULL(strstr(buf, "mistral"));   // the model id is a slug: the log names it (copy pass of 15 Dec 2026)
   TEST_ASSERT_NOT_NULL(strstr(buf, "/update"));
   TEST_ASSERT_NOT_NULL(strstr(buf, "web page"));
   TEST_ASSERT_NULL(strchr(buf, '\n'));
   TEST_ASSERT_NULL(strstr(buf, "\xE2\x80\x94"));     // no em dash
-  TEST_ASSERT_TRUE(holdNotice(buf, sizeof buf, "v5.2.0", "", "") > 0);
+  TEST_ASSERT_TRUE(holdNotice(buf, sizeof buf, "v5.2.0", "", "", true) > 0);
   TEST_ASSERT_NULL(strstr(buf, "unknown"));
   // A free-text model id (a custom endpoint) is cut, so the line always fits the
   // device's 384 B buffer and the version's one notice is never lost.
   const std::string longModel(300, 'm');
-  TEST_ASSERT_TRUE(holdNotice(buf, 384, "v10.20.30", "anthropic", longModel.c_str()) > 0);
-  TEST_ASSERT_EQUAL_UINT(0, holdNotice(buf, 20, "v5.2.0", "mistral", "x"));
+  TEST_ASSERT_TRUE(holdNotice(buf, 384, "v10.20.30", "anthropic", longModel.c_str(), true) > 0);
+  TEST_ASSERT_EQUAL_UINT(0, holdNotice(buf, 20, "v5.2.0", "mistral", "x", true));
   TEST_ASSERT_EQUAL_STRING("", buf);
+  // The third read: with automatic updates off nothing installs by itself, so the line gives no hold as a reason;
+  // with them on it does. Both say how to install now.
+  TEST_ASSERT_TRUE(holdNotice(buf, sizeof buf, "v5.2.0", "mistral", "m", false) > 0);
+  TEST_ASSERT_NULL(strstr(buf, "by itself"));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "send /update"));
+  TEST_ASSERT_TRUE(holdNotice(buf, sizeof buf, "v5.2.0", "mistral", "m", true) > 0);
+  TEST_ASSERT_NOT_NULL(strstr(buf, "won't install by itself"));
+}
+
+// Third read (copyc3-1): a release whose minimum version is above this one is ready but can't install over
+// Wi-Fi here, so its notice offers no /update step: it names the cable way.
+static void test_min_version_notice_offers_no_update_step() {
+  char buf[400];
+  TEST_ASSERT_TRUE(minVersionNotice(buf, sizeof buf, "v6.0.0") > 0);
+  TEST_ASSERT_EQUAL_STRING_LEN("Version v6.0.0 is ready. ", buf, 25);
+  TEST_ASSERT_NULL(strstr(buf, "/update"));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "docs.cumulo-nimbus.ai/flash"));
+  TEST_ASSERT_NULL(strchr(buf, '\n'));
+  TEST_ASSERT_EQUAL_UINT(0, minVersionNotice(buf, 20, "v6.0.0"));
 }
 
 static void test_channel_parse() {
@@ -1225,6 +1244,7 @@ int main(int, char**) {
   RUN_TEST(test_hold_malformed_rejects_manifest);
   RUN_TEST(test_auto_may_install_needs_no_hold);
   RUN_TEST(test_hold_notice_is_one_line);
+  RUN_TEST(test_min_version_notice_offers_no_update_step);
   RUN_TEST(test_channel_parse);
   RUN_TEST(test_candidate_url_beside_stable);
   RUN_TEST(test_pick_manifest);
