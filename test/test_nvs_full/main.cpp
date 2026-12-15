@@ -1650,7 +1650,8 @@ static void test_store_setter_verdicts_are_never_silently_dropped() {
       {"src/agent/store_config.cpp", 1},
       {"src/agent/transport_tls.cpp", 2},   {"src/main.cpp", 22},
       {"src/net/cloud_mint.cpp", 2},        {"src/net/relay_client.cpp", 6},
-      {"src/net/web_memory.cpp", 1},        {"src/net/webui.cpp", 91},
+      // webui.cpp 91 -> 88 (15 Dec 2026, E2-UI1): the three moderation switches check their writes.
+      {"src/net/web_memory.cpp", 1},        {"src/net/webui.cpp", 88},
       {"src/test_console.cpp", 5},
   };
   for (const char* root : {"src", "lib"}) {

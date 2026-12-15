@@ -2013,9 +2013,16 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   if (n == "tlsVerify")    { agent::store::setTlsVerify(v == "1" || v == "true"); return true; }   // live: next TLS connect honours it
   if (n == "capProbe")     { agent::store::setCapProbe(v.toInt()); return true; }   // W3b: 0 off / 1 passive / 2 active
   if (n == "fetchPol")     { agent::store::setFetchPolicy(v.toInt()); return true; } // W18: 0 off/1 approve/2 scan/3 yolo
-  if (n == "modInbound")   { agent::store::setModInbound(v == "1" || v == "true"); return true; }   // CUM-69 gates (non-admin)
-  if (n == "modOutbound")  { agent::store::setModOutbound(v == "1" || v == "true"); return true; }
-  if (n == "modInjection") { agent::store::setModInjection(v == "1" || v == "true"); return true; }
+  // CUM-69 gates (non-admin). A write the settings store refuses is already recorded for the
+  // route's SaveScope, which answers 507; the verdict is read here so it is never dropped.
+  if (n == "modInbound" || n == "modOutbound" || n == "modInjection") {
+    const bool on = v == "1" || v == "true";
+    const bool ok = n == "modInbound"  ? agent::store::setModInbound(on)
+                  : n == "modOutbound" ? agent::store::setModOutbound(on)
+                                       : agent::store::setModInjection(on);
+    if (!ok) err = "That setting could not be saved. Try again.";
+    return true;
+  }
   if (n == "capProbeH")    { agent::store::setCapProbeHours(v.toInt()); return true; }   // active re-verify interval (hours)
   if (n == "loopDeadline") { agent::store::setOrchLoopDeadlineS(v.toInt()); return true; }
   // Sound cues: per-mode sound levels + shared sound theme (clamped/validated).

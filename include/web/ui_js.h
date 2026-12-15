@@ -17,6 +17,21 @@
 static const char UI_JS[] PROGMEM = R"=====(<script>
 const $=id=>document.getElementById(id);
 )====="
+// A refresh never overwrites a control the person changed and has not saved (owner,
+// 15 Dec 2026: a guest-moderation tick vanished within 5 s). A person's edit marks the
+// control (data-dirty; a radio marks its whole group); every poller writes a control
+// through _put, which leaves a marked or focused one alone and clears the mark once the
+// device reports the same value. A successful save clears the marks of what it posted.
+R"=====(
+function _mark(e){const t=e.target;if(!/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))return;
+  (t.type==='radio'?document.querySelectorAll('input[name="'+t.name+'"]'):[t]).forEach(x=>x.dataset.dirty=1);}
+document.addEventListener('input',_mark,true);document.addEventListener('change',_mark,true);
+function _isChk(e){return e.type==='checkbox'||e.type==='radio';}
+function _kept(e,v){if(!e)return true;if(String(_isChk(e)?e.checked:e.value)===String(_isChk(e)?!!v:v)){delete e.dataset.dirty;return false;}
+  return e===document.activeElement||!!e.dataset.dirty;}
+function _put(e,v){if(!_kept(e,v))e[_isChk(e)?'checked':'value']=_isChk(e)?!!v:v;}
+function _saved(b){for(const k in b){const e=$(k)||$(k.toLowerCase());if(e)delete e.dataset.dirty;}}
+)====="
 // Hosted (Virtual Nimbus) honest-UI flag (CUM-279): nimbusd's bootstrap sets
 // window.NIMBUS_HOSTED before this runs; hides device-only chrome that is faked or
 // dead on a hosted instance (no ring, screen, mic, AP, or ESP OTA).
@@ -1029,11 +1044,11 @@ R"=====(
 R"=====(
     }
     if(d.autoUpd!==undefined){const au=$('autoUpd');
-      if(au&&document.activeElement!==au){au.checked=!!d.autoUpd;
+      if(!_kept(au,d.autoUpd)){au.checked=!!d.autoUpd;
         au.onchange=()=>{const f=new FormData();f.append('autoUpd',au.checked?'1':'0');
           fetch('/api/config',{method:'POST',body:f}).then(jok).then(()=>toast(au.checked?'Auto-update on':'Auto-update off')).catch(failToast);};}}
     if(d.usbCfm!==undefined){const uc=$('usbCfm');
-      if(uc&&document.activeElement!==uc){uc.checked=!!d.usbCfm;
+      if(!_kept(uc,d.usbCfm)){uc.checked=!!d.usbCfm;
         uc.onchange=()=>{const f=new FormData();f.append('usbCfm',uc.checked?'1':'0');
           fetch('/api/config',{method:'POST',body:f}).then(jok).then(()=>toast(uc.checked?'USB confirm on':'USB confirm off')).catch(failToast);};}}
 )====="
@@ -1108,12 +1123,12 @@ R"=====(
     const np=$('battNoRead'); if(np)np.style.display=(d.batt.battMon&&!bLive)?'':'none';
     const bMsg=(on,y,n)=>bLive?(on?y:n):(d.batt.battMon?'Saved, waiting for a battery':'Applies when monitoring is on');
     const lr=$('lbRing');
-    if(lr&&document.activeElement!==lr){lr.checked=!!d.batt.lbRing;
+    if(!_kept(lr,d.batt.lbRing)){lr.checked=!!d.batt.lbRing;
       lr.onchange=()=>{const f=new FormData();f.append('lbRing',lr.checked?'1':'0');
         fetch('/api/config',{method:'POST',body:f}).then(jok)
           .then(()=>toast(bMsg(lr.checked,'Low-battery light on','Low-battery light off'))).catch(failToast);};}
     const ls=$('lbSaver');
-    if(ls&&document.activeElement!==ls){ls.checked=!!d.batt.lbSaver;
+    if(!_kept(ls,d.batt.lbSaver)){ls.checked=!!d.batt.lbSaver;
       ls.onchange=()=>{const f=new FormData();f.append('lbSaver',ls.checked?'1':'0');
         fetch('/api/config',{method:'POST',body:f}).then(jok)
           .then(()=>toast(bMsg(ls.checked,'Power saving on','Power saving off'))).catch(failToast);};}
@@ -1122,7 +1137,7 @@ R"=====(
     // all-in-one owner can turn it on before a pack is ever read). Boot-applied.
 R"=====(
     const bm=$('battMon');
-    if(bm&&document.activeElement!==bm){bm.checked=!!d.batt.battMon;
+    if(!_kept(bm,d.batt.battMon)){bm.checked=!!d.batt.battMon;
       bm.onchange=()=>{const f=new FormData();f.append('battMon',bm.checked?'1':'0');
         fetch('/api/config',{method:'POST',body:f}).then(jok)
           .then(()=>{toast('Restart to apply');            // CUM-270: offer the control directly
@@ -1146,16 +1161,11 @@ R"=====(
     // --- pack config: populated + wired in both the valid and no-reading states
     // (webui.cpp always emits these fields regardless of bt.valid) ---
 R"=====(
-    if(document.activeElement!==$('sleepMv')&&$('sleepMv'))$('sleepMv').value=(bt.sleepMv!==undefined?bt.sleepMv:6000);
-    if(document.activeElement!==$('wakeMv')&&$('wakeMv'))$('wakeMv').value=(bt.wakeMv!==undefined?bt.wakeMv:6500);
-    if($('sleepOvr'))$('sleepOvr').checked=!!bt.sleepOvr;
-    if($('brightOvr'))$('brightOvr').checked=!!bt.brightOvr;
-    if(document.activeElement!==$('battCapMah')&&$('battCapMah'))$('battCapMah').value=(bt.capMah!==undefined?bt.capMah:3500);
-    if(document.activeElement!==$('battRtop')&&$('battRtop'))$('battRtop').value=(bt.rtop!==undefined?bt.rtop:220000);
-    if(document.activeElement!==$('battRbot')&&$('battRbot'))$('battRbot').value=(bt.rbot!==undefined?bt.rbot:100000);
-    if(document.activeElement!==$('battChem')&&$('battChem'))$('battChem').value=(bt.chem||'liion');
-    if(document.activeElement!==$('battCells')&&$('battCells'))$('battCells').value=(bt.cells!==undefined?bt.cells:0);
-    if(document.activeElement!==$('battCurve')&&$('battCurve'))$('battCurve').value=(bt.curve||'');
+    const bv=(k,v)=>_put($(k),v);
+    bv('sleepMv',bt.sleepMv!==undefined?bt.sleepMv:6000);bv('wakeMv',bt.wakeMv!==undefined?bt.wakeMv:6500);
+    bv('sleepOvr',bt.sleepOvr);bv('brightOvr',bt.brightOvr);bv('battCapMah',bt.capMah!==undefined?bt.capMah:3500);
+    bv('battRtop',bt.rtop!==undefined?bt.rtop:220000);bv('battRbot',bt.rbot!==undefined?bt.rbot:100000);
+    bv('battChem',bt.chem||'liion');bv('battCells',bt.cells!==undefined?bt.cells:0);bv('battCurve',bt.curve||'');
     window._battState={rtop:bt.rtop,rbot:bt.rbot};   // for the divider-change confirm
 )====="
     // A fixed-divider board (all-in-one) uses its onboard divider, so the sense-
@@ -1347,7 +1357,7 @@ R"=====(
   var _pn=p=>_profNm[p]||'Balanced';
   var _setCustProf=p=>{var e=$('custProfName'); if(e)e.textContent=_pn(p);};
   document.querySelectorAll('input[name=profile]').forEach(r=>{
-    r.checked=(+r.value===d.profile);
+    _put(r,+r.value===d.profile);
     r.onchange=()=>{_setCustProf(+r.value);apply({profile:r.value});};
   });
   _setCustProf(d.profile);
@@ -1364,7 +1374,7 @@ R"=====(
 )====="
   // mode
 R"=====(
-  $('mode').value=d.mode;
+  _put($('mode'),d.mode);
   $('mode').onchange=()=>{ const want=+$('mode').value; switchMode(want).then(ok=>{ if(!ok)$('mode').value=d.mode; }); };
 )====="
   // Prominent header mode switch (same effect as the Device-tab selector) - the owner
@@ -1400,7 +1410,7 @@ R"=====(
   // the 180-degree flip remains a runtime choice.
 R"=====(
   const sf=$('scrFlip');
-  if(sf&&document.activeElement!==sf){sf.checked=!!d.scrFlip;
+  if(!_kept(sf,d.scrFlip)){sf.checked=!!d.scrFlip;
     sf.onchange=()=>{const f=new FormData();f.append('scrFlip',sf.checked?'1':'0');
       fetch('/api/config',{method:'POST',body:f}).then(jok)
         .then(()=>toast(sf.checked?'Display flipped':'Display normal')).catch(failToast);};}
@@ -1409,12 +1419,12 @@ R"=====(
   // setter for an owner whose touch panel is dead. Clamp 0..1440 client-side too.
 R"=====(
   const sm=$('saverMin');
-  if(sm&&document.activeElement!==sm&&d.saverMin!==undefined){sm.value=d.saverMin;
+  if(d.saverMin!==undefined&&!_kept(sm,d.saverMin)){sm.value=d.saverMin;
     sm.onchange=()=>{let v=parseInt(sm.value,10);if(isNaN(v))v=5;if(v<0)v=0;if(v>1440)v=1440;sm.value=v;
       const f=new FormData();f.append('saverMin',String(v));
       fetch('/api/config',{method:'POST',body:f}).then(jok)
         .then(()=>toast(v===0?'Screen stays on':'Screen rest saved')).catch(failToast);};}
-  const tc=$('tchCal'); if(tc&&d.tchCal!==undefined&&tc!==document.activeElement)tc.value=d.tchCal||'';
+  if(d.tchCal!==undefined)_put($('tchCal'),d.tchCal||'');
 )====="
   // Capacitive touch self-calibrates (pixel coordinates), so the resistive
   // min/max field does nothing - hide it and its label, and show the 3-flag
@@ -1429,9 +1439,7 @@ R"=====(
       // Current flags: last field of tchCal, else the capacitive default (swap+flipY=5).
 R"=====(
       let f=5;const parts=(d.tchCal||'').split(',');if(parts.length>=5){const n=parseInt(parts[parts.length-1],10);if(!isNaN(n))f=n;}
-      if(document.activeElement!==$('tSwap'))$('tSwap').checked=(f&1)!==0;
-      if(document.activeElement!==$('tFlipX'))$('tFlipX').checked=(f&2)!==0;
-      if(document.activeElement!==$('tFlipY'))$('tFlipY').checked=(f&4)!==0;
+      _put($('tSwap'),f&1);_put($('tFlipX'),f&2);_put($('tFlipY'),f&4);
       const applyOrient=()=>{const nf=($('tSwap').checked?1:0)|($('tFlipX').checked?2:0)|($('tFlipY').checked?4:0);
         orchApply({tchCal:'0,320,0,240,'+nf}).then(ok=>{if(ok)toast('Touch updated');});};
       $('tSwap').onchange=applyOrient;$('tFlipX').onchange=applyOrient;$('tFlipY').onchange=applyOrient;}}
@@ -2212,7 +2220,7 @@ function apply(body){
 R"=====(
   return fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:new URLSearchParams(body).toString()})
-   .then(jok).then(()=>{toast('Saved');loadState();return true;})
+   .then(jok).then(()=>{_saved(body);toast('Saved');loadState();return true;})
    .catch(e=>{failToast(e);return false;});
 }
 
@@ -2756,10 +2764,10 @@ function modelPick(id,val){
      return r.json().catch(()=>({})).then(j=>{
        setProvMsg(prov,(j&&j.error)||'Couldn\'t save that model. Pick another one.',true);
 )====="
-       // Let the poll put the select back on the stored model (a focused select
-       // is never re-synced - it would keep showing the refused one).
+       // Let the poll put the select back on the stored model (a focused or edited
+       // select is never re-synced - it would keep showing the refused one).
 R"=====(
-       const s=$(id);if(s)s.blur();
+       const s=$(id);if(s){s.blur();delete s.dataset.dirty;}
        toast('Pick another model');loadOrch();});})
    .catch(e=>failToast(e));
 }
@@ -2903,11 +2911,10 @@ function provSync(name,p){
 R"=====(
 function modelSelSig(choices,verified){return (choices||'')+'|'+(verified?1:0)+'|'+MODELCAT_SIG+'|'+(_um()?'p':'');}
 function syncModelSel(id,cur,choices,verified){
-  const s=$(id); if(!s||document.activeElement===s)return;   // mid-pick: hands off
+  const s=$(id),want=modelCurOf(id.substring(id.indexOf('_')+1),cur); if(_kept(s,want))return;   // mid-pick or unsaved: hands off
   const sig=modelSelSig(choices,verified);
   if(s.dataset.sig!==sig){s.replaceWith(modelSel(id,cur,choices,verified));return;}
-  const want=modelCurOf(id.substring(id.indexOf('_')+1),cur);
-  if(s.value!==want)s.value=want;
+  s.value=want;
 }
 )====="
 // Fetch the uncapped catalog (GET /api/models) into MODELCAT, then re-sync any
@@ -2955,10 +2962,8 @@ function _sbxStatus(d){const row=$('codeSbxRow'),st=$('codeSbxStat');if(!st)retu
   st.textContent=SBX_STAT[d.pdfRoute]||'';}
 function applyOrch(d){
   if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;window.__prefsHid.forEach(e=>{e.style.display='';});window.__prefsHid=null;loadPrefs();}   // the hosted Rules page runs on engine 2 only
-  if($('fetchpol')&&d.fetchPol!=null)$('fetchpol').value=d.fetchPol;
-  if($('modInbound')&&d.modInbound!=null)$('modInbound').checked=!!d.modInbound;
-  if($('modOutbound')&&d.modOutbound!=null)$('modOutbound').checked=!!d.modOutbound;
-  if($('modInjection')&&d.modInjection!=null)$('modInjection').checked=!!d.modInjection;
+  if(d.fetchPol!=null)_put($('fetchpol'),d.fetchPol);
+  ['modInbound','modOutbound','modInjection'].forEach(k=>{if(d[k]!=null)_put($(k),d[k]);});
   ORCH=d;
 )====="
   // Inherit each provider's label + key-field from the server's canonical registry
@@ -2989,7 +2994,7 @@ R"=====(
 )====="
   // only fill inputs the user is not editing right now
 R"=====(
-  const set=(id,v)=>{const e=$(id);if(e&&document.activeElement!==e)e.value=v;};
+  const set=(id,v)=>_put($(id),v);
   set('custBase',d.cust.base||''); set('custConv',d.cust.conv); set('custModel',d.cust.model||'');
   $('custKey').placeholder=d.cust.hasKey?'Key set - type to replace':'API key';
   if($('custKeyInfo'))$('custKeyInfo').textContent=d.cust.hasKey?keySetText(d.cust.keyTail)+keyUse('custom'):'';
@@ -3100,7 +3105,7 @@ R"=====(
   // "Voice replies" toggle (P2.5): applies immediately (like the SFX controls).
 R"=====(
   if(d.ttsOn!==undefined){const tv=$('ttsOn');
-    if(tv){tv.checked=!!d.ttsOn; tv.onchange=()=>orchApply({ttsOn:tv.checked?1:0});}}
+    if(tv){_put(tv,d.ttsOn); tv.onchange=()=>orchApply({ttsOn:tv.checked?1:0});}}
   if(d.loopRounds!==undefined)set('loopRounds',d.loopRounds);
   if(d.e2&&!$('e2Set')){const w=document.createElement('div');w.id='e2Set';d.e2.forEach(r=>w.insertAdjacentHTML('beforeend',
     '<label>'+r[1]+' <span class=hint>('+r[2]+'&ndash;'+r[3]+')</span></label><input id='+r[0]+' data-e2=1 type=number min='+r[2]+' max='+r[3]+'>'));
@@ -3109,7 +3114,7 @@ R"=====(
   if(d.compactKB!==undefined)set('compactKB',d.compactKB);
   if(d.compactEffKB!==undefined)$('compactEff').textContent='In effect now: '+d.compactEffKB+' KB.';
   if(d.tlsSlots!==undefined)set('tlsSlots',d.tlsSlots);
-  if(d.tlsVerify!==undefined){const tf=$('tlsVerify');if(tf)tf.checked=!!d.tlsVerify;}
+  if(d.tlsVerify!==undefined)_put($('tlsVerify'),d.tlsVerify);
   if(d.capProbe!==undefined)set('capProbe',d.capProbe);
   if(d.capProbeH!==undefined)set('capProbeH',d.capProbeH);
   if($('capProbe'))capProbeUpd();
@@ -3130,8 +3135,8 @@ R"=====(
     const _sig=JSON.stringify(_usageBP),_uv=$('subpane-usage');
     if(_sig!==_bpSig){_bpSig=_sig;if(_uv&&_uv.offsetParent)loadUsageModels();}
     renderUsageAll();}
-  if(d.sfxLvlN!==undefined){$('sfxLvlN').value=d.sfxLvlN;$('sfxLvlO').value=d.sfxLvlO;$('sfxTheme').value=d.sfxTheme;
-    if(d.sfxVol!==undefined){$('sfxVol').value=d.sfxVol;$('sfxVolPct').textContent=d.sfxVol+'%';}
+  if(d.sfxLvlN!==undefined){set('sfxLvlN',d.sfxLvlN);set('sfxLvlO',d.sfxLvlO);set('sfxTheme',d.sfxTheme);
+    if(d.sfxVol!==undefined){set('sfxVol',d.sfxVol);$('sfxVolPct').textContent=$('sfxVol').value+'%';}
     $('sfxtier').textContent='tier: '+d.sfxTier+(d.sfxSync&&d.sfxSync!=='idle'?' · '+d.sfxSync:'');}
 )====="
   // Directive: stash the shipped default + cap (single source, from the server) so
@@ -3292,13 +3297,13 @@ function _safetyPoll(n){
 }
 if($('fetchpolsave'))$('fetchpolsave').onclick=()=>{
   orchApply({fetchPol:$('fetchpol').value}).then(ok=>{
-    if(ok!==false)$('fetchpolmsg').textContent='Saved.';
+    $('fetchpolmsg').textContent=ok!==false?'Saved.':"Couldn't save. Your choice is kept; try again.";
   });
 };
 if($('modSave'))$('modSave').onclick=()=>{
   orchApply({modInbound:$('modInbound').checked?1:0,modOutbound:$('modOutbound').checked?1:0,
              modInjection:$('modInjection').checked?1:0}).then(ok=>{
-    if(ok!==false)$('modmsg').textContent='Saved.';
+    $('modmsg').textContent=ok!==false?'Saved.':"Couldn't save. Your choices are kept; try again.";
   });
 };
 function renderBudgets(bp){
@@ -4140,7 +4145,7 @@ R"=====(
     if(err){_refuseErr=err;_lastFail=400;failToast(400);return Promise.resolve(false);}}
   return fetch('/api/orch',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:new URLSearchParams(body).toString()})
-   .then(jok).then(()=>{toast('Saved');loadOrch();return true;})
+   .then(jok).then(()=>{_saved(body);toast('Saved');loadOrch();return true;})
    .catch(e=>{failToast(e);return false;});
 }
 )====="
@@ -4719,9 +4724,9 @@ R"=====(
       else{tb.style.display='none';} }
     $('emblock').style.display=d.embedLocked?'inline-block':'none';
     _embState=d;   // remember current config + lock + count for the save flow
-    const set=(id,v)=>{const e=$(id);if(e&&document.activeElement!==e)e.value=v;};
-    if(document.activeElement!==$('emb_provider'))set('emb_provider',d.embed.provider);
-    populateEmbModels($('emb_provider').value,d.embed.model);
+    const set=(id,v)=>_put($(id),v);
+    set('emb_provider',d.embed.provider);
+    if(!$('emb_provider').dataset.dirty&&!_kept($('emb_model'),d.embed.model))populateEmbModels($('emb_provider').value,d.embed.model);
     set('emb_dims',d.embed.dims);
 )====="
     // Live destructive-change warning: while locked, changing any embed field means the
@@ -5598,7 +5603,7 @@ function loadTelegram(){
   // the global fetch wrapper only adds it to mutating requests.
 R"=====(
   fetch('/api/telegram').then(jok).then(d=>{
-    $('tgPublic').checked=!!d.public;
+    _put($('tgPublic'),d.public);
 )====="
     // pending approvals (highlighted)
 R"=====(
