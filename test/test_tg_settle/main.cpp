@@ -113,7 +113,9 @@ static void test_growth_restarts_the_window() {
 // Lane E2-PAR1 (parity audit media-text-hold): engine 2 holds a plain text as long as the released engine does,
 // 6 s (v5.2.1 tg_settle.h:58), so a text and the photo sent right after it get one reply. Engine 2's 2 s rested on a
 // round-boundary join (RB-TG2) that was never built.
+uint32_t e2TextWindowMs();   // e2_window.cpp: tg_settle.h compiled with NIMBUS_ENGINE 2
 static void test_the_text_window_is_the_released_6000_ms_on_both_engines() {
+  TEST_ASSERT_EQUAL_UINT32(6000, e2TextWindowMs());   // red on the base (2,000 ms on engine 2)
   TEST_ASSERT_EQUAL_UINT32(6000, kSettleQuietTextMs);   // one window, no engine split (src/agent/telegram.cpp
                                                          // static_asserts it in the engine-2 build)
 }
