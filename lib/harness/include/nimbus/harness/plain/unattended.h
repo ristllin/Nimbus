@@ -33,7 +33,7 @@ class TxFiles;
 // copied; every call is checked again with its arguments (nimbus::orch::unattendedRefusal) in
 // HookSlot::Policy, so a write reaches only a path the definition lists. Its limits are its own
 // (TurnSetup::ceiling, routineCeiling: the owner's rounds and loop deadline, never under 6 rounds
-// and 180 s, and 0.25 USD a fire) and a routine that reaches one ends honestly: what reaches the
+// and 180 s, and 0.25 USD a fire; the tool rounds run to the deadline less the last round's 90 s) and a routine that reaches one ends honestly: what reaches the
 // owner says it stopped at that limit, naming it (rounds, time or spend).
 //
 // Delivery is held delivery: the routine's reply is first stored as a note (the outbox, with
@@ -52,11 +52,13 @@ namespace plain {
 // A routine's own limits (PRD section 6; ruling 84 item 9). Lane E2-PAR1 (parity audit automation-routine-limits,
 // the coordinator's ruling of 15 Dec 2026): a fire is never tighter than v5.2.1 ran it, under the owner's rounds
 // setting (orchLoopRnds, default 8, 1 to 32) and loop deadline (orchLoopDlS, default 600 s, 30 to 3600 s); PRD
-// section 6's 6 rounds and 180 s stay as the floor. The time guard trips at half the deadline (90 of 180 s, scaled)
-// and the last round ends inside it. The money cap a fire is a runaway stop, not a budget: 0.25 USD.
+// section 6's 6 rounds and 180 s stay as the floor. The time guard runs to the deadline less the last round's time,
+// kRoutineLastRoundMs (PRD section 6's own gap between its 90 s guard and its 180 s wall), and the last round, with
+// no tools, ends inside the deadline (review par-behaviour-2: no longer half the deadline). The money cap a fire is
+// a runaway stop, not a budget: 0.25 USD.
 inline constexpr uint8_t kRoutineRounds = 6;          // the floor
-inline constexpr uint32_t kRoutineSoftMs = 90000;     // the floor's time guard
 inline constexpr uint32_t kRoutineHardMs = 180000;    // the floor
+inline constexpr uint32_t kRoutineLastRoundMs = 90000;   // the last round's own time inside the deadline
 inline constexpr int kRoutineDefaultRounds = 8;       // orchLoopRnds unset (v5.2.1's default)
 inline constexpr uint32_t kRoutineDefaultDeadlineS = 600;   // orchLoopDlS unset (v5.2.1's default)
 inline constexpr uint32_t kRoutineMaxMicroUsd = 250000;   // 0.25 USD a fire

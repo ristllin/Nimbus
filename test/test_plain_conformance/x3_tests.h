@@ -458,7 +458,7 @@ inline void test_a_routine_keeps_its_ceiling_and_an_owner_turn_its_soft_guards()
     TEST_ASSERT_EQUAL(41, (int)(b.model.requests().size() - before));
     TEST_ASSERT_EQUAL(2, (int)countEvent(lastEnd(storedOf(b)), "soft:rounds"));
   }
-  {   // time: 40 s answers; the routine's time guard at 300 s, its last round inside 600 s
+  {   // time: 40 s answers; the routine's time guard at 510 s (600 s less the last round's 90 s), its last round inside
     txb::Battery b;
     b.world.files["notes/a.md"] = "alpha";
     b.routineCeiling = plain::routineCeiling(32, 0);   // the rounds are not what stops it
@@ -477,7 +477,7 @@ inline void test_a_routine_keeps_its_ceiling_and_an_owner_turn_its_soft_guards()
   const plain::GuardLimits a0 = a;
   plain::applyCeiling(plain::routineCeiling(0, 0), u, u.lastRoundWallMs);
   TEST_ASSERT_EQUAL(plain::kRoutineDefaultRounds, u.hardRounds);
-  TEST_ASSERT_EQUAL(plain::kRoutineDefaultDeadlineS * 500, u.timeLimitMs);
+  TEST_ASSERT_EQUAL(plain::kRoutineDefaultDeadlineS * 1000 - plain::kRoutineLastRoundMs, u.timeLimitMs);
   TEST_ASSERT_EQUAL(plain::kRoutineDefaultDeadlineS * 1000, u.lastRoundWallMs);
   TEST_ASSERT_EQUAL(plain::kRoutineMaxMicroUsd, u.maxSpendMicroUsd);
   plain::applyCeiling(plain::TurnCeiling{}, a, a.lastRoundWallMs);
