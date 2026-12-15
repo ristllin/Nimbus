@@ -4,7 +4,7 @@
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
 # class device_notes bytes=53721 ceiling=54203 entries=1451 sha8=ffcb2466
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
-# class tool_results bytes=35629 ceiling=41962 entries=1068 sha8=251f0f9c
+# class tool_results bytes=36283 ceiling=41962 entries=1070 sha8=7e39d3a8
 # class side_prompts bytes=7395 ceiling=9795 entries=117 sha8=68383f73
 # class skills bytes=8251 ceiling=23264 entries=26 sha8=6fae894e
 system	lib/core/include/nimbus/orch/orch_schema.h	955fc9b7	884	"Text to send the owner now; empty string if none. Say only what actually happened this turn and only what you actually saw: a claim that something was saved, written, started, sent, spoken, scheduled, pinned or changed, that it survives a restart, that you checked live data, that a figure or fact came from a source (a label, a receipt, a gauge, an app or website, the owner's watch; what the owner just told you is the owner's, so say so), or that something caused a failure - the owner's phone, app or connection, a damaged file, one of your own subsystems - needs a tool result, a field of this reply or a source text this turn that shows it; quote the real id. If a step only drafted, failed or was refused, say exactly that; if nothing you read names the cause, say the cause is not recorded. Writing 'sent' or 'saved' does not make it so. Never invent ids, links, or successes."
@@ -2723,14 +2723,16 @@ tool_results	src/agent/connectors.cpp	6ea7ef0e	14	"Content-Type: "
 tool_results	src/agent/connectors.cpp	a15d12b8	16	"Content-Length: "
 tool_results	src/agent/connectors.cpp	65ebd223	21	"Connection: close\r\n\r\n"
 tool_results	src/agent/connectors.cpp	eb586d20	49	"Signing in needs the service's web address first."
-tool_results	src/agent/connectors.cpp	4ab05cc4	124	"Signing in works only for a service on the internet (https). For one on your own network, paste its connection code instead."
+tool_results	src/agent/connectors.cpp	c26b3102	143	"Signing in works only for a service on the internet. For one on your own network, paste its access token in the Credential / token box instead."
 tool_results	src/agent/connectors.cpp	85fa48df	60	"That web address isn't valid. It should start with https://."
-tool_results	src/agent/connectors.cpp	44a79535	75	"This service's sign-in isn't secure enough for the device to use. (ref K02)"
+tool_results	src/agent/connectors.cpp	fbb22a5b	222	"This service can't be connected to the device: its sign-in doesn't meet the device's security rules. Your account is safe. If the service gives you an access token, paste it in the Credential / token box instead. (ref K02)"
 tool_results	src/agent/connectors.cpp	5a349ade	70	"Couldn't reach this service's sign-in; a later try may work. (ref K05)"
-tool_results	src/agent/connectors.cpp	9b4ecfd3	111	"This service can't be connected by signing in. If it gives you a connection code, paste that instead. (ref K01)"
-tool_results	src/agent/connectors.cpp	a63bb62f	98	"This service can't be connected from this page yet. See the help page for how to add it. (ref K06)"
+tool_results	src/agent/connectors.cpp	58edd738	179	"This service doesn't offer signing in from the device. If it gives you an access token (found in the service's settings), paste it in the Credential / token box instead. (ref K01)"
+tool_results	src/agent/connectors.cpp	da81c580	189	"This service doesn't let the device register itself for sign-in. If it gives you an access token (found in the service's settings), paste it in the Credential / token box instead. (ref K06)"
 tool_results	src/agent/connectors.cpp	cfdb2116	77	"Sign-in didn't finish. To try again, open the service on the Connectors page."
-tool_results	src/agent/connectors.cpp	4934ae62	90	"This service won't keep the device signed in, so it can't be connected this way. (ref K03)"
+tool_results	src/agent/connectors.cpp	3a12c0b4	167	"This service only allows short sign-ins, so the device can't stay connected. If it gives you an access token, paste it in the Credential / token box instead. (ref K03)"
+tool_results	src/agent/connectors.cpp	d2596d91	115	"That service was removed while you were signing in. To connect it, add it again on the Connectors page and sign in."
+tool_results	src/agent/connectors.cpp	5e848a46	137	"Signed in, but the device couldn't read its list of services, so the sign-in wasn't kept. To fix it, remove the service and add it again."
 tool_results	src/agent/connectors.cpp	8209323b	112	"Signed in, but the device has no room for another service. To make room, remove one you no longer use. (ref K04)"
 tool_results	src/agent/connectors.cpp	64cd5e9a	28	"Pick a connector to connect."
 tool_results	src/agent/connectors.cpp	a22828ec	61	"The device address is unknown; reload the page and try again."

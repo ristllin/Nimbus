@@ -2421,3 +2421,13 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-COPYB, the review round of the owner's copy pass, 15 Dec 2026; as PC-0641)
 - prd: section 11 (the no-prompt-patch rule), AGENTS.md section 6 (copy)
 - why: lib/core/src/orch_loops.cpp fireReasonText (also the "why" of engine 1's loop.list): review copyb-13, a routine at its own daily limit is paused until /loop on, so "Paused: it used its daily limit; /loop on and its ID runs it again." in place of "runs again tomorrow"; review copyb-04, "Waiting until the device has set its clock."; the customer reader, "Routines reached the device's daily limit for routines. They start again tomorrow.". src/agent/loops_subsystem.cpp (owner only): the device's daily limit alert names whose limit it is, and a routine held for working memory says "Waiting: the device is busy. It runs as soon as it can." Facts, no order (check_tool_result_imperatives GREEN).
+
+### PC-0647: the copy pass's review round, connector sign-in lines (engine 1 catalog, tool results)
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 35629 -> 36283
+- sha8: 251f0f9c -> 7e39d3a8
+- lane: RB-R4 (lane E2-COPYB, the review round of the owner's copy pass, 15 Dec 2026; as PC-0641)
+- prd: section 11 (the no-prompt-patch rule: owner lines in a file the catalog scans whole), AGENTS.md section 6 (copy)
+- why: src/agent/connectors.cpp, the Connectors page's sign-in failures (owner only, never a tool result): review copyb-07, one cause a reference: K05 only for no answer or a 5xx, a 4xx or no sign-in metadata is K01, a refused registration or no client id is K06, and the HTTP status is logged; copyb-08, the page's own label ("paste it in the Credential / token box"); the customer reader, a next step on K02, K03 and K06 and "Your account is safe" on K02; the verifier's missed item, a removed connector and an unreadable list are no longer called "no room" (K04 only for the size cap). Facts and the person's next step; check_tool_result_imperatives GREEN.
