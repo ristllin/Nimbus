@@ -12,8 +12,9 @@
 // No new task. The book's spinlock holds only the book (no log, no allocation inside it).
 // Where the loop holds a long pass without reaping, a worker that ends meanwhile keeps its stack until the pass
 // returns: a hold-to-talk recording (up to 60 s), the touch calibration (up to four 30 s waits), a card format and
-// the factory reset's own steps after their join. The loop reaps before the speech request, after the poll task's
-// join in both factory-reset paths and in the card format (runCardFormatNow), and at the end of setup.
+// the factory reset's own steps after their join. The loop reaps after the processing frame and before the speech
+// request (VoicePort::linkUp), after the poll task's join in both factory-reset paths and in the card format
+// (runCardFormatNow), and at the end of setup.
 namespace nimbus::sysreap {
 
 [[noreturn]] void endThisTask();

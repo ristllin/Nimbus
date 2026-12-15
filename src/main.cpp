@@ -1754,7 +1754,10 @@ class VoicePort : public nimbus::voice::Port {
       agent::alogf("[voice] %s", nimbus::voice::sentence(f.line()).c_str());
   }
   // Cached association state: WiFi.status() reads the driver's flag, no I/O.
+  // E2-M1: afterRelease's first call after the processing frame (voice_flow.cpp), so the release watcher's reap
+  // (up to one 20 ms tick and a 10 ms step) lands behind the frame and still before the speech request.
   bool linkUp() override {
+    (void)nimbus::sysreap::reapTaskWithin("vrel", 200);
     return WiFi.status() == WL_CONNECTED && (uint32_t)WiFi.localIP() != 0u;
   }
   nimbus::voice::SttResult transcribe() override {
@@ -1853,7 +1856,6 @@ static void captureVoiceTurn() {
                 (unsigned)bytes, (unsigned long)recMs, bytes / 32000.0f,
                 (unsigned long)stopLagMs, bytes < 12000 ? "  <-- SHORT, likely warm-up only" : "");
   VoicePort port(reId);
-  (void)nimbus::sysreap::reapTaskWithin("vrel", 200);   // E2-M1: the release watcher's stack back before the speech request
   const nimbus::voice::Outcome o = nimbus::voice::afterRelease(g_voice, port);
   esp_task_wdt_add(nullptr);
   agent::alogif("[voice] recorded bytes=%u durMs=%lu audio=%.2fs%s",
@@ -1936,7 +1938,6 @@ static String audioInjectTurn(const String& path) {
                 (unsigned)bytes, bytes / 32000.0f);
   VoicePort port(String(""));
   esp_task_wdt_delete(nullptr);   // the STT call may take seconds, as on a real release
-  (void)nimbus::sysreap::reapTaskWithin("vrel", 200);   // E2-M1: the release watcher's stack back before the speech request
   const nimbus::voice::Outcome o = nimbus::voice::afterRelease(g_voice, port);
   esp_task_wdt_add(nullptr);
   return String("AUDIOINJECT ") + path + " pcm=" + (unsigned)bytes + " stt_ms=" +
