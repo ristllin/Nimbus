@@ -1,7 +1,8 @@
 # The assistant on the new engine
 
 This page describes the assistant as the new engine (engine 2) runs it: its tools, what it
-keeps, the owner's commands and the way back to the released engine. It is the reference the
+keeps, the owner's commands and the way back to the earlier engine. Since v6.0.0 it is the
+released engine. It is the reference the
 assistant itself reads with `docs.read` on an engine-2 image, so every tool is named as the
 model calls it.
 
@@ -94,7 +95,7 @@ Every command except `/help` is owner-only and runs before any model call.
 |---|---|
 | `/help` | Lists the owner commands. |
 | `/update` | Checks for a new version and installs it. |
-| `/update back`, `/update back yes` | Goes back to the stable release: the first asks and names it, the second installs it. See [Going back to the released engine](../ota.md#going-back-to-the-released-engine). |
+| `/update back`, `/update back yes` | Goes back to the stable release when it is older than this firmware: the first asks and names it, the second installs it. On v6.0.0 there is nothing older over the air. See [Going back to the released engine](../ota.md#going-back-to-the-released-engine). |
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
 | `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
@@ -109,6 +110,9 @@ Every command except `/help` is owner-only and runs before any model call.
 
 ## The way back
 
-`/update back` installs the stable release of the released engine. Files, the standing rules
-and the conversation stay on the device and the released engine uses them. Notes saved on the
-new engine stay on the device too, but the released engine does not read them.
+Since v6.0.0 the new engine is the stable release, and v5.2.2 is the earlier engine's last
+over-the-air release. `/update back` answers that there is nothing older to go back to. The way
+back is a cable: turn automatic updates off, then flash the v5.2.2 image of the device's type over
+USB (`tools/push_firmware.py`). Files, the standing rules and the conversation stay on the device
+and the earlier engine uses them. Notes saved on the new engine stay on the device too, but the
+earlier engine does not read them.

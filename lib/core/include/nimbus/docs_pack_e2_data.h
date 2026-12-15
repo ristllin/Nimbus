@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 102 sections, ~127 KB (from 138 KB of markdown).
+// 13 files, 102 sections, ~129 KB (from 140 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -14,7 +14,8 @@ inline constexpr DocSection kDocsSections[] = {
   // ---- engine2 ----
   {"engine2#intro", "The assistant on the new engine",
    R"NIMBUSDOC(This page describes the assistant as the new engine (engine 2) runs it: its tools, what it
-keeps, the owner's commands and the way back to the released engine. It is the reference the
+keeps, the owner's commands and the way back to the earlier engine. Since v6.0.0 it is the
+released engine. It is the reference the
 assistant itself reads with `docs.read` on an engine-2 image, so every tool is named as the
 model calls it.)NIMBUSDOC"},
   {"engine2#tools-that-are-always-on", "Tools that are always on",
@@ -94,7 +95,7 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
 | Command | What it does |
 | `/help` | Lists the owner commands. |
 | `/update` | Checks for a new version and installs it. |
-| `/update back`, `/update back yes` | Goes back to the stable release: the first asks and names it, the second installs it. See [Going back to the released engine](../ota.md#going-back-to-the-released-engine). |
+| `/update back`, `/update back yes` | Goes back to the stable release when it is older than this firmware: the first asks and names it, the second installs it. On v6.0.0 there is nothing older over the air. See [Going back to the released engine](../ota.md#going-back-to-the-released-engine). |
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
 | `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
@@ -107,9 +108,12 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
 | `/play [track\|stop\|pause]` | Music from the card's `/music` folder. |
 | `/usage`, `/budget <provider\|all> <USD>`, `/model` | Spending and limits; the provider and model in use. |)NIMBUSDOC"},
   {"engine2#the-way-back", "The way back",
-   R"NIMBUSDOC(`/update back` installs the stable release of the released engine. Files, the standing rules
-and the conversation stay on the device and the released engine uses them. Notes saved on the
-new engine stay on the device too, but the released engine does not read them.)NIMBUSDOC"},
+   R"NIMBUSDOC(Since v6.0.0 the new engine is the stable release, and v5.2.2 is the earlier engine's last
+over-the-air release. `/update back` answers that there is nothing older to go back to. The way
+back is a cable: turn automatic updates off, then flash the v5.2.2 image of the device's type over
+USB (`tools/push_firmware.py`). Files, the standing rules and the conversation stay on the device
+and the earlier engine uses them. Notes saved on the new engine stay on the device too, but the
+earlier engine does not read them.)NIMBUSDOC"},
   // ---- e2-tools-and-commands ----
   {"e2-tools-and-commands#intro", "Tools and commands on the new engine",
    R"NIMBUSDOC(The assistant works with tools (it calls them while it answers) and the owner works with slash
@@ -686,12 +690,24 @@ holds every model except Sonnet 5.5 and its dated ids.
   the hold just before it downloads, so a hold published (or a model switched)
   after the check still stops it.
 - **Where it comes from**: `tools/make_manifest.py --hold-line e1|e2` renders it
-  from the head qualification table (`lib/core/src/orch_head_qual.cpp`). A
-  manifest with a malformed `holdHeads` is refused whole: no update, the current
-  image keeps running.
-- **Older firmware**: devices before this change never read the field and the
-  signed message is unchanged, so they verify and install such a manifest as
-  before.)NIMBUSDOC"},
+  from the head qualification table (`lib/core/src/orch_head_qual.cpp`). The release
+  table (`tools/release/variants.json`) names the line: `hold_line` at its top for the
+  stable release's `manifest.json` (it must name the engine the stable builds are, or
+  be empty for no hold), and `candidate.hold_line` for a candidate. A manifest with a
+  malformed `holdHeads` is refused whole: no update, the current image keeps running.
+- **v6.0.0**: the stable release carries the engine-2 line, which excepts only Claude
+  Sonnet 5.5 (`claude-sonnet-5-5` and its dated ids). A device whose only provider key
+  is Anthropic, answering with Sonnet 5.5, installs v6.0.0 by itself when automatic
+  updates are on. Any other model, or a key for any other provider (a Cumulo router
+  key, OpenAI, Mistral, Z.ai, a custom endpoint), or Haiku, holds it: the owner reads
+  "Firmware v6.0.0 is available. It does not install by itself, because this device's
+  model (...) is not qualified for it yet. Reply /update to install it anyway, or open
+  Settings > Software update on the device's web page." Installing by hand is always
+  possible.
+- **Older firmware**: devices before v5.2.0 never read the field and the signed
+  message is unchanged, so they verify and install such a manifest as before: with
+  automatic updates on, a device on v5.1.2 or older installs v6.0.0 by itself
+  whatever its model.)NIMBUSDOC"},
   {"ota#the-candidate-channel", "The candidate channel",
    R"NIMBUSDOC(A device whose `/data/ota_channel.txt` holds `candidate` also reads
 `manifest-candidate.json` beside the stable manifest (the same release folder) and
@@ -791,12 +807,30 @@ refuses rather than risk running out of memory during the TLS download and flash
 write. To update a Notifier-mode device, reflash it over USB or switch it to
 Orchestrator mode first.)NIMBUSDOC"},
   {"ota#going-back-to-the-released-engine", "Going back to the released engine",
-   R"NIMBUSDOC(On the new engine, `/update back` from the owner's chat is the way back to the stable release
-of the released engine (the latest stable v5.2.x release). The device first moves to the stable channel, so it reads only
-the stable release. `/update back` checks it and names it; when the check is still running it
-says so, and you send `/update back` again a minute later. `/update back yes` installs it, as a
-normal install does: the battery check applies, and the device restarts on the older release
-in about two minutes.
+   R"NIMBUSDOC(Since v6.0.0 the new engine is the stable release, and v5.2.2 is the last over-the-air release
+of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered v6.0.0
+as its update.
+
+**The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
+and no earlier-engine release is newer than v6.0.0, so `/update back` answers that the stable
+release (v6.0.0) is not older than this firmware and there is nothing to go back to. To go back:
+
+1. Turn automatic updates off (Settings > Software update), or the device installs v6.0.0
+   again by itself after the restart.
+2. Download the v5.2.2 image of your device type from the v5.2.2 release on the
+   [releases page](https://github.com/ristllin/nimbus-fw-releases/releases/tag/v5.2.2)
+   (`firmware-nimbus-tft.bin`, `firmware-freenove.bin`, `firmware-freenove-35.bin` or
+   `firmware-freenove-40.bin`).
+3. Flash it over USB with `python3 tools/push_firmware.py --port <port> <image>` (see
+   "Update over the USB cable" below). This keeps the files, the settings and the
+   conversation. The web flasher installs v6.0.0, not v5.2.2.
+
+`/update back` still works whenever the stable release is older than the running firmware (for
+example if a later release goes back to the earlier engine). The device
+first moves to the stable channel, so it reads only the stable release. `/update back` checks it
+and names it; when the check is still running it says so, and you send `/update back` again a
+minute later. `/update back yes` installs it, as a normal install does: the battery check
+applies, and the device restarts on the older release in about two minutes.
 
 When the stable release has no image for the device's release type (a test image, or a board
 whose type is not known), `/update back` says the device can't go back over Wi-Fi (ref U05) and
@@ -806,8 +840,8 @@ panel says the same in place of "You are on the latest version." When no stable 
 published at all (a fork, or between releases), `/update back` says there is nothing to go back
 to yet.
 
-What stays: files, your standing rules and the conversation stay on the device, and the
-released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and
+What stays, by either way: files, your standing rules and the conversation stay on the device,
+and the released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and
 facts and the unpinned shelf) are kept on the device too, but the released engine does not read
 them. Going forward again later finds them as they were.)NIMBUSDOC"},
   {"ota#rollback", "Rollback",

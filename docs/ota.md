@@ -161,13 +161,16 @@ release, and no release moves running Virtual Nimbus instances by itself.
 
 | Tag | Example | What it builds and publishes |
 |---|---|---|
-| OTA tag `vX.Y.Z` (a release candidate adds `-rc`, as in `v4.5.7-rc1`) | `v4.5.7` | the signed firmware OTA release and web-flash images, plus the Virtual Nimbus image `nimbusd:v4.5.7` |
+| OTA tag `vX.Y.Z` (a release candidate adds `-rc`, as in `v4.5.7-rc1`) | `v6.0.0` | the signed firmware OTA release and web-flash images, plus the Virtual Nimbus image `nimbusd:<tag>` when the release builds the earlier engine (an engine-2 release such as v6.0.0 skips it) |
 | Virtual tag `vn-vX.Y.Z` or `vn-vX.Y.Z-N` | `vn-v4.5.7-1` | only the Virtual Nimbus image `nimbusd:vn-v4.5.7-1`. No firmware build, no OTA manifest, no web-flash, and no device is offered an update. |
 
-- **Both tags name the current firmware version.** `vX.Y.Z` must equal
-  `NIMBUS_FW_VERSION` in `include/version.h`, the version the image reports as `fw` in
-  `/api/state`. A tag that names another version, or has neither shape, is refused
-  before anything builds.
+- **Both tags name the current firmware version.** A firmware tag `vX.Y.Z` must equal the
+  version of the engine its release builds, from `include/version.h`: `NIMBUS_FW_VERSION_ENGINE2`
+  when the release's builds are engine 2 (since v6.0.0 the plain builds are, so a v6.0.0 tag
+  names v6.0.0), else `NIMBUS_FW_VERSION`. That is the version the image reports as `fw` in
+  `/api/state`. A virtual tag names `NIMBUS_FW_VERSION`, the engine the Virtual Nimbus image
+  builds. A tag that names another version, or has neither shape, is refused before anything
+  builds.
 - **`-N` numbers repeat virtual releases** of one firmware version (`vn-v4.5.7`,
   `vn-v4.5.7-1`, `vn-v4.5.7-2`, ...). The image registry never overwrites an existing
   tag, so every image release needs a new one. `N` is a positive whole number with no
@@ -291,12 +294,24 @@ holds every model except Sonnet 5.5 and its dated ids.
   the hold just before it downloads, so a hold published (or a model switched)
   after the check still stops it.
 - **Where it comes from**: `tools/make_manifest.py --hold-line e1|e2` renders it
-  from the head qualification table (`lib/core/src/orch_head_qual.cpp`). A
-  manifest with a malformed `holdHeads` is refused whole: no update, the current
-  image keeps running.
-- **Older firmware**: devices before this change never read the field and the
-  signed message is unchanged, so they verify and install such a manifest as
-  before.
+  from the head qualification table (`lib/core/src/orch_head_qual.cpp`). The release
+  table (`tools/release/variants.json`) names the line: `hold_line` at its top for the
+  stable release's `manifest.json` (it must name the engine the stable builds are, or
+  be empty for no hold), and `candidate.hold_line` for a candidate. A manifest with a
+  malformed `holdHeads` is refused whole: no update, the current image keeps running.
+- **v6.0.0**: the stable release carries the engine-2 line, which excepts only Claude
+  Sonnet 5.5 (`claude-sonnet-5-5` and its dated ids). A device whose only provider key
+  is Anthropic, answering with Sonnet 5.5, installs v6.0.0 by itself when automatic
+  updates are on. Any other model, or a key for any other provider (a Cumulo router
+  key, OpenAI, Mistral, Z.ai, a custom endpoint), or Haiku, holds it: the owner reads
+  "Firmware v6.0.0 is available. It does not install by itself, because this device's
+  model (...) is not qualified for it yet. Reply /update to install it anyway, or open
+  Settings > Software update on the device's web page." Installing by hand is always
+  possible.
+- **Older firmware**: devices before v5.2.0 never read the field and the signed
+  message is unchanged, so they verify and install such a manifest as before: with
+  automatic updates on, a device on v5.1.2 or older installs v6.0.0 by itself
+  whatever its model.
 
 ## The candidate channel
 
@@ -404,12 +419,30 @@ Orchestrator mode first.
 
 ## Going back to the released engine
 
-On the new engine, `/update back` from the owner's chat is the way back to the stable release
-of the released engine (the latest stable v5.2.x release). The device first moves to the stable channel, so it reads only
-the stable release. `/update back` checks it and names it; when the check is still running it
-says so, and you send `/update back` again a minute later. `/update back yes` installs it, as a
-normal install does: the battery check applies, and the device restarts on the older release
-in about two minutes.
+Since v6.0.0 the new engine is the stable release, and v5.2.2 is the last over-the-air release
+of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered v6.0.0
+as its update.
+
+**The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
+and no earlier-engine release is newer than v6.0.0, so `/update back` answers that the stable
+release (v6.0.0) is not older than this firmware and there is nothing to go back to. To go back:
+
+1. Turn automatic updates off (Settings > Software update), or the device installs v6.0.0
+   again by itself after the restart.
+2. Download the v5.2.2 image of your device type from the v5.2.2 release on the
+   [releases page](https://github.com/ristllin/nimbus-fw-releases/releases/tag/v5.2.2)
+   (`firmware-nimbus-tft.bin`, `firmware-freenove.bin`, `firmware-freenove-35.bin` or
+   `firmware-freenove-40.bin`).
+3. Flash it over USB with `python3 tools/push_firmware.py --port <port> <image>` (see
+   "Update over the USB cable" below). This keeps the files, the settings and the
+   conversation. The web flasher installs v6.0.0, not v5.2.2.
+
+`/update back` still works whenever the stable release is older than the running firmware (for
+example if a later release goes back to the earlier engine). The device
+first moves to the stable channel, so it reads only the stable release. `/update back` checks it
+and names it; when the check is still running it says so, and you send `/update back` again a
+minute later. `/update back yes` installs it, as a normal install does: the battery check
+applies, and the device restarts on the older release in about two minutes.
 
 When the stable release has no image for the device's release type (a test image, or a board
 whose type is not known), `/update back` says the device can't go back over Wi-Fi (ref U05) and
@@ -419,8 +452,8 @@ panel says the same in place of "You are on the latest version." When no stable 
 published at all (a fork, or between releases), `/update back` says there is nothing to go back
 to yet.
 
-What stays: files, your standing rules and the conversation stay on the device, and the
-released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and
+What stays, by either way: files, your standing rules and the conversation stay on the device,
+and the released engine uses them. Notes the new engine saved (`/data/notes`: the pinned rules and
 facts and the unpinned shelf) are kept on the device too, but the released engine does not read
 them. Going forward again later finds them as they were.
 

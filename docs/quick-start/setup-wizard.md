@@ -95,7 +95,9 @@ Memory turns what you share into embeddings, which only these providers make. Th
 device uses whichever of them you add, chosen before the first memory is stored, so
 a Cumulo Nimbus key alone or a Mistral key alone gives working memory. With only an
 Anthropic or Z.ai key, chat works and the wizard and the **Memory** page say that
-long-term memory is off until you add one of the three.
+long-term memory is off until you add one of the three. Since v6.0.0 the assistant
+keeps its notes and the whole conversation without embeddings; embeddings are what
+searches the stored long-term memories by meaning.
 :::
 
 ## What works with which provider

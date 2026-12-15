@@ -95,7 +95,7 @@ has not signed in yet):
   updates, connectivity, and the danger zone.
 
 Try a request that uses more of the system: *"Remember that my partner's
-birthday is March 12"* (a memory write you can see land under Memory), or
+birthday is March 12"* (a note you can see land under Memory), or
 *"Research the best 2S BMS modules and send me a summary"* (a background
 sub-agent you can watch on Home).
 
