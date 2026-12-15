@@ -41,6 +41,8 @@ void begin(FireHook fire, ChatAllowedHook chatAllowed, AlertHook alert);
 // it (or /loop deny <id>)"), through the alert hook. createLoop sends it; engine 2's schedule tool too (E2-PAR1),
 // after the table's lock (schedule::Host::waitsForOwner).
 void alertWaiting(const std::string& id, const std::string& name);
+// One owner line through the alert hook (Warn: Telegram and the ring), for engine 2's own lines (E2-PAR1).
+void alertOwner(const std::string& id, const std::string& msg);
 
 // Re-read the owner's Local Loops cap overrides from NVS and re-fold them onto
 // the caps.h defaults (tighten-only). Call after the web config path writes a

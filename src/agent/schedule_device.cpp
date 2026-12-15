@@ -62,8 +62,12 @@ class DeviceHost : public sch::Host {
     const String c(chatId.c_str());
     return c == "web" || c == "voice" || telegram::isAllowed(c);
   }
-  // E2-PAR1: the owner is told a record the assistant made or changed waits for him (engine 1's createLoop line).
-  void waitsForOwner(const orch::LoopRecord& l) override { loops::alertWaiting(l.id, l.name); }
+  // E2-PAR1: the owner is told a record the assistant made or changed waits for him: engine 1's createLoop line in
+  // sentence case (review par-rules-6; engine 1's own row is frozen in its model-text catalog, this one is owner-only).
+  void waitsForOwner(const orch::LoopRecord& l) override {
+    loops::alertOwner(l.id, "The assistant wants to schedule '" + l.name + "'. Reply /loop approve " + l.id +
+                                " to allow it, or /loop deny " + l.id + ".");
+  }
   // The card's state file and its temp, under the card lock (no card: nothing to remove).
   void forgetState(const std::string& id) override {
     memory::Lock g;

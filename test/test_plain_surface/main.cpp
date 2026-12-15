@@ -521,6 +521,8 @@ static void test_tools_page_and_help_name_only_what_engine_2_has() {
                        "add(\"loopDeadline\", \"On the new engine this bounds each routine run (never under 180 s); Hard "
                        "time limit below bounds a turn.\", -1);"));
   TEST_ASSERT_TRUE(has(readFile("include/web/ui_js.h"), "if(x[2]<0){p.className='hint';"));
+  // Review par-rules-6: engine 2's approval line to the owner starts in sentence case.
+  TEST_ASSERT_TRUE(has(readFile("src/agent/schedule_device.cpp"), "loops::alertOwner(l.id, \"The assistant wants to schedule '\""));
   // Lane E2-PAR1: what /help says is rendered and checked in test_plain_chat_commands
   // (test_e2par1_help_on_engine_2_says_what_clear_and_compact_do) and, hosted, in nimbusd's test_engine2_parity.
   TEST_ASSERT_FALSE(has(cmd, "forget this conversation"));

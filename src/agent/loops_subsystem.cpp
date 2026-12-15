@@ -892,6 +892,10 @@ void alertWaiting(const std::string& id, const std::string& name) {
             "' - reply /loop approve " + id + " to allow it (or /loop deny " + id + ")");
 }
 
+void alertOwner(const std::string& id, const std::string& msg) {
+  if (g_alert) g_alert(AlertLevel::Warn, id, msg);
+}
+
 bool approveLoop(const String& id) {
   Lock lk;
   LoopRecord* l = findById(std::string(id.c_str()));
