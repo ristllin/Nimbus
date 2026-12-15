@@ -19,7 +19,7 @@ void tearDown() {}
 // HQ_ROW lines in Python: change a row, change both goldens.
 static const char* kGoldenE1 =
     "[\"*/*\",\"!anthropic/claude-haiku-5-5-*\",\"!anthropic/claude-haiku-5-5\",\"!anthropic/claude-sonnet-5-5-*\",\"!anthropic/claude-sonnet-5-5\"]";
-static const char* kGoldenE2 = "[\"*/*\"]";
+static const char* kGoldenE2 = "[\"*/*\",\"!anthropic/claude-sonnet-5-5-*\",\"!anthropic/claude-sonnet-5-5\"]";
 
 static void test_render_golden() {
   TEST_ASSERT_EQUAL_STRING(kGoldenE1, renderHoldHeads(Line::E1).c_str());
@@ -78,7 +78,8 @@ static void test_default_heads_have_rows() {
 }
 
 // PRD section 9: Sonnet and Haiku qualified on e1, Mistral and custom held for every
-// model on every line, nothing qualified on e2 before its parity run.
+// model on every line. On e2 only Sonnet 5.5 (its exact and dated rows) is qualified, on the
+// record of its engine-2 runs (lane E2-FLIP, v6.0.0); Haiku and every other head are not.
 static void test_initial_states() {
   TEST_ASSERT_EQUAL((int)State::Qualified, (int)lookup("anthropic", "claude-sonnet-5-5", Line::E1).state);
   TEST_ASSERT_EQUAL((int)State::Qualified, (int)lookup("anthropic", "claude-haiku-5-5", Line::E1).state);
@@ -93,7 +94,15 @@ static void test_initial_states() {
   }
   size_t n = 0;
   const Row* r = rows(n);
-  for (size_t i = 0; i < n; i++) TEST_ASSERT_TRUE_MESSAGE(holds(r[i].e2), r[i].family);
+  for (size_t i = 0; i < n; i++) {
+    const bool sonnet = !strcmp(r[i].host, "anthropic") &&
+                        (!strcmp(r[i].family, "claude-sonnet-5-5") || !strcmp(r[i].family, "claude-sonnet-5-5-*"));
+    TEST_ASSERT_EQUAL_MESSAGE(sonnet, !holds(r[i].e2), r[i].family);
+  }
+  TEST_ASSERT_EQUAL((int)State::Qualified, (int)lookup("anthropic", "claude-sonnet-5-5", Line::E2).state);
+  TEST_ASSERT_EQUAL((int)State::Qualified, (int)lookup("anthropic", "claude-sonnet-5-5-20261201", Line::E2).state);
+  TEST_ASSERT_EQUAL((int)State::Assumed, (int)lookup("anthropic", "claude-haiku-5-5", Line::E2).state);
+  TEST_ASSERT_EQUAL((int)State::Held, (int)lookup("anthropic", "claude-sonnet-5-50", Line::E2).state);
   // Ruling 9: Anthropic direct heads start in enforce; luna, glm, routed, Mistral and
   // custom are receipt-only.
   TEST_ASSERT_EQUAL((int)Truth::Enforce, (int)lookup("anthropic", "claude-sonnet-5-5", Line::E1).truth);

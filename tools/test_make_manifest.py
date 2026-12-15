@@ -162,7 +162,7 @@ GOLDEN_HOLD = {
         "!anthropic/claude-sonnet-5-5-*",
         "!anthropic/claude-sonnet-5-5",
     ],
-    "e2": ["*/*"],
+    "e2": ["*/*", "!anthropic/claude-sonnet-5-5-*", "!anthropic/claude-sonnet-5-5"],
 }
 
 

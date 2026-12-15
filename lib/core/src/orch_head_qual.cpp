@@ -24,11 +24,13 @@ constexpr State H = State::Held;
 // Initial rows (PRD section 9; ruling 9 for the truth modes). Anthropic Sonnet and
 // Haiku are qualified on e1 by v5.2.0's own parity run (RB-R1 flips a row back if it
 // fails); OpenAI, Z.ai and routed heads are assumed until their reduced parity run
-// (RB-R1 for e1, RB-W2 to RB-W4 for e2); Mistral and custom are held. Nothing is
-// qualified on e2 before its parity run.
+// (RB-R1 for e1, RB-W2 to RB-W4 for e2); Mistral and custom are held. On e2 only Sonnet 5.5
+// is qualified (lane E2-FLIP, v6.0.0), on the record of its engine-2 runs: owner gate 43 of 44
+// scenarios at the bar on 0883b2485, judged quality 0.946 against v5.2.0's 0.878 on 14caa0263.
+// Haiku is not qualified on e2.
 const Row kRows[] = {
-    HQ_ROW("anthropic", "claude-sonnet-5-5", AnthropicMessages, Q, A, Enforce),
-    HQ_ROW("anthropic", "claude-sonnet-5-5-*", AnthropicMessages, Q, A, Enforce),
+    HQ_ROW("anthropic", "claude-sonnet-5-5", AnthropicMessages, Q, Q, Enforce),
+    HQ_ROW("anthropic", "claude-sonnet-5-5-*", AnthropicMessages, Q, Q, Enforce),
     HQ_ROW("anthropic", "claude-haiku-5-5", AnthropicMessages, Q, A, Enforce),
     HQ_ROW("anthropic", "claude-haiku-5-5-*", AnthropicMessages, Q, A, Enforce),
     HQ_ROW("anthropic", "claude-sonnet-5", AnthropicMessages, A, A, Enforce),

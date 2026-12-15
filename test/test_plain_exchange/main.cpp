@@ -1733,7 +1733,7 @@ static void test_a_fallback_the_table_does_not_qualify_is_skipped() {
   expectOk(plain::pickFallback(f, idx));
   TEST_ASSERT_EQUAL(-1, idx);
   f.capLength = 0;
-  f.line = hq::Line::E2;       // nothing is qualified on engine 2 yet
+  f.line = hq::Line::E2;       // engine 2 qualifies Sonnet only (parked here), not Haiku
   expectOk(plain::pickFallback(f, idx));
   TEST_ASSERT_EQUAL(-1, idx);
   f.line = hq::Line::E1;
@@ -1756,7 +1756,8 @@ static void test_a_fallback_the_table_does_not_qualify_is_skipped() {
   TEST_ASSERT_EQUAL(2, (int)kept.size());
   TEST_ASSERT_EQUAL_STRING("claude-sonnet-5-5", kept[0].model.c_str());
   expectOk(plain::qualifiedTargets(order, hq::Line::E2, kept));
-  TEST_ASSERT_EQUAL(0, (int)kept.size());
+  TEST_ASSERT_EQUAL(1, (int)kept.size());
+  TEST_ASSERT_EQUAL_STRING("claude-sonnet-5-5", kept[0].model.c_str());
   // an unknown head is never qualified
   TEST_ASSERT_FALSE(plain::targetQualified({"nowhere", "x", hq::Wire::Any, false}, hq::Line::E1));
 }
