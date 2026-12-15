@@ -1,0 +1,5 @@
+{
+  "lane": "E2-PAR1",
+  "allowance_bytes": 2048,
+  "why": "seven parity cures (lane E2-PAR1), base 1afcf836e and the tip 60fc27f99 built in the same worktree: esp32s3-cyd-e2 6,239,712 -> 6,240,272 B (+560 B: one progress line and the person flag, the approval line's host hook, the routine ceiling from the owner's settings, a part's close tries); esp32s3-cyd 6,332,560 -> 6,332,480 B (-80 B). Every env 2,048 B (no word needed up to 2,048 B)"
+}
