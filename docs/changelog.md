@@ -268,6 +268,13 @@ measured on the release's own code. Every other figure predates the work of 15 a
   a crash in the middle of a turn, a private Mistral connector, the hourly refresh of the model
   lists, the full file store's notice, and Anthropic through the Cumulo router. Going back to v5.2.1 was
   not repeated in the final run (it was last exercised on the bench before the fixes of 15 and 16 Dec).
+- **If the memory card is not seen at the first start after the update** (replies end with the no-card
+  line, ref S10, and the web page shows the storage as internal flash): restart the device before sending
+  it a message. A message sent in that state starts a new conversation, and the earlier engine's
+  conversation is then not brought into it; it stays on the card, unchanged, and is found by search. Seen
+  once after the release, on a test board updating from v5.2.1, whose update restart does not stop the
+  card first (two updates from the v5.9.0 candidate on the same board kept the card). A fix is planned
+  for v6.0.1.
 - **The "Still working on it..." line** is shown on Telegram only, as one new message a turn. It is not
   changed when the turn ends, and it is sent as a reply to your message, so it is not shown when that
   message was deleted meanwhile.
