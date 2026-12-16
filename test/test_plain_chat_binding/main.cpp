@@ -228,8 +228,8 @@ struct Device {
   void progressDeps(plain::ChatBindingDeps& d) {
     d.progress.send = [this](const std::string&, const std::string& t, int64_t& id) {
       id = progressEditable ? 7 : 0;
-      progressLines.push_back(t);
-      return true;
+      progressLines.push_back(t);   // every attempt, as the device's archive row is written before the POST
+      return !progressRefused;
     };
     if (!progressEditable) return;
     d.progress.edit = [this](const std::string&, int64_t, const std::string& t) {
@@ -399,6 +399,7 @@ struct Device {
   std::function<void()> fireAck;   // E2-PAR1 par2-4: the device's acknowledgement for a fire, whatever its chat
   std::vector<std::string> progressLines;
   bool progressEditable = false;
+  bool progressRefused = false;   // E2-PROG1: the channel refuses every progress send (the bench's reply target)
   std::vector<std::string> progressEdits;
   // Lane E2-FIX14.
   std::string key = "sk-fake-binding";
@@ -1310,6 +1311,209 @@ static void test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn() {
     TEST_ASSERT_TRUE_MESSAGE(!person.empty(), "the hook still runs (the queue's acknowledgement)");
     for (bool p : person) TEST_ASSERT_FALSE_MESSAGE(p, "no typing on a turn no person started");
   }
+}
+
+// Lane E2-PROG1 (bench, the classic, 16 Dec 10:03Z): one person's turn of 55 s with three searches left FOUR
+// "Still working on it..." rows. The channel refused every progress send (it replies to the person's message, and
+// the injected message was not in the chat), and a refused send was not counted, so every later event past 20 s
+// tried again. A send attempt is the turn's line whatever it returns: a lost answer may already be in the chat.
+static void test_e2prog1_a_refused_progress_send_is_tried_once_a_turn() {
+  Device dev;
+  dev.progress = true;
+  dev.progressRefused = true;
+  // A tool of the catalog standing in for the search (engine 2's test registry renders catalog tools only).
+  dev.reg.add("calc", "Exact decimal arithmetic.", [&dev](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    dev.ms += 15000;   // one search: the turn passes 20 s in its second round, as on the bench
+    return nimbus::orch::ToolResult::ok("4");
+  }, R"({"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"]})");
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (int i = 0; i < 3; ++i)   // three distinct steps, as three searches
+    dev.model.push(sp::calls({{"calc", "{\"expression\":\"" + std::to_string(i) + "+2\"}", ""}}));
+  dev.model.push(sp::say("Three lines."));
+  const plain::Status st = dev.say("research three topics");
+  TEST_ASSERT_TRUE_MESSAGE(st.ok(), (std::string(st.where ? st.where : "") + " " + dev.out.statusText).c_str());
+  TEST_ASSERT_EQUAL_STRING("Three lines.", dev.out.text.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.progressLines.size(), "one progress send a person's turn, refused or not");
+}
+
+// The reporter as the binding drives it (E2-PROG1): the binding opens it at the turn's start with turn 0 (the engine
+// numbers the turn), the engine's own events tick it (ProviderWait, Summary, SoftGuard), the afterResult seam ticks it
+// with the engine's numbered TurnCtx, and the binding closes it after the turn.
+struct ProgRig {
+  enum class Send : uint8_t { Ok, Never, FailThenOk };
+  explicit ProgRig(Send s = Send::Ok, bool editable = false) : mode(s) {
+    plain::ProgressDeps d;
+    d.send = [this](const std::string& chat, const std::string& t, int64_t& id) {
+      sends.push_back(chat + "|" + t);
+      const bool ok = mode == Send::Ok || (mode == Send::FailThenOk && sends.size() > 1);
+      id = ok ? 40 + (int64_t)sends.size() : 0;
+      return ok;
+    };
+    if (editable)
+      d.edit = [this](const std::string& chat, int64_t, const std::string& t) {
+        edits.push_back(chat + "|" + t);
+        return true;
+      };
+    r.reset(new plain::ProgressReporter(d));
+    TEST_ASSERT_TRUE(plain::installProgress(hooks, *r, [this] { return ms; }).ok());
+  }
+  plain::TurnCtx ctx(const std::string& chat, uint32_t turn) const {
+    plain::TurnCtx c;
+    c.chatId = chat;
+    c.turn = turn;
+    c.startedMs = start;
+    return c;
+  }
+  void begin(const std::string& chat, uint32_t numbered, bool person = true) {   // ChatBinding::turn's open
+    chat_ = chat;
+    n_ = numbered;
+    start = ms;
+    r->quiet(!person);
+    r->open(ctx(chat, 0), ms);
+  }
+  void engineEvent(plain::ProgressKind k, uint32_t atMs) {   // EngineDeps::progress -> reporter_->tick
+    ms = atMs;
+    plain::ProgressEvent e;
+    e.kind = k;
+    e.nowMs = ms;
+    (void)r->tick(e);
+  }
+  void toolResult(uint32_t atMs) {   // the engine's afterResult with its numbered turn
+    ms = atMs;
+    const plain::TurnCtx c = ctx(chat_, n_);
+    plain::ResultCtx rc;
+    rc.turn = &c;
+    hooks.runAfterResult(rc);
+  }
+  void reopenSame(uint32_t atMs) {   // any other open of the same numbered turn
+    ms = atMs;
+    r->open(ctx(chat_, n_), start);
+  }
+  void end(uint32_t atMs) {   // ChatBinding::turnDone
+    ms = atMs;
+    r->close(ms, true);
+  }
+  int finals() const {
+    int n = 0;
+    for (const std::string& e : edits) n += e.find("|Done.") != std::string::npos;
+    return n;
+  }
+  Send mode;
+  plain::PlainHooks hooks;
+  std::unique_ptr<plain::ProgressReporter> r;
+  uint32_t ms = 1000, start = 0, n_ = 0;
+  std::string chat_;
+  std::vector<std::string> sends, edits;
+};
+
+// The coordinator's ruling (a): events at 21, 24, 36 and 39 s on a channel that refuses every send: one attempt; and
+// a send that fails once and would then succeed: still one.
+static void test_e2prog1_a_failed_send_is_the_turns_line() {
+  for (ProgRig::Send s : {ProgRig::Send::Never, ProgRig::Send::FailThenOk}) {
+    ProgRig g(s);
+    g.begin("1001", 7);
+    g.engineEvent(plain::ProgressKind::ProviderWait, g.start);
+    g.toolResult(g.start + 21000);
+    g.engineEvent(plain::ProgressKind::ProviderWait, g.start + 24000);
+    g.toolResult(g.start + 36000);
+    g.engineEvent(plain::ProgressKind::ProviderWait, g.start + 39000);
+    g.end(g.start + 45000);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)g.sends.size(), "one attempt a person's turn");
+  }
+}
+
+// Ruling (b): the reopen from turn 0 to the engine's number keeps what was sent. A first request of 25 s (the line
+// goes out at a wait past 20 s) and then the first tool result: one line. A turn that waits for the summary shows the
+// summary's line at once; on a channel that cannot edit it is the turn's one line, and where the channel edits, that
+// same message is edited to the ordinary line and at the end to "Done.".
+static void test_e2prog1_the_engines_turn_number_keeps_the_line() {
+  {
+    ProgRig g;
+    g.begin("1001", 7);
+    g.engineEvent(plain::ProgressKind::ProviderWait, g.start + 25000);
+    g.toolResult(g.start + 26000);
+    g.engineEvent(plain::ProgressKind::ProviderWait, g.start + 27000);
+    g.toolResult(g.start + 50000);
+    g.end(g.start + 55000);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)g.sends.size(), "a first request of 25 s, then a tool: one line");
+  }
+  {
+    ProgRig g;
+    g.begin("1001", 7);
+    g.engineEvent(plain::ProgressKind::Summary, g.start + 500);
+    g.toolResult(g.start + 25000);
+    g.engineEvent(plain::ProgressKind::ProviderWait, g.start + 26000);
+    g.toolResult(g.start + 40000);
+    g.end(g.start + 45000);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)g.sends.size(), "the summary's line is the turn's one line");
+    TEST_ASSERT_EQUAL_STRING((std::string("1001|") + plain::progress_words::kSummary).c_str(), g.sends[0].c_str());
+  }
+  {
+    ProgRig g(ProgRig::Send::Ok, /*editable=*/true);
+    g.begin("1001", 7);
+    g.engineEvent(plain::ProgressKind::Summary, g.start + 500);
+    g.toolResult(g.start + 25000);
+    g.engineEvent(plain::ProgressKind::ProviderWait, g.start + 26000);
+    g.toolResult(g.start + 40000);
+    g.end(g.start + 45000);
+    TEST_ASSERT_EQUAL(1, (int)g.sends.size());
+    TEST_ASSERT_FALSE(g.edits.empty());
+    TEST_ASSERT_EQUAL_STRING("1001|Still working on it...", g.edits.front().c_str());
+    TEST_ASSERT_EQUAL_STRING("1001|Done.", g.edits.back().c_str());
+  }
+}
+
+// The class (E2-PROG1): for every mix of what opens and ticks the reporter in one person's turn (a line before the
+// engine numbers the turn or none, a reopen of the same turn or none, a channel that sends, refuses or fails once, one
+// that edits or not), the turn shows at most ONE new line and at most one final edit; a turn no person started shows
+// nothing; and two persons' turns in two chats each get their own line.
+static void runProgMix(ProgRig& g, int lead, bool reopen, bool person) {
+  g.begin("1001", 7, person);
+  g.engineEvent(plain::ProgressKind::ProviderWait, g.start);
+  if (lead == 1) g.engineEvent(plain::ProgressKind::Summary, g.start + 500);
+  if (lead == 2) g.engineEvent(plain::ProgressKind::ProviderWait, g.start + 25000);
+  for (uint32_t s : {26u, 36u, 46u}) {
+    g.toolResult(g.start + s * 1000);
+    if (reopen && s == 36u) g.reopenSame(g.start + 37000);
+    g.engineEvent(plain::ProgressKind::ProviderWait, g.start + s * 1000 + 3000);
+    g.engineEvent(plain::ProgressKind::SoftGuard, g.start + s * 1000 + 3500);
+  }
+  g.end(g.start + 55000);
+}
+static void test_e2prog1_one_line_a_persons_turn_for_every_mix() {
+  for (ProgRig::Send s : {ProgRig::Send::Ok, ProgRig::Send::Never, ProgRig::Send::FailThenOk})
+    for (bool editable : {false, true})
+      for (int lead = 0; lead < 3; ++lead)
+        for (bool reopen : {false, true})
+          for (bool person : {true, false}) {
+            ProgRig g(s, editable);
+            runProgMix(g, lead, reopen, person);
+            char what[96];
+            snprintf(what, sizeof(what), "send=%d edit=%d lead=%d reopen=%d person=%d", (int)s, editable, lead, reopen,
+                     person);
+            if (!person) {
+              TEST_ASSERT_EQUAL_MESSAGE(0, (int)(g.sends.size() + g.edits.size()), what);
+              continue;
+            }
+            TEST_ASSERT_EQUAL_MESSAGE(1, (int)g.sends.size(), what);
+            TEST_ASSERT_TRUE_MESSAGE(g.finals() <= 1, what);
+            if (!editable || s != ProgRig::Send::Ok) TEST_ASSERT_EQUAL_MESSAGE(0, (int)g.edits.size(), what);
+            else TEST_ASSERT_EQUAL_MESSAGE(1, g.finals(), what);
+          }
+  // Two persons' turns in two chats, one after the other on the same reporter and on two: each its own line.
+  ProgRig one;
+  runProgMix(one, 0, false, true);
+  one.begin("2002", 1);
+  one.toolResult(one.start + 30000);
+  one.end(one.start + 31000);
+  TEST_ASSERT_EQUAL(2, (int)one.sends.size());
+  TEST_ASSERT_EQUAL(0u, one.sends[0].find("1001|"));
+  TEST_ASSERT_EQUAL(0u, one.sends[1].find("2002|"));
+  ProgRig a, b;
+  runProgMix(a, 2, true, true);
+  runProgMix(b, 1, false, true);
+  TEST_ASSERT_EQUAL(1, (int)a.sends.size());
+  TEST_ASSERT_EQUAL(1, (int)b.sends.size());
 }
 
 // E2-PAR1 rework (review par-behaviour-1): a routine fire gets the chat's pace and an acknowledgement hook that
@@ -5915,6 +6119,10 @@ int main(int, char**) {
   RUN_TEST(test_a_limit_crossed_inside_a_turn_stops_its_next_request);
   RUN_TEST(test_the_progress_line_is_bound_and_a_short_turn_sends_none);
   RUN_TEST(test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn);
+  RUN_TEST(test_e2prog1_a_refused_progress_send_is_tried_once_a_turn);
+  RUN_TEST(test_e2prog1_a_failed_send_is_the_turns_line);
+  RUN_TEST(test_e2prog1_the_engines_turn_number_keeps_the_line);
+  RUN_TEST(test_e2prog1_one_line_a_persons_turn_for_every_mix);
   RUN_TEST(test_e2par1_a_fire_gets_the_chats_pace_and_an_ack_as_no_persons_turn);
   RUN_TEST(test_e2par1_a_fire_in_the_web_chat_acknowledges_a_waiting_message);
   RUN_TEST(test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_a_second_message);

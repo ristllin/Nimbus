@@ -390,6 +390,13 @@ std::string ProgressReporter::text(const ProgressEvent& e, uint32_t elapsedMs) {
 std::string ProgressReporter::finalText(bool answered) { return answered ? progress_words::kDone : progress_words::kStopped; }
 
 void ProgressReporter::open(const TurnCtx& turn, uint32_t startedMs) {
+  // Lane E2-PROG1: the binding opens the turn before the engine numbers it (turn 0), and the afterResult seam then
+  // opens it with the engine's number. An open of the same chat's turn, unnumbered or the same number, keeps what
+  // was sent (the line, its message id, its start): one line a person's turn, never one per open.
+  if (open_ && chatId_ == turn.chatId && (turn_ == 0 || turn_ == turn.turn)) {
+    turn_ = turn.turn;
+    return;
+  }
   chatId_ = turn.chatId;
   turn_ = turn.turn;
   startedMs_ = lastVisibleMs_ = startedMs;
@@ -426,9 +433,13 @@ bool ProgressReporter::show(const std::string& line, uint32_t nowMs) {
     if (!deps_.edit(chatId_, msgId_, line)) return false;
     ++edits_;
   } else {
+    // Lane E2-PROG1: the attempt is the turn's line whatever the send returns. A refused send is not tried again at
+    // the next event (four rows on the bench), and one whose answer was lost may already be in the chat.
+    ++lines_;
+    lastVisibleMs_ = nowMs;
+    last_ = line;
     int64_t id = 0;
     if (!deps_.send(chatId_, line, id)) return false;
-    ++lines_;
     msgId_ = id;
     haveMsg_ = id != 0 && static_cast<bool>(deps_.edit);
   }

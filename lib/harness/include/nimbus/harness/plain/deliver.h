@@ -486,12 +486,14 @@ struct ProgressDeps {
 class ProgressReporter {
  public:
   explicit ProgressReporter(ProgressDeps deps) : deps_(std::move(deps)) {}
-  // A new turn: nothing shown yet; `startedMs` is its start (the first visible update).
+  // A new turn: nothing shown yet; `startedMs` is its start (the first visible update). An open of the turn already
+  // open in the same chat (unnumbered, or the same number) only takes the number and keeps what was sent (E2-PROG1).
   void open(const TurnCtx& turn, uint32_t startedMs);
   // Quiet: nothing is sent or edited until it is lifted (a turn no person started). Open keeps it.
   void quiet(bool q) { quiet_ = q; }
   // One event of the open turn: sends or edits the line when due. True when something went out.
-  // A send or edit that fails or throws std::bad_alloc is dropped: progress never ends a turn.
+  // A send or edit that fails or throws std::bad_alloc is dropped: progress never ends a turn. A send attempt is the
+  // turn's line whatever it returns (E2-PROG1): a refused or lost send is never tried again in the same turn.
   bool tick(const ProgressEvent& e);
   // The turn ended at `nowMs`: an editable line gets its final form, "Done." when a reply went out, else "Stopped."
   // (a failure, a stop or a park says why in its own line). Nothing new is sent.
