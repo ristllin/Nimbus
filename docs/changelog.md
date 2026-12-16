@@ -41,6 +41,20 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   typing narrows the list by name, title or description, and choosing one opens it in the editor (by
   mouse, touch, or arrow keys and Enter). Pressing a skill's card at the bottom of the page opens it too.
   Save and Delete act only on the skill named beside them; New makes a new skill, empty or as a copy.
+- **The lights do what you asked.** A request to change the LED ring or the screen's ring is applied as
+  asked, or refused with the real choices (the modes and colours the device has) instead of being quietly
+  changed into something else, and the assistant says what it set: the mode, the colour, the brightness and
+  where it shows. A tool given an argument of the wrong kind is refused before it runs, with what it expects.
+- **The assistant can play a sound file it fetched.** A WAV or MP3 kept on the device plays by its name, and
+  the assistant can list the stored sound files. A download still waits for your approval on the device's
+  web page, as before, and the assistant is told at its next turn how the download ended (saved, with its
+  name and size, or why not). A fetched file is always treated as outside content.
+- **Skills that ride every message have their own room.** A skill marked to ride every message no longer
+  competes with your notes for space, and one that does not fit is listed for the assistant to read when
+  needed, with no notice in the chat. The Skills page says which of the two each skill is, with its size.
+- **The web page holds up under load.** Large answers from the device are sent in pieces, and the page asks
+  the device one thing at a time, so two pages open for a long time no longer break the page or the device.
+  The page loads the model list only when the Models pane is shown, and says so when it could not.
 - **What works differently.** New facts are kept as notes (the Memory page shows them). The earlier
   engine's long-term memories stay on the device and are found when the assistant searches for them; they
   are no longer brought up by themselves each turn. The five built-in skills of the earlier engine are not
