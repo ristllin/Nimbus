@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 102 sections, ~126 KB (from 137 KB of markdown).
+// 13 files, 102 sections, ~127 KB (from 138 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 

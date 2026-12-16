@@ -2594,8 +2594,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 12085 -> 12189
-- sha8: e06c2546 -> 501b4b4a
+- bytes: 12083 -> 12187
+- sha8: 9e1d6f0c -> 7de64029
 - lane: E2-OWN1 (B1)
 - prd: section 4 (the groups behind more and their tools' results); AGENTS.md rule 9
 - why: the owner's first hours on v5.9.0 (15 Dec): "the light flash failed". Bench, Sonnet 5.5, 11 of 11 fresh chats: the first device_control call sent {"action":"led"} because the device group's listing named the argument only, and the answer "action must be an object" named no shape; the retry was "applied" in shapes the shared validator coerces ({"led":"blink"} and "color" became a solid default blue) and the replies said "flashing". (a) The listing shows each non-string argument's type and its declared description (lib/core/src/orch_tool_groups.cpp argDetails, punctuation only; the words are the declarations'). (b) Every engine-2 registry (plain::registerMore, plain/arg_types.h) refuses an argument of another JSON type before the handler: "<arg> must be a|an <type>: <its declared description>" (kArgMustBe, kArgA, kArgAn); kControlNoAction is removed. (c) device_control refuses a led or lights field no executor reads as written, with the action's own words after kControlKeys (src/agent/tools_plain_lights.h), and a staged one answers what it shows (kLed, kLedMode, kLights, kLedColour, kLedBrightness), with kControlScreenRing on a device whose board table has no LED ring. Facts only, no instruction; 104 B under the ceiling. A call that used to pass a wrong type silently is now refused with what it must be (accepted in review: `view` with a string limit no longer falls back to the page maximum); one refusal names every wrong argument; a remote server's tool keeps its own judgement and its schema words stay out of the listing.
@@ -2604,8 +2604,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 12189 -> 12274
-- sha8: 501b4b4a -> 618852fd
+- bytes: 12187 -> 12272
+- sha8: 7de64029 -> 8d27f09a
 - lane: E2-OWN1 (B2)
 - prd: section 4 (the media group behind more); AGENTS.md rule 9
 - why: the owner asked for "some song" and the device could not play a file it could fetch: media_play read only bare names in /music, and an unknown name was answered "playing". src/agent/tools_plain_files.cpp playHandler: a track with '/' is a stored file's path, played when the device sniffs WAV or MP3 in its head; a missing file, one that is not WAV or MP3 audio and an unknown /music name are refused (kNotPlayed, kNoSuchFile, kNotAudio, kFormats), never answered "playing"; listHandler adds the store's audio files under the JSON key "files"; the mapping's "track" literal left with mapPlay, "queue" moved. Facts only; nothing names a site or a use. 14 B left under the ceiling.
@@ -2624,8 +2624,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: device_notes
 - kind: build
-- bytes: 2278 -> 2318
-- sha8: ef1edcad -> e6731ed0
+- bytes: 2174 -> 2214
+- sha8: 5b7cbdcf -> 99f53036
 - lane: E2-OWN1 (B2)
 - prd: section 3 (the transcript's device items) and section 4 (fetch_url); AGENTS.md rule 9
 - why: fetch_url only queues (the download runs between turns, after the owner's approval under his policy), and the model was never told how it ended, so "fetch it, then play it" needed the owner to say it again. lib/harness/include/nimbus/harness/plain/fetch_notes.h: when a request ends (saved, failed, denied) the device keeps "[device] download <id> saved as <path> (<n> B)" or "... not saved: <reason>" (kFetchNote, kFetchSaved, kFetchNotSaved) for the chat that asked; that chat's next turn stores it as a Notice device note after the message (plain_engine.cpp, TurnInput::notes). A fact, never a turn or a request of its own; the owner's fetch policy is unchanged. 18 B left under the ceiling.
@@ -2634,8 +2634,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 12274 -> 12262
-- sha8: 618852fd -> a767e058
+- bytes: 12272 -> 12260
+- sha8: 8d27f09a -> 7578100e
 - lane: E2-OWN1 (B3)
 - prd: section 4 (the system part: core, skills index, pinned notes); parity with the released engine's own attached-skills block (v5.2.1 lib/harness/include/nimbus/harness/skill_attach.h kSkillAttachCap, 4,096 B); AGENTS.md rule 9
 - why: the owner's 3,487 B skill shared the 4,096 B pinned block with his rules (about 1,265 B), did not fit, was listed instead, and the device told him so in chat ("Your skill ... is too large to ride every message"). Context skills now ride in their own room after the notes (lib/harness/include/nimbus/harness/plain/chat_skills.h contextFit, request.h kContextSkillsCeiling 4,096 B, plain_request.cpp), whole skills in id order; one that does not fit is listed and read when needed. The system ceiling moves from 8,192 B to 12,288 B (request.h kSystemBytesCeiling; tools/release_gate/check_plain_ceilings.py "system" and its test), at most about 1,400 more tokens a request on the measured Anthropic wire (2.993 B a token; about 1,640 at the nominal 2.5 B), cached with the notes, and only in a chat with skills that ride (the transcript budget counts them for that chat alone: tx::EngineSettings::contextSkillsBytes). The docs the assistant reads say the same (docs/plain/engine2.md and the generated docs_pack_e2_data.h, review skills-5). No chat line in any case: the device's kSkillTooLargeLine (orchestrator_plain.cpp, not catalogued) and the hosted daemon's copy are removed, the told list /data/skill-told.txt is left inert on flash; the Skills page shows "rides every message" or "listed, read when needed" with the size. The one catalogued change: skill_save's note on a skill over 4,096 B says skills get that room ("notes and skills share" was no longer true), 12 B shorter. Kind build, not spec: the lane is not in the live plan, which a spec entry must name.
@@ -2644,8 +2644,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: device_notes
 - kind: build
-- bytes: 2318 -> 2426
-- sha8: e6731ed0 -> 9e52dfa0
+- bytes: 2214 -> 2322
+- sha8: 99f53036 -> 0911ed84
 - lane: E2-OWN1 (review round, fetch-1)
 - prd: section 3 (the transcript's device items) and section 4 (fetch_url); AGENTS.md rule 9
-- why: PC-0614's "not saved" note copied the fetch queue's free reason text into the transcript in the device's voice; some of it is written by an outside party (the scan model's reply line after it read the fetched page, a host from the URL) and one reason was an order. The device now sets a class where each request ends (lib/core/include/nimbus/orch/fetch_policy.h FetchWhy: owner denied, downloads off, scan blocked, scan not run, site unreachable, HTTP and the status number, over the size limit, store refused, failed) and the note is built from that class alone (plain/fetch_notes.h fetchWhy: kFetchDenied, kFetchOff, kFetchScanBlocked, kFetchScanNotRun, kFetchUnreachable, kFetchHttp, kFetchTooLarge, kFetchStorage, kFetchFailed). Statements only. The class ceiling is unchanged at 2,336 B (ruling own2-2): lane E2-COPYA shrinks the class first, and the nine phrases fit under it once this lane is rebased on that lane.
+- why: PC-0614's "not saved" note copied the fetch queue's free reason text into the transcript in the device's voice; some of it is written by an outside party (the scan model's reply line after it read the fetched page, a host from the URL) and one reason was an order. The device now sets a class where each request ends (lib/core/include/nimbus/orch/fetch_policy.h FetchWhy: owner denied, downloads off, scan blocked, scan not run, site unreachable, HTTP and the status number, over the size limit, store refused, failed) and the note is built from that class alone (plain/fetch_notes.h fetchWhy: kFetchDenied, kFetchOff, kFetchScanBlocked, kFetchScanNotRun, kFetchUnreachable, kFetchHttp, kFetchTooLarge, kFetchStorage, kFetchFailed). Statements only. The class ceiling is unchanged at 2,336 B (ruling own2-2): lane E2-COPYA shrank the class first (2,174 B on rb-main 6a7fc5fe7), and the nine phrases fit under it: 2,322 B.
