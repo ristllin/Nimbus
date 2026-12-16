@@ -1,0 +1,5 @@
+{
+  "lane": "E2-CARD1",
+  "allowance_bytes": 2048,
+  "why": "Lane E2-CARD1 (CUM-1037, v6.0.1): a start that does not reach the card holding the memories neither imports nor stores a marker (importHeld, the record /data/e2_card_hold), the carry keeps a chat's first conversation for its import per chat (importDue over the card's episodic store), and search reaches the closed conversations above the current one with cursors bounded by the highest. Same-tree images, base 7bbd8403c and tip 785cbd6f4 built in lanes/E2-CARD1/nimbus: esp32s3-cyd-e2 6,298,912 -> 6,300,784 B (+1,872 B), esp32s3-cyd 6,298,864 -> 6,300,720 B (+1,856 B), esp32s3-e2 6,265,184 -> 6,267,200 B (+2,016 B), test-e2 6,446,864 -> 6,447,936 B (+1,072 B), esp32s3-cyd-e1 6,353,472 -> 6,353,728 B (+256 B, the record's write in the shared memory begin). Rounded up to 2,048 B. The engine-2 slot keeps more than 250,000 B free on esp32s3-cyd-e2 (floor 200,000 B)."
+}
