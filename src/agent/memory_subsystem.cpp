@@ -192,6 +192,8 @@ const char* kScratchKey = "scratch";     // legacy string key (≤4000 B) - read
 const char* kScratchBKey = "scratchB";   // v4.1 bytes blob (no 4000 B string limit)
 const char* kMemCfgKey  = "memcfg";   // persisted MemConfig blob (same NVS namespace)
 const char* kSdSeenKey  = "sdSeen";   // CUM-405: was an SD card mounted the previous boot?
+// E2-CARD1 (CUM-1037): a boot ran on flash while a card that holds the memories was not reached (cardHoldRecorded).
+const char* kCardHoldPath = "/data/e2_card_hold";
 // The scratchpad lives in this LittleFS file since v4.5.14 (it was rewritten in NVS on
 // every turn, and on a full partition every change lived in RAM only). The legacy
 // NVS keys above are read once when the file is missing and erased only on a boot
@@ -1011,6 +1013,9 @@ void begin() {
     alogf("memory: storage tier=%s sd_mounted=%d prev_sd_seen=%d card_has_data=%d banner=%d",
           g_haveSd ? "SD /mem" : "flash /data (no SD)", (int)g_haveSd, (int)prevSdSeen,
           (int)ti.cardHoldsData, (int)g_sdMissing);
+    if (!g_haveSd && g_sdMissing && !LittleFS.exists(kCardHoldPath) &&
+        !writeFileAtomic(kCardHoldPath, std::string("1\n"), "card_hold"))
+      alog("memory: the record of a card not reached was not saved");
   }
 
   g_vec.configure(store::embedDims() > 0 ? store::embedDims() : EMBED_DEFAULT_DIMS);
@@ -1899,6 +1904,11 @@ void raiseFormatBarrier() { g_erasing = true; }
 void lowerFormatBarrier() { g_erasing = false; }
 bool flashFull() { return g_flashFull; }
 bool sdMissingWithData() { return g_sdMissing; }
+bool cardHoldRecorded() { return flashMounted() && LittleFS.exists(kCardHoldPath); }
+void clearCardHold() {
+  if (flashMounted() && LittleFS.exists(kCardHoldPath) && !LittleFS.remove(kCardHoldPath))
+    alog("memory: the record of a card not reached was not removed");
+}
 
 ToolRegistry&  registry()   { return g_reg; }
 VectorMemory&  vectors()    { return g_vec; }

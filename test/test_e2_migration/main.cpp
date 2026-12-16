@@ -27,6 +27,8 @@
 #include "../support/scripted_provider/scripted_provider.h"
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/chat_commands.h"   // /clear's number (E2-FIX3)
+#include "nimbus/harness/plain/flash_carry.h"     // carryConversations (E2-CARD1)
+#include "nimbus/harness/plain/history.h"         // search (E2-CARD1)
 #include "nimbus/orch/compact.h"
 #include "nimbus/orch/episodic.h"
 #include "nimbus/orch/episodic_log.h"
@@ -209,7 +211,7 @@ std::string foldBlob(uint64_t thruId) {
 }
 
 struct Device {
-  Device() : files(card), notebook(notesIo) {
+  Device() : files(card), flashFiles(flash), notebook(notesIo) {
     platform.nowMs = [this] { return ms; };
     platform.nowEpoch = [this] { return kEpoch0 + ms / 1000u; };
     platform.delayMs = [this](uint32_t n) { ms += n; };
@@ -228,11 +230,12 @@ struct Device {
   }
   // The device's fill (migrate_device.cpp) over the host fakes.
   bool fill(tx::MigrateDeps& m) {
-    rows.reset(new tx::EpisodicRowSource(m.chatKey, [this](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
-      return old.store.query(q, &info);
+    OldEngine& src = onFlash ? flashOld : old;   // E2-CARD1: the flash tier's own (empty) store on a card-less start
+    rows.reset(new tx::EpisodicRowSource(m.chatKey, [&src](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
+      return src.store.query(q, &info);
     }));
     orch::FoldStore folds;
-    folds.begin(&old.fold);
+    folds.begin(&src.fold);
     m.fold = tx::oldFoldOf(folds.get(m.chatKey));
     m.rows = rows.get();
     bool mirrored = false;
@@ -255,8 +258,9 @@ struct Device {
     plain::ChatBindingDeps d;
     d.platform = &platform;
     d.transport = &model;
-    d.files = &files;
+    d.files = onFlash ? &flashFiles : &files;   // E2-CARD1: the device's txFiles() (G61)
     d.registry = &reg;
+    d.importHeld = [this] { return onFlash && held; };   // E2-CARD1: the device's hold
     d.sendPart = [this](const std::string&, const std::string& part) {
       sent.push_back(part);
       return true;
@@ -289,6 +293,11 @@ struct Device {
   bool parkHead = false;
   Card card;
   tx::CardTxFiles files;
+  Card flash;               // E2-CARD1: the internal flash tier
+  tx::CardTxFiles flashFiles;
+  OldEngine flashOld;       // the flash tier's episodic store (empty on a device whose memories are on the card)
+  bool onFlash = false;     // this start runs on the flash tier
+  bool held = false;        // a card that holds the memories was not reached (the device's sticky record)
   orch::ToolRegistry reg;
   OldEngine old;
   MemNotes notesIo;
@@ -1392,6 +1401,198 @@ static void test_the_scratchpad_export_lands_as_its_file_and_the_editor_answers_
   TEST_ASSERT_TRUE(mig.find("tx::exportInto(") != std::string::npos);
 }
 
+// ---- Lane E2-CARD1 (CUM-1037): a start of engine 2 that does not see the card ---------------------------------
+// The device as orchestrator_plain.cpp runs it: a start without the card runs on the flash tier (txFiles(), G61)
+// with the hold set when the card holds the memories (memory_subsystem.cpp's record); the first start with the
+// card carries the flash tier to it (carryFlashOnce: plain::carryConversations), then the chat boots on the card's
+// current conversation (its .gen). Red on 7bbd8403c: the import ran on the flash tier's empty store, its marker went
+// to the card with the conversation as number 1 and the current one, and the earlier conversation never came.
+
+// The flash tier's conversation folders (txdev::flashFolders).
+std::vector<std::string> flashFolders(Card& f) {
+  std::vector<std::string> names, out;
+  if (f.listNames(tx::kTxRoot, names))
+    for (const std::string& n : names)
+      if (f.isDir(std::string(tx::kTxRoot) + "/" + n)) out.push_back(n);
+  return out;
+}
+
+std::string currentKey(tx::TxFiles& f) {
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(plain::readGeneration(f, kChat, g) != plain::GenRead::Unknown);
+  return g ? std::string(kChat) + "_c" + std::to_string(g) : std::string(kChat);
+}
+
+bool flashHoldsMarker(const Card& f) {
+  for (const auto& kv : f.files)
+    if (has(kv.first, "migrated.json")) return true;
+  return false;
+}
+
+// A start without the card that holds the memories, and the person's message (none when empty).
+void startWithoutCard(Device& dev, const std::string& said) {
+  dev.onFlash = true;
+  dev.held = true;
+  TEST_ASSERT_TRUE(dev.boot(currentKey(dev.flashFiles)).ok());
+  TEST_ASSERT_FALSE_MESSAGE(flashHoldsMarker(dev.flash), "no migration marker on a start without the card");
+  if (said.empty()) return;
+  dev.answer = "Noted.";
+  TEST_ASSERT_TRUE(dev.say(said).ok());
+  TEST_ASSERT_EQUAL_STRING("Noted.", dev.sent.back().c_str());
+}
+
+// A start with the card: the carry when the flash tier ran, then the chat. True when it imported the earlier
+// engine's conversation for the first time (not a re-entry).
+bool startWithCard(Device& dev, const std::string& said) {
+  if (dev.onFlash) {
+    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, flashFolders(dev.flash), dev.held);
+    TEST_ASSERT_EQUAL(0, (int)r.kept);
+    dev.held = false;
+  }
+  dev.onFlash = false;
+  TEST_ASSERT_TRUE(dev.boot(currentKey(dev.files)).ok());
+  const bool imported = dev.binding->migrationRan() && dev.binding->migrationStatus().ok() &&
+                        !dev.binding->migration().reentry;
+  if (!said.empty()) TEST_ASSERT_TRUE(dev.say(said).ok());
+  return imported;
+}
+
+// A history search from the chat's current conversation on the card finds `word`.
+bool searchFinds(Device& dev, const std::string& query, const std::string& word) {
+  plain::HistoryDeps d;
+  d.files = &dev.files;
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole(kChat, orch::Role::Admin);
+  plain::TurnCtx t;
+  t.chatKey = currentKey(dev.files);
+  t.chatId = kChat;
+  t.turn = 999;
+  t.startedAt = kEpoch0 + 3600;
+  t.who = &owner;
+  plain::ToolCall c;
+  c.id = "s1";
+  c.name = "search";
+  c.argsJson = "{\"query\":\"" + query + "\"}";
+  plain::ToolOutput o;
+  TEST_ASSERT_TRUE(h.answer(c, t, o));
+  if (!has(o.text, word)) std::printf("search %s from %s: %s\n", query.c_str(), t.chatKey.c_str(), o.text.c_str());
+  return has(o.text, word);
+}
+
+// What a first start with the card imports of seed(): the reference.
+tx::MigrationOutcome importWithCard() {
+  Device ref;
+  seed(ref);
+  TEST_ASSERT_TRUE(ref.boot().ok());
+  return ref.binding->migration();
+}
+
+// (i) The bench case (E2-OTA1): the card holds the earlier engine's rows and no engine-2 conversation; the first start
+// of engine 2 does not see it and answers one message; the next start sees it.
+static void test_card1_a_first_start_without_the_card_imports_at_the_next_start_with_it() {
+  Device dev;
+  seed(dev);
+  startWithoutCard(dev, "my parking spot is 77B");
+  TEST_ASSERT_FALSE_MESSAGE(dev.binding->migrationRan(), "no import over the flash tier's store");
+  TEST_ASSERT_TRUE_MESSAGE(startWithCard(dev, ""), "the first start with the card imports");
+  const tx::MigrationOutcome ref = importWithCard(), &got = dev.binding->migration();
+  TEST_ASSERT_EQUAL(ref.turns, got.turns);
+  TEST_ASSERT_EQUAL(ref.imported, got.imported);
+  TEST_ASSERT_EQUAL(ref.named, got.named);
+  TEST_ASSERT_EQUAL(ref.digest0, got.digest0);
+  TEST_ASSERT_EQUAL_STRING(kChat, currentKey(dev.files).c_str());   // the chat's first conversation, as with the card
+  dev.answer = "Your locker code is 4417.";
+  TEST_ASSERT_TRUE(dev.say("what is my locker code?").ok());
+  TEST_ASSERT_EQUAL(1u, count(dev.lastBody(), "my locker code is 4417"));
+  TEST_ASSERT_TRUE_MESSAGE(searchFinds(dev, "parking spot", "77B"), "the card-less exchange is found by search");
+  TEST_ASSERT_FALSE(startWithCard(dev, ""));   // one import: the next start is a re-entry
+}
+
+// (ii) The second case: the chat's conversation is on the card (number 0, never cleared; or a later one after /clear).
+// A start without the card and one message, then the card: the card's conversation is still the current one with all
+// of it, nothing is imported again, and the card-less exchange is a closed conversation search finds.
+static void secondCase(bool cleared) {
+  Device dev;
+  seed(dev);
+  TEST_ASSERT_TRUE(startWithCard(dev, "the gate code is 5150"));
+  std::string mine = "gate code is 5150";
+  if (cleared) {
+    uint32_t g = 0;
+    TEST_ASSERT_TRUE(plain::freeGeneration(dev.files, kChat, 0, g));
+    TEST_ASSERT_TRUE(plain::storeGeneration(dev.files, kChat, g));
+    TEST_ASSERT_TRUE(startWithCard(dev, "the shed key is under the blue pot") == false);
+    mine = "shed key is under the blue pot";
+  }
+  startWithoutCard(dev, "my parking spot is 77B");
+  TEST_ASSERT_FALSE(startWithCard(dev, ""));
+  dev.answer = "Noted.";
+  TEST_ASSERT_TRUE(dev.say("what did I tell you?").ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.lastBody(), mine), "the card's conversation is the current one, whole");
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.lastBody(), "77B"), "the card-less exchange is a closed conversation");
+  TEST_ASSERT_TRUE_MESSAGE(searchFinds(dev, "parking spot", "77B"), "search finds the card-less exchange");
+  TEST_ASSERT_TRUE(searchFinds(dev, "gate code", "5150"));
+}
+static void test_card1_a_conversation_on_the_card_stays_current_and_search_finds_the_card_less_one() { secondCase(false); }
+static void test_card1_after_a_clear_the_conversation_on_the_card_stays_current_too() { secondCase(true); }
+
+// Two starts without the card in a row, each with a message, then the card: both kept and found, one import.
+static void test_card1_two_starts_without_the_card_keep_both_exchanges_and_import_once() {
+  Device dev;
+  seed(dev);
+  startWithoutCard(dev, "my parking spot is 77B");
+  startWithoutCard(dev, "the wifi password is tulip");
+  TEST_ASSERT_TRUE(startWithCard(dev, ""));
+  TEST_ASSERT_EQUAL(importWithCard().turns, dev.binding->migration().turns);
+  TEST_ASSERT_TRUE(searchFinds(dev, "parking spot", "77B"));
+  TEST_ASSERT_TRUE(searchFinds(dev, "wifi password", "tulip"));
+  TEST_ASSERT_FALSE(startWithCard(dev, ""));
+}
+
+// (iii) The class: every sequence of three starts, each without or with the card and with or without a message, then
+// a start with the card, for a chat never imported and for one imported. After it: exactly one import ever, by the
+// first start with the card, as a start with the card makes it; every message said is found by search.
+static void test_card1_every_sequence_of_starts_imports_once_and_keeps_every_exchange() {
+  const uint32_t want = importWithCard().turns;
+  for (int first = 0; first < 2; ++first)
+    for (int seq = 0; seq < 64; ++seq) {
+      Device dev;
+      seed(dev);
+      int imports = first && startWithCard(dev, "");
+      std::vector<std::string> said;
+      for (int step = 0; step < 4; ++step) {
+        const int kind = step < 3 ? (seq >> (2 * step)) & 3 : 2;   // 0, 1: without the card; 2, 3: with it
+        const std::string word = std::string("plum") + char('a' + step) + char('a' + seq % 26) + char('a' + seq / 26);
+        const std::string text = kind & 1 ? "the note word is " + word : std::string();
+        if (!text.empty()) said.push_back(word);
+        if (kind < 2) {
+          startWithoutCard(dev, text);
+          continue;
+        }
+        const bool imported = startWithCard(dev, text);
+        if (imported) TEST_ASSERT_EQUAL(want, dev.binding->migration().turns);
+        imports += imported;
+      }
+      TEST_ASSERT_EQUAL_MESSAGE(1, imports, "one import, whatever the starts before it");
+      for (const std::string& w : said) TEST_ASSERT_TRUE_MESSAGE(searchFinds(dev, w, w), w.c_str());
+    }
+}
+
+// (iv) A device that never had a card (a card-less product): its flash tier's store imports on flash, as before.
+static void test_card1_a_device_with_no_card_imports_its_flash_store_as_before() {
+  Device dev;
+  dev.flashOld.history(kPairs);
+  dev.flashOld.fold.blob = foldBlob(0x100 + 41);
+  dev.onFlash = true;
+  dev.held = false;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_TRUE(dev.binding->migrationRan());
+  TEST_ASSERT_TRUE(dev.binding->migrationStatus().ok());
+  TEST_ASSERT_EQUAL(importWithCard().turns, dev.binding->migration().turns);
+  TEST_ASSERT_TRUE(flashHoldsMarker(dev.flash));
+  TEST_ASSERT_TRUE(dev.say("what is my locker code?").ok());
+  TEST_ASSERT_EQUAL(1u, count(dev.lastBody(), "my locker code is 4417"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_old_history_imports_once_and_an_early_row_is_answerable);
@@ -1426,5 +1627,11 @@ int main(int, char**) {
   RUN_TEST(test_z48_a_boot_inside_the_photo_turn_does_not_import_its_own_photo_rows);
   RUN_TEST(test_z56_a_v520_store_ending_in_an_unanswered_photo_imports_it_once);
   RUN_TEST(test_z56_a_first_photo_message_booted_in_its_turn_is_imported_once_as_earlier);
+  RUN_TEST(test_card1_a_first_start_without_the_card_imports_at_the_next_start_with_it);
+  RUN_TEST(test_card1_a_conversation_on_the_card_stays_current_and_search_finds_the_card_less_one);
+  RUN_TEST(test_card1_after_a_clear_the_conversation_on_the_card_stays_current_too);
+  RUN_TEST(test_card1_two_starts_without_the_card_keep_both_exchanges_and_import_once);
+  RUN_TEST(test_card1_every_sequence_of_starts_imports_once_and_keeps_every_exchange);
+  RUN_TEST(test_card1_a_device_with_no_card_imports_its_flash_store_as_before);
   return UNITY_END();
 }

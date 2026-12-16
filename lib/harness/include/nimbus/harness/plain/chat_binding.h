@@ -182,6 +182,11 @@ struct ChatBindingDeps {
   // True when no card is fitted at all (the chat runs from RAM by design); null: a card is
   // fitted, so a log that cannot open is an outage (EngineDeps::noCard, lane E2-STORE).
   std::function<bool()> noCard;
+  // Lane E2-CARD1 (CUM-1037): true while this start runs on internal flash although a card that holds (or may hold)
+  // the device's memories was not reached: the earlier engine's conversation is on that card, so the import does not
+  // run and no marker is stored; the first start that reaches the card imports (plain/flash_carry.h keeps the card's
+  // first conversation for it). Null: never.
+  std::function<bool()> importHeld;
   // E2-PAR1: the owner's loop deadline (orchLoopDlS, seconds) a routine fire on this chat runs under, read at each
   // fire; null or 0: the default (plain::routineCeiling).
   std::function<uint32_t()> loopDeadlineS;
@@ -1007,6 +1012,7 @@ class ChatBinding {
     // Only the chat's own key (generation 0) takes the earlier engine's history: a conversation
     // that /clear started (<chat>_c<n>, E2-CHAT) begins empty, and the import never fills it.
     if (!d_.oldEngine || cfg_.chatKey != cfg_.chatId) return;
+    if (d_.importHeld && d_.importHeld()) return say("e2: the earlier engine's conversation waits for the card");
     // On the heap: the import runs deep on the device's poll task (the tg_poll stack gate, E2-FIX2B).
     std::unique_ptr<tx::MigrateDeps> mp(new (std::nothrow) tx::MigrateDeps());
     if (!mp) {

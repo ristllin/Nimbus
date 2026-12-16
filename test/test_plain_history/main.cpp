@@ -430,7 +430,10 @@ static void test_D1_nothing_from_another_person_or_a_cleared_conversation() {
     std::set<std::string> may;   // the secrets this turn may find
   };
   std::vector<Case> cases;
-  cases.push_back({"owner in 1001", "1001", "1001", orch::principalForRole("1001", orch::Role::Admin), {"alpha", "delta"}});
+  // E2-CARD1 (CUM-1037): a conversation above the first one while the first is current is one the flash carry closed
+  // there (plain/flash_carry.h): search reaches it too.
+  cases.push_back({"owner in 1001", "1001", "1001", orch::principalForRole("1001", orch::Role::Admin),
+                   {"alpha", "charlie", "delta"}});
   // E2-CFIX2: after /clear the cleared conversation (and the earlier engine's rows) are searched too.
   cases.push_back({"owner after /clear", "1001_c1", "1001", orch::principalForRole("1001", orch::Role::Admin),
                    {"alpha", "charlie", "delta"}});
@@ -559,7 +562,8 @@ static void test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reache
   // The closed conversation before it is still reached too.
   TEST_ASSERT_TRUE(has(call(h, t, "search", R"({"query":"library card"})").text, "c0r" + std::to_string(c0.factQ) + " "));
   // A card whose own conversation is its first (number 0, which holds the earlier engine's rows) cannot move: the
-  // carried one stays above it and the report says so (the owner's line then says search reaches it after /clear).
+  // carried one stays above it and the report says so. E2-CARD1 (CUM-1037): search from the current conversation
+  // reaches it there (red before: only a /clear made it reachable), and view opens the id the hit gives.
   txb::MemFiles card2, flash2;
   Past first(card2, "1001");
   first.turnOf("hello on the card", "Hello.", kNow - 600);
@@ -569,6 +573,30 @@ static void test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reache
   TEST_ASSERT_EQUAL(1, (int)r2.stayed);
   TEST_ASSERT_EQUAL(1, (int)r2.unreached);
   TEST_ASSERT_TRUE(plain::readGeneration(card2, "1001", g) == plain::GenRead::Absent);
+  plain::HistoryDeps d2;
+  d2.files = &card2;
+  plain::HistoryTools h2(d2);
+  const plain::TurnCtx t0 = turnOf("1001", "1001", owner);
+  const plain::ToolOutput s2 = call(h2, t0, "search", R"({"query":"bike lock"})");
+  const std::string id2 = "c1r" + std::to_string(fl2.factQ);
+  TEST_ASSERT_TRUE_MESSAGE(has(s2.text, id2 + " "), s2.text.c_str());
+  const plain::ToolOutput v2 = call(h2, t0, "view", "{\"id\":\"" + id2 + "\"}");
+  TEST_ASSERT_TRUE_MESSAGE(!v2.isError && has(v2.text, "bike lock code is 4412"), v2.text.c_str());
+  TEST_ASSERT_TRUE(call(h2, t0, "search", R"({"query":"hello on the card"})").text.rfind("r", 0) == 0);   // own first
+  // A page of one hit hands a cursor that goes on from the first conversation to the one above it.
+  plain::HistoryDeps small2 = d2;
+  small2.limits.maxHits = 1;
+  plain::HistoryTools hs2(small2);
+  std::string text = call(hs2, t0, "search", R"({"query":"ordinary message"})").text;
+  bool above = text.rfind("c1r", 0) == 0;
+  for (int i = 0; i < 40 && !above; ++i) {
+    const size_t k = text.find("before=");
+    TEST_ASSERT_TRUE_MESSAGE(k != std::string::npos, text.c_str());
+    const std::string cur = text.substr(k + 7, text.find_first_of("\n ", k + 7) - k - 7);
+    text = call(hs2, t0, "search", "{\"query\":\"ordinary message\",\"before\":\"" + cur + "\"}").text;
+    above = text.rfind("c1r", 0) == 0;
+  }
+  TEST_ASSERT_TRUE_MESSAGE(above, "the cursor reaches the carried conversation above the current one");
 }
 
 // E2-Z50 (ruling 140 item 4: E2-Z44's refusal of flash-numbered ids is withdrawn): the card had no conversation of

@@ -11,6 +11,7 @@ using agent::memory::TierDecision;
 using agent::memory::decideStorageTier;
 using agent::memory::durableEraseMustRefuse;
 using agent::memory::factoryEraseMustRefuse;
+using agent::memory::importWaitsForCard;
 
 void setUp() {}
 void tearDown() {}
@@ -115,6 +116,26 @@ static void test_durable_erase_refuses_when_the_card_was_held_at_boot() {
                                   "refuse == (storeOnSd && !storeSdAlive) || cardFaultAtBoot");
 }
 
+// Lane E2-CARD1 (CUM-1037): a start on internal flash while a card that holds the memories is not reached waits with
+// the import; so does a second such start, whose prevSdSeen the first one cleared (the record); a device that never
+// had a card does not; a start with the card never waits. Two boots without the card, as the device runs them: the
+// first sees the banner (prevSdSeen) and leaves the record; the second has no banner and still waits.
+static void test_card1_the_import_waits_for_a_card_that_holds_the_memories() {
+  for (int flash = 0; flash <= 1; flash++)
+    for (int banner = 0; banner <= 1; banner++)
+      for (int rec = 0; rec <= 1; rec++)
+        TEST_ASSERT_EQUAL(flash == 1 && (banner == 1 || rec == 1), importWaitsForCard(flash, banner, rec));
+  TierInputs first;
+  first.prevSdSeen = true;
+  const bool banner1 = decideStorageTier(first).sdMissingWithData;
+  TEST_ASSERT_TRUE(importWaitsForCard(true, banner1, false));
+  TierInputs second;   // prevSdSeen was written false by the first boot without the card
+  const bool banner2 = decideStorageTier(second).sdMissingWithData;
+  TEST_ASSERT_FALSE(banner2);
+  TEST_ASSERT_TRUE(importWaitsForCard(true, banner2, /*recorded by the first=*/banner1));
+  TEST_ASSERT_FALSE(importWaitsForCard(true, decideStorageTier(TierInputs{}).sdMissingWithData, false));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_factory_erase_refusal_truth_table);
@@ -127,5 +148,6 @@ int main() {
   RUN_TEST(test_sdmmc_failed_nvs_still_banners);
   RUN_TEST(test_fresh_device_no_false_banner);
   RUN_TEST(test_full_truth_table);
+  RUN_TEST(test_card1_the_import_waits_for_a_card_that_holds_the_memories);
   return UNITY_END();
 }

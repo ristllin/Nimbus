@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <new>
 
@@ -231,7 +232,29 @@ bool earlierRef(const TurnCtx& t, const std::string& s, char sep, uint32_t& g, s
   if (n.find_first_not_of("0123456789") != std::string::npos) return false;
   g = uint32_t(std::stoul(n));
   rest = s.substr(sep == ':' ? end + 1 : end);
-  return g < cur;
+  return g != cur;   // E2-CARD1: a closed one above the turn's own too (a carried one, plain/flash_carry.h)
+}
+
+// Lane E2-CARD1 (CUM-1037): the highest closed conversation above the turn's own (`cur` when none). Only the flash
+// carry puts one there, at the next numbers in a row, when the card's own conversation is the chat's first one (which
+// cannot move: the import runs there); a folder that cannot be listed ends the run.
+constexpr uint32_t kAboveProbe = 256;   // as /clear's free-number probe (chat_commands.h kGenerationProbe)
+uint32_t closedAbove(nimbus::orch::tx::TxFiles& f, const TurnCtx& t, uint32_t cur) {
+  uint32_t top = cur;
+  for (std::vector<std::string> names; top - cur < kAboveProbe && top < UINT32_MAX; names.clear()) {
+    if (!f.list(std::string(tx::kTxRoot) + "/" + keyOfGeneration(t, top + 1), names) || names.empty()) break;
+    ++top;
+  }
+  return top;
+}
+
+// The conversation a search reads after `g`, newest first: the turn's own (`cur`) and each before it down to the
+// first, then the closed ones above it (`top` down); false: the chat's last.
+bool nextConversation(uint32_t& g, uint32_t cur, uint32_t top) {
+  if (g > cur + 1 || (g > 0 && g <= cur)) return --g, true;
+  if (g != 0 || top == cur) return false;
+  g = top;
+  return true;
 }
 
 // One hit's line: its label (a cleared conversation's id starts with 'c'; after a /clear the earlier
@@ -518,12 +541,14 @@ tx::Status HistoryTools::readOn(const TurnCtx& turn, bool chained, tx::SearchAsk
 }
 
 // The history scope from conversation `g` (with `ask.before` its own cursor) to the chat's first one,
-// newest first: each conversation's hits fill the page in turn; a page that stops inside a conversation
+// newest first, then the closed ones above the turn's own (E2-CARD1, nextConversation): each conversation's hits
+// fill the page in turn; a page that stops inside a conversation
 // or between two hands a cursor that names where (E2-CFIX2). `chained` false: the turn's key alone.
 tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t g, tx::SearchAsk ask,
                                     tx::SearchOutcome& all, uint32_t wallMs) {
   uint32_t cur = 0;
   if (chained) (void)generationOf(turn, cur);
+  const uint32_t top = chained ? closedAbove(*d_.files, turn, cur) : cur;
   const size_t maxHits = d_.limits.maxHits;
   all = tx::SearchOutcome{};
   // Closing round (review claim 6): one wall budget for the whole call, however many conversations it goes through.
@@ -538,8 +563,7 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
     const tx::Status st = tx::search(sd, ask, o);
     keepRecord(sd);
     absorb(all, o, own ? std::string() : "c" + std::to_string(g));
-    if (!st.ok() || !o.next.empty() || !chained || g == 0) return st;
-    --g;
+    if (!st.ok() || !o.next.empty() || !chained || !nextConversation(g, cur, top)) return st;
     ask.before.clear();
     if (pageEnds(all, g, maxHits, d_.limits, wallMs && spentMs() >= wallMs)) return st;
   }

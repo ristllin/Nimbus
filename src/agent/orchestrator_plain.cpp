@@ -99,6 +99,7 @@
 #include "nimbus/orch/connectors_wire.h"
 #include "file_tools_device.h"  // tools::takeOutsideCall - the call just dispatched read outside content (E2-FSAFE)
 #include "memory_subsystem.h"   // memory::captureMessage, memory::registry
+#include "storage_tier.h"       // memory::importWaitsForCard (E2-CARD1)
 #include "migrate_device.h"     // migratedev::fill, importRulesOnce - the earlier engine's history and rules
 #include "connector_tools_dev.h"     // lane E2-C2: the connector line and tools
 #include "history_tools_device.h"   // E2-SRCH: search and view
@@ -378,6 +379,10 @@ bool noCardFitted() { return !memory::haveSd() && !memory::sdLost() && !nimbus::
 // card that was fitted and stopped answering keeps the RAM hold (E2-STORE, ruling 81) and its line.
 nimbus::orch::tx::CardTxFiles& txFiles() { return txdev::flashThisBoot() ? txdev::flashTxFiles() : txdev::cardTxFiles(); }
 bool noTier() { return txdev::flashThisBoot() && !flashMounted(); }   // neither: RAM only, by design
+// E2-CARD1 (CUM-1037): the earlier engine's conversation is on a card this start did not reach: no import here.
+bool importHeld() {
+  return memory::importWaitsForCard(txdev::flashThisBoot(), memory::sdMissingWithData(), memory::cardHoldRecorded());
+}
 
 // The chat's generation; false when the card could not tell.
 // E2-Z34 (board eleven A1): `standIn` asks for a stand-in when the card does not answer: the message is never
@@ -1134,6 +1139,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   // No card fitted at all (none mounted at begin()): the chat runs from RAM by design. A card
   // that is lost, faulted or not answering is an outage: the binding reloads it (E2-STORE).
   d.noCard = noTier;   // G61: with the flash tier the log is stored, so a log that cannot open is an outage
+  d.importHeld = importHeld;
   // Lane E2-FIX12: the boot's crash resume (plain/resume.h) names the device in its plain notice and
   // hands back what it sent, for the chat's history rows.
   d.deviceName = nimbus::sys::deviceName().c_str();
@@ -1950,12 +1956,13 @@ void carryFlashOnce() {
   if (!txdev::cardUsable() || !flashMounted()) return;
   const std::vector<std::string> folders = txdev::flashFolders();
   const uint32_t notesCarried = notesdev::carryMemberNotes();
-  if (folders.empty() && !notesCarried) return;
+  if (folders.empty() && !notesCarried) return memory::clearCardHold();
   plain::CarryReport r;
   {
-    PsramFirstScope psram;
-    r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);
+    PsramFirstScope psram;   // E2-CARD1: a chat new to the card keeps its first conversation for the import
+    r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, memory::cardHoldRecorded());
   }
+  if (!r.kept) memory::clearCardHold();
   s_gens.clear();   // the card's numbers moved: read again (primeGenerations, after the carry)
   alogf("e2: flash carried to the card: conversations=%u current=%u stayed=%u unreached=%u kept=%u bytes=%u notes=%u",
         (unsigned)r.conversations, (unsigned)r.current, (unsigned)r.stayed, (unsigned)r.unreached, (unsigned)r.kept,

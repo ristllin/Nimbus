@@ -22,7 +22,9 @@
 //     is stored before its flash copy leaves, E2-Z37). E2-Z37 (review item 4): the carried ones must be EARLIER
 //     conversations search reaches, so the card's own current conversation then moves above them (copied, the
 //     number moved, the old copy removed); its first conversation (number 0, which holds the earlier engine's rows)
-//     cannot move, and the owner is told search reaches the carried ones after the next /clear.
+//     cannot move: the carried ones stay above it, and search reaches them there too (E2-CARD1, plain_history.cpp).
+//     E2-CARD1 (CUM-1037): with `importFirst` a chat the card has no conversation of keeps number 0 for the import
+//     and its flash conversations go in above it, closed (carryConversations).
 //     The copy stops at the first failure (a later folder never goes ahead of an earlier one), and a failed
 //     copy's files on the card are removed again (no partial folder for search). A flash folder is removed only
 //     once every file of it is on the card byte for byte; a chat whose card number cannot be read, or a copy that
@@ -39,7 +41,8 @@ struct CarryReport {
   uint32_t kept = 0;            // flash conversations left on flash (a read or a write failed)
   uint32_t current = 0;         // E2-Z24: chats whose newest flash conversation became current (the card had none)
   uint32_t stayed = 0;          // E2-Z37: chats whose own conversation on the card stayed current
-  uint32_t unreached = 0;       // E2-Z37: of those, chats whose carried ones search reaches only after a /clear
+  uint32_t unreached = 0;       // E2-Z37: of those, chats whose carried ones sit above the current one (E2-CARD1:
+                                // search reaches them there; the log line names them)
   uint64_t bytes = 0;
 };
 
@@ -301,6 +304,7 @@ struct ChatCarry {
   const std::string& chat;
   uint32_t at = 0, cursor = 0, carried = 0;
   bool cardOwn = false, current = false;
+  bool keepFirst = false;   // E2-CARD1: the card's first conversation is kept for the import (none goes on)
   CarryMark mark;
 };
 
@@ -358,7 +362,7 @@ NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, con
   }
   // The card had none of its own: the newest becomes current, its number stored BEFORE its flash copy leaves
   // (a refused number keeps the flash copy and the owner gets the kept line).
-  if (!c.cardOwn && newest) {
+  if (!c.cardOwn && newest && !c.keepFirst) {
     if (!storeGeneration(c.card, c.chat, n)) {
       if (st != CopyState::Whole) uncarry(c.card, dst, files);
       return FolderStep::Stop;
@@ -376,7 +380,7 @@ NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, con
 }
 
 // Item 4: the card's own conversation goes above the carried ones (number 0 holds the earlier engine's rows and
-// stays: the carried ones are reached after the next /clear). True when its marker is on the card (a move that
+// stays: the carried ones sit above it, where search reaches them too, E2-CARD1). True when its marker is on the card (a move that
 // fails is finished at the next boot).
 NIMBUS_CARRY_STEP bool moveOwnAbove(ChatCarry& c, CarryReport& r) {
   uint32_t to = 0;
@@ -420,12 +424,13 @@ NIMBUS_CARRY_STEP void carryEnd(ChatCarry& c, bool moving, CarryReport& r) {
 }
 
 inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFiles& card, const std::string& chat,
-                      const std::vector<std::string>& folders, CarryReport& r) {
+                      const std::vector<std::string>& folders, CarryReport& r, bool importFirst = false) {
   const std::vector<std::pair<uint32_t, std::string>> mine = chatFolders(chat, folders);
   const std::vector<std::vector<std::string>> lists = flashLists(flash, mine);
   ChatCarry c{flash, card, chat};
   if (!carryStart(c, r)) return r.kept += keptFrom(mine.size(), lists, 0), false;
   c.cardOwn = cardHasConversation(card, chat, c.at);   // read once, before anything is copied
+  c.keepFirst = importFirst && c.at == 0 && !c.cardOwn;
   c.cursor = c.at;
   size_t newest = lists.size(), i = 0;
   for (size_t j = 0; j < lists.size(); ++j)
@@ -440,10 +445,15 @@ inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFile
   return true;
 }
 
+// Lane E2-CARD1 (CUM-1037): `importFirst` when the flash tier ran while a card that holds the device's memories was
+// not reached (ChatBindingDeps::importHeld): the earlier engine's conversation was never imported, and the import runs
+// only in a chat's first conversation. A chat whose card holds no conversation yet then keeps number 0 as its current
+// one, for the import at the next start, and its flash conversations go in as earlier, closed ones (search reaches
+// them from the current one, plain_history.cpp). Without it a chat the card has none of goes on in its newest.
 inline CarryReport carryConversations(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFiles& card,
-                                      const std::vector<std::string>& folders) {
+                                      const std::vector<std::string>& folders, bool importFirst = false) {
   CarryReport r;
-  for (const std::string& chat : carryChats(folders)) (void)carryChat(flash, card, chat, folders, r);
+  for (const std::string& chat : carryChats(folders)) (void)carryChat(flash, card, chat, folders, r, importFirst);
   return r;
 }
 

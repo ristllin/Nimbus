@@ -40,6 +40,15 @@ inline TierDecision decideStorageTier(const TierInputs& in) {
   return d;
 }
 
+// Lane E2-CARD1 (CUM-1037): the earlier engine's conversation waits for the card (plain::ChatBindingDeps::importHeld)
+// on a start that runs on internal flash while a card that holds the memories was not reached: this boot's banner
+// predicate, or the record an earlier such boot left (kept until a carry leaves nothing on flash, so a second boot
+// without the card, whose prevSdSeen the first one cleared, still waits). A device that never had a card imports
+// from its flash tier as before.
+inline bool importWaitsForCard(bool flashThisBoot, bool sdMissingWithData, bool recorded) {
+  return flashThisBoot && (sdMissingWithData || recorded);
+}
+
 // Factory-erase refusal (2026-09-29 review): the erase must REFUSE whenever the
 // owner's memories could survive on a reseatable card it cannot reach - either
 // the card that holds the store was demoted/pulled since boot (storeOnSd &&

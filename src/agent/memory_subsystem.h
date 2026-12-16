@@ -220,6 +220,11 @@ bool flashFull();
 // "SD not detected, memories are on the card" Memory-panel banner so a flaky /
 // undetected card never reads as a silent empty store. Resolved once in begin().
 bool sdMissingWithData();
+// Lane E2-CARD1 (CUM-1037): a boot ran on internal flash while a card that holds the memories was not reached (written
+// by begin() on such a boot, kept across later boots without the card); cleared by the carry to the card once it left
+// nothing on flash (orchestrator_plain.cpp carryFlashOnce). Read by the import's wait (storage_tier.h importWaitsForCard).
+bool cardHoldRecorded();
+void clearCardHold();
 
 // SD graceful degradation (the HIL test spec). A card present at boot can
 // vanish mid-run; the subsystem degrades to no-card behaviour WITHOUT a reboot and

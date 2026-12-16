@@ -206,9 +206,11 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
                                          "bool flashThisBoot() { return noCardAtBoot() || cardHeldFromBoot(); }",
                                          "sch::routineTier(cardUsable(), flashThisBoot(),"});
   pins(kSeam, {"bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }",
-               "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders);",
+               "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, memory::cardHoldRecorded());",
+               "if (!r.kept) memory::clearCardHold();", "d.importHeld = importHeld;",
                "if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);"});
-  pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::SdNotice::HeldAtBootE2;"});
+  pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::SdNotice::HeldAtBootE2;",
+                                          "if (!g_haveSd && g_sdMissing && !LittleFS.exists(kCardHoldPath) &&"});
   // E2-Z57 (PC-0557): unplug the power first, then the card itself (the copy pass of 15 Dec 2026: take it out and
   // push it back in, or replace it).
   {
