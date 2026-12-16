@@ -616,14 +616,16 @@ static void test_every_closed_head_keeps_the_head_and_backs_no_switch_claim() {
   std::string risk;
   const std::string sum = agent::applyDeviceElement(R"({"type":"orch_model","provider":"mistral","model":"good-latest"})",
                                                     false, "1001", d, &risk);
-  // The summary (a model reads it) carries the base words; the risk note (the person reads it) the owner's words.
-  TEST_ASSERT_TRUE_MESSAGE(sum.find("Anthropic is out of credit; replies already fail over automatically and return to "
-                                    "Anthropic once credit is added.") != std::string::npos,
-                           sum.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(risk.find("Anthropic is refusing this account, usually for its credit or a limit set on it") !=
-                               std::string::npos,
-                           risk.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(risk.find("out of credit") == std::string::npos, risk.c_str());
+  // The summary and the risk note are both appended to what a model reads (the device tool's result; engine 1's
+  // mid-turn result): one form, the base words, in both; no owner-side word in either.
+  const char* base = "Anthropic is out of credit; replies already fail over automatically and return to Anthropic once "
+                     "credit is added.";
+  TEST_ASSERT_TRUE_MESSAGE(sum.find(base) != std::string::npos, sum.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(risk.find(base) != std::string::npos, risk.c_str());
+  for (const std::string* t : {&sum, static_cast<const std::string*>(&risk)}) {
+    TEST_ASSERT_TRUE_MESSAGE(t->find("is refusing this account") == std::string::npos, t->c_str());
+    TEST_ASSERT_TRUE_MESSAGE(t->find("the AI model picked for it") == std::string::npos, t->c_str());
+  }
 }
 
 // ---- orch_model validation --------------------------------------------------

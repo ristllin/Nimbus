@@ -5729,6 +5729,37 @@ static void test_last_read_no_resend_after_an_effect_too_large() {
                            l.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(l, "Try a shorter message"), l.c_str());
 }
+// The reader's last two: the router's credit clamp and a content refusal, each after a landed effect: the landed form
+// (no "shorter message", no "ask another way" resend).
+static void test_last_read_clamp_and_content_after_an_effect() {
+  const char* landed = "Some of it was done before it stopped: ask \"what changed?\" before you send it again.";
+  {
+    Device dev;
+    dev.provider = "cumulo";
+    writeFileTool(dev);
+    TEST_ASSERT_TRUE(dev.boot("anthropic/claude-sonnet-5").ok());
+    dev.model.push(sp::calls({{"write_file", R"({"path":"notes/a.md","content":"x"})", ""}}));
+    for (int i = 0; i < 4; ++i)
+      dev.model.push(sp::httpError(402, R"({"reason":"insufficient_credits_for_call","maxAffordableOutputTokens":10})"));
+    (void)dev.say("save x to notes/a.md");
+    const std::string& l = dev.out.statusText;
+    TEST_ASSERT_TRUE_MESSAGE(has(l, "credit") && has(l, landed) && has(l, "(ref A12"), l.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(l, "shorter message"), l.c_str());
+  }
+  {
+    Device dev;
+    dev.provider = "zai";
+    writeFileTool(dev);
+    TEST_ASSERT_TRUE(dev.boot("glm-5.3").ok());
+    dev.model.push(sp::calls({{"write_file", R"({"path":"notes/a.md","content":"x"})", ""}}));
+    dev.model.push(sp::httpError(
+        400, R"({"error":{"code":"1301","message":"System detected potentially unsafe or sensitive content in input or generation."}})"));
+    (void)dev.say("save x to notes/a.md");
+    const std::string& l = dev.out.statusText;
+    TEST_ASSERT_TRUE_MESSAGE(has(l, "A safety check stopped that answer.") && has(l, landed), l.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(l, "Try asking another way"), l.c_str());
+  }
+}
 static void test_third_read_a_flagged_cut_stores_the_note_form() {
   Device dev;
   int probes = 0;
@@ -5786,6 +5817,7 @@ static void test_second_read_b8_and_c7() {
   test_second_read_c7_the_note_ends_stopped_or_done();
   test_third_read_no_resend_after_an_effect_by_class();
   test_last_read_no_resend_after_an_effect_too_large();
+  test_last_read_clamp_and_content_after_an_effect();
   test_third_read_a_flagged_cut_stores_the_note_form();
   test_third_read_a_content_refusal_by_code_gets_the_content_line();
   test_third_read_a_members_refusal_line();
