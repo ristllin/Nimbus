@@ -150,6 +150,9 @@ class HistoryTools {
   int16_t tz(uint64_t t) const { return d_.tzAt ? d_.tzAt(t) : 0; }
   uint32_t nowMs() const { return d_.nowMs ? d_.nowMs() : 0; }
   bool cursorAt(const TurnCtx& turn, bool chained, const std::string& cursor, uint32_t& g, std::string& own) const;
+  // Lane E2-CARD1: "c<g>" then `sep` naming a conversation of the turn's chat other than its own, below it or among
+  // the closed ones above it (never past the highest of those); `rest` the text after it.
+  bool earlier(const TurnCtx& turn, const std::string& s, char sep, uint32_t& g, std::string& rest) const;
 
   HistoryDeps d_;
   nimbus::orch::tx::ReadStats card_;

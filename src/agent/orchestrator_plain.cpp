@@ -1959,8 +1959,8 @@ void carryFlashOnce() {
   if (folders.empty() && !notesCarried) return memory::clearCardHold();
   plain::CarryReport r;
   {
-    PsramFirstScope psram;   // E2-CARD1: a chat new to the card keeps its first conversation for the import
-    r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, memory::cardHoldRecorded());
+    PsramFirstScope psram;   // E2-CARD1: a chat whose import is due keeps its first conversation for it
+    r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, migratedev::importDue);
   }
   if (!r.kept) memory::clearCardHold();
   s_gens.clear();   // the card's numbers moved: read again (primeGenerations, after the carry)

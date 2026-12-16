@@ -30,9 +30,10 @@ missed the memory card no longer skips importing your earlier conversation".
   The conversation already on the card stays the current one. A device that never had a card works as
   before.
 - **If your device already met it on v6.0.0.** After the restart the chat went on in a new conversation, and
-  the earlier engine's messages are not in it. They are still on the card, and the assistant finds them when
-  you ask it to search for something you said before the update. v6.0.1 does not move them into the
-  conversation. Nothing else to do.
+  the earlier engine's messages are not in it, with no note about them. They are still on the card, unchanged,
+  and the assistant finds them when you ask it to search for something you said before the update. Nothing in
+  v6.0.1 changes that: it does not move them into the conversation you are using, and it keeps that
+  conversation as it is.
 - **Who gets it by itself.** The same rule as v6.0.0: a device already on the new engine installs it by
   itself whatever its model, when automatic updates are on. A device on v5.2.x is offered v6.0.1 with the
   same hold as v6.0.0 (it installs by itself only on Claude Sonnet 5.5; `/update` installs it on any model).

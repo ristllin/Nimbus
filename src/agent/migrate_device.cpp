@@ -224,6 +224,16 @@ bool historyReady(const std::string& chatKey, bool quiet) {
   return reentry;
 }
 
+bool importDue(const std::string& chatKey) {
+  if (!memory::haveSd()) return false;
+  if (!memory::episodicIndexComplete()) return true;
+  nimbus::orch::MsgQuery q;
+  q.sessionId = chatKey;
+  q.limit = 1;
+  memory::Lock lk;
+  return !memory::episodic().query(q).empty();
+}
+
 uint32_t lastQueries() { return s_rows ? s_rows->queries() : 0; }
 
 void importRulesOnce() {

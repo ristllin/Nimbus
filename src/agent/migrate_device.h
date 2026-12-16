@@ -38,6 +38,11 @@ void importRulesOnce();
 // the poll task looks every few seconds while messages are kept for the read-in).
 bool historyReady(const std::string& chatKey, bool quiet = false);
 
+// Lane E2-CARD1 (CUM-1037): the carry's per-chat question (plain::CarryImportDue), asked of the card itself: does the
+// card's earlier-engine store hold rows of this chat? An index still being built cannot tell: then yes (number 0 is
+// kept for an import that may find nothing; no conversation is lost, the flash one is closed and found by search).
+bool importDue(const std::string& chatKey);
+
 #ifdef NIMBUS_TEST
 // Test builds (the TXASIDE console verb): /mem/tx/<chat> renamed to /mem/tx-aside/<chat>-<epoch>,
 // nothing removed; the reply line names what happened. Refused while a turn runs: send it after a

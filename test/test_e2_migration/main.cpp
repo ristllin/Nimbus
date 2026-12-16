@@ -1447,7 +1447,14 @@ void startWithoutCard(Device& dev, const std::string& said) {
 // engine's conversation for the first time (not a re-entry).
 bool startWithCard(Device& dev, const std::string& said) {
   if (dev.onFlash) {
-    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, flashFolders(dev.flash), dev.held);
+    // The device's per-chat question (migratedev::importDue): the card's earlier-engine store holds rows of the chat.
+    const plain::CarryImportDue due = [&dev](const std::string& chat) {
+      orch::MsgQuery q;
+      q.sessionId = chat;
+      q.limit = 1;
+      return !dev.old.store.query(q).empty();
+    };
+    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, flashFolders(dev.flash), due);
     TEST_ASSERT_EQUAL(0, (int)r.kept);
     dev.held = false;
   }

@@ -206,7 +206,7 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
                                          "bool flashThisBoot() { return noCardAtBoot() || cardHeldFromBoot(); }",
                                          "sch::routineTier(cardUsable(), flashThisBoot(),"});
   pins(kSeam, {"bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }",
-               "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, memory::cardHoldRecorded());",
+               "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, migratedev::importDue);",
                "if (!r.kept) memory::clearCardHold();", "d.importHeld = importHeld;",
                "if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);"});
   pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::SdNotice::HeldAtBootE2;",

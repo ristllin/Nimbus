@@ -390,7 +390,7 @@ bool HistoryTools::askOf(const TurnCtx& turn, JsonObjectConst a, tx::SearchAsk& 
   ask.before = str(a, "before");
   uint32_t g = 0;
   std::string inner;   // an earlier conversation's cursor is checked without its "c<g>:" (E2-CFIX2)
-  const std::string own = earlierRef(turn, ask.before, ':', g, inner) ? inner : ask.before;
+  const std::string own = earlier(turn, ask.before, ':', g, inner) ? inner : ask.before;
   ask.openTurn = turn.turn;
   const int16_t zone = tz(turn.startedAt);
   const std::string from = str(a, "from"), to = str(a, "to");
@@ -456,7 +456,7 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   uint32_t g = 0;
   const bool chained = generationOf(turn, g);
   std::string inner;
-  if (earlierRef(turn, ask.before, ':', g, inner)) ask.before = inner;
+  if (earlier(turn, ask.before, ':', g, inner)) ask.before = inner;
   tx::SearchOutcome o;
   const uint32_t t0 = nowMs();
   tx::Status st = searchFrom(turn, chained, g, ask, o, d_.limits.wallMs);
@@ -505,6 +505,16 @@ uint32_t wallLeft(uint32_t wallMs, uint32_t spent) {
 }
 }  // namespace
 
+bool HistoryTools::earlier(const TurnCtx& turn, const std::string& s, char sep, uint32_t& g, std::string& rest) const {
+  uint32_t cur = 0, n = 0;
+  std::string after;
+  if (!earlierRef(turn, s, sep, n, after) || !generationOf(turn, cur)) return false;
+  if (n > cur && n > closedAbove(*d_.files, turn, true, cur)) return false;   // review F6: never walked up to
+  g = n;
+  rest = after;
+  return true;
+}
+
 // The conversation and its own cursor a cursor handed out names (an earlier one's "c<g>:" taken off); false: not one
 // this tool hands out.
 bool HistoryTools::cursorAt(const TurnCtx& turn, bool chained, const std::string& cursor, uint32_t& g,
@@ -512,7 +522,7 @@ bool HistoryTools::cursorAt(const TurnCtx& turn, bool chained, const std::string
   g = 0;
   if (chained) (void)generationOf(turn, g);
   std::string inner;
-  own = earlierRef(turn, cursor, ':', g, inner) ? inner : cursor;
+  own = earlier(turn, cursor, ':', g, inner) ? inner : cursor;
   return tx::cursorOk(own);
 }
 
@@ -705,7 +715,7 @@ ToolOutput HistoryTools::view(const ToolCall&, const TurnCtx& turn, JsonObjectCo
   if (id[0] == 'm' && tx::rowIdNumber(id)) return viewOld(turn, tx::rowIdNumber(id), offset, limit);
   uint32_t g = 0;
   std::string rest;
-  if (earlierRef(turn, id, 'r', g, rest) && rest.size() > 1 && rest.size() <= 20 &&
+  if (earlier(turn, id, 'r', g, rest) && rest.size() > 1 && rest.size() <= 20 &&
       rest.find_first_not_of("0123456789", 1) == std::string::npos) {
     TurnCtx earlier = turn;
     earlier.chatKey = keyOfGeneration(turn, g);
