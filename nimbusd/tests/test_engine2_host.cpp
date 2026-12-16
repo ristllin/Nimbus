@@ -29,6 +29,10 @@
 //   (n) /clear asks, then starts a new conversation; the earlier transcript stays;
 //   (o) a turn a restart cut after a tool ran is resumed once at the next start (the tool not run again);
 //   (p) a long Telegram turn gets the typing keep-alive and the one progress line.
+// Lane E2-SRCH4:
+//   (q) search reads the earlier engine's owner rows the import left behind (the final run of v6.0.0: 1,800 rows over
+//       30 days, the newest imported, a fact 18 days back found by the model's own arguments; it answered "no match /
+//       searched to the start" with no earlier rows bound), and never a member's rows.
 #include <sys/stat.h>
 
 #include <string>
@@ -540,6 +544,64 @@ void caseImport(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-SRCH4: the rehearsal's shape (1,800 rows over 30 days, owner rows about 120 B, replies about 650 B), the fact
+// on the owner row nearest 18 days back, a member's row with the same words. The import brings the newest rows over;
+// the fact stays an earlier row. One turn: the head searches with the arguments the final run's head sent.
+void caseSearchOld(ndtest::Ctx& c) {
+  std::printf("  (q) search reads the earlier engine's owner rows the import left behind\n");
+  const std::string dir = ndtest::scratchDir("e2searchold");
+  Host h(dir);
+  h.importOld = true;
+  const uint32_t nowH = uint32_t(nimbusd::vclock::epoch() / 3600);
+  const char* words[] = {"garden", "river", "morning", "plan", "bread", "coffee", "window", "letter", "season", "paint"};
+  auto filler = [&](uint32_t seed, size_t bytes) {
+    std::string out;
+    for (uint32_t x = seed * 2654435761u + 7u; out.size() < bytes; x = x * 1103515245u + 12345u)
+      out += std::string(words[(x >> 16) % 10]) + " ";
+    return out;
+  };
+  const uint32_t factAt = 1800 - (18 * 1800) / 30;   // the owner row nearest 18 days back
+  for (uint32_t i = 0; i < 1800; ++i) {
+    nimbus::orch::EpisodicMessage m;
+    m.id = tx::rowIdString(0x100 + i);
+    m.sessionId = "owner";
+    m.tsHours = nowH - 720 + (i * 718) / 1800;
+    m.role = i % 2 ? "assistant" : "user";
+    m.kind = nimbus::orch::MsgKind::Message;
+    m.text = (i & ~1u) == factAt && i % 2 == 0 ? "The spare key for the cabin is under the blue flowerpot left of the woodshed door."
+                                               : filler(i, i % 2 ? 650 : 120);
+    h.old.addMessage(m);
+  }
+  nimbus::orch::EpisodicMessage member;
+  member.id = tx::rowIdString(0x100 + 1800);
+  member.sessionId = "2002";
+  member.tsHours = nowH - 400;
+  member.role = "user";
+  member.text = "a member's spare key: the cabin's red doormat";
+  h.old.addMessage(member);
+  // The summary steps the import's size starts answer with no change; the turn's head searches once, then answers.
+  int searches = 0;
+  h.model.respondWith([&searches](const sp::Recorded& rq, size_t) {
+    if (rq.answerSchema) return sp::say(R"({"changes":[]})");
+    return searches++ ? sp::say("Under the blue flowerpot.") : sp::call("search", R"({"query":"spare key cabin"})");
+  });
+  c.eq(h.start(), "", "the host starts and imports");
+  (void)h.host->say("owner", "Where did I say the spare key for the cabin is?", "web");
+  bool carried = false;
+  for (size_t i = 0; i + 1 < h.model.requests().size(); ++i) carried = carried || has(h.model.requests()[i].body, "blue flowerpot");
+  c.ok(!carried, "the fact is an earlier row the import did not bring over");
+  const std::string& body = h.model.last().body;
+  const size_t res = body.rfind("tool_result");
+  std::printf("    the search result: %s\n", res == std::string::npos ? "(none)" : body.substr(res, 300).c_str());
+  c.ok(has(body, "blue flowerpot left of the woodshed door"), "one search call finds the 18-day fact");
+  c.ok(!has(body, "searched to the start"), "...and never says it read everything without it");
+  c.ok(!has(body, "red doormat"), "...and no member's row");
+  c.ok(searches == 2, "the head searched once and answered");
+  std::string why;
+  c.ok(h.model.verify(why), "no request went unanswered: " + why);
+  ndtest::rmTree(dir);
+}
+
 void caseRails(ndtest::Ctx& c) {
   std::printf("  (m) the safety rails after outside content\n");
   const std::string dir = ndtest::scratchDir("e2rails");
@@ -650,6 +712,7 @@ int main() {
   caseSkills(c);
   caseWebSearch(c);
   caseImport(c);
+  caseSearchOld(c);
   caseRails(c);
   caseClear(c);
   caseResume(c);

@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
+#include <functional>
 #include <memory>
 #include <map>
 #include <set>
@@ -34,6 +36,7 @@
 #include "nimbus/orch/tx/digest.h"
 #include "nimbus/orch/tx/log.h"
 #include "nimbus/orch/tx/old_engine.h"
+#include "nimbus/orch/episodic_log.h"   // E2-SRCH4: a real store, hydrated as a start
 #include "nimbus/orch/msg_batch.h"   // E2-P2: the hosted batch form (the album dump)
 #include "nimbus/orch/tx/search.h"   // ownerTextShown (E2-Z68 closing round)
 #include "nimbus/orch/memory_tools.h"   // searchMemories (lane E2-P-MEM)
@@ -4284,6 +4287,107 @@ static void test_srch3_without_a_total_a_call_is_one_window() {
   TEST_ASSERT_TRUE_MESSAGE(r.ms <= tx::kSearchDeviceWallMs + 400, std::to_string(r.ms).c_str());
 }
 
+// ===== Lane E2-SRCH4: right after a start the episodic index holds only the newest part ==========================
+// The final run of v6.0.0 (lane E2-G3) saw "no match / searched to the start" for the 18-day fact on the DAEMON, whose
+// search had no earlier-engine rows bound at all. The device's own question: does its history scope depend on the
+// index's backfill? Here the earlier engine's rows are a REAL AppendLogEpisodicStore (the rehearsal's shape: 1,800 rows
+// over 30 days, about 690 KB, F3 at 18 days), reopened as a start opens it (hydrate with the boot caps, kHydrateMaxRows
+// and kHydrateMaxBytes: the newest 256 KB indexed, the rest cold), read through the device's own adapter
+// (EpisodicRowSource over the store's forward query, RowSourceRows), one search call with the arguments the model sent.
+// Found before any backfill step, and again once the backfill has indexed every row.
+namespace srch4 {
+
+struct EpiMemFs : orch::EpiFs {
+  std::map<std::string, std::string> files;
+  long size(const std::string& p) const override {
+    auto it = files.find(p);
+    return it == files.end() ? 0 : (long)it->second.size();
+  }
+  long append(const std::string& p, const std::string& b) override {
+    std::string& f = files[p];
+    const long off = (long)f.size();
+    f += b;
+    return off;
+  }
+  std::string readAll(const std::string& p) const override {
+    auto it = files.find(p);
+    return it == files.end() ? std::string() : it->second;
+  }
+  std::string readRange(const std::string& p, long off, long len) const override {
+    auto it = files.find(p);
+    if (it == files.end() || off < 0 || len < 0 || size_t(off + len) > it->second.size()) return std::string();
+    return it->second.substr(size_t(off), size_t(len));
+  }
+  void forEachName(const std::string& dir, const std::function<void(const char*)>& fn) const override {
+    const std::string prefix = dir + "/";
+    for (auto it = files.lower_bound(prefix); it != files.end() && it->first.compare(0, prefix.size(), prefix) == 0;
+         ++it)
+      if (std::strchr(it->first.c_str() + prefix.size(), '/') == nullptr) fn(it->first.c_str() + prefix.size());
+  }
+  std::vector<std::string> list(const std::string& dir) const override {
+    std::vector<std::string> out;
+    forEachName(dir, [&](const char* n) { out.push_back(n); });
+    return out;
+  }
+  bool remove(const std::string& p) override { return files.erase(p) > 0; }
+  bool exists(const std::string& p) const override { return files.count(p) > 0; }
+};
+
+// The rehearsal's rows (srch3::Store's, engine 2's own "e2" rows after them) written as the earlier engine writes them.
+void seed(EpiMemFs& fs, const std::vector<tx::DayRow>& rows, size_t& bytes) {
+  orch::AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+  for (const tx::DayRow& r : rows) {
+    orch::EpisodicMessage m;
+    m.id = tx::rowIdString(r.id);
+    m.sessionId = "1001";
+    m.tsHours = uint32_t(r.t / 3600);
+    m.role = r.role == tx::RowRole::Owner ? "user" : "assistant";
+    m.text = r.text;
+    if (r.ours) m.tags = "e2";
+    w.addMessage(m);
+  }
+  bytes = 0;
+  for (const auto& f : fs.files) bytes += f.second.size();
+}
+
+}  // namespace srch4
+
+static void test_srch4_device_finds_the_18_day_fact_right_after_a_start_and_after_the_backfill() {
+  using namespace srch3;
+  Store st(1800, 600, 600);
+  srch4::EpiMemFs fs;
+  size_t bytes = 0;
+  srch4::seed(fs, st.old.rows, bytes);
+  orch::AppendLogEpisodicStore store(fs, "/mem/episodic", 64);
+  store.hydrate(orch::kHydrateMaxRows, orch::kHydrateMaxBytes);   // a start: the boot caps
+  TEST_ASSERT_TRUE_MESSAGE(store.hydrateTruncated(), "the boot index holds every row: not the window");
+  TEST_ASSERT_FALSE(store.indexComplete());
+  tx::EpisodicRowSource src("1001", [&store](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
+    return store.query(q, &info);
+  });
+  tx::RowSourceRows rows(src, [] { return *clk; }, [&src] { return src.unreadable().size(); });
+  plain::HistoryDeps d = st.deps(true);
+  d.oldRows = [&rows](const std::string& chat) -> tx::OldRows* { return chat == "1001" ? &rows : nullptr; };
+  {
+    plain::HistoryTools h(d);
+    const Timed r = oneCall(h, "spare key cabin");
+    printf("E2-SRCH4 device, %u B on the card, index incomplete: %s\n", (unsigned)bytes,
+           has(r.out.text, "flowerpot") ? "found" : r.out.text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.out.text, "flowerpot"), r.out.text.c_str());
+    TEST_ASSERT_FALSE(store.indexComplete());
+  }
+  int steps = 0;
+  while (store.backfillStep() && steps < 10000) ++steps;
+  TEST_ASSERT_TRUE(store.indexComplete());
+  {
+    plain::HistoryTools h(d);
+    const Timed r = oneCall(h, "spare key cabin");
+    printf("E2-SRCH4 device, after %d backfill steps: %s\n", steps,
+           has(r.out.text, "flowerpot") ? "found" : r.out.text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.out.text, "flowerpot"), r.out.text.c_str());
+  }
+}
+
 // The owner-visible failure on the real engine loop (one turn, the head scripted as Sonnet answered on the classic: one
 // search with the question's words, then the answer from what it read). The device's card speed and limits; the store
 // of A4's shape written to the device's own card, with the newest 100 rows imported (the rest of the shape as A4: what
@@ -4431,5 +4535,6 @@ int main(int, char**) {
   RUN_TEST(test_srch3_without_a_total_a_call_is_one_window);
   RUN_TEST(test_srch3_red_one_window_a_call_leaves_the_row_unread);
   RUN_TEST(test_srch3_the_turn_that_asks_reads_the_row_in_one_call);
+  RUN_TEST(test_srch4_device_finds_the_18_day_fact_right_after_a_start_and_after_the_backfill);
   return UNITY_END();
 }
