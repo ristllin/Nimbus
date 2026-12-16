@@ -483,6 +483,11 @@
   ],
   "impossible_cycles": [
     {
+      "caller": "^std::_Function_handler<nimbus::orch::tx::EngineSettings \\(\\), agent::plain::ChatBinding::compactDeps\\(\\)::\\{lambda\\(\\)#\\d+\\}>::_M_invoke",
+      "callee": "^std::function<nimbus::orch::tx::EngineSettings \\(\\)>::operator\\(\\)\\(\\) const$",
+      "why": "lane E2-FLIP (seen once the plain envs build engine 2): compactDeps' settings lambda (chat_binding.h) calls the device's e2Settings, a lambda over store::e2Settings (orchestrator_plain.cpp), never itself; the two std::function objects only share a signature"
+    },
+    {
       "caller": "^nimbus::orch::RowTextOverlay::",
       "callee": "^nimbus::orch::RowTextOverlay::",
       "why": "RowTextOverlay wraps the append-log store, never another overlay: its inner_ calls do not reach itself"
