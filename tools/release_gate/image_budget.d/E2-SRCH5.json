@@ -1,5 +1,5 @@
 {
   "lane": "E2-SRCH5",
-  "allowance_bytes": 1024,
-  "why": "Lane E2-SRCH5: the episodic store's after read decides 'below the unindexed region' by the newest unindexed dated row (from RAM, else kept once read), checks its day search against the day before, and carries the cursor's id on a cold byte cursor (AppendLogEpisodicStore::queryAfter, coldTopSfx, indexBoundarySfx, coldAfterStart, coldDayBefore, coldDayByNewest, afterCursorSfx, carryCursorSfx). Same-tree images, base 0f86a8940 against the tip (both built in lanes/E2-SRCH5/nimbus): see the lane's PROGRESS.md for the figures. Rounded up."
+  "allowance_bytes": 1280,
+  "why": "Lane E2-SRCH5: the episodic store's after read decides 'below the unindexed region' by the newest unindexed dated row (from RAM, else kept once read), checks its day search against the day before, and carries the cursor's id on a cold byte cursor (AppendLogEpisodicStore::queryAfter, coldTopSfx, indexBoundarySfx, coldAfterStart, coldDayBefore, coldDayByNewest, afterCursorSfx, carryCursorSfx). Same-tree images, base 0f86a8940 against the tip, both built in lanes/E2-SRCH5/nimbus: esp32s3-cyd-e2 6,297,328 -> 6,298,416 B (+1,088 B; 255,184 B free in the slot), esp32s3-cyd 6,297,280 -> 6,298,368 B (+1,088 B), esp32s3-cyd-e1 6,352,288 -> 6,353,392 B (+1,104 B). Rounded up to 1,280 B."
 }
