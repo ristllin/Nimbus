@@ -42,8 +42,20 @@ missed the memory card no longer skips importing your earlier conversation".
 
 ### Measured
 
-- _to be filled_ (the host suite, the proof on the Nimbus Classic: a start without the card, a message, then a
-  start with it, and the room in the update slot)
+- **Host suite:** 7,260 native tests, 2 skipped, 0 failed, on the release's code (16 Dec). They include 270
+  generated sequences of starts with and without the card. An independent check ran 880 more such sequences
+  on the fix: all pass; on v6.0.0's code 433 of 560 fail.
+- **On the Nimbus Classic (16 Dec, a test build of the fix, the start without the card made on purpose):**
+  the update case: without the card no import ran; with the card back the earlier conversation was brought
+  over once (204 messages), a planted fact was then answered from the conversation with no search, and a
+  word said while the card was not seen was found by search with no /clear. A device already on the new
+  engine: its conversation stayed the current one, whole, and the word said meanwhile was found by search.
+  Two starts in a row without the card: one import, both words found. In each case all 219 stored
+  messages were unchanged.
+- **Room in the update slot:** 251,072 B free on the tightest engine-2 images (floor 200,000), on the
+  release's code (16 Dec).
+- **Checked after the release, not before:** the update over the air to v6.0.1 itself, on two test boards
+  (from v5.2.1 and from v6.0.0).
 
 ## v6.0.0 - A new assistant engine
 
