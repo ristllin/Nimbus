@@ -346,3 +346,28 @@ test('a list read after an upload is a new request', async ({ page }) => {
   });
   expect(out[1].n).toBeGreaterThan(out[0].n);
 });
+
+// Final rebase (coordinator's low): the Health panel's audio tests record the mic and speaker verdicts /api/health
+// reports, so the health reload after Mic Test is a new read, never one issued before the test.
+test('the health reload after Mic Test is a new read', async ({ page }) => {
+  test.setTimeout(45000);
+  const healthAt = [];
+  let micDone = 0;
+  await page.route('**/api/audio/mic', async (r) => {
+    await sleep(300);
+    micDone = Date.now();
+    await r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"rms":5,"peak":9}' });
+  });
+  await page.route('**/api/health', async (r) => {
+    healthAt.push(Date.now());
+    const resp = await r.fetch();
+    await sleep(1500);
+    await r.fulfill({ response: resp });
+  });
+  await seedToken(page);
+  await openApp(page);
+  await expect(page.locator('#hpMic')).toHaveCount(1);
+  await page.evaluate(() => { fetch('/api/health').catch(() => {}); document.getElementById('hpMic').click(); });
+  await expect(page.locator('#hpmsg')).toContainText('Mic test:', { timeout: 10000 });
+  await expect.poll(() => healthAt.filter((t) => micDone && t >= micDone).length, { timeout: 4000 }).toBeGreaterThan(0);
+});

@@ -119,7 +119,7 @@ R"=====(
 R"=====(
   const _gq=[],_gwait=new Map();let _gbusy=false;
   window._readQueueLength=k=>k?_gq.filter(j=>j.key===k).length:_gq.length;   // for the page's own specs (k: one address)
-  window._readsStale=()=>_gwait.clear();   // a write outside this wrapper (the file upload's XHR) ends merging too
+  window._readsStale=()=>_gwait.clear();   // the upload's XHR and the Health panel's audio tests end merging too
   function _gnext(){
     if(_gbusy||!_gq.length)return;
     const j=_gq.shift();_gbusy=true;
@@ -145,9 +145,10 @@ R"=====(
     // A write makes every read after it a new request (second read 2): an answer issued before the write is never
     // handed to a loader called after it (lane E2-UI1's refresh ordering stays whole). The map is cleared when the
     // write starts and again when it settles, so a read sent while the write ran is not joined by a loader after it.
-    // A write that changes nothing a read returns does not clear it: the audio diagnostics (/api/audio/: the mic
-    // meter's capture every 250 ms, the tone, the loopback) only measure or sound and store nothing, and clearing on
-    // the meter's every post would stop all merging while it runs.
+    // The audio diagnostics (/api/audio/: the mic meter's capture every 250 ms, the tone, the loopback) do not clear
+    // it here: clearing on the meter's every post would stop all merging while it runs. They do record the mic and
+    // speaker verdicts that /api/health reports, so the Health panel's Mic Test, Speaker Tone and Loopback Test call
+    // _readsStale() themselves before they reload health; the meter shows its own answer and reloads nothing.
     const write=!!(opt.method&&opt.method!=='GET');
     const stale=write&&!measure;
     if(stale)_gwait.clear();
@@ -4732,7 +4733,7 @@ R"=====(
   '<div id=healthlist></div>'+probes+'<p id=hpmsg class=hint></p>';
  if(HOSTED)return;   // no probe buttons to wire on a hosted instance
  const m=$('hpmsg'), P=(u,l)=>{m.textContent=l+' running…';
-   fetch(u,{method:'POST'}).then(r=>r.json()).then(x=>{m.textContent=l+': '+JSON.stringify(x);loadHealth();}).catch(()=>m.textContent=l+' failed - try again');};
+   fetch(u,{method:'POST'}).then(r=>r.json()).then(x=>{m.textContent=l+': '+JSON.stringify(x);window._readsStale();loadHealth();}).catch(()=>m.textContent=l+' failed - try again');};
  $('hpMic').onclick=()=>P('/api/audio/mic','Mic test');
  $('hpBeep').onclick=()=>P('/api/audio/beep','Speaker tone');
  $('hpLb').onclick=()=>P('/api/audio/loopback','Loopback test');
