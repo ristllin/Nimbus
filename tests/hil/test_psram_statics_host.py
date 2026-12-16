@@ -8,13 +8,17 @@ Objects that need their constructor (the job and turn engines) move the same way
 ``nimbus::psramObject``.
 Moving one back inline (``static char g_memEcho[1201];``) silently costs that RAM
 again, so the source leg fails on it. The ELF leg checks the same thing in a built
-image when one is present. No board needed.
+image when one is present, against the buffers of the files THAT image compiles: since the
+flip the plain envs (esp32s3, esp32s3-cyd) build engine 2, whose filter drops the engine-1
+files (tools/engine/engine1_only.txt), and the -e1 twins drop the engine-2 ones
+(engine2_only.txt). No board needed.
 """
 
 from __future__ import annotations
 
 import re
 import subprocess
+import sys
 from glob import glob
 from pathlib import Path
 
@@ -34,6 +38,8 @@ MOVED = {
         "turnEngine",
         "journalStore",
     ),
+    # Engine 2's seam (lane E2-SRCH4: the engine that ships since the flip).
+    "src/agent/orchestrator_plain.cpp": ("s_noticeText", "s_noticeOut", "journalStore", "engine"),
     "src/agent/orchestrator_common.cpp": ("g_journal",),
     "src/agent/connectors.cpp": ("s_inRedirect", "s_inCode", "s_snapVerify", "s_snapErr", "s_snapAuthUrl"),
     "src/agent/telegram.cpp": ("g_media", "s_pending"),
@@ -101,8 +107,47 @@ def test_the_guard_sees_the_shapes_it_bans():
     assert declared_in_psram("  static JobEngine& engine = ::nimbus::psramObject<JobEngine>(buildJobDeps(),", "engine")
 
 
+# The shipped images and their engine-1 twins (each checked against its own engine's files).
+ELF_ENVS = ("esp32s3", "esp32s3-cyd", "esp32s3-e1", "esp32s3-cyd-e1")
+
+
 def _built_elfs():
-    return [p for e in ("esp32s3", "esp32s3-cyd") for p in glob(str(ROOT / ".pio/build" / e / "firmware.elf"))]
+    return [(e, p) for e in ELF_ENVS for p in glob(str(ROOT / ".pio/build" / e / "firmware.elf"))]
+
+
+def _listed(name: str) -> set:
+    """The repo paths a tools/engine list names ('#' starts a comment)."""
+    out = set()
+    for line in (ROOT / "tools/engine" / name).read_text().splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            out.add(line)
+    return out
+
+
+def _engine_of(env: str) -> int:
+    """The env's engine as the build's filter resolves it (platformio.ini, custom_nimbus_engine)."""
+    sys.path.insert(0, str(ROOT / "tools/release_gate"))
+    try:
+        import check_engine_filter  # noqa: E402
+
+        return check_engine_filter.PioIni(str(ROOT / "platformio.ini")).engine(env)
+    finally:
+        sys.path.pop(0)
+
+
+def expected_names(engine: int) -> set:
+    """The PSRAM-held names of the MOVED files an image of `engine` compiles (the filter drops the other's list)."""
+    dropped = _listed("engine1_only.txt" if engine == 2 else "engine2_only.txt")
+    return {n for path, ns in MOVED.items() if path not in dropped for n in ns}
+
+
+def test_each_engine_holds_its_own_seam():
+    e1, e2 = expected_names(1), expected_names(2)
+    assert {"g_memEcho", "g_foldEcho", "turnEngine", "s_noticeText"} <= e1 and "s_noticeOut" not in e1
+    assert {"s_noticeText", "s_noticeOut", "journalStore", "engine"} <= e2
+    assert not {"g_memEcho", "g_foldEcho", "turnEngine"} & e2
+    assert _engine_of("esp32s3-e1") == 1 and _engine_of("esp32s3-cyd-e1") == 1
 
 
 @pytest.mark.skipif(not _built_elfs(), reason="no shipped firmware ELF built in this tree")
@@ -110,8 +155,8 @@ def test_built_image_holds_only_references():
     nm = glob(str(Path.home() / ".platformio/packages/toolchain-*/bin/xtensa-esp32s3-elf-nm"))
     if not nm:
         pytest.skip("no xtensa nm")
-    names = {n for ns in MOVED.values() for n in ns}
-    for elf in _built_elfs():
+    for env, elf in _built_elfs():
+        names = expected_names(_engine_of(env))
         out = subprocess.run([nm[0], "-S", "-C", elf], capture_output=True, text=True).stdout
         seen = {}
         for line in out.splitlines():
