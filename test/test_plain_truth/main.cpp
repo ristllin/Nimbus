@@ -310,6 +310,11 @@ void test_enforce_holds_before_delivery() {
   TEST_ASSERT_EQUAL(2, (int)r.b.sent.size());
   TEST_ASSERT_EQUAL_STRING("Saved it.", r.b.sent[0].text.c_str());
   TEST_ASSERT_EQUAL_STRING(plain::nothingSavedLine().c_str(), r.b.sent[1].text.c_str());
+  // Lane E2-SRCH4 (the paid gate's head-to-head): the check knows only that nothing was saved this turn, and it fires
+  // on replies that claim no save ("Noted, for this chat only."): the person's line says that and the one step that
+  // keeps it, never that the reply said it saved, nor "Ask again".
+  TEST_ASSERT_EQUAL_STRING("Heads-up: nothing was saved this turn. To keep it, ask the assistant to save it.",
+                           r.b.sent[1].text.c_str());
   // The second read's C1: the stored row is the note's stored form (as before the pass), never the heads-up.
   TEST_ASSERT_EQUAL_STRING("Note: nothing was saved this turn.", out.statusStored.c_str());
   TEST_ASSERT_EQUAL(1, (int)r.b.model.requests().size());

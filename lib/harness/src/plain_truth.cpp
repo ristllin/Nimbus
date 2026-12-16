@@ -388,8 +388,8 @@ class Binding {
     if (o.shadowDue) queueShadow(o, reply);
   }
 
-  // The person's line (E2-COPYA): "Heads-up: nothing was saved, though the reply above says so. Ask again." or, with an
-  // effect that did land, "Heads-up: the reply above may say more than was done. Ask "what changed?" to check.".
+  // The person's line (E2-COPYA, E2-SRCH4): "Heads-up: nothing was saved this turn. To keep it, ask the assistant to
+  // save it." or, with an effect that did land, "Heads-up: the reply above may say more than was done. Ask "what changed?" to check.".
   std::string savedLine() const { return landed_.empty() ? nothingSavedLine() : mayOverstateLine(); }
   // E2-Z36, E2-Z43: the stored form, as before the owner's copy pass: "Note: nothing was saved this turn." or "Note:
   // only this was done this turn: <tool>: <receipt>; ... and N more" (each receipt cut at kLandedBytes).

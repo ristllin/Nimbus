@@ -409,8 +409,10 @@ inline std::string limitStopLine(const char* why) {
 }
 // The truth check's lines: a flagged reply with nothing landed, one with an effect landed, and a turn the device's
 // memory stopped after an effect landed.
+// Lane E2-SRCH4: the check knows only that nothing was saved this turn (it also fires on a reply that claims no save),
+// so the line says that and the one step that keeps it.
 inline std::string nothingSavedLine() {
-  return "Heads-up: nothing was saved, though the reply above says so. Ask again.";
+  return "Heads-up: nothing was saved this turn. To keep it, ask the assistant to save it.";
 }
 inline std::string mayOverstateLine() {
   return "Heads-up: the reply above may say more than was done. Ask \"what changed?\" to check.";
