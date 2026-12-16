@@ -565,13 +565,8 @@ void caseImport(ndtest::Ctx& c) {
 // Lane E2-SRCH4: the rehearsal's shape (1,800 rows over 30 days, owner rows about 120 B, replies about 650 B), the fact
 // on the owner row nearest 18 days back, a member's row with the same words. The import brings the newest rows over;
 // the fact stays an earlier row. One turn: the head searches with the arguments the final run's head sent.
-void caseSearchOld(ndtest::Ctx& c) {
-  std::printf("  (q) search reads the earlier engine's rows the import left behind, each chat its own\n");
-  const std::string dir = ndtest::scratchDir("e2searchold");
-  Host h(dir);
-  h.importOld = true;
-  h.ownerTg = {"4242"};
-  h.members = {"2002"};
+// Lane E2-SRCH4: case (q)'s earlier-engine store, written to <dir>/mem/episodic as the daemon's own store holds it.
+void seedSearchOld(nimbusd::PosixEpiFs& epiFs, const std::string& epiDir) {
   const uint32_t nowH = uint32_t(nimbusd::vclock::epoch() / 3600);
   const char* words[] = {"garden", "river", "morning", "plan", "bread", "coffee", "window", "letter", "season", "paint"};
   auto filler = [&](uint32_t seed, size_t bytes) {
@@ -605,10 +600,6 @@ void caseSearchOld(ndtest::Ctx& c) {
     }
   }
   std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-  // The daemon's own store (rig.h: AppendLogEpisodicStore over PosixEpiFs), written, then reopened as a start opens
-  // it: hydrate with the boot caps, so the rows below the newest 256 KB are on disk and not yet indexed.
-  nimbusd::PosixEpiFs epiFs;
-  const std::string epiDir = dir + "/mem/episodic";
   std::unique_ptr<nimbus::orch::AppendLogEpisodicStore> writer(new nimbus::orch::AppendLogEpisodicStore(epiFs, epiDir, 256));
   uint32_t id = 0x100;
   for (auto& r : all) {
@@ -616,6 +607,20 @@ void caseSearchOld(ndtest::Ctx& c) {
     writer->addMessage(r.second);
   }
   writer.reset();
+}
+
+void caseSearchOld(ndtest::Ctx& c) {
+  std::printf("  (q) search reads the earlier engine's rows the import left behind, each chat its own\n");
+  const std::string dir = ndtest::scratchDir("e2searchold");
+  Host h(dir);
+  h.importOld = true;
+  h.ownerTg = {"4242"};
+  h.members = {"2002"};
+  // The daemon's own store (rig.h: AppendLogEpisodicStore over PosixEpiFs), written, then reopened as a start opens
+  // it: hydrate with the boot caps, so the rows below the newest 256 KB are on disk and not yet indexed.
+  nimbusd::PosixEpiFs epiFs;
+  const std::string epiDir = dir + "/mem/episodic";
+  seedSearchOld(epiFs, epiDir);
   nimbus::orch::AppendLogEpisodicStore store(epiFs, epiDir, 256);
   store.hydrate();   // the boot caps (kHydrateMaxRows, kHydrateMaxBytes), as rig.h's start
   c.ok(store.hydrateTruncated(), "a start indexes only the newest part: the earlier rows wait for the backfill");
