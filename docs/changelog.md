@@ -44,6 +44,11 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   was rewritten to say what happened and the one next step, without internal names. An error line ends
   with a short reference, for example "(ref U04)", for support; docs/troubleshooting.md lists every
   reference with what it means, what to do and which log lines to look for.
+- **One "Still working on it..." line a turn.** On a long turn Telegram shows the line once. If Telegram
+  refuses the line, or the device cannot tell whether it arrived, it is not sent again; if it never left
+  the device, it is tried once more at most. Before, a failed send was tried again at every later step of
+  the turn (in the earlier engine's releases too), and a turn whose first request was slow could show the
+  line twice.
 - **Find a skill by typing.** On the Skills page, pressing into the Skill field lists your skills;
   typing narrows the list by name, title or description, and choosing one opens it in the editor (by
   mouse, touch, or arrow keys and Enter). Pressing a skill's card at the bottom of the page opens it too.
@@ -129,7 +134,11 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
 ### Measured
 
 Each figure with the commit and date it was measured on. The four fixes above landed on 14 and 15 Dec 2026;
-a figure from an earlier commit is marked as older than them.
+a figure from an earlier commit is marked as older than them. The last five bullets are the final run of
+16 Dec. It ran on b0eb5c95d, which has the wording pass and the Skills page but not the two fixes made that
+day (the search right after a restart and the progress line). Those two were proven on the Nimbus Classic on
+a build with both, whose device code the release keeps. The host suite and the room in the update slot were
+measured on the release's own code. Every other figure predates the work of 15 and 16 Dec.
 
 - **Owner gate, Sonnet 5.5 head:** 44 scenarios, 5 repetitions: 43 of 44 at the bar, on 0883b2485 (14 Dec,
   before the four fixes; no text a model reads and no request byte changed between it and a6d2a8895).
@@ -152,19 +161,60 @@ a figure from an earlier commit is marked as older than them.
   a6d2a8895 (15 Dec) on two boards.
 - **Notifier mode:** booted 10 of 10 times on the test build (15 Dec) and 5 of 5 on the production build of
   a6d2a8895 (15 Dec), on the Nimbus Classic and the Freenove board.
-- **Host suite:** 7,168 native tests, 2 skipped, 0 failed, on 43c94b53c (15 Dec).
+- **Host suite:** 7,245 native tests, 2 skipped, 0 failed, on the release's device code (16 Dec).
 - **Hardware run on the Nimbus Classic, 200 tests, on 0883b2485 (14 Dec, before the four fixes):** 124
   pass, 4 product findings (two fixed above, two low ones under "Known limits": the talk-button delay and
   the 2 MB download's stack), 12 exist only in the earlier engine's form, 23 do not apply, 2 test-kit
   faults, 35 not run.
 - **Upgrade from v5.2.0** with a seeded test store, back, and forward again: passed on the board (14 Dec,
   before the four fixes).
-- **Room in the update slot:** 310,960 B free on the tightest engine-2 images (the two larger Freenove ones;
-  floor 200,000), at 2a89fbb1c (15 Dec).
+- **Room in the update slot:** 252,944 B free on the tightest engine-2 images (the two larger Freenove ones;
+  floor 200,000), on the release's device code (16 Dec).
 
-<!-- FINAL RUN FIGURES: at the fill, replace the bullet below with the final run's figures (each with its commit and date) and delete this comment line; the v6.0.0 tag is refused while either remains. -->
-- **The final run on the release commit:** _to be filled: commit, date, owner gate, quality, hardware
-  run, storms, image room._
+- **The final run, 16 Dec 2026.** Answers, on the hosted daemon with a Sonnet 5.5 head, on b0eb5c95d: the
+  owner gate, 44 scenarios, 5 repetitions: 42 of 44 at the bar (under the bar: asked how to reach Gmail
+  without a Mistral key, the assistant names only the connectors it can see, 0 of 5; a day total stated a
+  sentence after the day words, which the gate's reader does not join, 3 of 5, the answers right). Quality
+  against v5.2.0: 13 scenarios, 2 repetitions: 0.947 against 0.885, fact checks 194 of 194 on both, 13 wins,
+  11 ties, 2 losses. Ten-photo album at the device's photo limits, 3 repetitions: every answer right, level
+  with v5.2.0 (1 win, 1 tie, 1 loss). In the quality comparison: 0.0053 USD a turn against 0.0091 on v5.2.0,
+  about 11,000 input tokens a turn against 25,000. An
+  18-day-old message of the earlier engine's conversation on the hosted daemon: found 2 of 2 on 0f86a8940
+  (missed 4 of 4 before its fix).
+- **The final run, hardware, Nimbus Classic, on b0eb5c95d (16 Dec):** 201 tests after the device's own full
+  reset, every failed one again alone: 125 pass; 23 exist only in the earlier engine's form; 25 could not
+  run on this bench (among them Bluetooth from the test computer, the Freenove board, cloud pairing, going
+  back to an earlier version, and the update from v4.5.14); 20 fail only on a test expectation older than
+  the new engine; 4 are test-kit or bench faults; 4 are product findings, none new in this release (the
+  talk-button delay and the 2 MB download's stack under "Known limits", and the device log's read taking
+  395 to 431 ms against a 300 ms budget, a timing inside the device that an owner does not see). All nine
+  message-storm tests ran: three pass, one met every bound but counted a notice from the bench's own
+  routine, and five fail only on expectations written for the earlier engine: its account check after a
+  refusal, the restarted turn that answers a message cut off by a restart, the short reply at most every
+  10 minutes while a service refuses, the new wording of a refused-key notice, and the earlier engine's
+  limit on the number of files (so the full-store test never filled the store, and the new engine's
+  full-store notice was not seen). Notifier mode booted 5 of 5 on the product image; two copies of the web
+  page for ten minutes: 2,649 requests, none failed.
+- **Upgrade from v5.2.1 with a month of chat (Nimbus Classic, a synthetic store of 1,798 messages over 30
+  days, Sonnet 5.5, 16 Dec):** on b0eb5c95d the first start told the owner "still starting up" about 3 s
+  after his message (9 s after the start), finished bringing the conversation over 123 s after the start
+  and answered his first message 2 min 49 s after the start; ten planted facts were then asked, one a
+  turn: ten of ten answered, the
+  18-day-old one by a single search. On a build with both of the last fixes, from a fresh copy of that
+  store: again ten of ten.
+- **Found by the final run and fixed before the release (proven on the Nimbus Classic, 16 Dec, on a build
+  with both fixes):** on a store brought in from a backup, a question asked within a second of a restart about
+  something said 25 days earlier was answered by the first search, 31 s before the device finished
+  indexing its older messages (192 reads, 1.7 MB, about 9 s of reading); the build before the fix read
+  the same store and answered that it found nothing. In a 64 s turn the device tried to send the "Still
+  working on it..." line once and did not try again, where the build before the fix tried four times in
+  one long turn; on this test bench Telegram refused each try, because the test message it replies to
+  does not exist in the chat. After these proofs the release's code changed only by moving two pieces of
+  it into their own functions (no change in what it does), checked by the tests on the computer.
+- **The final run, Freenove board, on b0eb5c95d (16 Dec):** its nine board tests pass; the talk-button
+  test 5 of 5; two copies of the web page: 2,749 requests, none failed. Notifier mode restarted once by
+  itself at the start in 1 of 50 starts and then came up (v5.2.1: 0 of 50, with exactly as little spare
+  room on the same small system stack): see "Known limits".
 
 ### Known limits
 
@@ -183,9 +233,17 @@ a figure from an earlier commit is marked as older than them.
 - **Search limits:** one bad sector on the card hides the rest of that day from search until the card
   recovers or the device restarts; a `/clear` inside an unreadable span is not seen, so older rows can come
   back to the chat that cleared them; searching the earlier engine's rows to the start of a large store
-  takes about 20 searches and a few minutes.
+  takes about 20 searches and a few minutes. If you chatted on a device and then restored a backup onto
+  it, a search in the first minute after a restart can miss the chats from before the restore (ask again
+  a minute later). Seen once in testing, right after a restart: after the assistant had answered "I
+  couldn't find it", a later search for the same thing found that earlier answer and stopped there
+  instead of reading on to the original message.
 - **Notifier mode's margin is thin.** Bluetooth start-up comes within a few bytes of the limit of a small
   system stack whose size is fixed in the framework; the earlier engine's releases have the same margin.
+  On the Freenove board 1 start in 50 restarted once by itself, 4 s in, and then came up in Notifier mode.
+  This matters in one case only: after an install by cable made while the device is in Notifier mode, if
+  it restarts this way three times before it has once run for ten minutes in a row, it goes back to the
+  firmware it had before the install.
 - **The update's own background tasks were not seen ending the new way on a board** (neither bench board has
   the free memory block they need, so the check ran on the Telegram task there); nor were the cloud-link,
   connector sign-in, safety-report and Mistral voice-list tasks. Their code path is the one the tasks that
@@ -197,14 +255,22 @@ a figure from an earlier commit is marked as older than them.
 - **Format Card:** a card that answers but does not open cannot be formatted on the device yet; format it
   on a computer. A format that fails without writing anything still says "failed", and messages waiting at
   that moment are not kept.
-- **Small delays:** "processing" appears about 240 ms after releasing the talk button on the Nimbus
-  Classic (target 200 ms). The routines list reads empty for the first seconds after a restart, and a
+- **Small delays:** "processing" appears between about 50 and 250 ms after releasing the talk button on
+  the Nimbus Classic (target 200 ms; v5.2.1 and v5.9.0 measure the same or slower: the time is in stopping
+  the microphone). The routines list reads empty for the first seconds after a restart, and a
   restart postpones an interval routine's next run. A 2 MB streamed download uses about 1.1 KB more of the
   Telegram task's stack than before (19,204 of 24,576 bytes still free).
 - **A finished background task's memory** is held until the main loop's next pass; during a voice
   recording, a touch calibration or a card format that can be up to about 14 KB.
-- **Not run before release:** most message-storm tests, two long-conversation tests, the Bluetooth tests,
-  cloud pairing, the update from v4.5.14 and Anthropic through the Cumulo router.
+- **Not run before release:** a long-conversation test whose conversation never grew large enough on the
+  test board (a second one ran but checks only the earlier engine's way of shortening a conversation), the
+  Bluetooth tests, cloud pairing, the update from v4.5.14, an upgrade from a device older than user roles,
+  a crash in the middle of a turn, a private Mistral connector, the hourly refresh of the model
+  lists, the full file store's notice, and Anthropic through the Cumulo router. Going back to v5.2.1 was
+  not repeated in the final run (it was last exercised on the bench before the fixes of 15 and 16 Dec).
+- **The "Still working on it..." line** is shown on Telegram only, as one new message a turn. It is not
+  changed when the turn ends, and it is sent as a reply to your message, so it is not shown when that
+  message was deleted meanwhile.
 - **The hosted Virtual Nimbus** stays on the earlier engine (v5.2.1); no hosted image is cut from v6.0.0.
 
 ## v5.2.1 - The Files page and search no longer stall or restart the device
