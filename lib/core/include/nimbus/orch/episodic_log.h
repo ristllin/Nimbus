@@ -518,32 +518,13 @@ class AppendLogEpisodicStore : public EpisodicStore {
   // up over the newer rows of the same day-stream (loadRecBlockFwd).
   void queryAfterIndex(const MsgQuery& q, const EpiAfterFilter& f, std::vector<EpisodicMessage>& out,
                        EpiQueryInfo& info) const;
-  // Lane E2-SRCH5: the indexed rows newer than `from` (the failing card's ring, the ring, or the index).
-  void indexAfter(const MsgQuery& q, uint32_t from, std::vector<EpisodicMessage>& out, EpiQueryInfo& info) const;
-  // Lane E2-SRCH5: a page of the cold walk (`cold`, `whole` when it read to the cold region's end, `coldNext` its byte
-  // cursor) and the indexed rows newer than the cursor (`idx`) served into `out` as one run in id order, none past the
-  // last cold row read unless the walk was whole and no cold row at or past `horizon` (the first indexed row not
-  // fetched); the cursor of the next page and the named span set to match.
-  void mergeAfter(const MsgQuery& q, std::vector<EpisodicMessage>& cold, bool whole, const std::string& coldNext,
-                  std::vector<EpisodicMessage>& idx, bool idxMore, uint32_t horizon, size_t coldSpanAt,
-                  size_t idxSpanAt, std::vector<EpisodicMessage>& out, EpiQueryInfo& info) const;
-  // The smallest indexed id newer than `afterSfx` that `q` keeps, from RAM (UINT32_MAX: none).
-  uint32_t firstIndexedAfter(const MsgQuery& q, uint32_t afterSfx) const;
   size_t loadRecBlockFwd(const MsgQuery& q, const EpiAfterFilter& f, size_t i, RecBlock& blk) const;
   // The cold region forward from the cursor. True when it was read to its end (the
   // index continues the page); false when the page filled or the budget ran out (the
   // byte cursor is set), or when a no-clock stream is still unindexed (named in
   // info.unreadable, nothing read: its ids interleave with the dated days').
   bool queryAfterCold(const MsgQuery& q, const EpiAfterFilter& f, uint32_t afterSfx,
-                      const std::map<uint32_t, uint32_t>& floorOfDay, std::vector<EpisodicMessage>& out,
-                      EpiQueryInfo& info) const;
-  // Per day-stream, the offset of its oldest indexed row: the bytes below it are cold (unindexed).
-  std::map<uint32_t, uint32_t> coldFloors() const;
-  // Lane E2-SRCH5: whether an unindexed dated row may be newer than `afterSfx` (the newest cold row of the last day
-  // that still has cold bytes, or unknown). Never the smallest id in the index: the device's own first rows (the
-  // smallest ids, in the newest day) sit there while older rows are still unindexed.
-  bool coldRowAfter(const EpiPsVec<uint32_t>& days, const std::map<uint32_t, uint32_t>& floorOfDay,
-                    uint32_t afterSfx) const;
+                      std::vector<EpisodicMessage>& out, EpiQueryInfo& info) const;
   // Where a day-stream's cold bytes end (its oldest indexed offset, or its size), and the
   // no-clock stream that still has some (true: named in `info`).
   long coldEndOf(uint32_t day, const std::map<uint32_t, uint32_t>& floorOfDay) const;
@@ -553,8 +534,13 @@ class AppendLogEpisodicStore : public EpisodicStore {
   // The cold walk's parts: where it starts (a byte cursor, or coldAfterStart), one forward
   // window of whole records (false: the card would not give it back), and one day's cold
   // bytes (false: the walk stopped, its cursor set).
-  void coldStart(const MsgQuery& q, const EpiPsVec<uint32_t>& days, const std::map<uint32_t, uint32_t>& floorOfDay,
-                 uint32_t afterSfx, size_t& di, long& off, size_t& bytes) const;
+  // The day-streams (oldest first) and each one's oldest indexed offset.
+  struct ColdDays {
+    const EpiPsVec<uint32_t>& days;
+    const std::map<uint32_t, uint32_t>& floors;
+  };
+  void coldStart(const MsgQuery& q, const ColdDays& cd, uint32_t afterSfx, size_t& di, long& off,
+                 size_t& bytes) const;
   bool coldWindow(const std::string& path, long off, long end, std::string& buf, size_t& last, size_t& bytes) const;
   // One after read's page and what the store says about it.
   struct AfterPage {
@@ -603,17 +589,28 @@ class AppendLogEpisodicStore : public EpisodicStore {
   // The card is failing (rows held): the ring answers only when it covers the cursor.
   void queryAfterFailing(const MsgQuery& q, const EpiAfterFilter& f, uint32_t from,
                          std::vector<EpisodicMessage>& out, EpiQueryInfo& info) const;
+  // Lane E2-SRCH5: the newest unindexed dated row's id suffix (kept; see the .cpp), and per day the offset of its
+  // oldest indexed row (the bytes below it are cold).
+  uint32_t coldTopSfx() const;
+  uint32_t indexBoundarySfx() const;
+  std::map<uint32_t, uint32_t> coldFloors() const;
+  mutable uint32_t coldTop_ = 0;
+  mutable uint32_t coldTopEpoch_ = 0;
+  mutable bool coldTopKnown_ = false;
   // The index rows an after read serves, in id order: the `want` smallest ids newer than the
   // cursor (id suffix, index position).
   using AfterCand = std::pair<uint32_t, size_t>;
   using AfterCands = std::vector<AfterCand, WorkingAllocator<AfterCand>>;
   AfterCands afterCandidates(const MsgQuery& q, const EpiAfterFilter& f, size_t want) const;
-  // Where the cold walk for `afterSfx` starts: the first day-stream whose newest cold row is newer than it (or that has
-  // no cold bytes left) and, inside its cold bytes, a record start at or before it (a binary search on byte offsets, a
-  // few window reads). Lane E2-SRCH5: by the newest cold row, never the first record of a day (the device's own
-  // first rows open the newest day with the smallest ids). Probe bytes join `bytes`.
-  void coldAfterStart(const EpiPsVec<uint32_t>& days, const std::map<uint32_t, uint32_t>& floorOfDay, uint32_t afterSfx,
-                      size_t& dayIdx, long& off, size_t& bytes) const;
+  // Where the cold walk for `afterSfx` starts: the day-stream holding it (the last one whose first record
+  // is at or before it, checked against the day before it by that day's newest cold row: lane E2-SRCH5) and,
+  // inside it, a record start at or before it
+  // (a binary search on byte offsets, a few window reads). Probe bytes join `bytes`.
+  void coldAfterStart(const ColdDays& cd, uint32_t afterSfx, size_t& dayIdx, long& off, size_t& bytes) const;
+  // Lane E2-SRCH5: day i holds cold rows and every one is at or before the cursor (one end read); and the first day in
+  // [lo, hi) for which that is not so.
+  bool coldDayBefore(const ColdDays& cd, size_t i, uint32_t afterSfx) const;
+  size_t coldDayByNewest(const ColdDays& cd, size_t lo, size_t hi, uint32_t afterSfx) const;
   // The record that starts at or after `pos` in `path` (below `end`): its start and id
   // suffix. False when the card would not read it or no whole record starts there.
   bool probeRecordAt(const std::string& path, long pos, long end, long& start, uint32_t& idSfx,
