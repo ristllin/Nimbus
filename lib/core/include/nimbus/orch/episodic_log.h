@@ -592,6 +592,10 @@ class AppendLogEpisodicStore : public EpisodicStore {
   // Lane E2-SRCH5: the newest unindexed dated row's id suffix (kept; see the .cpp), and per day the offset of its
   // oldest indexed row (the bytes below it are cold).
   uint32_t coldTopSfx() const;
+  // Lane E2-SRCH5: an after cursor's id (a row id, or a byte cursor's third part; 0 for none) and the id a byte cursor
+  // handed back from the cold walk carries.
+  static uint32_t afterCursorSfx(const std::string& after, bool byteCur);
+  static void carryCursorSfx(uint32_t afterSfx, const std::vector<EpisodicMessage>& out, EpiQueryInfo& info);
   uint32_t indexBoundarySfx() const;
   std::map<uint32_t, uint32_t> coldFloors() const;
   mutable uint32_t coldTop_ = 0;

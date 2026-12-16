@@ -4496,12 +4496,32 @@ std::string searchAfterRestart(srch3::Store& st, const srch4::EpiMemFs& card, in
 // The forward read of the store from row `after` 0, as the import (one reader, `restart` 0) or a search's windows (a
 // fresh read from the last row id every `restart`-th page) read it, with backfill steps between pages: every row of
 // the chat once, in id order, and the end only at the chat's newest row. "" when it holds, else what broke.
-std::string forwardRead(const srch4::EpiMemFs& card, const std::vector<uint64_t>& want, int pre, uint32_t every,
-                        uint32_t restart, size_t hydrateBytes = orch::kHydrateMaxBytes, size_t pageRows = tx::kOldPageRows) {
+struct ReadPlan {
+  int pre = 0;              // backfill steps before the read (-1: all)
+  uint32_t every = 0;       // a backfill step every this many pages (0: none)
+  uint32_t restart = 0;     // a fresh read from the last row id every this many pages (0: one reader)
+  size_t hydrateBytes = orch::kHydrateMaxBytes;
+  size_t pageRows = tx::kOldPageRows;
+};
+
+// Where `got` first parts from `want` ("" when equal and the end was said).
+std::string divergence(const std::vector<uint64_t>& got, const std::vector<uint64_t>& want, bool end) {
+  if (got == want && end) return "";
+  size_t i = 0;
+  while (i < got.size() && i < want.size() && got[i] == want[i]) ++i;
+  std::string s = "read " + std::to_string(got.size()) + " of " + std::to_string(want.size()) +
+                  " rows, the first wrong at " + std::to_string(i);
+  s += i < got.size() ? " (m" + std::to_string(got[i]) + ")" : std::string(" (the end said)");
+  if (i < want.size()) s += " want m" + std::to_string(want[i]);
+  if (i > 0 && i - 1 < got.size()) s += " after m" + std::to_string(got[i - 1]);
+  return s;
+}
+
+std::string forwardRead(const srch4::EpiMemFs& card, const std::vector<uint64_t>& want, const ReadPlan& plan) {
   srch4::EpiMemFs fs = card;
   orch::AppendLogEpisodicStore store(fs, "/mem/episodic", 512);
-  store.hydrate(orch::kHydrateMaxRows, hydrateBytes);
-  for (int k = 0; (pre < 0 || k < pre) && store.hydrateTruncated(); ++k) store.backfillStep();
+  store.hydrate(orch::kHydrateMaxRows, plan.hydrateBytes);
+  for (int k = 0; (plan.pre < 0 || k < plan.pre) && store.hydrateTruncated(); ++k) store.backfillStep();
   std::unique_ptr<DeviceRows> dev(new DeviceRows(store));
   std::vector<uint64_t> got;
   uint64_t after = 0;
@@ -4509,21 +4529,14 @@ std::string forwardRead(const srch4::EpiMemFs& card, const std::vector<uint64_t>
   for (uint32_t page = 1; !end && page < 1000; ++page) {
     std::vector<tx::DayRow> rows;
     tx::ReadStats stats;
-    if (!dev->rows.read(after, 0, pageRows, rows, end, stats).ok()) return "the read failed";
+    if (!dev->rows.read(after, 0, plan.pageRows, rows, end, stats).ok()) return "the read failed";
     for (const tx::DayRow& r : rows) got.push_back(r.id);
     if (!rows.empty()) after = rows.back().id;
-    if (every && page % every == 0 && store.hydrateTruncated()) store.backfillStep();
-    if (restart && page % restart == 0) dev.reset(new DeviceRows(store));   // the next window: a read from the row id
+    if (plan.every && page % plan.every == 0 && store.hydrateTruncated()) store.backfillStep();
+    if (plan.restart && page % plan.restart == 0) dev.reset(new DeviceRows(store));   // the next window: from the row id
   }
-  if (got == want && end) return "";
-  size_t i = 0;
-  while (i < got.size() && i < want.size() && got[i] == want[i]) ++i;
-  return "read " + std::to_string(got.size()) + " of " + std::to_string(want.size()) + " rows, the first wrong at " +
-         std::to_string(i) + (i < got.size() ? " (m" + std::to_string(got[i]) + ")" : std::string(" (the end said)")) +
-         (i < want.size() ? " want m" + std::to_string(want[i]) : std::string()) +
-         (i > 0 && i - 1 < got.size() ? " after m" + std::to_string(got[i - 1]) : std::string());
+  return divergence(got, want, end);
 }
-
 
 // Every stored item of a chat's transcript, in file order.
 std::vector<tx::Item> itemsOf(tx::TxFiles& files, const std::string& chatKey) {
@@ -4552,59 +4565,66 @@ std::vector<tx::Item> itemsOf(tx::TxFiles& files, const std::string& chatKey) {
 // ends before any row of this chat): every row once, in order, the end only at the newest, the import's reader and a
 // search's alike. And the pinned limit: the chat's OWN low-id rows (a person who chatted on a fresh device, then
 // restored a backup; 16, 80, 200 of them, pages of 8 and 64) are not served while the index is incomplete.
+// The chat's rows, `ownLow` of its own first messages with the smallest ids at the start of the newest day, and (silent)
+// six days whose only row is another chat's long one; `want` the chat's rows in id order.
+static void srch5SeedOwnAndSilent(const srch3::Store& st, uint32_t ownLow, bool silent, srch4::EpiMemFs& card,
+                                  std::vector<uint64_t>& want) {
+  using namespace srch3;
+  const uint64_t silentFrom = kNow - 20 * kDay, silentTo = kNow - 14 * kDay;
+  orch::AppendLogEpisodicStore w(card, "/mem/episodic", 512);
+  for (uint32_t i = 1; i <= ownLow; ++i) {   // the chat's first messages, on the device the backup came to
+    orch::EpisodicMessage m;
+    m.id = tx::rowIdString(i);
+    m.sessionId = "1001";
+    m.tsHours = uint32_t(st.old.rows.back().t / 3600);
+    m.role = "user";
+    m.text = "before the restore " + std::to_string(i);
+    w.addMessage(m);
+    want.push_back(i);
+  }
+  uint64_t lastSilentDay = 0;
+  for (const tx::DayRow& r : st.old.rows) {
+    orch::EpisodicMessage m;
+    m.id = tx::rowIdString(r.id);
+    m.tsHours = uint32_t(r.t / 3600);
+    if (silent && r.t >= silentFrom && r.t < silentTo) {
+      if (r.t / kDay == lastSilentDay) continue;
+      lastSilentDay = r.t / kDay;
+      m.sessionId = "2002";   // that day: only another chat's long row (under the 32 KB cold window)
+      m.role = "user";
+      m.text = std::string(20000, 'x');
+      w.addMessage(m);
+      continue;
+    }
+    m.sessionId = "1001";
+    m.role = r.role == tx::RowRole::Owner ? "user" : "assistant";
+    m.text = r.text;
+    if (r.ours) m.tags = "e2";
+    w.addMessage(m);
+    want.push_back(r.id);
+  }
+}
+
 static void test_srch5_many_own_low_rows_and_silent_days_keep_every_row() {
   using namespace srch3;
   Store st(1800, 600, 600, 901);
-  const uint64_t silentFrom = kNow - 20 * kDay, silentTo = kNow - 14 * kDay;
   std::string bad;
   for (uint32_t ownLow : {0u, 16u, 80u, 200u})
     for (bool silent : {false, true}) {
       srch4::EpiMemFs card;
       std::vector<uint64_t> want;
-      {
-        orch::AppendLogEpisodicStore w(card, "/mem/episodic", 512);
-        for (uint32_t i = 1; i <= ownLow; ++i) {   // the chat's first messages, on the device the backup came to
-          orch::EpisodicMessage m;
-          m.id = tx::rowIdString(i);
-          m.sessionId = "1001";
-          m.tsHours = uint32_t(st.old.rows.back().t / 3600);
-          m.role = "user";
-          m.text = "before the restore " + std::to_string(i);
-          w.addMessage(m);
-          want.push_back(i);
-        }
-        uint64_t lastSilentDay = 0;
-        for (const tx::DayRow& r : st.old.rows) {
-          if (silent && r.t >= silentFrom && r.t < silentTo) {
-            if (r.t / kDay == lastSilentDay) continue;
-            lastSilentDay = r.t / kDay;
-            orch::EpisodicMessage m;   // that day: only another chat's long row (under the 32 KB cold window)
-            m.id = tx::rowIdString(r.id);
-            m.sessionId = "2002";
-            m.tsHours = uint32_t(r.t / 3600);
-            m.role = "user";
-            m.text = std::string(20000, 'x');
-            w.addMessage(m);
-            continue;
-          }
-          orch::EpisodicMessage m;
-          m.id = tx::rowIdString(r.id);
-          m.sessionId = "1001";
-          m.tsHours = uint32_t(r.t / 3600);
-          m.role = r.role == tx::RowRole::Owner ? "user" : "assistant";
-          m.text = r.text;
-          if (r.ours) m.tags = "e2";
-          w.addMessage(m);
-          want.push_back(r.id);
-        }
-      }
+      srch5SeedOwnAndSilent(st, ownLow, silent, card, want);
       // The stated limit: with the index incomplete the chat's own low-id rows are passed by a reader that keeps id
       // order (as before the cure); the rest is whole.
       const std::vector<uint64_t> served(want.begin() + ownLow, want.end());
       for (size_t page : {(size_t)8, (size_t)64})
         for (int pre : {0, 5})
           for (uint32_t restart : {0u, 1u}) {
-            const std::string r = srch5::forwardRead(card, served, pre, 0, restart, orch::kHydrateMaxBytes, page);
+            srch5::ReadPlan plan;
+            plan.pre = pre;
+            plan.restart = restart;
+            plan.pageRows = page;
+            const std::string r = srch5::forwardRead(card, served, plan);
             if (!r.empty())
               bad += "own " + std::to_string(ownLow) + (silent ? " silent" : "") + " page " + std::to_string(page) +
                      " pre " + std::to_string(pre) + " restart " + std::to_string(restart) + ": " + r + "\n";
@@ -4745,7 +4765,12 @@ static void test_srch5_every_forward_read_gives_every_row_once_in_order_and_the_
         // A boot scan that reached only part of the newest day leaves the device's own first rows (the start of that
         // day's file) unindexed too: the last day with cold bytes then ends with the smallest ids.
         for (size_t cap : {orch::kHydrateMaxBytes, (size_t)8192}) {
-        const std::string r = srch5::forwardRead(card, want, pre, every, restart, cap);
+        srch5::ReadPlan plan;
+        plan.pre = pre;
+        plan.every = every;
+        plan.restart = restart;
+        plan.hydrateBytes = cap;
+        const std::string r = srch5::forwardRead(card, want, plan);
         if (!r.empty())
           bad += "cap " + std::to_string(cap) + " shape " + std::to_string(int(shape)) + " pre " + std::to_string(pre) + " every " + std::to_string(every) + " restart " +
                  std::to_string(restart) + ": " + r + "\n";

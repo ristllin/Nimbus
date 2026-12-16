@@ -851,8 +851,8 @@ bool noClockDay(uint32_t day) { return day < kClockValidHours / 24u; }
 // own first rows (the smallest ids, opening the day it first ran in) are indexed while older rows are not. It is the
 // newest cold row of the last day that still has cold bytes (the stated limit, lane E2-SRCH5's PROGRESS.md: that day's
 // cold bytes being only such first rows, the boot scan's boundary right after them in a newest day over its budget).
-// Kept once known (no read, listing or stat after that), forgotten by hydrate, a backfill window, retention and a
-// remount; UINT32_MAX while it will not read (the walk then decides and names what it meets).
+// Kept once known (no read, listing or stat after that), forgotten by hydrate, every backfill step that runs past the
+// capped and stalled checks (a refused reserve included), retention and a remount; UINT32_MAX while it will not read (the walk then decides and names what it meets).
 uint32_t AppendLogEpisodicStore::coldTopSfx() const {
   const uint32_t epoch = fs_.cardEpoch();
   if (coldTopKnown_ && coldTopEpoch_ == epoch) return coldTop_;
@@ -896,16 +896,29 @@ std::map<uint32_t, uint32_t> AppendLogEpisodicStore::coldFloors() const {
   return floorOfDay;
 }
 
+// Lane E2-SRCH5: a byte cursor handed back before the walk passed a row-id cursor carries that id ("<day>:<off>:<sfx>"):
+// the rows it starts at are not newer than it. A cursor of two parts (as before) carries none.
+uint32_t AppendLogEpisodicStore::afterCursorSfx(const std::string& after, bool byteCur) {
+  const size_t idAt = byteCur ? after.find(':', after.find(':') + 1) : std::string::npos;
+  return !byteCur ? epiIdSuffix(after)
+         : idAt == std::string::npos ? 0
+                                     : (uint32_t)std::strtoul(after.c_str() + idAt + 1, nullptr, 10);
+}
+
+// Lane E2-SRCH5: the byte cursor goes on with the id of the last row served (or the cursor's own, nothing served yet):
+// no row at or before it is served again, and the index after the walk starts there.
+void AppendLogEpisodicStore::carryCursorSfx(uint32_t afterSfx, const std::vector<EpisodicMessage>& out,
+                                            EpiQueryInfo& info) {
+  const uint32_t last = out.empty() ? afterSfx : epiIdSuffix(out.back().id);
+  if (last && std::count(info.nextAfter.begin(), info.nextAfter.end(), ':') == 1)
+    info.nextAfter += ":" + std::to_string(last);
+}
+
 void AppendLogEpisodicStore::queryAfter(const MsgQuery& q, std::vector<EpisodicMessage>& out,
                                         EpiQueryInfo& info) const {
   out.clear();
   const bool byteCur = q.after.find(':') != std::string::npos;
-  // Lane E2-SRCH5: a byte cursor handed back before the walk passed a row-id cursor carries that id ("<day>:<off>:<sfx>"):
-  // the rows it starts at are not newer than it. A cursor of two parts (as before) carries none.
-  const size_t idAt = byteCur ? q.after.find(':', q.after.find(':') + 1) : std::string::npos;
-  const uint32_t afterSfx = !byteCur ? epiIdSuffix(q.after)
-                            : idAt == std::string::npos ? 0
-                                                        : (uint32_t)std::strtoul(q.after.c_str() + idAt + 1, nullptr, 10);
+  const uint32_t afterSfx = afterCursorSfx(q.after, byteCur);
   const EpiAfterFilter f(q, afterSfx);
   if (f.impossible()) return;
   // The index is a contiguous suffix of history (hydrate, then the backfill downward),
@@ -915,11 +928,7 @@ void AppendLogEpisodicStore::queryAfter(const MsgQuery& q, std::vector<EpisodicM
   // summary's last row and must never anchor past rows it did not read), under the cold budget.
   const bool belowIndex = hydrateTruncated_ && (byteCur || (afterSfx < indexBoundarySfx() && afterSfx < coldTopSfx()));
   if (belowIndex && !queryAfterCold(q, f, afterSfx, out, info)) {
-    // The byte cursor goes on with the id of the last row served (or the cursor's own, nothing served yet): no row at
-    // or before it is served again, and the index after the walk starts there.
-    const uint32_t last = out.empty() ? afterSfx : epiIdSuffix(out.back().id);
-    if (last && std::count(info.nextAfter.begin(), info.nextAfter.end(), ':') == 1)
-      info.nextAfter += ":" + std::to_string(last);
+    carryCursorSfx(afterSfx, out, info);
     return;
   }
   if (byteCur && !belowIndex) {   // a cold cursor on a store whose index has no gap left
