@@ -405,6 +405,7 @@ void ProgressReporter::open(const TurnCtx& turn, uint32_t startedMs) {
   haveMsg_ = false;
   lines_ = edits_ = steps_ = 0;
   tried_ = false;
+  tries_ = 0;
   last_.clear();
   open_ = true;
 }
@@ -418,9 +419,9 @@ bool ProgressReporter::tick(const ProgressEvent& e) {
   // 84 items 2 and 3; lane RB-X3); otherwise it keeps the first-line threshold and the 60 s rule.
   // A wait for the summary is shown at once too (ruling 98 item 1: the turn says it waits for it).
   const bool soft = e.kind == ProgressKind::SoftGuard || e.kind == ProgressKind::Summary;
-  // A send that never left the device may be tried again, at most every kProgressEditMs (E2-PROG1).
+  // A send the channel did not take gets one more try, no sooner than kProgressEditMs (E2-PROG1).
   if (!lines_)
-    due = (e.kind == ProgressKind::Summary || since >= kProgressFirstMs) &&
+    due = tries_ < kProgressMaxTries && (e.kind == ProgressKind::Summary || since >= kProgressFirstMs) &&
           (!tried_ || e.nowMs - triedMs_ >= kProgressEditMs);
   else if (haveMsg_) due = soft || since >= kProgressEditMs;
   else due = lines_ < kProgressMaxLines && since >= kProgressNewLineMs;
@@ -440,9 +441,10 @@ bool ProgressReporter::show(const std::string& line, uint32_t nowMs) {
   } else {
     // Lane E2-PROG1: a send that left the device is the turn's line whatever it returns. A refused send is not
     // tried again at the next event (four rows on the bench), and one whose answer was lost may already be in the
-    // chat. Only a send that never left (kProgressNotSent, or one that threw) leaves the line for a later event.
-    // The copy is made first: a refused allocation uses up nothing.
+    // chat. Only a send the channel did not take (kProgressNotSent, or one that threw) leaves the line for one more
+    // try. The copy is made first: a refused allocation uses up nothing.
     std::string kept(line);
+    ++tries_;
     tried_ = true;
     triedMs_ = nowMs;
     int64_t id = 0;

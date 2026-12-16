@@ -858,8 +858,10 @@ wire (`test/support/tx_battery/stub_wire.h`, replaced by the real wire as each l
   line a turn (lane E2-PAR1, as the released engine). Today only Telegram shows the line, as one new message (a
   reply to the person's message) that is never edited: no "Done." or "Stopped." on any channel yet; the web, serial
   and voice chats show none. A send that reached Telegram is the turn's one line, even when Telegram refused it or
-  its answer was lost; only a send that never left the device is tried again, at most every 10 s. The engine's turn
-  number never reopens the line (lane E2-PROG1). A turn no person started (a wake-up, a reminder, a sub-agent's report)
+  its answer was lost; a send Telegram did not take (it never left the device, or Telegram answered 429) gets one more
+  try, no sooner than 10 s, and a turn tries at most twice. The engine numbering the turn (0 when the binding opens
+  it, then the engine's number, which it sets once when it opens the turn) never reopens the line, and the same number
+  again keeps it (lane E2-PROG1). A turn no person started (a wake-up, a reminder, a sub-agent's report)
   shows no line and no typing: the binding holds the reporter quiet and tells the device's hook
   (`ProgressEvent::person`), which still acknowledges a message that arrives meanwhile. Progress lines are their own class: they go through the binding's `ProgressDeps`, never
   through `deliverTurn`, are never stored as transcript items, never count as the answer or as

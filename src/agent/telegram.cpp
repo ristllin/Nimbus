@@ -3123,7 +3123,7 @@ bool turnProgressLine(const String& chatId, const String& line, bool* left) {
   // answers (s_turnMsgId), so it shows with context instead of floating.
   nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
   const bool ok = sendNow(chatId.c_str(), line.c_str(), s_turnMsgId, &proved);
-  if (left) *left = ok || proved != nimbus::net::TgSend::NotSent;   // refused or answer lost: it left the device
+  if (left) *left = ok || nimbus::net::tgSendLeftDevice(proved);   // refused or answer lost: it left the device
   return ok;
 }
 

@@ -478,9 +478,12 @@ struct ProgressEvent {
 
 // How a binding sends and edits a progress line. `send` gives back the message id an `edit`
 // needs; an empty `edit` (or a send that gives no id) means the channel cannot edit. A send that
-// returns false with the id kProgressNotSent says nothing left the device (E2-PROG1): only that one
-// may be tried again in the same turn.
+// returns false with the id kProgressNotSent is one the channel did not take (it never left the
+// device, or Telegram answered 429): only that one gets one more try in the same turn, no sooner
+// than kProgressEditMs after the first (E2-PROG1). kProgressMaxTries sends a turn in all: a send
+// that does not leave can block for its connect tries, and a turn never waits on more than two.
 inline constexpr int64_t kProgressNotSent = -1;
+inline constexpr uint8_t kProgressMaxTries = 2;
 struct ProgressDeps {
   std::function<bool(const std::string& chatId, const std::string& text, int64_t& msgId)> send;
   std::function<bool(const std::string& chatId, int64_t msgId, const std::string& text)> edit;
@@ -498,7 +501,7 @@ class ProgressReporter {
   // One event of the open turn: sends or edits the line when due. True when something went out.
   // A send or edit that fails or throws std::bad_alloc is dropped: progress never ends a turn. A send attempt is the
   // turn's line whatever it returns (E2-PROG1): a refused or lost send is never tried again in the same turn; one
-  // that never left the device (kProgressNotSent, or a throw) may be, at most every kProgressEditMs.
+  // the channel did not take (kProgressNotSent, or a throw) gets one more try, no sooner than kProgressEditMs.
   bool tick(const ProgressEvent& e);
   // The turn ended at `nowMs`: an editable line gets its final form, "Done." when a reply went out, else "Stopped."
   // (a failure, a stop or a park says why in its own line). Nothing new is sent.
@@ -518,6 +521,7 @@ class ProgressReporter {
   uint32_t turn_ = 0, startedMs_ = 0, lastVisibleMs_ = 0;
   int64_t msgId_ = 0;
   uint32_t triedMs_ = 0;   // the last send tried (E2-PROG1)
+  uint8_t tries_ = 0;      // sends tried this turn, at most kProgressMaxTries (E2-PROG1)
   bool open_ = false, haveMsg_ = false, quiet_ = false, tried_ = false;
   uint16_t lines_ = 0, edits_ = 0, steps_ = 0;
   std::string last_;

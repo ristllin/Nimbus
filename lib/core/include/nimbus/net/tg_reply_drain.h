@@ -46,6 +46,10 @@ inline TgSend classifyTgSend(const TgSendSeen& s) {
   return TgSend::Refused;
 }
 
+// Whether a send left the device (lane E2-PROG1): Telegram took it (Ok), refused it (Refused) or its answer was
+// lost (Unconfirmed). NotSent never reached Telegram whole, or Telegram answered 429 before it took it.
+inline bool tgSendLeftDevice(TgSend r) { return r != TgSend::NotSent; }
+
 // One part out: HTML first, the plain text only after Telegram refused the HTML. Any
 // other HTML outcome is final for this attempt: a part that may already be in the chat
 // (Unconfirmed) is never followed by its plain copy. `raw(html)` makes one POST.

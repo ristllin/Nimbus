@@ -229,9 +229,9 @@ struct Device {
   // The progress line's channel: one that sends, and with progressEditable one that edits in place (Telegram).
   void progressDeps(plain::ChatBindingDeps& d) {
     d.progress.send = [this](const std::string&, const std::string& t, int64_t& id) {
-      id = progressEditable ? 7 : 0;
+      id = progressNotSent ? plain::kProgressNotSent : progressEditable ? 7 : 0;
       progressLines.push_back(t);   // every attempt, as the device's archive row is written before the POST
-      return !progressRefused;
+      return !progressRefused && !progressNotSent;
     };
     if (!progressEditable) return;
     d.progress.edit = [this](const std::string&, int64_t, const std::string& t) {
@@ -402,6 +402,7 @@ struct Device {
   std::vector<std::string> progressLines;
   bool progressEditable = false;
   bool progressRefused = false;   // E2-PROG1: the channel refuses every progress send (the bench's reply target)
+  bool progressNotSent = false;   // E2-PROG1: no progress send ever leaves the device
   std::vector<std::string> progressEdits;
   // Lane E2-FIX14.
   std::string key = "sk-fake-binding";
@@ -1551,7 +1552,7 @@ static void test_e2prog1_a_send_that_never_left_may_be_tried_again() {
   {
     ProgRig g(ProgRig::Send::NotSentAlways);
     progEvents(g);
-    TEST_ASSERT_EQUAL_MESSAGE(3, (int)g.sends.size(), "at 21, 36 and 50 s: never two tries inside 10 s");
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)g.sends.size(), "at 21 and 36 s: one more try at most, never inside 10 s");
     TEST_ASSERT_EQUAL_MESSAGE(0, g.left, "never a line");
     TEST_ASSERT_EQUAL(0, (int)g.r->lines());
   }
@@ -1566,6 +1567,57 @@ static void test_e2prog1_a_send_that_never_left_may_be_tried_again() {
     TEST_ASSERT_EQUAL_MESSAGE(2, (int)g.sends.size(), "a send that threw is tried again");
     TEST_ASSERT_EQUAL(1, g.left);
   }
+}
+
+// P1 (the verifier): a send that does not leave can block for its connect tries, so a turn tries at most
+// kProgressMaxTries sends in all. A dep that never sends, events every 3 s for 3 minutes: exactly 2 calls; NotSent
+// then Ok: one line in 2 calls; and through the binding, a turn whose two tries both fail still answers.
+static void test_e2prog1_at_most_two_tries_a_turn() {
+  {
+    ProgRig g(ProgRig::Send::NotSentAlways);
+    g.begin("1001", 7);
+    for (uint32_t t = 3; t <= 180; t += 3) {
+      if (t % 6) g.toolResult(g.start + t * 1000);
+      else g.engineEvent(plain::ProgressKind::ProviderWait, g.start + t * 1000);
+    }
+    g.end(g.start + 181000);
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)g.sends.size(), "two tries a turn in all");
+    TEST_ASSERT_EQUAL(0, g.left);
+  }
+  {
+    ProgRig g(ProgRig::Send::NotSentThenOk);
+    g.begin("1001", 7);
+    for (uint32_t t = 3; t <= 180; t += 3) g.engineEvent(plain::ProgressKind::ProviderWait, g.start + t * 1000);
+    g.end(g.start + 181000);
+    TEST_ASSERT_EQUAL(2, (int)g.sends.size());
+    TEST_ASSERT_EQUAL_MESSAGE(1, g.left, "one line");
+  }
+  Device dev;
+  dev.progress = true;
+  dev.progressNotSent = true;
+  dev.reg.add("calc", "Exact decimal arithmetic.", [&dev](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    dev.ms += 15000;
+    return nimbus::orch::ToolResult::ok("4");
+  }, R"({"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"]})");
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (int i = 0; i < 4; ++i)
+    dev.model.push(sp::calls({{"calc", "{\"expression\":\"" + std::to_string(i) + "+2\"}", ""}}));
+  dev.model.push(sp::say("Four."));
+  TEST_ASSERT_TRUE(dev.say("what is 2+2").ok());
+  TEST_ASSERT_EQUAL_STRING("Four.", dev.out.text.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)dev.progressLines.size(), "NotSent, NotSent: no line, two tries, the turn goes on");
+}
+
+static std::string sourceOf(const char* path);   // below
+// P2: the device half of F1. progressHooks' send marks the id kProgressNotSent exactly when the send did not leave
+// the device (turnProgressLine's `left`, from nimbus::net::tgSendLeftDevice).
+static void test_e2prog1_the_telegram_dep_marks_a_send_that_did_not_leave() {
+  const std::string orch = sourceOf("src/agent/orchestrator_plain.cpp");
+  TEST_ASSERT_TRUE(has(orch, "    bool left = false;\n"
+                             "    const bool ok = telegram::turnProgressLine(String(chat.c_str()), String(text.c_str()), &left);\n"
+                             "    if (!left) msgId = plain::kProgressNotSent;"));
+  const std::string tg = sourceOf("src/agent/telegram.cpp");
+  TEST_ASSERT_TRUE(has(tg, "  if (left) *left = ok || nimbus::net::tgSendLeftDevice(proved);"));
 }
 
 // F2: one reporter in one chat across turns, as the binding keeps it. Person then person: each its own line, the
@@ -6216,6 +6268,8 @@ int main(int, char**) {
   RUN_TEST(test_e2prog1_one_line_a_persons_turn_for_every_mix);
   RUN_TEST(test_e2prog1_a_send_that_never_left_may_be_tried_again);
   RUN_TEST(test_e2prog1_one_reporter_across_turns_in_one_chat);
+  RUN_TEST(test_e2prog1_at_most_two_tries_a_turn);
+  RUN_TEST(test_e2prog1_the_telegram_dep_marks_a_send_that_did_not_leave);
   RUN_TEST(test_e2par1_a_fire_gets_the_chats_pace_and_an_ack_as_no_persons_turn);
   RUN_TEST(test_e2par1_a_fire_in_the_web_chat_acknowledges_a_waiting_message);
   RUN_TEST(test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_a_second_message);

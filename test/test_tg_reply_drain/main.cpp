@@ -292,6 +292,18 @@ static void test_classify_reads_what_the_post_proved() {
   TEST_ASSERT_EQUAL(TgSend::Unconfirmed, classifyTgSend({true, true, 502}));   // after Telegram took it
 }
 
+// Lane E2-PROG1: which sends left the device, over every TgSend value (a 429 and a short write did not).
+static void test_which_sends_left_the_device() {
+  const struct {
+    TgSend r;
+    bool left;
+  } rows[] = {{TgSend::Ok, true}, {TgSend::Refused, true}, {TgSend::Unconfirmed, true}, {TgSend::NotSent, false}};
+  for (const auto& row : rows) TEST_ASSERT_EQUAL(row.left, tgSendLeftDevice(row.r));
+  TEST_ASSERT_FALSE(tgSendLeftDevice(classifyTgSend({true, true, 429})));
+  TEST_ASSERT_FALSE(tgSendLeftDevice(classifyTgSend({true, false, 0})));
+  TEST_ASSERT_TRUE(tgSendLeftDevice(classifyTgSend({true, true, 0})));
+}
+
 static void test_plain_follows_only_a_refused_html() {
   for (TgSend first : {TgSend::Ok, TgSend::Refused, TgSend::NotSent, TgSend::Unconfirmed}) {
     FakeTelegram tg;
@@ -471,6 +483,7 @@ static void test_counter_part_by_part_queuing_keeps_a_torn_reply() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_classify_reads_what_the_post_proved);
+  RUN_TEST(test_which_sends_left_the_device);
   RUN_TEST(test_plain_follows_only_a_refused_html);
   RUN_TEST(test_a_lost_answer_is_resent_once_at_most);
   RUN_TEST(test_counter_old_drain_sends_a_lost_part_a_dozen_times);
