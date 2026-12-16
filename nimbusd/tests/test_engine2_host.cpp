@@ -32,7 +32,8 @@
 // Lane E2-SRCH4:
 //   (q) search reads the earlier engine's owner rows the import left behind (the final run of v6.0.0: 1,800 rows over
 //       30 days, the newest imported, a fact 18 days back found by the model's own arguments; it answered "no match /
-//       searched to the start" with no earlier rows bound), and never a member's rows.
+//       searched to the start" with no earlier rows bound), an owner-flagged Telegram chat's too, and never a member's;
+//       a member's search reads the member's own earlier rows only.
 #include <sys/stat.h>
 
 #include <string>
@@ -85,6 +86,8 @@ struct Host {
   // Lane E2-P-HOST1.
   nimbus::orch::InMemoryEpisodicStore old{5000};   // the earlier engine's rows
   nimbus::orch::EpisodicStore* oldStore = nullptr;  // lane E2-SRCH4: another store in its place (null: old)
+  std::vector<std::string> ownerTg;   // lane E2-SRCH4: owner-flagged Telegram chats (their rows are the owner's)
+  std::vector<std::string> members;   // ... and members' chats (each reads only its own rows), as main.cpp
   bool importOld = false;
   std::function<agent::websearch::Result(const std::string&, int)> search;
   std::vector<std::string> progress;   // "<chat>|typing" or "<chat>|<line>"
@@ -111,8 +114,21 @@ struct Host {
         nimbus::orch::MsgQuery owner = q;   // as main.cpp: the owner chats only
         owner.sessionId.clear();
         owner.sessionAllow = {"owner"};
+        for (const auto& t : ownerTg) owner.sessionAllow.push_back(t);
         return (oldStore ? *oldStore : old).query(owner, &info);
       };
+    if (!members.empty()) {   // lane E2-SRCH4: main.cpp's roleOf and memberRows over the same store
+      o.roleOf = [this](const std::string& chat) {
+        return std::find(members.begin(), members.end(), chat) != members.end() ? nimbus::orch::Role::User
+                                                                               : nimbus::orch::Role::Admin;
+      };
+      o.memberRows = [this](const std::string& chat, const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+        nimbus::orch::MsgQuery own = q;
+        own.sessionId.clear();
+        own.sessionAllow = {chat};
+        return (oldStore ? *oldStore : old).query(own, &info);
+      };
+    }
     o.webSearch.search = search;
     o.turnProgress = [this](const std::string& chat, bool keepAlive, const std::string& line) {
       progress.push_back(chat + "|" + (keepAlive ? std::string("typing") : line));
@@ -550,10 +566,12 @@ void caseImport(ndtest::Ctx& c) {
 // on the owner row nearest 18 days back, a member's row with the same words. The import brings the newest rows over;
 // the fact stays an earlier row. One turn: the head searches with the arguments the final run's head sent.
 void caseSearchOld(ndtest::Ctx& c) {
-  std::printf("  (q) search reads the earlier engine's owner rows the import left behind\n");
+  std::printf("  (q) search reads the earlier engine's rows the import left behind, each chat its own\n");
   const std::string dir = ndtest::scratchDir("e2searchold");
   Host h(dir);
   h.importOld = true;
+  h.ownerTg = {"4242"};
+  h.members = {"2002"};
   const uint32_t nowH = uint32_t(nimbusd::vclock::epoch() / 3600);
   const char* words[] = {"garden", "river", "morning", "plan", "bread", "coffee", "window", "letter", "season", "paint"};
   auto filler = [&](uint32_t seed, size_t bytes) {
@@ -562,54 +580,80 @@ void caseSearchOld(ndtest::Ctx& c) {
       out += std::string(words[(x >> 16) % 10]) + " ";
     return out;
   };
-  const uint32_t factAt = 1800 - (18 * 1800) / 30;   // the owner row nearest 18 days back
+  // Three chats over 30 days, each a run of owner and reply rows, a fact on the owner row nearest its age: the web chat
+  // (1,800 rows, the cabin key 18 days back), an owner-flagged Telegram chat (40 rows, the oar 20 days back) and a
+  // member's chat (1,200 rows, the member's own cabin key 25 days back), merged in time order as the store holds them.
+  struct Chat {
+    const char* sid;
+    uint32_t rows, factDays;
+    const char* fact;
+  } chats[] = {{"owner", 1800, 18, "The spare key for the cabin is under the blue flowerpot left of the woodshed door."},
+               {"4242", 40, 20, "The spare oar for the boat hangs behind the boathouse ladder."},
+               {"2002", 1200, 25, "My spare key for the cabin is under the red doormat."}};
+  std::vector<std::pair<uint32_t, nimbus::orch::EpisodicMessage>> all;   // (minute, row)
+  for (const Chat& ch : chats) {
+    const uint32_t factAt = ch.rows - (ch.factDays * ch.rows) / 30;
+    for (uint32_t i = 0; i < ch.rows; ++i) {
+      nimbus::orch::EpisodicMessage m;
+      const uint32_t minute = (i * 718u * 60u) / ch.rows;
+      m.sessionId = ch.sid;
+      m.tsHours = nowH - 720 + minute / 60;
+      m.role = i % 2 ? "assistant" : "user";
+      m.kind = nimbus::orch::MsgKind::Message;
+      m.text = (i & ~1u) == factAt && i % 2 == 0 ? std::string(ch.fact) : filler(i, i % 2 ? 650 : 120);
+      all.push_back({minute * 4 + uint32_t(&ch - chats), m});
+    }
+  }
+  std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
   // The daemon's own store (rig.h: AppendLogEpisodicStore over PosixEpiFs), written, then reopened as a start opens
   // it: hydrate with the boot caps, so the rows below the newest 256 KB are on disk and not yet indexed.
   nimbusd::PosixEpiFs epiFs;
   const std::string epiDir = dir + "/mem/episodic";
   std::unique_ptr<nimbus::orch::AppendLogEpisodicStore> writer(new nimbus::orch::AppendLogEpisodicStore(epiFs, epiDir, 256));
-  for (uint32_t i = 0; i < 1800; ++i) {
-    nimbus::orch::EpisodicMessage m;
-    m.id = tx::rowIdString(0x100 + i);
-    m.sessionId = "owner";
-    m.tsHours = nowH - 720 + (i * 718) / 1800;
-    m.role = i % 2 ? "assistant" : "user";
-    m.kind = nimbus::orch::MsgKind::Message;
-    m.text = (i & ~1u) == factAt && i % 2 == 0 ? "The spare key for the cabin is under the blue flowerpot left of the woodshed door."
-                                               : filler(i, i % 2 ? 650 : 120);
-    writer->addMessage(m);
+  uint32_t id = 0x100;
+  for (auto& r : all) {
+    r.second.id = tx::rowIdString(id++);
+    writer->addMessage(r.second);
   }
-  nimbus::orch::EpisodicMessage member;
-  member.id = tx::rowIdString(0x100 + 1800);
-  member.sessionId = "2002";
-  member.tsHours = nowH - 400;
-  member.role = "user";
-  member.text = "a member's spare key: the cabin's red doormat";
-  writer->addMessage(member);
   writer.reset();
   nimbus::orch::AppendLogEpisodicStore store(epiFs, epiDir, 256);
   store.hydrate();   // the boot caps (kHydrateMaxRows, kHydrateMaxBytes), as rig.h's start
   c.ok(store.hydrateTruncated(), "a start indexes only the newest part: the earlier rows wait for the backfill");
   h.oldStore = &store;
-  // The summary steps the import's size starts answer with no change; the turn's head searches once, then answers.
-  int searches = 0;
-  h.model.respondWith([&searches](const sp::Recorded& rq, size_t) {
+  // The summary steps an import's size starts answer with no change; each turn's head searches once, then answers.
+  const std::vector<std::string> queries = {"spare key cabin", "spare oar boathouse", "spare key cabin"};
+  size_t asked = 0;
+  h.model.respondWith([&asked, &queries](const sp::Recorded& rq, size_t) {
     if (rq.answerSchema) return sp::say(R"({"changes":[]})");
-    return searches++ ? sp::say("Under the blue flowerpot.") : sp::call("search", R"({"query":"spare key cabin"})");
+    const size_t n = asked++;
+    if (n % 2 || n / 2 >= queries.size()) return sp::say("Found it.");
+    return sp::call("search", "{\"query\":\"" + queries[n / 2] + "\"}");
   });
+  auto resultOf = [&h]() {
+    const std::string& body = h.model.last().body;
+    const size_t res = body.rfind("tool_result");
+    return res == std::string::npos ? std::string() : body.substr(res);
+  };
   c.eq(h.start(), "", "the host starts and imports");
   (void)h.host->say("owner", "Where did I say the spare key for the cabin is?", "web");
   bool carried = false;
   for (size_t i = 0; i + 1 < h.model.requests().size(); ++i) carried = carried || has(h.model.requests()[i].body, "blue flowerpot");
   c.ok(!carried, "the fact is an earlier row the import did not bring over");
-  const std::string& body = h.model.last().body;
-  const size_t res = body.rfind("tool_result");
-  std::printf("    the search result: %s\n", res == std::string::npos ? "(none)" : body.substr(res, 300).c_str());
-  c.ok(has(body, "blue flowerpot left of the woodshed door"), "one search call finds the 18-day fact");
-  c.ok(!has(body, "no match"), "...and never answers that nothing matched");
+  std::string got = resultOf();
+  std::printf("    the owner's search: %s\n", got.substr(0, 300).c_str());
+  c.ok(has(got, "blue flowerpot left of the woodshed door"), "one search call finds the 18-day fact");
+  c.ok(!has(got, "no match"), "...and never answers that nothing matched");
   c.ok(!store.indexComplete(), "...while the index is still incomplete (no backfill step ran)");
-  c.ok(!has(body, "red doormat"), "...and no member's row");
-  c.ok(searches == 2, "the head searched once and answered");
+  c.ok(!has(got, "red doormat"), "...and never the member's row");
+  (void)h.host->say("4242", "Where is the spare oar?", "tg");
+  got = resultOf();
+  c.ok(has(got, "behind the boathouse ladder"), "the owner's search reads an owner-flagged Telegram chat's earlier rows");
+  (void)h.host->say("2002", "Where is my spare key for the cabin?", "tg");
+  got = resultOf();
+  std::printf("    the member's search: %s\n", got.substr(0, 300).c_str());
+  c.ok(has(got, "under the red doormat"), "a member's search finds the member's own earlier row");
+  c.ok(!has(got, "flowerpot") && !has(got, "boathouse"), "...and never the owner's rows");
+  c.ok(asked == 6, "each turn's head searched once and answered");
   std::string why;
   c.ok(h.model.verify(why), "no request went unanswered: " + why);
   ndtest::rmTree(dir);

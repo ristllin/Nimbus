@@ -30,8 +30,9 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   to the assistant to ask for more. When it stops short it says truly how far back it read. In an update
   rehearsal on a month of chat, a fact said 18 days before the update went unanswered without this. It
   works in the first minutes after a restart too, while older messages are still being indexed, and a
-  hosted Nimbus on the new engine now searches the earlier engine's chat as the device does (before, it
-  read only the part the update brought over and said it had searched everything).
+  hosted Nimbus on the new engine now searches the earlier engine's chat too (one window a call; past it
+  the answer says how far it read). Before, it read only the part the update brought over and said it
+  had searched everything.
 - **Routines run as long as they did on v5.2.1.** A routine's tool rounds run to the longer of your own
   routine deadline and 180 seconds, the last round at most 90 seconds past it, and a routine that fires
   while a Telegram message waits acknowledges that message. When Telegram answers a reply with "too many
