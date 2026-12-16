@@ -146,7 +146,8 @@ bool enabled();
 void turnTyping(const String& chatId);
 // The turn's ONE progress line, sent at once (the reply queue drains only after
 // the turn, so a queued line would land after the answer it explains).
-bool turnProgressLine(const String& chatId, const String& line);
+// `left` (E2-PROG1): false when nothing reached Telegram (not sent), so the line may be tried again.
+bool turnProgressLine(const String& chatId, const String& line, bool* left = nullptr);
 // Peek at messages that arrived while the turn runs (getUpdates timeout=0 at
 // the current offset; the offset is NOT advanced, so the post-turn poll still
 // processes them normally) and acknowledge each newly-seen allowed one

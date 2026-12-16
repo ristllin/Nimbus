@@ -1388,10 +1388,10 @@ static nimbus::net::TgSend doSendMessage(const char* chatId, const char* text) {
 // Archived like every outbound send, and delivered as every reply is: the deliver
 // function's parts, in order (a long voice transcript is several messages, not one that
 // Telegram refuses). Stops at the first part that fails both ways.
-static bool sendNow(const char* chatId, const char* text, int64_t replyTo = 0) {
+static bool sendNow(const char* chatId, const char* text, int64_t replyTo = 0, nimbus::net::TgSend* proved = nullptr) {
   agent::tgarchive::onOutboundText(String(chatId), String(text ? text : ""), "direct");   // archive hook
   for (const std::string& part : nimbus::orch::telegramParts(text ? text : ""))
-    if (!doSendMessageImpl(chatId, part.c_str(), replyTo)) return false;
+    if (!doSendMessageImpl(chatId, part.c_str(), replyTo, proved)) return false;
   return true;
 }
 
@@ -3114,13 +3114,17 @@ void turnTyping(const String& chatId) {
 
 // The turn's ONE progress line, sent at once (the reply queue drains only after
 // the turn, so a queued line would land after the answer it explains).
-bool turnProgressLine(const String& chatId, const String& line) {
+bool turnProgressLine(const String& chatId, const String& line, bool* left) {
+  if (left) *left = false;
   if (!enabled() || !realChatId(chatId.c_str()) || !line.length()) return false;
   // sendNow, not doSendMessageRaw: the line is an outbound text the archive
   // keeps, like every other direct send (the archive-hook test walks the sites).
   // Lane ECHO fix pass: it is sent as a reply to the owner's message the turn
   // answers (s_turnMsgId), so it shows with context instead of floating.
-  return sendNow(chatId.c_str(), line.c_str(), s_turnMsgId);
+  nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
+  const bool ok = sendNow(chatId.c_str(), line.c_str(), s_turnMsgId, &proved);
+  if (left) *left = ok || proved != nimbus::net::TgSend::NotSent;   // refused or answer lost: it left the device
+  return ok;
 }
 
 // A message that arrived while the turn runs is invisible until the next poll

@@ -1801,7 +1801,7 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   // reply_to id); doSendMessage stays a thin delivery-only wrapper over it.
   const auto deliver = src::bodyOf(code, "static bool doSendMessageImpl(");
   const auto wrap = src::bodyOf(code, "static nimbus::net::TgSend doSendMessage(const char* chatId, const char* text) {");
-  const auto direct = src::bodyOf(code, "static bool sendNow(const char* chatId, const char* text, int64_t replyTo = 0) {");
+  const auto direct = src::bodyOf(code, "static bool sendNow(const char* chatId, const char* text, int64_t replyTo = 0, nimbus::net::TgSend* proved = nullptr) {");
   const auto media = src::bodyOf(code, "static void drainMedia() {");
   // The media upload is factored out of the drain: the method table, the one upload,
   // and the synchronous send the voice reply uses (it archives what Telegram accepted).

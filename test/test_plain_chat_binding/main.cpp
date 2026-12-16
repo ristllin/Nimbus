@@ -32,6 +32,8 @@
 #include "nimbus/orch/tx/flash_tier.h"   // E2-Z17 G61: the no-card tier
 
 #include <cstdio>
+#include <memory>
+#include <new>
 #include <cstdlib>
 #include <map>
 #include <set>
@@ -1340,12 +1342,21 @@ static void test_e2prog1_a_refused_progress_send_is_tried_once_a_turn() {
 // numbers the turn), the engine's own events tick it (ProviderWait, Summary, SoftGuard), the afterResult seam ticks it
 // with the engine's numbered TurnCtx, and the binding closes it after the turn.
 struct ProgRig {
-  enum class Send : uint8_t { Ok, Never, FailThenOk };
+  // Never: Telegram refuses every send (it left the device). FailThenOk: refused once, then it would go through.
+  // NotSentThenOk / NotSentAlways: nothing left the device (kProgressNotSent). ThrowThenOk: the first send throws.
+  enum class Send : uint8_t { Ok, Never, FailThenOk, NotSentThenOk, NotSentAlways, ThrowThenOk };
   explicit ProgRig(Send s = Send::Ok, bool editable = false) : mode(s) {
     plain::ProgressDeps d;
     d.send = [this](const std::string& chat, const std::string& t, int64_t& id) {
       sends.push_back(chat + "|" + t);
-      const bool ok = mode == Send::Ok || (mode == Send::FailThenOk && sends.size() > 1);
+      const bool first = sends.size() == 1;
+      if (mode == Send::ThrowThenOk && first) throw std::bad_alloc();
+      if (mode == Send::NotSentAlways || (mode == Send::NotSentThenOk && first)) {
+        id = plain::kProgressNotSent;
+        return false;
+      }
+      ++left;   // it reached the channel: the person may see it
+      const bool ok = mode != Send::Never && !(mode == Send::FailThenOk && first);
       id = ok ? 40 + (int64_t)sends.size() : 0;
       return ok;
     };
@@ -1402,6 +1413,7 @@ struct ProgRig {
   plain::PlainHooks hooks;
   std::unique_ptr<plain::ProgressReporter> r;
   uint32_t ms = 1000, start = 0, n_ = 0;
+  int left = 0;   // sends that left the device (sent, refused or lost): what a person can see
   std::string chat_;
   std::vector<std::string> sends, edits;
 };
@@ -1481,7 +1493,8 @@ static void runProgMix(ProgRig& g, int lead, bool reopen, bool person) {
   g.end(g.start + 55000);
 }
 static void test_e2prog1_one_line_a_persons_turn_for_every_mix() {
-  for (ProgRig::Send s : {ProgRig::Send::Ok, ProgRig::Send::Never, ProgRig::Send::FailThenOk})
+  for (ProgRig::Send s : {ProgRig::Send::Ok, ProgRig::Send::Never, ProgRig::Send::FailThenOk, ProgRig::Send::NotSentThenOk,
+                          ProgRig::Send::ThrowThenOk})
     for (bool editable : {false, true})
       for (int lead = 0; lead < 3; ++lead)
         for (bool reopen : {false, true})
@@ -1495,9 +1508,11 @@ static void test_e2prog1_one_line_a_persons_turn_for_every_mix() {
               TEST_ASSERT_EQUAL_MESSAGE(0, (int)(g.sends.size() + g.edits.size()), what);
               continue;
             }
-            TEST_ASSERT_EQUAL_MESSAGE(1, (int)g.sends.size(), what);
+            TEST_ASSERT_EQUAL_MESSAGE(1, g.left, what);   // ONE line reached the channel
+            TEST_ASSERT_EQUAL_MESSAGE(1, (int)g.r->lines(), what);
             TEST_ASSERT_TRUE_MESSAGE(g.finals() <= 1, what);
-            if (!editable || s != ProgRig::Send::Ok) TEST_ASSERT_EQUAL_MESSAGE(0, (int)g.edits.size(), what);
+            const bool delivered = s == ProgRig::Send::Ok || s == ProgRig::Send::NotSentThenOk || s == ProgRig::Send::ThrowThenOk;
+            if (!editable || !delivered) TEST_ASSERT_EQUAL_MESSAGE(0, (int)g.edits.size(), what);
             else TEST_ASSERT_EQUAL_MESSAGE(1, g.finals(), what);
           }
   // Two persons' turns in two chats, one after the other on the same reporter and on two: each its own line.
@@ -1514,6 +1529,82 @@ static void test_e2prog1_one_line_a_persons_turn_for_every_mix() {
   runProgMix(b, 1, false, true);
   TEST_ASSERT_EQUAL(1, (int)a.sends.size());
   TEST_ASSERT_EQUAL(1, (int)b.sends.size());
+}
+
+// The coordinator's F1: a send that never left the device does not use up the turn's line; it may be tried again at a
+// later due event, no more often than every kProgressEditMs. Sent, refused or lost: the turn's line.
+static void progEvents(ProgRig& g) {   // due events at 21, 24, 36, 39, 50 and 53 s
+  g.begin("1001", 7);
+  for (uint32_t s : {21u, 36u, 50u}) {
+    g.toolResult(g.start + s * 1000);
+    g.engineEvent(plain::ProgressKind::ProviderWait, g.start + s * 1000 + 3000);
+  }
+  g.end(g.start + 55000);
+}
+static void test_e2prog1_a_send_that_never_left_may_be_tried_again() {
+  {
+    ProgRig g(ProgRig::Send::NotSentThenOk);
+    progEvents(g);
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)g.sends.size(), "tried again 10 s or more after the first try");
+    TEST_ASSERT_EQUAL_MESSAGE(1, g.left, "exactly one line");
+  }
+  {
+    ProgRig g(ProgRig::Send::NotSentAlways);
+    progEvents(g);
+    TEST_ASSERT_EQUAL_MESSAGE(3, (int)g.sends.size(), "at 21, 36 and 50 s: never two tries inside 10 s");
+    TEST_ASSERT_EQUAL_MESSAGE(0, g.left, "never a line");
+    TEST_ASSERT_EQUAL(0, (int)g.r->lines());
+  }
+  {
+    ProgRig g(ProgRig::Send::Never);
+    progEvents(g);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)g.sends.size(), "refused once: one attempt");
+  }
+  {
+    ProgRig g(ProgRig::Send::ThrowThenOk);
+    progEvents(g);
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)g.sends.size(), "a send that threw is tried again");
+    TEST_ASSERT_EQUAL(1, g.left);
+  }
+}
+
+// F2: one reporter in one chat across turns, as the binding keeps it. Person then person: each its own line, the
+// time in the second counted from its own start; person then a quiet turn: none; a resumed turn (only the afterResult
+// seam opens it, with its number, and nothing closes it) then a person's turn opened with 0: that turn starts clean.
+static void test_e2prog1_one_reporter_across_turns_in_one_chat() {
+  ProgRig g;
+  g.begin("1001", 7);
+  g.toolResult(g.start + 125000);   // the first line at 125 s: from two minutes on it says how long
+  g.end(g.start + 126000);
+  TEST_ASSERT_EQUAL(1, (int)g.sends.size());
+  TEST_ASSERT_EQUAL_STRING("1001|Still working on it (2 min so far)...", g.sends[0].c_str());
+  g.begin("1001", 8);
+  g.toolResult(g.start + 21000);
+  g.end(g.start + 22000);
+  TEST_ASSERT_EQUAL(2, (int)g.sends.size());
+  TEST_ASSERT_EQUAL_STRING("1001|Still working on it...", g.sends[1].c_str());
+  g.begin("1001", 9, /*person=*/false);
+  g.toolResult(g.start + 40000);
+  g.end(g.start + 41000);
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)g.sends.size(), "a quiet turn shows none");
+  // A resumed turn: the binding's resume never opens or closes the reporter; the seam opens it with turn 10.
+  g.r->quiet(false);
+  g.chat_ = "1001";
+  g.n_ = 10;
+  g.start = g.ms;
+  g.toolResult(g.start + 30000);
+  TEST_ASSERT_EQUAL(3, (int)g.sends.size());
+  g.begin("1001", 11);   // the next person's turn, opened unnumbered with the resumed turn still open
+  g.toolResult(g.start + 21000);
+  g.end(g.start + 22000);
+  TEST_ASSERT_EQUAL_MESSAGE(4, (int)g.sends.size(), "an unnumbered open starts a turn");
+  TEST_ASSERT_EQUAL_STRING("1001|Still working on it...", g.sends[3].c_str());
+  // F3: a turn still unnumbered and never closed, then the next unnumbered open: it starts a turn too.
+  g.begin("1001", 12);
+  g.engineEvent(plain::ProgressKind::ProviderWait, g.start + 21000);
+  g.begin("1001", 13);
+  g.engineEvent(plain::ProgressKind::ProviderWait, g.start + 21000);
+  TEST_ASSERT_EQUAL_MESSAGE(6, (int)g.sends.size(), "each unnumbered open is its own turn");
 }
 
 // E2-PAR1 rework (review par-behaviour-1): a routine fire gets the chat's pace and an acknowledgement hook that
@@ -6123,6 +6214,8 @@ int main(int, char**) {
   RUN_TEST(test_e2prog1_a_failed_send_is_the_turns_line);
   RUN_TEST(test_e2prog1_the_engines_turn_number_keeps_the_line);
   RUN_TEST(test_e2prog1_one_line_a_persons_turn_for_every_mix);
+  RUN_TEST(test_e2prog1_a_send_that_never_left_may_be_tried_again);
+  RUN_TEST(test_e2prog1_one_reporter_across_turns_in_one_chat);
   RUN_TEST(test_e2par1_a_fire_gets_the_chats_pace_and_an_ack_as_no_persons_turn);
   RUN_TEST(test_e2par1_a_fire_in_the_web_chat_acknowledges_a_waiting_message);
   RUN_TEST(test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_a_second_message);

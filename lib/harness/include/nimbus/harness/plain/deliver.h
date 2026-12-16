@@ -477,7 +477,10 @@ struct ProgressEvent {
 };
 
 // How a binding sends and edits a progress line. `send` gives back the message id an `edit`
-// needs; an empty `edit` (or a send that gives no id) means the channel cannot edit.
+// needs; an empty `edit` (or a send that gives no id) means the channel cannot edit. A send that
+// returns false with the id kProgressNotSent says nothing left the device (E2-PROG1): only that one
+// may be tried again in the same turn.
+inline constexpr int64_t kProgressNotSent = -1;
 struct ProgressDeps {
   std::function<bool(const std::string& chatId, const std::string& text, int64_t& msgId)> send;
   std::function<bool(const std::string& chatId, int64_t msgId, const std::string& text)> edit;
@@ -486,14 +489,16 @@ struct ProgressDeps {
 class ProgressReporter {
  public:
   explicit ProgressReporter(ProgressDeps deps) : deps_(std::move(deps)) {}
-  // A new turn: nothing shown yet; `startedMs` is its start (the first visible update). An open of the turn already
-  // open in the same chat (unnumbered, or the same number) only takes the number and keeps what was sent (E2-PROG1).
+  // A new turn: nothing shown yet; `startedMs` is its start (the first visible update). A numbered open of
+  // the turn already open in the same chat (unnumbered so far, or the same number) only takes the number and keeps
+  // what was sent (E2-PROG1); an unnumbered open always starts a turn.
   void open(const TurnCtx& turn, uint32_t startedMs);
   // Quiet: nothing is sent or edited until it is lifted (a turn no person started). Open keeps it.
   void quiet(bool q) { quiet_ = q; }
   // One event of the open turn: sends or edits the line when due. True when something went out.
   // A send or edit that fails or throws std::bad_alloc is dropped: progress never ends a turn. A send attempt is the
-  // turn's line whatever it returns (E2-PROG1): a refused or lost send is never tried again in the same turn.
+  // turn's line whatever it returns (E2-PROG1): a refused or lost send is never tried again in the same turn; one
+  // that never left the device (kProgressNotSent, or a throw) may be, at most every kProgressEditMs.
   bool tick(const ProgressEvent& e);
   // The turn ended at `nowMs`: an editable line gets its final form, "Done." when a reply went out, else "Stopped."
   // (a failure, a stop or a park says why in its own line). Nothing new is sent.
@@ -512,7 +517,8 @@ class ProgressReporter {
   std::string chatId_;
   uint32_t turn_ = 0, startedMs_ = 0, lastVisibleMs_ = 0;
   int64_t msgId_ = 0;
-  bool open_ = false, haveMsg_ = false, quiet_ = false;
+  uint32_t triedMs_ = 0;   // the last send tried (E2-PROG1)
+  bool open_ = false, haveMsg_ = false, quiet_ = false, tried_ = false;
   uint16_t lines_ = 0, edits_ = 0, steps_ = 0;
   std::string last_;
 };

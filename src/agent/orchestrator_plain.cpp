@@ -972,7 +972,10 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
   };
   d.progress.send = [](const std::string& chat, const std::string& text, int64_t& msgId) {   // the line (RB-E3)
     msgId = 0;   // a new line each time: no edit on this path
-    return telegram::turnProgressLine(String(chat.c_str()), String(text.c_str()));
+    bool left = false;
+    const bool ok = telegram::turnProgressLine(String(chat.c_str()), String(text.c_str()), &left);
+    if (!left) msgId = plain::kProgressNotSent;   // E2-PROG1: nothing reached Telegram, the line may be tried again
+    return ok;
   };
 }
 
