@@ -1,0 +1,5 @@
+{
+  "lane": "E2-PROG1",
+  "allowance_bytes": 512,
+  "why": "Lane E2-PROG1: the progress reporter counts one line a person's turn (a send that left the device is the line, at most two tries, the engine's turn number keeps it) and turnProgressLine says whether the send left the device. Same-tree images against 0f86a8940 (base and tip built in lanes/E2-PROG1/nimbus): esp32s3-cyd-e2 6,297,328 -> 6,297,792 B (+464 B), esp32s3-cyd 6,297,280 -> 6,297,744 B (+464 B), esp32s3-cyd-e1 6,352,288 -> 6,352,368 B (+80 B, the Telegram half only). Rounded up to 512 B."
+}
