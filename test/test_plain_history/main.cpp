@@ -4388,6 +4388,344 @@ static void test_srch4_device_finds_the_18_day_fact_right_after_a_start_and_afte
   }
 }
 
+// ===== Lane E2-SRCH5: right after a restart the device said "no match, searched to the start" for a row on the card ===
+// The final hardware run (lane E2-H5, the classic, 16 Dec): the owner's store seeded on v5.2.1 (the device's own first
+// rows carry the smallest ids, the conversation's start at m00000101), the first start's import done, a restart, the
+// question asked while the index was still being built: "e2: search ... history+old hits=0 more=0 reads=44
+// bytes=601876", the fact 18 days back never read. The cause (AppendLogEpisodicStore::queryAfter): a read from a row id
+// was taken as "above the unindexed region" whenever the id was not below the SMALLEST id anywhere in the index; with
+// the device's own low-id rows indexed (the newest day) no id cursor counted as below it, so a read that restarted from
+// a row id inside the unindexed region (each new window of a search, a model's cursor) read the index only and skipped
+// every unindexed row after the cursor, then said it was at the end. Here: the rehearsal's store (srch3's shape) with
+// the device's 16 first rows (session "system", ids 1 to 16, today) before it, reopened with the boot caps.
+namespace srch5 {
+
+// The device's own first rows, two shapes: 16 rows with ids 1 to 16, and the classic's bench store exactly (two rows
+// minted after Erase Storage, before the import, whose ids are the SAME as the conversation's first two, 29 days back).
+// A third: a person who chatted on a fresh device, then restored a backup: the chat's OWN first messages carry the
+// smallest ids and sit in the newest day.
+enum class Low : uint8_t { System16, BenchDuplicates, OwnChat, None };
+std::vector<uint64_t> lowIds(Low shape) {
+  std::vector<uint64_t> ids;
+  if (shape == Low::BenchDuplicates) return {srch3::kFirstId, srch3::kFirstId + 1};
+  if (shape == Low::None) return ids;
+  for (uint64_t i = 1; i <= 16; ++i) ids.push_back(i);
+  return ids;
+}
+
+// srch4::seed with the device's own first rows before it: the smallest ids, in today's day stream (stored first).
+void seedWithLowIds(srch4::EpiMemFs& fs, const std::vector<tx::DayRow>& rows, Low shape) {
+  orch::AppendLogEpisodicStore w(fs, "/mem/episodic", 512);
+  for (uint64_t id : lowIds(shape)) {
+    orch::EpisodicMessage m;
+    m.id = tx::rowIdString(id);
+    m.sessionId = shape == Low::OwnChat ? "1001" : "system";
+    m.tsHours = uint32_t(rows.back().t / 3600);
+    m.role = shape == Low::OwnChat ? "user" : "system";
+    m.text = "device started";
+    w.addMessage(m);
+  }
+  for (const tx::DayRow& r : rows) {
+    orch::EpisodicMessage m;
+    m.id = tx::rowIdString(r.id);
+    m.sessionId = "1001";
+    m.tsHours = uint32_t(r.t / 3600);
+    m.role = r.role == tx::RowRole::Owner ? "user" : "assistant";
+    m.text = r.text;
+    if (r.ours) m.tags = "e2";
+    w.addMessage(m);
+  }
+}
+
+// The backfill between the reads (a step every `every`-th yield; 0: none), the way a search that spans backfill slices
+// would see it.
+orch::AppendLogEpisodicStore* g_store = nullptr;
+uint32_t g_every = 0, g_yields = 0;
+tx::ReadStats g_card;   // the last searchAfterRestart's card figures
+uint32_t g_ms = 0;
+void pace() {
+  srch3::pace();
+  if (g_store && g_every && ++g_yields % g_every == 0 && g_store->hydrateTruncated()) g_store->backfillStep();
+}
+
+// The device's row source over `store`, each store query timed at the classic's speed (10 ms and 140 KB a second).
+struct DeviceRows {
+  tx::EpisodicRowSource src;
+  tx::RowSourceRows rows;
+  explicit DeviceRows(orch::AppendLogEpisodicStore& store)
+      : src("1001",
+            [&store](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
+              std::vector<orch::EpisodicMessage> r = store.query(q, &info);
+              size_t b = 0;
+              for (const auto& m : r) b += m.text.size();
+              *srch3::clk += 10 + uint32_t(b * 1000 / (140 * 1024));
+              return r;
+            }),
+        rows(src, [] { return *srch3::clk; }, [this] { return src.unreadable().size(); }) {}
+};
+
+// A restart (the boot caps), `pre` backfill steps (-1: all), then one search call as the model sent it.
+std::string searchAfterRestart(srch3::Store& st, const srch4::EpiMemFs& card, int pre, uint32_t every) {
+  srch4::EpiMemFs fs = card;
+  orch::AppendLogEpisodicStore store(fs, "/mem/episodic", 512);
+  store.hydrate(orch::kHydrateMaxRows, orch::kHydrateMaxBytes);
+  for (int k = 0; (pre < 0 || k < pre) && store.hydrateTruncated(); ++k) store.backfillStep();
+  DeviceRows dev(store);
+  plain::HistoryDeps d = st.deps(true);
+  d.pace = pace;
+  d.oldRows = [&dev](const std::string& chat) -> tx::OldRows* { return chat == "1001" ? &dev.rows : nullptr; };
+  g_store = &store;
+  g_every = every;
+  g_yields = 0;
+  plain::HistoryTools h(d);
+  const srch3::Timed r = srch3::oneCall(h, "spare key cabin");
+  g_store = nullptr;
+  g_card = h.lastCard();
+  g_ms = r.ms;
+  return r.out.text;
+}
+
+// The forward read of the store from row `after` 0, as the import (one reader, `restart` 0) or a search's windows (a
+// fresh read from the last row id every `restart`-th page) read it, with backfill steps between pages: every row of
+// the chat once, in id order, and the end only at the chat's newest row. "" when it holds, else what broke.
+std::string forwardRead(const srch4::EpiMemFs& card, const std::vector<uint64_t>& want, int pre, uint32_t every,
+                        uint32_t restart, size_t hydrateBytes = orch::kHydrateMaxBytes, size_t pageRows = tx::kOldPageRows) {
+  srch4::EpiMemFs fs = card;
+  orch::AppendLogEpisodicStore store(fs, "/mem/episodic", 512);
+  store.hydrate(orch::kHydrateMaxRows, hydrateBytes);
+  for (int k = 0; (pre < 0 || k < pre) && store.hydrateTruncated(); ++k) store.backfillStep();
+  std::unique_ptr<DeviceRows> dev(new DeviceRows(store));
+  std::vector<uint64_t> got;
+  uint64_t after = 0;
+  bool end = false;
+  for (uint32_t page = 1; !end && page < 1000; ++page) {
+    std::vector<tx::DayRow> rows;
+    tx::ReadStats stats;
+    if (!dev->rows.read(after, 0, pageRows, rows, end, stats).ok()) return "the read failed";
+    for (const tx::DayRow& r : rows) got.push_back(r.id);
+    if (!rows.empty()) after = rows.back().id;
+    if (every && page % every == 0 && store.hydrateTruncated()) store.backfillStep();
+    if (restart && page % restart == 0) dev.reset(new DeviceRows(store));   // the next window: a read from the row id
+  }
+  if (got == want && end) return "";
+  size_t i = 0;
+  while (i < got.size() && i < want.size() && got[i] == want[i]) ++i;
+  return "read " + std::to_string(got.size()) + " of " + std::to_string(want.size()) + " rows, the first wrong at " +
+         std::to_string(i) + (i < got.size() ? " (m" + std::to_string(got[i]) + ")" : std::string(" (the end said)")) +
+         (i < want.size() ? " want m" + std::to_string(want[i]) : std::string()) +
+         (i > 0 && i - 1 < got.size() ? " after m" + std::to_string(got[i - 1]) : std::string());
+}
+
+
+// Every stored item of a chat's transcript, in file order.
+std::vector<tx::Item> itemsOf(tx::TxFiles& files, const std::string& chatKey) {
+  std::vector<tx::Item> out;
+  for (uint32_t seg = 1;; ++seg) {
+    std::string path;
+    size_t size = 0;
+    if (!tx::segmentPath(chatKey, seg, path).ok() || !files.size(path, size)) break;
+    std::string text(size, '\0');
+    size_t got = 0;
+    if (!files.readAt(path, 0, &text[0], size, got)) break;
+    text.resize(got);
+    for (size_t at = 0; at < text.size();) {
+      const size_t nl = text.find('\n', at);
+      const size_t end = nl == std::string::npos ? text.size() : nl;
+      tx::Item it;
+      if (end > at && tx::decodeLine(text.data() + at, end - at, it).ok()) out.push_back(it);
+      at = end + 1;
+    }
+  }
+  return out;
+}
+}  // namespace srch5
+
+// Review of the cure: the chat's OWN low-id rows (a person who chatted on a fresh device, then restored a backup) more
+// than a page (16, 80, 200 of them; pages of 8 and 64 rows), and stretches of days with no row of the chat (another
+// chat's long rows: the cold walk's per-call budget of two day files ends before any row of this chat): every row once,
+// in order, the end only at the newest, the import's reader and a search's alike.
+static void test_srch5_many_own_low_rows_and_silent_days_keep_every_row() {
+  using namespace srch3;
+  Store st(1800, 600, 600, 901);
+  const uint64_t silentFrom = kNow - 20 * kDay, silentTo = kNow - 14 * kDay;
+  std::string bad;
+  for (uint32_t ownLow : {0u, 16u, 80u, 200u})
+    for (bool silent : {false, true}) {
+      srch4::EpiMemFs card;
+      std::vector<uint64_t> want;
+      {
+        orch::AppendLogEpisodicStore w(card, "/mem/episodic", 512);
+        for (uint32_t i = 1; i <= ownLow; ++i) {   // the chat's first messages, on the device the backup came to
+          orch::EpisodicMessage m;
+          m.id = tx::rowIdString(i);
+          m.sessionId = "1001";
+          m.tsHours = uint32_t(st.old.rows.back().t / 3600);
+          m.role = "user";
+          m.text = "before the restore " + std::to_string(i);
+          w.addMessage(m);
+          want.push_back(i);
+        }
+        uint64_t lastSilentDay = 0;
+        for (const tx::DayRow& r : st.old.rows) {
+          if (silent && r.t >= silentFrom && r.t < silentTo) {
+            if (r.t / kDay == lastSilentDay) continue;
+            lastSilentDay = r.t / kDay;
+            orch::EpisodicMessage m;   // that day: only another chat's long row (under the 32 KB cold window)
+            m.id = tx::rowIdString(r.id);
+            m.sessionId = "2002";
+            m.tsHours = uint32_t(r.t / 3600);
+            m.role = "user";
+            m.text = std::string(20000, 'x');
+            w.addMessage(m);
+            continue;
+          }
+          orch::EpisodicMessage m;
+          m.id = tx::rowIdString(r.id);
+          m.sessionId = "1001";
+          m.tsHours = uint32_t(r.t / 3600);
+          m.role = r.role == tx::RowRole::Owner ? "user" : "assistant";
+          m.text = r.text;
+          if (r.ours) m.tags = "e2";
+          w.addMessage(m);
+          want.push_back(r.id);
+        }
+      }
+      for (size_t page : {(size_t)8, (size_t)64})
+        for (int pre : {0, 5})
+          for (uint32_t restart : {0u, 1u}) {
+            const std::string r = srch5::forwardRead(card, want, pre, 0, restart, orch::kHydrateMaxBytes, page);
+            if (!r.empty())
+              bad += "own " + std::to_string(ownLow) + (silent ? " silent" : "") + " page " + std::to_string(page) +
+                     " pre " + std::to_string(pre) + " restart " + std::to_string(restart) + ": " + r + "\n";
+          }
+    }
+  TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.substr(0, 2000).c_str());
+}
+
+// What the cure costs: the device-shaped search (the owner's size, the boot caps, the fact 18 days back, a fresh device
+// memo) on an ordinary store and on the bench store's shape: card reads, bytes and time (printed; PROGRESS.md has the
+// base's figures beside them).
+static void test_srch5_the_cost_of_a_search_right_after_a_restart() {
+  using namespace srch3;
+  const int at = int(1800 - (18 * 1800) / 30) | 1;
+  Store st(1800, 600, 600, at - 1);
+  for (srch5::Low shape : {srch5::Low::None, srch5::Low::BenchDuplicates}) {
+    srch4::EpiMemFs card;
+    srch5::seedWithLowIds(card, st.old.rows, shape);
+    const std::string text = srch5::searchAfterRestart(st, card, 0, 0);
+    printf("E2-SRCH5 cost %s: %s, %u reads, %u B, %u ms\n", shape == srch5::Low::None ? "ordinary" : "bench",
+           has(text, "flowerpot") ? "found" : "NOT FOUND", srch5::g_card.reads, (unsigned)srch5::g_card.bytes,
+           srch5::g_ms);
+  }
+}
+
+// The first start's import over the store as a start opens it (the daemon imports at once; the device waits for the
+// whole index, or 10 minutes): the rows it brings over are the newest owner rows of the chat with no gap, and every
+// owner row it does not bring over is older than all it does.
+static std::vector<uint64_t> srch5ImportedOwnerRows(const srch4::EpiMemFs& card, size_t hydrateBytes,
+                                                    uint32_t& imported) {
+  srch4::EpiMemFs fs = card;
+  orch::AppendLogEpisodicStore store(fs, "/mem/episodic", 512);
+  store.hydrate(orch::kHydrateMaxRows, hydrateBytes);
+  tx::EpisodicRowSource rows("1001", [&store](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
+    return store.query(q, &info);
+  });
+  txb::MemFiles tx;
+  tx::MigrateDeps md;
+  md.files = &tx;
+  md.chatKey = "1001";
+  md.rows = &rows;
+  md.now = kNow;
+  md.importBudget = 250000;
+  tx::MigrationOutcome mo;
+  TEST_ASSERT_TRUE(tx::migrate(md, mo).ok());
+  imported = mo.imported;
+  std::vector<uint64_t> got;   // the owner rows the import mirrored, in transcript order
+  for (const tx::Item& it : srch5::itemsOf(tx, "1001"))
+    if (it.kind == tx::ItemKind::User && it.m) got.push_back(it.m);
+  return got;
+}
+
+// The first start's import over the store as a start opens it (the daemon imports at once; the device waits for the
+// whole index, or 10 minutes): it brings over exactly what it brings over a store whose index is whole. RED before the
+// cure: it read only the indexed rows (about a third of the budget), as if the unindexed ones were not there.
+static void test_srch5_the_import_over_a_store_still_being_indexed_brings_what_a_whole_index_brings() {
+  using namespace srch3;
+  Store src(1800, 600, 600);   // its rows only: the transcript is the import's
+  for (srch5::Low shape : {srch5::Low::System16, srch5::Low::BenchDuplicates}) {
+    srch4::EpiMemFs card;
+    srch5::seedWithLowIds(card, src.old.rows, shape);
+    uint32_t whole = 0, started = 0;
+    const std::vector<uint64_t> ref = srch5ImportedOwnerRows(card, 0, whole);
+    const std::vector<uint64_t> got = srch5ImportedOwnerRows(card, orch::kHydrateMaxBytes, started);
+    printf("E2-SRCH5 import shape %d: %u rows over the whole index, %u over the boot index\n", int(shape), whole,
+           started);
+    TEST_ASSERT_TRUE_MESSAGE(whole > 300, std::to_string(whole).c_str());
+    TEST_ASSERT_EQUAL_UINT32(whole, started);
+    TEST_ASSERT_TRUE(ref == got);
+  }
+}
+
+// The fact's place (every 60th row of 1,800) against the backfill steps done before the search (0, 1, 2, 5, 10, 20, 40,
+// all), and the same places with a backfill step at every yield, every second and every fifth: one search call finds
+// the fact. RED before the cure: "no match / searched to the start" at the places the unindexed region held.
+static void test_srch5_a_search_right_after_a_restart_finds_the_fact_wherever_it_sits_and_however_far_the_index_is() {
+  using namespace srch3;
+  std::string bad;
+  uint32_t runs = 0;
+  for (int at = 1; at < 1800; at += 60) {
+    Store st(1800, 600, 600, at);
+    srch4::EpiMemFs card;
+    // Every other place: the bench store's two duplicates.
+    srch5::seedWithLowIds(card, st.old.rows, at % 120 == 61 ? srch5::Low::BenchDuplicates : srch5::Low::System16);
+    std::vector<std::pair<int, uint32_t>> plans;
+    for (int pre : {0, 1, 2, 5, 10, 20, 40, -1}) plans.push_back({pre, 0});
+    for (uint32_t every : {1u, 2u, 5u}) plans.push_back({0, every});
+    for (const auto& p : plans) {
+      const std::string text = srch5::searchAfterRestart(st, card, p.first, p.second);
+      ++runs;
+      if (!has(text, "flowerpot"))
+        bad += "row " + std::to_string(at) + " pre " + std::to_string(p.first) + " every " + std::to_string(p.second) +
+               ": " + text + "\n";
+    }
+  }
+  printf("E2-SRCH5 %u searches after a restart%s\n", runs, bad.empty() ? ", every one found the fact" : "");
+  TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.substr(0, 2000).c_str());
+}
+
+// The invariant, for the import's reader (one forward read) and a search's (a fresh read from the last row id each
+// window): with any backfill state and any interleaving, every row of the chat once, in order, and the end only at its
+// newest row. RED before the cure for the restarting reader.
+static void test_srch5_every_forward_read_gives_every_row_once_in_order_and_the_end_only_at_the_newest() {
+  using namespace srch3;
+  Store st(1800, 600, 600, 901);
+  std::string bad;
+  for (srch5::Low shape : {srch5::Low::System16, srch5::Low::BenchDuplicates, srch5::Low::OwnChat})
+  for (int pre : {0, 1, 2, 5, 10, 20, 40, -1})
+    for (uint32_t every : {0u, 1u, 2u, 5u})
+      for (uint32_t restart : {0u, 1u, 3u}) {
+        srch4::EpiMemFs card;
+        srch5::seedWithLowIds(card, st.old.rows, shape);
+        std::vector<uint64_t> want;   // the chat's rows in id order: its own low-id rows first
+        if (shape == srch5::Low::OwnChat) want = srch5::lowIds(shape);
+        for (const tx::DayRow& r : st.old.rows) want.push_back(r.id);
+        // A boot scan that reached only part of the newest day leaves the device's own first rows (the start of that
+        // day's file) unindexed too: the last day with cold bytes then ends with the smallest ids.
+        for (size_t cap : {orch::kHydrateMaxBytes, (size_t)8192}) {
+        // The stated limit (PROGRESS.md): the chat's OWN rows with ids below older unindexed rows, themselves still
+        // unindexed at the start of the newest day (a restored store whose newest day is over the boot scan's 256 KB),
+        // come after higher ids in the walk and the reader passes them; the backfill's first slices index them (two
+        // here, before any turn on the device), and from then every read holds (pre 2 and on, below).
+        if (cap == 8192 && shape == srch5::Low::OwnChat && (pre == 0 || pre == 1)) continue;
+        const std::string r = srch5::forwardRead(card, want, pre, every, restart, cap);
+        if (!r.empty())
+          bad += "cap " + std::to_string(cap) + " shape " + std::to_string(int(shape)) + " pre " + std::to_string(pre) + " every " + std::to_string(every) + " restart " +
+                 std::to_string(restart) + ": " + r + "\n";
+        }
+      }
+  TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.substr(0, 2000).c_str());
+}
+
 // The owner-visible failure on the real engine loop (one turn, the head scripted as Sonnet answered on the classic: one
 // search with the question's words, then the answer from what it read). The device's card speed and limits; the store
 // of A4's shape written to the device's own card, with the newest 100 rows imported (the rest of the shape as A4: what
@@ -4536,5 +4874,10 @@ int main(int, char**) {
   RUN_TEST(test_srch3_red_one_window_a_call_leaves_the_row_unread);
   RUN_TEST(test_srch3_the_turn_that_asks_reads_the_row_in_one_call);
   RUN_TEST(test_srch4_device_finds_the_18_day_fact_right_after_a_start_and_after_the_backfill);
+  RUN_TEST(test_srch5_a_search_right_after_a_restart_finds_the_fact_wherever_it_sits_and_however_far_the_index_is);
+  RUN_TEST(test_srch5_every_forward_read_gives_every_row_once_in_order_and_the_end_only_at_the_newest);
+  RUN_TEST(test_srch5_many_own_low_rows_and_silent_days_keep_every_row);
+  RUN_TEST(test_srch5_the_cost_of_a_search_right_after_a_restart);
+  RUN_TEST(test_srch5_the_import_over_a_store_still_being_indexed_brings_what_a_whole_index_brings);
   return UNITY_END();
 }

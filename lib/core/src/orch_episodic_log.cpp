@@ -847,31 +847,71 @@ bool pageFull(const MsgQuery& q, const std::vector<EpisodicMessage>& out) {
 bool noClockDay(uint32_t day) { return day < kClockValidHours / 24u; }
 }  // namespace
 
-uint32_t AppendLogEpisodicStore::indexFloorSfx() const {
-  uint32_t floorSfx = UINT32_MAX;
-  for (const auto& r : index_) floorSfx = std::min(floorSfx, r.idSfx);
-  return floorSfx;
+namespace {
+// The id of the last row a cold page served, carried in its byte cursor ("<day>:<off>:<sfx>", lane E2-SRCH5): the
+// next page's indexed rows start after it. A cursor of two parts (an earlier build's) carries none (0).
+uint32_t byteCursorSfx(const std::string& after) {
+  const size_t first = after.find(':');
+  const size_t second = first == std::string::npos ? first : after.find(':', first + 1);
+  return second == std::string::npos ? 0 : (uint32_t)std::strtoul(after.c_str() + second + 1, nullptr, 10);
 }
+}  // namespace
 
 void AppendLogEpisodicStore::queryAfter(const MsgQuery& q, std::vector<EpisodicMessage>& out,
                                         EpiQueryInfo& info) const {
   out.clear();
   const bool byteCur = q.after.find(':') != std::string::npos;
-  const uint32_t afterSfx = byteCur ? 0 : epiIdSuffix(q.after);
+  const uint32_t afterSfx = byteCur ? byteCursorSfx(q.after) : epiIdSuffix(q.after);
   const EpiAfterFilter f(q, afterSfx);
   if (f.impossible()) return;
-  // The index is a contiguous suffix of history (hydrate, then the backfill downward):
-  // rows newer than the cursor and older than its floor are on the card, unindexed. An
-  // after read always walks them (its reader, the fold, starts from the summary's last
-  // row and must never anchor past rows it did not read), under the cold budget.
-  const bool belowIndex = hydrateTruncated_ && (byteCur || (uint64_t)afterSfx + 1 < indexFloorSfx());
-  if (belowIndex && !queryAfterCold(q, f, afterSfx, out, info)) return;
+  // The rows the boot scan left unindexed are a prefix of each dated day-stream. An after read walks them whenever one
+  // may be newer than the cursor (its reader, the fold, starts from the summary's last row and must never anchor past
+  // rows it did not read), under the cold budget, and serves them with the indexed rows newer than the cursor as one
+  // run in id order (lane E2-SRCH5: the device's own first rows are indexed with the smallest ids while older rows are
+  // not, so neither "every indexed row is newer than the cold ones" nor "a cursor above the smallest indexed id is past
+  // the cold region" holds).
+  std::map<uint32_t, uint32_t> floorOfDay;
+  bool belowIndex = false;
+  if (hydrateTruncated_) {
+    floorOfDay = coldFloors();
+    belowIndex = byteCur || coldRowAfter(dayStreams(), floorOfDay, afterSfx);
+  }
   if (byteCur && !belowIndex) {   // a cold cursor on a store whose index has no gap left
     info.cursorStale = true;
     return;
   }
-  // Past the cold region every indexed row is newer than the cursor.
-  const uint32_t from = belowIndex ? 0 : afterSfx;
+  if (!belowIndex) return indexAfter(q, afterSfx, out, info);
+  std::vector<EpisodicMessage> cold, idx;
+  const bool whole = queryAfterCold(q, f, afterSfx, floorOfDay, cold, info);
+  if (!whole && cold.empty()) {   // nothing read: its byte cursor (carrying the cursor's id) or the span it named stands
+    if (std::count(info.nextAfter.begin(), info.nextAfter.end(), ':') == 1) info.nextAfter += ":" + std::to_string(afterSfx);
+    return;
+  }
+  const std::string coldNext = info.nextAfter;
+  const size_t coldSpanAt = info.unreadable.empty() ? SIZE_MAX : info.unreadableAt;
+  info.newerExists = false;
+  info.nextAfter.clear();
+  // The indexed rows are read off the card only when one of them comes before the cold rows' end (an ordinary store
+  // has none: the index starts above the cold region); the smallest one is known from RAM.
+  const uint32_t coldLast = cold.empty() ? 0 : epiIdSuffix(cold.back().id);
+  const uint32_t idxFirst = firstIndexedAfter(q, afterSfx);
+  if (idxFirst != UINT32_MAX && (whole || idxFirst < coldLast)) indexAfter(q, afterSfx, idx, info);
+  const size_t idxSpanAt = coldSpanAt == SIZE_MAX && !info.unreadable.empty() ? info.unreadableAt : SIZE_MAX;
+  // Cold rows are served only below the first indexed row not fetched: none of those is skipped by the next cursor.
+  const bool idxMore = info.newerExists || (idx.empty() && idxFirst != UINT32_MAX);
+  const uint32_t horizon = !idxMore ? UINT32_MAX
+                           : idx.empty() ? idxFirst
+                                         : firstIndexedAfter(q, epiIdSuffix(idx.back().id));
+  mergeAfter(q, cold, whole, coldNext, idx, idxMore, horizon, coldSpanAt, idxSpanAt, out, info);
+}
+
+uint32_t AppendLogEpisodicStore::firstIndexedAfter(const MsgQuery& q, uint32_t afterSfx) const {
+  const AfterCands c = afterCandidates(q, EpiAfterFilter(q, afterSfx), 1);
+  return c.empty() ? UINT32_MAX : c.front().first;
+}
+
+void AppendLogEpisodicStore::indexAfter(const MsgQuery& q, uint32_t from, std::vector<EpisodicMessage>& out,
+                                        EpiQueryInfo& info) const {
   const EpiAfterFilter rest(q, from);
   if (unpersisted_ > 0 && !ringResident()) {
     queryAfterFailing(q, rest, from, out, info);
@@ -881,6 +921,34 @@ void AppendLogEpisodicStore::queryAfter(const MsgQuery& q, std::vector<EpisodicM
     queryAfterRing(q, rest, out, info);
   else
     queryAfterIndex(q, rest, out, info);
+}
+
+void AppendLogEpisodicStore::mergeAfter(const MsgQuery& q, std::vector<EpisodicMessage>& cold, bool whole,
+                                        const std::string& coldNext, std::vector<EpisodicMessage>& idx, bool idxMore,
+                                        uint32_t horizon, size_t coldSpanAt, size_t idxSpanAt,
+                                        std::vector<EpisodicMessage>& out, EpiQueryInfo& info) const {
+  const uint32_t coldLast = cold.empty() ? 0 : epiIdSuffix(cold.back().id);
+  size_t i = 0, j = 0, spanAt = SIZE_MAX;
+  bool lastCold = false;
+  for (;;) {
+    if (i == coldSpanAt || j == idxSpanAt) spanAt = std::min(spanAt, out.size());
+    const bool idxOk = j < idx.size() && (whole || epiIdSuffix(idx[j].id) < coldLast);
+    const bool coldOk = i < cold.size() && epiIdSuffix(cold[i].id) < horizon;
+    if (pageFull(q, out) || (!coldOk && !idxOk)) break;
+    lastCold = coldOk && (!idxOk || epiIdSuffix(cold[i].id) < epiIdSuffix(idx[j].id));
+    out.push_back(std::move(lastCold ? cold[i++] : idx[j++]));
+  }
+  if (spanAt == SIZE_MAX) info.unreadable.clear();   // a span past this page is met again by the next one
+  info.unreadableAt = spanAt == SIZE_MAX ? 0 : spanAt;
+  info.matched = (int)out.size();
+  info.newerExists = i < cold.size() || j < idx.size() || idxMore || !whole;
+  info.nextAfter.clear();
+  if (!info.newerExists || out.empty()) return;
+  const uint32_t last = epiIdSuffix(out.back().id);
+  // Every cold row read was served and the walk stopped mid-way: it goes on from its byte cursor, past this row.
+  const bool onCold = lastCold && i == cold.size() && !whole && !coldNext.empty() && coldNext.find(':') != std::string::npos;
+  info.nextAfter = onCold ? coldNext.substr(0, coldNext.find(':', coldNext.find(':') + 1)) + ":" + std::to_string(last)
+                          : idCursor(last);
 }
 
 void AppendLogEpisodicStore::queryAfterFailing(const MsgQuery& q, const EpiAfterFilter& f, uint32_t from,
@@ -1101,20 +1169,30 @@ bool AppendLogEpisodicStore::probeRecordAt(const std::string& path, long pos, lo
   return true;
 }
 
-void AppendLogEpisodicStore::coldAfterStart(const EpiPsVec<uint32_t>& days, uint32_t afterSfx, size_t& dayIdx,
-                                            long& off, size_t& bytes) const {
+void AppendLogEpisodicStore::coldAfterStart(const EpiPsVec<uint32_t>& days,
+                                            const std::map<uint32_t, uint32_t>& floorOfDay, uint32_t afterSfx,
+                                            size_t& dayIdx, long& off, size_t& bytes) const {
   // The day: the last one whose first record is at or before the cursor (ids are minted
   // in arrival order, and day-streams hold arrival order). A day that will not read is
   // taken as newer: the walk then starts earlier and skips, never later and loses rows.
   // The no-clock streams sort first and hold ids out of day order: the search runs over the
   // dated days only, so the walk starts at the cursor's own day and a page the budget cuts
   // continues past the cursor row (queryAfterCold stops at a no-clock stream with cold bytes).
+  // Lane E2-SRCH5: only among the days before the last one with cold bytes. The device's own first rows (the smallest
+  // ids) open the day it first ran in, the newest one, so that day's first record says nothing of where the cursor
+  // sits; a walk that starts one day early reads on into it.
   size_t first = 0;
   while (first < days.size() && noClockDay(days[first])) first++;
   dayIdx = first;
   off = 0;
   if (first >= days.size()) return;
-  size_t lo = first, hi = days.size();
+  size_t lastCold = first;
+  for (size_t i = days.size(); i-- > first;)
+    if (coldEndOf(days[i], floorOfDay) > 0) {
+      lastCold = i;
+      break;
+    }
+  size_t lo = first, hi = lastCold;
   while (lo < hi) {
     const size_t mid = lo + (hi - lo) / 2;
     long s = 0;
@@ -1127,9 +1205,9 @@ void AppendLogEpisodicStore::coldAfterStart(const EpiPsVec<uint32_t>& days, uint
       hi = mid;
     }
   }
-  // Inside the day: a record start at or before the cursor, within a window of it.
+  // Inside the day's cold bytes: a record start at or before the cursor, within a window of it.
   const std::string path = dayFile(days[dayIdx]);
-  long lowOff = 0, highOff = coldBound(days[dayIdx], fs_.size(path));   // never into a known bad span
+  long lowOff = 0, highOff = coldBound(days[dayIdx], coldEndOf(days[dayIdx], floorOfDay));   // never a bad span
   while (highOff - lowOff > (long)kColdWindow) {
     const long mid = lowOff + (highOff - lowOff) / 2;
     long s = 0;
@@ -1145,13 +1223,14 @@ void AppendLogEpisodicStore::coldAfterStart(const EpiPsVec<uint32_t>& days, uint
   off = lowOff;
 }
 
-void AppendLogEpisodicStore::coldStart(const MsgQuery& q, const EpiPsVec<uint32_t>& days, uint32_t afterSfx,
-                                       size_t& di, long& off, size_t& bytes) const {
+void AppendLogEpisodicStore::coldStart(const MsgQuery& q, const EpiPsVec<uint32_t>& days,
+                                       const std::map<uint32_t, uint32_t>& floorOfDay, uint32_t afterSfx, size_t& di,
+                                       long& off, size_t& bytes) const {
   di = 0;
   off = 0;
   const size_t colon = q.after.find(':');
   if (colon == std::string::npos) {
-    coldAfterStart(days, afterSfx, di, off, bytes);
+    coldAfterStart(days, floorOfDay, afterSfx, di, off, bytes);
     return;
   }
   // A cold page continues exactly where the last one stopped.
@@ -1366,10 +1445,7 @@ bool AppendLogEpisodicStore::noClockColdSpan(const EpiPsVec<uint32_t>& days,
   return false;
 }
 
-bool AppendLogEpisodicStore::queryAfterCold(const MsgQuery& q, const EpiAfterFilter& f, uint32_t afterSfx,
-                                            std::vector<EpisodicMessage>& out, EpiQueryInfo& info) const {
-  const EpiPsVec<uint32_t> days = dayStreams();   // oldest first
-  if (days.empty()) return true;
+std::map<uint32_t, uint32_t> AppendLogEpisodicStore::coldFloors() const {
   // Per day: everything below the oldest INDEXED offset in that same file is cold (the
   // boot scan reads each day-stream's tail; see queryCold).
   std::map<uint32_t, uint32_t> floorOfDay;
@@ -1377,10 +1453,36 @@ bool AppendLogEpisodicStore::queryAfterCold(const MsgQuery& q, const EpiAfterFil
     auto it = floorOfDay.find(r.dayNum);
     if (it == floorOfDay.end() || r.offset < it->second) floorOfDay[r.dayNum] = r.offset;
   }
+  return floorOfDay;
+}
+
+bool AppendLogEpisodicStore::coldRowAfter(const EpiPsVec<uint32_t>& days, const std::map<uint32_t, uint32_t>& floorOfDay,
+                                          uint32_t afterSfx) const {
+  // The cold region is the oldest part of the dated days: its newest row ends the last day that still has cold bytes,
+  // or the one before it when that last day's cold bytes are only the device's own first rows (the smallest ids). A
+  // no-clock stream with cold bytes is the walk's to name.
+  int seen = 0;
+  for (size_t i = days.size(); i-- > 0 && seen < 2;) {
+    const long end = coldEndOf(days[i], floorOfDay);
+    if (end <= 0) continue;
+    if (noClockDay(days[i])) return true;
+    ++seen;
+    // A known bad span before the cold end hides the day's newest rows: unknown (the walk names the span).
+    const uint32_t newest = coldBound(days[i], end) < end ? 0 : newestColdSfx(days[i], end);
+    if (newest == 0 || newest > afterSfx) return true;   // unknown: walk it (the walk filters by id)
+  }
+  return false;
+}
+
+bool AppendLogEpisodicStore::queryAfterCold(const MsgQuery& q, const EpiAfterFilter& f, uint32_t afterSfx,
+                                            const std::map<uint32_t, uint32_t>& floorOfDay,
+                                            std::vector<EpisodicMessage>& out, EpiQueryInfo& info) const {
+  const EpiPsVec<uint32_t> days = dayStreams();   // oldest first
+  if (days.empty()) return true;
   if (noClockColdSpan(days, floorOfDay, q, afterSfx, info)) return false;
   size_t bytes = 0, di = 0;
   long off = 0;
-  coldStart(q, days, afterSfx, di, off, bytes);
+  coldStart(q, days, floorOfDay, afterSfx, di, off, bytes);
   int files = 0;
   AfterPage page{q, f, out, info};
   page.afterSfx = afterSfx;

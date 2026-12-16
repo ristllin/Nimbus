@@ -164,6 +164,45 @@ void assertSame(const std::vector<std::string>& want, const std::vector<std::str
 
 }  // namespace
 
+// Lane E2-SRCH5: the device's own first rows hold the smallest ids (here two of another session with the SAME ids as
+// the chat's first rows, the classic's bench store) and sit at the start of the newest day, which the boot scan
+// indexes; older days are still unindexed. An after read from any row id (the earlier engine's fold from the summary's
+// last row, coldScan off; engine 2's row source, on) gives every row newer than the cursor once, oldest first. Before
+// the cure a cursor above the smallest indexed id read the index only and skipped the unindexed rows.
+static void test_low_id_rows_in_the_boot_index_never_hide_the_unindexed_rows() {
+  Corpus c;
+  c.seq = 100;
+  for (int d = 0; d < 6; d++)
+    for (int i = 0; i < 15; i++) {
+      c.add((uint32_t)d, "c1", MsgKind::Message, "user", 1500);
+      c.add((uint32_t)d, "c2", MsgKind::Message, "user", 1500);
+      c.add((uint32_t)d, "c1", MsgKind::Message, "assistant", 1500);
+    }
+  FakeFs fs;
+  {
+    AppendLogEpisodicStore w(fs, "/mem/episodic", 64);
+    for (uint32_t id : {101u, 102u}) {   // minted before the import, same counter: the chat's first two ids again
+      EpisodicMessage m;
+      m.id = idOf(id);
+      m.sessionId = "sys";
+      m.tsHours = (kDay0 + 5) * 24;
+      m.role = "system";
+      m.text = "device started";
+      w.addMessage(m);
+    }
+    for (const auto& m : c.all) w.addMessage(m);
+  }
+  AppendLogEpisodicStore s(fs, "/mem/episodic", 64);
+  s.hydrate(80, 0);
+  TEST_ASSERT_TRUE(s.hydrateTruncated());
+  for (bool cold : {false, true})
+    for (size_t k = 0; k < c.all.size(); k += 7) {
+      const std::string after = c.all[k].id;
+      assertSame(c.expectAfter(after), pageAll(s, after, 9, cold));
+    }
+  assertSame(c.expectAfter(idOf(0)), pageAll(s, idOf(0), 9, false));
+}
+
 // The reference store: strictly newer, oldest first, the limit, and `before` still bounds it.
 static void test_in_memory_rows_after_a_cursor_oldest_first() {
   const Corpus c = Corpus::make(3, 10);
@@ -1019,6 +1058,7 @@ static void test_text_filter_keeps_the_order() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_in_memory_rows_after_a_cursor_oldest_first);
+  RUN_TEST(test_low_id_rows_in_the_boot_index_never_hide_the_unindexed_rows);
   RUN_TEST(test_ring_resident_after_reads_no_card);
   RUN_TEST(test_index_after_pages_under_the_read_budget);
   RUN_TEST(test_cold_after_reads_forward_then_joins_the_index);
