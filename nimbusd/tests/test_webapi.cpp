@@ -142,6 +142,9 @@ static void checkMemory(ndtest::Ctx& c, DaemonHttpTransport& cl, int port, const
 
   Out ep = G(cl, port, "/api/mem/episodic?limit=50", tok);
   c.ok(ep.status == 200 && has(ep.body, "\"messages\":["), "mem/episodic GET -> messages list");
+  // Lane E2-SRCH4: as the device's route, whether the index holds every stored row (false after a start until the
+  // backfill ends: the chat page then says older messages are still loading).
+  c.ok(has(ep.body, "\"indexComplete\":true"), "mem/episodic says the index holds every row (a small store)");
 
   Out tools = G(cl, port, "/api/tools", tok);
   c.ok(tools.status == 200 && has(tools.body, "\"tools\":[") && has(tools.body, "\"count\":"),

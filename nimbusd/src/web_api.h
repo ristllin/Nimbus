@@ -2137,6 +2137,9 @@ class WebApi {
         o["tags"] = m.tags;
       }
       d["total"] = rig_->episodic().messageCount();
+      // Lane E2-SRCH4: the device's field. False while the rows a start left unindexed are still being indexed (or the
+      // index stopped at its cap): the page then says older messages are still loading, as on the device.
+      d["indexComplete"] = rig_->episodic().indexComplete();
       d["olderExists"] = info.olderExists;
       d["nextBefore"] = info.nextBefore;
       std::string out; serializeJson(d, out); return out;
