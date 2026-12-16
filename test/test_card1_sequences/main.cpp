@@ -452,6 +452,7 @@ struct Run {
   std::string snapKey, snap;   // the card's current conversation after the last start with the card
   int wordNo = 0;
   uint64_t seqId = 0;
+  plain::CarryImportDue due;   // the carry's question; unset: dueOn(dev), the card's rows
 
   void err(const std::string& e) {
     if (errs.size() < 6) errs.push_back(e);
@@ -509,7 +510,7 @@ struct Run {
     } else {
       if (s.carryFails && s.carryWrites < 0) dev.card.down = true;
       if (s.carryFails && s.carryWrites >= 0) dev.card.writesLeft = s.carryWrites;
-      const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, folders, dueOn(dev));
+      const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, folders, due ? due : dueOn(dev));
       dev.card.down = false;
       dev.card.writesLeft = -1;
       if (!r.kept) record = false;
@@ -727,6 +728,37 @@ static void test_card1_a_chat_with_nothing_to_import_keeps_its_conversation_curr
   TEST_ASSERT_TRUE_MESSAGE(has(run.dev.lastBody(), run.words[0]), "the card-less exchange is the current conversation");
 }
 
+// The coordinator's ruling (16 Dec): kept as it is. While the card's episodic index is still incomplete at the carry,
+// migratedev::importDue answers yes for every chat. A chat new to the card with nothing to import (a member who first
+// wrote on the card-less start) then has its card-less exchange closed into <chat>_c1; number 0 is current and holds
+// no conversation, the import runs once there and finds nothing (no note); nothing is stored twice, and search from
+// the current conversation finds the exchange.
+static void test_card1_an_incomplete_index_closes_a_new_chats_exchange_and_search_finds_it() {
+  Run run;
+  run.seqId = 9300;
+  stage(run, 6);
+  run.cardData = true;   // a card is fitted from the second start on; it holds nothing of this chat
+  run.record = true;
+  run.due = [](const std::string&) { return true; };   // the index cannot tell yet
+  run.startNoCard(N(1));
+  run.startCard(C(0));
+  TEST_ASSERT_TRUE_MESSAGE(run.errs.empty(), run.errs.empty() ? "" : run.errs[0].c_str());
+  TEST_ASSERT_EQUAL_STRING(kChat, keyOf(run.gen(run.dev.files)).c_str());
+  TEST_ASSERT_EQUAL(1, run.imports);
+  TEST_ASSERT_EQUAL(0u, run.dev.binding->migration().turns);
+  TEST_ASSERT_EQUAL(0u, run.dev.binding->migration().imported);
+  TEST_ASSERT_EQUAL(0u, countIn(run.dev.card, tx::migrate_text::kEarlierKept));
+  const std::string& w = run.words[0];
+  const std::vector<std::string> at = foldersHolding(run.dev.card, w);
+  TEST_ASSERT_EQUAL(1, (int)at.size());
+  TEST_ASSERT_EQUAL_STRING("1001_c1", at[0].c_str());
+  TEST_ASSERT_TRUE(foldersHolding(run.dev.flash, w).empty());
+  TEST_ASSERT_TRUE(searchOn(run.dev.files, kChat, w));
+  run.dev.answer = "Noted.";
+  TEST_ASSERT_TRUE(run.dev.say("what did I say last?").ok());
+  TEST_ASSERT_FALSE_MESSAGE(has(run.dev.lastBody(), w), "the exchange is a closed conversation, not the current one");
+}
+
 // One carry, two chats: one whose import is due keeps number 0 for it; one with nothing to import goes on in its
 // newest flash conversation, as before E2-CARD1.
 static void test_card1_one_carry_decides_per_chat() {
@@ -810,6 +842,7 @@ int main(int, char**) {
   RUN_TEST(test_card1_generated_start_sequences_keep_every_invariant);
   RUN_TEST(test_card1_the_import_comes_whatever_happened_to_the_record);
   RUN_TEST(test_card1_a_chat_with_nothing_to_import_keeps_its_conversation_current);
+  RUN_TEST(test_card1_an_incomplete_index_closes_a_new_chats_exchange_and_search_finds_it);
   RUN_TEST(test_card1_one_carry_decides_per_chat);
   RUN_TEST(test_card1_a_chat_v600_left_on_c1_keeps_it_current);
   RUN_TEST(test_card1_a_cursor_above_every_closed_conversation_is_refused);
