@@ -44,6 +44,7 @@
 #include <cstdlib>
 
 #include "nimbus/orch/episodic.h"
+#include "nimbus/orch/episodic_log.h"   // E2-SRCH4: the daemon's own store, hydrated as a start
 #include "spend_ceiling_vn.h"
 #include "test_util.h"
 
@@ -83,6 +84,7 @@ struct Host {
   std::string photoDir;                                                            // lane E2-P-PHOTO
   // Lane E2-P-HOST1.
   nimbus::orch::InMemoryEpisodicStore old{5000};   // the earlier engine's rows
+  nimbus::orch::EpisodicStore* oldStore = nullptr;  // lane E2-SRCH4: another store in its place (null: old)
   bool importOld = false;
   std::function<agent::websearch::Result(const std::string&, int)> search;
   std::vector<std::string> progress;   // "<chat>|typing" or "<chat>|<line>"
@@ -109,7 +111,7 @@ struct Host {
         nimbus::orch::MsgQuery owner = q;   // as main.cpp: the owner chats only
         owner.sessionId.clear();
         owner.sessionAllow = {"owner"};
-        return old.query(owner, &info);
+        return (oldStore ? *oldStore : old).query(owner, &info);
       };
     o.webSearch.search = search;
     o.turnProgress = [this](const std::string& chat, bool keepAlive, const std::string& line) {
@@ -561,6 +563,11 @@ void caseSearchOld(ndtest::Ctx& c) {
     return out;
   };
   const uint32_t factAt = 1800 - (18 * 1800) / 30;   // the owner row nearest 18 days back
+  // The daemon's own store (rig.h: AppendLogEpisodicStore over PosixEpiFs), written, then reopened as a start opens
+  // it: hydrate with the boot caps, so the rows below the newest 256 KB are on disk and not yet indexed.
+  nimbusd::PosixEpiFs epiFs;
+  const std::string epiDir = dir + "/mem/episodic";
+  std::unique_ptr<nimbus::orch::AppendLogEpisodicStore> writer(new nimbus::orch::AppendLogEpisodicStore(epiFs, epiDir, 256));
   for (uint32_t i = 0; i < 1800; ++i) {
     nimbus::orch::EpisodicMessage m;
     m.id = tx::rowIdString(0x100 + i);
@@ -570,7 +577,7 @@ void caseSearchOld(ndtest::Ctx& c) {
     m.kind = nimbus::orch::MsgKind::Message;
     m.text = (i & ~1u) == factAt && i % 2 == 0 ? "The spare key for the cabin is under the blue flowerpot left of the woodshed door."
                                                : filler(i, i % 2 ? 650 : 120);
-    h.old.addMessage(m);
+    writer->addMessage(m);
   }
   nimbus::orch::EpisodicMessage member;
   member.id = tx::rowIdString(0x100 + 1800);
@@ -578,7 +585,12 @@ void caseSearchOld(ndtest::Ctx& c) {
   member.tsHours = nowH - 400;
   member.role = "user";
   member.text = "a member's spare key: the cabin's red doormat";
-  h.old.addMessage(member);
+  writer->addMessage(member);
+  writer.reset();
+  nimbus::orch::AppendLogEpisodicStore store(epiFs, epiDir, 256);
+  store.hydrate();   // the boot caps (kHydrateMaxRows, kHydrateMaxBytes), as rig.h's start
+  c.ok(store.hydrateTruncated(), "a start indexes only the newest part: the earlier rows wait for the backfill");
+  h.oldStore = &store;
   // The summary steps the import's size starts answer with no change; the turn's head searches once, then answers.
   int searches = 0;
   h.model.respondWith([&searches](const sp::Recorded& rq, size_t) {
@@ -594,7 +606,8 @@ void caseSearchOld(ndtest::Ctx& c) {
   const size_t res = body.rfind("tool_result");
   std::printf("    the search result: %s\n", res == std::string::npos ? "(none)" : body.substr(res, 300).c_str());
   c.ok(has(body, "blue flowerpot left of the woodshed door"), "one search call finds the 18-day fact");
-  c.ok(!has(body, "searched to the start"), "...and never says it read everything without it");
+  c.ok(!has(body, "no match"), "...and never answers that nothing matched");
+  c.ok(!store.indexComplete(), "...while the index is still incomplete (no backfill step ran)");
   c.ok(!has(body, "red doormat"), "...and no member's row");
   c.ok(searches == 2, "the head searched once and answered");
   std::string why;

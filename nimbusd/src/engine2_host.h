@@ -1584,10 +1584,15 @@ class Engine2Host {
                  unsigned(o.turns), unsigned(o.imported), unsigned(o.items), unsigned(b.migrationMs()));
   }
 
-  // Lane E2-SRCH: the transcripts and the owner's unpinned notes; no earlier-engine rows.
+  // Lane E2-SRCH: the transcripts and the owner's unpinned notes. Lane E2-SRCH4: and the earlier engine's rows of the
+  // chat, as the device binds them (history_tools_device.cpp oldRowsOf): the import's own forward reader over the
+  // store (EpisodicRowSource, cold scan on, so the rows the index has not reached yet are read too), the owner's
+  // rows through Engine2Options::oldRows, a member's own through memberRows. Without them the search read the
+  // transcript only and said "searched to the start" over rows it never read.
   plain::HistoryDeps historyDeps() {
     plain::HistoryDeps d;
     d.files = &txFiles_;
+    d.oldRows = [this](const std::string& chat) { return oldRowsOf(chat); };
     d.connectorShown = [this](const std::string& p, const plain::TurnCtx& t) {   // E2-C2 (ruling 158 A1)
       return plain::connectorAnswerShown(p, t, o_.connectorShare);
     };
@@ -1616,6 +1621,25 @@ class Engine2Host {
     d.memoryEdit = o_.memoryEdit;   // G38: memory.edit behind more, owner and attended only (the action rules)
     return d;
   }
+  // Lane E2-SRCH4: one chat's earlier rows for search (one chat at a time, as the device keeps them); null: none.
+  nimbus::orch::tx::OldRows* oldRowsOf(const std::string& chat) {
+    if (searchOld_.rows && searchOld_.chat == chat) return searchOld_.rows.get();
+    searchOld_.rows.reset();
+    searchOld_.src.reset();
+    nimbus::orch::tx::EpiQueryFn query;
+    if (chat == o_.chatId) query = o_.oldRows;
+    else if (o_.memberRows)
+      query = [this, chat](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+        return o_.memberRows(chat, q, info);
+      };
+    if (!query) return nullptr;
+    searchOld_.src.reset(new nimbus::orch::tx::EpisodicRowSource(chat, std::move(query)));
+    nimbus::orch::tx::EpisodicRowSource* src = searchOld_.src.get();
+    searchOld_.rows.reset(new nimbus::orch::tx::RowSourceRows(
+        *src, [] { return uint32_t(vclock::steadyMs()); }, [src] { return src->unreadable().size(); }));
+    searchOld_.chat = chat;
+    return searchOld_.rows.get();
+  }
   int16_t tzNow() const { return int16_t(o_.utcOffsetMin ? o_.utcOffsetMin(vclock::epoch32()) : 0); }
   // Lane E2-Z38: a sub-agent's report waits now (quiet hours, when the daemon asked for the wait).
   bool reportsQuiet() const {
@@ -1638,6 +1662,12 @@ class Engine2Host {
   nimbus::orch::ToolRegistry reg_;        // the owner chat's tools (the binding dispatches it)
   nimbus::orch::ToolRegistry webInner_;   // the old engine's web.search, reached by web_search only
   std::unique_ptr<nimbus::orch::tx::EpisodicRowSource> oldRows_;   // the last import's row source
+  struct SearchOld {   // lane E2-SRCH4: search's earlier-engine rows of one chat
+    std::string chat;
+    std::unique_ptr<nimbus::orch::tx::EpisodicRowSource> src;
+    std::unique_ptr<nimbus::orch::tx::RowSourceRows> rows;
+  };
+  SearchOld searchOld_;
   std::unique_ptr<plain::ChatBinding> binding_;
   std::unique_ptr<nimbus::orch::tx::EpisodicRowSource> memberOld_;   // lane E2-P-HOST2: a member's import source
   std::unique_ptr<plain::ChatBinding> member_;   // lane E2-P-HOST2: the one resident member chat
