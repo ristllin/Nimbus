@@ -25,18 +25,35 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   engine's rows older than 30 days are still deleted, as on v5.2.x. Your files, your own skills and your
   routines carry over. The earlier engine's scratchpad and open questions are saved as files in the
   project export-pre-v2. The import only reads the earlier engine's files; it does not change them.
+- **Something said weeks ago is found when you ask.** A search of earlier chats that has found nothing yet
+  keeps reading by itself, for up to about 15 seconds, instead of stopping after 2.5 seconds and leaving it
+  to the assistant to ask for more. When it stops short it says truly how far back it read. In an update
+  rehearsal on a month of chat, a fact said 18 days before the update went unanswered without this.
+- **Routines run as long as they did on v5.2.1.** A routine's tool rounds run to the longer of your own
+  routine deadline and 180 seconds, the last round at most 90 seconds past it, and a routine that fires
+  while a Telegram message waits acknowledges that message. A provider's "too many requests" answer is
+  recognised from its status alone, and the device waits as long as the provider asks.
+- **Every message in plain words.** What the device says on the screen, the web page, Telegram and voice
+  was rewritten to say what happened and the one next step, without internal names. An error line ends
+  with a short reference, for example "(ref U04)", for support; docs/troubleshooting.md lists every
+  reference with what it means, what to do and which log lines to look for.
+- **Find a skill by typing.** On the Skills page, pressing into the Skill field lists your skills;
+  typing narrows the list by name, title or description, and choosing one opens it in the editor (by
+  mouse, touch, or arrow keys and Enter). Pressing a skill's card at the bottom of the page opens it too.
+  Save and Delete act only on the skill named beside them; New makes a new skill, empty or as a copy.
 - **What works differently.** New facts are kept as notes (the Memory page shows them). The earlier
   engine's long-term memories stay on the device and are found when the assistant searches for them; they
   are no longer brought up by themselves each turn. The five built-in skills of the earlier engine are not
   on the new engine. A routine on the new engine sees none of the chat, and reads a connector only through
   a sub-agent (with `/loop grants on`), not by itself.
-- **Who gets it by itself.** A device with automatic updates on installs v6.0.0 by itself only when the
+- **Who gets it by itself.** Automatic updates are off unless the owner turned them on; with them off,
+  nothing installs by itself. A device with automatic updates on installs v6.0.0 by itself only when the
   model the assistant answers with, and the main model of every other provider it has a key for, is Claude
   Sonnet 5.5 (`claude-sonnet-5-5` or one of its dated ids). Sub-agent models are not checked: a Sonnet 5.5
   head with Haiku sub-agents installs it by itself. Anything else holds it: Claude Sonnet 5 (the Anthropic
   model used when no model was picked), Haiku as the main model, OpenAI, Mistral, Z.ai, a Cumulo router
   key or a custom endpoint, as the main model or as any other provider with a key. Its owner gets one
-  message: "Firmware v6.0.0 is available. It does not install by itself, because this device's model (...)
+  message from v5.2.x: "Firmware v6.0.0 is available. It does not install by itself, because this device's model (...)
   is not qualified for it yet. Reply /update to install it anyway, or open Settings > Software update on
   the device's web page." Installing by hand is always possible: `/update`, the web page's Install Update
   button or the device menu install it whatever the model. Devices on v5.1.2 and the releases before it
@@ -61,7 +78,7 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   capability check, the daily update check, a voice-list download or a Cloud link code. It comes back up on
   its own; it was never seen on the bench on a released version.
 - **The way back after v6.0.0 is a cable.** After its check (send it again a minute later), `/update back`
-  answers that there is no older release to install over the air and names the cable way. Turn automatic
+  answers "There's no earlier version to go back to from this one (you're on v6.0.0). (ref U08)". Turn automatic
   updates off first, or the device takes v6.0.0 again by itself after the restart. Then flash the v5.2.1
   image of your device type over USB with `tools/push_firmware.py` from the Nimbus source repository
   (docs/ota.md, "Going back to the earlier engine", lists every step). Files, your rules and the

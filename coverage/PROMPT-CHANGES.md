@@ -385,8 +385,8 @@ docs_pack_e2_data.h) were regenerated for docs/harness.md, docs/modes-and-signal
 which quote the new lines.
 
 PC-0600 (lane E2-FLIP, the v6.0.0 release, ruling 238; kind spec, the release's own docs; the engine-2 docs pack a model
-reads with docs.read, outside the class catalog as PC-0345): 120,960 -> 122,626 B of section text (+1,666) against
-rb-main 1afcf836e, kept as small as the truth allows (the hold's maintainer detail and the cable steps are site-only
+reads with docs.read, outside the class catalog as PC-0345): 121,247 -> 123,162 B of section text (+1,915) against
+rb-main 6a7fc5fe7, kept as small as the truth allows (the hold's maintainer detail and the cable steps are site-only
 sections marked pack: exclude). docs/ota.md "Held back by model" (holdLine: a device already on the hold's line is not
 held; v6.0.0 lets only claude-sonnet-5-5 and its dated ids pass, the keyed providers' main models count, not
 sub-agents; the v5.9.0 candidate and firmware before v5.2.0) and "Going back to the earlier engine" (renamed from "the
@@ -395,11 +395,12 @@ released engine"; v6.0.0 stable, v5.2.1 the last over-the-air release, the cable
 sees none of the chat and reaches connectors only through sub-agents; the way back). The pages describe; no instruction
 to the model is added. Lanes E2-PAR1 and E2-SRCH3 touch packed docs too: the pack is regenerated at the merge.
 
-PC-0601 (lane E2-FLIP, review flip-docs; owner-facing device copy, outside the catalog: way_back.h, NON_MODEL_FILES):
-on v6.0.0 the /update back NothingOlder answer said "so there is nothing to go back to" though the cable way exists. It
-now reads "... so there is no older release to install over the air. To go back to the earlier engine, turn automatic
-updates off and flash its image over USB: see Going back to the earlier engine in the update guide."
-(test_ota_way_back test_nothing_older_names_the_cable_way). Never sent to a model.
+PC-0601 (lane E2-FLIP, review flip-docs and the rebase onto rb-main 6a7fc5fe7; owner-facing device copy, outside the
+catalog: way_back.h, NON_MODEL_FILES): on v6.0.0 nothing older exists over Wi-Fi, and the web flasher installs the
+latest version (v6.0.0 itself), so the /update back NothingOlder answer sends the person nowhere that does not work:
+"There's no earlier version to go back to from this one (you're on <version>). (ref U08)"; docs/troubleshooting.md
+row U08 carries the cable way back to v5.2.1 for support (test_ota_way_back test_nothing_older_names_the_cable_way).
+Never sent to a model.
 
 ## Re-baselines
 

@@ -291,9 +291,11 @@ engine line the hold guards against moving onto.
 - **Which models count**: the one the device answers with, and the main model of
   every other provider that holds a key. Sub-agent models are not checked. An
   unknown model is held.
-- **What a hold changes**: only the automatic install. The owner gets one line
-  naming the model in place of the usual "available" message, and **Install
-  Update**, `/update` and the device menu install it as before.
+- **What a hold changes**: only the automatic install, which is off until the owner
+  turns on **Automatic updates**. The owner gets one line in place of the usual
+  "ready" message (v5.2.x names the model; from v6.0.0 the line says the version
+  hasn't been checked with the AI service yet), and **Install Update**, `/update`
+  and the device menu install it as before.
 - **Only a move onto the line is held**: from v6.0.0 on, a device already running
   the hold's line is not held, so a device on the new engine takes later releases
   of it by itself whatever its model. A missing or malformed `holdLine` holds.
@@ -441,11 +443,12 @@ of the earlier engine. A device that stays on v5.2.x keeps working as it is and 
 as its update.
 
 **The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
-and no earlier-engine release is newer than v6.0.0. `/update back` first checks the stable
-release (send it again a minute later), then answers that there is no older release to install
-over the air and names the cable way: turn automatic updates off (or the device installs v6.0.0
-again by itself after the restart), then flash the v5.2.1 image of the device's type over USB
-("The cable way back, step by step" below). The web flasher installs v6.0.0, not v5.2.1.
+and no earlier-engine release is newer than v6.0.0. `/update back` first checks (send it again a
+minute later), then answers "There's no earlier version to go back to from this one (you're on
+v6.0.0). (ref U08)". The way back is a cable: turn automatic updates off (or the device installs
+v6.0.0 again by itself after the restart), then install the v5.2.1 image of the device's type over
+USB ("The cable way back, step by step" below). The web flasher installs the latest version,
+v6.0.0, not v5.2.1, and starts the settings over.
 
 v5.2.1 keeps two known defects that v6.0.0 cures, and no v5.2.x release follows to fix them: do
 not use Format Card on it (format the card on a computer), and it can rarely restart by itself
