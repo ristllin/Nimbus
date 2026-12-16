@@ -1,0 +1,1 @@
+Fix: a start that missed the memory card no longer skips importing your earlier conversation

@@ -6,6 +6,42 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.0.1 - A start that misses the memory card no longer skips your earlier conversation
+
+v6.0.1 has one fix. The update line the device shows is docs/release-notes/v6.0.1.txt: "Fix: a start that
+missed the memory card no longer skips importing your earlier conversation".
+
+- **What was wrong.** On v6.0.0, when the device started once without seeing its memory card (replies end
+  with the no-card line, ref S10) and you sent it a message, it kept that exchange on internal flash and
+  marked the earlier engine's conversation as brought over, although nothing had been. When the card was
+  seen again, that exchange became the current conversation, and the earlier engine's conversation was never
+  brought into it. Nothing was deleted: the earlier messages stayed on the card and the assistant finds them
+  when it searches.
+- **Who could meet it.** A device updating from v5.2.x whose first start on the new engine did not see the
+  card, and that got a message before the next restart. It was seen once, on a test board whose update
+  restart from v5.2.1 did not stop the card first. A device already on the new engine that started once
+  without its card kept its conversation as the current one, but in a chat never cleared what was said in
+  between was found by search only after the next /clear.
+- **What changes.** A start that does not see a card holding the device's memories no longer brings over
+  the earlier engine's conversation and no longer marks it as done, also on a second start in a row without
+  the card. The first start that sees the card brings it over exactly as a start with the card does,
+  including the note about earlier messages not shown. What you said while the card was not seen is kept as
+  an earlier conversation on the card, and the assistant's search finds it at once, with no /clear first.
+  The conversation already on the card stays the current one. A device that never had a card works as
+  before.
+- **If your device already met it on v6.0.0.** After the restart the chat went on in a new conversation, and
+  the earlier engine's messages are not in it. They are still on the card, and the assistant finds them when
+  you ask it to search for something you said before the update. v6.0.1 does not move them into the
+  conversation. Nothing else to do.
+- **Who gets it by itself.** The same rule as v6.0.0: a device already on the new engine installs it by
+  itself whatever its model, when automatic updates are on. A device on v5.2.x is offered v6.0.1 with the
+  same hold as v6.0.0 (it installs by itself only on Claude Sonnet 5.5; `/update` installs it on any model).
+
+### Measured
+
+- _to be filled_ (the host suite, the proof on the Nimbus Classic: a start without the card, a message, then a
+  start with it, and the room in the update slot)
+
 ## v6.0.0 - A new assistant engine
 
 The assistant runs on a new engine (engine 2). v6.0.0 replaces the earlier engine (the v5.2.x line): the web
@@ -268,13 +304,8 @@ measured on the release's own code. Every other figure predates the work of 15 a
   a crash in the middle of a turn, a private Mistral connector, the hourly refresh of the model
   lists, the full file store's notice, and Anthropic through the Cumulo router. Going back to v5.2.1 was
   not repeated in the final run (it was last exercised on the bench before the fixes of 15 and 16 Dec).
-- **If the memory card is not seen at the first start after the update** (replies end with the no-card
-  line, ref S10, and the web page shows the storage as internal flash): restart the device before sending
-  it a message. A message sent in that state starts a new conversation, and the earlier engine's
-  conversation is then not brought into it; it stays on the card, unchanged, and is found by search. Seen
-  once after the release, on a test board updating from v5.2.1, whose update restart does not stop the
-  card first (two updates from the v5.9.0 candidate on the same board kept the card). A fix is planned
-  for v6.0.1.
+- **If the memory card is not seen at the first start after the update**, a message sent before the next
+  restart kept the earlier engine's conversation out of the new one. Fixed in v6.0.1 (see v6.0.1 above).
 - **The "Still working on it..." line** is shown on Telegram only, as one new message a turn. It is not
   changed when the turn ends, and it is sent as a reply to your message, so it is not shown when that
   message was deleted meanwhile.
