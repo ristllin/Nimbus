@@ -1000,6 +1000,15 @@ class ChatBinding {
     return clock && memory && d_.transport && d_.files && d_.registry && !cfg_.model.empty() && !cfg_.provider.empty() &&
            !cfg_.host.empty();
   }
+  // Only the chat's own key (generation 0) takes the earlier engine's history: a conversation
+  // that /clear started (<chat>_c<n>, E2-CHAT) begins empty, and the import never fills it. E2-CARD1
+  // (CUM-1037): nor a start that did not reach the card holding it (ChatBindingDeps::importHeld).
+  bool importRunsHere() const {
+    if (!d_.oldEngine || cfg_.chatKey != cfg_.chatId) return false;
+    if (!d_.importHeld || !d_.importHeld()) return true;
+    say("e2: the earlier engine's conversation waits for the card");
+    return false;
+  }
   // E2-MIG: tx::migrate for this chat before the engine opens its log. Digest 0 is asked of the
   // compaction rung (the summarizer) on the same transport.
   void migrateOld() {
@@ -1009,10 +1018,7 @@ class ChatBinding {
     importPending_ = false;
     migrationStatus_ = Status::success();
     migration_ = tx::MigrationOutcome{};
-    // Only the chat's own key (generation 0) takes the earlier engine's history: a conversation
-    // that /clear started (<chat>_c<n>, E2-CHAT) begins empty, and the import never fills it.
-    if (!d_.oldEngine || cfg_.chatKey != cfg_.chatId) return;
-    if (d_.importHeld && d_.importHeld()) return say("e2: the earlier engine's conversation waits for the card");
+    if (!importRunsHere()) return;
     // On the heap: the import runs deep on the device's poll task (the tg_poll stack gate, E2-FIX2B).
     std::unique_ptr<tx::MigrateDeps> mp(new (std::nothrow) tx::MigrateDeps());
     if (!mp) {

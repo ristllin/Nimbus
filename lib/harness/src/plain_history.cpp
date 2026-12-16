@@ -239,8 +239,9 @@ bool earlierRef(const TurnCtx& t, const std::string& s, char sep, uint32_t& g, s
 // carry puts one there, at the next numbers in a row, when the card's own conversation is the chat's first one (which
 // cannot move: the import runs there); a folder that cannot be listed ends the run.
 constexpr uint32_t kAboveProbe = 256;   // as /clear's free-number probe (chat_commands.h kGenerationProbe)
-uint32_t closedAbove(nimbus::orch::tx::TxFiles& f, const TurnCtx& t, uint32_t cur) {
+uint32_t closedAbove(nimbus::orch::tx::TxFiles& f, const TurnCtx& t, bool chained, uint32_t cur) {
   uint32_t top = cur;
+  if (!chained) return top;
   for (std::vector<std::string> names; top - cur < kAboveProbe && top < UINT32_MAX; names.clear()) {
     if (!f.list(std::string(tx::kTxRoot) + "/" + keyOfGeneration(t, top + 1), names) || names.empty()) break;
     ++top;
@@ -548,7 +549,7 @@ tx::Status HistoryTools::searchFrom(const TurnCtx& turn, bool chained, uint32_t 
                                     tx::SearchOutcome& all, uint32_t wallMs) {
   uint32_t cur = 0;
   if (chained) (void)generationOf(turn, cur);
-  const uint32_t top = chained ? closedAbove(*d_.files, turn, cur) : cur;
+  const uint32_t top = closedAbove(*d_.files, turn, chained, cur);
   const size_t maxHits = d_.limits.maxHits;
   all = tx::SearchOutcome{};
   // Closing round (review claim 6): one wall budget for the whole call, however many conversations it goes through.
