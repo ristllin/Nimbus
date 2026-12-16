@@ -427,7 +427,7 @@ static void testOrchShowsThePark(ndtest::Ctx& c) {
   JsonDocument d;
   c.ok(!deserializeJson(d, out.body), "the state parses");
   c.eq(d["parks"][0]["provider"] | "", "cumulo", "the parked provider");
-  c.ok(has(d["parks"][0]["why"] | "", "monthly limit"), "its reason in plain words");
+  c.ok(has(d["parks"][0]["why"] | "", "monthly budget"), "its reason in plain words");   // E2-COPYA: the one cause decision
   c.ok((d["parks"][0]["recheckInS"] | 0) > 0, "its next check");
   clearEnv();
 }
