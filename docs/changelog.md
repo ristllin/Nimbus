@@ -29,7 +29,9 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   keeps reading by itself, for up to about 15 seconds, instead of stopping after 2.5 seconds and leaving it
   to the assistant to ask for more. When it stops short it says truly how far back it read. In an update
   rehearsal on a month of chat, a fact said 18 days before the update went unanswered without this. It
-  works in the first minutes after a restart too, while older messages are still being indexed, and a
+  works in the first minutes after a restart too, while older messages are still being indexed, also on a
+  store restored from a backup (before, such a store could answer "nothing found" in that minute); that
+  first search can take several seconds longer then (about 9 seconds of reading on a month of chat). A
   hosted Nimbus on the new engine now searches the earlier engine's chat too (one window a call; past it
   the answer says how far it read). Before, it read only the part the update brought over and said it
   had searched everything.
