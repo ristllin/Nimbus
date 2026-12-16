@@ -112,7 +112,7 @@ Every command except `/help` is owner-only and runs before any model call.
 
 Since v6.0.0 the new engine is the stable release, and v5.2.1 is the earlier engine's last
 over-the-air release. `/update back` (after its check) answers that there is no earlier version to
-go back to from this one. The way back is a cable: turn automatic updates off, then install the
+go back to over Wi-Fi. The way back is a cable: turn automatic updates off, then install the
 v5.2.1 image of the device's type over USB (`tools/push_firmware.py`); the web flasher installs the
 latest version, not v5.2.1. Files, the standing rules and the conversation stay on the device; the
 earlier engine shows the last 30 days of messages and replies. Notes saved on the new engine stay

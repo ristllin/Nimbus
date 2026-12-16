@@ -31,8 +31,9 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   rehearsal on a month of chat, a fact said 18 days before the update went unanswered without this.
 - **Routines run as long as they did on v5.2.1.** A routine's tool rounds run to the longer of your own
   routine deadline and 180 seconds, the last round at most 90 seconds past it, and a routine that fires
-  while a Telegram message waits acknowledges that message. A provider's "too many requests" answer is
-  recognised from its status alone, and the device waits as long as the provider asks.
+  while a Telegram message waits acknowledges that message. When Telegram answers a reply with "too many
+  requests", the device recognises it from the status alone and waits as Telegram asks, up to 20 seconds a
+  part.
 - **Every message in plain words.** What the device says on the screen, the web page, Telegram and voice
   was rewritten to say what happened and the one next step, without internal names. An error line ends
   with a short reference, for example "(ref U04)", for support; docs/troubleshooting.md lists every
@@ -74,7 +75,7 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   that read this manifest do not read the check, and install v6.0.0 by themselves when automatic updates
   are on (their first start then imports a v5.1.2 store directly; that jump was tried once by cable, on
   an earlier build of the new engine, and never over the air).
-- **Later fixes reach every device already on the new engine.** The hold guards only the move from the
+- **Later fixes reach every device already on v6.0.0 or later.** The hold guards only the move from the
   earlier engine onto the new one. From v6.0.0 on, a device already running the new engine is not held:
   a later v6.0.x installs by itself whatever its model, when automatic updates are on.
 - **Owners of the v5.9.0 candidate.** v5.9.0 does not know that rule yet: it is held from v6.0.0 like an
@@ -92,10 +93,10 @@ assistant engine: keeps tool results in the conversation and uses fewer tokens a
   capability check, the daily update check, a voice-list download or a Cloud link code. It comes back up on
   its own; it was never seen on the bench on a released version.
 - **The way back after v6.0.0 is a cable.** After its check (send it again a minute later), `/update back`
-  answers "There's no earlier version to go back to from this one (you're on v6.0.0). (ref U08)". Turn automatic
+  answers "There's no earlier version to go back to over Wi-Fi (you're on v6.0.0). (ref U08)". Turn automatic
   updates off first, or the device takes v6.0.0 again by itself after the restart. Then flash the v5.2.1
   image of your device type over USB with `tools/push_firmware.py` from the Nimbus source repository
-  (docs/ota.md, "Going back to the earlier engine", lists every step). Files, your rules and the
+  (docs/ota.md, "The cable way back, step by step", lists every step). Files, your rules and the
   conversation stay on the device. v5.2.1 shows the messages and replies of the last 30 days, those on
   v6.0.0 included, as plain text; it does not show v6.0.0's tool results, its summary is the one from before
   the update and catches up, and notes saved on v6.0.0 are kept but not used. After the restart v5.2.1
@@ -141,7 +142,7 @@ a figure from an earlier commit is marked as older than them.
   0.863, tool result recall 0.996 against 0.783, long tool result 0.912 against 0.721.
 - **Format Card, Nimbus Classic:** on the unchanged image 1 format in 5 crashed the device (14 Dec); after
   the fix 16 of 16 formats were clean in that state, on 63c292137 (14 Dec).
-- **Background tasks:** 330 key changes with flat stacks (13 to 15 Dec), 80 of them on the final image
+- **Background tasks:** 330 key changes with flat stacks (13 to 15 Dec), 80 of them on the image of
   a6d2a8895 (15 Dec) on two boards.
 - **Notifier mode:** booted 10 of 10 times on the test build (15 Dec) and 5 of 5 on the production build of
   a6d2a8895 (15 Dec), on the Nimbus Classic and the Freenove board.

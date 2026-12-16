@@ -385,8 +385,8 @@ docs_pack_e2_data.h) were regenerated for docs/harness.md, docs/modes-and-signal
 which quote the new lines.
 
 PC-0600 (lane E2-FLIP, the v6.0.0 release, ruling 238; kind spec, the release's own docs; the engine-2 docs pack a model
-reads with docs.read, outside the class catalog as PC-0345): 121,247 -> 123,162 B of section text (+1,915) against
-rb-main 6a7fc5fe7, kept as small as the truth allows (the hold's maintainer detail and the cable steps are site-only
+reads with docs.read, outside the class catalog as PC-0345): 121,451 -> 123,385 B of section text (+1,934) against
+rb-main 0f1135d03, kept as small as the truth allows (the hold's maintainer detail and the cable steps are site-only
 sections marked pack: exclude). docs/ota.md "Held back by model" (holdLine: a device already on the hold's line is not
 held; v6.0.0 lets only claude-sonnet-5-5 and its dated ids pass, the keyed providers' main models count, not
 sub-agents; the v5.9.0 candidate and firmware before v5.2.0) and "Going back to the earlier engine" (renamed from "the
@@ -398,9 +398,15 @@ to the model is added. Lanes E2-PAR1 and E2-SRCH3 touch packed docs too: the pac
 PC-0601 (lane E2-FLIP, review flip-docs and the rebase onto rb-main 6a7fc5fe7; owner-facing device copy, outside the
 catalog: way_back.h, NON_MODEL_FILES): on v6.0.0 nothing older exists over Wi-Fi, and the web flasher installs the
 latest version (v6.0.0 itself), so the /update back NothingOlder answer sends the person nowhere that does not work:
-"There's no earlier version to go back to from this one (you're on <version>). (ref U08)"; docs/troubleshooting.md
+"There's no earlier version to go back to over Wi-Fi (you're on <version>). (ref U08)"; docs/troubleshooting.md
 row U08 carries the cable way back to v5.2.1 for support (test_ota_way_back test_nothing_older_names_the_cable_way).
 Never sent to a model.
+
+PC-0602 (lane E2-FLIP, the reader of the first rebase, granted by the coordinator; owner-facing device copy, outside the
+catalog: way_back.h noImageLine, lane E2-COPYC's U05 line): after the flip the web flasher installs the latest version,
+so it is no way BACK. The line (no image for the release type, a build that can't update itself, "/update back yes"
+refused as unsupported) now reads "This device can't go back over Wi-Fi. (ref U05)"; docs/troubleshooting.md row U05
+carries the cable steps and keeps the flasher for installing or updating (test_ota_way_back). Never sent to a model.
 
 ## Re-baselines
 

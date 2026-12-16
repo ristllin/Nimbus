@@ -74,13 +74,11 @@ inline BackStep backStep(const BackAsk& a) {
 }
 
 // E2-Z65: the stable release has no image for this release type. The type stays out of the owner's line (the copy
-// pass of 15 Dec 2026: no slugs in a person's words); the way that works is the cable and the web flasher
-// (docs/quick-start/flash.md: Chrome or Edge; a browser install starts the device's settings over).
+// pass of 15 Dec 2026: no slugs in a person's words). Lane E2-FLIP: after the flip the web flasher installs the
+// latest version, which is no way BACK, so the line says only what is true; the cable steps are on support's row.
 inline std::string noImageLine(const char* type) {
   (void)type;
-  return "This device can't go back over Wi-Fi. Connect it to a computer with a USB cable and open "
-         "docs.cumulo-nimbus.ai/flash in Chrome or Edge to go back. That install starts the device's settings over. "
-         "(ref U05)";
+  return "This device can't go back over Wi-Fi. (ref U05)";
 }
 
 // The answer when "/update back yes" could not start its install (requestInstall's code): the cause's own
@@ -123,7 +121,7 @@ inline std::string backLine(BackStep s, const char* latest, const char* running,
       // The regular version is not older than this one (the same version, a newer one, or one it can't read).
       // Lane E2-FLIP: on v6.0.0 nothing older exists over Wi-Fi, and the web flasher installs the latest version
       // (v6.0.0 itself), so the line names neither; the cable way back for support is on its row (ref U08).
-      return "There's no earlier version to go back to from this one (you're on " + r + "). (ref U08)";
+      return "There's no earlier version to go back to over Wi-Fi (you're on " + r + "). (ref U08)";
     case BackStep::NeedPower:
       return "The battery is too low to go back to version " + l + ". Plug the device in, then send /update back yes again.";
     case BackStep::NoImage:

@@ -51,10 +51,12 @@ void test_e2z65_no_image_for_this_type_says_so_and_names_the_usb_way() {
     a.type = "esp32s3";
     TEST_ASSERT_EQUAL_INT(int(BackStep::NoImage), int(backStep(a)));
   }
-  // E2-COPYC (the copy pass of 15 Dec 2026): the type is a slug, so it stays out of the line; the line names the way
-  // that works (the cable and the installer page) and its support reference.
+  // E2-COPYC (the copy pass of 15 Dec 2026): the type is a slug, so it stays out of the line. Lane E2-FLIP: after the
+  // flip the web flasher installs the latest version (no way BACK), so the line says only what is true, with its
+  // support reference; the cable steps are on the support row (U05).
   const std::string line = backLine(BackStep::NoImage, "", "v5.9.0", "test");
-  TEST_ASSERT_TRUE_MESSAGE(line.find("USB") != std::string::npos, line.c_str());
+  TEST_ASSERT_EQUAL_STRING("This device can't go back over Wi-Fi. (ref U05)", line.c_str());
+  TEST_ASSERT_TRUE(line.find("flash") == std::string::npos);
   TEST_ASSERT_TRUE(line.find("(ref U05)") != std::string::npos);
   TEST_ASSERT_TRUE(line.find("test") == std::string::npos);
   TEST_ASSERT_TRUE(line.find("none found") == std::string::npos);
@@ -170,7 +172,7 @@ void test_every_line_is_plain_and_names_the_versions() {
 // itself), so the line sends the person nowhere that does not work; the cable way back is on support's row (U08).
 void test_nothing_older_names_the_cable_way() {
   const std::string line = backLine(BackStep::NothingOlder, "v6.0.0", "v6.0.0");
-  TEST_ASSERT_EQUAL_STRING("There's no earlier version to go back to from this one (you're on v6.0.0). (ref U08)",
+  TEST_ASSERT_EQUAL_STRING("There's no earlier version to go back to over Wi-Fi (you're on v6.0.0). (ref U08)",
                            line.c_str());
   TEST_ASSERT_TRUE(line.find("flash") == std::string::npos);   // the web flasher is no way back from the latest
 }
@@ -200,8 +202,9 @@ void test_the_way_back_refusal_names_its_cause_not_the_code() {
     TEST_ASSERT_EQUAL_MESSAGE(unknown, l.find("(ref U03)") != std::string::npos, c);
   }
   TEST_ASSERT_TRUE(backRefusalLine("need-power").find("/update back yes") != std::string::npos);
-  TEST_ASSERT_TRUE(backRefusalLine("unsupported").find("docs.cumulo-nimbus.ai/flash") != std::string::npos);
-  TEST_ASSERT_TRUE(backCheckRefusalLine("unsupported").find("docs.cumulo-nimbus.ai/flash") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("This device can't go back over Wi-Fi. (ref U05)", backRefusalLine("unsupported").c_str());
+  TEST_ASSERT_EQUAL_STRING("This device can't go back over Wi-Fi. (ref U05)",
+                           backCheckRefusalLine("unsupported").c_str());
   TEST_ASSERT_EQUAL_STRING(checkRefusalCopy("no-wifi"), backCheckRefusalLine("no-wifi").c_str());
 }
 

@@ -110,7 +110,7 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   {"engine2#the-way-back", "The way back",
    R"NIMBUSDOC(Since v6.0.0 the new engine is the stable release, and v5.2.1 is the earlier engine's last
 over-the-air release. `/update back` (after its check) answers that there is no earlier version to
-go back to from this one. The way back is a cable: turn automatic updates off, then install the
+go back to over Wi-Fi. The way back is a cable: turn automatic updates off, then install the
 v5.2.1 image of the device's type over USB (`tools/push_firmware.py`); the web flasher installs the
 latest version, not v5.2.1. Files, the standing rules and the conversation stay on the device; the
 earlier engine shows the last 30 days of messages and replies. Notes saved on the new engine stay
@@ -802,7 +802,7 @@ as its update.
 
 **The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
 and no earlier-engine release is newer than v6.0.0. `/update back` first checks (send it again a
-minute later), then answers "There's no earlier version to go back to from this one (you're on
+minute later), then answers "There's no earlier version to go back to over Wi-Fi (you're on
 v6.0.0). (ref U08)". The way back is a cable: turn automatic updates off (or the device installs
 v6.0.0 again by itself after the restart), then install the v5.2.1 image of the device's type over
 USB ("The cable way back, step by step" below). The web flasher installs the latest version,
@@ -818,9 +818,9 @@ stable channel, checks it and names it; `/update back yes` installs it as a norm
 (the battery check applies) and the device restarts on it in about two minutes.
 
 When the stable release has no image for the device's release type (a test image, or a board
-whose type is not known), `/update back` says the device can't go back over Wi-Fi (ref U05) and
-to go back over USB with the installer page (the web flasher, which installs the stable release
-and sets the type); the type itself is in the device log. The Software update
+whose type is not known), `/update back` says "This device can't go back over Wi-Fi. (ref U05)"; the way back is the
+cable (support's U05 row, "The cable way back, step by step" below), since the web flasher installs
+the latest version; the type itself is in the device log. The Software update
 panel says the same in place of "You are on the latest version." When no stable release is
 published at all (a fork, or between releases), `/update back` says there is nothing to go back
 to yet.
