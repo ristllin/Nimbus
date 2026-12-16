@@ -314,9 +314,7 @@ inline const char* ownerHeldLine(OwnerLine k, bool hisChat = true) {
       case OwnerLine::HeldWaiting:
         return "Another person's chat is waiting for the memory card, so this chat can't start yet. Check that the "
                "memory card is in place, then send your message again.";
-      case OwnerLine::HeldImporting:
-        return "Another person's chat is still loading its earlier conversation. Send your message again in a "
-               "minute.";
+
       default: break;
     }
   }
@@ -328,8 +326,8 @@ inline const char* ownerHeldLine(OwnerLine k, bool hisChat = true) {
     case OwnerLine::HeldWaiting:
       return "Another of your chats is waiting for the memory card, so this chat can't start yet. Send your message "
              "again once the card works again.";
-    case OwnerLine::HeldImporting:
-      return "Another of your chats is still loading its earlier conversation. Send your message again in a minute.";
+    case OwnerLine::HeldImporting:   // true whoever's chat it is: one sentence for both
+      return "Another chat is still loading its earlier conversation. Send your message again in a minute.";
     default: break;
   }
   return ownerLineText(k);
@@ -338,7 +336,7 @@ inline constexpr char kOwnerHeldNoStorageLine[] =
     "Only the chat you used first can run until the device restarts, because the memory card isn't working.";
 inline constexpr char kOwnerHeldNoStorageOtherLine[] =
     "Another person's chat holds the assistant until the device restarts, because the memory card isn't working. "
-    "Check the memory card, then restart the device (unplug it and plug it back in).";
+    "Check the memory card, then restart the device.";
 
 // What the resident binding does with no storage tier: kept for its own chat (`tell`: the change line, once), and
 // another chat is refused with kHeldNoStorageLine.

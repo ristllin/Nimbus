@@ -360,16 +360,13 @@ inline std::string other(const std::string& who, int status, const std::string& 
 }
 // A chat that is not the owner's (a member, a group): a refusal's line with no service words and no owner-only step
 // (the third read; the stored form is unchanged).
+inline constexpr char kMemberRefusedWords[] =
+    "Couldn't answer: @ isn't accepting this device's requests right now. Please let the person who set up this device "
+    "know.";
 inline std::string memberRefused(const std::string& who, nimbus::orch::RefusalWords w, int status) {
-  return fillLine("Couldn't answer: @ isn't accepting this device's requests right now. Please let the person who set "
-                  "up this device know.",
-                  who, refusalRef(w), status);
+  return fillLine(kMemberRefusedWords, who, refusalRef(w), status);
 }
-inline std::string memberModelGone(const std::string& who) {
-  return fillLine("Couldn't answer: @ isn't accepting this device's requests right now. Please let the person who set "
-                  "up this device know.",
-                  who, "A10");
-}
+inline std::string memberModelGone(const std::string& who) { return fillLine(kMemberRefusedWords, who, "A10"); }
 inline std::string memberOther(const std::string& who, int status, bool landed = false) {
   return stepped("Couldn't get an answer from @.", " Send your message again.", who, landed, "A08", status);
 }
