@@ -1,0 +1,5 @@
+{
+  "lane": "E2-SRCH4",
+  "allowance_bytes": 256,
+  "why": "Lane E2-SRCH4: no device code beyond the truth check's person line (deliver.h nothingSavedLine, 10 B longer); the daemon cure is nimbusd only. Same-tree images against 6949fa693 (base and tip built in lanes/E2-SRCH4/nimbus): esp32s3-cyd-e2 6,297,328 B both (0 B, 256,272 B free), esp32s3-cyd 6,297,264 -> 6,297,280 B (+16 B, the line in a 16 B aligned segment), esp32s3-cyd-e1 6,352,288 B both (0 B). The -1.6 KB the gate shows against the recorded baseline is the same at the base built here (the tree's paths), not this lane. Rounded up to 256 B."
+}
