@@ -5876,6 +5876,12 @@ static void test_e2own1_a_download_note_says_its_class_and_never_the_reason_text
   TEST_ASSERT_EQUAL_STRING("[device] download 5 not saved: HTTP 404", plain::fetchNote(h).c_str());
 }
 
+// E2-OWN1 context skills in their own room (main stays under the length gate).
+static void runSkillRoomTests() {
+  RUN_TEST(test_a_context_skill_rides_its_own_room_and_a_too_large_one_is_listed_without_a_word);
+  RUN_TEST(test_e2own1_a_skill_beside_full_pinned_notes_rides_whole_in_its_own_room);
+}
+
 // E2-OWN1 download notes (main stays under the length gate).
 static void runDownloadNoteTests() {
   RUN_TEST(test_e2own1_a_download_outcome_reaches_the_next_turn_as_a_device_note);
@@ -5901,8 +5907,7 @@ int main(int, char**) {
   RUN_TEST(test_later_messages_still_see_the_photo_from_the_card);
   RUN_TEST(test_only_a_head_that_takes_images_gets_the_part);
   RUN_TEST(test_a_blind_head_reads_one_stored_description_and_a_seeing_head_costs_none);
-  RUN_TEST(test_a_context_skill_rides_its_own_room_and_a_too_large_one_is_listed_without_a_word);
-  RUN_TEST(test_e2own1_a_skill_beside_full_pinned_notes_rides_whole_in_its_own_room);
+  runSkillRoomTests();
   RUN_TEST(test_a_turns_usage_is_handed_over_once);
   RUN_TEST(test_compact_now_answers_on_the_chat_and_the_budget_view_is_in_tokens);
   RUN_TEST(test_a_compaction_files_its_summarizer_spend_like_a_turn);
