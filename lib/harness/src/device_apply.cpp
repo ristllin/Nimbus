@@ -21,22 +21,37 @@ using nimbus::orch::ValidatedAction;
 // the failover is already automatic and temporary (head_switch.h): the plain
 // explanation, or "" when the switch may go ahead (an open head, the same provider, or
 // the owner's confirmation in a later message).
-static std::string headPauseRefusal(const ValidatedAction& va, const DeviceApplyDeps& d) {
-  if (!d.headPause || !d.headHost) return std::string();
+struct PauseRefusal {
+  std::string model;    // the summary a model reads (engine 1's next turn, the device tool's result): base words
+  std::string person;   // the risk note the person reads: the owner's words (the one cause decision)
+  bool empty() const { return model.empty(); }
+};
+static PauseRefusal headPauseRefusal(const ValidatedAction& va, const DeviceApplyDeps& d) {
+  PauseRefusal r;
+  if (!d.headPause || !d.headHost) return r;
   const std::string head = d.headHost();
-  if (head.empty() || head == va.orchProvider) return std::string();
+  if (head.empty() || head == va.orchProvider) return r;
   const nimbus::orch::ProviderSlot* h = nimbus::orch::findProviderSlot(head.c_str());
   const std::string headLabel = h ? h->label : head;
-  // The refusal is the device tool's result and engine 1's next-turn summary: a model reads it (E2-COPYA, last read).
-  const std::string closed = nimbus::orch::headPauseNoteForModel(headLabel, d.headPause(head));
+  const nimbus::orch::HeadPause pause = d.headPause(head);
+  // E2-COPYA (the last read): two forms of one note. The model reads its base words; the person reads the owner's.
+  const std::string forModel = nimbus::orch::headPauseNoteForModel(headLabel, pause);
+  const std::string forPerson = nimbus::orch::headPauseNote(headLabel, pause);
   const nimbus::orch::OwnerMessage owner = d.ownerMessage ? d.ownerMessage() : nimbus::orch::OwnerMessage();
   const uint32_t now = d.nowMs ? d.nowMs() : 0;
-  if (nimbus::orch::headSwitchGuard().allow(head, closed, va.orchProvider, va.orchModel, owner, now))
-    return std::string();
+  // The guard is given the model's form: it only keys the pause it refused (the same note again means the same pause)
+  // and never shows it, so which form it gets does not change what it decides as long as it is always the same one.
+  if (nimbus::orch::headSwitchGuard().allow(head, forModel, va.orchProvider, va.orchModel, owner, now)) return r;
   const nimbus::orch::ProviderSlot* t = nimbus::orch::findProviderSlot(va.orchProvider.c_str());
   // A turn the owner did not write learns no more than that the head stays.
-  if (!owner.present()) return headLabel + " stays the main provider: only the owner can move it.";
-  return nimbus::orch::headSwitchRefusal(closed, t ? t->label : va.orchProvider);
+  if (!owner.present()) {
+    r.model = r.person = headLabel + " stays the main provider: only the owner can move it.";
+    return r;
+  }
+  const std::string target = t ? t->label : va.orchProvider;
+  r.model = nimbus::orch::headSwitchRefusal(forModel, target);
+  r.person = nimbus::orch::headSwitchRefusal(forPerson, target);
+  return r;
 }
 
 // A reason as it rides a summary token and the log: printable ASCII, one line, bounded.
@@ -214,7 +229,7 @@ void applyConfig(const ValidatedAction& va, const ActionCaller& c, const DeviceA
 }
 
 void applyOrchModel(const ValidatedAction& va, const DeviceApplyDeps& d, std::string* riskNote, DeviceOutcome& out) {
-  std::string paused;   // why a pause keeps the head where it is ("" = it does not)
+  PauseRefusal paused;   // why a pause keeps the head where it is (empty = it does not)
   // The agent reroutes its OWN provider host + model (owner: "switch to opus").
   // Validate the model against that provider's choice list, then set BOTH host
   // and model - NVS-only, any-task safe. Keys + provider PRIORITY stay owner-only
@@ -234,8 +249,8 @@ void applyOrchModel(const ValidatedAction& va, const DeviceApplyDeps& d, std::st
   } else if (!(paused = headPauseRefusal(va, d)).empty()) {
     // A pause is no reason to move the owner's head: nothing changes, and the reply
     // carries why (whatever the model chose to say).
-    out.summary += "orch_model(no change) " + va.orchProvider + "/" + va.orchModel + ": " + paused + " ";
-    if (riskNote) *riskNote += "\n" + paused;
+    out.summary += "orch_model(no change) " + va.orchProvider + "/" + va.orchModel + ": " + paused.model + " ";
+    if (riskNote) *riskNote += "\n" + paused.person;   // the person's form (E2-COPYA, the last read)
   } else if (!d.setOrchHostModel) {
     out.summary += "orch_model(no change) " + va.orchProvider + "/" + va.orchModel +
                    ": this host cannot change its model ";

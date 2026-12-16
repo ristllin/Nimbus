@@ -610,11 +610,20 @@ static void test_every_closed_head_keeps_the_head_and_backs_no_switch_claim() {
   Rec r;
   PausedHead h;
   h.pause = nimbus::orch::HeadPause{0, ParkKind::Billing, false, 400};
-  const std::string sum = switchTo(r, h, "mistral", "switch to mistral");
+  h.owner = "switch to mistral";
+  h.msg = 9001;
+  ApplyDeps d = pausedDeps(r, h);
+  std::string risk;
+  const std::string sum = agent::applyDeviceElement(R"({"type":"orch_model","provider":"mistral","model":"good-latest"})",
+                                                    false, "1001", d, &risk);
+  // The summary (a model reads it) carries the base words; the risk note (the person reads it) the owner's words.
   TEST_ASSERT_TRUE_MESSAGE(sum.find("Anthropic is out of credit; replies already fail over automatically and return to "
                                     "Anthropic once credit is added.") != std::string::npos,
                            sum.c_str());
-  TEST_ASSERT_TRUE(nimbus::orch::headPauseNote("Anthropic", h.pause).find("is refusing this account") != std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(risk.find("Anthropic is refusing this account, usually for its credit or a limit set on it") !=
+                               std::string::npos,
+                           risk.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(risk.find("out of credit") == std::string::npos, risk.c_str());
 }
 
 // ---- orch_model validation --------------------------------------------------

@@ -1,13 +1,13 @@
 {
   "lane": "E2-COPYA",
-  "allowance_bytes": 6144,
+  "allowance_bytes": 7168,
   "envs": {
-    "esp32s3-e2": 6144,
-    "esp32s3-cyd-e2": 6144,
-    "test-e2": 6144,
-    "test-cyd-e2": 6144,
+    "esp32s3-e2": 7168,
+    "esp32s3-cyd-e2": 7168,
+    "test-e2": 7168,
+    "test-cyd-e2": 7168,
     "esp32s3": 0,
     "esp32s3-cyd": 0
   },
-  "why": "the owner's copy pass of 15 Dec 2026, surface 'a turn', through its third read (the coordinator's bound: up to 6,144 B an env). The person's lines and the stored rows as two forms (the stored rows at their base words), the one cause decision's words for every place, the owner and member forms. Measured base rb-main 5935605d9 vs tip in the lane worktree: esp32s3-cyd-e2 image 6,269,200 -> 6,275,248 B (+6048; code +6082, docs pack -34); esp32s3-cyd 6,353,264 -> 6,349,888 B (-3,376) before the last read's commits."
+  "why": "the owner's copy pass of 15 Dec 2026, surface 'a turn', through its third read (the coordinator's ruling of 16 Dec 2026: lines are not trimmed to fit an image figure; 7,168 B on the engine-2 envs). The person's lines and the stored rows as two forms (the stored rows at their base words), the one cause decision's words for every place, the owner and member forms. Measured base rb-main 5935605d9 vs tip in the lane worktree: esp32s3-cyd-e2 image 6,269,200 -> 6,275,952 B (+6,752; code +6786, docs pack -34); esp32s3-cyd 6,353,264 -> 6,349,888 B (-3,376) on 9337f4d2e."
 }

@@ -336,7 +336,7 @@ inline constexpr char kOwnerHeldNoStorageLine[] =
     "Only the chat you used first can run until the device restarts, because the memory card isn't working.";
 inline constexpr char kOwnerHeldNoStorageOtherLine[] =
     "Another person's chat holds the assistant until the device restarts, because the memory card isn't working. "
-    "Check the memory card, then restart the device.";
+    "Check the memory card, then restart the device (unplug it and plug it back in).";
 
 // What the resident binding does with no storage tier: kept for its own chat (`tell`: the change line, once), and
 // another chat is refused with kHeldNoStorageLine.
