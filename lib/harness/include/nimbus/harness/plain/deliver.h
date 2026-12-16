@@ -515,6 +515,7 @@ class ProgressReporter {
   static std::string finalText(bool answered = true);
 
  private:
+  bool due(const ProgressEvent& e) const;   // whether the event sends or edits the line now
   bool show(const std::string& line, uint32_t nowMs);
   ProgressDeps deps_;
   std::string chatId_;

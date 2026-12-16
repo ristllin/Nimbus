@@ -413,24 +413,26 @@ void ProgressReporter::open(const TurnCtx& turn, uint32_t startedMs) {
 bool ProgressReporter::tick(const ProgressEvent& e) {
   if (!open_ || quiet_ || !deps_.send) return false;
   if (e.kind == ProgressKind::ToolRound) ++steps_;
+  if (!due(e)) return false;
+  try {
+    return show(text(e, e.nowMs - startedMs_), e.nowMs);
+  } catch (const std::bad_alloc&) {
+    return false;
+  }
+}
+
+bool ProgressReporter::due(const ProgressEvent& e) const {
   const uint32_t since = e.nowMs - lastVisibleMs_;
-  bool due = false;
   // A soft guard a progressing turn passed is always shown where the line edits in place (ruling
   // 84 items 2 and 3; lane RB-X3); otherwise it keeps the first-line threshold and the 60 s rule.
   // A wait for the summary is shown at once too (ruling 98 item 1: the turn says it waits for it).
   const bool soft = e.kind == ProgressKind::SoftGuard || e.kind == ProgressKind::Summary;
   // A send the channel did not take gets one more try, no sooner than kProgressEditMs (E2-PROG1).
   if (!lines_)
-    due = tries_ < kProgressMaxTries && (e.kind == ProgressKind::Summary || since >= kProgressFirstMs) &&
-          (!tried_ || e.nowMs - triedMs_ >= kProgressEditMs);
-  else if (haveMsg_) due = soft || since >= kProgressEditMs;
-  else due = lines_ < kProgressMaxLines && since >= kProgressNewLineMs;
-  if (!due) return false;
-  try {
-    return show(text(e, e.nowMs - startedMs_), e.nowMs);
-  } catch (const std::bad_alloc&) {
-    return false;
-  }
+    return tries_ < kProgressMaxTries && (e.kind == ProgressKind::Summary || since >= kProgressFirstMs) &&
+           (!tried_ || e.nowMs - triedMs_ >= kProgressEditMs);
+  if (haveMsg_) return soft || since >= kProgressEditMs;
+  return lines_ < kProgressMaxLines && since >= kProgressNewLineMs;
 }
 
 bool ProgressReporter::show(const std::string& line, uint32_t nowMs) {

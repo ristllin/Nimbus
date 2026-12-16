@@ -6235,6 +6235,19 @@ static void runDownloadNoteTests() {
   RUN_TEST(test_e2own1_a_download_note_says_its_class_and_never_the_reason_text);
 }
 
+// Lanes E2-PAR1 and E2-PROG1: one progress line a person's turn.
+static void runProgressLineTests() {
+  RUN_TEST(test_the_progress_line_is_bound_and_a_short_turn_sends_none);
+  RUN_TEST(test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn);  RUN_TEST(test_e2prog1_a_refused_progress_send_is_tried_once_a_turn);
+  RUN_TEST(test_e2prog1_a_failed_send_is_the_turns_line);
+  RUN_TEST(test_e2prog1_the_engines_turn_number_keeps_the_line);
+  RUN_TEST(test_e2prog1_one_line_a_persons_turn_for_every_mix);
+  RUN_TEST(test_e2prog1_a_send_that_never_left_may_be_tried_again);
+  RUN_TEST(test_e2prog1_one_reporter_across_turns_in_one_chat);
+  RUN_TEST(test_e2prog1_at_most_two_tries_a_turn);
+  RUN_TEST(test_e2prog1_the_telegram_dep_marks_a_send_that_did_not_leave);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
@@ -6260,16 +6273,7 @@ int main(int, char**) {
   RUN_TEST(test_a_compaction_files_its_summarizer_spend_like_a_turn);
   RUN_TEST(test_a_compaction_sends_nothing_while_its_provider_is_parked);
   RUN_TEST(test_a_limit_crossed_inside_a_turn_stops_its_next_request);
-  RUN_TEST(test_the_progress_line_is_bound_and_a_short_turn_sends_none);
-  RUN_TEST(test_e2par1_one_plain_progress_line_and_only_on_a_persons_turn);
-  RUN_TEST(test_e2prog1_a_refused_progress_send_is_tried_once_a_turn);
-  RUN_TEST(test_e2prog1_a_failed_send_is_the_turns_line);
-  RUN_TEST(test_e2prog1_the_engines_turn_number_keeps_the_line);
-  RUN_TEST(test_e2prog1_one_line_a_persons_turn_for_every_mix);
-  RUN_TEST(test_e2prog1_a_send_that_never_left_may_be_tried_again);
-  RUN_TEST(test_e2prog1_one_reporter_across_turns_in_one_chat);
-  RUN_TEST(test_e2prog1_at_most_two_tries_a_turn);
-  RUN_TEST(test_e2prog1_the_telegram_dep_marks_a_send_that_did_not_leave);
+  runProgressLineTests();   // E2-PAR1 and E2-PROG1
   RUN_TEST(test_e2par1_a_fire_gets_the_chats_pace_and_an_ack_as_no_persons_turn);
   RUN_TEST(test_e2par1_a_fire_in_the_web_chat_acknowledges_a_waiting_message);
   RUN_TEST(test_a_step_of_the_turn_reaches_the_progress_hook_that_acknowledges_a_second_message);
