@@ -855,7 +855,9 @@ wire (`test/support/tx_battery/stub_wire.h`, replaced by the real wire as each l
   pass of 15 Dec 2026, lane E2-COPYA). The first line goes out after 20 s with no visible update;
   where the channel can edit, the same message is edited at most every 10 s when its words change
   and reads "Done." when a reply went out, "Stopped." when none did (the time and the steps go to the log); where it cannot, one
-  line a turn (lane E2-PAR1, as the released engine). A turn no person started (a wake-up, a reminder, a sub-agent's report)
+  line a turn (lane E2-PAR1, as the released engine). No device channel edits the line today: a Telegram chat gets
+  the one line (sent as a reply to the person's message) and the web, serial and voice chats show none. The send
+  attempt is the turn's line even when it fails, and the engine's turn number never reopens it (lane E2-PROG1). A turn no person started (a wake-up, a reminder, a sub-agent's report)
   shows no line and no typing: the binding holds the reporter quiet and tells the device's hook
   (`ProgressEvent::person`), which still acknowledges a message that arrives meanwhile. Progress lines are their own class: they go through the binding's `ProgressDeps`, never
   through `deliverTurn`, are never stored as transcript items, never count as the answer or as
