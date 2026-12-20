@@ -1455,6 +1455,10 @@ class ChatBinding {
     say(("e2: summarizer " + r.host + " held, no request: " + why).c_str());
     return true;
   }
+  // E2-CCH1: the owner chose the 1-hour cache lifetime (no settings hook: 5 minutes).
+  bool cacheLong() const {
+    return d_.e2Settings && nimbus::orch::tx::clampSettings(d_.e2Settings()).cacheMin == nimbus::orch::tx::kCacheMinLong;
+  }
   EngineDeps deps() {
     EngineDeps e;
     e.platform = d_.platform;
@@ -1470,9 +1474,7 @@ class ChatBinding {
     if (d_.recentFiles) e.recentFiles = d_.recentFiles(who_);
     e.stablePrefix = true;   // lane E2-CACHE: a person's chat keeps its system part across switches
     // E2-CCH1: the owner's cache lifetime (5 minutes unless he chose 1 hour), read at each turn open.
-    e.cacheLong = [this] {
-      return d_.e2Settings && nimbus::orch::tx::clampSettings(d_.e2Settings()).cacheMin == nimbus::orch::tx::kCacheMinLong;
-    };
+    e.cacheLong = [this] { return cacheLong(); };
     e.recallAtOpen = cfg_.recallAtOpen;   // E2-Z6 G09: older lines of this chat at a person's turn open
     if (d_.progress.send || d_.onProgress)
       e.progress = [this](const ProgressEvent& ev) {

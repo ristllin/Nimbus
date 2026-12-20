@@ -41,7 +41,9 @@ def _draw(rows: list) -> list[str]:
         "\nconst rows = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
         "\nprocess.stdout.write(JSON.stringify(rows.map(_e2Row)));"
     )
-    out = subprocess.run([node, "-e", code], input=json.dumps(rows), capture_output=True, text=True, timeout=60, check=True)
+    out = subprocess.run(
+        [node, "-e", code], input=json.dumps(rows), capture_output=True, text=True, timeout=60, check=True
+    )
     return json.loads(out.stdout)
 
 
@@ -71,7 +73,7 @@ def test_the_cache_lifetime_row_offers_five_minutes_and_an_hour():
         assert len(cache) == 1
         assert [c[0] for c in cache[0][5]] == [5, 60]
         assert cache[0][4] in (5, 60)
-        assert "—" not in json.dumps(cache[0], ensure_ascii=False)   # no em dash in copy
+        assert chr(0x2014) not in json.dumps(cache[0], ensure_ascii=False)  # no em dash in copy
 
 
 def test_an_old_five_element_row_still_draws_a_number():
