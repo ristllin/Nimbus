@@ -125,7 +125,12 @@ struct Chat {
     }
     const auto up = [this](nimbus::orch::TurnImages& set) { return upload(set); };
     px.fileId = agent::providers::photoFileId(b->chatKey, nullptr, ref, up, b->ms, renewMs);
-    if (px.fileId.empty()) px.fileId = agent::providers::earlierPhotoFileId(b->chatKey, ref, px.bytes, px.len, px.mime, up, b->ms);
+    if (!px.fileId.empty()) return;
+    nimbus::orch::TurnImage copy;
+    copy.bytes = px.bytes;
+    copy.len = px.len;
+    copy.mime = px.mime;
+    px.fileId = agent::providers::earlierPhotoFileId(b->chatKey, ref, copy, up, b->ms);
   }
   std::vector<tx::Part> album(int n, size_t size = 60000) {
     std::vector<tx::Part> parts;
@@ -296,72 +301,101 @@ struct Lcg {
     return (s >> 8) % n;
   }
 };
+// One turn's event: a cold gap, an expiry, a restart or a head change, and the gap before it.
+struct TurnEvent {
+  bool cold = false, headChanged = false;
+  uint32_t gap = 0;
+  int arrive = 0;
+};
+inline TurnEvent nextEvent(Chat& c, Lcg& r) {
+  TurnEvent e;
+  const uint32_t ev = r.next(20);
+  e.gap = 60 + r.next(180);
+  if (ev == 0) e.gap = 2 * 3600, e.cold = true;   // an expiry: every id past the provider's two hours
+  else if (ev == 1) e.gap = 400, e.cold = true;    // a cold gap
+  else if (ev == 2) c.restart();
+  else if (ev == 3 && (c.wire == Wire::AnthropicId || c.wire == Wire::AnthropicInline)) {
+    c.b->modelOverride = c.b->modelOverride == "claude-haiku-5-5" ? "claude-sonnet-5-5" : "claude-haiku-5-5";
+    e.headChanged = true;
+  }
+  e.arrive = ev >= 14 ? 1 + (int)r.next(ev == 19 ? 10 : 3) : 0;
+  return e;
+}
+// What the run saw before: each photo's form in the last request, the photos that left view, that request's body.
+struct Seen {
+  std::vector<Form> forms;
+  std::vector<bool> left;
+  std::string body;
+};
+inline bool isImage(Form f) { return f == Form::Pixels || f == Form::Id; }
+// A photo that left view: no older message's photo may still be an image.
+inline void onlyOldestLeft(const Chat& c, const std::vector<Form>& now, int i, const char* where) {
+  char msg[200];
+  for (int j = 0; j < i; ++j) {
+    std::snprintf(msg, sizeof msg, "%s: photo %d left view while older %d stayed", where, i, j);
+    TEST_ASSERT_FALSE_MESSAGE(c.albumOf[j] != c.albumOf[i] && isImage(now[j]), msg);
+  }
+}
+// Each photo's form against the request before: no re-entry, only the oldest message leaves, no id changes when warm.
+// True when a photo left view (a budget eviction).
+inline bool checkForms(Chat& c, const TurnEvent& e, Seen& seen, const std::vector<Form>& now, const std::string& body,
+                       const char* where) {
+  bool evicted = false;
+  char msg[200];
+  seen.left.resize(now.size(), false);
+  for (int i = 0; i < (int)seen.forms.size(); ++i) {
+    std::snprintf(msg, sizeof msg, "%s: photo %d came back into view", where, i);
+    if (!e.headChanged) TEST_ASSERT_FALSE_MESSAGE(seen.left[i] && isImage(now[i]), msg);
+    if (isImage(seen.forms[i]) && !isImage(now[i])) {
+      seen.left[i] = evicted = true;
+      onlyOldestLeft(c, now, i, where);
+    }
+    const bool warmId = !e.cold && !e.headChanged && seen.forms[i] == Form::Id && now[i] == Form::Id;
+    std::snprintf(msg, sizeof msg, "%s: photo %d changed its id inside a warm window", where, i);
+    if (warmId) TEST_ASSERT_TRUE_MESSAGE(has(body, c.ids[refOf(i)]) && has(seen.body, c.ids[refOf(i)]), msg);
+  }
+  return evicted;
+}
+// Everything before the earlier request's newest owner text opens the later request byte for byte.
+inline void checkPrefix(const std::string& prevBody, const std::string& prevText, const std::string& body, const char* where) {
+  const std::string a = movingFieldsOut(prevBody), b = movingFieldsOut(body);
+  const size_t at = a.find(prevText);
+  TEST_ASSERT_TRUE(at != std::string::npos);
+  const size_t open = a.rfind("\"role\":\"user\"", at);
+  TEST_ASSERT_TRUE(open != std::string::npos);
+  if (b.compare(0, open, a, 0, open) != 0) dump(a + "\n=====\n" + b);
+  char msg[200];
+  std::snprintf(msg, sizeof msg, "%s: the bytes before the last turn changed", where);
+  TEST_ASSERT_TRUE_MESSAGE(b.compare(0, open, a, 0, open) == 0, msg);
+}
 inline void propertyRun(Wire w, uint32_t seed, int& pairs, int& evictions) {
   Chat c(w);
   Lcg r{seed};
   plain::TurnOutcome out;
-  std::string prevBody, prevText, prevModel;
-  std::vector<Form> prevForms;
-  std::vector<bool> left;   // a photo that left view (its line where it was an image)
+  Seen seen;
+  std::string prevText;
   for (int t = 0; t < 16; ++t) {
-    const uint32_t ev = r.next(20);
-    bool cold = false, headChanged = false;
-    uint32_t gap = 60 + r.next(180);
-    if (ev == 0) gap = 2 * 3600, cold = true;   // an expiry: every id past the provider's two hours
-    else if (ev == 1) gap = 400, cold = true;    // a cold gap
-    else if (ev == 2) c.restart();
-    else if (ev == 3 && (w == Wire::AnthropicId || w == Wire::AnthropicInline)) {
-      c.b->modelOverride = c.b->modelOverride == "claude-haiku-5-5" ? "claude-sonnet-5-5" : "claude-haiku-5-5";
-      headChanged = true;
-    }
-    c.b->advance(gap);
-    const int arrive = ev >= 14 ? 1 + (int)r.next(ev == 19 ? 10 : 3) : 0;
+    const TurnEvent e = nextEvent(c, r);
+    c.b->advance(e.gap);
     const std::string text = "tq" + std::to_string(t) + "z";
-    TXB_OK(c.turn(text, out, c.album(arrive)));
+    TXB_OK(c.turn(text, out, c.album(e.arrive)));
     const std::string body = c.last();
     std::vector<Form> forms;
     for (int i = 0; i < c.photos; ++i) forms.push_back(c.formIn(body, i));
-    left.resize(c.photos, false);
-    bool evicted = false;
-    for (int i = 0; i < (int)prevForms.size(); ++i) {
-      const bool was = prevForms[i] == Form::Pixels || prevForms[i] == Form::Id;
-      const bool is = forms[i] == Form::Pixels || forms[i] == Form::Id;
-      char msg[160];
-      std::snprintf(msg, sizeof msg, "%s seed %u turn %d: photo %d came back into view", wireName(w), seed, t, i);
-      if (!headChanged) TEST_ASSERT_FALSE_MESSAGE(left[i] && is, msg);
-      if (was && !is) {
-        left[i] = true;
-        evicted = true;
-        for (int j = 0; j < i; ++j) {   // only the oldest go: no older message's photo stays an image while a newer one left
-          if (c.albumOf[j] == c.albumOf[i]) continue;   // one message's photos go in its order
-          std::snprintf(msg, sizeof msg, "%s seed %u turn %d: photo %d left view while older %d stayed", wireName(w), seed, t, i, j);
-          TEST_ASSERT_FALSE_MESSAGE(forms[j] == Form::Pixels || forms[j] == Form::Id, msg);
-        }
-      }
-      if (!cold && !headChanged && prevForms[i] == Form::Id && forms[i] == Form::Id) {
-        std::snprintf(msg, sizeof msg, "%s seed %u turn %d: photo %d changed its id inside a warm window", wireName(w), seed, t, i);
-        const std::string id = c.ids[refOf(i)];
-        TEST_ASSERT_TRUE_MESSAGE(has(body, id) && has(prevBody, id), msg);
-      }
-    }
+    char where[96];
+    std::snprintf(where, sizeof where, "%s seed %u turn %d", wireName(w), seed, t);
+    const bool evicted = checkForms(c, e, seen, forms, body, where);
     evictions += evicted;
-    if (!prevBody.empty() && !cold && !headChanged && !evicted) {
-      const std::string a = movingFieldsOut(prevBody), b = movingFieldsOut(body);
-      const size_t at = a.find(prevText);
-      TEST_ASSERT_TRUE(at != std::string::npos);
-      const size_t open = a.rfind("\"role\":\"user\"", at);
-      TEST_ASSERT_TRUE(open != std::string::npos);
-      char msg[160];
-      std::snprintf(msg, sizeof msg, "%s seed %u turn %d: the bytes before the last turn changed", wireName(w), seed, t);
-      if (b.compare(0, open, a, 0, open) != 0) dump(a + "\n=====\n" + b);
-      TEST_ASSERT_TRUE_MESSAGE(b.compare(0, open, a, 0, open) == 0, msg);
+    if (!seen.body.empty() && !e.cold && !e.headChanged && !evicted) {
+      checkPrefix(seen.body, prevText, body, where);
       ++pairs;
     }
-    prevBody = body;
+    seen.body = body;
+    seen.forms = forms;
     prevText = text;
-    prevForms = forms;
   }
 }
+
 inline void test_the_cached_prefix_only_grows_on_every_wire() {
   for (Wire w : {Wire::AnthropicId, Wire::AnthropicInline, Wire::OpenAI, Wire::Mistral, Wire::Routed, Wire::Zai}) {
     int pairs = 0, evictions = 0;

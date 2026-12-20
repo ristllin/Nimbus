@@ -298,11 +298,11 @@ std::string photoFileId(const std::string& chatKey, nimbus::orch::TurnImages* ar
 // turn's open: 0 while a request named one of the chat's ids within `lifetimeMs` (the cache may be warm: no id
 // changes), else the age past which a kept id is renewed now (it would reach the provider's expiry inside the next warm
 // window); photoFileId's `renewOlderMs` takes it. earlierPhotoFileId uploads an earlier photo with no held id from its
-// card copy (`bytes`, borrowed for the call) and keeps the id; "" when the upload failed (the photo goes inline).
+// card copy (`copy`, its bytes borrowed for the call) and keeps the id; "" when the upload failed (the photo goes inline).
 uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lifetimeMs);
-std::string earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const uint8_t* bytes, size_t len,
-                               const std::string& mime, const std::function<int(nimbus::orch::TurnImages&)>& upload,
-                               uint32_t nowMs);
+// `copy`: the card copy (its bytes, len and mime; its ref is set here from `ref`).
+std::string earlierPhotoFileId(const std::string& chatKey, const std::string& ref, nimbus::orch::TurnImage copy,
+                               const std::function<int(nimbus::orch::TurnImages&)>& upload, uint32_t nowMs);
 
 // ---- head-orchestrator turns (std::string space) ----------------------------
 // Same contract as the engine's ProviderTurnFn: send system(instructions) +

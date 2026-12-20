@@ -736,6 +736,11 @@ bool photoLinePiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part&
   return true;
 }
 
+// E2-PHO1: an earlier photo the head would take by id came back as bytes (its upload failed): the inline budget holds it.
+bool cameBackInline(const Builder& b, const tx::Item& u, const std::string& ref, const PhotoBytes& px) {
+  return px.fileId.empty() && !b.in.inlineOnly && u.turn != b.in.turn->turn && overInlineBudget(b, ref, true);
+}
+
 bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, bool opens) {
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   bool absent = photoAbsent(b.in, p.ref, why);
@@ -743,10 +748,7 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
   const bool shown = !absent && carriedInView(b, pos, p.ref);
   PhotoBytes px;
   const bool got = shown && readInView(b, p.ref, px);
-  // E2-PHO1: a photo the head would take by id came back as bytes (its upload failed): the inline budget holds it.
-  if (got && px.fileId.empty() && !b.in.inlineOnly && u.turn != b.in.turn->turn && overInlineBudget(b, p.ref, true)) {
-    return photoLinePiece(b, u, idx, p, opens, nullptr);
-  }
+  if (got && cameBackInline(b, u, p.ref, px)) return photoLinePiece(b, u, idx, p, opens, nullptr);
   if (got && !rowTakes(b.f.rules, (size_t)(pos - b.f.photos.begin()), px)) {
     absent = true;
     why = tx::PhotoAbsent::OverLimit;

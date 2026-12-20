@@ -7,6 +7,7 @@
 #include "nimbus/orch/tx/log.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -401,12 +402,29 @@ const NumKey kNumKeys[] = {
     {"attempts", 0, 255, 0, [](HeadState& h, uint64_t v) { h.attempts = static_cast<uint8_t>(v); }},
 };
 
+// The list keys: true when `key` is one (its read's answer in `ok`).
+bool headList(const std::string& key, HeadCursor& c, HeadState& h, bool& ok) {
+  struct ListKey {
+    const char* key;
+    std::vector<std::string> HeadState::*list;
+    size_t max;
+  };
+  static const ListKey kLists[] = {{"pinned", &HeadState::pinned, SIZE_MAX},
+                                   {"refused_photos", &HeadState::refusedPhotos, kHeadMaxRefusedPhotos},
+                                   {"kept_ids", &HeadState::keptIds, kHeadMaxKeptIds}};   // E2-PHO1
+  for (const ListKey& k : kLists) {
+    if (key != k.key) continue;
+    ok = readStrList(c, h.*k.list) && (h.*k.list).size() <= k.max;
+    return true;
+  }
+  return false;
+}
+
 bool headField(const std::string& key, HeadCursor& c, HeadState& h, std::vector<uint64_t>& rows, unsigned& seen) {
   if (key == "profile") return readStr(c, h.profile, kHeadMaxString);
-  if (key == "pinned") return readStrList(c, h.pinned);
-  if (key == "refused_photos") return readStrList(c, h.refusedPhotos) && h.refusedPhotos.size() <= kHeadMaxRefusedPhotos;
   if (key == "n_rows") return readRows(c, rows);
-  if (key == "kept_ids") return readStrList(c, h.keptIds) && h.keptIds.size() <= kHeadMaxKeptIds;
+  bool listOk = false;
+  if (headList(key, c, h, listOk)) return listOk;
   if (c.p < c.end && (*c.p == '"' || *c.p == '[')) {   // a key a newer writer added
     std::string skip;
     std::vector<std::string> skipList;

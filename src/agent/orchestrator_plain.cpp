@@ -678,7 +678,11 @@ plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out) {
   const plain::Status st = carriedPhoto(ref, out);
   if (!st.ok()) return st;
   const auto upload = [](nimbus::orch::TurnImages& set) { return providers::uploadTurnPhotos(deviceProviderDeps(), set); };
-  out.fileId = providers::earlierPhotoFileId(s_fileIdChat, ref, out.bytes, out.len, out.mime, upload, now);
+  nimbus::orch::TurnImage copy;
+  copy.bytes = out.bytes;
+  copy.len = out.len;
+  copy.mime = out.mime;
+  out.fileId = providers::earlierPhotoFileId(s_fileIdChat, ref, copy, upload, now);
   if (out.fileId.empty()) return st;
   out.bytes = nullptr;
   dropCarriedCopy(ref);
