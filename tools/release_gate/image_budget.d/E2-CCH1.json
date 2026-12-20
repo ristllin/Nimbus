@@ -1,0 +1,6 @@
+{
+  "lane": "E2-CCH1",
+  "allowance_bytes": 2560,
+  "envs": {"esp32s3-cyd-e2": 2304, "esp32s3-cyd": 2304, "esp32s3-e2": 2560, "test-e2": 2560, "esp32s3-cyd-e1": 256},
+  "why": "Lane E2-CCH1 (v6.1.0 item C1, share 2,560 B in P/IMAGE-BUDGET-v6.1.0.md): the cache lifetime setting (tx::EngineSettings::cacheMin, settingWrite and settingsFromNvs, cacheMinText and its refusal sentence), the turn-open latch (TurnSetup::longCache), the page's choice row and its renderer, the device.control knob cacheMin, device.status cfg.cacheMin, the 31 B declaration. Same-tree code bytes against e73490a40 (check_image_size.measure, lanes/E2-CCH1/evidence/cch1-image-base.json and cch1-image-tip.json at f734423f7): esp32s3-cyd-e2 +2,250 B, esp32s3-cyd +2,266 B, esp32s3-e2 +2,378 B, test-e2 +2,362 B, esp32s3-cyd-e1 +218 B, each rounded up to 256 B. Docs pack +870 B on each (counted apart)."
+}
