@@ -409,6 +409,24 @@ static void test_config_owner_knobs_round2() {
   TEST_ASSERT_FALSE(a.allowed);
 }
 
+// E2-CCH1: the cache lifetime knob takes 5 or 60 minutes and nothing else (a string, a bool, another number are
+// ignored: no flag), and it is a known knob (never reported as unknown).
+static void test_cache_min_knob_takes_five_or_sixty_only() {
+  for (int v : {5, 60}) {
+    const ValidatedAction a = validateJson(("{\"type\":\"config\",\"cacheMin\":" + std::to_string(v) + "}").c_str());
+    TEST_ASSERT_TRUE(a.allowed);
+    TEST_ASSERT_TRUE(a.hasCacheMin);
+    TEST_ASSERT_EQUAL(v, (int)a.cacheMin);
+  }
+  for (const char* bad : {"0", "30", "61", "3600", "-5", "\"60\"", "true", "null", "60.5"}) {
+    const ValidatedAction a = validateJson((std::string("{\"type\":\"config\",\"cacheMin\":") + bad + "}").c_str());
+    TEST_ASSERT_FALSE_MESSAGE(a.hasCacheMin, bad);
+  }
+  JsonDocument d;
+  deserializeJson(d, "{\"type\":\"config\",\"cacheMin\":60}");
+  TEST_ASSERT_EQUAL_STRING("", nimbus::orch::unknownConfigKeys(d.as<JsonVariantConst>()).c_str());
+}
+
 // The schema header itself: must parse as JSON (it is sent verbatim to every
 // provider), require every top-level turn field, and carry the generated
 // description on each - the single-source contract this repo standardizes on.
@@ -556,6 +574,7 @@ int main() {
   RUN_TEST(test_flat_config_allowed_and_protected);
   RUN_TEST(test_config_talk_to_configure_knobs);
   RUN_TEST(test_config_owner_knobs_round2);
+  RUN_TEST(test_cache_min_knob_takes_five_or_sixty_only);
   RUN_TEST(test_schema_body_parses_and_is_strict_shaped);
   RUN_TEST(test_field_docs_cover_every_schema_field);
   RUN_TEST(test_config_protection_overrides_parse);

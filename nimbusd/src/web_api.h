@@ -1456,8 +1456,8 @@ class WebApi {
   static std::string collectE2Settings(const std::string& body, const std::vector<std::string>& names, OrchWrites& w) {
     namespace tx = nimbus::orch::tx;
     const char* fields[] = {tx::kSettingRecentTokens, tx::kSettingSummaryTokens, tx::kSettingMaxRounds,
-                            tx::kSettingHardTimeS};
-    for (int i = 0; i < 4; ++i) {
+                            tx::kSettingHardTimeS, tx::kSettingCacheMin};
+    for (int i = 0; i < 5; ++i) {
       if (!present(names, fields[i])) continue;
       const std::string v = hosted::trim(formValue(body, fields[i]));
       if (v.empty()) continue;
@@ -1469,6 +1469,7 @@ class WebApi {
         if (i == 1) s.e2.summaryTokens = n;
         if (i == 2) s.e2.maxRounds = (uint16_t)std::min<uint32_t>(n, 0xFFFF);
         if (i == 3) s.e2.hardTimeS = n;
+        if (i == 4) s.e2.cacheMin = (uint16_t)std::min<uint32_t>(n, 0xFFFF);   // E2-CCH1: 60, else 5
         s.e2 = tx::clampSettings(s.e2);
       });
     }

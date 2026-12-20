@@ -221,6 +221,13 @@ void readConfigKnobs(ArduinoJson::JsonVariantConst c, ValidatedAction& a) {
     a.hasDevName = true;                        // "" is valid: clears the name
     a.devName = clean;
   }
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // E2-CCH1: the cache lifetime, 5 or 60 minutes (tx::kCacheMinDefault, tx::kCacheMinLong); anything else is ignored.
+  if (c["cacheMin"].is<int>() && (c["cacheMin"].as<int>() == 5 || c["cacheMin"].as<int>() == 60)) {
+    a.hasCacheMin = true;
+    a.cacheMin = (uint16_t)c["cacheMin"].as<int>();
+  }
+#endif
 }
 
 }  // namespace
@@ -230,6 +237,9 @@ const char* const kConfigKnobKeys[] = {
     "type",     "ledBrightness", "priority", "posture",  "profile", "theme",  "attnHoldMs", "ttsVoice",
     "ttsProv",  "ttsOn",         "sleepOvr", "brightOvr", "sttProv", "sfxLvlN", "sfxLvlO",   "sfxVol",
     "sfxTheme", "devName",
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    "cacheMin",   // E2-CCH1
+#endif
 };
 
 std::string unknownConfigKeys(ArduinoJson::JsonVariantConst action) {

@@ -5,6 +5,7 @@
 #include <unity.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "nimbus/harness/conversation.h"
@@ -72,13 +73,56 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
   ArduinoJson::JsonDocument d;
   nimbus::orch::e2SettingRows(d["e2"].to<ArduinoJson::JsonArray>(), tx::clampSettings(set));
   ArduinoJson::JsonArrayConst rows = d["e2"].as<ArduinoJson::JsonArrayConst>();
-  TEST_ASSERT_EQUAL(4, (int)rows.size());
+  TEST_ASSERT_EQUAL(5, (int)rows.size());   // E2-CCH1: the cache lifetime is the fifth
   TEST_ASSERT_EQUAL_STRING(tx::kSettingRecentTokens, rows[0][0].as<const char*>());
   TEST_ASSERT_EQUAL(12000, rows[0][4].as<int>());
   TEST_ASSERT_EQUAL_STRING(tx::kSettingMaxRounds, rows[2][0].as<const char*>());
   TEST_ASSERT_EQUAL((int)tx::kMaxRoundsMin, rows[2][2].as<int>());
   TEST_ASSERT_EQUAL(40, rows[2][4].as<int>());
   TEST_ASSERT_EQUAL((int)tx::kHardTimeDefaultS, rows[3][4].as<int>());
+}
+
+// E2-CCH1: the cache lifetime, one key on both surfaces. The web page posts e2_cache_min to setE2Setting, the
+// assistant's device.control knob calls the same setter with the same field, both land in NVS e2CacheMin, and both
+// the page's row and device.status's cfg read it back through store::e2Settings (clamped: no key, anything but 60
+// reads 5). The rows the page draws are the golden test/golden/e2_setting_rows.json, which the page's own renderer
+// draws under node (tools/release_gate/test_e2_setting_rows_render.py).
+void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
+  namespace tx = nimbus::orch::tx;
+  pins("src/agent/store.cpp", {"s.cacheMin = (uint16_t)solide::memory::getInt(tx::kNvsCacheMin, 0);",
+                               "if (field == tx::kSettingCacheMin) return putInt(tx::kNvsCacheMin, (int32_t)c.cacheMin);"});
+  pins("src/net/webui.cpp", {"if (n.startsWith(\"e2_\")) {", "agent::store::setE2Setting(n, (int32_t)v.toInt())",
+                             "const tx::EngineSettings e = agent::store::e2Settings();"});
+  pins("src/agent/orchestrator_common.cpp", {"store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin)",
+                                             "const bool cache = execCacheMin(va);"});
+  pins("src/hw/selftest.cpp", {"o += \",\\\"cacheMin\\\":\"; o += (int)agent::store::e2Settings().cacheMin;"});
+  pins("include/web/ui_js.h", {"d.e2.forEach(r=>w.insertAdjacentHTML('beforeend',\n    _e2Row(r)));"});
+  TEST_ASSERT_EQUAL_STRING("e2_cache_min", tx::kSettingCacheMin);
+  TEST_ASSERT_EQUAL_STRING("e2CacheMin", tx::kNvsCacheMin);
+  // The rows, stored value 60 then the default, against the golden.
+  std::string got;
+  for (uint16_t v : {(uint16_t)60, (uint16_t)0}) {
+    tx::EngineSettings set;
+    set.cacheMin = v;
+    ArduinoJson::JsonDocument d;
+    nimbus::orch::e2SettingRows(d["e2"].to<ArduinoJson::JsonArray>(), tx::clampSettings(set));
+    ArduinoJson::JsonArrayConst row = d["e2"][4].as<ArduinoJson::JsonArrayConst>();
+    TEST_ASSERT_EQUAL_STRING(tx::kSettingCacheMin, row[0].as<const char*>());
+    TEST_ASSERT_EQUAL(v == 60 ? 60 : 5, row[4].as<int>());
+    TEST_ASSERT_EQUAL(2, (int)row[5].size());
+    std::string line;
+    serializeJson(d["e2"], line);
+    got += line + "\n";
+  }
+  const char* path = "test/golden/e2_setting_rows.json";
+  const char* e = std::getenv("GOLDEN_UPDATE");
+  if (e && std::string(e) == "1") {
+    FILE* f = std::fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL(f);
+    std::fwrite(got.data(), 1, got.size(), f);
+    std::fclose(f);
+  }
+  TEST_ASSERT_EQUAL_STRING(readFile(path).c_str(), got.c_str());
 }
 
 // G35: the truth check's probe (Anthropic heads with a key) and its state file reach every engine-2 chat.
@@ -415,6 +459,7 @@ int main(int, char**) {
   RUN_TEST(test_g05_the_directive_is_wired_on_the_device);
   RUN_TEST(test_g12_the_engine2_settings_are_stored_shown_and_read);
   RUN_TEST(test_g35_the_truth_check_has_its_probe_and_state);
+  RUN_TEST(test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces);
   RUN_TEST(test_g61_no_card_runs_the_conversation_on_the_flash_tier);
   RUN_TEST(test_g58_g59_the_profile_and_live_settings_reach_the_binding);
   RUN_TEST(test_g74_clear_writes_the_boundary_row);

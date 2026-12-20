@@ -135,6 +135,50 @@ void caseOwnerFacts(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-CCH1: the hosted owner chat runs the device's binding, so it follows the same cache lifetime: 5 minutes
+// unless the instance's settings say 60 (no settings hook, the defaults, or any other figure: no "ttl":"1h" on any
+// mark); the page's e2_cache_min applies, is stored only when moved off 5, and reads back.
+void caseCacheLifetime(ndtest::Ctx& c) {
+  std::printf("  (m) E2-CCH1: the cache lifetime on the hosted owner chat\n");
+  const char kHour[] = "\"ttl\":\"1h\"";
+  for (int setting : {-1, 0, 5, 30, 60}) {   // -1: no settings hook at all
+    const std::string dir = ndtest::scratchDir("e2z9cache" + std::to_string(setting + 1));
+    Host h(dir);
+    nimbusd::Engine2Options o = h.options();
+    if (setting >= 0)
+      o.e2Settings = [setting] {
+        tx::EngineSettings s;
+        s.cacheMin = (uint16_t)setting;
+        return tx::clampSettings(s);
+      };
+    c.eq(h.start(o), "", "the host starts");
+    h.model.push(sp::say("one"));
+    (void)h.host->say("owner", "hello", "web");
+    h.model.push(sp::say("two"));
+    (void)h.host->say("owner", "again", "web");
+    const std::string body = h.model.last().body;
+    c.ok(has(body, "\"cache_control\""), "the owner's request carries cache marks (" + std::to_string(setting) + ")");
+    c.ok(has(body, kHour) == (setting == 60), "the hour ttl only at 60 (" + std::to_string(setting) + ")");
+    h.host.reset();
+    ndtest::rmTree(dir);
+  }
+  const std::string dir = ndtest::scratchDir("e2z9cachestore");
+  nimbusd::SettingsStore st;
+  st.init(dir + "/settings.json", nimbusd::HostedSettings{});
+  c.eqi((long)st.get().e2.cacheMin, 5, "a new instance reads 5 minutes");
+  c.ok(st.update([](nimbusd::HostedSettings& s) { s.devName = "Nim"; }), "a settings write");
+  std::string blob;
+  (void)nimbusd::fsutil::readFile(dir + "/settings.json", blob);
+  c.ok(!has(blob, tx::kSettingCacheMin), "5 minutes is not written");
+  c.ok(st.update([](nimbusd::HostedSettings& s) { s.e2.cacheMin = 60; }), "1 hour is stored");
+  nimbusd::SettingsStore back;
+  back.init(dir + "/settings.json", nimbusd::HostedSettings{});
+  c.eqi((long)back.get().e2.cacheMin, 60, "1 hour is read back");
+  c.ok(nimbusd::hosted::orchFieldVerdict(tx::kSettingCacheMin, "60") == nimbusd::hosted::Verdict::Apply,
+       "the page's e2_cache_min field applies");
+  ndtest::rmTree(dir);
+}
+
 void caseTruth(ndtest::Ctx& c) {
   std::printf("  (b) G35: the truth check on the hosted chat\n");
   const std::string dir = ndtest::scratchDir("e2z9truth");
@@ -422,6 +466,7 @@ int main() {
   for (const char* k : {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "TAVILY_API_KEY", "NIMBUSD_ENGINE"})
     unsetenv(k);
   caseOwnerFacts(c);
+  caseCacheLifetime(c);
   caseTruth(c);
   caseEffort(c);
   caseQuota(c);

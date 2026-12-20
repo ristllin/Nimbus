@@ -2673,3 +2673,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-OWN1 (review round, fetch-1)
 - prd: section 3 (the transcript's device items) and section 4 (fetch_url); AGENTS.md rule 9
 - why: PC-0614's "not saved" note copied the fetch queue's free reason text into the transcript in the device's voice; some of it is written by an outside party (the scan model's reply line after it read the fetched page, a host from the URL) and one reason was an order. The device now sets a class where each request ends (lib/core/include/nimbus/orch/fetch_policy.h FetchWhy: owner denied, downloads off, scan blocked, scan not run, site unreachable, HTTP and the status number, over the size limit, store refused, failed) and the note is built from that class alone (plain/fetch_notes.h fetchWhy: kFetchDenied, kFetchOff, kFetchScanBlocked, kFetchScanNotRun, kFetchUnreachable, kFetchHttp, kFetchTooLarge, kFetchStorage, kFetchFailed). Statements only. The class ceiling is unchanged at 2,336 B (ruling own2-2): lane E2-COPYA shrank the class first (2,174 B on rb-main 6a7fc5fe7), and the nine phrases fit under it: 2,322 B.
+
+### PC-0662: device.control names the cache lifetime knob (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12652 -> 12683
+- sha8: 7faed1c2 -> 24b5e3fb
+- lane: E2-CCH1 (v6.1.0 item C1)
+- prd: section 4 (the device tools); PRD-v6.1.0 item C1; AGENTS.md rule 9
+- why: the owner's rule "any model controlled config needs to be available to the user as well" and its converse: the cache lifetime (tx::EngineSettings::cacheMin, 5 minutes by default or 1 hour; the web page's e2_cache_min, NVS e2CacheMin) is a knob of device.control's config action, so the assistant can change it when the owner asks (OwnerAttended: only the owner writing now) and reads it in device.status cfg.cacheMin. The declaration (plain/texts.h device.control, listed behind more) gains ", cacheMin 5|60 (cache minutes)", 31 B; a declaration the model reads is the only way it knows the knob. Kind build, not spec: the lane is not in the live plan, which a spec entry must name. Tests: test_e2_cache_prefix (the cch1 cases), test_action_rules, test_harness_apply, test_orch_device_actions.

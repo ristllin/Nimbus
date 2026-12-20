@@ -806,6 +806,17 @@ bool execSoundKnobs(const nimbus::orch::ValidatedAction& va) {
   return changed;
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// E2-CCH1: the cache lifetime, through the setter the web page's e2_cache_min uses (one key, one value). True only
+// when the stored value moved.
+bool execCacheMin(const nimbus::orch::ValidatedAction& va) {
+  if (!va.hasCacheMin) return false;
+  const uint16_t before = store::e2Settings().cacheMin;
+  return store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin) &&
+         store::e2Settings().cacheMin != before;
+}
+#endif
+
 bool execDeviceName(const nimbus::orch::ValidatedAction& va) {
   if (!va.hasDevName) return false;
   const String before = nimbus::sys::deviceName();
@@ -819,7 +830,12 @@ void fillDeviceApplyDeps(DeviceApplyDeps& d) {
     const bool stored = execStoredKnobs(va);
     const bool sound = execSoundKnobs(va);
     const bool named = execDeviceName(va);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    const bool cache = execCacheMin(va);   // E2-CCH1
+    return stored || sound || named || cache;
+#else
     return stored || sound || named;
+#endif
   };
   if (g_sinks.device)
     d.stageDevice = [](const nimbus::orch::ValidatedAction& va) { g_sinks.device(va); };

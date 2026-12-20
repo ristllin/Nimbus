@@ -44,6 +44,9 @@ const ActionRuleRow kRows[] = {
     {"device.config.sleepOvr", R::OwnerAttended, "turn off the low-battery sleep"},
     {"device.config.brightOvr", R::OwnerAttended, "lift the light ring's safety cap"},
     {"device.config.devName", R::OwnerAttended, "rename the device"},
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    {"device.config.cacheMin", R::OwnerAttended, "change the cache lifetime"},   // E2-CCH1: it moves spend
+#endif
     // ---- turn fields that change state (lib/harness/src/apply.cpp) ----
     {"turn.scratchpad", R::Owner, "write the scratchpad"},
     {"turn.ask", R::Owner, "raise the needs-you light"},   // the ask still reaches the person who asked
@@ -201,6 +204,9 @@ const ConfigKnob kKnobs[] = {
     {"sleepOvr", &ValidatedAction::hasSleepOvr},
     {"brightOvr", &ValidatedAction::hasBrightOvr},
     {"devName", &ValidatedAction::hasDevName},
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    {"cacheMin", &ValidatedAction::hasCacheMin},   // E2-CCH1
+#endif
 };
 
 bool truthy(ArduinoJson::JsonObjectConst a, const char* k) { return a[k].is<bool>() && a[k].as<bool>(); }

@@ -94,6 +94,9 @@ void test_a_routine_request_holds_zero_owner_bytes_and_only_its_allowed_tools() 
     TEST_ASSERT_EQUAL(offered ? 2 : 1, (int)rig.routineModel.requests().size());
     for (const auto& req : rig.routineModel.requests()) {
       TEST_ASSERT_TRUE(contains(req.body, f.def.instruction));
+      // E2-CCH1: a fire's marks are all 5 minutes, whatever the owner's cache lifetime (it has no frozen prefix).
+      TEST_ASSERT_TRUE(contains(req.body, "\"cache_control\""));
+      TEST_ASSERT_FALSE(contains(req.body, "\"ttl\":\"1h\""));
       for (const std::string& m : marks) TEST_ASSERT_FALSE_MESSAGE(contains(req.body, m), m.c_str());
       for (const std::string& t : req.view.tools)
         TEST_ASSERT_TRUE_MESSAGE(std::find(allowed.begin(), allowed.end(), t) != allowed.end(), t.c_str());

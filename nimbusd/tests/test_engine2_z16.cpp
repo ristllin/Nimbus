@@ -142,12 +142,14 @@ void caseSettingRows(ndtest::Ctx& c) {
   JsonDocument d;
   const bool parsed = orch.status == 200 && deserializeJson(d, orch.body) == DeserializationError::Ok;
   JsonArrayConst rows = d["e2"].as<JsonArrayConst>();
-  c.ok(parsed && rows.size() == 4, "d.e2 carries four rows");
-  const char* ids[] = {tx::kSettingRecentTokens, tx::kSettingSummaryTokens, tx::kSettingMaxRounds, tx::kSettingHardTimeS};
-  bool match = rows.size() == 4;
-  for (size_t i = 0; match && i < 4; ++i)
-    match = std::string(rows[i][0] | "") == ids[i] && rows[i].size() == 5 && rows[i][4].as<uint32_t>() > 0;
-  c.ok(match, "each row is [the POST field, label, min, max, value]");
+  c.ok(parsed && rows.size() == 5, "d.e2 carries five rows");
+  const char* ids[] = {tx::kSettingRecentTokens, tx::kSettingSummaryTokens, tx::kSettingMaxRounds, tx::kSettingHardTimeS,
+                       tx::kSettingCacheMin};
+  bool match = rows.size() == 5;
+  for (size_t i = 0; match && i < 5; ++i)
+    match = std::string(rows[i][0] | "") == ids[i] && rows[i].size() == (i < 4 ? 5u : 7u) && rows[i][4].as<uint32_t>() > 0;
+  c.ok(match, "each row is [the POST field, label, min, max, value], the cache lifetime's with its choices and hint");
+  c.eqi((long)rows[4][4].as<uint32_t>(), 5, "E2-CCH1: a new instance shows 5 minutes");
   http.stop();
   eng.stop();
   ndtest::rmTree(dir);

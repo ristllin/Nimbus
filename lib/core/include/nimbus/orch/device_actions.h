@@ -120,6 +120,10 @@ struct ValidatedAction {
   std::string sfxTheme;       // terran|protoss|zerg only; unknown = ignored
   bool    hasDevName = false;
   std::string devName;        // <=24 printable ASCII; "" clears; reboot-to-apply
+  // E2-CCH1 (engine-2 images and the host): the cache lifetime in minutes, 5 or 60 only (anything else: ignored),
+  // the same setting as the web page's e2_cache_min.
+  bool    hasCacheMin = false;
+  uint16_t cacheMin = 5;
 
   // orch_model: the agent may switch its OWN provider host + model at runtime
   // (owner: "running mistral, ask it to switch to opus, agent tool-calls to change

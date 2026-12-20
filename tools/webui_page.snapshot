@@ -1179,6 +1179,8 @@ const SAVES={fetchpolsave:'fetchpolmsg fetchpol',modSave:'modmsg modInbound modO
   protSave:'- sleepMv wakeMv sleepOvr brightOvr battCapMah battRtop battRbot battChem battCells battCurve',
   embsave:'embmsg emb_provider emb_model emb_dims'},_SOF={};
 for(const k in SAVES)SAVES[k].split(' ').slice(1).forEach(i=>_SOF[i]=k);
+function _e2Row(r){return r[5]?'<label>'+r[1]+'</label><select id='+r[0]+' data-e2=1>'+r[5].map(o=>'<option value='+o[0]+'>'+o[1]+'</option>').join('')+'</select>'+(r[6]?'<p class=hint>'+r[6]+'</p>':''):
+  '<label>'+r[1]+' <span class=hint>('+r[2]+'&ndash;'+r[3]+')</span></label><input id='+r[0]+' data-e2=1 type=number min='+r[2]+' max='+r[3]+'>';}
 function _saveOf(e){return e.dataset&&e.dataset.e2?'toolusesave':_SOF[e.id];}
 function _mark(e){const t=e.target,k=_saveOf(t);if(!k)return;t.dataset.dirty=1;const m=$(SAVES[k].split(' ')[0]);if(m)m.textContent='';}
 document.addEventListener('input',_mark,true);document.addEventListener('change',_mark,true);
@@ -3417,7 +3419,7 @@ function applyOrch(d){
     if(tv){_put(tv,d.ttsOn); tv.onchange=()=>orchApply({ttsOn:tv.checked?1:0});}}
   if(d.loopRounds!==undefined)set('loopRounds',d.loopRounds);
   if(d.e2&&!$('e2Set')){const w=document.createElement('div');w.id='e2Set';d.e2.forEach(r=>w.insertAdjacentHTML('beforeend',
-    '<label>'+r[1]+' <span class=hint>('+r[2]+'&ndash;'+r[3]+')</span></label><input id='+r[0]+' data-e2=1 type=number min='+r[2]+' max='+r[3]+'>'));
+    _e2Row(r)));
     $('loopRounds').after(w);}
   if(d.e2)d.e2.forEach(r=>set(r[0],r[4]));
   if(d.compactKB!==undefined)set('compactKB',d.compactKB);

@@ -251,6 +251,9 @@ String deviceStatusJson() {
   o += ",\"ttsVoice\":\""; o += agent::store::ttsVoice(); o += "\"";
   o += ",\"theme\":\"";    o += agent::store::theme(); o += "\"";
   o += ",\"ledBrightness\":"; o += agent::store::ledBright();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  o += ",\"cacheMin\":"; o += (int)agent::store::e2Settings().cacheMin;   // E2-CCH1: the web page's e2_cache_min
+#endif
   o += "}";
   o += "}";
   return o;

@@ -73,6 +73,7 @@ class SettingsStore {
     if (d[tx::kSettingSummaryTokens].is<uint32_t>()) s_.e2.summaryTokens = d[tx::kSettingSummaryTokens].as<uint32_t>();
     if (d[tx::kSettingMaxRounds].is<uint16_t>()) s_.e2.maxRounds = d[tx::kSettingMaxRounds].as<uint16_t>();
     if (d[tx::kSettingHardTimeS].is<uint32_t>()) s_.e2.hardTimeS = d[tx::kSettingHardTimeS].as<uint32_t>();
+    if (d[tx::kSettingCacheMin].is<uint16_t>()) s_.e2.cacheMin = d[tx::kSettingCacheMin].as<uint16_t>();   // E2-CCH1
     s_.e2 = tx::clampSettings(s_.e2);
   }
   HostedSettings get() const {
@@ -114,6 +115,7 @@ class SettingsStore {
     if (e.summaryTokens != def.summaryTokens) d[tx::kSettingSummaryTokens] = e.summaryTokens;
     if (e.maxRounds != def.maxRounds) d[tx::kSettingMaxRounds] = e.maxRounds;
     if (e.hardTimeS != def.hardTimeS) d[tx::kSettingHardTimeS] = e.hardTimeS;
+    if (e.cacheMin != def.cacheMin) d[tx::kSettingCacheMin] = e.cacheMin;   // E2-CCH1: only 1 hour is written
   }
   static void readStr(const JsonDocument& d, const char* k, std::string& out) {
     if (d[k].is<const char*>()) out = d[k].as<const char*>();
@@ -313,7 +315,8 @@ inline bool appliedOrchField(const std::string& f) {
                                    "tavKey", "clr_tavKey",    // the web search key
                                    // lane E2-Z9 (G12): engine 2's own settings
                                    nimbus::orch::tx::kSettingRecentTokens, nimbus::orch::tx::kSettingSummaryTokens,
-                                   nimbus::orch::tx::kSettingMaxRounds, nimbus::orch::tx::kSettingHardTimeS};
+                                   nimbus::orch::tx::kSettingMaxRounds, nimbus::orch::tx::kSettingHardTimeS,
+                                   nimbus::orch::tx::kSettingCacheMin};   // E2-CCH1
   for (const char* a : kApplied)
     if (f == a) return true;
   for (const auto& slot : nimbus::orch::kProviderSlots) {

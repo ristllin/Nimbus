@@ -305,10 +305,24 @@ void test_the_settings_have_safe_bounds() {
   TEST_ASSERT_EQUAL_UINT32(tx::kHardTimeMaxS, hi.hardTimeS);
   // The NVS keys fit NVS (15 bytes) and every name is distinct.
   const char* names[] = {tx::kSettingRecentTokens, tx::kSettingSummaryTokens, tx::kSettingMaxRounds, tx::kSettingHardTimeS,
-                         tx::kNvsRecentTokens, tx::kNvsSummaryTokens, tx::kNvsMaxRounds, tx::kNvsHardTimeS};
-  for (size_t i = 4; i < 8; ++i) TEST_ASSERT_TRUE(std::strlen(names[i]) <= 15);
-  for (size_t i = 0; i < 8; ++i)
-    for (size_t j = i + 1; j < 8; ++j) TEST_ASSERT_TRUE(std::string(names[i]) != names[j]);
+                         tx::kSettingCacheMin,     tx::kNvsRecentTokens,      tx::kNvsSummaryTokens, tx::kNvsMaxRounds,
+                         tx::kNvsHardTimeS,        tx::kNvsCacheMin};
+  for (size_t i = 5; i < 10; ++i) TEST_ASSERT_TRUE(std::strlen(names[i]) <= 15);
+  for (size_t i = 0; i < 10; ++i)
+    for (size_t j = i + 1; j < 10; ++j) TEST_ASSERT_TRUE(std::string(names[i]) != names[j]);
+}
+
+// E2-CCH1: the cache lifetime is 60 minutes only when 60 is stored; unset (a fresh device, an NVS from before the
+// key) and every other value read 5. A default-built EngineSettings is 5 too.
+void test_the_cache_lifetime_is_five_minutes_unless_an_hour_is_stored() {
+  TEST_ASSERT_EQUAL_UINT16(5, tx::EngineSettings{}.cacheMin);
+  for (uint32_t v = 0; v <= 70000; v += (v < 130 ? 1 : 997)) {
+    tx::EngineSettings s;
+    s.cacheMin = (uint16_t)v;
+    const uint16_t want = (uint16_t)v == 60 ? 60 : 5;
+    TEST_ASSERT_EQUAL_UINT16(want, tx::clampSettings(s).cacheMin);
+    TEST_ASSERT_EQUAL_UINT16(want, tx::clampSettings(tx::clampSettings(s)).cacheMin);   // stable
+  }
 }
 
 void test_the_named_head_classes() {
@@ -858,6 +872,7 @@ int main() {
   RUN_TEST(test_the_aim_is_tokens_and_due_before_it);
   RUN_TEST(test_the_keep_is_the_summary_and_the_recent_part);
   RUN_TEST(test_the_settings_have_safe_bounds);
+  RUN_TEST(test_the_cache_lifetime_is_five_minutes_unless_an_hour_is_stored);
   RUN_TEST(test_the_named_head_classes);
   RUN_TEST(test_both_routed_rows_behind_the_one_switch);
   RUN_TEST(test_an_owner_choice_lowers_only_the_marks_and_never_raises_them);
