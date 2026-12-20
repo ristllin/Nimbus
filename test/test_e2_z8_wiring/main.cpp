@@ -11,6 +11,8 @@
 #include "nimbus/harness/conversation.h"
 #include "nimbus/orch/tx/old_engine.h"
 #include "nimbus/orch/e2_settings_rows.h"
+#include "nimbus/orch/device_actions.h"
+#include <map>
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/harness/plain/texts.h"
 #include <ArduinoJson.h>
@@ -55,8 +57,10 @@ void test_g05_the_directive_is_wired_on_the_device() {
 // controls engine 2 does not read are on the inert list with their replacement.
 void test_g12_the_engine2_settings_are_stored_shown_and_read() {
   pins(kSeam, {"d.e2Settings = [] { return store::e2Settings(); };"});
-  pins("src/agent/store.cpp", {"solide::memory::getInt(tx::kNvsMaxRounds, 0)", "return tx::clampSettings(s);",
-                               "if (field == tx::kSettingHardTimeS) return putInt(tx::kNvsHardTimeS"});
+  // E2-CCH1: the device's read and write are lib/core's settingsFromNvs and settingWrite (run in test_cch1_* below).
+  pins("src/agent/store.cpp", {"return nimbus::orch::tx::settingsFromNvs(", "nimbus::orch::tx::settingWrite(field.c_str(), v);"});
+  pins("lib/core/src/orch_tx_budget.cpp", {"s.maxRounds = (uint16_t)getInt(kNvsMaxRounds);", "return clampSettings(s);",
+                                           "if (field == kSettingHardTimeS) w = {kNvsHardTimeS, (int32_t)c.hardTimeS, false};"});
   pins("src/net/webui.cpp", {"add(\"orchLoop\",", "add(\"loopDeadline\",", "add(\"compactKB\",",
                              // E2-Z16: the rows come from the helper nimbusd shares (orch/e2_settings_rows.h)
                              "nimbus::orch::e2SettingRows(d[\"e2\"].to<JsonArray>(), e);",
@@ -87,11 +91,76 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
 // the page's row and device.status's cfg read it back through store::e2Settings (clamped: no key, anything but 60
 // reads 5). The rows the page draws are the golden test/golden/e2_setting_rows.json, which the page's own renderer
 // draws under node (tools/release_gate/test_e2_setting_rows_render.py).
+// A fake NVS: what a write leaves, as the device's putInt / putIntDef do.
+struct FakeNvs {
+  std::map<std::string, int32_t> keys;
+  int writes = 0;
+  void put(const nimbus::orch::tx::SettingWrite& w) {
+    if (!w.key) return;
+    if (w.skipDefault && w.value == nimbus::orch::tx::kCacheMinDefault && !keys.count(w.key)) return;   // putIntDef
+    keys[w.key] = w.value;
+    ++writes;
+  }
+  nimbus::orch::tx::EngineSettings read() const {
+    return nimbus::orch::tx::settingsFromNvs([this](const char* k) {
+      auto it = keys.find(k);
+      return it == keys.end() ? 0 : it->second;
+    });
+  }
+};
+
+// The two surfaces RUN: the web page's POST (the text the page sends, parseCacheMin, then setE2Setting's write) and the
+// assistant's device.control (validateAction on the knob, then the executor's same write) leave the same key and
+// value, and every reader (each turn, the page's row, device.status) reads it back through the one read.
+void test_cch1_both_surfaces_write_the_same_key_and_read_the_same_value() {
+  namespace tx = nimbus::orch::tx;
+  for (const char* text : {"60", "5", " 60 "}) {
+    FakeNvs web, knob;
+    uint16_t m = 0;
+    TEST_ASSERT_TRUE(tx::parseCacheMin(text, m));
+    web.put(tx::settingWrite(tx::kSettingCacheMin, (int32_t)m));
+    ArduinoJson::JsonDocument d;
+    deserializeJson(d, std::string("{\"type\":\"config\",\"cacheMin\":") + std::to_string(m) + "}");
+    const nimbus::orch::ValidatedAction va = nimbus::orch::validateAction(d.as<ArduinoJson::JsonVariantConst>());
+    TEST_ASSERT_TRUE(va.hasCacheMin);
+    knob.put(tx::settingWrite(tx::kSettingCacheMin, (int32_t)va.cacheMin));
+    TEST_ASSERT_TRUE_MESSAGE(web.keys == knob.keys, text);
+    TEST_ASSERT_EQUAL(m, web.read().cacheMin);
+    TEST_ASSERT_EQUAL(m, knob.read().cacheMin);
+    ArduinoJson::JsonDocument rows;
+    nimbus::orch::e2SettingRows(rows["e2"].to<ArduinoJson::JsonArray>(), knob.read());
+    TEST_ASSERT_EQUAL((int)m, rows["e2"][4][4].as<int>());   // the page shows what the assistant set
+  }
+  // A fresh device: an untouched Save of 5 writes nothing, and reads 5; then 60 from one surface is seen by the other.
+  FakeNvs nvs;
+  nvs.put(tx::settingWrite(tx::kSettingCacheMin, 5));
+  TEST_ASSERT_EQUAL(0, nvs.writes);
+  TEST_ASSERT_EQUAL(5, nvs.read().cacheMin);
+  nvs.put(tx::settingWrite(tx::kSettingCacheMin, 60));
+  TEST_ASSERT_EQUAL(1, (int)nvs.keys.count(tx::kNvsCacheMin));
+  TEST_ASSERT_EQUAL(60, nvs.read().cacheMin);
+  nvs.put(tx::settingWrite(tx::kSettingCacheMin, 5));   // back to 5: stored, since the key exists
+  TEST_ASSERT_EQUAL(5, nvs.keys[tx::kNvsCacheMin]);
+  // A stored figure that narrows to 60 is not an hour; nor is any other.
+  for (int32_t stored : {65596, 60 + 65536, -60, 61, 3600, 0}) {
+    FakeNvs odd;
+    odd.keys[tx::kNvsCacheMin] = stored;
+    TEST_ASSERT_EQUAL_MESSAGE(5, odd.read().cacheMin, std::to_string(stored).c_str());
+  }
+  // The page's text: only 5 or 60.
+  for (const char* bad : {"", "abc", "-60", "61", "05", "060", "5.0", "30", "60 minutes"}) {
+    uint16_t m = 7;
+    TEST_ASSERT_FALSE_MESSAGE(tx::parseCacheMin(bad, m), bad);
+    TEST_ASSERT_EQUAL(7, m);
+  }
+}
+
 void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
   namespace tx = nimbus::orch::tx;
-  pins("src/agent/store.cpp", {"s.cacheMin = (uint16_t)solide::memory::getInt(tx::kNvsCacheMin, 0);",
-                               "if (field == tx::kSettingCacheMin) return putInt(tx::kNvsCacheMin, (int32_t)c.cacheMin);"});
+  pins("src/agent/store.cpp", {"return nimbus::orch::tx::settingsFromNvs(",
+                               "const nimbus::orch::tx::SettingWrite w = nimbus::orch::tx::settingWrite(field.c_str(), v);"});
   pins("src/net/webui.cpp", {"if (n.startsWith(\"e2_\")) {", "agent::store::setE2Setting(n, (int32_t)v.toInt())",
+                             "!nimbus::orch::tx::parseCacheMin(v.c_str(), cacheMin)", "err = nimbus::orch::tx::kCacheMinRefused;",
                              "const tx::EngineSettings e = agent::store::e2Settings();"});
   pins("src/agent/orchestrator_common.cpp", {"store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin)",
                                              "const bool cache = execCacheMin(va);"});
@@ -460,6 +529,7 @@ int main(int, char**) {
   RUN_TEST(test_g12_the_engine2_settings_are_stored_shown_and_read);
   RUN_TEST(test_g35_the_truth_check_has_its_probe_and_state);
   RUN_TEST(test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces);
+  RUN_TEST(test_cch1_both_surfaces_write_the_same_key_and_read_the_same_value);
   RUN_TEST(test_g61_no_card_runs_the_conversation_on_the_flash_tier);
   RUN_TEST(test_g58_g59_the_profile_and_live_settings_reach_the_binding);
   RUN_TEST(test_g74_clear_writes_the_boundary_row);

@@ -2674,7 +2674,7 @@ PC-0175, PC-0176: not used.
 - prd: section 3 (the transcript's device items) and section 4 (fetch_url); AGENTS.md rule 9
 - why: PC-0614's "not saved" note copied the fetch queue's free reason text into the transcript in the device's voice; some of it is written by an outside party (the scan model's reply line after it read the fetched page, a host from the URL) and one reason was an order. The device now sets a class where each request ends (lib/core/include/nimbus/orch/fetch_policy.h FetchWhy: owner denied, downloads off, scan blocked, scan not run, site unreachable, HTTP and the status number, over the size limit, store refused, failed) and the note is built from that class alone (plain/fetch_notes.h fetchWhy: kFetchDenied, kFetchOff, kFetchScanBlocked, kFetchScanNotRun, kFetchUnreachable, kFetchHttp, kFetchTooLarge, kFetchStorage, kFetchFailed). Statements only. The class ceiling is unchanged at 2,336 B (ruling own2-2): lane E2-COPYA shrank the class first (2,174 B on rb-main 6a7fc5fe7), and the nine phrases fit under it: 2,322 B.
 
-### PC-0662: device.control names the cache lifetime knob (engine 2)
+### PC-0663: device.control names the cache lifetime knob (engine 2)
 - catalog: e2
 - class: tool_descriptions
 - kind: build

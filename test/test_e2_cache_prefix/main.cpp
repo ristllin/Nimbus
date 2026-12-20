@@ -285,6 +285,20 @@ struct Device {
         return !storeDeaf;
       };
     };
+    if (!fallbacks.empty())   // the owner's fall-back heads, as the device's fallbacksFor (lane E2-P-FO)
+      d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) {
+        plain::FallbackPlan plan;
+        for (const auto& f : fallbacks) plan.priority.push_back(f.first);
+        plan.model = [this](const std::string& p) {
+          for (const auto& f : fallbacks)
+            if (f.first == p) return f.second;
+          return std::string();
+        };
+        plain::SlotSettings ss;
+        ss.key = [](const std::string&) { return std::string("sk-fake-cache"); };
+        ss.routerHost = "https://app.cumulo-nimbus.ai";
+        plain::fallbackSlots(ss, plan, ask, out);
+      };
 #ifdef E2_CCH1_TREE
     // Lane E2-CCH1: the owner's settings as the device's store gives them (clamped; 0 is an NVS without the key).
     if (settingsDep)
@@ -344,6 +358,7 @@ struct Device {
   uint32_t cacheMin = 60;
   bool settingsDep = true;   // false: the binding is given no settings at all (a rig, a fresh host)
   bool routed = false;       // the head through the Cumulo router
+  std::vector<std::pair<std::string, std::string>> fallbacks;   // (provider, model) a failed round moves to
   // The lifetime in force: 60 only when the store says 60, else 5.
   uint32_t liveMin() const { return settingsDep && cacheMin == 60 ? 60 : 5; }
   bool tolerateFaults = false;     // a card fault may end the turn with an error status
@@ -1278,6 +1293,56 @@ static void test_cch1_one_hour_bodies_equal_the_base_golden() {
                            "the 5-minute bodies differ from the base's by more than the ttl");
 }
 
+// The setting changed INSIDE a turn (the assistant's own device.control in round 1), then the round fails over and
+// the turn composes again: every request of that turn and its rebuild keep the lifetime read at the turn open; the
+// next turn takes the new one. Both directions.
+static void test_cch1_a_change_inside_a_turn_waits_for_the_next_turn() {
+  for (uint32_t from : {5u, 60u}) {
+    const uint32_t to = from == 60 ? 5 : 60;
+    Device dev;
+    dev.routed = true;
+    dev.fallbacks = {{"anthropic", "claude-haiku-5-5"}};
+    dev.cacheMin = from;
+    dev.say("1001", "hello");
+    dev.during = [&dev, to] { dev.cacheMin = to; };
+    const size_t open = dev.sent.size();
+    dev.model.push(sp::call("note", R"({"op":"set","key":"k","value":"v","pin":false})"));
+    for (int i = 0; i < 3; ++i) dev.model.push(sp::httpError(500, ""));
+    dev.say("1001", "change it");
+    dev.during = nullptr;
+    const std::string msg = "from " + std::to_string(from);
+    TEST_ASSERT_TRUE_MESSAGE(dev.model.requests().size() - open >= 3, msg.c_str());
+    for (size_t i = open; i < dev.model.requests().size(); ++i) {
+      const std::string& body = dev.model.requests()[i].body;
+      const std::string why = marksObey(body, from);
+      TEST_ASSERT_TRUE_MESSAGE(why.empty(), (msg + " request " + std::to_string(i) + ": " + why).c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(from == 60, countOf(body, kTtlHour) > 0, (msg + " request " + std::to_string(i)).c_str());
+    }
+    TEST_ASSERT_TRUE(dev.model.requests().back().req.host.find("anthropic") != std::string::npos);   // it failed over
+    plain::PlainEngine* eng = dev.binding->engine();
+    TEST_ASSERT_NOT_NULL(eng);
+    TEST_ASSERT_NOT_NULL(eng->lastTurn());
+    TEST_ASSERT_EQUAL_MESSAGE(from == 60, eng->lastTurn()->longCache, msg.c_str());
+    // The rebuild of each exchange it can render again (one on the fail-over's own head at least) keeps the open's value.
+    int rebuilt = 0;
+    std::string why;
+    for (size_t x = 0; x < eng->lastTurn()->end.exchanges.size(); ++x) {
+      agent::HttpRequest again;
+      const plain::Status st = eng->rebuildLast(x, again);
+      if (!st.ok()) {
+        why += std::string(st.where ? st.where : "") + "; ";
+        continue;
+      }
+      ++rebuilt;
+      TEST_ASSERT_EQUAL_MESSAGE(from == 60, countOf(again.body, kTtlHour) > 0, msg.c_str());
+    }
+    TEST_ASSERT_TRUE_MESSAGE(rebuilt > 0, (msg + ": no exchange rebuilt: " + why).c_str());
+    dev.pause(30);
+    dev.say("1001", "next turn");
+    TEST_ASSERT_EQUAL_MESSAGE(to == 60, countOf(dev.sent.back().body, kTtlHour) > 0, msg.c_str());
+  }
+}
+
 // The setting changed between two turns of one conversation (both ways, on the web page or by the assistant): the
 // next request's marks all follow the new lifetime in the order the API takes, and the frozen system part is not
 // rendered afresh for it (one cold turn is the price).
@@ -1356,5 +1421,6 @@ int main(int, char**) {
   RUN_TEST(test_cch1_the_prefix_expiry_follows_the_marks_lifetime);
   RUN_TEST(test_cch1_one_hour_bodies_equal_the_base_golden);
   RUN_TEST(test_cch1_a_change_between_turns_moves_the_marks_and_keeps_the_prefix);
+  RUN_TEST(test_cch1_a_change_inside_a_turn_waits_for_the_next_turn);
   return UNITY_END();
 }

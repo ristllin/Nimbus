@@ -150,6 +150,19 @@ void caseSettingRows(ndtest::Ctx& c) {
     match = std::string(rows[i][0] | "") == ids[i] && rows[i].size() == (i < 4 ? 5u : 7u) && rows[i][4].as<uint32_t>() > 0;
   c.ok(match, "each row is [the POST field, label, min, max, value], the cache lifetime's with its choices and hint");
   c.eqi((long)rows[4][4].as<uint32_t>(), 5, "E2-CCH1: a new instance shows 5 minutes");
+  // E2-CCH1: a value that is not 5 or 60 is refused in the device's words and stores nothing; 60 is stored.
+  nimbusd::WebApi api(&rig, &eng, &replies);
+  for (const char* bad : {"61", "abc", "-60", "0", "30", "5.5"}) {
+    nimbusd::ApiResp out;
+    (void)api.handle("POST", "/api/orch", std::string(tx::kSettingCacheMin) + "=" + bad, out);
+    c.eqi(out.status, 400, std::string("e2_cache_min=") + bad + " is refused");
+    c.ok(out.body.find(tx::kCacheMinRefused) != std::string::npos, "the refusal says what to choose (" + out.body + ")");
+    c.eqi((long)rig.settings().e2.cacheMin, 5, "nothing was stored");
+  }
+  nimbusd::ApiResp good;
+  (void)api.handle("POST", "/api/orch", std::string(tx::kSettingCacheMin) + "=60", good);
+  c.eqi(good.status, 200, "e2_cache_min=60 is taken");
+  c.eqi((long)rig.settings().e2.cacheMin, 60, "1 hour is stored");
   http.stop();
   eng.stop();
   ndtest::rmTree(dir);

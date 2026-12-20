@@ -926,6 +926,10 @@ class TurnRun {
   Status openChanges() {
     const bool wasCold = cold();
     c_.afterRestart = false;
+    // E2-CCH1: the owner's cache lifetime, read once here for the whole turn: every compose() of it (the first, a
+    // fail-over's, a refreeze, a compaction inside it) and the rebuild keep this value, so a change made inside the
+    // turn (the assistant's own device.control) moves only the next turn's marks.
+    t_.longCache = d_.stablePrefix && d_.cacheLong && d_.cacheLong();
     if (d_.recentFiles && !d_.stablePrefix) {   // stablePrefix: compose() reads the list itself
       const std::string before = c_.recent.text();
       (void)c_.recent.atOpen(wasCold, d_.recentFiles, t_.tz);
@@ -941,7 +945,6 @@ class TurnRun {
     std::vector<tx::DigestEntry> archive;
     f.digestBlock.clear();
     if (!c_.live.empty()) (void)tx::digestBlock(c_.live, t_.ctx.profile, f.digestBlock, archive);
-    t_.longCache = d_.stablePrefix && d_.cacheLong && d_.cacheLong();   // E2-CCH1: one lifetime for the whole turn
     if (d_.stablePrefix) loadFrozen();   // first: an unanswered file list falls back to what it saw
     f.recentFiles = d_.stablePrefix ? filesNow() : c_.recent.text();
     Status st = composeSystem(f, t_.system);

@@ -142,6 +142,7 @@ class Rig {
   sp::ScriptedProvider ownerModel, routineModel;
   plain::HeadCost cost;   // the routines' head cost (the spend guard)
   int storedRounds = 0;        // E2-PAR1: the owner's rounds setting (orchLoopRnds; 0: unset, the default 8)
+  bool ownerHour = false;      // E2-CCH1: the owner's chat as a person's binding sets it, his lifetime 1 hour
   uint32_t loopDeadlineS = 0;  // E2-PAR1: the owner's loop deadline (orchLoopDlS; 0: unset, the default 600 s)
   std::function<void()> ack;   // E2-PAR1 rework: the fire's acknowledgement hook (RoutineDeps::ack)
   void (*pace)() = nullptr;    // E2-PAR1 rework: the fire's pace (RoutineDeps::pace)
@@ -311,6 +312,10 @@ class Rig {
     d.dispatch = [this](const plain::ToolCall& c, const plain::TurnCtx&) { return world.dispatch(c); };
     d.setup = [this](const plain::TurnCtx& t, plain::TurnSetup& out) { return setup(t, out, false); };
     d.noCompaction = "test-unattended-rig";
+    if (ownerHour) {   // E2-CCH1: as ChatBinding::deps with the owner's 1-hour setting
+      d.stablePrefix = true;
+      d.cacheLong = [] { return true; };
+    }
     return d;
   }
 };

@@ -1451,8 +1451,9 @@ class WebApi {
     return collectE2Settings(body, names, w);
   }
 
-  // Lane E2-Z9 (G12): engine 2's four settings, each a whole number (blank: unchanged), kept inside its bounds
-  // (tx::clampSettings) as the device stores them.
+  // Lane E2-Z9 (G12): engine 2's settings, each a whole number (blank: unchanged), kept inside its bounds
+  // (tx::clampSettings) as the device stores them; the cache lifetime (E2-CCH1) is 5 or 60, refused otherwise in the
+  // device's words (tx::kCacheMinRefused).
   static std::string collectE2Settings(const std::string& body, const std::vector<std::string>& names, OrchWrites& w) {
     namespace tx = nimbus::orch::tx;
     const char* fields[] = {tx::kSettingRecentTokens, tx::kSettingSummaryTokens, tx::kSettingMaxRounds,
@@ -1461,6 +1462,8 @@ class WebApi {
       if (!present(names, fields[i])) continue;
       const std::string v = hosted::trim(formValue(body, fields[i]));
       if (v.empty()) continue;
+      uint16_t cacheMin = 0;
+      if (i == 4 && !tx::parseCacheMin(v, cacheMin)) return tx::kCacheMinRefused;
       if (v.size() > 9 || v.find_first_not_of("0123456789") != std::string::npos)
         return "Enter a whole number for " + std::string(fields[i]) + ".";
       const uint32_t n = (uint32_t)std::strtoul(v.c_str(), nullptr, 10);
@@ -1469,7 +1472,7 @@ class WebApi {
         if (i == 1) s.e2.summaryTokens = n;
         if (i == 2) s.e2.maxRounds = (uint16_t)std::min<uint32_t>(n, 0xFFFF);
         if (i == 3) s.e2.hardTimeS = n;
-        if (i == 4) s.e2.cacheMin = (uint16_t)std::min<uint32_t>(n, 0xFFFF);   // E2-CCH1: 60, else 5
+        if (i == 4) s.e2.cacheMin = (uint16_t)n;   // E2-CCH1: 5 or 60 (parseCacheMin above)
         s.e2 = tx::clampSettings(s.e2);
       });
     }

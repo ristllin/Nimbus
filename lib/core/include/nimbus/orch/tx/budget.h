@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "nimbus/orch/request_budget.h"   // BudgetLink, RequestBudget - the released v5.1.2 row
@@ -127,6 +128,8 @@ inline constexpr char kNvsHardTimeS[] = "e2HardTimeS";
 inline constexpr uint16_t kCacheMinDefault = 5, kCacheMinLong = 60;
 inline constexpr char kSettingCacheMin[] = "e2_cache_min";
 inline constexpr char kNvsCacheMin[] = "e2CacheMin";
+// What both owner surfaces (the device's POST /api/orch and the hosted daemon's) say when e2_cache_min is not 5 or 60.
+inline constexpr char kCacheMinRefused[] = "Choose 5 minutes or 1 hour for the cache lifetime.";
 // The least recent part a head keeps when its due mark is too small for the owner's figure.
 inline constexpr uint32_t kRecentTokensFloor = 1000;
 
@@ -142,6 +145,21 @@ struct EngineSettings {
 };
 // Each figure inside its bounds; 0 (unset) reads as the default.
 EngineSettings clampSettings(const EngineSettings& s);
+// E2-CCH1: the page's e2_cache_min text as minutes: exactly "5" or "60" (surrounding spaces allowed). False: anything
+// else (empty, a sign, another number, a fraction, words), and `out` is left as it was.
+bool parseCacheMin(const std::string& text, uint16_t& out);
+
+// The device's NVS side of the settings (lane E2-CCH1: one write and one read for every surface). The web page's
+// POST and the assistant's device.control knob both store through settingWrite, and the page's rows, device.status
+// and each turn read through settingsFromNvs.
+struct SettingWrite {
+  const char* key = nullptr;   // the NVS key (null: `field` is none of the settings)
+  int32_t value = 0;           // the figure inside its bounds (clampSettings)
+  bool skipDefault = false;    // the default on an absent key needs no write (the cache lifetime's 5)
+};
+SettingWrite settingWrite(const std::string& field, int32_t v);
+// `getInt(key)` is the stored int, 0 when the key is absent. The result is clamped.
+EngineSettings settingsFromNvs(const std::function<int32_t(const char* key)>& getInt);
 
 struct ProfileMarks {
   uint32_t high = 0;   // H: compaction is due above it (stored bytes since thru)

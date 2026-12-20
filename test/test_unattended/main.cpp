@@ -115,6 +115,30 @@ void test_a_routine_request_holds_zero_owner_bytes_and_only_its_allowed_tools() 
 
 // Counter-test: the same fire on the owner's own engine carries his transcript, and the full
 // registry offers tools a routine is not given.
+// E2-CCH1: with the owner at the 1-hour setting his own requests carry the hour ttl, and a routine fire, which never
+// gets the setting, still carries only 5-minute marks.
+void test_cch1_a_routine_fire_stays_at_five_minutes_with_the_owner_at_an_hour() {
+  for (int c = 0; c < 4; ++c) {
+    std::mt19937 r(4000 + c);
+    Rig rig;
+    rig.ownerHour = true;
+    TEST_ASSERT_TRUE(rig.boot().ok());
+    rig.ownerModel.push(sp::say("noted"));
+    plain::TurnOutcome out;
+    TEST_ASSERT_TRUE(rig.ownerTurn("hello there", out).ok());
+    TEST_ASSERT_TRUE(contains(rig.ownerModel.last().body, "\"ttl\":\"1h\""));
+    const plain::RoutineFire f = makeFire(r, rig.epoch);
+    rig.routineModel.push(sp::say("routine answer"));
+    plain::FireReport rep;
+    TEST_ASSERT_TRUE_MESSAGE(rig.fire(f, rep).ok(), rep.status.where);
+    TEST_ASSERT_TRUE(rig.routineModel.requests().size() >= 1);
+    for (const auto& req : rig.routineModel.requests()) {
+      TEST_ASSERT_TRUE(contains(req.body, "\"cache_control\""));
+      TEST_ASSERT_FALSE(contains(req.body, "\"ttl\":\"1h\""));
+    }
+  }
+}
+
 void test_counter_the_owners_engine_carries_his_transcript_and_every_tool() {
   std::mt19937 r(7);
   Rig rig;
@@ -942,6 +966,7 @@ void test_the_state_keeps_the_last_three_outputs_in_2_kb() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_routine_request_holds_zero_owner_bytes_and_only_its_allowed_tools);
+  RUN_TEST(test_cch1_a_routine_fire_stays_at_five_minutes_with_the_owner_at_an_hour);
   RUN_TEST(test_every_stop_slug_reads_in_the_persons_words);
   RUN_TEST(test_counter_the_owners_engine_carries_his_transcript_and_every_tool);
   RUN_TEST(test_the_policy_row_cuts_the_definition_fail_closed);

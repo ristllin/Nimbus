@@ -457,29 +457,17 @@ bool setOrchLoopDeadlineS(int v) { return putIntDef(AKEY_LOOP_DEADLINE, clampI(v
 bool setOrchLoopResultCap(int v) { return putIntDef(AKEY_LOOP_RESCAP, v <= 0 ? 0 : clampI(v, 512, 65536), 0); }
 bool setOrchLoopTotalCap(int v)  { return putIntDef(AKEY_LOOP_TOTCAP, v <= 0 ? 0 : clampI(v, 2048, 1048576), 0); }
 
+// E2-CCH1: the read and the write every surface shares (tx::settingsFromNvs, tx::settingWrite; host-tested in
+// test_tx_budget, the web page and the assistant's knob both store through setE2Setting).
 nimbus::orch::tx::EngineSettings e2Settings() {
-  namespace tx = nimbus::orch::tx;
-  tx::EngineSettings s;
-  s.recentTokens = (uint32_t)solide::memory::getInt(tx::kNvsRecentTokens, 0);
-  s.summaryTokens = (uint32_t)solide::memory::getInt(tx::kNvsSummaryTokens, 0);
-  s.maxRounds = (uint16_t)solide::memory::getInt(tx::kNvsMaxRounds, 0);
-  s.hardTimeS = (uint32_t)solide::memory::getInt(tx::kNvsHardTimeS, 0);
-  s.cacheMin = (uint16_t)solide::memory::getInt(tx::kNvsCacheMin, 0);   // E2-CCH1: no key (every older NVS) reads 5
-  return tx::clampSettings(s);
+  return nimbus::orch::tx::settingsFromNvs([](const char* key) { return (int32_t)solide::memory::getInt(key, 0); });
 }
 
 bool setE2Setting(const String& field, int32_t v) {
-  namespace tx = nimbus::orch::tx;
-  tx::EngineSettings s;   // the asked figure inside its bounds (clampSettings), the rest unused
-  s.recentTokens = s.summaryTokens = s.hardTimeS = (uint32_t)(v > 0 ? v : 0);
-  s.maxRounds = s.cacheMin = (uint16_t)(v > 0 && v < 65536 ? v : 0);
-  const tx::EngineSettings c = tx::clampSettings(s);
-  if (field == tx::kSettingRecentTokens) return putInt(tx::kNvsRecentTokens, (int32_t)c.recentTokens);
-  if (field == tx::kSettingSummaryTokens) return putInt(tx::kNvsSummaryTokens, (int32_t)c.summaryTokens);
-  if (field == tx::kSettingMaxRounds) return putInt(tx::kNvsMaxRounds, (int32_t)c.maxRounds);
-  if (field == tx::kSettingHardTimeS) return putInt(tx::kNvsHardTimeS, (int32_t)c.hardTimeS);
-  if (field == tx::kSettingCacheMin) return putInt(tx::kNvsCacheMin, (int32_t)c.cacheMin);   // E2-CCH1
-  return false;
+  const nimbus::orch::tx::SettingWrite w = nimbus::orch::tx::settingWrite(field.c_str(), v);
+  if (!w.key) return false;
+  // An untouched Save of a default that skips its write (the cache lifetime's 5 on a key never stored) writes nothing.
+  return w.skipDefault ? putIntDef(w.key, w.value, nimbus::orch::tx::kCacheMinDefault) : putInt(w.key, w.value);
 }
 
 // Local Loops governor overrides (CUM-73). Stored raw (0 = no override); the
