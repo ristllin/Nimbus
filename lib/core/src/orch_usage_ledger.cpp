@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 #include "nimbus/orch/loops.h"           // civilFromDays - a history day's period (L19-52)
 #include "nimbus/orch/model_choices.h"   // cheapestChoice - the built-in ranking (CUM-708)
@@ -276,18 +277,6 @@ bool UsageLedger::overCostBudget(const std::string& name) const {
 
 // ---- per-model pricing (2026-10) ------------------------------------------------
 
-const char* rateSrcName(RateSrc s) {
-  switch (s) {
-    case RateSrc::Owner:        return "owner";
-    case RateSrc::Router:       return "router";
-    case RateSrc::Provider:     return "provider";
-    case RateSrc::BuiltinModel:
-    case RateSrc::BuiltinProv:  return "est";
-    case RateSrc::None:         break;
-  }
-  return "none";
-}
-
 namespace {
 
 constexpr uint64_t kM = 1000000ULL;
@@ -326,25 +315,15 @@ void raiseField(uint64_t& v, RateSrc& src, uint64_t cand, RateSrc candSrc) {
 struct MicroSum {
   uint64_t micro = 0, cents = 0;
   bool     sat = false;
-  // Tokens at a rate; cache reads and writes at the rate's own cached and write
-  // prices when it has them (R4), else 0.1x and 1.25x of the input rate.
+  // Tokens at a rate, cache reads and writes at the rate's own resolved prices (R4, E2-PRC1).
   void addTokens(const TokenDelta& t, const EffRate& r) {
     micro = addSat(micro, costMicroSat(t.in, r.in, sat), sat);
     micro = addSat(micro, costMicroSat(t.out, r.out, sat), sat);
-    if (r.cacheR)
-      micro = addSat(micro, costMicroSat(t.cacheR, r.cacheR, sat), sat);
-    else
-      micro = addSat(micro, costMicroSat(t.cacheR, r.in, sat) / 10, sat);
-    // R3: the 1-hour-TTL part of the writes prices at 2x the input rate (the
-    // published Anthropic rate); the 5-minute part keeps the write rate.
-    if (r.cacheW) {
-      micro = addSat(micro, costMicroSat(t.cacheW - t.cacheW1h, r.cacheW, sat), sat);
-      micro = addSat(micro, costMicroSat(mulSat(t.cacheW1h, 2, sat), r.in, sat), sat);
-    } else {
-      micro = addSat(micro, costMicroSat(mulSat(t.cacheW - t.cacheW1h, 5, sat), r.in, sat) / 4,
-                     sat);
-      micro = addSat(micro, costMicroSat(mulSat(t.cacheW1h, 2, sat), r.in, sat), sat);
-    }
+    // Cache reads, 5-minute and 1-hour writes at the rate's own prices: every rate the ledger
+    // prices with is resolved by the one lookup (priceFor, resolveCacheShares, highestCacheShares).
+    micro = addSat(micro, costMicroSat(t.cacheR, r.cacheR, sat), sat);
+    micro = addSat(micro, costMicroSat(t.cacheW - t.cacheW1h, r.cacheW, sat), sat);
+    micro = addSat(micro, costMicroSat(t.cacheW1h, r.cacheW1h, sat), sat);
   }
   void addCalls(uint64_t calls, uint64_t microPerK) {
     micro = addSat(micro, mulSat(calls, microPerK, sat) / 1000ULL, sat);
@@ -440,6 +419,7 @@ void fillFastPath(const ProviderBudget& e, PriceSummary& s) {
   s.resRate.out = (uint64_t)e.centsPerMOut * 10000ULL;
   s.resRate.srcIn = e.centsPerMIn ? RateSrc::Provider : RateSrc::None;
   s.resRate.srcOut = e.centsPerMOut ? RateSrc::Provider : RateSrc::None;
+  resolveCacheShares(e.name.c_str(), s.resRate);   // shown beside the estimate (the same shares estCents bills)
   s.anyPriced = !t.empty() || (e.calls && e.centsPerKCalls);
 }
 
@@ -451,52 +431,18 @@ uint64_t costMicro(uint64_t tokens, uint64_t microPerM) {
   return sat ? UINT64_MAX : v;
 }
 
+PriceRow UsageLedger::priceRow(const std::string& prov, const char* model) const {
+  PriceTiers t;
+  t.models = &models_;
+  if (const ProviderBudget* e = find(prov)) {
+    t.provIn = (uint64_t)e->centsPerMIn * 10000ULL;
+    t.provOut = (uint64_t)e->centsPerMOut * 10000ULL;
+  }
+  return priceFor(prov.c_str(), model, t);
+}
+
 EffRate UsageLedger::effectiveRate(const std::string& prov, const char* model) const {
-  EffRate r;
-  if (!model) model = "";
-  const ProviderBudget* e = find(prov);
-  const char* p = prov.c_str();
-  if (const ModelRate* o = models_.ownerRate(p, model)) {
-    pickField(r.in, r.srcIn, o->microIn, RateSrc::Owner);
-    pickField(r.out, r.srcOut, o->microOut, RateSrc::Owner);
-  }
-  if (prov == "cumulo") {
-    if (const ModelRate* rt = models_.routerRate(p, model)) {
-      pickField(r.in, r.srcIn, rt->microIn, RateSrc::Router);
-      pickField(r.out, r.srcOut, rt->microOut, RateSrc::Router);
-    }
-  }
-  if (e) {
-    pickField(r.in, r.srcIn, (uint64_t)e->centsPerMIn * 10000ULL, RateSrc::Provider);
-    pickField(r.out, r.srcOut, (uint64_t)e->centsPerMOut * 10000ULL, RateSrc::Provider);
-  }
-  const BuiltinPrice* row = builtinModelPrice(p, model);
-  if (row) {
-    pickField(r.in, r.srcIn, row->microIn, RateSrc::BuiltinModel);
-    pickField(r.out, r.srcOut, row->microOut, RateSrc::BuiltinModel);
-    // The row's cache rates belong to its input price: they apply only when that
-    // price is the one in use (an owner input price keeps the 0.1x / 1.25x shares).
-    if (r.srcIn == RateSrc::BuiltinModel) {
-      r.cacheR = row->microCacheR;
-      r.cacheW = row->microCacheW;
-    }
-  }
-  if (*model && !row) {
-    // A model with no row of its own (fail-closed money, owner ruling R4): the
-    // provider's HIGHEST built-in price, shown as an estimate - never the cheaper
-    // provider default it may well cost more than.
-    uint32_t hiIn = 0, hiOut = 0;
-    builtinUnknownPrice(p, model, hiIn, hiOut);
-    pickField(r.in, r.srcIn, hiIn, RateSrc::BuiltinProv);
-    pickField(r.out, r.srcOut, hiOut, RateSrc::BuiltinProv);
-    // ... and its cached reads at the slot's highest known share, never under it.
-    if (r.srcIn == RateSrc::BuiltinProv && r.in == hiIn) r.cacheR = builtinUnknownCacheR(p, model, hiIn);
-  }
-  if (const BuiltinPrice* b = builtinDefaultPrice(p, model)) {
-    pickField(r.in, r.srcIn, b->microIn, RateSrc::BuiltinProv);
-    pickField(r.out, r.srcOut, b->microOut, RateSrc::BuiltinProv);
-  }
-  return r;
+  return priceRow(prov, model).rate;
 }
 
 EffRate UsageLedger::residualRate(const std::string& prov) const {
@@ -521,10 +467,10 @@ EffRate UsageLedger::residualRate(const std::string& prov) const {
   if (prov == "cumulo") scan(models_.routerRates(), RateSrc::Router);
   pickField(r.in, r.srcIn, hiIn, hiInSrc);
   pickField(r.out, r.srcOut, hiOut, hiOutSrc);
-  if (const BuiltinPrice* b = builtinDefaultPrice(p, "")) {
-    pickField(r.in, r.srcIn, b->microIn, RateSrc::BuiltinProv);
-    pickField(r.out, r.srcOut, b->microOut, RateSrc::BuiltinProv);
-  }
+  const EffRate b = priceFor(p, "", PriceTiers{}).rate;   // the slot's built-in default (one lookup)
+  pickField(r.in, r.srcIn, b.in, RateSrc::BuiltinProv);
+  pickField(r.out, r.srcOut, b.out, RateSrc::BuiltinProv);
+  resolveCacheShares(p, r);
   return r;
 }
 
@@ -542,11 +488,11 @@ EffRate UsageLedger::otherRate(const std::string& prov) const {
   if (const ProviderBudget* e = find(prov))
     raise((uint64_t)e->centsPerMIn * 10000ULL, (uint64_t)e->centsPerMOut * 10000ULL,
           RateSrc::Provider);
-  uint32_t bIn = 0, bOut = 0;
-  builtinHighestPrice(p, bIn, bOut);
-  raise(bIn, bOut, RateSrc::BuiltinModel);
-  if (const BuiltinPrice* b = builtinDefaultPrice(p, ""))
-    raise(b->microIn, b->microOut, RateSrc::BuiltinProv);
+  const EffRate hi = builtinHighestRate(p);
+  raise(hi.in, hi.out, RateSrc::BuiltinModel);
+  const EffRate b = priceFor(p, "", PriceTiers{}).rate;
+  raise(b.in, b.out, RateSrc::BuiltinProv);
+  highestCacheShares(p, r);   // ~other may be the dearest model: its cached tokens at the highest share too
   return r;
 }
 
@@ -589,8 +535,7 @@ uint64_t UsageLedger::callRate(const std::string& prov, RateSrc* src) const {
   RateSrc s = RateSrc::None;
   if (const ProviderBudget* e = find(prov))
     pickField(v, s, (uint64_t)e->centsPerKCalls * 10000ULL, RateSrc::Provider);
-  if (const BuiltinPrice* b = builtinSlotDefault(prov.c_str()))
-    pickField(v, s, b->microPerKCalls, RateSrc::BuiltinProv);
+  pickField(v, s, builtinCallRate(prov.c_str()), RateSrc::BuiltinProv);
   if (src) *src = s;
   return v;
 }
@@ -712,10 +657,7 @@ bool UsageLedger::anyPriced(const std::string& name) const {
 // ---- CUM-708: rank models by the price the ledger charges --------------------------
 
 uint64_t UsageLedger::rankPrice(const std::string& prov, const char* model) const {
-  const EffRate r = effectiveRate(prov, model);
-  auto priced = [](RateSrc s) { return s != RateSrc::None && s != RateSrc::BuiltinProv; };
-  if (!priced(r.srcIn) || !priced(r.srcOut)) return UINT64_MAX;
-  return r.in > UINT64_MAX - r.out ? UINT64_MAX - 1 : r.in + r.out;
+  return rankPriceOf(priceRow(prov, model));
 }
 
 namespace {
@@ -1614,10 +1556,11 @@ size_t historyEntryJson(const DayUsage& e, bool first, char* out, size_t cap) {
     return true;
   };
   if (e.model[0] && !more(snprintf(out + off, cap - off, ",\"m\":\"%s\"", e.model))) return 0;
-  if (e.cacheR && !more(snprintf(out + off, cap - off, ",\"cr\":%llu", (unsigned long long)e.cacheR)))
-    return 0;
-  if (e.cacheW && !more(snprintf(out + off, cap - off, ",\"cw\":%llu", (unsigned long long)e.cacheW)))
-    return 0;
+  // The cache counters, each only when set (cw1h: the 1-hour part of the writes, lane E2-PRC1).
+  const std::pair<const char*, uint64_t> cache[] = {{"cr", e.cacheR}, {"cw", e.cacheW}, {"cw1h", e.cacheW1h}};
+  for (const auto& c : cache)
+    if (c.second && !more(snprintf(out + off, cap - off, ",\"%s\":%llu", c.first, (unsigned long long)c.second)))
+      return 0;
   if (!more(snprintf(out + off, cap - off, "}"))) return 0;
   return off;
 }

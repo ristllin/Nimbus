@@ -485,6 +485,9 @@ uint64_t modelRankPrice(const std::string& provider, const std::string& model);
 // models.list (R5): the price the ledger charges `model` of `provider`, per field,
 // with the tier that priced it (owner, router, provider fallback, built-in).
 nimbus::orch::EffRate modelRate(const std::string& provider, const std::string& model);
+// Lane E2-PRC1: the whole price row (the long tier included) of the one lookup over the
+// ledger, under the ledger lock: the source the engine's turn line reads (orch::priceOf).
+nimbus::orch::PriceRow modelPriceRow(const std::string& provider, const std::string& model);
 [[nodiscard]] bool   setProviderBudget(const String& provider, uint64_t tokenLimit,
                          uint32_t callLimit, uint8_t resetDay,
                          uint64_t centsLimit = 0);                      // owner web edit (W16: + $ cap in cents)
@@ -493,12 +496,14 @@ nimbus::orch::EffRate modelRate(const std::string& provider, const std::string& 
 // its own. They feed the $ estimate and so arm the $ cap (enforcement inputs).
 [[nodiscard]] bool   setProviderRates(const String& provider, uint32_t centsPerMIn,
                         uint32_t centsPerMOut, uint32_t centsPerKCalls);
-// The owner's price for one model (micro-USD per 1M tokens; 0:0 clears it), stored
-// in /data/usage_mrates.txt (never NVS). Full answers without changing anything;
+// The owner's price for one model (micro-USD per 1M tokens: input, output and, lane
+// E2-PRC1, cached read, 5-minute and 1-hour write; all zero clears it), stored in
+// /data/usage_mrates.txt (never NVS). Full answers without changing anything;
 // WriteFailed restores the table and reports "lfs_mrates" to the persist ledger, so
 // the route's SaveScope answers 507 (CUM-479).
+// `inOutOnly` (field "mrate"): input and output only, the row's stored cache prices kept.
 nimbus::orch::RateEdit setModelRate(const String& provider, const char* model,
-                                    uint32_t microIn, uint32_t microOut);
+                                    const nimbus::orch::ModelRate& price, bool inOutOnly);
 // The Cumulo router's prices from the verify harvest (verify task only, never the
 // turn path), stored in /data/usage_rprices.txt. False when the file did not store.
 [[nodiscard]] bool   replaceRouterPrices(const std::vector<nimbus::orch::ModelRate>& rows);

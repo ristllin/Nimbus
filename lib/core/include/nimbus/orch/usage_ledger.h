@@ -5,6 +5,8 @@
 #include <vector>
 
 #include "nimbus/orch/model_ledger.h"
+#include "nimbus/orch/model_price_defaults.h"   // cacheShareOf: estCents' shares (E2-PRC1)
+#include "nimbus/orch/price_lookup.h"
 #include "nimbus/orch/turn_spend.h"
 
 // Per-provider monthly usage + budget ledger (owner ask: "limit budget, and see
@@ -79,12 +81,20 @@ struct ProviderBudget {
   // numbers to the cent.
   uint64_t estCents() const {
     const uint64_t w1h = cacheWrite1h < cacheWrite ? cacheWrite1h : cacheWrite;   // never wraps (E2-FIX6)
+    const CacheShare& sh = cacheShareOf(name.c_str());   // the slot's stated shares (lane E2-PRC1)
     return tokensIn * centsPerMIn / 1000000ULL +
            tokensOut * centsPerMOut / 1000000ULL +
-           cacheRead * centsPerMIn / 10000000ULL +          // 0.1x input rate
-           (cacheWrite - w1h) * centsPerMIn * 5ULL / 4000000ULL +  // 1.25x
-           w1h * centsPerMIn / 500000ULL +         // 2x input rate (R3)
+           sharePart(cacheRead, sh.readPermille) +
+           sharePart(cacheWrite - w1h, sh.write5mPermille) +
+           sharePart(w1h, sh.write1hPermille) +
            (uint64_t)calls * centsPerKCalls / 1000ULL;
+  }
+  // floor(tokens x centsPerMIn x permille / 1e9) without an intermediate overflow (tokens x
+  // centsPerMIn fits: UsageLedger's legacyFits). At 100 / 1250 / 2000 per mille it is the earlier
+  // 0.1x / 1.25x / 2x formula to the cent.
+  uint64_t sharePart(uint64_t tokens, uint16_t permille) const {
+    const uint64_t x = tokens * centsPerMIn;
+    return x / 1000000000ULL * permille + x % 1000000000ULL * permille / 1000000000ULL;
   }
 };
 
@@ -103,39 +113,7 @@ struct TagUsage {
 };
 
 // ---- per-model pricing (2026-10) ------------------------------------------------
-// Where a resolved price came from, strongest first. 0 in any tier means "unset" and
-// the next tier is asked, field by field (input and output resolve separately).
-enum class RateSrc : uint8_t {
-  None = 0,       // nothing priced it
-  Owner,          // the owner's price for this model
-  Router,         // the Cumulo router's price (cumulo keys only, verify harvest)
-  Provider,       // the owner's provider fallback (centsPerM x 10000)
-  BuiltinModel,   // built-in estimate for this model (always shown '~')
-  BuiltinProv,    // built-in provider default (always shown '~')
-};
-// Wire name for the UI badge: "owner" | "router" | "provider" | "est" | "none".
-const char* rateSrcName(RateSrc s);
-inline bool rateSrcIsEstimate(RateSrc s) {
-  return s == RateSrc::BuiltinModel || s == RateSrc::BuiltinProv;
-}
-
-// A resolved price: micro-USD per 1M tokens (Cumulo's unit; u64 so the provider
-// tier's cents x 10000 never wraps). cacheR / cacheW (owner ruling R4): the model's
-// own cached and cache-write rates, set only when a built-in model row priced the
-// input side and names them; 0 = 0.1x and 1.25x of `in`.
-struct EffRate {
-  uint64_t in = 0, out = 0;
-  uint64_t cacheR = 0, cacheW = 0;
-  RateSrc  srcIn = RateSrc::None, srcOut = RateSrc::None;
-  bool approx() const { return rateSrcIsEstimate(srcIn) || rateSrcIsEstimate(srcOut); }
-  // One badge for the pair: the weakest tier that priced a field (an estimate in
-  // either field marks the whole price '~'); None only when neither field is priced.
-  RateSrc src() const {
-    if (srcIn == RateSrc::None) return srcOut;
-    if (srcOut == RateSrc::None) return srcIn;
-    return srcIn > srcOut ? srcIn : srcOut;
-  }
-};
+// RateSrc, EffRate and the one price lookup: nimbus/orch/price_lookup.h (lane E2-PRC1).
 
 // Tokens x (micro-USD per 1M tokens) -> micro-USD, floored, saturating at UINT64_MAX:
 // (t / 1e6) * r + (t % 1e6) * r / 1e6, computed without an intermediate overflow.
@@ -346,7 +324,10 @@ class UsageLedger {
   // The price of (prov, model key), PER FIELD, strongest tier first: the owner's
   // model price, the Cumulo router's price (cumulo only), the owner's provider
   // fallback, the built-in model estimate, the built-in provider default, none.
+  // Lane E2-PRC1: the one lookup (priceFor) over this ledger's owner, router and provider
+  // prices; effectiveRate is its rate, priceRow the whole row (the long tier included).
   EffRate effectiveRate(const std::string& prov, const char* model) const;
+  PriceRow priceRow(const std::string& prov, const char* model) const;
   // The price of earlier usage (spend from before model tracking started, the
   // residual), per field: the owner's provider fallback, else the HIGHEST owner or
   // router model price of that provider (fail-closed), else the built-in provider
@@ -377,8 +358,8 @@ class UsageLedger {
   // THE one formula (UI, device.status, the $ gate): the provider's period estimate in
   // cents = each in-period model row at its own rowRate + spend since tracking began
   // that no row accounts for at otherRate + earlier usage at residualRate + calls at
-  // callRate; cache reads and writes at the row's own cached and write rates when it
-  // has them, else 0.1x and 1.25x of the input rate; one floor to cents; saturating (a
+  // callRate; cache reads and writes at each rate's resolved cache prices (the one price
+  // lookup, price_lookup.h); one floor to cents; saturating (a
   // saturated total reads UINT64_MAX).
   // `sum` (optional) receives the breakdown; `rows` (optional, ModelLedger::kMaxRows
   // entries, indexed like models().rows()) receives each row's part.
@@ -606,7 +587,7 @@ class UsageHistory {
 // "cw" when non-empty / non-zero. `first` omits the leading ','. Returns the bytes
 // written, or 0 when it does not fit (the caller stops). kHistoryJsonEntryMax bounds
 // the widest bucket (15-char provider, 47-char model, every counter at its max).
-inline constexpr size_t kHistoryJsonEntryMax = 240;
+inline constexpr size_t kHistoryJsonEntryMax = 272;   // + "cw1h" (E2-PRC1)
 size_t historyEntryJson(const DayUsage& e, bool first, char* out, size_t cap);
 
 }  // namespace orch

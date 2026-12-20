@@ -49,7 +49,7 @@
 #include "nimbus/orch/psram_alloc.h"        // setWorkingAllocators: a refused exchange state (lane E2-M1)
 #include "nimbus/orch/model_catalog.h"
 #include "nimbus/orch/request_budget.h"
-#include "nimbus/orch/usage_ledger.h"   // ledgerDelta (E2-REP1)
+#include "nimbus/orch/usage_ledger.h"   // ledgerDelta (E2-REP1); setPriceSource (E2-PRC1)
 #include "nimbus/harness/plain/chat_commands.h"
 #include "nimbus/harness/plain/chat_skill_tools.h"
 #include "nimbus/orch/tool_groups.h"
@@ -1719,6 +1719,104 @@ static void test_a_compaction_files_its_summarizer_spend_like_a_turn() {
   TEST_ASSERT_EQUAL(1000u, u.cacheW1h);
   TEST_ASSERT_EQUAL(1u, u.billed);
   TEST_ASSERT_TRUE(dev.model.last().body.find("\"output_config\"") != std::string::npos);   // the structured form went out
+}
+
+// Lane E2-PRC1: a compaction's paid requests count in the spend-rate breaker's hour (unattended spend), priced
+// through the one lookup as a turn's are. Compaction runs on the idle step, outside every turn, so the per-turn
+// cap cannot see it; before the lane only the monthly ceiling did (compactUsage).
+static void test_prc1_a_compaction_counts_in_the_spend_rate_breaker() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (int i = 0; i < 9; ++i) {
+    dev.model.push(sp::say("Reply " + std::to_string(i) + "."));
+    TEST_ASSERT_TRUE(dev.say("Message " + std::to_string(i) + " about the garden.").ok());
+  }
+  sp::Step s = sp::say("+F The person talks about the garden.");
+  s.usage.input = 400000;
+  s.usage.output = 2000;
+  s.usage.cacheWrite = 300000;
+  s.usage.cacheWrite1h = 100000;
+  dev.model.push(s);
+  const uint64_t before = dev.binding->breaker().windowSpendMicro(dev.ms);
+  TEST_ASSERT_TRUE(dev.binding->compactNow().ok());
+  TEST_ASSERT_EQUAL(1, (int)dev.compactUsage.size());
+  const uint64_t after = dev.binding->breaker().windowSpendMicro(dev.ms);
+  // claude-haiku-5-5 (the device's head): 0.4M x 0.10 + 2K x 0.50 + 0.2M x 0.125 + 0.1M x 0.20 = 0.086 USD, at
+  // the long tier when the prompt is over 100K (0.86 + ... at 5x): never nothing.
+  TEST_ASSERT_TRUE(after > before);
+  TEST_ASSERT_TRUE(after - before >= 86000);
+}
+
+// Lane E2-PRC1: an owner price edit reaches the next turn's caps without a restart: the head's price is read
+// again at every turn's start (the spend cap, the cold estimate and the breaker's cap follow it).
+static void test_prc1_an_owner_price_reaches_the_next_turn() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("One."));
+  TEST_ASSERT_TRUE(dev.say("first").ok());
+  const uint64_t warmBefore = dev.binding->cost().warmRequestMicroUsd;
+  const uint64_t capBefore = dev.binding->breaker().spendCap();
+  static nimbus::orch::UsageLedger L;
+  L = nimbus::orch::UsageLedger{};
+  TEST_ASSERT_EQUAL((int)nimbus::orch::RateEdit::Ok,
+                    (int)L.models().setOwnerRate("anthropic", "claude-haiku-5-5", 10000000, 50000000));
+  nimbus::orch::setPriceSource([](const std::string& p, const std::string& m) { return L.priceRow(p, m.c_str()); });
+  dev.model.push(sp::say("Two."));
+  TEST_ASSERT_TRUE(dev.say("second").ok());
+  nimbus::orch::setPriceSource(nullptr);
+  TEST_ASSERT_EQUAL_UINT64(10000000, dev.binding->cost().inMicroPerM);
+  TEST_ASSERT_TRUE(dev.binding->cost().warmRequestMicroUsd > warmBefore);
+  TEST_ASSERT_TRUE(dev.binding->breaker().spendCap() > capBefore);   // re-read, off the floor (review nit)
+}
+
+// Lane E2-PRC1 (review F2, F3): a cold request's estimate follows the wire. An OpenAI head bills no cache
+// write, so its cold figure is v6.0.1's (the prompt at the input price); an Anthropic failover target writes
+// its prompt at the lifetime the chat marks (5 minutes, or the 1 hour the owner chose: lane E2-CCH1).
+static void prc1FailoverCold(bool hour) {
+  Device dev;
+  dev.provider = "openai";
+  dev.fallbacks = {{"anthropic", "claude-sonnet-5-5"}};
+  if (hour)   // lane E2-CCH1: the owner chose the 1-hour lifetime
+    dev.moreDeps = [](plain::ChatBindingDeps& d) {
+      d.e2Settings = [] {
+        nimbus::orch::tx::EngineSettings s;
+        s.cacheMin = nimbus::orch::tx::kCacheMinLong;
+        return s;
+      };
+    };
+  TEST_ASSERT_TRUE(dev.boot("gpt-5.6-luna").ok());
+  dev.model.push(sp::say("One."));
+  TEST_ASSERT_TRUE(dev.say("first").ok());
+  plain::HeadRates r;
+  TEST_ASSERT_TRUE(plain::headRatesFor("openai", "gpt-5.6-luna", r));
+  nimbus::orch::tx::HeadBudget b;
+  TEST_ASSERT_TRUE(nimbus::orch::tx::budgetFor(nimbus::orch::tx::HeadKey{"openai", "gpt-5.6-luna", false},
+                                               nimbus::orch::tx::kDefaultProfile, b).ok());
+  TEST_ASSERT_EQUAL_UINT64(plain::guardCostFor(b, r, plain::ColdWrite::None).coldRequestMicroUsd,
+                           dev.binding->cost().coldRequestMicroUsd);
+  plain::FailoverAsk ask;
+  ask.provider = "openai";
+  ask.model = "gpt-5.6-luna";
+  ask.held = true;
+  std::vector<plain::FailoverTarget> out;
+  dev.binding->failoverTargetsFor(ask, out);
+  TEST_ASSERT_EQUAL(1, (int)out.size());
+  TEST_ASSERT_EQUAL_STRING("anthropic", out[0].provider.c_str());
+  TEST_ASSERT_TRUE(plain::headRatesFor("anthropic", "claude-sonnet-5-5", r));
+  TEST_ASSERT_TRUE(nimbus::orch::tx::budgetFor(nimbus::orch::tx::HeadKey{"anthropic", "claude-sonnet-5-5", false},
+                                               nimbus::orch::tx::kDefaultProfile, b).ok());
+  const plain::ColdWrite want = hour ? plain::ColdWrite::OneHour : plain::ColdWrite::FiveMinutes;
+  TEST_ASSERT_EQUAL_UINT64(plain::guardCostFor(b, r, want).coldRequestMicroUsd, out[0].cost.coldRequestMicroUsd);
+}
+static void test_prc1_a_failover_target_prices_its_cold_request_by_its_wire() {
+  prc1FailoverCold(false);   // the default 5 minutes
+  prc1FailoverCold(true);    // the owner's 1 hour
+}
+
+static void runPrc1Tests() {
+  RUN_TEST(test_prc1_a_compaction_counts_in_the_spend_rate_breaker);
+  RUN_TEST(test_prc1_an_owner_price_reaches_the_next_turn);
+  RUN_TEST(test_prc1_a_failover_target_prices_its_cold_request_by_its_wire);
 }
 
 // Lane E2-REP1 (E2-FIX14's "not gated"): the summarizer asks engine 1's gates before it sends, as a turn
@@ -6363,6 +6461,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
   RUN_TEST(test_e2z72_the_files_search_and_the_import_tick_between_reads);
+  runPrc1Tests();
   runTruthLineTests();
   runCardAndRestartTests();   // E2-Z27 to E2-Z63 (main stays under the length gate)
   return UNITY_END();

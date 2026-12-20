@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 103 sections, ~129 KB (from 143 KB of markdown).
+// 13 files, 104 sections, ~130 KB (from 144 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -1144,24 +1144,25 @@ cue, so in Dark mode or with the ring silenced the sound and the screen carry it
 Switch modes from Settings > Mode on the device (selecting it restarts the
 device), Settings → Mode & identity on the web page, or the `MODE` console
 command. Everything in §1–§3 applies to both modes.)NIMBUSDOC"},
-  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator", "4. Notifier vs Orchestrator - The directive (Orchestrator) (1/2)",
+  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator", "4. Notifier vs Orchestrator - The directive (Orchestrator) (1/3)",
    R"NIMBUSDOC(The **directive** is your standing guidance for how the assistant behaves for you
 - tone, how much it says, when to volunteer suggestions. It ships with an
 owner-authored default, so the assistant has a sensible personality out of the box;
 you can edit it or restore the default at any time. Only you can change it, and it
 shapes style without ever overriding the device's safety, moderation, or access
 rules.)NIMBUSDOC"},
-  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-2", "4. Notifier vs Orchestrator - The directive (Orchestrator) (2/2)",
+  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-2", "4. Notifier vs Orchestrator - The directive (Orchestrator) (2/3)",
    R"NIMBUSDOC(| Setting | Canonical home | Other surface |
 | **Directive** | Web app: setup wizard (Directive step) and the Directive box under Memory | Device menu: not editable there (free text; web-only) |
 | **Music tracks** | Web app: an `.mp3` uploaded under Memory → Files (or dropped into Chat) goes to the card's music folder; there is no list, play, or remove control | Device menu: not managed there; play from Telegram `/play` or the assistant. |
 | **Safety activity and allowlist** | Web app: Assistant, Safety, Activity (review what the scanner blocked or suspected; approve scoped, dismiss, or report) and Allowed items (revoke) | Device menu: not shown there; the `SAFETY?` serial command prints a one-line summary. |
 | **Voice provider** (dictation and spoken replies) | Web app: Assistant, Models, Voice (Dictation and Spoken replies pickers). Each offers Mistral, OpenAI, and Cumulo Nimbus; Cumulo Nimbus routes voice through the metered router and needs a Cumulo key. | Device menu: Settings, Sound, Dictation and Spoken replies rows cycle the same three providers. |
-| **Model prices** (dollars per million input and output tokens, per model) | Web app: Assistant, Usage, Prices - one row per model of the chosen provider; a price marked ~ is a built-in estimate, "Cumulo price" is what Cumulo bills. Cached and cache-written input is charged at the model's own cache rates where the estimate has them, else at 0.1x and 1.25x of the input price; a model with no estimate of its own is estimated at its provider's highest built-in price, its cached input at the highest cached share that provider's models bill | Device menu: not shown there. A hosted Virtual Nimbus shows no Prices editor (it keeps no usage ledger yet). |
+| **Model prices** (dollars per million input, output, cached-read, 5-minute-write and 1-hour-write tokens, per model) | Web app: Assistant, Usage, Prices - one row per model of the chosen provider; a price marked ~ is a built-in estimate, "Cumulo price" is what Cumulo bills. A cache price left empty is the model's own cache price where the estimate has one, else its provider's share of the input price (0.1x read, 1.25x 5-minute write, 2x 1-hour write); a model with no estimate of its own is estimated at its provider's highest built-in price, its cache prices at the highest share that provider's models bill. A price on Claude Haiku 5.5 also sets its price over 100K tokens, in the same proportion as the list prices. The assistant cannot change prices. | Device menu: not shown there. A hosted Virtual Nimbus shows no Prices editor (it keeps no usage ledger yet). |
 | **Provider default price** (replaces the ~ estimates of a provider's models and prices unpriced ones; Tavily: per 1,000 searches) | Web app: Assistant, Usage, Prices, the "Default for <provider> models" row (Tavily: Searches) | Device menu: not shown there. Hosted: no editor. |
 | **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Assistant, Usage, Budgets - the dollar cap counts every model at its price, built-in estimates included | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor. |
-| **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |
-| **Cache lifetime** (new engine: "5 minutes (cheaper for most chats)", the default for every device, or "1 hour") | Web app: Assistant, Tool use, under Tool rounds. It sets how long a chat stays ready for a cheaper reply with an Anthropic model, direct or through Cumulo; 1 hour costs more to keep a chat ready and pays off only when you often reply 5 to 60 minutes apart. Other providers keep their own caching. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.cacheMin`) and changes it only when you ask it in a message you write (`device.control` config `cacheMin` 5 or 60): both write the same setting. A Virtual Nimbus page has the same choice; its assistant cannot change it. |)NIMBUSDOC"},
+| **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |)NIMBUSDOC"},
+  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-3", "4. Notifier vs Orchestrator - The directive (Orchestrator) (3/3)",
+   R"NIMBUSDOC(| **Cache lifetime** (new engine: "5 minutes (cheaper for most chats)", the default for every device, or "1 hour") | Web app: Assistant, Tool use, under Tool rounds. It sets how long a chat stays ready for a cheaper reply with an Anthropic model, direct or through Cumulo; 1 hour costs more to keep a chat ready and pays off only when you often reply 5 to 60 minutes apart. Other providers keep their own caching. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.cacheMin`) and changes it only when you ask it in a message you write (`device.control` config `cacheMin` 5 or 60): both write the same setting. A Virtual Nimbus page has the same choice; its assistant cannot change it. |)NIMBUSDOC"},
   {"modes-and-signals#5-the-status-language-colors-motion-themes", "5. The status language - colors, motion, themes",
    R"NIMBUSDOC(One rule to remember: **movement means it needs you or it is working; still
 means nothing to do.**
@@ -1692,7 +1693,13 @@ cheapest model with light reasoning, whatever the assistant runs on: nobody wait
 them, and a routine that has nothing to say still pays for its thinking.
 
 When a provider retires a default model, the device picks the cheapest model of the
-same class that the provider still lists.)NIMBUSDOC"},
+same class that the provider still lists.
+
+No default is priced above Claude Sonnet (2 USD per million input tokens plus 10 USD
+per million output tokens), and no helper default costs more than its provider's
+assistant default. The one exception is Cumulo Nimbus's assistant default, which is the
+router's own choice and is billed by the hosted service. A device that already has a
+model chosen keeps it.)NIMBUSDOC"},
   {"spend-ceiling#bounded-work", "Bounded work",
    R"NIMBUSDOC(Other defaults keep a single request from turning into a long bill:
 
@@ -1865,7 +1872,7 @@ whole red ring rather than an arc with a gap. Stale segments age out on a timer 
 to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
 set.)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsSectionCount = 103;
+inline constexpr size_t kDocsSectionCount = 104;
 
 inline constexpr DocFile kDocsFiles[] = {
   {"engine2", "The assistant on the new engine", 0, 7},
@@ -1877,10 +1884,10 @@ inline constexpr DocFile kDocsFiles[] = {
   {"tables", "Tables in CSV files", 25, 1},
   {"hardware", "Nimbus Hardware Reference", 26, 16},
   {"ota", "OTA Firmware Updates", 42, 10},
-  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 52, 19},
-  {"led-ux", "The LED Ring - Motion and Color", 71, 11},
-  {"spend-ceiling", "Monthly spend ceiling and default models", 82, 15},
-  {"notifier-status-language", "Notifier status language", 97, 6},
+  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 52, 20},
+  {"led-ux", "The LED Ring - Motion and Color", 72, 11},
+  {"spend-ceiling", "Monthly spend ceiling and default models", 83, 15},
+  {"notifier-status-language", "Notifier status language", 98, 6},
 };
 inline constexpr size_t kDocsFileCount = 13;
 

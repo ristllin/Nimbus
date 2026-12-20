@@ -558,6 +558,8 @@ class ChatBinding {
   const nimbus::orch::tx::TxArena* arena() const { return arena_.get(); }
   const HeadCost& cost() const { return cost_; }
   nimbus::orch::ChatBreaker& breaker() { return breaker_; }
+  // The heads a failed round may move to, as the engine is offered them (each with its own cost).
+  void failoverTargetsFor(const FailoverAsk& ask, std::vector<FailoverTarget>& out) { failoverTargets(ask, out); }
   // Parts the channel took and refused in the last turn.
   uint32_t sentParts() const { return sent_; }
   uint32_t refusedParts() const { return refused_; }
@@ -725,6 +727,7 @@ class ChatBinding {
     // E2-PARK1: a held head's message starts on its fall-back; with none open now, nothing is stored or sent.
     if (msg.standIn && !standInFor(msg, in)) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.held");
     const uint32_t now = d_.platform->nowMs();
+    (void)priceHead();   // E2-PRC1: today's price before the breaker asks its cap (no price: the boot's stays)
     if (!breaker_.admit(person, now).run && !person) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.breaker");
     busy_ = true;
     struct Idle {
@@ -1274,19 +1277,44 @@ class ChatBinding {
     ridingKnown_ = true;
   }
 
-  // The head's marks, arena size and guard cost. No price row: refused (money fails closed).
+  // The head's marks, arena size and guard cost. No price: refused (money fails closed).
   Status headFigures() {
     namespace tx = nimbus::orch::tx;
-    tx::HeadBudget b;
-    Status st = tx::budgetFor(headKey(), cfg_.profile, b);
+    Status st = tx::budgetFor(headKey(), cfg_.profile, budget_);
     if (!st.ok()) return st;
-    arenaBytes_ = tx::arenaBytesFor(b);
-    HeadRates r;   // the ledger's own rows, the long-prompt tier included (E2-FIX6)
-    if (!slotRatesFor(cfg_.provider, cfg_.model, r)) return Status::fail(tx::Err::NotFound, "plain::ChatBinding::boot.price");
-    cost_ = guardCostFor(b, r);
+    arenaBytes_ = tx::arenaBytesFor(budget_);
+    if (!priceHead()) return Status::fail(tx::Err::NotFound, "plain::ChatBinding::boot.price");
+    return Status::success();
+  }
+  // How a cold request's prompt is billed on a head of dialect `d`: by the marks this engine's requests
+  // carry (the head, a failover target and a router rung alike; review F2, F3).
+  ColdWrite coldWrite(Dialect d) const { return coldWriteFor(d, engine_ && engine_->longCacheMarks(ownerLongCache())); }
+  // The owner's cache lifetime (E2-CCH1): 5 minutes unless he chose 1 hour; no settings hook: 5 minutes.
+  bool ownerLongCache() const { return d_.e2Settings && d_.e2Settings().cacheMin == nimbus::orch::tx::kCacheMinLong; }
+  // The head's price through the one lookup (the owner's and the router's prices included, lane
+  // E2-PRC1), its guard cost and the spend-rate breaker's cap. Read at boot and again at every
+  // turn's start, so an owner price edit reaches the next turn's caps (no restart). `oneHour`:
+  // the engine's requests mark the stable prefix with the 1-hour lifetime (a cold request's
+  // writes are priced at it). False (nothing changed) when nothing prices the head.
+  bool priceHead() {
+    HeadRates r;
+    if (!slotRatesFor(cfg_.provider, cfg_.model, r)) return false;
+    cost_ = guardCostFor(budget_, r, coldWrite(slotDialect(cfg_.provider, cfg_.model, cfg_.dialect)));
     breaker_.setSpendCap(nimbus::orch::spendRateCapMicro(
         cfg_.monthlyCeilingMicro, nimbus::orch::blendedTurnMicro(cost_.warmRequestMicroUsd, cost_.coldRequestMicroUsd)));
-    return Status::success();
+    return true;
+  }
+
+  // Lane E2-PRC1: a compaction request's spend counts in the spend-rate breaker's hour, priced
+  // through the one lookup like a turn's request. Compaction runs on the idle step, never inside a
+  // turn, so the per-turn cap cannot see it; the breaker (unattended spend) and the monthly ceiling
+  // (the ledger, compactUsage) do.
+  void compactionSpent(const SummarizerRung& r, const nimbus::orch::TokenUsage& u) {
+    HeadRates rates;
+    if (!slotRatesFor(r.host, r.model, rates)) return;
+    const HeadCost c = guardCostFor(nimbus::orch::tx::HeadBudget{}, rates);
+    const RequestTokens t{u.promptTokens, u.completionTokens, u.cacheReadTokens, u.cacheWriteTokens, u.cacheWrite1hTokens};
+    breaker_.spent(/*person=*/false, requestMicroUsd(c, t), d_.platform->nowMs());
   }
 
   uint64_t ceilingNow() const { return d_.monthCeilingMicro ? d_.monthCeilingMicro() : cfg_.monthlyCeilingMicro; }
@@ -1355,7 +1383,7 @@ class ChatBinding {
     out.storedRounds = cfg_.storedRounds;
     if (d_.e2Settings && personTrigger(t.trigger)) out.ceiling = ownerCeiling(d_.e2Settings());   // G12
     // E2-CCH1: the owner's cache lifetime (5 minutes unless he chose 1 hour; no settings hook: 5 minutes).
-    out.longCache = d_.e2Settings && d_.e2Settings().cacheMin == nimbus::orch::tx::kCacheMinLong;
+    out.longCache = ownerLongCache();
     out.cost = cost_;
     out.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38: the turn's spend cap follows the monthly ceiling
     if (d_.moreSetup) d_.moreSetup(t, out);
@@ -1418,6 +1446,7 @@ class ChatBinding {
     if (d_.parkHead) c.held = [this](const SummarizerRung& r) { return summarizerHeld(r); };
     c.spent = [this](const SummarizerRung& r, const nimbus::orch::TokenUsage& u) {
       if (d_.compactUsage) d_.compactUsage(r.host, r.model, ledgerUsage(r.host, r.model, u));
+      compactionSpent(r, u);
     };
     c.tell = [this](const std::string& chat, const std::string& text) {
       if (d_.sendPart) (void)d_.sendPart(chat, text);
@@ -1521,7 +1550,7 @@ class ChatBinding {
       t.dialect = h.dialect;
       t.head = std::move(h.endpoint);
       t.head.effort = headEffortFor(h.provider, h.model, providers::RoundKind::ToolRound, background_);
-      t.cost = guardCostFor(b, r);
+      t.cost = guardCostFor(b, r, coldWrite(h.dialect));
       t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
       // E2-CFIX1: the owner named this provider in his fall-back rules, so a head whose row takes images
       // sees what the head may see (the route's row rules still bound them; a file id never crosses).
@@ -1550,7 +1579,7 @@ class ChatBinding {
     t.dialect = slotDialect(cfg_.provider, fb, cfg_.dialect);
     t.head = endpoint();
     t.head.effort = headEffortFor(cfg_.provider, fb, providers::RoundKind::ToolRound, background_);
-    t.cost = guardCostFor(b, r);
+    t.cost = guardCostFor(b, r, coldWrite(t.dialect));
     t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
     t.seesPhotos = nimbus::orch::headTakesImages(cfg_.provider, fb);
     t.notice = step.notice;
@@ -1609,6 +1638,7 @@ class ChatBinding {
   nimbus::orch::Principal who_;
   Channel channel_;
   HeadCost cost_;
+  nimbus::orch::tx::HeadBudget budget_;   // the head's budget at boot (priceHead re-prices it)
   size_t arenaBytes_ = 0;
   nimbus::orch::ChatBreaker breaker_;
   uint32_t sent_ = 0, refused_ = 0;

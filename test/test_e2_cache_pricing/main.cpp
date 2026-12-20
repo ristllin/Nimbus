@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "nimbus/harness/plain/guards.h"
+#include "nimbus/orch/model_choices.h"
 #include "nimbus/orch/model_price_defaults.h"
 #include "nimbus/orch/turn_spend.h"
 #include "nimbus/orch/tx/budget.h"
@@ -150,9 +151,52 @@ static void test_the_one_hour_part_rolls_with_its_period() {
   TEST_ASSERT_TRUE(p->estCents() < 1000);
 }
 
+// Lane E2-PRC1 (v6.1.0 P1): the turn line and the ledger read ONE price for every model id the
+// image names (every price row, every provider's built-in choice list) and for ids with no row
+// (a new model the provider lists before a release prices it): input, output, cached read and
+// 5-minute write equal, field by field. Red at e73490a40: claude-fable-5-2 (no row) read 3/15 on
+// the turn line and 10/50 on the ledger.
+static void test_every_id_one_price_on_the_turn_line_and_the_ledger() {
+  struct Probe { const char* prov; std::string model; };
+  std::vector<Probe> ids;
+  for (const orch::BuiltinPrice& p : orch::kBuiltinPrices)
+    if (std::strcmp(p.family, "*") != 0 && !std::strstr(p.family, orch::kLongTierSuffix) && std::strcmp(p.slot, "tavily") != 0)
+      ids.push_back({p.slot, p.family});
+  for (const char* slot : {"openai", "anthropic", "mistral", "zai", "cumulo"}) {
+    const std::string csv = orch::staticModelChoices(slot);
+    size_t at = 0;
+    while (at < csv.size()) {
+      size_t c = csv.find(',', at);
+      if (c == std::string::npos) c = csv.size();
+      if (c > at) ids.push_back({slot, csv.substr(at, c - at)});
+      at = c + 1;
+    }
+  }
+  for (const Probe& p : {Probe{"anthropic", "claude-fable-5-2"}, Probe{"anthropic", "claude-fable-9-9"},
+                         Probe{"openai", "gpt-9-nova"}, Probe{"mistral", "mistral-large-9"}, Probe{"zai", "glm-9"},
+                         Probe{"cumulo", "anthropic/claude-fable-9-9"}})
+    ids.push_back(p);
+  orch::UsageLedger L;
+  for (const Probe& p : ids) {
+    plain::HeadRates h;
+    const bool priced = plain::headRatesFor(p.prov, p.model, h);
+    const orch::EffRate e = L.effectiveRate(p.prov, p.model.c_str());
+    char msg[160];
+    std::snprintf(msg, sizeof msg, "%s %s: turn line %llu/%llu, ledger %llu/%llu", p.prov, p.model.c_str(),
+                  (unsigned long long)h.in, (unsigned long long)h.out, (unsigned long long)e.in, (unsigned long long)e.out);
+    TEST_ASSERT_TRUE_MESSAGE(priced, msg);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(e.in, h.in, msg);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(e.out, h.out, msg);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(e.cacheR ? e.cacheR : e.in / 10, h.cacheRead, msg);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(e.cacheW ? e.cacheW : e.in * 5 / 4, h.cacheWrite, msg);
+  }
+  TEST_ASSERT_TRUE(ids.size() > 40);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_anthropic_row_costs_the_same_on_every_path);
   RUN_TEST(test_the_one_hour_part_rolls_with_its_period);
+  RUN_TEST(test_every_id_one_price_on_the_turn_line_and_the_ledger);
   return UNITY_END();
 }

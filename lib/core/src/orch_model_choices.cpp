@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstring>
 
-#include "nimbus/orch/model_price_defaults.h"
+#include "nimbus/orch/price_lookup.h"   // cheapestChoice: the one price lookup (E2-PRC1)
 #include "nimbus/orch/router_route.h"
 
 namespace nimbus {
@@ -76,12 +76,10 @@ std::string cheapestChoice(const char* slug, const std::string& csv) {
   uint64_t bestCost = UINT64_MAX;
   eachItem(csv, [&](const char* p, size_t n) {
     const std::string m(p, n);
-    if (const BuiltinPrice* row = builtinModelPrice(slug, m.c_str())) {
-      const uint64_t cost = (uint64_t)row->microIn + row->microOut;
-      if (cost < bestCost) {
-        best = m;
-        bestCost = cost;
-      }
+    const uint64_t cost = rankPriceOf(priceFor(slug, m.c_str(), PriceTiers{}));   // the built-in layer (E2-PRC1)
+    if (cost < bestCost) {
+      best = m;
+      bestCost = cost;
     }
     return true;
   });

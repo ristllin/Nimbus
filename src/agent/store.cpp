@@ -1972,16 +1972,16 @@ bool setProviderRates(const String& provider, uint32_t centsPerMIn,
 }
 
 nimbus::orch::RateEdit setModelRate(const String& provider, const char* model,
-                                    uint32_t microIn, uint32_t microOut) {
+                                    const nimbus::orch::ModelRate& price, bool inOutOnly) {
   using nimbus::orch::RateEdit;
   std::lock_guard<std::mutex> lk(g_ledgerMx);
   auto& L = ledgerLocked();
   RateEdit r = RateEdit::WriteFailed;
   if (g_modelsLoaded) {   // storage not mounted: nothing can be stored
     // Only the owner table is snapshotted; a failed write puts it back exactly.
-    r = L.models().setOwnerRateDurable(
-        provider.c_str(), model, microIn, microOut,
-        [](const std::string& blob) { return agent::writeFileAtomic(kUsageMratesPath, blob, "usage_mrates"); });
+    auto persist = [](const std::string& blob) { return agent::writeFileAtomic(kUsageMratesPath, blob, "usage_mrates"); };
+    r = inOutOnly ? L.models().setOwnerRateDurable(provider.c_str(), model, price.microIn, price.microOut, persist)
+                  : L.models().setOwnerRateDurable(provider.c_str(), model, price, persist);
   }
   // CUM-479: report a store failure to the persist ledger, so the route's SaveScope
   // answers 507 storage_full instead of {"ok":true} over a dropped price.
@@ -2196,6 +2196,11 @@ uint64_t modelRankPrice(const std::string& provider, const std::string& model) {
 nimbus::orch::EffRate modelRate(const std::string& provider, const std::string& model) {
   std::lock_guard<std::mutex> lk(g_ledgerMx);
   return ledgerLocked().effectiveRate(provider, model.c_str());
+}
+
+nimbus::orch::PriceRow modelPriceRow(const std::string& provider, const std::string& model) {
+  std::lock_guard<std::mutex> lk(g_ledgerMx);
+  return ledgerLocked().priceRow(provider, model.c_str());
 }
 
 String providerBudgetJson() {

@@ -11,6 +11,14 @@
 namespace nimbus {
 namespace orch {
 
+void rowPriceFrom(const EffRate& rate, ModelRow& r) {
+  const RateSrc src = rate.src();
+  r.priceSource = rateSrcName(src);
+  if (src == RateSrc::None) return;
+  r.priceIn = (uint32_t)(rate.in > UINT32_MAX ? UINT32_MAX : rate.in);
+  r.priceOut = (uint32_t)(rate.out > UINT32_MAX ? UINT32_MAX : rate.out);
+}
+
 namespace {
 
 std::string lower(std::string s) {

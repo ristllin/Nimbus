@@ -20,6 +20,11 @@ ignored):
   3. Not retired by policy: ids on the allowlist file's `retired` list (owner
      rulings, passed retirement floors) are bad even while still listed.
   4. Every price-table family must itself match an active id.
+  5. Cache prices (lane E2-PRC1): every price row names its cached-read, 5-minute
+     and 1-hour write prices, or its slot states a share (kCacheShares).
+  6. One price reader (lane E2-PRC1): the built-in table is read only by the one
+     price lookup (price_lookup.h) and the files PRICE_TABLE_READERS names; any
+     other source that reaches into it is a second price table and fails.
 An offending (id, file) pair passes only with an allowlist entry that names the
 lane that removes it, or a `keys` entry for a literal that is only ever compared
 against (never sent). An allowlist entry that no longer matches an offence is
@@ -207,6 +212,28 @@ def scan_tree(repo: Path = REPO, roots=SCAN_ROOTS) -> list[Hit]:
 # ---- the reference data --------------------------------------------------------
 
 
+def _add_later_ids(out: dict, later: Path) -> None:
+    """Ids a later recording lists (models_2026-11, models_2026-12, ...): active too. The 2026-10
+    recording stays the frozen baseline other suites read; a model a provider listed since then
+    joins from the later file (lane E2-PRC1: claude-fable-5-2)."""
+    for prov in PROVIDERS:
+        f = later / f"{prov}.json"
+        if later.name <= FIXTURE_DIR.name or not f.exists():
+            continue
+        for m in json.loads(f.read_text()).get("data", []):
+            if m.get("id"):
+                out[prov]["ids"].add(m["id"])
+                out[prov]["aliases"].update(a for a in (m.get("aliases") or []) if isinstance(a, str))
+
+
+def _add_later_recordings(out: dict, fixture_dir: Path) -> None:
+    """The real tree only: every later recording beside the baseline adds its ids."""
+    if fixture_dir != FIXTURE_DIR:
+        return
+    for later in sorted(fixture_dir.parent.glob("models_20*")):
+        _add_later_ids(out, later)
+
+
 def load_active(fixture_dir: Path = FIXTURE_DIR) -> dict:
     """provider -> {"ids": set, "aliases": set, "deprecated": set}.
 
@@ -226,6 +253,7 @@ def load_active(fixture_dir: Path = FIXTURE_DIR) -> dict:
             if m.get("deprecated_at") or m.get("retires_at") or m.get("deprecation"):
                 deprecated.add(mid)
         out[prov] = {"ids": ids, "aliases": aliases, "deprecated": deprecated}
+    _add_later_recordings(out, fixture_dir)
     probed = fixture_dir / "aliases_probed.json"
     if probed.exists():
         for a in json.loads(probed.read_text()).get("probed", []):
@@ -338,6 +366,89 @@ def judge_price_rows(prices, active: dict, header_rel: str) -> list[Finding]:
     return out
 
 
+# ---- rules 5 and 6: cache prices and the one price reader (lane E2-PRC1) -----------
+
+_ROW_NUMS = re.compile(r'\{\s*"([a-z_]+)"\s*,\s*"([^"]+)"\s*,([^}]*)\}')
+_SHARE_ROW = re.compile(r'\{\s*"([a-z_*]+)"\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\}')
+
+
+def _cache_tables(header_text: str) -> tuple[set, list]:
+    """The slots kCacheShares states a share for, and (slot, family, fields, line) per price row."""
+    shares, rows, where = set(), [], None
+    for n, line in enumerate(header_text.splitlines(), 1):
+        if "kCacheShares[]" in line or "kBuiltinPrices[]" in line:
+            where = "shares" if "kCacheShares[]" in line else "prices"
+            continue
+        if where and line.strip().startswith("};"):
+            where = None
+        m = (_SHARE_ROW if where == "shares" else _ROW_NUMS).search(line) if where else None
+        if m and where == "shares":
+            shares.add(m.group(1))
+        elif m:
+            rows.append((m.group(1), m.group(2), m.group(3), n))
+    return shares, rows
+
+
+def _names_cache_prices(fields: str) -> bool:
+    nums = [x.strip() for x in fields.split(",") if x.strip()]
+    cache = nums[3:6]  # in, out, per-1000 calls, then read, 5-minute, 1-hour
+    return len(cache) == 3 and all(c.isdigit() and int(c) > 0 for c in cache)
+
+
+def judge_cache_columns(header_text: str, header_rel: str) -> list[Finding]:
+    """Rule 5: a row with its three cache prices passes; any other row's slot must be in
+    kCacheShares (the stated share of its input price)."""
+    shares, rows = _cache_tables(header_text)
+    return [
+        Finding(fam, header_rel, n, [f"no cache prices and no stated share for slot {slot}"])
+        for slot, fam, fields, n in rows
+        if not _names_cache_prices(fields) and slot not in shares
+    ]
+
+
+# Files that may read the built-in price table directly: the table, the one lookup, and
+# what is not a model's price (each says why).
+PRICE_TABLE_READERS = {
+    "lib/core/include/nimbus/orch/model_price_defaults.h": "the table and its accessors",
+    "lib/core/src/orch_price_lookup.cpp": "the one price lookup",
+    "lib/core/src/orch_turn_spend.cpp": "the long-tier filing key (builtinLongTierKey), not a price",
+    "lib/core/src/orch_usage_models_json.cpp": "the table's as-of date (kBuiltinPricesAsOf)",
+    "tools/harness-lab/src/lane_h_live.cpp": "the host lab's own report, not on a device",
+    "tools/harness-lab/src/scenarios_calib.cpp": "the host lab's own report, not on a device",
+}
+_TABLE_USE = re.compile(
+    r"\b(?:kBuiltinPrices|kBuiltinPriceCount|kBuiltinPricesAsOf|builtin(?:ModelPrice|DefaultPrice|HighestPrice|"
+    r"UnknownPrice|UnknownCacheR|UnknownSlot|SlotModel|SlotDefault|CustomPaidRow|LongTierKey))\b"
+    r"|->(?:microCacheR|microCacheW|microCacheW1h|longOver)\b"
+)
+
+
+def _strip_comments(text: str) -> str:
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def judge_price_readers(repo: Path = REPO, roots=SCAN_ROOTS) -> list[Finding]:
+    """Rule 6: a source outside PRICE_TABLE_READERS that reads the built-in table."""
+    out = []
+    for root in roots:
+        base = repo / root
+        if not base.exists():
+            continue
+        for f in sorted(base.rglob("*")):
+            rel = f.relative_to(repo).as_posix()
+            if f.suffix not in SOURCE_SUFFIXES or rel in SKIP_FILES or rel in PRICE_TABLE_READERS:
+                continue
+            text = _strip_comments(f.read_text(errors="replace"))
+            m = _TABLE_USE.search(text)
+            if m:
+                line = text.count("\n", 0, m.start()) + 1
+                out.append(
+                    Finding(m.group(0), rel, line, ["reads the built-in price table: call orch::priceFor / priceOf"])
+                )
+    return out
+
+
 def load_allowlist(path: Path = ALLOWLIST) -> dict:
     """`allow`: known offences, each naming the lane that removes it.
     `keys`: literals that name a model only to match against it (a size table, a
@@ -373,6 +484,10 @@ def lint(
             key = (h.model, h.file)
             findings.setdefault(key, Finding(h.model, h.file, h.line, reasons))
     for f in judge_price_rows(prices, active, header_rel):
+        findings.setdefault((f.model, f.file), f)
+    for f in judge_cache_columns((repo / header_rel).read_text(), header_rel):
+        findings.setdefault((f.model + " (cache)", f.file), f)
+    for f in judge_price_readers(repo, roots):
         findings.setdefault((f.model, f.file), f)
 
     entries = allow.get("allow", []) + allow.get("keys", [])

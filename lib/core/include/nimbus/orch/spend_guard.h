@@ -198,8 +198,10 @@ bool bodyStartsRun(const std::string& path, const std::string& body);
 // admitted, also while they are paused. Commands never pass through them (the binding answers a
 // command before any model turn), so /resume and every other command still run.
 //   - turn rate: more than kTurnRateMaxTurns such turns started in kTurnRateWindowMs pauses;
-//   - spend rate: such turns' spend in the rolling kSpendRateWindowMs above
-//     spendRateCapMicro(monthly ceiling, the head's blended cost per turn) pauses.
+//   - spend rate: such turns' spend, and every compaction request's (lane E2-PRC1: compaction
+//     runs between turns, so no per-turn cap sees it), in the rolling kSpendRateWindowMs above
+//     spendRateCapMicro(monthly ceiling, the head's blended cost per turn) pauses. The cap is
+//     read again at every turn's start, from the head's price at that time.
 // A pause refuses those turns with one line (lineDue once per pause) until /resume (resume()),
 // which also clears both windows. No breaker changes a profile or the window: the blended cost is
 // read at the profile in force (full by default; on engine 1 RB-BG's installedHistoryProfile()),

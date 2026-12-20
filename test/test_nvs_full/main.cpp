@@ -780,8 +780,10 @@ static void test_model_price_store_reports_lfs_mrates() {
   for (const char* nvs : {"putStr", "putOrClear", "putInt", "clearKey", "solide::memory"})
     TEST_ASSERT_TRUE_MESSAGE(body.find(nvs) == std::string::npos, nvs);
   const std::string web = readFile("src/net/webui.cpp");
-  TEST_ASSERT_TRUE(web.find("if (n == \"mrate\") { applyModelRateField(v, err); return true; }") !=
+  TEST_ASSERT_TRUE(web.find("if (n == \"mrate\") { applyModelRateField(v, false, err); return true; }") !=
                    std::string::npos);
+  TEST_ASSERT_TRUE(web.find("if (n == \"mrate2\") { applyModelRateField(v, true, err); return true; }") !=
+                   std::string::npos);   // lane E2-PRC1: the cache prices
   // usgLedger stays the one ledger key: the model files never reach NVS.
   TEST_ASSERT_TRUE(src.find("\"/data/usage_mrates.txt\"") != std::string::npos);
   TEST_ASSERT_TRUE(src.find("\"/data/usage_models.txt\"") != std::string::npos);

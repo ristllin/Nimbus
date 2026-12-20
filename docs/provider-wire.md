@@ -677,8 +677,10 @@ a renamed pick under its current name, and a pick whose own row exists is shown 
 that row, never under a sibling row that merely lists it as an alias. So every model
 the picker or the head's model line offers is accepted, and a model pick the device
 cannot run is refused with the models it accepts. Each model in `GET /api/models`
-carries its price and where it comes from (`priceSrc`: the router's price, the
-built-in estimate, or `unknown`, shown as "price unknown"). A one-shot cheap
+carries its price and where it comes from (`priceSrc`: the router's price, or the
+built-in estimate: the model's own row, or for a model with no row its provider's
+highest price, the figure the usage count charges it; `unknown` only when nothing
+prices it, such as a model on your own network). A one-shot cheap
 usability probe per selected model means a model your key cannot actually use never
 appears. The list is served at `GET /api/models` (add `?all=1` to include
 probe-hidden models) with `fetchedAt`, `stale` and `refreshPending`, and every verify

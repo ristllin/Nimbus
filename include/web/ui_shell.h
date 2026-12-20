@@ -148,7 +148,7 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 .tile .g i{display:block;height:100%;border-radius:4px}
 .tile .g .mk{position:absolute;top:-1px;bottom:-1px;width:2px;background:var(--warn);opacity:.85}
 /* Usage: the Prices grid (rows stack on a phone) and the By model list. */
-.ptab{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(70px,.7fr) minmax(70px,.7fr) minmax(92px,auto) auto;gap:6px 8px;align-items:center;margin-top:10px}
+.ptab{display:grid;grid-template-columns:minmax(0,1.7fr) repeat(5,minmax(64px,.7fr)) minmax(92px,auto) auto;gap:6px 8px;align-items:center;margin-top:10px}
 .ptab .ph,.bym .bh{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);font-weight:650}
 .ptab .pm{color:var(--ink);font-size:13px;overflow-wrap:anywhere}
 .ptab small{display:block;color:var(--ink3);font-size:11px}

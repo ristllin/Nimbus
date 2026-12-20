@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "../support/recorded_models.h"
-#include "nimbus/orch/model_price_defaults.h"
+#include "nimbus/orch/price_lookup.h"   // ratesOf: the one price lookup (E2-PRC1)
 #include "nimbus/orch/request_budget.h"
 #include "nimbus/orch/tx/budget.h"
 #include "nimbus/orch/tx/digest.h"
@@ -77,18 +77,18 @@ struct Rates {
 };
 inline Rates ratesOf(const Head& h) {
   const std::string host = h.host;
-  const nimbus::orch::BuiltinPrice* p = host == "custom" ? nimbus::orch::builtinCustomPaidRow()
-                                                         : nimbus::orch::builtinModelPrice(h.host, h.model);
-  if (!p) p = nimbus::orch::builtinDefaultPrice(h.host, h.model);
-  TEST_ASSERT_NOT_NULL_MESSAGE(p, h.model);
+  // The one price lookup's built-in layer (lane E2-PRC1): the row, else (a paid custom endpoint, a
+  // model with no row) the highest price, cache prices resolved.
+  const nimbus::orch::EffRate p = nimbus::orch::priceFor(h.host, h.model, nimbus::orch::PriceTiers{}).rate;
+  TEST_ASSERT_TRUE_MESSAGE(p.in && p.out, h.model);
   Rates r;
-  r.in = p->microIn, r.out = p->microOut;
+  r.in = (double)p.in, r.out = (double)p.out;
   if (host == "anthropic") {   // cache reads and 5-minute writes, as billed
-    r.read = p->microCacheR ? p->microCacheR : r.in / 10;
-    r.write = p->microCacheW ? p->microCacheW : r.in * 1.25;
+    r.read = (double)p.cacheR;
+    r.write = (double)p.cacheW;
     r.cache = "reads and 5-minute writes billed";
   } else if (host == "openai" || host == "zai") {   // automatic caching: reads discounted, no write premium
-    r.read = p->microCacheR ? p->microCacheR : r.in / 10;
+    r.read = (double)p.cacheR;
     r.write = r.in;
     r.cache = host == "zai" ? "reads at the row's rate (assumed)" : "reads discounted, no write premium";
   } else {   // the router until RB-CUV, Mistral, a paid custom endpoint: no cache discount assumed

@@ -10,7 +10,7 @@
 //   - a history bucket whose model has no row costs the fold price (provRate oIn/oOut),
 //     only earlier usage (no model) the residual price;
 //   - the Prices table lists each model the owner can price plus "Default for <provider>
-//     models" (Tavily: searches only), posts mrate with a model id holding '/' or ':'
+//     models" (Tavily: searches only), posts mrate2 with a model id holding '/' or ':'
 //     intact, keeps a price typed in another row across a save, and shows a 400 or 507
 //     sentence in #ratemsg;
 //   - a Budgets row with a $ cap says when nothing prices the provider's spend;
@@ -165,7 +165,7 @@ test('Prices: one row per model + the provider default; Tavily shows searches on
   await expect(rows).not.toContainText('Default for');
 });
 
-test('Prices: mrate posts micro-USD with a "/" or ":" model id intact', async ({ page }) => {
+test('Prices: mrate2 posts micro-USD (cache prices included) with a "/" or ":" model id intact', async ({ page }) => {
   const posts = [];
   await page.route('**/api/orch', async (route) => {
     if (route.request().method() === 'POST') {
@@ -179,19 +179,21 @@ test('Prices: mrate posts micro-USD with a "/" or ":" model id intact', async ({
   const rows = page.locator('#priceRows');
   await rows.locator('input[data-f=in][data-m="anthropic/claude-opus-5"]').fill('4.5');
   await rows.locator('input[data-f=out][data-m="anthropic/claude-opus-5"]').fill('22.5');
+  await rows.locator('input[data-f=cr][data-m="anthropic/claude-opus-5"]').fill('0.45');
+  await rows.locator('input[data-f=w1h][data-m="anthropic/claude-opus-5"]').fill('9');
   await rows.locator('button[data-a=save][data-m="anthropic/claude-opus-5"]').click();
   await expect(page.locator('#ratemsg')).toContainText('Price saved');
-  expect(posts.at(-1).get('mrate')).toBe('cumulo:4500000:22500000:anthropic/claude-opus-5');
+  expect(posts.at(-1).get('mrate2')).toBe('cumulo:4500000:22500000:450000:0:9000000:anthropic/claude-opus-5');
   await page.locator('#price_prov').selectOption('custom');
   await rows.locator('input[data-f=in][data-m="llama3.1:8b"]').fill('0.1');
   await rows.locator('button[data-a=save][data-m="llama3.1:8b"]').click();
   await expect.poll(() => posts.length).toBe(2);
-  expect(posts.at(-1).get('mrate')).toBe('custom:100000:0:llama3.1:8b');
-  // Clear posts 0:0; the default row posts the provider rates in cents.
+  expect(posts.at(-1).get('mrate2')).toBe('custom:100000:0:0:0:0:llama3.1:8b');
+  // Clear posts all zero; the default row posts the provider rates in cents.
   await page.locator('#price_prov').selectOption('openai');
   await rows.locator('button[data-a=clear][data-m="gpt-5.6-luna"]').click();
   await expect.poll(() => posts.length).toBe(3);
-  expect(posts.at(-1).get('mrate')).toBe('openai:0:0:gpt-5.6-luna');
+  expect(posts.at(-1).get('mrate2')).toBe('openai:0:0:0:0:0:gpt-5.6-luna');
   await expect(page.locator('#ratemsg')).toContainText('Price cleared');
   await rows.locator('input[data-f=in][data-m="*"]').fill('2.5');
   await rows.locator('input[data-f=out][data-m="*"]').fill('10');

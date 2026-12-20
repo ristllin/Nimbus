@@ -3,7 +3,7 @@
 #include <cstring>
 
 #include "nimbus/orch/model_choices.h"
-#include "nimbus/orch/model_price_defaults.h"
+#include "nimbus/orch/price_lookup.h"   // the one price lookup (E2-PRC1)
 
 namespace nimbus {
 namespace orch {
@@ -44,20 +44,42 @@ bool familyListed(const char* families, const char* family) {
   return false;
 }
 
-uint64_t listPrice(const BuiltinPrice& row) { return (uint64_t)row.microIn + row.microOut; }
-
 }  // namespace
 
-bool inPriceClass(const RoleDefault& row, const char* model) {
-  const BuiltinPrice* p = builtinModelPrice(row.slot, model);
-  return p && familyListed(row.families, p->family);
+uint64_t defaultListPrice(const char* slot, const char* model) {
+  if (!priceFamily(slot, model)) return UINT64_MAX;
+  return rankPriceOf(priceFor(slot, model, PriceTiers{}));
 }
 
-std::string roleDefaultModel(const char* slot, DefaultRole role, const std::string& catalogCsv,
-                             bool harvested) {
-  const RoleDefault* row = roleDefaultRow(slot, role);
-  if (!row) return std::string();
-  if (!harvested || catalogCsv.empty()) return row->fallback;
+uint64_t defaultPriceCeiling() {
+  uint64_t best = UINT64_MAX;
+  for (const RoleDefault& r : kRoleDefaults)
+    if (std::strcmp(r.slot, "anthropic") == 0 && r.role == DefaultRole::Head) {
+      const uint64_t c = defaultListPrice(r.slot, r.fallback);
+      const char* fam = priceFamily(r.slot, r.fallback);
+      if (fam && familyListed(kDefaultPriceClass, fam) && c < best) best = c;
+    }
+  return best;
+}
+
+// The most a role's default may cost: the Sonnet-class ceiling (none for the router's own
+// default), and for any role but the head its provider's head default.
+uint64_t defaultPriceBound(const RoleDefault& row, const std::string& catalogCsv) {
+  const uint64_t bound = row.routerDefault ? UINT64_MAX : defaultPriceCeiling();
+  const RoleDefault* head = row.role == DefaultRole::Head ? nullptr : roleDefaultRow(row.slot, DefaultRole::Head);
+  if (!head) return bound;
+  // The head's own pick (its bound is the ceiling alone: no recursion on the poll task's stack).
+  const uint64_t headBound = head->routerDefault ? UINT64_MAX : defaultPriceCeiling();
+  const uint64_t price = defaultListPrice(row.slot, pickInClass(*head, catalogCsv, headBound).c_str());
+  return price < bound ? price : bound;
+}
+
+bool inPriceClass(const RoleDefault& row, const char* model) {
+  const char* fam = priceFamily(row.slot, model);
+  return fam && familyListed(row.families, fam);
+}
+
+std::string pickInClass(const RoleDefault& row, const std::string& catalogCsv, uint64_t bound) {
   std::string best;
   uint64_t bestCost = UINT64_MAX;
   bool bestNamed = false;
@@ -70,9 +92,10 @@ std::string roleDefaultModel(const char* slot, DefaultRole role, const std::stri
     const size_t b = id.find_first_not_of(" \t\r\n");
     if (b == std::string::npos) continue;
     id = id.substr(b, id.find_last_not_of(" \t\r\n") - b + 1);
-    if (!inPriceClass(*row, id.c_str())) continue;
-    const uint64_t cost = listPrice(*builtinModelPrice(row->slot, id.c_str()));
-    const bool named = id == row->fallback;
+    if (!inPriceClass(row, id.c_str())) continue;
+    const uint64_t cost = defaultListPrice(row.slot, id.c_str());
+    if (cost > bound) continue;
+    const bool named = id == row.fallback;
     // Cheaper wins; on a tie the named fallback wins, else the earlier item.
     if (cost < bestCost || (cost == bestCost && named && !bestNamed)) {
       best = id;
@@ -80,7 +103,15 @@ std::string roleDefaultModel(const char* slot, DefaultRole role, const std::stri
       bestNamed = named;
     }
   }
-  return best.empty() ? std::string(row->fallback) : best;
+  return best.empty() ? std::string(row.fallback) : best;
+}
+
+std::string roleDefaultModel(const char* slot, DefaultRole role, const std::string& catalogCsv,
+                             bool harvested) {
+  const RoleDefault* row = roleDefaultRow(slot, role);
+  if (!row) return std::string();
+  if (!harvested || catalogCsv.empty()) return row->fallback;
+  return pickInClass(*row, catalogCsv, defaultPriceBound(*row, catalogCsv));
 }
 
 // ---- the turn in flight ---------------------------------------------------------

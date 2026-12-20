@@ -516,7 +516,7 @@ static void test_rate_resolution_is_per_field() {
   TEST_ASSERT_EQUAL((int)RateSrc::BuiltinModel, (int)r.srcIn);
   TEST_ASSERT_EQUAL_UINT64(5000000, r.in);
   r = L.effectiveRate("openai", "some-new-model");
-  TEST_ASSERT_EQUAL((int)RateSrc::BuiltinProv, (int)r.srcIn);
+  TEST_ASSERT_EQUAL((int)RateSrc::UnknownHighest, (int)r.srcIn);   // E2-PRC1: named as such
   TEST_ASSERT_EQUAL_UINT64(10000000, r.in);    // gpt-6-astra's $10, the top built-in
   TEST_ASSERT_EQUAL_UINT64(50000000, r.out);
   L.setRates("openai", 300, 0, 0);                     // provider fallback, input only
@@ -2340,9 +2340,10 @@ static void test_r4_haiku_5_5_row_and_cache_rates() {
   const EffRate r = L.effectiveRate("anthropic", "claude-haiku-5-5");
   TEST_ASSERT_EQUAL_UINT64(10000, r.cacheR);
   TEST_ASSERT_EQUAL_UINT64(125000, r.cacheW);
-  // An owner input price drops the row's cache rates (they belong to its input price).
+  // An owner input price drops the row's cache rates (they belong to its input price): the
+  // slot's stated share of the owner's input (0.1x) unless the owner priced them (E2-PRC1).
   L.models().setOwnerRate("anthropic", "claude-haiku-5-5", 1000000, 0);
-  TEST_ASSERT_EQUAL_UINT64(0, L.effectiveRate("anthropic", "claude-haiku-5-5").cacheR);
+  TEST_ASSERT_EQUAL_UINT64(100000, L.effectiveRate("anthropic", "claude-haiku-5-5").cacheR);
   // The price rows the program runs on (TASK R4), each its own row.
   struct Row { const char* prov; const char* m; uint64_t in, out; } rows[] = {
       {"anthropic", "claude-opus-5-5", 4000000, 20000000},

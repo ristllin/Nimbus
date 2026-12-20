@@ -361,6 +361,11 @@ struct LastTurn {
   std::vector<std::string> refusedPhotos;
 };
 
+// Whether a turn's stable cache points carry the 1-hour lifetime (RenderInput::longCache): a person's
+// chat (stablePrefix) whose owner chose 1 hour (TurnSetup::longCache, lane E2-CCH1). The one place it is
+// decided: the turn latches it at its open, and the binding prices a cold request's writes by it (E2-PRC1).
+inline bool longCacheMarks(const EngineDeps& d, bool ownerLong) { return d.stablePrefix && ownerLong; }
+
 class PlainEngine {
  public:
   explicit PlainEngine(const EngineDeps& deps);
@@ -385,6 +390,8 @@ class PlainEngine {
   // fitted, EngineDeps::noCard): the chat runs from RAM and nothing is written to the log
   // (lane E2-STORE, finding S5).
   bool unloaded() const;
+  // longCacheMarks(deps, ownerLong) for this engine: what its next turn's marks carry.
+  bool longCacheMarks(bool ownerLong) const;
   // While unloaded, before a turn: open the log again, append every item held in RAM after
   // the stored conversation (in order, renumbered past it, each once), then refill the arena
   // from the log. Not ok: still unloaded, nothing held in RAM given up (the next call resumes

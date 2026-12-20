@@ -10,7 +10,8 @@
 
 #include "nimbus/harness/plain/exchange.h"
 #include "nimbus/harness/plain/texts.h"
-#include "nimbus/orch/model_price_defaults.h"   // headRatesFor: the ledger's own price rows (E2-FIX6)
+#include "nimbus/orch/model_price_defaults.h"   // kDefaultCacheShare: a hand-built cost's cache share
+#include "nimbus/orch/price_lookup.h"   // headRatesFor: the one price lookup (E2-PRC1)
 #include "nimbus/orch/tool_groups.h"
 #include "nimbus/orch/tx/budget.h"
 #include "nimbus/orch/tx/item.h"
@@ -91,7 +92,7 @@ Status guardLimitsFor(int storedRounds, const HeadCost& cost, bool attended, Gua
   return Status::success();
 }
 
-HeadCost guardCostFor(const nimbus::orch::tx::HeadBudget& budget, const HeadRates& rates) {
+HeadCost guardCostFor(const nimbus::orch::tx::HeadBudget& budget, const HeadRates& rates, ColdWrite cold) {
   HeadCost c;
   c.targetTokens = budget.tokens.aim;
   c.requestTokensAtTrigger = budget.tokens.due;
@@ -99,14 +100,22 @@ HeadCost guardCostFor(const nimbus::orch::tx::HeadBudget& budget, const HeadRate
   c.outMicroPerM = rates.out;
   c.cacheReadMicroPerM = rates.cacheRead;
   c.cacheWriteMicroPerM = rates.cacheWrite;
+  c.cacheWrite1hMicroPerM = rates.cacheWrite1h;
   c.longOver = rates.longOver;
   c.longInMicroPerM = rates.longIn;
   c.longOutMicroPerM = rates.longOut;
   c.longCacheReadMicroPerM = rates.longCacheRead;
   c.longCacheWriteMicroPerM = rates.longCacheWrite;
+  c.longCacheWrite1hMicroPerM = rates.longCacheWrite1h;
   const uint32_t p = budget.tokens.due;
   c.warmRequestMicroUsd = requestMicroUsd(c, RequestTokens{p / 10, kGuardOutputTokens, p - p / 10, 0});
-  c.coldRequestMicroUsd = requestMicroUsd(c, RequestTokens{p, kGuardOutputTokens, 0, 0});
+  // A cold request on a wire with cache points writes its whole prompt to the cache (lane E2-PRC1): at
+  // the write price of the lifetime the request marks, never at the plain input price (25 % low at 5
+  // minutes, 100 % at 1 hour). Elsewhere it is plain input, as before.
+  c.coldRequestMicroUsd =
+      cold == ColdWrite::None
+          ? requestMicroUsd(c, RequestTokens{p, kGuardOutputTokens, 0, 0})
+          : requestMicroUsd(c, RequestTokens{0, kGuardOutputTokens, 0, p, cold == ColdWrite::OneHour ? p : 0});
   return c;
 }
 
@@ -187,33 +196,34 @@ uint32_t requestMicroUsd(const HeadCost& cost, const RequestTokens& t) {
   const uint64_t out = tier ? cost.longOutMicroPerM : cost.outMicroPerM;
   const uint64_t readRate = tier ? cost.longCacheReadMicroPerM : cost.cacheReadMicroPerM;
   const uint64_t writeRate = tier ? cost.longCacheWriteMicroPerM : cost.cacheWriteMicroPerM;
-  const uint64_t cacheR = readRate ? readRate : in / 10;
-  const uint64_t cacheW = writeRate ? writeRate : in * 5 / 4;
+  const uint64_t write1hRate = tier ? cost.longCacheWrite1hMicroPerM : cost.cacheWrite1hMicroPerM;
+  // headRatesFor always fills the cache rates; a cost built by hand with none takes the default share.
+  const nimbus::orch::CacheShare& sh = nimbus::orch::kDefaultCacheShare;
+  const uint64_t cacheR = readRate ? readRate : in * sh.readPermille / 1000;
+  const uint64_t cacheW = writeRate ? writeRate : in * sh.write5mPermille / 1000;
+  const uint64_t cacheW1h = write1hRate ? write1hRate : in * sh.write1hPermille / 1000;
   const uint32_t long1h = std::min(t.cacheWrite1h, t.cacheWrite);
   const uint64_t sum = costOf(t.prompt, in) + costOf(t.output, out) + costOf(t.cacheRead, cacheR) +
-                       costOf(t.cacheWrite - long1h, cacheW) + costOf(long1h, in * 2);
+                       costOf(t.cacheWrite - long1h, cacheW) + costOf(long1h, cacheW1h);
   return clamp32(sum);
 }
 
 bool headRatesFor(const std::string& provider, const std::string& model, HeadRates& out) {
   out = HeadRates{};
-  namespace orch = nimbus::orch;
-  const orch::BuiltinPrice* row = orch::builtinModelPrice(provider.c_str(), model.c_str());
-  if (!row) row = orch::builtinDefaultPrice(provider.c_str(), model.c_str());
-  if (!row || !row->microIn || !row->microOut) return false;
-  out.in = row->microIn;
-  out.out = row->microOut;
-  out.cacheRead = row->microCacheR ? row->microCacheR : row->microIn / 10;
-  out.cacheWrite = row->microCacheW ? row->microCacheW : row->microIn + row->microIn / 4;
-  char key[orch::kModelKeyCap];
-  if (!row->longOver || !orch::builtinLongTierKey(provider.c_str(), model.c_str(), row->longOver + 1, key)) return true;
-  const orch::BuiltinPrice* lr = orch::builtinModelPrice(provider.c_str(), key);
-  if (!lr || !lr->microIn || !lr->microOut) return true;
-  out.longOver = row->longOver;
-  out.longIn = lr->microIn;
-  out.longOut = lr->microOut;
-  out.longCacheRead = lr->microCacheR ? lr->microCacheR : lr->microIn / 10;
-  out.longCacheWrite = lr->microCacheW ? lr->microCacheW : lr->microIn + lr->microIn / 4;
+  const nimbus::orch::PriceRow p = nimbus::orch::priceOf(provider, model);
+  if (!p.rate.in || !p.rate.out) return false;
+  out.in = p.rate.in;
+  out.out = p.rate.out;
+  out.cacheRead = p.rate.cacheR;
+  out.cacheWrite = p.rate.cacheW;
+  out.cacheWrite1h = p.rate.cacheW1h;
+  if (!p.longOver || !p.longRate.in || !p.longRate.out) return true;
+  out.longOver = p.longOver;
+  out.longIn = p.longRate.in;
+  out.longOut = p.longRate.out;
+  out.longCacheRead = p.longRate.cacheR;
+  out.longCacheWrite = p.longRate.cacheW;
+  out.longCacheWrite1h = p.longRate.cacheW1h;
   return true;
 }
 

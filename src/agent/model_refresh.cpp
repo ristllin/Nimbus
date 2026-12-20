@@ -71,28 +71,12 @@ nimbus::orch::ModelsStamp readStamp(const char* slug) {
   return nimbus::orch::stampFromStore(store::modelStoreText(String(slug)));
 }
 
-// What one store row costs and where the figure comes from: the ledger's own price
-// when it has one for this model (the owner's, the router's billed rate, the
-// built-in model estimate), else the store row's (lane F: the router's per-row price
-// or the built-in estimate). A provider-wide default is never shown as a model's price.
-void priceRow(const std::string& provider, const nimbus::orch::ModelInfo& m, nimbus::orch::ModelRow& r) {
-  using nimbus::orch::RateSrc;
-  const nimbus::orch::EffRate rate = store::modelRate(provider, r.id);
-  const RateSrc src = rate.src();
-  if (src == RateSrc::Owner || src == RateSrc::Router || src == RateSrc::BuiltinModel) {
-    r.priceIn = (uint32_t)(rate.in > 0xFFFFFFFFull ? 0xFFFFFFFFull : rate.in);
-    r.priceOut = (uint32_t)(rate.out > 0xFFFFFFFFull ? 0xFFFFFFFFull : rate.out);
-    r.priceSource = nimbus::orch::rateSrcName(src);
-    return;
-  }
-  const nimbus::orch::ModelPrice mp = nimbus::orch::modelPrice(provider, m);
-  if (!std::strcmp(mp.src, "unknown")) {
-    r.priceSource = "none";
-    return;
-  }
-  r.priceIn = mp.in;
-  r.priceOut = mp.out;
-  r.priceSource = !std::strcmp(mp.src, "builtin") ? "est" : mp.src;
+// What one store row costs and where the figure comes from: the ledger's own price, the one
+// lookup the money stops charge (lane E2-PRC1): the owner's, the router's, the owner's provider
+// price, the model's row, or for a model with no row its slot's highest price ("est", never
+// "none" while anything prices it).
+void priceRow(const std::string& provider, const nimbus::orch::ModelInfo&, nimbus::orch::ModelRow& r) {
+  nimbus::orch::rowPriceFrom(store::modelRate(provider, r.id), r);
 }
 
 nimbus::orch::ModelRow rowFor(const std::string& provider, const nimbus::orch::ModelInfo& m) {

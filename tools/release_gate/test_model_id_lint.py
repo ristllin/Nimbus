@@ -95,7 +95,14 @@ def test_version_suffix_parity():
 
 
 # --- the verdict, on a synthetic tree ------------------------------------------
-def _tree(tmp_path, source, allow=None, prices=None, probed=None):
+_SHARES = (
+    "inline constexpr CacheShare kCacheShares[] = {\n"
+    + "".join(f'    {{"{p}", 100, 1250, 2000}},\n' for p in ("openai", "anthropic", "mistral", "zai"))
+    + "};\n"
+)
+
+
+def _tree(tmp_path, source, allow=None, prices=None, probed=None, shares=None):
     (tmp_path / "src").mkdir()
     (tmp_path / "src/a.cpp").write_text(source)
     hdr = tmp_path / PRICE_REL
@@ -103,7 +110,10 @@ def _tree(tmp_path, source, allow=None, prices=None, probed=None):
     rows = prices if prices is not None else [("anthropic", "claude-opus-5"), ("openai", "gpt-5.6-luna")]
     body = "".join(f'    {{"{s}", "{f}", 1, 1, 0}},\n' for s, f in rows)
     hdr.write_text(
-        "inline constexpr BuiltinPrice kBuiltinPrices[] = {\n" + body + '    {"openai", "*", 1, 1, 0},\n};\n'
+        "inline constexpr BuiltinPrice kBuiltinPrices[] = {\n"
+        + body
+        + '    {"openai", "*", 1, 1, 0},\n};\n'
+        + (shares if shares is not None else _SHARES)
     )
     fx = tmp_path / "fx"
     fx.mkdir()
@@ -120,6 +130,44 @@ def _tree(tmp_path, source, allow=None, prices=None, probed=None):
     al = tmp_path / "allow.json"
     al.write_text(json.dumps(allow or {"allow": [], "keys": [], "retired": []}))
     return lint.lint(repo=tmp_path, fixture_dir=fx, allow_path=al, roots=("src",))
+
+
+# --- rules 5 and 6 (lane E2-PRC1): cache prices, one price reader -------------------
+def test_a_row_without_cache_prices_needs_a_stated_share(tmp_path):
+    unallowed, _, _ = _tree(
+        tmp_path,
+        "int x;\n",
+        shares='inline constexpr CacheShare kCacheShares[] = {\n    {"openai", 100, 1250, 2000},\n};\n',
+    )
+    assert [(f.model, f.file) for f in unallowed] == [("claude-opus-5", PRICE_REL)]
+    assert "no stated share for slot anthropic" in unallowed[0].reasons[0]
+
+
+def test_a_row_with_its_cache_prices_needs_no_share(tmp_path):
+    src = tmp_path / PRICE_REL
+    unallowed, _, _ = _tree(tmp_path, "int x;\n", shares="")
+    assert {f.model for f in unallowed} == {"claude-opus-5", "gpt-5.6-luna", "*"}  # a default row too
+    src.write_text(
+        'inline constexpr BuiltinPrice kBuiltinPrices[] = {\n    {"anthropic", "claude-opus-5", 5, 25, 0, 1, 2, 3},\n'
+        '    {"openai", "gpt-5.6-luna", 1, 1, 0, 1, 2, 3, 0, kNote},\n};\n'
+    )
+    assert not lint.judge_cache_columns(src.read_text(), PRICE_REL)
+
+
+def test_a_second_price_table_reader_fails(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    unallowed, _, _ = _tree(
+        tmp_path / "a", 'int f(){ const BuiltinPrice* p = builtinModelPrice("openai", m); return p->microIn; }\n'
+    )
+    assert [(f.model, f.file) for f in unallowed] == [("builtinModelPrice", "src/a.cpp")]
+    unallowed, _, _ = _tree(tmp_path / "b", "// builtinModelPrice in a comment only\nint x;\n")
+    assert not unallowed
+
+
+def test_the_price_table_readers_say_why():
+    for rel, why in lint.PRICE_TABLE_READERS.items():
+        assert why and (lint.REPO / rel).exists(), rel
 
 
 def test_unknown_id_fails(tmp_path):
@@ -272,3 +320,21 @@ def test_retired_caption_id_fails_anywhere(tmp_path):
     )
     assert [f.model for f in unallowed] == ["claude-haiku-4-5"]
     assert any("retired by policy" in r for r in unallowed[0].reasons)
+
+
+def test_a_later_recording_adds_its_ids(tmp_path):
+    later = tmp_path / "models_2026-12"
+    later.mkdir()
+    (later / "anthropic.json").write_text(json.dumps({"data": [{"id": "claude-fable-5-2"}]}))
+    out = {p: {"ids": set(), "aliases": set(), "deprecated": set()} for p in lint.PROVIDERS}
+    lint._add_later_ids(out, later)
+    assert out["anthropic"]["ids"] == {"claude-fable-5-2"}
+    early = tmp_path / "models_2026-09"
+    early.mkdir()
+    (early / "openai.json").write_text(json.dumps({"data": [{"id": "gpt-0"}]}))
+    lint._add_later_ids(out, early)  # older than the baseline: ignored
+    assert not out["openai"]["ids"]
+
+
+def test_the_real_tree_knows_claude_fable_5_2():
+    assert "claude-fable-5-2" in lint.load_active()["anthropic"]["ids"]

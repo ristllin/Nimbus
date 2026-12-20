@@ -687,7 +687,9 @@ static std::string body124() {
   body.back() = ']';
   return body + "}";
 }
-static void test_124_models_all_stored_and_offered_with_a_price_or_unknown() {
+// Lane E2-PRC1: a row the router does not price shows the estimate the ledger charges it ("builtin": its
+// own row, else its slot's highest price), never "unknown".
+static void test_124_models_all_stored_and_offered_with_a_price_or_estimate() {
   const RouterStore rs = storeRouterBody(body124());
   TEST_ASSERT_EQUAL_UINT(124, rs.h.rows.size());
   TEST_ASSERT_EQUAL_UINT(124, rs.meta.total);
@@ -702,8 +704,8 @@ static void test_124_models_all_stored_and_offered_with_a_price_or_unknown() {
     offered += head && pickOk(text, nimbus::orch::modelSelector(m)) ? 1 : 0;
     const std::string src = d["priceSrc"] | "";
     priced += src == "router" ? 1 : 0;
-    unknown += src == "unknown" ? 1 : 0;
-    TEST_ASSERT_TRUE(src == "router" || src == "unknown");
+    unknown += src == "builtin" ? 1 : 0;
+    TEST_ASSERT_TRUE(src == "router" || src == "builtin");
     return true;
   });
   TEST_ASSERT_EQUAL_UINT(124, offered);
@@ -864,7 +866,7 @@ int main(int, char**) {
   RUN_TEST(test_same_model_under_two_upstreams_is_two_rows);
   RUN_TEST(test_whole_router_body_reaches_the_store);
   RUN_TEST(test_cut_router_body_says_so);
-  RUN_TEST(test_124_models_all_stored_and_offered_with_a_price_or_unknown);
+  RUN_TEST(test_124_models_all_stored_and_offered_with_a_price_or_estimate);
   RUN_TEST(test_dot_and_dash_spellings_are_one_slot);
   RUN_TEST(test_router_rates_keep_only_the_devices_models);
   RUN_TEST(test_router_rates_are_bounded_and_merge_spellings);

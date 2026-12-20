@@ -248,6 +248,12 @@ them, and a routine that has nothing to say still pays for its thinking.
 When a provider retires a default model, the device picks the cheapest model of the
 same class that the provider still lists.
 
+No default is priced above Claude Sonnet (2 USD per million input tokens plus 10 USD
+per million output tokens), and no helper default costs more than its provider's
+assistant default. The one exception is Cumulo Nimbus's assistant default, which is the
+router's own choice and is billed by the hosted service. A device that already has a
+model chosen keeps it.
+
 ## Bounded work
 
 Other defaults keep a single request from turning into a long bill:

@@ -341,7 +341,8 @@ def compiled_ids(not_a_head: set) -> "list[tuple[str, str, str]]":
     return [(p, m, f) for (p, m), f in sorted(out.items())]
 
 
-_ROLE_ROW = re.compile(r'\{"([a-z]+)",\s*DefaultRole::\w+,\s*"[^"]*",\s*"[^"]*",\s*"([^"]+)"\}')
+# The row may end with its routerDefault flag (lane E2-PRC1).
+_ROLE_ROW = re.compile(r'\{"([a-z]+)",\s*DefaultRole::\w+,\s*"[^"]*",\s*"[^"]*",\s*"([^"]+)"(?:,\s*(?:true|false))?\}')
 
 
 def role_defaults(text: str) -> "list[tuple[str, str]]":

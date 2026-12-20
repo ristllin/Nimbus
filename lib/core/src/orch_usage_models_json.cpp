@@ -14,11 +14,11 @@ namespace {
 
 // Upper bounds per element (every number at its 20-digit max, every key at its cap).
 constexpr size_t kEnvelope = 96;
-constexpr size_t kModelRow = 420;
-constexpr size_t kResidualRow = 280;
+constexpr size_t kModelRow = 520;   // E2-PRC1: + rCr, rW5, rW1h
+constexpr size_t kResidualRow = 380;   // E2-PRC1: + rCr, rW5, rW1h
 constexpr size_t kEditableProv = 48;
-constexpr size_t kEditableRow = 200;
-constexpr size_t kProvRateRow = 520;
+constexpr size_t kEditableRow = 400;   // E2-PRC1: + the three cache prices, resolved and the owner's
+constexpr size_t kProvRateRow = 720;   // E2-PRC1: + the residual and fold cache prices
 
 // A bounded appender: stops (ok = false) instead of truncating.
 struct Out {
@@ -66,10 +66,11 @@ struct ModelEntry {
 
 void modelRow(Out& o, const ModelEntry& e, bool& first) {
   o.f("%s{\"prov\":\"%s\",\"m\":\"%s\",\"pIn\":%llu,\"pOut\":%llu,\"pCr\":%llu,\"pCw\":%llu,"
-      "\"tIn\":%llu,\"tOut\":%llu,\"rIn\":%llu,\"rOut\":%llu,\"src\":\"%s\",\"est\":%llu}",
+      "\"tIn\":%llu,\"tOut\":%llu,\"rIn\":%llu,\"rOut\":%llu,\"rCr\":%llu,\"rW5\":%llu,\"rW1h\":%llu,"
+      "\"src\":\"%s\",\"est\":%llu}",
       first ? "" : ",", e.prov, e.m, (ull)e.take.in, (ull)e.take.out, (ull)e.take.cacheR,
-      (ull)e.take.cacheW, (ull)e.totIn, (ull)e.totOut, (ull)e.rate.in, (ull)e.rate.out,
-      rateSrcName(e.rate.src()), (ull)e.cents);
+      (ull)e.take.cacheW, (ull)e.totIn, (ull)e.totOut, (ull)e.rate.in, (ull)e.rate.out, (ull)e.rate.cacheR,
+      (ull)e.rate.cacheW, (ull)e.rate.cacheW1h, rateSrcName(e.rate.src()), (ull)e.cents);
   first = false;
 }
 
@@ -117,9 +118,10 @@ void modelRows(Out& o, const UsageLedger& L, const std::string& prov, const RowP
 void residualRow(Out& o, const std::string& prov, const PriceSummary& s, bool& first) {
   if (!s.resIn && !s.resOut && !s.resCr && !s.resCw) return;
   o.f("%s{\"prov\":\"%s\",\"pIn\":%llu,\"pOut\":%llu,\"pCr\":%llu,\"pCw\":%llu,\"rIn\":%llu,"
-      "\"rOut\":%llu,\"src\":\"%s\",\"est\":%llu}",
+      "\"rOut\":%llu,\"rCr\":%llu,\"rW5\":%llu,\"rW1h\":%llu,\"src\":\"%s\",\"est\":%llu}",
       first ? "" : ",", prov.c_str(), (ull)s.resIn, (ull)s.resOut, (ull)s.resCr, (ull)s.resCw,
-      (ull)s.resRate.in, (ull)s.resRate.out, rateSrcName(s.resRate.src()), (ull)s.resCents);
+      (ull)s.resRate.in, (ull)s.resRate.out, (ull)s.resRate.cacheR, (ull)s.resRate.cacheW,
+      (ull)s.resRate.cacheW1h, rateSrcName(s.resRate.src()), (ull)s.resCents);
   first = false;
 }
 
@@ -131,10 +133,14 @@ size_t csvCount(const std::string& csv) {
 void editableRow(Out& o, const UsageLedger& L, const std::string& prov, const char* m, bool& first) {
   if (!modelKeySafe(m)) return;
   const EffRate r = L.effectiveRate(prov, m);
-  const ModelRate* own = L.models().ownerRate(prov.c_str(), m);
-  o.f("%s{\"m\":\"%s\",\"rIn\":%llu,\"rOut\":%llu,\"src\":\"%s\",\"oIn\":%lu,\"oOut\":%lu}",
-      first ? "" : ",", m, (ull)r.in, (ull)r.out, rateSrcName(r.src()),
-      (unsigned long)(own ? own->microIn : 0), (unsigned long)(own ? own->microOut : 0));
+  const ModelRate none;
+  const ModelRate& own = L.models().ownerRate(prov.c_str(), m) ? *L.models().ownerRate(prov.c_str(), m) : none;
+  // Lane E2-PRC1: the cache prices the lookup charges (rCr, rW5, rW1h) and the owner's (oCr, oW5, oW1h).
+  o.f("%s{\"m\":\"%s\",\"rIn\":%llu,\"rOut\":%llu,\"rCr\":%llu,\"rW5\":%llu,\"rW1h\":%llu,\"src\":\"%s\","
+      "\"oIn\":%lu,\"oOut\":%lu,\"oCr\":%lu,\"oW5\":%lu,\"oW1h\":%lu}",
+      first ? "" : ",", m, (ull)r.in, (ull)r.out, (ull)r.cacheR, (ull)r.cacheW, (ull)r.cacheW1h,
+      rateSrcName(r.src()), (unsigned long)own.microIn, (unsigned long)own.microOut,
+      (unsigned long)own.microCacheR, (unsigned long)own.microCacheW5m, (unsigned long)own.microCacheW1h);
   first = false;
 }
 
@@ -214,12 +220,14 @@ void provRateRow(Out& o, const UsageLedger& L, const std::string& prov, const Pr
                 oth = L.otherRate(prov);
   bool allApprox = false;
   const uint64_t all = allTimeCents(L, prov, allApprox);
-  o.f("%s\"%s\":{\"rIn\":%llu,\"rOut\":%llu,\"rCall\":%llu,\"src\":\"%s\",\"srcCall\":\"%s\","
-      "\"fIn\":%llu,\"fOut\":%llu,\"fSrc\":\"%s\",\"oIn\":%llu,\"oOut\":%llu,\"oSrc\":\"%s\","
+  o.f("%s\"%s\":{\"rIn\":%llu,\"rOut\":%llu,\"rCr\":%llu,\"rW5\":%llu,\"rW1h\":%llu,\"rCall\":%llu,"
+      "\"src\":\"%s\",\"srcCall\":\"%s\",\"fIn\":%llu,\"fOut\":%llu,\"fSrc\":\"%s\",\"oIn\":%llu,"
+      "\"oOut\":%llu,\"oCr\":%llu,\"oW5\":%llu,\"oW1h\":%llu,\"oSrc\":\"%s\","
       "\"est\":%llu,\"callEst\":%llu,\"approx\":%s,\"allEst\":%llu,\"allApprox\":%s}",
-      first ? "" : ",", prov.c_str(), (ull)res.in, (ull)res.out, (ull)s.callRate,
-      rateSrcName(res.src()), rateSrcName(s.callSrc), (ull)any.in, (ull)any.out,
-      rateSrcName(any.src()), (ull)oth.in, (ull)oth.out, rateSrcName(oth.src()), (ull)s.cents,
+      first ? "" : ",", prov.c_str(), (ull)res.in, (ull)res.out, (ull)res.cacheR, (ull)res.cacheW,
+      (ull)res.cacheW1h, (ull)s.callRate, rateSrcName(res.src()), rateSrcName(s.callSrc), (ull)any.in,
+      (ull)any.out, rateSrcName(any.src()), (ull)oth.in, (ull)oth.out, (ull)oth.cacheR, (ull)oth.cacheW,
+      (ull)oth.cacheW1h, rateSrcName(oth.src()), (ull)s.cents,
       (ull)s.callCents, s.approx ? "true" : "false", (ull)all, allApprox ? "true" : "false");
   first = false;
 }

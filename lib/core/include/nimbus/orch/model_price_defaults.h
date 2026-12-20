@@ -37,10 +37,11 @@ struct BuiltinPrice {
   uint32_t    microOut;    // micro-USD per 1M output tokens
   uint32_t    microPerKCalls;   // micro-USD per 1000 calls (search providers)
   // Prompt-cache rates (owner ruling R4, 16 Oct 2026): micro-USD per 1M cached
-  // (read) and cache-written input tokens. 0 = the default share of the input rate
-  // (reads 0.1x, writes 1.25x, the 5-minute write).
+  // (read) tokens, 5-minute written and 1-hour written input tokens. 0 = the slot's
+  // stated share of the input rate (kCacheShares; priceFor resolves it).
   uint32_t    microCacheR = 0;
   uint32_t    microCacheW = 0;
+  uint32_t    microCacheW1h = 0;
   // A request whose prompt is OVER this many tokens bills at the "<family>:long" row
   // (0 = no size tier).
   uint32_t    longOver = 0;
@@ -58,8 +59,8 @@ inline constexpr BuiltinPrice kBuiltinPrices[] = {
     {"openai", "gpt-6.1-sol", 2000000, 10000000, 0},
     {"openai", "gpt-6-luna", 100000, 500000, 0},
     // The gpt-5.6 alias routes to gpt-5.6-sol: one price, cache read $0.50, write $6.25.
-    {"openai", "gpt-5.6", 5000000, 30000000, 0, 500000, 6250000, 0, kGpt56PromoNote},
-    {"openai", "gpt-5.6-sol", 5000000, 30000000, 0, 500000, 6250000, 0, kGpt56PromoNote},
+    {"openai", "gpt-5.6", 5000000, 30000000, 0, 500000, 6250000, 0, 0, kGpt56PromoNote},
+    {"openai", "gpt-5.6-sol", 5000000, 30000000, 0, 500000, 6250000, 0, 0, kGpt56PromoNote},
     {"openai", "gpt-5.6-terra", 2000000, 12000000, 0},
     {"openai", "gpt-5.6-luna", 200000, 1200000, 0},
     {"openai", "o4-mini-deep-research", 2000000, 8000000, 0},
@@ -71,15 +72,20 @@ inline constexpr BuiltinPrice kBuiltinPrices[] = {
     {"openai", "gpt-image-1", 10000000, 40000000, 0},
     {"openai", "gpt-4o-mini-transcribe", 3000000, 5000000, 0},
     {"openai", "*", 2500000, 10000000, 0},
-    {"anthropic", "claude-fable-5-1", 10000000, 50000000, 0},
-    {"anthropic", "claude-opus-5-5", 4000000, 20000000, 0},
-    {"anthropic", "claude-opus-5", 5000000, 25000000, 0},
-    // Cache read $0.10 (half of Sonnet 5's $0.20; measured on the 15 Nov repeat-100k leg).
-    {"anthropic", "claude-sonnet-5-5", 2000000, 10000000, 0, 100000},
-    {"anthropic", "claude-sonnet-5", 2000000, 10000000, 0},
-    // Cache read $0.01, 5-minute write $0.125; a prompt over 100K tokens: $0.50 / $2.50.
-    {"anthropic", "claude-haiku-5-5", 100000, 500000, 0, 10000, 125000, 100000},
-    {"anthropic", "claude-haiku-5-5:long", 500000, 2500000, 0},
+    // Anthropic list prices (pricing page, re-read 20 Dec 2026: P/analysis-2026-12-20/
+    // wave0-anthropic-limits-verified.md): input, output, cache read, 5-minute write,
+    // 1-hour write. Reads are 0.025x on Fable 5.x, 0.05x on Opus 5.5 and Sonnet 5.5,
+    // 0.1x on the rest; writes 1.25x (5 minutes) and 2x (1 hour) everywhere.
+    {"anthropic", "claude-fable-5-2", 8000000, 40000000, 0, 200000, 10000000, 16000000},
+    {"anthropic", "claude-fable-5-1", 10000000, 50000000, 0, 250000, 12500000, 20000000},
+    {"anthropic", "claude-opus-5-5", 4000000, 20000000, 0, 200000, 5000000, 8000000},
+    {"anthropic", "claude-opus-5", 5000000, 25000000, 0, 500000, 6250000, 10000000},
+    {"anthropic", "claude-sonnet-5-5", 2000000, 10000000, 0, 100000, 2500000, 4000000},
+    {"anthropic", "claude-sonnet-5", 2000000, 10000000, 0, 200000, 2500000, 4000000},
+    // A prompt over 100K tokens (input plus cache reads and writes) bills the whole
+    // request at the ":long" row.
+    {"anthropic", "claude-haiku-5-5", 100000, 500000, 0, 10000, 125000, 200000, 100000},
+    {"anthropic", "claude-haiku-5-5:long", 500000, 2500000, 0, 50000, 625000, 1000000},
     {"anthropic", "claude-haiku-4-5", 1000000, 5000000, 0},
     {"anthropic", "*", 3000000, 15000000, 0},
     {"mistral", "mistral-large-4-0", 2000000, 6000000, 0},   // the family's rate
@@ -101,6 +107,32 @@ inline constexpr BuiltinPrice kBuiltinPrices[] = {
     {"tavily", "*", 0, 0, 8000000},
 };
 inline constexpr size_t kBuiltinPriceCount = sizeof(kBuiltinPrices) / sizeof(kBuiltinPrices[0]);
+
+// The stated cache share of each slot: what a price with no cache column of its own bills
+// for a cached read, a 5-minute write and a 1-hour write, in per-mille of its input price
+// (rounded up). Every row either names its cache columns or its slot is listed here
+// (tools/model_id_lint.py checks it); any other slot (a custom endpoint) takes kDefaultCacheShare.
+struct CacheShare {
+  const char* slot;
+  uint16_t    readPermille, write5mPermille, write1hPermille;
+};
+inline constexpr CacheShare kDefaultCacheShare = {"*", 100, 1250, 2000};
+inline constexpr CacheShare kCacheShares[] = {
+    {"openai", 100, 1250, 2000},      // the provider's cached-input rule as the ledger counts it
+    {"anthropic", 100, 1250, 2000},   // pricing page: 0.1x read, 1.25x (5 minutes), 2x (1 hour)
+    {"mistral", 100, 1250, 2000},
+    // Z.ai: glm-5.3's measured cached share (0.186x, rounded up), so a provider or router
+    // price, earlier usage and "~other" never read cached tokens at the 0.1x that is 46 percent
+    // low there (Z.ai's cached tokens leave the input count).
+    {"zai", 186, 1250, 2000},
+    {"tavily", 100, 1250, 2000},      // calls only: no tokens
+};
+inline const CacheShare& cacheShareOf(const char* slot) {
+  if (slot)
+    for (const CacheShare& c : kCacheShares)
+      if (std::strcmp(c.slot, slot) == 0) return c;
+  return kDefaultCacheShare;
+}
 
 // ---- the custom endpoint (fail-closed money) ---------------------------------------
 // A custom endpoint is any OpenAI-compatible host the owner names: a model on their own
@@ -223,27 +255,6 @@ inline void builtinUnknownPrice(const char* prov, const char* key, uint32_t& mic
                                 uint32_t& microOut) {
   char up[kModelKeyCap];
   builtinHighestPrice(builtinUnknownSlot(prov, key, up), microIn, microOut);
-}
-
-// The cache-read rate of a model with NO row of its own, at the input rate `microIn` its
-// estimate takes (fail-closed money, release review v5.1.2): the highest cached share any
-// row of the same slot (builtinUnknownPrice's choice) bills, rounded up; 0 when no row
-// bills more than the 0.1x default. On a host whose cached tokens leave the input count
-// (Z.ai: glm-5.3 bills 0.186x) the 0.1x default would read cheaper than the bill.
-inline uint32_t builtinUnknownCacheR(const char* prov, const char* key, uint32_t microIn) {
-  char up[kModelKeyCap];
-  const char* from = builtinUnknownSlot(prov, key, up);
-  if (!from || (isCustomSlot(from) && !customEndpointPaid())) return 0;
-  const bool anySlot = std::strcmp(from, "cumulo") == 0 || isCustomSlot(from);
-  uint64_t bestR = 1, bestIn = 10;   // the 0.1x default
-  for (const BuiltinPrice& p : kBuiltinPrices) {
-    const bool known = p.microCacheR && p.microIn && (anySlot || std::strcmp(p.slot, from) == 0);
-    if (known && (uint64_t)p.microCacheR * bestIn > bestR * p.microIn) {
-      bestR = p.microCacheR;
-      bestIn = p.microIn;
-    }
-  }
-  return bestIn == 10 ? 0 : (uint32_t)(((uint64_t)microIn * bestR + bestIn - 1) / bestIn);
 }
 
 // The row a request-size tier files under: "<key>:long" when `key`'s built-in row has

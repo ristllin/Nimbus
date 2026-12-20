@@ -3445,15 +3445,17 @@ function _um(){const m=_usageModels;return (m&&Array.isArray(m.models))?m:null;}
 function _aEsc(s){return _sEsc(String(s==null?'':s)).replace(/"/g,'&quot;');}
 function _mLabel(prov,m){const pl=BUDLBL[prov]||prov;return !m?pl+' (before model tracking)':m==='~other'?pl+' other models':m;}
 )====="
-// Cents at server prices (cache 0.1x/1.25x in): model row, else fold price, else (no model) residual.
+// Cents at the server's prices (the device's one price lookup, cache prices included): model row, else
+// the fold price, else (no model) the residual.
 R"=====(
-function _costOf(prov,m,tin,tout,cr,cw,calls){
+function _costOf(prov,m,tin,tout,cr,cw,calls,cw1h){
   const u=_um(); if(!u)return null;
   const p=(u.provRate||{})[prov]||{};
   const x=m?(u.models.find(y=>y.prov===prov&&y.m===m)||((u.editable||{})[prov]||[]).find(y=>y.m===m)):null;
-  const q=x||(m?{rIn:p.oIn,rOut:p.oOut,src:p.oSrc}:p),i=q.rIn||0,o=q.rOut||0,src=q.src||'none';
-  tin=tin||0;tout=tout||0;cr=cr||0;cw=cw||0;calls=calls||0;
-  return {c:((tin*i+tout*o+cr*i*0.1+cw*i*1.25)/1e6+calls*(p.rCall||0)/1000)/1e4,
+  const q=x||(m?{rIn:p.oIn,rOut:p.oOut,rCr:p.oCr,rW5:p.oW5,rW1h:p.oW1h,src:p.oSrc}:p),src=q.src||'none';
+  tin=tin||0;tout=tout||0;cr=cr||0;cw=cw||0;calls=calls||0;cw1h=Math.min(cw1h||0,cw);
+  const t=tin*(q.rIn||0)+tout*(q.rOut||0)+cr*(q.rCr||0)+(cw-cw1h)*(q.rW5||0)+cw1h*(q.rW1h||0);
+  return {c:(t/1e6+calls*(p.rCall||0)/1000)/1e4,
           def:((tin||tout||cr||cw)>0&&src==='est')||(calls>0&&p.srcCall==='est')};
 }
 function _usd(cents,approx){return '$'+(cents/100).toFixed(cents<10&&cents%1?3:2)+(approx?'~':'');}
@@ -3475,7 +3477,7 @@ function renderUsageSummary(){
 R"=====(
     if(_usageHist&&_usageHist.today&&Array.isArray(_usageHist.days)){const cut=_usageHist.today-days;
       _usageHist.days.forEach(b=>{if(b.d>cut){i+=b.in||0;o+=b.out||0;c+=b.calls||0;
-        const w=_costOf(b.prov,b.m||'',b.in,b.out,b.cr,b.cw,b.calls);if(w){cost+=w.c;def=def||w.def;}}});}
+        const w=_costOf(b.prov,b.m||'',b.in,b.out,b.cr,b.cw,b.calls,b.cw1h);if(w){cost+=w.c;def=def||w.def;}}});}
     return {t:i+o,c:c,k:cost==null?null:{c:cost,def:def}};};
   const w7=win(7),w30=win(30);
   box.innerHTML=
@@ -3625,7 +3627,7 @@ function _chartSeries(today,days){
   (_usageHist.days||[]).forEach(b=>{const off=today-b.d;if(off<0||off>=days)return;
     const m=b.m||'',key=_chartGroup==='prov'?b.prov:(b.prov+'|'+m);
     let v=(b.in||0)+(b.out||0);
-    if(_chartUnit!=='tok'){const k=_costOf(b.prov,m,b.in,b.out,b.cr,b.cw,b.calls);v=k?k.c:0;def=def||(k&&k.def);}
+    if(_chartUnit!=='tok'){const k=_costOf(b.prov,m,b.in,b.out,b.cr,b.cw,b.calls,b.cw1h);v=k?k.c:0;def=def||(k&&k.def);}
     (perDay[b.d]=perDay[b.d]||{})[key]=(perDay[b.d][key]||0)+v;
     tot[key]=(tot[key]||0)+v;meta[key]={prov:b.prov,m:_chartGroup==='prov'?null:m};});
   return {perDay:perDay,tot:tot,meta:meta,def:def};
@@ -3692,7 +3694,8 @@ function _syncChartBtns(){
   _CB.forEach(([id,k,v])=>{const b=$(id),a=(k==='g'?_chartGroup:_chartUnit)===v;if(b){b.style.cssText=css(a);b.setAttribute('aria-pressed',a);}});
 }
 )====="
-// ---- Prices: per model (mrate, micro-USD per 1M) + "Any other" (rates, cents).
+// ---- Prices: per model (mrate2: in, out, cached read, 5-minute and 1-hour write, micro-USD
+// per 1M) + "Any other" (rates, cents).
 R"=====(
 function _priceProvs(){return (_provSlugs||[]).concat(Object.keys(PROVLBL),['custom','tavily']).filter((v,i,a)=>a.indexOf(v)===i);}
 function _provOptLabel(p){return p==='tavily'?'Tavily (search)':(BUDLBL[p]||p);}
@@ -3709,11 +3712,12 @@ function _priceIn(m,f,cap,v,ph,name){
   return '<label class=pi><span>'+cap+'</span><input type=number min=0 step=0.01 data-f='+f+
     ' data-m="'+_aEsc(m)+'" value="'+_aEsc(v)+'" placeholder="'+_aEsc(ph)+'" aria-label="'+_aEsc(name+' '+cap)+'"></label>';
 }
-function _priceRow(m,name,sub,v,ph,src){   // v, ph: [in,out] or [searches]
+const _PF=[['out','$ per 1M out'],['cr','Cached read, $ per 1M tokens'],['w5','5-minute write, $ per 1M tokens'],['w1h','1-hour write, $ per 1M tokens']];
+function _priceRow(m,name,sub,v,ph,src){   // v, ph: [in,out,cr,w5,w1h], [in,out] or [searches]
   const b=a=>'<button type=button'+(a==='clear'?' class=clr':'')+' data-a='+a+' data-m="'+_aEsc(m)+'">'+(a==='clear'?'Clear':'Save')+'</button>';
   return '<div class=pm>'+_sEsc(name)+(sub?'<small>'+sub+'</small>':'')+'</div>'+
     _priceIn(m,'in',v.length>1?'$ per 1M in':'$ per 1,000',v[0],ph[0],name)+
-    (v.length>1?_priceIn(m,'out','$ per 1M out',v[1],ph[1],name):'<span></span>')+
+    _PF.map(([f,cap],i)=>v.length>i+1?_priceIn(m,f,cap,v[i+1],ph[i+1],name):'<span></span>').join('')+
     '<span><span class="'+_bcls(src)+'">'+(SRCLBL[src]||src)+'</span></span><div class=pa>'+b('save')+b('clear')+'</div>';
 }
 function renderPrices(force){
@@ -3726,9 +3730,10 @@ R"=====(
   const u=_um(),prov=sel.value;
   if(!u){box.innerHTML='<p class=hint style="grid-column:1/-1">Prices are loading.</p>';return;}
   const pr=(u.provRate||{})[prov]||{},bp=_usageBP.find(x=>x.prov===prov)||{},c=v=>v?String(v/100):'';
-  let h=['Model','$ per 1M in','$ per 1M out','Price',''].map(t=>'<div class=ph>'+t+'</div>').join('');
+  let h=['Model','$ per 1M in','$ per 1M out','Cached read','5-minute write','1-hour write','Price',''].map(t=>'<div class=ph>'+t+'</div>').join('');
   if(prov==='tavily')h+=_priceRow('*','Searches','Dollars per 1,000 searches',[c(bp.rateCall)],[_ph(pr.rCall,pr.srcCall)],pr.srcCall||'none');
-  else{((u.editable||{})[prov]||[]).forEach(r=>{h+=_priceRow(r.m,r.m,'',[_dollars(r.oIn),_dollars(r.oOut)],[_ph(r.rIn,r.src),_ph(r.rOut,r.src)],r.src);});
+  else{((u.editable||{})[prov]||[]).forEach(r=>{h+=_priceRow(r.m,r.m,'',[r.oIn,r.oOut,r.oCr,r.oW5,r.oW1h].map(_dollars),
+       [_ph(r.rIn,r.src),_ph(r.rOut,r.src),_ph(r.rCr,r.src),_ph(r.rW5,r.src),_ph(r.rW1h,r.src)],r.src);});
     h+='<div class=sep></div>'+_priceRow('*','Default for '+_provOptLabel(prov)+' models','Used instead of ~estimates and for unpriced models',[c(bp.rateIn),c(bp.rateOut)],
        [_ph(pr.fIn,pr.fSrc),_ph(pr.fOut,pr.fSrc)],pr.fSrc||'none');}
   box.innerHTML=h;
@@ -3738,7 +3743,7 @@ function _savePrice(prov,m,clear){
   const box=$('priceRows'),msg=$('ratemsg'),bp=_usageBP.find(x=>x.prov===prov)||{};
   const val=f=>{const i=[...box.querySelectorAll('input[data-f='+f+']')].find(x=>x.dataset.m===m);return clear||!i?0:parseFloat(i.value)||0;};
   const mi=f=>Math.min(4294967295,Math.max(0,Math.round(val(f)*1e6))),c=f=>Math.max(0,Math.round(val(f)*100));
-  const body=m!=='*'?{mrate:prov+':'+mi('in')+':'+mi('out')+':'+m}
+  const body=m!=='*'?{mrate2:[prov,mi('in'),mi('out'),mi('cr'),mi('w5'),mi('w1h'),m].join(':')}
     :{rates:prov+':'+(prov==='tavily'?(bp.rateIn||0)+':'+(bp.rateOut||0)+':'+c('in'):c('in')+':'+c('out')+':'+(bp.rateCall||0))};
   if(msg)msg.textContent='';
   if(box.contains(document.activeElement))document.activeElement.blur();

@@ -929,7 +929,7 @@ class TurnRun {
     // E2-CCH1: the owner's cache lifetime, read once here for the whole turn: every compose() of it (the first, a
     // fail-over's, a refreeze, a compaction inside it) and the rebuild keep this value, so a change made inside the
     // turn (the assistant's own device.control) moves only the next turn's marks.
-    t_.longCache = d_.stablePrefix && t_.setup.longCache;
+    t_.longCache = longCacheMarks(d_, t_.setup.longCache);
     if (d_.recentFiles && !d_.stablePrefix) {   // stablePrefix: compose() reads the list itself
       const std::string before = c_.recent.text();
       (void)c_.recent.atOpen(wasCold, d_.recentFiles, t_.tz);
@@ -2982,6 +2982,7 @@ void syncClosed(PlainEngine::ChatState& c, const tx::TxArena& arena) {
 PlainEngine::PlainEngine(const EngineDeps& deps) : deps_(deps), chat_(new (std::nothrow) ChatState()) {}
 
 bool PlainEngine::unloaded() const { return chat_ && chat_->booted && chat_->unloaded; }
+bool PlainEngine::longCacheMarks(bool ownerLong) const { return plain::longCacheMarks(deps_, ownerLong); }
 PlainEngine::~PlainEngine() = default;
 
 tx::HeadState* PlainEngine::head() { return chat_ && chat_->booted ? &chat_->head : nullptr; }

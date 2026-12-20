@@ -41,6 +41,10 @@ struct RoleDefault {
   const char* families;   // the class: '|'-separated price-table families, each also
                           // holding its later versions ("claude-sonnet" -> "-5", "-5-5")
   const char* fallback;   // the named fallback (priced; in the recorded catalog)
+  // Exempt from the price ceiling (kDefaultPriceCeiling): the router's own default, which is
+  // also its ladder's always-valid fallback on both engines (CUMULO_MODEL) and is metered by
+  // the cloud. The one exemption; a row is never exempt otherwise.
+  bool routerDefault = false;
 };
 
 inline constexpr RoleDefault kRoleDefaults[] = {
@@ -60,7 +64,7 @@ inline constexpr RoleDefault kRoleDefaults[] = {
     {"zai", DefaultRole::Sub, "cheapest", "glm-5.3-flash", "glm-5.3-flash"},
     {"zai", DefaultRole::Caption, "cheapest", "glm-5.3-flash", "glm-5.3-flash"},
     {"zai", DefaultRole::Background, "cheapest", "glm-5.3-flash", "glm-5.3-flash"},
-    {"cumulo", DefaultRole::Head, "standard", "gpt-5.6", "gpt-5.6"},
+    {"cumulo", DefaultRole::Head, "standard", "gpt-5.6", "gpt-5.6", true},
     {"cumulo", DefaultRole::Sub, "cheapest", "gpt-5.6-luna|gpt-6-luna", "gpt-5.6-luna"},
     {"cumulo", DefaultRole::Caption, "cheapest", "gpt-5.6-luna|gpt-6-luna", "gpt-5.6-luna"},
     {"cumulo", DefaultRole::Background, "cheapest", "gpt-5.6-luna|gpt-6-luna", "gpt-5.6-luna"},
@@ -69,6 +73,24 @@ inline constexpr size_t kRoleDefaultCount = sizeof(kRoleDefaults) / sizeof(kRole
 
 // The row for (slot, role), or nullptr (custom, unknown slot).
 const RoleDefault* roleDefaultRow(const char* slot, DefaultRole role);
+
+// The rule every default keeps (lane E2-PRC1, owner 17 Dec: "default for a new device should be
+// cheaper so maybe sonnet class (price wise)"): no default is priced above the Sonnet class
+// (the cheapest claude-sonnet row, input plus output per 1M tokens), and no other role's
+// default is dearer than its provider's head default. A catalog member over either bound is
+// never picked; the table's fallbacks keep it (test_model_defaults). Changing the rule is
+// this one line (kDefaultPriceClass) and the pick follows.
+inline constexpr const char* kDefaultPriceClass = "claude-sonnet";
+// The ceiling in micro-USD per 1M (input plus output): the cheapest row of that class.
+uint64_t defaultPriceCeiling();
+// The list price a default is ranked and bounded by (the one lookup's built-in layer, input
+// plus output); UINT64_MAX for a model with no row of its own.
+uint64_t defaultListPrice(const char* slot, const char* model);
+// The most a row's default may cost (the ceiling, none for the exempt router default; for any role
+// but the head also its provider's head pick from `catalogCsv`), and the cheapest member of the row's
+// class in `catalogCsv` within `bound` (the named fallback on a tie, the fallback when none is).
+uint64_t defaultPriceBound(const RoleDefault& row, const std::string& catalogCsv);
+std::string pickInClass(const RoleDefault& row, const std::string& catalogCsv, uint64_t bound);
 
 // Whether `model` belongs to the row's price class: its built-in price row (the
 // money-safe matching rule of model_price_defaults.h, a Cumulo id read through its

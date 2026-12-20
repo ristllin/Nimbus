@@ -866,6 +866,8 @@ static void test_probe_verdict_on_the_live_oct_2026_answers() {
                    ProbeVerdict::Unknown);
 }
 
+// Lane E2-PRC1: every row of a provider the device prices carries a price; a model with no row of its own
+// shows the estimate the ledger charges it (its provider's highest price), never "unknown".
 static void test_api_rows_carry_price_or_unknown() {
   const ModelHarvest h = harvestOf("openai", readFix10("openai.json"), kOct22);
   JsonDocument d;
@@ -882,7 +884,7 @@ static void test_api_rows_carry_price_or_unknown() {
     for (JsonVariantConst r : o["roles"].as<JsonArrayConst>()) chat = chat || std::string(r | "") == "orchestrator";
     if (id.find("audio") != std::string::npos) TEST_ASSERT_FALSE_MESSAGE(chat, id.c_str());
   }
-  TEST_ASSERT_TRUE(sawBuiltin && sawUnknown);
+  TEST_ASSERT_TRUE(sawBuiltin && !sawUnknown);
 }
 
 // HFM (26 Oct 2026): Mistral's chat answers echo the alias asked for ("model":

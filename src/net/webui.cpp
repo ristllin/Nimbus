@@ -1339,16 +1339,22 @@ static void sendPsJson(AsyncWebServerRequest* r, char* raw, size_t len) {
 }
 
 // POST /api/orch field "mrate" (per-model prices, 2026-10):
-// "prov:microIn:microOut:model", the model last so an id holding ':' or '/' survives.
+// "prov:microIn:microOut:model", the model last so an id holding ':' or '/' survives; field
+// "mrate2" (lane E2-PRC1) "prov:microIn:microOut:microCacheR:microCacheW5m:microCacheW1h:model"
+// also sets the cache prices (0 = the model's own or its provider's stated share). "mrate" keeps a
+// row's stored cache prices; a price that is all zero (0:0 on "mrate") clears the row. An owner cache
+// price is charged whenever it is set, also with the input and output left to the estimate.
 // The provider must be a known LLM provider (Tavily has no models) and the model one
 // the Prices table shows (store::editableModels: the choice list, the head and
 // sub-agent models, models with spend or a price), so a stray value can never seed
-// an arbitrary row. 0:0 clears the price. A refusal names the fix (400); a store
+// an arbitrary row. All zero clears the row. A refusal names the fix (400); a store
 // failure is a 507 through the route's SaveScope (setModelRate reports "lfs_mrates").
-static void applyModelRateField(const String& v, String& err) {
+static void applyModelRateField(const String& v, bool withCache, String& err) {
   static const char* kPick = "Pick a model from the list";
   nimbus::orch::ModelRateField f;
-  if (!nimbus::orch::parseModelRateField(std::string(v.c_str(), v.length()), f) ||
+  const std::string text(v.c_str(), v.length());
+  const bool parsed = nimbus::orch::parseModelRateField(text, f, withCache);
+  if (!parsed ||
       !isKnownProvider(String(f.prov.c_str()))) {
     err = kPick;
     return;
@@ -1364,7 +1370,13 @@ static void applyModelRateField(const String& v, String& err) {
     err = kPick;
     return;
   }
-  switch (agent::store::setModelRate(prov, pick, f.microIn, f.microOut)) {
+  nimbus::orch::ModelRate price;
+  price.microIn = f.microIn;
+  price.microOut = f.microOut;
+  price.microCacheR = f.microCacheR;
+  price.microCacheW5m = f.microCacheW5m;
+  price.microCacheW1h = f.microCacheW1h;
+  switch (agent::store::setModelRate(prov, pick, price, !withCache)) {
     case nimbus::orch::RateEdit::Full:    err = "Price list full (32 models) - clear one first"; break;
     case nimbus::orch::RateEdit::Invalid: err = kPick; break;
     default: break;   // Ok, or WriteFailed: the SaveScope answers 507
@@ -1866,7 +1878,8 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     return true;
   }
   // One model's price (per-model prices, 2026-10): "prov:microIn:microOut:model".
-  if (n == "mrate") { applyModelRateField(v, err); return true; }
+  if (n == "mrate") { applyModelRateField(v, false, err); return true; }
+  if (n == "mrate2") { applyModelRateField(v, true, err); return true; }   // E2-PRC1: with the cache prices
 
   // Conversation reset (benchmark isolation + owner "start fresh"): drops the
   // provider-side history chain so the next turn starts clean. State-only - no

@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "nimbus/orch/model_family.h"         // isMistralLarge4, mistralForcedReasoner - the alias table
-#include "nimbus/orch/model_price_defaults.h"   // builtinModelPrice - the price tier (longOver)
+#include "nimbus/orch/price_lookup.h"   // priceFor - the price tier (longOver; E2-PRC1)
 #include "nimbus/orch/model_window.h"           // headWindowTokens, legacyCtxTokens
 #include "nimbus/orch/router_route.h"           // resolveRouterRoute - a selector's upstream
 
@@ -213,8 +213,7 @@ RequestBudget rates(const std::string& host, const std::string& model, const Wir
   b.readWindowMs = readWindowMsFor(k.host, k.model, routed);
   b.prefillTokPerS = prefillFloorTokPerS(k.host, k.model);
   b.minFinalTokens = minFinalTokensFor(k.host, k.model);
-  const BuiltinPrice* price = builtinModelPrice(k.host.c_str(), k.model.c_str());
-  b.tierTokens = price ? price->longOver : 0;
+  b.tierTokens = priceFor(k.host.c_str(), k.model.c_str(), PriceTiers{}).longOver;
   b.floorBytes = (uint32_t)std::min<uint64_t>(kLegacyWireBodyBytes, atRatio(b.windowTokens, b.rSafeX100) * 85 / 100);
   return b;
 }

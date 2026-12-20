@@ -435,9 +435,11 @@ std::string isoDate(uint32_t unixSeconds);
 
 // ---- price per model ----------------------------------------------------------------------
 // What a row costs, and where that figure comes from: the router's own price for a
-// router row ("router"), else the built-in estimate for that model ("builtin",
-// model_price_defaults.h), else "unknown" (the picker says "price unknown"). A
-// provider-wide default is never shown as a model's price.
+// router row ("router"), else the built-in layer of the one price lookup ("builtin",
+// price_lookup.h): the model's own row, or for a named model with no row its slot's
+// highest price (the estimate the ledger charges it, lane E2-PRC1); "unknown" only when
+// nothing prices it (a local custom endpoint). A provider-wide default is never shown as
+// a model's price.
 struct ModelPrice {
   uint32_t    in = 0, out = 0;   // micro-USD per 1M tokens
   const char* src = "unknown";   // "router" | "builtin" | "unknown"

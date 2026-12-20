@@ -699,9 +699,20 @@ durability around it and nothing that reads, edits or appends to the model's tex
     turn.
   - Size: prompt tokens summed over the turn's rounds, cached ones included, at most max(4 x the
     head's aim, R x its request at the due mark; 24,000 tokens when the head does not say). Spend,
-    priced per request from the head's rates (cache rates default to 0.1x and 1.25x of the input
-    rate), at most max(0.50 USD, R warm requests plus one cold). R is 64 on an attended turn and
-    16 on an unattended one. A head with no rates is not priced: the spend guard measures nothing
+    priced per request from the head's rates (the one price lookup, `orch::priceFor` through
+    `orch::priceOf`: the owner's and the router's prices included, the same figure the ledger
+    charges; cache reads, 5-minute and 1-hour writes at the model's own prices, else its
+    provider's stated share of the input price), at most max(0.50 USD, R warm requests plus one
+    cold). A warm request reads 90% of the due mark from the cache; on the Anthropic wire a cold one
+    writes the whole due mark at the write price of the lifetime its requests mark (`longCacheMarks`:
+    1 hour on a person's chat whose owner chose 1 hour, else 5 minutes); on every other wire it is the
+    due mark at the input price (no write premium). With a monthly ceiling set, the cap is
+    the smaller of that and 5% of the ceiling, but never under 0.50 USD (so below a 10 USD
+    ceiling the cap is 0.50 USD, more than 5%). R is 64 on an attended turn and 16 on an
+    unattended one. The head's price is read again at every turn's start, so an owner price edit
+    reaches the next turn's cap and the spend-rate breaker's cap without a restart. Compaction
+    runs on the idle step, outside every turn, so the per-turn cap cannot see it: its requests
+    count in the spend-rate breaker's hour (unattended spend) and in the monthly ceiling. A head with no rates is not priced: the spend guard measures nothing
     there (the e item's USD stays 0). An answer that reports no usage at all still counts toward
     size and spend: a floor of the request's bytes over 3.5 at the input rate, with the event
     `usage:missing`.

@@ -11,7 +11,7 @@
 #include "orchestrator.h"   // inScheduledTurn, firstAllowedChat - the daily spend notice
 #include "store.h"          // modelRankPrice - the ledger's prices (CUM-708)
 #include "nimbus/orch/spend_ceiling.h"  // spendFrozen - the freeze reaches the park first
-#include "nimbus/orch/usage_ledger.h"   // setRankPriceSource
+#include "nimbus/orch/usage_ledger.h"   // setRankPriceSource, setPriceSource (price_lookup.h)
 #include "telegram.h"       // send - the daily spend notice
 
 namespace agent::gate {
@@ -72,6 +72,10 @@ const bool kStorageRegistered = [] {
   // CUM-708: the spawn-model fallback ranks by the ledger's own prices.
   orch::setRankPriceSource([](const std::string& prov, const std::string& model) {
     return agent::store::modelRankPrice(prov, model);
+  });
+  // Lane E2-PRC1: the engine's turn line prices through the same lookup as the ledger.
+  orch::setPriceSource([](const std::string& prov, const std::string& model) {
+    return agent::store::modelPriceRow(prov, model);
   });
   return true;
 }();

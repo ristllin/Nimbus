@@ -69,6 +69,13 @@ struct ModelRate {
   char     model[kModelKeyCap] = {0};
   uint32_t microIn = 0;    // micro-USD per 1M input tokens; 0 = unset
   uint32_t microOut = 0;   // micro-USD per 1M output tokens; 0 = unset
+  // Lane E2-PRC1: the owner's cache prices (micro-USD per 1M cached, 5-minute written and
+  // 1-hour written tokens); 0 = the slot's stated share of microIn (price_lookup.h). Stored as
+  // three more tail fields, so a file from before them reads 0 here (old rows load unchanged).
+  uint32_t microCacheR = 0;
+  uint32_t microCacheW5m = 0;
+  uint32_t microCacheW1h = 0;
+  bool unset() const { return !microIn && !microOut && !microCacheR && !microCacheW5m && !microCacheW1h; }
 };
 
 // What model tracking needs beside the rows, per provider (gate G1-G3): the spend
@@ -188,11 +195,16 @@ class ModelLedger {
   const std::vector<ProvTrack>& tracks() const { return tracks_; }
 
   // ---- owner prices ----
-  // 0:0 clears the row. A new row past the cap answers Full and changes nothing.
+  // All zero clears the row. A new row past the cap answers Full and changes nothing.
+  // `price` carries the prices only (its prov and model are ignored). The in/out form (field
+  // "mrate") keeps a stored row's cache prices; its 0:0 clears the row.
+  RateEdit setOwnerRate(const char* prov, const char* model, const ModelRate& price);
   RateEdit setOwnerRate(const char* prov, const char* model, uint32_t microIn, uint32_t microOut);
   // The owner edit with its store step: only the owner table is snapshotted; when
   // `persist` (handed the serialized table) fails, the snapshot goes back and the
   // answer is WriteFailed, so RAM never diverges from the stored table (CUM-479).
+  RateEdit setOwnerRateDurable(const char* prov, const char* model, const ModelRate& price,
+                               const std::function<bool(const std::string&)>& persist);
   RateEdit setOwnerRateDurable(const char* prov, const char* model, uint32_t microIn,
                                uint32_t microOut,
                                const std::function<bool(const std::string&)>& persist);
@@ -216,6 +228,7 @@ class ModelLedger {
 
  private:
   void reserveAll();
+  ModelRate inOutPrice(const char* prov, const char* model, uint32_t microIn, uint32_t microOut) const;
   ModelSpend* findMut(const char* prov, const char* model);
   ModelSpend* rowFor(const char* prov, const char* model, uint32_t periodKey);
   ModelSpend* otherRowFor(const char* prov, uint32_t periodKey);
@@ -253,16 +266,21 @@ std::string editableModelKeys(const char* prov, const std::string& choicesCsv,
 // Whether `key` is one item of such a list.
 bool editableHas(const std::string& csv, const char* key);
 
-// Parse the web field "prov:microIn:microOut:model" (the model last, so a model id
-// holding ':' or '/' survives). Both numbers must be all digits and fit u32; prov and
-// model must be non-empty. Returns false on any malformed value.
+// Parse the web field "prov:microIn:microOut:model" (field "mrate") or, with the cache
+// prices (lane E2-PRC1, field "mrate2"), "prov:microIn:microOut:microCacheR:microCacheW5m:
+// microCacheW1h:model" (the model last, so a model id holding ':' or '/' survives). Every
+// number must be all digits and fit u32; prov and model must be non-empty. Returns false on
+// any malformed value. A cache price left 0 is the slot's stated share.
 struct ModelRateField {
   std::string prov;
   std::string model;
   uint32_t    microIn = 0;
   uint32_t    microOut = 0;
+  uint32_t    microCacheR = 0;
+  uint32_t    microCacheW5m = 0;
+  uint32_t    microCacheW1h = 0;
 };
-bool parseModelRateField(const std::string& value, ModelRateField& out);
+bool parseModelRateField(const std::string& value, ModelRateField& out, bool withCache = false);
 
 }  // namespace orch
 }  // namespace nimbus

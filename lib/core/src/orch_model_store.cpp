@@ -9,7 +9,7 @@
 
 #include "nimbus/orch/model_catalog.h"
 #include "nimbus/orch/model_choices.h"   // choiceItems - the one CSV reader
-#include "nimbus/orch/model_price_defaults.h"   // builtinModelPrice - the estimate per model
+#include "nimbus/orch/price_lookup.h"   // modelPrice: the one price lookup (E2-PRC1)
 #include "nimbus/orch/model_selectable.h"       // canonicalModelFor - an id's row, own or by alias
 #include "nimbus/orch/router_route.h"           // routableSelector - a router row some upstream runs
 #include "nimbus/mem_cap.h"                     // utf8CapLen - names cut on a code point
@@ -801,12 +801,15 @@ ModelPrice modelPrice(const std::string& provider, const ModelInfo& m) {
     p.src = "router";
     return p;
   }
+  // The lookup's built-in layer: the model's own row, or (no row) its slot's highest price,
+  // an estimate as the ledger charges it (lane E2-PRC1: never "unknown" for a named model).
   const std::string key = modelSelector(m);
-  if (const BuiltinPrice* row = builtinModelPrice(provider.c_str(), key.c_str())) {
-    p.in = row->microIn;
-    p.out = row->microOut;
-    p.src = "builtin";
-  }
+  const PriceRow r = priceFor(provider.c_str(), key.c_str(), PriceTiers{});
+  const RateSrc s = r.rate.srcIn;   // the model's own side (an embedding row has no output price)
+  if (s != RateSrc::BuiltinModel && s != RateSrc::UnknownHighest) return p;
+  p.in = (uint32_t)(r.rate.in > UINT32_MAX ? UINT32_MAX : r.rate.in);
+  p.out = (uint32_t)(r.rate.out > UINT32_MAX ? UINT32_MAX : r.rate.out);
+  p.src = "builtin";
   return p;
 }
 

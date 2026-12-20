@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/orch/price_lookup.h"   // EffRate - the shown price is the charged one (E2-PRC1)
 #include "nimbus/orch/tool_registry.h"
 
 // models_tool - the read-only models.list tool (owner ruling R5: "give the model
@@ -48,6 +49,10 @@ struct ModelRow {
   uint32_t    priceOut = 0;   // micro-USD per 1M output tokens
   std::string priceSource;    // "owner" | "router" | "provider" | "est" | "none"
 };
+
+// A row's shown price from the rate the ledger charges (the one lookup, lane E2-PRC1): its
+// in and out (saturated to u32) and the badge name; "none" only when nothing prices it.
+void rowPriceFrom(const EffRate& rate, ModelRow& r);
 
 // One provider's stored list.
 struct ProviderModels {

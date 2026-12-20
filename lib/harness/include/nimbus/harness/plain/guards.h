@@ -104,11 +104,13 @@ struct HeadCost {
   uint32_t warmRequestMicroUsd = 0;
   uint32_t coldRequestMicroUsd = 0;
   uint64_t inMicroPerM = 0, outMicroPerM = 0, cacheReadMicroPerM = 0, cacheWriteMicroPerM = 0;
+  uint64_t cacheWrite1hMicroPerM = 0;   // the 1-hour write (0: 2x the input rate)
   // The head's long-prompt tier (lane E2-FIX6): a request whose whole prompt (input plus cache reads
   // and writes) is over longOver tokens is billed at these rates, as the ledger's ":long" row does
   // (TurnSpend). longOver 0: no tier.
   uint32_t longOver = 0;
   uint64_t longInMicroPerM = 0, longOutMicroPerM = 0, longCacheReadMicroPerM = 0, longCacheWriteMicroPerM = 0;
+  uint64_t longCacheWrite1hMicroPerM = 0;
   // Lane E2-Z38 (ruling 137 item 3): the monthly spend ceiling in force (0: none set), read where the turn's
   // limits are set, so the spend cap follows it from the next turn (turnSpendCapMicro).
   uint64_t monthCeilingMicroUsd = 0;
@@ -122,18 +124,30 @@ uint32_t turnSpendCapMicro(const HeadCost& cost, uint16_t rounds);
 
 // The rates a head is billed at (micro-USD per 1M tokens; a cache rate of 0 as in HeadCost).
 struct HeadRates {
-  uint64_t in = 0, out = 0, cacheRead = 0, cacheWrite = 0;
+  uint64_t in = 0, out = 0, cacheRead = 0, cacheWrite = 0, cacheWrite1h = 0;
   uint32_t longOver = 0;                                        // 0: no long-prompt tier
-  uint64_t longIn = 0, longOut = 0, longCacheRead = 0, longCacheWrite = 0;
+  uint64_t longIn = 0, longOut = 0, longCacheRead = 0, longCacheWrite = 0, longCacheWrite1h = 0;
 };
-// The rates a built-in price row bills a head at, its long-prompt tier included (the ledger's own
-// rows: builtinModelPrice, else the provider default; the "<model>:long" row past longOver). False
-// when no row prices the head's input and output (money fails closed).
+// The rates a head is billed at, its long-prompt tier included: the one price lookup
+// (nimbus::orch::priceOf, lane E2-PRC1), so the turn line prices exactly as the ledger does (the
+// owner's and the router's prices, a model with no row at its slot's highest). False when nothing
+// prices the head's input and output (money fails closed).
 bool headRatesFor(const std::string& provider, const std::string& model, HeadRates& out);
 // HeadCost for a head at the profile in force (the binding's one call): the aim is the target,
 // the due mark the request at the trigger, a warm request reads 90% of it from the cache, a cold
-// one none, each with kGuardOutputTokens of output.
-HeadCost guardCostFor(const nimbus::orch::tx::HeadBudget& budget, const HeadRates& rates);
+// one none, each with kGuardOutputTokens of output. A cold request's prompt is billed as `cold` says
+// (lane E2-PRC1): written to the cache at the 1-hour or the 5-minute write, or (ColdWrite::None, a
+// wire that bills no write premium) at the input price, as before.
+enum class ColdWrite : uint8_t { None = 0, FiveMinutes = 1, OneHour = 2 };
+// What a cold request's prompt is billed as on a head of dialect `d`: only the Anthropic wire marks
+// cache points (plain_wire_anthropic.cpp), with the 1-hour lifetime where its requests mark the stable
+// prefix (`longCache`, the engine's longCacheMarks), else 5 minutes. Every other wire bills no write
+// premium, so its cold estimate stays the input price (an over-estimate would loosen the caps).
+inline ColdWrite coldWriteFor(Dialect d, bool longCache) {
+  if (d != Dialect::AnthropicMessages) return ColdWrite::None;
+  return longCache ? ColdWrite::OneHour : ColdWrite::FiveMinutes;
+}
+HeadCost guardCostFor(const nimbus::orch::tx::HeadBudget& budget, const HeadRates& rates, ColdWrite cold = ColdWrite::None);
 
 struct GuardLimits {
   uint16_t rounds = kDefaultRounds;           // the soft rounds (attended) or the round limit

@@ -381,41 +381,70 @@ const ModelRate* ModelLedger::ownerRate(const char* prov, const char* model) con
   return nullptr;
 }
 
+namespace {
+void copyPrices(ModelRate& to, const ModelRate& from) {
+  to.microIn = from.microIn;
+  to.microOut = from.microOut;
+  to.microCacheR = from.microCacheR;
+  to.microCacheW5m = from.microCacheW5m;
+  to.microCacheW1h = from.microCacheW1h;
+}
+}  // namespace
+
+// The earlier edit (field "mrate": input and output only) keeps the row's stored cache prices;
+// 0:0 still clears the whole row.
+ModelRate ModelLedger::inOutPrice(const char* prov, const char* model, uint32_t microIn, uint32_t microOut) const {
+  ModelRate price;
+  price.microIn = microIn;
+  price.microOut = microOut;
+  const ModelRate* had = (microIn || microOut) ? ownerRate(prov, model) : nullptr;
+  if (!had) return price;
+  const ModelRate& h = *had;
+  price.microCacheR = h.microCacheR;
+  price.microCacheW5m = h.microCacheW5m;
+  price.microCacheW1h = h.microCacheW1h;
+  return price;
+}
+
 RateEdit ModelLedger::setOwnerRate(const char* prov, const char* model, uint32_t microIn,
                                    uint32_t microOut) {
+  return setOwnerRate(prov, model, inOutPrice(prov, model, microIn, microOut));
+}
+
+RateEdit ModelLedger::setOwnerRate(const char* prov, const char* model, const ModelRate& price) {
   if (!provKeySafe(prov) || !modelKeySafe(model)) return RateEdit::Invalid;
   reserveAll();
   for (size_t i = 0; i < owner_.size(); ++i) {
     if (!same(owner_[i].prov, owner_[i].model, prov, model)) continue;
-    if (microIn == 0 && microOut == 0) {
-      owner_.erase(owner_.begin() + (std::ptrdiff_t)i);
-    } else {
-      owner_[i].microIn = microIn;
-      owner_[i].microOut = microOut;
-    }
+    if (price.unset()) owner_.erase(owner_.begin() + (std::ptrdiff_t)i);
+    else copyPrices(owner_[i], price);
     return RateEdit::Ok;
   }
-  if (microIn == 0 && microOut == 0) return RateEdit::Ok;   // clearing an unset row
+  if (price.unset()) return RateEdit::Ok;   // clearing an unset row
   if (owner_.size() >= kMaxOwnerRates) return RateEdit::Full;
   owner_.emplace_back();
   ModelRate& r = owner_.back();
   copyField(r.prov, sizeof(r.prov), prov);
   copyField(r.model, sizeof(r.model), model);
-  r.microIn = microIn;
-  r.microOut = microOut;
+  copyPrices(r, price);
   return RateEdit::Ok;
+}
+
+RateEdit ModelLedger::setOwnerRateDurable(const char* prov, const char* model, const ModelRate& price,
+                                          const std::function<bool(const std::string&)>& persist) {
+  reserveAll();
+  const std::vector<ModelRate> before = owner_;
+  const RateEdit e = setOwnerRate(prov, model, price);
+  if (e != RateEdit::Ok) return e;
+  if (persist && persist(serializeOwnerRates())) return RateEdit::Ok;
+  owner_ = before;   // capacity is kept: no reallocation
+  return RateEdit::WriteFailed;
 }
 
 RateEdit ModelLedger::setOwnerRateDurable(const char* prov, const char* model, uint32_t microIn,
                                           uint32_t microOut,
                                           const std::function<bool(const std::string&)>& persist) {
-  reserveAll();
-  const std::vector<ModelRate> before = owner_;
-  const RateEdit e = setOwnerRate(prov, model, microIn, microOut);
-  if (e != RateEdit::Ok) return e;
-  if (persist && persist(serializeOwnerRates())) return RateEdit::Ok;
-  owner_ = before;   // capacity is kept: no reallocation
-  return RateEdit::WriteFailed;
+  return setOwnerRateDurable(prov, model, inOutPrice(prov, model, microIn, microOut), persist);
 }
 
 // ---- router prices ---------------------------------------------------------------
@@ -547,6 +576,10 @@ std::string ModelLedger::serializeRates(const std::vector<ModelRate>& v) {
     out.push_back('|'); out += r.model;
     out.push_back('|'); appendU64(out, r.microIn);
     out.push_back('|'); appendU64(out, r.microOut);
+    if (!r.microCacheR && !r.microCacheW5m && !r.microCacheW1h) continue;   // the earlier form, byte for byte
+    out.push_back('|'); appendU64(out, r.microCacheR);
+    out.push_back('|'); appendU64(out, r.microCacheW5m);
+    out.push_back('|'); appendU64(out, r.microCacheW1h);
   }
   return out;
 }
@@ -557,8 +590,8 @@ void ModelLedger::deserializeRates(const std::string& s, std::vector<ModelRate>&
   forEachGroup(s, [&](const std::string& group) {
     if (group[0] == '!') return true;   // the header
     if (v.size() >= cap) return false;
-    std::string p[4];
-    const int np = splitBars(group, p, 4);
+    std::string p[7];
+    const int np = splitBars(group, p, 7);
     if (np < 2 || !provKeySafe(p[0].c_str()) || !modelKeySafe(p[1].c_str())) return true;
     for (const auto& r : v)
       if (same(r.prov, r.model, p[0].c_str(), p[1].c_str())) return true;
@@ -567,7 +600,10 @@ void ModelLedger::deserializeRates(const std::string& s, std::vector<ModelRate>&
     copyField(r.model, sizeof(r.model), p[1].c_str());
     if (np > 2) r.microIn = (uint32_t)parseSat(p[2], UINT32_MAX);
     if (np > 3) r.microOut = (uint32_t)parseSat(p[3], UINT32_MAX);
-    if (r.microIn == 0 && r.microOut == 0) return true;   // 0:0 is "unset": no row
+    if (np > 4) r.microCacheR = (uint32_t)parseSat(p[4], UINT32_MAX);
+    if (np > 5) r.microCacheW5m = (uint32_t)parseSat(p[5], UINT32_MAX);
+    if (np > 6) r.microCacheW1h = (uint32_t)parseSat(p[6], UINT32_MAX);
+    if (r.unset()) return true;   // all zero is "unset": no row
     v.push_back(r);
     return true;
   });
@@ -630,29 +666,44 @@ std::string editableModelKeys(const char* prov, const std::string& choicesCsv,
 
 // ---- the web field ------------------------------------------------------------------
 
-bool parseModelRateField(const std::string& value, ModelRateField& out) {
-  const size_t c1 = value.find(':');
-  if (c1 == std::string::npos || c1 == 0) return false;
-  const size_t c2 = value.find(':', c1 + 1);
-  if (c2 == std::string::npos) return false;
-  const size_t c3 = value.find(':', c2 + 1);
-  if (c3 == std::string::npos || c3 + 1 >= value.size()) return false;
-  auto u32 = [](const std::string& s, uint32_t& v) {
-    if (s.empty() || s.size() > 10) return false;
-    uint64_t x = 0;
-    for (char c : s) {
-      if (c < '0' || c > '9') return false;
-      x = x * 10 + (uint64_t)(c - '0');
-    }
-    if (x > UINT32_MAX) return false;
-    v = (uint32_t)x;
-    return true;
-  };
+namespace {
+bool u32Field(const std::string& s, uint32_t& v) {
+  if (s.empty() || s.size() > 10) return false;
+  uint64_t x = 0;
+  for (char c : s) {
+    if (c < '0' || c > '9') return false;
+    x = x * 10 + (uint64_t)(c - '0');
+  }
+  if (x > UINT32_MAX) return false;
+  v = (uint32_t)x;
+  return true;
+}
+
+// "prov:<n numbers>:model": the numbers into `nums`; false on any malformed part.
+bool parseRateField(const std::string& value, size_t n, uint32_t* nums, ModelRateField& f) {
+  size_t at = value.find(':');
+  if (at == std::string::npos || at == 0) return false;
+  f.prov = value.substr(0, at);
+  for (size_t i = 0; i < n; ++i) {
+    const size_t next = value.find(':', at + 1);
+    if (next == std::string::npos || !u32Field(value.substr(at + 1, next - at - 1), nums[i])) return false;
+    at = next;
+  }
+  if (at + 1 >= value.size()) return false;
+  f.model = value.substr(at + 1);
+  return true;
+}
+}  // namespace
+
+bool parseModelRateField(const std::string& value, ModelRateField& out, bool withCache) {
   ModelRateField f;
-  f.prov = value.substr(0, c1);
-  if (!u32(value.substr(c1 + 1, c2 - c1 - 1), f.microIn)) return false;
-  if (!u32(value.substr(c2 + 1, c3 - c2 - 1), f.microOut)) return false;
-  f.model = value.substr(c3 + 1);
+  uint32_t n[5] = {};
+  if (!parseRateField(value, withCache ? 5 : 2, n, f)) return false;
+  f.microIn = n[0];
+  f.microOut = n[1];
+  f.microCacheR = n[2];
+  f.microCacheW5m = n[3];
+  f.microCacheW1h = n[4];
   out = f;
   return true;
 }
