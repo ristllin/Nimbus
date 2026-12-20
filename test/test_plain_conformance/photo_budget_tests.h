@@ -441,6 +441,26 @@ inline void test_a_404_on_a_file_id_uploads_it_again() {
   TEST_ASSERT_EQUAL_MESSAGE(before2 + 2, c.b->model.requests().size(), "a second 404 was sent again");
 }
 
+// A size refusal on a request naming ids is no id's fault: the resend carries the photos as their line, and the next
+// turn names the same ids again (no upload). A 400 whose resend is answered with only earlier photos demoted: their ids
+// are uploaded again (one the provider no longer takes was the cause).
+inline void test_a_size_refusal_keeps_the_ids_and_a_400_renews_them() {
+  for (int status : {413, 400}) {
+    Chat c(Wire::AnthropicId);
+    plain::TurnOutcome out;
+    TXB_OK(c.turn("look", out, c.album(2)));
+    c.b->advance(60);
+    c.b->model.push(sp::httpError(status, errBody("invalid_request_error", "x")));
+    c.b->model.push(sp::say("answered"));
+    TXB_OK(c.b->owner("again", out));
+    TEST_ASSERT_TRUE(out.delivered);
+    c.b->advance(60);
+    TXB_OK(c.turn("and now", out));
+    for (int i = 0; i < 2; ++i) expectForm(c, c.last(), i, Form::Id, status == 413 ? "after a 413" : "after a 400");
+    TEST_ASSERT_EQUAL_MESSAGE(status == 413 ? 2 : 4, c.uploads, status == 413 ? "a 413 uploaded the photos again" : "a 400 kept a refused id");
+  }
+}
+
 // ---- the PSRAM seam: one photo the device has no memory for is its line for that request only ---------------
 inline void test_a_photo_with_no_memory_is_its_line_for_one_request_only() {
   Chat c(Wire::AnthropicInline);
@@ -536,7 +556,37 @@ inline void test_the_inline_budget_upload_seconds_are_reported() {
   TEST_ASSERT_TRUE(uploadMs(def, true) > uploadMs(before, true));
 }
 
+// ---- the request's clock covers the photos' upload (coordinator item 1) --------------------------------------
+// The transport's one deadline covers the connect, the body and the answer (src/agent/transport_tls.cpp TlsIo::deadline),
+// so a request that carries inline photos gets the read window plus their predicted upload on the device link; a
+// request with no photo splice keeps the read window alone (as before), and the window is never cut by a long body.
+inline void test_a_long_inline_upload_never_takes_the_answers_time() {
+  for (Wire w : {Wire::AnthropicInline, Wire::OpenAI, Wire::Mistral, Wire::Routed}) {
+    Chat c(w);
+    plain::TurnOutcome out;
+    TXB_OK(c.turn("no photo yet", out));
+    const uint32_t plainMs = c.b->model.requests().back().req.timeoutMs;
+    c.b->advance(60);
+    TXB_OK(c.turn("six of 250 KB", out, c.album(6, 250000)));
+    const agent::HttpRequest& r = c.b->model.requests().back().req;
+    size_t b64 = 0;
+    for (int i = 0; i < 6; ++i) b64 += (250000 + 2) / 3 * 4;
+    const uint32_t upload = nimbus::orch::roundOverheadMs(nimbus::orch::BudgetLink::Device, b64, true, 0, 0) -
+                            nimbus::orch::kBudgetConnectMs;
+    char msg[160];
+    std::snprintf(msg, sizeof msg, "%s: timeout %u ms with photos, %u ms without, upload %u ms", wireName(w),
+                  (unsigned)r.timeoutMs, (unsigned)plainMs, (unsigned)upload);
+    TEST_MESSAGE(msg);
+    TEST_ASSERT_TRUE_MESSAGE(r.timeoutMs >= plainMs + upload, msg);
+    if (w == Wire::Routed)   // the router is told the answer's part only
+      for (const auto& h : r.headers)
+        if (h.first == agent::providers::kRoutedDeadlineHeader)
+          TEST_ASSERT_TRUE_MESSAGE(std::stoul(h.second) < r.timeoutMs - upload + 1, msg);
+  }
+}
+
 inline void run() {
+  RUN_TEST(test_a_long_inline_upload_never_takes_the_answers_time);
   RUN_TEST(test_the_inline_budget_upload_seconds_are_reported);
   RUN_TEST(test_an_album_never_pushes_an_earlier_photo_out);
   RUN_TEST(test_every_earlier_photo_goes_by_id_up_to_twenty);
@@ -546,6 +596,7 @@ inline void run() {
   RUN_TEST(test_the_cached_prefix_only_grows_on_every_wire);
   RUN_TEST(test_a_refusal_with_photos_is_checked_by_behavior_once);
   RUN_TEST(test_a_404_on_a_file_id_uploads_it_again);
+  RUN_TEST(test_a_size_refusal_keeps_the_ids_and_a_400_renews_them);
   RUN_TEST(test_a_photo_with_no_memory_is_its_line_for_one_request_only);
   RUN_TEST(test_every_photo_takes_its_stated_form_and_keeps_it_across_a_restart);
 }

@@ -309,12 +309,16 @@ class Exchange {
   }
 
   void send() {
-    http_.timeoutMs = minU(readWindow(), remaining());
+    // E2-PHO1: the transport's one clock covers the connect, the body and the answer, so the photos' upload on the
+    // device link (its pacing model, request_budget.h) is added to the read window: a long inline body never takes
+    // the answer's time. The router is told only the answer's part, as before.
+    const uint32_t answerMs = minU(readWindow(), remaining());
+    http_.timeoutMs = minU(answerMs + photoUploadMs(), remaining());
     memoryResend_ = false;
     // A routed request tells the router when the device gives up on it (x-cumulo-deadline-ms).
-    if (routed_ && http_.timeoutMs > providers::kRoutedDeadlineSlackMs)
+    if (routed_ && answerMs > providers::kRoutedDeadlineSlackMs)
       http_.headers.emplace_back(providers::kRoutedDeadlineHeader,
-                                 std::to_string(http_.timeoutMs - providers::kRoutedDeadlineSlackMs));
+                                 std::to_string(answerMs - providers::kRoutedDeadlineSlackMs));
     HttpResponse resp;
     std::string err;
     ++out_.requests;
@@ -347,6 +351,15 @@ class Exchange {
     // Lane E2-M1: the device's own memory failed the request (the transport's heap reading, never its text): sent
     // again or to another provider it fails the same way. After read(): an unreadable answer is Malformed only there.
     localMemory_ = memoryFailed(answered, resp);
+  }
+
+  // E2-PHO1: the predicted upload of the body's photo splices on the device link (worst case: a fragmented heap's
+  // pacing), 0 with none or on a server link.
+  uint32_t photoUploadMs() const {
+    size_t b = 0;
+    for (const BodySplice& sp : http_.splices) b += spliceLen(sp);
+    if (!b || orch::budgetLink() != orch::BudgetLink::Device) return 0;
+    return orch::roundOverheadMs(orch::BudgetLink::Device, b, true, 0, 0) - orch::kBudgetConnectMs;
   }
 
   // The read window of the next request: the route's, or the memory resend's shorter one (E2-M1 round 3).

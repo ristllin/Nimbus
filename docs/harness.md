@@ -673,7 +673,10 @@ and ledger shape, the photo table per head kind, every split of turns for the la
   request is not sent); a 400 or 404 on a request that named a file is handed to the caller's
   `refusedRef`; engine 2 answers by status alone (`imageparts::forgetFileIdsOn404`: a 404 forgets the
   id the error carries, else every id the request named) and the same state is rendered and sent once
-  more, the photo uploaded again from the card; anything else is one plain line. A custom host that speaks
+  more, the photo uploaded again from the card; anything else is one plain line. Lane E2-PHO1: the transport's one clock covers the connect, the
+  body and the answer, so a request carrying photo splices is given the read window plus their predicted upload on
+  the device link (`photoUploadMs`, the pacing model of `request_budget.h`); the router's deadline header names the
+  answer's part only. A custom host that speaks
   the Messages API takes its output cap from Anthropic's table (that API requires `max_tokens`). A routed head follows the router's
   refusal contract, and a routed 401 to 403 that names no reason never parks the router. A retry renders the same stored state, so it
   never runs a tool again.

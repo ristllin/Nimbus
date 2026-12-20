@@ -1671,7 +1671,7 @@ class TurnRun {
   bool demotePhotos(int status) {
     t_.photoRefusalResent = true;
     t_.photosDemoted = t_.plan.attached;
-    t_.demotedIds = t_.plan.fileIds;
+    t_.demotedIds = status == 413 ? std::vector<std::string>() : t_.plan.fileIds;   // a size refusal is no id's fault
     t_.refusedNow = c_.head.refusedPhotos;
     t_.photosNew.clear();
     for (const std::string& ref : t_.photosDemoted) {
