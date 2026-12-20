@@ -24,7 +24,9 @@
 #include <ArduinoJson.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <random>
@@ -44,8 +46,13 @@
 #ifndef E2_FIX10_BASE
 #define E2_FIX10_TREE 1   // TurnInput::stored exists (built with -DE2_FIX10_BASE on the tree before it: red)
 #endif
+#include "nimbus/harness/plain/head_slot.h"
 #include "nimbus/harness/plain/request.h"
+#include "nimbus/orch/tx/budget.h"
 #include "nimbus/orch/tx/card_files.h"
+#ifndef E2_CCH1_BASE
+#define E2_CCH1_TREE 1   // lane E2-CCH1: the cache lifetime setting exists (-DE2_CCH1_BASE on the tree before it: red)
+#endif
 
 namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
@@ -55,7 +62,10 @@ namespace {
 
 constexpr uint64_t kEpoch0 = 1794920520ULL;   // Tue 17 Nov 2026 13:02 UTC
 constexpr const char* kMark = ",\"cache_control\":{\"type\":\"ephemeral\"}";
-constexpr uint64_t kExpiredAfterS = 3600 + 60;   // plain::kCacheLongS + plain::kCacheExpiryMarginS
+// Lane E2-CCH1: the provider's cache is gone once a gap passes the lifetime the request's marks asked for plus the
+// margin (plain::kCacheExpiryMarginS): 1 hour when the owner chose 60 minutes, else 5 minutes (an old NVS, no
+// setting at all, or anything but 60 read as 5).
+uint64_t expiredAfterS(uint32_t cacheMin) { return (cacheMin == 60 ? 3600u : 300u) + 60u; }
 constexpr const char* kMarkLong = ",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}";
 
 // A card that keeps files and folders (test_plain_chat_binding's, with a switch that makes every
@@ -132,6 +142,7 @@ struct Sent {
   std::string chat;    // the chat it belongs to
   uint64_t at = 0;     // epoch when it left
   int listed = 0;      // the oracle's count of listed events before this request
+  uint32_t cacheMin = 60;   // the owner's cache lifetime setting when it left (E2-CCH1)
 };
 
 // The device: one resident chat, a notes store, a file store, a clock.
@@ -246,6 +257,14 @@ struct Device {
     c.host = "api.anthropic.com";
     c.chatKey = chat;
     c.model = "claude-haiku-5-5";
+    if (routed) {   // E2-CCH1: the same Anthropic head through the Cumulo router (the selector's upstream wire)
+      plain::SlotSettings ss;
+      ss.key = [](const std::string&) { return std::string("sk-fake-cache"); };
+      ss.routerHost = "https://app.cumulo-nimbus.ai";
+      plain::HeadSlot slot;
+      TEST_ASSERT_TRUE(plain::headSlotFor(ss, "cumulo", "anthropic/claude-haiku-5-5", slot).ok());
+      plain::useSlot(slot, c);
+    }
     c.summarizerModel = "claude-haiku-5-5";
     c.timeZone = "Europe/London";
     plain::ChatBindingDeps d;
@@ -266,6 +285,15 @@ struct Device {
         return !storeDeaf;
       };
     };
+#ifdef E2_CCH1_TREE
+    // Lane E2-CCH1: the owner's settings as the device's store gives them (clamped; 0 is an NVS without the key).
+    if (settingsDep)
+      d.e2Settings = [this] {
+        tx::EngineSettings s;
+        s.cacheMin = (uint16_t)cacheMin;
+        return tx::clampSettings(s);
+      };
+#endif
     binding.reset();   // the device lets the resident chat go before the next one boots
     binding.reset(new plain::ChatBinding(c, d));
     return binding->boot();
@@ -293,7 +321,7 @@ struct Device {
     if (!tolerateFaults) TEST_ASSERT_TRUE(st.ok());
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)model.remaining(), "a turn left scripted steps unused");
     for (size_t i = before; i < model.requests().size(); ++i)
-      sent.push_back(Sent{model.requests()[i].body, chat, now(), listed});
+      sent.push_back(Sent{model.requests()[i].body, chat, now(), listed, liveMin()});
   }
 
   agent::Platform platform;
@@ -311,6 +339,13 @@ struct Device {
   std::string resident;
   std::vector<Sent> sent;
   int listed = 0;   // bumped by the test at every listed event it makes
+  // Lane E2-CCH1: the owner's cache lifetime in minutes as the store holds it (60: 1 hour, the lifetime every
+  // case above E2-CCH1's own was written for; 5; 0: an NVS from before the key), read at every turn open.
+  uint32_t cacheMin = 60;
+  bool settingsDep = true;   // false: the binding is given no settings at all (a rig, a fresh host)
+  bool routed = false;       // the head through the Cumulo router
+  // The lifetime in force: 60 only when the store says 60, else 5.
+  uint32_t liveMin() const { return settingsDep && cacheMin == 60 ? 60 : 5; }
   bool tolerateFaults = false;     // a card fault may end the turn with an error status
   std::function<void()> during;   // runs inside the head's tool call (an edit on the web page meanwhile)
 };
@@ -358,7 +393,7 @@ std::string ruleA(const Device& dev, const std::string& chat) {
     if (s.chat != chat) continue;
     ++n;
     if (prev) {
-      const bool excused = s.listed != prev->listed || s.at - prev->at > kExpiredAfterS;
+      const bool excused = s.listed != prev->listed || s.at - prev->at > expiredAfterS(s.cacheMin);
       const std::string ahead = aheadOfClosed(prev->body);
       if (!excused && stripMarks(s.body).compare(0, ahead.size(), ahead) != 0) {
         const std::string a = systemOf(prev->body), b = systemOf(s.body);
@@ -459,8 +494,10 @@ void chatAct(Device& dev, std::mt19937& rng, Act a, const std::string& n) {
   }
 }
 
-std::string runGenerated(uint32_t seed, int steps, std::vector<Act>* only = nullptr) {
+std::string runGenerated(uint32_t seed, int steps, std::vector<Act>* only = nullptr,
+                         const std::function<void(Device&)>& setup = nullptr, std::vector<Sent>* sent = nullptr) {
   Device dev;
+  if (setup) setup(dev);
   std::mt19937 rng(seed);
   if (seed % 2) dev.fill(30);   // half the days with a full list: a create pushes a line out, a delete lets one in
   dev.say("1001", "hello");
@@ -472,6 +509,7 @@ std::string runGenerated(uint32_t seed, int steps, std::vector<Act>* only = null
     else if (a >= Act::AppendFile) changeExisting(dev, rng, a, n);
     else chatAct(dev, rng, a, n);
   }
+  if (sent) *sent = dev.sent;
   return ruleA(dev, "1001");
 }
 
@@ -1063,6 +1101,200 @@ static void test_the_own_addition_rules() {
 }
 // [fix6-unit-end]
 
+// ---- lane E2-CCH1: the cache lifetime is the owner's setting, 5 minutes by default ----------------------------
+// The setting (tx::EngineSettings::cacheMin, NVS e2CacheMin, web e2_cache_min) decides both the "ttl" of a person
+// chat's stable marks and the lifetime its frozen prefix counts as expired after: the two never disagree.
+// Every combination: the setting (60, 5, an NVS without the key, no settings at all), the head direct or through
+// the router, the first request of a turn or a later round.
+namespace {
+
+const char kTtlHour[] = "\"ttl\":\"1h\"";
+
+struct CacheCase {
+  const char* name;
+  uint32_t cacheMin;
+  bool settingsDep;
+  bool routed;
+};
+const CacheCase kCacheCases[] = {
+    {"60 direct", 60, true, false},   {"5 direct", 5, true, false},        {"old NVS direct", 0, true, false},
+    {"none direct", 60, false, false}, {"60 routed", 60, true, true},       {"5 routed", 5, true, true},
+    {"old NVS routed", 0, true, true}, {"none routed", 60, false, true},    {"odd value direct", 30, true, false},
+};
+
+void configure(Device& dev, const CacheCase& c) {
+  dev.cacheMin = c.cacheMin;
+  dev.settingsDep = c.settingsDep;
+  dev.routed = c.routed;
+}
+
+// The marks of one body obey the rules for `liveMin`: at most four; 60: the moving one 5 minutes, the others an
+// hour, every hour mark ahead of every 5-minute one; 5: none carries a ttl at all. "" or the broken rule.
+std::string marksObey(const std::string& body, uint32_t liveMin) {
+  const size_t all = countOf(body, ",\"cache_control\":");
+  if (all == 0) return "no cache mark";
+  if (all > 4) return "more than four marks";
+  const size_t lastLong = body.rfind(kMarkLong), firstShort = body.find(kMark);
+  if (firstShort == std::string::npos) return "no 5-minute mark";
+  if (lastLong != std::string::npos && lastLong > firstShort) return "an hour mark after a 5-minute one";
+  if (liveMin != 60 && countOf(body, kTtlHour) != 0) return "an hour ttl at the 5-minute setting";
+  if (liveMin == 60 && countOf(body, kMark) != 1) return "more than the moving mark at 5 minutes";
+  return std::string();
+}
+
+// The fixed conversation the golden holds: a question, a turn with a tool round (the first request and the moving
+// one), a chat switch and back, a restart; every gap under 5 minutes, so neither lifetime expires inside it.
+void goldenDay(Device& dev) {
+  dev.say("1001", "hello");
+  dev.pause(40);
+  dev.say("1001", "remember this", {sp::call("note", R"({"op":"set","key":"own-pin","value":"saved by the head","pin":true})")});
+  dev.pause(60);
+  dev.say("1001", "save a file", {sp::call("write_file", R"({"path":"notes/a.md","content":"x"})")});
+  dev.pause(30);
+  dev.say("2002", "telegram");
+  dev.pause(30);
+  dev.say("1001", "back on the web");
+  dev.pause(20);
+  dev.binding.reset();
+  dev.say("1001", "after a restart");
+}
+
+std::string joinBodies(const Device& dev) {
+  std::string out;
+  for (const Sent& s : dev.sent) out += s.chat + "\n" + s.body + "\n----\n";
+  return out;
+}
+
+const char kGoldenPath[] = "test/support/goldens/cache_lifetime/one_hour_person_chat.bodies";
+
+bool readAll(const char* path, std::string& out) {
+  FILE* f = std::fopen(path, "rb");
+  if (!f) return false;
+  char buf[4096];
+  out.clear();
+  for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) out.append(buf, n);
+  std::fclose(f);
+  return true;
+}
+
+std::string replaceAll(std::string s, const std::string& from, const std::string& to) {
+  for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size())) s.replace(at, from.size(), to);
+  return s;
+}
+
+}  // namespace
+
+// G: every combination, over the fixed day and over generated days (pauses of any length, restarts, switches,
+// tool rounds): the marks obey the setting in force and rule A holds with that setting's expiry.
+static void test_cch1_every_combination_marks_obey_the_setting() {
+  for (const CacheCase& c : kCacheCases) {
+    Device dev;
+    configure(dev, c);
+    goldenDay(dev);
+    for (size_t i = 0; i < dev.sent.size(); ++i) {
+      const std::string why = marksObey(dev.sent[i].body, dev.liveMin());
+      TEST_ASSERT_TRUE_MESSAGE(why.empty(), (std::string(c.name) + " request " + std::to_string(i) + ": " + why).c_str());
+    }
+    if (dev.liveMin() == 60) TEST_ASSERT_EQUAL_MESSAGE(3, (int)countOf(dev.sent.back().body, kMarkLong), c.name);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", ruleA(dev, "1001").c_str(), c.name);
+    for (uint32_t seed = 200; seed < 206; ++seed) {
+      std::vector<Sent> sent;
+      const std::string why = runGenerated(seed, 12, nullptr, [&c](Device& d) { configure(d, c); }, &sent);
+      TEST_ASSERT_TRUE_MESSAGE(why.empty(), (std::string(c.name) + ": " + why).c_str());
+      for (const Sent& s : sent) {
+        const std::string m = marksObey(s.body, s.cacheMin);
+        TEST_ASSERT_TRUE_MESSAGE(m.empty(), (std::string(c.name) + " seed " + std::to_string(seed) + ": " + m).c_str());
+      }
+    }
+  }
+}
+
+// G: a fresh device (nothing stored) and an NVS from before the key both get 5 minutes.
+static void test_cch1_a_fresh_device_and_an_old_nvs_get_five_minutes() {
+  for (const CacheCase& c : kCacheCases) {
+    if (c.settingsDep && c.cacheMin == 60) continue;
+    Device dev;
+    configure(dev, c);
+    dev.say("1001", "hello", {sp::call("note", R"({"op":"set","key":"k","value":"v","pin":false})")});
+    dev.say("1001", "two");
+    for (const Sent& s : dev.sent) TEST_ASSERT_EQUAL_MESSAGE(0, (int)countOf(s.body, kTtlHour), c.name);
+  }
+}
+
+// A: at each setting the marks' lifetime and the frozen prefix's expiry agree. The head's own pinned note stays out
+// of the frozen blocks while the provider still holds them and comes in once the gap passes the marks' lifetime.
+static void test_cch1_the_prefix_expiry_follows_the_marks_lifetime() {
+  const uint32_t gaps[] = {120, 600, 1800, 3800};
+  for (const CacheCase& c : kCacheCases) {
+    for (uint32_t gap : gaps) {
+      Device dev;
+      configure(dev, c);
+      dev.say("1001", "one", {sp::call("note", R"({"op":"set","key":"own-pin","value":"saved by the head","pin":true})")});
+      dev.pause(gap);
+      dev.say("1001", "two");
+      const bool hourMarks = countOf(dev.sent.back().body, kTtlHour) > 0;
+      const uint64_t life = (hourMarks ? 3600u : 300u) + 60u;   // read from the request's own marks
+      const bool rendered = systemOf(dev.sent.back().body).find("saved by the head") != std::string::npos;
+      const std::string msg = std::string(c.name) + " gap " + std::to_string(gap);
+      TEST_ASSERT_EQUAL_MESSAGE(dev.liveMin() == 60, hourMarks, msg.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(gap > life, rendered, msg.c_str());
+    }
+  }
+}
+
+// B: with 1 hour the bodies are the base's byte for byte (the golden was written by the tree before the lane,
+// e73490a40); with 5 minutes they are the same bytes with only the ttl field gone.
+static void test_cch1_one_hour_bodies_equal_the_base_golden() {
+  Device dev;
+  goldenDay(dev);
+  const std::string got = joinBodies(dev);
+  const char* e = std::getenv("GOLDEN_UPDATE");
+  if (e && std::strcmp(e, "1") == 0) {
+    FILE* f = std::fopen(kGoldenPath, "wb");
+    TEST_ASSERT_NOT_NULL_MESSAGE(f, kGoldenPath);
+    std::fwrite(got.data(), 1, got.size(), f);
+    std::fclose(f);
+  }
+  std::string want;
+  TEST_ASSERT_TRUE_MESSAGE(readAll(kGoldenPath, want), kGoldenPath);
+  TEST_ASSERT_TRUE(countOf(want, kTtlHour) >= 3);
+  TEST_ASSERT_TRUE_MESSAGE(got == want, "the 1-hour bodies differ from the base's");
+  Device five;
+  five.cacheMin = 5;
+  goldenDay(five);
+  TEST_ASSERT_TRUE_MESSAGE(joinBodies(five) == replaceAll(want, kMarkLong, kMark),
+                           "the 5-minute bodies differ from the base's by more than the ttl");
+}
+
+// The setting changed between two turns of one conversation (both ways, on the web page or by the assistant): the
+// next request's marks all follow the new lifetime in the order the API takes, and the frozen system part is not
+// rendered afresh for it (one cold turn is the price).
+static void test_cch1_a_change_between_turns_moves_the_marks_and_keeps_the_prefix() {
+  for (bool routed : {false, true}) {
+    Device dev;
+    dev.routed = routed;
+    dev.cacheMin = 60;
+    dev.say("1001", "one");
+    dev.pause(30);
+    dev.say("1001", "two", {sp::call("note", R"({"op":"set","key":"k","value":"v","pin":false})")});
+    const std::string system = systemOf(dev.sent.back().body);
+    const uint32_t mins[] = {5, 60, 0, 60, 5};
+    const uint32_t gaps[] = {30, 30, 30, 900, 900};
+    for (size_t i = 0; i < 5; ++i) {
+      dev.cacheMin = mins[i];
+      dev.pause(gaps[i]);
+      const size_t from = dev.sent.size();
+      dev.say("1001", "after a change " + std::to_string(i));
+      for (size_t k = from; k < dev.sent.size(); ++k) {
+        const std::string why = marksObey(dev.sent[k].body, dev.liveMin());
+        TEST_ASSERT_TRUE_MESSAGE(why.empty(), why.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(systemOf(dev.sent[k].body) == system, "the setting re-rendered the frozen prefix");
+      }
+    }
+    TEST_ASSERT_EQUAL_STRING("", ruleA(dev, "1001").c_str());
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_checker_catches_a_silent_rewrite_and_the_oracle_excuses_a_listed_one);
@@ -1107,5 +1339,10 @@ int main(int, char**) {
   RUN_TEST(test_the_own_addition_rules);
   // [fix6-unit-end]
 #endif
+  RUN_TEST(test_cch1_every_combination_marks_obey_the_setting);
+  RUN_TEST(test_cch1_a_fresh_device_and_an_old_nvs_get_five_minutes);
+  RUN_TEST(test_cch1_the_prefix_expiry_follows_the_marks_lifetime);
+  RUN_TEST(test_cch1_one_hour_bodies_equal_the_base_golden);
+  RUN_TEST(test_cch1_a_change_between_turns_moves_the_marks_and_keeps_the_prefix);
   return UNITY_END();
 }
