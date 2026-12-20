@@ -1,12 +1,6 @@
 {
   "lane": "E2-PRC1",
-  "allowance_bytes": 5760,
-  "envs": {
-    "esp32s3-cyd-e2": 5760,
-    "esp32s3-cyd": 5760,
-    "esp32s3-e2": 5760,
-    "test-e2": 5760,
-    "esp32s3-cyd-e1": 4900
-  },
-  "why": "v6.1.0 P1/X1: one price lookup (priceFor) and its fold-rate helpers, the owner's cache prices (mrate2, three stored fields, the Prices table inputs), the cold-write and failover pricing, compaction in the breaker, the default price rule; the duplicate readers removed. Share 6,000 B (P/IMAGE-BUDGET-v6.1.0.md). Measured base e73490a40 vs tip c08c89701 in the lane worktree, code bytes (docs pack +581 B counted apart): esp32s3-cyd-e2 6,167,217 -> 6,172,844 (+5,627), esp32s3-cyd 6,167,153 -> 6,172,796 (+5,643), esp32s3-e2 6,133,649 -> 6,139,308 (+5,659), test-e2 6,314,353 -> 6,320,076 (+5,723), esp32s3-cyd-e1 5,937,005 -> 5,941,864 (+4,859)"
+  "allowance_bytes": 5376,
+  "envs": {"esp32s3-cyd-e2": 5376, "esp32s3-cyd": 5376, "esp32s3-e2": 5120, "test-e2": 5376, "esp32s3-cyd-e1": 4864},
+  "why": "Lane E2-PRC1 (v6.1.0 P1/X1, share 6,000 B engine 2 and 4,900 B engine 1 in P/IMAGE-BUDGET-v6.1.0.md): one price lookup (orch::priceFor) and its fold-rate helpers for every reader, the owner's cache prices (mrate2, three stored fields, the Prices table inputs), the cold-write and failover pricing, compaction in the breaker, the price re-read each turn, the default price rule; the duplicate readers removed. Same-tree code bytes (check_image_size.measure) against rb-main 02cd6ee4a, tip 92ffbd40e: esp32s3-cyd-e2 6,169,467 -> 6,174,623 (+5,156), esp32s3-cyd 6,169,419 -> 6,174,575 (+5,156), esp32s3-e2 6,136,027 -> 6,140,895 (+4,868), test-e2 6,316,715 -> 6,321,839 (+5,124), esp32s3-cyd-e1 5,937,223 -> 5,942,043 (+4,820), each rounded up to 256 B. Docs pack +732 B on each (counted apart)."
 }
