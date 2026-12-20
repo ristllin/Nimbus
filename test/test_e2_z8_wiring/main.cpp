@@ -77,7 +77,7 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
   ArduinoJson::JsonDocument d;
   nimbus::orch::e2SettingRows(d["e2"].to<ArduinoJson::JsonArray>(), tx::clampSettings(set));
   ArduinoJson::JsonArrayConst rows = d["e2"].as<ArduinoJson::JsonArrayConst>();
-  TEST_ASSERT_EQUAL(5, (int)rows.size());   // E2-CCH1: the cache lifetime is the fifth
+  TEST_ASSERT_EQUAL(6, (int)rows.size());   // E2-CCH1: the cache lifetime is the fifth; E2-PHO1: the photo budget the sixth
   TEST_ASSERT_EQUAL_STRING(tx::kSettingRecentTokens, rows[0][0].as<const char*>());
   TEST_ASSERT_EQUAL(12000, rows[0][4].as<int>());
   TEST_ASSERT_EQUAL_STRING(tx::kSettingMaxRounds, rows[2][0].as<const char*>());
@@ -155,6 +155,43 @@ void test_cch1_both_surfaces_write_the_same_key_and_read_the_same_value() {
     TEST_ASSERT_FALSE_MESSAGE(tx::cacheMinText(bad), bad);
 }
 
+// E2-PHO1: the photo budget, one key on both surfaces, for every value either may send (the page's number, the knob's
+// int): the same NVS key and value, read back clamped (2 to 6) by every reader; a fresh device reads 6; the page's
+// row is the sixth on the device and absent on the hosted page.
+void test_pho1_the_photo_budget_is_one_setting_on_both_surfaces() {
+  namespace tx = nimbus::orch::tx;
+  for (int v = -1; v <= 12; ++v) {
+    FakeNvs web, knob;
+    web.put(tx::settingWrite(tx::kSettingPhotosInView, v));
+    ArduinoJson::JsonDocument d;
+    deserializeJson(d, "{\"type\":\"config\",\"photosInView\":" + std::to_string(v) + "}");
+    const nimbus::orch::ValidatedAction va = nimbus::orch::validateAction(d.as<ArduinoJson::JsonVariantConst>());
+    const bool inRange = v >= tx::kPhotosInViewMin && v <= tx::kPhotosInViewMax;
+    TEST_ASSERT_EQUAL_MESSAGE(inRange, va.hasPhotosInView, std::to_string(v).c_str());   // the knob ignores the rest
+    if (va.hasPhotosInView) {
+      knob.put(tx::settingWrite(tx::kSettingPhotosInView, (int32_t)va.photosInView));
+      TEST_ASSERT_TRUE_MESSAGE(web.keys == knob.keys, std::to_string(v).c_str());
+    }
+    const uint16_t want = v <= 0 ? tx::kPhotosInViewDefault : (uint16_t)std::min(std::max(v, 2), 6);
+    TEST_ASSERT_EQUAL_MESSAGE(want, web.read().photosInView, std::to_string(v).c_str());
+    ArduinoJson::JsonDocument rows;
+    nimbus::orch::e2SettingRows(rows["e2"].to<ArduinoJson::JsonArray>(), web.read());
+    TEST_ASSERT_EQUAL_STRING(tx::kSettingPhotosInView, rows["e2"][5][0].as<const char*>());
+    TEST_ASSERT_EQUAL((int)want, rows["e2"][5][4].as<int>());
+  }
+  FakeNvs fresh;
+  TEST_ASSERT_EQUAL(tx::kPhotosInViewDefault, fresh.read().photosInView);
+  TEST_ASSERT_EQUAL_STRING("e2_photos_in_view", tx::kSettingPhotosInView);
+  TEST_ASSERT_EQUAL_STRING("e2PhotosView", tx::kNvsPhotosInView);
+  ArduinoJson::JsonDocument hosted;
+  nimbus::orch::e2SettingRows(hosted["e2"].to<ArduinoJson::JsonArray>(), fresh.read(), false);
+  TEST_ASSERT_EQUAL(5, (int)hosted["e2"].size());
+  pins("src/agent/orchestrator_common.cpp",
+       {"store::setE2Setting(nimbus::orch::tx::kSettingPhotosInView, (int32_t)va.photosInView)"});
+  pins("src/hw/selftest.cpp", {"o += \",\\\"photosInView\\\":\"; o += (int)e2.photosInView;"});
+  pins("lib/harness/include/nimbus/harness/plain/chat_binding.h", {"v.earlierCount = d_.e2Settings().photosInView;"});
+}
+
 void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
   namespace tx = nimbus::orch::tx;
   pins("src/agent/store.cpp", {"return nimbus::orch::tx::settingsFromNvs(",
@@ -163,8 +200,10 @@ void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
                              "!nimbus::orch::tx::cacheMinText(v.c_str())", "err = nimbus::orch::tx::kCacheMinRefused;",
                              "const tx::EngineSettings e = agent::store::e2Settings();"});
   pins("src/agent/orchestrator_common.cpp", {"store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin)",
-                                             "const bool cache = execCacheMin(va);"});
-  pins("src/hw/selftest.cpp", {"o += \",\\\"cacheMin\\\":\"; o += (int)agent::store::e2Settings().cacheMin;"});
+                                             // E2-PHO1: one executor for both engine-2 knobs (renamed from execCacheMin)
+                                             "const bool cache = execE2Knobs(va);"});
+  pins("src/hw/selftest.cpp", {"o += \",\\\"cacheMin\\\":\"; o += (int)e2.cacheMin;",
+                               "const nimbus::orch::tx::EngineSettings e2 = agent::store::e2Settings();"});
   pins("include/web/ui_js.h", {"d.e2.forEach(r=>w.insertAdjacentHTML('beforeend',\n    _e2Row(r)));"});
   TEST_ASSERT_EQUAL_STRING("e2_cache_min", tx::kSettingCacheMin);
   TEST_ASSERT_EQUAL_STRING("e2CacheMin", tx::kNvsCacheMin);
@@ -530,6 +569,7 @@ int main(int, char**) {
   RUN_TEST(test_g35_the_truth_check_has_its_probe_and_state);
   RUN_TEST(test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces);
   RUN_TEST(test_cch1_both_surfaces_write_the_same_key_and_read_the_same_value);
+  RUN_TEST(test_pho1_the_photo_budget_is_one_setting_on_both_surfaces);
   RUN_TEST(test_g61_no_card_runs_the_conversation_on_the_flash_tier);
   RUN_TEST(test_g58_g59_the_profile_and_live_settings_reach_the_binding);
   RUN_TEST(test_g74_clear_writes_the_boundary_row);

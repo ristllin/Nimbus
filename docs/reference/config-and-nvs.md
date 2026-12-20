@@ -333,6 +333,7 @@ Default per-provider models: `OPENAI_MODEL` = `gpt-5.6`, `ANT_MODEL` =
 | `midFail` | bool | `true` (on) | Mid-turn provider failover: on a tool-loop turn, fall back to the next host in priority order when the active provider call fails. | Yes |
 | `tlsSlots` | int | `1` | Concurrent outbound work-TLS sessions the arbiter permits, clamped to `1..2`. Latched at boot; `1` keeps a heavy turn's contiguous heap intact, `2` raises throughput on a board with headroom. | Yes |
 | `tlsVerify` | bool | `true` (on) | Validate provider TLS certificates against the bundled CA set. | Yes |
+| `e2PhotosView` | int | unset (reads `6`) | New engine: how many earlier photos of a chat a head that takes photos inline (every vision head but a direct Anthropic key, which sends every earlier photo, up to 20, by its uploaded file id) gets as images on each request, `2` to `6`; unset reads `6`, a value past a bound reads that bound. Web field `e2_photos_in_view`; the assistant's `device.control` knob `photosInView` writes the same key (the owner writing now only). | Yes |
 | `e2CacheMin` | int | unset (reads `5`) | New engine: the cache lifetime of a person's chat in minutes, `5` or `60`; unset and any other value read `5`. Web and hosted field `e2_cache_min`; the assistant's `device.control` knob `cacheMin` writes the same key (the owner writing now only). | Yes |
 
 ### Telegram (`src/agent/store.cpp`)
@@ -570,11 +571,11 @@ is the **only** model-writable routing knob; it targets the **sub-session** list
 (`ledBrightness`, `priority` - a routing **preference**, i.e. the sub-session
 list, not a host - `posture`, `profile`, `theme`, `attnHoldMs`, the voice and
 sound knobs, `ttsOn`, `sleepOvr`, `brightOvr`, `devName`, and on the new engine
-`cacheMin` 5 or 60), each clamped. Only the
+`cacheMin` 5 or 60 and `photosInView` 2 to 6), each clamped. Only the
 owner sets them (a member's or a guest's config action is refused as a whole), and
 an unattended turn (a routine, a wakeup, a sub-agent results turn) may not set
 `priority`, `ttsVoice`, `ttsProv`, `ttsOn`, `sttProv`, `devName`, `sleepOvr`,
-`brightOvr` or `cacheMin` ([who may run each action](../security.md#who-may-run-each-action)). Everything else is
+`brightOvr`, `cacheMin` or `photosInView` ([who may run each action](../security.md#who-may-run-each-action)). Everything else is
 ignored (unknown) or **BLOCKED**. The protected list
 (`lib/core/src/orch_device_actions.cpp`, nullptr-terminated) is:
 

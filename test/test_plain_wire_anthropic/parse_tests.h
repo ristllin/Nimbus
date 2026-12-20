@@ -517,7 +517,7 @@ void test_a_file_id_rides_later_turns_only_while_the_provider_holds_it() {
   now += ip::kKeptUploadIdleMs - 1000;
   render(out);
   TEST_ASSERT_TRUE(out.body.find("file_011") != std::string::npos);
-  now += ip::kKeptUploadIdleMs + 1;
+  now += ip::kKeptIdIdleE2Ms + 1;   // E2-PHO1: engine 2's ids outlast the 1-hour cache (65 minutes)
   render(out);
   EXPECT_API_OK(out, "idle id");
   TEST_ASSERT_TRUE(out.body.find("file_011") == std::string::npos);
@@ -533,21 +533,22 @@ void test_a_file_id_rides_later_turns_only_while_the_provider_holds_it() {
   // Another chat never sees it; the provider's refusal forgets it; with no bytes, the stub line.
   ip::keepFileId(chat, ref, "file_033", now);
   TEST_ASSERT_TRUE(ip::heldFileId("2002", ref, now).empty());
-  TEST_ASSERT_FALSE(ip::forgetRefusedFileId(chat, 400, R"({"type":"error","error":{"message":"max_tokens too large"}})"));
+  // E2-PHO1: by status only (a 404), the ids the request named; a 400 is the engine's photo check, never this.
+  TEST_ASSERT_FALSE(ip::forgetFileIdsOn404(chat, {"file_033"}, 400, R"({"type":"error","error":{"message":"File not found."}})"));
   ip::keepFileId("2002", "pother001", "file_other", now);   // another chat's photo stays
-  TEST_ASSERT_TRUE(ip::forgetRefusedFileId(chat, 404, R"({"type":"error","error":{"type":"not_found_error","message":"File not found."}})"));
+  TEST_ASSERT_TRUE(ip::forgetFileIdsOn404(chat, {"file_033"}, 404, R"({"type":"error","error":{"type":"not_found_error","message":"gone"}})"));
   TEST_ASSERT_EQUAL_STRING("file_other", ip::heldFileId("2002", "pother001", now).c_str());
   TEST_ASSERT_TRUE(ip::heldFileId(chat, ref, now).empty());
   ip::keepFileId(chat, ref, "file_033", now);
-  TEST_ASSERT_TRUE(ip::forgetRefusedFileId("2002", 404, R"({"type":"error","error":{"message":"File not found: file_033"}})"));
-  TEST_ASSERT_EQUAL_STRING("file_other", ip::heldFileId("2002", "pother001", now).c_str());   // only the one named
+  TEST_ASSERT_TRUE(ip::forgetFileIdsOn404(chat, {"file_033", "file_034"}, 404, R"({"type":"error","error":{"message":"File not found: file_033"}})"));
+  TEST_ASSERT_EQUAL_STRING("file_other", ip::heldFileId("2002", "pother001", now).c_str());   // another chat's stays
   haveBytes = false;
   render(out);
   EXPECT_API_OK(out, "forgotten id, no bytes");
   TEST_ASSERT_TRUE(out.body.find("file_033") == std::string::npos);
   TEST_ASSERT_EQUAL(0, (int)txb::detail::countImages(out.view));
   TEST_ASSERT_TRUE(txb::detail::textIn(out.view, "user", "[photo pab12cd34 "));
-  TEST_ASSERT_FALSE(ip::forgetRefusedFileId(chat, 404, "file not found"));   // nothing left to forget
+  TEST_ASSERT_FALSE(ip::forgetFileIdsOn404(chat, {}, 404, "file not found"));   // the request named none
   ip::dropFileRefs();
 }
 

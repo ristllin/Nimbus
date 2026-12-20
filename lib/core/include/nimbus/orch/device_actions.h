@@ -124,6 +124,10 @@ struct ValidatedAction {
   // the same setting as the web page's e2_cache_min.
   bool    hasCacheMin = false;
   uint16_t cacheMin = 5;
+  // E2-PHO1: earlier photos sent as images on an inline head, 2 to 6 (anything else: ignored), the web page's
+  // e2_photos_in_view.
+  bool    hasPhotosInView = false;
+  uint16_t photosInView = 6;
 
   // orch_model: the agent may switch its OWN provider host + model at runtime
   // (owner: "running mistral, ask it to switch to opus, agent tool-calls to change

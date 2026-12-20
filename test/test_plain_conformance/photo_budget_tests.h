@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "photo_tests.h"
+#include "nimbus/orch/request_budget.h"   // the device link's upload and pacing model
 #include "providers/image_parts.h"
 
 namespace photo_budget_tests {
@@ -511,7 +512,32 @@ inline void test_every_photo_takes_its_stated_form_and_keeps_it_across_a_restart
       }
 }
 
+// ---- B: what the inline budget costs in upload time, worst case (the device link's model) --------------------------
+// Each inline request re-sends its photos' base64: 70,000 B/s and, on a fragmented heap, 2 s plus 0.1 s a 4 KB slice
+// (request_budget.h). The figures for the owner: before (4 photos / 600,000 B), the default (6 / 1,500,000 B), and the
+// album turn (a 10-photo album of 2,097,152 B beside the default). Never below before: the floor is what the model saw.
+inline uint32_t uploadMs(size_t stored, bool fragmented) {
+  const size_t b64 = (stored + 2) / 3 * 4;
+  return nimbus::orch::roundOverheadMs(nimbus::orch::BudgetLink::Device, b64, fragmented, 0, 0) - nimbus::orch::kBudgetConnectMs;
+}
+inline void test_the_inline_budget_upload_seconds_are_reported() {
+  const size_t before = tx::kInlinePhotoBytesInViewMax, def = tx::kPhotosInViewDefault * tx::kPhotoPlaceBytes;
+  const size_t album = 2097152 + def;
+  TEST_ASSERT_TRUE(def >= before && tx::kPhotosInViewDefault >= tx::kInlinePhotosInViewMax);
+  TEST_ASSERT_TRUE(tx::kPhotosInViewMin * tx::kPhotoPlaceBytes <= before);   // an owner may choose a faster reply
+  char msg[240];
+  std::snprintf(msg, sizeof msg,
+                "E2-PHO1 inline photo upload per request, worst (fragmented) / best: before %u B %.1f / %.1f s; "
+                "default %u B %.1f / %.1f s; album turn %u B %.1f / %.1f s",
+                (unsigned)before, uploadMs(before, true) / 1000.0, uploadMs(before, false) / 1000.0, (unsigned)def,
+                uploadMs(def, true) / 1000.0, uploadMs(def, false) / 1000.0, (unsigned)album, uploadMs(album, true) / 1000.0,
+                uploadMs(album, false) / 1000.0);
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_TRUE(uploadMs(def, true) > uploadMs(before, true));
+}
+
 inline void run() {
+  RUN_TEST(test_the_inline_budget_upload_seconds_are_reported);
   RUN_TEST(test_an_album_never_pushes_an_earlier_photo_out);
   RUN_TEST(test_every_earlier_photo_goes_by_id_up_to_twenty);
   RUN_TEST(test_an_expired_id_is_uploaded_again_from_the_card);

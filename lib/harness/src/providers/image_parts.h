@@ -220,10 +220,6 @@ std::string heldFileId(const std::string& chatKey, const std::string& ref, uint3
 // Keep an id engine 2 uploaded for photo `ref` in chat `chatKey` (a later upload of the same
 // photo replaces it; the bound of kMaxFileRefs drops the longest unused).
 void keepFileId(const std::string& chatKey, const std::string& ref, const std::string& id, uint32_t nowMs);
-// The provider refused a request that named a file (refusedFileRefs: 400 or 404 naming a file,
-// an id it no longer holds): forget the id its error names, or every id kept for `chatKey` when
-// it names none. True when something was forgotten, so the caller renders the request once more.
-bool forgetRefusedFileId(const std::string& chatKey, int httpStatus, const std::string& errText);
 // E2-PHO1 (no decision by a message's words): a 404 on a request that named file ids (`named`, the render's): the
 // provider does not hold one. The id its error carries is forgotten, else every id the request named; the next render
 // uploads those photos again from their card copies. Any other status: false (a 400, 413 or 422 on a request with

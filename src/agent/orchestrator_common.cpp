@@ -807,13 +807,16 @@ bool execSoundKnobs(const nimbus::orch::ValidatedAction& va) {
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// E2-CCH1: the cache lifetime, through the setter the web page's e2_cache_min uses (one key, one value). True only
-// when the stored value moved.
-bool execCacheMin(const nimbus::orch::ValidatedAction& va) {
-  if (!va.hasCacheMin) return false;
-  const uint16_t before = store::e2Settings().cacheMin;
-  return store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin) &&
-         store::e2Settings().cacheMin != before;
+// E2-CCH1, E2-PHO1: the cache lifetime and the photo budget, through the setter the web page's e2_cache_min and
+// e2_photos_in_view use (one key, one value). True only when a stored value moved.
+bool execE2Knobs(const nimbus::orch::ValidatedAction& va) {
+  namespace tx = nimbus::orch::tx;
+  if (!va.hasCacheMin && !va.hasPhotosInView) return false;
+  const tx::EngineSettings before = store::e2Settings();
+  if (va.hasCacheMin) store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin);
+  if (va.hasPhotosInView) store::setE2Setting(nimbus::orch::tx::kSettingPhotosInView, (int32_t)va.photosInView);
+  const tx::EngineSettings after = store::e2Settings();
+  return after.cacheMin != before.cacheMin || after.photosInView != before.photosInView;
 }
 #endif
 
@@ -831,7 +834,7 @@ void fillDeviceApplyDeps(DeviceApplyDeps& d) {
     const bool sound = execSoundKnobs(va);
     const bool named = execDeviceName(va);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    const bool cache = execCacheMin(va);   // E2-CCH1
+    const bool cache = execE2Knobs(va);   // E2-CCH1, E2-PHO1
     return stored || sound || named || cache;
 #else
     return stored || sound || named;

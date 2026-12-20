@@ -287,7 +287,7 @@ inline constexpr ToolDecl kBehindMore[] = {
     {"device.control",
      "Change the device now, one action: config (settings, e.g. volume sfxVol 0-100), led, lights, tts. reboot and "
      "orch_model (switch the main model) run after this reply.",
-     R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol 0-100, ttsOn true|false (voice replies), ttsVoice, ledBrightness, sfxTheme, sfxLvlN, posture dark|calm|full, profile, theme, devName, cacheMin 5|60 (cache minutes); led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
+     R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol 0-100, ttsOn true|false (voice replies), ttsVoice, ledBrightness, sfxTheme, sfxLvlN, posture dark|calm|full, profile, theme, devName, cacheMin 5|60 (cache minutes), photosInView 2-6 (earlier photos as images); led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
      nullptr},
     // E2-Z6 G38 (PC-0381): engine 1's memory.update, memory.pin, memory.delete and archive restore, one tool.
     {"memory.edit",

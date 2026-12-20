@@ -1150,7 +1150,7 @@ class WebApi {
       add("scratchview", "The assistant's notes are now under Standing rules on the Memory page.");   // E2-Z18 (G83)
       namespace tx = nimbus::orch::tx;
       const tx::EngineSettings e2 = tx::clampSettings(st.e2);
-      nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e2);   // lane E2-Z16: the page's rows, as the device sends
+      nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e2, false);   // E2-Z16; E2-PHO1: no photo budget row here
     }
     d["directive"] = st.directive;   // "" = the shipped default (the page pre-fills it)
     d["directiveDefault"] = nimbus::orch::kOwnerDirectiveDefault;

@@ -427,6 +427,23 @@ static void test_cache_min_knob_takes_five_or_sixty_only() {
   TEST_ASSERT_EQUAL_STRING("", nimbus::orch::unknownConfigKeys(d.as<JsonVariantConst>()).c_str());
 }
 
+// E2-PHO1: the photo budget knob takes 2 to 6 and nothing else (no flag), and it is a known knob.
+static void test_photos_in_view_knob_takes_two_to_six_only() {
+  for (int v = 2; v <= 6; ++v) {
+    const ValidatedAction a = validateJson(("{\"type\":\"config\",\"photosInView\":" + std::to_string(v) + "}").c_str());
+    TEST_ASSERT_TRUE(a.allowed);
+    TEST_ASSERT_TRUE(a.hasPhotosInView);
+    TEST_ASSERT_EQUAL(v, (int)a.photosInView);
+  }
+  for (const char* bad : {"0", "1", "7", "20", "-4", "\"4\"", "true", "null", "4.5"}) {
+    const ValidatedAction a = validateJson((std::string("{\"type\":\"config\",\"photosInView\":") + bad + "}").c_str());
+    TEST_ASSERT_FALSE_MESSAGE(a.hasPhotosInView, bad);
+  }
+  JsonDocument d;
+  deserializeJson(d, "{\"type\":\"config\",\"photosInView\":4}");
+  TEST_ASSERT_EQUAL_STRING("", nimbus::orch::unknownConfigKeys(d.as<JsonVariantConst>()).c_str());
+}
+
 // The schema header itself: must parse as JSON (it is sent verbatim to every
 // provider), require every top-level turn field, and carry the generated
 // description on each - the single-source contract this repo standardizes on.
@@ -575,6 +592,7 @@ int main() {
   RUN_TEST(test_config_talk_to_configure_knobs);
   RUN_TEST(test_config_owner_knobs_round2);
   RUN_TEST(test_cache_min_knob_takes_five_or_sixty_only);
+  RUN_TEST(test_photos_in_view_knob_takes_two_to_six_only);
   RUN_TEST(test_schema_body_parses_and_is_strict_shaped);
   RUN_TEST(test_field_docs_cover_every_schema_field);
   RUN_TEST(test_config_protection_overrides_parse);

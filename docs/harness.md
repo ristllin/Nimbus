@@ -616,6 +616,28 @@ the same request, and none of them drops anything without a line that names it.
   as `[photo p<ref> <date>: shown earlier in this conversation; not attached to this request]`
   (the words in `tx/photo_text.h`); only when the engine has bound `view` (`photoStub`'s
   `viewBound`) it adds `; view id=p<ref> shows it again`.
+  Lane E2-PHO1 (v6.1.0, the owner: photos stay real images, the line is the fallback): a host that gives
+  `ViewCapacity::earlierCount` (the device) gives the earlier photos their own budget beside the arrival
+  turn's (`PhotoFacts::arrivalsApart`: an album never pushes an earlier photo out, and the next turn never lets one
+  back in), newest message first, a message's photos in their order, with no reorder by last use: the in-view set
+  only grows at its new end and loses only its oldest, so the cached prefix holds. The budget by form: by provider
+  file id on a direct Anthropic key, 20 photos and 32,000 window tokens (`tokensMax`, 1,600 a photo, Anthropic's
+  ceiling for the device's 1280 px photos); inline (OpenAI, Mistral, an Anthropic request whose ids are gone) the
+  owner's setting `e2_photos_in_view` (2 to 6, default 6), 250,000 stored bytes a place (6: 1,500,000 B; never under
+  the 4 photos and 600,000 B of before); a routed head also at most 980,000 B (so the router's 4,194,304 B always holds
+  a whole album beside them and never sheds one); a floor head (85,000 B) keeps 4. A request where no photo can go by
+  id (a fall-back head, a route without file ids: `RenderInput::inlineOnly`), or one photo whose upload failed,
+  holds the earlier photos to the inline budget without reading the rest. A blind head (Z.ai, custom) and a device
+  with no card read the line. With an earlier budget the seen line's way back reads only facts that hold on the route
+  (view bound, the copy readable, a format and size the row and the host's view bytes take, inside the route's real
+  bytes): never the turn's placements or this request's room, so a line already sent keeps its bytes.
+- **Photo refusals** (lane E2-PHO1, by status and behavior, never the message's words): a 400 or 422 on a request
+  that carried photos, and a provider's size refusal (a 413, a window marker) before any history rung, send the
+  round once more with every photo it carried as its line, for this turn only and once a turn (the resend is a
+  request like any, inside the turn's spend cap). Answered: a 400 or 422 keeps the photos new to the head (this
+  turn's own, never answered) as refused in `head.json` (bounded); a 413 keeps nothing; an answered resend whose
+  photos were all earlier ones forgets their file ids (uploaded again). Refused again: the turn's normal failure,
+  nothing kept. A refusal no status explains asks the account only after this check.
 - **The overflow ladder** (`nextRung`, one rung at a time): stub closed turns' bulk, oldest first and
   only as far as the body is over its cap (lane E2-FIX9, ruling 81; a later climb goes further), stub this
   turn's older bulk, omit the oldest whole turns as one named line (`omissionSpan` never
@@ -648,10 +670,10 @@ and ledger shape, the photo table per head kind, every split of turns for the la
   a context refusal climbs the ladder to rung 3 and sends once more; a billing or key refusal
   parks the host; a cut answer is asked once more at the retry cap, then delivered with its
   status line, and none of its calls is dispatched (a retry with no more room than the cut
-  request is not sent); a 400 or 404 refusing a file the request named (an expired or unknown
-  photo id) is handed to the caller's `refusedRef`, which forgets the id
-  (`imageparts::forgetRefusedFileId`) and has the same state rendered and sent once more, the
-  photo inline or as its stub line; anything else is one plain line. A custom host that speaks
+  request is not sent); a 400 or 404 on a request that named a file is handed to the caller's
+  `refusedRef`; engine 2 answers by status alone (`imageparts::forgetFileIdsOn404`: a 404 forgets the
+  id the error carries, else every id the request named) and the same state is rendered and sent once
+  more, the photo uploaded again from the card; anything else is one plain line. A custom host that speaks
   the Messages API takes its output cap from Anthropic's table (that API requires `max_tokens`). A routed head follows the router's
   refusal contract, and a routed 401 to 403 that names no reason never parks the router. A retry renders the same stored state, so it
   never runs a tool again.
@@ -1122,9 +1144,14 @@ after a restart.
   different conversation"), while the same request without the open turn's thinking is
   accepted (measured live, lanes/RB-W1b/evidence/LIVE-CONFORMANCE.md).
 - **Photos by file id across turns**: the photo function answers a kept id only while the
-  provider still holds it (`imageparts::heldFileId`: used within the hour and younger than the
-  provider's expiry less 20 minutes); otherwise the photo goes inline from its bytes, or as its
-  stub line. A refusal naming a file is forgotten and the request sent once more (above); the
+  provider still holds it (`imageparts::heldFileId`: used within 65 minutes, longer than the 1-hour cache, and
+  younger than the provider's expiry less 20 minutes). Lane E2-PHO1: an earlier photo with no held id is
+  uploaded again from its card copy (`earlierPhotoFileId`; the device names a held id without reading the card);
+  `keptIdRenewAge`, read at a turn's first photo, renews an id that would pass the age rule inside the next warm
+  window only when no request named the chat's ids within the cache lifetime (a cold open), so no id changes inside
+  a warm window short of the provider's own expiry; the device keeps 48 ids, and each chat's ids ride `head.json`
+  (`kept_ids`, `restoreKeptIds` at the first turn after a boot) so a restart names the same ids. Uploads still
+  expire at the provider after 2 hours (`kUploadExpiryS`). A refusal naming a file is forgotten and the request sent once more (above); the
   engine binds that resend whenever the turn has a photo function. Known limit: such a resend
   changes bytes before any thinking the open turn already carries, so on an account that
   enforces the prefix check it can still be refused once.
@@ -1450,7 +1477,11 @@ request's marks without rendering the frozen blocks afresh. Routine fires never 
 minutes). Its page row is a choice list (`e2SettingRows` adds the labels of its min and max and a hint as a sixth and
 seventh element; a five-element row stays a number input). The assistant reads it in `device.status` `cfg.cacheMin`
 and sets it through `device.control` config `cacheMin` (`device.config.cacheMin`, owner writing now, engine-2
-images only); the hosted daemon has the web field and the same default, no knob. The engine-1 round limit of 1 to 8 does not lower this ceiling (ruling 130
+images only); the hosted daemon has the web field and the same default, no knob. Lane E2-PHO1 adds the photo
+budget (`photosInView`, NVS `e2PhotosView`, field `e2_photos_in_view`, 2 to 6, default 6): the earlier photos an
+inline head gets as images (`ChatBinding::viewCapNow` sets `ViewCapacity::earlierCount` and `earlierBytes` at each
+turn); the assistant reads `cfg.photosInView` and sets `device.control` config `photosInView`
+(`device.config.photosInView`, owner writing now). The hosted daemon keeps its own photo caps and shows no row. The engine-1 round limit of 1 to 8 does not lower this ceiling (ruling 130
 item 5). A head whose due mark is too small for both keeps the
 summary and the recent part to half of what its due mark leaves beside the fixed part, the summary
 yielding first. Max rounds and the hard time reach an attended turn as `TurnSetup::ceiling =

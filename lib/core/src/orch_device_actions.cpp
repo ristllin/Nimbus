@@ -10,6 +10,8 @@
 #include <cctype>
 #include <cstring>
 
+#include "nimbus/orch/tx/budget.h"   // the photo budget's bounds (E2-PHO1)
+
 namespace nimbus {
 namespace orch {
 
@@ -227,6 +229,12 @@ void readConfigKnobs(ArduinoJson::JsonVariantConst c, ValidatedAction& a) {
     a.hasCacheMin = true;
     a.cacheMin = (uint16_t)c["cacheMin"].as<int>();
   }
+  // E2-PHO1: earlier photos as images, tx::kPhotosInViewMin to tx::kPhotosInViewMax; anything else is ignored.
+  const int photos = c["photosInView"].is<int>() ? c["photosInView"].as<int>() : 0;
+  if (photos >= tx::kPhotosInViewMin && photos <= tx::kPhotosInViewMax) {
+    a.hasPhotosInView = true;
+    a.photosInView = (uint16_t)photos;
+  }
 #endif
 }
 
@@ -239,6 +247,7 @@ const char* const kConfigKnobKeys[] = {
     "sfxTheme", "devName",
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
     "cacheMin",   // E2-CCH1
+    "photosInView",   // E2-PHO1
 #endif
 };
 

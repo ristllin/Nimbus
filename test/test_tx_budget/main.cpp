@@ -325,6 +325,26 @@ void test_the_cache_lifetime_is_five_minutes_unless_an_hour_is_stored() {
   }
 }
 
+// E2-PHO1: the photo budget: unset (a fresh device) reads 6, every other value is held to 2..6, stable; never under the
+// 4 photos and 600,000 B the device sent before at its default; the NVS key fits NVS and is new.
+void test_the_photo_budget_is_six_unless_the_owner_chose() {
+  TEST_ASSERT_EQUAL_UINT16(6, tx::EngineSettings{}.photosInView);
+  for (uint32_t v = 0; v <= 70000; v += (v < 130 ? 1 : 997)) {
+    tx::EngineSettings s;
+    s.photosInView = (uint16_t)v;
+    const uint16_t c = tx::clampSettings(s).photosInView;
+    const uint16_t want = (uint16_t)v == 0 ? 6 : (uint16_t)std::min<uint32_t>(std::max<uint32_t>((uint16_t)v, 2), 6);
+    TEST_ASSERT_EQUAL_UINT16(want, c);
+    s.photosInView = c;
+    TEST_ASSERT_EQUAL_UINT16(c, tx::clampSettings(s).photosInView);
+  }
+  TEST_ASSERT_TRUE(tx::kPhotosInViewDefault >= tx::kInlinePhotosInViewMax);
+  TEST_ASSERT_TRUE(tx::kPhotosInViewDefault * tx::kPhotoPlaceBytes >= tx::kInlinePhotoBytesInViewMax);
+  TEST_ASSERT_TRUE(std::strlen(tx::kNvsPhotosInView) <= 15);
+  for (const char* other : {tx::kNvsRecentTokens, tx::kNvsSummaryTokens, tx::kNvsMaxRounds, tx::kNvsHardTimeS, tx::kNvsCacheMin})
+    TEST_ASSERT_TRUE(std::string(other) != tx::kNvsPhotosInView);
+}
+
 void test_the_named_head_classes() {
   tx::HeadBudget b = direct("anthropic", "claude-sonnet-5-5");
   TEST_ASSERT_EQUAL_UINT32(100000, b.tokens.aim);
@@ -873,6 +893,7 @@ int main() {
   RUN_TEST(test_the_keep_is_the_summary_and_the_recent_part);
   RUN_TEST(test_the_settings_have_safe_bounds);
   RUN_TEST(test_the_cache_lifetime_is_five_minutes_unless_an_hour_is_stored);
+  RUN_TEST(test_the_photo_budget_is_six_unless_the_owner_chose);
   RUN_TEST(test_the_named_head_classes);
   RUN_TEST(test_both_routed_rows_behind_the_one_switch);
   RUN_TEST(test_an_owner_choice_lowers_only_the_marks_and_never_raises_them);

@@ -46,6 +46,7 @@ const ActionRuleRow kRows[] = {
     {"device.config.devName", R::OwnerAttended, "rename the device"},
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
     {"device.config.cacheMin", R::OwnerAttended, "change the cache lifetime"},   // E2-CCH1: it moves spend
+    {"device.config.photosInView", R::OwnerAttended, "change how many earlier photos go as images"},   // E2-PHO1: spend
 #endif
     // ---- turn fields that change state (lib/harness/src/apply.cpp) ----
     {"turn.scratchpad", R::Owner, "write the scratchpad"},
@@ -206,6 +207,7 @@ const ConfigKnob kKnobs[] = {
     {"devName", &ValidatedAction::hasDevName},
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
     {"cacheMin", &ValidatedAction::hasCacheMin},   // E2-CCH1
+    {"photosInView", &ValidatedAction::hasPhotosInView},   // E2-PHO1
 #endif
 };
 
