@@ -1874,7 +1874,8 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     uint32_t ri = (uint32_t)strtoul(v.substring(c1 + 1, c2).c_str(), nullptr, 10);
     uint32_t ro = (uint32_t)strtoul(v.substring(c2 + 1, c3).c_str(), nullptr, 10);
     uint32_t rc = (uint32_t)strtoul(v.substring(c3 + 1).c_str(), nullptr, 10);
-    // E2-PRC1 (re-check 3): a model's own price stops at UINT32_MAX micro-USD per 1M; a provider price (cents) at the same.
+    // E2-PRC1 (re-check 3): a model's own price stops at UINT32_MAX micro-USD per 1M; a provider's in and out (cents
+    // per 1M tokens) and its call price (cents per 1K calls) each stop at the same figure in cents.
     static constexpr uint32_t kMaxCentsPerM = UINT32_MAX / 10000;
     if (ri > kMaxCentsPerM || ro > kMaxCentsPerM || rc > kMaxCentsPerM) { err = "Price too high - check the figure"; return true; }
     agent::store::setProviderRates(prov, ri, ro, rc);

@@ -1915,7 +1915,92 @@ static void test_prc1_every_summarizer_rung_has_a_price() {
   TEST_ASSERT_TRUE(plain::slotRatesFor("custom", "my-local-model", r) && r.in && r.out);
 }
 
+// Re-check 2 of 3ded71bf4: a routine or wake-up fire runs on plain_unattended's engine, whose requests carry no
+// stable prefix, so they mark 5 minutes whatever the owner chose for his chat. Its setup (the binding's) priced it
+// at the person chat's lifetime and at the last person turn's price; now the fire is priced at its own start, at
+// 5 minutes, for its own head (and its stand-in failover the same way).
+static void prc1HourChat(Device& dev, const char* model = "claude-sonnet-5-5") {
+  g_prc1CacheMin = nimbus::orch::tx::kCacheMinLong;
+  dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.e2Settings = [] {
+      nimbus::orch::tx::EngineSettings s;
+      s.cacheMin = g_prc1CacheMin;
+      return s;
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot(model).ok());
+  dev.model.push(sp::say("One."));
+  TEST_ASSERT_TRUE(dev.say("first").ok());   // a person's turn on 1 hour
+}
+static void test_prc1_a_routine_fire_is_priced_at_the_lifetime_its_requests_mark() {
+  Device dev;
+  prc1HourChat(dev);
+  TEST_ASSERT_EQUAL_UINT64(prc1Cost("anthropic", "claude-sonnet-5-5", plain::ColdWrite::OneHour).coldRequestMicroUsd,
+                           dev.binding->cost().coldRequestMicroUsd);   // the person chat's own figure: 1 hour
+  plain::RoutineDeps rd = dev.binding->routineDeps("claude-sonnet-5-5");
+  plain::TurnSetup ts;
+  TEST_ASSERT_TRUE(rd.setup(rd.head, ts).ok());
+  const plain::HeadCost five = prc1Cost("anthropic", "claude-sonnet-5-5", plain::ColdWrite::FiveMinutes);
+  TEST_ASSERT_FALSE(ts.longCache);
+  TEST_ASSERT_EQUAL_UINT64(five.coldRequestMicroUsd, ts.cost.coldRequestMicroUsd);
+  plain::GuardLimits got, want;
+  plain::HeadCost w = five;
+  w.monthCeilingMicroUsd = ts.cost.monthCeilingMicroUsd;
+  TEST_ASSERT_TRUE(plain::guardLimitsFor(ts.storedRounds, ts.cost, got).ok());
+  TEST_ASSERT_TRUE(plain::guardLimitsFor(ts.storedRounds, w, want).ok());
+  TEST_ASSERT_EQUAL_UINT32(want.maxSpendMicroUsd, got.maxSpendMicroUsd);   // the cap its real cold request justifies
+  g_prc1CacheMin = 5;
+}
+// A held head's fire starts on its stand-in: an OpenAI head standing in on Anthropic, owner on 1 hour.
+static void test_prc1_a_routine_fires_stand_in_is_priced_at_five_minutes() {
+  Device dev;
+  dev.provider = "openai";
+  dev.fallbacks = {{"anthropic", "claude-haiku-5-5"}};
+  prc1HourChat(dev, "gpt-5.6-luna");
+  plain::RoutineDeps rd = dev.binding->routineDeps("gpt-5.6-luna");
+  dev.binding->standInRoutine(rd);
+  TEST_ASSERT_TRUE(static_cast<bool>(rd.failover));
+  plain::FailoverAsk ask;
+  ask.provider = "openai";
+  ask.model = "gpt-5.6-luna";
+  ask.held = true;
+  std::vector<plain::FailoverTarget> out;
+  rd.failover(ask, out);
+  TEST_ASSERT_EQUAL(1, (int)out.size());
+  TEST_ASSERT_EQUAL_UINT64(prc1Cost("anthropic", "claude-haiku-5-5", plain::ColdWrite::FiveMinutes).coldRequestMicroUsd,
+                           out[0].cost.coldRequestMicroUsd);
+  // The person chat's own figures are untouched: its next failover still prices its 1 hour.
+  out.clear();
+  dev.binding->failoverTargetsFor(ask, out);
+  TEST_ASSERT_EQUAL(1, (int)out.size());
+  TEST_ASSERT_EQUAL_UINT64(prc1Cost("anthropic", "claude-haiku-5-5", plain::ColdWrite::OneHour).coldRequestMicroUsd,
+                           out[0].cost.coldRequestMicroUsd);
+  g_prc1CacheMin = 5;
+}
+// A fire after an owner price edit, with no person turn in between, runs at the new price.
+static void test_prc1_a_routine_fire_reads_todays_price() {
+  Device dev;
+  prc1HourChat(dev);
+  static nimbus::orch::UsageLedger L;
+  L = nimbus::orch::UsageLedger{};
+  TEST_ASSERT_EQUAL((int)nimbus::orch::RateEdit::Ok,
+                    (int)L.models().setOwnerRate("anthropic", "claude-sonnet-5-5", 7000000, 35000000));
+  nimbus::orch::setPriceSource([](const std::string& p, const std::string& m) { return L.priceRow(p, m.c_str()); });
+  plain::RoutineDeps rd = dev.binding->routineDeps("claude-sonnet-5-5");
+  plain::TurnSetup ts;
+  const plain::Status st = rd.setup(rd.head, ts);
+  const plain::HeadCost five = prc1Cost("anthropic", "claude-sonnet-5-5", plain::ColdWrite::FiveMinutes);
+  nimbus::orch::setPriceSource(nullptr);
+  TEST_ASSERT_TRUE(st.ok());
+  TEST_ASSERT_EQUAL_UINT64(7000000, ts.cost.inMicroPerM);
+  TEST_ASSERT_EQUAL_UINT64(five.coldRequestMicroUsd, ts.cost.coldRequestMicroUsd);
+  g_prc1CacheMin = 5;
+}
+
 static void runPrc1Tests() {
+  RUN_TEST(test_prc1_a_routine_fire_is_priced_at_the_lifetime_its_requests_mark);
+  RUN_TEST(test_prc1_a_routine_fire_reads_todays_price);
+  RUN_TEST(test_prc1_a_routine_fires_stand_in_is_priced_at_five_minutes);
   RUN_TEST(test_prc1_every_summarizer_rung_has_a_price);
   RUN_TEST(test_prc1_a_compaction_counts_in_the_spend_rate_breaker);
   RUN_TEST(test_prc1_an_owner_price_reaches_the_next_turn);

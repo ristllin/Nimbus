@@ -877,7 +877,7 @@ class ChatBinding {
     r.files = d_.files;
     r.reg = d_.registry;
     r.dispatch = [this](const ToolCall& c, const TurnCtx& t) { return dispatchCall(c, t); };
-    r.setup = [this](const TurnCtx& t, TurnSetup& out) { return setup(t, out); };
+    r.setup = [this](const TurnCtx& t, TurnSetup& out) { return fireSetup(t, out); };
     r.head = turnCtx();
     r.head.trigger = Trigger::Routine;
     if (!model.empty()) {
@@ -907,7 +907,9 @@ class ChatBinding {
   void standInRoutine(RoutineDeps& r) {
     r.startPast = heldAsk(r.head.model);
     if (d_.fallbacks)
-      r.failover = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { failoverTargets(ask, out); };
+      r.failover = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) {
+        failoverTargets(ask, out, /*stable=*/false);   // a fire's requests mark 5 minutes (fireSetup)
+      };
   }
 
   // The reply as it left in the last turn, after the owner's output rules ("" when no reply went
@@ -1290,7 +1292,10 @@ class ChatBinding {
   }
   // How a cold request's prompt is billed on a head of dialect `d`: by the marks this turn's requests
   // carry (the head, a failover target and a router rung alike; review F2, F3), from the turn's one read.
-  ColdWrite coldWrite(Dialect d) const { return coldWriteFor(d, longCacheMarks(kStablePrefix, turnLong_)); }
+  // `stable` false: a routine fire's engine (no stable prefix, 5-minute marks; fireSetup).
+  ColdWrite coldWrite(Dialect d, bool stable = kStablePrefix) const {
+    return coldWriteFor(d, longCacheMarks(stable, turnLong_));
+  }
   // The owner's cache lifetime (E2-CCH1): 5 minutes unless he chose 1 hour; no settings hook: 5 minutes.
   bool ownerLongCache() const { return d_.e2Settings && d_.e2Settings().cacheMin == nimbus::orch::tx::kCacheMinLong; }
   // The head's price through the one lookup (the owner's and the router's prices included, lane
@@ -1390,6 +1395,20 @@ class ChatBinding {
     out.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38: the turn's spend cap follows the monthly ceiling
     if (d_.moreSetup) d_.moreSetup(t, out);
     return Status::success();
+  }
+  // A routine or wake-up fire's setup (routineDeps): the chat's, priced again at the fire's start for its own
+  // head and at the lifetime its requests mark. plain_unattended's engine carries no stable prefix, so a fire
+  // marks 5 minutes whatever the owner chose for his chat, and it never passes turn(), so the price the last
+  // person turn read may be stale (lane E2-PRC1, re-check of 3ded71bf4). No price for its head: the chat's.
+  Status fireSetup(const TurnCtx& t, TurnSetup& out) {
+    const Status st = setup(t, out);
+    if (!st.ok()) return st;
+    out.longCache = false;
+    HeadRates r;
+    if (!slotRatesFor(cfg_.provider, t.model, r)) return st;
+    out.cost = guardCostFor(budget_, r, coldWrite(t.dialect, /*stable=*/false));
+    out.cost.monthCeilingMicroUsd = ceilingNow();
+    return st;
   }
 
   // plain_rig.h's dispatch: the registry's answer as the model sees it. Arguments that are not a
@@ -1535,7 +1554,7 @@ class ChatBinding {
 
   // Lane E2-P-FO: the binding's fallback slots as heads the engine can move a round to, each with its own
   // key, effort and rates; a slot nothing prices is left out (money fails closed).
-  void failoverTargets(const FailoverAsk& ask, std::vector<FailoverTarget>& out) {
+  void failoverTargets(const FailoverAsk& ask, std::vector<FailoverTarget>& out, bool stable = kStablePrefix) {
     namespace tx = nimbus::orch::tx;
     std::vector<HeadSlot> slots;
     d_.fallbacks(ask, slots);
@@ -1552,7 +1571,7 @@ class ChatBinding {
       t.dialect = h.dialect;
       t.head = std::move(h.endpoint);
       t.head.effort = headEffortFor(h.provider, h.model, providers::RoundKind::ToolRound, background_);
-      t.cost = guardCostFor(b, r, coldWrite(h.dialect));
+      t.cost = guardCostFor(b, r, coldWrite(h.dialect, stable));
       t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
       // E2-CFIX1: the owner named this provider in his fall-back rules, so a head whose row takes images
       // sees what the head may see (the route's row rules still bound them; a file id never crosses).
