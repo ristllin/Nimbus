@@ -1462,8 +1462,7 @@ class WebApi {
       if (!present(names, fields[i])) continue;
       const std::string v = hosted::trim(formValue(body, fields[i]));
       if (v.empty()) continue;
-      uint16_t cacheMin = 0;
-      if (i == 4 && !tx::parseCacheMin(v, cacheMin)) return tx::kCacheMinRefused;
+      if (i == 4 && !tx::cacheMinText(v.c_str())) return tx::kCacheMinRefused;
       if (v.size() > 9 || v.find_first_not_of("0123456789") != std::string::npos)
         return "Enter a whole number for " + std::string(fields[i]) + ".";
       const uint32_t n = (uint32_t)std::strtoul(v.c_str(), nullptr, 10);
@@ -1472,7 +1471,7 @@ class WebApi {
         if (i == 1) s.e2.summaryTokens = n;
         if (i == 2) s.e2.maxRounds = (uint16_t)std::min<uint32_t>(n, 0xFFFF);
         if (i == 3) s.e2.hardTimeS = n;
-        if (i == 4) s.e2.cacheMin = (uint16_t)n;   // E2-CCH1: 5 or 60 (parseCacheMin above)
+        if (i == 4) s.e2.cacheMin = (uint16_t)n;   // E2-CCH1: 5 or 60 (cacheMinText above)
         s.e2 = tx::clampSettings(s.e2);
       });
     }

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 
 #include "nimbus/orch/budget.h"   // deriveRequestContext - the released history marks (the floors)
 #include "nimbus/orch/router_route.h"   // resolveRouterRoute - a routed head's upstream wire
@@ -132,29 +133,23 @@ EngineSettings clampSettings(const EngineSettings& s) {
   return o;
 }
 
-bool parseCacheMin(const std::string& text, uint16_t& out) {
-  const size_t a = text.find_first_not_of(" \t"), b = text.find_last_not_of(" \t");
-  const std::string t = a == std::string::npos ? std::string() : text.substr(a, b - a + 1);
-  if (t != "5" && t != "60") return false;
-  out = t == "5" ? kCacheMinDefault : kCacheMinLong;
-  return true;
-}
+bool cacheMinText(const char* text) { return !std::strcmp(text, "5") || !std::strcmp(text, "60"); }
 
-SettingWrite settingWrite(const std::string& field, int32_t v) {
+SettingWrite settingWrite(const char* field, int32_t v) {
   EngineSettings s;   // the asked figure inside its bounds, the rest unused
   s.recentTokens = s.summaryTokens = s.hardTimeS = (uint32_t)(v > 0 ? v : 0);
   s.maxRounds = s.cacheMin = (uint16_t)(v > 0 && v < 65536 ? v : 0);
   const EngineSettings c = clampSettings(s);
   SettingWrite w;
-  if (field == kSettingRecentTokens) w = {kNvsRecentTokens, (int32_t)c.recentTokens, false};
-  if (field == kSettingSummaryTokens) w = {kNvsSummaryTokens, (int32_t)c.summaryTokens, false};
-  if (field == kSettingMaxRounds) w = {kNvsMaxRounds, (int32_t)c.maxRounds, false};
-  if (field == kSettingHardTimeS) w = {kNvsHardTimeS, (int32_t)c.hardTimeS, false};
-  if (field == kSettingCacheMin) w = {kNvsCacheMin, (int32_t)c.cacheMin, true};
+  if (!std::strcmp(field, kSettingRecentTokens)) w = {kNvsRecentTokens, (int32_t)c.recentTokens, false};
+  if (!std::strcmp(field, kSettingSummaryTokens)) w = {kNvsSummaryTokens, (int32_t)c.summaryTokens, false};
+  if (!std::strcmp(field, kSettingMaxRounds)) w = {kNvsMaxRounds, (int32_t)c.maxRounds, false};
+  if (!std::strcmp(field, kSettingHardTimeS)) w = {kNvsHardTimeS, (int32_t)c.hardTimeS, false};
+  if (!std::strcmp(field, kSettingCacheMin)) w = {kNvsCacheMin, (int32_t)c.cacheMin, true};
   return w;
 }
 
-EngineSettings settingsFromNvs(const std::function<int32_t(const char* key)>& getInt) {
+EngineSettings settingsFromNvs(int32_t (*getInt)(const char* key)) {
   EngineSettings s;
   s.recentTokens = (uint32_t)getInt(kNvsRecentTokens);   // the four as the device read them before (store.cpp)
   s.summaryTokens = (uint32_t)getInt(kNvsSummaryTokens);

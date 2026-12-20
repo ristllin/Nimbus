@@ -1,6 +1,5 @@
 #pragma once
 #include <cstdint>
-#include <functional>
 #include <string>
 
 #include "nimbus/orch/request_budget.h"   // BudgetLink, RequestBudget - the released v5.1.2 row
@@ -145,9 +144,8 @@ struct EngineSettings {
 };
 // Each figure inside its bounds; 0 (unset) reads as the default.
 EngineSettings clampSettings(const EngineSettings& s);
-// E2-CCH1: the page's e2_cache_min text as minutes: exactly "5" or "60" (surrounding spaces allowed). False: anything
-// else (empty, a sign, another number, a fraction, words), and `out` is left as it was.
-bool parseCacheMin(const std::string& text, uint16_t& out);
+// E2-CCH1: the page's e2_cache_min text is exactly "5" or "60" (the hosted page trims it first). False: anything else.
+bool cacheMinText(const char* text);
 
 // The device's NVS side of the settings (lane E2-CCH1: one write and one read for every surface). The web page's
 // POST and the assistant's device.control knob both store through settingWrite, and the page's rows, device.status
@@ -157,9 +155,9 @@ struct SettingWrite {
   int32_t value = 0;           // the figure inside its bounds (clampSettings)
   bool skipDefault = false;    // the default on an absent key needs no write (the cache lifetime's 5)
 };
-SettingWrite settingWrite(const std::string& field, int32_t v);
+SettingWrite settingWrite(const char* field, int32_t v);
 // `getInt(key)` is the stored int, 0 when the key is absent. The result is clamped.
-EngineSettings settingsFromNvs(const std::function<int32_t(const char* key)>& getInt);
+EngineSettings settingsFromNvs(int32_t (*getInt)(const char* key));
 
 struct ProfileMarks {
   uint32_t high = 0;   // H: compaction is due above it (stored bytes since thru)

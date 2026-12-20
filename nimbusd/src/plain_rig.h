@@ -89,7 +89,7 @@ struct PlainRigConfig {
   // names why (plain::EngineDeps::noCompaction). RB-I2 installs the hosted compaction here.
   const char* noCompaction = nullptr;
   // plain::EngineDeps::stablePrefix (lane E2-CACHE): the owner's conversation keeps its system blocks
-  // frozen between the listed events. Its stable cache points keep 5 minutes here (the rig gives no cacheLong;
+  // frozen between the listed events. Its stable cache points keep 5 minutes here (the rig sets no TurnSetup::longCache;
   // lane E2-CCH1: the owner's setting reaches a ChatBinding). Off by default.
   bool stablePrefix = false;
   uint32_t bodyCapLimit = 0;                   // plain::TurnSetup::bodyCapLimit (test rigs only; 0: the head's)

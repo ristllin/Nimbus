@@ -120,7 +120,7 @@ struct Turn {
   TurnPhotos photos;
   PlanPhotos plan;
   bool openPhotos = false;   // E2-Z35: the turn opened with photos in view (its e item then carries "sent")
-  bool longCache = false;    // E2-CCH1: the stable marks keep 1 hour (EngineDeps::cacheLong, read at the open)
+  bool longCache = false;    // E2-CCH1: the stable marks keep 1 hour (TurnSetup::longCache, read at the open)
   ExchangeResult ex;
   int16_t tz = 0;
   uint32_t startMs = 0;
@@ -929,7 +929,7 @@ class TurnRun {
     // E2-CCH1: the owner's cache lifetime, read once here for the whole turn: every compose() of it (the first, a
     // fail-over's, a refreeze, a compaction inside it) and the rebuild keep this value, so a change made inside the
     // turn (the assistant's own device.control) moves only the next turn's marks.
-    t_.longCache = d_.stablePrefix && d_.cacheLong && d_.cacheLong();
+    t_.longCache = d_.stablePrefix && t_.setup.longCache;
     if (d_.recentFiles && !d_.stablePrefix) {   // stablePrefix: compose() reads the list itself
       const std::string before = c_.recent.text();
       (void)c_.recent.atOpen(wasCold, d_.recentFiles, t_.tz);

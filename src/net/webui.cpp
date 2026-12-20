@@ -1978,8 +1978,8 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   // E2-Z8 G12: engine 2's own settings (tx::kSetting*), clamped; read by the next turn and compaction.
   if (n.startsWith("e2_")) {
-    uint16_t cacheMin = 0;   // E2-CCH1: 5 or 60 only, refused in the words the hosted page uses
-    if (n == nimbus::orch::tx::kSettingCacheMin && !nimbus::orch::tx::parseCacheMin(v.c_str(), cacheMin))
+    // E2-CCH1: the cache lifetime is 5 or 60 only, refused in the words the hosted page uses.
+    if (n == nimbus::orch::tx::kSettingCacheMin && !nimbus::orch::tx::cacheMinText(v.c_str()))
       err = nimbus::orch::tx::kCacheMinRefused;
     else if (!agent::store::setE2Setting(n, (int32_t)v.toInt())) err = "That setting could not be saved. Try again.";
     return true;

@@ -117,6 +117,10 @@ struct TurnSetup {
   ViewCapacity viewCap;              // E2-Z35: the host's view capacity (ChatBindingDeps::viewCapacity)
   std::function<void(const std::vector<std::string>&)> photosHeld;   // E2-Z35: ChatBindingDeps::photosHeld
   int storedRounds = 0;              // the stored orchLoopRnds (guardLimitsFor)
+  // Lane E2-CCH1: with EngineDeps::stablePrefix, the owner chose the 1-hour cache lifetime (tx::kCacheMinLong). Read
+  // once at the turn open; the turn's stable marks ("ttl":"1h") and its frozen prefix's expiry
+  // (PrefixNow::lifetimeS) both follow it. False: 5 minutes for both.
+  bool longCache = false;
   HeadCost cost;                     // what the spend and size guards scale from (RB-E1b)
   bool qualified = false;            // qualified on engine 2: routing and truth mode only, never the window
   uint16_t dayStartMin = kDayStartDefaultMin;   // the device's day start (TurnCtx::dayStartMin)
@@ -218,13 +222,9 @@ struct EngineDeps {
   std::function<bool()> holdUnloaded;
   // Lane E2-CACHE (plain/prefix.h): a person's conversation keeps its system blocks frozen between the
   // listed events (a record beside the transcript, so a chat switch or a restart sends the same bytes)
-  // and its stable cache points carry the lifetime cacheLong names. False (a routine's own run, the battery by
-  // default): the blocks are composed afresh at every turn open and every point has 5 minutes.
+  // and its stable cache points carry the lifetime TurnSetup::longCache names. False (a routine's own run, the
+  // battery by default): the blocks are composed afresh at every turn open and every point has 5 minutes.
   bool stablePrefix = false;
-  // Lane E2-CCH1: with stablePrefix, true when the owner chose the 1-hour cache lifetime (tx::kCacheMinLong). Read
-  // once at each turn open; the turn's stable marks ("ttl":"1h") and its frozen prefix's expiry
-  // (PrefixNow::lifetimeS) both follow it. Null or false: 5 minutes for both.
-  std::function<bool()> cacheLong;
   // E2-Z6 G09 (ruling 90 item 4, ruling 105 item 2): at a person's turn open, one bounded lexical search of
   // this chat's stored conversation older than what the request shows (at or below the summary's thru, and
   // the earlier engine's imported rows) by the message's subject words; at most three lines of at most 320 B

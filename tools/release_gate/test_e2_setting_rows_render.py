@@ -2,7 +2,7 @@
 
 The device (src/net/webui.cpp) and the hosted daemon (nimbusd web_api.h) send the same rows
 (lib/core/include/nimbus/orch/e2_settings_rows.h): [field, label, min, max, value] draws a number input; a
-row of fixed choices adds [[value, label], ...] and its one-line hint and draws a choice list. The rows are
+row of two choices adds the labels of its min and max and its hint and draws a choice list. The rows are
 the golden test/golden/e2_setting_rows.json, which test_e2_z8_wiring writes from the C++ helper itself. Here
 _e2Row is cut out of include/web/ui_js.h and run under node on each of them, and on a five-element row as
 every reader knew it before the choice rows (an old row still draws a number input, never a list).
@@ -58,9 +58,11 @@ def test_every_golden_row_draws_its_own_control():
         for row, h in zip(rows, html):
             assert f"id={row[0]} data-e2=1" in h
             if len(row) > 5:
-                assert h.startswith(f"<label>{row[1]}</label><select ")
-                assert re.findall(r"<option value=(\d+)>([^<]*)</option>", h) == [(str(v), lab) for v, lab in row[5]]
-                assert f"<p class=hint>{row[6]}</p>" in h
+                assert h.startswith(f"<label>{row[1]} <span class=hint>{row[6]}</span></label><select ")
+                assert re.findall(r"<option value=(\d+)>([^<]*)", h) == [
+                    (str(row[2]), row[5][0]),
+                    (str(row[3]), row[5][1]),
+                ]
                 assert "type=number" not in h
             else:
                 assert f"type=number min={row[2]} max={row[3]}" in h
@@ -71,7 +73,7 @@ def test_the_cache_lifetime_row_offers_five_minutes_and_an_hour():
     for rows in _golden_sets():
         cache = [r for r in rows if r[0] == "e2_cache_min"]
         assert len(cache) == 1
-        assert [c[0] for c in cache[0][5]] == [5, 60]
+        assert cache[0][2:4] == [5, 60] and len(cache[0][5]) == 2  # the labels of 5 and of 60
         assert cache[0][4] in (5, 60)
         assert chr(0x2014) not in json.dumps(cache[0], ensure_ascii=False)  # no em dash in copy
 

@@ -285,6 +285,7 @@ class Rig {
     out.wire = txb::batteryWire(t.dialect);
     if (routine) out.cost = cost;
     out.storedRounds = storedRounds;
+    out.longCache = ownerHour;   // E2-CCH1 (a routine's setup is this too: its deps never set stablePrefix)
     return tx::Status::success();
   }
 
@@ -314,7 +315,6 @@ class Rig {
     d.noCompaction = "test-unattended-rig";
     if (ownerHour) {   // E2-CCH1: as ChatBinding::deps with the owner's 1-hour setting
       d.stablePrefix = true;
-      d.cacheLong = [] { return true; };
     }
     return d;
   }

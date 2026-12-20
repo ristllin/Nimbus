@@ -1354,6 +1354,8 @@ class ChatBinding {
     out.wire = nullptr;   // wireFor(the head's dialect)
     out.storedRounds = cfg_.storedRounds;
     if (d_.e2Settings && personTrigger(t.trigger)) out.ceiling = ownerCeiling(d_.e2Settings());   // G12
+    // E2-CCH1: the owner's cache lifetime (5 minutes unless he chose 1 hour; no settings hook: 5 minutes).
+    out.longCache = d_.e2Settings && d_.e2Settings().cacheMin == nimbus::orch::tx::kCacheMinLong;
     out.cost = cost_;
     out.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38: the turn's spend cap follows the monthly ceiling
     if (d_.moreSetup) d_.moreSetup(t, out);
@@ -1455,10 +1457,6 @@ class ChatBinding {
     say(("e2: summarizer " + r.host + " held, no request: " + why).c_str());
     return true;
   }
-  // E2-CCH1: the owner chose the 1-hour cache lifetime (no settings hook: 5 minutes).
-  bool cacheLong() const {
-    return d_.e2Settings && nimbus::orch::tx::clampSettings(d_.e2Settings()).cacheMin == nimbus::orch::tx::kCacheMinLong;
-  }
   EngineDeps deps() {
     EngineDeps e;
     e.platform = d_.platform;
@@ -1473,8 +1471,6 @@ class ChatBinding {
     e.setup = [this](const TurnCtx& t, TurnSetup& out) { return setup(t, out); };
     if (d_.recentFiles) e.recentFiles = d_.recentFiles(who_);
     e.stablePrefix = true;   // lane E2-CACHE: a person's chat keeps its system part across switches
-    // E2-CCH1: the owner's cache lifetime (5 minutes unless he chose 1 hour), read at each turn open.
-    e.cacheLong = [this] { return cacheLong(); };
     e.recallAtOpen = cfg_.recallAtOpen;   // E2-Z6 G09: older lines of this chat at a person's turn open
     if (d_.progress.send || d_.onProgress)
       e.progress = [this](const ProgressEvent& ev) {

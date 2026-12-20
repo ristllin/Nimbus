@@ -60,7 +60,7 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
   // E2-CCH1: the device's read and write are lib/core's settingsFromNvs and settingWrite (run in test_cch1_* below).
   pins("src/agent/store.cpp", {"return nimbus::orch::tx::settingsFromNvs(", "nimbus::orch::tx::settingWrite(field.c_str(), v);"});
   pins("lib/core/src/orch_tx_budget.cpp", {"s.maxRounds = (uint16_t)getInt(kNvsMaxRounds);", "return clampSettings(s);",
-                                           "if (field == kSettingHardTimeS) w = {kNvsHardTimeS, (int32_t)c.hardTimeS, false};"});
+                                           "if (!std::strcmp(field, kSettingHardTimeS)) w = {kNvsHardTimeS, (int32_t)c.hardTimeS, false};"});
   pins("src/net/webui.cpp", {"add(\"orchLoop\",", "add(\"loopDeadline\",", "add(\"compactKB\",",
                              // E2-Z16: the rows come from the helper nimbusd shares (orch/e2_settings_rows.h)
                              "nimbus::orch::e2SettingRows(d[\"e2\"].to<JsonArray>(), e);",
@@ -92,6 +92,11 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
 // reads 5). The rows the page draws are the golden test/golden/e2_setting_rows.json, which the page's own renderer
 // draws under node (tools/release_gate/test_e2_setting_rows_render.py).
 // A fake NVS: what a write leaves, as the device's putInt / putIntDef do.
+const std::map<std::string, int32_t>* g_reading = nullptr;   // the store settingsFromNvs reads (a plain function)
+int32_t readFake(const char* k) {
+  auto it = g_reading->find(k);
+  return it == g_reading->end() ? 0 : it->second;
+}
 struct FakeNvs {
   std::map<std::string, int32_t> keys;
   int writes = 0;
@@ -102,22 +107,20 @@ struct FakeNvs {
     ++writes;
   }
   nimbus::orch::tx::EngineSettings read() const {
-    return nimbus::orch::tx::settingsFromNvs([this](const char* k) {
-      auto it = keys.find(k);
-      return it == keys.end() ? 0 : it->second;
-    });
+    g_reading = &keys;
+    return nimbus::orch::tx::settingsFromNvs(readFake);
   }
 };
 
-// The two surfaces RUN: the web page's POST (the text the page sends, parseCacheMin, then setE2Setting's write) and the
+// The two surfaces RUN: the web page's POST (the text the page sends, cacheMinText, then setE2Setting's write) and the
 // assistant's device.control (validateAction on the knob, then the executor's same write) leave the same key and
 // value, and every reader (each turn, the page's row, device.status) reads it back through the one read.
 void test_cch1_both_surfaces_write_the_same_key_and_read_the_same_value() {
   namespace tx = nimbus::orch::tx;
-  for (const char* text : {"60", "5", " 60 "}) {
+  for (const char* text : {"60", "5"}) {
     FakeNvs web, knob;
-    uint16_t m = 0;
-    TEST_ASSERT_TRUE(tx::parseCacheMin(text, m));
+    TEST_ASSERT_TRUE(tx::cacheMinText(text));
+    const uint16_t m = (uint16_t)std::atoi(text);
     web.put(tx::settingWrite(tx::kSettingCacheMin, (int32_t)m));
     ArduinoJson::JsonDocument d;
     deserializeJson(d, std::string("{\"type\":\"config\",\"cacheMin\":") + std::to_string(m) + "}");
@@ -148,11 +151,8 @@ void test_cch1_both_surfaces_write_the_same_key_and_read_the_same_value() {
     TEST_ASSERT_EQUAL_MESSAGE(5, odd.read().cacheMin, std::to_string(stored).c_str());
   }
   // The page's text: only 5 or 60.
-  for (const char* bad : {"", "abc", "-60", "61", "05", "060", "5.0", "30", "60 minutes"}) {
-    uint16_t m = 7;
-    TEST_ASSERT_FALSE_MESSAGE(tx::parseCacheMin(bad, m), bad);
-    TEST_ASSERT_EQUAL(7, m);
-  }
+  for (const char* bad : {"", "abc", "-60", "61", "05", "060", "5.0", "30", "60 minutes", " 60"})
+    TEST_ASSERT_FALSE_MESSAGE(tx::cacheMinText(bad), bad);
 }
 
 void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
@@ -160,7 +160,7 @@ void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
   pins("src/agent/store.cpp", {"return nimbus::orch::tx::settingsFromNvs(",
                                "const nimbus::orch::tx::SettingWrite w = nimbus::orch::tx::settingWrite(field.c_str(), v);"});
   pins("src/net/webui.cpp", {"if (n.startsWith(\"e2_\")) {", "agent::store::setE2Setting(n, (int32_t)v.toInt())",
-                             "!nimbus::orch::tx::parseCacheMin(v.c_str(), cacheMin)", "err = nimbus::orch::tx::kCacheMinRefused;",
+                             "!nimbus::orch::tx::cacheMinText(v.c_str())", "err = nimbus::orch::tx::kCacheMinRefused;",
                              "const tx::EngineSettings e = agent::store::e2Settings();"});
   pins("src/agent/orchestrator_common.cpp", {"store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin)",
                                              "const bool cache = execCacheMin(va);"});

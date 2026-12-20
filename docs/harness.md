@@ -1399,11 +1399,11 @@ wired by lane E2-Z8: on an engine-2 image the Tool use panel draws one input eac
 (`/api/orch` field `e2`), and marks engine 1's tool loop switch, time limit and compact-after as not used,
 each naming its replacement. The hosted settings are lane E2-Z9's. Lane E2-CCH1 adds the cache lifetime
 (`cacheMin`, NVS `e2CacheMin`, field `e2_cache_min`): 5 minutes by default (unset, and any value but 60, reads 5)
-or 60. The binding gives the engine `EngineDeps::cacheLong`, read once at each turn open of a person's chat: it
+or 60. The binding sets `TurnSetup::longCache`, read once at each turn open of a person's chat: it
 sets both the stable marks' `"ttl":"1h"` (`RenderInput::longCache`) and the frozen prefix's expiry
 (`PrefixNow::lifetimeS`, 300 s or 3,600 s), so the two never disagree; a change between turns moves the next
 request's marks without rendering the frozen blocks afresh. Routine fires never set it (all their marks are 5
-minutes). Its page row is a choice list (`e2SettingRows` adds `[[value, label], ...]` and a hint as a sixth and
+minutes). Its page row is a choice list (`e2SettingRows` adds the labels of its min and max and a hint as a sixth and
 seventh element; a five-element row stays a number input). The assistant reads it in `device.status` `cfg.cacheMin`
 and sets it through `device.control` config `cacheMin` (`device.config.cacheMin`, owner writing now, engine-2
 images only); the hosted daemon has the web field and the same default, no knob. The engine-1 round limit of 1 to 8 does not lower this ceiling (ruling 130
