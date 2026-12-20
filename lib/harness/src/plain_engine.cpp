@@ -120,6 +120,7 @@ struct Turn {
   TurnPhotos photos;
   PlanPhotos plan;
   bool openPhotos = false;   // E2-Z35: the turn opened with photos in view (its e item then carries "sent")
+  bool longCache = false;    // E2-CCH1: the stable marks keep 1 hour (EngineDeps::cacheLong, read at the open)
   ExchangeResult ex;
   int16_t tz = 0;
   uint32_t startMs = 0;
@@ -940,6 +941,7 @@ class TurnRun {
     std::vector<tx::DigestEntry> archive;
     f.digestBlock.clear();
     if (!c_.live.empty()) (void)tx::digestBlock(c_.live, t_.ctx.profile, f.digestBlock, archive);
+    t_.longCache = d_.stablePrefix && d_.cacheLong && d_.cacheLong();   // E2-CCH1: one lifetime for the whole turn
     if (d_.stablePrefix) loadFrozen();   // first: an unanswered file list falls back to what it saw
     f.recentFiles = d_.stablePrefix ? filesNow() : c_.recent.text();
     Status st = composeSystem(f, t_.system);
@@ -974,7 +976,7 @@ class TurnRun {
     n.omitted = std::max(c_.droppedThru, t_.ladder.omitThrough);
     n.now = epoch();
     n.lastReqAt = c_.head.lastReqAt;
-    n.lifetimeS = kCacheLongS;
+    n.lifetimeS = t_.longCache ? kCacheLongS : kCacheShortS;   // E2-CCH1: the lifetime the marks ask for
     return n;
   }
   bool prefixStorable() const { return d_.files && d_.log->isOpen() && !c_.unloaded; }
@@ -1219,7 +1221,7 @@ class TurnRun {
     r.turnPhotos = &t_.photos;
     r.planPhotos = &t_.plan;
     r.ladder = &t_.ladder;
-    r.longCache = d_.stablePrefix;   // the stable points keep 1 hour (lane E2-CACHE)
+    r.longCache = t_.longCache;   // the stable points keep the owner's lifetime (lanes E2-CACHE, E2-CCH1)
     tx::TxLog* log = d_.log;
     r.bulk = [log](const std::string& handle, std::string& out) { return log->readBulk(handle, 0, tx::kBulkMaxBytes, out); };
     // The time limit for every round; the guard's last round may run to the turn's hard wall.
@@ -2882,7 +2884,7 @@ class TurnRun {
       l->endQ = e.q;
       l->bound = bound();
       l->photo = t_.setup.photo;
-      l->longCache = d_.stablePrefix;
+      l->longCache = t_.longCache;
       l->refusedPhotos = c_.head.refusedPhotos;
       c_.last = std::move(l);
     } catch (const std::bad_alloc&) {

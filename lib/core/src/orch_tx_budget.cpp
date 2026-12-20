@@ -128,6 +128,7 @@ EngineSettings clampSettings(const EngineSettings& s) {
   o.maxRounds = (uint16_t)in(s.maxRounds, kMaxRoundsDefault, kMaxRoundsMin, kMaxRoundsMax);
   o.hardTimeS = in(s.hardTimeS, kHardTimeDefaultS, kHardTimeMinS, kHardTimeMaxS);
   o.contextSkillsBytes = std::min(s.contextSkillsBytes, kContextSkillsRoom);
+  o.cacheMin = s.cacheMin == kCacheMinLong ? kCacheMinLong : kCacheMinDefault;   // E2-CCH1: 60, else 5
   return o;
 }
 

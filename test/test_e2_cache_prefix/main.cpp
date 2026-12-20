@@ -383,6 +383,16 @@ std::string systemOf(const std::string& body) {
   return stripMarks(body.substr(a, b - a));
 }
 
+// A body from its "system" key on, and its model field.
+std::string fromSystem(const std::string& body) {
+  const size_t a = body.find("\"system\":[");
+  return a == std::string::npos ? body : body.substr(a);
+}
+std::string modelOf(const std::string& body) {
+  const size_t a = body.find("\"model\":\""), b = a == std::string::npos ? a : body.find('"', a + 9);
+  return a == std::string::npos || b == std::string::npos ? std::string() : body.substr(a, b - a);
+}
+
 // Rule A over `chat`'s requests: each one's bytes ahead of its last closed turn open the next one,
 // unless the oracle counted a listed event between them or the provider's cache expired anyway
 // (more than an hour and the margin between them). The first broken pair, or "".
@@ -394,8 +404,10 @@ std::string ruleA(const Device& dev, const std::string& chat) {
     ++n;
     if (prev) {
       const bool excused = s.listed != prev->listed || s.at - prev->at > expiredAfterS(s.cacheMin);
-      const std::string ahead = aheadOfClosed(prev->body);
-      if (!excused && stripMarks(s.body).compare(0, ahead.size(), ahead) != 0) {
+      // From the system part on (E2-CCH1): the routed head's max_tokens moves with the room left each request and is
+      // no part of what the provider caches; the model name is held the same.
+      const std::string ahead = fromSystem(aheadOfClosed(prev->body)), now = fromSystem(stripMarks(s.body));
+      if (!excused && (now.compare(0, ahead.size(), ahead) != 0 || modelOf(prev->body) != modelOf(s.body))) {
         const std::string a = systemOf(prev->body), b = systemOf(s.body);
         return "request " + std::to_string(n) + " of chat " + chat + " rewrote the bytes ahead of the closed turns" +
                (a != b ? " (the system part changed)" : " (inside the messages)");

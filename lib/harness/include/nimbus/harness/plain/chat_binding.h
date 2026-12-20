@@ -1469,6 +1469,10 @@ class ChatBinding {
     e.setup = [this](const TurnCtx& t, TurnSetup& out) { return setup(t, out); };
     if (d_.recentFiles) e.recentFiles = d_.recentFiles(who_);
     e.stablePrefix = true;   // lane E2-CACHE: a person's chat keeps its system part across switches
+    // E2-CCH1: the owner's cache lifetime (5 minutes unless he chose 1 hour), read at each turn open.
+    e.cacheLong = [this] {
+      return d_.e2Settings && nimbus::orch::tx::clampSettings(d_.e2Settings()).cacheMin == nimbus::orch::tx::kCacheMinLong;
+    };
     e.recallAtOpen = cfg_.recallAtOpen;   // E2-Z6 G09: older lines of this chat at a person's turn open
     if (d_.progress.send || d_.onProgress)
       e.progress = [this](const ProgressEvent& ev) {

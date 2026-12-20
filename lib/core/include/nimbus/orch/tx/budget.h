@@ -121,6 +121,12 @@ inline constexpr char kNvsRecentTokens[] = "e2RecentTok";
 inline constexpr char kNvsSummaryTokens[] = "e2SummaryTok";
 inline constexpr char kNvsMaxRounds[] = "e2MaxRounds";
 inline constexpr char kNvsHardTimeS[] = "e2HardTimeS";
+// Lane E2-CCH1 (owner, 17 Dec 2026: "5 default sounds good"): how long a person chat's stable cache marks ask the
+// provider to keep them, in minutes: 5 (the default, every device new or old) or 60. Only Anthropic heads carry a
+// lifetime (plain::RenderInput::longCache); anything but 60, unset included, reads as 5.
+inline constexpr uint16_t kCacheMinDefault = 5, kCacheMinLong = 60;
+inline constexpr char kSettingCacheMin[] = "e2_cache_min";
+inline constexpr char kNvsCacheMin[] = "e2CacheMin";
 // The least recent part a head keeps when its due mark is too small for the owner's figure.
 inline constexpr uint32_t kRecentTokensFloor = 1000;
 
@@ -129,6 +135,7 @@ struct EngineSettings {
   uint32_t summaryTokens = kSummaryTokensDefault;
   uint16_t maxRounds = kMaxRoundsDefault;
   uint32_t hardTimeS = kHardTimeDefaultS;
+  uint16_t cacheMin = kCacheMinDefault;   // E2-CCH1: kCacheMinDefault or kCacheMinLong
   // E2-OWN1 (review skills-1): the bytes this chat's riding skills take in its system part (0: none), counted in its
   // fixed part beside kFixedOverheadCeiling; at most kContextSkillsRoom.
   uint32_t contextSkillsBytes = 0;
