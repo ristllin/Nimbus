@@ -813,8 +813,9 @@ bool execE2Knobs(const nimbus::orch::ValidatedAction& va) {
   namespace tx = nimbus::orch::tx;
   if (!va.hasCacheMin && !va.hasPhotosInView) return false;
   const tx::EngineSettings before = store::e2Settings();
-  if (va.hasCacheMin) store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin);
-  if (va.hasPhotosInView) store::setE2Setting(nimbus::orch::tx::kSettingPhotosInView, (int32_t)va.photosInView);
+  // The verdicts are read back below: what the store holds after the writes is the answer (reviewed discards).
+  if (va.hasCacheMin) (void)store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin);
+  if (va.hasPhotosInView) (void)store::setE2Setting(nimbus::orch::tx::kSettingPhotosInView, (int32_t)va.photosInView);
   const tx::EngineSettings after = store::e2Settings();
   return after.cacheMin != before.cacheMin || after.photosInView != before.photosInView;
 }

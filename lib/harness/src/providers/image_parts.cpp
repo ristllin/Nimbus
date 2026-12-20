@@ -849,13 +849,13 @@ uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lif
   return lifetimeMs < maxAge ? maxAge - lifetimeMs : 1;
 }
 
-std::string earlierPhotoFileId(const std::string& chatKey, const std::string& ref, nimbus::orch::TurnImage copy,
+std::string earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const nimbus::orch::TurnImage& copy,
                                const std::function<int(nimbus::orch::TurnImages&)>& upload, uint32_t nowMs) {
   if (!copy.bytes || !copy.len || !upload || ref.size() < 2 || ref[0] != 'p') return std::string();
   nimbus::orch::TurnImages one;   // the card copy as a set of one (the uploader's shape); it never owns the bytes
-  copy.ref = ref.substr(1);
-  copy.k = copy.n = 1;
   one.items.push_back(copy);
+  one.items[0].ref = ref.substr(1);
+  one.items[0].k = one.items[0].n = 1;
   if (upload(one) <= 0 || one.items[0].fileId.empty()) return std::string();
   imageparts::keepFileId(chatKey, ref, one.items[0].fileId, nowMs);
   return one.items[0].fileId;

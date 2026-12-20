@@ -44,6 +44,7 @@
 namespace nimbus {
 namespace orch {
 class TurnImages;
+struct TurnImage;
 }  // namespace orch
 }  // namespace nimbus
 
@@ -301,7 +302,7 @@ std::string photoFileId(const std::string& chatKey, nimbus::orch::TurnImages* ar
 // card copy (`copy`, its bytes borrowed for the call) and keeps the id; "" when the upload failed (the photo goes inline).
 uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lifetimeMs);
 // `copy`: the card copy (its bytes, len and mime; its ref is set here from `ref`).
-std::string earlierPhotoFileId(const std::string& chatKey, const std::string& ref, nimbus::orch::TurnImage copy,
+std::string earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const nimbus::orch::TurnImage& copy,
                                const std::function<int(nimbus::orch::TurnImages&)>& upload, uint32_t nowMs);
 
 // ---- head-orchestrator turns (std::string space) ----------------------------
