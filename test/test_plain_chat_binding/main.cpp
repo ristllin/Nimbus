@@ -1813,10 +1813,116 @@ static void test_prc1_a_failover_target_prices_its_cold_request_by_its_wire() {
   prc1FailoverCold(true);    // the owner's 1 hour
 }
 
+// Lane E2-PRC1 (re-check 1): the owner's cache lifetime is read ONCE per turn, at its start. The head's price,
+// the turn's marks and every failover or router rung priced inside the turn use that one value, so a
+// change saved mid-turn (the web page, device.control) cannot price a cold write at 5 minutes while the
+// request carries 1-hour marks (2x input billed, 1.25x priced), nor the reverse. The next turn re-reads it.
+static uint16_t g_prc1CacheMin = 5;
+static plain::HeadCost prc1Cost(const char* p, const char* m, plain::ColdWrite w) {
+  plain::HeadRates r;
+  TEST_ASSERT_TRUE(plain::headRatesFor(p, m, r));
+  nimbus::orch::tx::HeadBudget b;
+  TEST_ASSERT_TRUE(nimbus::orch::tx::budgetFor(nimbus::orch::tx::HeadKey{p, m, false},
+                                               nimbus::orch::tx::kDefaultProfile, b).ok());
+  return plain::guardCostFor(b, r, w);
+}
+static void test_prc1_one_lifetime_read_per_turn_prices_what_the_marks_bill() {
+  Device dev;
+  dev.provider = "openai";
+  dev.fallbacks = {{"anthropic", "claude-sonnet-5-5"}};
+  g_prc1CacheMin = nimbus::orch::tx::kCacheMinLong;
+  dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.e2Settings = [] {
+      nimbus::orch::tx::EngineSettings s;
+      s.cacheMin = g_prc1CacheMin;
+      return s;
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot("gpt-5.6-luna").ok());
+  dev.model.push(sp::say("One."));
+  TEST_ASSERT_TRUE(dev.say("first").ok());   // the turn opens on 1 hour
+  g_prc1CacheMin = 5;                         // the owner saves 5 minutes while the turn's figures stand
+  plain::FailoverAsk ask;
+  ask.provider = "openai";
+  ask.model = "gpt-5.6-luna";
+  ask.held = true;
+  std::vector<plain::FailoverTarget> out;
+  dev.binding->failoverTargetsFor(ask, out);
+  TEST_ASSERT_EQUAL(1, (int)out.size());
+  TEST_ASSERT_EQUAL_UINT64(prc1Cost("anthropic", "claude-sonnet-5-5", plain::ColdWrite::OneHour).coldRequestMicroUsd,
+                           out[0].cost.coldRequestMicroUsd);   // the turn's 1 hour, as its marks bill
+  // The next turn re-reads it: its head price, its marks and its rungs all take 5 minutes.
+  dev.model.push(sp::say("Two."));
+  TEST_ASSERT_TRUE(dev.say("second").ok());
+  out.clear();
+  dev.binding->failoverTargetsFor(ask, out);
+  TEST_ASSERT_EQUAL(1, (int)out.size());
+  TEST_ASSERT_EQUAL_UINT64(prc1Cost("anthropic", "claude-sonnet-5-5", plain::ColdWrite::FiveMinutes).coldRequestMicroUsd,
+                           out[0].cost.coldRequestMicroUsd);
+  g_prc1CacheMin = 5;
+}
+// The turn's head price and its marks share the one read: the setting reads 1 hour at the turn's first
+// look and 5 minutes at every later one (a save landing between the price and the latch). The request's
+// marks and the binding's cold figure must name the same lifetime: the first read's 1 hour.
+static int g_prc1Reads = 0;
+static void test_prc1_the_head_price_and_the_marks_share_the_turns_lifetime() {
+  Device dev;
+  g_prc1Reads = 1;   // boot: 5 minutes
+  dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.e2Settings = [] {
+      nimbus::orch::tx::EngineSettings s;
+      s.cacheMin = g_prc1Reads++ == 0 ? nimbus::orch::tx::kCacheMinLong : 5;
+      return s;
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot("claude-sonnet-5-5").ok());
+  g_prc1Reads = 0;   // the turn's first read sees 1 hour, every later read 5 minutes
+  dev.model.push(sp::say("One."));
+  TEST_ASSERT_TRUE(dev.say("first").ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "\"ttl\":\"1h\""), "the marks take the turn's first read");
+  TEST_ASSERT_EQUAL_UINT64(prc1Cost("anthropic", "claude-sonnet-5-5", plain::ColdWrite::OneHour).coldRequestMicroUsd,
+                           dev.binding->cost().coldRequestMicroUsd);
+}
+// Re-check 2: the boot's figure (what a crash-resumed turn runs with, before any ordinary turn) prices the
+// owner's 1 hour on an Anthropic head; the engine does not exist yet when boot prices the head.
+static void test_prc1_the_boot_price_takes_the_owners_hour() {
+  Device dev;
+  g_prc1CacheMin = nimbus::orch::tx::kCacheMinLong;
+  dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.e2Settings = [] {
+      nimbus::orch::tx::EngineSettings s;
+      s.cacheMin = g_prc1CacheMin;
+      return s;
+    };
+  };
+  TEST_ASSERT_TRUE(dev.boot("claude-sonnet-5-5").ok());
+  TEST_ASSERT_EQUAL_UINT64(prc1Cost("anthropic", "claude-sonnet-5-5", plain::ColdWrite::OneHour).coldRequestMicroUsd,
+                           dev.binding->cost().coldRequestMicroUsd);
+  g_prc1CacheMin = 5;
+}
+
+// Re-check 6: compactionSpent counts nothing when slotRatesFor finds no price for the rung. No rung a slot can
+// name reaches that: every provider slot prices any model (its own row, else the provider's highest), and a
+// paid custom endpoint is priced at the highest built-in row (a local one bills nothing, correctly).
+static void test_prc1_every_summarizer_rung_has_a_price() {
+  for (const nimbus::orch::ProviderSlot& s : nimbus::orch::kProviderSlots)
+    for (const char* m : {"no-such-model-xyz", "claude-haiku-5-5", ""}) {
+      plain::HeadRates r;
+      TEST_ASSERT_TRUE_MESSAGE(plain::slotRatesFor(s.slug, m, r) && r.in && r.out, s.slug);
+    }
+  nimbus::orch::setCustomEndpointPaid(true);
+  plain::HeadRates r;
+  TEST_ASSERT_TRUE(plain::slotRatesFor("custom", "my-local-model", r) && r.in && r.out);
+}
+
 static void runPrc1Tests() {
+  RUN_TEST(test_prc1_every_summarizer_rung_has_a_price);
   RUN_TEST(test_prc1_a_compaction_counts_in_the_spend_rate_breaker);
   RUN_TEST(test_prc1_an_owner_price_reaches_the_next_turn);
   RUN_TEST(test_prc1_a_failover_target_prices_its_cold_request_by_its_wire);
+  RUN_TEST(test_prc1_one_lifetime_read_per_turn_prices_what_the_marks_bill);
+  RUN_TEST(test_prc1_the_head_price_and_the_marks_share_the_turns_lifetime);
+  RUN_TEST(test_prc1_the_boot_price_takes_the_owners_hour);
 }
 
 // Lane E2-REP1 (E2-FIX14's "not gated"): the summarizer asks engine 1's gates before it sends, as a turn

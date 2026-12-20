@@ -13,6 +13,7 @@
 #include "nimbus/orch/model_price_defaults.h"   // kDefaultCacheShare: a hand-built cost's cache share
 #include "nimbus/orch/price_lookup.h"   // headRatesFor: the one price lookup (E2-PRC1)
 #include "nimbus/orch/tool_groups.h"
+#include "nimbus/orch/usage_ledger.h"   // costMicro: tokens x rate, saturating
 #include "nimbus/orch/tx/budget.h"
 #include "nimbus/orch/tx/item.h"
 
@@ -23,10 +24,12 @@ namespace {
 
 uint32_t clamp32(uint64_t v) { return v > UINT32_MAX ? UINT32_MAX : (uint32_t)v; }
 
-// Tokens x (micro-USD per 1M tokens), floored, without an intermediate overflow.
-uint64_t costOf(uint64_t tokens, uint64_t microPerM) {
-  return (tokens / 1000000u) * microPerM + (tokens % 1000000u) * microPerM / 1000000u;
-}
+// Tokens x (micro-USD per 1M tokens), floored, saturating (the ledger's costMicro: an owner's provider
+// price reaches 4.29e13 per 1M, and a plain product wrapped u64 into a cheap figure; re-check 3).
+uint64_t costOf(uint64_t tokens, uint64_t microPerM) { return nimbus::orch::costMicro(tokens, microPerM); }
+uint64_t addSat(uint64_t a, uint64_t b) { return UINT64_MAX - a < b ? UINT64_MAX : a + b; }
+// A hand-built cost's default cache share of the input rate, saturating.
+uint64_t shareOf(uint64_t in, uint32_t permille) { return costOf(in, (uint64_t)permille * 1000); }
 
 }  // namespace
 
@@ -199,12 +202,14 @@ uint32_t requestMicroUsd(const HeadCost& cost, const RequestTokens& t) {
   const uint64_t write1hRate = tier ? cost.longCacheWrite1hMicroPerM : cost.cacheWrite1hMicroPerM;
   // headRatesFor always fills the cache rates; a cost built by hand with none takes the default share.
   const nimbus::orch::CacheShare& sh = nimbus::orch::kDefaultCacheShare;
-  const uint64_t cacheR = readRate ? readRate : in * sh.readPermille / 1000;
-  const uint64_t cacheW = writeRate ? writeRate : in * sh.write5mPermille / 1000;
-  const uint64_t cacheW1h = write1hRate ? write1hRate : in * sh.write1hPermille / 1000;
+  const uint64_t cacheR = readRate ? readRate : shareOf(in, sh.readPermille);
+  const uint64_t cacheW = writeRate ? writeRate : shareOf(in, sh.write5mPermille);
+  const uint64_t cacheW1h = write1hRate ? write1hRate : shareOf(in, sh.write1hPermille);
   const uint32_t long1h = std::min(t.cacheWrite1h, t.cacheWrite);
-  const uint64_t sum = costOf(t.prompt, in) + costOf(t.output, out) + costOf(t.cacheRead, cacheR) +
-                       costOf(t.cacheWrite - long1h, cacheW) + costOf(long1h, cacheW1h);
+  uint64_t sum = addSat(costOf(t.prompt, in), costOf(t.output, out));
+  sum = addSat(sum, costOf(t.cacheRead, cacheR));
+  sum = addSat(sum, costOf(t.cacheWrite - long1h, cacheW));
+  sum = addSat(sum, costOf(long1h, cacheW1h));
   return clamp32(sum);
 }
 

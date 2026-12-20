@@ -727,6 +727,7 @@ class ChatBinding {
     // E2-PARK1: a held head's message starts on its fall-back; with none open now, nothing is stored or sent.
     if (msg.standIn && !standInFor(msg, in)) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.held");
     const uint32_t now = d_.platform->nowMs();
+    turnLong_ = ownerLongCache();   // E2-PRC1: the turn's one read of the cache lifetime (price, marks, rungs)
     (void)priceHead();   // E2-PRC1: today's price before the breaker asks its cap (no price: the boot's stays)
     if (!breaker_.admit(person, now).run && !person) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.breaker");
     busy_ = true;
@@ -1283,19 +1284,20 @@ class ChatBinding {
     Status st = tx::budgetFor(headKey(), cfg_.profile, budget_);
     if (!st.ok()) return st;
     arenaBytes_ = tx::arenaBytesFor(budget_);
+    turnLong_ = ownerLongCache();   // a crash-resumed turn runs on the boot's read (no engine needed to price it)
     if (!priceHead()) return Status::fail(tx::Err::NotFound, "plain::ChatBinding::boot.price");
     return Status::success();
   }
-  // How a cold request's prompt is billed on a head of dialect `d`: by the marks this engine's requests
-  // carry (the head, a failover target and a router rung alike; review F2, F3).
-  ColdWrite coldWrite(Dialect d) const { return coldWriteFor(d, engine_ && engine_->longCacheMarks(ownerLongCache())); }
+  // How a cold request's prompt is billed on a head of dialect `d`: by the marks this turn's requests
+  // carry (the head, a failover target and a router rung alike; review F2, F3), from the turn's one read.
+  ColdWrite coldWrite(Dialect d) const { return coldWriteFor(d, longCacheMarks(kStablePrefix, turnLong_)); }
   // The owner's cache lifetime (E2-CCH1): 5 minutes unless he chose 1 hour; no settings hook: 5 minutes.
   bool ownerLongCache() const { return d_.e2Settings && d_.e2Settings().cacheMin == nimbus::orch::tx::kCacheMinLong; }
   // The head's price through the one lookup (the owner's and the router's prices included, lane
   // E2-PRC1), its guard cost and the spend-rate breaker's cap. Read at boot and again at every
-  // turn's start, so an owner price edit reaches the next turn's caps (no restart). `oneHour`:
-  // the engine's requests mark the stable prefix with the 1-hour lifetime (a cold request's
-  // writes are priced at it). False (nothing changed) when nothing prices the head.
+  // turn's start, so an owner price edit reaches the next turn's caps (no restart). A cold
+  // request's writes are priced at the turn's lifetime (turnLong_). False (nothing changed) when
+  // nothing prices the head.
   bool priceHead() {
     HeadRates r;
     if (!slotRatesFor(cfg_.provider, cfg_.model, r)) return false;
@@ -1383,7 +1385,7 @@ class ChatBinding {
     out.storedRounds = cfg_.storedRounds;
     if (d_.e2Settings && personTrigger(t.trigger)) out.ceiling = ownerCeiling(d_.e2Settings());   // G12
     // E2-CCH1: the owner's cache lifetime (5 minutes unless he chose 1 hour; no settings hook: 5 minutes).
-    out.longCache = ownerLongCache();
+    out.longCache = turnLong_;   // E2-PRC1: the read the turn's price used (turn() or boot), never a second one
     out.cost = cost_;
     out.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38: the turn's spend cap follows the monthly ceiling
     if (d_.moreSetup) d_.moreSetup(t, out);
@@ -1499,7 +1501,7 @@ class ChatBinding {
     e.dispatch = [this](const ToolCall& c, const TurnCtx& t) { return dispatchCall(c, t); };
     e.setup = [this](const TurnCtx& t, TurnSetup& out) { return setup(t, out); };
     if (d_.recentFiles) e.recentFiles = d_.recentFiles(who_);
-    e.stablePrefix = true;   // lane E2-CACHE: a person's chat keeps its system part across switches
+    e.stablePrefix = kStablePrefix;   // lane E2-CACHE: a person's chat keeps its system part across switches
     e.recallAtOpen = cfg_.recallAtOpen;   // E2-Z6 G09: older lines of this chat at a person's turn open
     if (d_.progress.send || d_.onProgress)
       e.progress = [this](const ProgressEvent& ev) {
@@ -1638,6 +1640,12 @@ class ChatBinding {
   nimbus::orch::Principal who_;
   Channel channel_;
   HeadCost cost_;
+  // Lane E2-PRC1 (re-check 1, 2): the owner's cache lifetime for the turn running or next to run, read
+  // once at turn() start (and at boot, for a crash-resumed turn). The head's price, the turn's marks
+  // (setup()) and every failover or router rung's cold price read this, so a save mid-turn moves the
+  // next turn only.
+  bool turnLong_ = false;
+  static constexpr bool kStablePrefix = true;   // a person's chat keeps its system part (lane E2-CACHE)
   nimbus::orch::tx::HeadBudget budget_;   // the head's budget at boot (priceHead re-prices it)
   size_t arenaBytes_ = 0;
   nimbus::orch::ChatBreaker breaker_;

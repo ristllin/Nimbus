@@ -323,6 +323,183 @@ static void test_a_huge_price_never_wraps_cheap() {
   }
 }
 
+// Re-check 3: the guard's and the turn line's product of tokens and a rate saturates. The owner's provider
+// price "anthropic:4294967295:4294967295:0" (cents per 1M, so 4.29e13 micro-USD per 1M) on a 429,497-token
+// uncached request: (tokens % 1e6) * rate wrapped u64 to a figure about 370x low, under the spend cap.
+static void test_a_huge_provider_price_never_wraps_the_request_cheap() {
+  static orch::UsageLedger L;
+  L = orch::UsageLedger{};
+  L.setRates("anthropic", 4294967295u, 4294967295u, 0);
+  orch::setPriceSource([](const std::string& p, const std::string& m) { return L.priceRow(p, m.c_str()); });
+  plain::HeadRates r;
+  const bool priced = plain::headRatesFor("anthropic", "claude-sonnet-5-5", r);
+  orch::setPriceSource(nullptr);
+  TEST_ASSERT_TRUE(priced);
+  TEST_ASSERT_EQUAL_UINT64(4294967295ull * 10000, r.in);
+  const plain::HeadCost c = plain::guardCostFor(orch::tx::HeadBudget{}, r);
+  TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, plain::requestMicroUsd(c, plain::RequestTokens{429497, 0, 0, 0}));
+  TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, plain::requestMicroUsd(c, plain::RequestTokens{0, 429497, 0, 0}));
+}
+
+// Property: for any tokens and any rate up to UINT32_MAX x 10000 micro-USD per 1M, on every term (input, output,
+// cache read, 5-minute and 1-hour write, and the long tier), the request's figure is the exact floor clamped to
+// the field's maximum: never below it (a wrap), never above it.
+// One term of a request at `rate` (0 input, 1 output, 2 cache read, 3 5-minute write, 4 1-hour write, 5 the long
+// tier's input past longOver), every other rate 1 and its tokens 0. False: the case does not apply.
+static bool prc1Term(int term, uint32_t tokens, uint64_t rate, plain::HeadCost& c, plain::RequestTokens& t) {
+  c = plain::HeadCost{};
+  t = plain::RequestTokens{};
+  c.inMicroPerM = c.outMicroPerM = c.cacheReadMicroPerM = c.cacheWriteMicroPerM = c.cacheWrite1hMicroPerM = 1;
+  switch (term) {
+    case 0: c.inMicroPerM = rate; t.prompt = tokens; return true;
+    case 1: c.outMicroPerM = rate; t.output = tokens; return true;
+    case 2: c.cacheReadMicroPerM = rate; t.cacheRead = tokens; return true;
+    case 3: c.cacheWriteMicroPerM = rate; t.cacheWrite = tokens; return true;
+    case 4: c.cacheWrite1hMicroPerM = rate; t.cacheWrite = t.cacheWrite1h = tokens; return true;
+    default:
+      c.longOver = 1;
+      c.longInMicroPerM = rate;
+      c.longOutMicroPerM = c.longCacheReadMicroPerM = c.longCacheWriteMicroPerM = c.longCacheWrite1hMicroPerM = 1;
+      t.prompt = tokens;
+      return tokens > 1;
+  }
+}
+struct Prc1Rng {
+  uint64_t seed = 0x9E3779B97F4A7C15ull;
+  uint64_t next() {
+    seed ^= seed << 13;
+    seed ^= seed >> 7;
+    seed ^= seed << 17;
+    return seed;
+  }
+};
+// Case i: the four corners first, then random pairs; every other case aims at a wrap that lands low (tokens
+// just past k x 2^64 / rate, the shape of the re-check's input).
+static void prc1Case(int i, Prc1Rng& g, uint32_t& tokens, uint64_t& rate) {
+  const uint64_t maxRate = 4294967295ull * 10000, wrapsFrom = 18446744073710ull;
+  if (i < 4) {
+    tokens = i & 1 ? UINT32_MAX : 999999u;
+    rate = i & 2 ? maxRate : 1;
+    return;
+  }
+  tokens = (uint32_t)g.next();
+  rate = g.next() % (maxRate + 1);
+  if (i % 2) return;
+  rate = wrapsFrom + g.next() % (maxRate - wrapsFrom);
+  const unsigned __int128 k = 1 + g.next() % 2;
+  const uint64_t past = (uint64_t)((k << 64) / rate) + 1 + g.next() % 50;
+  tokens = (uint32_t)(past % 1000000u + (g.next() % 4) * 1000000u);
+}
+static void test_every_token_rate_product_is_exact_or_saturated() {
+  Prc1Rng g;
+  for (int i = 0; i < 20000; ++i) {
+    uint32_t tokens = 0;
+    uint64_t rate = 0;
+    prc1Case(i, g, tokens, rate);
+    const unsigned __int128 exact = (unsigned __int128)tokens * rate / 1000000u;
+    const uint32_t want = exact > UINT32_MAX ? UINT32_MAX : (uint32_t)exact;
+    for (int term = 0; term < 6; ++term) {
+      plain::HeadCost c;
+      plain::RequestTokens t;
+      if (!prc1Term(term, tokens, rate, c, t) || plain::requestMicroUsd(c, t) == want) continue;
+      char m[160];
+      snprintf(m, sizeof m, "term %d tokens %u rate %llu", term, tokens, (unsigned long long)rate);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(want, plain::requestMicroUsd(c, t), m);
+    }
+  }
+  // A hand-built cost with no cache rates takes the default share of a huge input rate: never wrapped low.
+  plain::HeadCost c;
+  c.inMicroPerM = UINT64_MAX;
+  c.outMicroPerM = 1;
+  TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, plain::requestMicroUsd(c, plain::RequestTokens{0, 0, 1000000, 0}));
+  TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, plain::requestMicroUsd(c, plain::RequestTokens{0, 0, 0, 1000000, 1000000}));
+}
+
+// Re-check 5 (rollback): v6.0.1's reader of /data/usage_mrates.txt, copied verbatim from
+// e73490a40:lib/core/src/orch_model_ledger.cpp (splitBars, deserializeRates with maxParts 4, parseSat; the
+// key-safety checks left out: the keys below pass them). What v6.0.1 reads from a file this build wrote.
+namespace v601 {
+struct Rate {
+  std::string prov, model;
+  uint32_t microIn = 0, microOut = 0;
+};
+int splitBars(const std::string& group, std::string* parts, int maxParts) {
+  int np = 0;
+  size_t p = 0;
+  while (np < maxParts) {
+    const size_t bar = group.find('|', p);
+    if (bar == std::string::npos) { parts[np++] = group.substr(p); break; }
+    parts[np++] = group.substr(p, bar - p);
+    p = bar + 1;
+  }
+  return np;
+}
+uint64_t parseSat(const std::string& s, uint64_t max) {
+  uint64_t v = 0;
+  for (char c : s) {
+    if (c < '0' || c > '9') break;
+    const uint64_t d = (uint64_t)(c - '0');
+    if (v > (max - d) / 10) return max;
+    v = v * 10 + d;
+  }
+  return v;
+}
+std::vector<Rate> read(const std::string& s) {
+  std::vector<Rate> v;
+  size_t i = 0;
+  while (i < s.size()) {
+    size_t semi = s.find(';', i);
+    if (semi == std::string::npos) semi = s.size();
+    const std::string group = s.substr(i, semi - i);
+    i = semi + 1;
+    if (group.empty() || group[0] == '!') continue;
+    std::string p[4];
+    const int np = splitBars(group, p, 4);
+    if (np < 2) continue;
+    Rate r;
+    r.prov = p[0];
+    r.model = p[1];
+    if (np > 2) r.microIn = (uint32_t)parseSat(p[2], UINT32_MAX);
+    if (np > 3) r.microOut = (uint32_t)parseSat(p[3], UINT32_MAX);
+    if (r.microIn == 0 && r.microOut == 0) continue;   // 0:0 is "unset": no row
+    v.push_back(r);
+  }
+  return v;
+}
+}  // namespace v601
+
+static void test_a_rollback_to_v601_reads_the_owners_prices_right() {
+  orch::UsageLedger L;
+  orch::ModelRate full;
+  full.microIn = 3000000;
+  full.microOut = 15000000;
+  full.microCacheR = 300000;
+  full.microCacheW5m = 3750000;
+  full.microCacheW1h = 6000000;
+  TEST_ASSERT_EQUAL((int)orch::RateEdit::Ok, (int)L.models().setOwnerRate("anthropic", "claude-sonnet-5-5", full));
+  orch::ModelRate cacheOnly;
+  cacheOnly.microCacheR = 20000;
+  TEST_ASSERT_EQUAL((int)orch::RateEdit::Ok, (int)L.models().setOwnerRate("anthropic", "claude-haiku-5-5", cacheOnly));
+  TEST_ASSERT_EQUAL((int)orch::RateEdit::Ok, (int)L.models().setOwnerRate("openai", "gpt-5.6", 5000000, 30000000));
+  const std::string blob = L.models().serializeOwnerRates();
+  TEST_ASSERT_TRUE(blob.find("anthropic|claude-sonnet-5-5|3000000|15000000|300000|3750000|6000000") != std::string::npos);
+  TEST_ASSERT_TRUE(blob.find("anthropic|claude-haiku-5-5|0|0|20000|0|0") != std::string::npos);
+  const size_t oa = blob.find("openai|gpt-5.6|5000000|30000000");   // no cache price: the earlier form, byte for byte
+  TEST_ASSERT_TRUE(oa != std::string::npos);
+  TEST_ASSERT_TRUE(oa + 31 == blob.size() || blob[oa + 31] == ';');
+  const std::vector<v601::Rate> old = v601::read(blob);
+  // v6.0.1 stops at its fourth field: the owner's input and output stay his, the cache fields are skipped.
+  TEST_ASSERT_EQUAL(2, (int)old.size());
+  TEST_ASSERT_EQUAL_STRING("claude-sonnet-5-5", old[0].model.c_str());
+  TEST_ASSERT_EQUAL_UINT32(3000000, old[0].microIn);
+  TEST_ASSERT_EQUAL_UINT32(15000000, old[0].microOut);
+  // A cache-only price reads 0:0 there, v6.0.1's "unset": no row, so that build prices the model from its own
+  // table as it always did (it has no cache prices to set). Never a 0 or a misread price.
+  TEST_ASSERT_EQUAL_STRING("gpt-5.6", old[1].model.c_str());
+  TEST_ASSERT_EQUAL_UINT32(5000000, old[1].microIn);
+  TEST_ASSERT_EQUAL_UINT32(30000000, old[1].microOut);
+}
+
 // Review F5: an owner cache price is charged whenever it is set, also with input and output left to the row.
 static void test_a_cache_only_owner_price_is_charged() {
   orch::UsageLedger L;
@@ -439,6 +616,9 @@ int main(int, char**) {
   RUN_TEST(test_an_owner_price_on_haiku_reaches_its_long_tier);
   RUN_TEST(test_a_cold_estimate_prices_the_cache_write);
   RUN_TEST(test_a_huge_price_never_wraps_cheap);
+  RUN_TEST(test_a_huge_provider_price_never_wraps_the_request_cheap);
+  RUN_TEST(test_every_token_rate_product_is_exact_or_saturated);
+  RUN_TEST(test_a_rollback_to_v601_reads_the_owners_prices_right);
   RUN_TEST(test_a_cache_only_owner_price_is_charged);
   RUN_TEST(test_the_fold_rates_use_the_lookups_shares);
   RUN_TEST(test_no_default_is_above_the_sonnet_class);

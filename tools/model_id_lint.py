@@ -24,7 +24,9 @@ ignored):
      and 1-hour write prices, or its slot states a share (kCacheShares).
   6. One price reader (lane E2-PRC1): the built-in table is read only by the one
      price lookup (price_lookup.h) and the files PRICE_TABLE_READERS names; any
-     other source that reaches into it is a second price table and fails.
+     other source that names kBuiltinPrices, its accessors or a row's cache and
+     long-tier fields (_TABLE_USE) fails. It does not see a price table a file
+     writes by hand with numbers of its own: review catches that one.
 An offending (id, file) pair passes only with an allowlist entry that names the
 lane that removes it, or a `keys` entry for a literal that is only ever compared
 against (never sent). An allowlist entry that no longer matches an offence is

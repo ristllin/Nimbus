@@ -364,7 +364,8 @@ struct LastTurn {
 // Whether a turn's stable cache points carry the 1-hour lifetime (RenderInput::longCache): a person's
 // chat (stablePrefix) whose owner chose 1 hour (TurnSetup::longCache, lane E2-CCH1). The one place it is
 // decided: the turn latches it at its open, and the binding prices a cold request's writes by it (E2-PRC1).
-inline bool longCacheMarks(const EngineDeps& d, bool ownerLong) { return d.stablePrefix && ownerLong; }
+inline bool longCacheMarks(bool stablePrefix, bool ownerLong) { return stablePrefix && ownerLong; }
+inline bool longCacheMarks(const EngineDeps& d, bool ownerLong) { return longCacheMarks(d.stablePrefix, ownerLong); }
 
 class PlainEngine {
  public:
