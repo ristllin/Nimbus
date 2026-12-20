@@ -54,7 +54,7 @@ def _golden_sets() -> list[list]:
 def test_every_golden_row_draws_its_own_control():
     for rows in _golden_sets():
         html = _draw(rows)
-        assert len(html) == len(rows) == 5
+        assert len(html) == len(rows) == 6  # E2-PHO1: the photo budget is the sixth (a number row)
         for row, h in zip(rows, html):
             assert f"id={row[0]} data-e2=1" in h
             if len(row) > 5:
@@ -76,6 +76,14 @@ def test_the_cache_lifetime_row_offers_five_minutes_and_an_hour():
         assert cache[0][2:4] == [5, 60] and len(cache[0][5]) == 2  # the labels of 5 and of 60
         assert cache[0][4] in (5, 60)
         assert chr(0x2014) not in json.dumps(cache[0], ensure_ascii=False)  # no em dash in copy
+
+
+def test_the_photo_budget_row_is_a_number_from_two_to_six():
+    for rows in _golden_sets():
+        (photos,) = [r for r in rows if r[0] == "e2_photos_in_view"]
+        assert photos[1:5] == ["Earlier photos sent as images", 2, 6, 6] and len(photos) == 5
+        (h,) = _draw([photos])
+        assert "type=number min=2 max=6" in h
 
 
 def test_an_old_five_element_row_still_draws_a_number():
