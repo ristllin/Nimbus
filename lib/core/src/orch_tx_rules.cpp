@@ -573,10 +573,14 @@ Status visiblePhotos(const PhotoFacts& f, std::vector<std::string>& out) {
     bytes += f.bytes.empty() ? 0 : f.bytes[i];
   }
   if (f.noCard) return Status::success();   // an earlier photo cannot be read back
+  const size_t own = f.arrivalsApart ? out.size() : 0;   // E2-PHO1: the album's photos take no earlier room
+  if (f.arrivalsApart) bytes = 0;
   for (size_t i = 0; i < n; ++i) {          // then the earlier ones, newest first
     if (f.ownerTurnsSince[i] == 0) continue;
     const size_t size = f.bytes.empty() ? 0 : f.bytes[i];
-    if (out.size() >= maxCount || bytes + size > maxBytes) break;   // the oldest fall out first
+    const size_t count = out.size() - own;
+    if (count >= maxCount || bytes + size > maxBytes || (f.tokensMax && (count + 1) * kPhotoTokensMax > f.tokensMax))
+      break;   // the oldest fall out first
     bytes += size;
     out.push_back(f.candidates[i]);
   }

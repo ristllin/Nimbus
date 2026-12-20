@@ -98,6 +98,7 @@ uint16_t photoRule(const caps::ModelRow& row, PreflightState& own, RenderInput& 
     return was ? 0 : dropped::kPhotos;
   }
   if (row.flags & caps::flag::kFileRef) return 0;
+  in.inlineOnly = true;   // E2-PHO1: the planner holds the earlier photos to the inline budget
   own.photo = in.photo;
   in.photo = [&own](const std::string& ref, PhotoBytes& px) {
     const Status st = own.photo(ref, px);

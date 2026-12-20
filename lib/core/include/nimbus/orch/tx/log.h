@@ -74,6 +74,7 @@ inline constexpr uint32_t kMaxSegment = 999999;       // seg-NNNNNN: six digits
 inline constexpr size_t kHeadMaxBytes = 16384;        // head.json, crc tail included
 inline constexpr size_t kHeadMaxPinned = 64;          // HeadState::pinned entries
 inline constexpr size_t kHeadMaxRefusedPhotos = 16;  // HeadState::refusedPhotos entries
+inline constexpr size_t kHeadMaxKeptIds = 48;        // HeadState::keptIds entries (E2-PHO1)
 inline constexpr size_t kHeadMaxString = 128;         // profile and each pinned entry
 inline constexpr size_t kHeadMaxNoticeRows = 64;      // head.json n_rows (the replay window's notice rows at most)
 inline constexpr size_t kBulkMaxBytes = 512 * 1024;   // one bulk payload
@@ -131,6 +132,9 @@ struct HeadState {
   // Photo refs a provider refused as pixels in this chat (lane E2-REP4; kept only here, at most
   // kHeadMaxRefusedPhotos, the oldest given up first): each renders as its line after a restart too.
   std::vector<std::string> refusedPhotos;
+  // E2-PHO1: the photo file ids a direct Anthropic head holds for this chat ("<ref> <id> <epoch kept> <epoch used>",
+  // at most kHeadMaxKeptIds), so a restart names the same ids while the provider holds them.
+  std::vector<std::string> keptIds;
 };
 
 // Lane E2-NTC1: `row` into a delivered set (no repeat, no order); over kHeadMaxNoticeRows the lowest leaves.

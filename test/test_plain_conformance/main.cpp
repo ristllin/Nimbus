@@ -19,6 +19,7 @@
 #include "engine_tests.h"
 #include "h81_tests.h"
 #include "photo_tests.h"
+#include "photo_budget_tests.h"
 #include "x3_tests.h"
 
 namespace tx = nimbus::orch::tx;
@@ -217,6 +218,7 @@ int main(int, char**) {
   engine_tests::run();
   h81_tests::run();
   photo_tests::run();
+  photo_budget_tests::run();
   x3_tests::run();
   return UNITY_END();
 }

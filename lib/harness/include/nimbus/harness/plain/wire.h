@@ -158,6 +158,9 @@ struct RenderInput {
   // E2-Z35 (rulings 137, 138): the host's photo caps, the turn's placements so far (in), and what this render
   // attaches (out; the engine commits it when the request is answered). Null: not kept.
   ViewCapacity viewCap;
+  // E2-PHO1: no photo of this request can go by file id (a fall-back head, a route that takes none): the earlier
+  // photos in view past the host's inline budget are not read and render as their line.
+  bool inlineOnly = false;
   const TurnPhotos* turnPhotos = nullptr;
   PlanPhotos* planPhotos = nullptr;
 };

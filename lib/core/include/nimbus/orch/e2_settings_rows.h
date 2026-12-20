@@ -21,6 +21,7 @@ inline void e2SettingRows(ArduinoJson::JsonArray rows, const tx::EngineSettings&
   row(tx::kSettingSummaryTokens, "Summary budget, tokens", tx::kSummaryTokensMin, tx::kSummaryTokensMax, e.summaryTokens);
   row(tx::kSettingMaxRounds, "Max rounds per turn", tx::kMaxRoundsMin, tx::kMaxRoundsMax, e.maxRounds);
   row(tx::kSettingHardTimeS, "Hard time limit, seconds", tx::kHardTimeMinS, tx::kHardTimeMaxS, e.hardTimeS);
+  row(tx::kSettingPhotosInView, "Earlier photos sent as images", tx::kPhotosInViewMin, tx::kPhotosInViewMax, e.photosInView);
   // E2-CCH1: the cache lifetime, a choice of two (5 or 60 minutes).
   ArduinoJson::JsonArray c = row(tx::kSettingCacheMin, "Cache lifetime", tx::kCacheMinDefault, tx::kCacheMinLong, e.cacheMin);
   ArduinoJson::JsonArray labels = c.add<ArduinoJson::JsonArray>();

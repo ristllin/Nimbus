@@ -160,6 +160,10 @@ class Battery {
   std::map<std::string, std::string> photoStore;
   // After the photo hook found a photo's bytes: the binding's file id step (lane E2-REP4). Null: none.
   std::function<void(const std::string& ref, plain::PhotoBytes&)> photoFileId;
+  // E2-PHO1: the host's photo caps (TurnSetup::viewCap; default: the struct's), and a fault seam: a ref in photoBusy
+  // answers Err::Busy (the device had no memory for its copy) for as many reads as its count says.
+  plain::ViewCapacity viewCap;
+  std::map<std::string, int> photoBusy;
 
   // The head a turn of this battery names (host and model), for a test that builds its own TurnInput.
   plain::TurnCtx headCtx() const { return turnCtx(0, plain::Trigger::Owner); }
@@ -392,12 +396,18 @@ class Battery {
     out.cost = cost;
     out.storedRounds = storedRounds;
     out.bodyCapLimit = bodyCapLimit;
+    out.viewCap = viewCap;
     if (t.trigger == plain::Trigger::Routine) out.ceiling = routineCeiling;
     out.head.key = [] { return std::string("sk-fake-battery"); };
     out.wire = batteryWire(dialect);
     if (!photoStore.empty())
       out.photo = [this](const std::string& ref, plain::PhotoBytes& o) {
         o = plain::PhotoBytes{};
+        auto busy = photoBusy.find(ref);
+        if (busy != photoBusy.end() && busy->second > 0) {
+          --busy->second;
+          return tx::Status::fail(tx::Err::Busy, "txb photo busy");
+        }
         auto it = photoStore.find(ref);
         if (it == photoStore.end()) return tx::Status::fail(tx::Err::NotFound, "txb photo");
         o.bytes = reinterpret_cast<const uint8_t*>(it->second.data());

@@ -185,6 +185,16 @@ struct ViewCapacity {
   uint16_t arrivalCount = 0;
   uint32_t arrivalBytes = 0;
   uint32_t viewsBytesMax = 0;
+  // E2-PHO1: earlierCount > 0 gives the earlier photos their own budget beside the arrival turn's (which never
+  // take its room) and keeps the in-view set append-only: earlierCount / earlierBytes inline (the owner's photo
+  // budget), fileRefCount / fileRefTokens on a head that names photos by provider file id (a direct Anthropic key),
+  // routedBytes for the earlier ones on a routed head (so the router's real-byte limit never sheds one). 0: the
+  // caps above count the arrivals too (the hosted daemon's rule).
+  uint16_t earlierCount = 0;
+  uint32_t earlierBytes = 0;
+  uint16_t fileRefCount = 0;
+  uint32_t fileRefTokens = 0;
+  uint32_t routedBytes = 0;
 };
 
 // E2-Z35 (ruling 138 item 3): a turn's view placements, in the engine's turn state, counted from ANSWERED requests:
@@ -221,6 +231,7 @@ struct PlanPhotos {
   std::vector<std::string> viewPlaced;   // of them, the view results' photos
   uint16_t viewPlaces = 0;
   std::vector<std::string> never;        // the views no place on this route can take (state d)
+  std::vector<std::string> fileIds;      // E2-PHO1: the provider file ids the request names
 };
 
 struct TurnCtx {

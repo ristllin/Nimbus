@@ -681,10 +681,29 @@ bool rowTakes(const RowRules& r, size_t rank, const PhotoBytes& px) {
 // photo ref has nothing to name).
 constexpr size_t kFloorEarlierInView = 4;   // a floor head keeps four earlier photos in view and four views
 
+// E2-PHO1: on a request where no photo goes by file id, the earlier photos in view past the host's inline budget
+// (newest first, as the open chose them) are not read and render as their line: a set chosen for file ids never
+// reaches the device's memory or the wire whole.
+bool overInlineBudget(const Builder& b, const std::string& ref, bool inlineNow = false) {
+  const ViewCapacity& v = b.in.viewCap;
+  if (!v.earlierCount || !(b.in.inlineOnly || inlineNow)) return false;
+  const uint32_t maxBytes = b.in.head && b.in.head->routed && v.routedBytes ? std::min(v.earlierBytes, v.routedBytes) : v.earlierBytes;
+  size_t count = 0, bytes = 0;
+  for (const std::string& r : b.f.photos) {
+    const Builder::PhotoFact* f = b.fact(r);
+    if (f && f->turn == b.in.turn->turn) continue;   // the arrival turn's own: never held to it
+    ++count;
+    bytes += f ? f->bytes : 0;
+    if (r == ref) return count > v.earlierCount || bytes > maxBytes;
+  }
+  return false;
+}
+
 // E2-Z45 item 8: the photos in view were chosen at the turn's open against the opening head; on a floor head in
 // force (85,000 B, after a fall-over too) the earlier turns' photos past the newest four are not carried (a view can
 // place them).
 bool floorDrops(const Builder& b, const std::string& ref) {
+  if (overInlineBudget(b, ref)) return true;
   if (!b.in.bodyCap || b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap) return false;
   size_t earlier = 0;
   for (const std::string& r : b.f.photos) {
@@ -709,6 +728,14 @@ bool readInView(Builder& b, const std::string& ref, PhotoBytes& px) {
   return st.ok();
 }
 
+bool photoLinePiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, bool opens, const tx::PhotoAbsent* why) {
+  if (p.ref.size() < 2 || p.ref[0] != 'p') return false;
+  std::string stub;
+  if (!photoLine(b, u, idx, p, why, stub)) return false;
+  linePiece(b, idx, u.turn, opens, std::move(stub));
+  return true;
+}
+
 bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, bool opens) {
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   bool absent = photoAbsent(b.in, p.ref, why);
@@ -716,6 +743,10 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
   const bool shown = !absent && carriedInView(b, pos, p.ref);
   PhotoBytes px;
   const bool got = shown && readInView(b, p.ref, px);
+  // E2-PHO1: a photo the head would take by id came back as bytes (its upload failed): the inline budget holds it.
+  if (got && px.fileId.empty() && !b.in.inlineOnly && u.turn != b.in.turn->turn && overInlineBudget(b, p.ref, true)) {
+    return photoLinePiece(b, u, idx, p, opens, nullptr);
+  }
   if (got && !rowTakes(b.f.rules, (size_t)(pos - b.f.photos.begin()), px)) {
     absent = true;
     why = tx::PhotoAbsent::OverLimit;
@@ -726,11 +757,7 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
     if (opens) pc.flags |= kOpens;
     return true;
   }
-  if (p.ref.size() < 2 || p.ref[0] != 'p') return false;
-  std::string stub;
-  if (!photoLine(b, u, idx, p, absent ? &why : nullptr, stub)) return false;
-  linePiece(b, idx, u.turn, opens, std::move(stub));
-  return true;
+  return photoLinePiece(b, u, idx, p, opens, absent ? &why : nullptr);
 }
 
 // E2-Z35 (ruling 138 item 1): a migrated engine-1 row's media labels name image.look; in engine 2 they name view
@@ -1141,7 +1168,20 @@ Status lineSize(const Builder& b, const std::string& ref, PhotoBytes& px) {
 // view bound; the open turn's places not frozen nor the photo's or the turn's placements used up; and on this route a
 // view place exists and the photo can take one (readable, a format and size the row takes, inside the view bytes and
 // the real-byte room), the checks a view itself makes (viewPlaces, viewNoPlace).
+// E2-PHO1: where the host keeps the in-view set append-only (ViewCapacity::earlierCount), the way back reads only facts
+// that hold for the whole conversation on this route (view bound, the photo readable, a format and size the row and the
+// host's view bytes take, inside the route's real bytes beside the body cap), so a line already sent never changes
+// bytes inside the provider's cache; a view that finds no place now says so itself.
+bool viewCanPlaceStable(const Builder& b, const std::string& ref) {
+  PhotoBytes px;
+  const Status st = lineSize(b, ref, px);
+  if (!st.ok()) return st.err == Err::Busy;
+  const uint32_t real = b.f.rules.realBytesMax;
+  return rowTakes(b.f.rules, 0, px) && px.len <= b.in.viewCap.bytes && (!real || base64Of(px.len) + b.in.bodyCap <= real);
+}
+
 bool viewCanPlace(const Builder& b, const std::string& ref) {
+  if (b.in.viewCap.earlierCount) return b.in.bound.view && viewCanPlaceStable(b, ref);
   const TurnPhotos* tp = b.in.turnPhotos;
   if (!b.in.bound.view ||
       (tp && (tp->frozen || tp->placementsOf(ref) >= kPlacementsPerPhoto || tp->total >= kPlacementsPerTurn)))
@@ -1564,6 +1604,8 @@ void planPhotosOf(const Builder& b, PlanPhotos& pp) {
     if (p.kind != PieceKind::Photo && !(p.flags & kViewed)) continue;
     pp.attached.push_back(b.refs[p.photo]);
     if (p.flags & kViewed) pp.viewPlaced.push_back(b.refs[p.photo]);
+    const Photo& ph = b.out.photos[p.photo];
+    if (!ph.bytes) pp.fileIds.push_back(b.out.lines[ph.text]);   // E2-PHO1: named by its provider file id
   }
   pp.viewPlaces = (uint16_t)viewPlaces(b);
   for (const auto& v : b.viewNever) pp.never.push_back(v.first);

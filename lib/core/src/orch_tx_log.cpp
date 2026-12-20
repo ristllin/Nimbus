@@ -286,6 +286,14 @@ void encodeHead(const HeadState& h, const std::vector<uint64_t>& rows, std::stri
     }
     s += ']';
   }
+  if (!h.keptIds.empty()) {   // E2-PHO1: written only when there is one
+    s += ",\"kept_ids\":[";
+    for (size_t i = 0; i < h.keptIds.size(); ++i) {
+      if (i) s += ',';
+      putStr(s, h.keptIds[i]);
+    }
+    s += ']';
+  }
   const uint32_t crc = crc32(s.data(), s.size());
   s += kTailHead;
   for (int i = 7; i >= 0; --i) s += kHex[(crc >> (4 * i)) & 15u];
@@ -398,6 +406,7 @@ bool headField(const std::string& key, HeadCursor& c, HeadState& h, std::vector<
   if (key == "pinned") return readStrList(c, h.pinned);
   if (key == "refused_photos") return readStrList(c, h.refusedPhotos) && h.refusedPhotos.size() <= kHeadMaxRefusedPhotos;
   if (key == "n_rows") return readRows(c, rows);
+  if (key == "kept_ids") return readStrList(c, h.keptIds) && h.keptIds.size() <= kHeadMaxKeptIds;
   if (c.p < c.end && (*c.p == '"' || *c.p == '[')) {   // a key a newer writer added
     std::string skip;
     std::vector<std::string> skipList;
@@ -442,10 +451,12 @@ bool decodeHead(const char* data, size_t len, HeadState& out, std::vector<uint64
 
 bool headWithinLimits(const HeadState& h) {
   if (h.profile.size() > kHeadMaxString || h.pinned.size() > kHeadMaxPinned) return false;
-  if (h.refusedPhotos.size() > kHeadMaxRefusedPhotos) return false;
+  if (h.refusedPhotos.size() > kHeadMaxRefusedPhotos || h.keptIds.size() > kHeadMaxKeptIds) return false;
   for (const std::string& p : h.pinned)
     if (p.size() > kHeadMaxString) return false;
   for (const std::string& p : h.refusedPhotos)
+    if (p.size() > kHeadMaxString) return false;
+  for (const std::string& p : h.keptIds)
     if (p.size() > kHeadMaxString) return false;
   return true;
 }

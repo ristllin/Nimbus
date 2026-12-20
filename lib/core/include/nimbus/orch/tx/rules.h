@@ -286,7 +286,13 @@ struct PhotoFacts {
   std::vector<uint32_t> bytes;           // per candidate stored size; empty = unknown (counts 0)
   size_t inViewMax = 0;                  // E2-Z35: the host's in-view caps (0: the mode's, below)
   size_t inViewBytesMax = 0;
+  // E2-PHO1: the arrival turn's own photos take no room of the earlier ones (true), so an album never pushes an
+  // earlier photo out and the next turn never lets it back in; tokensMax > 0 also bounds the earlier ones by their
+  // window tokens (kPhotoTokensMax each, the most a photo costs on a file-id head).
+  bool arrivalsApart = false;
+  size_t tokensMax = 0;
 };
+inline constexpr size_t kPhotoTokensMax = 1600;   // Anthropic's ceiling for one standard photo (1.15 megapixels)
 inline size_t photosInViewMax(PhotoMode m) {
   return m == PhotoMode::FileRef ? kFileRefPhotosInViewMax : m == PhotoMode::Inline ? kInlinePhotosInViewMax : 0;
 }

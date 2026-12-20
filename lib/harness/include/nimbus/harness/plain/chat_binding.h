@@ -1434,6 +1434,14 @@ class ChatBinding {
   void connectorFacts(const TurnCtx& t, RequestFacts& f) const {
     if (d_.connectorFacts && who_.owner && personTrigger(t.trigger)) f.connectors = d_.connectorFacts();
   }
+  // E2-PHO1: the host's photo caps with the owner's inline photo budget (earlier photos, kPhotoPlaceBytes each).
+  ViewCapacity viewCapNow() const {
+    ViewCapacity v = d_.viewCapacity;
+    if (!v.earlierCount || !d_.e2Settings) return v;
+    v.earlierCount = d_.e2Settings().photosInView;
+    v.earlierBytes = v.earlierCount * nimbus::orch::tx::kPhotoPlaceBytes;
+    return v;
+  }
   Status setup(const TurnCtx& t, TurnSetup& out) {
     out.facts.reg = d_.registry;
     out.facts.admin = who_.owner;
@@ -1448,7 +1456,7 @@ class ChatBinding {
     if (d_.openQuestions && who_.owner && personTrigger(t.trigger)) out.facts.openQuestions = d_.openQuestions();
     out.photo = d_.photo;
     out.photoSize = d_.photoSize;
-    out.viewCap = d_.viewCapacity;   // E2-Z35: the host's
+    out.viewCap = viewCapNow();   // E2-Z35: the host's
     out.photosHeld = d_.photosHeld;
     out.photoInline = d_.photoInline;   // E2-PARK1
     out.dayStartMin = cfg_.dayStartMin;

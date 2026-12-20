@@ -155,7 +155,8 @@ inline constexpr const char* kAntFilesBeta = "files-api-2025-04-14";
 // bytes spliced): each round then references it by file_id instead of re-sending
 // it. Direct keys only (a router head stays inline). A failed upload leaves that
 // photo inline (logged). Returns the count uploaded.
-int antUploadImages(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs);
+// `pendingMax`: the deletions already queued past which the set stays inline (engine 1: 32; engine 2: kMaxPendingDeletes).
+int antUploadImages(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, size_t pendingMax = 32);
 // A serialized request carries a file image source (it needs kAntFilesBeta): the
 // turn's photos, a re-attached history photo or a looked photo by file_id.
 bool bodyHasFileRef(const std::string& body);
@@ -176,12 +177,16 @@ inline constexpr size_t kMaxFileRefs = 16;
 // E2-Z45 item 10: engine 2's per-chat kept ids (keepFileId). The device keeps 16; a hosted build, with no PSRAM to
 // guard and up to ten photos in view per chat, keeps 64. At the bound the uploading chat's own longest unused goes
 // first, so one chat's album never evicts another chat's photos in view.
+// E2-PHO1: every earlier photo of a live chat goes by its id (20 in view beside a 10-photo album), so the device keeps 48.
 #ifdef ARDUINO
-inline constexpr size_t kMaxChatFileRefs = 16;
+inline constexpr size_t kMaxChatFileRefs = 48;
 #else
 inline constexpr size_t kMaxChatFileRefs = 64;
 #endif
 inline constexpr uint32_t kKeptUploadIdleMs = 60u * 60u * 1000u;   // the longest cache TTL
+// E2-PHO1: engine 2's kept ids outlast the longest cache lifetime it asks for (1 hour) with a margin, so an id is never
+// dropped for idleness while the cache entry that names it may still be warm.
+inline constexpr uint32_t kKeptIdIdleE2Ms = 65u * 60u * 1000u;
 inline constexpr uint32_t kUploadExpiryS = 2u * 60u * 60u;         // the API takes 3,600 or more
 // The chat the head loop in flight serves (its prompt's per-chat cache key) and its
 // clock: an upload is kept for that chat and re-attached only in its turns, so a label
@@ -211,7 +216,7 @@ bool refusedFileRefs(int httpStatus, const std::string& errText);
 // idle step deletes by); "" otherwise, and an id past that is forgotten (its deletion queued).
 // The plain wire then sends the photo's bytes inline when it has them, else its stub line: never
 // a reference the provider would refuse. Each answer counts as a use.
-std::string heldFileId(const std::string& chatKey, const std::string& ref, uint32_t nowMs);
+std::string heldFileId(const std::string& chatKey, const std::string& ref, uint32_t nowMs, uint32_t renewOlderMs = 0);
 // Keep an id engine 2 uploaded for photo `ref` in chat `chatKey` (a later upload of the same
 // photo replaces it; the bound of kMaxFileRefs drops the longest unused).
 void keepFileId(const std::string& chatKey, const std::string& ref, const std::string& id, uint32_t nowMs);
@@ -219,6 +224,22 @@ void keepFileId(const std::string& chatKey, const std::string& ref, const std::s
 // an id it no longer holds): forget the id its error names, or every id kept for `chatKey` when
 // it names none. True when something was forgotten, so the caller renders the request once more.
 bool forgetRefusedFileId(const std::string& chatKey, int httpStatus, const std::string& errText);
+// E2-PHO1 (no decision by a message's words): a 404 on a request that named file ids (`named`, the render's): the
+// provider does not hold one. The id its error carries is forgotten, else every id the request named; the next render
+// uploads those photos again from their card copies. Any other status: false (a 400, 413 or 422 on a request with
+// photos is the engine's one photo check). forgetFileIds forgets the given ids of `chatKey` (their deletion queued).
+bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::string>& named, int httpStatus,
+                        const std::string& errText);
+void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& ids);
+// E2-PHO1: the chat's kept ids as head.json keeps them (tx::HeadState::keptIds, "<ref> <id> <epoch kept> <epoch
+// used>"; the clock unset: none), and back after a restart: an entry the table lacks and the provider still holds (by
+// the same age rule) is kept again with its ages, so the requests after a restart name the same ids.
+std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowMs, uint64_t epochNow);
+void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow);
+#ifndef ARDUINO
+// Host tests: a power cut loses the RAM table and the delete queue together.
+void loseKeptIdsForTest();
+#endif
 
 }  // namespace imageparts
 }  // namespace providers

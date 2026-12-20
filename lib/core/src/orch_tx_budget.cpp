@@ -130,6 +130,7 @@ EngineSettings clampSettings(const EngineSettings& s) {
   o.hardTimeS = in(s.hardTimeS, kHardTimeDefaultS, kHardTimeMinS, kHardTimeMaxS);
   o.contextSkillsBytes = std::min(s.contextSkillsBytes, kContextSkillsRoom);
   o.cacheMin = s.cacheMin == kCacheMinLong ? kCacheMinLong : kCacheMinDefault;   // E2-CCH1: 60, else 5
+  o.photosInView = (uint16_t)in(s.photosInView, kPhotosInViewDefault, kPhotosInViewMin, kPhotosInViewMax);
   return o;
 }
 
@@ -138,7 +139,7 @@ bool cacheMinText(const char* text) { return !std::strcmp(text, "5") || !std::st
 SettingWrite settingWrite(const char* field, int32_t v) {
   EngineSettings s;   // the asked figure inside its bounds, the rest unused
   s.recentTokens = s.summaryTokens = s.hardTimeS = (uint32_t)(v > 0 ? v : 0);
-  s.maxRounds = s.cacheMin = (uint16_t)(v > 0 && v < 65536 ? v : 0);
+  s.maxRounds = s.cacheMin = s.photosInView = (uint16_t)(v > 0 && v < 65536 ? v : 0);
   const EngineSettings c = clampSettings(s);
   SettingWrite w;
   if (!std::strcmp(field, kSettingRecentTokens)) w = {kNvsRecentTokens, (int32_t)c.recentTokens, false};
@@ -146,6 +147,7 @@ SettingWrite settingWrite(const char* field, int32_t v) {
   if (!std::strcmp(field, kSettingMaxRounds)) w = {kNvsMaxRounds, (int32_t)c.maxRounds, false};
   if (!std::strcmp(field, kSettingHardTimeS)) w = {kNvsHardTimeS, (int32_t)c.hardTimeS, false};
   if (!std::strcmp(field, kSettingCacheMin)) w = {kNvsCacheMin, (int32_t)c.cacheMin, true};
+  if (!std::strcmp(field, kSettingPhotosInView)) w = {kNvsPhotosInView, (int32_t)c.photosInView, false};
   return w;
 }
 
@@ -157,6 +159,8 @@ EngineSettings settingsFromNvs(int32_t (*getInt)(const char* key)) {
   s.hardTimeS = (uint32_t)getInt(kNvsHardTimeS);
   // E2-CCH1: compared whole, before any narrowing: only a stored 60 is an hour.
   s.cacheMin = getInt(kNvsCacheMin) == kCacheMinLong ? kCacheMinLong : kCacheMinDefault;
+  const int32_t photos = getInt(kNvsPhotosInView);   // E2-PHO1: absent (0) or out of range reads as the default
+  s.photosInView = (uint16_t)(photos > 0 && photos < 65536 ? photos : 0);
   return clampSettings(s);
 }
 

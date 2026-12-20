@@ -459,9 +459,21 @@ constexpr uint32_t kViewsBytesMax = 1500000;
 // E2-Z68 (ruling 147 item 2): in view 4 / 600,000 B; views up to 10 / 600,000 B on a routed head (the floor head keeps 4),
 // and on a direct, non-floor head the larger of that and the arrival turn's limits less what is in view, within
 // kViewsBytesMax (the PSRAM bound).
+// E2-PHO1: the earlier photos' own budget beside the arrival album: inline the owner's (tx::kPhotosInView*, set per
+// turn by the binding), by file id on a direct Anthropic key 20 photos / 32,000 window tokens (no bytes held: the card
+// copy is read only to upload it), and on a routed head the earlier bytes that always fit the router's 4,194,304 B
+// beside a whole album (85,000 B of text + 2,796,204 B of album base64 leave 1,313,100 B: 984,825 B stored).
+constexpr uint16_t kFileRefPhotos = 20;
+constexpr uint32_t kRoutedEarlierBytes = 980000;
 plain::ViewCapacity deviceViewCapacity() {
-  return plain::ViewCapacity{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u, (uint16_t)nimbus::orch::kTurnImageMax,
-                             (uint32_t)nimbus::orch::kTurnImageBytes, kViewsBytesMax};
+  plain::ViewCapacity v{4, 600000u, (uint16_t)nimbus::orch::kTurnImageMax, 600000u, (uint16_t)nimbus::orch::kTurnImageMax,
+                        (uint32_t)nimbus::orch::kTurnImageBytes, kViewsBytesMax};
+  v.earlierCount = nimbus::orch::tx::kPhotosInViewDefault;
+  v.earlierBytes = v.earlierCount * nimbus::orch::tx::kPhotoPlaceBytes;
+  v.fileRefCount = kFileRefPhotos;
+  v.fileRefTokens = kFileRefPhotos * nimbus::orch::tx::kPhotoTokensMax;
+  v.routedBytes = kRoutedEarlierBytes;
+  return v;
 }
 
 void dropCarried() {
@@ -633,13 +645,53 @@ std::string s_fileIdChat;   // tg_poll only
 
 // The photo hook: this message's photos, else an earlier one from the card; on a direct Anthropic head
 // also its file id (the bytes stay, so a route that takes no file id sends them inline).
-plain::Status photoFor(const std::string& ref, plain::PhotoBytes& out) {
-  const plain::Status st =
-      plain::photoBytesFrom(s_photos.get(), ref, out).ok() ? plain::Status::success() : carriedPhoto(ref, out);
-  if (!st.ok() || s_fileIdChat.empty()) return st;
+uint32_t s_renewOlderMs = 0;   // E2-PHO1: keptIdRenewAge at the turn's first photo (tg_poll only)
+bool s_renewKnown = false;
+// A kept id near the provider's expiry is renewed only at a cold open (no cache entry can name it then).
+uint32_t renewOlderMs() {
+  if (!s_renewKnown)
+    s_renewOlderMs = providers::keptIdRenewAge(s_fileIdChat, (uint32_t)millis(), store::e2Settings().cacheMin * 60000u);
+  s_renewKnown = true;
+  return s_renewOlderMs;
+}
+
+void dropCarriedCopy(const std::string& ref) {
+  for (auto it = s_carried.begin(); it != s_carried.end(); ++it)
+    if (it->ref == ref) {
+      free(it->bytes);
+      s_carried.erase(it);
+      return;
+    }
+}
+
+// E2-PHO1: an earlier photo on a direct Anthropic head goes by its id: the held one (no card read: its size and type
+// from the card's stat), else its card copy uploaded once and freed (the request names only the id). An upload that
+// fails leaves the copy inline for this request.
+plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out) {
+  const uint32_t now = (uint32_t)millis();
+  out.fileId = providers::photoFileId(s_fileIdChat, nullptr, ref, nullptr, now, renewOlderMs());
+  if (!out.fileId.empty()) {
+    out.bytes = nullptr;
+    if (!photoSizeFor(ref, out.len, out.mime).ok()) out.mime = "image/jpeg";   // the provider holds it either way
+    return plain::Status::success();
+  }
+  const plain::Status st = carriedPhoto(ref, out);
+  if (!st.ok()) return st;
   const auto upload = [](nimbus::orch::TurnImages& set) { return providers::uploadTurnPhotos(deviceProviderDeps(), set); };
-  out.fileId = providers::photoFileId(s_fileIdChat, s_photos.get(), ref, upload, (uint32_t)millis());
+  out.fileId = providers::earlierPhotoFileId(s_fileIdChat, ref, out.bytes, out.len, out.mime, upload, now);
+  if (out.fileId.empty()) return st;
+  out.bytes = nullptr;
+  dropCarriedCopy(ref);
   return st;
+}
+
+plain::Status photoFor(const std::string& ref, plain::PhotoBytes& out) {
+  if (!plain::photoBytesFrom(s_photos.get(), ref, out).ok())
+    return s_fileIdChat.empty() ? carriedPhoto(ref, out) : earlierById(ref, out);
+  if (s_fileIdChat.empty()) return plain::Status::success();
+  const auto upload = [](nimbus::orch::TurnImages& set) { return providers::uploadTurnPhotos(deviceProviderDeps(), set); };
+  out.fileId = providers::photoFileId(s_fileIdChat, s_photos.get(), ref, upload, (uint32_t)millis(), renewOlderMs());
+  return plain::Status::success();
 }
 
 // Lane E2-PARK1: the same photo with no file id, for a fall-back head (nothing uploaded to the head's provider).
@@ -1760,6 +1812,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   s_turnArcSinceMs.store(millis() | 1u, std::memory_order_relaxed);   // G107: the reaper's clock
   // E2-REP4: photos by file id where the uploader serves the head (the route still checks the table).
   s_fileIdChat = providers::uploadsPhotosFor(b.config().provider, b.config().routed) ? b.config().chatKey : std::string();
+  s_renewKnown = false;   // E2-PHO1: read at the turn's first photo, after the engine put head.json's ids back
   {
     PsramFirstScope psramFirst;
     st = turnWithNotes(b, chatId, msg, std::move(owed), out);
