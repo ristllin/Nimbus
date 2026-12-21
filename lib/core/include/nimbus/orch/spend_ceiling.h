@@ -29,6 +29,14 @@
 // month the clock first reads; a clock set back never clears spend (the counter moves
 // to the earlier month and keeps its total); only a later month starts a new count.
 
+// Lane E2-SPD1: the owner's daily cap, monthly warning and their words are engine 2's (and the host's); an engine-1
+// image compiles them out, so its behavior and bytes stay as they were (provider_caps.h kSpendFigures).
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#define NIMBUS_SPEND_FIGURES 1
+#else
+#define NIMBUS_SPEND_FIGURES 0
+#endif
+
 namespace nimbus {
 namespace orch {
 
@@ -149,6 +157,12 @@ struct CeilingFacts {
   int      dayOfMonth = 0;    // today in the device timezone (0 = unknown: no pace line)
   std::string headModel;      // the assistant's configured model ("" = none)
   bool     premiumHead = false;   // the head runs in its provider's priciest tier
+  // Lane E2-SPD1: the owner's daily cap stops paid calls now (the monthly limit does not):
+  // the pause's words name today's cap and midnight.
+#if NIMBUS_SPEND_FIGURES
+  uint64_t dayCapMicro = 0;
+  bool     dayStop = false;
+#endif
 };
 
 // "$20.00": micro-USD as dollars and cents (rounded down to the cent).

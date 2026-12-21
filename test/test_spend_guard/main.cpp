@@ -519,7 +519,7 @@ static void test_a_count_read_back_is_floored_at_the_ledger() {
 
 static void test_reports_land_in_state_order_and_park_checks_ask_the_ceiling_first() {
   const std::string src = slurp("src/agent/spend_ceiling_store.cpp");
-  const std::string report = bodyOf(src, "void report(bool global, const ProviderFreezes& providers)");
+  const std::string report = bodyOf(src, "void report(nimbus::orch::SpendStop stop, const ProviderFreezes& providers)");
   TEST_ASSERT_TRUE(has(report, "providers.seq - g_reportedSeq"));
   TEST_ASSERT_TRUE(has(bodyOf(src, "bool frozen()"), "p.seq = ++g_st.reportSeq;"));
   const std::string gate = slurp("src/agent/provider_gate.cpp");

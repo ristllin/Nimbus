@@ -1,5 +1,7 @@
 #include "nimbus/orch/health_rows.h"
 
+#include "nimbus/orch/provider_caps.h"   // spendStop (lane E2-SPD1)
+
 namespace nimbus {
 namespace orch {
 
@@ -34,7 +36,12 @@ HealthRow providersRow(ProviderPark& park, uint32_t nowMs) {
   const uint8_t all = park.pausedBy(kPauseAllProviders);
   if (all) {
     d = "paid requests to every provider are paused";
-    if (all & kPauseSpendCeiling) d += ": the monthly spend limit is reached";
+    if (all & kPauseSpendCeiling)
+#if NIMBUS_SPEND_FIGURES
+      d += spendStop() == SpendStop::Day ? ": today's spend cap is reached" : ": the monthly spend limit is reached";
+#else
+      d += ": the monthly spend limit is reached";
+#endif
   }
   for (size_t i = 0; i < n && !all; i++) {
     ParkVerdict v;

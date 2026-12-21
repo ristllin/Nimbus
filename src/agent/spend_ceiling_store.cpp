@@ -51,6 +51,7 @@ struct State {
   SpendCeiling          c;
   nimbus::orch::DaySpend day;
   ProviderCaps          caps;
+  nimbus::orch::MonthSpend months;          // lane E2-SPD1: the owner's monthly warning
   bool                  loaded = false;
   bool                  dirty = false;      // RAM holds a state the file does not
   nimbus::orch::ClockDebt debt;             // owed once the clock is set (kSeedPath)
@@ -76,6 +77,9 @@ std::atomic<bool>     g_frozenView{false};
 std::atomic<uint64_t> g_limitView{SpendCeiling::kDefaultLimitMicro};
 std::atomic<uint64_t> g_dailyView{0};
 std::atomic<bool>     g_loadedView{false};   // the file is loaded and the park holds its freezes
+#if NIMBUS_SPEND_FIGURES
+std::atomic<uint64_t> g_dayCapView{0};        // lane E2-SPD1: the daily cap the screen line names
+#endif
 
 // Lane QW4 round 3 (merge review major 5): the clock, else the newest server date seen
 // plus the uptime since (a network that blocks NTP never sets the clock), so the month
@@ -83,10 +87,14 @@ std::atomic<bool>     g_loadedView{false};   // the file is loaded and the park 
 time_t spendNow() { return (time_t)nimbus::orch::serverClock().epoch((int64_t)time(nullptr), millis()); }
 uint32_t monthNow() { return nimbus::orch::ceilingMonthKey(nimbus::orch::serverClock().epoch((int64_t)time(nullptr), millis())); }
 nimbus::orch::LocalDate dateNow() { return nimbus::orch::localDateOf(spendNow()); }
+#if NIMBUS_SPEND_FIGURES
+uint32_t dayNow() { return nimbus::orch::localDayKeyOf(spendNow()); }   // lane E2-SPD1: the tested day rule
+#else
 uint32_t dayNow() {
   const nimbus::orch::LocalDate d = dateNow();
   return d.valid() ? nimbus::orch::civilDayKey(d.year, d.month, d.day) : 0;
 }
+#endif
 
 // Lane QW4: a missing file is the first boot; a file that exists but would not open is
 // asked again a few times (a transient LittleFS failure, short of memory for its buffer,
@@ -152,8 +160,14 @@ void saveDebtLocked(bool afterSave) {
 bool persistLocked() {
   LittleFS.mkdir("/data");
   saveDebtLocked(/*afterSave=*/false);
+#if NIMBUS_SPEND_FIGURES
+  // Lane E2-SPD1: the owner's figures ride the same file.
+  const bool ok = agent::writeFileAtomic(
+      kPath, nimbus::orch::spendFileText(g_st.c, g_st.day, g_st.caps, g_st.months), "spend_ceiling", false);
+#else
   const bool ok = agent::writeFileAtomic(
       kPath, nimbus::orch::serializeCeilingFile(g_st.c, g_st.day, g_st.caps), "spend_ceiling", false);
+#endif
   g_st.dirty = !ok;
   if (ok) saveDebtLocked(/*afterSave=*/true);
   if (!ok) {
@@ -276,9 +290,15 @@ bool readStateLocked() {
     firstLoadLocked();
   } else if (r == FileRead::Unreadable) {
     recountLocked("would not open");
+#if NIMBUS_SPEND_FIGURES
+  } else if (!nimbus::orch::readSpendFileText(text, g_st.c, g_st.day, g_st.caps, g_st.months, &earlier)) {
+    recountLocked("unreadable");   // lane E2-SPD1: the figures were read all the same (the recount keeps them)
+#else
   } else if (!nimbus::orch::deserializeCeilingFile(text, g_st.c, g_st.day, g_st.caps, &earlier)) {
     recountLocked("unreadable");
-  } else if (earlier && store::usageHasHistory()) {
+#endif
+  }
+  if (earlier && store::usageHasHistory()) {   // only a file that read (deserializeCeilingFile) sets it
     if (monthNow() == 0) {
       oweSeedLocked(/*migration=*/false);
     } else {
@@ -398,6 +418,16 @@ void applyProviderFreezes(const ProviderFreezes& want) {
 
 // ---- notices ---------------------------------------------------------------------------
 
+// Caller holds g_mx. Lane E2-SPD1: the one stop decision over the stored counts and the turn
+// in flight (the monthly ceiling, then the daily cap); an engine-1 image reads the ceiling alone.
+nimbus::orch::SpendStop stopLocked() {
+#if NIMBUS_SPEND_FIGURES
+  return nimbus::orch::spendStopFor(g_st.c, g_st.day, g_st.pending);
+#else
+  return g_st.c.frozenWith(g_st.pending) ? nimbus::orch::SpendStop::Month : nimbus::orch::SpendStop::None;
+#endif
+}
+
 nimbus::orch::CeilingFacts factsLocked() {
   nimbus::orch::CeilingFacts f;
   f.limitMicro = g_st.c.limitMicro;
@@ -407,6 +437,10 @@ nimbus::orch::CeilingFacts factsLocked() {
   if (d.valid()) f.dayOfMonth = d.day;
   const String host = store::resolvedOrchHost();
   if (host.length()) f.headModel = store::orchModel(host).c_str();
+#if NIMBUS_SPEND_FIGURES
+  f.dayCapMicro = g_st.day.capMicro;   // lane E2-SPD1: a stop by the daily cap is worded as one
+  f.dayStop = stopLocked() == nimbus::orch::SpendStop::Day;
+#endif
   return f;
 }
 
@@ -463,10 +497,14 @@ void meterSink(nimbus::orch::SpendSeam seam, const char* provider,
 std::mutex g_reportMx;      // orders the reports (never held with g_mx)
 uint32_t   g_reportedSeq = 0;
 
-void report(bool global, const ProviderFreezes& providers) {
+void report(nimbus::orch::SpendStop stop, const ProviderFreezes& providers) {
+  const bool global = stop != nimbus::orch::SpendStop::None;
   std::lock_guard<std::mutex> lk(g_reportMx);
   if (g_reportedSeq != 0 && (int32_t)(providers.seq - g_reportedSeq) <= 0) return;   // stale
   g_reportedSeq = providers.seq;
+#if NIMBUS_SPEND_FIGURES
+  nimbus::orch::noteSpendStop(stop);   // before the park hears it: a paused line names the right rule
+#endif
   g_frozenView.store(global);
   nimbus::orch::noteFreeze(global);   // the overall freeze pauses every provider
   applyProviderFreezes(providers);
@@ -516,21 +554,27 @@ void install() {
 
 bool frozen() {
   refreshCustomPricing();
-  bool f = false;
+  nimbus::orch::SpendStop stop;
   ProviderFreezes p;
   {
     std::lock_guard<std::mutex> lk(g_mx);
     if (!loadedLocked()) return false;
     // Lane QW4: what a start without a clock owed lands before the first paid call the
     // clock allows (not a minute later at the tick).
-    if (reconcileLocked()) persistLocked();
-    f = g_st.c.frozenWith(g_st.pending);
+    bool changed = reconcileLocked();
+#if NIMBUS_SPEND_FIGURES
+    // Lane E2-SPD1: the local day's change lifts a daily cap's stop at the first paid call after midnight.
+    changed = g_st.day.roll(dayNow()) || changed;
+    g_dayCapView.store(g_st.day.capMicro);
+#endif
+    if (changed) persistLocked();
+    stop = stopLocked();
     g_limitView.store(g_st.c.limitMicro);
     p = freezesLocked();
     p.seq = ++g_st.reportSeq;
   }
-  report(f, p);
-  return f;
+  report(stop, p);
+  return stop != nimbus::orch::SpendStop::None;
 }
 
 namespace {
@@ -661,6 +705,55 @@ bool setDailyWarnMicro(uint64_t micro) {
 
 uint64_t dailyWarnMicro() { return g_dailyView.load(); }
 
+#if NIMBUS_SPEND_FIGURES
+namespace {
+// Lane E2-SPD1: one figure set and stored, or nothing changed (a 507, as setDailyWarnMicro); the caller then
+// reports the stop (a lowered cap can stop paid calls, a raised one lift them).
+bool setFigureLocked(bool cap, uint64_t micro) {
+  if (!loadedLocked()) return nimbus::sys::notePersist(false, "lfs_spend");
+  const nimbus::orch::DaySpend dayBefore = g_st.day;
+  const nimbus::orch::MonthSpend monthBefore = g_st.months;
+  const bool changed = cap ? g_st.day.setCap(micro) : g_st.months.setWarn(micro, g_st.c.monthKey, g_st.c.spentMicro);
+  if (!changed) return true;
+  const bool wasDirty = g_st.dirty;
+  if (!persistLocked()) {
+    g_st.day = dayBefore;
+    g_st.months = monthBefore;
+    g_st.dirty = wasDirty;   // an earlier failed write is still owed its retry
+    nimbus::sys::notePersist(false, "lfs_spend");
+    return false;
+  }
+  return true;
+}
+}  // namespace
+
+bool setDayCapMicro(uint64_t micro) {
+  bool ok;
+  {
+    std::lock_guard<std::mutex> lk(g_mx);
+    ok = setFigureLocked(true, micro);
+  }
+  frozen();
+  return ok;
+}
+
+bool setMonthWarnMicro(uint64_t micro) {
+  std::lock_guard<std::mutex> lk(g_mx);
+  return setFigureLocked(false, micro);
+}
+
+Figures figures() {
+  std::lock_guard<std::mutex> lk(g_mx);
+  Figures f;
+  f.loaded = loadedLocked();
+  f.dailyWarn = g_st.day.thresholdMicro;
+  f.monthWarn = g_st.months.warnMicro;
+  f.dayCap = g_st.day.capMicro;
+  f.monthCap = g_st.c.inForceMicro();
+  return f;
+}
+#endif
+
 bool providerAtLimit(const char* provider, bool& known) {
   known = g_loadedView.load();
   return known && provider && *provider &&
@@ -701,6 +794,11 @@ Owed nextNotice(NoticeChannel ch, std::string& text) {
   Owed o;
   if (!loadedLocked()) return o;
   o.global = g_st.c.nextNotice(ch);
+#if NIMBUS_SPEND_FIGURES
+  // Lane E2-SPD1: the owner's monthly warning replaces the built-in 80 percent one (never marked).
+  if (o.global == SpendCeiling::Notice::Warn && nimbus::orch::builtinWarnGivesWay(g_st.months))
+    o.global = SpendCeiling::Notice::None;
+#endif
   if (o.global == SpendCeiling::Notice::Migration) {
     text = migrationTextLocked();
     return o;
@@ -709,6 +807,11 @@ Owed nextNotice(NoticeChannel ch, std::string& text) {
     text = nimbus::orch::noticeText(o.global, factsLocked());
     return o;
   }
+#if NIMBUS_SPEND_FIGURES
+  using nimbus::orch::FigureNotice;
+  o.figure = nimbus::orch::figureNoticeOwed(FigureNotice::DayCap, g_st.c, g_st.day, g_st.months, ch, text);
+  if (o.figure != FigureNotice::None) return o;   // lane E2-SPD1: once a day per channel
+#endif
   o.provider = g_st.caps.nextOwed(ch);
   if (o.provider.kind == ProviderCaps::Owed::Freeze) {
     text = nimbus::orch::providerFreezeText(capFactsLocked(o.provider.row));
@@ -718,6 +821,10 @@ Owed nextNotice(NoticeChannel ch, std::string& text) {
     text = nimbus::orch::providerWarnText(capFactsLocked(o.provider.row));
     return o;
   }
+#if NIMBUS_SPEND_FIGURES
+  o.figure = nimbus::orch::figureNoticeOwed(FigureNotice::MonthWarn, g_st.c, g_st.day, g_st.months, ch, text);
+  if (o.figure != FigureNotice::None) return o;   // once a month per channel
+#endif
   if (g_st.day.owed(ch)) {
     o.daily = true;
     text = nimbus::orch::dailyWarnText(g_st.day.spentMicro, g_st.day.thresholdMicro);
@@ -733,6 +840,9 @@ void delivered(NoticeChannel ch, const Owed& owed) {
   if (owed.provider.kind != ProviderCaps::Owed::None)
     changed = g_st.caps.markDelivered(ch, owed.provider) || changed;
   if (owed.daily) changed = g_st.day.mark(ch) || changed;
+#if NIMBUS_SPEND_FIGURES
+  changed = nimbus::orch::markFigureNotice(owed.figure, ch, g_st.c, g_st.day, g_st.months) || changed;
+#endif
   if (changed) persistLocked();
 }
 
@@ -740,6 +850,10 @@ std::string screenLine(std::string& detail) {
   if (!g_frozenView.load()) return std::string();
   nimbus::orch::CeilingFacts f;
   f.limitMicro = g_limitView.load();
+#if NIMBUS_SPEND_FIGURES
+  f.dayCapMicro = g_dayCapView.load();
+  f.dayStop = nimbus::orch::spendStop() == nimbus::orch::SpendStop::Day;
+#endif
   detail = nimbus::orch::freezeScreenDetail(f);
   return nimbus::orch::freezeScreenLine(f);
 }
@@ -748,12 +862,19 @@ std::string frozenReplyFor(const std::string& chatId, bool answered, bool owner)
   const bool tg = nimbus::orch::deliveryChannelOf(chatId) == nimbus::orch::DeliveryChannel::Telegram;
   if (!tg || answered) return std::string();
   std::lock_guard<std::mutex> lk(g_mx);
-  const bool paused = loadedLocked() && g_st.c.frozenWith(g_st.pending);
+  const bool paused = loadedLocked() && stopLocked() != nimbus::orch::SpendStop::None;
   if (!nimbus::orch::frozenReplyDue(tg, paused, answered)) return std::string();
   // Round 3 (merge review 7): the owner at most once per 30 minutes, any other chat one
   // neutral line per freeze (named by its month and ceiling).
   static nimbus::orch::FrozenReplyThrottle throttle;   // guarded by g_mx
+#if NIMBUS_SPEND_FIGURES
+  // A daily cap's stop is its own episode each day (lane E2-SPD1).
+  const uint32_t episode = g_st.c.frozenWith(g_st.pending)
+                               ? g_st.c.monthKey * 2654435761u ^ (uint32_t)(g_st.c.limitMicro / 10000ULL)
+                               : g_st.day.dayKey * 40503u ^ (uint32_t)(g_st.day.capMicro / 10000ULL) ^ 0x5bd1e995u;
+#else
   const uint32_t episode = g_st.c.monthKey * 2654435761u ^ (uint32_t)(g_st.c.limitMicro / 10000ULL);
+#endif
   if (!throttle.allow(chatId, owner, episode, millis())) return std::string();
   return owner ? nimbus::orch::frozenReplyText(factsLocked()) : nimbus::orch::frozenReplyTextOther();
 }
@@ -775,6 +896,13 @@ std::string stateJson() {
            loaded ? "true" : "false", (unsigned long long)(g_st.day.thresholdMicro / 10000ULL),
            (unsigned long long)(g_st.day.spentMicro / 10000ULL));
   std::string out = buf;
+#if NIMBUS_SPEND_FIGURES
+  // Lane E2-SPD1: the daily cap, the monthly warning and the rule that stops paid calls now ("", "month", "day").
+  snprintf(buf, sizeof(buf), ",\"dayCapCents\":%llu,\"monthWarnCents\":%llu,\"stop\":\"%s\"",
+           (unsigned long long)(g_st.day.capMicro / 10000ULL), (unsigned long long)(g_st.months.warnMicro / 10000ULL),
+           nimbus::orch::spendStopSlug(stopLocked()));
+  out.insert(out.size() - 14, buf);   // before ,"providers"
+#endif
   for (int i = 0; i < (int)g_st.caps.n; ++i) {
     const ProviderCaps::Row& r = g_st.caps.rows[i];
     snprintf(buf, sizeof(buf),

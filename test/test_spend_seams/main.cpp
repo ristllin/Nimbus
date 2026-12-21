@@ -7,7 +7,9 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/orch/provider_caps.h"   // spendStopFor, DaySpend (lane E2-SPD1)
 #include "nimbus/orch/spend_ceiling.h"
+#include "nimbus/orch/usage_ledger.h"    // civilDayKey
 
 // The seam table (lane DEF): every paid seam consults the paid-call gate before its
 // first request, so the monthly spend ceiling has no way around it. Each row names the
@@ -252,7 +254,67 @@ const MeterRow kSinks[] = {
      "void applyProviderFreezes(const ProviderFreezes& want)",
      "pause(want.provider[i], nimbus::orch::kPauseProviderLimit)"},
     {"every report hands it over", S::Head, "src/agent/spend_ceiling_store.cpp",
-     "void report(bool global, const ProviderFreezes& providers)", "applyProviderFreezes(providers)"},
+     "void report(nimbus::orch::SpendStop stop, const ProviderFreezes& providers)", "applyProviderFreezes(providers)"},
+};
+
+// Lane E2-SPD1: the daily cap rides the same gate. The device's answer to every paid seam (frozen) is the one stop
+// decision (stopLocked over spendStopFor: the monthly cap, then the daily cap, each over the count plus the turn in
+// flight), the stop reaches the park as the freeze every park seam reads, and the local day rolls before it decides
+// (the stop lifts at midnight).
+const MeterRow kStopRows[] = {
+    {"the gate asks the one decision", S::Head, "src/agent/spend_ceiling_store.cpp", "bool frozen()", "stop = stopLocked()"},
+    {"the day rolls before the decision", S::Head, "src/agent/spend_ceiling_store.cpp", "bool frozen()",
+     "g_st.day.roll(dayNow())"},
+    {"the one decision", S::Head, "src/agent/spend_ceiling_store.cpp", "nimbus::orch::SpendStop stopLocked()",
+     "spendStopFor(g_st.c, g_st.day, g_st.pending)"},
+    {"the stop reaches the park", S::Head, "src/agent/spend_ceiling_store.cpp",
+     "void report(nimbus::orch::SpendStop stop, const ProviderFreezes& providers)", "noteFreeze(global)"},
+    {"the stop is any cap", S::Head, "src/agent/spend_ceiling_store.cpp",
+     "void report(nimbus::orch::SpendStop stop, const ProviderFreezes& providers)",
+     "global = stop != nimbus::orch::SpendStop::None"},
+    {"the frozen reply reads it", S::Head, "src/agent/spend_ceiling_store.cpp", "std::string frozenReplyFor(",
+     "stopLocked() != nimbus::orch::SpendStop::None"},
+    // The store's file and notices are the lib/core functions test_spend_figures drives.
+    {"the figures are written", S::Head, "src/agent/spend_ceiling_store.cpp", "bool persistLocked()", "spendFileText("},
+    {"the figures are read back", S::Head, "src/agent/spend_ceiling_store.cpp", "bool readStateLocked()",
+     "readSpendFileText("},
+    {"the cap's notice", S::Head, "src/agent/spend_ceiling_store.cpp", "Owed nextNotice(NoticeChannel ch, std::string& text)",
+     "figureNoticeOwed(FigureNotice::DayCap,"},
+    {"the monthly warning", S::Head, "src/agent/spend_ceiling_store.cpp",
+     "Owed nextNotice(NoticeChannel ch, std::string& text)", "figureNoticeOwed(FigureNotice::MonthWarn,"},
+    {"the built-in warning gives way", S::Head, "src/agent/spend_ceiling_store.cpp",
+     "Owed nextNotice(NoticeChannel ch, std::string& text)", "builtinWarnGivesWay(g_st.months)"},
+    {"a notice once", S::Head, "src/agent/spend_ceiling_store.cpp", "void delivered(NoticeChannel ch, const Owed& owed)",
+     "markFigureNotice(owed.figure,"},
+    // Every line a stop is worded in names the rule that stopped (today's cap or the month's limit).
+    {"the stop's line", S::Head, "src/agent/orchestrator_plain.cpp", "const char* frozenLine()",
+     "spendStop() == nimbus::orch::SpendStop::Day ? nimbus::orch::dayStopLine()"},
+    {"a message no turn can answer", S::Head, "src/agent/orchestrator_plain.cpp", "const char* refusalFor(const String& host)",
+     "return frozenLine();"},
+    {"a turn the gate stops", S::Head, "src/agent/orchestrator_plain.cpp", "void limitsInTurn(plain::ChatBindingDeps& d)",
+     "return frozenLine();"},
+    {"the web chat's answer", S::Head, "src/net/webui.cpp", "void beginWeb(", "NIMBUS_DAY_STOP_LINE"},
+    {"the park's paused line", S::Head, "lib/harness/include/nimbus/harness/plain/head_gate.h",
+     "inline std::string pausedLine(const std::string& provider, uint8_t paused)", "return orch::dayStopLine();"},
+    // The chat path: who may change a figure, the owner's own words for a raise, the same setters as the web page.
+    {"a voice note changes nothing", S::Head, "src/agent/budget_command.cpp", "bool changeAllowed(const String& chatId)",
+     "spendChangeAllowed(chatId.c_str(), telegram::turnIsVoiceNote())"},
+    {"device.control asks the rule", S::Head, "src/agent/tools_plain_device.cpp", "void registerPlainDevice(",
+     "budget::changeAllowed("},
+    {"the raise is the device's proposal", S::Head, "src/agent/budget_command.cpp",
+     "bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro)", "proposeAssistantCap(g_st.confirm,"},
+    {"the owner sees the proposal", S::Head, "src/agent/budget_command.cpp",
+     "bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro)", "orchestrator::tellChat(chatId,"},
+    {"an applied change is recorded", S::Head, "src/agent/budget_command.cpp",
+     "void noteAssistantChange(const String& chatId, const std::string& what)", "recordRow(channelSlug(chatId), what)"},
+    {"an applied change is told", S::Head, "src/agent/budget_command.cpp",
+     "void noteAssistantChange(const String& chatId, const std::string& what)", "orchestrator::tellChat(chatId,"},
+    {"the chat's daily cap setter", S::Head, "src/agent/tools_plain_device.cpp", "void registerPlainDevice(",
+     "case nimbus::orch::kFigDailyCap: return spend::setDayCapMicro(micro);"},
+    {"the chat's monthly warning setter", S::Head, "src/agent/tools_plain_device.cpp", "void registerPlainDevice(",
+     "case nimbus::orch::kFigMonthWarn: return spend::setMonthWarnMicro(micro);"},
+    {"the page's figure setters", S::Head, "src/net/webui.cpp", "static bool applyOrchField(",
+     "cap ? agent::spend::setDayCapMicro(micro) : agent::spend::setMonthWarnMicro(micro)"},
 };
 
 // "" when the meter row holds, else why not ("" signature: anywhere in the file).
@@ -421,6 +483,60 @@ static void test_every_seam_kind_has_a_meter_and_removing_one_fails() {
   }
 }
 
+// Lane E2-SPD1: the gate's decision is the stop decision, and dropping any piece of it is caught.
+static void test_the_daily_cap_is_in_the_gates_one_decision() {
+  for (const MeterRow& m : kStopRows) {
+    const std::string src = slurp(m.file);
+    const std::string why = checkMeter(m, src);
+    TEST_ASSERT_TRUE_MESSAGE(why.empty(), why.c_str());
+    std::string cut = src;
+    const std::string body = functionBody(cut, m.signature);
+    std::string less = body;
+    size_t p;
+    while ((p = less.find(m.meter)) != std::string::npos) less.erase(p, std::string(m.meter).size());
+    cut.replace(cut.find(body), body.size(), less);
+    TEST_ASSERT_FALSE_MESSAGE(checkMeter(m, cut).empty(), m.what);
+  }
+}
+
+// Lane E2-SPD1: with the gate answering from the stop decision (as the device's frozen() does), a daily cap
+// reached refuses every seam kind; the local day's change lifts it on every seam; a monthly cap reached is not
+// lifted by the day's change.
+namespace {
+nimbus::orch::SpendCeiling g_c;
+nimbus::orch::DaySpend g_d;
+uint64_t g_pending = 0;
+bool stopNow() { return nimbus::orch::spendStopFor(g_c, g_d, g_pending) != nimbus::orch::SpendStop::None; }
+}  // namespace
+
+static void test_a_daily_cap_refuses_every_seam_until_midnight() {
+  using nimbus::orch::SpendSeam;
+  nimbus::orch::installSpendFreeze(&stopNow);
+  g_c = nimbus::orch::SpendCeiling();
+  g_c.setLimit(100000000ULL);
+  g_d = nimbus::orch::DaySpend();
+  g_d.setCap(5000000ULL);
+  const uint32_t day = nimbus::orch::civilDayKey(2026, 12, 21);
+  g_d.add(4990000ULL, day);
+  g_c.add(4990000ULL, 202612);
+  for (int k = 0; k < nimbus::orch::kSpendSeamCount; ++k) TEST_ASSERT_TRUE(nimbus::orch::paidCallAllowed((SpendSeam)k));
+  g_pending = 10000ULL;   // one cent in flight reaches the cap: the next call of every seam stops
+  for (int k = 0; k < nimbus::orch::kSpendSeamCount; ++k)
+    TEST_ASSERT_FALSE_MESSAGE(nimbus::orch::paidCallAllowed((SpendSeam)k), nimbus::orch::spendSeamSlug((SpendSeam)k));
+  g_pending = 0;
+  g_d.add(10000ULL, day);
+  g_c.add(10000ULL, 202612);
+  for (int k = 0; k < nimbus::orch::kSpendSeamCount; ++k) TEST_ASSERT_FALSE(nimbus::orch::paidCallAllowed((SpendSeam)k));
+  g_d.roll(day + 1);   // local midnight
+  for (int k = 0; k < nimbus::orch::kSpendSeamCount; ++k) TEST_ASSERT_TRUE(nimbus::orch::paidCallAllowed((SpendSeam)k));
+  // The monthly cap: the day's change does not lift it.
+  g_c.setLimit(5000000ULL);
+  for (int k = 0; k < nimbus::orch::kSpendSeamCount; ++k) TEST_ASSERT_FALSE(nimbus::orch::paidCallAllowed((SpendSeam)k));
+  g_d.roll(day + 2);
+  for (int k = 0; k < nimbus::orch::kSpendSeamCount; ++k) TEST_ASSERT_FALSE(nimbus::orch::paidCallAllowed((SpendSeam)k));
+  nimbus::orch::installSpendFreeze(nullptr);
+}
+
 // RB-Q2b: the nightly upkeep makes no model call, so the Dream seam (kept in the
 // append-only enum) is retired: nothing in the harness or the device consults or meters it.
 // A caller that appears gets a row in the tables above instead.
@@ -438,6 +554,8 @@ static void test_the_retired_dream_seam_has_no_caller() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_retired_dream_seam_has_no_caller);
+  RUN_TEST(test_the_daily_cap_is_in_the_gates_one_decision);
+  RUN_TEST(test_a_daily_cap_refuses_every_seam_until_midnight);
   RUN_TEST(test_every_paid_seam_consults_the_gate);
   RUN_TEST(test_removing_a_consult_fails_the_checker);
   RUN_TEST(test_the_table_covers_every_seam_kind);

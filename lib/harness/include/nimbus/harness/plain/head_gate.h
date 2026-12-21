@@ -8,6 +8,7 @@
 
 #include "nimbus/harness/plain/engine.h"   // TurnOutcome
 #include "nimbus/orch/billing_refusal.h"   // billingShortAnswer
+#include "nimbus/orch/provider_caps.h"   // spendStop: today's cap or this month's limit (E2-SPD1)
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/spend_guard.h"     // frozenReplyTextOther: the members' neutral pause line (E2-CFIX3)
 #include "nimbus/orch/provider_slots.h"    // findProviderSlot: the provider's display name
@@ -239,6 +240,8 @@ inline std::string parkedNotice(const std::string& provider, const std::string& 
 inline std::string pausedLine(const std::string& provider, uint8_t paused) {
   namespace orch = nimbus::orch;
   const std::string usage = " Raise it on the device's web page under Assistant > Usage.";
+  if ((paused & orch::kPauseSpendCeiling) && orch::spendStop() == orch::SpendStop::Day)   // E2-SPD1
+    return orch::dayStopLine();
   if (paused & orch::kPauseSpendCeiling) return "Not answered: this month's spending limit is reached." + usage;
   if (paused & orch::kPauseProviderLimit)
     return "Not answered: the monthly limit you set for " + servicePhrase(provider) + " is reached." + usage;

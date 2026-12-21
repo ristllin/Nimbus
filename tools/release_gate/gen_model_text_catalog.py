@@ -244,6 +244,10 @@ NON_MODEL_FILES: dict = {
     "src/agent/tools_plain_skills.cpp": "E2-P-SKILL: the Rules page's rows for the held notes and their answers, "
     "owner copy on the web page and the owner's chat, and log lines; the skill tools' model text is "
     "plain/chat_skill_tools.h (E2_EXTRA_SOURCES)",
+    "lib/core/src/orch_spend_figures.cpp": "E2-SPD1: the daily cap's and the monthly warning's owner notices and "
+    "the screen's daily-cap line, device copy sent to the owner's chat (on engine 2 recorded in that conversation as "
+    "the device's own notice, E2-NTC1, as the spend ceiling's notices are), never system text, a tool description or "
+    "a tool result; engine-1 images never call them",
     "src/agent/migrate_device.cpp": "E2-MIG: the earlier engine's import; its literals are log lines and the test "
     "console's TXASIDE answers (test builds), never sent to a model",
     "nimbusd/src/engine2_parity.h": "E2-P-HOST2: the hosted daemon's engine-2 parts: the owner-facing binding lines "

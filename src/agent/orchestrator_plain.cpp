@@ -123,6 +123,7 @@
 #include "safety_activity_store.h"   // safety::record - a call the rails refused (lane E2-P-SURF)
 #include "nimbus/harness/plain/waiting.h"            // the messages kept during the read-in (E2-FIX13)
 #include "nimbus/orch/turn_journal.h"              // kTurnSourceOwner - the crash journal (E2-FIX12)
+#include "nimbus/orch/provider_caps.h"               // spendStop, dayStopLine (E2-SPD1)
 #include "nimbus/orch/spend_ceiling.h"               // kSpendFrozenError - a routine waits while frozen
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope
 #include "nimbus/harness/log.h"           // hlog::setSink - the harness lines into alog
@@ -170,6 +171,10 @@ constexpr const char* kTextModeLine =
     "reminders or notes. To check it, tap Save & Verify on the device's web page under Assistant > Models.";
 constexpr const char* kFrozenLine =
     "Not answered: this month's spending limit is reached. Raise it on the device's web page under Assistant > Usage.";
+// Lane E2-SPD1: the line of the rule that stops paid calls now (the gate just decided it): today's cap or the month's.
+const char* frozenLine() {
+  return nimbus::orch::spendStop() == nimbus::orch::SpendStop::Day ? nimbus::orch::dayStopLine() : kFrozenLine;
+}
 // Lane E2-P-TOOLS: after a head switch the owner asked for, the model that answers from now on.
 constexpr const char* kHeadSwitchedLine = "Done. From now on, %s answers you.";
 // Lane E2-REP1: the switch was accepted but the device could not store it (the head is unchanged).
@@ -994,7 +999,7 @@ void limitsInTurn(plain::ChatBindingDeps& d) {
     nimbus::orch::notePendingUsage(p.c_str(), m.c_str(), nimbus::orch::TokenUsage{}, u);
   };
   d.paidHeld = [](const std::string& p) -> std::string {
-    if (!nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire)) return kFrozenLine;
+    if (!nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire)) return frozenLine();
     return store::providerOverBudget(String(p.c_str())) ? plain::overBudgetLine(p) : std::string();
   };
 }
@@ -1565,7 +1570,7 @@ void tellHeldLost() {
 // The line a message gets when no engine-2 turn can run for it; empty: a turn can run.
 const char* refusalFor(const String& host) {
   if (!store::providerHasKey(host)) return kNoKeyLine;
-  if (spend::frozen()) return kFrozenLine;
+  if (spend::frozen()) return frozenLine();
   return nullptr;
 }
 
@@ -3486,6 +3491,8 @@ int32_t utcOffsetAt(uint32_t unixSec) {
   else if (days < -1) days = 1;   // and the reverse
   return days * 1440 + (local.tm_hour - utc.tm_hour) * 60 + (local.tm_min - utc.tm_min);
 }
+
+bool tellChat(const String& chatId, const String& text) { return sayInstead(chatId, text.c_str()); }
 
 }  // namespace orchestrator
 }  // namespace agent

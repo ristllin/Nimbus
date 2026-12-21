@@ -18,6 +18,8 @@
 #include "nimbus/harness/plain/head_slot.h"   // kHeadSlots - the switch follows the slots (E2-R8a)
 #include "nimbus/orch/models_tool.h"   // registerModelsTool - models.list on a private registry
 #include "orchestrator.h"              // fillDeviceApplyDeps, inScheduledTurn, currentChat, turnInFlight
+#include "budget_command.h"            // proposeFromAssistant, changeRefusal (E2-SPD1)
+#include "spend_ceiling_store.h"       // the spending figures (E2-SPD1)
 #include "store.h"                     // ttsEnabled - the voice-replies switch, read at call time
 #include "nimbus/orch/head_switch.h"   // parkPause - the head-switch guard (G86)
 
@@ -84,6 +86,29 @@ void registerPlainDevice(nimbus::orch::ToolRegistry& reg) {
                                                             : plaindevice::LightPlace::NotShown;
   };
   c.brightOvr = [] { return store::brightOvr(); };
+  // E2-SPD1: the four spending figures through the web page's setters; a cap's raise or removal is /budget's proposal.
+  c.spend.current = [](int k) -> uint64_t {
+    const spend::Figures f = spend::figures();
+    return k == nimbus::orch::kFigDailyWarn ? f.dailyWarn
+           : k == nimbus::orch::kFigMonthWarn ? f.monthWarn
+           : k == nimbus::orch::kFigDailyCap  ? f.dayCap
+                                              : f.monthCap;
+  };
+  c.spend.set = [](int k, uint64_t micro) {
+    switch (k) {
+      case nimbus::orch::kFigDailyWarn: return spend::setDailyWarnMicro(micro);
+      case nimbus::orch::kFigMonthWarn: return spend::setMonthWarnMicro(micro);
+      case nimbus::orch::kFigDailyCap: return spend::setDayCapMicro(micro);
+      default: return spend::setLimitMicro(micro);
+    }
+  };
+  c.spend.allowed = [](const std::string& chat) { return budget::changeAllowed(String(chat.c_str())); };
+  c.spend.propose = [](const std::string& chat, bool day, uint64_t micro) {
+    return budget::proposeFromAssistant(String(chat.c_str()), day, micro);
+  };
+  c.spend.applied = [](const std::string& chat, const std::string& what) {
+    budget::noteAssistantChange(String(chat.c_str()), what);
+  };
   plaindevice::registerDeviceFamilies(reg, h, c);
 }
 

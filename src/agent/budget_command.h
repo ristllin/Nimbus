@@ -52,6 +52,20 @@ void noteTurnEnd(const std::string& host, const std::string& model, const std::s
 // Usage page's record, source "device". Poll task only.
 void recordDeviceNote(const std::string& text);
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SPD1 (engine 2): whether the turn on `chatId` may change a spending figure (orch::spendChangeAllowed with
+// the turn's voice-note flag).
+bool changeAllowed(const String& chatId);
+// The assistant asked, in the owner's turn on `chatId`, to raise or remove a cap (`day`: the daily cap, else the
+// monthly cap; `micro` 0 = remove): the proposal /budget makes waits for the owner's typed /budget confirm from that
+// chat, and the device sends him its own words for it (or why it cannot: no clock, a refused plan) through the
+// notice route. Whether the line went out.
+bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro);
+// A figure the assistant changed at once (`what`: the change record's line): the device log, the Usage page's
+// record and one device line to the owner in that chat.
+void noteAssistantChange(const String& chatId, const std::string& what);
+#endif
+
 // The newest 3 applied changes for the Usage page, newest first:
 // [{"t":<epoch s, 0 = clock unset>,"src":"telegram"|"web"|"serial","text":".."}].
 std::string changesJson();

@@ -12,6 +12,9 @@ import { readFileSync } from 'node:fs';
 export const CEILING = {
   limitCents: 2000, spentCents: 640, frozen: false, ownerSet: false, active: true, month: 202610,
   resetsOn: '1 November', saved: true, loaded: true, dailyWarnCents: 0, todayCents: 120,
+  // Lane E2-SPD1 (engine 2): the daily cap and the monthly warning (0 = none, the built-in warning), the rule that
+  // stops paid calls now ("", "month" or "day").
+  dayCapCents: 0, monthWarnCents: 0, stop: '',
   providers: [],
 };
 

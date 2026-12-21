@@ -106,6 +106,11 @@ std::string pausedLine(const LimitsView& v) {
   if (v.frozen)
     return "Paused now: everything, because your limit for everything is reached." +
            (items.empty() ? std::string() : " Also paused: " + joinList(items) + ".");
+#if NIMBUS_SPEND_FIGURES
+  if (isDayStop(v))
+    return "Paused now: everything until midnight, because your daily cap is reached." +
+           (items.empty() ? std::string() : " Also paused: " + joinList(items) + ".");
+#endif
   return items.empty() ? std::string("Everything is running.") : "Paused now: " + joinList(items) + ".";
 }
 
@@ -125,13 +130,22 @@ std::string rowLine(const LimitsView& v, const LimitRow& r) {
 
 std::string todayLine(const LimitsView& v) {
   return "Today: " + formatUsd(v.todayMicro) +
-         (v.dailyWarnMicro ? "; you're alerted at " + formatUsd(v.dailyWarnMicro) + "." : std::string("."));
+         (v.dailyWarnMicro ? "; you're alerted at " + formatUsd(v.dailyWarnMicro) : std::string()) +
+#if NIMBUS_SPEND_FIGURES
+         (dayCapOf(v) ? dayCapClause(v.dayCapMicro, isDayStop(v)) : std::string()) +
+#endif
+         ".";
 }
 
 std::string hintLine(const LimitsView& v) {
   if (v.frozen)
     return "To raise the limit for everything, send " + liftCommand(kBudgetAll, v.limitMicro, v.spentMicro) +
            " and then /budget confirm, or change it under Assistant > Usage.";
+#if NIMBUS_SPEND_FIGURES
+  if (isDayStop(v))
+    return "To raise today's cap, send " + liftCommand(kBudgetDay, v.dayCapMicro, v.todayMicro) +
+           " and then /budget confirm, or change it under Assistant > Usage.";
+#endif
   for (const LimitRow& r : v.rows)
     if (r.atLimit())
       return "To raise the " + nounOf(r.provider) + " limit, send " + liftCommand(r.provider, r.capMicro, r.spentMicro) +
@@ -205,6 +219,17 @@ std::vector<std::string> providerEffects(const BudgetPlan& p, const LimitsView& 
   return out;
 }
 
+#if NIMBUS_SPEND_FIGURES
+// Lane E2-SPD1: what the daily cap's change does today ("" nothing to say).
+std::string dayEffect(const BudgetPlan& p, bool now) {
+  if (p.overallFrozenAfter) return "The assistant stays paused: this month's limit for everything is reached.";
+  if (p.targetFrozenAfter && p.targetFrozenBefore)
+    return "The assistant stays paused until midnight: today's spending is over the new cap.";
+  if (p.targetFrozenAfter) return std::string("Today's spending is already at or over it, so the assistant pauses until midnight") + (now ? " now." : " once you confirm.");
+  return p.targetFrozenBefore ? std::string("The assistant can answer again") + (now ? " now." : " once you confirm.") : std::string();
+}
+#endif
+
 std::vector<std::string> overallEffects(const BudgetPlan& p, const LimitsView& v, bool now) {
   std::vector<std::string> out;
   const std::string when = now ? " now." : " once you confirm.";
@@ -225,6 +250,12 @@ std::vector<std::string> overallEffects(const BudgetPlan& p, const LimitsView& v
 
 // Every effect line of a change, each on its own line.
 std::string effects(const BudgetPlan& p, const LimitsView& v, bool now) {
+#if NIMBUS_SPEND_FIGURES
+  if (isDay(p)) {
+    const std::string line = dayEffect(p, now);
+    return line.empty() ? line : "\n" + line;
+  }
+#endif
   const std::vector<std::string> lines = p.overall ? overallEffects(p, v, now) : providerEffects(p, v, now);
   std::string s;
   for (const std::string& l : lines) s += "\n" + l;
@@ -237,6 +268,9 @@ std::string questionLine(const BudgetPlan& p) {
     return p.overallActiveBefore ? "Change the monthly limit for everything from " + formatUsd(p.fromMicro) + " to " +
                                        formatUsd(p.toMicro) + "?"
                                  : "Turn on a monthly limit of " + formatUsd(p.toMicro) + " for everything?";
+#if NIMBUS_SPEND_FIGURES
+  if (isDay(p)) return dayPlanText(DayText::Question, p);
+#endif
   if (p.req.verb == BudgetVerb::Off) return "Remove the " + noun + " monthly limit of " + formatUsd(p.fromMicro) + "?";
   return p.fromMicro ? "Change the " + noun + " monthly limit from " + formatUsd(p.fromMicro) + " to " +
                            formatUsd(p.toMicro) + "?"
@@ -248,6 +282,9 @@ std::string doneLine(const BudgetPlan& p) {
   if (p.overall)
     return "Done. The monthly limit for everything is now " + formatUsd(p.toMicro) +
            (p.overallActiveBefore ? " (it was " + formatUsd(p.fromMicro) + ")." : std::string(" (it was off)."));
+#if NIMBUS_SPEND_FIGURES
+  if (isDay(p)) return dayPlanText(DayText::Done, p);
+#endif
   if (p.req.verb == BudgetVerb::Off)
     return "Done. The " + noun + " monthly limit of " + formatUsd(p.fromMicro) + " is removed.";
   return "Done. The " + noun + " monthly limit is now " + formatUsd(p.toMicro) +
@@ -312,6 +349,9 @@ std::string usageText(const LimitsView& v) {
 std::string proposalText(const BudgetPlan& p, const LimitsView& v) {
   if (p.verdict != BudgetVerdict::Ok) return p.why;
   const std::string spent = p.overall ? "Spend so far this month: " + formatUsd(p.spentMicro) + "."
+#if NIMBUS_SPEND_FIGURES
+                            : isDay(p)   ? dayPlanText(DayText::Spent, p)
+#endif
                                       : capitalFirst(nounOf(p.req.target)) + " spend so far: " + formatUsd(p.spentMicro) +
                                             ".";
   return questionLine(p) + "\n" + spent + effects(p, v, false) + "\nSend /budget confirm within " + minutesText() +
@@ -384,6 +424,9 @@ std::string modelText(const ModelFacts& f) {
 }
 
 std::string changeSummary(const BudgetPlan& p) {
+#if NIMBUS_SPEND_FIGURES
+  if (isDay(p)) return dayPlanText(DayText::Summary, p);
+#endif
   if (p.overall)
     return "Monthly limit for everything changed from " + (p.overallActiveBefore ? formatUsd(p.fromMicro) : std::string("off")) +
            " to " + formatUsd(p.toMicro);

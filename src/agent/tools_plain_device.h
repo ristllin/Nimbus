@@ -11,6 +11,7 @@
 // handlers and deps are bound in tools_plain_device.cpp.
 #include <ArduinoJson.h>
 
+#include <cstring>
 #include <functional>
 #include <string>
 #include <utility>
@@ -23,6 +24,7 @@
 #include "nimbus/harness/plain/texts.h"     // tool_results::kControl*
 #include "nimbus/harness/plain/turn.h"      // Deferred, deferredCode
 #include "nimbus/orch/action_rules.h"       // actionRefusal, actionCaller
+#include "nimbus/orch/budget_command.h"    // kSpendFigureKeys, spendChangeNeedsConfirm (E2-SPD1)
 #include "nimbus/orch/tool_registry.h"
 
 namespace nimbus {
@@ -73,6 +75,19 @@ struct Handlers {
   Handler modelsList;
 };
 
+// Lane E2-SPD1: the spending figures device_control takes (nimbus/orch/budget_command.h kSpendFigureKeys, USD cents;
+// the web page's fields and setters): a warning, and a cap set where there was none or lowered, apply at once; a
+// cap's raise or removal is the owner's /budget proposal, applied only by his typed confirm.
+struct SpendControl {   // plain functions: no copy, nothing allocated
+  uint64_t (*current)(int figure) = nullptr;                  // micro-USD; spendCeil: the cap in force (0 = off)
+  bool (*set)(int figure, uint64_t micro) = nullptr;          // false: not stored
+  bool (*allowed)(const std::string& chat) = nullptr;         // a chat that may change money settings now
+  // A cap's raise or removal (`day`: the daily cap): the device sends the owner its proposal; whether it went.
+  bool (*propose)(const std::string& chat, bool day, uint64_t micro) = nullptr;
+  // A figure applied at once: the change record and one device line to the owner (`what`: the record's words).
+  void (*applied)(const std::string& chat, const std::string& what) = nullptr;
+};
+
 // What device_control reads at call time: the turn's unattended flag and chat, and the executors.
 struct ControlDeps {
   std::function<bool()> unattended;
@@ -82,6 +97,7 @@ struct ControlDeps {
   // and the owner's brightness override (the shown brightness is capped without it). Unset: an LED ring, capped.
   std::function<LightPlace()> lightPlace;
   std::function<bool()> brightOvr;
+  SpendControl spend;   // E2-SPD1 (unset: the figures are not keys of this device)
 };
 
 // `name` with its engine-2 declaration over `h`; false when either is missing.
@@ -154,6 +170,65 @@ inline LightPlace placeOf(const ControlDeps* facts) {
   return facts && facts->lightPlace ? facts->lightPlace() : LightPlace::LedRing;
 }
 
+// The figures a config object carries (a bit per SpendFigure).
+inline unsigned spendFiguresIn(ArduinoJson::JsonObjectConst cfg) {
+  unsigned bits = 0;
+  for (int k = 0; k < nimbus::orch::kSpendFigureCount; ++k)
+    if (!cfg[nimbus::orch::kSpendFigureKeys[k]].isNull()) bits |= 1u << k;
+  return bits;
+}
+// One spending figure: applied at once, or (a cap raised or removed) the owner's proposal, which the device sends
+// him itself. The result names the key and the amount only; the owner's words are the device's (never the model's).
+inline std::string spendFigure(int k, ArduinoJson::JsonVariantConst v, const std::string& chat, const SpendControl& s) {
+  namespace tr = plain::texts::tool_results;
+  const std::string key = nimbus::orch::kSpendFigureKeys[k];
+  if (!v.is<uint64_t>() || v.as<uint64_t>() > 10000000ULL) return tr::kControlNotApplied + key;   // not USD cents
+  const uint64_t micro = v.as<uint64_t>() * 10000ULL;   // at most 100,000 USD (no overflow)
+  if (nimbus::orch::spendChangeNeedsConfirm(k, s.current ? s.current(k) : 0, micro)) {
+    const bool sent = s.propose && s.propose(chat, k == nimbus::orch::kFigDailyCap, micro);
+    return tr::kControlNotApplied + key + (sent ? tr::kSpendSent : "");
+  }
+  const bool tooLow = nimbus::orch::spendFigureIsCap(k) && micro && micro < nimbus::orch::SpendCeiling::kMinLimitMicro;
+  if (tooLow || !s.set || !s.set(k, micro)) return tr::kControlNotApplied + key;
+  if (s.applied) s.applied(chat, nimbus::orch::figureChangeText(k, micro));
+  return tr::kControlApplied + key + ' ' + nimbus::orch::formatUsd(micro);
+}
+
+// E2-SPD1: a config action carrying spending figures, alone (its "type" aside); each figure under its own action rule.
+inline nimbus::orch::ToolResult spendControl(ArduinoJson::JsonObjectConst cfg, unsigned bits, bool typed,
+                                             const nimbus::orch::ActionCaller& caller, const std::string& chat,
+                                             const SpendControl& s) {
+  namespace tr = plain::texts::tool_results;
+  size_t n = typed ? 1 : 0;   // the typed form's own "type"
+  for (unsigned b = bits; b; b &= b - 1) ++n;
+  if (n != cfg.size()) return nimbus::orch::ToolResult::fail(tr::kControlNotApplied + std::string(tr::kControlKeys) + controlKeys());
+  const bool allowed = s.allowed && s.allowed(chat);   // never a group, a member, a voice turn or no chat
+  std::string out;
+  for (int k = 0; k < nimbus::orch::kSpendFigureCount; ++k) {
+    if (!(bits >> k & 1)) continue;
+    const char* key = nimbus::orch::kSpendFigureKeys[k];
+    const std::string rule = nimbus::orch::actionRefusal(nimbus::orch::configKnobKey(key), caller);
+    if (!out.empty()) out += '\n';
+    out += !rule.empty() ? tr::kControlNotApplied + rule
+           : allowed     ? spendFigure(k, cfg[key], chat, s)
+                         : tr::kControlNotApplied + std::string(key);
+  }
+  return nimbus::orch::ToolResult::ok(out);
+}
+
+// A config object in its knobs' form (knobForm), keyed or typed (`typed`); null for any other action.
+inline ArduinoJson::JsonObject configKnobForm(ArduinoJson::JsonDocument& doc, bool& typed) {
+  ArduinoJson::JsonObject cfg;
+  if (doc[kConfig].is<ArduinoJson::JsonObject>()) knobForm(cfg = doc[kConfig].as<ArduinoJson::JsonObject>());
+  else if ((typed = doc["type"] == kConfig)) knobForm(cfg = doc.as<ArduinoJson::JsonObject>());
+  return cfg;
+}
+
+// E2-SPD1: the spending figures a config action carries, on a device that takes them (0: none).
+inline unsigned spendFigures(const ControlDeps* facts, ArduinoJson::JsonObjectConst cfg) {
+  return facts && facts->spend.set ? spendFiguresIn(cfg) : 0;   // a null object reads none
+}
+
 // What the applier did (defined after deviceControl, which reads it).
 inline std::string appliedText(const DeviceOutcome& dev, const std::string& unknown, const std::string& risk);
 
@@ -179,8 +254,10 @@ inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, co
   if (!given.is<ArduinoJson::JsonObjectConst>()) return ToolResult::fail(plain::argTypeText("action", "object", controlKeys()));
   ArduinoJson::JsonDocument doc;
   doc.set(given);   // a config object in its knobs' form (knobForm), keyed or typed
-  if (doc[kConfig].is<ArduinoJson::JsonObject>()) knobForm(doc[kConfig].as<ArduinoJson::JsonObject>());
-  else if (doc["type"] == kConfig) knobForm(doc.as<ArduinoJson::JsonObject>());
+  bool typed = false;
+  const ArduinoJson::JsonObject cfg = configKnobForm(doc, typed);
+  if (const unsigned figures = spendFigures(facts, cfg))
+    return spendControl(cfg, figures, typed, nimbus::orch::actionCaller(who, unattended), chat, facts->spend);
   const ArduinoJson::JsonVariantConst action = doc.as<ArduinoJson::JsonVariantConst>();
   const nimbus::orch::ValidatedAction va = nimbus::orch::validateAction(action);
   const std::string notRead = notReadPart(action, va);

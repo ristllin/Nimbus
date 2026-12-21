@@ -2,6 +2,7 @@
 
 #include "nimbus/orch/budget_command.h"   // liftSentence: the freeze notice names the command
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -25,6 +26,11 @@ LocalDate localDateOf(time_t now) {
   d.month = tmv.tm_mon + 1;
   d.day = tmv.tm_mday;
   return d;
+}
+
+uint32_t localDayKeyOf(time_t now) {
+  const LocalDate d = localDateOf(now);
+  return d.valid() ? civilDayKey(d.year, d.month, d.day) : 0;
 }
 
 // ---- the provider caps -----------------------------------------------------------
@@ -195,10 +201,19 @@ bool DaySpend::roll(uint32_t today) {
     if (dayKey != 0) {
       spentMicro = 0;
       told = 0;
+#if NIMBUS_SPEND_FIGURES
+      capTold = 0;
+#endif
     }
     dayKey = today;
     return true;
   }
+  // Lane E2-SPD1: a clock stepped back a day or two keeps the day it had reached, so the clock's return is not a new
+  // day (a second allowance under the daily cap). Further back is a wrong clock corrected: the day follows it, the
+  // count stays (the earlier rule).
+#if NIMBUS_SPEND_FIGURES
+  if (dayKey - today <= kDayStepBackHeld) return false;
+#endif
   dayKey = today;
   return true;
 }
@@ -227,6 +242,69 @@ bool DaySpend::setThreshold(uint64_t micro) {
   return true;
 }
 
+bool DaySpend::capWith(uint64_t pendingMicro) const {
+  return capMicro && addSatMicro(spentMicro, pendingMicro) >= capMicro;
+}
+
+bool DaySpend::capOwed(NoticeChannel ch) const {
+  return chatChannel(ch) && capWith(0) && !(capTold & bitOf(ch));
+}
+
+bool DaySpend::markCap(NoticeChannel ch) {
+  if (capTold & bitOf(ch)) return false;
+  capTold |= bitOf(ch);
+  return true;
+}
+
+bool DaySpend::setCap(uint64_t micro) {
+  if (micro == capMicro) return false;
+  capMicro = micro;
+  if (!capWith(0)) capTold = 0;   // a raised (or removed) cap tells again when reached
+  return true;
+}
+
+// ---- the month: the owner's warning ----------------------------
+
+bool MonthSpend::owed(NoticeChannel ch, uint32_t month, uint64_t spentMicro) const {
+  if (!chatChannel(ch) || !warnMicro || !month || spentMicro < warnMicro) return false;
+  return warnMonth != month || !(warnTold & bitOf(ch));
+}
+
+bool MonthSpend::mark(NoticeChannel ch, uint32_t month) {
+  if (warnMonth != month) {
+    warnMonth = month;
+    warnTold = 0;
+  }
+  if (warnTold & bitOf(ch)) return false;
+  warnTold |= bitOf(ch);
+  return true;
+}
+
+bool MonthSpend::setWarn(uint64_t micro, uint32_t month, uint64_t spentMicro) {
+  if (micro == warnMicro) return false;
+  warnMicro = micro;
+  if (warnMonth == month && spentMicro < micro) warnTold = 0;   // a raised warning tells again
+  return true;
+}
+
+
+// ---- the one stop decision ----------------------------------------------------------
+
+SpendStop spendStopFor(const SpendCeiling& c, const DaySpend& d, uint64_t pendingMicro) {
+  if (c.frozenWith(pendingMicro)) return SpendStop::Month;
+  return d.capWith(pendingMicro) ? SpendStop::Day : SpendStop::None;
+}
+
+namespace {
+std::atomic<uint8_t> g_stop{0};
+}  // namespace
+
+void noteSpendStop(SpendStop s) { g_stop.store((uint8_t)s); }
+SpendStop spendStop() { return (SpendStop)g_stop.load(); }
+const char* spendStopSlug(SpendStop s) {
+  return s == SpendStop::Month ? "month" : s == SpendStop::Day ? "day" : "";
+}
+
 // ---- the file --------------------------------------------------------------------
 
 std::string serializeCeilingFile(const SpendCeiling& c, const DaySpend& d, const ProviderCaps& p) {
@@ -240,6 +318,17 @@ std::string serializeCeilingFile(const SpendCeiling& c, const DaySpend& d, const
     snprintf(buf, sizeof(buf), ";p|%s|%lu|%llu|%d|%u|%d", r.provider, (unsigned long)r.periodKey,
              (unsigned long long)r.spentMicro, r.frozen ? 1 : 0, (unsigned)r.noticesSent,
              r.warned ? 1 : 0);
+    s += buf;
+  }
+  return s;
+}
+
+std::string serializeSpendFigures(const DaySpend& d, const MonthSpend& m) {
+  std::string s;
+  char buf[96];
+  if (d.capMicro || d.capTold || m.warnMicro || m.warnTold) {   // nothing set: the earlier file byte for byte
+    snprintf(buf, sizeof(buf), ";f|%llu|%u|%llu|%lu|%u", (unsigned long long)d.capMicro, (unsigned)d.capTold,
+             (unsigned long long)m.warnMicro, (unsigned long)m.warnMonth, (unsigned)m.warnTold);
     s += buf;
   }
   return s;
@@ -288,6 +377,20 @@ void parseDay(const std::vector<std::string>& main, DaySpend& d) {
   d.told = (uint8_t)(v[3] & 0x07);
 }
 
+// Lane E2-SPD1: `n` '|'-separated whole decimals after `at` (a group's tag), the group's end next (';', a line end or
+// the end); false for anything else (the group is skipped).
+bool groupNumbers(const char* at, uint64_t* v, int n) {
+  for (int i = 0; i < n; ++i) {
+    if (*at++ != '|' || *at < '0' || *at > '9') return false;
+    v[i] = 0;
+    for (; *at >= '0' && *at <= '9'; ++at) {
+      if (v[i] > (UINT64_MAX - 9) / 10) return false;
+      v[i] = v[i] * 10 + (uint64_t)(*at - '0');
+    }
+  }
+  return *at == ';' || *at == '\n' || *at == '\r' || *at == '\0';
+}
+
 void parseRow(const std::string& g, ProviderCaps& p) {
   const std::vector<std::string> f = splitFields(g);
   if (f.size() < 7 || f[0] != "p" || !validProvider(f[1]) || p.n >= ProviderCaps::kMaxRows) return;
@@ -329,6 +432,22 @@ bool deserializeCeilingFile(const std::string& text, SpendCeiling& c, DaySpend& 
   }
   for (size_t i = 2; i < groups.size(); ++i) parseRow(groups[i], p);
   return true;
+}
+
+void deserializeSpendFigures(const std::string& text, DaySpend& d, MonthSpend& m) {
+  m = MonthSpend();
+  d.capMicro = 0;
+  d.capTold = 0;
+  for (const char* g = std::strchr(text.c_str(), ';'); g; g = std::strchr(g + 1, ';')) {
+    uint64_t v[5];
+    if (g[1] == 'f' && groupNumbers(g + 2, v, 5)) {   // a bad figures group: no cap, the built-in warning
+      d.capMicro = v[0] > SpendCeiling::kMaxLimitMicro ? SpendCeiling::kMaxLimitMicro : v[0];
+      d.capTold = (uint8_t)(v[1] & 0x07);
+      m.warnMicro = v[2] > SpendCeiling::kMaxLimitMicro ? SpendCeiling::kMaxLimitMicro : v[2];
+      m.warnMonth = (uint32_t)v[3];
+      m.warnTold = (uint8_t)(v[4] & 0x07);
+    }
+  }
 }
 
 // ---- copy ------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 
 #include "nimbus/orch/budget.h"          // HistoryProfile (lane RB-BG: /budget profile)
 #include "nimbus/orch/provider_caps.h"   // providerName
@@ -54,7 +55,11 @@ std::string quoted(const std::string& w) {
 std::string targetsText() {
   std::string s;
   for (const std::string& p : budgetProviders()) s += p + ", ";
+#if NIMBUS_SPEND_FIGURES
+  return s + "all or day";
+#else
   return s + "or all";
+#endif
 }
 
 BudgetRequest errorOf(const std::string& why) {
@@ -178,6 +183,9 @@ BudgetRequest setOf(const std::vector<std::string>& w, BudgetRequest r) {
 
 std::string limitWhat(const BudgetPlan& p) {
   if (p.overall) return "the limit for everything";
+#if NIMBUS_SPEND_FIGURES
+  if (isDay(p)) return "the daily cap";
+#endif
   const std::string n = providerName(p.req.target);
   return (n.rfind("your ", 0) == 0 ? "the " + n.substr(5) : "the " + n) + " limit";
 }
@@ -204,6 +212,20 @@ void planProvider(BudgetPlan& p, const LimitsView& v) {
   p.overallFrozenAfter = c.frozenWith(0);
   p.overallLimitAfter = c.limitMicro;
 }
+
+#if NIMBUS_SPEND_FIGURES
+// Lane E2-SPD1: the daily cap; the monthly rules stay as they are.
+void planDay(BudgetPlan& p, const LimitsView& v) {
+  p.fromMicro = v.dayCapMicro;
+  p.spentMicro = v.todayMicro;
+  p.toMicro = p.req.verb == BudgetVerb::Off ? 0 : p.req.micro;
+  p.targetFrozenBefore = p.fromMicro && p.spentMicro >= p.fromMicro;
+  p.targetFrozenAfter = p.toMicro && p.spentMicro >= p.toMicro;
+  p.overallActiveAfter = p.overallActiveBefore;
+  p.overallFrozenAfter = p.overallFrozenBefore;
+  p.overallLimitAfter = v.limitMicro;
+}
+#endif
 
 void planOverall(BudgetPlan& p, const LimitsView& v) {
   p.fromMicro = v.active ? v.limitMicro : 0;
@@ -239,15 +261,32 @@ std::string providerForceNeeded(const BudgetPlan& p, const LimitsView& v) {
   return std::string();
 }
 
+// Lane E2-SPD1: a provider's own limit is the target (not the overall ceiling, not the daily cap).
+bool providerTarget(const BudgetPlan& p) {
+#if NIMBUS_SPEND_FIGURES
+  if (isDay(p)) return false;
+#endif
+  return !p.overall;
+}
+
+// " a day" for the daily cap, else " a month".
+const char* periodWord(const BudgetPlan& p) {
+#if NIMBUS_SPEND_FIGURES
+  if (isDay(p)) return " a day";
+#endif
+  (void)p;
+  return " a month";
+}
+
 std::string forceNeeded(const BudgetPlan& p, const LimitsView& v) {
   if (p.req.force) return std::string();
-  if (!p.overall) {
+  if (providerTarget(p)) {
     const std::string why = providerForceNeeded(p, v);
     if (!why.empty()) return why;
   }
   if (p.req.verb == BudgetVerb::Set && budgetNeedsForce(p.fromMicro, p.toMicro))
     return p.toMicro > BudgetBounds::kNoForceMaxMicro
-               ? formatUsd(p.toMicro) + " a month is a big limit." + forceAgain(p)
+               ? formatUsd(p.toMicro) + periodWord(p) + " is a big limit." + forceAgain(p)
                : "That's more than " + std::to_string(BudgetBounds::kMaxRaiseFactor) + " times the current " +
                      formatUsd(p.fromMicro) + "." + forceAgain(p);
   return std::string();
@@ -260,6 +299,11 @@ std::string refusedWhy(const BudgetPlan& p) {
   if (p.req.verb != BudgetVerb::Set) return std::string();
   const bool low = p.req.micro < BudgetBounds::kMinMicro;
   if (!low && p.req.micro <= BudgetBounds::kMaxMicro) return std::string();
+#if NIMBUS_SPEND_FIGURES
+  if (isDay(p))
+    return std::string(low ? "The lowest" : "The highest") + " daily cap you can set is " +
+           formatUsd(low ? BudgetBounds::kMinMicro : BudgetBounds::kMaxMicro) + ".";
+#endif
   return std::string(low ? "The lowest" : "The highest") + " monthly limit you can set is " +
          formatUsd(low ? BudgetBounds::kMinMicro : BudgetBounds::kMaxMicro) + "." +
          (low && !p.overall ? " To remove a limit for one AI service, send /budget " + p.req.target + " off." : "");
@@ -267,6 +311,10 @@ std::string refusedWhy(const BudgetPlan& p) {
 
 // Why a change changes nothing ("" when it does).
 std::string unchangedWhy(const BudgetPlan& p, const LimitsView& v) {
+#if NIMBUS_SPEND_FIGURES
+  if (p.req.verb == BudgetVerb::Off && isDay(p))
+    return p.fromMicro ? std::string() : std::string("There's no daily cap. Nothing to change.");
+#endif
   if (p.req.verb == BudgetVerb::Off)
     return p.fromMicro ? std::string() : capitalFirst(providerName(p.req.target)) + " has no monthly limit. Nothing to change.";
   const bool same = p.overall ? (v.active && v.ownerSet && v.limitMicro == p.toMicro) : p.fromMicro == p.toMicro;
@@ -299,6 +347,9 @@ std::vector<std::string> budgetProviders() {
 std::string budgetTargetSlug(const std::string& word) {
   const std::string w = lower(word);
   if (w == kBudgetAll) return kBudgetAll;
+#if NIMBUS_SPEND_FIGURES
+  if (w == kBudgetDay) return kBudgetDay;
+#endif
   if (w == "z.ai") return "zai";
   for (const std::string& p : budgetProviders())
     if (w == p) return w;
@@ -440,6 +491,11 @@ bool limitsViewFromJson(const std::string& stateJson, LimitsView& out) {
   out.resetsOn = (const char*)(d["resetsOn"] | "");
   out.dailyWarnMicro = (d["dailyWarnCents"] | (uint64_t)0) * kCent;
   out.todayMicro = (d["todayCents"] | (uint64_t)0) * kCent;
+#if NIMBUS_SPEND_FIGURES   // lane E2-SPD1
+  out.dayCapMicro = (d["dayCapCents"] | (uint64_t)0) * kCent;
+  out.monthWarnMicro = (d["monthWarnCents"] | (uint64_t)0) * kCent;
+  out.dayStop = std::strcmp(d["stop"] | "", "day") == 0;
+#endif
   out.rows.clear();
   for (JsonObjectConst p : d["providers"].as<JsonArrayConst>()) {
     LimitRow r;
@@ -477,6 +533,12 @@ BudgetPlan planBudgetChange(const BudgetRequest& req, const LimitsView& v) {
   const SpendCeiling before = ceilingOf(v);
   p.overallActiveBefore = before.active();
   p.overallFrozenBefore = v.frozen || before.frozenWith(0);
+#if NIMBUS_SPEND_FIGURES
+  p.day = req.target == kBudgetDay;
+  if (p.day)
+    planDay(p, v);
+  else
+#endif
   if (p.overall)
     planOverall(p, v);
   else
@@ -485,8 +547,37 @@ BudgetPlan planBudgetChange(const BudgetRequest& req, const LimitsView& v) {
   return p;
 }
 
+#if NIMBUS_SPEND_FIGURES
+bool spendChangeAllowed(const std::string& chat, bool voiceNote) {
+  return !chat.empty() && budgetAccessFor(chat, /*owner=*/true, voiceNote) == BudgetAccess::Full;
+}
+#endif
+
+#if NIMBUS_SPEND_FIGURES
+BudgetPlan proposeAssistantCap(BudgetConfirm& confirm, const std::string& chat, bool day, uint64_t micro,
+                               const LimitsView& v, uint64_t nowMs) {
+  BudgetRequest req;
+  req.verb = micro ? BudgetVerb::Set : BudgetVerb::Off;
+  req.target = day ? kBudgetDay : kBudgetAll;
+  req.micro = micro;
+  const BudgetPlan p = planBudgetChange(req, v);
+  confirm.offer(chat, p, nowMs, 0);   // a refused plan cancels a change that chat had waiting
+  return p;
+}
+#endif
+
+namespace {
+// Lane E2-SPD1: the same target kind (the daily cap or not).
+bool sameKind(const BudgetPlan& a, const BudgetPlan& b) {
+#if NIMBUS_SPEND_FIGURES
+  if (a.day != b.day) return false;
+#endif
+  return a.overall == b.overall;
+}
+}  // namespace
+
 bool samePlannedEffect(const BudgetPlan& a, const BudgetPlan& b) {
-  return a.verdict == BudgetVerdict::Ok && b.verdict == BudgetVerdict::Ok && a.overall == b.overall &&
+  return a.verdict == BudgetVerdict::Ok && b.verdict == BudgetVerdict::Ok && sameKind(a, b) &&
          a.req.target == b.req.target && a.req.verb == b.req.verb && a.fromMicro == b.fromMicro &&
          a.toMicro == b.toMicro && a.overallActiveBefore == b.overallActiveBefore &&
          a.overallActiveAfter == b.overallActiveAfter && a.overallFrozenBefore == b.overallFrozenBefore &&

@@ -62,6 +62,19 @@ bool     setLimitMicro(uint64_t micro);
 bool     setDailyWarnMicro(uint64_t micro);
 // The daily warning, lock-free (the default rule's check reads it on every turn).
 uint64_t dailyWarnMicro();
+#if NIMBUS_SPEND_FIGURES
+// Lane E2-SPD1 (engine 2): the owner's daily cap (0 = none; at it every paid call stops
+// until the local day changes) and monthly warning (0 = the built-in 80 percent warning of
+// the ceiling); false when not stored (nothing changed).
+bool     setDayCapMicro(uint64_t micro);
+bool     setMonthWarnMicro(uint64_t micro);
+// The four figures as they stand (micro-USD): monthCap is the ceiling in force (0 = off).
+struct Figures {
+  bool     loaded = false;
+  uint64_t dailyWarn = 0, monthWarn = 0, dayCap = 0, monthCap = 0;
+};
+Figures  figures();
+#endif
 // The owner changed a provider's budget: re-read the limits (a raised one lifts at once).
 void capsChanged();
 // Whether `provider` is at its monthly dollar limit, lock-free (the park's provider-limit
@@ -79,9 +92,14 @@ struct Owed {
   nimbus::orch::SpendCeiling::Notice global = nimbus::orch::SpendCeiling::Notice::None;
   nimbus::orch::ProviderCaps::Owed provider;
   bool daily = false;
+  nimbus::orch::FigureNotice figure = nimbus::orch::FigureNotice::None;   // lane E2-SPD1 (engine 2)
   bool any() const {
     return global != nimbus::orch::SpendCeiling::Notice::None ||
-           provider.kind != nimbus::orch::ProviderCaps::Owed::None || daily;
+           provider.kind != nimbus::orch::ProviderCaps::Owed::None || daily
+#if NIMBUS_SPEND_FIGURES
+           || figure != nimbus::orch::FigureNotice::None
+#endif
+        ;
   }
 };
 Owed nextNotice(nimbus::orch::NoticeChannel ch, std::string& text);

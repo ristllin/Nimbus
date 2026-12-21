@@ -287,7 +287,7 @@ inline constexpr ToolDecl kBehindMore[] = {
     {"device.control",
      "Change the device now, one action: config (settings, e.g. volume sfxVol 0-100), led, lights, tts. reboot and "
      "orch_model (switch the main model) run after this reply.",
-     R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol 0-100, ttsOn true|false (voice replies), ttsVoice, ledBrightness, sfxTheme, sfxLvlN, posture dark|calm|full, profile, theme, devName, cacheMin 5|60 (cache minutes), photosInView 2-6 (earlier photos as images), suggest true|false (daily setting tips); led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
+     R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol 0-100, ttsOn true|false (voice replies), ttsVoice, ledBrightness, sfxTheme, sfxLvlN, posture dark|calm|full, profile, theme, devName, cacheMin 5|60 (cache minutes), photosInView 2-6 (earlier photos as images), suggest true|false (daily setting tips), dailyWarn monthWarn (0 built-in) dailyCap spendCeil (0 none), USD cents, alone; led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
      nullptr},
     // E2-Z6 G38 (PC-0381): engine 1's memory.update, memory.pin, memory.delete and archive restore, one tool.
     {"memory.edit",
@@ -701,6 +701,9 @@ inline constexpr char kArgAn[] = "an ";
 // E2-BFIX4 (PC-0285): an unknown key's answer, "not applied: unsupported; action keys: " and the action
 // argument's own description (the declaration's words).
 inline constexpr char kControlKeys[] = "; action keys: ";
+// Lane E2-SPD1 (PC-0681): a cap's raise or removal through device_control is the owner's to confirm: the device sent
+// him its proposal (src/agent/tools_plain_device.h spendFigure).
+inline constexpr char kSpendSent[] = " (sent to the owner)";
 }  // namespace tool_results
 namespace probe {
 // Lane E2-R8a (router design section 3.3): the custom endpoint's verify asks once whether it takes a tool

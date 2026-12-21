@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "nimbus/orch/provider_caps.h"   // kSpendFigures (lane E2-SPD1)
 #include "nimbus/orch/budget_command.h"   // liftSentence: a pause notice names the command
 
 namespace nimbus {
@@ -303,6 +304,9 @@ std::string freezeNoticeText(const CeilingFacts& f) {
 std::string freezeScreenLine(const CeilingFacts&) { return "Assistant paused"; }
 
 std::string freezeScreenDetail(const CeilingFacts& f) {
+#if NIMBUS_SPEND_FIGURES
+  if (f.dayStop) return dayStopScreenDetail(f.dayCapMicro);
+#endif
   return "This month's " + formatUsd(f.limitMicro) + " limit is reached. Raise it on the web page.";
 }
 

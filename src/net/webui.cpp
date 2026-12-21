@@ -58,6 +58,7 @@
 #include "nimbus_board_batt.h"                 // effective battery divider selection (CUM-370)
 #include "nimbus_board_flip.h"                // explicit per-board display-flip base (CUM-189)
 #include "nimbus/orch/danger_zone.h"          // CUM-15 confirm phrases (one source of truth)
+#include "nimbus/orch/provider_caps.h"        // spendStop, dayStopLine (E2-SPD1)
 #include "nimbus/orch/provider_slots.h"       // CUM-213: canonical provider registry (one source)
 #include "nimbus/orch/model_key.h"            // usageModelKey - the mrate field's key
 #include "nimbus/orch/model_ledger.h"         // parseModelRateField, editableHas
@@ -2027,6 +2028,21 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     agent::spend::setDailyWarnMicro(micro);
     return true;
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-SPD1: the daily cap (1 to 100,000 USD in cents, 0 = no cap) and the monthly warning (from 1 cent,
+  // 0 = the built-in 80 percent warning), the same setters device.control writes.
+  if (n == "dailyCap" || n == "monthWarn") {
+    const bool cap = n == "dailyCap";
+    const uint64_t micro =
+        v == "0" ? 0 : nimbus::orch::parseCeilingCents(std::string(v.c_str()), cap ? nimbus::orch::SpendCeiling::kMinLimitMicro : 10000ULL);
+    if (v != "0" && micro == 0) {
+      err = "Enter whole cents (a cap from 100), or 0.";
+      return true;
+    }
+    (void)(cap ? agent::spend::setDayCapMicro(micro) : agent::spend::setMonthWarnMicro(micro));
+    return true;
+  }
+#endif
   if (n == "loopRescap")   { agent::store::setOrchLoopResultCap(v.toInt()); return true; }  // per-tool-result byte cap (dialable for stress)
   if (n == "loopTotcap")   { agent::store::setOrchLoopTotalCap(v.toInt()); return true; }   // cumulative tool-output byte budget
   // Local Loops governor caps (routines) - owner may only TIGHTEN; reloadCaps() applies live.
@@ -3509,6 +3525,13 @@ void beginWeb(const WebConfig& wc) {
     if (nimbus::orch::spendFrozen() && !nimbus::orch::runsWhilePaused(std::string(text.c_str()))) {
       // Any other message cancels a waiting /budget change, even one the pause answers here.
       agent::budget::noteMessage("web", nimbus::orch::parseCommand(std::string(text.c_str())));
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      // Lane E2-SPD1: the rule that stops paid calls now, by the gate's own decision.
+      if (nimbus::orch::spendStop() == nimbus::orch::SpendStop::Day) {
+        r->send(409, "application/json", "{\"error\":\"" NIMBUS_DAY_STOP_LINE "\",\"code\":\"spend_ceiling\"}");
+        return;
+      }
+#endif
       r->send(409, "application/json",
               "{\"error\":\"Not answered: this month's spending limit is reached. Raise it under Assistant > Usage.\","
               "\"code\":\"spend_ceiling\"}");

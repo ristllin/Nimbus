@@ -3237,6 +3237,18 @@ static void appendBoardFacts(String& s) {
 }
 #endif
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SPD1: the spend state the assistant reads (the same object as the Usage page's): the four figures
+// (dailyWarnCents and monthWarnCents, 0 = the built-in warning; dayCapCents, 0 = none; limitCents with active, the
+// monthly cap), today's and the month's totals, and stop ("day", "month" or "" = paid calls go on); null while a
+// commit holds it (never absent).
+static void appendSpendState(String& s) {
+  const std::string sp = agent::spend::stateJson();
+  s += ",\"spend\":";
+  s += sp.empty() ? "null" : sp.c_str();
+}
+#endif
+
 nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
   // W11: the hw snapshot PLUS the agent-layer live state (composed here,
   // the top layer - src/hw must not include src/agent subsystems). One
@@ -3308,6 +3320,9 @@ nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus
     s += ",\"sessOut\":"; s += su.completionTokens;
     s += ",\"budget\":"; s += agent::store::providerBudgetJson(); s += "}";
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  appendSpendState(s);   // lane E2-SPD1
+#endif
   // The last failed turn since boot (RAM only): its id, source, age and the
   // first cause first - read this before explaining any failure.
   s += ",\"lastFail\":"; s += agent::orchestrator::lastFailJson();

@@ -14,6 +14,8 @@
 #include "nimbus/orch/provider_park.h"
 #include "spend_ceiling_store.h"
 #include "store.h"
+#include "telegram.h"   // turnIsVoiceNote: a voice note changes nothing (E2-SPD1)
+#include "device_notice.h"   // orchestrator::tellChat: the owner sees the device's own words (E2-SPD1)
 #include "../sys/agent_log.h"
 #include "../sys/psram_static.h"   // the state lives in PSRAM
 
@@ -224,6 +226,9 @@ bool storeProviderCents(const std::string& provider, uint64_t cents) {
 
 bool apply(const BudgetPlan& p) {
   if (p.overall) return agent::spend::setLimitMicro(p.toMicro);
+#if NIMBUS_SPEND_FIGURES
+  if (nimbus::orch::isDay(p)) return agent::spend::setDayCapMicro(p.toMicro);   // lane E2-SPD1
+#endif
   return storeProviderCents(p.req.target, p.toMicro / 10000ULL);
 }
 
@@ -233,6 +238,9 @@ bool landedAsPlanned(const BudgetPlan& p) {
   const LimitsView after = view();
   if (after.frozen != p.overallFrozenAfter) return false;
   if (p.overall) return after.active && after.limitMicro == p.toMicro;
+#if NIMBUS_SPEND_FIGURES
+  if (nimbus::orch::isDay(p)) return after.dayCapMicro == p.toMicro;
+#endif
   const nimbus::orch::LimitRow* r = after.row(p.req.target);
   return (r ? r->capMicro : 0) == p.toMicro && (r ? r->atLimit() : false) == p.targetFrozenAfter;
 }
@@ -368,6 +376,30 @@ Reply handle(const std::string& verb, const std::string& args, const String& cha
   if (req.verb == BudgetVerb::Profile) return profileReply(req, access, chatId);
   return req.verb == BudgetVerb::Confirm ? confirm(chatId, msg.date) : propose(chatId, req, msg.date);
 }
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+bool changeAllowed(const String& chatId) {
+  return nimbus::orch::spendChangeAllowed(chatId.c_str(), telegram::turnIsVoiceNote());
+}
+
+bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
+  const std::string late = nimbus::orch::budgetTimingRefusal((int64_t)time(nullptr), 0);   // no clock: refused
+  const LimitsView v = view();
+  BudgetPlan p;
+  if (late.empty()) {
+    std::lock_guard<std::mutex> lk(g_mx);
+    p = nimbus::orch::proposeAssistantCap(g_st.confirm, chatId.c_str(), day, micro, v, nowMs());
+  }
+  // The owner sees the device's own words (the change, its effect, the 2-minute window), never only the model's.
+  const std::string text = late.empty() ? nimbus::orch::proposalText(p, v) : late;
+  return orchestrator::tellChat(chatId, String(text.c_str()));
+}
+
+void noteAssistantChange(const String& chatId, const std::string& what) {
+  recordRow(channelSlug(chatId), what);
+  (void)orchestrator::tellChat(chatId, String((what + ".").c_str()));
+}
+#endif
 
 void noteMessage(const String& chatId, const nimbus::orch::Command& cmd) {
   if (nimbus::orch::budgetKeepsWaiting(cmd)) return;

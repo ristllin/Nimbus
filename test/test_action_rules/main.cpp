@@ -136,6 +136,10 @@ const Expect kExpect[] = {
     {"device.config.cacheMin", kOwnerNow},   // E2-CCH1: it moves spend
     {"device.config.photosInView", kOwnerNow},   // E2-PHO1: it moves spend and reply time
     {"device.config.suggest", kOwnerNow},    // E2-DRM1: the owner's own switch
+    {"device.config.dailyWarn", kOwnerNow},   // E2-SPD1: the spending figures
+    {"device.config.monthWarn", kOwnerNow},
+    {"device.config.dailyCap", kOwnerNow},
+    {"device.config.spendCeil", kOwnerNow},
     // turn fields
     {"turn.scratchpad", kOwner},
     {"turn.ask", kOwner},

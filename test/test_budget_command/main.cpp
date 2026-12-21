@@ -292,6 +292,118 @@ static void test_removing_the_last_limit_says_the_ceiling_returns() {
   TEST_ASSERT_TRUE(planBudgetChange(off, v).verdict == BudgetVerdict::Unchanged);
 }
 
+// Lane E2-SPD1: the daily cap through /budget day (and the assistant's proposal, which is the same plan): set,
+// raised, lowered and removed, each with today's pause before and after; the monthly cap off stays web-only; the
+// confirm applies only the effect shown; /usage names the cap and the stop.
+static void test_the_daily_cap_plans() {
+  TEST_ASSERT_EQUAL_STRING("day", budgetTargetSlug("Day").c_str());
+  BudgetRequest r = parseBudgetArgs("day 10");
+  TEST_ASSERT_TRUE(r.verb == BudgetVerb::Set && r.target == "day" && r.micro == 10 * kUsd);
+  TEST_ASSERT_TRUE(parseBudgetArgs("day off").verb == BudgetVerb::Off);
+  TEST_ASSERT_TRUE(parseBudgetArgs("all off").verb == BudgetVerb::Error);   // the monthly cap off: web only
+  LimitsView v = defaultView(3 * kUsd);
+  v.todayMicro = 12 * kUsd;
+  v.dayCapMicro = 10 * kUsd;
+  v.dayStop = true;
+  // Raised over today's spend: paid calls resume once confirmed.
+  BudgetPlan p = planBudgetChange(set("day", 15 * kUsd), v);
+  TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok);
+  TEST_ASSERT_TRUE(p.day && !p.overall);
+  TEST_ASSERT_TRUE(p.targetFrozenBefore && !p.targetFrozenAfter);
+  TEST_ASSERT_EQUAL_STRING("Change the daily cap from $10.00 to $15.00?\nSpend so far today: $12.00.\nThe assistant "
+                           "can answer again once you confirm.\nSend /budget confirm within 2 minutes to apply it. Any "
+                           "other message cancels it.",
+                           proposalText(p, v).c_str());
+  TEST_ASSERT_EQUAL_STRING("Done. The daily cap is now $15.00 (it was $10.00).\nThe assistant can answer again now.",
+                           appliedText(p, v).c_str());
+  TEST_ASSERT_EQUAL_STRING("Daily cap changed from $10.00 to $15.00", changeSummary(p).c_str());
+  TEST_ASSERT_TRUE(samePlannedEffect(p, planBudgetChange(set("day", 15 * kUsd), v)));
+  // The same request on another state (today's spend passed it meanwhile) is not the effect shown.
+  LimitsView later = v;
+  later.todayMicro = 16 * kUsd;
+  TEST_ASSERT_FALSE(samePlannedEffect(p, planBudgetChange(set("day", 15 * kUsd), later)));
+  // Removed.
+  BudgetRequest off = parseBudgetArgs("day off");
+  p = planBudgetChange(off, v);
+  TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok);
+  TEST_ASSERT_EQUAL_STRING("Daily cap of $10.00 removed", changeSummary(p).c_str());
+  TEST_ASSERT_TRUE(proposalText(p, v).find("Remove the daily cap of $10.00?") == 0);
+  // None to remove; the same value; under the floor; a big raise needs yes.
+  LimitsView none = defaultView(0);
+  TEST_ASSERT_TRUE(planBudgetChange(off, none).verdict == BudgetVerdict::Unchanged);
+  TEST_ASSERT_TRUE(planBudgetChange(set("day", 10 * kUsd), v).verdict == BudgetVerdict::Unchanged);
+  p = planBudgetChange(set("day", 50 * kCent), v);
+  TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Refused);
+  TEST_ASSERT_EQUAL_STRING("The lowest daily cap you can set is $1.00.", p.why.c_str());
+  TEST_ASSERT_TRUE(planBudgetChange(set("day", 300 * kUsd), v).verdict == BudgetVerdict::NeedsForce);
+  // A new cap under today's spend pauses at once (once confirmed: the plan states it).
+  LimitsView spent = none;
+  spent.todayMicro = 3 * kUsd;
+  p = planBudgetChange(set("day", 2 * kUsd), spent);
+  TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok && p.targetFrozenAfter);
+  TEST_ASSERT_TRUE(proposalText(p, spent).find("Today's spending is already at or over it, so the assistant pauses "
+                                               "until midnight once you confirm.") != std::string::npos);
+  // The monthly cap removed from a chat: refused, the web page only.
+  BudgetRequest allOff;
+  allOff.verb = BudgetVerb::Off;
+  allOff.target = "all";
+  p = planBudgetChange(allOff, defaultView(0));
+  TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Refused);
+  // /usage names the cap and today's stop, and the command that lifts it.
+  const std::string usage = usageText(v);
+  TEST_ASSERT_TRUE(usage.find("Today: $12.00; your daily cap of $10.00 is reached until midnight.") != std::string::npos);
+  TEST_ASSERT_TRUE(usage.find("Paused now: everything until midnight, because your daily cap is reached.") !=
+                   std::string::npos);
+  TEST_ASSERT_TRUE(usage.find("To raise today's cap, send /budget day 18 and then /budget confirm") != std::string::npos);
+  // The state JSON carries the figures into the view.
+  LimitsView j;
+  TEST_ASSERT_TRUE(limitsViewFromJson("{\"loaded\":true,\"limitCents\":2000,\"dayCapCents\":1000,\"monthWarnCents\":700,"
+                                      "\"stop\":\"day\",\"todayCents\":1200}",
+                                      j));
+  TEST_ASSERT_EQUAL_UINT64(10 * kUsd, j.dayCapMicro);
+  TEST_ASSERT_EQUAL_UINT64(7 * kUsd, j.monthWarnMicro);
+  TEST_ASSERT_TRUE(j.dayStop);
+}
+
+// Lane E2-SPD1: who may change a figure from a turn (the product rule the device binds), and the assistant's cap
+// raise: the same plan /budget makes, waiting only for a typed confirm from that chat; a confirm with no proposal, or
+// from another chat, applies nothing.
+static void test_the_assistant_proposes_and_only_a_typed_confirm_applies() {
+  TEST_ASSERT_TRUE(spendChangeAllowed("1001", false));
+  TEST_ASSERT_TRUE(spendChangeAllowed("web", false));
+  TEST_ASSERT_TRUE(spendChangeAllowed("serial", false));
+  TEST_ASSERT_FALSE(spendChangeAllowed("1001", true));     // a Telegram voice note
+  TEST_ASSERT_FALSE(spendChangeAllowed("voice", false));   // hold-to-talk
+  TEST_ASSERT_FALSE(spendChangeAllowed("-100200", false)); // a group
+  TEST_ASSERT_FALSE(spendChangeAllowed("", false));        // no chat
+  LimitsView v = defaultView(3 * kUsd);
+  v.dayCapMicro = 10 * kUsd;
+  v.todayMicro = 12 * kUsd;
+  v.dayStop = true;
+  BudgetConfirm c;
+  BudgetPlan shown;
+  BudgetConfirm::Ended why;
+  TEST_ASSERT_FALSE(c.take("1001", 1000, 0, shown, why));   // nothing proposed: nothing applies
+  BudgetPlan p = proposeAssistantCap(c, "1001", /*day=*/true, 15 * kUsd, v, 1000);
+  TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok && p.day && p.toMicro == 15 * kUsd);
+  TEST_ASSERT_TRUE(c.waiting());
+  TEST_ASSERT_TRUE(proposalText(p, v).find("Send /budget confirm within 2 minutes") != std::string::npos);
+  TEST_ASSERT_FALSE(c.take("web", 2000, 0, shown, why));   // another chat: dropped
+  TEST_ASSERT_FALSE(c.waiting());
+  p = proposeAssistantCap(c, "1001", true, 15 * kUsd, v, 3000);
+  TEST_ASSERT_TRUE(c.take("1001", 4000, 0, shown, why));
+  TEST_ASSERT_TRUE(samePlannedEffect(shown, planBudgetChange(shown.req, v)));
+  // The monthly ceiling off from the chat: refused, nothing waits.
+  p = proposeAssistantCap(c, "1001", false, 0, v, 5000);
+  TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Refused);
+  TEST_ASSERT_FALSE(c.waiting());
+  // A big raise needs yes: refused as it stands, nothing waits (the owner can type it himself).
+  p = proposeAssistantCap(c, "1001", true, 300 * kUsd, v, 6000);
+  TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::NeedsForce);
+  TEST_ASSERT_TRUE(p.why.find("a day") != std::string::npos);
+  TEST_ASSERT_FALSE(c.waiting());
+}
+
 static void test_the_overall_ceiling_plans() {
   // Raised over the spend: paid calls resume.
   LimitsView v = defaultView(2013 * kCent);
@@ -1027,6 +1139,8 @@ int main(int, char**) {
   RUN_TEST(test_lowering_a_limit_under_the_spend_pauses_it);
   RUN_TEST(test_removing_the_last_limit_says_the_ceiling_returns);
   RUN_TEST(test_the_overall_ceiling_plans);
+  RUN_TEST(test_the_daily_cap_plans);
+  RUN_TEST(test_the_assistant_proposes_and_only_a_typed_confirm_applies);
   RUN_TEST(test_every_pause_notice_ends_with_a_command_that_lifts_it);
   RUN_TEST(test_a_first_limit_that_turns_the_ceiling_off_needs_force);
   RUN_TEST(test_off_with_nothing_else_limiting_needs_force);

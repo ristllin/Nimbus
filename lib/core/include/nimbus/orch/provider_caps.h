@@ -32,6 +32,9 @@ struct LocalDate {
   bool valid() const { return year > 0 && month >= 1 && month <= 12 && day >= 1; }
 };
 LocalDate localDateOf(time_t now);   // the process time zone; invalid when unset
+// Lane E2-SPD1: the local day the daily figures count in (civilDayKey of localDateOf; 0 = clock unset). The
+// day changes at local midnight in the process time zone; the setting day_starts does not move it.
+uint32_t localDayKeyOf(time_t now);
 
 // One owner cap: the provider, its cap (micro-USD, 0 = none) and the budget's reset day.
 struct CapRule {
@@ -89,19 +92,57 @@ struct ProviderCaps {
   static uint32_t periodOf(const Row& r, const LocalDate& today);
 };
 
-// The owner's daily spend warning: today's spend across every provider.
+// Lane E2-SPD1: the daily cap, the monthly warning and the usage graph's year are engine 2's
+// (an engine-1 image compiles their branches out: its behavior and bytes stay as they were).
+inline constexpr bool kSpendFigures = NIMBUS_SPEND_FIGURES;
+
+// The owner's daily spend warning and daily cap: today's spend across every provider.
 struct DaySpend {
+  static constexpr uint32_t kDayStepBackHeld = 2;   // a clock stepped back this many days keeps the day (E2-SPD1)
   uint64_t thresholdMicro = 0;   // the owner's daily warning (0 = the default rule)
   uint32_t dayKey = 0;           // the local day the count belongs to (civilDayKey; 0 = unset)
   uint64_t spentMicro = 0;       // today's spend, every provider, every metered call
   uint8_t  told = 0;             // bit per NoticeChannel: today's warning went out
+  // Lane E2-SPD1: the owner's daily cap (0 = none). At it every paid call stops until the
+  // local day changes (spendStopFor); one notice per chat channel per day.
+  uint64_t capMicro = 0;
+  uint8_t  capTold = 0;          // bit per NoticeChannel: today's cap notice went out
 
   bool add(uint64_t micro, uint32_t today);   // rolls to `today` first
   bool roll(uint32_t today);
   bool owed(NoticeChannel ch) const;          // Telegram and the web chat
   bool mark(NoticeChannel ch);
   bool setThreshold(uint64_t micro);          // 0 = back to the default rule
+  // The cap holds for the stored count plus `pendingMicro` (the turn in flight).
+  bool capWith(uint64_t pendingMicro) const;
+  bool capOwed(NoticeChannel ch) const;       // the count reached the cap, not told on `ch`
+  bool markCap(NoticeChannel ch);
+  bool setCap(uint64_t micro);                // 0 = no daily cap; a raise past the count tells again
 };
+
+// Lane E2-SPD1: the owner's monthly warning (it blocks nothing): once per chat channel per month.
+struct MonthSpend {
+  uint64_t warnMicro = 0;   // 0 = the built-in rule: the ceiling's 80 percent warning
+  uint32_t warnMonth = 0;   // the month (YYYYMM) `warnTold` belongs to
+  uint8_t  warnTold = 0;    // bit per NoticeChannel
+
+  // The warning is owed on `ch` for `month` (YYYYMM, 0 = clock unset: never) at `spentMicro`.
+  bool owed(NoticeChannel ch, uint32_t month, uint64_t spentMicro) const;
+  bool mark(NoticeChannel ch, uint32_t month);
+  // A new warning; a raise past this month's spend tells again.
+  bool setWarn(uint64_t micro, uint32_t month, uint64_t spentMicro);
+};
+
+// Lane E2-SPD1: the ONE spend stop decision (the paid-call gate, the paused lines, the
+// state): the monthly ceiling first, then the daily cap, each over its count plus the turn
+// in flight (`pendingMicro`).
+enum class SpendStop : uint8_t { None = 0, Month, Day };
+SpendStop spendStopFor(const SpendCeiling& c, const DaySpend& d, uint64_t pendingMicro);
+// The stop the device's gate decided last (process-wide, lock-free): the words of a pause
+// read it ("today's cap" or "this month's limit"). Unset = None.
+void noteSpendStop(SpendStop s);
+SpendStop spendStop();
+const char* spendStopSlug(SpendStop s);   // "" | "month" | "day"
 
 // The one file holds the global ceiling, the day and the provider counts:
 // SpendCeiling's line, then "|<daily>|<dayKey>|<daySpent>|<dayTold>" (append-only main
@@ -113,6 +154,14 @@ std::string serializeCeilingFile(const SpendCeiling& c, const DaySpend& d, const
 // parts (its main line has no daily fields).
 bool deserializeCeilingFile(const std::string& text, SpendCeiling& c, DaySpend& d,
                             ProviderCaps& p, bool* earlier = nullptr);
+// Lane E2-SPD1 (engine 2): the group appended after the provider groups, which a reader of
+// an earlier release skips (its rows read only "p" groups): ";f|<dayCap>|<capTold>|
+// <monthWarn>|<warnMonth>|<warnTold>", only when one is set (a device that never set a
+// figure keeps the earlier file byte for byte).
+std::string serializeSpendFigures(const DaySpend& d, const MonthSpend& m);
+// The figures of a file (after deserializeCeilingFile filled `d`): an absent or malformed
+// group leaves no cap and the built-in warning.
+void deserializeSpendFigures(const std::string& text, DaySpend& d, MonthSpend& m);
 
 // ---- owner-facing copy ---------------------------------------------------------------
 
@@ -131,6 +180,39 @@ struct CapFacts {
 std::string providerFreezeText(const CapFacts& f);
 std::string providerWarnText(const CapFacts& f);
 std::string dailyWarnText(uint64_t spentMicro, uint64_t thresholdMicro);
+// Lane E2-SPD1: the daily cap's stop notice and the monthly warning.
+std::string dayCapText(uint64_t spentMicro, uint64_t capMicro);
+std::string monthWarnText(uint64_t spentMicro, uint64_t warnMicro);
+// The device screen's detail line while the daily cap holds (freezeScreenDetail's day form).
+std::string dayStopScreenDetail(uint64_t capMicro);
+// Lane E2-SPD1: the change record's line (and the owner's device line) for a figure the assistant set at once
+// (budget_command.h SpendFigure `k`, micro-USD): a warning back to 0 names the built-in rule it restores.
+std::string figureChangeText(int k, uint64_t micro);
+// The line a message gets while the daily cap stops paid calls (the monthly limit's own line is the caller's); the
+// macro serves a literal built at compile time (the web chat's JSON answer).
+#define NIMBUS_DAY_STOP_LINE                                                                                     \
+  "Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on the device's " \
+  "web page under Assistant > Usage."
+const char* dayStopLine();
+
+// ---- the spend file and the figures' notices (lane E2-SPD1; the device store calls these, in this order) --------
+
+// The file's whole text: the ceiling file, then on engine 2 the figures.
+std::string spendFileText(const SpendCeiling& c, const DaySpend& d, const ProviderCaps& p, const MonthSpend& m);
+// The text back: false when the main line does not read (the caller recounts the month). The figures are read
+// either way, so a recount keeps the owner's daily cap and monthly warning.
+bool readSpendFileText(const std::string& text, SpendCeiling& c, DaySpend& d, ProviderCaps& p, MonthSpend& m,
+                       bool* earlier = nullptr);
+
+// The figures' notices: the daily cap's (asked right after the ceiling's own) and the monthly warning (after the
+// providers'), once per chat channel per day or month; `text` filled when one is owed.
+enum class FigureNotice : uint8_t { None = 0, DayCap, MonthWarn };
+FigureNotice figureNoticeOwed(FigureNotice which, const SpendCeiling& c, const DaySpend& d, const MonthSpend& m,
+                              NoticeChannel ch, std::string& text);
+bool markFigureNotice(FigureNotice n, NoticeChannel ch, const SpendCeiling& c, DaySpend& d, MonthSpend& m);
+// The ceiling's built-in 80 percent warning gives way while the owner's own monthly warning is set (never marked:
+// back to 0, it still fires that month).
+inline bool builtinWarnGivesWay(const MonthSpend& m) { return kSpendFigures && m.warnMicro; }
 // The first-boot line on a device with provider caps: which caps apply, that every
 // other provider has none, and whether the overall ceiling applies.
 std::string capsMigrationText(const std::vector<CapRule>& rules, bool overallActive,

@@ -2713,3 +2713,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-DRM1 (v6.1.0 item D1)
 - prd: section 4 (the device tools); PRD-v6.1.0 item D1; AGENTS.md rule 9
 - why: the owner's rule "any model controlled config needs to be available to the user as well" and its converse: the daily check's setting suggestions (tx::EngineSettings::suggest, on by default; the web page's e2_suggest, NVS e2SugOff) are a knob of device.control's config action, so the assistant can turn them off or on when the owner asks (OwnerAttended: only the owner writing now) and reads them in device.status cfg.suggest. The declaration (plain/texts.h device.control, listed behind more) gains ", suggest true|false (daily setting tips)", 41 B; a declaration the model reads is the only way it knows the knob. Acting on a suggestion the owner accepts uses the existing cacheMin knob (PC-0663), unchanged. Kind build, not spec: the lane is not in the live plan, which a spec entry must name. Tests: test_orch_device_actions (test_suggest_knob_takes_a_bool_only), test_action_rules, test_e2_z8_wiring (test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces).
+
+### PC-0680: device.control names the four spending figures (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12769 -> 12849
+- sha8: 3c1559e2 -> e32bf05e
+- lane: E2-SPD1 (v6.1.0 item S1)
+- prd: section 4 (the device tools); PRD-v6.1.0 item S1; AGENTS.md rule 9
+- why: the owner's 17 Dec words, "any model controlled config needs to be available to the user as well", and his ask for daily and monthly warnings and caps he can change from the chat. The four figures (dailyWarn and monthWarn, 0 = the built-in warning; dailyCap and spendCeil, 0 = none; USD cents, the web page's own field names) are keys of device.control's config action, alone in it. A warning, and a cap set where there was none or lowered, apply at once (the owner writing now, OwnerAttended); a cap's raise or removal is never applied by the call: it becomes the /budget proposal, applied only by the owner's typed /budget confirm in that chat. The declaration (plain/texts.h device.control, listed behind more) gains ", dailyWarn monthWarn (0 built-in) dailyCap spendCeil (0 none), USD cents, alone", 80 B; the result lines reuse the applier's "applied: " and "not applied: " leads with the key and the amount (no new tool-result text). Tests: test_plain_device_tools (test_e2spd1_spending_figures_from_the_chat), test_action_rules, test_budget_command (test_the_daily_cap_plans).
+
+### PC-0681: a cap's raise through device.control says the owner was sent the device's proposal (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 12260 -> 12280
+- sha8: 7578100e -> 09ae60fa
+- lane: E2-SPD1 (v6.1.0 item S1, the read-only review of 89db0b82f, item 2 and item 4)
+- prd: section 4 (the device tools); PRD-v6.1.0 item S1; AGENTS.md rule 9
+- why: the review found that a cap's raise asked through device.control came back to the model as the /budget proposal's owner copy (and refusal sentences as tool results), so the owner might confirm what only the model had worded (an injected instruction could ask him to "send /budget confirm"). Now the device sends the owner its own proposal through the notice route (recorded in the conversation, E2-NTC1) and the tool result carries only the applier's lead, the key and " (sent to the owner)" (20 B, plain/texts.h kSpendSent); every refusal is "not applied: <key>" and a change applied at once is "applied: <key> $amount", with the change record's words sent to the owner as a device line. No owner copy is a tool result. Tests: test_plain_device_tools test_e2spd1_spending_figures_from_the_chat, test_budget_command test_the_assistant_proposes_and_only_a_typed_confirm_applies, test_spend_seams (the device's proposal and change lines).

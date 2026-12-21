@@ -152,6 +152,7 @@ answers these commands, `/model` and `/help`, and nothing else).
 | `/usage` (or `/budget` on its own) | This month's estimated spend per provider against its limit, the overall ceiling and whether it is on, today's spend and the daily warning, what is paused and why, and when the counts start again. |
 | `/budget <provider> <USD>` | Proposes a new monthly limit for one provider: `anthropic`, `openai`, `mistral`, `zai`, `cumulo`, `custom` or `tavily`. Dollars and cents, for example `/budget anthropic 70` or `/budget mistral 12.50`. |
 | `/budget all <USD>` | Proposes a new overall monthly ceiling, or turns one on. |
+| `/budget day <USD>` | Proposes a daily cap (the new engine): every paid call pauses for the rest of the day once today's spend reaches it. `/budget day off` proposes removing it. |
 | `/budget <provider> off` | Proposes removing a provider's limit. The overall ceiling is turned off only on the web page. |
 | `/budget confirm` | Applies the change just proposed. |
 | `/budget cancel` | Drops it. |
@@ -219,12 +220,47 @@ an overall ceiling as well, set one under **Monthly spend ceiling**; to turn it 
 a device without provider limits, clear **Pause paid AI calls at an overall monthly
 ceiling** and save.
 
-## Daily spend warning
+## Warnings and caps
 
-Under **Assistant > Usage**, **Daily spend warning** sends one message a day once
-today's spend across all providers passes the amount you set (device date, from
-$0.01). It is a heads-up only: spending continues. Leave it empty for the built-in warning, which
-tells you once a day when a provider's spend passes 5 USD or three times its usual day.
+Under **Assistant > Usage > Budgets**, all providers together:
+
+- **Daily spend warning**: one message a day past it. Empty or 0: the built-in one (a provider past the larger of
+  5 USD or three times its usual day).
+- **Monthly spend warning** (new engine): one message a month past it. Empty or 0: the built-in one at 80% of the
+  ceiling.
+- **Daily spend cap** (new engine): paid calls pause until local midnight once today's spend reaches it. 0: none.
+- **Monthly spend ceiling**: above.
+
+Warnings stop nothing. The assistant can set a warning, or a new or lower cap, when you ask; a higher or removed cap
+waits for your typed `/budget confirm` of the device's own proposal.
+
+## Warnings and caps in detail
+<!-- pack: exclude -->
+
+"Today" is the device's calendar day in its time zone: a daily cap's pause lifts at local midnight (the next paid
+call after it goes through), and **Day starts at** does not move it. A turn that runs across midnight counts toward
+the day it ends in. A clock set back a day or two keeps today's count and today's date, so its return is never a
+second allowance; a clock set back further (a wrong clock corrected) keeps the count. The graph's days are UTC dates
+(the usage history's own days), so near midnight its line and the daily cap can differ by the time zone's offset.
+
+A cap stops the next paid call once the count plus the turn in flight reaches it, so it is passed by at most the one
+request already sent. Free and local actions (the lights, the screen, timers, slash commands) go on. While the daily
+cap holds, a message gets one short line saying today's cap is reached and replies start again at midnight; the owner
+gets one message a day (Telegram and the web chat) with the command that raises it.
+
+Only the owner, writing at that moment in his own chat, can change a figure through the assistant: never a routine, a
+member, a group, hold-to-talk or a Telegram voice note. Each change the assistant makes is listed under **Assistant >
+Usage** and told to you in that chat; for a higher or removed cap the device sends you its own proposal (the change,
+what it pauses or resumes, the 2-minute window). The monthly ceiling is turned off only on the web page. The assistant
+reads the figures, today's and the month's totals and which rule stops paid calls in the device's status.
+
+**This month** on the same page draws the month's spend added up day by day (the usage history at your prices)
+against the monthly warning and ceiling, like a phone's data screen, with today's and the month's totals above it.
+**Spend over time** below splits it by provider and model.
+
+The figures live in the spend file as one group an earlier release skips. Going back to an earlier release (or the
+earlier engine) and saving drops them: after updating again there is no daily cap and the built-in monthly warning
+applies until you set them again.
 
 ## Default models
 
@@ -289,7 +325,7 @@ helpers and memory). Its default models are set by the hosted service. If its sa
 count ever cannot be read back, the instance pauses paid calls (it never starts again
 from zero) until you raise the ceiling or the month ends. Router usage
 is also limited by your Cumulo Nimbus balance; the ceiling is a second limit on top
-of it.
+of it. A Virtual Nimbus has no daily cap or monthly warning yet.
 
 ## Questions
 

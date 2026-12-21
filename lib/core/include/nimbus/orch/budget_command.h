@@ -1,11 +1,13 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
 #include "nimbus/orch/command.h"
 #include "nimbus/orch/spend_ceiling.h"
+#include "nimbus/orch/provider_caps.h"   // kSpendFigures
 
 // budget_command - the owner's spending commands over Telegram and the web chat:
 // /usage (and a bare /budget), /budget <provider|all> <USD> [force], /budget <provider>
@@ -56,6 +58,31 @@ struct BudgetBounds {
 
 // The target word for the overall ceiling.
 inline constexpr const char* kBudgetAll = "all";
+// Lane E2-SPD1: the target word for the daily cap (every provider together, today).
+inline constexpr const char* kBudgetDay = "day";
+
+// Lane E2-SPD1: the owner's four spending figures by the keys the web page posts and device.control takes (USD
+// cents): the daily and monthly warnings (0 = the built-in warning), the daily cap and the monthly cap, the overall
+// ceiling (0 = none).
+enum SpendFigure : int { kFigDailyWarn = 0, kFigMonthWarn, kFigDailyCap, kFigSpendCeil, kSpendFigureCount };
+inline constexpr const char* kSpendFigureKeys[kSpendFigureCount] = {"dailyWarn", "monthWarn", "dailyCap", "spendCeil"};
+inline int spendFigureOf(const char* key) {
+  for (int i = 0; key && i < kSpendFigureCount; ++i)
+    if (!std::strcmp(key, kSpendFigureKeys[i])) return i;
+  return -1;
+}
+inline bool spendFigureIsCap(int k) { return k == kFigDailyCap || k == kFigSpendCeil; }
+// A change from the chat that waits for the owner's typed /budget confirm: a cap that is set, raised or removed.
+// A warning, a cap where there was none and a lowered cap apply at once (they spend nothing).
+inline bool spendChangeNeedsConfirm(int k, uint64_t fromMicro, uint64_t toMicro) {
+  return spendFigureIsCap(k) && fromMicro && (toMicro == 0 || toMicro > fromMicro);
+}
+#if NIMBUS_SPEND_FIGURES
+// Who may change a spending figure from a chat turn: the owner's own chat (Telegram, the web chat, serial), typed.
+// Never no chat, a group, a member, hold-to-talk or a Telegram voice note (a misheard amount); the action rules
+// (device.config.<key>: the owner writing now) hold on top.
+bool spendChangeAllowed(const std::string& chat, bool voiceNote);
+#endif
 
 // Every provider a monthly limit can be set for (the slots of provider_slots.h, then the
 // custom endpoint and Tavily), in that order; the copy and the docs name the same list.
@@ -162,6 +189,11 @@ struct LimitsView {
   std::string resetsOn;
   uint64_t    dailyWarnMicro = 0;   // 0 = the built-in warning
   uint64_t    todayMicro = 0;
+#if NIMBUS_SPEND_FIGURES
+  uint64_t    dayCapMicro = 0;      // lane E2-SPD1: 0 = no daily cap
+  uint64_t    monthWarnMicro = 0;   // 0 = the built-in 80 percent warning
+  bool        dayStop = false;      // the daily cap stops paid calls now
+#endif
   std::vector<LimitRow>  rows;
   std::vector<PauseFact> pauses;
 
@@ -189,10 +221,15 @@ bool limitsViewFromJson(const std::string& stateJson, LimitsView& out);
 
 enum class BudgetVerdict : uint8_t { Ok, Unchanged, NeedsForce, Refused };
 
+class BudgetConfirm;
+
 struct BudgetPlan {
   BudgetVerdict verdict = BudgetVerdict::Refused;
   BudgetRequest req;
   bool     overall = false;      // the target is the overall ceiling
+#if NIMBUS_SPEND_FIGURES
+  bool     day = false;          // lane E2-SPD1: the target is the daily cap (kBudgetDay)
+#endif
   uint64_t fromMicro = 0;        // the limit now (0 = none, or the ceiling off)
   uint64_t toMicro = 0;          // the limit after (0 = none)
   uint64_t spentMicro = 0;       // the target's count this period
@@ -205,9 +242,30 @@ struct BudgetPlan {
   std::string why;               // NeedsForce / Refused / Unchanged: plain words
 };
 
+#if NIMBUS_SPEND_FIGURES
+// Lane E2-SPD1: the daily cap's lines of a plan (lib/core/src/orch_spend_figures.cpp): the proposal's question, the
+// applied line, the change record and the spend line; and /usage's clause for the cap.
+enum class DayText : uint8_t { Question, Done, Summary, Spent };
+std::string dayPlanText(DayText t, const BudgetPlan& p);
+std::string dayCapClause(uint64_t capMicro, bool stopped);
+
+// Lane E2-SPD1: the daily cap's branches, compiled out of an engine-1 image (kSpendFigures).
+inline bool isDay(const BudgetPlan& p) { return p.day; }
+inline bool isDayStop(const LimitsView& v) { return v.dayStop; }
+inline uint64_t dayCapOf(const LimitsView& v) { return v.dayCapMicro; }
+#endif
+
 // The plan for a Set or Off request on the state `v` (re-run at confirm time on the
 // state then, so a change made meanwhile on the web page is never overwritten blind).
 BudgetPlan planBudgetChange(const BudgetRequest& req, const LimitsView& v);
+#if NIMBUS_SPEND_FIGURES
+// Lane E2-SPD1: the assistant's raise or removal of a cap (`day`: the daily cap, else the monthly ceiling; 0 =
+// remove): the plan /budget makes for the same change on `v`, offered to `confirm` for `chat` when it is Ok. The
+// device sends the owner proposalText(plan, v) itself, so he sees what his typed /budget confirm would apply.
+BudgetPlan proposeAssistantCap(BudgetConfirm& confirm, const std::string& chat, bool day, uint64_t micro,
+                               const LimitsView& v, uint64_t nowMs);
+#endif
+
 // Whether two Ok plans state the same change and the same effects (the limit before and
 // after, the overall ceiling and both pauses before and after): a confirm applies only
 // when the plan at confirm time is the one the owner was shown.

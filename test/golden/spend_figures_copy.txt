@@ -1,0 +1,28 @@
+[daily cap reached]
+The assistant is paused for today: today's spending ($10.12) reached your $10.00 daily cap. It starts again at midnight. To keep going now, raise the cap on the device's web page under Assistant > Usage.
+[daily cap reached, the device]
+The assistant is paused for today: today's spending ($10.12) reached your $10.00 daily cap. It starts again at midnight. Reply /budget day 16 and then /budget confirm to raise today's cap to $16.00. Or raise it on the device's web page under Assistant > Usage.
+[monthly warning]
+Heads-up: about $51.20 spent on AI this month, more than your $50.00 monthly alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on the device's web page.
+[frozen reply, daily cap]
+Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on the device's web page under Assistant > Usage.
+[screen, daily cap]
+Assistant paused / Today's $10.00 cap is reached. It starts again at midnight.
+[paused line, daily cap]
+Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on the device's web page under Assistant > Usage.
+[assistant change, dailyWarn]
+Daily spend warning set to $12.34 by the assistant
+[assistant change, dailyWarn 0]
+Daily spend warning back to the built-in rule (a provider past $5 or 3 times its usual day), by the assistant
+[assistant change, monthWarn]
+Monthly spend warning set to $12.34 by the assistant
+[assistant change, monthWarn 0]
+Monthly spend warning back to the built-in rule (80% of the monthly ceiling), by the assistant
+[assistant change, dailyCap]
+Daily spend cap set to $12.34 by the assistant
+[assistant change, dailyCap 0]
+Daily spend cap removed by the assistant
+[assistant change, spendCeil]
+Monthly spend ceiling set to $12.34 by the assistant
+[assistant change, spendCeil 0]
+Monthly spend ceiling removed by the assistant

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "nimbus/orch/provider_caps.h"   // kSpendFigures (lane E2-SPD1)
 #include "nimbus/orch/connectors_wire.h"   // urlRoutableToProviderHead - the one private-host rule
 #include "nimbus/orch/seam_meter.h"        // kEstimateCharsPerToken, kImageEstimateChars
 
@@ -51,6 +52,9 @@ bool customEndpointIsFree(const std::string& baseUrl, bool hasKey) {
 }
 
 std::string frozenReplyText(const CeilingFacts& f) {
+#if NIMBUS_SPEND_FIGURES
+  if (f.dayStop) return dayStopLine();   // the one sentence of a stop by the daily cap
+#endif
   const std::string d = resetDateText(f.monthKey);
   // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026).
   return "Not answered: your " + formatUsd(f.limitMicro) +

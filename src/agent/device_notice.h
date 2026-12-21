@@ -19,6 +19,9 @@ namespace orchestrator {
 // conversation (a day-stream row tagged e2, then a device note in its transcript, at once when the chat is resident
 // and idle, else at its next turn). tg_poll only.
 void recordNotice(const String& chatId, const String& text, const char* ownTag, bool outside);
+// Lane E2-SPD1: a device line to `chatId` now (sent and recorded, as the seam's own refusal lines): the spending
+// proposal and changes the assistant asked for. tg_poll only (a turn's tool runs there).
+bool tellChat(const String& chatId, const String& text);
 }  // namespace orchestrator
 #endif
 namespace notice {

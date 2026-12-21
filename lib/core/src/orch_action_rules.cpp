@@ -48,6 +48,12 @@ const ActionRuleRow kRows[] = {
     {"device.config.cacheMin", R::OwnerAttended, "change the cache lifetime"},   // E2-CCH1: it moves spend
     {"device.config.photosInView", R::OwnerAttended, "change how many earlier photos go as images"},   // E2-PHO1: spend
     {"device.config.suggest", R::OwnerAttended, "turn setting suggestions on or off"},   // E2-DRM1
+    // E2-SPD1: the spending figures (src/agent/tools_plain_device.h spendControl): the owner writing now; a cap's
+    // raise or removal waits for his typed /budget confirm on top.
+    {"device.config.dailyWarn", R::OwnerAttended, "change the daily spending warning"},
+    {"device.config.monthWarn", R::OwnerAttended, "change the monthly spending warning"},
+    {"device.config.dailyCap", R::OwnerAttended, "change the daily spending cap"},
+    {"device.config.spendCeil", R::OwnerAttended, "change the monthly spending cap"},
 #endif
     // ---- turn fields that change state (lib/harness/src/apply.cpp) ----
     {"turn.scratchpad", R::Owner, "write the scratchpad"},

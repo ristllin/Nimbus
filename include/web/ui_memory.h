@@ -144,7 +144,14 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <p class=hint>Token counts are actual billed usage. Dollar figures are estimates from the prices below - a close guide, not an invoice.</p>
 </div>
 
-<div class=sec>
+)====="
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SPD1: this month against the warnings and caps (ui_js.h renderSpend).
+R"=====(<div class=sec id=spendSec hidden><h2>This month</h2><p id=spH></p>
+<canvas id=spC role=img width=880 height=230 style="width:100%;margin-top:10px"></canvas><p id=spS style="position:absolute;left:-9999px"></p><p class=hint id=spM></p></div>
+)====="
+#endif
+R"=====(<div class=sec>
 <h2>Spend over time</h2>
 <div class=row style="justify-content:space-between">
 <div class=row>
@@ -198,7 +205,15 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 </div>
 <p class=hint id=dailymsg>One message a day once today's spend across all providers passes it. Leave it empty for the built-in warning per provider.</p>
 </div>
-</div>
+)====="
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+R"=====(<div class=figrow hidden><label for=f_mw>Monthly spend warning</label><div class=row><input id=f_mw data-k=monthWarn data-c=monthWarnCents type=number min=0 step=0.01 style="max-width:200px"><button type=button>Save</button></div>
+<p class=hint>One message a month once this month's spend passes it. Empty or 0: the built-in warning at 80% of the ceiling.</p></div>
+<div class=figrow hidden><label for=f_dc>Daily spend cap</label><div class=row><input id=f_dc data-k=dailyCap data-c=dayCapCents type=number min=0 step=0.01 style="max-width:200px"><button type=button>Save</button></div>
+<p class=hint>Paid AI calls pause until midnight once today's spend reaches it. Empty or 0: no cap.</p></div>
+)====="
+#endif
+R"=====(</div>
 <div id=budgetRows></div>
 <div class=provrow style="border-top:0;margin-top:6px;padding-top:0">
 <label>Set a budget</label>

@@ -354,6 +354,110 @@ static void test_device_control_refuses_a_member() {
   TEST_ASSERT_EQUAL(0, dev.exec.staged);
 }
 
+// Lane E2-SPD1: device_control's spending figures over a fake store. The owner writing now sets a warning and a
+// lowered or new cap at once; a cap's raise or removal is never set: it becomes the /budget proposal the owner must
+// confirm by typing; a member, an unattended turn (a routine), a group, hold-to-talk or a mixed action changes nothing.
+namespace {
+struct FakeSpend {
+  uint64_t v[nimbus::orch::kSpendFigureCount] = {0, 0, 0, 0};
+  int sets = 0, proposals = 0;
+  bool lastDay = false, voiceNote = false;
+  uint64_t lastMicro = 0;
+  std::vector<std::string> told;   // the device lines the owner got
+  pd::SpendControl deps();
+};
+FakeSpend* g_fake = nullptr;
+pd::SpendControl FakeSpend::deps() {
+  g_fake = this;
+  pd::SpendControl c;
+  c.current = [](int k) { return g_fake->v[k]; };
+  c.set = [](int k, uint64_t m) {
+    g_fake->v[k] = m;
+    ++g_fake->sets;
+    return true;
+  };
+  // The device binds budget::changeAllowed: the product rule with the turn's voice-note flag.
+  c.allowed = [](const std::string& chat) { return nimbus::orch::spendChangeAllowed(chat, g_fake->voiceNote); };
+  c.propose = [](const std::string&, bool day, uint64_t micro) {
+    ++g_fake->proposals;
+    g_fake->lastDay = day;
+    g_fake->lastMicro = micro;
+    return true;
+  };
+  c.applied = [](const std::string&, const std::string& what) { g_fake->told.push_back(what); };
+  return c;
+}
+std::string spendCall(FakeSpend& f, const char* action, orch::Role role = orch::Role::Admin, bool unattended = false,
+                      const std::string& chat = "1001") {
+  pd::ControlDeps c;
+  c.spend = f.deps();
+  orch::Principal who;
+  who.ns = "owner";
+  who.role = role;
+  who.owner = role == orch::Role::Admin;
+  ArduinoJson::JsonDocument a;
+  deserializeJson(a, std::string(R"({"action":)") + action + "}");
+  const orch::ToolResult r =
+      pd::deviceControl(a.as<ArduinoJson::JsonObjectConst>(), who, unattended, chat, agent::DeviceApplyDeps{}, &c);
+  return r.output + r.error;
+}
+}  // namespace
+
+static void test_e2spd1_spending_figures_from_the_chat() {
+  FakeSpend f;
+  f.v[nimbus::orch::kFigDailyCap] = 10 * 1000000ULL;
+  f.v[nimbus::orch::kFigSpendCeil] = 20 * 1000000ULL;
+  // Warnings and a lowered or new cap: at once, with the change record's words told to the owner.
+  std::string s = spendCall(f, R"({"type":"config","dailyWarn":500,"monthWarn":0})");
+  TEST_ASSERT_EQUAL_STRING("applied: dailyWarn $5.00\napplied: monthWarn $0.00", s.c_str());
+  TEST_ASSERT_EQUAL(2, (int)f.told.size());
+  TEST_ASSERT_EQUAL_STRING("Daily spend warning set to $5.00 by the assistant", f.told[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("Monthly spend warning back to the built-in rule (80% of the monthly ceiling), by the assistant",
+                           f.told[1].c_str());
+  s = spendCall(f, R"({"config":{"dailyCap":800}})");
+  TEST_ASSERT_EQUAL_STRING("applied: dailyCap $8.00", s.c_str());
+  s = spendCall(f, R"({"type":"config","key":"spendCeil","value":1500})");   // the keyed form
+  TEST_ASSERT_EQUAL_STRING("applied: spendCeil $15.00", s.c_str());
+  TEST_ASSERT_EQUAL(4, f.sets);
+  TEST_ASSERT_EQUAL(0, f.proposals);
+  // A raise and a removal: the device sends the owner its proposal; nothing is set.
+  s = spendCall(f, R"({"type":"config","dailyCap":900})");
+  TEST_ASSERT_EQUAL_STRING("not applied: dailyCap (sent to the owner)", s.c_str());
+  TEST_ASSERT_TRUE(f.lastDay && f.lastMicro == 9 * 1000000ULL);
+  s = spendCall(f, R"({"type":"config","spendCeil":0})");
+  TEST_ASSERT_FALSE(f.lastDay);
+  TEST_ASSERT_EQUAL_UINT64(0, f.lastMicro);
+  TEST_ASSERT_EQUAL(2, f.proposals);
+  TEST_ASSERT_EQUAL(4, f.sets);
+  TEST_ASSERT_EQUAL_UINT64(8 * 1000000ULL, f.v[nimbus::orch::kFigDailyCap]);
+  // A cap with none set yet is a new stop: at once; under 1 USD refused.
+  f.v[nimbus::orch::kFigDailyCap] = 0;
+  TEST_ASSERT_EQUAL_STRING("applied: dailyCap $25.00", spendCall(f, R"({"type":"config","dailyCap":2500})").c_str());
+  TEST_ASSERT_EQUAL_STRING("not applied: dailyCap", spendCall(f, R"({"type":"config","dailyCap":50})").c_str());
+  TEST_ASSERT_EQUAL_UINT64(25 * 1000000ULL, f.v[nimbus::orch::kFigDailyCap]);
+  // Not cents: refused.
+  TEST_ASSERT_EQUAL_STRING("not applied: dailyWarn", spendCall(f, R"({"type":"config","dailyWarn":-5})").c_str());
+  TEST_ASSERT_EQUAL_STRING("not applied: dailyWarn", spendCall(f, R"({"type":"config","dailyWarn":"500"})").c_str());
+  // Who may: never a member, an unattended turn (a routine), a group, hold-to-talk, a voice note or no chat; never
+  // mixed with another knob. (A sub-agent runs at its provider with no device tool: plain/agents.h.)
+  const int sets = f.sets;
+  TEST_ASSERT_FALSE(has(spendCall(f, R"({"type":"config","dailyWarn":100})", orch::Role::User), "applied: d"));
+  TEST_ASSERT_TRUE(has(spendCall(f, R"({"type":"config","dailyWarn":100})", orch::Role::Admin, true), "not applied: "));
+  for (const char* chat : {"-100200", "voice", ""})
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("not applied: dailyWarn",
+                                     spendCall(f, R"({"type":"config","dailyWarn":100})", orch::Role::Admin, false, chat).c_str(),
+                                     chat);
+  f.voiceNote = true;
+  TEST_ASSERT_EQUAL_STRING("not applied: dailyCap", spendCall(f, R"({"type":"config","dailyCap":100})").c_str());
+  f.voiceNote = false;
+  TEST_ASSERT_EQUAL_STRING("applied: dailyWarn $1.00",
+                           spendCall(f, R"({"type":"config","dailyWarn":100})", orch::Role::Admin, false, "web").c_str());
+  s = spendCall(f, R"({"type":"config","dailyWarn":100,"sfxVol":5})");
+  TEST_ASSERT_TRUE_MESSAGE(s.rfind("not applied: ; action keys: type config", 0) == 0, s.c_str());
+  TEST_ASSERT_EQUAL(sets + 1, f.sets);
+  TEST_ASSERT_EQUAL(2, f.proposals);
+}
+
 // people: the admin manages roles by conversation; a member sees no people tool and cannot call one.
 static void test_people_family_is_admin_only() {
   Device owner;
@@ -478,6 +582,7 @@ int main(int, char**) {
   RUN_TEST(test_device_family_is_behind_more);
   RUN_TEST(test_device_control_applies_now_and_defers_restart_and_switch);
   RUN_TEST(test_device_control_refuses_a_member);
+  RUN_TEST(test_e2spd1_spending_figures_from_the_chat);
   RUN_TEST(test_an_unknown_device_control_key_is_not_applied_and_the_answer_names_the_keys);
   RUN_TEST(test_device_control_takes_volume_in_key_value_form_and_a_refusal_names_the_keys);
   RUN_TEST(test_people_family_is_admin_only);
