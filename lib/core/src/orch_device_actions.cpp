@@ -134,6 +134,12 @@ int32_t clampAttnHold(long v) {   // Param::AttnHoldMs meta range: 30 s .. 30 mi
 // Shared config-knob reader for the legacy nested object and the flat
 // discriminated shape - ONE implementation so the two wire forms can't drift.
 void readConfigKnobs(ArduinoJson::JsonVariantConst c, ValidatedAction& a) {
+#if defined(ARDUINO) && defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-SET1: an engine-2 image reads every setting through the classed table (nimbus/orch/settings_table.h);
+  // its device_control never hands a config action to this reader. The host keeps it for engine 1's tests.
+  (void)c;
+  (void)a;
+#else
   if (!c["ledBrightness"].isNull()) {
     a.hasLedBrightness = true;
     a.ledBrightness = clamp255((long)(c["ledBrightness"] | 128));
@@ -239,6 +245,7 @@ void readConfigKnobs(ArduinoJson::JsonVariantConst c, ValidatedAction& a) {
     a.hasSuggest = true;
     a.suggest = c["suggest"].as<bool>();
   }
+#endif
 #endif
 }
 

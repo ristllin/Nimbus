@@ -1368,6 +1368,7 @@ static bool tableFields(AsyncWebServerRequest* r, bool& touched, String& err) {
 // ask too (store::modelSelectable, lane F): the model store, else the cold-start list,
 // plus the role defaults (lane DEF). On a refusal `err` names the allowed values,
 // the role's default first (CUM-530).
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stores these through the settings table
 static bool modelPickAllowed(const nimbus::orch::ProviderSlot& slot, bool orchRole,
                              const String& v, String& err) {
   if (!v.length()) return true;   // back to the provider default
@@ -1387,6 +1388,7 @@ static bool modelPickAllowed(const nimbus::orch::ProviderSlot& slot, bool orchRo
   return false;
 }
 
+#endif
 // A provider token is "known" for routing if it is a canonical slot OR the free-form
 // custom endpoint (which has its own UI + verify path, so it is not in the registry).
 static bool isKnownProvider(const String& p) {
@@ -1423,6 +1425,7 @@ static void sendPsJson(AsyncWebServerRequest* r, char* raw, size_t len) {
 // sub-agent models, models with spend or a price), so a stray value can never seed
 // an arbitrary row. All zero clears the row. A refusal names the fix (400); a store
 // failure is a 507 through the route's SaveScope (setModelRate reports "lfs_mrates").
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stores these through the settings table
 static void applyModelRateField(const String& v, bool withCache, String& err) {
   static const char* kPick = "Pick a model from the list";
   nimbus::orch::ModelRateField f;
@@ -1457,6 +1460,7 @@ static void applyModelRateField(const String& v, bool withCache, String& err) {
   }
 }
 
+#endif
 // True when the provider's API key is set (leaf map over the per-provider store
 // accessors; defined below, forward-declared for the registry-driven emitter).
 static bool providerKeyed(const char* p);
@@ -1899,7 +1903,9 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     if (v == "openai" || v == "mistral" || v == "anthropic") agent::store::setCustomConv(v);
     return true;
   }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stores these through the settings table
   if (n == "custModel") { agent::store::setCustomModel(v); return true; }
+#endif
   // Z.ai (GLM) + Cumulo router credentials. A key write invalidates the verify
   // cache and enqueues a verify (which probes/harvests + builds the catalog).
   if (n == "zaiKey")    { if (v.length() && agent::store::setZaiKey(v)) { agent::store::setZaiBase("");
@@ -1941,6 +1947,7 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   // they price every model of the provider with no price of its own (the Prices
   // table's "Any other <provider> model" row). They feed the $ estimate, so they arm
   // the $ ceiling too: enforcement inputs, not display-only.
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stores these through the settings table
   if (n == "rates") {
     int c1 = v.indexOf(':');
     if (c1 <= 0) return true;
@@ -1963,6 +1970,7 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   if (n == "mrate") { applyModelRateField(v, false, err); return true; }
   if (n == "mrate2") { applyModelRateField(v, true, err); return true; }   // E2-PRC1: with the cache prices
 
+#endif
   // Conversation reset (benchmark isolation + owner "start fresh"): drops the
   // provider-side history chain so the next turn starts clean. State-only - no
   // TLS, safe on the AsyncTCP task.
@@ -1979,6 +1987,7 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     if (s.length()) agent::store::setProviderPriority(s);
     return true;
   }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stores these through the settings table
   // mistral/openai/cumulo do on-device voice, and only if a key is configured -
   // reject an unconfigured provider rather than store a voice setting that can
   // never run (the onboarding UI also gates this, this is the backstop). cumulo
@@ -2027,6 +2036,7 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     return true;
   }
 
+#endif
   // directive + memory + telegram + tts
   if (n == "sysPrompt") { agent::store::setSysPrompt(v); cfgDirty = true; return true; }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -2066,21 +2076,12 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   // the model's config action can't reach these (not whitelisted benign keys).
   if (n == "orchLoop")     { agent::store::setOrchToolLoop(v == "1" || v == "true"); return true; }
   if (n == "codeSbx")      { agent::store::setCodeSandbox(v == "1" || v == "true"); return true; }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stores these through the settings table
   if (n == "midFail")      { agent::store::setMidTurnFailover(v == "1" || v == "true"); return true; }
   if (n == "orchTrace")    { agent::store::setOrchTrace(v == "1" || v == "true"); return true; }
   if (n == "ttsOn")        { agent::store::setTtsEnabled(v == "1" || v == "true"); return true; }
   if (n == "loopRounds")   { agent::store::setOrchLoopRounds(v.toInt()); return true; }
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  // E2-Z8 G12: engine 2's own settings (tx::kSetting*), clamped; read by the next turn and compaction.
-  if (n.startsWith("e2_")) {
-    // E2-CCH1: the cache lifetime is 5 or 60 only, refused in the words the hosted page uses.
-    if (n == nimbus::orch::tx::kSettingCacheMin && !nimbus::orch::tx::cacheMinText(v.c_str()))
-      err = nimbus::orch::tx::kCacheMinRefused;
-    else if (n == nimbus::orch::tx::kSettingSuggest && v != "0" && v != "1")   // E2-DRM1: the switch's two values
-      err = "Choose on or off.";
-    else if (!agent::store::setE2Setting(n, (int32_t)v.toInt())) err = "That setting could not be saved. Try again.";
-    return true;
-  }
+  // Engine 2's own settings (e2_*, E2-Z8 G12, E2-CCH1, E2-PHO1, E2-DRM1) are settings-table rows (tableFields).
 #endif
   // Lane DEF: the monthly spend ceiling in cents (1 to 100,000 USD; under 1 USD is
   // refused, over the top is held there), or "off" (lane DEF2: the owner's provider limits
@@ -2128,7 +2129,9 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   if (n == "compactKB")    { agent::store::setCompactAtKB((uint16_t)v.toInt()); return true; }
   if (n == "tlsSlots")     { agent::store::setTlsSlots(v.toInt()); return true; }   // latched at boot (arbiter::begin)
   if (n == "tlsVerify")    { agent::store::setTlsVerify(v == "1" || v == "true"); return true; }   // live: next TLS connect honours it
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stores these through the settings table
   if (n == "capProbe")     { agent::store::setCapProbe(v.toInt()); return true; }   // W3b: 0 off / 1 passive / 2 active
+#endif
   if (n == "fetchPol")     { agent::store::setFetchPolicy(v.toInt()); return true; } // W18: 0 off/1 approve/2 scan/3 yolo
   // CUM-69 gates (non-admin). A write the settings store refuses is already recorded for the
   // route's SaveScope, which answers 507; the verdict is read here so it is never dropped.
@@ -2140,6 +2143,7 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     if (!ok) err = "That setting could not be saved. Try again.";
     return true;
   }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stores these through the settings table
   if (n == "capProbeH")    { agent::store::setCapProbeHours(v.toInt()); return true; }   // active re-verify interval (hours)
   if (n == "loopDeadline") { agent::store::setOrchLoopDeadlineS(v.toInt()); return true; }
   // Sound cues: per-mode sound levels + shared sound theme (clamped/validated).
@@ -2155,6 +2159,7 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     }
     return true;
   }
+#endif
   if (n == "tchCal")    {
     // Touch calibration, measured per unit (see nimbus/touch_cal.h). Validated
     // with the SAME parser the console uses so the two surfaces cannot drift,
