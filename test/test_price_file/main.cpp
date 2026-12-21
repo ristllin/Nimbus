@@ -791,7 +791,6 @@ void test_every_column_is_bounded_against_the_built_in_row() {
                         " cr=500000 cw=6250000 cw1h=1",                     // 1-hour write cut
                         " cr=500000 cw=6250000 cw1h=200000000",             // 1-hour write 20x
                         " cw=6250000 cw1h=10000000",                        // a cache price of the table dropped
-                        " cr=500000 cw=6250000 cw1h=10000000 kc=5",         // a call price the table has not
                         " cr=500000 cw=6250000 cw1h=10000000 long=1000"};   // a tier the table has not
   for (size_t i = 0; i < sizeof cols / sizeof cols[0]; ++i) {
     const std::string d = doc(kNewer, opus + cols[i] + "\n");
@@ -855,7 +854,14 @@ void test_every_refusal_reads_as_words() {
     TEST_ASSERT_NULL_MESSAGE(std::strchr(w, '-'), code);   // no machine key in the words
     TEST_ASSERT_TRUE_MESSAGE(std::strcmp(w, code) != 0, code);
   }
-  TEST_ASSERT_EQUAL_STRING("it was not newer than the prices in use", orch::priceRefusalWords(orch::kPriceNotNewer));
+  TEST_ASSERT_EQUAL_STRING("it was not a newer price file", orch::priceRefusalWords(orch::kPriceNotNewer));
+  TEST_ASSERT_EQUAL_STRING("the device could not read or check it now", orch::priceRefusalWords(orch::kPriceUnreadable));
+  TEST_ASSERT_EQUAL_STRING("it could not be downloaded or saved", orch::priceRefusalWords("flash-write"));
+  // An old or future per-call price (kc=) is an unknown key: the row stands, the token is ignored.
+  const std::string kc = doc(kNewer, "row p=anthropic m=claude-fable-9 in=7000000 out=35000000 kc=5 kc=1.5\n");
+  TEST_ASSERT_NULL(orch::parsePriceDoc(kc.data(), kc.size(), g_file));
+  TEST_ASSERT_EQUAL(1, g_file.count);
+  TEST_ASSERT_EQUAL_UINT32(0, g_file.rows[0].row.microPerKCalls);
 }
 
 // Finding 6: a "custom" row has no built-in row to bound it: held back.

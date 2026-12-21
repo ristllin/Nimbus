@@ -189,7 +189,7 @@ def verifies(message: bytes, sig_b64: str, pems: list) -> bool:
     return False
 
 
-PRICE_KEYS = ("in", "out", "kc", "cr", "cw", "cw1h", "long")  # price_file.cpp priceField
+PRICE_KEYS = ("in", "out", "cr", "cw", "cw1h", "long")  # price_file.cpp priceField (kc= is ignored there)
 
 
 def _row_problem(tokens: list) -> str:

@@ -388,14 +388,13 @@ def test_the_release_step_refuses_what_the_device_refuses():
     assert M.prices_problem(good)[1] == ""
     head = b"nimbus-prices 1\ndate 2027-01-15\n"
     ok = b"row p=openai m=gpt-9 in=1 out=2\n"
-    assert M.prices_problem(head + ok + b"note x\nrow p=openai m=gpt-8 in=3 region=eu\n")[1] == ""
+    assert M.prices_problem(head + ok + b"note x\nrow p=openai m=gpt-8 in=3 region=eu kc=1.5\n")[1] == ""
     refused = (
         head,  # no row
         head + b"row p=openai m=gpt-9 in=0 out=2\n",
         head + b"row p=openai m=gpt-9 out=2\n",
         head + ok + b"row p=openai m=gpt-8 in=-1\n",
         head + b"row p=openai m=gpt-9 in=5 out=2x\n",  # a malformed output price
-        head + b"row p=openai m=gpt-9 in=5 kc=1.5\n",
         head + b"row p=openai m=gpt-9 in=5 cr=99999999999\n",  # 11 digits
         head + b"row p=openai m=gpt-9 in=5 cw1h=4294967296\n",  # above 32 bits
         head + b"row p=openai m=gpt-9 in=5 long=\n",

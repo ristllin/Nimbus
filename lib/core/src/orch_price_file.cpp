@@ -84,8 +84,10 @@ struct RowIn {
 };
 
 uint32_t* priceField(RowIn& in, Span k) {
-  static const char* const kKeys[] = {"in", "out", "kc", "cr", "cw", "cw1h", "long"};
-  uint32_t* const f[] = {&in.r.microIn,     &in.r.microOut,      &in.r.microPerKCalls, &in.r.microCacheR,
+  // No per-call price (kc): only a provider default row has one, and the file carries none (an old or future kc=
+  // token is an unknown key, ignored).
+  static const char* const kKeys[] = {"in", "out", "cr", "cw", "cw1h", "long"};
+  uint32_t* const f[] = {&in.r.microIn,     &in.r.microOut,      &in.r.microCacheR,
                          &in.r.microCacheW, &in.r.microCacheW1h, &in.r.longOver};
   for (size_t i = 0; i < sizeof kKeys / sizeof kKeys[0]; ++i)
     if (k.is(kKeys[i])) return f[i];
@@ -134,9 +136,8 @@ bool columnOff(uint32_t file, uint32_t builtin) { return (file == 0) != (builtin
 // both writes, the size tier); for a new model, an output price where the slot's default bills one.
 bool outsideBound(const char* slot, const char* family, const BuiltinPrice& r) {
   static uint32_t BuiltinPrice::* const kCols[] = {&BuiltinPrice::microIn,     &BuiltinPrice::microOut,
-                                                  &BuiltinPrice::microPerKCalls, &BuiltinPrice::microCacheR,
-                                                  &BuiltinPrice::microCacheW,  &BuiltinPrice::microCacheW1h,
-                                                  &BuiltinPrice::longOver};
+                                                  &BuiltinPrice::microCacheR,  &BuiltinPrice::microCacheW,
+                                                  &BuiltinPrice::microCacheW1h, &BuiltinPrice::longOver};
   const BuiltinPrice* b = builtinSlotModel(slot, family);
   if (!b) {
     const BuiltinPrice* d = builtinSlotDefault(slot);
@@ -260,7 +261,7 @@ size_t heldPart(char* buf, size_t cap, size_t n, const PriceFile& f) {
     n = i ? appendf(buf, cap, n, ", %s", f.heldIds[i])
           : appendf(buf, cap, n, " %u %s held back: %s", held,
                     held == 1 ? "row from the file was" : "rows from the file were", f.heldIds[0]);
-  return held ? appendf(buf, cap, n, held > kPriceHeldMax ? ", and more." : ".") : n;
+  return held ? appendf(buf, cap, n, ".") : n;   // the count says how many; the first kPriceHeldMax are named
 }
 
 std::atomic<const PriceFile*> g_active{nullptr};
@@ -366,19 +367,14 @@ size_t priceStatusLine(char* buf, size_t cap, const PriceFile* active, const cha
   return n < cap ? n : 0;
 }
 
+// Four plain classes (the image ruling of 21 Dec): the log line keeps the machine reason.
 const char* priceRefusalWords(const char* code) {
-  static const char* const kWords[][2] = {
-      {"sig", "its signature did not verify"},
-      {"fetch", "it could not be downloaded"},
-      {"prices-entry", "the update listing did not name it right"},
-      {kPriceCheckUnavailable, "the device was short of memory to check it"},
-      {"flash-write", "it could not be saved"},
-      {kPriceUnreadable, "the saved copy could not be read"},
-      {kPriceNotNewer, "it was not newer than the prices in use"},
-      {kPriceNotAnnounced, "it was not the file the update listing named"},
-  };
-  for (const auto& w : kWords)
-    if (code && std::strcmp(code, w[0]) == 0) return w[1];
+  if (!code) return "it was not a valid price file";
+  if (std::strcmp(code, "sig") == 0) return "its signature did not verify";
+  if (std::strcmp(code, "fetch") == 0 || std::strcmp(code, "flash-write") == 0)
+    return "it could not be downloaded or saved";
+  if (code == kPriceNotNewer || code == kPriceNotAnnounced) return "it was not a newer price file";
+  if (code == kPriceUnreadable || code == kPriceCheckUnavailable) return "the device could not read or check it now";
   return "it was not a valid price file";
 }
 

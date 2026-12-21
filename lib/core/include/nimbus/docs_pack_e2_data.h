@@ -765,8 +765,8 @@ prices anything (until then, and on a device that never checks, the built-in tab
 prices): after a complete read, a stored file whose signature does not verify, or that
 fails any other check, is deleted and the built-in table applies; a file that would not
 open or read, or a check that could not run (no memory), stays, the panel says "The last
-price file was not used: the saved copy could not be read" (or "the device was short of
-memory to check it"), and the next check tries again; after three such checks in a row a
+price file was not used: the device could not read or check it now", and the next check
+tries again; after three such checks in a row a
 verified file whose date is the announced one may replace it. The device clock is never consulted.
 
 **Which price wins**, per field: your own price for the model, then the Cumulo router's

@@ -977,6 +977,18 @@ static const char* g_priceRefusal = nullptr;   // a static reason, for the statu
 static constexpr size_t kPriceStoredCap = nimbus::orch::kPriceStoredCap;
 
 static void priceSha256(const uint8_t* d, size_t n, uint8_t out[32]) { mbedtls_sha256(d, n, out, 0); }
+
+// One PSRAM block for a load or a fetch: the stored form, then the URL and the sink (never on the frame: a check
+// may run on the poll task, across a handshake).
+struct PriceBlock {
+  char  blob[kPriceStoredCap];
+  char  url[256];
+  PsBuf b;
+};
+using PriceBlockPtr = std::unique_ptr<PriceBlock, decltype(&heap_caps_free)>;
+static PriceBlockPtr priceBlock() {
+  return PriceBlockPtr((PriceBlock*)nimbus::psramOrInternalCalloc(sizeof(PriceBlock)), &heap_caps_free);
+}
 static nimbus::orch::SigVerdict priceVerify(const char* msg, size_t n, const char* sigB64) {
   uint8_t sig[nimbus::ota::kMaxSigLen];
   const size_t len = nimbus::ota::decodeB64(sigB64, sig, sizeof sig);
@@ -1015,14 +1027,13 @@ static bool loadStoredPrices() {
   using nimbus::orch::PriceLoad;
   if (!LittleFS.exists(nimbus::orch::kPriceFilePath)) return true;   // no file (a fresh device): no open error
   File f = LittleFS.open(nimbus::orch::kPriceFilePath, "r");
-  std::unique_ptr<char, decltype(&heap_caps_free)> buf(
-      (char*)nimbus::psramOrInternalCalloc(nimbus::orch::kPriceStoredCap), &heap_caps_free);
-  const bool opened = f && buf;
+  PriceBlockPtr x = priceBlock();
+  const bool opened = f && x;
   const size_t size = opened ? f.size() : 0;
-  const size_t got = (opened && size <= nimbus::orch::kPriceStoredCap) ? f.read((uint8_t*)buf.get(), size) : 0;
+  const size_t got = (opened && size <= kPriceStoredCap) ? f.read((uint8_t*)x->blob, size) : 0;
   if (f) f.close();
-  const bool complete = opened && size <= nimbus::orch::kPriceStoredCap && got == size;
-  const char* err = complete ? acceptPrices(buf.get(), size, nullptr) : nullptr;
+  const bool complete = opened && size <= kPriceStoredCap && got == size;
+  const char* err = complete ? acceptPrices(x->blob, size, nullptr) : nullptr;
   const PriceLoad v = nimbus::orch::priceLoadVerdict(opened, size, complete ? got : size + 1, err);
   if (v == PriceLoad::InForce) return true;
   if (v == PriceLoad::Delete) {
@@ -1044,8 +1055,6 @@ static void pricesAfterCheck() {
   if (!agent::flashMounted()) return;
   const bool known = nimbus::orch::activePriceFile() || loadStoredPrices();
   s_loadFails = known ? 0 : (uint8_t)(s_loadFails < 255 ? s_loadFails + 1 : 255);
-  if (!known && s_loadFails == nimbus::orch::kPriceLoadFailsToHeal)
-    agent::alogf("prices: stored file unreadable %u times; a verified, announced file may replace it", s_loadFails);
   const nimbus::ota::PricesRef& ref = g_manifest.prices;
   const PriceFile* held = nimbus::orch::activePriceFile();
   const uint32_t now = millis();
@@ -1055,15 +1064,7 @@ static void pricesAfterCheck() {
     return;
   memcpy(g_priceTry.date, ref.date, sizeof g_priceTry.date);
   g_priceTry.atMs = now;
-  // One PSRAM block: the stored form, then the URL and the sink (not on the frame: this may run on the poll task,
-  // across a handshake).
-  struct Fetch {
-    char  blob[kPriceStoredCap];
-    char  url[256];
-    PsBuf b;
-  };
-  std::unique_ptr<Fetch, decltype(&heap_caps_free)> x((Fetch*)nimbus::psramOrInternalCalloc(sizeof(Fetch)),
-                                                      &heap_caps_free);
+  PriceBlockPtr x = priceBlock();
   PsBuf* b = x ? &x->b : nullptr;
   if (b) {
     b->p = x->blob;
