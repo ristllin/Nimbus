@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 106 sections, ~136 KB (from 150 KB of markdown).
+// 13 files, 106 sections, ~136 KB (from 151 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -765,7 +765,9 @@ prices anything (until then, and on a device that never checks, the built-in tab
 prices): after a complete read, a stored file whose signature does not verify, or that
 fails any other check, is deleted and the built-in table applies; a file that would not
 open or read, or a check that could not run (no memory), stays, the panel says "The last
-price file was refused (unreadable)" or "(sig-unavailable)", and the next check tries again. The device clock is never consulted.
+price file was not used: the saved copy could not be read" (or "the device was short of
+memory to check it"), and the next check tries again; after three such checks in a row a
+verified file whose date is the announced one may replace it. The device clock is never consulted.
 
 **Which price wins**, per field: your own price for the model, then the Cumulo router's
 price (Cumulo keys), then your default for the provider, then the price file's row, then

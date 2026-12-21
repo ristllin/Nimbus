@@ -582,7 +582,7 @@ void test_the_status_line_says_where_prices_come_from() {
   useFile(doc("2027-01-15", kOneRow));
   orch::priceStatusLine(line, sizeof line, &g_file, "sig");
   TEST_ASSERT_EQUAL_STRING("Prices: built-in table of 2026-12-20, updated 2027-01-15 from the price file. "
-                           "The last price file was refused (sig).", line);
+                           "The last price file was not used: its signature did not verify.", line);
   TEST_ASSERT_EQUAL(0, orch::priceStatusLine(line, 16, &g_file, nullptr));
 }
 
@@ -823,6 +823,49 @@ void test_only_a_content_failure_after_a_complete_read_deletes_the_stored_file()
   TEST_ASSERT_EQUAL((int)PriceLoad::Delete, (int)orch::priceLoadVerdict(true, orch::kPriceStoredCap + 1, 0, nullptr));
 }
 
+// ---- the review of 149a2e7a0 ------------------------------------------------------------------------------
+
+// Finding 1: no downgrade. A fetched document's own signed date must be the announced one and newer than the held file.
+void test_a_fetched_file_must_be_the_announced_one_and_newer_than_the_held() {
+  TEST_ASSERT_EQUAL_PTR(orch::kPriceNotNewer, orch::fetchedDateProblem("2027-01-01", "2027-06-01", "2027-01-01"));
+  TEST_ASSERT_EQUAL_PTR(orch::kPriceNotNewer, orch::fetchedDateProblem("2027-06-01", "2027-06-01", "2027-06-01"));
+  TEST_ASSERT_EQUAL_PTR(orch::kPriceNotAnnounced, orch::fetchedDateProblem("2027-01-01", "2026-12-20", "2099-01-01"));
+  TEST_ASSERT_EQUAL_PTR(orch::kPriceNotAnnounced, orch::fetchedDateProblem("2027-01-01", "", nullptr));
+  TEST_ASSERT_NULL(orch::fetchedDateProblem("2027-07-01", "2027-06-01", "2027-07-01"));   // newer and announced
+  TEST_ASSERT_NULL(orch::fetchedDateProblem("2027-07-01", "", "2027-07-01"));             // the first install
+}
+
+// Finding 3: a stored file that cannot be read heals after three checks; the counter is per state.
+void test_an_unreadable_stored_file_heals_after_three_checks() {
+  TEST_ASSERT_TRUE(orch::pricesMayFetch(true, 0));
+  for (uint8_t fails = 0; fails < orch::kPriceLoadFailsToHeal; ++fails) TEST_ASSERT_FALSE(orch::pricesMayFetch(false, fails));
+  TEST_ASSERT_TRUE(orch::pricesMayFetch(false, orch::kPriceLoadFailsToHeal));
+  TEST_ASSERT_TRUE(orch::pricesMayFetch(false, 255));
+  // While it heals no file is held, so the date rule asks only for the announced date.
+  TEST_ASSERT_NULL(orch::fetchedDateProblem("2027-01-01", "", "2027-01-01"));
+}
+
+// Finding 4: the owner reads words, never a refusal code.
+void test_every_refusal_reads_as_words() {
+  for (const char* code : {"sig", "fetch", "prices-entry", orch::kPriceCheckUnavailable, "flash-write",
+                           orch::kPriceUnreadable, orch::kPriceNotNewer, orch::kPriceNotAnnounced, "price", "size",
+                           "schema", "date", "rows", "stored", "anything"}) {
+    const char* w = orch::priceRefusalWords(code);
+    TEST_ASSERT_NOT_NULL(w);
+    TEST_ASSERT_NULL_MESSAGE(std::strchr(w, '-'), code);   // no machine key in the words
+    TEST_ASSERT_TRUE_MESSAGE(std::strcmp(w, code) != 0, code);
+  }
+  TEST_ASSERT_EQUAL_STRING("it was not newer than the prices in use", orch::priceRefusalWords(orch::kPriceNotNewer));
+}
+
+// Finding 6: a "custom" row has no built-in row to bound it: held back.
+void test_a_custom_slot_row_is_held_back() {
+  const std::string d = doc(kNewer, "row p=custom m=my-model in=1 out=1\n");
+  TEST_ASSERT_NULL(orch::parsePriceDoc(d.data(), d.size(), g_file));
+  TEST_ASSERT_EQUAL(0, g_file.count);
+  TEST_ASSERT_EQUAL_STRING("my-model", g_file.heldIds[0]);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_the_committed_file_is_the_built_in_table_row_for_row);
@@ -865,5 +908,9 @@ int main() {
   RUN_TEST(test_the_lookup_never_bills_a_tier_without_its_row);
   RUN_TEST(test_every_column_is_bounded_against_the_built_in_row);
   RUN_TEST(test_only_a_content_failure_after_a_complete_read_deletes_the_stored_file);
+  RUN_TEST(test_a_fetched_file_must_be_the_announced_one_and_newer_than_the_held);
+  RUN_TEST(test_an_unreadable_stored_file_heals_after_three_checks);
+  RUN_TEST(test_every_refusal_reads_as_words);
+  RUN_TEST(test_a_custom_slot_row_is_held_back);
   return UNITY_END();
 }

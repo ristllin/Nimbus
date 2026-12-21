@@ -111,8 +111,10 @@ bool rowTokens(const char* at, const char* end, RowIn& in) {
   return in.r.microIn != 0;
 }
 
+// A provider slot a row may price: lowercase letters and '_'. Not "custom" (an endpoint the owner names has no
+// built-in row to bound a price against; the generator never writes one).
 bool slotOk(const char* s) {
-  if (!*s) return false;
+  if (!*s || std::strcmp(s, "custom") == 0) return false;
   for (const char* p = s; *p; ++p)
     if (!((*p >= 'a' && *p <= 'z') || *p == '_')) return false;
   return true;
@@ -360,9 +362,32 @@ size_t priceStatusLine(char* buf, size_t cap, const PriceFile* active, const cha
   if (file) n = appendf(buf, cap, n, ", updated %s from the price file", active->date);
   n = appendf(buf, cap, n, ".");
   if (file) n = heldPart(buf, cap, n, *active);
-  if (lastRefusal && *lastRefusal) n = appendf(buf, cap, n, " The last price file was refused (%s).", lastRefusal);
+  if (lastRefusal && *lastRefusal) n = appendf(buf, cap, n, " The last price file was not used: %s.", priceRefusalWords(lastRefusal));
   return n < cap ? n : 0;
 }
+
+const char* priceRefusalWords(const char* code) {
+  static const char* const kWords[][2] = {
+      {"sig", "its signature did not verify"},
+      {"fetch", "it could not be downloaded"},
+      {"prices-entry", "the update listing did not name it right"},
+      {kPriceCheckUnavailable, "the device was short of memory to check it"},
+      {"flash-write", "it could not be saved"},
+      {kPriceUnreadable, "the saved copy could not be read"},
+      {kPriceNotNewer, "it was not newer than the prices in use"},
+      {kPriceNotAnnounced, "it was not the file the update listing named"},
+  };
+  for (const auto& w : kWords)
+    if (code && std::strcmp(code, w[0]) == 0) return w[1];
+  return "it was not a valid price file";
+}
+
+const char* fetchedDateProblem(const char* docDate, const char* heldDate, const char* announced) {
+  if (!docDate || !announced || std::strcmp(docDate, announced) != 0) return kPriceNotAnnounced;
+  return heldDate && *heldDate && std::strcmp(docDate, heldDate) <= 0 ? kPriceNotNewer : nullptr;
+}
+
+bool pricesMayFetch(bool known, uint8_t failedLoads) { return known || failedLoads >= kPriceLoadFailsToHeal; }
 
 }  // namespace orch
 }  // namespace nimbus

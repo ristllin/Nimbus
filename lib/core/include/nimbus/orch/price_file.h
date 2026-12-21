@@ -148,11 +148,26 @@ struct PriceTry {
 bool priceFetchDue(const char* announcedDate, const char* heldDate, const PriceTry& last, uint32_t nowMs);
 
 // The owner's status line (the device's update panel and device.status):
-//   "Prices: built-in table of <date>[, updated <date> from the price file][ (new models only)]. Checked with
-//   each update check.[ N rows from the file were held back: a, b.][ The last price file
-//   was refused (<why>).]"
+//   "Prices: built-in table of <date>[, updated <date> from the price file].[ N rows from the file were held back:
+//   a, b.][ The last price file was not used: <priceRefusalWords>.]"
 // Returns the length (0 when buf is too small).
 size_t priceStatusLine(char* buf, size_t cap, const PriceFile* active, const char* lastRefusal);
+// The plain words for a refusal code (the owner sees words, never the code: AGENTS.md section 6).
+const char* priceRefusalWords(const char* code);
+
+// The fetch path's date rule (the review of 149a2e7a0, finding 1: no downgrade): a fetched document is taken only
+// when its own (signed) date equals the date the manifest announced and is strictly newer than the file held
+// (heldDate "" when none is in force). nullptr, or kPriceNotAnnounced / kPriceNotNewer. A stored file at load is
+// not judged by it: it is what the device held.
+inline constexpr char kPriceNotNewer[] = "not-newer";
+inline constexpr char kPriceNotAnnounced[] = "not-announced";
+const char* fetchedDateProblem(const char* docDate, const char* heldDate, const char* announced);
+
+// Whether a check may fetch: the stored state is known (no file, the file in force, a bad one deleted), or the stored
+// file could not be read kPriceLoadFailsToHeal checks in a row (the review's finding 3: a verified file whose date is
+// the announced one may then replace it; the counter is RAM, reset on a known state).
+inline constexpr uint8_t kPriceLoadFailsToHeal = 3;
+bool pricesMayFetch(bool known, uint8_t failedLoads);
 
 }  // namespace orch
 }  // namespace nimbus

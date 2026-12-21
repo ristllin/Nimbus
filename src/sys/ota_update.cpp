@@ -985,7 +985,9 @@ static nimbus::orch::SigVerdict priceVerify(const char* msg, size_t n, const cha
 
 // Accept the stored form in `blob` into the buffer not in force; on success it is written (when `store`) and
 // put in force. nullptr, or the reason (also kept for the status line and logged).
-static const char* acceptPrices(const char* blob, size_t len, bool store) {
+// `announced` (the fetch path): the manifest's date; the document's own date must equal it and be newer than the file
+// held (nimbus::orch::fetchedDateProblem), and the accepted file is written. nullptr: the stored file at load.
+static const char* acceptPrices(const char* blob, size_t len, const char* announced) {
   const PriceFile* active = nimbus::orch::activePriceFile();
   const int i = (active && active == g_prices[0]) ? 1 : 0;
   if (!g_prices[i]) {
@@ -995,7 +997,8 @@ static const char* acceptPrices(const char* blob, size_t len, bool store) {
   static const nimbus::orch::PriceCrypto kCrypto{&priceSha256, &priceVerify};
   const char* err = g_prices[i] ? nimbus::orch::acceptStoredPrices(blob, len, kCrypto, *g_prices[i])
                                 : nimbus::orch::kPriceCheckUnavailable;
-  if (!err && store && !agent::writeFileAtomic(nimbus::orch::kPriceFilePath, blob, len, "prices"))
+  if (!err && announced) err = nimbus::orch::fetchedDateProblem(g_prices[i]->date, active ? active->date : "", announced);
+  if (!err && announced && !agent::writeFileAtomic(nimbus::orch::kPriceFilePath, blob, len, "prices"))
     err = "flash-write";
   g_priceRefusal = err;
   if (!err) nimbus::orch::setActivePriceFile(g_prices[i]);
@@ -1019,7 +1022,7 @@ static bool loadStoredPrices() {
   const size_t got = (opened && size <= nimbus::orch::kPriceStoredCap) ? f.read((uint8_t*)buf.get(), size) : 0;
   if (f) f.close();
   const bool complete = opened && size <= nimbus::orch::kPriceStoredCap && got == size;
-  const char* err = complete ? acceptPrices(buf.get(), size, false) : nullptr;
+  const char* err = complete ? acceptPrices(buf.get(), size, nullptr) : nullptr;
   const PriceLoad v = nimbus::orch::priceLoadVerdict(opened, size, complete ? got : size + 1, err);
   if (v == PriceLoad::InForce) return true;
   if (v == PriceLoad::Delete) {
@@ -1035,13 +1038,19 @@ static bool loadStoredPrices() {
 // it is newer than the file held and was not tried today, into the stored form (signed message, signature,
 // document) and accept it. Any failure keeps the file in force.
 static void pricesAfterCheck() {
-  // Until a file is in force, every check reads the stored one again (a state not known is never latched).
-  const bool known = agent::flashMounted() && (nimbus::orch::activePriceFile() || loadStoredPrices());
+  // Until a file is in force, every check reads the stored one again (a state not known is never latched); a stored
+  // file that cannot be read three checks in a row may be replaced by a verified, announced one (it heals).
+  static uint8_t s_loadFails = 0;
+  if (!agent::flashMounted()) return;
+  const bool known = nimbus::orch::activePriceFile() || loadStoredPrices();
+  s_loadFails = known ? 0 : (uint8_t)(s_loadFails < 255 ? s_loadFails + 1 : 255);
+  if (!known && s_loadFails == nimbus::orch::kPriceLoadFailsToHeal)
+    agent::alogf("prices: stored file unreadable %u times; a verified, announced file may replace it", s_loadFails);
   const nimbus::ota::PricesRef& ref = g_manifest.prices;
   const PriceFile* held = nimbus::orch::activePriceFile();
   const uint32_t now = millis();
   if (ref.err) g_priceRefusal = ref.err;   // a dropped manifest entry: the status line says why
-  if (!known || !ref.present ||
+  if (!nimbus::orch::pricesMayFetch(known, s_loadFails) || !ref.present ||
       !nimbus::orch::priceFetchDue(ref.date, held ? held->date : "", g_priceTry, now))
     return;
   memcpy(g_priceTry.date, ref.date, sizeof g_priceTry.date);
@@ -1064,8 +1073,9 @@ static void pricesAfterCheck() {
   const bool ok = b && b->len &&
                   nimbus::ota::siblingUrl(manifestUrl(), nimbus::orch::kPriceFileName, x->url, sizeof x->url) &&
                   httpsGetUrl(x->url, psSink, b, 30000) == 200;
-  if (ok) acceptPrices(b->p, b->len, true);
+  if (ok) acceptPrices(b->p, b->len, ref.date);
   else g_priceRefusal = "fetch";
+  logRunStack("prices");   // the fetch's stack low-water mark (BOARD STEPS: the poll task's floor)
 }
 
 String pricesStatus() {

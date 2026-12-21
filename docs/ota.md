@@ -50,6 +50,13 @@ flowchart TD
   *genuinely signed* release; auto-install moves strictly forward in version,
   so the worst case is pinning a device at its current version. Manual
   downgrade needs the authenticated web UI + `force`.
+- **Prices move strictly forward too** (the price file, below): a fetched file is taken only
+  when its own signed date is the date the manifest announced and is newer than the file the
+  device holds, so a replayed older file, even a genuinely signed one, never replaces a newer
+  one. Residual: against a `tlsVerify=0` device, or with write access to the release assets,
+  someone can withhold a price update (the device keeps the file it has) or, while the stored
+  file cannot be read for three checks in a row, have an older signed file put in force once;
+  never an unsigned price.
 - **holdHeads is an availability control, not a security one.** It sits outside
   the signed message, so whoever can alter a manifest in transit can add a hold
   (the device waits for a manual install) or drop one (the device auto-installs an
@@ -395,7 +402,9 @@ prices anything (until then, and on a device that never checks, the built-in tab
 prices): after a complete read, a stored file whose signature does not verify, or that
 fails any other check, is deleted and the built-in table applies; a file that would not
 open or read, or a check that could not run (no memory), stays, the panel says "The last
-price file was refused (unreadable)" or "(sig-unavailable)", and the next check tries again. The device clock is never consulted.
+price file was not used: the saved copy could not be read" (or "the device was short of
+memory to check it"), and the next check tries again; after three such checks in a row a
+verified file whose date is the announced one may replace it. The device clock is never consulted.
 
 **Which price wins**, per field: your own price for the model, then the Cumulo router's
 price (Cumulo keys), then your default for the provider, then the price file's row, then
