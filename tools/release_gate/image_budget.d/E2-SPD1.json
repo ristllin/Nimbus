@@ -1,12 +1,12 @@
 {
   "lane": "E2-SPD1",
-  "allowance_bytes": 18200,
+  "allowance_bytes": 20800,
   "envs": {
-    "esp32s3-cyd-e2": 18200,
-    "esp32s3-cyd": 18200,
-    "esp32s3-e2": 18200,
-    "test-e2": 18200,
+    "esp32s3-cyd-e2": 20800,
+    "esp32s3-cyd": 20800,
+    "esp32s3-e2": 20800,
+    "test-e2": 20800,
     "esp32s3-cyd-e1": 256
   },
-  "why": "v6.1.0 item S1 (PRD-v6.1.0 S1; the orchestrator's ceiling of 21 Dec: 18,200 B code on the engine-2 envs with the engine-2 release floor lowered to 150,000 B for v6.1.0, docs pack growth at most 1,000 B, engine 1 at most 256 B): the daily cap and the monthly warning (lib/core provider_caps.h spendStopFor, DaySpend cap, MonthSpend, the ;f file group, orch_spend_figures.cpp words and store helpers), every stop worded by its rule, /budget day, device.control's four spending figures with the device's own proposal for a cap raise and a device line for each change, device.status spend, the Usage page's This month graph and two fields (engine-2 images only). Code bytes (check_image_size.measure: firmware.bin minus the docs pack) at the lane tip against rb-main d8b43fb36, both built in lanes/E2-SPD1/nimbus: esp32s3-e2 6,167,988 B, +18,133 B (249,152 B free in the slot); esp32s3-cyd-e2 6,201,716 B, +17,925 B (215,424 B free); esp32s3-cyd 6,201,668 B, +17,925 B; test-e2 6,348,196 B, +18,101 B; esp32s3-cyd-e1 5,942,421 B, +186 B (engine 1: every engine-2 branch compiled out, NIMBUS_SPEND_FIGURES; its page byte for byte). Docs pack +987 B on the engine-2 envs (maintainer detail under <!-- pack: exclude -->), +1,030 B on engine 1. Of the engine-2 code: the page about 4,590 B, owner-copy literals about 4,400 B, the rest C++."
+  "why": "v6.1.0 item S1 (PRD-v6.1.0 S1; the orchestrator's ceiling of 21 Dec after review 2: 20,800 B code on the engine-2 envs with the engine-2 release floor lowered to 150,000 B for v6.1.0, docs pack growth at most 1,300 B, engine 1 at most 256 B): the daily cap and the monthly warning (lib/core provider_caps.h spendStopFor, DaySpend cap, MonthSpend, the ;f file group, orch_spend_figures.cpp words and store helpers), every stop worded by its rule, /budget day, device.control's four spending figures with the device's own dated proposal for a cap raise and a device line for each change, device.status spend, the Usage page's This month graph and two fields (engine-2 images only); review 2 added the unreadable-file handling (never written over, read again each tick, told once), the voice and out-of-turn refusal and the page's amount refusal. Code bytes (check_image_size.measure: firmware.bin minus the docs pack) at the lane tip against rb-main 75bae0753, both built in lanes/E2-SPD1/nimbus: esp32s3-e2 6,177,340 B, +20,716 B (238,800 B free in the slot); esp32s3-cyd-e2 6,211,084 B, +20,476 B (205,056 B free); esp32s3-cyd 6,211,020 B, +20,460 B (205,120 B free); test-e2 6,357,756 B, +20,700 B; esp32s3-cyd-e1 5,942,731 B, +208 B (engine 1: every engine-2 branch compiled out, NIMBUS_SPEND_FIGURES; its page and its docs pack byte for byte). Docs pack +1,268 B on the engine-2 envs (new-engine sections under <!-- pack: new engine -->, maintainer detail under <!-- pack: exclude -->), 0 B on engine 1."
 }
