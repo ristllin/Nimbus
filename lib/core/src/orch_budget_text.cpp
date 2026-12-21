@@ -182,7 +182,7 @@ bool dayCapHolds(const LimitsView& v) {
   return false;
 #endif
 }
-const char kDayHolds[] = " stays paused until midnight: today's spending cap is reached.";
+const char kDayHolds[] = " stays paused until midnight (today's cap).";
 
 // The target provider's own pause before and after its limit changes ("" when neither).
 std::string targetEffect(const BudgetPlan& p, const LimitsView& v, const std::string& when) {

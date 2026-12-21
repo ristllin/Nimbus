@@ -451,7 +451,7 @@ static void test_the_assistant_proposes_and_only_a_typed_confirm_applies() {
   const BudgetPlan raise = planBudgetChange(set("all", 40 * kUsd), both);
   TEST_ASSERT_TRUE(raise.verdict == BudgetVerdict::Ok && raise.overallFrozenBefore && !raise.overallFrozenAfter);
   const std::string said = proposalText(raise, both);
-  TEST_ASSERT_TRUE_MESSAGE(said.find("stays paused until midnight: today's spending cap is reached") != std::string::npos,
+  TEST_ASSERT_TRUE_MESSAGE(said.find("stays paused until midnight (today's cap)") != std::string::npos,
                            said.c_str());
   TEST_ASSERT_TRUE_MESSAGE(said.find("can answer again") == std::string::npos, said.c_str());
   both.todayMicro = 9 * kUsd;   // under the cap: the usual line

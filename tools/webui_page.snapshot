@@ -3880,9 +3880,9 @@ function renderSpend(){const cv=$('spC'),c=_usageCeil,M=$('spM'),has=!!c&&c.dayC
 $('spendSec').hidden=!has;document.querySelectorAll('.figrow').forEach(r=>{const i=r.querySelector('input'),v=has&&c[i.dataset.c];r.hidden=!has;if(document.activeElement!==i&&!i.dataset.edited)i.value=v>0?v/100:'';});
 if(has&&!c.dailyWarnCents&&!dm.dataset.said)dm.textContent="One message a day once today's spend passes it. Empty or 0: the built-in warning, for each provider past the larger of $5 or three times its usual day.";
 const say=t=>{cv.hidden=!!t;$('spS').textContent='';M.textContent=t||'Days are UTC dates; the caps count your local day.';};
-if(!has||!c.loaded||!c.month)return say('Spending shows here once the device has set its clock.');
+if(!has||!c.loaded||!c.month)return say('Shown once the clock is set.');
 const cap=c.active?c.limitCents:0,w=c.monthWarnCents||cap*.8,of=(x,l)=>_usd(x,x>0)+(l?' of '+_usd(l,0):'');
-$('spH').textContent='Today '+of(c.todayCents,c.dayCapCents)+(c.stop=='day'?', paused until midnight':'')+' · this month '+of(c.spentCents,cap)+(c.stop=='month'?', paused':'')+(c.figuresUnread?" \u00b7 saved settings unreadable, caps not applied":'');
+$('spH').textContent='Today '+of(c.todayCents,c.dayCapCents)+(c.stop=='day'?', paused until midnight':'')+' · this month '+of(c.spentCents,cap)+(c.stop=='month'?', paused':'')+(c.figuresUnread?" \u00b7 caps not applied":'');
 if(!_um())return say('Prices are loading.');
 let v=_mDays(c),s=0;const d=new Date(((_usageHist||{}).today||Date.now()/864e5|0)*864e5),t=d.getUTCMonth()+1==c.month%100?d.getUTCDate()-1:v.length-1;
 v=v.map((x,i)=>i>t?null:s+=x);

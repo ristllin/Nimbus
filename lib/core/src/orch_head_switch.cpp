@@ -65,8 +65,8 @@ const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int
                                    "when it is checked again", true};
   if (causes & kPauseProviderLimit) return &kLimit;
 #if NIMBUS_SPEND_FIGURES
-  static const PauseWords kDay{" is paused by your daily spending cap", "at midnight",
-                               " is paused by the owner's daily spending cap", "at midnight"};
+  static const PauseWords kDay{" is paused by today's spending cap", "at midnight", " is paused by today's spending cap",
+                               "at midnight"};
   if ((causes & kPauseSpendCeiling) && spendStop() == SpendStop::Day) return &kDay;
 #endif
   if (causes & kPauseSpendCeiling) return &kCeiling;

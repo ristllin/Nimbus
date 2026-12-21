@@ -105,8 +105,8 @@ void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendC
 }
 
 const char* figuresUnreadText() {
-  return "The device couldn't read its saved spending settings, so your daily cap and monthly warning aren't applied "
-         "until it can. A figure you set now applies at once and is saved once the file reads again.";
+  return "The device couldn't read its saved spending settings: your daily cap and monthly warning wait until it can. "
+         "A figure you set now applies at once.";
 }
 
 FigureNotice figureNoticeOwed(FigureNotice which, const SpendCeiling& c, const DaySpend& d, const MonthSpend& m,
