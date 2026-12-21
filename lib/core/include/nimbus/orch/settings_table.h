@@ -48,6 +48,7 @@ enum class Check : uint8_t {
   ProviderCents,   // "prov:cents" (a provider's dollar limit): parseProviderCents
   ModelPick,   // a model id; the device asks the model check the page asks (store::modelSelectable)
   VoiceProv,   // a voice provider; the device asks whether it has a key
+  Cap,         // a spend cap in cents: 0 (none) or at least SpendCeiling::kMinLimitMicro
 };
 
 // A Confirm row: which change is a tightening (applied at once). Every: none is. Lower: a lower non-zero value, or

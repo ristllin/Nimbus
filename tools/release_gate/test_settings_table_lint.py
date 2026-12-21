@@ -72,12 +72,19 @@ def never_keys(table: str) -> set[str]:
     return set(re.findall(r'\{"([^"]+)", Why::\w+\}', body))
 
 
-def param_count(profile: str) -> int:
+def param_names(profile: str) -> list[str]:
+    """The Param enum's names in order (their number is the page's p_<n>)."""
     body = _block(profile, "enum class Param : uint8_t {", "COUNT")
-    return len(re.findall(r"^\s*([A-Z]\w*)\s*(?:=\s*0)?,", body, re.M))
+    return re.findall(r"^\s*([A-Z]\w*)\s*(?:=\s*0)?,", body, re.M)
 
 
-def web_fields(webui: str, web_memory: str, consts: dict[str, str], params: int) -> set[str]:
+def page_params(webui: str, names: list[str]) -> list[int]:
+    """The params the page curates (webui.cpp kParams), by number."""
+    body = _block(webui, "static const ParamMeta kParams[] = {", "};")
+    return [names.index(n) for n in re.findall(r"Param::(\w+)", body)]
+
+
+def web_fields(webui: str, web_memory: str, consts: dict[str, str], params: list[int]) -> set[str]:
     """Every field name the page's settings handlers take."""
     orch = _block(webui, "static bool applyOrchField(", "\n// ---- routes")
     fields = set(re.findall(r'\bn == "(\w+)"', orch))
@@ -90,7 +97,7 @@ def web_fields(webui: str, web_memory: str, consts: dict[str, str], params: int)
     if "day::kSettingKey" in config:
         fields.add(consts["kSettingKey"])
     param = _block(webui, "static bool applyParam(", "\n}\n")
-    fields |= {f"p_{i}" for i in range(params)} | {f"clr_{i}" for i in range(params)}
+    fields |= {f"p_{i}" for i in params} | {f"clr_{i}" for i in params}
     fields |= set(re.findall(r'name == "(\w+)"', param))
     put = _block(web_memory, "void handleConfigPut(", "\n}\n")
     fields |= set(re.findall(r'hasParam\("(\w+)", true\)', put))
@@ -125,7 +132,7 @@ def posted(key: str, page: str, e2_rows: set[str]) -> bool:
         return "data-e2=1" in page
     key = OLDER_FORM.get(key, key)
     name = re.escape(key)
-    return bool(re.search(r"\bid=" + name + r"\b|['\"]" + name + r"|\b" + name + r"\s*:", page))
+    return bool(re.search(r"\b(?:id|data-k)=" + name + r"\b|['\"]" + name + r"|\b" + name + r"\s*:", page))
 
 
 def missing_on_page(fields: set[str], rows: list[dict], page: str, e2_rows: set[str] = frozenset()) -> list[str]:
@@ -155,8 +162,8 @@ def _check(src: dict[str, str]) -> tuple[list[str], list[str]]:
     consts = _constants(src["consts"])
     rows = table_rows(src["table"], consts)
     never = never_keys(src["table"])
-    fields = web_fields(src["webui"], src["web_memory"], consts, param_count(src["profile"]))
-    e2_rows = {consts[n] for n in re.findall(r"row\(tx::(kSetting\w+)", src["e2_rows"])}
+    fields = web_fields(src["webui"], src["web_memory"], consts, page_params(src["webui"], param_names(src["profile"])))
+    e2_rows = {consts[n] for n in re.findall(r"(?:row|choice)\(tx::(kSetting\w+)", src["e2_rows"])}
     return unclassed(fields, rows, never), missing_on_page(fields, rows, src["page"], e2_rows)
 
 
@@ -164,10 +171,11 @@ def test_the_reader_finds_the_table_and_the_page():
     src = _sources()
     consts = _constants(src["consts"])
     rows = table_rows(src["table"], consts)
-    fields = web_fields(src["webui"], src["web_memory"], consts, param_count(src["profile"]))
+    fields = web_fields(src["webui"], src["web_memory"], consts, page_params(src["webui"], param_names(src["profile"])))
     assert len(rows) > 50, len(rows)
     assert len(never_keys(src["table"])) > 40
-    assert param_count(src["profile"]) == 12
+    assert len(param_names(src["profile"])) == 12
+    assert page_params(src["webui"], param_names(src["profile"])) == [0, 1, 11, 7, 8, 9, 10]
     for f in ("sfxVol", "dailyWarn", "devTz", "p_11", "clr_0", "e2_cache_min", "max_vectors", "fallbacks", "orchM_"):
         assert f in fields, f
 

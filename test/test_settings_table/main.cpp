@@ -70,7 +70,7 @@ static std::vector<const Row*> allRows() {
 // A name the assistant may send for the row (a prefix row: its first valid suffix).
 static std::string nameOf(const Row& r) {
   if (!(r.flags & kPrefix)) return knownName(r);
-  return std::string(r.key) + (r.id == Id::ParamClear ? "3" : "openai");
+  return std::string(r.key) + (r.id == Id::ParamClear ? "1" : "openai");
 }
 // The key the writer is handed for that name.
 static std::string writerKeyOf(const Row& r) { return (r.flags & kPrefix) ? nameOf(r) : std::string(r.key); }
@@ -98,7 +98,8 @@ static std::string fitting(const Row& r, bool high = false) {
   int32_t lo = 0, hi = 0;
   rangeOf(r, nameOf(r), lo, hi);
   if (r.kind == Kind::Bool) return (high ? hi : lo) ? "true" : "false";
-  if (r.kind == Kind::Int || r.kind == Kind::Param) return std::to_string(high ? hi : (lo == 0 && hi > 0 ? 1 : lo));
+  const int32_t least = r.check == Check::Cap ? 100 : (lo == 0 && hi > 0 ? 1 : lo);   // a cap: none or 1 USD up
+  if (r.kind == Kind::Int || r.kind == Kind::Param) return std::to_string(high ? hi : least);
   if (r.kind == Kind::Choice) {
     const std::string c(r.choices);
     const std::string pick = high ? c.substr(c.rfind('|') + 1) : c.substr(0, c.find('|'));
@@ -161,12 +162,21 @@ static void test_every_name_finds_its_own_row_once() {
   TEST_ASSERT_TRUE_MESSAGE(names.size() > 60, "too few settings found");
 }
 
-// Every param of the ring and attention tuning has its row, with the param's own range.
+// Every param of the ring and attention tuning is classed: a row with the param's own range (the page curates it), or
+// not from the chat (the device menu's only); clr_<n> exactly for the rows.
 static void test_every_param_has_a_row_with_its_own_range() {
+  int rowsSeen = 0;
   for (int p = 0; p < nimbus::kParamCount; ++p) {
     const std::string key = "p_" + std::to_string(p);
     const Row* r = find(key);
-    TEST_ASSERT_NOT_NULL_MESSAGE(r, key.c_str());
+    Why why = Why::Count;
+    if (!r) {
+      TEST_ASSERT_TRUE_MESSAGE(never(key, why), key.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(int(Why::NoPage), int(why), key.c_str());
+      TEST_ASSERT_NULL_MESSAGE(find("clr_" + std::to_string(p)), key.c_str());
+      continue;
+    }
+    ++rowsSeen;
     TEST_ASSERT_EQUAL(p, paramIndex(*r, key));
     if (r->kind != Kind::Param) continue;
     int32_t lo = 0, hi = 0;
@@ -175,6 +185,7 @@ static void test_every_param_has_a_row_with_its_own_range() {
     TEST_ASSERT_EQUAL(nimbus::paramMeta(nimbus::Param(p)).max, hi);
     TEST_ASSERT_NOT_NULL(find("clr_" + std::to_string(p)));
   }
+  TEST_ASSERT_EQUAL(7, rowsSeen);   // the page's seven (src/net/webui.cpp kParams; the lint reads them)
   TEST_ASSERT_NULL(find("p_" + std::to_string(nimbus::kParamCount)));
   TEST_ASSERT_NULL(find("clr_" + std::to_string(nimbus::kParamCount)));
 }
@@ -182,7 +193,7 @@ static void test_every_param_has_a_row_with_its_own_range() {
 // A prefix row takes only a valid suffix; a credential under the same prefix stays web-page only.
 static void test_prefix_rows_take_only_their_suffix() {
   for (const char* k : {"orchM_openai", "subM_anthropic", "clr_0", "clr_11"}) TEST_ASSERT_NOT_NULL_MESSAGE(find(k), k);
-  for (const char* k : {"orchM_", "orchM_bogus", "subM_OpenAI", "clr_", "clr_x", "clr_012", "clr_99", "clr_antKey",
+  for (const char* k : {"orchM_", "orchM_bogus", "subM_OpenAI", "clr_", "clr_x", "clr_012", "clr_99", "clr_3", "clr_antKey",
                         "clr_tgToken", "clr_tavKey"})
     TEST_ASSERT_NULL_MESSAGE(find(k), k);
   Why why = Why::Count;

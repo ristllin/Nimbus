@@ -12,6 +12,7 @@
 #include "nimbus/orch/day_start.h"        // day::parseStart, day::kSettingKey
 #include "nimbus/orch/device_actions.h"   // isProtectedConfigKey: the credential backstop
 #include "nimbus/orch/model_ledger.h"     // parseModelRateField
+#include "nimbus/orch/spend_ceiling.h"    // SpendCeiling::kMinLimitMicro: a cap is 0 (none) or at least 1 USD
 #include "nimbus/orch/posix_tz.h"         // posixTzError, kDevTzMax
 #include "nimbus/orch/provider_slots.h"   // isProviderSlug
 #include "nimbus/orch/tx/budget.h"        // the engine-2 settings' fields and bounds
@@ -31,6 +32,7 @@ using Ck = Check;
 using T = Tighten;
 
 constexpr int32_t kCentsMax = 10000000;   // 100,000 USD, the spend figures' top (E2-SPD1)
+constexpr int32_t kCapMinCents = (int32_t)(SpendCeiling::kMinLimitMicro / 10000ULL);
 
 // The assistant may change these (docs/settings-classes.md has each row's reason).
 const Row kRows[] = {
@@ -43,11 +45,7 @@ const Row kRows[] = {
     {"lbSaver", nullptr, nullptr, 0, 1, Id::LbSaver, K::Bool, C::Open, Ck::None, T::Every, 0},
     {"p_0", "posture", "dark|calm|full", 0, 2, Id::Param, K::Choice, C::Open, Ck::None, T::Every, 0},
     {"p_1", "ledBrightness", nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_2", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_3", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_4", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_5", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_6", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
+    // p_2 to p_6 (ring rate, the attention LED's index, hue, motion and period) are the device menu's only: kNever.
     {"p_7", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
     {"p_8", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
     {"p_9", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
@@ -87,12 +85,16 @@ const Row kRows[] = {
     {tx::kSettingCacheMin, "cacheMin", "5|60", 0, 0, Id::E2Setting, K::Choice, C::Attended, Ck::None, T::Every, 0},
     {tx::kSettingPhotosInView, "photosInView", nullptr, tx::kPhotosInViewMin, tx::kPhotosInViewMax, Id::E2Setting,
      K::Int, C::Attended, Ck::None, T::Every, 0},
+    {tx::kSettingSuggest, "suggest", nullptr, 0, 1, Id::E2Setting, K::Bool, C::Attended, Ck::None, T::Every, 0},
     {"custModel", nullptr, nullptr, 0, 64, Id::CustModel, K::Text, C::Attended, Ck::None, T::Every, 0},
     {"capProbe", nullptr, "off|passive|active", 0, 2, Id::CapProbe, K::Choice, C::Attended, Ck::None, T::Every, 0},
     {"capProbeH", nullptr, nullptr, 1, 168, Id::CapProbeH, K::Int, C::Attended, Ck::None, T::Every, 0},
+    // E2-SPD1's figures in USD cents (device.control: its spendControl, before this table); 0 = the built-in warning.
     {"dailyWarn", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Attended, Ck::None, T::Every, kMoney},
+    {"monthWarn", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Attended, Ck::None, T::Every, kMoney},
     // ---- Confirm: money; a tightening applies at once ----
-    {"spendCeil", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
+    {"spendCeil", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Confirm, Ck::Cap, T::Lower, kMoney},
+    {"dailyCap", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Confirm, Ck::Cap, T::Lower, kMoney},
     {"budget", nullptr, nullptr, 3, 40, Id::ProviderLimit, K::Text, C::Confirm, Ck::ProviderCents, T::Every, kMoney},
     {"rates", nullptr, nullptr, 7, 64, Id::Rates, K::Text, C::Confirm, Ck::Rates, T::Every, kMoney},
     {"mrate", nullptr, nullptr, 7, 160, Id::ModelRate, K::Text, C::Confirm, Ck::ModelRate, T::Every, kMoney},
@@ -120,6 +122,7 @@ const NeverRow kNever[] = {
     {"max_context_bytes", Why::NoEffect},
     {"tgToken", Why::Keys}, {"clr_tgToken", Why::Keys},
     {"tgAllow", Why::People},
+    {"p_2", Why::NoPage}, {"p_3", Why::NoPage}, {"p_4", Why::NoPage}, {"p_5", Why::NoPage}, {"p_6", Why::NoPage},
     // Not from the chat: no page control (POST /api/orch takes the routine caps, POST /api/fallbacks the rule set).
     // The assistant does not change what the owner's page cannot.
     {"loopMaxCnt", Why::NoPage}, {"loopMinIvl", Why::NoPage}, {"loopFires", Why::NoPage}, {"loopTokens", Why::NoPage},
@@ -138,7 +141,8 @@ bool allDigits(const std::string& s, size_t from = 0) {
 bool prefixMatches(const Row& r, const std::string& key) {
   const size_t n = std::strlen(r.key);
   if (key.size() <= n || key.compare(0, n, r.key) != 0) return false;
-  if (r.id == Id::ParamClear) return allDigits(key, n) && key.size() - n <= 2 && std::atoi(key.c_str() + n) < kParamCount;
+  // clr_<n>: a param the page curates (it has its p_<n> row).
+  if (r.id == Id::ParamClear) return allDigits(key, n) && key.size() - n <= 2 && find("p_" + key.substr(n)) != nullptr;
   return isProviderSlug(key.c_str() + n);
 }
 
@@ -162,6 +166,7 @@ Fault inRange(const Row& r, const std::string& key, int32_t v, Value& out) {
   int32_t lo = 0, hi = 0;
   rangeOf(r, key, lo, hi);
   if (v < lo || v > hi) return Fault::Range;
+  if (r.check == Ck::Cap && v != 0 && v < kCapMinCents) return Fault::Range;   // a cap: none, or at least 1 USD
   out.i = v;
   return Fault::None;
 }
