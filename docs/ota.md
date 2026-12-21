@@ -361,9 +361,9 @@ the earlier engine keeps its compiled-in table.
 
 **The file.** Plain lines: `nimbus-prices 1`, `date YYYY-MM-DD`, then one
 `row p=<provider> m=<model> in=.. out=..` line per model with the optional `cr`, `cw`,
-`cw1h` (cache read, 5-minute write, 1-hour write), `kc` (per 1,000 calls) and `long`
+`cw1h` (cache read, 5-minute write, 1-hour write) and `long`
 (the request size over which `<model>:long` bills), in micro-USD per 1M tokens. An
-unknown line or key is ignored. At most 16 KB and 96 rows.
+unknown line or key (a `kc=` per-call price included) is ignored. At most 16 KB and 96 rows.
 `tools/release/gen_price_file.py` writes it from the firmware's own table and date, so
 the file and the built-in rows never disagree (`--check`, and the release gate's
 "price file" check, fail when the committed `tools/release/prices.txt` differs by a
@@ -403,7 +403,7 @@ over the document's own date and its computed sha256 and every price is a whole 
 0; otherwise it keeps the file it has and the update panel says why. Held back (the
 built-in price stays) and listed by model on the panel: a row whose prices are not all
 within 1/10x to 10x of the built-in row that prices that model (its own row, or the family
-it extends by a version suffix; every column: input, output, calls, cache read, both
+it extends by a version suffix; every column: input, output, cache read, both
 writes and the size tier), or that sets a price that row has not or drops one it has; for a
 new model, a row with no output price where the provider's default bills one; a second row
 for the same model; a size tier (`long=`) without its `<model>:long` row (the model keeps

@@ -21,10 +21,10 @@
 // The document is plain lines (tools/release/gen_price_file.py writes it from the built-in table):
 //   nimbus-prices 1
 //   date YYYY-MM-DD
-//   row p=<provider> m=<model> in=<n> out=<n> [cr=<n>] [cw=<n>] [cw1h=<n>] [kc=<n>] [long=<n>]
-// prices in micro-USD per 1M tokens (kc: per 1000 calls), the built-in table's own unit (model_price_defaults.h);
+//   row p=<provider> m=<model> in=<n> out=<n> [cr=<n>] [cw=<n>] [cw1h=<n>] [long=<n>]
+// prices in micro-USD per 1M tokens, the built-in table's own unit (model_price_defaults.h);
 // cr, cw, cw1h: cache read, 5-minute and 1-hour write; long: the request size over which "<model>:long" bills.
-// An unknown line or key is ignored.
+// An unknown line or key (a kc= per-call price included) is ignored.
 //   Rejected whole (the last good file is kept): over kPriceFileMaxBytes, not "nimbus-prices 1", no date or a
 //   bad one, no row, a price that is not 1 to 10 digits within 32 bits, an input price of 0.
 //   Held back (listed for the owner, never silently dropped): a row whose model id the device cannot key, a

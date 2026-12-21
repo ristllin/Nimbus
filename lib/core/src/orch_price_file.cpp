@@ -132,7 +132,7 @@ bool outsideTenfold(uint32_t file, uint32_t builtin) {
 bool columnOff(uint32_t file, uint32_t builtin) { return (file == 0) != (builtin == 0) || outsideTenfold(file, builtin); }
 
 // The sanity bound (ruling 3; the reviews of da57a4607 and be51a8c54): against the built-in row that prices this
-// family (its own, or the family it extends by a version suffix), EVERY column (input, output, calls, cache read,
+// family (its own, or the family it extends by a version suffix), EVERY column (input, output, cache read,
 // both writes, the size tier); for a new model, an output price where the slot's default bills one.
 bool outsideBound(const char* slot, const char* family, const BuiltinPrice& r) {
   static uint32_t BuiltinPrice::* const kCols[] = {&BuiltinPrice::microIn,     &BuiltinPrice::microOut,
