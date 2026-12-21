@@ -1,0 +1,11 @@
+{
+  "lane": "E2-FIX610",
+  "allowance_bytes": 14336,
+  "envs": {
+    "esp32s3-cyd-e2": 14336,
+    "test-cyd-e2": 14336,
+    "esp32s3-cyd-e1": 1536
+  },
+  "static_dram_bytes": 64,
+  "why": "Lane E2-FIX610 (v6.1.0, the last fixes). The brief allowed 1,500 B for its first three items; the reviews, ruling 429 and the owner's photo rule of 21 Dec 2026 came after it, and the orchestrator accepted the image as it is on 21 Dec 2026 (no more trimming; the release floor is lowered at the merge). Same-tree code bytes (check_image_size.measure) against 025d92556: esp32s3-cyd-e2 +14,129 B, test-cyd-e2 +13,889 B, esp32s3-cyd-e1 +1,289 B, each rounded up to 256 B (test-cyd-e2 as its twin). Docs pack +303 B on engine 2, +823 B on engine 1 (counted apart). esp32s3-cyd-e2 keeps 151,392 B free. By symbol on esp32s3-cyd-e2 (nm --size-sort, +11,330 B of the +14,129 B; the rest is unwind tables, literals and strings): photo copies until the photo leaves the conversation +3,930 B, a device line recorded as sent less the service's words +2,639 B, the account's state only in the owner's chats +2,491 B, the hourly pause that ends and is told +1,320 B. Engine 1 pays for shared files only (the picture tool's fact, the job engine's one choice of words, the kept-id table's delete queue); its behavior is unchanged. Static DRAM +48 B on both engine-2 images (the upload account's hash, the delete wait, a flag, two empty vectors), declared at 64 B."
+}
