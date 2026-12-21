@@ -2768,8 +2768,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 12908 -> 13160
-- sha8: 8b636381 -> 9e9c1a6c
+- bytes: 12908 -> 13158
+- sha8: 8b636381 -> e9f139af
 - lane: E2-SET1 (v6.1.0 item T1, the read-only review of a51409968, item 4 and nit d)
 - prd: section 4 (the device tools); PRD-v6.1.0 item T1; AGENTS.md rule 9
-- why: nothing the model saw said the value form of the You-confirm text rows (budget, rates, mrate, mrate2): the list and a key's read said "text up to 64", and a misfit was "(takes what the web page takes)", so the model could not form a valid value. The list, a key's read and a misfit now name each form with its unit ("provider:cents (USD cents a month)", "provider:in:out:calls (USD cents per million tokens, per 1,000 calls)", "provider:in:out:model (micro-USD per million tokens)", the mrate2 form with its three cache prices) (+249 B), and the clr_ row is listed as clr_<n> (a param number), not clr_<provider> (+3 B). A tool result states the form; it gives no order. The ceiling moves by exactly the added bytes (12916 -> 13168, the orchestrator's ruling: inside the +1,000 B of model text this lane was given; tool_results +880 B and tool_descriptions -88 B since base).
+- why: nothing the model saw said the value form of the You-confirm text rows (budget, rates, mrate, mrate2): the list and a key's read said "text up to 64", and a misfit was "(takes what the web page takes)", so the model could not form a valid value. The list, a key's read and a misfit now name each form with its unit ("provider:cents (USD cents a month)", "provider:in:out:calls (USD cents per million tokens, per 1,000 calls)", "provider:in:out:model (micro-USD per million tokens)", the mrate2 form with its three cache prices) (+249 B), and the clr_ row is listed as clr_<n> (a param number), not clr_<provider> (+3 B); the list and a read now join their parts as characters (-2 B: the literals "", " " and ")" leave). A tool result states the form; it gives no order. The ceiling moves by exactly the added bytes (+250 B net: 12916 -> 13166, the orchestrator's ruling: inside the +1,000 B of model text this lane was given; tool_results +878 B and tool_descriptions -88 B since base).
