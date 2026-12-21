@@ -286,12 +286,14 @@ Reply confirm(const String& chat, int64_t msgDate) {
   // overwritten blind, the bounds hold against the limit as it is now, and it applies
   // only when it states exactly what the owner was shown.
   const LimitsView v = view();
-  BudgetRequest now = shown.req;
 #if NIMBUS_SPEND_FIGURES
+  BudgetRequest now = shown.req;
   // A setting is re-planned on its value now (E2-SET1): changed meanwhile (the web page), it is never overwritten blind.
   if (now.verb == BudgetVerb::Setting) now.from = agent::settings::currentText(now.target);
-#endif
   const BudgetPlan p = nimbus::orch::planBudgetChange(now, v);
+#else
+  const BudgetPlan p = nimbus::orch::planBudgetChange(shown.req, v);
+#endif
   if (!nimbus::orch::samePlannedEffect(shown, p)) {
     markFailed(chat);
     alogf("budget: a confirmed change no longer matched its proposal - nothing changed");
