@@ -333,8 +333,9 @@ inline std::string line(const st::Step& s, const std::string& chat, const Settin
     const bool sent = c.propose && c.propose(chat, s.key, st::valueText(*s.row, s.value));
     return tr::kControlNotApplied + s.key + (sent ? tr::kSpendSent : "");
   }
-  if (s.outcome == st::Outcome::NotSaved)
-    return tr::kControlNotApplied + s.key + (s.err.empty() ? std::string() : " (" + s.err + ")");
+  // Not stored (the store refused it, or the device's own check: a model its provider does not list, a voice provider
+  // with no key, a price for a model the Prices table does not show): the page says why; the tool names the key.
+  if (s.outcome == st::Outcome::NotSaved) return tr::kControlNotApplied + s.key;
   if (s.outcome == st::Outcome::Applied && c.applied) c.applied(chat, st::changeRecord(*s.row, s.key, s.value));
   std::string out = tr::kControlApplied + s.key + ' ' + valueWords(*s.row, s.value);
   if ((s.row->flags & st::kRisk) && s.value.i) out += s.row->id == st::Id::SleepOvr ? tr::kSetRiskSleep : tr::kSetRiskBright;

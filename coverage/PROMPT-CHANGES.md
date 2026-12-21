@@ -2743,3 +2743,23 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-SPD1, v6.1.0 item S1, the third read-only review of f536fbd89, item 4; the photo seam's paused and refusal words file under RB-R4 as PC-0629 did)
 - prd: section 4 (the device tools); PRD-v6.1.0 item S1; AGENTS.md rule 9
 - why: vision_caption.cpp's refusedUpFront answered every refusal of the paid-call gate with "paid requests are paused (the monthly spend limit)", and a daily cap's stop reaches it too (the image look tool's error), so the model told the owner it was the monthly limit. The words now follow spendStop(): "paid requests are paused (today's spending cap)" on a daily stop (+47 B). The branch is compiled into engine-2 images only (NIMBUS_SPEND_FIGURES); the e1 catalog scans the file whole, so the class lists it. Test: test_vision_caption (a daily stop's refusal names today's cap; the monthly one is unchanged).
+
+### PC-0690: device.control's settings: why a setting is not applied, the setting list's words, the risk notes (engine 2)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 12280 -> 12908
+- sha8: 09ae60fa -> 8b636381
+- lane: E2-SET1 (v6.1.0 item T1)
+- prd: section 4 (the device tools); PRD-v6.1.0 item T1; AGENTS.md rule 9
+- why: the owner's 17 Dec words, "I want all settings exposed" (except the ones held back for safety) and "any model controlled config needs to be available to the user as well". device.control now takes any setting of the classed table (nimbus/orch/settings_table.h) as key and value. Its result names why a key is not applied, in a few words by class and reason ("(not a setting)", "(the owner's page only: keys)", "(not from the chat: no page control)", "(only in a message the owner writes)", "(not from a voice message)", "(the owner's own chat only)", "(alone in its action)", "(takes 0-100)"), so a refusal is a fact the model can relay, never an order. The key `list` answers with the table's own names, values and class marks ("settings (* the owner writing, $ the owner confirms): ..."), generated from the rows: the declaration's argument description is capped at 512 B (kArgDescMax), which cannot hold some 56 settings. The two protection overrides carry their risk in the result as engine 1's applier did. The class moves by exactly these bytes (628 B, ceiling 12,288 -> 12,916 B, the orchestrator's ruling of 21 Dec: within +1,000 B for the lane), each shown only when its case occurs.
+
+### PC-0691: device.control's declaration names the generic setting form and the list (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12849 -> 12761
+- sha8: e32bf05e -> 2e4b648c
+- lane: E2-SET1 (v6.1.0 item T1)
+- prd: section 4 (the device tools); PRD-v6.1.0 item T1; AGENTS.md rule 9
+- why: the action's description named eleven knobs one by one (the seven the tool took but never named were missing) and stood at 491 of the 512 B the listing shows. It now names four common ones and the generic form ("any setting as key, value (key list: every setting with its values; key alone: its value)"), with E2-SPD1's spending figures as before: every setting the assistant may change is reachable and the list names them all, 88 B shorter.

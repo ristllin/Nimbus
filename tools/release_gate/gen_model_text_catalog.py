@@ -244,6 +244,14 @@ NON_MODEL_FILES: dict = {
     "src/agent/tools_plain_skills.cpp": "E2-P-SKILL: the Rules page's rows for the held notes and their answers, "
     "owner copy on the web page and the owner's chat, and log lines; the skill tools' model text is "
     "plain/chat_skill_tools.h (E2_EXTRA_SOURCES)",
+    "lib/core/src/orch_settings_table.cpp": "E2-SET1: the settings table's keys, choices and checks (machine words: web "
+    "field names, choice slugs), and the owner's copy of a setting the assistant changed or asked to change (the "
+    "proposal's 'the price of ...', the change record's '... set to ... by the assistant'), device copy sent to the owner's "
+    "chat through E2-SPD1's proposal and noteAssistantChange (recorded there as the device's own notice, E2-NTC1), never "
+    "system text, a tool description or a tool result; device_control's words are plain/texts.h",
+    "src/agent/settings_apply.cpp": "E2-SET1: the settings writer's refusals of a value its store or the device's own "
+    "check will not take, shown on the owner's web page (a 400 with the sentence); device_control names only the key "
+    "(plain/texts.h), never these words; and the routine rebase's machine action",
     "lib/core/src/orch_spend_figures.cpp": "E2-SPD1: the daily cap's and the monthly warning's owner notices and "
     "the screen's daily-cap line, device copy sent to the owner's chat (on engine 2 recorded in that conversation as "
     "the device's own notice, E2-NTC1, as the spend ceiling's notices are), never system text, a tool description or "
@@ -302,7 +310,9 @@ E2_CEILINGS = {
     # Rulings 153 and 158 (E2-C2): 12,032 B for the connector tools. Ruling 195 (E2-P1): 12,288 B for the photo lines
     # (which of a message's photos ride in the request, PC-0590), on top of the connector refusal (E2-C8, PC-0586);
     # each is shown only when its case occurs.
-    "tool_results": 12288,
+    # Ruling of 21 Dec 2026 (lane E2-SET1, within the +1,000 B it allowed): moved by exactly the words device_control's
+    # settings add (the refusal of each class and reason, the list's words, the two risk notes, PC-0690).
+    "tool_results": 12916,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

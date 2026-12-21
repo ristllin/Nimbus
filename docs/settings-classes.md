@@ -1,26 +1,25 @@
 # Which settings the assistant can change
 
-Every setting on the device's web page has one of four classes. The class decides whether the assistant may
-change it when you ask in the chat (new engine).
+Each setting of the web page has a class (new engine):
 
-- **Open**: the assistant changes it at once, also from a routine you set up ("dim the ring at night"). Only
-  looks and comfort: the ring, sound, the screen.
-- **Your message**: the assistant changes it at once, but only when you ask in a message you write yourself. A
-  routine, a reminder, a sub-agent, or text from a web page or a file cannot make it. A spending setting does not
-  change from a voice message.
-- **You confirm**: money. The device sends you its own message with the change, and it happens only when you reply
-  `/budget confirm` within 2 minutes, typed in your own chat. A lower limit applies at once. Never by voice.
-- **Web page only**: keys, who may talk to the device, safety switches, updates, erasing, routing and battery
-  protection. Change them on the web page.
-- **Not from the chat: no page control**: a few settings the web page has no control for. The assistant does not
-  change them either.
+- **Open**: looks and comfort. Also from a routine.
+- **Your message**: only when you ask in a message you write.
+- **You confirm**: money. Only your typed `/budget confirm` applies it, never a voice note.
+- **Not from the chat**: keys, people, safety, updates, erasing, routing, battery protection.
 
-A group chat, and anyone but you, changes no setting. When the assistant changes a setting, the device tells you in
-the chat and the Usage page lists the change. A setting the assistant can change is always on the web page too. Ask
-the assistant for the list of settings, or for one setting's value.
+A group or anyone else changes nothing. Each change is told to you and listed on the Usage page.
 
 ## Every setting
 <!-- pack: exclude -->
+
+The classes in full. **Open**: the owner's chat changes it at once, also a routine he set up and a turn that read a
+web page or a file. **Your message**: at once, only in a message the owner writes (no routine, reminder, sub-agent
+report or turn after outside content); a spending figure never from a voice note or without the owner's chat. **You
+confirm**: money; a tightening (a new or lower cap, a shorter turn limit) applies at once, anything else (a raise, a
+removal, every price change) is the device's own proposal in the owner's chat, applied only by his typed `/budget
+confirm` within 2 minutes, re-planned on the value in force (a change made meanwhile on the page refuses it). **Not
+from the chat**: the web page only, or (no page control) the device's API only. A group chat, a member, a guest and
+the LAN change nothing. Every applied change goes to E2-SPD1's change record and one device line to the owner.
 
 The table is `lib/core/src/orch_settings_table.cpp` (`nimbus/orch/settings_table.h`): the page's handlers and the
 assistant's `device.control` store each row through one writer (`src/agent/settings_apply.cpp`), and

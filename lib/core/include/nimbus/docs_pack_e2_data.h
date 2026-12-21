@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 108 sections, ~134 KB (from 158 KB of markdown).
+// 14 files, 109 sections, ~134 KB (from 164 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -1904,8 +1904,18 @@ means error, nothing else), never by arc length, so a single errored session sho
 whole red ring rather than an arc with a gap. Stale segments age out on a timer scaled
 to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
 set.)NIMBUSDOC"},
+  // ---- settings-classes ----
+  {"settings-classes#intro", "Which settings the assistant can change",
+   R"NIMBUSDOC(Each setting of the web page has a class (new engine):
+
+- **Open**: looks and comfort. Also from a routine.
+- **Your message**: only when you ask in a message you write.
+- **You confirm**: money. Only your typed `/budget confirm` applies it, never a voice note.
+- **Not from the chat**: keys, people, safety, updates, erasing, routing, battery protection.
+
+A group or anyone else changes nothing. Each change is told to you and listed on the Usage page.)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsSectionCount = 108;
+inline constexpr size_t kDocsSectionCount = 109;
 
 inline constexpr DocFile kDocsFiles[] = {
   {"engine2", "The assistant on the new engine", 0, 8},
@@ -1921,8 +1931,9 @@ inline constexpr DocFile kDocsFiles[] = {
   {"led-ux", "The LED Ring - Motion and Color", 75, 11},
   {"spend-ceiling", "Monthly spend ceiling and default models", 86, 16},
   {"notifier-status-language", "Notifier status language", 102, 6},
+  {"settings-classes", "Which settings the assistant can change", 108, 1},
 };
-inline constexpr size_t kDocsFileCount = 13;
+inline constexpr size_t kDocsFileCount = 14;
 
 }  // namespace docs
 }  // namespace nimbus
