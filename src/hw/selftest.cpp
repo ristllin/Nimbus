@@ -9,6 +9,7 @@
 #include <solide/board.h>   // board().hasRing - truthful led item on a ringless board
 
 #include "nimbus/fault.h"
+#include "nimbus/orch/status_json.h"  // addText: device.status text fields (E2-FIX610)
 #include "nimbus_config.h"           // NIMBUS_BATT_NOMINAL_MAH (capacity mAh)
 #include "agent/agent_config.h"      // heap floors
 #include "agent/store.h"             // current config values -> device.status cfg{}
@@ -196,7 +197,7 @@ std::vector<SelfTestItem> runNow(bool audible) { return runSelfTest(gather(), au
 static void appendPrices(String& o) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   const String pr = otaupd::pricesStatus();
-  if (pr.length()) { o += ",\"prices\":\""; o += pr; o += "\""; }
+  if (pr.length()) nimbus::orch::addText(o, "prices", pr.c_str());
 #else
   (void)o;
 #endif
@@ -213,7 +214,7 @@ String deviceStatusJson() {
   o += ",\"build\":\""; o += NIMBUS_FW_BUILD; o += "\"";
   o += ",\"ota\":\""; o += otaupd::statusStr(); o += "\"";
   { String lat = otaupd::latestSeen();
-    if (lat.length()) { o += ",\"otaLatest\":\""; o += lat; o += "\""; } }
+    if (lat.length()) nimbus::orch::addText(o, "otaLatest", lat.c_str()); }
   appendPrices(o);   // E2-PRC2: prices in force and where they came from (engine 2)
   { String now = localTimeStr();
     o += ",\"time\":\"";
@@ -259,11 +260,11 @@ String deviceStatusJson() {
   o += ",\"sfxVol\":";   o += (int)agent::store::sfxVolume();
   o += ",\"sfxLvlN\":";  o += (int)agent::store::sfxLevelNotif();
   o += ",\"sfxLvlO\":";  o += (int)agent::store::sfxLevelOrch();
-  o += ",\"sfxTheme\":\""; o += agent::store::sfxTheme(); o += "\"";
-  o += ",\"sttProv\":\"";  o += agent::store::sttProvider(); o += "\"";
-  o += ",\"ttsProv\":\"";  o += agent::store::ttsProvider(); o += "\"";
-  o += ",\"ttsVoice\":\""; o += agent::store::ttsVoice(); o += "\"";
-  o += ",\"theme\":\"";    o += agent::store::theme(); o += "\"";
+  nimbus::orch::addText(o, "sfxTheme", agent::store::sfxTheme().c_str());
+  nimbus::orch::addText(o, "sttProv", agent::store::sttProvider().c_str());
+  nimbus::orch::addText(o, "ttsProv", agent::store::ttsProvider().c_str());
+  nimbus::orch::addText(o, "ttsVoice", agent::store::ttsVoice().c_str());
+  nimbus::orch::addText(o, "theme", agent::store::theme().c_str());
   o += ",\"ledBrightness\":"; o += agent::store::ledBright();
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   const nimbus::orch::tx::EngineSettings e2 = agent::store::e2Settings();

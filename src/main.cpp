@@ -154,6 +154,7 @@
 #include "sfx/music.h"              // CUM-40 music player (media.* tools + /play)
 #include "nimbus/orch/caps.h"        // spawn capacity constants -> device.status (W11)
 #include "nimbus/orch/fetch_policy.h"  // fetchPolicyName -> device.status (W18)
+#include "nimbus/orch/status_json.h"    // addText, addBoardFacts -> device.status (E2-FIX610)
 #include "nimbus/orch/storage_state.h"  // storageStateJson -> device.status (L19-9)
 #include "sys/config_nvs.h"
 #include "test_console.h"  // no-op inline stubs unless -DNIMBUS_TEST (env:test)
@@ -3225,15 +3226,15 @@ static void appendBoardFacts(String& s) {
   // G54 (E2-Z8): the board's hardware as data (engine 1 tells it in its capabilities block): the board, its
   // ring (LEDs or drawn on the screen), and the live display, mic, speaker and voice-replies facts.
   const solide::Board& b = solide::board();
-  const nimbus::hw::HalHealth& hal = nimbus::hw::halHealth();
   using nimbus::fault::active;
-  s += ",\"board\":\""; s += b.name; s += "\"";
-  s += ",\"ring\":\"";
-  s += b.hasRing ? (String(b.led.count) + "-LED") : String("on-screen");
-  s += "\",\"display\":"; s += hal.display && !active(nimbus::fault::SCREEN) ? "true" : "false";
-  s += ",\"mic\":"; s += !active(nimbus::fault::MIC) ? "true" : "false";
-  s += ",\"speaker\":"; s += !active(nimbus::fault::SPEAKER) ? "true" : "false";
-  s += ",\"voiceReplies\":"; s += agent::store::ttsEnabled() ? "true" : "false";
+  nimbus::orch::BoardFacts f;
+  f.name = b.name;
+  f.ringLeds = b.hasRing ? (int)b.led.count : 0;
+  f.display = nimbus::hw::halHealth().display && !active(nimbus::fault::SCREEN);
+  f.mic = !active(nimbus::fault::MIC);
+  f.speaker = !active(nimbus::fault::SPEAKER);
+  f.voiceReplies = agent::store::ttsEnabled();
+  nimbus::orch::addBoardFacts(s, f);
 }
 #endif
 
@@ -3269,13 +3270,13 @@ nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus
     s += "\",\"attnHoldMs\":";
     s += (uint32_t)g_cfg.effective(nimbus::Param::AttnHoldMs);
   }
-  s += ",\"devName\":\""; s += nimbus::sys::deviceName(); s += "\"";
+  nimbus::orch::addText(s, "devName", nimbus::sys::deviceName().c_str());
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   appendBoardFacts(s);   // G54 (E2-Z8)
 #endif
-  s += ",\"subPriority\":\""; s += agent::store::subPriority(); s += "\"";
+  nimbus::orch::addText(s, "subPriority", agent::store::subPriority().c_str());
   // Clock/timezone (the tz knob is web-settable; the model had no read).
-  s += ",\"tz\":\""; s += agent::store::deviceTz(); s += "\"";
+  nimbus::orch::addText(s, "tz", agent::store::deviceTz().c_str());
   s += ",\"clockSynced\":"; s += agent::memory::clockSynced() ? "true" : "false";
   // Storage tiers: LIVE sd state (the hw block's `sd` is the mount) +
   // internal flash + the artifact store's real usage vs caps.
@@ -3355,7 +3356,11 @@ nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus
       st.visionErrClass = agent::vision::readFailSlug(ve.fail);
       st.visionErrStatus = ve.status;
     }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    nimbus::orch::addMembers(s, nimbus::orch::storageStateJson(st));   // E2-FIX610: its braces made the whole not JSON
+#else
     s += ","; s += nimbus::orch::storageStateJson(st).c_str();
+#endif
   }
   s += ",\"sfxSync\":\""; s += sfxsync::statusStr(); s += "\"";
   s += ",\"otaSlot\":\""; s += otaupd::runningSlot(); s += "\"";

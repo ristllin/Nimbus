@@ -1,9 +1,12 @@
 #include <unity.h>
 
+#include <cstdio>
+#include <set>
 #include <string>
 
 #include <ArduinoJson.h>
 
+#include "nimbus/orch/status_json.h"
 #include "nimbus/orch/storage_state.h"
 
 // storage_state - the settings-storage and Telegram-offset block of device.status
@@ -154,8 +157,106 @@ static void test_failing_key_name_is_json_safe() {
   TEST_ASSERT_EQUAL_STRING("a\"b\\c", d["nvs"]["lastFail"].as<const char*>());
 }
 
+// ---- lane E2-FIX610: device.status is one JSON object on every board ----
+// The object as the device puts it together (src/main.cpp deviceStatus): its text fields, the board's facts and the
+// storage block's members, then a flag.
+static std::string status(const char* board, const char* text) {
+  std::string s = "{\"fw\":\"v6.1.0\"";
+  for (const char* k : {"otaLatest", "prices", "ttsVoice", "devName"}) addText(s, k, text);
+  BoardFacts f;
+  f.name = board;
+  f.mic = f.voiceReplies = true;
+  addBoardFacts(s, f);
+  addText(s, "tz", text);
+  s += ",\"lastFail\":null";
+  StorageState st;
+  st.lastSaveFail = text;
+  addMembers(s, storageStateJson(st));
+  s += ",\"autoUpdate\":false}";
+  return s;
+}
+
+static void test_the_status_object_parses_whatever_a_name_holds() {
+  const char* const boards[] = {"freenove-s3 (FNK0104B 2.8\" ILI9341 CYD)", "solide-s3", "back\\slash \\\" both", "\\", "\"",
+                                "line\nbreak\ttab", ""};
+  for (const char* board : boards)
+    for (const char* text : boards) {
+      const std::string j = status(board, text);
+      JsonDocument d;
+      TEST_ASSERT_TRUE_MESSAGE(deserializeJson(d, j) == DeserializationError::Ok, j.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(1 + 4 + 6 + 1 + 1 + 6 + 1, (int)d.as<JsonObject>().size(), j.c_str());
+      std::string want = board;
+      for (char& c : want)
+        if ((unsigned char)c < 0x20) c = ' ';
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), d["board"].as<const char*>(), j.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(d["nvs"].is<JsonObject>() && d["nvsReserve"]["starved"].is<bool>(), j.c_str());
+      TEST_ASSERT_FALSE(d["autoUpdate"].as<bool>());
+    }
+  // A clean value's bytes are the ones written by hand before.
+  std::string s;
+  addText(s, "tz", "GMT0BST,M3.5.0/1,M10.5.0");
+  TEST_ASSERT_EQUAL_STRING(",\"tz\":\"GMT0BST,M3.5.0/1,M10.5.0\"", s.c_str());
+  s.clear();
+  BoardFacts f;
+  f.name = "solide-s3";
+  f.ringLeds = 45;
+  f.display = f.speaker = true;
+  addBoardFacts(s, f);
+  TEST_ASSERT_EQUAL_STRING(",\"board\":\"solide-s3\",\"ring\":\"45-LED\",\"display\":true,\"mic\":false,\"speaker\":true,"
+                           "\"voiceReplies\":false", s.c_str());
+  s.clear();
+  addMembers(s, "{}");
+  addMembers(s, "");
+  TEST_ASSERT_EQUAL_STRING("", s.c_str());
+}
+
+static std::string slurp(const char* path) {
+  std::string out;
+  if (FILE* fp = std::fopen(path, "rb")) {
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) out.append(buf, n);
+    std::fclose(fp);
+  }
+  return out;
+}
+
+// The device's two builders (Arduino code no host test runs) quote by hand only words the firmware itself fixes; every
+// other text goes through addText, so a new raw field fails here.
+static void test_the_builders_quote_only_fixed_words_by_hand() {
+  const std::set<std::string> fixed = {
+      "NIMBUS_FW_BUILD", "otaupd::statusStr()", "now.length() ? now : \"unsynced\"",
+      "nimbus::power::trendStr(in.batteryEst.chargeState)", "::sfx::tierStr()", "kPostures[p >= 0 && p <= 2 ? p : 1]",
+      "nimbus::profileName(g_selector.user())", "nimbus::profileName(g_selector.resolve())", "sfxsync::statusStr()",
+      "otaupd::runningSlot()",
+      "nimbus::orch::fetchPolicyName(\n      nimbus::orch::fetchPolicyFromInt(agent::store::fetchPolicy()))"};
+  struct Builder {
+    const char *path, *from, *to;
+  };
+  size_t seen = 0;
+  for (const Builder& b : {Builder{"src/main.cpp", "static void appendBoardFacts(String& s) {", "ToolResult otaStatus("},
+                           Builder{"src/hw/selftest.cpp", "static void appendPrices(String& o) {", "\n}  // namespace"}}) {
+    const std::string src = slurp(b.path);
+    const size_t from = src.find(b.from), to = src.find(b.to, from);
+    TEST_ASSERT_TRUE_MESSAGE(from != std::string::npos && to != std::string::npos, b.path);
+    const std::string code = src.substr(from, to - from);
+    const std::string open = "\\\":\\\"\";";   // \":\""; : a value's opening quote written by hand
+    for (size_t at = code.find(open); at != std::string::npos; at = code.find(open, at + 1)) {
+      const size_t eq = code.find("+= ", at), end = code.find(';', eq);
+      const std::string value = code.substr(eq + 3, end - eq - 3);
+      TEST_ASSERT_TRUE_MESSAGE(fixed.count(value), (std::string(b.path) + ": a raw text field: " + value).c_str());
+      ++seen;
+    }
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(fixed.size(), seen, "the scan reads every hand-quoted field");
+  const std::string main = slurp("src/main.cpp");
+  TEST_ASSERT_TRUE(main.find("nimbus::orch::addMembers(s, nimbus::orch::storageStateJson(st));") != std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_the_status_object_parses_whatever_a_name_holds);
+  RUN_TEST(test_the_builders_quote_only_fixed_words_by_hand);
   RUN_TEST(test_golden_fresh_device);
   RUN_TEST(test_golden_starved_reserve_shape);
   RUN_TEST(test_golden_vision_last_error_shape);
