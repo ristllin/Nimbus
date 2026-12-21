@@ -75,43 +75,40 @@ static std::string nameOf(const Row& r) {
 // The key the writer is handed for that name.
 static std::string writerKeyOf(const Row& r) { return (r.flags & kPrefix) ? nameOf(r) : std::string(r.key); }
 
+// A Text row's fitting text, low or high (the row's own check decides what fits).
+static std::string fittingText(const Row& r, bool high) {
+  if (r.check == Check::Theme) return nimbus::themeAt(high ? 1 : 0);
+  if (r.check == Check::ModelRate) return std::strcmp(r.key, "mrate2") == 0 ? "openai:1:2:3:4:5:gpt-x" : "openai:1:2:gpt-x";
+  static const std::map<Check, std::pair<std::string, std::string>> kText = {
+      {Check::None, {"desk one", "desk two"}},
+      {Check::DevName, {"Desk one", "Desk two"}},
+      {Check::Tz, {"GMT0BST,M3.5.0/1,M10.5.0/2", "UTC0"}},
+      {Check::DayStart, {"05:00", "06:00"}},
+      {Check::Priority, {"openai,mistral", "mistral"}},
+      {Check::Rates, {"openai:1:2:3", "openai:1:2:4"}},
+      {Check::ProviderCents, {"openai:500", "openai:900"}},
+      {Check::ModelPick, {"gpt-x", "gpt-y"}},
+      {Check::VoiceProv, {"openai", "mistral"}}};
+  const auto& t = kText.at(r.check);
+  return high ? t.second : t.first;
+}
+
 // A value that fits each row, as the assistant would send it (built from the row's own kind and range).
 static std::string fitting(const Row& r, bool high = false) {
   int32_t lo = 0, hi = 0;
   rangeOf(r, nameOf(r), lo, hi);
-  switch (r.kind) {
-    case Kind::Bool: return (high ? hi : lo) ? "true" : "false";
-    case Kind::Int:
-    case Kind::Param: return std::to_string(high ? hi : (lo == 0 && hi > 0 ? 1 : lo));
-    case Kind::Choice: {
-      std::string c(r.choices);
-      const size_t bar = c.find('|');
-      std::string first = c.substr(0, bar);
-      if (high && bar != std::string::npos) first = c.substr(c.rfind('|') + 1);
-      return std::isdigit((unsigned char)first[0]) ? first : "\"" + first + "\"";
-    }
-    case Kind::Text: break;
+  if (r.kind == Kind::Bool) return (high ? hi : lo) ? "true" : "false";
+  if (r.kind == Kind::Int || r.kind == Kind::Param) return std::to_string(high ? hi : (lo == 0 && hi > 0 ? 1 : lo));
+  if (r.kind == Kind::Choice) {
+    const std::string c(r.choices);
+    const std::string pick = high ? c.substr(c.rfind('|') + 1) : c.substr(0, c.find('|'));
+    return std::isdigit((unsigned char)pick[0]) ? pick : "\"" + pick + "\"";
   }
-  static const std::map<Check, std::string> kText = {
-      {Check::None, "desk one"},
-      {Check::DevName, "Desk one"},
-      {Check::Tz, "GMT0BST,M3.5.0/1,M10.5.0/2"},
-      {Check::DayStart, "05:00"},
-      {Check::Priority, "openai,mistral"},
-      {Check::Rates, "openai:1:2:3"},
-      {Check::ProviderCents, "openai:500"},
-      {Check::ModelPick, "gpt-x"},
-      {Check::VoiceProv, "openai"}};
-  if (r.check == Check::Theme) return "\"" + nimbus::themeAt(high ? 1 : 0) + "\"";
-  if (r.check == Check::ModelRate)
-    return std::string("\"") + (std::strcmp(r.key, "mrate2") == 0 ? "openai:1:2:3:4:5:gpt-x" : "openai:1:2:gpt-x") + "\"";
-  std::string t = kText.at(r.check);
-  if (high && (r.check == Check::None || r.check == Check::DevName)) t = r.check == Check::None ? "desk two" : "Desk two";
-  if (high && r.check == Check::ProviderCents) t = "openai:900";
-  if (high && r.check == Check::Rates) t = "openai:1:2:4";
-  std::string esc;
-  for (char ch : t) esc += ch == '"' ? std::string("\\\"") : std::string(1, ch);
-  return "\"" + esc + "\"";
+  ArduinoJson::JsonDocument d;
+  d.set(fittingText(r, high));
+  std::string out;
+  serializeJson(d, out);
+  return out;
 }
 
 static Run runJson(const std::string& json, const Caller& c) {
@@ -289,33 +286,39 @@ static Verdict expected(const Row& r, int w, bool loosening) {
   return r.cls == Class::Confirm && loosening ? Verdict::Propose : Verdict::Apply;
 }
 
+// One row, one caller, one starting state (0: the low value in force, the high one sent; 1: the reverse; 2: none in
+// force, the high one sent): the verdict, and a write exactly when applied and the value moves.
+static void checkClass(const Row& r, int w, int held, const Value& low, const Value& high) {
+  reset();
+  if (held < 2) g.held[writerKeyOf(r)] = held == 0 ? low : high;
+  const std::string sent = fitting(r, held != 1);
+  const bool loosening = held == 2 ? r.cls == Class::Confirm : loosens(r, held == 0 ? low : high, held == 1 ? low : high);
+  const Run out = runJson(one(nameOf(r), sent), callerOf(w));
+  const std::string msg = std::string(r.key) + " sent " + sent + " held " + std::to_string(held) + " for " + kWhoNames[w];
+  TEST_ASSERT_FALSE_MESSAGE(out.whole, msg.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)out.steps.size(), msg.c_str());
+  const Verdict want = expected(r, w, loosening);
+  TEST_ASSERT_EQUAL_MESSAGE(int(want), int(out.steps[0].verdict), msg.c_str());
+  const bool moved = held == 2 || !(low.i == high.i && low.s == high.s);
+  TEST_ASSERT_EQUAL_MESSAGE(want == Verdict::Apply && moved ? 1 : 0, (int)g.sets.size(), msg.c_str());
+  if (!g.sets.empty()) TEST_ASSERT_EQUAL_STRING_MESSAGE(writerKeyOf(r).c_str(), g.sets[0].first.c_str(), msg.c_str());
+}
+
+static Value fittingValue(const Row& r, bool high) {
+  ArduinoJson::JsonDocument d;
+  deserializeJson(d, fitting(r, high));
+  Value v;
+  TEST_ASSERT_EQUAL_MESSAGE(int(Fault::None), int(fromJson(r, nameOf(r), d.as<ArduinoJson::JsonVariantConst>(), v)), r.key);
+  return v;
+}
+
 // Every row x every caller x (a tightening, a loosening, no value in force): the verdict, and a write exactly when
 // applied (a proposal or a refusal writes nothing).
 static void test_every_row_obeys_its_class_for_every_caller() {
   for (const Row* r : allRows()) {
-    ArduinoJson::JsonDocument lowDoc, highDoc;
-    deserializeJson(lowDoc, fitting(*r, false));
-    deserializeJson(highDoc, fitting(*r, true));
-    Value low, high;
-    TEST_ASSERT_EQUAL_MESSAGE(int(Fault::None), int(fromJson(*r, nameOf(*r), lowDoc.as<ArduinoJson::JsonVariantConst>(), low)), r->key);
-    TEST_ASSERT_EQUAL_MESSAGE(int(Fault::None), int(fromJson(*r, nameOf(*r), highDoc.as<ArduinoJson::JsonVariantConst>(), high)), r->key);
+    const Value low = fittingValue(*r, false), high = fittingValue(*r, true);
     for (int w = 0; w < kWho; ++w)
-      for (int held = 0; held < 3; ++held) {   // 0: low in force, send high; 1: high in force, send low; 2: none
-        reset();
-        if (held < 2) g.held[writerKeyOf(*r)] = held == 0 ? low : high;
-        const std::string sent = held == 0 || held == 2 ? fitting(*r, true) : fitting(*r, false);
-        const Value next = held == 1 ? low : high;
-        const bool loosening = held == 2 ? r->cls == Class::Confirm : loosens(*r, held == 0 ? low : high, next);
-        const Run out = runJson(one(nameOf(*r), sent), callerOf(w));
-        const std::string msg = std::string(r->key) + " sent " + sent + " held " + std::to_string(held) + " for " + kWhoNames[w];
-        TEST_ASSERT_FALSE_MESSAGE(out.whole, msg.c_str());
-        TEST_ASSERT_EQUAL_MESSAGE(1, (int)out.steps.size(), msg.c_str());
-        const Verdict want = expected(*r, w, loosening);
-        TEST_ASSERT_EQUAL_MESSAGE(int(want), int(out.steps[0].verdict), msg.c_str());
-        const bool moved = held == 2 || !(low.i == high.i && low.s == high.s);
-        TEST_ASSERT_EQUAL_MESSAGE(want == Verdict::Apply && moved ? 1 : 0, (int)g.sets.size(), msg.c_str());
-        if (!g.sets.empty()) TEST_ASSERT_EQUAL_STRING_MESSAGE(writerKeyOf(*r).c_str(), g.sets[0].first.c_str(), msg.c_str());
-      }
+      for (int held = 0; held < 3; ++held) checkClass(*r, w, held, low, high);
   }
 }
 
