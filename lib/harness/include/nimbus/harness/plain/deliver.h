@@ -273,10 +273,17 @@ __attribute__((noinline)) inline const char* refusalRef(nimbus::orch::RefusalWor
 // 160 B (refusalReason). "" when there are none.
 // The words cannot close their own marking: a double quote becomes a single one, and anything shaped like this
 // device's support reference ("(ref ") reads "(reference " (the third read).
-// `quoted` (here and in every builder below) is set where the words are put in: the fact that the line quotes them.
-inline std::string serviceSaid(const std::string& said, bool* quoted = nullptr) {
+// The service's own words for one line, and (optional) the fact that they were put into it: `quoted` is set by
+// serviceSaid alone, where that happens (lane E2-FIX610).
+struct ServiceWords {
+  ServiceWords(const std::string& s, bool* q = nullptr) : said(s), quoted(q) {}   // a string converts: no fact asked
+  const std::string& said;   // the caller's, for the length of the call
+  bool* quoted;
+};
+inline std::string serviceSaid(const ServiceWords& service) {
+  const std::string& said = service.said;
   if (said.empty()) return std::string();
-  if (quoted) *quoted = true;
+  if (service.quoted) *service.quoted = true;
   std::string w;
   for (size_t i = 0; i < said.size(); ++i) {
     if (said[i] == '"') {
@@ -334,15 +341,15 @@ inline std::string tooLarge(bool landed = false) {
 // `tail`, the service's own words where the cause is not known, the reference. The exchange line, the stand-in and
 // the park notice share it.
 __attribute__((noinline)) inline std::string clauseLine(const char* prefix, const std::string& who,
-                                                        nimbus::orch::RefusalWords w, int status, const std::string& said,
-                                                        const char* tail, bool* quoted = nullptr) {
+                                                        nimbus::orch::RefusalWords w, int status, const ServiceWords& said,
+                                                        const char* tail) {
   std::string s = fillLine(refusalClauseWords(w), who);
   if (!*prefix && s[0] >= 'a' && s[0] <= 'z') s[0] = static_cast<char>(s[0] - 'a' + 'A');
-  return prefix + s + tail + (causeUnknown(w) ? serviceSaid(said, quoted) : std::string()) + supportRef(refusalRef(w), status);
+  return prefix + s + tail + (causeUnknown(w) ? serviceSaid(said) : std::string()) + supportRef(refusalRef(w), status);
 }
 inline std::string refused(const std::string& who, nimbus::orch::RefusalWords w, int status,
-                           const std::string& said = std::string(), bool* quoted = nullptr) {
-  return clauseLine(person_words::kCouldntAnswer, who, w, status, said, "", quoted);
+                           const ServiceWords& said = std::string()) {
+  return clauseLine(person_words::kCouldntAnswer, who, w, status, said, "");
 }
 inline std::string cut() { return "That answer was cut short. Reply \"continue\" for the rest."; }
 inline std::string unreadable(bool landed = false) {
@@ -358,11 +365,11 @@ inline std::string clampLanded(int status) {
          kLandedStep + supportRef("A12", status);
 }
 // A refusal with no known cause: the device's settings may be the cause, so the step is one that can help.
-inline std::string other(const std::string& who, int status, const std::string& said = std::string(),
-                         bool landed = false, bool* quoted = nullptr) {
+inline std::string other(const std::string& who, int status, const ServiceWords& said = std::string(),
+                         bool landed = false) {
   return fillLine("Couldn't get an answer from @.", who) +
          (landed ? kLandedStep : fillLine(" Send your message again. If it keeps happening, check the AI model#.", who)) +
-         serviceSaid(said, quoted) + supportRef("A08", status);
+         serviceSaid(said) + supportRef("A08", status);
 }
 // A chat that is not the owner's (a member, a group): a refusal's line with no service words and no owner-only step
 // (the third read; the stored form is unchanged).
@@ -382,8 +389,8 @@ inline std::string modelGone(const std::string& who) {
 }
 // A held head's stand-in, or a fail-over for a refused key or credit: the cause, its step, that a backup answers.
 inline std::string standIn(const std::string& who, nimbus::orch::RefusalWords w, int status,
-                           const std::string& said = std::string(), bool* quoted = nullptr) {
-  return clauseLine("", who, w, status, said, person_words::kBackupMeanwhile, quoted);
+                           const ServiceWords& said = std::string()) {
+  return clauseLine("", who, w, status, said, person_words::kBackupMeanwhile);
 }
 }  // namespace person_lines
 

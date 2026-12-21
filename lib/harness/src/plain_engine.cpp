@@ -1460,7 +1460,7 @@ class TurnRun {
     if (ex.reason.empty()) ex.reason = refusalReason(ex.parkHost ? ex.parkBody : ex.providerBody);
     ex.words = refusalWordsOf(slug, ex.billing, ex.refusesModel, ex.httpStatus, ex.parkBody);
     ex.quotes = false;
-    ex.errorLine = exchangeLine(ex.err, slug, ex.httpStatus, ex.words, ex.reason, LineFor{}, &ex.quotes);
+    ex.errorLine = exchangeLine(ex.err, slug, ex.httpStatus, ex.words, ex.reason, LineFor{false, false, &ex.quotes});
     ex.errorLineStored = exchangeLineStored(ex.err, slug, ex.httpStatus);   // no provider words stored (E2-FIX11)
   }
   // The one small request (plain::recheckAsk) on the answering head; its usage is the turn's.
@@ -1981,10 +1981,10 @@ class TurnRun {
       return t_.memberLines ? person_lines::memberModelGone(servicePhraseOf(providerSlugOf(t_.ctx, t_.setup.head)))
                             : ex.errorLine;
     const std::string slug = providerSlugOf(t_.ctx, t_.setup.head);
-    const LineFor f{landed, t_.memberLines};
     const bool own = !landed && !t_.memberLines;   // the exchange's own line
     bool quoted = own && ex.quotes;
-    const std::string line = own ? ex.errorLine : exchangeLine(err, slug, ex.httpStatus, ex.words, ex.reason, f, &quoted);
+    const LineFor f{landed, t_.memberLines, &quoted};
+    const std::string line = own ? ex.errorLine : exchangeLine(err, slug, ex.httpStatus, ex.words, ex.reason, f);
     if (quoted) kept = exchangeLine(own ? ex.err : err, slug, ex.httpStatus, ex.words, std::string(), f);
     return line;
   }

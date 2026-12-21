@@ -718,64 +718,73 @@ struct Seen {
     return sum;
   }
 };
+struct PauseRun {   // one seeded run of the property
+  uint32_t s;
+  uint64_t at, cap;
+  ChatBreaker b;
+  Seen seen;
+  BreakerTrip told = BreakerTrip::None;   // the kind of the running pause whose line went out
+  uint32_t pauses = 0, refused = 0, ran = 0;
+  explicit PauseRun(uint32_t seed) : s(seed) {
+    at = seed % 3 == 0 ? (uint64_t)UINT32_MAX - rnd(s, 7200000) : rnd(s, 7200000);   // every third wraps
+    cap = 1000000 + rnd(s, 4000000);
+    b.setSpendCap(cap, (uint32_t)at);
+  }
+  uint32_t now() const { return (uint32_t)at; }
+  void between() {   // what happens before the next turn is asked for
+    at += rnd(s, 4) ? rnd(s, 60000) : rnd(s, 900000);
+    const uint32_t op = rnd(s, 20);
+    if (op == 0) {   // the owner's ceiling or price moved
+      cap = 1000000 + rnd(s, 4000000);
+      b.setSpendCap(cap, now());
+    } else if (op < 3) {   // a compaction between turns
+      const uint64_t c = rnd(s, (uint32_t)(cap / 4));
+      b.spent(false, c, now());
+      seen.spend.push_back({at, c});
+    } else if (op < 6) {   // a person's own message and what it costs
+      TEST_ASSERT_TRUE(b.admit(true, now()).run);
+      b.spent(true, cap, now());
+    }
+  }
+  void runs(const char* msg) {
+    TEST_ASSERT_TRUE_MESSAGE(Seen::in(seen.spend, at, kSpendRateWindowMs - 60000) <= cap, msg);
+    TEST_ASSERT_TRUE_MESSAGE(Seen::in(seen.turns, at, kTurnRateWindowMs) < kTurnRateMaxTurns, msg);
+    seen.turns.push_back({at, 1});
+    const uint64_t c = rnd(s, (uint32_t)(cap / (1 + rnd(s, 30))));
+    b.spent(false, c, now());
+    seen.spend.push_back({at, c});
+    ++ran;
+  }
+  void held(const BreakerVerdict& v, bool fresh, const char* msg) {
+    ++refused;
+    pauses += fresh ? 1 : 0;
+    TEST_ASSERT_TRUE_MESSAGE(Seen::in(seen.spend, at, kSpendRateWindowMs) > cap / 2 ||
+                                 Seen::in(seen.turns, at, kTurnRateWindowMs) > kTurnRateReleaseTurns, msg);
+    TEST_ASSERT_EQUAL_MESSAGE(told != v.why, v.lineDue, msg);   // one line a pause, and every pause has it
+    if (v.lineDue && rnd(s, 4)) b.told(), told = v.why;         // one send in four fails: the line stays owed
+    const uint32_t left = b.minutesLeft(now());
+    TEST_ASSERT_TRUE_MESSAGE(left >= 1 && left <= 60, msg);
+    TEST_ASSERT_TRUE_MESSAGE(b.why(now() + (left - 1) * 60000u) != BreakerTrip::None, msg);
+    TEST_ASSERT_TRUE_MESSAGE(b.why(now() + left * 60000u) == BreakerTrip::None, msg);
+  }
+  void step(uint32_t seed, int i) {
+    between();
+    const bool fresh = b.why(now()) == BreakerTrip::None;   // no pause ran up to this moment, by the clock alone
+    if (fresh) told = BreakerTrip::None;
+    const BreakerVerdict v = b.admit(false, now());
+    char msg[80];
+    std::snprintf(msg, sizeof msg, "seed %u step %d: run=%d", (unsigned)seed, i, (int)v.run);
+    TEST_ASSERT_FALSE_MESSAGE(v.run && v.lineDue, msg);
+    if (v.run) runs(msg);
+    else held(v, fresh, msg);
+  }
+};
 static void test_a_pause_holds_only_over_half_a_window_and_no_turn_runs_over_the_cap() {
   uint32_t pauses = 0, refused = 0, ran = 0;
   for (uint32_t seed = 1; seed <= 60; ++seed) {
-    uint32_t s = seed;
-    uint64_t at = seed % 3 == 0 ? (uint64_t)UINT32_MAX - rnd(s, 7200000) : rnd(s, 7200000);   // every third wraps
-    uint64_t cap = 1000000 + rnd(s, 4000000);
-    ChatBreaker b;
-    b.setSpendCap(cap, (uint32_t)at);
-    Seen seen;
-    BreakerTrip told = BreakerTrip::None;   // the kind of the running pause whose line went out
-    for (int step = 0; step < 600; ++step) {
-      at += rnd(s, 4) ? rnd(s, 60000) : rnd(s, 900000);
-      const uint32_t now = (uint32_t)at;
-      const uint32_t op = rnd(s, 20);
-      if (op == 0) {   // the owner's ceiling or price moved
-        cap = 1000000 + rnd(s, 4000000);
-        b.setSpendCap(cap, now);
-      } else if (op < 3) {   // a compaction between turns
-        const uint64_t c = rnd(s, (uint32_t)(cap / 4));
-        b.spent(false, c, now);
-        seen.spend.push_back({at, c});
-      } else if (op < 6) {   // a person's own message and what it costs
-        TEST_ASSERT_TRUE(b.admit(true, now).run);
-        b.spent(true, cap, now);
-      }
-      const BreakerTrip before = b.why(now);   // a pause that ran up to this moment, by the clock alone
-      if (before == BreakerTrip::None) told = BreakerTrip::None;
-      const BreakerVerdict v = b.admit(false, now);
-      const uint64_t hour = Seen::in(seen.spend, at, kSpendRateWindowMs);
-      const uint64_t hourLess = Seen::in(seen.spend, at, kSpendRateWindowMs - 60000);
-      const uint64_t turns = Seen::in(seen.turns, at, kTurnRateWindowMs);
-      char msg[160];
-      std::snprintf(msg, sizeof msg, "seed %u step %d: run=%d hour=%llu cap=%llu turns=%llu", (unsigned)seed, step, (int)v.run,
-                    (unsigned long long)hour, (unsigned long long)cap, (unsigned long long)turns);
-      if (v.run) {
-        TEST_ASSERT_TRUE_MESSAGE(hourLess <= cap && turns < kTurnRateMaxTurns, msg);
-        TEST_ASSERT_FALSE_MESSAGE(v.lineDue, msg);
-        seen.turns.push_back({at, 1});
-        const uint64_t c = rnd(s, (uint32_t)(cap / (1 + rnd(s, 30))));
-        b.spent(false, c, now);
-        seen.spend.push_back({at, c});
-        ++ran;
-        continue;
-      }
-      ++refused;
-      TEST_ASSERT_TRUE_MESSAGE(hour > cap / 2 || turns > kTurnRateReleaseTurns, msg);
-      TEST_ASSERT_EQUAL_MESSAGE(told != v.why, v.lineDue, msg);   // one line a pause, and every pause has it
-      if (before == BreakerTrip::None) ++pauses;
-      if (v.lineDue && rnd(s, 4)) {   // one send in four fails: the line stays owed
-        b.told();
-        told = v.why;
-      }
-      const uint32_t left = b.minutesLeft(now);
-      TEST_ASSERT_TRUE_MESSAGE(left >= 1 && left <= 60, msg);
-      ChatBreaker early = b, late = b;
-      TEST_ASSERT_TRUE_MESSAGE(early.why(now + (left - 1) * 60000u) != BreakerTrip::None, msg);
-      TEST_ASSERT_TRUE_MESSAGE(late.why(now + left * 60000u) == BreakerTrip::None, msg);
-    }
+    PauseRun r(seed);
+    for (int i = 0; i < 600; ++i) r.step(seed, i);
+    pauses += r.pauses, refused += r.refused, ran += r.ran;
   }
   TEST_ASSERT_TRUE_MESSAGE(pauses > 200 && refused > 1000 && ran > 10000, "the runs reached every state");
 }

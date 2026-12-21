@@ -132,7 +132,7 @@ def read(*parts):
 def test_say_instead_records_what_it_sends():
     """The engine-2 seam's one device line (about 25 sites) records itself, so its callers need nothing."""
     body = re.search(
-        r"\nbool sayInstead\(const String& chatId, const char\* line, bool outside\) \{(.*?)\n\}",
+        r"\nbool sayInstead\(const String& chatId, const char\* line, const char\* kept\) \{(.*?)\n\}",
         read("src", "agent", "orchestrator_plain.cpp"),
         re.S,
     )
@@ -155,7 +155,8 @@ FENCED_SITES = (
     (("src", "main.cpp"), r"routine alert quotes[^;]*?agent::notice::toOwner\([^;]*/\*outside=\*/true\)"),
     (("src", "agent", "orchestrator_plain.cpp"), r"recordNotice\(String\(chatId\.c_str\(\)\), body, \"\", true\)"),
     (("src", "agent", "telegram.cpp"), r"Couldn't send \"\) \+ base[^;]*/\*outside=\*/true\)"),
-    (("src", "agent", "orchestrator_plain.cpp"), r"sayInstead\(chatId, gate\.line\.c_str\(\), gate\.outside\)"),
+    # E2-FIX610: not fenced but left out: the gate's line is kept without the service's own words (MessageGate::kept).
+    (("src", "agent", "orchestrator_plain.cpp"), r"sayInstead\(chatId, gate\.line\.c_str\(\), gate\.kept\.c_str\(\)\)"),
 )
 
 

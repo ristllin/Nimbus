@@ -295,16 +295,17 @@ std::string refusalReason(const std::string& body);
 // router's credit clamp (RateLimited by RetryCapped). `said` (refusalReason: one safe line, at most 160 B) follows
 // the plain words as the service's own where the device does not know the cause (class Other, a model-or-account or a
 // key-or-model refusal, a billing refusal with the neutral words), before the reference. Never stored.
-// `quoted` is set when the line quotes `said` (E2-FIX610).
 // `For::landed`: an effect of the turn landed (no class's line then tells the person to resend); `For::member`: the
 // chat is not the owner's (a refusal's line then has no service words and no owner-only step). The third read.
+// `For::quoted` (optional) is set when the line quotes `said` (E2-FIX610).
 struct LineFor {
   bool landed = false;
   bool member = false;
+  bool* quoted = nullptr;
 };
 std::string exchangeLine(ExchangeErr err, const std::string& providerSlug, int httpStatus,
                          nimbus::orch::RefusalWords words = nimbus::orch::RefusalWords::Key,
-                         const std::string& said = std::string(), LineFor f = LineFor{}, bool* quoted = nullptr);
+                         const std::string& said = std::string(), LineFor f = LineFor{});
 // The stored line (the chat's history row a model may read), as before the owner's copy pass: "<who> had a server
 // error (HTTP 500)..."; no provider words are stored (E2-FIX11): the callers pass no `reason`.
 std::string exchangeLineStored(ExchangeErr err, const std::string& providerSlug, int httpStatus,

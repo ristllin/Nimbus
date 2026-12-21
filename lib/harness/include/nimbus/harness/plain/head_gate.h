@@ -233,7 +233,8 @@ inline std::string parkedNotice(const std::string& provider, const std::string& 
                                                      e.httpStatus, held.modelOnly);
   bool quoted = false;   // the service's own words are in it, where the device does not know the cause
   const auto notice = [&](const std::string& said) {
-    return person_lines::clauseLine(person_words::kNotAnswered, servicePhrase(provider), w, e.httpStatus, said, "", &quoted);
+    return person_lines::clauseLine(person_words::kNotAnswered, servicePhrase(provider), w, e.httpStatus,
+                                    ServiceWords(said, &quoted), "");
   };
   const std::string line = notice(held.text);
   if (kept && quoted) *kept = notice(std::string());

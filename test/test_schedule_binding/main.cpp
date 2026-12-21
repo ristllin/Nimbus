@@ -778,6 +778,19 @@ std::string tickOnce(Device& dev, orch::DeviceCounters& dc) {
   return id;
 }
 
+// The ticks (one each 20 s) until `untilMs`: which entry's turn ran, and when.
+std::vector<std::pair<std::string, uint32_t>> ticksUntil(Device& dev, uint32_t untilMs) {
+  orch::DeviceCounters dc;
+  std::vector<std::pair<std::string, uint32_t>> ran;
+  for (; dev.ms < untilMs; dev.ms += 20000) {
+    const uint32_t at = dev.ms;
+    const std::string id = tickOnce(dev, dc);
+    if (!id.empty()) ran.push_back({id, at});
+    if (at > 61 * 60000u) TEST_ASSERT_TRUE_MESSAGE(dev.binding->breaker().why(dev.ms) == orch::BreakerTrip::None, "paused again");
+  }
+  return ran;
+}
+
 // Follow-ups held through a long pause are kept. When it ends each goes at its own next try (every five minutes), one a
 // tick, so never two at once, and all of them never so many that the chat pauses again (the window starts as full as a
 // release may leave it); an owner's reminder due meanwhile goes at once as its text.
@@ -803,31 +816,21 @@ void test_fix610_held_follow_ups_go_one_by_one_after_the_pause_and_none_is_lost(
   TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
   const std::string reminder = idIn(r);
   TEST_ASSERT_EQUAL(4, (int)dev.host.loops.size());
-  orch::DeviceCounters dc;
-  std::vector<std::pair<std::string, uint32_t>> ran;
-  uint32_t reminderAt = 0;
-  for (; dev.ms < 90 * 60000u; dev.ms += 20000) {
-    const uint32_t at = dev.ms;
-    const std::string id = tickOnce(dev, dc);
-    if (id == reminder) reminderAt = at;
-    else if (!id.empty()) ran.push_back({id, at});
-    if (at > 61 * 60000u) TEST_ASSERT_TRUE_MESSAGE(dev.binding->breaker().why(dev.ms) == orch::BreakerTrip::None, "paused again");
-  }
-  TEST_ASSERT_TRUE_MESSAGE(reminderAt >= 20 * 60000u && reminderAt < 21 * 60000u, "the reminder waited");
-  TEST_ASSERT_EQUAL(3, (int)ran.size());
+  std::vector<std::pair<std::string, uint32_t>> ran = ticksUntil(dev, 90 * 60000u);
+  TEST_ASSERT_EQUAL(4, (int)ran.size());
   TEST_ASSERT_EQUAL(0, (int)dev.host.loops.size());
-  for (size_t i = 0; i < ran.size(); ++i) {
+  TEST_ASSERT_EQUAL_STRING(reminder.c_str(), ran[0].first.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(ran[0].second >= 20 * 60000u && ran[0].second < 21 * 60000u, "the reminder waited");
+  std::set<std::string> ids;
+  for (size_t i = 1; i < ran.size(); ++i) {
     char msg[80];
     std::snprintf(msg, sizeof msg, "follow-up %u ran at %u s", (unsigned)i, (unsigned)(ran[i].second / 1000));
     TEST_MESSAGE(msg);
     TEST_ASSERT_TRUE_MESSAGE(ran[i].second >= 60 * 60000u && ran[i].second < 67 * 60000u, msg);
-    if (i) TEST_ASSERT_TRUE_MESSAGE(ran[i].second - ran[i - 1].second >= 20000, msg);
+    TEST_ASSERT_TRUE_MESSAGE(ran[i].second - ran[i - 1].second >= 20000, msg);
+    ids.insert(ran[i].first);
   }
-  for (const std::string& id : made) {
-    int n = 0;
-    for (const auto& x : ran) n += x.first == id ? 1 : 0;
-    TEST_ASSERT_EQUAL_MESSAGE(1, n, id.c_str());
-  }
+  TEST_ASSERT_TRUE_MESSAGE(ids == std::set<std::string>(made.begin(), made.end()), "each of them once");
   int lines = 0;
   for (const std::string& s : dev.sent) lines += has(s, "are paused for about") ? 1 : 0;
   TEST_ASSERT_EQUAL(1, lines);

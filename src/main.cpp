@@ -3250,6 +3250,15 @@ static void appendSpendState(String& s) {
 }
 #endif
 
+// The settings-storage block's members (L19-9).
+static void appendStorageState(String& s, const nimbus::orch::StorageState& st) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  nimbus::orch::addMembers(s, nimbus::orch::storageStateJson(st));   // E2-FIX610: its braces made the whole not JSON
+#else
+  s += ","; s += nimbus::orch::storageStateJson(st).c_str();
+#endif
+}
+
 nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
   // W11: the hw snapshot PLUS the agent-layer live state (composed here,
   // the top layer - src/hw must not include src/agent subsystems). One
@@ -3356,11 +3365,7 @@ nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus
       st.visionErrClass = agent::vision::readFailSlug(ve.fail);
       st.visionErrStatus = ve.status;
     }
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    nimbus::orch::addMembers(s, nimbus::orch::storageStateJson(st));   // E2-FIX610: its braces made the whole not JSON
-#else
-    s += ","; s += nimbus::orch::storageStateJson(st).c_str();
-#endif
+    appendStorageState(s, st);
   }
   s += ",\"sfxSync\":\""; s += sfxsync::statusStr(); s += "\"";
   s += ",\"otaSlot\":\""; s += otaupd::runningSlot(); s += "\"";
