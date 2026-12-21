@@ -422,8 +422,13 @@ std::string storeFailedText(const BudgetRequest& req) {
 
 std::string confirmMissText(BudgetConfirm::Ended why, const BudgetRequest& last) {
   using E = BudgetConfirm::Ended;
+#if NIMBUS_SPEND_FIGURES
+  // A setting the assistant asked for has no command of its own (budgetCommandText is ""): never "send ... again".
   const std::string cmd = last.target.empty() ? std::string() : budgetCommandText(last);
   const std::string again = cmd.empty() ? std::string() : " To try again, send " + cmd + ".";
+#else
+  const std::string again = last.target.empty() ? std::string() : " To try again, send " + budgetCommandText(last) + ".";
+#endif
   switch (why) {
     case E::Expired:
       return "That change waited more than " + minutesText() + ", so nothing changed." + again;

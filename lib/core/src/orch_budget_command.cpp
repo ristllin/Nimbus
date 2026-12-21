@@ -612,15 +612,13 @@ bool sameKind(const BudgetPlan& a, const BudgetPlan& b) {
 }
 }  // namespace
 
+#if NIMBUS_SPEND_FIGURES
 namespace {
 // The same request: the target's kind and name, the verb, and (a setting, lane E2-SET1) the same value planned on the
 // same value in force.
 bool sameRequest(const BudgetPlan& a, const BudgetPlan& b) {
-  return sameKind(a, b) && a.req.target == b.req.target && a.req.verb == b.req.verb
-#if NIMBUS_SPEND_FIGURES
-         && a.req.value == b.req.value && a.req.from == b.req.from
-#endif
-      ;
+  return sameKind(a, b) && a.req.target == b.req.target && a.req.verb == b.req.verb && a.req.value == b.req.value &&
+         a.req.from == b.req.from;
 }
 }  // namespace
 
@@ -631,6 +629,16 @@ bool samePlannedEffect(const BudgetPlan& a, const BudgetPlan& b) {
          a.overallFrozenAfter == b.overallFrozenAfter && a.overallLimitAfter == b.overallLimitAfter &&
          a.targetFrozenBefore == b.targetFrozenBefore && a.targetFrozenAfter == b.targetFrozenAfter;
 }
+#else
+bool samePlannedEffect(const BudgetPlan& a, const BudgetPlan& b) {
+  return a.verdict == BudgetVerdict::Ok && b.verdict == BudgetVerdict::Ok && sameKind(a, b) &&
+         a.req.target == b.req.target && a.req.verb == b.req.verb && a.fromMicro == b.fromMicro &&
+         a.toMicro == b.toMicro && a.overallActiveBefore == b.overallActiveBefore &&
+         a.overallActiveAfter == b.overallActiveAfter && a.overallFrozenBefore == b.overallFrozenBefore &&
+         a.overallFrozenAfter == b.overallFrozenAfter && a.overallLimitAfter == b.overallLimitAfter &&
+         a.targetFrozenBefore == b.targetFrozenBefore && a.targetFrozenAfter == b.targetFrozenAfter;
+}
+#endif
 
 namespace {
 std::atomic<bool> g_commands{false};   // constant-initialized: set before main() by the device

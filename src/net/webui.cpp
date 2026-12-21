@@ -5175,9 +5175,10 @@ void loopWeb() {
   // stale-read window the old inline path had is gone.
   if (s_wc.config) {
     for (int i = 0; i < kParamMetaCount; i++) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
       if (s_pendOv[i] == PendOv::None) continue;
-      // Taken under the lock the stagers write it under (the page and, on engine 2, the assistant's turn): a value
-      // staged between the read and the reset is never lost.
+      // E2-SET1: taken under the lock the stagers write it under (the page and the assistant's turn): a value staged
+      // between the read and the reset is never lost.
       lockConfig();
       const PendOv act = s_pendOv[i];
       s_pendOv[i] = PendOv::None;
@@ -5186,6 +5187,17 @@ void loopWeb() {
       else if (act == PendOv::Clear)
         s_wc.config->clearOverride(kParams[i].param);
       unlockConfig();
+#else
+      const PendOv act = s_pendOv[i];
+      if (act == PendOv::None) continue;
+      s_pendOv[i] = PendOv::None;
+      lockConfig();
+      if (act == PendOv::Set)
+        s_wc.config->setOverride(kParams[i].param, s_pendOvVal[i]);
+      else  // PendOv::Clear
+        s_wc.config->clearOverride(kParams[i].param);
+      unlockConfig();
+#endif
     }
   }
 
