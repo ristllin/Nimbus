@@ -56,7 +56,7 @@ const Row kRows[] = {
     {"sfxVol", nullptr, nullptr, 0, 100, Id::SfxVol, K::Int, C::Open, Ck::None, T::Every, 0},
     {"sfxLvlN", nullptr, nullptr, 0, 3, Id::SfxLvlN, K::Int, C::Open, Ck::None, T::Every, 0},
     {"sfxLvlO", nullptr, nullptr, 0, 3, Id::SfxLvlO, K::Int, C::Open, Ck::None, T::Every, 0},
-    {"sfxTheme", nullptr, "pulse", 0, 0, Id::SfxTheme, K::Choice, C::Open, Ck::None, T::Every, 0},
+    {"sfxTheme", nullptr, "pulse", 0, 0, Id::SfxTheme, K::Choice, C::Open, Ck::None, T::Every, kNames},
     {"theme", nullptr, nullptr, 1, 16, Id::Theme, K::Text, C::Open, Ck::Theme, T::Every, 0},
     // ---- Attended: the owner writing now ----
     {"devName", nullptr, nullptr, 0, 24, Id::DevName, K::Text, C::Attended, Ck::DevName, T::Every, 0},
@@ -66,8 +66,8 @@ const Row kRows[] = {
     {"brightOvr", nullptr, nullptr, 0, 1, Id::BrightOvr, K::Bool, C::Attended, Ck::None, T::Every, kRisk},
     {"ttsOn", nullptr, nullptr, 0, 1, Id::TtsOn, K::Bool, C::Attended, Ck::None, T::Every, 0},
     {"ttsVoice", nullptr, nullptr, 0, 40, Id::TtsVoice, K::Text, C::Attended, Ck::None, T::Every, 0},
-    {"ttsProv", nullptr, "mistral|openai|cumulo", 0, 2, Id::TtsProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, 0},
-    {"sttProv", nullptr, "mistral|openai|cumulo", 0, 2, Id::SttProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, 0},
+    {"ttsProv", nullptr, "mistral|openai|cumulo", 0, 2, Id::TtsProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, kNames},
+    {"sttProv", nullptr, "mistral|openai|cumulo", 0, 2, Id::SttProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, kNames},
     {"orchM_", nullptr, nullptr, 0, 64, Id::HeadModel, K::Text, C::Attended, Ck::ModelPick, T::Every, kPrefix},
     {"subM_", nullptr, nullptr, 0, 64, Id::SubModel, K::Text, C::Attended, Ck::ModelPick, T::Every, kPrefix},
     {"subPrio", "priority", nullptr, 1, 64, Id::SubPrio, K::Text, C::Attended, Ck::Priority, T::Every, 0},
@@ -309,7 +309,7 @@ Fault fromJson(const Row& r, const std::string& key, ArduinoJson::JsonVariantCon
       return inRange(r, key, v.as<int32_t>(), out);
     case K::Choice:
       if (v.is<const char*>()) return choiceByName(r, v.as<const char*>(), out);
-      if (v.is<int32_t>()) return choiceByNumber(r, v.as<int32_t>(), out);
+      if (v.is<int32_t>() && !(r.flags & kNames)) return choiceByNumber(r, v.as<int32_t>(), out);
       return Fault::Type;
     case K::Text:
       if (!v.is<const char*>()) return Fault::Type;
@@ -330,7 +330,7 @@ Fault fromText(const Row& r, const std::string& key, const char* text, Value& ou
     case K::Param:
       return parseInt(t.c_str(), v) ? inRange(r, key, v, out) : Fault::Type;
     case K::Choice:
-      return parseInt(t.c_str(), v) ? choiceByNumber(r, v, out) : choiceByName(r, t, out);
+      return parseInt(t.c_str(), v) && !(r.flags & kNames) ? choiceByNumber(r, v, out) : choiceByName(r, t, out);
     case K::Text:
       return textValue(r, key, t, out);
   }

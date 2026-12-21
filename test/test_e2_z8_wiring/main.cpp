@@ -64,7 +64,9 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
   pins("src/net/webui.cpp", {"add(\"orchLoop\",", "add(\"loopDeadline\",", "add(\"compactKB\",",
                              // E2-Z16: the rows come from the helper nimbusd shares (orch/e2_settings_rows.h)
                              "nimbus::orch::e2SettingRows(d[\"e2\"].to<JsonArray>(), e, true, true);",
-                             "agent::store::setE2Setting(n, (int32_t)v.toInt())"});
+                             // E2-SET1: the e2 fields are settings-table rows: read by the table, stored by its one writer
+                             "(void)tableFields(r, touched, fieldErr);"});
+  pins("src/agent/settings_apply.cpp", {"case Id::E2Setting:    return store::setE2Setting(str(key), v.i);"});
   pins("lib/core/include/nimbus/orch/e2_settings_rows.h", {"ArduinoJson::JsonArray a = rows.add<ArduinoJson::JsonArray>();",
                                                            "row(tx::kSettingHardTimeS,"});
   pins("include/web/ui_js.h", {"if(d.e2)d.e2.forEach(r=>set(r[0],r[4]));", "document.querySelectorAll('[data-e2]')"});
@@ -186,8 +188,8 @@ void test_pho1_the_photo_budget_is_one_setting_on_both_surfaces() {
   ArduinoJson::JsonDocument hosted;
   nimbus::orch::e2SettingRows(hosted["e2"].to<ArduinoJson::JsonArray>(), fresh.read(), false);
   TEST_ASSERT_EQUAL(5, (int)hosted["e2"].size());
-  pins("src/agent/orchestrator_common.cpp",
-       {"store::setE2Setting(nimbus::orch::tx::kSettingPhotosInView, (int32_t)va.photosInView)"});
+  // E2-SET1: the assistant's change and the page's are the settings table's one writer (src/agent/settings_apply.cpp).
+  pins("src/agent/settings_apply.cpp", {"case Id::E2Setting:    return store::setE2Setting(str(key), v.i);"});
   pins("src/hw/selftest.cpp", {"o += \",\\\"photosInView\\\":\"; o += (int)e2.photosInView;"});
   // The arithmetic is plain/photo_caps.h withPhotoBudget's (photo_budget_tests runs it); the binding feeds it the setting.
   pins("lib/harness/include/nimbus/harness/plain/chat_binding.h",
@@ -198,12 +200,11 @@ void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
   namespace tx = nimbus::orch::tx;
   pins("src/agent/store.cpp", {"return nimbus::orch::tx::settingsFromNvs(",
                                "const nimbus::orch::tx::SettingWrite w = nimbus::orch::tx::settingWrite(field.c_str(), v);"});
-  pins("src/net/webui.cpp", {"if (n.startsWith(\"e2_\")) {", "agent::store::setE2Setting(n, (int32_t)v.toInt())",
-                             "!nimbus::orch::tx::cacheMinText(v.c_str())", "err = nimbus::orch::tx::kCacheMinRefused;",
+  // E2-SET1: the page reads the field through the settings table (5 or 60, the same sentence on a refusal) and both
+  // surfaces store it through the table's one writer.
+  pins("src/net/webui.cpp", {"(void)tableFields(r, touched, fieldErr);", "if (key == nimbus::orch::tx::kSettingCacheMin) return nimbus::orch::tx::kCacheMinRefused;",
                              "const tx::EngineSettings e = agent::store::e2Settings();"});
-  pins("src/agent/orchestrator_common.cpp", {"store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin)",
-                                             // E2-PHO1: one executor for both engine-2 knobs (renamed from execCacheMin)
-                                             "const bool cache = execE2Knobs(va);"});
+  pins("src/agent/settings_apply.cpp", {"case Id::E2Setting:    return store::setE2Setting(str(key), v.i);"});
   pins("src/hw/selftest.cpp", {"o += \",\\\"cacheMin\\\":\"; o += (int)e2.cacheMin;",
                                "const nimbus::orch::tx::EngineSettings e2 = agent::store::e2Settings();"});
   pins("include/web/ui_js.h", {"d.e2.forEach(r=>w.insertAdjacentHTML('beforeend',\n    _e2Row(r)));"});
@@ -283,9 +284,9 @@ void test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces() {
     deserializeJson(d, std::string("{\"type\":\"config\",\"suggest\":") + bad + "}");
     TEST_ASSERT_FALSE_MESSAGE(nimbus::orch::validateAction(d.as<ArduinoJson::JsonVariantConst>()).hasSuggest, bad);
   }
-  pins("src/net/webui.cpp", {"n == nimbus::orch::tx::kSettingSuggest && v != \"0\" && v != \"1\""});
-  pins("src/agent/orchestrator_common.cpp", {"store::setE2Setting(nimbus::orch::tx::kSettingSuggest, va.suggest ? 1 : 0)",
-                                             "const bool cache = execE2Knobs(va);"});
+  // E2-SET1: the page's switch is a Bool row (0 or 1, "Choose on or off." otherwise); one writer for both surfaces.
+  pins("src/net/webui.cpp", {"(void)tableFields(r, touched, fieldErr);", "if (r.kind == os::Kind::Bool) return \"Choose on or off.\";"});
+  pins("src/agent/settings_apply.cpp", {"case Id::E2Setting:    return store::setE2Setting(str(key), v.i);"});
   pins("src/hw/selftest.cpp", {"o += kOnOff[e2.suggest];",
                                "agent::cachetips::statusJson(tips, sizeof tips);"});
   pins("src/agent/store.cpp", {"return w.skipDefault ? putIntDef(w.key, w.value, w.def) : putInt(w.key, w.value);"});
