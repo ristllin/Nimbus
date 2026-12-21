@@ -38,6 +38,29 @@ inline void test_a_restore_into_a_full_table_evicts_nothing() {
   TEST_ASSERT_TRUE_MESSAGE(pv::pendingUploadDeletes() - pending <= (size_t)std::max(0, 20 - free), "a restore queued deletes");
 }
 
+// The restore itself, at the bound: A's 48 records fill the table, B's 20 go only into the free slots (the most recently
+// used first); nothing is evicted, no delete is queued, A's ids all stay.
+inline void test_a_restore_at_the_bound_fills_free_slots_only() {
+  ip::loseKeptIdsForTest();
+  const uint64_t now = 2000000000ull;
+  std::vector<std::string> a, b;
+  for (int i = 0; i < 48; ++i) a.push_back("pa" + std::to_string(8000 + i) + " file_ra" + std::to_string(i) + " " + std::to_string(now - 600) + " " + std::to_string(now - 60));
+  for (int i = 0; i < 20; ++i)   // B's record: entry i used i seconds before the restart
+    b.push_back("pb" + std::to_string(8000 + i) + " file_rb" + std::to_string(i) + " " + std::to_string(now - 600) + " " + std::to_string(now - 10 - (uint64_t)i));
+  ip::restoreKeptIds("chatA", a, 100000, now);
+  ip::restoreKeptIds("chatB", b, 100000, now);
+  const int free = (int)ip::kMaxChatFileRefs - 48;
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)pv::pendingUploadDeletes(), "a restore queued a delete");
+  TEST_ASSERT_EQUAL((int)ip::kMaxChatFileRefs, (int)ip::fileRefCount());
+  for (int i = 0; i < 48; ++i)
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(("file_ra" + std::to_string(i)).c_str(), ip::heldFileId("chatA", "pa" + std::to_string(8000 + i), 100000).c_str(),
+                                     "a restore evicted another chat's id");
+  for (int i = 0; i < 20; ++i)
+    TEST_ASSERT_EQUAL_MESSAGE(i < free, !ip::heldFileId("chatB", "pb" + std::to_string(8000 + i), 100000).empty(),
+                              "the restore did not keep B's most recently used ids in the free slots");
+  ip::loseKeptIdsForTest();
+}
+
 // ---- round 3 item 2: one warmth rule -----------------------------------------------------------------------------
 // A turn with the wall clock unset, then one with it set; a clock stepped back; a gap inside the lifetime's margin
 // (300 to 360 s): all warm, so the 25 photos in view keep their form (a cold open would trim them to 20).
@@ -135,6 +158,7 @@ inline void test_the_size_bound_lifts_only_on_bytes_sent() {
 
 inline void run5() {
   RUN_TEST(test_a_restore_into_a_full_table_evicts_nothing);
+  RUN_TEST(test_a_restore_at_the_bound_fills_free_slots_only);
   RUN_TEST(test_one_warmth_rule_for_every_clock);
   RUN_TEST(test_a_404_forgets_every_named_id_whatever_its_words);
   RUN_TEST(test_a_400_then_a_404_marks_the_model);
