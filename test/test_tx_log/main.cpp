@@ -449,6 +449,20 @@ void test_e2ntc1_the_delivered_set_is_a_union_that_holds_a_gap() {
   TEST_ASSERT_EQUAL_UINT64(70, *std::max_element(rows.begin(), rows.end()));
 }
 
+// A reopen of the same log onto a blank store (the card swapped for an empty one) holds no delivered row.
+void test_e2ntc1_a_blank_store_holds_no_delivered_row() {
+  txb::MemFiles files;
+  tx::TxLog log(files, kChat);
+  tx::HeadState head;
+  TXB_OK(log.open(head));
+  tx::StoreState state = tx::StoreState::NotStored;
+  TXB_OK(log.append(ntc1::noticeNote(head.nextQ, 41), state));
+  TEST_ASSERT_TRUE(log.delivered(41));
+  files.files.clear();   // a blank card
+  TXB_OK(log.open(head));
+  TEST_ASSERT_FALSE(log.delivered(41));
+}
+
 // A notice note store() holds (storage refused it) is not delivered; a later flush that stores it is.
 void test_e2ntc1_a_held_notice_is_delivered_once_flushed() {
   txb::MemFiles files;
@@ -481,6 +495,7 @@ int main(int, char**) {
   RUN_TEST(test_nothing_is_written_outside_the_chat_folder);
   RUN_TEST(test_e2ntc1_the_delivered_set_is_a_union_that_holds_a_gap);
   RUN_TEST(test_e2ntc1_a_held_notice_is_delivered_once_flushed);
+  RUN_TEST(test_e2ntc1_a_blank_store_holds_no_delivered_row);
   store_tests::run();   // lane RB-T2's own cases
   return UNITY_END();
 }

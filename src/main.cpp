@@ -994,7 +994,7 @@ static bool orchSendSink(const String& chatId, const String& text) {
   }
   if (chatHash(chatId) == g_turnChatHash.load()) g_turnChatSends.fetch_add(1);   // lane QW4
   // Lane RB-TS1: the answer to the message being handled (its last part sent marks it answered).
-  // notice-route: the reply sink: the turn's own answer, stored by the turn
+  // notice-route: the turn's answer (stored by the turn) or a device line its sender records (the job hook: recordNotice)
   if (chatHash(chatId) == g_turnChatHash.load()) return agent::telegram::sendTurnAnswer(chatId, text);
   // notice-route: the reply sink: a turn's reply (its own items) and the lines the route already recorded
   return agent::telegram::send(chatId, text);

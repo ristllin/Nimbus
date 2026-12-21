@@ -548,7 +548,7 @@ class ChatBinding {
     if (cfg_.chatId.empty()) cfg_.chatId = cfg_.chatKey;
     who_ = nimbus::orch::principalForRole(cfg_.chatId, cfg_.role);
     channel_.send = [this](const std::string& chat, const std::string& part) {
-      // notice-route: the turn's channel: the reply (the turn stores it) and the status line (deliverRecorded records it)
+      // notice-route: the reply (the turn stores it), a status line (deliverRecorded), a routine's note (the sink's append)
       const bool ok = d_.sendPart && d_.sendPart(chat, part);
       if (ok) lastPart_ = part;   // E2-NTC1: what went (a status line over one part: its first part)
       ++(ok ? sent_ : refused_);

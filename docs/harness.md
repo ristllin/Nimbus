@@ -1012,7 +1012,9 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   be loaded first, then appends them before the message; while it still cannot, they ride that turn
   as its notes); a `/clear` row ends what a later conversation takes. A row is delivered only once
   its note is stored: the log keeps a set of delivered rows (`head.json` `n_rows`, the newest 64,
-  folded at open as a union with the notice lines after `head.json`, never a highest mark), so a row
+  folded at open as a union with the notice lines after `head.json`, never a highest mark; a rollback
+  to v6.0.1 rewrites `head.json` without it, so after upgrading again within the 7-day replay window
+  a notice whose note a digest folded away can be added once more), so a row
   whose note the card refused stays owed; a note held in RAM or given up is shown this boot, never
   added twice, and owed again after a restart. A status line, an owner line, the park's line and
   the compaction's answer are recorded where they went out (`ChatBinding::sendDevice`,

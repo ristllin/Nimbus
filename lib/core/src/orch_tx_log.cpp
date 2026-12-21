@@ -804,6 +804,7 @@ Status TxLog::open(HeadState& head) {
   std::vector<uint32_t> segs;
   if (!(st = segments(segs)).ok()) return st;
   if (segs.empty() && !(st = provenFresh()).ok()) return st;
+  if (segs.empty()) delivered_.clear();   // E2-NTC1: a fresh log (a blank card) holds no delivered row
   HeadState h;
   bool have = segs.empty();
   // The temp first: a whole one exists only when a cut or a refusal stopped its rename, so

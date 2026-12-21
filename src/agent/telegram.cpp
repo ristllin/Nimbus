@@ -3548,7 +3548,7 @@ static bool s_answerNext = false;   // sendTurnAnswer -> send on the poll task (
 
 bool sendTurnAnswer(const String& chatId, const String& text) {
   s_answerNext = onTurnTask();
-  // notice-route: sendTurnAnswer: the turn's own answer, stored by the turn
+  // notice-route: the turn's answer (stored by the turn) or a device line its sender records (the job hook: recordNotice)
   const bool queued = send(chatId, text, /*block=*/true);
   s_answerNext = false;
   return queued;
