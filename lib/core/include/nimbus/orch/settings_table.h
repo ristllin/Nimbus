@@ -8,7 +8,8 @@
 //   Attended  the owner writing now (no routine, no sub-agent report, nothing after outside content);
 //   Confirm   money: a tightening applies at once, anything else is a proposal the device sends the owner and only his
 //             typed /budget confirm applies (E2-SPD1's proposal path);
-//   Never     the web page only (kNever, and the credential backstop isProtectedConfigKey).
+//   Never     not from the chat (kNever, and the credential backstop isProtectedConfigKey): the web page only, or
+//             (Why::NoPage) a limit the page has no control for, which only the device's API takes.
 // A key in neither list is not a setting: refused (default-deny). A group chat, a member or a guest changes nothing;
 // a voice note and a chat-less turn change no money setting (E2-SPD1's rule).
 //
@@ -83,7 +84,8 @@ struct Row {
   uint8_t flags;
 };
 
-// Why a key is the web page's only (the refusal's reason; docs/settings-classes.md words them for the owner).
+// Why a key is not changed from the chat (the refusal's reason; docs/settings-classes.md words them for the owner).
+// NoPage: the page has no control for it (the device's API takes it), so the assistant does not change it either.
 enum class Why : uint8_t { Keys = 0, People, Directive, Routing, Security, Moderation, Updates, Erase, Battery, Hardware,
                            Mode, NoEffect, NoPage, Count };
 struct NeverRow {

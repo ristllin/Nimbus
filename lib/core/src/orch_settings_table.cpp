@@ -120,8 +120,8 @@ const NeverRow kNever[] = {
     {"max_context_bytes", Why::NoEffect},
     {"tgToken", Why::Keys}, {"clr_tgToken", Why::Keys},
     {"tgAllow", Why::People},
-    // No control on the owner's page (the device's API takes them): the assistant may not change what the owner
-    // cannot see.
+    // Not from the chat: no page control (POST /api/orch takes the routine caps, POST /api/fallbacks the rule set).
+    // The assistant does not change what the owner's page cannot.
     {"loopMaxCnt", Why::NoPage}, {"loopMinIvl", Why::NoPage}, {"loopFires", Why::NoPage}, {"loopTokens", Why::NoPage},
     {"loopDevTok", Why::NoPage}, {"loopDevFir", Why::NoPage}, {"fallbacks", Why::NoPage},
     {"convReset", Why::Erase}, {"clearConv", Why::Erase}, {"clearMem", Why::Erase},

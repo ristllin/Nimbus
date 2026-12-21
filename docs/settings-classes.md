@@ -12,6 +12,8 @@ change it when you ask in the chat (new engine).
   `/budget confirm` within 2 minutes, typed in your own chat. A lower limit applies at once. Never by voice.
 - **Web page only**: keys, who may talk to the device, safety switches, updates, erasing, routing and battery
   protection. Change them on the web page.
+- **Not from the chat: no page control**: a few limits the web page has no control for. The assistant does not
+  change them either.
 
 A group chat, and anyone but you, changes no setting. When the assistant changes a setting, the device tells you in
 the chat and the Usage page lists the change. A setting the assistant can change is always on the web page too.
@@ -54,7 +56,8 @@ slash, and both work.
 | Web page only | `tchCal`, `scrModel` (the fitted display panel) | the hardware setup |
 | Web page only | `mode` (Notifier or Orchestrator) | Notifier turns the assistant off |
 | Web page only | `compactKB`, `loopRescap`, `loopTotcap`, the memory settings (`max_vectors`, `retrieval_count`, `relevance_threshold`, `mmr_lambda`, `decay_factor`, `recency_half_life_hours`, `max_context_bytes`) | no effect on the new engine |
-| Web page only | routine caps (`loopMaxCnt`, `loopMinIvl`, `loopFires`, `loopTokens`, `loopDevTok`, `loopDevFir`), the fallback rule set | no control on the page: the device's API only |
+| Not from the chat: no page control | routine caps `loopMaxCnt`, `loopMinIvl`, `loopFires`, `loopTokens`, `loopDevTok`, `loopDevFir` | only the device's API takes them: `POST /api/orch` with the field name |
+| Not from the chat: no page control | the fallback rule set | only the device's API takes it: `POST /api/fallbacks` with `rules=<v1 JSON>` |
 | Web page only | automatic skills, safety approvals, connectors, the device token, the cloud link, Wi-Fi and Bluetooth, power off | approvals, credentials, network |
 
 Roles and storage quotas stay the `tenant.set_role` and `tenant.set_quota` tools (admin, you writing now).
