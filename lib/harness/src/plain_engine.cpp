@@ -1742,7 +1742,7 @@ class TurnRun {
           std::find(t_.photos.everSent.begin(), t_.photos.everSent.end(), ref) == t_.photos.everSent.end())
         t_.photosNew.push_back(ref);
     }
-    hlog::logf("plain(%s): photos refused (HTTP %d): %u resent as lines", d_.chatKey.c_str(), t_.ex.httpStatus,
+    hlog::logf("plain(%s): photos refused %d: %u as lines", d_.chatKey.c_str(), t_.ex.httpStatus,
                (unsigned)t_.plan.attached.size());
     return true;
   }
@@ -1765,8 +1765,7 @@ class TurnRun {
       t_.pendingBound = std::max<uint32_t>(t_.openPhotoBytes / 2, std::max(tx::kInlinePhotoBytesInViewMax, (size_t)t_.newestEarlierBytes));
       t_.historyAtShed = t_.historyClimbs;
     }
-    hlog::logf("plain(%s): %u photos as lines (%s)", d_.chatKey.c_str(), (unsigned)shed,
-               why == Climb::Refused ? "size refused" : "over cap");
+    hlog::logf("plain(%s): %u photos as lines (climb %d)", d_.chatKey.c_str(), (unsigned)shed, (int)why);
     return true;
   }
   // The resend was answered: by the head that refused, the photos new to the head were the cause; kept in head.json

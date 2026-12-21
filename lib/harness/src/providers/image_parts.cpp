@@ -776,28 +776,26 @@ bool roomForOne(const std::string& chatKey, uint32_t nowMs) {
 
 bool keepFileId(const std::string& chatKey, const std::string& ref, const std::string& id, uint32_t nowMs, bool pin) {
   if (ref.empty() || id.empty()) return false;
-  const uint32_t mark = pin ? g_photoTurn : 0;
-  if (FileRef* have = findRefIn(chatKey, ref)) {   // a new upload of the same photo replaces the old id
-    if (have->id != id.c_str()) dropRef(*have);
-    have->id = orch::workingCopy(id);
-    have->usedMs = have->keptMs = nowMs;
-    have->idleMs = kKeptIdIdleE2Ms;
-    have->pin = mark;
-    return true;
+  FileRef fresh;
+  FileRef* f = findRefIn(chatKey, ref);
+  if (!f) {
+    fresh.ref = orch::workingCopy(ref);
+    fresh.chat = orch::workingCopy(chatKey);
+    f = &fresh;
+  } else if (f->id != id.c_str()) {
+    dropRef(*f);   // a new upload of the same photo replaces the old id
   }
-  FileRef f;
-  f.ref = orch::workingCopy(ref);
-  f.id = orch::workingCopy(id);
-  f.chat = orch::workingCopy(chatKey);
-  f.usedMs = f.keptMs = nowMs;
-  f.idleMs = kKeptIdIdleE2Ms;
-  f.pin = mark;
+  f->id = orch::workingCopy(id);
+  f->usedMs = f->keptMs = nowMs;
+  f->idleMs = kKeptIdIdleE2Ms;
+  f->pin = pin ? g_photoTurn : 0;
+  if (f != &fresh) return true;
   if (roomForOne(chatKey, nowMs)) {
-    fileRefs().push_back(std::move(f));
+    fileRefs().push_back(std::move(fresh));
     return true;
   }
-  if (g_photoTurn) unkeptRefs().push_back(std::move(f));   // serves the turn; deleted at its end, never wasted
-  else dropRef(f);
+  if (g_photoTurn) unkeptRefs().push_back(std::move(fresh));   // serves the turn; deleted at its end, never wasted
+  else dropRef(fresh);
   return false;
 }
 
