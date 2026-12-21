@@ -73,7 +73,7 @@ struct Sim {
     o.model = ct::modelTag("anthropic", model.c_str());
     o.start = t;
     o.durS = 20;
-    o.anthropicWire = o.sent = true;
+    o.anthropicWire = o.answered = true;
     o.person = person;
     ct::Rec r;
     TEST_ASSERT_TRUE(ct::makeRec(o, r));
@@ -189,7 +189,35 @@ static void test_a_routine_fire_in_the_chat_warms_the_next_message() {
   }
 }
 
-// Only a person's message with a clean first request counts; every other turn that sent a request is a touch, and
+// A turn answered by a fall-back after the head refused it (or a stand-in, or every request failed) refreshed nothing:
+// it leaves no record, so the next message's gap is from the head's own last answer. 1 hour in force: A at 10:00,
+// B at 10:20 answered by the fall-back, C at 10:23 on the head: C is 23 minutes after A, not warm.
+static void test_a_turn_another_head_answered_refreshes_nothing() {
+  for (bool fallBack : {true, false}) {
+    Sim s;
+    s.turns(45, 1200, true);
+    const uint64_t a = s.chats["c1"].lastEnd;
+    ct::TurnOf b;
+    b.chat = ct::hash32("c1");
+    b.model = ct::modelTag("anthropic", "claude-sonnet-5-5");
+    b.start = a + 1180;
+    b.durS = 40;
+    b.anthropicWire = b.answered = b.person = true;
+    b.switched = fallBack;   // fallBack: the head answered 529 and the fall-back answered
+    b.firstHour = true;
+    ct::Rec r;
+    TEST_ASSERT_EQUAL(!fallBack, ct::makeRec(b, r));
+    if (!fallBack) s.ring.add(r);
+    s.turn("c1", (uint32_t)(a + 1380 - s.chats["c1"].lastEnd), true);   // C at 10:23
+    const ct::Rec& c = s.ring.recs.back();
+    const ct::Finding f = ct::analyze(s.ring.recs, checkAt(60, c.start + 60), sonnet());
+    const ct::Finding g = ct::analyze(std::vector<ct::Rec>(s.ring.recs.begin(), s.ring.recs.end() - 1), checkAt(60, c.start + 60), sonnet());
+    TEST_ASSERT_EQUAL_MESSAGE(fallBack ? g.mid + 1 : g.mid, f.mid, fallBack ? "C read as warm after a fall-back" : "a real touch");
+  }
+}
+
+// Only a person's message with a clean first request counts; every other turn its own head answered is a touch (one
+// answered by a stand-in or fall-back, or with every request failed, is no record at all: it refreshed nothing), and
 // between two counted turns of a chat only its newest touch is kept (an hourly routine never fills the set).
 static void test_only_person_turns_count_and_touches_stay_one_per_gap() {
   ct::TurnOf t;
@@ -200,7 +228,7 @@ static void test_only_person_turns_count_and_touches_stay_one_per_gap() {
   t.model = ct::modelTag("anthropic", "claude-sonnet-5-5");
   t.start = kNow;
   t.durS = 70000;
-  t.anthropicWire = t.sent = t.person = true;
+  t.anthropicWire = t.answered = t.person = true;
   ct::Rec r;
   TEST_ASSERT_TRUE(ct::makeRec(t, r));
   TEST_ASSERT_TRUE(r.counted);
@@ -213,10 +241,10 @@ static void test_only_person_turns_count_and_touches_stay_one_per_gap() {
   struct Case { const char* what; void (*edit)(ct::TurnOf&); bool rec, counted; };
   const Case cases[] = {
       {"a routine, report or resume turn", [](ct::TurnOf& o) { o.person = false; }, true, false},
-      {"switched heads", [](ct::TurnOf& o) { o.switched = true; }, true, false},
+      {"answered by a stand-in or fall-back head", [](ct::TurnOf& o) { o.switched = true; }, false, false},
       {"a resent first request", [](ct::TurnOf& o) { o.firstPrefix = 0; }, true, false},
       {"another wire", [](ct::TurnOf& o) { o.anthropicWire = false; }, false, false},
-      {"no request sent", [](ct::TurnOf& o) { o.sent = false; }, false, false},
+      {"no request answered", [](ct::TurnOf& o) { o.answered = false; }, false, false},
       {"the clock not set", [](ct::TurnOf& o) { o.start = 1000; }, false, false},
   };
   for (const Case& c : cases) {
@@ -434,7 +462,7 @@ static void test_the_money_saturates_and_never_wraps() {
     o.model = ct::modelTag("anthropic", "claude-sonnet-5-5");
     o.start = kNow - 3600 + (uint64_t)k * 80;
     o.durS = 20;
-    o.anthropicWire = o.sent = o.person = true;
+    o.anthropicWire = o.answered = o.person = true;
     o.firstPrefix = k ? 2000000 : 10;
     o.firstRead = k ? 1000000 : 0;
     ct::Rec r;
@@ -599,6 +627,7 @@ int main(int, char**) {
   RUN_TEST(test_the_gap_is_the_same_chats_never_another_chats);
   RUN_TEST(test_a_routine_fire_in_the_chat_warms_the_next_message);
   RUN_TEST(test_only_person_turns_count_and_touches_stay_one_per_gap);
+  RUN_TEST(test_a_turn_another_head_answered_refreshes_nothing);
   RUN_TEST(test_enough_data_needs_a_span_of_two_days_over_three_local_days);
   RUN_TEST(test_only_the_window_counts);
   RUN_TEST(test_only_the_current_head_models_records_count);

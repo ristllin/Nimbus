@@ -51,12 +51,14 @@ inline void test_drm1_no_stable_marks_no_prefix() {
 inline void test_drm1_a_resent_first_request_is_no_prefix() {
   txb::Battery b;
   b.stablePrefix = true;
+  b.longCache = true;   // the lifetime in force rides the record of an unclean turn too
   b.model.push(sp::httpError(429));
   b.model.push(withCache(sp::say("Hello."), 30000, 1200));
   plain::TurnOutcome out;
   TXB_OK(b.owner("hi", out));
   TEST_ASSERT_TRUE(out.delivered);
   TEST_ASSERT_EQUAL_UINT32(0, out.first.prefix);
+  TEST_ASSERT_TRUE(out.first.hour);
   // The next turn's clean first request is its own again.
   b.model.push(withCache(sp::say("Again."), 31000, 100));
   plain::TurnOutcome next;

@@ -9,7 +9,8 @@
 // Portable, host-tested (test/test_cache_tips). Engine 2 only: the device glue is src/agent/cache_tips_device.cpp.
 // It suggests; it never applies (no setter is reachable from here).
 //
-// The records: one per turn of an Anthropic-wire chat binding that sent a request (it used the chat's cache): when it
+// The records: one per turn of an Anthropic-wire chat binding whose own head answered (it used the chat's cache; a
+// turn that moved to a stand-in or fall-back, or whose every request failed, never refreshed it): when it
 // started, how long it ran, a hash of its chat and of its head model (no chat id, no text), its first request's cached
 // prefix (cache read plus cache write, tokens) and the part read, whether its stable marks were 1 hour, and whether it
 // COUNTS: a person's message (Trigger::Owner) whose first request went out once and clean on the head it started on.
@@ -72,12 +73,12 @@ struct TurnOf {
   uint32_t firstRead = 0;
   bool firstHour = false;      // that request's stable marks kept 1 hour
   bool anthropicWire = false;  // the binding's dialect is Anthropic Messages (direct or routed)
-  bool sent = false;           // it sent a head request
+  bool answered = false;       // a request of the turn was answered (plain::TurnOutcome::rounds)
   bool person = false;         // a person's message (Trigger::Owner)
-  bool switched = false;       // it moved to another head (a fail-over, the router's ladder)
+  bool switched = false;       // it moved to another head (a stand-in, a fail-over, the router's ladder)
 };
-// The record of a turn, or false: off the Anthropic wire, no request sent, or a clock that was not set. It counts only
-// as a person's turn with a clean first request that did not switch heads.
+// The record of a turn, or false: off the Anthropic wire, no request answered, answered by another head than the one
+// the tag names (switched), or a clock that was not set. It counts only as a person's turn with a clean first request.
 bool makeRec(const TurnOf& t, Rec& out);
 
 // The RAM set, oldest first, at most kRecords (the oldest leaves first). A touch replaces the chat's newest record when

@@ -1819,7 +1819,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   afterTurn(msg.probe, st, out);   // E2-FIX14: a turn refused before its first request gives the re-check back
   logTurn(b, out, st, millis() - t0);
   {
-    // E2-DRM1: the daily check's record of this turn. Every turn that sent a request used the chat's cache (a touch);
+    // E2-DRM1: the daily check's record of this turn. Every turn its own head answered used the chat's cache (a touch);
     // only a person's message counts (routine and wake-up fires in the chat, sub-agent reports and resumes touch).
     nimbus::orch::cachetips::TurnOf t;
     t.chat = nimbus::orch::cachetips::hash32(chatId.c_str());
@@ -1827,7 +1827,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
     t.start = startEpoch;
     t.durS = (millis() - t0) / 1000;
     t.anthropicWire = b.config().dialect == plain::Dialect::AnthropicMessages;
-    t.sent = out.headRequests > 0;
+    t.answered = out.rounds > 0;
     t.person = msg.trigger == plain::Trigger::Owner;
     t.switched = out.switches || out.failOver;
     t.firstPrefix = out.first.prefix;

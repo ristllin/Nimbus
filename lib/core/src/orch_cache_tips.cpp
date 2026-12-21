@@ -107,7 +107,8 @@ uint16_t modelTag(const char* provider, const char* model) {
 }
 
 bool makeRec(const TurnOf& t, Rec& out) {
-  if (!t.anthropicWire || !t.sent || t.start < (uint64_t)kCeilingClockValid || t.start > UINT32_MAX) return false;
+  if (!t.anthropicWire || !t.answered || t.switched || t.start < (uint64_t)kCeilingClockValid || t.start > UINT32_MAX)
+    return false;
   out.start = (uint32_t)t.start;
   out.prefix = t.firstPrefix & ~kFlags;
   out.read = std::min(t.firstRead, out.prefix);
@@ -115,7 +116,7 @@ bool makeRec(const TurnOf& t, Rec& out) {
   out.chat = t.chat;
   out.model = t.model;
   out.hour = t.firstHour;
-  out.counted = t.person && !t.switched && out.prefix;
+  out.counted = t.person && out.prefix;
   return true;
 }
 

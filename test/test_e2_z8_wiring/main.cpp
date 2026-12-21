@@ -291,11 +291,11 @@ void test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces() {
   pins("src/agent/store.cpp", {"return w.skipDefault ? putIntDef(w.key, w.value, w.def) : putInt(w.key, w.value);"});
 }
 
-// E2-DRM1: every turnFor turn hands the daily check its facts (a touch for any turn that sent a request on the
+// E2-DRM1: every turnFor turn hands the daily check its facts (a touch for any turn its own head answered on the
 // Anthropic wire; counted only for a person's message that stayed on its head), and pollJobs runs the check's tick.
 void test_drm1_every_turn_reaches_the_daily_checks_record() {
   pins(kSeam, {"t.anthropicWire = b.config().dialect == plain::Dialect::AnthropicMessages;",
-               "t.sent = out.headRequests > 0;", "t.person = msg.trigger == plain::Trigger::Owner;",
+               "t.answered = out.rounds > 0;", "t.person = msg.trigger == plain::Trigger::Owner;",
                "t.switched = out.switches || out.failOver;", "t.firstPrefix = out.first.prefix;",
                "t.model = nimbus::orch::cachetips::modelTag(b.config().provider.c_str(), b.config().model.c_str());",
                "cachetips::noteTurn(t);",

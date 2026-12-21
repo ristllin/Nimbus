@@ -92,6 +92,11 @@ __attribute__((noinline)) void shownJson(const Shown& v, char* b, size_t n) {
 void switchedOff() {
   if (g_off) return;
   g_off = true;
+#ifdef NIMBUS_TEST
+  portENTER_CRITICAL(&g_drillMux);
+  g_drillN = 0;   // a drill queued while the switch is off never fires later
+  portEXIT_CRITICAL(&g_drillMux);
+#endif
   g_ring.recs.clear();
   g_dirty = false;
   if (flashMounted()) LittleFS.remove(kRecPath);   // false when there is none
@@ -101,7 +106,8 @@ void switchedOff() {
 }
 
 // The day's check: the finding; the tip sent through the notice route FIRST, the cool-off saved only once it went
-// (a refused send uses nothing up; a restart between the two sends it once more the next day).
+// (a refused send uses nothing up; a restart between the two sends it once more: g_checked is RAM only, so the same day
+// at the next quiet minute, about 10 minutes after the restart).
 void check(uint64_t now, int64_t today, int32_t off, const nimbus::orch::tx::EngineSettings& set) {
   flush();
   const String host = store::resolvedOrchHost(), model = store::orchModel(host);
@@ -151,7 +157,7 @@ void runDrill(uint64_t now, int64_t today, int32_t off) {
     t.model = ct::modelTag(host.c_str(), store::orchModel(host).c_str());
     t.start = base + (uint64_t)(k / per) * 86400 + (uint64_t)(k % per) * (gap + 20);
     t.durS = 20;
-    t.anthropicWire = t.sent = t.person = true;
+    t.anthropicWire = t.answered = t.person = true;
     t.firstPrefix = 40000;
     t.firstRead = k % per && gap <= (hour ? ct::kHourWarmS : ct::kWarmS) ? 39000 : 0;
     t.firstHour = hour;

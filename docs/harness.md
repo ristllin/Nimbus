@@ -1755,12 +1755,14 @@ record fires into `fireEntry` and does nothing). Its daily check of the cache li
 `test_cache_tips`). It makes no model call and never writes a setting: the owner applies a suggestion himself, on the
 page or by asking the assistant (the existing `cacheMin` knob).
 
-- The records: after every `turnFor` turn on an Anthropic-dialect binding that sent a request, one 20 B record:
+- The records: after every `turnFor` turn on an Anthropic-dialect binding that its own head answered (at least one
+  request answered, `TurnOutcome::rounds`, and no switch: a stand-in turn, a fail-over or router-ladder answer and a
+  turn whose every request failed refreshed nothing and leave no record), one 20 B record:
   start, duration, a 32-bit chat hash, a 16-bit hash of the head's provider and model, the first request's cached
   prefix and read part (`plain::TurnOutcome::first`, set by `PlainEngine::noteFirst` when `cleanFirstRequest`:
   the turn's first exchange, sent once, no ladder rung, no photo or file reference left out, no fail-over, no switch,
-  stable marks), the lifetime in force and whether it counts. Only a person's message (`Trigger::Owner`) with a clean
-  first request that stayed on its head counts; every other turn that used the chat's cache (routine and wake-up
+  stable marks), the lifetime in force (latched for every record, clean or not) and whether it counts. Only a person's
+  message (`Trigger::Owner`) with a clean first request counts; every other turn that used the chat's cache (routine and wake-up
   fires in the chat through `chatFireTurn`, sub-agent reports through `deliverReports`, resumes, a resent first
   request) is a touch: the next counted turn's gap is measured from it. Between two counted turns of a chat only the
   newest touch is kept. A RAM ring of 512 (about 10 KB in `/data/cache_use.bin`), written whole at most once an hour
@@ -1777,13 +1779,17 @@ page or by asking the assistant (the existing `cacheMin` knob).
   turn that read under a tenth of its prefix on a gap warm under the lifetime it ran, with no setting change since the
   previous request, had its prefix rewritten for another reason (a compaction) and is left out. Every day is priced
   at the head's current price (`orch::priceOf`); a head with no cache price says nothing.
+- Approximations: the 1-hour mid-gap credit reads the previous turn's prefix including its own user message, a slight
+  bias toward the 1-hour tip of about one message per turn; a compaction or /clear just before a counted turn after a
+  long gap cannot be told from a plain cold start (both write the whole prefix under both lifetimes).
 - Enough data: 30 counted turns spanning at least 2 days over at least 3 local days; the monthly figures are
   extrapolated by that span. A suggestion saves at least 1.00 USD a month AND 10.0 percent of the cache cost under the
   setting in force, never names the setting in force, and is followed by 30 days of quiet, also after the owner
   changed the lifetime himself (`/data/cache_tips.txt`: `cool`, `seen`).
 - When: once a calendar day, 09:00 to 21:00 local, not in a turn, 10 minutes after the last turn ended (a start counts
   as activity), with the clock set. The line goes through `notice::toOwner` first; the cool-off is saved only once it
-  went (a refused send uses nothing up; a restart between the two sends it once more the next day). A day with no
+  went (a refused send uses nothing up; a restart between the two sends it once more, and since "checked today" is
+  RAM only, that repeat comes the same day about 10 minutes after the restart, at the next quiet minute). A day with no
   quiet minute, no owner chat or the switch off sends nothing and uses nothing up.
 - `device.status` carries `dailyCheck` (the last check of this boot: day number, enough data, counted turns, days
   covered, both monthly figures in micro-USD, the tip, whether it went out; `{"off":true}` with the switch off);

@@ -1846,11 +1846,11 @@ class TurnRun {
   // E2-DRM1: the turn's first request, when it went out once and clean on stable marks, for the daily check's
   // record: the prefix it found cached or wrote, and the lifetime its marks asked for.
   void noteFirst(const ExchangeResult& ex) {
+    t_.first.hour = t_.longCache;   // the lifetime in force, clean or not (a touch's record carries it too)
     if (!cleanFirstRequest(ex, t_.end.headRequests, t_.switches, d_.stablePrefix)) return;
     const orch::TokenUsage& u = ex.step.usage;
     t_.first.read = u.cacheReadTokens;
     t_.first.prefix = (uint32_t)std::min<uint64_t>((uint64_t)u.cacheReadTokens + u.cacheWriteTokens, UINT32_MAX);
-    t_.first.hour = t_.longCache;
   }
 
   // R2: the head that said it does not know its model, never the configured one.
