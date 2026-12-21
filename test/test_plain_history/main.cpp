@@ -1669,11 +1669,15 @@ void albumThenView(bool fileRoute, bool refused) {
     TEST_ASSERT_FALSE(has(last, "\"is_error\":true"));
   }
   // The cached start does not move: from the system text on, the bytes ahead of the open turn are
-  // those of the first request (max_tokens, ahead of it, is per round on a routed head).
+  // those of the first request (max_tokens, ahead of it, is per round on a routed head). E2-PHO1 round 3 (the owner's
+  // rule: no decision from a message's words): a 404 forgets EVERY id its request named, so after one the earlier
+  // photos go again with fresh ids (here as bytes: this rig uploads no earlier photo) and the bytes ahead of the open
+  // turn move once; the check holds for the request with no refusal.
   const size_t sys = first.find("\"system\""), open = first.find("what is on the seventh photo");
   TEST_ASSERT_TRUE(sys != std::string::npos && open != std::string::npos && last.find("\"system\"") != std::string::npos);
-  TEST_ASSERT_TRUE_MESSAGE(last.compare(last.find("\"system\""), open - sys, first, sys, open - sys) == 0,
-                           "viewing a photo again moved the bytes ahead of the open turn");
+  if (!refused)
+    TEST_ASSERT_TRUE_MESSAGE(last.compare(last.find("\"system\""), open - sys, first, sys, open - sys) == 0,
+                             "viewing a photo again moved the bytes ahead of the open turn");
   TEST_ASSERT_EQUAL_STRING("Photo 7 shows the letter g.", dev.sent.back().c_str());
   agent::providers::imageparts::dropFileRefs();
 }
