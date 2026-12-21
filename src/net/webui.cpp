@@ -1495,7 +1495,7 @@ static void buildOrchState(String& out) {
     // E2-Z8 G12: engine 2's own settings ([field, label, min, max, value]; the page draws one input each).
     namespace tx = nimbus::orch::tx;
     const tx::EngineSettings e = agent::store::e2Settings();
-    nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e);   // the same rows the hosted daemon sends (E2-Z16)
+    nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e, true, true);   // the photo row (E2-PHO1) and the daily check's switch
   }
 #endif
   d["ttsOn"]    = agent::store::ttsEnabled();   // "Voice replies" toggle (P2.5)
@@ -2001,6 +2001,8 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     // E2-CCH1: the cache lifetime is 5 or 60 only, refused in the words the hosted page uses.
     if (n == nimbus::orch::tx::kSettingCacheMin && !nimbus::orch::tx::cacheMinText(v.c_str()))
       err = nimbus::orch::tx::kCacheMinRefused;
+    else if (n == nimbus::orch::tx::kSettingSuggest && v != "0" && v != "1")   // E2-DRM1: the switch's two values
+      err = "Choose on or off.";
     else if (!agent::store::setE2Setting(n, (int32_t)v.toInt())) err = "That setting could not be saved. Try again.";
     return true;
   }

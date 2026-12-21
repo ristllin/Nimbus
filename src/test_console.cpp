@@ -2479,6 +2479,15 @@ void dispatch(String line) {
     reply(s_h.epiQuery ? s_h.epiQuery(before, rest, full) : String("ERR epiq unavailable"));
     return;
   }
+  if (line.startsWith("CACHETIPS DRILL")) {
+    int n = 0, gap = 0;
+    if (sscanf(line.c_str() + 15, "%d %d", &n, &gap) != 2 || n < 1 || n > 512 || gap < 0) {
+      reply("ERR usage: CACHETIPS DRILL <turns 1-512> <gap seconds>");
+      return;
+    }
+    reply(s_h.cacheTipsDrill ? s_h.cacheTipsDrill(n, gap) : String("ERR cachetips unavailable (new engine only)"));
+    return;
+  }
   if (line == "DREAM") {
     // Fire the reserved nightly upkeep (the pending drain, then maintenance; no model
     // call). Queued for the turn task like TURN: the reply is "DREAM queued", and

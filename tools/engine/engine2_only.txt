@@ -7,6 +7,7 @@
 # (tools/release_gate/check_engine_filter.py fails otherwise, and on an entry that does not exist).
 # A lane that adds an engine-2 source adds its line here in the same commit.
 
+lib/core/src/orch_cache_tips.cpp
 lib/core/src/orch_connector_marks.cpp
 lib/core/src/orch_file_tools.cpp
 lib/core/src/orch_file_card_io.cpp
@@ -70,6 +71,7 @@ src/agent/schedule_device.cpp
 
 # RB-I0: the engine-2 device seam (a stub until RB-I1/RB-I2) and its tool-family hooks.
 src/agent/orchestrator_plain.cpp
+src/agent/cache_tips_device.cpp
 src/agent/tools_plain.cpp
 src/agent/file_tools_device.cpp
 

@@ -91,6 +91,7 @@
 #include "nimbus/orch/model_selectable.h"  // PickRole
 #include "adapters/image_vision.h"   // the photo set the Telegram intake keeps (R1)
 #include "budget_command.h"     // noteTurnEnd - /model's last reply
+#include "cache_tips_device.h"  // E2-DRM1: the daily check's records and its tick
 #include "degraded_device.h"     // noteTurn: the head_fallback row (E2-PARK1)
 #include "commands_plain.h"     // the owner's slash commands
 #include "loops_subsystem.h"    // checkDue, routineGrants, quietHoursEndMinute (lane E2-SCHED)
@@ -1788,6 +1789,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   plain::TurnOutcome out;
   plain::Status st;
   const uint32_t t0 = millis();
+  const uint64_t startEpoch = (uint64_t)time(nullptr);   // E2-DRM1: the record's start
   // E2-NTC1: what the device told this chat since its transcript's mark rides this turn (before the message, after the
   // binding reloads its stored conversation).
   std::vector<plain::NoticeRow> owed = takeOwed(b, std::string(chatId.c_str(), chatId.length()));
@@ -1816,6 +1818,23 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   if ((!st.ok() && st.err != nimbus::orch::tx::Err::Busy) || out.end.cause == "memory") noteLastFail(chatId, msg.m, st, out);
   afterTurn(msg.probe, st, out);   // E2-FIX14: a turn refused before its first request gives the re-check back
   logTurn(b, out, st, millis() - t0);
+  {
+    // E2-DRM1: the daily check's record of this turn. Every turn that sent a request used the chat's cache (a touch);
+    // only a person's message counts (routine and wake-up fires in the chat, sub-agent reports and resumes touch).
+    nimbus::orch::cachetips::TurnOf t;
+    t.chat = nimbus::orch::cachetips::hash32(chatId.c_str());
+    t.model = nimbus::orch::cachetips::modelTag(b.config().provider.c_str(), b.config().model.c_str());
+    t.start = startEpoch;
+    t.durS = (millis() - t0) / 1000;
+    t.anthropicWire = b.config().dialect == plain::Dialect::AnthropicMessages;
+    t.sent = out.headRequests > 0;
+    t.person = msg.trigger == plain::Trigger::Owner;
+    t.switched = out.switches || out.failOver;
+    t.firstPrefix = out.first.prefix;
+    t.firstRead = out.first.read;
+    t.firstHour = out.first.hour;
+    cachetips::noteTurn(t);
+  }
   noteHeld(b);   // E2-BFIX1: items storage still holds in RAM are named at the next boot if a restart comes first
   if (!msg.parts.empty())
     alogf("e2: photos=%u bytes=%u psramFree=%u psramLargest=%u", (unsigned)msg.parts.size(),
@@ -3317,6 +3336,7 @@ int pollJobs() {
   loops::checkDue((uint64_t)time(nullptr), s_inTurn.load(std::memory_order_relaxed), ESP.getFreeHeap());
   drainOutboxes();
   parkUpkeep();           // E2-PARK1: the park's own re-check and the "answering again" line
+  cachetips::tick(s_inTurn.load(std::memory_order_relaxed));   // E2-DRM1: the hourly write and the daily check
   if (!s_inTurn.load(std::memory_order_relaxed)) files::tickFetch();   // E2-P-OUT2: fetch_url, as engine 1 pumps it
   // E2-OWN1 (B2c): each download that ended waits, as one fact line, for the next turn of the chat that asked.
   // A request no turn of a chat asked for (LAN MCP, review fetch-4/5) gets no note: nobody would take it.

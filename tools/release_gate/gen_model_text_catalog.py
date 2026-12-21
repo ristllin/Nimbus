@@ -142,6 +142,11 @@ E1_SOURCES = {
 # added under SCAN_DIRS with prose literals outside a log call must be in a catalog or here
 # (check_no_prompt_patch.py, with a git base).
 NON_MODEL_FILES: dict = {
+    "src/agent/cache_tips_device.cpp": "E2-DRM1: the daily check's device glue: its file paths, its device.status "
+    "JSON and the test console's CACHETIPS DRILL reply (test builds); no text a model is told",
+    "lib/core/src/orch_cache_tips.cpp": "E2-DRM1: the daily check's line to the owner (a device notice: NTC1 keeps it "
+    "in the owner's conversation as what the device sent, as every device notice in device code) and its record "
+    "file's magic; no instruction, no tool or system text",
     "lib/core/src/orch_price_file.cpp": "E2-PRC2: the signed price file's wire header and signed-message prefix, "
     "the owner's Prices status line (the update panel; device.status carries it as data) and machine reasons; "
     "no text a model is told",

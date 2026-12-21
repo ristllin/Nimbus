@@ -17,6 +17,7 @@
 #include "../support/tx_battery/pending.h"
 #include "../support/tx_battery/props.h"
 #include "engine_tests.h"
+#include "drm1_tests.h"
 #include "h81_tests.h"
 #include "photo_tests.h"
 #include "photo_budget_tests.h"
@@ -217,6 +218,7 @@ int main(int, char**) {
   RUN_TEST(test_guard_last_round_flat);
   engine_tests::run();
   h81_tests::run();
+  drm1_tests::run();
   photo_tests::run();
   photo_budget_tests::run();
   x3_tests::run();

@@ -131,6 +131,7 @@ EngineSettings clampSettings(const EngineSettings& s) {
   o.contextSkillsBytes = std::min(s.contextSkillsBytes, kContextSkillsRoom);
   o.cacheMin = s.cacheMin == kCacheMinLong ? kCacheMinLong : kCacheMinDefault;   // E2-CCH1: 60, else 5
   o.photosInView = (uint16_t)in(s.photosInView, kPhotosInViewDefault, kPhotosInViewMin, kPhotosInViewMax);
+  o.suggest = s.suggest;
   return o;
 }
 
@@ -146,8 +147,9 @@ SettingWrite settingWrite(const char* field, int32_t v) {
   if (!std::strcmp(field, kSettingSummaryTokens)) w = {kNvsSummaryTokens, (int32_t)c.summaryTokens, false};
   if (!std::strcmp(field, kSettingMaxRounds)) w = {kNvsMaxRounds, (int32_t)c.maxRounds, false};
   if (!std::strcmp(field, kSettingHardTimeS)) w = {kNvsHardTimeS, (int32_t)c.hardTimeS, false};
-  if (!std::strcmp(field, kSettingCacheMin)) w = {kNvsCacheMin, (int32_t)c.cacheMin, true};
+  if (!std::strcmp(field, kSettingCacheMin)) w = {kNvsCacheMin, (int32_t)c.cacheMin, true, kCacheMinDefault};
   if (!std::strcmp(field, kSettingPhotosInView)) w = {kNvsPhotosInView, (int32_t)c.photosInView, false};
+  if (!std::strcmp(field, kSettingSuggest)) w = {kNvsSuggestOff, v == 0 ? 1 : 0, true, 0};   // E2-DRM1: only 0 is off
   return w;
 }
 
@@ -161,6 +163,7 @@ EngineSettings settingsFromNvs(int32_t (*getInt)(const char* key)) {
   s.cacheMin = getInt(kNvsCacheMin) == kCacheMinLong ? kCacheMinLong : kCacheMinDefault;
   const int32_t photos = getInt(kNvsPhotosInView);   // E2-PHO1: absent (0) or out of range reads as the default
   s.photosInView = (uint16_t)(photos > 0 && photos < 65536 ? photos : 0);
+  s.suggest = getInt(kNvsSuggestOff) != 1;   // E2-DRM1: only a stored 1 is off
   return clampSettings(s);
 }
 

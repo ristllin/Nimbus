@@ -1513,7 +1513,9 @@ images only); the hosted daemon has the web field and the same default, no knob.
 budget (`photosInView`, NVS `e2PhotosView`, field `e2_photos_in_view`, 2 to 6, default 6): the earlier photos an
 inline head gets as images (`ChatBinding::viewCapNow` sets `ViewCapacity::earlierCount` and `earlierBytes` at each
 turn); the assistant reads `cfg.photosInView` and sets `device.control` config `photosInView`
-(`device.config.photosInView`, owner writing now). The hosted daemon keeps its own photo caps and shows no row. The engine-1 round limit of 1 to 8 does not lower this ceiling (ruling 130
+(`device.config.photosInView`, owner writing now). The hosted daemon keeps its own photo caps and shows no row. Lane E2-DRM1 adds the daily
+check's suggestion of the lifetime that pays off (see "The daily check" below) and its switch (`suggest`, NVS
+`e2SugOff`, field `e2_suggest`, on by default; the last row on the device's page only, `e2SettingRows(..., daily)`). The engine-1 round limit of 1 to 8 does not lower this ceiling (ruling 130
 item 5). A head whose due mark is too small for both keeps the
 summary and the recent part to half of what its due mark leaves beside the fixed part, the summary
 yielding first. Max rounds and the hard time reach an attended turn as `TurnSetup::ceiling =
@@ -1744,3 +1746,46 @@ on both hosts (`test_file_aids_e1`, `test_hosted_file_aids`).
 4. `takeFreshResults` is the single reset point of the synthesis clock.
 5. Steady-state internal-SRAM footprint does not grow: big buffers go
    through `Platform::allocLarge` (PSRAM) or stay on the device side.
+
+## The daily check (engine 2, lane E2-DRM1)
+
+Engine 2 has no nightly dream (the 03:30 memory dream and `/data/dream.json` are engine 1's; an inherited `dream`
+record fires into `fireEntry` and does nothing). Its daily check of the cache lifetime runs in daytime from
+`pollJobs` on tg_poll (`src/agent/cache_tips_device.cpp` over the pure `lib/core` `nimbus/orch/cache_tips.h`, test
+`test_cache_tips`). It makes no model call and never writes a setting: the owner applies a suggestion himself, on the
+page or by asking the assistant (the existing `cacheMin` knob).
+
+- The records: after every `turnFor` turn on an Anthropic-dialect binding that sent a request, one 20 B record:
+  start, duration, a 32-bit chat hash, a 16-bit hash of the head's provider and model, the first request's cached
+  prefix and read part (`plain::TurnOutcome::first`, set by `PlainEngine::noteFirst` when `cleanFirstRequest`:
+  the turn's first exchange, sent once, no ladder rung, no photo or file reference left out, no fail-over, no switch,
+  stable marks), the lifetime in force and whether it counts. Only a person's message (`Trigger::Owner`) with a clean
+  first request that stayed on its head counts; every other turn that used the chat's cache (routine and wake-up
+  fires in the chat through `chatFireTurn`, sub-agent reports through `deliverReports`, resumes, a resent first
+  request) is a touch: the next counted turn's gap is measured from it. Between two counted turns of a chat only the
+  newest touch is kept. A RAM ring of 512 (about 10 KB in `/data/cache_use.bin`), written whole at most once an hour
+  and at the check: a power cut loses at most an hour. No text and no chat id are kept. With the switch off nothing is
+  recorded or written and the file is deleted.
+- The analysis: the last 14 days, the current head model's records only; a counted turn's gap is from the end of the
+  same chat's and model's previous request. Warm edges keep the engine's 30 s margin (`tx::kColdGapS` 270 for 300;
+  3,570 for 3,600). Both lifetimes write the turn's own new blocks under the moving mark at the 5-minute price; at a
+  warm gap the rest is read under both; after a longer gap 5 minutes writes it all at the 5-minute price; 1 hour, up
+  to 3,570 s, reads the prefix up to the previous turn's stable mark and writes the rest at the 1-hour price, beyond
+  that writes it all at the 1-hour price. The own blocks are known only from a warm read (the part written past it);
+  otherwise they are charged with the rest. A request carries at most 20 blocks back to a mark (Anthropic's lookback);
+  a turn with more tool blocks after the stable mark reads less than the model says, under both lifetimes. A counted
+  turn that read under a tenth of its prefix on a gap warm under the lifetime it ran, with no setting change since the
+  previous request, had its prefix rewritten for another reason (a compaction) and is left out. Every day is priced
+  at the head's current price (`orch::priceOf`); a head with no cache price says nothing.
+- Enough data: 30 counted turns spanning at least 2 days over at least 3 local days; the monthly figures are
+  extrapolated by that span. A suggestion saves at least 1.00 USD a month AND 10.0 percent of the cache cost under the
+  setting in force, never names the setting in force, and is followed by 30 days of quiet, also after the owner
+  changed the lifetime himself (`/data/cache_tips.txt`: `cool`, `seen`).
+- When: once a calendar day, 09:00 to 21:00 local, not in a turn, 10 minutes after the last turn ended (a start counts
+  as activity), with the clock set. The line goes through `notice::toOwner` first; the cool-off is saved only once it
+  went (a refused send uses nothing up; a restart between the two sends it once more the next day). A day with no
+  quiet minute, no owner chat or the switch off sends nothing and uses nothing up.
+- `device.status` carries `dailyCheck` (the last check of this boot: day number, enough data, counted turns, days
+  covered, both monthly figures in micro-USD, the tip, whether it went out; `{"off":true}` with the switch off);
+  `cfg.suggest` is the switch. Test builds: `CACHETIPS DRILL <turns> <gap seconds>` records that many person turns of
+  the owner chat through the product recorder and runs one check (the hours and quiet gate skipped).

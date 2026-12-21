@@ -87,6 +87,13 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   arrives as its own turn. A run started from report turns may start at most 2 further waves,
   16 sub-agents in all, and lasts at most 2 hours.
 
+## Setting suggestions
+
+Once a day, in daytime, the device compares the last 14 days of the owner's messages on an Anthropic head under
+each cache lifetime. When the other would save at least $1 and 10 percent a month, it sends one message, at most once in
+30 days. It never changes the setting: the owner does, or asks the assistant (`cacheMin`). The switch is
+`suggest`; `device.status` shows `dailyCheck`.
+
 ## Owner commands
 
 Every command except `/help` is owner-only and runs before any model call.

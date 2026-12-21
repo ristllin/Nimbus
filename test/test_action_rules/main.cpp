@@ -135,6 +135,7 @@ const Expect kExpect[] = {
     {"device.config.devName", kOwnerNow},
     {"device.config.cacheMin", kOwnerNow},   // E2-CCH1: it moves spend
     {"device.config.photosInView", kOwnerNow},   // E2-PHO1: it moves spend and reply time
+    {"device.config.suggest", kOwnerNow},    // E2-DRM1: the owner's own switch
     // turn fields
     {"turn.scratchpad", kOwner},
     {"turn.ask", kOwner},
@@ -500,7 +501,8 @@ static void test_every_validator_knob_is_strippable() {
       {"theme", "\"teal\""},   {"attnHoldMs", "60000"},    {"ttsVoice", "\"x\""},    {"ttsProv", "\"openai\""},
       {"ttsOn", "true"},       {"sttProv", "\"openai\""},  {"sfxLvlN", "1"},         {"sfxLvlO", "1"},
       {"sfxVol", "10"},        {"sfxTheme", "\"pulse\""},  {"sleepOvr", "true"},     {"brightOvr", "true"},
-      {"devName", "\"desk\""},   {"cacheMin", "60"},          {"photosInView", "4"}};
+      {"devName", "\"desk\""},   {"cacheMin", "60"},          {"photosInView", "4"},
+      {"suggest", "false"}};
   size_t n = 0;
   const ConfigKnob* t = configKnobTable(n);
   for (const std::string& flag : hasFlags()) {

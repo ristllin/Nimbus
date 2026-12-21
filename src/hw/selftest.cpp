@@ -12,6 +12,9 @@
 #include "nimbus_config.h"           // NIMBUS_BATT_NOMINAL_MAH (capacity mAh)
 #include "agent/agent_config.h"      // heap floors
 #include "agent/store.h"             // current config values -> device.status cfg{}
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "agent/cache_tips_device.h"  // E2-DRM1: dailyCheck -> device.status
+#endif
 #include "sfx/sound_fx.h"
 #include "sys/ota_update.h"          // fw/ota fields -> device.status
 #include "version.h"
@@ -266,8 +269,14 @@ String deviceStatusJson() {
   const nimbus::orch::tx::EngineSettings e2 = agent::store::e2Settings();
   o += ",\"cacheMin\":"; o += (int)e2.cacheMin;   // E2-CCH1: the web page's e2_cache_min
   o += ",\"photosInView\":"; o += (int)e2.photosInView;   // E2-PHO1: the web page's e2_photos_in_view
+  o += ",\"suggest\":"; o += e2.suggest ? "true" : "false";   // E2-DRM1: e2_suggest
 #endif
   o += "}";
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  char tips[160];   // E2-DRM1: the last daily check of this boot
+  agent::cachetips::statusJson(tips, sizeof tips);
+  o += ",\"dailyCheck\":"; o += tips;
+#endif
   o += "}";
   return o;
 }

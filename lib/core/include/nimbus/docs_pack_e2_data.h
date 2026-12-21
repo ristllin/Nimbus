@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 105 sections, ~132 KB (from 153 KB of markdown).
+// 13 files, 106 sections, ~132 KB (from 154 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -89,6 +89,11 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   `connector`. The brief carries the task and the files, never the conversation. Each report
   arrives as its own turn. A run started from report turns may start at most 2 further waves,
   16 sub-agents in all, and lasts at most 2 hours.)NIMBUSDOC"},
+  {"engine2#setting-suggestions", "Setting suggestions",
+   R"NIMBUSDOC(Once a day, in daytime, the device compares the last 14 days of the owner's messages on an Anthropic head under
+each cache lifetime. When the other would save at least $1 and 10 percent a month, it sends one message, at most once in
+30 days. It never changes the setting: the owner does, or asks the assistant (`cacheMin`). The switch is
+`suggest`; `device.status` shows `dailyCheck`.)NIMBUSDOC"},
   {"engine2#owner-commands", "Owner commands",
    R"NIMBUSDOC(Every command except `/help` is owner-only and runs before any model call.
 
@@ -1888,22 +1893,22 @@ whole red ring rather than an arc with a gap. Stale segments age out on a timer 
 to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
 set.)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsSectionCount = 105;
+inline constexpr size_t kDocsSectionCount = 106;
 
 inline constexpr DocFile kDocsFiles[] = {
-  {"engine2", "The assistant on the new engine", 0, 7},
-  {"e2-tools-and-commands", "Tools and commands on the new engine", 7, 3},
-  {"e2-tool-catalog", "Tool catalog of the new engine", 10, 4},
-  {"e2-memory", "What the assistant keeps on the new engine", 14, 4},
-  {"e2-world", "The assistant's world on the new engine", 18, 4},
-  {"guides", "Guides for longer work", 22, 3},
-  {"tables", "Tables in CSV files", 25, 1},
-  {"hardware", "Nimbus Hardware Reference", 26, 16},
-  {"ota", "OTA Firmware Updates", 42, 11},
-  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 53, 20},
-  {"led-ux", "The LED Ring - Motion and Color", 73, 11},
-  {"spend-ceiling", "Monthly spend ceiling and default models", 84, 15},
-  {"notifier-status-language", "Notifier status language", 99, 6},
+  {"engine2", "The assistant on the new engine", 0, 8},
+  {"e2-tools-and-commands", "Tools and commands on the new engine", 8, 3},
+  {"e2-tool-catalog", "Tool catalog of the new engine", 11, 4},
+  {"e2-memory", "What the assistant keeps on the new engine", 15, 4},
+  {"e2-world", "The assistant's world on the new engine", 19, 4},
+  {"guides", "Guides for longer work", 23, 3},
+  {"tables", "Tables in CSV files", 26, 1},
+  {"hardware", "Nimbus Hardware Reference", 27, 16},
+  {"ota", "OTA Firmware Updates", 43, 11},
+  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 54, 20},
+  {"led-ux", "The LED Ring - Motion and Color", 74, 11},
+  {"spend-ceiling", "Monthly spend ceiling and default models", 85, 15},
+  {"notifier-status-language", "Notifier status language", 100, 6},
 };
 inline constexpr size_t kDocsFileCount = 13;
 

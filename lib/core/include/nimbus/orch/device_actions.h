@@ -129,6 +129,9 @@ struct ValidatedAction {
   // e2_photos_in_view. Engine-2 images and the host only (engine 1's image stays as it was).
   bool    hasPhotosInView = false;
   uint16_t photosInView = 6;
+  // E2-DRM1 (engine-2 images and the host): the daily check's setting suggestions on or off, the web page's e2_suggest.
+  bool    hasSuggest = false;
+  bool    suggest = true;
 #endif
 
   // orch_model: the agent may switch its OWN provider host + model at runtime

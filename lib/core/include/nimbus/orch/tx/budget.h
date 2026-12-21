@@ -138,6 +138,10 @@ inline constexpr uint16_t kPhotosInViewDefault = 6, kPhotosInViewMin = 2, kPhoto
 inline constexpr uint32_t kPhotoPlaceBytes = 250000;
 inline constexpr char kSettingPhotosInView[] = "e2_photos_in_view";
 inline constexpr char kNvsPhotosInView[] = "e2PhotosView";
+// Lane E2-DRM1: setting suggestions from the daily check (nimbus/orch/cache_tips.h), on by default. The page's field is
+// 1 (on) or 0 (off); the device stores only an off (NVS e2SugOff 1), so an absent key reads as on.
+inline constexpr char kSettingSuggest[] = "e2_suggest";
+inline constexpr char kNvsSuggestOff[] = "e2SugOff";
 // The least recent part a head keeps when its due mark is too small for the owner's figure.
 inline constexpr uint32_t kRecentTokensFloor = 1000;
 
@@ -148,6 +152,7 @@ struct EngineSettings {
   uint32_t hardTimeS = kHardTimeDefaultS;
   uint16_t cacheMin = kCacheMinDefault;   // E2-CCH1: kCacheMinDefault or kCacheMinLong
   uint16_t photosInView = kPhotosInViewDefault;   // E2-PHO1: earlier photos sent inline
+  bool suggest = true;                    // E2-DRM1: the daily check may suggest a setting
   // E2-OWN1 (review skills-1): the bytes this chat's riding skills take in its system part (0: none), counted in its
   // fixed part beside kFixedOverheadCeiling; at most kContextSkillsRoom.
   uint32_t contextSkillsBytes = 0;
@@ -164,6 +169,7 @@ struct SettingWrite {
   const char* key = nullptr;   // the NVS key (null: `field` is none of the settings)
   int32_t value = 0;           // the figure inside its bounds (clampSettings)
   bool skipDefault = false;    // the default on an absent key needs no write (the cache lifetime's 5)
+  int32_t def = 0;             // that default (skipDefault)
 };
 SettingWrite settingWrite(const char* field, int32_t v);
 // `getInt(key)` is the stored int, 0 when the key is absent. The result is clamped.

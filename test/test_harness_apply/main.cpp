@@ -2188,7 +2188,8 @@ static void test_rbac_every_config_knob_by_caller_class() {
       {"sfxVol", {"10", kOwner}},              {"sfxTheme", {"\"pulse\"", kOwner}},
       {"sleepOvr", {"true", kOwnerNow}},       {"brightOvr", {"true", kOwnerNow}},
       {"devName", {"\"desk\"", kOwnerNow}},   {"cacheMin", {"60", kOwnerNow}},
-      {"photosInView", {"4", kOwnerNow}}};   // E2-PHO1
+      {"photosInView", {"4", kOwnerNow}},   // E2-PHO1
+      {"suggest", {"false", kOwnerNow}}};   // E2-DRM1
   size_t n = 0;
   const nimbus::orch::ConfigKnob* table = nimbus::orch::configKnobTable(n);
   TEST_ASSERT_EQUAL((int)knobs.size(), (int)n);   // every knob of the table is exercised here

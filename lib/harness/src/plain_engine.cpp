@@ -15,6 +15,7 @@
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/plain/compact.h"   // recheckAsk: the account check (E2-PARK1)
 #include "nimbus/harness/plain/exchange.h"
+#include "nimbus/harness/plain/route.h"     // dropped::: the cache-relevant parts of a request (E2-DRM1)
 #include "nimbus/harness/plain/prefix.h"   // the frozen system part (lane E2-CACHE)
 #include "nimbus/harness/plain/rails.h"   // the item taint rule (RB-RL)
 #include "nimbus/harness/plain/texts.h"
@@ -126,6 +127,7 @@ struct Turn {
   PlanPhotos plan;
   bool openPhotos = false;   // E2-Z35: the turn opened with photos in view (its e item then carries "sent")
   bool longCache = false;    // E2-CCH1: the stable marks keep 1 hour (TurnSetup::longCache, read at the open)
+  FirstRequest first;        // E2-DRM1: the turn's first clean request
   ExchangeResult ex;
   int16_t tz = 0;
   uint32_t startMs = 0;
@@ -1802,6 +1804,7 @@ class TurnRun {
   }
 
   void account(const ExchangeResult& ex) {
+    noteFirst(ex);   // E2-DRM1: before the count moves
     t_.end.headRequests += ex.requests;
     if (ex.requests) {
       c_.head.lastReqAt = epoch();
@@ -1838,6 +1841,16 @@ class TurnRun {
     notePending(ex);
     t_.failOver |= ex.failOver;
     noteUnusable(ex);
+  }
+
+  // E2-DRM1: the turn's first request, when it went out once and clean on stable marks, for the daily check's
+  // record: the prefix it found cached or wrote, and the lifetime its marks asked for.
+  void noteFirst(const ExchangeResult& ex) {
+    if (!cleanFirstRequest(ex, t_.end.headRequests, t_.switches, d_.stablePrefix)) return;
+    const orch::TokenUsage& u = ex.step.usage;
+    t_.first.read = u.cacheReadTokens;
+    t_.first.prefix = (uint32_t)std::min<uint64_t>((uint64_t)u.cacheReadTokens + u.cacheWriteTokens, UINT32_MAX);
+    t_.first.hour = t_.longCache;
   }
 
   // R2: the head that said it does not know its model, never the configured one.
@@ -3173,6 +3186,12 @@ void syncClosed(PlainEngine::ChatState& c, const tx::TxArena& arena) {
 PlainEngine::PlainEngine(const EngineDeps& deps) : deps_(deps), chat_(new (std::nothrow) ChatState()) {}
 
 bool PlainEngine::unloaded() const { return chat_ && chat_->booted && chat_->unloaded; }
+bool cleanFirstRequest(const ExchangeResult& ex, uint16_t requestsBefore, uint8_t switches, bool stablePrefix) {
+  return !requestsBefore && !switches && ex.requests == 1 && !ex.climbs &&
+         !(ex.dropped & (dropped::kPhotos | dropped::kFileRef)) && !ex.failOver && ex.err == ExchangeErr::None &&
+         stablePrefix;
+}
+
 bool PlainEngine::longCacheMarks(bool ownerLong) const { return plain::longCacheMarks(deps_, ownerLong); }
 PlainEngine::~PlainEngine() = default;
 
@@ -3266,6 +3285,7 @@ Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
   out.unusableProvider = t->unusableProvider;
   out.unusableModel = t->unusableModel;
   out.switches = t->switches;
+  out.first = t->first;   // E2-DRM1
   out.routerMovesPick = t->routerMovesPick;
   // A deferred effect's bit is set only once its argument is copied: never a head switch without its head.
   for (size_t k = 0; k < kDeferredKinds; ++k) {

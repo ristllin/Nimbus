@@ -290,6 +290,14 @@ struct TurnInput {
   std::vector<uint64_t> noteRows;
 };
 
+// Lane E2-DRM1 (RAM only): the turn's first request when it went out once and clean on stable marks
+// (cleanFirstRequest): its cache read plus write and the read part in tokens, and whether its stable marks kept 1 hour.
+// prefix 0: no such request.
+struct FirstRequest {
+  uint32_t prefix = 0, read = 0;
+  bool hour = false;
+};
+
 struct TurnOutcome {
   bool delivered = false;        // the model's text went out
   std::string text;              // what was delivered (the model's text, unchanged)
@@ -338,6 +346,7 @@ struct TurnOutcome {
   // already stored. The mask survives a refused allocation; an argument may not.
   DeferredEffects deferred;
   nimbus::orch::tx::TurnEndFacts end;
+  FirstRequest first;            // E2-DRM1: the daily check's record (last: no other field's offset moves)
 };
 
 // Lane E2-CFIX1: the model that answered the turn: the last head's share after a switch, else `head`
@@ -369,6 +378,13 @@ struct LastTurn {
 // decided: the turn latches it at its open, and the binding prices a cold request's writes by it (E2-PRC1).
 inline bool longCacheMarks(bool stablePrefix, bool ownerLong) { return stablePrefix && ownerLong; }
 inline bool longCacheMarks(const EngineDeps& d, bool ownerLong) { return longCacheMarks(d.stablePrefix, ownerLong); }
+
+// Lane E2-DRM1: whether an exchange is a turn's first request sent once and clean on stable marks, so its cache read
+// and write are the turn's cached prefix (tx::TurnEndFacts::firstPrefix): the first exchange of the turn (no head
+// request before it, no head switched), one request (no resend), no ladder rung, no photo or file reference left out
+// (the other dropped bits change parameters, not the cached prefix), no fail-over, no error, a person chat's stable
+// marks.
+bool cleanFirstRequest(const ExchangeResult& ex, uint16_t requestsBefore, uint8_t switches, bool stablePrefix);
 
 class PlainEngine {
  public:

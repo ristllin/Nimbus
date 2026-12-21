@@ -77,6 +77,9 @@
 #include "agent/dream_subsystem.h"   // DREAMING: reserved nightly maintenance loop
 #endif
 #include "agent/store.h"                      // store::theme()
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2 && defined(NIMBUS_TEST)
+#include "agent/cache_tips_device.h"      // CACHETIPS DRILL (E2-DRM1, test builds)
+#endif
 #include "agent/connectors.h"                 // MCP OAuth pump on the main loop
 #include "nimbus/theme.h"                     // themeAccent - LED colour personality
 #include "nimbus/status_style.h"              // status -> {theme role, anim} single source
@@ -4733,6 +4736,11 @@ void setup() {
       emitMenuActionFeedback(nimbus::action::MenuAction(uint8_t(action)),
                              nimbus::action::Outcome(uint8_t(outcome)));
     };
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    h.cacheTipsDrill = [](int n, int gap) -> String {                       // CACHETIPS DRILL (E2-DRM1)
+      return String(agent::cachetips::requestDrill((uint16_t)n, (uint32_t)gap));
+    };
+#endif
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
     h.dreamNow = [] () -> String {                                           // DREAM
       if (!g_orchMode) return String("ERR dream: Orchestrator mode only");

@@ -317,6 +317,13 @@ rules.
 |---|---|---|
 | **Let answers from Mistral connectors go to the assistant's model when it runs on another provider** (off by default) | Web app: Assistant > Connectors, under the connectors found from the Mistral key | Device menu: not shown there. A Virtual Nimbus page has the same switch. Kept with the found connectors, so a changed or removed Mistral key and a factory reset clear it. |
 
+## Daily check settings (the new engine)
+<!-- pack: exclude -->
+
+| Setting | Canonical home | Other surface |
+|---|---|---|
+| **Setting suggestions from the daily check** (new engine, on by default) | Web app: Assistant, Tool use. Once a day, in daytime, the device compares the last 14 days of your Anthropic chats under each cache lifetime and sends one message when the other would save at least $1 and 10 percent a month. It never changes the setting itself; at most one suggestion each 30 days. | The assistant reads it (`cfg.suggest`) and changes it only when you ask (`device.control` config `suggest`). |
+
 ## 5. The status language - colors, motion, themes
 
 One rule to remember: **movement means it needs you or it is working; still

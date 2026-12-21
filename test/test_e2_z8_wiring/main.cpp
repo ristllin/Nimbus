@@ -63,7 +63,7 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
                                            "if (!std::strcmp(field, kSettingHardTimeS)) w = {kNvsHardTimeS, (int32_t)c.hardTimeS, false};"});
   pins("src/net/webui.cpp", {"add(\"orchLoop\",", "add(\"loopDeadline\",", "add(\"compactKB\",",
                              // E2-Z16: the rows come from the helper nimbusd shares (orch/e2_settings_rows.h)
-                             "nimbus::orch::e2SettingRows(d[\"e2\"].to<JsonArray>(), e);",
+                             "nimbus::orch::e2SettingRows(d[\"e2\"].to<JsonArray>(), e, true, true);",
                              "agent::store::setE2Setting(n, (int32_t)v.toInt())"});
   pins("lib/core/include/nimbus/orch/e2_settings_rows.h", {"ArduinoJson::JsonArray a = rows.add<ArduinoJson::JsonArray>();",
                                                            "row(tx::kSettingHardTimeS,"});
@@ -102,7 +102,7 @@ struct FakeNvs {
   int writes = 0;
   void put(const nimbus::orch::tx::SettingWrite& w) {
     if (!w.key) return;
-    if (w.skipDefault && w.value == nimbus::orch::tx::kCacheMinDefault && !keys.count(w.key)) return;   // putIntDef
+    if (w.skipDefault && w.value == w.def && !keys.count(w.key)) return;   // putIntDef (store.cpp passes w.def)
     keys[w.key] = w.value;
     ++writes;
   }
@@ -233,6 +233,79 @@ void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
     std::fclose(f);
   }
   TEST_ASSERT_EQUAL_STRING(readFile(path).c_str(), got.c_str());
+}
+
+// E2-DRM1: the daily check's switch, one key on both surfaces. The page posts e2_suggest 0 or 1, the assistant's knob
+// suggest false or true; both write NVS e2SugOff through settingWrite, an untouched on writes nothing, and every reader
+// (the daily check, the page's sixth row, device.status) reads it back through settingsFromNvs. The hosted daemon's
+// rows have no such row (it runs no daily check).
+void test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces() {
+  namespace tx = nimbus::orch::tx;
+  for (bool on : {false, true}) {
+    FakeNvs web, knob;
+    web.keys[tx::kNvsSuggestOff] = on ? 1 : 0;   // the opposite stored first: each write must move it
+    knob.keys = web.keys;
+    web.put(tx::settingWrite(tx::kSettingSuggest, on ? 1 : 0));
+    ArduinoJson::JsonDocument d;
+    deserializeJson(d, std::string("{\"type\":\"config\",\"suggest\":") + (on ? "true" : "false") + "}");
+    const nimbus::orch::ValidatedAction va = nimbus::orch::validateAction(d.as<ArduinoJson::JsonVariantConst>());
+    TEST_ASSERT_TRUE(va.hasSuggest);
+    knob.put(tx::settingWrite(tx::kSettingSuggest, va.suggest ? 1 : 0));
+    TEST_ASSERT_TRUE(web.keys == knob.keys);
+    TEST_ASSERT_EQUAL(on, web.read().suggest);
+    TEST_ASSERT_EQUAL(on, knob.read().suggest);
+    ArduinoJson::JsonDocument rows;
+    nimbus::orch::e2SettingRows(rows["e2"].to<ArduinoJson::JsonArray>(), knob.read(), true, true);
+    ArduinoJson::JsonArrayConst last = rows["e2"][rows["e2"].size() - 1].as<ArduinoJson::JsonArrayConst>();
+    TEST_ASSERT_EQUAL_STRING(tx::kSettingSuggest, last[0].as<const char*>());
+    TEST_ASSERT_EQUAL(on ? 1 : 0, last[4].as<int>());
+    TEST_ASSERT_EQUAL(2, (int)last[5].size());
+  }
+  // A fresh device: on, and an untouched Save of on writes nothing.
+  FakeNvs fresh;
+  TEST_ASSERT_TRUE(fresh.read().suggest);
+  fresh.put(tx::settingWrite(tx::kSettingSuggest, 1));
+  TEST_ASSERT_EQUAL(0, fresh.writes);
+  // Only a stored 1 is off.
+  for (int32_t stored : {0, 2, -1, 65537}) {
+    FakeNvs odd;
+    odd.keys[tx::kNvsSuggestOff] = stored;
+    TEST_ASSERT_TRUE_MESSAGE(odd.read().suggest, std::to_string(stored).c_str());
+  }
+  // The hosted daemon's rows (no daily check): no switch.
+  ArduinoJson::JsonDocument hosted;
+  nimbus::orch::e2SettingRows(hosted["e2"].to<ArduinoJson::JsonArray>(), tx::EngineSettings(), false);
+  for (ArduinoJson::JsonArrayConst r : hosted["e2"].as<ArduinoJson::JsonArrayConst>())
+    TEST_ASSERT_TRUE(std::string(r[0].as<const char*>()) != tx::kSettingSuggest);
+  // The knob takes a bool only.
+  for (const char* bad : {"1", "0", "\"true\"", "null"}) {
+    ArduinoJson::JsonDocument d;
+    deserializeJson(d, std::string("{\"type\":\"config\",\"suggest\":") + bad + "}");
+    TEST_ASSERT_FALSE_MESSAGE(nimbus::orch::validateAction(d.as<ArduinoJson::JsonVariantConst>()).hasSuggest, bad);
+  }
+  pins("src/net/webui.cpp", {"n == nimbus::orch::tx::kSettingSuggest && v != \"0\" && v != \"1\""});
+  pins("src/agent/orchestrator_common.cpp", {"store::setE2Setting(nimbus::orch::tx::kSettingSuggest, va.suggest ? 1 : 0)",
+                                             "const bool cache = execE2Knobs(va);"});
+  pins("src/hw/selftest.cpp", {"o += agent::store::e2Settings().suggest ? \"true\" : \"false\";",
+                               "agent::cachetips::statusJson(tips, sizeof tips);"});
+  pins("src/agent/store.cpp", {"return w.skipDefault ? putIntDef(w.key, w.value, w.def) : putInt(w.key, w.value);"});
+}
+
+// E2-DRM1: every turnFor turn hands the daily check its facts (a touch for any turn that sent a request on the
+// Anthropic wire; counted only for a person's message that stayed on its head), and pollJobs runs the check's tick.
+void test_drm1_every_turn_reaches_the_daily_checks_record() {
+  pins(kSeam, {"t.anthropicWire = b.config().dialect == plain::Dialect::AnthropicMessages;",
+               "t.sent = out.headRequests > 0;", "t.person = msg.trigger == plain::Trigger::Owner;",
+               "t.switched = out.switches || out.failOver;", "t.firstPrefix = out.first.prefix;",
+               "t.model = nimbus::orch::cachetips::modelTag(b.config().provider.c_str(), b.config().model.c_str());",
+               "cachetips::noteTurn(t);",
+               "cachetips::tick(s_inTurn.load(std::memory_order_relaxed));"});
+  // The routine and wake-up fires in a chat (chatFireTurn) and the sub-agent reports (deliverReports) go through the
+  // same turnFor, so they are touches.
+  pins(kSeam, {"nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat,"});
+  pins("lib/harness/src/plain_engine.cpp",
+       {"noteFirst(ex);   // E2-DRM1: before the count moves",
+        "if (!cleanFirstRequest(ex, t_.end.headRequests, t_.switches, d_.stablePrefix)) return;"});
 }
 
 // G35: the truth check's probe (Anthropic heads with a key) and its state file reach every engine-2 chat.
@@ -569,6 +642,8 @@ int main(int, char**) {
   RUN_TEST(test_g05_the_directive_is_wired_on_the_device);
   RUN_TEST(test_g12_the_engine2_settings_are_stored_shown_and_read);
   RUN_TEST(test_g35_the_truth_check_has_its_probe_and_state);
+  RUN_TEST(test_drm1_every_turn_reaches_the_daily_checks_record);
+  RUN_TEST(test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces);
   RUN_TEST(test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces);
   RUN_TEST(test_cch1_both_surfaces_write_the_same_key_and_read_the_same_value);
   RUN_TEST(test_pho1_the_photo_budget_is_one_setting_on_both_surfaces);

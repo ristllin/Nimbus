@@ -2703,3 +2703,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-PHO1 (v6.1.0 item H1)
 - prd: section 4 (the device tools); PRD-v6.1.0 item H1; AGENTS.md rule 9
 - why: the owner's rule that every setting the assistant can change is also on his own surface, and its converse: the photo budget (tx::EngineSettings::photosInView, 2 to 6, default 6: how many earlier photos an inline head gets as images; the web page's e2_photos_in_view, NVS e2PhotosView) is a knob of device.control's config action, so the assistant can change it when the owner asks (OwnerAttended: only the owner writing now) and reads it in device.status cfg.photosInView. The declaration (plain/texts.h device.control, listed behind more) gains ", photosInView 2-6 (earlier photos as images)", 45 B; a declaration the model reads is the only way it knows the knob. No other model-facing string changes: the photo lines keep their words (the seen line's way back now reads only stable facts, so a line sent once keeps its bytes). Kind build, not spec: the lane is not in the live plan, which a spec entry must name. Tests: test_plain_conformance (photo_budget_tests.h), test_action_rules, test_orch_device_actions, test_tx_budget, test_e2_z8_wiring.
+
+### PC-0664: device.control names the daily check's suggestion switch (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12728 -> 12769
+- sha8: 5d633f44 -> 3c1559e2
+- lane: E2-DRM1 (v6.1.0 item D1)
+- prd: section 4 (the device tools); PRD-v6.1.0 item D1; AGENTS.md rule 9
+- why: the owner's rule "any model controlled config needs to be available to the user as well" and its converse: the daily check's setting suggestions (tx::EngineSettings::suggest, on by default; the web page's e2_suggest, NVS e2SugOff) are a knob of device.control's config action, so the assistant can turn them off or on when the owner asks (OwnerAttended: only the owner writing now) and reads them in device.status cfg.suggest. The declaration (plain/texts.h device.control, listed behind more) gains ", suggest true|false (daily setting tips)", 41 B; a declaration the model reads is the only way it knows the knob. Acting on a suggestion the owner accepts uses the existing cacheMin knob (PC-0663), unchanged. Kind build, not spec: the lane is not in the live plan, which a spec entry must name. Tests: test_orch_device_actions (test_suggest_knob_takes_a_bool_only), test_action_rules, test_e2_z8_wiring (test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces).

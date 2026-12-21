@@ -466,8 +466,9 @@ nimbus::orch::tx::EngineSettings e2Settings() {
 bool setE2Setting(const String& field, int32_t v) {
   const nimbus::orch::tx::SettingWrite w = nimbus::orch::tx::settingWrite(field.c_str(), v);
   if (!w.key) return false;
-  // An untouched Save of a default that skips its write (the cache lifetime's 5 on a key never stored) writes nothing.
-  return w.skipDefault ? putIntDef(w.key, w.value, nimbus::orch::tx::kCacheMinDefault) : putInt(w.key, w.value);
+  // An untouched Save of a default that skips its write (the cache lifetime's 5, suggestions on, on a key never
+  // stored) writes nothing.
+  return w.skipDefault ? putIntDef(w.key, w.value, w.def) : putInt(w.key, w.value);
 }
 
 // Local Loops governor overrides (CUM-73). Stored raw (0 = no override); the

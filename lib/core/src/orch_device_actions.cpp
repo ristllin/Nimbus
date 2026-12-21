@@ -235,6 +235,10 @@ void readConfigKnobs(ArduinoJson::JsonVariantConst c, ValidatedAction& a) {
     a.hasPhotosInView = true;
     a.photosInView = (uint16_t)photos;
   }
+  if (c["suggest"].is<bool>()) {   // E2-DRM1: true or false only
+    a.hasSuggest = true;
+    a.suggest = c["suggest"].as<bool>();
+  }
 #endif
 }
 
@@ -248,6 +252,7 @@ const char* const kConfigKnobKeys[] = {
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
     "cacheMin",   // E2-CCH1
     "photosInView",   // E2-PHO1
+    "suggest",    // E2-DRM1
 #endif
 };
 

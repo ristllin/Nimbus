@@ -807,17 +807,19 @@ bool execSoundKnobs(const nimbus::orch::ValidatedAction& va) {
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// E2-CCH1, E2-PHO1: the cache lifetime and the photo budget, through the setter the web page's e2_cache_min and
-// e2_photos_in_view use (one key, one value). True only when a stored value moved.
+// E2-CCH1, E2-PHO1, E2-DRM1: the cache lifetime, the photo budget and the daily check's suggestions, through the
+// setter the web page's e2_cache_min, e2_photos_in_view and e2_suggest use (one key, one value). True only when a
+// stored value moved.
 bool execE2Knobs(const nimbus::orch::ValidatedAction& va) {
   namespace tx = nimbus::orch::tx;
-  if (!va.hasCacheMin && !va.hasPhotosInView) return false;
+  if (!va.hasCacheMin && !va.hasPhotosInView && !va.hasSuggest) return false;
   const tx::EngineSettings before = store::e2Settings();
   // The verdicts are read back below: what the store holds after the writes is the answer (reviewed discards).
   if (va.hasCacheMin) (void)store::setE2Setting(nimbus::orch::tx::kSettingCacheMin, (int32_t)va.cacheMin);
   if (va.hasPhotosInView) (void)store::setE2Setting(nimbus::orch::tx::kSettingPhotosInView, (int32_t)va.photosInView);
+  if (va.hasSuggest) (void)store::setE2Setting(nimbus::orch::tx::kSettingSuggest, va.suggest ? 1 : 0);
   const tx::EngineSettings after = store::e2Settings();
-  return after.cacheMin != before.cacheMin || after.photosInView != before.photosInView;
+  return after.cacheMin != before.cacheMin || after.photosInView != before.photosInView || after.suggest != before.suggest;
 }
 #endif
 
@@ -835,7 +837,7 @@ void fillDeviceApplyDeps(DeviceApplyDeps& d) {
     const bool sound = execSoundKnobs(va);
     const bool named = execDeviceName(va);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    const bool cache = execE2Knobs(va);   // E2-CCH1, E2-PHO1
+    const bool cache = execE2Knobs(va);   // E2-CCH1, E2-PHO1, E2-DRM1
     return stored || sound || named || cache;
 #else
     return stored || sound || named;

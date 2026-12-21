@@ -174,6 +174,9 @@ struct Hooks {
   // pending-memory drain, then maintenance; no model call) so HIL can verify it
   // without waiting for 03:30. Returns a short summary line.
   std::function<String()>                                dreamNow;
+  // CACHETIPS DRILL <n> <gapS> (engine 2, lane E2-DRM1): n synthetic person turns of the owner chat gapS apart through
+  // the product recorder, then one daily check on tg_poll ("tips: daily check ... sent=<0|1>" follows).
+  std::function<String(int, int)>                        cacheTipsDrill;
   // v3.6.0 fold seams (plan §1f): CTX? one-line fold state (arg = chat, default
   // last-active); COMPACT <chat> stages a manual fold (async - poll CTX?);
   // MEMFILL <epi|vec> <n> [bytes] bulk-fills a store, chunked ≤200 rows/call.
