@@ -199,40 +199,22 @@ Fault inRange(const Row& r, const std::string& key, int32_t v, Value& out) {
   return Fault::None;
 }
 
-// The n-th choice of "a|b|c" into `out` (false past the last).
-bool choiceAt(const char* choices, int n, std::string& out) {
-  const char* p = choices;
-  for (int i = 0; p && i < n; ++i) {
-    p = std::strchr(p, '|');
-    if (p) ++p;
-  }
-  if (!p || !*p) return false;
-  const char* e = std::strchr(p, '|');
-  out.assign(p, e ? size_t(e - p) : std::strlen(p));
-  return true;
-}
-
-// A Choice row's value for the choice at `n`: the number itself for numeric choices, else the index.
-void choiceValue(const std::string& name, int n, Value& out) {
-  out.s = name;
-  out.i = std::isdigit((unsigned char)name[0]) ? std::atoi(name.c_str()) : n;
-}
-
-Fault choiceByName(const Row& r, const std::string& name, Value& out) {
-  std::string c;
-  for (int n = 0; choiceAt(choicesOf(r), n, c); ++n)
-    if (c == name) { choiceValue(c, n, out); return Fault::None; }
-  return Fault::Choice;
-}
-
-// A number: a numeric choice's own value, or a named choice's index.
-Fault choiceByNumber(const Row& r, int32_t v, Value& out) {
-  std::string c;
-  for (int n = 0; choiceAt(choicesOf(r), n, c); ++n)
-    if (std::isdigit((unsigned char)c[0]) ? std::atoi(c.c_str()) == v : n == v) {
-      choiceValue(c, n, out);
+// The choice named `name`, or (name null) the one `number` names: a numeric choice's own value, else its index. Its
+// name and value into `out`.
+Fault choiceOf(const Row& r, const char* name, int32_t number, Value& out) {
+  const char* p = choicesOf(r);
+  for (int n = 0; p && *p; ++n) {
+    const char* e = std::strchr(p, '|');
+    const std::string c(p, e ? size_t(e - p) : std::strlen(p));
+    const bool numeric = std::isdigit((unsigned char)c[0]);
+    const int32_t value = numeric ? std::atoi(c.c_str()) : n;
+    if (name ? c == name : value == number) {
+      out.s = c;
+      out.i = value;
       return Fault::None;
     }
+    p = e ? e + 1 : nullptr;
+  }
   return Fault::Choice;
 }
 
@@ -338,8 +320,8 @@ Fault fromJson(const Row& r, const std::string& key, ArduinoJson::JsonVariantCon
       if (!v.is<int32_t>()) return Fault::Type;
       return inRange(r, key, v.as<int32_t>(), out);
     case K::Choice:
-      if (v.is<const char*>()) return choiceByName(r, v.as<const char*>(), out);
-      if (v.is<int32_t>() && !(r.flags & kNames)) return choiceByNumber(r, v.as<int32_t>(), out);
+      if (v.is<const char*>()) return choiceOf(r, v.as<const char*>(), 0, out);
+      if (v.is<int32_t>() && !(r.flags & kNames)) return choiceOf(r, nullptr, v.as<int32_t>(), out);
       return Fault::Type;
     case K::Text:
       if (!v.is<const char*>()) return Fault::Type;
@@ -360,7 +342,7 @@ Fault fromText(const Row& r, const std::string& key, const char* text, Value& ou
     case K::Param:
       return parseInt(t.c_str(), v) ? inRange(r, key, v, out) : Fault::Type;
     case K::Choice:
-      return parseInt(t.c_str(), v) && !(r.flags & kNames) ? choiceByNumber(r, v, out) : choiceByName(r, t, out);
+      return parseInt(t.c_str(), v) && !(r.flags & kNames) ? choiceOf(r, nullptr, v, out) : choiceOf(r, t.c_str(), 0, out);
     case K::Text:
       return textValue(r, key, t, out);
   }
@@ -368,15 +350,17 @@ Fault fromText(const Row& r, const std::string& key, const char* text, Value& ou
 }
 
 std::string priorityList(const std::string& raw) {
-  const std::string list = cleanSubPriority(raw);   // "( ... )" dropped, trimmed, blanks gone
-  std::string out;
-  for (size_t at = 0; at <= list.size();) {
-    const size_t comma = std::min(list.find(',', at), list.size());
-    std::string slug = list.substr(at, comma - at);
-    for (char& ch : slug) ch = (char)std::tolower((unsigned char)ch);
-    const bool known = isProviderSlug(slug.c_str()) || slug == "custom";
-    if (known && ("," + out + ",").find("," + slug + ",") == std::string::npos) out += (out.empty() ? "" : ",") + slug;
-    at = comma + 1;
+  std::string out, tok;
+  int depth = 0;   // inside "( ... )": dropped (a model echoing "(paused now: ...)" still names its providers)
+  for (size_t i = 0; i <= raw.size(); ++i) {
+    const char ch = i < raw.size() ? raw[i] : ',';
+    if (ch == '(' || ch == ')') depth += ch == '(' ? 1 : (depth ? -1 : 0);
+    else if (ch != ',') { if (!depth && ch != ' ' && ch != '\t') tok += (char)std::tolower((unsigned char)ch); }
+    else {
+      const bool known = isProviderSlug(tok.c_str()) || tok == "custom";
+      if (known && ("," + out + ",").find("," + tok + ",") == std::string::npos) out += (out.empty() ? "" : ",") + tok;
+      tok.clear();
+    }
   }
   return out;
 }
