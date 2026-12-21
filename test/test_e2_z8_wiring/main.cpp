@@ -286,7 +286,7 @@ void test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces() {
   pins("src/net/webui.cpp", {"n == nimbus::orch::tx::kSettingSuggest && v != \"0\" && v != \"1\""});
   pins("src/agent/orchestrator_common.cpp", {"store::setE2Setting(nimbus::orch::tx::kSettingSuggest, va.suggest ? 1 : 0)",
                                              "const bool cache = execE2Knobs(va);"});
-  pins("src/hw/selftest.cpp", {"o += e2.suggest ? \"true\" : \"false\";",
+  pins("src/hw/selftest.cpp", {"o += kOnOff[e2.suggest];",
                                "agent::cachetips::statusJson(tips, sizeof tips);"});
   pins("src/agent/store.cpp", {"return w.skipDefault ? putIntDef(w.key, w.value, w.def) : putInt(w.key, w.value);"});
 }

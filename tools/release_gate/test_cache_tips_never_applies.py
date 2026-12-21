@@ -48,7 +48,11 @@ def setter_calls(text):
 
 
 def project_includes(text):
-    return [m.group(1) for m in re.finditer(r'#include\s+[<"]([^>"]+)[>"]', text) if "/" in m.group(1) or m.group(1).endswith(".h")]
+    return [
+        m.group(1)
+        for m in re.finditer(r'#include\s+[<"]([^>"]+)[>"]', text)
+        if "/" in m.group(1) or m.group(1).endswith(".h")
+    ]
 
 
 def test_the_analysis_includes_no_setter_dependency():

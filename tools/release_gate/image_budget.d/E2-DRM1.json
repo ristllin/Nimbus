@@ -1,0 +1,12 @@
+{
+  "lane": "E2-DRM1",
+  "allowance_bytes": 8500,
+  "envs": {
+    "esp32s3-cyd-e2": 8192,
+    "esp32s3-cyd": 8192,
+    "esp32s3-e2": 8448,
+    "test-e2": 9728,
+    "esp32s3-cyd-e1": 100
+  },
+  "why": "Lane E2-DRM1 (v6.1.0 item D1; orchestrator ruling of 21 Dec 2026: 8,500 B of code on esp32s3-cyd-e2, esp32s3-cyd and esp32s3-e2, engine 1 100 B, docs pack 500 B): the daily check that suggests the cache lifetime that pays off and never applies it. The pure analysis (lib/core orch_cache_tips.cpp: the record, the 512-record set and its file, the per-chat and per-model gap chain with touches, the stable-mark cost model priced once by orch::priceFor through costMicro, span and local-day enough-data rules, the dollar and tenth thresholds, the 30-day cool-off state, the daytime gate, the owner line), the engine's clean first request (plain::cleanFirstRequest, TurnOutcome::first), the device glue (src/agent/cache_tips_device.cpp: RAM ring, hourly file write, the check on tg_poll, the send through notice::toOwner before the cool-off is saved, device.status dailyCheck), the setting e2_suggest (NVS e2SugOff) with its page row and the device.control knob suggest, the 41 B declaration. Same-tree code bytes against rb-main 55486b87d (check_image_size.measure, lanes/E2-DRM1/evidence/drm1-image-base.json and drm1-image-tip.json at fdf14248f): esp32s3-cyd-e2 +7,891 B, esp32s3-cyd +7,875 B, esp32s3-e2 +8,195 B, test-e2 +9,651 B (with the test-only CACHETIPS DRILL console verb; informational), esp32s3-cyd-e1 +0 B, each rounded up to 256 B. Docs pack +445 B on each engine-2 env (counted apart). esp32s3-cyd-e2 keeps 207,712 B free in its 6,553,600 B slot."
+}

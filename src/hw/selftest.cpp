@@ -269,13 +269,13 @@ String deviceStatusJson() {
   const nimbus::orch::tx::EngineSettings e2 = agent::store::e2Settings();
   o += ",\"cacheMin\":"; o += (int)e2.cacheMin;   // E2-CCH1: the web page's e2_cache_min
   o += ",\"photosInView\":"; o += (int)e2.photosInView;   // E2-PHO1: the web page's e2_photos_in_view
-  o += ",\"suggest\":"; o += e2.suggest ? "true" : "false";   // E2-DRM1: e2_suggest
-#endif
-  o += "}";
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  static const char* const kOnOff[] = {"false", "true"};
+  o += ",\"suggest\":"; o += kOnOff[e2.suggest];   // E2-DRM1: e2_suggest
   char tips[160];   // E2-DRM1: the last daily check of this boot
   agent::cachetips::statusJson(tips, sizeof tips);
-  o += ",\"dailyCheck\":"; o += tips;
+  o += "},\"dailyCheck\":"; o += tips;
+#else
+  o += "}";
 #endif
   o += "}";
   return o;
