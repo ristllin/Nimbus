@@ -61,6 +61,9 @@ SRCS      := $(wildcard $(CURDIR)/src/*.cpp) \
              $(REPO)/lib/core/src/model_catalog.cpp \
              $(REPO)/lib/core/src/tg_html.cpp \
              $(REPO)/lib/core/src/tg_inbox.cpp \
+             $(REPO)/lib/core/src/profile.cpp \
+             $(REPO)/lib/core/src/theme.cpp \
+             $(REPO)/lib/core/src/device_identity.cpp \
              $(wildcard $(REPO)/../solide-drivers/src/portable/ring.cpp)
 
 OBJS      := $(patsubst %,$(BUILD)/%.o,$(notdir $(basename $(SRCS))))
