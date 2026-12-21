@@ -67,6 +67,7 @@ DayRow dayRowOf(const EpisodicMessage& m) {
   r.id = rowIdNumber(m.id);
   r.t = m.tsHours >= kClockValidHours ? (uint64_t)m.tsHours * 3600u : 0;   // boot-relative hours: unknown
   r.role = roleOf(m);
+  if (hasTag(m.tags, "ev:ntc")) r.role = RowRole::Other;   // E2-NTC1: a device notice's row is no one's words (the note is)
   r.photo = m.kind == MsgKind::Image;
   r.ours = hasTag(m.tags, "e2");
   // harness conversation.h kClearBoundaryTag. E2-Z15 item 3: only the earlier engine's own /clear rows bound its

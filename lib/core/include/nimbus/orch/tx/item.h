@@ -182,7 +182,7 @@ struct Item {
   int16_t tzMinutes = 0;
   std::string ch;                  // channel slug ("tg", "web", "voice", ...)
   std::vector<uint64_t> src;       // Telegram update ids folded into this message
-  uint64_t m = 0;                  // the day-stream row id it mirrors
+  uint64_t m = 0;                  // the day-stream row id it mirrors (also an h item's: a device notice, E2-NTC1)
   std::vector<Part> parts;
 
   // t

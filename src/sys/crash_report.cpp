@@ -35,6 +35,7 @@
 #include "version.h"
 #include "../agent/memory_subsystem.h"
 #include "../agent/orchestrator.h"   // firstAllowedChat - the owner notice's recipient
+#include "../agent/device_notice.h"  // E2-NTC1: the one route
 #include "../agent/telegram.h"       // send - the reply queue
 
 using nimbus::sys::ResetReason;
@@ -119,8 +120,8 @@ std::string g_keptOwnerNotice;
 
 void sendRestartNotice(std::string text, const char* when) {
   if (text.empty()) return;
-  const String owner = agent::orchestrator::firstAllowedChat();
-  const bool queued = owner.length() && agent::telegram::send(owner, String(text.c_str()), /*block=*/false);
+  // E2-NTC1: the one route (staged at boot, sent and recorded on tg_poll); engine 1: firstAllowedChat, at once.
+  const bool queued = agent::notice::toOwner(String(text.c_str()), agent::orchestrator::firstAllowedChat, /*block=*/false);
   agent::alogcf(errlog::cat::kBoot, "crash: owner notice %s (%s)", queued ? "queued" : "not queued", when);
 }
 
@@ -524,9 +525,9 @@ void releaseOwnerNotice() {
   const std::string line = nimbus::orch::restartCutNotice(std::string(sys::deviceName().c_str()), g_lostTurn,
                                                           localHhmm(g_lostTurn.at), replay);
   if (line.empty()) return;
-  const String to = nimbus::orch::isTelegramChatId(g_lostTurn.chat) ? String(g_lostTurn.chat.c_str())
-                                                                    : agent::orchestrator::firstAllowedChat();
-  const bool queued = to.length() && agent::telegram::send(to, String(line.c_str()), /*block=*/false);
+  const bool queued = nimbus::orch::isTelegramChatId(g_lostTurn.chat)   // E2-NTC1: the one route, recorded
+                          ? agent::notice::toChat(String(g_lostTurn.chat.c_str()), String(line.c_str()), false)
+                          : agent::notice::toOwner(String(line.c_str()), agent::orchestrator::firstAllowedChat, false);
   agent::alogcf(errlog::cat::kBoot, "crash: cut request line %s (software restart)", queued ? "queued" : "not queued");
 }
 

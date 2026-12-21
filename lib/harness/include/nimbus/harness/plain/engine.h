@@ -285,6 +285,9 @@ struct TurnInput {
   // E2-OWN1 (B2c): device facts that arrived for this chat since its last turn (a download's outcome,
   // plain/fetch_notes.h), stored at the open as Notice device notes after the message; never a turn of their own.
   std::vector<std::string> notes;
+  // E2-NTC1: the day-stream notice row each of `notes` mirrors (shorter or empty: 0, none); stored as the note's h.m,
+  // so the log counts the row delivered once storage holds the note (tx::TxLog::delivered).
+  std::vector<uint64_t> noteRows;
 };
 
 struct TurnOutcome {

@@ -41,7 +41,8 @@ static std::string bodyOf(const std::string& src, const char* sig) {
 static std::string feedbackProblem(const std::string& body) {
   const size_t post = body.find("uploadMedia(");
   if (post == std::string::npos) return "no upload in the drain";
-  const size_t fail = body.find("if (!ok && m.sd) sendNow(m.chatId,", post);
+  // E2-NTC1: the notice is recorded in the chat's conversation too (sendNowRecorded, fenced: it names a file).
+  const size_t fail = body.find("sendNowRecorded(m.chatId,", post);
   if (fail == std::string::npos) return "no notice after a failed stored-file upload";
   const size_t eol = body.find('\n', fail);
   const std::string line = body.substr(fail, eol - fail);
@@ -64,12 +65,16 @@ static void test_failed_upload_tells_the_owner() {
 
 static void test_the_reader_sees_a_missing_or_misplaced_notice() {
   TEST_ASSERT_FALSE(feedbackProblem("{\n  const bool ok = uploadMedia(a).ok;\n}\n").empty());
-  TEST_ASSERT_FALSE(feedbackProblem("{\n  if (!ok && m.sd) sendNow(m.chatId, \"x\");\n"
+  TEST_ASSERT_FALSE(feedbackProblem("{\n  if (!ok && m.sd) sendNowRecorded(m.chatId, \"x\");\n"
                                     "  const bool ok = uploadMedia(a).ok;\n}\n").empty());
   TEST_ASSERT_FALSE(feedbackProblem("{\n  const bool ok = uploadMedia(a).ok;\n"
-                                    "  if (!ok && m.sd) sendNow(m.chatId, \"Couldn't send it.\");\n}\n").empty());
-  TEST_ASSERT_TRUE(feedbackProblem("{\n  const bool ok = uploadMedia(a).ok;\n  if (!ok && m.sd) sendNow(m.chatId, "
-                                   "(String(\"Couldn't send \") + base + \". It's saved under Files.\").c_str());\n}\n")
+                                    "  if (!ok && m.sd) sendNowRecorded(m.chatId, \"Couldn't send it.\");\n}\n").empty());
+  // E2-NTC1: the old unrecorded send is a missing notice now (the chat's conversation never holds it).
+  TEST_ASSERT_FALSE(feedbackProblem("{\n  const bool ok = uploadMedia(a).ok;\n  if (!ok && m.sd) sendNow(m.chatId, "
+                                    "(String(\"Couldn't send \") + base + \". It's saved under Files.\").c_str());\n}\n")
+                        .empty());
+  TEST_ASSERT_TRUE(feedbackProblem("{\n  const bool ok = uploadMedia(a).ok;\n  if (!ok && m.sd)\n    sendNowRecorded(m.chatId, "
+                                   "String(\"Couldn't send \") + base + \". It's saved under Files.\", true);\n}\n")
                        .empty());
 }
 

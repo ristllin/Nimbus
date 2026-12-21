@@ -24,6 +24,7 @@
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/resume.h"   // installResume - the crash resume (lane E2-FIX12)
 #include "nimbus/harness/plain/unattended.h"   // OwnerSink, RoutineDeps (lane E2-SCHED)
+#include "nimbus/harness/plain/notices.h"   // noticeNoteText: the device's own messages (lane E2-NTC1)
 #include "nimbus/harness/plain/rails.h"   // installRails - the safety rails (lane E2-FSAFE)
 #include "nimbus/harness/plain/truth.h"   // installTruth - the truth check (lane E2-Z6, G35)
 #include "nimbus/harness/platform.h"
@@ -88,6 +89,10 @@ struct ChatBindingDeps {
   nimbus::orch::ToolRegistry* registry = nullptr;   // the device's shared registry
   // One part the deliver function already made; true when the channel took it.
   std::function<bool(const std::string& chatId, const std::string& part)> sendPart;
+  // Lane E2-NTC1: a device line the binding sent to this chat's person (a turn's or a resume's status line, an owner
+  // line, the park's line, the compaction's tell), as it went: the device records it in the conversation (outside:
+  // it carries a provider's own words). Null: nothing recorded. The model's reply never comes here (the turn stores it).
+  void (*recordLine)(const std::string& chatId, const std::string& line, bool outside) = nullptr;
   // The words of an owner line by its kind (null: the binding's own words, ownerLineText). The hosted daemon names
   // its disk in place of the card (nimbusd/src/engine2_parity.h hostedOwnerLine).
   std::function<std::string(OwnerLine)> ownerLineWords;
@@ -543,7 +548,9 @@ class ChatBinding {
     if (cfg_.chatId.empty()) cfg_.chatId = cfg_.chatKey;
     who_ = nimbus::orch::principalForRole(cfg_.chatId, cfg_.role);
     channel_.send = [this](const std::string& chat, const std::string& part) {
+      // notice-route: the turn's channel: the reply (the turn stores it) and the status line (deliverRecorded records it)
       const bool ok = d_.sendPart && d_.sendPart(chat, part);
+      if (ok) lastPart_ = part;   // E2-NTC1: what went (a status line over one part: its first part)
       ++(ok ? sent_ : refused_);
       return ok;
     };
@@ -761,6 +768,7 @@ class ChatBinding {
     // Lane E2-STORE: a chat whose stored conversation could not be loaded tries again before
     // the turn, so the turn sees the whole conversation as soon as the card answers.
     if (movedTo_.empty()) reload();   // E2-FIX3: held for the new conversation, the caller stores it first
+    owedInto(in);   // E2-NTC1: after the reload, before the message
     Status st;
     try {
       st = engine_->runTurn(in, out);
@@ -770,11 +778,31 @@ class ChatBinding {
     turnDone(msg, out, person);
     return st.err == tx::Err::Busy ? Status::fail(tx::Err::Io, st.where) : st;   // Busy: nothing was stored
   }
+  // E2-NTC1: the owed notices (owes()), each on its own, in row order: appended with their rows when the stored
+  // conversation is loaded, else carried as this turn's notes after the message. Once one is carried every later one
+  // is carried too, so they keep their order.
+  void owedInto(TurnInput& in) {
+    namespace tx = nimbus::orch::tx;
+    bool carry = engine_->unloaded() || importPending_;
+    for (const NoticeRow& r : owed_) {
+      if (!owes(r.id)) continue;   // after the reload: on storage, or shown in RAM this boot
+      const std::string note = noticeNoteText(r.text, r.at, r.tzMinutes, cfg_.dayStartMin, r.outside);
+      if (!carry) {
+        const Status st = appendNote(*engine_, note, r.at, tx::NoteClass::Notice, r.id);
+        if (st.ok() || st.err == tx::Err::TooLarge) continue;   // stored or held in RAM; TooLarge: on the card
+        carry = true;
+      }
+      in.noteRows.resize(in.notes.size(), 0);   // the facts before it mirror no row
+      in.notes.push_back(note);
+      in.noteRows.push_back(r.id);
+    }
+  }
+
   // After a turn ran: the unloaded line, the park, the breaker, the progress line and the usage.
   void turnDone(const ChatMessage& msg, const TurnOutcome& out, bool person) {
     const OwnerLine k = engine_->unloaded() ? unloadedKind() : OwnerLine::None;
-    if (k != OwnerLine::None && d_.sendPart)
-      (void)d_.sendPart(cfg_.chatId, d_.ownerLineWords ? d_.ownerLineWords(k) : std::string(ownerLineText(k)));
+    if (k != OwnerLine::None)
+      (void)sendDevice(cfg_.chatId, d_.ownerLineWords ? d_.ownerLineWords(k) : std::string(ownerLineText(k)), false);
     noteHead(msg, out);   // E2-FIX14: the shared park learns what the head answered
     settleRouter(out);    // E2-Z6 G30
     breaker_.spent(person, out.end.microUsd, d_.platform->nowMs());
@@ -842,6 +870,41 @@ class ChatBinding {
     in.settings = set;
     return plain::budgetView(in, out);
   }
+
+  // Lane E2-NTC1: what the device itself told this chat's person, appended to its transcript between its turns as a
+  // Notice note with its time (plain/notices.h noticeNoteText), mirroring day-stream row `row` (0: none). Busy while a
+  // turn runs, before boot, while the stored conversation is not loaded or its import is still owed; NotStored when
+  // the note is only held in RAM (the card refused it: shown, not delivered). Not ok: the caller keeps the chat due.
+  Status appendNotice(const std::string& words, uint64_t at, int16_t tzMinutes, uint64_t row, bool outside) {
+    namespace tx = nimbus::orch::tx;
+    if (!engine_ || busy_ || engine_->unloaded() || importPending_) return Status::fail(tx::Err::Busy, "plain::appendNotice");
+    if (words.empty()) return Status::fail(tx::Err::InvalidArgument, "plain::appendNotice");
+    const Status st =
+        appendNote(*engine_, noticeNoteText(words, at, tzMinutes, cfg_.dayStartMin, outside), at, tx::NoteClass::Notice, row);
+    return st.ok() && row && !noticeDelivered(row) ? Status::fail(tx::Err::NotStored, "plain::appendNotice") : st;
+  }
+  // Is the note of notice row `id` on storage (the log's delivered set: head.json n_rows and the lines after it)?
+  bool noticeDelivered(uint64_t id) const {
+    const nimbus::orch::tx::TxLog* log = engine_ ? engine_->deps().log : nullptr;
+    return log && log->delivered(id);
+  }
+  // Is notice row `id` owed to this conversation: not on storage and not shown in RAM this boot (a held or a given-up
+  // note is shown: never carried twice, never in the way; after a restart it is owed again, once)?
+  bool owes(uint64_t id) const { return !noticeDelivered(id) && !noticeInRam(id); }
+  // E2-NTC1: what the device told this chat that it may owe (plain::noticesToReplay), for the next turn(): appended
+  // before the message once the stored conversation is loaded (turn() reloads it first), else carried as that turn's
+  // notes after the message, so the turn that answers never misses them. Kept for owedAfter(owedRows()).
+  void owe(std::vector<NoticeRow> rows) { owed_ = std::move(rows); }
+  const std::vector<NoticeRow>& owedRows() const { return owed_; }
+  // After a turn returned, whatever way (Busy, before boot, moved, a report run before, held, the breaker, a refused
+  // note): how many rows of `owed` are owed still. The device keeps the chat due while any is (turnWithNotes).
+  size_t owedAfter(const std::vector<NoticeRow>& owed) const {
+    size_t left = 0;
+    for (const NoticeRow& r : owed) left += owes(r.id);
+    return left;
+  }
+  // The notice note of row `id` in the conversation in RAM: 0 none, 1 stored on the card, -1 held (not stored).
+  int noticeInRam(uint64_t id) const { return id ? noteInRam(nimbus::orch::tx::NoteClass::Notice, id, nullptr) : 0; }
 
   // Lane E2-SCHED: this chat as the sink of a reminder or routine fire (plain::deliverHeld): its
   // channel's delivery and a routine device note appended to its transcript between its turns.
@@ -952,15 +1015,20 @@ class ChatBinding {
   // was stored before a restart, and whose job was not yet marked reported, is not run a second time
   // (the boot's resume sent its stored answer).
   bool holdsReport(const std::string& tag) const {
+    return !tag.empty() && noteInRam(nimbus::orch::tx::NoteClass::Agent, 0, &tag) != 0;
+  }
+  // The newest device note of class `cls` in RAM: a notice of row `row`, or an agent note of job `tag`. 0: none;
+  // 1: stored on the card; -1: held in RAM (the card refused it). One decoding loop for both (image bytes).
+  int noteInRam(nimbus::orch::tx::NoteClass cls, uint64_t row, const std::string* tag) const {
     namespace tx = nimbus::orch::tx;
-    if (!arena_ || tag.empty()) return false;
+    tx::ArenaEntry e;
     tx::Item it;
-    for (size_t i = arena_->count(); i-- > 0;) {
-      tx::ArenaEntry e;
-      if (!arena_->header(i, e).ok() || e.kind != tx::ItemKind::DeviceNote || !arena_->get(i, it).ok()) continue;
-      if (it.note == tx::NoteClass::Agent && reportTagOf(it.x) == tag) return true;
+    for (size_t i = arena_ ? arena_->count() : 0; i-- > 0;) {
+      if (!arena_->header(i, e).ok() || e.kind != tx::ItemKind::DeviceNote || !arena_->get(i, it).ok() || it.note != cls)
+        continue;
+      if (tag ? reportTagOf(it.x) == *tag : it.m == row) return (e.flags & tx::kItemNotStored) ? -1 : 1;
     }
-    return false;
+    return 0;
   }
 
   // Lane E2-FIX13: does the conversation in RAM hold this message as a person's item already (its
@@ -1129,7 +1197,7 @@ class ChatBinding {
     r.runTurn = [this](const TurnInput& in, TurnOutcome& out) { return resumeTurn(in, out); };
     // E2-FIX14: what the resume sends passes the owner's output rules and the outbound screen.
     r.deliver = [this](const DeliverInput& in, DeliverOutcome& out) {
-      const Status st = deliverReply(in, out);
+      const Status st = deliverRecorded(in, out);
       if (withheld_ && in.text && !in.text->empty()) out.sent = out.replyDone = true;   // dropped once, as engine 1
       return st;
     };
@@ -1208,12 +1276,16 @@ class ChatBinding {
     if (heldStatus_.empty()) return;
     std::string line;
     line.swap(heldStatus_);
+    bool outside = heldOutside_;   // the held line's own; the park's line (the device's words) replaces it below
     if (refusedAgain) {
       const orch::ParkVerdict v =
           orch::providerPark().peek(cfg_.provider.c_str(), orch::PaidSeam::Chat, orch::parkKeyFingerprint(key), now);
-      if (!v.open) line = parkedLine(cfg_.provider, v, msg.trigger != Trigger::AgentResult, HeldChat{cfg_.chatId, ownerChat(), now});
+      if (!v.open) {
+        line = parkedLine(cfg_.provider, v, msg.trigger != Trigger::AgentResult, HeldChat{cfg_.chatId, ownerChat(), now});
+        outside = false;
+      }
     }
-    if (!line.empty() && d_.sendPart) (void)d_.sendPart(cfg_.chatId, line);
+    if (!line.empty()) (void)sendDevice(cfg_.chatId, line, outside);
   }
   // Lane E2-FIX14: the resume's one request passes engine 1's money gates first. Over the limit, parked or
   // paused, nothing is sent: the resume fails as a refused run does, the turn stays open for a later boot and
@@ -1469,9 +1541,7 @@ class ChatBinding {
       if (d_.compactUsage) d_.compactUsage(r.host, r.model, ledgerUsage(r.host, r.model, u));
       compactionSpent(r, u);
     };
-    c.tell = [this](const std::string& chat, const std::string& text) {
-      if (d_.sendPart) (void)d_.sendPart(chat, text);
-    };
+    c.tell = [this](const std::string& chat, const std::string& text) { (void)sendDevice(chat, text, false); };
     c.ctl = d_.compactCtl;
     c.headKey = headKey();
     c.dayStartMin = cfg_.dayStartMin;
@@ -1547,8 +1617,8 @@ class ChatBinding {
       e.routerFallback = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { routerTargets(ask, out); };
     if (d_.parkHead)   // E2-PARK1 item 6: the account check, at most once per provider per ten minutes
       e.accountCheckDue = [this](const std::string& p) { return accountChecks().due(p, d_.platform->nowMs()); };
-    if (d_.replyFilter || d_.replyScreen || d_.parkHead)
-      e.deliver = [this](const DeliverInput& in, DeliverOutcome& out) { return deliverReply(in, out); };
+    // E2-NTC1: always through deliverRecorded, so every status line that went out is recorded (the one choke).
+    e.deliver = [this](const DeliverInput& in, DeliverOutcome& out) { return deliverRecorded(in, out); };
     return e;
   }
 
@@ -1634,8 +1704,33 @@ class ChatBinding {
   void holdProbeStatus(DeliverInput& go, DeliverOutcome& out) {
     if (!probeTurn_ || !go.statusText || out.statusSent) return;
     heldStatus_ = *go.statusText;
+    heldOutside_ = go.statusOutside;
     go.statusText = nullptr;
     out.statusSent = true;
+  }
+  // Lane E2-NTC1, the one choke for device lines: what went out is recorded as it went (d_.recordLine), never what was
+  // only meant to go. While it records, the binding takes no direct append (the device keeps the chat due instead).
+  void recordSent(const std::string& chat, const std::string& line, bool outside) {
+    if (!d_.recordLine) return;
+    const bool was = busy_;
+    busy_ = true;
+    d_.recordLine(chat, line, outside);
+    busy_ = was;
+  }
+  bool sendDevice(const std::string& chat, const std::string& line, bool outside) {
+    // notice-route: the binding's own device line; recorded right here once the channel took it
+    const bool ok = d_.sendPart && d_.sendPart(chat, line);
+    if (ok) recordSent(chat, line, outside);
+    return ok;
+  }
+  // A turn's and a resume's delivery: the status line that went out now is recorded (a re-check's held line is not:
+  // noteHead sends what it decides); a refused send records nothing.
+  Status deliverRecorded(const DeliverInput& in, DeliverOutcome& out) {
+    const bool before = out.statusSent;
+    const Status st = deliverReply(in, out);
+    if (in.statusText && out.statusSent && !before && heldStatus_.empty())   // sent: deliverTurn had its turn
+      recordSent(in.turn->chatId, lastPart_, in.statusOutside);   // the status line goes last: the part that went
+    return st;
   }
   Status deliverReply(const DeliverInput& in, DeliverOutcome& out) {
     DeliverInput go = in;
@@ -1674,6 +1769,9 @@ class ChatBinding {
   bool probeTurn_ = false;      // this turn is the park's re-check (E2-REP1)
   bool startTold_ = false;      // this stand-in turn carries the episode's notice (E2-PARK1 R13)
   std::string heldStatus_;      // its status line, sent once its answer is known (E2-REP1)
+  bool heldOutside_ = false;    // E2-NTC1: that line carries a provider's own words
+  std::string lastPart_;        // E2-NTC1: the last part the channel took (deliverRecorded records it)
+  std::vector<NoticeRow> owed_;   // E2-NTC1: owe()
   bool busy_ = false;
   bool migrationRan_ = false;
   bool importPending_ = false;

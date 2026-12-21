@@ -11,6 +11,12 @@ part and summary budget (Assistant > Tools > Tool use) set the sizes.
 With no card fitted, the conversation is kept in the device's internal memory, up to 384 KB. When
 that is full the oldest part a summary already covers is removed first, and the person is told.
 
+What the device itself sends the person in a chat (a spending warning, a refusal or a paused-service
+line, the update notice, a battery or download notice, a turn's status line) is kept in that chat's
+conversation as the person got it, marked `[device sent <time>]`. Words from outside the device in
+such a line (a site, a file name, a service's own reason) are fenced as outside content. Its
+progress line ("Still working on it...") is not kept.
+
 ## Notes
 
 `note` keeps short facts and rules. A pinned note rides every request; an unpinned one is found with

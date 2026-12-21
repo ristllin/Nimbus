@@ -281,7 +281,10 @@ std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, 
   for (const orch::EpisodicMessage& m : newestFirst) {
     if (lines.size() >= maxRows) break;
     if (clearBoundary(m, clearedThru)) break;
-    if ((m.role != "user" && m.role != "assistant") || isJobDelivery(m.tags) || m.text.empty()) continue;
+    // E2-NTC1: a device notice's row (ev:ntc) is no one's words and may carry outside text unfenced: never in a brief.
+    if ((m.role != "user" && m.role != "assistant") || isJobDelivery(m.tags) || m.text.empty() ||
+        ("," + m.tags + ",").find(",ev:ntc,") != std::string::npos)
+      continue;
     std::string text = m.text.substr(0, (size_t)nimbus::utf8CapLen(m.text.data(), (int)m.text.size(), (int)kRowMax));
     for (char& c : text)
       if (c == '\n' || c == '\r') c = ' ';

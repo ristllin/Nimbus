@@ -231,6 +231,7 @@ class BootResume {
     in.turn = &ctx_;
     in.text = &text;
     DeliverOutcome out;
+    // notice-route: the model's own final answer, already in the transcript as its a item at open.answerQ
     const Status sent = d_.deliver(in, out);
     if (!out.sent) {   // nothing reached the owner: the attempt is given back, a later boot sends it
       (void)count(open.turn, made_);
@@ -265,6 +266,7 @@ class BootResume {
     in.status = StatusLine::CrashNotice;
     in.statusText = &line;
     DeliverOutcome out;
+    // notice-route: the crash notice; recorded where it goes out (ChatBinding::deliverRecorded, the resume's deliver)
     const Status sent = d_.deliver(in, out);
     if (!out.statusSent) return sent.ok() ? Status::fail(Err::Io, "plain::resume.notice") : sent;
     sentText = line;

@@ -76,6 +76,7 @@ ps::FileSent sendPhotoRef(const std::string& ref, const std::string& chat, const
     }
   }
   if (path.empty()) return ps::FileSent::NotFound;
+  // notice-route: the model's photo send: its call and result are in the transcript
   if (!telegram::sendMediaSd(String(chat.c_str()), "photo", path.c_str(), String(caption.c_str())))
     return ps::FileSent::Busy;
   return ps::FileSent::Queued;
@@ -101,10 +102,12 @@ ps::SendDeps deviceDeps() {
   };
   d.sendPhotoRef = sendPhotoRef;
   d.sendText = [](const std::string& chat, const std::string& text) {
+    // notice-route: the model's send tool: its call and result are in the transcript
     return orchestrator::sendToChat(String(chat.c_str()), String(text.c_str()), /*asVoice=*/false);
   };
   d.sendVoice = [](const std::string& chat, const std::string& text) {
     voicereply::Outcome o;
+    // notice-route: the model's send tool: its call and result are in the transcript
     (void)orchestrator::sendToChat(String(chat.c_str()), String(text.c_str()), /*asVoice=*/true, nullptr, &o);
     ps::VoiceSent v;
     v.delivered = o.delivered;

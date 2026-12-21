@@ -66,6 +66,7 @@ bool sendNote(const String& chat, const std::string& note, size_t k, size_t n, V
   telegram::MediaOptions opt;
   opt.uploadName = "voice-reply.mp3";
   opt.title = title;
+  // notice-route: a voice reply of the model's words: its call and result are in the transcript
   const telegram::MediaReceipt r = telegram::sendMediaNow(chat, "audio", path.c_str(), opt);
   LittleFS.remove(path);   // a delivered clip was archived before sendMediaNow returned
   if (!r.ok) {

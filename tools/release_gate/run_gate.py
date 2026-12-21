@@ -38,6 +38,7 @@ import check_engine_filter
 import check_fold_health
 import check_image_size
 import check_lwip_core_lock
+import check_notice_route
 import check_task_ends
 import check_no_domain_words  # tools/, on the path above
 import check_no_harness_lines
@@ -232,6 +233,7 @@ def run_host_checks() -> bool:
         ("nothing logs under a spinlock", check_critical_sections.main),
         ("no worker task deletes itself (E2-M1)", check_task_ends.main),
         ("lwip core lock (CRASH2 A03)", check_lwip_core_lock.main),
+        ("every device message to a person goes through the notice route (E2-NTC1)", check_notice_route.main),
         ("tls names the host (SNI)", check_tls_sni.main),
         ("release notes line (D5)", check_release_notes.main),
         ("owner regressions (p18-REGR)", check_owner_regressions.main),

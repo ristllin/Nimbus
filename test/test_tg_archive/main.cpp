@@ -1919,11 +1919,11 @@ static void test_spontaneous_owner_notices_reach_the_unarmed_channel() {
   TEST_ASSERT_TRUE(guard.second > guard.first);
   TEST_ASSERT_TRUE(route.second > route.first);
   for (auto b : {owner, guard}) TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "routeNotice(", b));
-  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "memory::captureMessage(", route));
-  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "\"assistant\"", route));
+  // E2-NTC1: the capture is notice::recordRow: engine 1's same assistant row, engine 2's recorded notice (tagged e2).
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "notice::recordRow(", route));
   const size_t sendCheck = code.find("!send(", route.first);
   TEST_ASSERT_TRUE(sendCheck < route.second);
-  TEST_ASSERT_TRUE(sendCheck < code.find("memory::captureMessage(", route.first));
+  TEST_ASSERT_TRUE(sendCheck < code.find("notice::recordRow(", route.first));
 
   // 2. The pumps run on every poll cycle, token or not: no haveToken gate may
   //    return before them (leg a graded 0 notices on the no-bot unit because of it).

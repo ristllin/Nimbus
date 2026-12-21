@@ -10,6 +10,7 @@
 #include "../agent_config.h"        // CUMULO_HOST_DEFAULT
 #include "../memory_subsystem.h"    // dataFs, the photo's stored copy and its row
 #include "../orchestrator.h"        // inScheduledTurn, firstAllowedChat - the billing notice
+#include "../device_notice.h"       // E2-NTC1: the one route
 #include "../store.h"
 #include "../telegram.h"            // send - the billing notice
 #include "../transport_tls.h"       // deviceTransport, deviceProviderDeps - the one TLS path
@@ -63,8 +64,7 @@ CaptionDeps deps() {
     return !orchestrator::inScheduledTurn() && orchestrator::firstAllowedChat().length() > 0;
   };
   d.notifyOwner = [](const std::string& words) {
-    const String owner = orchestrator::firstAllowedChat();
-    if (owner.length()) agent::telegram::send(owner, String(words.c_str()), /*block=*/false);
+    agent::notice::toOwner(String(words.c_str()), orchestrator::firstAllowedChat);   // E2-NTC1: recorded too
   };
   return d;
 }

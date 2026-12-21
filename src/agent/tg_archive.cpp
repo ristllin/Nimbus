@@ -30,6 +30,7 @@
 #include "nimbus/sys/web_guard.h"  // kWebFillerWaitMs: a listing step's try on the web task
 #include "store.h"             // owner chat for the one storage notice; the boot token
 #include "telegram.h"          // send() for that notice, isAllowed() for the trust check
+#include "device_notice.h"     // E2-NTC1: the one route
 
 namespace agent {
 namespace tgarchive {
@@ -684,7 +685,7 @@ void tellOwnerOfPressure(const arc::PressureOutcome& o) {
   String msg = "The memory card is almost full, so the oldest saved Telegram messages and "
                "files were deleted to make room.";
   if (o.keptFrom.length()) msg += String(" Everything from ") + o.keptFrom.c_str() + " on is still saved.";
-  telegram::send(owner, msg, /*block=*/false);
+  notice::toChat(owner, msg, /*block=*/false);   // E2-NTC1: recorded in his conversation too
 }
 
 // Not while a restore upload is open: it may be writing into an old day folder, and

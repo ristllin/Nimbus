@@ -748,7 +748,8 @@ static void test_the_device_wiring_of_the_merge_fixes() {
   const size_t pump = mainSrc.find("static void spendNoticePump()");
   TEST_ASSERT_TRUE(pump != std::string::npos);
   const std::string pumpBody = mainSrc.substr(pump, mainSrc.find("\n}\n", pump) - pump);
-  TEST_ASSERT_TRUE(pumpBody.find("agent::telegram::ownerChat()") != std::string::npos);
+  // E2-NTC1: the one route's resolver (engine 2: the owner rule; engine 1 keeps telegram::ownerChat).
+  TEST_ASSERT_TRUE(pumpBody.find("agent::notice::ownerOr(agent::telegram::ownerChat)") != std::string::npos);
   TEST_ASSERT_TRUE(pumpBody.find("firstAllowedChat") == std::string::npos);
   const std::string web = slurp("src/net/webui.cpp");
   const size_t gate = web.find("runsWhilePaused(std::string(text.c_str()))");

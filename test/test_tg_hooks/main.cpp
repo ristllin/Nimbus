@@ -286,7 +286,8 @@ static void test_every_notice_routes_without_an_owner() {
   TEST_ASSERT_TRUE(pick.find("nimbus::net::noticeRouteOf(std::string(ownerChat().c_str()), kind)") !=
                    std::string::npos);
   const std::string route = bodyOf(code(), "static Routed routeNotice(");
-  TEST_ASSERT_TRUE(route.find("agent::memory::captureMessage(r.chat.c_str()") != std::string::npos);
+  // E2-NTC1: the capture is notice::recordRow (engine 1's same row; engine 2 records the notice).
+  TEST_ASSERT_TRUE(route.find("agent::notice::recordRow(String(r.chat.c_str())") != std::string::npos);
   for (const char* fn : {"static void sendOwnerNotice(", "static void sendGuardNotice("}) {
     const std::string b = bodyOf(code(), fn);
     TEST_ASSERT_TRUE_MESSAGE(b.find("ownerChat()") == std::string::npos, fn);

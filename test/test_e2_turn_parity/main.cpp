@@ -146,7 +146,7 @@ static void test_pause_send_hint_and_model_notice() {
           "telegramDeliverable(std::string(s_turnChat.c_str())) &&"});
   pinAll(bodyOf("void takeModelNoticeFor(const String& chatId) {"),
          {"if (!limitChatOf(std::string(chatId.c_str())).notice) return;", "store::takeModelNotice();",
-          "memory::captureMessage(chatId.c_str(), \"system\""});
+          "sayInstead(chatId, line.c_str());"});   // E2-NTC1: sayInstead records it in his conversation
   pinAll(bodyOf("bool runOne(const String& text, const String& fromName, const String& chatId) {"),
          {"takeModelNoticeFor(chatId);"});
 }

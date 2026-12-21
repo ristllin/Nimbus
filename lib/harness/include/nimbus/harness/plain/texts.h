@@ -419,6 +419,9 @@ inline constexpr char kAssistantSlug[] = "assistant";
 // (lane RB-U1a, plain_unattended.cpp routineNoteText): this open, the routine's name, the message
 // stamp (tx::messageStamp, with the year), then the text: "[routine Morning brief Tue 17 Nov 2026 06:00] ...".
 inline constexpr char kRoutineNote[] = "[routine ";
+// Lane E2-NTC1 (PRD v6.1.0 N1): what the device itself told the person, in that person's transcript (plain/notices.h
+// noticeNoteText): this open, the message stamp, then the exact words: "[device sent 2026-11-17 Tue 13:02] ...".
+inline constexpr char kSentNote[] = "[device sent ";
 
 // E2-Z30 (PC-0507): the truth check's probe flagged a reply on a turn that changed nothing: the reply goes out as
 // written and this line follows it (no restating round: its answer replaced a right reply in the run of 1 Dec).

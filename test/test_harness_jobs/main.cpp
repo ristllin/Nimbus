@@ -662,7 +662,8 @@ static void test_the_head_turn_arc_is_running_then_offline_on_the_head_key() {
   char buf[4096];
   for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) src.append(buf, n);
   std::fclose(fp);
-  const size_t lit = src.find("engineSetHeadArc(true);"), turn = src.find("st = b.turn(msg, out);"),
+  // E2-NTC1: the turn runs in turnWithNotes (the chat's facts and owed notices ride it).
+  const size_t lit = src.find("engineSetHeadArc(true);"), turn = src.find("st = turnWithNotes(b, chatId, msg, std::move(owed), out);"),
                dark = src.find("engineSetHeadArc(false);");
   TEST_ASSERT_TRUE_MESSAGE(lit != std::string::npos && turn != std::string::npos && dark != std::string::npos &&
                                lit < turn && turn < dark, "the turn is bracketed by the arc");

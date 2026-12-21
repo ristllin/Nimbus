@@ -162,6 +162,7 @@ struct ScanFacts {
   uint64_t sQ = 0, thru = 0;
   uint64_t xQ = 0, stub = 0;
   uint64_t hw = 0, mHi = 0;
+  std::vector<uint64_t> nRows;   // E2-NTC1: the notice rows of the lines scanned
   uint64_t tQ = 0;
   uint32_t tTurn = 0;
   uint8_t attempt = 0;
@@ -193,6 +194,7 @@ void observeDecoded(ScanFacts& f, const LineHeader& h, const Item& it) {
     for (uint64_t s : it.src) f.hw = std::max(f.hw, s);
     f.mHi = std::max(f.mHi, it.m);
   }
+  if (h.kind == ItemKind::DeviceNote && it.note == NoteClass::Notice && it.m) addNoticeRow(f.nRows, it.m);
   if (h.kind == ItemKind::TurnOpen && newer(f.haveT, f.tQ, h.q)) {
     f.tTurn = h.turn;
     f.attempt = it.attempt;
@@ -212,7 +214,7 @@ void observe(ScanFacts& f, const LineAt& l, Item& scratch) {
     f.eTurn = h.turn;
   }
   const bool kept = h.kind == ItemKind::Digest || h.kind == ItemKind::PointerMove || h.kind == ItemKind::User ||
-                    h.kind == ItemKind::TurnOpen;
+                    h.kind == ItemKind::TurnOpen || h.kind == ItemKind::DeviceNote;
   if (kept && decodeLine(l.data, l.len, scratch).ok()) observeDecoded(f, h, scratch);
 }
 
@@ -242,7 +244,7 @@ void field(std::string& s, const char* key, uint64_t v) {
   putU64(s, v);
 }
 
-void encodeHead(const HeadState& h, std::string& s) {
+void encodeHead(const HeadState& h, const std::vector<uint64_t>& rows, std::string& s) {
   s = "{\"v\":";
   putU64(s, h.v);
   field(s, "next_q", h.nextQ);
@@ -266,6 +268,16 @@ void encodeHead(const HeadState& h, std::string& s) {
   field(s, "last_req_at", h.lastReqAt);
   field(s, "open_turn", h.openTurn);
   field(s, "attempts", h.attempts);
+  if (!rows.empty()) {   // E2-NTC1: the log's delivered set, as strings: v6.0.1's reader skips a newer writer's list
+    s += ",\"n_rows\":[";
+    for (size_t i = 0; i < rows.size(); ++i) {
+      if (i) s += ',';
+      s += '"';
+      putU64(s, rows[i]);
+      s += '"';
+    }
+    s += ']';
+  }
   if (!h.refusedPhotos.empty()) {   // E2-REP4: written only when there is one (older heads stay byte for byte)
     s += ",\"refused_photos\":[";
     for (size_t i = 0; i < h.refusedPhotos.size(); ++i) {
@@ -344,6 +356,19 @@ bool readStrList(HeadCursor& c, std::vector<std::string>& out) {
   }
 }
 
+// E2-NTC1: n_rows, a list of decimal strings (at most kHeadMaxNoticeRows).
+bool readRows(HeadCursor& c, std::vector<uint64_t>& out) {
+  std::vector<std::string> list;
+  if (!readStrList(c, list) || list.size() > kHeadMaxNoticeRows) return false;
+  out.clear();
+  for (const std::string& s : list) {
+    uint64_t v = 0;
+    if (!parseU64(s.data(), s.size(), v) || !v) return false;
+    addNoticeRow(out, v);
+  }
+  return true;
+}
+
 // The numeric keys of head.json: range, and a bit for the four every head.json must hold.
 struct NumKey {
   const char* key;
@@ -368,10 +393,11 @@ const NumKey kNumKeys[] = {
     {"attempts", 0, 255, 0, [](HeadState& h, uint64_t v) { h.attempts = static_cast<uint8_t>(v); }},
 };
 
-bool headField(const std::string& key, HeadCursor& c, HeadState& h, unsigned& seen) {
+bool headField(const std::string& key, HeadCursor& c, HeadState& h, std::vector<uint64_t>& rows, unsigned& seen) {
   if (key == "profile") return readStr(c, h.profile, kHeadMaxString);
   if (key == "pinned") return readStrList(c, h.pinned);
   if (key == "refused_photos") return readStrList(c, h.refusedPhotos) && h.refusedPhotos.size() <= kHeadMaxRefusedPhotos;
+  if (key == "n_rows") return readRows(c, rows);
   if (c.p < c.end && (*c.p == '"' || *c.p == '[')) {   // a key a newer writer added
     std::string skip;
     std::vector<std::string> skipList;
@@ -401,7 +427,7 @@ bool headCrcOk(const char* data, size_t len) {
   return crc32(data, len - kLineTailBytes) == want;
 }
 
-bool decodeHead(const char* data, size_t len, HeadState& out) {
+bool decodeHead(const char* data, size_t len, HeadState& out, std::vector<uint64_t>& rows) {
   out = HeadState{};
   if (len < kLineTailBytes + 3 || data[len - 1] != '\n' || !headCrcOk(data, len - 1)) return false;
   HeadCursor c{data, data + len - 1 - kLineTailBytes};
@@ -409,7 +435,7 @@ bool decodeHead(const char* data, size_t len, HeadState& out) {
   unsigned seen = 0;
   std::string key;
   do {
-    if (!readStr(c, key, 32) || !c.eat(':') || !headField(key, c, out, seen)) return false;
+    if (!readStr(c, key, 32) || !c.eat(':') || !headField(key, c, out, rows, seen)) return false;
   } while (c.eat(','));
   return c.p == c.end && seen == 15u && out.thruSeg <= out.seg;
 }
@@ -555,7 +581,8 @@ Status TxLog::readHeadFile(const std::string& path, HeadState& out) {
   if (n == 0 || n > kHeadMaxBytes) return Status::fail(Err::Torn, "tx::TxLog::open");
   std::string buf(n, '\0');
   if (!files_.readAt(path, 0, &buf[0], n, got) || got != n) return Status::fail(Err::Io, "tx::TxLog::open");
-  if (!decodeHead(buf.data(), n, out)) return Status::fail(Err::Torn, "tx::TxLog::open");
+  delivered_.clear();
+  if (!decodeHead(buf.data(), n, out, delivered_)) return Status::fail(Err::Torn, "tx::TxLog::open");
   return Status::success();
 }
 
@@ -645,6 +672,7 @@ void TxLog::applyLater(const ScanFacts& f, HeadState& h) {
     h.hw = std::max(h.hw, f.hw);
     h.mHi = std::max(h.mHi, f.mHi);
   }
+  for (uint64_t r : f.nRows) noteDelivered(r);   // E2-NTC1: a union, never a max
   if (f.haveT) {
     h.openTurn = f.eQ > f.tQ ? 0 : f.tTurn;
     h.attempts = f.eQ > f.tQ ? 0 : f.attempt;
@@ -705,6 +733,7 @@ Status TxLog::rebuildFrom(const std::vector<uint32_t>& segs, HeadState& out) {
   out.stub = f.stub;
   out.hw = f.hw;
   out.mHi = f.mHi;
+  delivered_ = f.nRows;   // E2-NTC1
   out.profile = f.profile;
   out.openTurn = f.haveT && f.eQ < f.tQ ? f.tTurn : 0;
   out.attempts = out.openTurn ? f.attempt : 0;
@@ -789,6 +818,7 @@ Status TxLog::open(HeadState& head) {
   h.seg = seg_;
   h.end = segBytes_;
   head = h;
+  heldNotices_.clear();   // E2-NTC1: delivered_ is head.json's n_rows and the lines after it, or what a rebuild read
   if (rebuilt) (void)writeHead(h);   // best effort: the next boot does not rebuild again
   return Status::success();
 }
@@ -849,13 +879,33 @@ Status TxLog::writeHead(const HeadState& head) {
   h.endQ = lastLineQ_;
   stub_ = h.stub;
   std::string text;
-  encodeHead(h, text);
+  encodeHead(h, delivered_, text);
   if (text.size() > kHeadMaxBytes) return Status::fail(Err::InvalidArgument, "tx::TxLog::writeHead: over 16 KB");
   const std::string tmp = dir_ + "/" + kHeadTmpName;
   if (!files_.writeWhole(tmp, text) || !files_.rename(tmp, dir_ + "/" + kHeadName))
     return Status::fail(Err::Io, "tx::TxLog::writeHead");
   return Status::success();
 }
+
+// ==== E2-NTC1: the delivered notice rows ================================================
+
+namespace {
+bool noticeRow(const Item& it) { return it.kind == ItemKind::DeviceNote && it.note == NoteClass::Notice && it.m; }
+}  // namespace
+
+void addNoticeRow(std::vector<uint64_t>& rows, uint64_t row) {
+  if (!row || std::find(rows.begin(), rows.end(), row) != rows.end()) return;
+  rows.push_back(row);
+  if (rows.size() > kHeadMaxNoticeRows) rows.erase(std::min_element(rows.begin(), rows.end()));   // the lowest leaves
+}
+
+// A held item at q is stored now: a notice note among them is delivered (heldNotices_ holds q, row pairs).
+void TxLog::heldStored(uint64_t q) {
+  for (size_t i = 0; i + 1 < heldNotices_.size(); i += 2)
+    if (heldNotices_[i] == q) noteDelivered(heldNotices_[i + 1]);
+}
+
+bool TxLog::delivered(uint64_t row) const { return std::find(delivered_.begin(), delivered_.end(), row) != delivered_.end(); }
 
 // ==== appends ============================================================================
 
@@ -921,7 +971,9 @@ Status TxLog::append(const Item& item, StoreState& state) {
   Status st = encodeLine(item, line_);
   if (!st.ok()) return st;
   if (held_) return heldFirst("tx::TxLog::append: held items go first");
-  return writeLine(line_.data(), line_.size(), item.q, state);
+  st = writeLine(line_.data(), line_.size(), item.q, state);
+  if (state == StoreState::Stored && noticeRow(item)) noteDelivered(item.m);   // E2-NTC1 (a merge, a full arena)
+  return st;
 }
 
 Status TxLog::appendLine(const char* line, size_t len, StoreState& state) {
@@ -972,11 +1024,13 @@ Status TxLog::flushHeld(TxArena& arena) {
       return Status::success();
     }
     (void)arena.setFlags(i, static_cast<uint8_t>(e.flags & ~kItemNotStored));
+    heldStored(e.q);
     ++found;
   }
   if (found < held_) lost_ += held_ - found;   // held items the arena let go: never written
   held_ = 0;
   heldFrom_ = 0;
+  heldNotices_.clear();
   return Status::success();
 }
 
@@ -987,11 +1041,19 @@ Status TxLog::store(const Item& item, TxArena& arena, StoreState& state) {
   const size_t at = arena.count() - 1;
   if (held_) (void)flushHeld(arena);   // the new item is not flagged yet: only the held ones go
   (void)writeArenaLine(arena, at, item.q, state);
+  if (noticeRow(item)) {   // E2-NTC1: delivered once stored; a held one once a later flush stores it
+    if (state == StoreState::Stored) noteDelivered(item.m);
+    else if (open_) {
+      heldNotices_.push_back(item.q);
+      heldNotices_.push_back(item.m);
+    }
+  }
   if (state == StoreState::Stored) {
     if (held_) {   // storage took this line and refused an older one: the held items are given up
       lost_ += held_;
       held_ = 0;
       heldFrom_ = 0;
+      heldNotices_.clear();
     }
     return Status::success();
   }

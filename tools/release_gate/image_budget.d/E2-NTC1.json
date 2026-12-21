@@ -1,0 +1,12 @@
+{
+  "lane": "E2-NTC1",
+  "allowance_bytes": 9000,
+  "envs": {
+    "esp32s3-cyd-e2": 9000,
+    "esp32s3-cyd": 9000,
+    "esp32s3-e2": 9000,
+    "test-e2": 9000,
+    "esp32s3-cyd-e1": 256
+  },
+  "why": "v6.1.0 item N1 (PRD-v6.1.0 N1, the orchestrator's share of 8,000 B in IMAGE-BUDGET-v6.1.0.md, raised by the orchestrator from the margin to 9,000 B on the engine-2 envs on 21 Dec for the delivered set and the recording choke): every device message to a person goes through one route and is recorded in that person's conversation (src/agent/device_notice.cpp, the staged slots, recordNotice and the owed replay in orchestrator_plain.cpp, plain/notices.h, ChatBinding's owed rows, owes and the one recording choke (sendDevice, deliverRecorded), tx::TxLog's delivered set (head.json n_rows, the fold as a union, flushed held notes), the merge's skip of a delivered note, the no-memory line through the host's deliver). Code bytes (check_image_size.measure: firmware.bin minus the docs pack) against rb-main c6877bb36, each built at the tip in lanes/E2-NTC1/nimbus: esp32s3-cyd-e2 6,183,567 B, +8,912 B (base 6,174,655 B as PRC1 measured at 6b90d6f4c, which c6877bb36 changes in its budget file only); esp32s3-e2 6,149,631 B, +8,800 B (base 6,140,831 B built at c6877bb36 in this worktree); esp32s3-cyd-e1 -96 B (inside its 256 B). esp32s3-cyd and test-e2 were not rebuilt (the integration gate builds them). Docs pack +448 B (counted apart). The staged slots are PSRAM (psramStatic), not image. Free in the slot: esp32s3-cyd-e2 234,560 B, esp32s3-e2 268,496 B (floor 200,000 B)."
+}

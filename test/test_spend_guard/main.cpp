@@ -331,7 +331,8 @@ static void test_main_wires_the_unanswered_reply_and_the_owner_notice() {
   TEST_ASSERT_TRUE(onMsg.find("answerIfPaused(chatId,") > handled);
   TEST_ASSERT_TRUE(has(bodyOf(src, "static void answerIfPaused("), "agent::spend::frozenReplyFor("));
   const std::string pump = bodyOf(src, "static void spendNoticePump()");
-  TEST_ASSERT_TRUE(has(pump, "agent::telegram::ownerChat()"));
+  // E2-NTC1: the one route's resolver (engine 2: the owner rule; engine 1 keeps telegram::ownerChat).
+  TEST_ASSERT_TRUE(has(pump, "agent::notice::ownerOr(agent::telegram::ownerChat)"));
   TEST_ASSERT_FALSE(has(pump, "firstAllowedChat()"));
   // The store's answer: Telegram chats only, the overall freeze, the one decision.
   const std::string store = bodyOf(slurp("src/agent/spend_ceiling_store.cpp"),

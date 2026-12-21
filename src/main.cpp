@@ -92,6 +92,7 @@
 #include "nimbus/orch/model_refresh.h"   // LocalTurnWait - local turns the poll task has not run yet
 #include "agent/store.h"
 #include "agent/telegram.h"
+#include "agent/device_notice.h"   // E2-NTC1: the one route of the device's own messages
 #include "agent/voice_reply.h"          // orchSpeakSink - the speaker's Telegram fallback, receipted
 #include "nimbus/orch/voice_notes.h"    // voiceReasonUnconfirmed: an upload Telegram never confirmed
 #include "sys/tls_arbiter.h"
@@ -977,10 +978,12 @@ static bool orchSendSink(const String& chatId, const String& text) {
     {
       std::lock_guard<std::mutex> lk(g_webChatMx);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // E2-FIX13: a kept message's answer is async too
+      // notice-route: the reply sink: the web chat's replies and the lines the route already recorded
       legacy = agent::deliverToWebChat(g_webChat, reply, agent::loops::firing() || agent::orchestrator::answeringKept());
 #else
       legacy = agent::deliverToWebChat(g_webChat, reply, agent::loops::firing());
 #endif
+      // notice-route: the reply sink: the web chat's legacy slot for the same reply
       if (legacy) g_webSlot.deliver(reply);
     }
     if (legacy) {
@@ -991,7 +994,9 @@ static bool orchSendSink(const String& chatId, const String& text) {
   }
   if (chatHash(chatId) == g_turnChatHash.load()) g_turnChatSends.fetch_add(1);   // lane QW4
   // Lane RB-TS1: the answer to the message being handled (its last part sent marks it answered).
+  // notice-route: the reply sink: the turn's own answer, stored by the turn
   if (chatHash(chatId) == g_turnChatHash.load()) return agent::telegram::sendTurnAnswer(chatId, text);
+  // notice-route: the reply sink: a turn's reply (its own items) and the lines the route already recorded
   return agent::telegram::send(chatId, text);
 }
 
@@ -1004,12 +1009,13 @@ static void sendSdOutageNotice() {
   // Lane E2-Z72: the log names the notice that went (boot 330 logged "not answering" while the text sent was the
   // recovery notice, PC-0564, and the card worked through the recovery). The choice is the value, not the words.
   const bool recovery = kind == nimbus::SdNotice::RecoveryOn;
-  const String owner = agent::orchestrator::firstAllowedChat();
-  const bool tg = owner.length() && agent::telegram::send(owner, String(text.c_str()), /*block=*/false);
-  agent::memory::captureMessage("web", "assistant", nimbus::orch::MsgKind::Message, String(text.c_str()),
-                                "", "ev:sd");
+  // E2-NTC1: the one route (sent and recorded in the owner's conversation and the web chat's; engine 1 as before).
+  const String owner = agent::notice::ownerOr(agent::orchestrator::firstAllowedChat);
+  const bool tg = agent::notice::toChat(owner, String(text.c_str()), /*block=*/false);
+  agent::notice::recordRow("web", String(text.c_str()), "ev:sd");
   {
     std::lock_guard<std::mutex> lk(g_webChatMx);
+    // notice-route: the web copy of the card notice; recorded by notice::recordRow above
     agent::deliverToWebChat(g_webChat, text, /*routine=*/true);
   }
   agent::alogf("memory: owner told %s (telegram %s)",
@@ -1029,16 +1035,16 @@ static void spendNoticePump() {
   std::string text;
   if (agent::telegram::enabled()) {
     const agent::spend::Owed k = agent::spend::nextNotice(NoticeChannel::Telegram, text);
-    const String owner = k.any() ? agent::telegram::ownerChat() : String();
-    if (owner.length() && agent::telegram::send(owner, String(text.c_str()), /*block=*/false))
+    const String owner = k.any() ? agent::notice::ownerOr(agent::telegram::ownerChat) : String();
+    if (owner.length() && agent::notice::toChat(owner, String(text.c_str()), /*block=*/false))   // E2-NTC1: recorded
       agent::spend::delivered(NoticeChannel::Telegram, k);
   }
   const agent::spend::Owed k = agent::spend::nextNotice(NoticeChannel::Web, text);
   if (k.any()) {
-    agent::memory::captureMessage("web", "assistant", nimbus::orch::MsgKind::Message,
-                                  String(text.c_str()), "", "ev:spend");
+    agent::notice::recordRow("web", String(text.c_str()), "ev:spend");   // E2-NTC1: engine 2 records it (tagged e2)
     {
       std::lock_guard<std::mutex> lk(g_webChatMx);
+      // notice-route: the web copy of the spend notice; recorded by notice::recordRow above
       agent::deliverToWebChat(g_webChat, text, /*routine=*/true);
     }
     agent::spend::delivered(NoticeChannel::Web, k);
@@ -1046,15 +1052,16 @@ static void spendNoticePump() {
   // Lane RB-BG: the spending advice's one line, as the ceiling's notices go: Telegram's owner chat
   // (owed until the reply queue takes it) and the web chat (its history and an open page).
   const std::string step = agent::budgetprofile::nextNotice(/*telegram=*/true);
-  const String stepOwner = !step.empty() && agent::telegram::enabled() ? agent::telegram::ownerChat() : String();
-  if (stepOwner.length() && agent::telegram::send(stepOwner, String(step.c_str()), /*block=*/false))
+  const String stepOwner =
+      !step.empty() && agent::telegram::enabled() ? agent::notice::ownerOr(agent::telegram::ownerChat) : String();
+  if (stepOwner.length() && agent::notice::toChat(stepOwner, String(step.c_str()), /*block=*/false))
     agent::budgetprofile::noticeDelivered(/*telegram=*/true);
   const std::string stepWeb = agent::budgetprofile::nextNotice(/*telegram=*/false);
   if (!stepWeb.empty()) {
-    agent::memory::captureMessage("web", "assistant", nimbus::orch::MsgKind::Message, String(stepWeb.c_str()), "",
-                                  "ev:budget");
+    agent::notice::recordRow("web", String(stepWeb.c_str()), "ev:budget");   // E2-NTC1
     {
       std::lock_guard<std::mutex> lk(g_webChatMx);
+      // notice-route: the web copy of the budget notice; recorded by notice::recordRow above
       agent::deliverToWebChat(g_webChat, stepWeb, /*routine=*/true);
     }
     agent::budgetprofile::noticeDelivered(/*telegram=*/false);
@@ -1096,6 +1103,7 @@ static nimbus::orch::SpeakOutcome orchSpeakSink(const String& turnChat, const St
       speakerWhy.length() ? std::string(speakerWhy.c_str()) : std::string("the speaker could not play it");
   const String chat = voiceFallbackChat(turnChat);
   if (chat.length() == 0) return SpeakOutcome::failed(noSpeaker + "; no Telegram chat to send it to");
+  // notice-route: the speak action's Telegram fallback: the model's own words, its call and result are in the transcript
   const agent::voicereply::Outcome o = agent::voicereply::deliver(chat, text);   // logs the receipt, or why not
   // A note that reached the owner's chat is the turn speaking (CUM-826); nothing heard and
   // nothing sent is not.
@@ -1120,7 +1128,7 @@ static void answerIfPaused(const String& chatId, bool answered) {
   const bool owner = chatId == agent::telegram::ownerChat();   // round 3: others get one neutral line
   const std::string text = agent::spend::frozenReplyFor(std::string(chatId.c_str()), answered, owner);
   if (text.empty()) return;
-  const bool queued = agent::telegram::send(chatId, String(text.c_str()), /*block=*/false);
+  const bool queued = agent::notice::toChat(chatId, String(text.c_str()), /*block=*/false);   // E2-NTC1: recorded
   agent::alogf("spend: a message went unanswered while paid calls are paused - told %s (%s)",
                chatId.c_str(), queued ? "queued" : "reply queue full");
 }
@@ -2815,11 +2823,8 @@ static String storageSet(int pct) {
 static void lowBatteryPing() {
   if (!g_orchMode) return;
   if (!g_cfg.effective(Param::TgLowBattPing)) return;   // owner opt-in (web/menu Tune param)
-  String al = agent::store::telegramAllowlist();
-  const int comma = al.indexOf(',');
-  String owner = comma < 0 ? al : al.substring(0, comma);
-  owner.trim();
-  if (!owner.length()) return;
+  // E2-NTC1: the one owner resolver (the inline "first allowlist entry" was a third copy) and the one route below:
+  // staged from the main loop, resolved, sent and recorded on tg_poll (engine 1: the first allowlist entry, at once).
   // The copy pass of 15 Dec 2026: volts are not a number the person can use; the
   // percent is, when the estimate has one (the voltage is on the web page).
   String msg;
@@ -2831,7 +2836,7 @@ static void lowBatteryPing() {
   } else {
     msg = "Battery low. Plug the device in soon.";
   }
-  agent::telegram::send(owner, msg, /*block=*/false);
+  agent::notice::toOwner(msg, agent::orchestrator::firstAllowedChat, /*block=*/false);
 }
 
 // Persist the current Config + Mode to NVS/SD. Best-effort: returns void, the
@@ -2975,8 +2980,9 @@ static void orchestratorBegin() {
       },
       [](agent::loops::AlertLevel lvl, const std::string&, const std::string& msg) {
         if (lvl == agent::loops::AlertLevel::Info) return;   // Info: ring only (silent)
-        String owner = agent::orchestrator::firstAllowedChat();
-        if (owner.length()) agent::telegram::send(owner, String(msg.c_str()), /*block=*/false);
+        // E2-NTC1: a routine alert quotes the routine's name, which a model may have chosen: fenced as outside.
+        agent::notice::toOwner(String(msg.c_str()), agent::orchestrator::firstAllowedChat, /*block=*/false,
+                               /*outside=*/true);
       });
 
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
@@ -3469,12 +3475,11 @@ static void otaEventHook(int ev, const char* a, const char* b) {
       agent::memory::captureEvent("ota", String("Version ") + a + " is ready to install" +
                                          ((b && b[0]) ? (String(". What's new: ") + b) : String()));
       if (!g_orchMode) break;
-      String owner = agent::orchestrator::firstAllowedChat();
-      if (owner.length()) {
+      {   // E2-NTC1: the one route (staged when this hook runs off tg_poll), recorded in the owner's conversation
         String msg = String("Version ") + a + " is ready";
         if (b && b[0]) { msg += ". What's new: "; msg += b; }
         msg += ". Reply /update to install it, or press Install Update on the device's web page.";
-        agent::telegram::send(owner, msg, /*block=*/false);
+        agent::notice::toOwner(msg, agent::orchestrator::firstAllowedChat, /*block=*/false);
       }
       break;
     }
@@ -3489,10 +3494,7 @@ static void otaEventHook(int ev, const char* a, const char* b) {
       else
         agent::memory::captureEvent("ota", String("Version ") + a + " is ready; it hasn't been checked with your AI service yet");
       if (!g_orchMode) break;
-      {
-        String owner = agent::orchestrator::firstAllowedChat();
-        if (owner.length()) agent::telegram::send(owner, String(b), /*block=*/false);
-      }
+      agent::notice::toOwner(String(b), agent::orchestrator::firstAllowedChat, /*block=*/false);   // E2-NTC1
       break;
     case otaupd::EvInstallStart:
       // Intentionally DON'T touch the Telegram poll task here. The earlier

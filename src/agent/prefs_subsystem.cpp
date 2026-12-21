@@ -8,6 +8,7 @@
 #include "memory_subsystem.h"           // Lock + nowHours + scratchpad + vectors
 #include "orchestrator.h"               // inScheduledTurn + the turn taint accessor
 #include "telegram.h"                   // the owner notice channel
+#include "device_notice.h"              // E2-NTC1: the one route
 #include "../sys/agent_log.h"
 #include "nimbus/orch/history_rows.h"   // kClockValidHours
 #include "nimbus/orch/rbac.h"           // Role
@@ -69,8 +70,8 @@ nimbus::orch::OpenQuestions g_openq;
 bool g_openq_begun = false;
 
 void notifyOwner(const std::string& text) {
-  const String chat = orchestrator::firstAllowedChat();
-  if (chat.length()) telegram::send(chat, String(text.c_str()), /*block=*/false);
+  // E2-NTC1: the one route; the standing rules it lists were written by a person or a model: fenced.
+  notice::toOwner(String(text.c_str()), orchestrator::firstAllowedChat, /*block=*/false, /*outside=*/true);
 }
 
 }  // namespace

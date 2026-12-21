@@ -489,6 +489,29 @@ void test_message_stamp_matches_a_calendar_walk() {
   }
 }
 
+
+// Lane E2-NTC1: a device notice's note names the day-stream row it mirrors (h.m); a note without one is written byte
+// for byte as before (no "m" key), and an earlier reader skips the field (unknown fields are skipped).
+void test_e2ntc1_a_notes_row_round_trips_and_a_note_without_one_is_unchanged() {
+  tx::Item h;
+  h.q = 7;
+  h.kind = tx::ItemKind::DeviceNote;
+  h.turn = 2;
+  h.t = 1794920520ULL;
+  h.x = "[device sent 2026-11-17 Tue 13:02] Spending alert.";
+  h.note = tx::NoteClass::Notice;
+  const std::string plainLine = enc(h);
+  TEST_ASSERT_TRUE(plainLine.find("\"m\":") == std::string::npos);
+  h.m = 0x41;
+  const std::string withRow = enc(h);
+  TEST_ASSERT_TRUE(withRow.find(",\"m\":65") != std::string::npos);
+  tx::Item back;
+  TEST_ASSERT_TRUE(tx::decodeLine(withRow.data(), withRow.size(), back).ok());
+  TEST_ASSERT_EQUAL(65, (int)back.m);
+  TEST_ASSERT_EQUAL((int)tx::NoteClass::Notice, (int)back.note);
+  TEST_ASSERT_EQUAL_STRING(h.x.c_str(), back.x.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_kind_round_trips_with_every_field_set);
@@ -511,5 +534,6 @@ int main(int, char**) {
   RUN_TEST(test_typed_errors);
   RUN_TEST(test_message_stamp_carries_the_year);
   RUN_TEST(test_message_stamp_matches_a_calendar_walk);
+  RUN_TEST(test_e2ntc1_a_notes_row_round_trips_and_a_note_without_one_is_unchanged);
   return UNITY_END();
 }

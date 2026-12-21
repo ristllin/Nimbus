@@ -17,6 +17,7 @@
 #include "nimbus/orch/rbac.h"
 #include "notes_device.h"                         // notesdev::notebook
 #include "orchestrator.h"                         // firstAllowedChat
+#include "device_notice.h"                        // E2-NTC1: the one route
 #include "prefs_subsystem.h"                      // prefs::context - engine 1's /prefs
 #include "skills.h"                               // the shared skill store
 #include "telegram.h"                             // the owner's notice, as engine 1 sends it
@@ -34,8 +35,8 @@ plain::SkillToolDeps s_deps;
 plain::HeldNoteWeb s_web;   // the Rules page's rows and answers, run on tg_poll (the notes' only writer)
 
 void tellOwner(const std::string& text) {
-  const String chat = orchestrator::firstAllowedChat();
-  if (chat.length()) agent::telegram::send(chat, String(text.c_str()), /*block=*/false);
+  // E2-NTC1: the one route; the line quotes the Rules page's answer: fenced.
+  agent::notice::toOwner(String(text.c_str()), orchestrator::firstAllowedChat, /*block=*/false, /*outside=*/true);
 }
 
 // GET /api/prefs: each held note, the owner's and the members', as a pending row the page approves or removes.

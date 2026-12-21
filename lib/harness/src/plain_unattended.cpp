@@ -404,13 +404,18 @@ Status noteBody(tx::TxLog& log, tx::Item& it, const std::string& note) {
 }  // namespace
 
 Status appendOwnerNote(PlainEngine& owner, const std::string& note, uint64_t at) {
+  return appendNote(owner, note, at, tx::NoteClass::Routine);
+}
+
+Status appendNote(PlainEngine& owner, const std::string& note, uint64_t at, tx::NoteClass cls, uint64_t row) {
   tx::HeadState* head = owner.head();
   tx::TxLog* log = owner.deps().log;
   tx::TxArena* arena = owner.deps().arena;
   if (!head || !log || !arena || note.empty()) return Status::fail(Err::InvalidArgument, "plain::appendOwnerNote");
   tx::Item it;
   it.kind = tx::ItemKind::DeviceNote;
-  it.note = tx::NoteClass::Routine;
+  it.note = cls;
+  it.m = row;
   it.q = std::max({head->nextQ, arena->lastQ() + 1, log->lastQ() + 1});
   it.turn = newestTurn(*arena);
   it.t = at;
@@ -483,6 +488,7 @@ Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& i
     sending.state = HeldState::Sent;
     (void)held.put(sending);
     DeliverOutcome o;
+    // notice-route: the sink's append below records the note (ChatBinding::ownerSink; the device's bareSink records)
     (void)owner.deliver(in, o);
     // The text is the note: it must have gone (a stop line alone, when there is no text). Stays; tried again.
     if (n.text.empty() ? !o.statusSent : !o.sent) {

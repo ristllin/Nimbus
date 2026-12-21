@@ -326,6 +326,7 @@ void encodeFields(Writer& w, const Item& it) {
     case ItemKind::DeviceNote:
       fieldStr(w, "x", it.x);
       fieldSlug(w, "cls", noteClassSlug(it.note));
+      fieldU64(w, "m", it.m);   // E2-NTC1: the day-stream row a device notice mirrors (0: none, not written)
       return;
     case ItemKind::Digest:
       fieldStr(w, "x", it.x);
@@ -789,7 +790,7 @@ const FieldRule kFields[] = {
     {"tz", U, readTz},
     TX_STR("ch", U, ch),
     TX_LIST("src", U, src, readU64),
-    TX_NUM("m", U, m),
+    TX_NUM("m", U | H, m),
     TX_LIST("parts", U, parts, readPart),
     TX_STR("tr", T, trigger),
     TX_STR("hd", T, head),

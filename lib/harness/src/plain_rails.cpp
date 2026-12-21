@@ -146,9 +146,10 @@ const RailRow* taintExemptions(size_t& count) {
 bool itemOutside(const tx::Item& it) {
   switch (it.kind) {
     case tx::ItemKind::Result: return it.cls == tx::ResultClass::Outside;
-    case tx::ItemKind::DeviceNote:   // a sub-agent's report; a routine's reply the device fenced as outside
+    case tx::ItemKind::DeviceNote:   // a sub-agent's report; a routine's reply or a device notice the device fenced as outside
       return it.note == tx::NoteClass::Agent ||
-             (it.note == tx::NoteClass::Routine && it.x.find(agent::kOutsideContentOpen) != std::string::npos);
+             ((it.note == tx::NoteClass::Routine || it.note == tx::NoteClass::Notice) &&   // Notice: lane E2-NTC1
+              it.x.find(agent::kOutsideContentOpen) != std::string::npos);
     case tx::ItemKind::User:
       for (const tx::Part& p : it.parts)
         if (p.kind == tx::PartKind::File) return true;

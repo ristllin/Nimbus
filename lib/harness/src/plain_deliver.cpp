@@ -58,6 +58,7 @@ bool blank(const std::string& s) { return s.find_first_not_of(" \t\r\n") == std:
 Status sendPart(const DeliverDeps& deps, const std::string& chat, const std::string& part, size_t i, uint16_t fromPart,
                 DeliverOutcome& out) {
   if (i < fromPart) return Status::success();
+  // notice-route: the model reply: stored by the turn
   if (!deps.channel->send(chat, part)) return Status::fail(Err::Io, "plain::deliverTurn.part");
   out.sent = true;
   out.parts = static_cast<uint16_t>(std::max<size_t>(out.parts, i + 1));
@@ -142,9 +143,9 @@ Status sendReply(const DeliverDeps& deps, const std::string& chat, const Deliver
 
 // The one status line, as its own message (a line over one part: its first part).
 Status sendStatus(const DeliverDeps& deps, const std::string& chat, const std::string& line, DeliverOutcome& out) {
-  const bool sent = line.size() <= nimbus::orch::kTelegramPartBytes
-                        ? deps.channel->send(chat, line)
-                        : deps.channel->send(chat, nimbus::orch::splitDeliverable(line).front());
+  // notice-route: device line: recorded by ChatBinding::deliverRecorded (a turn, a resume) or the owner sink's append
+  const bool sent = deps.channel->send(
+      chat, line.size() <= nimbus::orch::kTelegramPartBytes ? line : nimbus::orch::splitDeliverable(line).front());
   if (!sent) return Status::fail(Err::Io, "plain::deliverTurn.status");
   out.statusSent = true;
   return Status::success();

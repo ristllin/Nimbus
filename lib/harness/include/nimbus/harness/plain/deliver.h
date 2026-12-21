@@ -54,6 +54,7 @@ struct DeliverInput {
   uint16_t fromPart = 0;               // reply parts already sent (skip them)
   StatusLine status = StatusLine::None;
   const std::string* statusText = nullptr;   // the one status line, separate from the reply
+  bool statusOutside = false;   // E2-NTC1: it carries a provider's own words (its stored form differs): fenced when recorded
 };
 
 // Progress, recorded the moment each send succeeds (not when the call returns): when a

@@ -2156,6 +2156,7 @@ void dispatch(String line) {
     esp_task_wdt_delete(nullptr);
     size_t n = agent::tts::synthesizeToFile(txt, "/tts.mp3", "mp3");
     esp_task_wdt_add(nullptr);
+    // notice-route: the test console's media check (test builds only), no person's conversation
     bool ok = n ? agent::telegram::sendMedia(chat, "audio", "/tts.mp3", "Nimbus voice") : false;
     Serial.printf("TTSTG bytes=%u queued=%d\n", (unsigned)n, (int)ok);
     return;
@@ -2193,6 +2194,7 @@ void dispatch(String line) {
                (unsigned long)(millis() / 1000), (unsigned)ESP.getFreeHeap());
       f.close();
     }
+    // notice-route: the test console's media check (test builds only), no person's conversation
     bool ok = agent::telegram::sendMedia(chat, "document", "/tgtest.txt", "Nimbus test document");
     Serial.printf("TGSEND queued=%d chat=%s\n", (int)ok, chat.c_str());
     return;

@@ -9,6 +9,7 @@
 #include "fs_atomic.h"      // flashMounted, writeFileAtomic - the park's flash file
 #include "../sys/psram_static.h"   // psramOrInternalCalloc - the park's records in PSRAM
 #include "orchestrator.h"   // inScheduledTurn, firstAllowedChat - the daily spend notice
+#include "device_notice.h"  // E2-NTC1: the one route
 #include "store.h"          // modelRankPrice - the ledger's prices (CUM-708)
 #include "nimbus/orch/spend_ceiling.h"  // spendFrozen - the freeze reaches the park first
 #include "nimbus/orch/usage_ledger.h"   // setRankPriceSource, setPriceSource (price_lookup.h)
@@ -124,10 +125,16 @@ bool ownerReachable() {
 }
 
 void sendOwnerNotice(const char* provider, const String& text) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-NTC1: the one route (any task: staged off tg_poll), recorded in the owner's conversation.
+  if (agent::notice::toOwner(text, orchestrator::firstAllowedChat, /*block=*/false))
+    alogf("spend: %s daily warning sent", provider);
+#else
   const String owner = orchestrator::firstAllowedChat();
   if (!owner.length()) return;
   alogf("spend: %s daily warning sent", provider);
   agent::telegram::send(owner, text, /*block=*/false);
+#endif
 }
 
 }  // namespace agent::gate

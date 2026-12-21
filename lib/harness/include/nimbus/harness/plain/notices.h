@@ -1,0 +1,116 @@
+#pragma once
+// notices.h - what the device tells a person on its own, in that person's conversation (lane E2-NTC1, PRD v6.1.0 N1).
+//
+// Every device-authored message to a person (a refusal or parked-provider line, a spend or budget notice, the update
+// notice, a status line, a download or rules notice...) is sent, then recorded in the chat it went to: a day-stream row
+// (the durable record, tagged e2 so the earlier engine's import never adds it as an assistant item) and a device note
+// (NoteClass::Notice) in that chat's transcript, which every request of the conversation carries until compaction folds
+// it. The note is "[device sent <message stamp>] <the exact words>"; words from outside the device (a site, a file name,
+// a provider's own reason, text a model wrote) sit inside the outside-content fence, so they never carry the device's
+// authority (plain/rails.h itemOutside). The progress line is never recorded (deliver.h: it has no store).
+//
+// The row is what makes the note durable: a chat whose engine is not resident (another chat holds the one binding, a
+// restart came first, the chat never booted) gets its notes at its next turn by replaying its notice rows newer than the
+// transcript's delivered set (head.json n_rows); a /clear row ends what a later conversation
+// takes. Notices raised on another task are copied into fixed staged slots (StagedNotices) and handled on the chat's task.
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "nimbus/orch/episodic.h"
+
+namespace agent {
+namespace plain {
+
+// The tag of every notice row, the tag that marks its words as from outside, and the one that carries its exact time
+// ("at:<epoch seconds>"; a row's own time has hour resolution only).
+inline constexpr char kNoticeTag[] = "ev:ntc";
+inline constexpr char kNoticeOutsideTag[] = "ev:out";
+inline constexpr char kNoticeAtTag[] = "at:";
+// A /clear row's tag (the earlier engine's conversation.h kClearBoundaryTag; engine 2 writes it, orchestrator_plain.cpp).
+inline constexpr char kNoticeClearTag[] = "ev:clear";
+
+// The row's tags: the caller's own (e.g. "ev:spend", "" for none), the notice tag, the time, the outside mark, "e2".
+std::string noticeRowTags(const std::string& own, uint64_t at, bool outside);
+
+// The note's text: "[device sent 2026-11-17 Tue 13:02] <words>", the words fenced when they came from outside.
+std::string noticeNoteText(const std::string& words, uint64_t at, int16_t tzMinutes, uint16_t dayStartMin, bool outside);
+
+// One notice to replay into a conversation.
+struct NoticeRow {
+  uint64_t id = 0;       // the day-stream row number (tx::rowIdNumber); 0: no row (RAM only)
+  uint64_t at = 0;       // epoch seconds it went
+  std::string text;      // the exact words
+  bool outside = false;
+  int16_t tzMinutes = 0;  // the zone offset at `at` (the caller's clock rule), for the note's stamp
+};
+// From a chat's day-stream rows, newest first (the store's query order), any roles: its notice rows after the newest
+// /clear row (kNoticeClearTag: what came before is another conversation's), oldest first. Which of them a
+// conversation is owed is ChatBinding::owes (the log's delivered set and what RAM shows).
+std::vector<NoticeRow> noticesToReplay(const std::vector<nimbus::orch::EpisodicMessage>& newestFirst);
+
+// Notices raised on a task other than the chat's own: fixed slots, filled and taken by memcpy (the caller holds its
+// spinlock around stage and take; nothing here allocates, logs or blocks). A full ring refuses (counted). Plain data:
+// only ever zero-initialised (a static, or psramStatic).
+template <size_t Slots, size_t TextBytes, size_t ChatBytes = 32>
+class StagedNotices {
+ public:
+  struct Slot {
+    char chat[ChatBytes];   // "" = the owner's chat (resolved on the chat's task)
+    char text[TextBytes];   // cut at TextBytes - 1 bytes (taken: cut back to a character boundary)
+    uint8_t outside;
+    uint8_t block;
+    uint8_t recordOnly;     // it went already (another task's send): only recorded
+  };
+  // Inside the caller's critical section.
+  bool stage(const char* chat, const char* text, bool outside, bool block, bool recordOnly = false) {
+    if (count_ == Slots) {
+      ++refused_;
+      return false;
+    }
+    Slot& s = slots_[(head_ + count_) % Slots];
+    copy(s.chat, chat, ChatBytes);
+    copy(s.text, text, TextBytes);
+    s.outside = outside ? 1 : 0;
+    s.block = block ? 1 : 0;
+    s.recordOnly = recordOnly ? 1 : 0;
+    ++count_;
+    return true;
+  }
+  // Inside the caller's critical section: the oldest into `out` (a plain copy).
+  bool take(Slot& out) {
+    if (!count_) return false;
+    std::memcpy(&out, &slots_[head_], sizeof(Slot));
+    head_ = (head_ + 1) % Slots;
+    --count_;
+    return true;
+  }
+  bool pending() const { return count_ != 0; }
+  // Refusals since the last call (read and cleared in the caller's critical section).
+  uint32_t takeRefused() {
+    const uint32_t n = refused_;
+    refused_ = 0;
+    return n;
+  }
+
+ private:
+  static void copy(char* dst, const char* src, size_t cap) {
+    size_t n = 0;
+    if (src)
+      while (n + 1 < cap && src[n]) ++n;
+    if (n) std::memcpy(dst, src, n);
+    dst[n] = 0;
+  }
+  // Plain data, no initialisers: it lives zeroed in static storage or in PSRAM (psramStatic, a static's zero fill).
+  Slot slots_[Slots];
+  size_t head_, count_;
+  uint32_t refused_;
+};
+
+// A staged slot's text as the person got it, cut back to a whole UTF-8 character when the slot cut it.
+std::string stagedText(const char* text, size_t cap);
+
+}  // namespace plain
+}  // namespace agent

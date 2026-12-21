@@ -36,6 +36,7 @@
 #include "skills.h"                        // skill.list/get/save/delete tools (P7 + v4)
 #endif
 #include "telegram.h"                      // owner alert on agent skill.save
+#include "device_notice.h"                 // E2-NTC1: the one route
 #include "agent_config.h"
 #include "../sys/agent_log.h"
 #include "epi_fs_arduino.h"
@@ -1232,7 +1233,7 @@ void begin() {
     const std::string words = nimbus::orch::refusalNotice(prov.c_str(), nimbus::orch::ParkKind::Billing,
                                                           nimbus::orch::parkCauseFor(raw), status, "") +
         " Memories shared meanwhile are kept on the device and stored once it works again.";
-    agent::telegram::send(owner, String(words.c_str()), /*block=*/false);
+    agent::notice::toOwner(String(words.c_str()), orchestrator::firstAllowedChat);   // E2-NTC1: recorded too
   };
   // Lane J: an every-reply mem_write item (standing:true) routes to the owner's
   // standing rules instead of the vector store; the prefs context carries the

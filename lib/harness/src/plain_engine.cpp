@@ -399,8 +399,15 @@ class TurnRun {
   }
 
   // E2-OWN1 (B2c): the device's facts for this chat since its last turn, stored as Notice notes after the message.
+  // E2-NTC1: an owed notice's note carries its row (h.m); the log counts it delivered once storage holds it.
   void deviceFacts(const TurnInput& in) {
-    for (const std::string& n : in.notes) (void)note(n, tx::NoteClass::Notice);
+    for (size_t i = 0; i < in.notes.size(); ++i) {
+      tx::Item& h = blank(tx::ItemKind::DeviceNote);
+      h.x = in.notes[i];
+      h.note = tx::NoteClass::Notice;
+      h.m = i < in.noteRows.size() ? in.noteRows[i] : 0;
+      (void)put(h);
+    }
   }
 
   // A person's own message (never a routine, a report, a notice or a resumed run).
@@ -2693,6 +2700,7 @@ class TurnRun {
     (void)d_.log->flushHeld(*d_.arena);   // E2-BFIX1: the turn's buffers are gone; what storage refused goes now, in order
     heldWritten();
     closingFacts();
+    // notice-route: the reply (stored by the turn) and the status line (recorded by ChatBinding::deliverRecorded)
     deliver();
     Status st = storeDelivery();   // the d item and afterDeliver, before the scan below allocates
     afterDeliver();
@@ -2827,18 +2835,23 @@ class TurnRun {
     if (!t_.out.statusSent && t_.statusRef) {
       in.status = t_.status;
       in.statusText = t_.statusRef;
+      in.statusOutside = t_.storedLine() != *t_.statusRef;
     }
+    // notice-route: the reply (stored by the turn) and the status line (recorded by ChatBinding::deliverRecorded)
     const Status st = d_.deliver ? d_.deliver(in, t_.out) : deliverTurn(DeliverDeps{d_.channel, d_.hooks, d_.log}, in, t_.out);
     if (st.notImplemented()) sendEach(in);
     t_.deliverDone = withText;
   }
   void sendEach(const DeliverInput& in) {
     if (!d_.channel || !d_.channel->send) return;
+    // notice-route: the model reply: stored by the turn
     if (in.text && !in.text->empty() && d_.channel->send(t_.ctx.chatId, *in.text)) {
       t_.out.sent = t_.out.replyDone = true;
       t_.out.parts = 1;
       t_.out.bytes = (uint32_t)in.text->size();
     }
+    // The status line here only when the host's deliver answers notImplemented (the binding's never does).
+    // notice-route: device line: an engine without a binding (tests, the harness lab) records nothing
     if (in.statusText && !in.statusText->empty() && d_.channel->send(t_.ctx.chatId, *in.statusText))
       t_.out.statusSent = true;
   }
@@ -2934,6 +2947,7 @@ class TurnRun {
   // refused again, the memory line alone (the status step stands apart from the text step).
   void deliverAfterRefusal() {
     try {
+      // notice-route: the reply (stored by the turn) and the status line (recorded by ChatBinding::deliverRecorded)
       deliver();
       return;
     } catch (const std::bad_alloc&) {
@@ -2945,6 +2959,7 @@ class TurnRun {
       t_.storedRef = &c_.memoryStored;
     }
     try {
+      // notice-route: the reply (stored by the turn) and the status line (recorded by ChatBinding::deliverRecorded)
       deliver(false);
     } catch (const std::bad_alloc&) {
     }
@@ -3014,16 +3029,32 @@ Status PlainEngine::rebuildLast(size_t exchange, HttpRequest& out, tx::ArenaAllo
   return rebuildRequest(in, out);
 }
 
+namespace {
+// No memory for a turn's state: the person still hears the memory line, through the host's deliver (E2-NTC1: the
+// binding's records what went out), else the bare channel.
+void noMemoryNotice(const EngineDeps& deps, const TurnCtx& ctx, const std::string& line) {
+  try {
+    DeliverInput d;
+    d.turn = &ctx;
+    d.status = StatusLine::CrashNotice;
+    d.statusText = &line;
+    DeliverOutcome o;
+    // notice-route: device line: recorded by the host's deliver (ChatBinding::deliverRecorded)
+    if (deps.deliver) (void)deps.deliver(d, o);
+    // notice-route: device line: no host deliver (an engine without a binding: tests, the harness lab), not recorded
+    else if (deps.channel && deps.channel->send) (void)deps.channel->send(ctx.chatId, line);
+  } catch (const std::bad_alloc&) {
+  }
+}
+}  // namespace
+
 Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
   out = TurnOutcome{};
   if (!depsReady(deps_) || !chat_ || !chat_->booted) return Status::fail(Err::InvalidArgument, "plain::PlainEngine::runTurn");
   std::unique_ptr<Turn> t(new (std::nothrow) Turn());
   if (!t) {   // not even the turn's state: the owner still hears it (nothing was stored)
     out.status = StatusLine::CrashNotice;
-    try {
-      if (deps_.channel && deps_.channel->send) (void)deps_.channel->send(in.ctx.chatId, chat_->memoryLine);
-    } catch (const std::bad_alloc&) {
-    }
+    noMemoryNotice(deps_, in.ctx, chat_->memoryLine);
     return Status::fail(Err::TooLarge, "plain::PlainEngine::runTurn.memory");
   }
   // Items stored between turns (the compaction driver's digests, the resume seam's items at
@@ -3194,6 +3225,24 @@ void shiftPointers(std::string& s, uint64_t lastRamQ, uint64_t shift) {
 
 uint32_t turnRoom(uint64_t shift) { return static_cast<uint32_t>(std::min<uint64_t>(shift, UINT32_MAX / 2)); }
 
+// The first append fixes the shifts; a later line the log counted that is not ours moves them on.
+void shiftFor(PlainEngine::ChatState& c, const tx::Item& it, uint64_t storedNext) {
+  if (!c.shiftSet) {
+    c.qShift = storedNext > it.q ? storedNext - it.q : 0;
+    c.turnShift = it.turn && storedNext > it.turn ? turnRoom(storedNext - it.turn) : 0;
+    c.shiftSet = true;
+  } else if (it.q + c.qShift < storedNext) {   // a line the log counted that is not ours
+    const uint64_t extra = storedNext - (it.q + c.qShift);
+    c.qShift += extra;
+    c.turnShift = turnRoom(c.turnShift + extra);
+  }
+}
+
+// E2-NTC1: a notice note the stored conversation holds already (its row in the log's delivered set).
+bool heldOnCard(const tx::Item& it, const tx::TxLog& log) {
+  return it.kind == tx::ItemKind::DeviceNote && it.note == tx::NoteClass::Notice && it.m && log.delivered(it.m);
+}
+
 // The RAM items after the stored conversation, in order, each once (lane E2-STORE, finding S5).
 // The first append fixes the shifts: q past the stored next q, turn past it too (a turn number
 // is never above its items' q). A refusal stops the merge with what is left still in RAM; the
@@ -3205,16 +3254,11 @@ Status mergeRam(const EngineDeps& deps, PlainEngine::ChatState& c) {
     Status st = deps.arena->get(i, it);
     if (!st.ok()) return st;
     if (it.q <= c.mergedThru) continue;
-    const uint64_t storedNext = deps.log->lastQ() + 1;
-    if (!c.shiftSet) {
-      c.qShift = storedNext > it.q ? storedNext - it.q : 0;
-      c.turnShift = it.turn && storedNext > it.turn ? turnRoom(storedNext - it.turn) : 0;
-      c.shiftSet = true;
-    } else if (it.q + c.qShift < storedNext) {   // a line the log counted that is not ours
-      const uint64_t extra = storedNext - (it.q + c.qShift);
-      c.qShift += extra;
-      c.turnShift = turnRoom(c.turnShift + extra);
+    if (heldOnCard(it, *deps.log)) {
+      c.mergedThru = it.q;
+      continue;
     }
+    shiftFor(c, it, deps.log->lastQ() + 1);
     const uint64_t ramQ = it.q;
     it.q += c.qShift;
     if (it.turn) it.turn += c.turnShift;

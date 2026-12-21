@@ -75,6 +75,7 @@ inline constexpr size_t kHeadMaxBytes = 16384;        // head.json, crc tail inc
 inline constexpr size_t kHeadMaxPinned = 64;          // HeadState::pinned entries
 inline constexpr size_t kHeadMaxRefusedPhotos = 16;  // HeadState::refusedPhotos entries
 inline constexpr size_t kHeadMaxString = 128;         // profile and each pinned entry
+inline constexpr size_t kHeadMaxNoticeRows = 64;      // head.json n_rows (the replay window's notice rows at most)
 inline constexpr size_t kBulkMaxBytes = 512 * 1024;   // one bulk payload
 inline constexpr size_t kBulkChunkBytes = 32 * 1024;  // one bulk append: about 50 ms of card lock (Ruling 19)
 
@@ -120,6 +121,8 @@ struct HeadState {
   uint64_t thruOffset = 0;      // byte offset in thruSeg just past thru's line (fill start)
   uint64_t hw = 0;              // highest Telegram update id seen on this chat (u.src)
   uint64_t mHi = 0;             // newest day-stream row mirrored (u.m; re-entry rule)
+  // Lane E2-NTC1: head.json also keeps "n_rows", the log's delivered set (TxLog::delivered: a list of decimal strings,
+  // written only when not empty: v6.0.1 skips it); it is read into the log, not into HeadState.
   std::string profile;          // tx::profileSlug of the newest t item
   std::vector<std::string> pinned;   // kept only here: a rebuild cannot recover it
   uint64_t lastReqAt = 0;       // epoch seconds of the last head request on this chat
@@ -129,6 +132,9 @@ struct HeadState {
   // kHeadMaxRefusedPhotos, the oldest given up first): each renders as its line after a restart too.
   std::vector<std::string> refusedPhotos;
 };
+
+// Lane E2-NTC1: `row` into a delivered set (no repeat, no order); over kHeadMaxNoticeRows the lowest leaves.
+void addNoticeRow(std::vector<uint64_t>& rows, uint64_t row);
 
 // Where an item went: a failed append leaves the item in RAM, not stored, and the
 // model sees one device line about it (PRD section 2, "no card").
@@ -226,12 +232,20 @@ class TxLog {
   uint32_t heldCount() const { return held_; }
   // Items given up since this log was made: held, then never written (a hole on storage).
   uint32_t lostCount() const { return lost_; }
+  // Lane E2-NTC1: is the note of device-notice row `row` on storage? The set open() folds (head.json's n_rows and
+  // every notice line after it, a union) and every notice line this log has written since (at once, a held one once
+  // flushed, a merge's append). writeHead keeps it in head.json.
+  bool delivered(uint64_t row) const;
+  void noteDelivered(uint64_t row) { addNoticeRow(delivered_, row); }
 
  private:
   TxFiles& files_;
   std::string chatKey_;
   std::string dir_;
   std::string line_;            // the encode buffer, reused (keeps its capacity)
+  std::vector<uint64_t> delivered_;                          // E2-NTC1: notice rows on storage (see delivered())
+  std::vector<uint64_t> heldNotices_;   // E2-NTC1: q, row, q, row... of the notice notes store() holds
+  void heldStored(uint64_t q);
   bool open_ = false;
   bool tailTorn_ = false;       // the open segment does not end on a line end
   bool needsSync_ = false;      // an append was refused: check the segment size first
@@ -253,7 +267,7 @@ class TxLog {
   Status syncTail();
   Status segments(std::vector<uint32_t>& out);
   Status provenFresh();
-  Status readHeadFile(const std::string& path, HeadState& out);
+  Status readHeadFile(const std::string& path, HeadState& out);   // its n_rows into delivered_ (E2-NTC1)
   Status checkHead(const HeadState& head, const std::vector<uint32_t>& segs);
   bool lastLineOk(const HeadState& head);
   bool lineBefore(const std::string& path, uint64_t end, LineHeader& lh);

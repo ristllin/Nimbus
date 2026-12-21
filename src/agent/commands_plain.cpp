@@ -60,6 +60,7 @@ String selfTag(const String& chatId) {
   return ownChannel(chatId) ? String() : String(nimbus::sys::deviceName().c_str()) + ": ";
 }
 
+// notice-route: a slash command's reply: the command is no message of the conversation (E2-NTC1 open item)
 void say(const String& chatId, const String& body) { deliver(chatId, body, /*system=*/true); }
 
 // /play, as engine 1 answers it.

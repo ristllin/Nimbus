@@ -228,6 +228,11 @@ OwnerSink::Recheck recheckVerdict(bool answered, bool endTurn, const std::string
 // takes its q after it. TooLarge when the arena is full (the note is stored on the card only and
 // the next restart fill brings it back); InvalidArgument before boot.
 Status appendOwnerNote(PlainEngine& owner, const std::string& note, uint64_t at);
+// The same append for any note class (lane E2-NTC1: a device notice is NoteClass::Notice), mirroring day-stream row
+// `row` (0: none): the item carries it (h.m), and the log counts the row delivered once storage holds the note (at
+// once, or when a held note is flushed), so a replay of the chat's notice rows never adds it again.
+Status appendNote(PlainEngine& owner, const std::string& note, uint64_t at, nimbus::orch::tx::NoteClass cls,
+                  uint64_t row = 0);
 
 // The owner's quiet hours as the policy reads them (self_wakeup.h: 22:00 to the owner's end).
 struct QuietHours {

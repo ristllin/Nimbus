@@ -109,6 +109,10 @@
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/chat_commands.h"   // readGeneration, writeGeneration - /clear (P7)
 #include "nimbus/harness/plain/held_mark.h"       // E2-Z34: the restart line's mark carries its boot
+#include "nimbus/harness/plain/notices.h"         // E2-NTC1: the device's own messages in the conversation
+#include "nimbus/orch/tx/old_engine.h"            // rowIdNumber (E2-NTC1)
+#include "device_notice.h"                        // notice::drainStaged (E2-NTC1)
+#include <algorithm>
 #include "nimbus/harness/plain/chat_photos.h"
 #include "nimbus/harness/plain/flash_carry.h"   // E2-Z15 item 12: the carry to the card
 #include "nimbus/harness/plain/head_gate.h"   // engine 1's gates: inbound screen, provider limit, park (E2-FIX14)
@@ -352,9 +356,11 @@ bool sendOnePart(const std::string& chat, const std::string& part) {
   const String c(chat.c_str());
   if (localChat(c)) {
     bool queued = false;
+    // notice-route: the model reply (stored by the turn) or a device line (recorded by sendDevice, deliverRecorded, bareSink)
     const bool delivered = deliver(c, String(part.c_str()), /*system=*/false, &queued);
     return delivered && queued;
   }
+  // notice-route: the model reply (stored by the turn) or a device line (recorded by sendDevice, deliverRecorded, bareSink)
   return telegram::sendPart(c, part);
 }
 
@@ -791,7 +797,7 @@ bool settingsSame(const plain::ChatBindingConfig& c) {
          c.profile == ownerProfile();
 }
 
-bool sayInstead(const String& chatId, const char* line);   // below
+bool sayInstead(const String& chatId, const char* line, bool outside = false);   // below
 
 // E2-Z24 (review item 15): the no-tier case of residentFor (plain::noTierResident).
 plain::ChatBinding* noTierResident(const String& chatId, bool same, bool& keep, bool owner, bool residentOwner) {
@@ -902,7 +908,7 @@ plain::Status railKeep(const plain::TurnCtx& t, const plain::ToolCall& c) {
   return r.success ? plain::Status::success() : plain::Status::fail(nimbus::orch::tx::Err::InvalidArgument, "e2.rails.kept");
 }
 
-bool sayInstead(const String& chatId, const char* line);   // below
+bool sayInstead(const String& chatId, const char* line, bool outside);   // below
 
 // G11: a Telegram chat with no access (an explicit Unknown row: the owner revoked it; a stranger on a
 // public-mode device) gets no turn. The device's own chats (web, voice, serial) are the owner's.
@@ -978,6 +984,7 @@ void progressHooks(plain::ChatBindingDeps& d, const String& chatId) {
   d.progress.send = [](const std::string& chat, const std::string& text, int64_t& msgId) {   // the line (RB-E3)
     msgId = 0;   // a new line each time: no edit on this path
     bool left = false;
+    // notice-route: the progress line: edited in place, never recorded (deliver.h ProgressDeps)
     const bool ok = telegram::turnProgressLine(String(chat.c_str()), String(text.c_str()), &left);
     if (!left) msgId = plain::kProgressNotSent;   // E2-PROG1: nothing reached Telegram, the line may be tried again
     return ok;
@@ -1064,6 +1071,95 @@ void bindTurnTools(plain::ChatBindingDeps& d) {
   connectortools::usePace(turnPace);   // E2-Z72's pace: after the request and at every chunk of the answer
 }
 
+// ---- lane E2-NTC1: what the device tells a person, in that person's conversation ---------------------------------
+// Every device-authored message is recorded in the chat it went to (agent::notice, device_notice.h): its day-stream row
+// (tagged e2: never imported as an assistant item) is the durable record, and a "[device sent <stamp>] <words>" note
+// joins the chat's transcript at once when the chat is resident and idle, else at the chat's next turn
+// (ChatMessage::owed: the rows ChatBinding::owes, not in the log's delivered set nor shown in RAM, appended after the
+// turn reloads the stored conversation, before the message). A chat booted again (a restart, the one binding moving) is owed a
+// replay once. No chat is booted for a notice. tg_poll only.
+std::vector<std::string> s_noticeDue;   // chats owed a replay
+constexpr uint32_t kNoticeReplayHours = 7 * 24;   // the rows a replay reads: this chat's newest of the last week
+constexpr int kNoticeReplayRows = 64;
+
+bool noticeDue(const std::string& chat) {
+  return std::find(s_noticeDue.begin(), s_noticeDue.end(), chat) != s_noticeDue.end();
+}
+void markNoticeDue(const std::string& chat) {
+  if (!noticeDue(chat)) s_noticeDue.push_back(chat);
+}
+
+uint64_t noticeNow() {
+  const time_t t = time(nullptr);
+  return t >= 1000000000 ? (uint64_t)t : 0;
+}
+// The zone offset at the notice's own time (a replay across a zone change keeps its stamp).
+int16_t noticeTz(uint64_t at) { return (int16_t)utcOffsetAt((uint32_t)(at ? at : (uint64_t)time(nullptr))); }
+
+// The chat's newest day-stream rows of the last week (newest first): a notice older than its newest 64 rows was taken
+// by a turn of the chat already.
+std::vector<nimbus::orch::EpisodicMessage> noticeRows(const std::string& chat) {
+  nimbus::orch::MsgQuery q;
+  q.sessionId = chat;
+  q.haveKind = true;
+  q.kind = nimbus::orch::MsgKind::Message;
+  q.limit = kNoticeReplayRows;
+  const uint32_t now = memory::nowHours();
+  q.sinceHours = now > kNoticeReplayHours ? now - kNoticeReplayHours : 0;
+  memory::Lock lk;
+  return memory::episodic().query(q);
+}
+
+// What `b`'s chat may be owed (its notice rows since its last /clear; the turn takes those ChatBinding::owes after its
+// reload), taken off the due list. A turn that leaves one owed puts the chat back on the list (turnWithNotes).
+std::vector<plain::NoticeRow> takeOwed(const plain::ChatBinding& b, const std::string& chat) {
+  std::vector<plain::NoticeRow> owed;
+  if (!noticeDue(chat)) return owed;
+  {
+    PsramFirstScope psram;
+    owed = plain::noticesToReplay(noticeRows(chat));
+  }
+  for (plain::NoticeRow& r : owed) r.tzMinutes = noticeTz(r.at);
+  s_noticeDue.erase(std::remove(s_noticeDue.begin(), s_noticeDue.end(), chat), s_noticeDue.end());
+  return owed;
+}
+
+// A booted chat becomes the resident one and is owed a replay of its notices (once).
+void becomeResident(std::unique_ptr<plain::ChatBinding> b, const String& chatId) {
+  s_chat = std::move(b);
+  markNoticeDue(std::string(chatId.c_str(), chatId.length()));
+}
+
+}  // namespace
+
+void recordNotice(const String& chatId, const String& text, const char* ownTag, bool outside) {
+  if (!chatId.length() || !text.length()) return;
+  if (noAccess(chatId)) return;   // a chat that cannot converse has no conversation to keep it in
+  const std::string chat(chatId.c_str(), chatId.length());
+  const std::string words(text.c_str(), text.length());
+  const uint64_t at = noticeNow();
+  const String tags(plain::noticeRowTags(ownTag ? ownTag : "", at, outside).c_str());
+  const uint64_t row = nimbus::orch::tx::rowIdNumber(
+      std::string(memory::captureMessage(chat.c_str(), "assistant", nimbus::orch::MsgKind::Message, text, "", tags).c_str()));
+  const bool ready = !noticeDue(chat) && s_chat && s_chat->config().chatId == chat;
+  if (ready && s_chat->appendNotice(words, at, noticeTz(at), row, outside).ok()) return;
+  if (row) return markNoticeDue(chat);
+  alogf("e2: a notice to %s has no stored row and the chat could not take it now: not kept", chat.c_str());
+}
+
+namespace {
+
+// E2-NTC1: every device line a binding sends is recorded as it went (the one choke, ChatBinding::sendDevice and
+// deliverRecorded). The binding is busy meanwhile, so recordNotice keeps the chat due (no append mid-turn).
+void recordSentLine(const std::string& chat, const std::string& line, bool outside) {
+  recordNotice(String(chat.c_str()), String(line.c_str()), "", outside);
+}
+// A binding's channel: one part to the chat, and what it sends of its own recorded as it went.
+void channelDeps(plain::ChatBindingDeps& d) {
+  d.sendPart = sendOnePart;
+  d.recordLine = recordSentLine;
+}
+
 plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   s_noStartWhy = nullptr;
   const plain::SlotSettings set = slotSettings();
@@ -1103,7 +1199,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   d.transport = &s_transport;
   d.files = &txFiles();   // G61: the card, or the flash tier with no card
   d.registry = &memory::registry();
-  d.sendPart = sendOnePart;
+  channelDeps(d);
   d.key = [provider] { return keyOf(provider); };
   d.pinnedNotes = [](const nimbus::orch::Principal& who) { return notesdev::pinnedNotesFor(who); };
   d.compactCtl = deviceCompactCtlIO();
@@ -1180,7 +1276,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
         (unsigned)h.readBytes);
   logImport(*b);
   if (!st.ok()) return nullptr;
-  s_chat = std::move(b);
+  becomeResident(std::move(b), chatId);   // E2-NTC1: and it takes its owed notices once
   tellTextMode(chatId, head);
   return s_chat.get();
 }
@@ -1451,10 +1547,13 @@ void leaveToImport(const String& chatId) {
   }
 }
 
-// One device line instead of a turn (system provenance, never model text).
-bool sayInstead(const String& chatId, const char* line) {
+// One device line instead of a turn (system provenance, never model text). E2-NTC1: what went out is recorded in
+// the chat's conversation (`outside`: the line carries a service's own words, fenced).
+bool sayInstead(const String& chatId, const char* line, bool outside) {
   bool queued = false;
+  // notice-route: sayInstead: recorded below
   const bool sent = deliver(chatId, String(line), /*system=*/true, &queued);
+  if (sent && queued) recordNotice(chatId, String(line), "", outside);
   return sent && queued;
 }
 
@@ -1615,14 +1714,33 @@ void turnRows(const plain::ChatBinding& b, const String& chatId, const plain::Ch
   if (out.delivered && !out.text.empty())   // the reply as it left (after the owner's output rules)
     memory::captureMessage(chatId.c_str(), "assistant", nimbus::orch::MsgKind::Message, historyText(b, out), "",
                            turnTags(msg.m));
-  else if (!out.statusStored.empty())   // the line without a provider's reason: a model may read this row
-    memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message,
-                           String(out.statusStored.c_str()), "", "e2");
+  // E2-NTC1: the turn's status line is recorded where it went out (ChatBinding::deliverRecorded, d.recordLine).
   if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);   // G41: once per turn
 }
 
 // One turn of `b` for `msg` (its day-stream row already written) and what follows it: the figures,
 // the answer's history row, the deferred effects, the skill lines. Returns whether a part went out;
+// E2-OWN1 (B2c): the facts kept for this chat ride its turn as device notes, and (E2-NTC1) what the device told it
+// since its transcript's mark; a turn that did not start keeps both.
+plain::Status turnWithNotes(plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg,
+                            std::vector<plain::NoticeRow> owed, plain::TurnOutcome& out) {
+  const std::string noteKey(chatId.c_str(), chatId.length());
+  b.owe(std::move(owed));
+  plain::Status st;
+  if (s_chatNotes.size()) {
+    plain::ChatMessage withNotes = msg;
+    withNotes.notes = s_chatNotes.take(noteKey);
+    st = b.turn(withNotes, out);
+    if (!st.ok() && st.err == nimbus::orch::tx::Err::Busy) s_chatNotes.putBack(noteKey, withNotes.notes);
+  } else {
+    st = b.turn(msg, out);
+  }
+  // Whatever way the turn returned (Busy, before boot, a report run before, held): a row still owed keeps the chat due;
+  // never owed and not due at once.
+  if (b.owedAfter(b.owedRows())) markNoticeDue(noteKey);
+  return st;
+}
+
 // `status` (optional) is the binding's answer (Busy: the turn did not start, nothing stored).
 bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg, plain::Status* status = nullptr,
              bool* replied = nullptr) {
@@ -1631,6 +1749,9 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   plain::TurnOutcome out;
   plain::Status st;
   const uint32_t t0 = millis();
+  // E2-NTC1: what the device told this chat since its transcript's mark rides this turn (before the message, after the
+  // binding reloads its stored conversation).
+  std::vector<plain::NoticeRow> owed = takeOwed(b, std::string(chatId.c_str(), chatId.length()));
   // The crash journal (E2-FIX12): a restart inside this turn (a kept message's too) names its chat at the
   // next boot, where the engine resumes it once (bootLostChat).
   journalTurn(chatId, msg);
@@ -1641,16 +1762,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   s_fileIdChat = providers::uploadsPhotosFor(b.config().provider, b.config().routed) ? b.config().chatKey : std::string();
   {
     PsramFirstScope psramFirst;
-    // E2-OWN1 (B2c): the facts kept for this chat ride its turn as device notes; a turn that did not start keeps them.
-    const std::string noteKey(chatId.c_str(), chatId.length());
-    if (s_chatNotes.size()) {
-      plain::ChatMessage withNotes = msg;
-      withNotes.notes = s_chatNotes.take(noteKey);
-      st = b.turn(withNotes, out);
-      if (!st.ok() && st.err == nimbus::orch::tx::Err::Busy) s_chatNotes.putBack(noteKey, withNotes.notes);
-    } else {
-      st = b.turn(msg, out);
-    }
+    st = turnWithNotes(b, chatId, msg, std::move(owed), out);
   }
   s_fileIdChat.clear();
   s_turnArcSinceMs.store(0, std::memory_order_relaxed);
@@ -1909,7 +2021,7 @@ bool answeredBeforeTurn(const String& text, const String& fromName, const String
   gate = plain::gateMessage(gateDeps(), chatId.c_str(), text.c_str(), /*personWrote=*/true);
   if (gate.verdict == plain::GateVerdict::Blocked) {   // engine 1: no turn, nothing kept, its one line
     alogf("moderation: inbound blocked (chat=%s)", chatId.c_str());
-    sent = sayInstead(chatId, gate.line.c_str());
+    sent = sayInstead(chatId, gate.line.c_str(), gate.outside);
     return true;
   }
   if (gate.verdict != plain::GateVerdict::Held) return false;
@@ -1918,7 +2030,7 @@ bool answeredBeforeTurn(const String& text, const String& fromName, const String
         gate.line.empty() ? "the person was told this episode" : "the person is told");
   captureOwnerRow(text, fromName, chatId, false);
   leaveToImport(chatId);
-  sent = !gate.line.empty() && sayInstead(chatId, gate.line.c_str());
+  sent = !gate.line.empty() && sayInstead(chatId, gate.line.c_str(), gate.outside);
   return true;
 }
 
@@ -1931,7 +2043,7 @@ bool heldAfterAll(const String& text, const String& chatId) {
   const plain::MessageGate gate = plain::gateMessage(g, chatId.c_str(), text.c_str(), /*personWrote=*/true);
   handBack(gate.probe);
   alogf("e2: the fall-back for %s closed before the turn: %s", chatId.c_str(), gate.why);
-  return !gate.line.empty() && sayInstead(chatId, gate.line.c_str());
+  return !gate.line.empty() && sayInstead(chatId, gate.line.c_str(), gate.outside);
 }
 
 // G101: engine 1's one-time notice that a refreshed model list dropped the owner's stored head or helper model
@@ -1942,8 +2054,7 @@ void takeModelNoticeFor(const String& chatId) {
   const std::string text = store::takeModelNotice();
   if (text.empty()) return;
   const String line(text.c_str());
-  sayInstead(chatId, line.c_str());
-  memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message, line);
+  sayInstead(chatId, line.c_str());   // E2-NTC1: recorded in his conversation (it was a "system" row nothing read)
 }
 
 // E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers, the conversations and the members'
@@ -1967,7 +2078,7 @@ void carryFlashOnce() {
   alogf("e2: flash carried to the card: conversations=%u current=%u stayed=%u unreached=%u kept=%u bytes=%u notes=%u",
         (unsigned)r.conversations, (unsigned)r.current, (unsigned)r.stayed, (unsigned)r.unreached, (unsigned)r.kept,
         (unsigned)r.bytes, (unsigned)notesCarried);
-  const String owner = telegram::ownerChat();
+  const String owner = notice::ownerChat();   // E2-NTC1: the one resolver
   const char* line = r.kept ? kFlashCarryKeptLine : kFlashCarriedLine;   // the counts are in the log line above
   if (r.kept || r.conversations || notesCarried) (void)sayInstead(owner.length() ? owner : String("web"), line);
 }
@@ -2283,12 +2394,11 @@ void drainUpdateNotice() {
   memcpy(s_noticeOut, s_noticeText, kNoticeBytes);
   s_noticePending = false;
   portEXIT_CRITICAL(&s_noticeMux);
-  const String chat = telegram::ownerChat();
+  const String chat = notice::ownerChat();
   if (chat.length() == 0) return;   // nowhere to deliver: dropped, as on engine 1
-  const String text(s_noticeOut);
-  telegram::send(chat, text, /*block=*/false);
-  // Into the chat's history at once (engine_api.h), as engine 1's recordNotice does.
-  memory::captureMessage(chat.c_str(), "system", nimbus::orch::MsgKind::Message, text);
+  // E2-NTC1: sent and recorded in his conversation (the "system" row before was read by nothing: the regression of
+  // engine 1's recordNotice, which stored it as his chat's assistant row).
+  (void)notice::toChat(chat, String(s_noticeOut), /*block=*/false);
 }
 
 // The owner chat's engine boots before its first message, so the seen index holds what the card
@@ -2322,19 +2432,13 @@ void bootOwnerChat() {
 void onResumed(const std::string& chat, const plain::ResumeReport& r) {
   using BootAction = nimbus::orch::intents::BootAction;
   const plain::TurnOutcome& out = r.outcome;
-  std::string assistant, system;
-  if (r.action == BootAction::Resume) {
-    if (out.delivered && !out.text.empty()) assistant = out.text;
-    else system = out.statusStored;
-  } else if (r.action == BootAction::SendStored) {
-    assistant = r.text;
-  } else if (r.action == BootAction::Notice) {
-    system = r.text;
-  }
+  std::string assistant;
+  if (r.action == BootAction::Resume && out.delivered) assistant = out.text;
+  if (r.action == BootAction::SendStored) assistant = r.text;
   if (!assistant.empty())
     memory::captureMessage(chat.c_str(), "assistant", nimbus::orch::MsgKind::Message, String(assistant.c_str()), "", "e2");
-  else if (!system.empty())
-    memory::captureMessage(chat.c_str(), "system", nimbus::orch::MsgKind::Message, String(system.c_str()), "", "e2");
+  // E2-NTC1: the crash notice and a resumed turn's status line are recorded where they went out (the binding's
+  // deliverRecorded, d.recordLine), as a turn's are.
   if (r.action == BootAction::Resume) runDeferred(out.deferred, String(chat.c_str()));
 }
 
@@ -2422,7 +2526,8 @@ plain::QuietHours quietNow() {
 int16_t tzNow() { return (int16_t)utcOffsetAt((uint32_t)time(nullptr)); }
 
 // The chat a fire delivers to with no binding (a head engine 2 cannot boot): the reminder's text
-// still goes, through the same one-part send; nothing is appended to a transcript.
+// still goes, through the same one-part send. E2-NTC1: with no transcript to append to, what went is recorded as the
+// device's notice (its row; the chat's next turn takes it). Only a reminder goes here (a routine waits), so no outside.
 plain::OwnerSink bareSink(const std::string& chatId) {
   static Channel ch;
   ch.send = sendOnePart;
@@ -2430,8 +2535,13 @@ plain::OwnerSink bareSink(const std::string& chatId) {
   plain::OwnerSink s;
   s.chatKey = chatId;
   s.chatId = chatId;
-  s.deliver = [](const plain::DeliverInput& in, plain::DeliverOutcome& out) {
-    return plain::deliverTurn(plain::DeliverDeps{&ch, nullptr, nullptr}, in, out);
+  s.deliver = [chatId](const plain::DeliverInput& in, plain::DeliverOutcome& out) {
+    const plain::Status st = plain::deliverTurn(plain::DeliverDeps{&ch, nullptr, nullptr}, in, out);
+    // What went: the whole reminder (every part), else its stop line (one short device line, never over one part).
+    const String chat(chatId.c_str());
+    if (out.replyDone && in.text) recordNotice(chat, String(in.text->c_str()), "", false);
+    else if (out.statusSent && in.statusText) recordNotice(chat, String(in.statusText->c_str()), "", false);
+    return st;
   };
   s.append = [chatId](const std::string&, uint64_t) {
     alogf("e2: reminder to %s sent with no transcript (the chat could not start)", chatId.c_str());
@@ -2740,7 +2850,7 @@ void tellBack() {
   }
   const String host = store::resolvedOrchHost();
   const std::string model = provider == host.c_str() ? std::string(store::orchModel(host).c_str()) : std::string();
-  const String owner = telegram::ownerChat().length() ? telegram::ownerChat() : String("web");
+  const String owner = notice::ownerChat().length() ? notice::ownerChat() : String("web");   // E2-NTC1: the one resolver
   alogf("e2: %s answers again: the owner is told", provider.c_str());
   (void)sayInstead(owner, plain::backLine(provider, model).c_str());
 }
@@ -2944,8 +3054,13 @@ JobEngine::Deps buildJobDeps() {
   // stack gate resolves such a call to every handler of that signature, itself included).
   d.deliver = [](const std::string& chatId, const std::string& text) {
     const String body(text.c_str());
-    if (!deliver(String(chatId.c_str()), body, /*system=*/true)) return;   // screened out: never captured
+    bool queued = false;
+    // notice-route: device line: recorded below (recordNotice), once the reply queue took it
+    if (!deliver(String(chatId.c_str()), body, /*system=*/true, &queued)) return;   // screened out: never captured
     memory::captureMessage(chatId.c_str(), "tool", nimbus::orch::MsgKind::Message, body, "", agent::kJobDeliveryTag);
+    // E2-NTC1: and in the person's conversation, fenced (a job's line may carry a sub-agent's words); tg_poll (the
+    // job pump runs in orchTick, the poll task's tick).
+    if (queued) recordNotice(String(chatId.c_str()), body, "", true);
   };
   // G40: engine 1's ring, panel and sound wiring (orchestrator_e1.cpp buildJobDeps): each job's state as an
   // attention event in its provider's colour (sound_fx plays done, error and needs-you from it), the spawn cue.
@@ -3152,6 +3267,7 @@ int pollJobs() {
   answerKeptMessages();   // and those kept, answered in order once their chat's read-in ended
   drainTerminates();      // the journal's staged terminates (web stops), on the journal's writer task
   drainUpdateNotice();    // the fixed post-update notice - tg_poll only
+  notice::drainStaged();  // E2-NTC1: notices raised on other tasks, sent and recorded here
   drainConvClear();       // the web page's "Clear conversation" (E2-FIX14)
   // Lane E2-SCHED: the loops tick (at most one due entry; 20 s-gated, heap and Wi-Fi guarded inside)
   // and the outboxes of routine notes. tg_poll, between turns.

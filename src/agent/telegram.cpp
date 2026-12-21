@@ -34,6 +34,7 @@
 #include "files_subsystem.h"        // per-sender storage limit, checked pre-download
 #include "tg_archive.h"             // lane R: every update and every send is archived on SD
 #include "orchestrator.h"           // roleOfChat / tenantQuotaOf - who is sending
+#include "device_notice.h"          // E2-NTC1: the one route
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "loops_subsystem.h"        // webMutationsWaiting - a staged routine change ends the idle wait (E2-FIX5)
 #endif
@@ -790,7 +791,7 @@ static void classifyFile(const nimbus::tg::Update& u, const String& chatId, cons
     // Nothing could take it: still route any caption as text (batched with this
     // chat's other messages), else say so - the owner's words are never lost.
     if (u.text.size()) batchTextInto(u, cu);
-    else send(chatId, "I couldn't take that file. Send the details as a text message instead.", false);
+    else agent::notice::toChat(chatId, "I couldn't take that file. Send the details as a text message instead.", false);
   } else if (!isAllowed) {
     pendingPush(chatId.c_str(), from.c_str(), u.text.c_str());
   }
@@ -940,11 +941,11 @@ static void classifyPollStatus(int status, nimbus::net::TgPollOutcome* outcome) 
     const String owner = ownerChat();
     if (!s_conflictAlerted && owner.length()) {
       s_conflictAlerted = true;
-      send(owner, String(nimbus::sys::deviceName().c_str()) +
-                  ": another device seems to be using this Telegram bot token, so "
-                  "replies will alternate between them. Give each device its own bot: "
-                  "on the device web page, open Assistant, then Connectors, then Telegram.",
-           /*block=*/false);
+      agent::notice::toChat(owner, String(nimbus::sys::deviceName().c_str()) +   // E2-NTC1: recorded too
+                                       ": another device seems to be using this Telegram bot token, so "
+                                       "replies will alternate between them. Give each device its own bot: "
+                                       "on the device web page, open Assistant, then Connectors, then Telegram.",
+                            /*block=*/false);
     }
     return;
   }
@@ -1210,8 +1211,9 @@ enum class Routed : uint8_t { Dropped, Owner, Web };
 // page renders on its next history read. Dropped when the reply queue was full (the
 // caller logs it).
 static Routed routeNotice(const nimbus::net::NoticeRoute& r, const String& full) {
+  // notice-route: routeNotice: recorded by notice::recordRow below
   if (r.telegram && !send(String(r.chat.c_str()), full, /*block=*/false)) return Routed::Dropped;
-  agent::memory::captureMessage(r.chat.c_str(), "assistant", nimbus::orch::MsgKind::Message, full, "", r.tag);
+  agent::notice::recordRow(String(r.chat.c_str()), full, r.tag);   // E2-NTC1: engine 2 records it in that chat (tagged e2)
   return r.telegram ? Routed::Owner : Routed::Web;
 }
 
@@ -1395,6 +1397,15 @@ static bool sendNow(const char* chatId, const char* text, int64_t replyTo = 0, n
   return true;
 }
 
+// E2-NTC1: a device line sent here at once, then recorded in the conversation of the chat it went to (engine 2; on
+// engine 1 the send alone). `outside`: it carries a name from outside the device (fenced).
+static bool sendNowRecorded(const char* chatId, const String& text, bool outside = false) {
+  // notice-route: sendNowRecorded: recorded below
+  const bool ok = sendNow(chatId, text.c_str());
+  if (ok) agent::notice::record(String(chatId), text, "", outside);
+  return ok;
+}
+
 // ---- voice notes (LIVE-GATED + BENCH-BROKEN) --------------------------------
 // Reject a Telegram file_id / file_path with chars outside [A-Za-z0-9._/-] so an
 // unexpected value can't inject into the HTTP request line (CRLF / header inject).
@@ -1568,7 +1579,7 @@ struct InboundFile {
 // not keep it for another reason.
 enum class Kept : uint8_t { Stored, Full, Failed };
 
-static Kept storeInbound(const InboundFile& in, const nimbus::orch::Principal& who) {
+__attribute__((noinline)) static Kept storeInbound(const InboundFile& in, const nimbus::orch::Principal& who) {
   char fname[96];
   if (in.photo || !in.slot.fileName[0])
     snprintf(fname, sizeof(fname), "%s-%ld.%s", in.photo ? "photo" : "file", (long)in.slot.updateId,
@@ -1841,7 +1852,7 @@ static void transcribeStaged(const InboundFile& in, const String& ctx, nimbus::o
 // Steps 3-5 once the file is staged: the label's ref (the content hash), the archive's
 // copy (one download), then the photo to the head as an image (R1), else its
 // transcription or the typed reason it has none; a document keeps its name.
-static void describeStaged(const InboundFile& in, size_t turn, size_t k, size_t n, nimbus::orch::MediaLabel& label,
+__attribute__((noinline)) static void describeStaged(const InboundFile& in, size_t turn, size_t k, size_t n, nimbus::orch::MediaLabel& label,
                            agent::vision::ReadFail& fail) {
   const MediaSlot& m = in.slot;
   label.ref = in.hash;
@@ -1957,7 +1968,7 @@ static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string&
 static void mediaFailed(const char* chatId, size_t count) {
   const char* why = "";
   for (size_t i = 0; i < s_turnMedia && !why[0]; ++i) why = g_slots[s_turnSlots[i]].why ? g_slots[s_turnSlots[i]].why : "";
-  sendNow(chatId, nimbus::orch::mediaRefusedReply(why, count > 1).c_str());
+  sendNowRecorded(chatId, String(nimbus::orch::mediaRefusedReply(why, count > 1).c_str()));
 }
 
 // An item the poison guard skips (fetching or describing it crashed the device twice):
@@ -1982,7 +1993,7 @@ static bool processVoice(int slot, std::string& transcript) {
   // With no STT sink wired, voice is unusable here: answer with a nudge to send text
   // and skip the download entirely.
   if (!g_stt) {
-    sendNow(v.chatId, "Voice messages aren't set up on this device. Send a text message instead.");
+    sendNowRecorded(v.chatId, "Voice messages aren't set up on this device. Send a text message instead.");
     return false;
   }
   closePollSocket();
@@ -1993,7 +2004,7 @@ static bool processVoice(int slot, std::string& transcript) {
   const char* why = fetchToLfs(v, localPath, 1048576, total);
   if (why[0]) {
     alogf("telegram: voice note not fetched: %s", why);
-    sendNow(v.chatId, "Couldn't receive that voice message. Send it again, or type it instead.");
+    sendNowRecorded(v.chatId, "Couldn't receive that voice message. Send it again, or type it instead.");
     return false;
   }
   alogf("telegram: voice downloaded %u bytes", (unsigned)total);
@@ -2020,10 +2031,11 @@ static bool processVoice(int slot, std::string& transcript) {
   copyField(s_voiceRef, sizeof s_voiceRef, ref);
   LittleFS.remove(localPath);   // privacy: drop the LittleFS working copy
   if (text.length() == 0) {
-    sendNow(v.chatId, "Couldn't make out that voice message. Send it again, or type it instead.");
+    sendNowRecorded(v.chatId, "Couldn't make out that voice message. Send it again, or type it instead.");
     return false;
   }
   alogf("telegram: voice -> \"%.40s\"", text.c_str());
+  // notice-route: the echo of the person's own words, which the turn stores as his message
   sendNow(v.chatId, (String("\xF0\x9F\x8E\xA4 ") + text).c_str());   // echo what was heard
   transcript = text.c_str();
   return true;
@@ -2708,7 +2720,9 @@ __attribute__((noinline)) static void drainMedia() {
   // A stored file that could not go out stays under Files: say so in the chat, so a
   // "queued for Telegram delivery" never ends in silence (one short notice through
   // the archived direct send, on this task, after the failed upload closed its socket).
-  if (!ok && m.sd) sendNow(m.chatId, (String("Couldn't send ") + base + " here. It's saved under Files on the device's web page. (ref D01)").c_str());
+  if (!ok && m.sd)
+    sendNowRecorded(m.chatId, String("Couldn't send ") + base + " here. It's saved under Files on the device's web page. (ref D01)",
+                    /*outside=*/true);
 }
 
 #if defined(NIMBUS_TEST)
@@ -3122,6 +3136,7 @@ bool turnProgressLine(const String& chatId, const String& line, bool* left) {
   // Lane ECHO fix pass: it is sent as a reply to the owner's message the turn
   // answers (s_turnMsgId), so it shows with context instead of floating.
   nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
+  // notice-route: the progress line: never stored, it is edited in place (deliver.h ProgressDeps)
   const bool ok = sendNow(chatId.c_str(), line.c_str(), s_turnMsgId, &proved);
   if (left) *left = ok || nimbus::net::tgSendLeftDevice(proved);   // refused or answer lost: it left the device
   return ok;
@@ -3163,6 +3178,7 @@ int turnAckQueued() {
     const nimbus::tg::Update& u = *pu;
     s_peekAckedId = u.updateId;
     if (u.edited || u.chatId.empty() || !isAllowed(String(u.chatId.c_str()))) continue;
+    // notice-route: the acknowledgement of a message its own turn stores next (a note would precede the message it answers)
     if (sendNow(u.chatId.c_str(), "Got it. The assistant answers this after what it's working on now."))
       acked++;
   }
@@ -3532,6 +3548,7 @@ static bool s_answerNext = false;   // sendTurnAnswer -> send on the poll task (
 
 bool sendTurnAnswer(const String& chatId, const String& text) {
   s_answerNext = onTurnTask();
+  // notice-route: sendTurnAnswer: the turn's own answer, stored by the turn
   const bool queued = send(chatId, text, /*block=*/true);
   s_answerNext = false;
   return queued;

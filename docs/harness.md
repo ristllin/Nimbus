@@ -998,6 +998,36 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   they end; it is dropped unsent when it expired or the same text was already delivered, and a
   note marked sent before a cut is only appended, never sent again. No second model turn.
   An empty reply with no limit reached is silence.
+- **Device notices (lane E2-NTC1).** Every message the device itself sends a person (a
+  `sayInstead` line, the spend, budget and daily warnings, the update notice, a status line, a
+  crash, battery, download, rules or billing notice) goes through one route
+  (`src/agent/device_notice.h`: `notice::toOwner`, `toChat`, `record`, `recordRow`; one owner
+  resolver, `notice::ownerChat`). It is sent as before, then recorded in the chat it went to: a
+  day-stream row tagged `ev:ntc`, its exact time (`at:<epoch>`) and `e2` (so the import never adds
+  it as an assistant item), and a `NoteClass::Notice` note `[device sent 2026-11-17 Tue 06:00]
+  <exact words>` (`plain/notices.h`), appended at the end of the transcript (`appendNote`, never a
+  byte before it rewritten). A chat that is resident and idle takes it at once; any other chat
+  (another chat holds the one binding, a restart came first) replays the notice rows it still owes
+  at its next turn, once (`ChatMessage::owed`: the turn reloads a stored conversation that could not
+  be loaded first, then appends them before the message; while it still cannot, they ride that turn
+  as its notes); a `/clear` row ends what a later conversation takes. A row is delivered only once
+  its note is stored: the log keeps a set of delivered rows (`head.json` `n_rows`, the newest 64,
+  folded at open as a union with the notice lines after `head.json`, never a highest mark), so a row
+  whose note the card refused stays owed; a note held in RAM or given up is shown this boot, never
+  added twice, and owed again after a restart. A status line, an owner line, the park's line and
+  the compaction's answer are recorded where they went out (`ChatBinding::sendDevice`,
+  `deliverRecorded`): a line that did not go out is not recorded. A notice's row is no
+  one's words: a sub-agent's brief skips it and the import reads it as neither the person's nor
+  the assistant's (`dayRowOf`). Every line that went out is recorded, repeats included; a chat
+  that cannot converse records nothing. The update notices quote the release
+  manifest's notes unfenced: the manifest is signed by the project's own key, the same trust as the
+  firmware that shows it. Words from outside the device are fenced
+  (`fenceOutsideContent`), so the note counts as outside content (`itemOutside`) and taints the
+  first turn that carries it. A notice raised on another task is copied into fixed PSRAM slots
+  under a spinlock (`StagedNotices`) and sent and recorded on tg_poll. The progress line is never
+  recorded. `tools/release_gate/check_notice_route.py` fails a send site in `src/` or `lib/` that
+  skips the route without a `// notice-route: <reason>` marker, member calls of `deliver` and
+  `sendPart` included.
 
 ### The schedule tool and loops2.json (lane RB-U1b)
 

@@ -8,6 +8,8 @@
 // Owner: the battery (code-owner review to edit). Lanes may add tests.
 #include <unity.h>
 
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -351,6 +353,119 @@ void test_nothing_is_written_outside_the_chat_folder() {
 
 }  // namespace
 
+
+// Lane E2-NTC1: the delivered set (head.json n_rows, the log's own): the notice rows whose notes storage holds. Written
+// only when not empty (a head with none is byte for byte as before), read back, a union with every notice line after
+// head.json (never a max: a gap stays a gap), learned again from the lines when head.json is gone, the newest 64 kept.
+namespace ntc1 {
+tx::Item noticeNote(uint64_t q, uint64_t row) {
+  tx::Item h;
+  h.q = q;
+  h.kind = tx::ItemKind::DeviceNote;
+  h.turn = 1;
+  h.x = "[device sent ] Battery low.";
+  h.note = tx::NoteClass::Notice;
+  h.m = row;
+  return h;
+}
+// The IEEE crc32 head.json's tail carries (to edit a head by hand as an older or newer writer would).
+uint32_t crc(const std::string& s) {
+  uint32_t c = 0xFFFFFFFFu;
+  for (unsigned char b : s) {
+    c ^= b;
+    for (int k = 0; k < 8; ++k) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+  }
+  return ~c;
+}
+std::string withCrc(std::string head) {   // head ends in ,"z":"xxxxxxxx"}\n
+  const size_t z = head.rfind(",\"z\":\"");
+  char hex[9];
+  std::snprintf(hex, sizeof hex, "%08x", crc(head.substr(0, z)));
+  return head.substr(0, z) + ",\"z\":\"" + hex + "\"}\n";
+}
+}  // namespace ntc1
+
+void test_e2ntc1_the_delivered_set_is_a_union_that_holds_a_gap() {
+  txb::MemFiles files;
+  std::string hp;
+  TXB_OK(tx::headPath(kChat, hp));
+  {
+    tx::TxLog log(files, kChat);
+    tx::HeadState head;
+    TXB_OK(log.open(head));
+    TXB_OK(log.writeHead(head));
+    TEST_ASSERT_TRUE(files.files[hp].find("n_rows") == std::string::npos);   // none: as before
+    tx::StoreState state = tx::StoreState::NotStored;
+    TXB_OK(log.append(ntc1::noticeNote(head.nextQ, 40), state));
+    TEST_ASSERT_TRUE(log.delivered(40));
+    head.pinned = {"kept only in head.json"};
+    TXB_OK(log.writeHead(head));
+    TEST_ASSERT_TRUE(files.files[hp].find("\"n_rows\":[\"40\"]") != std::string::npos);
+    // Row 41's line is refused (a gap), 42's lands after head.json was written.
+    files.refuseWhen = [](const char* d, size_t n) { return std::string(d, n).find("Battery") != std::string::npos; };
+    TEST_ASSERT_FALSE(log.append(ntc1::noticeNote(head.nextQ + 1, 41), state).ok() && state == tx::StoreState::Stored);
+    TEST_ASSERT_FALSE(log.delivered(41));
+    TXB_OK(log.append(ntc1::noticeNote(head.nextQ + 2, 42), state));
+  }
+  {
+    tx::TxLog log(files, kChat);
+    tx::HeadState head;
+    TXB_OK(log.open(head));   // head.json's set, then the line after it: a union, 41 stays out
+    TEST_ASSERT_TRUE(log.delivered(40));
+    TEST_ASSERT_TRUE(log.delivered(42));
+    TEST_ASSERT_FALSE_MESSAGE(log.delivered(41), "a gap is never filled by a later row (no max)");
+    TEST_ASSERT_EQUAL(1, (int)head.pinned.size());   // read from head.json, not rebuilt
+  }
+  {   // head.json gone: the lines alone give the same set
+    const std::string kept = files.files[hp];
+    files.files.erase(hp);
+    tx::TxLog log(files, kChat);
+    tx::HeadState head;
+    TXB_OK(log.open(head));
+    TEST_ASSERT_TRUE(log.delivered(40) && log.delivered(42) && !log.delivered(41));
+    files.files[hp] = kept;
+  }
+  {   // rollback: v6.0.1 does not know n_rows; its reader skips a newer writer's list of strings
+    // (git show e73490a40:lib/core/src/orch_tx_log.cpp, headField: "a key a newer writer added"). The same head with the
+    // key unknown to this reader decodes, pinned kept (a failed decode would rebuild and lose it).
+    std::string h = files.files[hp];
+    const size_t at = h.find("\"n_rows\"");
+    TEST_ASSERT_TRUE(at != std::string::npos);
+    h.replace(at, 8, "\"zz_rows\"");
+    files.files[hp] = ntc1::withCrc(h);
+    tx::TxLog log(files, kChat);
+    tx::HeadState head;
+    TXB_OK(log.open(head));
+    TEST_ASSERT_EQUAL(1, (int)head.pinned.size());
+    TEST_ASSERT_EQUAL_STRING("kept only in head.json", head.pinned[0].c_str());
+  }
+  // The set itself: no repeat, 0 never, the newest kHeadMaxNoticeRows kept (the lowest leave).
+  std::vector<uint64_t> rows;
+  for (uint64_t r = 70; r >= 1; --r) tx::addNoticeRow(rows, r);
+  tx::addNoticeRow(rows, 0);
+  tx::addNoticeRow(rows, 70);
+  TEST_ASSERT_EQUAL((int)tx::kHeadMaxNoticeRows, (int)rows.size());
+  TEST_ASSERT_EQUAL_UINT64(7, *std::min_element(rows.begin(), rows.end()));
+  TEST_ASSERT_EQUAL_UINT64(70, *std::max_element(rows.begin(), rows.end()));
+}
+
+// A notice note store() holds (storage refused it) is not delivered; a later flush that stores it is.
+void test_e2ntc1_a_held_notice_is_delivered_once_flushed() {
+  txb::MemFiles files;
+  tx::TxArena arena;
+  TEST_ASSERT_TRUE(arena.init(64 * 1024, [](size_t n) { return std::malloc(n); }, [](void* p) { std::free(p); }).ok());
+  tx::TxLog log(files, kChat);
+  tx::HeadState head;
+  TXB_OK(log.open(head));
+  files.refuseWhen = [](const char* d, size_t n) { return std::string(d, n).find("Battery") != std::string::npos; };
+  tx::StoreState state = tx::StoreState::Stored;
+  TXB_OK(log.store(ntc1::noticeNote(head.nextQ, 41), arena, state));
+  TEST_ASSERT_TRUE(state == tx::StoreState::NotStored);
+  TEST_ASSERT_FALSE(log.delivered(41));
+  TXB_OK(log.flushHeld(arena));
+  TEST_ASSERT_TRUE(log.delivered(41));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_reopen_gives_back_every_item_byte_for_byte);
@@ -364,6 +479,8 @@ int main(int, char**) {
   RUN_TEST(test_a_line_over_the_ceiling_is_refused_whole);
   RUN_TEST(test_paths_stay_inside_the_chat_folder);
   RUN_TEST(test_nothing_is_written_outside_the_chat_folder);
+  RUN_TEST(test_e2ntc1_the_delivered_set_is_a_union_that_holds_a_gap);
+  RUN_TEST(test_e2ntc1_a_held_notice_is_delivered_once_flushed);
   store_tests::run();   // lane RB-T2's own cases
   return UNITY_END();
 }

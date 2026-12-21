@@ -27,6 +27,7 @@
 #include "nimbus/orch/action_rules.h"     // filesSendTarget - where a send naming no chat goes
 #include "orchestrator.h"                // firstAllowedChat - the owner notice target
 #include "agent/orchestrator.h"          // turnInFlight, isChatAllowed, firstAllowedChat
+#include "agent/device_notice.h"         // E2-NTC1: the one route
 #include "agent/telegram.h"              // sendMedia (files.send)
 #include "nimbus/utf8.h"              // utf8Window (snippets)
 #include "nimbus/orch/blob_store.h"      // BlobHasher (streamed content hash)
@@ -1551,8 +1552,8 @@ static std::string siteOf(const std::string& url) {
 }
 
 void notifyOwner(const String& text) {
-  String owner = agent::orchestrator::firstAllowedChat();
-  if (owner.length()) agent::telegram::send(owner, text, /*block=*/true);
+  // E2-NTC1: the one route; a download's name and site come from outside the device: fenced.
+  agent::notice::toOwner(text, agent::orchestrator::firstAllowedChat, /*block=*/true, /*outside=*/true);
 }
 
 // Stream a URL into a normal store write-session. Returns bytes (0 = fail, err set).
@@ -1816,6 +1817,7 @@ StoredSend sendStored(const std::string& project, const std::string& name, const
   const std::string path = absPath(project, name);
   if (path.empty()) return StoredSend::NotFound;
   if (chatId.length() == 0 || !agent::orchestrator::isChatAllowed(chatId)) return StoredSend::NoTarget;
+  // notice-route: the model's own file send: its call and result are in the transcript
   if (!agent::telegram::sendMediaSd(chatId, isImage ? "photo" : "document", path.c_str(), caption))
     return StoredSend::Busy;
   return StoredSend::Queued;

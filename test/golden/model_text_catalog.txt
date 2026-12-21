@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class core bytes=3076 ceiling=3104 entries=64 sha8=251f9647
-# class device_notes bytes=2322 ceiling=2336 entries=94 sha8=0911ed84
+# class device_notes bytes=2335 ceiling=2336 entries=95 sha8=ed242e85
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
 # class tool_results bytes=12260 ceiling=12288 entries=765 sha8=7578100e
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
@@ -160,6 +160,7 @@ device_notes	lib/harness/include/nimbus/harness/plain/texts.h	77665092	24	"it ke
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	cc680873	25	"it reached its cost limit"
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	a39a7ffa	9	"assistant"
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	dd561b5e	9	"[routine "
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	dc1956cf	13	"[device sent "
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	4ced86a0	6	"Note: "
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	1785cfc3	7	"nothing"
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	557af43c	50	"only this was changed, sent or started this turn: "
