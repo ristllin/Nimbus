@@ -1048,6 +1048,23 @@ static bool loadStoredPrices() {
 // After a check (its work slot held): fetch the file the stable manifest announced, beside the manifest, when
 // it is newer than the file held and was not tried today, into the stored form (signed message, signature,
 // document) and accept it. Any failure keeps the file in force.
+// Fetch the announced file beside the manifest into the stored form and accept it (the fetch's date rule included).
+static void fetchPrices(const nimbus::ota::PricesRef& ref) {
+  PriceBlockPtr x = priceBlock();
+  PsBuf* b = x ? &x->b : nullptr;
+  if (b) {
+    b->p = x->blob;
+    b->len = nimbus::orch::storedPricesHeader(b->p, kPriceStoredCap, ref.sig);
+    b->cap = b->len + ref.size;   // the announced size: a longer body is refused while it streams
+  }
+  const bool ok = b && b->len &&
+                  nimbus::ota::siblingUrl(manifestUrl(), nimbus::orch::kPriceFileName, x->url, sizeof x->url) &&
+                  httpsGetUrl(x->url, psSink, b, 30000) == 200;
+  if (ok) acceptPrices(b->p, b->len, ref.date);
+  else g_priceRefusal = "fetch";
+  logRunStack("prices");   // the fetch's stack low-water mark (BOARD STEPS: the poll task's floor)
+}
+
 static void pricesAfterCheck() {
   // Until a file is in force, every check reads the stored one again (a state not known is never latched); a stored
   // file that cannot be read three checks in a row may be replaced by a verified, announced one (it heals).
@@ -1064,19 +1081,7 @@ static void pricesAfterCheck() {
     return;
   memcpy(g_priceTry.date, ref.date, sizeof g_priceTry.date);
   g_priceTry.atMs = now;
-  PriceBlockPtr x = priceBlock();
-  PsBuf* b = x ? &x->b : nullptr;
-  if (b) {
-    b->p = x->blob;
-    b->len = nimbus::orch::storedPricesHeader(b->p, kPriceStoredCap, ref.sig);
-    b->cap = b->len + ref.size;   // the announced size: a longer body is refused while it streams
-  }
-  const bool ok = b && b->len &&
-                  nimbus::ota::siblingUrl(manifestUrl(), nimbus::orch::kPriceFileName, x->url, sizeof x->url) &&
-                  httpsGetUrl(x->url, psSink, b, 30000) == 200;
-  if (ok) acceptPrices(b->p, b->len, ref.date);
-  else g_priceRefusal = "fetch";
-  logRunStack("prices");   // the fetch's stack low-water mark (BOARD STEPS: the poll task's floor)
+  fetchPrices(ref);
 }
 
 String pricesStatus() {
