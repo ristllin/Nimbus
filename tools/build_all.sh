@@ -198,7 +198,7 @@ fi
 # partition of ITS OWN partition table (lane TESTFIT - the test-console builds
 # overflow the stock 6.5 MB slot while PlatformIO's section report stays
 # green, and the ROM then refuses to boot the image). FAIL on overflow and on a product
-# image under 200,000 B free (the release floor, lane E2-GATE), WARN under 300,000 B on a
+# image under 150,000 B free (the release floor, lane E2-GATE; 200,000 B on engine 2 before v6.1.0, ruling 406), WARN under 300,000 B on a
 # product image and under 64 KB elsewhere; one table per env: image, free, the code change
 # against image_baseline.json and the allowance that explains it.
 # The image-size gate and the engine gates (lane RB-I0) run below with gate() (defined before the matrix).

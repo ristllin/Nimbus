@@ -62,7 +62,7 @@ python3 tools/release_gate/check_lane_files.py [--declared PR_BODY.md]   # lane 
   engine-2 env); the docs pack is measured from the ELF and counted apart. After each merge,
   `--record-baseline` on the merged build. Without `--lane` the lane is read from a
   `lane/<LANE>` branch. Every run also holds the release floor: a product image (esp32s3,
-  esp32s3-cyd, -35, -40 and their -e2 twins) fails under 200,000 B free in its slot and
+  esp32s3-cyd, -35, -40 and their -e2 twins) fails under 150,000 B free in its slot (200,000 B on engine 2 before v6.1.0, ruling 406) and
   warns under 300,000 B, and prints one table (env, image, free, change against the
   baseline, the allowance that explains it).
 - Image projection (lane E2-GATE): `image_projection.py A.map B.map [--bin B.bin]` prints

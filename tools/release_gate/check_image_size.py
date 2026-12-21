@@ -19,7 +19,8 @@ production envs included.
 
 Release floor (lane E2-GATE, 24 Nov 2026): a product image (PRODUCT_ENVS: esp32s3,
 esp32s3-cyd, -35, -40, their -e2 twins and the way-back -e1 twins) with less than its floor free in its slot fails
-(release_floor(): RELEASE_FLOOR_BYTES, 200,000 B, on an engine-2 image; ENGINE1_FLOOR_BYTES,
+(release_floor(): RELEASE_FLOOR_BYTES, 150,000 B since v6.1.0 (ruling 406 of 21 Dec 2026: it was 200,000 B; the release adds the owner's spend
+controls, photos, the price file and the settings table), on an engine-2 image; ENGINE1_FLOOR_BYTES,
 150,000 B, on an engine-1 image since ruling 126: the old engine is the way back and no longer
 developed), and one under RELEASE_WARN_BYTES (300,000 B) warns: engine 2 must carry every
 feature of the released engine in the same slot, and a full slot found at release time is
@@ -69,7 +70,7 @@ import subprocess
 import sys
 
 WARN_BYTES = 64 * 1024
-RELEASE_FLOOR_BYTES = 200_000
+RELEASE_FLOOR_BYTES = 150_000  # ruling 406 (21 Dec 2026): v6.1.0 lowered it from 200,000 B; the next release starts with a size lane (gzip the web assets)
 ENGINE1_FLOOR_BYTES = 150_000  # ruling 126 (24 Nov 2026): the old engine's product images
 RELEASE_WARN_BYTES = 300_000
 PRODUCT_ENVS = (
@@ -174,7 +175,7 @@ def app_rows(rows: "list[dict[str, object]]") -> "list[dict[str, object]]":
 
 
 def release_floor(env: str, root: "str | None" = None) -> int:
-    """The free bytes a product image keeps in its slot: 200,000 B on engine 2, 150,000 B on engine 1."""
+    """The free bytes a product image keeps in its slot: 150,000 B on both engines (engine 2 was 200,000 B before v6.1.0, ruling 406)."""
     return RELEASE_FLOOR_BYTES if is_engine2(env, root) else ENGINE1_FLOOR_BYTES
 
 

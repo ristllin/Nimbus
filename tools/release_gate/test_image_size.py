@@ -598,14 +598,21 @@ def test_a_product_image_at_the_floor_passes_with_a_warning_that_says_the_margin
     assert any(ln.startswith("esp32s3-cyd ") and ln.endswith("WARN") for ln in lines)
 
 
-def test_ruling_126_the_old_engine_floor_is_150000_and_the_new_one_200000(tmp_path):
-    # 190,000 B free: inside the engine-1 floor, under the engine-2 one.
+def test_ruling_406_both_engines_keep_150000_free_since_v610(tmp_path):
+    # Ruling 126 made engine 2's floor 200,000 B and engine 1's 150,000 B; ruling 406 (21 Dec 2026) lowered engine 2's to 150,000 B
+    # for v6.1.0 (the release adds the spend controls, photos, the price file and the settings table).
+    # 190,000 B free: above the floor on both engines (a warning, no failure).
     root, fw = make_root(tmp_path, ini=PRODUCT_INI, images={"esp32s3-cyd": SLOT - 190_000})
     ok, _, fails, warns = run_gate(root, fw)
     assert ok and not fails and any("40000 B above the release floor of 150000 B" in w for w in warns)
     root, fw = make_root(tmp_path / "b", ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - 190_000})
+    ok, _, fails, warns = run_gate(root, fw)
+    assert ok and not fails and any("40000 B above the release floor of 150000 B" in w for w in warns)
+    # 140,000 B free: under it on engine 2.
+    root, fw = make_root(tmp_path / "c", ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - 140_000})
     ok, _, fails, _ = run_gate(root, fw)
-    assert not ok and any("under the release floor of 200000 B" in f for f in fails)
+    assert not ok and any("under the release floor of 150000 B" in f for f in fails)
+    assert gate.RELEASE_FLOOR_BYTES == 150_000
 
 
 def test_the_floor_follows_the_engine_the_ini_resolves_not_the_name(tmp_path):
@@ -614,9 +621,9 @@ def test_the_floor_follows_the_engine_the_ini_resolves_not_the_name(tmp_path):
     flipped = PRODUCT_INI.replace(
         "[env:esp32s3-cyd]\nextends = s3\n", "[env:esp32s3-cyd]\nextends = s3\ncustom_nimbus_engine = 2\n"
     )
-    root, fw = make_root(tmp_path, ini=flipped, images={"esp32s3-cyd": SLOT - 190_000})
+    root, fw = make_root(tmp_path, ini=flipped, images={"esp32s3-cyd": SLOT - 140_000})
     ok, _, fails, _ = run_gate(root, fw)
-    assert not ok and any("esp32s3-cyd:" in f and "under the release floor of 200000 B" in f for f in fails)
+    assert not ok and any("esp32s3-cyd:" in f and "under the release floor of 150000 B" in f for f in fails)
     assert gate.is_engine2("esp32s3-cyd", str(root)) and not gate.is_engine2("esp32s3-cyd-e1", str(root))
     assert gate.env_allowance("esp32s3-cyd", None, str(root)) == gate.E2_GRACE_BYTES
     pinned = flipped + "\n[env:esp32s3-cyd-e1]\nextends = s3\ncustom_nimbus_engine = 1\n"

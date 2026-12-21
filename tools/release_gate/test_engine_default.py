@@ -108,8 +108,11 @@ class EngineDefaultTests(unittest.TestCase):
             for env in ini.device_envs():
                 self.assertEqual(check_image_size.is_engine2(env, root), ini.engine(env) == 2, (engine, env))
             for env in PLAIN[:4]:
+                # Ruling 406 (21 Dec 2026) made the two floors equal for v6.1.0: compare the constant of the engine the
+                # ini resolves, so a floor that diverges again is still routed by engine.
                 self.assertEqual(
-                    check_image_size.release_floor(env, root) == check_image_size.RELEASE_FLOOR_BYTES, want == 2
+                    check_image_size.release_floor(env, root),
+                    check_image_size.RELEASE_FLOOR_BYTES if want == 2 else check_image_size.ENGINE1_FLOOR_BYTES,
                 )
             # The stable hold line names the engine the stable rows build (lane E2-FLIP): a table in this
             # position carries the hold line of its engine, as the rollback branch's table does.
