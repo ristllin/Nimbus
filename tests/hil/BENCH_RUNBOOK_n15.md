@@ -77,6 +77,7 @@ PSRAM res body with a graceful "res drop (no mem)" fallback).
      `relay: loopback via=127.0.0.1 conn=~2ms status=200 bytes=<n>`.
    - `CLOUDLOOP /` -> expect `-> 200` and `bytes=<full page size ~278KB>`, NOT `bytes=327680`
      (the cap). Before the cap fix this showed `bytes=262144` (truncated/overflow).
+     Since lane E2-SIZE1 the page rides packed: `bytes=<about 25 KB>` and `(gzip)` below it.
    Verified on the Freenove 2026-08-24: all four routes 200, `via=127.0.0.1 conn=2ms`,
    `CLOUDLOOP / bytes=277882` after the cap fix.
 4. Field confirm (owner, Nimbus-4 on merged main + v0.6.1): open `d.cumulo-nimbus.ai`, sign

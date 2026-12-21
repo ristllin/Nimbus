@@ -1989,6 +1989,7 @@ void dispatch(String line) {
     if (path.isEmpty()) path = "/api/state";
     String body;
     int st = nimbus::relay::loopbackSelfTest(path, body);
+    if (body.startsWith("\x1f\x8b")) body = "(gzip)";   // the page and its script: no text to print
     Serial.printf("CLOUDLOOP %s -> %d\n%s\n", path.c_str(), st, body.c_str());
     return;
   }

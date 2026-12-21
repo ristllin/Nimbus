@@ -1,0 +1,5 @@
+{
+  "lane": "E2-SIZE1",
+  "allowance_bytes": -280000,
+  "why": "A promised deletion: the web page and the logo ride as gzip (419,558 B of text on engine 2 become 129,305 B; measured in the lane's own worktree, base 025d92556: -290,656 B on esp32s3-cyd-35-e2). The docs pack shrinks too and is counted apart."
+}
