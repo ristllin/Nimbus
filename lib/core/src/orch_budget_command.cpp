@@ -525,7 +525,7 @@ bool budgetNeedsForce(uint64_t fromMicro, uint64_t toMicro) {
 static BudgetPlan planSetting(const BudgetRequest& req) {
   BudgetPlan p;
   p.req = req;
-  p.verdict = req.value == req.from ? BudgetVerdict::Unchanged : BudgetVerdict::Ok;
+  p.verdict = settingValue(req) == settingFrom(req) ? BudgetVerdict::Unchanged : BudgetVerdict::Ok;
   if (p.verdict == BudgetVerdict::Unchanged) p.why = "Nothing to change: it is already set that way.";
   return p;
 }
@@ -620,7 +620,7 @@ bool samePlannedEffect(const BudgetPlan& a, const BudgetPlan& b) {
          a.overallFrozenAfter == b.overallFrozenAfter && a.overallLimitAfter == b.overallLimitAfter &&
          a.targetFrozenBefore == b.targetFrozenBefore && a.targetFrozenAfter == b.targetFrozenAfter
 #if NIMBUS_SPEND_FIGURES
-         && a.req.value == b.req.value && a.req.from == b.req.from
+         && a.req.change == b.req.change
 #endif
       ;
 }

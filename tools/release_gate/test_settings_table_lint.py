@@ -49,17 +49,22 @@ def _resolve(token: str, consts: dict[str, str]) -> str:
 
 
 def table_rows(table: str, consts: dict[str, str]) -> list[dict]:
-    """kRows: key, alias, class, prefix flag."""
+    """kRows: key, class, prefix flag; the alias from kAliases (the assistant's older name)."""
     body = _block(table, "const Row kRows[] = {", "\n};")
+    aliases = {
+        _resolve(k, consts): v
+        for k, v in re.findall(r'\{([^,{}]+), "(\w+)"\}', _block(table, "const Named kAliases[] = {", "\n};"))
+    }
     rows = []
-    for m in re.finditer(r"\{\s*([^,{}]+?),\s*([^,{}]+?),\s*([^{}]*?)\}", body, re.S):
-        if "Id::" not in m.group(3):
+    for m in re.finditer(r"\{\s*([^,{}]+?),\s*([^{}]*?)\}", body, re.S):
+        rest = m.group(2)
+        if "Id::" not in rest:
             continue
-        rest = m.group(3)
+        key = _resolve(m.group(1), consts)
         rows.append(
             {
-                "key": _resolve(m.group(1), consts),
-                "alias": None if m.group(2).strip() == "nullptr" else _resolve(m.group(2), consts),
+                "key": key,
+                "alias": aliases.get(key),
                 "cls": re.search(r"C::(\w+)", rest).group(1),
                 "prefix": "kPrefix" in rest,
             }
@@ -68,8 +73,8 @@ def table_rows(table: str, consts: dict[str, str]) -> list[dict]:
 
 
 def never_keys(table: str) -> set[str]:
-    body = _block(table, "#define NIMBUS_SETTINGS_NEVER(X)", "\n\n")
-    return set(re.findall(r'X\("([^"]+)", \w+\)', body))
+    body = _block(table, "const NeverRow kNever[] = {", "\n};")
+    return set(re.findall(r'\{"([^"]+)", Why::\w+\}', body))
 
 
 def param_names(profile: str) -> list[str]:
@@ -214,6 +219,6 @@ def test_a_row_the_page_does_not_take_fails():
 
 def test_a_removed_web_page_only_row_fails():
     src = _sources()
-    src["table"] = src["table"].replace(' X("tlsVerify", Security)', "", 1)
+    src["table"] = src["table"].replace(' {"tlsVerify", Why::Security},', "", 1)
     unclassed_fields, _ = _check(src)
     assert unclassed_fields == ["tlsVerify"]

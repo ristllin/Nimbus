@@ -101,7 +101,7 @@ static std::string fitting(const Row& r, bool high = false) {
   const int32_t least = r.check == Check::Cap ? 100 : (lo == 0 && hi > 0 ? 1 : lo);   // a cap: none or 1 USD up
   if (r.kind == Kind::Int || r.kind == Kind::Param) return std::to_string(high ? hi : least);
   if (r.kind == Kind::Choice) {
-    const std::string c(r.choices);
+    const std::string c(choicesOf(r));
     const std::string pick = high ? c.substr(c.rfind('|') + 1) : c.substr(0, c.find('|'));
     return std::isdigit((unsigned char)pick[0]) ? pick : "\"" + pick + "\"";
   }
@@ -146,7 +146,7 @@ static Caller callerOf(int w) {
 static void test_every_name_finds_its_own_row_once() {
   std::set<std::string> names;
   for (const Row* r : allRows()) {
-    for (const char* n : {r->key, r->alias}) {
+    for (const char* n : {r->key, aliasOf(*r)}) {
       if (!n) continue;
       TEST_ASSERT_TRUE_MESSAGE(names.insert(n).second, n);
       if (!(r->flags & kPrefix)) TEST_ASSERT_EQUAL_PTR_MESSAGE(r, find(n), n);
@@ -158,7 +158,7 @@ static void test_every_name_finds_its_own_row_once() {
     TEST_ASSERT_TRUE_MESSAGE(r->id < Id::Count, r->key);
     TEST_ASSERT_TRUE_MESSAGE(r->cls != Class::Never, r->key);   // the web page's only live in neverRow
     if (r->cls == Class::Confirm) TEST_ASSERT_TRUE_MESSAGE(r->flags & kMoney, r->key);   // confirm is for money
-    if (r->kind == Kind::Choice) TEST_ASSERT_NOT_NULL_MESSAGE(r->choices, r->key);
+    TEST_ASSERT_EQUAL_MESSAGE(r->kind == Kind::Choice, choicesOf(*r) != nullptr, r->key);   // choices exactly for a Choice
   }
   TEST_ASSERT_TRUE_MESSAGE(names.size() > 60, "too few settings found");
 }

@@ -255,7 +255,7 @@ inline std::string range(const st::Row& r, const std::string& key) {
   st::rangeOf(r, key, lo, hi);
   switch (r.kind) {
     case st::Kind::Bool:   return lo == hi ? std::string("true") : std::string(tr::kSetBool);
-    case st::Kind::Choice: return r.choices;
+    case st::Kind::Choice: return st::choicesOf(r);
     case st::Kind::Text:   return tr::kSetText + std::to_string(r.max);
     default:               return std::to_string(lo) + "-" + std::to_string(hi);
   }

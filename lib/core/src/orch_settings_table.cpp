@@ -37,97 +37,126 @@ constexpr int32_t kCapMinCents = (int32_t)(SpendCeiling::kMinLimitMicro / 10000U
 // The assistant may change these (docs/settings-classes.md has each row's reason).
 const Row kRows[] = {
     // ---- Open: looks and comfort ----
-    {"profile", nullptr, "battery_saver|balanced|desk", 0, 2, Id::Profile, K::Choice, C::Open, Ck::None, T::Every, 0},
-    {"clockSync", nullptr, nullptr, 1, 1, Id::ClockSync, K::Bool, C::Open, Ck::None, T::Every, 0},
-    {"scrFlip", nullptr, nullptr, 0, 1, Id::ScrFlip, K::Bool, C::Open, Ck::None, T::Every, 0},
-    {"saverMin", nullptr, nullptr, 0, 1440, Id::SaverMin, K::Int, C::Open, Ck::None, T::Every, 0},
-    {"lbRing", nullptr, nullptr, 0, 1, Id::LbRing, K::Bool, C::Open, Ck::None, T::Every, 0},
-    {"lbSaver", nullptr, nullptr, 0, 1, Id::LbSaver, K::Bool, C::Open, Ck::None, T::Every, 0},
-    {"p_0", "posture", "dark|calm|full", 0, 2, Id::Param, K::Choice, C::Open, Ck::None, T::Every, 0},
-    {"p_1", "ledBrightness", nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
+    {"profile", 0, 2, Id::Profile, K::Choice, C::Open, Ck::None, T::Every, 0},
+    {"clockSync", 1, 1, Id::ClockSync, K::Bool, C::Open, Ck::None, T::Every, 0},
+    {"scrFlip", 0, 1, Id::ScrFlip, K::Bool, C::Open, Ck::None, T::Every, 0},
+    {"saverMin", 0, 1440, Id::SaverMin, K::Int, C::Open, Ck::None, T::Every, 0},
+    {"lbRing", 0, 1, Id::LbRing, K::Bool, C::Open, Ck::None, T::Every, 0},
+    {"lbSaver", 0, 1, Id::LbSaver, K::Bool, C::Open, Ck::None, T::Every, 0},
+    {"p_0", 0, 2, Id::Param, K::Choice, C::Open, Ck::None, T::Every, 0},
+    {"p_1", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
     // p_2 to p_6 (ring rate, the attention LED's index, hue, motion and period) are the device menu's only: kNever.
-    {"p_7", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_8", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_9", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_10", nullptr, nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_11", "attnHoldMs", nullptr, 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"clr_", nullptr, nullptr, 1, 1, Id::ParamClear, K::Bool, C::Open, Ck::None, T::Every, kPrefix},
-    {"revert_overrides", nullptr, nullptr, 1, 1, Id::RevertOverrides, K::Bool, C::Open, Ck::None, T::Every, 0},
-    {"sfxVol", nullptr, nullptr, 0, 100, Id::SfxVol, K::Int, C::Open, Ck::None, T::Every, 0},
-    {"sfxLvlN", nullptr, nullptr, 0, 3, Id::SfxLvlN, K::Int, C::Open, Ck::None, T::Every, 0},
-    {"sfxLvlO", nullptr, nullptr, 0, 3, Id::SfxLvlO, K::Int, C::Open, Ck::None, T::Every, 0},
-    {"sfxTheme", nullptr, "pulse", 0, 0, Id::SfxTheme, K::Choice, C::Open, Ck::None, T::Every, kNames},
-    {"theme", nullptr, nullptr, 1, 16, Id::Theme, K::Text, C::Open, Ck::Theme, T::Every, 0},
+    {"p_7", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
+    {"p_8", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
+    {"p_9", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
+    {"p_10", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
+    {"p_11", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
+    {"clr_", 1, 1, Id::ParamClear, K::Bool, C::Open, Ck::None, T::Every, kPrefix},
+    {"revert_overrides", 1, 1, Id::RevertOverrides, K::Bool, C::Open, Ck::None, T::Every, 0},
+    {"sfxVol", 0, 100, Id::SfxVol, K::Int, C::Open, Ck::None, T::Every, 0},
+    {"sfxLvlN", 0, 3, Id::SfxLvlN, K::Int, C::Open, Ck::None, T::Every, 0},
+    {"sfxLvlO", 0, 3, Id::SfxLvlO, K::Int, C::Open, Ck::None, T::Every, 0},
+    {"sfxTheme", 0, 0, Id::SfxTheme, K::Choice, C::Open, Ck::None, T::Every, kNames},
+    {"theme", 1, 16, Id::Theme, K::Text, C::Open, Ck::Theme, T::Every, 0},
     // ---- Attended: the owner writing now ----
-    {"devName", nullptr, nullptr, 0, 24, Id::DevName, K::Text, C::Attended, Ck::DevName, T::Every, 0},
-    {"devTz", nullptr, nullptr, 0, (int32_t)kDevTzMax, Id::DevTz, K::Text, C::Attended, Ck::Tz, T::Every, 0},
-    {day::kSettingKey, "dayStart", nullptr, 0, 5, Id::DayStart, K::Text, C::Attended, Ck::DayStart, T::Every, 0},
-    {"sleepOvr", nullptr, nullptr, 0, 1, Id::SleepOvr, K::Bool, C::Attended, Ck::None, T::Every, kRisk},
-    {"brightOvr", nullptr, nullptr, 0, 1, Id::BrightOvr, K::Bool, C::Attended, Ck::None, T::Every, kRisk},
-    {"ttsOn", nullptr, nullptr, 0, 1, Id::TtsOn, K::Bool, C::Attended, Ck::None, T::Every, 0},
-    {"ttsVoice", nullptr, nullptr, 0, 40, Id::TtsVoice, K::Text, C::Attended, Ck::None, T::Every, 0},
-    {"ttsProv", nullptr, "mistral|openai|cumulo", 0, 2, Id::TtsProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, kNames},
-    {"sttProv", nullptr, "mistral|openai|cumulo", 0, 2, Id::SttProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, kNames},
-    {"orchM_", nullptr, nullptr, 0, 64, Id::HeadModel, K::Text, C::Attended, Ck::ModelPick, T::Every, kPrefix},
-    {"subM_", nullptr, nullptr, 0, 64, Id::SubModel, K::Text, C::Attended, Ck::ModelPick, T::Every, kPrefix},
-    {"subPrio", "priority", nullptr, 1, 64, Id::SubPrio, K::Text, C::Attended, Ck::Priority, T::Every, 0},
-    {"midFail", nullptr, nullptr, 0, 1, Id::MidFail, K::Bool, C::Attended, Ck::None, T::Every, 0},
-    {"orchTrace", nullptr, nullptr, 0, 1, Id::OrchTrace, K::Bool, C::Attended, Ck::None, T::Every, 0},
-    {"loopRounds", nullptr, nullptr, 1, 32, Id::LoopRounds, K::Int, C::Attended, Ck::None, T::Every, 0},
-    {tx::kSettingRecentTokens, nullptr, nullptr, (int32_t)tx::kRecentTokensMin, (int32_t)tx::kRecentTokensMax,
+    {"devName", 0, 24, Id::DevName, K::Text, C::Attended, Ck::DevName, T::Every, 0},
+    {"devTz", 0, (int32_t)kDevTzMax, Id::DevTz, K::Text, C::Attended, Ck::Tz, T::Every, 0},
+    {day::kSettingKey, 0, 5, Id::DayStart, K::Text, C::Attended, Ck::DayStart, T::Every, 0},
+    {"sleepOvr", 0, 1, Id::SleepOvr, K::Bool, C::Attended, Ck::None, T::Every, kRisk},
+    {"brightOvr", 0, 1, Id::BrightOvr, K::Bool, C::Attended, Ck::None, T::Every, kRisk},
+    {"ttsOn", 0, 1, Id::TtsOn, K::Bool, C::Attended, Ck::None, T::Every, 0},
+    {"ttsVoice", 0, 40, Id::TtsVoice, K::Text, C::Attended, Ck::None, T::Every, 0},
+    {"ttsProv", 0, 2, Id::TtsProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, kNames},
+    {"sttProv", 0, 2, Id::SttProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, kNames},
+    {"orchM_", 0, 64, Id::HeadModel, K::Text, C::Attended, Ck::ModelPick, T::Every, kPrefix},
+    {"subM_", 0, 64, Id::SubModel, K::Text, C::Attended, Ck::ModelPick, T::Every, kPrefix},
+    {"subPrio", 1, 64, Id::SubPrio, K::Text, C::Attended, Ck::Priority, T::Every, 0},
+    {"midFail", 0, 1, Id::MidFail, K::Bool, C::Attended, Ck::None, T::Every, 0},
+    {"orchTrace", 0, 1, Id::OrchTrace, K::Bool, C::Attended, Ck::None, T::Every, 0},
+    {"loopRounds", 1, 32, Id::LoopRounds, K::Int, C::Attended, Ck::None, T::Every, 0},
+    {tx::kSettingRecentTokens, (int32_t)tx::kRecentTokensMin, (int32_t)tx::kRecentTokensMax,
      Id::E2Setting, K::Int, C::Attended, Ck::None, T::Every, 0},
-    {tx::kSettingSummaryTokens, nullptr, nullptr, (int32_t)tx::kSummaryTokensMin, (int32_t)tx::kSummaryTokensMax,
+    {tx::kSettingSummaryTokens, (int32_t)tx::kSummaryTokensMin, (int32_t)tx::kSummaryTokensMax,
      Id::E2Setting, K::Int, C::Attended, Ck::None, T::Every, 0},
-    {tx::kSettingMaxRounds, nullptr, nullptr, tx::kMaxRoundsMin, tx::kMaxRoundsMax, Id::E2Setting, K::Int, C::Attended,
+    {tx::kSettingMaxRounds, tx::kMaxRoundsMin, tx::kMaxRoundsMax, Id::E2Setting, K::Int, C::Attended,
      Ck::None, T::Every, 0},
-    {tx::kSettingHardTimeS, nullptr, nullptr, (int32_t)tx::kHardTimeMinS, (int32_t)tx::kHardTimeMaxS, Id::E2Setting,
+    {tx::kSettingHardTimeS, (int32_t)tx::kHardTimeMinS, (int32_t)tx::kHardTimeMaxS, Id::E2Setting,
      K::Int, C::Attended, Ck::None, T::Every, 0},
-    {tx::kSettingCacheMin, "cacheMin", "5|60", 0, 0, Id::E2Setting, K::Choice, C::Attended, Ck::None, T::Every, 0},
-    {tx::kSettingPhotosInView, "photosInView", nullptr, tx::kPhotosInViewMin, tx::kPhotosInViewMax, Id::E2Setting,
+    {tx::kSettingCacheMin, 0, 0, Id::E2Setting, K::Choice, C::Attended, Ck::None, T::Every, 0},
+    {tx::kSettingPhotosInView, tx::kPhotosInViewMin, tx::kPhotosInViewMax, Id::E2Setting,
      K::Int, C::Attended, Ck::None, T::Every, 0},
-    {tx::kSettingSuggest, "suggest", nullptr, 0, 1, Id::E2Setting, K::Bool, C::Attended, Ck::None, T::Every, 0},
-    {"custModel", nullptr, nullptr, 0, 64, Id::CustModel, K::Text, C::Attended, Ck::None, T::Every, 0},
-    {"capProbe", nullptr, "off|passive|active", 0, 2, Id::CapProbe, K::Choice, C::Attended, Ck::None, T::Every, 0},
-    {"capProbeH", nullptr, nullptr, 1, 168, Id::CapProbeH, K::Int, C::Attended, Ck::None, T::Every, 0},
+    {tx::kSettingSuggest, 0, 1, Id::E2Setting, K::Bool, C::Attended, Ck::None, T::Every, 0},
+    {"custModel", 0, 64, Id::CustModel, K::Text, C::Attended, Ck::None, T::Every, 0},
+    {"capProbe", 0, 2, Id::CapProbe, K::Choice, C::Attended, Ck::None, T::Every, 0},
+    {"capProbeH", 1, 168, Id::CapProbeH, K::Int, C::Attended, Ck::None, T::Every, 0},
     // E2-SPD1's figures in USD cents (device.control: its spendControl, before this table); 0 = the built-in warning.
-    {"dailyWarn", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Attended, Ck::None, T::Every, kMoney},
-    {"monthWarn", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Attended, Ck::None, T::Every, kMoney},
+    {"dailyWarn", 0, kCentsMax, Id::SpendFigure, K::Int, C::Attended, Ck::None, T::Every, kMoney},
+    {"monthWarn", 0, kCentsMax, Id::SpendFigure, K::Int, C::Attended, Ck::None, T::Every, kMoney},
     // ---- Confirm: money; a tightening applies at once ----
-    {"spendCeil", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Confirm, Ck::Cap, T::Lower, kMoney},
-    {"dailyCap", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Confirm, Ck::Cap, T::Lower, kMoney},
-    {"budget", nullptr, nullptr, 3, 40, Id::ProviderLimit, K::Text, C::Confirm, Ck::ProviderCents, T::Every, kMoney},
-    {"rates", nullptr, nullptr, 7, 64, Id::Rates, K::Text, C::Confirm, Ck::Rates, T::Every, kMoney},
-    {"mrate", nullptr, nullptr, 7, 160, Id::ModelRate, K::Text, C::Confirm, Ck::ModelRate, T::Every, kMoney},
-    {"mrate2", nullptr, nullptr, 13, 160, Id::ModelRate, K::Text, C::Confirm, Ck::ModelRate, T::Every, kMoney},
-    {"loopDeadline", nullptr, nullptr, 30, 3600, Id::LoopDeadline, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
+    {"spendCeil", 0, kCentsMax, Id::SpendFigure, K::Int, C::Confirm, Ck::Cap, T::Lower, kMoney},
+    {"dailyCap", 0, kCentsMax, Id::SpendFigure, K::Int, C::Confirm, Ck::Cap, T::Lower, kMoney},
+    {"budget", 3, 40, Id::ProviderLimit, K::Text, C::Confirm, Ck::ProviderCents, T::Every, kMoney},
+    {"rates", 7, 64, Id::Rates, K::Text, C::Confirm, Ck::Rates, T::Every, kMoney},
+    {"mrate", 7, 160, Id::ModelRate, K::Text, C::Confirm, Ck::ModelRate, T::Every, kMoney},
+    {"mrate2", 13, 160, Id::ModelRate, K::Text, C::Confirm, Ck::ModelRate, T::Every, kMoney},
+    {"loopDeadline", 30, 3600, Id::LoopDeadline, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
 };
+
+// The rare columns, by key: the assistant's older name for a row, and a choice row's choices ("a|b|c").
+struct Named {
+  const char* key;
+  const char* text;
+};
+const Named kAliases[] = {
+    {"p_0", "posture"},
+    {"p_1", "ledBrightness"},
+    {"p_11", "attnHoldMs"},
+    {day::kSettingKey, "dayStart"},
+    {"subPrio", "priority"},
+    {tx::kSettingCacheMin, "cacheMin"},
+    {tx::kSettingPhotosInView, "photosInView"},
+    {tx::kSettingSuggest, "suggest"},
+};
+const Named kChoices[] = {
+    {"profile", "battery_saver|balanced|desk"},
+    {"p_0", "dark|calm|full"},
+    {"sfxTheme", "pulse"},
+    {"ttsProv", "mistral|openai|cumulo"},
+    {"sttProv", "mistral|openai|cumulo"},
+    {tx::kSettingCacheMin, "5|60"},
+    {"capProbe", "off|passive|active"},
+};
+
+template <size_t N>
+const char* namedOf(const Named (&table)[N], const char* key) {
+  for (const Named& n : table)
+    if (!std::strcmp(n.key, key)) return n.text;
+  return nullptr;
+}
 
 // Not from the chat: the web page's only (and the p_2..p_6, routine caps and fallback rules no page control posts:
 // Why::NoPage, POST /api/orch and POST /api/fallbacks take them). Keys ending in "Key" and the older protected names
-// are refused by isProtectedConfigKey too. One packed string of keys and one reason byte each (no pointer per key).
-#define NIMBUS_SETTINGS_NEVER(X) \
-    X("mode", Mode) X("sleepMv", Battery) X("wakeMv", Battery) X("battRtop", Battery) X("battRbot", Battery) \
-    X("battCapMah", Battery) X("battChem", Battery) X("battCells", Battery) X("battCurve", Battery) \
-    X("battMon", Battery) X("autoUpd", Updates) X("usbCfm", Updates) X("tchCal", Hardware) \
-    X("scrModel", Hardware) X("orchHost", Routing) X("provPrio", Routing) X("custBase", Routing) \
-    X("custConv", Routing) X("cumuloBase", Routing) X("sysPrompt", Directive) X("orchLoop", Security) \
-    X("codeSbx", Security) X("tlsSlots", Security) X("tlsVerify", Security) X("fetchPol", Security) \
-    X("modInbound", Moderation) X("modOutbound", Moderation) X("modInjection", Moderation) \
-    X("compactKB", NoEffect) X("loopRescap", NoEffect) X("loopTotcap", NoEffect) X("max_vectors", NoEffect) \
-    X("retrieval_count", NoEffect) X("relevance_threshold", NoEffect) X("mmr_lambda", NoEffect) \
-    X("decay_factor", NoEffect) X("recency_half_life_hours", NoEffect) X("max_context_bytes", NoEffect) \
-    X("tgToken", Keys) X("clr_tgToken", Keys) X("tgAllow", People) X("p_2", NoPage) X("p_3", NoPage) \
-    X("p_4", NoPage) X("p_5", NoPage) X("p_6", NoPage) X("loopMaxCnt", NoPage) X("loopMinIvl", NoPage) \
-    X("loopFires", NoPage) X("loopTokens", NoPage) X("loopDevTok", NoPage) X("loopDevFir", NoPage) \
-    X("fallbacks", NoPage) X("convReset", Erase) X("clearConv", Erase) X("clearMem", Erase)
-
-#define NIMBUS_NEVER_KEY(k, w) k "\0"
-#define NIMBUS_NEVER_WHY(k, w) uint8_t(Why::w),
-constexpr char kNeverKeys[] = NIMBUS_SETTINGS_NEVER(NIMBUS_NEVER_KEY);
-constexpr uint8_t kNeverWhy[] = {NIMBUS_SETTINGS_NEVER(NIMBUS_NEVER_WHY)};
-#undef NIMBUS_NEVER_KEY
-#undef NIMBUS_NEVER_WHY
-constexpr size_t kNeverCount = sizeof(kNeverWhy);
+// are refused by isProtectedConfigKey too. The keys are the page handlers' own literals (the linker keeps one copy).
+const NeverRow kNever[] = {
+    {"mode", Why::Mode}, {"sleepMv", Why::Battery}, {"wakeMv", Why::Battery}, {"battRtop", Why::Battery},
+    {"battRbot", Why::Battery}, {"battCapMah", Why::Battery}, {"battChem", Why::Battery},
+    {"battCells", Why::Battery}, {"battCurve", Why::Battery}, {"battMon", Why::Battery}, {"autoUpd", Why::Updates},
+    {"usbCfm", Why::Updates}, {"tchCal", Why::Hardware}, {"scrModel", Why::Hardware}, {"orchHost", Why::Routing},
+    {"provPrio", Why::Routing}, {"custBase", Why::Routing}, {"custConv", Why::Routing},
+    {"cumuloBase", Why::Routing}, {"sysPrompt", Why::Directive}, {"orchLoop", Why::Security},
+    {"codeSbx", Why::Security}, {"tlsSlots", Why::Security}, {"tlsVerify", Why::Security},
+    {"fetchPol", Why::Security}, {"modInbound", Why::Moderation}, {"modOutbound", Why::Moderation},
+    {"modInjection", Why::Moderation}, {"compactKB", Why::NoEffect}, {"loopRescap", Why::NoEffect},
+    {"loopTotcap", Why::NoEffect}, {"max_vectors", Why::NoEffect}, {"retrieval_count", Why::NoEffect},
+    {"relevance_threshold", Why::NoEffect}, {"mmr_lambda", Why::NoEffect}, {"decay_factor", Why::NoEffect},
+    {"recency_half_life_hours", Why::NoEffect}, {"max_context_bytes", Why::NoEffect}, {"tgToken", Why::Keys},
+    {"clr_tgToken", Why::Keys}, {"tgAllow", Why::People}, {"p_2", Why::NoPage}, {"p_3", Why::NoPage},
+    {"p_4", Why::NoPage}, {"p_5", Why::NoPage}, {"p_6", Why::NoPage}, {"loopMaxCnt", Why::NoPage},
+    {"loopMinIvl", Why::NoPage}, {"loopFires", Why::NoPage}, {"loopTokens", Why::NoPage},
+    {"loopDevTok", Why::NoPage}, {"loopDevFir", Why::NoPage}, {"fallbacks", Why::NoPage}, {"convReset", Why::Erase},
+    {"clearConv", Why::Erase}, {"clearMem", Why::Erase},
+};
+constexpr size_t kNeverCount = sizeof(kNever) / sizeof(kNever[0]);
 
 bool allDigits(const std::string& s, size_t from = 0) {
   if (from >= s.size()) return false;
@@ -191,7 +220,7 @@ void choiceValue(const std::string& name, int n, Value& out) {
 
 Fault choiceByName(const Row& r, const std::string& name, Value& out) {
   std::string c;
-  for (int n = 0; choiceAt(r.choices, n, c); ++n)
+  for (int n = 0; choiceAt(choicesOf(r), n, c); ++n)
     if (c == name) { choiceValue(c, n, out); return Fault::None; }
   return Fault::Choice;
 }
@@ -199,7 +228,7 @@ Fault choiceByName(const Row& r, const std::string& name, Value& out) {
 // A number: a numeric choice's own value, or a named choice's index.
 Fault choiceByNumber(const Row& r, int32_t v, Value& out) {
   std::string c;
-  for (int n = 0; choiceAt(r.choices, n, c); ++n)
+  for (int n = 0; choiceAt(choicesOf(r), n, c); ++n)
     if (std::isdigit((unsigned char)c[0]) ? std::atoi(c.c_str()) == v : n == v) {
       choiceValue(c, n, out);
       return Fault::None;
@@ -253,6 +282,9 @@ std::string writerKey(const Row& r, const std::string& given) { return (r.flags 
 
 }  // namespace
 
+const char* aliasOf(const Row& r) { return namedOf(kAliases, r.key); }
+const char* choicesOf(const Row& r) { return namedOf(kChoices, r.key); }
+
 const Row* rows(size_t& count) {
   count = sizeof(kRows) / sizeof(kRows[0]);
   return kRows;
@@ -260,17 +292,13 @@ const Row* rows(size_t& count) {
 
 size_t neverCount() { return kNeverCount; }
 
-NeverRow neverRow(size_t i) {
-  const char* k = kNeverKeys;
-  for (size_t n = 0; n < i && n < kNeverCount; ++n) k += std::strlen(k) + 1;
-  return NeverRow{k, (Why)kNeverWhy[i < kNeverCount ? i : 0]};
-}
+NeverRow neverRow(size_t i) { return kNever[i < kNeverCount ? i : 0]; }
 
 const Row* find(const std::string& key) {
   for (const Row& r : kRows) {
     if (r.flags & kPrefix) {
       if (prefixMatches(r, key)) return &r;
-    } else if (key == r.key || (r.alias && key == r.alias)) {
+    } else if (key == r.key || (aliasOf(r) && key == aliasOf(r))) {
       return &r;
     }
   }
@@ -278,9 +306,8 @@ const Row* find(const std::string& key) {
 }
 
 bool never(const std::string& key, Why& why) {
-  const char* k = kNeverKeys;
-  for (size_t i = 0; i < kNeverCount; k += std::strlen(k) + 1, ++i)
-    if (key == k) { why = (Why)kNeverWhy[i]; return true; }
+  for (const NeverRow& n : kNever)
+    if (key == n.key) { why = n.why; return true; }
   if (!isProtectedConfigKey(key.c_str())) return false;
   why = Why::Keys;
   return true;

@@ -187,7 +187,7 @@ std::string fittingText(const st::Row& r, bool high) {
   if (r.kind == st::Kind::Int || r.kind == st::Kind::Param)
     return std::to_string(high ? hi : (r.check == st::Check::Cap ? 100 : lo == 0 && hi > 0 ? 1 : lo));
   if (r.kind == st::Kind::Choice) {
-    const std::string c(r.choices);
+    const std::string c(st::choicesOf(r));
     return high ? c.substr(c.rfind('|') + 1) : c.substr(0, c.find('|'));
   }
   static const std::map<st::Check, std::pair<std::string, std::string>> kText = {

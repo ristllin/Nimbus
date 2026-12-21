@@ -72,9 +72,7 @@ inline constexpr uint8_t kRisk = 4;     // carries a physical risk: the owner's 
 inline constexpr uint8_t kNames = 8;    // a Choice taken by its name only (the page posts the name, never an index)
 
 struct Row {
-  const char* key;       // the web field (frozen: an NVS key or a page field)
-  const char* alias;     // the assistant's older name for it (device.control), or nullptr
-  const char* choices;   // Choice: "a|b|c"; else nullptr
+  const char* key;       // the web field (frozen: an NVS key or a page field); its alias and choices: aliasOf, choicesOf
   int32_t min;
   int32_t max;
   Id id;
@@ -104,7 +102,13 @@ const Row* find(const std::string& key);
 // A key the assistant never changes: true and why (the list, then the credential backstop).
 bool never(const std::string& key, Why& why);
 // The name the assistant knows a row by (its alias, else its key).
-inline const char* knownName(const Row& r) { return r.alias ? r.alias : r.key; }
+// The assistant's older name for a row (device.control), or nullptr; a Choice row's choices ("a|b|c"), else nullptr.
+const char* aliasOf(const Row& r);
+const char* choicesOf(const Row& r);
+inline const char* knownName(const Row& r) {
+  const char* a = aliasOf(r);
+  return a ? a : r.key;
+}
 
 // A setting's value: `i` for every kind but Text, `s` for Text (and a Choice's choice).
 struct Value {

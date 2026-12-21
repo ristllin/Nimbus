@@ -171,8 +171,8 @@ std::vector<std::string> inputs(const st::Row& r, const std::string& key) {
     in.push_back(std::to_string(n));
   in.push_back(std::to_string(hi) + "abc");
   in.push_back(" " + std::to_string(lo));
-  if (r.choices) {
-    std::string c(r.choices), w;
+  if (st::choicesOf(r)) {
+    std::string c(st::choicesOf(r)), w;
     for (char ch : c + "|") {
       if (ch != '|') { w += ch; continue; }
       in.push_back(w);
