@@ -145,7 +145,14 @@ const ToolClassRow kRows[] = {
 constexpr size_t kDescMax = 240;   // a listed description (PRD section 4)
 constexpr size_t kEchoMax = 64;    // a model-written name echoed in an error
 constexpr size_t kSigMax = 200;    // one tool's signature (a connector's schema may be long)
-constexpr size_t kArgDescMax = 400;   // one argument's declared description in a listing (E2-OWN1)
+// One argument's declared description in a listing (E2-OWN1). Engine 2's device.control action names every
+// settings knob (450 B with the photo budget and the four spending figures, E2-PHO1 and E2-SPD1), so its
+// listing would lose the led and lights shapes at 400; engine 1 keeps 400.
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+constexpr size_t kArgDescMax = 512;
+#else
+constexpr size_t kArgDescMax = 400;
+#endif
 
 }  // namespace
 
