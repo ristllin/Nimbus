@@ -62,6 +62,8 @@ CORE_SRCS := $(wildcard $(REPO)/lib/harness/src/*.cpp) \
              $(REPO)/lib/core/src/attention.cpp \
              $(REPO)/lib/core/src/status_style.cpp \
              $(REPO)/lib/core/src/theme.cpp \
+             $(REPO)/lib/core/src/device_identity.cpp \
+             $(REPO)/lib/core/src/profile.cpp \
              $(REPO)/lib/core/src/qr.cpp \
              $(REPO)/lib/core/src/docs_pack.cpp \
              $(REPO)/lib/core/src/tg_updates.cpp \
