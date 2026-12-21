@@ -978,6 +978,20 @@ static void test_a_member_stops_only_their_own_job() {
   TEST_ASSERT_EQUAL(1, kept.adapter.cancels);
 }
 
+// Lane E2-FIX610 (ruling 429): a start the job engine refused states the owner's account in most of its reasons, so the
+// result says so (the receipt of a chat that is not his names no reason; the model reads it whole). Wrong arguments do not.
+static void test_fix610_a_refused_start_is_marked_as_the_accounts_state() {
+  Kept kept;
+  kept.keys = {};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  const orch::ToolResult r = dev.call("agent_start", R"({"name":"scan","task":"scan the news"})");
+  TEST_ASSERT_FALSE(r.success);
+  TEST_ASSERT_TRUE_MESSAGE(has(r.error, "no provider with a key can run it"), r.error.c_str());
+  TEST_ASSERT_EQUAL_STRING(orch::kToolCodeAccount, r.code.c_str());
+  TEST_ASSERT_EQUAL_STRING("", dev.call("agent_start", R"({"name":"scan"})").code.c_str());
+}
+
 // Lane E2-Z28 (board session 10, step 5): a routine fire with the owner's switch on is offered agent_start, but
 // on the device its sub-agent never started: the agent tools read the chat of a running turn, and a routine fire
 // is none, so the start was refused with no reason. The fire's own chat now carries it: the job starts in the
@@ -1191,6 +1205,7 @@ int main(int, char**) {
   RUN_TEST(test_a_started_job_reports_back_as_its_own_turn);
   RUN_TEST(test_list_and_stop);
   RUN_TEST(test_a_member_stops_only_their_own_job);
+  RUN_TEST(test_fix610_a_refused_start_is_marked_as_the_accounts_state);
   RUN_TEST(test_the_lan_lists_no_job_and_stops_none);
   RUN_TEST(test_a_report_during_a_turn_is_kept_not_lost);
   RUN_TEST(test_a_job_open_at_restart_reports_after_it);

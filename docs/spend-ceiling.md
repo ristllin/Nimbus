@@ -250,8 +250,9 @@ while the clock is not set (even across a restart) counts toward the day the clo
 
 A cap stops the next paid call once the count plus the turn in flight reaches it, so it is passed by at most the one
 request already sent. Free and local actions (the lights, the screen, timers, slash commands) go on. While the daily
-cap holds, a message gets one short line saying today's cap is reached and replies start again at midnight; the owner
-gets one message a day (Telegram and the web chat) with the command that raises it.
+cap holds, a message in the owner's own chats gets one short line saying today's cap is reached and replies start again
+at midnight; anyone else is told only that the assistant is paused and to ask the owner. The owner gets one message a
+day (Telegram and the web chat) with the command that raises it.
 
 Only the owner, writing at that moment in his own chat, can change a figure through the assistant: never a routine, a
 member, a group, hold-to-talk or a Telegram voice note. Each change the assistant makes is listed under **Assistant >

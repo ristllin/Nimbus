@@ -2346,6 +2346,13 @@ class TurnRun {
       noteStored = t_.statusStored.empty() ? note : t_.statusStored;
     }
   }
+  // Two joined lines without the service's words: `left` and `right` are each line's form without them ("": it quotes
+  // none and stands as sent). "" when neither quotes any.
+  static std::string joinedKeptOf(const std::string& sent, const std::string& left, const std::string& note,
+                                  const std::string& right) {
+    if (left.empty() && right.empty()) return std::string();
+    return (left.empty() ? sent : left) + "\n" + (right.empty() ? note : right);
+  }
   bool joinTruthNote(StatusLine s, const std::string& text, const std::string* stored,
                      const std::string& kept = std::string()) {
     const NoteJoin j = noteJoinOf(s);
@@ -2356,18 +2363,16 @@ class TurnRun {
         now ? (t_.statusStored.empty() ? sent : t_.statusStored) : (stored && *stored != text ? *stored : text);
     std::string note, noteStored;
     noteForms(j, text, stored, note, noteStored);
-    // The line without the service's words: the reason's side, and the note's (a fail-over line may stand before it).
-    const std::string& left = now ? t_.statusKept : kept;
-    std::string right = j == NoteJoin::Held ? t_.statusKept : j == NoteJoin::Again ? t_.truthNoteKept : std::string();
-    std::string joinedKept;
-    if (!left.empty() || !right.empty()) joinedKept = (left.empty() ? sent : left) + "\n" + (right.empty() ? note : right);
+    std::string noteKept;   // a held note's: a fail-over line that quotes the service may stand before it
+    if (!now) noteKept = j == NoteJoin::Held ? t_.statusKept : t_.truthNoteKept;
+    std::string joinedKept = joinedKeptOf(sent, now ? t_.statusKept : kept, note, noteKept);
     std::string joined = sent + "\n" + note, joinedStored = reasonStored + "\n" + noteStored;
     t_.statusText.swap(joined);
     t_.statusStored = joinedStored == t_.statusText ? std::string() : joinedStored;
     t_.statusKept.swap(joinedKept);
     t_.truthNote.swap(note);
     t_.truthNoteStored.swap(noteStored);
-    t_.truthNoteKept.swap(right);
+    t_.truthNoteKept.swap(noteKept);
     if (!now) t_.status = s;
     t_.statusRef = &t_.statusText;
     return true;

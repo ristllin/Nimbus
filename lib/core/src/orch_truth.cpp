@@ -377,6 +377,9 @@ bool writeFailed(const std::vector<TurnEffect>& now) {
   return !order.empty();
 }
 
+// Why a write failed, for the receipt; "" where the chat is not told (TurnEffect::unsaid).
+static std::string reasonOf(const TurnEffect& e) { return e.unsaid ? std::string() : oneLine(e.receipt, kErrorMax); }
+
 std::string receiptLine(const std::vector<TurnEffect>& now, bool* outside) {
   if (outside) *outside = false;
   std::vector<size_t> order;   // the failed effects that stand, in the order they happened
@@ -392,7 +395,7 @@ std::string receiptLine(const std::vector<TurnEffect>& now, bool* outside) {
   }
   for (size_t j = 0; j < order.size(); ++j) {
     const TurnEffect& e = now[order[j]];
-    const std::string err = e.unsaid ? std::string() : oneLine(e.receipt, kErrorMax);
+    const std::string err = reasonOf(e);
     if (!err.empty()) errors += (errors.empty() ? "" : "; ") + err;
     if (outside && e.outside && !err.empty()) *outside = true;
   }
