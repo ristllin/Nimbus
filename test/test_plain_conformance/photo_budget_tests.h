@@ -154,11 +154,12 @@ struct Chat {
       return true;
     };
     io.drop = [this, &ref] { heldRefs.erase(std::remove(heldRefs.begin(), heldRefs.end(), ref), heldRefs.end()); };
-    std::string id;
-    nimbus::orch::TurnImage copy;
-    const pv::TurnPhotoIds::Form f = turnIds.earlier(ref, px.inlineOk, io, up, b->ms, id, copy);
+    pv::TurnPhotoIds::Earlier e;
+    e.ref = ref;
+    e.inlineOk = px.inlineOk;
+    const pv::TurnPhotoIds::Form f = turnIds.earlier(e, io, up, b->ms);
     if (f != pv::TurnPhotoIds::Form::Inline) px.bytes = nullptr, px.len = 0;
-    if (f == pv::TurnPhotoIds::Form::Id) px.fileId = id;
+    if (f == pv::TurnPhotoIds::Form::Id) px.fileId = e.id;
   }
   std::vector<tx::Part> album(int n, size_t size = 60000) {
     std::vector<tx::Part> parts;

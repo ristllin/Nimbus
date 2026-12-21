@@ -873,18 +873,18 @@ uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lif
   return lifetimeMs < maxAge ? maxAge - lifetimeMs : 1;
 }
 
-std::string earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const nimbus::orch::TurnImage& copy,
-                               const PhotoUploadFn& upload, uint32_t nowMs, int& lastStatus, bool& kept) {
-  kept = false;
-  lastStatus = 0;
-  if (!copy.bytes || !copy.len || !upload || ref.size() < 2 || ref[0] != 'p') return std::string();
+EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const nimbus::orch::TurnImage& copy,
+                                 const PhotoUploadFn& upload, uint32_t nowMs) {
+  EarlierUpload r;
+  if (!copy.bytes || !copy.len || !upload || ref.size() < 2 || ref[0] != 'p') return r;
   nimbus::orch::TurnImages one;   // the card copy as a set of one (the uploader's shape); it never owns the bytes
   one.items.push_back(copy);
   one.items[0].ref = ref.substr(1);
   one.items[0].k = one.items[0].n = 1;
-  if (upload(one, lastStatus) <= 0 || one.items[0].fileId.empty()) return std::string();
-  kept = imageparts::keepFileId(chatKey, ref, one.items[0].fileId, nowMs);
-  return one.items[0].fileId;
+  if (upload(one, r.status) <= 0 || one.items[0].fileId.empty()) return r;
+  r.id = one.items[0].fileId;
+  r.kept = imageparts::keepFileId(chatKey, ref, r.id, nowMs);
+  return r;
 }
 
 namespace imageparts {
@@ -928,34 +928,37 @@ std::string TurnPhotoIds::arriving(nimbus::orch::TurnImages* set, const std::str
   return photoFileId(chat_, down_ ? nullptr : set, ref, upload, nowMs, renew(nowMs));
 }
 
-bool TurnPhotoIds::tryUpload(const std::string& ref, const nimbus::orch::TurnImage& copy, const PhotoUploadFn& up,
-                             uint32_t nowMs, std::string& id) {
-  int status = 0;
-  bool kept = false;
-  id = earlierPhotoFileId(chat_, ref, copy, up, nowMs, status, kept);
-  if (!id.empty() && !kept) unkept_.emplace_back(ref, id);
-  if (!id.empty()) return true;
-  failed_.push_back(ref);
-  if (status <= 0 || status == 429 || status >= 500) down_ = true;   // no answer, rate limit, server: none more this turn
+bool TurnPhotoIds::tryUpload(Earlier& e, const PhotoUploadFn& up, uint32_t nowMs) {
+  const EarlierUpload r = earlierPhotoFileId(chat_, e.ref, e.copy, up, nowMs);
+  e.id = r.id;
+  if (!r.id.empty() && !r.kept) unkept_.emplace_back(e.ref, r.id);
+  if (!r.id.empty()) return true;
+  failed_.push_back(e.ref);
+  if (r.status <= 0 || r.status == 429 || r.status >= 500) down_ = true;   // no answer, rate limit, server: none more
   return false;
 }
 
-TurnPhotoIds::Form TurnPhotoIds::earlier(const std::string& ref, bool inlineOk, const Io& io, const PhotoUploadFn& up,
-                                         uint32_t nowMs, std::string& id, nimbus::orch::TurnImage& copy) {
-  id = photoFileId(chat_, nullptr, ref, nullptr, nowMs, renew(nowMs));
-  for (const auto& u : unkept_)
-    if (id.empty() && u.first == ref) id = u.second;
-  if (!id.empty()) return Form::Id;
-  const bool mayUpload = !down_ && std::find(failed_.begin(), failed_.end(), ref) == failed_.end();
-  if (!mayUpload && !inlineOk) return Form::None;   // no read at all: its line
-  if (!io.read || !io.read(copy)) return Form::None;
-  if (mayUpload && tryUpload(ref, copy, up, nowMs, id)) {
-    if (io.drop) io.drop();   // the request names the id: the copy is not held
+// The card copy: uploaded when it may be (dropped after: the request names the id), else inline within the budget,
+// else dropped (its line).
+TurnPhotoIds::Form TurnPhotoIds::fromCard(Earlier& e, bool mayUpload, const Io& io, const PhotoUploadFn& up, uint32_t nowMs) {
+  if (!io.read || !io.read(e.copy)) return Form::None;
+  if (mayUpload && tryUpload(e, up, nowMs)) {
+    if (io.drop) io.drop();
     return Form::Id;
   }
-  if (inlineOk) return Form::Inline;
+  if (e.inlineOk) return Form::Inline;
   if (io.drop) io.drop();   // past the inline budget: its line, the copy not held
   return Form::None;
+}
+
+TurnPhotoIds::Form TurnPhotoIds::earlier(Earlier& e, const Io& io, const PhotoUploadFn& up, uint32_t nowMs) {
+  e.id = photoFileId(chat_, nullptr, e.ref, nullptr, nowMs, renew(nowMs));
+  for (const auto& u : unkept_)
+    if (e.id.empty() && u.first == e.ref) e.id = u.second;
+  if (!e.id.empty()) return Form::Id;
+  const bool mayUpload = !down_ && std::find(failed_.begin(), failed_.end(), e.ref) == failed_.end();
+  if (!mayUpload && !e.inlineOk) return Form::None;   // no read at all: its line
+  return fromCard(e, mayUpload, io, up, nowMs);
 }
 
 }  // namespace providers

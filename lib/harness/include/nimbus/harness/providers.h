@@ -41,12 +41,7 @@
 // never sit on internal SRAM). The transport writes that buffer as 4,096 B slices
 // (the record size the TLS client cuts a big write into anyway), with the photos
 // base64-encoded into each slice at send time (http.h BodySplice).
-namespace nimbus {
-namespace orch {
-class TurnImages;
-struct TurnImage;
-}  // namespace orch
-}  // namespace nimbus
+#include "nimbus/orch/turn_images.h"   // TurnImage: TurnPhotoIds holds a card copy (E2-PHO1)
 
 namespace agent {
 namespace providers {
@@ -306,8 +301,13 @@ uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lif
 // keep the id under `ref`; "" when the upload failed. `lastStatus` as uploadTurnPhotos. `kept` false: the table had
 // only ids the turn in flight names, so the id serves this turn's requests and is not kept.
 using PhotoUploadFn = std::function<int(nimbus::orch::TurnImages&, int& lastStatus)>;
-std::string earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const nimbus::orch::TurnImage& copy,
-                               const PhotoUploadFn& upload, uint32_t nowMs, int& lastStatus, bool& kept);
+struct EarlierUpload {
+  std::string id;     // "" when the upload failed
+  int status = 0;     // the upload's HTTP status (0 or less: no answer)
+  bool kept = false;
+};
+EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const nimbus::orch::TurnImage& copy,
+                                 const PhotoUploadFn& upload, uint32_t nowMs);
 
 // E2-PHO1: one turn's photo ids on a direct key, the composition the device's photo hook and the tests both run
 // (src/agent/orchestrator_plain.cpp photoFor). The turn's first photo fixes the renewal rule (a cold open: no request
@@ -327,14 +327,20 @@ class TurnPhotoIds {
   void end();
   bool on() const { return !chat_.empty(); }
   std::string arriving(nimbus::orch::TurnImages* set, const std::string& ref, const PhotoUploadFn& up, uint32_t nowMs);
-  Form earlier(const std::string& ref, bool inlineOk, const Io& io, const PhotoUploadFn& up, uint32_t nowMs,
-               std::string& id, nimbus::orch::TurnImage& copy);
+  // One earlier photo: `ref` and `inlineOk` in; the id or the copy out.
+  struct Earlier {
+    std::string ref;
+    bool inlineOk = true;
+    std::string id;
+    nimbus::orch::TurnImage copy;
+  };
+  Form earlier(Earlier& e, const Io& io, const PhotoUploadFn& up, uint32_t nowMs);
   bool uploadsDown() const { return down_; }
 
  private:
   const KeptRenew& renew(uint32_t nowMs);
-  bool tryUpload(const std::string& ref, const nimbus::orch::TurnImage& copy, const PhotoUploadFn& up, uint32_t nowMs,
-                 std::string& id);
+  bool tryUpload(Earlier& e, const PhotoUploadFn& up, uint32_t nowMs);
+  Form fromCard(Earlier& e, bool mayUpload, const Io& io, const PhotoUploadFn& up, uint32_t nowMs);
   std::string chat_;
   KeptRenew renew_;
   uint32_t lifetimeMs_ = 0;

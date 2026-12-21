@@ -646,12 +646,14 @@ plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out) {
     return readSt.ok();
   };
   io.drop = [&ref] { dropCarriedCopy(ref); };
-  nimbus::orch::TurnImage copy;
-  std::string id;
-  const auto form = s_ids.earlier(ref, out.inlineOk, io, uploadOne, (uint32_t)millis(), id, copy);
+  providers::TurnPhotoIds::Earlier e;
+  e.ref = ref;
+  e.inlineOk = out.inlineOk;
+  const auto form = s_ids.earlier(e, io, uploadOne, (uint32_t)millis());
+  const nimbus::orch::TurnImage& copy = e.copy;
   if (form == providers::TurnPhotoIds::Form::Id) {
     out = plain::PhotoBytes{};
-    out.fileId = id;
+    out.fileId = e.id;
     if (!photoSizeFor(ref, out.len, out.mime).ok()) out.mime = "image/jpeg";   // the provider holds it either way
     return plain::Status::success();
   }
