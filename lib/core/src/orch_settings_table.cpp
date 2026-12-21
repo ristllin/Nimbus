@@ -165,12 +165,20 @@ bool allDigits(const std::string& s, size_t from = 0) {
   return true;
 }
 
+// A param the page curates: its p_<n> row, read directly (not through find, which calls prefixMatches: no cycle on
+// the tg_poll stack).
+bool curatedParam(const std::string& key) {
+  for (const Row& r : kRows)
+    if (r.id == Id::Param && key == r.key) return true;
+  return false;
+}
+
 // A prefix row's suffix: a param number (clr_<n>) or a provider slug (orchM_<p>, subM_<p>).
 bool prefixMatches(const Row& r, const std::string& key) {
   const size_t n = std::strlen(r.key);
   if (key.size() <= n || key.compare(0, n, r.key) != 0) return false;
   // clr_<n>: a param the page curates (it has its p_<n> row).
-  if (r.id == Id::ParamClear) return allDigits(key, n) && key.size() - n <= 2 && find("p_" + key.substr(n)) != nullptr;
+  if (r.id == Id::ParamClear) return allDigits(key, n) && key.size() - n <= 2 && curatedParam("p_" + key.substr(n));
   return isProviderSlug(key.c_str() + n);
 }
 
