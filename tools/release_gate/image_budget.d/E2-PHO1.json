@@ -1,11 +1,12 @@
 {
   "lane": "E2-PHO1",
   "allowance_bytes": 9984,
-  "envs": {"esp32s3-cyd-e2": 9984,
+  "envs": {
+    "esp32s3-cyd-e2": 9984,
     "esp32s3-cyd": 9984,
-    "esp32s3-e2": 9728,
+    "esp32s3-e2": 9984,
     "test-e2": 9984,
     "esp32s3-cyd-e1": 768
   },
-  "why": "Lane E2-PHO1 (v6.1.0 item H1, share 10,000 B in P/IMAGE-BUDGET-v6.1.0.md): photos stay real images. The earlier-photo budget beside the album (tx::visiblePhotos arrivalsApart, tokensMax; ViewCapacity earlier/file-id/routed fields; plain_engine earlierBudget), every earlier photo by file id on a direct Anthropic key (earlierPhotoFileId, keptIdRenewAge, renewal at a cold open, 48 kept ids, kept ids in head.json kept_ids), the inline guard and the stable way back in the planner, refusals by status and one behavior resend (photoCheckDue, demotePhotos, settleRefused, forgetFileIdsOn404), the request clock that adds the photos' upload (photoUploadMs), the setting e2_photos_in_view on the web row, device.control knob photosInView and device.status, the 45 B declaration. Same-tree code bytes against c6877bb36 (check_image_size.measure, lanes/E2-PHO1/evidence/pho1-image-base-c6877bb36.json and pho1-image-tip-final.json, after the image cut): esp32s3-cyd-e2 +9,751 B, esp32s3-cyd +9,767 B, esp32s3-e2 +9,639 B, test-e2 +9,799 B, esp32s3-cyd-e1 +679 B (the shared head.json kept_ids and kept-id table code), each rounded up to 256 B. Docs pack +921 B on each (counted apart). esp32s3-cyd-e2 keeps 233,248 B free in its 6,553,600 B slot."
+  "why": "Lane E2-PHO1 (v6.1.0 item H1, share 10,000 B in P/IMAGE-BUDGET-v6.1.0.md): photos stay real images. The earlier-photo budget beside the album (tx::visiblePhotos arrivalsApart, tokensMax; ViewCapacity earlier/file-id/routed fields; plain_engine earlierBudget), every earlier photo by file id on a direct Anthropic key (earlierPhotoFileId, keptIdRenewAge, renewal at a cold open, 48 kept ids, kept ids in head.json kept_ids), the inline guard and the stable way back in the planner, refusals by status and one behavior resend (photoCheckDue, demotePhotos, settleRefused, forgetFileIdsOn404), the request clock that adds the photos' upload (photoUploadMs), the setting e2_photos_in_view on the web row, device.control knob photosInView and device.status, the 45 B declaration. Same-tree code bytes against d8b43fb36 (check_image_size.measure, lanes/E2-PHO1/evidence/pho1-image-base-d8b43fb36.json and pho1-image-tip-d8b43fb36.json): esp32s3-cyd-e2 +9,895 B, esp32s3-cyd +9,911 B, esp32s3-e2 +9,815 B, test-e2 +9,975 B, esp32s3-cyd-e1 +679 B (the shared head.json kept_ids and kept-id table code), each rounded up to 256 B. Docs pack +921 B on each (counted apart). esp32s3-cyd-e2 keeps 223,744 B free in its 6,553,600 B slot."
 }
