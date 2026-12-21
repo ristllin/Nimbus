@@ -1906,7 +1906,7 @@ to the battery mode, so a finished or errored job cannot leave red pinned over a
 set.)NIMBUSDOC"},
   // ---- settings-classes ----
   {"settings-classes#intro", "Which settings the assistant can change",
-   R"NIMBUSDOC(Each web page setting has a class (new engine):
+   R"NIMBUSDOC(Each web page setting has a class:
 
 - **Open**: looks and comfort, also from a routine.
 - **Your message**: only when you ask in a message you write.

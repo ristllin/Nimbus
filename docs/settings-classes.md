@@ -1,6 +1,6 @@
 # Which settings the assistant can change
 
-Each web page setting has a class (new engine):
+Each web page setting has a class:
 
 - **Open**: looks and comfort, also from a routine.
 - **Your message**: only when you ask in a message you write.
