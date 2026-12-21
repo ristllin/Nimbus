@@ -185,6 +185,11 @@ inline void test_a_floor_heads_album_of_ten_leaves_no_earlier_photo() {
   c.b->advance(60);
   TXB_OK(c.turn("an album of ten", out, c.album(10)));
   for (int i = 0; i < 4; ++i) TEST_ASSERT_FALSE_MESSAGE(c.image(c.last(), i), "an album of ten left an earlier photo in view");
+  // The turn's stored open lists the album alone: 0 earlier places is none, never the default four.
+  std::vector<std::string> open;
+  for (const tx::Item& it : engine_tests::storedOf(*c.b))
+    if (it.kind == tx::ItemKind::TurnOpen) open = it.photos;
+  TEST_ASSERT_EQUAL_MESSAGE(10, (int)open.size(), "the open listed earlier photos a floor head has no place for");
 }
 
 // ---- unsure d: a refused album keeps none of its photos for good --------------------------------------------------
@@ -210,26 +215,40 @@ inline void test_an_albums_worst_upload_status_is_kept() {
 }
 
 // ---- unsure f: the over-cap photo rung sheds the oldest photo first (the request's message order) -------------------
+// A routed (85,000 B) head: four photos one a turn, then a long turn sized from the request before so the body is over
+// the cap by less than one photo's share with no history rung left (the newest six turns hold the photos): exactly one
+// photo goes as its line, and it is the oldest.
+inline size_t capText(const std::string& body) {   // the body as the cap counts it: text, 6,000 B a photo
+  size_t n = body.size(), at = 0, photos = 0;
+  const std::string data = "\"media_type\":\"image/jpeg\",\"data\":\"";   // the Anthropic wire's photo bytes
+  for (at = body.find(data); at != std::string::npos; at = body.find(data, at + 1)) {
+    const size_t from = at + data.size(), end = body.find('"', from);
+    n -= end - from;
+    ++photos;
+  }
+  return n + photos * tx::kPhotoCapBytes;
+}
 inline void test_the_over_cap_rung_sheds_the_oldest_photo_first() {
   Chat c(Opts{Wire::RoutedAnthropic});
+  c.b->compaction = false;   // the ladder alone (compaction would summarize the photos' turns)
   plain::TurnOutcome out;
   for (int t = 0; t < 4; ++t) {
     c.b->advance(60);
-    TXB_OK(c.turn("photo " + std::to_string(t), out, c.album(1)));
-  }
-  for (int t = 0; t < 6; ++t) {
-    c.b->advance(60);
-    TXB_OK(c.turn("long " + std::to_string(t) + " " + std::string(9000, 'q'), out));
+    TXB_OK(c.turn("photo " + std::to_string(t) + " " + std::string(9000, 'p'), out, c.album(1)));
   }
   c.b->advance(60);
-  TXB_OK(c.turn("which one?", out));
+  TXB_OK(c.turn("medium " + std::string(11000, 'm'), out));   // each owner text under the inline message cap
+  const size_t now = capText(c.last());
+  const size_t over = tx::kFloorHeadBodyCap + tx::kPhotoCapBytes / 2;   // half a photo over the cap
+  c.b->advance(60);
+  TXB_OK(c.turn("long " + std::string(over > now + 400 ? over - now - 400 : 1, 'q'), out));
   TEST_ASSERT_TRUE(out.delivered);
-  bool shed = false;
-  for (int i = 0; i < 4; ++i) shed |= !c.image(c.last(), i);
-  // Whatever was shed is the oldest: no older photo is an image while a newer one is a line.
-  for (int i = 1; i < 4; ++i)
-    TEST_ASSERT_FALSE_MESSAGE(!c.image(c.last(), i) && c.image(c.last(), i - 1), "a newer photo was shed before an older one");
-  TEST_ASSERT_TRUE_MESSAGE(shed, "the case shed no photo: it proves nothing");
+  int shed = 0;
+  for (int i = 0; i < 4; ++i) shed += !c.image(c.last(), i);
+  char msg[120];
+  std::snprintf(msg, sizeof msg, "%d photos shed (the body before was %u B as the cap counts it)", shed, (unsigned)now);
+  TEST_ASSERT_EQUAL_MESSAGE(1, shed, msg);
+  TEST_ASSERT_FALSE_MESSAGE(c.image(c.last(), 0), "a newer photo was shed before the oldest");
 }
 
 inline void run4() {
