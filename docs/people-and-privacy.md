@@ -143,9 +143,10 @@ second model describes the photo instead, and the assistant is told it has not s
 it.
 
 **With an Anthropic key, photos are uploaded to your own Anthropic account.** A copy there lets later
-replies see the photo without sending it again. It is kept until the photo leaves the conversation, at
-most 30 days. The device deletes it when the part of the conversation with the photo is summarized, when
-a person loses access, or when the photo is no longer on the card. **To delete the copies at once, send
+replies see the photo without sending it again. Each copy is kept until the photo leaves the conversation,
+at most 30 days. If the photo is still in the conversation then, your next message uploads it again. The
+device deletes a copy when the part of the conversation with the photo is summarized, when a person loses
+access, or when a later message in that chat finds the photo no longer on the card. **To delete the copies at once, send
 `/clear`:** that ends the conversation and deletes every copy it has, one after another. If the device
 cannot finish (it restarts, stays offline or is erased, or the key was removed or replaced by one of
 another Anthropic workspace), Anthropic deletes the rest by itself 30 days after each upload.

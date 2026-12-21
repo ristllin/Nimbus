@@ -242,7 +242,7 @@ bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::strin
 void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& ids);
 // E2-PHO1: the chat's kept ids as head.json keeps them (tx::HeadState::keptIds, "<ref> <id> <epoch kept> <epoch
 // used> <mark>", the most recently used first; the clock unset: none; an entry longer than head.json holds: left out), and
-// back after a restart: an entry the table lacks and the provider still holds (by the same age rule) is kept again
+// back after a restart, once a boot for each chat (after it the table is the truth): an entry the table lacks and the provider still holds (by the same age rule) is kept again
 // with its ages, into free slots only (never evicting), in the record's order; one with no slot is deleted at the
 // provider (its photo is uploaded again when it is next in view, and the old copy would stay for days), and so is one
 // whose photo has a newer copy. The mark is required: a hash of the account of the upload (its host, base path and key)

@@ -1,4 +1,7 @@
 #pragma once
+#include <sys/stat.h>
+#include <unistd.h>
+
 // Lane E2-FIX610, part seven (the owner's rule: a photo's copy is kept until the photo leaves the conversation, at most 30
 // days): every way a copy can end, each with no restart, a restart before it, one right after it (the queue of deletions
 // is lost), one once its deletions are done, and with the chat's binding built anew (another chat was served). The fake
@@ -330,12 +333,61 @@ inline void test_a_record_of_another_build_or_key_is_never_named() {
   TEST_ASSERT_EQUAL_STRING("file_x", ip::heldFileId("1001", "pa3", 700000).c_str());
   TEST_ASSERT_EQUAL(0, (int)pv::pendingUploadDeletes());
   // Never used since it was kept: rounding to seconds can put its use one second before.
-  ip::restoreKeptIds("1001", {"pa4 file_y " + std::to_string(now - 60) + " " + std::to_string(now - 61) + ours}, 700000, now);
-  TEST_ASSERT_EQUAL_STRING("file_y", ip::heldFileId("1001", "pa4", 700000).c_str());
+  ip::restoreKeptIds("1002", {"pa4 file_y " + std::to_string(now - 60) + " " + std::to_string(now - 61) + ours}, 700000, now);
+  TEST_ASSERT_EQUAL_STRING("file_y", ip::heldFileId("1002", "pa4", 700000).c_str());
   // A /clear asks nothing for them either (another provider's id, after a way back from a later release).
-  TEST_ASSERT_EQUAL(2, ip::dropChatFileIds("1001", {entry("pa1", ""), entry("pa2", " 0000abcd"), entry("pa3", ours)}, 700000, now));
-  TEST_ASSERT_EQUAL(2, (int)pv::pendingUploadDeletes());
+  TEST_ASSERT_EQUAL(1, ip::dropChatFileIds("1001", {entry("pa1", ""), entry("pa2", " 0000abcd"), entry("pa3", ours)}, 700000, now));
+  TEST_ASSERT_EQUAL(1, (int)pv::pendingUploadDeletes());
   ip::loseKeptIdsForTest();
+}
+
+// On the device no idle step follows a turn. A summary stored inside a turn (its request did not fit) ends the photos'
+// copies when that turn closes; one stored while another provider's head answers (here the Cumulo router: nothing is
+// uploaded there, and the binding is new) ends them as well.
+inline void test_a_summary_inside_a_turn_or_on_another_head_ends_the_copies() {
+  plain::TurnOutcome out;
+  {
+    Chat c(Opts{Wire::AnthropicId});
+    const uint64_t photoQ = threePhotos(c);
+    talk(c, 6, 9000);
+    c.b->bodyCapLimit = (uint32_t)c.last().size() / 3;   // the next turn renders over its cap: it compacts inside the turn
+    TXB_OK(c.turn("one more", out));
+    size_t inTurn = 0;
+    const std::vector<tx::Item> items = engine_tests::storedOf(*c.b);   // named: the e item points into it
+    for (const std::string& ev : engine_tests::lastEnd(items)->end.events) inTurn += ev == "compact:turn";
+    TEST_ASSERT_TRUE_MESSAGE(inTurn && coveredThru(c) >= photoQ, "no summary inside the turn took the photos");
+    TEST_ASSERT_EQUAL_MESSAGE(3, (int)pv::pendingUploadDeletes(), "inside a turn");
+  }
+  Chat c(Opts{Wire::AnthropicId});
+  c.b->compactFirst = false;
+  (void)threePhotos(c);
+  c.b->routed = true;
+  TXB_OK(c.b->powerCycle());   // the table and the queue stay: the owner picked another model
+  compactNow(c);
+  TEST_ASSERT_TRUE(coveredThru(c) > 0);
+  TEST_ASSERT_EQUAL_MESSAGE(3, (int)pv::pendingUploadDeletes(), "on another head");
+}
+
+// Only a card that says "no such file" for both names tells that a photo was deleted.
+inline void test_only_no_such_file_means_a_deleted_photo() {
+  char dir[] = "/tmp/fix610XXXXXX";
+  TEST_ASSERT_NOT_NULL(::mkdtemp(dir));
+  const std::string mount = dir, blobs = mount + "/mem/blobs";
+  TEST_ASSERT_EQUAL(0, ::mkdir((mount + "/mem").c_str(), 0700) + ::mkdir(blobs.c_str(), 0700));
+  const auto put = [](const std::string& p) {
+    FILE* f = std::fopen(p.c_str(), "wb");
+    TEST_ASSERT_NOT_NULL(f);
+    std::fclose(f);
+  };
+  put(blobs + "/a1.jpg"), put(blobs + "/a2.bin"), put(mount + "/file");
+  TEST_ASSERT_FALSE(plain::photoFileGone(dir, "a1"));
+  TEST_ASSERT_FALSE(plain::photoFileGone(dir, "a2"));
+  TEST_ASSERT_TRUE(plain::photoFileGone(dir, "a3"));
+  TEST_ASSERT_FALSE_MESSAGE(plain::photoFileGone((mount + "/file").c_str(), "a3"), "another error read as deleted");   // ENOTDIR
+  TEST_ASSERT_FALSE(plain::photoFileGone(nullptr, "a3"));
+  TEST_ASSERT_FALSE(plain::photoFileGone(dir, ""));
+  for (const std::string& p : {blobs + "/a1.jpg", blobs + "/a2.bin", mount + "/file"}) (void)std::remove(p.c_str());
+  for (const std::string& p : {blobs, mount + "/mem", mount}) (void)::rmdir(p.c_str());
 }
 
 // The mark is of the whole account: the host, the base path and the key. Another of any of them, and no id is named.
@@ -411,6 +463,8 @@ inline void run7() {
   RUN_TEST(test_every_way_a_copy_ends_before_and_after_a_restart);
   RUN_TEST(test_only_a_stored_summary_ends_a_copy);
   RUN_TEST(test_nothing_ends_on_a_guess_and_no_second_copy_stays);
+  RUN_TEST(test_a_summary_inside_a_turn_or_on_another_head_ends_the_copies);
+  RUN_TEST(test_only_no_such_file_means_a_deleted_photo);
   RUN_TEST(test_a_record_of_another_build_or_key_is_never_named);
   RUN_TEST(test_an_id_is_bound_to_its_host_its_path_and_its_key);
   RUN_TEST(test_a_provider_that_is_down_is_asked_now_and_then_and_every_copy_goes_after);

@@ -144,11 +144,12 @@ void dropRefused(tx::PhotoFacts& f, const std::vector<std::string>& no) {
 // Lane E2-FIX610 (the owner's rule): a photo's copy at the provider lives until the photo leaves the conversation. Once a
 // summary is stored (HeadState::thru moved, never before), the copies of the photos it took are deleted; what stays is
 // every photo a later request may still show as an image, read from the items as photosAtOpen reads them (a photo past the
-// window of 20 or 30 stays too: it comes back when a newer one is refused, or when a view asks for it). After a restart
-// the first turn with ids looks once more, so a summary whose deletions a restart lost is made good. Nothing is decided
-// while stored messages are not resident, or one cannot be read: asked again later.
+// window of 20 or 30 stays too: it comes back when a newer one is refused, or when a view asks for it). On any head: the
+// ids are in the table whatever model answers now. After a restart the first turn on a direct key looks once more, so a
+// summary whose deletions a restart lost is made good. Nothing is decided while stored messages are not resident, or one
+// cannot be read: asked again later.
 void endLeftCopies(const EngineDeps& d, PlainEngine::ChatState& c) {
-  if (!c.idsRestored || c.unloaded || c.copiesThru == c.head.thru || c.droppedThru > c.head.thru) return;
+  if (c.unloaded || c.copiesThru == c.head.thru || c.droppedThru > c.head.thru) return;
   try {
     tx::PhotoFacts f;
     if (!shownPhotos(*d.arena, c.head.thru, 0, f)) return;
@@ -1005,7 +1006,10 @@ class TurnRun {
     if (!epoch() || !providers::uploadsPhotosFor(headSlugOf(t_.ctx, h), h.routed)) return;
     const uint32_t account = fnv1a(fnv1a(fnv1a(2166136261u, h.host), h.basePath), h.key ? h.key() : std::string());
     providers::imageparts::openIds(account, epoch());
-    if (!c_.idsRestored) providers::imageparts::restoreKeptIds(d_.chatKey, c_.head.keptIds, d_.platform->nowMs(), epoch());
+    if (!c_.idsRestored) {
+      providers::imageparts::restoreKeptIds(d_.chatKey, c_.head.keptIds, d_.platform->nowMs(), epoch());
+      c_.copiesThru = UINT64_MAX;   // its ids are back: looked at once more
+    }
     c_.idsRestored = true;
     endLeftCopies(d_, c_);
   }
@@ -2992,6 +2996,9 @@ class TurnRun {
     c_.head.nextQ = c_.nextQ;
     if (c_.idsRestored && epoch()) c_.head.keptIds = providers::imageparts::keptIdsRecord(d_.chatKey, d_.platform->nowMs(), epoch());
     if (d_.log->isOpen()) (void)d_.log->writeHead(c_.head);   // a cache: Io loses nothing
+    // E2-FIX610: a summary stored inside this turn (on the device no idle step runs between turns). After the record, so
+    // head.json still names what is deleted now: a restart that loses the queue finds them again.
+    endLeftCopies(d_, c_);
     return st;
   }
 

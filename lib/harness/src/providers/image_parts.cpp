@@ -377,25 +377,23 @@ orch::WorkingVector<FileRef>& pendingDeletes() {
   static orch::WorkingVector<FileRef> v;
   return v;
 }
-// E2-FIX610: the ids that ended since the start, newest last. A chat's head.json still names one that another chat's turn
-// took the place of, and is read again whenever the chat's binding is built anew: it is never restored.
-constexpr size_t kMaxEnded = 256;
-orch::WorkingVector<uint32_t>& endedIds() {
+// E2-FIX610: the chats whose head.json ids were put back since the start (hashes of their keys). After that the table is
+// the truth: head.json may still name an id that another chat's turn took the place of, and it is read again whenever the
+// chat's binding is built anew (another chat spoke in between).
+orch::WorkingVector<uint32_t>& restoredChats() {
   static orch::WorkingVector<uint32_t> v;
   return v;
 }
-uint32_t idHash(const orch::WorkingString& id) {
+bool restoredBefore(const std::string& chatKey) {
   uint32_t h = 2166136261u;
-  for (const char c : id) h = (h ^ (unsigned char)c) * 16777619u;
-  return h;
+  for (const char c : chatKey) h = (h ^ (unsigned char)c) * 16777619u;
+  auto& v = restoredChats();
+  if (std::find(v.begin(), v.end(), h) != v.end()) return true;
+  v.push_back(h);
+  return false;
 }
 void dropRef(const FileRef& f) {
   auto& q = pendingDeletes();
-  if (f.e2()) {
-    auto& e = endedIds();
-    if (e.size() >= kMaxEnded) e.erase(e.begin());
-    e.push_back(idHash(f.id));
-  }
   if (q.size() >= (f.e2() ? kMaxPendingDeletesE2 : kMaxPendingDeletes)) {
     hlog::logf("anthropic: upload delete queue full - %s stays at the provider", q.front().id.c_str());
     q.erase(q.begin());
@@ -941,6 +939,7 @@ bool recorded(const std::string& e, uint64_t epochNow, Recorded& r) {
 void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow) {
   // Round 3: a restore only fills free slots, in the record's order (the most recently used first); it never evicts
   // (another chat's ids, or ids it just restored). The rest are not restored: their copies are deleted.
+  if (!epochNow || restoredBefore(chatKey)) return;   // once a boot, and not before the clock is set
   for (const std::string& e : record) {
     Recorded r;
     if (!recorded(e, epochNow, r) || !r.ours) continue;
@@ -953,7 +952,7 @@ void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& 
     f.idleMs = kKeptIdIdleE2Ms;
     f.keptAt = r.keptAt;
     const FileRef* have = findRefIn(chatKey, r.ref);
-    if ((have && have->id == f.id) || std::find(endedIds().begin(), endedIds().end(), idHash(f.id)) != endedIds().end()) continue;
+    if (have && have->id == f.id) continue;
     if (have || fileRefs().size() >= kMaxChatFileRefs) dropRef(f);
     else fileRefs().push_back(std::move(f));   // pinned only when the turn names it
   }
@@ -976,7 +975,7 @@ void loseKeptIdsForTest() {
   fileRefs().clear();
   unkeptRefs().clear();
   pendingDeletes().clear();
-  endedIds().clear();
+  restoredChats().clear();
   g_account = 0;
 }
 #endif

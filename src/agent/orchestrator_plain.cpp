@@ -647,16 +647,16 @@ bool readEarlier(void* ctx, providers::CardCopy& copy) {
   return true;
 }
 void dropEarlier(void* ctx) { dropCarriedCopy(static_cast<EarlierRead*>(ctx)->ref); }
-// E2-FIX610: the photo's file was deleted from the card (the card answers, before and after, and has none).
+// E2-FIX610: the photo's file was deleted from the card (the card answers, before and after, and says it has none).
 bool goneEarlier(void* ctx) {
   const std::string& ref = static_cast<EarlierRead*>(ctx)->ref;
   if (!txdev::cardUsable() || ref.size() < 2) return false;
+  bool gone = false;
   {
     memory::Lock lk;
-    for (const char* ext : {"jpg", "bin"})
-      if (memory::dataFs().exists(nimbus::orch::blobPath("/mem/blobs", ref.substr(1), ext).c_str())) return false;
+    gone = plain::photoFileGone(memory::dataFs().mountpoint(), ref.substr(1));
   }
-  return txdev::cardUsable();
+  return gone && txdev::cardUsable();
 }
 
 plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out) {

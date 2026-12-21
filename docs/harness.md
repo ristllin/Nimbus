@@ -1200,12 +1200,14 @@ after a restart.
   queued when the turn ends. A copy lives until the photo leaves the conversation, at most 30 days
   (`kUploadExpiryE2S`, set at the upload itself; engine 1's 2 hours), so the first message after a break of days
   names the copies it has and uploads none. Once a compaction's summary is stored (`HeadState::thru` moved, never before),
-  `endLeftCopies` drops every id whose photo no resident message after the summary carries, and once more at the first
-  turn after a restart; a photo past the window of 20 or 30 keeps its copy (it comes back when a newer one is refused or
+  `endLeftCopies` drops every id whose photo no resident message after the summary carries, on any head, and once more at the first
+  turn on a direct key after a restart; a photo past the window of 20 or 30 keeps its copy (it comes back when a newer one is refused or
   a view asks for it). An id whose file is gone from the card is dropped when a request would name it
-  (`TurnPhotoIds::Io::gone`). A conversation that is over keeps none (`plain/photo_copies.h`): a /clear
+  (`TurnPhotoIds::Io::gone`; only a positive "no such file", `photoFileGone`). `head.json`'s ids go back into the table
+  once a boot for each chat, and after that the table is the truth. A conversation that is over keeps none (`plain/photo_copies.h`): a /clear
   and a chat that lost its access queue the deletion of every copy, the table's and those only its `head.json` names;
-  the idle step deletes one a pass, and after one that failed (no answer, a 429, a 5xx) waits 60 s, then twice as long
+  the idle step deletes one a pass (the hosted daemon does so for a /clear, and leaves a removed member's copies to their
+  expiry), and after one that failed (no answer, a 429, a 5xx) waits 60 s, then twice as long
   each time, at most 30 minutes (`UploadDeleteBackoff`, the device's and the hosted daemon's); a copy past its 30 days
   leaves the queue with no request. After a changed key no id is named again and each is deleted under the new key: files
   belong to the workspace, so only a key of another workspace leaves them to the expiry. The queue is in RAM: a restart

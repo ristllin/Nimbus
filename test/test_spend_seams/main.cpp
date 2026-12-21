@@ -754,6 +754,32 @@ static void test_fix610_a_picture_error_about_the_account_is_marked_where_it_is_
   TEST_ASSERT_EQUAL(1, countOf(tool, "account ? nimbus::orch::ToolResult::failAccount(why) : nimbus::orch::ToolResult::fail(why)"));
 }
 
+// Lane E2-FIX610: where the device and the hosted daemon end a photo's copy at the provider (the steps themselves are
+// driven in test_plain_conformance, photo_budget_tests_6.h and _7.h).
+static void test_fix610_every_end_of_a_photo_copy_is_called() {
+  struct Call {
+    const char* file;
+    const char* signature;
+    const char* call;
+  };
+  const Call kCalls[] = {
+      {kDevice, "bool clearChat(const String& chatId, String& why)", "dropPhotoCopies(ended);"},
+      {kDevice, "int pollJobs()", "dropRemovedCopies();"},
+      {kDevice, "plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out)", "io.gone = goneEarlier"},
+      {kDevice, "bool goneEarlier(void* ctx)", "plain::photoFileGone(memory::dataFs().mountpoint(), ref.substr(1))"},
+      {kDevice, "bool goneEarlier(void* ctx)", "return gone && txdev::cardUsable();"},
+      {"src/agent/telegram.cpp", "void pollTask(void*)", "agent::orchestrator::noteAccessChanged();"},
+      {"src/agent/orchestrator_common.cpp", "bool tenantSetRole(", "accessChanged();"},
+      {"src/agent/orchestrator_common.cpp", "bool tenantRemove(", "accessChanged();"},
+      {"nimbusd/src/engine2_host.h", "std::string clearCommand(const std::string& args)", "endCopiesOf(read, now);"},
+  };
+  for (const Call& c : kCalls) {
+    const std::string body = functionBody(slurp(c.file), c.signature);
+    TEST_ASSERT_FALSE_MESSAGE(body.empty(), c.signature);
+    TEST_ASSERT_TRUE_MESSAGE(body.find(c.call) != std::string::npos, (std::string(c.signature) + ": " + c.call).c_str());
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_retired_dream_seam_has_no_caller);
@@ -768,5 +794,6 @@ int main(int, char**) {
   RUN_TEST(test_fix610_every_line_about_an_account_has_a_row);
   RUN_TEST(test_fix610_a_new_line_about_an_account_fails_the_check);
   RUN_TEST(test_fix610_a_picture_error_about_the_account_is_marked_where_it_is_made);
+  RUN_TEST(test_fix610_every_end_of_a_photo_copy_is_called);
   return UNITY_END();
 }
